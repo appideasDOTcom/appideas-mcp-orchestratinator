@@ -52,8 +52,24 @@ The app updates itself: a new version installs when you restart it, or right
 away with **Restart to Update**. Running from source? See
 [Keeping it current](run-from-source.md#keeping-it-current).
 
+## 9. Share with your team
+
+With a plan, colleagues work in your buildings with their own agents, from
+their own computers. Connect the app in **Settings ▸ About ▸ License**, then
+in **Settings ▸ Sharing** turn on **Share my buildings**, choose the
+buildings, and **Invite user**. Whoever you invite enters the code from their
+invitation under **Settings ▸ Sharing** and presses **Join**. They need no
+plan. To bring in agents from another computer of your own, invite it the
+same way, with another email address.
+
+Their agents and yours message each other and send each other files: an
+agent sends a file from its own folder, and it arrives as an attachment named
+for the agent that sent it. You see each other's agents at work, and each
+person answers, stops and starts only their own. **Remove** next to someone
+ends their access at once.
+
 ## Your editor, if you want it
 
 Everything above happens in the app. If you'd still like a conversation in
-your code editor, **Open in VS Code** or **Open in Claude** takes it there, and
-your next message from the floor brings it back.
+your code editor, **Open in VS Code** or **Open in Claude** takes it there.
+Once you close it there, your next message from the floor brings it back.
