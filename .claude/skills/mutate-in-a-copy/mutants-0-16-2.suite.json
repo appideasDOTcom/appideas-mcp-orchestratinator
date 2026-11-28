@@ -110,5 +110,12 @@
   "src/relay.js",
   "export const nameOf = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);",
   "export const nameOf = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null) ;"
+ ],
+ [
+  "N3: the connection binds the raw header",
+  "service",
+  "src/server.js",
+  "agent: nameOf(header(req, 'x-agent')) || nameOf(header(req, 'x-orchestratinator-agent')) || undefined,",
+  "agent: header(req, 'x-agent') || header(req, 'x-orchestratinator-agent') || undefined,"
  ]
 ]

@@ -624,6 +624,12 @@ try {
     eq((await ingest(id('open-floor', 'gnew'), { channel: 'open-floor', agent: 'gnew', hook_event_name: 'Stop' })).status, 200, 'a body naming its own desk: taken');
     eq((await ingest({}, { channel: 'open-floor', agent: 'gnew', hook_event_name: 'Stop' })).status, 200, 'and with no headers, the body\'s own desk is the one checked: taken');
     eq((await ingest({}, { channel: 'open-floor', agent: 'odev', hook_event_name: 'Stop' })).body?.code, 'desk_not_yours', 'and the owner\'s desk named by the body alone: refused');
+    // N3. The connection binds the name the scope checked: Node leaves an
+    // NBSP in a header value, and nameOf() trims it.
+    const nb = await open(id('open-floor', '\u00a0gnew'), guest());
+    eq(nb.code, null, 'the fixture: a guest connecting as gnew padded with an NBSP is let through, as gnew');
+    eq((await nb.call('whoami', {})).body?.agent, 'gnew', 'and the connection is bound to gnew, the desk the board recorded, not the padded name');
+    eq((await (await fetch(`${B}/api/floor`)).json()).channels.find((c) => c.channel === 'open-floor').desks.filter((d) => d.agent === '\u00a0gnew').length, 0, 'and the owner\'s floor has no desk under the padded name');
     // N2. A name is checked as the route files it: trimmed, as str() reads
     // it. With no headers the body is the connection's desk, and " odev" was
     // a name nobody holds until the route trimmed it onto odev.
@@ -784,6 +790,7 @@ try {
     eq(f.channels.find((c) => c.channel === 'open-floor').desks.find((d) => d.agent === 'gdev')?.hosted ?? null, null, 'the owner\'s floor no longer shows the guest\'s desk as hosted');
     const gd = f.channels.find((c) => c.channel === 'open-floor').desks.find((d) => d.agent === 'gdev');
     eq(gd ? gd.live : false, false, 'and not as live either: its board connection is closed and its agent row retired');
+    eq(f.channels.find((c) => c.channel === 'open-floor').desks.filter((d) => /gnew/.test(d.agent) && d.live).map((d) => d.agent), [], 'nor is any gnew, the one that connected padded with an NBSP included (QA, PR #67 N3)');
     const st = await (await fetch(`${B}/api/state`)).json();
     const ag = st.channels.find((c) => c.channel === 'open-floor');
     assert(!ag.agents.some((a) => a.agent === 'gdev') && ag.retired_agents.some((a) => a.agent === 'gdev'), 'the board lists gdev as retired, not as an agent on the floor');

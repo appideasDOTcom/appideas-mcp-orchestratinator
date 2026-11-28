@@ -9,7 +9,7 @@ import { openDb, makeStore } from './db.js';
 import { registerTools } from './tools.js';
 import { createWebRouter } from './web.js';
 import { createAuth } from './auth.js';
-import { createRelay, createScope } from './relay.js';
+import { createRelay, createScope, nameOf } from './relay.js';
 import { buildCommit } from './build-info.js';
 import { createUpdates } from './updates.js';
 import { createUploads } from './uploads.js';
@@ -341,10 +341,14 @@ app.post('/mcp', async (req, res) => {
     }
 
     // Bind this connection's channel/agent from headers set in the client's
-    // .mcp.json. Tools inherit these unless a call overrides them.
+    // .mcp.json. Tools inherit these unless a call overrides them. Read by
+    // nameOf, as the relay's scope reads them: Node strips only ASCII space
+    // and tab from a header, so a name padded with any other whitespace
+    // (NBSP) was checked and recorded trimmed and bound raw, a desk the
+    // board had not recorded (QA, PR #67 N3).
     const context = {
-      channel: header(req, 'x-channel') || header(req, 'x-orchestratinator-channel') || undefined,
-      agent: header(req, 'x-agent') || header(req, 'x-orchestratinator-agent') || undefined,
+      channel: nameOf(header(req, 'x-channel')) || nameOf(header(req, 'x-orchestratinator-channel')) || undefined,
+      agent: nameOf(header(req, 'x-agent')) || nameOf(header(req, 'x-orchestratinator-agent')) || undefined,
       // A guest's tool calls may not name another channel or agent
       // (resolve() in src/tools.js). The relay verifies who a request is
       // from ahead of every route, so this is the signed role.
