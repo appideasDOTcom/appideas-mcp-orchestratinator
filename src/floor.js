@@ -4198,9 +4198,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // The same rule for what a host says about a desk (board.relay v4): an
     // event naming a floor outside a guest's card, or another operator's
     // desk, is not applied.
+    // Read by str(), as applyHostEvent files them: a name checked raw and
+    // filed trimmed is another desk (QA, PR #67 N2).
     const events = (Array.isArray(req.body?.events) ? req.body.events : [])
-      .filter((ev) => !ev?.channel || !ev?.agent || hostMayHold(guest, hostId, String(ev.channel), String(ev.agent)));
-    if (guest) for (const ev of events) if (ev?.channel && ev?.agent) store.setDeskOperator(String(ev.channel), String(ev.agent), guest.op, guest.name);
+      .filter((ev) => !str(ev?.channel) || !str(ev?.agent) || hostMayHold(guest, hostId, str(ev.channel), str(ev.agent)));
+    if (guest) for (const ev of events) if (str(ev?.channel) && str(ev?.agent)) store.setDeskOperator(str(ev.channel), str(ev.agent), guest.op, guest.name);
     let applied = 0;
     for (const ev of events) {
       try {

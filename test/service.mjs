@@ -624,6 +624,24 @@ try {
     eq((await ingest(id('open-floor', 'gnew'), { channel: 'open-floor', agent: 'gnew', hook_event_name: 'Stop' })).status, 200, 'a body naming its own desk: taken');
     eq((await ingest({}, { channel: 'open-floor', agent: 'gnew', hook_event_name: 'Stop' })).status, 200, 'and with no headers, the body\'s own desk is the one checked: taken');
     eq((await ingest({}, { channel: 'open-floor', agent: 'odev', hook_event_name: 'Stop' })).body?.code, 'desk_not_yours', 'and the owner\'s desk named by the body alone: refused');
+    // N2. A name is checked as the route files it: trimmed, as str() reads
+    // it. With no headers the body is the connection's desk, and " odev" was
+    // a name nobody holds until the route trimmed it onto odev.
+    const rhs = (src, decl) => src.match(new RegExp(`${decl} = (\\(v\\) => .*);`))?.[1] ?? null;
+    const relaySrc = readFileSync('src/relay.js', 'utf8'); const floorSrc = readFileSync('src/floor.js', 'utf8');
+    assert(rhs(relaySrc, 'export const nameOf') && rhs(relaySrc, 'export const nameOf') === rhs(floorSrc, 'const str'), 'the relay reads a name exactly as the routes\' str() does', JSON.stringify([rhs(relaySrc, 'export const nameOf'), rhs(floorSrc, 'const str')]));
+    for (const [body, what] of [[{ channel: 'open-floor', agent: ' odev' }, 'a leading space'], [{ channel: 'open-floor', agent: 'odev ' }, 'a trailing space'], [{ channel: 'open-floor', agent: '\todev' }, 'a tab'], [{ channel: 'open-floor ', agent: 'odev' }, 'a space after the floor']]) {
+      eq((await ingest({}, body)).body?.code, 'desk_not_yours', `no headers, the owner's desk with ${what}: refused`);
+    }
+    eq(await odevAsked(), false, 'and the owner\'s desk shows no prompt from any of them');
+    const interrupt = await json(await fetch(`${B}/api/floor/interrupt`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(guest()) }, body: JSON.stringify({ channel: 'open-floor', agent: ' odev' }) }));
+    eq(interrupt.body?.code, 'desk_not_yours', 'a guest stopping the owner\'s desk named with a leading space: refused');
+    const take = await json(await fetch(`${B}/api/floor/desk`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ host_id: ' op_g~mac', path: '/g/x', channel: 'open-floor', agent: 'z' }) }));
+    eq(take.body?.code, 'host_not_yours', 'the owner giving the guest\'s host work under its id with a leading space: refused');
+    const hostedOf = async (ag) => (await (await fetch(`${B}/api/floor`)).json()).channels.find((c) => c.channel === 'open-floor').desks.find((d) => d.agent === ag)?.hosted?.host_id ?? null;
+    eq(await hostedOf('odev'), 'h-own', 'the fixture: odev is the owner\'s host\'s');
+    await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY, ...sign(guest()) }, body: JSON.stringify({ host_id: 'op_g~mac', events: [{ type: 'bound', channel: 'open-floor', agent: ' odev', cwd: '/g/odev' }] }) });
+    eq(await hostedOf('odev'), 'h-own', 'a guest\'s host saying it bound " odev": the owner\'s odev stays his');
     // 2. The host path: a guest's host naming the owner's MCP-only agent.
     const fl = await (await fetch(`${B}/api/floor`)).json();
     const mine = fl.channels.flatMap((c) => c.desks.filter((d) => d.hosted?.host_id === 'op_g~mac').map((d) => ({ channel: c.channel, agent: d.agent, cwd: `/g/${d.agent}` })));
