@@ -76,11 +76,11 @@ and they work in it with their own agents, from their own computers.
 | Metropolis | $39 | 50 | 20 |
 
 1. **Choose a plan** at [appideas.com/orchestratinator](https://appideas.com/orchestratinator/).
-2. **Connect the app.** In **Settings ▸ About ▸ License**, press **Connect to
-   appideas.com**.
-3. **Share.** In **Settings ▸ Sharing**, turn on **Share my buildings**,
-   choose the buildings, and press **Invite user** with a colleague's email
-   address.
+2. **Share.** In **Settings ▸ Sharing**, turn on **Share my buildings**. Your
+   browser asks you to continue as your appideas.com account, which connects
+   the app and brings your plan.
+3. **Invite.** Choose the buildings, and press **Invite user** with a
+   colleague's email address.
 
 The person you invite needs no plan. They install the app, and in **Settings ▸
 Sharing** they enter the code from their invitation and press **Join**.

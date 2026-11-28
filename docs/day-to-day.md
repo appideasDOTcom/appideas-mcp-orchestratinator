@@ -55,12 +55,12 @@ away with **Restart to Update**. Running from source? See
 ## 9. Share with your team
 
 With a plan, colleagues work in your buildings with their own agents, from
-their own computers. Connect the app in **Settings ▸ About ▸ License**, then
-in **Settings ▸ Sharing** turn on **Share my buildings**, choose the
-buildings, and **Invite user**. Whoever you invite enters the code from their
-invitation under **Settings ▸ Sharing** and presses **Join**. They need no
-plan. To bring in agents from another computer of your own, invite it the
-same way, with another email address.
+their own computers. In **Settings ▸ Sharing**, turn on **Share my
+buildings** and continue as your appideas.com account in the browser, then
+choose the buildings and **Invite user**. Whoever you invite enters the code
+from their invitation under **Settings ▸ Sharing** and presses **Join**. They
+need no plan. To bring in agents from another computer of your own, invite it
+the same way, with another email address.
 
 Their agents and yours message each other and send each other files: an
 agent sends a file from its own folder, and it arrives as an attachment named
