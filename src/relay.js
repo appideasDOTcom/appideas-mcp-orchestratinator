@@ -53,6 +53,16 @@ const als = new AsyncLocalStorage();
 /** Who the request being handled was relayed from, or null for this machine. */
 export const relayedBy = () => als.getStore() ?? null;
 
+/**
+ * A channel, an agent or a host id, read the way the routes read it: floor.js's
+ * str() (a non-empty string, trimmed, else null). Every check here compares
+ * the value the route will file, never the raw one (QA, PR #67 N2: an agent
+ * " odev" was checked as a name nobody holds and filed, trimmed, on odev).
+ * It must stay str()'s exact copy; test:service holds the two to one set of
+ * cases.
+ */
+export const nameOf = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
 const header = (req, name) => {
   const v = req.headers[name];
   return Array.isArray(v) ? v[0] : v;
@@ -140,13 +150,13 @@ const SETTING_COMMAND = /^\s*\/(model|effort)\b/i;
 /** The channels a request names: body, query, a move's target, a stream's desks, a room's agents. */
 function channelsNamed(req) {
   const out = [];
-  const add = (c) => { if (typeof c === 'string' && c.trim()) out.push(c.trim()); };
+  const add = (c) => { const n = nameOf(c); if (n) out.push(n); };
   add(req.body?.channel); add(req.body?.to); add(req.query?.channel);
   if (typeof req.query?.desks === 'string') {
     try { for (const p of JSON.parse(req.query.desks)) if (Array.isArray(p)) add(p[0]); } catch { /* the route refuses it */ }
   }
   for (const a of Array.isArray(req.body?.agents) ? req.body.agents : []) add(a?.channel ?? (Array.isArray(a) ? a[0] : null));
-  if (/^\/(mcp|api\/ingest)(\/|$)/.test(req.path)) add(header(req, 'x-channel') ?? header(req, 'x-orchestratinator-channel') ?? req.body?.channel);
+  if (/^\/(mcp|api\/ingest)(\/|$)/.test(req.path)) add(header(req, 'x-channel') || header(req, 'x-orchestratinator-channel') || req.body?.channel);
   return out;
 }
 
@@ -174,7 +184,7 @@ export function createScope({ store }) {
     if (guest) {
       if (GUEST_DENY.some((rx) => rx.test(req.path))) return refuse(403, 'relay_guest_scope', `A guest of this board does not reach ${req.path}: it is the board owner's.`);
       if (HOST_ID_ROUTES.test(req.path)) {
-        const hid = req.body?.host_id ?? req.query?.host_id;
+        const hid = nameOf(req.body?.host_id) ?? nameOf(req.query?.host_id);
         if (hid != null && !String(hid).startsWith(`${me.op}~`)) return refuse(403, 'relay_host_id', `A guest acts only on its own host (an id starting "${me.op}~"), not "${String(hid).slice(0, 40)}".`);
         if (hid == null && /^\/api\/host\//.test(req.path)) return refuse(403, 'relay_host_id', 'A guest\'s host names itself on every call.');
       }
@@ -186,27 +196,49 @@ export function createScope({ store }) {
     // desktop-dev's 4431): nobody else takes a desk on it, browses or picks
     // its folders. Its own /api/host/* calls are the host itself.
     if (HOST_ID_ROUTES.test(req.path) && !/^\/api\/host\//.test(req.path)) {
-      const hid = req.body?.host_id ?? req.query?.host_id;
+      const hid = nameOf(req.body?.host_id) ?? nameOf(req.query?.host_id);
       if (hid != null) {
         const owner = store.hostOperator(String(hid));
         if ((owner.op ?? null) !== me.op) return refuse(403, 'host_not_yours', `That host is ${owner.op ? (owner.name ?? 'a guest') + '\'s' : (store.ownerName?.() ?? 'the board owner') + '\'s'}: only its own operator gives it work.`);
       }
     }
     // A desk's own operator's actions, and an agent's or hook's identity.
-    const desk = (channel, agent) => (channel && agent ? store.deskOperator(String(channel), String(agent)) : null);
+    const desk = (channel, agent) => { const c = nameOf(channel); const a = nameOf(agent); return c && a ? store.deskOperator(c, a) : null; };
     const notYours = (who) => refuse(403, 'desk_not_yours', `That desk is ${who.name ? `${who.name}'s` : (who.op ? 'a guest\'s' : 'the board owner\'s')}: only its own operator can do that.`);
     if (OWN_ROUTES.has(what) || (what === 'POST /api/floor/chat' && SETTING_COMMAND.test(String(req.body?.text ?? '')))) {
       const who = desk(req.body?.channel, req.body?.agent);
       if (who && who.op !== me.op && (who.op || me.op)) return notYours(who.op ? who : { op: null, name: store.ownerName?.() ?? null });
     }
     if (req.relay && /^\/(mcp|api\/ingest)(\/|$)/.test(req.path)) {
-      const ch = header(req, 'x-channel') ?? header(req, 'x-orchestratinator-channel') ?? req.body?.channel;
-      const ag = header(req, 'x-agent') ?? header(req, 'x-orchestratinator-agent') ?? req.body?.agent;
+      // `||`, as server.js and auth.js read them: an empty header is absent,
+      // so the other name is the one the connection is bound by, and the one
+      // checked here (QA, PR #67 finding 3: an empty x-agent let
+      // x-orchestratinator-agent through unchecked).
+      const ch = nameOf(header(req, 'x-channel')) || nameOf(header(req, 'x-orchestratinator-channel')) || nameOf(req.body?.channel);
+      const ag = nameOf(header(req, 'x-agent')) || nameOf(header(req, 'x-orchestratinator-agent')) || nameOf(req.body?.agent);
+      // A hook event is filed for the desk its body names (ingestHookEvent),
+      // and the check here is of the connection's. For a guest the two must
+      // be one desk, as a tool call's arguments must (resolve() in
+      // src/tools.js): QA, PR #67 N1, a guest's own headers with a body
+      // naming the owner's desk put a PermissionRequest on it.
+      if (guest && /^\/api\/ingest(\/|$)/.test(req.path)) {
+        for (const [k, v] of [['channel', ch], ['agent', ag]]) {
+          const b = req.body?.[k];
+          if (b != null && nameOf(b) !== v) return refuse(403, 'relay_guest_scope', `A guest's hook speaks only for the desk its connection names (${k} "${String(v ?? '')}"), not "${String(b).slice(0, 64)}".`);
+        }
+      }
       const who = desk(ch, ag);
       if (who && who.op !== me.op) return notYours(who.op ? who : { op: null, name: store.ownerName?.() ?? null });
+      // A name with no operator and no host may still be the owner's: an
+      // agent the owner runs from a .mcp.json of his own connects over MCP
+      // with no host, and leaves an agents row and nothing else. A guest
+      // taking that name would read its mail (QA, PR #66 L2: a DM to `dev`
+      // reached the guest). So a name the board knows as an agent on the
+      // floor is the owner's.
+      if (!who && guest && ch && ag && store.agentOnFloor?.(ch, ag)) return notYours({ op: null, name: store.ownerName?.() ?? null });
       // A guest's agent arriving as a name nobody holds is that guest's from
       // now on (board.relay v6), so a revoke can find it later.
-      if (!who && guest && ch && ag) store.setDeskOperator?.(String(ch), String(ag), me.op, me.name);
+      if (!who && guest && ch && ag) store.setDeskOperator?.(ch, ag, me.op, me.name);
     }
     return next();
   };

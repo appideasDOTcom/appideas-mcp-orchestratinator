@@ -4,6 +4,21 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## Fixed after 0.16.0: PR #66's L2 and I4, before Sharing is unhidden
+
+- **L2: a guest could take the name of an owner's MCP-only agent.** `scope()`
+  in `src/relay.js` now refuses a guest a name with no operator and no host
+  when the board has a live agents row for it (`agentOnFloor` in
+  `src/db.js`): only the owner's own connection makes such a row. A revoke
+  retires the row and clears the operator, so a revoked guest's name is
+  free again. test:service M2 "…the owner's MCP-only agent: refused"; M3's
+  reuse fixture now has an earlier guest, revoked, as the name's holder.
+- **I4: send_file read any file its user could.** `sendFile` in
+  `host/uploads.js` now reads only a file whose real path is inside the
+  desk's folder or the uploads folder, and refuses anything else in words.
+  docs/security.md has the paragraph. test:service rows: an absolute path
+  outside, `../` climbing out, a link pointing out, and `/etc/hosts`.
+
 ## A reopen that fails is said for 2.5 s, then nothing
 
 Seen by desktop-dev on 0.15.0 (2026-11-23, task 353's record, screenshots

@@ -135,6 +135,17 @@ desk any more. For a desk, use these:
    node .claude/skills/measure-a-real-window/ask-probe.mjs --dir $SP/probe \
      --prompt "Use the Bash tool to run exactly: touch x.txt . Then reply DONE." [--answer-after 20000 | --no-answer | --deny]
    ```
+   **"probe-subagent" in a QA task is this script with a background
+   subagent asking** (no file of that name exists; 0.16.0, task 359). The
+   prompt that measured it on 2.1.331, in a scratch folder whose
+   `.claude/settings.json` says `{"permissions":{"defaultMode":"default"}}`:
+   `--prompt "Launch one subagent with the Agent tool, with run_in_background
+   set to true, whose only job is to use the Bash tool to run: touch
+   sub-made.txt . Also, yourself, use the Bash tool to run: touch
+   parent-made.txt . Then wait for the subagent and reply DONE."
+   --answer-after 1500`. Pass rows: two `can_use_tool` for Bash, only the
+   subagent's with `agent_id`, both files made, a final `result` of DONE.
+
    Measure the record before a theory about it. In the 0.15.0 round three
    explanations of one stuck prompt were written before this probe showed
    Claude Code waiting, and the screenshot's empty label showed where the

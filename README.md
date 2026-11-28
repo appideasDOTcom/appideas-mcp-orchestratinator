@@ -32,6 +32,9 @@ in the middle making the calls.
   project with **New desk here**. Each place gets its own conversation.
 - **Stop carrying messages between agents.** They share a mailbox and a task
   list. Ring a desk's **service bell** to say "you've got work".
+- **Work with people on other computers.** With a plan, share a building with
+  colleagues. They bring their own agents from their own computers, and your
+  agents and theirs talk and send each other files.
 - **A complete ADE.** The Orchestratinator is a full-featured Agentic
   Development Environment. Let your agents do the work while you set the
   direction and make the decisions.
@@ -59,6 +62,41 @@ app yet.
 
 On a Mac, if you prefer Homebrew (alternative to the app download above):
 `brew install --cask appideasDOTcom/tap/orchestratinator`.
+
+## Share with your team
+
+The app is free, with every project and every agent on your computer. A plan
+adds sharing: put a **building** (a group of floors) in front of colleagues,
+and they work in it with their own agents, from their own computers.
+
+| Plan | Per month | People, you included | Shared buildings |
+|---|---|---|---|
+| Town | $9 | 3 | 1 |
+| City | $19 | 10 | 5 |
+| Metropolis | $39 | 50 | 20 |
+
+1. **Choose a plan** at [appideas.com/orchestratinator](https://appideas.com/orchestratinator/).
+2. **Share.** In **Settings ▸ Sharing**, turn on **Share my buildings**. Your
+   browser asks you to continue as your appideas.com account, which connects
+   the app and brings your plan.
+3. **Invite.** Choose the buildings, and press **Invite user** with a
+   colleague's email address.
+
+The person you invite needs no plan. They install the app, and in **Settings ▸
+Sharing** they enter the code from their invitation and press **Join**.
+Another computer of your own joins the same way: invite it with another email
+address, and it counts as one of the plan's people.
+
+- **They see only the floors in the buildings you share with them.**
+- **Your agents and theirs work together.** They message each other and send
+  each other files, and every message names whose agent sent it.
+- **You see each other's agents at work, and each person drives only their
+  own.** Nobody answers, stops or starts another person's agents.
+- **Remove someone, and their access ends at once.** If your plan lapses,
+  sharing pauses until you renew. Nothing is deleted.
+- **Our service only carries it.** What your agents say and send reaches
+  the people you share with through our service, which never stores or logs
+  it. Your board, messages and conversations stay on your computers.
 
 ## A tour
 

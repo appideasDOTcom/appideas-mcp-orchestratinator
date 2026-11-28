@@ -1,0 +1,121 @@
+[
+ [
+  "tool args: guest check removed",
+  "service",
+  "src/tools.js",
+  "  if (context.guest) {",
+  "  if (false) {"
+ ],
+ [
+  "tool args: context never says guest",
+  "service",
+  "src/server.js",
+  "guest: req.relay?.role === 'guest',",
+  "guest: false,"
+ ],
+ [
+  "tool args: only agent checked",
+  "service",
+  "src/tools.js",
+  "for (const k of ['channel', 'agent'])",
+  "for (const k of ['agent'])"
+ ],
+ [
+  "host path: owner's MCP-only name filed for a guest",
+  "service",
+  "src/floor.js",
+  "return !store.agentOnFloor?.(channel, agent);",
+  "return true;"
+ ],
+ [
+  "host path: another operator's name filed for a guest",
+  "service",
+  "src/floor.js",
+  "if (who) return who.op === guest.op;",
+  "if (who) return true;"
+ ],
+ [
+  "empty header: scope agent read with ??",
+  "service",
+  "src/relay.js",
+  "nameOf(header(req, 'x-agent')) || nameOf(header(req, 'x-orchestratinator-agent'))",
+  "(header(req, 'x-agent') ?? nameOf(header(req, 'x-orchestratinator-agent')))"
+ ],
+ [
+  "empty header: scope channel read with ??",
+  "service",
+  "src/relay.js",
+  "nameOf(header(req, 'x-channel')) || nameOf(header(req, 'x-orchestratinator-channel'))",
+  "(header(req, 'x-channel') ?? nameOf(header(req, 'x-orchestratinator-channel')))"
+ ],
+ [
+  "empty header: channelsNamed read with ??",
+  "service",
+  "src/relay.js",
+  "add(header(req, 'x-channel') || header(req, 'x-orchestratinator-channel') || req.body?.channel);",
+  "add(header(req, 'x-channel') ?? header(req, 'x-orchestratinator-channel') ?? req.body?.channel);"
+ ],
+ [
+  "ingest: a guest's body desk not checked",
+  "service",
+  "src/relay.js",
+  "if (guest && /^\\/api\\/ingest(\\/|$)/.test(req.path)) {",
+  "if (false) {"
+ ],
+ [
+  "ingest: only the body's agent checked",
+  "service",
+  "src/relay.js",
+  "for (const [k, v] of [['channel', ch], ['agent', ag]]) {",
+  "for (const [k, v] of [['agent', ag]]) {"
+ ],
+ [
+  "N2: scope agent read raw from the body",
+  "service",
+  "src/relay.js",
+  "|| nameOf(req.body?.agent);",
+  "|| req.body?.agent;"
+ ],
+ [
+  "N2: scope channel read raw from the body",
+  "service",
+  "src/relay.js",
+  "|| nameOf(req.body?.channel);",
+  "|| req.body?.channel;"
+ ],
+ [
+  "N2: own-desk routes checked raw",
+  "service",
+  "src/relay.js",
+  "const desk = (channel, agent) => { const c = nameOf(channel); const a = nameOf(agent); return c && a ? store.deskOperator(c, a) : null; };",
+  "const desk = (channel, agent) => (channel && agent ? store.deskOperator(String(channel), String(agent)) : null);"
+ ],
+ [
+  "N2: host id checked raw for the owner",
+  "service",
+  "src/relay.js",
+  "if (HOST_ID_ROUTES.test(req.path) && !/^\\/api\\/host\\//.test(req.path)) {\n      const hid = nameOf(req.body?.host_id) ?? nameOf(req.query?.host_id);",
+  "if (HOST_ID_ROUTES.test(req.path) && !/^\\/api\\/host\\//.test(req.path)) {\n      const hid = req.body?.host_id ?? req.query?.host_id;"
+ ],
+ [
+  "N2: host events checked raw",
+  "service",
+  "src/floor.js",
+  "hostMayHold(guest, hostId, str(ev.channel), str(ev.agent))",
+  "hostMayHold(guest, hostId, String(ev.channel), String(ev.agent))"
+ ],
+ [
+  "N2: nameOf drifts from str()",
+  "service",
+  "src/relay.js",
+  "export const nameOf = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);",
+  "export const nameOf = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null) ;"
+ ],
+ [
+  "N3: the connection binds the raw header",
+  "service",
+  "src/server.js",
+  "agent: nameOf(header(req, 'x-agent')) || nameOf(header(req, 'x-orchestratinator-agent')) || undefined,",
+  "agent: header(req, 'x-agent') || header(req, 'x-orchestratinator-agent') || undefined,"
+ ]
+]
