@@ -116,7 +116,22 @@ and unset every `ORCH_` variable.
    - It allows each desk's permission prompts from that desk's own
      operator.
    - The pass was 6 of 6, about 2 minutes on a real Claude Code.
-8. **Stop both apps** (kill their `orch-desktop-scratch/<name>/` processes)
+8. **The agents send each other files:** `node files.mjs 9361 9362`.
+   - owner-agent sends partner-agent a file from its own folder, then one from
+     outside it. The first arrives as "Attached by owner-agent", saved under
+     the invitee's own uploads, and hashes the same as the original. The
+     second is refused in the host's words ("…is outside your folder…, so it
+     was not sent"), and nothing reaches partner-agent.
+   - partner-agent sends one back the same way.
+   - Walked by hand in the 0.16.2 staging walk (2026-11-28, coordinator, msg
+     5189): every row held, about 5 minutes. The script is that walk written
+     down, and **has not been run as a script yet**. The first run proves it.
+   - The receiver's Claude Code may open the file as soon as it arrives. With
+     the folder in acceptEdits, that Read raised a prompt only the invitee's
+     own window could answer (the owner got `desk_not_yours`, which is right).
+     The script allows each desk's prompts from its own window, as talk.mjs
+     does.
+9. **Stop both apps** (kill their `orch-desktop-scratch/<name>/` processes)
    and report: the shots in `$TMPDIR/walk-the-service/shots/`, and what
    each says.
 
@@ -212,8 +227,6 @@ Licensing (About ▸ License with a key) is desktop-dev's walk.
 ## Not covered here yet
 
 The parts saved for subscription testing (plan.md, "M3 closed"):
-- files across the two computers (`../measure-a-real-window/files-e2e.mjs`
-  is the earlier proof);
 - a meeting room across them;
 - Replace Key;
 - Town's people limit;

@@ -493,7 +493,14 @@ This repo's half of M1:
     (`desk_operators`).
   - **Only a desk's own operator acts on it.** Answering its prompts,
     stopping it, its model, opening, moving or reading its conversation, and
-    any slash command, are `desk_not_yours` to anyone else. Work for a host
+    any slash command, are `desk_not_yours` to anyone else. "Reading" here
+    is `/api/floor/read`, a whole earlier conversation off its host's disk.
+    The live tail the floor shows (`/api/floor/turns`, the stream) is **not**
+    refused: each side sees the other's agents at work and their replies, by
+    design (test:service, "its own building's floor: read"). In public words:
+    guests see the conversations on shared floors, and nobody drives
+    another person's agents. Saying "guests can't read conversations" was
+    a misreading that reached the landing page's draft once (2026-11-28). Work for a host
     is `host_not_yours` to anyone else, the owner included, so nobody starts
     or drives another computer's Claude Code.
   - **Talk runs both ways and names its sender.** The agent reads
@@ -3556,6 +3563,10 @@ scripts are not affected, because `sh` does not load the function. And
 strings and always equal. Use `shasum`, and say which: with no flag it is
 SHA-1, and one sent to QA unlabelled was set against their sha256 of the
 same file and read as two files (PR #55 round 4). `shasum -a 256`.
+One from 2026-11-28. **zsh's `echo` turns `\n` in a string into a newline**, so
+`echo "$R" | python3 -c 'json.load(sys.stdin)'` on a JSON answer with
+escaped newlines in it fails with "Invalid control character". Write the
+answer to a file (`curl -o`) or use `printf '%s'`.
 One from 2026-11-18. **In zsh, `$var:h…` is a modifier, not a colon.**
 `git show "$r:host/x.js"` takes `:h` as "head of the path", so git was
 asked for `.ost/x.js` and said "ambiguous argument". It bit twice in one
@@ -3942,6 +3953,10 @@ operator's live floor.
   spent a run measuring a commit that could not pass. Say "in the tree,
   unverified" if you must say anything before the suite is green — and
   prefer saying nothing until it is.
+- **The README's plan table is a hand-kept copy of the prices** (0.16.2,
+  "Share with your team"). The landing page renders prices from membership,
+  and nothing reads the README's copy, so a price change is membership,
+  then the page, then this table, by hand.
 - **The version lives in three files, so bump it with one command.**
   `npm run set-version <x.y.z>` writes `package.json`, `host/package.json` and
   `plugin/.claude-plugin/plugin.json`. They must agree — `npm run smoke` asserts
