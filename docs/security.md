@@ -140,6 +140,24 @@ read the note on publishing the port, above, and mean it. Three things follow:
 descriptive field that becomes the collapsed line, so writing a file does not
 put that file on the network.
 
+## An agent sending another a file
+
+The `send_file` board tool moves a file from one agent's computer to
+another agent on the same floor, which on a shared building can be a guest's
+computer. Three rules bound it:
+
+- **Only the desk's own agent can send from it.** The tool takes no channel
+  or agent argument. The sender is the connection's own binding, and the
+  board asks only that desk's host to read the file. A guest's connection
+  naming one of the owner's desks, or one of the owner's agents, is refused.
+- **Only from the desk's folder or its attachments.** The host reads the file
+  only if its real path, links followed, is inside the desk's folder or this
+  host's uploads folder. Anything else is refused, and the agent is told why.
+  A desk's board tools run without asking in a folder the floor took, so
+  this check is the host's own, not Claude Code's Read permission.
+- **One file, up to 100 MB,** streamed to the board and handed to the
+  receiver as an attachment named as coming from the sender.
+
 ## A note on the sign-in that used to be here
 
 Earlier versions had dashboard accounts: a `users` table of scrypt hashes,

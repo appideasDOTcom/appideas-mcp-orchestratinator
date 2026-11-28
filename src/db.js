@@ -2451,6 +2451,15 @@ export function makeStore(db) {
       q.advancePollCursor.run({ channel, agent, cursor: start });
       return n;
     },
+    /**
+     * Whether the board knows this name as an agent still on the floor (an
+     * agents row not retired). With no desk_operators row and no host, such
+     * a row was made by a non-relayed connection, the owner's own: a guest's
+     * first connect gets its operator row before its agents row (scope() in
+     * src/relay.js), and a revoke retires the row and clears the operator,
+     * so a revoked guest's name reads free again (QA, PR #66 L2).
+     */
+    agentOnFloor: (channel, agent) => { const a = q.agentRow.get(channel, agent); return !!a && !a.retired_at; },
     /** Where a guest's desk starts reading (0 for any other desk). */
     operatorStartOf: (channel, agent) => db.prepare('SELECT start_cursor FROM desk_operators WHERE channel = ? AND agent = ?').get(channel, agent)?.start_cursor ?? 0,
     clearDeskOperator: (channel, agent) => db.prepare('DELETE FROM desk_operators WHERE channel = ? AND agent = ?').run(channel, agent).changes,

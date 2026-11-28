@@ -17,8 +17,9 @@ signed out on a computer, its desks show **Sign in**.
 
 Click a desk to open its conversation, and type. You don't have to wait for it
 to finish: a message sent while it works joins what it's doing. Drop, paste or
-pick a file to hand it one. Slash commands, the model and the effort level work
-the way they do in Claude Code.
+pick a file to hand it one. `/compact`, `/clear`, `/btw` and `/mcp` work as
+they do in Claude Code, and the model and effort you pick are Claude Code's
+own.
 
 <img src="images/attachments.png" width="458" alt="A desk's composer: two files attached, a message typed, and the model and effort pickers">
 

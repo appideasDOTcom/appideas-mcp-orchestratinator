@@ -204,6 +204,13 @@ export function createScope({ store }) {
       const ag = header(req, 'x-agent') ?? header(req, 'x-orchestratinator-agent') ?? req.body?.agent;
       const who = desk(ch, ag);
       if (who && who.op !== me.op) return notYours(who.op ? who : { op: null, name: store.ownerName?.() ?? null });
+      // A name with no operator and no host may still be the owner's: an
+      // agent the owner runs from a .mcp.json of his own connects over MCP
+      // with no host, and leaves an agents row and nothing else. A guest
+      // taking that name would read its mail (QA, PR #66 L2: a DM to `dev`
+      // reached the guest). So a name the board knows as an agent on the
+      // floor is the owner's.
+      if (!who && guest && ch && ag && store.agentOnFloor?.(String(ch), String(ag))) return notYours({ op: null, name: store.ownerName?.() ?? null });
       // A guest's agent arriving as a name nobody holds is that guest's from
       // now on (board.relay v6), so a revoke can find it later.
       if (!who && guest && ch && ag) store.setDeskOperator?.(String(ch), String(ag), me.op, me.name);

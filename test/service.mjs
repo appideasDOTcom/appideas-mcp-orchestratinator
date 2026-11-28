@@ -8,9 +8,9 @@ import './../src/node-floor.js';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createHmac } from 'node:crypto';
-import { readFileSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs';
+import { readFileSync, writeFileSync, rmSync, mkdtempSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 const PORT = Number(process.env.SERVICE_TEST_PORT ?? 8903);
 const PORT2 = PORT + 1;
@@ -493,6 +493,13 @@ try {
     eq([bad.status, (await bad.json()).code], [503, 'relay_bad_signature'], 'a signature that does not verify, on /mcp: 503, its code still said');
     eq((await fetch(`${B}/api/floor`, { headers: forged })).status, 403, 'and off /mcp the same signature stays a 403');
     assert(!['desk_not_yours', 'relay_guest_scope'].includes(await mcp('open-floor', 'gdev', guest())), 'its own desk, on its own floor: let through');
+    // An owner's agent run from his own .mcp.json: no host, so no hosted row
+    // and no desk_operators row, only the agents row its connect makes. A
+    // guest asking for that name read its mail (QA, PR #66 L2).
+    const ownInit = await fetch(`${B}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-orchestratinator-key': KEY, 'x-channel': 'open-floor', 'x-agent': 'mcponly' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) });
+    await ownInit.text();
+    eq(ownInit.status, 200, 'the fixture held: the owner\'s MCP-only agent connected');
+    eq(await mcp('open-floor', 'mcponly', guest()), 'desk_not_yours', 'a guest\'s agent claiming the name of the owner\'s MCP-only agent: refused');
     const fresh = await mcp('open-floor', 'newcomer', guest());
     assert(!['desk_not_yours', 'relay_guest_scope'].includes(fresh), `a name no desk holds, on its floor: let through (${fresh})`);
   }
@@ -517,14 +524,20 @@ try {
       };
     };
     const dev = await session('open-floor', 'dev');
-    // reuse was somebody's before: it read, then was sent more it never read.
-    const before = await session('open-floor', 'reuse');
+    // reuse was an earlier guest's desk: it read, then was sent more it
+    // never read, then that guest's card was revoked, which takes the desk
+    // off the floor and frees the name. A name the owner still holds is
+    // not a guest's to take at all (L2, above), so the earlier holder is a
+    // guest, as in the walk that found this.
+    const before = await session('open-floor', 'reuse', guest({ op: 'op_old', name: 'Olga' }));
     await before('poll_messages', {});
     await dev('send_message', { to: 'reuse', body: 'for the reuse that was here before' });
     await dev('send_message', { body: 'a broadcast from before' });
     const bodies = (r) => (r.messages ?? []).map((m) => m.body);
     const unreadOf = async (ag) => (await (await fetch(`${B}/api/state`)).json()).channels.find((c) => c.channel === 'open-floor')?.agents?.find((a) => a.agent === ag)?.unread_list?.length ?? null;
     eq(await unreadOf('reuse'), 2, 'the fixture: the name has two unread on the board');
+    const revoked = await json(await fetch(`${B}/api/relay/access`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(owner()) }, body: JSON.stringify({ op: 'op_old', buildings: [] }) }));
+    eq(revoked.body?.dropped?.map((d) => d.agent), ['reuse'], 'the fixture: the earlier guest\'s card revoked, its desk left the floor');
     const gail = await session('open-floor', 'reuse', guest());
     // Read before any poll: a poll writes its own cursor down.
     eq(await unreadOf('reuse'), 0, 'once a guest\'s agent connects under it, the board counts none of it unread for the desk');
@@ -600,6 +613,25 @@ try {
     for (let i = 0; i < 40 && !item3; i++) { item3 = (await work('h-own')).find((w) => w.kind === 'send_file'); if (!item3) await sleep(100); }
     await UP.sendFile({ url: B, token: KEY, hostId: 'h-own', transfer: item3.payload.transfer, path: item3.payload.path, cwd: dir });
     assert(/is a folder; send one file/.test((await folder).error ?? ''), 'a folder: refused, one file at a time');
+    // Only from the desk's folder or its attachments (QA, PR #66 I4: the
+    // host streamed ../outside, an absolute path elsewhere, and /etc/hosts).
+    const outside = mkdtempSync(join(tmpdir(), 'orch-outside-'));
+    writeFileSync(join(outside, 'secret.txt'), 'NOT YOURS');
+    symlinkSync(join(outside, 'secret.txt'), join(dir, 'link.txt'));
+    let seq = 20;
+    const refusedPath = async (path) => {
+      const asked = call({ to: 'ofile', path }, ++seq);
+      let it = null;
+      for (let i = 0; i < 40 && !it; i++) { it = (await work('h-own')).find((w) => w.kind === 'send_file'); if (!it) await sleep(100); }
+      const r = await UP.sendFile({ url: B, token: KEY, hostId: 'h-own', transfer: it.payload.transfer, path: it.payload.path, cwd: dir });
+      return [r.error ?? null, (await asked).sent];
+    };
+    for (const [path, what] of [[join(outside, 'secret.txt'), 'an absolute path outside the folder'], [`../${basename(outside)}/secret.txt`, 'a relative path climbing out of it'], ['link.txt', 'a link inside the folder pointing out of it'], ['/etc/hosts', '/etc/hosts']]) {
+      const [why, sent] = await refusedPath(path);
+      assert(sent === false && /is outside your folder .* so it was not sent/.test(why ?? ''), `${what}: refused in words, and nothing is sent`, JSON.stringify([why, sent]));
+    }
+    const nothingFor = (await work('h-own')).filter((w) => w.kind === 'chat' && w.agent === 'ofile');
+    eq(nothingFor.length, 0, 'and ofile was sent no message for any of them');
     // Another host offering bytes for a transfer still open: refused, and
     // the transfer is still the asked host's to finish.
     const live = call({ to: 'ofile', path: 'report.txt' }, 6);

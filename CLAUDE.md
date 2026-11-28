@@ -512,7 +512,10 @@ This repo's half of M1:
     always the connection's own desk.
   - The sender's own host reads the file (`host/uploads.js` sendFile) and
     streams it to `POST /api/host/file`, which takes bytes only from the
-    host the board asked, for the transfer it made.
+    host the board asked, for the transfer it made. It reads only a file
+    whose real path is inside the desk's folder or the uploads folder (PR
+    #66 I4, after 0.16.0): the desk's board tools run unasked, so this is
+    the host's own check, not Claude Code's Read permission.
   - The board then sends it to the receiver as an attachment, "From
     <sender>:", listed as "Attached by <sender>:".
   - A host says it can do this with `files: true` at registration.
@@ -3584,12 +3587,29 @@ first session is walked in the real app on a real Claude Code: launch, Take
 a desk, first message, a permission, a question, signed out and Sign in, both
 handoffs, each a pass or a break with a screenshot (desktop-dev's
 start-scratch.mjs). The one step only a person takes is the browser sign-in;
-nothing else is put on his list as a proof. Three things from the same round
-about reading the gate:
+nothing else is put on his list as a proof. Reading the gate (0.15.0's
+round, and 0.16.0's from its fourth bullet):
 - **A page check can find its port taken by another session's rig**
   (run-release-pages numbers ports 8941 up; QA's rig held 8952, so
   check-floor-windows printed "refusing: PORT … is taken" and no verdict).
   Rerun that check alone on a free port.
+- **`exit 3 · no verdict line` with "Chrome never answered on :<port>" in
+  the check's log is a browser that did not start, not a red** (0.16.0, at
+  load 18: drive.mjs waits 60 × 150 ms). No row ran. Rerun the check alone
+  and quote both readings (check-backdrop: no verdict in the gate, 71/71
+  alone).
+- **The gate's `npm test` is one `&&` chain, so its first red skips every
+  suite after it** (0.16.0, 7194e2f: a boardlog timing row at load 61 left
+  ten suites unrun). A red that passes alone is not a full run yet. After
+  the pages, run the skipped suites in the chain's order, each to its own
+  log with load beside it, and report the gate's counts plus theirs:
+  `for s in capture floor …; do npm run test:$s > rest-$s.log 2>&1; done`.
+- **A release-page red in the round's own area is read before it is rerun**
+  (0.16.0: check-buildings "the field stays, holding what was typed", red
+  once and green 3 of 3 alone). Reading `renderBuildingsSection` found a
+  real race: a poll from before the last change, landing while focus is on
+  ✓, emptied the field. A row that drew the older state on purpose was red
+  every time. "Passes alone" says only that the timing was rare.
 - **A red that reproduces alone under extreme load needs a control at the
   parent commit**, not a verdict: test:floor's silent-room row was red twice
   at load 545 on a tree that did not touch it, the parent was green at 285,

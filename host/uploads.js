@@ -27,11 +27,12 @@
  *     as "keep nothing", and a file deleted before its message is read would
  *     be a message about nothing. A file sent again is kept from that send.
  */
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { isUnder } from './identity.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_RETENTION_DAYS = 30;
@@ -152,8 +153,8 @@ export const SEND_MAX_BYTES = 100 * 1024 * 1024;
 /**
  * Read a file on this machine for its own desk's send_file and stream it to
  * the board (contract board.files). The path is the agent's: absolute, or
- * relative to the desk's folder. Only a regular file this user can read, of
- * at most SEND_MAX_BYTES; anything else is said to the board in words
+ * relative to the desk's folder, and inside that folder or the attachments.
+ * Only a regular file this user can read, of at most SEND_MAX_BYTES; anything else is said to the board in words
  * (POST /api/host/file/fail), which tells the agent that asked. Returns
  * {ok} or {error}.
  */
@@ -171,6 +172,18 @@ export async function sendFile({ url, token, hostId, transfer, path, cwd, maxByt
   const name = basename(full);
   let st;
   try { st = statSync(full); } catch (err) { return fail(err.code === 'ENOENT' ? `${raw} does not exist on this computer` : `${raw} could not be read (${err.code ?? err.message})`); }
+  // Only from the desk's own folder or this host's attachments (QA, PR #66
+  // I4). The agent asking is the desk's own, but its board tools run unasked
+  // in a folder the floor took (the bind's mcp__orchestratinator rule), so
+  // this never meets Claude Code's Read check, and on a shared building the
+  // receiver may be a guest's computer. So the host draws the line itself,
+  // on the real path (a link inside the folder pointing out of it is out),
+  // and says it to the agent in words.
+  const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+  const roots = [cwd, uploadsDir()].filter(Boolean).map(real);
+  if (!roots.some((r) => isUnder(real(full), r))) {
+    return fail(`${raw} is outside ${cwd ? `your folder (${cwd})` : 'your folder'}, so it was not sent; send_file sends a file from your folder or from your attachments`);
+  }
   if (st.isDirectory()) return fail(`${raw} is a folder; send one file`);
   if (!st.isFile()) return fail(`${raw} is not a regular file`);
   if (st.size > maxBytes) return fail(`${name} is ${Math.round(st.size / 1048576)} MB, more than the ${Math.round(maxBytes / 1048576)} MB one send carries`);
