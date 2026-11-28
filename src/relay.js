@@ -146,7 +146,7 @@ function channelsNamed(req) {
     try { for (const p of JSON.parse(req.query.desks)) if (Array.isArray(p)) add(p[0]); } catch { /* the route refuses it */ }
   }
   for (const a of Array.isArray(req.body?.agents) ? req.body.agents : []) add(a?.channel ?? (Array.isArray(a) ? a[0] : null));
-  if (/^\/(mcp|api\/ingest)(\/|$)/.test(req.path)) add(header(req, 'x-channel') ?? header(req, 'x-orchestratinator-channel') ?? req.body?.channel);
+  if (/^\/(mcp|api\/ingest)(\/|$)/.test(req.path)) add(header(req, 'x-channel') || header(req, 'x-orchestratinator-channel') || req.body?.channel);
   return out;
 }
 
@@ -200,8 +200,23 @@ export function createScope({ store }) {
       if (who && who.op !== me.op && (who.op || me.op)) return notYours(who.op ? who : { op: null, name: store.ownerName?.() ?? null });
     }
     if (req.relay && /^\/(mcp|api\/ingest)(\/|$)/.test(req.path)) {
-      const ch = header(req, 'x-channel') ?? header(req, 'x-orchestratinator-channel') ?? req.body?.channel;
-      const ag = header(req, 'x-agent') ?? header(req, 'x-orchestratinator-agent') ?? req.body?.agent;
+      // `||`, as server.js and auth.js read them: an empty header is absent,
+      // so the other name is the one the connection is bound by, and the one
+      // checked here (QA, PR #67 finding 3: an empty x-agent let
+      // x-orchestratinator-agent through unchecked).
+      const ch = header(req, 'x-channel') || header(req, 'x-orchestratinator-channel') || req.body?.channel;
+      const ag = header(req, 'x-agent') || header(req, 'x-orchestratinator-agent') || req.body?.agent;
+      // A hook event is filed for the desk its body names (ingestHookEvent),
+      // and the check here is of the connection's. For a guest the two must
+      // be one desk, as a tool call's arguments must (resolve() in
+      // src/tools.js): QA, PR #67 N1, a guest's own headers with a body
+      // naming the owner's desk put a PermissionRequest on it.
+      if (guest && /^\/api\/ingest(\/|$)/.test(req.path)) {
+        for (const [k, v] of [['channel', ch], ['agent', ag]]) {
+          const b = req.body?.[k];
+          if (b != null && String(b) !== String(v ?? '')) return refuse(403, 'relay_guest_scope', `A guest's hook speaks only for the desk its connection names (${k} "${String(v ?? '')}"), not "${String(b).slice(0, 64)}".`);
+        }
+      }
       const who = desk(ch, ag);
       if (who && who.op !== me.op) return notYours(who.op ? who : { op: null, name: store.ownerName?.() ?? null });
       // A name with no operator and no host may still be the owner's: an

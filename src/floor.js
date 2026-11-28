@@ -3704,8 +3704,17 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   const hostMayHold = (guest, hostId, channel, agent) => {
     if (guest && !guestFloors(store, guest, [channel]).has(channel)) return false;
     const was = store.hostedDesk(channel, agent);
-    if (!was || was.host_id === hostId) return true;
-    return (store.deskOperator(channel, agent)?.op ?? null) === (guest?.op ?? null);
+    if (was) return was.host_id === hostId || (store.deskOperator(channel, agent)?.op ?? null) === (guest?.op ?? null);
+    if (!guest) return true;
+    // A guest's host naming a desk no host runs: it is that guest's only if
+    // no other operator holds the name. Another guest's agent may hold it
+    // with no host (desk_operators), and the owner may too: an agent from
+    // his own .mcp.json leaves only an agents row. Filed here, it would be
+    // this guest's, and its agent would then read that mail (QA, PR #67
+    // finding 2; the same rule as scope() in src/relay.js for /mcp).
+    const who = store.deskOperator(channel, agent);
+    if (who) return who.op === guest.op;
+    return !store.agentOnFloor?.(channel, agent);
   };
   const attributed = (req, channel, agent, text) => {
     const desk = store.deskOperator?.(channel, agent) ?? { op: null, name: null };

@@ -1,0 +1,72 @@
+[
+ [
+  "tool args: guest check removed",
+  "service",
+  "src/tools.js",
+  "  if (context.guest) {",
+  "  if (false) {"
+ ],
+ [
+  "tool args: context never says guest",
+  "service",
+  "src/server.js",
+  "guest: req.relay?.role === 'guest',",
+  "guest: false,"
+ ],
+ [
+  "tool args: only agent checked",
+  "service",
+  "src/tools.js",
+  "for (const k of ['channel', 'agent'])",
+  "for (const k of ['agent'])"
+ ],
+ [
+  "host path: owner's MCP-only name filed for a guest",
+  "service",
+  "src/floor.js",
+  "return !store.agentOnFloor?.(channel, agent);",
+  "return true;"
+ ],
+ [
+  "host path: another operator's name filed for a guest",
+  "service",
+  "src/floor.js",
+  "if (who) return who.op === guest.op;",
+  "if (who) return true;"
+ ],
+ [
+  "empty header: scope agent read with ??",
+  "service",
+  "src/relay.js",
+  "const ag = header(req, 'x-agent') || header(req, 'x-orchestratinator-agent') || req.body?.agent;",
+  "const ag = header(req, 'x-agent') ?? header(req, 'x-orchestratinator-agent') ?? req.body?.agent;"
+ ],
+ [
+  "empty header: scope channel read with ??",
+  "service",
+  "src/relay.js",
+  "const ch = header(req, 'x-channel') || header(req, 'x-orchestratinator-channel') || req.body?.channel;",
+  "const ch = header(req, 'x-channel') ?? header(req, 'x-orchestratinator-channel') ?? req.body?.channel;"
+ ],
+ [
+  "empty header: channelsNamed read with ??",
+  "service",
+  "src/relay.js",
+  "add(header(req, 'x-channel') || header(req, 'x-orchestratinator-channel') || req.body?.channel);",
+  "add(header(req, 'x-channel') ?? header(req, 'x-orchestratinator-channel') ?? req.body?.channel);"
+ ],
+ [
+  "ingest: a guest's body desk not checked",
+  "service",
+  "src/relay.js",
+  "if (guest && /^\\/api\\/ingest(\\/|$)/.test(req.path)) {",
+  "if (false) {"
+ ],
+ [
+  "ingest: only the body's agent checked",
+  "service",
+  "src/relay.js",
+  "for (const [k, v] of [['channel', ch], ['agent', ag]]) {",
+  "for (const [k, v] of [['agent', ag]]) {"
+ ]
+]

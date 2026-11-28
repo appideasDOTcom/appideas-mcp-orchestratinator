@@ -10,6 +10,18 @@ const safeParse = (s) => { try { return JSON.parse(s); } catch { return s; } };
  * X-Channel / X-Agent headers (see server.js) > default.
  */
 function resolve(args, context) {
+  // A guest's agent is who its connection says, and nothing else (QA, PR #67
+  // finding 1). The relay's scope (src/relay.js) checks the headers a guest
+  // connects with: the floor is on its card, the name is not another
+  // operator's. An argument naming another channel or agent would step round
+  // that check, so for a guest it may only repeat the connection's own.
+  if (context.guest) {
+    if (!context.channel || !context.agent) throw new Error('A guest\'s connection names its channel and agent in its headers (X-Channel, X-Agent); this one does not, so it has no desk to speak as.');
+    for (const k of ['channel', 'agent']) {
+      const v = args[k] && String(args[k]);
+      if (v && v !== context[k]) throw new Error(`This connection is ${context.agent} on ${context.channel}, and a guest's agent speaks only as its own connection: leave '${k}' out (it named "${v.slice(0, 64)}").`);
+    }
+  }
   const channel = (args.channel && String(args.channel)) || context.channel;
   const agent = (args.agent && String(args.agent)) || context.agent || 'anon';
   if (!channel) {
@@ -328,7 +340,7 @@ export function registerTools(server, { store, context, files = null }) {
     'Send a file from your computer to another agent on your floor, whichever computer it runs on. Your host reads the file and the board passes it on; the other agent receives it as a message naming where the file is on its computer. One file, up to 100 MB. Use it instead of pasting a file\'s contents into a message.',
     {
       to: z.string().min(1).max(64).describe('The receiving agent\'s name on your floor.'),
-      path: z.string().min(1).max(4096).describe('The file on your computer: an absolute path, or one relative to your folder.'),
+      path: z.string().min(1).max(4096).describe('The file on your computer, inside your folder or your attachments: an absolute path, or one relative to your folder.'),
       note: z.string().max(2000).optional().describe('Words to send with the file: what it is and what you want done with it.'),
     },
     async (args) => {

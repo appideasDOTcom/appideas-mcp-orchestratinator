@@ -345,6 +345,10 @@ app.post('/mcp', async (req, res) => {
     const context = {
       channel: header(req, 'x-channel') || header(req, 'x-orchestratinator-channel') || undefined,
       agent: header(req, 'x-agent') || header(req, 'x-orchestratinator-agent') || undefined,
+      // A guest's tool calls may not name another channel or agent
+      // (resolve() in src/tools.js). The relay verifies who a request is
+      // from ahead of every route, so this is the signed role.
+      guest: req.relay?.role === 'guest',
     };
 
     transport = new StreamableHTTPServerTransport({
