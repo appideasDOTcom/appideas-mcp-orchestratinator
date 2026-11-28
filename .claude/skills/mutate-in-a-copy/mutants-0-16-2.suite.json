@@ -39,14 +39,14 @@
   "service",
   "src/relay.js",
   "nameOf(header(req, 'x-agent')) || nameOf(header(req, 'x-orchestratinator-agent'))",
-  "header(req, 'x-agent') ?? nameOf(header(req, 'x-orchestratinator-agent'))"
+  "(header(req, 'x-agent') ?? nameOf(header(req, 'x-orchestratinator-agent')))"
  ],
  [
   "empty header: scope channel read with ??",
   "service",
   "src/relay.js",
   "nameOf(header(req, 'x-channel')) || nameOf(header(req, 'x-orchestratinator-channel'))",
-  "header(req, 'x-channel') ?? nameOf(header(req, 'x-orchestratinator-channel'))"
+  "(header(req, 'x-channel') ?? nameOf(header(req, 'x-orchestratinator-channel')))"
  ],
  [
   "empty header: channelsNamed read with ??",
