@@ -1,0 +1,50 @@
+[
+ [
+  "the other side's floor boxes nothing it has no window for",
+  "src/ui/floor.js",
+  "    const plan = heldPlan(floor?.meetings ?? floor?.meetings_held, ui.outs, Date.now(), POP_TTL_MS);",
+  "    const plan = heldPlan(floor?.meetings_held, ui.outs, Date.now(), POP_TTL_MS);"
+ ],
+ [
+  "a window does not follow the record",
+  "src/ui/floor.js",
+  "      if (r) meetingFollowRecord(r.agents ?? [], r.rev ?? 0);",
+  "      if (false) meetingFollowRecord(r.agents ?? [], r.rev ?? 0);"
+ ],
+ [
+  "a window saves its whole list",
+  "src/ui/floor.js",
+  "    const body = { id: m.id, window: POP_ID, add, remove, ...(absent.length ? { absent } : {}) };",
+  "    const body = { id: m.id, window: POP_ID, agents, absent };"
+ ],
+ [
+  "a window names itself to nobody",
+  "src/ui/floor.js",
+  "    return post('./api/floor/meeting/touch', { id: m.id, window: POP_ID })",
+  "    return post('./api/floor/meeting/touch', { id: m.id })"
+ ],
+ [
+  "a window opened on a room is not counted (survives by design: its first touch, 2 s after the open, names it, so the open's name only closes a two-second gap)",
+  "src/ui/floor.js",
+  "        ? await post('./api/floor/meeting/open', { id: spec.id, window: POP_ID })",
+  "        ? await post('./api/floor/meeting/open', { id: spec.id })"
+ ],
+ [
+  "an End elsewhere is read as a reload",
+  "src/ui/floor.js",
+  "        if (got.final) { meetingEndedElsewhere(); return null; }",
+  ""
+ ],
+ [
+  "a room ended elsewhere is noticed only at the 30 s touch",
+  "src/ui/floor.js",
+  "      else if (Date.now() - (m.touchedAt ?? 0) > 3000) await meetingTouch();",
+  ""
+ ],
+ [
+  "a desk taken out elsewhere stays here",
+  "src/ui/floor.js",
+  "      if (own || !p.inRecord || p.arriving || p.reopen) continue;",
+  "      continue;"
+ ]
+]

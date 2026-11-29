@@ -21,6 +21,8 @@ const WORK = process.argv[4];
 const CTL = process.argv[5];
 const KEY = 'k';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// The room's silence clock (SENDING_GRACE_MS in src/ui/floor.js).
+const SENDING_GRACE_S = 30;
 
 let fails = 0;
 let total = 0;
@@ -120,18 +122,29 @@ ok(msg && msg.delivs.join('|') === 'Bo delivered|Cy delivered|Dee delivered' && 
 ok(await m.evalJs(`[...document.querySelectorAll('#p-turns .m-msg')].length === 1`), 'drawn once, though three desks recorded it');
 const heard = await m.evalJs(`JSON.stringify([...document.querySelectorAll('#p-turns .t-assistant')].map((n) => [n.querySelector('.t-who').childNodes[0].textContent, n.querySelector('.t-body').textContent]))`).then(JSON.parse);
 ok(['Bo', 'Cy', 'Dee'].every((p) => heard.some(([who, body]) => who === p && body === `${p.toLowerCase()} heard: hello room`)), 'every reply comes back, labelled with its desk', JSON.stringify(heard));
-// A participant's box, clicked outside its buttons, hides or shows that
-// desk's part of the transcript (costmo, 2026-11-14).
+// A participant's box, clicked outside its buttons, chooses whose parts of
+// the transcript are shown (costmo, 2026-11-14), by the To chips' rule since
+// 0.16.3: with everyone shown a click is a solo (meetingShowClick).
 const rows = () => m.evalJs(`JSON.stringify([...document.querySelectorAll('#p-turns > [data-key]')].map((n) => ({ key: n.dataset.key, by: n.dataset.saidBy ?? null, to: [...n.querySelectorAll('.m-deliv b')].map((b) => b.textContent), body: n.querySelector('.t-body')?.textContent ?? n.textContent })))`).then(JSON.parse);
 const keys = (list) => JSON.stringify(list.map((r) => r.key));
 const boxOf = (a) => m.evalJs(`(() => { const n = document.querySelector('.m-part[data-for-agent="${a}"]'); return JSON.stringify({ off: n.classList.contains('m-off'), shown: n.dataset.shown, word: n.querySelector('.m-off-word')?.textContent ?? null, title: n.title, focused: document.activeElement === n }); })()`).then(JSON.parse);
 const boxClick = (a) => m.click(`.m-part[data-for-agent="${a}"] .m-row-name b`);
-console.log('\nevery conversation hidden, and shown again');
+const offBoxes = () => m.evalJs(`JSON.stringify([...document.querySelectorAll('.m-part.m-off')].map((n) => n.dataset.forAgent))`).then(JSON.parse);
+// Every desk but `a` shown, `a` hidden, from a room with everyone shown: the
+// first click on another is its solo, and each click after adds one.
+const hideOnly = async (a) => { for (const x of await parts(m)) if (x !== a) await boxClick(x); };
+console.log('\none conversation shown, and everyone again');
 const first = await rows();
-for (const a of ['bo', 'cy', 'dee']) await boxClick(a);
-ok((await rows()).length === 0 && /Every conversation here is hidden\. Click a name above/.test(await text(m, '#p-turns')), 'with every box clicked off the transcript says so, and how to get it back', await text(m, '#p-turns'));
-for (const a of ['bo', 'cy', 'dee']) await boxClick(a);
-ok(keys(await rows()) === keys(first) && first.length >= 4, 'and with each clicked on again it is the transcript it was, row for row', `${keys(first)} → ${keys(await rows())}`);
+await boxClick('cy');
+const soloed = await rows();
+ok(JSON.stringify(await offBoxes()) === '["bo","dee"]' && !soloed.some((r) => r.by === 'bo' || r.by === 'dee') && soloed.some((r) => r.by === 'cy'),
+  'with everyone shown, a click on Cy\'s box shows only Cy\'s part: Bo\'s and Dee\'s boxes go off, not Cy\'s', `${JSON.stringify(await offBoxes())} · ${keys(soloed)}`);
+await boxClick('cy');
+ok(keys(await rows()) === keys(first) && first.length >= 4 && !(await offBoxes()).length, 'and a click on the only box shown shows everyone again: the transcript it was, row for row', `${keys(first)} → ${keys(await rows())}`);
+await boxClick('bo');
+await boxClick('dee');
+await boxClick('cy');
+ok(!(await offBoxes()).length, 'solo Bo, then Dee, then Cy: each click after the solo adds one, and the last is everyone', JSON.stringify(await offBoxes()));
 const sent = workSince(w0).filter((x) => x.kind === 'chat');
 ok(sent.length === 3 && new Set(sent.map((x) => x.agent)).size === 3 && sent.every((x) => x.payload.text === 'hello room'), 'one chat per desk reached the host, the words as typed', JSON.stringify(sent.map((x) => x.agent)));
 ok(await m.evalJs(`document.querySelector('#p-text').value === ''`), 'the box is empty after the send');
@@ -330,10 +343,12 @@ const cyOnly = all0.find((r) => r.body === 'only cy, by name');
 const both = all0.find((r) => r.body === 'just you two');
 ok(!!cyOnly && !!both && all0.some((r) => r.by === 'cy') && all0.some((r) => r.by === 'dee') && all0.some((r) => r.by === 'bo'),
   'the fixture: Bo, Cy and Dee have each said something, and there is a message to Cy alone and one to Cy and Dee', keys(all0));
-ok(/^Click to hide Cy’s part of the conversation below/.test((await boxOf('cy')).title), 'a box says on hover what a click on it does', (await boxOf('cy')).title);
-await m.press('.m-part[data-for-agent="cy"] .m-row-name b');
+ok(JSON.stringify(await parts(m)) === '["bo","cy","dee","ed"]' && !(await offBoxes()).length, 'the fixture: Bo, Cy, Dee and Ed are the room, every part shown', JSON.stringify(await parts(m)));
+ok(/^Click to show only Cy's part of the conversation/.test((await boxOf('cy')).title), 'a box says on hover what a click on it does: with everyone shown, only that desk', (await boxOf('cy')).title);
+for (const a of ['bo', 'dee', 'ed']) await m.press(`.m-part[data-for-agent="${a}"] .m-row-name b`);
 let box = await boxOf('cy');
-ok(box.off && box.shown === 'no' && box.word === 'hidden' && /is hidden\. Click to show it again/.test(box.title), 'a real click on Cy\'s name marks its box hidden, in a word and on hover', JSON.stringify(box));
+ok(box.off && box.shown === 'no' && box.word === 'hidden' && /^Click to show Cy's part of the conversation too/.test(box.title) && JSON.stringify(await offBoxes()) === '["cy"]',
+  'real clicks on Bo (a solo), then Dee and Ed (each added) leave Cy\'s box alone hidden, in a word and on hover', JSON.stringify(box));
 await m.shot(`${shots}/meeting-hidden.png`, null, { scale: 1 });
 let now = await rows();
 ok(!now.some((r) => r.by === 'cy'), 'nothing Cy said is in the transcript', keys(now));
@@ -362,13 +377,13 @@ ok(stopOff && (await boxOf('cy')).off, 'a click on a button in the box, even a d
 await m.press('.m-part[data-for-agent="dee"] .m-state');
 now = await rows();
 box = await boxOf('dee');
-ok(box.off && box.focused && !now.some((r) => r.by === 'dee' || r.by === 'cy') && now.some((r) => r.by === 'bo'), 'a click on Dee\'s box hides Dee too, leaving Bo\'s', JSON.stringify(box));
+ok(box.off && box.focused && !now.some((r) => r.by === 'dee' || r.by === 'cy') && now.some((r) => r.by === 'bo'), 'with Bo, Dee and Ed shown, a click on Dee\'s box hides Dee (a toggle), leaving Bo\'s', JSON.stringify(box));
 ok(!now.some((r) => r.key === both.key) && now.some((r) => r.body === 'hello room'), 'the message to Cy and Dee goes once both are hidden; the one Bo also heard stays');
 await m.key('Enter');
 await sleep(200);
 now = await rows();
 box = await boxOf('dee');
-ok(!box.off && box.shown === 'yes' && box.word === null && box.focused, 'Enter on the focused box shows Dee again, and the box keeps the focus', JSON.stringify(box));
+ok(!box.off && box.shown === 'yes' && box.word === null && box.focused, 'Enter on Dee\'s focused box shows Dee again (a toggle), and the box keeps the focus', JSON.stringify(box));
 ok(now.some((r) => r.by === 'dee') && now.some((r) => r.key === both.key) && !now.some((r) => r.by === 'cy'), 'Dee\'s part and the message to Cy and Dee are back; Cy is still hidden');
 // A poll that changes a desk's state redraws the whole row of boxes. Focus
 // must come through it, or Enter works once.
@@ -383,7 +398,7 @@ await m.press('.m-part[data-for-agent="cy"] .m-row-name b');
 now = await rows();
 const was = all0.map((r) => r.key);
 const back = now.map((r) => r.key).filter((k) => was.includes(k));
-ok(!(await boxOf('cy')).off && JSON.stringify(back) === JSON.stringify(was), 'Cy clicked on again: every row that was there is back, in the order it was said', `${JSON.stringify(was)} → ${keys(now)}`);
+ok(!(await boxOf('cy')).off && !(await offBoxes()).length && JSON.stringify(back) === JSON.stringify(was), 'Cy, the last one hidden, clicked: everyone is shown, and every row that was there is back, in the order it was said', `${JSON.stringify(was)} → ${keys(now)}`);
 const iBo = now.findIndex((r) => r.body === 'bo, said meanwhile');
 const iCy = now.findIndex((r) => r.body === 'cy, said while hidden');
 ok(iCy >= 0 && iBo === iCy + 1 && iCy >= all0.length, 'and what Cy said while hidden is there now, in line: after everything before it and ahead of what Bo said next', `cy ${iCy}, bo ${iBo} of ${now.length}`);
@@ -398,6 +413,24 @@ ok(await lit() === '["bo"]', 'and Bo is still the only name lit after it', await
 await m.waitFor(`(() => { const n = [...document.querySelectorAll('#p-turns .m-msg')].find((x) => x.querySelector('.t-body')?.textContent === '/compact'); return n && /done in/.test(n.textContent); })()`, { timeout: 8000 }).catch(() => {});
 msg = await msgNode(m, '/compact');
 ok(msg?.delivs.join('|') === "Bo /compact — done in bo's window" && !msg.pending, 'the command\'s receipt stands under it, in the window\'s words', JSON.stringify(msg));
+
+console.log('\n/clear, which Claude Code runs itself (0.16.3)');
+// desktop-dev's walk of 0.16.2: the room drew each desk's raw "command-name ·
+// /clear clear" line, read "not recorded — send again" on one desk and "in
+// line" for ever on the other, and the new conversations never heard they
+// were in a room. The stand-in host does what Claude Code does: no user turn,
+// a new conversation, its own record of the command on it.
+const wClear = work().length;
+await say(m, '@dee /clear');
+await m.waitFor(`(() => { const n = [...document.querySelectorAll('#p-turns .m-msg')].find((x) => x.querySelector('.t-body')?.textContent === '/clear'); return n && !n.classList.contains('t-pending'); })()`, { timeout: 10000 }).catch(() => {});
+msg = await msgNode(m, '/clear');
+ok(msg?.delivs.join('|') === 'Dee cleared — a new conversation' && !msg.pending, 'a /clear settles on the desk\'s own record of it: "cleared — a new conversation", in green', JSON.stringify(msg));
+ok(!/command-name/.test(await text(m, '#p-turns')), 'and the room draws no raw command-name line for it: the record is folded under the message', await text(m, '#p-turns'));
+await sleep(SENDING_GRACE_S * 1000 + 1500);
+msg = await msgNode(m, '/clear');
+ok(msg?.delivs.join('|') === 'Dee cleared — a new conversation', 'still so past the room\'s 30 s silence clock: never "not recorded — send again"', JSON.stringify(msg));
+const retold = workSince(wClear).filter((w) => w.kind === 'chat' && w.agent === 'dee' && /^<meeting-room>You are now in a meeting room/.test(w.payload?.text ?? ''));
+ok(retold.length === 1, 'Dee\'s new conversation is told it is in the room, once', JSON.stringify(workSince(wClear).map((w) => [w.kind, w.agent, String(w.payload?.text ?? '').slice(0, 40)])));
 // costmo, 2026-11-27: a /compact or /btw sent from a room stood at the foot
 // of the transcript for days, under everything said after it, and /compact's
 // receipt kept its first word ("compacting") after the compaction ended.
@@ -444,7 +477,7 @@ formSeed.kill();
 formSeed2.kill();
 
 console.log('\nRemove, and Bring back from the floor');
-await boxClick('dee');
+await hideOnly('dee');
 const deeHid = (await boxOf('dee')).off && !/dee heard: hello room/.test(await text(m, '#p-turns'));
 await m.click('.m-part[data-for-agent="dee"] [data-act="m-remove"]');
 await sleep(600);
@@ -474,7 +507,7 @@ ok((await floorPanel(floor)).composer, 'and the floor panel is Cy\'s chat again'
 
 console.log('\na reload is the same room');
 const litBeforeReload = await lit();
-await boxClick('ed');
+await hideOnly('ed');
 const edHid = (await boxOf('ed')).off;
 await m.evalJs('location.reload(); 1');
 await sleep(1500);

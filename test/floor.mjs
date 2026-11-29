@@ -4378,6 +4378,73 @@ try {
     assert(!!ended.ended_at, 'and says when it ended');
     r = await op('/api/floor/meeting/open', { id: room.id });
     eq(r.body.room.ended_at, null, 'a window opening on it (a reload, a Resume) makes it open again — ended is not final');
+
+    // A meeting on a shared floor (0.16.3, costmo 2026-11-29): a window on
+    // each side of one record. Each floor boxes it from `meetings`, each
+    // window follows its participants, either changes them, one window
+    // closing is that side leaving, and End meeting ends it for both.
+    {
+      const openOf = async () => ((await floor()).meetings ?? []).find((x) => x.id === room.id) ?? null;
+      await op('/api/floor/meeting/participants', { id: room.id, agents: ['mia', 'oli'] });
+      let got = await openOf();
+      eq([got?.channel, got?.agents, got?.held, Number.isInteger(got?.rev)], [MCH, ['mia', 'oli'], false, true],
+        '/api/floor lists every open meeting with who is in it by the record, for a floor with no window on it to box');
+      const rev0 = got.rev;
+      eq((await op('/api/floor/meeting/open', { id: room.id, window: 'win-a' })).status, 200, 'the owner\'s window opens on it');
+      eq((await op('/api/floor/meeting/touch', { id: room.id, window: 'win-b' })).body.live, true, 'and the guest\'s window says it is open on it too');
+      eq([(await op('/api/floor/meeting/open', { id: room.id, window: 'win-b' })).body.others, (await op('/api/floor/meeting/open', { id: room.id })).body.others], [1, 0],
+        'a window opening on a room another window has open is told so (it then marks nothing absent that the other window has); a page from before is told nothing');
+      r = await op('/api/floor/meeting/participants', { id: room.id, window: 'win-b', add: [], remove: ['oli'] });
+      eq([(r.body.room?.participants ?? []).filter((p) => !p.absent).map((p) => p.agent), r.body.room?.rev > rev0, r.body.code ?? null], [['mia'], true, null],
+        'a Remove from one window is a delta: Oli is out of the record, and its rev moves, so the other window follows');
+      eq((await openOf()).agents, ['mia'], 'and the other side\'s floor reads it from /api/floor');
+      r = await op('/api/floor/meeting/participants', { id: room.id, window: 'win-a', add: [], remove: [] });
+      eq((r.body.room?.participants ?? []).filter((p) => !p.absent).map((p) => p.agent), ['mia'],
+        'a save from the other window that changed nothing of its own does not put Oli back, as its whole list would have');
+      r = await op('/api/floor/meeting/participants', { id: room.id, window: 'win-a', add: ['oli'], remove: [] });
+      eq((r.body.room?.participants ?? []).map((p) => p.agent), ['mia', 'oli'], 'and an Add from it puts Oli in, beside what is there');
+      eq((await op('/api/floor/meeting/participants', { id: room.id, window: 'win-a', add: ['zed-nobody'] })).body.code, 'not_on_floor', 'an Add of a desk not on the floor is refused, as a list naming it is');
+      await op('/api/floor/meeting/participants', { id: room.id, agents: ['mia'], absent: ['oli'] });
+      r = await op('/api/floor/meeting/participants', { id: room.id, window: 'win-a', add: [], remove: [] });
+      eq((r.body.room?.participants ?? []).map((p) => [p.agent, !!p.absent]), [['mia', false], ['oli', true]], 'a delta keeps an absent desk as the record had it');
+      await op('/api/floor/meeting/participants', { id: room.id, agents: ['mia', 'oli'] });
+      r = await op('/api/floor/meeting/participants', { id: room.id, window: 'win-a', add: [], remove: [], absent: ['oli'] });
+      eq((r.body.room?.participants ?? []).map((p) => [p.agent, !!p.absent]), [['mia', false], ['oli', true]],
+        'a delta naming a present desk absent (a Resume that could not reopen it) takes it out of the room\'s present desks, kept for the next Resume');
+      await op('/api/floor/meeting/participants', { id: room.id, agents: ['mia', 'oli'] });
+      r = await op('/api/floor/meeting/end', { id: room.id, window: 'win-a' });
+      eq([r.body.ended, r.body.left], [false, true], 'the owner closing its window, with the guest\'s still open: that side leaves, and the meeting goes on');
+      eq((await openOf())?.agents, ['mia', 'oli'], 'it is still open, with both desks');
+      said = await mcpCall('mia', 'send_message', { body: 'after one side left' });
+      eq(said.meeting_room?.reached, ['oli'], 'and still contains its desks');
+      r = await op('/api/floor/meeting/end', { id: room.id, window: 'win-b' });
+      eq(r.body.ended, true, 'the last window closing ends it, as one window always did');
+      r = await op('/api/floor/meeting/touch', { id: room.id, window: 'win-b' });
+      eq([r.body.live, r.body.final], [false, false], 'a touch then says ended, not by End meeting: a reloading window opens it again');
+      eq(await openOf(), null, 'and it is off the open list');
+      await op('/api/floor/meeting/open', { id: room.id, window: 'win-a' });
+      await op('/api/floor/meeting/touch', { id: room.id, window: 'win-b' });
+      const { default: Database2 } = await import('better-sqlite3');
+      const sql2 = new Database2(DB_PATH);
+      sql2.prepare(`UPDATE meeting_windows SET seen_at = datetime('now', '-10 minutes') WHERE meeting_id = ? AND wid = 'win-b'`).run(room.id);
+      sql2.close();
+      eq((await op('/api/floor/meeting/end', { id: room.id, window: 'win-a' })).body.ended, true, 'a window that has not said it is open for minutes (crashed) does not hold a meeting open when the other closes');
+      await op('/api/floor/meeting/open', { id: room.id, window: 'win-a' });
+      await op('/api/floor/meeting/touch', { id: room.id, window: 'win-b' });
+      r = await op('/api/floor/meeting/end', { id: room.id, window: 'win-a', final: true });
+      eq(r.body.ended, true, 'End meeting in one window, with the other open: it ends for both');
+      r = await op('/api/floor/meeting/touch', { id: room.id, window: 'win-b' });
+      eq([r.body.live, r.body.final], [false, true], 'and the other window\'s touch says it was ended by End meeting, so it says the meeting has ended rather than opening it again');
+      await op('/api/floor/meeting/open', { id: room.id, window: 'win-a' });
+      eq((await op('/api/floor/meeting/touch', { id: room.id, window: 'win-a' })).body.live, true, 'a Resume opens it again, End or no End');
+      await op('/api/floor/meeting/touch', { id: room.id, window: 'win-b' });
+      eq((await op('/api/floor/meeting/hold', { id: room.id, window: 'win-b' })).body.held, true, 'one side\'s app quitting holds it');
+      eq((await op('/api/floor/meeting/end', { id: room.id, window: 'win-a' })).body.ended, true, 'and the held side is no longer a window on it, so the other side closing its window is the last one going');
+      r = await op('/api/floor/meeting/open', { id: room.id });
+      eq(r.body.room.ended_at, null, 'a page from before names no window, and opens it as before');
+      eq((await op('/api/floor/meeting/end', { id: room.id })).body.ended, true, 'and its close ends it, as one window always did');
+      await op('/api/floor/meeting/open', { id: room.id });
+    }
     eq((await op('/api/floor/meeting/open', { id: 999999 })).body.code, 'no_room', 'a room the board does not have is said, not guessed');
 
     for (let i = 0; i < MEETINGS_KEEP + 2; i++) await op('/api/floor/meeting', { channel: MCH, agents: ['noa'] });
@@ -4411,7 +4478,7 @@ try {
       cut('  /* ---------- bulk selection: what the page decides ---------- */', '  /* ---------- bulk selection: the drawing ---------- */'),
       cut('  /* ---------- popouts: what the page decides ---------- */', '  /* ---------- meeting rooms: what the page decides ---------- */'),
       cut('  /* ---------- meeting rooms: what the page decides ---------- */', '  /* ---------- meeting rooms: the decisions end ---------- */'),
-      'export { meetingQuery, meetingOf, meetingPlace, meetingChip, meetingAddable, meetingEntry, meetingEntryWord, meetingItems, meetingShown, meetingHiddenNote, meetingResumePlan, meetingTo, meetingToClick, meetingToLeft, meetingToTitle, meetingToLine, meetingNudgeChip, meetingMentions, MEET_STATE_WORD, MEET_W, nudgePlan };',
+      'export { meetingQuery, meetingOf, meetingPlace, meetingChip, meetingAddable, meetingEntry, meetingEntryWord, meetingItems, meetingShown, meetingShowClick, meetingShowLeft, meetingShowTitle, meetingHiddenNote, meetingResumePlan, meetingTo, meetingToClick, meetingToLeft, meetingToTitle, meetingToLine, meetingNudgeChip, meetingMentions, MEET_STATE_WORD, MEET_W, nudgePlan };',
     ].join('\n'));
     let pg;
     try { pg = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
@@ -4436,6 +4503,20 @@ try {
     const e0 = { agent: 'bo', host: 'h', base: 10, state: 'line' };
     eq(pg.meetingEntry(e0, 'hi', [{ id: 9, role: 'user', text: 'hi' }], null).state, 'line', 'an older turn with the same words is not this message');
     eq(pg.meetingEntry(e0, 'hi  there', [{ id: 11, role: 'user', text: 'hi there' }], null), { ...e0, state: 'recorded', turn: 11 }, 'recorded: the desk\'s own user turn after it was sent');
+    // /clear from a room (0.16.3; desktop-dev's walk of 0.16.2): Claude Code
+    // writes no user turn for it, only its own record, on the new conversation.
+    const clr = { id: 30, role: 'context', tool_name: 'command-name', text: '<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>' };
+    eq(pg.meetingEntry(e0, '/clear', [clr], null), { ...e0, state: 'done', words: 'cleared — a new conversation', turn: 30, at: 30 },
+      'a /clear settles on the desk\'s own record of the command: done, in words, and that record folded under the message');
+    eq(pg.meetingEntry(e0, '/cost', [{ ...clr, text: '<command-name>/cost</command-name><command-args></command-args>' }], null).words, '/cost — done', 'any command Claude Code runs itself settles the same way');
+    eq(pg.meetingEntry(e0, '/clear', [{ ...clr, text: '<command-name>/cost</command-name>' }], null).state, 'line', 'another command\'s record is not this one');
+    eq(pg.meetingEntry(e0, '/clear', [{ ...clr, id: 9 }], null).state, 'line', 'nor is one from before the message was sent');
+    eq(pg.meetingEntry(e0, 'clear the cache please', [clr], null).state, 'line', 'and words that are not a command never settle on a command\'s record');
+    {
+      const sends = [{ seq: 1, entries: [{ agent: 'bo', state: 'done', turn: 30, at: 30 }, { agent: 'cy', state: 'done', turn: 31, at: 31 }] }];
+      const items = pg.meetingItems([{ agent: 'bo', turns: [{ id: 29, role: 'assistant', text: 'ready' }, clr] }, { agent: 'cy', turns: [{ ...clr, id: 31 }] }], sends, []);
+      eq(items.map((it) => it.key), ['t:29', 'send:1'], 'in the transcript the command is the room\'s one message, with no raw command-name line from each desk beside it');
+    }
     eq(pg.meetingEntry(e0, 'hi', [{ id: 11, role: 'error', text: 'no window' }, { id: 12, role: 'user', text: 'hi' }], null).state, 'failed', 'an error turn first is a failure (settle()\'s rule)');
     eq(pg.meetingEntry(e0, 'hi', [], { state: 'queued', text: 'hi' }).state, 'queued', 'queued: the window\'s own note');
     eq(pg.meetingEntry({ ...e0, state: 'queued' }, 'hi', [], null).state, 'queued', 'and that sticks until the turn comes');
@@ -4598,6 +4679,30 @@ try {
     eq([T(null, 'cy'), T(new Set(['cy']), 'cy'), T(new Set(['cy']), 'dee'), T(new Set(['cy', 'dee']), 'dee'), T(new Set(['bo', 'cy', 'dee']), 'ed')],
       ['Only CY hears your messages', 'Everyone hears your messages', 'DEE hears your messages too', 'Leave DEE out of your messages', 'Everyone hears your messages'],
       'each chip says on hover what a click on it will do');
+    // A click on a participant's box (costmo, 2026-11-29, 0.16.3): whose
+    // conversations are shown, by the To chips' rule. The answer is who is
+    // hidden; shown is the room less it.
+    const shownOf = (h) => (h.size ? R.filter((a) => !h.has(a)) : 'everyone');
+    const showAfter = (start, ...clicks) => shownOf(clicks.reduce((h, a) => pg.meetingShowClick(R, h, a), start));
+    eq(showAfter(new Set(), 'cy'), ['cy'], 'with every conversation shown, a click on a box shows only that desk — it no longer hides the one clicked');
+    eq(showAfter(new Set(), 'cy', 'cy'), 'everyone', 'a click on the only shown box shows everyone again, never nobody');
+    eq(showAfter(new Set(), 'cy', 'dee'), ['cy', 'dee'], 'with one shown, a click on another shows it too');
+    eq(showAfter(new Set(), 'cy', 'dee', 'bo', 'dee'), ['bo', 'cy'], 'with some shown and not all, a click toggles the one clicked');
+    eq(showAfter(new Set(), 'cy', 'dee', 'bo', 'ed'), 'everyone', 'showing the last hidden one is everyone again');
+    eq(showAfter(new Set(), 'cy', 'dee', 'bo', 'ed', 'ed'), ['ed'], 'so the click after that is a solo again');
+    eq(R.map((a) => showAfter(new Set(['bo', 'dee', 'ed']), a)), [['bo', 'cy'], 'everyone', ['cy', 'dee'], ['cy', 'ed']], 'from one shown: every other box adds itself, and its own shows everyone');
+    eq(showAfter(new Set(R), 'dee'), ['dee'], 'with every box off (nothing a click reaches), a click shows the one clicked');
+    eq(shownOf(pg.meetingShowClick(['bo'], new Set(), 'bo')), 'everyone', 'a room of one stays shown');
+    eq(shownOf(pg.meetingShowClick(R, new Set(['bo']), 'zed')), ['cy', 'dee', 'ed'], 'a name that is not in the room changes nothing');
+    const hid = new Set(['bo']);
+    pg.meetingShowClick(R, hid, 'cy');
+    eq([...hid], ['bo'], 'the set it was given is left as it was');
+    eq([...pg.meetingShowLeft(['bo', 'dee'], new Set(['bo', 'dee']), 'cy')], [], 'the one desk shown leaving shows everyone left, rather than every box off');
+    eq([...pg.meetingShowLeft(['bo', 'dee'], new Set(['cy', 'dee']), 'cy')], ['dee'], 'a hidden desk that leaves is shown again, and the rest stay as chosen');
+    const ST = (h, a) => pg.meetingShowTitle(R, h, a, a.toUpperCase());
+    eq([ST(new Set(), 'cy'), ST(new Set(['bo', 'dee', 'ed']), 'cy'), ST(new Set(['bo', 'dee', 'ed']), 'dee'), ST(new Set(['bo', 'ed']), 'dee'), ST(new Set(['dee']), 'dee')].map((t) => t.split('.')[0]),
+      ["Click to show only CY's part of the conversation", "Click to show everyone's part of the conversation again", "Click to show DEE's part of the conversation too, where it was said", "Click to hide DEE's part of the conversation", "Click to show DEE's part of the conversation too, where it was said"],
+      'each box says on hover what a click on it will do');
 
     // A meeting on the floor (costmo, 2026-11-16): its desks in a box of
     // their own. Where everything stands is one function over the drawn
@@ -4647,6 +4752,13 @@ try {
       const stale = new Map([['f|bo', { at: now - T - 1, id: 'win', held: false, meeting: 7 }]]);
       eq(fp.heldPlan(held.slice(0, 1), stale, now, T).open, [7], 'a window entry gone stale is no window');
       eq(fp.heldPlan(undefined, new Map(), now, T), { set: [], drop: [], open: [] }, 'a board from before it sends no list, and nothing is done');
+      // 0.16.3: every open meeting, `held` false for one open in a window
+      // this browser does not have (the other side of a shared floor).
+      const live = [{ id: 11, channel: 'f', agents: ['gus', 'hal'], held: false }, { id: 12, channel: 'f', agents: ['ivy'], held: true }];
+      const lp = fp.heldPlan(live, new Map([['f|hal', { at: now - 100, id: 'win', held: true, meeting: 11 }]]), now, T);
+      eq(lp.set.map(([k, o]) => [k, o.meeting, o.kept]), [['f|gus', 11, true], ['f|ivy', 12, true]],
+        'a meeting open in somebody else\'s window is boxed here as kept, for each desk no window in this browser has');
+      eq(fp.heldPlan(live, new Map(), now, T).open, [12], 'and only a held one is opened by itself: another person\'s meeting is never put on this screen unasked');
     }
 
     const desksOf = (...names) => names.map((agent) => ({ agent }));
@@ -4819,6 +4931,23 @@ try {
     eq(kinds(roomNoticePlan([], [{ channel: 'f', agent: 'bo-2', meeting_id: 1 }], new Set(['f|bo-2']))), ['forget:bo-2:1'],
       'a second session made for a room is closed when the room ends, so it is told nothing');
     eq(kinds(roomNoticePlan([room(1, ['bo'], { open: false, holding: true })], [])), [], 'a silent room tells nobody they have entered it');
+    // A /clear in a room (0.16.3; desktop-dev's walk of 0.16.2: the new
+    // conversations had no meeting-room line).
+    const sess = (m) => (c, a) => m[a] ?? null;
+    const toldOn = (agent, sid) => ({ channel: 'f', agent, meeting_id: 1, session_id: sid });
+    let again = roomNoticePlan([room(1, ['bo', 'cy'])], [toldOn('bo', 's1'), toldOn('cy', 'c1')], new Set(), sess({ bo: 's2', cy: 'c1' }));
+    eq([kinds(again), again[0]?.again, again[0]?.others, again[0]?.session], [['enter:bo:1'], true, ['cy'], 's2'],
+      'a desk told of the room on one conversation and on another now (a /clear) is told again, naming the others, and the new conversation is written down');
+    eq(kinds(roomNoticePlan([room(1, ['bo'])], [toldOn('bo', 's1')], new Set(), sess({ bo: 's1' }))), [], 'on the same conversation it is not');
+    eq(kinds(roomNoticePlan([room(1, ['bo'], { seats: { bo: 's1' } })], [toldOn('bo', 's1')], new Set(), sess({ bo: 's2' }))), [],
+      'nor when the room\'s record still has it on the conversation it was told on: moved while the room stood ended, and about to be reopened on the room\'s own');
+    eq(kinds(roomNoticePlan([room(1, ['bo'], { seats: { bo: 's2' } })], [toldOn('bo', 's1')], new Set(), sess({ bo: 's2' }))), ['enter:bo:1'],
+      'and it is when the room\'s window has saved it on the new one, which is what a /clear under the room does');
+    eq(kinds(roomNoticePlan([room(1, ['bo'])], [toldOn('bo', 's1')], new Set(), sess({ bo: 'host:h:f:bo' }))), [], 'nor while the new one is only a host\'s placeholder, not yet named');
+    again = roomNoticePlan([room(1, ['bo'])], [toldOn('bo', null)], new Set(), sess({ bo: 's1' }));
+    eq([kinds(again), again[0]?.session], [['quiet:bo:1'], 's1'], 'a desk told before its conversation was named has it written down, and is sent nothing');
+    eq(kinds(roomNoticePlan([room(1, ['bo'])], [toldOn('bo', 's1')])), [], 'with no way to read conversations (a caller from before), nothing changes');
+    eq(roomNoticePlan([room(1, ['bo'])], [], new Set(), sess({ bo: 's1' }))[0].session, 's1', 'a first notice writes down the conversation it went to');
 
     // End to end: the board queues each notice as chat work for the desk's host.
     const TCH = 'tell-ch';
@@ -4869,6 +4998,22 @@ try {
     eq(sqlT.prepare(`SELECT agent, meeting_id FROM room_told WHERE channel = ? ORDER BY agent`).all(TCH).map((x) => `${x.agent}:${x.meeting_id}`), ['tia:' + tRoom, 'udo:' + tRoom, 'vel:' + tRoom],
       'what each desk was told is kept in the database, so a board restarted mid-meeting still owes the way back');
     sqlT.close();
+    // A /clear in the room: the host names tia's new conversation.
+    desksT[0] = { ...desksT[0], session_id: 'sdk-tia-cleared' };
+    await regT();
+    await sleep(2100);
+    await fetch(`${HOST}/api/floor`).then((x) => x.json());
+    eq(await told(), [], 'the host naming a new conversation alone tells nobody: the room\'s record still has tia on the one it was told on');
+    // The room's window sees the conversation change under tia and saves
+    // the room (meetingTick → meetingSave), which writes the new one into
+    // tia's seat: that is a /clear under the room.
+    await opT('/api/floor/meeting/participants', { id: tRoom, window: 'w-tell', add: [], remove: [] });
+    await sleep(2100);
+    await fetch(`${HOST}/api/floor`).then((x) => x.json());
+    eq(await told(), ['tia:enter'], 'a desk whose conversation changed under the room (a /clear) is told again that it is in it, and only that desk');
+    await sleep(2100);
+    await fetch(`${HOST}/api/floor`).then((x) => x.json());
+    eq(await told(), [], 'once: its new conversation is written down with the notice');
     await opT('/api/floor/meeting/end', { id: tRoom, final: true });
     eq((await told()).length, 3, 'and is cleared as each is told it is back');
   }

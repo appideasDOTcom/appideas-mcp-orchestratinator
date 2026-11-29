@@ -401,6 +401,23 @@ try {
     eq((await json(await fetch(`${B}/api/floor/turns?channel=open-floor&agent=dev`, { headers: hdr(guest()) }))).status, 200, 'its own building\'s floor: read');
     const other = await (await fetch(`${B}/api/floor`, { headers: hdr(guest({ buildings: ['b_unknown000'] })) })).json();
     eq(other.channels.length, 0, 'a card naming a building this board does not have opens nothing');
+    // A meeting room is named by its number alone, so the scope above (which
+    // reads the floors a request names) never saw its floor (0.16.3): a
+    // guest reaches a room only on its own buildings' floors.
+    const made = async (channel) => (await json(await fetch(`${B}/api/floor/meeting`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel, agents: ['dev'] }) }))).body;
+    const priv = await made('private');
+    const mine = await made('open-floor');
+    assert(priv.room?.id && mine.room?.id, priv.room?.id && mine.room?.id ? "the fixture: a meeting on each floor" : `the fixture: a meeting on each floor (${JSON.stringify([priv, mine])})`);
+    const asGuest = (path, body) => fetch(`${B}${path}`, { method: 'POST', headers: { ...hdr(guest()), 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(json);
+    for (const [path, body] of [['/api/floor/meeting/touch', {}], ['/api/floor/meeting/open', {}], ['/api/floor/meeting/participants', { add: [], remove: ['dev'] }], ['/api/floor/meeting/hold', {}], ['/api/floor/meeting/end', { final: true }]]) {
+      const r = await asGuest(path, { id: priv.room.id, ...body });
+      eq([r.status, r.body?.code], [404, 'no_room'], `${path.split('/').pop()} of a room on a floor outside its card: no such room, to the guest`);
+    }
+    eq((await json(await fetch(`${B}/api/floor/meetings`))).body.rows.find((x) => x.id === priv.room.id)?.ended_at ?? null, null, 'and the owner\'s room is untouched: still open, Dev still in it');
+    eq((await asGuest('/api/floor/meeting/touch', { id: mine.room.id, window: 'g-win' })).body?.live, true, 'a room on its own building\'s floor: reached');
+    const gf = await (await fetch(`${B}/api/floor`, { headers: hdr(guest()) })).json();
+    eq(gf.meetings.map((x) => x.channel), ['open-floor'], 'and /api/floor\'s open meetings are its floors\' only, as meetings_held are');
+    for (const r of [priv, mine]) await fetch(`${B}/api/floor/meeting/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: r.room.id, final: true }) });
   }
 
   console.log('\nM2: whose a desk is, and who may act on it');

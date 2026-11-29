@@ -335,7 +335,12 @@ ok(['bo', 'cy', 'dee'].every((n) => inside(deskOf(lab, n).hit, a.frame)) && /^Bo
 ok(a.frame.h < boxOf(roomOf(await read(floor)), A.id).frame.h + 1 && a.frame.b < b.frame.t && deskOf(lab, 'fay').at[1] === deskOf(lab, 'ed').at[1], 'one row shorter now, with the second box and the rest moved up under it');
 
 console.log('\nEnd meeting, pressed while the room is selecting');
-const chatsBefore = work().filter((x) => x.kind === 'chat').length;
+// A room's notice (<meeting-room>…, since 2026-11-19) is the board telling a
+// desk it entered or left, not anything typed for the operator: the row
+// below is about End typing nothing of its own, and counted the notices too
+// (red at 4f21aed, 0.16.2, before 0.16.3 touched this check).
+const typed = () => work().filter((x) => x.kind === 'chat' && !/^<meeting-room>[\s\S]*<\/meeting-room>$/.test(String(x.payload?.text ?? '').trim()));
+const chatsBefore = typed().length;
 await floor.click('svg.room[data-channel="lab"] [data-act="select-room"]');
 await floor.waitFor(`!!document.querySelector('svg.room[data-channel="lab"].selecting')`);
 await floor.click('svg.room.selecting .desk[data-agent="ed"] .deskHit');
@@ -464,7 +469,7 @@ ok(lab.boxes.length === 0 && lab.desks.every((d) => JSON.stringify(d.at) === JSO
 ok(JSON.stringify(lab.viewBox) === JSON.stringify(home.viewBox) && lab.meta === home.meta && r.totals === r0.totals, 'and the room is the size it was, with the counts it had', JSON.stringify([home.viewBox, lab.viewBox]));
 rec = (await meetings()).find((x) => x.id === A.id);
 ok(!!rec?.ended_at && rec.participants.map((p) => p.agent).join() === 'bo,cy,dee', 'the board has the room ended with the three who were in it at the end: it is in Recent meeting rooms for Resume', JSON.stringify(rec));
-ok(work().filter((x) => x.kind === 'chat').length === chatsBefore, 'and ending a meeting from the floor, four times over, typed into nobody\'s window');
+ok(typed().length === chatsBefore, 'and ending a meeting from the floor, four times over, typed into nobody\'s window', JSON.stringify(typed().slice(chatsBefore).map((x) => [x.agent, String(x.payload?.text ?? '').slice(0, 40)])));
 await floor.click('[data-act="meetings"]');
 await floor.waitFor(`!!document.querySelector('.meet-row')`, { timeout: 5000 });
 ok(await floor.evalJs(`!![...document.querySelectorAll('.meet-row')].find((x) => x.querySelector('[data-do="meeting-resume"][data-id="${A.id}"]'))`), 'where the floor lists it, with Resume');

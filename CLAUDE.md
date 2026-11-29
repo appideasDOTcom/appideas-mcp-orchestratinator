@@ -604,6 +604,72 @@ and 36).
   service, its builds, or where we test is published until costmo gives
   the go (2026-11-28).
 
+## Meeting rooms on a shared floor, /clear, and the visibility boxes (0.16.3)
+
+costmo, 2026-11-29, three shortcomings and three rulings by AskUserQuestion.
+What each piece is, and why, is on the code.
+- **A meeting is the board's record, seen from both sides.** The floor
+  used to box a meeting from this browser's own room windows (`ui.outs`)
+  alone, so on a shared floor the other side saw everyone at their desks.
+  `/api/floor` now carries `meetings`: every open meeting, with its
+  agents by the record and a `rev`. Each floor boxes any whose desks no
+  window in this browser has, through the held-meeting path (`heldPlan`).
+  His rulings:
+  - **The other side opens a room window by clicking the box**, never
+    unasked. Only a *held* meeting reopens by itself.
+  - **Closing one side's window is that side leaving.** The board counts
+    room windows (`meeting_windows`, a page's `POP_ID`), and a close ends
+    the meeting only when no other window has touched it within
+    `MEETING_LIVE_SECONDS`. A hold drops the holding window.
+  - **End meeting ends it for both** (`ended_final`). The other window's
+    touch reads `final` and says "This meeting has ended", where a
+    non-final end (a reload's) is opened again as before.
+- **Either side adds and removes.** A window saves its own changes
+  (`add`/`remove`) against the record, never its whole list, which would
+  undo the other window's change. Each window follows the record
+  (`meetingFollowRecord`): a desk added or removed there is joined or
+  taken out here, with a note. A desk this browser cannot take (out in a
+  popout of its own) is said once and not marked absent while another
+  window is open on the room (`others` on `/open`). A delta's `absent`
+  takes the desk out of the present list, which Resume relies on.
+- **A desk a room window here has just let go of is not kept for its
+  meeting for 6 s** (`LEFT_HERE_MS`, `ui.leftHere`), unless the meeting is
+  held. A poll answered just before the board heard an End still lists
+  the meeting. Kept from it, the ended meeting was boxed again, and Recent
+  meeting rooms took it for one open in a window and left it out (red in
+  check-meeting's Resume rows, and in a HEAD-versus-tree A/B). Kept
+  entries for a meeting the board no longer lists go at once. The cost:
+  after a side closes its own window, its floor takes up to 6 s to box the
+  meeting again from the other side.
+- **A guest reaches a room only on its own buildings' floors.** A room is
+  named by its number alone, so the relay's scope never saw its floor:
+  `roomOr404` checks it (this was a gap before 0.16.3).
+- **/clear from a room settles on Claude Code's own record of it.** It
+  writes no user turn, only a `command-name` context turn on the new
+  conversation (desktop-dev's walk of 0.16.2 on 2.1.331). That record is
+  the message's receipt (`meetingEntry`), folded under it, and reads
+  "cleared — a new conversation". The room used to draw the raw line,
+  then say "not recorded — send again" on one desk and "in line" for ever
+  on the next.
+- **A desk cleared in a room is told again that it is in the room.**
+  `room_told.session_id` is the conversation the note went to. The note
+  is sent again when the desk is on another one *and the room's own
+  record has it there* (the room's window saves that on a /clear). A desk
+  moved while its room stood ended, which Resume is about to reopen on
+  the room's own conversation, is not told on the way out: without that
+  rule, check-meeting's busy-Resume rows went red.
+- **The participant boxes take the To chips' rule** (`meetingShowClick`).
+  With everyone shown, a click shows only that desk; a click on the only
+  one shown shows everyone. A click on another adds it, and otherwise a
+  click toggles. The solo desk leaving shows everyone (`meetingShowLeft`).
+- Tested by test:floor and test:service (the rows say 0.16.3), and on the
+  page by check-meeting (the boxes, /clear) and **check-meeting-shared.mjs**
+  (two relay hops, an owner and a guest, both directions). The mutant lists
+  are `mutants-0-16-3.suite.json`, `mutants-meeting-shared.page.json` and
+  `mutants-meeting-0-16-3.page.json`. check-meeting-box's "typed into
+  nobody's window" row was red at 0.16.2 (it counted the room notices) and
+  now leaves them out.
+
 ## Three boards, one of them ours
 
 Desks on this machine point at three different servers. **Only
