@@ -590,6 +590,87 @@ this check a 30 ms `setTimeout` in the floor tab, set from a BroadcastChannel
 handler, fired after 400 ms, after the room's window was back. A row that
 has to act inside a gap acts in the handler itself, not on a timer.
 
+### check-meeting-shared.mjs — a meeting on a shared floor (0.16.3)
+
+An owner and a guest each in **a browser of their own**: two
+`relay-hop.mjs` stand-ins on two origins (`b7k2.localhost:<HOP>` signed as
+the owner, `g9q4.localhost:<HOP+1>` as the guest Gail), so the two sides
+share no Web Locks, BroadcastChannel or SharedWorker, as two apps on two
+computers do not. One Chrome is enough: the browser keys all three by
+origin. [`run-check-meeting-shared.sh`](run-check-meeting-shared.sh) is
+check-guest's fixture (seed-select's `beta` moved into a building
+"Shared", Gail's host running `gwen`, the owner's `fay`) with this check:
+
+```bash
+PORT=8971 CDP=9311 .claude/skills/verify-ui-change/run-check-meeting-shared.sh "$PWD"
+# … PASS · 27 of 27      (about two minutes: one row waits for a 30 s touch)
+```
+
+It reads costmo's three rulings both ways (owner starts and guest ends,
+guest starts and owner ends): the other floor boxes the meeting with no
+window of its own, a click on "In a meeting" opens a room window there on
+the same meeting, a Remove in one window and an Add in the other reach both
+windows and both floors, one side closing leaves the meeting going, and
+End meeting from either floor ends it for both. Four things it needed:
+
+- **The owner's page shows one building at a time.** `beta` is in Shared,
+  so the owner opens `?building=<Shared's id>&floor=beta` (the id read from
+  `/api/buildings` on the board directly). Opened on `?floor=beta` alone
+  it drew Headquarters, and the first row timed out on a floor not drawn.
+- **A race too narrow to stage is read off the request instead.** Whether a
+  window saves its own change or its whole list only matters when the
+  other window changed the record in between, which no fixture times
+  reliably; the page mutant that sent the whole list survived. A `fetch`
+  spy installed in the room window (`window.fetch` wrapped, the bodies
+  kept on `window.__saves`) reads what the window sent, and the row
+  asserts `add`/`remove`/`window` and no `agents`. The same for every
+  touch naming its window (the mutant survived because the open had
+  counted the window for 150 s, longer than the check). Install the spy
+  right after `attach()`: the room's first touch is 2 s after it opens.
+- **A side that closes its own window boxes the meeting again only after
+  `LEFT_HERE_MS` (6 s) and a poll**, so that row waits up to 12 s.
+- **What the stand-in host types is not what a real one files.** The
+  meeting-room note shows as a user bubble in the room here (seed-select
+  echoes chat as a user turn); a real host files it as a `context` line.
+  Read the screenshots with that in mind.
+
+**The same flows on the real apps** (two hidden scratch desktop apps on
+the dev service, real hosts and Claude Code, plus /clear in a room and a
+room held through the app's quit) are desktop-dev's, in the desktop repo:
+`orchestratinator-desktop/.claude/skills/meeting-room-walks/SKILL.md`. Its
+scripts are written out in that file, not kept as `.mjs` files, because
+that repo lints every `.mjs`. 0.16.3 passed them at 899c23f: 25 of 25 for
+the two-app walk.
+
+Mutants: `mutants-meeting-shared.page.json` (7 of 8 caught; the eighth
+says in its name why it survives). The room's own rows for 0.16.3 (the
+boxes' solo rule, /clear from a room) are in check-meeting.mjs, with
+`mutants-meeting-0-16-3.page.json`; seed-meeting.mjs answers `/clear`
+the way Claude Code 2.1.331 does (no user turn, a new conversation, a
+`command-name` context turn on it).
+
+### A control at HEAD, beside the tree, when a check goes red
+
+Two runs of check-meeting stalled at the same step (End meeting, then
+closing a room window: CDP never answered for 30 s), one of them the
+batch's unmutated control. That looked like load until a control was run
+side by side: **HEAD served from a scratch copy, the tree from the repo, the
+same check, at the same time, on different ports.** HEAD passed and the
+tree read a real fault (a poll from before the End kept the ended
+meeting's desks, and Recent meeting rooms hid it). The copy:
+
+```bash
+C=$(mktemp -d "$(getconf DARWIN_USER_TEMP_DIR)ctl-head.XXXX")
+git archive HEAD | tar -x -C "$C" && ln -s "$PWD/node_modules" "$C/node_modules"
+PORT=8984 CDP=9324 .claude/skills/verify-ui-change/run-check-meeting.sh "$C" &   # HEAD
+PORT=8961 CDP=9301 .claude/skills/verify-ui-change/run-check-meeting.sh "$PWD"   # the tree
+```
+
+The runner serves whichever directory it is given, so the copy runs HEAD's
+own check too. Read which rows the tree has that HEAD has not before
+comparing counts. Same step twice is a reason to run the control, never to
+call it load.
+
 ### check-sessions.mjs — one agent, several sessions (0.12.9)
 
 The nameplate card's **Leave room** and its controls going dim in a meeting

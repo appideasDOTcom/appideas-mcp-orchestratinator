@@ -1,0 +1,44 @@
+[
+ [
+  "a box click is a plain toggle again",
+  "src/ui/floor.js",
+  "        m.hide = meetingShowClick(m.parts.map((p) => p.agent), m.hide, to.agent);",
+  "        if (m.hide.has(to.agent)) m.hide.delete(to.agent); else m.hide.add(to.agent);"
+ ],
+ [
+  "a box's hover is the old toggle's",
+  "src/ui/floor.js",
+  "      const showTitle = (agent, who) => meetingShowTitle(m.parts.map((x) => x.agent), m.hide, agent, who);",
+  "      const showTitle = (agent, who) => `Click to hide ${who}’s part of the conversation below.`;"
+ ],
+ [
+  "a /clear's record is not its receipt",
+  "src/ui/floor.js",
+  "      if (cmd && t.role === 'context' && t.tool_name === 'command-name' && meetingCommandOf(meetCommandRecord(t.text)) === cmd) {",
+  "      if (false) {"
+ ],
+ [
+  "a /clear's record is drawn raw beside its message",
+  "src/ui/floor.js",
+  "        return { ...e, state: 'done', words: MEET_COMMAND_DONE[cmd] ?? `${cmd} — done`, turn: t.id, at: t.id };",
+  "        return { ...e, state: 'done', words: MEET_COMMAND_DONE[cmd] ?? `${cmd} — done`, at: t.id };"
+ ],
+ [
+  "a delta's absent desk stays present",
+  "src/floor.js",
+  "      const out = new Set([...(remove ?? []), ...named]);",
+  "      const out = new Set([...(remove ?? [])]);"
+ ],
+ [
+  "a cleared desk is not told again",
+  "src/floor.js",
+  "      if (now && then && now !== then && seat === now) out.push(",
+  "      if (false) out.push("
+ ],
+ [
+  "a desk moved while its room was ended is told on the way out",
+  "src/floor.js",
+  "      const seat = r.seats ? named(r.seats[agent]) : now;",
+  "      const seat = now;"
+ ]
+]

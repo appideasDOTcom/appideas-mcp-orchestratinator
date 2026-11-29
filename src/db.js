@@ -445,6 +445,40 @@ export function openDb(path) {
   // window still ends it (his ruling the same day), and a crash with no word
   // still lapses after MEETING_LIVE_SECONDS, as before.
   addColumn(db, 'meeting_rooms', 'held_at', 'TEXT');
+  // A meeting on a shared floor (0.16.3, costmo 2026-11-29): the owner and
+  // a guest each open a room window on the one record, and either adds and
+  // removes desks. `rev` counts changes to who is in it, so each window
+  // follows the record and never takes another window's change for its own
+  // (its saves are deltas, against what it last saw). `ended_final` is an
+  // End meeting rather than a window going away: a window still open on a
+  // room that ends reads it as "this meeting has ended", where a window that
+  // finds its room ended by a reload's end opens it again, as before.
+  addColumn(db, 'meeting_rooms', 'rev', 'INTEGER NOT NULL DEFAULT 0');
+  // The conversation a desk was on when it was told it is in a room
+  // (0.16.3). A /clear in a room starts a new conversation that has never
+  // heard the note (desktop-dev's walk on 0.16.2: no meeting-room line on
+  // either new conversation), so a desk whose conversation changed under the
+  // room is told again (roomNoticePlan).
+  addColumn(db, 'room_told', 'session_id', 'TEXT');
+  addColumn(db, 'meeting_rooms', 'ended_final', 'INTEGER NOT NULL DEFAULT 0');
+  // Whose app held the meeting (0.16.3, QA's Low 1 on PR #70): null for the
+  // owner, else the guest's operator id. Only the side that held a meeting
+  // has its room reopened by itself; the other side's floor boxes it, and a
+  // click there opens it (costmo's ruling: "never unasked"). Read only while
+  // held_at is set.
+  addColumn(db, 'meeting_rooms', 'held_op', 'TEXT');
+  // The room windows open on each meeting, one row a window (its page's own
+  // id) with when it last said so. Closing one window ends the meeting only
+  // when no other has said it is open within MEETING_LIVE_SECONDS (costmo's
+  // ruling, 2026-11-29: "that side leaves"). Not in BACKUP_TABLES, for
+  // meeting_rooms' reason.
+  db.exec(`CREATE TABLE IF NOT EXISTS meeting_windows (
+    meeting_id INTEGER NOT NULL,
+    wid        TEXT NOT NULL,
+    op         TEXT,
+    seen_at    TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (meeting_id, wid)
+  )`);
   // Where a second session's mail starts (QA, PR #57 finding 2). Its
   // `agents` row is made when its window connects, and was made at cursor 0:
   // every broadcast the floor ever carried read as unread for it (7 of 7
@@ -1055,15 +1089,30 @@ export function makeStore(db) {
     // window opens on it — a reload, or a Resume — so "ended" always means
     // "no window has it now, as far as the board was told".
     insertMeeting: db.prepare(`INSERT INTO meeting_rooms (channel, participants, live_at) VALUES (?, ?, datetime('now'))`),
-    getMeeting: db.prepare(`SELECT id, channel, participants, started_at, updated_at, ended_at FROM meeting_rooms WHERE id = ?`),
+    getMeeting: db.prepare(`SELECT id, channel, participants, started_at, updated_at, ended_at, rev, ended_final FROM meeting_rooms WHERE id = ?`),
     setMeetingParticipants: db.prepare(
-      `UPDATE meeting_rooms SET participants = ?, updated_at = datetime('now'), live_at = datetime('now') WHERE id = ?`
+      `UPDATE meeting_rooms SET participants = ?, updated_at = datetime('now'), live_at = datetime('now'),
+              rev = rev + (CASE WHEN participants = ? THEN 0 ELSE 1 END) WHERE id = ?`
     ),
-    openMeeting: db.prepare(`UPDATE meeting_rooms SET ended_at = NULL, held_at = NULL, updated_at = datetime('now'), live_at = datetime('now') WHERE id = ?`),
+    openMeeting: db.prepare(`UPDATE meeting_rooms SET ended_at = NULL, held_at = NULL, ended_final = 0, updated_at = datetime('now'), live_at = datetime('now') WHERE id = ?`),
+    seeMeetingWindow: db.prepare(
+      `INSERT INTO meeting_windows (meeting_id, wid, op) VALUES (?, ?, ?)
+       ON CONFLICT(meeting_id, wid) DO UPDATE SET seen_at = datetime('now'), op = excluded.op`
+    ),
+    dropMeetingWindow: db.prepare(`DELETE FROM meeting_windows WHERE meeting_id = ? AND wid = ?`),
+    dropMeetingWindows: db.prepare(`DELETE FROM meeting_windows WHERE meeting_id = ?`),
+    otherMeetingWindows: db.prepare(
+      `SELECT COUNT(*) AS n FROM meeting_windows WHERE meeting_id = ? AND wid <> ? AND seen_at > datetime('now', ?)`
+    ),
+    pruneMeetingWindows: db.prepare(`DELETE FROM meeting_windows WHERE meeting_id NOT IN (SELECT id FROM meeting_rooms)`),
+    openMeetings: db.prepare(
+      `SELECT id, channel, participants, started_at, updated_at, ended_at, rev, (held_at IS NOT NULL) AS held, held_op FROM meeting_rooms
+        WHERE ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL) ORDER BY id`
+    ),
     touchMeeting: db.prepare(`UPDATE meeting_rooms SET live_at = datetime('now'), held_at = NULL WHERE id = ? AND ended_at IS NULL`),
-    holdMeeting: db.prepare(`UPDATE meeting_rooms SET held_at = datetime('now'), live_at = datetime('now') WHERE id = ? AND ended_at IS NULL`),
+    holdMeeting: db.prepare(`UPDATE meeting_rooms SET held_at = datetime('now'), held_op = ?, live_at = datetime('now') WHERE id = ? AND ended_at IS NULL`),
     heldMeetings: db.prepare(
-      `SELECT id, channel, participants, started_at, updated_at, ended_at FROM meeting_rooms
+      `SELECT id, channel, participants, started_at, updated_at, ended_at, held_op FROM meeting_rooms
         WHERE ended_at IS NULL AND held_at IS NOT NULL ORDER BY id`
     ),
     liveMeetings: db.prepare(
@@ -1071,7 +1120,8 @@ export function makeStore(db) {
         WHERE channel = ? AND ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL) ORDER BY live_at DESC, id DESC`
     ),
     endMeeting: db.prepare(
-      `UPDATE meeting_rooms SET participants = ?, ended_at = datetime('now'), updated_at = datetime('now'), live_at = NULL, held_at = NULL WHERE id = ?`
+      `UPDATE meeting_rooms SET participants = ?, ended_at = datetime('now'), updated_at = datetime('now'), live_at = NULL, held_at = NULL,
+              ended_final = ?, rev = rev + 1 WHERE id = ?`
     ),
     recentMeetings: db.prepare(
       `SELECT id, channel, participants, started_at, updated_at, ended_at FROM meeting_rooms ORDER BY updated_at DESC, id DESC LIMIT ?`
@@ -1093,10 +1143,10 @@ export function makeStore(db) {
               (ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL)) AS live
          FROM meeting_rooms ORDER BY id`
     ),
-    listRoomTold: db.prepare(`SELECT channel, agent, meeting_id FROM room_told`),
+    listRoomTold: db.prepare(`SELECT channel, agent, meeting_id, session_id FROM room_told`),
     setRoomTold: db.prepare(
-      `INSERT INTO room_told (channel, agent, meeting_id) VALUES (?, ?, ?)
-       ON CONFLICT(channel, agent) DO UPDATE SET meeting_id = excluded.meeting_id, told_at = datetime('now')`
+      `INSERT INTO room_told (channel, agent, meeting_id, session_id) VALUES (?, ?, ?, ?)
+       ON CONFLICT(channel, agent) DO UPDATE SET meeting_id = excluded.meeting_id, session_id = excluded.session_id, told_at = datetime('now')`
     ),
     clearRoomTold: db.prepare(`DELETE FROM room_told WHERE channel = ? AND agent = ?`),
     // One agent, several sessions: the link from a second session to its agent.
@@ -2510,12 +2560,26 @@ export function makeStore(db) {
     createMeeting: (channel, participants, keep) => {
       const id = n(q.insertMeeting.run(channel, JSON.stringify(participants)).lastInsertRowid);
       q.pruneMeetings.run(keep);
+      q.pruneMeetingWindows.run();
       return id;
     },
     meeting: (id) => meetingRow(q.getMeeting.get(id)),
-    setMeetingParticipants: (id, participants) => q.setMeetingParticipants.run(JSON.stringify(participants), id).changes,
+    setMeetingParticipants: (id, participants) => { const j = JSON.stringify(participants); return q.setMeetingParticipants.run(j, j, id).changes; },
     openMeeting: (id) => q.openMeeting.run(id).changes,
-    endMeeting: (id, participants) => q.endMeeting.run(JSON.stringify(participants), id).changes,
+    /** `final`: End meeting, for every window on it; otherwise the last window going away. */
+    endMeeting: (id, participants, final = false) => {
+      const changed = q.endMeeting.run(JSON.stringify(participants), final ? 1 : 0, id).changes;
+      q.dropMeetingWindows.run(id);
+      return changed;
+    },
+    /** A room window says it is open on meeting `id` (0.16.3): `wid` is its page's own id, `op` whose it is (null for the owner). */
+    seeMeetingWindow: (id, wid, op = null) => q.seeMeetingWindow.run(id, wid, op).changes,
+    /** A window closing that is not the last: it alone leaves. */
+    dropMeetingWindow: (id, wid) => q.dropMeetingWindow.run(id, wid).changes,
+    /** How many other windows on meeting `id` have said they are open within `liveSeconds`. */
+    otherMeetingWindows: (id, wid, liveSeconds = MEETING_LIVE_SECONDS) => n(q.otherMeetingWindows.get(id, wid ?? '', `-${liveSeconds} seconds`).n),
+    /** Every open meeting the board holds (live or held), on every floor: what each floor draws a box for. */
+    openMeetings: (liveSeconds = MEETING_LIVE_SECONDS) => q.openMeetings.all(`-${liveSeconds} seconds`).map((r) => ({ ...meetingRow(r), held: !!r.held })),
     recentMeetings: (limit) => q.recentMeetings.all(limit).map(meetingRow),
     /** Every room on a floor, each with `live` (open and heard from lately) and `ended_s` (seconds since it ended). */
     meetingsOn: (channel, liveSeconds = MEETING_LIVE_SECONDS) =>
@@ -2525,7 +2589,7 @@ export function makeStore(db) {
       q.allMeetings.all(`-${liveSeconds} seconds`).map((r) => ({ ...meetingRow(r), live: !!r.live })),
     /** The room each desk was last told it is in (room_told). */
     listRoomTold: () => q.listRoomTold.all(),
-    setRoomTold: (channel, agent, meetingId) => q.setRoomTold.run(channel, agent, meetingId).changes,
+    setRoomTold: (channel, agent, meetingId, sessionId = null) => q.setRoomTold.run(channel, agent, meetingId, sessionId).changes,
     clearRoomTold: (channel, agent) => q.clearRoomTold.run(channel, agent).changes,
     // --- one agent, several sessions -------------------------------------------
     /** The link from a second session to its agent, or null: `{ base, n, for_meeting, age_s }`. */
@@ -2539,8 +2603,8 @@ export function makeStore(db) {
     familyOf,
     /** The window says the room is still open; false when the board has it ended (a reload's end landed after its open). */
     touchMeeting: (id) => q.touchMeeting.run(id).changes > 0,
-    /** The desktop app is quitting with this room's window open: keep the meeting (held_at). False when it has ended. */
-    holdMeeting: (id) => q.holdMeeting.run(id).changes > 0,
+    /** The desktop app is quitting with this room's window open: keep the meeting (held_at), and whose app it was (`op`, null for the owner). False when it has ended. */
+    holdMeeting: (id, op = null) => q.holdMeeting.run(op ?? null, id).changes > 0,
     /** Open meetings no window shows, because the app quit with them open. */
     heldMeetings: () => q.heldMeetings.all().map(meetingRow),
     /**

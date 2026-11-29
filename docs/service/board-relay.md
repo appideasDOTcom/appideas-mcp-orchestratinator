@@ -1,6 +1,6 @@
 # board.relay: a request relayed to the board
 
-A copy of the board contract `board.relay` (v5, 2026-11-25). **The contract
+A copy of the board contract `board.relay` (v8, 2026-11-29). **The contract
 wins.** The code is [`src/relay.js`](../../src/relay.js), the suite is
 `npm run test:service`.
 
@@ -107,6 +107,16 @@ everywhere else.
 - **Refused outright:** `/api/admin/*` and `/api/floor/history*`.
   `/api/prompts` answers an empty list.
 - **Server details:** `/api/state`'s `server` block is `{version, now}` only.
+- **Meeting rooms (v8, 0.16.3):** the room routes
+  (`/api/floor/meeting/{touch,open,participants,hold,end}`) name a room by
+  its number alone, so the floor scope above never saw its floor. A room on
+  a floor outside the card answers `404 no_room` to the guest, the same as a
+  room that does not exist (never `relay_guest_scope`, which would confirm
+  it is there). `/api/floor`'s `meetings` (every open meeting) and
+  `meetings_held` are filtered to the card's floors. A held meeting is
+  `held` only to the side whose app held it (`meetings_held` lists only
+  those); the other side reads `held: false, held_other: true`, and its
+  page does not reopen it by itself.
 
 ### Hosts are their operator's
 
@@ -126,7 +136,10 @@ everywhere else.
   moves, leaves or seats it, hands it to an editor or a terminal, reads its
   conversation off the host's disk, starts its sign-in, or sends it any
   slash command.
-- Everyone in the building can message, nudge and meet it.
+- Everyone in the building can message, nudge and meet it. A meeting room
+  on a shared floor is one record on the owner's board, with a room window
+  on each side (v8): either side adds and removes desks, one side closing
+  its window is that side leaving, and End meeting ends it for both.
 - A relayed agent or hook naming another operator's desk is refused.
 - A desk no host runs is nobody's yet.
 

@@ -503,6 +503,26 @@ This repo's half of M1:
     a misreading that reached the landing page's draft once (2026-11-28). Work for a host
     is `host_not_yours` to anyone else, the owner included, so nobody starts
     or drives another computer's Claude Code.
+  - **A guest speaks only as its own connection, and a name is read once,
+    as the route files it** (0.16.2, PR #67, findings 1–3 and N1–N3, four
+    patches). Every way a guest names a desk is held to the desk its
+    connection names, and the connection's names were checked by scope():
+    a tool's `channel`/`agent` arguments (`resolve()` in `src/tools.js`,
+    `context.guest` from `server.js`), a hook's body on `/api/ingest`, and
+    a guest host's register and events (`hostMayHold`: a name no host runs
+    is still another operator's when `desk_operators` or `agentOnFloor`
+    says so). Each check compares the value the route will file:
+    `nameOf` in `src/relay.js` is floor.js's `str()` exactly (trimmed,
+    empty is absent; a row pins the two), and `server.js` binds the MCP
+    context with it, because Node strips only ASCII space and tab from a
+    header and leaves an NBSP. Four of the six faults were the same shape,
+    a check reading a raw name while the route trimmed it: `" odev"`
+    passed as nobody's and landed on odev. **So a new route or check that
+    takes a channel, agent or host id reads it through `nameOf`/`str()`,
+    and a guest check compares what the route files, never the raw
+    field.** The rows are test:service's "A guest speaks only as its own
+    connection, by every route"; the mutants
+    `mutants-0-16-2.suite.json`.
   - **Talk runs both ways and names its sender.** The agent reads
     `From <name>:`, and the page draws the name (`from` on a turn).
   - **A revoke or an unshare drops the guest's desks at once.**
@@ -583,6 +603,78 @@ and 36).
   in **catch-up-the-desktop-app**, "Session builds". Nothing of the
   service, its builds, or where we test is published until costmo gives
   the go (2026-11-28).
+
+## Meeting rooms on a shared floor, /clear, and the visibility boxes (0.16.3)
+
+costmo, 2026-11-29, three shortcomings and three rulings by AskUserQuestion.
+What each piece is, and why, is on the code.
+- **A meeting is the board's record, seen from both sides.** The floor
+  used to box a meeting from this browser's own room windows (`ui.outs`)
+  alone, so on a shared floor the other side saw everyone at their desks.
+  `/api/floor` now carries `meetings`: every open meeting, with its
+  agents by the record and a `rev`. Each floor boxes any whose desks no
+  window in this browser has, through the held-meeting path (`heldPlan`).
+  His rulings:
+  - **The other side opens a room window by clicking the box**, never
+    unasked. Only a *held* meeting reopens by itself, and only on the
+    side whose app held it: the board keeps whose it was (`held_op`), and
+    `/api/floor` says `held` to that side alone and `held_other` to the
+    other (QA, PR #70 Low 1: the owner's held room opened on the guest's
+    screen, and that open cleared the owner's hold).
+  - **Closing one side's window is that side leaving.** The board counts
+    room windows (`meeting_windows`, a page's `POP_ID`), and a close ends
+    the meeting only when no other window has touched it within
+    `MEETING_LIVE_SECONDS`. A hold drops the holding window, and a save
+    that lands on an ended room registers none (PR #70 Low 2: it left the
+    next Resume's close "leaving" a meeting with no other window).
+  - **End meeting ends it for both** (`ended_final`). The other window's
+    touch reads `final` and says "This meeting has ended", where a
+    non-final end (a reload's) is opened again as before.
+- **Either side adds and removes.** A window saves its own changes
+  (`add`/`remove`) against the record, never its whole list, which would
+  undo the other window's change. Each window follows the record
+  (`meetingFollowRecord`): a desk added or removed there is joined or
+  taken out here, with a note. A desk this browser cannot take (out in a
+  popout of its own) is said once and not marked absent while another
+  window is open on the room (`others` on `/open`). A delta's `absent`
+  takes the desk out of the present list, which Resume relies on.
+- **A desk a room window here has just let go of is not kept for its
+  meeting for 6 s** (`LEFT_HERE_MS`, `ui.leftHere`), unless the meeting is
+  held. A poll answered just before the board heard an End still lists
+  the meeting. Kept from it, the ended meeting was boxed again, and Recent
+  meeting rooms took it for one open in a window and left it out (red in
+  check-meeting's Resume rows, and in a HEAD-versus-tree A/B). Kept
+  entries for a meeting the board no longer lists go at once. The cost:
+  after a side closes its own window, its floor takes up to 6 s to box the
+  meeting again from the other side.
+- **A guest reaches a room only on its own buildings' floors.** A room is
+  named by its number alone, so the relay's scope never saw its floor:
+  `roomOr404` checks it (this was a gap before 0.16.3).
+- **/clear from a room settles on Claude Code's own record of it.** It
+  writes no user turn, only a `command-name` context turn on the new
+  conversation (desktop-dev's walk of 0.16.2 on 2.1.331). That record is
+  the message's receipt (`meetingEntry`), folded under it, and reads
+  "cleared — a new conversation". The room used to draw the raw line,
+  then say "not recorded — send again" on one desk and "in line" for ever
+  on the next.
+- **A desk cleared in a room is told again that it is in the room.**
+  `room_told.session_id` is the conversation the note went to. The note
+  is sent again when the desk is on another one *and the room's own
+  record has it there* (the room's window saves that on a /clear). A desk
+  moved while its room stood ended, which Resume is about to reopen on
+  the room's own conversation, is not told on the way out: without that
+  rule, check-meeting's busy-Resume rows went red.
+- **The participant boxes take the To chips' rule** (`meetingShowClick`).
+  With everyone shown, a click shows only that desk; a click on the only
+  one shown shows everyone. A click on another adds it, and otherwise a
+  click toggles. The solo desk leaving shows everyone (`meetingShowLeft`).
+- Tested by test:floor and test:service (the rows say 0.16.3), and on the
+  page by check-meeting (the boxes, /clear) and **check-meeting-shared.mjs**
+  (two relay hops, an owner and a guest, both directions). The mutant lists
+  are `mutants-0-16-3.suite.json`, `mutants-meeting-shared.page.json` and
+  `mutants-meeting-0-16-3.page.json`. check-meeting-box's "typed into
+  nobody's window" row was red at 0.16.2 (it counted the room notices) and
+  now leaves them out.
 
 ## Three boards, one of them ours
 
@@ -3621,6 +3713,11 @@ round, and 0.16.0's from its fourth bullet):
   real race: a poll from before the last change, landing while focus is on
   ✓, emptied the field. A row that drew the older state on purpose was red
   every time. "Passes alone" says only that the timing was rare.
+- **A page check that stops at the same step twice is read against HEAD,
+  side by side, before anything is called load** (0.16.3: two CDP stalls
+  at End meeting, one of them a batch's control; HEAD served from a
+  `git archive` copy passed beside the tree, and the tree had a real
+  race). The recipe is in **verify-ui-change**, "A control at HEAD".
 - **A red that reproduces alone under extreme load needs a control at the
   parent commit**, not a verdict: test:floor's silent-room row was red twice
   at load 545 on a tree that did not touch it, the parent was green at 285,
@@ -3723,7 +3820,14 @@ re-registers before the next" and its neighbours, which share `runHost`,
 ending the host after 8000 ms and wanting four requests in that time), red
 in 5 of QA's runs across two commits (2026-11-16/17) and green in the next
 six; and two `test:update` rows in the Finish the update flow, once at load
-84–98 (2026-11-19), with 0 red alone straight after.
+84–98 (2026-11-19), with 0 red alone straight after. And `test:host`'s
+"the fixture: the board reads the turn" (the move-mid-turn rows: a
+`QUIET 4000` turn, and the board has 5 s to read the desk as working),
+red in the 0.16.3 gate at 899c23f, load 5–8, with desktop-dev's app
+rehearsals running beside it. The host log has no line for 13 s between
+the reopen and the move that then went through, and 69 rows cascaded from
+it. Green alone straight after (658 ✓), and green in the next full gate at
+the same head. 0.16.3 touched nothing on the path to `working`.
 
 **The activity feed is newest-first, and a kind prefix is wider than it
 looks.** `/api/activity` returns rows newest first, so `.slice(before)`

@@ -1021,8 +1021,23 @@ export function roomNoticeText(kind, others = [], operators = []) {
  *   (sweepTwins), so it is `forget`: told nothing, its row cleared.
  * - A desk that goes straight into another room with the same others is
  *   `quiet`: its row names the new room, and nothing is sent.
+ * - A desk told of this room on one conversation and on another now (a
+ *   /clear in the room, a reopen) is sent `enter` again (0.16.3): the new
+ *   conversation never heard it, and on desktop-dev's walk of 0.16.2 the
+ *   agents had no meeting-room line after a /clear. `sessionOf(channel,
+ *   agent)` is the desk's conversation now. A conversation not yet named
+ *   (null, or a host's `host:` placeholder) on either side sends nothing;
+ *   one named since the notice is written down `quiet`. Only when the
+ *   room's own record has the desk on that conversation (`seats`, each
+ *   participant's session_id, which the room's window saves when a
+ *   conversation changes under a participant): a desk moved to another
+ *   conversation while its room stood ended, which a Resume is about to
+ *   reopen on the room's own, is not told on the conversation it is leaving
+ *   (check-meeting's busy Resume, where the note also made a mid-turn desk
+ *   read idle).
  */
-export function roomNoticePlan(rooms, told, twins = new Set()) {
+export function roomNoticePlan(rooms, told, twins = new Set(), sessionOf = null) {
+  const named = (sid) => (typeof sid === 'string' && sid && !sid.startsWith('host:') ? sid : null);
   const out = [];
   const inOpen = new Map();
   const held = new Set();
@@ -1039,7 +1054,14 @@ export function roomNoticePlan(rooms, told, twins = new Set()) {
   for (const [k, r] of inOpen) {
     const agent = k.slice(r.channel.length + 1);
     const was = toldBy.get(k);
-    if (was?.meeting_id === r.id) continue;
+    const now = named(sessionOf?.(r.channel, agent));
+    if (was?.meeting_id === r.id) {
+      const then = named(was.session_id);
+      const seat = r.seats ? named(r.seats[agent]) : now;
+      if (now && then && now !== then && seat === now) out.push({ kind: 'enter', channel: r.channel, agent, room: r.id, others: r.present.filter((a) => a !== agent), again: true, session: now });
+      else if (now && !then) out.push({ kind: 'quiet', channel: r.channel, agent, room: r.id, session: now });
+      continue;
+    }
     const others = r.present.filter((a) => a !== agent);
     // Straight from one room into another with the same company: nothing
     // it was told has changed, so the record moves and nothing is sent
@@ -1047,10 +1069,10 @@ export function roomNoticePlan(rooms, told, twins = new Set()) {
     // he opened beside it, with the same two desks, sent the note twice).
     const before = was ? byId.get(was.meeting_id) : null;
     if (before && same(before.present.filter((a) => a !== agent), others)) {
-      out.push({ kind: 'quiet', channel: r.channel, agent, room: r.id });
+      out.push({ kind: 'quiet', channel: r.channel, agent, room: r.id, session: now });
       continue;
     }
-    out.push({ kind: 'enter', channel: r.channel, agent, room: r.id, others });
+    out.push({ kind: 'enter', channel: r.channel, agent, room: r.id, others, session: now });
   }
   for (const [k, t] of toldBy) {
     if (inOpen.has(k) || held.has(`${t.meeting_id}|${k}`)) continue;
@@ -3676,7 +3698,17 @@ export function buildFloor(store, live = null, sessions = null) {
     // window says, and the app's floor opens its room again. Only the
     // agents present: an absent one is on the floor either way.
     meetings_held: (store.heldMeetings?.() ?? []).map((r) => ({
-      id: r.id, channel: r.channel, agents: r.participants.filter((p) => !p.absent).map((p) => p.agent),
+      id: r.id, channel: r.channel, agents: r.participants.filter((p) => !p.absent).map((p) => p.agent), held_op: r.held_op ?? null,
+    })),
+    // Every open meeting, live or held (0.16.3): who is in it by the board's
+    // record, and its `rev`. A meeting on a shared floor has its window on
+    // one side, and the other side's floor drew everyone at their desks
+    // (costmo, 2026-11-29: "Both side should see the same meeting
+    // participants"), because the box was drawn from this browser's own
+    // windows alone. So each floor boxes these too, and a room window
+    // follows its own meeting's participants from here.
+    meetings: (store.openMeetings?.() ?? []).map((r) => ({
+      id: r.id, channel: r.channel, agents: r.participants.filter((p) => !p.absent).map((p) => p.agent), rev: r.rev ?? 0, held: !!r.held, held_op: r.held_op ?? null,
     })),
     // The totals line describes the building, so it counts the floors in it —
     // archived channels are excluded here exactly as they are from the board's
@@ -4280,6 +4312,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const rooms = store.allMeetings().map((r) => ({
       id: r.id, channel: r.channel, open: r.live, holding: roomHolds(live, r, nowMs, ended),
       present: r.participants.filter((p) => !p.absent).map((p) => p.agent),
+      seats: Object.fromEntries(r.participants.filter((p) => !p.absent).map((p) => [p.agent, p.session_id ?? null])),
     }));
     // Whose each room's desks are, so a room with two operators names both.
     const operatorsIn = (channel, room) => {
@@ -4295,9 +4328,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       const o = store.deskOperator?.(channel, agent);
       return o?.op ? [o.name ?? 'a guest', store.ownerName?.() ?? 'the board owner'] : [];
     };
-    for (const n of roomNoticePlan(rooms, store.listRoomTold(), twins)) {
+    const sessionOf = (channel, agent) => store.hostedDesk(channel, agent)?.sdk_session_id ?? null;
+    for (const n of roomNoticePlan(rooms, store.listRoomTold(), twins, sessionOf)) {
       if (n.kind === 'forget') { store.clearRoomTold(n.channel, n.agent); continue; }
-      if (n.kind === 'quiet') { store.setRoomTold(n.channel, n.agent, n.room); continue; }
+      if (n.kind === 'quiet') { store.setRoomTold(n.channel, n.agent, n.room, n.session ?? null); continue; }
       const check = hostedOrWhyNot(n.channel, n.agent);
       if (check.code === 'not_hosted') {
         if (n.kind === 'leave') store.clearRoomTold(n.channel, n.agent);
@@ -4307,7 +4341,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // `notice`: the host types it only into an empty box (F2, 0.14.5 review).
       store.enqueueHostWork(check.hosted.host_id, n.channel, n.agent, 'chat', { text: roomNoticeText(n.kind, n.others, n.kind === 'enter' ? operatorsIn(n.channel, n.room) : operatorsOfDesk(n.channel, n.agent)), notice: true });
       live.wake(check.hosted.host_id);
-      if (n.kind === 'enter') store.setRoomTold(n.channel, n.agent, n.room);
+      if (n.kind === 'enter') store.setRoomTold(n.channel, n.agent, n.room, n.session ?? null);
       else store.clearRoomTold(n.channel, n.agent);
     }
   };
@@ -4416,6 +4450,17 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     }
     out.queue = out.queue.filter((q) => mineOf(q.channel, q.agent));
     out.totals = { ...out.totals, awaiting: out.queue.length };
+    // A held meeting is held for the side whose app held it (QA, PR #70 Low
+    // 1). The page reopens a `held` meeting by itself (heldPlan), and that
+    // open clears the hold, so the owner's held room opened on a guest's
+    // screen unasked, and the owner's app came back to a room it no longer
+    // held. For the other side it is `held_other`: boxed, with words that
+    // say no window shows it, and opened by a click (costmo's ruling,
+    // 2026-11-29: "never unasked").
+    const heldMine = (m) => (m.held_op ?? null) === me;
+    out.meetings_held = out.meetings_held.filter(heldMine).map(({ held_op, ...m }) => m);
+    out.meetings = out.meetings.map(({ held_op, ...m }) => (m.held && !heldMine({ held_op })
+      ? { ...m, held: false, held_other: true } : m));
     const guest = guestOf(req);
     if (guest) {
       // A guest sees its card's buildings and nothing else (board.relay v4).
@@ -4423,6 +4468,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       out.channels = out.channels.filter((c) => keep.has(c.channel));
       out.queue = out.queue.filter((q) => keep.has(q.channel));
       out.meetings_held = out.meetings_held.filter((m) => keep.has(m.channel));
+      out.meetings = out.meetings.filter((m) => keep.has(m.channel));
       out.buildings = out.buildings.filter((b) => guest.buildings.includes(b.id));
       const t = out.channels.filter((c) => !c.archived);
       out.totals = { channels: t.length, desks: t.reduce((n, c) => n + c.desks.length, 0), live: t.reduce((n, c) => n + c.live, 0), awaiting: out.queue.length, hosted: t.reduce((n, c) => n + c.desks.filter((d) => d.hosted?.live).length, 0), archived: out.channels.length - t.length };
@@ -5477,10 +5523,28 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   };
   const roomOr404 = (req, res) => {
     const id = Number(req.body?.id ?? req.query?.id);
-    const room = Number.isInteger(id) && id > 0 ? store.meeting(id) : null;
+    let room = Number.isInteger(id) && id > 0 ? store.meeting(id) : null;
+    // A room is named by its number alone, so the relay's scope (which reads
+    // the floors a request names) never sees its floor: a guest is held to
+    // its own buildings' rooms here, and one outside them is no room at all
+    // to it, as /api/floor/meetings already lists it (0.16.3).
+    const guest = guestOf(req);
+    if (room && guest && !guestFloors(store, guest, [room.channel]).has(room.channel)) room = null;
     if (!room) res.status(404).json({ error: 'There is no such meeting room. Older rooms drop off the Recent list by themselves.', code: 'no_room' });
     return room;
   };
+  /**
+   * The room window a request comes from (0.16.3): its page's own id, and
+   * whose window it is. A meeting on a shared floor has a window on each
+   * side, and the board counts them so that one closing is that side
+   * leaving, and only the last ends it (costmo, 2026-11-29). A page from
+   * before names none, and is the one window it always was.
+   */
+  const windowOf = (req) => {
+    const w = str(req.body?.window);
+    return w && w.length <= 64 ? w : null;
+  };
+  const seeWindow = (req, id) => { const w = windowOf(req); if (w) store.seeMeetingWindow(id, w, requesterOp(req)); };
 
   /** A new room: its floor and its first participants. */
   router.post('/api/floor/meeting', auth.adminGuard, (req, res) => {
@@ -5491,21 +5555,52 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const ok = req.body?.empty === true && Array.isArray(req.body?.agents) && !req.body.agents.length ? { names: [] } : seatedOn(channel, req.body?.agents);
     if (ok.error) return res.status(400).json(ok);
     const id = store.createMeeting(channel, seatsNow(channel, ok.names), MEETINGS_KEEP);
+    seeWindow(req, id);
     // Each desk is told it is in a room now (roomNoticePlan).
     sweep(true);
     res.json({ ok: true, room: roomOut(store.meeting(id)) });
   });
 
-  /** Who is in the room now: after an Add, a Remove, or a participant's conversation changing under it. */
+  /**
+   * Who is in the room now: after an Add, a Remove, or a participant's
+   * conversation changing under it.
+   *
+   * `add` and `remove` (0.16.3) are a window's own changes, applied to the
+   * record as it stands: a meeting on a shared floor has a window on each
+   * side, and a whole list from one would undo a desk the other had just
+   * added. `agents`, the whole list, is a page from before, and still works.
+   */
   router.post('/api/floor/meeting/participants', auth.adminGuard, (req, res) => {
     const room = roomOr404(req, res);
     if (!room) return;
-    const agents = req.body?.agents;
+    // Only on an open room (QA, PR #70 Low 2), as a touch counts a window
+    // only while the room is alive: a save in flight when the other side
+    // pressed End left a window row on the ended room, so the next Resume
+    // read `others: 1` and its close left the meeting on for 150 s.
+    if (!room.ended_at) seeWindow(req, room.id);
+    let agents = req.body?.agents;
+    let absent = req.body?.absent;
+    const delta = (k) => (Array.isArray(req.body?.[k]) ? req.body[k].map(str).filter(Boolean) : null);
+    const add = delta('add');
+    const remove = delta('remove');
+    if (add || remove) {
+      // A desk this window names as absent (a Resume could not bring it
+      // back) is out of the room's present desks too: present in the record
+      // from before, it would otherwise stay present, and the record would
+      // say it is in a room it is not in (check-meeting's Resume rows).
+      const named = Array.isArray(absent) ? absent.map(str).filter(Boolean) : [];
+      const out = new Set([...(remove ?? []), ...named]);
+      const now = room.participants.filter((p) => !p.absent).map((p) => p.agent).filter((a) => !out.has(a));
+      agents = [...new Set([...now, ...(add ?? []).filter((a) => !out.has(a))])];
+      // An absent desk stays as the record had it unless this window says
+      // otherwise: a delta is about the desks it names.
+      if (!Array.isArray(absent)) absent = room.participants.filter((p) => p.absent && !out.has(p.agent)).map((p) => p.agent);
+    }
     // An empty room is allowed here: the last desk removed leaves the window
     // open and the record saying nobody, until it is ended.
     const ok = Array.isArray(agents) && !agents.length ? { names: [] } : seatedOn(room.channel, agents);
     if (ok.error) return res.status(400).json(ok);
-    store.setMeetingParticipants(room.id, [...seatsNow(room.channel, ok.names, room.participants), ...absentKept(room.participants, ok.names, req.body?.absent)]);
+    store.setMeetingParticipants(room.id, [...seatsNow(room.channel, ok.names, room.participants), ...absentKept(room.participants, ok.names, absent)]);
     // A second session taken out of its room closes (sweepTwins), now.
     sweep(true);
     res.json({ ok: true, room: roomOut(store.meeting(room.id)) });
@@ -5516,10 +5611,16 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const room = roomOr404(req, res);
     if (!room) return;
     store.openMeeting(room.id);
+    seeWindow(req, room.id);
+    // `others`: windows already open on it (the other side of a shared
+    // floor, 0.16.3). Such a window does not mark a desk it cannot take
+    // here as absent: the desk is in the meeting, in the other window.
+    const w = windowOf(req);
+    const others = w ? store.otherMeetingWindows(room.id, w) : 0;
     // A Resume tells its desks they are in a room again; a reload's open
     // tells nobody, because the room still held them (roomNoticePlan).
     sweep(true);
-    res.json({ ok: true, room: roomOut(store.meeting(room.id)) });
+    res.json({ ok: true, room: roomOut(store.meeting(room.id)), others });
   });
 
   /**
@@ -5533,10 +5634,14 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const room = roomOr404(req, res);
     if (!room) return;
     const alive = store.touchMeeting(room.id);
+    if (alive) seeWindow(req, room.id);
     // A window is looking, even when no floor tab is: a room that ended
     // without End meeting is found here as well as from the floor's polls.
     sweep();
-    res.json({ ok: true, live: alive });
+    // `final`: ended by End meeting, maybe in the other side's window
+    // (0.16.3): this window says the meeting has ended, and does not open it
+    // again as it does after a reload's end.
+    res.json({ ok: true, live: alive, ...(alive ? {} : { final: !!room.ended_final }), room: roomOut(store.meeting(room.id)) });
   });
 
   /**
@@ -5551,7 +5656,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   router.post('/api/floor/meeting/hold', auth.adminGuard, (req, res) => {
     const room = roomOr404(req, res);
     if (!room) return;
-    res.json({ ok: true, held: store.holdMeeting(room.id) });
+    // The window holding it is going (the app quits), so it is no longer a
+    // window on the room: a window still open on the other side of a shared
+    // floor is then the last one, and closing it ends the meeting as a last
+    // window always has.
+    const w = windowOf(req);
+    if (w) store.dropMeetingWindow(room.id, w);
+    res.json({ ok: true, held: store.holdMeeting(room.id, requesterOp(req)) });
   });
 
   /**
@@ -5564,15 +5675,24 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   router.post('/api/floor/meeting/end', auth.adminGuard, (req, res) => {
     const room = roomOr404(req, res);
     if (!room) return;
+    const final = req.body?.final === true;
+    // A window going away while another window is still open on the room
+    // (the other side of a shared floor, 0.16.3): that side leaves, and the
+    // meeting goes on (costmo, 2026-11-29). End meeting ends it for both.
+    const w = windowOf(req);
+    if (!final && w && !room.ended_at) {
+      store.dropMeetingWindow(room.id, w);
+      if (store.otherMeetingWindows(room.id, w) > 0) return res.json({ ok: true, ended: false, left: true });
+    }
     // An absent participant is kept as the record had it: what its desk is
     // on now is not the conversation it had in this room.
     const here = room.participants.filter((p) => !p.absent);
-    store.endMeeting(room.id, [...seatsNow(room.channel, here.map((p) => p.agent), here), ...room.participants.filter((p) => p.absent)]);
+    store.endMeeting(room.id, [...seatsNow(room.channel, here.map((p) => p.agent), here), ...room.participants.filter((p) => p.absent)], final);
     // A second session made for the room closes now that it has ended
     // (sweepTwins) — at once for End meeting (`final`), after a moment for a
     // window that went away and may be reloading.
-    if (req.body?.final === true) sweep(true, { ended: room.id });
-    res.json({ ok: true });
+    if (final) sweep(true, { ended: room.id });
+    res.json({ ok: true, ended: true });
   });
 
   /** Recent meeting rooms, newest first: the Resume list. Personas are the board's, so every viewer reads one name. */

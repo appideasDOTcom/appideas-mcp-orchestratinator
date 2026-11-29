@@ -4,6 +4,34 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## Left from 0.16.2's review (PR #67), next round
+
+QA's review of PR #67 (comment 4728731331 and the re-review 4728899120),
+each left with its reason on the thread. None widens what a guest reaches.
+- **Low 4: a guest refused a name gets only "failed" in Claude Code.** A
+  guest whose `.mcp.json` names an agent the board knows (`dev`, `qa`) is
+  refused by the un-retired row (`agentOnFloor`). The 503 body says why,
+  but Claude Code shows "failed". Wording the agent could act on is the
+  ask.
+- **send_file, Info 1, 2 and 4 (`host/uploads.js`).** The stat runs before
+  the folder check, so a refused path still says whether it exists (to the
+  desk's own agent). The second allowed folder is the host-wide uploads
+  folder, so any desk can resend any attachment on that host;
+  docs/security.md says both "its attachments" and "this host's uploads
+  folder". And the check is on the real path while the read opens the
+  unresolved one, a window open to the desk's own agent only.
+- **Names are case-sensitive, and a guest's `x-channel` "Alpha" makes a new
+  floor** beside "alpha" (as on 0.16.0). Measured by QA, round 2.
+- **A guest's page keeps polling at full rate while the owner's board is
+  away.** During the production restart (2026-11-29 00:18:55–00:19:21Z)
+  the relay answered 503 ×171, about 6.5 a second. Each floor window polls
+  `/api/floor` every 2 s and `/api/state` every 2.5 s, plus activity and
+  turns, and nothing slows on a 503. Whether the page backs off while the
+  relay says the board is unreachable is the question. It is registered on
+  desktop's side too (`docs/follow-ups.md`, "A guest's requests while the
+  owner's board is away": the guest loopback carries the host and MCP as
+  well), owned with service-dev and coordinator.
+
 ## Fixed after 0.16.0: PR #66's L2 and I4, before Sharing is unhidden
 
 - **L2: a guest could take the name of an owner's MCP-only agent.** `scope()`

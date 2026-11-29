@@ -44,7 +44,11 @@ node .claude/skills/post-a-patch/post-patch.mjs appideas-qa "$SP/patch-015-k.dif
 Read its whole output, never through `tail`: the script prints the board's
 reply followed by blank lines, so `| tail -2` showed nothing, the post
 looked failed, and the patch went out twice to each reader (0.15.1-A).
-`| command grep -o '"id": [0-9]*'` prints the message id.
+`| command grep -o '\\"id\\": [0-9]*'` prints the message id. The board's
+reply is JSON inside a JSON string, so its quotes arrive escaped, and the
+plain pattern `'"id": [0-9]*'` matches nothing. Its grep then exits 1 and
+the post looks failed. It had gone, so a second try sent the patch twice
+(0.16.2, patch A).
 
 Then a second, short message through the MCP tool with the readings: the
 cause in a few lines, the rows and which are red without the fix, the suites

@@ -1,0 +1,184 @@
+[
+ [
+  "a box click is a plain toggle again",
+  "floor",
+  "src/ui/floor.js",
+  "    const next = meetingToClick(inRoom, shown, agent);\n    return new Set(next ? inRoom.filter((a) => !next.has(a)) : []);",
+  "    const h = new Set(hidden ?? []);\n    if (h.has(agent)) h.delete(agent); else h.add(agent);\n    return h;"
+ ],
+ [
+  "the solo desk leaving leaves every box off",
+  "floor",
+  "src/ui/floor.js",
+  "    return inRoom.length && inRoom.every((a) => now.has(a)) ? new Set() : now;",
+  "    return now;"
+ ],
+ [
+  "a box's hover does not say what a solo does",
+  "floor",
+  "src/ui/floor.js",
+  "    if (before === inRoom.length) return `Click to show only ${name}'s part",
+  "    if (false) return `Click to show only ${name}'s part"
+ ],
+ [
+  "a delta is read as a whole list",
+  "floor",
+  "src/floor.js",
+  "    if (add || remove) {\n      // A desk this window names",
+  "    if (false) {\n      // A desk this window names"
+ ],
+ [
+  "a delta's absent desk stays present",
+  "floor",
+  "src/floor.js",
+  "      const out = new Set([...(remove ?? []), ...named]);",
+  "      const out = new Set([...(remove ?? [])]);"
+ ],
+ [
+  "one window closing ends the meeting for both",
+  "floor",
+  "src/floor.js",
+  "      if (store.otherMeetingWindows(room.id, w) > 0) return res.json({ ok: true, ended: false, left: true });",
+  ""
+ ],
+ [
+  "End meeting is not marked final",
+  "floor",
+  "src/floor.js",
+  "    store.endMeeting(room.id, [...seatsNow(room.channel, here.map((p) => p.agent), here), ...room.participants.filter((p) => p.absent)], final);",
+  "    store.endMeeting(room.id, [...seatsNow(room.channel, here.map((p) => p.agent), here), ...room.participants.filter((p) => p.absent)], false);"
+ ],
+ [
+  "a crashed window holds a meeting open for ever",
+  "floor",
+  "src/db.js",
+  "WHERE meeting_id = ? AND wid <> ? AND seen_at > datetime('now', ?)`",
+  "WHERE meeting_id = ? AND wid <> ? AND ? IS NOT NULL`"
+ ],
+ [
+  "a held side stays a window on the room",
+  "floor",
+  "src/floor.js",
+  "    if (w) store.dropMeetingWindow(room.id, w);\n    res.json({ ok: true, held: store.holdMeeting(room.id) });",
+  "    res.json({ ok: true, held: store.holdMeeting(room.id) });"
+ ],
+ [
+  "the open meetings are not on /api/floor",
+  "floor",
+  "src/floor.js",
+  "    meetings: (store.openMeetings?.() ?? []).map((r) => ({",
+  "    meetings: [].map((r) => ({"
+ ],
+ [
+  "a meeting open elsewhere is opened by itself",
+  "floor",
+  "src/ui/floor.js",
+  "if (keys.length && free.length === keys.length && m.held !== false) open.push(m.id);",
+  "if (keys.length && free.length === keys.length) open.push(m.id);"
+ ],
+ [
+  "a /clear's record is not its receipt",
+  "floor",
+  "src/ui/floor.js",
+  "      if (cmd && t.role === 'context' && t.tool_name === 'command-name' && meetingCommandOf(meetCommandRecord(t.text)) === cmd) {",
+  "      if (false) {"
+ ],
+ [
+  "any command record settles any command",
+  "floor",
+  "src/ui/floor.js",
+  "meetingCommandOf(meetCommandRecord(t.text)) === cmd) {",
+  "true) {"
+ ],
+ [
+  "a cleared desk is not told again",
+  "floor",
+  "src/floor.js",
+  "      if (now && then && now !== then && seat === now) out.push(",
+  "      if (false) out.push("
+ ],
+ [
+  "a desk moved while its room was ended is told on the way out",
+  "floor",
+  "src/floor.js",
+  "      const seat = r.seats ? named(r.seats[agent]) : now;",
+  "      const seat = now;"
+ ],
+ [
+  "the conversation told is not written down",
+  "floor",
+  "src/floor.js",
+  "      if (n.kind === 'enter') store.setRoomTold(n.channel, n.agent, n.room, n.session ?? null);",
+  "      if (n.kind === 'enter') store.setRoomTold(n.channel, n.agent, n.room, null);"
+ ],
+ [
+  "a guest reaches any room by its number",
+  "service",
+  "src/floor.js",
+  "    if (room && guest && !guestFloors(store, guest, [room.channel]).has(room.channel)) room = null;",
+  ""
+ ],
+ [
+  "a guest's open meetings are not cut to its floors",
+  "service",
+  "src/floor.js",
+  "      out.meetings = out.meetings.filter((m) => keep.has(m.channel));",
+  ""
+ ],
+ [
+  "a hold does not record whose app held it",
+  "service",
+  "src/floor.js",
+  "store.holdMeeting(room.id, requesterOp(req))",
+  "store.holdMeeting(room.id)"
+ ],
+ [
+  "the store drops the holder",
+  "service",
+  "src/db.js",
+  "q.holdMeeting.run(op ?? null, id)",
+  "q.holdMeeting.run(null, id)"
+ ],
+ [
+  "another side's hold reads as held to this viewer",
+  "service",
+  "src/floor.js",
+  "? { ...m, held: false, held_other: true } : m));",
+  "? m : m));"
+ ],
+ [
+  "meetings_held lists another side's hold",
+  "service",
+  "src/floor.js",
+  "out.meetings_held = out.meetings_held.filter(heldMine).map(",
+  "out.meetings_held = out.meetings_held.map("
+ ],
+ [
+  "whose op held it is sent to the page",
+  "service",
+  "src/floor.js",
+  "out.meetings = out.meetings.map(({ held_op, ...m }) => (m.held && !heldMine({ held_op })",
+  "out.meetings = out.meetings.map((m) => (m.held && !heldMine(m)"
+ ],
+ [
+  "a save on an ended room registers its window",
+  "floor",
+  "src/floor.js",
+  "if (!room.ended_at) seeWindow(req, room.id);",
+  "seeWindow(req, room.id);"
+ ],
+ [
+  "Info 1 q6: held is always false on meetings",
+  "floor",
+  "src/floor.js",
+  "held: !!r.held, held_op: r.held_op ?? null,",
+  "held: false, held_op: r.held_op ?? null,"
+ ],
+ [
+  "Info 1 q7: openMeetings drops held rows",
+  "floor",
+  "src/db.js",
+  "(live_at > datetime('now', ?) OR held_at IS NOT NULL) ORDER BY id`",
+  "(live_at > datetime('now', ?)) ORDER BY id`"
+ ]
+]

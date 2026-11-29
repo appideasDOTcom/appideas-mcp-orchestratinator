@@ -464,6 +464,9 @@
     meetEnding: new Map(),
     // Kept meetings this page has opened a room for already (keepHeld): once each.
     heldTried: new Set(),
+    // Desks a room window in this browser let go of a moment ago, by
+    // `channel|agent` → { meeting, at } (0.16.3; keepHeld).
+    leftHere: new Map(),
     fate: null,
     mem: null,
     lastDesk: null,      // the popout's desk as last read, for a header after it is gone
@@ -2859,6 +2862,17 @@
    * for a meeting no longer held, or for a desk no longer in it), and which
    * held meetings no window shows at all (`open`), which the app's floor
    * opens again.
+   *
+   * Since 0.16.3 `held` is every open meeting the board holds (`meetings`
+   * on /api/floor; `meetings_held` from a board before it), each with
+   * `held` when the app quit with its room open. A meeting on a shared floor
+   * has its room window on one side only, and the other side's floor drew
+   * its desks at their desks (costmo, 2026-11-29: "Both side should see the
+   * same meeting participants"). So any open meeting's desks that no window
+   * in this browser has are boxed as kept, and a click on the box opens a
+   * room window here (his ruling, the same day). Only a held one is opened
+   * by itself: a meeting somebody else has open in their window is never
+   * put on this screen unasked.
    */
   function heldPlan(held, outs, now, ttl) {
     const windowHas = (o) => !!o && !o.kept && (o.held || now - o.at < ttl);
@@ -2868,7 +2882,7 @@
       const keys = (m.agents ?? []).map((a) => `${m.channel}|${a}`);
       const free = keys.filter((k) => !windowHas(outs.get(k)));
       for (const k of free) want.set(k, m.id);
-      if (keys.length && free.length === keys.length) open.push(m.id);
+      if (keys.length && free.length === keys.length && m.held !== false) open.push(m.id);
     }
     const set = [...want].map(([k, id]) => [k, { at: now, id: null, held: true, kept: true, meeting: id }]);
     const drop = [...outs].filter(([k, o]) => o?.kept && want.get(k) !== o.meeting).map(([k]) => k);
@@ -4661,7 +4675,15 @@
       wrap.classList.remove('hidden');
       wrap.querySelector('.p-persona').textContent = d.persona;
       wrap.querySelector('.p-meta').textContent = panelMeta(d);
-      wrap.querySelector('.p-out-why').textContent = kept
+      // A kept meeting is either held (the app quit with its room open) or
+      // open in a window this browser does not have: the other side's, on a
+      // shared floor (0.16.3). The words say which.
+      // One the other side's app held (`held_other`, QA's PR #70 Low 1) has
+      // no window either, and reads as held.
+      const elsewhere = kept && (floor?.meetings ?? []).some((x) => String(x.id) === String(inMeeting) && !x.held && !x.held_other);
+      wrap.querySelector('.p-out-why').textContent = elsewhere
+        ? `${d.persona} is in a meeting that is open in another window, on this computer or another. Open the meeting room to join it here, or end the meeting for everyone from its box on the floor.`
+        : kept
         ? `${d.persona} is in a meeting that is still on, with no window open for it. Open the meeting room to talk to it there, or end the meeting from its box on the floor.`
         : inMeeting
         ? `${d.persona} is in a meeting room. Its chat is there, in one transcript with the room\u2019s other desks; the desk on the floor works as it always does.`
@@ -6023,9 +6045,21 @@
     }
     if (!['line', 'queued'].includes(e.state)) return e;
     const sorted = [...(turns ?? [])].sort((a, b) => a.id - b.id);
+    const cmd = meetingCommandOf(words);
     for (const t of sorted) {
       if (t.id <= (e.base ?? 0)) continue;
       if (t.role === 'user' && meetSquash(t.text).includes(words)) return { ...e, state: 'recorded', turn: t.id };
+      // A slash command Claude Code runs itself writes no user turn, only
+      // its own record of the command, which the relay files as a `context`
+      // turn labelled `command-name` (desktop-dev's walk of 0.16.2: /clear's
+      // is on the new conversation, `<command-name>/clear</command-name>…`).
+      // That record is the desk's receipt: the message settles on it, and it
+      // is folded under the message (`turn`) rather than drawn as a raw line.
+      // Without it the room read "not recorded — send again" on the first
+      // desk and "in line" for ever on the rest.
+      if (cmd && t.role === 'context' && t.tool_name === 'command-name' && meetingCommandOf(meetCommandRecord(t.text)) === cmd) {
+        return { ...e, state: 'done', words: MEET_COMMAND_DONE[cmd] ?? `${cmd} — done`, turn: t.id, at: t.id };
+      }
       if (t.role === 'error') return { ...e, state: 'failed', words: t.text || 'the host could not deliver it', at: t.id };
     }
     if (delivery && meetSquash(delivery.text).includes(words)) {
@@ -6037,6 +6071,21 @@
     }
     return e;
   }
+
+  /** The slash command a message is, lowercased (`/clear`), or null for words. */
+  function meetingCommandOf(words) {
+    const m = /^\/([A-Za-z][\w:-]*)(?:\s|$)/.exec(String(words ?? '').trim());
+    return m ? `/${m[1].toLowerCase()}` : null;
+  }
+
+  /** The command a `command-name` record names: `<command-name>/clear</command-name>…` → "/clear". */
+  function meetCommandRecord(text) {
+    const m = /<command-name>\s*([^<]*?)\s*<\/command-name>/.exec(String(text ?? ''));
+    return m ? m[1] : '';
+  }
+
+  /** What the room says under a command a desk ran, where saying "done" alone would hide what happened. */
+  const MEET_COMMAND_DONE = { '/clear': 'cleared — a new conversation' };
 
   /**
    * One desk's word under a room message. While it is in its host's line it
@@ -6136,6 +6185,52 @@
       if (it.kind === 'send') return !it.send.entries.length || it.send.entries.some((e) => shown(e.agent));
       return true;
     });
+  }
+
+  /**
+   * A click on a participant's box: whose conversations are hidden after it
+   * (costmo, 2026-11-29, 0.16.3). It was a plain toggle, so with everyone
+   * shown a click on Bo hid Bo, and "only Bo" in a room of four was three
+   * clicks on the others: the To chips' first behaviour, which he had
+   * already called backwards. So the boxes take the To chips' rule exactly,
+   * on who is *shown*, by calling meetingToClick on it:
+   *
+   *   everyone shown      → only the one clicked (solo)
+   *   one shown, clicked  → everyone again
+   *   one shown, another  → that one is shown too
+   *   some shown, not all → the one clicked is toggled
+   *
+   * `inRoom` is who is in the room now, `hidden` the Set the page keeps
+   * (m.hide), and the answer is a new Set. Nothing here reaches "every
+   * conversation hidden": the last shown box gives everyone back.
+   */
+  function meetingShowClick(inRoom, hidden, agent) {
+    const live = inRoom.filter((a) => !hidden?.has(a));
+    const shown = live.length === inRoom.length ? null : new Set(live);
+    const next = meetingToClick(inRoom, shown, agent);
+    return new Set(next ? inRoom.filter((a) => !next.has(a)) : []);
+  }
+
+  /**
+   * Whose conversations are hidden once `agent` has left the room; `inRoom`
+   * is who is still in it. The desk that left is shown again (what it said
+   * stays, and it has no box left to click), and a room whose every box
+   * would now be off shows everyone: the solo desk leaving is not a choice
+   * to hide the rest.
+   */
+  function meetingShowLeft(inRoom, hidden, agent) {
+    const now = new Set([...(hidden ?? [])].filter((a) => a !== agent));
+    return inRoom.length && inRoom.every((a) => now.has(a)) ? new Set() : now;
+  }
+
+  /** What a click on that box will do, for its tooltip: read off meetingShowClick, so the two cannot disagree. */
+  function meetingShowTitle(inRoom, hidden, agent, name) {
+    const next = meetingShowClick(inRoom, hidden, agent);
+    const before = inRoom.filter((a) => !hidden?.has(a)).length;
+    if (!next.size && hidden?.has(agent)) return `Click to show ${name}'s part of the conversation too, where it was said.`;
+    if (!next.size) return before === inRoom.length ? `Everyone's part of the conversation is shown.` : `Click to show everyone's part of the conversation again.`;
+    if (before === inRoom.length) return `Click to show only ${name}'s part of the conversation. The others' messages still arrive; click ${name} again to show everyone.`;
+    return next.has(agent) ? `Click to hide ${name}'s part of the conversation. Its messages still arrive.` : `Click to show ${name}'s part of the conversation too, where it was said.`;
   }
 
   /** The line under the box when somebody who will hear the message is hidden: its reply would arrive unseen. */
@@ -6663,6 +6758,7 @@
     if (o && o.id && o.id !== msg.id) return;    // another window's word, about one it does not hold
     if (!o) return;                              // already back: "Bring chat back here" took it
     ui.popWins.delete(k);
+    if (o.meeting && o.meeting !== 'new' && !o.kept) ui.leftHere.set(k, { meeting: String(o.meeting), at: Date.now() });
     // A meeting room's window closing for a reload (issue #44) says `here`
     // again in a moment, like a popout's; held out for REJOIN_MS so the
     // floor's panel does not flash a composer in between, and then simply
@@ -6912,13 +7008,45 @@
      containing anything within minutes; a minimized one is throttled to a
      wake-up a minute and still says it in time. */
   const MEETING_TOUCH_MS = 30_000;
-  /** Still open. If the board has the room ended (a reload's end landed after its open), open it again. */
+  /**
+   * Still open. If the board has the room ended by a reload's end that
+   * landed after its open, open it again. If it was ended by End meeting
+   * (`final`), in this window's own floor or the other side's window on a
+   * shared floor (0.16.3), the meeting is over here too: costmo's ruling,
+   * End meeting ends it for both.
+   */
   function meetingTouch() {
     const m = ui.meeting;
-    if (!m?.id || m.phase !== 'live') return;
-    post('./api/floor/meeting/touch', { id: m.id })
-      .then((got) => { if (got.live === false && ui.meeting?.phase === 'live') return post('./api/floor/meeting/open', { id: m.id }); return null; })
+    if (!m?.id || m.phase !== 'live') return Promise.resolve();
+    m.touchedAt = Date.now();
+    return post('./api/floor/meeting/touch', { id: m.id, window: POP_ID })
+      .then((got) => {
+        if (got.live !== false || ui.meeting?.phase !== 'live') return null;
+        if (got.final) { meetingEndedElsewhere(); return null; }
+        return post('./api/floor/meeting/open', { id: m.id, window: POP_ID });
+      })
       .catch(() => {});
+  }
+
+  /**
+   * The meeting was ended by End meeting somewhere else: the other side's
+   * window, or a box's End on a floor. This window lets its desks go, as an
+   * End does, and says the meeting has ended rather than closing under the
+   * operator's eyes. Nothing is sent: the record has ended already.
+   */
+  function meetingEndedElsewhere() {
+    const m = ui.meeting;
+    if (!m || m.phase === 'ended') return;
+    stashDraft();
+    m.phase = 'ended';
+    for (const p of m.parts) {
+      say({ t: 'gone', channel: m.channel, agent: p.agent, id: POP_ID, open: false, now: true });
+      p.release?.();
+      p.release = null;
+    }
+    closeStream();
+    closePromptMenu();
+    render();
   }
 
   /** A desk Resume could not bring back: said, and kept for the next Resume when the reason may pass. */
@@ -6928,7 +7056,20 @@
     meetingNote(`${words}${keep ? ' It stays in this room for the next Resume.' : ''}`, 'bad');
   }
 
-  /** The record Resume reads: who is in the room now. Best effort — the window holds the truth while it is open. */
+  /**
+   * The record Resume reads, and the other side's window follows: who is in
+   * the room now. Best effort.
+   *
+   * Sent as this window's own changes (0.16.3), never the whole list: a
+   * meeting on a shared floor has a window on each side, and either adds
+   * and removes desks (costmo, 2026-11-29), so a whole list from one undid
+   * what the other had just done. `add` is every desk here that the record
+   * did not have when this window last read it, `remove` every desk this
+   * window took out since its last save (meetingRemove). A desk the other
+   * window added that this one has not joined yet is in neither, so it is
+   * left alone. The answer is the record as it now stands, which this
+   * window then follows (meetingFollowRecord).
+   */
   function meetingSave() {
     const m = ui.meeting;
     if (!m?.id || m.phase === 'ended') return;
@@ -6936,8 +7077,61 @@
     // what its desk is on until the reopen lands is not this room's
     // conversation, and if the reopen fails the record would keep that.
     const agents = m.parts.filter((p) => !p.reopen).map((p) => p.agent);
-    const absent = [...m.absent, ...m.parts.filter((p) => p.reopen).map((p) => p.agent)];
-    post('./api/floor/meeting/participants', { id: m.id, agents, absent: absent.filter((a) => !agents.includes(a)) }).catch(() => {});
+    const absent = [...m.absent, ...m.parts.filter((p) => p.reopen).map((p) => p.agent)].filter((a) => !agents.includes(a));
+    const add = agents.filter((a) => !m.recorded.has(a));
+    const remove = [...m.removed];
+    const body = { id: m.id, window: POP_ID, add, remove, ...(absent.length ? { absent } : {}) };
+    m.saving = (m.saving ?? 0) + 1;
+    post('./api/floor/meeting/participants', body)
+      .then((got) => {
+        for (const a of remove) m.removed.delete(a);
+        if (got?.room) meetingFollowRecord(got.room.participants.filter((p) => !p.absent).map((p) => p.agent), got.room.rev ?? 0, true);
+      })
+      .catch(() => {})
+      .finally(() => { m.saving -= 1; });
+  }
+
+  /**
+   * Follow the board's record of who is in the room (0.16.3): `agents` as
+   * it stands at `rev`. A desk the record has and this window does not was
+   * added in another window (the other side of a shared floor): joined
+   * here. A desk this window has that the record had and no longer has was
+   * taken out there: taken out here, as a Remove. A desk joined here and
+   * not yet saved is not one the record "no longer has", so a poll from
+   * before the save cannot take it out again (`inRecord`).
+   *
+   * `own`: the answer to this window's own save, which is the record after
+   * it. A payload is used only while nothing of this window's is in flight,
+   * and only when it is newer than what this window last read.
+   */
+  function meetingFollowRecord(agents, rev, own = false) {
+    const m = ui.meeting;
+    if (!m || m.phase !== 'live') return;
+    if (!own && (m.saving > 0 || m.removed.size || rev <= m.rev)) return;
+    if (rev < m.rev) return;
+    m.rev = rev;
+    const want = new Set(agents);
+    m.recorded = want;
+    for (const p of [...m.parts]) {
+      if (want.has(p.agent)) { p.inRecord = true; continue; }
+      if (own || !p.inRecord || p.arriving || p.reopen) continue;
+      meetingRemove(p.agent, `${meetPersona(p.agent)} was taken out of the room in another meeting-room window.`, { follow: true });
+    }
+    // A desk this window could not take (out in a window of its own here)
+    // is said once, and tried again only once the record has let it go.
+    for (const a of [...m.declined]) if (!want.has(a)) m.declined.delete(a);
+    if (own) return;
+    for (const a of want) {
+      if (m.parts.some((p) => p.agent === a) || m.joining.has(a) || m.declined.has(a)) continue;
+      m.joining.add(a);
+      meetingJoin(a, { quiet: true })
+        .then((ok) => {
+          if (ok) { const p = m.parts.find((x) => x.agent === a); if (p) p.inRecord = true; meetingNote(`${meetPersona(a)} was added to the room in another meeting-room window.`); openMeetingStream(); }
+          else m.declined.add(a);
+          render();
+        })
+        .finally(() => m.joining.delete(a));
+    }
   }
 
   /** Put a desk in the room. `since` is where its part of the transcript starts; a new participant starts from now. */
@@ -6949,6 +7143,9 @@
     const release = await takeDeskLock(m.channel, agent);
     if (!release) {
       meetingMissed(agent, `${meetPersona(agent)} is in a window already — its own, or another meeting room — so it is not in this one.`, keep);
+      // Said once: following the record (meetingFollowRecord) does not try
+      // it again until the record has let it go.
+      if (!keep) m.declined.add(agent);
       return false;
     }
     const d = deskIn(m.channel, agent);
@@ -6974,8 +7171,13 @@
     return true;
   }
 
-  /** Take a desk out of the room: back on the floor, its own chat working there again. What it said here stays. */
-  function meetingRemove(agent, words) {
+  /**
+   * Take a desk out of the room: back on the floor, its own chat working
+   * there again. What it said here stays. `follow`: the record has it out
+   * already (another window took it out, meetingFollowRecord), so nothing is
+   * saved; otherwise the Remove is this window's, and saved as one.
+   */
+  function meetingRemove(agent, words, { follow = false } = {}) {
     const m = ui.meeting;
     const at = m?.parts.findIndex((p) => p.agent === agent) ?? -1;
     if (at < 0) return;
@@ -6987,10 +7189,12 @@
     m.left.push(p);
     m.to = meetingToLeft(m.parts.map((x) => x.agent), m.to);
     // What it said while here stays in the transcript, and it has no box
-    // left to click, so a hidden desk is shown again as it goes.
-    m.hide.delete(agent);
+    // left to click, so a hidden desk is shown again as it goes. And the one
+    // desk shown leaving would leave every box off with nothing clicked, so
+    // that is everyone shown again (meetingShowLeft, meetingToLeft's twin).
+    m.hide = meetingShowLeft(m.parts.map((x) => x.agent), m.hide, agent);
     if (words) meetingNote(words);
-    meetingSave();
+    if (!follow) { m.removed.add(agent); meetingSave(); }
     openMeetingStream();
     render();
   }
@@ -7200,7 +7404,21 @@
       if (!ui.stream) p.delivery = d?.delivery ?? null;
       if (p.reopen) await meetingSettleReopen(p, d);
     }
-    if (moved) meetingSave();
+    // A Remove whose save did not land is saved again: until it does, this
+    // window does not follow the record (meetingFollowRecord), or the record
+    // would put the desk back.
+    if (moved || (m.removed.size && !m.saving)) meetingSave();
+    // Who is in it, by the board's record, which the other side's window
+    // changes too (0.16.3). A board from before sends no `meetings`, and the
+    // window is then the one truth it always was. A room missing from the
+    // open ones has ended, by an End somewhere else or a reload's end that
+    // landed late: the touch says which, now rather than at the next 30 s.
+    if (Array.isArray(floor?.meetings) && m.phase === 'live') {
+      const r = floor.meetings.find((x) => x.id === m.id);
+      if (r) meetingFollowRecord(r.agents ?? [], r.rev ?? 0);
+      else if (Date.now() - (m.touchedAt ?? 0) > 3000) await meetingTouch();
+    }
+    if (m.phase !== 'live') return;
     await Promise.all(m.parts.map(meetingLoadTurns));
     meetingFollow();
   }
@@ -7216,6 +7434,9 @@
       id: spec.id, channel: spec.channel, phase: 'starting', error: null,
       parts: [], left: [], sends: [], notes: [], seq: 0, to: null, hide: new Set(), nodes: new Map(), room: null, sig: null,
       absent: new Set(),   // kept in the record for the next Resume, though not in the room now
+      // The board's record, as this window last read it (0.16.3: a meeting
+      // on a shared floor has a window on each side; meetingFollowRecord).
+      recorded: new Set(), rev: -1, saving: 0, removed: new Set(), joining: new Set(), declined: new Set(),
     };
     render();
     try {
@@ -7223,9 +7444,12 @@
       // to be made with: the board makes it empty, and each second session
       // joins as it is made (below).
       const got = spec.id
-        ? await post('./api/floor/meeting/open', { id: spec.id })
-        : await post('./api/floor/meeting', { channel: spec.channel, agents: spec.agents?.length ? spec.agents : [], empty: !spec.agents?.length });
+        ? await post('./api/floor/meeting/open', { id: spec.id, window: POP_ID })
+        : await post('./api/floor/meeting', { channel: spec.channel, agents: spec.agents?.length ? spec.agents : [], empty: !spec.agents?.length, window: POP_ID });
       m.room = got.room;
+      m.recorded = new Set(got.room.participants.filter((p) => !p.absent).map((p) => p.agent));
+      m.others = Number(got.others) || 0;
+      m.rev = got.room.rev ?? 0;
       m.id = got.room.id;
       m.channel = got.room.channel;
     } catch (err) {
@@ -7265,7 +7489,10 @@
       else if (step.act === 'twin') await meetingTwin(step.base, { as: step.agent, sessionId: step.session_id, since: since.get(step.agent), keep: true });
       // Kept absent when out elsewhere only for a room that existed before
       // this window (a reload); a new room has no record to keep it in.
-      else await meetingJoin(step.agent, { since: since.get(step.agent), quiet: true, keep: !!spec.id });
+      // Not when another window is open on it (the other side of a shared
+      // floor, 0.16.3): there, a desk this browser cannot take is in the
+      // meeting all the same, and marked absent here it would leave it there.
+      else await meetingJoin(step.agent, { since: since.get(step.agent), quiet: true, keep: !!spec.id && !m.others });
     }
     // The checked desks that were in another meeting room: a second session
     // of each, made now and joined as it is made (meetingTwin).
@@ -7310,7 +7537,7 @@
         // closing may be reloading, and the board waits a moment before it
         // closes a second session made for the room; an End is an End.
         fetch('./api/floor/meeting/end', {
-          method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: m.id, final: !closing }),
+          method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: m.id, final: !closing, window: POP_ID }),
         }).catch(() => {});
       } catch { /* the page is going */ }
     }
@@ -7678,14 +7905,14 @@
       const bellTitle = (who, n) => (!n?.ok ? `Can't nudge ${who}: ${n?.reason ?? 'nothing is known about this desk yet'}`
         : n.opens ? `Nudge ${who} — opens its window first, resuming its conversation` : `Nudge ${who}: type “nudge” into its window`);
       // The box itself is a control (costmo, 2026-11-14): a click on it that
-      // is not on one of its buttons hides or shows this desk's part of the
-      // transcript (meetingShown). Every button in it carries a data-act of
+      // is not on one of its buttons chooses whose parts of the transcript
+      // are shown (meetingShowClick, the To chips' rule since 0.16.3;
+      // meetingShown). Every button in it carries a data-act of
       // its own, and the click handler takes the nearest, so the box only
       // ever gets the clicks that landed on none of them.
-      const showTitle = (who, off) => (off ? `${who}’s part of the conversation is hidden. Click to show it again, where it was said.`
-        : `Click to hide ${who}’s part of the conversation below. Its messages still arrive; click again to show them.`);
+      const showTitle = (agent, who) => meetingShowTitle(m.parts.map((x) => x.agent), m.hide, agent, who);
       partsEl.innerHTML = parts.length ? parts.map(({ p, d, st, word, stop, pills, nudge, off }) => `
-        <span class="m-part s-${esc(st)}${pills.some((x) => x.act === 'unread') ? ' has-unread' : ''}${off ? ' m-off' : ''}" role="listitem" tabindex="0" data-act="m-show" data-shown="${off ? 'no' : 'yes'}" title="${esc(showTitle(d?.persona ?? p.agent, off))}" data-for-channel="${esc(m.channel)}" data-for-agent="${esc(p.agent)}" style="--m-c:${esc(d?.shirt ?? 'var(--muted)')};--m-h:${esc(d?.hair ?? 'var(--muted)')}">
+        <span class="m-part s-${esc(st)}${pills.some((x) => x.act === 'unread') ? ' has-unread' : ''}${off ? ' m-off' : ''}" role="listitem" tabindex="0" data-act="m-show" data-shown="${off ? 'no' : 'yes'}" title="${esc(showTitle(p.agent, d?.persona ?? p.agent))}" data-for-channel="${esc(m.channel)}" data-for-agent="${esc(p.agent)}" style="--m-c:${esc(d?.shirt ?? 'var(--muted)')};--m-h:${esc(d?.hair ?? 'var(--muted)')}">
           <span class="m-row m-row-name">
           <b>${esc(d?.persona ?? p.agent)}</b>
           <span class="m-state">${esc(word)}</span>${off ? '<span class="m-off-word">hidden</span>' : ''}
@@ -8009,8 +8236,23 @@
   const HELD_OPEN_AFTER_MS = 1500;
   const HELD_LOCK_MS = 20_000;
   const pageAt = Date.now();
+  // How long a desk a room window here let go of is not kept for its
+  // meeting: a poll answered just before the board heard the End (or the
+  // Remove) still lists it, and kept, it was boxed again for a moment and
+  // read as open in a window, so Recent meeting rooms left the room out
+  // (check-meeting, 0.16.3).
+  const LEFT_HERE_MS = 6000;
   function keepHeld() {
-    const plan = heldPlan(floor?.meetings_held, ui.outs, Date.now(), POP_TTL_MS);
+    const now = Date.now();
+    for (const [k, l] of ui.leftHere) if (now - l.at > LEFT_HERE_MS) ui.leftHere.delete(k);
+    const list = (floor?.meetings ?? floor?.meetings_held ?? []).map((x) => ({
+      // A held meeting is not: its window let its desks go on purpose (the
+      // app quitting, orchMeeting.hold), and the board said held first, so
+      // no poll from before can read it ended (check-meeting-held).
+      ...x, agents: (x.agents ?? []).filter((a) => x.held !== false || ui.leftHere.get(`${x.channel}|${a}`)?.meeting !== String(x.id)),
+    }));
+    const listed = new Set(list.map((x) => String(x.id)));
+    const plan = heldPlan(list, ui.outs, now, POP_TTL_MS);
     let changed = plan.drop.length > 0;
     // Dropped as an ordinary entry that lapses in POP_TTL_MS, not at once:
     // a meeting stops being held the moment its room's window opens it, and
@@ -8019,7 +8261,8 @@
     for (const k of plan.drop) {
       const o = ui.outs.get(k);
       // One ended from this floor goes at once: there is no window coming.
-      if (ui.meetEnding.has(String(o?.meeting))) ui.outs.delete(k);
+      // So does one the board no longer has open at all (ended anywhere).
+      if (ui.meetEnding.has(String(o?.meeting)) || !listed.has(String(o?.meeting))) ui.outs.delete(k);
       else ui.outs.set(k, { at: Date.now(), id: null, held: false, meeting: o?.meeting ?? null });
     }
     for (const [k, o] of plan.set) {
@@ -8924,13 +9167,14 @@
       const to = targetOf(act);
       if (to) meetingRemove(to.agent, `${meetPersona(to.agent)} went back to the floor.`);
     } else if (act.dataset.act === 'm-show') {
-      // A participant's box, clicked outside its buttons: hide or show its
-      // part of the transcript. The redraw keeps focus on the box clicked
-      // (renderMeeting), so Enter again is the way back.
+      // A participant's box, clicked outside its buttons: which desks' parts
+      // of the transcript are shown, by the To chips' rule (meetingShowClick:
+      // with everyone shown, a click is a solo). The redraw keeps focus on
+      // the box clicked (renderMeeting), so Enter again is the way back.
       const m = ui.meeting;
       const to = targetOf(act);
       if (m && to) {
-        if (m.hide.has(to.agent)) m.hide.delete(to.agent); else m.hide.add(to.agent);
+        m.hide = meetingShowClick(m.parts.map((p) => p.agent), m.hide, to.agent);
         render();
       }
     } else if (act.dataset.act === 'm-to-all') {
@@ -10096,7 +10340,7 @@
         const m = ui.meeting;
         if (!m?.id || m.phase === 'ended' || m.phase === 'failed') return false;
         try {
-          const got = await post('./api/floor/meeting/hold', { id: m.id });
+          const got = await post('./api/floor/meeting/hold', { id: m.id, window: POP_ID });
           m.held = got?.held === true;
         } catch { m.held = false; }
         return m.held;

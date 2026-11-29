@@ -264,6 +264,14 @@ control. A `grep -E "✗|PASS|FAIL"` over the suite's own output had printed
 nothing at all a minute earlier and was read as quiet success. No verdict
 line is a failure; look for the line, not for the absence of a ✗.
 
+**A mutant that does not parse reads red on a fixture row, not its own.**
+In 0.16.2's round, two mutants put `??` beside `||` with no parentheses,
+which is a SyntaxError in JavaScript. The board never started, and each
+read "1 failing: both boards came up", which looks like a kill. It was not
+one. Read which row went red: a mutant is proven only by the row that
+names its behaviour. Mixing `??` and `||` needs parentheses
+(`(a ?? b) || c`).
+
 **A row that throws hides its batch-mates.** In the /mcp and room-notice
 round (2026-11-19) a batch held two mutants, one of which took `/mcp`
 out of the page's command list. A row then read `.find(…).hint` on the

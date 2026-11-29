@@ -157,6 +157,18 @@ async function handle(item) {
     const text = files.length
       ? UP.withAttachments(payload?.text ?? '', files.map((f) => `/Users/seed/.orchestratinator/uploads/${f.id}/${f.name}`))
       : payload?.text ?? '';
+    // /clear, as a desk's Claude Code on the process path runs it (desktop-dev's
+    // walk of 0.16.2 on 2.1.331): no receipt and no user turn, a new
+    // conversation named by its init, and Claude Code's own record of the
+    // command filed on that new conversation as a `command-name` context turn.
+    if (text.trim() === '/clear') {
+      await sleep(300);
+      const sid = `sess-${agent}-clr${++uuid}`;
+      await events([{ type: 'session', channel, agent, session_id: sid }]);
+      await sleep(200);
+      await events([{ ...turn(channel, agent, 'context', '<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>'), session_id: sid, tool_name: 'command-name' }]);
+      return;
+    }
     if (text.startsWith('/')) {
       await sleep(300);
       // A command is confirmed on its own receipt (host/window.js
