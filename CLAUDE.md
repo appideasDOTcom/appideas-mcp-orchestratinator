@@ -3707,6 +3707,11 @@ round, and 0.16.0's from its fourth bullet):
   real race: a poll from before the last change, landing while focus is on
   ✓, emptied the field. A row that drew the older state on purpose was red
   every time. "Passes alone" says only that the timing was rare.
+- **A page check that stops at the same step twice is read against HEAD,
+  side by side, before anything is called load** (0.16.3: two CDP stalls
+  at End meeting, one of them a batch's control; HEAD served from a
+  `git archive` copy passed beside the tree, and the tree had a real
+  race). The recipe is in **verify-ui-change**, "A control at HEAD".
 - **A red that reproduces alone under extreme load needs a control at the
   parent commit**, not a verdict: test:floor's silent-room row was red twice
   at load 545 on a tree that did not touch it, the parent was green at 285,
@@ -3809,7 +3814,14 @@ re-registers before the next" and its neighbours, which share `runHost`,
 ending the host after 8000 ms and wanting four requests in that time), red
 in 5 of QA's runs across two commits (2026-11-16/17) and green in the next
 six; and two `test:update` rows in the Finish the update flow, once at load
-84–98 (2026-11-19), with 0 red alone straight after.
+84–98 (2026-11-19), with 0 red alone straight after. And `test:host`'s
+"the fixture: the board reads the turn" (the move-mid-turn rows: a
+`QUIET 4000` turn, and the board has 5 s to read the desk as working),
+red in the 0.16.3 gate at 899c23f, load 5–8, with desktop-dev's app
+rehearsals running beside it. The host log has no line for 13 s between
+the reopen and the move that then went through, and 69 rows cascaded from
+it. Green alone straight after (658 ✓), and green in the next full gate at
+the same head. 0.16.3 touched nothing on the path to `working`.
 
 **The activity feed is newest-first, and a kind prefix is wider than it
 looks.** `/api/activity` returns rows newest first, so `.slice(before)`
