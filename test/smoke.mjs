@@ -298,6 +298,9 @@ try {
     assert(proto('host/package.json') === proto('package.json'), `host/package.json carries the same one (${proto('host/package.json')})`);
     assert(h.protocol === proto('package.json'), `and /health reports it (${h.protocol})`);
     assert(st.server?.protocol === proto('package.json'), `as does /api/state (${st.server?.protocol})`);
+    // What a phone compares (board.mobile): a positive integer, the one floor.js exports.
+    const { MOBILE_API } = await import('../src/floor.js');
+    assert(Number.isInteger(h.mobile_api) && h.mobile_api >= 1 && h.mobile_api === MOBILE_API, `and /health says the board.mobile version (${h.mobile_api})`);
   }
 
   {

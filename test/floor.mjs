@@ -1571,6 +1571,23 @@ try {
     eq(scoped.rows.map((t) => t.text), ['relayed under the real id'],
        'so the turns the host relays are the turns the chat panel is scoped to — the empty-panel failure this closes');
   }
+  {
+    // Paging back (board.mobile v1): a phone opens a desk at its newest page
+    // and asks for what came before the oldest turn it holds.
+    await hostEvents(['page one', 'page two', 'page three', 'page four'].map((text) => ({ type: 'turn', channel: CH, agent: 'nomad', role: 'assistant', text })));
+    const url = (q) => `${HOST}/api/floor/turns?channel=${CH}&agent=nomad&${q}`;
+    const newest = await fetch(url('limit=2')).then((r) => r.json());
+    eq(newest.rows.map((t) => t.text), ['page three', 'page four'], 'turns with a limit are the newest that many, oldest first');
+    const older = await fetch(url(`limit=2&before=${newest.rows[0].id}`)).then((r) => r.json());
+    eq([older.before, older.rows.map((t) => t.text)], [newest.rows[0].id, ['page one', 'page two']],
+       'and before=<the oldest id held> is the page before it, in the same order, with before said back');
+    const first = await fetch(url(`limit=5&before=${older.rows[0].id}`)).then((r) => r.json());
+    eq(first.rows.map((t) => t.text), ['relayed under the real id'], 'down to the first turn, and no further');
+    const none = await fetch(url('limit=2&before=0')).then((r) => r.json());
+    eq([none.before, none.rows.map((t) => t.text)], [null, ['page three', 'page four']], 'before=0 or absent is no bound');
+    const fl = await floor();
+    eq(fl.mobile_api, 1, '/api/floor says the board.mobile version a phone compares');
+  }
   const reregistered = await register({ channel: CH, agent: 'nomad', cwd: '/repo/nomad' }).then((r) => r.json());
   eq(reregistered.desks.find((d) => d.agent === 'nomad').sdk_session_id, 'sdk-nomad-1',
      'a host that names no session (it just restarted) does not blank the stored one, and is handed it back');

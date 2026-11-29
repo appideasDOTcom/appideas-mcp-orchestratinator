@@ -391,6 +391,17 @@ const deskKey = (channel, agent) => `${channel}|${agent}`;
    union of what they show — the floor's open panel plus one desk per popout —
    so this is far past any real use and only bounds a malformed request. */
 const STREAM_DESKS_MAX = 50;
+/**
+ * The version of what a phone relies on (contract board.mobile): the routes,
+ * fields and codes that contract lists. A shipped phone cannot be told to
+ * upgrade, so a field it reads is never renamed or removed in place; it is
+ * added beside, and this moves only when something the contract promised
+ * changes its meaning or goes. A phone that reads a higher number than it
+ * knows says "update the app" rather than guessing. Served on /api/floor and
+ * /health. Independent of the host protocol (package.json), which is the
+ * board's and host's own and moves for reasons a phone never sees.
+ */
+export const MOBILE_API = 1;
 
 /**
  * Can anything be typed into this desk's window right now, and if not, why not?
@@ -4436,7 +4447,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     sweep();
     // `owner`: the owner's name as the board last verified it (relay hello),
     // so the page names whose a desk is rather than "the board owner".
-    const out = { ...buildFloor(store, live, sessions), viewer: viewerOf(req), owner: store.ownerName?.() ?? null };
+    const out = { ...buildFloor(store, live, sessions), viewer: viewerOf(req), owner: store.ownerName?.() ?? null, mobile_api: MOBILE_API };
     // Whose each desk is, for this viewer (board.relay v6; desktop-dev's
     // walk: Pat's floor said "1 need you", with the red mark, for a question
     // only Chris can answer). `mine` is false on another operator's desk; its
@@ -4486,16 +4497,19 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const agent = str(req.query.agent);
     if (!channel || !agent) return res.status(400).json({ error: 'channel and agent are required' });
     const since = Math.max(0, Number(req.query.since) || 0);
+    // The newest `limit` turns older than `before`, for paging back through
+    // the tail (board.mobile v1). Absent is no bound, as before.
+    const before = Number(req.query.before) > 0 ? Math.floor(Number(req.query.before)) : null;
     const limit = Math.min(TURNS_MAX, Math.max(1, Number(req.query.limit) || TURNS_DEFAULT));
     const session = str(req.query.session);
     // A conversation can span session ids — a fork carries its parent's
     // history — so the filter is the chain, not the one id.
     const sessions = session ? store.sessionChain(session) : null;
-    const rows = store.recentTurns(channel, agent, { since, limit, sessions }).map((r) => fromOf({
+    const rows = store.recentTurns(channel, agent, { since, before, limit, sessions }).map((r) => fromOf({
       ...r,
       created_at: iso(r.created_at),
     }));
-    res.json({ channel, agent, since, session, sessions, count: rows.length, rows, partial: live.partial.get(deskKey(channel, agent)) ?? '' });
+    res.json({ channel, agent, since, before, session, sessions, count: rows.length, rows, partial: live.partial.get(deskKey(channel, agent)) ?? '' });
   });
 
   /**
@@ -5161,7 +5175,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * back. Two routes for the same reason the session list has two — the
    * host answers on its own clock, as an event, and the page polls the GET
    * until the host's time on the listing moves. `path` omitted means the
-   * host's first root. The board never sends a path the host has not named
+   * host's home folder (host/index.js browse(), where the page's own list
+   * starts); a caller that wants a root names one of `roots`. The board never sends a path the host has not named
    * except the root it was told, and the host fences on its roots anyway.
    */
   router.post('/api/floor/browse', auth.adminGuard, (req, res) => {

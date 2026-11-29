@@ -1526,6 +1526,7 @@ export function makeStore(db) {
       `SELECT id, session_id, role, text, tool_name, via, created_at
          FROM turns
         WHERE channel = @channel AND agent = @agent AND id > @since
+          AND (@before IS NULL OR id < @before)
           AND (@sessions IS NULL OR session_id IN (SELECT value FROM json_each(@sessions)))
         ORDER BY id DESC
         LIMIT @limit`
@@ -2708,8 +2709,10 @@ export function makeStore(db) {
         via: t.via ?? null,
       }).lastInsertRowid),
     // Oldest-first, because that is the order a conversation is read in.
-    recentTurns: (channel, agent, { since = 0, limit = 80, sessions = null } = {}) =>
-      q.recentTurns.all({ channel, agent, since, limit, sessions: sessions?.length ? JSON.stringify(sessions) : null }).reverse(),
+    // `before`: older than that turn id, for paging back (board.mobile: a
+    // phone opens a desk at its newest page and scrolls up for more).
+    recentTurns: (channel, agent, { since = 0, before = null, limit = 80, sessions = null } = {}) =>
+      q.recentTurns.all({ channel, agent, since, before, limit, sessions: sessions?.length ? JSON.stringify(sessions) : null }).reverse(),
     floorSessions: () => q.floorSessions.all(),
     lastTurns: () => q.lastTurns.all(),
     turnCounts: () => q.turnCounts.all(),
