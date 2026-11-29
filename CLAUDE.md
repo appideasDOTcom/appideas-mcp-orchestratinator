@@ -616,11 +616,17 @@ What each piece is, and why, is on the code.
   window in this browser has, through the held-meeting path (`heldPlan`).
   His rulings:
   - **The other side opens a room window by clicking the box**, never
-    unasked. Only a *held* meeting reopens by itself.
+    unasked. Only a *held* meeting reopens by itself, and only on the
+    side whose app held it: the board keeps whose it was (`held_op`), and
+    `/api/floor` says `held` to that side alone and `held_other` to the
+    other (QA, PR #70 Low 1: the owner's held room opened on the guest's
+    screen, and that open cleared the owner's hold).
   - **Closing one side's window is that side leaving.** The board counts
     room windows (`meeting_windows`, a page's `POP_ID`), and a close ends
     the meeting only when no other window has touched it within
-    `MEETING_LIVE_SECONDS`. A hold drops the holding window.
+    `MEETING_LIVE_SECONDS`. A hold drops the holding window, and a save
+    that lands on an ended room registers none (PR #70 Low 2: it left the
+    next Resume's close "leaving" a meeting with no other window).
   - **End meeting ends it for both** (`ended_final`). The other window's
     touch reads `final` and says "This meeting has ended", where a
     non-final end (a reload's) is opened again as before.

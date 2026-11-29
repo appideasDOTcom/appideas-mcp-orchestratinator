@@ -113,7 +113,10 @@ everywhere else.
   a floor outside the card answers `404 no_room` to the guest, the same as a
   room that does not exist (never `relay_guest_scope`, which would confirm
   it is there). `/api/floor`'s `meetings` (every open meeting) and
-  `meetings_held` are filtered to the card's floors.
+  `meetings_held` are filtered to the card's floors. A held meeting is
+  `held` only to the side whose app held it (`meetings_held` lists only
+  those); the other side reads `held: false, held_other: true`, and its
+  page does not reopen it by itself.
 
 ### Hosts are their operator's
 

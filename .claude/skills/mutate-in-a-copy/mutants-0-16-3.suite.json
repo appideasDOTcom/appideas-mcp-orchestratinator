@@ -124,5 +124,61 @@
   "src/floor.js",
   "      out.meetings = out.meetings.filter((m) => keep.has(m.channel));",
   ""
+ ],
+ [
+  "a hold does not record whose app held it",
+  "service",
+  "src/floor.js",
+  "store.holdMeeting(room.id, requesterOp(req))",
+  "store.holdMeeting(room.id)"
+ ],
+ [
+  "the store drops the holder",
+  "service",
+  "src/db.js",
+  "q.holdMeeting.run(op ?? null, id)",
+  "q.holdMeeting.run(null, id)"
+ ],
+ [
+  "another side's hold reads as held to this viewer",
+  "service",
+  "src/floor.js",
+  "? { ...m, held: false, held_other: true } : m));",
+  "? m : m));"
+ ],
+ [
+  "meetings_held lists another side's hold",
+  "service",
+  "src/floor.js",
+  "out.meetings_held = out.meetings_held.filter(heldMine).map(",
+  "out.meetings_held = out.meetings_held.map("
+ ],
+ [
+  "whose op held it is sent to the page",
+  "service",
+  "src/floor.js",
+  "out.meetings = out.meetings.map(({ held_op, ...m }) => (m.held && !heldMine({ held_op })",
+  "out.meetings = out.meetings.map((m) => (m.held && !heldMine(m)"
+ ],
+ [
+  "a save on an ended room registers its window",
+  "floor",
+  "src/floor.js",
+  "if (!room.ended_at) seeWindow(req, room.id);",
+  "seeWindow(req, room.id);"
+ ],
+ [
+  "Info 1 q6: held is always false on meetings",
+  "floor",
+  "src/floor.js",
+  "held: !!r.held, held_op: r.held_op ?? null,",
+  "held: false, held_op: r.held_op ?? null,"
+ ],
+ [
+  "Info 1 q7: openMeetings drops held rows",
+  "floor",
+  "src/db.js",
+  "(live_at > datetime('now', ?) OR held_at IS NOT NULL) ORDER BY id`",
+  "(live_at > datetime('now', ?)) ORDER BY id`"
  ]
 ]
