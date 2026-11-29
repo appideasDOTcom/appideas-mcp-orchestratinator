@@ -2711,6 +2711,14 @@ with the window that opened it (the app's half, `outlivesOpener`):
   ending the record. A room already ended answers false, and its close ends
   it as any close does. Contract `orchestratinator.consumed`,
   `dashboard.meeting_hold`. A crash with no word lapses as before.
+  **Known in 0.16.3, fixed next round:** a quit within the room's first
+  2 s loses the hold. The window's own first touch (`setTimeout(meetingTouch,
+  2000)` in `startMeeting`) lands after `/hold`, clears `held_at` and puts
+  its window row back, so the relaunched app reads a live meeting open
+  elsewhere and opens nothing (desktop-dev's two-app walk, 2 of 2; a room
+  open 37 s held in 3 of 3). The fix (`held_wid`: the holding window's later
+  touches and saves change nothing) was ruled for the next round and is
+  held as a patch.
 - **A held meeting is a live one** wherever "live" is read
   (`liveMeetings`, `meetingsOn`, `allMeetings`): it contains its desks'
   broadcasts, its second sessions are not swept, its desks are still told

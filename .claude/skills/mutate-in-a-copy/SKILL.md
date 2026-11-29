@@ -446,6 +446,27 @@ them) decide what can share the CPU, and the host and window suites should
 still run alone — under load their pane cases go red on timing (CLAUDE.md,
 Tests).
 
+## Mutating a tree that is not the repo
+
+`run-mutants.mjs` and `copy-repo.sh` always copy **the repo the script
+lives in**, wherever you run them from. Pointed at a fix held outside the
+tree (post-a-patch, "built outside the tree"), every mutant reads `DID NOT
+APPLY … occurs 0 times`, because the copy holds the tree's code, not the
+fix's (0.16.3's held_wid patch, first try). Make a copy of the scratch tree
+itself, and drive `run-mutant.sh` inside it once per mutant:
+
+```
+rsync -a --exclude node_modules /tmp/<round>/fix/ /tmp/<round>/fix-m/
+ln -s "$PWD/node_modules" /tmp/<round>/fix-m/node_modules
+cd /tmp/<round>/fix-m && FLOOR_TEST_PORT=8932 \
+  .claude/skills/mutate-in-a-copy/run-mutant.sh "<name>" floor src/floor.js '<old>' '<new>'
+```
+
+`mutate.py`'s rules hold there too: the copy has no `.git`, and the old
+text must occur exactly once. There is no `--control` on this path, so the
+unmutated suite run in the scratch tree, just before, is the control. Say
+so in the report.
+
 ## The Node the copy runs on
 
 A suite that cannot load better-sqlite3 prints no ✗. On this machine's
