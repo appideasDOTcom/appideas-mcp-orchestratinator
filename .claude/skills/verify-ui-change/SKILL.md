@@ -634,6 +634,14 @@ End meeting from either floor ends it for both. Four things it needed:
   echoes chat as a user turn); a real host files it as a `context` line.
   Read the screenshots with that in mind.
 
+**The same flows on the real apps** (two hidden scratch desktop apps on
+the dev service, real hosts and Claude Code, plus /clear in a room and a
+room held through the app's quit) are desktop-dev's, in the desktop repo:
+`orchestratinator-desktop/.claude/skills/meeting-room-walks/SKILL.md`. Its
+scripts are written out in that file, not kept as `.mjs` files, because
+that repo lints every `.mjs`. 0.16.3 passed them at 899c23f: 25 of 25 for
+the two-app walk.
+
 Mutants: `mutants-meeting-shared.page.json` (7 of 8 caught; the eighth
 says in its name why it survives). The room's own rows for 0.16.3 (the
 boxes' solo rule, /clear from a room) are in check-meeting.mjs, with
