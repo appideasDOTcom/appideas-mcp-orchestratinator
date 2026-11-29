@@ -3698,7 +3698,7 @@ export function buildFloor(store, live = null, sessions = null) {
     // window says, and the app's floor opens its room again. Only the
     // agents present: an absent one is on the floor either way.
     meetings_held: (store.heldMeetings?.() ?? []).map((r) => ({
-      id: r.id, channel: r.channel, agents: r.participants.filter((p) => !p.absent).map((p) => p.agent),
+      id: r.id, channel: r.channel, agents: r.participants.filter((p) => !p.absent).map((p) => p.agent), held_op: r.held_op ?? null,
     })),
     // Every open meeting, live or held (0.16.3): who is in it by the board's
     // record, and its `rev`. A meeting on a shared floor has its window on
@@ -3708,7 +3708,7 @@ export function buildFloor(store, live = null, sessions = null) {
     // windows alone. So each floor boxes these too, and a room window
     // follows its own meeting's participants from here.
     meetings: (store.openMeetings?.() ?? []).map((r) => ({
-      id: r.id, channel: r.channel, agents: r.participants.filter((p) => !p.absent).map((p) => p.agent), rev: r.rev ?? 0, held: !!r.held,
+      id: r.id, channel: r.channel, agents: r.participants.filter((p) => !p.absent).map((p) => p.agent), rev: r.rev ?? 0, held: !!r.held, held_op: r.held_op ?? null,
     })),
     // The totals line describes the building, so it counts the floors in it —
     // archived channels are excluded here exactly as they are from the board's
@@ -4450,6 +4450,17 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     }
     out.queue = out.queue.filter((q) => mineOf(q.channel, q.agent));
     out.totals = { ...out.totals, awaiting: out.queue.length };
+    // A held meeting is held for the side whose app held it (QA, PR #70 Low
+    // 1). The page reopens a `held` meeting by itself (heldPlan), and that
+    // open clears the hold, so the owner's held room opened on a guest's
+    // screen unasked, and the owner's app came back to a room it no longer
+    // held. For the other side it is `held_other`: boxed, with words that
+    // say no window shows it, and opened by a click (costmo's ruling,
+    // 2026-11-29: "never unasked").
+    const heldMine = (m) => (m.held_op ?? null) === me;
+    out.meetings_held = out.meetings_held.filter(heldMine).map(({ held_op, ...m }) => m);
+    out.meetings = out.meetings.map(({ held_op, ...m }) => (m.held && !heldMine({ held_op })
+      ? { ...m, held: false, held_other: true } : m));
     const guest = guestOf(req);
     if (guest) {
       // A guest sees its card's buildings and nothing else (board.relay v4).
@@ -5562,7 +5573,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   router.post('/api/floor/meeting/participants', auth.adminGuard, (req, res) => {
     const room = roomOr404(req, res);
     if (!room) return;
-    seeWindow(req, room.id);
+    // Only on an open room (QA, PR #70 Low 2), as a touch counts a window
+    // only while the room is alive: a save in flight when the other side
+    // pressed End left a window row on the ended room, so the next Resume
+    // read `others: 1` and its close left the meeting on for 150 s.
+    if (!room.ended_at) seeWindow(req, room.id);
     let agents = req.body?.agents;
     let absent = req.body?.absent;
     const delta = (k) => (Array.isArray(req.body?.[k]) ? req.body[k].map(str).filter(Boolean) : null);
@@ -5647,7 +5662,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // window always has.
     const w = windowOf(req);
     if (w) store.dropMeetingWindow(room.id, w);
-    res.json({ ok: true, held: store.holdMeeting(room.id) });
+    res.json({ ok: true, held: store.holdMeeting(room.id, requesterOp(req)) });
   });
 
   /**

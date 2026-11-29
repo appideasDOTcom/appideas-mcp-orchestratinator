@@ -4344,6 +4344,11 @@ try {
     said = await mcpCall('mia', 'send_message', { body: 'while the app was closed' });
     eq(said.meeting_room?.reached, ['oli'], 'a held meeting goes on containing its desks with no window touching it for minutes');
     eq(await heldOf(), [{ id: room.id, channel: MCH, agents: ['mia', 'oli'] }], 'and /api/floor lists it, with the desks present in it, for the floor to box and reopen');
+    // QA's PR #70 Info 1: the open list carries it too, held, long after its
+    // window last touched it. keepHeld reads this list first, so a held flag
+    // lost here, or a held room dropped from it, stops the app reopening it.
+    eq(((await floor()).meetings ?? []).filter((x) => x.id === room.id).map((x) => [x.agents, x.held]), [[['mia', 'oli'], true]],
+      'and /api/floor\'s open meetings list it as held, minutes after its window last touched it');
     eq((await op('/api/floor/meeting/hold', { id: 999999 })).body.code, 'no_room', 'a hold for a room the board does not have is refused');
     eq((await op('/api/floor/meeting/touch', { id: room.id })).body.live, true, 'its window back (the app relaunched, the floor opened the room)');
     eq(await heldOf(), [], 'and it is no longer held');
@@ -4435,7 +4440,12 @@ try {
       eq(r.body.ended, true, 'End meeting in one window, with the other open: it ends for both');
       r = await op('/api/floor/meeting/touch', { id: room.id, window: 'win-b' });
       eq([r.body.live, r.body.final], [false, true], 'and the other window\'s touch says it was ended by End meeting, so it says the meeting has ended rather than opening it again');
-      await op('/api/floor/meeting/open', { id: room.id, window: 'win-a' });
+      // QA, PR #70 Low 2: a delta save that was in flight when End was
+      // pressed lands on the ended room. It is no window on it: the Resume
+      // that follows is the only one, so its close ends the meeting.
+      eq((await op('/api/floor/meeting/participants', { id: room.id, window: 'win-late', add: [], remove: [] })).status, 200, 'the fixture: a save lands after End meeting');
+      r = await op('/api/floor/meeting/open', { id: room.id, window: 'win-a' });
+      eq(r.body.others, 0, 'a save that landed on the ended room left no window on it: the Resume after it sees no other window');
       eq((await op('/api/floor/meeting/touch', { id: room.id, window: 'win-a' })).body.live, true, 'a Resume opens it again, End or no End');
       await op('/api/floor/meeting/touch', { id: room.id, window: 'win-b' });
       eq((await op('/api/floor/meeting/hold', { id: room.id, window: 'win-b' })).body.held, true, 'one side\'s app quitting holds it');

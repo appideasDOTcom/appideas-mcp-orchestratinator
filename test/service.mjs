@@ -417,6 +417,21 @@ try {
     eq((await asGuest('/api/floor/meeting/touch', { id: mine.room.id, window: 'g-win' })).body?.live, true, 'a room on its own building\'s floor: reached');
     const gf = await (await fetch(`${B}/api/floor`, { headers: hdr(guest()) })).json();
     eq(gf.meetings.map((x) => x.channel), ['open-floor'], 'and /api/floor\'s open meetings are its floors\' only, as meetings_held are');
+    // A held meeting is held for the side whose app held it (QA, PR #70 Low
+    // 1): the page reopens a `held` meeting by itself, and that open clears
+    // the hold, so the owner's held room opened on the guest's screen unasked.
+    const rowOf = async (h) => {
+      const f = await (await fetch(`${B}/api/floor`, { headers: h })).json();
+      const m = f.meetings.find((x) => x.id === mine.room.id);
+      return [m?.held ?? null, m?.held_other ?? false, f.meetings_held.some((x) => x.id === mine.room.id), 'held_op' in (m ?? {})];
+    };
+    eq((await json(await fetch(`${B}/api/floor/meeting/hold`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: mine.room.id, window: 'o-win' }) }))).body?.held, true, 'the owner\'s app quits with the room open: held');
+    eq(await rowOf({}), [true, false, true, false], 'the owner\'s floor reads it as held, its own, to reopen');
+    eq(await rowOf(hdr(guest())), [false, true, false, false], 'the guest\'s floor reads it as held on the other side: boxed, never reopened by itself, and nothing of whose op it was');
+    eq((await asGuest('/api/floor/meeting/touch', { id: mine.room.id, window: 'g-win' })).body?.live, true, 'the guest opens it by a click');
+    eq((await asGuest('/api/floor/meeting/hold', { id: mine.room.id, window: 'g-win' })).body?.held, true, 'and its app quits with the room open: held, by the guest');
+    eq(await rowOf(hdr(guest())), [true, false, true, false], 'now the guest\'s floor reads it as its own hold');
+    eq(await rowOf({}), [false, true, false, false], 'and the owner\'s as the other side\'s');
     for (const r of [priv, mine]) await fetch(`${B}/api/floor/meeting/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: r.room.id, final: true }) });
   }
 

@@ -4678,7 +4678,9 @@
       // A kept meeting is either held (the app quit with its room open) or
       // open in a window this browser does not have: the other side's, on a
       // shared floor (0.16.3). The words say which.
-      const elsewhere = kept && (floor?.meetings ?? []).some((x) => String(x.id) === String(inMeeting) && !x.held);
+      // One the other side's app held (`held_other`, QA's PR #70 Low 1) has
+      // no window either, and reads as held.
+      const elsewhere = kept && (floor?.meetings ?? []).some((x) => String(x.id) === String(inMeeting) && !x.held && !x.held_other);
       wrap.querySelector('.p-out-why').textContent = elsewhere
         ? `${d.persona} is in a meeting that is open in another window, on this computer or another. Open the meeting room to join it here, or end the meeting for everyone from its box on the floor.`
         : kept

@@ -461,6 +461,12 @@ export function openDb(path) {
   // room is told again (roomNoticePlan).
   addColumn(db, 'room_told', 'session_id', 'TEXT');
   addColumn(db, 'meeting_rooms', 'ended_final', 'INTEGER NOT NULL DEFAULT 0');
+  // Whose app held the meeting (0.16.3, QA's Low 1 on PR #70): null for the
+  // owner, else the guest's operator id. Only the side that held a meeting
+  // has its room reopened by itself; the other side's floor boxes it, and a
+  // click there opens it (costmo's ruling: "never unasked"). Read only while
+  // held_at is set.
+  addColumn(db, 'meeting_rooms', 'held_op', 'TEXT');
   // The room windows open on each meeting, one row a window (its page's own
   // id) with when it last said so. Closing one window ends the meeting only
   // when no other has said it is open within MEETING_LIVE_SECONDS (costmo's
@@ -1100,13 +1106,13 @@ export function makeStore(db) {
     ),
     pruneMeetingWindows: db.prepare(`DELETE FROM meeting_windows WHERE meeting_id NOT IN (SELECT id FROM meeting_rooms)`),
     openMeetings: db.prepare(
-      `SELECT id, channel, participants, started_at, updated_at, ended_at, rev, (held_at IS NOT NULL) AS held FROM meeting_rooms
+      `SELECT id, channel, participants, started_at, updated_at, ended_at, rev, (held_at IS NOT NULL) AS held, held_op FROM meeting_rooms
         WHERE ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL) ORDER BY id`
     ),
     touchMeeting: db.prepare(`UPDATE meeting_rooms SET live_at = datetime('now'), held_at = NULL WHERE id = ? AND ended_at IS NULL`),
-    holdMeeting: db.prepare(`UPDATE meeting_rooms SET held_at = datetime('now'), live_at = datetime('now') WHERE id = ? AND ended_at IS NULL`),
+    holdMeeting: db.prepare(`UPDATE meeting_rooms SET held_at = datetime('now'), held_op = ?, live_at = datetime('now') WHERE id = ? AND ended_at IS NULL`),
     heldMeetings: db.prepare(
-      `SELECT id, channel, participants, started_at, updated_at, ended_at FROM meeting_rooms
+      `SELECT id, channel, participants, started_at, updated_at, ended_at, held_op FROM meeting_rooms
         WHERE ended_at IS NULL AND held_at IS NOT NULL ORDER BY id`
     ),
     liveMeetings: db.prepare(
@@ -2597,8 +2603,8 @@ export function makeStore(db) {
     familyOf,
     /** The window says the room is still open; false when the board has it ended (a reload's end landed after its open). */
     touchMeeting: (id) => q.touchMeeting.run(id).changes > 0,
-    /** The desktop app is quitting with this room's window open: keep the meeting (held_at). False when it has ended. */
-    holdMeeting: (id) => q.holdMeeting.run(id).changes > 0,
+    /** The desktop app is quitting with this room's window open: keep the meeting (held_at), and whose app it was (`op`, null for the owner). False when it has ended. */
+    holdMeeting: (id, op = null) => q.holdMeeting.run(op ?? null, id).changes > 0,
     /** Open meetings no window shows, because the app quit with them open. */
     heldMeetings: () => q.heldMeetings.all().map(meetingRow),
     /**
