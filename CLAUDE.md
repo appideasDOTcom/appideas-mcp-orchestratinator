@@ -503,6 +503,26 @@ This repo's half of M1:
     a misreading that reached the landing page's draft once (2026-11-28). Work for a host
     is `host_not_yours` to anyone else, the owner included, so nobody starts
     or drives another computer's Claude Code.
+  - **A guest speaks only as its own connection, and a name is read once,
+    as the route files it** (0.16.2, PR #67, findings 1–3 and N1–N3, four
+    patches). Every way a guest names a desk is held to the desk its
+    connection names, and the connection's names were checked by scope():
+    a tool's `channel`/`agent` arguments (`resolve()` in `src/tools.js`,
+    `context.guest` from `server.js`), a hook's body on `/api/ingest`, and
+    a guest host's register and events (`hostMayHold`: a name no host runs
+    is still another operator's when `desk_operators` or `agentOnFloor`
+    says so). Each check compares the value the route will file:
+    `nameOf` in `src/relay.js` is floor.js's `str()` exactly (trimmed,
+    empty is absent; a row pins the two), and `server.js` binds the MCP
+    context with it, because Node strips only ASCII space and tab from a
+    header and leaves an NBSP. Four of the six faults were the same shape,
+    a check reading a raw name while the route trimmed it: `" odev"`
+    passed as nobody's and landed on odev. **So a new route or check that
+    takes a channel, agent or host id reads it through `nameOf`/`str()`,
+    and a guest check compares what the route files, never the raw
+    field.** The rows are test:service's "A guest speaks only as its own
+    connection, by every route"; the mutants
+    `mutants-0-16-2.suite.json`.
   - **Talk runs both ways and names its sender.** The agent reads
     `From <name>:`, and the page draws the name (`from` on a turn).
   - **A revoke or an unshare drops the guest's desks at once.**
