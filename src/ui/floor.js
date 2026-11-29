@@ -6675,11 +6675,26 @@
      window wider grows the desk in every popout with it. */
   const SCALE_KEY = 'orch.deskScale';
   const DESK_SCALE_DEFAULT = ROOM_MAX_W / ROOM_W;
-  function recordDeskScale() {
+  /* What this window last measured. A floor window writes only when its own
+     measure changes (it opened, it was resized, its layout moved), never
+     because the stored value is another window's. It used to write whenever
+     the stored value was not its own, at every draw, so two floor windows of
+     different widths rewrote each other's at each 2 s poll, and every write
+     is a `storage` event that redraws each popout's desk: the desk flipped
+     between the two sizes (costmo, 2026-11-29, "flashing slightly larger,
+     then smaller"; check-pop-scale.mjs, 12 flips in 12 s). Now the floor
+     window last opened or resized sets the size, and it holds. A resize
+     writes even when the room keeps its width (it is capped at ROOM_MAX_W):
+     the operator acted on this window, so its size is the one meant. */
+  let scaleMeasured = null;
+  function recordDeskScale({ resized = false } = {}) {
+    if (resized) scaleMeasured = null;
     const r = document.querySelector('#floor-rooms svg.room');
     const w = r?.getBoundingClientRect().width;
     if (!w) return;
     const s = (w / ROOM_W).toFixed(3);
+    if (s === scaleMeasured) return;
+    scaleMeasured = s;
     try { if (localStorage.getItem(SCALE_KEY) !== s) localStorage.setItem(SCALE_KEY, s); } catch { /* a popout then draws at the default */ }
   }
   function deskScale() {
@@ -6748,7 +6763,7 @@
     window.addEventListener('resize', popLayout);
     window.addEventListener('storage', (e) => { if (e.key === SCALE_KEY) popLayout(); });
   } else {
-    window.addEventListener('resize', recordDeskScale);
+    window.addEventListener('resize', () => recordDeskScale({ resized: true }));
   }
 
   /** A popout going, by its own word (`gone`) or by its lock coming free. */
