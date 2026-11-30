@@ -477,6 +477,13 @@ export function openDb(path) {
   // itself. `held_at` still says whether a window shows it: set when none
   // does. Set once, at creation (`hold: true`), and kept across a Resume.
   addColumn(db, 'meeting_rooms', 'standing', 'INTEGER NOT NULL DEFAULT 0');
+  // A second session the board itself made for a meeting, for a phone
+  // (task 385), told apart from one a room window asked for: the window
+  // watches its own and takes it out of its room in its own words, and a
+  // phone watches nothing, so the board settles these (settleSeconds in
+  // src/floor.js). On the row, not in memory: the app starts a fresh board
+  // at every launch, and a standing meeting has no window to tidy it.
+  addColumn(db, 'desk_twins', 'by_board', 'INTEGER NOT NULL DEFAULT 0');
   // The room windows open on each meeting, one row a window (its page's own
   // id) with when it last said so. Closing one window ends the meeting only
   // when no other has said it is open within MEETING_LIVE_SECONDS (costmo's
@@ -506,6 +513,22 @@ export function openDb(path) {
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_meeting_sends_meeting ON meeting_sends(meeting_id, id)`);
+  // What the board has to say in a meeting that is nobody's words (task
+  // 385): a second session made for it that never started, taken back out,
+  // with why. A room window says such a thing itself, from what it watched;
+  // a phone was not watching, so the board keeps it for the meeting's
+  // conversation (`notes` on /api/floor/meeting/turns). Pruned with its
+  // meeting. Not in BACKUP_TABLES, for meeting_rooms' reason.
+  db.exec(`CREATE TABLE IF NOT EXISTS meeting_notes (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    meeting_id INTEGER NOT NULL,
+    agent      TEXT NOT NULL,
+    base       TEXT,
+    code       TEXT NOT NULL,
+    text       TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_meeting_notes_meeting ON meeting_notes(meeting_id, id)`);
   // Where a second session's mail starts (QA, PR #57 finding 2). Its
   // `agents` row is made when its window connects, and was made at cursor 0:
   // every broadcast the floor ever carried read as unread for it (7 of 7
@@ -1134,6 +1157,9 @@ export function makeStore(db) {
     ),
     pruneMeetingWindows: db.prepare(`DELETE FROM meeting_windows WHERE meeting_id NOT IN (SELECT id FROM meeting_rooms)`),
     pruneMeetingSends: db.prepare(`DELETE FROM meeting_sends WHERE meeting_id NOT IN (SELECT id FROM meeting_rooms)`),
+    pruneMeetingNotes: db.prepare(`DELETE FROM meeting_notes WHERE meeting_id NOT IN (SELECT id FROM meeting_rooms)`),
+    insertMeetingNote: db.prepare(`INSERT INTO meeting_notes (meeting_id, agent, base, code, text) VALUES (?, ?, ?, ?, ?)`),
+    meetingNotes: db.prepare(`SELECT id, meeting_id, agent, base, code, text, created_at FROM meeting_notes WHERE meeting_id = ? ORDER BY id`),
     insertMeetingSend: db.prepare(`INSERT INTO meeting_sends (meeting_id, text, recipients, results, from_name) VALUES (?, ?, ?, ?, ?)`),
     meetingSends: db.prepare(
       `SELECT id, meeting_id, text, recipients, results, from_name, created_at FROM meeting_sends
@@ -1191,7 +1217,8 @@ export function makeStore(db) {
     twinOf: db.prepare(`SELECT channel, agent, base, n, for_meeting, created_at, start_cursor,
                                CAST((julianday('now') - julianday(created_at)) * 86400 AS INTEGER) AS age_s
                           FROM desk_twins WHERE channel = ? AND agent = ?`),
-    listTwins: db.prepare(`SELECT channel, agent, base, n, for_meeting, created_at,
+    markTwinByBoard: db.prepare(`UPDATE desk_twins SET by_board = 1 WHERE channel = ? AND agent = ?`),
+    listTwins: db.prepare(`SELECT channel, agent, base, n, for_meeting, by_board, created_at,
                                   CAST((julianday('now') - julianday(created_at)) * 86400 AS INTEGER) AS age_s
                              FROM desk_twins ORDER BY channel, base, n`),
     insertTwin: db.prepare(
@@ -2601,6 +2628,7 @@ export function makeStore(db) {
       q.pruneMeetings.run(keep);
       q.pruneMeetingWindows.run();
       q.pruneMeetingSends.run();
+      q.pruneMeetingNotes.run();
       return id;
     },
     meeting: (id) => meetingRow(q.getMeeting.get(id)),
@@ -2612,6 +2640,9 @@ export function makeStore(db) {
       q.dropMeetingWindows.run(id);
       return changed;
     },
+    /** Something the board says in meeting `id` about `agent` (a second session of `base`): a `code` and the words. */
+    addMeetingNote: (id, agent, base, code, text) => n(q.insertMeetingNote.run(id, agent, base ?? null, code, text).lastInsertRowid),
+    meetingNotes: (id) => q.meetingNotes.all(id),
     /** A message sent to meeting `id`: the words, the desks it was for, and each desk's answer. Its id. */
     addMeetingSend: (id, text, recipients, results, fromName = null) =>
       n(q.insertMeetingSend.run(id, text, JSON.stringify(recipients), JSON.stringify(results), fromName ?? null).lastInsertRowid),
@@ -2645,6 +2676,8 @@ export function makeStore(db) {
     /** The link from a second session to its agent, or null: `{ base, n, for_meeting, age_s }`. */
     twinOf: (channel, agent) => q.twinOf.get(channel, agent) ?? null,
     listTwins: () => q.listTwins.all(),
+    /** A second session the board made for a phone's meeting, and so the board's to take back out if it never starts. */
+    markTwinByBoard: (channel, agent) => q.markTwinByBoard.run(channel, agent).changes,
     /** A second session of `base` on `channel`: its name, or null when none is free. */
     createTwin: (channel, base, opts) => createTwin(channel, base, opts),
     dropTwin: (channel, agent) => q.deleteTwin.run(channel, agent).changes,

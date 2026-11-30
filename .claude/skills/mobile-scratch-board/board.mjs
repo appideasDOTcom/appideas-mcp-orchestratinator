@@ -21,6 +21,8 @@
  *                        meeting room: frontend, backend and designer, standing (made
  *                                      as a phone makes one, hold: true), with one
  *                                      room message to all three and one to backend
+ *                        a second meeting: backend-2, a second session of backend
+ *                                      made for it (second: true), with one message
  *   building "Side":     floor docs-team   writer   (asking: a two-question form)
  *                                       ops      (idle)
  *   folders not yet desks, for Add:     mobile-app, data-pipeline, and a nested
@@ -180,6 +182,17 @@ async function seed(st) {
   await sleep(1500);
   await say(st, 'web-team', 'frontend', 'SLOW 600000');
   await raise(st);
+  // One agent in two meetings: backend is in the first, so the second gets
+  // a second session of it (task 385), which its host seats.
+  const m2 = await c.post('/api/floor/meeting', { channel: 'web-team', agents: ['backend'], hold: true, second: true });
+  if (!m2.ok) throw new Error(`second meeting: ${m2.status} ${m2.error}`);
+  st.meeting2 = m2.room.id;
+  st.second = m2.second?.[0]?.agent ?? null;
+  writeFileSync(STATE, JSON.stringify(st, null, 2));
+  await waitFor(async () => (await c.get('/api/floor')).meetings.find((m) => m.id === st.meeting2)?.members?.[0]?.starting === false, 20000, 'the second session to be seated');
+  await sleep(1500);
+  const hi = await c.post('/api/floor/meeting/send', { id: st.meeting2, text: 'A second meeting: are you there?' });
+  if (!hi.ok) throw new Error(`second meeting send: ${hi.status} ${JSON.stringify(hi.send?.results)}`);
   // Seeded means both prompts stand, so the first look a developer takes
   // already has something to answer.
   await waitFor(async () => {
@@ -278,7 +291,7 @@ async function status(st = readState()) {
       console.log(`  [${where}] ${ch.channel}/${d.agent}  ${d.hosted?.state ?? (d.live ? 'live' : 'not drawn')}${asking}${d.meeting ? `  (in meeting ${d.meeting})` : ''}`);
     }
   }
-  for (const m of f.meetings ?? []) console.log(`  meeting ${m.id} on ${m.channel}: ${m.members.map((x) => x.persona).join(', ')}${m.standing ? ' (standing)' : ''}${m.shown ? ' (a window shows it)' : ''}${m.asking.length ? ` — asking: ${m.asking.join(', ')}` : ''}`);
+  for (const m of f.meetings ?? []) console.log(`  meeting ${m.id} on ${m.channel}: ${m.members.map((x) => `${x.persona}${x.of ? ` · ${x.n}` : ''}`).join(', ')}${m.standing ? ' (standing)' : ''}${m.shown ? ' (a window shows it)' : ''}${m.asking.length ? ` — asking: ${m.asking.join(', ')}` : ''}`);
 }
 
 const st = readState();

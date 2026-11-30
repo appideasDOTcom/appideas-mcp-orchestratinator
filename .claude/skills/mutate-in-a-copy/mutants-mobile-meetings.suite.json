@@ -61,5 +61,47 @@
   "src/floor.js",
   "store.holdMeeting(id, requesterOp(req)); store.standMeeting(id); }",
   "store.holdMeeting(id, requesterOp(req)); }"
+ ],
+ [
+  "a second session that never starts stays in its meeting",
+  "floor",
+  "src/floor.js",
+  "      if (!said && t.age_s < TWIN_UNSEATED_S) continue;",
+  "      continue;"
+ ],
+ [
+  "the board settles a room window's second session too",
+  "floor",
+  "src/floor.js",
+  "      if (!t.for_meeting || !t.by_board || store.hostedDesk(t.channel, t.agent)) continue;",
+  "      if (!t.for_meeting || store.hostedDesk(t.channel, t.agent)) continue;"
+ ],
+ [
+  "an old refusal is read as a later session's",
+  "floor",
+  "src/floor.js",
+  "x.role === 'error' && !refusalsRead.has(x.id) && SECOND_REFUSED",
+  "x.role === 'error' && SECOND_REFUSED"
+ ],
+ [
+  "a seated second session is taken out by a later refusal",
+  "floor",
+  "src/floor.js",
+  "      if (!t.for_meeting || !t.by_board || store.hostedDesk(t.channel, t.agent)) continue;",
+  "      if (!t.for_meeting || !t.by_board) continue;"
+ ],
+ [
+  "an add with second: true puts the named desk in, not its second session",
+  "floor",
+  "src/floor.js",
+  "      agents = agents.map((a) => asked.get(a) ?? a);",
+  "      agents = agents.map((a) => a);"
+ ],
+ [
+  "anyone gets a second session of another operator's agent",
+  "service",
+  "src/floor.js",
+  "    if (theirs.length) {\n      return { status: 403",
+  "    if (false) {\n      return { status: 403"
  ]
 ]

@@ -92,6 +92,22 @@ ok(r.status === 400 && r.code === 'picker', 'a bare /model to a room is 400 pick
 r = await call('GET', '/api/floor/meeting/turns?id=9999');
 ok(r.status === 404 && r.code === 'no_room', 'a meeting that is not there is 404 no_room');
 
+console.log('\none agent in two meetings (seeded: backend-2, a second session of backend, in a second meeting)');
+const copy2 = deskOf(f, 'web-team', st.second);
+const orig = deskOf(f, 'web-team', 'backend');
+ok(st.second === 'backend-2' && copy2 && JSON.stringify(copy2.twin) === JSON.stringify({ of: 'backend', n: 2, meeting: true }), 'the second session is a desk of its own, and twin says whose it is, its number, and that it is a meeting\'s', JSON.stringify(copy2?.twin));
+ok(copy2 && ['persona', 'gender', 'shirt', 'hair', 'skin'].every((k) => copy2[k] === orig[k]), 'it carries its agent\'s name and look', JSON.stringify(copy2 && [copy2.persona, copy2.shirt, orig.shirt]));
+ok(copy2?.meeting === st.meeting2 && orig?.meeting === st.meeting, 'each of the two names its own meeting');
+const room2 = (f.meetings ?? []).find((m) => m.id === st.meeting2);
+ok(JSON.stringify(room2?.members?.map((x) => [x.agent, x.of, x.n, x.starting])) === JSON.stringify([['backend-2', 'backend', 2, false]]), 'the second meeting lists it as a second session of backend, started', JSON.stringify(room2?.members));
+ok(room.members.every((x) => has(x, ['of', 'n', 'starting']) && x.of === null && x.n === null && x.starting === false), 'an ordinary member carries of, n and starting too, as nobody\'s');
+const mt2 = await call('GET', `/api/floor/meeting/turns?id=${st.meeting2}`);
+ok(Array.isArray(mt2.notes) && mt2.notes.length === 0, "a meeting's turns carry notes, empty when the board has nothing to say");
+ok(mt2.rows.some((t) => t.agent === 'backend-2' && t.role === 'user' && Number.isInteger(t.send)) && mt2.rows.some((t) => t.agent === 'backend-2' && /ECHO:A second meeting/.test(t.text)), 'a room message reaches the second session, and its reply is in the meeting', JSON.stringify(mt2.rows.map((t) => [t.agent, t.role])));
+ok(!mt2.rows.some((t) => t.agent === 'backend'), "and nothing of the agent's first conversation is in the second meeting");
+const own2 = await call('GET', `/api/floor/turns?channel=web-team&agent=${st.second}&limit=5`);
+ok(own2.rows?.length > 0, 'its own conversation is read like any desk\'s');
+
 console.log('\nprompts');
 const perm = deskOf(f, 'web-team', 'backend')?.permission;
 ok(has(perm, ['request_id', 'tool', 'summary', 'message', 'via', 'at', 'more', 'options', 'choices']), 'a permission carries its listed fields');
@@ -173,6 +189,25 @@ const after = await floor();
 ok(!after.meetings.some((m) => m.id === made) && deskOf(after, 'web-team', 'designer')?.meeting === null, 'an ended meeting leaves the list, and its desks name none');
 r = await call('POST', '/api/floor/meeting/send', { id: made, text: 'hi' });
 ok(r.status === 409 && r.code === 'meeting_ended', 'a message to an ended meeting is 409 meeting_ended');
+
+console.log('\na second meeting, made from the phone');
+r = await call('POST', '/api/floor/meeting', { channel: 'web-team', agents: ['frontend'], hold: true });
+ok(r.status === 409 && r.code === 'in_meeting', 'without second, a desk already in a meeting is still 409 in_meeting');
+r = await call('POST', '/api/floor/meeting', { channel: 'web-team', agents: ['frontend', 'designer'], hold: true, second: true });
+const third = r.room?.id;
+ok(r.status === 200 && JSON.stringify(r.second) === JSON.stringify([{ agent: 'frontend-2', of: 'frontend' }]), 'with second: true it is made, and the answer says which members are second sessions and whose', JSON.stringify(r.second ?? r));
+ok(JSON.stringify(r.room?.participants?.map((p) => [p.agent, p.base ?? null])) === JSON.stringify([['frontend-2', 'frontend'], ['designer', null]]), 'the second session joins in the named desk\'s place; a desk in no meeting joins as itself');
+const started = await until(async () => (await floor()).meetings.find((m) => m.id === third)?.members?.find((x) => x.agent === 'frontend-2')?.starting === false, 20000);
+ok(!!started, 'it reads starting until its computer has started it');
+r = await call('POST', '/api/floor/meeting/send', { id: third, text: 'second room check', to: ['frontend-2'] });
+ok(r.status === 200 && r.send?.results?.[0]?.ok === true, 'and then takes a room message', JSON.stringify(r.send?.results ?? r));
+ok(!!await until(async () => (await call('GET', `/api/floor/meeting/turns?id=${third}`)).rows?.find((t) => t.agent === 'frontend-2' && /ECHO:second room check/.test(t.text))), 'and answers in that meeting');
+r = await call('POST', '/api/floor/meeting/end', { id: third, final: true });
+ok(r.status === 200 && r.ended === true, 'End meeting is taken');
+// The board leaves a new session alone for its first 30 s, then closes it.
+const left = await until(async () => !deskOf(await floor(), 'web-team', 'frontend-2')?.hosted?.live, 60000);
+ok(!!left, 'the meeting ended, its second session closes and leaves the team (within a minute)');
+ok(deskOf(await floor(), 'web-team', 'frontend')?.hosted?.live === true, "and the agent's own desk is as it was");
 
 console.log('\nadd and remove');
 const fo = await call('GET', '/api/floor/folders');

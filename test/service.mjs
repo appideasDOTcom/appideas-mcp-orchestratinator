@@ -481,6 +481,21 @@ try {
     eq(await act('/api/floor/browse', { host_id: 'op_g~mac', path: '/g' }), 'host_not_yours', 'nor browse its folders');
     eq(await act('/api/floor/pick', { host_id: 'op_g~mac' }), 'host_not_yours', 'nor open its folder dialog');
     eq(await act('/api/floor/read', { channel: 'open-floor', agent: 'gdev', session_id: 's' }), 'desk_not_yours', 'nor read the guest\'s agent\'s conversation off its disk');
+    {
+      // A second meeting from a phone (task 385): a second session is a new
+      // Claude Code on its agent's own computer, so only its own operator
+      // asks for one. Each side may still put the other's desk in a meeting.
+      const mk = (body, p) => fetch(`${B}/api/floor/meeting`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify(body) }).then(json);
+      const one = await mk({ channel: 'open-floor', agents: ['gdev', 'odev'], hold: true }, owner());
+      eq(one.status, 200, 'the fixture: a meeting holding the guest\'s desk and the owner\'s');
+      let two = await mk({ channel: 'open-floor', agents: ['gdev'], hold: true, second: true }, owner());
+      eq([two.status, two.body?.code, two.body?.agents], [403, 'desk_not_yours', ['gdev']], 'the owner asking for a second session of the guest\'s agent, already in a meeting: refused, naming it');
+      two = await mk({ channel: 'open-floor', agents: ['odev'], hold: true, second: true }, guest());
+      eq([two.status, two.body?.code, two.body?.agents], [403, 'desk_not_yours', ['odev']], 'and the guest of the owner\'s');
+      const twins = (await (await fetch(`${B}/api/floor`)).json()).channels.find((c) => c.channel === 'open-floor').desks.filter((d) => d.twin).map((d) => d.agent);
+      eq(twins, [], 'and nothing was made by either refusal');
+      await fetch(`${B}/api/floor/meeting/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: one.body.room.id, final: true }) });
+    }
     eq(await act('/api/floor/browse', { host_id: 'h-own', path: '/o' }, guest()), 'relay_host_id', 'and the guest not the owner\'s host');
     // A name another operator holds is refused at the take, in words, not
     // taken and then silently left unfiled (desktop-dev's M3 walk, b).

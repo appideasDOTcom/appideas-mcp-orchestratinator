@@ -687,11 +687,39 @@ the routes, fields and codes a phone relies on.
       the app's user agent with popups allowed, with
       `mutants-meeting-phone.page.json`; the board's rows are in
       `test:floor` ("a meeting made with hold: true stands").
-  - **A phone cannot put a desk in two meetings** (`in_meeting`,
-    `inOtherMeeting`): the second meeting is a second session, which a
-    room window makes before it names it. Only a relayed request with no
-    `window` is checked; the page and the suites' fixtures are as they were.
-  - `check.sh` holds all of it (73 rows), with the mutants in
+  - **A phone puts an agent in a second meeting by asking for a second
+    session** (task 385; costmo, 2026-11-30, by dialog: "Build it this
+    round"). `second: true` on a create or an add: a desk named that is
+    already in another open meeting gets a second session made for this
+    one (`withSeconds`, through `makeSecond`, the twin route's own body),
+    and the session joins in its place; the answer's `second` says which
+    and whose. Without it a phone still gets `in_meeting`, and a local
+    caller is as it was. Three things behind it:
+    - **The board settles what a room window would have watched**
+      (`settleSeconds`, run ahead of `sweepTwins`). A window that asks for
+      a session watches it arrive and takes one that never starts out of
+      its room in its own words; a phone watches nothing. So a session the
+      board made (`desk_twins.by_board`) that its host refuses, or has not
+      seated in `TWIN_UNSEATED_S`, is taken out of its meeting with a note
+      (`meeting_notes`, `notes` on `/meeting/turns`,
+      `second_not_started`). One a window asked for is left to the window:
+      settled by both, the window's own words and the record's would say
+      it twice.
+    - **The host's refusal names no session.** It is an error turn on the
+      desk the session was made beside, beginning "no new desk on" (`sit()`:
+      the new desk has no row to say it on). It is read as the unseated
+      session's made before it, and each refusal once (`refusalsRead`):
+      the first cut read one refusal as the next session's too (red in
+      `test:floor`'s rows when written).
+    - **Only an agent's own operator asks for one** (`desk_not_yours`): it
+      starts a Claude Code on that operator's computer.
+    Each member of `meetings[]` carries `of`, `n` and `starting`. Not
+    measured: a session made this way on a real Claude Code (the scratch
+    board's is the stand-in; the seat itself was measured on real windows
+    in 0.12.9), and a desktop room window open on a meeting while a phone
+    adds a second session to it (the window follows the record; no page
+    row).
+  - `check.sh` holds all of it (91 rows), with the mutants in
     `mutants-mobile-meetings.contract.json` beside it.
 - **A code is the promise; the sentence is the board's own page's words**
   (task 381, contract `board.mobile.errors`). The phone's design took

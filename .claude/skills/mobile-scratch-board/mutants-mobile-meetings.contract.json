@@ -72,6 +72,24 @@
    "src/floor.js",
    "        path: already.cwd, host: already.host_name ?? already.host_id,\n",
    ""
+  ],
+  [
+   "second: true is ignored on create",
+   "src/floor.js",
+   "    if (req.body?.second === true) {\n      const w = withSeconds(req, channel, ok.names);",
+   "    if (false) {\n      const w = withSeconds(req, channel, ok.names);"
+  ],
+  [
+   "a member does not say whose second session it is",
+   "src/floor.js",
+   "      const of = d?.twin?.of ?? p.base ?? null;",
+   "      const of = null;"
+  ],
+  [
+   "the answer does not say which members are second sessions",
+   "src/floor.js",
+   "res.json({ ok: true, room: roomOut(store.meeting(id)), ...(made.length ? { second: made } : {}) });",
+   "res.json({ ok: true, room: roomOut(store.meeting(id)) });"
   ]
  ]
 }

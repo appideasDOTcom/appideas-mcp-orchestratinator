@@ -4556,9 +4556,17 @@ try {
         participants: [{ agent: 'bo', since: 9 }, { agent: 'cy', since: 20 }, { agent: 'dee', since: 0, absent: true }] }, deskAt, key);
       eq([m.agents, m.asking, m.working, m.held, m.since], [['bo', 'cy'], ['bo'], ['cy'], true, '2026-11-30T16:00:00Z'],
         "a meeting says its present desks, who of them is asking and who is working, that it is held, and when it started");
-      eq(m.members, [{ agent: 'bo', persona: 'Bo', absent: false }, { agent: 'cy', persona: 'Cy', absent: false }, { agent: 'dee', persona: 'dee', absent: true }],
+      eq(m.members.map(({ agent, persona, absent }) => ({ agent, persona, absent })), [{ agent: 'bo', persona: 'Bo', absent: false }, { agent: 'cy', persona: 'Cy', absent: false }, { agent: 'dee', persona: 'dee', absent: true }],
         'its members by name, an absent one with its id for a name and marked absent');
       eq(m.preview?.agent === 'cy' && m.preview.id === 21, true, "its preview is the newest line said in it: a desk's line from before it joined is not the meeting's");
+      eq(m.members.map((x) => [x.of, x.n, x.starting]), [[null, null, false], [null, null, false], [null, null, false]], 'an ordinary member is nobody\'s second session, and is not starting');
+      const twos = new Map([
+        ['web\u0000quinn-2', { persona: 'Quinn', twin: { of: 'quinn', n: 2, meeting: true }, hosted: null }],
+        ['web\u0000quinn-3', { persona: 'Quinn', twin: { of: 'quinn', n: 3, meeting: true }, hosted: { live: true } }],
+      ]);
+      const m2 = meetingSummary({ id: 5, channel: 'web', started_at: '2026-11-30 16:00:00', participants: [{ agent: 'quinn-2', base: 'quinn', since: 0 }, { agent: 'quinn-3', base: 'quinn', since: 0 }] }, twos, key);
+      eq(m2.members.map((x) => [x.agent, x.of, x.n, x.starting]), [['quinn-2', 'quinn', 2, true], ['quinn-3', 'quinn', 3, false]],
+        "a second session says whose it is and its number, and reads starting until its computer has seated it");
     }
     eq(meetingSeat('a', null, null, 12), { agent: 'a', session_id: null, host: null, window: null, since: 12 },
       'a desk with no host is recorded with nothing to reopen');
@@ -5538,6 +5546,86 @@ try {
     eq(await closes(), [quiet], 'watched for the whole of it and still silent, its window is gone without a word: the session is closed');
     await gone(SA, quiet);
     await op('/api/floor/meeting/end', { id: rm.id, final: true });
+
+    {
+      // A second meeting from a phone (task 385; costmo, 2026-11-30, "Build
+      // it this round"): `second: true` gives a desk that is already in a
+      // meeting a second session made for this one, in place of in_meeting.
+      // A phone has no room window to watch that session arrive, so the
+      // board takes one that never starts back out, with why.
+      const turnsOf = async (id) => (await fetch(`${HOST}/api/floor/meeting/turns?id=${id}`).then((x) => x.json()));
+      const listed = async (id) => (await floor()).meetings.find((x) => x.id === id) ?? null;
+      const first = (await op('/api/floor/meeting', { channel: SA, agents: ['quinn'], hold: true })).body.room;
+      await work();
+      r = await op('/api/floor/meeting', { channel: SA, agents: ['quinn'], hold: true, second: true });
+      const two = r.body.second?.[0]?.agent;
+      eq([r.status, r.body.second?.length, r.body.second?.[0]?.of, /^quinn-\d+$/.test(two ?? '')], [200, 1, 'quinn', true], 'a desk already in a meeting, asked for with second: true, gets a second session made for the new meeting');
+      const mB = r.body.room;
+      eq(mB.participants.map((x) => [x.agent, x.base ?? null]), [[two, 'quinn']], 'which is what joins, in place of the desk that was named, with whose it is');
+      eq((await listed(first.id))?.agents, ['quinn'], 'and the first meeting keeps the agent\'s own desk');
+      eq((await work()).filter((x) => x.kind === 'seat').map((x) => [x.agent, x.payload?.beside?.agent]), [[two, 'quinn']], 'its host is asked to seat it, beside the agent\'s desk');
+      let mem = (await listed(mB.id))?.members?.[0];
+      eq([mem?.agent, mem?.of, typeof mem?.n, mem?.starting], [two, 'quinn', 'number', true], 'the meeting lists it as a second session of that agent, starting');
+      eq((await turnsOf(mB.id)).notes, [], 'and the meeting has nothing to say about it yet');
+      // The host refuses the seat: said on the desk it was made beside.
+      await hev([{ type: 'error', channel: SA, agent: 'quinn', code: 'seat_refused', message: `no new desk on ${SA}: refused: /repo/quinn does not exist` }]);
+      await sleep(2100);
+      await floor();
+      eq((await listed(mB.id))?.agents, [], 'a second session its host refused is taken back out of the meeting');
+      const notes = (await turnsOf(mB.id)).notes;
+      eq(notes.map((x) => [x.agent, x.of, x.code, x.text]), [[two, 'quinn', 'second_not_started', 'refused: /repo/quinn does not exist']], 'with a note in the meeting saying whose it was and why, in the host\'s words');
+      eq(await desk(SA, two), null, 'and its name is given back');
+      // One its host never seats, and never says anything about.
+      r = await op('/api/floor/meeting/participants', { id: mB.id, add: ['quinn'], second: true });
+      const three = r.body.second?.[0]?.agent;
+      eq([r.status, r.body.room?.participants?.map((x) => x.agent)], [200, [three]], 'added to a meeting with second: true, the session joins in the named desk\'s place');
+      await work();
+      await sleep(2100);
+      await floor();
+      eq((await listed(mB.id))?.agents, [three], 'unseated and unrefused, it is waited for');
+      await age(three, 130);
+      await sleep(2100);
+      await floor();
+      eq((await listed(mB.id))?.agents, [], 'one never seated after two minutes is taken out too');
+      eq((await turnsOf(mB.id)).notes.at(-1)?.text, 'its computer had not started it after 120 seconds', 'with the board\'s own reason, there being no words from its host');
+      // One that is seated stays, whatever is said on the agent's desk after.
+      r = await op('/api/floor/meeting/participants', { id: mB.id, add: ['quinn'], second: true });
+      const four = r.body.second?.[0]?.agent;
+      await work();
+      await seated(SA, four, 'sdk-second');
+      eq((await listed(mB.id))?.members?.[0]?.starting, false, 'a seated one is no longer starting');
+      await hev([{ type: 'error', channel: SA, agent: 'quinn', code: 'seat_refused', message: `no new desk on ${SA}: refused: another one` }]);
+      await sleep(2100);
+      await floor();
+      eq((await listed(mB.id))?.agents, [four], 'and a refusal said on the agent\'s desk afterwards is not read as its own');
+      // Without second, the desk itself is named, as a room window names it.
+      r = await op('/api/floor/meeting/participants', { id: mB.id, add: ['quinn'] });
+      eq([r.status, r.body.second ?? null, r.body.room?.participants?.map((x) => x.agent).sort()], [200, null, ['quinn', four].sort()], 'without second: true nothing is made (a local caller is as it was)');
+      // A session a room window asked for is that window's to settle.
+      r = await op('/api/floor/desk/twin', { channel: SA, agent: 'quinn', meeting: true });
+      const windows = r.body.agent;
+      const rw = await room([windows]);
+      await work();
+      await hev([{ type: 'error', channel: SA, agent: 'quinn', code: 'seat_refused', message: `no new desk on ${SA}: refused: a window's` }]);
+      await sleep(2100);
+      await floor();
+      eq([(await listed(rw.id))?.agents, (await turnsOf(rw.id)).notes], [[windows], []], 'a second session a room window asked for is left to that window: the board takes it out of nothing and says nothing');
+      await age(windows, 130);
+      await sleep(2100);
+      await floor();
+      await op('/api/floor/meeting/end', { id: rw.id, final: true });
+      // Past the sweep's first 30 s, in which any new session is left alone.
+      // And the rooms that ended a moment ago are aged: this name was a
+      // session's earlier in the suite, and a room ended within 15 s still
+      // holds every name it lists (the first cut read "not closed" for that).
+      await sql((db) => db.prepare(`UPDATE meeting_rooms SET ended_at = datetime('now', '-60 seconds') WHERE channel = ? AND ended_at IS NOT NULL`).run(SA));
+      await age(four, 60);
+      await work();
+      await op('/api/floor/meeting/end', { id: mB.id, final: true });
+      eq(await closes(), [four], 'End meeting closes its second session at once, as it does one a window made');
+      await op('/api/floor/meeting/end', { id: first.id, final: true });
+      await gone(SA, four);
+    }
 
     // A second session's mail (QA, PR #57 finding 2), through the agents'
     // own MCP tools: it starts where it is made, not at the floor's first

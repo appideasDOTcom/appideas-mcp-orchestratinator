@@ -3266,7 +3266,13 @@ export function meetingSummary(r, deskAt, key = deskKey) {
     held_op: r.held_op ?? null,
     // Made on a phone: it stands until End meeting (src/db.js, `standing`).
     standing: !!r.standing,
-    members: r.participants.map((p) => ({ agent: p.agent, persona: desk(p.agent)?.persona ?? p.agent, absent: !!p.absent })),
+    // `of`, `n`: a second session of that agent, made for a meeting ("Quinn
+    // · 2"); `starting`: its computer has not seated it yet (task 385).
+    members: r.participants.map((p) => {
+      const d = desk(p.agent);
+      const of = d?.twin?.of ?? p.base ?? null;
+      return { agent: p.agent, persona: d?.persona ?? p.agent, absent: !!p.absent, of, n: of ? (d?.twin?.n ?? null) : null, starting: !!of && !!d && !d.hosted };
+    }),
     asking: present.filter((p) => desk(p.agent)?.permission).map((p) => p.agent),
     working: present.filter((p) => desk(p.agent)?.working).map((p) => p.agent),
     since: iso(r.started_at),
@@ -4392,6 +4398,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const now = Date.now();
     if (!force && now - sweptAt < 2000) return;
     sweptAt = now;
+    // First, so a session that never started leaves its meeting with the
+    // reason before sweepTwins gives its name back.
+    try { settleSeconds(); } catch (err) { console.error(`[floor] second sessions: ${err.message}`); }
     try { sweepTwins(store, live, now, opts); } catch { /* the floor is still served */ }
     try { noticeRooms(now, opts.ended ?? null); } catch (err) { console.error(`[floor] room notices: ${err.message}`); }
   };
@@ -5054,6 +5063,39 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * No path in the request, as for the card's move: the folder and the host
    * are the ones this board has the agent's desk at.
    */
+  /**
+   * Another session of `agent` on `channel`, asked of its host: the twin
+   * route's body, shared with a phone's meeting routes (task 385), so both
+   * refuse the same things in the same words. Returns {agent, base, host}
+   * (and `existing` for one asked back by name that is there), or
+   * {status, body} when it cannot be made.
+   */
+  function makeSecond(channel, agent, { meeting = false, as = null, sessionId = null } = {}) {
+    const nowMs = Date.now();
+    const h = store.hostedDesk(channel, agent);
+    const hostRow = h ? store.listHosts().find((x) => x.host_id === h.host_id) ?? null : null;
+    if (!h || h.state === 'offline' || !hostRow || secondsSince(iso(hostRow.last_seen), nowMs) >= HOST_STALE_SECONDS) {
+      return { status: 409, body: { error: noHostWords(hostRow?.name ?? h?.host_name ?? h?.host_id ?? null), code: 'no_host' } };
+    }
+    if (!hostRow.seats) return { status: 409, body: { error: noSeatsWords(hostRow.name), code: 'no_seats' } };
+    const base = store.twinOf(channel, agent)?.base ?? agent;
+    // Asked for by name and there already, as this agent's: that is it.
+    const there = as ? store.twinOf(channel, as) : null;
+    if (there && there.base === base && store.hostedDesk(channel, as)?.state !== 'offline' && store.hostedDesk(channel, as)) {
+      return { agent: as, base, existing: true };
+    }
+    const id = store.createTwin(channel, base, { forMeeting: meeting, as });
+    if (!id) return { status: 409, body: { error: `No name is free on ${channel} for another session of ${base}.`, code: 'no_name' } };
+    store.logAdmin(channel, 'desk.twin', { target: id, detail: `another session of ${base}, at ${h.cwd}${sessionId ? ` — on ${sessionId}` : ''}` });
+    store.enqueueHostWork(hostRow.host_id, channel, id, 'seat', {
+      path: h.cwd, channel, agent: id, beside: { channel, agent }, session_id: sessionId,
+      known: sessionId ? (store.turnsInSessions(channel, id, [sessionId])?.n ?? 0) > 0 : false,
+      open: true, queued_at: new Date(nowMs).toISOString(),
+    });
+    live.wake(hostRow.host_id);
+    return { agent: id, base, host: hostRow.name };
+  }
+
   router.post('/api/floor/desk/twin', auth.adminGuard, (req, res) => {
     const channel = str(req.body?.channel);
     const agent = str(req.body?.agent);
@@ -5062,29 +5104,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (sessionId && !SESSION_ID_RE.test(sessionId)) return res.status(400).json({ error: 'That is not a session id.', code: 'bad_session' });
     const as = str(req.body?.as) ?? null;
     if (as && !NAME_RE.test(as)) return res.status(400).json({ error: NAME_WHY, code: 'bad_name' });
-    const nowMs = Date.now();
-    const h = store.hostedDesk(channel, agent);
-    const hostRow = h ? store.listHosts().find((x) => x.host_id === h.host_id) ?? null : null;
-    if (!h || h.state === 'offline' || !hostRow || secondsSince(iso(hostRow.last_seen), nowMs) >= HOST_STALE_SECONDS) {
-      return res.status(409).json({ error: noHostWords(hostRow?.name ?? h?.host_name ?? h?.host_id ?? null), code: 'no_host' });
-    }
-    if (!hostRow.seats) return res.status(409).json({ error: noSeatsWords(hostRow.name), code: 'no_seats' });
-    const base = store.twinOf(channel, agent)?.base ?? agent;
-    // Asked for by name and there already, as this agent's: that is it.
-    const there = as ? store.twinOf(channel, as) : null;
-    if (there && there.base === base && store.hostedDesk(channel, as)?.state !== 'offline' && store.hostedDesk(channel, as)) {
-      return res.json({ ok: true, agent: as, base, existing: true });
-    }
-    const id = store.createTwin(channel, base, { forMeeting: req.body?.meeting === true, as });
-    if (!id) return res.status(409).json({ error: `No name is free on ${channel} for another session of ${base}.`, code: 'no_name' });
-    store.logAdmin(channel, 'desk.twin', { target: id, detail: `another session of ${base}, at ${h.cwd}${sessionId ? ` — on ${sessionId}` : ''}` });
-    store.enqueueHostWork(hostRow.host_id, channel, id, 'seat', {
-      path: h.cwd, channel, agent: id, beside: { channel, agent }, session_id: sessionId,
-      known: sessionId ? (store.turnsInSessions(channel, id, [sessionId])?.n ?? 0) > 0 : false,
-      open: true, queued_at: new Date(nowMs).toISOString(),
-    });
-    live.wake(hostRow.host_id);
-    res.json({ ok: true, agent: id, base, host: hostRow.name });
+    const got = makeSecond(channel, agent, { meeting: req.body?.meeting === true, as, sessionId });
+    if (got.status) return res.status(got.status).json(got.body);
+    res.json({ ok: true, ...got });
   });
 
   /**
@@ -5690,17 +5712,109 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * other room it holds the lock of (Resume), and the board's record of the
    * other room can lag that window by up to MEETING_LIVE_SECONDS.
    */
-  const inOtherMeeting = (req, channel, names, exceptId = null) => {
-    if (windowOf(req) || !req.relay) return null;
+  const busyElsewhere = (channel, names, exceptId = null) => {
     const taken = new Map();
     for (const r of store.openMeetings?.() ?? []) {
       if (r.channel !== channel || r.id === exceptId) continue;
       for (const p of r.participants) if (!p.absent) taken.set(p.agent, r.id);
     }
-    const busy = names.filter((a) => taken.has(a));
+    return { taken, busy: names.filter((a) => taken.has(a)) };
+  };
+  const inOtherMeeting = (req, channel, names, exceptId = null) => {
+    if (windowOf(req) || !req.relay) return null;
+    const { taken, busy } = busyElsewhere(channel, names, exceptId);
     if (!busy.length) return null;
     return { error: `${busy.join(', ')} ${busy.length === 1 ? 'is' : 'are'} in another meeting (${[...new Set(busy.map((a) => taken.get(a)))].join(', ')}). Remove ${busy.length === 1 ? 'it' : 'them'} there first, or add ${busy.length === 1 ? 'it' : 'them'} from the desktop, which makes a second session.`, code: 'in_meeting', agents: busy };
   };
+
+  /**
+   * `second: true` on a create or an add (task 385; costmo, 2026-11-30, by
+   * dialog: "Build it this round"): a desk named that is already in another
+   * open meeting is not refused (`in_meeting`), it gets a second session of
+   * its agent made for this meeting (`makeSecond`, as a room window asks for
+   * one), and that session is what joins. Returns the names to seat, with
+   * each busy desk replaced by its new session, and `made`: [{agent, of}].
+   * Or {status, body} with nothing made.
+   *
+   * The second session is a desk of its own (`quinn-2`), in the meeting's
+   * record at once and seated by its host a few seconds later; one that is
+   * never seated is taken back out with the reason (`settleSeconds`).
+   * Another operator's desk is not given a second session by this one
+   * (`desk_not_yours`): it would start a Claude Code on their computer.
+   * Every check is made before anything is, so a refusal leaves no session
+   * behind; a name running out part-way takes back the ones just made.
+   */
+  const withSeconds = (req, channel, names, exceptId = null) => {
+    const { busy } = busyElsewhere(channel, names, exceptId);
+    if (!busy.length) return { names, made: [] };
+    const me = requesterOp(req);
+    const theirs = busy.filter((a) => { const o = store.deskOperator?.(channel, a); return o && (o.op ?? null) !== me; });
+    if (theirs.length) {
+      return { status: 403, body: { error: `${theirs.join(', ')} ${theirs.length === 1 ? 'is' : 'are'} another operator's, and in another meeting: only their own operator starts a second session of ${theirs.length === 1 ? 'it' : 'them'}.`, code: 'desk_not_yours', agents: theirs } };
+    }
+    const nowMs = Date.now();
+    for (const a of busy) {
+      const h = store.hostedDesk(channel, a);
+      const hostRow = h ? store.listHosts().find((x) => x.host_id === h.host_id) ?? null : null;
+      if (!h || h.state === 'offline' || !hostRow || secondsSince(iso(hostRow.last_seen), nowMs) >= HOST_STALE_SECONDS) {
+        return { status: 409, body: { error: noHostWords(hostRow?.name ?? h?.host_name ?? h?.host_id ?? null), code: 'no_host', agents: [a] } };
+      }
+      if (!hostRow.seats) return { status: 409, body: { error: noSeatsWords(hostRow.name), code: 'no_seats', agents: [a] } };
+    }
+    const made = [];
+    for (const a of busy) {
+      const got = makeSecond(channel, a, { meeting: true });
+      if (got.status) {
+        for (const m of made) { store.unseat(channel, m.agent); store.retireAgent(channel, m.agent); store.dropTwin(channel, m.agent); }
+        return { status: got.status, body: { ...got.body, agents: [a] } };
+      }
+      // Marked as the board's to settle (settleSeconds): one a room window
+      // asked for is watched and taken out by that window, in its own words.
+      store.markTwinByBoard(channel, got.agent);
+      made.push({ agent: got.agent, of: got.base });
+    }
+    const swap = new Map(busy.map((a, i) => [a, made[i].agent]));
+    return { names: names.map((a) => swap.get(a) ?? a), made };
+  };
+
+  /**
+   * A second session made for a meeting that never started (task 385): its
+   * host refused it, or never seated it. It is taken out of every meeting
+   * that lists it, with a note the meeting's conversation carries
+   * (`second_not_started`), and its name is given back, as sweepTwins does
+   * at TWIN_UNSEATED_S. Run from the sweep, ahead of sweepTwins.
+   *
+   * The host's refusal is an error turn on the desk the session was made
+   * beside, beginning "no new desk on <floor>:" (sit() in host/index.js:
+   * the new desk has no row to say it on). It names no session, so it is
+   * read as the oldest unseated one's of that agent made before it.
+   */
+  const SECOND_REFUSED = /^no new desk on /;
+  // Refusals already read as some session's, by turn id: each is one
+  // session's, and a later session of the same agent is not refused by it.
+  // In memory: a board that restarted meets only sessions made after every
+  // turn it holds, which the time check below already tells apart.
+  const refusalsRead = new Set();
+  function settleSeconds() {
+    for (const t of store.listTwins()) {
+      if (!t.for_meeting || !t.by_board || store.hostedDesk(t.channel, t.agent)) continue;
+      const rooms = (store.openMeetings?.() ?? []).filter((r) => r.channel === t.channel && r.participants.some((p) => p.agent === t.agent));
+      if (!rooms.length) continue;
+      const madeAt = Date.parse(iso(t.created_at));
+      const said = store.recentTurns(t.channel, t.base, { limit: 40 })
+        .find((x) => x.role === 'error' && !refusalsRead.has(x.id) && SECOND_REFUSED.test(x.text ?? '') && Date.parse(iso(x.created_at)) >= madeAt - 1000) ?? null;
+      if (!said && t.age_s < TWIN_UNSEATED_S) continue;
+      if (said) refusalsRead.add(said.id);
+      const text = said ? said.text.replace(SECOND_REFUSED, '').replace(/^[^:]*:\s*/, '') : `its computer had not started it after ${TWIN_UNSEATED_S} seconds`;
+      for (const r of rooms) {
+        store.setMeetingParticipants(r.id, r.participants.filter((p) => p.agent !== t.agent));
+        store.addMeetingNote(r.id, t.agent, t.base, 'second_not_started', text);
+      }
+      store.unseat(t.channel, t.agent);
+      store.retireAgent(t.channel, t.agent);
+      store.dropTwin(t.channel, t.agent);
+    }
+  }
 
   /** A new room: its floor and its first participants. */
   router.post('/api/floor/meeting', auth.adminGuard, (req, res) => {
@@ -5710,8 +5824,15 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // joins as a second session the window makes a moment later.
     const ok = req.body?.empty === true && Array.isArray(req.body?.agents) && !req.body.agents.length ? { names: [] } : seatedOn(channel, req.body?.agents);
     if (ok.error) return res.status(400).json(ok);
-    const busy = inOtherMeeting(req, channel, ok.names);
-    if (busy) return res.status(409).json(busy);
+    let made = [];
+    if (req.body?.second === true) {
+      const w = withSeconds(req, channel, ok.names);
+      if (w.status) return res.status(w.status).json(w.body);
+      ok.names = w.names; made = w.made;
+    } else {
+      const busy = inOtherMeeting(req, channel, ok.names);
+      if (busy) return res.status(409).json(busy);
+    }
     const id = store.createMeeting(channel, seatsNow(channel, ok.names), MEETINGS_KEEP);
     seeWindow(req, id);
     // `hold`: a caller with no room window (a phone) keeps the meeting open
@@ -5728,7 +5849,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (req.body?.hold === true) { store.holdMeeting(id, requesterOp(req)); store.standMeeting(id); }
     // Each desk is told it is in a room now (roomNoticePlan).
     sweep(true);
-    res.json({ ok: true, room: roomOut(store.meeting(id)) });
+    res.json({ ok: true, room: roomOut(store.meeting(id)), ...(made.length ? { second: made } : {}) });
   });
 
   /**
@@ -5766,7 +5887,17 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // otherwise: a delta is about the desks it names.
       if (!Array.isArray(absent)) absent = room.participants.filter((p) => p.absent && !out.has(p.agent)).map((p) => p.agent);
     }
-    if (add?.length) {
+    let made = [];
+    if (add?.length && req.body?.second === true) {
+      const fresh = add.filter((a) => !room.participants.some((p) => p.agent === a && !p.absent));
+      const w = withSeconds(req, room.channel, fresh, room.id);
+      if (w.status) return res.status(w.status).json(w.body);
+      made = w.made;
+      // By the name that was asked for, never by `of`: the agent's own desk
+      // may be in this meeting already, and is not the one being replaced.
+      const asked = new Map(fresh.map((a, i) => [a, w.names[i]]));
+      agents = agents.map((a) => asked.get(a) ?? a);
+    } else if (add?.length) {
       const busy = inOtherMeeting(req, room.channel, add, room.id);
       if (busy) return res.status(409).json(busy);
     }
@@ -5777,7 +5908,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     store.setMeetingParticipants(room.id, [...seatsNow(room.channel, ok.names, room.participants), ...absentKept(room.participants, ok.names, absent)]);
     // A second session taken out of its room closes (sweepTwins), now.
     sweep(true);
-    res.json({ ok: true, room: roomOut(store.meeting(room.id)) });
+    res.json({ ok: true, room: roomOut(store.meeting(room.id)), ...(made.length ? { second: made } : {}) });
   });
 
   /** A window opening on a room it names: a reload, or a Resume. */
@@ -5970,7 +6101,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       const t = live.partial.get(deskKey(room.channel, p.agent));
       if (t) partials[p.agent] = t;
     }
-    res.json({ id: room.id, channel: room.channel, since, before, count: page.length, rows: meetingFold(page, sends), sends, partials });
+    // What the board itself has to say in this meeting (a second session
+    // that never started). Every one, each time: they are few, and a phone
+    // keeps the ids it has shown.
+    const notes = store.meetingNotes(room.id).map((x) => ({ id: x.id, agent: x.agent, of: x.base ?? null, code: x.code, text: x.text, at: iso(x.created_at) }));
+    res.json({ id: room.id, channel: room.channel, since, before, count: page.length, rows: meetingFold(page, sends), sends, partials, notes });
   });
 
   /**

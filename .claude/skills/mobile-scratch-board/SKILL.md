@@ -1,6 +1,6 @@
 ---
 name: mobile-scratch-board
-description: Check contract board.mobile and board.mobile.meetings (check.sh, every route a phone relies on, 73 rows) and stand up a scratch board for the mobile app to be built against — this tree's real server and host on private ports (8961, hop 8962), the suites' stand-in Claude Code behind every desk, seeded with two buildings, two floors, a working desk, a permission and a question standing, a standing meeting room of three desks (one working, one asking), and folders to add. Requests through the hop arrive as the relayed owner, exactly as a phone's do through the service. Use after any change to a route, field or code board.mobile lists, when orchestratinator-mobile-dev needs a board to drive, and before claiming a board.mobile shape from reading code.
+description: Check contract board.mobile and board.mobile.meetings (check.sh, every route a phone relies on, 91 rows) and stand up a scratch board for the mobile app to be built against — this tree's real server and host on private ports (8961, hop 8962), the suites' stand-in Claude Code behind every desk, seeded with two buildings, two floors, a working desk, a permission and a question standing, a standing meeting room of three desks (one working, one asking), a second meeting holding a second session of one of them, and folders to add. Requests through the hop arrive as the relayed owner, exactly as a phone's do through the service. Use after any change to a route, field or code board.mobile lists, when orchestratinator-mobile-dev needs a board to drive, and before claiming a board.mobile shape from reading code.
 ---
 
 # A scratch board for the phone
@@ -62,6 +62,13 @@ Their mutants are `mutants-mobile-meetings.contract.json` here, with the
 loop that ran them in its first line: each is applied in a copy
 (**mutate-in-a-copy**) and `check.sh --port <free>` run in the copy with
 `MOBILE_SCRATCH_DIR` set, so it never touches a board somebody is using.
+
+**One agent in two meetings** (task 385): the seed's second meeting holds
+`backend-2`, a second session of `backend` made with `second: true` and
+seated by the scratch host (`state.json`: `meeting2`, `second`). The check
+makes another from the hop, sends to it, ends its meeting and waits for
+the session to leave the team, which takes up to a minute: the board
+leaves any new session alone for its first 30 s.
 
 `MOBILE_SCRATCH_DIR=<dir>` and `--port` give a second board beside the
 first (board.mjs and check-contract.mjs read the same variable), which is
