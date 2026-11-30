@@ -3264,6 +3264,8 @@ export function meetingSummary(r, deskAt, key = deskKey) {
     rev: r.rev ?? 0,
     held: !!r.held,
     held_op: r.held_op ?? null,
+    // Made on a phone: it stands until End meeting (src/db.js, `standing`).
+    standing: !!r.standing,
     members: r.participants.map((p) => ({ agent: p.agent, persona: desk(p.agent)?.persona ?? p.agent, absent: !!p.absent })),
     asking: present.filter((p) => desk(p.agent)?.permission).map((p) => p.agent),
     working: present.filter((p) => desk(p.agent)?.working).map((p) => p.agent),
@@ -4554,8 +4556,16 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // 2026-11-29: "never unasked").
     const heldMine = (m) => (m.held_op ?? null) === me;
     out.meetings_held = out.meetings_held.filter(heldMine).map(({ held_op, ...m }) => m);
-    out.meetings = out.meetings.map(({ held_op, ...m }) => (m.held && !heldMine({ held_op })
+    // A standing meeting with no window showing it reads the same way, to
+    // every side (costmo, 2026-11-30, "(b)"): the page opens a `held`
+    // meeting's room by itself in the desktop app, and a meeting made on a
+    // phone is never put on the computer's screen unasked. `held_other` is
+    // the page's existing word for "boxed, no window, opens on a click".
+    out.meetings = out.meetings.map(({ held_op, ...m }) => (m.held && (m.standing || !heldMine({ held_op }))
       ? { ...m, held: false, held_other: true } : m));
+    // `shown`: a room window is open on it, on some computer. For a phone,
+    // which should not have to read the two flags above to say so.
+    for (const m of out.meetings) m.shown = !(m.held || m.held_other);
     // Asking is the viewer's to answer only on its own desks, as `queue` is.
     for (const m of out.meetings) m.asking = m.asking.filter((a) => mineOf(m.channel, a));
     const guest = guestOf(req);
@@ -5706,7 +5716,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // (board.mobile, "meetings"; costmo, 2026-11-20: a meeting does not
     // disappear until it is ended). Without it a window-less meeting would
     // stop containing its desks 150 s after it was made.
-    if (req.body?.hold === true) store.holdMeeting(id, requesterOp(req));
+    // And it stands (`standing`, src/db.js; his ruling by dialog the same
+    // day, "(b)"): it never opens a room window on the computer by itself,
+    // and a window opened on it by a click is that side looking in: its
+    // close leaves the meeting on, as a window on one side of a shared
+    // floor does. End meeting ends it.
+    if (req.body?.hold === true) { store.holdMeeting(id, requesterOp(req)); store.standMeeting(id); }
     // Each desk is told it is in a room now (roomNoticePlan).
     sweep(true);
     res.json({ ok: true, room: roomOut(store.meeting(id)) });
@@ -5839,6 +5854,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       store.dropMeetingWindow(room.id, w);
       if (store.otherMeetingWindows(room.id, w) > 0) return res.json({ ok: true, ended: false, left: true });
     }
+    // A standing meeting (made on a phone) is not ended by a window going:
+    // the phone is still driving it, and has no window to count. The last
+    // window closing leaves it as it was made, with no window showing it.
+    if (!final && room.standing && !room.ended_at) {
+      store.holdMeeting(room.id, null);
+      return res.json({ ok: true, ended: false, left: true, standing: true });
+    }
     // An absent participant is kept as the record had it: what its desk is
     // on now is not the conversation it had in this room.
     const here = room.participants.filter((p) => !p.absent);
@@ -5908,7 +5930,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * `send`, the id of that message in `sends`, so a caller draws one bubble
    * for the copies (meetingFold). `partials` is each desk's reply being typed.
    * A desk taken out of the meeting is no longer in its record, and its turns
-   * leave this list with it.
+   * leave this list with it. That is the cost of merging at read time, and
+   * it is said in the contract: the alternative, a stored copy of every turn
+   * per meeting, is a second record of each conversation to keep in step.
    */
   router.get('/api/floor/meeting/turns', (req, res) => {
     const room = roomOr404(req, res);
@@ -5918,7 +5942,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const limit = Math.min(TURNS_MAX, Math.max(1, Number(req.query.limit) || TURNS_DEFAULT));
     const personas = personasNow();
     const rows = [];
-    for (const p of room.participants) {
+    // Present desks only: an absent one (a Resume could not bring it back)
+    // is on the floor, and what it says there is not the meeting's.
+    const present = room.participants.filter((p) => !p.absent);
+    for (const p of present) {
       const from = Math.max(since, Number(p.since) || 0);
       for (const r of store.recentTurns(room.channel, p.agent, { since: from, before, limit })) {
         rows.push(fromOf({ ...r, agent: p.agent, persona: personas.get(deskKey(room.channel, p.agent)) ?? p.agent, created_at: iso(r.created_at) }));
@@ -5935,7 +5962,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       id: x.id, text: x.text, to: x.recipients, results: x.results, from: x.from_name ?? null, at: iso(x.created_at),
     }));
     const partials = {};
-    for (const p of room.participants) {
+    for (const p of present) {
       const t = live.partial.get(deskKey(room.channel, p.agent));
       if (t) partials[p.agent] = t;
     }

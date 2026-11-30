@@ -6773,7 +6773,14 @@
     if (o && o.id && o.id !== msg.id) return;    // another window's word, about one it does not hold
     if (!o) return;                              // already back: "Bring chat back here" took it
     ui.popWins.delete(k);
-    if (o.meeting && o.meeting !== 'new' && !o.kept) ui.leftHere.set(k, { meeting: String(o.meeting), at: Date.now() });
+    // A standing meeting (made on a phone; `standing` on /api/floor) is not
+    // ended by its window closing, so there is no End for an older poll to
+    // have missed, which is what LEFT_HERE_MS waits out: its desks are kept
+    // for it at once. Without this its box left the floor for some seconds
+    // after the window closed and then came back (check-meeting-phone's
+    // samples, 2026-11-30). End meeting (`now`, not `rejoin`) is as before.
+    const stands = !!msg.rejoin && (floor?.meetings ?? []).some((x) => String(x.id) === String(o.meeting) && x.standing);
+    if (o.meeting && o.meeting !== 'new' && !o.kept && !stands) ui.leftHere.set(k, { meeting: String(o.meeting), at: Date.now() });
     // A meeting room's window closing for a reload (issue #44) says `here`
     // again in a moment, like a popout's; held out for REJOIN_MS so the
     // floor's panel does not flash a composer in between, and then simply
@@ -6781,7 +6788,9 @@
     if (msg.rejoin) {
       ui.outs.set(k, { at: Date.now() - POP_TTL_MS + REJOIN_MS, id: o.id, held: false, meeting: o.meeting ?? null });
       // The rooms too: the desk leaves its meeting's box as it comes back.
-      setTimeout(() => { if (!isOut(msg.channel, msg.agent)) render(); }, REJOIN_MS + 50);
+      // A standing meeting's desk does not come back: it is kept for its
+      // meeting from the payload in hand, before the rooms are drawn.
+      setTimeout(() => { if (!isOut(msg.channel, msg.agent)) { if (stands) keepHeld(); render(); } }, REJOIN_MS + 50);
       return;
     }
     // Its own Re-attach is the operator asking for it here now, and so is

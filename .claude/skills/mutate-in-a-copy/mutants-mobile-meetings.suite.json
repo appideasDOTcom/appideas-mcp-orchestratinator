@@ -1,0 +1,65 @@
+[
+ [
+  "a send matched more than once a desk",
+  "floor",
+  "src/floor.js",
+  "    const hit = sends.find((x) => !used.has(`${x.id}:${r.agent}`)",
+  "    const hit = sends.find((x) => true"
+ ],
+ [
+  "no time bound on a copy",
+  "floor",
+  "src/floor.js",
+  "&& at <= Date.parse(x.at) + MEET_SEND_SLACK_MS);",
+  ");"
+ ],
+ [
+  "preview ignores when a desk joined",
+  "floor",
+  "src/floor.js",
+  "    if (t && t.id > (Number(p.since) || 0) && (!preview || t.id > preview.id))",
+  "    if (t && (!preview || t.id > preview.id))"
+ ],
+ [
+  "a copy on a desk it did not reach",
+  "floor",
+  "src/floor.js",
+  "      && (x.results ?? []).some((y) => y.agent === r.agent && y.ok)\n",
+  "\n"
+ ],
+ [
+  "a standing meeting is listed as held (the app would reopen it)",
+  "floor",
+  "src/db.js",
+  "        WHERE ended_at IS NULL AND held_at IS NOT NULL AND standing = 0 ORDER BY id`",
+  "        WHERE ended_at IS NULL AND held_at IS NOT NULL ORDER BY id`"
+ ],
+ [
+  "a standing meeting reads held to its own side",
+  "floor",
+  "src/floor.js",
+  "(m.held && (m.standing || !heldMine({ held_op }))",
+  "(m.held && (!heldMine({ held_op }))"
+ ],
+ [
+  "the last window closing ends a standing meeting",
+  "floor",
+  "src/floor.js",
+  "    if (!final && room.standing && !room.ended_at) {",
+  "    if (false) {"
+ ],
+ [
+  "a crashed window lets a standing meeting lapse",
+  "floor",
+  "src/db.js",
+  "        WHERE ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL OR standing = 1) ORDER BY id`",
+  "        WHERE ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL) ORDER BY id`"
+ ],
+ [
+  "hold: true does not make it stand",
+  "floor",
+  "src/floor.js",
+  "store.holdMeeting(id, requesterOp(req)); store.standMeeting(id); }",
+  "store.holdMeeting(id, requesterOp(req)); }"
+ ]
+]

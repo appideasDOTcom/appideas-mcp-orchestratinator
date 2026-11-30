@@ -630,6 +630,69 @@ the routes, fields and codes a phone relies on.
   **mobile-scratch-board** (real server and host, the suites' stand-in
   Claude Code, a hop signing as the relayed owner), and its `check.sh`
   drives every route the contract lists and fails on a promise broken.
+- **Meeting rooms for a phone** (task 376, costmo 2026-11-30: the phone
+  cannot launch without them, "the best place to get work done in the
+  system"). Contract **`board.mobile.meetings`**; the model in words is
+  board.mobile's "meetings". What a phone has that a room window does not
+  need, each additive:
+  - **`capabilities: ['meetings']`** on `/health` and `/api/floor`
+    (`MOBILE_CAPABILITIES`). `mobile_api` stays 1: a number moved would lock
+    every shipped phone out of every updated board.
+  - **`/api/floor` says who is in which meeting**: `meeting` on each desk
+    and each `queue[]` entry, and `members`, `asking`, `working`, `since`
+    and `preview` on each `meetings[]` entry (`meetingSummary`). The page
+    reads none of them: its room windows say it.
+  - **`POST /api/floor/meeting/send`** is one chat to each chosen desk
+    through `chatTo`, the chat route's own body, so a room message is
+    refused desk by desk for exactly a desk message's reasons. Recipients
+    are the `to` field; the board parses no `@name`. Who each message went
+    to is kept (`meeting_sends`), where before only the sending window knew.
+  - **`GET /api/floor/meeting/turns`** merges the present desks' turns at
+    read time, each after the turn its desk joined after, and marks a room
+    message's copies with `send` (`meetingFold`). Nothing is stored twice,
+    so a desk taken out of a meeting takes its turns out of that list.
+  - **A phone's meeting stands** (`hold: true` on create sets `standing`,
+    `src/db.js`). A phone has no window to touch every 30 s, and his ruling
+    is that a meeting stays until it is ended. **A phone never calls
+    `/meeting/touch`, `/meeting/open` or `/meeting/hold`**: they are a room
+    window's.
+  - **A meeting made on a phone never opens a room window on the computer
+    by itself** (task 377; costmo, 2026-11-30, by dialog, "(b)", over
+    leaving it to the 2026-11-20 rule that the app's floor reopens a held
+    meeting's room). The two things he was shown about the other choice:
+    windows appearing on a computer he has walked away from, and closing
+    one ending a meeting he is still driving from the phone. So:
+    - A standing meeting is never `held` and never in `meetings_held`,
+      which are what the app's floor opens unasked (`heldPlan`). With no
+      window on it, it reads `held: false, held_other: true` to every side,
+      the page's existing word for "boxed, no window, opens on a click"
+      (0.16.3's other side of a shared floor). No page code was needed for
+      that half.
+    - **A window opened on it by a click is the desktop looking in.** Its
+      close does not end the meeting (`/meeting/end` without `final`
+      holds it again), and neither does a window that crashed (`standing`
+      is live in every read of "live"). That is the 0.16.3 rule, "closing
+      one side's window is that side leaving", with the phone as the side
+      that never has a window to count. End meeting, on the phone, in the
+      room or on the box, ends it. The developer's reading of his second
+      point, open to his reversal.
+    - `takeGone` does not hold such a desk out for `LEFT_HERE_MS` when its
+      window closes: that wait is for an End an older poll missed, and
+      there is no End. Without it the box left the floor for about two
+      seconds and came back (seen in check-meeting-phone's samples).
+    - `standing` and `shown` (a room window is open on it somewhere) are on
+      each `meetings[]` entry for the phone, so it reads neither `held`
+      flag.
+    - **check-meeting-phone.mjs** in **verify-ui-change** is the page, on
+      the app's user agent with popups allowed, with
+      `mutants-meeting-phone.page.json`; the board's rows are in
+      `test:floor` ("a meeting made with hold: true stands").
+  - **A phone cannot put a desk in two meetings** (`in_meeting`,
+    `inOtherMeeting`): the second meeting is a second session, which a
+    room window makes before it names it. Only a relayed request with no
+    `window` is checked; the page and the suites' fixtures are as they were.
+  - `check.sh` holds all of it (72 rows), with the mutants in
+    `mutants-mobile-meetings.contract.json` beside it.
 - **0.17.0 is a number, not a release** (his words: the public release is
   likely 0.18.x, after semi-live 0.17.x rounds in which desktop and Docker
   releases may carry mobile features hidden or inert). This repo's half is
@@ -4073,7 +4136,7 @@ operator's live floor.
   | `host/uploads.js` | `test:host`, and `test:floor`, which reads its header |
   | `host/install.sh`, `host/node.sh`, `host/run.sh` | `test:host` (its install rows, on stand-ins) |
   | `src/relay.js`, `src/files.js`, buildings in `src/db.js` / `src/web.js` | `test:service`, and **check-relayed.mjs** / **check-buildings.mjs** / **check-guest.mjs** for the page |
-  | a route, field or code contract `board.mobile` lists (`/api/floor`'s desk shape, turns, stream, chat, permission, answer, interrupt, open, folders, browse, desk, take, leave; in `src/floor.js`, `src/web.js`, `src/relay.js` or `host/`) | the suites above for the file, and **mobile-scratch-board**'s `check.sh` (a shipped phone cannot be told to upgrade) |
+  | a route, field or code contract `board.mobile` or `board.mobile.meetings` lists (`/api/floor`'s desk and meeting shapes, turns, stream, chat, permission, answer, interrupt, open, folders, browse, desk, take, leave, and the meeting routes; in `src/floor.js`, `src/web.js`, `src/relay.js` or `host/`) | the suites above for the file, and **mobile-scratch-board**'s `check.sh` (a shipped phone cannot be told to upgrade) |
   | `scripts/set-version.mjs`, `scripts/check-lock.mjs` | `smoke` |
   | `Dockerfile`, `package.json`'s dependencies, `package-lock.json` | no suite: a real `docker build` in a scratch tag, `npm ls` inside it against the lock, and `node -v` against the gate's |
   | `scripts/release-gate.sh`, `scripts/coverage/` | themselves: a seeded red in a copy for the gate; for coverage, `report.mjs` over a known set of snapshots |

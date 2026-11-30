@@ -467,6 +467,16 @@ export function openDb(path) {
   // click there opens it (costmo's ruling: "never unasked"). Read only while
   // held_at is set.
   addColumn(db, 'meeting_rooms', 'held_op', 'TEXT');
+  // A meeting made on a phone (board.mobile.meetings; costmo, 2026-11-30,
+  // by dialog: "(b)"). A phone has no room window to keep a meeting alive
+  // or to end it by closing, and he ruled that such a meeting never opens a
+  // room window on the computer by itself. So it stands on its own: open
+  // until End meeting, whatever windows open, close or crash on it
+  // (`standing = 1` is live in every read of "live" below), and never in
+  // `heldMeetings`, which is the list the desktop app's floor reopens by
+  // itself. `held_at` still says whether a window shows it: set when none
+  // does. Set once, at creation (`hold: true`), and kept across a Resume.
+  addColumn(db, 'meeting_rooms', 'standing', 'INTEGER NOT NULL DEFAULT 0');
   // The room windows open on each meeting, one row a window (its page's own
   // id) with when it last said so. Closing one window ends the meeting only
   // when no other has said it is open within MEETING_LIVE_SECONDS (costmo's
@@ -1106,7 +1116,8 @@ export function makeStore(db) {
     // window opens on it — a reload, or a Resume — so "ended" always means
     // "no window has it now, as far as the board was told".
     insertMeeting: db.prepare(`INSERT INTO meeting_rooms (channel, participants, live_at) VALUES (?, ?, datetime('now'))`),
-    getMeeting: db.prepare(`SELECT id, channel, participants, started_at, updated_at, ended_at, rev, ended_final FROM meeting_rooms WHERE id = ?`),
+    getMeeting: db.prepare(`SELECT id, channel, participants, started_at, updated_at, ended_at, rev, ended_final, standing FROM meeting_rooms WHERE id = ?`),
+    standMeeting: db.prepare(`UPDATE meeting_rooms SET standing = 1 WHERE id = ?`),
     setMeetingParticipants: db.prepare(
       `UPDATE meeting_rooms SET participants = ?, updated_at = datetime('now'), live_at = datetime('now'),
               rev = rev + (CASE WHEN participants = ? THEN 0 ELSE 1 END) WHERE id = ?`
@@ -1129,18 +1140,22 @@ export function makeStore(db) {
         WHERE meeting_id = ? AND created_at >= datetime(?) ORDER BY id`
     ),
     openMeetings: db.prepare(
-      `SELECT id, channel, participants, started_at, updated_at, ended_at, rev, (held_at IS NOT NULL) AS held, held_op FROM meeting_rooms
-        WHERE ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL) ORDER BY id`
+      // `held` for a standing meeting is "no window shows it": held, or its
+      // window not heard from within the live window (it crashed).
+      `SELECT id, channel, participants, started_at, updated_at, ended_at, rev, standing, held_op,
+              (held_at IS NOT NULL OR (standing = 1 AND (live_at IS NULL OR live_at <= datetime('now', ?)))) AS held
+         FROM meeting_rooms
+        WHERE ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL OR standing = 1) ORDER BY id`
     ),
     touchMeeting: db.prepare(`UPDATE meeting_rooms SET live_at = datetime('now'), held_at = NULL WHERE id = ? AND ended_at IS NULL`),
     holdMeeting: db.prepare(`UPDATE meeting_rooms SET held_at = datetime('now'), held_op = ?, live_at = datetime('now') WHERE id = ? AND ended_at IS NULL`),
     heldMeetings: db.prepare(
       `SELECT id, channel, participants, started_at, updated_at, ended_at, held_op FROM meeting_rooms
-        WHERE ended_at IS NULL AND held_at IS NOT NULL ORDER BY id`
+        WHERE ended_at IS NULL AND held_at IS NOT NULL AND standing = 0 ORDER BY id`
     ),
     liveMeetings: db.prepare(
       `SELECT id, channel, participants, started_at, updated_at, ended_at FROM meeting_rooms
-        WHERE channel = ? AND ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL) ORDER BY live_at DESC, id DESC`
+        WHERE channel = ? AND ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL OR standing = 1) ORDER BY live_at DESC, id DESC`
     ),
     endMeeting: db.prepare(
       `UPDATE meeting_rooms SET participants = ?, ended_at = datetime('now'), updated_at = datetime('now'), live_at = NULL, held_at = NULL,
@@ -1157,13 +1172,13 @@ export function makeStore(db) {
     meetingsOn: db.prepare(
       `SELECT id, channel, participants, started_at, updated_at, ended_at, live_at,
               CAST((julianday('now') - julianday(ended_at)) * 86400 AS INTEGER) AS ended_s,
-              (ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL)) AS live
+              (ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL OR standing = 1)) AS live
          FROM meeting_rooms WHERE channel = ?`
     ),
     allMeetings: db.prepare(
       `SELECT id, channel, participants, started_at, updated_at, ended_at, live_at,
               CAST((julianday('now') - julianday(ended_at)) * 86400 AS INTEGER) AS ended_s,
-              (ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL)) AS live
+              (ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL OR standing = 1)) AS live
          FROM meeting_rooms ORDER BY id`
     ),
     listRoomTold: db.prepare(`SELECT channel, agent, meeting_id, session_id FROM room_told`),
@@ -2612,7 +2627,9 @@ export function makeStore(db) {
     /** How many other windows on meeting `id` have said they are open within `liveSeconds`. */
     otherMeetingWindows: (id, wid, liveSeconds = MEETING_LIVE_SECONDS) => n(q.otherMeetingWindows.get(id, wid ?? '', `-${liveSeconds} seconds`).n),
     /** Every open meeting the board holds (live or held), on every floor: what each floor draws a box for. */
-    openMeetings: (liveSeconds = MEETING_LIVE_SECONDS) => q.openMeetings.all(`-${liveSeconds} seconds`).map((r) => ({ ...meetingRow(r), held: !!r.held })),
+    openMeetings: (liveSeconds = MEETING_LIVE_SECONDS) => q.openMeetings.all(`-${liveSeconds} seconds`, `-${liveSeconds} seconds`).map((r) => ({ ...meetingRow(r), held: !!r.held, standing: !!r.standing })),
+    /** A meeting made on a phone: it stands until End meeting (the `standing` column has the why). */
+    standMeeting: (id) => q.standMeeting.run(id).changes,
     recentMeetings: (limit) => q.recentMeetings.all(limit).map(meetingRow),
     /** Every room on a floor, each with `live` (open and heard from lately) and `ended_s` (seconds since it ended). */
     meetingsOn: (channel, liveSeconds = MEETING_LIVE_SECONDS) =>

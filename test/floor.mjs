@@ -4472,6 +4472,43 @@ try {
       eq((await op('/api/floor/meeting/end', { id: room.id })).body.ended, true, 'and its close ends it, as one window always did');
       await op('/api/floor/meeting/open', { id: room.id });
     }
+    {
+      // A meeting made on a phone (task 377; costmo, 2026-11-30, by dialog,
+      // "(b)"): it never opens a room window on the computer by itself, and
+      // it stands until End meeting, whatever windows do. Read as the page
+      // reads it: [standing, held, held_other, shown, in meetings_held].
+      // `held` and meetings_held are what the desktop app's floor reopens by
+      // itself (heldPlan), so neither may ever say it.
+      const made = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], hold: true })).body.room;
+      const seen = async () => {
+        const f = await fetch(`${HOST}/api/floor`).then((x) => x.json());
+        const m = f.meetings.find((x) => x.id === made.id);
+        return m ? [m.standing, m.held, m.held_other ?? false, m.shown, f.meetings_held.some((x) => x.id === made.id)] : null;
+      };
+      const quiet = [true, false, true, false, false];
+      eq(await seen(), quiet, 'a meeting made with hold: true stands: open with no window showing it, and not held, so no floor opens its room unasked');
+      await op('/api/floor/meeting/open', { id: made.id, window: 'desk-win' });
+      eq(await seen(), [true, false, false, true, false], 'a window opened on it by a click shows it');
+      r = await op('/api/floor/meeting/end', { id: made.id, window: 'desk-win' });
+      eq([r.body.ended, r.body.left, r.body.standing], [false, true, true], 'that window closing, the last one, does not end it: the phone is still driving it');
+      eq(await seen(), quiet, 'and it reads as it was made');
+      await op('/api/floor/meeting/open', { id: made.id, window: 'desk-win' });
+      const { default: Database3 } = await import('better-sqlite3');
+      const sql3 = new Database3(DB_PATH);
+      sql3.prepare(`UPDATE meeting_rooms SET live_at = datetime('now', '-10 minutes') WHERE id = ?`).run(made.id);
+      sql3.close();
+      eq(await seen(), quiet, 'a window that crashed on it (unheard for minutes) does not end it either: still open, with no window showing it');
+      eq((await fetch(`${HOST}/api/floor`).then((x) => x.json())).meetings.find((x) => x.id === made.id)?.agents, ['noa'], 'and its desk is still in it');
+      await op('/api/floor/meeting/touch', { id: made.id, window: 'desk-win' });
+      eq((await op('/api/floor/meeting/hold', { id: made.id, window: 'desk-win' })).body.held, true, 'the app quitting with a window open on it holds it');
+      eq(await seen(), quiet, 'and it is still not one the app\'s floor opens by itself at the next launch');
+      eq((await op('/api/floor/meeting/end', { id: made.id, final: true })).body.ended, true, 'End meeting ends it');
+      eq(await seen(), null, 'and it is off the open list');
+      // A meeting made the page's way is as it always was.
+      const usual = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], window: 'usual-win' })).body.room;
+      eq((await fetch(`${HOST}/api/floor`).then((x) => x.json())).meetings.find((x) => x.id === usual.id)?.standing, false, 'a meeting a room window makes does not stand');
+      eq((await op('/api/floor/meeting/end', { id: usual.id, window: 'usual-win' })).body.ended, true, 'and its last window closing ends it, as before');
+    }
     eq((await op('/api/floor/meeting/open', { id: 999999 })).body.code, 'no_room', 'a room the board does not have is said, not guessed');
 
     for (let i = 0; i < MEETINGS_KEEP + 2; i++) await op('/api/floor/meeting', { channel: MCH, agents: ['noa'] });

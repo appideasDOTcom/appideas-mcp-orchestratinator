@@ -18,7 +18,7 @@
  *   building (default):  floor web-team    frontend (working, a 10-minute turn: stop it)
  *                                       backend  (asking: a Bash permission)
  *                                       designer (idle)
- *                        meeting room: frontend, backend and designer, held (made
+ *                        meeting room: frontend, backend and designer, standing (made
  *                                      as a phone makes one, hold: true), with one
  *                                      room message to all three and one to backend
  *   building "Side":     floor docs-team   writer   (asking: a two-question form)
@@ -278,7 +278,7 @@ async function status(st = readState()) {
       console.log(`  [${where}] ${ch.channel}/${d.agent}  ${d.hosted?.state ?? (d.live ? 'live' : 'not drawn')}${asking}${d.meeting ? `  (in meeting ${d.meeting})` : ''}`);
     }
   }
-  for (const m of f.meetings ?? []) console.log(`  meeting ${m.id} on ${m.channel}: ${m.members.map((x) => x.persona).join(', ')}${m.held ? ' (held)' : ''}${m.asking.length ? ` — asking: ${m.asking.join(', ')}` : ''}`);
+  for (const m of f.meetings ?? []) console.log(`  meeting ${m.id} on ${m.channel}: ${m.members.map((x) => x.persona).join(', ')}${m.standing ? ' (standing)' : ''}${m.shown ? ' (a window shows it)' : ''}${m.asking.length ? ` — asking: ${m.asking.join(', ')}` : ''}`);
 }
 
 const st = readState();

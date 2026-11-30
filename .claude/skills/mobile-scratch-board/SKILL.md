@@ -1,6 +1,6 @@
 ---
 name: mobile-scratch-board
-description: Check contract board.mobile (check.sh, every route a phone relies on, 44 rows) and stand up a scratch board for the mobile app to be built against — this tree's real server and host on private ports (8961, hop 8962), the suites' stand-in Claude Code behind every desk, seeded with two buildings, two floors, a working desk, a permission and a question standing, and folders to add. Requests through the hop arrive as the relayed owner, exactly as a phone's do through the service. Use after any change to a route, field or code board.mobile lists, when orchestratinator-mobile-dev needs a board to drive, and before claiming a board.mobile shape from reading code.
+description: Check contract board.mobile and board.mobile.meetings (check.sh, every route a phone relies on, 72 rows) and stand up a scratch board for the mobile app to be built against — this tree's real server and host on private ports (8961, hop 8962), the suites' stand-in Claude Code behind every desk, seeded with two buildings, two floors, a working desk, a permission and a question standing, a standing meeting room of three desks (one working, one asking), and folders to add. Requests through the hop arrive as the relayed owner, exactly as a phone's do through the service. Use after any change to a route, field or code board.mobile lists, when orchestratinator-mobile-dev needs a board to drive, and before claiming a board.mobile shape from reading code.
 ---
 
 # A scratch board for the phone
@@ -50,6 +50,22 @@ Proven: with the re-take fix taken out of a copy, exactly its row is red
 compared against the host's `host:…` placeholder and passed with the fix
 removed). Read any new row the same way, with a mutant in a copy
 (**mutate-in-a-copy**).
+
+**Meeting rooms** (task 376, contract `board.mobile.meetings`): the seed
+holds one, made as a phone makes it (`hold: true`, no room window), with a
+room message to all three desks and one narrowed to `backend`, whose
+permission then stands inside the meeting. `state.json` names it
+(`meeting`). The rows read the capability, the meeting's fields, `meeting`
+on desks and queue entries, the merged turns with `send` on a message's
+copies, a narrowed send, paging, and make / remove / end with every code.
+Their mutants are `mutants-mobile-meetings.contract.json` here, with the
+loop that ran them in its first line: each is applied in a copy
+(**mutate-in-a-copy**) and `check.sh --port <free>` run in the copy with
+`MOBILE_SCRATCH_DIR` set, so it never touches a board somebody is using.
+
+`MOBILE_SCRATCH_DIR=<dir>` and `--port` give a second board beside the
+first (board.mjs and check-contract.mjs read the same variable), which is
+how a check runs while mobile-dev's board stays up.
 
 Two limits, both deliberate:
 - **The stand-in resumes any id, even one never written.** A real Claude

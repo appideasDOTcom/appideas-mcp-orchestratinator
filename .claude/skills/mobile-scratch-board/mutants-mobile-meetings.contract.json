@@ -1,0 +1,65 @@
+{
+ "how": "Each [name, file, old, new] applied alone in a copy outside the tree (mutate-in-a-copy: copy-repo.sh, mutate.py), then `MOBILE_SCRATCH_DIR=$TMPDIR/orch-mobile-mut sh .claude/skills/mobile-scratch-board/check.sh --port 8981` run in the copy; a red row names the promise. The first entry is the unmutated control. Run 2026-11-30 at load 190-240: control 70 green.",
+ "mutants": [
+  [
+   "control (no mutation)",
+   "src/floor.js",
+   "export const MOBILE_API = 1;",
+   "export const MOBILE_API = 1;"
+  ],
+  [
+   "no capability",
+   "src/floor.js",
+   "export const MOBILE_CAPABILITIES = ['meetings'];",
+   "export const MOBILE_CAPABILITIES = [];"
+  ],
+  [
+   "copies not folded",
+   "src/floor.js",
+   "    if (!hit) return r;\n",
+   "    return r;\n"
+  ],
+  [
+   "hold ignored on create",
+   "src/floor.js",
+   "    if (req.body?.hold === true) store.holdMeeting(id, requesterOp(req));",
+   ""
+  ],
+  [
+   "phone may put a desk in two meetings",
+   "src/floor.js",
+   "    if (windowOf(req) || !req.relay) return null;",
+   "    return null;"
+  ],
+  [
+   "desk names no meeting",
+   "src/floor.js",
+   "    for (const d of c.desks) { d.meeting = inMeeting.get(key(c.channel, d.agent)) ?? null;",
+   "    for (const d of c.desks) { d.meeting = null;"
+  ],
+  [
+   "queue names no meeting",
+   "src/floor.js",
+   "  for (const q of queue) q.meeting = inMeeting.get(key(q.channel, q.agent)) ?? null;",
+   "  for (const q of queue) q.meeting = null;"
+  ],
+  [
+   "asking never said",
+   "src/floor.js",
+   "    asking: present.filter((p) => desk(p.agent)?.permission).map((p) => p.agent),",
+   "    asking: [],"
+  ],
+  [
+   "to ignored: everyone hears",
+   "src/floor.js",
+   "      to = named;\n",
+   "\n"
+  ],
+  [
+   "an ended meeting takes messages",
+   "src/floor.js",
+   "    if (room.ended_at) return res.status(409).json({ error: 'This meeting has ended.', code: 'meeting_ended' });",
+   ""
+  ]
+ ]
+}
