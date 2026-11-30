@@ -604,6 +604,38 @@ and 36).
   service, its builds, or where we test is published until costmo gives
   the go (2026-11-28).
 
+## The mobile app (0.17.0, costmo 2026-11-29)
+
+A phone and tablet app (its own repo, orchestratinator-mobile-dev's) that
+remote-controls an operator's own boards through the service. The board
+stays on the computer; the phone carries no agents and no MCP. The plan
+is contract `mobile.plan`; this repo's half is contract **`board.mobile`**,
+the routes, fields and codes a phone relies on.
+- **A shipped phone cannot be told to upgrade, so `board.mobile` only
+  grows.** A field, route or code it lists is never renamed or removed in
+  place; new ones go beside. `MOBILE_API` in `src/floor.js` (served on
+  `/health` and `/api/floor` as `mobile_api`) moves only when a promise in
+  that contract changes meaning or goes, and a phone that reads a higher
+  number says "update the app". A board without it (0.16.3 and older) reads
+  as too old. So before changing anything in `/api/floor`'s desk shape,
+  `/api/floor/turns`, the stream's events, chat, permission, answer,
+  interrupt, open, folders, browse, desk, take or leave, read `board.mobile`.
+- **A phone is the board's own page opened remotely**: the service turns
+  its device Key into a relayed request signed as role owner (`via=page`),
+  so nothing on the board tells a phone from a page, and nothing needs to.
+- Built for it: `/api/floor/turns?before=` (paging back), `mobile_api`,
+  and the re-take fix (a desk taken, left before anyone spoke in it and
+  taken again resumed a conversation never written; `bind()` now goes
+  through `resumeId()`). The scratch board a phone is developed against is
+  **mobile-scratch-board** (real server and host, the suites' stand-in
+  Claude Code, a hop signing as the relayed owner).
+- **0.17.0 is a number, not a release** (his words: the public release is
+  likely 0.18.x, after semi-live 0.17.x rounds in which desktop and Docker
+  releases may carry mobile features hidden or inert). This repo's half is
+  additive and needs no switch; the desktop's Phones and tablets pane has
+  its own. Real devices are tested against development code through the
+  ngrok dev service, never held for production.
+
 ## Meeting rooms on a shared floor, /clear, and the visibility boxes (0.16.3)
 
 costmo, 2026-11-29, three shortcomings and three rulings by AskUserQuestion.
