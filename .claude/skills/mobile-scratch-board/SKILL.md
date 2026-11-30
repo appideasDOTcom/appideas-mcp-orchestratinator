@@ -1,6 +1,6 @@
 ---
 name: mobile-scratch-board
-description: Stand up a scratch board for the mobile app to be built against — this tree's real server and host on private ports (8961, hop 8962), the suites' stand-in Claude Code behind every desk, seeded with two buildings, two floors, a working desk, a permission and a question standing, and folders to add. Requests through the hop arrive as the relayed owner, exactly as a phone's do through the service. Use when orchestratinator-mobile-dev (or anyone checking contract board.mobile) needs a board to drive, and before claiming a board.mobile shape from reading code.
+description: Check contract board.mobile (check.sh, every route a phone relies on, 44 rows) and stand up a scratch board for the mobile app to be built against — this tree's real server and host on private ports (8961, hop 8962), the suites' stand-in Claude Code behind every desk, seeded with two buildings, two floors, a working desk, a permission and a question standing, and folders to add. Requests through the hop arrive as the relayed owner, exactly as a phone's do through the service. Use after any change to a route, field or code board.mobile lists, when orchestratinator-mobile-dev needs a board to drive, and before claiming a board.mobile shape from reading code.
 ---
 
 # A scratch board for the phone
@@ -31,3 +31,47 @@ seeded are in the header of `board.mjs`.
 The contract it serves is `board.mobile` on the appideas-mcp-orchestratinator
 channel. A route or field the contract lists is checked on this board before
 it is written there.
+
+## Checking the contract: `check.sh`
+
+`check.sh` resets the board to its seed and drives every route board.mobile
+lists through the hop: the fields a phone reads on `/api/floor`, prompts
+(choices, a form refused short and taken whole, a stale answer, a deny's
+reason reaching the agent), turns paged back and tailed, the stream, chat
+queued behind a working turn, stop, open, a screen-only route refused, and
+add/browse/take/leave including the 0.17.0 re-take fix. Exit 0 means every
+row is green. **Run it after any change to src/floor.js, src/web.js,
+src/relay.js or host/ that touches one of those routes**: a shipped phone
+cannot be told to upgrade, and the suites test the board's own page, which
+moves with the board. A field removed or renamed reads red here.
+
+Proven: with the re-take fix taken out of a copy, exactly its row is red
+(after the row was made to wait for a real conversation id: the first cut
+compared against the host's `host:…` placeholder and passed with the fix
+removed). Read any new row the same way, with a mutant in a copy
+(**mutate-in-a-copy**).
+
+Two limits, both deliberate:
+- **The stand-in resumes any id, even one never written.** A real Claude
+  Code exits ("No conversation found"). So a resume of a missing
+  conversation shows here as the same session id, not as an Error desk;
+  test:host holds the argv side.
+- **It checks the board's half only.** The service's codes (device Key,
+  `board_offline`, `subscription_required`) are service.tunnel's and are
+  proven on the dev service.
+
+## What a phone needs, measured in the round that built it
+
+- **Send no `Origin` header**, or exactly the board's origin: a different one
+  is `relay_cross_origin`.
+- **Prompts are keyed by board, channel, agent and request_id.** `cu-1` on
+  two desks at once is normal.
+- **A desk removed with leave stays in the payload.** Don't draw
+  `!live && !hosted?.live`.
+- **A typed answer on a form** chooses the `other: true` row's n *and* sends
+  `text`.
+- **Browse with no path lists the host's home folder**, not a root: start
+  from `roots[0]`.
+- **After a desktop app restart, a folder found by browsing must be browsed
+  again** before a take (`unknown_folder`). By design: the board binds only
+  paths its host has shown since the board started.

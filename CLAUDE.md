@@ -628,7 +628,8 @@ the routes, fields and codes a phone relies on.
   taken again resumed a conversation never written; `bind()` now goes
   through `resumeId()`). The scratch board a phone is developed against is
   **mobile-scratch-board** (real server and host, the suites' stand-in
-  Claude Code, a hop signing as the relayed owner).
+  Claude Code, a hop signing as the relayed owner), and its `check.sh`
+  drives every route the contract lists and fails on a promise broken.
 - **0.17.0 is a number, not a release** (his words: the public release is
   likely 0.18.x, after semi-live 0.17.x rounds in which desktop and Docker
   releases may carry mobile features hidden or inert). This repo's half is
@@ -4072,6 +4073,7 @@ operator's live floor.
   | `host/uploads.js` | `test:host`, and `test:floor`, which reads its header |
   | `host/install.sh`, `host/node.sh`, `host/run.sh` | `test:host` (its install rows, on stand-ins) |
   | `src/relay.js`, `src/files.js`, buildings in `src/db.js` / `src/web.js` | `test:service`, and **check-relayed.mjs** / **check-buildings.mjs** / **check-guest.mjs** for the page |
+  | a route, field or code contract `board.mobile` lists (`/api/floor`'s desk shape, turns, stream, chat, permission, answer, interrupt, open, folders, browse, desk, take, leave; in `src/floor.js`, `src/web.js`, `src/relay.js` or `host/`) | the suites above for the file, and **mobile-scratch-board**'s `check.sh` (a shipped phone cannot be told to upgrade) |
   | `scripts/set-version.mjs`, `scripts/check-lock.mjs` | `smoke` |
   | `Dockerfile`, `package.json`'s dependencies, `package-lock.json` | no suite: a real `docker build` in a scratch tag, `npm ls` inside it against the lock, and `node -v` against the gate's |
   | `scripts/release-gate.sh`, `scripts/coverage/` | themselves: a seeded red in a copy for the gate; for coverage, `report.mjs` over a known set of snapshots |
