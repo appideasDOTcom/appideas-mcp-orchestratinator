@@ -60,6 +60,18 @@
    "src/floor.js",
    "    if (room.ended_at) return res.status(409).json({ error: 'This meeting has ended.', code: 'meeting_ended' });",
    ""
+  ],
+  [
+   "not_on_floor names nobody",
+   "src/floor.js",
+   "code: 'not_on_floor', agents: away };",
+   "code: 'not_on_floor' };"
+  ],
+  [
+   "desk_taken carries no folder or computer",
+   "src/floor.js",
+   "        path: already.cwd, host: already.host_name ?? already.host_id,\n",
+   ""
   ]
  ]
 }

@@ -691,8 +691,20 @@ the routes, fields and codes a phone relies on.
     `inOtherMeeting`): the second meeting is a second session, which a
     room window makes before it names it. Only a relayed request with no
     `window` is checked; the page and the suites' fixtures are as they were.
-  - `check.sh` holds all of it (72 rows), with the mutants in
+  - `check.sh` holds all of it (73 rows), with the mutants in
     `mutants-mobile-meetings.contract.json` beside it.
+- **A code is the promise; the sentence is the board's own page's words**
+  (task 381, contract `board.mobile.errors`). The phone's design took
+  board, floor and desk off its screens (computers, teams, agents), and
+  the board's sentences still say "A meeting room is one floor's desks".
+  The board does not word them for a phone: nothing tells it a phone from
+  its own page opened remotely, and the page does draw floors and desks.
+  So a phone words each code it knows in its own nouns and shows the
+  board's sentence only for a code it has never heard of. What the board
+  owes for that: **a code whose sentence names something carries it as a
+  field** (`agents` on `in_meeting`, `not_in_meeting` and `not_on_floor`;
+  `path` and `host` on `desk_taken`; `question` on `unanswered`). A new
+  code a phone can meet goes into that contract with its fields.
 - **0.17.0 is a number, not a release** (his words: the public release is
   likely 0.18.x, after semi-live 0.17.x rounds in which desktop and Docker
   releases may carry mobile features hidden or inert). This repo's half is

@@ -5229,6 +5229,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       return res.status(409).json({
         error: `${channel}/${agent} already sits at ${already.cwd} on ${already.host_name ?? already.host_id}. Pick another name, or leave that desk first.`,
         code: 'desk_taken',
+        // What the sentence names, as data (contract board.mobile.errors).
+        path: already.cwd, host: already.host_name ?? already.host_id,
       });
     }
     // A desk of this name in this very folder that is one of the folder's
@@ -5627,7 +5629,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (names.some((a) => !a)) return { error: 'every agent must be named', code: 'bad_agents' };
     const here = new Set(store.listPersonas().filter((p) => p.channel === channel).map((p) => p.agent));
     const away = names.filter((a) => !here.has(a));
-    if (away.length) return { error: `${away.join(', ')} ${away.length === 1 ? 'has' : 'have'} no desk on ${channel}. A meeting room is one floor's desks.`, code: 'not_on_floor' };
+    // `agents`: who the sentence names, as data (contract board.mobile.errors:
+    // a phone words a code it knows in its own nouns, and needs the names).
+    if (away.length) return { error: `${away.join(', ')} ${away.length === 1 ? 'has' : 'have'} no desk on ${channel}. A meeting room is one floor's desks.`, code: 'not_on_floor', agents: away };
     return { names };
   };
   /**

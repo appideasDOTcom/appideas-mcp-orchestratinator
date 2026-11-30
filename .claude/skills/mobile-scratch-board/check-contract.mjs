@@ -166,7 +166,7 @@ ok((await floor()).meetings.find((m) => m.id === made)?.standing === true, 'and 
 r = await call('POST', '/api/floor/meeting/end', { id: made, window: 'a-desktop-window' });
 ok(r.status === 200 && r.ended === false && (await floor()).meetings.some((m) => m.id === made), 'a desktop window closing on it does not end it');
 r = await call('POST', '/api/floor/meeting/participants', { id: made, add: ['ops'] });
-ok(r.status === 400 && r.code === 'not_on_floor', "a desk from another floor is 400 not_on_floor");
+ok(r.status === 400 && r.code === 'not_on_floor' && JSON.stringify(r.agents) === '["ops"]', "a desk from another floor is 400 not_on_floor, naming it in agents (board.mobile.errors)", JSON.stringify(r));
 r = await call('POST', '/api/floor/meeting/end', { id: made, final: true });
 ok(r.status === 200 && r.ok && r.ended === true, 'End meeting is taken');
 const after = await floor();
@@ -187,6 +187,9 @@ r = await call('POST', '/api/floor/desk', { host_id: host.host_id, path, channel
 ok(r.status === 200 && r.mode === 'take', 'a take of a listed folder is accepted', JSON.stringify(r));
 const seated = await until(async () => { const t = (await call('GET', `/api/floor/take?host_id=${host.host_id}&channel=client-team&agent=portal`)).take; return t && t.state !== 'asked' ? t : null; }, 30000);
 ok(seated?.state === 'seated', 'and take reads seated', JSON.stringify(seated));
+const spare = host.folders.find((x) => x.name === 'mobile-app');
+r = await call('POST', '/api/floor/desk', { host_id: host.host_id, path: spare?.path, channel: 'docs-team', agent: 'ops' });
+ok(r.status === 409 && r.code === 'desk_taken' && /infra$/.test(r.path ?? '') && r.host === host.name, 'a name that already works in another folder is 409 desk_taken, with that folder and computer as fields (board.mobile.errors)', JSON.stringify(r));
 r = await call('POST', '/api/floor/desk', { host_id: host.host_id, path: '/etc', channel: 'x', agent: 'y' });
 ok(r.status === 409 && r.code === 'unknown_folder', 'a folder the host never showed is 409 unknown_folder');
 r = await call('POST', '/api/floor/desk', { host_id: host.host_id, path, channel: 'client team', agent: 'P!' });
