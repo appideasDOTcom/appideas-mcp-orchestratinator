@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS } from '../src/floor.js';
 import { addressed } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -4487,6 +4487,42 @@ try {
     eq(meetingSeat('a', { sdk_session_id: 'host:h:c:a', host_name: 'box', cwd: '/r/a' }, { session_id: 'real-1', since: 7 }, 99),
       { agent: 'a', session_id: 'real-1', host: 'box', window: 'a', since: 7 },
       'a placeholder is not a conversation anyone can reopen: the last real one is kept, and so is where the part started');
+    {
+      // A phone's meeting (board.mobile, "meetings"; task 376): what the
+      // board says about a meeting a phone cannot read off a room window.
+      const t0 = '2026-11-30T16:00:00Z';
+      const at = (s) => new Date(Date.parse(t0) + s * 1000).toISOString();
+      const sends = [
+        { id: 1, text: 'morning', to: ['bo', 'cy'], results: [{ agent: 'bo', ok: true }, { agent: 'cy', ok: true }], at: at(0) },
+        { id: 2, text: 'morning', to: ['bo'], results: [{ agent: 'bo', ok: true }], at: at(30) },
+        { id: 3, text: 'to cy', to: ['cy'], results: [{ agent: 'cy', ok: false, code: 'host_offline' }], at: at(40) },
+      ];
+      const rows = [
+        { id: 10, agent: 'bo', role: 'user', text: 'morning', created_at: at(1) },
+        { id: 11, agent: 'cy', role: 'user', text: 'morning ', created_at: at(1) },
+        { id: 12, agent: 'bo', role: 'assistant', text: 'morning', created_at: at(2) },
+        { id: 13, agent: 'bo', role: 'user', text: 'morning', created_at: at(31) },
+        { id: 14, agent: 'cy', role: 'user', text: 'to cy', created_at: at(41) },
+        { id: 15, agent: 'bo', role: 'user', text: 'typed at the desk', created_at: at(50) },
+        { id: 16, agent: 'cy', role: 'user', text: 'morning', created_at: at(400) },
+      ];
+      const fold = meetingFold(rows, sends);
+      eq(fold.map((r) => r.send ?? null), [1, 1, null, 2, null, null, null],
+        "a room message's copy on each desk it reached carries its id, once a desk and oldest first; a reply, a desk it did not reach, words typed at the desk, and the same words long after are not copies");
+      eq(meetingFold(rows, []).map((r) => r.send ?? null), rows.map(() => null), 'with no sends recorded nothing is a copy');
+      const deskAt = new Map([
+        ['web\u0000bo', { persona: 'Bo', permission: { request_id: 'cu-1' }, working: false, last_turn: { id: 9, role: 'assistant', text: 'before the room', at: at(-5) } }],
+        ['web\u0000cy', { persona: 'Cy', permission: null, working: true, last_turn: { id: 21, role: 'assistant', text: 'in the room', at: at(60) } }],
+      ]);
+      const key = (c, a) => `${c}\u0000${a}`;
+      const m = meetingSummary({ id: 4, channel: 'web', rev: 2, held: 1, held_op: null, started_at: '2026-11-30 16:00:00',
+        participants: [{ agent: 'bo', since: 9 }, { agent: 'cy', since: 20 }, { agent: 'dee', since: 0, absent: true }] }, deskAt, key);
+      eq([m.agents, m.asking, m.working, m.held, m.since], [['bo', 'cy'], ['bo'], ['cy'], true, '2026-11-30T16:00:00Z'],
+        "a meeting says its present desks, who of them is asking and who is working, that it is held, and when it started");
+      eq(m.members, [{ agent: 'bo', persona: 'Bo', absent: false }, { agent: 'cy', persona: 'Cy', absent: false }, { agent: 'dee', persona: 'dee', absent: true }],
+        'its members by name, an absent one with its id for a name and marked absent');
+      eq(m.preview?.agent === 'cy' && m.preview.id === 21, true, "its preview is the newest line said in it: a desk's line from before it joined is not the meeting's");
+    }
     eq(meetingSeat('a', null, null, 12), { agent: 'a', session_id: null, host: null, window: null, since: 12 },
       'a desk with no host is recorded with nothing to reopen');
 

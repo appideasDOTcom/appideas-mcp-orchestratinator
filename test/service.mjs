@@ -413,6 +413,12 @@ try {
       const r = await asGuest(path, { id: priv.room.id, ...body });
       eq([r.status, r.body?.code], [404, 'no_room'], `${path.split('/').pop()} of a room on a floor outside its card: no such room, to the guest`);
     }
+    // A phone's two routes (board.mobile, "meetings"; task 376): a room's
+    // message and its conversation are named by the room's number too.
+    eq([(await asGuest('/api/floor/meeting/send', { id: priv.room.id, text: 'hi' })).status, (await asGuest('/api/floor/meeting/send', { id: priv.room.id, text: 'hi' })).body?.code], [404, 'no_room'], 'send to a room on a floor outside its card: no such room, to the guest');
+    const gt = await json(await fetch(`${B}/api/floor/meeting/turns?id=${priv.room.id}`, { headers: hdr(guest()) }));
+    eq([gt.status, gt.body?.code], [404, 'no_room'], "a room's conversation on a floor outside its card: no such room, to the guest");
+    eq((await json(await fetch(`${B}/api/floor/meeting/turns?id=${mine.room.id}`, { headers: hdr(guest()) }))).status, 200, "a room's conversation on its own building's floor: read");
     eq((await json(await fetch(`${B}/api/floor/meetings`))).body.rows.find((x) => x.id === priv.room.id)?.ended_at ?? null, null, 'and the owner\'s room is untouched: still open, Dev still in it');
     eq((await asGuest('/api/floor/meeting/touch', { id: mine.room.id, window: 'g-win' })).body?.live, true, 'a room on its own building\'s floor: reached');
     const gf = await (await fetch(`${B}/api/floor`, { headers: hdr(guest()) })).json();

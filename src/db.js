@@ -479,6 +479,23 @@ export function openDb(path) {
     seen_at    TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (meeting_id, wid)
   )`);
+  // What was sent to a meeting room and to whom (board.mobile, "meetings";
+  // task 376). A room's message is one chat to each chosen desk, and each
+  // desk's conversation records only its own copy, so who it went to was
+  // known to the window that sent it and nobody else. Kept here, a phone,
+  // the desktop's window and the other side of a shared floor read one
+  // "you → Bo, Cy". `results` is each desk's answer from the chat checks.
+  // Pruned with its meeting. Not in BACKUP_TABLES, for meeting_rooms' reason.
+  db.exec(`CREATE TABLE IF NOT EXISTS meeting_sends (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    meeting_id INTEGER NOT NULL,
+    text       TEXT NOT NULL,
+    recipients TEXT NOT NULL,
+    results    TEXT NOT NULL,
+    from_name  TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_meeting_sends_meeting ON meeting_sends(meeting_id, id)`);
   // Where a second session's mail starts (QA, PR #57 finding 2). Its
   // `agents` row is made when its window connects, and was made at cursor 0:
   // every broadcast the floor ever carried read as unread for it (7 of 7
@@ -1105,6 +1122,12 @@ export function makeStore(db) {
       `SELECT COUNT(*) AS n FROM meeting_windows WHERE meeting_id = ? AND wid <> ? AND seen_at > datetime('now', ?)`
     ),
     pruneMeetingWindows: db.prepare(`DELETE FROM meeting_windows WHERE meeting_id NOT IN (SELECT id FROM meeting_rooms)`),
+    pruneMeetingSends: db.prepare(`DELETE FROM meeting_sends WHERE meeting_id NOT IN (SELECT id FROM meeting_rooms)`),
+    insertMeetingSend: db.prepare(`INSERT INTO meeting_sends (meeting_id, text, recipients, results, from_name) VALUES (?, ?, ?, ?, ?)`),
+    meetingSends: db.prepare(
+      `SELECT id, meeting_id, text, recipients, results, from_name, created_at FROM meeting_sends
+        WHERE meeting_id = ? AND created_at >= datetime(?) ORDER BY id`
+    ),
     openMeetings: db.prepare(
       `SELECT id, channel, participants, started_at, updated_at, ended_at, rev, (held_at IS NOT NULL) AS held, held_op FROM meeting_rooms
         WHERE ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL) ORDER BY id`
@@ -2562,6 +2585,7 @@ export function makeStore(db) {
       const id = n(q.insertMeeting.run(channel, JSON.stringify(participants)).lastInsertRowid);
       q.pruneMeetings.run(keep);
       q.pruneMeetingWindows.run();
+      q.pruneMeetingSends.run();
       return id;
     },
     meeting: (id) => meetingRow(q.getMeeting.get(id)),
@@ -2573,6 +2597,14 @@ export function makeStore(db) {
       q.dropMeetingWindows.run(id);
       return changed;
     },
+    /** A message sent to meeting `id`: the words, the desks it was for, and each desk's answer. Its id. */
+    addMeetingSend: (id, text, recipients, results, fromName = null) =>
+      n(q.insertMeetingSend.run(id, text, JSON.stringify(recipients), JSON.stringify(results), fromName ?? null).lastInsertRowid),
+    /** Meeting `id`'s sends from `fromIso` on (SQLite time or ISO), oldest first. */
+    meetingSends: (id, fromIso) => q.meetingSends.all(id, String(fromIso ?? '1970-01-01').replace('T', ' ').replace(/Z$/, '')).map((r) => {
+      const j = (v) => { try { const x = JSON.parse(v); return Array.isArray(x) ? x : []; } catch { return []; } };
+      return { ...r, recipients: j(r.recipients), results: j(r.results) };
+    }),
     /** A room window says it is open on meeting `id` (0.16.3): `wid` is its page's own id, `op` whose it is (null for the owner). */
     seeMeetingWindow: (id, wid, op = null) => q.seeMeetingWindow.run(id, wid, op).changes,
     /** A window closing that is not the last: it alone leaves. */

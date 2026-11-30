@@ -23,7 +23,10 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { realpathSync } from 'node:fs';
 
-const FIX = join(realpathSync(tmpdir()), 'orch-mobile-scratch');
+// board.mjs's own rule, so MOBILE_SCRATCH_DIR points both at a second board.
+const FIX = process.env.MOBILE_SCRATCH_DIR
+  ? join(realpathSync(dirname(process.env.MOBILE_SCRATCH_DIR)), process.env.MOBILE_SCRATCH_DIR.split('/').pop())
+  : join(realpathSync(tmpdir()), 'orch-mobile-scratch');
 const st = JSON.parse(readFileSync(join(FIX, 'state.json'), 'utf8'));
 const H = `http://127.0.0.1:${st.hop}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -57,6 +60,37 @@ ok(allDesks.every((d) => has(d.hosted, ['host', 'host_id', 'live', 'state', 'win
 ok(allDesks.every((d) => has(d.session, ['session_id', 'awaiting_kind', 'awaiting_message', 'awaiting_since'])), 'desk.session carries its listed fields');
 ok(f.queue.length === 2 && f.queue.every((q) => has(q, ['channel', 'agent', 'persona', 'kind', 'message', 'since', 'waiting_seconds', 'request_id'])), 'queue holds the two seeded prompts with their fields', JSON.stringify(f.queue.map((q) => q.agent)));
 
+console.log('\nmeetings (seeded: a held room of frontend, backend and designer on web-team)');
+ok(Array.isArray(health.capabilities) && health.capabilities.includes('meetings'), "/health lists the 'meetings' capability", JSON.stringify(health.capabilities));
+ok(Array.isArray(f.capabilities) && f.capabilities.includes('meetings'), "/api/floor lists the 'meetings' capability");
+const room = (f.meetings ?? []).find((m) => m.id === st.meeting);
+ok(room && has(room, ['id', 'channel', 'agents', 'held', 'members', 'asking', 'working', 'since', 'preview']), 'a meeting carries the fields board.mobile lists', JSON.stringify(room));
+ok(room?.held === true && room.channel === 'web-team' && room.members?.length === 3 && room.members.every((x) => has(x, ['agent', 'persona', 'absent'])), 'the seeded meeting is held, on its floor, with its three members named');
+ok(room?.asking?.includes('backend') && room.working?.includes('frontend'), 'it says who of them is asking and who is working', JSON.stringify({ asking: room?.asking, working: room?.working }));
+ok(['frontend', 'backend', 'designer'].every((a) => deskOf(f, 'web-team', a)?.meeting === st.meeting) && deskOf(f, 'docs-team', 'ops')?.meeting === null, 'each desk names the meeting it is in, or null');
+ok(f.queue.find((q) => q.agent === 'backend')?.meeting === st.meeting && f.queue.find((q) => q.agent === 'writer')?.meeting === null, 'a queue entry names the meeting its desk is in, or null');
+let r;
+let mt = await call('GET', `/api/floor/meeting/turns?id=${st.meeting}`);
+ok(has(mt, ['id', 'channel', 'count', 'rows', 'sends', 'partials']) && mt.rows.every((t) => has(t, ['id', 'agent', 'persona', 'role', 'text', 'created_at'])), "the meeting's turns name each row's desk");
+const hello = mt.sends?.find((x) => /Good morning/.test(x.text));
+ok(hello && has(hello, ['id', 'text', 'to', 'results', 'from', 'at']) && hello.to.length === 3 && hello.results.every((y) => y.ok), 'a room message to everyone is one send, to three desks, each reached', JSON.stringify(hello));
+ok(mt.rows.filter((t) => t.send === hello?.id).length === 3, "and its three desks' copies carry its send id", JSON.stringify(mt.rows.filter((t) => t.role === 'user').map((t) => [t.agent, t.send ?? null])));
+r = await call('POST', '/api/floor/meeting/send', { id: st.meeting, text: 'room check', to: ['designer'] });
+ok(r.status === 200 && r.ok && r.send?.to?.length === 1 && r.send.results?.[0]?.agent === 'designer' && r.send.results[0].ok, 'a room message narrowed to one desk is taken, and says it reached it', JSON.stringify(r));
+const copy = await until(async () => (await call('GET', `/api/floor/meeting/turns?id=${st.meeting}&since=${mt.rows.at(-1)?.id ?? 0}`)).rows?.find((t) => t.agent === 'designer' && t.role === 'user' && t.send === r.send?.id));
+ok(!!copy, "its copy on that desk carries the send's id, tailed with since=");
+const echo = await until(async () => (await call('GET', `/api/floor/meeting/turns?id=${st.meeting}&since=${copy?.id ?? 0}`)).rows?.find((t) => t.agent === 'designer' && /ECHO:room check/.test(t.text)));
+ok(!!echo, 'and the reply follows it in the meeting');
+mt = await call('GET', `/api/floor/meeting/turns?id=${st.meeting}&limit=2`);
+const back = await call('GET', `/api/floor/meeting/turns?id=${st.meeting}&limit=2&before=${mt.rows[0]?.id}`);
+ok(mt.rows.length === 2 && back.rows.length > 0 && back.rows.every((t) => t.id < mt.rows[0].id), "before= pages back through the meeting's turns");
+r = await call('POST', '/api/floor/meeting/send', { id: st.meeting, text: 'hi', to: ['ops'] });
+ok(r.status === 400 && r.code === 'not_in_meeting', 'a room message to a desk not in it is 400 not_in_meeting', JSON.stringify(r));
+r = await call('POST', '/api/floor/meeting/send', { id: st.meeting, text: '/model' });
+ok(r.status === 400 && r.code === 'picker', 'a bare /model to a room is 400 picker');
+r = await call('GET', '/api/floor/meeting/turns?id=9999');
+ok(r.status === 404 && r.code === 'no_room', 'a meeting that is not there is 404 no_room');
+
 console.log('\nprompts');
 const perm = deskOf(f, 'web-team', 'backend')?.permission;
 ok(has(perm, ['request_id', 'tool', 'summary', 'message', 'via', 'at', 'more', 'options', 'choices']), 'a permission carries its listed fields');
@@ -65,7 +99,7 @@ const form = deskOf(f, 'docs-team', 'writer')?.permission;
 ok(form?.tool === 'AskUserQuestion' && form.questions?.length === 2 && form.questions.every((q) => has(q, ['question', 'tab_title', 'kind', 'options'])), 'a form carries questions with their fields');
 ok(form?.questions?.[0]?.options?.some((o) => o.other === true), 'each question has its free-text row (other:true)');
 const otherN = form.questions[1].options.find((o) => o.other).n;
-let r = await call('POST', '/api/floor/answer', { channel: 'docs-team', agent: 'writer', request_id: form.request_id, answers: [{ choose: [2] }, {}] });
+r = await call('POST', '/api/floor/answer', { channel: 'docs-team', agent: 'writer', request_id: form.request_id, answers: [{ choose: [2] }, {}] });
 ok(r.status === 400 && r.code === 'unanswered' && r.question === 1, 'a form short an answer is 400 unanswered naming the question', JSON.stringify(r));
 r = await call('POST', '/api/floor/answer', { channel: 'docs-team', agent: 'writer', request_id: form.request_id, answers: [{ choose: [2] }, { choose: [otherN], text: 'Sunday' }] });
 ok(r.status === 200 && r.ok, 'a whole form with typed words on the other row is taken', JSON.stringify(r));
@@ -117,6 +151,25 @@ r = await call('POST', '/api/floor/claude', { channel: 'docs-team', agent: 'ops'
 ok(r.status === 409 && r.code === 'relay_local_only', 'a screen-only route is 409 relay_local_only');
 r = await call('POST', '/api/floor/chat', { channel: 'web-team', agent: 'ghost', text: 'x' });
 ok(r.status === 409 && r.code === 'not_hosted', 'a message to no desk is 409 not_hosted');
+
+console.log('\nmeetings: make, change, end');
+r = await call('POST', '/api/floor/meeting', { channel: 'web-team', agents: ['designer'], hold: true });
+ok(r.status === 409 && r.code === 'in_meeting' && r.agents?.includes('designer'), 'a desk already in a meeting is 409 in_meeting to a caller with no room window', JSON.stringify(r));
+r = await call('POST', '/api/floor/meeting/participants', { id: st.meeting, remove: ['designer'] });
+ok(r.status === 200 && r.ok, 'a desk is taken out of a meeting');
+ok(deskOf(await floor(), 'web-team', 'designer')?.meeting === null, 'and then names no meeting');
+r = await call('POST', '/api/floor/meeting', { channel: 'web-team', agents: ['designer'], hold: true });
+const made = r.room?.id;
+ok(r.status === 200 && r.ok && Number.isInteger(made), 'a held meeting is made from a floor and its desks', JSON.stringify(r));
+ok((await floor()).meetings.find((m) => m.id === made)?.held === true, 'and is listed held');
+r = await call('POST', '/api/floor/meeting/participants', { id: made, add: ['ops'] });
+ok(r.status === 400 && r.code === 'not_on_floor', "a desk from another floor is 400 not_on_floor");
+r = await call('POST', '/api/floor/meeting/end', { id: made, final: true });
+ok(r.status === 200 && r.ok && r.ended === true, 'End meeting is taken');
+const after = await floor();
+ok(!after.meetings.some((m) => m.id === made) && deskOf(after, 'web-team', 'designer')?.meeting === null, 'an ended meeting leaves the list, and its desks name none');
+r = await call('POST', '/api/floor/meeting/send', { id: made, text: 'hi' });
+ok(r.status === 409 && r.code === 'meeting_ended', 'a message to an ended meeting is 409 meeting_ended');
 
 console.log('\nadd and remove');
 const fo = await call('GET', '/api/floor/folders');

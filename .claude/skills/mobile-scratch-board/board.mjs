@@ -17,6 +17,10 @@
  * What is on it after `up`:
  *   building (default):  floor web-team    frontend (working, a 10-minute turn: stop it)
  *                                       backend  (asking: a Bash permission)
+ *                                       designer (idle)
+ *                        meeting room: frontend, backend and designer, held (made
+ *                                      as a phone makes one, hold: true), with one
+ *                                      room message to all three and one to backend
  *   building "Side":     floor docs-team   writer   (asking: a two-question form)
  *                                       ops      (idle)
  *   folders not yet desks, for Add:     mobile-app, data-pipeline, and a nested
@@ -93,7 +97,7 @@ function writeFixture() {
   // the mode is, so this only keeps the picture honest.
   writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'acceptEdits' } }, null, 2));
   const root = join(FIX, 'repos');
-  for (const name of ['web-app', 'api-server', 'docs-site', 'infra', 'mobile-app', 'data-pipeline', 'clients/acme-portal']) {
+  for (const name of ['web-app', 'api-server', 'design-system', 'docs-site', 'infra', 'mobile-app', 'data-pipeline', 'clients/acme-portal']) {
     mkdirSync(join(root, name, '.git'), { recursive: true });
     writeFileSync(join(root, name, '.git', 'HEAD'), 'ref: refs/heads/main\n');
   }
@@ -155,11 +159,24 @@ async function seed(st) {
   };
   await take('web-app', 'web-team', 'frontend', 'Fran');
   await take('api-server', 'web-team', 'backend', 'Ben');
+  await take('design-system', 'web-team', 'designer', 'Dee');
   await take('docs-site', 'docs-team', 'writer', 'Wren');
   await take('infra', 'docs-team', 'ops', 'Otto');
   if (sideId) await c.post('/api/admin/floor/building', { channel: 'docs-team', building: sideId });
   await say(st, 'web-team', 'frontend', 'hello from the scratch board');
   await say(st, 'docs-team', 'ops', 'hello from the scratch board');
+  // A meeting room, made as a phone makes one: no room window, held. After
+  // the hellos are turns, so the room's part of each desk starts after them.
+  await waitFor(async () => (await c.get('/api/floor/turns?channel=docs-team&agent=ops&limit=5')).rows.some((t) => /ECHO:hello/.test(t.text)), 15000, 'the hellos to be answered');
+  await sleep(1000);
+  // A meeting room, made as a phone makes one: no room window, held.
+  const m = await c.post('/api/floor/meeting', { channel: 'web-team', agents: ['frontend', 'backend', 'designer'], hold: true });
+  if (!m.ok) throw new Error(`meeting: ${m.status} ${m.error}`);
+  st.meeting = m.room.id;
+  writeFileSync(STATE, JSON.stringify(st, null, 2));
+  await sleep(1500);
+  const all = await c.post('/api/floor/meeting/send', { id: st.meeting, text: 'Good morning, team: what is everyone on?' });
+  if (!all.ok) throw new Error(`meeting send: ${all.status} ${all.error}`);
   await sleep(1500);
   await say(st, 'web-team', 'frontend', 'SLOW 600000');
   await raise(st);
@@ -178,7 +195,9 @@ async function say(st, channel, agent, text) {
 }
 
 async function raise(st) {
-  await say(st, 'web-team', 'backend', 'PERMIT Bash');
+  // Through the room when there is one, so the room's record has it too.
+  const r = st.meeting ? await client(st).post('/api/floor/meeting/send', { id: st.meeting, text: 'PERMIT Bash', to: ['backend'] }) : null;
+  if (!r?.ok) await say(st, 'web-team', 'backend', 'PERMIT Bash');
   await say(st, 'docs-team', 'writer', 'ASK');
 }
 
@@ -256,9 +275,10 @@ async function status(st = readState()) {
     for (const d of ch.desks) {
       const asking = d.permission ? ` — asking: ${d.permission.questions?.length ? 'a question form' : d.permission.summary ?? 'a prompt'}` : '';
       const where = f.buildings.find((b) => b.id === ch.building)?.name ?? f.buildings.find((b) => b.default)?.name;
-      console.log(`  [${where}] ${ch.channel}/${d.agent}  ${d.hosted?.state ?? (d.live ? 'live' : 'not drawn')}${asking}`);
+      console.log(`  [${where}] ${ch.channel}/${d.agent}  ${d.hosted?.state ?? (d.live ? 'live' : 'not drawn')}${asking}${d.meeting ? `  (in meeting ${d.meeting})` : ''}`);
     }
   }
+  for (const m of f.meetings ?? []) console.log(`  meeting ${m.id} on ${m.channel}: ${m.members.map((x) => x.persona).join(', ')}${m.held ? ' (held)' : ''}${m.asking.length ? ` — asking: ${m.asking.join(', ')}` : ''}`);
 }
 
 const st = readState();

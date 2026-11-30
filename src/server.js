@@ -14,7 +14,7 @@ import { buildCommit } from './build-info.js';
 import { createUpdates } from './updates.js';
 import { createUploads } from './uploads.js';
 import { createFiles } from './files.js';
-import { HOST_STALE_SECONDS, MOBILE_API } from './floor.js';
+import { HOST_STALE_SECONDS, MOBILE_API, MOBILE_CAPABILITIES } from './floor.js';
 
 // Pick up ./.env for bare `npm start` runs. Under Docker the values arrive
 // through compose's `environment:` block instead, so a missing file is normal.
@@ -288,6 +288,7 @@ app.get('/health', (_req, res) => {
     protocol: PROTOCOL,
     // What a phone compares before it reads anything else (board.mobile).
     mobile_api: MOBILE_API,
+    capabilities: MOBILE_CAPABILITIES,
     // What a page waiting out an update reads to know the new build is up.
     commit: COMMIT,
     sessions: Object.keys(transports).length,

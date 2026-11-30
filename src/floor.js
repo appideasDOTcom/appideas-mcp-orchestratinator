@@ -402,6 +402,14 @@ const STREAM_DESKS_MAX = 50;
  * board's and host's own and moves for reasons a phone never sees.
  */
 export const MOBILE_API = 1;
+/**
+ * What this board offers a phone beyond mobile_api 1, by name (board.mobile,
+ * "versioning"). Additive: a phone draws a feature only when its name is
+ * here, so a v1 phone reading a newer board, and a newer phone reading an
+ * older board, both keep working. `meetings`: the routes and fields of
+ * board.mobile's "meetings" (task 376).
+ */
+export const MOBILE_CAPABILITIES = ['meetings'];
 
 /**
  * Can anything be typed into this desk's window right now, and if not, why not?
@@ -1165,6 +1173,35 @@ export function meetingSeat(agent, h, prev, lastTurnId, base = null) {
     window: (h?.cwd ? baseName(h.cwd) : null) ?? prev?.window ?? null,
     since: Number.isInteger(prev?.since) ? prev.since : (Number(lastTurnId) || 0),
   };
+}
+
+/** How long before its copies a room message may have been recorded, and still be theirs. */
+const MEET_SEND_SLACK_MS = 120_000;
+
+/**
+ * A meeting's rows with each user turn that is a copy of a room message
+ * marked `send: <its id>` (board.mobile, "meetings"). A copy is a user turn
+ * on a desk the message went to (and reached), with the same words as typed
+ * (an attribution line already taken off by fromOf), written at most
+ * MEET_SEND_SLACK_MS after the message. Each message is matched once a desk,
+ * oldest first, so the same words sent twice mark two turns, not one. A user
+ * turn matching no message is a message typed at the desk, or sent before
+ * the board kept sends, and is left as it was.
+ */
+export function meetingFold(rows, sends) {
+  const used = new Set();
+  return rows.map((r) => {
+    if (r.role !== 'user' || typeof r.text !== 'string') return r;
+    const at = Date.parse(r.created_at);
+    const words = r.text.trim();
+    const hit = sends.find((x) => !used.has(`${x.id}:${r.agent}`)
+      && x.text.trim() === words
+      && (x.results ?? []).some((y) => y.agent === r.agent && y.ok)
+      && Number.isFinite(at) && at >= Date.parse(x.at) - 2_000 && at <= Date.parse(x.at) + MEET_SEND_SLACK_MS);
+    if (!hit) return r;
+    used.add(`${hit.id}:${r.agent}`);
+    return { ...r, send: hit.id };
+  });
 }
 
 /** One row of a host's session list, with only the fields the picker draws. */
@@ -3205,6 +3242,36 @@ export function guestFloors(store, relay, channels) {
   return new Set(channels.filter((c) => relay.buildings.includes(at.get(c))));
 }
 
+/**
+ * One open meeting as /api/floor lists it. `agents`, `rev`, `held` and
+ * `held_op` are what the page has read since 0.16.3; the rest is the phone's
+ * (board.mobile, "meetings"). `preview` is the newest turn of a present
+ * member after it joined (its `since`), so a line said at the desk before the
+ * meeting is not the meeting's.
+ */
+export function meetingSummary(r, deskAt, key = deskKey) {
+  const present = r.participants.filter((p) => !p.absent);
+  const desk = (a) => deskAt.get(key(r.channel, a)) ?? null;
+  let preview = null;
+  for (const p of present) {
+    const t = desk(p.agent)?.last_turn;
+    if (t && t.id > (Number(p.since) || 0) && (!preview || t.id > preview.id)) preview = { agent: p.agent, ...t };
+  }
+  return {
+    id: r.id,
+    channel: r.channel,
+    agents: present.map((p) => p.agent),
+    rev: r.rev ?? 0,
+    held: !!r.held,
+    held_op: r.held_op ?? null,
+    members: r.participants.map((p) => ({ agent: p.agent, persona: desk(p.agent)?.persona ?? p.agent, absent: !!p.absent })),
+    asking: present.filter((p) => desk(p.agent)?.permission).map((p) => p.agent),
+    working: present.filter((p) => desk(p.agent)?.working).map((p) => p.agent),
+    since: iso(r.started_at),
+    preview,
+  };
+}
+
 export function buildFloor(store, live = null, sessions = null) {
   const buildingOf = store.floorBuildings?.() ?? new Map();
   const nowMs = Date.now();
@@ -3696,6 +3763,22 @@ export function buildFloor(store, live = null, sessions = null) {
     hosts.push({ host_id: hostId, name: r.name ?? hostId, last_seen: null, live: false, folders_at: null, refused: r.why });
   }
 
+  // Which meeting each desk is in, by the board's record (board.mobile,
+  // "meetings"): a phone has no room window to say it, so the payload does.
+  // Present participants of an open meeting (live or held); an absent one is
+  // on the floor. One meeting a desk: a second meeting is a second session,
+  // a desk of its own.
+  const openRooms = store.openMeetings?.() ?? [];
+  const inMeeting = new Map();
+  for (const r of openRooms) {
+    for (const p of r.participants) if (!p.absent && !inMeeting.has(key(r.channel, p.agent))) inMeeting.set(key(r.channel, p.agent), r.id);
+  }
+  const deskAt = new Map();
+  for (const c of channels) {
+    for (const d of c.desks) { d.meeting = inMeeting.get(key(c.channel, d.agent)) ?? null; deskAt.set(key(c.channel, d.agent), d); }
+  }
+  for (const q of queue) q.meeting = inMeeting.get(key(q.channel, q.agent)) ?? null;
+
   return {
     now: new Date(nowMs).toISOString(),
     channels,
@@ -3718,9 +3801,10 @@ export function buildFloor(store, live = null, sessions = null) {
     // participants"), because the box was drawn from this browser's own
     // windows alone. So each floor boxes these too, and a room window
     // follows its own meeting's participants from here.
-    meetings: (store.openMeetings?.() ?? []).map((r) => ({
-      id: r.id, channel: r.channel, agents: r.participants.filter((p) => !p.absent).map((p) => p.agent), rev: r.rev ?? 0, held: !!r.held, held_op: r.held_op ?? null,
-    })),
+    // The rest of each entry is what a phone's list of meetings draws
+    // (board.mobile, "meetings"): who is in it by name, who of them is
+    // asking or working, when it started, and the newest line said in it.
+    meetings: openRooms.map((r) => meetingSummary(r, deskAt, key)),
     // The totals line describes the building, so it counts the floors in it —
     // archived channels are excluded here exactly as they are from the board's
     // own totals. A footer reading "5 floors" over a building with four is the
@@ -4447,7 +4531,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     sweep();
     // `owner`: the owner's name as the board last verified it (relay hello),
     // so the page names whose a desk is rather than "the board owner".
-    const out = { ...buildFloor(store, live, sessions), viewer: viewerOf(req), owner: store.ownerName?.() ?? null, mobile_api: MOBILE_API };
+    const out = { ...buildFloor(store, live, sessions), viewer: viewerOf(req), owner: store.ownerName?.() ?? null, mobile_api: MOBILE_API, capabilities: MOBILE_CAPABILITIES };
     // Whose each desk is, for this viewer (board.relay v6; desktop-dev's
     // walk: Pat's floor said "1 need you", with the red mark, for a question
     // only Chris can answer). `mine` is false on another operator's desk; its
@@ -4472,6 +4556,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     out.meetings_held = out.meetings_held.filter(heldMine).map(({ held_op, ...m }) => m);
     out.meetings = out.meetings.map(({ held_op, ...m }) => (m.held && !heldMine({ held_op })
       ? { ...m, held: false, held_other: true } : m));
+    // Asking is the viewer's to answer only on its own desks, as `queue` is.
+    for (const m of out.meetings) m.asking = m.asking.filter((a) => mineOf(m.channel, a));
     const guest = guestOf(req);
     if (guest) {
       // A guest sees its card's buildings and nothing else (board.relay v4).
@@ -4645,47 +4731,23 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     live.publish(key, { type: 'permission', request: live.pending.get(key) });
   };
 
+  /** A command the chat route answers in words rather than send: a bare /model, an effort that is not one. */
+  const commandRefusal = (cmd) => {
+    if (cmd?.name === 'model' && !cmd.args) return { error: 'Name the model — /model sonnet — or pick one with the model control. There is no picker here.', code: 'picker' };
+    if (cmd?.name === 'effort' && cmd.args && !EFFORT_LEVELS.includes(cmd.args.toLowerCase())) return { error: `Effort is one of ${EFFORT_LEVELS.join(', ')}.`, code: 'bad_effort' };
+    return null;
+  };
+
   /**
-   * Say something to a hosted desk. The message is a user turn in that session:
-   * recorded here, handed to the host, and answered in the same conversation.
-   * Refused, with the reason, when nothing is there to receive it — the floor
-   * would rather say "the host is offline" than swallow a message.
+   * One message to one desk, with every check /api/floor/chat makes: the
+   * route's body, so a meeting room's send (/api/floor/meeting/send) is the
+   * same message to each desk and refused for the same reasons. Returns
+   * {status, body}; nothing is answered here. `text` is trimmed, and
+   * within CHAT_MAX; `files` are resolved uploads.
    */
-  router.post('/api/floor/chat', auth.adminGuard, (req, res) => {
-    const channel = str(req.body?.channel);
-    const agent = str(req.body?.agent);
-    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
-    // Files attached in the box (issue #31): ids the upload route staged. A
-    // message may be files alone, as in every other chat client.
-    const ids = req.body?.files ?? null;
-    const hasFiles = Array.isArray(ids) && ids.length > 0;
-    if (!channel || !agent || (!text && !hasFiles)) return res.status(400).json({ error: 'channel, agent and text are required' });
-    if (text.length > CHAT_MAX) return res.status(400).json({ error: `text must be ${CHAT_MAX} characters or fewer` });
-    let files = [];
-    if (hasFiles) {
-      if (!uploads) return res.status(409).json({ error: 'This board takes no attachments.', code: 'no_uploads' });
-      // A command is typed into the window as a command, and the window reads
-      // the line it is on as one: there is nowhere to put a file.
-      if (commandOf(text)) return res.status(400).json({ error: 'A command cannot carry files. Send the files as a message of their own.', code: 'command_files' });
-      const r = uploads.resolve(ids);
-      if (r.error) return res.status(r.code === 'upload_gone' ? 410 : 400).json(r);
-      files = r.files;
-    }
-    // A slash command goes to the window as typed, and the host confirms it
-    // on the command's own receipt (FLOOR_COMMANDS). Two are checked here,
-    // because their failure would otherwise be a dialog left standing in
-    // somebody's window, or a wait for a line the window never writes: a bare
-    // /model opens a picker nobody is driving, and an effort level that is
-    // not one of the window's is answered here, in the floor's words.
-    const cmd = commandOf(text);
-    if (cmd?.name === 'model' && !cmd.args) {
-      return res.status(400).json({ error: 'Name the model — /model sonnet — or pick one with the model control. There is no picker here.', code: 'picker' });
-    }
-    if (cmd?.name === 'effort' && cmd.args && !EFFORT_LEVELS.includes(cmd.args.toLowerCase())) {
-      return res.status(400).json({ error: `Effort is one of ${EFFORT_LEVELS.join(', ')}.`, code: 'bad_effort' });
-    }
+  function chatTo(req, channel, agent, text, files = [], cmd = commandOf(text)) {
     const check = hostedOrWhyNot(channel, agent);
-    if (check.error) return res.status(409).json(check);
+    if (check.error) return { status: 409, body: check };
     // A desk whose own Claude Code is asking (a host's ask) takes the
     // message all the same: its host holds it behind the prompt and Claude
     // Code takes it once the prompt is answered (host/agent.js send, F17;
@@ -4696,7 +4758,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // the board's own words, not his.
     const pending = live.pending.get(deskKey(channel, agent));
     const asking = (pending?.host_ask ? null : askingWhy(pending)) ?? signedOutWhy(check.hosted);
-    if (asking) return res.status(409).json(asking);
+    if (asking) return { status: 409, body: asking };
 
     const h = check.hosted;
     // The files go as ids with their names: the host fetches each one, writes
@@ -4706,7 +4768,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // rather than sent a message missing what it was about.
     if (files.length) {
       if (!store.hostTakesUploads?.(h.host_id)) {
-        return res.status(409).json({ error: `${h.host_name ?? 'This desk’s host'} runs a build from before attachments. Update it to send files.`, code: 'host_no_uploads' });
+        return { status: 409, body: { error: `${h.host_name ?? 'This desk’s host'} runs a build from before attachments. Update it to send files.`, code: 'host_no_uploads' } };
       }
       uploads.grant(files.map((f) => f.id), h.host_id);
     }
@@ -4744,10 +4806,49 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // A command is the desk's own operator's to give: it is the agent's
     // settings and context, not a message to it.
     const said = attributed(req, channel, agent, text);
-    if (said.refused) return res.status(403).json(said.refused);
+    if (said.refused) return { status: 403, body: said.refused };
     store.enqueueHostWork(h.host_id, channel, agent, 'chat', files.length ? { text: said.text, files } : { text: said.text });
     live.wake(h.host_id);
-    res.json({ ok: true, host: h.host_name ?? h.host_id, ...(files.length ? { files: files.length } : {}) });
+    return { status: 200, body: { ok: true, host: h.host_name ?? h.host_id, ...(files.length ? { files: files.length } : {}) } };
+  }
+
+  /**
+   * Say something to a hosted desk. The message is a user turn in that session:
+   * recorded here, handed to the host, and answered in the same conversation.
+   * Refused, with the reason, when nothing is there to receive it — the floor
+   * would rather say "the host is offline" than swallow a message.
+   */
+  router.post('/api/floor/chat', auth.adminGuard, (req, res) => {
+    const channel = str(req.body?.channel);
+    const agent = str(req.body?.agent);
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    // Files attached in the box (issue #31): ids the upload route staged. A
+    // message may be files alone, as in every other chat client.
+    const ids = req.body?.files ?? null;
+    const hasFiles = Array.isArray(ids) && ids.length > 0;
+    if (!channel || !agent || (!text && !hasFiles)) return res.status(400).json({ error: 'channel, agent and text are required' });
+    if (text.length > CHAT_MAX) return res.status(400).json({ error: `text must be ${CHAT_MAX} characters or fewer` });
+    let files = [];
+    if (hasFiles) {
+      if (!uploads) return res.status(409).json({ error: 'This board takes no attachments.', code: 'no_uploads' });
+      // A command is typed into the window as a command, and the window reads
+      // the line it is on as one: there is nowhere to put a file.
+      if (commandOf(text)) return res.status(400).json({ error: 'A command cannot carry files. Send the files as a message of their own.', code: 'command_files' });
+      const r = uploads.resolve(ids);
+      if (r.error) return res.status(r.code === 'upload_gone' ? 410 : 400).json(r);
+      files = r.files;
+    }
+    // A slash command goes to the window as typed, and the host confirms it
+    // on the command's own receipt (FLOOR_COMMANDS). Two are checked here,
+    // because their failure would otherwise be a dialog left standing in
+    // somebody's window, or a wait for a line the window never writes: a bare
+    // /model opens a picker nobody is driving, and an effort level that is
+    // not one of the window's is answered here, in the floor's words.
+    const cmd = commandOf(text);
+    const bad = commandRefusal(cmd);
+    if (bad) return res.status(400).json(bad);
+    const r = chatTo(req, channel, agent, text, files, cmd);
+    res.status(r.status).json(r.body);
   });
 
   /**
@@ -5561,6 +5662,32 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   };
   const seeWindow = (req, id) => { const w = windowOf(req); if (w) store.seeMeetingWindow(id, w, requesterOp(req)); };
 
+  /**
+   * A desk already in another open meeting, asked for by a phone: refused,
+   * 409 in_meeting. A phone is a relayed request naming no room window: the
+   * board's own page names its window on every meeting call since 0.16.3,
+   * and a local caller with none (a page from before, the suites' fixtures)
+   * is left as it was. A second meeting is a
+   * second session of the agent, and the room window makes that session
+   * before it names it (sweepTwins, "One agent, several sessions"); a phone
+   * cannot, and naming the desk itself would put one conversation in two
+   * meetings, whose containment would then pick one of them. A room window's
+   * own request is not checked: it names a second session, or a desk whose
+   * other room it holds the lock of (Resume), and the board's record of the
+   * other room can lag that window by up to MEETING_LIVE_SECONDS.
+   */
+  const inOtherMeeting = (req, channel, names, exceptId = null) => {
+    if (windowOf(req) || !req.relay) return null;
+    const taken = new Map();
+    for (const r of store.openMeetings?.() ?? []) {
+      if (r.channel !== channel || r.id === exceptId) continue;
+      for (const p of r.participants) if (!p.absent) taken.set(p.agent, r.id);
+    }
+    const busy = names.filter((a) => taken.has(a));
+    if (!busy.length) return null;
+    return { error: `${busy.join(', ')} ${busy.length === 1 ? 'is' : 'are'} in another meeting (${[...new Set(busy.map((a) => taken.get(a)))].join(', ')}). Remove ${busy.length === 1 ? 'it' : 'them'} there first, or add ${busy.length === 1 ? 'it' : 'them'} from the desktop, which makes a second session.`, code: 'in_meeting', agents: busy };
+  };
+
   /** A new room: its floor and its first participants. */
   router.post('/api/floor/meeting', auth.adminGuard, (req, res) => {
     const channel = str(req.body?.channel);
@@ -5569,8 +5696,17 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // joins as a second session the window makes a moment later.
     const ok = req.body?.empty === true && Array.isArray(req.body?.agents) && !req.body.agents.length ? { names: [] } : seatedOn(channel, req.body?.agents);
     if (ok.error) return res.status(400).json(ok);
+    const busy = inOtherMeeting(req, channel, ok.names);
+    if (busy) return res.status(409).json(busy);
     const id = store.createMeeting(channel, seatsNow(channel, ok.names), MEETINGS_KEEP);
     seeWindow(req, id);
+    // `hold`: a caller with no room window (a phone) keeps the meeting open
+    // the way the desktop app's quit does (held_at): its desks stay in it,
+    // contained, until End meeting or a window that opens it and closes
+    // (board.mobile, "meetings"; costmo, 2026-11-20: a meeting does not
+    // disappear until it is ended). Without it a window-less meeting would
+    // stop containing its desks 150 s after it was made.
+    if (req.body?.hold === true) store.holdMeeting(id, requesterOp(req));
     // Each desk is told it is in a room now (roomNoticePlan).
     sweep(true);
     res.json({ ok: true, room: roomOut(store.meeting(id)) });
@@ -5610,6 +5746,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // An absent desk stays as the record had it unless this window says
       // otherwise: a delta is about the desks it names.
       if (!Array.isArray(absent)) absent = room.participants.filter((p) => p.absent && !out.has(p.agent)).map((p) => p.agent);
+    }
+    if (add?.length) {
+      const busy = inOtherMeeting(req, room.channel, add, room.id);
+      if (busy) return res.status(409).json(busy);
     }
     // An empty room is allowed here: the last desk removed leaves the window
     // open and the record saying nobody, until it is ended.
@@ -5717,6 +5857,89 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     let rows = store.recentMeetings(MEETINGS_KEEP);
     if (guest) { const keep = guestFloors(store, guest, [...new Set(rows.map((r) => r.channel))]); rows = rows.filter((r) => keep.has(r.channel)); }
     res.json({ keep: MEETINGS_KEEP, rows: rows.map((r) => roomOut(r, personas)) });
+  });
+
+  /**
+   * A message to a meeting room (board.mobile, "meetings"; task 376): one
+   * chat to each chosen desk, through chatTo, so each is refused for exactly
+   * the reasons its desk's own message would be, and the board records who
+   * it went to (meeting_sends). `to` is a list of the room's present desks,
+   * or absent for every one of them: the board does not read @names out of
+   * the text, the caller narrows. Desks whose Claude Code is running are
+   * sent first, the room window's own order (nudgePlan): each host types its
+   * work one item at a time. Answered 200 with each desk's result, whatever
+   * they were: a room message that reached two desks of three is sent.
+   */
+  router.post('/api/floor/meeting/send', auth.adminGuard, (req, res) => {
+    const room = roomOr404(req, res);
+    if (!room) return;
+    if (room.ended_at) return res.status(409).json({ error: 'This meeting has ended.', code: 'meeting_ended' });
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    if (!text) return res.status(400).json({ error: 'text is required' });
+    if (text.length > CHAT_MAX) return res.status(400).json({ error: `text must be ${CHAT_MAX} characters or fewer` });
+    const cmd = commandOf(text);
+    const bad = commandRefusal(cmd);
+    if (bad) return res.status(400).json(bad);
+    const present = room.participants.filter((p) => !p.absent).map((p) => p.agent);
+    let to = present;
+    if (req.body?.to != null) {
+      if (!Array.isArray(req.body.to) || !req.body.to.length) return res.status(400).json({ error: 'to must be a list of the meeting\'s desks, or left out for all of them', code: 'bad_to' });
+      const named = [...new Set(req.body.to.map(str).filter(Boolean))];
+      const out = named.filter((a) => !present.includes(a));
+      if (out.length) return res.status(400).json({ error: `${out.join(', ')} ${out.length === 1 ? 'is' : 'are'} not in this meeting.`, code: 'not_in_meeting', agents: out });
+      to = named;
+    }
+    if (!to.length) return res.status(409).json({ error: 'Nobody is in this meeting. Add a desk first.', code: 'meeting_empty' });
+    const running = (a) => (store.hostedDesk(room.channel, a)?.window_open ? 0 : 1);
+    const order = [...to].sort((a, b) => running(a) - running(b));
+    const results = order.map((agent) => {
+      const r = chatTo(req, room.channel, agent, text, [], cmd);
+      return r.status === 200 ? { agent, ok: true } : { agent, ok: false, code: r.body?.code ?? null, error: r.body?.error ?? 'not sent' };
+    });
+    const sid = store.addMeetingSend(room.id, text, order, results, req.relay?.name ?? null);
+    res.json({ ok: results.some((r) => r.ok), send: { id: sid, text, to: order, results, from: req.relay?.name ?? null, at: new Date().toISOString() } });
+  });
+
+  /**
+   * A meeting room's conversation (board.mobile, "meetings"): the turns of
+   * every desk in its record after the turn it joined after (`since` in the
+   * record), merged by id, with since/before/limit as /api/floor/turns. Each
+   * row names its desk. A user turn that is a room message's copy carries
+   * `send`, the id of that message in `sends`, so a caller draws one bubble
+   * for the copies (meetingFold). `partials` is each desk's reply being typed.
+   * A desk taken out of the meeting is no longer in its record, and its turns
+   * leave this list with it.
+   */
+  router.get('/api/floor/meeting/turns', (req, res) => {
+    const room = roomOr404(req, res);
+    if (!room) return;
+    const since = Math.max(0, Number(req.query.since) || 0);
+    const before = Number(req.query.before) > 0 ? Math.floor(Number(req.query.before)) : null;
+    const limit = Math.min(TURNS_MAX, Math.max(1, Number(req.query.limit) || TURNS_DEFAULT));
+    const personas = personasNow();
+    const rows = [];
+    for (const p of room.participants) {
+      const from = Math.max(since, Number(p.since) || 0);
+      for (const r of store.recentTurns(room.channel, p.agent, { since: from, before, limit })) {
+        rows.push(fromOf({ ...r, agent: p.agent, persona: personas.get(deskKey(room.channel, p.agent)) ?? p.agent, created_at: iso(r.created_at) }));
+      }
+    }
+    rows.sort((a, b) => a.id - b.id);
+    const page = rows.slice(-limit);
+    // The sends the page's rows can be copies of, and any newer still on
+    // their way: from MEET_SEND_SLACK_MS before the oldest row (a send is
+    // recorded a moment before its copies are turns), or from the meeting's
+    // start when there are no rows.
+    const fromIso = page.length ? new Date(Date.parse(page[0].created_at) - MEET_SEND_SLACK_MS).toISOString() : iso(room.started_at);
+    const sends = store.meetingSends(room.id, fromIso).map((x) => ({
+      id: x.id, text: x.text, to: x.recipients, results: x.results, from: x.from_name ?? null, at: iso(x.created_at),
+    }));
+    const partials = {};
+    for (const p of room.participants) {
+      const t = live.partial.get(deskKey(room.channel, p.agent));
+      if (t) partials[p.agent] = t;
+    }
+    res.json({ id: room.id, channel: room.channel, since, before, count: page.length, rows: meetingFold(page, sends), sends, partials });
   });
 
   /**
