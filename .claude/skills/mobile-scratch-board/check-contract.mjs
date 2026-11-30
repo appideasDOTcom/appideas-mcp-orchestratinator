@@ -62,6 +62,7 @@ ok(f.queue.length === 2 && f.queue.every((q) => has(q, ['channel', 'agent', 'per
 
 console.log('\nmeetings (seeded: a standing room of frontend, backend and designer on web-team)');
 ok(Array.isArray(health.capabilities) && health.capabilities.includes('meetings'), "/health lists the 'meetings' capability", JSON.stringify(health.capabilities));
+ok(health.capabilities?.includes('meeting_seconds') && f.capabilities?.includes('meeting_seconds'), "and 'meeting_seconds': second: true is taken here", JSON.stringify(health.capabilities));
 ok(Array.isArray(f.capabilities) && f.capabilities.includes('meetings'), "/api/floor lists the 'meetings' capability");
 const room = (f.meetings ?? []).find((m) => m.id === st.meeting);
 ok(room && has(room, ['id', 'channel', 'agents', 'held', 'standing', 'shown', 'members', 'asking', 'working', 'since', 'preview']), 'a meeting carries the fields board.mobile.meetings lists', JSON.stringify(room));
@@ -197,8 +198,15 @@ r = await call('POST', '/api/floor/meeting', { channel: 'web-team', agents: ['fr
 const third = r.room?.id;
 ok(r.status === 200 && JSON.stringify(r.second) === JSON.stringify([{ agent: 'frontend-2', of: 'frontend' }]), 'with second: true it is made, and the answer says which members are second sessions and whose', JSON.stringify(r.second ?? r));
 ok(JSON.stringify(r.room?.participants?.map((p) => [p.agent, p.base ?? null])) === JSON.stringify([['frontend-2', 'frontend'], ['designer', null]]), 'the second session joins in the named desk\'s place; a desk in no meeting joins as itself');
+// Said to the room at once, before its computer has it (task 387).
+const early = await call('POST', '/api/floor/meeting/send', { id: third, text: 'said while it started' });
+const eRes = early.send?.results?.find((x) => x.agent === 'frontend-2');
+ok(early.status === 200 && eRes?.ok === true, 'a room message sent while it is starting is taken for it, not refused', JSON.stringify(early.send?.results ?? early));
 const started = await until(async () => (await floor()).meetings.find((m) => m.id === third)?.members?.find((x) => x.agent === 'frontend-2')?.starting === false, 20000);
 ok(!!started, 'it reads starting until its computer has started it');
+const lateCopy = await until(async () => (await call('GET', `/api/floor/meeting/turns?id=${third}`)).rows?.find((t) => t.agent === 'frontend-2' && t.role === 'user' && t.send === early.send?.id), 20000);
+ok(!!lateCopy, 'and reaches it once it has started, as a copy of that same message, with nothing sent again');
+ok(!!await until(async () => (await call('GET', `/api/floor/meeting/turns?id=${third}`)).rows?.find((t) => t.agent === 'frontend-2' && /ECHO:said while it started/.test(t.text))), 'which it answers');
 r = await call('POST', '/api/floor/meeting/send', { id: third, text: 'second room check', to: ['frontend-2'] });
 ok(r.status === 200 && r.send?.results?.[0]?.ok === true, 'and then takes a room message', JSON.stringify(r.send?.results ?? r));
 ok(!!await until(async () => (await call('GET', `/api/floor/meeting/turns?id=${third}`)).rows?.find((t) => t.agent === 'frontend-2' && /ECHO:second room check/.test(t.text))), 'and answers in that meeting');

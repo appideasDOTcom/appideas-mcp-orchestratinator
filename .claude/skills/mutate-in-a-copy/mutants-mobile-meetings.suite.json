@@ -10,7 +10,7 @@
   "no time bound on a copy",
   "floor",
   "src/floor.js",
-  "&& at <= Date.parse(x.at) + MEET_SEND_SLACK_MS);",
+  "&& at <= Date.parse(took(x)?.sent_at ?? x.at) + MEET_SEND_SLACK_MS);",
   ");"
  ],
  [
@@ -24,7 +24,7 @@
   "a copy on a desk it did not reach",
   "floor",
   "src/floor.js",
-  "      && (x.results ?? []).some((y) => y.agent === r.agent && y.ok)\n",
+  "      && !!took(x)\n",
   "\n"
  ],
  [
@@ -103,5 +103,40 @@
   "src/floor.js",
   "    if (theirs.length) {\n      return { status: 403",
   "    if (false) {\n      return { status: 403"
+ ],
+ [
+  "a message to a starting second session is refused, not held",
+  "floor",
+  "src/floor.js",
+  "      if (starting(agent)) { waits.push(agent); return { agent, ok: true, held: 'starting' }; }\n",
+  ""
+ ],
+ [
+  "what was held is never sent",
+  "floor",
+  "src/floor.js",
+  "  function deliverHeld() {\n    for (const w of store.meetingHeld()) {",
+  "  function deliverHeld() {\n    for (const w of []) {"
+ ],
+ [
+  "what was held is sent at every look",
+  "floor",
+  "src/floor.js",
+  "      store.dropMeetingHeld(w.id);\n      if (!t) {",
+  "      if (!t) {"
+ ],
+ [
+  "a held message for a session that never started still reads on its way",
+  "floor",
+  "src/floor.js",
+  "        store.setMeetingSendResult(w.send_id, w.agent, { ok: false, code: 'second_not_started', error: text });\n",
+  ""
+ ],
+ [
+  "a held copy is matched from when it was typed",
+  "floor",
+  "src/floor.js",
+  "at <= Date.parse(took(x)?.sent_at ?? x.at) + MEET_SEND_SLACK_MS);",
+  "at <= Date.parse(x.at) + MEET_SEND_SLACK_MS);"
  ]
 ]

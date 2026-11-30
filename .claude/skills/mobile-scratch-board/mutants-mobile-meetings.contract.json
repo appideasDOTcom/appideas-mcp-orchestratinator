@@ -90,6 +90,18 @@
    "src/floor.js",
    "res.json({ ok: true, room: roomOut(store.meeting(id)), ...(made.length ? { second: made } : {}) });",
    "res.json({ ok: true, room: roomOut(store.meeting(id)) });"
+  ],
+  [
+   "the board does not say it takes second: true",
+   "src/floor.js",
+   "export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds'];",
+   "export const MOBILE_CAPABILITIES = ['meetings'];"
+  ],
+  [
+   "a message to a starting second session is refused, not held",
+   "src/floor.js",
+   "      if (starting(agent)) { waits.push(agent); return { agent, ok: true, held: 'starting' }; }\n",
+   ""
   ]
  ]
 }

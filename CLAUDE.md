@@ -713,13 +713,26 @@ the routes, fields and codes a phone relies on.
       `test:floor`'s rows when written).
     - **Only an agent's own operator asks for one** (`desk_not_yours`): it
       starts a Claude Code on that operator's computer.
+    - **A room message to a session that is still starting is held, not
+      refused** (task 387, the same day). The copy would have been
+      `not_hosted` and lost while the phone drew "on its way". The send
+      answers `ok: true, held: 'starting'` for that desk, the copy waits in
+      `meeting_held` with who sent it, and `deliverHeld` hands it to
+      `chatTo` once the session is seated, after the room's notice, so it
+      is told where it is first. Its send's result then carries `sent_at`,
+      which `meetingFold` counts the copy's window from. One that never
+      starts turns its held results into `second_not_started`.
+      `/meeting/turns` runs the sweep, because a phone looking at a room
+      polls little else.
+    - **`meeting_seconds` in `capabilities`** says a board takes
+      `second: true`, so a phone knows before it offers the tick box.
     Each member of `meetings[]` carries `of`, `n` and `starting`. Not
     measured: a session made this way on a real Claude Code (the scratch
     board's is the stand-in; the seat itself was measured on real windows
     in 0.12.9), and a desktop room window open on a meeting while a phone
     adds a second session to it (the window follows the record; no page
     row).
-  - `check.sh` holds all of it (91 rows), with the mutants in
+  - `check.sh` holds all of it (95 rows), with the mutants in
     `mutants-mobile-meetings.contract.json` beside it.
 - **A code is the promise; the sentence is the board's own page's words**
   (task 381, contract `board.mobile.errors`). The phone's design took

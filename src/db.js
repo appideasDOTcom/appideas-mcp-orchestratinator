@@ -529,6 +529,25 @@ export function openDb(path) {
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_meeting_notes_meeting ON meeting_notes(meeting_id, id)`);
+  // A room message held for a second session that is still starting (task
+  // 387): the board made that session for a phone's meeting, and a message
+  // to the room in the seconds before its computer has it would be refused
+  // (`not_hosted`) and lost, while the phone says "on its way". Held here,
+  // as its own host holds a message for a desk that is asking, and sent
+  // when the session is seated (deliverHeld in src/floor.js); one that
+  // never starts takes its held messages with it, said on the send. `sender`
+  // is who sent it (the relay's identity), for the attribution line. On
+  // disk, not in memory: the app starts a fresh board at every launch.
+  db.exec(`CREATE TABLE IF NOT EXISTS meeting_held (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    send_id    INTEGER NOT NULL,
+    meeting_id INTEGER NOT NULL,
+    channel    TEXT NOT NULL,
+    agent      TEXT NOT NULL,
+    text       TEXT NOT NULL,
+    sender     TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
   // Where a second session's mail starts (QA, PR #57 finding 2). Its
   // `agents` row is made when its window connects, and was made at cursor 0:
   // every broadcast the floor ever carried read as unread for it (7 of 7
@@ -1158,6 +1177,12 @@ export function makeStore(db) {
     pruneMeetingWindows: db.prepare(`DELETE FROM meeting_windows WHERE meeting_id NOT IN (SELECT id FROM meeting_rooms)`),
     pruneMeetingSends: db.prepare(`DELETE FROM meeting_sends WHERE meeting_id NOT IN (SELECT id FROM meeting_rooms)`),
     pruneMeetingNotes: db.prepare(`DELETE FROM meeting_notes WHERE meeting_id NOT IN (SELECT id FROM meeting_rooms)`),
+    pruneMeetingHeld: db.prepare(`DELETE FROM meeting_held WHERE meeting_id NOT IN (SELECT id FROM meeting_rooms)`),
+    insertMeetingHeld: db.prepare(`INSERT INTO meeting_held (send_id, meeting_id, channel, agent, text, sender) VALUES (?, ?, ?, ?, ?, ?)`),
+    meetingHeld: db.prepare(`SELECT id, send_id, meeting_id, channel, agent, text, sender, created_at FROM meeting_held ORDER BY id`),
+    deleteMeetingHeld: db.prepare(`DELETE FROM meeting_held WHERE id = ?`),
+    getMeetingSend: db.prepare(`SELECT id, results FROM meeting_sends WHERE id = ?`),
+    setMeetingSendResults: db.prepare(`UPDATE meeting_sends SET results = ? WHERE id = ?`),
     insertMeetingNote: db.prepare(`INSERT INTO meeting_notes (meeting_id, agent, base, code, text) VALUES (?, ?, ?, ?, ?)`),
     meetingNotes: db.prepare(`SELECT id, meeting_id, agent, base, code, text, created_at FROM meeting_notes WHERE meeting_id = ? ORDER BY id`),
     insertMeetingSend: db.prepare(`INSERT INTO meeting_sends (meeting_id, text, recipients, results, from_name) VALUES (?, ?, ?, ?, ?)`),
@@ -1214,7 +1239,7 @@ export function makeStore(db) {
     ),
     clearRoomTold: db.prepare(`DELETE FROM room_told WHERE channel = ? AND agent = ?`),
     // One agent, several sessions: the link from a second session to its agent.
-    twinOf: db.prepare(`SELECT channel, agent, base, n, for_meeting, created_at, start_cursor,
+    twinOf: db.prepare(`SELECT channel, agent, base, n, for_meeting, by_board, created_at, start_cursor,
                                CAST((julianday('now') - julianday(created_at)) * 86400 AS INTEGER) AS age_s
                           FROM desk_twins WHERE channel = ? AND agent = ?`),
     markTwinByBoard: db.prepare(`UPDATE desk_twins SET by_board = 1 WHERE channel = ? AND agent = ?`),
@@ -2629,6 +2654,7 @@ export function makeStore(db) {
       q.pruneMeetingWindows.run();
       q.pruneMeetingSends.run();
       q.pruneMeetingNotes.run();
+      q.pruneMeetingHeld.run();
       return id;
     },
     meeting: (id) => meetingRow(q.getMeeting.get(id)),
@@ -2639,6 +2665,20 @@ export function makeStore(db) {
       const changed = q.endMeeting.run(JSON.stringify(participants), final ? 1 : 0, id).changes;
       q.dropMeetingWindows.run(id);
       return changed;
+    },
+    /** A room message's copy for `agent`, held until its second session has started. `sender`: the request's relay identity, or null. */
+    holdMeetingSend: (sendId, meetingId, channel, agent, text, sender = null) =>
+      n(q.insertMeetingHeld.run(sendId, meetingId, channel, agent, text, sender ? JSON.stringify(sender) : null).lastInsertRowid),
+    meetingHeld: () => q.meetingHeld.all().map((r) => { let sender = null; try { sender = r.sender ? JSON.parse(r.sender) : null; } catch { /* nobody */ } return { ...r, sender }; }),
+    dropMeetingHeld: (id) => q.deleteMeetingHeld.run(id).changes,
+    /** One desk's result on a room message, replaced: what became of a held copy. */
+    setMeetingSendResult: (sendId, agent, result) => {
+      const row = q.getMeetingSend.get(sendId);
+      if (!row) return 0;
+      let results = [];
+      try { results = JSON.parse(row.results); } catch { /* none */ }
+      if (!Array.isArray(results)) results = [];
+      return q.setMeetingSendResults.run(JSON.stringify(results.map((r) => (r?.agent === agent ? { agent, ...result } : r))), sendId).changes;
     },
     /** Something the board says in meeting `id` about `agent` (a second session of `base`): a `code` and the words. */
     addMeetingNote: (id, agent, base, code, text) => n(q.insertMeetingNote.run(id, agent, base ?? null, code, text).lastInsertRowid),

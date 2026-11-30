@@ -4547,6 +4547,10 @@ try {
       eq(fold.map((r) => r.send ?? null), [1, 1, null, 2, null, null, null],
         "a room message's copy on each desk it reached carries its id, once a desk and oldest first; a reply, a desk it did not reach, words typed at the desk, and the same words long after are not copies");
       eq(meetingFold(rows, []).map((r) => r.send ?? null), rows.map(() => null), 'with no sends recorded nothing is a copy');
+      eq(meetingFold([{ id: 30, agent: 'bo', role: 'user', text: 'late', created_at: at(300) }], [{ id: 9, text: 'late', to: ['bo'], results: [{ agent: 'bo', ok: true, sent_at: at(290) }], at: at(0) }]).map((r) => r.send ?? null), [9],
+        'a copy held for a second session that was starting is matched from when it was sent on, not from when it was typed');
+      eq(meetingFold([{ id: 30, agent: 'bo', role: 'user', text: 'late', created_at: at(300) }], [{ id: 9, text: 'late', to: ['bo'], results: [{ agent: 'bo', ok: true }], at: at(0) }]).map((r) => r.send ?? null), [null],
+        'where one that was never held is not matched that long after');
       const deskAt = new Map([
         ['web\u0000bo', { persona: 'Bo', permission: { request_id: 'cu-1' }, working: false, last_turn: { id: 9, role: 'assistant', text: 'before the room', at: at(-5) } }],
         ['web\u0000cy', { persona: 'Cy', permission: null, working: true, last_turn: { id: 21, role: 'assistant', text: 'in the room', at: at(60) } }],
@@ -5567,6 +5571,10 @@ try {
       let mem = (await listed(mB.id))?.members?.[0];
       eq([mem?.agent, mem?.of, typeof mem?.n, mem?.starting], [two, 'quinn', 'number', true], 'the meeting lists it as a second session of that agent, starting');
       eq((await turnsOf(mB.id)).notes, [], 'and the meeting has nothing to say about it yet');
+      // Said to the room while it starts (task 387): held, not refused.
+      r = await op('/api/floor/meeting/send', { id: mB.id, text: 'said while you were starting' });
+      eq([r.status, r.body.ok, r.body.send?.results], [200, true, [{ agent: two, ok: true, held: 'starting' }]], 'a room message to a second session that is still starting is taken and held');
+      eq((await work()).filter((x) => x.kind === 'chat'), [], 'and nothing is handed to its host yet: there is no desk to type into');
       // The host refuses the seat: said on the desk it was made beside.
       await hev([{ type: 'error', channel: SA, agent: 'quinn', code: 'seat_refused', message: `no new desk on ${SA}: refused: /repo/quinn does not exist` }]);
       await sleep(2100);
@@ -5575,6 +5583,7 @@ try {
       const notes = (await turnsOf(mB.id)).notes;
       eq(notes.map((x) => [x.agent, x.of, x.code, x.text]), [[two, 'quinn', 'second_not_started', 'refused: /repo/quinn does not exist']], 'with a note in the meeting saying whose it was and why, in the host\'s words');
       eq(await desk(SA, two), null, 'and its name is given back');
+      eq((await turnsOf(mB.id)).sends.at(-1)?.results, [{ agent: two, ok: false, code: 'second_not_started', error: 'refused: /repo/quinn does not exist' }], 'and what was held for it reads not sent, with the same reason');
       // One its host never seats, and never says anything about.
       r = await op('/api/floor/meeting/participants', { id: mB.id, add: ['quinn'], second: true });
       const three = r.body.second?.[0]?.agent;
@@ -5592,7 +5601,19 @@ try {
       r = await op('/api/floor/meeting/participants', { id: mB.id, add: ['quinn'], second: true });
       const four = r.body.second?.[0]?.agent;
       await work();
+      r = await op('/api/floor/meeting/send', { id: mB.id, text: 'held until you are here' });
+      const heldSend = r.body.send?.id;
+      eq(r.body.send?.results, [{ agent: four, ok: true, held: 'starting' }], 'the fixture: a room message held for the one that will start');
       await seated(SA, four, 'sdk-second');
+      await sleep(2100);
+      await floor();
+      const typed = (await work()).filter((x) => x.kind === 'chat' && x.agent === four).map((x) => x.payload?.text);
+      eq(typed.filter((x) => x === 'held until you are here').length, 1, 'once it is seated, what was held is handed to its host, once', JSON.stringify(typed));
+      const after = (await turnsOf(mB.id)).sends.find((x) => x.id === heldSend)?.results?.[0];
+      eq([after?.agent, after?.ok, after?.held ?? null, typeof after?.sent_at], [four, true, null, 'string'], 'and its send reads sent, with when');
+      await sleep(2100);
+      await floor();
+      eq((await work()).filter((x) => x.kind === 'chat' && x.payload?.text === 'held until you are here'), [], 'and not handed over a second time at the next look');
       eq((await listed(mB.id))?.members?.[0]?.starting, false, 'a seated one is no longer starting');
       await hev([{ type: 'error', channel: SA, agent: 'quinn', code: 'seat_refused', message: `no new desk on ${SA}: refused: another one` }]);
       await sleep(2100);
