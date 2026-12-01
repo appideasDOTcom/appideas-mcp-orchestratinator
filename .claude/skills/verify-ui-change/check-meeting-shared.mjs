@@ -97,7 +97,7 @@ console.log('\na Remove in one window, an Add in the other');
 await oRoom.click('.m-part[data-for-agent="gwen"] [data-act="m-remove"]');
 const gFollowed = await soon(gRoom, `document.querySelectorAll('.m-part').length === 1 && !!document.querySelector('.m-part[data-for-agent="fay"]')`, 10000);
 ok(gFollowed, 'the owner takes Gwen out: the guest\'s window drops Gwen too', JSON.stringify(await parts(gRoom)));
-ok(/Gwen was taken out of the room in another meeting-room window/.test(await gRoom.evalJs(`document.querySelector('#p-turns').innerText`)), 'and says why, in its transcript');
+ok(/Gwen was taken out of the room from another window or a phone/.test(await gRoom.evalJs(`document.querySelector('#p-turns').innerText`)), 'and says why, in its transcript');
 ok(await soon(G, `(() => { const b = document.querySelector('svg.room[data-channel="beta"] .meetBox[data-meeting="${id1}"]'); return !!b; })()`) && JSON.stringify((await boxes(G))[id1]) === '["fay"]',
   'the guest\'s floor boxes Fay alone now', JSON.stringify(await boxes(G)));
 await until(gRoom, `[...document.querySelectorAll('.m-add option')].some((o) => o.value === 'gwen')`, 'the guest\'s Add offers Gwen');
@@ -108,7 +108,7 @@ await gRoom.evalJs(`(() => { window.__saves = []; const f = window.fetch; window
 await gRoom.evalJs(`(() => { const s = document.querySelector('.m-add'); s.value = 'gwen'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
 const oFollowed = await soon(oRoom, `!!document.querySelector('.m-part[data-for-agent="gwen"]')`, 10000);
 ok(oFollowed && JSON.stringify(await parts(oRoom)) === '["fay","gwen"]', 'the guest adds Gwen back: the owner\'s window has Gwen again', JSON.stringify(await parts(oRoom)));
-ok(/Gwen was added to the room in another meeting-room window/.test(await oRoom.evalJs(`document.querySelector('#p-turns').innerText`)), 'and says so');
+ok(/Gwen was added to the room from another window or a phone/.test(await oRoom.evalJs(`document.querySelector('#p-turns').innerText`)), 'and says so');
 const saves = JSON.parse(await gRoom.evalJs(`JSON.stringify(window.__saves)`));
 ok(saves.length >= 1 && saves.every((b) => !('agents' in b) && Array.isArray(b.add) && Array.isArray(b.remove) && typeof b.window === 'string') && saves.some((b) => b.add.includes('gwen')),
   'the guest\'s window saved its Add as its own change (add: gwen), named itself, and sent no whole list', JSON.stringify(saves));

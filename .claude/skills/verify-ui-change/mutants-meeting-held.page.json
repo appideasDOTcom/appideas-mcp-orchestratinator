@@ -52,5 +52,11 @@
   "src/ui/floor.js",
   "      const kept = !!inMeeting && !!ui.outs.get(outKey(channel, agent))?.kept;",
   "      const kept = false;"
+ ],
+ [
+  "a window that held its meeting goes on touching it",
+  "src/ui/floor.js",
+  "    if (!m?.id || m.phase !== 'live' || m.held) return Promise.resolve();",
+  "    if (!m?.id || m.phase !== 'live') return Promise.resolve();"
  ]
 ]

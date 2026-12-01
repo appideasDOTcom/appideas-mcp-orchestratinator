@@ -122,6 +122,31 @@ ok(!!await until(async () => !!(await meetingRow(B.id))?.ended_at), 'End meeting
 await waited(floor, `!(${boxOn(B.id)})`, 'and the box goes');
 ok((await openWindows()).length === 0, 'and no window was opened for it', JSON.stringify(await openWindows()));
 
+console.log('\na window that has held its meeting says nothing more');
+// desktop-dev's two-app walk of 0.16.3: a quit within a room's first two
+// seconds lost the hold, because the window lives a moment longer and its
+// own touch landed after the hold and cleared it. The board ignores such a
+// touch now (held_wid, test:floor); this is the page's half: it sends none.
+// The window is left open after its hold, as it is while the app quits, for
+// longer than the 30 s between a room's touches.
+const D = await meet(floor, ['dee', 'fay']);
+await D.m.evalJs(`(() => { window.__said = []; const f = window.fetch; window.fetch = (u, o) => { if (/meeting\\/touch/.test(String(u))) window.__said.push(Date.now()); return f(u, o); }; })(), 1`);
+ok(await D.m.evalJs('window.orchMeeting.hold().then(String)') === 'true', 'a room held with its window still open, as while the app quits');
+await sleep(33000);
+const said = await D.m.evalJs('window.__said.length');
+ok(said === 0, 'sends no touch in the 33 s after, where a room touches every 30 s', `${said} sent`);
+ok((await heldNow()).some((h) => h.id === D.id), 'and the board still holds it');
+await D.m.evalJs('window.close(), 1').catch(() => {});
+ok(!!await until(async () => !(await openWindows()).length), 'its window closed');
+ok((await heldNow()).some((h) => h.id === D.id) && (await meetingRow(D.id))?.ended_at === null, 'and the meeting is still held, not ended');
+// Past the moment a closed window's desks are held out for (REJOIN_MS) and
+// the poll after it, which is what boxes them again from the board's hold.
+await sleep(4500);
+await waited(floor, boxOn(D.id), 'its box stands on the floor');
+await floor.press(`svg.room .meetBox[data-meeting="${D.id}"] .meetEnd`);
+ok(!!await until(async () => !!(await meetingRow(D.id))?.ended_at), 'End on its box ends it');
+await waited(floor, `!(${boxOn(D.id)})`, 'and the box goes');
+
 console.log('\nin the desktop app, a floor that loads with a held meeting opens its room, once');
 const C = await meet(floor, ['bo', 'cy']);
 ok(await holdAndClose(C.m) === 'true', 'a room held as the app quits');

@@ -726,12 +726,24 @@ the routes, fields and codes a phone relies on.
       polls little else.
     - **`meeting_seconds` in `capabilities`** says a board takes
       `second: true`, so a phone knows before it offers the tick box.
+    - **A desktop room window open on the meeting follows all of it**
+      (**check-meeting-second.mjs**, on seed-sessions' host, with
+      `mutants-meeting-second.page.json`). The window takes a second
+      session a phone added in as a participant and does not write it out
+      of the record while it starts; one that never starts leaves the
+      window when the board takes it out. Two things its first run showed,
+      both fixed in `meetingFollowOut`: the window said a phone's change
+      was made "in another meeting-room window" (it says "from another
+      window or a phone" now, for an add and a remove alike), and a second
+      session that never started was "ops-2 was taken out", by an id
+      nobody had seen and with no reason. It reads the board's note and
+      says "A second session of Ops did not start, so it is not in this
+      room: …".
     Each member of `meetings[]` carries `of`, `n` and `starting`. Not
     measured: a session made this way on a real Claude Code (the scratch
     board's is the stand-in; the seat itself was measured on real windows
-    in 0.12.9), and a desktop room window open on a meeting while a phone
-    adds a second session to it (the window follows the record; no page
-    row).
+    in 0.12.9). Contract board.mobile.meetings v6 still lists the desktop
+    window as not measured; its next revision takes that line out.
   - `check.sh` holds all of it (95 rows), with the mutants in
     `mutants-mobile-meetings.contract.json` beside it.
 - **A code is the promise; the sentence is the board's own page's words**
@@ -2860,14 +2872,20 @@ with the window that opened it (the app's half, `outlivesOpener`):
   ending the record. A room already ended answers false, and its close ends
   it as any close does. Contract `orchestratinator.consumed`,
   `dashboard.meeting_hold`. A crash with no word lapses as before.
-  **Known in 0.16.3, fixed next round:** a quit within the room's first
-  2 s loses the hold. The window's own first touch (`setTimeout(meetingTouch,
-  2000)` in `startMeeting`) lands after `/hold`, clears `held_at` and puts
-  its window row back, so the relaunched app reads a live meeting open
-  elsewhere and opens nothing (desktop-dev's two-app walk, 2 of 2; a room
-  open 37 s held in 3 of 3). The fix (`held_wid`: the holding window's later
-  touches and saves change nothing) was ruled for the next round and is
-  held as a patch.
+  **A quit within a room's first 2 s lost the hold in 0.16.3, and does not
+  since 2026-11-30.** The window lives a moment longer while the app
+  quits, and its own first touch (`setTimeout(meetingTouch, 2000)` in
+  `startMeeting`) landed after `/hold`, cleared `held_at` and put its
+  window row back, so the relaunched app read a live meeting open
+  elsewhere and opened nothing (desktop-dev's two-app walk, 2 of 2; a room
+  open 37 s held in 3 of 3). The board keeps which window held it
+  (`held_wid`), and that window's later touches and saves change nothing
+  (`heldHere`); a new window, the relaunch's, has a new id and clears the
+  hold as before. The page sends none either (`m.held` in `meetingTouch`
+  and `meetingSave`). Rows in `test:floor` and check-meeting-held ("a
+  window that has held its meeting says nothing more", which leaves the
+  window open 33 s after its hold). Not walked since in the two real apps:
+  desktop-dev's quick-quit rerun is that proof.
 - **A held meeting is a live one** wherever "live" is read
   (`liveMeetings`, `meetingsOn`, `allMeetings`): it contains its desks'
   broadcasts, its second sessions are not swept, its desks are still told
@@ -3878,7 +3896,15 @@ round, and 0.16.0's from its fourth bullet):
 - **A red that reproduces alone under extreme load needs a control at the
   parent commit**, not a verdict: test:floor's silent-room row was red twice
   at load 545 on a tree that did not touch it, the parent was green at 285,
-  and the tree was green alone at 49.
+  and the tree was green alone at 49. **It was a leftover in the
+  fixture, found 2026-11-30 by reading what the row got** (`["quinn-3",
+  "quinn-7"]`, three times that day at loads of 60 to 140): `quinn-7`, a
+  session made for a meeting, seated and in no room, which the sweep asks
+  its host to close every 30 s for as long as the fixture's host never
+  says it closed. The ask landed in whichever row's `closes()` the clock
+  put it in. The fixture lets it go now. So a row that reads a list
+  exactly, in a suite that leaves things on the floor, is read for what
+  else could be in the list before it is called load.
 - **A rig in Claude Code's defaults hides a fault that only an operator's
   own settings show** (0.15.1, 2026-11-23). 0.15.0 passed 3259 ✓, 19 of 19
   pages and a first-session walk, then flooded costmo's desks with

@@ -138,5 +138,33 @@
   "src/floor.js",
   "at <= Date.parse(took(x)?.sent_at ?? x.at) + MEET_SEND_SLACK_MS);",
   "at <= Date.parse(x.at) + MEET_SEND_SLACK_MS);"
+ ],
+ [
+  "a touch from the holding window clears the hold",
+  "floor",
+  "src/floor.js",
+  "    if (heldHere(req, room)) return res.json({ ok: true, live: true, held: true, room: roomOut(room) });\n",
+  ""
+ ],
+ [
+  "a save from the holding window puts its window back",
+  "floor",
+  "src/floor.js",
+  "if (!room.ended_at && !heldHere(req, room)) seeWindow(req, room.id);",
+  "if (!room.ended_at) seeWindow(req, room.id);"
+ ],
+ [
+  "the hold does not record its window",
+  "floor",
+  "src/floor.js",
+  "store.holdMeeting(room.id, requesterOp(req), w)",
+  "store.holdMeeting(room.id, requesterOp(req))"
+ ],
+ [
+  "an owner's hold keeps the guest's as whose it is",
+  "service",
+  "src/db.js",
+  "held_at = datetime('now'), held_op = ?, held_wid = ?",
+  "held_at = datetime('now'), held_op = COALESCE(?, held_op), held_wid = ?"
  ]
 ]

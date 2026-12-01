@@ -2,7 +2,7 @@
 # The page checks owed at a release, one at a time, in a copy of the tree
 # outside the repo, with a verdict line each and one at the end.
 #
-#   .claude/skills/verify-ui-change/run-release-pages.sh                # all eighteen
+#   .claude/skills/verify-ui-change/run-release-pages.sh                # all twenty-seven
 #   .claude/skills/verify-ui-change/run-release-pages.sh card-move hide # some of them
 #
 # Written after PR #57 (2026-11-17), whose release run did this by hand:
@@ -38,7 +38,11 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 # buildings and relayed, the twentieth and twenty-first, from the service
 # round (2026-11-24): buildings on the page, and the page through a relay;
 # guest, the twenty-second, M2 (2026-11-25): a guest in an owner's building.
-ALL="backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest"
+# meeting, meeting-box, meeting-shared, meeting-phone and meeting-second,
+# the twenty-third to twenty-seventh (2026-11-30; QA's ask on PR #70, and task 377): meeting
+# rooms are what the phone cannot launch without, and three of their four
+# page checks were run only by hand.
+ALL="backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second"
 LIST="${*:-$ALL}"
 COPY="$("$REPO/.claude/skills/mutate-in-a-copy/copy-repo.sh" "${TMPDIR:-/tmp}/orch-release-pages")" || exit 2
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/release-pages-out.XXXXXX")"

@@ -438,6 +438,15 @@ try {
     eq((await asGuest('/api/floor/meeting/hold', { id: mine.room.id, window: 'g-win' })).body?.held, true, 'and its app quits with the room open: held, by the guest');
     eq(await rowOf(hdr(guest())), [true, false, true, false], 'now the guest\'s floor reads it as its own hold');
     eq(await rowOf({}), [false, true, false, false], 'and the owner\'s as the other side\'s');
+    // And back again (QA, PR #70 comment 7259813448: with the hold written
+    // as COALESCE(?, held_op), the owner's hold, whose op is null, kept the
+    // guest's, and no row saw it: every row before this held as the owner
+    // first).
+    const asOwner = (path, body) => fetch(`${B}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(json);
+    eq((await asOwner('/api/floor/meeting/touch', { id: mine.room.id, window: 'o-win2' })).body?.live, true, 'the owner opens it by a click');
+    eq((await asOwner('/api/floor/meeting/hold', { id: mine.room.id, window: 'o-win2' })).body?.held, true, 'and its app quits with the room open: held, by the owner, after the guest');
+    eq(await rowOf({}), [true, false, true, false], 'the owner\'s floor reads it as its own hold again');
+    eq(await rowOf(hdr(guest())), [false, true, false, false], 'and the guest\'s as the other side\'s');
     for (const r of [priv, mine]) await fetch(`${B}/api/floor/meeting/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: r.room.id, final: true }) });
   }
 

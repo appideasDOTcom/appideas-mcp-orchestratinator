@@ -7131,6 +7131,34 @@
    * it. A payload is used only while nothing of this window's is in flight,
    * and only when it is newer than what this window last read.
    */
+  /**
+   * A desk the record no longer has, taken out here with why. "From another
+   * window or a phone": a phone changes a meeting's people too (task 385),
+   * and "in another meeting-room window" was said of it (seen in
+   * check-meeting-second's first run). And a second session the board made
+   * for a phone that never started is taken out by the board, with its
+   * reason kept as a note on the meeting (`notes` on /meeting/turns): the
+   * window says that reason, where it used to say only that "ops-2 was
+   * taken out", by an id nobody had seen. Asked once a desk (`m.leaving`):
+   * the answer is a request away, and the record is followed at every poll.
+   */
+  function meetingFollowOut(agent) {
+    const m = ui.meeting;
+    if (!m) return;
+    m.leaving = m.leaving ?? new Set();
+    if (m.leaving.has(agent)) return;
+    m.leaving.add(agent);
+    const plain = () => `${meetPersona(agent)} was taken out of the room from another window or a phone.`;
+    fetch(`./api/floor/meeting/turns?id=${encodeURIComponent(m.id)}&limit=1`).then((x) => x.json())
+      .then((got) => {
+        const n = (got?.notes ?? []).filter((x) => x.agent === agent && x.code === 'second_not_started').pop();
+        return n ? `A second session of ${meetPersona(n.of ?? agent)} did not start, so it is not in this room: ${n.text}` : plain();
+      })
+      .catch(plain)
+      .then((words) => { if (ui.meeting === m && m.parts.some((p) => p.agent === agent)) meetingRemove(agent, words, { follow: true }); })
+      .finally(() => m.leaving.delete(agent));
+  }
+
   function meetingFollowRecord(agents, rev, own = false) {
     const m = ui.meeting;
     if (!m || m.phase !== 'live') return;
@@ -7142,7 +7170,7 @@
     for (const p of [...m.parts]) {
       if (want.has(p.agent)) { p.inRecord = true; continue; }
       if (own || !p.inRecord || p.arriving || p.reopen) continue;
-      meetingRemove(p.agent, `${meetPersona(p.agent)} was taken out of the room in another meeting-room window.`, { follow: true });
+      meetingFollowOut(p.agent);
     }
     // A desk this window could not take (out in a window of its own here)
     // is said once, and tried again only once the record has let it go.
@@ -7153,7 +7181,7 @@
       m.joining.add(a);
       meetingJoin(a, { quiet: true })
         .then((ok) => {
-          if (ok) { const p = m.parts.find((x) => x.agent === a); if (p) p.inRecord = true; meetingNote(`${meetPersona(a)} was added to the room in another meeting-room window.`); openMeetingStream(); }
+          if (ok) { const p = m.parts.find((x) => x.agent === a); if (p) p.inRecord = true; meetingNote(`${meetPersona(a)} was added to the room from another window or a phone.`); openMeetingStream(); }
           else m.declined.add(a);
           render();
         })

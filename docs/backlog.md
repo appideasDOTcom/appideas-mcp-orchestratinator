@@ -4,6 +4,20 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## Left from 0.16.3's review (PR #70)
+
+- **A revoked guest's holds are not released.** A meeting a guest's app
+  held as it quit (`held_op` = that guest) stays held after the guest's
+  access is revoked or the floor unshared (`POST /api/relay/access` drops
+  the guest's desks, not its holds). Seen by QA reading the code (PR #70
+  comment 7259813448), not on a board. What it leaves: the owner's floor
+  reads the meeting as held on the other side (`held_other`), boxed, and a
+  click or End meeting clears it, so nothing is stuck. The fix would clear
+  `held_op` in the access route. Not built: no report of it.
+- **Info 2: no page row for a guest desk out in its own popout when the
+  owner opens the meeting's window** (the `others` gate on `/open`).
+  check-meeting-shared would carry it.
+
 ## Left from 0.16.2's review (PR #67), next round
 
 QA's review of PR #67 (comment 4728731331 and the re-review 4728899120),

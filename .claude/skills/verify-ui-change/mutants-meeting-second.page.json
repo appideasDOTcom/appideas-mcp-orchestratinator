@@ -1,0 +1,14 @@
+[
+ [
+  "the window calls a phone another meeting-room window",
+  "src/ui/floor.js",
+  "was added to the room from another window or a phone.`); openMeetingStream();",
+  "was added to the room in another meeting-room window.`); openMeetingStream();"
+ ],
+ [
+  "the window does not say why a second session is gone",
+  "src/ui/floor.js",
+  "        return n ? `A second session of ${meetPersona(n.of ?? agent)} did not start, so it is not in this room: ${n.text}` : plain();",
+  "        return plain();"
+ ]
+]
