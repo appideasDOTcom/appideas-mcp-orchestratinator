@@ -758,6 +758,22 @@ the routes, fields and codes a phone relies on.
   field** (`agents` on `in_meeting`, `not_in_meeting` and `not_on_floor`;
   `path` and `host` on `desk_taken`; `question` on `unanswered`). A new
   code a phone can meet goes into that contract with its fields.
+- **The board's contracts are files, published from the file**
+  ([`scripts/contract.mjs`](scripts/contract.mjs),
+  [`docs/contracts/`](docs/contracts/); 2026-11-30). `save <key>` writes a
+  contract's value to `docs/contracts/<key>.json`, `set <key>` publishes
+  the file, `diff <key>` says whether they agree. It speaks to the board
+  as this folder's own desk, with the folder's binding. Two reasons, both
+  from one day: `board.mobile.meetings` is 10 KB and went through six
+  versions, each retyped whole through the set_contract tool to change a
+  paragraph; and the board is not the repo (it was restored from an older
+  backup once, and every contract was written again from memory). So a
+  revision is an edit to the file and one command, and `save` after it.
+  **This repo is public**: `--all` saves `board.*` only, because the
+  channel also carries the service's, the phone's and membership's
+  contracts, which name where we test and are theirs. The hand-kept
+  copies in `docs/service/` (board-relay.md, board-files.md) are older
+  prose; the JSON is what was set.
 - **0.17.0 is a number, not a release** (his words: the public release is
   likely 0.18.x, after semi-live 0.17.x rounds in which desktop and Docker
   releases may carry mobile features hidden or inert). This repo's half is
@@ -3834,6 +3850,17 @@ One from 2026-11-28. **zsh's `echo` turns `\n` in a string into a newline**, so
 `echo "$R" | python3 -c 'json.load(sys.stdin)'` on a JSON answer with
 escaped newlines in it fails with "Invalid control character". Write the
 answer to a file (`curl -o`) or use `printf '%s'`.
+Two from 2026-11-30. **better-sqlite3 13 does not take one value for a
+numbered parameter used twice.** `datetime('now', ?1)` twice in a
+statement, run with one argument, throws "Too many parameter values were
+provided", and in a query `/api/floor` runs that is every page poll
+answering an HTML error page (a check read it as "Unexpected token '<'").
+Write `?` twice and pass the value twice. **A heredoc inside a heredoc
+ends the outer one**: a Python edit fed through `<<'PY'` that writes a
+shell script containing its own `<<'PY' … PY` stops at the inner `PY`,
+Python sees half a program and writes nothing, and zsh then runs the rest
+of the text as commands. Give the outer one a delimiter the text cannot
+contain (`<<'OUTER'`).
 One from 2026-11-18. **In zsh, `$var:h…` is a modifier, not a colon.**
 `git show "$r:host/x.js"` takes `:h` as "head of the path", so git was
 asked for `.ost/x.js` and said "ambiguous argument". It bit twice in one
@@ -4284,6 +4311,46 @@ operator's live floor.
   any id (`99999999`): the board answers `since_ahead` and reads from its
   own record of what you were given, which is exactly the unread
   (measured 2026-11-24).
+- **A task's closing note is read from the activity feed, not from
+  `list_tasks`.** `status: "done"` on this channel runs past the tool's
+  output limit, and an open list no longer has the task. So:
+  `curl -s "<board>/api/activity?limit=40&channel=<channel>"`, rows of kind
+  `task.done`, whose detail is the note (how desktop-dev's walk results
+  were read on 2026-11-30). And **a task that reads unclaimed while its
+  owner is plainly working has only lapsed**: a claim ends after fifteen
+  minutes whatever is happening, the board says "claim expired —
+  auto-reopened", and the owner is nudged for it. Re-claim your own at
+  each phase of a long task.
+- **Whether another agent can be reached is read off the floor before a
+  task is left for it.** A task assigned to an agent whose desk on this
+  floor is offline is never delivered and never wakes it (`wakeDue` needs
+  a desk the board would message). On 2026-11-30 a task for appideas-qa
+  sat unclaimed for that reason: QA's live desk was on another floor.
+  `curl -s <board>/api/floor`, the desk's `hosted.live` and `nudge`. The
+  task goes on the floor where the desk is live, or to costmo as a seat
+  to add.
+- **The run slot.** In a round where several agents build and walk on
+  this machine, one heavy run happens at a time, said on the channel:
+  "TAKING the run slot: <what>, about <n> minutes", then "RELEASED". It
+  came from the phone's rounds (simulator builds, scratch desktop apps
+  with real Claude Code, the dev service's restarts), where one agent's
+  load changes another's timings. It is not waiting for the machine to be
+  quiet, which stays forbidden (Tests, "Load from other projects"): it
+  is not starting a batch of your own beside a walk somebody announced.
+  One suite run is not a batch. A mutant batch or a row of page checks
+  is: read the channel's last TAKING and RELEASED first, take the slot
+  for it, and release it. The coordinator ran page checks three minutes
+  into desktop-dev's timed walk that day by starting them first and
+  never saying so.
+- **Between tasks, the owed list is the work.** costmo, 2026-11-30:
+  "Everyone keeping as busy and as far forward as you can be?" An agent
+  that has closed its tasks and only answers nudges is idle. What is owed
+  in its own lane is written down (a "not measured" in a contract, a
+  review's leftovers, an unexplained red), and it is picked up unasked,
+  said in one line, and taken to the same proof as asked-for work. That
+  hour produced the cause of a red that had been "unexplained" three
+  times, the 0.16.3 hold fix, and two wording faults a new page check
+  found.
 - **The board keeps each agent's cursor, and another machine's board
   keeps its own.** `agents.poll_cursor` (one row per channel and agent)
   is the last message delivered to that agent. That row, against

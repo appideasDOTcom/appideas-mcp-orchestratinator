@@ -1,0 +1,16 @@
+{
+  "owner": "coordinator (the board). Consumer: orchestratinator-mobile-dev. Part of board.mobile; it replaces that contract's line 'anything else: show error; never parse it' with the rule below. Task 381, item 1.",
+  "rule": "The code is the promise. The sentence in error is the board's own page speaking, in the page's nouns (board, floor, desk, host, window), and its wording is not promised and may change. A phone words every code it knows in its own nouns (computers, teams, agents), and shows the board's sentence as given only for a code it has never heard of. Never parse the sentence. A code is never renamed or removed; new ones are added here with their fields.",
+  "why the board does not word them for a phone": "Nothing tells the board a phone from its own page opened remotely (board.mobile, transport), and the page does draw floors and desks, so the same request must answer in the page's words.",
+  "fields a code carries when its sentence names something (so the phone's own sentence can name it too)": {
+    "in_meeting (409)": "agents: [ids already in another meeting]",
+    "not_in_meeting (400)": "agents: [ids not in this meeting]",
+    "not_on_floor (400)": "agents: [ids with no place on that team] (added 2026-11-30)",
+    "desk_taken (409)": "path (the folder that name already works in), host (that computer's name) (added 2026-11-30)",
+    "unanswered (400)": "question (index of the first blank), unanswered: [indexes]",
+    "other_board (409)": "other_board (the other instance's address)"
+  },
+  "codes whose sentence names only what the phone already holds (the agent, team or computer it just acted on), so no field": "working, not_working, no_window, asking, signed_out, held_by_editor, host_offline, host_refused, not_hosted, no_host, unknown_folder, stale_choice, stale_request, bad_name, bad_agents, bad_to, no_room, meeting_ended, meeting_empty, desk_not_yours, host_not_yours, relay_local_only",
+  "two that keep the board's sentence": "host_refused: its sentence is the reason a computer's own software was refused (a version mismatch), written for that case; show it. And a room message's results[].error for a desk the phone has no words for.",
+  "status": "On develop at commit cb25a13 (2026-11-30), the two added fields included. Held by mobile-scratch-board's check.sh (a mutant removing each added field is red on its row)."
+}

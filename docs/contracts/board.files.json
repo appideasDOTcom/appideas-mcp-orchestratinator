@@ -1,0 +1,33 @@
+{
+  "owner": "coordinator",
+  "version": "v1 (2026-11-25, M3, costmo's decision 21), contract before code",
+  "copies": "Authoritative here; mirrored in appideas-mcp-orchestratinator/docs/service/board-files.md once built.",
+  "what": "An agent hands a file to another agent by name, on the same floor, whichever computer either runs on. The file travels the way an operator's attachment does: staged on the board, fetched by the receiver's host, written under its uploads folder, and named to the receiving agent as a path in a message.",
+  "the tool": {
+    "name": "send_file",
+    "args": {
+      "to": "the receiving agent's name on the caller's floor (required)",
+      "path": "the file on the SENDER's computer: absolute, or relative to the sender's folder (required)",
+      "note": "optional words, ≤2000 chars, sent with the file"
+    },
+    "answer (on success)": "{sent:true, to, name, size, transfer}. The file is on the board and queued for the receiver; it reaches them as their next message.",
+    "waits": "up to 60 s for the sender's host to read and stage the file; a host that has not finished by then answers {sent:false, code:'host_slow'} (nothing reaches the receiver)."
+  },
+  "flow": [
+    "1 The board checks: the caller is a desk a host runs, and that host says it can (registration `files: true`); `to` is an agent on the same floor with a desk a host runs; neither is refused to the other by the guest scope (same floor, so a guest's buildings already cover it).",
+    "2 The board queues work for the SENDER's host: kind 'send_file' {transfer, path, cwd}.",
+    "3 The sender's host resolves the path against the desk's folder, requires a regular readable file of at most 100 MB, and streams it: POST /api/host/file?host_id=&transfer=&name= (body: the bytes; the same staging and caps as an operator's upload). A file it cannot send: POST /api/host/file/fail {host_id, transfer, message} with the words (missing, a directory, too large, unreadable).",
+    "4 The board stages it, grants it to the receiver's host, and queues a chat for the receiver, attributed as any message from another desk: 'From <sender agent> (<sender's operator> when not the receiver's): a file, <name> (<size>).' + note, with the file attached. The receiver's host fetches it and names its path, exactly as an operator attachment."
+  ],
+  "refusals (the tool answers {sent:false, code, error} in words)": {
+    "no_host": "the sender is not a desk a host runs (it has nothing to read the file with)",
+    "host_no_files": "the sender's host runs a build from before send_file",
+    "no_recipient": "no agent of that name on this floor",
+    "recipient_offline": "the receiver's desk has no live host to fetch it",
+    "host_slow": "the sender's host did not answer in 60 s",
+    "file": "the sender's host could not send it (its words: not found, a directory, larger than 100 MB, unreadable)"
+  },
+  "security": "The sender's host reads only for a send_file its own desk's agent asked for (the work names the transfer the board made for that caller), and only regular files the host user can read: what the agent could already read and paste. Nothing is read for anyone else, and no other operator can ask a host to read a file (board.relay v5: work for a host is its own operator's).",
+  "limits": "100 MB a file (as attachments), one file a call. The staged copy lives the board's hour; the receiver's copy lives as attachments do (cleanupPeriodDays).",
+  "not in v1": "a file to another floor; several files at once; a folder."
+}

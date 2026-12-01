@@ -1,16 +1,10 @@
 {
- "how": "Each [name, file, old, new] applied alone in a copy outside the tree (mutate-in-a-copy: copy-repo.sh, mutate.py), then `MOBILE_SCRATCH_DIR=$TMPDIR/orch-mobile-mut sh .claude/skills/mobile-scratch-board/check.sh --port 8981` run in the copy; a red row names the promise. The first entry is the unmutated control. Run 2026-11-30 at load 190-240: control 70 green.",
+ "how": "Run with .claude/skills/mobile-scratch-board/run-contract-mutants.sh (no arguments: this file). Each mutant is applied alone in a copy outside the tree and check.sh is run against the copy's own scratch board; the control runs first. Last whole run of the list's parts: 2026-11-30, every mutant red on a row naming its promise, controls green.",
  "mutants": [
-  [
-   "control (no mutation)",
-   "src/floor.js",
-   "export const MOBILE_API = 1;",
-   "export const MOBILE_API = 1;"
-  ],
   [
    "no capability",
    "src/floor.js",
-   "export const MOBILE_CAPABILITIES = ['meetings'];",
+   "export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds'];",
    "export const MOBILE_CAPABILITIES = [];"
   ],
   [
@@ -22,7 +16,7 @@
   [
    "hold ignored on create",
    "src/floor.js",
-   "    if (req.body?.hold === true) store.holdMeeting(id, requesterOp(req));",
+   "    if (req.body?.hold === true) { store.holdMeeting(id, requesterOp(req)); store.standMeeting(id); }",
    ""
   ],
   [

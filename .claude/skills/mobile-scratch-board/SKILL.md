@@ -70,6 +70,42 @@ makes another from the hop, sends to it, ends its meeting and waits for
 the session to leave the team, which takes up to a minute: the board
 leaves any new session alone for its first 30 s.
 
+## Adding something a phone will rely on
+
+The order the meeting routes were built in (tasks 376 to 387), which is
+the order that caught things:
+
+1. **Say it in the contract first, in words**, before a route exists: the
+   designer draws from the model, and the phone's developer fakes the
+   shapes meanwhile. The contracts are files: `docs/contracts/<key>.json`,
+   published with `node scripts/contract.mjs set <key>` and read back with
+   `save` (the file is what was set, byte for byte). Never retype one
+   through the set_contract tool, and never write commit state into one
+   without `git status --short` and `git log -1` in the same turn: the
+   tree is committed whenever costmo chooses, and a status line was wrong
+   three times in one day.
+2. **Only add.** A new field, route, code or capability name goes beside
+   what is there (`MOBILE_CAPABILITIES`; `mobile_api` moves only when a
+   promise changes meaning). Before a phone is built to a version, a
+   promise may still be changed, and the contract's `changes` says so.
+3. **Seed it** in `board.mjs`, so the first look a developer takes already
+   has the thing standing, and write its id into `state.json`.
+4. **A row per promise in `check-contract.mjs`**, read through the hop. A
+   refusal's row reads its `code` and the fields its sentence names
+   (contract board.mobile.errors: a phone words a code itself, so what the
+   sentence names must also be data).
+5. **A mutant per row**, in the kept list, run with
+   `run-contract-mutants.sh` (the control first; `--check` says which no
+   longer apply). A row whose mutant survives is reading something else.
+6. **The board's own suites for the file** (the table in CLAUDE.md,
+   Conventions), and a page check when the desktop sees the same thing
+   from the other side: the phone made three things a desktop window had
+   never met (a meeting with no window, a meeting that outlives a window's
+   close, a participant it did not add), and each needed a page change.
+7. **Say what was not measured**, in the contract and the task note. The
+   stand-in is not Claude Code; the real walk is the phone developer's, on
+   a scratch desktop app the desktop developer stands up.
+
 `MOBILE_SCRATCH_DIR=<dir>` and `--port` give a second board beside the
 first (board.mjs and check-contract.mjs read the same variable), which is
 how a check runs while mobile-dev's board stays up.

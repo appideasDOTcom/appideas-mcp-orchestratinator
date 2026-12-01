@@ -531,3 +531,28 @@ Two survivors were real gaps and have rows now: lifecycle `completed` and
 `cancelled` arrive *after* the result (measured on 2.1.330) and were read as
 a turn starting, leaving a desk "working" for good (the stand-ins send both
 now), and an effort saved with no model known was said as saved.
+
+## Three readings from 2026-11-30 (the phone's meeting routes)
+
+- **A mutant caught by a crash is not caught.** `a copy on a desk it did
+  not reach` read "1 failing" in 15 s, where the suite takes two minutes:
+  the mutation made a later line throw, the suite's catch printed one ✗ and
+  stopped. Run a suspicious one again with `--logs <dir>` and read which row
+  went red. The fix was in the code (a `?.`), after which the mutant was red
+  on the row that names it. A run far shorter than its suite's control is
+  the sign. (The service suite really is two seconds: there the control's
+  time is the comparison, not a guess.)
+- **A kept list goes stale the day its lines are edited.** Four saved
+  mutants stopped applying within hours of being written, because later
+  edits touched the same lines. `validate-mutants.mjs <list>` after any
+  change to a file a list names, and before quoting a list as proof. The
+  contract check's list has its own:
+  `mobile-scratch-board/run-contract-mutants.sh --check`.
+- **Two batches at once need two copies.** `run-mutants.mjs` and
+  `run-page-mutants.mjs` both default to `$TMPDIR/orch-mutate-copy`, and a
+  second run refreshes the copy under the first. Give one of them
+  `--dest <dir>` (and its own `FLOOR_TEST_PORT` and the like).
+
+A check that is not an `npm run test:*` suite has its own runner in this
+shape: `mobile-scratch-board/run-contract-mutants.sh` runs `check.sh`
+against the copy's own scratch board, one mutant at a time.
