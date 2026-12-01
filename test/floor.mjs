@@ -1868,7 +1868,19 @@ try {
   eq(await asked(), ['claude-opus-5-5', 'sonnet', 'medium', 'high'], 'and both stand as asked for');
   await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'not_delivered', message: 'the window did not record the message' }]);
   eq(await asked(), ['claude-opus-5-5', 'sonnet', 'medium', 'high'], 'an error that names no command leaves them standing: it may be about anything');
-  eq([((await turns('changer')).rows ?? []).at(-1)?.code, (await sessOf('changer'))?.awaiting_code], ['not_delivered', 'not_delivered'], 'a host error carries the host\'s own code, on the turn and the desk (task 414)');
+  {
+    // An error about one request is said and leaves no state on the desk
+    // (PASSING_ERRORS; costmo, 2026-12-01).
+    const last = ((await turns('changer')).rows ?? []).at(-1);
+    const fq = await floor();
+    eq([last?.role, last?.code, last?.passing, (await sessOf('changer'))?.awaiting_kind ?? null, fq.queue.some((q) => q.agent === 'changer')], ['error', 'not_delivered', true, null, false],
+      'a message that was not delivered is an error turn with its code, marked passing, and the desk is in no error state');
+  }
+  await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'held_elsewhere', message: 'another app on this computer holds the conversation' }]);
+  {
+    const last = ((await turns('changer')).rows ?? []).at(-1);
+    eq([last?.code, last?.passing ?? null, (await sessOf('changer'))?.awaiting_code], ['held_elsewhere', null, 'held_elsewhere'], 'an error about the desk carries the host\'s own code, on the turn and the desk, and stands (task 414)');
+  }
   await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'Not A Code!', message: 'a host error with something that is not a code' }]);
   eq([((await turns('changer')).rows ?? []).at(-1)?.code, (await sessOf('changer'))?.awaiting_code], [null, null], 'and a code that is not a name is not passed on, nor is the last error\'s kept');
   eq((await sessOf('changer'))?.awaiting_kind, 'error', 'the fixture: the error stands on the desk');
@@ -1885,7 +1897,7 @@ try {
     for (const how of ['SIGTERM', 'code 143']) await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'agent_exited', message: `the desk's Claude Code ended (${how}). The next message starts it again.` }]);
     eq(((await turns('changer')).rows ?? []).at(-1)?.id, line?.id, 'and one that was ended on purpose (SIGTERM, 143) says nothing at all');
     assert(line?.id > before, 'the fixture: the quiet line is new');
-    await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'not_delivered', message: 'the window did not record the message' }]);
+    await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'agent_missing', message: 'the desk\'s Claude Code could not be started on this machine' }]);
     eq((await sessOf('changer'))?.awaiting_kind, 'error', 'an error a message does not fix still stands');
   }
   await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);

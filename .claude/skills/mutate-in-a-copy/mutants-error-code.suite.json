@@ -1,10 +1,107 @@
 [
-  ["task 414: a host error's code is not kept on the desk", "floor", "src/floor.js", "again ? 'permission_request' : 'error', clip(said, 500), why);", "again ? 'permission_request' : 'error', clip(said, 500));"],
-  ["task 414: a host error's turn carries no code", "floor", "src/floor.js", "turn('error', said, null, null, why);\n      // By desk", "turn('error', said);\n      // By desk"],
-  ["task 414: any host code is passed on, name or not", "floor", "src/floor.js", "/^[a-z][a-z0-9_]{0,39}$/.test(str(ev.code) ?? '') ? str(ev.code) : null", "str(ev.code) ?? null"],
-  ["task 414: Claude Code's own error carries no code on the desk", "floor", "src/floor.js", "store.setAwaiting(sessionId, 'error', clip(said, 500), why);", "store.setAwaiting(sessionId, 'error', clip(said, 500));"],
-  ["task 414: signed out is api_error like any other", "floor", "src/floor.js", "(said === SIGNED_OUT_WORDS ? 'signed_out' : 'api_error')", "('api_error')"],
-  ["task 414: the queue entry carries no code", "floor", "src/floor.js", "code: s?.awaiting_kind === 'error' ? s.awaiting_code ?? null : null,\n            since,", "code: null,\n            since,"],
-  ["task 414: a turn starting leaves the error standing", "floor", "src/floor.js", "if (s === 'working') store.clearDeskError(channel, agent);", ""],
-  ["task 414: a turn ending clears the error too", "floor", "src/floor.js", "if (s === 'working') store.clearDeskError(channel, agent);", "store.clearDeskError(channel, agent);"]
+  [
+    "task 414: a host error's code is not kept on the desk",
+    "floor",
+    "src/floor.js",
+    "again ? 'permission_request' : 'error', clip(said, 500), why);",
+    "again ? 'permission_request' : 'error', clip(said, 500));"
+  ],
+  [
+    "task 414: a host error's turn carries no code",
+    "floor",
+    "src/floor.js",
+    "turn('error', said, null, null, why);\n      // By desk",
+    "turn('error', said);\n      // By desk"
+  ],
+  [
+    "task 414: any host code is passed on, name or not",
+    "floor",
+    "src/floor.js",
+    "/^[a-z][a-z0-9_]{0,39}$/.test(str(ev.code) ?? '') ? str(ev.code) : null",
+    "str(ev.code) ?? null"
+  ],
+  [
+    "task 414: Claude Code's own error carries no code on the desk",
+    "floor",
+    "src/floor.js",
+    "store.setAwaiting(sessionId, 'error', clip(said, 500), why);",
+    "store.setAwaiting(sessionId, 'error', clip(said, 500));"
+  ],
+  [
+    "task 414: signed out is api_error like any other",
+    "floor",
+    "src/floor.js",
+    "(said === SIGNED_OUT_WORDS ? 'signed_out' : 'api_error')",
+    "('api_error')"
+  ],
+  [
+    "task 414: the queue entry carries no code",
+    "floor",
+    "src/floor.js",
+    "code: s?.awaiting_kind === 'error' ? s.awaiting_code ?? null : null,\n            since,",
+    "code: null,\n            since,"
+  ],
+  [
+    "task 414: a turn starting leaves the error standing",
+    "floor",
+    "src/floor.js",
+    "if (s === 'working') store.clearDeskError(channel, agent);",
+    ""
+  ],
+  [
+    "task 414: a turn ending clears the error too",
+    "floor",
+    "src/floor.js",
+    "if (s === 'working') store.clearDeskError(channel, agent);",
+    "store.clearDeskError(channel, agent);"
+  ],
+  [
+    "rule 2026-12-01: a Claude Code that ended is an error again",
+    "floor",
+    "src/floor.js",
+    "      if (str(ev.code) === 'agent_exited') {\n        if (!ENDED_ON_PURPOSE",
+    "      if (false) {\n        if (!ENDED_ON_PURPOSE"
+  ],
+  [
+    "rule 2026-12-01: an end on purpose leaves a line",
+    "floor",
+    "src/floor.js",
+    "if (!ENDED_ON_PURPOSE.test(str(ev.message) ?? '')) turn('context'",
+    "if (true) turn('context'"
+  ],
+  [
+    "rule 2026-12-01: only SIGTERM by name is on purpose, not 143",
+    "floor",
+    "src/floor.js",
+    "/Claude Code ended \\((SIGTERM|code 143)\\)/",
+    "/Claude Code ended \\((SIGTERM)\\)/"
+  ],
+  [
+    "rule 2026-12-01: the quiet line carries no code",
+    "floor",
+    "src/floor.js",
+    "'host', null, 'agent_exited');",
+    "'host');"
+  ],
+  [
+    "rule 2026-12-01: a passing error stands on the desk",
+    "floor",
+    "src/floor.js",
+    "(again || !PASSING_ERRORS.has(why))",
+    "(true)"
+  ],
+  [
+    "rule 2026-12-01: every error is passing",
+    "floor",
+    "src/floor.js",
+    "(again || !PASSING_ERRORS.has(why))",
+    "(again)"
+  ],
+  [
+    "rule 2026-12-01: a passing error's turn is not marked",
+    "floor",
+    "src/floor.js",
+    "if (t?.role === 'error' && PASSING_ERRORS.has(t.code)) return { ...t, passing: true };",
+    ""
+  ]
 ]

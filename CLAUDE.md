@@ -773,6 +773,34 @@ the routes, fields and codes a phone relies on.
     "stopped agent" is, and the agent stays recognizable (dimmed, not
     greyed). The drawing and the word are the phone's; the board already
     tells the two apart and owes nothing.
+  - **What is fixed by a normal interaction is not an error, on any
+    interface** (costmo, 2026-12-01, in the room: "for all interfaces, the
+    errors that have a 'the next message starts it again' solution, we
+    shouldn't be displaying persistent error states. Anything that is
+    'fixed' by a normal user interaction isn't actually an error from the
+    operator's perspective"; and of the lines on his board, "a bunch of
+    'the desk's Claude Code ended (code 143)…' which is totally irrelevant
+    and nothing is broken"). The board applies it, so no app keeps a table
+    (`applyHostEvent`'s `error` case; contract `board.mobile.errors` v4):
+    - **A Claude Code that ended by itself** (`agent_exited`) raises no
+      state: no `awaiting_kind`, no queue entry, no needs-you mark. The desk
+      reads as not running, and its conversation gets one quiet `host`
+      context line with the code. **One ended on purpose says nothing**
+      (`ENDED_ON_PURPOSE`: SIGTERM, or 143; the host does not send it, and
+      the board drops it from a host that still does). At startup the
+      board clears what was filed before (`src/db.js`, beside the
+      `awaiting_code` column). Not held by a suite: the host's own SIGTERM
+      branch, because the stand-in exits 0 on SIGTERM; a real `claude -p`
+      exits 143 (desktop-dev's three desks on sim1).
+    - **An error about one request leaves no state** (`PASSING_ERRORS`:
+      a message not delivered, a refused take, a busy `/model`, …). It is
+      an error turn, marked `passing: true`, which is still what hands a
+      lost message back to the box.
+    - **What stands**: `agent_missing`, `held_elsewhere`, an answer that
+      failed twice, Claude Code's own errors (`api_error`; his ruling for
+      the phone by dialog: shown as Needs you, never "Error"),
+      `signed_out`, and any code nobody has heard of. A new host error
+      code is put in `PASSING_ERRORS` or left to stand on purpose.
   - **An errored desk carries a code beside its sentence** (task 414,
     2026-12-01; contract `board.mobile.errors`, "an errored agent"). His
     walk showed the phone's error card quoting "the desk's Claude Code
