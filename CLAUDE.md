@@ -779,12 +779,51 @@ the routes, fields and codes a phone relies on.
   contracts, which name where we test and are theirs. The hand-kept
   copies in `docs/service/` (board-relay.md, board-files.md) are older
   prose; the JSON is what was set.
-- **0.17.0 is a number, not a release** (his words: the public release is
+- **0.17.0 was to be a number, not a release, and then shipped** ("The
+  0.17.0 release", below, with phones hidden). His words at the time: the public release is
   likely 0.18.x, after semi-live 0.17.x rounds in which desktop and Docker
   releases may carry mobile features hidden or inert). This repo's half is
   additive and needs no switch; the desktop's Phones and tablets pane has
   its own. Real devices are tested against development code through the
   ngrok dev service, never held for production.
+
+## The 0.17.0 release (2026-11-30), and how a release round can take two hours
+
+0.17.0 did ship as a release after all, the same evening as the mobile
+UI/UX round: core v0.17.0 = fe4bedb (PR #72, tree of 6f4314a), desktop main
+dd4774b, service 358f56a live in production, the tap at 0.17.0. Kickoff to
+published was two hours. What it carried that is not mobile: the popout
+desk-size fix, the quick-quit hold fix (`held_wid`), the re-take fix
+(host/index.js, `desk.ensure()` through `resumable()`), and a relayed page
+that polls an away board less (task 397, `pollHold` in src/ui/app.js).
+
+- **Phones are not in a release yet** (costmo, by dialog, in this order:
+  "Pairing off in production", then "Hide it entirely"). The production
+  service mints and redeems no pairing code (`ORCH_DEVICE_PAIRING` unset;
+  `pairing_offered: false` on /v1/me, 403 `pairing_unavailable`), and a
+  release build of the desktop app shows no Phones and tablets section
+  (`PHONES_IN_RELEASE = false`, the desktop repo). The board's half is
+  additive and has no switch, as before. Unhiding is the desktop's flag, its
+  packaged row, and the service's variable; nothing in this repo.
+- **The round's shape, which is why it did not stall** (his words at
+  kickoff: "I spent a very frustrating number of very frustrated hours
+  stopping agents from running many, many series' of VERY long running
+  tests … do not get stuck"). QA directed it, and everything for costmo
+  went through QA. Each developer froze its tree and posted, from runs
+  already made, the readings and a list of user-visible changes with
+  file:line. QA ran the chain and the release pages once, in its own clone.
+  Nothing over about ten minutes started without an estimate and QA's word.
+  Findings were triaged hard into "next round"; only what could hurt a user
+  of this release moved the tree. Real Claude Code probes ran once
+  (protocol-probe and ask-probe, under three minutes together).
+- **Owed from QA's review of #72** (its PR threads have the detail):
+  `before=` paging on `/api/floor/turns` walks the index from the newest
+  turn (39 ms a read on a 300,000-turn desk, and `/meeting/turns` runs it
+  per desk); no test:service row for `meetings[].asking`; the phone-only
+  refusals `in_meeting`, `bad_to`, `meeting_empty`, `meeting_ended` are
+  asserted only in mobile-scratch-board's check, which `npm test` does not
+  run. Done since the merge: pop-scale in the release pages, check-relayed
+  in front, the CDP step-over.
 
 ## Meeting rooms on a shared floor, /clear, and the visibility boxes (0.16.3)
 
@@ -1686,7 +1725,7 @@ repo (`projects/appideas-mcp-orchestratinator/audit-2026-11-17.md`).
   host in words now that every prompt arrives as data. Rows in `test:host`.
 - **One stack** (finding 5): Tests, above.
 - **The release gate is one command: `npm run release-gate`** (item A).
-  Every suite and the release page checks (eighteen since 0.14.6, which added check-plate-fit and check-ask), on the Node and the
+  Every suite and the release page checks (twenty-eight since 0.17.0; `ALL` in run-release-pages.sh is the list), on the Node and the
   packages that ship, with one log whose first line names the head, the
   tree and `node -v`, and whose last is `EXIT=`. Both halves run even
   when the first is red. Measured with a red seeded in a copy, one in
@@ -3899,6 +3938,14 @@ handoffs, each a pass or a break with a screenshot (desktop-dev's
 start-scratch.mjs). The one step only a person takes is the browser sign-in;
 nothing else is put on his list as a proof. Reading the gate (0.15.0's
 round, and 0.16.0's from its fourth bullet):
+- **A page opened first in a check is a hidden tab once a second one
+  opens, and Chrome throttles its timers** (0.17.0: check-relayed's
+  task-397 rows red 3 in the gate and in 2 of 6 alone runs, "0 polls in
+  10 s"; with the page brought to the front, 5 of 5). Print
+  `document.visibilityState` at the failing step before reading product
+  code. `p.front()` in drive.mjs; the section is in **verify-ui-change**.
+  And run-release-pages steps over a CDP port something else holds (an
+  Electron of another project sat on 9333, the `meeting` check's).
 - **A page check can find its port taken by another session's rig**
   (run-release-pages numbers ports 8941 up; QA's rig held 8952, so
   check-floor-windows printed "refusing: PORT … is taken" and no verdict).
