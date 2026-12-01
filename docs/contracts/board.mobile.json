@@ -28,13 +28,13 @@
       "nudge": "{ok:true} or {ok:false, code, reason}: whether a message could go now ('asking' here does NOT refuse a typed message; see chat)",
       "permission": "the prompt standing now, or null. See 'prompts'.",
       "delivery": "null, or {state:'queued', text, held: false | 'asking' | 'compacting', at}: a message taken but not yet a turn (queued behind a running turn, or held behind a prompt). Gone when the message becomes a turn.",
-      "session": "{session_id, model, effort, awaiting_kind: 'permission_request'|'error'|null, awaiting_message, awaiting_since, compacting, started_at, updated_at}",
+      "session": "{session_id, model, effort, awaiting_kind: 'permission_request'|'error'|null, awaiting_message, awaiting_code (why, as a code, while awaiting_kind is 'error'; else null; board.mobile.errors, 'an errored agent'; added 2026-12-01), awaiting_since, compacting, started_at, updated_at}",
       "last_turn / last_message": "{role, text, at, id} for a list row's preview line",
       "signin": "non-null when Claude Code on that computer is signed out: show 'signed out on <host>'; signing in needs that computer (POST /api/floor/signin is relay_local_only)",
       "ignore in v1": "twin, hidden, commands, heard, reporting, sessions, turns"
     },
     "state a phone shows (derive in this order)": "not drawn (above) → 'offline' if !hosted.live → 'asking' if mine && permission → 'error' if session.awaiting_kind==='error' → 'working' if working → 'stopped' if !hosted.window_open (no process; it starts on the next message) → 'idle'.",
-    "attention list (the home screen)": "queue[]: every desk needing the operator on that board, archived floors excluded, other operators' desks excluded. Each {channel, agent, persona, kind: 'permission_request'|'error'|…, message, since, waiting_seconds, request_id, hosted, held}. A question form is kind 'permission_request' too: tell it apart by the desk's permission.questions. Merge across boards, newest since first (or oldest-waiting first: the designer's call)."
+    "attention list (the home screen)": "queue[]: every desk needing the operator on that board, archived floors excluded, other operators' desks excluded. Each {channel, agent, persona, kind: 'permission_request'|'error'|…, message, code (an error's code, null on a prompt; added 2026-12-01), since, waiting_seconds, request_id, hosted, held}. A question form is kind 'permission_request' too: tell it apart by the desk's permission.questions. Merge across boards, newest since first (or oldest-waiting first: the designer's call)."
   },
   "prompts": {
     "where": "desk.permission (GET /api/floor) and the stream's permission events. Keyed by (board, channel, agent, request_id): request_id is per desk process ('cu-1' on two desks at once is normal).",
@@ -50,7 +50,7 @@
     "page": "GET /api/floor/turns?channel=&agent=&limit=N → {rows[], count, since, before, partial}. rows oldest first, the newest N. limit default 80, max 500.",
     "older": "&before=<the smallest id you hold> → the N before it (new in mobile_api 1). Empty rows = the start of what the board keeps (the newest 400 per desk; the board is a live tail, not an archive).",
     "tail": "&since=<the largest id you hold> → only newer rows. Polling this every 2–3 s is a supported way to tail (the page falls back to it).",
-    "turn": "{id (increasing per board), session_id, role, text, tool_name, via, created_at}. roles: user (the operator's message; may start 'From <name>:' on a shared floor), assistant (the agent's words, markdown), thinking (a dim thought line), tool (tool_name + one-line text, e.g. 'Bash: sleep 600'), context (a quiet labelled line; label in tool_name, e.g. 'host', 'interrupted', 'meeting-room'), error (draw as an error line). Unknown role: draw as context.",
+    "turn": "{id (increasing per board), session_id, role, text, tool_name, via, code (on role 'error' only: why, board.mobile.errors; null or absent otherwise; added 2026-12-01), created_at}. roles: user (the operator's message; may start 'From <name>:' on a shared floor), assistant (the agent's words, markdown), thinking (a dim thought line), tool (tool_name + one-line text, e.g. 'Bash: sleep 600'), context (a quiet labelled line; label in tool_name, e.g. 'host', 'interrupted', 'meeting-room'), error (draw as an error line). Unknown role: draw as context.",
     "partial": "the reply being typed right now, or ''.",
     "session": "a /clear or new conversation changes desk.session.session_id; v1 shows the desk's turns across sessions (no session filter) unless mobile-dev wants &session=<id>."
   },

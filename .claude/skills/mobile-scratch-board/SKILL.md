@@ -1,6 +1,6 @@
 ---
 name: mobile-scratch-board
-description: Check contract board.mobile and board.mobile.meetings (check.sh, every route a phone relies on, 95 rows) and stand up a scratch board for the mobile app to be built against — this tree's real server and host on private ports (8961, hop 8962), the suites' stand-in Claude Code behind every desk, seeded with two buildings, two floors, a working desk, a permission and a question standing, a standing meeting room of three desks (one working, one asking), a second meeting holding a second session of one of them, and folders to add. Requests through the hop arrive as the relayed owner, exactly as a phone's do through the service. Use after any change to a route, field or code board.mobile lists, when orchestratinator-mobile-dev needs a board to drive, and before claiming a board.mobile shape from reading code.
+description: Check contract board.mobile and board.mobile.meetings (check.sh, every route a phone relies on, 101 rows) and stand up a scratch board for the mobile app to be built against — this tree's real server and host on private ports (8961, hop 8962), the suites' stand-in Claude Code behind every desk, seeded with two buildings, two floors, a working desk, a permission and a question standing, a standing meeting room of three desks (one working, one asking), a second meeting holding a second session of one of them, and folders to add. Requests through the hop arrive as the relayed owner, exactly as a phone's do through the service. Use after any change to a route, field or code board.mobile lists, when orchestratinator-mobile-dev needs a board to drive, and before claiming a board.mobile shape from reading code.
 ---
 
 # A scratch board for the phone
@@ -134,3 +134,19 @@ Two limits, both deliberate:
 - **After a desktop app restart, a folder found by browsing must be browsed
   again** before a take (`unknown_folder`). By design: the board binds only
   paths its host has shown since the board started.
+
+## An errored agent, to read a real payload from
+
+The seed has none (the check counts its two prompts). Make one on a board
+that is up:
+
+```
+./board.sh say docs-team ops DIE        # the stand-in ends with code 3
+curl -s localhost:8961/api/floor        # ops: session.awaiting_kind "error", awaiting_code "agent_exited"
+./board.sh say docs-team ops hello      # the next turn starts; the error and its code go
+```
+
+The error turn keeps its `code` in `/api/floor/turns`. check.sh's last
+section ("an errored agent") does exactly this, so after a check the desk
+is back to idle with the error turn in its conversation (contract
+board.mobile.errors, task 414).

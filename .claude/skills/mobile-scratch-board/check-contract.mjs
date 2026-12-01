@@ -255,5 +255,25 @@ const secondSid = await until(async () => { const d = deskOf(await floor(), 'cli
 ok(!!secondSid, 'taken again after a leave nobody spoke before, it is on a new conversation (the 0.17.0 re-take fix)', `${firstSid} → ${secondSid}`);
 await call('POST', '/api/floor/desk/leave', { channel: 'client-team', agent: 'portal' });
 
+// An errored agent carries a code beside its sentence (board.mobile.errors,
+// "an errored agent", task 414). The stand-in ends on DIE with code 3, which
+// the host says as agent_exited. Last, because it ends ops's process.
+console.log('\nan errored agent');
+ok(allDesks.every((d) => has(d.session, ['awaiting_code'])) && allDesks.every((d) => d.session.awaiting_kind === 'error' || d.session.awaiting_code === null), 'desk.session carries awaiting_code, null on a desk with no error');
+await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: 'DIE' });
+const errored = await until(async () => { const d = deskOf(await floor(), 'docs-team', 'ops'); return d?.session?.awaiting_kind === 'error' ? d : null; });
+ok(errored?.session?.awaiting_code === 'agent_exited', 'a desk whose Claude Code ended reads awaiting_kind error with awaiting_code agent_exited', JSON.stringify(errored?.session));
+ok(typeof errored?.session?.awaiting_message === 'string' && errored.session.awaiting_message.length > 0 && errored?.hosted?.window_open === false, 'with the sentence still beside it, and no process (the next message starts it)');
+{
+  const f2 = await floor();
+  ok(f2.queue.find((q) => q.agent === 'ops')?.code === 'agent_exited' && f2.queue.filter((q) => q.kind !== 'error').every((q) => q.code === null), 'its queue entry carries the code, and a prompt\'s entry carries null');
+  const rows = (await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=10')).rows ?? [];
+  const last = rows.filter((t) => t.role === 'error').at(-1);
+  ok(last?.code === 'agent_exited' && rows.filter((t) => t.role !== 'error').every((t) => (t.code ?? null) === null), 'the error turn carries the code, and no other turn does', JSON.stringify(last));
+}
+await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: 'back again' });
+const cleared = await until(async () => { const d = deskOf(await floor(), 'docs-team', 'ops'); return d?.session?.awaiting_kind == null && d?.hosted?.window_open ? d : null; });
+ok(cleared?.session?.awaiting_code === null, 'the next message starts it again, and the code goes with the error', JSON.stringify(cleared?.session));
+
 console.log(fails ? `\nboard.mobile: ${fails} row(s) red` : '\nboard.mobile: every row green');
 process.exit(fails ? 1 : 0);

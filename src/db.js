@@ -1602,6 +1602,17 @@ export function makeStore(db) {
                              WHERE channel = @channel AND agent = @agent
                              ORDER BY (ended_at IS NULL) DESC, updated_at DESC LIMIT 1)`
     ),
+    // An error only: a turn that starts ends the error before it, and never
+    // a prompt that stands (the `state` case in src/floor.js).
+    clearDeskError: db.prepare(
+      `UPDATE agent_sessions
+          SET awaiting_kind = NULL, awaiting_message = NULL, awaiting_since = NULL,
+              updated_at = datetime('now')
+        WHERE awaiting_kind = 'error'
+          AND session_id = (SELECT session_id FROM agent_sessions
+                             WHERE channel = @channel AND agent = @agent
+                             ORDER BY (ended_at IS NULL) DESC, updated_at DESC LIMIT 1)`
+    ),
     endSession: db.prepare(
       `UPDATE agent_sessions
           SET ended_at = datetime('now'), awaiting_kind = NULL, awaiting_message = NULL,
@@ -2840,6 +2851,7 @@ export function makeStore(db) {
       q.setAwaiting.run({ session_id: sessionId, kind, message, code: kind === 'error' ? code : null }).changes,
     clearAwaiting: (sessionId) => q.clearAwaiting.run({ session_id: sessionId }).changes,
     clearDeskAwaiting: (channel, agent) => q.clearDeskAwaiting.run({ channel, agent }).changes,
+    clearDeskError: (channel, agent) => q.clearDeskError.run({ channel, agent }).changes,
     setDeskAwaiting: (channel, agent, kind, message = null, code = null) =>
       q.setDeskAwaiting.run({ channel, agent, kind, message, code: kind === 'error' ? code : null }).changes,
     endSession: (sessionId) => q.endSession.run({ session_id: sessionId }).changes,

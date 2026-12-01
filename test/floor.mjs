@@ -1871,6 +1871,12 @@ try {
   eq([((await turns('changer')).rows ?? []).at(-1)?.code, (await sessOf('changer'))?.awaiting_code], ['not_delivered', 'not_delivered'], 'a host error carries the host\'s own code, on the turn and the desk (task 414)');
   await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'Not A Code!', message: 'a host error with something that is not a code' }]);
   eq([((await turns('changer')).rows ?? []).at(-1)?.code, (await sessOf('changer'))?.awaiting_code], [null, null], 'and a code that is not a name is not passed on, nor is the last error\'s kept');
+  eq((await sessOf('changer'))?.awaiting_kind, 'error', 'the fixture: the error stands on the desk');
+  await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
+  eq((await sessOf('changer'))?.awaiting_kind, 'error', 'a turn ending leaves an error standing');
+  await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'working' }]);
+  eq([(await sessOf('changer'))?.awaiting_kind, (await sessOf('changer'))?.awaiting_code], [null, null], 'and the next turn starting ends it, with no hook needed (task 414)');
+  await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
   await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'busy', command: 'model', message: 'the desk is working — change the model when the turn ends' }]);
   eq(await asked(), ['claude-opus-5-5', null, 'medium', 'high'], 'a model change the host refused is no longer asked for, and the effort asked beside it still is');
   eq(((await turns('changer')).rows ?? []).at(-1)?.text, 'the desk is working — change the model when the turn ends', 'with the refusal on the desk in words');

@@ -749,7 +749,7 @@ the routes, fields and codes a phone relies on.
     had started before the phone's room was open (20 s or more after the
     create), so the phone never saw `starting: true`. Both are held on the
     scratch board and in `test:floor`, with a stand-in for Claude Code.
-  - `check.sh` holds all of it (95 rows), with the mutants in
+  - `check.sh` holds all of it (95 rows then; 101 with task 414's), with the mutants in
     `mutants-mobile-meetings.contract.json` beside it.
 - **A code is the promise; the sentence is the board's own page's words**
   (task 381, contract `board.mobile.errors`). The phone's design took
@@ -773,19 +773,27 @@ the routes, fields and codes a phone relies on.
     "stopped agent" is, and the agent stays recognizable (dimmed, not
     greyed). The drawing and the word are the phone's; the board already
     tells the two apart and owes nothing.
-  - **An errored desk carries a sentence and no code, and that is owed,
-    not deliberate.** The host's error event has one (`agent_exited`,
-    `agent_missing`, `not_taken`, `held_elsewhere`, `exited`,
-    `upload_failed`, `signin_failed`, `answer_failed`), and
-    `applyHostEvent`'s `error` case files only the message, as an `error`
-    turn and `session.awaiting_message`. Signed out is the one condition
-    with a field (`desk.signin`). `stop.code: no_window` is the stop
-    button's refusal, not a reason. Offered to site-designer and
-    mobile-dev (msg 5802): `session.awaiting_code` and `code` on an error
-    turn, added beside, listed in `board.mobile.errors`; built when
-    mobile-dev says it reads it. An error Claude Code writes itself (usage
-    limit, API error) has no code the board keeps, and a usage-limit
-    record's has not been measured on a real one.
+  - **An errored desk carries a code beside its sentence** (task 414,
+    2026-12-01; contract `board.mobile.errors`, "an errored agent"). His
+    walk showed the phone's error card quoting "the desk's Claude Code
+    ended (code 143)…", the board's nouns, because the host's code was
+    dropped in `applyHostEvent`. Now `session.awaiting_code` (read only
+    while `awaiting_kind` is `error`), `code` on the queue entry, and
+    `code` on an `error` turn (`turns.code`) carry it: the host's own
+    (`agent_exited`, `agent_missing`, `not_delivered`, `held_elsewhere`,
+    …), or the board's for an error Claude Code wrote, `api_error` or
+    `signed_out` (`errorCodeOf`). Claude Code's own short code is not
+    promised: a usage limit's has not been measured on a real one, so
+    every such error is `api_error` with Claude Code's words. `stop.code:
+    no_window` is the stop button's refusal, not a reason.
+  - **A turn that starts ends the error before it** (`clearDeskError`, on
+    the host's `state: working`). Only the plugin's UserPromptSubmit did
+    that, so a desk whose hook did not run read "error" for ever after its
+    next reply (the scratch board's stand-in has no plugin, which is how
+    it was seen). Not on a relayed turn: the message that ended a process
+    was filed after the error that said so. Rows in `test:floor` ("task
+    414"), `mutants-error-code.suite.json`, and check.sh's "an errored
+    agent", which ends the stand-in with `DIE`.
 - **The board's contracts are files, published from the file**
   ([`scripts/contract.mjs`](scripts/contract.mjs),
   [`docs/contracts/`](docs/contracts/); 2026-11-30). `save <key>` writes a

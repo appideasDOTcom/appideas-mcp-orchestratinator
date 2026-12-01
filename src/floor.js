@@ -3067,6 +3067,15 @@ function applyHostEvent(store, live, hostId, ev) {
         if (live.pending.get(key)?.host_ask) break;
         if (store.clearDeskCompacting(channel, agent)) live.publish(key, { type: 'compacting', compacting: null });
       }
+      // A turn that starts ends the error before it. The plugin's
+      // UserPromptSubmit did this alone, so a desk whose hook did not run
+      // read "error" for ever after its next message was answered (found by
+      // mobile-scratch-board's check, whose stand-in has no plugin, task
+      // 414; board.mobile says a message is how a desk continues after an
+      // error). On `working`, the host's word at a turn's init, and not on
+      // a relayed turn: the transcript's loop is not the events', and the
+      // message that ended a process arrived after the error that said so.
+      if (s === 'working') store.clearDeskError(channel, agent);
       state(s);
       break;
     }
