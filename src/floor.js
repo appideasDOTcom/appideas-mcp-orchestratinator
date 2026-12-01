@@ -5707,6 +5707,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     return w && w.length <= 64 ? w : null;
   };
   const seeWindow = (req, id) => { const w = windowOf(req); if (w) store.seeMeetingWindow(id, w, requesterOp(req)); };
+  /**
+   * The window that held this meeting, still speaking in the moment before
+   * it closes (held_wid, src/db.js): its touch or save keeps the hold and
+   * registers no window. Its own 2 s touch landed there in desktop-dev's
+   * walk and undid the hold.
+   */
+  const heldHere = (req, room) => { const w = windowOf(req); return !!w && store.meetingHeldBy?.(room.id) === w; };
 
   /**
    * A desk already in another open meeting, asked for by a phone: refused,
@@ -5905,7 +5912,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // only while the room is alive: a save in flight when the other side
     // pressed End left a window row on the ended room, so the next Resume
     // read `others: 1` and its close left the meeting on for 150 s.
-    if (!room.ended_at) seeWindow(req, room.id);
+    if (!room.ended_at && !heldHere(req, room)) seeWindow(req, room.id);
     let agents = req.body?.agents;
     let absent = req.body?.absent;
     const delta = (k) => (Array.isArray(req.body?.[k]) ? req.body[k].map(str).filter(Boolean) : null);
@@ -5975,6 +5982,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   router.post('/api/floor/meeting/touch', auth.adminGuard, (req, res) => {
     const room = roomOr404(req, res);
     if (!room) return;
+    if (heldHere(req, room)) return res.json({ ok: true, live: true, held: true, room: roomOut(room) });
     const alive = store.touchMeeting(room.id);
     if (alive) seeWindow(req, room.id);
     // A window is looking, even when no floor tab is: a room that ended
@@ -6004,7 +6012,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // window always has.
     const w = windowOf(req);
     if (w) store.dropMeetingWindow(room.id, w);
-    res.json({ ok: true, held: store.holdMeeting(room.id, requesterOp(req)) });
+    res.json({ ok: true, held: store.holdMeeting(room.id, requesterOp(req), w) });
   });
 
   /**

@@ -7041,7 +7041,10 @@
    */
   function meetingTouch() {
     const m = ui.meeting;
-    if (!m?.id || m.phase !== 'live') return Promise.resolve();
+    // A window that has held its meeting (the app quitting) says nothing
+    // more: a touch in the moment before it closes cleared the hold
+    // (desktop-dev's two-app walk; the board ignores one too, held_wid).
+    if (!m?.id || m.phase !== 'live' || m.held) return Promise.resolve();
     m.touchedAt = Date.now();
     return post('./api/floor/meeting/touch', { id: m.id, window: POP_ID })
       .then((got) => {
@@ -7096,7 +7099,7 @@
    */
   function meetingSave() {
     const m = ui.meeting;
-    if (!m?.id || m.phase === 'ended') return;
+    if (!m?.id || m.phase === 'ended' || m.held) return;
     // A desk still being reopened is saved as the record had it (absent):
     // what its desk is on until the reopen lands is not this room's
     // conversation, and if the reopen fails the record would keep that.

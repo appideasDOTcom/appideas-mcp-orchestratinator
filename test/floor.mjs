@@ -4466,6 +4466,21 @@ try {
       eq((await op('/api/floor/meeting/touch', { id: room.id, window: 'win-a' })).body.live, true, 'a Resume opens it again, End or no End');
       await op('/api/floor/meeting/touch', { id: room.id, window: 'win-b' });
       eq((await op('/api/floor/meeting/hold', { id: room.id, window: 'win-b' })).body.held, true, 'one side\'s app quitting holds it');
+      // desktop-dev's two-app walk (2026-11-29): the holding window lives a
+      // moment longer while the app quits, and its own touch (2 s after it
+      // opened) landed then. It must neither clear the hold nor come back
+      // as a window on the room.
+      r = await op('/api/floor/meeting/touch', { id: room.id, window: 'win-b' });
+      eq([r.body.live, r.body.held], [true, true], 'a touch from the window that held it, landing before it closes, keeps the hold');
+      await op('/api/floor/meeting/participants', { id: room.id, window: 'win-b', add: [], remove: [] });
+      const { default: DatabaseH } = await import('better-sqlite3');
+      const sqlH = new DatabaseH(DB_PATH);
+      eq([sqlH.prepare(`SELECT held_at IS NOT NULL AS h FROM meeting_rooms WHERE id = ?`).get(room.id).h, sqlH.prepare(`SELECT COUNT(*) AS n FROM meeting_windows WHERE meeting_id = ? AND wid = 'win-b'`).get(room.id).n], [1, 0],
+        'and neither it nor a save from it clears the hold or puts its window back');
+      sqlH.close();
+      // A new window (the relaunched app's) is not the one that held it.
+      eq((await op('/api/floor/meeting/touch', { id: room.id, window: 'win-new' })).body.held ?? false, false, 'a touch from any other window clears the hold, as it always has');
+      eq((await op('/api/floor/meeting/hold', { id: room.id, window: 'win-new' })).body.held, true, 'the fixture: held again, by that window');
       eq((await op('/api/floor/meeting/end', { id: room.id, window: 'win-a' })).body.ended, true, 'and the held side is no longer a window on it, so the other side closing its window is the last one going');
       r = await op('/api/floor/meeting/open', { id: room.id });
       eq(r.body.room.ended_at, null, 'a page from before names no window, and opens it as before');
@@ -5408,6 +5423,15 @@ try {
     await seated(SA, 'quinn-7');
     r = await op('/api/floor/desk/twin', { channel: SA, agent: 'quinn', as: 'quinn-7', meeting: true });
     eq([r.body.agent, r.body.existing, (await work()).length], ['quinn-7', true, 0], 'and one asked for by name that is there already is that one: nothing is made twice');
+    // quinn-7 leaves here. It is a session made for a meeting, seated, and in
+    // no room, so the sweep asks its host to close it once it is 30 s old and
+    // again every 30 s after (TWIN_CLOSE_RETRY_MS), since this fixture's host
+    // never says it closed. Left on the floor, that ask landed in whichever
+    // row's `closes()` the clock put it in: "watched for the whole of it…"
+    // read ["quinn-3","quinn-7"] three times on 2026-11-30, under load, and
+    // was written down as unexplained before the leftover was found.
+    await gone(SA, 'quinn-7');
+    await work();
 
     // What a seat cannot do, in words.
     r = await op('/api/floor/handback', { channel: SA, agent: 'quinn-2' });
