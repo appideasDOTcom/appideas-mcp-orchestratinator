@@ -413,7 +413,63 @@ export const MOBILE_API = 1;
 // message held for a second session that is still starting (tasks 385 and
 // 387). A name of its own, so a phone knows before it offers the tick box,
 // not from a refusal afterwards.
-export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds'];
+/** The bell's word, here and on the page (NUDGE_WORD in src/ui/floor.js). */
+export const NUDGE_WORD = 'nudge';
+
+/**
+ * How long an agent just nudged is not due again. A nudge is taken at once
+ * and read a little later (an idle agent polls within seconds; one mid-turn
+ * when its turn ends), and until its mail is read it still has mail. Without
+ * this the icon stays lit after the tap and a second tap sends every agent
+ * the word again (site-designer, design v2.12: the phone was going to hold
+ * the mark itself for 30 s). The board's number, and it may change.
+ */
+export const NUDGE_QUIET_MS = Number(process.env.ORCH_NUDGE_QUIET_MS) || 120_000;
+
+/**
+ * Who needs a nudge, said once for every reader of /api/floor (board.mobile,
+ * "nudges"). The page derives the same thing in three places (nudgeWaiting,
+ * deskNudgeable, the room's Nudge); a phone reads these, so the rule cannot
+ * be copied wrong on a device that cannot be told to upgrade.
+ *   desk.nudge.waiting    unread board messages plus open tasks assigned to
+ *                         it and not claimed (the ✉ and ☰ badges added). A
+ *                         claimed task is not waiting: it knows about it.
+ *   desk.nudge.nudged_at  when it was last nudged, while it still has
+ *                         something waiting and for NUDGE_QUIET_MS; else null
+ *   desk.nudge.due        waiting, the board would nudge it now (nudge.ok),
+ *                         not nudged in the last NUDGE_QUIET_MS, this
+ *                         viewer's own agent, and drawn: not hidden, not on
+ *                         an archived floor.
+ *   channel.nudges        how many of its agents are due and in no meeting.
+ *                         An agent in a meeting is counted on its meeting
+ *                         alone, the phone's design: a meeting is where its
+ *                         agents are. (The desktop's floor tab counts them
+ *                         too, his ruling for a tab; a different surface.)
+ *   meetings[].nudges     which of its present agents are due
+ * Run after `mine` and `meeting` are set. Additive: `ok`, `code`, `reason`,
+ * `host` and `opens` are as they were. `nudged`: deskKey -> ms, the board's
+ * memory of the bell's word going out (live.nudged).
+ */
+export function markNudges(out, nudged = null, nowMs = Date.now()) {
+  const due = new Set();
+  for (const c of out.channels ?? []) {
+    for (const d of c.desks ?? []) {
+      const k = deskKey(c.channel, d.agent);
+      const waiting = (d.board?.unread ?? 0) + (d.board?.assigned_open ?? 0);
+      const at = nudged?.get(k) ?? null;
+      const quiet = waiting > 0 && at != null && nowMs - at < NUDGE_QUIET_MS;
+      if (at != null && !quiet) nudged.delete(k);
+      const isDue = waiting > 0 && !quiet && !!d.nudge?.ok && d.mine !== false && !d.hidden && !c.archived;
+      d.nudge = { ...(d.nudge ?? { ok: false }), waiting, due: isDue, nudged_at: quiet ? new Date(at).toISOString() : null };
+      if (isDue) due.add(k);
+    }
+    c.nudges = (c.desks ?? []).filter((d) => d.nudge.due && d.meeting == null).length;
+  }
+  for (const m of out.meetings ?? []) m.nudges = (m.agents ?? []).filter((a) => due.has(deskKey(m.channel, a)));
+  return out;
+}
+
+export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges'];
 
 /**
  * Can anything be typed into this desk's window right now, and if not, why not?
@@ -2219,6 +2275,7 @@ export function createLive() {
    * this message arriving only if it was recorded after the send.
    */
   const sentAfter = new Map(); // deskKey -> id of the last user turn when the send was accepted
+  const nudged = new Map();    // deskKey -> ms the bell's word was last sent to it (markNudges)
   const watchers = new Map();  // deskKey -> Set<fn>
   const waiters = new Map();   // host_id -> wake fn for a held work request
   const rescanAsked = new Map(); // host_id -> ms when it was last asked to look at its roots
@@ -2307,6 +2364,7 @@ export function createLive() {
     clearedAt,
     delivery,
     sentAfter,
+    nudged,
     rescanAsked,
     subscribe(key, fn) {
       if (!watchers.has(key)) watchers.set(key, new Set());
@@ -4572,7 +4630,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     res.json({ ok: true, op, ...(paused ? { paused: dropped } : { dropped }), hosts_offline: still.length ? [] : hosts });
   });
 
-  router.get('/api/floor', (req, res) => {
+  router.get('/api/floor', (req, res) => res.json(floorFor(req)));
+  // The floor as this viewer reads it: the route above, and what "nudge
+  // all" resolves against (/api/floor/nudge), so the two cannot disagree
+  // about who needs one.
+  function floorFor(req) {
     sweep();
     // `owner`: the owner's name as the board last verified it (relay hello),
     // so the page names whose a desk is rather than "the board owner".
@@ -4623,7 +4685,70 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       const t = out.channels.filter((c) => !c.archived);
       out.totals = { channels: t.length, desks: t.reduce((n, c) => n + c.desks.length, 0), live: t.reduce((n, c) => n + c.live, 0), awaiting: out.queue.length, hosted: t.reduce((n, c) => n + c.desks.filter((d) => d.hosted?.live).length, 0), archived: out.channels.length - t.length };
     }
-    res.json(out);
+    return markNudges(out, live.nudged);
+  }
+
+  /**
+   * A nudge from a phone (board.mobile, "nudges"; costmo, 2026-12-01: no
+   * place on the phone to see that an agent needs a nudge, nudge it, or
+   * nudge all that need one on a floor or in a room). One route, three
+   * bodies, and the board decides who is due at that instant from the
+   * payload this viewer reads (`floorFor`), so the icon's count and the
+   * click cannot disagree:
+   *   {channel, agent}  the bell: that agent, waiting or not
+   *   {channel}         every agent on that floor that is due
+   *   {id}              every agent in that meeting that is due, sent as a
+   *                     room message so the meeting's record has it
+   * Each is the chat route's own body (`chatTo`) with the bell's word, so a
+   * nudge is refused desk by desk for exactly a message's reasons, plus the
+   * nudge verdict's (a desk that is asking takes no nudge). Agents with a
+   * process first, as the page's nudgePlan orders them: one with none holds
+   * its host's line while it starts. `none: true` when nobody was due: said,
+   * not an error, because a poll a moment old can show an icon for mail an
+   * agent has just read.
+   */
+  router.post('/api/floor/nudge', auth.adminGuard, (req, res) => {
+    const f = floorFor(req);
+    const deskOn = (channel, agent) => f.channels.find((c) => c.channel === channel)?.desks.find((d) => d.agent === agent) ?? null;
+    const running = (channel) => (a) => (deskOn(channel, a)?.hosted?.window_open ? 0 : 1);
+    const one = (channel, agent) => {
+      const v = deskOn(channel, agent)?.nudge;
+      if (v && !v.ok) return { agent, ok: false, code: v.code ?? null, error: v.reason ?? 'not sent' };
+      const r = chatTo(req, channel, agent, NUDGE_WORD);
+      // `started`: it had no Claude Code running, and the nudge starts it
+      // on its conversation (the verdict's `opens`), so a caller can say
+      // "2 were asleep and are starting".
+      return r.status === 200 ? { agent, ok: true, started: !!v?.opens } : { agent, ok: false, code: r.body?.code ?? null, error: r.body?.error ?? 'not sent' };
+    };
+    if (req.body?.id != null) {
+      const room = roomOr404(req, res);
+      if (!room) return;
+      if (room.ended_at) return res.status(409).json({ error: 'This meeting has ended.', code: 'meeting_ended' });
+      const due = f.meetings.find((m) => m.id === room.id)?.nudges ?? [];
+      if (!due.length) return res.json({ ok: true, none: true, nudged: [], results: [] });
+      const order = [...due].sort((a, b) => running(room.channel)(a) - running(room.channel)(b));
+      const results = order.map((a) => one(room.channel, a));
+      const sid = store.addMeetingSend(room.id, NUDGE_WORD, order, results, req.relay?.name ?? null);
+      return res.json({ ok: results.some((r) => r.ok), nudged: results.filter((r) => r.ok).map((r) => r.agent), results, send: sid });
+    }
+    const channel = str(req.body?.channel);
+    const agent = str(req.body?.agent);
+    if (!channel) return res.status(400).json({ error: 'channel (with or without agent) or a meeting id is required' });
+    if (agent) {
+      // Another operator's agent is not this one's to nudge: a nudge sends
+      // it to its own mail, which is its operator's call (board.relay v5).
+      if (!deskOn(channel, agent)) return res.status(409).json(hostedOrWhyNot(channel, agent).error ? hostedOrWhyNot(channel, agent) : { error: `${agent} is not on ${channel}.`, code: 'not_hosted' });
+      if (deskOn(channel, agent).mine === false) return res.status(403).json({ error: `${agent} on ${channel} is another operator's desk.`, code: 'desk_not_yours' });
+      const r = one(channel, agent);
+      return res.status(r.ok ? 200 : 409).json(r.ok ? { ok: true, nudged: [agent], results: [r] } : { error: r.error, code: r.code, results: [r] });
+    }
+    const floor = f.channels.find((c) => c.channel === channel);
+    if (!floor) return res.status(404).json({ error: `There is no floor named ${channel}.`, code: 'no_floor' });
+    // Agents in a meeting are their meeting's to nudge (markNudges).
+    const due = floor.desks.filter((d) => d.nudge?.due && d.meeting == null).map((d) => d.agent);
+    if (!due.length) return res.json({ ok: true, none: true, nudged: [], results: [] });
+    const results = [...due].sort((a, b) => running(channel)(a) - running(channel)(b)).map((a) => one(channel, a));
+    res.json({ ok: results.some((r) => r.ok), nudged: results.filter((r) => r.ok).map((r) => r.agent), results });
   });
 
   /**
@@ -4862,6 +4987,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (said.refused) return { status: 403, body: said.refused };
     store.enqueueHostWork(h.host_id, channel, agent, 'chat', files.length ? { text: said.text, files } : { text: said.text });
     live.wake(h.host_id);
+    // The bell's word, from any door (the page's bell, a room's Nudge, the
+    // nudge route): the agent is not due again for a while (markNudges).
+    if (text === NUDGE_WORD) live.nudged.set(deskKey(channel, agent), Date.now());
     return { status: 200, body: { ok: true, host: h.host_name ?? h.host_id, ...(files.length ? { files: files.length } : {}) } };
   }
 

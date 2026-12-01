@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS } from '../src/floor.js';
 import { addressed } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -4541,6 +4541,79 @@ try {
       const usual = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], window: 'usual-win' })).body.room;
       eq((await fetch(`${HOST}/api/floor`).then((x) => x.json())).meetings.find((x) => x.id === usual.id)?.standing, false, 'a meeting a room window makes does not stand');
       eq((await op('/api/floor/meeting/end', { id: usual.id, window: 'usual-win' })).body.ended, true, 'and its last window closing ends it, as before');
+    }
+    {
+      // Nudges for a phone (board.mobile, "nudges"; task 416, costmo
+      // 2026-12-01): who needs one is said by the board, and one route
+      // nudges an agent, a floor's due agents, or a meeting's.
+      const fl = () => fetch(`${HOST}/api/floor`).then((x) => x.json());
+      const on = (f, a) => f.channels.find((c) => c.channel === MCH)?.desks.find((d) => d.agent === a) ?? null;
+      const nudge = (body) => op('/api/floor/nudge', body);
+      // The fixture: earlier rows left mail for these three; read, so the
+      // rows below start from nobody waiting.
+      for (const a of ['noa', 'mia', 'oli']) { await mcpCall(a, 'whoami'); await mcpCall(a, 'poll_messages', {}); }
+      let f = await fl();
+      assert(f.capabilities.includes('nudges'), 'the board names the nudges capability');
+      eq([on(f, 'noa')?.nudge?.ok, on(f, 'mia')?.nudge?.ok], [true, true], 'the fixture: the board would nudge Noa and Mia');
+      eq([on(f, 'noa').nudge.waiting, on(f, 'noa').nudge.due, f.channels.find((c) => c.channel === MCH).nudges], [0, false, 0], 'an agent with nothing waiting is not due, and its floor counts none');
+      eq((await nudge({ channel: MCH })).body, { ok: true, none: true, nudged: [], results: [] }, 'nudge all on a floor where nobody is due sends nothing and says so');
+      await mcpCall('noa', 'whoami');
+      await mcpCall('mia', 'send_message', { body: 'for noa alone', to: 'noa' });
+      f = await fl();
+      eq([on(f, 'noa').nudge.waiting, on(f, 'noa').nudge.due, on(f, 'mia').nudge.due, f.channels.find((c) => c.channel === MCH).nudges], [1, true, false, 1],
+        'an unread message makes its agent due, nobody else, and the floor counts one');
+      eq(markNudges({ channels: [{ channel: 'x', desks: [
+        { agent: 'a', board: { unread: 2, assigned_open: 1 }, nudge: { ok: true } },
+        { agent: 'b', board: { unread: 1 }, nudge: { ok: false, code: 'asking' } },
+        { agent: 'c', board: { unread: 1 }, nudge: { ok: true }, mine: false },
+        { agent: 'd', board: { unread: 1 }, nudge: { ok: true }, hidden: true },
+        { agent: 'e', board: { unread: 0, assigned_open: 0, claimed_tasks: [{ id: 1 }] }, nudge: { ok: true } },
+        { agent: 'g', board: null, nudge: { ok: true } },
+      ] }], meetings: [{ channel: 'x', agents: ['a', 'b'] }] }).channels[0].desks.map((d) => [d.agent, d.nudge.waiting, d.nudge.due]),
+      [['a', 3, true], ['b', 1, false], ['c', 1, false], ['d', 1, false], ['e', 0, false], ['g', 0, false]],
+      'due is unread plus unclaimed tasks, on an agent the board would nudge, this viewer\'s own, and drawn; a claimed task is not waiting');
+      eq(markNudges({ channels: [{ channel: 'x', archived: true, desks: [{ agent: 'a', board: { unread: 2 }, nudge: { ok: true } }] }], meetings: [] }).channels[0].nudges, 0, 'and nobody on an archived floor is due');
+      // The floor: Noa is in no meeting, and due.
+      eq([on(f, 'noa').meeting, on(f, 'mia').meeting != null, on(f, 'oli').meeting === on(f, 'mia').meeting], [null, true, true], 'the fixture: Noa is in no meeting; Mia and Oli are in one together');
+      let r2 = await nudge({ channel: MCH });
+      eq([r2.status, r2.body.ok, r2.body.nudged, r2.body.results.map((x) => [x.agent, x.ok, typeof x.started])], [200, true, ['noa'], [['noa', true, 'boolean']]],
+        'nudge all on a floor goes to its due agents alone, answered per agent, saying whether each was started');
+      f = await fl();
+      eq([on(f, 'noa').nudge.waiting, on(f, 'noa').nudge.due, typeof on(f, 'noa').nudge.nudged_at, f.channels.find((c) => c.channel === MCH).nudges], [1, false, 'string', 0],
+        'an agent just nudged still has its mail and is not due again: the icon goes out at the tap');
+      eq((await nudge({ channel: MCH })).body.none, true, 'so a second tap sends nothing');
+      r2 = await nudge({ channel: MCH, agent: 'noa' });
+      eq([r2.status, r2.body.nudged], [200, ['noa']], 'the bell still nudges it: one agent, deliberately, due or not');
+      // The meeting: Oli gets mail, and is the meeting's to nudge, not the floor's.
+      const mid = on(f, 'oli').meeting;
+      await mcpCall('mia', 'send_message', { body: 'for oli alone', to: 'oli' });
+      f = await fl();
+      eq([on(f, 'oli').nudge.due, f.meetings.find((m) => m.id === mid)?.nudges, f.channels.find((c) => c.channel === MCH).nudges], [true, ['oli'], 0],
+        'an agent in a meeting that is due is named on its meeting, and not counted on its floor');
+      eq((await nudge({ channel: MCH })).body.none, true, 'so nudge all on the floor leaves it to the meeting');
+      r2 = await nudge({ id: mid });
+      eq([r2.status, r2.body.ok, r2.body.nudged], [200, true, ['oli']], 'nudge all in a meeting goes to its due agents alone');
+      eq((await fetch(`${HOST}/api/floor/meeting/turns?id=${mid}`).then((x) => x.json())).sends?.at(-1)?.text, 'nudge', 'and the meeting\'s record has it, as a room message');
+      eq([(await fl()).meetings.find((m) => m.id === mid)?.nudges, (await nudge({ id: mid })).body.none], [[], true], 'after which the meeting names nobody, and a second tap sends nothing');
+      {
+        const k = (a) => `x|${a}`;
+        const at = new Map([[k('a'), 1000], [k('b'), 1000], [k('c'), 1000]]);
+        const got = markNudges({ channels: [{ channel: 'x', desks: [
+          { agent: 'a', board: { unread: 1 }, nudge: { ok: true } },
+          { agent: 'b', board: { unread: 0 }, nudge: { ok: true } },
+          { agent: 'c', board: { unread: 1 }, nudge: { ok: true }, meeting: 7 },
+          { agent: 'd', board: { unread: 1 }, nudge: { ok: true }, meeting: 7 },
+          { agent: 'e', board: { unread: 1 }, nudge: { ok: true } },
+        ] }], meetings: [{ id: 7, channel: 'x', agents: ['c', 'd'] }] }, at, 1000 + NUDGE_QUIET_MS - 1);
+        eq([got.channels[0].desks.map((d) => d.nudge.due), got.channels[0].nudges, got.meetings[0].nudges, [...at.keys()]], [[false, false, false, true, true], 1, ['d'], [k('a'), k('c')]],
+          'quiet lasts NUDGE_QUIET_MS; a floor counts its due agents that are in no meeting, a meeting its own; a mark for an agent with nothing waiting is dropped');
+        eq(markNudges({ channels: [{ channel: 'x', desks: [{ agent: 'a', board: { unread: 1 }, nudge: { ok: true } }] }] }, at, 1000 + NUDGE_QUIET_MS).channels[0].desks[0].nudge, { ok: true, waiting: 1, due: true, nudged_at: null },
+          'and after it an agent that still has mail is due again');
+      }
+      eq([(await nudge({ channel: 'no-such-floor' })).body.code, (await nudge({})).status, (await nudge({ id: 999999 })).body.code], ['no_floor', 400, 'no_room'], 'a floor or meeting the board does not have is said');
+      for (const a of ['noa', 'oli', 'mia']) await mcpCall(a, 'poll_messages', {});
+      f = await fl();
+      eq([on(f, 'noa').nudge.waiting, on(f, 'noa').nudge.due, on(f, 'noa').nudge.nudged_at], [0, false, null], 'once the agent has read its mail it is no longer waiting, due or marked');
     }
     eq((await op('/api/floor/meeting/open', { id: 999999 })).body.code, 'no_room', 'a room the board does not have is said, not guessed');
 

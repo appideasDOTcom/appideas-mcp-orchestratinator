@@ -749,7 +749,7 @@ the routes, fields and codes a phone relies on.
     had started before the phone's room was open (20 s or more after the
     create), so the phone never saw `starting: true`. Both are held on the
     scratch board and in `test:floor`, with a stand-in for Claude Code.
-  - `check.sh` holds all of it (95 rows then; 101 with task 414's), with the mutants in
+  - `check.sh` holds all of it (95 rows then; 119 with tasks 414 and 416), with the mutants in
     `mutants-mobile-meetings.contract.json` beside it.
 - **A code is the promise; the sentence is the board's own page's words**
   (task 381, contract `board.mobile.errors`). The phone's design took
@@ -794,6 +794,39 @@ the routes, fields and codes a phone relies on.
     was filed after the error that said so. Rows in `test:floor` ("task
     414"), `mutants-error-code.suite.json`, and check.sh's "an errored
     agent", which ends the stand-in with `DIE`.
+- **Nudges for a phone** (task 416, costmo 2026-12-01: "There is no place
+  on either tablet or phone that I can A) see that an agent needs a nudge,
+  B) nudge an agent, or C) nudge all agents that need a nudge (on a floor
+  or in a room)"). Contract `board.mobile`, "nudges"; capability `nudges`.
+  - **Who needs one is said by the board, once** (`markNudges` in
+    `src/floor.js`, run in `floorFor`, which is `/api/floor`'s body).
+    `desk.nudge.waiting` (unread plus unclaimed tasks), `due`, `nudged_at`;
+    `channel.nudges`; `meetings[].nudges`. The page still derives its own
+    three ways (`nudgeWaiting`, `deskNudgeable`, the room's Nudge); a phone
+    cannot be told to upgrade, so it reads these and derives nothing.
+  - **One route, `POST /api/floor/nudge`**: `{channel, agent}` is the
+    bell, due or not; `{channel}` and `{id}` nudge the due agents of a
+    floor or a meeting, resolved against the payload the viewer reads, so
+    the icon's count and the tap agree. Each is `chatTo` with the bell's
+    word; a meeting's is recorded as a room message. `started` on a result
+    is an agent that had no process and is being started.
+  - **A just-nudged agent is not due for `NUDGE_QUIET_MS` (2 min)**, or
+    until it reads its mail (`live.nudged`, set in `chatTo` for the word
+    from any door). The developer's number, at site-designer's ask (the
+    phone was going to hold the mark for 30 s itself); in the board's
+    memory, so a restart forgets it and the agent is due again.
+  - **A floor's count leaves out agents in a meeting**, and nudge all on
+    the floor leaves them to the meeting: the phone's design (a meeting is
+    where its agents are). The desktop's floor tab counts them too, his
+    ruling for a tab; these are different surfaces, on purpose.
+  - **Another operator's agent is never due, and its bell is
+    `desk_not_yours`**: a nudge sends an agent to its own mail.
+  - Rows: `test:floor` ("Nudges for a phone"), `test:service`,
+    check.sh's "nudges" (it gives agents mail over MCP, `mcp.mjs`), and
+    `mutants-nudges.suite.json`. **A row in check.sh's later sections
+    reads who is where from the board, not from the seed**: by then
+    earlier rows have answered the prompts and moved the meeting's
+    members (three reds on the first run, all the fixture's).
 - **The board's contracts are files, published from the file**
   ([`scripts/contract.mjs`](scripts/contract.mjs),
   [`docs/contracts/`](docs/contracts/); 2026-11-30). `save <key>` writes a

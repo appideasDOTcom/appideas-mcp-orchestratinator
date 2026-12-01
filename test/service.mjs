@@ -502,6 +502,16 @@ try {
     assert(await act('/api/floor/interrupt', { channel: 'open-floor', agent: 'gdev' }, guest()) !== 'desk_not_yours', 'the guest stops its own agent');
     eq(await act('/api/floor/chat', { channel: 'open-floor', agent: 'odev', text: '/model sonnet' }, guest()), 'desk_not_yours', 'a /model from the guest to the owner\'s agent: refused');
     eq(await act('/api/floor/chat', { channel: 'open-floor', agent: 'odev', text: '/compact' }, guest()), 'desk_not_yours', 'any command from the guest to the owner\'s agent: refused');
+    // A nudge sends an agent to its own mail, which is its operator's call
+    // (board.mobile, "nudges", task 416).
+    eq(await act('/api/floor/nudge', { channel: 'open-floor', agent: 'odev' }, guest()), 'desk_not_yours', 'a nudge from the guest to the owner\'s agent: refused');
+    eq(await act('/api/floor/nudge', { channel: 'open-floor', agent: 'gdev' }, owner()), 'desk_not_yours', 'nor the owner, relayed, the guest\'s');
+    eq(await act('/api/floor/nudge', { channel: 'private' }, guest()), 'relay_guest_scope', 'nudge all on a floor outside the guest\'s card: refused');
+    {
+      const fl = await (await fetch(`${B}/api/floor`, { headers: hdr(guest()) })).json();
+      const ds = fl.channels.find((c) => c.channel === 'open-floor').desks;
+      eq(ds.filter((d) => d.mine === false).map((d) => d.nudge.due), ds.filter((d) => d.mine === false).map(() => false), 'and another operator\'s agent is never due for this viewer');
+    }
     // v5 (desktop-dev, 4431): work for a host is its own operator's.
     eq(await act('/api/floor/desk', { host_id: 'op_g~mac', path: '/g/x', channel: 'open-floor', agent: 'z' }), 'host_not_yours', 'the owner cannot take a desk on the guest\'s computer');
     eq(await act('/api/floor/browse', { host_id: 'op_g~mac', path: '/g' }), 'host_not_yours', 'nor browse its folders');

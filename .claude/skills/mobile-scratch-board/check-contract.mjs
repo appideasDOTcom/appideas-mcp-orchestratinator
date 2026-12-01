@@ -22,6 +22,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { realpathSync } from 'node:fs';
+import { mail, mcpCall } from './mcp.mjs';
 
 // board.mjs's own rule, so MOBILE_SCRATCH_DIR points both at a second board.
 const FIX = process.env.MOBILE_SCRATCH_DIR
@@ -254,6 +255,59 @@ await until(async () => (await call('GET', `/api/floor/take?host_id=${host.host_
 const secondSid = await until(async () => { const d = deskOf(await floor(), 'client-team', 'portal'); const id = d?.hosted?.live ? realId(d) : null; return id && id !== firstSid ? id : null; });
 ok(!!secondSid, 'taken again after a leave nobody spoke before, it is on a new conversation (the 0.17.0 re-take fix)', `${firstSid} → ${secondSid}`);
 await call('POST', '/api/floor/desk/leave', { channel: 'client-team', agent: 'portal' });
+
+// Nudges (board.mobile, "nudges", task 416): who needs one is the board's to
+// say, and one route nudges an agent, a team's due agents, or a meeting's.
+console.log('\nnudges');
+{
+  let g = await floor();
+  const ch = (c) => g.channels.find((x) => x.channel === c);
+  ok(g.capabilities.includes('nudges'), "the board names the 'nudges' capability", JSON.stringify(g.capabilities));
+  ok(g.channels.flatMap((c) => c.desks).every((d) => has(d.nudge, ['ok', 'waiting', 'due', 'nudged_at'])) && g.channels.every((c) => Number.isInteger(c.nudges)) && g.meetings.every((m) => Array.isArray(m.nudges)),
+    'every desk.nudge carries waiting, due and nudged_at; every floor a count; every meeting a list');
+  ok(g.channels.every((c) => c.nudges === 0) && g.meetings.every((m) => m.nudges.length === 0), 'nobody is due before anyone has mail');
+  // The rows above have moved the seed about, so who is where is read here:
+  // an agent in the standing meeting the board would nudge, and one asking.
+  const member = g.meetings.find((m) => m.id === st.meeting)?.agents.find((a) => deskOf(g, 'web-team', a)?.nudge.ok);
+  ok(!!member, 'the fixture: an agent in the standing meeting that the board would nudge', JSON.stringify(g.meetings.find((m) => m.id === st.meeting)?.agents));
+  await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'writer', text: 'ASK' });
+  const asker = await until(async () => (deskOf(await floor(), 'docs-team', 'writer')?.nudge?.code === 'asking' ? 'writer' : null));
+  ok(!!asker, 'the fixture: an agent that is asking');
+  r = await call('POST', '/api/floor/nudge', { channel: 'docs-team' });
+  ok(r.status === 200 && r.ok && r.none === true && r.nudged.length === 0, 'nudge all where nobody is due sends nothing and says none', JSON.stringify(r));
+  await mail(st, 'docs-team', 'ops');
+  await mail(st, 'web-team', member);
+  await mail(st, 'docs-team', 'writer');
+  g = await floor();
+  const ops = deskOf(g, 'docs-team', 'ops');
+  ok(ops.nudge.waiting === 1 && ops.nudge.due === true && ops.nudge.nudged_at === null && ch('docs-team').nudges === 1, 'an agent with an unread message is due, and its floor counts it', JSON.stringify(ops.nudge));
+  const room = g.meetings.find((m) => m.id === st.meeting);
+  ok(JSON.stringify(room.nudges) === JSON.stringify([member]) && ch('web-team').nudges === 0, 'a due agent in a meeting is named on the meeting and not counted on its floor', JSON.stringify([room.nudges, ch('web-team').nudges]));
+  const wr = deskOf(g, 'docs-team', 'writer').nudge;
+  ok(wr.waiting === 1 && wr.due === false && wr.ok === false && wr.code === 'asking', 'an agent that is asking has its mail waiting and is not due', JSON.stringify(wr));
+  r = await call('POST', '/api/floor/nudge', { channel: 'docs-team' });
+  ok(r.status === 200 && r.ok && JSON.stringify(r.nudged) === '["ops"]' && r.results[0].ok && typeof r.results[0].started === 'boolean', 'nudge all on a floor nudges its due agents, answered per agent with started', JSON.stringify(r));
+  const word = await until(async () => ((await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=6')).rows ?? []).find((t) => t.role === 'user' && t.text === 'nudge'));
+  ok(!!word, 'the nudge arrives in the agent\'s conversation as a user turn, "nudge"');
+  g = await floor();
+  ok(deskOf(g, 'docs-team', 'ops').nudge.due === false && typeof deskOf(g, 'docs-team', 'ops').nudge.nudged_at === 'string' && deskOf(g, 'docs-team', 'ops').nudge.waiting === 1 && ch('docs-team').nudges === 0,
+    'just nudged, it still has its mail and is not due again: nudged_at says when', JSON.stringify(deskOf(g, 'docs-team', 'ops').nudge));
+  r = await call('POST', '/api/floor/nudge', { channel: 'docs-team' });
+  ok(r.none === true, 'so a second tap sends nothing');
+  r = await call('POST', '/api/floor/nudge', { id: st.meeting });
+  ok(r.status === 200 && JSON.stringify(r.nudged) === JSON.stringify([member]) && Number.isInteger(r.send), 'nudge all in a meeting nudges its due agents, as a room message', JSON.stringify(r));
+  r = await call('POST', '/api/floor/nudge', { channel: 'docs-team', agent: 'ops' });
+  ok(r.status === 200 && JSON.stringify(r.nudged) === '["ops"]', 'the one-agent nudge sends, due or not');
+  r = await call('POST', '/api/floor/nudge', { channel: 'docs-team', agent: 'writer' });
+  ok(r.status === 409 && r.code === 'asking', 'an agent that is asking takes no nudge: 409 asking', JSON.stringify(r));
+  r = await call('POST', '/api/floor/nudge', { channel: 'no-such-team' });
+  ok(r.status === 404 && r.code === 'no_floor', 'a floor the board does not have is 404 no_floor');
+  await mcpCall(st, 'docs-team', 'ops', 'poll_messages', {});
+  const read = deskOf(await floor(), 'docs-team', 'ops').nudge;
+  ok(read.waiting === 0 && read.due === false && read.nudged_at === null, 'once the agent has read its mail, nothing is waiting', JSON.stringify(read));
+  await mcpCall(st, 'web-team', member, 'poll_messages', {});
+  await mcpCall(st, 'docs-team', 'writer', 'poll_messages', {});
+}
 
 // An errored agent carries a code beside its sentence (board.mobile.errors,
 // "an errored agent", task 414). The stand-in ends on DIE with code 3, which
