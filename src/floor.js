@@ -571,6 +571,14 @@ export function askingWhy(pending) {
 }
 
 /** A turn that found the desk signed out, said as the host says it (host/claude.js SIGNED_OUT_WORDS; test:floor holds the two to one). */
+/**
+ * The code for an error Claude Code wrote itself (its StopFailure hook, or
+ * the isApiErrorMessage record the relay files): `signed_out` for the one
+ * the board words itself, `api_error` for any other. Claude Code's own
+ * short code ("invalid_request") is in the sentence and is not promised to
+ * a phone: its list is not ours and has not been measured.
+ */
+export const errorCodeOf = (said) => (said === SIGNED_OUT_WORDS ? 'signed_out' : 'api_error');
 export const SIGNED_OUT_WORDS = 'Not logged in: Claude Code is signed out on this machine. Press Sign in on this desk to sign in again.';
 
 /**
@@ -1827,15 +1835,15 @@ export function ingestHookEvent(store, body, live = null) {
     live?.publish(key, { type: 'state', state: s });
   };
 
-  const turn = (role, text, toolName = null, via = null) => {
+  const turn = (role, text, toolName = null, via = null, code = null) => {
     const clipped = clip(text);
     if (!clipped && !toolName) return 0;
     const id = store.insertTurn({
-      channel, agent, session_id: sessionId, role, text: clipped, tool_name: toolName, via,
+      channel, agent, session_id: sessionId, role, text: clipped, tool_name: toolName, via, code,
     });
     live?.publish(deskKey(channel, agent), {
       type: 'turn',
-      turn: { id, session_id: sessionId, role, text: clipped, tool_name: toolName, via, created_at: new Date().toISOString() },
+      turn: { id, session_id: sessionId, role, text: clipped, tool_name: toolName, via, code, created_at: new Date().toISOString() },
     });
     return id;
   };
@@ -2101,8 +2109,9 @@ export function ingestHookEvent(store, body, live = null) {
       const said = code === 'authentication_failed' || /^\s*Not logged in\b/i.test(words ?? '')
         ? SIGNED_OUT_WORDS
         : code && words ? `${code}: ${words}` : words ?? code ?? 'the turn ended with an API error';
-      if (!mirrored) recorded = turn('error', said);
-      store.setAwaiting(sessionId, 'error', clip(said, 500));
+      const why = errorCodeOf(said);
+      if (!mirrored) recorded = turn('error', said, null, null, why);
+      store.setAwaiting(sessionId, 'error', clip(said, 500), why);
       break;
     }
 
@@ -2577,11 +2586,11 @@ function applyHostEvent(store, live, hostId, ev) {
   const placeholder = placeholderSession(hostId, channel, agent);
   const sessionId = str(ev.session_id) ?? desk.sdk_session_id ?? placeholder;
   const now = new Date().toISOString();
-  const turn = (role, text, toolName = null, via = null) => {
+  const turn = (role, text, toolName = null, via = null, code = null) => {
     const clipped = clip(text);
     if (!clipped && !toolName) return 0;
-    const id = store.insertTurn({ channel, agent, session_id: sessionId, role, text: clipped, tool_name: toolName, via });
-    live.publish(key, { type: 'turn', turn: { id, session_id: sessionId, role, text: clipped, tool_name: toolName, via, created_at: now } });
+    const id = store.insertTurn({ channel, agent, session_id: sessionId, role, text: clipped, tool_name: toolName, via, code });
+    live.publish(key, { type: 'turn', turn: { id, session_id: sessionId, role, text: clipped, tool_name: toolName, via, code, created_at: now } });
     return id;
   };
   const state = (s) => {
@@ -2774,7 +2783,8 @@ function applyHostEvent(store, live, hostId, ev) {
       // An error is the record Claude Code writes when a turn ends in one
       // (isApiErrorMessage), or the host's own, in the same role the hook's
       // StopFailure uses — one role for the desk to read either by.
-      else if (role === 'user' || role === 'assistant' || role === 'thinking' || role === 'error') turn(role, ev.text, null, via);
+      else if (role === 'error') turn(role, ev.text, null, via, errorCodeOf(ev.text));
+      else if (role === 'user' || role === 'assistant' || role === 'thinking') turn(role, ev.text, null, via);
       else return false;
       // No turn is written while the window compacts, so a turn is the end of
       // any compaction still on the desk — the belt to the boundary's braces.
@@ -3159,7 +3169,10 @@ function applyHostEvent(store, live, hostId, ev) {
       // note that only reaches one of them is a note the operator can miss.
       const said = (str(ev.message) ?? 'the host reported an error') +
         (failed && !again ? ' — this is the second time, so the form is not being offered again. Open the window to see what it is holding.' : '');
-      turn('error', said);
+      // The host's code goes with the sentence (task 414), as the host gave
+      // it: a name, or nothing.
+      const why = /^[a-z][a-z0-9_]{0,39}$/.test(str(ev.code) ?? '') ? str(ev.code) : null;
+      turn('error', said, null, null, why);
       // By desk, not by `sessionId`. A host event carries no session id, so the
       // id above is whatever `hosted_desks` happens to hold — and before the
       // host has reported which conversation it is watching, that is a
@@ -3174,7 +3187,7 @@ function applyHostEvent(store, live, hostId, ev) {
       // asks whether it may start" into "something went wrong". The chat line
       // above still says what happened; the prompt says what to do.
       if (str(ev.code) !== 'startup_question') {
-        store.setDeskAwaiting(channel, agent, again ? 'permission_request' : 'error', clip(said, 500));
+        store.setDeskAwaiting(channel, agent, again ? 'permission_request' : 'error', clip(said, 500), why);
         state(again ? 'awaiting' : 'idle');
       }
       break;
@@ -3485,6 +3498,7 @@ export function buildFloor(store, live = null, sessions = null) {
             persona: p.persona,
             kind: s?.awaiting_kind ?? 'permission_request',
             message: s?.awaiting_message ?? booting?.summary ?? null,
+            code: s?.awaiting_kind === 'error' ? s.awaiting_code ?? null : null,
             since,
             waiting_seconds: since ? Math.max(0, Math.round((nowMs - Date.parse(since)) / 1000)) : null,
             cwd: s?.cwd ?? h?.cwd ?? null,
@@ -3692,11 +3706,12 @@ export function buildFloor(store, live = null, sessions = null) {
                 ended_at: iso(s.ended_at),
                 awaiting_kind: s.awaiting_kind,
                 awaiting_message: s.awaiting_message,
+                awaiting_code: s.awaiting_kind === 'error' ? s.awaiting_code ?? null : null,
                 awaiting_since: awaitingSince,
               }
             : null,
           last_turn: t
-            ? fromOf({ role: t.role, text: t.text, tool_name: t.tool_name, via: t.via ?? null, at: iso(t.created_at), id: t.id })
+            ? fromOf({ role: t.role, text: t.text, tool_name: t.tool_name, via: t.via ?? null, code: t.code ?? null, at: iso(t.created_at), id: t.id })
             : null,
           // What this agent last said or thought, which is what its thought
           // bubble shows.

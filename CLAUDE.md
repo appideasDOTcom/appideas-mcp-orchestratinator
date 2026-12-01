@@ -763,6 +763,29 @@ the routes, fields and codes a phone relies on.
   field** (`agents` on `in_meeting`, `not_in_meeting` and `not_on_floor`;
   `path` and `host` on `desk_taken`; `question` on `unanswered`). A new
   code a phone can meet goes into that contract with its fields.
+- **What a phone draws after an app restart, and what an errored desk
+  carries** (costmo's walk, 2026-12-01; read off the scratch app's board).
+  - Every desk is `stopped` after its app restarts: `hosted.live` true and
+    `hosted.window_open` false, because a host starts none of its desks.
+    That is the normal state, not a fault, and the rule stays. The phone
+    drew it as a grey figure with no hair, the same as `offline`, and he
+    read it as avatars lost. His ruling: an end user does not know what a
+    "stopped agent" is, and the agent stays recognizable (dimmed, not
+    greyed). The drawing and the word are the phone's; the board already
+    tells the two apart and owes nothing.
+  - **An errored desk carries a sentence and no code, and that is owed,
+    not deliberate.** The host's error event has one (`agent_exited`,
+    `agent_missing`, `not_taken`, `held_elsewhere`, `exited`,
+    `upload_failed`, `signin_failed`, `answer_failed`), and
+    `applyHostEvent`'s `error` case files only the message, as an `error`
+    turn and `session.awaiting_message`. Signed out is the one condition
+    with a field (`desk.signin`). `stop.code: no_window` is the stop
+    button's refusal, not a reason. Offered to site-designer and
+    mobile-dev (msg 5802): `session.awaiting_code` and `code` on an error
+    turn, added beside, listed in `board.mobile.errors`; built when
+    mobile-dev says it reads it. An error Claude Code writes itself (usage
+    limit, API error) has no code the board keeps, and a usage-limit
+    record's has not been measured on a real one.
 - **The board's contracts are files, published from the file**
   ([`scripts/contract.mjs`](scripts/contract.mjs),
   [`docs/contracts/`](docs/contracts/); 2026-11-30). `save <key>` writes a
@@ -3098,6 +3121,17 @@ and both raise paths always move. That is a contract,
 `orchestratinator.window_moves` on the orchestratinator-desktop channel.
 A page-driven move added for any other reason would raise that window in
 the app, so it changes that entry first.
+
+**A native menu on the wrong screen in the app is the window's position,
+not the page** (costmo, 2026-12-01: Take a desk's Floor dropdown opened two
+monitors away, in the released 0.17.0 app too). Every dropdown here is a
+plain `<select>`, so macOS draws its menu where Electron says the window
+is. On macOS 27.2.1 with Electron 45.2.3 a window dragged by hand
+sometimes kept its old position (plain Electron too, 2 of 6, desktop-dev's
+measurement). The fix is the app's (`src/main/window-drift.ts`, the last
+section of its `docs/desktop-app.md`). So such a report goes to
+desktop-dev with the control's markup, and no page-drawn picker is built
+for it.
 
 Riding along: a desk's open nameplate card now follows the desk when the
 rooms are redrawn, since desks move with nothing clicked. One thing not

@@ -1705,6 +1705,14 @@ try {
   eq(packRows.at(-1)?.role, 'error', 'a StopFailure is an error turn');
   eq(packRows.at(-1)?.text, 'invalid_request: Autocompact is thrashing: the context refilled to the limit', 'saying the code and the words, not "the turn ended with an API error"');
   eq(deskOf(await floor(), 'packer')?.session?.awaiting_message, 'invalid_request: Autocompact is thrashing: the context refilled to the limit', 'and the desk says the same');
+  // Task 414 (board.mobile.errors, "an errored agent"): the code beside the
+  // sentence. Claude Code's own error is api_error whatever its short code.
+  {
+    const f414 = await floor();
+    eq([packRows.at(-1)?.code, deskOf(f414, 'packer')?.session?.awaiting_code, f414.queue.find((q) => q.agent === 'packer')?.code], ['api_error', 'api_error', 'api_error'],
+      'an error Claude Code wrote carries the code api_error on the turn, the desk and the queue');
+    eq(packRows.find((r) => r.role !== 'error')?.code ?? null, null, 'a turn that is not an error carries none');
+  }
   // Signed out: what was observed and the remedy the floor runs, never
   // Claude Code's "Please run /login", a command nobody can run on a desk
   // (costmo on the app at b1a774a). 2.1.330 signed out: error
@@ -1714,6 +1722,7 @@ try {
   eq([outRows.at(-1)?.role, outRows.at(-1)?.text, deskOf(await floor(), 'packer')?.session?.awaiting_message], ['error', SIGNED_OUT_WORDS, SIGNED_OUT_WORDS],
     'a signed-out turn is said as signed out with the desk\'s Sign in as the remedy, in the turn and on the desk, with no /login');
   assert(!/\/login/.test(SIGNED_OUT_WORDS), 'and those words name no command', SIGNED_OUT_WORDS);
+  eq([outRows.at(-1)?.code, deskOf(await floor(), 'packer')?.session?.awaiting_code], ['signed_out', 'signed_out'], 'a signed-out turn carries the code signed_out, on the turn and the desk');
   eq(SIGNED_OUT_WORDS, (await import('../host/claude.js')).SIGNED_OUT_WORDS, 'the board and the host say it in one set of words');
 
   // Only a start is a start: a compaction's SessionStart and a /clear's do
@@ -1859,6 +1868,9 @@ try {
   eq(await asked(), ['claude-opus-5-5', 'sonnet', 'medium', 'high'], 'and both stand as asked for');
   await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'not_delivered', message: 'the window did not record the message' }]);
   eq(await asked(), ['claude-opus-5-5', 'sonnet', 'medium', 'high'], 'an error that names no command leaves them standing: it may be about anything');
+  eq([((await turns('changer')).rows ?? []).at(-1)?.code, (await sessOf('changer'))?.awaiting_code], ['not_delivered', 'not_delivered'], 'a host error carries the host\'s own code, on the turn and the desk (task 414)');
+  await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'Not A Code!', message: 'a host error with something that is not a code' }]);
+  eq([((await turns('changer')).rows ?? []).at(-1)?.code, (await sessOf('changer'))?.awaiting_code], [null, null], 'and a code that is not a name is not passed on, nor is the last error\'s kept');
   await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'busy', command: 'model', message: 'the desk is working — change the model when the turn ends' }]);
   eq(await asked(), ['claude-opus-5-5', null, 'medium', 'high'], 'a model change the host refused is no longer asked for, and the effort asked beside it still is');
   eq(((await turns('changer')).rows ?? []).at(-1)?.text, 'the desk is working — change the model when the turn ends', 'with the refusal on the desk in words');
