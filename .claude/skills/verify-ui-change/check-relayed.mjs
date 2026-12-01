@@ -99,6 +99,38 @@ ok(where.startsWith('Headquarters') && where.endsWith(`at ${machine}`), 'the hea
 ok(!(await k.evalJs(`document.getElementById('building-pick').textContent`)).includes(' at '), 'at the keyboard, no machine is named');
 await p.shot(`${shots}/relayed-floor.png`, null, { scale: 1 });
 
+console.log('\na relayed board that is away is polled less (task 397)');
+// The hop answers as the service's relay does while the board's computer is
+// off (503 board_offline) and counts what it is asked. desktop-dev measured
+// a guest's floor page at 18 requests per 10 s for as long as the owner was
+// away. The first three misses are followed at pace, the next three wait
+// 5 s each, then one poll per 15 s; the count is taken after that has set in.
+const hop = async (body) => (await fetch(`${base}/__hop/away`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})).json();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const polls = (a) => ['/api/floor', '/api/state', '/api/activity'].reduce((n, k) => n + (a[k] ?? 0), 0);
+await hop({ away: false });
+await sleep(10000);
+const online = polls((await hop()).asked);
+ok(online >= 9, 'the fixture: with the board answering, the page polls at its usual pace', `${online} polls in 10 s`);
+await hop({ away: true });
+await until(p, `!document.getElementById('board-down').classList.contains('hidden')`, 'the page says the board is offline', 15000);
+ok(/computer is offline/.test(await p.evalJs(`document.getElementById('board-down').textContent`)), 'the page says the board\'s computer is offline, in the service\'s meaning', await p.evalJs(`document.getElementById('board-down').textContent`));
+await sleep(26000);                      // past the three full-pace misses and the three held 5 s
+await hop({ away: true });               // counts from here
+await sleep(30000);
+const awayPolls = polls((await hop()).asked);
+ok(awayPolls <= 8, 'with the board away, the page asks for it a few times in 30 s where it asked dozens', `${awayPolls} polls in 30 s (at the usual pace about ${online * 3})`);
+ok(awayPolls >= 1, 'and still asks: it is how it learns the board is back', `${awayPolls} polls in 30 s`);
+await hop({ away: false });
+const t0 = Date.now();
+await until(p, `document.getElementById('board-down').classList.contains('hidden')`, 'the page sees the board back', 25000);
+ok(Date.now() - t0 < 22000, 'the board back, the page says so within its longest hold', `${Date.now() - t0} ms`);
+await sleep(1000);
+await hop({ away: false });
+await sleep(10000);
+const again = polls((await hop()).asked);
+ok(again >= 9, 'and polls at its usual pace again', `${again} polls in 10 s`);
+
 console.log('\nthe board goes away under an open page');
 ok(boardPid > 0, 'the fixture named the board\'s pid');
 process.kill(boardPid, 'SIGTERM');

@@ -211,6 +211,23 @@ try {
     assert(!m.buildingChips(bs, 'b_lab').includes(' at '), 'at the keyboard, no machine is named');
   }
 
+  console.log('\nthe page: a relayed board that is away is polled less (task 397)');
+  {
+    const src = readFileSync('src/ui/app.js', 'utf8');
+    const a = src.indexOf('/* ---------- a board that is away: what the page decides ---------- */');
+    const b = src.indexOf('/* ---------- end a board that is away ---------- */');
+    assert(a > 0 && b > a, 'the section is where its markers say');
+    const tmp = `./data/poll-hold-${process.pid}.mjs`;
+    writeFileSync(tmp, `${src.slice(a, b)}\nexport { pollHold };\n`);
+    let m;
+    try { m = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
+    eq([0, 1, 2, 3].map((n) => m.pollHold(n, true)), [0, 0, 0, 0], 'the first three polls a relayed board misses are followed at the usual pace: a blip, a restart back in seconds');
+    eq([4, 5, 6].map((n) => m.pollHold(n, true)), [5000, 5000, 5000], 'the next three are each held five seconds');
+    eq([7, 8, 50, 5000].map((n) => m.pollHold(n, true)), [15000, 15000, 15000, 15000], 'and from then a poll goes every fifteen seconds, however long the board is away');
+    eq([1, 4, 7, 50].map((n) => m.pollHold(n, false)), [0, 0, 0, 0], 'a page on the board\'s own machine is never held: a miss there is the board restarting, and it is back within one poll');
+    eq([m.pollHold(0, true), m.pollHold(undefined, true), m.pollHold(-1, true)], [0, 0, 0], 'and a poll that answered holds nothing');
+  }
+
   console.log('\nthe page: the boards this operator was invited into (costmo, 2026-11-27)');
   {
     const src = readFileSync('src/ui/app.js', 'utf8');
