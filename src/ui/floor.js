@@ -8786,6 +8786,12 @@
       if (r.ok) { floor = await r.json(); floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); }
       else ui.boardDown = boardDownWords(r.status, (await r.json().catch(() => null))?.error ?? null);
     } catch { ui.boardDown = boardDownWords(0, null); }
+    // A relayed page whose board has stopped answering polls it less (task
+    // 397; pollHold in app.js has the measurement and the steps). Counted on
+    // /api/floor alone, and only the timer waits: a poll an action asks for
+    // still goes.
+    if (ui.boardDown) { ui.pollFails = (ui.pollFails ?? 0) + 1; ui.pollHeldUntil = Date.now() + (window.pollHold?.(ui.pollFails, !!floor?.viewer?.remote) ?? 0); }
+    else { ui.pollFails = 0; ui.pollHeldUntil = 0; }
     // Meetings kept with no window (0.14.4): boxed as if a room had them.
     if (ui.floorTab) keepHeld();
     // What happened to bulk nudges still in line, against the payload just read.
@@ -8843,7 +8849,7 @@
   function start() {
     if (ui.timer) return;
     tick();
-    ui.timer = setInterval(tick, POLL_MS);
+    ui.timer = setInterval(() => { if (Date.now() >= (ui.pollHeldUntil ?? 0)) tick(); }, POLL_MS);
     // One typewriter for every monitor on the floor, rather than one each: the
     // work per tick is a string slice per working desk, and a timer per desk
     // would have to be torn down and rebuilt with the rooms.
@@ -10340,11 +10346,16 @@
       try {
         const r = await fetch('./api/floor', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
         if (r.ok && !ui.on) { floor = await r.json(); floorRead = true; }
-      } catch { /* the board's own dot already reports the connection */ }
+        attnFails = r.ok ? 0 : attnFails + 1;
+      } catch { attnFails += 1; /* the board's own dot already reports the connection */ }
+      attnHeldUntil = Date.now() + (window.pollHold?.(attnFails, !!floor?.viewer?.remote) ?? 0);
       publishAttention();
     };
+    // Held like the floor's own poll when a relayed board is away (task 397).
+    let attnFails = 0;
+    let attnHeldUntil = 0;
     read();
-    ui.attnTimer = setInterval(read, POLL_MS);
+    ui.attnTimer = setInterval(() => { if (Date.now() >= attnHeldUntil) read(); }, POLL_MS);
   }
   function stopAttentionPoll() {
     clearInterval(ui.attnTimer);
