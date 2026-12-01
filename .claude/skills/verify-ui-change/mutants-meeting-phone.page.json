@@ -1,0 +1,32 @@
+[
+ [
+  "a standing meeting's close is treated as any close (the 6 s wait)",
+  "src/ui/floor.js",
+  "const stands = !!msg.rejoin && (floor?.meetings",
+  "const stands = false && (floor?.meetings"
+ ],
+ [
+  "its desks are not kept before the rooms are drawn",
+  "src/ui/floor.js",
+  "{ if (stands) keepHeld(); render(); }",
+  "{ render(); }"
+ ],
+ [
+  "a standing meeting reads held to its own side",
+  "src/floor.js",
+  "(m.held && (m.standing || !heldMine({ held_op }))",
+  "(m.held && (!heldMine({ held_op }))"
+ ],
+ [
+  "a standing meeting is listed in meetings_held",
+  "src/db.js",
+  "        WHERE ended_at IS NULL AND held_at IS NOT NULL AND standing = 0 ORDER BY id`",
+  "        WHERE ended_at IS NULL AND held_at IS NOT NULL ORDER BY id`"
+ ],
+ [
+  "the last window closing ends a standing meeting",
+  "src/floor.js",
+  "    if (!final && room.standing && !room.ended_at) {",
+  "    if (false) {"
+ ]
+]

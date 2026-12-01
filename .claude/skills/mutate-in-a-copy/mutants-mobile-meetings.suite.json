@@ -1,0 +1,170 @@
+[
+ [
+  "a send matched more than once a desk",
+  "floor",
+  "src/floor.js",
+  "    const hit = sends.find((x) => !used.has(`${x.id}:${r.agent}`)",
+  "    const hit = sends.find((x) => true"
+ ],
+ [
+  "no time bound on a copy",
+  "floor",
+  "src/floor.js",
+  "&& at <= Date.parse(took(x)?.sent_at ?? x.at) + MEET_SEND_SLACK_MS);",
+  ");"
+ ],
+ [
+  "preview ignores when a desk joined",
+  "floor",
+  "src/floor.js",
+  "    if (t && t.id > (Number(p.since) || 0) && (!preview || t.id > preview.id))",
+  "    if (t && (!preview || t.id > preview.id))"
+ ],
+ [
+  "a copy on a desk it did not reach",
+  "floor",
+  "src/floor.js",
+  "      && !!took(x)\n",
+  "\n"
+ ],
+ [
+  "a standing meeting is listed as held (the app would reopen it)",
+  "floor",
+  "src/db.js",
+  "        WHERE ended_at IS NULL AND held_at IS NOT NULL AND standing = 0 ORDER BY id`",
+  "        WHERE ended_at IS NULL AND held_at IS NOT NULL ORDER BY id`"
+ ],
+ [
+  "a standing meeting reads held to its own side",
+  "floor",
+  "src/floor.js",
+  "(m.held && (m.standing || !heldMine({ held_op }))",
+  "(m.held && (!heldMine({ held_op }))"
+ ],
+ [
+  "the last window closing ends a standing meeting",
+  "floor",
+  "src/floor.js",
+  "    if (!final && room.standing && !room.ended_at) {",
+  "    if (false) {"
+ ],
+ [
+  "a crashed window lets a standing meeting lapse",
+  "floor",
+  "src/db.js",
+  "        WHERE ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL OR standing = 1) ORDER BY id`",
+  "        WHERE ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL) ORDER BY id`"
+ ],
+ [
+  "hold: true does not make it stand",
+  "floor",
+  "src/floor.js",
+  "store.holdMeeting(id, requesterOp(req)); store.standMeeting(id); }",
+  "store.holdMeeting(id, requesterOp(req)); }"
+ ],
+ [
+  "a second session that never starts stays in its meeting",
+  "floor",
+  "src/floor.js",
+  "      if (!said && t.age_s < TWIN_UNSEATED_S) continue;",
+  "      continue;"
+ ],
+ [
+  "the board settles a room window's second session too",
+  "floor",
+  "src/floor.js",
+  "      if (!t.for_meeting || !t.by_board || store.hostedDesk(t.channel, t.agent)) continue;",
+  "      if (!t.for_meeting || store.hostedDesk(t.channel, t.agent)) continue;"
+ ],
+ [
+  "an old refusal is read as a later session's",
+  "floor",
+  "src/floor.js",
+  "x.role === 'error' && !refusalsRead.has(x.id) && SECOND_REFUSED",
+  "x.role === 'error' && SECOND_REFUSED"
+ ],
+ [
+  "a seated second session is taken out by a later refusal",
+  "floor",
+  "src/floor.js",
+  "      if (!t.for_meeting || !t.by_board || store.hostedDesk(t.channel, t.agent)) continue;",
+  "      if (!t.for_meeting || !t.by_board) continue;"
+ ],
+ [
+  "an add with second: true puts the named desk in, not its second session",
+  "floor",
+  "src/floor.js",
+  "      agents = agents.map((a) => asked.get(a) ?? a);",
+  "      agents = agents.map((a) => a);"
+ ],
+ [
+  "anyone gets a second session of another operator's agent",
+  "service",
+  "src/floor.js",
+  "    if (theirs.length) {\n      return { status: 403",
+  "    if (false) {\n      return { status: 403"
+ ],
+ [
+  "a message to a starting second session is refused, not held",
+  "floor",
+  "src/floor.js",
+  "      if (starting(agent)) { waits.push(agent); return { agent, ok: true, held: 'starting' }; }\n",
+  ""
+ ],
+ [
+  "what was held is never sent",
+  "floor",
+  "src/floor.js",
+  "  function deliverHeld() {\n    for (const w of store.meetingHeld()) {",
+  "  function deliverHeld() {\n    for (const w of []) {"
+ ],
+ [
+  "what was held is sent at every look",
+  "floor",
+  "src/floor.js",
+  "      store.dropMeetingHeld(w.id);\n      if (!t) {",
+  "      if (!t) {"
+ ],
+ [
+  "a held message for a session that never started still reads on its way",
+  "floor",
+  "src/floor.js",
+  "        store.setMeetingSendResult(w.send_id, w.agent, { ok: false, code: 'second_not_started', error: text });\n",
+  ""
+ ],
+ [
+  "a held copy is matched from when it was typed",
+  "floor",
+  "src/floor.js",
+  "at <= Date.parse(took(x)?.sent_at ?? x.at) + MEET_SEND_SLACK_MS);",
+  "at <= Date.parse(x.at) + MEET_SEND_SLACK_MS);"
+ ],
+ [
+  "a touch from the holding window clears the hold",
+  "floor",
+  "src/floor.js",
+  "    if (heldHere(req, room)) return res.json({ ok: true, live: true, held: true, room: roomOut(room) });\n",
+  ""
+ ],
+ [
+  "a save from the holding window puts its window back",
+  "floor",
+  "src/floor.js",
+  "if (!room.ended_at && !heldHere(req, room)) seeWindow(req, room.id);",
+  "if (!room.ended_at) seeWindow(req, room.id);"
+ ],
+ [
+  "the hold does not record its window",
+  "floor",
+  "src/floor.js",
+  "store.holdMeeting(room.id, requesterOp(req), w)",
+  "store.holdMeeting(room.id, requesterOp(req))"
+ ],
+ [
+  "an owner's hold keeps the guest's as whose it is",
+  "service",
+  "src/db.js",
+  "held_at = datetime('now'), held_op = ?, held_wid = ?",
+  "held_at = datetime('now'), held_op = COALESCE(?, held_op), held_wid = ?"
+ ]
+]

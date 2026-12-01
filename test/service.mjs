@@ -211,6 +211,23 @@ try {
     assert(!m.buildingChips(bs, 'b_lab').includes(' at '), 'at the keyboard, no machine is named');
   }
 
+  console.log('\nthe page: a relayed board that is away is polled less (task 397)');
+  {
+    const src = readFileSync('src/ui/app.js', 'utf8');
+    const a = src.indexOf('/* ---------- a board that is away: what the page decides ---------- */');
+    const b = src.indexOf('/* ---------- end a board that is away ---------- */');
+    assert(a > 0 && b > a, 'the section is where its markers say');
+    const tmp = `./data/poll-hold-${process.pid}.mjs`;
+    writeFileSync(tmp, `${src.slice(a, b)}\nexport { pollHold };\n`);
+    let m;
+    try { m = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
+    eq([0, 1, 2, 3].map((n) => m.pollHold(n, true)), [0, 0, 0, 0], 'the first three polls a relayed board misses are followed at the usual pace: a blip, a restart back in seconds');
+    eq([4, 5, 6].map((n) => m.pollHold(n, true)), [5000, 5000, 5000], 'the next three are each held five seconds');
+    eq([7, 8, 50, 5000].map((n) => m.pollHold(n, true)), [15000, 15000, 15000, 15000], 'and from then a poll goes every fifteen seconds, however long the board is away');
+    eq([1, 4, 7, 50].map((n) => m.pollHold(n, false)), [0, 0, 0, 0], 'a page on the board\'s own machine is never held: a miss there is the board restarting, and it is back within one poll');
+    eq([m.pollHold(0, true), m.pollHold(undefined, true), m.pollHold(-1, true)], [0, 0, 0], 'and a poll that answered holds nothing');
+  }
+
   console.log('\nthe page: the boards this operator was invited into (costmo, 2026-11-27)');
   {
     const src = readFileSync('src/ui/app.js', 'utf8');
@@ -413,6 +430,12 @@ try {
       const r = await asGuest(path, { id: priv.room.id, ...body });
       eq([r.status, r.body?.code], [404, 'no_room'], `${path.split('/').pop()} of a room on a floor outside its card: no such room, to the guest`);
     }
+    // A phone's two routes (board.mobile, "meetings"; task 376): a room's
+    // message and its conversation are named by the room's number too.
+    eq([(await asGuest('/api/floor/meeting/send', { id: priv.room.id, text: 'hi' })).status, (await asGuest('/api/floor/meeting/send', { id: priv.room.id, text: 'hi' })).body?.code], [404, 'no_room'], 'send to a room on a floor outside its card: no such room, to the guest');
+    const gt = await json(await fetch(`${B}/api/floor/meeting/turns?id=${priv.room.id}`, { headers: hdr(guest()) }));
+    eq([gt.status, gt.body?.code], [404, 'no_room'], "a room's conversation on a floor outside its card: no such room, to the guest");
+    eq((await json(await fetch(`${B}/api/floor/meeting/turns?id=${mine.room.id}`, { headers: hdr(guest()) }))).status, 200, "a room's conversation on its own building's floor: read");
     eq((await json(await fetch(`${B}/api/floor/meetings`))).body.rows.find((x) => x.id === priv.room.id)?.ended_at ?? null, null, 'and the owner\'s room is untouched: still open, Dev still in it');
     eq((await asGuest('/api/floor/meeting/touch', { id: mine.room.id, window: 'g-win' })).body?.live, true, 'a room on its own building\'s floor: reached');
     const gf = await (await fetch(`${B}/api/floor`, { headers: hdr(guest()) })).json();
@@ -432,6 +455,15 @@ try {
     eq((await asGuest('/api/floor/meeting/hold', { id: mine.room.id, window: 'g-win' })).body?.held, true, 'and its app quits with the room open: held, by the guest');
     eq(await rowOf(hdr(guest())), [true, false, true, false], 'now the guest\'s floor reads it as its own hold');
     eq(await rowOf({}), [false, true, false, false], 'and the owner\'s as the other side\'s');
+    // And back again (QA, PR #70 comment 7259813448: with the hold written
+    // as COALESCE(?, held_op), the owner's hold, whose op is null, kept the
+    // guest's, and no row saw it: every row before this held as the owner
+    // first).
+    const asOwner = (path, body) => fetch(`${B}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(json);
+    eq((await asOwner('/api/floor/meeting/touch', { id: mine.room.id, window: 'o-win2' })).body?.live, true, 'the owner opens it by a click');
+    eq((await asOwner('/api/floor/meeting/hold', { id: mine.room.id, window: 'o-win2' })).body?.held, true, 'and its app quits with the room open: held, by the owner, after the guest');
+    eq(await rowOf({}), [true, false, true, false], 'the owner\'s floor reads it as its own hold again');
+    eq(await rowOf(hdr(guest())), [false, true, false, false], 'and the guest\'s as the other side\'s');
     for (const r of [priv, mine]) await fetch(`${B}/api/floor/meeting/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: r.room.id, final: true }) });
   }
 
@@ -475,6 +507,21 @@ try {
     eq(await act('/api/floor/browse', { host_id: 'op_g~mac', path: '/g' }), 'host_not_yours', 'nor browse its folders');
     eq(await act('/api/floor/pick', { host_id: 'op_g~mac' }), 'host_not_yours', 'nor open its folder dialog');
     eq(await act('/api/floor/read', { channel: 'open-floor', agent: 'gdev', session_id: 's' }), 'desk_not_yours', 'nor read the guest\'s agent\'s conversation off its disk');
+    {
+      // A second meeting from a phone (task 385): a second session is a new
+      // Claude Code on its agent's own computer, so only its own operator
+      // asks for one. Each side may still put the other's desk in a meeting.
+      const mk = (body, p) => fetch(`${B}/api/floor/meeting`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify(body) }).then(json);
+      const one = await mk({ channel: 'open-floor', agents: ['gdev', 'odev'], hold: true }, owner());
+      eq(one.status, 200, 'the fixture: a meeting holding the guest\'s desk and the owner\'s');
+      let two = await mk({ channel: 'open-floor', agents: ['gdev'], hold: true, second: true }, owner());
+      eq([two.status, two.body?.code, two.body?.agents], [403, 'desk_not_yours', ['gdev']], 'the owner asking for a second session of the guest\'s agent, already in a meeting: refused, naming it');
+      two = await mk({ channel: 'open-floor', agents: ['odev'], hold: true, second: true }, guest());
+      eq([two.status, two.body?.code, two.body?.agents], [403, 'desk_not_yours', ['odev']], 'and the guest of the owner\'s');
+      const twins = (await (await fetch(`${B}/api/floor`)).json()).channels.find((c) => c.channel === 'open-floor').desks.filter((d) => d.twin).map((d) => d.agent);
+      eq(twins, [], 'and nothing was made by either refusal');
+      await fetch(`${B}/api/floor/meeting/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: one.body.room.id, final: true }) });
+    }
     eq(await act('/api/floor/browse', { host_id: 'h-own', path: '/o' }, guest()), 'relay_host_id', 'and the guest not the owner\'s host');
     // A name another operator holds is refused at the take, in words, not
     // taken and then silently left unfiled (desktop-dev's M3 walk, b).

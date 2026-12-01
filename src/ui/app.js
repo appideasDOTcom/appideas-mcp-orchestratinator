@@ -267,6 +267,35 @@ function guestBoardsHtml(list) {
 
 /* ---------- end guest boards ---------- */
 
+/* ---------- a board that is away: what the page decides ---------- */
+/**
+ * How long this page holds its polls after `fails` in a row went unanswered
+ * (a 5xx or no response), when it is a relayed page (task 397).
+ *
+ * A page open on somebody else's board, or on one's own from away, reaches
+ * it through the service, and when that board's computer is off the relay
+ * answers every poll 503 board_offline. The page went on at full rate:
+ * measured by desktop-dev on a guest's floor window with the owner's app
+ * quit, 18 requests per 10 s, every one a 503, and 13 more that failed, for
+ * as long as the owner was away, each an auth read and a plan check on the
+ * service. So the first three misses are polled as ever (a blip, a restart
+ * that is back in seconds), the next three wait 5 s each, and after that a
+ * poll goes every 15 s, which is how long the page may take to see the
+ * board back. The first answer puts it back to full rate.
+ *
+ * Not on the board's own machine: there a poll that fails is the board
+ * restarting under the app or a deploy, it costs nobody anything, and the
+ * page being back within one poll of the board is worth keeping. And not
+ * for a poll somebody asked for (the ↻, an action's own refresh), only for
+ * the timer's.
+ */
+const POLL_HOLDS = [0, 0, 0, 0, 5000, 5000, 5000, 15000];
+function pollHold(fails, remote) {
+  if (!remote || !(fails > 0)) return 0;
+  return POLL_HOLDS[Math.min(Math.floor(fails), POLL_HOLDS.length - 1)];
+}
+/* ---------- end a board that is away ---------- */
+
 /** What the address asked for, then the stored choice. */
 let buildingWanted = (() => {
   const q = new URLSearchParams(location.search);
@@ -2556,6 +2585,14 @@ el.setBody.addEventListener('change', (e) => {
 /* ---------- polling ---------- */
 
 let inFlight = false;
+// Polls in a row that went unanswered, and until when the timer's polls are
+// held for it (pollHold). `remote` is what the last payload said of this
+// viewer, the floor's or the board's: it cannot be read off a 503.
+let pollFails = 0;
+let pollHeldUntil = 0;
+const pageIsRemote = () => !!(ui.state?.viewer?.remote ?? globalThis.floorViewer?.()?.remote);
+// The floor's own poll (floor.js) holds by the same rule.
+window.pollHold = pollHold;
 
 /* A poll the board has not answered in this long fails, the dot says so, and
    the next tick runs (task 264). Without a limit one request held open kept
@@ -2580,6 +2617,8 @@ async function getJson(url) {
 async function tick({ background = false } = {}) {
   if (inFlight) return;
   if (background && document.hidden) return; // don't poll a tab nobody is looking at
+  // A relayed page whose board has stopped answering polls it less (pollHold).
+  if (background && Date.now() < pollHeldUntil) return;
   inFlight = true;
   try {
     if (POPOUT || SETTINGS_PAGE) {
@@ -2596,6 +2635,7 @@ async function tick({ background = false } = {}) {
       // as the same desk's popout.
       renderUpdate(ui.state);
       el.dot.className = 'dot';
+      pollFails = 0; pollHeldUntil = 0;
       return;
     }
     const qs = new URLSearchParams({ limit: String(ui.limit) });
@@ -2616,9 +2656,12 @@ async function tick({ background = false } = {}) {
     renderLog(activity.rows);
     el.dot.className = 'dot';
     el.dot.title = `connected · updated ${new Date().toLocaleTimeString()}`;
+    pollFails = 0; pollHeldUntil = 0;
   } catch (err) {
     el.dot.className = 'dot down';
     el.dot.title = `cannot reach the server: ${err?.message ?? err}`;
+    pollFails += 1;
+    pollHeldUntil = Date.now() + pollHold(pollFails, pageIsRemote());
   } finally {
     inFlight = false;
   }

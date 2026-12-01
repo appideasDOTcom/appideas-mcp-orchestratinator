@@ -6675,11 +6675,26 @@
      window wider grows the desk in every popout with it. */
   const SCALE_KEY = 'orch.deskScale';
   const DESK_SCALE_DEFAULT = ROOM_MAX_W / ROOM_W;
-  function recordDeskScale() {
+  /* What this window last measured. A floor window writes only when its own
+     measure changes (it opened, it was resized, its layout moved), never
+     because the stored value is another window's. It used to write whenever
+     the stored value was not its own, at every draw, so two floor windows of
+     different widths rewrote each other's at each 2 s poll, and every write
+     is a `storage` event that redraws each popout's desk: the desk flipped
+     between the two sizes (costmo, 2026-11-29, "flashing slightly larger,
+     then smaller"; check-pop-scale.mjs, 12 flips in 12 s). Now the floor
+     window last opened or resized sets the size, and it holds. A resize
+     writes even when the room keeps its width (it is capped at ROOM_MAX_W):
+     the operator acted on this window, so its size is the one meant. */
+  let scaleMeasured = null;
+  function recordDeskScale({ resized = false } = {}) {
+    if (resized) scaleMeasured = null;
     const r = document.querySelector('#floor-rooms svg.room');
     const w = r?.getBoundingClientRect().width;
     if (!w) return;
     const s = (w / ROOM_W).toFixed(3);
+    if (s === scaleMeasured) return;
+    scaleMeasured = s;
     try { if (localStorage.getItem(SCALE_KEY) !== s) localStorage.setItem(SCALE_KEY, s); } catch { /* a popout then draws at the default */ }
   }
   function deskScale() {
@@ -6748,7 +6763,7 @@
     window.addEventListener('resize', popLayout);
     window.addEventListener('storage', (e) => { if (e.key === SCALE_KEY) popLayout(); });
   } else {
-    window.addEventListener('resize', recordDeskScale);
+    window.addEventListener('resize', () => recordDeskScale({ resized: true }));
   }
 
   /** A popout going, by its own word (`gone`) or by its lock coming free. */
@@ -6758,7 +6773,14 @@
     if (o && o.id && o.id !== msg.id) return;    // another window's word, about one it does not hold
     if (!o) return;                              // already back: "Bring chat back here" took it
     ui.popWins.delete(k);
-    if (o.meeting && o.meeting !== 'new' && !o.kept) ui.leftHere.set(k, { meeting: String(o.meeting), at: Date.now() });
+    // A standing meeting (made on a phone; `standing` on /api/floor) is not
+    // ended by its window closing, so there is no End for an older poll to
+    // have missed, which is what LEFT_HERE_MS waits out: its desks are kept
+    // for it at once. Without this its box left the floor for some seconds
+    // after the window closed and then came back (check-meeting-phone's
+    // samples, 2026-11-30). End meeting (`now`, not `rejoin`) is as before.
+    const stands = !!msg.rejoin && (floor?.meetings ?? []).some((x) => String(x.id) === String(o.meeting) && x.standing);
+    if (o.meeting && o.meeting !== 'new' && !o.kept && !stands) ui.leftHere.set(k, { meeting: String(o.meeting), at: Date.now() });
     // A meeting room's window closing for a reload (issue #44) says `here`
     // again in a moment, like a popout's; held out for REJOIN_MS so the
     // floor's panel does not flash a composer in between, and then simply
@@ -6766,7 +6788,9 @@
     if (msg.rejoin) {
       ui.outs.set(k, { at: Date.now() - POP_TTL_MS + REJOIN_MS, id: o.id, held: false, meeting: o.meeting ?? null });
       // The rooms too: the desk leaves its meeting's box as it comes back.
-      setTimeout(() => { if (!isOut(msg.channel, msg.agent)) render(); }, REJOIN_MS + 50);
+      // A standing meeting's desk does not come back: it is kept for its
+      // meeting from the payload in hand, before the rooms are drawn.
+      setTimeout(() => { if (!isOut(msg.channel, msg.agent)) { if (stands) keepHeld(); render(); } }, REJOIN_MS + 50);
       return;
     }
     // Its own Re-attach is the operator asking for it here now, and so is
@@ -7017,7 +7041,10 @@
    */
   function meetingTouch() {
     const m = ui.meeting;
-    if (!m?.id || m.phase !== 'live') return Promise.resolve();
+    // A window that has held its meeting (the app quitting) says nothing
+    // more: a touch in the moment before it closes cleared the hold
+    // (desktop-dev's two-app walk; the board ignores one too, held_wid).
+    if (!m?.id || m.phase !== 'live' || m.held) return Promise.resolve();
     m.touchedAt = Date.now();
     return post('./api/floor/meeting/touch', { id: m.id, window: POP_ID })
       .then((got) => {
@@ -7072,7 +7099,7 @@
    */
   function meetingSave() {
     const m = ui.meeting;
-    if (!m?.id || m.phase === 'ended') return;
+    if (!m?.id || m.phase === 'ended' || m.held) return;
     // A desk still being reopened is saved as the record had it (absent):
     // what its desk is on until the reopen lands is not this room's
     // conversation, and if the reopen fails the record would keep that.
@@ -7104,6 +7131,34 @@
    * it. A payload is used only while nothing of this window's is in flight,
    * and only when it is newer than what this window last read.
    */
+  /**
+   * A desk the record no longer has, taken out here with why. "From another
+   * window or a phone": a phone changes a meeting's people too (task 385),
+   * and "in another meeting-room window" was said of it (seen in
+   * check-meeting-second's first run). And a second session the board made
+   * for a phone that never started is taken out by the board, with its
+   * reason kept as a note on the meeting (`notes` on /meeting/turns): the
+   * window says that reason, where it used to say only that "ops-2 was
+   * taken out", by an id nobody had seen. Asked once a desk (`m.leaving`):
+   * the answer is a request away, and the record is followed at every poll.
+   */
+  function meetingFollowOut(agent) {
+    const m = ui.meeting;
+    if (!m) return;
+    m.leaving = m.leaving ?? new Set();
+    if (m.leaving.has(agent)) return;
+    m.leaving.add(agent);
+    const plain = () => `${meetPersona(agent)} was taken out of the room from another window or a phone.`;
+    fetch(`./api/floor/meeting/turns?id=${encodeURIComponent(m.id)}&limit=1`).then((x) => x.json())
+      .then((got) => {
+        const n = (got?.notes ?? []).filter((x) => x.agent === agent && x.code === 'second_not_started').pop();
+        return n ? `A second session of ${meetPersona(n.of ?? agent)} did not start, so it is not in this room: ${n.text}` : plain();
+      })
+      .catch(plain)
+      .then((words) => { if (ui.meeting === m && m.parts.some((p) => p.agent === agent)) meetingRemove(agent, words, { follow: true }); })
+      .finally(() => m.leaving.delete(agent));
+  }
+
   function meetingFollowRecord(agents, rev, own = false) {
     const m = ui.meeting;
     if (!m || m.phase !== 'live') return;
@@ -7115,7 +7170,7 @@
     for (const p of [...m.parts]) {
       if (want.has(p.agent)) { p.inRecord = true; continue; }
       if (own || !p.inRecord || p.arriving || p.reopen) continue;
-      meetingRemove(p.agent, `${meetPersona(p.agent)} was taken out of the room in another meeting-room window.`, { follow: true });
+      meetingFollowOut(p.agent);
     }
     // A desk this window could not take (out in a window of its own here)
     // is said once, and tried again only once the record has let it go.
@@ -7126,7 +7181,7 @@
       m.joining.add(a);
       meetingJoin(a, { quiet: true })
         .then((ok) => {
-          if (ok) { const p = m.parts.find((x) => x.agent === a); if (p) p.inRecord = true; meetingNote(`${meetPersona(a)} was added to the room in another meeting-room window.`); openMeetingStream(); }
+          if (ok) { const p = m.parts.find((x) => x.agent === a); if (p) p.inRecord = true; meetingNote(`${meetPersona(a)} was added to the room from another window or a phone.`); openMeetingStream(); }
           else m.declined.add(a);
           render();
         })
@@ -8731,6 +8786,12 @@
       if (r.ok) { floor = await r.json(); floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); }
       else ui.boardDown = boardDownWords(r.status, (await r.json().catch(() => null))?.error ?? null);
     } catch { ui.boardDown = boardDownWords(0, null); }
+    // A relayed page whose board has stopped answering polls it less (task
+    // 397; pollHold in app.js has the measurement and the steps). Counted on
+    // /api/floor alone, and only the timer waits: a poll an action asks for
+    // still goes.
+    if (ui.boardDown) { ui.pollFails = (ui.pollFails ?? 0) + 1; ui.pollHeldUntil = Date.now() + (window.pollHold?.(ui.pollFails, !!floor?.viewer?.remote) ?? 0); }
+    else { ui.pollFails = 0; ui.pollHeldUntil = 0; }
     // Meetings kept with no window (0.14.4): boxed as if a room had them.
     if (ui.floorTab) keepHeld();
     // What happened to bulk nudges still in line, against the payload just read.
@@ -8788,7 +8849,7 @@
   function start() {
     if (ui.timer) return;
     tick();
-    ui.timer = setInterval(tick, POLL_MS);
+    ui.timer = setInterval(() => { if (Date.now() >= (ui.pollHeldUntil ?? 0)) tick(); }, POLL_MS);
     // One typewriter for every monitor on the floor, rather than one each: the
     // work per tick is a string slice per working desk, and a timer per desk
     // would have to be torn down and rebuilt with the rooms.
@@ -10285,11 +10346,16 @@
       try {
         const r = await fetch('./api/floor', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
         if (r.ok && !ui.on) { floor = await r.json(); floorRead = true; }
-      } catch { /* the board's own dot already reports the connection */ }
+        attnFails = r.ok ? 0 : attnFails + 1;
+      } catch { attnFails += 1; /* the board's own dot already reports the connection */ }
+      attnHeldUntil = Date.now() + (window.pollHold?.(attnFails, !!floor?.viewer?.remote) ?? 0);
       publishAttention();
     };
+    // Held like the floor's own poll when a relayed board is away (task 397).
+    let attnFails = 0;
+    let attnHeldUntil = 0;
     read();
-    ui.attnTimer = setInterval(read, POLL_MS);
+    ui.attnTimer = setInterval(() => { if (Date.now() >= attnHeldUntil) read(); }, POLL_MS);
   }
   function stopAttentionPoll() {
     clearInterval(ui.attnTimer);

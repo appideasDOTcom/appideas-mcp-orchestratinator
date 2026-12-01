@@ -67,3 +67,32 @@ for that, because the scratchpad path in a message is no use on Windows.
 - For anything a new operator meets, desktop-dev's walk of the real app at
   that tree before it reaches costmo (CLAUDE.md, Tests, "Green suites did not
   prove a new operator's first session").
+
+## A fix found after the PR is approvable: built outside the tree
+
+Once a PR into main is approvable, nothing goes into the tree until costmo
+has merged (CLAUDE.md, Conventions). A fault found then, such as 0.16.3's
+row 8 (desktop-dev's two-app walk: the room window's own 2 s touch landed
+after its hold and undid it), is still built and proven, just not in the
+tree. That round it was ready 20 minutes after the report, and QA filed it
+as the next round's first item with nothing to redo. The steps:
+
+```
+D=.claude/skills/mutate-in-a-copy
+C=$($D/copy-repo.sh /tmp/<round>/fix)        # the tree's bytes, no .git
+# edit in $C, then run the suites there, on ports of their own
+(cd $C && FLOOR_TEST_PORT=8931 npm run test:floor)
+# page checks take any folder
+PORT=8977 CDP=9347 .claude/skills/verify-ui-change/run-check-meeting-held.sh $C
+# the patch, in git's shape, against the base commit
+for f in <changed files>; do diff -u --label a/$f --label b/$f $f $C/$f; done > /tmp/<round>/fix.patch
+git apply --check /tmp/<round>/fix.patch    # proves it applies to the base
+```
+
+`diff -u` without `--label` writes the scratch path into the header, and
+`git apply` refuses it. Post it as any patch: base, sha256 of the patch and
+of each file, readings, mutants. Say in the message that the tree is
+untouched, and that whether it goes into this PR or the next round is QA's
+and costmo's call. Then write the patch's place into the round's memory
+file: `/tmp` goes at a reboot, and the board message is what rebuilds it.
+

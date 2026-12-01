@@ -446,6 +446,27 @@ them) decide what can share the CPU, and the host and window suites should
 still run alone — under load their pane cases go red on timing (CLAUDE.md,
 Tests).
 
+## Mutating a tree that is not the repo
+
+`run-mutants.mjs` and `copy-repo.sh` always copy **the repo the script
+lives in**, wherever you run them from. Pointed at a fix held outside the
+tree (post-a-patch, "built outside the tree"), every mutant reads `DID NOT
+APPLY … occurs 0 times`, because the copy holds the tree's code, not the
+fix's (0.16.3's held_wid patch, first try). Make a copy of the scratch tree
+itself, and drive `run-mutant.sh` inside it once per mutant:
+
+```
+rsync -a --exclude node_modules /tmp/<round>/fix/ /tmp/<round>/fix-m/
+ln -s "$PWD/node_modules" /tmp/<round>/fix-m/node_modules
+cd /tmp/<round>/fix-m && FLOOR_TEST_PORT=8932 \
+  .claude/skills/mutate-in-a-copy/run-mutant.sh "<name>" floor src/floor.js '<old>' '<new>'
+```
+
+`mutate.py`'s rules hold there too: the copy has no `.git`, and the old
+text must occur exactly once. There is no `--control` on this path, so the
+unmutated suite run in the scratch tree, just before, is the control. Say
+so in the report.
+
 ## The Node the copy runs on
 
 A suite that cannot load better-sqlite3 prints no ✗. On this machine's
@@ -510,3 +531,28 @@ Two survivors were real gaps and have rows now: lifecycle `completed` and
 `cancelled` arrive *after* the result (measured on 2.1.330) and were read as
 a turn starting, leaving a desk "working" for good (the stand-ins send both
 now), and an effort saved with no model known was said as saved.
+
+## Three readings from 2026-11-30 (the phone's meeting routes)
+
+- **A mutant caught by a crash is not caught.** `a copy on a desk it did
+  not reach` read "1 failing" in 15 s, where the suite takes two minutes:
+  the mutation made a later line throw, the suite's catch printed one ✗ and
+  stopped. Run a suspicious one again with `--logs <dir>` and read which row
+  went red. The fix was in the code (a `?.`), after which the mutant was red
+  on the row that names it. A run far shorter than its suite's control is
+  the sign. (The service suite really is two seconds: there the control's
+  time is the comparison, not a guess.)
+- **A kept list goes stale the day its lines are edited.** Four saved
+  mutants stopped applying within hours of being written, because later
+  edits touched the same lines. `validate-mutants.mjs <list>` after any
+  change to a file a list names, and before quoting a list as proof. The
+  contract check's list has its own:
+  `mobile-scratch-board/run-contract-mutants.sh --check`.
+- **Two batches at once need two copies.** `run-mutants.mjs` and
+  `run-page-mutants.mjs` both default to `$TMPDIR/orch-mutate-copy`, and a
+  second run refreshes the copy under the first. Give one of them
+  `--dest <dir>` (and its own `FLOOR_TEST_PORT` and the like).
+
+A check that is not an `npm run test:*` suite has its own runner in this
+shape: `mobile-scratch-board/run-contract-mutants.sh` runs `check.sh`
+against the copy's own scratch board, one mutant at a time.

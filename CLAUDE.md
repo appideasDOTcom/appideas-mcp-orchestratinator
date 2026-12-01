@@ -604,6 +604,188 @@ and 36).
   service, its builds, or where we test is published until costmo gives
   the go (2026-11-28).
 
+## The mobile app (0.17.0, costmo 2026-11-29)
+
+A phone and tablet app (its own repo, orchestratinator-mobile-dev's) that
+remote-controls an operator's own boards through the service. The board
+stays on the computer; the phone carries no agents and no MCP. The plan
+is contract `mobile.plan`; this repo's half is contract **`board.mobile`**,
+the routes, fields and codes a phone relies on.
+- **A shipped phone cannot be told to upgrade, so `board.mobile` only
+  grows.** A field, route or code it lists is never renamed or removed in
+  place; new ones go beside. `MOBILE_API` in `src/floor.js` (served on
+  `/health` and `/api/floor` as `mobile_api`) moves only when a promise in
+  that contract changes meaning or goes, and a phone that reads a higher
+  number says "update the app". A board without it (0.16.3 and older) reads
+  as too old. So before changing anything in `/api/floor`'s desk shape,
+  `/api/floor/turns`, the stream's events, chat, permission, answer,
+  interrupt, open, folders, browse, desk, take or leave, read `board.mobile`.
+- **A phone is the board's own page opened remotely**: the service turns
+  its device Key into a relayed request signed as role owner (`via=page`),
+  so nothing on the board tells a phone from a page, and nothing needs to.
+- Built for it: `/api/floor/turns?before=` (paging back), `mobile_api`,
+  and the re-take fix (a desk taken, left before anyone spoke in it and
+  taken again resumed a conversation never written; `bind()` now goes
+  through `resumeId()`). The scratch board a phone is developed against is
+  **mobile-scratch-board** (real server and host, the suites' stand-in
+  Claude Code, a hop signing as the relayed owner), and its `check.sh`
+  drives every route the contract lists and fails on a promise broken.
+- **Meeting rooms for a phone** (task 376, costmo 2026-11-30: the phone
+  cannot launch without them, "the best place to get work done in the
+  system"). Contract **`board.mobile.meetings`**; the model in words is
+  board.mobile's "meetings". What a phone has that a room window does not
+  need, each additive:
+  - **`capabilities: ['meetings']`** on `/health` and `/api/floor`
+    (`MOBILE_CAPABILITIES`). `mobile_api` stays 1: a number moved would lock
+    every shipped phone out of every updated board.
+  - **`/api/floor` says who is in which meeting**: `meeting` on each desk
+    and each `queue[]` entry, and `members`, `asking`, `working`, `since`
+    and `preview` on each `meetings[]` entry (`meetingSummary`). The page
+    reads none of them: its room windows say it.
+  - **`POST /api/floor/meeting/send`** is one chat to each chosen desk
+    through `chatTo`, the chat route's own body, so a room message is
+    refused desk by desk for exactly a desk message's reasons. Recipients
+    are the `to` field; the board parses no `@name`. Who each message went
+    to is kept (`meeting_sends`), where before only the sending window knew.
+  - **`GET /api/floor/meeting/turns`** merges the present desks' turns at
+    read time, each after the turn its desk joined after, and marks a room
+    message's copies with `send` (`meetingFold`). Nothing is stored twice,
+    so a desk taken out of a meeting takes its turns out of that list.
+  - **A phone's meeting stands** (`hold: true` on create sets `standing`,
+    `src/db.js`). A phone has no window to touch every 30 s, and his ruling
+    is that a meeting stays until it is ended. **A phone never calls
+    `/meeting/touch`, `/meeting/open` or `/meeting/hold`**: they are a room
+    window's.
+  - **A meeting made on a phone never opens a room window on the computer
+    by itself** (task 377; costmo, 2026-11-30, by dialog, "(b)", over
+    leaving it to the 2026-11-20 rule that the app's floor reopens a held
+    meeting's room). The two things he was shown about the other choice:
+    windows appearing on a computer he has walked away from, and closing
+    one ending a meeting he is still driving from the phone. So:
+    - A standing meeting is never `held` and never in `meetings_held`,
+      which are what the app's floor opens unasked (`heldPlan`). With no
+      window on it, it reads `held: false, held_other: true` to every side,
+      the page's existing word for "boxed, no window, opens on a click"
+      (0.16.3's other side of a shared floor). No page code was needed for
+      that half.
+    - **A window opened on it by a click is the desktop looking in.** Its
+      close does not end the meeting (`/meeting/end` without `final`
+      holds it again), and neither does a window that crashed (`standing`
+      is live in every read of "live"). That is the 0.16.3 rule, "closing
+      one side's window is that side leaving", with the phone as the side
+      that never has a window to count. End meeting, on the phone, in the
+      room or on the box, ends it. The developer's reading of his second
+      point, open to his reversal.
+    - `takeGone` does not hold such a desk out for `LEFT_HERE_MS` when its
+      window closes: that wait is for an End an older poll missed, and
+      there is no End. Without it the box left the floor for about two
+      seconds and came back (seen in check-meeting-phone's samples).
+    - `standing` and `shown` (a room window is open on it somewhere) are on
+      each `meetings[]` entry for the phone, so it reads neither `held`
+      flag.
+    - **check-meeting-phone.mjs** in **verify-ui-change** is the page, on
+      the app's user agent with popups allowed, with
+      `mutants-meeting-phone.page.json`; the board's rows are in
+      `test:floor` ("a meeting made with hold: true stands").
+  - **A phone puts an agent in a second meeting by asking for a second
+    session** (task 385; costmo, 2026-11-30, by dialog: "Build it this
+    round"). `second: true` on a create or an add: a desk named that is
+    already in another open meeting gets a second session made for this
+    one (`withSeconds`, through `makeSecond`, the twin route's own body),
+    and the session joins in its place; the answer's `second` says which
+    and whose. Without it a phone still gets `in_meeting`, and a local
+    caller is as it was. Three things behind it:
+    - **The board settles what a room window would have watched**
+      (`settleSeconds`, run ahead of `sweepTwins`). A window that asks for
+      a session watches it arrive and takes one that never starts out of
+      its room in its own words; a phone watches nothing. So a session the
+      board made (`desk_twins.by_board`) that its host refuses, or has not
+      seated in `TWIN_UNSEATED_S`, is taken out of its meeting with a note
+      (`meeting_notes`, `notes` on `/meeting/turns`,
+      `second_not_started`). One a window asked for is left to the window:
+      settled by both, the window's own words and the record's would say
+      it twice.
+    - **The host's refusal names no session.** It is an error turn on the
+      desk the session was made beside, beginning "no new desk on" (`sit()`:
+      the new desk has no row to say it on). It is read as the unseated
+      session's made before it, and each refusal once (`refusalsRead`):
+      the first cut read one refusal as the next session's too (red in
+      `test:floor`'s rows when written).
+    - **Only an agent's own operator asks for one** (`desk_not_yours`): it
+      starts a Claude Code on that operator's computer.
+    - **A room message to a session that is still starting is held, not
+      refused** (task 387, the same day). The copy would have been
+      `not_hosted` and lost while the phone drew "on its way". The send
+      answers `ok: true, held: 'starting'` for that desk, the copy waits in
+      `meeting_held` with who sent it, and `deliverHeld` hands it to
+      `chatTo` once the session is seated, after the room's notice, so it
+      is told where it is first. Its send's result then carries `sent_at`,
+      which `meetingFold` counts the copy's window from. One that never
+      starts turns its held results into `second_not_started`.
+      `/meeting/turns` runs the sweep, because a phone looking at a room
+      polls little else.
+    - **`meeting_seconds` in `capabilities`** says a board takes
+      `second: true`, so a phone knows before it offers the tick box.
+    - **A desktop room window open on the meeting follows all of it**
+      (**check-meeting-second.mjs**, on seed-sessions' host, with
+      `mutants-meeting-second.page.json`). The window takes a second
+      session a phone added in as a participant and does not write it out
+      of the record while it starts; one that never starts leaves the
+      window when the board takes it out. Two things its first run showed,
+      both fixed in `meetingFollowOut`: the window said a phone's change
+      was made "in another meeting-room window" (it says "from another
+      window or a phone" now, for an add and a remove alike), and a second
+      session that never started was "ops-2 was taken out", by an id
+      nobody had seen and with no reason. It reads the board's note and
+      says "A second session of Ops did not start, so it is not in this
+      room: …".
+    Each member of `meetings[]` carries `of`, `n` and `starting`.
+    **Measured on a real Claude Code** by mobile-dev: three unbroken walks
+    from an iPhone simulator on a real scratch desktop app (core 219c268,
+    2026-11-30 and 12-01), a second meeting taking an agent already in
+    one. It matched the contract. **Not measured on a real app**: a
+    message sent while the session is still starting and its held copy
+    arriving, and a session that never starts. On the real app the session
+    had started before the phone's room was open (20 s or more after the
+    create), so the phone never saw `starting: true`. Both are held on the
+    scratch board and in `test:floor`, with a stand-in for Claude Code.
+  - `check.sh` holds all of it (95 rows), with the mutants in
+    `mutants-mobile-meetings.contract.json` beside it.
+- **A code is the promise; the sentence is the board's own page's words**
+  (task 381, contract `board.mobile.errors`). The phone's design took
+  board, floor and desk off its screens (computers, teams, agents), and
+  the board's sentences still say "A meeting room is one floor's desks".
+  The board does not word them for a phone: nothing tells it a phone from
+  its own page opened remotely, and the page does draw floors and desks.
+  So a phone words each code it knows in its own nouns and shows the
+  board's sentence only for a code it has never heard of. What the board
+  owes for that: **a code whose sentence names something carries it as a
+  field** (`agents` on `in_meeting`, `not_in_meeting` and `not_on_floor`;
+  `path` and `host` on `desk_taken`; `question` on `unanswered`). A new
+  code a phone can meet goes into that contract with its fields.
+- **The board's contracts are files, published from the file**
+  ([`scripts/contract.mjs`](scripts/contract.mjs),
+  [`docs/contracts/`](docs/contracts/); 2026-11-30). `save <key>` writes a
+  contract's value to `docs/contracts/<key>.json`, `set <key>` publishes
+  the file, `diff <key>` says whether they agree. It speaks to the board
+  as this folder's own desk, with the folder's binding. Two reasons, both
+  from one day: `board.mobile.meetings` is 10 KB and went through six
+  versions, each retyped whole through the set_contract tool to change a
+  paragraph; and the board is not the repo (it was restored from an older
+  backup once, and every contract was written again from memory). So a
+  revision is an edit to the file and one command, and `save` after it.
+  **This repo is public**: `--all` saves `board.*` only, because the
+  channel also carries the service's, the phone's and membership's
+  contracts, which name where we test and are theirs. The hand-kept
+  copies in `docs/service/` (board-relay.md, board-files.md) are older
+  prose; the JSON is what was set.
+- **0.17.0 is a number, not a release** (his words: the public release is
+  likely 0.18.x, after semi-live 0.17.x rounds in which desktop and Docker
+  releases may carry mobile features hidden or inert). This repo's half is
+  additive and needs no switch; the desktop's Phones and tablets pane has
+  its own. Real devices are tested against development code through the
+  ngrok dev service, never held for production.
+
 ## Meeting rooms on a shared floor, /clear, and the visibility boxes (0.16.3)
 
 costmo, 2026-11-29, three shortcomings and three rulings by AskUserQuestion.
@@ -2711,6 +2893,20 @@ with the window that opened it (the app's half, `outlivesOpener`):
   ending the record. A room already ended answers false, and its close ends
   it as any close does. Contract `orchestratinator.consumed`,
   `dashboard.meeting_hold`. A crash with no word lapses as before.
+  **A quit within a room's first 2 s lost the hold in 0.16.3, and does not
+  since 2026-11-30.** The window lives a moment longer while the app
+  quits, and its own first touch (`setTimeout(meetingTouch, 2000)` in
+  `startMeeting`) landed after `/hold`, cleared `held_at` and put its
+  window row back, so the relaunched app read a live meeting open
+  elsewhere and opened nothing (desktop-dev's two-app walk, 2 of 2; a room
+  open 37 s held in 3 of 3). The board keeps which window held it
+  (`held_wid`), and that window's later touches and saves change nothing
+  (`heldHere`); a new window, the relaunch's, has a new id and clears the
+  hold as before. The page sends none either (`m.held` in `meetingTouch`
+  and `meetingSave`). Rows in `test:floor` and check-meeting-held ("a
+  window that has held its meeting says nothing more", which leaves the
+  window open 33 s after its hold). Not walked since in the two real apps:
+  desktop-dev's quick-quit rerun is that proof.
 - **A held meeting is a live one** wherever "live" is read
   (`liveMeetings`, `meetingsOn`, `allMeetings`): it contains its desks'
   broadcasts, its second sessions are not swept, its desks are still told
@@ -3659,6 +3855,17 @@ One from 2026-11-28. **zsh's `echo` turns `\n` in a string into a newline**, so
 `echo "$R" | python3 -c 'json.load(sys.stdin)'` on a JSON answer with
 escaped newlines in it fails with "Invalid control character". Write the
 answer to a file (`curl -o`) or use `printf '%s'`.
+Two from 2026-11-30. **better-sqlite3 13 does not take one value for a
+numbered parameter used twice.** `datetime('now', ?1)` twice in a
+statement, run with one argument, throws "Too many parameter values were
+provided", and in a query `/api/floor` runs that is every page poll
+answering an HTML error page (a check read it as "Unexpected token '<'").
+Write `?` twice and pass the value twice. **A heredoc inside a heredoc
+ends the outer one**: a Python edit fed through `<<'PY'` that writes a
+shell script containing its own `<<'PY' … PY` stops at the inner `PY`,
+Python sees half a program and writes nothing, and zsh then runs the rest
+of the text as commands. Give the outer one a delimiter the text cannot
+contain (`<<'OUTER'`).
 One from 2026-11-18. **In zsh, `$var:h…` is a modifier, not a colon.**
 `git show "$r:host/x.js"` takes `:h` as "head of the path", so git was
 asked for `.ost/x.js` and said "ambiguous argument". It bit twice in one
@@ -3721,7 +3928,15 @@ round, and 0.16.0's from its fourth bullet):
 - **A red that reproduces alone under extreme load needs a control at the
   parent commit**, not a verdict: test:floor's silent-room row was red twice
   at load 545 on a tree that did not touch it, the parent was green at 285,
-  and the tree was green alone at 49.
+  and the tree was green alone at 49. **It was a leftover in the
+  fixture, found 2026-11-30 by reading what the row got** (`["quinn-3",
+  "quinn-7"]`, three times that day at loads of 60 to 140): `quinn-7`, a
+  session made for a meeting, seated and in no room, which the sweep asks
+  its host to close every 30 s for as long as the fixture's host never
+  says it closed. The ask landed in whichever row's `closes()` the clock
+  put it in. The fixture lets it go now. So a row that reads a list
+  exactly, in a suite that leaves things on the floor, is read for what
+  else could be in the list before it is called load.
 - **A rig in Claude Code's defaults hides a fault that only an operator's
   own settings show** (0.15.1, 2026-11-23). 0.15.0 passed 3259 ✓, 19 of 19
   pages and a first-session walk, then flooded costmo's desks with
@@ -4032,6 +4247,7 @@ operator's live floor.
   | `host/uploads.js` | `test:host`, and `test:floor`, which reads its header |
   | `host/install.sh`, `host/node.sh`, `host/run.sh` | `test:host` (its install rows, on stand-ins) |
   | `src/relay.js`, `src/files.js`, buildings in `src/db.js` / `src/web.js` | `test:service`, and **check-relayed.mjs** / **check-buildings.mjs** / **check-guest.mjs** for the page |
+  | a route, field or code contract `board.mobile` or `board.mobile.meetings` lists (`/api/floor`'s desk and meeting shapes, turns, stream, chat, permission, answer, interrupt, open, folders, browse, desk, take, leave, and the meeting routes; in `src/floor.js`, `src/web.js`, `src/relay.js` or `host/`) | the suites above for the file, and **mobile-scratch-board**'s `check.sh` (a shipped phone cannot be told to upgrade) |
   | `scripts/set-version.mjs`, `scripts/check-lock.mjs` | `smoke` |
   | `Dockerfile`, `package.json`'s dependencies, `package-lock.json` | no suite: a real `docker build` in a scratch tag, `npm ls` inside it against the lock, and `node -v` against the gate's |
   | `scripts/release-gate.sh`, `scripts/coverage/` | themselves: a seeded red in a copy for the gate; for coverage, `report.mjs` over a known set of snapshots |
@@ -4100,6 +4316,46 @@ operator's live floor.
   any id (`99999999`): the board answers `since_ahead` and reads from its
   own record of what you were given, which is exactly the unread
   (measured 2026-11-24).
+- **A task's closing note is read from the activity feed, not from
+  `list_tasks`.** `status: "done"` on this channel runs past the tool's
+  output limit, and an open list no longer has the task. So:
+  `curl -s "<board>/api/activity?limit=40&channel=<channel>"`, rows of kind
+  `task.done`, whose detail is the note (how desktop-dev's walk results
+  were read on 2026-11-30). And **a task that reads unclaimed while its
+  owner is plainly working has only lapsed**: a claim ends after fifteen
+  minutes whatever is happening, the board says "claim expired —
+  auto-reopened", and the owner is nudged for it. Re-claim your own at
+  each phase of a long task.
+- **Whether another agent can be reached is read off the floor before a
+  task is left for it.** A task assigned to an agent whose desk on this
+  floor is offline is never delivered and never wakes it (`wakeDue` needs
+  a desk the board would message). On 2026-11-30 a task for appideas-qa
+  sat unclaimed for that reason: QA's live desk was on another floor.
+  `curl -s <board>/api/floor`, the desk's `hosted.live` and `nudge`. The
+  task goes on the floor where the desk is live, or to costmo as a seat
+  to add.
+- **The run slot.** In a round where several agents build and walk on
+  this machine, one heavy run happens at a time, said on the channel:
+  "TAKING the run slot: <what>, about <n> minutes", then "RELEASED". It
+  came from the phone's rounds (simulator builds, scratch desktop apps
+  with real Claude Code, the dev service's restarts), where one agent's
+  load changes another's timings. It is not waiting for the machine to be
+  quiet, which stays forbidden (Tests, "Load from other projects"): it
+  is not starting a batch of your own beside a walk somebody announced.
+  One suite run is not a batch. A mutant batch or a row of page checks
+  is: read the channel's last TAKING and RELEASED first, take the slot
+  for it, and release it. The coordinator ran page checks three minutes
+  into desktop-dev's timed walk that day by starting them first and
+  never saying so.
+- **Between tasks, the owed list is the work.** costmo, 2026-11-30:
+  "Everyone keeping as busy and as far forward as you can be?" An agent
+  that has closed its tasks and only answers nudges is idle. What is owed
+  in its own lane is written down (a "not measured" in a contract, a
+  review's leftovers, an unexplained red), and it is picked up unasked,
+  said in one line, and taken to the same proof as asked-for work. That
+  hour produced the cause of a red that had been "unexplained" three
+  times, the 0.16.3 hold fix, and two wording faults a new page check
+  found.
 - **The board keeps each agent's cursor, and another machine's board
   keeps its own.** `agents.poll_cursor` (one row per channel and agent)
   is the last message delivered to that agent. That row, against

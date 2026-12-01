@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS } from '../src/floor.js';
 import { addressed } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -1570,6 +1570,23 @@ try {
     const scoped = await fetch(`${HOST}/api/floor/turns?channel=${CH}&agent=nomad&session=sdk-nomad-1`).then((r) => r.json());
     eq(scoped.rows.map((t) => t.text), ['relayed under the real id'],
        'so the turns the host relays are the turns the chat panel is scoped to — the empty-panel failure this closes');
+  }
+  {
+    // Paging back (board.mobile v1): a phone opens a desk at its newest page
+    // and asks for what came before the oldest turn it holds.
+    await hostEvents(['page one', 'page two', 'page three', 'page four'].map((text) => ({ type: 'turn', channel: CH, agent: 'nomad', role: 'assistant', text })));
+    const url = (q) => `${HOST}/api/floor/turns?channel=${CH}&agent=nomad&${q}`;
+    const newest = await fetch(url('limit=2')).then((r) => r.json());
+    eq(newest.rows.map((t) => t.text), ['page three', 'page four'], 'turns with a limit are the newest that many, oldest first');
+    const older = await fetch(url(`limit=2&before=${newest.rows[0].id}`)).then((r) => r.json());
+    eq([older.before, older.rows.map((t) => t.text)], [newest.rows[0].id, ['page one', 'page two']],
+       'and before=<the oldest id held> is the page before it, in the same order, with before said back');
+    const first = await fetch(url(`limit=5&before=${older.rows[0].id}`)).then((r) => r.json());
+    eq(first.rows.map((t) => t.text), ['relayed under the real id'], 'down to the first turn, and no further');
+    const none = await fetch(url('limit=2&before=0')).then((r) => r.json());
+    eq([none.before, none.rows.map((t) => t.text)], [null, ['page three', 'page four']], 'before=0 or absent is no bound');
+    const fl = await floor();
+    eq(fl.mobile_api, 1, '/api/floor says the board.mobile version a phone compares');
   }
   const reregistered = await register({ channel: CH, agent: 'nomad', cwd: '/repo/nomad' }).then((r) => r.json());
   eq(reregistered.desks.find((d) => d.agent === 'nomad').sdk_session_id, 'sdk-nomad-1',
@@ -4449,11 +4466,63 @@ try {
       eq((await op('/api/floor/meeting/touch', { id: room.id, window: 'win-a' })).body.live, true, 'a Resume opens it again, End or no End');
       await op('/api/floor/meeting/touch', { id: room.id, window: 'win-b' });
       eq((await op('/api/floor/meeting/hold', { id: room.id, window: 'win-b' })).body.held, true, 'one side\'s app quitting holds it');
+      // desktop-dev's two-app walk (2026-11-29): the holding window lives a
+      // moment longer while the app quits, and its own touch (2 s after it
+      // opened) landed then. It must neither clear the hold nor come back
+      // as a window on the room.
+      r = await op('/api/floor/meeting/touch', { id: room.id, window: 'win-b' });
+      eq([r.body.live, r.body.held], [true, true], 'a touch from the window that held it, landing before it closes, keeps the hold');
+      await op('/api/floor/meeting/participants', { id: room.id, window: 'win-b', add: [], remove: [] });
+      const { default: DatabaseH } = await import('better-sqlite3');
+      const sqlH = new DatabaseH(DB_PATH);
+      eq([sqlH.prepare(`SELECT held_at IS NOT NULL AS h FROM meeting_rooms WHERE id = ?`).get(room.id).h, sqlH.prepare(`SELECT COUNT(*) AS n FROM meeting_windows WHERE meeting_id = ? AND wid = 'win-b'`).get(room.id).n], [1, 0],
+        'and neither it nor a save from it clears the hold or puts its window back');
+      sqlH.close();
+      // A new window (the relaunched app's) is not the one that held it.
+      eq((await op('/api/floor/meeting/touch', { id: room.id, window: 'win-new' })).body.held ?? false, false, 'a touch from any other window clears the hold, as it always has');
+      eq((await op('/api/floor/meeting/hold', { id: room.id, window: 'win-new' })).body.held, true, 'the fixture: held again, by that window');
       eq((await op('/api/floor/meeting/end', { id: room.id, window: 'win-a' })).body.ended, true, 'and the held side is no longer a window on it, so the other side closing its window is the last one going');
       r = await op('/api/floor/meeting/open', { id: room.id });
       eq(r.body.room.ended_at, null, 'a page from before names no window, and opens it as before');
       eq((await op('/api/floor/meeting/end', { id: room.id })).body.ended, true, 'and its close ends it, as one window always did');
       await op('/api/floor/meeting/open', { id: room.id });
+    }
+    {
+      // A meeting made on a phone (task 377; costmo, 2026-11-30, by dialog,
+      // "(b)"): it never opens a room window on the computer by itself, and
+      // it stands until End meeting, whatever windows do. Read as the page
+      // reads it: [standing, held, held_other, shown, in meetings_held].
+      // `held` and meetings_held are what the desktop app's floor reopens by
+      // itself (heldPlan), so neither may ever say it.
+      const made = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], hold: true })).body.room;
+      const seen = async () => {
+        const f = await fetch(`${HOST}/api/floor`).then((x) => x.json());
+        const m = f.meetings.find((x) => x.id === made.id);
+        return m ? [m.standing, m.held, m.held_other ?? false, m.shown, f.meetings_held.some((x) => x.id === made.id)] : null;
+      };
+      const quiet = [true, false, true, false, false];
+      eq(await seen(), quiet, 'a meeting made with hold: true stands: open with no window showing it, and not held, so no floor opens its room unasked');
+      await op('/api/floor/meeting/open', { id: made.id, window: 'desk-win' });
+      eq(await seen(), [true, false, false, true, false], 'a window opened on it by a click shows it');
+      r = await op('/api/floor/meeting/end', { id: made.id, window: 'desk-win' });
+      eq([r.body.ended, r.body.left, r.body.standing], [false, true, true], 'that window closing, the last one, does not end it: the phone is still driving it');
+      eq(await seen(), quiet, 'and it reads as it was made');
+      await op('/api/floor/meeting/open', { id: made.id, window: 'desk-win' });
+      const { default: Database3 } = await import('better-sqlite3');
+      const sql3 = new Database3(DB_PATH);
+      sql3.prepare(`UPDATE meeting_rooms SET live_at = datetime('now', '-10 minutes') WHERE id = ?`).run(made.id);
+      sql3.close();
+      eq(await seen(), quiet, 'a window that crashed on it (unheard for minutes) does not end it either: still open, with no window showing it');
+      eq((await fetch(`${HOST}/api/floor`).then((x) => x.json())).meetings.find((x) => x.id === made.id)?.agents, ['noa'], 'and its desk is still in it');
+      await op('/api/floor/meeting/touch', { id: made.id, window: 'desk-win' });
+      eq((await op('/api/floor/meeting/hold', { id: made.id, window: 'desk-win' })).body.held, true, 'the app quitting with a window open on it holds it');
+      eq(await seen(), quiet, 'and it is still not one the app\'s floor opens by itself at the next launch');
+      eq((await op('/api/floor/meeting/end', { id: made.id, final: true })).body.ended, true, 'End meeting ends it');
+      eq(await seen(), null, 'and it is off the open list');
+      // A meeting made the page's way is as it always was.
+      const usual = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], window: 'usual-win' })).body.room;
+      eq((await fetch(`${HOST}/api/floor`).then((x) => x.json())).meetings.find((x) => x.id === usual.id)?.standing, false, 'a meeting a room window makes does not stand');
+      eq((await op('/api/floor/meeting/end', { id: usual.id, window: 'usual-win' })).body.ended, true, 'and its last window closing ends it, as before');
     }
     eq((await op('/api/floor/meeting/open', { id: 999999 })).body.code, 'no_room', 'a room the board does not have is said, not guessed');
 
@@ -4470,6 +4539,54 @@ try {
     eq(meetingSeat('a', { sdk_session_id: 'host:h:c:a', host_name: 'box', cwd: '/r/a' }, { session_id: 'real-1', since: 7 }, 99),
       { agent: 'a', session_id: 'real-1', host: 'box', window: 'a', since: 7 },
       'a placeholder is not a conversation anyone can reopen: the last real one is kept, and so is where the part started');
+    {
+      // A phone's meeting (board.mobile, "meetings"; task 376): what the
+      // board says about a meeting a phone cannot read off a room window.
+      const t0 = '2026-11-30T16:00:00Z';
+      const at = (s) => new Date(Date.parse(t0) + s * 1000).toISOString();
+      const sends = [
+        { id: 1, text: 'morning', to: ['bo', 'cy'], results: [{ agent: 'bo', ok: true }, { agent: 'cy', ok: true }], at: at(0) },
+        { id: 2, text: 'morning', to: ['bo'], results: [{ agent: 'bo', ok: true }], at: at(30) },
+        { id: 3, text: 'to cy', to: ['cy'], results: [{ agent: 'cy', ok: false, code: 'host_offline' }], at: at(40) },
+      ];
+      const rows = [
+        { id: 10, agent: 'bo', role: 'user', text: 'morning', created_at: at(1) },
+        { id: 11, agent: 'cy', role: 'user', text: 'morning ', created_at: at(1) },
+        { id: 12, agent: 'bo', role: 'assistant', text: 'morning', created_at: at(2) },
+        { id: 13, agent: 'bo', role: 'user', text: 'morning', created_at: at(31) },
+        { id: 14, agent: 'cy', role: 'user', text: 'to cy', created_at: at(41) },
+        { id: 15, agent: 'bo', role: 'user', text: 'typed at the desk', created_at: at(50) },
+        { id: 16, agent: 'cy', role: 'user', text: 'morning', created_at: at(400) },
+      ];
+      const fold = meetingFold(rows, sends);
+      eq(fold.map((r) => r.send ?? null), [1, 1, null, 2, null, null, null],
+        "a room message's copy on each desk it reached carries its id, once a desk and oldest first; a reply, a desk it did not reach, words typed at the desk, and the same words long after are not copies");
+      eq(meetingFold(rows, []).map((r) => r.send ?? null), rows.map(() => null), 'with no sends recorded nothing is a copy');
+      eq(meetingFold([{ id: 30, agent: 'bo', role: 'user', text: 'late', created_at: at(300) }], [{ id: 9, text: 'late', to: ['bo'], results: [{ agent: 'bo', ok: true, sent_at: at(290) }], at: at(0) }]).map((r) => r.send ?? null), [9],
+        'a copy held for a second session that was starting is matched from when it was sent on, not from when it was typed');
+      eq(meetingFold([{ id: 30, agent: 'bo', role: 'user', text: 'late', created_at: at(300) }], [{ id: 9, text: 'late', to: ['bo'], results: [{ agent: 'bo', ok: true }], at: at(0) }]).map((r) => r.send ?? null), [null],
+        'where one that was never held is not matched that long after');
+      const deskAt = new Map([
+        ['web\u0000bo', { persona: 'Bo', permission: { request_id: 'cu-1' }, working: false, last_turn: { id: 9, role: 'assistant', text: 'before the room', at: at(-5) } }],
+        ['web\u0000cy', { persona: 'Cy', permission: null, working: true, last_turn: { id: 21, role: 'assistant', text: 'in the room', at: at(60) } }],
+      ]);
+      const key = (c, a) => `${c}\u0000${a}`;
+      const m = meetingSummary({ id: 4, channel: 'web', rev: 2, held: 1, held_op: null, started_at: '2026-11-30 16:00:00',
+        participants: [{ agent: 'bo', since: 9 }, { agent: 'cy', since: 20 }, { agent: 'dee', since: 0, absent: true }] }, deskAt, key);
+      eq([m.agents, m.asking, m.working, m.held, m.since], [['bo', 'cy'], ['bo'], ['cy'], true, '2026-11-30T16:00:00Z'],
+        "a meeting says its present desks, who of them is asking and who is working, that it is held, and when it started");
+      eq(m.members.map(({ agent, persona, absent }) => ({ agent, persona, absent })), [{ agent: 'bo', persona: 'Bo', absent: false }, { agent: 'cy', persona: 'Cy', absent: false }, { agent: 'dee', persona: 'dee', absent: true }],
+        'its members by name, an absent one with its id for a name and marked absent');
+      eq(m.preview?.agent === 'cy' && m.preview.id === 21, true, "its preview is the newest line said in it: a desk's line from before it joined is not the meeting's");
+      eq(m.members.map((x) => [x.of, x.n, x.starting]), [[null, null, false], [null, null, false], [null, null, false]], 'an ordinary member is nobody\'s second session, and is not starting');
+      const twos = new Map([
+        ['web\u0000quinn-2', { persona: 'Quinn', twin: { of: 'quinn', n: 2, meeting: true }, hosted: null }],
+        ['web\u0000quinn-3', { persona: 'Quinn', twin: { of: 'quinn', n: 3, meeting: true }, hosted: { live: true } }],
+      ]);
+      const m2 = meetingSummary({ id: 5, channel: 'web', started_at: '2026-11-30 16:00:00', participants: [{ agent: 'quinn-2', base: 'quinn', since: 0 }, { agent: 'quinn-3', base: 'quinn', since: 0 }] }, twos, key);
+      eq(m2.members.map((x) => [x.agent, x.of, x.n, x.starting]), [['quinn-2', 'quinn', 2, true], ['quinn-3', 'quinn', 3, false]],
+        "a second session says whose it is and its number, and reads starting until its computer has seated it");
+    }
     eq(meetingSeat('a', null, null, 12), { agent: 'a', session_id: null, host: null, window: null, since: 12 },
       'a desk with no host is recorded with nothing to reopen');
 
@@ -5306,6 +5423,15 @@ try {
     await seated(SA, 'quinn-7');
     r = await op('/api/floor/desk/twin', { channel: SA, agent: 'quinn', as: 'quinn-7', meeting: true });
     eq([r.body.agent, r.body.existing, (await work()).length], ['quinn-7', true, 0], 'and one asked for by name that is there already is that one: nothing is made twice');
+    // quinn-7 leaves here. It is a session made for a meeting, seated, and in
+    // no room, so the sweep asks its host to close it once it is 30 s old and
+    // again every 30 s after (TWIN_CLOSE_RETRY_MS), since this fixture's host
+    // never says it closed. Left on the floor, that ask landed in whichever
+    // row's `closes()` the clock put it in: "watched for the whole of it…"
+    // read ["quinn-3","quinn-7"] three times on 2026-11-30, under load, and
+    // was written down as unexplained before the leftover was found.
+    await gone(SA, 'quinn-7');
+    await work();
 
     // What a seat cannot do, in words.
     r = await op('/api/floor/handback', { channel: SA, agent: 'quinn-2' });
@@ -5448,6 +5574,103 @@ try {
     eq(await closes(), [quiet], 'watched for the whole of it and still silent, its window is gone without a word: the session is closed');
     await gone(SA, quiet);
     await op('/api/floor/meeting/end', { id: rm.id, final: true });
+
+    {
+      // A second meeting from a phone (task 385; costmo, 2026-11-30, "Build
+      // it this round"): `second: true` gives a desk that is already in a
+      // meeting a second session made for this one, in place of in_meeting.
+      // A phone has no room window to watch that session arrive, so the
+      // board takes one that never starts back out, with why.
+      const turnsOf = async (id) => (await fetch(`${HOST}/api/floor/meeting/turns?id=${id}`).then((x) => x.json()));
+      const listed = async (id) => (await floor()).meetings.find((x) => x.id === id) ?? null;
+      const first = (await op('/api/floor/meeting', { channel: SA, agents: ['quinn'], hold: true })).body.room;
+      await work();
+      r = await op('/api/floor/meeting', { channel: SA, agents: ['quinn'], hold: true, second: true });
+      const two = r.body.second?.[0]?.agent;
+      eq([r.status, r.body.second?.length, r.body.second?.[0]?.of, /^quinn-\d+$/.test(two ?? '')], [200, 1, 'quinn', true], 'a desk already in a meeting, asked for with second: true, gets a second session made for the new meeting');
+      const mB = r.body.room;
+      eq(mB.participants.map((x) => [x.agent, x.base ?? null]), [[two, 'quinn']], 'which is what joins, in place of the desk that was named, with whose it is');
+      eq((await listed(first.id))?.agents, ['quinn'], 'and the first meeting keeps the agent\'s own desk');
+      eq((await work()).filter((x) => x.kind === 'seat').map((x) => [x.agent, x.payload?.beside?.agent]), [[two, 'quinn']], 'its host is asked to seat it, beside the agent\'s desk');
+      let mem = (await listed(mB.id))?.members?.[0];
+      eq([mem?.agent, mem?.of, typeof mem?.n, mem?.starting], [two, 'quinn', 'number', true], 'the meeting lists it as a second session of that agent, starting');
+      eq((await turnsOf(mB.id)).notes, [], 'and the meeting has nothing to say about it yet');
+      // Said to the room while it starts (task 387): held, not refused.
+      r = await op('/api/floor/meeting/send', { id: mB.id, text: 'said while you were starting' });
+      eq([r.status, r.body.ok, r.body.send?.results], [200, true, [{ agent: two, ok: true, held: 'starting' }]], 'a room message to a second session that is still starting is taken and held');
+      eq((await work()).filter((x) => x.kind === 'chat'), [], 'and nothing is handed to its host yet: there is no desk to type into');
+      // The host refuses the seat: said on the desk it was made beside.
+      await hev([{ type: 'error', channel: SA, agent: 'quinn', code: 'seat_refused', message: `no new desk on ${SA}: refused: /repo/quinn does not exist` }]);
+      await sleep(2100);
+      await floor();
+      eq((await listed(mB.id))?.agents, [], 'a second session its host refused is taken back out of the meeting');
+      const notes = (await turnsOf(mB.id)).notes;
+      eq(notes.map((x) => [x.agent, x.of, x.code, x.text]), [[two, 'quinn', 'second_not_started', 'refused: /repo/quinn does not exist']], 'with a note in the meeting saying whose it was and why, in the host\'s words');
+      eq(await desk(SA, two), null, 'and its name is given back');
+      eq((await turnsOf(mB.id)).sends.at(-1)?.results, [{ agent: two, ok: false, code: 'second_not_started', error: 'refused: /repo/quinn does not exist' }], 'and what was held for it reads not sent, with the same reason');
+      // One its host never seats, and never says anything about.
+      r = await op('/api/floor/meeting/participants', { id: mB.id, add: ['quinn'], second: true });
+      const three = r.body.second?.[0]?.agent;
+      eq([r.status, r.body.room?.participants?.map((x) => x.agent)], [200, [three]], 'added to a meeting with second: true, the session joins in the named desk\'s place');
+      await work();
+      await sleep(2100);
+      await floor();
+      eq((await listed(mB.id))?.agents, [three], 'unseated and unrefused, it is waited for');
+      await age(three, 130);
+      await sleep(2100);
+      await floor();
+      eq((await listed(mB.id))?.agents, [], 'one never seated after two minutes is taken out too');
+      eq((await turnsOf(mB.id)).notes.at(-1)?.text, 'its computer had not started it after 120 seconds', 'with the board\'s own reason, there being no words from its host');
+      // One that is seated stays, whatever is said on the agent's desk after.
+      r = await op('/api/floor/meeting/participants', { id: mB.id, add: ['quinn'], second: true });
+      const four = r.body.second?.[0]?.agent;
+      await work();
+      r = await op('/api/floor/meeting/send', { id: mB.id, text: 'held until you are here' });
+      const heldSend = r.body.send?.id;
+      eq(r.body.send?.results, [{ agent: four, ok: true, held: 'starting' }], 'the fixture: a room message held for the one that will start');
+      await seated(SA, four, 'sdk-second');
+      await sleep(2100);
+      await floor();
+      const typed = (await work()).filter((x) => x.kind === 'chat' && x.agent === four).map((x) => x.payload?.text);
+      eq(typed.filter((x) => x === 'held until you are here').length, 1, 'once it is seated, what was held is handed to its host, once', JSON.stringify(typed));
+      const after = (await turnsOf(mB.id)).sends.find((x) => x.id === heldSend)?.results?.[0];
+      eq([after?.agent, after?.ok, after?.held ?? null, typeof after?.sent_at], [four, true, null, 'string'], 'and its send reads sent, with when');
+      await sleep(2100);
+      await floor();
+      eq((await work()).filter((x) => x.kind === 'chat' && x.payload?.text === 'held until you are here'), [], 'and not handed over a second time at the next look');
+      eq((await listed(mB.id))?.members?.[0]?.starting, false, 'a seated one is no longer starting');
+      await hev([{ type: 'error', channel: SA, agent: 'quinn', code: 'seat_refused', message: `no new desk on ${SA}: refused: another one` }]);
+      await sleep(2100);
+      await floor();
+      eq((await listed(mB.id))?.agents, [four], 'and a refusal said on the agent\'s desk afterwards is not read as its own');
+      // Without second, the desk itself is named, as a room window names it.
+      r = await op('/api/floor/meeting/participants', { id: mB.id, add: ['quinn'] });
+      eq([r.status, r.body.second ?? null, r.body.room?.participants?.map((x) => x.agent).sort()], [200, null, ['quinn', four].sort()], 'without second: true nothing is made (a local caller is as it was)');
+      // A session a room window asked for is that window's to settle.
+      r = await op('/api/floor/desk/twin', { channel: SA, agent: 'quinn', meeting: true });
+      const windows = r.body.agent;
+      const rw = await room([windows]);
+      await work();
+      await hev([{ type: 'error', channel: SA, agent: 'quinn', code: 'seat_refused', message: `no new desk on ${SA}: refused: a window's` }]);
+      await sleep(2100);
+      await floor();
+      eq([(await listed(rw.id))?.agents, (await turnsOf(rw.id)).notes], [[windows], []], 'a second session a room window asked for is left to that window: the board takes it out of nothing and says nothing');
+      await age(windows, 130);
+      await sleep(2100);
+      await floor();
+      await op('/api/floor/meeting/end', { id: rw.id, final: true });
+      // Past the sweep's first 30 s, in which any new session is left alone.
+      // And the rooms that ended a moment ago are aged: this name was a
+      // session's earlier in the suite, and a room ended within 15 s still
+      // holds every name it lists (the first cut read "not closed" for that).
+      await sql((db) => db.prepare(`UPDATE meeting_rooms SET ended_at = datetime('now', '-60 seconds') WHERE channel = ? AND ended_at IS NOT NULL`).run(SA));
+      await age(four, 60);
+      await work();
+      await op('/api/floor/meeting/end', { id: mB.id, final: true });
+      eq(await closes(), [four], 'End meeting closes its second session at once, as it does one a window made');
+      await op('/api/floor/meeting/end', { id: first.id, final: true });
+      await gone(SA, four);
+    }
 
     // A second session's mail (QA, PR #57 finding 2), through the agents'
     // own MCP tools: it starts where it is made, not at the floor's first

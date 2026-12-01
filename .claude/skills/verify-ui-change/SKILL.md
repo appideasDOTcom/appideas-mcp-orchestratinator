@@ -649,6 +649,54 @@ boxes' solo rule, /clear from a room) are in check-meeting.mjs, with
 the way Claude Code 2.1.331 does (no user turn, a new conversation, a
 `command-name` context turn on it).
 
+### check-meeting-held, -phone and -second: a meeting with no window, and the phone's (0.14.4, 2026-11-30)
+
+Three checks on what a floor and a room window do when the meeting was not
+made, or is not shown, by a window in this browser. Each has a runner that
+starts its own server, seed and Chrome and kills them, and a mutant list
+beside it (`mutants-meeting-held.page.json`, `-phone`, `-second`).
+
+```bash
+PORT=8947 CDP=9287 .claude/skills/verify-ui-change/run-check-meeting-held.sh "$PWD"     # 41 rows, ~2 min
+PORT=8967 CDP=9307 .claude/skills/verify-ui-change/run-check-meeting-phone.sh "$PWD"    # 21 rows
+PORT=8968 CDP=9308 .claude/skills/verify-ui-change/run-check-meeting-second.sh "$PWD"   # 24 rows, ~2 min
+```
+
+- **check-meeting-held**: the desktop app quits with a room open
+  (`window.orchMeeting.hold()`), the box stands, the panel offers the room,
+  an app-agent floor opens it once. Its row "a window that has held its
+  meeting says nothing more" leaves the window open 33 s after its hold,
+  because a room touches every 30 s: that is the only way to see the page
+  send no touch.
+- **check-meeting-phone**: a meeting made as a phone makes it (`hold:
+  true`, a plain POST) on a floor carrying the app's user agent, with
+  popups allowed. Nothing opens by itself, a click opens the room, closing
+  that window leaves the meeting on. It samples the box every 200 ms for
+  9 s after the close, which is how a two-second flicker was seen at all.
+- **check-meeting-second**: a room window open on a meeting while a phone
+  adds a second session to it, on seed-sessions' host (which seats a
+  second desk, or refuses the ones `seatFail` in its control file names).
+
+Three things these taught, each of which will come up again:
+
+- **After a room's window closes, its box may leave the floor for a moment
+  and come back.** The closed window's desks are held out for `REJOIN_MS`
+  (1.5 s), then stand at their desks until the next poll boxes them again
+  from the board's record. A row that presses something on the box right
+  after a close waits past that (`sleep(4500)`, then wait for the box, then
+  press), or it stops on "no element for … .meetEnd". Whether that gap is a
+  fault depends on who sees it: nobody does when the app is quitting; for a
+  phone's meeting somebody does, and it was fixed (`takeGone`, `stands`).
+- **To see that a page does NOT send something, wrap `fetch` in the page
+  and count**, then wait longer than the page's own period for it
+  (`window.__said` in check-meeting-held). The board ignoring the request
+  too is a second guard, so a board-side read would pass with the page's
+  guard removed.
+- **A seed's host decides what a check can see.** seed-meeting.mjs's host
+  answers chats and reopens; only seed-sessions.mjs's registers, seats and
+  refuses a second desk. Pick the seed by the work kinds the feature asks
+  of a host, before writing a row.
+
 ### A control at HEAD, beside the tree, when a check goes red
 
 Two runs of check-meeting stalled at the same step (End meeting, then

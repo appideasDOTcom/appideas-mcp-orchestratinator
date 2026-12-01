@@ -1264,6 +1264,9 @@ try {
   eq(localSettings(`${FIX}/plain-git`)?.permissions?.allow, ['mcp__orchestratinator'], "and the board's own tools are allowed in that folder, in its local settings");
   assert(!!(await heldBy('newbie', 'floor', undefined, 15000)), 'and its Claude Code is started there, held by the floor');
   const newbieArgv = await until(() => { const l = launches(argvBefore); return l.length ? l : null; }, 8000) ?? [];
+  // The conversation it was given at its start, named off its roster file
+  // before any message (Desk.learnNewId). Never spoken in, so never written.
+  const newbieFirst = await until(async () => deskOf(await floor(), 'newbie')?.hosted?.session_id ?? null, 8000);
   assert(newbieArgv.length === 1 && !newbieArgv[0].includes('--resume'), `a fresh conversation, with nothing to resume — ${JSON.stringify(newbieArgv)}`);
   const offeredNow = await (await json('/api/floor/folders')).json();
   eq(offeredNow.hosts.find((h) => h.host_id === 'host-test-1')?.folders.find((f) => f.name === 'plain-git')?.bound?.agent, 'newbie',
@@ -1306,6 +1309,27 @@ try {
   assert(/dropped desk host-test\/newbie/.test(host.log), 'the host dropped the desk');
   eq(pidIn(`${FIX}/plain-git`), null, 'and ended its Claude Code');
   assert(!!deskOf(await floor(), 'newbie'), 'the seat stays on the floor — whether the agent is gone is the board\'s question');
+  {
+    // Taken again after a Leave, never spoken in (mobile-dev's Android walk
+    // on mob3, 2026-11-29, a real 2.1.331): the first take's conversation
+    // was named at its start and never written, and the second take handed
+    // that id straight to --resume, which a real Claude Code ends on its
+    // first line ("No conversation found with session ID"), so the desk came
+    // up in Error. bind()'s open path now goes through resumable() like
+    // every other resume: no transcript, nothing to resume, a new one.
+    assert(!!newbieFirst, `the fixture: the first take named a conversation (${newbieFirst})`);
+    assert(!existsSync(transcriptOf(`${FIX}/plain-git`, newbieFirst ?? 'none')), 'the fixture: and it was never written, nobody having spoken in it');
+    const before = argvLog().length;
+    eq((await take({ host_id: 'host-test-1', path: `${FIX}/plain-git`, channel: CH, agent: 'newbie' })).status, 200, 'the same folder can be taken again under the same name');
+    assert(!!(await heldBy('newbie', 'floor', undefined, 15000)), 'and its Claude Code is started again, held by the floor');
+    const again = await until(() => { const l = launches(before); return l.length ? l : null; }, 8000) ?? [];
+    assert(again.length === 1 && !again[0].includes('--resume'),
+      `on a new conversation, not --resume of the one that was never written — ${JSON.stringify(again)}`);
+    assert(await until(async () => (deskOf(await floor(), 'newbie')?.hosted?.session_id && deskOf(await floor(), 'newbie').hosted.session_id !== newbieFirst ? true : null), 8000),
+      'and the desk follows that new conversation');
+    eq((await json('/api/floor/desk/leave', { channel: CH, agent: 'newbie' })).status, 200, 'the fixture: left again, as the rows below expect');
+    assert(await until(async () => (deskOf(await floor(), 'newbie')?.hosted?.state === 'offline' ? true : null), 20000), 'the fixture: offline again');
+  }
   {
     // Leave takes away only what the host wrote: a rule the person had
     // already is theirs (host/mcp.js, allowBoardTools).

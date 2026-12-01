@@ -1,0 +1,54 @@
+{
+  "owner": "coordinator",
+  "version_note": "v8 (2026-11-29, 0.16.3, as built and tested at 899c23f): v7 plus meeting rooms on a shared floor. A guest reaches a meeting room only on a floor its card opens (a room is named by its number alone, so the floor scope never saw it: 404 no_room, closing a gap from before 0.16.3), and /api/floor's new `meetings` list is filtered as meetings_held is. Every earlier meaning stands.",
+  "copies": "Authoritative here. Mirrored in appideas-mcp-orchestratinator/docs/service/board-relay.md. Board code: src/relay.js, src/floor.js, src/auth.js; suite: test:service.",
+  "v3, unchanged": {
+    "secret": "ORCH_RELAY_SECRET, always set by the app for its built-in board, new at each start, ≥43 characters. Unset on Docker, where any relay header is refused (relay_not_configured).",
+    "hmac": "HMAC-SHA256 keyed by the secret string's UTF-8 bytes as given, over the exact X-Orch-Relay string; lowercase hex; constant-time.",
+    "header": "X-Orch-Relay: base64url(UTF-8 JSON payload), no padding. X-Orch-Relay-Sig: the hmac.",
+    "the hop strips": "every x-orch-* and x-orchestratinator-* header, authorization, cookie, forwarded, x-forwarded-*, and hop-by-hop headers; adds the board key and the two relay headers; leaves Origin and Sec-Fetch-Site as sent.",
+    "codes": "403 relay_not_configured | relay_bad_signature | relay_role | relay_stale | relay_cross_origin; 409 relay_local_only (attach, claude, handback, pick, signin)."
+  },
+  "payload (v stays 1)": {
+    "op, name, origin, iat": "as v3.",
+    "role": "'owner' or 'guest'.",
+    "buildings": "guest only, required: the building ids its card opens.",
+    "via": "optional: page | agent | host."
+  },
+  "x-channel and x-agent": "passed on /mcp(/…) and /api/ingest(/…) only (and their x-orchestratinator- aliases).",
+  "viewer": "{remote:false} at the keyboard; relayed: {remote:true, name, machine, role, op (guest)}. /api/floor carries `owner` and each desk `mine` for the viewer.",
+  "status on /mcp (v7)": "Every refusal on /mcp (a relay scope or ownership refusal, and a wrong or missing board key) is 503 with the same JSON body and code, never 401/403: Claude Code 2.1.331 remembers a 401/403 on an MCP server as needs-auth under the server's NAME for the whole configuration, and every binding is called orchestratinator, so one refusal cut every board off on that computer (measured by desktop-dev). Off /mcp the same refusals keep 401/403; /api/ingest keeps its 401.",
+  "guest scope (403 relay_guest_scope)": {
+    "floors": "Only floors whose building is in the card's buildings; payloads filtered; routes naming another floor refused.",
+    "refused outright": "/api/admin/* and /api/floor/history*. /api/prompts is empty.",
+    "server meta": "{version, now} only.",
+    "meeting rooms (v8)": "POST /api/floor/meeting/{touch,open,participants,hold,end} name a room by id only. A room on a floor outside the card answers 404 no_room to the guest (roomOr404), the same as a room that does not exist: never relay_guest_scope, which would confirm the room is there. /api/floor `meetings` (every open meeting: id, channel, agents, rev, held) and `meetings_held` are filtered to the card's floors, as /api/floor/meetings already was."
+  },
+  "hosts": {
+    "whose": "A host registered through the relay as a guest is that guest's (hosts.operator).",
+    "guest host ids": "start with '<op>~', else relay_host_id.",
+    "work for a host is its own operator's (403 host_not_yours)": "take, browse, pick; folders, history and rescan reach only the asker's own hosts.",
+    "what a host may file": "not a floor outside a guest's card, nor a desk another operator's host runs."
+  },
+  "desks (403 desk_not_yours)": {
+    "whose": "Its host's operator; else the guest it was last known as (desk_operators); else nobody's yet.",
+    "only its own operator": "permission, answer, interrupt, open, reopen, desk/move, desk/leave, desk/twin, handback, attach, claude, sessions, signin, rescan, read, any slash command.",
+    "taking a name (v7)": "POST /api/floor/desk under a desk name another operator holds is 403 desk_not_yours, before anything else is checked: '<agent> on <floor> is <name>'s desk. Take it under another name.'",
+    "everyone in the building": "messages, nudges, the bell, meeting rooms, mark read. A meeting room on a shared floor is one record on the owner's board with a room window on each side (v8): either side adds and removes desks (deltas against the record), one side closing its window is that side leaving, End meeting ends it for both.",
+    "agents and hooks": "a relayed /mcp or /api/ingest naming another operator's desk is refused (503 on /mcp)."
+  },
+  "attribution": {
+    "to the agent": "'From <name>:', a blank line, then the words, from anyone but the desk's operator.",
+    "to the page": "`from` plus the typed `text`.",
+    "the owner's name": "GET /api/relay/hello at each tunnel ready."
+  },
+  "access (v6, v7)": {
+    "route": "POST /api/relay/access, owner-signed only, {op, buildings, paused?}.",
+    "revoke or unshare (no paused)": "Every desk of that op (its hosts' desks and the desks known as its own, desk_operators) on a floor outside `buildings` leaves the floor: seat and hosted row removed, its MCP connection closed, its agent row retired, its sessions ended, its name freed. With buildings [] its hosts read offline at once. Answers {dropped, hosts_offline}.",
+    "paused: true (v7)": "The owner's subscription lapsed and a renewal restores everything: those desks go offline where they stand (connection closed, sessions ended, host unheard) and keep their seat, host row and name; the guest's host registering again after the renewal brings them back live. Answers {paused, hosts_offline}.",
+    "who sends it": "The owner's app's hop, on the service's word (revoke, unshare, lapse with paused: true). Twice is harmless."
+  },
+  "a room's note": "names both operators when its desks belong to more than one.",
+  "desks on the page": "another operator's desk: seat links hidden, stop and model dimmed with whose, prompts shown and not answerable, its asking drawn as busy and not counted as needing the viewer.",
+  "what it changes for Docker": "Nothing, except that a wrong or missing key on /mcp now answers 503 rather than 401, for the reason above."
+}

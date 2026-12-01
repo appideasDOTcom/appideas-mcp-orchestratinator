@@ -912,7 +912,13 @@ class Host {
       await this.reopen(desk, { sessionId: null });
       return undefined;
     }
-    const r = await desk.ensure({ resume: desk.sessionId ?? desk.lastSessionId });
+    // The desk's last conversation through resumeId(), which checks the disk
+    // first (resumable), never handed straight to --resume (mobile-dev's
+    // Android walk, 2026-11-29, a real 2.1.331): a desk taken, left before
+    // anybody spoke in it and taken again held the id its first process was
+    // named, with no transcript behind it, and Claude Code ended on its
+    // first line with "No conversation found", so the desk came up in Error.
+    const r = await desk.ensure();
     if (!r.ok) this.emit({ type: 'error', channel, agent, message: r.error, code: r.code ?? null }, true);
     return undefined;
   }

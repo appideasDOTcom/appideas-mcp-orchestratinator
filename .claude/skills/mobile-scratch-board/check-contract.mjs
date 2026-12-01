@@ -1,0 +1,259 @@
+#!/usr/bin/env node
+/**
+ * Does the board still answer what contract board.mobile promises a phone?
+ * Run through check.sh, which resets the scratch board to its seed first,
+ * then drives every route the contract lists through the relayed-owner hop
+ * (as a phone's requests arrive) and asserts the fields and codes a shipped
+ * phone reads. Exit 0 with every row green, 1 otherwise.
+ *
+ * Why it exists: a phone cannot be told to upgrade (board.mobile,
+ * "versioning"), so a field renamed in /api/floor or a code changed on a
+ * route breaks every installed phone in silence. The suites test the board's
+ * own page, which moves with the board; this tests the promise. Run it after
+ * any change to src/floor.js, src/web.js, src/relay.js or host/ that touches
+ * a route the contract lists (CLAUDE.md, Conventions table).
+ *
+ * The stand-in Claude Code resumes any id, including one never written, so
+ * the re-take row reads the session id rather than waiting for the exit a
+ * real Claude Code makes ("No conversation found"); test:host holds the
+ * argv side of it.
+ */
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { tmpdir } from 'node:os';
+import { realpathSync } from 'node:fs';
+
+// board.mjs's own rule, so MOBILE_SCRATCH_DIR points both at a second board.
+const FIX = process.env.MOBILE_SCRATCH_DIR
+  ? join(realpathSync(dirname(process.env.MOBILE_SCRATCH_DIR)), process.env.MOBILE_SCRATCH_DIR.split('/').pop())
+  : join(realpathSync(tmpdir()), 'orch-mobile-scratch');
+const st = JSON.parse(readFileSync(join(FIX, 'state.json'), 'utf8'));
+const H = `http://127.0.0.1:${st.hop}`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let fails = 0;
+const ok = (cond, what, detail = '') => { console.log(`  ${cond ? '✓' : '✗'} ${what}${!cond && detail ? ` — ${detail}` : ''}`); if (!cond) fails++; };
+const call = async (method, path, body) => {
+  const r = await fetch(H + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  let j = null; try { j = await r.json(); } catch { /* no body */ }
+  return { status: r.status, ...(j ?? {}) };
+};
+const floor = () => call('GET', '/api/floor');
+const deskOf = (f, c, a) => f.channels.find((x) => x.channel === c)?.desks.find((d) => d.agent === a) ?? null;
+const until = async (fn, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return null; await sleep(250); } };
+const has = (o, keys) => keys.every((k) => o && Object.hasOwn(o, k));
+
+console.log('\nversioning');
+const health = await call('GET', '/health');
+ok(health.mobile_api === 1, '/health says mobile_api 1', JSON.stringify(health.mobile_api));
+let f = await floor();
+ok(f.mobile_api === 1, '/api/floor says mobile_api 1');
+
+console.log('\nfloor');
+ok(has(f, ['now', 'viewer', 'buildings', 'channels', 'queue', 'hosts', 'totals']), 'the top-level fields a phone reads are there');
+ok(f.viewer?.remote === true && f.viewer?.role === 'owner', 'the hop reads as the relayed owner', JSON.stringify(f.viewer));
+ok(f.buildings.every((b) => has(b, ['id', 'name', 'default'])), 'buildings carry id, name, default');
+ok(f.channels.every((c) => has(c, ['channel', 'archived', 'building', 'live', 'awaiting', 'desks'])), 'channels carry what a floor row reads');
+const DESK = ['agent', 'persona', 'seat', 'live', 'mine', 'hosted', 'working', 'stop', 'nudge', 'permission', 'delivery', 'session', 'last_turn', 'last_message', 'signin'];
+const allDesks = f.channels.flatMap((c) => c.desks);
+ok(allDesks.length >= 4 && allDesks.every((d) => has(d, DESK)), 'every desk carries the fields board.mobile lists', DESK.filter((k) => !allDesks.every((d) => has(d, [k]))).join(', '));
+ok(allDesks.every((d) => has(d.hosted, ['host', 'host_id', 'live', 'state', 'window_open', 'held', 'session_id'])), 'desk.hosted carries its listed fields');
+ok(allDesks.every((d) => has(d.session, ['session_id', 'awaiting_kind', 'awaiting_message', 'awaiting_since'])), 'desk.session carries its listed fields');
+ok(f.queue.length === 2 && f.queue.every((q) => has(q, ['channel', 'agent', 'persona', 'kind', 'message', 'since', 'waiting_seconds', 'request_id'])), 'queue holds the two seeded prompts with their fields', JSON.stringify(f.queue.map((q) => q.agent)));
+
+console.log('\nmeetings (seeded: a standing room of frontend, backend and designer on web-team)');
+ok(Array.isArray(health.capabilities) && health.capabilities.includes('meetings'), "/health lists the 'meetings' capability", JSON.stringify(health.capabilities));
+ok(health.capabilities?.includes('meeting_seconds') && f.capabilities?.includes('meeting_seconds'), "and 'meeting_seconds': second: true is taken here", JSON.stringify(health.capabilities));
+ok(Array.isArray(f.capabilities) && f.capabilities.includes('meetings'), "/api/floor lists the 'meetings' capability");
+const room = (f.meetings ?? []).find((m) => m.id === st.meeting);
+ok(room && has(room, ['id', 'channel', 'agents', 'held', 'standing', 'shown', 'members', 'asking', 'working', 'since', 'preview']), 'a meeting carries the fields board.mobile.meetings lists', JSON.stringify(room));
+ok(room?.standing === true && room.shown === false && room.channel === 'web-team' && room.members?.length === 3 && room.members.every((x) => has(x, ['agent', 'persona', 'absent'])), 'the seeded meeting stands (made as a phone makes it), with no window showing it, on its floor, its three members named');
+ok(room?.held === false && !(f.meetings_held ?? []).some((x) => x.id === st.meeting), "and it is not 'held': that is what the desktop app opens by itself (task 377)", JSON.stringify({ held: room?.held, meetings_held: f.meetings_held }));
+ok(room?.asking?.includes('backend') && room.working?.includes('frontend'), 'it says who of them is asking and who is working', JSON.stringify({ asking: room?.asking, working: room?.working }));
+ok(['frontend', 'backend', 'designer'].every((a) => deskOf(f, 'web-team', a)?.meeting === st.meeting) && deskOf(f, 'docs-team', 'ops')?.meeting === null, 'each desk names the meeting it is in, or null');
+ok(f.queue.find((q) => q.agent === 'backend')?.meeting === st.meeting && f.queue.find((q) => q.agent === 'writer')?.meeting === null, 'a queue entry names the meeting its desk is in, or null');
+let r;
+let mt = await call('GET', `/api/floor/meeting/turns?id=${st.meeting}`);
+ok(has(mt, ['id', 'channel', 'count', 'rows', 'sends', 'partials']) && mt.rows.every((t) => has(t, ['id', 'agent', 'persona', 'role', 'text', 'created_at'])), "the meeting's turns name each row's desk");
+const hello = mt.sends?.find((x) => /Good morning/.test(x.text));
+ok(hello && has(hello, ['id', 'text', 'to', 'results', 'from', 'at']) && hello.to.length === 3 && hello.results.every((y) => y.ok), 'a room message to everyone is one send, to three desks, each reached', JSON.stringify(hello));
+ok(mt.rows.filter((t) => t.send === hello?.id).length === 3, "and its three desks' copies carry its send id", JSON.stringify(mt.rows.filter((t) => t.role === 'user').map((t) => [t.agent, t.send ?? null])));
+r = await call('POST', '/api/floor/meeting/send', { id: st.meeting, text: 'room check', to: ['designer'] });
+ok(r.status === 200 && r.ok && r.send?.to?.length === 1 && r.send.results?.[0]?.agent === 'designer' && r.send.results[0].ok, 'a room message narrowed to one desk is taken, and says it reached it', JSON.stringify(r));
+const copy = await until(async () => (await call('GET', `/api/floor/meeting/turns?id=${st.meeting}&since=${mt.rows.at(-1)?.id ?? 0}`)).rows?.find((t) => t.agent === 'designer' && t.role === 'user' && t.send === r.send?.id));
+ok(!!copy, "its copy on that desk carries the send's id, tailed with since=");
+const echo = await until(async () => (await call('GET', `/api/floor/meeting/turns?id=${st.meeting}&since=${copy?.id ?? 0}`)).rows?.find((t) => t.agent === 'designer' && /ECHO:room check/.test(t.text)));
+ok(!!echo, 'and the reply follows it in the meeting');
+mt = await call('GET', `/api/floor/meeting/turns?id=${st.meeting}&limit=2`);
+const back = await call('GET', `/api/floor/meeting/turns?id=${st.meeting}&limit=2&before=${mt.rows[0]?.id}`);
+ok(mt.rows.length === 2 && back.rows.length > 0 && back.rows.every((t) => t.id < mt.rows[0].id), "before= pages back through the meeting's turns");
+r = await call('POST', '/api/floor/meeting/send', { id: st.meeting, text: 'hi', to: ['ops'] });
+ok(r.status === 400 && r.code === 'not_in_meeting', 'a room message to a desk not in it is 400 not_in_meeting', JSON.stringify(r));
+r = await call('POST', '/api/floor/meeting/send', { id: st.meeting, text: '/model' });
+ok(r.status === 400 && r.code === 'picker', 'a bare /model to a room is 400 picker');
+r = await call('GET', '/api/floor/meeting/turns?id=9999');
+ok(r.status === 404 && r.code === 'no_room', 'a meeting that is not there is 404 no_room');
+
+console.log('\none agent in two meetings (seeded: backend-2, a second session of backend, in a second meeting)');
+const copy2 = deskOf(f, 'web-team', st.second);
+const orig = deskOf(f, 'web-team', 'backend');
+ok(st.second === 'backend-2' && copy2 && JSON.stringify(copy2.twin) === JSON.stringify({ of: 'backend', n: 2, meeting: true }), 'the second session is a desk of its own, and twin says whose it is, its number, and that it is a meeting\'s', JSON.stringify(copy2?.twin));
+ok(copy2 && ['persona', 'gender', 'shirt', 'hair', 'skin'].every((k) => copy2[k] === orig[k]), 'it carries its agent\'s name and look', JSON.stringify(copy2 && [copy2.persona, copy2.shirt, orig.shirt]));
+ok(copy2?.meeting === st.meeting2 && orig?.meeting === st.meeting, 'each of the two names its own meeting');
+const room2 = (f.meetings ?? []).find((m) => m.id === st.meeting2);
+ok(JSON.stringify(room2?.members?.map((x) => [x.agent, x.of, x.n, x.starting])) === JSON.stringify([['backend-2', 'backend', 2, false]]), 'the second meeting lists it as a second session of backend, started', JSON.stringify(room2?.members));
+ok(room.members.every((x) => has(x, ['of', 'n', 'starting']) && x.of === null && x.n === null && x.starting === false), 'an ordinary member carries of, n and starting too, as nobody\'s');
+const mt2 = await call('GET', `/api/floor/meeting/turns?id=${st.meeting2}`);
+ok(Array.isArray(mt2.notes) && mt2.notes.length === 0, "a meeting's turns carry notes, empty when the board has nothing to say");
+ok(mt2.rows.some((t) => t.agent === 'backend-2' && t.role === 'user' && Number.isInteger(t.send)) && mt2.rows.some((t) => t.agent === 'backend-2' && /ECHO:A second meeting/.test(t.text)), 'a room message reaches the second session, and its reply is in the meeting', JSON.stringify(mt2.rows.map((t) => [t.agent, t.role])));
+ok(!mt2.rows.some((t) => t.agent === 'backend'), "and nothing of the agent's first conversation is in the second meeting");
+const own2 = await call('GET', `/api/floor/turns?channel=web-team&agent=${st.second}&limit=5`);
+ok(own2.rows?.length > 0, 'its own conversation is read like any desk\'s');
+
+console.log('\nprompts');
+const perm = deskOf(f, 'web-team', 'backend')?.permission;
+ok(has(perm, ['request_id', 'tool', 'summary', 'message', 'via', 'at', 'more', 'options', 'choices']), 'a permission carries its listed fields');
+ok(perm?.choices?.approve === 1 && perm?.choices?.deny === 3 && perm?.choices?.extras?.[0]?.n === 2, 'choices names Yes, No and the extra row', JSON.stringify(perm?.choices));
+const form = deskOf(f, 'docs-team', 'writer')?.permission;
+ok(form?.tool === 'AskUserQuestion' && form.questions?.length === 2 && form.questions.every((q) => has(q, ['question', 'tab_title', 'kind', 'options'])), 'a form carries questions with their fields');
+ok(form?.questions?.[0]?.options?.some((o) => o.other === true), 'each question has its free-text row (other:true)');
+const otherN = form.questions[1].options.find((o) => o.other).n;
+r = await call('POST', '/api/floor/answer', { channel: 'docs-team', agent: 'writer', request_id: form.request_id, answers: [{ choose: [2] }, {}] });
+ok(r.status === 400 && r.code === 'unanswered' && r.question === 1, 'a form short an answer is 400 unanswered naming the question', JSON.stringify(r));
+r = await call('POST', '/api/floor/answer', { channel: 'docs-team', agent: 'writer', request_id: form.request_id, answers: [{ choose: [2] }, { choose: [otherN], text: 'Sunday' }] });
+ok(r.status === 200 && r.ok, 'a whole form with typed words on the other row is taken', JSON.stringify(r));
+r = await call('POST', '/api/floor/permission', { channel: 'web-team', agent: 'backend', request_id: 'nope', decision: 'allow' });
+ok(r.status === 409 && r.code === 'stale_request', 'an answer to a closed prompt is 409 stale_request');
+r = await call('POST', '/api/floor/permission', { channel: 'web-team', agent: 'backend', request_id: perm.request_id, decision: 'deny', reason: 'not now' });
+ok(r.status === 200 && r.ok, 'a deny with a reason is taken');
+const denied = await until(async () => (await call('GET', '/api/floor/turns?channel=web-team&agent=backend&limit=5')).rows?.find((t) => /DENIED:not now/.test(t.text)));
+ok(!!denied, 'and the reason reaches the agent');
+
+console.log('\nconversation');
+const page = await call('GET', '/api/floor/turns?channel=web-team&agent=backend&limit=2');
+ok(page.rows?.length === 2 && has(page, ['rows', 'count', 'since', 'before', 'partial']), 'turns answer with rows, count, since, before, partial');
+ok(page.rows.every((t) => has(t, ['id', 'session_id', 'role', 'text', 'tool_name', 'via', 'created_at'])), 'each turn carries its listed fields');
+ok(page.rows[0].id < page.rows[1].id, 'rows are oldest first');
+const older = await call('GET', `/api/floor/turns?channel=web-team&agent=backend&limit=2&before=${page.rows[0].id}`);
+ok(older.before === page.rows[0].id && older.rows.length > 0 && older.rows.every((t) => t.id < page.rows[0].id), 'before=<oldest id> pages back');
+const tail = await call('GET', `/api/floor/turns?channel=web-team&agent=backend&since=${page.rows[1].id}`);
+ok(Array.isArray(tail.rows) && tail.rows.every((t) => t.id > page.rows[1].id), 'since=<newest id> tails');
+
+console.log('\nstream');
+const ac = new AbortController();
+const events = [];
+const desks = encodeURIComponent(JSON.stringify([['docs-team', 'ops']]));
+const streaming = fetch(`${H}/api/floor/stream?desks=${desks}`, { signal: ac.signal }).then(async (res) => {
+  ok(String(res.headers.get('content-type')).startsWith('text/event-stream'), 'the stream is server-sent events');
+  const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '';
+  for (;;) { const { value, done } = await reader.read(); if (done) break; buf += dec.decode(value); let i; while ((i = buf.indexOf('\n\n')) >= 0) { const chunk = buf.slice(0, i); buf = buf.slice(i + 2); const d = chunk.split('\n').find((l) => l.startsWith('data: ')); if (d) events.push(JSON.parse(d.slice(6))); } }
+}).catch(() => {});
+await sleep(500);
+r = await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: 'contract check' });
+ok(r.status === 200 && r.ok, 'chat is taken');
+const turnEv = await until(async () => events.find((e) => e.type === 'turn' && /ECHO:contract check/.test(e.turn?.text ?? '')), 10000);
+ok(!!turnEv && turnEv.channel === 'docs-team' && turnEv.agent === 'ops', 'the reply arrives on the stream as a turn naming its desk');
+ok(events.some((e) => e.type === 'state' && e.state === 'working') && events.some((e) => e.type === 'state' && e.state === 'idle'), 'state events say working, then idle');
+ac.abort(); await streaming;
+
+console.log('\nact');
+r = await call('POST', '/api/floor/chat', { channel: 'web-team', agent: 'frontend', text: 'while you work' });
+const queued = await until(async () => deskOf(await floor(), 'web-team', 'frontend')?.delivery);
+ok(queued?.state === 'queued' && queued.held === false, 'a message to a working desk reads delivery queued', JSON.stringify(queued));
+r = await call('POST', '/api/floor/interrupt', { channel: 'web-team', agent: 'frontend' });
+ok(r.status === 200 && r.ok, 'stop is taken on a working desk');
+r = await until(async () => { const x = await call('POST', '/api/floor/interrupt', { channel: 'docs-team', agent: 'ops' }); return x.status === 409 ? x : null; }, 5000);
+ok(r?.code === 'not_working', 'stop on an idle desk is 409 not_working');
+r = await call('POST', '/api/floor/open', { channel: 'docs-team', agent: 'ops' });
+ok(r.status === 200 && r.ok, 'open is taken');
+r = await call('POST', '/api/floor/claude', { channel: 'docs-team', agent: 'ops' });
+ok(r.status === 409 && r.code === 'relay_local_only', 'a screen-only route is 409 relay_local_only');
+r = await call('POST', '/api/floor/chat', { channel: 'web-team', agent: 'ghost', text: 'x' });
+ok(r.status === 409 && r.code === 'not_hosted', 'a message to no desk is 409 not_hosted');
+
+console.log('\nmeetings: make, change, end');
+r = await call('POST', '/api/floor/meeting', { channel: 'web-team', agents: ['designer'], hold: true });
+ok(r.status === 409 && r.code === 'in_meeting' && r.agents?.includes('designer'), 'a desk already in a meeting is 409 in_meeting to a caller with no room window', JSON.stringify(r));
+r = await call('POST', '/api/floor/meeting/participants', { id: st.meeting, remove: ['designer'] });
+ok(r.status === 200 && r.ok, 'a desk is taken out of a meeting');
+ok(deskOf(await floor(), 'web-team', 'designer')?.meeting === null, 'and then names no meeting');
+r = await call('POST', '/api/floor/meeting', { channel: 'web-team', agents: ['designer'], hold: true });
+const made = r.room?.id;
+ok(r.status === 200 && r.ok && Number.isInteger(made), 'a meeting is made from a floor and its desks', JSON.stringify(r));
+ok((await floor()).meetings.find((m) => m.id === made)?.standing === true, 'and is listed standing');
+r = await call('POST', '/api/floor/meeting/end', { id: made, window: 'a-desktop-window' });
+ok(r.status === 200 && r.ended === false && (await floor()).meetings.some((m) => m.id === made), 'a desktop window closing on it does not end it');
+r = await call('POST', '/api/floor/meeting/participants', { id: made, add: ['ops'] });
+ok(r.status === 400 && r.code === 'not_on_floor' && JSON.stringify(r.agents) === '["ops"]', "a desk from another floor is 400 not_on_floor, naming it in agents (board.mobile.errors)", JSON.stringify(r));
+r = await call('POST', '/api/floor/meeting/end', { id: made, final: true });
+ok(r.status === 200 && r.ok && r.ended === true, 'End meeting is taken');
+const after = await floor();
+ok(!after.meetings.some((m) => m.id === made) && deskOf(after, 'web-team', 'designer')?.meeting === null, 'an ended meeting leaves the list, and its desks name none');
+r = await call('POST', '/api/floor/meeting/send', { id: made, text: 'hi' });
+ok(r.status === 409 && r.code === 'meeting_ended', 'a message to an ended meeting is 409 meeting_ended');
+
+console.log('\na second meeting, made from the phone');
+r = await call('POST', '/api/floor/meeting', { channel: 'web-team', agents: ['frontend'], hold: true });
+ok(r.status === 409 && r.code === 'in_meeting', 'without second, a desk already in a meeting is still 409 in_meeting');
+r = await call('POST', '/api/floor/meeting', { channel: 'web-team', agents: ['frontend', 'designer'], hold: true, second: true });
+const third = r.room?.id;
+ok(r.status === 200 && JSON.stringify(r.second) === JSON.stringify([{ agent: 'frontend-2', of: 'frontend' }]), 'with second: true it is made, and the answer says which members are second sessions and whose', JSON.stringify(r.second ?? r));
+ok(JSON.stringify(r.room?.participants?.map((p) => [p.agent, p.base ?? null])) === JSON.stringify([['frontend-2', 'frontend'], ['designer', null]]), 'the second session joins in the named desk\'s place; a desk in no meeting joins as itself');
+// Said to the room at once, before its computer has it (task 387).
+const early = await call('POST', '/api/floor/meeting/send', { id: third, text: 'said while it started' });
+const eRes = early.send?.results?.find((x) => x.agent === 'frontend-2');
+ok(early.status === 200 && eRes?.ok === true, 'a room message sent while it is starting is taken for it, not refused', JSON.stringify(early.send?.results ?? early));
+const started = await until(async () => (await floor()).meetings.find((m) => m.id === third)?.members?.find((x) => x.agent === 'frontend-2')?.starting === false, 20000);
+ok(!!started, 'it reads starting until its computer has started it');
+const lateCopy = await until(async () => (await call('GET', `/api/floor/meeting/turns?id=${third}`)).rows?.find((t) => t.agent === 'frontend-2' && t.role === 'user' && t.send === early.send?.id), 20000);
+ok(!!lateCopy, 'and reaches it once it has started, as a copy of that same message, with nothing sent again');
+ok(!!await until(async () => (await call('GET', `/api/floor/meeting/turns?id=${third}`)).rows?.find((t) => t.agent === 'frontend-2' && /ECHO:said while it started/.test(t.text))), 'which it answers');
+r = await call('POST', '/api/floor/meeting/send', { id: third, text: 'second room check', to: ['frontend-2'] });
+ok(r.status === 200 && r.send?.results?.[0]?.ok === true, 'and then takes a room message', JSON.stringify(r.send?.results ?? r));
+ok(!!await until(async () => (await call('GET', `/api/floor/meeting/turns?id=${third}`)).rows?.find((t) => t.agent === 'frontend-2' && /ECHO:second room check/.test(t.text))), 'and answers in that meeting');
+r = await call('POST', '/api/floor/meeting/end', { id: third, final: true });
+ok(r.status === 200 && r.ended === true, 'End meeting is taken');
+// The board leaves a new session alone for its first 30 s, then closes it.
+const left = await until(async () => !deskOf(await floor(), 'web-team', 'frontend-2')?.hosted?.live, 60000);
+ok(!!left, 'the meeting ended, its second session closes and leaves the team (within a minute)');
+ok(deskOf(await floor(), 'web-team', 'frontend')?.hosted?.live === true, "and the agent's own desk is as it was");
+
+console.log('\nadd and remove');
+const fo = await call('GET', '/api/floor/folders');
+const host = fo.hosts?.[0];
+ok(has(host, ['host_id', 'name', 'live', 'roots', 'folders']) && host.folders.every((x) => has(x, ['path', 'name', 'bound', 'other_board'])), 'folders lists the host with its roots and folders');
+const parent = `${host.roots[0]}/clients`;
+await call('POST', '/api/floor/browse', { host_id: host.host_id, path: parent });
+const listing = await until(async () => { const x = await call('GET', `/api/floor/browse?host_id=${host.host_id}&path=${encodeURIComponent(parent)}`); return x.at ? x : null; }, 8000);
+ok(listing && has(listing, ['path', 'parent', 'self', 'entries']) && listing.entries.some((e) => e.name === 'acme-portal'), 'browse lists one level, its entries named');
+const path = listing.entries.find((e) => e.name === 'acme-portal').path;
+r = await call('POST', '/api/floor/desk', { host_id: host.host_id, path, channel: 'client-team', agent: 'portal', persona: 'Polly' });
+ok(r.status === 200 && r.mode === 'take', 'a take of a listed folder is accepted', JSON.stringify(r));
+const seated = await until(async () => { const t = (await call('GET', `/api/floor/take?host_id=${host.host_id}&channel=client-team&agent=portal`)).take; return t && t.state !== 'asked' ? t : null; }, 30000);
+ok(seated?.state === 'seated', 'and take reads seated', JSON.stringify(seated));
+const spare = host.folders.find((x) => x.name === 'mobile-app');
+r = await call('POST', '/api/floor/desk', { host_id: host.host_id, path: spare?.path, channel: 'docs-team', agent: 'ops' });
+ok(r.status === 409 && r.code === 'desk_taken' && /infra$/.test(r.path ?? '') && r.host === host.name, 'a name that already works in another folder is 409 desk_taken, with that folder and computer as fields (board.mobile.errors)', JSON.stringify(r));
+r = await call('POST', '/api/floor/desk', { host_id: host.host_id, path: '/etc', channel: 'x', agent: 'y' });
+ok(r.status === 409 && r.code === 'unknown_folder', 'a folder the host never showed is 409 unknown_folder');
+r = await call('POST', '/api/floor/desk', { host_id: host.host_id, path, channel: 'client team', agent: 'P!' });
+ok(r.status === 400 && r.code === 'bad_name', 'a bad name is 400 bad_name');
+// A real conversation id, not the host's placeholder (`host:…`) that a desk
+// carries until its process names one: compared against a placeholder, the
+// row below passed with the re-take fix taken out (its first mutant run).
+const realId = (d) => { const s = d?.hosted?.session_id; return s && !String(s).startsWith('host:') ? s : null; };
+const firstSid = await until(async () => realId(deskOf(await floor(), 'client-team', 'portal')));
+ok(!!firstSid, 'the fixture: the take named a real conversation', String(firstSid));
+r = await call('POST', '/api/floor/desk/leave', { channel: 'client-team', agent: 'portal' });
+ok(r.status === 200 && r.ok, 'leave is taken');
+const gone = await until(async () => { const d = deskOf(await floor(), 'client-team', 'portal'); return d && !d.live && !d.hosted?.live ? d : null; });
+ok(!!gone, 'and the desk then reads not drawn (!live && !hosted.live)');
+await call('POST', '/api/floor/browse', { host_id: host.host_id, path: parent });
+await until(async () => (await call('GET', `/api/floor/browse?host_id=${host.host_id}&path=${encodeURIComponent(parent)}`)).at, 8000);
+r = await call('POST', '/api/floor/desk', { host_id: host.host_id, path, channel: 'client-team', agent: 'portal' });
+await until(async () => (await call('GET', `/api/floor/take?host_id=${host.host_id}&channel=client-team&agent=portal`)).take?.state === 'seated', 30000);
+const secondSid = await until(async () => { const d = deskOf(await floor(), 'client-team', 'portal'); const id = d?.hosted?.live ? realId(d) : null; return id && id !== firstSid ? id : null; });
+ok(!!secondSid, 'taken again after a leave nobody spoke before, it is on a new conversation (the 0.17.0 re-take fix)', `${firstSid} → ${secondSid}`);
+await call('POST', '/api/floor/desk/leave', { channel: 'client-team', agent: 'portal' });
+
+console.log(fails ? `\nboard.mobile: ${fails} row(s) red` : '\nboard.mobile: every row green');
+process.exit(fails ? 1 : 0);
