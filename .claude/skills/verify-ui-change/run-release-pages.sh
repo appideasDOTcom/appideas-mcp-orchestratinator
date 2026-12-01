@@ -2,7 +2,7 @@
 # The page checks owed at a release, one at a time, in a copy of the tree
 # outside the repo, with a verdict line each and one at the end.
 #
-#   .claude/skills/verify-ui-change/run-release-pages.sh                # all twenty-seven
+#   .claude/skills/verify-ui-change/run-release-pages.sh                # all twenty-eight
 #   .claude/skills/verify-ui-change/run-release-pages.sh card-move hide # some of them
 #
 # Written after PR #57 (2026-11-17), whose release run did this by hand:
@@ -42,7 +42,9 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 # the twenty-third to twenty-seventh (2026-11-30; QA's ask on PR #70, and task 377): meeting
 # rooms are what the phone cannot launch without, and three of their four
 # page checks were run only by hand.
-ALL="backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second"
+# pop-scale, the twenty-eighth (QA's Low 1 on PR #72): the only check of
+# 0.17.0's popout desk-size fix, and it was run by hand at that release.
+ALL="backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale"
 LIST="${*:-$ALL}"
 COPY="$("$REPO/.claude/skills/mutate-in-a-copy/copy-repo.sh" "${TMPDIR:-/tmp}/orch-release-pages")" || exit 2
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/release-pages-out.XXXXXX")"
@@ -50,9 +52,15 @@ HEAD="$(cd "$REPO" && git rev-parse --short HEAD)$(cd "$REPO" && [ -n "$(git sta
 echo "### release page checks · $HEAD · copy $COPY · logs $OUT"
 cd "$COPY" || exit 2
 up() { for _ in $(seq 1 40); do curl -s -m 1 "localhost:$1/health" >/dev/null && return 0; sleep 0.25; done; return 1; }
+# A CDP port something else on this machine answers on is stepped over, not
+# refused (PR #72's release run: `meeting`, the twenty-third, drew 9333, an
+# Electron of another project listened there, and the check printed
+# "refusing: CDP 9333 is taken" and no verdict). 100 up, as often as needed.
+cdp_taken() { curl -s -m 1 -o /dev/null "localhost:$1/json/version"; [ $? -ne 7 ]; }
 n=0; red=0
 for c in $LIST; do
   n=$((n + 1)); PORT=$((8940 + n)); CDP=$((9310 + n)); LOG="$OUT/$c.log"
+  while cdp_taken "$CDP"; do echo "check-$c: CDP $CDP is taken by something else, using $((CDP + 100))"; CDP=$((CDP + 100)); done
   case "$c" in
     card-move|hide)
       W="$(mktemp -d "${TMPDIR:-/tmp}/release-$c.XXXXXX")"

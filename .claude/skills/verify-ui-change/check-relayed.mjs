@@ -108,6 +108,12 @@ console.log('\na relayed board that is away is polled less (task 397)');
 const hop = async (body) => (await fetch(`${base}/__hop/away`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})).json();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const polls = (a) => ['/api/floor', '/api/state', '/api/activity'].reduce((n, k) => n + (a[k] ?? 0), 0);
+// `p` has been behind `k` since `k` opened, so it is `hidden`: Chrome
+// throttles a hidden tab's timers, and these rows count timers. In front,
+// they measure the page's hold and not the browser's background budget.
+await p.front();
+await until(p, `!document.hidden`, 'the fixture: the relayed page is the tab in front');
+ok(await p.evalJs(`document.visibilityState`) === 'visible', 'the fixture: the relayed page is visible, so its timers are not throttled', await p.evalJs(`document.visibilityState`));
 await hop({ away: false });
 await sleep(10000);
 const online = polls((await hop()).asked);
