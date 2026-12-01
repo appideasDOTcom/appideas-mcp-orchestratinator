@@ -1,19 +1,135 @@
 [
-  ["task 416: a claimed-only or unread-only rule (tasks not counted as waiting)", "floor", "src/floor.js", "const waiting = (d.board?.unread ?? 0) + (d.board?.assigned_open ?? 0);", "const waiting = (d.board?.unread ?? 0);"],
-  ["task 416: due without the board's verdict", "floor", "src/floor.js", "const isDue = waiting > 0 && !quiet && !!d.nudge?.ok && d.mine !== false", "const isDue = waiting > 0 && !quiet && d.mine !== false"],
-  ["task 416: another operator's agent is due", "floor", "src/floor.js", "!!d.nudge?.ok && d.mine !== false && !d.hidden", "!!d.nudge?.ok && !d.hidden"],
-  ["task 416: a hidden agent is due", "floor", "src/floor.js", "d.mine !== false && !d.hidden && !c.archived;", "d.mine !== false && !c.archived;"],
-  ["task 416: an archived floor's agents are due", "floor", "src/floor.js", "d.mine !== false && !d.hidden && !c.archived;", "d.mine !== false && !d.hidden;"],
-  ["task 416: no quiet after a nudge", "floor", "src/floor.js", "const quiet = waiting > 0 && at != null && nowMs - at < NUDGE_QUIET_MS;", "const quiet = false;"],
-  ["task 416: quiet never ends", "floor", "src/floor.js", "const quiet = waiting > 0 && at != null && nowMs - at < NUDGE_QUIET_MS;", "const quiet = waiting > 0 && at != null;"],
-  ["task 416: quiet outlives the mail", "floor", "src/floor.js", "const quiet = waiting > 0 && at != null && nowMs - at < NUDGE_QUIET_MS;", "const quiet = at != null && nowMs - at < NUDGE_QUIET_MS;"],
-  ["task 416: a floor counts its agents in meetings", "floor", "src/floor.js", "c.nudges = (c.desks ?? []).filter((d) => d.nudge.due && d.meeting == null).length;", "c.nudges = (c.desks ?? []).filter((d) => d.nudge.due).length;"],
-  ["task 416: nudge all on a floor reaches agents in a meeting", "floor", "src/floor.js", "const due = floor.desks.filter((d) => d.nudge?.due && d.meeting == null).map((d) => d.agent);", "const due = floor.desks.filter((d) => d.nudge?.due).map((d) => d.agent);"],
-  ["task 416: nudge all on a floor nudges everyone", "floor", "src/floor.js", "const due = floor.desks.filter((d) => d.nudge?.due && d.meeting == null).map((d) => d.agent);", "const due = floor.desks.filter((d) => d.meeting == null).map((d) => d.agent);"],
-  ["task 416: nudge all in a meeting nudges everyone present", "floor", "src/floor.js", "const due = f.meetings.find((m) => m.id === room.id)?.nudges ?? [];", "const due = f.meetings.find((m) => m.id === room.id)?.agents ?? [];"],
-  ["task 416: a meeting's nudge is not in its record", "floor", "src/floor.js", "const sid = store.addMeetingSend(room.id, NUDGE_WORD, order, results, req.relay?.name ?? null);", "const sid = 0;"],
-  ["task 416: the bell's word is not remembered", "floor", "src/floor.js", "if (text === NUDGE_WORD) live.nudged.set(deskKey(channel, agent), Date.now());", ""],
-  ["task 416: the bell refuses an agent with nothing waiting", "floor", "src/floor.js", "if (v && !v.ok) return { agent, ok: false, code: v.code ?? null, error: v.reason ?? 'not sent' };", "if (v && (!v.ok || !v.due)) return { agent, ok: false, code: v.code ?? null, error: v.reason ?? 'not sent' };"],
-  ["task 416: the nudges capability is not named", "floor", "src/floor.js", "['meetings', 'meeting_seconds', 'nudges']", "['meetings', 'meeting_seconds']"],
-  ["task 416: a guest nudges the owner's agent", "service", "src/floor.js", "if (deskOn(channel, agent).mine === false) return res.status(403)", "if (false) return res.status(403)"]
+  [
+    "task 416: a claimed-only or unread-only rule (tasks not counted as waiting)",
+    "floor",
+    "src/floor.js",
+    "const waiting = (d.board?.unread ?? 0) + (d.board?.assigned_open ?? 0);",
+    "const waiting = (d.board?.unread ?? 0);"
+  ],
+  [
+    "task 416: due without the board's verdict",
+    "floor",
+    "src/floor.js",
+    "const isDue = waiting > 0 && !quiet && !!d.nudge?.ok && d.mine !== false",
+    "const isDue = waiting > 0 && !quiet && d.mine !== false"
+  ],
+  [
+    "task 416: another operator's agent is due",
+    "floor",
+    "src/floor.js",
+    "!!d.nudge?.ok && d.mine !== false && !d.hidden",
+    "!!d.nudge?.ok && !d.hidden"
+  ],
+  [
+    "task 416: a hidden agent is due",
+    "floor",
+    "src/floor.js",
+    "d.mine !== false && !d.hidden && !c.archived;",
+    "d.mine !== false && !c.archived;"
+  ],
+  [
+    "task 416: an archived floor's agents are due",
+    "floor",
+    "src/floor.js",
+    "d.mine !== false && !d.hidden && !c.archived;",
+    "d.mine !== false && !d.hidden;"
+  ],
+  [
+    "task 416: no quiet after a nudge",
+    "floor",
+    "src/floor.js",
+    "const quiet = waiting > 0 && at != null && nowMs - at < NUDGE_QUIET_MS;",
+    "const quiet = false;"
+  ],
+  [
+    "task 416: quiet never ends",
+    "floor",
+    "src/floor.js",
+    "const quiet = waiting > 0 && at != null && nowMs - at < NUDGE_QUIET_MS;",
+    "const quiet = waiting > 0 && at != null;"
+  ],
+  [
+    "task 416: quiet outlives the mail",
+    "floor",
+    "src/floor.js",
+    "const quiet = waiting > 0 && at != null && nowMs - at < NUDGE_QUIET_MS;",
+    "const quiet = at != null && nowMs - at < NUDGE_QUIET_MS;"
+  ],
+  [
+    "task 416: a floor counts its agents in meetings",
+    "floor",
+    "src/floor.js",
+    "c.nudges = (c.desks ?? []).filter((d) => d.nudge.due && d.meeting == null).length;",
+    "c.nudges = (c.desks ?? []).filter((d) => d.nudge.due).length;"
+  ],
+  [
+    "task 416: nudge all on a floor reaches agents in a meeting",
+    "floor",
+    "src/floor.js",
+    "const due = floor.desks.filter((d) => d.nudge?.due && d.meeting == null).map((d) => d.agent);",
+    "const due = floor.desks.filter((d) => d.nudge?.due).map((d) => d.agent);"
+  ],
+  [
+    "task 416: nudge all on a floor nudges everyone",
+    "floor",
+    "src/floor.js",
+    "const due = floor.desks.filter((d) => d.nudge?.due && d.meeting == null).map((d) => d.agent);",
+    "const due = floor.desks.filter((d) => d.meeting == null).map((d) => d.agent);"
+  ],
+  [
+    "task 416: nudge all in a meeting nudges everyone present",
+    "floor",
+    "src/floor.js",
+    "const due = f.meetings.find((m) => m.id === room.id)?.nudges ?? [];",
+    "const due = f.meetings.find((m) => m.id === room.id)?.agents ?? [];"
+  ],
+  [
+    "task 416: a meeting's nudge is not in its record",
+    "floor",
+    "src/floor.js",
+    "const sid = store.addMeetingSend(room.id, NUDGE_WORD, order, results, req.relay?.name ?? null);",
+    "const sid = 0;"
+  ],
+  [
+    "task 416: the bell's word is not remembered",
+    "floor",
+    "src/floor.js",
+    "if (text === NUDGE_WORD) live.nudged.set(deskKey(channel, agent), Date.now());",
+    ""
+  ],
+  [
+    "task 416: the bell refuses an agent with nothing waiting",
+    "floor",
+    "src/floor.js",
+    "if (v && !v.ok) return { agent, ok: false, code: v.code ?? null, error: v.reason ?? 'not sent' };",
+    "if (v && (!v.ok || !v.due)) return { agent, ok: false, code: v.code ?? null, error: v.reason ?? 'not sent' };"
+  ],
+  [
+    "task 416: the nudges capability is not named",
+    "floor",
+    "src/floor.js",
+    "['meetings', 'meeting_seconds', 'nudges']",
+    "['meetings', 'meeting_seconds']"
+  ],
+  [
+    "task 416: a guest nudges the owner's agent",
+    "service",
+    "src/floor.js",
+    "if (deskOn(channel, agent).mine === false) return res.status(403)",
+    "if (false) return res.status(403)"
+  ],
+  [
+    "task 416: any message starting with the word is a nudge",
+    "floor",
+    "src/floor.js",
+    "const nudge = t.text === NUDGE_WORD ? 'operator'",
+    "const nudge = t.text.startsWith(NUDGE_WORD) ? 'operator'"
+  ],
+  [
+    "task 416: the floor's wake is not marked",
+    "floor",
+    "src/floor.js",
+    " : t.text.startsWith(WAKE_PREFIX) ? 'floor' : null;",
+    " : null;"
+  ]
 ]

@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf } from '../src/floor.js';
 import { addressed } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -4610,6 +4610,8 @@ try {
         eq(markNudges({ channels: [{ channel: 'x', desks: [{ agent: 'a', board: { unread: 1 }, nudge: { ok: true } }] }] }, at, 1000 + NUDGE_QUIET_MS).channels[0].desks[0].nudge, { ok: true, waiting: 1, due: true, nudged_at: null },
           'and after it an agent that still has mail is due again');
       }
+      eq([fromOf({ role: 'user', text: 'nudge' }).nudge, fromOf({ role: 'user', text: wakeText({ unread: 1, tasks: [] }) }).nudge, fromOf({ role: 'user', text: 'nudge the build along' }).nudge ?? null, fromOf({ role: 'assistant', text: 'nudge' }).nudge ?? null, fromOf({ role: 'user', text: 'From Pat:\n\nnudge' }).nudge ?? null],
+        ['operator', 'floor', null, null, null], 'a turn that is the bell\'s word is marked as the operator\'s nudge, the floor\'s wake as the floor\'s, and nothing else is');
       eq([(await nudge({ channel: 'no-such-floor' })).body.code, (await nudge({})).status, (await nudge({ id: 999999 })).body.code], ['no_floor', 400, 'no_room'], 'a floor or meeting the board does not have is said');
       for (const a of ['noa', 'oli', 'mia']) await mcpCall(a, 'poll_messages', {});
       f = await fl();

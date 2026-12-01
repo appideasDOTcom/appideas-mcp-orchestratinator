@@ -1004,8 +1004,10 @@ export function canaryOf(c) {
  * in progress" with its message unread). The word first, for agents that
  * know it, then the work and what to do about it.
  */
+/** How a wake begins: what fromOf knows one by. */
+export const WAKE_PREFIX = 'nudge — the floor woke you: ';
 export function wakeText(w) {
-  return `nudge — the floor woke you: ${wakeWords(w)} waiting for you on the board. Poll your messages and list your open tasks.`;
+  return `${WAKE_PREFIX}${wakeWords(w)} waiting for you on the board. Poll your messages and list your open tasks.`;
 }
 
 /** "3 unread messages, 1 task": what a wake is for, in words. */
@@ -3315,7 +3317,15 @@ const FROM_LINE = /^From ([^\n]{1,80}):\n\n([\s\S]*)$/;
 export function fromOf(t) {
   if (!t || t.role !== 'user' || typeof t.text !== 'string') return t;
   const m = FROM_LINE.exec(t.text);
-  return m ? { ...t, from: m[1], text: m[2] } : t;
+  if (m) return { ...t, from: m[1], text: m[2] };
+  // A nudge is marked (board.mobile, "nudges"; site-designer on the phone's
+  // first shots, 2026-12-01: the bell's word, and the floor's own wake
+  // sentence, stood in the conversation as the operator's message, in the
+  // desktop's nouns). `nudge: 'operator'` is the bell's word, sent by a
+  // person; `nudge: 'floor'` is the board waking a desk with work waiting
+  // (wakeText), which nobody typed. The text stays, for every other reader.
+  const nudge = t.text === NUDGE_WORD ? 'operator' : t.text.startsWith(WAKE_PREFIX) ? 'floor' : null;
+  return nudge ? { ...t, nudge } : t;
 }
 
 /** Who a guest is, for filtering a payload to its buildings: null for anyone else. */

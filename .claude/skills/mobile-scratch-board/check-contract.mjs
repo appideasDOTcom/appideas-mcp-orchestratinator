@@ -288,7 +288,8 @@ console.log('\nnudges');
   r = await call('POST', '/api/floor/nudge', { channel: 'docs-team' });
   ok(r.status === 200 && r.ok && JSON.stringify(r.nudged) === '["ops"]' && r.results[0].ok && typeof r.results[0].started === 'boolean', 'nudge all on a floor nudges its due agents, answered per agent with started', JSON.stringify(r));
   const word = await until(async () => ((await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=6')).rows ?? []).find((t) => t.role === 'user' && t.text === 'nudge'));
-  ok(!!word, 'the nudge arrives in the agent\'s conversation as a user turn, "nudge"');
+  ok(word?.nudge === 'operator', "the nudge arrives in the agent's conversation as a user turn marked nudge: 'operator'", JSON.stringify(word));
+  ok(((await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=20')).rows ?? []).filter((t) => t.text !== 'nudge').every((t) => t.nudge === undefined), 'and no other turn carries the mark');
   g = await floor();
   ok(deskOf(g, 'docs-team', 'ops').nudge.due === false && typeof deskOf(g, 'docs-team', 'ops').nudge.nudged_at === 'string' && deskOf(g, 'docs-team', 'ops').nudge.waiting === 1 && ch('docs-team').nudges === 0,
     'just nudged, it still has its mail and is not due again: nudged_at says when', JSON.stringify(deskOf(g, 'docs-team', 'ops').nudge));

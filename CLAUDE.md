@@ -821,6 +821,16 @@ the routes, fields and codes a phone relies on.
     ruling for a tab; these are different surfaces, on purpose.
   - **Another operator's agent is never due, and its bell is
     `desk_not_yours`**: a nudge sends an agent to its own mail.
+  - **A nudge's turn is marked** (`fromOf`: `nudge: 'operator'` for the
+    bell's word, `'floor'` for the board's own wake, `WAKE_PREFIX`).
+    site-designer, on the phone's first shots: the wake sentence stood
+    under "You → Ingest" in the desktop's nouns. The phone draws one quiet
+    line from the mark and never the text.
+  - **A due mark that comes back seconds after a nudge-all is new mail**
+    (mobile-dev's reading on sim1, read off the board: the agent polled,
+    replied, and its roommates answered it). Real agents in a meeting
+    answer each other. Not held quiet through that: his call if it reads
+    as noisy.
   - Rows: `test:floor` ("Nudges for a phone"), `test:service`,
     check.sh's "nudges" (it gives agents mail over MCP, `mcp.mjs`), and
     `mutants-nudges.suite.json`. **A row in check.sh's later sections
