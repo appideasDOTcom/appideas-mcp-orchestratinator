@@ -1109,8 +1109,15 @@ try {
   // Ended on its own, mid-turn: said on the desk, and the next message starts it again.
   mark = await lastId();
   eq((await chat('free', 'DIE')).status, 200, 'a message the desk\'s Claude Code takes and then dies on');
-  const exited = await until(async () => (await newRows(mark)).find((r) => r.role === 'error' && /Claude Code ended/.test(r.text ?? '')) ?? null, 10000);
+  const exited = await until(async () => (await newRows(mark)).find((r) => /Claude Code ended/.test(r.text ?? '')) ?? null, 10000);
   assert(/^the desk's Claude Code ended \(code 3\).*The next message starts it again\.$/.test(exited?.text ?? ''), `is said on the desk, with how it ended — ${exited?.text}`);
+  // Not an error (costmo, 2026-12-01): a quiet line, and no state to clear.
+  eq([exited?.role, exited?.tool_name, exited?.code], ['context', 'host', 'agent_exited'], 'as a quiet line labelled host with the code agent_exited, not an error turn');
+  {
+    const fx = await json('/api/floor').then((r) => r.json());
+    const dx = fx.channels.flatMap((c) => c.desks).find((d) => d.agent === 'free');
+    eq([dx?.session?.awaiting_kind ?? null, fx.queue.some((q) => q.agent === 'free')], [null, false], 'and the desk is not in an error state, nor in the needs-you queue');
+  }
   assert(!!(await heldBy('free', null, undefined, 5000)), 'and the floor no longer holds the desk');
   argvAt = argvLog().length;
   mark = await lastId();

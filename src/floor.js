@@ -413,6 +413,29 @@ export const MOBILE_API = 1;
 // message held for a second session that is still starting (tasks 385 and
 // 387). A name of its own, so a phone knows before it offers the tick box,
 // not from a refusal afterwards.
+/**
+ * Errors that are about one thing somebody asked for (a message, an answer,
+ * a take, a command) and not about the desk. They are said once, as an
+ * error turn where the words can be read and a lost message handed back,
+ * and they leave no state on the desk: no needs-you mark, no queue entry
+ * (costmo, 2026-12-01, for every interface: "Anything that is 'fixed' by a
+ * normal user interaction isn't actually an error from the operator's
+ * perspective"; site-designer's table for the phone, LAYOUTS v2.17, which
+ * asked for the list to be the board's and not a copy in each app). A
+ * turn carrying one of these says `passing: true`. Any other code, a code
+ * nobody has heard of, and no code at all stand on the desk until its next
+ * turn starts: Claude Code not installed (agent_missing), another app
+ * holding the conversation (held_elsewhere), an answer that failed twice.
+ */
+export const PASSING_ERRORS = new Set([
+  'not_delivered', 'not_taken', 'exited', 'no_process', 'stale_request', 'upload_failed', 'legacy_busy',
+  'busy', 'refused', 'picker', 'empty', 'bad_decision', 'no_answer', 'press_failed', 'signin_failed', 'released',
+  'bind_failed', 'bind_refused', 'seat_failed', 'seat_refused', 'seat_no_editor', 'reopen_failed', 'unbind_failed', 'no_key',
+]);
+
+/** A desk's Claude Code ended by a stop somebody asked for, in the host's sentence. */
+export const ENDED_ON_PURPOSE = /Claude Code ended \((SIGTERM|code 143)\)/;
+
 /** The bell's word, here and on the page (NUDGE_WORD in src/ui/floor.js). */
 export const NUDGE_WORD = 'nudge';
 
@@ -3217,6 +3240,24 @@ function applyHostEvent(store, live, hostId, ev) {
       // (see host/index.js, case 'permission'). Same re-offer either way: it
       // is the same map, keyed by desk, and the failure the desk shows back is
       // whichever kind of prompt was actually standing.
+      // A desk's Claude Code that ended by itself is not an error (costmo,
+      // 2026-12-01, for every interface: "the errors that have a 'the next
+      // message starts it again' solution, we shouldn't be displaying
+      // persistent error states. Anything that is 'fixed' by a normal user
+      // interaction isn't actually an error from the operator's
+      // perspective"). The desk reads as not running, which it is, and the
+      // next message starts it. One quiet line in its conversation says it
+      // ended, with the code for a reader that words it itself. And one
+      // that was ended on purpose (SIGTERM, or 143 as a shell reports it:
+      // the app quitting, a restart) says nothing at all: his board showed
+      // "a bunch of 'the desk's Claude Code ended (code 143)…' which is
+      // totally irrelevant and nothing is broken". Read off the sentence
+      // too, because a host from before this still sends it.
+      if (str(ev.code) === 'agent_exited') {
+        if (!ENDED_ON_PURPOSE.test(str(ev.message) ?? '')) turn('context', str(ev.message) ?? 'its Claude Code ended; the next message starts it again', 'host', null, 'agent_exited');
+        state('idle');
+        break;
+      }
       const failed = ['answer_failed', 'startup_answer_failed'].includes(str(ev.code)) ? live?.answered.get(key) : null;
       // Re-offering is right once — an answer that genuinely did not take leaves
       // the window still holding the question. It is wrong twice. A failure that
@@ -3255,7 +3296,9 @@ function applyHostEvent(store, live, hostId, ev) {
       // startup case) — painting the desk red on top of it turned "the window
       // asks whether it may start" into "something went wrong". The chat line
       // above still says what happened; the prompt says what to do.
-      if (str(ev.code) !== 'startup_question') {
+      // Nor for an error about one request (PASSING_ERRORS): it is said
+      // above, and the desk is as it was.
+      if (str(ev.code) !== 'startup_question' && (again || !PASSING_ERRORS.has(why))) {
         store.setDeskAwaiting(channel, agent, again ? 'permission_request' : 'error', clip(said, 500), why);
         state(again ? 'awaiting' : 'idle');
       }
@@ -3315,6 +3358,10 @@ export function attributedText({ fromOp, fromName, deskOp, deskOpName, ownerName
  */
 const FROM_LINE = /^From ([^\n]{1,80}):\n\n([\s\S]*)$/;
 export function fromOf(t) {
+  // An error about one request, not the desk (PASSING_ERRORS): marked, so
+  // a reader says it on the message or as a notice, never as the agent's
+  // state.
+  if (t?.role === 'error' && PASSING_ERRORS.has(t.code)) return { ...t, passing: true };
   if (!t || t.role !== 'user' || typeof t.text !== 'string') return t;
   const m = FROM_LINE.exec(t.text);
   if (m) return { ...t, from: m[1], text: m[2] };

@@ -430,6 +430,16 @@ export function openDb(path) {
   // is not an error, and on an error from a board or host before this.
   addColumn(db, 'turns', 'code', 'TEXT');
   addColumn(db, 'agent_sessions', 'awaiting_code', 'TEXT');
+  // A Claude Code that ended by itself stopped being an error on 2026-12-01
+  // (the `error` case in src/floor.js). What was filed before: the state is
+  // dropped, an end somebody asked for (SIGTERM, 143) is taken out of the
+  // conversation, and any other becomes the quiet line it would be today.
+  db.exec(`UPDATE agent_sessions SET awaiting_kind = NULL, awaiting_message = NULL, awaiting_since = NULL, awaiting_code = NULL
+            WHERE awaiting_kind = 'error' AND awaiting_message LIKE 'the desk''s Claude Code ended (%'`);
+  db.exec(`DELETE FROM turns WHERE role = 'error'
+              AND (text LIKE 'the desk''s Claude Code ended (SIGTERM)%' OR text LIKE 'the desk''s Claude Code ended (code 143)%')`);
+  db.exec(`UPDATE turns SET role = 'context', tool_name = 'host', code = 'agent_exited'
+            WHERE role = 'error' AND text LIKE 'the desk''s Claude Code ended (%'`);
 
   // Who a broadcast reaches, when not the whole channel: `,bo,cy,dee,`, the
   // participants of the meeting room its sender was in (issue #44, costmo:

@@ -1872,6 +1872,22 @@ try {
   await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'Not A Code!', message: 'a host error with something that is not a code' }]);
   eq([((await turns('changer')).rows ?? []).at(-1)?.code, (await sessOf('changer'))?.awaiting_code], [null, null], 'and a code that is not a name is not passed on, nor is the last error\'s kept');
   eq((await sessOf('changer'))?.awaiting_kind, 'error', 'the fixture: the error stands on the desk');
+  // A Claude Code that ended by itself is not an error (costmo, 2026-12-01):
+  // a quiet line and no state. One ended on purpose says nothing.
+  {
+    await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'working' }]);
+    const before = ((await turns('changer')).rows ?? []).at(-1)?.id ?? 0;
+    await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'agent_exited', message: "the desk's Claude Code ended (code 3). The next message starts it again." }]);
+    const line = ((await turns('changer')).rows ?? []).at(-1);
+    const fq = await floor();
+    eq([line?.role, line?.tool_name, line?.code, (await sessOf('changer'))?.awaiting_kind ?? null, fq.queue.some((q) => q.agent === 'changer'), deskOf(fq, 'changer')?.working],
+      ['context', 'host', 'agent_exited', null, false, false], 'a Claude Code that ended by itself leaves one quiet line and no error state, no queue entry, and is not working');
+    for (const how of ['SIGTERM', 'code 143']) await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'agent_exited', message: `the desk's Claude Code ended (${how}). The next message starts it again.` }]);
+    eq(((await turns('changer')).rows ?? []).at(-1)?.id, line?.id, 'and one that was ended on purpose (SIGTERM, 143) says nothing at all');
+    assert(line?.id > before, 'the fixture: the quiet line is new');
+    await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'not_delivered', message: 'the window did not record the message' }]);
+    eq((await sessOf('changer'))?.awaiting_kind, 'error', 'an error a message does not fix still stands');
+  }
   await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
   eq((await sessOf('changer'))?.awaiting_kind, 'error', 'a turn ending leaves an error standing');
   await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'working' }]);

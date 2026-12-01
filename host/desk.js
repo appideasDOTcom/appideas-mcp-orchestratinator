@@ -333,11 +333,18 @@ export class Desk {
         // is, so the next message will meet the same thing. Said as that, not
         // as a promise (task 341 C2h, measured with ORCH_HOST_CLAUDE missing).
         const missing = e.code === 127 || !!e.error;
+        // Ended on purpose (SIGTERM, or 143 as a shell reports it): the app
+        // quitting, a restart, somebody's kill. Nothing is broken and the
+        // next message starts it, so nothing is said (costmo, 2026-12-01:
+        // "a bunch of 'the desk's Claude Code ended (code 143)…' which is
+        // totally irrelevant"). Any other end is said, as one quiet line
+        // (the board's `error` case, agent_exited).
+        const onPurpose = !missing && (e.signal === 'SIGTERM' || e.code === 143);
         const why = e.stderr ? `: ${e.stderr.split('\n').slice(-3).join(' ')}` : e.error ? `: ${e.error}` : '';
         const message = missing
           ? `the desk's Claude Code could not be started on this machine${why}. Claude Code (\`${W.CLAUDE}\`) is not installed, or not where the host looks for it; reinstall it, or run the host's installer again so it finds it`
           : `the desk's Claude Code ended (${e.signal ?? `code ${e.code}`})${why}. The next message starts it again.`;
-        this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, code: missing ? 'agent_missing' : 'agent_exited', message }, true);
+        if (!onPurpose) this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, code: missing ? 'agent_missing' : 'agent_exited', message }, true);
       }
       this.stopping = false;
       this.report();
