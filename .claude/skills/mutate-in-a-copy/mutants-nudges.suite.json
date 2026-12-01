@@ -131,5 +131,47 @@
     "src/floor.js",
     " : t.text.startsWith(WAKE_PREFIX) ? 'floor' : null;",
     " : null;"
+  ],
+  [
+    "composer 2026-12-01: any list in a message is its files",
+    "floor",
+    "src/floor.js",
+    "Attached (?:by [^\\n:]{1,80}|from the floor):\\n((?:- ",
+    "[^\\n]{1,80}:\\n((?:- "
+  ],
+  [
+    "composer 2026-12-01: files are marked on every role",
+    "floor",
+    "src/floor.js",
+    "  if (!t || t.role !== 'user' || typeof t.text !== 'string') return t;",
+    "  if (!t || typeof t.text !== 'string') return t;"
+  ],
+  [
+    "composer 2026-12-01: an attributed message loses its files",
+    "floor",
+    "src/floor.js",
+    "if (m) { const f = attachedOf(m[2]); return { ...t, from: m[1], text: m[2], ...(f ?? {}) }; }",
+    "if (m) return { ...t, from: m[1], text: m[2] };"
+  ],
+  [
+    "composer 2026-12-01: a copy with files is matched by its whole text",
+    "floor",
+    "src/floor.js",
+    "const words = (typeof r.words === 'string' ? r.words : r.text).trim();",
+    "const words = r.text.trim();"
+  ],
+  [
+    "composer 2026-12-01: the floor says no models",
+    "floor",
+    "src/floor.js",
+    "capabilities: MOBILE_CAPABILITIES, models: MODEL_CHOICES, efforts: EFFORT_LEVELS };",
+    "capabilities: MOBILE_CAPABILITIES };"
+  ],
+  [
+    "composer 2026-12-01: the board's model list drifts from the page's",
+    "floor",
+    "src/floor.js",
+    "  { value: 'haiku', label: 'Haiku' },\n];\n\n/**\n * The files a message carried",
+    "  { value: 'haiku', label: 'Haiku' },\n  { value: 'other', label: 'Other' },\n];\n\n/**\n * The files a message carried"
   ]
 ]

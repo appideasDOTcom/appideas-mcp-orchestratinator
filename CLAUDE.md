@@ -761,7 +761,7 @@ the routes, fields and codes a phone relies on.
     had started before the phone's room was open (20 s or more after the
     create), so the phone never saw `starting: true`. Both are held on the
     scratch board and in `test:floor`, with a stand-in for Claude Code.
-  - `check.sh` holds all of it (95 rows then; 119 with tasks 414 and 416), with the mutants in
+  - `check.sh` holds all of it (95 rows then; 144 since 2026-12-01), with the mutants in
     `mutants-mobile-meetings.contract.json` beside it.
 - **A code is the promise; the sentence is the board's own page's words**
   (task 381, contract `board.mobile.errors`). The phone's design took
@@ -877,6 +877,29 @@ the routes, fields and codes a phone relies on.
     reads who is where from the board, not from the seed**: by then
     earlier rows have answered the prompts and moved the meeting's
     members (three reds on the first run, all the fixture's).
+- **The composer's tools for a phone** (costmo's second list on the Teams
+  walk, 2026-12-01: attach files, model and effort, Sessions, stop, saved
+  prompts; contract `board.mobile` v9). Almost all of it was already the
+  page's routes, and worked through the relay unchanged; it was unwritten,
+  not unbuilt. What was added, each behind a capability:
+  - **`attachments`**: a message's files are marked on its turn (`fromOf`
+    through `attachedOf`: `words` and `attached: [{name, path}]`), so a
+    phone parses no path; and `/meeting/send` takes `files`, since a room
+    window sends its files one desk at a time through the chat route and a
+    phone has the one route. A copy with files is folded by its `words`
+    (`meetingFold`). A second session still starting is refused its copy
+    (`second_starting`): a held copy keeps words alone.
+  - **`models`**: `/api/floor` carries `models` and `efforts`
+    (`MODEL_CHOICES`, `EFFORT_LEVELS`). The page keeps its own
+    `MODEL_CHOICES`; `test:floor` holds the two to one list, so a model
+    added to one and not the other is red.
+  - **Saved prompts were always the board's** (`saved_prompts`,
+    `/api/prompts`), never a browser's, so "share them with the system"
+    needed nothing built: the phone reads the desktop's library.
+  - The service's relay cuts an upload at 128 MiB and at 10 minutes a
+    request (service-dev, msg 5841): a slow uplink fails on time, not size.
+  - Rows: `test:floor`, and check.sh's "attachments, model and effort,
+    sessions, saved prompts" (144 rows in all).
 - **The board's contracts are files, published from the file**
   ([`scripts/contract.mjs`](scripts/contract.mjs),
   [`docs/contracts/`](docs/contracts/); 2026-11-30). `save <key>` writes a

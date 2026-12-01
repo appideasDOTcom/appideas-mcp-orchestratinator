@@ -492,7 +492,38 @@ export function markNudges(out, nudged = null, nowMs = Date.now()) {
   return out;
 }
 
-export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges'];
+export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models'];
+
+/**
+ * The models a desk can be put on, as the page's select offers them
+ * (MODEL_CHOICES in src/ui/floor.js; test:floor holds the two to one list).
+ * Said on /api/floor with EFFORT_LEVELS for a phone, which cannot be told
+ * to upgrade when a name is added (board.mobile, "model and effort").
+ */
+export const MODEL_CHOICES = [
+  { value: 'fable', label: 'Fable' },
+  { value: 'opus', label: 'Opus' },
+  { value: 'sonnet', label: 'Sonnet' },
+  { value: 'haiku', label: 'Haiku' },
+];
+
+/**
+ * The files a message carried, apart from its words (board.mobile,
+ * "attachments"). The host writes them under the words as a list, "Attached
+ * by the operator:" (or "by <agent>:", board.files; "from the floor:" before
+ * 2026-11-17) and one "- <path>" a line; the page splits that itself
+ * (splitAttached). A phone reads `attached: [{name, path}]` and `words`, the
+ * text without the list, and never parses a path. Only a text ending in
+ * exactly such a list: anything else that looks like one is somebody's words.
+ */
+const ATTACHED_LIST = /(?:^|\n\n)Attached (?:by [^\n:]{1,80}|from the floor):\n((?:- [^\n]+(?:\n|$))+)\n*$/;
+export function attachedOf(text) {
+  const s = String(text ?? '').replace(/\r\n?/g, '\n');
+  const m = ATTACHED_LIST.exec(s);
+  if (!m) return null;
+  const files = m[1].split('\n').filter(Boolean).map((l) => l.slice(2)).map((path) => ({ name: path.split(/[\\/]/).pop(), path }));
+  return { words: s.slice(0, m.index), attached: files };
+}
 
 /**
  * Can anything be typed into this desk's window right now, and if not, why not?
@@ -1299,7 +1330,9 @@ export function meetingFold(rows, sends) {
   return rows.map((r) => {
     if (r.role !== 'user' || typeof r.text !== 'string') return r;
     const at = Date.parse(r.created_at);
-    const words = r.text.trim();
+    // A copy that carried files has their list under its words: matched by
+    // the words (fromOf's `words`), as the message was recorded.
+    const words = (typeof r.words === 'string' ? r.words : r.text).trim();
     // `sent_at`: a copy held for a second session that was starting went
     // out then, so its window is counted from there (task 387).
     const took = (x) => (x.results ?? []).find((y) => y.agent === r.agent && y.ok) ?? null;
@@ -3377,7 +3410,7 @@ export function fromOf(t) {
   if (t?.role === 'error' && PASSING_ERRORS.has(t.code)) return { ...t, passing: true };
   if (!t || t.role !== 'user' || typeof t.text !== 'string') return t;
   const m = FROM_LINE.exec(t.text);
-  if (m) return { ...t, from: m[1], text: m[2] };
+  if (m) { const f = attachedOf(m[2]); return { ...t, from: m[1], text: m[2], ...(f ?? {}) }; }
   // A nudge is marked (board.mobile, "nudges"; site-designer on the phone's
   // first shots, 2026-12-01: the bell's word, and the floor's own wake
   // sentence, stood in the conversation as the operator's message, in the
@@ -3385,7 +3418,9 @@ export function fromOf(t) {
   // person; `nudge: 'floor'` is the board waking a desk with work waiting
   // (wakeText), which nobody typed. The text stays, for every other reader.
   const nudge = t.text === NUDGE_WORD ? 'operator' : t.text.startsWith(WAKE_PREFIX) ? 'floor' : null;
-  return nudge ? { ...t, nudge } : t;
+  if (nudge) return { ...t, nudge };
+  const files = attachedOf(t.text);
+  return files ? { ...t, ...files } : t;
 }
 
 /** Who a guest is, for filtering a payload to its buildings: null for anyone else. */
@@ -4708,7 +4743,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     sweep();
     // `owner`: the owner's name as the board last verified it (relay hello),
     // so the page names whose a desk is rather than "the board owner".
-    const out = { ...buildFloor(store, live, sessions), viewer: viewerOf(req), owner: store.ownerName?.() ?? null, mobile_api: MOBILE_API, capabilities: MOBILE_CAPABILITIES };
+    const out = { ...buildFloor(store, live, sessions), viewer: viewerOf(req), owner: store.ownerName?.() ?? null, mobile_api: MOBILE_API, capabilities: MOBILE_CAPABILITIES, models: MODEL_CHOICES, efforts: EFFORT_LEVELS };
     // Whose each desk is, for this viewer (board.relay v6; desktop-dev's
     // walk: Pat's floor said "1 need you", with the red mark, for a question
     // only Chris can answer). `mine` is false on another operator's desk; its
@@ -6299,11 +6334,26 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (!room) return;
     if (room.ended_at) return res.status(409).json({ error: 'This meeting has ended.', code: 'meeting_ended' });
     const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
-    if (!text) return res.status(400).json({ error: 'text is required' });
+    // Files staged by /api/floor/upload, as on /api/floor/chat (board.mobile,
+    // "attachments"): a room window sends its files one desk at a time
+    // through the chat route, and a phone has this one route for a room.
+    // Each copy is the chat route's, so a desk whose computer takes no
+    // files is refused for itself alone (host_no_uploads in its result).
+    const ids = req.body?.files ?? null;
+    const hasFiles = Array.isArray(ids) && ids.length > 0;
+    if (!text && !hasFiles) return res.status(400).json({ error: 'text is required' });
     if (text.length > CHAT_MAX) return res.status(400).json({ error: `text must be ${CHAT_MAX} characters or fewer` });
     const cmd = commandOf(text);
     const bad = commandRefusal(cmd);
     if (bad) return res.status(400).json(bad);
+    let files = [];
+    if (hasFiles) {
+      if (!uploads) return res.status(409).json({ error: 'This board takes no attachments.', code: 'no_uploads' });
+      if (cmd) return res.status(400).json({ error: 'A command cannot carry files. Send the files as a message of their own.', code: 'command_files' });
+      const got = uploads.resolve(ids);
+      if (got.error) return res.status(got.code === 'upload_gone' ? 410 : 400).json(got);
+      files = got.files;
+    }
     const present = room.participants.filter((p) => !p.absent).map((p) => p.agent);
     let to = present;
     if (req.body?.to != null) {
@@ -6322,8 +6372,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const starting = (agent) => { const t = store.twinOf(room.channel, agent); return !!t?.for_meeting && !!t.by_board && !store.hostedDesk(room.channel, agent); };
     const waits = [];
     const results = order.map((agent) => {
+      // Words wait for a session that is starting; files do not (a held
+      // copy keeps the words alone, and files sent without a word of it
+      // would be files lost), so that one copy is refused, in words.
+      if (starting(agent) && files.length) return { agent, ok: false, code: 'second_starting', error: `${agent} is still starting, so the files were not sent to it. Send them again once it is in the meeting.` };
       if (starting(agent)) { waits.push(agent); return { agent, ok: true, held: 'starting' }; }
-      const r = chatTo(req, room.channel, agent, text, [], cmd);
+      const r = chatTo(req, room.channel, agent, text, files, cmd);
       return r.status === 200 ? { agent, ok: true } : { agent, ok: false, code: r.body?.code ?? null, error: r.body?.error ?? 'not sent' };
     });
     const sid = store.addMeetingSend(room.id, text, order, results, req.relay?.name ?? null);

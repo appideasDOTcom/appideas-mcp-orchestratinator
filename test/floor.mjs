@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf } from '../src/floor.js';
 import { addressed } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -4640,6 +4640,18 @@ try {
       }
       eq([fromOf({ role: 'user', text: 'nudge' }).nudge, fromOf({ role: 'user', text: wakeText({ unread: 1, tasks: [] }) }).nudge, fromOf({ role: 'user', text: 'nudge the build along' }).nudge ?? null, fromOf({ role: 'assistant', text: 'nudge' }).nudge ?? null, fromOf({ role: 'user', text: 'From Pat:\n\nnudge' }).nudge ?? null],
         ['operator', 'floor', null, null, null], 'a turn that is the bell\'s word is marked as the operator\'s nudge, the floor\'s wake as the floor\'s, and nothing else is');
+      // What a message carried, apart from its words (board.mobile, "attachments").
+      eq(attachedOf('see these\n\nAttached by the operator:\n- /u/1/a b.png\n- C:\\up\\2\\log.txt'), { words: 'see these', attached: [{ name: 'a b.png', path: '/u/1/a b.png' }, { name: 'log.txt', path: 'C:\\up\\2\\log.txt' }] }, 'a message ending in the host\'s list is its words and its files, by name and path');
+      eq([attachedOf('Attached by the operator:\n- /u/1/x.png').words, attachedOf('hi\n\nAttached by qa:\n- /u/2/y.txt')?.attached?.[0]?.name, attachedOf('hi\n\nAttached from the floor:\n- /u/3/z')?.attached?.length], ['', 'y.txt', 1], 'files alone, an agent\'s send_file list, and the older header are read the same');
+      eq([attachedOf('Attached by the operator:\n- a\n\nand then more words'), attachedOf('my list:\n- one\n- two'), attachedOf('nothing here')], [null, null, null], 'anything that only looks like a list is the operator\'s words');
+      eq([fromOf({ role: 'user', text: 'see\n\nAttached by the operator:\n- /u/1/a.png' }).attached?.[0]?.name, fromOf({ role: 'user', text: 'From Pat:\n\nsee\n\nAttached by the operator:\n- /u/1/a.png' }).words, fromOf({ role: 'assistant', text: 'x\n\nAttached by the operator:\n- /u/1/a.png' }).attached ?? null], ['a.png', 'see', null], 'marked on a user turn, an attributed one included, and on no other role');
+      eq(meetingFold([{ id: 9, role: 'user', agent: 'a', text: 'see\n\nAttached by the operator:\n- /u/1/a.png', words: 'see', created_at: '2026-12-01T00:00:01Z' }], [{ id: 4, text: 'see', at: '2026-12-01T00:00:00Z', results: [{ agent: 'a', ok: true }] }])[0].send, 4, 'a room message\'s copy that carried files is still folded under it, by its words');
+      {
+        const f0 = await fl();
+        eq([f0.models.map((m) => m.value), f0.efforts, f0.capabilities.includes('attachments') && f0.capabilities.includes('models')], [['fable', 'opus', 'sonnet', 'haiku'], EFFORT_LEVELS, true], 'the floor says the models and effort levels a desk can be put on');
+        const pageModels = [...readFileSync('src/ui/floor.js', 'utf8').match(/const MODEL_CHOICES = \[([\s\S]*?)\];/)[1].matchAll(/value: '([a-z]+)'/g)].map((m) => m[1]);
+        eq(pageModels, f0.models.map((m) => m.value), 'and they are the page\'s own list');
+      }
       eq([(await nudge({ channel: 'no-such-floor' })).body.code, (await nudge({})).status, (await nudge({ id: 999999 })).body.code], ['no_floor', 400, 'no_room'], 'a floor or meeting the board does not have is said');
       for (const a of ['noa', 'oli', 'mia']) await mcpCall(a, 'poll_messages', {});
       f = await fl();
@@ -5285,6 +5297,10 @@ try {
       const never = new Map(st2);
       for (let t = 2000; t <= 60000; t += 1000) look([d2('a', { window_id: 'proc:1' }), d2('b', { window_id: 'proc:2' }), d2('c', { window_id: 'proc:3' })], t);
       eq([...st2.values()].map((x) => x.said), [false, false, false], 'none of them is ever said to have given up');
+      // The board's own look is the one that sends one wake, so it is the
+      // one that must ask for one: pinned in its text, because nothing in
+      // a suite runs the board's wake timer (it is measured on a real app).
+      assert(/wakeDue\(desks, \{[^}]*\bmax: 1 \}\)/.test(readFileSync(new URL('../src/floor.js', import.meta.url), 'utf8')), 'the board\'s look asks wakeDue for one wake, the number it sends');
       // A first desk that never comes up does not starve the rest, nor are they charged for it.
       const st3 = new Map();
       const look3 = (nowMs) => { const r = wakeDue([d2('a'), d2('b')], { work: w2, state: st3, nowMs, after: 1000, retry: 5000, tries: 2, max: 1 }); return [r.wake.map((x) => x.desk.agent), r.gaveUp.map((x) => x.desk.agent)]; };

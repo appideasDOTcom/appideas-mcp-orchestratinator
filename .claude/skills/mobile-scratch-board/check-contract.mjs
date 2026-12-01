@@ -310,6 +310,69 @@ console.log('\nnudges');
   await mcpCall(st, 'docs-team', 'writer', 'poll_messages', {});
 }
 
+// The composer's tools for a phone (board.mobile: attachments, model and
+// effort, sessions, saved prompts; costmo's second list, 2026-12-01).
+console.log('\nattachments, model and effort, sessions, saved prompts');
+{
+  const up = async (name, body) => { const x = await fetch(`${H}/api/floor/upload?name=${encodeURIComponent(name)}&type=text/plain`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body }); return { status: x.status, ...(await x.json()) }; };
+  let g = await floor();
+  ok(['attachments', 'models'].every((c) => g.capabilities.includes(c)) && g.models.every((m) => has(m, ['value', 'label'])) && g.efforts.includes('high') && g.hosts.every((h) => typeof h.uploads === 'boolean' || h.uploads == null),
+    'the floor names the capabilities, the models and the effort levels', JSON.stringify([g.models, g.efforts]));
+  const f1 = await up('phone note.txt', 'hello from a phone\n');
+  ok(f1.status === 200 && f1.ok && has(f1, ['id', 'name', 'type', 'size']) && f1.size === 19, 'an upload through the hop answers its id, name, type and size', JSON.stringify(f1));
+  r = await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: 'see the note', files: [f1.id] });
+  ok(r.status === 200 && r.files === 1, 'a message names the staged file', JSON.stringify(r));
+  const sent = await until(async () => ((await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=6')).rows ?? []).find((t) => t.role === 'user' && t.words === 'see the note'));
+  ok(sent?.attached?.length === 1 && sent.attached[0].name === 'phone note.txt' && typeof sent.attached[0].path === 'string', 'and arrives as a user turn with words and attached [{name, path}]', JSON.stringify(sent));
+  r = await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: '/model sonnet', files: [f1.id] });
+  ok(r.status === 400 && r.code === 'command_files', 'a command cannot carry files: 400 command_files');
+  r = await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: 'x', files: ['nope'] });
+  ok(r.status === 400 || r.status === 410, 'an id the board does not hold is refused', JSON.stringify(r));
+  const member = g.meetings.find((m) => m.id === st.meeting)?.agents.find((a) => deskOf(g, 'web-team', a)?.nudge.ok);
+  const f2 = await up('room.txt', 'for the room\n');
+  r = await call('POST', '/api/floor/meeting/send', { id: st.meeting, text: 'for the room', to: [member], files: [f2.id] });
+  ok(r.status === 200 && r.send?.results?.[0]?.ok, 'a room message carries files too', JSON.stringify(r));
+  const copy = await until(async () => ((await call('GET', `/api/floor/meeting/turns?id=${st.meeting}&limit=30`)).rows ?? []).find((t) => t.role === 'user' && t.words === 'for the room' && t.send === r.send.id));
+  ok(copy?.attached?.[0]?.name === 'room.txt', 'and its copy is folded under the message, with its file', JSON.stringify(copy));
+  r = await call('POST', '/api/floor/upload/discard', { ids: [f1.id, f2.id] });
+  ok(r.status === 200 && r.ok, 'files taken out before a send are discarded by id');
+
+  r = await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: '/effort high' });
+  ok(r.status === 200 && r.ok, 'an effort change is a chat of /effort <level>');
+  const eff = await until(async () => { const d = deskOf(await floor(), 'docs-team', 'ops'); return d?.session?.effort === 'high' ? d : null; });
+  ok(!!eff && has(eff.session, ['model', 'effort', 'model_requested', 'effort_requested']), 'and the desk then reads the effort, with what is asked for beside what is confirmed', JSON.stringify(eff?.session));
+  r = await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: '/effort bogus' });
+  ok(r.status === 400 && r.code === 'bad_effort', 'a level that is not one is 400 bad_effort');
+  r = await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: '/model' });
+  ok(r.status === 400, 'a bare /model is refused', JSON.stringify(r));
+
+  r = await call('POST', '/api/floor/sessions', { channel: 'docs-team', agent: 'ops' });
+  ok(r.status === 200 && r.ok, 'the session list is asked of the computer');
+  const list = await until(async () => { const x = await call('GET', '/api/floor/sessions?channel=docs-team&agent=ops'); return x.at && x.rows?.length ? x : null; });
+  ok(!!list && list.rows.every((x) => has(x, ['id', 'title', 'last_at', 'spoken', 'live', 'known'])) && list.rows.some((x) => x.id === list.current), 'and read back: rows with id, title, last_at, spoken, live, known, and which is current', JSON.stringify(list?.rows?.[0]));
+  r = await call('POST', '/api/floor/reopen', { channel: 'docs-team', agent: 'ops', session_id: null });
+  ok(r.status === 200 && r.ok && r.session_id === null, 'a new session is a reopen with session_id null', JSON.stringify(r));
+  const fresh = await until(async () => { const d = deskOf(await floor(), 'docs-team', 'ops'); const id = d?.hosted?.session_id; return id && id !== list.current && !String(id).startsWith('host:') ? id : null; });
+  ok(!!fresh, 'and the desk is then on a new conversation');
+  r = await call('POST', '/api/floor/reopen', { channel: 'docs-team', agent: 'ops', session_id: list.current });
+  ok(r.status === 200 && r.ok, 'an earlier session is reopened by its id');
+  ok(!!(await until(async () => (deskOf(await floor(), 'docs-team', 'ops')?.hosted?.session_id === list.current ? true : null))), 'and the desk is back on it');
+  r = await call('POST', '/api/floor/reopen', { channel: 'docs-team', agent: 'ops', session_id: 'not an id' });
+  ok(r.status === 400 && r.code === 'bad_session', 'what is not a session id is 400 bad_session');
+
+  r = await call('POST', '/api/admin/prompt/create', { title: 'Status', content: 'Where are you on your current task?' });
+  ok(r.status === 200 && r.ok && Number.isInteger(r.id), 'a saved prompt is created', JSON.stringify(r));
+  const pid = r.id;
+  r = await call('GET', '/api/prompts');
+  ok(r.prompts?.some((p) => p.id === pid && has(p, ['id', 'title', 'content', 'updated_at'])), 'and listed with id, title, content, updated_at');
+  r = await call('POST', '/api/admin/prompt/create', { title: 'status', content: 'again' });
+  ok(r.status === 400, 'a second prompt of the same title, whatever its case, is refused', JSON.stringify(r));
+  r = await call('POST', '/api/admin/prompt/update', { id: pid, title: 'Status check', content: 'Where are you?' });
+  ok(r.status === 200 && r.title === 'Status check', 'it is renamed and rewritten by id');
+  r = await call('POST', '/api/admin/prompt/delete', { id: pid });
+  ok(r.status === 200 && r.ok && !(await call('GET', '/api/prompts')).prompts.some((p) => p.id === pid), 'and deleted');
+}
+
 // A Claude Code that ended by itself is not an error (costmo, 2026-12-01;
 // board.mobile.errors, "an agent whose Claude Code ended"). The stand-in ends
 // on DIE with code 3: the desk reads as not running, with one quiet line.
