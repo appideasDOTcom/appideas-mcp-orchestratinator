@@ -30,6 +30,7 @@
       "how to tell": "session.awaiting_kind 'error' with awaiting_code, a queue[] entry with code, and a turn of role 'error' with that code and no passing. It ends when the agent's next turn starts.",
       "agent_missing": "Claude Code could not be started on that computer: not installed, or not where Orchestratinator looks. A message does not fix it.",
       "held_elsewhere": "Another app on that computer has this conversation open, so no second copy was started beside it.",
+      "wake_gave_up": "The board tried three times, five minutes apart, to start this agent's Claude Code for work waiting on it (unread messages or a task), and it did not come up. It stands because it is real: a start that failed three times will likely fail again, and work is waiting with nobody on it. A message tries once more; the computer's log says why each start failed.",
       "api_error": "Claude Code itself stopped on an error (a usage limit, an API error). Its own words are the sentence. costmo's ruling for the phone (by dialog, 2026-12-01): shown as Needs you with Claude Code's words and 'Send a message to carry on', never as 'Error'.",
       "signed_out": "Claude Code is signed out on that computer; the desk also carries signin. The remedy is Sign in.",
       "answer_failed": "Answers did not reach Claude Code. The first time the board puts the question back (a prompt again, not an error); only a second failure stands as an error.",

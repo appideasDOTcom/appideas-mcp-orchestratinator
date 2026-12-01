@@ -103,5 +103,26 @@
     "src/floor.js",
     "if (t?.role === 'error' && PASSING_ERRORS.has(t.code)) return { ...t, passing: true };",
     ""
+  ],
+  [
+    "wake 2026-12-01: every due desk is charged a try",
+    "floor",
+    "src/floor.js",
+    "    if (wake.length >= max) continue;\n    s.sig = sig;",
+    "    s.sig = sig;"
+  ],
+  [
+    "wake 2026-12-01: the board's look has no limit",
+    "floor",
+    "src/floor.js",
+    "nowMs: now, max: 1 });",
+    "nowMs: now });"
+  ],
+  [
+    "wake 2026-12-01: given up at the next look after the last try",
+    "floor",
+    "src/floor.js",
+    "if (!s.said && nowMs - s.at >= retry) { s.said = true;",
+    "if (!s.said) { s.said = true;"
   ]
 ]

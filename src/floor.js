@@ -1047,7 +1047,7 @@ export function wakeWords(w) {
  * deskKey → true for a desk hidden, archived or asking. Returns the desks
  * to wake now and the ones given up on just now.
  */
-export function wakeDue(desks, { work, state, skip = new Map(), blocked = () => false, nowMs = Date.now(), after = WAKE_AFTER_MS, retry = WAKE_RETRY_MS, tries = WAKE_TRIES } = {}) {
+export function wakeDue(desks, { work, state, skip = new Map(), blocked = () => false, nowMs = Date.now(), after = WAKE_AFTER_MS, retry = WAKE_RETRY_MS, tries = WAKE_TRIES, max = Infinity } = {}) {
   const wake = [];
   const gaveUp = [];
   for (const d of desks) {
@@ -1069,9 +1069,22 @@ export function wakeDue(desks, { work, state, skip = new Map(), blocked = () => 
     if (s.sig === sig) {
       // Woken for this work already: again only if that start never came up.
       if (s.ran) continue;
-      if (s.tries >= tries) { if (!s.said) { s.said = true; gaveUp.push({ desk: d, w }); } continue; }
+      // Given up only once the last try has had its time to come up: said
+      // at the next look, five seconds on, it could be said about a start
+      // that was still on its way.
+      if (s.tries >= tries) { if (!s.said && nowMs - s.at >= retry) { s.said = true; gaveUp.push({ desk: d, w }); } continue; }
       if (nowMs - s.at < retry) continue;
     }
+    // Only a wake that is sent is a try. The caller sends `max` a look
+    // (one a host, WAKE_SPACING_MS apart), and this used to charge every
+    // desk that was due: with several waiting, as after any app restart,
+    // each one behind the first lost a try per retry without ever being
+    // started, and ten minutes later the floor said it "tried 3 times to
+    // start this desk's Claude Code … and it did not come up" about a desk
+    // it had never asked for (docs-site/tutorials on sim1, 2026-12-01: an
+    // error on the desk, and not one line for it in its host's log). A
+    // desk left for the next look is still due then.
+    if (wake.length >= max) continue;
     s.sig = sig;
     s.tries += 1;
     s.at = nowMs;
@@ -4280,7 +4293,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       const hidden = new Set(store.listDeskFlags().map((f) => deskKey(f.channel, f.agent)));
       const desks = store.listHostedDesks().filter((d) => d.host_id === hostId);
       const skip = new Map(desks.map((d) => { const k = deskKey(d.channel, d.agent); return [k, archived.has(d.channel) || hidden.has(k) || !!live.pending.get(k)]; }));
-      const { wake, gaveUp } = wakeDue(desks, { work, state: wakeState, skip, blocked: (d) => !!deliverable(d, now).error, nowMs: now });
+      const { wake, gaveUp } = wakeDue(desks, { work, state: wakeState, skip, blocked: (d) => !!deliverable(d, now).error, nowMs: now, max: 1 });
       for (const { desk: d, w } of gaveUp) {
         applyHostEvent(store, live, hostId, { type: 'error', channel: d.channel, agent: d.agent, code: 'wake_gave_up', message: `the floor tried ${WAKE_TRIES} times to start this desk's Claude Code for the work waiting on it (${wakeWords(w)}), and it did not come up, so it has stopped trying for this work. A message to the desk starts it; the host's log says what happened at each start.` });
       }

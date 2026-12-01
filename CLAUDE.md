@@ -369,6 +369,18 @@ on was measured on 2.1.330 before it was built
   board the morning it was built, 4 hosted desks and none would wake (all
   running); after the 0.15 upgrade ends their tmux windows, any with unread
   work would.
+  **Only a wake that is sent is a try** (2026-12-01, found on sim1:
+  docs-site/tutorials stood in an error state reading "the floor tried 3
+  times to start this desk's Claude Code … and it did not come up", with
+  not one line for it in its host's log). `wakeDue` charged a try to every
+  desk that was due while `askWakes` sent one a look, so after any restart
+  with several desks waiting, each one behind the first lost its three
+  tries unasked and was said to have given up ten minutes later.
+  `askWakes` passes `max: 1`, a desk left for the next look is charged
+  nothing, and it is woken 15 s on. And giving up waits `WAKE_RETRY_MS`
+  after the last try, where it was said at the next look, five seconds
+  on. For the next reader of an error state: **an error on a desk with no
+  line in its host's log was never asked of the host.**
 - **The host checks each new Claude Code version with the protocol probe**
   (task 351, costmo 2026-11-23: "Orchestratinator breaks every time
   anything comes in even with the slightest difference from before"). The

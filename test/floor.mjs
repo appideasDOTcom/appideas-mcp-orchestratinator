@@ -5268,6 +5268,30 @@ try {
 
   console.log('\nwaking a desk with work waiting and no Claude Code (task 350, costmo 2026-11-23)');
   {
+    {
+      // One wake a look is one try (sim1, 2026-12-01: a desk behind the
+      // first was charged a try at every retry and "gave up" unasked).
+      const k2 = (a) => `g|${a}`;
+      const d2 = (agent, more = {}) => ({ channel: 'g', agent, window_id: null, outside_pid: null, state: 'idle', ...more });
+      const st2 = new Map();
+      const w2 = new Map(['a', 'b', 'c'].map((a) => [k2(a), { unread: 1, unreadMax: 5, tasks: [] }]));
+      const look = (desks, nowMs) => { const r = wakeDue(desks, { work: w2, state: st2, nowMs, after: 1000, retry: 5000, tries: 2, max: 1 }); return [r.wake.map((x) => x.desk.agent), r.gaveUp.map((x) => x.desk.agent)]; };
+      const all = () => [d2('a'), d2('b'), d2('c')];
+      look(all(), 0);
+      eq(look(all(), 1000), [['a'], []], 'with three desks due and one wake a look, the first is woken');
+      eq([st2.get(k2('b')).tries, st2.get(k2('c')).tries], [0, 0], 'and the two behind it are charged no try');
+      eq(look([d2('a', { window_id: 'proc:1' }), d2('b'), d2('c')], 1100), [['b'], []], 'the next look wakes the next one, at once: it was due all along');
+      eq(look([d2('a', { window_id: 'proc:1' }), d2('b', { window_id: 'proc:2' }), d2('c')], 1200), [['c'], []], 'and the one after that');
+      const never = new Map(st2);
+      for (let t = 2000; t <= 60000; t += 1000) look([d2('a', { window_id: 'proc:1' }), d2('b', { window_id: 'proc:2' }), d2('c', { window_id: 'proc:3' })], t);
+      eq([...st2.values()].map((x) => x.said), [false, false, false], 'none of them is ever said to have given up');
+      // A first desk that never comes up does not starve the rest, nor are they charged for it.
+      const st3 = new Map();
+      const look3 = (nowMs) => { const r = wakeDue([d2('a'), d2('b')], { work: w2, state: st3, nowMs, after: 1000, retry: 5000, tries: 2, max: 1 }); return [r.wake.map((x) => x.desk.agent), r.gaveUp.map((x) => x.desk.agent)]; };
+      look3(0);
+      eq([look3(1000), look3(1100), look3(6000), look3(6100), look3(11000), look3(11100)], [[['a'], []], [['b'], []], [['a'], []], [['b'], []], [[], ['a']], [[], ['b']]],
+        'a desk that never comes up is tried its two times and then said, each desk on its own count');
+    }
     const k = (a) => `f|${a}`;
     const desk = (agent, more = {}) => ({ channel: 'f', agent, window_id: null, outside_pid: null, state: 'idle', ...more });
     const state = new Map();
