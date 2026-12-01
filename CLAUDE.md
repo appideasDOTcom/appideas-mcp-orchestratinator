@@ -739,11 +739,16 @@ the routes, fields and codes a phone relies on.
       nobody had seen and with no reason. It reads the board's note and
       says "A second session of Ops did not start, so it is not in this
       room: …".
-    Each member of `meetings[]` carries `of`, `n` and `starting`. Not
-    measured: a session made this way on a real Claude Code (the scratch
-    board's is the stand-in; the seat itself was measured on real windows
-    in 0.12.9). Contract board.mobile.meetings v6 still lists the desktop
-    window as not measured; its next revision takes that line out.
+    Each member of `meetings[]` carries `of`, `n` and `starting`.
+    **Measured on a real Claude Code** by mobile-dev: three unbroken walks
+    from an iPhone simulator on a real scratch desktop app (core 219c268,
+    2026-11-30 and 12-01), a second meeting taking an agent already in
+    one. It matched the contract. **Not measured on a real app**: a
+    message sent while the session is still starting and its held copy
+    arriving, and a session that never starts. On the real app the session
+    had started before the phone's room was open (20 s or more after the
+    create), so the phone never saw `starting: true`. Both are held on the
+    scratch board and in `test:floor`, with a stand-in for Claude Code.
   - `check.sh` holds all of it (95 rows), with the mutants in
     `mutants-mobile-meetings.contract.json` beside it.
 - **A code is the promise; the sentence is the board's own page's words**
