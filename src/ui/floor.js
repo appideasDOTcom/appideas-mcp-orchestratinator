@@ -6422,6 +6422,15 @@
       paused: can.filter((r) => r.d.autopilot?.paused).length,
     };
   }
+  /**
+   * What a press on Everyone asks for, from what the switch read before it
+   * (autoRows' `everyone`). Only all-off turns everyone on; mixed and all-on
+   * turn everyone off (costmo, 2026-12-02, by dialog, QA's review of #75 F1).
+   * A checkbox's own toggle took mixed to on, so with "2 of 6" showing, the
+   * one control in reach for "stop it" switched four more agents on. The
+   * switch is the one-click stop-all of issue #71.
+   */
+  const autoEveryonePress = (everyone) => everyone === 'off';
   /* ---------- /auto-nudge: what the page decides ---------- */
 
   /**
@@ -6727,7 +6736,7 @@
     return `<div class="an-list" data-scope="${esc(JSON.stringify(scope))}"><h3>Autopilot</h3><p class="muted an-explain">${esc(AUTO_EXPLAIN)}</p>` +
       `<div class="an-row an-everyone"><div class="an-who"><strong>${esc(scope.id != null ? 'Everyone in this meeting' : `Everyone on ${scope.channel}`)}</strong>` +
       (paused ? `<button type="button" class="an-resume-all" data-auto="resume-all" data-id="res-all">Resume ${paused} paused</button>` : '') + '</div>' +
-      `<input type="checkbox" class="an-sw" data-auto="everyone" id="an-sw-everyone" data-mixed="${everyone === 'mixed' ? 1 : 0}" ${everyone === 'on' ? 'checked' : ''}${can ? '' : ' disabled'} aria-label="Autopilot everyone"></div>` +
+      `<input type="checkbox" class="an-sw" data-auto="everyone" id="an-sw-everyone" data-mixed="${everyone === 'mixed' ? 1 : 0}" data-state="${everyone}" ${everyone === 'on' ? 'checked' : ''}${can ? '' : ' disabled'} aria-label="Autopilot everyone"></div>` +
       `<div class="an-rows">${rows.map(row).join('')}</div>` +
       '<div class="dlg-foot"><button type="button" class="btn primary" data-do="cancel">Done</button></div></div>';
   }
@@ -6771,7 +6780,14 @@
     if (act === 'toggle') return autoSend({ channel: t.dataset.channel, agent: t.dataset.agent, on: !!t.checked }, err);
     if (act === 'resume') return autoSend({ channel: t.dataset.channel, agent: t.dataset.agent, on: true }, err);
     if (act === 'period') return autoSend({ channel: t.dataset.channel, agent: t.dataset.agent, period: Number(t.value) }, err);
-    if (act === 'everyone' && where) return autoSend({ ...where, on: !!t.checked }, err);
+    if (act === 'everyone' && where) {
+      // What the switch read as drawn (data-state), not its box after the
+      // click's own toggle, which takes a mixed switch to checked.
+      const on = autoEveryonePress(t.dataset.state);
+      t.checked = on;
+      t.indeterminate = false;
+      return autoSend({ ...where, on }, err);
+    }
     if (act === 'resume-all' && where) return autoSend({ ...where, on: true, paused_only: true }, err);
     return null;
   }

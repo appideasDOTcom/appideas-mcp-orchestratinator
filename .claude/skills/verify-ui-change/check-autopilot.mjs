@@ -85,11 +85,22 @@ ok((await desk('bo')).autopilot.period === 900 && (await desk('bo')).autopilot.o
 await until(p, `document.querySelector('#dlg-body [data-id="row-bo"] .an-period')?.selectedOptions[0]?.textContent === '15 min'`, 'the row follows');
 ok(JSON.stringify(await js(p, `[...document.querySelectorAll('#dlg-body [data-id="row-bo"] .an-period option')].map((o) => o.textContent)`)) === '["1 min","5 min","15 min","30 min","1 hour"]', 'the menu offers 1, 5, 15, 30 min and 1 hour');
 
-console.log('\neveryone, in one press');
+console.log('\neveryone, in one press: mixed stops all, all off starts all');
+// costmo's ruling (2026-12-02, QA's review of #75 F1): with "1 of 5" showing,
+// Everyone is the one-click stop. It used to turn the four others ON.
+const allAuto = () => work().filter((w) => w.kind === 'chat' && String(w.payload?.text ?? '').startsWith('nudge — auto-nudge: ')).length;
+const sentBefore = allAuto();
+await p.click('#an-sw-everyone');
+await until(p, `document.querySelectorAll('#floor-rooms .bell.auto-on, #floor-rooms .bell.auto-paused').length === 0`, 'no bell in a ring');
+h = await head(p);
+ok(h.text === 'autopilot' && !/some|paused/.test(h.cls) && await everyone(p) === 'off', 'a press on a mixed Everyone turns everyone OFF: the header reads "autopilot", the switch off, no rings', JSON.stringify(h));
+ok((await fl()).channels.find((c) => c.channel === 'alpha').desks.every((d) => !d.autopilot?.on), 'and the board has every agent on the floor off');
+await new Promise((x) => setTimeout(x, 2000));
+ok(allAuto() === sentBefore, 'and that press sent no nudge to anyone (2 s of the board\'s 400 ms looks)', `before ${sentBefore}, after ${allAuto()}`);
 await p.click('#an-sw-everyone');
 await until(p, `document.querySelectorAll('#floor-rooms .bell.auto-on').length === 5`, 'five bells in rings');
 h = await head(p);
-ok(h.text === 'autopilot · 5 of 5' && await everyone(p) === 'on', 'a press on a mixed Everyone turns everyone on: "5 of 5", five rings', JSON.stringify(h));
+ok(h.text === 'autopilot · 5 of 5' && await everyone(p) === 'on', 'a press on an all-off Everyone turns everyone on: "5 of 5", five rings', JSON.stringify(h));
 ok((await desk('bo')).autopilot.period === 900 && (await desk('ann')).autopilot.period === 300, 'each at the interval it had: bo 15 min, the rest 5');
 if (SHOTS) await p.shot(`${SHOTS}/an-2-everyone-on.png`, null, { full: true, scale: 2 });
 
@@ -181,8 +192,11 @@ console.log('\na meeting: the bar\'s chip and the same list');
   ok(await js(m, `document.querySelector('#dlg-body .an-everyone strong').textContent`) === 'Everyone in this meeting' && (await rows(m)).map((x) => x.agent).join() === 'ann,bo', 'the same list, for who is in the room: "Everyone in this meeting", ann and bo');
   if (SHOTS) await m.shot(`${SHOTS}/an-6-meeting-list.png`, null, { full: true, scale: 2 });
   await m.click('#an-sw-everyone');
+  await until(m, `!document.querySelector('#an-sw-everyone').checked && !document.querySelector('#an-sw-everyone').indeterminate`, 'everyone in the room off');
+  ok(!(await desk('bo')).autopilot.on && !(await desk('ann')).autopilot.on, 'a press on the room\'s mixed Everyone (ann on, bo off) turns both off: the one-click stop');
+  await m.click('#an-sw-everyone');
   await until(m, `document.querySelector('#an-sw-everyone').checked && !document.querySelector('#an-sw-everyone').indeterminate`, 'everyone in the room on');
-  ok((await desk('bo')).autopilot.on && (await desk('ann')).autopilot.on && !(await desk('cy')).autopilot.on, 'Everyone in the room turns on its two agents and nobody else on the floor');
+  ok((await desk('bo')).autopilot.on && (await desk('ann')).autopilot.on && !(await desk('cy')).autopilot.on, 'and a press on it all off turns on its two agents and nobody else on the floor');
   await m.click('#dlg-body [data-do="cancel"]');
   await until(m, `document.querySelector('[data-auto="meeting-list"]').textContent === 'Autopilot · 2 of 2'`, 'the chip follows');
   ok(true, 'and the chip reads "Autopilot · 2 of 2"');

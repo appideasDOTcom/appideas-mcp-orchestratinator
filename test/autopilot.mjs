@@ -141,7 +141,7 @@ console.log('\nauto-nudge: what the page decides (lifted from src/ui/floor.js)')
   const B = '  /* ---------- /auto-nudge: what the page decides ---------- */';
   assert(src.includes(A) && src.includes(B), 'the page keeps its decisions in one lifted section');
   const tmp = `./data/autopilot-page-${process.pid}.mjs`;
-  writeFileSync(tmp, `${src.slice(src.indexOf(A), src.indexOf(B))}\nexport { autoActive, autoPeriodWords, autoPausedWords, autoLine, autoTitle, autoCount, autoRows };`);
+  writeFileSync(tmp, `${src.slice(src.indexOf(A), src.indexOf(B))}\nexport { autoActive, autoPeriodWords, autoPausedWords, autoLine, autoTitle, autoCount, autoRows, autoEveryonePress };`);
   let pg;
   try { pg = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
   eq(AUTOPILOT_PERIODS.map(pg.autoPeriodWords), ['1 min', '5 min', '15 min', '30 min', '1 hour'], 'the intervals in an operator\'s words');
@@ -155,6 +155,7 @@ console.log('\nauto-nudge: what the page decides (lifted from src/ui/floor.js)')
   eq([st.rows.map((r) => r.d.agent), st.can, st.everyone, st.paused, st.rows.slice(-2).map((r) => r.why)], [['a', 'b', 'c', 'g', 'n'], 3, 'mixed', 1, ['Not yours to nudge', 'No computer on this board runs this agent']],
     'the list: the agents this viewer can switch first, the rest last with why; Everyone reads mixed');
   eq([pg.autoRows([mk('a', { on: true }), mk('b', { on: true })]).everyone, pg.autoRows([mk('a', { on: false })]).everyone, pg.autoRows([mk('g', { on: true }, { mine: false })]).everyone], ['on', 'off', 'off'], 'on when all it can switch are on, off when none is, and never on for another operator\'s agents alone');
+  eq(['off', 'mixed', 'on'].map(pg.autoEveryonePress), [true, false, false], 'a press on Everyone: all off turns everyone on; mixed and all on turn everyone off (the one-click stop, costmo\'s ruling on #75 F1)');
   eq([pg.autoActive({ autopilot: { on: true, paused: null } }), pg.autoActive({ autopilot: { on: true, paused: {} } }), pg.autoActive({})], [true, false, false], 'the board is nudging an agent while its auto-nudge is on and not paused');
   assert(/const deskNudgeable = \(d\) => nudgeWaiting\(d\) > 0 && !!d\?\.nudge\?\.ok && !autoActive\(d\);/.test(src), 'what the app\'s bell counts leaves out an agent the board is nudging');
   assert(/desks\.filter\(\(d\) => nudgeWaiting\(d\) > 0 && !autoActive\(d\)\)/.test(src), 'and so does a meeting\'s Nudge all');
