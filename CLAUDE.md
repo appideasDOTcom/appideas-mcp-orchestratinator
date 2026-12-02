@@ -979,7 +979,8 @@ the routes, fields and codes a phone relies on.
   copies in `docs/service/` (board-relay.md, board-files.md) are older
   prose; the JSON is what was set.
 - **0.17.0 was to be a number, not a release, and then shipped** ("The
-  0.17.0 release", below, with phones hidden). His words at the time: the public release is
+  0.17.0 release", below, with phones hidden; shown since 0.17.1, by his
+  ruling that the apps behave as though the mobile app is live). His words at the time: the public release is
   likely 0.18.x, after semi-live 0.17.x rounds in which desktop and Docker
   releases may carry mobile features hidden or inert). This repo's half is
   additive and needs no switch; the desktop's Phones and tablets pane has
@@ -996,14 +997,12 @@ desk-size fix, the quick-quit hold fix (`held_wid`), the re-take fix
 (host/index.js, `desk.ensure()` through `resumable()`), and a relayed page
 that polls an away board less (task 397, `pollHold` in src/ui/app.js).
 
-- **Phones are not in a release yet** (costmo, by dialog, in this order:
-  "Pairing off in production", then "Hide it entirely"). The production
-  service mints and redeems no pairing code (`ORCH_DEVICE_PAIRING` unset;
-  `pairing_offered: false` on /v1/me, 403 `pairing_unavailable`), and a
-  release build of the desktop app shows no Phones and tablets section
-  (`PHONES_IN_RELEASE = false`, the desktop repo). The board's half is
-  additive and has no switch, as before. Unhiding is the desktop's flag, its
-  packaged row, and the service's variable; nothing in this repo.
+- **Phones were hidden in 0.17.0, and are shown since 0.17.1** ("The
+  0.17.1 release", below). In 0.17.0, by his two dialogs ("Pairing off in
+  production", then "Hide it entirely"), the production service redeemed
+  no pairing code and a release desktop drew no Phones and tablets section
+  (`PHONES_IN_RELEASE = false`). The board's half is additive and has no
+  switch either way.
 - **The round's shape, which is why it did not stall** (his words at
   kickoff: "I spent a very frustrating number of very frustrated hours
   stopping agents from running many, many series' of VERY long running
@@ -1023,6 +1022,62 @@ that polls an away board less (task 397, `pollHold` in src/ui/app.js).
   asserted only in mobile-scratch-board's check, which `npm test` does not
   run. Done since the merge: pop-scale in the release pages, check-relayed
   in front, the CDP step-over.
+
+## The 0.17.1 release (2026-12-02)
+
+Core v0.17.1 = 68516bb on main (PR #73, merging e8b2297, tree 76986bf9),
+service 0.17.1+fd211bd in production, desktop 0.17.1 (PR #11) pinned to
+e8b2297, mobile PR #1 documented only. It carried the phone rounds' board
+half (nudges, Needs you, the composer's tools, error codes) and two things
+a Docker or desktop user sees: an ended Claude Code is no longer an error
+("What is fixed by a normal interaction is not an error", in "The mobile
+app"), and only a sent wake is a try. The round ran as 0.17.0's did, QA
+directing, and core went from kickoff to merged in about 40 minutes.
+
+- **The Docker and desktop apps behave as though the mobile app is live**
+  (costmo, 2026-12-02, final, and twice: "Please stop questioning the
+  decision. It will make zero difference if the public apps are advertising
+  a feature that only I can use for a little while"). So Phones and tablets
+  is shown in a release desktop, and production pairing is on
+  (`ORCH_DEVICE_PAIRING=1`). He leaves it on so he can direct work from his
+  own devices. Do not raise it, flag it as half-advertised, or offer a
+  switch, in a finding, a review or a message. Shortcomings in the phone's
+  own path are still written down for later rounds.
+- **A Docker release publishes nothing; the release is `main`.** This repo
+  has no `.github/workflows` and no image registry. Each install builds its
+  own image from its clone (`docker compose up -d --build`, `BUILD_COMMIT`
+  read from `.git`), and an install moves by the page's Update, which
+  follows `main` by commit (`branchOf` in `src/updates.js`). So a GitHub
+  Actions incident cannot hold it up, and the read-back after an Update is
+  `/health`'s `commit` and `version`. QA asked at the merge; the answer is
+  this paragraph.
+- **The SIGTERM half was measured on a real Claude Code** (task 430):
+  `desk-exit-probe.sh` in **measure-a-real-window**. A real `claude -p` sent
+  SIGTERM exits code 143, not by signal, so the 143 half of
+  `ENDED_ON_PURPOSE` (and `onPurpose` in host/desk.js) is the one a real
+  desk takes. The suites' stand-in exits 0 and never reaches it.
+- **Owed from QA's review of #73** (5 threads, each answered "next round"
+  with a plan; the threads have the measurements):
+  - `oldestUnread` runs for every `GET /api/floor`, phone or not (+14 ms at
+    today's sizes, 951 → 1644 ms on a synthetic 300k-message board). Run it
+    only when `needs` is read, and fold `MIN(m.id)` into `unreadCounts`.
+  - The startup clean-up in `src/db.js` (deleting old SIGTERM/143 error
+    turns) has no test: each of its three statements made inert stayed
+    green. Seed a 0.17.0-shaped database and assert deleted, rewritten,
+    kept, and idempotent.
+  - Nothing pins that a starting turn clears only an error, never a
+    standing prompt (`clearDeskError`'s guard widened stayed green).
+  - A Claude Code that crashes on every start now shows only quiet lines
+    saying "the next message starts it again", which is false for a loop.
+    Proposed: a second `agent_exited` soon after a start stands as an error
+    of its own code, measured first on a real host.
+  - Release notes: the wake give-up is said about 5 min after the third
+    try, not at once; 24 host codes no longer make a red desk
+    (`PASSING_ERRORS`); errors filed under 0.17.0 that now count as passing
+    stay red until the desk's next turn.
+  - Still owed from earlier: whether a host-run `-p` desk fires StopFailure
+    on a real API error, `before=` paging on huge desks, and `npm test` rows
+    for `in_meeting`, `bad_to`, `meeting_empty` and `meeting_ended`.
 
 ## Meeting rooms on a shared floor, /clear, and the visibility boxes (0.16.3)
 

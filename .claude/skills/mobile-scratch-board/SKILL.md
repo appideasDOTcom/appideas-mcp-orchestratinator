@@ -45,6 +45,18 @@ src/relay.js or host/ that touches one of those routes**: a shipped phone
 cannot be told to upgrade, and the suites test the board's own page, which
 moves with the board. A field removed or renamed reads red here.
 
+**`check.sh` resets the board it runs on, so it never runs on a board
+somebody else may be driving.** Check `ps` first: in a round, a board
+already up on 8961 is most likely mobile-dev's or a walk's, with a phone
+or simulator pointed at it. Give the check a board of its own (about 50 s,
+160 rows; task 430, 0.17.1 round), then stop that board:
+
+```bash
+export TMPDIR="$(getconf DARWIN_USER_TEMP_DIR)" MOBILE_SCRATCH_DIR="$TMPDIR/orch-mine"
+sh .claude/skills/mobile-scratch-board/check.sh --port 8981
+sh -c '. scripts/node-floor.sh; node .claude/skills/mobile-scratch-board/board.mjs down --port 8981'
+```
+
 Proven: with the re-take fix taken out of a copy, exactly its row is red
 (after the row was made to wait for a real conversation id: the first cut
 compared against the host's `host:…` placeholder and passed with the fix
