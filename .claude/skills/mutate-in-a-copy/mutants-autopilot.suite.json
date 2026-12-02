@@ -152,5 +152,19 @@
   "src/ui/floor.js",
   "    if (paused) return `${paused} paused`;\n",
   ""
+ ],
+ [
+  "auto: an asleep auto-nudged agent is started with the wake's own words",
+  "autopilot",
+  "src/floor.js",
+  "const auto = !!ap?.on_at && !ap.paused_at;",
+  "const auto = false;"
+ ],
+ [
+  "auto: a wake does not count as the agent's nudge",
+  "autopilot",
+  "src/floor.js",
+  "          live.nudged.set(deskKey(first.desk.channel, first.desk.agent), now);\n          store.autopilotSent(first.desk.channel, first.desk.agent, `${first.w.unreadMax ?? 0}|${first.w.tasks.length}`, now);\n",
+  ""
  ]
 ]

@@ -285,8 +285,11 @@ try {
   assert(await until(() => woken.has('dot') && woken.has('ben'), 6000), 'the floor wakes both asleep agents for their mail');
   eq([woken.get('dot') === autoText({ unread: 1, tasks: 0 }), String(woken.get('ben')).startsWith('nudge — the floor woke you: ')], [true, true],
     'the one on auto-nudge is started with auto-nudge\'s words (the operator may not be reading); the other with the wake\'s own');
-  await register();
-  await sleep(700);
+  f = await fl();
+  eq([on(f, 'dot').autopilot.sent, typeof on(f, 'dot').autopilot.last_at, on(f, 'ben').autopilot.sent], [1, 'string', 0], 'and the start is on its record: sent 1, with when (the list says "nudged", not "nothing sent yet")');
+  // Up and idle now, its mail still unread (dot's interval is 1.2 s here).
+  await register(['ava', 'ben', 'cal', 'dot', 'eve']);
+  await sleep(800);
   await drain();
   eq((sent.get('dot') ?? []).filter((x) => x === woken.get('dot')).length, 1, 'and that wake counts as its nudge: it is not nudged again inside its interval once it is up');
   assert(await until(async () => on(await fl(), 'eve').autopilot.paused?.code === 'away', 9000), 'with nothing from an operator for the away time, every one that is on pauses: away');

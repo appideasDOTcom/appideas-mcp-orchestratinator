@@ -4589,7 +4589,14 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         // It counts as a nudge for the agent's interval (live.nudged).
         const ap = store.autopilotOf(first.desk.channel, first.desk.agent);
         const auto = !!ap?.on_at && !ap.paused_at;
-        if (auto) live.nudged.set(deskKey(first.desk.channel, first.desk.agent), now);
+        // Stamped on its row as well as in memory, so the list says "nudged
+        // 11:21" and not "nothing sent yet" about an agent the board has
+        // just started, and the interval holds across a restart
+        // (desktop-dev's finding E on sim1: last_at null two minutes after).
+        if (auto) {
+          live.nudged.set(deskKey(first.desk.channel, first.desk.agent), now);
+          store.autopilotSent(first.desk.channel, first.desk.agent, `${first.w.unreadMax ?? 0}|${first.w.tasks.length}`, now);
+        }
         store.enqueueHostWork(hostId, first.desk.channel, first.desk.agent, 'chat', { text: auto ? autoText({ unread: first.w.unread, tasks: first.w.tasks.length }) : wakeText(first.w), woken: { unread: first.w.unread, tasks: first.w.tasks.length } });
         lastWake.set(hostId, now);
         asked = true;
