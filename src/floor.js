@@ -693,7 +693,7 @@ export const autopilotActive = (d) => !!d?.autopilot?.on && !d.autopilot.paused;
  * Answers one of: {off: why} (it is put away), {caughtUp: true}, {wait:
  * why}, {pause: code, count}, or {send: {unread, tasks}, sig}.
  */
-export function autopilotDue(d, row, { archived = false, nudgedMs = 0, busySent = false, nowMs = Date.now(), unit = AUTOPILOT_PERIOD_UNIT_MS, stale = AUTOPILOT_STALE, runaway = AUTOPILOT_RUNAWAY } = {}) {
+export function autopilotDue(d, row, { archived = false, nudgedMs = 0, busySent = false, lastWasBusy = false, nowMs = Date.now(), unit = AUTOPILOT_PERIOD_UNIT_MS, stale = AUTOPILOT_STALE, runaway = AUTOPILOT_RUNAWAY } = {}) {
   if (!d) return { off: 'it left the floor' };
   if (d.hidden) return { off: 'its desk was hidden' };
   if (archived) return { off: 'its floor was archived' };
@@ -720,7 +720,13 @@ export function autopilotDue(d, row, { archived = false, nudgedMs = 0, busySent 
     return { send: { unread, tasks }, sig, busy: true };
   }
   const last = Math.max(row.last_ms ?? 0, nudgedMs ?? 0);
-  if (nowMs - last < (row.period_s ?? AUTOPILOT_DEFAULT_S) * unit) return { wait: 'interval' };
+  // The turn after a working spell: work that came after the working
+  // nudge (and so was never nudged for) goes at once. Held to the interval
+  // from the working nudge, an agent sat idle four minutes with a
+  // correction unread (desktop-dev, sim1, v8: exactly the wait costmo's
+  // reason was about).
+  const afterSpell = lastWasBusy && row.sig !== sig;
+  if (!afterSpell && nowMs - last < (row.period_s ?? AUTOPILOT_DEFAULT_S) * unit) return { wait: 'interval' };
   if (row.sig === sig && (row.sig_count ?? 0) >= stale) return { pause: 'stale', count: row.sig_count };
   if ((row.unattended ?? 0) >= runaway) return { pause: 'runaway', count: row.unattended };
   return { send: { unread, tasks }, sig };
@@ -4635,6 +4641,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   // `busySent`). In memory: a restart mid-spell can send one more, which is
   // the harmless side.
   const autoBusy = new Set();
+  // Agents whose last auto-nudge was a working one (`lastWasBusy`).
+  const autoBusyLast = new Set();
   const opSeen = { board: Date.now() };
   const autopilotActor = 'the board';
   const pauseAutopilot = (channel, agent, code, count) => {
@@ -4660,7 +4668,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         const k = deskKey(r.channel, r.agent);
         const { c, d } = at.get(k) ?? {};
         if (!d?.working) autoBusy.delete(k);
-        const v = autopilotDue(d, r, { archived: !!c?.archived, nudgedMs: live.nudged.get(k) ?? 0, busySent: autoBusy.has(k), nowMs: now });
+        const v = autopilotDue(d, r, { archived: !!c?.archived, nudgedMs: live.nudged.get(k) ?? 0, busySent: autoBusy.has(k), lastWasBusy: autoBusyLast.has(k), nowMs: now });
         if (v.off) {
           store.setAutopilot(r.channel, r.agent, { on: false });
           store.logAdmin(r.channel, 'autopilot.off', { actor: autopilotActor, target: r.agent, detail: `turned off: ${v.off}` });
@@ -4672,7 +4680,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
           live.sentAfter.set(k, store.deskLastUserTurn(r.channel, r.agent)?.id ?? 0);
           store.enqueueHostWork(hostId, r.channel, r.agent, 'chat', { text: autoText(v.send) });
           store.autopilotSent(r.channel, r.agent, v.sig, now);
-          if (v.busy) autoBusy.add(k);
+          if (v.busy) { autoBusy.add(k); autoBusyLast.add(k); } else autoBusyLast.delete(k);
           live.nudged.set(k, now);
           lastAuto.set(hostId, now);
           woke.push(hostId);

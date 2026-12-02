@@ -105,6 +105,8 @@ console.log('auto-nudge: the rule, pure');
   eq([due(d({ working: true }), row(), { busySent: true }).wait, due(d({ working: true }), row({ sig: '7|0', last_ms: 1 })).wait, due(d({ working: true }), row({ last_ms: 5 }), { nudgedMs: 999_000 }).wait], ['working', 'working', 'working'],
     'and not again in that working spell, not for the work it was nudged for (what it is working on), nor right after a person rang its bell');
   eq(due(d({ working: true }), row({ unattended: 50 })), { pause: 'runaway', count: 50 }, 'the runaway guard holds for it too');
+  eq([!!due(d({ board: { unread: 2, assigned_open: 0, unread_max_id: 9 } }), row({ sig: '7|0', last_ms: 1_000_000 - 1000 }), { lastWasBusy: true }).send, due(d(), row({ sig: '7|0', last_ms: 1_000_000 - 1000 }), { lastWasBusy: true }).wait],
+    [true, 'interval'], 'after a working spell, work that came after the working nudge goes at once; the same work waits out the interval');
   eq([due(d({ hidden: true }), row()).off, due(d(), row(), { archived: true }).off, due(null, row()).off], ['its desk was hidden', 'its floor was archived', 'it left the floor'], 'hidden, archived or gone turns it off');
   eq([due(d(), row({ last_ms: 1_000_000 - 299_000 })).wait, !!due(d(), row({ last_ms: 1_000_000 - 300_000 })).send], ['interval', true], 'the interval is a floor between two nudges');
   eq(due(d({ board: { unread: 2, assigned_open: 0, unread_max_id: 9 } }), row({ last_ms: 1_000_000 - 60_000, sig: '7|0', sig_count: 1 })).wait, 'interval', 'new mail inside the interval waits out the rest of it');
@@ -215,7 +217,7 @@ try {
   await drain();
   eq(count('cal'), 1, 'and new mail in the same working spell sends nothing more');
   await hostEvent({ type: 'state', channel: CH, agent: 'cal', state: 'idle' });
-  assert(await until(() => count('cal') === 2, MIN * 3), 'its turn over with the mail still unread, it is nudged again, an interval on');
+  assert(await until(() => count('cal') === 2, MIN * 0.5), 'its turn over with the correction still unread, it is nudged again at once, not an interval on (it was never nudged for that mail)');
   await hostEvent({ type: 'state', channel: CH, agent: 'cal', state: 'working' });
   await mail('cal', 'one more, in a new working spell');
   assert(await until(() => count('cal') === 3, MIN * 3), 'a new working spell takes one nudge for new work again');

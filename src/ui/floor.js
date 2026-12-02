@@ -1934,8 +1934,12 @@
     g.appendChild(tip);
     if (auto) {
       const r = BASE_W * 0.79;
-      const ring = el('circle', { cx: BELL_CX, cy: BELL_FOOT - BASE_H - DOME_R * 0.45, r, class: 'bellAuto', 'stroke-width': (BASE_W * 0.11).toFixed(2) });
+      // On: 1 px at any zoom, in the accent at a lower opacity (costmo,
+      // 2026-12-02: "a little more subtle"; site-designer's numbers, which
+      // still clear 3:1 on the floor). Paused keeps its weight: it asks.
+      const ring = el('circle', { cx: BELL_CX, cy: BELL_FOOT - BASE_H - DOME_R * 0.45, r, class: 'bellAuto' });
       if (auto === 'paused') {
+        ring.setAttribute('stroke-width', (BASE_W * 0.11).toFixed(2));
         const q = (2 * Math.PI * r) / 4;
         ring.setAttribute('stroke-dasharray', `${(q * 0.7).toFixed(2)} ${(q * 0.3).toFixed(2)}`);
       }

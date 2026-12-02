@@ -180,5 +180,12 @@
   "src/floor.js",
   "  if (d.working) {\n    if (busySent",
   "  if (d.working && nowMs - Math.max(row.last_ms ?? 0, nudgedMs ?? 0) >= (row.period_s ?? AUTOPILOT_DEFAULT_S) * unit) {\n    if (busySent"
+ ],
+ [
+  "auto: after a working spell, new work waits out the interval",
+  "autopilot",
+  "src/floor.js",
+  "  const afterSpell = lastWasBusy && row.sig !== sig;",
+  "  const afterSpell = false;"
  ]
 ]

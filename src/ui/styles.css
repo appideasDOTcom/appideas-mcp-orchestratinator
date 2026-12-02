@@ -64,6 +64,8 @@
     --accent:    #7aa2ff;
     --busy:      #e8b339;
     --caution-ink: #e8b339;
+    /* The on ring's opacity: the dark accent clears 3:1 at .6, the light one needs .8. */
+    --auto-ring-op: .6;
     --busy-bg:   #37301c;
     --wait:      #b39bfa;
     --wait-bg:   #2c2740;
@@ -808,8 +810,9 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
 /* Auto-nudge: the bell in a ring (on), the ring in four caution dashes
    (paused). A shape as well as a colour (site-designer's brief, section 3). */
 .bellAuto { fill: none; stroke: var(--accent); pointer-events: none; }
+.bell.auto-on .bellAuto { stroke-width: 1px; vector-effect: non-scaling-stroke; stroke-opacity: var(--auto-ring-op, .8); }
 .bell.auto-on .bellDome, .bell.auto-on .bellBase, .bell.auto-on .bellPost, .bell.auto-on .bellKnob { fill: var(--accent); }
-.bell.auto-paused .bellAuto { stroke: var(--busy); }
+.bell.auto-paused .bellAuto { stroke: var(--busy); stroke-opacity: 1; }
 /* The ring is the switch's state and never fades with the bell: a bell
    that cannot be rung, or that opens a window first, dims inside it. */
 .bell.auto.blocked, .bell.auto.wake { opacity: 1; }
@@ -818,7 +821,7 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
 .roomAuto.some { fill: var(--accent); }
 .roomAuto.paused { fill: var(--caution-ink, var(--busy)); }
 /* A participant's bell in a meeting room: the same ring, on a button. */
-.m-bell.auto-on { border-radius: 50%; border: 1.5px solid var(--accent); color: var(--accent); }
+.m-bell.auto-on { border-radius: 50%; border: 1px solid color-mix(in srgb, var(--accent) calc(var(--auto-ring-op, .8) * 100%), transparent); color: var(--accent); }
 .m-bell.auto-paused { border-radius: 50%; border: 1.5px dashed var(--busy); }
 .m-auto.paused { border-color: var(--busy); color: var(--caution-ink, var(--busy)); }
 .m-auto { white-space: nowrap; }
