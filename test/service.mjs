@@ -512,6 +512,19 @@ try {
       const ds = fl.channels.find((c) => c.channel === 'open-floor').desks;
       eq(ds.filter((d) => d.mine === false).map((d) => d.nudge.due), ds.filter((d) => d.mine === false).map(() => false), 'and another operator\'s agent is never due for this viewer');
     }
+    // Needs you (board.mobile, "needs"): the list is the viewer's own, and
+    // its routes resolve keys against that list, so nobody marks another
+    // operator's row read or nudges it by naming its key.
+    {
+      const needs = async (p) => (await (await fetch(`${B}/api/floor`, { headers: p ? hdr(p) : {} })).json()).needs;
+      const send = async (path, body, p) => (await json(await fetch(`${B}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify(body) }))).body;
+      const own = (await needs()).find((n) => n.agent === 'odev');
+      eq([own?.type, own?.request_id, (await needs(guest())).some((n) => n.agent === 'odev')], ['permission', 'q-own', false], 'the owner\'s prompt is on the owner\'s Needs you list and not on the guest\'s');
+      eq((await send('/api/floor/needs/read', { keys: [own.key] }, guest())).skipped, [{ key: own.key, code: 'gone' }], 'a guest naming the owner\'s row to Mark as read marks nothing: it is no row of its own');
+      eq((await send('/api/floor/nudge', { keys: [own.key] }, guest())).none, true, 'nor does nudge by keys reach it');
+      eq((await needs()).some((n) => n.key === own.key), true, 'and the owner\'s row still stands');
+      eq(await act('/api/floor/needs/read', { channel: 'private' }, guest()), 'relay_guest_scope', 'Mark as read on a floor outside the guest\'s card: refused');
+    }
     // v5 (desktop-dev, 4431): work for a host is its own operator's.
     eq(await act('/api/floor/desk', { host_id: 'op_g~mac', path: '/g/x', channel: 'open-floor', agent: 'z' }), 'host_not_yours', 'the owner cannot take a desk on the guest\'s computer');
     eq(await act('/api/floor/browse', { host_id: 'op_g~mac', path: '/g' }), 'host_not_yours', 'nor browse its folders');

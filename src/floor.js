@@ -492,7 +492,113 @@ export function markNudges(out, nudged = null, nowMs = Date.now()) {
   return out;
 }
 
-export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models'];
+/**
+ * What a board message says, as plain words for a list row. A body is
+ * stored as JSON: a string, or an object an agent built (its `text`,
+ * `body`, `message` or `summary` when it has one, else the JSON itself).
+ */
+export function mailText(body) {
+  let v = body;
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch { /* words already */ } }
+  if (v == null) return '';
+  if (typeof v === 'string') return v;
+  if (typeof v === 'object') {
+    for (const k of ['text', 'body', 'message', 'summary', 'title']) if (typeof v[k] === 'string' && v[k].trim()) return v[k];
+    return JSON.stringify(v);
+  }
+  return String(v);
+}
+
+/** How much of a message a Needs you row carries. The phone cuts to its two lines. */
+export const NEEDS_TEXT_MAX = 300;
+const rowText = (t) => {
+  const s = String(t ?? '').replace(/\s+/g, ' ').trim();
+  return s.length > NEEDS_TEXT_MAX ? `${s.slice(0, NEEDS_TEXT_MAX - 1)}…` : s;
+};
+
+/**
+ * Everything that needs the operator, as one list (board.mobile, "needs";
+ * costmo, 2026-12-01, the phone's Needs you screen: "Nudges are 'needs you'
+ * items. Pending nudges need to be included on the Needs you list"). The
+ * phone had `queue[]` for prompts and errors and `desk.nudge` for nudges,
+ * and would have joined, ordered and typed them itself, on a device that
+ * cannot be told to upgrade when a rule here changes. So the board says it
+ * once: `needs[]`, oldest first, each item typed, with the row's words.
+ *   nudge       an agent of this viewer's with something waiting that is
+ *               due, or was nudged inside the quiet time and has not read
+ *               its mail yet (`due` false, `nudged_at` set: the row stays,
+ *               so the bell's tap is seen to have done something).
+ *   permission  a prompt standing on a desk; `question` when it is an
+ *               AskUserQuestion form
+ *   error       an error that stands (board.mobile.errors)
+ * `key` names the thing, not the row: a nudge's changes when the agent gets
+ * something new, a prompt's with the request, an error's with when it was
+ * raised. That is what "mark as read" will hold. Run after markNudges, on
+ * the payload the viewer reads, so `queue` is already this viewer's own.
+ * `mail`: deskKey -> { message, task }, the oldest of each (store.oldestUnread,
+ * oldestAssigned). `queue[]` and every desk field stay as they were.
+ */
+export function markNeeds(out, mail = null) {
+  const needs = [];
+  const desks = new Map();
+  for (const c of out.channels ?? []) for (const d of c.desks ?? []) desks.set(deskKey(c.channel, d.agent), { c, d });
+  for (const q of out.queue ?? []) {
+    const at = desks.get(deskKey(q.channel, q.agent));
+    const d = at?.d ?? null;
+    const base = { channel: q.channel, agent: q.agent, persona: q.persona ?? d?.persona ?? null, building: at?.c.building ?? null, meeting: q.meeting ?? d?.meeting ?? null, since: q.since ?? null };
+    if (q.kind === 'error') {
+      needs.push({ key: `e:${q.channel}/${q.agent}:${q.since ?? ''}`, type: 'error', ...base, text: rowText(q.message), code: q.code ?? null, turn: d?.last_turn?.role === 'error' ? d.last_turn.id : null });
+      continue;
+    }
+    const p = d?.permission ?? null;
+    const question = p?.tool === 'AskUserQuestion';
+    const words = question ? (p.questions?.[0]?.question ?? q.message) : (p ? [p.summary, p.message].filter(Boolean).join(' — ') : q.message);
+    needs.push({
+      key: `p:${q.channel}/${q.agent}:${q.request_id ?? q.since ?? ''}`, type: question ? 'question' : 'permission', ...base, text: rowText(words),
+      request_id: q.request_id ?? null, tool: p?.tool ?? null, via: p?.via ?? null, more: p?.more ?? 0, answerable: !!q.hosted,
+    });
+  }
+  for (const { c, d } of desks.values()) {
+    const n = d.nudge;
+    if (!n || !(n.due || (n.nudged_at && n.waiting > 0)) || d.mine === false || d.hidden || c.archived) continue;
+    const w = mail?.get(deskKey(c.channel, d.agent)) ?? {};
+    const m = w.message ?? null;
+    const t = w.task ?? null;
+    // The row speaks for the oldest thing waiting, a message or a task.
+    const first = m && t ? (Date.parse(m.at) <= Date.parse(t.at) ? m : t) : (m ?? t);
+    needs.push({
+      key: `n:${c.channel}/${d.agent}:${d.board?.unread_max_id ?? 0}:${t?.newest ?? 0}`, type: 'nudge',
+      channel: c.channel, agent: d.agent, persona: d.persona ?? null, building: c.building ?? null, meeting: d.meeting ?? null,
+      since: first?.at ?? null, text: rowText(first ? (first === t ? t.title : m.text) : ''),
+      what: first ? (first === t ? 'task' : 'message') : null, from: first?.from ?? null,
+      waiting: n.waiting, unread: d.board?.unread ?? 0, tasks: d.board?.assigned_open ?? 0,
+      // What Mark as read advances to: the newest message this row was drawn for.
+      up_to: d.board?.unread_max_id ?? null,
+      due: !!n.due, nudged_at: n.nudged_at ?? null, opens: !!n.opens,
+    });
+  }
+  const when = (x) => { const v = Date.parse(x.since ?? ''); return Number.isFinite(v) ? v : Infinity; };
+  needs.sort((a, b) => when(a) - when(b) || (a.key < b.key ? -1 : 1));
+  out.needs = needs;
+  return out;
+}
+
+/** The rows of a viewer's needs[] that a list of keys names, each once, in the list's order. */
+export function needsNamed(f, keys) {
+  const by = new Map((f.needs ?? []).map((n) => [n.key, n]));
+  return [...new Set((keys ?? []).map((k) => String(k)))].map((k) => by.get(k)).filter(Boolean);
+}
+
+/** deskKey -> the oldest unread message and the oldest unclaimed task, for markNeeds. */
+export function oldestWaiting(store) {
+  const mail = new Map();
+  const at = (k) => { if (!mail.has(k)) mail.set(k, { message: null, task: null }); return mail.get(k); };
+  for (const m of store.oldestUnread?.() ?? []) at(deskKey(m.channel, m.agent)).message = { id: m.id, from: m.from ?? null, text: mailText(m.body), at: iso(m.created_at) };
+  for (const t of store.oldestAssigned?.() ?? []) at(deskKey(t.channel, t.agent)).task = { id: t.id, from: t.from ?? null, title: t.title, at: iso(t.created_at), newest: t.newest };
+  return mail;
+}
+
+export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read'];
 
 /**
  * The models a desk can be put on, as the page's select offers them
@@ -4790,7 +4896,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       const t = out.channels.filter((c) => !c.archived);
       out.totals = { channels: t.length, desks: t.reduce((n, c) => n + c.desks.length, 0), live: t.reduce((n, c) => n + c.live, 0), awaiting: out.queue.length, hosted: t.reduce((n, c) => n + c.desks.filter((d) => d.hosted?.live).length, 0), archived: out.channels.length - t.length };
     }
-    return markNudges(out, live.nudged);
+    return markNeeds(markNudges(out, live.nudged), oldestWaiting(store));
   }
 
   /**
@@ -4836,9 +4942,21 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       const sid = store.addMeetingSend(room.id, NUDGE_WORD, order, results, req.relay?.name ?? null);
       return res.json({ ok: results.some((r) => r.ok), nudged: results.filter((r) => r.ok).map((r) => r.agent), results, send: sid });
     }
+    // {keys}: the Needs you rows named (board.mobile, "needs"), for a group
+    // that is neither a floor nor a meeting: the phone's Types view has one
+    // "pending messages" group across every team. Resolved against this
+    // viewer's own needs[], so a key that is no longer a nudge row there
+    // (read meanwhile, another operator's, a prompt's) sends nothing. Each
+    // is the bell: a row named is nudged whether or not its quiet time ran.
+    if (Array.isArray(req.body?.keys)) {
+      const rows = needsNamed(f, req.body.keys).filter((n) => n.type === 'nudge');
+      if (!rows.length) return res.json({ ok: true, none: true, nudged: [], results: [] });
+      const results = rows.sort((a, b) => running(a.channel)(a.agent) - running(b.channel)(b.agent)).map((n) => ({ channel: n.channel, key: n.key, ...one(n.channel, n.agent) }));
+      return res.json({ ok: results.some((r) => r.ok), nudged: results.filter((r) => r.ok).map((r) => r.agent), results });
+    }
     const channel = str(req.body?.channel);
     const agent = str(req.body?.agent);
-    if (!channel) return res.status(400).json({ error: 'channel (with or without agent) or a meeting id is required' });
+    if (!channel) return res.status(400).json({ error: 'channel (with or without agent) a meeting id, or keys is required' });
     if (agent) {
       // Another operator's agent is not this one's to nudge: a nudge sends
       // it to its own mail, which is its operator's call (board.relay v5).
@@ -4854,6 +4972,65 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (!due.length) return res.json({ ok: true, none: true, nudged: [], results: [] });
     const results = [...due].sort((a, b) => running(channel)(a) - running(channel)(b)).map((a) => one(channel, a));
     res.json({ ok: results.some((r) => r.ok), nudged: results.filter((r) => r.ok).map((r) => r.agent), results });
+  });
+
+  /**
+   * Mark as read, from the Needs you list (board.mobile, "needs"; costmo,
+   * 2026-12-01, by dialog, twice: for a pending nudge "Clear the agent's
+   * mail", the desktop's Mark read, over a "seen" mark that would have left
+   * the mail and the Teams bell as they were; and for an error row "Yes,
+   * dismiss it"). So it changes the board, not a view, and the row is gone
+   * on every device:
+   *   a nudge row   the agent's unread board messages are marked read for
+   *                 it, up to the id the row's key carries, so mail that
+   *                 arrived after the row was drawn stays unread. An open
+   *                 task still waits, and its agent is still due.
+   *   an error row  the error is cleared (clearDeskError): the agent reads
+   *                 as idle, and its error line stays in the conversation.
+   *   a prompt      never: it waits on an answer. Skipped, `not_readable`.
+   * Bodies: {keys:[…]} names rows; {channel} is that floor's nudge rows
+   * outside a meeting and {id} a meeting's, as nudge all reads them. All
+   * resolved against the needs[] this viewer reads, so nobody marks
+   * another operator's agent's mail read, and a guest reaches its own
+   * buildings' floors only. One audit row an agent, as the desktop writes.
+   */
+  router.post('/api/floor/needs/read', auth.adminGuard, (req, res) => {
+    const f = floorFor(req);
+    let rows;
+    const skipped = [];
+    if (Array.isArray(req.body?.keys)) {
+      const keys = req.body.keys.map((k) => String(k)).slice(0, 500);
+      rows = needsNamed(f, keys);
+      const have = new Set(rows.map((n) => n.key));
+      for (const k of keys) if (!have.has(k)) skipped.push({ key: k, code: 'gone' });
+    } else if (req.body?.id != null) {
+      const room = roomOr404(req, res);
+      if (!room) return;
+      rows = f.needs.filter((n) => n.type === 'nudge' && n.meeting === room.id);
+    } else {
+      const channel = str(req.body?.channel);
+      if (!channel) return res.status(400).json({ error: 'keys, a channel, or a meeting id is required' });
+      if (!f.channels.some((c) => c.channel === channel)) return res.status(404).json({ error: `There is no floor named ${channel}.`, code: 'no_floor' });
+      rows = f.needs.filter((n) => n.type === 'nudge' && n.channel === channel && n.meeting == null);
+    }
+    const actor = req.relay?.name ? `${req.relay.name} (remote)` : 'operator';
+    const read = [];
+    for (const n of rows) {
+      if (n.type === 'nudge') {
+        if (!n.unread || !n.up_to) { skipped.push({ key: n.key, code: 'nothing_unread' }); continue; }
+        const before = store.unreadCounts().find((r) => r.channel === n.channel && r.agent === n.agent)?.unread ?? 0;
+        store.advancePollCursor(n.channel, n.agent, n.up_to);
+        const after = store.unreadCounts().find((r) => r.channel === n.channel && r.agent === n.agent)?.unread ?? 0;
+        store.logAdmin(n.channel, 'advance', { actor, target: n.agent, detail: `marked ${before - after} message(s) read up to id ${n.up_to}` });
+        live.nudged.delete(deskKey(n.channel, n.agent));
+        read.push({ key: n.key, type: 'nudge', channel: n.channel, agent: n.agent, cleared: before - after, unread: after, tasks: n.tasks });
+      } else if (n.type === 'error') {
+        store.clearDeskError(n.channel, n.agent);
+        store.logAdmin(n.channel, 'desk.error.dismiss', { actor, target: n.agent, detail: `dismissed: ${n.code ?? 'error'}` });
+        read.push({ key: n.key, type: 'error', channel: n.channel, agent: n.agent, code: n.code ?? null });
+      } else skipped.push({ key: n.key, code: 'not_readable' });
+    }
+    res.json({ ok: true, none: !read.length, read, skipped, cleared: read.reduce((t, r) => t + (r.cleared ?? 0), 0) });
   });
 
   /**

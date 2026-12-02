@@ -1409,6 +1409,26 @@ export function makeStore(db) {
         ORDER BY a.channel, a.agent, m.id DESC
         LIMIT 2000`
     ),
+    // The oldest thing each agent has not read, and the oldest open task
+    // assigned to it and not claimed: what a Needs you row says about a
+    // pending nudge (markNeeds in src/floor.js). One row an agent, not the
+    // backlog: /api/floor is polled every two seconds by every window.
+    oldestUnread: db.prepare(
+      `SELECT a.channel, a.agent, m.id, m.from_agent AS "from", m.body, m.created_at
+         FROM agents a
+         JOIN messages m ON m.id = (
+           SELECT MIN(m2.id) FROM messages m2
+            WHERE m2.channel = a.channel AND m2.id > a.poll_cursor
+              AND (m2.to_agent = a.agent OR (m2.to_agent IS NULL AND m2.from_agent != a.agent AND (m2.audience IS NULL OR instr(m2.audience, ',' || a.agent || ',') > 0))))
+        WHERE a.retired_at IS NULL`
+    ),
+    oldestAssigned: db.prepare(
+      `SELECT t.channel, t.assignee AS agent, t.id, t.title, t.created_by AS "from", t.created_at, n.newest
+         FROM tasks t
+         JOIN (SELECT channel, assignee, MIN(id) AS oldest, MAX(id) AS newest FROM tasks
+                WHERE status = 'open' AND assignee IS NOT NULL GROUP BY channel, assignee) n
+           ON n.oldest = t.id`
+    ),
     reassignMessage: db.prepare(
       `UPDATE messages SET to_agent = @to WHERE channel = @channel AND id = @id`
     ),
@@ -2807,6 +2827,8 @@ export function makeStore(db) {
     claimedTasks: () => q.claimedTasks.all(),
     unreadCounts: () => q.unreadCounts.all(),
     unreadMessages: () => q.unreadMessages.all(),
+    oldestUnread: () => q.oldestUnread.all(),
+    oldestAssigned: () => q.oldestAssigned.all(),
     messageById: (channel, id) => q.messageById.get({ channel, id }),
     reassignMessage: (channel, id, to) => q.reassignMessage.run({ channel, id, to: to || null }).changes,
     activity: ({ channel = null, limit = 200, offset = 0 } = {}) =>

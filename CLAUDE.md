@@ -877,6 +877,41 @@ the routes, fields and codes a phone relies on.
     reads who is where from the board, not from the seed**: by then
     earlier rows have answered the prompts and moved the meeting's
     members (three reds on the first run, all the fixture's).
+- **Needs you for a phone** (task 426, costmo 2026-12-01, the round after
+  Teams: "Nudges are 'needs you' items. Pending nudges need to be included
+  on the Needs you list"). Contract `board.mobile` v10, "needs you";
+  capabilities `needs` and `needs_read`.
+  - **One list, made by the board** (`markNeeds` in `src/floor.js`, run
+    after `markNudges` in `floorFor`): `needs[]` on `/api/floor`, typed
+    `nudge | permission | question | error`, oldest first, each with the
+    row's words (`text`, one line, 300 characters). The phone had `queue[]`
+    and `desk.nudge` and would have joined and typed them itself. `queue[]`
+    is unchanged, and the page reads none of this.
+  - **A nudge row speaks for the oldest thing waiting**, a message or an
+    unclaimed task (`oldestWaiting`, `store.oldestUnread` /
+    `oldestAssigned`: one row an agent, since `/api/floor` is every
+    window's poll). A just-nudged agent keeps its row, `due: false`, so the
+    bell's tap is seen. An agent the board would not nudge has none.
+  - **A key names the thing, not the row**: a nudge's carries the newest
+    unread id and the newest task id, so new mail is a new key. Both
+    routes resolve keys against the viewer's own `needs[]` (`needsNamed`),
+    which is what keeps another operator's rows and a guest's other
+    buildings out with no check of their own.
+  - **Mark as read changes the board, not a view** (his two answers by
+    dialog: "Clear the agent's mail", the desktop's Mark read, over a
+    "seen" mark; and for an error row "Yes, dismiss it"). `POST
+    /api/floor/needs/read` with `{keys}`, `{channel}` (a floor's nudge rows
+    outside a meeting) or `{id}` (a meeting's). A nudge row's mail is
+    marked read up to the row's own `up_to`, so mail that arrived after the
+    draw answers `gone` and stays unread; an open task still waits. An
+    error row is `clearDeskError`. A prompt is `not_readable`: it waits on
+    an answer. An audit row an agent. Do not re-propose "seen".
+  - **`{keys}` on `/api/floor/nudge`** nudges the nudge rows named, for a
+    group that is neither a floor nor a meeting (the phone's Types view).
+  - Rows: `test:floor` ("Needs you for a phone", and the error row beside
+    task 414's), `test:service` (a guest naming the owner's row), check.sh's
+    "needs you" (160 rows in all), `mutants-needs.suite.json`. Grouping,
+    hues and the grouping preference are the phone's alone.
 - **The composer's tools for a phone** (costmo's second list on the Teams
   walk, 2026-12-01: attach files, model and effort, Sessions, stop, saved
   prompts; contract `board.mobile` v9). Almost all of it was already the

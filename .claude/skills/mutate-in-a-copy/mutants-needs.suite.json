@@ -1,0 +1,14 @@
+[
+ ["needs: another operator's agent has a nudge row", "floor", "src/floor.js", "(n.nudged_at && n.waiting > 0)) || d.mine === false || d.hidden || c.archived) continue;", "(n.nudged_at && n.waiting > 0)) || d.hidden || c.archived) continue;"],
+ ["needs: a just-nudged agent leaves the list", "floor", "src/floor.js", "if (!n || !(n.due || (n.nudged_at && n.waiting > 0)) ||", "if (!n || !n.due ||"],
+ ["needs: the row speaks for the message even when a task is older", "floor", "src/floor.js", "const first = m && t ? (Date.parse(m.at) <= Date.parse(t.at) ? m : t) : (m ?? t);", "const first = m ?? t;"],
+ ["needs: the list is not ordered", "floor", "src/floor.js", "needs.sort((a, b) => when(a) - when(b) || (a.key < b.key ? -1 : 1));", ""],
+ ["needs: a form is typed as a permission", "floor", "src/floor.js", "const question = p?.tool === 'AskUserQuestion';", "const question = false;"],
+ ["needs: a nudge's key ignores new mail", "floor", "src/floor.js", "key: `n:${c.channel}/${d.agent}:${d.board?.unread_max_id ?? 0}:${t?.newest ?? 0}`", "key: `n:${c.channel}/${d.agent}:0:${t?.newest ?? 0}`"],
+ ["needs: Mark as read on a floor takes a meeting's rows too", "floor", "src/floor.js", "rows = f.needs.filter((n) => n.type === 'nudge' && n.channel === channel && n.meeting == null);", "rows = f.needs.filter((n) => n.type === 'nudge' && n.channel === channel);"],
+ ["needs: Mark as read marks a prompt", "floor", "src/floor.js", "} else skipped.push({ key: n.key, code: 'not_readable' });", "} else read.push({ key: n.key, type: n.type, channel: n.channel, agent: n.agent });"],
+ ["needs: an error row is not dismissed", "floor", "src/floor.js", "        store.clearDeskError(n.channel, n.agent);\n        store.logAdmin(n.channel, 'desk.error.dismiss'", "        store.logAdmin(n.channel, 'desk.error.dismiss'"],
+ ["needs: nudge by keys nudges every row named, prompts too", "floor", "src/floor.js", "const rows = needsNamed(f, req.body.keys).filter((n) => n.type === 'nudge');", "const rows = needsNamed(f, req.body.keys);"],
+ ["needs: no audit row for mail marked read", "floor", "src/floor.js", "        store.logAdmin(n.channel, 'advance', { actor, target: n.agent, detail: `marked ${before - after} message(s) read up to id ${n.up_to}` });\n        live.nudged", "        live.nudged"],
+ ["needs: a row's words are not cut", "floor", "src/floor.js", "return s.length > NEEDS_TEXT_MAX ? `${s.slice(0, NEEDS_TEXT_MAX - 1)}…` : s;", "return s;"]
+]

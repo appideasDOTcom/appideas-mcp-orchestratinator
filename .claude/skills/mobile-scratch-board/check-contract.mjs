@@ -373,6 +373,50 @@ console.log('\nattachments, model and effort, sessions, saved prompts');
   ok(r.status === 200 && r.ok && !(await call('GET', '/api/prompts')).prompts.some((p) => p.id === pid), 'and deleted');
 }
 
+// Needs you (board.mobile, "needs"; costmo, 2026-12-01): one list the board
+// makes, typed, oldest first, and Mark as read on its rows. An error row and
+// its dismissal are held in test:floor, where an error can be said.
+console.log('\nneeds you');
+{
+  let g = await floor();
+  ok(g.capabilities.includes('needs') && g.capabilities.includes('needs_read'), "the board names the 'needs' and 'needs_read' capabilities", JSON.stringify(g.capabilities));
+  ok(Array.isArray(g.needs) && Array.isArray(g.queue), 'needs[] is beside queue[], which stays');
+  const member = g.meetings.find((m) => m.id === st.meeting)?.agents.find((a) => deskOf(g, 'web-team', a)?.nudge.ok);
+  await mail(st, 'docs-team', 'ops', 'postie', 'the first thing waiting for ops');
+  await mail(st, 'docs-team', 'ops', 'postie', 'a second thing');
+  await mail(st, 'web-team', member);
+  g = await floor();
+  const row = (c, a, t) => g.needs.find((n) => n.channel === c && n.agent === a && (!t || n.type === t)) ?? null;
+  ok(g.needs.every((n) => has(n, ['key', 'type', 'channel', 'agent', 'persona', 'building', 'meeting', 'since', 'text']) && ['nudge', 'permission', 'question', 'error'].includes(n.type)),
+    'every item carries key, type, channel, agent, persona, building, meeting, since and text, and is one of the four types', JSON.stringify(g.needs.map((n) => n.type)));
+  ok(g.needs.every((n, i) => i === 0 || Date.parse(g.needs[i - 1].since) <= Date.parse(n.since)), 'oldest first');
+  ok(g.queue.every((q) => g.needs.some((n) => n.channel === q.channel && n.agent === q.agent && n.type !== 'nudge')), 'everything in queue[] has its item');
+  const q = row('docs-team', 'writer', 'question');
+  ok(!!q && typeof q.text === 'string' && q.text.length > 0 && typeof q.request_id === 'string' && q.tool === 'AskUserQuestion' && Number.isInteger(q.more) && q.answerable === true, "a standing form is a 'question' item with its first question, request_id, tool, more and answerable", JSON.stringify(q));
+  const n = row('docs-team', 'ops', 'nudge');
+  ok(!!n && n.text === 'the first thing waiting for ops' && n.what === 'message' && n.from === 'postie' && n.unread === 2 && n.tasks === 0 && n.waiting === 2 && n.due === true && n.nudged_at === null && Number.isInteger(n.up_to) && typeof n.opens === 'boolean' && n.meeting === null,
+    "an agent with mail is a 'nudge' item: the oldest message's words and sender, counts, due, nudged_at, up_to", JSON.stringify(n));
+  ok(row('web-team', member, 'nudge')?.meeting === st.meeting, 'an item names the meeting its agent is in');
+  r = await call('POST', '/api/floor/nudge', { keys: [n.key, q.key, 'n:nobody'] });
+  ok(r.status === 200 && JSON.stringify(r.nudged) === '["ops"]' && r.results.length === 1 && r.results[0].key === n.key && r.results[0].channel === 'docs-team', 'nudge by keys nudges the nudge rows named and nothing else', JSON.stringify(r));
+  g = await floor();
+  const n2 = row('docs-team', 'ops', 'nudge');
+  ok(!!n2 && n2.key === n.key && n2.due === false && typeof n2.nudged_at === 'string', 'a just-nudged item stays on the list under the same key, not due', JSON.stringify(n2));
+  r = await call('POST', '/api/floor/needs/read', { keys: [n.key, q.key, 'n:nobody'] });
+  ok(r.status === 200 && r.ok && r.read.length === 1 && r.read[0].key === n.key && r.read[0].type === 'nudge' && r.read[0].agent === 'ops' && r.read[0].cleared === 2 && r.read[0].unread === 0 && r.cleared === 2
+    && JSON.stringify(r.skipped.map((x) => x.code).sort()) === '["gone","not_readable"]', 'Mark as read by keys clears a nudge row\'s mail, says how many for whom, and skips a prompt (not_readable) and a key that is no row (gone)', JSON.stringify(r));
+  g = await floor();
+  ok(!row('docs-team', 'ops', 'nudge') && deskOf(g, 'docs-team', 'ops').nudge.waiting === 0 && !!row('docs-team', 'writer', 'question'), 'the row is gone, the agent has nothing waiting, and the prompt still stands');
+  r = await call('POST', '/api/floor/needs/read', { channel: 'web-team' });
+  ok(r.status === 200 && r.none === true, "Mark as read on a team leaves a meeting's rows to the meeting", JSON.stringify(r));
+  r = await call('POST', '/api/floor/needs/read', { id: st.meeting });
+  ok(r.status === 200 && r.read.length === 1 && r.read[0].agent === member && r.read[0].cleared === 1, 'Mark as read in a meeting clears its rows', JSON.stringify(r));
+  r = await call('POST', '/api/floor/needs/read', {});
+  ok(r.status === 400, 'a body that names nothing is 400');
+  r = await call('POST', '/api/floor/needs/read', { channel: 'no-such-team' });
+  ok(r.status === 404 && r.code === 'no_floor', 'a team the board does not have is 404 no_floor');
+}
+
 // A Claude Code that ended by itself is not an error (costmo, 2026-12-01;
 // board.mobile.errors, "an agent whose Claude Code ended"). The stand-in ends
 // on DIE with code 3: the desk reads as not running, with one quiet line.

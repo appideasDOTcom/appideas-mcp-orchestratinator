@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, mailText, needsNamed, NEEDS_TEXT_MAX } from '../src/floor.js';
 import { addressed } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -1712,6 +1712,15 @@ try {
     eq([packRows.at(-1)?.code, deskOf(f414, 'packer')?.session?.awaiting_code, f414.queue.find((q) => q.agent === 'packer')?.code], ['api_error', 'api_error', 'api_error'],
       'an error Claude Code wrote carries the code api_error on the turn, the desk and the queue');
     eq(packRows.find((r) => r.role !== 'error')?.code ?? null, null, 'a turn that is not an error carries none');
+    // Needs you (board.mobile, "needs"): the same error as one typed row,
+    // and Mark as read dismisses it (costmo, 2026-12-01: "Yes, dismiss it").
+    const need = f414.needs.find((n) => n.agent === 'packer');
+    eq([need?.type, need?.code, need?.text, need?.key === `e:${CH}/packer:${need?.since}`, need?.turn === packRows.at(-1)?.id], ['error', 'api_error', 'invalid_request: Autocompact is thrashing: the context refilled to the limit', true, true],
+      'an error that stands is a Needs you row: typed, with its code, its sentence, a key of its own and the turn to go to');
+    const gone = await fetch(`${HOST}/api/floor/needs/read`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [need.key] }) }).then((x) => x.json());
+    const after = await floor();
+    eq([gone.read.map((r) => [r.type, r.agent, r.code]), deskOf(after, 'packer')?.session?.awaiting_kind, after.queue.some((q) => q.agent === 'packer'), after.needs.some((n) => n.agent === 'packer'), ((await turns('packer')).rows ?? []).at(-1)?.role],
+      [[['error', 'packer', 'api_error']], null, false, false, 'error'], 'Mark as read on an error row dismisses it on the board: no state, no queue entry, no row, and its line stays in the conversation');
   }
   // Signed out: what was observed and the remedy the floor runs, never
   // Claude Code's "Please run /login", a command nobody can run on a desk
@@ -2098,6 +2107,17 @@ try {
   await post(ev('ticker', 's-tick', 'PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'git push' } }));
   let ft = await floor();
   const startedAt = deskOf(ft, 'ticker').session.awaiting_since;
+  {
+    // Needs you (board.mobile, "needs"): a prompt is a row, typed, and it
+    // is neither marked read nor nudged by naming it.
+    const rows = ['asker', 'ticker'].map((a) => ft.needs.find((n) => n.agent === a));
+    eq(rows.map((n) => [n?.type, n?.tool]), [['question', 'AskUserQuestion'], ['permission', 'Bash']], 'a form and a permission standing are Needs you rows, typed apart');
+    const send = (path, body) => fetch(`${HOST}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((x) => x.json());
+    const keys = rows.map((n) => n.key);
+    eq([(await send('/api/floor/needs/read', { keys })).read, (await send('/api/floor/needs/read', { keys })).skipped.map((x) => x.code)], [[], ['not_readable', 'not_readable']], 'Mark as read on a prompt marks nothing and says not_readable: it waits on an answer');
+    eq((await send('/api/floor/nudge', { keys })).none, true, 'and nudge by keys sends nothing to a row that is not a nudge');
+    eq(['asker', 'ticker'].map((a) => !!deskOf(ft, a)?.permission), [true, true], 'both prompts still stand');
+  }
   assert(!!startedAt, 'the wait has a start');
 
   await sleep(1100);
@@ -4653,6 +4673,64 @@ try {
         eq(pageModels, f0.models.map((m) => m.value), 'and they are the page\'s own list');
       }
       eq([(await nudge({ channel: 'no-such-floor' })).body.code, (await nudge({})).status, (await nudge({ id: 999999 })).body.code], ['no_floor', 400, 'no_room'], 'a floor or meeting the board does not have is said');
+      // Needs you for a phone (board.mobile, "needs"; costmo, 2026-12-01):
+      // one list the board makes, and Mark as read on its rows. Noa (on the
+      // floor) and Oli (in the meeting) each hold one unread message and
+      // were just nudged.
+      {
+        const read = (body) => op('/api/floor/needs/read', body);
+        const need = (g, a) => g.needs.find((n) => n.channel === MCH && n.agent === a) ?? null;
+        f = await fl();
+        assert(f.capabilities.includes('needs') && f.capabilities.includes('needs_read'), 'the board names the needs and needs_read capabilities');
+        const n0 = need(f, 'noa');
+        eq([n0?.type, n0?.text, n0?.what, n0?.from, n0?.unread, n0?.tasks, n0?.due, typeof n0?.nudged_at, n0?.meeting, need(f, 'oli')?.meeting, need(f, 'mia')],
+          ['nudge', 'for noa alone', 'message', 'mia', 1, 0, false, 'string', null, mid, null],
+          'an agent with mail is a Needs you row with the oldest message\'s words and sender; one just nudged stays on the list, not due; one with nothing waiting has no row');
+        eq(f.needs.map((n) => Date.parse(n.since)).every((t, i, all) => i === 0 || all[i - 1] <= t), true, 'the list is oldest first');
+        r2 = await nudge({ keys: [n0.key, 'n:nobody', n0.key] });
+        eq([r2.status, r2.body.nudged, r2.body.results.map((x) => [x.key === n0.key, x.channel, x.ok])], [200, ['noa'], [[true, MCH, true]]], 'nudge by keys nudges the rows named, each once, quiet or not, and a key that is no row sends nothing');
+        eq((await nudge({ keys: ['n:nobody'] })).body.none, true, 'keys that name no row say none');
+        // Mail that arrives after the row was drawn stays unread.
+        await mcpCall('mia', 'send_message', { body: 'a second for noa', to: 'noa' });
+        let r3 = await read({ keys: [n0.key] });
+        eq([r3.status, r3.body.skipped], [200, [{ key: n0.key, code: 'gone' }]], 'a row that changed since it was drawn (new mail) is not marked by its old key');
+        const n1 = need(await fl(), 'noa');
+        eq([n1.key !== n0.key, n1.unread, n1.text], [true, 2, 'for noa alone'], 'new mail gives the row a new key, and it still speaks for the oldest');
+        eq((await read({ channel: MCH })).body.read.map((x) => [x.agent, x.cleared, x.unread]), [['noa', 2, 0]], 'Mark as read on a floor clears the mail of its rows outside a meeting, saying how many for whom');
+        f = await fl();
+        eq([need(f, 'noa'), on(f, 'noa').nudge.waiting, on(f, 'noa').nudge.due, on(f, 'noa').nudge.nudged_at, need(f, 'oli')?.unread], [null, 0, false, null, 1], 'the row is gone and the agent is no longer waiting; the meeting\'s row is untouched');
+        eq((await mcpCall('noa', 'poll_messages', { since: 99999999 })).messages?.length ?? -1, 0, 'and the agent is not handed that mail when it next reads from where the board has it');
+        r3 = await read({ id: mid });
+        eq([r3.body.read.map((x) => [x.agent, x.cleared]), (await read({ id: mid })).body.none], [[['oli', 1]], true], 'Mark as read in a meeting clears its rows, and a second tap marks nothing');
+        eq([(await read({})).status, (await read({ channel: 'no-such-floor' })).body.code, (await read({ id: 999999 })).body.code], [400, 'no_floor', 'no_room'], 'a body that names nothing, and a floor or meeting the board does not have, are said');
+        const acts = await fetch(`${HOST}/api/activity?limit=10&channel=${MCH}`).then((x) => x.json());
+        assert((acts.rows ?? acts).some((a) => /advance/.test(a.kind ?? a.action ?? '') && a.target === 'noa'), 'each agent\'s mail marked read leaves an audit row, as the desktop\'s does');
+      }
+      eq(mailText(JSON.stringify('plain words')), 'plain words', 'a board message that is words reads as them');
+      eq([mailText(JSON.stringify({ text: 'the text' })), mailText(JSON.stringify({ a: 1 })), mailText('null'), mailText('not json')], ['the text', '{"a":1}', '', 'not json'], 'a structured one reads as its text, else as itself; nothing is nothing');
+      {
+        const g = markNeeds({ channels: [{ channel: 'x', building: 'b1', desks: [
+          { agent: 'a', persona: 'Ann', board: { unread: 2, assigned_open: 1, unread_max_id: 9 }, nudge: { ok: true, waiting: 3, due: true, nudged_at: null }, meeting: 7 },
+          { agent: 'b', persona: 'Bo', board: { unread: 1, unread_max_id: 5 }, nudge: { ok: true, waiting: 1, due: true }, mine: false },
+          { agent: 'c', persona: 'Cy', board: { unread: 1, unread_max_id: 6 }, nudge: { ok: false, code: 'host_offline', waiting: 1, due: false, nudged_at: null } },
+          { agent: 'd', persona: 'Di', board: { unread: 0, assigned_open: 1 }, nudge: { ok: true, waiting: 1, due: true, nudged_at: null } },
+          { agent: 'q', persona: 'Qi', permission: { tool: 'AskUserQuestion', questions: [{ question: 'Which way?' }], more: 1 }, nudge: { ok: false, waiting: 0, due: false } },
+          { agent: 'p', persona: 'Pat', permission: { tool: 'Bash', summary: 'Bash: ls', message: 'List files', more: 0 }, nudge: { ok: false, waiting: 0, due: false } },
+        ] }], queue: [
+          { channel: 'x', agent: 'p', kind: 'permission_request', message: 'm', since: '2026-12-01T00:00:03Z', request_id: 'r1', hosted: true },
+          { channel: 'x', agent: 'q', kind: 'permission_request', message: 'm', since: '2026-12-01T00:00:01Z', request_id: 'r2', hosted: true },
+        ] }, new Map([
+          ['x|a', { message: { id: 8, from: 'bo', text: `late ${'word '.repeat(100)}`, at: '2026-12-01T00:00:05Z' }, task: { id: 3, from: 'cy', title: 'the older task', at: '2026-12-01T00:00:02Z', newest: 4 } }],
+          ['x|d', { message: null, task: { id: 5, from: 'ann', title: 'only a task', at: '2026-12-01T00:00:04Z', newest: 5 } }],
+        ])).needs;
+        eq(g.map((n) => [n.agent, n.type]), [['q', 'question'], ['a', 'nudge'], ['p', 'permission'], ['d', 'nudge']], 'prompts, questions and nudges are one list, oldest first; another operator\'s agent and one the board would not nudge have no row');
+        eq([g[0].text, g[0].more, g[2].text, g[2].request_id, g[2].key], ['Which way?', 1, 'Bash: ls — List files', 'r1', 'p:x/p:r1'], 'a question\'s row says its first question, a permission\'s its tool and description, keyed by the request');
+        eq([g[1].what, g[1].text, g[1].from, g[1].since, g[1].key, g[1].up_to, g[1].building, g[1].meeting], ['task', 'the older task', 'cy', '2026-12-01T00:00:02Z', 'n:x/a:9:4', 9, 'b1', 7], 'a nudge row speaks for the oldest thing waiting, a task when that is older, and its key names the newest message and task');
+        eq([g[3].what, g[3].unread, g[3].up_to ?? null], ['task', 0, null], 'a task alone is a row with nothing to mark read');
+        const long = markNeeds({ channels: [{ channel: 'x', desks: [{ agent: 'a', board: { unread: 1, unread_max_id: 1 }, nudge: { ok: true, waiting: 1, due: true } }] }], queue: [] }, new Map([['x|a', { message: { id: 1, from: 'b', text: `one\n\n  two ${'w'.repeat(400)}`, at: '2026-12-01T00:00:00Z' }, task: null }]])).needs[0].text;
+        eq([long.length, long.startsWith('one two w'), long.endsWith('…')], [NEEDS_TEXT_MAX, true, true], `a row's words are one run of text, cut at ${NEEDS_TEXT_MAX}`);
+        eq(needsNamed({ needs: g }, ['p:x/p:r1', 'zz', 'p:x/p:r1']).map((n) => n.agent), ['p'], 'keys name rows, each once, and a key that is no row names nothing');
+      }
       for (const a of ['noa', 'oli', 'mia']) await mcpCall(a, 'poll_messages', {});
       f = await fl();
       eq([on(f, 'noa').nudge.waiting, on(f, 'noa').nudge.due, on(f, 'noa').nudge.nudged_at], [0, false, null], 'once the agent has read its mail it is no longer waiting, due or marked');
