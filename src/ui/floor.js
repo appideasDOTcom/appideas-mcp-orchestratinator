@@ -6707,6 +6707,35 @@
   // costmo's words (2026-12-02), replacing "…when work is waiting and
   // they're idle. Nothing waiting, nothing sent.": a working agent is nudged
   // too, once, so a correction reaches it before it finishes the wrong thing.
+  /*
+   * The meeting room's Autopilot button: an airplane (costmo, 2026-12-02, by
+   * dialog, from a mock-up of a bell, a rocket and an airplane, each with and
+   * without a ring). The bare plane for none, some and all; paused is the
+   * plane at two thirds inside the four-dash ring a paused desk wears on the
+   * floor, since a plane alone cannot be drawn dashed and still read.
+   * Colour is the state (styles.css, .m-auto).
+   *
+   * The plane's path is Lucide's "plane" icon (https://lucide.dev), under
+   * the ISC License:
+   *   Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022
+   *   as part of Feather (MIT). All other copyright (c) for Lucide are held
+   *   by Lucide Contributors 2022.
+   *   Permission to use, copy, modify, and/or distribute this software for
+   *   any purpose with or without fee is hereby granted, provided that the
+   *   above copyright notice and this permission notice appear in all
+   *   copies.
+   *   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL
+   *   WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED
+   *   WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR
+   *   BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES
+   *   OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+   *   WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+   *   ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS
+   *   SOFTWARE.
+   */
+  const AUTO_PLANE_PATH = 'M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z';
+  const AUTO_PLANE_GLYPH = `<path class="m-autoPlane" d="${AUTO_PLANE_PATH}"/>`
+    + `<g class="m-autoPaused"><circle class="m-autoRing" cx="12" cy="12" r="10.6"/><path class="m-autoPlane" transform="translate(12 12) scale(.62) translate(-12 -12)" d="${AUTO_PLANE_PATH}"/></g>`;
   const AUTO_EXPLAIN = 'Keeps your work moving forward by nudging agents when something is waiting for them.';
   const autoFace = (d) => `<svg class="an-face" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="var(--surface-2)"/><path d="M8 40a12 13 0 0 1 24 0z" fill="${esc(d.shirt ?? '#888')}"/><circle cx="20" cy="17" r="8" fill="${esc(d.skin ?? '#e8c7a8')}"/><path d="M12 16a8 8 0 0 1 16 0q-8-5-16 0z" fill="${esc(d.hair ?? '#555')}"/></svg>`;
   /** The interval, as the control for it: the platform's own menu (brief L2). */
@@ -8064,7 +8093,7 @@
         <div class="p-actions">
           <span class="muted p-hint"></span>
           <button class="btn m-nudge-all" data-act="m-nudge-all"></button>
-          <button class="btn m-auto none" data-auto="meeting-list" aria-label="Autopilot"><svg class="m-autoGlyph" viewBox="0 0 24 24" aria-hidden="true"><circle class="m-autoRing" cx="12" cy="12" r="10.6"/><path class="m-autoBell" transform="translate(4 4)" d="M8 2.2a.9.9 0 0 1 .9.9v.5a4.2 4.2 0 0 1 3.3 4.1v2.6l1.1 1.4v.8H2.7v-.8l1.1-1.4V7.7a4.2 4.2 0 0 1 3.3-4.1v-.5a.9.9 0 0 1 .9-.9zM6.6 13.3h2.8a1.4 1.4 0 0 1-2.8 0z"/></svg></button>
+          <button class="btn m-auto none" data-auto="meeting-list" aria-label="Autopilot"><svg class="m-autoGlyph" viewBox="0 0 24 24" aria-hidden="true">${AUTO_PLANE_GLYPH}</svg></button>
           ${ATTACH_BUTTON}
           <button class="btn promptbtn" data-act="prompts" aria-label="Saved prompts" aria-haspopup="menu" aria-expanded="false"><svg class="promptGlyph" viewBox="${PROMPT_BOX}" aria-hidden="true">${PROMPT_GLYPH}</svg></button>
           <button class="btn primary" data-act="send">Send</button>

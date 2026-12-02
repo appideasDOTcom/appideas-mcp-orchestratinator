@@ -187,11 +187,11 @@ console.log('\na meeting: the bar\'s chip and the same list');
   const m = await open({ base: `${base}/?meeting=${made.room.id}`, ready: `!!document.querySelector('[data-auto="meeting-list"]')` });
   // An icon whose colour is the state (costmo, 2026-12-02): no words on
   // the bar; they are its name and its hover.
-  const chip = () => js(m, `(() => { const b = document.querySelector('[data-auto="meeting-list"]'); return { name: b.getAttribute('aria-label'), tip: b.title, cls: [...b.classList].filter((c) => ['none', 'some', 'all', 'paused'].includes(c)).join(), words: b.textContent.trim(), icon: !!b.querySelector('svg.m-autoGlyph'), ring: getComputedStyle(b.querySelector('.m-autoRing')).stroke, dash: getComputedStyle(b.querySelector('.m-autoRing')).strokeDasharray, bell: getComputedStyle(b.querySelector('.m-autoBell')).fill, ink: (() => { const t = document.createElement('span'); document.body.append(t); const r = {}; for (const v of ['muted', 'caution-ink', 'accent']) { t.style.color = 'var(--' + v + ')'; r[v] = getComputedStyle(t).color; } t.remove(); return r; })(), clip: getComputedStyle(document.querySelector('.attachGlyph path')).stroke }; })()`);
+  const chip = () => js(m, `(() => { const b = document.querySelector('[data-auto="meeting-list"]'); return { name: b.getAttribute('aria-label'), tip: b.title, cls: [...b.classList].filter((c) => ['none', 'some', 'all', 'paused'].includes(c)).join(), words: b.textContent.trim(), icon: !!b.querySelector('svg.m-autoGlyph'), ringShown: !!b.querySelector('.m-autoRing').getClientRects().length, ring: getComputedStyle(b.querySelector('.m-autoRing')).stroke, dash: getComputedStyle(b.querySelector('.m-autoRing')).strokeDasharray, plane: (() => { const v = [...b.querySelectorAll('.m-autoPlane')].filter((x) => x.getClientRects().length); return v.length === 1 ? getComputedStyle(v[0]).stroke : `${v.length} planes shown`; })(), small: !![...b.querySelectorAll('.m-autoPaused .m-autoPlane')].filter((x) => x.getClientRects().length).length, ink: (() => { const t = document.createElement('span'); document.body.append(t); const r = {}; for (const v of ['muted', 'caution-ink', 'accent']) { t.style.color = 'var(--' + v + ')'; r[v] = getComputedStyle(t).color; } t.remove(); return r; })(), clip: getComputedStyle(document.querySelector('.attachGlyph path')).stroke }; })()`);
   await until(m, `document.querySelector('[data-auto="meeting-list"]').getAttribute('aria-label') === 'Autopilot · 1 of 2 on' && !document.querySelector('[data-auto="meeting-list"]').disabled`, 'the room\'s Autopilot counts ann', 20000);
   let c = await chip();
   ok(c.icon && c.words === '' && c.cls === 'some' && /^Autopilot · 1 of 2 on\nKeeps your work moving/.test(c.tip), 'the room\'s Autopilot is an icon with no words on the bar, "some" (ann is on from her card), and its name and hover say "Autopilot · 1 of 2 on"', JSON.stringify(c));
-  ok(c.bell === c.ink['caution-ink'] && c.ring === c.ink['caution-ink'] && c.dash === 'none', 'some: the bell and its ring amber (--caution-ink), the ring whole', JSON.stringify(c));
+  ok(c.plane === c.ink['caution-ink'] && !c.ringShown && !c.small, 'some: the bare airplane, amber (--caution-ink), no ring', JSON.stringify(c));
   const order = await js(m, `[...document.querySelectorAll('.p-actions > button')].map((b) => b.dataset.act ?? b.dataset.auto)`);
   ok(JSON.stringify(order) === JSON.stringify(['m-nudge-all', 'meeting-list', 'attach-file', 'prompts', 'send']), 'the row: Nudge all first, Autopilot right of it, Send last', JSON.stringify(order));
   await m.click('[data-auto="meeting-list"]');
@@ -205,20 +205,20 @@ console.log('\na meeting: the bar\'s chip and the same list');
   ok(!(await desk('bo')).autopilot.on && !(await desk('ann')).autopilot.on, 'a press on the room\'s mixed Everyone (ann on, bo off) turns both off: the one-click stop');
   await until(m, `document.querySelector('[data-auto="meeting-list"]').classList.contains('none')`, 'the room\'s Autopilot reads none');
   c = await chip();
-  ok(c.cls === 'none' && c.name === 'Autopilot off' && c.bell === c.clip && c.ring === c.clip, 'with none on: "none", its name "Autopilot off", the bell and ring in the paperclip\'s ink', JSON.stringify(c));
-  const grey = c.bell;
+  ok(c.cls === 'none' && c.name === 'Autopilot off' && c.plane === c.clip && !c.ringShown, 'with none on: "none", its name "Autopilot off", the bare airplane in the paperclip\'s ink', JSON.stringify(c));
+  const grey = c.plane;
   await m.click('#an-sw-everyone');
   await onBoard(async () => (await desk('bo')).autopilot.on && (await desk('ann')).autopilot.on, 'everyone in the room on, on the board');
   ok((await desk('bo')).autopilot.on && (await desk('ann')).autopilot.on && !(await desk('cy')).autopilot.on, 'and a press on it all off turns on its two agents and nobody else on the floor');
   await m.click('#dlg-body [data-do="cancel"]');
   await until(m, `document.querySelector('[data-auto="meeting-list"]').getAttribute('aria-label') === 'Autopilot · 2 of 2 on'`, 'the room\'s Autopilot follows');
   c = await chip();
-  ok(c.cls === 'all' && c.bell !== grey && c.bell === c.ink.accent && c.ring === c.ink.accent && c.dash === 'none', 'all on: "all", the bell and its ring blue (--accent), the ring whole', JSON.stringify({ ...c, grey }));
+  ok(c.cls === 'all' && c.plane !== grey && c.plane === c.ink.accent && !c.ringShown, 'all on: "all", the bare airplane blue (--accent), no ring', JSON.stringify({ ...c, grey }));
   // Paused: amber, the ring in four dashes, and its name says so.
   db.prepare(`UPDATE desk_autopilot SET paused_at = datetime('now'), paused_code = 'stale', paused_count = 3 WHERE channel = 'alpha' AND agent = 'bo'`).run();
   await until(m, `document.querySelector('[data-auto="meeting-list"]').classList.contains('paused')`, 'the room\'s Autopilot reads paused');
   c = await chip();
-  ok(c.name === 'Autopilot · 1 paused' && c.bell === c.ink['caution-ink'] && c.ring === c.ink['caution-ink'] && c.dash !== 'none' && c.dash.split(/[ ,]+/).length === 2, 'any paused: "Autopilot · 1 paused", amber, the ring dashed', JSON.stringify(c));
+  ok(c.name === 'Autopilot · 1 paused' && c.plane === c.ink['caution-ink'] && c.small && c.ringShown && c.ring === c.ink['caution-ink'] && c.dash !== 'none' && c.dash.split(/[ ,]+/).length === 2, 'any paused: "Autopilot · 1 paused", amber, the small airplane inside the four-dash ring', JSON.stringify(c));
   if (SHOTS) {
     // The four states in both themes, for site-designer's review.
     const states = [['none', `UPDATE desk_autopilot SET on_at = NULL, paused_at = NULL, paused_code = NULL WHERE channel = 'alpha' AND agent IN ('ann', 'bo')`],
