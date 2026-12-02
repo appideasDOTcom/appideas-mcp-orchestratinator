@@ -1,6 +1,6 @@
 ---
 name: mobile-scratch-board
-description: Check contract board.mobile and board.mobile.meetings (check.sh, every route a phone relies on, 144 rows) and stand up a scratch board for the mobile app to be built against — this tree's real server and host on private ports (8961, hop 8962), the suites' stand-in Claude Code behind every desk, seeded with two buildings, two floors, a working desk, a permission and a question standing, a standing meeting room of three desks (one working, one asking), a second meeting holding a second session of one of them, and folders to add. Requests through the hop arrive as the relayed owner, exactly as a phone's do through the service. Use after any change to a route, field or code board.mobile lists, when orchestratinator-mobile-dev needs a board to drive, and before claiming a board.mobile shape from reading code.
+description: Check contract board.mobile and board.mobile.meetings (check.sh, every route a phone relies on, 160 rows) and stand up a scratch board for the mobile app to be built against — this tree's real server and host on private ports (8961, hop 8962), the suites' stand-in Claude Code behind every desk, seeded with two buildings, two floors, a working desk, a permission and a question standing, a standing meeting room of three desks (one working, one asking), a second meeting holding a second session of one of them, and folders to add. Requests through the hop arrive as the relayed owner, exactly as a phone's do through the service. Use after any change to a route, field or code board.mobile lists, when orchestratinator-mobile-dev needs a board to drive, and before claiming a board.mobile shape from reading code.
 ---
 
 # A scratch board for the phone
@@ -164,3 +164,44 @@ a desk connects to nothing). After a nudge the agent is not due again for
 two minutes (`NUDGE_QUIET_MS`; start the board with `ORCH_NUDGE_QUIET_MS`
 to shorten it). check.sh's "nudges" section walks the fields and the three
 bodies of the route (contract board.mobile, "nudges", task 416).
+
+## Needs you: one of every row type (contract board.mobile, "needs you")
+
+`needs[]` on `/api/floor` is the phone's Needs you list (CLAUDE.md, "Needs
+you for a phone"). check.sh's section "needs you" holds it. To put each
+type on a board by hand, here or on a real one (desktop-dev's sim1 was
+seeded this way, 2026-12-01):
+
+- **question, permission**: the seed has one of each; `board.sh asks` raises
+  them again. On a real Claude Code: ask an agent something that makes it
+  use AskUserQuestion; for a permission, an `ask` rule for a tool in the
+  desk folder's `.claude/settings.json`, then ask the agent to run it.
+- **nudge (a message)**: `board.sh mail <team> <agent>`, more than once for
+  a count. **nudge (a task only)**: open a task assigned to the agent over
+  MCP (`mcp.mjs`'s `mcpCall(st, team, 'postie', 'open_task', {title,
+  assignee})`).
+- **error**: an agent stands as an error only through what Claude Code's
+  StopFailure hook posts. Appending an `isApiErrorMessage` record to its
+  transcript files the error TURN and no state (given to desktop-dev as
+  the recipe first, and wrong). Post the hook's body, with the board's key
+  (`state.json`):
+
+  ```
+  curl -s -X POST http://127.0.0.1:8961/api/ingest -H 'content-type: application/json' \
+    -H "x-orchestratinator-key: $KEY" -d '{"channel":"docs-team","agent":"ops",
+    "session_id":"<desk.session.session_id from /api/floor>","hook_event_name":"StopFailure",
+    "cwd":"<the desk folder>","error":"overloaded_error","last_assistant_message":"API Error: 529 Overloaded"}'
+  ```
+
+  The desk needs a session row (it has spoken once). The row's `text` is
+  the words without the short code; `code` is `api_error`.
+- **Read the list**: `curl -s http://127.0.0.1:8962/api/floor | python3 -c
+  "import json,sys;[print(n['type'],n['channel'],n['agent'],n['key'],n['text'][:60]) for n in json.load(sys.stdin)['needs']]"`.
+- **Mark as read / nudge by rows**: `POST /api/floor/needs/read` and
+  `/api/floor/nudge` with `{"keys":[…]}` through the hop. A key changes
+  when its agent gets new mail, so fetch the list again before reusing one.
+
+A row in a suite that polls an agent's mail to prove "it was never handed
+that" passes `since: 99999999` (the board then reads from its own record of
+the agent); with no `since` the poll starts at 0 and returns the floor's
+whole history.

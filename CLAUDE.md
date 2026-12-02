@@ -761,7 +761,7 @@ the routes, fields and codes a phone relies on.
     had started before the phone's room was open (20 s or more after the
     create), so the phone never saw `starting: true`. Both are held on the
     scratch board and in `test:floor`, with a stand-in for Claude Code.
-  - `check.sh` holds all of it (95 rows then; 144 since 2026-12-01), with the mutants in
+  - `check.sh` holds all of it (95 rows then; 160 since the Needs you round), with the mutants in
     `mutants-mobile-meetings.contract.json` beside it.
 - **A code is the promise; the sentence is the board's own page's words**
   (task 381, contract `board.mobile.errors`). The phone's design took
@@ -908,9 +908,26 @@ the routes, fields and codes a phone relies on.
     an answer. An audit row an agent. Do not re-propose "seen".
   - **`{keys}` on `/api/floor/nudge`** nudges the nudge rows named, for a
     group that is neither a floor nor a meeting (the phone's Types view).
+  - **An error row's words are Claude Code's own, without its short code**
+    (`errorWords`; site-designer on sim1: "overloaded_error: " stood in
+    front of them). The desk's own line keeps "<code>: <words>" (issue #15).
+  - **An agent stands as an error only through the StopFailure hook.** The
+    transcript's `isApiErrorMessage` record files the error turn and sets
+    no state, so on sim1 a record appended by hand made a turn and no row
+    (the first recipe given to desktop-dev, and wrong; the hook's body
+    posted to `/api/ingest` made the row). **Owed, not measured**: whether a
+    host-run `-p` desk with the plugin fires StopFailure on a real API
+    error. If it does not, a real usage limit shows in the conversation and
+    not on Needs you, and the relayed error turn would have to raise the
+    state itself.
+  - How each row type is put on a scratch or real board is in
+    **mobile-scratch-board**, "Needs you: one of every row type".
   - Rows: `test:floor` ("Needs you for a phone", and the error row beside
     task 414's), `test:service` (a guest naming the owner's row), check.sh's
-    "needs you" (160 rows in all), `mutants-needs.suite.json`. Grouping,
+    "needs you" (160 rows in all), `mutants-needs.suite.json` (12 of 12
+    caught beside a green control; the two about a prompt survived until
+    the suite had a prompt row of its own, since the phone check's rows are
+    not in `npm test`). Grouping,
     hues and the grouping preference are the phone's alone.
 - **The composer's tools for a phone** (costmo's second list on the Teams
   walk, 2026-12-01: attach files, model and effort, Sessions, stop, saved
