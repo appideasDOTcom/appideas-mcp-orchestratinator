@@ -69,12 +69,14 @@ const mcpCall = async (agent, tool, args = {}) => {
 };
 /** Every auto-nudge the board has handed the host so far, by agent. */
 const sent = new Map();
+const woken = new Map();
 const drain = async () => {
   const w = await fetch(`${HOST}/api/host/work?host_id=h-auto&wait=0`, { headers: HK }).then((r) => r.json());
   for (const i of w.work ?? []) {
     if (i.kind !== 'chat') continue;
     const k = String(i.payload?.text ?? '').startsWith(AUTO_PREFIX) ? i.agent : `other:${i.agent}`;
     sent.set(k, [...(sent.get(k) ?? []), i.payload.text]);
+    if (i.payload?.woken) woken.set(i.agent, i.payload.text);
   }
 };
 const count = (a) => (sent.get(a) ?? []).length;
@@ -268,16 +270,29 @@ try {
   await auto({ channel: CH, agent: 'eve', on: true, period: 1800 });
   server.kill('SIGTERM');
   await sleep(600);
-  server = startServer({ ORCH_AUTOPILOT_AWAY_MS: '2500' });
+  server = startServer({ ORCH_AUTOPILOT_AWAY_MS: '4000', ORCH_WAKE_AFTER_MS: '300' });
   server.stderr.on('data', (c) => { log += c; });
   assert(await waitHealthy(), 'the board restarted on the same database');
   await register();
   f = await fl();
   eq([on(f, 'eve').autopilot.on, on(f, 'eve').autopilot.period, on(f, 'cal').autopilot.on, on(f, 'ben').autopilot.period], [true, 1800, true, 900], 'on, off and each interval survive a restart of the board');
-  assert(await until(async () => on(await fl(), 'eve').autopilot.paused?.code === 'away', 6000), 'with nothing from an operator for the away time, every one that is on pauses: away');
-  eq(on(await fl(), 'eve').autopilot.paused.reason, 'Paused. You were away for 0 hours.'.replace('0', String(Math.round(2500 / 3600000))), 'in the board\'s sentence');
+  // An asleep agent with work is the wake's to start, in auto-nudge's
+  // words when its auto-nudge is on (dot), in the wake's own when off (ben).
+  await register(['ava', 'cal', 'eve']);
+  await auto({ channel: CH, agent: 'ben', on: false });
+  await auto({ channel: CH, agent: 'dot', on: true });
+  await mail('dot', 'while asleep'); await mail('ben', 'while asleep');
+  assert(await until(() => woken.has('dot') && woken.has('ben'), 6000), 'the floor wakes both asleep agents for their mail');
+  eq([woken.get('dot') === autoText({ unread: 1, tasks: 0 }), String(woken.get('ben')).startsWith('nudge — the floor woke you: ')], [true, true],
+    'the one on auto-nudge is started with auto-nudge\'s words (the operator may not be reading); the other with the wake\'s own');
+  await register();
+  await sleep(700);
+  await drain();
+  eq((sent.get('dot') ?? []).filter((x) => x === woken.get('dot')).length, 1, 'and that wake counts as its nudge: it is not nudged again inside its interval once it is up');
+  assert(await until(async () => on(await fl(), 'eve').autopilot.paused?.code === 'away', 9000), 'with nothing from an operator for the away time, every one that is on pauses: away');
+  eq(on(await fl(), 'eve').autopilot.paused.reason, 'Paused. You were away for 0 hours.', 'in the board\'s sentence');
   r = await auto({ channel: CH, on: true, paused_only: true });
-  eq(r.body.changed.sort(), ['cal', 'eve'], 'and one call brings the team back');
+  eq(r.body.changed.sort(), ['cal', 'dot', 'eve'], 'and one call brings the team back');
 } catch (err) {
   failures++;
   console.log(`  ✗ the suite threw: ${err.stack}`);

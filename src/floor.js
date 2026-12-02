@@ -4580,7 +4580,17 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       }
       const first = wake[0];
       if (first) {
-        store.enqueueHostWork(hostId, first.desk.channel, first.desk.agent, 'chat', { text: wakeText(first.w), woken: { unread: first.w.unread, tasks: first.w.tasks.length } });
+        // An agent whose auto-nudge is on is started with auto-nudge's words:
+        // the wake's own do not say the operator may not be reading, and an
+        // asleep agent on auto-nudge, started by them, read its mail and
+        // ended "If you want me to pick them up, I can ask…", twice
+        // (site-designer, from mobile-dev's tablet shot on sim1). After a
+        // restart every agent is asleep, so this is the common first nudge.
+        // It counts as a nudge for the agent's interval (live.nudged).
+        const ap = store.autopilotOf(first.desk.channel, first.desk.agent);
+        const auto = !!ap?.on_at && !ap.paused_at;
+        if (auto) live.nudged.set(deskKey(first.desk.channel, first.desk.agent), now);
+        store.enqueueHostWork(hostId, first.desk.channel, first.desk.agent, 'chat', { text: auto ? autoText({ unread: first.w.unread, tasks: first.w.tasks.length }) : wakeText(first.w), woken: { unread: first.w.unread, tasks: first.w.tasks.length } });
         lastWake.set(hostId, now);
         asked = true;
       }

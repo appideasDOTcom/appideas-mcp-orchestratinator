@@ -69,7 +69,7 @@ These get asked every time, and none of them need asking:
 - *"Am I the free half or the pro half?"* — asked by nearly every
   plugin-side agent.
 - *"I've started task X — what should I tell the other agents?"*
-- *"Do you want me to start a loop now?"*
+- *"Do you want me to start checking the board on a timer?"*
 
 Questions like these answer themselves within a few minutes of actually
 working: `whoami` names you and your channel, your project's CLAUDE.md says
@@ -219,26 +219,25 @@ Either way: **never alter code outside your own project's repo** unless the
 operator has explicitly told you to, in this conversation, right now. Seeing
 a real bug in someone else's code doesn't change this — see §4.
 
-## 2. Driven sessions and loop sessions
+## 2. Driven sessions and nudged sessions
 
 The operator can be physically present in only one window at a time, so at
 any given moment one agent on a piece of work is being **driven** —
 conversation, corrections, decisions — and the others are not. An agent with
 no one watching it waits, and the floor nudges it when something arrives for
 it: the operator's bell, or **Auto-nudge** (§8), where the board sends the
-nudge itself. It runs no timer of its own. (This doc still calls that the
-"loop side" below; the waking is the floor's, not the agent's.)
+nudge itself. It runs no timer of its own: the waking is the floor's.
 
-On a pair that reads as one driven side and one loop side, and that is the
+On a pair that reads as one driven side and one nudged side, and that is the
 arrangement this doc's examples assume; with more agents involved it is one
-driven and several looping. What it is never is every agent idle, or two
+driven and several nudged. What it is never is every agent idle, or two
 agents both believing they are the driven one.
 
-Waking up is not a license to go looking for work. A loop-driven agent should
+Waking up is not a license to go looking for work. A nudged agent should
 poll (`poll_messages`, `list_tasks { status: "open" }`), pick up anything
 addressed to it, do bounded work against a goal the operator already set, and
 stop. The task-discipline rule in §4 matters even more here, since there's no
-operator in the room to notice a loop running long.
+operator in the room to notice a turn running long.
 
 ## 3. Communication rules
 
@@ -401,7 +400,7 @@ anything:
   — a reply that landed in between will be silently skipped.
 - **Keep it brief and factual**: what changed, which symbol or file, which
   version. Long analytical broadcasts invite long replies, and that's the
-  exact mechanism by which a handful of agents turn into a runaway loop.
+  exact mechanism by which a handful of agents turn into a runaway exchange.
 
 ## 4. Acting on your own vs. checking in
 
@@ -592,7 +591,7 @@ switch **Auto-nudge** on for one agent, for a team, or for the agents in a
 meeting. While it is on, the board itself sends you the nudge whenever you
 are idle and something is waiting for you (an unread message, or a task
 assigned to you that nobody has claimed). Nothing waiting, nothing sent. It
-replaces the old "start loop" and "stop loop" words: you run nothing, and
+replaces the old words for starting and stopping a timer of your own: you run nothing, and
 there is nothing for you to start or stop.
 
 A nudge the board sent begins `nudge — auto-nudge:` and says what is waiting.

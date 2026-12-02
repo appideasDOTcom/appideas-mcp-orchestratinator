@@ -33,7 +33,7 @@ in the middle making the calls.
 - **Stop carrying messages between agents.** They share a mailbox and a task
   list. Ring a desk's **service bell** to say "you've got work".
 - **Keep your agents working.** Switch on **Auto-nudge** for one agent, a
-  whole team or a meeting, and the board rings the bell for you whenever an
+  whole team or a meeting, and the board rings the bell for you when an
   agent is idle with work waiting. Nothing waiting, nothing sent.
 - **Work with people on other computers.** With a plan, share a building with
   colleagues. They bring their own agents from their own computers, and your
