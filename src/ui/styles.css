@@ -823,8 +823,29 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
 /* A participant's bell in a meeting room: the same ring, on a button. */
 .m-bell.auto-on { border-radius: 50%; border: 1px solid color-mix(in srgb, var(--accent) calc(var(--auto-ring-op, .8) * 100%), transparent); color: var(--accent); }
 .m-bell.auto-paused { border-radius: 50%; border: 1.5px dashed var(--busy); }
-.m-auto.paused { border-color: var(--busy); color: var(--caution-ink, var(--busy)); }
-.m-auto { white-space: nowrap; }
+/* A meeting's Autopilot: the bell in its ring, a desk's Autopilot mark, at
+   the paperclip's size (costmo, 2026-12-02, by dialog; site-designer's
+   drawing). Its colour is the state: none the clip's ink, some amber, all
+   blue; any paused amber, its ring four dashes as a desk's is. Hover
+   thickens the stroke and changes no colour: the clip's hover turns amber,
+   which here would read as "some". */
+.btn.m-auto {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: auto; height: var(--p-ctl-h); padding: 0 2px; border-color: transparent; background: none;
+  --m-auto: var(--muted); --m-auto-sw: 1.6;
+}
+.m-autoGlyph { height: calc(var(--p-ctl-h) - 2px); width: auto; display: block; }
+.m-autoBell { fill: var(--m-auto); }
+.m-autoRing { fill: none; stroke: var(--m-auto); stroke-width: var(--m-auto-sw); }
+.btn.m-auto.some { --m-auto: var(--caution-ink, var(--busy)); }
+.btn.m-auto.all { --m-auto: var(--accent); }
+.btn.m-auto.paused { --m-auto: var(--caution-ink, var(--busy)); }
+.btn.m-auto.paused .m-autoRing { stroke-dasharray: 10.2 6.45; }
+.btn.m-auto:hover:not(:disabled) { border-color: transparent; background: none; --m-auto-sw: 2.2; }
+.btn.m-auto:focus { outline: none; }
+.btn.m-auto:focus-visible { --m-auto-sw: 2.2; }
+.btn.m-auto:focus-visible .m-autoRing { stroke: var(--accent); }
+.btn.m-auto:disabled { opacity: .32; }
 .dp-auto { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 0 2px; border-top: 1px solid var(--border); margin-top: 6px; }
 .dp-auto-sw { color: var(--text); font-size: 13px; font-weight: 600; }
 .dp-auto .an-line { flex-basis: 100%; }

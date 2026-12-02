@@ -6786,6 +6786,11 @@
       const on = autoEveryonePress(t.dataset.state);
       t.checked = on;
       t.indeterminate = false;
+      // And what it reads now, at once: the list is redrawn only after the
+      // board answers, and a second press before that read the old state
+      // and sent the same thing again (QA, R1 on f735c69).
+      t.dataset.state = on ? 'on' : 'off';
+      t.dataset.mixed = '0';
       return autoSend({ ...where, on }, err);
     }
     if (act === 'resume-all' && where) return autoSend({ ...where, on: true, paused_only: true }, err);
@@ -8058,8 +8063,8 @@
         <div class="p-slash hidden" role="listbox"></div>
         <div class="p-actions">
           <span class="muted p-hint"></span>
-          <button class="btn m-auto" data-auto="meeting-list"></button>
           <button class="btn m-nudge-all" data-act="m-nudge-all"></button>
+          <button class="btn m-auto none" data-auto="meeting-list" aria-label="Autopilot"><svg class="m-autoGlyph" viewBox="0 0 24 24" aria-hidden="true"><circle class="m-autoRing" cx="12" cy="12" r="10.6"/><path class="m-autoBell" transform="translate(4 4)" d="M8 2.2a.9.9 0 0 1 .9.9v.5a4.2 4.2 0 0 1 3.3 4.1v2.6l1.1 1.4v.8H2.7v-.8l1.1-1.4V7.7a4.2 4.2 0 0 1 3.3-4.1v-.5a.9.9 0 0 1 .9-.9zM6.6 13.3h2.8a1.4 1.4 0 0 1-2.8 0z"/></svg></button>
           ${ATTACH_BUTTON}
           <button class="btn promptbtn" data-act="prompts" aria-label="Saved prompts" aria-haspopup="menu" aria-expanded="false"><svg class="promptGlyph" viewBox="${PROMPT_BOX}" aria-hidden="true">${PROMPT_GLYPH}</svg></button>
           <button class="btn primary" data-act="send">Send</button>
@@ -8287,10 +8292,16 @@
       const st = autoRows(m.parts.map((x) => deskIn(m.channel, x.agent)).filter(Boolean));
       const onN = st.rows.filter((r) => !r.why && r.d.autopilot?.on).length;
       const n = autoCount(onN, st.paused, st.can);
-      const text = n ? `Autopilot · ${n}` : 'Autopilot';
-      if (autoBtn.textContent !== text) autoBtn.textContent = text;
-      autoBtn.title = AUTO_EXPLAIN;
-      autoBtn.classList.toggle('paused', st.paused > 0);
+      // An icon, its colour the state (costmo, 2026-12-02, by dialog: fewer
+      // words on the bar; site-designer's drawing): the bell in its ring, a
+      // desk's Autopilot mark. The paperclip's ink when none is on, amber for
+      // some, blue for all; any paused is amber with the ring in four dashes,
+      // as a desk's ring is. The words are the button's name and its hover.
+      const level = st.paused ? 'paused' : !onN ? 'none' : onN >= st.can ? 'all' : 'some';
+      const text = !n ? 'Autopilot off' : st.paused ? `Autopilot · ${n}` : `Autopilot · ${n} on`;
+      for (const c of ['none', 'some', 'all', 'paused']) autoBtn.classList.toggle(c, c === level);
+      autoBtn.setAttribute('aria-label', text);
+      autoBtn.title = `${text}\n${AUTO_EXPLAIN}`;
       autoBtn.disabled = !st.can || m.phase !== 'live';
     }
     const nudgeBtn = wrap.querySelector('[data-act="m-nudge-all"]');
@@ -8308,9 +8319,6 @@
       count.textContent = nudgeChip.count;
       nudgeBtn.replaceChildren(names, count);
     }
-    const nudgeWho = nudgeBtn.querySelector('.m-nudge-who');
-    const namesCut = !!nudgeWho && nudgeWho.scrollWidth > nudgeWho.clientWidth + 1;
-    nudgeBtn.title = namesCut ? `${nudgeChip.text}\n${nudgeChip.title}` : nudgeChip.title;
     nudgeBtn.disabled = nudgeChip.disabled || m.phase !== 'live';
     nudgeBtn.classList.toggle('waiting', nudgeChip.waiting);
     // Hiding a desk's conversation does not stop it hearing: say so while
@@ -8325,6 +8333,15 @@
         : everyone ? `Everyone in the room hears this.${hidNote ? '' : ' Enter sends, Shift+Enter for a new line.'}`
           : `Only ${to.map(meetPersona).join(', ')} ${to.length === 1 ? 'hears' : 'hear'} what you send${hidNote ? '.' : ', until you choose again.'}`;
     wrap.querySelector('.p-hint').textContent = hidNote ? `${hint} ${hidNote}` : hint;
+    // Measured after the hint is written: the hint shares the button's row,
+    // and the row's last width is what decides whether the names are cut.
+    // Measured before it, the long "Only … hear" hint of the choice being
+    // left squeezed "Nudge all" into a cut, and its hover kept the label
+    // (QA, R2 on f735c69: the Autopilot chip in the same row since 0.17.2
+    // took the slack that had hidden it).
+    const nudgeWho = nudgeBtn.querySelector('.m-nudge-who');
+    const namesCut = !!nudgeWho && nudgeWho.scrollWidth > nudgeWho.clientWidth + 1;
+    nudgeBtn.title = namesCut ? `${nudgeChip.text}\n${nudgeChip.title}` : nudgeChip.title;
 
     // The transcript: keyed, so a turn on screen stays exactly where it is,
     // and a message's line of deliveries is redrawn in place as each lands.

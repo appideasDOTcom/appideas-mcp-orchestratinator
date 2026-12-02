@@ -42,6 +42,7 @@ const until = (p, expr, what, timeout = 12000) => p.waitFor(expr, { timeout }).c
 const head = (p) => js(p, `(() => { const t = document.querySelector('#floor-rooms .roomAuto[data-channel="alpha"]'); return t ? { text: t.childNodes[0].textContent, cls: t.getAttribute('class') } : null; })()`);
 const bell = (p, a) => js(p, `(() => { const b = document.querySelector('#floor-rooms .bell[data-agent="${a}"]'); const r = b?.querySelector('.bellAuto'); return b ? { cls: b.getAttribute('class'), ring: !!r, dashed: !!r?.getAttribute('stroke-dasharray'), tip: b.querySelector('title').textContent } : null; })()`);
 const rows = (p) => js(p, `[...document.querySelectorAll('#dlg-body .an-rows .an-row')].map((r) => ({ agent: r.dataset.id.slice(4), off: r.classList.contains('an-off'), on: r.querySelector('.an-sw')?.checked ?? null, resume: !!r.querySelector('.an-resume'), line: r.querySelector('.an-period') ? r.querySelector('.an-period').selectedOptions[0].textContent + r.querySelector('.an-rest').textContent : (r.querySelector('.an-line')?.innerText.replace(/\\s+/g, ' ').trim() ?? ''), period: r.querySelector('.an-period')?.selectedOptions[0]?.textContent ?? null }))`);
+const onBoard = async (fn, what, timeout = 12000) => { const end = Date.now() + timeout; while (!(await fn())) { if (Date.now() > end) throw new Error(`${what} — not in ${timeout / 1000} s`); await new Promise((x) => setTimeout(x, 150)); } };
 const everyone = (p) => js(p, `(() => { const e = document.querySelector('#an-sw-everyone'); return e ? (e.indeterminate ? 'mixed' : e.checked ? 'on' : 'off') : null; })()`);
 
 console.log('\na team: the header\'s control and the list');
@@ -184,22 +185,54 @@ console.log('\na meeting: the bar\'s chip and the same list');
   const KEYH = { 'content-type': 'application/json' };
   const made = await fetch(`${base}/api/floor/meeting`, { method: 'POST', headers: KEYH, body: JSON.stringify({ channel: 'alpha', agents: ['ann', 'bo'] }) }).then((x) => x.json());
   const m = await open({ base: `${base}/?meeting=${made.room.id}`, ready: `!!document.querySelector('[data-auto="meeting-list"]')` });
-  await until(m, `document.querySelector('[data-auto="meeting-list"]').textContent === 'Autopilot · 1 of 2' && !document.querySelector('[data-auto="meeting-list"]').disabled`, 'the room\'s chip counts ann', 20000);
-  ok(true, 'the room\'s bar has "Autopilot · 1 of 2" beside Nudge all (ann is on from her card)');
-  ok(await js(m, `document.querySelector('[data-auto="meeting-list"]').nextElementSibling?.dataset.act`) === 'm-nudge-all', 'it stands beside Nudge all');
+  // An icon whose colour is the state (costmo, 2026-12-02): no words on
+  // the bar; they are its name and its hover.
+  const chip = () => js(m, `(() => { const b = document.querySelector('[data-auto="meeting-list"]'); return { name: b.getAttribute('aria-label'), tip: b.title, cls: [...b.classList].filter((c) => ['none', 'some', 'all', 'paused'].includes(c)).join(), words: b.textContent.trim(), icon: !!b.querySelector('svg.m-autoGlyph'), ring: getComputedStyle(b.querySelector('.m-autoRing')).stroke, dash: getComputedStyle(b.querySelector('.m-autoRing')).strokeDasharray, bell: getComputedStyle(b.querySelector('.m-autoBell')).fill, ink: (() => { const t = document.createElement('span'); document.body.append(t); const r = {}; for (const v of ['muted', 'caution-ink', 'accent']) { t.style.color = 'var(--' + v + ')'; r[v] = getComputedStyle(t).color; } t.remove(); return r; })(), clip: getComputedStyle(document.querySelector('.attachGlyph path')).stroke }; })()`);
+  await until(m, `document.querySelector('[data-auto="meeting-list"]').getAttribute('aria-label') === 'Autopilot · 1 of 2 on' && !document.querySelector('[data-auto="meeting-list"]').disabled`, 'the room\'s Autopilot counts ann', 20000);
+  let c = await chip();
+  ok(c.icon && c.words === '' && c.cls === 'some' && /^Autopilot · 1 of 2 on\nKeeps your work moving/.test(c.tip), 'the room\'s Autopilot is an icon with no words on the bar, "some" (ann is on from her card), and its name and hover say "Autopilot · 1 of 2 on"', JSON.stringify(c));
+  ok(c.bell === c.ink['caution-ink'] && c.ring === c.ink['caution-ink'] && c.dash === 'none', 'some: the bell and its ring amber (--caution-ink), the ring whole', JSON.stringify(c));
+  const order = await js(m, `[...document.querySelectorAll('.p-actions > button')].map((b) => b.dataset.act ?? b.dataset.auto)`);
+  ok(JSON.stringify(order) === JSON.stringify(['m-nudge-all', 'meeting-list', 'attach-file', 'prompts', 'send']), 'the row: Nudge all first, Autopilot right of it, Send last', JSON.stringify(order));
   await m.click('[data-auto="meeting-list"]');
   await until(m, `!!document.querySelector('#dlg[open] .an-list')`, 'the list opened in the room');
   ok(await js(m, `document.querySelector('#dlg-body .an-everyone strong').textContent`) === 'Everyone in this meeting' && (await rows(m)).map((x) => x.agent).join() === 'ann,bo', 'the same list, for who is in the room: "Everyone in this meeting", ann and bo');
   if (SHOTS) await m.shot(`${SHOTS}/an-6-meeting-list.png`, null, { full: true, scale: 2 });
   await m.click('#an-sw-everyone');
-  await until(m, `!document.querySelector('#an-sw-everyone').checked && !document.querySelector('#an-sw-everyone').indeterminate`, 'everyone in the room off');
+  // Waited on the board, not on the box: the box is set by the press itself
+  // (QA, R1 on f735c69: a wait on the box let the next press race the redraw).
+  await onBoard(async () => !(await desk('bo')).autopilot.on && !(await desk('ann')).autopilot.on, 'everyone in the room off, on the board');
   ok(!(await desk('bo')).autopilot.on && !(await desk('ann')).autopilot.on, 'a press on the room\'s mixed Everyone (ann on, bo off) turns both off: the one-click stop');
+  await until(m, `document.querySelector('[data-auto="meeting-list"]').classList.contains('none')`, 'the room\'s Autopilot reads none');
+  c = await chip();
+  ok(c.cls === 'none' && c.name === 'Autopilot off' && c.bell === c.clip && c.ring === c.clip, 'with none on: "none", its name "Autopilot off", the bell and ring in the paperclip\'s ink', JSON.stringify(c));
+  const grey = c.bell;
   await m.click('#an-sw-everyone');
-  await until(m, `document.querySelector('#an-sw-everyone').checked && !document.querySelector('#an-sw-everyone').indeterminate`, 'everyone in the room on');
+  await onBoard(async () => (await desk('bo')).autopilot.on && (await desk('ann')).autopilot.on, 'everyone in the room on, on the board');
   ok((await desk('bo')).autopilot.on && (await desk('ann')).autopilot.on && !(await desk('cy')).autopilot.on, 'and a press on it all off turns on its two agents and nobody else on the floor');
   await m.click('#dlg-body [data-do="cancel"]');
-  await until(m, `document.querySelector('[data-auto="meeting-list"]').textContent === 'Autopilot · 2 of 2'`, 'the chip follows');
-  ok(true, 'and the chip reads "Autopilot · 2 of 2"');
+  await until(m, `document.querySelector('[data-auto="meeting-list"]').getAttribute('aria-label') === 'Autopilot · 2 of 2 on'`, 'the room\'s Autopilot follows');
+  c = await chip();
+  ok(c.cls === 'all' && c.bell !== grey && c.bell === c.ink.accent && c.ring === c.ink.accent && c.dash === 'none', 'all on: "all", the bell and its ring blue (--accent), the ring whole', JSON.stringify({ ...c, grey }));
+  // Paused: amber, the ring in four dashes, and its name says so.
+  db.prepare(`UPDATE desk_autopilot SET paused_at = datetime('now'), paused_code = 'stale', paused_count = 3 WHERE channel = 'alpha' AND agent = 'bo'`).run();
+  await until(m, `document.querySelector('[data-auto="meeting-list"]').classList.contains('paused')`, 'the room\'s Autopilot reads paused');
+  c = await chip();
+  ok(c.name === 'Autopilot · 1 paused' && c.bell === c.ink['caution-ink'] && c.ring === c.ink['caution-ink'] && c.dash !== 'none' && c.dash.split(/[ ,]+/).length === 2, 'any paused: "Autopilot · 1 paused", amber, the ring dashed', JSON.stringify(c));
+  if (SHOTS) {
+    // The four states in both themes, for site-designer's review.
+    const states = [['none', `UPDATE desk_autopilot SET on_at = NULL, paused_at = NULL, paused_code = NULL WHERE channel = 'alpha' AND agent IN ('ann', 'bo')`],
+      ['some', `UPDATE desk_autopilot SET on_at = datetime('now') WHERE channel = 'alpha' AND agent = 'ann'`],
+      ['all', `UPDATE desk_autopilot SET on_at = datetime('now') WHERE channel = 'alpha' AND agent = 'bo'`],
+      ['paused', `UPDATE desk_autopilot SET paused_at = datetime('now'), paused_code = 'stale', paused_count = 3 WHERE channel = 'alpha' AND agent = 'bo'`]];
+    for (const [st, sql] of states) {
+      db.prepare(sql).run();
+      await until(m, `document.querySelector('[data-auto="meeting-list"]').classList.contains('${st}')`, `the shot's state ${st}`);
+      for (const theme of ['light', 'dark']) { await m.scheme(theme); await new Promise((x) => setTimeout(x, 300)); await m.shot(`${SHOTS}/an-8-room-${st}-${theme}.png`, '.p-actions', { scale: 2 }); }
+    }
+  }
+  db.prepare(`UPDATE desk_autopilot SET on_at = COALESCE(on_at, datetime('now')), paused_at = NULL, paused_code = NULL, paused_count = NULL WHERE channel = 'alpha' AND agent IN ('ann', 'bo')`).run();
+  await until(m, `document.querySelector('[data-auto="meeting-list"]').classList.contains('all')`, 'back to all');
   await until(m, `document.querySelectorAll('.m-parts .m-bell.auto-on').length === 2`, 'both participants\' bells in rings').catch(() => {});
   ok(await js(m, `document.querySelectorAll('.m-parts .m-bell.auto-on').length`) === 2, 'and each participant\'s bell takes its ring as its switch changes (the row was only redrawn on a state change: seen by site-designer in a shot)');
   if (SHOTS) await m.shot(`${SHOTS}/an-7-meeting-bar.png`, null, { full: true, scale: 2 });
