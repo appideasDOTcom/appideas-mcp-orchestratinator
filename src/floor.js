@@ -469,28 +469,54 @@ export const NUDGE_QUIET_MS = Number(process.env.ORCH_NUDGE_QUIET_MS) || 120_000
  *                         agents are. (The desktop's floor tab counts them
  *                         too, his ruling for a tab; a different surface.)
  *   meetings[].nudges     which of its present agents are due
+ *   Autopilot changes none of this (0.17.3, costmo: "The autopilot status
+ *   should also not change the 'Needs you' status. If an agent is
+ *   nudgeable, the operator should have a path to nudge ahead of
+ *   'schedule'"; and "When autopilot is on, I want for the nudge all button
+ *   to still function so that the operator can nudge without waiting").
+ *   0.17.2 left an agent on Autopilot out of every "needs a nudge"; it is
+ *   due like any other now. The quiet time after a nudge counts only the
+ *   operator's own: one Autopilot just sent keeps neither the mark nor a
+ *   press off it (`auto`, the keys whose last nudge was Autopilot's).
+ *   desk.nudge.in_all     a press on Nudge all sends to it; the same as
+ *                         `due` since 0.17.3, said apart so a reader of the
+ *                         press need not know that
+ *   channel.nudge_all     how many a floor's Nudge all sends to (in no meeting)
+ *   meetings[].nudge_all  which of its present agents a meeting's Nudge all
+ *                         sends to; /api/floor/nudge with {channel} or {id}
+ *                         resolves against these two, so a phone that
+ *                         already presses Nudge all gets the change with no
+ *                         update of its own.
  * Run after `mine` and `meeting` are set. Additive: `ok`, `code`, `reason`,
  * `host` and `opens` are as they were. `nudged`: deskKey -> ms, the board's
  * memory of the bell's word going out (live.nudged).
  */
-export function markNudges(out, nudged = null, nowMs = Date.now()) {
+export function markNudges(out, nudged = null, nowMs = Date.now(), auto = null) {
   const due = new Set();
+  const all = new Set();
   for (const c of out.channels ?? []) {
     for (const d of c.desks ?? []) {
       const k = deskKey(c.channel, d.agent);
       const waiting = (d.board?.unread ?? 0) + (d.board?.assigned_open ?? 0);
       const at = nudged?.get(k) ?? null;
       const quiet = waiting > 0 && at != null && nowMs - at < NUDGE_QUIET_MS;
-      if (at != null && !quiet) nudged.delete(k);
-      // An agent whose auto-nudge is on is the board's to nudge, so it
-      // needs nobody (board.autopilot); paused, it is due as before.
-      const isDue = waiting > 0 && !quiet && !!d.nudge?.ok && d.mine !== false && !d.hidden && !c.archived && !autopilotActive(d);
-      d.nudge = { ...(d.nudge ?? { ok: false }), waiting, due: isDue, nudged_at: quiet ? new Date(at).toISOString() : null };
+      if (at != null && !quiet) { nudged.delete(k); auto?.delete(k); }
+      // Autopilot on or off, the same (0.17.3): an Autopilot nudge's own
+      // quiet time does not hide the agent from its operator.
+      const can = waiting > 0 && !!d.nudge?.ok && d.mine !== false && !d.hidden && !c.archived;
+      const isDue = can && (!quiet || !!auto?.has(k));
+      const inAll = isDue;
+      d.nudge = { ...(d.nudge ?? { ok: false }), waiting, due: isDue, in_all: inAll, nudged_at: quiet ? new Date(at).toISOString() : null };
       if (isDue) due.add(k);
+      if (inAll) all.add(k);
     }
     c.nudges = (c.desks ?? []).filter((d) => d.nudge.due && d.meeting == null).length;
+    c.nudge_all = (c.desks ?? []).filter((d) => d.nudge.in_all && d.meeting == null).length;
   }
-  for (const m of out.meetings ?? []) m.nudges = (m.agents ?? []).filter((a) => due.has(deskKey(m.channel, a)));
+  for (const m of out.meetings ?? []) {
+    m.nudges = (m.agents ?? []).filter((a) => due.has(deskKey(m.channel, a)));
+    m.nudge_all = (m.agents ?? []).filter((a) => all.has(deskKey(m.channel, a)));
+  }
   return out;
 }
 
@@ -571,7 +597,7 @@ export function markNeeds(out, mail = null) {
   }
   for (const { c, d } of desks.values()) {
     const n = d.nudge;
-    if (!n || !(n.due || (n.nudged_at && n.waiting > 0)) || d.mine === false || d.hidden || c.archived || autopilotActive(d)) continue;
+    if (!n || !(n.due || (n.nudged_at && n.waiting > 0)) || d.mine === false || d.hidden || c.archived) continue;
     const w = mail?.get(deskKey(c.channel, d.agent)) ?? {};
     const m = w.message ?? null;
     const t = w.task ?? null;
@@ -602,10 +628,25 @@ export function needsNamed(f, keys) {
 }
 
 /** deskKey -> the oldest unread message and the oldest unclaimed task, for markNeeds. */
-export function oldestWaiting(store) {
+export function oldestWaiting(store, out = null) {
   const mail = new Map();
   const at = (k) => { if (!mail.has(k)) mail.set(k, { message: null, task: null }); return mail.get(k); };
-  for (const m of store.oldestUnread?.() ?? []) at(deskKey(m.channel, m.agent)).message = { id: m.id, from: m.from ?? null, text: mailText(m.body), at: iso(m.created_at) };
+  // With the floor in hand, the oldest unread of each desk is already known
+  // by id (board.unread_min_id, from the unread count's own scan), and only
+  // those messages are read. Without it, the scan of every agent's unread it
+  // replaced, which ran on every GET /api/floor (QA's review of #73: +14 ms
+  // at today's sizes, 951 -> 1644 ms on a 300,000-message board).
+  if (out) {
+    // One message can be the oldest unread of many agents (a broadcast).
+    const who = new Map();
+    for (const c of out.channels ?? []) for (const d of c.desks ?? []) {
+      const id = d.board?.unread > 0 ? d.board.unread_min_id : null;
+      if (id != null) who.set(id, [...(who.get(id) ?? []), deskKey(c.channel, d.agent)]);
+    }
+    for (const m of store.messagesByIds?.([...who.keys()]) ?? []) {
+      for (const k of who.get(m.id) ?? []) at(k).message = { id: m.id, from: m.from ?? null, text: mailText(m.body), at: iso(m.created_at) };
+    }
+  } else for (const m of store.oldestUnread?.() ?? []) at(deskKey(m.channel, m.agent)).message = { id: m.id, from: m.from ?? null, text: mailText(m.body), at: iso(m.created_at) };
   for (const t of store.oldestAssigned?.() ?? []) at(deskKey(t.channel, t.agent)).task = { id: t.id, from: t.from ?? null, title: t.title, at: iso(t.created_at), newest: t.newest };
   return mail;
 }
@@ -740,7 +781,9 @@ export function autopilotDue(d, row, { archived = false, nudgedMs = 0, busySent 
 export function markAutopilot(out) {
   const state = new Map();
   for (const c of out.channels ?? []) {
-    const own = (c.desks ?? []).filter((d) => d.mine !== false && d.hosted);
+    // Not a hidden desk: the board turns its Autopilot off at the next look,
+    // so counting it read "4 of 5" with every drawn agent on (QA, #75 F5).
+    const own = (c.desks ?? []).filter((d) => d.mine !== false && d.hosted && !d.hidden);
     c.autopilot = { on: own.filter((d) => d.autopilot?.on).length, paused: own.filter((d) => d.autopilot?.paused).length, of: own.length };
     for (const d of own) state.set(deskKey(c.channel, d.agent), d.autopilot);
   }
@@ -753,7 +796,7 @@ export function markAutopilot(out) {
 }
 /* ---------- /auto-nudge: what the board decides ---------- */
 
-export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot'];
+export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines'];
 
 /**
  * The models a desk can be put on, as the page's select offers them
@@ -2608,6 +2651,9 @@ export function createLive() {
    */
   const sentAfter = new Map(); // deskKey -> id of the last user turn when the send was accepted
   const nudged = new Map();    // deskKey -> ms the bell's word was last sent to it (markNudges)
+  // deskKeys whose last nudge in `nudged` was Autopilot's, not an operator's:
+  // a press on Nudge all is not kept off them by the quiet time (markNudges' `auto`).
+  const nudgedAuto = new Set();
   const watchers = new Map();  // deskKey -> Set<fn>
   const waiters = new Map();   // host_id -> wake fn for a held work request
   const rescanAsked = new Map(); // host_id -> ms when it was last asked to look at its roots
@@ -2697,6 +2743,7 @@ export function createLive() {
     delivery,
     sentAfter,
     nudged,
+    nudgedAuto,
     rescanAsked,
     subscribe(key, fn) {
       if (!watchers.has(key)) watchers.set(key, new Set());
@@ -3664,11 +3711,68 @@ export function attributedText({ fromOp, fromName, deskOp, deskOpName, ownerName
  * sender and its pending-message match still compares what was typed.
  */
 const FROM_LINE = /^From ([^\n]{1,80}):\n\n([\s\S]*)$/;
+/**
+ * A system line, read once for every reader (board.mobile v11, "system
+ * lines"; costmo, 2026-12-02: a task-notification reached the phone
+ * unformatted, "we should be forward-thinking and see if we can catch and
+ * handle similar things instead of targeting this one thing"). Every
+ * `context` turn is Claude Code or the board talking, never a person: a
+ * background task's report (`<task-notification>`), a slash command's
+ * record, a meeting-room notice, the host's own lines, a compaction. The
+ * page draws them from the raw text (turnNode, noteNode in src/ui/floor.js);
+ * a phone cannot be told to upgrade when Claude Code invents the next tag,
+ * so the board parses, by one rule for any tag, and the phone draws:
+ *   label    the tag in words ("task" for task-notification, else the tag
+ *            with - and _ as spaces), or null
+ *   status   a <status> child's text, or null
+ *   summary  a <summary> child's text, or null
+ *   body     every other child that is not metadata, as written, joined
+ *            by blank lines (markdown, as an agent's message is: a child
+ *            may hold `Array<string>`, so nothing inside one is untagged);
+ *            for a block with no children, its words with the tags out
+ *   note     a <note> child: an aside, one line
+ *   file     an <output-file> child: a path
+ *   usage    a <usage> child as words: "tool uses 50 · duration ms 1200"
+ *   line     one line for a list or a collapsed row, never a tag in it:
+ *            summary, else the body's first line, else the label
+ * Nothing in the text is dropped: a child this rule does not know is body.
+ * Pure, and the same parse as the page's noteFields.
+ */
+const SYSTEM_META = new Set(['task-id', 'tool-use-id', 'output-file', 'status', 'summary', 'note', 'usage']);
+const SYSTEM_CUT = 300;
+const tagFields = (text) => {
+  const inner = String(text ?? '').replace(/^\s*<[A-Za-z][\w-]*>/, '').replace(/<\/[A-Za-z][\w-]*>\s*$/, '');
+  const out = [];
+  const re = /<([A-Za-z][\w-]*)>([\s\S]*?)<\/\1>/g;
+  let m;
+  while ((m = re.exec(inner))) out.push([m[1], m[2].trim()]);
+  return out;
+};
+const untag = (s) => String(s ?? '').replace(/<\/?[A-Za-z][\w-]*>/g, ' ').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
+export function systemOf(t) {
+  if (t?.role !== 'context') return null;
+  const tag = typeof t.tool_name === 'string' && t.tool_name ? t.tool_name : null;
+  const label = tag === 'task-notification' ? 'task' : tag ? tag.replace(/[-_]+/g, ' ') : null;
+  const text = String(t.text ?? '');
+  const f = /^\s*<[A-Za-z][\w-]*>[\s\S]*<\/[A-Za-z][\w-]*>\s*$/.test(text) ? tagFields(text) : [];
+  const get = (k) => f.find(([n]) => n === k)?.[1] || null;
+  const body = f.length
+    ? (f.filter(([n]) => !SYSTEM_META.has(n)).map(([, v]) => v).filter(Boolean).join('\n\n') || null)
+    : (untag(text) || null);
+  const usage = get('usage') ? tagFields(`<u>${get('usage')}</u>`).map(([n, v]) => `${n.replace(/_/g, ' ')} ${v}`).join(' · ') || untag(get('usage')) : null;
+  const summary = get('summary');
+  const first = (summary ?? body ?? '').split('\n').find((x) => x.trim()) ?? '';
+  const line = (first.length > SYSTEM_CUT ? `${first.slice(0, SYSTEM_CUT - 1)}…` : first) || label || '';
+  return { label, status: get('status') ? untag(get('status')) : null, summary, body, note: get('note') ? untag(get('note')) : null, file: get('output-file'), usage, line };
+}
+
 export function fromOf(t) {
   // An error about one request, not the desk (PASSING_ERRORS): marked, so
   // a reader says it on the message or as a notice, never as the agent's
   // state.
   if (t?.role === 'error' && PASSING_ERRORS.has(t.code)) return { ...t, passing: true };
+  // A system line carries its parts (systemOf). `text` stays as it was.
+  if (t?.role === 'context') return { ...t, system: systemOf(t) };
   if (!t || t.role !== 'user' || typeof t.text !== 'string') return t;
   const m = FROM_LINE.exec(t.text);
   if (m) { const f = attachedOf(m[2]); return { ...t, from: m[1], text: m[2], ...(f ?? {}) }; }
@@ -4615,6 +4719,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         // (desktop-dev's finding E on sim1: last_at null two minutes after).
         if (auto) {
           live.nudged.set(deskKey(first.desk.channel, first.desk.agent), now);
+          live.nudgedAuto.add(deskKey(first.desk.channel, first.desk.agent));
           store.autopilotSent(first.desk.channel, first.desk.agent, `${first.w.unreadMax ?? 0}|${first.w.tasks.length}`, now);
         }
         store.enqueueHostWork(hostId, first.desk.channel, first.desk.agent, 'chat', { text: auto ? autoText({ unread: first.w.unread, tasks: first.w.tasks.length }) : wakeText(first.w), woken: { unread: first.w.unread, tasks: first.w.tasks.length } });
@@ -4651,8 +4756,32 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   };
   /** An operator did something on this floor: both "without you" guards start again. */
   const noteOperator = (channel) => { opSeen.board = Date.now(); if (channel) store.autopilotAttended(channel); };
+  /**
+   * Every deliberate act from a page or a phone counts (QA, #75 F6): it was
+   * a chat send and the Autopilot route alone, so an operator who spent the
+   * day answering prompts and marking mail read was "away for 8 hours". A
+   * POST to /api/floor or /api/admin is a person's (hosts post to
+   * /api/host, agents to /mcp, hooks to /api/ingest), except what a room
+   * window sends on its own clock or as it closes. Mounted by web.js ahead
+   * of the admin router, so Mark read on the board view counts too. The
+   * clock stays in memory: a board restarts when its app is launched, which
+   * is the operator there, and a stored clock would pause every agent at
+   * the first look after a morning's launch.
+   */
+  // Counted when the board has answered it, and only when it took it: a
+  // request it refused (no key, a guest's scope) is nobody's act.
+  router.operatorSeen = (req, res, next) => {
+    if (req.method === 'POST' && /^\/api\/(floor|admin)\//.test(req.path) && !/^\/api\/floor\/meeting\/(touch|hold|end|open)$/.test(req.path)) {
+      res.on('finish', () => { if (res.statusCode < 400) noteOperator(str(req.body?.channel)); });
+    }
+    next();
+  };
   const askAutopilot = () => {
-    const rows = store.listAutopilot().filter((r) => r.on_at && !r.paused_at);
+    // The agent nudged longest ago goes first, so one host's slot (one
+    // auto-nudge a host every WAKE_SPACING_MS) is shared: in table order the
+    // first agent took every slot while another, also due, waited 24 s (QA,
+    // #75 F2, measured on real time).
+    const rows = store.listAutopilot().filter((r) => r.on_at && !r.paused_at).sort((a, b) => (a.last_ms ?? 0) - (b.last_ms ?? 0));
     if (!rows.length) return [];
     const now = Date.now();
     const woke = [];
@@ -4661,7 +4790,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         for (const r of rows) pauseAutopilot(r.channel, r.agent, 'away', Math.round(AUTOPILOT_AWAY_MS / 3600_000));
         return [];
       }
-      const f = markNudges(buildFloor(store, live, sessions), live.nudged, now);
+      const f = markNudges(buildFloor(store, live, sessions), live.nudged, now, live.nudgedAuto);
       const at = new Map();
       for (const c of f.channels) for (const d of c.desks) at.set(deskKey(c.channel, d.agent), { c, d });
       for (const r of rows) {
@@ -4682,6 +4811,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
           store.autopilotSent(r.channel, r.agent, v.sig, now);
           if (v.busy) { autoBusy.add(k); autoBusyLast.add(k); } else autoBusyLast.delete(k);
           live.nudged.set(k, now);
+          live.nudgedAuto.add(k);
           lastAuto.set(hostId, now);
           woke.push(hostId);
         }
@@ -5139,7 +5269,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       const t = out.channels.filter((c) => !c.archived);
       out.totals = { channels: t.length, desks: t.reduce((n, c) => n + c.desks.length, 0), live: t.reduce((n, c) => n + c.live, 0), awaiting: out.queue.length, hosted: t.reduce((n, c) => n + c.desks.filter((d) => d.hosted?.live).length, 0), archived: out.channels.length - t.length };
     }
-    return markAutopilot(markNeeds(markNudges(out, live.nudged), oldestWaiting(store)));
+    return markAutopilot(markNeeds(markNudges(out, live.nudged, Date.now(), live.nudgedAuto), oldestWaiting(store, out)));
   }
 
   /**
@@ -5178,7 +5308,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       const room = roomOr404(req, res);
       if (!room) return;
       if (room.ended_at) return res.status(409).json({ error: 'This meeting has ended.', code: 'meeting_ended' });
-      const due = f.meetings.find((m) => m.id === room.id)?.nudges ?? [];
+      // Who a press sends to (`nudge_all`): the due, and those on Autopilot (0.17.3).
+      const due = f.meetings.find((m) => m.id === room.id)?.nudge_all ?? [];
       if (!due.length) return res.json({ ok: true, none: true, nudged: [], results: [] });
       const order = [...due].sort((a, b) => running(room.channel)(a) - running(room.channel)(b));
       const results = order.map((a) => one(room.channel, a));
@@ -5210,8 +5341,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     }
     const floor = f.channels.find((c) => c.channel === channel);
     if (!floor) return res.status(404).json({ error: `There is no floor named ${channel}.`, code: 'no_floor' });
-    // Agents in a meeting are their meeting's to nudge (markNudges).
-    const due = floor.desks.filter((d) => d.nudge?.due && d.meeting == null).map((d) => d.agent);
+    // Agents in a meeting are their meeting's to nudge (markNudges); one on
+    // Autopilot is still a press's (`in_all`, 0.17.3).
+    const due = floor.desks.filter((d) => d.nudge?.in_all && d.meeting == null).map((d) => d.agent);
     if (!due.length) return res.json({ ok: true, none: true, nudged: [], results: [] });
     const results = [...due].sort((a, b) => running(channel)(a) - running(channel)(b)).map((a) => one(channel, a));
     res.json({ ok: results.some((r) => r.ok), nudged: results.filter((r) => r.ok).map((r) => r.agent), results });
@@ -5257,7 +5389,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const all = b.id != null ? names : floor.desks.map((d) => d.agent);
     const one = b.id == null ? str(b.agent) : null;
     const picked = Array.isArray(b.agents) ? [...new Set(b.agents.map((a) => str(a)).filter(Boolean))].slice(0, 500) : null;
-    if (one) { names = [one]; single = true; } else if (picked) names = picked; else names = all.filter((a) => { const d = floor.desks.find((x) => x.agent === a); return d && d.mine !== false && d.hosted; });
+    // Everyone is this viewer's drawn, hosted agents: a hidden desk is left
+    // out, since the board turns a hidden desk's Autopilot off at its next
+    // look, and switching it on wrote an on and an off to the activity feed
+    // at every press (QA, #75 F5).
+    if (one) { names = [one]; single = true; } else if (picked) names = picked; else names = all.filter((a) => { const d = floor.desks.find((x) => x.agent === a); return d && d.mine !== false && d.hosted && !d.hidden; });
     const actor = actorOf(req);
     const results = names.map((agent) => {
       const d = floor.desks.find((x) => x.agent === agent);
@@ -5331,6 +5467,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         const after = store.unreadCounts().find((r) => r.channel === n.channel && r.agent === n.agent)?.unread ?? 0;
         store.logAdmin(n.channel, 'advance', { actor, target: n.agent, detail: `marked ${before - after} message(s) read up to id ${n.up_to}` });
         live.nudged.delete(deskKey(n.channel, n.agent));
+        live.nudgedAuto.delete(deskKey(n.channel, n.agent));
         read.push({ key: n.key, type: 'nudge', channel: n.channel, agent: n.agent, cleared: before - after, unread: after, tasks: n.tasks });
       } else if (n.type === 'error') {
         store.clearDeskError(n.channel, n.agent);
@@ -5579,7 +5716,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     live.wake(h.host_id);
     // The bell's word, from any door (the page's bell, a room's Nudge, the
     // nudge route): the agent is not due again for a while (markNudges).
-    if (text === NUDGE_WORD) live.nudged.set(deskKey(channel, agent), Date.now());
+    if (text === NUDGE_WORD) { live.nudged.set(deskKey(channel, agent), Date.now()); live.nudgedAuto.delete(deskKey(channel, agent)); }
     // Somebody did something on this floor (auto-nudge's "without you"
     // guards). And a deliberate nudge of a paused agent by its own operator
     // resumes its auto-nudge: one action (site-designer's brief, §8.1).
@@ -5588,7 +5725,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       store.setAutopilot(channel, agent, { on: true, by: actorOf(req) });
       store.logAdmin(channel, 'autopilot.resume', { actor: actorOf(req), target: agent, detail: 'resumed by a nudge' });
     }
-    return { status: 200, body: { ok: true, host: h.host_name ?? h.host_id, ...(files.length ? { files: files.length } : {}) } };
+    // `held: 'asking'`: taken, and waiting behind what the desk's own Claude
+    // Code is asking; it goes in once that is answered (F17; issue #74 for a
+    // room, whose send result carries it per desk for a phone). The host
+    // says the same a moment later as a `delivery` with `held`.
+    return { status: 200, body: { ok: true, host: h.host_name ?? h.host_id, ...(pending?.host_ask ? { held: 'asking' } : {}), ...(files.length ? { files: files.length } : {}) } };
   }
 
   /**
@@ -6871,7 +7012,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       if (starting(agent) && files.length) return { agent, ok: false, code: 'second_starting', error: `${agent} is still starting, so the files were not sent to it. Send them again once it is in the meeting.` };
       if (starting(agent)) { waits.push(agent); return { agent, ok: true, held: 'starting' }; }
       const r = chatTo(req, room.channel, agent, text, files, cmd);
-      return r.status === 200 ? { agent, ok: true } : { agent, ok: false, code: r.body?.code ?? null, error: r.body?.error ?? 'not sent' };
+      // `held: 'asking'` beside `held: 'starting'` (issue #74): taken, and it
+      // reaches the desk once its own Claude Code's question is answered;
+      // its turn then folds under this send as any copy does.
+      return r.status === 200 ? { agent, ok: true, ...(r.body?.held ? { held: r.body.held } : {}) } : { agent, ok: false, code: r.body?.code ?? null, error: r.body?.error ?? 'not sent' };
     });
     const sid = store.addMeetingSend(room.id, text, order, results, req.relay?.name ?? null);
     for (const agent of waits) store.holdMeetingSend(sid, room.id, room.channel, agent, text, req.relay ? { role: req.relay.role, op: req.relay.op ?? null, name: req.relay.name ?? null } : null);

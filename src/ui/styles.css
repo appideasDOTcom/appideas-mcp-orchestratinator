@@ -1160,6 +1160,9 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
    hover, which already reads as editable. */
 .p-persona::after { content: " \270e"; font-size: 11px; color: var(--muted); visibility: hidden; }
 .p-persona:hover::after, .p-persona:focus-visible::after { visibility: visible; }
+/* Another operator's agent (0.17.3): its name, not a way to edit it. */
+.p-persona:disabled { cursor: default; color: var(--text); border-color: transparent; }
+.p-persona:disabled::after { visibility: hidden; }
 .p-meta { padding: 6px 10px; font-size: 11px; border-bottom: 1px solid var(--border); }
 /* The thing waiting on you, directly above the box you would type in.
    Amber-bordered on the panel's own ground rather than filled red: it sits in

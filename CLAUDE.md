@@ -1022,11 +1022,18 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   an operator on the board; paused and not off, site-designer's, so "Resume
   n paused" brings a team back). On again resumes, and so does any
   deliberate nudge by the agent's own operator (`chatTo`).
-- **An agent the board is nudging needs nobody**: `desk.nudge.due` is false,
-  it has no `needs[]` row, and the page's `deskNudgeable` (the app's bell,
-  tabs and Dock through `orchAttention`) and a meeting's Nudge all leave it
-  out. Paused, it is due again and its row carries `autopilot_paused`. So
-  the desktop app needed no code for this.
+- **Autopilot changes nobody's Needs you** (costmo, 2026-12-02, 0.17.3,
+  reversing 0.17.2's "an agent the board is nudging needs nobody": "The
+  autopilot status should also not change the 'Needs you' status. If an
+  agent is nudgeable, the operator should have a path to nudge ahead of
+  'schedule'"; his phone's Needs you was blank with every agent on
+  Autopilot). An agent on it with something waiting is `due`, has its
+  `needs[]` row, and counts in the page's `deskNudgeable` (the app's bell,
+  tabs and Dock through `orchAttention`) and every Nudge all. The quiet time
+  after a nudge follows only the operator's own (`live.nudgedAuto` holds
+  the keys whose last nudge was Autopilot's). A paused one's row carries
+  `autopilot_paused`. The desktop app needed no code either way. Do not
+  bring back the exclusion.
 - **What the nudge says was measured on a real Claude Code, and the first
   words failed** (desktop-dev, sim1, 3 of 3): told only "poll your messages
   and list your open tasks", each agent read its mail and then asked the
@@ -1112,6 +1119,70 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   2 runs (so `autopilot-probe.sh` reproduces it): `/api/floor` read the
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
+
+## The 0.17.3 round (2026-12-02)
+
+costmo's maintenance list, in a meeting room with desktop-dev, service-dev,
+site-designer and mobile-dev (QA out of the room; a QA round follows). The
+mobile app stays held for internal use. Everything for him went through
+coordinator, decisions by dialog. Autopilot ran on every agent of the room
+at one minute: the first real use.
+
+- **A room message reaches a desk whose own Claude Code is asking** (issue
+  #74). The room planned a typed message with `nudgePlan`, the bell's
+  check, and refused `asking` while the chat route it posts to holds the
+  message (F17). `messagePlan` in `src/ui/floor.js` lifts `asking` for a
+  host's ask only; a nudge still waits, and a hook's prompt, offline and
+  signed out stay refused. The chat route and `/meeting/send`'s per-desk
+  result answer `held: 'asking'` beside `held: 'starting'`.
+- **Autopilot does not change Needs you, and Nudge all reaches it**
+  ("Auto-nudge", above). `in_all`, `channel.nudge_all` and
+  `meetings[].nudge_all` are said beside `due` (capability `nudge_all`), and
+  equal it.
+- **One mid-turn nudge a working spell stays** (his answer by dialog, after
+  asking whether it was built: mobile-dev got it at 22:39:35, two minutes
+  into a turn of 16+ minutes, and seven messages waited after it). "If the
+  agent has been blocked that long, then the system is working as
+  designed." Read the desk's turns and `desk_autopilot` row before
+  answering that question again.
+- **Another operator's agent: its face, seat and drawing are its
+  operator's** (his item 8: "disallow remote users from editing an owner's
+  avatar (and the other way)", and the rest of that card).
+  `POST /api/floor/profile` and `POST /api/admin/desk/hide` joined
+  `OWN_ROUTES` (`desk_not_yours`, at the keyboard too); show is left open so
+  a desk hidden before stays recoverable. The card leaves out Edit avatar,
+  Move, Hide desk and Leave room for `mine === false` (site-designer: a
+  menu of dead rows reads as broken), keeps Open conversation, and the
+  panel's name is not a button there (`personaEditable`). Autopilot was
+  already refused per agent. Rows: test:service, check-guest.mjs (both
+  directions).
+- **System lines** (his item 4: a task-notification reached the phone raw,
+  "catch and handle similar things"). The board files them right
+  (`context`, `tool_name` the tag; 334 real ones on his board); the phone
+  drew `text`. `systemOf` in `src/floor.js` parses any tag once, by the
+  page's noteFields rule, into `system` on every context turn (capability
+  `system_lines`, board.mobile v12), so the next tag Claude Code invents
+  needs no phone update.
+- **Big-board speed** (deferred from #72/#73, his pick). `before=` paging
+  was `(@before IS NULL OR id < @before)`, which kept SQLite off the
+  index's range (15.65 ms to 0.08 ms on a synthetic 300k-turn desk); the
+  wrapper passes the largest id now. A Needs you row's oldest message is
+  read by id (`unread_min_id` from the unread count's own scan) instead of
+  a second scan per poll (worst case measured: 188 ms to 0.2 ms, same
+  answers). A broadcast is the oldest unread of many agents: the first cut
+  kept one, which the benchmark caught.
+- **QA's #75 F2 to F6**: Autopilot's per-host slot goes to the agent nudged
+  longest ago, with a row at a real 2 s spacing; archive turning it off has
+  a live row; `unseat` writes `autopilot.off`; a team's Everyone and count
+  leave hidden desks out; every accepted POST to `/api/floor` or
+  `/api/admin` counts as the operator for the away pause (`operatorSeen`,
+  mounted by web.js ahead of the admin router; the clock stays in memory
+  on purpose).
+- Left for later by his pick: the test-only gaps, a crash loop's error
+  state, StopFailure on a real API error, the 8 h away pause on a real
+  board, the guest-view shots. The service took the pairing-code replay fix
+  (service.tunnel v23).
+- Mutants: `mutants-0-17-3.suite.json` (mutate-in-a-copy).
 
 ## The 0.17.0 release (2026-11-30), and how a release round can take two hours
 

@@ -599,6 +599,7 @@
     // begin "In a meeting" under four dimmed buttons said the same thing
     // twice. hideRefusal is still what a bulk Hide is refused with.
     const meetWhy = cardRefusal(!!meetBoxOf(channel, d.agent), !!d.hidden);
+    const theirs = d.mine === false;
     const hideWhy = null;
     const moveWhy = meetWhy ? null : moveBlockedWords(d);
     const leaveWhy = meetWhy ? null : leaveBlockedWords(d);
@@ -651,8 +652,13 @@
     return `<div class="dp-head">` +
       `<strong>${esc(plateName(d))}</strong>` +
       `<span class="dp-dim mono">${esc(channel)}/${esc(d.agent)}</span>` +
-      `<button type="button" class="dp-open" data-act="rename"` +
-      ` data-channel="${esc(channel)}" data-agent="${esc(d.agent)}">Edit avatar</button>` +
+      // Another operator's agent (0.17.3): its face, where it sits and
+      // whether it is drawn are its own operator's, and the board refuses
+      // them (desk_not_yours). Left out of the card rather than dimmed
+      // (site-designer: a menu of dead rows reads as broken). Open
+      // conversation stays: reading is everyone's in the building.
+      (theirs ? '' : `<button type="button" class="dp-open" data-act="rename"` +
+      ` data-channel="${esc(channel)}" data-agent="${esc(d.agent)}">Edit avatar</button>`) +
       `</div>${bits.join('')}` +
       // Auto-nudge, where this agent keeps its options (brief §5). A switch,
       // its state line under it with the interval's menu, Resume when paused.
@@ -671,31 +677,31 @@
       // agent's side — this desk's folder and host, only the floor to pick.
       // Disabled, with the reason under it, while no live host runs the
       // desk; see moveBlockedWords.
-      `<button type="button" class="dp-open dp-hide dp-move" data-act="move-desk"` +
+      (theirs ? '' : `<button type="button" class="dp-open dp-hide dp-move" data-act="move-desk"` +
       ` data-channel="${esc(channel)}" data-agent="${esc(d.agent)}"` +
       (moveWhy || meetWhy ? ' disabled' : '') +
       ` title="${esc(meetWhy ?? moveWhy ?? 'Seat this agent on another floor: its folder is rebound there. A window the floor holds closes and a new conversation opens on the new floor; with no window open, it opens on its last conversation.')}">Move to another floor</button>` +
-      (moveWhy ? `<p class="dp-move-why">${esc(moveWhy)}</p>` : '') +
+      (moveWhy ? `<p class="dp-move-why">${esc(moveWhy)}</p>` : '')) +
       // Put this desk away (#20, Decided 2): under "Open conversation", for
       // any desk this card is open on. It becomes a pill under the storey,
       // and stays one until that pill is clicked, whatever the agent does.
       // Not while the desk is in a meeting: it stands in its box then
       // (hideRefusal), and the reason is under the button, as Move's is.
-      `<button type="button" class="dp-open dp-hide" data-act="hide-desk"` +
+      (theirs ? '' : `<button type="button" class="dp-open dp-hide" data-act="hide-desk"` +
       ` data-channel="${esc(channel)}" data-agent="${esc(d.agent)}"` +
       (hideWhy || meetWhy ? ' disabled' : '') +
       ` title="${esc(meetWhy ?? hideWhy ?? 'Put this desk away: a pill under the storey, shared with everyone looking at this board; the agent keeps working and still counts. Click the pill to bring it back.')}">Hide desk</button>` +
-      (hideWhy ? `<p class="dp-move-why dp-hide-why">${esc(hideWhy)}</p>` : '') +
+      (hideWhy ? `<p class="dp-move-why dp-hide-why">${esc(hideWhy)}</p>` : '')) +
       // Leave room (costmo, 2026-11-16): under Hide desk, the desk and its
       // agent off this floor. It opens the panel's own Leave desk dialog,
       // which says what goes and what stays and asks first (his pick over
       // acting at once). Take a desk brings the agent back, and its
       // conversations stay in the folder, where History reads them.
-      `<button type="button" class="dp-open dp-hide dp-leave" data-act="leave-room"` +
+      (theirs ? '' : `<button type="button" class="dp-open dp-hide dp-leave" data-act="leave-room"` +
       ` data-channel="${esc(channel)}" data-agent="${esc(d.agent)}"` +
       (leaveWhy || meetWhy ? ' disabled' : '') +
       ` title="${esc(meetWhy ?? leaveWhy ?? 'Take this desk off the floor: its window closes and its binding is removed. Its conversations stay in its folder, and Take a desk brings the agent back.')}">Leave room</button>` +
-      (leaveWhy ? `<p class="dp-move-why dp-leave-why">${esc(leaveWhy)}</p>` : '') +
+      (leaveWhy ? `<p class="dp-move-why dp-leave-why">${esc(leaveWhy)}</p>` : '')) +
       (meetWhy ? `<p class="dp-move-why dp-meet-why">${esc(meetWhy)}</p>` : '') + '</div>';
   }
 
@@ -3292,6 +3298,25 @@
   }
 
   /**
+   * Who a typed room message goes to (issue #74): nudgePlan's order and
+   * refusals, except that a desk whose own Claude Code is asking (the host's
+   * ask, `permission.host_ask`) is sent the message. The host holds it behind
+   * the prompt and Claude Code takes it once the prompt is answered (F17;
+   * chatTo in src/floor.js takes it), and the room draws the host's "held"
+   * on that desk's line, as single-desk chat does. The room used to refuse
+   * it with the nudge verdict's `asking` words, while the chat route it
+   * would have posted to accepted it, so the operator sent the same message
+   * twice. A nudge still waits for the answer (the board's own word, not
+   * his), so the bell, Nudge and bulk Nudge keep nudgePlan. A prompt a hook
+   * raised has nothing to hold the message and stays refused, as do the
+   * verdict's other refusals (offline, signed out, not hosted).
+   */
+  function messagePlan(desks) {
+    const holds = (d) => !d.nudge?.ok && d.nudge?.code === 'asking' && !!d.permission?.host_ask;
+    return nudgePlan(desks.map((d) => (holds(d) ? { ...d, nudge: { ok: true, host: d.hosted?.host_id ?? null, opens: false } } : d)));
+  }
+
+  /**
    * The Nudge control: how many it types into, and how many of those open a
    * window first. Said on the control before it is pressed, because a nudge
    * never opens a window by surprise (nudgeable(), src/floor.js). The bell
@@ -4184,6 +4209,19 @@
     }
   }
 
+  /**
+   * The panel's name is the way to Edit avatar, for the desk's own operator
+   * only (0.17.3, the board refuses the rest: desk_not_yours). On another
+   * operator's desk it is the name and nothing to press.
+   */
+  function personaEditable(wrap, d) {
+    const b = wrap.querySelector('.p-persona');
+    if (!b) return;
+    const theirs = d?.mine === false;
+    b.disabled = theirs;
+    b.title = theirs ? `${d.hosted?.operator?.name ?? floor.owner ?? 'Its operator'}’s agent: only they change its name and avatar` : 'Rename — everyone sees the same name';
+  }
+
   /** Whether the desk's own controls are the viewer's (board.relay v4, desk ownership). */
   function deskMine(d) {
     const v = floor.viewer ?? { remote: false };
@@ -4732,6 +4770,7 @@
       }
       wrap.classList.remove('hidden');
       wrap.querySelector('.p-persona').textContent = d.persona;
+      personaEditable(wrap, d);
       wrap.querySelector('.p-meta').textContent = panelMeta(d);
       // A kept meeting is either held (the app quit with its room open) or
       // open in a window this browser does not have: the other side's, on a
@@ -4806,6 +4845,7 @@
     // with none is still worth typing into. See nudgeable() on the server.
     const canChat = !!h?.live && !held && !ui.boardDown;
     wrap.querySelector('.p-persona').textContent = d.persona;
+    personaEditable(wrap, d);
     wrap.querySelector('.p-meta').textContent = panelMeta(d);
     // The model and effort controls: the window's confirmed value selected,
     // what was asked for beside it until the window confirms. A change is
@@ -6367,9 +6407,12 @@
    * nudge it sent is still "Auto-nudged <name>" in a conversation. Never
    * "loop".
    *
-   * An agent the board is nudging needs nobody, so every count of "needs a
-   * nudge" leaves it out (deskNudgeable, the meeting's Nudge all, the app's
-   * orchAttention). Paused, it is due again like any other.
+   * Autopilot changes nobody's "needs a nudge" (0.17.3, costmo: "The
+   * autopilot status should also not change the 'Needs you' status. If an
+   * agent is nudgeable, the operator should have a path to nudge ahead of
+   * 'schedule'"). 0.17.2 left an agent the board was nudging out of every
+   * count (deskNudgeable, the app's orchAttention, a meeting's Nudge all);
+   * it is counted and pressed like any other now.
    */
   const autoActive = (d) => !!d?.autopilot?.on && !d.autopilot.paused;
   const autoPeriodWords = (s) => (s >= 3600 ? (s === 3600 ? '1 hour' : `${s / 3600} hours`) : `${Math.round(s / 60)} min`);
@@ -6459,8 +6502,13 @@
    * nudged are named on hover with the board's reason.
    */
   function meetingNudgeChip(desks, everyone) {
-    // An agent the board is nudging itself is not Nudge all's (auto-nudge).
-    const waiting = desks.filter((d) => nudgeWaiting(d) > 0 && !autoActive(d));
+    // An agent on Autopilot is still Nudge all's (costmo, 2026-12-02, the
+    // 0.17.3 list: "When autopilot is on, I want for the nudge all button to
+    // still function so that the operator can nudge without waiting"). The
+    // board nudges it at most every interval; a press is the operator asking
+    // for it now. It is left out of what *needs* a nudge (deskNudgeable, the
+    // app's bell and badges, Needs you), not out of what a press sends.
+    const waiting = desks.filter((d) => nudgeWaiting(d) > 0);
     const plan = nudgePlan(waiting);
     const n = waiting.reduce((sum, d) => sum + nudgeWaiting(d), 0);
     const who = everyone && desks.length > 1 ? 'all' : desks.map((d) => d.persona).join(', ');
@@ -6630,7 +6678,7 @@
    * nudged (`nudge.ok`, the bell's). A desk with mail whose host is offline is
    * not counted: the badge is the number a click would send, nothing more.
    */
-  const deskNudgeable = (d) => nudgeWaiting(d) > 0 && !!d?.nudge?.ok && !autoActive(d);
+  const deskNudgeable = (d) => nudgeWaiting(d) > 0 && !!d?.nudge?.ok;
 
   /**
    * The desks a window shows, as { channel, d }. `scope` is the window's:
@@ -7928,7 +7976,9 @@
     const to = nudge ? meetingNudgeChip(chosen.map((a) => deskIn(m.channel, a)).filter(Boolean), false).agents : chosen;
     if (!to.length) { flash(btn, 'nobody chosen has anything waiting'); return; }
     const desks = to.map((a) => deskIn(m.channel, a)).filter(Boolean);
-    const plan = nudgePlan(desks);
+    // A typed message reaches a desk whose own Claude Code is asking, held
+    // until the answer (messagePlan, issue #74); a nudge waits for it.
+    const plan = nudge ? nudgePlan(desks) : messagePlan(desks);
     const s = {
       seq: ++m.seq, text: named.text, typed: text, at: Date.now(), to, everyone: to.length === inRoom.length, fromBox,
       entries: [
@@ -9751,7 +9801,7 @@
       const open = floor.channels.find((c) => c.channel === ui.open.channel)
         ?.desks.find((x) => x.agent === ui.open.agent);
       window.leaveDeskDialog?.(ui.open.channel, ui.open.agent, open?.persona ?? ui.open.agent, open?.hosted?.scope ?? null);
-    } else if (act.dataset.act === 'rename') {
+    } else if (act.dataset.act === 'rename' && !act.disabled) {
       // app.js owns the dialogs on this page — same reason the pills call into
       // it rather than growing a second implementation. A `prompt()` used to do
       // this: it could not show the agent id the name belongs to, could not say
@@ -10206,7 +10256,7 @@
     }
     const list = attentionDesks(attentionInputs());
     const sent = [];
-    const refused = list.filter((x) => nudgeWaiting(x.d) > 0 && !x.d.nudge?.ok && !autoActive(x.d))
+    const refused = list.filter((x) => nudgeWaiting(x.d) > 0 && !x.d.nudge?.ok)
       .map((x) => ({ channel: x.channel, agent: x.d.agent, reason: x.d.nudge?.reason ?? 'Nothing is known about this desk yet.' }));
     for (const e of attentionNudges(list)) {
       try {

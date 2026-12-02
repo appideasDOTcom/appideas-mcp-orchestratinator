@@ -507,6 +507,16 @@ try {
     eq(await act('/api/floor/nudge', { channel: 'open-floor', agent: 'odev' }, guest()), 'desk_not_yours', 'a nudge from the guest to the owner\'s agent: refused');
     eq(await act('/api/floor/nudge', { channel: 'open-floor', agent: 'gdev' }, owner()), 'desk_not_yours', 'nor the owner, relayed, the guest\'s');
     eq(await act('/api/floor/nudge', { channel: 'private' }, guest()), 'relay_guest_scope', 'nudge all on a floor outside the guest\'s card: refused');
+    // An agent's face and whether it is drawn are its own operator's (0.17.3;
+    // costmo: "disallow remote users from editing an owner's avatar (and the
+    // other way)", and the other tools in that card).
+    eq(await act('/api/floor/profile', { channel: 'open-floor', agent: 'odev', persona: 'Stolen' }, guest()), 'desk_not_yours', 'the guest cannot change the owner\'s agent\'s name or avatar');
+    eq(await act('/api/floor/profile', { channel: 'open-floor', agent: 'gdev', shirt: 'nope' }, owner()), 'desk_not_yours', 'nor the owner, relayed, the guest\'s');
+    eq(await act('/api/floor/profile', { channel: 'open-floor', agent: 'gdev', persona: 'Mine now' }), 'desk_not_yours', 'nor the owner at the keyboard');
+    eq((await json(await fetch(`${B}/api/floor/profile`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(guest()) }, body: JSON.stringify({ channel: 'open-floor', agent: 'gdev', persona: 'Gail\'s dev' }) }))).status, 200, 'the guest names its own agent');
+    eq((await json(await fetch(`${B}/api/floor/profile`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'open-floor', agent: 'odev', persona: 'Owner\'s dev' }) }))).status, 200, 'and the owner his');
+    eq(await act('/api/admin/desk/hide', { channel: 'open-floor', agent: 'gdev' }), 'desk_not_yours', 'the owner cannot hide the guest\'s agent from the floor (the guest never reaches /api/admin at all)');
+    eq((await json(await fetch(`${B}/api/admin/desk/show`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'open-floor', agent: 'gdev' }) }))).status, 200, 'show stays open, so a desk hidden before this rule still comes back');
     {
       const fl = await (await fetch(`${B}/api/floor`, { headers: hdr(guest()) })).json();
       const ds = fl.channels.find((c) => c.channel === 'open-floor').desks;

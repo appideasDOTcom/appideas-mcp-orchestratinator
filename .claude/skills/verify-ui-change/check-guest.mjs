@@ -41,6 +41,22 @@ const panel = (page) => page.evalJs(`JSON.stringify((() => {
     alert: { text: p.querySelector('.p-alert-slot')?.textContent.replace(/\\s+/g, ' ').trim().slice(0, 160), enabled: [...p.querySelectorAll('.p-alert-slot button')].filter((b) => !b.disabled).length },
   };
 })())`).then(JSON.parse);
+// The nameplate card (0.17.3, costmo: "disallow remote users from editing an
+// owner's avatar (and the other way)" and the other tools in that card): which
+// buttons it draws, the Autopilot switch's state, and the panel's name.
+const card = async (page, channel, agent) => {
+  await page.evalJs(`document.getElementById('desk-pop')?.remove()`);
+  await page.click(`svg.room[data-channel="${channel}"] .desk[data-agent="${agent}"] .plateHit`);
+  await until(page, `!!document.querySelector('#desk-pop .dp-head')`, `${agent}'s card opens`);
+  const c = await page.evalJs(`JSON.stringify({
+    acts: [...document.querySelectorAll('#desk-pop [data-act]')].map((b) => b.dataset.act),
+    auto: (() => { const i = document.querySelector('#desk-pop .dp-auto input'); return i ? { disabled: i.disabled } : null; })(),
+  })`).then(JSON.parse);
+  await page.key('Escape');
+  await page.evalJs(`document.getElementById('desk-pop')?.remove()`);
+  return c;
+};
+const nameButton = (page) => page.evalJs(`JSON.stringify((() => { const b = document.querySelector('#floor-panel .p-persona'); return { disabled: b?.disabled, title: b?.title }; })())`).then(JSON.parse);
 const openDesk = async (page, channel, agent) => {
   await until(page, `!!document.querySelector('svg.room[data-channel="${channel}"] .desk[data-agent="${agent}"]')`, `${agent}'s desk is drawn`);
   await page.click(`svg.room[data-channel="${channel}"] .desk[data-agent="${agent}"] .deskHit`);
@@ -71,6 +87,14 @@ ok(p.links.length === 0, 'no seat links, sessions or leave', JSON.stringify(p.li
 ok(p.stop.disabled && /can stop Fay/.test(p.stop.title), 'the stop sign is dimmed, saying who can', p.stop.title);
 ok(p.model.disabled && /model and effort are .*'s to change/.test(p.model.title), 'the model is dimmed, saying whose it is', p.model.title);
 ok(p.send === false, 'and the message box takes a message (talk runs both ways)');
+let nb = await nameButton(g);
+ok(nb.disabled === true && /only they change its name and avatar/.test(nb.title), 'the panel\'s name is not a way to edit the owner\'s agent, and says whose it is', JSON.stringify(nb));
+let cd = await card(g, 'beta', 'fay');
+ok(!['rename', 'move-desk', 'hide-desk', 'leave-room'].some((a) => cd.acts.includes(a)) && cd.acts.includes('open'), 'the owner\'s agent\'s card has no Edit avatar, Move, Hide desk or Leave room, and keeps Open conversation', JSON.stringify(cd.acts));
+ok(cd.auto?.disabled === true, 'and its Autopilot switch is dimmed', JSON.stringify(cd.auto));
+cd = await card(g, 'beta', 'gwen');
+ok(['rename', 'move-desk', 'hide-desk', 'leave-room', 'open'].every((a) => cd.acts.includes(a)) && cd.auto?.disabled === false, 'on her own agent the card keeps all of them', JSON.stringify(cd));
+await openDesk(g, 'beta', 'fay');
 await g.evalJs(`(() => { const t = document.getElementById('p-text'); t.focus(); t.value = 'hello from the guest'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 await g.click('#floor-panel [data-act="send"]');
 await until(g, `[...document.querySelectorAll('#floor-panel .t-user[data-id]')].some((n) => /^\\d+$/.test(n.dataset.id) && /hello from the guest/.test(n.textContent))`, 'the message comes back as a recorded turn', 15000);
@@ -99,6 +123,13 @@ await new Promise((r) => setTimeout(r, 2500));
 p = await panel(o);
 ok(p.links.length === 0, 'no seat links, sessions or leave', JSON.stringify(p.links));
 ok(p.stop.disabled && /Only Gail can stop Gwen/.test(p.stop.title), 'the stop sign names Gail', p.stop.title);
+nb = await nameButton(o);
+ok(nb.disabled === true && /Gail’s agent/.test(nb.title), 'the panel\'s name is not a way to edit Gail\'s agent', JSON.stringify(nb));
+cd = await card(o, 'beta', 'gwen');
+ok(!['rename', 'move-desk', 'hide-desk', 'leave-room'].some((a) => cd.acts.includes(a)) && cd.acts.includes('open') && cd.auto?.disabled === true, 'and Gail\'s agent\'s card, to the owner at the keyboard, has none of them either, its Autopilot dimmed', JSON.stringify(cd));
+cd = await card(o, 'beta', 'fay');
+ok(['rename', 'move-desk', 'hide-desk', 'leave-room'].every((a) => cd.acts.includes(a)), 'while the owner\'s own agent\'s card keeps them', JSON.stringify(cd.acts));
+await openDesk(o, 'beta', 'gwen');
 await g.goto(`${guestBase}/?floor=beta`);
 await openDesk(g, 'beta', 'gwen');
 const gs = await panel(g);

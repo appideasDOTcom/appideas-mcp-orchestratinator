@@ -24,7 +24,7 @@
     "desk.autopilot": "{ on, since, period, paused: null | { code: 'stale'|'runaway'|'away', count, at, reason }, last_at, sent }. On every desk for every viewer, off included (so `period` is known). Another operator's agents show their state; `desk.mine` false means this viewer cannot switch them.",
     "channel.autopilot": "{ on, paused, of }: this viewer's own hosted agents on the team. `of` is how many its switch can turn on. paused agents are counted in `on` too.",
     "meetings[].autopilot": "{ on: [agents], paused: [agents], of }",
-    "desk.nudge.due": "false while auto-nudge is on and not paused (the board is handling it), and such an agent has no row in needs[] and is in no nudges count. Paused: due as before, and its needs[] nudge row carries `autopilot_paused: { code, count, at, reason }`.",
+    "desk.nudge.due": "Autopilot changes nothing about it (0.17.3; costmo, 2026-12-02: 'The autopilot status should also not change the Needs you status. If an agent is nudgeable, the operator should have a path to nudge ahead of schedule', reversing 0.17.2's 'needs nobody'). An agent on Autopilot with something waiting is due, has its needs[] row, and is counted in nudges and by the page's bell, tabs, Dock and Nudge all; the quiet time after a nudge follows only the operator's own, never Autopilot's. Paused, its needs[] row still carries autopilot_paused: { code, count, at, reason }.",
     "a turn": "a board-sent nudge is a user turn on the agent's conversation marked `nudge: 'autopilot'` (beside 'operator' and 'floor'), in /api/floor/turns and /api/floor/meeting/turns. Draw one quiet line; never the text."
   },
   "POST /api/floor/autopilot": {
@@ -38,7 +38,7 @@
     "answer": "{ ok, on?, changed: [agents], results: [{ agent, ok, on, paused, period, changed } | { agent, ok: false, code, error }] }",
     "codes": "bad_request (400), bad_period (400, with `periods`), no_floor (404), no_room (404), meeting_ended (409); per agent: desk_not_yours, not_hosted, not_on_floor, not_in_meeting. One agent named alone: desk_not_yours is 403, the others 409, with the same code at the top."
   },
-  "audit": "admin events autopilot.on, autopilot.off, autopilot.pause, autopilot.resume, autopilot.period, each naming the agent and why; the board's own are by \"the board\".",
+  "audit": "admin events autopilot.on, autopilot.off, autopilot.pause, autopilot.resume, autopilot.period, each naming the agent and why; the board's own are by \"the board\". A seat that ends (a move or a leave) with Autopilot on writes autopilot.off, 'turned off: its desk left this floor' (0.17.3, QA #75 F4). A team's Everyone and channel.autopilot leave out hidden desks (#75 F5). Every request from a page or a phone that the board takes counts as the operator for the away pause, not a chat or this route alone (#75 F6).",
   "survives": "a restart of the board and of the host. Not in backups.",
   "status": "v3, 2026-12-02. Board built and held by test:autopilot on a stand-in host, and walked on a real Claude Code (sim1, desktop-dev and mobile-dev). The working-agent nudge (v3) is held by the suite and not yet measured on a real Claude Code. Numbers: interval menu and runaway 50 are costmo's by dialog that day; stale 3 and away 8 h are issue #71's."
 }
