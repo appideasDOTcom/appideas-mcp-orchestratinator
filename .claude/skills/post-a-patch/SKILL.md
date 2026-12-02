@@ -96,3 +96,27 @@ untouched, and that whether it goes into this PR or the next round is QA's
 and costmo's call. Then write the patch's place into the round's memory
 file: `/tmp` goes at a reboot, and the board message is what rebuilds it.
 
+## A patch for a scratch app in a phone round (2026-12-01, TEAMS-A to E)
+
+Five patches went to desktop-dev's scratch app (sim1) in one day while
+costmo committed between them. What kept it straight:
+
+- **`git diff <base>` leaves out files git has never seen.** A new file
+  (a skill's helper, a mutant list) is added with
+  `git diff --no-index /dev/null <file> >> "$P"`, never `git add -N`, which
+  touches his index.
+- **The base moves when he commits.** Each patch says its base in the
+  first line and is cumulative on it; when his commit turns out to be the
+  last patch exactly (desktop-dev checks the file hash), the next base is
+  that commit. Read `git log --oneline -1` and `git status --short` before
+  each one.
+- **Name the product files and their sha256 after applying**, apart from
+  tests, contracts and notes: desktop-dev packs the tree and reads those
+  hashes back from the running app.
+- **A restart of a visible scratch app is costmo's yes**, asked by the
+  round's voice (mobile-dev in the phone rounds), not by core. Say in the
+  patch's message whether it needs one now or can wait for the next.
+- **"It is restarted" is read, not assumed**: the scratch app's Electron
+  line in `ps -Ao lstart,command` carries its start time, and
+  `/health`'s `capabilities` says which patch it has. A go that crossed a
+  "say go" sat three minutes that day until the board was read.
