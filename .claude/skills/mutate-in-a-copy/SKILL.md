@@ -556,3 +556,22 @@ now), and an effort saved with no model known was said as saved.
 A check that is not an `npm run test:*` suite has its own runner in this
 shape: `mobile-scratch-board/run-contract-mutants.sh` runs `check.sh`
 against the copy's own scratch board, one mutant at a time.
+
+## Three things from 2026-12-01's batches
+
+- **A background batch is stopped at the harness's limit** (30 minutes by
+  default). Seventeen floor mutants at two minutes each ran past it and
+  the run was killed at fifteen, with no word in its log. Give the
+  background command a `timeout` for the batch (mutants + control, times
+  the suite's time), or split the list; the log's `MUTANT` lines say where
+  it stopped, and the rest are run as a list of their own.
+- **`DID NOT APPLY` on a pattern with backslashes is the list's escaping.**
+  In the JSON a source `\n` inside a regex is written `\\n`; written with
+  four backslashes it matches nothing. Check a new entry before the batch:
+  `python3 -c "import json;m=json.load(open(L));print(open(m[i][2]).read().count(m[i][3]))"`
+  should print 1.
+- **A mutant that survives because nothing runs the code** (a board timer
+  no suite starts) is pinned by its text, as the suites do for handlers:
+  a row that reads the source for the call. Say in the row that it pins
+  text, and in the report that the behaviour is measured only on a real
+  app.

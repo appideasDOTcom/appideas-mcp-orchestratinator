@@ -422,6 +422,24 @@ export function openDb(path) {
   // conversation itself. A column rather than a prefix baked into the text, so
   // the chat panel can label it and the bubble can still quote it plainly.
   addColumn(db, 'turns', 'via', 'TEXT');
+  // Why an error was said, as a code (contract board.mobile.errors, "an
+  // errored agent", task 414): the host's own code for its error, or
+  // api_error / signed_out for one Claude Code wrote. A phone words each
+  // code it knows in its own nouns; the sentence stays for every other
+  // reader and for a code it has never heard of. Null on every turn that
+  // is not an error, and on an error from a board or host before this.
+  addColumn(db, 'turns', 'code', 'TEXT');
+  addColumn(db, 'agent_sessions', 'awaiting_code', 'TEXT');
+  // A Claude Code that ended by itself stopped being an error on 2026-12-01
+  // (the `error` case in src/floor.js). What was filed before: the state is
+  // dropped, an end somebody asked for (SIGTERM, 143) is taken out of the
+  // conversation, and any other becomes the quiet line it would be today.
+  db.exec(`UPDATE agent_sessions SET awaiting_kind = NULL, awaiting_message = NULL, awaiting_since = NULL, awaiting_code = NULL
+            WHERE awaiting_kind = 'error' AND awaiting_message LIKE 'the desk''s Claude Code ended (%'`);
+  db.exec(`DELETE FROM turns WHERE role = 'error'
+              AND (text LIKE 'the desk''s Claude Code ended (SIGTERM)%' OR text LIKE 'the desk''s Claude Code ended (code 143)%')`);
+  db.exec(`UPDATE turns SET role = 'context', tool_name = 'host', code = 'agent_exited'
+            WHERE role = 'error' AND text LIKE 'the desk''s Claude Code ended (%'`);
 
   // Who a broadcast reaches, when not the whole channel: `,bo,cy,dee,`, the
   // participants of the meeting room its sender was in (issue #44, costmo:
@@ -1391,6 +1409,26 @@ export function makeStore(db) {
         ORDER BY a.channel, a.agent, m.id DESC
         LIMIT 2000`
     ),
+    // The oldest thing each agent has not read, and the oldest open task
+    // assigned to it and not claimed: what a Needs you row says about a
+    // pending nudge (markNeeds in src/floor.js). One row an agent, not the
+    // backlog: /api/floor is polled every two seconds by every window.
+    oldestUnread: db.prepare(
+      `SELECT a.channel, a.agent, m.id, m.from_agent AS "from", m.body, m.created_at
+         FROM agents a
+         JOIN messages m ON m.id = (
+           SELECT MIN(m2.id) FROM messages m2
+            WHERE m2.channel = a.channel AND m2.id > a.poll_cursor
+              AND (m2.to_agent = a.agent OR (m2.to_agent IS NULL AND m2.from_agent != a.agent AND (m2.audience IS NULL OR instr(m2.audience, ',' || a.agent || ',') > 0))))
+        WHERE a.retired_at IS NULL`
+    ),
+    oldestAssigned: db.prepare(
+      `SELECT t.channel, t.assignee AS agent, t.id, t.title, t.created_by AS "from", t.created_at, n.newest
+         FROM tasks t
+         JOIN (SELECT channel, assignee, MIN(id) AS oldest, MAX(id) AS newest FROM tasks
+                WHERE status = 'open' AND assignee IS NOT NULL GROUP BY channel, assignee) n
+           ON n.oldest = t.id`
+    ),
     reassignMessage: db.prepare(
       `UPDATE messages SET to_agent = @to WHERE channel = @channel AND id = @id`
     ),
@@ -1469,6 +1507,10 @@ export function makeStore(db) {
       `UPDATE agent_sessions
           SET awaiting_kind    = @kind,
               awaiting_message = @message,
+              -- Read only while awaiting_kind is 'error', and every writer of
+              -- the kind goes through one of these two statements, so a
+              -- code never outlives its error.
+              awaiting_code    = @code,
               -- One prompt announces itself twice under two different names —
               -- PermissionRequest, then a permission_prompt notification about
               -- six seconds later — and counting those as two waits restarted
@@ -1562,6 +1604,10 @@ export function makeStore(db) {
       `UPDATE agent_sessions
           SET awaiting_kind    = @kind,
               awaiting_message = @message,
+              -- Read only while awaiting_kind is 'error', and every writer of
+              -- the kind goes through one of these two statements, so a
+              -- code never outlives its error.
+              awaiting_code    = @code,
               -- One prompt announces itself twice under two different names —
               -- PermissionRequest, then a permission_prompt notification about
               -- six seconds later — and counting those as two waits restarted
@@ -1583,6 +1629,17 @@ export function makeStore(db) {
           SET awaiting_kind = NULL, awaiting_message = NULL, awaiting_since = NULL,
               updated_at = datetime('now')
         WHERE session_id = (SELECT session_id FROM agent_sessions
+                             WHERE channel = @channel AND agent = @agent
+                             ORDER BY (ended_at IS NULL) DESC, updated_at DESC LIMIT 1)`
+    ),
+    // An error only: a turn that starts ends the error before it, and never
+    // a prompt that stands (the `state` case in src/floor.js).
+    clearDeskError: db.prepare(
+      `UPDATE agent_sessions
+          SET awaiting_kind = NULL, awaiting_message = NULL, awaiting_since = NULL,
+              updated_at = datetime('now')
+        WHERE awaiting_kind = 'error'
+          AND session_id = (SELECT session_id FROM agent_sessions
                              WHERE channel = @channel AND agent = @agent
                              ORDER BY (ended_at IS NULL) DESC, updated_at DESC LIMIT 1)`
     ),
@@ -1610,8 +1667,8 @@ export function makeStore(db) {
                              ORDER BY (ended_at IS NULL) DESC, updated_at DESC LIMIT 1)`
     ),
     insertTurn: db.prepare(
-      `INSERT INTO turns (channel, agent, session_id, role, text, tool_name, via)
-       VALUES (@channel, @agent, @session_id, @role, @text, @tool_name, @via)`
+      `INSERT INTO turns (channel, agent, session_id, role, text, tool_name, via, code)
+       VALUES (@channel, @agent, @session_id, @role, @text, @tool_name, @via, @code)`
     ),
     // Keyed by channel+agent rather than session: a resumed session gets a new
     // session_id but it is the same desk, and a chat panel that emptied itself
@@ -1621,7 +1678,7 @@ export function makeStore(db) {
       // on it, and the panel should show the one you are in. `sessions` is a
       // JSON array rather than one id because a conversation can span ids: a
       // fork carries its parent's history, and the two read as one.
-      `SELECT id, session_id, role, text, tool_name, via, created_at
+      `SELECT id, session_id, role, text, tool_name, via, code, created_at
          FROM turns
         WHERE channel = @channel AND agent = @agent AND id > @since
           AND (@before IS NULL OR id < @before)
@@ -1633,7 +1690,7 @@ export function makeStore(db) {
       `SELECT session_id, channel, agent, cwd, transcript, model, permission_mode, git_branch,
               runner, pid, parent_session, effort, model_requested, effort_requested,
               compacting_since, compacting_trigger,
-              awaiting_kind, awaiting_message, awaiting_since, ended_at, started_at, updated_at
+              awaiting_kind, awaiting_message, awaiting_code, awaiting_since, ended_at, started_at, updated_at
          FROM agent_sessions
         -- A live session outranks an ended one whatever the clock says. A
         -- /clear ends one session and starts the next in the same second,
@@ -1664,7 +1721,7 @@ export function makeStore(db) {
     sessionsWithTurns: db.prepare(`SELECT DISTINCT session_id FROM turns WHERE channel = ? AND agent = ?`),
     // The newest turn carrying text, per desk — what the avatar's bubble says.
     lastTurns: db.prepare(
-      `SELECT t.channel, t.agent, t.role, t.text, t.tool_name, t.via, t.created_at, t.id
+      `SELECT t.channel, t.agent, t.role, t.text, t.tool_name, t.via, t.code, t.created_at, t.id
          FROM turns t
          JOIN (SELECT channel, agent, MAX(id) AS id
                  FROM turns WHERE text IS NOT NULL AND text != ''
@@ -2770,6 +2827,8 @@ export function makeStore(db) {
     claimedTasks: () => q.claimedTasks.all(),
     unreadCounts: () => q.unreadCounts.all(),
     unreadMessages: () => q.unreadMessages.all(),
+    oldestUnread: () => q.oldestUnread.all(),
+    oldestAssigned: () => q.oldestAssigned.all(),
     messageById: (channel, id) => q.messageById.get({ channel, id }),
     reassignMessage: (channel, id, to) => q.reassignMessage.run({ channel, id, to: to || null }).changes,
     activity: ({ channel = null, limit = 200, offset = 0 } = {}) =>
@@ -2820,12 +2879,13 @@ export function makeStore(db) {
     turnsInSessions: (channel, agent, sessions) =>
       q.turnsInSessions.get(channel, agent, JSON.stringify(sessions ?? [])),
     sessionsWithTurns: (channel, agent) => q.sessionsWithTurns.all(channel, agent).map((r) => r.session_id),
-    setAwaiting: (sessionId, kind, message = null) =>
-      q.setAwaiting.run({ session_id: sessionId, kind, message }).changes,
+    setAwaiting: (sessionId, kind, message = null, code = null) =>
+      q.setAwaiting.run({ session_id: sessionId, kind, message, code: kind === 'error' ? code : null }).changes,
     clearAwaiting: (sessionId) => q.clearAwaiting.run({ session_id: sessionId }).changes,
     clearDeskAwaiting: (channel, agent) => q.clearDeskAwaiting.run({ channel, agent }).changes,
-    setDeskAwaiting: (channel, agent, kind, message = null) =>
-      q.setDeskAwaiting.run({ channel, agent, kind, message }).changes,
+    clearDeskError: (channel, agent) => q.clearDeskError.run({ channel, agent }).changes,
+    setDeskAwaiting: (channel, agent, kind, message = null, code = null) =>
+      q.setDeskAwaiting.run({ channel, agent, kind, message, code: kind === 'error' ? code : null }).changes,
     endSession: (sessionId) => q.endSession.run({ session_id: sessionId }).changes,
     insertTurn: (t) =>
       n(q.insertTurn.run({
@@ -2839,6 +2899,7 @@ export function makeStore(db) {
         // fails the whole insert — which is what happened the day this column
         // was added to the statement and not here.
         via: t.via ?? null,
+        code: t.code ?? null,
       }).lastInsertRowid),
     // Oldest-first, because that is the order a conversation is read in.
     // `before`: older than that turn id, for paging back (board.mobile: a

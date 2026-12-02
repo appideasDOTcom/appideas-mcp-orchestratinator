@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords } from '../src/floor.js';
 import { addressed } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -1705,6 +1705,24 @@ try {
   eq(packRows.at(-1)?.role, 'error', 'a StopFailure is an error turn');
   eq(packRows.at(-1)?.text, 'invalid_request: Autocompact is thrashing: the context refilled to the limit', 'saying the code and the words, not "the turn ended with an API error"');
   eq(deskOf(await floor(), 'packer')?.session?.awaiting_message, 'invalid_request: Autocompact is thrashing: the context refilled to the limit', 'and the desk says the same');
+  // Task 414 (board.mobile.errors, "an errored agent"): the code beside the
+  // sentence. Claude Code's own error is api_error whatever its short code.
+  {
+    const f414 = await floor();
+    eq([packRows.at(-1)?.code, deskOf(f414, 'packer')?.session?.awaiting_code, f414.queue.find((q) => q.agent === 'packer')?.code], ['api_error', 'api_error', 'api_error'],
+      'an error Claude Code wrote carries the code api_error on the turn, the desk and the queue');
+    eq(packRows.find((r) => r.role !== 'error')?.code ?? null, null, 'a turn that is not an error carries none');
+    // Needs you (board.mobile, "needs"): the same error as one typed row,
+    // and Mark as read dismisses it (costmo, 2026-12-01: "Yes, dismiss it").
+    const need = f414.needs.find((n) => n.agent === 'packer');
+    eq([need?.type, need?.code, need?.text, need?.key === `e:${CH}/packer:${need?.since}`, need?.turn === packRows.at(-1)?.id], ['error', 'api_error', 'Autocompact is thrashing: the context refilled to the limit', true, true],
+      'an error that stands is a Needs you row: typed, with its code, its words without Claude Code\'s short code in front, a key of its own and the turn to go to');
+    eq([errorWords('overloaded_error: API Error: 529 Overloaded'), errorWords('API Error: 529'), errorWords('Autocompact is thrashing: the context'), errorWords(null)], ['API Error: 529 Overloaded', 'API Error: 529', 'Autocompact is thrashing: the context', ''], 'only a lower-case code in front is taken off; a sentence with a colon is left whole');
+    const gone = await fetch(`${HOST}/api/floor/needs/read`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [need.key] }) }).then((x) => x.json());
+    const after = await floor();
+    eq([gone.read.map((r) => [r.type, r.agent, r.code]), deskOf(after, 'packer')?.session?.awaiting_kind, after.queue.some((q) => q.agent === 'packer'), after.needs.some((n) => n.agent === 'packer'), ((await turns('packer')).rows ?? []).at(-1)?.role],
+      [[['error', 'packer', 'api_error']], null, false, false, 'error'], 'Mark as read on an error row dismisses it on the board: no state, no queue entry, no row, and its line stays in the conversation');
+  }
   // Signed out: what was observed and the remedy the floor runs, never
   // Claude Code's "Please run /login", a command nobody can run on a desk
   // (costmo on the app at b1a774a). 2.1.330 signed out: error
@@ -1714,6 +1732,7 @@ try {
   eq([outRows.at(-1)?.role, outRows.at(-1)?.text, deskOf(await floor(), 'packer')?.session?.awaiting_message], ['error', SIGNED_OUT_WORDS, SIGNED_OUT_WORDS],
     'a signed-out turn is said as signed out with the desk\'s Sign in as the remedy, in the turn and on the desk, with no /login');
   assert(!/\/login/.test(SIGNED_OUT_WORDS), 'and those words name no command', SIGNED_OUT_WORDS);
+  eq([outRows.at(-1)?.code, deskOf(await floor(), 'packer')?.session?.awaiting_code], ['signed_out', 'signed_out'], 'a signed-out turn carries the code signed_out, on the turn and the desk');
   eq(SIGNED_OUT_WORDS, (await import('../host/claude.js')).SIGNED_OUT_WORDS, 'the board and the host say it in one set of words');
 
   // Only a start is a start: a compaction's SessionStart and a /clear's do
@@ -1859,6 +1878,43 @@ try {
   eq(await asked(), ['claude-opus-5-5', 'sonnet', 'medium', 'high'], 'and both stand as asked for');
   await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'not_delivered', message: 'the window did not record the message' }]);
   eq(await asked(), ['claude-opus-5-5', 'sonnet', 'medium', 'high'], 'an error that names no command leaves them standing: it may be about anything');
+  {
+    // An error about one request is said and leaves no state on the desk
+    // (PASSING_ERRORS; costmo, 2026-12-01).
+    const last = ((await turns('changer')).rows ?? []).at(-1);
+    const fq = await floor();
+    eq([last?.role, last?.code, last?.passing, (await sessOf('changer'))?.awaiting_kind ?? null, fq.queue.some((q) => q.agent === 'changer')], ['error', 'not_delivered', true, null, false],
+      'a message that was not delivered is an error turn with its code, marked passing, and the desk is in no error state');
+  }
+  await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'held_elsewhere', message: 'another app on this computer holds the conversation' }]);
+  {
+    const last = ((await turns('changer')).rows ?? []).at(-1);
+    eq([last?.code, last?.passing ?? null, (await sessOf('changer'))?.awaiting_code], ['held_elsewhere', null, 'held_elsewhere'], 'an error about the desk carries the host\'s own code, on the turn and the desk, and stands (task 414)');
+  }
+  await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'Not A Code!', message: 'a host error with something that is not a code' }]);
+  eq([((await turns('changer')).rows ?? []).at(-1)?.code, (await sessOf('changer'))?.awaiting_code], [null, null], 'and a code that is not a name is not passed on, nor is the last error\'s kept');
+  eq((await sessOf('changer'))?.awaiting_kind, 'error', 'the fixture: the error stands on the desk');
+  // A Claude Code that ended by itself is not an error (costmo, 2026-12-01):
+  // a quiet line and no state. One ended on purpose says nothing.
+  {
+    await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'working' }]);
+    const before = ((await turns('changer')).rows ?? []).at(-1)?.id ?? 0;
+    await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'agent_exited', message: "the desk's Claude Code ended (code 3). The next message starts it again." }]);
+    const line = ((await turns('changer')).rows ?? []).at(-1);
+    const fq = await floor();
+    eq([line?.role, line?.tool_name, line?.code, (await sessOf('changer'))?.awaiting_kind ?? null, fq.queue.some((q) => q.agent === 'changer'), deskOf(fq, 'changer')?.working],
+      ['context', 'host', 'agent_exited', null, false, false], 'a Claude Code that ended by itself leaves one quiet line and no error state, no queue entry, and is not working');
+    for (const how of ['SIGTERM', 'code 143']) await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'agent_exited', message: `the desk's Claude Code ended (${how}). The next message starts it again.` }]);
+    eq(((await turns('changer')).rows ?? []).at(-1)?.id, line?.id, 'and one that was ended on purpose (SIGTERM, 143) says nothing at all');
+    assert(line?.id > before, 'the fixture: the quiet line is new');
+    await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'agent_missing', message: 'the desk\'s Claude Code could not be started on this machine' }]);
+    eq((await sessOf('changer'))?.awaiting_kind, 'error', 'an error a message does not fix still stands');
+  }
+  await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
+  eq((await sessOf('changer'))?.awaiting_kind, 'error', 'a turn ending leaves an error standing');
+  await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'working' }]);
+  eq([(await sessOf('changer'))?.awaiting_kind, (await sessOf('changer'))?.awaiting_code], [null, null], 'and the next turn starting ends it, with no hook needed (task 414)');
+  await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
   await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'busy', command: 'model', message: 'the desk is working — change the model when the turn ends' }]);
   eq(await asked(), ['claude-opus-5-5', null, 'medium', 'high'], 'a model change the host refused is no longer asked for, and the effort asked beside it still is');
   eq(((await turns('changer')).rows ?? []).at(-1)?.text, 'the desk is working — change the model when the turn ends', 'with the refusal on the desk in words');
@@ -2052,6 +2108,17 @@ try {
   await post(ev('ticker', 's-tick', 'PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'git push' } }));
   let ft = await floor();
   const startedAt = deskOf(ft, 'ticker').session.awaiting_since;
+  {
+    // Needs you (board.mobile, "needs"): a prompt is a row, typed, and it
+    // is neither marked read nor nudged by naming it.
+    const rows = ['asker', 'ticker'].map((a) => ft.needs.find((n) => n.agent === a));
+    eq(rows.map((n) => [n?.type, n?.tool]), [['question', 'AskUserQuestion'], ['permission', 'Bash']], 'a form and a permission standing are Needs you rows, typed apart');
+    const send = (path, body) => fetch(`${HOST}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((x) => x.json());
+    const keys = rows.map((n) => n.key);
+    eq([(await send('/api/floor/needs/read', { keys })).read, (await send('/api/floor/needs/read', { keys })).skipped.map((x) => x.code)], [[], ['not_readable', 'not_readable']], 'Mark as read on a prompt marks nothing and says not_readable: it waits on an answer');
+    eq((await send('/api/floor/nudge', { keys })).none, true, 'and nudge by keys sends nothing to a row that is not a nudge');
+    eq(['asker', 'ticker'].map((a) => !!deskOf(ft, a)?.permission), [true, true], 'both prompts still stand');
+  }
   assert(!!startedAt, 'the wait has a start');
 
   await sleep(1100);
@@ -4524,6 +4591,151 @@ try {
       eq((await fetch(`${HOST}/api/floor`).then((x) => x.json())).meetings.find((x) => x.id === usual.id)?.standing, false, 'a meeting a room window makes does not stand');
       eq((await op('/api/floor/meeting/end', { id: usual.id, window: 'usual-win' })).body.ended, true, 'and its last window closing ends it, as before');
     }
+    {
+      // Nudges for a phone (board.mobile, "nudges"; task 416, costmo
+      // 2026-12-01): who needs one is said by the board, and one route
+      // nudges an agent, a floor's due agents, or a meeting's.
+      const fl = () => fetch(`${HOST}/api/floor`).then((x) => x.json());
+      const on = (f, a) => f.channels.find((c) => c.channel === MCH)?.desks.find((d) => d.agent === a) ?? null;
+      const nudge = (body) => op('/api/floor/nudge', body);
+      // The fixture: earlier rows left mail for these three; read, so the
+      // rows below start from nobody waiting.
+      for (const a of ['noa', 'mia', 'oli']) { await mcpCall(a, 'whoami'); await mcpCall(a, 'poll_messages', {}); }
+      let f = await fl();
+      assert(f.capabilities.includes('nudges'), 'the board names the nudges capability');
+      eq([on(f, 'noa')?.nudge?.ok, on(f, 'mia')?.nudge?.ok], [true, true], 'the fixture: the board would nudge Noa and Mia');
+      eq([on(f, 'noa').nudge.waiting, on(f, 'noa').nudge.due, f.channels.find((c) => c.channel === MCH).nudges], [0, false, 0], 'an agent with nothing waiting is not due, and its floor counts none');
+      eq((await nudge({ channel: MCH })).body, { ok: true, none: true, nudged: [], results: [] }, 'nudge all on a floor where nobody is due sends nothing and says so');
+      await mcpCall('noa', 'whoami');
+      await mcpCall('mia', 'send_message', { body: 'for noa alone', to: 'noa' });
+      f = await fl();
+      eq([on(f, 'noa').nudge.waiting, on(f, 'noa').nudge.due, on(f, 'mia').nudge.due, f.channels.find((c) => c.channel === MCH).nudges], [1, true, false, 1],
+        'an unread message makes its agent due, nobody else, and the floor counts one');
+      eq(markNudges({ channels: [{ channel: 'x', desks: [
+        { agent: 'a', board: { unread: 2, assigned_open: 1 }, nudge: { ok: true } },
+        { agent: 'b', board: { unread: 1 }, nudge: { ok: false, code: 'asking' } },
+        { agent: 'c', board: { unread: 1 }, nudge: { ok: true }, mine: false },
+        { agent: 'd', board: { unread: 1 }, nudge: { ok: true }, hidden: true },
+        { agent: 'e', board: { unread: 0, assigned_open: 0, claimed_tasks: [{ id: 1 }] }, nudge: { ok: true } },
+        { agent: 'g', board: null, nudge: { ok: true } },
+      ] }], meetings: [{ channel: 'x', agents: ['a', 'b'] }] }).channels[0].desks.map((d) => [d.agent, d.nudge.waiting, d.nudge.due]),
+      [['a', 3, true], ['b', 1, false], ['c', 1, false], ['d', 1, false], ['e', 0, false], ['g', 0, false]],
+      'due is unread plus unclaimed tasks, on an agent the board would nudge, this viewer\'s own, and drawn; a claimed task is not waiting');
+      eq(markNudges({ channels: [{ channel: 'x', archived: true, desks: [{ agent: 'a', board: { unread: 2 }, nudge: { ok: true } }] }], meetings: [] }).channels[0].nudges, 0, 'and nobody on an archived floor is due');
+      // The floor: Noa is in no meeting, and due.
+      eq([on(f, 'noa').meeting, on(f, 'mia').meeting != null, on(f, 'oli').meeting === on(f, 'mia').meeting], [null, true, true], 'the fixture: Noa is in no meeting; Mia and Oli are in one together');
+      let r2 = await nudge({ channel: MCH });
+      eq([r2.status, r2.body.ok, r2.body.nudged, r2.body.results.map((x) => [x.agent, x.ok, typeof x.started])], [200, true, ['noa'], [['noa', true, 'boolean']]],
+        'nudge all on a floor goes to its due agents alone, answered per agent, saying whether each was started');
+      f = await fl();
+      eq([on(f, 'noa').nudge.waiting, on(f, 'noa').nudge.due, typeof on(f, 'noa').nudge.nudged_at, f.channels.find((c) => c.channel === MCH).nudges], [1, false, 'string', 0],
+        'an agent just nudged still has its mail and is not due again: the icon goes out at the tap');
+      eq((await nudge({ channel: MCH })).body.none, true, 'so a second tap sends nothing');
+      r2 = await nudge({ channel: MCH, agent: 'noa' });
+      eq([r2.status, r2.body.nudged], [200, ['noa']], 'the bell still nudges it: one agent, deliberately, due or not');
+      // The meeting: Oli gets mail, and is the meeting's to nudge, not the floor's.
+      const mid = on(f, 'oli').meeting;
+      await mcpCall('mia', 'send_message', { body: 'for oli alone', to: 'oli' });
+      f = await fl();
+      eq([on(f, 'oli').nudge.due, f.meetings.find((m) => m.id === mid)?.nudges, f.channels.find((c) => c.channel === MCH).nudges], [true, ['oli'], 0],
+        'an agent in a meeting that is due is named on its meeting, and not counted on its floor');
+      eq((await nudge({ channel: MCH })).body.none, true, 'so nudge all on the floor leaves it to the meeting');
+      r2 = await nudge({ id: mid });
+      eq([r2.status, r2.body.ok, r2.body.nudged], [200, true, ['oli']], 'nudge all in a meeting goes to its due agents alone');
+      eq((await fetch(`${HOST}/api/floor/meeting/turns?id=${mid}`).then((x) => x.json())).sends?.at(-1)?.text, 'nudge', 'and the meeting\'s record has it, as a room message');
+      eq([(await fl()).meetings.find((m) => m.id === mid)?.nudges, (await nudge({ id: mid })).body.none], [[], true], 'after which the meeting names nobody, and a second tap sends nothing');
+      {
+        const k = (a) => `x|${a}`;
+        const at = new Map([[k('a'), 1000], [k('b'), 1000], [k('c'), 1000]]);
+        const got = markNudges({ channels: [{ channel: 'x', desks: [
+          { agent: 'a', board: { unread: 1 }, nudge: { ok: true } },
+          { agent: 'b', board: { unread: 0 }, nudge: { ok: true } },
+          { agent: 'c', board: { unread: 1 }, nudge: { ok: true }, meeting: 7 },
+          { agent: 'd', board: { unread: 1 }, nudge: { ok: true }, meeting: 7 },
+          { agent: 'e', board: { unread: 1 }, nudge: { ok: true } },
+        ] }], meetings: [{ id: 7, channel: 'x', agents: ['c', 'd'] }] }, at, 1000 + NUDGE_QUIET_MS - 1);
+        eq([got.channels[0].desks.map((d) => d.nudge.due), got.channels[0].nudges, got.meetings[0].nudges, [...at.keys()]], [[false, false, false, true, true], 1, ['d'], [k('a'), k('c')]],
+          'quiet lasts NUDGE_QUIET_MS; a floor counts its due agents that are in no meeting, a meeting its own; a mark for an agent with nothing waiting is dropped');
+        eq(markNudges({ channels: [{ channel: 'x', desks: [{ agent: 'a', board: { unread: 1 }, nudge: { ok: true } }] }] }, at, 1000 + NUDGE_QUIET_MS).channels[0].desks[0].nudge, { ok: true, waiting: 1, due: true, nudged_at: null },
+          'and after it an agent that still has mail is due again');
+      }
+      eq([fromOf({ role: 'user', text: 'nudge' }).nudge, fromOf({ role: 'user', text: wakeText({ unread: 1, tasks: [] }) }).nudge, fromOf({ role: 'user', text: 'nudge the build along' }).nudge ?? null, fromOf({ role: 'assistant', text: 'nudge' }).nudge ?? null, fromOf({ role: 'user', text: 'From Pat:\n\nnudge' }).nudge ?? null],
+        ['operator', 'floor', null, null, null], 'a turn that is the bell\'s word is marked as the operator\'s nudge, the floor\'s wake as the floor\'s, and nothing else is');
+      // What a message carried, apart from its words (board.mobile, "attachments").
+      eq(attachedOf('see these\n\nAttached by the operator:\n- /u/1/a b.png\n- C:\\up\\2\\log.txt'), { words: 'see these', attached: [{ name: 'a b.png', path: '/u/1/a b.png' }, { name: 'log.txt', path: 'C:\\up\\2\\log.txt' }] }, 'a message ending in the host\'s list is its words and its files, by name and path');
+      eq([attachedOf('Attached by the operator:\n- /u/1/x.png').words, attachedOf('hi\n\nAttached by qa:\n- /u/2/y.txt')?.attached?.[0]?.name, attachedOf('hi\n\nAttached from the floor:\n- /u/3/z')?.attached?.length], ['', 'y.txt', 1], 'files alone, an agent\'s send_file list, and the older header are read the same');
+      eq([attachedOf('Attached by the operator:\n- a\n\nand then more words'), attachedOf('my list:\n- one\n- two'), attachedOf('nothing here')], [null, null, null], 'anything that only looks like a list is the operator\'s words');
+      eq([fromOf({ role: 'user', text: 'see\n\nAttached by the operator:\n- /u/1/a.png' }).attached?.[0]?.name, fromOf({ role: 'user', text: 'From Pat:\n\nsee\n\nAttached by the operator:\n- /u/1/a.png' }).words, fromOf({ role: 'assistant', text: 'x\n\nAttached by the operator:\n- /u/1/a.png' }).attached ?? null], ['a.png', 'see', null], 'marked on a user turn, an attributed one included, and on no other role');
+      eq(meetingFold([{ id: 9, role: 'user', agent: 'a', text: 'see\n\nAttached by the operator:\n- /u/1/a.png', words: 'see', created_at: '2026-12-01T00:00:01Z' }], [{ id: 4, text: 'see', at: '2026-12-01T00:00:00Z', results: [{ agent: 'a', ok: true }] }])[0].send, 4, 'a room message\'s copy that carried files is still folded under it, by its words');
+      {
+        const f0 = await fl();
+        eq([f0.models.map((m) => m.value), f0.efforts, f0.capabilities.includes('attachments') && f0.capabilities.includes('models')], [['fable', 'opus', 'sonnet', 'haiku'], EFFORT_LEVELS, true], 'the floor says the models and effort levels a desk can be put on');
+        const pageModels = [...readFileSync('src/ui/floor.js', 'utf8').match(/const MODEL_CHOICES = \[([\s\S]*?)\];/)[1].matchAll(/value: '([a-z]+)'/g)].map((m) => m[1]);
+        eq(pageModels, f0.models.map((m) => m.value), 'and they are the page\'s own list');
+      }
+      eq([(await nudge({ channel: 'no-such-floor' })).body.code, (await nudge({})).status, (await nudge({ id: 999999 })).body.code], ['no_floor', 400, 'no_room'], 'a floor or meeting the board does not have is said');
+      // Needs you for a phone (board.mobile, "needs"; costmo, 2026-12-01):
+      // one list the board makes, and Mark as read on its rows. Noa (on the
+      // floor) and Oli (in the meeting) each hold one unread message and
+      // were just nudged.
+      {
+        const read = (body) => op('/api/floor/needs/read', body);
+        const need = (g, a) => g.needs.find((n) => n.channel === MCH && n.agent === a) ?? null;
+        f = await fl();
+        assert(f.capabilities.includes('needs') && f.capabilities.includes('needs_read'), 'the board names the needs and needs_read capabilities');
+        const n0 = need(f, 'noa');
+        eq([n0?.type, n0?.text, n0?.what, n0?.from, n0?.unread, n0?.tasks, n0?.due, typeof n0?.nudged_at, n0?.meeting, need(f, 'oli')?.meeting, need(f, 'mia')],
+          ['nudge', 'for noa alone', 'message', 'mia', 1, 0, false, 'string', null, mid, null],
+          'an agent with mail is a Needs you row with the oldest message\'s words and sender; one just nudged stays on the list, not due; one with nothing waiting has no row');
+        eq(f.needs.map((n) => Date.parse(n.since)).every((t, i, all) => i === 0 || all[i - 1] <= t), true, 'the list is oldest first');
+        r2 = await nudge({ keys: [n0.key, 'n:nobody', n0.key] });
+        eq([r2.status, r2.body.nudged, r2.body.results.map((x) => [x.key === n0.key, x.channel, x.ok])], [200, ['noa'], [[true, MCH, true]]], 'nudge by keys nudges the rows named, each once, quiet or not, and a key that is no row sends nothing');
+        eq((await nudge({ keys: ['n:nobody'] })).body.none, true, 'keys that name no row say none');
+        // Mail that arrives after the row was drawn stays unread.
+        await mcpCall('mia', 'send_message', { body: 'a second for noa', to: 'noa' });
+        let r3 = await read({ keys: [n0.key] });
+        eq([r3.status, r3.body.skipped], [200, [{ key: n0.key, code: 'gone' }]], 'a row that changed since it was drawn (new mail) is not marked by its old key');
+        const n1 = need(await fl(), 'noa');
+        eq([n1.key !== n0.key, n1.unread, n1.text], [true, 2, 'for noa alone'], 'new mail gives the row a new key, and it still speaks for the oldest');
+        eq((await read({ channel: MCH })).body.read.map((x) => [x.agent, x.cleared, x.unread]), [['noa', 2, 0]], 'Mark as read on a floor clears the mail of its rows outside a meeting, saying how many for whom');
+        f = await fl();
+        eq([need(f, 'noa'), on(f, 'noa').nudge.waiting, on(f, 'noa').nudge.due, on(f, 'noa').nudge.nudged_at, need(f, 'oli')?.unread], [null, 0, false, null, 1], 'the row is gone and the agent is no longer waiting; the meeting\'s row is untouched');
+        eq((await mcpCall('noa', 'poll_messages', { since: 99999999 })).messages?.length ?? -1, 0, 'and the agent is not handed that mail when it next reads from where the board has it');
+        r3 = await read({ id: mid });
+        eq([r3.body.read.map((x) => [x.agent, x.cleared]), (await read({ id: mid })).body.none], [[['oli', 1]], true], 'Mark as read in a meeting clears its rows, and a second tap marks nothing');
+        eq([(await read({})).status, (await read({ channel: 'no-such-floor' })).body.code, (await read({ id: 999999 })).body.code], [400, 'no_floor', 'no_room'], 'a body that names nothing, and a floor or meeting the board does not have, are said');
+        const acts = await fetch(`${HOST}/api/activity?limit=10&channel=${MCH}`).then((x) => x.json());
+        assert((acts.rows ?? acts).some((a) => /advance/.test(a.kind ?? a.action ?? '') && a.target === 'noa'), 'each agent\'s mail marked read leaves an audit row, as the desktop\'s does');
+      }
+      eq(mailText(JSON.stringify('plain words')), 'plain words', 'a board message that is words reads as them');
+      eq([mailText(JSON.stringify({ text: 'the text' })), mailText(JSON.stringify({ a: 1 })), mailText('null'), mailText('not json')], ['the text', '{"a":1}', '', 'not json'], 'a structured one reads as its text, else as itself; nothing is nothing');
+      {
+        const g = markNeeds({ channels: [{ channel: 'x', building: 'b1', desks: [
+          { agent: 'a', persona: 'Ann', board: { unread: 2, assigned_open: 1, unread_max_id: 9 }, nudge: { ok: true, waiting: 3, due: true, nudged_at: null }, meeting: 7 },
+          { agent: 'b', persona: 'Bo', board: { unread: 1, unread_max_id: 5 }, nudge: { ok: true, waiting: 1, due: true }, mine: false },
+          { agent: 'c', persona: 'Cy', board: { unread: 1, unread_max_id: 6 }, nudge: { ok: false, code: 'host_offline', waiting: 1, due: false, nudged_at: null } },
+          { agent: 'd', persona: 'Di', board: { unread: 0, assigned_open: 1 }, nudge: { ok: true, waiting: 1, due: true, nudged_at: null } },
+          { agent: 'q', persona: 'Qi', permission: { tool: 'AskUserQuestion', questions: [{ question: 'Which way?' }], more: 1 }, nudge: { ok: false, waiting: 0, due: false } },
+          { agent: 'p', persona: 'Pat', permission: { tool: 'Bash', summary: 'Bash: ls', message: 'List files', more: 0 }, nudge: { ok: false, waiting: 0, due: false } },
+        ] }], queue: [
+          { channel: 'x', agent: 'p', kind: 'permission_request', message: 'm', since: '2026-12-01T00:00:03Z', request_id: 'r1', hosted: true },
+          { channel: 'x', agent: 'q', kind: 'permission_request', message: 'm', since: '2026-12-01T00:00:01Z', request_id: 'r2', hosted: true },
+        ] }, new Map([
+          ['x|a', { message: { id: 8, from: 'bo', text: `late ${'word '.repeat(100)}`, at: '2026-12-01T00:00:05Z' }, task: { id: 3, from: 'cy', title: 'the older task', at: '2026-12-01T00:00:02Z', newest: 4 } }],
+          ['x|d', { message: null, task: { id: 5, from: 'ann', title: 'only a task', at: '2026-12-01T00:00:04Z', newest: 5 } }],
+        ])).needs;
+        eq(g.map((n) => [n.agent, n.type]), [['q', 'question'], ['a', 'nudge'], ['p', 'permission'], ['d', 'nudge']], 'prompts, questions and nudges are one list, oldest first; another operator\'s agent and one the board would not nudge have no row');
+        eq([g[0].text, g[0].more, g[2].text, g[2].request_id, g[2].key], ['Which way?', 1, 'Bash: ls — List files', 'r1', 'p:x/p:r1'], 'a question\'s row says its first question, a permission\'s its tool and description, keyed by the request');
+        eq([g[1].what, g[1].text, g[1].from, g[1].since, g[1].key, g[1].up_to, g[1].building, g[1].meeting], ['task', 'the older task', 'cy', '2026-12-01T00:00:02Z', 'n:x/a:9:4', 9, 'b1', 7], 'a nudge row speaks for the oldest thing waiting, a task when that is older, and its key names the newest message and task');
+        eq([g[3].what, g[3].unread, g[3].up_to ?? null], ['task', 0, null], 'a task alone is a row with nothing to mark read');
+        const long = markNeeds({ channels: [{ channel: 'x', desks: [{ agent: 'a', board: { unread: 1, unread_max_id: 1 }, nudge: { ok: true, waiting: 1, due: true } }] }], queue: [] }, new Map([['x|a', { message: { id: 1, from: 'b', text: `one\n\n  two ${'w'.repeat(400)}`, at: '2026-12-01T00:00:00Z' }, task: null }]])).needs[0].text;
+        eq([long.length, long.startsWith('one two w'), long.endsWith('…')], [NEEDS_TEXT_MAX, true, true], `a row's words are one run of text, cut at ${NEEDS_TEXT_MAX}`);
+        eq(needsNamed({ needs: g }, ['p:x/p:r1', 'zz', 'p:x/p:r1']).map((n) => n.agent), ['p'], 'keys name rows, each once, and a key that is no row names nothing');
+      }
+      for (const a of ['noa', 'oli', 'mia']) await mcpCall(a, 'poll_messages', {});
+      f = await fl();
+      eq([on(f, 'noa').nudge.waiting, on(f, 'noa').nudge.due, on(f, 'noa').nudge.nudged_at], [0, false, null], 'once the agent has read its mail it is no longer waiting, due or marked');
+    }
     eq((await op('/api/floor/meeting/open', { id: 999999 })).body.code, 'no_room', 'a room the board does not have is said, not guessed');
 
     for (let i = 0; i < MEETINGS_KEEP + 2; i++) await op('/api/floor/meeting', { channel: MCH, agents: ['noa'] });
@@ -5147,6 +5359,34 @@ try {
 
   console.log('\nwaking a desk with work waiting and no Claude Code (task 350, costmo 2026-11-23)');
   {
+    {
+      // One wake a look is one try (sim1, 2026-12-01: a desk behind the
+      // first was charged a try at every retry and "gave up" unasked).
+      const k2 = (a) => `g|${a}`;
+      const d2 = (agent, more = {}) => ({ channel: 'g', agent, window_id: null, outside_pid: null, state: 'idle', ...more });
+      const st2 = new Map();
+      const w2 = new Map(['a', 'b', 'c'].map((a) => [k2(a), { unread: 1, unreadMax: 5, tasks: [] }]));
+      const look = (desks, nowMs) => { const r = wakeDue(desks, { work: w2, state: st2, nowMs, after: 1000, retry: 5000, tries: 2, max: 1 }); return [r.wake.map((x) => x.desk.agent), r.gaveUp.map((x) => x.desk.agent)]; };
+      const all = () => [d2('a'), d2('b'), d2('c')];
+      look(all(), 0);
+      eq(look(all(), 1000), [['a'], []], 'with three desks due and one wake a look, the first is woken');
+      eq([st2.get(k2('b')).tries, st2.get(k2('c')).tries], [0, 0], 'and the two behind it are charged no try');
+      eq(look([d2('a', { window_id: 'proc:1' }), d2('b'), d2('c')], 1100), [['b'], []], 'the next look wakes the next one, at once: it was due all along');
+      eq(look([d2('a', { window_id: 'proc:1' }), d2('b', { window_id: 'proc:2' }), d2('c')], 1200), [['c'], []], 'and the one after that');
+      const never = new Map(st2);
+      for (let t = 2000; t <= 60000; t += 1000) look([d2('a', { window_id: 'proc:1' }), d2('b', { window_id: 'proc:2' }), d2('c', { window_id: 'proc:3' })], t);
+      eq([...st2.values()].map((x) => x.said), [false, false, false], 'none of them is ever said to have given up');
+      // The board's own look is the one that sends one wake, so it is the
+      // one that must ask for one: pinned in its text, because nothing in
+      // a suite runs the board's wake timer (it is measured on a real app).
+      assert(/wakeDue\(desks, \{[^}]*\bmax: 1 \}\)/.test(readFileSync(new URL('../src/floor.js', import.meta.url), 'utf8')), 'the board\'s look asks wakeDue for one wake, the number it sends');
+      // A first desk that never comes up does not starve the rest, nor are they charged for it.
+      const st3 = new Map();
+      const look3 = (nowMs) => { const r = wakeDue([d2('a'), d2('b')], { work: w2, state: st3, nowMs, after: 1000, retry: 5000, tries: 2, max: 1 }); return [r.wake.map((x) => x.desk.agent), r.gaveUp.map((x) => x.desk.agent)]; };
+      look3(0);
+      eq([look3(1000), look3(1100), look3(6000), look3(6100), look3(11000), look3(11100)], [[['a'], []], [['b'], []], [['a'], []], [['b'], []], [[], ['a']], [[], ['b']]],
+        'a desk that never comes up is tried its two times and then said, each desk on its own count');
+    }
     const k = (a) => `f|${a}`;
     const desk = (agent, more = {}) => ({ channel: 'f', agent, window_id: null, outside_pid: null, state: 'idle', ...more });
     const state = new Map();

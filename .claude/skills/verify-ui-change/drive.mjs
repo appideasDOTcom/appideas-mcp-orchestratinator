@@ -242,6 +242,8 @@ async function connect(target) {
 
   return {
     targetId: target.id,
+    /** Make this page's tab the one in front: a tab behind another is `hidden`, and Chrome throttles its timers. */
+    front: async () => { await cmd('Page.bringToFront'); },
     /** Minimize this page's window, or bring it back ('normal'): a minimized window is `hidden`, and its timers are throttled. */
     windowState: async (state) => {
       const got = await cmd('Browser.getWindowForTarget', { targetId: target.id });

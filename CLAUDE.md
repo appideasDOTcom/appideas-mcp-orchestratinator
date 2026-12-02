@@ -369,6 +369,18 @@ on was measured on 2.1.330 before it was built
   board the morning it was built, 4 hosted desks and none would wake (all
   running); after the 0.15 upgrade ends their tmux windows, any with unread
   work would.
+  **Only a wake that is sent is a try** (2026-12-01, found on sim1:
+  docs-site/tutorials stood in an error state reading "the floor tried 3
+  times to start this desk's Claude Code … and it did not come up", with
+  not one line for it in its host's log). `wakeDue` charged a try to every
+  desk that was due while `askWakes` sent one a look, so after any restart
+  with several desks waiting, each one behind the first lost its three
+  tries unasked and was said to have given up ten minutes later.
+  `askWakes` passes `max: 1`, a desk left for the next look is charged
+  nothing, and it is woken 15 s on. And giving up waits `WAKE_RETRY_MS`
+  after the last try, where it was said at the next look, five seconds
+  on. For the next reader of an error state: **an error on a desk with no
+  line in its host's log was never asked of the host.**
 - **The host checks each new Claude Code version with the protocol probe**
   (task 351, costmo 2026-11-23: "Orchestratinator breaks every time
   anything comes in even with the slightest difference from before"). The
@@ -749,7 +761,7 @@ the routes, fields and codes a phone relies on.
     had started before the phone's room was open (20 s or more after the
     create), so the phone never saw `starting: true`. Both are held on the
     scratch board and in `test:floor`, with a stand-in for Claude Code.
-  - `check.sh` holds all of it (95 rows), with the mutants in
+  - `check.sh` holds all of it (95 rows then; 160 since the Needs you round), with the mutants in
     `mutants-mobile-meetings.contract.json` beside it.
 - **A code is the promise; the sentence is the board's own page's words**
   (task 381, contract `board.mobile.errors`). The phone's design took
@@ -763,6 +775,193 @@ the routes, fields and codes a phone relies on.
   field** (`agents` on `in_meeting`, `not_in_meeting` and `not_on_floor`;
   `path` and `host` on `desk_taken`; `question` on `unanswered`). A new
   code a phone can meet goes into that contract with its fields.
+- **What a phone draws after an app restart, and what an errored desk
+  carries** (costmo's walk, 2026-12-01; read off the scratch app's board).
+  - Every desk is `stopped` after its app restarts: `hosted.live` true and
+    `hosted.window_open` false, because a host starts none of its desks.
+    That is the normal state, not a fault, and the rule stays. The phone
+    drew it as a grey figure with no hair, the same as `offline`, and he
+    read it as avatars lost. His ruling: an end user does not know what a
+    "stopped agent" is, and the agent stays recognizable (dimmed, not
+    greyed). The drawing and the word are the phone's; the board already
+    tells the two apart and owes nothing.
+  - **What is fixed by a normal interaction is not an error, on any
+    interface** (costmo, 2026-12-01, in the room: "for all interfaces, the
+    errors that have a 'the next message starts it again' solution, we
+    shouldn't be displaying persistent error states. Anything that is
+    'fixed' by a normal user interaction isn't actually an error from the
+    operator's perspective"; and of the lines on his board, "a bunch of
+    'the desk's Claude Code ended (code 143)…' which is totally irrelevant
+    and nothing is broken"). The board applies it, so no app keeps a table
+    (`applyHostEvent`'s `error` case; contract `board.mobile.errors` v4):
+    - **A Claude Code that ended by itself** (`agent_exited`) raises no
+      state: no `awaiting_kind`, no queue entry, no needs-you mark. The desk
+      reads as not running, and its conversation gets one quiet `host`
+      context line with the code. **One ended on purpose says nothing**
+      (`ENDED_ON_PURPOSE`: SIGTERM, or 143; the host does not send it, and
+      the board drops it from a host that still does). At startup the
+      board clears what was filed before (`src/db.js`, beside the
+      `awaiting_code` column). Not held by a suite: the host's own SIGTERM
+      branch, because the stand-in exits 0 on SIGTERM; a real `claude -p`
+      exits 143 (desktop-dev's three desks on sim1).
+    - **An error about one request leaves no state** (`PASSING_ERRORS`:
+      a message not delivered, a refused take, a busy `/model`, …). It is
+      an error turn, marked `passing: true`, which is still what hands a
+      lost message back to the box.
+    - **What stands**: `agent_missing`, `held_elsewhere`, an answer that
+      failed twice, Claude Code's own errors (`api_error`; his ruling for
+      the phone by dialog: shown as Needs you, never "Error"),
+      `signed_out`, and any code nobody has heard of. A new host error
+      code is put in `PASSING_ERRORS` or left to stand on purpose.
+  - **An errored desk carries a code beside its sentence** (task 414,
+    2026-12-01; contract `board.mobile.errors`, "an errored agent"). His
+    walk showed the phone's error card quoting "the desk's Claude Code
+    ended (code 143)…", the board's nouns, because the host's code was
+    dropped in `applyHostEvent`. Now `session.awaiting_code` (read only
+    while `awaiting_kind` is `error`), `code` on the queue entry, and
+    `code` on an `error` turn (`turns.code`) carry it: the host's own
+    (`agent_exited`, `agent_missing`, `not_delivered`, `held_elsewhere`,
+    …), or the board's for an error Claude Code wrote, `api_error` or
+    `signed_out` (`errorCodeOf`). Claude Code's own short code is not
+    promised: a usage limit's has not been measured on a real one, so
+    every such error is `api_error` with Claude Code's words. `stop.code:
+    no_window` is the stop button's refusal, not a reason.
+  - **A turn that starts ends the error before it** (`clearDeskError`, on
+    the host's `state: working`). Only the plugin's UserPromptSubmit did
+    that, so a desk whose hook did not run read "error" for ever after its
+    next reply (the scratch board's stand-in has no plugin, which is how
+    it was seen). Not on a relayed turn: the message that ended a process
+    was filed after the error that said so. Rows in `test:floor` ("task
+    414"), `mutants-error-code.suite.json`, and check.sh's "an errored
+    agent", which ends the stand-in with `DIE`.
+- **Nudges for a phone** (task 416, costmo 2026-12-01: "There is no place
+  on either tablet or phone that I can A) see that an agent needs a nudge,
+  B) nudge an agent, or C) nudge all agents that need a nudge (on a floor
+  or in a room)"). Contract `board.mobile`, "nudges"; capability `nudges`.
+  - **Who needs one is said by the board, once** (`markNudges` in
+    `src/floor.js`, run in `floorFor`, which is `/api/floor`'s body).
+    `desk.nudge.waiting` (unread plus unclaimed tasks), `due`, `nudged_at`;
+    `channel.nudges`; `meetings[].nudges`. The page still derives its own
+    three ways (`nudgeWaiting`, `deskNudgeable`, the room's Nudge); a phone
+    cannot be told to upgrade, so it reads these and derives nothing.
+  - **One route, `POST /api/floor/nudge`**: `{channel, agent}` is the
+    bell, due or not; `{channel}` and `{id}` nudge the due agents of a
+    floor or a meeting, resolved against the payload the viewer reads, so
+    the icon's count and the tap agree. Each is `chatTo` with the bell's
+    word; a meeting's is recorded as a room message. `started` on a result
+    is an agent that had no process and is being started.
+  - **A just-nudged agent is not due for `NUDGE_QUIET_MS` (2 min)**, or
+    until it reads its mail (`live.nudged`, set in `chatTo` for the word
+    from any door). The developer's number, at site-designer's ask (the
+    phone was going to hold the mark for 30 s itself); in the board's
+    memory, so a restart forgets it and the agent is due again.
+  - **A floor's count leaves out agents in a meeting**, and nudge all on
+    the floor leaves them to the meeting: the phone's design (a meeting is
+    where its agents are). The desktop's floor tab counts them too, his
+    ruling for a tab; these are different surfaces, on purpose.
+  - **Another operator's agent is never due, and its bell is
+    `desk_not_yours`**: a nudge sends an agent to its own mail.
+  - **A nudge's turn is marked** (`fromOf`: `nudge: 'operator'` for the
+    bell's word, `'floor'` for the board's own wake, `WAKE_PREFIX`).
+    site-designer, on the phone's first shots: the wake sentence stood
+    under "You → Ingest" in the desktop's nouns. The phone draws one quiet
+    line from the mark and never the text.
+  - **A due mark that comes back seconds after a nudge-all is new mail**
+    (mobile-dev's reading on sim1, read off the board: the agent polled,
+    replied, and its roommates answered it). Real agents in a meeting
+    answer each other. Not held quiet through that: his call if it reads
+    as noisy.
+  - Rows: `test:floor` ("Nudges for a phone"), `test:service`,
+    check.sh's "nudges" (it gives agents mail over MCP, `mcp.mjs`), and
+    `mutants-nudges.suite.json`. **A row in check.sh's later sections
+    reads who is where from the board, not from the seed**: by then
+    earlier rows have answered the prompts and moved the meeting's
+    members (three reds on the first run, all the fixture's).
+- **Needs you for a phone** (task 426, costmo 2026-12-01, the round after
+  Teams: "Nudges are 'needs you' items. Pending nudges need to be included
+  on the Needs you list"). Contract `board.mobile` v10, "needs you";
+  capabilities `needs` and `needs_read`.
+  - **One list, made by the board** (`markNeeds` in `src/floor.js`, run
+    after `markNudges` in `floorFor`): `needs[]` on `/api/floor`, typed
+    `nudge | permission | question | error`, oldest first, each with the
+    row's words (`text`, one line, 300 characters). The phone had `queue[]`
+    and `desk.nudge` and would have joined and typed them itself. `queue[]`
+    is unchanged, and the page reads none of this.
+  - **A nudge row speaks for the oldest thing waiting**, a message or an
+    unclaimed task (`oldestWaiting`, `store.oldestUnread` /
+    `oldestAssigned`: one row an agent, since `/api/floor` is every
+    window's poll). A just-nudged agent keeps its row, `due: false`, so the
+    bell's tap is seen. An agent the board would not nudge has none.
+  - **A key names the thing, not the row**: a nudge's carries the newest
+    unread id and the newest task id, so new mail is a new key. Both
+    routes resolve keys against the viewer's own `needs[]` (`needsNamed`),
+    which is what keeps another operator's rows and a guest's other
+    buildings out with no check of their own.
+  - **Mark as read changes the board, not a view** (his two answers by
+    dialog: "Clear the agent's mail", the desktop's Mark read, over a
+    "seen" mark; and for an error row "Yes, dismiss it"). `POST
+    /api/floor/needs/read` with `{keys}`, `{channel}` (a floor's nudge rows
+    outside a meeting) or `{id}` (a meeting's). A nudge row's mail is
+    marked read up to the row's own `up_to`, so mail that arrived after the
+    draw answers `gone` and stays unread; an open task still waits. An
+    error row is `clearDeskError`. A prompt is `not_readable`: it waits on
+    an answer. An audit row an agent. Do not re-propose "seen".
+  - **`{keys}` on `/api/floor/nudge`** nudges the nudge rows named, for a
+    group that is neither a floor nor a meeting (the phone's Types view).
+  - **An error row's words are Claude Code's own, without its short code**
+    (`errorWords`; site-designer on sim1: "overloaded_error: " stood in
+    front of them). The desk's own line keeps "<code>: <words>" (issue #15).
+  - **An agent stands as an error only through the StopFailure hook.** The
+    transcript's `isApiErrorMessage` record files the error turn and sets
+    no state, so on sim1 a record appended by hand made a turn and no row
+    (the first recipe given to desktop-dev, and wrong; the hook's body
+    posted to `/api/ingest` made the row). **Owed, not measured**: whether a
+    host-run `-p` desk with the plugin fires StopFailure on a real API
+    error. If it does not, a real usage limit shows in the conversation and
+    not on Needs you, and the relayed error turn would have to raise the
+    state itself.
+  - How each row type is put on a scratch or real board is in
+    **mobile-scratch-board**, "Needs you: one of every row type".
+  - Rows: `test:floor` ("Needs you for a phone", and the error row beside
+    task 414's), `test:service` (a guest naming the owner's row), check.sh's
+    "needs you" (160 rows in all), `mutants-needs.suite.json` (12 of 12
+    caught beside a green control; the two about a prompt survived until
+    the suite had a prompt row of its own, since the phone check's rows are
+    not in `npm test`). Grouping,
+    hues and the grouping preference are the phone's alone.
+- **The composer's tools for a phone** (costmo's second list on the Teams
+  walk, 2026-12-01: attach files, model and effort, Sessions, stop, saved
+  prompts; contract `board.mobile` v9). Almost all of it was already the
+  page's routes, and worked through the relay unchanged; it was unwritten,
+  not unbuilt. What was added, each behind a capability:
+  - **`attachments`**: a message's files are marked on its turn (`fromOf`
+    through `attachedOf`: `words` and `attached: [{name, path}]`), so a
+    phone parses no path; and `/meeting/send` takes `files`, since a room
+    window sends its files one desk at a time through the chat route and a
+    phone has the one route. A copy with files is folded by its `words`
+    (`meetingFold`). A second session still starting is refused its copy
+    (`second_starting`): a held copy keeps words alone.
+  - **`models`**: `/api/floor` carries `models` and `efforts`
+    (`MODEL_CHOICES`, `EFFORT_LEVELS`). The page keeps its own
+    `MODEL_CHOICES`; `test:floor` holds the two to one list, so a model
+    added to one and not the other is red.
+  - **Saved prompts were always the board's** (`saved_prompts`,
+    `/api/prompts`), never a browser's, so "share them with the system"
+    needed nothing built: the phone reads the desktop's library.
+  - The service's relay cuts an upload at 128 MiB and at 10 minutes a
+    request (service-dev, msg 5841): a slow uplink fails on time, not size.
+  - Rows: `test:floor`, and check.sh's "attachments, model and effort,
+    sessions, saved prompts" (144 rows in all).
+- **Before a field is called missing, the payload is read** (2026-12-02,
+  the question-form restyle). The phone's agent asked for a description
+  under each choice, reading the contract as having none. The board had
+  sent `options[].detail` since issue #7 (`formFromInput`; `test:floor`,
+  "each choice keeps its description"); it was unwritten, as the composer's
+  tools were. It is in `board.mobile` now ("question form: a choice's
+  description"). So "can the board add X for the phone" starts with the
+  builder in `src/floor.js` and a `curl` of `/api/floor`, then the contract
+  file. The scratch board's stand-in form carries no descriptions; a real
+  Claude Code gives one on nearly every choice.
 - **The board's contracts are files, published from the file**
   ([`scripts/contract.mjs`](scripts/contract.mjs),
   [`docs/contracts/`](docs/contracts/); 2026-11-30). `save <key>` writes a
@@ -779,12 +978,51 @@ the routes, fields and codes a phone relies on.
   contracts, which name where we test and are theirs. The hand-kept
   copies in `docs/service/` (board-relay.md, board-files.md) are older
   prose; the JSON is what was set.
-- **0.17.0 is a number, not a release** (his words: the public release is
+- **0.17.0 was to be a number, not a release, and then shipped** ("The
+  0.17.0 release", below, with phones hidden). His words at the time: the public release is
   likely 0.18.x, after semi-live 0.17.x rounds in which desktop and Docker
   releases may carry mobile features hidden or inert). This repo's half is
   additive and needs no switch; the desktop's Phones and tablets pane has
   its own. Real devices are tested against development code through the
   ngrok dev service, never held for production.
+
+## The 0.17.0 release (2026-11-30), and how a release round can take two hours
+
+0.17.0 did ship as a release after all, the same evening as the mobile
+UI/UX round: core v0.17.0 = fe4bedb (PR #72, tree of 6f4314a), desktop main
+dd4774b, service 358f56a live in production, the tap at 0.17.0. Kickoff to
+published was two hours. What it carried that is not mobile: the popout
+desk-size fix, the quick-quit hold fix (`held_wid`), the re-take fix
+(host/index.js, `desk.ensure()` through `resumable()`), and a relayed page
+that polls an away board less (task 397, `pollHold` in src/ui/app.js).
+
+- **Phones are not in a release yet** (costmo, by dialog, in this order:
+  "Pairing off in production", then "Hide it entirely"). The production
+  service mints and redeems no pairing code (`ORCH_DEVICE_PAIRING` unset;
+  `pairing_offered: false` on /v1/me, 403 `pairing_unavailable`), and a
+  release build of the desktop app shows no Phones and tablets section
+  (`PHONES_IN_RELEASE = false`, the desktop repo). The board's half is
+  additive and has no switch, as before. Unhiding is the desktop's flag, its
+  packaged row, and the service's variable; nothing in this repo.
+- **The round's shape, which is why it did not stall** (his words at
+  kickoff: "I spent a very frustrating number of very frustrated hours
+  stopping agents from running many, many series' of VERY long running
+  tests … do not get stuck"). QA directed it, and everything for costmo
+  went through QA. Each developer froze its tree and posted, from runs
+  already made, the readings and a list of user-visible changes with
+  file:line. QA ran the chain and the release pages once, in its own clone.
+  Nothing over about ten minutes started without an estimate and QA's word.
+  Findings were triaged hard into "next round"; only what could hurt a user
+  of this release moved the tree. Real Claude Code probes ran once
+  (protocol-probe and ask-probe, under three minutes together).
+- **Owed from QA's review of #72** (its PR threads have the detail):
+  `before=` paging on `/api/floor/turns` walks the index from the newest
+  turn (39 ms a read on a 300,000-turn desk, and `/meeting/turns` runs it
+  per desk); no test:service row for `meetings[].asking`; the phone-only
+  refusals `in_meeting`, `bad_to`, `meeting_empty`, `meeting_ended` are
+  asserted only in mobile-scratch-board's check, which `npm test` does not
+  run. Done since the merge: pop-scale in the release pages, check-relayed
+  in front, the CDP step-over.
 
 ## Meeting rooms on a shared floor, /clear, and the visibility boxes (0.16.3)
 
@@ -1686,7 +1924,7 @@ repo (`projects/appideas-mcp-orchestratinator/audit-2026-11-17.md`).
   host in words now that every prompt arrives as data. Rows in `test:host`.
 - **One stack** (finding 5): Tests, above.
 - **The release gate is one command: `npm run release-gate`** (item A).
-  Every suite and the release page checks (eighteen since 0.14.6, which added check-plate-fit and check-ask), on the Node and the
+  Every suite and the release page checks (twenty-eight since 0.17.0; `ALL` in run-release-pages.sh is the list), on the Node and the
   packages that ship, with one log whose first line names the head, the
   tree and `node -v`, and whose last is `EXIT=`. Both halves run even
   when the first is red. Measured with a red seeded in a copy, one in
@@ -3060,6 +3298,17 @@ and both raise paths always move. That is a contract,
 A page-driven move added for any other reason would raise that window in
 the app, so it changes that entry first.
 
+**A native menu on the wrong screen in the app is the window's position,
+not the page** (costmo, 2026-12-01: Take a desk's Floor dropdown opened two
+monitors away, in the released 0.17.0 app too). Every dropdown here is a
+plain `<select>`, so macOS draws its menu where Electron says the window
+is. On macOS 27.2.1 with Electron 45.2.3 a window dragged by hand
+sometimes kept its old position (plain Electron too, 2 of 6, desktop-dev's
+measurement). The fix is the app's (`src/main/window-drift.ts`, the last
+section of its `docs/desktop-app.md`). So such a report goes to
+desktop-dev with the control's markup, and no page-drawn picker is built
+for it.
+
 Riding along: a desk's open nameplate card now follows the desk when the
 rooms are redrawn, since desks move with nothing clicked. One thing not
 built, deliberate for now: the board view shows nothing of a meeting.
@@ -3899,6 +4148,14 @@ handoffs, each a pass or a break with a screenshot (desktop-dev's
 start-scratch.mjs). The one step only a person takes is the browser sign-in;
 nothing else is put on his list as a proof. Reading the gate (0.15.0's
 round, and 0.16.0's from its fourth bullet):
+- **A page opened first in a check is a hidden tab once a second one
+  opens, and Chrome throttles its timers** (0.17.0: check-relayed's
+  task-397 rows red 3 in the gate and in 2 of 6 alone runs, "0 polls in
+  10 s"; with the page brought to the front, 5 of 5). Print
+  `document.visibilityState` at the failing step before reading product
+  code. `p.front()` in drive.mjs; the section is in **verify-ui-change**.
+  And run-release-pages steps over a CDP port something else holds (an
+  Electron of another project sat on 9333, the `meeting` check's).
 - **A page check can find its port taken by another session's rig**
   (run-release-pages numbers ports 8941 up; QA's rig held 8952, so
   check-floor-windows printed "refusing: PORT … is taken" and no verdict).

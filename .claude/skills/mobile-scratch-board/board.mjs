@@ -47,6 +47,7 @@ import { randomBytes, createHmac } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mail, mcpCall } from './mcp.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../../..');
@@ -301,4 +302,8 @@ else if (cmd === 'down') { stopAll(st); await waitGone(st); console.log('down');
 else if (cmd === 'reset') { stopAll(st); await waitGone(st); rmSync(FIX, { recursive: true, force: true }); await up(); }
 else if (cmd === 'asks') { await raise(st); await sleep(1500); await status(st); }
 else if (cmd === 'say') { const [channel, agent, ...words] = rest; console.log(JSON.stringify(await say(st, channel, agent, words.join(' ')))); }
+// An agent that needs a nudge (board.mobile, "nudges"): one unread board
+// message for it. `read` is the agent reading its mail, which ends that.
+else if (cmd === 'mail') { const [channel, agent] = rest; console.log(JSON.stringify(await mail(st, channel, agent))); }
+else if (cmd === 'read') { const [channel, agent] = rest; console.log(JSON.stringify({ read: (await mcpCall(st, channel, agent, 'poll_messages', {})).count })); }
 else { console.error(`unknown: ${cmd}`); process.exit(2); }

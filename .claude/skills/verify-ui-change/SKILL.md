@@ -1943,6 +1943,29 @@ processes, a CDP origin flag, and Node's WebSocket — all wrong, all disproved
 afterwards by testing the socket on its own. **Suspect the page-side promise
 first.**
 
+## A tab behind another is hidden, and its timers are not the page's
+
+Found on PR #72's release run (2026-11-30). A check that opens a second
+page (`open()` twice in one Chrome) leaves the first one `hidden`:
+`document.visibilityState` reads `hidden` and `document.hidden` is true for
+the page opened first, for the rest of the check. Two things follow, and
+both read as product faults:
+
+- **app.js polls nothing in a hidden tab** (`tick()` returns on
+  `document.hidden`), so `/api/state` is never asked there. Only the floor's
+  own poll runs (`/api/floor` and the `/api/activity` it fetches with it).
+- **Chrome throttles a hidden tab's timers**, and under load it can hold them
+  for tens of seconds. check-relayed's task-397 rows counted polls on such a
+  tab: 4 of 6 alone runs passed, with reds like "0 polls in 10 s" and a page
+  that did not see its board come back. With the page in front, 5 of 5.
+
+So a row that counts polls, or waits on something only a timer brings, puts
+its page in front first: `await p.front()` (drive.mjs, CDP
+`Page.bringToFront`), then asserts `document.visibilityState === 'visible'`
+as a fixture row, as check-relayed.mjs does before its 397 section. To find
+out whether a red is this, print `document.visibilityState` for each page
+at the failing step before reading any product code.
+
 ## Two fixture traps specific to this board
 
 Both cost a re-seed before they were understood, and both look like the feature

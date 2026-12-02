@@ -21,7 +21,9 @@ desk any more. For a desk, use these:
    folder, on haiku, with a scratch MCP server, in `default` mode whatever
    the person's settings say (`host/canary.js` passes it; under a
    `defaultMode` of auto nothing asks and every row about a prompt read as
-   Claude Code having changed). 32 rows on 2.1.330 and 2.1.331: init,
+   Claude Code having changed). 32 rows on 2.1.330, 2.1.331 and 2.1.332 (SAME, 2026-11-30, about a
+   minute; with ask-probe's background-subagent run the pair is under three
+   minutes, so it fits inside a release round): init,
    the lifecycle receipt, permission rows and "don't ask again", a message
    written while a permission stands taken only after the answer (what the
    host's hold rests on), questions with typed answers, `/btw`, `/mcp` reconnect,

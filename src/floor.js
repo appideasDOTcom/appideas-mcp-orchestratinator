@@ -413,7 +413,232 @@ export const MOBILE_API = 1;
 // message held for a second session that is still starting (tasks 385 and
 // 387). A name of its own, so a phone knows before it offers the tick box,
 // not from a refusal afterwards.
-export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds'];
+/**
+ * Errors that are about one thing somebody asked for (a message, an answer,
+ * a take, a command) and not about the desk. They are said once, as an
+ * error turn where the words can be read and a lost message handed back,
+ * and they leave no state on the desk: no needs-you mark, no queue entry
+ * (costmo, 2026-12-01, for every interface: "Anything that is 'fixed' by a
+ * normal user interaction isn't actually an error from the operator's
+ * perspective"; site-designer's table for the phone, LAYOUTS v2.17, which
+ * asked for the list to be the board's and not a copy in each app). A
+ * turn carrying one of these says `passing: true`. Any other code, a code
+ * nobody has heard of, and no code at all stand on the desk until its next
+ * turn starts: Claude Code not installed (agent_missing), another app
+ * holding the conversation (held_elsewhere), an answer that failed twice.
+ */
+export const PASSING_ERRORS = new Set([
+  'not_delivered', 'not_taken', 'exited', 'no_process', 'stale_request', 'upload_failed', 'legacy_busy',
+  'busy', 'refused', 'picker', 'empty', 'bad_decision', 'no_answer', 'press_failed', 'signin_failed', 'released',
+  'bind_failed', 'bind_refused', 'seat_failed', 'seat_refused', 'seat_no_editor', 'reopen_failed', 'unbind_failed', 'no_key',
+]);
+
+/** A desk's Claude Code ended by a stop somebody asked for, in the host's sentence. */
+export const ENDED_ON_PURPOSE = /Claude Code ended \((SIGTERM|code 143)\)/;
+
+/** The bell's word, here and on the page (NUDGE_WORD in src/ui/floor.js). */
+export const NUDGE_WORD = 'nudge';
+
+/**
+ * How long an agent just nudged is not due again. A nudge is taken at once
+ * and read a little later (an idle agent polls within seconds; one mid-turn
+ * when its turn ends), and until its mail is read it still has mail. Without
+ * this the icon stays lit after the tap and a second tap sends every agent
+ * the word again (site-designer, design v2.12: the phone was going to hold
+ * the mark itself for 30 s). The board's number, and it may change.
+ */
+export const NUDGE_QUIET_MS = Number(process.env.ORCH_NUDGE_QUIET_MS) || 120_000;
+
+/**
+ * Who needs a nudge, said once for every reader of /api/floor (board.mobile,
+ * "nudges"). The page derives the same thing in three places (nudgeWaiting,
+ * deskNudgeable, the room's Nudge); a phone reads these, so the rule cannot
+ * be copied wrong on a device that cannot be told to upgrade.
+ *   desk.nudge.waiting    unread board messages plus open tasks assigned to
+ *                         it and not claimed (the ✉ and ☰ badges added). A
+ *                         claimed task is not waiting: it knows about it.
+ *   desk.nudge.nudged_at  when it was last nudged, while it still has
+ *                         something waiting and for NUDGE_QUIET_MS; else null
+ *   desk.nudge.due        waiting, the board would nudge it now (nudge.ok),
+ *                         not nudged in the last NUDGE_QUIET_MS, this
+ *                         viewer's own agent, and drawn: not hidden, not on
+ *                         an archived floor.
+ *   channel.nudges        how many of its agents are due and in no meeting.
+ *                         An agent in a meeting is counted on its meeting
+ *                         alone, the phone's design: a meeting is where its
+ *                         agents are. (The desktop's floor tab counts them
+ *                         too, his ruling for a tab; a different surface.)
+ *   meetings[].nudges     which of its present agents are due
+ * Run after `mine` and `meeting` are set. Additive: `ok`, `code`, `reason`,
+ * `host` and `opens` are as they were. `nudged`: deskKey -> ms, the board's
+ * memory of the bell's word going out (live.nudged).
+ */
+export function markNudges(out, nudged = null, nowMs = Date.now()) {
+  const due = new Set();
+  for (const c of out.channels ?? []) {
+    for (const d of c.desks ?? []) {
+      const k = deskKey(c.channel, d.agent);
+      const waiting = (d.board?.unread ?? 0) + (d.board?.assigned_open ?? 0);
+      const at = nudged?.get(k) ?? null;
+      const quiet = waiting > 0 && at != null && nowMs - at < NUDGE_QUIET_MS;
+      if (at != null && !quiet) nudged.delete(k);
+      const isDue = waiting > 0 && !quiet && !!d.nudge?.ok && d.mine !== false && !d.hidden && !c.archived;
+      d.nudge = { ...(d.nudge ?? { ok: false }), waiting, due: isDue, nudged_at: quiet ? new Date(at).toISOString() : null };
+      if (isDue) due.add(k);
+    }
+    c.nudges = (c.desks ?? []).filter((d) => d.nudge.due && d.meeting == null).length;
+  }
+  for (const m of out.meetings ?? []) m.nudges = (m.agents ?? []).filter((a) => due.has(deskKey(m.channel, a)));
+  return out;
+}
+
+/**
+ * What a board message says, as plain words for a list row. A body is
+ * stored as JSON: a string, or an object an agent built (its `text`,
+ * `body`, `message` or `summary` when it has one, else the JSON itself).
+ */
+export function mailText(body) {
+  let v = body;
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch { /* words already */ } }
+  if (v == null) return '';
+  if (typeof v === 'string') return v;
+  if (typeof v === 'object') {
+    for (const k of ['text', 'body', 'message', 'summary', 'title']) if (typeof v[k] === 'string' && v[k].trim()) return v[k];
+    return JSON.stringify(v);
+  }
+  return String(v);
+}
+
+/** How much of a message a Needs you row carries. The phone cuts to its two lines. */
+export const NEEDS_TEXT_MAX = 300;
+const rowText = (t) => {
+  const s = String(t ?? '').replace(/\s+/g, ' ').trim();
+  return s.length > NEEDS_TEXT_MAX ? `${s.slice(0, NEEDS_TEXT_MAX - 1)}…` : s;
+};
+
+/**
+ * An error's sentence without Claude Code's short code in front. The desk's
+ * own line is "<code>: <words>" (issue #15: both are said there), and a
+ * list row on a phone shows the words as Claude Code's own (site-designer,
+ * 2026-12-01: "overloaded_error: " is a machine code in front of them). The
+ * item's `code` is the board's, beside it.
+ */
+export const errorWords = (m) => String(m ?? '').replace(/^[a-z][a-z0-9_]*: (?=\S)/, '');
+
+/**
+ * Everything that needs the operator, as one list (board.mobile, "needs";
+ * costmo, 2026-12-01, the phone's Needs you screen: "Nudges are 'needs you'
+ * items. Pending nudges need to be included on the Needs you list"). The
+ * phone had `queue[]` for prompts and errors and `desk.nudge` for nudges,
+ * and would have joined, ordered and typed them itself, on a device that
+ * cannot be told to upgrade when a rule here changes. So the board says it
+ * once: `needs[]`, oldest first, each item typed, with the row's words.
+ *   nudge       an agent of this viewer's with something waiting that is
+ *               due, or was nudged inside the quiet time and has not read
+ *               its mail yet (`due` false, `nudged_at` set: the row stays,
+ *               so the bell's tap is seen to have done something).
+ *   permission  a prompt standing on a desk; `question` when it is an
+ *               AskUserQuestion form
+ *   error       an error that stands (board.mobile.errors)
+ * `key` names the thing, not the row: a nudge's changes when the agent gets
+ * something new, a prompt's with the request, an error's with when it was
+ * raised. That is what "mark as read" will hold. Run after markNudges, on
+ * the payload the viewer reads, so `queue` is already this viewer's own.
+ * `mail`: deskKey -> { message, task }, the oldest of each (store.oldestUnread,
+ * oldestAssigned). `queue[]` and every desk field stay as they were.
+ */
+export function markNeeds(out, mail = null) {
+  const needs = [];
+  const desks = new Map();
+  for (const c of out.channels ?? []) for (const d of c.desks ?? []) desks.set(deskKey(c.channel, d.agent), { c, d });
+  for (const q of out.queue ?? []) {
+    const at = desks.get(deskKey(q.channel, q.agent));
+    const d = at?.d ?? null;
+    const base = { channel: q.channel, agent: q.agent, persona: q.persona ?? d?.persona ?? null, building: at?.c.building ?? null, meeting: q.meeting ?? d?.meeting ?? null, since: q.since ?? null };
+    if (q.kind === 'error') {
+      needs.push({ key: `e:${q.channel}/${q.agent}:${q.since ?? ''}`, type: 'error', ...base, text: rowText(errorWords(q.message)), code: q.code ?? null, turn: d?.last_turn?.role === 'error' ? d.last_turn.id : null });
+      continue;
+    }
+    const p = d?.permission ?? null;
+    const question = p?.tool === 'AskUserQuestion';
+    const words = question ? (p.questions?.[0]?.question ?? q.message) : (p ? [p.summary, p.message].filter(Boolean).join(' — ') : q.message);
+    needs.push({
+      key: `p:${q.channel}/${q.agent}:${q.request_id ?? q.since ?? ''}`, type: question ? 'question' : 'permission', ...base, text: rowText(words),
+      request_id: q.request_id ?? null, tool: p?.tool ?? null, via: p?.via ?? null, more: p?.more ?? 0, answerable: !!q.hosted,
+    });
+  }
+  for (const { c, d } of desks.values()) {
+    const n = d.nudge;
+    if (!n || !(n.due || (n.nudged_at && n.waiting > 0)) || d.mine === false || d.hidden || c.archived) continue;
+    const w = mail?.get(deskKey(c.channel, d.agent)) ?? {};
+    const m = w.message ?? null;
+    const t = w.task ?? null;
+    // The row speaks for the oldest thing waiting, a message or a task.
+    const first = m && t ? (Date.parse(m.at) <= Date.parse(t.at) ? m : t) : (m ?? t);
+    needs.push({
+      key: `n:${c.channel}/${d.agent}:${d.board?.unread_max_id ?? 0}:${t?.newest ?? 0}`, type: 'nudge',
+      channel: c.channel, agent: d.agent, persona: d.persona ?? null, building: c.building ?? null, meeting: d.meeting ?? null,
+      since: first?.at ?? null, text: rowText(first ? (first === t ? t.title : m.text) : ''),
+      what: first ? (first === t ? 'task' : 'message') : null, from: first?.from ?? null,
+      waiting: n.waiting, unread: d.board?.unread ?? 0, tasks: d.board?.assigned_open ?? 0,
+      // What Mark as read advances to: the newest message this row was drawn for.
+      up_to: d.board?.unread_max_id ?? null,
+      due: !!n.due, nudged_at: n.nudged_at ?? null, opens: !!n.opens,
+    });
+  }
+  const when = (x) => { const v = Date.parse(x.since ?? ''); return Number.isFinite(v) ? v : Infinity; };
+  needs.sort((a, b) => when(a) - when(b) || (a.key < b.key ? -1 : 1));
+  out.needs = needs;
+  return out;
+}
+
+/** The rows of a viewer's needs[] that a list of keys names, each once, in the list's order. */
+export function needsNamed(f, keys) {
+  const by = new Map((f.needs ?? []).map((n) => [n.key, n]));
+  return [...new Set((keys ?? []).map((k) => String(k)))].map((k) => by.get(k)).filter(Boolean);
+}
+
+/** deskKey -> the oldest unread message and the oldest unclaimed task, for markNeeds. */
+export function oldestWaiting(store) {
+  const mail = new Map();
+  const at = (k) => { if (!mail.has(k)) mail.set(k, { message: null, task: null }); return mail.get(k); };
+  for (const m of store.oldestUnread?.() ?? []) at(deskKey(m.channel, m.agent)).message = { id: m.id, from: m.from ?? null, text: mailText(m.body), at: iso(m.created_at) };
+  for (const t of store.oldestAssigned?.() ?? []) at(deskKey(t.channel, t.agent)).task = { id: t.id, from: t.from ?? null, title: t.title, at: iso(t.created_at), newest: t.newest };
+  return mail;
+}
+
+export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read'];
+
+/**
+ * The models a desk can be put on, as the page's select offers them
+ * (MODEL_CHOICES in src/ui/floor.js; test:floor holds the two to one list).
+ * Said on /api/floor with EFFORT_LEVELS for a phone, which cannot be told
+ * to upgrade when a name is added (board.mobile, "model and effort").
+ */
+export const MODEL_CHOICES = [
+  { value: 'fable', label: 'Fable' },
+  { value: 'opus', label: 'Opus' },
+  { value: 'sonnet', label: 'Sonnet' },
+  { value: 'haiku', label: 'Haiku' },
+];
+
+/**
+ * The files a message carried, apart from its words (board.mobile,
+ * "attachments"). The host writes them under the words as a list, "Attached
+ * by the operator:" (or "by <agent>:", board.files; "from the floor:" before
+ * 2026-11-17) and one "- <path>" a line; the page splits that itself
+ * (splitAttached). A phone reads `attached: [{name, path}]` and `words`, the
+ * text without the list, and never parses a path. Only a text ending in
+ * exactly such a list: anything else that looks like one is somebody's words.
+ */
+const ATTACHED_LIST = /(?:^|\n\n)Attached (?:by [^\n:]{1,80}|from the floor):\n((?:- [^\n]+(?:\n|$))+)\n*$/;
+export function attachedOf(text) {
+  const s = String(text ?? '').replace(/\r\n?/g, '\n');
+  const m = ATTACHED_LIST.exec(s);
+  if (!m) return null;
+  const files = m[1].split('\n').filter(Boolean).map((l) => l.slice(2)).map((path) => ({ name: path.split(/[\\/]/).pop(), path }));
+  return { words: s.slice(0, m.index), attached: files };
+}
 
 /**
  * Can anything be typed into this desk's window right now, and if not, why not?
@@ -571,6 +796,14 @@ export function askingWhy(pending) {
 }
 
 /** A turn that found the desk signed out, said as the host says it (host/claude.js SIGNED_OUT_WORDS; test:floor holds the two to one). */
+/**
+ * The code for an error Claude Code wrote itself (its StopFailure hook, or
+ * the isApiErrorMessage record the relay files): `signed_out` for the one
+ * the board words itself, `api_error` for any other. Claude Code's own
+ * short code ("invalid_request") is in the sentence and is not promised to
+ * a phone: its list is not ours and has not been measured.
+ */
+export const errorCodeOf = (said) => (said === SIGNED_OUT_WORDS ? 'signed_out' : 'api_error');
 export const SIGNED_OUT_WORDS = 'Not logged in: Claude Code is signed out on this machine. Press Sign in on this desk to sign in again.';
 
 /**
@@ -940,8 +1173,10 @@ export function canaryOf(c) {
  * in progress" with its message unread). The word first, for agents that
  * know it, then the work and what to do about it.
  */
+/** How a wake begins: what fromOf knows one by. */
+export const WAKE_PREFIX = 'nudge — the floor woke you: ';
 export function wakeText(w) {
-  return `nudge — the floor woke you: ${wakeWords(w)} waiting for you on the board. Poll your messages and list your open tasks.`;
+  return `${WAKE_PREFIX}${wakeWords(w)} waiting for you on the board. Poll your messages and list your open tasks.`;
 }
 
 /** "3 unread messages, 1 task": what a wake is for, in words. */
@@ -958,7 +1193,7 @@ export function wakeWords(w) {
  * deskKey → true for a desk hidden, archived or asking. Returns the desks
  * to wake now and the ones given up on just now.
  */
-export function wakeDue(desks, { work, state, skip = new Map(), blocked = () => false, nowMs = Date.now(), after = WAKE_AFTER_MS, retry = WAKE_RETRY_MS, tries = WAKE_TRIES } = {}) {
+export function wakeDue(desks, { work, state, skip = new Map(), blocked = () => false, nowMs = Date.now(), after = WAKE_AFTER_MS, retry = WAKE_RETRY_MS, tries = WAKE_TRIES, max = Infinity } = {}) {
   const wake = [];
   const gaveUp = [];
   for (const d of desks) {
@@ -980,9 +1215,22 @@ export function wakeDue(desks, { work, state, skip = new Map(), blocked = () => 
     if (s.sig === sig) {
       // Woken for this work already: again only if that start never came up.
       if (s.ran) continue;
-      if (s.tries >= tries) { if (!s.said) { s.said = true; gaveUp.push({ desk: d, w }); } continue; }
+      // Given up only once the last try has had its time to come up: said
+      // at the next look, five seconds on, it could be said about a start
+      // that was still on its way.
+      if (s.tries >= tries) { if (!s.said && nowMs - s.at >= retry) { s.said = true; gaveUp.push({ desk: d, w }); } continue; }
       if (nowMs - s.at < retry) continue;
     }
+    // Only a wake that is sent is a try. The caller sends `max` a look
+    // (one a host, WAKE_SPACING_MS apart), and this used to charge every
+    // desk that was due: with several waiting, as after any app restart,
+    // each one behind the first lost a try per retry without ever being
+    // started, and ten minutes later the floor said it "tried 3 times to
+    // start this desk's Claude Code … and it did not come up" about a desk
+    // it had never asked for (docs-site/tutorials on sim1, 2026-12-01: an
+    // error on the desk, and not one line for it in its host's log). A
+    // desk left for the next look is still due then.
+    if (wake.length >= max) continue;
     s.sig = sig;
     s.tries += 1;
     s.at = nowMs;
@@ -1197,7 +1445,9 @@ export function meetingFold(rows, sends) {
   return rows.map((r) => {
     if (r.role !== 'user' || typeof r.text !== 'string') return r;
     const at = Date.parse(r.created_at);
-    const words = r.text.trim();
+    // A copy that carried files has their list under its words: matched by
+    // the words (fromOf's `words`), as the message was recorded.
+    const words = (typeof r.words === 'string' ? r.words : r.text).trim();
     // `sent_at`: a copy held for a second session that was starting went
     // out then, so its window is counted from there (task 387).
     const took = (x) => (x.results ?? []).find((y) => y.agent === r.agent && y.ok) ?? null;
@@ -1827,15 +2077,15 @@ export function ingestHookEvent(store, body, live = null) {
     live?.publish(key, { type: 'state', state: s });
   };
 
-  const turn = (role, text, toolName = null, via = null) => {
+  const turn = (role, text, toolName = null, via = null, code = null) => {
     const clipped = clip(text);
     if (!clipped && !toolName) return 0;
     const id = store.insertTurn({
-      channel, agent, session_id: sessionId, role, text: clipped, tool_name: toolName, via,
+      channel, agent, session_id: sessionId, role, text: clipped, tool_name: toolName, via, code,
     });
     live?.publish(deskKey(channel, agent), {
       type: 'turn',
-      turn: { id, session_id: sessionId, role, text: clipped, tool_name: toolName, via, created_at: new Date().toISOString() },
+      turn: { id, session_id: sessionId, role, text: clipped, tool_name: toolName, via, code, created_at: new Date().toISOString() },
     });
     return id;
   };
@@ -2101,8 +2351,9 @@ export function ingestHookEvent(store, body, live = null) {
       const said = code === 'authentication_failed' || /^\s*Not logged in\b/i.test(words ?? '')
         ? SIGNED_OUT_WORDS
         : code && words ? `${code}: ${words}` : words ?? code ?? 'the turn ended with an API error';
-      if (!mirrored) recorded = turn('error', said);
-      store.setAwaiting(sessionId, 'error', clip(said, 500));
+      const why = errorCodeOf(said);
+      if (!mirrored) recorded = turn('error', said, null, null, why);
+      store.setAwaiting(sessionId, 'error', clip(said, 500), why);
       break;
     }
 
@@ -2210,6 +2461,7 @@ export function createLive() {
    * this message arriving only if it was recorded after the send.
    */
   const sentAfter = new Map(); // deskKey -> id of the last user turn when the send was accepted
+  const nudged = new Map();    // deskKey -> ms the bell's word was last sent to it (markNudges)
   const watchers = new Map();  // deskKey -> Set<fn>
   const waiters = new Map();   // host_id -> wake fn for a held work request
   const rescanAsked = new Map(); // host_id -> ms when it was last asked to look at its roots
@@ -2298,6 +2550,7 @@ export function createLive() {
     clearedAt,
     delivery,
     sentAfter,
+    nudged,
     rescanAsked,
     subscribe(key, fn) {
       if (!watchers.has(key)) watchers.set(key, new Set());
@@ -2577,11 +2830,11 @@ function applyHostEvent(store, live, hostId, ev) {
   const placeholder = placeholderSession(hostId, channel, agent);
   const sessionId = str(ev.session_id) ?? desk.sdk_session_id ?? placeholder;
   const now = new Date().toISOString();
-  const turn = (role, text, toolName = null, via = null) => {
+  const turn = (role, text, toolName = null, via = null, code = null) => {
     const clipped = clip(text);
     if (!clipped && !toolName) return 0;
-    const id = store.insertTurn({ channel, agent, session_id: sessionId, role, text: clipped, tool_name: toolName, via });
-    live.publish(key, { type: 'turn', turn: { id, session_id: sessionId, role, text: clipped, tool_name: toolName, via, created_at: now } });
+    const id = store.insertTurn({ channel, agent, session_id: sessionId, role, text: clipped, tool_name: toolName, via, code });
+    live.publish(key, { type: 'turn', turn: { id, session_id: sessionId, role, text: clipped, tool_name: toolName, via, code, created_at: now } });
     return id;
   };
   const state = (s) => {
@@ -2774,7 +3027,8 @@ function applyHostEvent(store, live, hostId, ev) {
       // An error is the record Claude Code writes when a turn ends in one
       // (isApiErrorMessage), or the host's own, in the same role the hook's
       // StopFailure uses — one role for the desk to read either by.
-      else if (role === 'user' || role === 'assistant' || role === 'thinking' || role === 'error') turn(role, ev.text, null, via);
+      else if (role === 'error') turn(role, ev.text, null, via, errorCodeOf(ev.text));
+      else if (role === 'user' || role === 'assistant' || role === 'thinking') turn(role, ev.text, null, via);
       else return false;
       // No turn is written while the window compacts, so a turn is the end of
       // any compaction still on the desk — the belt to the boundary's braces.
@@ -3057,6 +3311,15 @@ function applyHostEvent(store, live, hostId, ev) {
         if (live.pending.get(key)?.host_ask) break;
         if (store.clearDeskCompacting(channel, agent)) live.publish(key, { type: 'compacting', compacting: null });
       }
+      // A turn that starts ends the error before it. The plugin's
+      // UserPromptSubmit did this alone, so a desk whose hook did not run
+      // read "error" for ever after its next message was answered (found by
+      // mobile-scratch-board's check, whose stand-in has no plugin, task
+      // 414; board.mobile says a message is how a desk continues after an
+      // error). On `working`, the host's word at a turn's init, and not on
+      // a relayed turn: the transcript's loop is not the events', and the
+      // message that ended a process arrived after the error that said so.
+      if (s === 'working') store.clearDeskError(channel, agent);
       state(s);
       break;
     }
@@ -3138,6 +3401,24 @@ function applyHostEvent(store, live, hostId, ev) {
       // (see host/index.js, case 'permission'). Same re-offer either way: it
       // is the same map, keyed by desk, and the failure the desk shows back is
       // whichever kind of prompt was actually standing.
+      // A desk's Claude Code that ended by itself is not an error (costmo,
+      // 2026-12-01, for every interface: "the errors that have a 'the next
+      // message starts it again' solution, we shouldn't be displaying
+      // persistent error states. Anything that is 'fixed' by a normal user
+      // interaction isn't actually an error from the operator's
+      // perspective"). The desk reads as not running, which it is, and the
+      // next message starts it. One quiet line in its conversation says it
+      // ended, with the code for a reader that words it itself. And one
+      // that was ended on purpose (SIGTERM, or 143 as a shell reports it:
+      // the app quitting, a restart) says nothing at all: his board showed
+      // "a bunch of 'the desk's Claude Code ended (code 143)…' which is
+      // totally irrelevant and nothing is broken". Read off the sentence
+      // too, because a host from before this still sends it.
+      if (str(ev.code) === 'agent_exited') {
+        if (!ENDED_ON_PURPOSE.test(str(ev.message) ?? '')) turn('context', str(ev.message) ?? 'its Claude Code ended; the next message starts it again', 'host', null, 'agent_exited');
+        state('idle');
+        break;
+      }
       const failed = ['answer_failed', 'startup_answer_failed'].includes(str(ev.code)) ? live?.answered.get(key) : null;
       // Re-offering is right once — an answer that genuinely did not take leaves
       // the window still holding the question. It is wrong twice. A failure that
@@ -3159,7 +3440,10 @@ function applyHostEvent(store, live, hostId, ev) {
       // note that only reaches one of them is a note the operator can miss.
       const said = (str(ev.message) ?? 'the host reported an error') +
         (failed && !again ? ' — this is the second time, so the form is not being offered again. Open the window to see what it is holding.' : '');
-      turn('error', said);
+      // The host's code goes with the sentence (task 414), as the host gave
+      // it: a name, or nothing.
+      const why = /^[a-z][a-z0-9_]{0,39}$/.test(str(ev.code) ?? '') ? str(ev.code) : null;
+      turn('error', said, null, null, why);
       // By desk, not by `sessionId`. A host event carries no session id, so the
       // id above is whatever `hosted_desks` happens to hold — and before the
       // host has reported which conversation it is watching, that is a
@@ -3173,8 +3457,10 @@ function applyHostEvent(store, live, hostId, ev) {
       // startup case) — painting the desk red on top of it turned "the window
       // asks whether it may start" into "something went wrong". The chat line
       // above still says what happened; the prompt says what to do.
-      if (str(ev.code) !== 'startup_question') {
-        store.setDeskAwaiting(channel, agent, again ? 'permission_request' : 'error', clip(said, 500));
+      // Nor for an error about one request (PASSING_ERRORS): it is said
+      // above, and the desk is as it was.
+      if (str(ev.code) !== 'startup_question' && (again || !PASSING_ERRORS.has(why))) {
+        store.setDeskAwaiting(channel, agent, again ? 'permission_request' : 'error', clip(said, 500), why);
         state(again ? 'awaiting' : 'idle');
       }
       break;
@@ -3233,9 +3519,23 @@ export function attributedText({ fromOp, fromName, deskOp, deskOpName, ownerName
  */
 const FROM_LINE = /^From ([^\n]{1,80}):\n\n([\s\S]*)$/;
 export function fromOf(t) {
+  // An error about one request, not the desk (PASSING_ERRORS): marked, so
+  // a reader says it on the message or as a notice, never as the agent's
+  // state.
+  if (t?.role === 'error' && PASSING_ERRORS.has(t.code)) return { ...t, passing: true };
   if (!t || t.role !== 'user' || typeof t.text !== 'string') return t;
   const m = FROM_LINE.exec(t.text);
-  return m ? { ...t, from: m[1], text: m[2] } : t;
+  if (m) { const f = attachedOf(m[2]); return { ...t, from: m[1], text: m[2], ...(f ?? {}) }; }
+  // A nudge is marked (board.mobile, "nudges"; site-designer on the phone's
+  // first shots, 2026-12-01: the bell's word, and the floor's own wake
+  // sentence, stood in the conversation as the operator's message, in the
+  // desktop's nouns). `nudge: 'operator'` is the bell's word, sent by a
+  // person; `nudge: 'floor'` is the board waking a desk with work waiting
+  // (wakeText), which nobody typed. The text stays, for every other reader.
+  const nudge = t.text === NUDGE_WORD ? 'operator' : t.text.startsWith(WAKE_PREFIX) ? 'floor' : null;
+  if (nudge) return { ...t, nudge };
+  const files = attachedOf(t.text);
+  return files ? { ...t, ...files } : t;
 }
 
 /** Who a guest is, for filtering a payload to its buildings: null for anyone else. */
@@ -3485,6 +3785,7 @@ export function buildFloor(store, live = null, sessions = null) {
             persona: p.persona,
             kind: s?.awaiting_kind ?? 'permission_request',
             message: s?.awaiting_message ?? booting?.summary ?? null,
+            code: s?.awaiting_kind === 'error' ? s.awaiting_code ?? null : null,
             since,
             waiting_seconds: since ? Math.max(0, Math.round((nowMs - Date.parse(since)) / 1000)) : null,
             cwd: s?.cwd ?? h?.cwd ?? null,
@@ -3692,11 +3993,12 @@ export function buildFloor(store, live = null, sessions = null) {
                 ended_at: iso(s.ended_at),
                 awaiting_kind: s.awaiting_kind,
                 awaiting_message: s.awaiting_message,
+                awaiting_code: s.awaiting_kind === 'error' ? s.awaiting_code ?? null : null,
                 awaiting_since: awaitingSince,
               }
             : null,
           last_turn: t
-            ? fromOf({ role: t.role, text: t.text, tool_name: t.tool_name, via: t.via ?? null, at: iso(t.created_at), id: t.id })
+            ? fromOf({ role: t.role, text: t.text, tool_name: t.tool_name, via: t.via ?? null, code: t.code ?? null, at: iso(t.created_at), id: t.id })
             : null,
           // What this agent last said or thought, which is what its thought
           // bubble shows.
@@ -4141,7 +4443,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       const hidden = new Set(store.listDeskFlags().map((f) => deskKey(f.channel, f.agent)));
       const desks = store.listHostedDesks().filter((d) => d.host_id === hostId);
       const skip = new Map(desks.map((d) => { const k = deskKey(d.channel, d.agent); return [k, archived.has(d.channel) || hidden.has(k) || !!live.pending.get(k)]; }));
-      const { wake, gaveUp } = wakeDue(desks, { work, state: wakeState, skip, blocked: (d) => !!deliverable(d, now).error, nowMs: now });
+      const { wake, gaveUp } = wakeDue(desks, { work, state: wakeState, skip, blocked: (d) => !!deliverable(d, now).error, nowMs: now, max: 1 });
       for (const { desk: d, w } of gaveUp) {
         applyHostEvent(store, live, hostId, { type: 'error', channel: d.channel, agent: d.agent, code: 'wake_gave_up', message: `the floor tried ${WAKE_TRIES} times to start this desk's Claude Code for the work waiting on it (${wakeWords(w)}), and it did not come up, so it has stopped trying for this work. A message to the desk starts it; the host's log says what happened at each start.` });
       }
@@ -4548,11 +4850,15 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     res.json({ ok: true, op, ...(paused ? { paused: dropped } : { dropped }), hosts_offline: still.length ? [] : hosts });
   });
 
-  router.get('/api/floor', (req, res) => {
+  router.get('/api/floor', (req, res) => res.json(floorFor(req)));
+  // The floor as this viewer reads it: the route above, and what "nudge
+  // all" resolves against (/api/floor/nudge), so the two cannot disagree
+  // about who needs one.
+  function floorFor(req) {
     sweep();
     // `owner`: the owner's name as the board last verified it (relay hello),
     // so the page names whose a desk is rather than "the board owner".
-    const out = { ...buildFloor(store, live, sessions), viewer: viewerOf(req), owner: store.ownerName?.() ?? null, mobile_api: MOBILE_API, capabilities: MOBILE_CAPABILITIES };
+    const out = { ...buildFloor(store, live, sessions), viewer: viewerOf(req), owner: store.ownerName?.() ?? null, mobile_api: MOBILE_API, capabilities: MOBILE_CAPABILITIES, models: MODEL_CHOICES, efforts: EFFORT_LEVELS };
     // Whose each desk is, for this viewer (board.relay v6; desktop-dev's
     // walk: Pat's floor said "1 need you", with the red mark, for a question
     // only Chris can answer). `mine` is false on another operator's desk; its
@@ -4599,7 +4905,141 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       const t = out.channels.filter((c) => !c.archived);
       out.totals = { channels: t.length, desks: t.reduce((n, c) => n + c.desks.length, 0), live: t.reduce((n, c) => n + c.live, 0), awaiting: out.queue.length, hosted: t.reduce((n, c) => n + c.desks.filter((d) => d.hosted?.live).length, 0), archived: out.channels.length - t.length };
     }
-    res.json(out);
+    return markNeeds(markNudges(out, live.nudged), oldestWaiting(store));
+  }
+
+  /**
+   * A nudge from a phone (board.mobile, "nudges"; costmo, 2026-12-01: no
+   * place on the phone to see that an agent needs a nudge, nudge it, or
+   * nudge all that need one on a floor or in a room). One route, three
+   * bodies, and the board decides who is due at that instant from the
+   * payload this viewer reads (`floorFor`), so the icon's count and the
+   * click cannot disagree:
+   *   {channel, agent}  the bell: that agent, waiting or not
+   *   {channel}         every agent on that floor that is due
+   *   {id}              every agent in that meeting that is due, sent as a
+   *                     room message so the meeting's record has it
+   * Each is the chat route's own body (`chatTo`) with the bell's word, so a
+   * nudge is refused desk by desk for exactly a message's reasons, plus the
+   * nudge verdict's (a desk that is asking takes no nudge). Agents with a
+   * process first, as the page's nudgePlan orders them: one with none holds
+   * its host's line while it starts. `none: true` when nobody was due: said,
+   * not an error, because a poll a moment old can show an icon for mail an
+   * agent has just read.
+   */
+  router.post('/api/floor/nudge', auth.adminGuard, (req, res) => {
+    const f = floorFor(req);
+    const deskOn = (channel, agent) => f.channels.find((c) => c.channel === channel)?.desks.find((d) => d.agent === agent) ?? null;
+    const running = (channel) => (a) => (deskOn(channel, a)?.hosted?.window_open ? 0 : 1);
+    const one = (channel, agent) => {
+      const v = deskOn(channel, agent)?.nudge;
+      if (v && !v.ok) return { agent, ok: false, code: v.code ?? null, error: v.reason ?? 'not sent' };
+      const r = chatTo(req, channel, agent, NUDGE_WORD);
+      // `started`: it had no Claude Code running, and the nudge starts it
+      // on its conversation (the verdict's `opens`), so a caller can say
+      // "2 were asleep and are starting".
+      return r.status === 200 ? { agent, ok: true, started: !!v?.opens } : { agent, ok: false, code: r.body?.code ?? null, error: r.body?.error ?? 'not sent' };
+    };
+    if (req.body?.id != null) {
+      const room = roomOr404(req, res);
+      if (!room) return;
+      if (room.ended_at) return res.status(409).json({ error: 'This meeting has ended.', code: 'meeting_ended' });
+      const due = f.meetings.find((m) => m.id === room.id)?.nudges ?? [];
+      if (!due.length) return res.json({ ok: true, none: true, nudged: [], results: [] });
+      const order = [...due].sort((a, b) => running(room.channel)(a) - running(room.channel)(b));
+      const results = order.map((a) => one(room.channel, a));
+      const sid = store.addMeetingSend(room.id, NUDGE_WORD, order, results, req.relay?.name ?? null);
+      return res.json({ ok: results.some((r) => r.ok), nudged: results.filter((r) => r.ok).map((r) => r.agent), results, send: sid });
+    }
+    // {keys}: the Needs you rows named (board.mobile, "needs"), for a group
+    // that is neither a floor nor a meeting: the phone's Types view has one
+    // "pending messages" group across every team. Resolved against this
+    // viewer's own needs[], so a key that is no longer a nudge row there
+    // (read meanwhile, another operator's, a prompt's) sends nothing. Each
+    // is the bell: a row named is nudged whether or not its quiet time ran.
+    if (Array.isArray(req.body?.keys)) {
+      const rows = needsNamed(f, req.body.keys).filter((n) => n.type === 'nudge');
+      if (!rows.length) return res.json({ ok: true, none: true, nudged: [], results: [] });
+      const results = rows.sort((a, b) => running(a.channel)(a.agent) - running(b.channel)(b.agent)).map((n) => ({ channel: n.channel, key: n.key, ...one(n.channel, n.agent) }));
+      return res.json({ ok: results.some((r) => r.ok), nudged: results.filter((r) => r.ok).map((r) => r.agent), results });
+    }
+    const channel = str(req.body?.channel);
+    const agent = str(req.body?.agent);
+    if (!channel) return res.status(400).json({ error: 'channel (with or without agent) a meeting id, or keys is required' });
+    if (agent) {
+      // Another operator's agent is not this one's to nudge: a nudge sends
+      // it to its own mail, which is its operator's call (board.relay v5).
+      if (!deskOn(channel, agent)) return res.status(409).json(hostedOrWhyNot(channel, agent).error ? hostedOrWhyNot(channel, agent) : { error: `${agent} is not on ${channel}.`, code: 'not_hosted' });
+      if (deskOn(channel, agent).mine === false) return res.status(403).json({ error: `${agent} on ${channel} is another operator's desk.`, code: 'desk_not_yours' });
+      const r = one(channel, agent);
+      return res.status(r.ok ? 200 : 409).json(r.ok ? { ok: true, nudged: [agent], results: [r] } : { error: r.error, code: r.code, results: [r] });
+    }
+    const floor = f.channels.find((c) => c.channel === channel);
+    if (!floor) return res.status(404).json({ error: `There is no floor named ${channel}.`, code: 'no_floor' });
+    // Agents in a meeting are their meeting's to nudge (markNudges).
+    const due = floor.desks.filter((d) => d.nudge?.due && d.meeting == null).map((d) => d.agent);
+    if (!due.length) return res.json({ ok: true, none: true, nudged: [], results: [] });
+    const results = [...due].sort((a, b) => running(channel)(a) - running(channel)(b)).map((a) => one(channel, a));
+    res.json({ ok: results.some((r) => r.ok), nudged: results.filter((r) => r.ok).map((r) => r.agent), results });
+  });
+
+  /**
+   * Mark as read, from the Needs you list (board.mobile, "needs"; costmo,
+   * 2026-12-01, by dialog, twice: for a pending nudge "Clear the agent's
+   * mail", the desktop's Mark read, over a "seen" mark that would have left
+   * the mail and the Teams bell as they were; and for an error row "Yes,
+   * dismiss it"). So it changes the board, not a view, and the row is gone
+   * on every device:
+   *   a nudge row   the agent's unread board messages are marked read for
+   *                 it, up to the id the row's key carries, so mail that
+   *                 arrived after the row was drawn stays unread. An open
+   *                 task still waits, and its agent is still due.
+   *   an error row  the error is cleared (clearDeskError): the agent reads
+   *                 as idle, and its error line stays in the conversation.
+   *   a prompt      never: it waits on an answer. Skipped, `not_readable`.
+   * Bodies: {keys:[…]} names rows; {channel} is that floor's nudge rows
+   * outside a meeting and {id} a meeting's, as nudge all reads them. All
+   * resolved against the needs[] this viewer reads, so nobody marks
+   * another operator's agent's mail read, and a guest reaches its own
+   * buildings' floors only. One audit row an agent, as the desktop writes.
+   */
+  router.post('/api/floor/needs/read', auth.adminGuard, (req, res) => {
+    const f = floorFor(req);
+    let rows;
+    const skipped = [];
+    if (Array.isArray(req.body?.keys)) {
+      const keys = req.body.keys.map((k) => String(k)).slice(0, 500);
+      rows = needsNamed(f, keys);
+      const have = new Set(rows.map((n) => n.key));
+      for (const k of keys) if (!have.has(k)) skipped.push({ key: k, code: 'gone' });
+    } else if (req.body?.id != null) {
+      const room = roomOr404(req, res);
+      if (!room) return;
+      rows = f.needs.filter((n) => n.type === 'nudge' && n.meeting === room.id);
+    } else {
+      const channel = str(req.body?.channel);
+      if (!channel) return res.status(400).json({ error: 'keys, a channel, or a meeting id is required' });
+      if (!f.channels.some((c) => c.channel === channel)) return res.status(404).json({ error: `There is no floor named ${channel}.`, code: 'no_floor' });
+      rows = f.needs.filter((n) => n.type === 'nudge' && n.channel === channel && n.meeting == null);
+    }
+    const actor = req.relay?.name ? `${req.relay.name} (remote)` : 'operator';
+    const read = [];
+    for (const n of rows) {
+      if (n.type === 'nudge') {
+        if (!n.unread || !n.up_to) { skipped.push({ key: n.key, code: 'nothing_unread' }); continue; }
+        const before = store.unreadCounts().find((r) => r.channel === n.channel && r.agent === n.agent)?.unread ?? 0;
+        store.advancePollCursor(n.channel, n.agent, n.up_to);
+        const after = store.unreadCounts().find((r) => r.channel === n.channel && r.agent === n.agent)?.unread ?? 0;
+        store.logAdmin(n.channel, 'advance', { actor, target: n.agent, detail: `marked ${before - after} message(s) read up to id ${n.up_to}` });
+        live.nudged.delete(deskKey(n.channel, n.agent));
+        read.push({ key: n.key, type: 'nudge', channel: n.channel, agent: n.agent, cleared: before - after, unread: after, tasks: n.tasks });
+      } else if (n.type === 'error') {
+        store.clearDeskError(n.channel, n.agent);
+        store.logAdmin(n.channel, 'desk.error.dismiss', { actor, target: n.agent, detail: `dismissed: ${n.code ?? 'error'}` });
+        read.push({ key: n.key, type: 'error', channel: n.channel, agent: n.agent, code: n.code ?? null });
+      } else skipped.push({ key: n.key, code: 'not_readable' });
+    }
+    res.json({ ok: true, none: !read.length, read, skipped, cleared: read.reduce((t, r) => t + (r.cleared ?? 0), 0) });
   });
 
   /**
@@ -4838,6 +5278,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (said.refused) return { status: 403, body: said.refused };
     store.enqueueHostWork(h.host_id, channel, agent, 'chat', files.length ? { text: said.text, files } : { text: said.text });
     live.wake(h.host_id);
+    // The bell's word, from any door (the page's bell, a room's Nudge, the
+    // nudge route): the agent is not due again for a while (markNudges).
+    if (text === NUDGE_WORD) live.nudged.set(deskKey(channel, agent), Date.now());
     return { status: 200, body: { ok: true, host: h.host_name ?? h.host_id, ...(files.length ? { files: files.length } : {}) } };
   }
 
@@ -6077,11 +6520,26 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (!room) return;
     if (room.ended_at) return res.status(409).json({ error: 'This meeting has ended.', code: 'meeting_ended' });
     const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
-    if (!text) return res.status(400).json({ error: 'text is required' });
+    // Files staged by /api/floor/upload, as on /api/floor/chat (board.mobile,
+    // "attachments"): a room window sends its files one desk at a time
+    // through the chat route, and a phone has this one route for a room.
+    // Each copy is the chat route's, so a desk whose computer takes no
+    // files is refused for itself alone (host_no_uploads in its result).
+    const ids = req.body?.files ?? null;
+    const hasFiles = Array.isArray(ids) && ids.length > 0;
+    if (!text && !hasFiles) return res.status(400).json({ error: 'text is required' });
     if (text.length > CHAT_MAX) return res.status(400).json({ error: `text must be ${CHAT_MAX} characters or fewer` });
     const cmd = commandOf(text);
     const bad = commandRefusal(cmd);
     if (bad) return res.status(400).json(bad);
+    let files = [];
+    if (hasFiles) {
+      if (!uploads) return res.status(409).json({ error: 'This board takes no attachments.', code: 'no_uploads' });
+      if (cmd) return res.status(400).json({ error: 'A command cannot carry files. Send the files as a message of their own.', code: 'command_files' });
+      const got = uploads.resolve(ids);
+      if (got.error) return res.status(got.code === 'upload_gone' ? 410 : 400).json(got);
+      files = got.files;
+    }
     const present = room.participants.filter((p) => !p.absent).map((p) => p.agent);
     let to = present;
     if (req.body?.to != null) {
@@ -6100,8 +6558,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const starting = (agent) => { const t = store.twinOf(room.channel, agent); return !!t?.for_meeting && !!t.by_board && !store.hostedDesk(room.channel, agent); };
     const waits = [];
     const results = order.map((agent) => {
+      // Words wait for a session that is starting; files do not (a held
+      // copy keeps the words alone, and files sent without a word of it
+      // would be files lost), so that one copy is refused, in words.
+      if (starting(agent) && files.length) return { agent, ok: false, code: 'second_starting', error: `${agent} is still starting, so the files were not sent to it. Send them again once it is in the meeting.` };
       if (starting(agent)) { waits.push(agent); return { agent, ok: true, held: 'starting' }; }
-      const r = chatTo(req, room.channel, agent, text, [], cmd);
+      const r = chatTo(req, room.channel, agent, text, files, cmd);
       return r.status === 200 ? { agent, ok: true } : { agent, ok: false, code: r.body?.code ?? null, error: r.body?.error ?? 'not sent' };
     });
     const sid = store.addMeetingSend(room.id, text, order, results, req.relay?.name ?? null);

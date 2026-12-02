@@ -12,5 +12,30 @@
   },
   "codes whose sentence names only what the phone already holds (the agent, team or computer it just acted on), so no field": "working, not_working, no_window, asking, signed_out, held_by_editor, host_offline, host_refused, not_hosted, no_host, unknown_folder, stale_choice, stale_request, bad_name, bad_agents, bad_to, no_room, meeting_ended, meeting_empty, desk_not_yours, host_not_yours, relay_local_only",
   "two that keep the board's sentence": "host_refused: its sentence is the reason a computer's own software was refused (a version mismatch), written for that case; show it. And a room message's results[].error for a desk the phone has no words for.",
-  "status": "On develop at commit cb25a13 (2026-11-30), the two added fields included. Held by mobile-scratch-board's check.sh (a mutant removing each added field is red on its row)."
+  "an errored agent (task 414, 2026-12-01): the same rule for an error that stands on an agent, not only a refused request": {
+    "where the code is": "session.awaiting_code on the desk in /api/floor (non-null only while session.awaiting_kind is 'error'; null otherwise), `code` on that agent's queue[] entry (null on a prompt's entry), and `code` on a turn of role 'error' in /api/floor/turns, /api/floor/meeting/turns and the stream's turn event (null on every other turn). The sentence stays beside each (awaiting_message, message, text). A board or a computer from before this sends no code: quote the sentence, as before.",
+    "the rule": "Word a code you know in your own nouns. For a code you have never heard of, or null, show the board's sentence as given. Never parse the sentence: an exit number, a signal or Claude Code's last lines are in it for a person who wants them, and are not promised.",
+    "when the error ends": "A standing error ends when the agent's next turn starts: awaiting_kind and awaiting_code go null, so sending a message is how an agent continues. The error turn stays in the conversation with its code.",
+    "what is not a reason": "stop.code 'no_window' on a desk is why the stop button would be refused (nothing is running to stop). It says nothing about an error.",
+    "costmo's rule (2026-12-01), which the board applies so no app keeps a table": "'For all interfaces, the errors that have a \"the next message starts it again\" solution, we shouldn't be displaying persistent error states. Anything that is \"fixed\" by a normal user interaction isn't actually an error from the operator's perspective.' So the board raises an error state (awaiting_kind 'error', a queue entry, awaiting_code) only for an error about the agent itself that a message does not fix. Three kinds follow.",
+    "1. not an error at all: the agent's Claude Code ended": {
+      "agent_exited": "Its Claude Code ended by itself. No awaiting_kind, no queue entry, no awaiting_code. The agent reads as not running (hosted.window_open false: the phone's asleep), and nudge.opens is true: the next message or nudge starts it on its conversation. Its conversation gets one quiet line: a turn of role 'context', tool_name 'host', code 'agent_exited'. Word it or leave it undrawn.",
+      "ended on purpose": "A Claude Code ended by a stop somebody asked for (the app quitting, a restart: SIGTERM, or 143) says nothing anywhere: no line, no state."
+    },
+    "2. passing: about one request, said once, never the agent's state": {
+      "how to tell": "A turn of role 'error' with passing: true (and its code). The agent's state is whatever it was; nothing is in the queue for it. Say it on the message it is about, or as a notice.",
+      "codes": "not_delivered, not_taken, exited (a message did not reach the agent: say it on that message; send again), upload_failed (a file could not be fetched or written; nothing was sent), no_process, stale_request (an answer for a prompt already over), legacy_busy, busy, refused, picker, empty, bad_decision, no_answer, press_failed, signin_failed, released, bind_failed, bind_refused, seat_failed, seat_refused, seat_no_editor, reopen_failed, unbind_failed, no_key."
+    },
+    "3. standing: the agent needs the operator": {
+      "how to tell": "session.awaiting_kind 'error' with awaiting_code, a queue[] entry with code, and a turn of role 'error' with that code and no passing. It ends when the agent's next turn starts.",
+      "agent_missing": "Claude Code could not be started on that computer: not installed, or not where Orchestratinator looks. A message does not fix it.",
+      "held_elsewhere": "Another app on that computer has this conversation open, so no second copy was started beside it.",
+      "wake_gave_up": "The board tried three times, five minutes apart, to start this agent's Claude Code for work waiting on it (unread messages or a task), and it did not come up. It stands because it is real: a start that failed three times will likely fail again, and work is waiting with nobody on it. A message tries once more; the computer's log says why each start failed.",
+      "api_error": "Claude Code itself stopped on an error (a usage limit, an API error). Its own words are the sentence. costmo's ruling for the phone (by dialog, 2026-12-01): shown as Needs you with Claude Code's words and 'Send a message to carry on', never as 'Error'.",
+      "signed_out": "Claude Code is signed out on that computer; the desk also carries signin. The remedy is Sign in.",
+      "answer_failed": "Answers did not reach Claude Code. The first time the board puts the question back (a prompt again, not an error); only a second failure stands as an error.",
+      "no code, or a code not listed here": "Stands. Show the board's sentence."
+    }
+  },
+  "status": "Refusals: on develop at cb25a13 (2026-11-30). An errored agent, as first published (v3): develop 330ccbb. The three kinds (v4, costmo's rule): in core's tree on top of f9657a5, PATCH TEAMS-C. Held by test:floor, test:host (a real host: a Claude Code that ends leaves a quiet line and no state) and mobile-scratch-board's check.sh ('an agent whose Claude Code ended')."
 }
