@@ -952,6 +952,16 @@ the routes, fields and codes a phone relies on.
     request (service-dev, msg 5841): a slow uplink fails on time, not size.
   - Rows: `test:floor`, and check.sh's "attachments, model and effort,
     sessions, saved prompts" (144 rows in all).
+- **Before a field is called missing, the payload is read** (2026-12-02,
+  the question-form restyle). The phone's agent asked for a description
+  under each choice, reading the contract as having none. The board had
+  sent `options[].detail` since issue #7 (`formFromInput`; `test:floor`,
+  "each choice keeps its description"); it was unwritten, as the composer's
+  tools were. It is in `board.mobile` now ("question form: a choice's
+  description"). So "can the board add X for the phone" starts with the
+  builder in `src/floor.js` and a `curl` of `/api/floor`, then the contract
+  file. The scratch board's stand-in form carries no descriptions; a real
+  Claude Code gives one on nearly every choice.
 - **The board's contracts are files, published from the file**
   ([`scripts/contract.mjs`](scripts/contract.mjs),
   [`docs/contracts/`](docs/contracts/); 2026-11-30). `save <key>` writes a
