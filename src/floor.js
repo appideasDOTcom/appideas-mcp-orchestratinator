@@ -517,6 +517,15 @@ const rowText = (t) => {
 };
 
 /**
+ * An error's sentence without Claude Code's short code in front. The desk's
+ * own line is "<code>: <words>" (issue #15: both are said there), and a
+ * list row on a phone shows the words as Claude Code's own (site-designer,
+ * 2026-12-01: "overloaded_error: " is a machine code in front of them). The
+ * item's `code` is the board's, beside it.
+ */
+export const errorWords = (m) => String(m ?? '').replace(/^[a-z][a-z0-9_]*: (?=\S)/, '');
+
+/**
  * Everything that needs the operator, as one list (board.mobile, "needs";
  * costmo, 2026-12-01, the phone's Needs you screen: "Nudges are 'needs you'
  * items. Pending nudges need to be included on the Needs you list"). The
@@ -547,7 +556,7 @@ export function markNeeds(out, mail = null) {
     const d = at?.d ?? null;
     const base = { channel: q.channel, agent: q.agent, persona: q.persona ?? d?.persona ?? null, building: at?.c.building ?? null, meeting: q.meeting ?? d?.meeting ?? null, since: q.since ?? null };
     if (q.kind === 'error') {
-      needs.push({ key: `e:${q.channel}/${q.agent}:${q.since ?? ''}`, type: 'error', ...base, text: rowText(q.message), code: q.code ?? null, turn: d?.last_turn?.role === 'error' ? d.last_turn.id : null });
+      needs.push({ key: `e:${q.channel}/${q.agent}:${q.since ?? ''}`, type: 'error', ...base, text: rowText(errorWords(q.message)), code: q.code ?? null, turn: d?.last_turn?.role === 'error' ? d.last_turn.id : null });
       continue;
     }
     const p = d?.permission ?? null;

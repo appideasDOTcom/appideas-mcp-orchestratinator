@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, mailText, needsNamed, NEEDS_TEXT_MAX } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords } from '../src/floor.js';
 import { addressed } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -1715,8 +1715,9 @@ try {
     // Needs you (board.mobile, "needs"): the same error as one typed row,
     // and Mark as read dismisses it (costmo, 2026-12-01: "Yes, dismiss it").
     const need = f414.needs.find((n) => n.agent === 'packer');
-    eq([need?.type, need?.code, need?.text, need?.key === `e:${CH}/packer:${need?.since}`, need?.turn === packRows.at(-1)?.id], ['error', 'api_error', 'invalid_request: Autocompact is thrashing: the context refilled to the limit', true, true],
-      'an error that stands is a Needs you row: typed, with its code, its sentence, a key of its own and the turn to go to');
+    eq([need?.type, need?.code, need?.text, need?.key === `e:${CH}/packer:${need?.since}`, need?.turn === packRows.at(-1)?.id], ['error', 'api_error', 'Autocompact is thrashing: the context refilled to the limit', true, true],
+      'an error that stands is a Needs you row: typed, with its code, its words without Claude Code\'s short code in front, a key of its own and the turn to go to');
+    eq([errorWords('overloaded_error: API Error: 529 Overloaded'), errorWords('API Error: 529'), errorWords('Autocompact is thrashing: the context'), errorWords(null)], ['API Error: 529 Overloaded', 'API Error: 529', 'Autocompact is thrashing: the context', ''], 'only a lower-case code in front is taken off; a sentence with a colon is left whole');
     const gone = await fetch(`${HOST}/api/floor/needs/read`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [need.key] }) }).then((x) => x.json());
     const after = await floor();
     eq([gone.read.map((r) => [r.type, r.agent, r.code]), deskOf(after, 'packer')?.session?.awaiting_kind, after.queue.some((q) => q.agent === 'packer'), after.needs.some((n) => n.agent === 'packer'), ((await turns('packer')).rows ?? []).at(-1)?.role],
