@@ -615,7 +615,7 @@ export function oldestWaiting(store) {
  * Auto-nudge (issue #71; costmo, 2026-12-02: "keep your agents working …
  * reduce the number of times the operator needs to nudge or get involved").
  * The bell ringing itself: while an agent's is on, the BOARD sends it the
- * nudge when it is idle and something is waiting, so nothing waiting is
+ * nudge when something is waiting for it (once while it works), so nothing waiting is
  * nothing sent and no tokens spent. Not Claude Code's /loop (his ruling of
  * 2026-11-30, measured in the issue: an agent-run tick is a whole turn that
  * re-reads the desk's context with nothing waiting, dies with the process,
@@ -627,7 +627,8 @@ export function oldestWaiting(store) {
  * menu's "Nudge at most every": mail that arrives after a quiet spell
  * goes at once, and mail that arrives a minute after a nudge waits out the
  * rest. It is not a delay and not a timer: nothing is sent on it alone.
- * A bell rung by hand counts as a nudge for it.
+ * A bell rung by hand counts as a nudge for it. The one nudge a working
+ * agent gets for new work is not held to it (autopilotDue).
  * Guards, each a pause said on the agent with a code:
  *   stale    nudged AUTOPILOT_STALE times for the same work, nothing changed
  *   runaway  AUTOPILOT_RUNAWAY nudges with nothing from its operator on its
@@ -692,7 +693,7 @@ export const autopilotActive = (d) => !!d?.autopilot?.on && !d.autopilot.paused;
  * Answers one of: {off: why} (it is put away), {caughtUp: true}, {wait:
  * why}, {pause: code, count}, or {send: {unread, tasks}, sig}.
  */
-export function autopilotDue(d, row, { archived = false, nudgedMs = 0, nowMs = Date.now(), unit = AUTOPILOT_PERIOD_UNIT_MS, stale = AUTOPILOT_STALE, runaway = AUTOPILOT_RUNAWAY } = {}) {
+export function autopilotDue(d, row, { archived = false, nudgedMs = 0, busySent = false, nowMs = Date.now(), unit = AUTOPILOT_PERIOD_UNIT_MS, stale = AUTOPILOT_STALE, runaway = AUTOPILOT_RUNAWAY } = {}) {
   if (!d) return { off: 'it left the floor' };
   if (d.hidden) return { off: 'its desk was hidden' };
   if (archived) return { off: 'its floor was archived' };
@@ -703,8 +704,21 @@ export function autopilotDue(d, row, { archived = false, nudgedMs = 0, nowMs = D
   // (`held: 'floor'` is the desk's own process, wakeDue's `window_id`.)
   if (!d.hosted?.window_open && d.hosted?.held !== 'floor') return { wait: 'not running' };
   if (!d.nudge?.ok) return { wait: d.nudge?.code ?? 'not nudgeable' };
-  if (d.working) return { wait: 'working' };
   const sig = `${d.board?.unread_max_id ?? 0}|${tasks}`;
+  // A working agent gets ONE nudge for new work, and no more until it is
+  // idle again (costmo, 2026-12-02, reversing "when they're idle": agents
+  // get corrections to the work in hand and read their mail between tool
+  // calls, and a nudge held to the turn's end means work done again). The
+  // host hands a message to a working Claude Code at once, between tool
+  // calls (host/agent.js). Not for the work it was last nudged for, which
+  // is what it is working on, nor right after a person rang its bell; and
+  // not held to the interval, which would hold back exactly the
+  // correction. `busySent`: one was sent in this working spell.
+  if (d.working) {
+    if (busySent || row.sig === sig || (nudgedMs && nudgedMs > (row.last_ms ?? 0))) return { wait: 'working' };
+    if ((row.unattended ?? 0) >= runaway) return { pause: 'runaway', count: row.unattended };
+    return { send: { unread, tasks }, sig, busy: true };
+  }
   const last = Math.max(row.last_ms ?? 0, nudgedMs ?? 0);
   if (nowMs - last < (row.period_s ?? AUTOPILOT_DEFAULT_S) * unit) return { wait: 'interval' };
   if (row.sig === sig && (row.sig_count ?? 0) >= stale) return { pause: 'stale', count: row.sig_count };
@@ -4617,6 +4631,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   // clock, the first auto-nudge on a real host waited 62 s behind three
   // asleep desks being started (desktop-dev, sim1).
   const lastAuto = new Map();
+  // Agents sent their one nudge in the working spell they are in (autopilotDue's
+  // `busySent`). In memory: a restart mid-spell can send one more, which is
+  // the harmless side.
+  const autoBusy = new Set();
   const opSeen = { board: Date.now() };
   const autopilotActor = 'the board';
   const pauseAutopilot = (channel, agent, code, count) => {
@@ -4641,7 +4659,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       for (const r of rows) {
         const k = deskKey(r.channel, r.agent);
         const { c, d } = at.get(k) ?? {};
-        const v = autopilotDue(d, r, { archived: !!c?.archived, nudgedMs: live.nudged.get(k) ?? 0, nowMs: now });
+        if (!d?.working) autoBusy.delete(k);
+        const v = autopilotDue(d, r, { archived: !!c?.archived, nudgedMs: live.nudged.get(k) ?? 0, busySent: autoBusy.has(k), nowMs: now });
         if (v.off) {
           store.setAutopilot(r.channel, r.agent, { on: false });
           store.logAdmin(r.channel, 'autopilot.off', { actor: autopilotActor, target: r.agent, detail: `turned off: ${v.off}` });
@@ -4653,6 +4672,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
           live.sentAfter.set(k, store.deskLastUserTurn(r.channel, r.agent)?.id ?? 0);
           store.enqueueHostWork(hostId, r.channel, r.agent, 'chat', { text: autoText(v.send) });
           store.autopilotSent(r.channel, r.agent, v.sig, now);
+          if (v.busy) autoBusy.add(k);
           live.nudged.set(k, now);
           lastAuto.set(hostId, now);
           woke.push(hostId);

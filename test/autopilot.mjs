@@ -98,8 +98,13 @@ console.log('auto-nudge: the rule, pure');
   eq(due(d({ board: { unread: 0, assigned_open: 0 } }), row()).wait, 'nothing waiting', 'nothing waiting is nothing sent');
   eq(due(d({ board: { unread: 0, assigned_open: 2, unread_max_id: 0 } }), row()).send, { unread: 0, tasks: 2 }, 'an unclaimed task is waiting too');
   eq(due(d({ board: { unread: 0, assigned_open: 0 } }), row({ sig: '7|0', sig_count: 2 })), { caughtUp: true }, 'an agent that read its mail starts the stale count again');
-  eq([due(d({ working: true }), row()).wait, due(d({ nudge: { ok: false, code: 'asking' } }), row()).wait, due(d({ hosted: { window_open: false } }), row()).wait], ['working', 'asking', 'not running'],
-    'never mid-turn, never while it asks, and an agent with no Claude Code running is the wake\'s');
+  eq([due(d({ nudge: { ok: false, code: 'asking' } }), row()).wait, due(d({ hosted: { window_open: false } }), row()).wait], ['asking', 'not running'],
+    'never while it asks, and an agent with no Claude Code running is the wake\'s');
+  // Working (costmo, 2026-12-02): one nudge for new work, no more until idle.
+  eq(due(d({ working: true }), row({ last_ms: 1_000_000 - 1000 })), { send: { unread: 1, tasks: 0 }, sig: '7|0', busy: true }, 'a working agent with new work is nudged once, at once: not held to the interval, so a correction is not');
+  eq([due(d({ working: true }), row(), { busySent: true }).wait, due(d({ working: true }), row({ sig: '7|0', last_ms: 1 })).wait, due(d({ working: true }), row({ last_ms: 5 }), { nudgedMs: 999_000 }).wait], ['working', 'working', 'working'],
+    'and not again in that working spell, not for the work it was nudged for (what it is working on), nor right after a person rang its bell');
+  eq(due(d({ working: true }), row({ unattended: 50 })), { pause: 'runaway', count: 50 }, 'the runaway guard holds for it too');
   eq([due(d({ hidden: true }), row()).off, due(d(), row(), { archived: true }).off, due(null, row()).off], ['its desk was hidden', 'its floor was archived', 'it left the floor'], 'hidden, archived or gone turns it off');
   eq([due(d(), row({ last_ms: 1_000_000 - 299_000 })).wait, !!due(d(), row({ last_ms: 1_000_000 - 300_000 })).send], ['interval', true], 'the interval is a floor between two nudges');
   eq(due(d({ board: { unread: 2, assigned_open: 0, unread_max_id: 9 } }), row({ last_ms: 1_000_000 - 60_000, sig: '7|0', sig_count: 1 })).wait, 'interval', 'new mail inside the interval waits out the rest of it');
@@ -204,9 +209,17 @@ try {
   await mail('cal'); await mail('dot'); await mail('eve');
   await sleep(MIN * 1.5);
   await drain();
-  eq([count('cal'), count('dot'), count('eve')], [0, 0, 0], 'never mid-turn, never to an agent with no Claude Code running, never while it asks');
+  eq([count('cal'), count('dot'), count('eve')], [1, 0, 0], 'a working agent with new work is nudged once, mid-turn; never one with no Claude Code running, never one that asks');
+  await mail('cal', 'a correction while it works');
+  await sleep(MIN * 1.5);
+  await drain();
+  eq(count('cal'), 1, 'and new mail in the same working spell sends nothing more');
   await hostEvent({ type: 'state', channel: CH, agent: 'cal', state: 'idle' });
-  assert(await until(() => count('cal') === 1), 'its turn over, the agent is nudged');
+  assert(await until(() => count('cal') === 2, MIN * 3), 'its turn over with the mail still unread, it is nudged again, an interval on');
+  await hostEvent({ type: 'state', channel: CH, agent: 'cal', state: 'working' });
+  await mail('cal', 'one more, in a new working spell');
+  assert(await until(() => count('cal') === 3, MIN * 3), 'a new working spell takes one nudge for new work again');
+  await hostEvent({ type: 'state', channel: CH, agent: 'cal', state: 'idle' });
   await hostEvent({ ...ASK, gone: true });
   assert(await until(() => count('eve') === 1), 'the question answered, that one is too');
   await readAll('cal'); await readAll('eve'); await readAll('dot');

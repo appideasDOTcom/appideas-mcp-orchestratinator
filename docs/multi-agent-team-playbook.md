@@ -225,7 +225,7 @@ The operator can be physically present in only one window at a time, so at
 any given moment one agent on a piece of work is being **driven** —
 conversation, corrections, decisions — and the others are not. An agent with
 no one watching it waits, and the floor nudges it when something arrives for
-it: the operator's bell, or **Auto-nudge** (§8), where the board sends the
+it: the operator's bell, or **Autopilot** (§8), where the board sends the
 nudge itself. It runs no timer of its own: the waking is the floor's.
 
 On a pair that reads as one driven side and one nudged side, and that is the
@@ -586,11 +586,14 @@ The operator has human fingers that have to push physical keys, and he'd like fo
 |---|---|
 | "nudge" | The operator is seeing that you have an unread message, unseen task, etc. on your channel — it shows as an unread badge on your desk, and the nudge is usually the service bell on it, or several desks at once from **select desks** on the room. Same word, same meaning, either way. Please check. Follow the rules above for action/response. |
 
-**Auto-nudge: the floor sends the nudge for the operator.** An operator can
-switch **Auto-nudge** on for one agent, for a team, or for the agents in a
-meeting. While it is on, the board itself sends you the nudge whenever you
-are idle and something is waiting for you (an unread message, or a task
-assigned to you that nobody has claimed). Nothing waiting, nothing sent. It
+**Autopilot: the floor sends the nudge for the operator.** An operator can
+switch **Autopilot** on for one agent, for a team, or for the agents in a
+meeting. While it is on, the board itself sends you the nudge when something
+is waiting for you (an unread message, or a task assigned to you that nobody
+has claimed). If you are in the middle of a turn, you get one such nudge for
+the new work, between your tool calls, and no more until your turn ends: it
+may be a correction to what you are doing, so read it before you go on.
+Nothing waiting, nothing sent. It
 replaces the old words for starting and stopping a timer of your own: you run nothing, and
 there is nothing for you to start or stop.
 

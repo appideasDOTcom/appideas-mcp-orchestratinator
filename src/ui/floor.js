@@ -661,7 +661,7 @@
         const why = d.mine === false ? 'Another operator’s agent: not yours to nudge.' : !d.hosted ? 'No computer on this board runs this agent, so there is nothing to nudge.' : null;
         const at = `data-channel="${esc(channel)}" data-agent="${esc(d.agent)}"`;
         return `<div class="dp-auto"><label class="switch dp-auto-sw"${why ? ` title="${esc(why)}"` : ` title="${esc(AUTO_EXPLAIN)}"`}>` +
-          `<input type="checkbox" class="an-sw" data-auto="toggle" ${at} ${a.on ? 'checked' : ''}${why ? ' disabled' : ''}> Auto-nudge</label>` +
+          `<input type="checkbox" class="an-sw" data-auto="toggle" ${at} ${a.on ? 'checked' : ''}${why ? ' disabled' : ''}> Autopilot</label>` +
           (a.paused && !why ? `<button type="button" class="dp-open dp-auto-resume" data-auto="resume" ${at}>Resume</button>` : '') +
           autoLineHtml(channel, d) + '</div>';
       })() +
@@ -3750,10 +3750,10 @@
       });
       // Never over the storey's own line on its left: the bare word when
       // even the short form would not clear it (a one-desk storey).
-      const full = n ? `auto-nudge · ${n}` : 'auto-nudge';
+      const full = n ? `autopilot · ${n}` : 'autopilot';
       const room = (geo.w - PAD + 6 - putW - selW) - (PAD - 6 + statEl.textContent.length * MONO_W + 10);
-      au.textContent = full.length * MONO_W <= room ? full : 'auto-nudge';
-      au.appendChild(el('title')).textContent = `Auto-nudge on ${c.channel}: ${c.autopilot.on} of ${c.autopilot.of} on${c.autopilot.paused ? `, ${c.autopilot.paused} paused` : ''}\n${AUTO_EXPLAIN}`;
+      au.textContent = full.length * MONO_W <= room ? full : 'autopilot';
+      au.appendChild(el('title')).textContent = `Autopilot on ${c.channel}: ${c.autopilot.on} of ${c.autopilot.of} on${c.autopilot.paused ? `, ${c.autopilot.paused} paused` : ''}\n${AUTO_EXPLAIN}`;
       svg.appendChild(au);
     }
     if (selecting) svg.appendChild(selToolbar(c, drawn, geo));
@@ -6358,7 +6358,10 @@
    * ring is four caution dashes while that is paused, and the switch is
    * where an agent, a team or a meeting keeps its options (the nameplate
    * card, the room's header, the meeting's bar), the last two opening one
-   * list. The words an operator reads are "Auto-nudge"; never loop.
+   * list. The name an operator reads is "Autopilot" (costmo, 2026-12-02,
+   * over the brief's "Auto-nudge": the control, everywhere it is named); a
+   * nudge it sent is still "Auto-nudged <name>" in a conversation. Never
+   * "loop".
    *
    * An agent the board is nudging needs nobody, so every count of "needs a
    * nudge" leaves it out (deskNudgeable, the meeting's Nudge all, the app's
@@ -6383,7 +6386,7 @@
   function autoTitle(a, at = (t) => t) {
     const l = autoLine(a, at);
     if (!l) return '';
-    return l.paused ? `Auto-nudge: ${l.paused}` : `Auto-nudge on · at most every ${l.period} · ${a.last_at ? `last ${l.rest}` : l.rest}`;
+    return l.paused ? `Autopilot: ${l.paused}` : `Autopilot on · at most every ${l.period} · ${a.last_at ? `last ${l.rest}` : l.rest}`;
   }
   /**
    * A team's or a meeting's control: "" when none is on, "3 of 6" when some
@@ -6688,7 +6691,10 @@
     if (scope.agents) return scope.agents.map((a) => c.desks.find((d) => d.agent === a)).filter(Boolean);
     return floorRows(c).drawn;
   }
-  const AUTO_EXPLAIN = 'The board nudges an agent when work is waiting and they’re idle. Nothing waiting, nothing sent.';
+  // costmo's words (2026-12-02), replacing "…when work is waiting and
+  // they're idle. Nothing waiting, nothing sent.": a working agent is nudged
+  // too, once, so a correction reaches it before it finishes the wrong thing.
+  const AUTO_EXPLAIN = 'Keeps your work moving forward by nudging agents when something is waiting for them.';
   const autoFace = (d) => `<svg class="an-face" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="var(--surface-2)"/><path d="M8 40a12 13 0 0 1 24 0z" fill="${esc(d.shirt ?? '#888')}"/><circle cx="20" cy="17" r="8" fill="${esc(d.skin ?? '#e8c7a8')}"/><path d="M12 16a8 8 0 0 1 16 0q-8-5-16 0z" fill="${esc(d.hair ?? '#555')}"/></svg>`;
   /** The interval, as the control for it: the platform's own menu (brief L2). */
   function autoPeriodSelect(channel, agent, a) {
@@ -6708,16 +6714,16 @@
     const at = `data-channel="${esc(scope.channel)}"`;
     const row = ({ d, why }) => {
       const a = d.autopilot ?? {};
-      const ctl = why ? `<input type="checkbox" class="an-sw" disabled ${a.on ? 'checked' : ''} aria-label="Auto-nudge ${esc(plateName(d))}">`
+      const ctl = why ? `<input type="checkbox" class="an-sw" disabled ${a.on ? 'checked' : ''} aria-label="Autopilot ${esc(plateName(d))}">`
         : a.paused ? `<button type="button" class="btn an-resume" data-auto="resume" ${at} data-agent="${esc(d.agent)}" data-id="res-${esc(d.agent)}">Resume</button>`
-          : `<input type="checkbox" class="an-sw" data-auto="toggle" ${at} data-agent="${esc(d.agent)}" id="an-sw-${esc(d.agent)}" ${a.on ? 'checked' : ''} aria-label="Auto-nudge ${esc(plateName(d))}">`;
+          : `<input type="checkbox" class="an-sw" data-auto="toggle" ${at} data-agent="${esc(d.agent)}" id="an-sw-${esc(d.agent)}" ${a.on ? 'checked' : ''} aria-label="Autopilot ${esc(plateName(d))}">`;
       return `<div class="an-row${why ? ' an-off' : ''}" data-id="row-${esc(d.agent)}">${autoFace(d)}<div class="an-who"><strong>${esc(plateName(d))}</strong>` +
         `${why ? `<span class="an-line">${esc(why)}</span>` : autoLineHtml(scope.channel, d)}</div>${ctl}</div>`;
     };
-    return `<div class="an-list" data-scope="${esc(JSON.stringify(scope))}"><h3>Auto-nudge</h3><p class="muted an-explain">${esc(AUTO_EXPLAIN)}</p>` +
+    return `<div class="an-list" data-scope="${esc(JSON.stringify(scope))}"><h3>Autopilot</h3><p class="muted an-explain">${esc(AUTO_EXPLAIN)}</p>` +
       `<div class="an-row an-everyone"><div class="an-who"><strong>${esc(scope.id != null ? 'Everyone in this meeting' : `Everyone on ${scope.channel}`)}</strong>` +
       (paused ? `<button type="button" class="an-resume-all" data-auto="resume-all" data-id="res-all">Resume ${paused} paused</button>` : '') + '</div>' +
-      `<input type="checkbox" class="an-sw" data-auto="everyone" id="an-sw-everyone" data-mixed="${everyone === 'mixed' ? 1 : 0}" ${everyone === 'on' ? 'checked' : ''}${can ? '' : ' disabled'} aria-label="Auto-nudge everyone"></div>` +
+      `<input type="checkbox" class="an-sw" data-auto="everyone" id="an-sw-everyone" data-mixed="${everyone === 'mixed' ? 1 : 0}" ${everyone === 'on' ? 'checked' : ''}${can ? '' : ' disabled'} aria-label="Autopilot everyone"></div>` +
       `<div class="an-rows">${rows.map(row).join('')}</div>` +
       '<div class="dlg-foot"><button type="button" class="btn primary" data-do="cancel">Done</button></div></div>';
   }
@@ -8261,7 +8267,7 @@
       const st = autoRows(m.parts.map((x) => deskIn(m.channel, x.agent)).filter(Boolean));
       const onN = st.rows.filter((r) => !r.why && r.d.autopilot?.on).length;
       const n = autoCount(onN, st.paused, st.can);
-      const text = n ? `Auto-nudge · ${n}` : 'Auto-nudge';
+      const text = n ? `Autopilot · ${n}` : 'Autopilot';
       if (autoBtn.textContent !== text) autoBtn.textContent = text;
       autoBtn.title = AUTO_EXPLAIN;
       autoBtn.classList.toggle('paused', st.paused > 0);

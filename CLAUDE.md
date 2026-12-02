@@ -993,9 +993,12 @@ costmo's brief: "keep your agents working … reduce the number of times the
 operator needs to nudge or get involved", on Docker, desktop and mobile,
 switched for one agent, a team (whole or select) or a meeting (all or
 select). **It is not an agent loop and is never called one in anything an
-operator reads**: the word is "Auto-nudge", the public line "Keep your
-agents working" (site-designer's brief, in the design repo; `autopilot` is
-the code name in routes, fields and files). Contract **`board.autopilot`**
+operator reads**: the control is "Autopilot" everywhere it is named
+(costmo, 2026-12-02, by dialog, over the brief's first word "Auto-nudge",
+which stays only in a conversation's "Auto-nudged <name>" line and the
+words agents receive), its description his own: "Keeps your work moving
+forward by nudging agents when something is waiting for them." The public
+line is "Keep your agents working". `autopilot` is the code name. Contract **`board.autopilot`**
 (`docs/contracts/board.autopilot.json`).
 
 - **The board sends the nudge, not Claude Code's `/loop`** (his ruling of
@@ -1033,6 +1036,14 @@ the code name in routes, fields and files). Contract **`board.autopilot`**
   board, stop only for what needs the operator. Re-measured: the agent
   replied on the board in 12 s and left a status. The playbook's §8 says
   the same to agents. Do not shorten those words without measuring again.
+- **A working agent gets one nudge for new work, mid-turn** (costmo,
+  2026-12-02, reversing the first build's "only when idle": "Sometimes
+  agents get corrections to current work, and they check messages between
+  scripts … If we wait to deliver nudges, re-doing work is going to be very
+  common"). Not for the work it was last nudged for, not right after a
+  person's bell, not held to the interval, and no more until it is idle
+  (`busySent`, `autoBusy` in memory: a restart mid-spell can send one more).
+  No alert. Do not go back to holding nudges to a turn's end.
 - **Auto-nudges have their own per-host spacing** (`lastAuto`), apart from
   the wake's: sharing it, the first one waited 62 s behind three asleep
   desks being started.

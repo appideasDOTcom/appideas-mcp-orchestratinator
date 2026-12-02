@@ -1,10 +1,10 @@
 [
  [
-  "auto: nudged while working",
+  "auto: a working agent is nudged more than once in a spell",
   "autopilot",
   "src/floor.js",
-  "  if (d.working) return { wait: 'working' };\n",
-  ""
+  "    if (busySent || row.sig === sig || (nudgedMs && nudgedMs > (row.last_ms ?? 0))) return { wait: 'working' };",
+  "    if (row.sig === sig || (nudgedMs && nudgedMs > (row.last_ms ?? 0))) return { wait: 'working' };"
  ],
  [
   "auto: nudged while asking",
@@ -45,8 +45,8 @@
   "auto: never runaway",
   "autopilot",
   "src/floor.js",
-  "  if ((row.unattended ?? 0) >= runaway) return { pause: 'runaway', count: row.unattended };\n",
-  ""
+  "  if ((row.unattended ?? 0) >= runaway) return { pause: 'runaway', count: row.unattended };\n  return { send: { unread, tasks }, sig };",
+  "  return { send: { unread, tasks }, sig };"
  ],
  [
   "auto: a hidden desk stays on",
@@ -166,5 +166,19 @@
   "src/floor.js",
   "          live.nudged.set(deskKey(first.desk.channel, first.desk.agent), now);\n          store.autopilotSent(first.desk.channel, first.desk.agent, `${first.w.unreadMax ?? 0}|${first.w.tasks.length}`, now);\n",
   ""
+ ],
+ [
+  "auto: a working agent is never nudged",
+  "autopilot",
+  "src/floor.js",
+  "    return { send: { unread, tasks }, sig, busy: true };",
+  "    return { wait: 'working' };"
+ ],
+ [
+  "auto: a working agent's nudge waits out the interval",
+  "autopilot",
+  "src/floor.js",
+  "  if (d.working) {\n    if (busySent",
+  "  if (d.working && nowMs - Math.max(row.last_ms ?? 0, nudgedMs ?? 0) >= (row.period_s ?? AUTOPILOT_DEFAULT_S) * unit) {\n    if (busySent"
  ]
 ]

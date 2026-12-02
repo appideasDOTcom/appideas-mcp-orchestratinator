@@ -1,12 +1,14 @@
 {
-  "owner": "coordinator (core). Additive to board.mobile: a board says it has this with `autopilot` in `capabilities`. Code name autopilot; the word an operator reads is \"Auto-nudge\" (site-designer's brief), never loop or autopilot.",
-  "what it is": "Per-agent board state. While an agent's auto-nudge is on, the board itself sends it the nudge when it is idle and something is waiting. Nothing waiting, nothing sent. Not Claude Code's /loop (issue #71, costmo 2026-11-30).",
+  "owner": "coordinator (core). Additive to board.mobile: a board says it has this with `autopilot` in `capabilities`. Code name autopilot. The name an operator reads is \"Autopilot\" wherever it names the control (costmo, 2026-12-02, by dialog, over the brief's \"Auto-nudge\"); a nudge it sent is still \"Auto-nudged <name>\" in a conversation. Never loop.",
+  "what it is": "Per-agent board state. While an agent's autopilot is on, the board itself sends it the nudge when something is waiting for it: at once when it is idle, and once, mid-turn, when it is working (costmo, 2026-12-02). Nothing waiting, nothing sent. Not Claude Code's /loop (issue #71, costmo 2026-11-30). The operator's one-line description, verbatim: \"Keeps your work moving forward by nudging agents when something is waiting for them.\"",
   "when the board nudges": [
     "its auto-nudge is on and not paused",
-    "its Claude Code is running, idle, and not asking; the board would nudge it (desk.nudge.ok); not hidden, not on an archived floor",
+    "its Claude Code is running and not asking; the board would nudge it (desk.nudge.ok); not hidden, not on an archived floor",
     "something is waiting: unread board messages plus unclaimed tasks assigned to it (desk.nudge.waiting)",
     "at least its interval (`period`, seconds) has passed since it was last nudged, by the board or by a person's bell. The interval is a floor between two nudges (\"Nudge at most every\"), not a timer: mail after a quiet spell goes at once",
-    "one auto-nudge a host every 15 s, on a clock of its own (not the wake's: a host starting asleep agents does not hold auto-nudges back)", "what it says: the word agents know, what waits, that the operator is away and nobody is reading the conversation, to act on what is theirs and reply on the board without asking first, and to stop only for what needs the operator. Not promised word for word; read the mark, never the text",
+    "WORKING (costmo, 2026-12-02, reversing \"only when idle\": agents get corrections to the work in hand and read their mail between tool calls): a working agent gets ONE nudge when work arrives that it was not last nudged for, at once (not held to the interval), and no more until it is idle again. Not right after a person rang its bell. No alert to the operator, and it changes no payload field. The host hands a message to a working Claude Code at once, between its tool calls.",
+    "one auto-nudge a host every 15 s, on a clock of its own (not the wake's: a host starting asleep agents does not hold auto-nudges back)",
+    "what it says: the word agents know, what waits, that autopilot is on and the operator may not be reading, to act on what is theirs and reply on the board without asking first, and to stop only for what needs the operator. Not promised word for word; read the mark, never the text",
     "an agent with no Claude Code running is the floor's wake, unchanged (60 s, 3 tries)"
   ],
   "pauses (state stays on; `paused` is set)": {
@@ -38,5 +40,5 @@
   },
   "audit": "admin events autopilot.on, autopilot.off, autopilot.pause, autopilot.resume, autopilot.period, each naming the agent and why; the board's own are by \"the board\".",
   "survives": "a restart of the board and of the host. Not in backups.",
-  "status": "v1, 2026-12-02. Board half built and held by test:autopilot (61 rows) on a stand-in host. Not yet measured on a real Claude Code. Numbers: interval menu and runaway 50 are costmo's by dialog that day; stale 3 and away 8 h are issue #71's."
+  "status": "v3, 2026-12-02. Board built and held by test:autopilot on a stand-in host, and walked on a real Claude Code (sim1, desktop-dev and mobile-dev). The working-agent nudge (v3) is held by the suite and not yet measured on a real Claude Code. Numbers: interval menu and runaway 50 are costmo's by dialog that day; stale 3 and away 8 h are issue #71's."
 }
