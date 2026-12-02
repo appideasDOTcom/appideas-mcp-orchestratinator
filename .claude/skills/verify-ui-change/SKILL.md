@@ -1722,7 +1722,17 @@ sending the nudge, the window no longer reporting it), the interval's menu,
 Everyone, a pause (forced in the database: a real one takes three unread
 nudges) with its dashes, sentence and Resume, the nameplate card's switch,
 the quiet line in a conversation, and a meeting room opened by its address
-(`?meeting=<id>`, no popup needed) for the bar's chip and the same list.
+(`?meeting=<id>`, no popup needed) for the bar's airplane and the same list.
+Since the 0.17.2 round it also holds: Everyone's mixed press turns all off
+with no nudge sent, then all off turns all on (the floor and the meeting);
+the meeting bar's order (Nudge all · Autopilot · clip · prompts · Send), no
+visible word, its name and hover, and each state's colour read as computed
+against the tokens (none = the clip's stroke, some and paused
+`--caution-ink`, all `--accent`, paused's ring dashed). With SHOTS it leaves
+`an-8-room-<state>-<theme>.png`, the row at 2× in every state and both
+themes, which is what site-designer reviews. Its meeting rows wait on the
+board, never on the box a press sets itself (R1). A change to that row also
+runs **check-plate-fit** (the row's widths decide Nudge all's cut).
 The runner starts the board with its look every 400 ms and an interval's
 second at 20 ms. It leaves the shots the designer reviewed (dark and light)
 in the fixture folder. Three things it showed that no suite could: the
@@ -2001,6 +2011,36 @@ is broken rather than the fixture:
   `UserPromptSubmit` ingest sets that state — so a desk stays `working` until a
   `Stop` arrives, whatever its turns say. Seed the `Stop` when you want a desk
   merely `here`, or every hosted desk in your fixture animates its thought trail.
+
+## A mock-up before a design decision
+
+When costmo wants to see options before deciding (the 0.17.2 room icon: a
+bell, a rocket, an airplane, with and without a ring), one HTML page on the
+real stylesheet beats building each variant in the page. Every variant in
+every state, light and dark side by side, in the real controls' markup, so
+the sheet shows exactly what each would look like:
+
+```bash
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu \
+  --hide-scrollbars --force-device-scale-factor=2 --window-size=1180,700 \
+  --user-data-dir="$TMPDIR/mock-chrome" --screenshot="$TMPDIR/mock.png" file://$PWD/<page>.html
+```
+
+`mockups/autopilot-room-icons.html` is the one he chose from: link
+`src/ui/styles.css`, put the dark theme's tokens on a `.dark` section by
+hand (copy them from the stylesheet's `prefers-color-scheme: dark` block),
+and reuse the page's own classes (`btn`, `attachbtn`, `p-actions`). It took
+minutes, nothing touched the tree, and he picked in one look. It is never a
+window on his screen: post the PNG's path (and read it yourself first).
+
+## After editing a check, `node --check` it
+
+A check is JavaScript building JavaScript: a template literal nested inside
+the expression handed to `p.evalJs` is a SyntaxError that ends the check
+before its first row ("THE CHECK DID NOT FINISH", exit 3). In the 0.17.2
+round one landed in a commit that way, because costmo committed while the
+run that would have shown it was going. `node --check <file>` takes a
+second; build inner strings with `+` inside an evalJs template.
 
 ## Shooting a documentation image
 

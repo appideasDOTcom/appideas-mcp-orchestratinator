@@ -17,11 +17,14 @@
 // source by its section comments. If that slice ever fails, the section moved —
 // the fix is to update the markers below, not to route around the test.
 //   npm run test:markdown
-import { readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 
 const SRC = 'src/ui/floor.js';
 const OPEN = '  /* ---------- markdown ---------- */';
 const CLOSE = '  /* ---------- the chat panel ---------- */';
+// A fresh clone has no data/ (QA, #75 F7: the lift died with ENOENT,
+// masked inside npm test because earlier suites make it).
+mkdirSync('./data', { recursive: true });
 const TMP = `./data/markdown-${process.pid}.mjs`;
 
 let failures = 0;

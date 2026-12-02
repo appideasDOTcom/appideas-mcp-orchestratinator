@@ -1,6 +1,6 @@
 ---
 name: measure-a-real-window
-description: Find out what Claude Code actually does — run a real Claude Code the way a desk runs it (stream-JSON, through host/agent.js) with protocol-probe.mjs, drive the whole floor end to end on a scratch board with floor-e2e.mjs, see what one prompt makes Claude Code ask and do next with ask-probe.mjs (subagent asks, allow rules, signed out), see what the floor files when a desk's Claude Code ends (SIGTERM, SIGKILL, an app quit) with desk-exit-probe.sh, or measure one record order with a one-liner. Use before believing any claim about how Claude Code behaves, after every Claude Code update that touches the desk path, and before a release round.
+description: Find out what Claude Code actually does — run a real Claude Code the way a desk runs it (stream-JSON, through host/agent.js) with protocol-probe.mjs, drive the whole floor end to end on a scratch board with floor-e2e.mjs, see what one prompt makes Claude Code ask and do next with ask-probe.mjs (subagent asks, allow rules, signed out), see what the floor files when a desk's Claude Code ends (SIGTERM, SIGKILL, an app quit) with desk-exit-probe.sh, see what Autopilot's auto-nudge does to a real desk (mid-turn, idle, off) with autopilot-probe.sh, or measure one record order with a one-liner. Use before believing any claim about how Claude Code behaves, after every Claude Code update that touches the desk path, and before a release round.
 ---
 
 # Asking Claude Code instead of reasoning about it
@@ -217,6 +217,39 @@ desk any more. For a desk, use these:
    N)". **A scratch board with `ORCH_AUTH_MODE=off` seats nothing**: the
    host refuses to bind ("no shared secret to bind with"), so the board
    and host share an `ORCH_AUTH_TOKEN`.
+
+7. **`autopilot-probe.sh`: what the board's auto-nudge does to a real
+   Claude Code** (0.17.2, QA's #435). One command, about six minutes, a
+   handful of haiku turns, nothing on screen; its own board (8989, with a
+   key), dev host and scratch desk, all torn down after (the desk's Leave
+   removes its binding). Three phases, each printing a `RESULT` line, and
+   the working spell's turns in order (`autopilot-probe.mjs`'s header says
+   what each should read):
+   - off, one unread message: nothing sent in 75 s;
+   - on (every 1 min), nothing waiting: nothing sent in 80 s;
+   - a five-`sleep` turn with mail posted after its first tool call: ONE
+     auto-nudge between tool calls and the turn intact; mail posted after
+     that nudge draws no second one in the turn; at the turn's end the
+     after-spell rule sends one at once; then quiet.
+
+   The 2026-12-02 reading, on 2.1.332: 0, 0, then the nudge after 1 tool
+   call and before 8, all five sleeps, no error row, the agent replied on
+   the board both times without asking, and nothing after. Run it after any
+   change to `autopilotDue`, `askAutopilot` or `autoText` (whose words were
+   measured on a real Claude Code and are not to be shortened unmeasured),
+   and after a Claude Code update that changes how a message written
+   mid-turn is taken. Mail is posted as a colleague over MCP
+   (`mobile-scratch-board/mcp.mjs`), the way an agent's own would be.
+   One thing it shows every run (2 of 2, 2026-12-02) that nobody has
+   explained: `/api/floor` reads the desk `working: false` just after the
+   nudge lands, mid-turn (the "auto-nudge #1 … desk working: false" line),
+   and `true` 4 s later. Start from the host's `state` events and the
+   board's `isWorking` (`h.state === 'working' || lastTurn.role ===
+   'tool'`: the nudge's user turn is the last turn at that moment).
+
+   ```bash
+   .claude/skills/measure-a-real-window/autopilot-probe.sh [port]
+   ```
 
 Rules that carry over unchanged: never the operator's board or config
 (no `/model` or `/effort` typed anywhere a probe runs: they save the

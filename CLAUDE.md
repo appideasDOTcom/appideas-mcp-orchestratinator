@@ -1054,7 +1054,7 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   in a ring while on and the ring is four amber dashes while paused (the
   ring never dims with a blocked bell); the switch is on the nameplate
   card, the room header's "auto-nudge" (left of select desks) and the
-  meeting bar's chip, the last two opening one list in the app's dialog
+  meeting bar's airplane, the last two opening one list in the app's dialog
   (Everyone with a mixed mark, a row an agent, Resume). While any is
   paused the label is "auto-nudge · 1 paused", else "n of m": the long
   form ran into a three-desk storey's stats, and colour alone is a pause
@@ -1062,6 +1062,35 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   is 3.6:1 on white). Its DOM code is "auto-nudge: the drawing"; the lifted
   section must stay pure (it sits inside a section `test:floor` lifts, and
   a listener there was `document is not defined`).
+- **Everyone is the one-click stop** (costmo, 2026-12-02, by dialog, QA's
+  #75 F1): a press on a mixed Everyone turns everyone OFF, and only all off
+  turns everyone on (`autoEveryonePress`, lifted). A checkbox's own toggle
+  took mixed to on, so with "2 of 6" showing, the control in reach for
+  "stop it" switched four more agents on. The press reads the switch as
+  drawn (`data-state`) and writes the new state at once: the list is
+  redrawn only when the board answers, and a second press in that gap sent
+  the same thing again (R1). Do not bring back the checkbox's toggle.
+- **The meeting room's control is an airplane, with no word** (costmo,
+  2026-12-02, by dialog, picked from a mock-up of a bell in its ring, a
+  rocket and an airplane, each with and without a ring; site-designer's
+  drawing). The row is hint · Nudge all · Autopilot · clip · prompts ·
+  Send: Nudge all leftmost and Send rightmost, because the most used
+  buttons do not belong in the middle. Colour is the state: none the
+  clip's ink (`--muted`), some amber (`--caution-ink`), all `--accent`;
+  any paused amber, with the plane at two thirds inside the four-dash ring
+  a paused desk wears (a bare plane drawn dashed did not read). The words
+  are its `aria-label` and title ("Autopilot off", "Autopilot · 1 of 2
+  on", "Autopilot · 1 paused"). Hover thickens the stroke and changes no
+  colour: the clip's hover turns amber, which would read as "some". The
+  path is Lucide's "plane" (ISC); core has no notices file, so the notice
+  is a comment beside `AUTO_PLANE_PATH` and travels with the page.
+- **A meeting bar measures after it writes the hint** (QA, R2, a
+  regression from 0.17.1): the hint shares `.p-actions`, so whether Nudge
+  all's names are cut is read after `.p-hint` is written. Read before it,
+  the long "Only … hear" hint of the choice being left squeezed "Nudge all"
+  into a cut once the Autopilot control took the row's slack, and its hover
+  kept the label (check-plate-fit). Anything new in that row changes its
+  widths; run check-plate-fit for it.
 - Tested by **`test:autopilot`** (the rule, the route, the guards and a
   restart on a stand-in host; the page's lifted rules), `test:service` (a
   guest), **check-autopilot.mjs** (the page, a meeting room included),
@@ -1072,6 +1101,17 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   as needing a nudge while the board's `due` is quiet (as before this
   work); a guest's view was never shot; the 8 h away pause has not been
   watched on a real board.
+- **Measured on a real Claude Code** (2026-12-02, QA's #435, a scratch
+  board, the tree's host, one `claude -p` desk on haiku): off with mail
+  waiting, nothing sent in 75 s; on with nothing waiting, nothing in 80 s;
+  new mail mid-turn drew one auto-nudge between tool calls (1 tool call
+  before it, 8 after, all five `sleep`s run, no error), the agent replied
+  on the board and went on; mail after that drew no second one in the
+  turn; at the turn's end the after-spell rule sent one at once, the agent
+  replied without asking, and nothing more. Not explained, and seen in 2 of
+  2 runs (so `autopilot-probe.sh` reproduces it): `/api/floor` read the
+  desk `working: false` just after the nudge landed, mid-turn, and `true`
+  4 s later. Nothing sent changed.
 
 ## The 0.17.0 release (2026-11-30), and how a release round can take two hours
 
@@ -1164,6 +1204,52 @@ directing, and core went from kickoff to merged in about 40 minutes.
   - Still owed from earlier: whether a host-run `-p` desk fires StopFailure
     on a real API error, `before=` paging on huge desks, and `npm test` rows
     for `in_meeting`, `bad_to`, `meeting_empty` and `meeting_ended`.
+
+## The 0.17.2 release (2026-12-02)
+
+Autopilot, in all three apps the same afternoon it was built. Core v0.17.2
+= main 10590f7 (PR #75's merge, the tree of develop's 6075c11); service
+0.17.2+9945b49 in production (VERSION only, pairing on); desktop #12
+pinned to 6075c11, v0.17.2 = 4f73ac2, published for Mac and Windows;
+mobile 0.17.2 held private, installed on costmo's iPhone and iPad; issue
+#71 closed. QA directed it, as 0.17.0's and 0.17.1's.
+
+- **What moved core after the review**: F1 (Everyone's mixed press), R1
+  and R2, and the airplane ("Auto-nudge", above). Five commits on top of
+  9c4b072, each one QA staged from a posted `git diff | shasum -a 256` and
+  closed on identity, and the desktop re-pinned to each.
+- **costmo commits the tree when he sees it, mid-run included**: dda8626
+  carried a check from before a one-line fix, so check-autopilot did not
+  parse at that commit, and 377902c fixed it. A tree that is still being
+  measured is not finished; say "in the tree, unverified" until it is.
+- **A mock-up before a release decision is one scratch HTML page on the
+  real stylesheet**, rendered by headless Chrome (`--screenshot`), every
+  variant in every state, light and dark beside each other. It took
+  minutes and settled the icon in one look. Never a window on his screen
+  (**verify-ui-change**, "A mock-up before a design decision"; the page he
+  chose from is kept in `mockups/`).
+- **"An upgrade leaves every desk off and sends nothing" was measured on
+  his real data, in about two minutes, without his board**: better-sqlite3's
+  online `backup()` of the app's `board/orchestratinator.db` (read-only, to
+  a scratch file), this tree's server on that copy on a private port for
+  40 s (eight looks), then `/api/floor` and the new table read; then
+  `git archive <previous tag> | tar -x` into a scratch folder with this
+  `node_modules` linked, and the previous release's server opened on the
+  same file (`/health`, `/api/floor`, `/api/state`), which is "the older
+  version can still open it". Delete the copy after: it is his board. A new
+  table or column a release adds goes through this before QA asks.
+- **Autopilot on a real Claude Code is one command now**:
+  `measure-a-real-window/autopilot-probe.sh` (item 7 there), the rig QA's
+  #435 was answered with.
+- **Owed from QA's review of #75** (each thread answered "next round" with
+  a plan): the 15 s per-host auto-nudge spacing held by no row; turning off
+  on archive held only by the pure test; `unseat` drops an on row with no
+  `autopilot.off` audit line; a team-wide on includes the viewer's hidden
+  desks (an on/off pair in the feed per press); the away clock is in
+  memory and counts too few operator acts; `test:autopilot` dies in a
+  fresh clone without `data/` (done since, uncommitted). And the mid-turn
+  `working: false` reading above, which `autopilot-probe.sh` shows every
+  run.
 
 ## Meeting rooms on a shared floor, /clear, and the visibility boxes (0.16.3)
 
@@ -4641,7 +4727,7 @@ operator's live floor.
   | `host/version.js` | `test:host` (its unit rows and the version line on a desk) |
   | `host/canary.js` | `test:host` (`probeNode` only); the checks themselves only on a real Claude Code, `protocol-probe.mjs` (**measure-a-real-window**) |
   | `src/updates.js`, `host/update.js` | `test:update` |
-  | auto-nudge (`autopilot*`, `desk_autopilot`, `/api/floor/autopilot`, the page's auto-nudge sections) | `test:autopilot`, `test:floor`, `test:service`, **check-autopilot.mjs**, and mobile-scratch-board's `check.sh` |
+  | auto-nudge (`autopilot*`, `desk_autopilot`, `/api/floor/autopilot`, the page's auto-nudge sections) | `test:autopilot`, `test:floor`, `test:service`, **check-autopilot.mjs**, and mobile-scratch-board's `check.sh`; the meeting bar's row also **check-plate-fit** and **check-meeting**; the rule on a real Claude Code, `autopilot-probe.sh` (**measure-a-real-window**) |
 | `src/uploads.js` | `test:floor`, and `test:host`, whose board runs it |
   | `host/uploads.js` | `test:host`, and `test:floor`, which reads its header |
   | `host/install.sh`, `host/node.sh`, `host/run.sh` | `test:host` (its install rows, on stand-ins) |

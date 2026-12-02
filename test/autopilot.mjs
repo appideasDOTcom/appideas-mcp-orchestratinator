@@ -10,11 +10,14 @@
  */
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { autopilotDue, autopilotOf, autopilotReason, autoText, AUTO_PREFIX, AUTOPILOT_PERIODS, AUTOPILOT_DEFAULT_S, markAutopilot, markNudges, markNeeds, fromOf } from '../src/floor.js';
 
 const PROTOCOL = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).protocol;
 const PORT = Number(process.env.AUTOPILOT_TEST_PORT ?? 8904);
+// A fresh clone has no data/ (QA, #75 F7: the lift died with ENOENT,
+// masked inside npm test because earlier suites make it).
+mkdirSync('./data', { recursive: true });
 const DB_PATH = `./data/autopilot-${process.pid}.db`;
 const HOST = `http://localhost:${PORT}`;
 const KEY = 'autopilot-secret';
