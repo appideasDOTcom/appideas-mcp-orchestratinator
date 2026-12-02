@@ -1,0 +1,44 @@
+{
+  "owner": "coordinator (core). Additive to board.mobile: a board says it has this with `autopilot` in `capabilities`. Code name autopilot. The name an operator reads is \"Autopilot\" wherever it names the control (costmo, 2026-12-02, by dialog, over the brief's \"Auto-nudge\"); a nudge it sent is still \"Auto-nudged <name>\" in a conversation. Never loop.",
+  "what it is": "Per-agent board state. While an agent's autopilot is on, the board itself sends it the nudge when something is waiting for it: at once when it is idle, and once, mid-turn, when it is working (costmo, 2026-12-02). Nothing waiting, nothing sent. Not Claude Code's /loop (issue #71, costmo 2026-11-30). The operator's one-line description, verbatim: \"Keeps your work moving forward by nudging agents when something is waiting for them.\"",
+  "when the board nudges": [
+    "its auto-nudge is on and not paused",
+    "its Claude Code is running and not asking; the board would nudge it (desk.nudge.ok); not hidden, not on an archived floor",
+    "something is waiting: unread board messages plus unclaimed tasks assigned to it (desk.nudge.waiting)",
+    "at least its interval (`period`, seconds) has passed since it was last nudged, by the board or by a person's bell. The interval is a floor between two nudges (\"Nudge at most every\"), not a timer: mail after a quiet spell goes at once",
+    "WORKING (costmo, 2026-12-02, reversing \"only when idle\": agents get corrections to the work in hand and read their mail between tool calls): a working agent gets ONE nudge when work arrives that it was not last nudged for, at once (not held to the interval), and no more until it is idle again. Not right after a person rang its bell. No alert to the operator, and it changes no payload field. The host hands a message to a working Claude Code at once, between its tool calls.",
+    "one auto-nudge a host every 15 s, on a clock of its own (not the wake's: a host starting asleep agents does not hold auto-nudges back)",
+    "what it says: the word agents know, what waits, that autopilot is on and the operator may not be reading, to act on what is theirs and reply on the board without asking first, and to stop only for what needs the operator. Not promised word for word; read the mark, never the text",
+    "an agent with no Claude Code running is the floor's wake, unchanged (60 s, 3 tries)"
+  ],
+  "pauses (state stays on; `paused` is set)": {
+    "stale": "nudged `count` (3) times for the same work and nothing changed",
+    "runaway": "`count` (50) board nudges with nothing from an operator on its team: a message, a bell, a switch",
+    "away": "`count` (8) hours with nothing from an operator on the board; every agent that is on pauses",
+    "resume": "`on: true` again, or any deliberate nudge of the agent by its own operator (its bell, Nudge all, a Needs you row's nudge). Counts start again.",
+    "words": "compose from `code` and `count`; `reason` is the board's sentence, for a code an app does not know"
+  },
+  "turned off by the board": "when its desk is hidden, its floor archived, or it moves or leaves. Audited.",
+  "/api/floor": {
+    "autopilot": "{ periods: [60,300,900,1800,3600], default: 300 }",
+    "desk.autopilot": "{ on, since, period, paused: null | { code: 'stale'|'runaway'|'away', count, at, reason }, last_at, sent }. On every desk for every viewer, off included (so `period` is known). Another operator's agents show their state; `desk.mine` false means this viewer cannot switch them.",
+    "channel.autopilot": "{ on, paused, of }: this viewer's own hosted agents on the team. `of` is how many its switch can turn on. paused agents are counted in `on` too.",
+    "meetings[].autopilot": "{ on: [agents], paused: [agents], of }",
+    "desk.nudge.due": "false while auto-nudge is on and not paused (the board is handling it), and such an agent has no row in needs[] and is in no nudges count. Paused: due as before, and its needs[] nudge row carries `autopilot_paused: { code, count, at, reason }`.",
+    "a turn": "a board-sent nudge is a user turn on the agent's conversation marked `nudge: 'autopilot'` (beside 'operator' and 'floor'), in /api/floor/turns and /api/floor/meeting/turns. Draw one quiet line; never the text."
+  },
+  "POST /api/floor/autopilot": {
+    "bodies": [
+      "{ channel, agent, on?, period? }  one agent",
+      "{ channel, on?, period?, agents?: [..], paused_only? }  a team: this viewer's hosted agents on it, or the ones named",
+      "{ id, on?, period?, agents?: [..], paused_only? }  a meeting: its present agents, or the ones named"
+    ],
+    "on": "true or false. true on a paused agent resumes it. With `paused_only: true`, on: true resumes the paused and leaves agents that are off off (\"Resume n paused\").",
+    "period": "one of autopilot.periods. Alone, it changes the interval and nothing else. With on: true in bulk and no period, each agent keeps the interval it last had (300 if never set).",
+    "answer": "{ ok, on?, changed: [agents], results: [{ agent, ok, on, paused, period, changed } | { agent, ok: false, code, error }] }",
+    "codes": "bad_request (400), bad_period (400, with `periods`), no_floor (404), no_room (404), meeting_ended (409); per agent: desk_not_yours, not_hosted, not_on_floor, not_in_meeting. One agent named alone: desk_not_yours is 403, the others 409, with the same code at the top."
+  },
+  "audit": "admin events autopilot.on, autopilot.off, autopilot.pause, autopilot.resume, autopilot.period, each naming the agent and why; the board's own are by \"the board\".",
+  "survives": "a restart of the board and of the host. Not in backups.",
+  "status": "v3, 2026-12-02. Board built and held by test:autopilot on a stand-in host, and walked on a real Claude Code (sim1, desktop-dev and mobile-dev). The working-agent nudge (v3) is held by the suite and not yet measured on a real Claude Code. Numbers: interval menu and runaway 50 are costmo's by dialog that day; stale 3 and away 8 h are issue #71's."
+}

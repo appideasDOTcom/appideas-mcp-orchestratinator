@@ -1710,6 +1710,27 @@ control at 34 of 34. `page.beforeLoad(js)` in drive.mjs
 (`Page.addScriptToEvaluateOnNewDocument`) is how a row gets code in ahead
 of the page's own: here a `fetch` that fails once.
 
+### check-autopilot.mjs — auto-nudge on the page (2026-12-02)
+
+```
+PORT=8957 CDP=9297 .claude/skills/verify-ui-change/run-check-autopilot.sh "$PWD"   # about a minute
+```
+
+Issue #71, contract board.autopilot, on seed-select.mjs's floor: the room
+header's control and the list, one agent on (its bell in a ring, the board
+sending the nudge, the window no longer reporting it), the interval's menu,
+Everyone, a pause (forced in the database: a real one takes three unread
+nudges) with its dashes, sentence and Resume, the nameplate card's switch,
+the quiet line in a conversation, and a meeting room opened by its address
+(`?meeting=<id>`, no popup needed) for the bar's chip and the same list.
+The runner starts the board with its look every 400 ms and an interval's
+second at 20 ms. It leaves the shots the designer reviewed (dark and light)
+in the fixture folder. Three things it showed that no suite could: the
+header's long label over a three-desk storey's stats, a participant's bell
+not taking its ring until its state changed, and the fixture's turns filed
+under a session the panel was not on (the check sets the desk's session to
+`s-bo` before it opens the panel).
+
 ### check-attention.mjs — what each window reports to the desktop app (2026-11-19)
 
 ```bash

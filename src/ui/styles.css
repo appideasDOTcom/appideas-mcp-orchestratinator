@@ -25,6 +25,9 @@
 
   --accent:    #3b6ef2;
   --busy:      #b7791f;
+  /* Caution as words: --busy is 3.6:1 on white, fine for a stroke and short
+     of 4.5 for text (site-designer, measured). The dark theme's --busy passes. */
+  --caution-ink: #8a6100;
   /* The sign face, one step lighter than the desk it is mounted on. It needs a
      token of its own rather than a color-mix off --text, because "lighter"
      runs toward white here and toward the text colour in the dark theme. */
@@ -60,6 +63,9 @@
 
     --accent:    #7aa2ff;
     --busy:      #e8b339;
+    --caution-ink: #e8b339;
+    /* The on ring's opacity: the dark accent clears 3:1 at .6, the light one needs .8. */
+    --auto-ring-op: .6;
     --busy-bg:   #37301c;
     --wait:      #b39bfa;
     --wait-bg:   #2c2740;
@@ -745,8 +751,8 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
 .rooms.building svg.room { cursor: pointer; }
 /* Not while the pointer is on an arrow: the arrow stays on this floor, and
    lighting the storey under it promises the opposite. */
-.rooms.building svg.room:not(.selecting):hover:not(:has(.deskArrow:hover, .roomPut:hover, .roomSel:hover, .missBar:hover, .deskPill:hover, .meetEnd:hover, .meetLabel:hover)) .roomFloor { fill: color-mix(in srgb, var(--text) 7%, var(--surface-2)); }
-.rooms.building svg.room:not(.selecting):hover:not(:has(.deskArrow:hover, .roomPut:hover, .roomSel:hover, .missBar:hover, .deskPill:hover, .meetEnd:hover, .meetLabel:hover)) .roomName { fill: var(--accent); }
+.rooms.building svg.room:not(.selecting):hover:not(:has(.deskArrow:hover, .roomPut:hover, .roomSel:hover, .roomAuto:hover, .missBar:hover, .deskPill:hover, .meetEnd:hover, .meetLabel:hover)) .roomFloor { fill: color-mix(in srgb, var(--text) 7%, var(--surface-2)); }
+.rooms.building svg.room:not(.selecting):hover:not(:has(.deskArrow:hover, .roomPut:hover, .roomSel:hover, .roomAuto:hover, .missBar:hover, .deskPill:hover, .meetEnd:hover, .meetLabel:hover)) .roomName { fill: var(--accent); }
 
 /* Scroll arrows, in the floor's own margin. An arrow with nowhere to go is not
    drawn at all: it is anchored to the room's edge rather than to its partner,
@@ -801,6 +807,78 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
 .bellPost,
 .bellKnob    { fill: color-mix(in srgb, var(--text) 62%, var(--surface)); }
 .bellHit     { fill: transparent; }
+/* Auto-nudge: the bell in a ring (on), the ring in four caution dashes
+   (paused). A shape as well as a colour (site-designer's brief, section 3). */
+.bellAuto { fill: none; stroke: var(--accent); pointer-events: none; }
+.bell.auto-on .bellAuto { stroke-width: 1px; vector-effect: non-scaling-stroke; stroke-opacity: var(--auto-ring-op, .8); }
+.bell.auto-on .bellDome, .bell.auto-on .bellBase, .bell.auto-on .bellPost, .bell.auto-on .bellKnob { fill: var(--accent); }
+.bell.auto-paused .bellAuto { stroke: var(--busy); stroke-opacity: 1; }
+/* The ring is the switch's state and never fades with the bell: a bell
+   that cannot be rung, or that opens a window first, dims inside it. */
+.bell.auto.blocked, .bell.auto.wake { opacity: 1; }
+.bell.auto.blocked > :not(.bellAuto) { opacity: .3; }
+.bell.auto.wake > :not(.bellAuto) { opacity: .6; }
+.roomAuto.some { fill: var(--accent); }
+.roomAuto.paused { fill: var(--caution-ink, var(--busy)); }
+/* A participant's bell in a meeting room: the same ring, on a button. */
+.m-bell.auto-on { border-radius: 50%; border: 1px solid color-mix(in srgb, var(--accent) calc(var(--auto-ring-op, .8) * 100%), transparent); color: var(--accent); }
+.m-bell.auto-paused { border-radius: 50%; border: 1.5px dashed var(--busy); }
+/* A meeting's Autopilot: an airplane at the paperclip's size and stroke
+   (costmo, 2026-12-02, by dialog; site-designer's drawing). Its colour is
+   the state: none the clip's ink, some amber, all blue. Any paused is
+   amber, the plane at two thirds inside the four-dash ring a paused desk
+   wears. Hover thickens the stroke and changes no colour: the clip's hover
+   turns amber, which here would read as "some". */
+.btn.m-auto {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: auto; height: var(--p-ctl-h); padding: 0 2px; border-color: transparent; background: none;
+  --m-auto: var(--muted); --m-auto-sw: 1.8;
+}
+.m-autoGlyph { height: calc(var(--p-ctl-h) - 2px); width: auto; display: block; }
+.m-autoPlane { fill: none; stroke: var(--m-auto); stroke-width: var(--m-auto-sw); stroke-linecap: round; stroke-linejoin: round; }
+/* The small plane keeps the 1.8 of its own 24-unit box, so its stroke
+   scales with it (about 1.1 drawn) and it stays an outline, not a blob
+   (site-designer). */
+.m-autoRing { fill: none; stroke: var(--m-auto); stroke-width: var(--m-auto-sw); stroke-dasharray: 10.2 6.45; }
+.m-autoPaused { display: none; }
+.btn.m-auto.paused > svg > .m-autoPlane { display: none; }
+.btn.m-auto.paused .m-autoPaused { display: inline; }
+.btn.m-auto.some { --m-auto: var(--caution-ink, var(--busy)); }
+.btn.m-auto.all { --m-auto: var(--accent); }
+.btn.m-auto.paused { --m-auto: var(--caution-ink, var(--busy)); }
+.btn.m-auto:hover:not(:disabled) { border-color: transparent; background: none; --m-auto-sw: 2.2; }
+.btn.m-auto:focus { outline: none; }
+.btn.m-auto:focus-visible { --m-auto-sw: 2.2; --m-auto: var(--accent); }
+.btn.m-auto:disabled { opacity: .32; }
+.dp-auto { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 0 2px; border-top: 1px solid var(--border); margin-top: 6px; }
+.dp-auto-sw { color: var(--text); font-size: 13px; font-weight: 600; }
+.dp-auto .an-line { flex-basis: 100%; }
+.dp-auto-resume { margin-left: auto; }
+.an-line { font-size: 12px; color: var(--muted); }
+.an-line.an-paused { color: var(--caution-ink, var(--busy)); white-space: normal; }
+/* As wide as the value chosen, not the longest option, so the line reads
+   as one sentence (site-designer, on the first shots). */
+.an-period { font: inherit; font-weight: 600; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; field-sizing: content; }
+.an-list h3 { margin: 0 0 4px; }
+.an-explain { margin: 0 0 12px; font-size: 13px; max-width: 44ch; }
+.an-rows { border: 1px solid var(--border); border-radius: 10px; max-height: min(52vh, 420px); overflow-y: auto; }
+.an-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--border); }
+.an-rows .an-row:first-child { border-top: 0; }
+.an-everyone { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px; }
+.an-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.an-face { width: 32px; height: 32px; flex: none; border-radius: 50%; }
+.an-row.an-off { opacity: .55; }
+.an-resume-all { align-self: flex-start; background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.an-sw { appearance: none; -webkit-appearance: none; flex: none; width: 36px; height: 20px; border-radius: 10px; background: var(--off); position: relative; cursor: pointer; margin: 0; transition: background .15s; }
+.an-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+.an-sw:checked { background: var(--accent); }
+.an-sw:checked::after { left: 18px; }
+.an-sw:indeterminate { background: var(--accent); }
+.an-sw:indeterminate::after { left: 8px; width: 20px; height: 4px; top: 8px; border-radius: 2px; }
+.an-sw:disabled { cursor: default; opacity: .6; }
+.an-sw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.t-auto .t-text { color: var(--muted); }
+
 .bell        { cursor: pointer; }
 .bell:not(.blocked):hover .bellDome { fill: color-mix(in srgb, var(--accent) 55%, var(--surface)); }
 .bell:not(.blocked):hover .bellBase { fill: color-mix(in srgb, var(--accent) 75%, var(--surface)); }

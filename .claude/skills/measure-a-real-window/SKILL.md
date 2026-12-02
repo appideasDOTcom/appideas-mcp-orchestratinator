@@ -1,11 +1,11 @@
 ---
 name: measure-a-real-window
-description: Find out what Claude Code actually does — run a real Claude Code the way a desk runs it (stream-JSON, through host/agent.js) with protocol-probe.mjs, drive the whole floor end to end on a scratch board with floor-e2e.mjs, see what one prompt makes Claude Code ask and do next with ask-probe.mjs (subagent asks, allow rules, signed out), or measure one record order with a one-liner. Use before believing any claim about how Claude Code behaves, after every Claude Code update that touches the desk path, and before a release round.
+description: Find out what Claude Code actually does — run a real Claude Code the way a desk runs it (stream-JSON, through host/agent.js) with protocol-probe.mjs, drive the whole floor end to end on a scratch board with floor-e2e.mjs, see what one prompt makes Claude Code ask and do next with ask-probe.mjs (subagent asks, allow rules, signed out), see what the floor files when a desk's Claude Code ends (SIGTERM, SIGKILL, an app quit) with desk-exit-probe.sh, or measure one record order with a one-liner. Use before believing any claim about how Claude Code behaves, after every Claude Code update that touches the desk path, and before a release round.
 ---
 
 # Asking Claude Code instead of reasoning about it
 
-## Since 0.15.0: desks are stream-JSON processes, and four tools ask them
+## Since 0.15.0: desks are stream-JSON processes, and these tools ask them
 
 **A desk's Claude Code has no screen** (CLAUDE.md, "How a desk runs Claude
 Code"). Everything below the next heading was written for the window layer
@@ -190,6 +190,33 @@ desk any more. For a desk, use these:
    `control_request` or a second user line where the question needs it.
    Read the mode a live desk is really in from its transcript: the first
    user record after its start carries `permissionMode`.
+
+6. **`desk-exit-probe.sh`: what the floor files when a desk's Claude Code
+   ends.** One command, about 45 s, a handful of haiku turns, nothing on
+   screen; it stands up its own board (8991, with a key) and dev host,
+   takes a scratch desk, and tears all of it down, the folder's binding
+   included. Rows: a raw `claude -p` sent SIGTERM exits **code 143, no
+   signal** (2.1.332); then on the floor, SIGTERM files nothing, SIGKILL
+   files exactly one quiet `host` context line (`agent_exited`), the host's
+   own stop (an app quit) files nothing, none of them raises a state, a
+   queue entry or a `needs[]` row, and each time the next message starts it
+   again. It holds costmo's 12-01 rule (CLAUDE.md, "What is fixed by a
+   normal interaction is not an error") on a real Claude Code, which the
+   suites cannot: their stand-in exits 0 on SIGTERM and never reaches the
+   143 branch. First run: task 430 of the 0.17.1 round, all green. Run it
+   after a Claude Code update, and after any change to `Desk`'s exit
+   handler or the board's `error` case.
+
+   ```bash
+   .claude/skills/measure-a-real-window/desk-exit-probe.sh [port]
+   ```
+   Two facts it rests on, both found building it. **The desk's pid is not
+   on `/api/floor`**: `hosted.window` there is the desk's name, and
+   `proc:<pid>` (`Desk.windowMark`) is kept on the board's row only, so a
+   probe reads the pid from the host's log line "Claude Code started (pid
+   N)". **A scratch board with `ORCH_AUTH_MODE=off` seats nothing**: the
+   host refuses to bind ("no shared secret to bind with"), so the board
+   and host share an `ORCH_AUTH_TOKEN`.
 
 Rules that carry over unchanged: never the operator's board or config
 (no `/model` or `/effort` typed anywhere a probe runs: they save the

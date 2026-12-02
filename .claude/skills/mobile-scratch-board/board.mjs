@@ -11,6 +11,10 @@
  *   board.sh status             what runs, and the floor in one line a desk
  *   board.sh asks               raise the permission and the question again
  *   board.sh say <floor> <agent> <words>   a message as the keyboard sends it
+ *   board.sh autopilot          auto-nudge, one of every state (contract board.autopilot):
+ *                               designer on and never sent, ops on and sent twice,
+ *                               frontend paused stale, backend paused runaway,
+ *                               writer paused away. `autopilot off` clears them.
  *   board.sh down               stop everything (the fixture stays)
  *   board.sh reset              down, delete the fixture, up
  *
@@ -306,4 +310,24 @@ else if (cmd === 'say') { const [channel, agent, ...words] = rest; console.log(J
 // message for it. `read` is the agent reading its mail, which ends that.
 else if (cmd === 'mail') { const [channel, agent] = rest; console.log(JSON.stringify(await mail(st, channel, agent))); }
 else if (cmd === 'read') { const [channel, agent] = rest; console.log(JSON.stringify({ read: (await mcpCall(st, channel, agent, 'poll_messages', {})).count })); }
+// Auto-nudge, one of every state a phone draws (board.autopilot). On and
+// off go through the route, as a phone's do; a pause and "sent twice" are
+// written to the board's own table, because a real pause takes three
+// unread nudges or fifty, and the payload is what is being read.
+else if (cmd === 'autopilot') {
+  const post = (body) => fetch(`http://127.0.0.1:${st.hop}/api/floor/autopilot`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+  await post({ channel: 'web-team', on: false }); await post({ channel: 'docs-team', on: false });
+  if (rest[0] !== 'off') {
+    await post({ channel: 'web-team', on: true, agents: ['designer', 'frontend', 'backend'] });
+    await post({ channel: 'docs-team', on: true, agents: ['ops', 'writer'], period: 900 });
+    const { createRequire } = await import('node:module');
+    const db = new (createRequire(`${REPO}/package.json`)('better-sqlite3'))(join(FIX, 'board.db'));
+    const pause = db.prepare(`UPDATE desk_autopilot SET paused_at = datetime('now'), paused_code = ?, paused_count = ? WHERE channel = ? AND agent = ?`);
+    pause.run('stale', 3, 'web-team', 'frontend'); pause.run('runaway', 50, 'web-team', 'backend'); pause.run('away', 8, 'docs-team', 'writer');
+    db.prepare(`UPDATE desk_autopilot SET last_ms = ?, sent = 2 WHERE channel = 'docs-team' AND agent = 'ops'`).run(Date.now() - 4 * 60_000);
+    db.close();
+  }
+  const f = await fetch(`http://127.0.0.1:${st.hop}/api/floor`).then((r) => r.json());
+  for (const c of f.channels) for (const d of c.desks) console.log(`  ${c.channel}/${d.agent}: ${JSON.stringify(d.autopilot)}`);
+}
 else { console.error(`unknown: ${cmd}`); process.exit(2); }

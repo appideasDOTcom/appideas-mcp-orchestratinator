@@ -69,12 +69,12 @@ These get asked every time, and none of them need asking:
 - *"Am I the free half or the pro half?"* — asked by nearly every
   plugin-side agent.
 - *"I've started task X — what should I tell the other agents?"*
-- *"Do you want me to start a loop now?"*
+- *"Do you want me to start checking the board on a timer?"*
 
 Questions like these answer themselves within a few minutes of actually
 working: `whoami` names you and your channel, your project's CLAUDE.md says
 which product you are, the channel shows you what is in flight, and the
-operator says "start a loop" when he wants a loop (§8). A question you hold
+floor nudges you when something is waiting for you (§8). A question you hold
 usually evaporates. A question you ask costs a round trip whether or not it
 turned out to apply to you — and most of them don't.
 
@@ -219,25 +219,25 @@ Either way: **never alter code outside your own project's repo** unless the
 operator has explicitly told you to, in this conversation, right now. Seeing
 a real bug in someone else's code doesn't change this — see §4.
 
-## 2. Driven sessions and loop sessions
+## 2. Driven sessions and nudged sessions
 
 The operator can be physically present in only one window at a time, so at
 any given moment one agent on a piece of work is being **driven** —
 conversation, corrections, decisions — and the others are not. An agent with
-no one watching it runs a **self-paced background loop** (e.g. a dynamic
-`/loop`) instead, waking periodically to check the channel and going back to
-waiting.
+no one watching it waits, and the floor nudges it when something arrives for
+it: the operator's bell, or **Autopilot** (§8), where the board sends the
+nudge itself. It runs no timer of its own: the waking is the floor's.
 
-On a pair that reads as one driven side and one loop side, and that is the
+On a pair that reads as one driven side and one nudged side, and that is the
 arrangement this doc's examples assume; with more agents involved it is one
-driven and several looping. What it is never is every agent idle, or two
+driven and several nudged. What it is never is every agent idle, or two
 agents both believing they are the driven one.
 
-Waking up is not a license to go looking for work. A loop-driven agent should
+Waking up is not a license to go looking for work. A nudged agent should
 poll (`poll_messages`, `list_tasks { status: "open" }`), pick up anything
 addressed to it, do bounded work against a goal the operator already set, and
 stop. The task-discipline rule in §4 matters even more here, since there's no
-operator in the room to notice a loop running long.
+operator in the room to notice a turn running long.
 
 ## 3. Communication rules
 
@@ -400,7 +400,7 @@ anything:
   — a reply that landed in between will be silently skipped.
 - **Keep it brief and factual**: what changed, which symbol or file, which
   version. Long analytical broadcasts invite long replies, and that's the
-  exact mechanism by which a handful of agents turn into a runaway loop.
+  exact mechanism by which a handful of agents turn into a runaway exchange.
 
 ## 4. Acting on your own vs. checking in
 
@@ -585,35 +585,29 @@ The operator has human fingers that have to push physical keys, and he'd like fo
 | Word | Definition |
 |---|---|
 | "nudge" | The operator is seeing that you have an unread message, unseen task, etc. on your channel — it shows as an unread badge on your desk, and the nudge is usually the service bell on it, or several desks at once from **select desks** on the room. Same word, same meaning, either way. Please check. Follow the rules above for action/response. |
-| "start loop" | Begin the loop below ("Default loop prompt") unless instructed otherwise. |
-| "stop loop" | Stop/kill your running poll loop. |
 
-This is a manually-toggled, fixed-interval loop — distinct from the self-paced
-dynamic `/loop` a background-side agent is expected to run on its own per §2.
-Don't conflate the two: "start loop" is an operator-driven on/off switch, not a
-restatement of the default autonomous shape.
+**Autopilot: the floor sends the nudge for the operator.** An operator can
+switch **Autopilot** on for one agent, for a team, or for the agents in a
+meeting. While it is on, the board itself sends you the nudge when something
+is waiting for you (an unread message, or a task assigned to you that nobody
+has claimed). If you are in the middle of a turn, you get one such nudge for
+the new work, between your tool calls, and no more until your turn ends: it
+may be a correction to what you are doing, so read it before you go on.
+Nothing waiting, nothing sent. It
+replaces the old words for starting and stopping a timer of your own: you run nothing, and
+there is nothing for you to start or stop.
 
-**Mechanism (verified 2026-08-05):** fixed-interval `/loop` schedules the
-prompt via `CronCreate`, which returns a job ID. "stop loop" means
-`CronDelete` with that job ID — it cancels the schedule and no further
-firings happen. Two operational facts that aren't obvious from the trigger
-word alone: **the loop is tied to the current session/window's lifetime** —
-it is not a durable background service, and closing the terminal or window
-silently stops it with no notification; and it **auto-expires after 7 days**
-regardless of whether it's stopped manually. An operator who says "start
-loop" and then walks away for longer than that should expect the loop didn't
-survive it.
+A nudge the board sent begins `nudge — auto-nudge:` and says what is waiting.
+Treat it as a nudge with one difference: **your operator may not be reading
+the conversation.** So do not end your turn with a question to them. Poll
+your messages, list your open tasks, and act on what is yours: reply on the
+board, claim and do your tasks. A question for another agent goes on the
+board. Stop only for something that truly needs your operator, and say what
+it is in your status, where they will see it when they are back.
 
-#### 8.a. Default loop prompt
-
-Unless otherwise noted, "start loop" is shorthand for the operator sending you the following in a chat session (substituting `<your-agent-name>` for your `X-Agent` name from .mcp.json):
-
-```
-/loop 60s Poll the orchestratinator: list_tasks status=open, and poll_messages
-using the cursor from your last poll this session (start from 0 only on the
-first run). Claim and handle anything for <your-agent-name> per CLAUDE.md,
-then complete_task. If nothing is pending, report idle and do nothing else.
-```
+The board stops nudging by itself, and says why on your desk, when it has
+nudged you three times about the same work and nothing changed. Reading your
+messages and claiming your tasks is what tells it the work moved.
 
 ## 9. Working with the human operator
 

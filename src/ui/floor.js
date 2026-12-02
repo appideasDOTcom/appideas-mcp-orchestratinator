@@ -654,6 +654,17 @@
       `<button type="button" class="dp-open" data-act="rename"` +
       ` data-channel="${esc(channel)}" data-agent="${esc(d.agent)}">Edit avatar</button>` +
       `</div>${bits.join('')}` +
+      // Auto-nudge, where this agent keeps its options (brief §5). A switch,
+      // its state line under it with the interval's menu, Resume when paused.
+      (() => {
+        const a = d.autopilot ?? {};
+        const why = d.mine === false ? 'Another operator’s agent: not yours to nudge.' : !d.hosted ? 'No computer on this board runs this agent, so there is nothing to nudge.' : null;
+        const at = `data-channel="${esc(channel)}" data-agent="${esc(d.agent)}"`;
+        return `<div class="dp-auto"><label class="switch dp-auto-sw"${why ? ` title="${esc(why)}"` : ` title="${esc(AUTO_EXPLAIN)}"`}>` +
+          `<input type="checkbox" class="an-sw" data-auto="toggle" ${at} ${a.on ? 'checked' : ''}${why ? ' disabled' : ''}> Autopilot</label>` +
+          (a.paused && !why ? `<button type="button" class="dp-open dp-auto-resume" data-auto="resume" ${at}>Resume</button>` : '') +
+          autoLineHtml(channel, d) + '</div>';
+      })() +
       `<div class="dp-foot${meetWhy ? ' dp-meeting' : ''}"><button type="button" class="dp-open" data-act="open"` +
       ` data-channel="${esc(channel)}" data-agent="${esc(d.agent)}"${off}${meetWhy ? ` title="${esc(meetWhy)}"` : ''}>Open conversation</button>` +
       // Move to another floor (#18, Decided 1): Take a desk's move from the
@@ -708,6 +719,8 @@
       pop.id = 'desk-pop';
       document.body.appendChild(pop);
     }
+    // A menu open in the card (auto-nudge's interval) is not redrawn under the pointer.
+    if (pop.contains(document.activeElement) && document.activeElement.matches('select')) return;
     pop.innerHTML = detailsHtml(d, ui.details.channel);
 
     // Anchored to where the nameplate was when it was clicked, not to the live
@@ -1899,8 +1912,12 @@
       : `Nudge ${d.persona}`;
     const k = ringKey(channel, d.agent);
     const since = ringingSince(k);
+    // Auto-nudge: the bell in a ring while the board nudges this agent, the
+    // ring in four caution dashes while that is paused (brief §3).
+    const auto = d?.autopilot?.on ? (d.autopilot.paused ? 'paused' : 'on') : null;
+    const autoSays = auto ? autoTitle(d.autopilot, clock) : '';
     const g = el('g', {
-      class: `bell${blocked ? ' blocked' : ''}${wakes ? ' wake' : ''}`,
+      class: `bell${blocked ? ' blocked' : ''}${wakes ? ' wake' : ''}${auto ? ` auto auto-${auto}` : ''}`,
       'data-act': 'nudge',
       'data-channel': channel,
       'data-agent': d.agent,
@@ -1913,8 +1930,21 @@
     // comes from the same three cases the server refuses with, so hovering a
     // dead bell says what the dialog's disabled button would have said.
     const tip = el('title');
-    tip.textContent = blocked ?? label;
+    tip.textContent = [blocked ?? label, autoSays].filter(Boolean).join('\n');
     g.appendChild(tip);
+    if (auto) {
+      const r = BASE_W * 0.79;
+      // On: 1 px at any zoom, in the accent at a lower opacity (costmo,
+      // 2026-12-02: "a little more subtle"; site-designer's numbers, which
+      // still clear 3:1 on the floor). Paused keeps its weight: it asks.
+      const ring = el('circle', { cx: BELL_CX, cy: BELL_FOOT - BASE_H - DOME_R * 0.45, r, class: 'bellAuto' });
+      if (auto === 'paused') {
+        ring.setAttribute('stroke-width', (BASE_W * 0.11).toFixed(2));
+        const q = (2 * Math.PI * r) / 4;
+        ring.setAttribute('stroke-dasharray', `${(q * 0.7).toFixed(2)} ${(q * 0.3).toFixed(2)}`);
+      }
+      g.appendChild(ring);
+    }
     // How far the plunger travels. Geometry, so it is set here and not in the
     // stylesheet, and it is half the post rather than a fixed distance: at the
     // bell's true proportions a fixed 3 units was most of the post's visible
@@ -3674,7 +3704,8 @@
     // left edge. Same numbers from the same helper (agent-state's
     // channelCounts) — the point of showing it here is that an operator who
     // knows the board's line can read a storey without relearning anything.
-    svg.appendChild(statLine(c.stats, PAD - 6, 41));
+    const statEl = statLine(c.stats, PAD - 6, 41);
+    svg.appendChild(statEl);
 
     const meta = el('text', { x: geo.w - PAD + 6, y: 23, class: 'roomMeta', 'text-anchor': 'end' });
     meta.textContent = `${c.live}/${c.desks.length} here${c.awaiting ? ` · ${c.awaiting} need you` : ''}`;
@@ -3709,6 +3740,25 @@
         ? 'Leave bulk selection. The checks are forgotten, and anything still on its way carries on.'
         : `Check desks on ${c.channel} to nudge, mark read or hide several at once`;
       svg.appendChild(sel);
+    }
+    // Auto-nudge for the team (brief §5): words left of "select desks",
+    // which open the list. "auto-nudge · 3 of 6" when any are on, in the
+    // caution colour when any are paused.
+    if (drawn.length && !selecting && (c.autopilot?.of ?? 0) > 0) {
+      const putW = ui.floorFilter ? 0 : 'put away'.length * MONO_W + 16;
+      const selW = 'select desks'.length * MONO_W + 16;
+      const n = autoCount(c.autopilot.on, c.autopilot.paused, c.autopilot.of);
+      const au = el('text', {
+        x: geo.w - PAD + 6 - putW - selW, y: 41, class: `roomSel roomAuto${c.autopilot.paused ? ' paused' : ''}${c.autopilot.on ? ' some' : ''}`, 'text-anchor': 'end',
+        'data-auto': 'list', 'data-channel': c.channel, 'data-fk': `${c.channel}|auto-list`, role: 'button', tabindex: '0',
+      });
+      // Never over the storey's own line on its left: the bare word when
+      // even the short form would not clear it (a one-desk storey).
+      const full = n ? `autopilot · ${n}` : 'autopilot';
+      const room = (geo.w - PAD + 6 - putW - selW) - (PAD - 6 + statEl.textContent.length * MONO_W + 10);
+      au.textContent = full.length * MONO_W <= room ? full : 'autopilot';
+      au.appendChild(el('title')).textContent = `Autopilot on ${c.channel}: ${c.autopilot.on} of ${c.autopilot.of} on${c.autopilot.paused ? `, ${c.autopilot.paused} paused` : ''}\n${AUTO_EXPLAIN}`;
+      svg.appendChild(au);
     }
     if (selecting) svg.appendChild(selToolbar(c, drawn, geo));
     else {
@@ -4150,6 +4200,14 @@
       // A subagent's tool call carries the subagent's description — the same
       // label the chat puts over its words, so the two read as one thread.
       div.innerHTML = `<span class="t-dot"></span><span class="t-text mono">${esc(by)}${esc(t.via ? `${t.via} · ` : '')}${esc(t.text ?? t.tool_name)}</span>`;
+      return div;
+    }
+    if (t.role === 'user' && t.nudge === 'autopilot') {
+      // The board's own nudge (auto-nudge): one quiet line, never the text
+      // that was typed, and never the operator's bubble (brief S5).
+      div.className = 't t-tool t-context t-auto';
+      div.title = t.text ?? '';
+      div.innerHTML = `<span class="t-dot"></span><span class="t-text mono">Auto-nudged ${esc(desk ?? (ui.open ? deskIn(ui.open.channel, ui.open.agent)?.persona : null) ?? 'this agent')} · <span class="t-when" data-at="${esc(t.created_at)}">${esc(ago(t.created_at))}</span></span>`;
       return div;
     }
     if (t.role === 'context' && t.tool_name === 'task-notification') {
@@ -6142,7 +6200,7 @@
     for (const p of parts ?? []) {
       for (const t of p.turns ?? []) {
         if (used.has(`${p.agent}|${t.id}`)) continue;
-        if (t.role === 'user') loose.push({ agent: p.agent, t });
+        if (t.role === 'user' && t.nudge !== 'autopilot') loose.push({ agent: p.agent, t });
         else items.push({ key: `t:${t.id}`, kind: 'turn', agent: p.agent, turn: t, order: t.id, tie: 0 });
       }
     }
@@ -6295,6 +6353,86 @@
     });
   }
 
+  /* ---------- auto-nudge: what the page decides ---------- */
+  /**
+   * Auto-nudge on the page (issue #71; site-designer's brief v0.2; contract
+   * board.autopilot). The rule every surface follows: the bell is the
+   * nudge, and auto-nudge is the bell ringing itself. So nothing new stands
+   * on a desk: its bell is drawn in a ring while the board nudges it, the
+   * ring is four caution dashes while that is paused, and the switch is
+   * where an agent, a team or a meeting keeps its options (the nameplate
+   * card, the room's header, the meeting's bar), the last two opening one
+   * list. The name an operator reads is "Autopilot" (costmo, 2026-12-02,
+   * over the brief's "Auto-nudge": the control, everywhere it is named); a
+   * nudge it sent is still "Auto-nudged <name>" in a conversation. Never
+   * "loop".
+   *
+   * An agent the board is nudging needs nobody, so every count of "needs a
+   * nudge" leaves it out (deskNudgeable, the meeting's Nudge all, the app's
+   * orchAttention). Paused, it is due again like any other.
+   */
+  const autoActive = (d) => !!d?.autopilot?.on && !d.autopilot.paused;
+  const autoPeriodWords = (s) => (s >= 3600 ? (s === 3600 ? '1 hour' : `${s / 3600} hours`) : `${Math.round(s / 60)} min`);
+  /** A pause in words, composed from its code and count; the board's sentence for a code this page does not know. */
+  function autoPausedWords(p) {
+    if (p?.code === 'stale') return `Paused. Nudged ${p.count} times about the same work and nothing changed.`;
+    if (p?.code === 'runaway') return `Paused after ${p.count} nudges without you.`;
+    if (p?.code === 'away') return `Paused. You were away for ${p.count} hours.`;
+    return p?.reason ?? 'Paused.';
+  }
+  /** An agent's state line: null when off, {paused} or {period, rest}. `at`: how a time is said. */
+  function autoLine(a, at = (t) => t) {
+    if (!a?.on) return null;
+    if (a.paused) return { paused: autoPausedWords(a.paused) };
+    return { period: autoPeriodWords(a.period), rest: a.last_at ? `nudged ${at(a.last_at)}` : 'nothing sent yet' };
+  }
+  /** The same, as one sentence for a hover. */
+  function autoTitle(a, at = (t) => t) {
+    const l = autoLine(a, at);
+    if (!l) return '';
+    return l.paused ? `Autopilot: ${l.paused}` : `Autopilot on · at most every ${l.period} · ${a.last_at ? `last ${l.rest}` : l.rest}`;
+  }
+  /**
+   * A team's or a meeting's control: "" when none is on, "3 of 6" when some
+   * are, and "1 paused" while any is paused. The paused form is the short
+   * one on purpose (site-designer, on the first shots): the whole of "5 of
+   * 5 · 1 paused" ran into a three-desk storey's stats, and a pause said by
+   * colour and hover alone is a pause unsaid. The count is in the list.
+   */
+  function autoCount(on, paused, of) {
+    if (paused) return `${paused} paused`;
+    return on ? `${on} of ${of}` : '';
+  }
+  /**
+   * The list's rows, from the desks in scope: this viewer's own hosted
+   * agents first, as drawn, then the ones it cannot switch, each with why
+   * (brief L5). And what the Everyone switch reads.
+   */
+  function autoRows(desks) {
+    const rows = (desks ?? []).map((d) => ({
+      d,
+      why: d.mine === false ? 'Not yours to nudge' : !d.hosted ? 'No computer on this board runs this agent' : null,
+    }));
+    const can = rows.filter((r) => !r.why);
+    const on = can.filter((r) => r.d.autopilot?.on).length;
+    return {
+      rows: [...can, ...rows.filter((r) => r.why)],
+      can: can.length,
+      everyone: !can.length || !on ? 'off' : on === can.length ? 'on' : 'mixed',
+      paused: can.filter((r) => r.d.autopilot?.paused).length,
+    };
+  }
+  /**
+   * What a press on Everyone asks for, from what the switch read before it
+   * (autoRows' `everyone`). Only all-off turns everyone on; mixed and all-on
+   * turn everyone off (costmo, 2026-12-02, by dialog, QA's review of #75 F1).
+   * A checkbox's own toggle took mixed to on, so with "2 of 6" showing, the
+   * one control in reach for "stop it" switched four more agents on. The
+   * switch is the one-click stop-all of issue #71.
+   */
+  const autoEveryonePress = (everyone) => everyone === 'off';
+  /* ---------- /auto-nudge: what the page decides ---------- */
+
   /**
    * What is waiting on the board for a desk, which is what a nudge is for:
    * its unread messages and the open tasks assigned to it that nobody has
@@ -6321,7 +6459,8 @@
    * nudged are named on hover with the board's reason.
    */
   function meetingNudgeChip(desks, everyone) {
-    const waiting = desks.filter((d) => nudgeWaiting(d) > 0);
+    // An agent the board is nudging itself is not Nudge all's (auto-nudge).
+    const waiting = desks.filter((d) => nudgeWaiting(d) > 0 && !autoActive(d));
     const plan = nudgePlan(waiting);
     const n = waiting.reduce((sum, d) => sum + nudgeWaiting(d), 0);
     const who = everyone && desks.length > 1 ? 'all' : desks.map((d) => d.persona).join(', ');
@@ -6491,7 +6630,7 @@
    * nudged (`nudge.ok`, the bell's). A desk with mail whose host is offline is
    * not counted: the badge is the number a click would send, nothing more.
    */
-  const deskNudgeable = (d) => nudgeWaiting(d) > 0 && !!d?.nudge?.ok;
+  const deskNudgeable = (d) => nudgeWaiting(d) > 0 && !!d?.nudge?.ok && !autoActive(d);
 
   /**
    * The desks a window shows, as { channel, d }. `scope` is the window's:
@@ -6555,6 +6694,151 @@
   }
 
   /* ---------- window attention: the decisions end ---------- */
+
+  /* ---------- auto-nudge: the drawing ---------- */
+
+  /** The desks an open list is about: a team's drawn desks, or a meeting's. */
+  function autoScopeDesks(scope) {
+    const c = floor.channels.find((x) => x.channel === scope.channel);
+    if (!c) return [];
+    if (scope.agents) return scope.agents.map((a) => c.desks.find((d) => d.agent === a)).filter(Boolean);
+    return floorRows(c).drawn;
+  }
+  // costmo's words (2026-12-02), replacing "…when work is waiting and
+  // they're idle. Nothing waiting, nothing sent.": a working agent is nudged
+  // too, once, so a correction reaches it before it finishes the wrong thing.
+  /*
+   * The meeting room's Autopilot button: an airplane (costmo, 2026-12-02, by
+   * dialog, from a mock-up of a bell, a rocket and an airplane, each with and
+   * without a ring). The bare plane for none, some and all; paused is the
+   * plane at two thirds inside the four-dash ring a paused desk wears on the
+   * floor, since a plane alone cannot be drawn dashed and still read.
+   * Colour is the state (styles.css, .m-auto).
+   *
+   * The plane's path is Lucide's "plane" icon (https://lucide.dev), under
+   * the ISC License:
+   *   Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022
+   *   as part of Feather (MIT). All other copyright (c) for Lucide are held
+   *   by Lucide Contributors 2022.
+   *   Permission to use, copy, modify, and/or distribute this software for
+   *   any purpose with or without fee is hereby granted, provided that the
+   *   above copyright notice and this permission notice appear in all
+   *   copies.
+   *   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL
+   *   WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED
+   *   WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR
+   *   BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES
+   *   OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+   *   WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+   *   ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS
+   *   SOFTWARE.
+   */
+  const AUTO_PLANE_PATH = 'M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z';
+  const AUTO_PLANE_GLYPH = `<path class="m-autoPlane" d="${AUTO_PLANE_PATH}"/>`
+    + `<g class="m-autoPaused"><circle class="m-autoRing" cx="12" cy="12" r="10.6"/><path class="m-autoPlane" transform="translate(12 12) scale(.62) translate(-12 -12)" d="${AUTO_PLANE_PATH}"/></g>`;
+  const AUTO_EXPLAIN = 'Keeps your work moving forward by nudging agents when something is waiting for them.';
+  const autoFace = (d) => `<svg class="an-face" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="var(--surface-2)"/><path d="M8 40a12 13 0 0 1 24 0z" fill="${esc(d.shirt ?? '#888')}"/><circle cx="20" cy="17" r="8" fill="${esc(d.skin ?? '#e8c7a8')}"/><path d="M12 16a8 8 0 0 1 16 0q-8-5-16 0z" fill="${esc(d.hair ?? '#555')}"/></svg>`;
+  /** The interval, as the control for it: the platform's own menu (brief L2). */
+  function autoPeriodSelect(channel, agent, a) {
+    const periods = floor.autopilot?.periods ?? [60, 300, 900, 1800, 3600];
+    return `<select class="an-period" data-auto="period" data-channel="${esc(channel)}" data-agent="${esc(agent)}" aria-label="Nudge at most every" title="Nudge at most every">` +
+      periods.map((s) => `<option value="${s}"${s === a.period ? ' selected' : ''}>${esc(autoPeriodWords(s))}</option>`).join('') + '</select>';
+  }
+  function autoLineHtml(channel, d) {
+    const l = autoLine(d.autopilot, clock);
+    if (!l) return '';
+    if (l.paused) return `<span class="an-line an-paused">${esc(l.paused)}</span>`;
+    return `<span class="an-line">${autoPeriodSelect(channel, d.agent, d.autopilot)}<span class="an-rest"> · ${esc(l.rest)}</span></span>`;
+  }
+  function autoListHtml(scope) {
+    const desks = autoScopeDesks(scope);
+    const { rows, can, everyone, paused } = autoRows(desks);
+    const at = `data-channel="${esc(scope.channel)}"`;
+    const row = ({ d, why }) => {
+      const a = d.autopilot ?? {};
+      const ctl = why ? `<input type="checkbox" class="an-sw" disabled ${a.on ? 'checked' : ''} aria-label="Autopilot ${esc(plateName(d))}">`
+        : a.paused ? `<button type="button" class="btn an-resume" data-auto="resume" ${at} data-agent="${esc(d.agent)}" data-id="res-${esc(d.agent)}">Resume</button>`
+          : `<input type="checkbox" class="an-sw" data-auto="toggle" ${at} data-agent="${esc(d.agent)}" id="an-sw-${esc(d.agent)}" ${a.on ? 'checked' : ''} aria-label="Autopilot ${esc(plateName(d))}">`;
+      return `<div class="an-row${why ? ' an-off' : ''}" data-id="row-${esc(d.agent)}">${autoFace(d)}<div class="an-who"><strong>${esc(plateName(d))}</strong>` +
+        `${why ? `<span class="an-line">${esc(why)}</span>` : autoLineHtml(scope.channel, d)}</div>${ctl}</div>`;
+    };
+    return `<div class="an-list" data-scope="${esc(JSON.stringify(scope))}"><h3>Autopilot</h3><p class="muted an-explain">${esc(AUTO_EXPLAIN)}</p>` +
+      `<div class="an-row an-everyone"><div class="an-who"><strong>${esc(scope.id != null ? 'Everyone in this meeting' : `Everyone on ${scope.channel}`)}</strong>` +
+      (paused ? `<button type="button" class="an-resume-all" data-auto="resume-all" data-id="res-all">Resume ${paused} paused</button>` : '') + '</div>' +
+      `<input type="checkbox" class="an-sw" data-auto="everyone" id="an-sw-everyone" data-mixed="${everyone === 'mixed' ? 1 : 0}" data-state="${everyone}" ${everyone === 'on' ? 'checked' : ''}${can ? '' : ' disabled'} aria-label="Autopilot everyone"></div>` +
+      `<div class="an-rows">${rows.map(row).join('')}</div>` +
+      '<div class="dlg-foot"><button type="button" class="btn primary" data-do="cancel">Done</button></div></div>';
+  }
+  function drawAutoList() {
+    const scope = ui.autoList;
+    if (!scope || typeof window.openDialog !== 'function') return;
+    const body = document.getElementById('dlg-body');
+    const open = document.getElementById('dlg')?.open && body?.querySelector('.an-list');
+    if (scope.drawn && !open) { ui.autoList = null; return; }
+    // A menu that is open is not redrawn under the pointer.
+    if (open && document.activeElement?.matches?.('.an-list select')) return;
+    scope.drawn = true;
+    const { drawn: _d, ...plain } = scope;
+    window.openDialog(autoListHtml(plain), { as: 'auto-nudge' });
+    const ev = body?.querySelector('#an-sw-everyone');
+    if (ev) ev.indeterminate = ev.dataset.mixed === '1';
+  }
+  function openAutoList(scope) { ui.autoList = { ...scope }; drawAutoList(); }
+  /** One call to the board, then the floor read again so every drawing follows it. */
+  async function autoSend(body, sayIn = null) {
+    try {
+      const r = await post('./api/floor/autopilot', body);
+      const bad = (r.results ?? []).find((x) => !x.ok);
+      if (bad && sayIn) { sayIn.textContent = bad.error ?? 'Not changed.'; sayIn.hidden = false; }
+    } catch (err) {
+      if (sayIn) { sayIn.textContent = err.message; sayIn.hidden = false; }
+    }
+    await tick();
+    drawAutoList();
+    renderDetails();
+  }
+  function autoAct(t) {
+    const act = t.dataset.auto;
+    const list = t.closest('.an-list');
+    const err = list?.parentElement?.querySelector('.dlg-err') ?? null;
+    if (err) err.hidden = true;
+    const scope = list ? JSON.parse(list.dataset.scope) : null;
+    const where = scope ? (scope.id != null ? { id: scope.id } : { channel: scope.channel }) : null;
+    if (act === 'list') return openAutoList({ channel: t.dataset.channel });
+    if (act === 'meeting-list') { const m = ui.meeting; return m ? openAutoList({ channel: m.channel, id: m.id, agents: m.parts.map((x) => x.agent) }) : null; }
+    if (act === 'toggle') return autoSend({ channel: t.dataset.channel, agent: t.dataset.agent, on: !!t.checked }, err);
+    if (act === 'resume') return autoSend({ channel: t.dataset.channel, agent: t.dataset.agent, on: true }, err);
+    if (act === 'period') return autoSend({ channel: t.dataset.channel, agent: t.dataset.agent, period: Number(t.value) }, err);
+    if (act === 'everyone' && where) {
+      // What the switch read as drawn (data-state), not its box after the
+      // click's own toggle, which takes a mixed switch to checked.
+      const on = autoEveryonePress(t.dataset.state);
+      t.checked = on;
+      t.indeterminate = false;
+      // And what it reads now, at once: the list is redrawn only after the
+      // board answers, and a second press before that read the old state
+      // and sent the same thing again (QA, R1 on f735c69).
+      t.dataset.state = on ? 'on' : 'off';
+      t.dataset.mixed = '0';
+      return autoSend({ ...where, on }, err);
+    }
+    if (act === 'resume-all' && where) return autoSend({ ...where, on: true, paused_only: true }, err);
+    return null;
+  }
+  // Its own listeners, ahead of every other: a control of auto-nudge's is
+  // never also a click on the desk, the storey or the card under it.
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest?.('[data-auto]');
+    if (!t || t.dataset.auto === 'period') return;
+    e.stopPropagation();
+    if (t.disabled) return;
+    autoAct(t);
+  }, true);
+  document.addEventListener('change', (e) => { const t = e.target.closest?.('[data-auto="period"]'); if (t) { t.blur(); autoAct(t); } }, true);
+  document.addEventListener('keydown', (e) => {
+    const t = e.target.closest?.('svg [data-auto]');
+    if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); autoAct(t); }
+  }, true);
 
   /* ---------- popouts: the windows ---------- */
 
@@ -7809,6 +8093,7 @@
         <div class="p-actions">
           <span class="muted p-hint"></span>
           <button class="btn m-nudge-all" data-act="m-nudge-all"></button>
+          <button class="btn m-auto none" data-auto="meeting-list" aria-label="Autopilot"><svg class="m-autoGlyph" viewBox="0 0 24 24" aria-hidden="true">${AUTO_PLANE_GLYPH}</svg></button>
           ${ATTACH_BUTTON}
           <button class="btn promptbtn" data-act="prompts" aria-label="Saved prompts" aria-haspopup="menu" aria-expanded="false"><svg class="promptGlyph" viewBox="${PROMPT_BOX}" aria-hidden="true">${PROMPT_GLYPH}</svg></button>
           <button class="btn primary" data-act="send">Send</button>
@@ -7937,7 +8222,7 @@
         pills: d ? signPills(d) : [], nudge: d?.nudge ?? null, off: m.hide.has(p.agent),
       };
     });
-    const partsSig = JSON.stringify(parts.map((x) => [x.p.agent, x.d?.persona, x.d?.shirt, x.d?.hair, x.st, x.word, x.stop, x.pills, x.nudge, x.off]));
+    const partsSig = JSON.stringify(parts.map((x) => [x.p.agent, x.d?.persona, x.d?.shirt, x.d?.hair, x.st, x.word, x.stop, x.pills, x.nudge, x.off, x.d?.autopilot?.on ? (x.d.autopilot.paused ? 2 : 1) : 0]));
     if (partsEl.dataset.sig !== partsSig) {
       partsEl.dataset.sig = partsSig;
       // The row is drawn whole, and a poll redraws it whenever a desk's
@@ -7975,7 +8260,7 @@
           </span>
           <span class="m-row m-row-badges">
           ${pills.map((x) => `<button type="button" class="m-pill m-pill-${esc(x.cls)}" data-act="m-pill" data-which="${esc(x.act)}" data-kind="${esc(x.kind ?? '')}" title="${esc(x.title)}">${esc(x.mark)} ${x.n}</button>`).join('')}
-          <button class="btn m-bell" data-act="m-nudge" ${nudge?.ok ? '' : 'disabled'} title="${esc(bellTitle(d?.persona ?? p.agent, nudge))}" aria-label="${esc(bellTitle(d?.persona ?? p.agent, nudge))}"><svg class="m-bellGlyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2a.9.9 0 0 1 .9.9v.5a4.2 4.2 0 0 1 3.3 4.1v2.6l1.1 1.4v.8H2.7v-.8l1.1-1.4V7.7a4.2 4.2 0 0 1 3.3-4.1v-.5a.9.9 0 0 1 .9-.9zM6.6 13.3h2.8a1.4 1.4 0 0 1-2.8 0z"/></svg></button>
+          <button class="btn m-bell${d?.autopilot?.on ? (d.autopilot.paused ? ' auto-paused' : ' auto-on') : ''}" data-act="m-nudge" ${nudge?.ok ? '' : 'disabled'} title="${esc(bellTitle(d?.persona ?? p.agent, nudge))}" aria-label="${esc(bellTitle(d?.persona ?? p.agent, nudge))}"><svg class="m-bellGlyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2a.9.9 0 0 1 .9.9v.5a4.2 4.2 0 0 1 3.3 4.1v2.6l1.1 1.4v.8H2.7v-.8l1.1-1.4V7.7a4.2 4.2 0 0 1 3.3-4.1v-.5a.9.9 0 0 1 .9-.9zM6.6 13.3h2.8a1.4 1.4 0 0 1-2.8 0z"/></svg></button>
           <button class="btn stopbtn m-stop" data-act="stop" ${stop ? 'disabled' : ''} title="${esc(stop ?? `Stop ${d?.persona ?? p.agent}`)}" aria-label="${esc(stop ? `Cannot stop ${d?.persona ?? p.agent}` : `Stop ${d?.persona ?? p.agent}`)}"><svg class="stopGlyph" viewBox="${STOP_BOX}" aria-hidden="true"><polygon points="${STOP_PTS}" /></svg></button>
           </span>
         </span>`).join('') : '<span class="muted m-empty">Nobody is in this meeting room. Add a desk from the floor, or end it.</span>';
@@ -8030,6 +8315,24 @@
     // whose host takes none is refused by the board, said under the message.
     gateAttach(m.phase === 'live');
     drawAttach();
+    // Auto-nudge for the room (brief §5): opens the list for who is in it.
+    {
+      const autoBtn = wrap.querySelector('[data-auto="meeting-list"]');
+      const st = autoRows(m.parts.map((x) => deskIn(m.channel, x.agent)).filter(Boolean));
+      const onN = st.rows.filter((r) => !r.why && r.d.autopilot?.on).length;
+      const n = autoCount(onN, st.paused, st.can);
+      // An icon, its colour the state (costmo, 2026-12-02, by dialog: fewer
+      // words on the bar; site-designer's drawing): the bell in its ring, a
+      // desk's Autopilot mark. The paperclip's ink when none is on, amber for
+      // some, blue for all; any paused is amber with the ring in four dashes,
+      // as a desk's ring is. The words are the button's name and its hover.
+      const level = st.paused ? 'paused' : !onN ? 'none' : onN >= st.can ? 'all' : 'some';
+      const text = !n ? 'Autopilot off' : st.paused ? `Autopilot · ${n}` : `Autopilot · ${n} on`;
+      for (const c of ['none', 'some', 'all', 'paused']) autoBtn.classList.toggle(c, c === level);
+      autoBtn.setAttribute('aria-label', text);
+      autoBtn.title = `${text}\n${AUTO_EXPLAIN}`;
+      autoBtn.disabled = !st.can || m.phase !== 'live';
+    }
     const nudgeBtn = wrap.querySelector('[data-act="m-nudge-all"]');
     const nudgeChip = meetingNudgeChip(to.map((a) => deskIn(m.channel, a)).filter(Boolean), everyone);
     // One line, at most the button's max-width: the names cut with "…" in
@@ -8045,9 +8348,6 @@
       count.textContent = nudgeChip.count;
       nudgeBtn.replaceChildren(names, count);
     }
-    const nudgeWho = nudgeBtn.querySelector('.m-nudge-who');
-    const namesCut = !!nudgeWho && nudgeWho.scrollWidth > nudgeWho.clientWidth + 1;
-    nudgeBtn.title = namesCut ? `${nudgeChip.text}\n${nudgeChip.title}` : nudgeChip.title;
     nudgeBtn.disabled = nudgeChip.disabled || m.phase !== 'live';
     nudgeBtn.classList.toggle('waiting', nudgeChip.waiting);
     // Hiding a desk's conversation does not stop it hearing: say so while
@@ -8062,6 +8362,15 @@
         : everyone ? `Everyone in the room hears this.${hidNote ? '' : ' Enter sends, Shift+Enter for a new line.'}`
           : `Only ${to.map(meetPersona).join(', ')} ${to.length === 1 ? 'hears' : 'hear'} what you send${hidNote ? '.' : ', until you choose again.'}`;
     wrap.querySelector('.p-hint').textContent = hidNote ? `${hint} ${hidNote}` : hint;
+    // Measured after the hint is written: the hint shares the button's row,
+    // and the row's last width is what decides whether the names are cut.
+    // Measured before it, the long "Only … hear" hint of the choice being
+    // left squeezed "Nudge all" into a cut, and its hover kept the label
+    // (QA, R2 on f735c69: the Autopilot chip in the same row since 0.17.2
+    // took the slack that had hidden it).
+    const nudgeWho = nudgeBtn.querySelector('.m-nudge-who');
+    const namesCut = !!nudgeWho && nudgeWho.scrollWidth > nudgeWho.clientWidth + 1;
+    nudgeBtn.title = namesCut ? `${nudgeChip.text}\n${nudgeChip.title}` : nudgeChip.title;
 
     // The transcript: keyed, so a turn on screen stays exactly where it is,
     // and a message's line of deliveries is redrawn in place as each lands.
@@ -8675,6 +8984,7 @@
     recordDeskScale();
     // Ages and counts in the open card tick with everything else.
     renderDetails();
+    if (ui.autoList) drawAutoList();
     // With several buildings the line is about the one shown, counted from
     // its floors here; the payload's totals are the whole board's.
     const t = (floor.buildings?.length ?? 0) > 1 ? buildingTotals(here, floor.queue) : (floor.totals ?? {});
@@ -9896,7 +10206,7 @@
     }
     const list = attentionDesks(attentionInputs());
     const sent = [];
-    const refused = list.filter((x) => nudgeWaiting(x.d) > 0 && !x.d.nudge?.ok)
+    const refused = list.filter((x) => nudgeWaiting(x.d) > 0 && !x.d.nudge?.ok && !autoActive(x.d))
       .map((x) => ({ channel: x.channel, agent: x.d.agent, reason: x.d.nudge?.reason ?? 'Nothing is known about this desk yet.' }));
     for (const e of attentionNudges(list)) {
       try {

@@ -1,6 +1,6 @@
 ---
 name: mobile-scratch-board
-description: Check contract board.mobile and board.mobile.meetings (check.sh, every route a phone relies on, 160 rows) and stand up a scratch board for the mobile app to be built against — this tree's real server and host on private ports (8961, hop 8962), the suites' stand-in Claude Code behind every desk, seeded with two buildings, two floors, a working desk, a permission and a question standing, a standing meeting room of three desks (one working, one asking), a second meeting holding a second session of one of them, and folders to add. Requests through the hop arrive as the relayed owner, exactly as a phone's do through the service. Use after any change to a route, field or code board.mobile lists, when orchestratinator-mobile-dev needs a board to drive, and before claiming a board.mobile shape from reading code.
+description: Check contract board.mobile and board.mobile.meetings (check.sh, every route a phone relies on, 172 rows) and stand up a scratch board for the mobile app to be built against — this tree's real server and host on private ports (8961, hop 8962), the suites' stand-in Claude Code behind every desk, seeded with two buildings, two floors, a working desk, a permission and a question standing, a standing meeting room of three desks (one working, one asking), a second meeting holding a second session of one of them, and folders to add. Requests through the hop arrive as the relayed owner, exactly as a phone's do through the service. Use after any change to a route, field or code board.mobile lists, when orchestratinator-mobile-dev needs a board to drive, and before claiming a board.mobile shape from reading code.
 ---
 
 # A scratch board for the phone
@@ -44,6 +44,18 @@ row is green. **Run it after any change to src/floor.js, src/web.js,
 src/relay.js or host/ that touches one of those routes**: a shipped phone
 cannot be told to upgrade, and the suites test the board's own page, which
 moves with the board. A field removed or renamed reads red here.
+
+**`check.sh` resets the board it runs on, so it never runs on a board
+somebody else may be driving.** Check `ps` first: in a round, a board
+already up on 8961 is most likely mobile-dev's or a walk's, with a phone
+or simulator pointed at it. Give the check a board of its own (about 50 s,
+160 rows; task 430, 0.17.1 round), then stop that board:
+
+```bash
+export TMPDIR="$(getconf DARWIN_USER_TEMP_DIR)" MOBILE_SCRATCH_DIR="$TMPDIR/orch-mine"
+sh .claude/skills/mobile-scratch-board/check.sh --port 8981
+sh -c '. scripts/node-floor.sh; node .claude/skills/mobile-scratch-board/board.mjs down --port 8981'
+```
 
 Proven: with the re-take fix taken out of a copy, exactly its row is red
 (after the row was made to wait for a real conversation id: the first cut
@@ -164,6 +176,22 @@ a desk connects to nothing). After a nudge the agent is not due again for
 two minutes (`NUDGE_QUIET_MS`; start the board with `ORCH_NUDGE_QUIET_MS`
 to shorten it). check.sh's "nudges" section walks the fields and the three
 bodies of the route (contract board.mobile, "nudges", task 416).
+
+## Auto-nudge: one of every state (contract board.autopilot)
+
+```
+./board.sh autopilot        # designer on, never sent; ops on at 15 min, sent twice;
+                            # frontend paused stale 3, backend paused runaway 50, writer paused away 8
+./board.sh autopilot off
+```
+
+On and off go through the route as a phone's do; the pauses and "sent
+twice" are written to `desk_autopilot`, since a real pause takes three
+unread nudges or fifty. check.sh's "auto-nudge" section turns one on with
+mail waiting and reads the board's own nudge back as a turn marked
+`nudge: 'autopilot'`, on the real host. The board's look is every five
+seconds here, as on a real board. Another operator's agent is not on this
+board: read `desk.mine === false` beside `desk.autopilot`.
 
 ## Needs you: one of every row type (contract board.mobile, "needs you")
 
