@@ -130,6 +130,35 @@ export function openDb(path) {
       PRIMARY KEY (channel, agent)
     );
 
+    -- Auto-nudge (issue #71, costmo 2026-12-02: "keep your agents working").
+    -- One row an agent, the board's own state like a hidden desk's: every
+    -- window, operator and phone reads one value, and it survives a restart
+    -- of the board or the host. on_at NULL is off, and the row is kept so
+    -- the interval last chosen is the one it comes back on. Counters are
+    -- here and not in memory because the app restarts its board at every
+    -- launch, and a guard that forgot its count would never trip.
+    --   sig / sig_count   the work it was last nudged for, and how many
+    --                     times in a row (the stale guard)
+    --   unattended        nudges since its operator last did anything on
+    --                     its floor (the runaway guard)
+    -- Not in backups: it is about desks running on this board now.
+    CREATE TABLE IF NOT EXISTS desk_autopilot (
+      channel      TEXT NOT NULL,
+      agent        TEXT NOT NULL,
+      on_at        TEXT,
+      on_by        TEXT,
+      period_s     INTEGER NOT NULL DEFAULT 300,
+      paused_at    TEXT,
+      paused_code  TEXT,
+      paused_count INTEGER,
+      last_ms      INTEGER,
+      sent         INTEGER NOT NULL DEFAULT 0,
+      sig          TEXT,
+      sig_count    INTEGER NOT NULL DEFAULT 0,
+      unattended   INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (channel, agent)
+    );
+
     -- Operator actions taken from the dashboard. These exist so the board can
     -- explain itself: an unread count dropping from 139 to 0 with nothing in the
     -- log is indistinguishable from a bug. Unioned into the activity feed.
@@ -1965,6 +1994,8 @@ export function makeStore(db) {
     // arrived hidden with no row saying why (QA, PR #30). The caller logs
     // the restore; this keeps the row from outliving the seat.
     db.prepare('DELETE FROM desk_flags WHERE channel = ? AND agent = ?').run(channel, agent);
+    // Auto-nudge is the seat's too (issue #71: off when a desk moves or leaves).
+    db.prepare('DELETE FROM desk_autopilot WHERE channel = ? AND agent = ?').run(channel, agent);
   });
 
   /* ---------- buildings ---------- */
@@ -2075,7 +2106,7 @@ export function makeStore(db) {
   const purgeChannel = db.transaction((channel, by) => {
     const counts = {};
     for (const table of ['messages', 'tasks', 'contracts', 'contract_history', 'agents',
-      'channel_flags', 'desk_flags', 'agent_sessions', 'turns', 'personas', 'hosted_desks', 'host_outbox', 'meeting_rooms', 'desk_twins', 'room_told', 'desk_operators']) {
+      'channel_flags', 'desk_flags', 'agent_sessions', 'turns', 'personas', 'hosted_desks', 'host_outbox', 'meeting_rooms', 'desk_twins', 'room_told', 'desk_operators', 'desk_autopilot']) {
       counts[table] = db.prepare(`DELETE FROM ${table} WHERE channel = ?`).run(channel).changes;
     }
     q.insertAdminEvent.run({
@@ -2694,6 +2725,32 @@ export function makeStore(db) {
     listAllAgents: () => q.listAllAgents.all(),
     listChannelFlags: () => q.listChannelFlags.all(),
     wakeTasks: () => q.wakeTasks.all(),
+    /* ---- auto-nudge (desk_autopilot; the rules are in src/floor.js) ---- */
+    listAutopilot: () => db.prepare('SELECT * FROM desk_autopilot').all(),
+    autopilotOf: (channel, agent) => db.prepare('SELECT * FROM desk_autopilot WHERE channel = ? AND agent = ?').get(channel, agent) ?? null,
+    /** On, off, or the interval alone. Turning on (or resuming) starts every count again. */
+    setAutopilot: (channel, agent, { on = null, period = null, by = null } = {}) => {
+      db.prepare('INSERT OR IGNORE INTO desk_autopilot (channel, agent) VALUES (?, ?)').run(channel, agent);
+      if (period != null) db.prepare('UPDATE desk_autopilot SET period_s = ? WHERE channel = ? AND agent = ?').run(period, channel, agent);
+      if (on === true) {
+        db.prepare(`UPDATE desk_autopilot SET on_at = COALESCE(CASE WHEN paused_at IS NULL THEN on_at END, datetime('now')), on_by = ?, paused_at = NULL, paused_code = NULL, paused_count = NULL,
+                      sig = NULL, sig_count = 0, unattended = 0 WHERE channel = ? AND agent = ?`).run(by, channel, agent);
+      } else if (on === false) {
+        db.prepare(`UPDATE desk_autopilot SET on_at = NULL, on_by = NULL, paused_at = NULL, paused_code = NULL, paused_count = NULL,
+                      last_ms = NULL, sent = 0, sig = NULL, sig_count = 0, unattended = 0 WHERE channel = ? AND agent = ?`).run(channel, agent);
+      }
+    },
+    pauseAutopilot: (channel, agent, code, count) =>
+      db.prepare(`UPDATE desk_autopilot SET paused_at = datetime('now'), paused_code = ?, paused_count = ? WHERE channel = ? AND agent = ? AND on_at IS NOT NULL AND paused_at IS NULL`).run(code, count, channel, agent).changes,
+    autopilotSent: (channel, agent, sig, nowMs) =>
+      db.prepare(`UPDATE desk_autopilot SET last_ms = ?, sent = sent + 1, unattended = unattended + 1,
+                    sig_count = CASE WHEN sig IS ? THEN sig_count + 1 ELSE 1 END, sig = ? WHERE channel = ? AND agent = ?`).run(nowMs, sig, sig, channel, agent),
+    /** Nothing is waiting for it: the stale guard starts again at its next work. */
+    autopilotCaughtUp: (channel, agent) =>
+      db.prepare('UPDATE desk_autopilot SET sig = NULL, sig_count = 0 WHERE channel = ? AND agent = ? AND sig IS NOT NULL').run(channel, agent),
+    /** Its operator did something on this floor: the runaway guard starts again. */
+    autopilotAttended: (channel) => db.prepare('UPDATE desk_autopilot SET unattended = 0 WHERE channel = ? AND unattended > 0').run(channel),
+    dropAutopilot: (channel, agent) => db.prepare('DELETE FROM desk_autopilot WHERE channel = ? AND agent = ?').run(channel, agent),
     /** Only the desks currently hidden — a cleared flag is a row with nothing to say. */
     listDeskFlags: () => q.listDeskFlags.all(),
     isDeskHidden: (channel, agent) => !!q.deskHidden.get(channel, agent),

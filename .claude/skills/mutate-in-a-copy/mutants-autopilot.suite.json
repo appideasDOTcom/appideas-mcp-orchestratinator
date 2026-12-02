@@ -1,0 +1,156 @@
+[
+ [
+  "auto: nudged while working",
+  "autopilot",
+  "src/floor.js",
+  "  if (d.working) return { wait: 'working' };\n",
+  ""
+ ],
+ [
+  "auto: nudged while asking",
+  "autopilot",
+  "src/floor.js",
+  "  if (!d.nudge?.ok) return { wait: d.nudge?.code ?? 'not nudgeable' };\n",
+  ""
+ ],
+ [
+  "auto: nudges an agent with no Claude Code running",
+  "autopilot",
+  "src/floor.js",
+  "  if (!d.hosted?.window_open && d.hosted?.held !== 'floor') return { wait: 'not running' };\n",
+  ""
+ ],
+ [
+  "auto: the interval is not a floor",
+  "autopilot",
+  "src/floor.js",
+  "  if (nowMs - last < (row.period_s ?? AUTOPILOT_DEFAULT_S) * unit) return { wait: 'interval' };\n",
+  ""
+ ],
+ [
+  "auto: a bell by hand does not count for the interval",
+  "autopilot",
+  "src/floor.js",
+  "const last = Math.max(row.last_ms ?? 0, nudgedMs ?? 0);",
+  "const last = row.last_ms ?? 0;"
+ ],
+ [
+  "auto: never stale",
+  "autopilot",
+  "src/floor.js",
+  "  if (row.sig === sig && (row.sig_count ?? 0) >= stale) return { pause: 'stale', count: row.sig_count };\n",
+  ""
+ ],
+ [
+  "auto: never runaway",
+  "autopilot",
+  "src/floor.js",
+  "  if ((row.unattended ?? 0) >= runaway) return { pause: 'runaway', count: row.unattended };\n",
+  ""
+ ],
+ [
+  "auto: a hidden desk stays on",
+  "autopilot",
+  "src/floor.js",
+  "  if (d.hidden) return { off: 'its desk was hidden' };\n",
+  ""
+ ],
+ [
+  "auto: an agent on auto-nudge is still due",
+  "autopilot",
+  "src/floor.js",
+  " && !d.hidden && !c.archived && !autopilotActive(d);",
+  " && !d.hidden && !c.archived;"
+ ],
+ [
+  "auto: an agent on auto-nudge keeps its Needs you row",
+  "autopilot",
+  "src/floor.js",
+  "|| d.mine === false || d.hidden || c.archived || autopilotActive(d)) continue;",
+  "|| d.mine === false || d.hidden || c.archived) continue;"
+ ],
+ [
+  "auto: a paused row does not say why",
+  "autopilot",
+  "src/floor.js",
+  "      ...(d.autopilot?.paused ? { autopilot_paused: d.autopilot.paused } : {}),\n",
+  ""
+ ],
+ [
+  "auto: the board's nudge is not marked",
+  "autopilot",
+  "src/floor.js",
+  " : t.text.startsWith(AUTO_PREFIX) ? 'autopilot' : null;",
+  " : null;"
+ ],
+ [
+  "auto: a bell does not resume a paused agent",
+  "autopilot",
+  "src/floor.js",
+  "if (text === NUDGE_WORD && store.autopilotOf(channel, agent)?.paused_at &&",
+  "if (false && store.autopilotOf(channel, agent)?.paused_at &&"
+ ],
+ [
+  "auto: operator activity does not reset runaway",
+  "autopilot",
+  "src/floor.js",
+  "const noteOperator = (channel) => { opSeen.board = Date.now(); if (channel) store.autopilotAttended(channel); };",
+  "const noteOperator = (channel) => { opSeen.board = Date.now(); };"
+ ],
+ [
+  "auto: never away",
+  "autopilot",
+  "src/floor.js",
+  "      if (now - opSeen.board >= AUTOPILOT_AWAY_MS) {",
+  "      if (false) {"
+ ],
+ [
+  "auto: paused_only turns on agents that were off",
+  "autopilot",
+  "src/floor.js",
+  "if (on === true && b.paused_only === true && !was.paused) return",
+  "if (false) return"
+ ],
+ [
+  "auto: a team's count includes another operator's agents",
+  "autopilot",
+  "src/floor.js",
+  "const own = (c.desks ?? []).filter((d) => d.mine !== false && d.hosted);",
+  "const own = (c.desks ?? []).filter((d) => d.hosted);"
+ ],
+ [
+  "auto: no audit row for on",
+  "autopilot",
+  "src/floor.js",
+  "if (on === true) store.logAdmin(channel, was.paused ? 'autopilot.resume' : 'autopilot.on',",
+  "if (false) store.logAdmin(channel, was.paused ? 'autopilot.resume' : 'autopilot.on',"
+ ],
+ [
+  "auto: the nudge does not say nobody may be reading",
+  "autopilot",
+  "src/floor.js",
+  "may not be reading this conversation. '",
+  "is here. '"
+ ],
+ [
+  "auto (page): the app's count keeps an auto-nudged agent",
+  "autopilot",
+  "src/ui/floor.js",
+  "const deskNudgeable = (d) => nudgeWaiting(d) > 0 && !!d?.nudge?.ok && !autoActive(d);",
+  "const deskNudgeable = (d) => nudgeWaiting(d) > 0 && !!d?.nudge?.ok;"
+ ],
+ [
+  "auto (page): Everyone reads on for another operator's agents alone",
+  "autopilot",
+  "src/ui/floor.js",
+  "everyone: !can.length || !on ? 'off' : on === can.length ? 'on' : 'mixed',",
+  "everyone: !on && !rows.some((r) => r.d.autopilot?.on) ? 'off' : on === can.length ? 'on' : 'mixed',"
+ ],
+ [
+  "auto (page): a pause is not said in the count",
+  "autopilot",
+  "src/ui/floor.js",
+  "    if (paused) return `${paused} paused`;\n",
+  ""
+ ]
+]

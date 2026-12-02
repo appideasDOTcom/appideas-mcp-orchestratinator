@@ -987,6 +987,81 @@ the routes, fields and codes a phone relies on.
   its own. Real devices are tested against development code through the
   ngrok dev service, never held for production.
 
+## Auto-nudge: the board keeps agents working (issue #71, 2026-12-02)
+
+costmo's brief: "keep your agents working … reduce the number of times the
+operator needs to nudge or get involved", on Docker, desktop and mobile,
+switched for one agent, a team (whole or select) or a meeting (all or
+select). **It is not an agent loop and is never called one in anything an
+operator reads**: the word is "Auto-nudge", the public line "Keep your
+agents working" (site-designer's brief, in the design repo; `autopilot` is
+the code name in routes, fields and files). Contract **`board.autopilot`**
+(`docs/contracts/board.autopilot.json`).
+
+- **The board sends the nudge, not Claude Code's `/loop`** (his ruling of
+  2026-11-30, measured in the issue: an agent-run tick is a whole turn that
+  re-reads the desk's context with nothing waiting, dies with the process,
+  and stops only if the agent obeys). `autopilotDue` in `src/floor.js` is
+  the rule, pure; `askAutopilot` runs it on the five-second timer beside
+  `askWakes`, over `buildFloor`'s own desks, so "idle", "asking" and
+  "nudgeable" are derived once. Nothing is built while no agent's is on.
+- **State is a row an agent** (`desk_autopilot` in `src/db.js`), with its
+  counters, because the app restarts its board at every launch. Not in
+  backups. A seat that ends takes it (`unseat`); a desk hidden or a floor
+  archived turns it off at the next look, audited.
+- **The interval is a per-agent menu** (his pick by dialog, over one fixed
+  number: 1, 5, 15, 30 min, 1 hour, 5 by default), and it is a floor
+  between two nudges to one agent, a bell rung by hand included ("Nudge at
+  most every"). It is not a timer: nothing is sent on it alone.
+- **Three pauses, each said on the agent with a code and a count**: `stale`
+  (3 nudges for the same work), `runaway` (50 with nothing from an operator
+  on the team: his pick over the issue's 20), `away` (8 h with nothing from
+  an operator on the board; paused and not off, site-designer's, so "Resume
+  n paused" brings a team back). On again resumes, and so does any
+  deliberate nudge by the agent's own operator (`chatTo`).
+- **An agent the board is nudging needs nobody**: `desk.nudge.due` is false,
+  it has no `needs[]` row, and the page's `deskNudgeable` (the app's bell,
+  tabs and Dock through `orchAttention`) and a meeting's Nudge all leave it
+  out. Paused, it is due again and its row carries `autopilot_paused`. So
+  the desktop app needed no code for this.
+- **What the nudge says was measured on a real Claude Code, and the first
+  words failed** (desktop-dev, sim1, 3 of 3): told only "poll your messages
+  and list your open tasks", each agent read its mail and then asked the
+  operator whether to reply, with nothing due and nothing on Needs you.
+  `autoText` now says auto-nudge is on, the operator may not be reading,
+  act on what is yours without asking here, questions for agents go on the
+  board, stop only for what needs the operator. Re-measured: the agent
+  replied on the board in 12 s and left a status. The playbook's §8 says
+  the same to agents. Do not shorten those words without measuring again.
+- **Auto-nudges have their own per-host spacing** (`lastAuto`), apart from
+  the wake's: sharing it, the first one waited 62 s behind three asleep
+  desks being started.
+- **A turn the board sent is marked `nudge: 'autopilot'`** (`fromOf`), drawn
+  as one quiet line ("Auto-nudged Bo · 6s"), never his bubble, and it is a
+  desk's own line in a meeting's transcript, not a message "you" sent.
+- **The page** (brief v0.2 on): nothing new stands on a desk. The bell is
+  in a ring while on and the ring is four amber dashes while paused (the
+  ring never dims with a blocked bell); the switch is on the nameplate
+  card, the room header's "auto-nudge" (left of select desks) and the
+  meeting bar's chip, the last two opening one list in the app's dialog
+  (Everyone with a mixed mark, a row an agent, Resume). While any is
+  paused the label is "auto-nudge · 1 paused", else "n of m": the long
+  form ran into a three-desk storey's stats, and colour alone is a pause
+  unsaid. Caution as words is `--caution-ink` in the light theme (`--busy`
+  is 3.6:1 on white). Its DOM code is "auto-nudge: the drawing"; the lifted
+  section must stay pure (it sits inside a section `test:floor` lifts, and
+  a listener there was `document is not defined`).
+- Tested by **`test:autopilot`** (the rule, the route, the guards and a
+  restart on a stand-in host; the page's lifted rules), `test:service` (a
+  guest), **check-autopilot.mjs** (the page, a meeting room included),
+  mobile-scratch-board's `check.sh` ("auto-nudge", on the real host), and
+  `mutants-autopilot.suite.json`. `board.sh autopilot` seeds one of every
+  state for a phone.
+- **Owed**: the page still counts a just-nudged agent with auto-nudge off
+  as needing a nudge while the board's `due` is quiet (as before this
+  work); a guest's view was never shot; the 8 h away pause has not been
+  watched on a real board.
+
 ## The 0.17.0 release (2026-11-30), and how a release round can take two hours
 
 0.17.0 did ship as a release after all, the same evening as the mobile
@@ -4105,7 +4180,7 @@ day), and the host ran under launchd on the shell's Node 20. Now:
   measured, a real `docker build` of the round's tree loads it (SQLite
   3.53.4) on Node 24.22.2 / npm 11.19.1.
 
-`npm test` runs fourteen suites. `test:host` and `test:seats` are not unit
+`npm test` runs fifteen suites. `test:host` and `test:seats` are not unit
 tests: each runs a **real host** against a **real server**, and the host
 runs a stand-in Claude Code for each desk (`ORCH_HOST_CLAUDE`) that speaks
 stream-JSON the way 2.1.330 was measured to and writes what Claude Code
@@ -4555,7 +4630,8 @@ operator's live floor.
   | `host/version.js` | `test:host` (its unit rows and the version line on a desk) |
   | `host/canary.js` | `test:host` (`probeNode` only); the checks themselves only on a real Claude Code, `protocol-probe.mjs` (**measure-a-real-window**) |
   | `src/updates.js`, `host/update.js` | `test:update` |
-  | `src/uploads.js` | `test:floor`, and `test:host`, whose board runs it |
+  | auto-nudge (`autopilot*`, `desk_autopilot`, `/api/floor/autopilot`, the page's auto-nudge sections) | `test:autopilot`, `test:floor`, `test:service`, **check-autopilot.mjs**, and mobile-scratch-board's `check.sh` |
+| `src/uploads.js` | `test:floor`, and `test:host`, whose board runs it |
   | `host/uploads.js` | `test:host`, and `test:floor`, which reads its header |
   | `host/install.sh`, `host/node.sh`, `host/run.sh` | `test:host` (its install rows, on stand-ins) |
   | `src/relay.js`, `src/files.js`, buildings in `src/db.js` / `src/web.js` | `test:service`, and **check-relayed.mjs** / **check-buildings.mjs** / **check-guest.mjs** for the page |

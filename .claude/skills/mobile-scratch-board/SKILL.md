@@ -1,6 +1,6 @@
 ---
 name: mobile-scratch-board
-description: Check contract board.mobile and board.mobile.meetings (check.sh, every route a phone relies on, 160 rows) and stand up a scratch board for the mobile app to be built against — this tree's real server and host on private ports (8961, hop 8962), the suites' stand-in Claude Code behind every desk, seeded with two buildings, two floors, a working desk, a permission and a question standing, a standing meeting room of three desks (one working, one asking), a second meeting holding a second session of one of them, and folders to add. Requests through the hop arrive as the relayed owner, exactly as a phone's do through the service. Use after any change to a route, field or code board.mobile lists, when orchestratinator-mobile-dev needs a board to drive, and before claiming a board.mobile shape from reading code.
+description: Check contract board.mobile and board.mobile.meetings (check.sh, every route a phone relies on, 172 rows) and stand up a scratch board for the mobile app to be built against — this tree's real server and host on private ports (8961, hop 8962), the suites' stand-in Claude Code behind every desk, seeded with two buildings, two floors, a working desk, a permission and a question standing, a standing meeting room of three desks (one working, one asking), a second meeting holding a second session of one of them, and folders to add. Requests through the hop arrive as the relayed owner, exactly as a phone's do through the service. Use after any change to a route, field or code board.mobile lists, when orchestratinator-mobile-dev needs a board to drive, and before claiming a board.mobile shape from reading code.
 ---
 
 # A scratch board for the phone
@@ -176,6 +176,22 @@ a desk connects to nothing). After a nudge the agent is not due again for
 two minutes (`NUDGE_QUIET_MS`; start the board with `ORCH_NUDGE_QUIET_MS`
 to shorten it). check.sh's "nudges" section walks the fields and the three
 bodies of the route (contract board.mobile, "nudges", task 416).
+
+## Auto-nudge: one of every state (contract board.autopilot)
+
+```
+./board.sh autopilot        # designer on, never sent; ops on at 15 min, sent twice;
+                            # frontend paused stale 3, backend paused runaway 50, writer paused away 8
+./board.sh autopilot off
+```
+
+On and off go through the route as a phone's do; the pauses and "sent
+twice" are written to `desk_autopilot`, since a real pause takes three
+unread nudges or fifty. check.sh's "auto-nudge" section turns one on with
+mail waiting and reads the board's own nudge back as a turn marked
+`nudge: 'autopilot'`, on the real host. The board's look is every five
+seconds here, as on a real board. Another operator's agent is not on this
+board: read `desk.mine === false` beside `desk.autopilot`.
 
 ## Needs you: one of every row type (contract board.mobile, "needs you")
 

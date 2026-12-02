@@ -438,5 +438,47 @@ ok(allDesks.every((d) => has(d.session, ['awaiting_code'])) && allDesks.every((d
   ok(!!back && (back.session?.awaiting_kind ?? null) === null, 'the next message starts it again');
 }
 
+// Auto-nudge (contract board.autopilot, issue #71): the fields a phone
+// draws, the one route's three scopes, and the board's own nudge reaching a
+// real host's desk and coming back marked. The guards' counts are
+// test:autopilot's; a real pause takes three unread nudges.
+console.log('\nauto-nudge');
+{
+  const auto = (body) => call('POST', '/api/floor/autopilot', body);
+  let g = await floor();
+  const ch = (c) => g.channels.find((x) => x.channel === c);
+  ok(g.capabilities.includes('autopilot'), "the board names the 'autopilot' capability", JSON.stringify(g.capabilities));
+  ok(JSON.stringify(g.autopilot) === '{"periods":[60,300,900,1800,3600],"default":300}', 'the intervals offered and the default are said once', JSON.stringify(g.autopilot));
+  ok(g.channels.flatMap((c) => c.desks).every((d) => has(d.autopilot, ['on', 'since', 'period', 'paused', 'last_at', 'sent'])) && g.channels.every((c) => has(c.autopilot, ['on', 'paused', 'of'])) && g.meetings.every((m) => has(m.autopilot, ['on', 'paused', 'of'])),
+    'every agent, team and meeting carries its autopilot fields, off included');
+  await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: 'settle' });
+  await until(async () => { const d = deskOf(await floor(), 'docs-team', 'ops'); return d?.hosted?.window_open && !d.working ? d : null; });
+  await mail(st, 'docs-team', 'ops');
+  let r = await auto({ channel: 'docs-team', agent: 'ops', on: true, period: 60 });
+  ok(r.status === 200 && r.ok && JSON.stringify(r.changed) === '["ops"]' && r.results[0].on === true && r.results[0].period === 60 && r.results[0].paused === null, 'one agent on, with its interval, answered per agent', JSON.stringify(r));
+  g = await floor();
+  const ops = deskOf(g, 'docs-team', 'ops');
+  ok(ops.autopilot.on && ops.nudge.waiting >= 1 && ops.nudge.due === false && !g.needs.some((n) => n.type === 'nudge' && n.agent === 'ops') && ch('docs-team').nudges === 0,
+    'an agent on auto-nudge with mail is not due, has no Needs you row, and is in no count', JSON.stringify([ops.autopilot, ops.nudge]));
+  const mark = await until(async () => ((await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=10')).rows ?? []).find((t) => t.nudge === 'autopilot') ?? null, 20000);
+  ok(mark?.role === 'user' && /^nudge — auto-nudge: /.test(mark.text), "the board nudges it itself, and the turn is marked nudge: 'autopilot'", JSON.stringify(mark));
+  ok(typeof deskOf(await floor(), 'docs-team', 'ops').autopilot.last_at === 'string' && deskOf(await floor(), 'docs-team', 'ops').autopilot.sent === 1, 'its last_at and sent say so');
+  r = await auto({ channel: 'docs-team', agent: 'ops', period: 1800 });
+  ok(r.results[0].period === 1800 && r.results[0].on === true, 'period alone changes the interval');
+  r = await auto({ channel: 'web-team', on: true });
+  g = await floor();
+  ok(r.ok && r.changed.length === ch('web-team').autopilot.of && ch('web-team').autopilot.on === ch('web-team').autopilot.of, 'a whole team on in one call; its count is n of n', JSON.stringify([r.changed, ch('web-team').autopilot]));
+  r = await auto({ channel: 'web-team', on: false, agents: ['designer', 'nobody'] });
+  ok(JSON.stringify(r.changed) === '["designer"]' && r.results[1].code === 'not_on_floor', 'select members; one not on the team is said per agent', JSON.stringify(r));
+  const room = g.meetings.find((m) => m.channel === 'web-team' && m.autopilot.of > 1);
+  r = await auto({ id: room.id, on: false });
+  g = await floor();
+  ok(r.ok && g.meetings.find((m) => m.id === room.id).autopilot.on.length === 0, 'a meeting, everyone in it, by its id', JSON.stringify(r));
+  const codes = [(await auto({})).code, (await auto({ channel: 'docs-team', agent: 'ops', period: 7 })).code, (await auto({ channel: 'no-such', on: true })).code, (await auto({ id: 999999, on: true })).code];
+  ok(JSON.stringify(codes) === '["bad_request","bad_period","no_floor","no_room"]', 'refusals carry their codes', JSON.stringify(codes));
+  await auto({ channel: 'web-team', on: false }); await auto({ channel: 'docs-team', on: false });
+  await call('POST', '/api/floor/needs/read', { channel: 'docs-team' });
+}
+
 console.log(fails ? `\nboard.mobile: ${fails} row(s) red` : '\nboard.mobile: every row green');
 process.exit(fails ? 1 : 0);

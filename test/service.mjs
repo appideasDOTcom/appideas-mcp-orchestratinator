@@ -512,6 +512,26 @@ try {
       const ds = fl.channels.find((c) => c.channel === 'open-floor').desks;
       eq(ds.filter((d) => d.mine === false).map((d) => d.nudge.due), ds.filter((d) => d.mine === false).map(() => false), 'and another operator\'s agent is never due for this viewer');
     }
+    // Auto-nudge (board.autopilot): who may switch an agent's is who may
+    // ring its bell. Its state is said to both sides; a team's count and a
+    // bulk call are the viewer's own agents.
+    {
+      const send = async (body, p) => (await json(await fetch(`${B}/api/floor/autopilot`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify(body) }))).body;
+      const seen = async (p) => (await (await fetch(`${B}/api/floor`, { headers: p ? hdr(p) : {} })).json()).channels.find((c) => c.channel === 'open-floor');
+      eq(await act('/api/floor/autopilot', { channel: 'open-floor', agent: 'odev', on: true }, guest()), 'desk_not_yours', 'a guest switching the owner\'s agent\'s auto-nudge: refused');
+      eq(await act('/api/floor/autopilot', { channel: 'open-floor', agent: 'gdev', on: true }, owner()), 'desk_not_yours', 'nor the owner, relayed, the guest\'s');
+      eq(await act('/api/floor/autopilot', { channel: 'open-floor', agent: 'gdev', on: true }), 'desk_not_yours', 'nor the owner at the keyboard');
+      eq(await act('/api/floor/autopilot', { channel: 'private', on: true }, guest()), 'relay_guest_scope', 'a floor outside the guest\'s card: refused');
+      const r = await send({ channel: 'open-floor', on: true }, guest());
+      eq([r.changed, r.results.map((x) => x.agent)], [['gdev'], ['gdev']], 'a guest\'s "everyone" on a shared floor is its own agents, and the owner\'s are not touched');
+      const g = await seen(guest());
+      const o = await seen();
+      eq([g.desks.find((d) => d.agent === 'gdev').autopilot.on, o.desks.find((d) => d.agent === 'gdev').autopilot.on, o.desks.find((d) => d.agent === 'odev').autopilot.on], [true, true, false], 'and both sides read the same state for each agent');
+      eq([g.autopilot.on, g.autopilot.of, o.autopilot.on], [1, g.desks.filter((d) => d.mine !== false && d.hosted).length, 0], 'each side\'s count is its own agents: the guest\'s one is on, none of the owner\'s');
+      const named = await send({ channel: 'open-floor', on: true, agents: ['odev', 'gdev'] }, guest());
+      eq(named.results.map((x) => [x.agent, x.code ?? null]), [['odev', 'desk_not_yours'], ['gdev', null]], 'naming the owner\'s agent in a bulk call skips it, with the code');
+      await send({ channel: 'open-floor', on: false }, guest());
+    }
     // Needs you (board.mobile, "needs"): the list is the viewer's own, and
     // its routes resolve keys against that list, so nobody marks another
     // operator's row read or nudges it by naming its key.
