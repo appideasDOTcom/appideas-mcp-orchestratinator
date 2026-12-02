@@ -836,7 +836,9 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
 }
 .m-autoGlyph { height: calc(var(--p-ctl-h) - 2px); width: auto; display: block; }
 .m-autoPlane { fill: none; stroke: var(--m-auto); stroke-width: var(--m-auto-sw); stroke-linecap: round; stroke-linejoin: round; }
-.m-autoPaused .m-autoPlane { stroke-width: calc(var(--m-auto-sw) / .62); }
+/* The small plane keeps the 1.8 of its own 24-unit box, so its stroke
+   scales with it (about 1.1 drawn) and it stays an outline, not a blob
+   (site-designer). */
 .m-autoRing { fill: none; stroke: var(--m-auto); stroke-width: var(--m-auto-sw); stroke-dasharray: 10.2 6.45; }
 .m-autoPaused { display: none; }
 .btn.m-auto.paused > svg > .m-autoPlane { display: none; }
