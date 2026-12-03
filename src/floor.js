@@ -805,8 +805,10 @@ export const AUTOPILOT_AWAY_MAX_H = 48;
 const AUTOPILOT_HOUR_MS = Number(process.env.ORCH_AUTOPILOT_HOUR_MS) || 3600_000;
 /** The away setting as stored: a whole number of hours, 0 to 48, anything else read as Never. */
 export function awayHoursOf(v) {
-  const n = Number(v);
-  return Number.isInteger(n) && n >= 0 && n <= AUTOPILOT_AWAY_MAX_H ? n : 0;
+  // A JSON number only (QA, 0.17.5 round: Number() took true, [], "", " 2 ",
+  // "0x2" and "3"). The route stores what it was given, so a stored value
+  // that is anything else reads as Never.
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= AUTOPILOT_AWAY_MAX_H ? v : 0;
 }
 /** How an auto-nudge begins: what fromOf knows one by. */
 export const AUTO_PREFIX = 'nudge — auto-nudge: ';
@@ -2441,8 +2443,15 @@ export function ingestHookEvent(store, body, live = null) {
     }
     // Work happening is the proof an answer landed, so there is nothing left to
     // put back. Without this an old answered prompt could be resurrected by a
-    // much later failure on the same desk.
-    live?.answered.delete(key);
+    // much later failure on the same desk. Marked, not deleted (0.17.5, QA
+    // task 453): the same record is `desk.answered`, "Answered by <name>."
+    // on another screen for a minute, and on a real desk the plugin's
+    // PostToolUse for the answered tool arrives within a second, so a delete
+    // here took the line away before any other viewer's poll could read it
+    // (answer-probe.sh, real Claude Code). The re-offer and the echo guard
+    // below read `landed` as the delete used to read "gone".
+    const done = live?.answered.get(key);
+    if (done) done.landed = true;
   }
 
   let recorded = null;
@@ -2604,7 +2613,7 @@ export function ingestHookEvent(store, body, live = null) {
       // A decision this recent, with nothing outstanding, means this is that
       // echo. Ignored entirely — not merely left without buttons.
       const echo = !open ? live?.answered.get(key) : null;
-      if (echo && Date.now() - (echo.answered_at ?? 0) < ANSWER_ECHO_MS) break;
+      if (echo && !echo.landed && Date.now() - (echo.answered_at ?? 0) < ANSWER_ECHO_MS) break;
 
       store.setAwaiting(sessionId, kind, said);
 
@@ -3734,7 +3743,8 @@ function applyHostEvent(store, live, hostId, ev) {
         state('idle');
         break;
       }
-      const failed = ['answer_failed', 'startup_answer_failed'].includes(str(ev.code)) ? live?.answered.get(key) : null;
+      const last = live?.answered.get(key);
+      const failed = ['answer_failed', 'startup_answer_failed'].includes(str(ev.code)) && !last?.landed ? last : null;
       // Re-offering is right once — an answer that genuinely did not take leaves
       // the window still holding the question. It is wrong twice. A failure that
       // is itself mistaken puts the same form back the instant it is answered,
@@ -3841,8 +3851,19 @@ export function attributedText({ fromOp, fromName, deskOp, deskOpName, ownerName
     return { refused: { error: `A command is ${whose}'s to give to this desk: it changes the agent's own settings or context. Send it a message instead.`, code: 'desk_not_yours' } };
   }
   const name = (fromName ?? '').trim() || (fromOp ? 'a guest' : (ownerName ?? 'the board owner'));
+  // Another operator's bell is said as a nudge, first word and all (QA's
+  // carry-over from 0.17.4: "From Gail:\n\nnudge" read to the agent as mail
+  // from Gail that it was expecting). The playbook's trigger word leads, as
+  // the floor's wake and Autopilot's do; fromOf reads it back as the bell.
+  if (text === NUDGE_WORD) return { text: bellFromText(name) };
   return { text: `From ${name}:\n\n${text}` };
 }
+
+/** How another operator's bell reaches an agent (attributedText). */
+export const BELL_FROM_PREFIX = 'nudge — from ';
+const BELL_FROM_MID = ', who rang your bell on the board: ';
+export const bellFromText = (name) => `${BELL_FROM_PREFIX}${name}${BELL_FROM_MID}poll your board messages and list your open tasks, then act on what is yours.`;
+const BELL_FROM = /^nudge — from ([^\n]{1,80}?), who rang your bell on the board: /;
 
 /**
  * A user turn that carries an attribution line (attributedText) leaves the
@@ -3913,6 +3934,9 @@ export function fromOf(t) {
   // A system line carries its parts (systemOf). `text` stays as it was.
   if (t?.role === 'context') return { ...t, system: systemOf(t) };
   if (!t || t.role !== 'user' || typeof t.text !== 'string') return t;
+  // Another operator's bell (bellFromText, 0.17.5): its sender, the bell's word.
+  const b = BELL_FROM.exec(t.text);
+  if (b) return { ...t, from: b[1], text: NUDGE_WORD, nudge: 'operator' };
   const m = FROM_LINE.exec(t.text);
   // Another operator's bell keeps its sender and is still the bell (0.17.4,
   // QA's C1): nudges run both ways, and a guest's arrives as "From <name>:"
@@ -4955,6 +4979,15 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   // op -> when the service ended its access (POST /api/relay/access with no
   // buildings: a revoke, an unshare, a disconnect, a pause).
   const guestsCut = new Map();
+  // op -> {v, at}: how far ahead of this board's clock the guest's signs
+  // (QA's 0.17.4 carry-over: the relay takes an iat up to five minutes off,
+  // so a guest whose clock ran four minutes fast lifted a revoke's cut with
+  // a request it signed before the cut). The largest (iat − received) seen
+  // in the last ten minutes, never below 0: transit only makes it smaller,
+  // so it is the guest's lead at most. A slow clock lifts a cut late, the
+  // safe side.
+  const guestSkew = new Map();
+  const SKEW_KEEP_MS = 10 * 60_000;
   router.guestSeen = (req, res, next) => {
     const r = req.relay;
     if (r?.role === 'guest' && r.op) {
@@ -4967,8 +5000,15 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // after a revoke: the service admits its requests again, and the
       // first one, its host registering, is how the board hears it. A grant
       // (/api/relay/access with buildings) ends the cut as well.
+      const now = Date.now();
+      const ahead = Math.max(0, Number(r.iat) - now);
+      const sk = guestSkew.get(r.op);
+      if (!sk || now - sk.at > SKEW_KEEP_MS || ahead >= sk.v) guestSkew.set(r.op, { v: ahead, at: now });
+      // Signed after the cut, on this board's clock: strictly after (a
+      // request signed in the same millisecond is not known to follow it).
+      const signed = Number(r.iat) - (guestSkew.get(r.op)?.v ?? 0);
       const cut = guestsCut.get(r.op);
-      if (cut != null && Number(r.iat) > cut) guestsCut.delete(r.op);
+      if (cut != null && signed > cut) guestsCut.delete(r.op);
       if (!guestsCut.has(r.op)) noteGuestSeen(guestsSeen, r.op, r.name, Date.now());
     }
     next();
@@ -5351,6 +5391,14 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * still open here ([] for none). Its desks on any other floor leave the
    * floor, and with none left its hosts go offline.
    */
+  // A guest's open event streams, by op (0.17.5, QA's reader F1). A stream
+  // is scoped once, when it is opened with the card's buildings then; a
+  // card that shrinks later (/api/relay/access) must end the ones on floors
+  // it no longer opens, or they keep carrying that floor's turns and
+  // prompts. Ended, not filtered: the page's EventSource opens again by
+  // itself (`retry`), signed with the card as it is now, so a building
+  // added back works with nothing more.
+  const guestStreams = new Set();
   router.post('/api/relay/access', (req, res) => {
     if (req.relay?.role !== 'owner') return res.status(403).json({ error: 'Only the board owner\'s relayed request changes a guest\'s access.', code: 'relay_role' });
     const op = str(req.body?.op);
@@ -5413,12 +5461,18 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // revoked, unshared, disconnected or paused, the guest is gone now, not
     // "reconnecting" for five minutes. Heard from again (a reconnect, a new
     // card), it is counted again.
-    if (still.length) guestsCut.delete(op); else { guestsSeen.delete(op); guestsCut.set(op, Date.now()); }
+    const cutAt = Date.now();
+    if (still.length) guestsCut.delete(op); else { guestsSeen.delete(op); guestsCut.set(op, cutAt); }
+    let streamsEnded = 0;
+    for (const st of [...guestStreams]) {
+      if (st.op !== op || st.channels.every((c) => guestFloors(store, keep, [c]).has(c))) continue;
+      st.end(); streamsEnded++;
+    }
     const detail = paused
       ? `a guest's access is paused (the owner's subscription lapsed); ${dropped.length} desk(s) offline until it is renewed`
       : still.length ? `a guest's access now opens ${still.length} building(s); ${dropped.length} desk(s) left the floor` : `a guest's access ended; ${dropped.length} desk(s) left the floor`;
     store.logAdmin('(server)', 'relay.access', { target: op, detail });
-    res.json({ ok: true, op, ...(paused ? { paused: dropped } : { dropped }), hosts_offline: still.length ? [] : hosts });
+    res.json({ ok: true, op, ...(paused ? { paused: dropped } : { dropped }), hosts_offline: still.length ? [] : hosts, streams_ended: streamsEnded, ...(still.length ? {} : { cut_at: cutAt }) });
   });
 
   router.get('/api/floor', (req, res) => res.json(floorFor(req)));
@@ -5530,6 +5584,18 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    */
   /** deskKey -> when a person's bell last rang there, through this route (a guest's repeat waits out NUDGE_QUIET_MS). */
   const bellAt = new Map();
+  /** A guest's bell inside the quiet time of the last one there, by any door: the nudge route, or the word typed into chat (QA's 0.17.4 carry-over). */
+  const bellQuiet = (req, channel, agent) => {
+    if (!guestOf(req)) return false;
+    const at = bellAt.get(deskKey(channel, agent));
+    return at != null && Date.now() - at < NUDGE_QUIET_MS;
+  };
+  /** A bell rang (chatTo, the word from any door): the quiet time starts. */
+  const bellRang = (channel, agent) => {
+    const now = Date.now();
+    for (const [k, at] of bellAt) if (now - at >= NUDGE_QUIET_MS) bellAt.delete(k);
+    bellAt.set(deskKey(channel, agent), now);
+  };
   router.post('/api/floor/nudge', auth.adminGuard, (req, res) => {
     const f = floorFor(req);
     const deskOn = (channel, agent) => f.channels.find((c) => c.channel === channel)?.desks.find((d) => d.agent === agent) ?? null;
@@ -5541,20 +5607,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // Its own record of the last bell (bellAt), because the payload's
     // memory (live.nudged) forgets a bell as soon as the agent has nothing
     // waiting, and the flood was of an agent with nothing waiting too.
-    const quiet = (channel, agent) => {
-      if (!guestOf(req)) return false;
-      const at = bellAt.get(deskKey(channel, agent));
-      return at != null && Date.now() - at < NUDGE_QUIET_MS;
-    };
+    const quiet = (channel, agent) => bellQuiet(req, channel, agent);
     const one = (channel, agent) => {
       const v = deskOn(channel, agent)?.nudge;
       if (v && !v.ok) return { agent, ok: false, code: v.code ?? null, error: v.reason ?? 'not sent' };
       const r = chatTo(req, channel, agent, NUDGE_WORD);
-      if (r.status === 200) {
-        const now = Date.now();
-        for (const [k, at] of bellAt) if (now - at >= NUDGE_QUIET_MS) bellAt.delete(k);
-        bellAt.set(deskKey(channel, agent), now);
-      }
       // `started`: it had no Claude Code running, and the nudge starts it
       // on its conversation (the verdict's `opens`), so a caller can say
       // "2 were asleep and are starting".
@@ -5629,8 +5686,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    */
   router.post('/api/admin/autopilot', auth.adminGuard, (req, res) => {
     const raw = req.body?.away_hours;
-    const n = Number(raw);
-    if (raw == null || !Number.isInteger(n) || n < 0 || n > AUTOPILOT_AWAY_MAX_H) {
+    // A JSON number, never a string or anything Number() would turn into one.
+    const n = typeof raw === 'number' ? raw : NaN;
+    if (!Number.isInteger(n) || n < 0 || n > AUTOPILOT_AWAY_MAX_H) {
       return res.status(400).json({ error: `away_hours is a whole number of hours from 0 (never) to ${AUTOPILOT_AWAY_MAX_H}.`, code: 'bad_away_hours' });
     }
     const was = awayHours();
@@ -5836,7 +5894,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       return live.subscribe(key, send);
     });
     const heartbeat = setInterval(() => { try { res.write(': hb\n\n'); } catch { /* closed */ } }, 15_000);
-    req.on('close', () => { clearInterval(heartbeat); for (const u of unsubs) u(); });
+    const guest = guestOf(req);
+    const entry = guest ? { op: guest.op, channels: [...new Set(desks.map(([c]) => c))], end: () => { stop(); try { res.end(); } catch { /* closed */ } } } : null;
+    let stopped = false;
+    function stop() { if (stopped) return; stopped = true; clearInterval(heartbeat); for (const u of unsubs) u(); if (entry) guestStreams.delete(entry); }
+    if (entry) guestStreams.add(entry);
+    req.on('close', stop);
   }
 
   /**
@@ -5995,15 +6058,19 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     live.wake(h.host_id);
     // The bell's word, from any door (the page's bell, a room's Nudge, the
     // nudge route): the agent is not due again for a while (markNudges).
-    if (text === NUDGE_WORD) { live.nudged.set(deskKey(channel, agent), Date.now()); live.nudgedAuto.delete(deskKey(channel, agent)); }
+    if (text === NUDGE_WORD) { live.nudged.set(deskKey(channel, agent), Date.now()); live.nudgedAuto.delete(deskKey(channel, agent)); if (!req?.sweep) bellRang(channel, agent); }
     // Somebody did something on this floor (auto-nudge's "without you"
     // guards). And a deliberate nudge of a paused agent by its own operator
     // resumes its auto-nudge: one action (site-designer's brief, §8.1).
-    if (!guestOf(req)) noteOperator(channel);
+    // Not for a held room copy the board's own sweep delivers (`req.sweep`,
+    // deliverHeld; QA's reader F7, 0.17.5): the person's act was the send,
+    // already counted then, and a sweep minutes later lifted every away and
+    // runaway pause on the board with nobody there.
+    if (!req?.sweep && !guestOf(req)) noteOperator(channel);
     // Any message from its own operator, not only the bell's word (costmo,
     // 2026-12-03: "an operator's message to an agent resumes it from any
     // pause"), stale included.
-    if (store.autopilotOf(channel, agent)?.paused_at && (store.deskOperator?.(channel, agent)?.op ?? null) === requesterOp(req)) {
+    if (!req?.sweep && store.autopilotOf(channel, agent)?.paused_at && (store.deskOperator?.(channel, agent)?.op ?? null) === requesterOp(req)) {
       store.setAutopilot(channel, agent, { on: true, by: actorOf(req) });
       store.logAdmin(channel, 'autopilot.resume', { actor: actorOf(req), target: agent, detail: text === NUDGE_WORD ? 'resumed by a nudge' : 'resumed by a message' });
     }
@@ -6049,6 +6116,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const cmd = commandOf(text);
     const bad = commandRefusal(cmd);
     if (bad) return res.status(400).json(bad);
+    // The bell's word typed by a guest keeps the bell's quiet time, as the
+    // nudge route does (QA's 0.17.4 carry-over: typed into chat, it was
+    // sent every time). Refused in words, so the box hands it back.
+    if (text === NUDGE_WORD && !files.length && bellQuiet(req, channel, agent)) {
+      const left = Math.max(1, Math.ceil((NUDGE_QUIET_MS - (Date.now() - bellAt.get(deskKey(channel, agent)))) / 1000));
+      return res.status(409).json({ error: `${agent} was just nudged. It can be nudged again in ${left} s.`, code: 'nudge_quiet', agent, retry_in_s: left });
+    }
     const r = chatTo(req, channel, agent, text, files, cmd);
     res.status(r.status).json(r.body);
   });
@@ -6994,7 +7068,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       if (t && !store.hostedDesk(w.channel, w.agent)) continue;      // still starting: settleSeconds has it
       store.dropMeetingHeld(w.id);
       if (!t) { store.setMeetingSendResult(w.send_id, w.agent, { ok: false, code: 'second_not_started', error: 'the second session was closed before it started' }); continue; }
-      const r = chatTo({ relay: w.sender ?? undefined }, w.channel, w.agent, w.text, []);
+      const r = chatTo({ relay: w.sender ?? undefined, sweep: true }, w.channel, w.agent, w.text, []);
       store.setMeetingSendResult(w.send_id, w.agent, r.status === 200
         ? { ok: true, sent_at: new Date().toISOString() }
         : { ok: false, code: r.body?.code ?? null, error: r.body?.error ?? 'not sent' });

@@ -1,0 +1,121 @@
+[
+ [
+  "A 453: the hook that proves an answer landed deletes desk.answered (the 0.17.5 code)",
+  "service",
+  "src/floor.js",
+  "    const done = live?.answered.get(key);\n    if (done) done.landed = true;\n",
+  "    live?.answered.delete(key);\n"
+ ],
+ [
+  "A 453: an answer_failed after the work landed re-offers the answered question",
+  "service",
+  "src/floor.js",
+  "const failed = ['answer_failed', 'startup_answer_failed'].includes(str(ev.code)) && !last?.landed ? last : null;",
+  "const failed = ['answer_failed', 'startup_answer_failed'].includes(str(ev.code)) ? last : null;"
+ ],
+ [
+  "B F1: a shrunk card ends no open stream",
+  "service",
+  "src/floor.js",
+  "      st.end(); streamsEnded++;",
+  "      streamsEnded++;"
+ ],
+ [
+  "B F1: every stream of the op is ended, the floors it still opens included",
+  "service",
+  "src/floor.js",
+  "      if (st.op !== op || st.channels.every((c) => guestFloors(store, keep, [c]).has(c))) continue;",
+  "      if (st.op !== op) continue;"
+ ],
+ [
+  "B F1: any guest's streams end, not only the cut op's",
+  "service",
+  "src/floor.js",
+  "      if (st.op !== op || st.channels.every",
+  "      if (st.channels.every"
+ ],
+ [
+  "C I9: the route takes whatever Number() takes",
+  "autopilot",
+  "src/floor.js",
+  "    const n = typeof raw === 'number' ? raw : NaN;",
+  "    const n = raw == null ? NaN : Number(raw);"
+ ],
+ [
+  "C I8: a stored string reads as its number",
+  "autopilot",
+  "src/floor.js",
+  "  return typeof v === 'number' && Number.isInteger(v) && v >= 0",
+  "  return Number.isInteger(Number(v)) && Number(v) >= 0"
+ ],
+ [
+  "D I3: a permission on a desk with no operator row is nobody's",
+  "floor",
+  "src/floor.js",
+  "  if (!owner) return true;\n  return (owner.op ?? null) === (me ?? null);",
+  "  return (owner?.op ?? null) === (me ?? null);"
+ ],
+ [
+  "D I4: a permission is anyone's",
+  "floor",
+  "src/floor.js",
+  "  if (prompt?.questions?.length) return true;\n  // A desk with no operator row",
+  "  return true;\n  // A desk with no operator row"
+ ],
+ [
+  "D I7: another operator's agent's error is on the viewer's queue",
+  "service",
+  "src/floor.js",
+  "|| (q.kind !== 'error' && answerable.has(",
+  "|| (answerable.has("
+ ],
+ [
+  "E F7: the held-copy sweep counts as the operator",
+  "floor",
+  "src/floor.js",
+  "    if (!req?.sweep && !guestOf(req)) noteOperator(channel);",
+  "    if (!guestOf(req)) noteOperator(channel);"
+ ],
+ [
+  "F K1: a request signed in the cut's millisecond lifts it",
+  "service",
+  "src/floor.js",
+  "      if (cut != null && signed > cut) guestsCut.delete(r.op);",
+  "      if (cut != null && signed >= cut) guestsCut.delete(r.op);"
+ ],
+ [
+  "F skew: the guest's clock is taken as it signs",
+  "service",
+  "src/floor.js",
+  "      const signed = Number(r.iat) - (guestSkew.get(r.op)?.v ?? 0);",
+  "      const signed = Number(r.iat);"
+ ],
+ [
+  "F quiet: a guest's typed nudge is not held to the quiet time",
+  "service",
+  "src/floor.js",
+  "    if (text === NUDGE_WORD && !files.length && bellQuiet(req, channel, agent)) {",
+  "    if (false) {"
+ ],
+ [
+  "F quiet: a typed nudge starts no quiet time",
+  "service",
+  "src/floor.js",
+  " if (!req?.sweep) bellRang(channel, agent); }",
+  " }"
+ ],
+ [
+  "F bell: another operator's bell reaches the agent as From X: nudge",
+  "service",
+  "src/floor.js",
+  "  if (text === NUDGE_WORD) return { text: bellFromText(name) };\n",
+  ""
+ ],
+ [
+  "F bell: fromOf does not read the new bell back",
+  "floor",
+  "src/floor.js",
+  "  if (b) return { ...t, from: b[1], text: NUDGE_WORD, nudge: 'operator' };",
+  "  if (b && false) return t;"
+ ]
+]

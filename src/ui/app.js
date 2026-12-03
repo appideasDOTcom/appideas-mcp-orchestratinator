@@ -1989,7 +1989,7 @@ function toolsPanel(compact = IN_APP) {
   return `
     ${autoRefreshSection(compact)}
     ${floorsSection()}
-    ${autopilotSection(ui.state?.autopilot)}
+    ${autopilotSection(ui.state?.autopilot, compact)}
     ${SETTINGS_SECTION === 'general' ? '' : buildingsSection(compact)}
     ${updatesSection(ui.state?.update, compact)}
     <div class="set-tool">
@@ -2107,13 +2107,16 @@ function awayOptions(current) {
   return hours.map((h) => ({ value: h, label: awayLabel(h), selected: h === current }));
 }
 /* ---------- /autopilot away: what the page decides ---------- */
-function autopilotSection(a) {
+// compact: the desktop app's pane, labels and controls only (costmo,
+// 2026-11-19, "dashboard.settings"), so the help line is left out there;
+// an error stays, being a fact needed to act (QA, 0.17.5 round).
+function autopilotSection(a, compact = IN_APP) {
   if (!a) return '';
   return `
     <div class="set-tool set-away" id="set-away">
       <div>
         <h4 class="set-h">Pause Autopilot when nobody's here</h4>
-        <p class="muted">${esc(awayHelp(a.stale, a.runaway))}</p>
+        ${compact ? '' : `<p class="muted">${esc(awayHelp(a.stale, a.runaway))}</p>`}
         <p class="set-err" id="away-err" hidden></p>
       </div>
       <select class="input" id="away-hours" data-set-away aria-label="Pause Autopilot when nobody's here">

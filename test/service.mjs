@@ -676,6 +676,26 @@ try {
       const acts = JSON.stringify((await (await fetch(`${B}/api/activity?limit=50&channel=open-floor`)).json()).rows ?? []);
       assert(acts.includes('Gail (remote)') && acts.includes('permission.answered'), 'the activity feed says the guest answered it');
       eq((await view(null, 'odev')).d.answered?.by, 'Gail', 'and the owner\'s floor says Gail answered it');
+      // QA task 453, read on a real Claude Code (answer-probe.sh): the
+      // plugin's next hook (PreToolUse, Stop) arrives within seconds, and it
+      // used to delete the record desk.answered is read from, so "Answered by
+      // Gail." never reached another screen. The record stays; an
+      // answer_failed after the work landed still re-offers nothing.
+      const hookOwn = (e) => fetch(`${B}/api/ingest`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY, 'x-channel': 'open-floor', 'x-agent': 'odev' },
+        body: JSON.stringify({ channel: 'open-floor', agent: 'odev', session_id: 's-odev', cwd: '/o/odev', hook_event_name: e }) });
+      eq((await hookOwn('Stop')).status, 200, 'the fixture: the owner\'s agent\'s plugin reports its turn ended (the work after the answer)');
+      eq((await view(null, 'odev')).d.answered?.by, 'Gail', 'desk.answered outlives the work that proves the answer landed');
+      await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY },
+        body: JSON.stringify({ host_id: 'h-own', events: [{ type: 'error', channel: 'open-floor', agent: 'odev', session_id: 's-odev', code: 'answer_failed', message: 'probe' }] }) });
+      eq((await view(null, 'odev')).d.permission?.request_id ?? null, null, 'and an answer_failed after that work does not put the answered question back');
+      // The queue is the viewer's: another operator's agent's error is not
+      // on it, a question is (QA, 0.17.5 round, I7: the error guard survived).
+      const hostEv = (events) => fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-own', events }) });
+      await hostEv([{ type: 'error', channel: 'open-floor', agent: 'odev', session_id: 's-odev', code: 'probe_stands', message: 'a stand-in error that stands' }]);
+      const qOf = async (p) => ((await (await fetch(`${B}/api/floor`, { headers: p ? hdr(p) : {} })).json()).queue ?? []).filter((q) => q.agent === 'odev').map((q) => q.kind);
+      eq([await qOf(null), await qOf(guest())], [['error'], []], 'the owner\'s agent\'s error: on the owner\'s queue, not on the guest\'s');
+      await hostEv([{ type: 'state', channel: 'open-floor', agent: 'odev', session_id: 's-odev', state: 'working' }, { type: 'state', channel: 'open-floor', agent: 'odev', session_id: 's-odev', state: 'idle' }]);
+      eq(await qOf(null), [], 'the fixture: a turn that starts ends the error');
       // The fixture: the owner's Write permission stands again for the rows after.
       await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY },
         body: JSON.stringify({ host_id: 'h-own', events: [{ type: 'ask', channel: 'open-floor', agent: 'odev', session_id: 's-odev', request_id: 'q-own', kind: 'permission', tool: 'Write', tool_input: { file_path: 'x' }, summary: 'Write: x', options: [{ n: 1, text: 'Yes' }, { n: 3, text: 'No' }] }] }) });
@@ -697,6 +717,18 @@ try {
       const again = [await bell(guest()), await bell(guest()), await bell(guest())];
       eq(again.map((r) => [r.none ?? false, r.nudged]), [[true, []], [true, []], [true, []]], 'a guest\'s bell inside the quiet time sends nothing, however often it is pressed');
       eq((await bell(owner())).nudged, ['gdev'], 'the owner\'s own bell still rings when pressed');
+      // QA's 0.17.4 carry-overs, 0.17.5 round. Another operator's bell
+      // reaches the agent as a nudge, said as one; and the word typed into
+      // chat by a guest keeps the same quiet time as its bell.
+      const texts = (await work('op_g~mac', guest())).filter((w) => w.kind === 'chat').map((w) => w.payload?.text);
+      eq(texts.at(-1), 'nudge — from Chris, who rang your bell on the board: poll your board messages and list your open tasks, then act on what is yours.', 'the owner\'s bell on the guest\'s agent reaches it as a nudge, first word first, with who rang it');
+      const typed = async (p) => json(await fetch(`${B}/api/floor/chat`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify({ channel: 'open-floor', agent: 'gdev', text: 'nudge' }) }));
+      const g = await typed(guest());
+      eq([g.status, g.body?.code, g.body?.agent, typeof g.body?.retry_in_s], [409, 'nudge_quiet', 'gdev', 'number'], 'the word typed into chat by a guest inside the quiet time: refused, with when it may ring again');
+      eq((await work('op_g~mac', guest())).filter((w) => w.kind === 'chat').length, 0, 'and nothing reaches the agent');
+      eq((await typed(guest())).body?.code, 'nudge_quiet', 'however often it is typed');
+      eq((await typed(owner())).status, 200, 'the owner typing it is not held to it, as with his bell');
+      await work('op_g~mac', guest());
     }
     // A guest cut from the header's people comes back with its first request
     // signed after the cut (QA's re-measure of 0.17.4; service-dev, msg 6654:
@@ -726,6 +758,26 @@ try {
       await sleep(5);
       await fetch(`${B}/api/floor`, { headers: hdr(rv()) });
       eq((await people()).includes('op_rv'), true, 're-invited and joined again (the same op; the service sends no notice), it is listed from its first new request');
+      // QA's 0.17.4 carry-overs (K1, and a guest's clock), 0.17.5 round.
+      const eqp = (iat) => guest({ op: 'op_eq', name: 'Eq', ...(iat ? { iat } : {}) });
+      await fetch(`${B}/api/floor`, { headers: hdr(eqp()) });
+      const cutEq = (await access('op_eq', { buildings: [] })).body?.cut_at;
+      eq(typeof cutEq, 'number', 'the fixture: a revoke says when its cut is');
+      await sleep(5);
+      await fetch(`${B}/api/floor`, { headers: hdr(eqp(cutEq)) });
+      eq((await people()).includes('op_eq'), false, 'a request signed in the very millisecond of the cut does not lift it (K1)');
+      await fetch(`${B}/api/floor`, { headers: hdr(eqp(cutEq + 1)) });
+      eq((await people()).includes('op_eq'), true, 'one signed a millisecond after it does');
+      const LEAD = 4 * 60_000;
+      const fast = (signedAt) => guest({ op: 'op_fast', name: 'Fast', iat: signedAt + LEAD });
+      await fetch(`${B}/api/floor`, { headers: hdr(fast(Date.now())) });
+      assert((await people()).includes('op_fast'), 'the fixture: a guest whose clock runs four minutes fast is listed');
+      const cutFast = (await access('op_fast', { buildings: [] })).body?.cut_at;
+      await fetch(`${B}/api/floor`, { headers: hdr(fast(cutFast - 2000)) });
+      eq((await people()).includes('op_fast'), false, 'its request signed two seconds before the cut (by its fast clock, four minutes "after") does not lift it');
+      await sleep(30);
+      await fetch(`${B}/api/floor`, { headers: hdr(fast(Date.now())) });
+      eq((await people()).includes('op_fast'), true, 'one it signs after the cut does');
     }
     // An agent's face and whether it is drawn are its own operator's (0.17.3;
     // costmo: "disallow remote users from editing an owner's avatar (and the
@@ -1218,6 +1270,76 @@ try {
     eq([hostsNow['op_g~mac'], hostsNow['h-own']], [false, true], 'the guest\'s host reads offline at once, the owner\'s live');
     const row = (await (await fetch(`${B}/api/activity?limit=50`)).json()).rows.find((r) => r.kind === 'admin.relay.access');
     eq(row?.actor, 'Chris (remote)', 'the audit row says it, as the owner\'s');
+  }
+
+  // QA's reader F1 (0.17.5 round): a stream is scoped when it opens, so a
+  // card shrunk later kept carrying the removed floor's events to the
+  // guest's open stream. A shrink or a revoke ends the op's streams on
+  // floors it no longer opens; the page's EventSource opens again, signed
+  // with the card as it is now.
+  console.log('\nM2: a card shrunk or revoked ends the guest\'s open streams on the floors it left');
+  {
+    const vault = (await json(await post(B, '/api/admin/building/create', { name: 'Vault' }))).body.id;
+    await floor(B, 'vault-floor');
+    await post(B, '/api/admin/floor/building', { channel: 'vault-floor', building: vault });
+    const stg = (over = {}) => guest({ op: 'op_st', name: 'Stu', buildings: [shared, vault], ...over });
+    const access = async (op, buildings) => json(await fetch(`${B}/api/relay/access`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(owner()) }, body: JSON.stringify({ op, buildings }) }));
+    // An event on a desk with no host: the hook's compaction start and end each publish one.
+    const poke = (ch) => fetch(`${B}/api/ingest`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY, 'x-channel': ch, 'x-agent': 'sdev' },
+      body: JSON.stringify({ channel: ch, agent: 'sdev', session_id: `s-sdev-${ch}`, cwd: `/o/${ch}`, hook_event_name: 'PreCompact', trigger: 'manual' }) });
+    const stream = async (p, ch) => {
+      const ctl = new AbortController();
+      const r = await fetch(`${B}/api/floor/stream?desks=${encodeURIComponent(JSON.stringify([[ch, 'sdev']]))}`, { headers: hdr(p), signal: ctl.signal });
+      const s = { status: r.status, events: [], ended: false, close: () => ctl.abort() };
+      if (!/event-stream/.test(r.headers.get('content-type') ?? '')) { s.code = (await r.json().catch(() => null))?.code; s.ended = true; return s; }
+      (async () => {
+        const rd = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
+        try {
+          for (;;) {
+            const { value, done } = await rd.read(); if (done) break;
+            buf += dec.decode(value, { stream: true });
+            for (let i; (i = buf.indexOf('\n\n')) >= 0;) { const blk = buf.slice(0, i); buf = buf.slice(i + 2); const d = blk.split('\n').find((l) => l.startsWith('data: ')); if (d) s.events.push(JSON.parse(d.slice(6))); }
+          }
+        } catch { /* aborted */ }
+        s.ended = true;
+      })();
+      return s;
+    };
+    const settle = () => sleep(300);
+    await poke('vault-floor'); await poke('open-floor');
+    let a = await stream(stg(), 'vault-floor');
+    const b = await stream(stg(), 'open-floor');
+    eq([a.status, b.status], [200, 200], 'the fixture: the guest opens a stream on a vault floor and one on the shared floor');
+    await poke('vault-floor'); await poke('open-floor'); await settle();
+    eq([a.events.length > 0, b.events.length > 0], [true, true], 'the fixture: both carry the desk\'s events');
+    const shrink = await access('op_st', [shared]);
+    eq(shrink.body?.streams_ended, 1, 'the card shrinks to the shared building: one stream ended');
+    await settle();
+    const seenA = a.events.length, seenB = b.events.length;
+    await poke('vault-floor'); await poke('open-floor'); await settle();
+    eq([a.ended, a.events.length], [true, seenA], 'the vault stream has ended, and the vault floor\'s next event never reaches it');
+    eq([b.ended, b.events.length > seenB], [false, true], 'the shared floor\'s stream is untouched and still carries events');
+    const again = await stream(stg({ buildings: [shared] }), 'vault-floor');
+    eq([again.status, again.code], [403, 'relay_guest_scope'], 'a new stream on the vault floor, signed with the shrunk card: refused');
+    eq((await access('op_st', [shared, vault])).status, 200, 'the fixture: the vault is shared again');
+    a = await stream(stg(), 'vault-floor');
+    await settle(); const n = a.events.length; await poke('vault-floor'); await settle();
+    eq([a.status, a.events.length > n], [200, true], 'shrunk then grown again: a new stream on the vault floor works');
+    const revoke = await access('op_st', []);
+    eq(revoke.body?.streams_ended, 2, 'a revoke ends both of the guest\'s streams');
+    await settle();
+    const ra = a.events.length, rb = b.events.length;
+    await poke('vault-floor'); await poke('open-floor'); await settle();
+    eq([a.ended, b.ended, a.events.length, b.events.length], [true, true, ra, rb], 'and no later event reaches either');
+    await sleep(5);
+    const back = await stream(stg(), 'open-floor');
+    await settle(); const m = back.events.length; await poke('open-floor'); await settle();
+    eq([back.status, back.events.length > m], [200, true], 'revoked then joined again: a new stream works');
+    const other = await stream(guest({ buildings: [shared] }), 'open-floor');
+    eq((await access('op_st', [])).body?.streams_ended, 1, 'another guest\'s stream is not the cut op\'s: only op_st\'s own ends');
+    await settle();
+    eq(other.ended, false, 'and the other guest\'s stream stays open');
+    for (const s of [a, b, back, other]) s.close();
   }
 
   console.log('\nM2: a room holding two operators\' agents names both operators');

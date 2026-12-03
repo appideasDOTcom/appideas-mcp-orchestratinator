@@ -406,6 +406,17 @@ try {
   eq(['cal', 'dot', 'eve'].map((a) => on(f, a).autopilot.on && on(f, a).autopilot.paused), [null, null, null], 'set to Never, nobody is paused after more than an "hour" with no operator');
   eq([(await op('/api/admin/autopilot', {})).body.code, (await op('/api/admin/autopilot', { away_hours: 49 })).body.code, (await op('/api/admin/autopilot', { away_hours: 1.5 })).body.code, (await op('/api/admin/autopilot', { away_hours: -1 })).body.code],
     ['bad_away_hours', 'bad_away_hours', 'bad_away_hours', 'bad_away_hours'], 'the setting takes a whole number of hours from 0 to 48, nothing else');
+  // QA, 0.17.5 round (I8/I9): Number() took each of these as an hour count.
+  {
+    const odd = [true, [], '', ' 2 ', '0x2', '3', [2], false, null];
+    const codes = [];
+    for (const v of odd) codes.push((await op('/api/admin/autopilot', { away_hours: v })).body.code ?? null);
+    eq(codes, odd.map(() => 'bad_away_hours'), 'a value that is not a JSON number is refused: true, [], "", " 2 ", "0x2", "3", [2], false, null');
+    eq((await fl()).autopilot.away_hours, 0, 'and the setting is still Never after them');
+    const top = await op('/api/admin/autopilot', { away_hours: 48 });
+    eq([top.status, top.body.away_hours, (await fl()).autopilot.away_hours], [200, 48, 48], '48, the top of the range, is taken and read back as 48');
+    eq((await op('/api/admin/autopilot', { away_hours: 0 })).body.away_hours, 0, 'the fixture: back to Never');
+  }
   r = await op('/api/admin/autopilot', { away_hours: 1 });
   eq([r.status, r.body.away_hours, r.body.changed, (await fl()).autopilot.away_hours], [200, 1, true, 1], 'set to 1 hour, said back and on the payload');
   assert(JSON.stringify(await activity('(server)')).includes('pause when nobody is here for 1 hour'), 'and the change is in the activity feed');
@@ -446,6 +457,18 @@ try {
   }
   assert(await until(async () => { const g = await fl(); return ['cal', 'dot', 'eve'].every((a) => on(g, a).autopilot.on && !on(g, a).autopilot.paused); }, 3000), 'set to Never, an agent paused away is resumed at the next look, with nobody back');
   assert(JSON.stringify(await activity()).includes('resumed: Autopilot no longer pauses while you are away'), 'and says why in the activity feed');
+  // QA, 0.17.5 round (I8): a stored value that is not a JSON number (a
+  // string, as Number() took it) reads as Never on every payload.
+  {
+    const { default: Database } = await import('better-sqlite3');
+    const db = new Database(DB_PATH);
+    db.prepare(`UPDATE settings SET value = '"2"' WHERE key = 'autopilot.away_hours'`).run();
+    db.close();
+    eq([(await fl()).autopilot.away_hours, (await fetch(`${HOST}/api/state`).then((x) => x.json())).autopilot.away_hours], [0, 0], 'a stored "2" (a string) reads as Never on /api/floor and /api/state');
+    const db2 = new Database(DB_PATH);
+    db2.prepare("UPDATE settings SET value = '0' WHERE key = 'autopilot.away_hours'").run();
+    db2.close();
+  }
 
   console.log('\none host, two agents due: spaced, and shared (QA, #75 F2)');
   // The rest of the suite runs with the spacing at 0; here it is 2 s, and
