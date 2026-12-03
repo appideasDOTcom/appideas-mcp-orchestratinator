@@ -1200,6 +1200,53 @@ at one minute: the first real use.
   ("did Autopilot nudge X?"), `measure-live-data/bench-big-board.mjs` (a
   query timed on a synthetic big board, answers compared), and
   check-guest.mjs's card rows (another operator's agent, both directions).
+- **Released as v0.17.3** (core #76's merge da3397b, tree 872cdb7d, the
+  tree QA measured at 99114aa). Three things went in during the QA round,
+  by his rulings through QA:
+  - **The protocol probe's banner is one quiet line, the owner's only**
+    (costmo, from a demo: "not so obnoxious and dismissable … it showed up
+    on the other user's computer when I connected"). `drawCanary` in
+    `src/ui/floor.js` draws an amber dot, "Claude Code <v> on <host>: n of
+    N checks differ" and `details · ×` (site-designer's shape, task 444).
+    × is kept in `orch.canaryDismissed` per host and whole result, so a new
+    version or a different difference is said again. `floorFor` sends a
+    host's `canary` to that host's own operator only (`hosts.operator`
+    against `requesterOp`). Do not bring back the box or show it to every
+    viewer.
+  - **The probe's held-message row waits the host's own limit.** It waited
+    15 s after the answer, shorter than `TAKEN_TIMEOUT_MS` (30 s), and the
+    allowed command sleeps 5 s: at load 16–24 a real 2.1.332 was taken at
+    21 s and read as "differed", which is what the demo showed. Now it waits
+    `TAKEN_TIMEOUT_MS`, so it is red exactly when a desk would say "not
+    delivered" (18.4 s at load 55–83, 32 of 32).
+  - **A route has one spelling before anything reads it** (QA's reader F2,
+    High, pre-existing since before 0.17.2). Express routes without regard
+    to case or a trailing slash, and every check compared `req.path` exactly,
+    so a guest's `GET /API/admin/backup` was the owner's whole backup, and
+    `/api/floor/Profile` or `profile/` passed `OWN_ROUTES`. `canonicalPath`
+    in `src/server.js`, the first middleware, rewrites `/api` and `/mcp`
+    paths (slashes collapsed, lowercased, trailing slash stripped) so the
+    scope, `LOCAL_ONLY`, `RESTORE_PATHS` and `operatorSeen` read the route
+    the router runs. Not Express's `case sensitive routing`/`strict routing`:
+    each `express.Router()` keeps its own options. **A new check on a path
+    needs nothing more; a new route with a parameter in its path under
+    `/api` would be lowercased, so it changes `canonicalPath` first.** F1
+    put `/api/floor/persona` (the older rename door) in `OWN_ROUTES`.
+- Owed from QA's review of #76 (threads answered "next round", each with a
+  plan): a held desk's line label uses `host_id`, not the host's name
+  (`src/ui/floor.js:3316`, `aheadOf`); `operatorSeen` counts a guest's POST
+  as the owner present, and its ≥400 and touch/hold exclusions are unpinned;
+  `setProfile` writes by agent name across floors, so a guest can name an
+  agent that exists only on the owner's private floor; no page check holds
+  #74 (`messagePlan` is held by `test:floor` only); the probe's never-taken
+  path is read from code, not seen red; a machine that already kept
+  2.1.332's false alarm in `claude-canary.json` shows its line until × or
+  the next version, because `canaryCheck` keys a kept result on the
+  Claude Code version alone (site-designer's note: key it on the probe's
+  own checks too, so a changed probe re-runs). #74 was measured on a real 2.1.332
+  (22 of 22: a room message to an asking desk held, delivered once after
+  the answer, the bell refused `asking`); a hook-raised prompt's refusal was
+  not, and rests on `test:floor`.
 
 ## The 0.17.0 release (2026-11-30), and how a release round can take two hours
 
