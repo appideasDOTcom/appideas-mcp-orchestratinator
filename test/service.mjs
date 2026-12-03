@@ -361,6 +361,9 @@ try {
       'heard from just now, or a live host: connected; heard from within five minutes: reconnecting; older: left out; the owner\'s own host is nobody');
     eq(guestPresence(seen, hosts, now).find((g) => g.op === 'op_b').since, null, 'a reconnecting guest has no "since"');
     assert(!guestPresence(seen, hosts, now, new Set(['op_h'])).some((g) => g.op === 'op_h'), 'a guest whose access ended is not kept on by its host\'s last heartbeat');
+    // QA's C4 (0.17.4): a live host is "connected" past the guest's own 30 s.
+    const old = [{ operator: 'op_old', operator_name: 'Old Host', last_seen: new Date(now - 60_000).toISOString().replace('T', ' ').replace('Z', '') }];
+    eq(guestPresence(new Map(), old, now).map((g) => [g.op, g.state]), [['op_old', 'connected']], 'a guest heard from only by its host, 60 s ago and still live, reads connected');
   }
 
   console.log('\nthe page: what it says when its board does not answer');
@@ -502,8 +505,13 @@ try {
     assert((await guestsNow()).includes('op_cut'), 'the fixture: a guest the board just heard from is listed');
     eq((await json(await fetch(`${B}/api/relay/access`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(owner()) }, body: JSON.stringify({ op: 'op_cut', buildings: [] }) }))).status, 200, 'the fixture: the service ends its access');
     assert(!(await guestsNow()).includes('op_cut'), 'a guest whose access ended (revoked, unshared, disconnected, paused) leaves the list at once');
+    // A late request, signed before the cut and still in flight, does not bring
+    // it back (0.17.4, QA's C2): only access granted again does.
     await fetch(`${B}/api/floor`, { headers: hdr(guest({ op: 'op_cut', name: 'Cut' })) });
-    assert((await guestsNow()).includes('op_cut'), 'and is listed again when it is heard from again (a reconnect, a new card)');
+    eq((await guestsNow()).includes('op_cut'), false, 'a signed request after the cut does not list it again');
+    eq((await json(await fetch(`${B}/api/relay/access`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(owner()) }, body: JSON.stringify({ op: 'op_cut', buildings: [shared] }) }))).status, 200, 'the fixture: the service grants its access again (a reconnect, a new card)');
+    await fetch(`${B}/api/floor`, { headers: hdr(guest({ op: 'op_cut', name: 'Cut' })) });
+    assert((await guestsNow()).includes('op_cut'), 'and once its access is granted again, it is listed when it is heard from');
     const st = await (await fetch(`${B}/api/state`, { headers: hdr(guest()) })).json();
     eq(st.channels.map((c) => c.channel), ['open-floor'], 'its board payload holds the same floor');
     eq(Object.keys(st.server).sort(), ['now', 'version'], 'and nothing of the board\'s machine: no db path, port or commit');
@@ -632,6 +640,15 @@ try {
     assert(await act('/api/floor/nudge', { channel: 'open-floor', agent: 'odev' }, guest()) !== 'desk_not_yours', 'a nudge from the guest to the owner\'s agent: not refused as another operator\'s');
     assert(await act('/api/floor/nudge', { channel: 'open-floor', agent: 'gdev' }, owner()) !== 'desk_not_yours', 'nor the owner\'s, relayed, to the guest\'s');
     eq(await act('/api/floor/nudge', { channel: 'private' }, guest()), 'relay_guest_scope', 'nudge all on a floor outside the guest\'s card: refused');
+    // A guest's bell keeps a person's quiet time (0.17.4, QA's C3: 30 presses
+    // from a guest's window were 33 queued "From Gail: nudge" turns).
+    {
+      const bell = async (p) => (await json(await fetch(`${B}/api/floor/nudge`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify({ channel: 'open-floor', agent: 'gdev' }) }))).body;
+      eq((await bell()).nudged, ['gdev'], 'the fixture: the owner at the keyboard rings gdev\'s bell');
+      const again = [await bell(guest()), await bell(guest()), await bell(guest())];
+      eq(again.map((r) => [r.none ?? false, r.nudged]), [[true, []], [true, []], [true, []]], 'a guest\'s bell inside the quiet time sends nothing, however often it is pressed');
+      eq((await bell(owner())).nudged, ['gdev'], 'the owner\'s own bell still rings when pressed');
+    }
     // An agent's face and whether it is drawn are its own operator's (0.17.3;
     // costmo: "disallow remote users from editing an owner's avatar (and the
     // other way)", and the other tools in that card).
@@ -648,6 +665,37 @@ try {
     // canonicalPath). Each with the spelling that was let through.
     eq(await act('/api/floor/persona', { channel: 'open-floor', agent: 'odev', persona: 'Stolen' }, guest()), 'desk_not_yours', 'F1: the guest cannot rename the owner\'s agent through /api/floor/persona either');
     eq(await act('/api/floor/persona', { channel: 'open-floor', agent: 'gdev', persona: 'Mine now' }), 'desk_not_yours', 'F1: nor the owner at the keyboard the guest\'s');
+    // One board log line per refused relayed request (0.17.4, QA's carry-over).
+    {
+      const mark = relayed.out.text.length;
+      await act('/API/floor/Interrupt/', { channel: 'open-floor', agent: 'odev' }, guest());
+      await fetch(`${B}/api/floor`, { headers: { 'x-orch-relay': 'bm90LXNpZ25lZA', 'x-orch-relay-sig': 'ab' } });
+      await act('/api/floor/interrupt', { channel: 'open-floor', agent: 'gdev' });
+      await sleep(200);
+      const lines = relayed.out.text.slice(mark).split('\n').filter((l) => l.includes('] refused '));
+      eq(lines.map((l) => l.replace(/^.*\] refused /, '')), ['guest POST /api/floor/interrupt desk_not_yours', 'relay GET /api/floor relay_bad_signature'], 'a refused relayed request is one line: the role, the route as routed, the code; a bad signature says relay; a refusal at the keyboard is not a relayed one');
+    }
+    // A face is the agent's name's on every floor (0.17.4, QA's carry-over):
+    // a guest naming, from its shared floor, an agent that has no desk there
+    // but is the owner's elsewhere (here one he runs over MCP alone, on his
+    // private floor) changed it everywhere. Each spelling the routes file.
+    {
+      const init = await mcpPost(B, 'private', 'pdev', { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } });
+      const sid = init.headers.get('mcp-session-id'); await init.text();
+      await (await fetch(`${B}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-orchestratinator-key': KEY, 'x-channel': 'private', 'x-agent': 'pdev', 'mcp-session-id': sid }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'whoami', arguments: {} } }) })).text();
+      for (const [path, agent] of [['/api/floor/profile', 'pdev'], ['/api/floor/persona', 'pdev'], ['/API/floor/Profile/', 'pdev'], ['/api/floor/profile', ' pdev '], ['/api/floor//persona', '\tpdev']]) {
+        eq(await act(path, { channel: 'open-floor', agent, persona: 'Stolen' }, guest()), 'desk_not_yours', `a guest naming the owner's MCP-only agent from its shared floor: ${path} ${JSON.stringify(agent)} refused`);
+      }
+      eq(await act('/api/floor/profile', { channel: 'open-floor', agent: 'nobody-here', persona: 'Mine' }, guest()), 'desk_not_yours', 'a guest naming an agent nobody holds: refused, it is no desk of its own');
+      eq((await json(await fetch(`${B}/api/floor/profile`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'private', agent: 'pdev', persona: 'Pat' }) }))).status, 200, 'the owner at the keyboard names his own MCP-only agent');
+      eq((await json(await fetch(`${B}/api/floor/profile`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(guest()) }, body: JSON.stringify({ channel: 'open-floor', agent: 'gdev', persona: 'Gail\'s dev' }) }))).status, 200, 'and the guest still names its own');
+      // The name is the guest's on its floor and the owner's on another (an
+      // agent he runs over MCP alone): the face is both, so neither changes it.
+      const init2 = await mcpPost(B, 'private', 'gdev', { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } });
+      const sid2 = init2.headers.get('mcp-session-id'); await init2.text();
+      await (await fetch(`${B}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-orchestratinator-key': KEY, 'x-channel': 'private', 'x-agent': 'gdev', 'mcp-session-id': sid2 }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'whoami', arguments: {} } }) })).text();
+      eq(await act('/api/floor/profile', { channel: 'open-floor', agent: 'gdev', persona: 'Gail\'s again' }, guest()), 'desk_not_yours', 'a name the guest holds on its floor and the owner on another: the guest cannot change its face, which is the owner\'s agent\'s too');
+    }
     eq(await act('/api/floor/Profile', { channel: 'open-floor', agent: 'odev', persona: 'Stolen' }, guest()), 'desk_not_yours', 'F2: /api/floor/Profile from the guest on the owner\'s agent: refused');
     eq(await act('/api/floor/profile/', { channel: 'open-floor', agent: 'odev', persona: 'Stolen' }, guest()), 'desk_not_yours', 'F2: /api/floor/profile/ (a trailing slash): refused');
     eq(await act('/api/floor//profile', { channel: 'open-floor', agent: 'odev', persona: 'Stolen' }, guest()), 'desk_not_yours', 'F2: /api/floor//profile (a doubled slash): refused');
@@ -700,6 +748,21 @@ try {
       eq((await send('/api/floor/nudge', { keys: [own.key] }, guest())).none, true, 'nor does nudge by keys reach it');
       eq((await needs()).some((n) => n.key === own.key), true, 'and the owner\'s row still stands');
       eq(await act('/api/floor/needs/read', { channel: 'private' }, guest()), 'relay_guest_scope', 'Mark as read on a floor outside the guest\'s card: refused');
+      // A guest marking the owner's nudge row read is refused by its route
+      // (readRefusal), not by the row being gone (0.17.4, QA's C4: the row
+      // above is a prompt's, which never reaches readRefusal).
+      eq((await json(await reg('h-own', [{ channel: 'open-floor', agent: 'odev', cwd: '/o/odev' }, { channel: 'open-floor', agent: 'omail', cwd: '/o/omail' }]))).status, 200, 'the fixture: the owner\'s host runs a second agent');
+      const call = async (agent, name, args) => {
+        const init = await mcpPost(B, 'open-floor', agent, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } });
+        const sid = init.headers.get('mcp-session-id'); await init.text();
+        await (await fetch(`${B}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-orchestratinator-key': KEY, 'x-channel': 'open-floor', 'x-agent': agent, 'mcp-session-id': sid }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }) })).text();
+      };
+      await call('omail', 'whoami', {});
+      await call('dev', 'send_message', { to: 'omail', body: 'mail for the owner\'s agent' });
+      const row = (await needs(guest())).find((n) => n.type === 'nudge' && n.agent === 'omail');
+      eq([row?.mine, row?.unread > 0], [false, true], 'the fixture: the guest reads the owner\'s agent\'s nudge row, with mail');
+      eq((await send('/api/floor/needs/read', { keys: [row.key] }, guest())).skipped, [{ key: row.key, code: 'desk_not_yours' }], 'a guest marking the owner\'s nudge row read: desk_not_yours');
+      eq((await needs()).find((n) => n.agent === 'omail')?.unread, row.unread, 'and its mail stays unread');
     }
     // v5 (desktop-dev, 4431): work for a host is its own operator's.
     eq(await act('/api/floor/desk', { host_id: 'op_g~mac', path: '/g/x', channel: 'open-floor', agent: 'z' }), 'host_not_yours', 'the owner cannot take a desk on the guest\'s computer');

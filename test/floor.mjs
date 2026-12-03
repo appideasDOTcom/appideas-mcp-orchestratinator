@@ -3298,16 +3298,18 @@ try {
       const ASKING = { ok: false, code: 'asking', reason: 'asking words' };
       const ds = [
         { agent: 'idle', persona: 'Idle', nudge: { ok: true, host: 'h' }, hosted: { host_id: 'h' } },
-        { agent: 'hostask', persona: 'HostAsk', nudge: ASKING, permission: { host_ask: true }, hosted: { host_id: 'h2' }, last_turn: { id: 41 } },
+        { agent: 'hostask', persona: 'HostAsk', nudge: ASKING, permission: { host_ask: true }, hosted: { host_id: 'h2', host: 'Mac two' }, last_turn: { id: 41 } },
         { agent: 'hookask', persona: 'HookAsk', nudge: ASKING, permission: { request_id: 'r' } },
         { agent: 'off', persona: 'Off', nudge: { ok: false, code: 'host_offline', reason: 'offline words' }, permission: { host_ask: true } },
         { agent: 'out', persona: 'Out', nudge: { ok: false, code: 'signed_out', reason: 'signed out words' } },
       ];
       const mp = messagePlan(ds);
       eq([mp.send.map((e) => [e.agent, e.host, e.opens, e.base]), mp.blocked.map((b) => [b.agent, b.reason])],
-        [[['idle', 'h', false, 0], ['hostask', 'h2', false, 41]], [['hookask', 'asking words'], ['off', 'offline words'], ['out', 'signed out words']]],
+        [[['idle', 'h', false, 0], ['hostask', 'Mac two', false, 41]], [['hookask', 'asking words'], ['off', 'offline words'], ['out', 'signed out words']]],
         'a room message goes to a desk whose own Claude Code is asking, to be held there (issue #74); a prompt a hook raised, a host offline and a signed-out desk stay refused in the board\'s words');
       eq(nudgePlan(ds).send.map((e) => e.agent), ['idle'], 'and a nudge still waits for the answer: the bell\'s word is the board\'s, not his');
+      eq(messagePlan([{ agent: 'a', persona: 'A', nudge: { ok: true, host: 'Mac two' }, hosted: { host_id: 'h2', host: 'Mac two' } }, ds[1]]).send.map((e) => [e.agent, e.host]), [['a', 'Mac two'], ['hostask', 'Mac two']],
+        'a held desk is named by its host\'s name, as the board names the others, so it lines up behind them on one host (0.17.4: it was the host\'s id)');
       assert(/const plan = nudge \? nudgePlan\(desks\) : messagePlan\(desks\);/.test(readFileSync('src/ui/floor.js', 'utf8')), 'the room\'s send plans a typed message with messagePlan and a nudge with nudgePlan');
     }
 
@@ -3877,6 +3879,7 @@ try {
     eq(pg.deskNudgeable(desk('a', { assigned: 1 })), true, 'and so is an unclaimed task assigned to it');
     eq(pg.deskNudgeable(desk('a', { claimed: 3 })), false, 'a claimed task is not: the desk already knows about it');
     eq(pg.deskNudgeable(desk('a', { unread: 2, ok: false })), false, 'nor a desk the board would refuse to nudge: the count is what a click would send');
+    eq([pg.deskNudgeable({ ...desk('a', { unread: 2 }), nudge: { ok: true, due: false } }), pg.deskNudgeable({ ...desk('a', { unread: 0 }), nudge: { ok: true, due: true } })], [false, true], 'the board\'s `due` is the rule when the payload carries it: a just-nudged agent in its quiet time is not counted (0.17.4, QA\'s C5)');
 
     const here = [
       { channel: 'lab', desks: [desk('bo', { unread: 1 }), desk('cy', { assigned: 2 }), desk('dee', { kind: 'permission_request' }), desk('ed', { unread: 1, ok: false })] },
@@ -4737,8 +4740,8 @@ try {
         eq([sys(null, '<x>' + 'w'.repeat(400) + '</x>').line.length, fromOf({ role: 'user', text: 'hi' }).system ?? null, fromOf({ role: 'assistant', text: '<a>b</a>' }).system ?? null], [300, null, null],
           'the line is cut to 300; a person\'s turn and an agent\'s carry no system parts');
       }
-      eq([fromOf({ role: 'user', text: 'nudge' }).nudge, fromOf({ role: 'user', text: wakeText({ unread: 1, tasks: [] }) }).nudge, fromOf({ role: 'user', text: 'nudge the build along' }).nudge ?? null, fromOf({ role: 'assistant', text: 'nudge' }).nudge ?? null, fromOf({ role: 'user', text: 'From Pat:\n\nnudge' }).nudge ?? null],
-        ['operator', 'floor', null, null, null], 'a turn that is the bell\'s word is marked as the operator\'s nudge, the floor\'s wake as the floor\'s, and nothing else is');
+      eq([fromOf({ role: 'user', text: 'nudge' }).nudge, fromOf({ role: 'user', text: wakeText({ unread: 1, tasks: [] }) }).nudge, fromOf({ role: 'user', text: 'nudge the build along' }).nudge ?? null, fromOf({ role: 'assistant', text: 'nudge' }).nudge ?? null, fromOf({ role: 'user', text: 'From Pat:\n\nnudge' }).nudge ?? null, fromOf({ role: 'user', text: 'From Pat:\n\nnudge' }).from, fromOf({ role: 'user', text: 'From Pat:\n\nnudge it along' }).nudge ?? null],
+        ['operator', 'floor', null, null, 'operator', 'Pat', null], 'a turn that is the bell\'s word is marked as the operator\'s nudge, another operator\'s bell too with its sender kept (0.17.4 C1), the floor\'s wake as the floor\'s, and nothing else is');
       // What a message carried, apart from its words (board.mobile, "attachments").
       eq(attachedOf('see these\n\nAttached by the operator:\n- /u/1/a b.png\n- C:\\up\\2\\log.txt'), { words: 'see these', attached: [{ name: 'a b.png', path: '/u/1/a b.png' }, { name: 'log.txt', path: 'C:\\up\\2\\log.txt' }] }, 'a message ending in the host\'s list is its words and its files, by name and path');
       eq([attachedOf('Attached by the operator:\n- /u/1/x.png').words, attachedOf('hi\n\nAttached by qa:\n- /u/2/y.txt')?.attached?.[0]?.name, attachedOf('hi\n\nAttached from the floor:\n- /u/3/z')?.attached?.length], ['', 'y.txt', 1], 'files alone, an agent\'s send_file list, and the older header are read the same');
@@ -4871,6 +4874,14 @@ try {
       eq(m.members.map(({ agent, persona, absent }) => ({ agent, persona, absent })), [{ agent: 'bo', persona: 'Bo', absent: false }, { agent: 'cy', persona: 'Cy', absent: false }, { agent: 'dee', persona: 'dee', absent: true }],
         'its members by name, an absent one with its id for a name and marked absent');
       eq(m.preview?.agent === 'cy' && m.preview.id === 21, true, "its preview is the newest line said in it: a desk's line from before it joined is not the meeting's");
+      {
+        // A system line as the newest thing said carries its parts (0.17.4,
+        // QA's carry-over): the payload's last_turn is fromOf's, and the
+        // preview is that turn.
+        const sysAt = new Map([['web\u0000cy', { persona: 'Cy', last_turn: fromOf({ id: 30, role: 'context', tool_name: 'task-notification', text: '<task-notification><summary>Build done</summary></task-notification>', at: at(90) }) }]]);
+        const pm = meetingSummary({ id: 6, channel: 'web', started_at: '2026-11-30 16:00:00', participants: [{ agent: 'cy', since: 20 }] }, sysAt, key);
+        eq([pm.preview?.role, pm.preview?.system?.summary, typeof pm.preview?.system?.line], ['context', 'Build done', 'string'], 'a meeting\'s preview of a system line carries `system`, as the turn does');
+      }
       eq(m.members.map((x) => [x.of, x.n, x.starting]), [[null, null, false], [null, null, false], [null, null, false]], 'an ordinary member is nobody\'s second session, and is not starting');
       const twos = new Map([
         ['web\u0000quinn-2', { persona: 'Quinn', twin: { of: 'quinn', n: 2, meeting: true }, hosted: null }],

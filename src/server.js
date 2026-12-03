@@ -139,6 +139,22 @@ app.set('trust proxy', process.env.TRUST_PROXY ?? 'loopback');
 // Ahead of everything that reads a request: a relayed one is verified or
 // refused here, and every route after it can ask who it is from.
 app.use(relay.middleware);
+// One line for each relayed request the board refuses (0.17.4, QA's
+// carry-over: production logged two relay 403s one night and nothing said
+// which route or why). Who (the role the hop signed), the route as the
+// router reads it (canonicalPath), and the refusal's code, from the scope
+// or the route alike. A refusal before the signature is read is the relay
+// middleware's own line (src/relay.js).
+app.use((req, res, next) => {
+  if (!req.relay) return next();
+  const json = res.json.bind(res);
+  const path = req.path; // read now: a mounted router rewrites it while it runs
+  res.json = (body) => { res.locals.refusedCode = body?.code ?? null; return json(body); };
+  res.on('finish', () => {
+    if (res.statusCode >= 400) console.warn(`[orchestratinator] refused ${req.relay.role} ${req.method} ${path} ${res.locals.refusedCode ?? res.statusCode}`);
+  });
+  return next();
+});
 app.use('/mcp', auth.mcpGuard);
 // A restored backup is one JSON document holding an entire board, so it needs
 // headroom no other route should get. Chosen per-path rather than by raising the

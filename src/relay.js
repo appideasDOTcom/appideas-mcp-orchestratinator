@@ -152,6 +152,9 @@ export const OWN_ROUTES = new Set([
   'POST /api/floor/profile', 'POST /api/floor/persona', 'POST /api/admin/desk/hide',
 ]);
 
+/** The routes that change an agent's face or name, which are its name's on every floor. */
+const PROFILE_ROUTES = new Set(['POST /api/floor/profile', 'POST /api/floor/persona']);
+
 /** Whose work a request asks for (board.relay v5): a guest's own op, or null for the owner's. */
 export const requesterOp = (req) => (req?.relay?.role === 'guest' ? req.relay.op : null);
 /** What a guest never reaches: the board's own administration and history across the owner's hosts. */
@@ -223,6 +226,20 @@ export function createScope({ store }) {
       const who = desk(req.body?.channel, req.body?.agent);
       if (who && who.op !== me.op && (who.op || me.op)) return notYours(who.op ? who : { op: null, name: store.ownerName?.() ?? null });
     }
+    // An agent's face and name are its name's on every floor (profileHolders
+    // in src/db.js), so they are changed only by the operator who holds that
+    // name everywhere it is. A guest needs a desk of its own by that name: a
+    // name it holds nowhere is nobody's it can speak for, an agent the owner
+    // runs from his own .mcp.json included (0.17.4, QA's carry-over).
+    if (PROFILE_ROUTES.has(what)) {
+      const a = nameOf(req.body?.agent);
+      if (a) {
+        const holders = store.profileHolders?.(a) ?? [];
+        const other = holders.find((h) => (h.op ?? null) !== (me.op ?? null));
+        if (other) return notYours(other.op ? other : { op: null, name: store.ownerName?.() ?? null });
+        if (guest && !holders.length) return notYours({ op: null, name: store.ownerName?.() ?? null });
+      }
+    }
     if (req.relay && /^\/(mcp|api\/ingest)(\/|$)/.test(req.path)) {
       // `||`, as server.js and auth.js read them: an empty header is absent,
       // so the other name is the one the connection is bound by, and the one
@@ -277,11 +294,14 @@ export function createRelay({ env = process.env } = {}) {
     // authentication" for every board named orchestratinator on that
     // computer, so a hop whose secret drifted would strand every relayed
     // desk. The body still says why (QA, PR #66 L3).
-    if (r.error) return res.status(/^\/mcp(\/|$)/.test(req.path) && (r.status === 401 || r.status === 403) ? 503 : r.status).json({ error: r.error, code: r.code });
+    if (r.error) {
+      console.warn(`[orchestratinator] refused relay ${req.method} ${req.path} ${r.code}`);
+      return res.status(/^\/mcp(\/|$)/.test(req.path) && (r.status === 401 || r.status === 403) ? 503 : r.status).json({ error: r.error, code: r.code });
+    }
     if (!r.payload) return next();
     req.relay = r.payload;
     const refusal = LOCAL_ONLY.get(`${req.method} ${req.path}`);
-    if (refusal) return res.status(409).json({ error: refusal, code: 'relay_local_only' });
+    if (refusal) { console.warn(`[orchestratinator] refused ${r.payload.role} ${req.method} ${req.path} relay_local_only`); return res.status(409).json({ error: refusal, code: 'relay_local_only' }); }
     return als.run(r.payload, next);
   }
 

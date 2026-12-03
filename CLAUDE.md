@@ -521,7 +521,10 @@ This repo's half of M1:
     only an agent's own person does: answer its prompts and questions;
     start its Claude Code (open, resume, a second session); stop it, and
     slash commands; its Autopilot, name, avatar, hide and move; read its
-    earlier conversations whole. Everything else is anyone's on the floor:
+    earlier conversations whole. A message or a nudge from anyone on the
+    floor may still wake a stopped agent (costmo, 2026-12-03, by dialog:
+    "Guest's message wakes it (as today)"; measured on a real Claude Code,
+    the nudge's `started: true`). Everything else is anyone's on the floor:
     messages, room messages, files, and the nudge with Needs you and Nudge
     all (0.17.4, "The header round"; the nudge was refused before).
     Marking another operator's agent's mail read is the owner's, as on the
@@ -1195,9 +1198,11 @@ orchestratinator-header/review/header-final-*`, glyphs in
   message); the phone's route and lists did not. Mark as read on another
   operator's agent is the owner's, never a guest's (`readRefusal`), as on
   the desktop. What stays an agent's own person's, in his words, is
-  answering its prompts, starting its Claude Code, stop and slash
-  commands, Autopilot, name, avatar, hide and move, and reading its earlier
-  conversations whole. Do not put the nudge back on that list.
+  answering its prompts, starting its Claude Code (Start, Open, Resume; a
+  message or nudge from anyone may wake a stopped agent, his ruling of
+  2026-12-03), stop and slash commands, Autopilot, name, avatar, hide and
+  move, and reading its earlier conversations whole. Do not put the nudge
+  back on that list.
 - **Escape closes a popout and nothing else** (caught first, in the
   capture phase): it used to close the desk panel behind it too, which
   check-relayed caught.

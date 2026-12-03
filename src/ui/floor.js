@@ -3313,7 +3313,10 @@
    */
   function messagePlan(desks) {
     const holds = (d) => !d.nudge?.ok && d.nudge?.code === 'asking' && !!d.permission?.host_ask;
-    return nudgePlan(desks.map((d) => (holds(d) ? { ...d, nudge: { ok: true, host: d.hosted?.host_id ?? null, opens: false } } : d)));
+    // `host` as the board's own verdict names it (deliverable: the host's
+    // name, else its id), so a held desk lines up behind the others on its
+    // host and its line says the host's name (0.17.4, QA's carry-over).
+    return nudgePlan(desks.map((d) => (holds(d) ? { ...d, nudge: { ok: true, host: d.hosted?.host ?? d.hosted?.host_id ?? null, opens: false } } : d)));
   }
 
   /**
@@ -6677,8 +6680,12 @@
    * meeting room's rule, nudgeWaiting) and the board's verdict that it can be
    * nudged (`nudge.ok`, the bell's). A desk with mail whose host is offline is
    * not counted: the badge is the number a click would send, nothing more.
+   * The board's own `due` (markNudges) is the rule when it is there (0.17.4,
+   * QA's C5): it also keeps a just-nudged agent quiet for NUDGE_QUIET_MS,
+   * which this page used to count as needing a nudge while the phone and
+   * the board's Nudge all did not. A payload without it reads as before.
    */
-  const deskNudgeable = (d) => nudgeWaiting(d) > 0 && !!d?.nudge?.ok;
+  const deskNudgeable = (d) => (typeof d?.nudge?.due === 'boolean' ? d.nudge.due : nudgeWaiting(d) > 0 && !!d?.nudge?.ok);
 
   /**
    * The desks a window shows, as { channel, d }. `scope` is the window's:

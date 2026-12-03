@@ -41,7 +41,9 @@
  * the sessions list (Resume sees them gone), `slow: { bo: 4000 }` holds a
  * desk's recording that long (the room's "in line" note), and
  * `reopenFail: ["bo"]` answers a reopen with the host's error, as a busy
- * window does.
+ * window does. `asking: ["bo"]` holds bo's messages as a host holds one
+ * behind its Claude Code's own question (`queued`, held: 'asking') until
+ * the list no longer names it.
  */
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
@@ -185,6 +187,16 @@ async function handle(item) {
       await sleep(150);
       await events([{ ...turn(channel, agent, 'context', text), tool_name: 'meeting-room' }]);
       return;
+    }
+    // `asking: ["bo"]` in the control file: the desk's own Claude Code is
+    // asking (a host's ask), so the host holds the message and says so
+    // (host/agent.js armHeld, F17): `queued` with held: 'asking', and the
+    // message reaches the conversation only once the control lets it go
+    // (the answer). check-room-asking.mjs (issue #74) drives it.
+    if ((ctl().asking ?? []).includes(agent)) {
+      await sleep(150);
+      await events([{ type: 'delivery', channel, agent, state: 'queued', held: 'asking', text }]);
+      while ((ctl().asking ?? []).includes(agent)) await sleep(200);
     }
     if (agent === 'cy') {
       await sleep(200);

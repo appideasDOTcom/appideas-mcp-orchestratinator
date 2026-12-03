@@ -1,0 +1,20 @@
+[
+  ["C1: another operator's bell is not marked", "floor", "src/floor.js", "...(m[2] === NUDGE_WORD ? { nudge: 'operator' } : {}), ", ""],
+  ["C2: a request clears the cut", "service", "src/floor.js", "if (r?.role === 'guest' && r.op && !guestsCut.has(r.op)) noteGuestSeen", "if (r?.role === 'guest' && r.op && (guestsCut.delete(r.op) || true)) noteGuestSeen"],
+  ["C3: a guest's bell has no quiet time", "service", "src/floor.js", "      return at != null && Date.now() - at < NUDGE_QUIET_MS;\n    };", "      return false && at != null && Date.now() - at < NUDGE_QUIET_MS;\n    };"],
+  ["C3: the bell is not remembered", "service", "src/floor.js", "        bellAt.set(deskKey(channel, agent), now);", ""],
+  ["C4: the route skips readRefusal", "service", "src/floor.js", "const refused = readRefusal(n, !!guestOf(req));", "const refused = null;"],
+  ["C4: a live host does not make a guest connected", "service", "src/floor.js", "const state = g.host_live || nowMs - g.at <= GUEST_LIVE_MS", "const state = nowMs - g.at <= GUEST_LIVE_MS"],
+  ["C5: the page ignores the board's due", "floor", "src/ui/floor.js", "(typeof d?.nudge?.due === 'boolean' ? d.nudge.due : nudgeWaiting(d) > 0 && !!d?.nudge?.ok)", "(nudgeWaiting(d) > 0 && !!d?.nudge?.ok)"],
+  ["profile: no check across floors", "service", "src/relay.js", "    if (PROFILE_ROUTES.has(what)) {", "    if (false && PROFILE_ROUTES.has(what)) {"],
+  ["profile: a name nobody holds is a guest's", "service", "src/relay.js", "        if (guest && !holders.length) return notYours", "        if (false && guest && !holders.length) return notYours"],
+  ["profile: holders by desk only, not agents rows", "service", "src/db.js", "          ...db.prepare('SELECT channel FROM agents WHERE agent = ? AND retired_at IS NULL').all(a).map((r) => r.channel),\n", ""],
+  ["operatorAct: a guest counts", "autopilot", "src/floor.js", "  if (req?.method !== 'POST' || req?.relay?.role === 'guest') return false;", "  if (req?.method !== 'POST') return false;"],
+  ["operatorAct: a 4xx counts", "autopilot", "src/floor.js", "  return status == null || status < 400;\n}", "  return true;\n}"],
+  ["operatorAct: a room's touch counts", "autopilot", "src/floor.js", "|| /^\\/api\\/floor\\/meeting\\/(touch|hold|end|open)$/.test(req.path)) return false;", ") return false;"],
+  ["operatorSeen: 4xx counted at the route", "autopilot", "src/floor.js", "if (operatorAct(req)) res.on('finish', () => { if (res.statusCode < 400) noteOperator", "if (operatorAct(req)) res.on('finish', () => { if (true) noteOperator"],
+  ["log: no line for a refused relayed request", "service", "src/server.js", "    if (res.statusCode >= 400) console.warn(`[orchestratinator] refused ${req.relay.role}", "    if (false) console.warn(`[orchestratinator] refused ${req.relay.role}"],
+  ["log: no line for a bad signature", "service", "src/relay.js", "      console.warn(`[orchestratinator] refused relay ${req.method} ${req.path} ${r.code}`);\n", ""],
+  ["held desk: named by host id", "floor", "src/ui/floor.js", "host: d.hosted?.host ?? d.hosted?.host_id ?? null, opens: false", "host: d.hosted?.host_id ?? null, opens: false"],
+  ["preview: system dropped", "floor", "src/floor.js", "preview = { agent: p.agent, ...t };", "preview = { agent: p.agent, ...t, system: undefined };"]
+]

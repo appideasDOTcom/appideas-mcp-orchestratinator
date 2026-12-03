@@ -97,6 +97,13 @@ ok(r2.refused.length === 1 && r2.refused[0].agent === 'ed' && r2.refused[0].reas
 for (let i = 0; i < 40 && (nudgesTo('bo') < 1 || nudgesTo('fay') < 1); i++) await sleep(250);
 ok(nudgesTo('bo') === 1 && nudgesTo('fay') === 1, 'the host was handed "nudge" once for bo and once for fay', JSON.stringify(work().map((w) => `${w.agent}:${w.payload?.text}`)));
 ok(nudgesTo('ann') + nudgesTo('cy') + nudgesTo('gil') === 0, 'and nothing for desks with nothing waiting');
+// A desk just nudged is in its quiet time, and the window counts the board's
+// own `due` (0.17.4, QA's C5: the page used to count it while the board, the
+// phone and Nudge all did not). The runner sets the quiet time to 5 s.
+await until(alpha, `window.orchAttention.get().nudges === 0`, 'alpha reads bo quiet just after its nudge');
+ok((await get(alpha)).nudges === 0, 'just nudged, bo is not counted as needing a nudge: the board\'s quiet time, as the phone and Nudge all read it');
+await until(alpha, `window.orchAttention.get().nudges === 1`, 'bo is due again once its quiet time is out');
+ok((await get(alpha)).nudges === 1, 'and is counted again once the quiet time is out, its mail still unread');
 
 console.log('\na popout and a meeting room report their own desks, and the floor tab still counts them (costmo, 2026-11-19)');
 const pop = await open({ base: `${base}/?popout=1&channel=alpha&agent=bo`, ready: `document.readyState === 'complete'` });
@@ -136,6 +143,9 @@ const appBoard = await open({ base, view: 'floor', floor: 'alpha' });
 await appBoard.beforeLoad(`Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' Electron/45.2.3 OrchestratinatorDesktop/9.8.7', configurable: true })`);
 await appBoard.goto(`${base}/?floor=beta&view=board`);
 await until(appBoard, `!document.body.classList.contains('view-floor') && window.orchAttention.get().nudges === 1`, 'the app\'s board-view tab reports beta');
+// Two reads a moment apart can straddle a desk's quiet time (5 s here), so
+// the board's count is compared once the two tabs read the same moment.
+for (let i = 0; i < 40 && JSON.stringify((await get(appBoard)).board) !== JSON.stringify((await get(alpha)).board); i++) await sleep(250);
 const ab = await get(appBoard);
 const onFloorTab = (await get(alpha)).board;
 ok(ab.nudges === 1 && JSON.stringify(ab.board) === JSON.stringify(onFloorTab), 'in the app, a board-view tab still reports its floor (fay), and the board as a floor tab reads it', JSON.stringify([ab, onFloorTab]));
@@ -148,9 +158,11 @@ ok(pb.nudges === 0 && pb.board.nudges === 0, 'in a browser it polls nothing of t
 // The header's number (costmo, 2026-11-20): the app's own inside the app,
 // this instance's in a browser. The app's page here says it is 9.8.7.
 const boardVersion = JSON.parse(await (await fetch(`${base}/health`)).text()).version;
-const headerOf = (page) => page.evalJs(`document.getElementById('version').textContent`);
-ok(await headerOf(appBoard) === 'v9.8.7', 'in the app the header shows the app\'s version, not this instance\'s', `${await headerOf(appBoard)} (instance ${boardVersion})`);
-ok(await headerOf(plain) === `v${boardVersion}`, 'in a browser it shows this instance\'s', await headerOf(plain));
+// Since the header round (0.17.4) the number is ⓘ's hover, not text on the
+// bar ("About this board · v…"; renderServer in src/ui/app.js).
+const headerOf = (page) => page.evalJs(`(document.getElementById('about-btn')?.title ?? '').replace(/^About this board · /, '').split(' ')[0]`);
+ok(await headerOf(appBoard) === 'v9.8.7', 'in the app ⓘ names the app\'s version, not this instance\'s', `${await headerOf(appBoard)} (instance ${boardVersion})`);
+ok(await headerOf(plain) === `v${boardVersion}`, 'in a browser it names this instance\'s', await headerOf(plain));
 
 const errs = [alpha, beta, pop, room, appBoard, plain].flatMap((x) => x.console()).filter((s) => /^error/.test(s) && !/Failed to load resource/.test(s));
 ok(errs.length === 0, 'no errors in any window\'s console', errs.join(' | '));

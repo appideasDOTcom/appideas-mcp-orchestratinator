@@ -2166,7 +2166,11 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
 .canary-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--busy); flex: none; }
 .canary-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); cursor: pointer; }
 .canary-btn:hover, .canary-btn:focus-visible { text-decoration: underline; }
-.canary-x { font-size: 14px; min-width: 24px; min-height: 24px; display: inline-flex; align-items: center; justify-content: center; }
+/* The ×'s 24px hit area is its ::after, so it does not push the glyph: the
+   gap before the × is the line's 6px like every other (site-designer,
+   0.17.4; the min-width padded it to 13.7px). */
+.canary-x { font-size: 14px; position: relative; }
+.canary-x::after { content: ""; position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; transform: translate(-50%, -50%); }
 .canary-more { margin: 2px 0 0 12px; }
 .canary-more ul { color: var(--text); }
 .canary-warn ul { margin: 2px 0 0 18px; padding: 0; }

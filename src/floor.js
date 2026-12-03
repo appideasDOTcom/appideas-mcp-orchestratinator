@@ -518,9 +518,11 @@ export const NUDGE_QUIET_MS = Number(process.env.ORCH_NUDGE_QUIET_MS) || 120_000
  *   desk.nudge.nudged_at  when it was last nudged, while it still has
  *                         something waiting and for NUDGE_QUIET_MS; else null
  *   desk.nudge.due        waiting, the board would nudge it now (nudge.ok),
- *                         not nudged in the last NUDGE_QUIET_MS, this
- *                         viewer's own agent, and drawn: not hidden, not on
- *                         an archived floor.
+ *                         not nudged in the last NUDGE_QUIET_MS, any
+ *                         operator's agent on a floor this viewer sees
+ *                         (nudges run both ways since 0.17.4), and drawn:
+ *                         not hidden, not on an archived floor. The page's
+ *                         deskNudgeable reads it too (src/ui/floor.js).
  *   channel.nudges        how many of its agents are due and in no meeting.
  *                         An agent in a meeting is counted on its meeting
  *                         alone, the phone's design: a meeting is where its
@@ -587,6 +589,21 @@ export function markNudges(out, nudged = null, nowMs = Date.now(), auto = null) 
     m.nudge_all = (m.agents ?? []).filter((a) => all.has(deskKey(m.channel, a)));
   }
   return out;
+}
+
+/**
+ * Whether a request is the board's operator present, for Autopilot's
+ * "away" and "runaway" guards (operatorSeen). A POST to /api/floor or
+ * /api/admin that the board took (status under 400 once answered; leave
+ * `status` out to ask before it is), not what a room window sends on its
+ * own clock or as it closes (touch, hold, end, open), and never a guest's
+ * (0.17.4, QA's carry-over: a guest's POST held the owner's away pause
+ * off). Pure, so the suite holds each arm.
+ */
+export function operatorAct(req, status = null) {
+  if (req?.method !== 'POST' || req?.relay?.role === 'guest') return false;
+  if (!/^\/api\/(floor|admin)\//.test(req.path ?? '') || /^\/api\/floor\/meeting\/(touch|hold|end|open)$/.test(req.path)) return false;
+  return status == null || status < 400;
 }
 
 /**
@@ -3858,7 +3875,10 @@ export function fromOf(t) {
   if (t?.role === 'context') return { ...t, system: systemOf(t) };
   if (!t || t.role !== 'user' || typeof t.text !== 'string') return t;
   const m = FROM_LINE.exec(t.text);
-  if (m) { const f = attachedOf(m[2]); return { ...t, from: m[1], text: m[2], ...(f ?? {}) }; }
+  // Another operator's bell keeps its sender and is still the bell (0.17.4,
+  // QA's C1): nudges run both ways, and a guest's arrives as "From <name>:"
+  // then the word, which returned here unmarked and was drawn as a message.
+  if (m) { const f = attachedOf(m[2]); return { ...t, from: m[1], text: m[2], ...(m[2] === NUDGE_WORD ? { nudge: 'operator' } : {}), ...(f ?? {}) }; }
   // A nudge is marked (board.mobile, "nudges"; site-designer on the phone's
   // first shots, 2026-12-01: the bell's word, and the floor's own wake
   // sentence, stood in the conversation as the operator's message, in the
@@ -4854,9 +4874,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   // Counted when the board has answered it, and only when it took it: a
   // request it refused (no key, a guest's scope) is nobody's act.
   router.operatorSeen = (req, res, next) => {
-    if (req.method === 'POST' && /^\/api\/(floor|admin)\//.test(req.path) && !/^\/api\/floor\/meeting\/(touch|hold|end|open)$/.test(req.path)) {
-      res.on('finish', () => { if (res.statusCode < 400) noteOperator(str(req.body?.channel)); });
-    }
+    // Read the route now: by the time the answer is sent, a mounted router
+    // has rewritten req.path (the status is the only thing read then).
+    if (operatorAct(req)) res.on('finish', () => { if (res.statusCode < 400) noteOperator(str(req.body?.channel)); });
     next();
   };
   // Guests reaching this board, for the header's people panel (guestPresence
@@ -4869,7 +4889,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   const guestsCut = new Set();
   router.guestSeen = (req, res, next) => {
     const r = req.relay;
-    if (r?.role === 'guest' && r.op) { guestsCut.delete(r.op); noteGuestSeen(guestsSeen, r.op, r.name, Date.now()); }
+    // A guest whose access the service ended stays out until /api/relay/access
+    // grants it buildings again (0.17.4, QA's C2): one late request still in
+    // flight read it back in as "connected" for half a minute.
+    if (r?.role === 'guest' && r.op && !guestsCut.has(r.op)) noteGuestSeen(guestsSeen, r.op, r.name, Date.now());
     next();
   };
   const askAutopilot = () => {
@@ -5402,14 +5425,33 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * not an error, because a poll a moment old can show an icon for mail an
    * agent has just read.
    */
+  /** deskKey -> when a person's bell last rang there, through this route (a guest's repeat waits out NUDGE_QUIET_MS). */
+  const bellAt = new Map();
   router.post('/api/floor/nudge', auth.adminGuard, (req, res) => {
     const f = floorFor(req);
     const deskOn = (channel, agent) => f.channels.find((c) => c.channel === channel)?.desks.find((d) => d.agent === agent) ?? null;
     const running = (channel) => (a) => (deskOn(channel, a)?.hosted?.window_open ? 0 : 1);
+    // A guest's bell keeps the quiet time a person's bell sets (0.17.4,
+    // QA's C3): a guest's door is another computer, and 30 presses from
+    // there were 30 "From <name>: nudge" turns queued on the owner's agent.
+    // The owner's own bell rings when pressed, as on the desktop.
+    // Its own record of the last bell (bellAt), because the payload's
+    // memory (live.nudged) forgets a bell as soon as the agent has nothing
+    // waiting, and the flood was of an agent with nothing waiting too.
+    const quiet = (channel, agent) => {
+      if (!guestOf(req)) return false;
+      const at = bellAt.get(deskKey(channel, agent));
+      return at != null && Date.now() - at < NUDGE_QUIET_MS;
+    };
     const one = (channel, agent) => {
       const v = deskOn(channel, agent)?.nudge;
       if (v && !v.ok) return { agent, ok: false, code: v.code ?? null, error: v.reason ?? 'not sent' };
       const r = chatTo(req, channel, agent, NUDGE_WORD);
+      if (r.status === 200) {
+        const now = Date.now();
+        for (const [k, at] of bellAt) if (now - at >= NUDGE_QUIET_MS) bellAt.delete(k);
+        bellAt.set(deskKey(channel, agent), now);
+      }
       // `started`: it had no Claude Code running, and the nudge starts it
       // on its conversation (the verdict's `opens`), so a caller can say
       // "2 were asleep and are starting".
@@ -5434,7 +5476,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // (read meanwhile, another operator's, a prompt's) sends nothing. Each
     // is the bell: a row named is nudged whether or not its quiet time ran.
     if (Array.isArray(req.body?.keys)) {
-      const rows = needsNamed(f, req.body.keys).filter((n) => n.type === 'nudge');
+      const rows = needsNamed(f, req.body.keys).filter((n) => n.type === 'nudge' && !quiet(n.channel, n.agent));
       if (!rows.length) return res.json({ ok: true, none: true, nudged: [], results: [] });
       const results = rows.sort((a, b) => running(a.channel)(a.agent) - running(b.channel)(b.agent)).map((n) => ({ channel: n.channel, key: n.key, ...one(n.channel, n.agent) }));
       return res.json({ ok: results.some((r) => r.ok), nudged: results.filter((r) => r.ok).map((r) => r.agent), results });
@@ -5446,6 +5488,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // Any agent on a floor this viewer can see, its own or another
       // operator's (costmo, 2026-12-02; markNudges): the bell's word.
       if (!deskOn(channel, agent)) return res.status(409).json(hostedOrWhyNot(channel, agent).error ? hostedOrWhyNot(channel, agent) : { error: `${agent} is not on ${channel}.`, code: 'not_hosted' });
+      if (quiet(channel, agent)) return res.json({ ok: true, none: true, nudged: [], results: [] });
       const r = one(channel, agent);
       return res.status(r.ok ? 200 : 409).json(r.ok ? { ok: true, nudged: [agent], results: [r] } : { error: r.error, code: r.code, results: [r] });
     }
@@ -5522,7 +5565,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       const now = autopilotOf(store.autopilotOf(channel, agent));
       return { agent, ok: true, on: now.on, paused: now.paused, period: now.period, changed: !!changes };
     });
-    noteOperator(channel);
+    if (!guestOf(req)) noteOperator(channel);
     const body = { ok: results.some((r) => r.ok), ...(on != null ? { on } : {}), changed: results.filter((r) => r.changed).map((r) => r.agent), results };
     if (single && !results[0].ok) return res.status(results[0].code === 'desk_not_yours' ? 403 : 409).json({ error: results[0].error, code: results[0].code, results });
     res.json(body);
@@ -5832,7 +5875,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // Somebody did something on this floor (auto-nudge's "without you"
     // guards). And a deliberate nudge of a paused agent by its own operator
     // resumes its auto-nudge: one action (site-designer's brief, §8.1).
-    noteOperator(channel);
+    if (!guestOf(req)) noteOperator(channel);
     if (text === NUDGE_WORD && store.autopilotOf(channel, agent)?.paused_at && (store.deskOperator?.(channel, agent)?.op ?? null) === requesterOp(req)) {
       store.setAutopilot(channel, agent, { on: true, by: actorOf(req) });
       store.logAdmin(channel, 'autopilot.resume', { actor: actorOf(req), target: agent, detail: 'resumed by a nudge' });
