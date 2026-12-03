@@ -4822,6 +4822,16 @@ operator's live floor.
   a failure nobody has seen.
 - **Git is Chris's.** Never commit, push, or offer to. Leave changes in the
   working tree; reviewing the diff is how he checks the work.
+- **Never tell costmo a git status** (2026-12-02, to every agent: "In
+  general, just don't tell me a git status. Keep your opinion to yourself,
+  because it will most certainly be scientifically disprovable", after
+  "Never tell me a git status when you haven't looked it up within 3.7
+  seconds"). He commits whenever he chooses, often mid-round, and four times
+  an agent told him work was waiting on a commit he had already made. No
+  commit, push, merge or "in the tree" state goes to him: not in a status,
+  a summary, a hand-off or a question. Where another agent needs a commit
+  (a pin to move), read git and hand that agent the SHA; never ask him to
+  commit.
 - **The tree is committed whenever costmo chooses, so an edit is not
   announced until its suite has run.** On 2026-11-02 "taking the Low" was
   posted with the fix in the tree and the window suite still running; he
