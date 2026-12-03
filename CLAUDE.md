@@ -1130,10 +1130,52 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   mobile-scratch-board's `check.sh` ("auto-nudge", on the real host), and
   `mutants-autopilot.suite.json`. `board.sh autopilot` seeds one of every
   state for a phone.
-- **Owed**: the page still counts a just-nudged agent with auto-nudge off
-  as needing a nudge while the board's `due` is quiet (as before this
-  work); a guest's view was never shot; the 8 h away pause has not been
-  watched on a real board.
+- **Owed**: a guest's view was never shot. (The page's count of a
+  just-nudged agent follows the board's `due` since 0.17.4.)
+- **BUG, next round: the away pause never ends when the operator comes
+  back** (costmo, 2026-12-03, "Autopilot should be nudging this agent
+  awake"; the first time the 8 h pause was seen on a real board). Read off
+  his app board's `admin_events` and `desk_autopilot`:
+  - 14:01:31Z: every agent on the floor was paused `away`, 8 h after his
+    last act (the last auto-nudges were about 06:35Z).
+  - 14:42:34Z: he answered QA's question from the floor
+    (`permission.answered`). That reset the away clock (`noteOperator`),
+    and it resumed nobody.
+  - 14:42:52Z: QA's message to desktop-dev drew no auto-nudge. Its row
+    was paused.
+  - 14:43:12Z: his bell resumed it ("resumed by a nudge", the own-operator
+    rule in `chatTo`).
+  - 14:43:49Z: desktop-dev's reply left QA, still paused, with mail and
+    nothing to wake it.
+
+  What `away` meant in 0.17.2 (site-designer: paused, not off, so one
+  "Resume n paused" brings a team back) assumed he would press Resume. The
+  pause says the operator is away, so the operator being seen again is
+  what should end it. To build: any act `operatorAct` counts
+  (`operatorSeen`, and the chat and Autopilot routes' `noteOperator`)
+  resumes every agent paused with `paused_code = 'away'` on that board,
+  each audited `autopilot.resume` "resumed: the operator is back". Not
+  `stale` or `runaway`, which are about the agent, not him. Measure first
+  on a scratch board with `ORCH_AUTOPILOT_AWAY_MS` short (test:autopilot's
+  "put away, restarted, away" section has the fixture), with rows for an
+  act from a page, from a phone (relayed owner), and a guest's act, which
+  must not end it (`operatorAct`).
+
+  **And the requirement is wider than that** (costmo, the same morning:
+  "Agents need to auto-wake and get back to work when there is work for
+  them or any type of communication … 'The operator just needs to...'
+  isn't a solution"; his 14:49 and 14:52 room messages resumed nobody
+  either, and he resumed agents by hand one at a time). With Autopilot on,
+  a desk is nudged when a message, task or reply arrives for it even with
+  no operator back, so `away` stops only re-nudging about old work and
+  lifts on new work (a `sig` newer than the one it paused on). stale and
+  runaway stay as the overnight loop guards. QA's rows: 8 h, no operator,
+  then a message → an auto-nudge within one period; the same for a task;
+  an operator act resumes every away-paused desk; an operator's message
+  to an agent resumes it from any pause. If a trade-off against overnight
+  loops is left after that, it goes to him as one decision through QA.
+  costmo held it for the next round on 2026-12-03 ("We need to finish this
+  round now"); nothing was built.
 - **Measured on a real Claude Code** (2026-12-02, QA's #435, a scratch
   board, the tree's host, one `claude -p` desk on haiku): off with mail
   waiting, nothing sent in 75 s; on with nothing waiting, nothing in 80 s;
@@ -5025,7 +5067,7 @@ operator's live floor.
 | `src/uploads.js` | `test:floor`, and `test:host`, whose board runs it |
   | `host/uploads.js` | `test:host`, and `test:floor`, which reads its header |
   | `host/install.sh`, `host/node.sh`, `host/run.sh` | `test:host` (its install rows, on stand-ins) |
-  | `src/relay.js`, `src/files.js`, buildings in `src/db.js` / `src/web.js` | `test:service`, and **check-relayed.mjs** / **check-buildings.mjs** / **check-guest.mjs** for the page |
+  | `src/relay.js`, `src/files.js`, buildings in `src/db.js` / `src/web.js` | `test:service`, and **check-relayed.mjs** / **check-buildings.mjs** / **check-guest.mjs** for the page; what a guest does to an owner's real desk (nudge, refusals, presence, revoke, waking a stopped one), `guest-probe.sh` and `guest-wake-probe.sh` (**measure-a-real-window**) |
   | a route, field or code contract `board.mobile` or `board.mobile.meetings` lists (`/api/floor`'s desk and meeting shapes, turns, stream, chat, permission, answer, interrupt, open, folders, browse, desk, take, leave, and the meeting routes; in `src/floor.js`, `src/web.js`, `src/relay.js` or `host/`) | the suites above for the file, and **mobile-scratch-board**'s `check.sh` (a shipped phone cannot be told to upgrade) |
   | `scripts/set-version.mjs`, `scripts/check-lock.mjs` | `smoke` |
   | `Dockerfile`, `package.json`'s dependencies, `package-lock.json` | no suite: a real `docker build` in a scratch tag, `npm ls` inside it against the lock, and `node -v` against the gate's |

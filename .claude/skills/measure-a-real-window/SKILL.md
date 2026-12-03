@@ -1,6 +1,6 @@
 ---
 name: measure-a-real-window
-description: Find out what Claude Code actually does — run a real Claude Code the way a desk runs it (stream-JSON, through host/agent.js) with protocol-probe.mjs, drive the whole floor end to end on a scratch board with floor-e2e.mjs, see what one prompt makes Claude Code ask and do next with ask-probe.mjs (subagent asks, allow rules, signed out), see what the floor files when a desk's Claude Code ends (SIGTERM, SIGKILL, an app quit) with desk-exit-probe.sh, see what Autopilot's auto-nudge does to a real desk (mid-turn, idle, off) with autopilot-probe.sh, see a meeting-room message reach a desk that is asking (issue #74) with room-asking-probe.sh, or measure one record order with a one-liner. Use before believing any claim about how Claude Code behaves, after every Claude Code update that touches the desk path, and before a release round.
+description: Find out what Claude Code actually does — run a real Claude Code the way a desk runs it (stream-JSON, through host/agent.js) with protocol-probe.mjs, drive the whole floor end to end on a scratch board with floor-e2e.mjs, see what one prompt makes Claude Code ask and do next with ask-probe.mjs (subagent asks, allow rules, signed out), see what the floor files when a desk's Claude Code ends (SIGTERM, SIGKILL, an app quit) with desk-exit-probe.sh, see what Autopilot's auto-nudge does to a real desk (mid-turn, idle, off) with autopilot-probe.sh, see a meeting-room message reach a desk that is asking (issue #74) with room-asking-probe.sh, see a guest's nudge, refusals, presence and wake on an owner's real desk with guest-probe.sh and guest-wake-probe.sh, or measure one record order with a one-liner. Use before believing any claim about how Claude Code behaves, after every Claude Code update that touches the desk path, and before a release round.
 ---
 
 # Asking Claude Code instead of reasoning about it
@@ -271,6 +271,42 @@ desk any more. For a desk, use these:
 
    ```bash
    .claude/skills/measure-a-real-window/room-asking-probe.sh [port]
+   ```
+
+9. **`guest-probe.sh` and `guest-wake-probe.sh`: a guest acting on the
+   owner's real desk** (0.17.4, task 446). The relay without the service:
+   a scratch board with `ORCH_RELAY_SECRET`, this tree's host, one
+   `claude -p` desk on haiku, and `verify-ui-change/relay-hop.mjs` twice,
+   once as the owner and once as a guest (`HOP_ROLE=guest`, the default
+   building's id from `/api/floor`). Each takes its port and the next two
+   (the hops), refuses one that answers, and tears down after.
+   - `guest-probe.sh [port]` (about 2 min): the guest's `/api/floor` under
+     six spellings of its path (no `guests` key in any); the owner's people
+     list; the guest's bell on the owner's idle desk with mail (delivered
+     once, and a nudge-all straight after sends nothing); every
+     own-operator route refused to the guest (`desk_not_yours`, the case
+     and slash spellings included); then a revoke and a disconnect
+     (`paused`) taking the guest off the owner's list at once.
+   - `guest-wake-probe.sh [port]` (about 1 min): ends the desk's own
+     Claude Code, then a guest's bell, and then a guest's plain message.
+     Each starts it (`started: true`; costmo's ruling: a guest's message
+     wakes a stopped agent, as today).
+
+   A signed guest request is one the hop makes. A test that needs a
+   request signed *before* something (a late, in-flight one) signs its own
+   payload with an older `iat` (test:service's `guest({ iat })`).
+
+   **Find a scratch desk's process by Claude Code's roster, never by
+   `ps`.** Its command line carries no folder (the folder is the cwd), so
+   grepping `stream-json` lists every desk on the machine, the operator's
+   own app desks included: this probe's first cut nearly ended his. Read
+   `~/.claude/sessions/*.json` for the entry whose `cwd` is the scratch
+   folder. A scratch host's `hosted.window` is the folder's name, not
+   `proc:<pid>`, so the board cannot tell you either.
+
+   ```bash
+   .claude/skills/measure-a-real-window/guest-probe.sh [port]
+   .claude/skills/measure-a-real-window/guest-wake-probe.sh [port]
    ```
 
 Rules that carry over unchanged: never the operator's board or config
