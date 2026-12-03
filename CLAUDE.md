@@ -1197,6 +1197,15 @@ orchestratinator-header/review/header-final-*`, glyphs in
   phones popouts, ⓘ), check-relayed, check-guest, check-update and
   check-poll-timeout, with `mutants-header.suite.json`.
 
+- **For the 0.17.4 QA round, on the Windows PC** (costmo, by dialog, to
+  orchestratinator-dev and desktop-windows): his quit and relaunch of the
+  Windows app, then a look at both Windows desks for "the desk's Claude
+  Code ended (code 1)" (taskkill /F is never SIGTERM/143, so
+  `ENDED_ON_PURPOSE` may not cover it); and the two-way nudge on his phone
+  with a Windows agent idle and mail unread, once his app runs 0.17.4.
+  send_file's folder check on Windows was measured fine (4 path spellings,
+  and a file outside the folder refused).
+
 ## The 0.17.3 round (2026-12-02)
 
 costmo's maintenance list, in a meeting room with desktop-dev, service-dev,
