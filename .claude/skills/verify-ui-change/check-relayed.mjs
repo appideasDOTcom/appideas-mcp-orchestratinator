@@ -41,7 +41,7 @@ await p.click('#set-buildings [data-set="building-add"]');
 await until(p, `document.activeElement?.id === 'building-new'`, '⊕ opens a row being named');
 await p.type('Remote');
 await p.click('[data-set="building-save"][data-id="new"]');
-await until(p, `document.querySelectorAll('#building-pick [data-building]').length === 2`, 'the building is made');
+await until(p, `window.buildings.list().length === 2`, 'the building is made');
 const row = await p.evalJs(`fetch('./api/activity?limit=20').then((r) => r.json()).then((j) => JSON.stringify(j.rows.find((r) => r.kind === 'admin.building.create')))`).then(JSON.parse);
 ok(row?.actor === 'Remote Owner (remote)', 'its audit row names the remote owner', JSON.stringify(row));
 await p.key('Escape');
@@ -91,12 +91,17 @@ ok(viewer.remote === true && viewer.name === 'Remote Owner' && viewer.machine ==
 ok(await k.evalJs(`fetch('./api/floor').then((r) => r.json()).then((j) => JSON.stringify(j.viewer))`) === '{"remote":false}', 'and at the keyboard, not');
 
 console.log('\nwhere the building is, said remotely');
-// The check made a second building above ("Remote"), so the header is
-// chips, then where they are. One building's label is test:service's row.
-await until(p, `!!document.querySelector('#building-pick .bld-at')`, 'the header says where the building is');
-const where = await p.evalJs(`document.getElementById('building-pick').textContent.replace(/\\s+/g, ' ').trim()`);
-ok(where.startsWith('Headquarters') && where.endsWith(`at ${machine}`), 'the header reads "Headquarters … at <the board\'s computer>"', where);
-ok(!(await k.evalJs(`document.getElementById('building-pick').textContent`)).includes(' at '), 'at the keyboard, no machine is named');
+// The check made a second building above ("Remote"), so the header has its
+// building button; ⓘ names the board's computer (costmo, 2026-12-02: the bar
+// is de-cluttered). One building is test:service's row.
+await until(p, `!!document.querySelector('#hdr-group [data-hpop="buildings"]')`, 'the header has its building button');
+const where = await p.evalJs(`document.querySelector('#hdr-group [data-hpop="buildings"]').title`);
+ok(where.startsWith('Building: Headquarters') && where.includes(`at ${machine}`), 'its hover reads "Headquarters at <the board\'s computer>"', where);
+ok(!(await k.evalJs(`document.querySelector('#hdr-group [data-hpop="buildings"]')?.title ?? ''`)).includes(' at '), 'at the keyboard, no machine is named');
+await p.press('#about-btn');
+await until(p, `!!document.querySelector('#hdr-pop .hp-kv')`, 'ⓘ opens');
+ok(await p.evalJs(`document.querySelector('#hdr-pop [data-k="computer"]')?.textContent`) === machine, 'and ⓘ names the computer', await p.evalJs(`document.querySelector('#hdr-pop .hp-kv')?.innerText`));
+await p.key('Escape');
 await p.shot(`${shots}/relayed-floor.png`, null, { scale: 1 });
 
 console.log('\na relayed board that is away is polled less (task 397)');

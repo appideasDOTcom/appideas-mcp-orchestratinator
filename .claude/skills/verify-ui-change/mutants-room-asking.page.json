@@ -1,0 +1,26 @@
+[
+  [
+    "a typed room message is planned as a nudge (the 0.17.3 bug, issue #74)",
+    "src/ui/floor.js",
+    "    const plan = nudge ? nudgePlan(desks) : messagePlan(desks);",
+    "    const plan = nudgePlan(desks);"
+  ],
+  [
+    "messagePlan holds nobody: a host's ask refuses the message",
+    "src/ui/floor.js",
+    "    const holds = (d) => !d.nudge?.ok && d.nudge?.code === 'asking' && !!d.permission?.host_ask;",
+    "    const holds = (d) => false;"
+  ],
+  [
+    "messagePlan holds a hook's prompt too (SURVIVES BY DESIGN: the chat route refuses it with askingWhy, in the same words, so the room's line and the host see the same; the second guard is test:service's/test:floor's)",
+    "src/ui/floor.js",
+    "    const holds = (d) => !d.nudge?.ok && d.nudge?.code === 'asking' && !!d.permission?.host_ask;",
+    "    const holds = (d) => !d.nudge?.ok && d.nudge?.code === 'asking';"
+  ],
+  [
+    "the room's Nudge is planned as a message (it would reach an asking desk)",
+    "src/ui/floor.js",
+    "    const plan = nudge ? nudgePlan(desks) : messagePlan(desks);",
+    "    const plan = messagePlan(desks);"
+  ]
+]

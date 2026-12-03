@@ -159,6 +159,23 @@ oldest unread 188 ms -> 0.2 ms in the worst case. Its header says how to
 add a query. Compare answers, not only times: the first cut of that change
 was faster and wrong.
 
+## A release opened on the operator's real board
+
+`.claude/skills/measure-live-data/upgrade-on-a-copy.sh <previous tag> [<db>] [<port>]`
+answers "does this tree open his board, and does the previous release
+still open it after". It takes a read-only `backup()` of the desktop app's
+`board/orchestratinator.db` (or `<db>`), then opens the copy with the
+previous tag's server (`git archive`), this tree's, and the previous tag's
+again, on private ports. Each is read twice, 10 s apart: `/health`,
+`/api/floor`, `/api/state`, Needs you by type and key, and desks on
+Autopilot. Schema hash and row counts are read after each run. The copy is
+deleted. CLAUDE.md, "The 0.17.2 release", is the rule (any release that
+touches `src/db.js`); this is the recipe as one command. 0.17.3, first by
+hand and then as saved: schema `7350b5ca…` identical across all three, rows
+the same. Needs you differed only as the release meant it to: two Autopilot
+agents shown by 0.17.3. A server run on a copy with no host may queue one
+host item (`host_outbox` +1, both versions alike); nothing is delivered.
+
 ## Reporting it
 
 To the QA desk on the channel, as the ruling's raw material: what was

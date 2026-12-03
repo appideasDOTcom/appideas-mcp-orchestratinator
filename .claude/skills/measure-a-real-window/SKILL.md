@@ -1,6 +1,6 @@
 ---
 name: measure-a-real-window
-description: Find out what Claude Code actually does — run a real Claude Code the way a desk runs it (stream-JSON, through host/agent.js) with protocol-probe.mjs, drive the whole floor end to end on a scratch board with floor-e2e.mjs, see what one prompt makes Claude Code ask and do next with ask-probe.mjs (subagent asks, allow rules, signed out), see what the floor files when a desk's Claude Code ends (SIGTERM, SIGKILL, an app quit) with desk-exit-probe.sh, see what Autopilot's auto-nudge does to a real desk (mid-turn, idle, off) with autopilot-probe.sh, or measure one record order with a one-liner. Use before believing any claim about how Claude Code behaves, after every Claude Code update that touches the desk path, and before a release round.
+description: Find out what Claude Code actually does — run a real Claude Code the way a desk runs it (stream-JSON, through host/agent.js) with protocol-probe.mjs, drive the whole floor end to end on a scratch board with floor-e2e.mjs, see what one prompt makes Claude Code ask and do next with ask-probe.mjs (subagent asks, allow rules, signed out), see what the floor files when a desk's Claude Code ends (SIGTERM, SIGKILL, an app quit) with desk-exit-probe.sh, see what Autopilot's auto-nudge does to a real desk (mid-turn, idle, off) with autopilot-probe.sh, see a meeting-room message reach a desk that is asking (issue #74) with room-asking-probe.sh, or measure one record order with a one-liner. Use before believing any claim about how Claude Code behaves, after every Claude Code update that touches the desk path, and before a release round.
 ---
 
 # Asking Claude Code instead of reasoning about it
@@ -249,6 +249,28 @@ desk any more. For a desk, use these:
 
    ```bash
    .claude/skills/measure-a-real-window/autopilot-probe.sh [port]
+   ```
+
+8. **`room-asking-probe.sh`: a meeting-room message to a desk that is
+   asking** (issue #74, 0.17.3). One command, about a minute of haiku
+   turns, its own board (8988, with a key) and dev host, two scratch
+   desks in a standing meeting, all torn down after. Each folder's
+   `.claude/settings.json` puts Bash on `ask` in `default` mode, which is
+   what makes the permission real on this machine (its own settings allow
+   `touch`). 22 rows: the room send answers `held: 'asking'` for the
+   asking desk and plain for the other; the bell on the asking desk is
+   `409 asking`; nothing reaches it before Approve; after it the command
+   runs and the reply carries the room's word; each desk has the room
+   message exactly once; `/meeting/turns` folds both copies under one send.
+   PASS twice on 2.1.332 (2026-12-02, at 87304f3 and again as saved). Its
+   room Nudge all line reads `{none: true}`: nothing was waiting, so it
+   proves nothing about the asking desk, and a hook-raised prompt's
+   refusal is `test:floor`'s, not this. Run it after any change to
+   `messagePlan`, `chatTo`'s asking path, `/meeting/send`, or how the host
+   holds a message (`armHeld`).
+
+   ```bash
+   .claude/skills/measure-a-real-window/room-asking-probe.sh [port]
    ```
 
 Rules that carry over unchanged: never the operator's board or config

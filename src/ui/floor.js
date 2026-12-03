@@ -664,7 +664,7 @@
       // its state line under it with the interval's menu, Resume when paused.
       (() => {
         const a = d.autopilot ?? {};
-        const why = d.mine === false ? 'Another operator’s agent: not yours to nudge.' : !d.hosted ? 'No computer on this board runs this agent, so there is nothing to nudge.' : null;
+        const why = d.mine === false ? 'Only this agent’s own operator can switch its Autopilot.' : !d.hosted ? 'No computer on this board runs this agent, so there is nothing to nudge.' : null;
         const at = `data-channel="${esc(channel)}" data-agent="${esc(d.agent)}"`;
         return `<div class="dp-auto"><label class="switch dp-auto-sw"${why ? ` title="${esc(why)}"` : ` title="${esc(AUTO_EXPLAIN)}"`}>` +
           `<input type="checkbox" class="an-sw" data-auto="toggle" ${at} ${a.on ? 'checked' : ''}${why ? ' disabled' : ''}> Autopilot</label>` +
@@ -3313,7 +3313,10 @@
    */
   function messagePlan(desks) {
     const holds = (d) => !d.nudge?.ok && d.nudge?.code === 'asking' && !!d.permission?.host_ask;
-    return nudgePlan(desks.map((d) => (holds(d) ? { ...d, nudge: { ok: true, host: d.hosted?.host_id ?? null, opens: false } } : d)));
+    // `host` as the board's own verdict names it (deliverable: the host's
+    // name, else its id), so a held desk lines up behind the others on its
+    // host and its line says the host's name (0.17.4, QA's carry-over).
+    return nudgePlan(desks.map((d) => (holds(d) ? { ...d, nudge: { ok: true, host: d.hosted?.host ?? d.hosted?.host_id ?? null, opens: false } } : d)));
   }
 
   /**
@@ -6454,7 +6457,7 @@
   function autoRows(desks) {
     const rows = (desks ?? []).map((d) => ({
       d,
-      why: d.mine === false ? 'Not yours to nudge' : !d.hosted ? 'No computer on this board runs this agent' : null,
+      why: d.mine === false ? 'Only this agent’s own operator can switch its Autopilot' : !d.hosted ? 'No computer on this board runs this agent' : null,
     }));
     const can = rows.filter((r) => !r.why);
     const on = can.filter((r) => r.d.autopilot?.on).length;
@@ -6677,8 +6680,12 @@
    * meeting room's rule, nudgeWaiting) and the board's verdict that it can be
    * nudged (`nudge.ok`, the bell's). A desk with mail whose host is offline is
    * not counted: the badge is the number a click would send, nothing more.
+   * The board's own `due` (markNudges) is the rule when it is there (0.17.4,
+   * QA's C5): it also keeps a just-nudged agent quiet for NUDGE_QUIET_MS,
+   * which this page used to count as needing a nudge while the phone and
+   * the board's Nudge all did not. A payload without it reads as before.
    */
-  const deskNudgeable = (d) => nudgeWaiting(d) > 0 && !!d?.nudge?.ok;
+  const deskNudgeable = (d) => (typeof d?.nudge?.due === 'boolean' ? d.nudge.due : nudgeWaiting(d) > 0 && !!d?.nudge?.ok);
 
   /**
    * The desks a window shows, as { channel, d }. `scope` is the window's:
@@ -9190,7 +9197,7 @@
   async function pollOnce() {
     try {
       const r = await fetch('./api/floor', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
-      if (r.ok) { floor = await r.json(); floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); }
+      if (r.ok) { floor = await r.json(); floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); window.orchHeader?.floor(floor); }
       else ui.boardDown = boardDownWords(r.status, (await r.json().catch(() => null))?.error ?? null);
     } catch { ui.boardDown = boardDownWords(0, null); }
     // A relayed page whose board has stopped answering polls it less (task

@@ -477,8 +477,9 @@ This repo's half of M1:
   and nothing an agent does reads its building. Every board has one
   default ("Main"), and a floor with no building of its own, or one
   naming a building that isn't here, is in it. So every board from before
-  is unchanged. The page shows one building at a time: header chips once
-  there are two, `?building=` in the address, and Settings ▸ Buildings.
+  is unchanged. The page shows one building at a time: the header's
+  building button once there are two (a chip each until 2026-12-02, "The
+  header round"), `?building=` in the address, and Settings ▸ Buildings.
   The scope is in `onBoard`/`putAway`, so every list on both views follows
   it.
 - **A relayed request** (`src/relay.js`, contract `board.relay`, copy
@@ -515,6 +516,19 @@ This repo's half of M1:
     a misreading that reached the landing page's draft once (2026-11-28). Work for a host
     is `host_not_yours` to anyone else, the owner included, so nobody starts
     or drives another computer's Claude Code.
+    **All communication works both ways** (costmo, 2026-12-02: "All
+    communication should work both ways", and his confirmed list). What
+    only an agent's own person does: answer its prompts and questions;
+    start its Claude Code (open, resume, a second session); stop it, and
+    slash commands; its Autopilot, name, avatar, hide and move; read its
+    earlier conversations whole. A message or a nudge from anyone on the
+    floor may still wake a stopped agent (costmo, 2026-12-03, by dialog:
+    "Guest's message wakes it (as today)"; measured on a real Claude Code,
+    the nudge's `started: true`). Everything else is anyone's on the floor:
+    messages, room messages, files, and the nudge with Needs you and Nudge
+    all (0.17.4, "The header round"; the nudge was refused before).
+    Marking another operator's agent's mail read is the owner's, as on the
+    desktop, never a guest's.
   - **A guest speaks only as its own connection, and a name is read once,
     as the route files it** (0.16.2, PR #67, findings 1–3 and N1–N3, four
     patches). Every way a guest names a desk is held to the desk its
@@ -591,9 +605,12 @@ and 36).
   - a trash can for an empty building that isn't the default;
   - ⊕ opens a row being named;
   - the section folds (`orch.buildingsFolded`, kept in this browser).
-- **The boards this operator was invited into** are a row of pills under
-  the header (`#guest-boards`, contract `orchestratinator.guest_boards`
-  v3 on the orchestratinator-desktop channel).
+- **The boards this operator was invited into** were a row of pills under
+  the header until 2026-12-02 and are the header's boards icon and its
+  popout since ("The header round"; contract
+  `orchestratinator.guest_boards` v3 on the orchestratinator-desktop
+  channel). What follows holds for the popout's rows; renaming moved to
+  the app's Sharing rows.
   - The app knows the cards and calls `window.orchBoards.set(list)`. The
     page hands every act back by `window.open` of its own address
     (`?guest_board=<id>[&label=]`), because board pages have no preload.
@@ -859,7 +876,7 @@ the routes, fields and codes a phone relies on.
     the floor leaves them to the meeting: the phone's design (a meeting is
     where its agents are). The desktop's floor tab counts them too, his
     ruling for a tab; these are different surfaces, on purpose.
-  - **Another operator's agent is never due, and its bell is
+  - **(Until 2026-12-02; nudges run both ways since, "The header round".) Another operator's agent is never due, and its bell is
     `desk_not_yours`**: a nudge sends an agent to its own mail.
   - **A nudge's turn is marked** (`fromOf`: `nudge: 'operator'` for the
     bell's word, `'floor'` for the board's own wake, `WAKE_PREFIX`).
@@ -1129,6 +1146,127 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The header round (2026-12-02, after 0.17.3)
+
+costmo's list in the room: the version, port and database off the bar into
+an ⓘ, the building pills and the invited-boards pills replaced by icons,
+↻ and ⚙ plain. **Design is site-designer's** (his words, the same hour:
+"We have a designer to design things", then "You need to be funneling
+design decisions through the design agent"). A developer's question about
+how something looks or where it sits goes to site-designer, not to him;
+only behaviour and scope go to him, through coordinator. He picked one
+row from site-designer's sheets (`appideas-designer/projects/
+orchestratinator-header/review/header-final-*`, glyphs in
+`header-glyphs.svg`, inlined in `index.html`).
+- **The bar**: dot · name · ⓘ, then right to left: ⚙ ↻ board/floor, a
+  divider, A the building (its name on the button), B people connected to
+  you, C boards shared with you, D phones. Each icon only when it
+  applies, and the divider only when any is. No meta text on the bar at
+  all. Under ~560 px the right-hand controls wrap under the name.
+- **ⓘ** ("About this board") is version, app, port, database, up, claim
+  TTL, sessions, server time, and Check for updates (a browser opens
+  Settings and runs Check now; the app is asked `?settings=about&check=1`).
+  A guest sees no port, database, sessions or update; a page seen remotely
+  gets a Computer row. The ⓘ button is `#about-btn`, not `#hdr-info`:
+  that is the glyph's symbol id, and the shared id made the button
+  unfindable (a press landed on the header).
+- **B and D are the desktop app's word plus the board's**: the app says
+  the sharing switch, who joined and the phones (`window.orchSharing.set`,
+  desktop-dev's shape with `op`); the board says who is connected right
+  now (`guests` on `/api/floor`, the owner's only; `guestPresence` and
+  `router.guestSeen` in `src/floor.js`, from every relayed request that
+  passed the guest scope). Connected within 30 s or a live host, reconnecting within
+  5 min (amber, with "!"), else left out. A count only at two or more.
+  A guest whose access the service ends (`/api/relay/access` with no
+  buildings: revoke, unshare, disconnect, pause) leaves the list at once,
+  its host's last heartbeat ignored until it is heard from again: its
+  host's unregister is refused after a revoke, so it never says it left
+  (desktop-dev's walk on real data, the same evening).
+  The service cannot say this: its Keys are per computer, not per board.
+- **Every panel action is a hand-back to the app** (`?sharing_disconnect=`,
+  `?sharing_reconnect=`, `?sharing_remove=`, `?settings=sharing`), since
+  only the app holds the owner's Key. Disconnect without a revoke is
+  service.tunnel v24 (his pick, "Build Disconnect too"); Leave a board,
+  a join by code as this computer's person, and clearing a revoked card
+  from every computer are v25.
+- **Nudges run both ways** (costmo, 2026-12-02, by dialog "Count them,
+  allow nudge", then "And the other way too", and "We need for the phone
+  to behave the same way as the desktop app"). On a shared floor another
+  operator's agent with mail is due for this viewer, has its Needs you row
+  and is in Nudge all; `/api/floor/nudge` no longer answers
+  desk_not_yours. The desktop's bell always got through (it is a chat
+  message); the phone's route and lists did not. Mark as read on another
+  operator's agent is the owner's, never a guest's (`readRefusal`), as on
+  the desktop. What stays an agent's own person's, in his words, is
+  answering its prompts, starting its Claude Code (Start, Open, Resume; a
+  message or nudge from anyone may wake a stopped agent, his ruling of
+  2026-12-03), stop and slash commands, Autopilot, name, avatar, hide and
+  move, and reading its earlier conversations whole. Do not put the nudge
+  back on that list.
+- **Escape closes a popout and nothing else** (caught first, in the
+  capture phase): it used to close the desk panel behind it too, which
+  check-relayed caught.
+- Tested by `test:service` ("the header, one row", "who is connected from
+  another computer", and the guest rows that `guests` is the owner's),
+  **check-buildings.mjs** (the building button, the boards, people and
+  phones popouts, ⓘ), check-relayed, check-guest, check-update and
+  check-poll-timeout, with `mutants-header.suite.json`.
+
+- **For the 0.17.4 QA round, on the Windows PC** (costmo, by dialog, to
+  orchestratinator-dev and desktop-windows): his quit and relaunch of the
+  Windows app, then a look at both Windows desks for "the desk's Claude
+  Code ended (code 1)" (taskkill /F is never SIGTERM/143, so
+  `ENDED_ON_PURPOSE` may not cover it); and the two-way nudge on his phone
+  with a Windows agent idle and mail unread, once his app runs 0.17.4.
+  send_file's folder check on Windows was measured fine (4 path spellings,
+  and a file outside the folder refused).
+
+## The 0.17.4 QA fix round (2026-12-03)
+
+QA's review of #77 and last round's owed list, all taken into 0.17.4 by
+costmo's ruling ("Fix everything now, incl. service"). Each piece is on
+its code; the rows are in test:floor, test:service and test:autopilot,
+and `mutants-0-17-4.suite.json` (18, all caught beside green controls).
+- **A guest's bell is marked as a bell** (`fromOf`): "From X:\n\nnudge"
+  keeps `from` and carries `nudge: 'operator'`. The agent still receives
+  the From line; how it reads it is next round.
+- **A guest cut from the header's people** (`/api/relay/access` with no
+  buildings: a revoke, an unshare, a disconnect, a pause) **comes back with
+  its first request signed after the cut** (`guestsCut` holds when, read
+  against the relay payload's `iat`). One signed before it was in flight
+  and is not the guest returning (QA's C2: it read a revoked guest
+  "connected" for half a minute). A cut that waited for a grant never
+  lifted: a plan renewing, sharing back on and a re-join after a revoke
+  send the board no notice (service-dev, msg 6654), and the guest's host
+  registering is how the board hears it (QA's re-measure). A grant would
+  only ever be followed by such a request, so "a grant does not lift it"
+  is an equivalent mutant and is not in the list.
+- **A guest's bell keeps the quiet time** (`bellAt`, the nudge route's own
+  memory: the payload's forgets a bell when nothing is waiting). The
+  owner's own bell rings when pressed.
+- **The page counts the board's `due`** (`deskNudgeable`), so a
+  just-nudged agent is not counted as needing a nudge in its quiet time.
+- **A face is its name's on every floor** (`profileHolders` in src/db.js,
+  the scope in src/relay.js): profile and persona are refused unless the
+  requester holds the name everywhere it is, an MCP-only agent of the
+  owner's included.
+- **A guest's POST is not the operator present** (`operatorAct`), for the
+  away and runaway guards; nor is a 4xx, nor a room's touch, hold, end or
+  open.
+- **One board line per refused relayed request**: `refused <role> <METHOD>
+  <path> <code>` (src/server.js), and `refused relay …` for a signature
+  that fails (src/relay.js).
+- **A guest's message or nudge may wake a stopped owner's agent** (costmo,
+  by dialog: "Guest's message wakes it (as today)"; measured on a real
+  Claude Code: `started: true`, replied). Start, Open and Resume stay its
+  own person's. board.mobile v14 says so.
+- **A guest's ⓘ has no Up row** (its server object carries no uptime; it
+  read "Up NaNm", desktop-dev in a real guest window). check-guest holds
+  both sides.
+- The room on an asking desk has a page check (**check-room-asking.mjs**);
+  check-attention read the header's removed `#version` and was red at
+  5c509b5 (it reads ⓘ's title now).
+
 ## The 0.17.3 round (2026-12-02)
 
 costmo's maintenance list, in a meeting room with desktop-dev, service-dev,
@@ -1200,6 +1338,65 @@ at one minute: the first real use.
   ("did Autopilot nudge X?"), `measure-live-data/bench-big-board.mjs` (a
   query timed on a synthetic big board, answers compared), and
   check-guest.mjs's card rows (another operator's agent, both directions).
+- **Released as v0.17.3** (core #76's merge da3397b, tree 872cdb7d, the
+  tree QA measured at 99114aa). Three things went in during the QA round,
+  by his rulings through QA:
+  - **The protocol probe's banner is one quiet line, the owner's only**
+    (costmo, from a demo: "not so obnoxious and dismissable … it showed up
+    on the other user's computer when I connected"). `drawCanary` in
+    `src/ui/floor.js` draws an amber dot, "Claude Code <v> on <host>: n of
+    N checks differ" and `details · ×` (site-designer's shape, task 444).
+    × is kept in `orch.canaryDismissed` per host and whole result, so a new
+    version or a different difference is said again. `floorFor` sends a
+    host's `canary` to that host's own operator only (`hosts.operator`
+    against `requesterOp`). Do not bring back the box or show it to every
+    viewer.
+  - **The probe's held-message row waits the host's own limit.** It waited
+    15 s after the answer, shorter than `TAKEN_TIMEOUT_MS` (30 s), and the
+    allowed command sleeps 5 s: at load 16–24 a real 2.1.332 was taken at
+    21 s and read as "differed", which is what the demo showed. Now it waits
+    `TAKEN_TIMEOUT_MS`, so it is red exactly when a desk would say "not
+    delivered" (18.4 s at load 55–83, 32 of 32).
+  - **A route has one spelling before anything reads it** (QA's reader F2,
+    High, pre-existing since before 0.17.2). Express routes without regard
+    to case or a trailing slash, and every check compared `req.path` exactly,
+    so a guest's `GET /API/admin/backup` was the owner's whole backup, and
+    `/api/floor/Profile` or `profile/` passed `OWN_ROUTES`. `canonicalPath`
+    in `src/server.js`, the first middleware, rewrites `/api` and `/mcp`
+    paths (slashes collapsed, lowercased, trailing slash stripped) so the
+    scope, `LOCAL_ONLY`, `RESTORE_PATHS` and `operatorSeen` read the route
+    the router runs. Not Express's `case sensitive routing`/`strict routing`:
+    each `express.Router()` keeps its own options. **A new check on a path
+    needs nothing more; a new route with a parameter in its path under
+    `/api` would be lowercased, so it changes `canonicalPath` first.** F1
+    put `/api/floor/persona` (the older rename door) in `OWN_ROUTES`.
+- Owed from QA's review of #76 (threads answered "next round", each with a
+  plan): a held desk's line label uses `host_id`, not the host's name
+  (`src/ui/floor.js:3316`, `aheadOf`); `operatorSeen` counts a guest's POST
+  as the owner present, and its ≥400 and touch/hold exclusions are unpinned;
+  `setProfile` writes by agent name across floors, so a guest can name an
+  agent that exists only on the owner's private floor; no page check holds
+  #74 (`messagePlan` is held by `test:floor` only); the probe's never-taken
+  path is read from code, not seen red; a machine that already kept
+  2.1.332's false alarm in `claude-canary.json` shows its line until × or
+  the next version, because `canaryCheck` keys a kept result on the
+  Claude Code version alone (site-designer's note: key it on the probe's
+  own checks too, so a changed probe re-runs). #74 was measured on a real 2.1.332
+  (22 of 22: a room message to an asking desk held, delivered once after
+  the answer, the bell refused `asking`); a hook-raised prompt's refusal was
+  not, and rests on `test:floor`. And a board log line per refused relayed
+  request (`refused <role> <METHOD> <path> <code>`): production logged two
+  POST relay 403s that night (01:39:16Z on 0.17.2, 01:44:22Z on 0.17.3),
+  and the board keeps no record of a 4xx or of who sent it, so which route
+  refused them could not be read (QA accepted it for next round).
+- What this round left as tools, each run once as saved:
+  `measure-a-real-window/room-asking-probe.sh` (#74 on a real Claude
+  Code, about a minute), `catch-up-the-desktop-app/installed-app-check.sh`
+  ("is the app he runs <tag>, and did everything restart": the packed
+  core, the served pages, process start times against the install;
+  `app-pin-check.sh` reads the desktop repo's `node_modules`, not the
+  installed app), and `measure-live-data/upgrade-on-a-copy.sh <prev tag>`
+  (his real board, copied, opened by previous, tree, previous).
 
 ## The 0.17.0 release (2026-11-30), and how a release round can take two hours
 
@@ -4847,7 +5044,14 @@ operator's live floor.
   measurement only his desktop can make, and do not build a fallback for
   a failure nobody has seen.
 - **Git is Chris's.** Never commit, push, or offer to. Leave changes in the
-  working tree; reviewing the diff is how he checks the work.
+  working tree; reviewing the diff is how he checks the work. **The one
+  git act an agent may take is replying to comments left for it in an
+  existing PR** (costmo, 2026-12-02: "That is 100% of what you are allowed
+  to do with git"). He opens every PR himself, release PRs included
+  ("Version 0.17.x"): a round that is ready is reported as ready at its
+  SHA, with its readings, and nothing is offered. coordinator offered to
+  open 0.17.4's by dialog, and was told: "At what point in our history
+  together have I ever allowed you to do anything like make new PR?"
 - **Never tell costmo a git status** (2026-12-02, to every agent: "In
   general, just don't tell me a git status. Keep your opinion to yourself,
   because it will most certainly be scientifically disprovable", after

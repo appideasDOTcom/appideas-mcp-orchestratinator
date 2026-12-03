@@ -2716,6 +2716,32 @@ export function makeStore(db) {
      * so a revoked guest's name reads free again (QA, PR #66 L2).
      */
     agentOnFloor: (channel, agent) => { const a = q.agentRow.get(channel, agent); return !!a && !a.retired_at; },
+    /**
+     * Whose an agent's name is, on every floor it is on. A face is chosen
+     * by name for every floor and every session (agent_profile, setProfile,
+     * familyOf), so who may change it is whoever holds the name everywhere
+     * (0.17.4, QA's carry-over: a guest named the owner's agent from a
+     * shared floor where that agent had no desk, and its face changed on
+     * the owner's private floor). Each entry is a desk's operator by
+     * deskOperator's rule, or, for an agents row nobody has an operator row
+     * for (an agent the owner runs from a .mcp.json of his own), the owner.
+     */
+    profileHolders: (agent) => {
+      const out = [];
+      for (const a of familyOf(agent)) {
+        const chans = new Set([
+          ...db.prepare('SELECT channel FROM hosted_desks WHERE agent = ?').all(a).map((r) => r.channel),
+          ...db.prepare('SELECT channel FROM desk_operators WHERE agent = ?').all(a).map((r) => r.channel),
+          ...db.prepare('SELECT channel FROM agents WHERE agent = ? AND retired_at IS NULL').all(a).map((r) => r.channel),
+        ]);
+        for (const channel of chans) {
+          const r = db.prepare('SELECT h.operator, h.operator_name FROM hosted_desks d JOIN hosts h ON h.host_id = d.host_id WHERE d.channel = ? AND d.agent = ?').get(channel, a);
+          const k = r ? null : db.prepare('SELECT operator, name FROM desk_operators WHERE channel = ? AND agent = ?').get(channel, a);
+          out.push({ channel, agent: a, op: r ? (r.operator ?? null) : (k?.operator ?? null), name: r ? (r.operator_name ?? null) : (k?.name ?? null) });
+        }
+      }
+      return out;
+    },
     /** Where a guest's desk starts reading (0 for any other desk). */
     operatorStartOf: (channel, agent) => db.prepare('SELECT start_cursor FROM desk_operators WHERE channel = ? AND agent = ?').get(channel, agent)?.start_cursor ?? 0,
     clearDeskOperator: (channel, agent) => db.prepare('DELETE FROM desk_operators WHERE channel = ? AND agent = ?').run(channel, agent).changes,

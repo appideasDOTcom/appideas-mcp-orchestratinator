@@ -70,15 +70,20 @@ await until(g, `!!document.querySelector('svg.room[data-channel="beta"]')`, 'bet
 ok(await g.evalJs(`!document.querySelector('svg.room[data-channel="alpha"]')`), 'alpha, outside the card, is not drawn');
 const floors = await g.evalJs(`fetch('./api/floor').then((r) => r.json()).then((j) => JSON.stringify(j.channels.map((c) => c.channel)))`);
 ok(floors === '["beta"]', 'and its payload holds beta alone', floors);
-const where = await g.evalJs(`document.getElementById('building-pick').textContent.replace(/\\s+/g, ' ').trim()`);
-ok(where === `Shared at ${machine}`, 'the header reads "Shared at <the board\'s computer>"', where);
+ok(await g.evalJs(`!document.querySelector('#hdr-group [data-hpop]')`), 'one building, nothing shared that is its, no phones: no icons on its bar');
+await g.press('#about-btn');
+await until(g, `!!document.querySelector('#hdr-pop .hp-kv')`, 'ⓘ opens');
+const about = await g.evalJs(`JSON.stringify([...document.querySelectorAll('#hdr-pop .hp-kv dt')].map((d) => d.textContent))`);
+ok(!/NaN/.test(await g.evalJs(`document.getElementById('hdr-pop').textContent`)) && await g.evalJs(`!document.querySelector('#hdr-pop [data-k="up"]')`), 'ⓘ has no Up row for a guest (its board says no uptime) and no "NaN" anywhere (0.17.4: it read "Up NaNm")', about);
+ok(await g.evalJs(`document.querySelector('#hdr-pop [data-k="computer"]')?.textContent`) === machine && !/Port|Database|Sessions/.test(about) && await g.evalJs(`!document.querySelector('#hdr-pop [data-hp="check"]')`), 'ⓘ names the board\'s computer, and nothing of its machine: no port, database, sessions or update', about);
+await g.key('Escape');
 await g.click('#open-settings');
 await until(g, `document.getElementById('settings-dlg').open`, 'Settings opens');
 const secs = await g.evalJs(`JSON.stringify([...document.querySelectorAll('#set-body > .set-tool, #set-body > #set-updates')].map((s) => s.id || s.querySelector('.set-h')?.textContent.trim()))`);
 ok(!/set-buildings|set-updates|Export|Recover/.test(secs), 'Settings has none of the board\'s own sections', secs);
 await g.key('Escape');
 
-ok(await g.evalJs(`document.getElementById('server-meta').textContent.trim()`) === '', 'the guest\'s header says nothing of the board\'s machine, and prints no gaps', await g.evalJs(`document.getElementById('server-meta').textContent`));
+ok(await g.evalJs(`!document.getElementById('server-meta') && !document.getElementById('version')`), 'the guest\'s bar prints nothing of the board\'s machine');
 
 console.log('\nthe guest on the owner\'s desk');
 await openDesk(g, 'beta', 'fay');
@@ -105,6 +110,12 @@ await g.shot(`${shots}/guest-on-owner-desk.png`, null, { scale: 1 });
 console.log('\nthe owner, at the keyboard, reads it as from Gail');
 const shared = await g.evalJs(`fetch('./api/buildings').then((r) => r.json()).then((j) => j.buildings[0].id)`);
 const o = await open({ base: `${direct}/?building=${shared}&floor=beta`, view: 'floor', floor: 'beta' });
+await until(o, `!!document.querySelector('svg.room[data-channel="beta"]')`, 'the owner\'s floor is drawn');
+await o.press('#about-btn');
+await until(o, `!!document.querySelector('#hdr-pop .hp-kv')`, 'the owner\'s ⓘ opens');
+const up = await o.evalJs(`document.querySelector('#hdr-pop [data-k="up"]')?.textContent ?? null`);
+ok(typeof up === 'string' && /^\d+(d|h|m)/.test(up) && !/NaN/.test(up), 'the owner\'s ⓘ keeps its Up row, a real duration', String(up));
+await o.key('Escape');
 await openDesk(o, 'beta', 'fay');
 await until(o, `[...document.querySelectorAll('#floor-panel .t-user')].some((n) => /hello from the guest/.test(n.textContent))`, 'the owner\'s panel has the message');
 const turn = await o.evalJs(`JSON.stringify([...document.querySelectorAll('#floor-panel .t-user[data-id]')].filter((n) => /hello from the guest/.test(n.textContent)).map((n) => ({ who: n.querySelector('.t-who').firstChild.textContent.trim(), body: n.querySelector('.t-body').textContent })).pop())`).then(JSON.parse);

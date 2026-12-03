@@ -41,7 +41,9 @@ const startBoard = async () => {
   for (let i = 0; i < 40; i++) { try { if ((await fetch('http://127.0.0.1:8951/health')).ok) return; } catch { /* not yet */ } await sleep(250); }
   throw new Error('the board on 8951 did not come up');
 };
-const SAMPLE = `JSON.stringify({ dot: document.getElementById('live-dot')?.className, title: document.getElementById('live-dot')?.title || '', now: ((document.getElementById('server-meta')?.textContent || '').match(/(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d)Z$/) || [])[1] || '' })`;
+const SAMPLE = `JSON.stringify({ dot: document.getElementById('live-dot')?.className, title: document.getElementById('live-dot')?.title || '', now: String(ui.state?.server?.now ?? '').replace('T', ' ').slice(0, 19) })`;
+// The server's time is ⓘ's since 2026-12-02 (costmo: the bar is de-cluttered),
+// drawn from the state the poll keeps; this reads that state.
 
 async function run(view) {
   const logFile = join(out, `proxy-${view}.log`);

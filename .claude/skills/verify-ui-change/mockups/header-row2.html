@@ -1,0 +1,224 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../../src/ui/styles.css">
+<!-- Mock-up for costmo's header round (2026-12-02): row 1 without version/port/db
+     (an ⓘ instead), plain ↻ ⚙, and a second row of icon buttons, right to left:
+     A buildings, B shared-inbound, C boards shared with me, D phones. Icons are
+     Lucide (ISC). Rendered headless; not the page. -->
+<style>
+body { margin:0; font-family: var(--sans); background:#888; }
+section { background: var(--bg); color: var(--text); padding: 14px 18px 22px; }
+section.dark { --bg:#0f1215;--surface:#171b20;--surface-2:#1e242b;--border:#2a3138;--text:#e6e9ed;--muted:#8b95a1;--accent:#7aa2ff;--busy:#e8b339;--caution-ink:#e8b339;--idle:#6cc48a;--block:#f08a80;--off:#7b848f; color-scheme: dark; }
+section.light { --bg:#f6f7f9;--surface:#ffffff;--surface-2:#f0f2f5;--border:#dfe3e8;--text:#14181d;--muted:#6b7480;--accent:#3b6ef2;--busy:#b7791f;--caution-ink:#8a6100;--idle:#3d7d4e;--block:#c4453d;--off:#8a929c; color-scheme: light; }
+h2.cap { margin: 18px 0 8px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+h2.cap:first-child { margin-top: 0; }
+.note { font-size: 12px; color: var(--muted); margin: 4px 0 0; max-width: 1100px; }
+.frame { border: 1px solid var(--border); border-radius: 8px; overflow: visible; background: var(--bg); }
+.topbar { position: static; border-radius: 8px 8px 0 0; }
+.topbar.old { border-radius: 8px; }
+/* row 2 */
+.row2 { display:flex; justify-content:flex-end; align-items:center; gap: 6px; padding: 4px 14px; background: var(--surface); border-bottom: 1px solid var(--border); min-height: 34px; position: relative; }
+/* a plain icon button: no box, a 28px hit area, the glyph 18px */
+.ib { position: relative; display:inline-flex; align-items:center; justify-content:center; width: 30px; height: 30px; padding:0; border:0; background:none; border-radius: 6px; color: var(--muted); cursor:pointer; --ic: var(--muted); }
+.ib svg { width: 18px; height: 18px; fill:none; stroke: var(--ic); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ib:hover, .ib.hov { background: color-mix(in srgb, var(--text) 7%, transparent); --ic: var(--text); }
+.ib.open { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.ib.green { --ic: var(--idle); }
+.ib.amber { --ic: var(--caution-ink); }
+.ib.grey  { --ic: var(--off); }
+.ib.accent { --ic: var(--accent); }
+.ib .badge { position:absolute; top: 1px; right: 0px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; font: 600 9.5px/14px var(--sans); color: var(--surface); background: var(--ic); box-shadow: 0 0 0 2px var(--surface); text-align:center; }
+.ib .mark { position:absolute; bottom: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--ic); box-shadow: 0 0 0 2px var(--surface); }
+.ib.wide { width:auto; padding: 0 8px 0 6px; gap: 6px; font-size: 12px; color: var(--ic); }
+.ib.wide span.lbl { color: var(--text); }
+.ibinfo { width: 22px; height: 22px; }
+.ibinfo svg { width: 16px; height: 16px; }
+.sep { width:1px; height: 18px; background: var(--border); margin: 0 4px; }
+/* popout */
+.pop { position:absolute; z-index: 5; width: 320px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18), 0 2px 6px rgba(0,0,0,.08); padding: 10px 0 8px; font-size: 13px; }
+.pop h3 { margin: 0 14px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; }
+.pop .rowx { display:flex; align-items:center; gap: 10px; padding: 7px 14px; }
+.pop .rowx + .rowx { border-top: 1px solid var(--border); }
+.pop .rowx.pick { cursor:pointer; }
+.pop .rowx.pick:hover, .pop .rowx.pick.hov { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.pop .rowx.on { color: var(--accent); font-weight: 600; }
+.pop .grow { flex:1; min-width:0; }
+.pop .sub { display:block; font-size: 11.5px; color: var(--muted); font-weight: 400; }
+.pop .chk { width: 16px; color: var(--accent); }
+.pop .st { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.pop .st.g { background: var(--idle); } .pop .st.a { background: var(--caution-ink); } .pop .st.o { background: transparent; border: 1.5px solid var(--off); }
+.pop .foot { margin-top: 6px; padding: 8px 14px 2px; border-top: 1px solid var(--border); font-size: 12px; display:flex; justify-content: space-between; }
+.pop a { color: var(--accent); text-decoration: none; cursor:pointer; }
+.pop .kv { display:grid; grid-template-columns: 96px 1fr; gap: 4px 10px; padding: 2px 14px 6px; font-size: 12.5px; }
+.pop .kv dt { color: var(--muted); } .pop .kv dd { margin:0; font-family: var(--mono); font-size: 12px; word-break: break-all; }
+.mini2 { font-size: 11.5px; padding: 2px 8px; border-radius: 5px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); }
+.mini2.dng { color: var(--block); border-color: color-mix(in srgb, var(--block) 45%, transparent); }
+.stage { position: relative; height: 270px; }
+.grid { display:grid; grid-template-columns: repeat(4, max-content); gap: 6px 26px; align-items:center; font-size: 12px; }
+.grid .h { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+.grid .cellr { display:flex; gap: 10px; align-items:center; background: var(--surface); padding: 4px 8px; border-radius: 6px; border:1px solid var(--border); }
+.cmp { display:flex; gap: 22px; }
+</style></head><body>
+<svg width="0" height="0" style="position:absolute">
+ <defs>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-building" viewBox="0 0 24 24"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-login" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51l6.83 3.98"/><path d="M15.41 6.51l-6.82 3.98"/></symbol>
+  <symbol id="i-door" viewBox="0 0 24 24"><path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h3"/><path d="M13 20h9"/><path d="M10 12v.01"/><path d="M13 4.562v16.157a1 1 0 0 1-1.242.97L5 20V5.562a2 2 0 0 1 1.515-1.94l4-1A2 2 0 0 1 13 4.561Z"/></symbol>
+  <symbol id="i-cloudin" viewBox="0 0 24 24"><path d="M4.393 15.269A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.436 8.284"/><path d="M12 13v8"/><path d="m8 17 4 4 4-4"/></symbol>
+  <symbol id="i-cloudout" viewBox="0 0 24 24"><path d="M4.393 15.269A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.436 8.284"/><path d="M12 21v-8"/><path d="m8 17 4-4 4 4"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></symbol>
+ </defs>
+</svg>
+
+<template id="body">
+<h2 class="cap">Today</h2>
+<div class="frame">
+ <header class="topbar old">
+  <div class="brand"><span class="dot"></span><h1>orchestratinator</h1><span class="muted mono">v0.17.3 · 872cdb7</span></div>
+  <div class="topbar-meta muted mono">up 3h 12m · port 6724 · db /Users/costmo/Library/Application Support/Orchestratinator/board/orchestratinator.db · claim ttl 15m · 2026-12-03 02:01:44Z</div>
+  <div class="topbar-actions">
+   <div class="chips"><button class="chip">board</button><button class="chip on">floor</button></div>
+   <div class="chips"><button class="chip on">Main</button><button class="chip">E3 Webcasting</button><button class="chip">Home lab</button></div>
+   <button class="btn">↻</button><button class="btn">⚙</button>
+  </div>
+ </header>
+</div>
+
+<h2 class="cap">Proposed — everything on (2 buildings, sharing on with 2 guests in, 3 boards shared with me, phones paired); the ⓘ popout open</h2>
+<div class="stage" style="height:345px">
+<div class="frame">
+ <header class="topbar">
+  <div class="brand"><span class="dot"></span><h1>orchestratinator</h1>
+   <button class="ib ibinfo open" title="About this board"><svg><use href="#i-info"/></svg></button></div>
+  <div class="topbar-meta muted mono">up 3h 12m · claim ttl 15m · 2026-12-03 02:01:44Z</div>
+  <div class="topbar-actions" style="gap:4px">
+   <div class="chips" style="margin-right:8px"><button class="chip">board</button><button class="chip on">floor</button></div>
+   <button class="ib" title="Refresh now"><svg><use href="#i-refresh"/></svg></button>
+   <button class="ib" title="Settings"><svg><use href="#i-gear"/></svg></button>
+  </div>
+ </header>
+ <div class="row2">
+  <button class="ib green" title="Phones and tablets · 1 active"><svg><use href="#i-phone"/></svg></button>
+  <button class="ib amber" title="Boards shared with you · 2 of 3 open"><svg><use href="#i-login"/></svg></button>
+  <button class="ib green" title="Shared with you: 2 people connected"><svg><use href="#i-users"/></svg><span class="badge">2</span></button>
+  <span class="sep"></span>
+  <button class="ib" title="Building: Main"><svg><use href="#i-building"/></svg></button>
+ </div>
+</div>
+<div class="pop" style="left:150px; top:46px; width:360px">
+ <h3>About this board</h3>
+ <dl class="kv">
+  <dt>Version</dt><dd>0.17.3 (872cdb7)</dd>
+  <dt>App</dt><dd>Orchestratinator Desktop 0.17.3</dd>
+  <dt>Port</dt><dd>6724</dd>
+  <dt>Database</dt><dd>~/Library/Application Support/Orchestratinator/board/orchestratinator.db</dd>
+  <dt>Up</dt><dd>3h 12m</dd>
+ </dl>
+ <div class="foot"><span class="muted">You have the latest</span><a>Check for updates</a></div>
+</div>
+</div>
+<p class="note">Row 1 keeps the dot, the name, uptime, claim TTL and the clock. Row 2, right to left: A buildings, then a divider, then B people in, C boards I'm in, D phones. An icon that doesn't apply isn't drawn, and the rest move right. In the Docker browser, "Check for updates" opens Settings and runs Check now. In the app it opens the app's Updates.</p>
+
+<h2 class="cap">Row 2's popouts (one open at a time, drawn under its button)</h2>
+<div class="stage" style="height:300px">
+ <div class="frame"><div class="row2" style="border-radius:8px">
+  <button class="ib green"><svg><use href="#i-phone"/></svg></button>
+  <button class="ib amber"><svg><use href="#i-login"/></svg></button>
+  <button class="ib green open"><svg><use href="#i-users"/></svg><span class="badge">2</span></button>
+  <span class="sep"></span>
+  <button class="ib open"><svg><use href="#i-building"/></svg></button>
+ </div></div>
+ <!-- A -->
+ <div class="pop" style="right:0; top:42px; width:230px">
+  <h3>Building</h3>
+  <div class="rowx pick on"><span class="chk">✓</span><span class="grow">Main<span class="sub">6 floors</span></span></div>
+  <div class="rowx pick hov"><span class="chk"></span><span class="grow">E3 Webcasting<span class="sub">3 floors · shared</span></span></div>
+  <div class="rowx pick"><span class="chk"></span><span class="grow">Home lab<span class="sub">1 floor</span></span></div>
+  <div class="foot"><span></span><a>Manage in Settings</a></div>
+ </div>
+ <!-- B -->
+ <div class="pop" style="right:250px; top:42px; width:440px">
+  <h3>Connected to your board</h3>
+  <div class="rowx"><span class="st g"></span><span class="grow">Dana Ruiz<span class="sub">E3 Webcasting · 2 agents · since 14:02</span></span><button class="mini2">Disconnect</button><button class="mini2 dng">Revoke</button></div>
+  <div class="rowx"><span class="st a"></span><span class="grow">Lee Park<span class="sub">E3 Webcasting · reconnecting · 3 drops in 10 min</span></span><button class="mini2">Disconnect</button><button class="mini2 dng">Revoke</button></div>
+  <div class="foot"><a>Pause sharing</a><a>Invite and manage in Settings</a></div>
+ </div>
+</div>
+<div class="stage" style="height:240px">
+ <div class="frame"><div class="row2" style="border-radius:8px">
+  <button class="ib green open"><svg><use href="#i-phone"/></svg></button>
+  <button class="ib amber open"><svg><use href="#i-login"/></svg></button>
+  <button class="ib green"><svg><use href="#i-users"/></svg><span class="badge">2</span></button>
+  <span class="sep"></span>
+  <button class="ib"><svg><use href="#i-building"/></svg></button>
+ </div></div>
+ <!-- C -->
+ <div class="pop" style="right:40px; top:42px; width:330px">
+  <h3>Boards shared with you</h3>
+  <div class="rowx pick hov"><span class="st g"></span><span class="grow">Dana's board<span class="sub">available · E3 Webcasting</span></span><a>Open</a></div>
+  <div class="rowx pick"><span class="st g"></span><span class="grow">E3 control room<span class="sub">open in a window</span></span><a>Show</a></div>
+  <div class="rowx pick"><span class="st o"></span><span class="grow">Lee's lab<span class="sub">offline since 11:40</span></span><span class="muted" style="font-size:12px">–</span></div>
+  <div class="foot"><span></span><a>Manage in Settings</a></div>
+ </div>
+ <!-- D -->
+ <div class="pop" style="right:400px; top:42px; width:300px">
+  <h3>Phones and tablets</h3>
+  <div class="rowx"><span class="st g"></span><span class="grow">iPhone<span class="sub">active now</span></span></div>
+  <div class="rowx"><span class="st o"></span><span class="grow">iPad<span class="sub">last seen 2 h ago</span></span></div>
+  <div class="foot"><span></span><a>Pair and manage in Settings</a></div>
+ </div>
+</div>
+
+<h2 class="cap">Icon candidates × state (pick one pair for B/C)</h2>
+<div class="grid">
+ <span class="h"></span><span class="h">grey · nobody / none open</span><span class="h">amber · unstable / mixed</span><span class="h">green · connected / available</span>
+ <span>B people in · <b>users</b></span>
+ <span class="cellr"><button class="ib grey"><svg><use href="#i-users"/></svg></button></span>
+ <span class="cellr"><button class="ib amber"><svg><use href="#i-users"/></svg></button><button class="ib amber"><svg><use href="#i-users"/></svg><span class="badge">3</span></button></span>
+ <span class="cellr"><button class="ib green"><svg><use href="#i-users"/></svg></button><button class="ib green"><svg><use href="#i-users"/></svg><span class="badge">2</span></button></span>
+ <span>C boards I'm in · <b>log-in</b></span>
+ <span class="cellr"><button class="ib grey"><svg><use href="#i-login"/></svg></button></span>
+ <span class="cellr"><button class="ib amber"><svg><use href="#i-login"/></svg></button></span>
+ <span class="cellr"><button class="ib green"><svg><use href="#i-login"/></svg></button></span>
+ <span>B alt · <b>share</b></span>
+ <span class="cellr"><button class="ib grey"><svg><use href="#i-share"/></svg></button></span>
+ <span class="cellr"><button class="ib amber"><svg><use href="#i-share"/></svg><span class="badge">3</span></button></span>
+ <span class="cellr"><button class="ib green"><svg><use href="#i-share"/></svg><span class="badge">2</span></button></span>
+ <span>C alt · <b>door-open</b></span>
+ <span class="cellr"><button class="ib grey"><svg><use href="#i-door"/></svg></button></span>
+ <span class="cellr"><button class="ib amber"><svg><use href="#i-door"/></svg></button></span>
+ <span class="cellr"><button class="ib green"><svg><use href="#i-door"/></svg></button></span>
+ <span>B alt · <b>cloud in</b></span>
+ <span class="cellr"><button class="ib grey"><svg><use href="#i-cloudin"/></svg></button></span>
+ <span class="cellr"><button class="ib amber"><svg><use href="#i-cloudin"/></svg><span class="badge">3</span></button></span>
+ <span class="cellr"><button class="ib green"><svg><use href="#i-cloudin"/></svg><span class="badge">2</span></button></span>
+ <span>C alt · <b>cloud out</b></span>
+ <span class="cellr"><button class="ib grey"><svg><use href="#i-cloudout"/></svg></button></span>
+ <span class="cellr"><button class="ib amber"><svg><use href="#i-cloudout"/></svg></button></span>
+ <span class="cellr"><button class="ib green"><svg><use href="#i-cloudout"/></svg></button></span>
+ <span>D phones · <b>smartphone</b></span>
+ <span class="cellr"><button class="ib grey"><svg><use href="#i-phone"/></svg></button></span>
+ <span class="cellr"><span class="muted">— (service gives seen / not seen)</span></span>
+ <span class="cellr"><button class="ib green"><svg><use href="#i-phone"/></svg></button><button class="ib green"><svg><use href="#i-phone"/></svg><span class="badge">2</span></button></span>
+ <span>A buildings · <b>building</b></span>
+ <span class="cellr"><button class="ib"><svg><use href="#i-building"/></svg></button><span class="muted">(no state)</span></span>
+ <span class="cellr"><span class="muted">variant with its name:</span></span>
+ <span class="cellr"><button class="ib wide"><svg><use href="#i-building"/></svg><span class="lbl">Main</span></button></span>
+</div>
+
+<h2 class="cap">Row 1's ↻ and ⚙: boxed today, plain proposed</h2>
+<div class="cmp">
+ <span class="cellr" style="display:flex;gap:10px;align-items:center;background:var(--surface);padding:6px 10px;border-radius:6px;border:1px solid var(--border)"><button class="btn">↻</button><button class="btn">⚙</button></span>
+ <span class="cellr" style="display:flex;gap:4px;align-items:center;background:var(--surface);padding:6px 10px;border-radius:6px;border:1px solid var(--border)"><button class="ib"><svg><use href="#i-refresh"/></svg></button><button class="ib hov"><svg><use href="#i-gear"/></svg></button><span class="muted" style="font-size:11px;margin-left:6px">(⚙ hovered)</span></span>
+</div>
+</template>
+
+<section class="light" id="L"></section>
+<section class="dark" id="D"></section>
+<script>
+for (const id of ['L','D']) document.getElementById(id).appendChild(document.getElementById('body').content.cloneNode(true));
+</script>
+</body></html>

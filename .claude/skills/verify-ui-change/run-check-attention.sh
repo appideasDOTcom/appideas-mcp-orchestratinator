@@ -19,7 +19,7 @@ if taken "$PORT" health; then echo "refusing: PORT $PORT is taken"; exit 2; fi
 if taken "$CDP" json/version; then echo "refusing: CDP $CDP is taken (another session's Chrome?)"; exit 2; fi
 cd "$C" || exit 2
 echo "### $C · floor.js $(shasum -a 256 src/ui/floor.js | cut -c1-8) · $(date -u +%FT%TZ)"
-PORT=$PORT DB_PATH="$S/r.db" ORCH_AUTH_TOKEN=k node src/server.js > "$S/server.log" 2>&1 & SRV=$!
+PORT=$PORT DB_PATH="$S/r.db" ORCH_AUTH_TOKEN=k ORCH_NUDGE_QUIET_MS=5000 node src/server.js > "$S/server.log" 2>&1 & SRV=$!
 for _ in $(seq 1 40); do curl -s -m 1 "localhost:$PORT/health" >/dev/null && break; sleep 0.25; done
 echo '{}' > "$S/host.json"
 node .claude/skills/verify-ui-change/seed-select.mjs "http://localhost:$PORT" "$S/r.db" "$S/host.json" > "$S/work.jsonl" 2> "$S/seed.err" & SEED=$!

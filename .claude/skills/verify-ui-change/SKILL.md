@@ -125,7 +125,12 @@ taken port, so the clash shows up as a refusal at a bad time.
 `command grep -rhoe 'PORT:-89[0-9]*' -e 'CDP:-9[0-9]*' .claude/skills/*/*.sh | sort | uniq -c`
 lists them; the release runner hands out 8941+ and 9311+ in its own order
 (run-release-pages.sh). A check that needs a second board takes it at
-PORT+40 (run-check-settings.sh).
+PORT+40 (run-check-settings.sh). **During a QA round, give every check
+its ports by hand**: QA's release pages hold 8941–8958 and CDP 9311–9328
+while they run, and most runners' defaults sit in that range
+(run-check-canary.sh's 8953, for one), so a default run is refused or,
+worse, reads QA's board. QA's round message names its ranges. 0.17.3
+used `PORT=9960 CDP=9361` and `PORT=9930 HOP=9933 CDP=9365`.
 
 ## A throwaway server
 
@@ -1793,6 +1798,31 @@ list (thirteen); the server's rows are `test:update`'s and the stored
 value `test:floor`'s, with `mutants-settings.suite.json` in
 **mutate-in-a-copy**.
 
+### check-buildings.mjs — buildings, and the header's icons and popouts (2026-12-02)
+
+`run-check-buildings.sh .` (its own server, three floors, its own Chrome).
+Since the header round it drives the whole right-hand side of the bar: the
+building button (its name, its popout's rows, a pick), the boards icon (C)
+from `window.orchBoards.set`, people (B) and phones (D) from
+`window.orchSharing.set` plus `guests` (the fixture wraps
+`window.orchHeader.floor` so each poll hands the header its guests), every
+hand-back as a `window.open` it stubs, and ⓘ. Four things it taught:
+- **An id the page's SVG `<symbol>` uses is taken.** The ⓘ button was
+  `#hdr-info`, the glyph's own id: `getElementById` found the symbol, the
+  button measured 0×0, and a press landed on the header. A new control
+  never takes a glyph's id.
+- **Escape on a popout must not reach the floor.** It closed the desk
+  panel behind ⓘ too; check-relayed's "Send goes dim" caught it. The
+  header's handler runs in the capture phase and stops the key.
+- **In a browser, "Manage in Settings" opens Settings; in the app it asks
+  `?settings=sharing`.** A row waiting on `window.open` in a browser waits
+  for ever: read which one the page is (`IN_APP`).
+- **A narrow window**: `p.resize(520, 220)` then `p.shot(…, 'header.topbar')`
+  shows whether ↻ ⚙ stay on the bar (they wrapped off it before
+  `flex-wrap`). Cheap; do it for anything added to the bar.
+The board's half (`guests`, two-way nudges, `readRefusal`) is in
+test:service and test:floor, with `mutants-header.suite.json`.
+
 ## Driving the page
 
 **Use `drive.mjs`, in this directory.** Headless Chrome over CDP, no
@@ -2032,6 +2062,16 @@ hand (copy them from the stylesheet's `prefers-color-scheme: dark` block),
 and reuse the page's own classes (`btn`, `attachbtn`, `p-actions`). It took
 minutes, nothing touched the tree, and he picked in one look. It is never a
 window on his screen: post the PNG's path (and read it yourself first).
+
+**Who makes it: site-designer, not the developer** (costmo, 2026-12-02,
+the header round, on a sheet coordinator rendered: "We have a designer to
+design things. Is this from the designer?", then "You need to be funneling
+design decisions through the design agent"). A developer lists what each
+piece must show and its states; site-designer draws the sheet (hers live in
+`appideas-designer/projects/<name>/review/`) and puts the pick to him.
+`mockups/header-row2.*` here is that superseded first sheet, kept only as
+the list of what the header had to show; the header was built from her
+`orchestratinator-header/review/header-final-*`.
 
 ## After editing a check, `node --check` it
 

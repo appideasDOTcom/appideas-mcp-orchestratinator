@@ -38,6 +38,9 @@
   --block:     #c4453d;
   --block-bg:  #fbeae9;
   --idle:      #4a8f5c;
+  /* Green as words and as a small glyph's fill: --idle is 3.9:1 on white,
+     short of the 10px badge numeral's 4.5 (site-designer, 2026-12-02). */
+  --idle-ink:  #3d7a4e;
   --idle-bg:   #e6f3ea;
   --off:       #8a929c;
   --off-bg:    #eceef1;
@@ -72,6 +75,7 @@
     --block:     #f08a80;
     --block-bg:  #3a2321;
     --idle:      #6cc48a;
+    --idle-ink:  #6cc48a;
     --idle-bg:   #1d2f24;
     --off:       #7b848f;
     --off-bg:    #23282e;
@@ -110,8 +114,11 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: v
 }
 
 .brand { display: flex; align-items: center; gap: 9px; }
-.topbar-meta { flex: 1; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.topbar-actions { display: flex; align-items: center; gap: 10px; }
+.topbar-gap { flex: 1; }
+/* A narrow window wraps the right-hand controls under the name, right-
+   aligned, rather than pushing ↻ and ⚙ off the edge (520px, 2026-12-02). */
+.topbar { flex-wrap: wrap; row-gap: 6px; }
+.topbar-actions { display: flex; align-items: center; gap: 14px; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }
 
 .dot {
   width: 9px; height: 9px; border-radius: 50%;
@@ -2159,7 +2166,11 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
 .canary-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--busy); flex: none; }
 .canary-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); cursor: pointer; }
 .canary-btn:hover, .canary-btn:focus-visible { text-decoration: underline; }
-.canary-x { font-size: 14px; min-width: 24px; min-height: 24px; display: inline-flex; align-items: center; justify-content: center; }
+/* The ×'s 24px hit area is its ::after, so it does not push the glyph: the
+   gap before the × is the line's 6px like every other (site-designer,
+   0.17.4; the min-width padded it to 13.7px). */
+.canary-x { font-size: 14px; position: relative; }
+.canary-x::after { content: ""; position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; transform: translate(-50%, -50%); }
 .canary-more { margin: 2px 0 0 12px; }
 .canary-more ul { color: var(--text); }
 .canary-warn ul { margin: 2px 0 0 18px; padding: 0; }
@@ -2168,8 +2179,6 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
 
 /* Buildings (the service round, 2026-11-24): the header's picker and the
    Settings section. */
-#building-pick:empty { display: none; }
-#building-pick a.chip { text-decoration: none; display: inline-block; }
 /* The Settings section, as costmo drew it on 2026-11-27: a row is the
    default's checkmark, the name, its floor count, and two icons. Rows are
    given room top and bottom: his note was that elements sat too close. */
@@ -2216,31 +2225,88 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
 .board-down-bar { margin: 8px 18px 0; padding: 8px 12px; border: 1px solid var(--busy); border-radius: 6px; color: var(--busy); background: var(--busy-bg); }
 body.board-down #floor-rooms, body.board-down .meet-boxes { opacity: 0.45; }
 
-/* The boards this operator was invited into (costmo, 2026-11-27): outline
-   buttons under the header. The outline says the state, and so does a glyph,
-   since a colour alone is not read by everyone. */
-.guest-boards { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 18px 2px; }
-.guest-boards[hidden] { display: none; }
-.gb { display: inline-flex; }
-.gb-open {
-  display: inline-flex; align-items: center; gap: 7px;
-  padding: 5px 10px 5px 8px; border: 1.5px solid var(--off); border-radius: 999px;
-  background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer;
+
+/* ---------- the header's icons and popouts (costmo, 2026-12-02; site-designer's sheets) ---------- */
+
+/* A plain icon button: no box, an 18px glyph in a 28px hit area. At rest
+   --muted (or its state's colour), hover --text and a heavier stroke. */
+.ib {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  height: 28px; min-width: 28px; padding: 0; border: 0; border-radius: 6px; background: none;
+  color: var(--ib, var(--muted)); cursor: pointer; font: inherit; --ib-sw: 1.8;
 }
-.gb-open:hover { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
-.gb-open:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; }
-.gb-glyph {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 16px; height: 16px; border-radius: 50%; font-size: 10.5px; font-weight: 700; line-height: 1;
-  color: #fff; background: var(--off);
+.ib svg { width: 18px; height: 18px; display: block; flex: none; fill: none; stroke: currentColor; stroke-width: var(--ib-sw); stroke-linecap: round; stroke-linejoin: round; }
+.ib svg .f { fill: currentColor; }
+.ib.ib-sm svg { width: 16px; height: 16px; }
+.ib:hover { --ib-sw: 2.2; color: var(--text); }
+.ib.green:hover, .ib.amber:hover { color: var(--ib); }
+.ib:focus { outline: none; }
+.ib:focus-visible { color: var(--accent); --ib-sw: 2.2; }
+.ib.green { --ib: var(--idle-ink); }
+.ib.amber { --ib: var(--caution-ink); }
+/* An open popout's button is tinted behind and keeps its own colour: a blue
+   "!" would read as a notification (site-designer). */
+.ib.open { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 14%, transparent); }
+.ib .ib-badge {
+  position: absolute; top: 0; right: -4px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box;
+  border-radius: 7px; background: var(--ib, var(--muted)); color: var(--surface);
+  font: 700 10px/14px var(--sans); text-align: center; box-shadow: 0 0 0 2px var(--surface);
 }
-.gb-label { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gb-win { color: var(--muted); font-size: 12px; }
-.gb.available .gb-open { border-color: var(--idle); }
-.gb.available .gb-glyph { background: var(--idle); }
-.gb.blocked .gb-open { border-color: var(--block); }
-.gb.blocked .gb-glyph { background: var(--block); }
-.gb.here .gb-open { cursor: default; border-style: solid; background: color-mix(in srgb, var(--accent) 7%, var(--surface)); font-weight: 600; }
-.gb.here .gb-open:hover { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
-.gb.here .gb-win { font-size: 11px; font-weight: 400; text-transform: uppercase; letter-spacing: .04em; }
-.gb-input { width: 200px; font-size: 12.5px; padding: 4px 10px; border-radius: 999px; }
+.ib.wide { gap: 6px; padding: 0 2px; }
+.ib.wide .ib-lbl { color: var(--text); font-size: 12.5px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib.wide .ib-car { color: var(--muted); font-size: 10px; }
+.ib.wide.open .ib-lbl { color: var(--accent); }
+.hdr-group { display: flex; align-items: center; gap: 14px; }
+.hdr-group:empty { display: none; }
+.vdiv { width: 1px; height: 18px; background: var(--border); }
+.vdiv[hidden] { display: none; }
+.topbar-actions > .ib { margin: 0 -4px; }
+
+.hpop {
+  position: fixed; z-index: 40; width: 320px; max-width: calc(100vw - 16px);
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .18), 0 2px 6px rgba(0, 0, 0, .08);
+  padding: 10px 0 8px; font-size: 13px;
+}
+.hpop[hidden] { display: none; }
+/* The sheet's widths: ⓘ's rows and the people's buttons need the room. */
+.hpop[data-kind="about"] { width: 400px; }
+.hpop[data-kind="people"] { width: 440px; }
+.hpop::before {
+  content: ""; position: absolute; top: -6px; left: var(--tip, 16px); width: 10px; height: 10px;
+  background: var(--surface); border-left: 1px solid var(--border); border-top: 1px solid var(--border); transform: rotate(45deg);
+}
+.hpop h3 { margin: 0 14px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; }
+.hpop .hp-row { display: flex; align-items: center; gap: 10px; padding: 8px 14px; }
+.hpop .hp-row + .hp-row { border-top: 1px solid var(--border); }
+.hpop button.hp-row { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.hpop button.hp-row:hover, .hpop button.hp-row:focus-visible { background: color-mix(in srgb, var(--accent) 8%, transparent); outline: none; }
+.hpop .hp-row.on .hp-nm { color: var(--accent); font-weight: 600; }
+.hpop .hp-row.here .hp-nm { font-weight: 600; }
+.hpop .hp-gr { flex: 1; min-width: 0; }
+.hpop .hp-nm { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hpop .hp-sub { display: block; font-size: 11.5px; color: var(--muted); }
+.hpop .hp-chk { width: 14px; color: var(--accent); font-weight: 700; flex: none; }
+.hpop .hp-gl {
+  display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%;
+  font-size: 10.5px; font-weight: 700; line-height: 1; color: var(--surface); background: var(--off); flex: none;
+}
+.hpop .hp-gl.ok { background: var(--idle-ink); }
+.hpop .hp-gl.am { background: var(--caution-ink); }
+.hpop .hp-gl.no { background: var(--block); }
+.hpop .hp-ft { margin-top: 6px; padding: 8px 14px 2px; border-top: 1px solid var(--border); font-size: 12px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.hpop .hp-ft .muted { min-width: 0; }
+.hpop .hp-link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; white-space: nowrap; }
+.hpop .hp-link:hover { text-decoration: underline; }
+.hpop .hp-link:disabled { color: var(--muted); cursor: default; text-decoration: none; }
+.hpop .hp-open { font-size: 12.5px; flex: none; }
+.hpop .hp-here { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); flex: none; }
+.hpop .hp-kv { display: grid; grid-template-columns: 88px 1fr; gap: 5px 10px; padding: 2px 14px 8px; margin: 0; font-size: 12.5px; }
+.hpop .hp-kv dt { color: var(--muted); }
+.hpop .hp-kv dd { margin: 0; font-family: var(--mono); font-size: 12px; word-break: break-all; }
+.hpop .hp-btn { font-size: 11.5px; padding: 2px 9px; border-radius: 5px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); flex: none; cursor: pointer; font-family: inherit; }
+.hpop .hp-btn:hover { border-color: var(--accent); color: var(--accent); }
+.hpop .hp-btn.dg { color: var(--block); border-color: color-mix(in srgb, var(--block) 45%, transparent); }
+.hpop .hp-btn.dg:hover { background: var(--block); color: #fff; }
+.hpop .hp-err { padding: 0 14px 6px 40px; font-size: 11.5px; color: var(--block); }
+.hpop .hp-empty { padding: 6px 14px 4px; color: var(--muted); font-size: 12.5px; }

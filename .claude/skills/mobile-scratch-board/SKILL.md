@@ -177,6 +177,16 @@ two minutes (`NUDGE_QUIET_MS`; start the board with `ORCH_NUDGE_QUIET_MS`
 to shorten it). check.sh's "nudges" section walks the fields and the three
 bodies of the route (contract board.mobile, "nudges", task 416).
 
+**Nudges run both ways since 0.17.4** (costmo, 2026-12-02; contract
+board.mobile v13, board v14): another operator's agent on a shared floor
+is due, has its Needs you row (with `mine: false`) and is in Nudge all,
+and Mark as read on it is the owner's, never a guest's. This scratch board
+has no guest, so check.sh never sees `mine: false`: test:service ("a nudge
+from the guest to the owner's agent", the guest's floor's `due`) and
+test:floor (`readRefusal`, the markNudges/markNeeds rows) hold it. To see
+it on a real board, a guest's agent idle with mail (the Windows PC's, in a
+release walk), read on the owner's phone.
+
 ## Auto-nudge: one of every state (contract board.autopilot)
 
 ```

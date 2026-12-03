@@ -1,0 +1,135 @@
+[
+ [
+  "a guest is told who else is connected",
+  "service",
+  "src/floor.js",
+  "if (!guest) out.guests =",
+  "out.guests ="
+ ],
+ [
+  "reconnecting reads as connected",
+  "service",
+  "src/floor.js",
+  "nowMs - g.at <= GUEST_LIVE_MS ? 'connected'",
+  "nowMs - g.at <= GUEST_RECENT_MS ? 'connected'"
+ ],
+ [
+  "a gap does not start a new spell",
+  "service",
+  "src/floor.js",
+  "nowMs - was.at <= GUEST_LIVE_MS ? was.since : nowMs",
+  "was ? was.since : nowMs"
+ ],
+ [
+  "one connected person gets a count",
+  "service",
+  "src/ui/app.js",
+  "n >= 2 ? String(n) : null",
+  "n >= 1 ? String(n) : null"
+ ],
+ [
+  "amber without its !",
+  "service",
+  "src/ui/app.js",
+  "badge: shaky ? '!' : n >= 2",
+  "badge: n >= 2"
+ ],
+ [
+  "a waiting invitation is listed",
+  "service",
+  "src/ui/app.js",
+  "if (!p.joined) continue;",
+  "if (false) continue;"
+ ],
+ [
+  "a disconnected row offers Disconnect",
+  "service",
+  "src/ui/app.js",
+  "${r.state === 'disconnected'",
+  "${false"
+ ],
+ [
+  "a guest's About shows the port",
+  "service",
+  "src/ui/app.js",
+  "guest ? null : ['Port', s.port]",
+  "['Port', s.port]"
+ ],
+ [
+  "phones never amber",
+  "service",
+  "src/ui/app.js",
+  "const cut = sharing.tunnel !== 'up';",
+  "const cut = false;"
+ ],
+ [
+  "archived floors counted in a building",
+  "service",
+  "src/ui/app.js",
+  "    if (c.archived) continue;\n    const id = list.some",
+  "    const id = list.some"
+ ],
+ [
+  "a board row's owner and buildings dropped",
+  "service",
+  "src/ui/app.js",
+  "owner: words(b.owner), where: words(b.where)",
+  "owner: null, where: null"
+ ],
+ [
+  "a guest whose access ended still reads reconnecting",
+  "service",
+  "src/floor.js",
+  "if (still.length) guestsCut.delete(op); else { guestsSeen.delete(op); guestsCut.add(op); }",
+  "if (still.length) guestsCut.delete(op);"
+ ],
+ [
+  "a cut guest's host still counts",
+  "service",
+  "src/floor.js",
+  "if (!h.operator || cut.has(h.operator)) continue;",
+  "if (!h.operator) continue;"
+ ],
+ [
+  "another operator's agent is never due (nudges one way)",
+  "floor",
+  "src/floor.js",
+  "const can = waiting > 0 && !!d.nudge?.ok && !d.hidden && !c.archived;",
+  "const can = waiting > 0 && !!d.nudge?.ok && d.mine !== false && !d.hidden && !c.archived;"
+ ],
+ [
+  "another operator's agent has no nudge row",
+  "floor",
+  "src/floor.js",
+  "if (!n || !(n.due || (n.nudged_at && n.waiting > 0)) || d.hidden || c.archived) continue;",
+  "if (!n || !(n.due || (n.nudged_at && n.waiting > 0)) || d.mine === false || d.hidden || c.archived) continue;"
+ ],
+ [
+  "a nudge to another operator's agent is refused",
+  "service",
+  "src/floor.js",
+  "      if (!deskOn(channel, agent)) return res.status(409).json(hostedOrWhyNot(channel, agent).error ? hostedOrWhyNot(channel, agent) : { error: `${agent} is not on ${channel}.`, code: 'not_hosted' });\n      const r = one(channel, agent);",
+  "      if (!deskOn(channel, agent)) return res.status(409).json(hostedOrWhyNot(channel, agent).error ? hostedOrWhyNot(channel, agent) : { error: `${agent} is not on ${channel}.`, code: 'not_hosted' });\n      if (deskOn(channel, agent).mine === false) return res.status(403).json({ error: 'x', code: 'desk_not_yours' });\n      const r = one(channel, agent);"
+ ],
+ [
+  "a guest marks the owner's mail read",
+  "floor",
+  "src/floor.js",
+  "return row?.mine === false && guest ? 'desk_not_yours' : null;",
+  "return null;"
+ ],
+ [
+  "the owner cannot mark a guest's mail read",
+  "floor",
+  "src/floor.js",
+  "return row?.mine === false && guest ? 'desk_not_yours' : null;",
+  "return row?.mine === false ? 'desk_not_yours' : null;"
+ ],
+ [
+  "a nudge row does not say whose",
+  "floor",
+  "src/floor.js",
+  "      mine: d.mine !== false,\n",
+  "      mine: true,\n"
+ ]
+]

@@ -43,6 +43,18 @@ ok(L.said === 'Claude Code 2.1.999 on testbox: 2 of 32 checks differ', 'one line
 ok(L.items === 1 && L.h > 0 && L.h <= 30 && L.dot && !L.boxed, 'one line, an amber dot, no box around it', JSON.stringify(L));
 ok(!L.more && L.rows === 0 && L.expanded === 'false' && L.label === 'details', 'the rows are folded under "details" until asked for', JSON.stringify(L));
 ok(L.x === 'Dismiss', 'and a × to dismiss it, named for a screen reader', JSON.stringify(L));
+// site-designer's spacing (0.17.4): every gap on the line is the line's 6px,
+// the × included (its 24px hit area is an ::after, so it pushes no glyph).
+const gaps = JSON.parse(await page.evalJs(`JSON.stringify((() => {
+  const line = document.querySelector('#floor-canary .canary-line'); const x = line.querySelector('[data-canary-dismiss]');
+  const ink = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
+  const kids = [...line.children].filter((e) => !e.classList.contains('canary-dot'));
+  const out = []; for (let i = 1; i < kids.length; i++) out.push(Math.round((ink(kids[i]).left - ink(kids[i - 1]).right) * 10) / 10);
+  const hit = getComputedStyle(x, '::after');
+  return { out, hit: [hit.width, hit.height], h: Math.round(line.getBoundingClientRect().height) };
+})())`));
+ok(gaps.out.length >= 4 && gaps.out.every((g) => Math.abs(g - 6) <= 1), 'every gap on the line, the one before the × included, is 6px (site-designer, 0.17.4: it was 13.7 before the ×)', JSON.stringify(gaps));
+ok(gaps.hit[0] === '24px' && gaps.hit[1] === '24px' && gaps.h <= 20, 'and the × still has a 24×24 hit area, the line no taller', JSON.stringify(gaps));
 await shots(page, 'closed');
 await press(page, '[data-canary-more]');
 await page.waitFor(`!!document.querySelector('#floor-canary .canary-more')`, { timeout: 4000 }).catch(() => {});

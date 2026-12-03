@@ -185,7 +185,7 @@ try {
     assert(a > 0 && b > a && p > 0 && q > p, 'both sections are where their markers say');
     const tmp = `./data/buildings-${process.pid}.mjs`;
     const escFn = `const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));\n`;
-    writeFileSync(tmp, `${escFn}${src.slice(p, q)}\n${src.slice(a, b)}\nexport { onBoard, putAway, buildingNow, inBuildingNow, buildingChips, buildingHref };\n`);
+    writeFileSync(tmp, `${escFn}${src.slice(p, q)}\n${src.slice(a, b)}\nexport { onBoard, putAway, buildingNow, inBuildingNow, buildingPicker, buildingHref };\n`);
     let m;
     try { m = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
     const bs = [{ id: 'b_main', name: 'Headquarters', default: true }, { id: 'b_lab', name: 'Lab', default: false }];
@@ -198,17 +198,18 @@ try {
     eq(m.putAway(chs, 'b_lab').map((c) => c.channel), ['c'], 'and its pills, not another building\'s');
     eq(m.onBoard(chs, 'b_main').map((c) => c.channel), ['a', 'd'], 'the other building shows its own');
     eq(m.onBoard(chs).map((c) => c.channel), ['a', 'b', 'd'], 'with no building known, every floor, as before buildings');
-    eq(m.buildingChips([bs[0]], 'b_main'), '', 'one building draws no picker');
-    const chips = m.buildingChips(bs, 'b_lab');
-    assert(chips.includes('data-building="b_lab"') && chips.includes('class="chip on"') && (chips.match(/<a /g) ?? []).length === 2, 'two buildings draw a chip each, the one shown lit');
-    assert(chips.includes(`href="${m.buildingHref('b_main').replace(/&/g, '&amp;')}"`) && m.buildingHref('b_main') === '?building=b_main&floor=', 'each chip is a link to its building on all floors, so ⌘-click opens it elsewhere');
-    assert(m.buildingChips([{ id: 'x', name: '<b>', default: true }, { id: 'y', name: 'y' }], 'x').includes('&lt;b&gt;'), 'a building\'s name is escaped');
+    // The header's building button (costmo, 2026-12-02, in place of a chip each).
+    eq(m.buildingPicker([bs[0]], 'b_main'), null, 'one building draws no button');
+    eq(m.buildingPicker([], null), null, 'nor does none');
+    const pk = m.buildingPicker(bs, 'b_lab', chs, new Set(['Lab']));
+    eq(pk.label, 'Lab', 'the button names the building shown, since nothing else on the page says which one you are in');
+    eq(pk.rows.map((r) => [r.id, r.on, r.floors, r.shared]), [['b_main', false, 2, false], ['b_lab', true, 1, true]],
+      'a row a building: the one shown marked, its floors counted (archived left out, a floor filed nowhere is the default\'s), and shared when somebody was invited to it');
+    eq(m.buildingPicker(bs, 'b_gone', chs).label, 'Headquarters', 'a building the board no longer has reads as the default');
+    assert(m.buildingHref('b_main') === '?building=b_main&floor=', 'a building\'s link is it on all floors, so ⌘-click opens it elsewhere');
     // Seen remotely, the page says where the building is (costmo, 2026-11-25).
-    const one = m.buildingChips([bs[0]], 'b_main', 'costmo4.local');
-    assert(one.includes('Headquarters') && one.includes('at costmo4.local') && !one.includes('<a '), 'remotely, one building reads "Headquarters at costmo4.local", as a label and not a chip');
-    const two = m.buildingChips(bs, 'b_lab', 'costmo4.local');
-    assert((two.match(/<a /g) ?? []).length === 2 && two.endsWith('<span class="muted bld-at">at costmo4.local</span>'), 'with two, the chips and then "at costmo4.local"');
-    assert(!m.buildingChips(bs, 'b_lab').includes(' at '), 'at the keyboard, no machine is named');
+    assert(m.buildingPicker(bs, 'b_lab', chs, new Set(), 'costmo4.local').title.includes('Lab at costmo4.local'), 'remotely, the button\'s hover says the building and the computer it is on');
+    assert(!m.buildingPicker(bs, 'b_lab', chs).title.includes(' at '), 'at the keyboard, no machine is named');
   }
 
   console.log('\nthe page: a relayed board that is away is polled less (task 397)');
@@ -236,7 +237,7 @@ try {
     assert(a > 0 && b > a, 'the section is where its markers say');
     const tmp = `./data/guest-boards-${process.pid}.mjs`;
     const escFn = `const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));\n`;
-    writeFileSync(tmp, `${escFn}${src.slice(a, b)}\nexport { guestBoardsList, guestBoardTitle, guestBoardUrl, guestBoardsHtml, guestBoardHere };\n`);
+    writeFileSync(tmp, `${escFn}${src.slice(a, b)}\nexport { guestBoardsList, guestBoardTitle, guestBoardUrl, guestBoardsPopHtml, guestBoardHere };\n`);
     let m;
     try { m = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
     eq(m.guestBoardsList(null), [], 'nothing said is no boards');
@@ -250,24 +251,119 @@ try {
     eq(list.map((x) => [x.id, x.label, x.state]), [['brd_a', 'Design', 'available'], ['brd_b', 'Studio', 'blocked'], ['brd_c', 'brd_c', 'unknown']],
       'a label wins over the name, the name over the id; a state the page does not know is unknown; a repeated or missing id is dropped');
     const t = m.guestBoardTitle(list[0]);
-    assert(t.startsWith('Design — Available') && t.includes("(Pat's Mac)") && t.includes('Right-click to rename'), 'the hover says the state in words and the board\'s own name under a label');
+    assert(t.startsWith('Design — Available') && t.includes("(Pat's Mac)") && t.includes('new window'), 'the hover says the state in words and the board\'s own name under a label');
     assert(m.guestBoardTitle(list[1]).includes('The owner turned sharing off.'), 'and the app\'s reason when it gives one');
     eq(m.guestBoardUrl('/', 'brd_a'), '/?guest_board=brd_a', 'open is the board id on this page\'s address');
     eq(m.guestBoardUrl('/', 'brd_a', ' Ops & Co '), '/?guest_board=brd_a&label=Ops+%26+Co', 'a label is trimmed and encoded');
     eq(m.guestBoardUrl('/', 'brd_a', ''), '/?guest_board=brd_a&label=', 'an empty label asks for the board\'s own name back');
-    const html = m.guestBoardsHtml(list);
-    for (const [state, glyph] of [['available', '✓'], ['blocked', '!'], ['unknown', '–']]) assert(html.includes(`class="gb ${state}"`) && html.includes(`>${glyph}</span>`), `${state} is an outline class and a glyph (${glyph}), never a colour alone`);
-    assert(m.guestBoardsHtml(m.guestBoardsList([{ id: 'x', name: '<img>' }])).includes('&lt;img&gt;'), 'a board\'s name is escaped');
+    // The pills are gone; the header's boards popout lists them (costmo, 2026-12-02).
+    const html = m.guestBoardsPopHtml(list);
+    for (const [state, glyph] of [['available', '✓'], ['blocked', '!'], ['unknown', '–']]) assert(new RegExp(`hp-gl[^"]*" aria-hidden="true">${glyph}</span>`).test(html), `${state} is a glyph (${glyph}), never a colour alone`);
+    assert(m.guestBoardsPopHtml(m.guestBoardsList([{ id: 'x', name: '<img>' }])).includes('&lt;img&gt;'), 'a board\'s name is escaped');
+    const ow = m.guestBoardsList([{ id: 'a', name: 'A', owner: 'Dana Ruiz', where: ['E3 Webcasting', 'Studio'] }]);
+    eq([ow[0].owner, ow[0].where], ['Dana Ruiz', 'E3 Webcasting, Studio'], 'whose board and which buildings, when the app says them');
+    assert(m.guestBoardsPopHtml(ow).includes('Dana Ruiz · E3 Webcasting, Studio'), 'and the row\'s second line says them');
     // The board this window shows is a label, never a button that opens a second copy of it (costmo, 2026-11-28).
     const two = m.guestBoardsList([{ id: 'a', name: 'A', here: true, state: 'available' }, { id: 'b', name: 'B', here: true }, { id: 'c', name: 'C', here: 'yes' }]);
     eq(two.map((x) => x.here), [true, false, false], 'one board at most is here, and only when the app says true');
     eq(m.guestBoardHere(two)?.id, 'a', 'and the page can name it');
     eq(m.guestBoardHere(m.guestBoardsList([{ id: 'a' }])), null, 'none, in the person\'s own window');
-    const hh = m.guestBoardsHtml(two);
-    const hereChip = hh.slice(0, hh.indexOf('data-guest-board="b"'));
-    assert(hereChip.includes('aria-current="page"') && !hereChip.includes('data-gb="open"') && !hereChip.includes('<button'), 'the board here is a label: no button, nothing that opens');
+    const hh = m.guestBoardsPopHtml(two);
+    const hereRow = hh.slice(hh.indexOf('data-guest-board="a"'), hh.indexOf('data-guest-board="b"'));
+    assert(hereRow.includes('aria-current="page"') && !hereRow.includes('data-gb="open"') && hereRow.includes('>here</span>'), 'the board here is a label reading HERE: nothing that opens');
     assert(hh.slice(hh.indexOf('data-guest-board="b"')).includes('data-gb="open"'), 'the others still open');
     assert(m.guestBoardTitle(two[0]).includes('You are on this board'), 'its hover says so');
+  }
+
+  console.log('\nthe page: the header, one row (costmo, 2026-12-02; site-designer\'s sheets)');
+  {
+    const src = readFileSync('src/ui/app.js', 'utf8');
+    const a = src.indexOf('/* ---------- header: what the page decides ---------- */');
+    const b = src.indexOf('/* ---------- end header ---------- */');
+    assert(a > 0 && b > a, 'the section is where its markers say');
+    const tmp = `./data/header-${process.pid}.mjs`;
+    const escFn = `const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));\n`;
+    writeFileSync(tmp, `${escFn}${src.slice(a, b)}\nexport { sharingFrom, headerPeople, headerPhones, headerIcons, headerIconHtml, peoplePopHtml, phonesPopHtml, aboutPopHtml, PHONE_ACTIVE_MS };\n`);
+    let m;
+    try { m = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
+    const html = readFileSync('src/ui/index.html', 'utf8');
+    for (const gone of ['id="version"', 'id="server-meta"', 'id="building-pick"', 'id="guest-boards"']) assert(!html.includes(gone), `the bar no longer carries ${gone} (version, port and db are ⓘ's; buildings and boards are icons)`);
+    for (const sym of ['hdr-info', 'hdr-refresh', 'hdr-settings', 'hdr-buildings', 'hdr-people', 'hdr-boards', 'hdr-phone']) assert(html.includes(`<symbol id="${sym}"`), `the glyph ${sym} is in the page`);
+    assert(/id="refresh-now" class="ib"/.test(html) && /id="open-settings" class="ib"/.test(html), '↻ and ⚙ are plain icons, no box');
+
+    eq(m.sharingFrom(null), null, 'a browser has no word from the app: no people, no phones');
+    const sh = m.sharingFrom({ on: true, tunnel: 'up', people: [
+      { id: 'c1', op: 'op_dana', name: 'Dana Ruiz', where: ['E3 Webcasting'], joined: 'Dana Ruiz' },
+      { id: 'c2', op: 'op_lee', name: 'Lee Park', where: 'E3 Webcasting', joined: 'Lee Park' },
+      { id: 'c3', op: 'op_sam', name: 'Sam Lee', where: 'Home lab', joined: 'Sam Lee', disconnected_at: '2026-12-03T01:40:00Z' },
+      { id: 'c4', op: null, email: 'waiting@example.com', joined: null },
+      { id: 'c5', op: 'op_off', name: 'Off Line', joined: 'Off Line' },
+    ], phones: [{ id: 'p1', name: 'iPhone', last_seen_at: new Date(Date.now() - 5000).toISOString() }, { id: 'p2', name: 'iPad', last_seen_at: new Date(Date.now() - 7_200_000).toISOString() }] });
+    const guests = [
+      { op: 'op_dana', name: 'Dana Ruiz', state: 'connected', since: '2026-12-03T02:02:00Z' },
+      { op: 'op_lee', name: 'Lee Park', state: 'reconnecting', since: null },
+      { op: 'op_x', name: 'Unnamed by the app', state: 'connected', since: null },
+    ];
+    const pe = m.headerPeople(sh, guests);
+    eq(pe.rows.map((r) => [r.name, r.state, r.id]), [['Dana Ruiz', 'connected', 'c1'], ['Lee Park', 'reconnecting', 'c2'], ['Sam Lee', 'disconnected', 'c3'], ['Unnamed by the app', 'connected', null]],
+      'connected and reconnecting as the board hears them, a disconnected guest kept (Reconnect from the header), a waiting invitation and somebody not heard from left out, and somebody the app does not name yet still listed');
+    eq([pe.tone, pe.badge], ['amber', '!'], 'anyone reconnecting: amber with "!", never colour alone');
+    eq([m.headerPeople(sh, guests.slice(0, 1)).tone, m.headerPeople(sh, guests.slice(0, 1)).badge], ['green', null], 'one connected: green, no count');
+    eq(m.headerPeople(sh, [guests[0], guests[2]]).badge, '2', 'two or more connected: the count');
+    eq([m.headerPeople(sh, []).tone, m.headerPeople(sh, []).badge], ['', null], 'nobody: grey, the button still there while sharing is on');
+    eq(m.headerPeople({ ...sh, on: false }, guests), null, 'sharing off: no button');
+    const waiting = m.headerPeople(m.sharingFrom({ on: true, people: [{ id: 'c9', op: 'op_w', email: 'w@example.com', joined: null }] }), [{ op: 'op_w', name: 'W', state: 'connected', since: null }]);
+    assert(!waiting.rows.some((r) => r.id === 'c9'), 'an invitation still waiting is never a row with buttons, even when the board hears from that person', JSON.stringify(waiting.rows));
+    const ph = m.peoplePopHtml(pe);
+    assert(/data-hp="disconnect" data-id="c1"/.test(ph) && /data-hp="revoke" data-id="c1"/.test(ph) && /data-hp="reconnect" data-id="c3"/.test(ph) && !/data-hp="disconnect" data-id="c3"/.test(ph), 'Disconnect and Revoke on a connected row, Reconnect and Revoke on a disconnected one');
+    assert(ph.includes('E3 Webcasting · reconnecting') && ph.includes('Home lab · disconnected at '), 'each row says its building and its state in words');
+    assert(!ph.slice(ph.indexOf('Unnamed by the app')).includes('data-hp="revoke"'), 'a guest the app has not named has nothing to press');
+
+    const pp = m.headerPhones(sh);
+    eq([pp.rows.map((r) => r.active), pp.tone, pp.badge], [[true, false], 'green', null], 'a phone seen in the last 30 s is active, and the icon is green');
+    eq([m.headerPhones({ ...sh, tunnel: 'retrying' }).tone, m.headerPhones({ ...sh, tunnel: 'retrying' }).badge], ['amber', '!'], 'this computer cut off from the service: amber with "!"');
+    eq(m.headerPhones({ ...sh, phones: [] }), null, 'no phone paired: no button');
+    assert(m.phonesPopHtml(pp).includes('active now') && m.phonesPopHtml(pp).includes('last seen 2 h ago'), 'the popout says active now, or when each was last seen');
+
+    eq(m.headerIcons({ phones: pp, boards: [{ id: 'b' }], people: pe, building: { label: 'Main', title: 't' } }).map((i) => i.kind), ['phones', 'boards', 'people', 'buildings'],
+      'left to right: phones, boards shared with you, people, then the building rightmost');
+    eq(m.headerIcons({}), [], 'nothing that applies: no icons (and no divider)');
+    const bi = m.headerIconHtml({ kind: 'buildings', glyph: 'buildings', tone: '', title: 'Building: <Main>', label: '<Main>' }, true);
+    assert(bi.includes('class="ib wide open"') && bi.includes('&lt;Main&gt;') && bi.includes('aria-expanded="true"'), 'the building button carries its name, escaped, and says when its popout is open');
+
+    const server = { version: '0.17.3', commit: '872cdb7daa', port: 6724, db_path: '/x/board.db', claim_ttl_minutes: 15, session_ttl_minutes: 30, now: '2026-12-03T02:01:44.000Z' };
+    const ab = m.aboutPopHtml({ server, totals: { live_sessions: 4 }, update: 'You have the latest', uptime: '3h 12m' });
+    for (const k of ['0.17.3 (872cdb7)', '6724', '/x/board.db', '3h 12m', '15 min', '4 live · session TTL 30 min', '2026-12-03 02:01:44Z', 'You have the latest', 'data-hp="check"']) assert(ab.includes(k), `ⓘ carries ${k}`);
+    const ag = m.aboutPopHtml({ server, viewer: { role: 'guest', remote: true, machine: 'costmo4.local' }, update: 'You have the latest' });
+    assert(!ag.includes('6724') && !ag.includes('/x/board.db') && !ag.includes('data-hp="check"') && ag.includes('costmo4.local'), 'a guest sees no port, database or update, and is told which computer the board is on');
+    assert(!m.aboutPopHtml({ server, update: null }).includes('data-hp="check"'), 'a browser on a board that takes no updates is offered no check');
+    assert(m.aboutPopHtml({ server, update: null, inApp: true, app: '0.17.3' }).includes('data-hp="check"') && m.aboutPopHtml({ server, inApp: true, app: '0.17.3' }).includes('Orchestratinator Desktop 0.17.3'), 'in the app: its version, and Check for updates handed to the app');
+  }
+
+  console.log('\nthe board: who is connected from another computer (the header\'s people)');
+  {
+    const { noteGuestSeen, guestPresence, GUEST_LIVE_MS, GUEST_RECENT_MS } = await import('../src/floor.js');
+    const t0 = Date.parse('2026-12-03T02:00:00Z');
+    const seen = new Map();
+    noteGuestSeen(seen, 'op_a', 'Dana', t0);
+    noteGuestSeen(seen, 'op_a', 'Dana', t0 + 10_000);
+    eq(seen.get('op_a').since, t0, 'requests close together are one spell');
+    noteGuestSeen(seen, 'op_a', 'Dana', t0 + 10_000 + GUEST_LIVE_MS + 1);
+    eq(seen.get('op_a').since, t0 + 10_000 + GUEST_LIVE_MS + 1, 'a gap longer than the live window starts a new one');
+    const now = t0 + 10_000 + GUEST_LIVE_MS + 1;
+    noteGuestSeen(seen, 'op_b', 'Lee', now - GUEST_LIVE_MS - 5_000);
+    noteGuestSeen(seen, 'op_c', 'Gone', now - GUEST_RECENT_MS - 1);
+    const hosts = [
+      { operator: null, last_seen: '2026-12-03 02:00:00' },
+      { operator: 'op_h', operator_name: 'Host Only', last_seen: new Date(now - 20_000).toISOString().replace('T', ' ').replace('Z', '') },
+    ];
+    eq(guestPresence(seen, hosts, now).map((g) => [g.op, g.state]), [['op_a', 'connected'], ['op_h', 'connected'], ['op_b', 'reconnecting']].sort((x, y) => ({ op_a: 'Dana', op_h: 'Host Only', op_b: 'Lee' }[x[0]]).localeCompare({ op_a: 'Dana', op_h: 'Host Only', op_b: 'Lee' }[y[0]])),
+      'heard from just now, or a live host: connected; heard from within five minutes: reconnecting; older: left out; the owner\'s own host is nobody');
+    eq(guestPresence(seen, hosts, now).find((g) => g.op === 'op_b').since, null, 'a reconnecting guest has no "since"');
+    assert(!guestPresence(seen, hosts, now, new Set(['op_h'])).some((g) => g.op === 'op_h'), 'a guest whose access ended is not kept on by its host\'s last heartbeat');
+    // QA's C4 (0.17.4): a live host is "connected" past the guest's own 30 s.
+    const old = [{ operator: 'op_old', operator_name: 'Old Host', last_seen: new Date(now - 60_000).toISOString().replace('T', ' ').replace('Z', '') }];
+    eq(guestPresence(new Map(), old, now).map((g) => [g.op, g.state]), [['op_old', 'connected']], 'a guest heard from only by its host, 60 s ago and still live, reads connected');
   }
 
   console.log('\nthe page: what it says when its board does not answer');
@@ -393,6 +489,29 @@ try {
     eq(f.channels.map((c) => c.channel), ['open-floor'], 'its floor payload holds the shared building\'s floor alone');
     eq(f.buildings.map((b) => b.id), [shared], 'and that building alone');
     eq([f.viewer.role, f.viewer.op], ['guest', 'op_g'], 'and says it is a guest, by its operator id');
+    // Who is connected is the owner's to read (the header's people, 2026-12-02).
+    eq(f.guests, undefined, 'a guest is not told who else is connected');
+    const seenBy = (await (await fetch(`${B}/api/floor`, { headers: hdr(owner()) })).json()).guests ?? [];
+    eq(seenBy.filter((g) => g.op === 'op_g').map((g) => [g.name, g.state, typeof g.since]), [['Gail', 'connected', 'string']], 'the owner reads the guest whose request it just took as connected, by its op and name, since when');
+    eq((await (await fetch(`${B}/api/floor`)).json()).guests.some((g) => g.op === 'op_g'), true, 'and so does the owner at the keyboard');
+    await fetch(`${B}/api/floor`, { headers: hdr(guest({ op: 'op_refused', buildings: ['b_unknown000'] })) });
+    await fetch(`${B}/api/admin/backup`, { headers: hdr(guest({ op: 'op_refused2' })) });
+    const after = (await (await fetch(`${B}/api/floor`)).json()).guests.map((g) => g.op);
+    assert(after.includes('op_refused') && !after.includes('op_refused2'), 'a request that reached the board counts (an empty card still reads its floor); one the guest scope refused never reaches it');
+    // A guest whose access ends is gone at once, not "reconnecting" for five
+    // minutes (desktop-dev's header walk, 2026-12-02).
+    const guestsNow = async () => ((await (await fetch(`${B}/api/floor`)).json()).guests ?? []).map((g) => g.op);
+    await fetch(`${B}/api/floor`, { headers: hdr(guest({ op: 'op_cut', name: 'Cut' })) });
+    assert((await guestsNow()).includes('op_cut'), 'the fixture: a guest the board just heard from is listed');
+    eq((await json(await fetch(`${B}/api/relay/access`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(owner()) }, body: JSON.stringify({ op: 'op_cut', buildings: [] }) }))).status, 200, 'the fixture: the service ends its access');
+    assert(!(await guestsNow()).includes('op_cut'), 'a guest whose access ended (revoked, unshared, disconnected, paused) leaves the list at once');
+    // A late request, signed before the cut and still in flight, does not bring
+    // it back (0.17.4, QA's C2); a grant does.
+    await fetch(`${B}/api/floor`, { headers: hdr(guest({ op: 'op_cut', name: 'Cut', iat: Date.now() - 2000 })) });
+    eq((await guestsNow()).includes('op_cut'), false, 'a request signed before the cut, arriving after it, does not list it again');
+    eq((await json(await fetch(`${B}/api/relay/access`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(owner()) }, body: JSON.stringify({ op: 'op_cut', buildings: [shared] }) }))).status, 200, 'the fixture: the service grants its access again (a reconnect)');
+    await fetch(`${B}/api/floor`, { headers: hdr(guest({ op: 'op_cut', name: 'Cut' })) });
+    assert((await guestsNow()).includes('op_cut'), 'and once its access is granted again, it is listed when it is heard from');
     const st = await (await fetch(`${B}/api/state`, { headers: hdr(guest()) })).json();
     eq(st.channels.map((c) => c.channel), ['open-floor'], 'its board payload holds the same floor');
     eq(Object.keys(st.server).sort(), ['now', 'version'], 'and nothing of the board\'s machine: no db path, port or commit');
@@ -515,11 +634,50 @@ try {
     assert(await act('/api/floor/interrupt', { channel: 'open-floor', agent: 'gdev' }, guest()) !== 'desk_not_yours', 'the guest stops its own agent');
     eq(await act('/api/floor/chat', { channel: 'open-floor', agent: 'odev', text: '/model sonnet' }, guest()), 'desk_not_yours', 'a /model from the guest to the owner\'s agent: refused');
     eq(await act('/api/floor/chat', { channel: 'open-floor', agent: 'odev', text: '/compact' }, guest()), 'desk_not_yours', 'any command from the guest to the owner\'s agent: refused');
-    // A nudge sends an agent to its own mail, which is its operator's call
-    // (board.mobile, "nudges", task 416).
-    eq(await act('/api/floor/nudge', { channel: 'open-floor', agent: 'odev' }, guest()), 'desk_not_yours', 'a nudge from the guest to the owner\'s agent: refused');
-    eq(await act('/api/floor/nudge', { channel: 'open-floor', agent: 'gdev' }, owner()), 'desk_not_yours', 'nor the owner, relayed, the guest\'s');
+    // A nudge runs both ways (costmo, 2026-12-02: "And the other way too.
+    // That is desired behavior"); it sends an agent to its own mail. Task
+    // 416 had refused it (desk_not_yours).
+    assert(await act('/api/floor/nudge', { channel: 'open-floor', agent: 'odev' }, guest()) !== 'desk_not_yours', 'a nudge from the guest to the owner\'s agent: not refused as another operator\'s');
+    assert(await act('/api/floor/nudge', { channel: 'open-floor', agent: 'gdev' }, owner()) !== 'desk_not_yours', 'nor the owner\'s, relayed, to the guest\'s');
     eq(await act('/api/floor/nudge', { channel: 'private' }, guest()), 'relay_guest_scope', 'nudge all on a floor outside the guest\'s card: refused');
+    // A guest's bell keeps a person's quiet time (0.17.4, QA's C3: 30 presses
+    // from a guest's window were 33 queued "From Gail: nudge" turns).
+    {
+      const bell = async (p) => (await json(await fetch(`${B}/api/floor/nudge`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify({ channel: 'open-floor', agent: 'gdev' }) }))).body;
+      eq((await bell()).nudged, ['gdev'], 'the fixture: the owner at the keyboard rings gdev\'s bell');
+      const again = [await bell(guest()), await bell(guest()), await bell(guest())];
+      eq(again.map((r) => [r.none ?? false, r.nudged]), [[true, []], [true, []], [true, []]], 'a guest\'s bell inside the quiet time sends nothing, however often it is pressed');
+      eq((await bell(owner())).nudged, ['gdev'], 'the owner\'s own bell still rings when pressed');
+    }
+    // A guest cut from the header's people comes back with its first request
+    // signed after the cut (QA's re-measure of 0.17.4; service-dev, msg 6654:
+    // a plan renewing, sharing back on and a re-join after a revoke send the
+    // board no notice, the service just admits the guest again). A request
+    // signed before the cut was in flight, and is not the guest coming back.
+    {
+      const people = async () => ((await (await fetch(`${B}/api/floor`)).json()).guests ?? []).map((g) => g.op);
+      const access = (op, body) => fetch(`${B}/api/relay/access`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(owner()) }, body: JSON.stringify({ op, ...body }) }).then(json);
+      const pz = (iat) => guest({ op: 'op_pz', name: 'Paz', ...(iat ? { iat } : {}) });
+      eq((await json(await reg('op_pz~mac', [], pz()))).status, 200, 'the fixture: a guest\'s host registers');
+      assert((await people()).includes('op_pz'), 'the fixture: the guest is listed');
+      const before = Date.now() - 1000;
+      eq((await access('op_pz', { buildings: [], paused: true })).status, 200, 'the fixture: the service pauses its access');
+      eq((await people()).includes('op_pz'), false, 'paused: it leaves the list at once');
+      eq((await json(await reg('op_pz~mac', [], pz(before)))).status, 200, 'the fixture: a register signed before the pause arrives after it');
+      eq((await people()).includes('op_pz'), false, 'a request signed before the cut does not bring it back');
+      await sleep(5);
+      eq((await json(await reg('op_pz~mac', [], pz()))).status, 200, 'the fixture: renewed, its host registers again (no notice from the service)');
+      eq((await people()).includes('op_pz'), true, 'a paused guest whose host registers again is listed again: renewal sends no grant');
+      const rv = (iat) => guest({ op: 'op_rv', name: 'Rev', ...(iat ? { iat } : {}) });
+      eq((await json(await reg('op_rv~mac', [], rv()))).status, 200, 'the fixture: another guest\'s host registers');
+      const before2 = Date.now() - 1000;
+      eq((await access('op_rv', { buildings: [] })).status, 200, 'the fixture: the service revokes its card');
+      eq((await json(await reg('op_rv~mac', [], rv(before2)))).status, 200, 'the fixture: its host\'s register, signed before the revoke, arrives after it');
+      eq((await people()).includes('op_rv'), false, 'a revoked guest is not listed again by a request it sent before the revoke');
+      await sleep(5);
+      await fetch(`${B}/api/floor`, { headers: hdr(rv()) });
+      eq((await people()).includes('op_rv'), true, 're-invited and joined again (the same op; the service sends no notice), it is listed from its first new request');
+    }
     // An agent's face and whether it is drawn are its own operator's (0.17.3;
     // costmo: "disallow remote users from editing an owner's avatar (and the
     // other way)", and the other tools in that card).
@@ -536,6 +694,37 @@ try {
     // canonicalPath). Each with the spelling that was let through.
     eq(await act('/api/floor/persona', { channel: 'open-floor', agent: 'odev', persona: 'Stolen' }, guest()), 'desk_not_yours', 'F1: the guest cannot rename the owner\'s agent through /api/floor/persona either');
     eq(await act('/api/floor/persona', { channel: 'open-floor', agent: 'gdev', persona: 'Mine now' }), 'desk_not_yours', 'F1: nor the owner at the keyboard the guest\'s');
+    // One board log line per refused relayed request (0.17.4, QA's carry-over).
+    {
+      const mark = relayed.out.text.length;
+      await act('/API/floor/Interrupt/', { channel: 'open-floor', agent: 'odev' }, guest());
+      await fetch(`${B}/api/floor`, { headers: { 'x-orch-relay': 'bm90LXNpZ25lZA', 'x-orch-relay-sig': 'ab' } });
+      await act('/api/floor/interrupt', { channel: 'open-floor', agent: 'gdev' });
+      await sleep(200);
+      const lines = relayed.out.text.slice(mark).split('\n').filter((l) => l.includes('] refused '));
+      eq(lines.map((l) => l.replace(/^.*\] refused /, '')), ['guest POST /api/floor/interrupt desk_not_yours', 'relay GET /api/floor relay_bad_signature'], 'a refused relayed request is one line: the role, the route as routed, the code; a bad signature says relay; a refusal at the keyboard is not a relayed one');
+    }
+    // A face is the agent's name's on every floor (0.17.4, QA's carry-over):
+    // a guest naming, from its shared floor, an agent that has no desk there
+    // but is the owner's elsewhere (here one he runs over MCP alone, on his
+    // private floor) changed it everywhere. Each spelling the routes file.
+    {
+      const init = await mcpPost(B, 'private', 'pdev', { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } });
+      const sid = init.headers.get('mcp-session-id'); await init.text();
+      await (await fetch(`${B}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-orchestratinator-key': KEY, 'x-channel': 'private', 'x-agent': 'pdev', 'mcp-session-id': sid }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'whoami', arguments: {} } }) })).text();
+      for (const [path, agent] of [['/api/floor/profile', 'pdev'], ['/api/floor/persona', 'pdev'], ['/API/floor/Profile/', 'pdev'], ['/api/floor/profile', ' pdev '], ['/api/floor//persona', '\tpdev']]) {
+        eq(await act(path, { channel: 'open-floor', agent, persona: 'Stolen' }, guest()), 'desk_not_yours', `a guest naming the owner's MCP-only agent from its shared floor: ${path} ${JSON.stringify(agent)} refused`);
+      }
+      eq(await act('/api/floor/profile', { channel: 'open-floor', agent: 'nobody-here', persona: 'Mine' }, guest()), 'desk_not_yours', 'a guest naming an agent nobody holds: refused, it is no desk of its own');
+      eq((await json(await fetch(`${B}/api/floor/profile`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'private', agent: 'pdev', persona: 'Pat' }) }))).status, 200, 'the owner at the keyboard names his own MCP-only agent');
+      eq((await json(await fetch(`${B}/api/floor/profile`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(guest()) }, body: JSON.stringify({ channel: 'open-floor', agent: 'gdev', persona: 'Gail\'s dev' }) }))).status, 200, 'and the guest still names its own');
+      // The name is the guest's on its floor and the owner's on another (an
+      // agent he runs over MCP alone): the face is both, so neither changes it.
+      const init2 = await mcpPost(B, 'private', 'gdev', { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } });
+      const sid2 = init2.headers.get('mcp-session-id'); await init2.text();
+      await (await fetch(`${B}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-orchestratinator-key': KEY, 'x-channel': 'private', 'x-agent': 'gdev', 'mcp-session-id': sid2 }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'whoami', arguments: {} } }) })).text();
+      eq(await act('/api/floor/profile', { channel: 'open-floor', agent: 'gdev', persona: 'Gail\'s again' }, guest()), 'desk_not_yours', 'a name the guest holds on its floor and the owner on another: the guest cannot change its face, which is the owner\'s agent\'s too');
+    }
     eq(await act('/api/floor/Profile', { channel: 'open-floor', agent: 'odev', persona: 'Stolen' }, guest()), 'desk_not_yours', 'F2: /api/floor/Profile from the guest on the owner\'s agent: refused');
     eq(await act('/api/floor/profile/', { channel: 'open-floor', agent: 'odev', persona: 'Stolen' }, guest()), 'desk_not_yours', 'F2: /api/floor/profile/ (a trailing slash): refused');
     eq(await act('/api/floor//profile', { channel: 'open-floor', agent: 'odev', persona: 'Stolen' }, guest()), 'desk_not_yours', 'F2: /api/floor//profile (a doubled slash): refused');
@@ -553,7 +742,8 @@ try {
     {
       const fl = await (await fetch(`${B}/api/floor`, { headers: hdr(guest()) })).json();
       const ds = fl.channels.find((c) => c.channel === 'open-floor').desks;
-      eq(ds.filter((d) => d.mine === false).map((d) => d.nudge.due), ds.filter((d) => d.mine === false).map(() => false), 'and another operator\'s agent is never due for this viewer');
+      assert(ds.some((d) => d.mine === false), 'the fixture: the guest\'s floor has the owner\'s agents on it');
+      eq(ds.filter((d) => d.mine === false).map((d) => d.nudge.due), ds.filter((d) => d.mine === false).map((d) => d.nudge.waiting > 0 && !!d.nudge.ok && !d.hidden), 'and another operator\'s agent is due for this viewer exactly as its own would be: mail waiting and nudgeable (both ways)');
     }
     // Auto-nudge (board.autopilot): who may switch an agent's is who may
     // ring its bell. Its state is said to both sides; a team's count and a
@@ -587,6 +777,21 @@ try {
       eq((await send('/api/floor/nudge', { keys: [own.key] }, guest())).none, true, 'nor does nudge by keys reach it');
       eq((await needs()).some((n) => n.key === own.key), true, 'and the owner\'s row still stands');
       eq(await act('/api/floor/needs/read', { channel: 'private' }, guest()), 'relay_guest_scope', 'Mark as read on a floor outside the guest\'s card: refused');
+      // A guest marking the owner's nudge row read is refused by its route
+      // (readRefusal), not by the row being gone (0.17.4, QA's C4: the row
+      // above is a prompt's, which never reaches readRefusal).
+      eq((await json(await reg('h-own', [{ channel: 'open-floor', agent: 'odev', cwd: '/o/odev' }, { channel: 'open-floor', agent: 'omail', cwd: '/o/omail' }]))).status, 200, 'the fixture: the owner\'s host runs a second agent');
+      const call = async (agent, name, args) => {
+        const init = await mcpPost(B, 'open-floor', agent, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } });
+        const sid = init.headers.get('mcp-session-id'); await init.text();
+        await (await fetch(`${B}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-orchestratinator-key': KEY, 'x-channel': 'open-floor', 'x-agent': agent, 'mcp-session-id': sid }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }) })).text();
+      };
+      await call('omail', 'whoami', {});
+      await call('dev', 'send_message', { to: 'omail', body: 'mail for the owner\'s agent' });
+      const row = (await needs(guest())).find((n) => n.type === 'nudge' && n.agent === 'omail');
+      eq([row?.mine, row?.unread > 0], [false, true], 'the fixture: the guest reads the owner\'s agent\'s nudge row, with mail');
+      eq((await send('/api/floor/needs/read', { keys: [row.key] }, guest())).skipped, [{ key: row.key, code: 'desk_not_yours' }], 'a guest marking the owner\'s nudge row read: desk_not_yours');
+      eq((await needs()).find((n) => n.agent === 'omail')?.unread, row.unread, 'and its mail stays unread');
     }
     // v5 (desktop-dev, 4431): work for a host is its own operator's.
     eq(await act('/api/floor/desk', { host_id: 'op_g~mac', path: '/g/x', channel: 'open-floor', agent: 'z' }), 'host_not_yours', 'the owner cannot take a desk on the guest\'s computer');
