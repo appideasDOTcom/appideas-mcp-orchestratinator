@@ -36,8 +36,7 @@ const IN_APP = /\bOrchestratinatorDesktop\//.test(navigator.userAgent);
 const $ = (id) => document.getElementById(id);
 const el = {
   dot: $('live-dot'),
-  version: $('version'),
-  meta: $('server-meta'),
+  info: $('about-btn'),
   totals: $('totals'),
   channels: $('channels'),
   logBody: $('log-body'),
@@ -173,23 +172,36 @@ function buildingNow(buildings, wanted) {
 }
 
 
-/** A building chip's link: that building, on its whole set of floors. */
+/** A building's link: that building, on its whole set of floors. */
 const buildingHref = (id) => `?${new URLSearchParams({ building: id, floor: '' })}`;
 
 /**
- * The picker: nothing with one building, a chip each with two or more. Seen
- * remotely (`machine`, the board's computer), it also says where the
- * building is: "Headquarters at costmo4.local", on the one building's own
- * label or after the chips (costmo, 2026-11-25).
+ * The header's building button and its popout (costmo, 2026-12-02, in place
+ * of a chip each; site-designer's sheet). Nothing with one building. With two
+ * or more: the button names the building shown, since nothing else on the
+ * page says which one you are in, and each row says its floors and whether
+ * it is shared. `channels` are the board's (each carries `building`; a floor
+ * filed nowhere is the default's, as onBoard reads it). `shared` is the set of
+ * building names somebody was invited to (the app's word, orchSharing).
+ * Seen remotely (`machine`, the board's computer), the hover says where the
+ * building is, as the chips' label did (costmo, 2026-11-25).
  */
-function buildingChips(buildings, shown, machine = null) {
+function buildingPicker(buildings, shown, channels = [], shared = new Set(), machine = null) {
   const list = buildings ?? [];
-  const at = machine ? `<span class="muted bld-at">at ${esc(machine)}</span>` : '';
-  if (list.length < 2) {
-    const one = list.find((b) => b.id === shown) ?? list[0];
-    return machine && one ? `<span class="bld-where">${esc(one.name)} ${at}</span>` : '';
+  if (list.length < 2) return null;
+  const def = list.find((b) => b.default)?.id ?? list[0].id;
+  const count = new Map();
+  for (const c of channels ?? []) {
+    if (c.archived) continue;
+    const id = list.some((b) => b.id === c.building) ? c.building : def;
+    count.set(id, (count.get(id) ?? 0) + 1);
   }
-  return list.map((b) => `<a class="chip${b.id === shown ? ' on' : ''}" href="${esc(buildingHref(b.id))}" data-building="${esc(b.id)}" title="${esc(`The ${b.name} building${machine ? ` at ${machine}` : ''}`)}">${esc(b.name)}</a>`).join('') + at;
+  const now = list.find((b) => b.id === shown) ?? list.find((b) => b.id === def);
+  return {
+    label: now.name,
+    title: `Building: ${now.name}${machine ? ` at ${machine}` : ''}. Click to show another.`,
+    rows: list.map((b) => ({ id: b.id, name: b.name, on: b.id === now.id, floors: count.get(b.id) ?? 0, shared: shared.has(b.name) || shared.has(b.id) })),
+  };
 }
 
 /* ---------- end buildings ---------- */
@@ -218,6 +230,7 @@ function guestBoardsList(raw) {
   if (!Array.isArray(raw)) return [];
   const seen = new Set();
   const out = [];
+  const words = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()).join(', ') : (typeof v === 'string' ? v.trim() : '')) || null;
   for (const b of raw) {
     const id = typeof b?.id === 'string' ? b.id.trim() : '';
     if (!id || seen.has(id)) continue;
@@ -231,18 +244,20 @@ function guestBoardsList(raw) {
     // there opened a second copy of the board the person was already on
     // (costmo, 2026-11-28). One at most.
     const here = b.here === true && !out.some((x) => x.here);
-    out.push({ id, name, label, state, why, here });
+    // Whose board, and which of its buildings: the popout row's second line
+    // (site-designer, 2026-12-02). Optional; a row without them is its label.
+    out.push({ id, name, label, state, why, here, owner: words(b.owner), where: words(b.where) });
   }
   return out;
 }
 /** The board this window shows, when it is one of them: its label names the window (windowTitle in floor.js). */
 function guestBoardHere(list) { return list.find((b) => b.here) ?? null; }
-/** What a button says on hover: its state's word, the board's own name when a label hides it, and the app's reason. */
+/** What a row says on hover: its state's word, the board's own name when a label hides it, and the app's reason. */
 function guestBoardTitle(b) {
   const parts = [`${b.label} — ${GUEST_STATES[b.state].word}`];
   if (b.label !== b.name) parts.push(`(${b.name})`);
   if (b.why) parts.push(`\n${b.why}`);
-  parts.push(b.here ? '\nYou are on this board, in this window.' : '\nClick to open it in a new window. Right-click to rename.');
+  parts.push(b.here ? '\nYou are on this board, in this window.' : '\nClick to open it in a new window.');
   return parts.join(' ');
 }
 /** The address the app's open handler takes: open the board, or keep a label for it ('' puts the board's own name back). */
@@ -251,21 +266,206 @@ function guestBoardUrl(path, id, label = null) {
   if (label !== null) q.set('label', label.trim());
   return `${path}?${q.toString()}`;
 }
-function guestBoardsHtml(list) {
-  return list.map((b) => (b.here
-    ? `<span class="gb ${b.state} here" data-guest-board="${esc(b.id)}">
-      <span class="gb-open gb-here" aria-current="page" title="${esc(guestBoardTitle(b))}" aria-label="${esc(b.label)}: you are on this board (${esc(GUEST_STATES[b.state].word)})">
-        <span class="gb-glyph" aria-hidden="true">${GUEST_STATES[b.state].glyph}</span><span class="gb-label">${esc(b.label)}</span><span class="gb-win" aria-hidden="true">here</span>
-      </span>
-    </span>`
-    : `<span class="gb ${b.state}" data-guest-board="${esc(b.id)}">
-      <button type="button" class="gb-open" data-gb="open" title="${esc(guestBoardTitle(b))}" aria-label="Open ${esc(b.label)} in a new window (${esc(GUEST_STATES[b.state].word)})">
-        <span class="gb-glyph" aria-hidden="true">${GUEST_STATES[b.state].glyph}</span><span class="gb-label">${esc(b.label)}</span><span class="gb-win" aria-hidden="true">⧉</span>
-      </button>
-    </span>`)).join('');
+/** The boards popout's rows (C): its state as a glyph, never a colour alone; Open ⧉, or HERE for this window. */
+function guestBoardsPopHtml(list) {
+  const gl = { available: 'ok', blocked: 'no', unknown: '' };
+  const rows = list.map((b) => {
+    const sub = [b.owner, b.where].filter(Boolean).join(' · ') || (b.state === 'available' ? '' : GUEST_STATES[b.state].word.toLowerCase());
+    const inner = `<span class="hp-gl ${gl[b.state]}" aria-hidden="true">${GUEST_STATES[b.state].glyph}</span>
+        <span class="hp-gr"><span class="hp-nm">${esc(b.label)}</span>${sub ? `<span class="hp-sub">${esc(sub)}</span>` : ''}</span>`;
+    return b.here
+      ? `<div class="hp-row here" data-guest-board="${esc(b.id)}" aria-current="page" title="${esc(guestBoardTitle(b))}">${inner}<span class="hp-here">here</span></div>`
+      : `<button type="button" class="hp-row" data-guest-board="${esc(b.id)}" data-gb="open" title="${esc(guestBoardTitle(b))}" aria-label="Open ${esc(b.label)} in a new window (${esc(GUEST_STATES[b.state].word)})">${inner}<span class="hp-open hp-link">Open ⧉</span></button>`;
+  }).join('');
+  return `<h3>Boards shared with you</h3>${rows}<div class="hp-ft"><span></span><button type="button" class="hp-link" data-hp="settings" data-section="sharing">Manage in Settings</button></div>`;
 }
 
 /* ---------- end guest boards ---------- */
+
+/* ---------- header: what the page decides ---------- */
+
+/*
+ * The header (costmo, 2026-12-02; site-designer's sheets, his pick of one
+ * row): dot, name and ⓘ on the left; on the right, each only when it
+ * applies, D phones · C boards shared with you · B people connected to you ·
+ * A the building, a divider, then board/floor, ↻ and ⚙. Version, port,
+ * database, uptime and the clock are in ⓘ's panel ("We're trying to
+ * de-clutter the interface here"). One popout open at a time, hung under
+ * its button.
+ *
+ * B and D are the owner's and the desktop app's: the app says the sharing
+ * switch, who was invited and the paired phones (window.orchSharing,
+ * desktop-dev's shape), and the board says who is connected right now
+ * (`guests` on /api/floor, owner only; guestPresence in src/floor.js). A
+ * browser has no orchSharing, so it draws neither. States are a colour and
+ * a glyph, never a colour alone: amber always carries "!" (site-designer:
+ * green and amber are one colour to some people).
+ */
+const PHONE_ACTIVE_MS = 30_000;
+
+/** What the app said through window.orchSharing.set, made safe to read. */
+function sharingFrom(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  const words = (v) => (Array.isArray(v) ? v.map(s).filter(Boolean).join(', ') : s(v)) || null;
+  const people = (Array.isArray(raw.people) ? raw.people : []).filter((p) => s(p?.id)).map((p) => ({
+    id: s(p.id), op: s(p.op), name: s(p.name) ?? s(p.joined) ?? s(p.email), email: s(p.email),
+    where: words(p.where), joined: !!p.joined, disconnected_at: s(p.disconnected_at), refused: s(p.refused),
+  }));
+  const phones = (Array.isArray(raw.phones) ? raw.phones : []).filter((p) => s(p?.id)).map((p) => ({
+    id: s(p.id), name: s(p.name) ?? 'A phone', platform: s(p.platform), last_seen_at: s(p.last_seen_at),
+  }));
+  return { on: raw.on === true, tunnel: ['up', 'retrying', 'down'].includes(raw.tunnel) ? raw.tunnel : 'up', people, phones };
+}
+
+/**
+ * B: who is connected to this board. A person the app knows (joined) is
+ * listed while the board hears from them (connected, or reconnecting) and
+ * while the owner has disconnected them, so Reconnect is one click from the
+ * header (service.tunnel v24). Somebody the board hears from whom the app
+ * does not name (no `op` on its row yet) is still listed, without buttons.
+ */
+function headerPeople(sharing, guests) {
+  if (!sharing?.on) return null;
+  const heard = new Map((guests ?? []).map((g) => [g.op, g]));
+  const rows = [];
+  const named = new Set();
+  for (const p of sharing.people) {
+    if (!p.joined) continue;
+    const g = p.op ? heard.get(p.op) : null;
+    if (p.op) named.add(p.op);
+    if (p.disconnected_at) rows.push({ id: p.id, name: p.name ?? g?.name ?? 'A guest', where: p.where, state: 'disconnected', at: p.disconnected_at, refused: p.refused });
+    else if (g) rows.push({ id: p.id, name: p.name ?? g.name ?? 'A guest', where: p.where, state: g.state, at: g.since, refused: p.refused });
+  }
+  for (const g of guests ?? []) if (!named.has(g.op)) rows.push({ id: null, name: g.name ?? 'A guest', where: null, state: g.state, at: g.since, refused: null });
+  const n = rows.filter((r) => r.state === 'connected').length;
+  const shaky = rows.some((r) => r.state === 'reconnecting');
+  return {
+    rows, connected: n,
+    tone: shaky ? 'amber' : n ? 'green' : '',
+    // A count only at two or more (costmo); "!" whenever anyone is reconnecting.
+    badge: shaky ? '!' : n >= 2 ? String(n) : null,
+    title: shaky ? 'People connected to your board: a connection is unsteady' : n ? `People connected to your board: ${n}` : 'People connected to your board: nobody right now',
+  };
+}
+
+/**
+ * D: phones and tablets, from each one's last request to the service
+ * (service-dev: an open phone asks every 2–4 s, so seen within 30 s is
+ * active). Amber with "!" while this computer cannot reach the service,
+ * since no phone can reach the board then.
+ */
+function headerPhones(sharing, nowMs = Date.now()) {
+  if (!sharing?.phones?.length) return null;
+  const rows = sharing.phones.map((p) => {
+    const t = Date.parse(p.last_seen_at ?? '');
+    return { ...p, active: Number.isFinite(t) && nowMs - t <= PHONE_ACTIVE_MS };
+  });
+  const cut = sharing.tunnel !== 'up';
+  const on = rows.filter((r) => r.active).length;
+  return {
+    rows, cut,
+    tone: cut ? 'amber' : on ? 'green' : '',
+    badge: cut ? '!' : null,
+    title: cut ? 'Phones and tablets: this computer cannot reach the service right now' : on ? `Phones and tablets: ${on} active` : 'Phones and tablets: none active',
+  };
+}
+
+/** The right-hand icons, in the row's order, left to right: D, C, B, A. */
+function headerIcons({ phones = null, boards = [], people = null, building = null } = {}) {
+  const out = [];
+  if (phones) out.push({ kind: 'phones', glyph: 'phone', tone: phones.tone, badge: phones.badge, title: phones.title });
+  if (boards.length) out.push({ kind: 'boards', glyph: 'boards', tone: '', badge: null, title: `Boards shared with you: ${boards.length}` });
+  if (people) out.push({ kind: 'people', glyph: 'people', tone: people.tone, badge: people.badge, title: people.title });
+  if (building) out.push({ kind: 'buildings', glyph: 'buildings', tone: '', badge: null, title: building.title, label: building.label });
+  return out;
+}
+
+function headerIconHtml(ic, open) {
+  const badge = ic.badge ? `<span class="ib-badge" aria-hidden="true">${esc(ic.badge)}</span>` : '';
+  const lbl = ic.label ? `<span class="ib-lbl">${esc(ic.label)}</span><span class="ib-car" aria-hidden="true">▾</span>` : '';
+  return `<button type="button" class="ib${ic.label ? ' wide' : ''}${ic.tone ? ` ${ic.tone}` : ''}${open ? ' open' : ''}" data-hpop="${ic.kind}" aria-haspopup="dialog" aria-expanded="${open ? 'true' : 'false'}" title="${esc(ic.title)}" aria-label="${esc(ic.title)}"><svg aria-hidden="true"><use href="#hdr-${ic.glyph}"/></svg>${lbl}${badge}</button>`;
+}
+
+/** "2:02 pm", the reader's own clock. */
+function clockAt(iso) {
+  const t = Date.parse(iso ?? '');
+  return Number.isFinite(t) ? new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase() : null;
+}
+/** "2 h ago", for a phone last seen. */
+function seenAgo(iso, nowMs = Date.now()) {
+  const t = Date.parse(iso ?? '');
+  if (!Number.isFinite(t)) return 'not seen yet';
+  const s = Math.max(0, Math.round((nowMs - t) / 1000));
+  if (s < 90) return 'last seen a minute ago';
+  if (s < 3600) return `last seen ${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `last seen ${Math.round(s / 3600)} h ago`;
+  return `last seen ${Math.round(s / 86400)} d ago`;
+}
+
+const GLYPH_OF = { connected: ['ok', '✓'], reconnecting: ['am', '!'], disconnected: ['', '–'] };
+function peoplePopHtml(people) {
+  const rows = people.rows.map((r) => {
+    const [cls, g] = GLYPH_OF[r.state] ?? GLYPH_OF.disconnected;
+    const at = clockAt(r.at);
+    const what = r.state === 'connected' ? (at ? `since ${at}` : 'connected')
+      : r.state === 'reconnecting' ? 'reconnecting' : `disconnected${at ? ` at ${at}` : ''}`;
+    const sub = [r.where, what].filter(Boolean).join(' · ');
+    const acts = r.id
+      ? `${r.state === 'disconnected'
+        ? `<button type="button" class="hp-btn" data-hp="reconnect" data-id="${esc(r.id)}" title="Let ${esc(r.name)} back in">Reconnect</button>`
+        : `<button type="button" class="hp-btn" data-hp="disconnect" data-id="${esc(r.id)}" title="Close ${esc(r.name)}'s connection until you reconnect them. Their invitation stays.">Disconnect</button>`}
+        <button type="button" class="hp-btn dg" data-hp="revoke" data-id="${esc(r.id)}" title="Take back ${esc(r.name)}'s invitation">Revoke</button>`
+      : '';
+    return `<div class="hp-row" data-person="${esc(r.id ?? '')}"><span class="hp-gl ${cls}" aria-hidden="true">${g}</span>
+      <span class="hp-gr"><span class="hp-nm">${esc(r.name)}</span><span class="hp-sub">${esc(sub)}</span></span>${acts}</div>${r.refused ? `<div class="hp-err">${esc(r.refused)}</div>` : ''}`;
+  }).join('');
+  return `<h3>Connected to your board</h3>${rows || '<div class="hp-empty">Nobody is connected right now.</div>'}
+    <div class="hp-ft"><span></span><button type="button" class="hp-link" data-hp="settings" data-section="sharing">Invite and manage in Settings</button></div>`;
+}
+
+function phonesPopHtml(phones, nowMs = Date.now()) {
+  const rows = phones.rows.map((p) => `<div class="hp-row"><span class="hp-gl ${p.active ? 'ok' : ''}" aria-hidden="true">${p.active ? '✓' : '–'}</span>
+      <span class="hp-gr"><span class="hp-nm">${esc(p.name)}</span><span class="hp-sub">${p.active ? 'active now' : esc(seenAgo(p.last_seen_at, nowMs))}</span></span></div>`).join('');
+  const cut = phones.cut ? '<div class="hp-empty">This computer can\'t reach the service right now, so phones can\'t reach this board. It keeps trying.</div>' : '';
+  return `<h3>Phones and tablets</h3>${cut}${rows}
+    <div class="hp-ft"><span></span><button type="button" class="hp-link" data-hp="settings" data-section="sharing">Pair and manage in Settings</button></div>`;
+}
+
+function buildingsPopHtml(picker) {
+  const rows = picker.rows.map((b) => `<button type="button" class="hp-row${b.on ? ' on' : ''}" data-building="${esc(b.id)}"${b.on ? ' aria-current="true"' : ''}>
+      <span class="hp-chk" aria-hidden="true">${b.on ? '✓' : ''}</span>
+      <span class="hp-gr"><span class="hp-nm">${esc(b.name)}</span><span class="hp-sub">${b.floors} floor${b.floors === 1 ? '' : 's'}${b.shared ? ' · shared' : ''}</span></span></button>`).join('');
+  return `<h3>Building</h3>${rows}<div class="hp-ft"><span></span><button type="button" class="hp-link" data-hp="settings" data-section="buildings">Manage in Settings</button></div>`;
+}
+
+/**
+ * ⓘ: what the bar used to print. A guest is told nothing of the board's
+ * machine (board.relay v4), so no port or database for one; a page seen
+ * remotely names the computer the board is on. `update` is the Settings
+ * line (latestText) or null where this page offers no updates; `inApp`
+ * hands Check for updates to the app's own About.
+ */
+function aboutPopHtml({ server, totals = {}, viewer = null, app = null, update = null, inApp = false, uptime = '' }) {
+  const s = server ?? {};
+  const guest = viewer?.role === 'guest';
+  const kv = [
+    ['Version', `${s.version ?? '?'}${s.commit ? ` (${String(s.commit).slice(0, 7)})` : ''}`],
+    app ? ['App', `Orchestratinator Desktop ${app}`] : null,
+    viewer?.remote && viewer.machine ? ['Computer', viewer.machine] : null,
+    guest ? null : ['Port', s.port],
+    guest ? null : ['Database', s.db_path],
+    ['Up', uptime],
+    ['Claim TTL', s.claim_ttl_minutes != null ? `${s.claim_ttl_minutes} min` : null],
+    guest ? null : ['Sessions', `${totals.live_sessions ?? 0} live · session TTL ${s.session_ttl_minutes ?? '?'} min`],
+    ['Server time', s.now ? `${String(s.now).replace('T', ' ').slice(0, 19)}Z` : null],
+  ].filter((r) => r && r[1] != null && r[1] !== '');
+  const check = guest ? '' : (inApp || update !== null) ? '<button type="button" class="hp-link" data-hp="check">Check for updates</button>' : '';
+  return `<h3>About this board</h3><dl class="hp-kv">${kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd data-k="${esc(k.toLowerCase().replace(/ /g, '-'))}">${esc(v)}</dd>`).join('')}</dl>
+    ${check || update ? `<div class="hp-ft"><span class="muted">${esc(update ?? '')}</span>${check}</div>` : ''}`;
+}
+
+/* ---------- end header ---------- */
 
 /* ---------- a board that is away: what the page decides ---------- */
 /**
@@ -319,92 +519,184 @@ function setBuilding(id) {
   } catch { /* the address is only for a reload */ }
   ui.lastChannelSig = null;
   window.floorSetFloor?.(null);
-  drawBuildingPick();
+  drawHeader();
   tick();
 }
 
-function drawBuildingPick() {
-  const pick = document.getElementById('building-pick');
-  if (!pick) return;
+/* The header's right-hand icons and their popouts ("header: what the page
+   decides"), in a floor or board window only: a popout, a meeting room and
+   the settings page have no header. Drawn from what was last heard: the
+   buildings and the board's channels (/api/state), who is connected
+   (/api/floor's `guests`), and what the desktop app said (orchBoards,
+   orchSharing). */
+const hdr = { open: null, sharing: null, guests: [], sig: '', popSig: '' };
+const guestBoards = { list: [] };
+function headerParts() {
   const v = ui.state?.viewer ?? globalThis.floorViewer?.() ?? null;
-  const html = buildingChips(buildingsSeen, currentBuilding(), v?.remote ? (v.machine ?? null) : null);
-  if (pick.dataset.sig !== html) { pick.dataset.sig = html; pick.innerHTML = html; }
-}
-window.buildings = { note: (list) => { noteBuildings(list); drawBuildingPick(); }, current: () => currentBuilding(), set: setBuilding, list: () => buildingsSeen };
-
-/* The guest boards' row: drawn from what the app last said, in a floor or
-   board window only (not a popout, a meeting room or the settings page). */
-const guestBoards = { list: [], renaming: null };
-function drawGuestBoards() {
-  const row = document.getElementById('guest-boards');
-  if (!row || POPOUT || SETTINGS_PAGE) return;
-  if (guestBoards.renaming && row.contains(document.activeElement)) return;
-  guestBoards.renaming = null;
-  const html = guestBoardsHtml(guestBoards.list);
-  if (row.dataset.sig !== html) { row.innerHTML = html; row.dataset.sig = html; }
-  row.hidden = !guestBoards.list.length;
-}
-function guestBoardAsk(url) {
-  try { window.open(url, '_blank'); } catch { /* the app said no: nothing to undo */ }
-}
-function guestBoardRename(chip) {
-  const id = chip.dataset.guestBoard;
-  const b = guestBoards.list.find((x) => x.id === id);
-  if (!b) return;
-  guestBoards.renaming = id;
-  const btn = chip.querySelector('.gb-open');
-  const input = document.createElement('input');
-  input.className = 'input gb-input';
-  input.type = 'text';
-  input.maxLength = 60;
-  input.value = b.label;
-  input.setAttribute('aria-label', `Label for ${b.name} (Return saves, Escape cancels; empty puts back "${b.name}")`);
-  input.placeholder = b.name;
-  btn.hidden = true;
-  chip.append(input);
-  input.focus();
-  input.select();
-  let done = false;
-  const finish = (save) => {
-    if (done) return;
-    done = true;
-    if (save && input.value.trim() !== b.label) {
-      guestBoardAsk(guestBoardUrl(location.pathname, id, input.value));
-      // Drawn at once with the new label; the app's next set says it for good.
-      b.label = input.value.trim() || b.name;
-    }
-    guestBoards.renaming = null;
-    const row = document.getElementById('guest-boards');
-    if (row) row.dataset.sig = '';
-    input.blur();
-    drawGuestBoards();
+  const owner = v?.role !== 'guest';
+  const shared = new Set((hdr.sharing?.people ?? []).filter((p) => p.joined && !p.disconnected_at).flatMap((p) => (p.where ?? '').split(', ').filter(Boolean)));
+  return {
+    v,
+    building: buildingPicker(buildingsSeen, currentBuilding(), ui.state?.channels ?? [], shared, v?.remote ? (v.machine ?? null) : null),
+    boards: guestBoards.list,
+    people: owner ? headerPeople(hdr.sharing, hdr.guests) : null,
+    phones: owner ? headerPhones(hdr.sharing) : null,
   };
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
-  });
-  input.addEventListener('blur', () => finish(false));
 }
-document.getElementById('guest-boards')?.addEventListener('click', (e) => {
-  const chip = e.target.closest('[data-guest-board]');
-  if (!chip || !e.target.closest('[data-gb="open"]')) return;
-  guestBoardAsk(guestBoardUrl(location.pathname, chip.dataset.guestBoard));
+function drawHeader() {
+  if (POPOUT || SETTINGS_PAGE) return;
+  const group = document.getElementById('hdr-group');
+  if (!group) return;
+  const parts = headerParts();
+  const icons = headerIcons(parts);
+  // A popout whose button is gone (the last board left, sharing turned off) closes.
+  if (hdr.open && hdr.open !== 'about' && !icons.some((ic) => ic.kind === hdr.open)) closeHeaderPop();
+  const html = icons.map((ic) => headerIconHtml(ic, hdr.open === ic.kind)).join('');
+  if (hdr.sig !== html) {
+    hdr.sig = html;
+    const had = document.activeElement?.closest?.('#hdr-group [data-hpop]')?.dataset.hpop ?? null;
+    group.innerHTML = html;
+    if (had) group.querySelector(`[data-hpop="${had}"]`)?.focus();
+  }
+  document.getElementById('hdr-div').hidden = !icons.length;
+  if (hdr.open) drawHeaderPop(parts);
+}
+function headerPopHtml(kind, parts) {
+  if (kind === 'about') {
+    const st = ui.state ?? {};
+    return aboutPopHtml({
+      server: st.server, totals: st.totals, viewer: parts.v, inApp: IN_APP,
+      app: /\bOrchestratinatorDesktop\/(\d+\.\d+\.\d+[\w.+-]*)/.exec(navigator.userAgent)?.[1] ?? null,
+      update: st.update ? latestText(st.update) : null,
+      uptime: st.server ? duration(st.server.uptime_seconds) : '',
+    });
+  }
+  if (kind === 'buildings' && parts.building) return buildingsPopHtml(parts.building);
+  if (kind === 'boards' && parts.boards.length) return guestBoardsPopHtml(parts.boards);
+  if (kind === 'people' && parts.people) return peoplePopHtml(parts.people);
+  if (kind === 'phones' && parts.phones) return phonesPopHtml(parts.phones);
+  return null;
+}
+function drawHeaderPop(parts = headerParts()) {
+  const pop = document.getElementById('hdr-pop');
+  const btn = document.querySelector(`[data-hpop="${hdr.open}"]`);
+  const html = hdr.open ? headerPopHtml(hdr.open, parts) : null;
+  if (!pop || !btn || html == null) { closeHeaderPop(); return; }
+  if (hdr.popSig !== html) {
+    hdr.popSig = html;
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    // Patched, not replaced, so a press held across a poll still lands (#37).
+    if (pop.hidden || !pop.firstChild) pop.replaceChildren(tpl.content); else patchBody(pop, tpl.content);
+  }
+  pop.setAttribute('aria-label', btn.getAttribute('aria-label') ?? '');
+  pop.dataset.kind = hdr.open;
+  pop.hidden = false;
+  placeHeaderPop(pop, btn);
+}
+/** Under its button, kept on screen; the pointer stays over the button's middle. */
+function placeHeaderPop(pop, btn) {
+  const r = btn.getBoundingClientRect();
+  const w = pop.offsetWidth;
+  const mid = r.left + r.width / 2;
+  const left = Math.max(8, Math.min(window.innerWidth - w - 8, mid - w / 2));
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.top = `${Math.round(r.bottom + 9)}px`;
+  pop.style.setProperty('--tip', `${Math.round(Math.max(10, Math.min(w - 20, mid - left - 5)))}px`);
+}
+function openHeaderPop(kind) {
+  hdr.open = kind;
+  hdr.popSig = '';
+  for (const b of document.querySelectorAll('[data-hpop]')) {
+    const on = b.dataset.hpop === kind;
+    b.classList.toggle('open', on);
+    b.setAttribute('aria-expanded', on ? 'true' : 'false');
+  }
+  hdr.sig = '';
+  drawHeader();
+  if (kind === 'about') drawHeaderPop();
+}
+function closeHeaderPop() {
+  const was = hdr.open;
+  hdr.open = null;
+  hdr.popSig = '';
+  const pop = document.getElementById('hdr-pop');
+  if (pop) { pop.hidden = true; pop.replaceChildren(); }
+  for (const b of document.querySelectorAll('[data-hpop].open')) { b.classList.remove('open'); b.setAttribute('aria-expanded', 'false'); }
+  return was;
+}
+/** A hand-back to the desktop app: a window.open of this page's address that its open handler takes. */
+function askApp(query) {
+  try { window.open(`${location.pathname}?${query}`, '_blank'); } catch { /* the app said no: nothing to undo */ }
+}
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest?.('[data-hpop]');
+  if (btn) {
+    const kind = btn.dataset.hpop;
+    if (closeHeaderPop() !== kind) openHeaderPop(kind);
+    return;
+  }
+  const pop = document.getElementById('hdr-pop');
+  if (!pop || pop.hidden) return;
+  if (!pop.contains(e.target)) { closeHeaderPop(); return; }
+  const b = e.target.closest('[data-building]');
+  if (b) {
+    if ((e.button ?? 0) !== 0) return;
+    closeHeaderPop();
+    if (e.metaKey || e.ctrlKey || e.shiftKey) { window.open(buildingHref(b.dataset.building), '_blank', 'noopener'); return; }
+    setBuilding(b.dataset.building);
+    return;
+  }
+  const gb = e.target.closest('[data-gb="open"]');
+  if (gb) { closeHeaderPop(); askApp(guestBoardUrl(location.pathname, gb.dataset.guestBoard).split('?')[1]); return; }
+  const act = e.target.closest('[data-hp]');
+  if (!act) return;
+  const what = act.dataset.hp;
+  if (what === 'settings') {
+    closeHeaderPop();
+    if (IN_APP) askApp(`settings=${act.dataset.section === 'buildings' ? 'sharing' : act.dataset.section}`);
+    else openSettings();
+    return;
+  }
+  if (what === 'check') {
+    closeHeaderPop();
+    if (IN_APP) { askApp('settings=about&check=1'); return; }
+    openSettings();
+    if (ui.state?.update) updateAction('checknow', act);
+    return;
+  }
+  if (what === 'disconnect' || what === 'reconnect' || what === 'revoke') {
+    // The app holds the owner's Key, so it makes the call; its next set()
+    // redraws the row, with the service's words when it was refused.
+    askApp(`sharing_${what === 'revoke' ? 'remove' : what}=${encodeURIComponent(act.dataset.id)}`);
+    act.disabled = true;
+  }
 });
-document.getElementById('guest-boards')?.addEventListener('contextmenu', (e) => {
-  const chip = e.target.closest('[data-guest-board]');
-  // The board this window shows is information only: nothing to open, nothing to rename here.
-  if (!chip || guestBoards.renaming || chip.classList.contains('here')) return;
+// Escape closes the popout and nothing else: caught first, so the floor's
+// own Escape (which closes an open desk panel) never sees it. Without that,
+// reading ⓘ over an open panel and pressing Escape took the panel too
+// (check-relayed, 2026-12-02).
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !hdr.open) return;
+  e.stopImmediatePropagation();
   e.preventDefault();
-  guestBoardRename(chip);
-});
-document.getElementById('guest-boards')?.addEventListener('keydown', (e) => {
-  const chip = e.target.closest?.('[data-guest-board]');
-  if (chip && e.key === 'F2' && !guestBoards.renaming && !chip.classList.contains('here')) { e.preventDefault(); guestBoardRename(chip); }
-});
+  const kind = closeHeaderPop();
+  document.querySelector(`[data-hpop="${kind}"]`)?.focus();
+}, true);
+window.addEventListener('resize', () => { if (hdr.open) drawHeaderPop(); });
+window.buildings = { note: (list) => { noteBuildings(list); drawHeader(); }, current: () => currentBuilding(), set: setBuilding, list: () => buildingsSeen };
+/* Who is connected right now, from the floor's poll (owner only). */
+window.orchHeader = { floor: (f) => { hdr.guests = Array.isArray(f?.guests) ? f.guests : []; drawHeader(); } };
 window.orchBoards = {
-  set: (list) => { guestBoards.list = guestBoardsList(list); drawGuestBoards(); return guestBoards.list.length; },
+  set: (list) => { guestBoards.list = guestBoardsList(list); drawHeader(); return guestBoards.list.length; },
   get: () => guestBoards.list.map((b) => ({ ...b })),
   here: () => { const b = guestBoardHere(guestBoards.list); return b ? { ...b } : null; },
+};
+/* The desktop app's word on sharing (desktop-dev's shape, 2026-12-02): the
+   switch, the tunnel, who was invited and the paired phones. */
+window.orchSharing = {
+  set: (raw) => { hdr.sharing = sharingFrom(raw); drawHeader(); return !!hdr.sharing; },
+  get: () => (hdr.sharing ? JSON.parse(JSON.stringify(hdr.sharing)) : null),
 };
 
 /* ---------- formatting ---------- */
@@ -652,20 +944,12 @@ function renderChannels(state) {
 }
 
 function renderServer(state) {
-  const s = state.server;
-  const shown = headerVersion(navigator.userAgent, s.version);
-  el.version.textContent = shown.text;
-  el.version.title = shown.title;
-  // A guest is told nothing of the board's machine (board.relay v4), so its
-  // header carries no port or path either, rather than printing the gaps.
-  if (state.viewer?.role === 'guest') { el.meta.textContent = ''; el.meta.title = ''; return; }
-  el.meta.textContent = `up ${duration(s.uptime_seconds)} · port ${s.port} · db ${s.db_path} · claim ttl ${s.claim_ttl_minutes}m · ${s.now.replace('T', ' ').slice(0, 19)}Z`;
-  // Connection churn is a client trait, not a coordination fact — keep it out of
-  // the way, but reachable when a session count looks surprising.
-  const st = s.session_stats ?? {};
-  el.meta.title =
-    `${state.totals.live_sessions} live session(s) · session ttl ${s.session_ttl_minutes}m\n` +
-    `since start: ${st.opened ?? 0} opened, ${st.superseded ?? 0} superseded, ${st.expired ?? 0} expired`;
+  // The version, port, database, uptime and clock are ⓘ's (costmo,
+  // 2026-12-02), and its hover names the version the way the bar did: the
+  // app's inside the app, this instance's in a browser (headerVersion).
+  const shown = headerVersion(navigator.userAgent, state.server.version);
+  if (el.info) el.info.title = `About this board · ${shown.text}${shown.title ? ` (${shown.title})` : ''}`;
+  if (hdr.open === 'about') drawHeaderPop();
 }
 
 function syncChannelFilter(state) {
@@ -1979,7 +2263,7 @@ async function buildingAct(path, body, { keepEdit = false } = {}) {
     if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
     ui.state = await getJson('./api/state');
     noteBuildings(ui.state.buildings);
-    drawBuildingPick();
+    drawHeader();
     // Drawn from the answer just fetched. The tick below draws it too, but
     // a poll already in flight was asked before this action and returns at
     // once, so this is the draw that is sure to be current. A page mutant
@@ -2647,7 +2931,7 @@ async function tick({ background = false } = {}) {
     ui.hasMore = activity.count >= ui.limit;
     ui.state = state;
     noteBuildings(state.buildings);
-    drawBuildingPick();
+    drawHeader();
     renderBuildingsSection();
     renderServer(state);
     renderUpdate(state);

@@ -8,14 +8,33 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛰️</text></svg>">
 </head>
 <body>
+  <!-- The header's glyphs (site-designer, 2026-12-02, header-glyphs.svg):
+       a 24-unit box, drawn with fill none and stroke currentColor. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="hdr-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M12 11v5.6"/><circle cx="12" cy="7.7" r=".35" class="f"/></symbol>
+<symbol id="hdr-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 3.8v4.6h-4.6"/></symbol>
+<symbol id="hdr-settings" viewBox="0 0 24 24"><path d="M19.25 10.53 L21.52 10.76 L21.52 13.24 L19.25 13.47 L18.17 16.09 L19.61 17.85 L17.85 19.61 L16.09 18.17 L13.47 19.25 L13.24 21.52 L10.76 21.52 L10.53 19.25 L7.91 18.17 L6.15 19.61 L4.39 17.85 L5.83 16.09 L4.75 13.47 L2.48 13.24 L2.48 10.76 L4.75 10.53 L5.83 7.91 L4.39 6.15 L6.15 4.39 L7.91 5.83 L10.53 4.75 L10.76 2.48 L13.24 2.48 L13.47 4.75 L16.09 5.83 L17.85 4.39 L19.61 6.15 L18.17 7.91Z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="hdr-buildings" viewBox="0 0 24 24"><path d="M2.5 21h19"/><path d="M4.5 21V4.5a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1V21"/><path d="M13.5 9.5h5a1 1 0 0 1 1 1V21"/><path d="M7.5 7.5h3M7.5 11h3M7.5 14.5h3M16 13.5h1M16 17h1"/></symbol>
+<symbol id="hdr-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20.2c0-3.6 2.8-6 6.2-6s6.2 2.4 6.2 6"/><path d="M15.2 4.9a3.3 3.3 0 0 1 0 6.3"/><path d="M17.3 14.5c2.4.6 3.9 2.7 3.9 5.7"/></symbol>
+<symbol id="hdr-boards" viewBox="0 0 24 24"><path d="M19.5 13.5V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V6A1.5 1.5 0 0 1 5 4.5h5.5"/><path d="M14.5 3.5h6v6M20.5 3.5l-9 9"/></symbol>
+<symbol id="hdr-phone" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.2"/><path d="M10.5 18.2h3"/></symbol>
+  </svg>
   <header class="topbar">
     <div class="brand">
       <span id="live-dot" class="dot" title="connection to the server"></span>
       <h1>orchestratinator</h1>
-      <span id="version" class="muted mono"></span>
+      <!-- Version, port, database, uptime and the clock are in this panel
+           now, not on the bar (costmo, 2026-12-02: "We're trying to
+           de-clutter the interface here"). -->
+      <button id="about-btn" class="ib ib-sm" type="button" data-hpop="about" aria-haspopup="dialog" aria-expanded="false" title="About this board" aria-label="About this board"><svg aria-hidden="true"><use href="#hdr-info"/></svg></button>
     </div>
-    <div class="topbar-meta muted mono" id="server-meta"></div>
+    <div class="topbar-gap"></div>
     <div class="topbar-actions">
+      <!-- Phones, boards shared with you, people connected to you, the
+           building: each drawn only when it applies (app.js, "header: what
+           the page decides"), and the divider only when any is. -->
+      <div class="hdr-group" id="hdr-group"></div>
+      <span class="vdiv" id="hdr-div" hidden></span>
       <!--
         Two views of one server. The board is the original and stays exactly as
         it was; the floor is for the people who operate this without having
@@ -26,32 +45,25 @@
         <button class="chip on" data-view="board" title="The board — channels, agents, tasks">board</button>
         <button class="chip" data-view="floor" title="The floor — one room per channel, one desk per agent">floor</button>
       </div>
-      <!-- The buildings (the service round, 2026-11-24): a chip each once
-           the board has two, and nothing before. Both views show the one
-           picked. Made and renamed in Settings. -->
-      <div class="chips" id="building-pick"></div>
       <span id="admin-state" class="admin-locked mono hidden"></span>
-      <!-- Auto-refresh is a row in Settings (costmo, 2026-11-19); ↻ is an
-           action and stays here. -->
-      <button id="refresh-now" class="btn" title="Refresh now">↻</button>
       <!-- Shown only while checking for updates is on and the followed branch
            has a commit this build lacks, or while an update runs (issue #40).
            The one place an update is offered. -->
       <button id="update-btn" class="btn update" type="button" hidden>Update available</button>
-      <button id="open-settings" class="btn" title="Settings — auto-refresh, how new floors open, updates, export and restore">⚙</button>
+      <!-- Auto-refresh is a row in Settings (costmo, 2026-11-19); ↻ is an
+           action and stays here. Plain icons, no box (costmo, 2026-12-02). -->
+      <button id="refresh-now" class="ib" type="button" title="Refresh now" aria-label="Refresh now"><svg aria-hidden="true"><use href="#hdr-refresh"/></svg></button>
+      <button id="open-settings" class="ib" type="button" title="Settings — auto-refresh, how new floors open, updates, export and restore" aria-label="Settings"><svg aria-hidden="true"><use href="#hdr-settings"/></svg></button>
     </div>
   </header>
+  <!-- The header's popouts, one open at a time, hung under their button. -->
+  <div id="hdr-pop" class="hpop" role="dialog" hidden></div>
 
   <!-- The board does not answer (its app quit, its computer offline, or a
        session through the service ended): said here, over everything, and
        nothing is sent until it is back (floor.js, boardDownWords). -->
   <div id="board-down" class="board-down-bar hidden" role="status"></div>
 
-  <!-- The boards this operator was invited into, a button each, under the
-       header (costmo, 2026-11-27). The desktop app knows them and says them
-       through window.orchBoards; a browser never has any, so it never shows
-       (app.js, "guest boards"). -->
-  <div id="guest-boards" class="guest-boards" role="toolbar" aria-label="Boards you were invited to" hidden></div>
 
   <main>
     <!--

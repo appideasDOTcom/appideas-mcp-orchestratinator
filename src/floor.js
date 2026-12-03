@@ -381,6 +381,64 @@ const secondsSince = (isoStr, nowMs) => {
   const at = isoStr ? Date.parse(isoStr) : NaN;
   return Number.isFinite(at) ? (nowMs - at) / 1000 : Infinity;
 };
+
+/*
+ * Who is connected to this board from another computer, for the header's
+ * people panel (costmo, 2026-12-02: "who is connected, basic connection
+ * information"; site-designer's sheet). The service cannot say it: its Keys
+ * are per computer, not per board (service-dev, msgs 6399 and 6404). The
+ * board can, because every request a guest makes reaches it relayed and
+ * signed with the guest's `op`: a page polls every few seconds, a host
+ * polls its work within 25 s. So a guest is
+ *   connected     a relayed request of theirs answered in the last
+ *                 GUEST_LIVE_MS, or one of their hosts is live;
+ *   reconnecting  neither, but heard from within GUEST_RECENT_MS: the
+ *                 amber state, a connection that dropped and may come back;
+ *   away          older than that, and left out of the list.
+ * `since` is when the current spell began: a request after a gap longer
+ * than GUEST_LIVE_MS starts a new one. Kept in memory (like the away clock
+ * above it), so after a board restart a spell reads as starting then.
+ */
+export const GUEST_LIVE_MS = 30_000;
+export const GUEST_RECENT_MS = 5 * 60_000;
+export function noteGuestSeen(seen, op, name, nowMs) {
+  if (!op) return seen;
+  const was = seen.get(op);
+  const since = was && nowMs - was.at <= GUEST_LIVE_MS ? was.since : nowMs;
+  seen.set(op, { name: name ?? was?.name ?? null, at: nowMs, since });
+  return seen;
+}
+/**
+ * `hosts`: rows with operator, operator_name, last_seen (the store's
+ * listHosts). `cut`: ops whose access the service has ended or paused
+ * (POST /api/relay/access with no buildings). Such a guest is not
+ * "reconnecting" for five minutes on its host's last heartbeat: its host
+ * cannot even say it left, since its unregister is refused once the card is
+ * revoked (desktop-dev's header walk, 2026-12-02: B read amber "a
+ * connection is unsteady" for somebody just revoked).
+ */
+export function guestPresence(seen, hosts, nowMs, cut = new Set()) {
+  const by = new Map();
+  for (const [op, s] of seen ?? []) by.set(op, { op, name: s.name, at: s.at, since: s.since, host_live: false });
+  for (const h of hosts ?? []) {
+    if (!h.operator || cut.has(h.operator)) continue;
+    const at = Date.parse(iso(h.last_seen) ?? '');
+    if (!Number.isFinite(at)) continue;
+    const g = by.get(h.operator) ?? { op: h.operator, name: h.operator_name ?? null, at: 0, since: null, host_live: false };
+    if (!g.name && h.operator_name) g.name = h.operator_name;
+    if (at > g.at) g.at = at;
+    if ((nowMs - at) / 1000 < HOST_STALE_SECONDS) g.host_live = true;
+    by.set(h.operator, g);
+  }
+  const out = [];
+  for (const g of by.values()) {
+    const state = g.host_live || nowMs - g.at <= GUEST_LIVE_MS ? 'connected'
+      : nowMs - g.at <= GUEST_RECENT_MS ? 'reconnecting' : null;
+    if (!state) continue;
+    out.push({ op: g.op, name: g.name, state, last_seen: new Date(g.at).toISOString(), since: state === 'connected' && g.since ? new Date(g.since).toISOString() : null });
+  }
+  return out.sort((a, b) => String(a.name ?? a.op).localeCompare(String(b.name ?? b.op)));
+}
 /* How many recent tool calls a desk carries for its monitor. A shade more than
    the four lines the screen shows, so a browser that missed a poll still has
    the run to type rather than a gap. */
@@ -490,6 +548,17 @@ export const NUDGE_QUIET_MS = Number(process.env.ORCH_NUDGE_QUIET_MS) || 120_000
  * Run after `mine` and `meeting` are set. Additive: `ok`, `code`, `reason`,
  * `host` and `opens` are as they were. `nudged`: deskKey -> ms, the board's
  * memory of the bell's word going out (live.nudged).
+ *
+ * Whose agent it is does not matter here (costmo, 2026-12-02, by dialog,
+ * "Count them, allow nudge", then: "I can currently nudge the macos agents
+ * from the windows desktop app ... It is expected by me"). His Windows PC's
+ * agents, a guest account on his board, had mail, and the phone's Needs you
+ * and Nudge all said nothing while the desktop page counted them. Every
+ * agent on a floor this viewer can see is due when it has mail, on either
+ * side of a shared floor: a nudge only sends an agent to its own mail, and
+ * the bell's word was always an ordinary message either way. Everything
+ * else about another operator's agent (its prompts, model, commands,
+ * Autopilot, marking its mail read) stays its own operator's.
  */
 export function markNudges(out, nudged = null, nowMs = Date.now(), auto = null) {
   const due = new Set();
@@ -503,7 +572,7 @@ export function markNudges(out, nudged = null, nowMs = Date.now(), auto = null) 
       if (at != null && !quiet) { nudged.delete(k); auto?.delete(k); }
       // Autopilot on or off, the same (0.17.3): an Autopilot nudge's own
       // quiet time does not hide the agent from its operator.
-      const can = waiting > 0 && !!d.nudge?.ok && d.mine !== false && !d.hidden && !c.archived;
+      const can = waiting > 0 && !!d.nudge?.ok && !d.hidden && !c.archived;
       const isDue = can && (!quiet || !!auto?.has(k));
       const inAll = isDue;
       d.nudge = { ...(d.nudge ?? { ok: false }), waiting, due: isDue, in_all: inAll, nudged_at: quiet ? new Date(at).toISOString() : null };
@@ -597,7 +666,7 @@ export function markNeeds(out, mail = null) {
   }
   for (const { c, d } of desks.values()) {
     const n = d.nudge;
-    if (!n || !(n.due || (n.nudged_at && n.waiting > 0)) || d.mine === false || d.hidden || c.archived) continue;
+    if (!n || !(n.due || (n.nudged_at && n.waiting > 0)) || d.hidden || c.archived) continue;
     const w = mail?.get(deskKey(c.channel, d.agent)) ?? {};
     const m = w.message ?? null;
     const t = w.task ?? null;
@@ -612,6 +681,9 @@ export function markNeeds(out, mail = null) {
       // What Mark as read advances to: the newest message this row was drawn for.
       up_to: d.board?.unread_max_id ?? null,
       due: !!n.due, nudged_at: n.nudged_at ?? null, opens: !!n.opens,
+      // false on another operator's agent (markNudges): anyone may nudge it;
+      // a guest may not mark the owner's agents' mail read (needs/read).
+      mine: d.mine !== false,
       ...(d.autopilot?.paused ? { autopilot_paused: d.autopilot.paused } : {}),
     });
   }
@@ -619,6 +691,17 @@ export function markNeeds(out, mail = null) {
   needs.sort((a, b) => when(a) - when(b) || (a.key < b.key ? -1 : 1));
   out.needs = needs;
   return out;
+}
+
+/**
+ * Whether a nudge row's mail may be marked read by this viewer, as the
+ * desktop has it (costmo, 2026-12-02: "the phone to behave the same way as
+ * the desktop app"): the owner marks any agent's mail read there (the
+ * backlog dialog's advance), and a guest reaches no such route, so a guest
+ * marks only its own agents' mail read. Null when it may; else the code.
+ */
+export function readRefusal(row, guest) {
+  return row?.mine === false && guest ? 'desk_not_yours' : null;
 }
 
 /** The rows of a viewer's needs[] that a list of keys names, each once, in the list's order. */
@@ -4776,6 +4859,19 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     }
     next();
   };
+  // Guests reaching this board, for the header's people panel (guestPresence
+  // above). Mounted after the guest scope (createScope, src/server.js), so a
+  // request the scope refused never arrives here, and a paused or revoked
+  // card is refused by the service before the board. Whatever arrives is
+  // the guest there now, a route's own 4xx included (a bad body is still a
+  // person at the other end), so it counts as it arrives.
+  const guestsSeen = new Map();
+  const guestsCut = new Set();
+  router.guestSeen = (req, res, next) => {
+    const r = req.relay;
+    if (r?.role === 'guest' && r.op) { guestsCut.delete(r.op); noteGuestSeen(guestsSeen, r.op, r.name, Date.now()); }
+    next();
+  };
   const askAutopilot = () => {
     // The agent nudged longest ago goes first, so one host's slot (one
     // auto-nudge a host every WAKE_SPACING_MS) is shared: in table order the
@@ -5207,6 +5303,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       dropped.push({ channel: d.channel, agent: d.agent });
     }
     if (!still.length) for (const h of hosts) { store.setHostState(h, 'offline'); store.retireHost(h); }
+    // Nobody connected any more, for the header's people (guestPresence):
+    // revoked, unshared, disconnected or paused, the guest is gone now, not
+    // "reconnecting" for five minutes. Heard from again (a reconnect, a new
+    // card), it is counted again.
+    if (still.length) guestsCut.delete(op); else { guestsSeen.delete(op); guestsCut.add(op); }
     const detail = paused
       ? `a guest's access is paused (the owner's subscription lapsed); ${dropped.length} desk(s) offline until it is renewed`
       : still.length ? `a guest's access now opens ${still.length} building(s); ${dropped.length} desk(s) left the floor` : `a guest's access ended; ${dropped.length} desk(s) left the floor`;
@@ -5265,6 +5366,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const hostOp = new Map(store.listHosts().map((h) => [h.host_id, h.operator ?? null]));
     out.hosts = out.hosts.map((h) => ((hostOp.get(h.host_id) ?? null) === me ? h : { ...h, canary: null }));
     const guest = guestOf(req);
+    // Who is connected from another computer: the owner's to read, never a
+    // guest's (the header's people panel; guestPresence).
+    if (!guest) out.guests = guestPresence(guestsSeen, store.listHosts(), Date.now(), guestsCut);
     if (guest) {
       // A guest sees its card's buildings and nothing else (board.relay v4).
       const keep = guestFloors(store, guest, out.channels.map((c) => c.channel));
@@ -5339,10 +5443,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const agent = str(req.body?.agent);
     if (!channel) return res.status(400).json({ error: 'channel (with or without agent) a meeting id, or keys is required' });
     if (agent) {
-      // Another operator's agent is not this one's to nudge: a nudge sends
-      // it to its own mail, which is its operator's call (board.relay v5).
+      // Any agent on a floor this viewer can see, its own or another
+      // operator's (costmo, 2026-12-02; markNudges): the bell's word.
       if (!deskOn(channel, agent)) return res.status(409).json(hostedOrWhyNot(channel, agent).error ? hostedOrWhyNot(channel, agent) : { error: `${agent} is not on ${channel}.`, code: 'not_hosted' });
-      if (deskOn(channel, agent).mine === false) return res.status(403).json({ error: `${agent} on ${channel} is another operator's desk.`, code: 'desk_not_yours' });
       const r = one(channel, agent);
       return res.status(r.ok ? 200 : 409).json(r.ok ? { ok: true, nudged: [agent], results: [r] } : { error: r.error, code: r.code, results: [r] });
     }
@@ -5468,6 +5571,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const read = [];
     for (const n of rows) {
       if (n.type === 'nudge') {
+        const refused = readRefusal(n, !!guestOf(req));
+        if (refused) { skipped.push({ key: n.key, code: refused }); continue; }
         if (!n.unread || !n.up_to) { skipped.push({ key: n.key, code: 'nothing_unread' }); continue; }
         const before = store.unreadCounts().find((r) => r.channel === n.channel && r.agent === n.agent)?.unread ?? 0;
         store.advancePollCursor(n.channel, n.agent, n.up_to);

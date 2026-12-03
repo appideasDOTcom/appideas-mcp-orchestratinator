@@ -477,8 +477,9 @@ This repo's half of M1:
   and nothing an agent does reads its building. Every board has one
   default ("Main"), and a floor with no building of its own, or one
   naming a building that isn't here, is in it. So every board from before
-  is unchanged. The page shows one building at a time: header chips once
-  there are two, `?building=` in the address, and Settings ▸ Buildings.
+  is unchanged. The page shows one building at a time: the header's
+  building button once there are two (a chip each until 2026-12-02, "The
+  header round"), `?building=` in the address, and Settings ▸ Buildings.
   The scope is in `onBoard`/`putAway`, so every list on both views follows
   it.
 - **A relayed request** (`src/relay.js`, contract `board.relay`, copy
@@ -591,9 +592,12 @@ and 36).
   - a trash can for an empty building that isn't the default;
   - ⊕ opens a row being named;
   - the section folds (`orch.buildingsFolded`, kept in this browser).
-- **The boards this operator was invited into** are a row of pills under
-  the header (`#guest-boards`, contract `orchestratinator.guest_boards`
-  v3 on the orchestratinator-desktop channel).
+- **The boards this operator was invited into** were a row of pills under
+  the header until 2026-12-02 and are the header's boards icon and its
+  popout since ("The header round"; contract
+  `orchestratinator.guest_boards` v3 on the orchestratinator-desktop
+  channel). What follows holds for the popout's rows; renaming moved to
+  the app's Sharing rows.
   - The app knows the cards and calls `window.orchBoards.set(list)`. The
     page hands every act back by `window.open` of its own address
     (`?guest_board=<id>[&label=]`), because board pages have no preload.
@@ -859,7 +863,7 @@ the routes, fields and codes a phone relies on.
     the floor leaves them to the meeting: the phone's design (a meeting is
     where its agents are). The desktop's floor tab counts them too, his
     ruling for a tab; these are different surfaces, on purpose.
-  - **Another operator's agent is never due, and its bell is
+  - **(Until 2026-12-02; nudges run both ways since, "The header round".) Another operator's agent is never due, and its bell is
     `desk_not_yours`**: a nudge sends an agent to its own mail.
   - **A nudge's turn is marked** (`fromOf`: `nudge: 'operator'` for the
     bell's word, `'floor'` for the board's own wake, `WAKE_PREFIX`).
@@ -1129,6 +1133,70 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The header round (2026-12-02, after 0.17.3)
+
+costmo's list in the room: the version, port and database off the bar into
+an ⓘ, the building pills and the invited-boards pills replaced by icons,
+↻ and ⚙ plain. **Design is site-designer's** (his words, the same hour:
+"We have a designer to design things", then "You need to be funneling
+design decisions through the design agent"). A developer's question about
+how something looks or where it sits goes to site-designer, not to him;
+only behaviour and scope go to him, through coordinator. He picked one
+row from site-designer's sheets (`appideas-designer/projects/
+orchestratinator-header/review/header-final-*`, glyphs in
+`header-glyphs.svg`, inlined in `index.html`).
+- **The bar**: dot · name · ⓘ, then right to left: ⚙ ↻ board/floor, a
+  divider, A the building (its name on the button), B people connected to
+  you, C boards shared with you, D phones. Each icon only when it
+  applies, and the divider only when any is. No meta text on the bar at
+  all. Under ~560 px the right-hand controls wrap under the name.
+- **ⓘ** ("About this board") is version, app, port, database, up, claim
+  TTL, sessions, server time, and Check for updates (a browser opens
+  Settings and runs Check now; the app is asked `?settings=about&check=1`).
+  A guest sees no port, database, sessions or update; a page seen remotely
+  gets a Computer row. The ⓘ button is `#about-btn`, not `#hdr-info`:
+  that is the glyph's symbol id, and the shared id made the button
+  unfindable (a press landed on the header).
+- **B and D are the desktop app's word plus the board's**: the app says
+  the sharing switch, who joined and the phones (`window.orchSharing.set`,
+  desktop-dev's shape with `op`); the board says who is connected right
+  now (`guests` on `/api/floor`, the owner's only; `guestPresence` and
+  `router.guestSeen` in `src/floor.js`, from every relayed request that
+  passed the guest scope). Connected within 30 s or a live host, reconnecting within
+  5 min (amber, with "!"), else left out. A count only at two or more.
+  A guest whose access the service ends (`/api/relay/access` with no
+  buildings: revoke, unshare, disconnect, pause) leaves the list at once,
+  its host's last heartbeat ignored until it is heard from again: its
+  host's unregister is refused after a revoke, so it never says it left
+  (desktop-dev's walk on real data, the same evening).
+  The service cannot say this: its Keys are per computer, not per board.
+- **Every panel action is a hand-back to the app** (`?sharing_disconnect=`,
+  `?sharing_reconnect=`, `?sharing_remove=`, `?settings=sharing`), since
+  only the app holds the owner's Key. Disconnect without a revoke is
+  service.tunnel v24 (his pick, "Build Disconnect too"); Leave a board,
+  a join by code as this computer's person, and clearing a revoked card
+  from every computer are v25.
+- **Nudges run both ways** (costmo, 2026-12-02, by dialog "Count them,
+  allow nudge", then "And the other way too", and "We need for the phone
+  to behave the same way as the desktop app"). On a shared floor another
+  operator's agent with mail is due for this viewer, has its Needs you row
+  and is in Nudge all; `/api/floor/nudge` no longer answers
+  desk_not_yours. The desktop's bell always got through (it is a chat
+  message); the phone's route and lists did not. Mark as read on another
+  operator's agent is the owner's, never a guest's (`readRefusal`), as on
+  the desktop. What stays an agent's own person's, in his words, is
+  answering its prompts, starting its Claude Code, stop and slash
+  commands, Autopilot, name, avatar, hide and move, and reading its earlier
+  conversations whole. Do not put the nudge back on that list.
+- **Escape closes a popout and nothing else** (caught first, in the
+  capture phase): it used to close the desk panel behind it too, which
+  check-relayed caught.
+- Tested by `test:service` ("the header, one row", "who is connected from
+  another computer", and the guest rows that `guests` is the owner's),
+  **check-buildings.mjs** (the building button, the boards, people and
+  phones popouts, ⓘ), check-relayed, check-guest, check-update and
+  check-poll-timeout, with `mutants-header.suite.json`.
+
 ## The 0.17.3 round (2026-12-02)
 
 costmo's maintenance list, in a meeting room with desktop-dev, service-dev,
@@ -1246,7 +1314,19 @@ at one minute: the first real use.
   own checks too, so a changed probe re-runs). #74 was measured on a real 2.1.332
   (22 of 22: a room message to an asking desk held, delivered once after
   the answer, the bell refused `asking`); a hook-raised prompt's refusal was
-  not, and rests on `test:floor`.
+  not, and rests on `test:floor`. And a board log line per refused relayed
+  request (`refused <role> <METHOD> <path> <code>`): production logged two
+  POST relay 403s that night (01:39:16Z on 0.17.2, 01:44:22Z on 0.17.3),
+  and the board keeps no record of a 4xx or of who sent it, so which route
+  refused them could not be read (QA accepted it for next round).
+- What this round left as tools, each run once as saved:
+  `measure-a-real-window/room-asking-probe.sh` (#74 on a real Claude
+  Code, about a minute), `catch-up-the-desktop-app/installed-app-check.sh`
+  ("is the app he runs <tag>, and did everything restart": the packed
+  core, the served pages, process start times against the install;
+  `app-pin-check.sh` reads the desktop repo's `node_modules`, not the
+  installed app), and `measure-live-data/upgrade-on-a-copy.sh <prev tag>`
+  (his real board, copied, opened by previous, tree, previous).
 
 ## The 0.17.0 release (2026-11-30), and how a release round can take two hours
 

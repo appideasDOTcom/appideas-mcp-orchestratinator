@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting } from '../src/floor.js';
 import { addressed } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -4645,8 +4645,8 @@ try {
         { agent: 'e', board: { unread: 0, assigned_open: 0, claimed_tasks: [{ id: 1 }] }, nudge: { ok: true } },
         { agent: 'g', board: null, nudge: { ok: true } },
       ] }], meetings: [{ channel: 'x', agents: ['a', 'b'] }] }).channels[0].desks.map((d) => [d.agent, d.nudge.waiting, d.nudge.due]),
-      [['a', 3, true], ['b', 1, false], ['c', 1, false], ['d', 1, false], ['e', 0, false], ['g', 0, false]],
-      'due is unread plus unclaimed tasks, on an agent the board would nudge, this viewer\'s own, and drawn; a claimed task is not waiting');
+      [['a', 3, true], ['b', 1, false], ['c', 1, true], ['d', 1, false], ['e', 0, false], ['g', 0, false]],
+      'due is unread plus unclaimed tasks, on an agent the board would nudge, whoever\'s it is (costmo, 2026-12-02: nudges both ways), and drawn; a claimed task is not waiting');
       eq(markNudges({ channels: [{ channel: 'x', archived: true, desks: [{ agent: 'a', board: { unread: 2 }, nudge: { ok: true } }] }], meetings: [] }).channels[0].nudges, 0, 'and nobody on an archived floor is due');
       // The floor: Noa is in no meeting, and due.
       eq([on(f, 'noa').meeting, on(f, 'mia').meeting != null, on(f, 'oli').meeting === on(f, 'mia').meeting], [null, true, true], 'the fixture: Noa is in no meeting; Mia and Oli are in one together');
@@ -4704,12 +4704,12 @@ try {
           { agent: 'm', board: { unread: 2 }, nudge: { ok: true }, autopilot: AP, meeting: 7 },
         ] }], meetings: [{ id: 7, channel: 'x', agents: ['m'] }] }, at, 1500, new Set([k('b'), k('m')]));
         eq(got.channels[0].desks.map((d) => [d.agent, d.nudge.due, d.nudge.in_all]),
-          [['a', true, true], ['b', true, true], ['c', false, false], ['d', true, true], ['e', false, false], ['f', false, false], ['g', false, false], ['m', true, true]],
-          'on Autopilot, due and in a press as when off (a); through Autopilot\'s own quiet time (b) but not the operator\'s (c); paused, the same (d); nothing waiting, asking, or another operator\'s: neither');
-        eq([got.channels[0].nudges, got.channels[0].nudge_all, got.meetings[0].nudges, got.meetings[0].nudge_all], [3, 3, ['m'], ['m']],
+          [['a', true, true], ['b', true, true], ['c', false, false], ['d', true, true], ['e', false, false], ['f', false, false], ['g', true, true], ['m', true, true]],
+          'on Autopilot, due and in a press as when off (a); through Autopilot\'s own quiet time (b) but not the operator\'s (c); paused, the same (d); another operator\'s too (g); nothing waiting or asking: neither');
+        eq([got.channels[0].nudges, got.channels[0].nudge_all, got.meetings[0].nudges, got.meetings[0].nudge_all], [4, 4, ['m'], ['m']],
           'a floor counts the same agents for nudges and nudge_all outside a meeting, and a meeting names its own');
         const nd = markNeeds(got, new Map()).needs.filter((n) => n.type === 'nudge').map((n) => n.agent).sort();
-        eq(nd, ['a', 'b', 'c', 'd', 'm'], 'and each is a Needs you row, Autopilot or not; one the operator just nudged keeps its row, not due, as before');
+        eq(nd, ['a', 'b', 'c', 'd', 'g', 'm'], 'and each is a Needs you row, Autopilot or not; one the operator just nudged keeps its row, not due, as before');
         // A Needs you row's oldest message, read by id off the unread count
         // (0.17.3, QA's review of #73: a second scan of every agent's unread
         // ran on every poll). One broadcast is the oldest of several agents.
@@ -4802,7 +4802,10 @@ try {
           ['x|a', { message: { id: 8, from: 'bo', text: `late ${'word '.repeat(100)}`, at: '2026-12-01T00:00:05Z' }, task: { id: 3, from: 'cy', title: 'the older task', at: '2026-12-01T00:00:02Z', newest: 4 } }],
           ['x|d', { message: null, task: { id: 5, from: 'ann', title: 'only a task', at: '2026-12-01T00:00:04Z', newest: 5 } }],
         ])).needs;
-        eq(g.map((n) => [n.agent, n.type]), [['q', 'question'], ['a', 'nudge'], ['p', 'permission'], ['d', 'nudge']], 'prompts, questions and nudges are one list, oldest first; another operator\'s agent and one the board would not nudge have no row');
+        eq(g.map((n) => [n.agent, n.type]), [['q', 'question'], ['a', 'nudge'], ['p', 'permission'], ['d', 'nudge'], ['b', 'nudge']], 'prompts, questions and nudges are one list, oldest first; another operator\'s agent has its nudge row too (both ways), one the board would not nudge has none');
+        eq(g.filter((n) => n.type === 'nudge').map((n) => [n.agent, n.mine]), [['a', true], ['d', true], ['b', false]], 'and a nudge row says whose: another operator\'s mail is its own to mark read');
+        eq([readRefusal(g.find((n) => n.agent === 'b'), true), readRefusal(g.find((n) => n.agent === 'b'), false), readRefusal(g.find((n) => n.agent === 'a'), true)], ['desk_not_yours', null, null],
+          'Mark as read, as on the desktop: a guest only its own agents\' mail; the owner any agent\'s');
         eq([g[0].text, g[0].more, g[2].text, g[2].request_id, g[2].key], ['Which way?', 1, 'Bash: ls — List files', 'r1', 'p:x/p:r1'], 'a question\'s row says its first question, a permission\'s its tool and description, keyed by the request');
         eq([g[1].what, g[1].text, g[1].from, g[1].since, g[1].key, g[1].up_to, g[1].building, g[1].meeting], ['task', 'the older task', 'cy', '2026-12-01T00:00:02Z', 'n:x/a:9:4', 9, 'b1', 7], 'a nudge row speaks for the oldest thing waiting, a task when that is older, and its key names the newest message and task');
         eq([g[3].what, g[3].unread, g[3].up_to ?? null], ['task', 0, null], 'a task alone is a row with nothing to mark read');

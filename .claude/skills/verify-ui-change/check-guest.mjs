@@ -70,15 +70,19 @@ await until(g, `!!document.querySelector('svg.room[data-channel="beta"]')`, 'bet
 ok(await g.evalJs(`!document.querySelector('svg.room[data-channel="alpha"]')`), 'alpha, outside the card, is not drawn');
 const floors = await g.evalJs(`fetch('./api/floor').then((r) => r.json()).then((j) => JSON.stringify(j.channels.map((c) => c.channel)))`);
 ok(floors === '["beta"]', 'and its payload holds beta alone', floors);
-const where = await g.evalJs(`document.getElementById('building-pick').textContent.replace(/\\s+/g, ' ').trim()`);
-ok(where === `Shared at ${machine}`, 'the header reads "Shared at <the board\'s computer>"', where);
+ok(await g.evalJs(`!document.querySelector('#hdr-group [data-hpop]')`), 'one building, nothing shared that is its, no phones: no icons on its bar');
+await g.press('#about-btn');
+await until(g, `!!document.querySelector('#hdr-pop .hp-kv')`, 'ⓘ opens');
+const about = await g.evalJs(`JSON.stringify([...document.querySelectorAll('#hdr-pop .hp-kv dt')].map((d) => d.textContent))`);
+ok(await g.evalJs(`document.querySelector('#hdr-pop [data-k="computer"]')?.textContent`) === machine && !/Port|Database|Sessions/.test(about) && await g.evalJs(`!document.querySelector('#hdr-pop [data-hp="check"]')`), 'ⓘ names the board\'s computer, and nothing of its machine: no port, database, sessions or update', about);
+await g.key('Escape');
 await g.click('#open-settings');
 await until(g, `document.getElementById('settings-dlg').open`, 'Settings opens');
 const secs = await g.evalJs(`JSON.stringify([...document.querySelectorAll('#set-body > .set-tool, #set-body > #set-updates')].map((s) => s.id || s.querySelector('.set-h')?.textContent.trim()))`);
 ok(!/set-buildings|set-updates|Export|Recover/.test(secs), 'Settings has none of the board\'s own sections', secs);
 await g.key('Escape');
 
-ok(await g.evalJs(`document.getElementById('server-meta').textContent.trim()`) === '', 'the guest\'s header says nothing of the board\'s machine, and prints no gaps', await g.evalJs(`document.getElementById('server-meta').textContent`));
+ok(await g.evalJs(`!document.getElementById('server-meta') && !document.getElementById('version')`), 'the guest\'s bar prints nothing of the board\'s machine');
 
 console.log('\nthe guest on the owner\'s desk');
 await openDesk(g, 'beta', 'fay');

@@ -1,6 +1,6 @@
 ---
 name: catch-up-the-desktop-app
-description: Bring the desktop app (orchestratinator-desktop, its own repo and agent) up to this repo's develop and prove it — what the app consumes, how a change reaches it, a scratch Docker board to test its connect against, the plugin commands on today's Claude Code, and the read that says which commit the running app really has. Use when costmo asks whether the app has the main app's changes, when the app's agent asks for something from this repo, and before telling anyone "the app is on <commit>".
+description: Bring the desktop app (orchestratinator-desktop, its own repo and agent) up to this repo's develop and prove it — what the app consumes, how a change reaches it, a scratch Docker board to test its connect against, the plugin commands on today's Claude Code, and the reads that say which commit the running app really has (installed-app-check.sh for the app he runs, after "I updated and reloaded"). Use when costmo asks whether the app has the main app's changes, when the app's agent asks for something from this repo, and before telling anyone "the app is on <commit>".
 ---
 
 # The app follows its pin, a pushed tag or commit on develop, and nothing else
@@ -77,7 +77,26 @@ better-sqlite3 (`. scripts/node-floor.sh`).
   `origin/develop`), the commit its lockfile resolves, its board's
   `/health` and its host's row. Exit 1 names each file that differs. Run it
   after the app's agent says it has taken a commit, and again after costmo
-  restarts the app.
+  restarts the app. **It reads the desktop repo's `node_modules`, not the
+  app he runs**: on 2026-12-02 it said "34 of 47 differ" (that copy was
+  58a648f, a month old) while the installed app was exactly v0.17.3. It
+  answers "what will the next build pack".
+- **`installed-app-check.sh [<ref>] [<app>]`** — the question costmo asks
+  after "I updated and reloaded the app". It reads the installed
+  `/Applications/Orchestratinator.app`:
+  - its version;
+  - every `host/`, `src/` and `plugin/` file packed in `app.asar` against
+    `<ref>` (default the newest `v*` tag), by sha256;
+  - the page files the running board on 6724 serves;
+  - `/health`;
+  - when the app, its board and host and each desk's Claude Code started,
+    against when `app.asar` was written. A desk older than the install is
+    one the old host left.
+
+  Exit 0 and "OK" only when all of it is the ref and newer than the
+  install. Needs the desktop repo's `@electron/asar` to unpack. First run,
+  2026-12-02: 46 of 46 the same, 5 page files the same, 6 desks started
+  17:44:51–55 under the host started 17:43:58.
 - **A scratch board with a host of the tree on it, for the browser and for
   `floor-e2e.mjs`**: the whole recipe (the board, its key from `docker
   inspect`, a dev host with its own `ORCH_HOST_ID`, roots and config) is in

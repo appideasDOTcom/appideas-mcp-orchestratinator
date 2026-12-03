@@ -195,7 +195,9 @@ try {
   await pop.close(); pop = null;
   await page.waitFor(`!document.getElementById('update-btn').hidden`, { timeout: 6000 }).catch(() => {});
   ok(await ev(`document.getElementById('update-btn').textContent`) === 'Updating…', 'after the reload the run is still open (the host has not restarted yet)');
-  ok(await ev(`document.getElementById('version').textContent`) === 'v' + JSON.parse(await (await fetch(`${BOARD}/health`)).text()).version, 'and the header names the build that answered');
+  // The version is ⓘ's since 2026-12-02 (costmo: the bar is de-cluttered); its hover names it.
+  const ver = JSON.parse(await (await fetch(`${BOARD}/health`)).text()).version;
+  ok((await ev(`document.getElementById('about-btn').title`)).includes(`v${ver}`), 'and the header\'s ⓘ names the build that answered', await ev(`document.getElementById('about-btn').title`));
   await sleep(3500);
   ok(await ev(`window.__afterReload`) === 1, 'it reloads once, not again and again (a marker set after the reload is still there 3.5 s on)');
 

@@ -664,7 +664,7 @@
       // its state line under it with the interval's menu, Resume when paused.
       (() => {
         const a = d.autopilot ?? {};
-        const why = d.mine === false ? 'Another operator’s agent: not yours to nudge.' : !d.hosted ? 'No computer on this board runs this agent, so there is nothing to nudge.' : null;
+        const why = d.mine === false ? 'Only this agent’s own operator can switch its Autopilot.' : !d.hosted ? 'No computer on this board runs this agent, so there is nothing to nudge.' : null;
         const at = `data-channel="${esc(channel)}" data-agent="${esc(d.agent)}"`;
         return `<div class="dp-auto"><label class="switch dp-auto-sw"${why ? ` title="${esc(why)}"` : ` title="${esc(AUTO_EXPLAIN)}"`}>` +
           `<input type="checkbox" class="an-sw" data-auto="toggle" ${at} ${a.on ? 'checked' : ''}${why ? ' disabled' : ''}> Autopilot</label>` +
@@ -6454,7 +6454,7 @@
   function autoRows(desks) {
     const rows = (desks ?? []).map((d) => ({
       d,
-      why: d.mine === false ? 'Not yours to nudge' : !d.hosted ? 'No computer on this board runs this agent' : null,
+      why: d.mine === false ? 'Only this agent’s own operator can switch its Autopilot' : !d.hosted ? 'No computer on this board runs this agent' : null,
     }));
     const can = rows.filter((r) => !r.why);
     const on = can.filter((r) => r.d.autopilot?.on).length;
@@ -9190,7 +9190,7 @@
   async function pollOnce() {
     try {
       const r = await fetch('./api/floor', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
-      if (r.ok) { floor = await r.json(); floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); }
+      if (r.ok) { floor = await r.json(); floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); window.orchHeader?.floor(floor); }
       else ui.boardDown = boardDownWords(r.status, (await r.json().catch(() => null))?.error ?? null);
     } catch { ui.boardDown = boardDownWords(0, null); }
     // A relayed page whose board has stopped answering polls it less (task

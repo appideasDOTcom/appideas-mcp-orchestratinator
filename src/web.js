@@ -683,6 +683,8 @@ export function createWebRouter({ store, sessions, sessionStats, meta, auth, clo
   // An operator's act, for Autopilot's "away" clock (operatorSeen in
   // src/floor.js), ahead of every route that could answer it.
   router.use(floorRouter.operatorSeen);
+  // A guest's relayed request, for the header's people panel (guestPresence).
+  router.use(floorRouter.guestSeen);
   if (updates) router.use('/api/admin/update', updates.router(auth));
   router.use('/api/admin', createAdminRouter({ store, auth, closeSessionsFor, meta }));
   // The floor's own endpoints — ingest, state, per-desk turns, casting. Mounted

@@ -131,8 +131,8 @@ console.log('auto-nudge: the rule, pure');
     { agent: 'g', hosted: {}, board: { unread: 1 }, nudge: { ok: true }, autopilot: { on: true, paused: null }, mine: false },
     { agent: 'n', hosted: null, board: { unread: 0 }, nudge: { ok: false }, autopilot: { on: false } },
   ] }], meetings: [{ id: 1, channel: 'x', agents: ['a', 'b', 'g'] }] })));
-  eq(out.channels[0].desks.map((x) => x.nudge.due), [true, true, true, false, false], 'on, paused or off, an agent with something waiting is due (0.17.3, costmo: Autopilot does not change Needs you); another operator\'s and an unhosted one are not');
-  eq(out.needs.map((n) => [n.agent, n.autopilot_paused?.code ?? null]), [['a', null], ['b', 'stale'], ['c', null]], 'Needs you has a row for an agent the board is nudging too, and a paused one\'s row says why');
+  eq(out.channels[0].desks.map((x) => x.nudge.due), [true, true, true, true, false], 'on, paused or off, an agent with something waiting is due (0.17.3, costmo: Autopilot does not change Needs you), another operator\'s too (nudges both ways, 2026-12-02); an unhosted one is not');
+  eq(out.needs.map((n) => [n.agent, n.autopilot_paused?.code ?? null]), [['a', null], ['b', 'stale'], ['c', null], ['g', null]], 'Needs you has a row for an agent the board is nudging too, another operator\'s included, and a paused one\'s row says why');
   eq([out.channels[0].autopilot, out.meetings[0].autopilot, out.autopilot], [{ on: 2, paused: 1, of: 3 }, { on: ['a', 'b'], paused: ['b'], of: 2 }, { periods: AUTOPILOT_PERIODS, default: 300 }],
     'a team and a meeting count this viewer\'s own hosted agents; the intervals offered are said once');
 }
@@ -171,7 +171,7 @@ console.log('\nauto-nudge: what the page decides (lifted from src/ui/floor.js)')
   eq([pg.autoCount(0, 0, 6), pg.autoCount(3, 0, 6), pg.autoCount(3, 1, 6)], ['', '3 of 6', '1 paused'], 'a team\'s count: nothing when none is on, "n of m", and while any is paused that, in words (the short form, so it fits every storey and never rests on colour)');
   const mk = (agent, auto, more = {}) => ({ agent, hosted: {}, autopilot: auto, ...more });
   const st = pg.autoRows([mk('g', { on: true }, { mine: false }), mk('a', { on: true }), mk('n', { on: false }, { hosted: null }), mk('b', { on: true, paused: { code: 'stale' } }), mk('c', { on: false })]);
-  eq([st.rows.map((r) => r.d.agent), st.can, st.everyone, st.paused, st.rows.slice(-2).map((r) => r.why)], [['a', 'b', 'c', 'g', 'n'], 3, 'mixed', 1, ['Not yours to nudge', 'No computer on this board runs this agent']],
+  eq([st.rows.map((r) => r.d.agent), st.can, st.everyone, st.paused, st.rows.slice(-2).map((r) => r.why)], [['a', 'b', 'c', 'g', 'n'], 3, 'mixed', 1, ['Only this agent’s own operator can switch its Autopilot', 'No computer on this board runs this agent']],
     'the list: the agents this viewer can switch first, the rest last with why; Everyone reads mixed');
   eq([pg.autoRows([mk('a', { on: true }), mk('b', { on: true })]).everyone, pg.autoRows([mk('a', { on: false })]).everyone, pg.autoRows([mk('g', { on: true }, { mine: false })]).everyone], ['on', 'off', 'off'], 'on when all it can switch are on, off when none is, and never on for another operator\'s agents alone');
   eq(['off', 'mixed', 'on'].map(pg.autoEveryonePress), [true, false, false], 'a press on Everyone: all off turns everyone on; mixed and all on turn everyone off (the one-click stop, costmo\'s ruling on #75 F1)');

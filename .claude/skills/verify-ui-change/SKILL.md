@@ -125,7 +125,12 @@ taken port, so the clash shows up as a refusal at a bad time.
 `command grep -rhoe 'PORT:-89[0-9]*' -e 'CDP:-9[0-9]*' .claude/skills/*/*.sh | sort | uniq -c`
 lists them; the release runner hands out 8941+ and 9311+ in its own order
 (run-release-pages.sh). A check that needs a second board takes it at
-PORT+40 (run-check-settings.sh).
+PORT+40 (run-check-settings.sh). **During a QA round, give every check
+its ports by hand**: QA's release pages hold 8941–8958 and CDP 9311–9328
+while they run, and most runners' defaults sit in that range
+(run-check-canary.sh's 8953, for one), so a default run is refused or,
+worse, reads QA's board. QA's round message names its ranges. 0.17.3
+used `PORT=9960 CDP=9361` and `PORT=9930 HOP=9933 CDP=9365`.
 
 ## A throwaway server
 
