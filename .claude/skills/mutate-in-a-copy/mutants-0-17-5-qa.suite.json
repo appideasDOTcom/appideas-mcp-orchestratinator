@@ -91,13 +91,6 @@
   "      const signed = Number(r.iat);"
  ],
  [
-  "F quiet: a guest's typed nudge is not held to the quiet time",
-  "service",
-  "src/floor.js",
-  "    if (text === NUDGE_WORD && !files.length && bellQuiet(req, channel, agent)) {",
-  "    if (false) {"
- ],
- [
   "F quiet: a typed nudge starts no quiet time",
   "service",
   "src/floor.js",
@@ -108,7 +101,7 @@
   "F bell: another operator's bell reaches the agent as From X: nudge",
   "service",
   "src/floor.js",
-  "  if (text === NUDGE_WORD) return { text: bellFromText(name) };\n",
+  "  if (bell) return { text: bellFromText(name) };\n",
   ""
  ],
  [
@@ -117,5 +110,33 @@
   "src/floor.js",
   "  if (b) return { ...t, from: b[1], text: NUDGE_WORD, nudge: 'operator' };",
   "  if (b && false) return t;"
+ ],
+ [
+  "F3 quiet: a guest's nudge is held to the quiet time by no door (chat or room)",
+  "service",
+  "src/floor.js",
+  "    if (bell && !req?.sweep && bellQuiet(req, channel, agent)) {",
+  "    if (false) {"
+ ],
+ [
+  "F3 files: the word with a file attached is the bell",
+  "service",
+  "src/floor.js",
+  "    const bell = text === NUDGE_WORD && !files.length;",
+  "    const bell = text === NUDGE_WORD;"
+ ],
+ [
+  "D4: the permission route's own check is gone (behind OWN_ROUTES)",
+  "service",
+  "src/floor.js",
+  "    if (!promptAnswerable(pendingReq, store.deskOperator?.(channel, agent), requesterOp(req))) {",
+  "    if (false) {"
+ ],
+ [
+  "N5: a notification after a landed answer is taken for its echo",
+  "floor",
+  "src/floor.js",
+  "      if (echo && !echo.landed && Date.now()",
+  "      if (echo && Date.now()"
  ]
 ]

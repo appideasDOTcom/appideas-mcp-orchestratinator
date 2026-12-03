@@ -2203,6 +2203,23 @@ try {
   eq(half().session.awaiting_kind, null, 'and the late notification for it does not raise the desk again');
   eq(half().permission, null, 'nor rebuild the prompt that was just answered');
   eq(await takeWork(), [], 'and it asks the host for nothing');
+  // Once work has landed after the answer, the answer is kept (0.17.5, for
+  // "Answered by X.") but marked landed, and a notification inside the
+  // echo's time is a new prompt, not that echo (QA's N5).
+  await post(ev('halfheard', 's-half', 'PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'git tag' } }));
+  await takeWork();
+  fh = await floor();
+  await fetch(`${HOST}/api/floor/permission`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ channel: CH, agent: 'halfheard', request_id: half().permission.request_id, decision: 'allow' }),
+  });
+  await takeWork();
+  await post(ev('halfheard', 's-half', 'PreToolUse', { tool_name: 'Bash' }));
+  await post(ev('halfheard', 's-half', 'Notification', { notification_type: 'permission_prompt', notification_message: 'needs permission to run: rm -rf build' }));
+  fh = await floor();
+  eq([half().session.awaiting_kind, !!half().permission], ['permission_prompt', true], 'after the answered tool ran, a notification seconds later is a new prompt and is raised');
+  await post(ev('halfheard', 's-half', 'Stop'));
+  await takeWork();
 
 
   console.log('\nturning a filled-in form into keystrokes');

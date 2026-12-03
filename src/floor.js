@@ -3844,7 +3844,7 @@ export function viewerOf(req) {
  * desk's own operator (board.relay v4, "attribution"). Returns {text} or
  * {refused} for a command from someone else.
  */
-export function attributedText({ fromOp, fromName, deskOp, deskOpName, ownerName, text, command }) {
+export function attributedText({ fromOp, fromName, deskOp, deskOpName, ownerName, text, command, bell = text === NUDGE_WORD }) {
   if ((fromOp ?? null) === (deskOp ?? null)) return { text };
   if (command) {
     const whose = deskOp ? (deskOpName ?? 'a guest') : (ownerName ?? 'the board owner');
@@ -3855,7 +3855,8 @@ export function attributedText({ fromOp, fromName, deskOp, deskOpName, ownerName
   // carry-over from 0.17.4: "From Gail:\n\nnudge" read to the agent as mail
   // from Gail that it was expecting). The playbook's trigger word leads, as
   // the floor's wake and Autopilot's do; fromOf reads it back as the bell.
-  if (text === NUDGE_WORD) return { text: bellFromText(name) };
+  // `bell` false: the word with files is a message, and is said as one.
+  if (bell) return { text: bellFromText(name) };
   return { text: `From ${name}:\n\n${text}` };
 }
 
@@ -4588,13 +4589,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (who) return who.op === guest.op;
     return !store.agentOnFloor?.(channel, agent);
   };
-  const attributed = (req, channel, agent, text) => {
+  const attributed = (req, channel, agent, text, bell = text === NUDGE_WORD) => {
     const desk = store.deskOperator?.(channel, agent) ?? { op: null, name: null };
     const guest = guestOf(req);
     return attributedText({
       fromOp: guest?.op ?? null, fromName: req.relay?.name ?? store.ownerName?.() ?? null,
       deskOp: desk.op, deskOpName: desk.name, ownerName: store.ownerName?.() ?? null,
-      text, command: !!commandOf(text),
+      text, command: !!commandOf(text), bell,
     });
   };
   const live = createLive();
@@ -6006,6 +6007,17 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const pending = live.pending.get(deskKey(channel, agent));
     const asking = (pending?.host_ask ? null : askingWhy(pending)) ?? signedOutWhy(check.hosted);
     if (asking) return { status: 409, body: asking };
+    // The bell's word alone (a message with files is a message): a guest's,
+    // by any door (the chat box, a room's send), keeps the quiet time of the
+    // last bell there, as the nudge route does (QA's 0.17.4 carry-over, and
+    // its 0.17.5 re-measure through a room). Refused in words, so the box
+    // hands it back and a room says it on that desk. Not for a held room copy
+    // the sweep delivers: the send it belongs to was taken when it was made.
+    const bell = text === NUDGE_WORD && !files.length;
+    if (bell && !req?.sweep && bellQuiet(req, channel, agent)) {
+      const left = Math.max(1, Math.ceil((NUDGE_QUIET_MS - (Date.now() - bellAt.get(deskKey(channel, agent)))) / 1000));
+      return { status: 409, body: { error: `${agent} was just nudged. It can be nudged again in ${left} s.`, code: 'nudge_quiet', agent, retry_in_s: left } };
+    }
 
     const h = check.hosted;
     // The files go as ids with their names: the host fetches each one, writes
@@ -6052,13 +6064,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // and the page draws that name on the bubble (fromLine in src/ui/floor.js).
     // A command is the desk's own operator's to give: it is the agent's
     // settings and context, not a message to it.
-    const said = attributed(req, channel, agent, text);
+    const said = attributed(req, channel, agent, text, bell);
     if (said.refused) return { status: 403, body: said.refused };
     store.enqueueHostWork(h.host_id, channel, agent, 'chat', files.length ? { text: said.text, files } : { text: said.text });
     live.wake(h.host_id);
     // The bell's word, from any door (the page's bell, a room's Nudge, the
     // nudge route): the agent is not due again for a while (markNudges).
-    if (text === NUDGE_WORD) { live.nudged.set(deskKey(channel, agent), Date.now()); live.nudgedAuto.delete(deskKey(channel, agent)); if (!req?.sweep) bellRang(channel, agent); }
+    if (bell) { live.nudged.set(deskKey(channel, agent), Date.now()); live.nudgedAuto.delete(deskKey(channel, agent)); if (!req?.sweep) bellRang(channel, agent); }
     // Somebody did something on this floor (auto-nudge's "without you"
     // guards). And a deliberate nudge of a paused agent by its own operator
     // resumes its auto-nudge: one action (site-designer's brief, §8.1).
@@ -6116,13 +6128,6 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const cmd = commandOf(text);
     const bad = commandRefusal(cmd);
     if (bad) return res.status(400).json(bad);
-    // The bell's word typed by a guest keeps the bell's quiet time, as the
-    // nudge route does (QA's 0.17.4 carry-over: typed into chat, it was
-    // sent every time). Refused in words, so the box hands it back.
-    if (text === NUDGE_WORD && !files.length && bellQuiet(req, channel, agent)) {
-      const left = Math.max(1, Math.ceil((NUDGE_QUIET_MS - (Date.now() - bellAt.get(deskKey(channel, agent)))) / 1000));
-      return res.status(409).json({ error: `${agent} was just nudged. It can be nudged again in ${left} s.`, code: 'nudge_quiet', agent, retry_in_s: left });
-    }
     const r = chatTo(req, channel, agent, text, files, cmd);
     res.status(r.status).json(r.body);
   });

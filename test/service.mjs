@@ -733,6 +733,23 @@ try {
       eq((await typed(guest())).body?.code, 'nudge_quiet', 'however often it is typed');
       eq((await typed(owner())).status, 200, 'the owner typing it is not held to it, as with his bell');
       await work('op_g~mac', guest());
+      // QA's re-measure (0.17.5): the same word through a room, and with a file.
+      const room = (await json(await fetch(`${B}/api/floor/meeting`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'open-floor', agents: ['gdev'], hold: true }) }))).body?.room;
+      assert(!!room?.id, 'the fixture: a meeting with the guest\'s agent in it', JSON.stringify(room));
+      const rs = await json(await fetch(`${B}/api/floor/meeting/send`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(guest()) }, body: JSON.stringify({ id: room.id, text: 'nudge' }) }));
+      eq(rs.body?.send?.results?.map((x) => [x.agent, x.ok, x.code]), [['gdev', false, 'nudge_quiet']], 'a guest\'s "nudge" sent to a room inside the quiet time: refused on that desk, in the room\'s results');
+      const said = (w) => w.kind === 'chat' && !String(w.payload?.text ?? '').startsWith('<meeting-room>');  // the room's own notices are not the word
+      eq((await work('op_g~mac', guest())).filter(said).length, 0, 'and nothing reaches the agent from the room either');
+      await fetch(`${B}/api/floor/meeting/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: room.id, final: true }) });
+      // With a file it is a message, not the bell: neither held to the quiet
+      // time nor said as a bell.
+      await fetch(`${B}/api/host/register`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY, ...sign(guest()) }, body: JSON.stringify({ host_id: 'op_g~mac', name: 'gails-mac', protocol: JSON.parse(readFileSync('package.json', 'utf8')).protocol, files: true, uploads: true, desks: [{ channel: 'open-floor', agent: 'gdev', cwd: '/g/gdev' }] }) });
+      const upload = async () => (await json(await fetch(`${B}/api/floor/upload?name=a.txt&type=text%2Fplain`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'x' }))).body?.id;
+      const withFile = async (p) => json(await fetch(`${B}/api/floor/chat`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify({ channel: 'open-floor', agent: 'gdev', text: 'nudge', files: [await upload()] }) }));
+      eq((await withFile(guest())).status, 200, 'the word with a file attached, from a guest inside the quiet time: taken, it is a message');
+      eq((await withFile(owner())).status, 200, 'the fixture: the owner sends the word with a file');
+      const sentWith = (await work('op_g~mac', guest())).filter(said).map((w) => w.payload?.text);
+      eq(sentWith, ['nudge', 'From Chris:\n\nnudge'], 'and it is said as a message, never as a bell: the guest\'s own words to its agent as typed, the owner\'s with his From line');
     }
     // A guest cut from the header's people comes back with its first request
     // signed after the cut (QA's re-measure of 0.17.4; service-dev, msg 6654:
@@ -1356,6 +1373,36 @@ try {
     assert(/The operators' messages/.test(roomNoticeText('leave', [], ['Gail', 'Chris'])), 'and the way back out says operators');
     const src = readFileSync('src/floor.js', 'utf8');
     assert(src.includes("roomNoticeText(n.kind, n.others, n.kind === 'enter' ? operatorsIn(n.channel, n.room) : operatorsOfDesk(n.channel, n.agent))"), 'the board hands the room\'s operators to the note');
+  }
+
+  // The permission route's own check (promptAnswerable) is a backstop: on
+  // the server the relay's scope refuses another operator's desk first
+  // (OWN_ROUTES), so no request through it reaches this line (QA's D4,
+  // 0.17.5). Pinned here on the floor router mounted alone, with a relayed
+  // identity set by hand and no scope in front.
+  console.log('\nthe permission route\'s own check, reached with no relay scope in front (QA D4)');
+  {
+    const { openDb, makeStore } = await import('../src/db.js');
+    const { createFloorRouter } = await import('../src/floor.js');
+    const { default: express } = await import('express');
+    const dbPath = `./data/service-route-${process.pid}.db`;
+    const store = makeStore(openDb(dbPath));
+    const pass = (_q, _s, next) => next();
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => { const r = req.get('x-test-relay'); if (r) req.relay = JSON.parse(r); next(); });
+    app.use(createFloorRouter({ store, auth: { adminGuard: pass, ingestGuard: pass } }));
+    const srv = await new Promise((res) => { const s = app.listen(0, '127.0.0.1', () => res(s)); });
+    const at = `http://127.0.0.1:${srv.address().port}`;
+    const send = (path, body, relay) => fetch(`${at}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(relay ? { 'x-test-relay': JSON.stringify(relay) } : {}) }, body: JSON.stringify(body) }).then(json);
+    eq((await send('/api/host/register', { host_id: 'h-r', name: 'h-r', desks: [{ channel: 'rt', agent: 'ra', cwd: '/r/ra' }] })).status, 200, 'the fixture: the owner\'s host seats a desk');
+    await send('/api/host/events', { host_id: 'h-r', events: [{ type: 'ask', channel: 'rt', agent: 'ra', session_id: 's-ra', request_id: 'rp-1', kind: 'permission', tool: 'Write', tool_input: { file_path: 'x' }, summary: 'Write: x', options: [{ n: 1, text: 'Yes' }, { n: 3, text: 'No' }] }] });
+    const g = await send('/api/floor/permission', { channel: 'rt', agent: 'ra', request_id: 'rp-1', decision: 'allow' }, { role: 'guest', op: 'op_g', name: 'Gail', buildings: [] });
+    eq([g.status, g.body?.code], [403, 'desk_not_yours'], 'a guest\'s allow on the owner\'s permission, past the scope: refused by the route itself');
+    const o = await send('/api/floor/permission', { channel: 'rt', agent: 'ra', request_id: 'rp-1', decision: 'allow' });
+    eq(o.status, 200, 'the owner\'s allow on the same prompt is taken');
+    await new Promise((res) => srv.close(res));
+    for (const ext of ['', '-wal', '-shm']) rmSync(`${dbPath}${ext}`, { force: true });
   }
 
   console.log('\nrelay: a short secret fails the start');
