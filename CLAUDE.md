@@ -516,6 +516,16 @@ This repo's half of M1:
     a misreading that reached the landing page's draft once (2026-11-28). Work for a host
     is `host_not_yours` to anyone else, the owner included, so nobody starts
     or drives another computer's Claude Code.
+    **All communication works both ways** (costmo, 2026-12-02: "All
+    communication should work both ways", and his confirmed list). What
+    only an agent's own person does: answer its prompts and questions;
+    start its Claude Code (open, resume, a second session); stop it, and
+    slash commands; its Autopilot, name, avatar, hide and move; read its
+    earlier conversations whole. Everything else is anyone's on the floor:
+    messages, room messages, files, and the nudge with Needs you and Nudge
+    all (0.17.4, "The header round"; the nudge was refused before).
+    Marking another operator's agent's mail read is the owner's, as on the
+    desktop, never a guest's.
   - **A guest speaks only as its own connection, and a name is read once,
     as the route files it** (0.16.2, PR #67, findings 1–3 and N1–N3, four
     patches). Every way a guest names a desk is held to the desk its
@@ -4983,7 +4993,14 @@ operator's live floor.
   measurement only his desktop can make, and do not build a fallback for
   a failure nobody has seen.
 - **Git is Chris's.** Never commit, push, or offer to. Leave changes in the
-  working tree; reviewing the diff is how he checks the work.
+  working tree; reviewing the diff is how he checks the work. **The one
+  git act an agent may take is replying to comments left for it in an
+  existing PR** (costmo, 2026-12-02: "That is 100% of what you are allowed
+  to do with git"). He opens every PR himself, release PRs included
+  ("Version 0.17.x"): a round that is ready is reported as ready at its
+  SHA, with its readings, and nothing is offered. coordinator offered to
+  open 0.17.4's by dialog, and was told: "At what point in our history
+  together have I ever allowed you to do anything like make new PR?"
 - **Never tell costmo a git status** (2026-12-02, to every agent: "In
   general, just don't tell me a git status. Keep your opinion to yourself,
   because it will most certainly be scientifically disprovable", after
