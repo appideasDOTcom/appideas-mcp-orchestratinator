@@ -15,6 +15,14 @@
  *                               designer on and never sent, ops on and sent twice,
  *                               frontend paused stale, backend paused runaway,
  *                               writer paused away. `autopilot off` clears them.
+ *   board.sh guest              another operator's computer (0.17.5, board.mobile v15):
+ *                               Gail, a guest, whose host runs gail-api (asking a Bash
+ *                               permission the phone cannot answer: answerable false,
+ *                               answer_by Gail on Gail's PC) and gail-docs (asking a
+ *                               question anyone answers). Not in `up`, so check.sh's
+ *                               board is unchanged. `guest asks` raises both again;
+ *                               `guest answer` has Gail answer her question, so the
+ *                               phone reads desk.answered {by: "Gail"} for a minute.
  *   board.sh down               stop everything (the fixture stays)
  *   board.sh reset              down, delete the fixture, up
  *
@@ -70,7 +78,7 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
 
 function stopAll(st) {
   if (!st) return;
-  for (const pid of [st.pids?.hop, st.pids?.host, st.pids?.server].filter(Boolean)) {
+  for (const pid of [st.pids?.guest, st.pids?.hop, st.pids?.host, st.pids?.server].filter(Boolean)) {
     try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ }
   }
 }
@@ -304,6 +312,22 @@ if (cmd === 'up') await up();
 else if (cmd === 'status') await status();
 else if (cmd === 'down') { stopAll(st); await waitGone(st); console.log('down'); }
 else if (cmd === 'reset') { stopAll(st); await waitGone(st); rmSync(FIX, { recursive: true, force: true }); await up(); }
+else if (cmd === 'guest') {
+  const g = join(HERE, 'guest-host.mjs');
+  if (rest[0] === 'asks' || rest[0] === 'answer') {
+    execFileSync(process.execPath, [g, String(st.port), st.key, st.secret, rest[0]], { stdio: 'inherit' });
+  } else {
+    if (st.pids.guest && alive(st.pids.guest)) { try { process.kill(st.pids.guest, 'SIGTERM'); } catch { /* gone */ } }
+    st.pids.guest = start(g, [String(st.port), st.key, st.secret, 'run'], {}, 'guest.log');
+    writeFileSync(STATE, JSON.stringify(st, null, 2));
+    await waitFor(async () => (await client(st).get('/api/floor')).channels.find((c) => c.channel === 'web-team')?.desks.filter((d) => /^gail-/.test(d.agent) && d.permission).length === 2, 15000, 'Gail\u2019s two asks to stand');
+  }
+  await sleep(500);
+  const f = await client(st).get('/api/floor');
+  for (const d of f.channels.find((c) => c.channel === 'web-team')?.desks.filter((x) => /^gail-/.test(x.agent)) ?? []) {
+    console.log(`  web-team/${d.agent} (mine: ${d.mine}): ${d.permission ? `asking ${d.permission.questions?.length ? 'a question' : d.permission.summary}, answerable ${d.permission.answerable}${d.permission.answer_by ? `, answer_by ${JSON.stringify(d.permission.answer_by)}` : ''}` : 'asking nothing'}${d.answered ? `; answered ${JSON.stringify(d.answered)}` : ''}`);
+  }
+}
 else if (cmd === 'asks') { await raise(st); await sleep(1500); await status(st); }
 else if (cmd === 'say') { const [channel, agent, ...words] = rest; console.log(JSON.stringify(await say(st, channel, agent, words.join(' ')))); }
 // An agent that needs a nudge (board.mobile, "nudges"): one unread board
@@ -316,6 +340,10 @@ else if (cmd === 'read') { const [channel, agent] = rest; console.log(JSON.strin
 // unread nudges or fifty, and the payload is what is being read.
 else if (cmd === 'autopilot') {
   const post = (body) => fetch(`http://127.0.0.1:${st.hop}/api/floor/autopilot`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+  // The away pause needs the board's away setting (0.17.5: Never by default,
+  // and a board set to Never resumes an away-paused agent within 5 s).
+  const setAway = (h) => fetch(`http://127.0.0.1:${st.hop}/api/admin/autopilot`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ away_hours: h }) });
+  await setAway(rest[0] === 'off' ? 0 : 8);
   await post({ channel: 'web-team', on: false }); await post({ channel: 'docs-team', on: false });
   if (rest[0] !== 'off') {
     await post({ channel: 'web-team', on: true, agents: ['designer', 'frontend', 'backend'] });

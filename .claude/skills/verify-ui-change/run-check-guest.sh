@@ -26,7 +26,8 @@ SHARED=$(curl -s -X POST -H 'content-type: application/json' -d '{"name":"Shared
 curl -s -o /dev/null -X POST -H 'content-type: application/json' -d "{\"channel\":\"beta\",\"building\":\"$SHARED\"}" "localhost:$PORT/api/admin/floor/building"
 # Gail's host and desk, registered through her own hop as she would be.
 PROTO=$(node -e "console.log(require('./package.json').protocol)")
-HOP_ROLE=guest HOP_OP=op_guest HOP_BUILDINGS=$SHARED node $HERE/relay-hop.mjs "$GHOP" "http://127.0.0.1:$PORT" k "$SECRET" Gail > "$S/ghop.log" 2>&1 & GH=$!
+echo "$SHARED" > "$S/card"
+HOP_ROLE=guest HOP_OP=op_guest HOP_BUILDINGS=$SHARED HOP_BUILDINGS_FILE="$S/card" node $HERE/relay-hop.mjs "$GHOP" "http://127.0.0.1:$PORT" k "$SECRET" Gail > "$S/ghop.log" 2>&1 & GH=$!
 node $HERE/relay-hop.mjs "$HOP" "http://127.0.0.1:$PORT" k "$SECRET" Chris > "$S/hop.log" 2>&1 & OH=$!
 sleep 1
 ( for _ in $(seq 1 200); do curl -s -o /dev/null -X POST -H 'content-type: application/json' -d "{\"host_id\":\"op_guest~mac\",\"name\":\"gails-mac\",\"protocol\":$PROTO,\"desks\":[{\"channel\":\"beta\",\"agent\":\"gwen\",\"cwd\":\"/g/gwen\",\"window\":\"gwen-window\"}]}" "localhost:$GHOP/api/host/register"; sleep 20; done ) & REG=$!
@@ -36,7 +37,7 @@ sleep 1
 curl -s -o /dev/null -X POST -H 'content-type: application/json' -H 'x-orchestratinator-key: k' -d '{"host_id":"h1","events":[{"type":"session","channel":"beta","agent":"fay","session_id":"s-fay","cwd":"/repo/fay"}]}' "localhost:$PORT/api/host/events"
 curl -s -o /dev/null -X POST -H 'content-type: application/json' -d '{"host_id":"op_guest~mac","events":[{"type":"session","channel":"beta","agent":"gwen","session_id":"s-gwen","cwd":"/g/gwen"}]}' "localhost:$GHOP/api/host/events"
 curl -s -o /dev/null "localhost:$HOP/api/relay/hello"
-ORCH_CDP_PORT=$CDP node --experimental-websocket $HERE/check-guest.mjs "http://b7k2.localhost:$HOP" "http://g9q4.localhost:$GHOP" "http://localhost:$PORT" "$S/shots" "$(node -e 'console.log(require("os").hostname())')" 2> "$S/check.err" | tee "$S/out.txt"; rc=${PIPESTATUS[0]}
+CARD_FILE="$S/card" ORCH_CDP_PORT=$CDP node --experimental-websocket $HERE/check-guest.mjs "http://b7k2.localhost:$HOP" "http://g9q4.localhost:$GHOP" "http://localhost:$PORT" "$S/shots" "$(node -e 'console.log(require("os").hostname())')" 2> "$S/check.err" | tee "$S/out.txt"; rc=${PIPESTATUS[0]}
 kill $REG $SEED $SRV $OH $GH 2>/dev/null; wait $REG $SEED $SRV $OH $GH 2>/dev/null
 pkill -f "remote-debugging-port=$CDP( |\$)" 2>/dev/null
 for _ in $(seq 1 40); do taken "$CDP" json/version || break; sleep 0.25; done

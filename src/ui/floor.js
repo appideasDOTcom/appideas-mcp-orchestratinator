@@ -478,6 +478,10 @@
     // Answers on their way to a window, by desk (`channel|agent`): what the
     // prompt box shows a spinner for until the desk gains a turn.
     answering: new Map(),
+    // Requests this page answered (0.17.5), so its own answer is never said
+    // back to it as "Answered by", and the name of whoever beat it to one.
+    answeredHere: new Set(),
+    answeredFirst: new Map(),
     // A desk's Sign in pressed, by `channel|agent`: when, so the box shows
     // the browser waiting instead of the button (drawAlert).
     signingIn: new Map(),
@@ -862,7 +866,7 @@
    * what the window itself does — the terminal draws the same strip, so the two
    * surfaces read the same way.
    */
-  function askHtml(req) {
+  function askHtml(req, { cancel = true } = {}) {
     const qs = req.questions ?? [];
     const tabs = qs.map((q, i) =>
       `<button type="button" class="p-tab${i === 0 ? ' on' : ''}" data-act="ask-tab" data-q="${i}">${esc(clip(q.tab_title || q.question || `Question ${i + 1}`, 28))}</button>`).join('');
@@ -897,8 +901,8 @@
       <div class="p-ask-note hidden"></div>
       <div class="p-ask-foot">
         <button type="button" class="btn primary" data-act="ask-submit">${qs.length > 1 ? 'Submit all answers' : 'Submit answers'}</button>
-        <button type="button" class="btn" data-act="decide" data-choice="cancel" data-request="${esc(req.request_id)}"
-                title="Claude Code's own cancel: the question is refused and the turn stopped">Cancel</button>
+        ${cancel ? `<button type="button" class="btn" data-act="decide" data-choice="cancel" data-request="${esc(req.request_id)}"
+                title="Claude Code's own cancel: the question is refused and the turn stopped">Cancel</button>` : ''}
       </div>
     </div>`;
   }
@@ -1727,8 +1731,10 @@
   function deskState(d) {
     if (!d.live) return 'away';
     // Another operator's desk asking is waiting on them, not on this viewer
-    // (`mine`, board.relay v6): drawn as busy, never as needs-you.
-    if (d.session?.awaiting_kind) return d.mine === false ? 'working' : 'needs-you';
+    // (`mine`, board.relay v6): drawn as busy, never as needs-you. Unless it
+    // is a question, which anyone on the floor answers (0.17.5): the board
+    // says which with `answerable` (promptAnswerable).
+    if (d.session?.awaiting_kind) return askIsMine(d) ? 'needs-you' : 'working';
     // The server's answer, not a second reading of the same two columns. It
     // used to be `hosted.state === 'working' || last_turn.role === 'tool'` right
     // here, which was fine until the stop sign needed the same fact: a desk
@@ -4191,28 +4197,6 @@
   }
 
   /**
-   * A prompt on another operator's desk is shown, never answered from here:
-   * its buttons and fields go dim, and one line says who answers it (the
-   * board refuses an answer with desk_not_yours). Run after every drawAlert,
-   * since drawAlert redraws only when the prompt changes.
-   */
-  function notMyPrompt(slot, d) {
-    if (!slot) return;
-    const theirs = !deskMine(d) && !!slot.querySelector('button, input, textarea, select');
-    for (const el of slot.querySelectorAll('button, input, textarea, select')) if (theirs) el.disabled = true;
-    let note = slot.querySelector('.p-notmine');
-    if (theirs && !note) {
-      note = document.createElement('div');
-      note.className = 'p-notmine muted';
-      slot.append(note);
-    }
-    if (note) {
-      if (theirs) note.textContent = `${d.hosted?.operator?.name ?? floor.owner ?? 'The board owner'} answers ${d.persona}'s prompts.`;
-      else note.remove();
-    }
-  }
-
-  /**
    * The panel's name is the way to Edit avatar, for the desk's own operator
    * only (0.17.3, the board refuses the rest: desk_not_yours). On another
    * operator's desk it is the name and nothing to press.
@@ -4223,6 +4207,27 @@
     const theirs = d?.mine === false;
     b.disabled = theirs;
     b.title = theirs ? `${d.hosted?.operator?.name ?? floor.owner ?? 'Its operator'}’s agent: only they change its name and avatar` : 'Rename — everyone sees the same name';
+  }
+
+  /**
+   * The line in a permission's buttons' place when this viewer cannot answer
+   * it (site-designer, 0.17.5): whose it is, and, for the same person on
+   * another computer, which one. `by` is the board's `answer_by`.
+   */
+  function theirsWords(by) {
+    const on = by?.host ? ` on ${by.host}` : '';
+    // The same person on another computer: where to go, not who (6725).
+    if (by?.you) return on ? `Allow or deny this${on}.` : 'Allow or deny this on the computer this agent runs on.';
+    return `Waiting for ${by?.name ?? floor.owner ?? 'its operator'} to allow or deny this${on}.`;
+  }
+
+  /**
+   * Whether what a desk is asking is this viewer's to answer (0.17.5): the
+   * board's `answerable` on its prompt (a question is anyone's, a permission
+   * its own operator's), else, from a board before it, whose desk it is.
+   */
+  function askIsMine(d) {
+    return typeof d?.permission?.answerable === 'boolean' ? d.permission.answerable : d?.mine !== false;
   }
 
   /** Whether the desk's own controls are the viewer's (board.relay v4, desk ownership). */
@@ -4315,8 +4320,65 @@
     div.innerHTML = `
       <div class="t-who">${esc(who)}<span class="t-when mono" data-at="${esc(t.created_at)}">${esc(ago(t.created_at))}</span></div>
       ${body}`;
+    if (t.role === 'assistant') codeCopies(div);
     return div;
   }
+
+  /*
+   * Copy on a code block in an agent's turn (0.17.5; costmo, 2026-12-03:
+   * the phone's tap-to-copy, on the Docker and desktop pages too). As the
+   * phone draws it (site-designer, LAYOUTS v2.33): an icon at the block's
+   * top right, always shown, outside what scrolls, so a long line never
+   * carries it away; "Copied" in its place for 2 s. It copies the block's
+   * raw text, without the fence or the language. Added to the drawn node,
+   * not to md(), whose output test:markdown holds and which also draws the
+   * task notes. The glyph is Lucide's "copy" (ISC; the notice is the one
+   * beside AUTO_PLANE_PATH).
+   */
+  const COPY_GLYPH = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
+  const COPIED_MS = 2000;
+  function codeCopies(node) {
+    for (const pre of node.querySelectorAll('.t-md pre')) {
+      const wrap = document.createElement('div');
+      wrap.className = 't-code';
+      pre.replaceWith(wrap);
+      wrap.append(pre);
+      wrap.insertAdjacentHTML('beforeend', `<button type="button" class="t-copy" aria-label="Copy" title="Copy">${COPY_GLYPH}</button>`);
+    }
+  }
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* below */ }
+    // A page without the async clipboard (an insecure origin): the old way.
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:-1000px;opacity:0';
+    document.body.append(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    ta.remove();
+    return ok;
+  }
+  document.addEventListener('click', async (e) => {
+    const btn = e.target.closest?.('.t-copy');
+    if (!btn) return;
+    e.preventDefault();
+    const code = btn.closest('.t-code')?.querySelector('pre code') ?? btn.closest('.t-code')?.querySelector('pre');
+    if (!code) return;
+    const ok = await copyText(code.textContent);
+    clearTimeout(Number(btn.dataset.timer));
+    btn.classList.toggle('copied', ok);
+    btn.innerHTML = ok ? '<span class="t-copied">Copied</span>' : COPY_GLYPH;
+    btn.setAttribute('aria-label', ok ? 'Copied' : 'Copy');
+    if (!ok) { btn.title = 'Copying was refused by this browser'; return; }
+    btn.dataset.timer = String(setTimeout(() => {
+      btn.classList.remove('copied');
+      btn.innerHTML = COPY_GLYPH;
+      btn.setAttribute('aria-label', 'Copy');
+      btn.title = 'Copy';
+    }, COPIED_MS));
+  });
 
   /**
    * Build the panel's skeleton once per desk. Everything a tick touches after
@@ -4883,7 +4945,6 @@
     }
 
     drawAlert(wrap.querySelector('.p-alert-slot'), d, channel, agent, canChat);
-    notMyPrompt(wrap.querySelector('.p-alert-slot'), d);
 
     // The window is asking something: a message is taken all the same and
     // held behind the prompt until it is answered (F17, costmo 2026-11-23),
@@ -5313,6 +5374,19 @@
     const offer = promptOffer(req, reading);
     const unreadable = offer === 'unreadable';
     const kindKey = /^permission_(request|prompt)$/.test(s.awaiting_kind ?? '') ? 'permission' : s.awaiting_kind;
+    // A permission this viewer cannot answer (0.17.5, `answerable` false: it
+    // is another operator's agent, and only they let it act on their
+    // computer). Drawn with no controls at all, and one line saying who
+    // answers it (site-designer: dimmed controls still read as a form to work
+    // through, which was costmo's complaint). A question is anyone's.
+    const theirs = req?.answerable === false && !req.questions?.length;
+    const by = req?.answer_by ?? null;
+    // Answered elsewhere (0.17.5): a form this slot showed, gone because
+    // somebody else answered it, says who, for as long as the board does.
+    // `first`: this page's own answer arrived second.
+    const done = !s.awaiting_kind && !req?.host_ask && !sendingAnswers && d.answered
+      && alertSlot.dataset.req === d.answered.request_id && !ui.answeredHere.has(d.answered.request_id) ? d.answered : null;
+    const first = done && ui.answeredFirst.get(done.request_id);
     // A host's ask is drawn with no needs-you mark too (the box's other
     // condition below), so it has a signature of its own then. Keyed on the
     // mark alone, such a box drew once under '' and was never redrawn: an
@@ -5320,13 +5394,15 @@
     // desk in the newop walk, 2026-11-23), and a new one was not drawn.
     const alertSig = sendingAnswers
       ? `sending|${answering.request_id}`
+      : done
+      ? `answered|${done.request_id}|${done.by}|${first ? 1 : 0}`
       : !s.awaiting_kind && !req?.host_ask
       ? ''
       : req?.questions?.length
         ? `form|${req.request_id}|${req.questions.map((q) => `${q.kind}:${(q.options ?? []).length}`).join(';')}`
         : `${kindKey}|${s.awaiting_message ?? ''}|${req?.request_id ?? ''}` +
           `|${(req?.options ?? []).map((o) => o.n).join(',')}|${req?.options_error ?? ''}|${reading ? 'reading' : ''}|${offer}|${req?.form_unread ?? ''}|${req?.host_ask ? `ask:${req.request_id}:${req.summary ?? ''}:${(req.options ?? []).map((o) => o.text).join(',')}` : ''}` +
-          `|${req?.via ?? ''}|${req?.more ?? 0}`;
+          `|${req?.via ?? ''}|${req?.more ?? 0}|${theirs ? `theirs:${by?.name ?? ''}:${by?.host ?? ''}:${by?.you ? 1 : 0}` : ''}`;
     // Claude Code signed out on the desk's host (d.signin, src/floor.js):
     // the window cannot answer, so the box says so and offers Sign in, which
     // has the host run Claude Code's own sign-in (costmo, 2026-11-19). A
@@ -5366,7 +5442,12 @@
     ui.signingIn.delete(answerKey);
     if (alertSlot.dataset.sig !== alertSig) {
       alertSlot.dataset.sig = alertSig;
-      alertSlot.innerHTML = sendingAnswers
+      // Which request the slot shows, so an answer from elsewhere can be said
+      // in its place (`done` above). Kept through the empty draw after it.
+      if (req?.request_id) alertSlot.dataset.req = req.request_id;
+      alertSlot.innerHTML = done
+        ? `<div class="p-answered muted">${esc(first ? `${first} answered this first.` : `Answered by ${done.by}.`)}</div>`
+        : sendingAnswers
         ? `<div class="p-alert p-alert-ask">
              <div class="p-reading"><span class="pspin" aria-hidden="true"></span>sending your answers to Claude Code…</div>
            </div>`
@@ -5384,12 +5465,13 @@
                : `<b>${esc(String(s.awaiting_kind ?? '').replace(/_/g, ' '))}</b> — ${esc(clip(req?.summary || s.awaiting_message || 'Claude Code is waiting on an answer', 200))}`
              } <span class="mono t-when" data-at="${esc(s.awaiting_since ?? req?.at ?? '')}"></span></div>
              ${askQueueLine(req)}
-             ${req?.questions?.length ? askHtml(req) : ''}
+             ${req?.questions?.length ? askHtml(req, { cancel: d.mine !== false }) : ''}
+             ${theirs ? `<div class="p-theirs muted" title="Only an agent's own operator answers its permissions, on the computer it runs on.">${esc(theirsWords(by))}</div>` : ''}
              ${reading ? `<div class="p-reading"><span class="pspin" aria-hidden="true"></span>reading the question\u2026</div>` : ''}
              ${unreadable && !reading ? `<div class="p-unknown">
                <div class="p-unknown-why">This desk's conversation is open in another app (your editor, or claude in a terminal), and the question is being asked there. Answer it in that app.</div>
              </div>` : ''}
-             ${offer === 'question-unread' ? `<div class="p-unknown p-question-unread">
+             ${offer === 'question-unread' && d.mine !== false ? `<div class="p-unknown p-question-unread">
                <div class="p-unknown-why">This is a question, and the board could not read its choices
                  \u2014 ${esc(req.form_unread ?? 'its choices did not reach the board')}.
                  Nothing here would be an answer to it: cancel the question, and Claude Code goes on without one.</div>
@@ -5397,7 +5479,7 @@
                  <button class="btn" data-act="decide" data-choice="cancel" data-request="${esc(req.request_id)}" title="Claude Code's own cancel: the question is refused and the turn stopped">Cancel the question</button>
                </div>
              </div>` : ''}
-             ${offer === 'menu' ? `<div class="p-decide">
+             ${offer === 'menu' && !theirs ? `<div class="p-decide">
                <button class="btn primary" data-act="decide" data-choice="allow" data-request="${esc(req.request_id)}">Approve</button>
                <button class="btn danger" data-act="${req.choices?.denyAsks ? 'deny-open' : 'decide'}" data-choice="deny" data-request="${esc(req.request_id)}">Deny</button>
                <button class="btn" data-act="decide" data-choice="cancel" data-request="${esc(req.request_id)}" title="Claude Code's own cancel: the question is refused and the turn stopped">Cancel</button>
@@ -6423,7 +6505,7 @@
   function autoPausedWords(p) {
     if (p?.code === 'stale') return `Paused. Nudged ${p.count} times about the same work and nothing changed.`;
     if (p?.code === 'runaway') return `Paused after ${p.count} nudges without you.`;
-    if (p?.code === 'away') return `Paused. You were away for ${p.count} hours.`;
+    if (p?.code === 'away') return `Paused. You were away for ${p.count} hour${p.count === 1 ? '' : 's'}.`;
     return p?.reason ?? 'Paused.';
   }
   /** An agent's state line: null when off, {paused} or {period, rest}. `at`: how a time is said. */
@@ -6672,7 +6754,11 @@
    * in, so the tab pulses for it as for a question (costmo, 2026-11-19: the
    * pulse is for anything waiting on him).
    */
-  const deskAsking = (d) => !!d?.live && d.mine !== false && (/^permission_/.test(d.session?.awaiting_kind ?? '') || !!d.signin);
+  // Only what this viewer can answer (0.17.5; site-designer: "Something
+  // they can't act on mustn't call them"): the board's `answerable`, else,
+  // from a board before it, whose desk it is.
+  const deskAsking = (d) => !!d?.live && (typeof d.permission?.answerable === 'boolean' ? d.permission.answerable : d.mine !== false)
+    && (/^permission_/.test(d.session?.awaiting_kind ?? '') || !!d.signin);
 
   /**
    * A desk a "nudge all" sends to, which is what a pending nudge is: something
@@ -9716,6 +9802,7 @@
           body: JSON.stringify({ channel: to.channel, agent: to.agent, request_id: form.dataset.request, answers }),
         });
         if (r.ok) {
+          ui.answeredHere.add(form.dataset.request);
           // The count as it stands now, because what retires the spinner is this
           // desk gaining a turn — the window having taken the answers and moved
           // on. Captured here rather than in renderPanel so a poll landing
@@ -9726,6 +9813,9 @@
           render();
         } else {
           const body = await r.json().catch(() => ({}));
+          // Somebody else answered it first (0.17.5): said in the form's
+          // place as a quiet line, never as an error.
+          if (body.code === 'answered') { ui.answeredFirst.set(form.dataset.request, body.by); tick(); return; }
           flash(act, String(body.error ?? `that didn't send (${r.status})`).slice(0, 60));
           for (const b of form.querySelectorAll('button')) b.disabled = false;
           // The board found a question unanswered that this page did not —
@@ -10403,8 +10493,9 @@
     });
     if (!r.ok) {
       const body = await r.json().catch(() => ({}));
-      alert(body.error ?? `That didn't work (${r.status}).`);
-    }
+      if (body.code === 'answered') ui.answeredFirst.set(requestId, body.by);
+      else alert(body.error ?? `That didn't work (${r.status}).`);
+    } else ui.answeredHere.add(requestId);
     tick();
   }
 

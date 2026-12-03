@@ -203,6 +203,26 @@ mail waiting and reads the board's own nudge back as a turn marked
 seconds here, as on a real board. Another operator's agent is not on this
 board: read `desk.mine === false` beside `desk.autopilot`.
 
+## Another operator's prompts (0.17.5, board.mobile v15)
+
+```bash
+sh .claude/skills/mobile-scratch-board/board.sh guest           # Gail's PC: gail-api asks a permission, gail-docs a question
+sh .claude/skills/mobile-scratch-board/board.sh guest asks      # raise both again
+sh .claude/skills/mobile-scratch-board/board.sh guest answer    # Gail answers her question: desk.answered {by: "Gail"} for 60 s
+```
+
+`guest-host.mjs` signs every request as Gail (role guest, every building on
+her card) and keeps her host `op_gail~pc` registered every 20 s; `down`
+stops it. To the phone (the relayed owner through the hop), gail-api's
+permission is `answerable: false, answer_by {name: "Gail", host: "Gail's
+PC", you: false}` and in no count or Needs you row; gail-docs' question is
+answerable and on Needs you. Her host never polls work, so an answer the
+phone gives is filed and queued and nothing runs it, which is all a phone
+reads. Not in `up`'s seed, so check.sh's board is unchanged. `board.sh
+autopilot` now sets the away setting to 8 h first (0.17.5: Never by
+default, and a board on Never resumes an away pause within 5 s), and
+`autopilot off` puts it back to Never.
+
 ## Needs you: one of every row type (contract board.mobile, "needs you")
 
 `needs[]` on `/api/floor` is the phone's Needs you list (CLAUDE.md, "Needs

@@ -4,7 +4,7 @@ import { SERVER_CHANNEL } from './auth.js';
 import {
   applyBackup, applyFloor, backupFilename, buildBackup, floorsIn, snapshotBeforeRestore, validateBackup,
 } from './backup.js';
-import { createFloorRouter, deliverable, nudgeable, viewerOf, guestOf, guestFloors } from './floor.js';
+import { createFloorRouter, deliverable, nudgeable, viewerOf, guestOf, guestFloors, awayHoursOf, AUTOPILOT_STALE, AUTOPILOT_RUNAWAY } from './floor.js';
 // The same derivation the store uses, so a row for an agent with no persona row
 // yet shows the name it is about to be given rather than a raw id for one poll.
 import { humanName } from './db.js';
@@ -709,6 +709,9 @@ export function createWebRouter({ store, sessions, sessionStats, meta, auth, clo
     }
     // The header's Update button and the settings' Updates section read this.
     if (updates) state.update = updates.view();
+    // Settings' Autopilot row (0.17.5): the away setting, and the two guards
+    // its help line names, so the words follow the numbers.
+    state.autopilot = { away_hours: awayHoursOf(store.getSetting('autopilot.away_hours', 0)), stale: AUTOPILOT_STALE, runaway: AUTOPILOT_RUNAWAY };
     res.json(state);
   });
 

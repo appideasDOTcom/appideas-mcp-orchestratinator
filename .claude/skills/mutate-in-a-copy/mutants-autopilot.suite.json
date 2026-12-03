@@ -101,7 +101,7 @@
   "auto: never away",
   "autopilot",
   "src/floor.js",
-  "      if (now - opSeen.board >= AUTOPILOT_AWAY_MS) {",
+  "      if (hours && now - opSeen.board >= hours * AUTOPILOT_HOUR_MS) {",
   "      if (false) {"
  ],
  [

@@ -3875,6 +3875,12 @@ try {
     eq(pg.deskAsking({ ...desk('a'), signin: { ok: true, host: 'box' } }), true, 'a desk whose host\'s Claude Code is signed out is waiting on the operator\'s Sign in, so the tab pulses for it (costmo, 2026-11-19)');
     eq(pg.deskAsking({ ...desk('a', { live: false }), signin: { ok: true, host: 'box' } }), false, 'not when the desk is not live');
     eq(pg.deskAsking(desk('a', { kind: 'permission_request', live: false })), false, 'a desk that is not live is not asking, as the board counts "need you"');
+    // 0.17.5: only what this viewer can answer calls it (site-designer:
+    // "Something they can't act on mustn't call them").
+    eq([pg.deskAsking({ ...desk('a', { kind: 'permission_request' }), mine: false, permission: { answerable: false } }),
+      pg.deskAsking({ ...desk('a', { kind: 'permission_request' }), mine: false, permission: { answerable: true, questions: [{}] } }),
+      pg.deskAsking({ ...desk('a', { kind: 'permission_request' }), mine: false })],
+    [false, true, false], 'another operator\'s permission does not pulse a tab; its question does; with no answerable (an older board), whose desk it is decides');
     eq(pg.deskNudgeable(desk('a', { unread: 2 })), true, 'unread mail is a nudge waiting');
     eq(pg.deskNudgeable(desk('a', { assigned: 1 })), true, 'and so is an unclaimed task assigned to it');
     eq(pg.deskNudgeable(desk('a', { claimed: 3 })), false, 'a claimed task is not: the desk already knows about it');

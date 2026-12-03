@@ -1989,6 +1989,7 @@ function toolsPanel(compact = IN_APP) {
   return `
     ${autoRefreshSection(compact)}
     ${floorsSection()}
+    ${autopilotSection(ui.state?.autopilot)}
     ${SETTINGS_SECTION === 'general' ? '' : buildingsSection(compact)}
     ${updatesSection(ui.state?.update, compact)}
     <div class="set-tool">
@@ -2086,6 +2087,55 @@ function autoRefreshSection(compact = IN_APP) {
       <label class="set-check"><input type="checkbox" id="autorefresh" data-set-auto ${on ? 'checked' : ''}>
         <span>${compact ? 'Every window' : 'On'}</span></label>
     </div>`;
+}
+
+/* ---------- autopilot away: what the page decides ---------- */
+/*
+ * Pause Autopilot when nobody's here (0.17.5; costmo: a board-wide
+ * setting, Never by default; site-designer's row, msg 6718). The board
+ * takes any whole hour from 0 (Never) to 48; the menu offers these. The
+ * help line is composed from the board's own guard numbers, so it changes
+ * with them. Owner-only: a guest's Settings has none of the board's.
+ */
+const AWAY_CHOICES = [0, 1, 2, 4, 8, 12, 24, 48];
+function awayLabel(h) { return h ? `After ${h} hour${h === 1 ? '' : 's'}` : 'Never'; }
+function awayHelp(stale, runaway) {
+  return `Autopilot nudges an agent only when work is waiting. It still pauses an agent nudged ${stale} times about the same work, or ${runaway} times without you.`;
+}
+function awayOptions(current) {
+  const hours = AWAY_CHOICES.includes(current) ? AWAY_CHOICES : [...AWAY_CHOICES, current].sort((a, b) => a - b);
+  return hours.map((h) => ({ value: h, label: awayLabel(h), selected: h === current }));
+}
+/* ---------- /autopilot away: what the page decides ---------- */
+function autopilotSection(a) {
+  if (!a) return '';
+  return `
+    <div class="set-tool set-away" id="set-away">
+      <div>
+        <h4 class="set-h">Pause Autopilot when nobody's here</h4>
+        <p class="muted">${esc(awayHelp(a.stale, a.runaway))}</p>
+        <p class="set-err" id="away-err" hidden></p>
+      </div>
+      <select class="input" id="away-hours" data-set-away aria-label="Pause Autopilot when nobody's here">
+        ${awayOptions(a.away_hours ?? 0).map((o) => `<option value="${o.value}"${o.selected ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}
+      </select>
+    </div>`;
+}
+
+async function setAwayHours(sel) {
+  const want = Number(sel.value);
+  const err = el.setBody.querySelector('#away-err');
+  if (err) err.hidden = true;
+  sel.disabled = true;
+  try {
+    const r = await fetch('/api/admin/autopilot', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ away_hours: want }) });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
+    if (ui.state?.autopilot) ui.state.autopilot.away_hours = body.away_hours;
+  } catch (e) {
+    sel.value = String(ui.state?.autopilot?.away_hours ?? 0);
+    if (err) { err.textContent = `Not saved: ${e.message}`; err.hidden = false; }
+  } finally { sel.disabled = false; }
 }
 
 /*
@@ -2521,6 +2571,8 @@ el.setBody.addEventListener('change', (e) => {
   if (auto) { setAutoRefresh(auto.checked); return; }
   const open = e.target.closest('[data-set-floor-open]');
   if (open) { window.floorOpen?.set(open.value); return; }
+  const away = e.target.closest('[data-set-away]');
+  if (away) { setAwayHours(away); return; }
   const fb = e.target.closest('[data-set-floor-building]');
   if (fb) { buildingAct('floor/building', { channel: fb.dataset.setFloorBuilding, building: fb.value }); return; }
   const input = e.target.closest('#restore-file');

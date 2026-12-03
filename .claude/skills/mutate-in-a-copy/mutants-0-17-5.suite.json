@@ -1,0 +1,93 @@
+[
+ [
+  "1: the away pause ignores the setting (always 8 h back)",
+  "autopilot",
+  "src/floor.js",
+  "const awayHours = () => awayHoursOf(store.getSetting('autopilot.away_hours', 0));",
+  "const awayHours = () => 8;"
+ ],
+ [
+  "1: an operator act resumes nobody",
+  "autopilot",
+  "src/floor.js",
+  "    resumePaused(['away', 'runaway'], 'resumed: you are back');\n",
+  ""
+ ],
+ [
+  "1: an operator act lifts away only, not runaway",
+  "autopilot",
+  "src/floor.js",
+  "resumePaused(['away', 'runaway'], 'resumed: you are back');",
+  "resumePaused(['away'], 'resumed: you are back');"
+ ],
+ [
+  "1: Never does not resume an old away pause",
+  "autopilot",
+  "src/floor.js",
+  "    if (!hours) resumePaused(['away'], 'resumed: Autopilot no longer pauses while you are away');\n",
+  ""
+ ],
+ [
+  "1: a typed message resumes only through the bell",
+  "autopilot",
+  "src/floor.js",
+  "    if (store.autopilotOf(channel, agent)?.paused_at && (store.deskOperator?.(channel, agent)?.op ?? null) === requesterOp(req)) {",
+  "    if (text === NUDGE_WORD && store.autopilotOf(channel, agent)?.paused_at && (store.deskOperator?.(channel, agent)?.op ?? null) === requesterOp(req)) {"
+ ],
+ [
+  "1: the setting takes any number",
+  "autopilot",
+  "src/floor.js",
+  "if (raw == null || !Number.isInteger(n) || n < 0 || n > AUTOPILOT_AWAY_MAX_H) {",
+  "if (raw == null) {"
+ ],
+ [
+  "4: /answer is the desk's own operator's again",
+  "service",
+  "src/relay.js",
+  "  'POST /api/floor/permission', 'POST /api/floor/interrupt',",
+  "  'POST /api/floor/permission', 'POST /api/floor/answer', 'POST /api/floor/interrupt',"
+ ],
+ [
+  "4: a permission is anyone's",
+  "service",
+  "src/floor.js",
+  "  return (owner.op ?? null) === (me ?? null);\n}",
+  "  return true;\n}"
+ ],
+ [
+  "4: a question is its own operator's",
+  "service",
+  "src/floor.js",
+  "  if (prompt?.questions?.length) return true;\n",
+  ""
+ ],
+ [
+  "4: the queue keeps another operator's question out",
+  "service",
+  "src/floor.js",
+  "out.queue = out.queue.filter((q) => mineOf(q.channel, q.agent) || (q.kind !== 'error' && answerable.has(deskKey(q.channel, q.agent))));",
+  "out.queue = out.queue.filter((q) => mineOf(q.channel, q.agent));"
+ ],
+ [
+  "4: answer_by never says you",
+  "service",
+  "src/floor.js",
+  "you: !!name && name === viewerName };",
+  "you: false };"
+ ],
+ [
+  "4: a second answer is a plain stale_request",
+  "service",
+  "src/floor.js",
+  "    return a?.request_id === requestId && a.answered_by\n",
+  "    return false && a?.request_id === requestId && a.answered_by\n"
+ ],
+ [
+  "4: nobody is recorded as answering a form",
+  "service",
+  "src/floor.js",
+  "    live.answered.set(key, { ...pendingReq, answered_at: Date.now(), answered_by: answererOf(req) });\n    store.clearDeskAwaiting(channel, agent);\n    live.publish(key, { type: 'permission', request_id: requestId, decision: 'answered', resolved: true, by: answererOf(req) });",
+  "    live.answered.set(key, { ...pendingReq, answered_at: Date.now() });\n    store.clearDeskAwaiting(channel, agent);\n    live.publish(key, { type: 'permission', request_id: requestId, decision: 'answered', resolved: true, by: answererOf(req) });"
+ ]
+]

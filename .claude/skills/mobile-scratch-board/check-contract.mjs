@@ -398,6 +398,13 @@ console.log('\nneeds you');
   ok(g.queue.every((q) => g.needs.some((n) => n.channel === q.channel && n.agent === q.agent && n.type !== 'nudge')), 'everything in queue[] has its item');
   const q = row('docs-team', 'writer', 'question');
   ok(!!q && typeof q.text === 'string' && q.text.length > 0 && typeof q.request_id === 'string' && q.tool === 'AskUserQuestion' && Number.isInteger(q.more) && q.answerable === true, "a standing form is a 'question' item with its first question, request_id, tool, more and answerable", JSON.stringify(q));
+  // board.mobile v15 (0.17.5): every standing prompt says whether this
+  // viewer may answer it. The relayed owner's own desks: all answerable.
+  {
+    const asking = g.channels.flatMap((c) => c.desks.filter((d) => d.permission));
+    ok(asking.length > 0 && asking.every((d) => d.permission.answerable === true && d.permission.answer_by === null), 'every standing prompt on the owner\'s own desks says answerable: true, answer_by: null', JSON.stringify(asking.map((d) => [d.agent, d.permission.answerable, d.permission.answer_by])));
+    ok(g.channels.every((c) => c.desks.every((d) => d.answered === null || (typeof d.answered?.by === 'string' && typeof d.answered?.request_id === 'string'))), 'desk.answered is null or {request_id, by, at}');
+  }
   const n = row('docs-team', 'ops', 'nudge');
   ok(!!n && n.text === 'the first thing waiting for ops' && n.what === 'message' && n.from === 'postie' && n.unread === 2 && n.tasks === 0 && n.waiting === 2 && n.due === true && n.nudged_at === null && Number.isInteger(n.up_to) && typeof n.opens === 'boolean' && n.meeting === null,
     "an agent with mail is a 'nudge' item: the oldest message's words and sender, counts, due, nudged_at, up_to", JSON.stringify(n));
@@ -453,7 +460,9 @@ console.log('\nauto-nudge');
   let g = await floor();
   const ch = (c) => g.channels.find((x) => x.channel === c);
   ok(g.capabilities.includes('autopilot'), "the board names the 'autopilot' capability", JSON.stringify(g.capabilities));
-  ok(JSON.stringify(g.autopilot) === '{"periods":[60,300,900,1800,3600],"default":300}', 'the intervals offered and the default are said once', JSON.stringify(g.autopilot));
+  ok(JSON.stringify(g.autopilot.periods) === '[60,300,900,1800,3600]' && g.autopilot.default === 300, 'the intervals offered and the default are said once', JSON.stringify(g.autopilot));
+  // board.autopilot v4 (0.17.5): the away setting, Never (0) by default; read only, no control on a phone.
+  ok(g.autopilot.away_hours === 0, 'the away setting is said beside them: Never, the default', JSON.stringify(g.autopilot));
   ok(g.channels.flatMap((c) => c.desks).every((d) => has(d.autopilot, ['on', 'since', 'period', 'paused', 'last_at', 'sent'])) && g.channels.every((c) => has(c.autopilot, ['on', 'paused', 'of'])) && g.meetings.every((m) => has(m.autopilot, ['on', 'paused', 'of'])),
     'every agent, team and meeting carries its autopilot fields, off included');
   await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: 'settle' });

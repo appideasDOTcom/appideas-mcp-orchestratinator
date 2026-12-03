@@ -14,13 +14,13 @@
   "pauses (state stays on; `paused` is set)": {
     "stale": "nudged `count` (3) times for the same work and nothing changed",
     "runaway": "`count` (50) board nudges with nothing from an operator on its team: a message, a bell, a switch",
-    "away": "`count` (8) hours with nothing from an operator on the board; every agent that is on pauses",
-    "resume": "`on: true` again, or any deliberate nudge of the agent by its own operator (its bell, Nudge all, a Needs you row's nudge). Counts start again.",
+    "away": "`count` hours (the board's away setting) with nothing from an operator on the board; every agent that is on pauses. Since v4 (0.17.5) the setting is Never by default, so a board pauses nobody for being away unless its owner set a time in Settings (costmo, 2026-12-03: 'Since we aren't running agent loops, I don't think this is an issue').",
+    "resume": "`on: true` again, or any message or nudge to the agent from its own operator (its bell, Nudge all, a Needs you row's nudge, and since v4 any typed message), from any pause. Since v4 any act of an operator on the board (never a guest's) resumes every agent paused away or runaway (costmo, 2026-12-03, by dialog, 'Keep, lift on return'); stale stays until its work changes. A board set to Never resumes every agent paused away at its next look. Counts start again.",
     "words": "compose from `code` and `count`; `reason` is the board's sentence, for a code an app does not know"
   },
   "turned off by the board": "when its desk is hidden, its floor archived, or it moves or leaves. Audited.",
   "/api/floor": {
-    "autopilot": "{ periods: [60,300,900,1800,3600], default: 300 }",
+    "autopilot": "{ periods: [60,300,900,1800,3600], default: 300, away_hours: 0..48 (v4: the away setting, 0 = Never, the default) }",
     "desk.autopilot": "{ on, since, period, paused: null | { code: 'stale'|'runaway'|'away', count, at, reason }, last_at, sent }. On every desk for every viewer, off included (so `period` is known). Another operator's agents show their state; `desk.mine` false means this viewer cannot switch them.",
     "channel.autopilot": "{ on, paused, of }: this viewer's own hosted agents on the team. `of` is how many its switch can turn on. paused agents are counted in `on` too.",
     "meetings[].autopilot": "{ on: [agents], paused: [agents], of }",
@@ -40,5 +40,6 @@
   },
   "audit": "admin events autopilot.on, autopilot.off, autopilot.pause, autopilot.resume, autopilot.period, each naming the agent and why; the board's own are by \"the board\". A seat that ends (a move or a leave) with Autopilot on writes autopilot.off, 'turned off: its desk left this floor' (0.17.3, QA #75 F4). A team's Everyone and channel.autopilot leave out hidden desks (#75 F5). Every request from a page or a phone that the board takes counts as the operator for the away pause, not a chat or this route alone (#75 F6).",
   "survives": "a restart of the board and of the host. Not in backups.",
-  "status": "v3, 2026-12-02. Board built and held by test:autopilot on a stand-in host, and walked on a real Claude Code (sim1, desktop-dev and mobile-dev). The working-agent nudge (v3) is held by the suite and not yet measured on a real Claude Code. Numbers: interval menu and runaway 50 are costmo's by dialog that day; stale 3 and away 8 h are issue #71's."
+  "status": "v4, 2026-12-03 (0.17.5): the away setting and pauses lifted on return, held by test:autopilot. v3, 2026-12-02. Board built and held by test:autopilot on a stand-in host, and walked on a real Claude Code (sim1, desktop-dev and mobile-dev). The working-agent nudge (v3) is held by the suite and not yet measured on a real Claude Code. Numbers: interval menu and runaway 50 are costmo's by dialog that day; stale 3 and away 8 h are issue #71's.",
+  "POST /api/admin/autopilot (v4)": "{away_hours: a whole number 0..48} -> 200 {ok, away_hours, changed}; anything else 400 {code: 'bad_away_hours'}. The owner's (a guest reaches no /api/admin route; a phone, the relayed owner, may, but draws no control for it, costmo by dialog). Audited on (server) as autopilot.away. Drawn in the board's Settings (General): 'Pause Autopilot when nobody's here', Never or after 1, 2, 4, 8, 12, 24 or 48 hours (site-designer). /api/state carries autopilot {away_hours, stale, runaway} for that row."
 }

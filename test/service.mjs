@@ -631,6 +631,55 @@ try {
     eq(await act('/api/floor/interrupt', { channel: 'open-floor', agent: 'odev' }, guest()), 'desk_not_yours', 'the guest cannot stop the owner\'s');
     eq(await act('/api/floor/permission', { channel: 'open-floor', agent: 'odev', request_id: 'r', decision: 'allow' }, guest()), 'desk_not_yours', 'nor answer its prompt');
     eq(await act('/api/floor/permission', { channel: 'open-floor', agent: 'gdev', request_id: 'r', decision: 'allow' }, owner()), 'desk_not_yours', 'nor the owner, relayed, the guest\'s');
+    // 0.17.5 (costmo, 2026-12-03): "AskUserQuestion prompts should be able
+    // to be answered anywhere there is an operator. Permissions are
+    // different". Each prompt says whether this viewer may answer it.
+    {
+      const QS = [{ question: 'Which way?', header: 'Way', multiSelect: false, options: [{ label: 'Left' }, { label: 'Right' }] }];
+      const ev = (hostId, agent, rid, p, more = {}) => fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY, ...(p ? sign(p) : {}) },
+        body: JSON.stringify({ host_id: hostId, events: [{ type: 'ask', channel: 'open-floor', agent, session_id: `s-${agent}`, request_id: rid, kind: 'question', tool: 'AskUserQuestion', tool_input: { questions: QS }, summary: 'a question', options: [], ...more }] }) });
+      // The owner's name, as the board learns it from the relay's hello.
+      await fetch(`${B}/api/relay/hello`, { headers: sign(owner()) });
+      const view = async (p, ag) => { const j = await (await fetch(`${B}/api/floor`, { headers: p ? hdr(p) : {} })).json(); return { j, d: j.channels.find((c) => c.channel === 'open-floor').desks.find((d) => d.agent === ag) }; };
+      // The owner's Write permission (q-own, above) on odev.
+      let v = await view(guest(), 'odev');
+      eq([v.d.permission.answerable, v.d.permission.answer_by, v.j.needs.some((n) => n.agent === 'odev')], [false, { name: 'Chris', host: 'h-own', you: false }, false],
+        'the owner\'s permission, to the guest: not answerable, says who answers it and on which computer, and is not on the guest\'s Needs you');
+      v = await view(null, 'odev');
+      eq([v.d.permission.answerable, v.d.permission.answer_by ?? null], [true, null], 'to the owner, its own permission is answerable');
+      v = await view(guest({ name: 'Chris' }), 'odev');
+      eq(v.d.permission.answer_by?.you, true, 'answer_by.you: the same name on another computer (costmo as a guest on his PC)');
+      // A question on the guest's agent, and one on the owner's (behind the permission).
+      await ev('op_g~mac', 'gdev', 'gq-1', guest());
+      v = await view(null, 'gdev');
+      eq([v.d.permission.answerable, v.j.queue.some((q) => q.agent === 'gdev'), v.j.needs.find((n) => n.agent === 'gdev')?.type, v.j.needs.find((n) => n.agent === 'gdev')?.answerable],
+        [true, true, 'question', true], 'the guest\'s agent\'s question, to the owner: answerable, on its queue and its Needs you as a question');
+      const answer = async (agent, rid, p) => json(await fetch(`${B}/api/floor/answer`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify({ channel: 'open-floor', agent, request_id: rid, answers: [{ choose: [1] }] }) }));
+      let r = await answer('gdev', 'gq-1');
+      eq(r.status, 200, 'the owner at the keyboard answers the guest\'s agent\'s question');
+      const sent = (await work('op_g~mac', guest())).find((w) => w.kind === 'answer');
+      eq(sent?.payload?.answers, { 'Which way?': 'Left' }, 'and the answer goes to the guest\'s host as the tool\'s answers');
+      r = await answer('gdev', 'gq-1', guest());
+      eq([r.status, r.body.code, r.body.by, r.body.error], [409, 'answered', 'Chris', 'Chris answered this first.'], 'the guest answering it second: told who answered first, not an error');
+      v = await view(guest(), 'gdev');
+      eq([v.d.answered?.request_id, v.d.answered?.by], ['gq-1', 'Chris'], 'and the desk says who answered its last prompt');
+      // The owner's agent's question, answered by the guest.
+      await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-own', events: [{ type: 'ask', channel: 'open-floor', agent: 'odev', request_id: 'q-own', gone: true }] }) });
+      await ev('h-own', 'odev', 'oq-1', null);
+      v = await view(guest(), 'odev');
+      eq([v.d.permission.request_id, v.d.permission.answerable, v.j.needs.find((n) => n.agent === 'odev')?.type, v.j.channels.find((c) => c.channel === 'open-floor').awaiting >= 1],
+        ['oq-1', true, 'question', true], 'the owner\'s agent\'s question, to the guest: answerable, and it needs the guest too');
+      eq(await act('/api/floor/permission', { channel: 'open-floor', agent: 'odev', request_id: 'oq-1', decision: 'cancel' }, guest()), 'desk_not_yours', 'Cancel on it stays the owner\'s (it stops the turn)');
+      r = await answer('odev', 'oq-1', guest());
+      eq(r.status, 200, 'the guest answers the owner\'s agent\'s question');
+      eq((await work('h-own')).find((w) => w.kind === 'answer')?.payload?.answers, { 'Which way?': 'Left' }, 'and it reaches the owner\'s host');
+      const acts = JSON.stringify((await (await fetch(`${B}/api/activity?limit=50&channel=open-floor`)).json()).rows ?? []);
+      assert(acts.includes('Gail (remote)') && acts.includes('permission.answered'), 'the activity feed says the guest answered it');
+      eq((await view(null, 'odev')).d.answered?.by, 'Gail', 'and the owner\'s floor says Gail answered it');
+      // The fixture: the owner's Write permission stands again for the rows after.
+      await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY },
+        body: JSON.stringify({ host_id: 'h-own', events: [{ type: 'ask', channel: 'open-floor', agent: 'odev', session_id: 's-odev', request_id: 'q-own', kind: 'permission', tool: 'Write', tool_input: { file_path: 'x' }, summary: 'Write: x', options: [{ n: 1, text: 'Yes' }, { n: 3, text: 'No' }] }] }) });
+    }
     assert(await act('/api/floor/interrupt', { channel: 'open-floor', agent: 'gdev' }, guest()) !== 'desk_not_yours', 'the guest stops its own agent');
     eq(await act('/api/floor/chat', { channel: 'open-floor', agent: 'odev', text: '/model sonnet' }, guest()), 'desk_not_yours', 'a /model from the guest to the owner\'s agent: refused');
     eq(await act('/api/floor/chat', { channel: 'open-floor', agent: 'odev', text: '/compact' }, guest()), 'desk_not_yours', 'any command from the guest to the owner\'s agent: refused');
