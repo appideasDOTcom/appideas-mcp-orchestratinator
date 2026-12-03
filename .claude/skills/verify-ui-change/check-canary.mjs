@@ -29,27 +29,71 @@ await page.waitFor(`!!document.querySelector('.desk[data-agent="bo"]')`, { timeo
 let b = await banner(page);
 ok(!b.shown, 'no banner while nothing differed', JSON.stringify(b));
 
-console.log('\na Claude Code that answered differently');
+console.log('\na Claude Code that answered differently: one quiet line');
+// costmo, 2026-12-02 (0.17.3), from a demo: "not so obnoxious and
+// dismissable". One line a host (site-designer's shape, task 444): an amber
+// dot, "Claude Code <v> on <host>: n of N checks differ", then details and ×.
+const line = (p) => p.evalJs(`JSON.stringify((() => { const b = document.getElementById('floor-canary'); const it = b?.querySelector('.canary-item'); const d = b?.querySelector('[data-canary-more]'); return { h: Math.round(b?.getBoundingClientRect().height ?? 0), items: b?.querySelectorAll('.canary-item').length ?? 0, said: it?.querySelector('.canary-said')?.textContent ?? '', rows: [...(b?.querySelectorAll('li') ?? [])].filter((li) => li.checkVisibility()).length, more: !!b?.querySelector('.canary-more'), expanded: d?.getAttribute('aria-expanded') ?? null, label: d?.textContent ?? null, x: b?.querySelector('[data-canary-dismiss]')?.getAttribute('aria-label') ?? null, boxed: getComputedStyle(b).borderTopStyle !== 'none' || getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)', dot: !!b?.querySelector('.canary-dot') }; })())`).then(JSON.parse);
+const press = (p, sel) => p.evalJs(`document.querySelector('#floor-canary ${sel}').click()`);
+const shots = async (p, name) => { if (!SHOTS) return; for (const t of ['light', 'dark']) { await p.scheme?.(t); await new Promise((x) => setTimeout(x, 250)); await p.shot(`${SHOTS}/canary-${name}-${t}.png`, '#floor-canary', { scale: 2 }).catch(() => {}); } await p.scheme?.('light'); };
 ok((await say({ version: '2.1.999', ok: false, total: 32, differed: [{ what: "command_lifecycle records are sent (the host's receipt)", saw: 'none seen' }, { what: 'an init names the session', saw: '{}' }] })) === 200, 'the fixture: the host says its probe found two rows different');
-await waitBanner(page, '(s, t) => s && /2\\.1\\.999/.test(t)', 'the banner appears');
+await waitBanner(page, '(s, t) => s && /2\\.1\\.999/.test(t)', 'the line appears');
+let L = await line(page);
+ok(L.said === 'Claude Code 2.1.999 on testbox: 2 of 32 checks differ', 'one line names the version, the host and how many of the checks differ', JSON.stringify(L));
+ok(L.items === 1 && L.h > 0 && L.h <= 30 && L.dot && !L.boxed, 'one line, an amber dot, no box around it', JSON.stringify(L));
+ok(!L.more && L.rows === 0 && L.expanded === 'false' && L.label === 'details', 'the rows are folded under "details" until asked for', JSON.stringify(L));
+ok(L.x === 'Dismiss', 'and a × to dismiss it, named for a screen reader', JSON.stringify(L));
+await shots(page, 'closed');
+await press(page, '[data-canary-more]');
+await page.waitFor(`!!document.querySelector('#floor-canary .canary-more')`, { timeout: 4000 }).catch(() => {});
+L = await line(page);
+ok(L.rows === 2 && L.expanded === 'true' && L.label === 'hide', 'details shows the rows, and reads "hide"', JSON.stringify(L));
 b = await banner(page);
-ok(b.shown && /Claude Code 2\.1\.999 on testbox/.test(b.text), 'a banner names the version and the host', b.text);
-ok(/answered 2 of the floor's 32 protocol checks differently/.test(b.text), 'and how many of the checks differed', b.text);
-ok(/command_lifecycle records are sent \(the host's receipt\)/.test(b.text) && /none seen/.test(b.text) && /an init names the session/.test(b.text), 'and each row, in the probe\'s own words, with what it saw', b.text);
+ok(/command_lifecycle records are sent \(the host's receipt\)/.test(b.text) && /none seen/.test(b.text) && /an init names the session/.test(b.text), 'each row in the probe\'s own words, with what it saw', b.text);
 ok(/Desks keep running/.test(b.text), 'and says the desks are not held by it', b.text);
-if (SHOTS) await page.shot(`${SHOTS}/canary-differed.png`).catch(() => {});
+ok(await page.evalJs(`document.activeElement === document.querySelector('#floor-canary [data-canary-more]')`), 'focus stays on the details button through its redraw');
+await shots(page, 'expanded');
+await new Promise((r) => setTimeout(r, 2500));
+ok((await line(page)).expanded === 'true', 'and a poll does not fold it again');
+await press(page, '[data-canary-more]');
+ok(!(await line(page)).more, 'hide folds it again');
+
+console.log('\nthe ×: put away until the result changes');
+await press(page, '[data-canary-dismiss]');
+await waitBanner(page, '(s) => !s', 'the × puts it away');
+ok(!(await banner(page)).shown, 'the × puts the line away, and the floor gives back its room');
+await new Promise((r) => setTimeout(r, 2500));
+ok(!(await banner(page)).shown, 'the next poll does not bring it back');
+const again = await open({ base, view: 'floor', floor: 'alpha' });
+await again.waitFor(`!!document.querySelector('.desk[data-agent="bo"]')`, { timeout: 12000 });
+await new Promise((r) => setTimeout(r, 2500));
+ok(!(await banner(again)).shown, 'nor does a reload (a new floor tab in this browser)', JSON.stringify(await banner(again)));
+ok((await say({ version: '2.1.999', ok: false, total: 32, differed: [{ what: 'an init names the session', saw: '{}' }] })) === 200, 'the fixture: the same version, a different result');
+await waitBanner(again, '(s, t) => s && /1 of 32 checks differs/.test(t)', 'a different result is said again');
+ok((await line(again)).said === 'Claude Code 2.1.999 on testbox: 1 of 32 checks differs', 'a different result is said again', JSON.stringify(await line(again)));
+ok((await say({ version: '2.1.1000', ok: false, total: 32, differed: [{ what: 'an init names the session', saw: '{}' }] })) === 200, 'the fixture: a new version, the same row');
+await waitBanner(again, '(s, t) => s && /2\\.1\\.1000/.test(t)', 'a new version is said again');
+ok(/2\.1\.1000/.test((await line(again)).said), 'and so is a new version');
+await again.close?.();
+await page.close?.();
+const page2 = await open({ base, view: 'floor', floor: 'alpha' });
+await page2.waitFor(`!!document.querySelector('.desk[data-agent="bo"]')`, { timeout: 12000 });
 
 console.log('\nthe same Claude Code once it matches');
-ok((await say({ version: '2.1.999', ok: true, total: 32, differed: [] })) === 200, 'the fixture: the host says its probe matched');
-await waitBanner(page, '(s) => !s', 'the banner goes');
-ok(!(await banner(page)).shown, 'and the banner is gone');
+ok((await say({ version: '2.1.1000', ok: true, total: 32, differed: [] })) === 200, 'the fixture: the host says its probe matched');
+await waitBanner(page2, '(s) => !s', 'the line goes');
+ok(!(await banner(page2)).shown, 'and the line is gone');
 
 console.log('\na probe that could not run');
 ok((await say({ version: '2.1.999', error: 'its first message did not come back (Not logged in · Please run /login), so nothing could be compared' })) === 200, 'the fixture: the host says its probe could not run');
-await waitBanner(page, '(s, t) => s && /could not be checked/.test(t)', 'the banner says it could not be checked');
-b = await banner(page);
-ok(/could not be checked with the floor's protocol probe: its first message did not come back \(Not logged in/.test(b.text), 'and why, in the host\'s words, never as a difference', b.text);
+await waitBanner(page2, '(s, t) => s && /couldn.t be checked/.test(t)', 'the line says it could not be checked');
+L = await line(page2);
+ok(L.said === "Claude Code 2.1.999 on testbox couldn't be checked" && L.x === 'Dismiss' && !L.more, 'the same line, with details and ×', JSON.stringify(L));
+await press(page2, '[data-canary-more]');
+b = await banner(page2);
+ok(/could not run: its first message did not come back \(Not logged in/.test(b.text), 'and details says why, in the host\'s words, never as a difference', b.text);
+await shots(page2, 'error');
 
-await page.close?.();
+await page2.close?.();
 console.log(`\n${fails ? 'FAIL' : 'PASS'} · ${total - fails} of ${total}`);
 process.exit(fails ? 1 : 0);

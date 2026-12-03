@@ -67,11 +67,11 @@ let b = await bell(p, 'bo');
 ok(/auto-on/.test(b.cls) && b.ring && !b.dashed && /Autopilot on · at most every 5 min/.test(b.tip), 'bo\'s bell stands in a ring, and its hover says the state', JSON.stringify(b));
 h = await head(p);
 ok(h.text === 'autopilot · 1 of 5' && /some/.test(h.cls), 'the header counts it: "autopilot · 1 of 5" (ed is nobody\'s to switch)', JSON.stringify(h));
-await until(p, `window.orchAttention.get().nudges === 0`, 'the window stopped reporting bo');
-ok(true, 'the window no longer reports bo as needing a nudge: the board is handling it');
 const t0 = Date.now();
 while (!autoTo('bo') && Date.now() - t0 < 8000) await new Promise((x) => setTimeout(x, 150));
-ok(autoTo('bo') === 1, 'and the board sent bo the nudge itself, once', `sent ${autoTo('bo')}`);
+ok(autoTo('bo') === 1, 'the board sent bo the nudge itself, once', `sent ${autoTo('bo')}`);
+await new Promise((x) => setTimeout(x, 2500));
+ok(await js(p, `window.orchAttention.get().nudges`) === 1, 'and the window still reports bo as needing a nudge, Autopilot or not (0.17.3, costmo: Autopilot does not change Needs you)', await js(p, `JSON.stringify(window.orchAttention.get())`));
 await until(p, `/nudged/.test(document.querySelector('#dlg-body [data-id="row-bo"] .an-line')?.innerText ?? '')`, 'the row says when');
 r = await rows(p);
 ok(r.find((x) => x.agent === 'bo').on === true && r.find((x) => x.agent === 'bo').period === '5 min' && /^5 min · nudged /.test(r.find((x) => x.agent === 'bo').line), 'its row: on, "5 min · nudged <time>"', JSON.stringify(r.find((x) => x.agent === 'bo')));
@@ -120,8 +120,8 @@ await until(p, `!!document.querySelector('#dlg-body [data-id="row-bo"] .an-resum
 r = await rows(p);
 ok(r.find((x) => x.agent === 'bo').line === 'Paused. Nudged 3 times about the same work and nothing changed.' && r.find((x) => x.agent === 'bo').resume, 'its row carries the whole sentence and Resume in the switch\'s place');
 ok(await js(p, `document.querySelector('#dlg-body .an-resume-all')?.textContent`) === 'Resume 1 paused', 'and under Everyone: "Resume 1 paused"');
-await until(p, `window.orchAttention.get().nudges === 1`, 'the window reports bo again');
-ok(true, 'paused, bo needs a nudge again, and the window says so to the app');
+await until(p, `window.orchAttention.get().nudges === 1`, 'the window reports bo');
+ok(true, 'paused, bo still needs a nudge, and the window says so to the app');
 if (SHOTS) await p.shot(`${SHOTS}/an-3-paused.png`, null, { full: true, scale: 2 });
 if (SHOTS) {
   // For the designer: the paused desk with the dialog shut, dark and light.

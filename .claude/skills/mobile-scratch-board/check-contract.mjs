@@ -73,6 +73,11 @@ ok(room?.asking?.includes('backend') && room.working?.includes('frontend'), 'it 
 ok(['frontend', 'backend', 'designer'].every((a) => deskOf(f, 'web-team', a)?.meeting === st.meeting) && deskOf(f, 'docs-team', 'ops')?.meeting === null, 'each desk names the meeting it is in, or null');
 ok(f.queue.find((q) => q.agent === 'backend')?.meeting === st.meeting && f.queue.find((q) => q.agent === 'writer')?.meeting === null, 'a queue entry names the meeting its desk is in, or null');
 let r;
+// Issue #74 (contract v12, board.mobile.meetings v9): a member whose own
+// Claude Code is asking takes a room message, held until the answer.
+ok(!!deskOf(f, 'web-team', 'backend')?.permission?.host_ask, 'the fixture: backend\'s prompt is its own Claude Code\'s (host_ask)');
+r = await call('POST', '/api/floor/meeting/send', { id: st.meeting, text: 'held for the answer', to: ['backend'] });
+ok(r.status === 200 && JSON.stringify(r.send?.results) === '[{"agent":"backend","ok":true,"held":"asking"}]', "a room message to a member that is asking is taken: held: 'asking'", JSON.stringify(r.send?.results ?? r));
 let mt = await call('GET', `/api/floor/meeting/turns?id=${st.meeting}`);
 ok(has(mt, ['id', 'channel', 'count', 'rows', 'sends', 'partials']) && mt.rows.every((t) => has(t, ['id', 'agent', 'persona', 'role', 'text', 'created_at'])), "the meeting's turns name each row's desk");
 const hello = mt.sends?.find((x) => /Good morning/.test(x.text));
@@ -458,11 +463,16 @@ console.log('\nauto-nudge');
   ok(r.status === 200 && r.ok && JSON.stringify(r.changed) === '["ops"]' && r.results[0].on === true && r.results[0].period === 60 && r.results[0].paused === null, 'one agent on, with its interval, answered per agent', JSON.stringify(r));
   g = await floor();
   const ops = deskOf(g, 'docs-team', 'ops');
-  ok(ops.autopilot.on && ops.nudge.waiting >= 1 && ops.nudge.due === false && !g.needs.some((n) => n.type === 'nudge' && n.agent === 'ops') && ch('docs-team').nudges === 0,
-    'an agent on auto-nudge with mail is not due, has no Needs you row, and is in no count', JSON.stringify([ops.autopilot, ops.nudge]));
+  // 0.17.3 (costmo, 2026-12-02): Autopilot does not change Needs you; a
+  // press reaches the agent ahead of the board's interval. 0.17.2 read it
+  // as needing nobody, and his phone's Needs you was blank.
+  ok(ops.autopilot.on && ops.nudge.waiting >= 1 && ops.nudge.due === true && ops.nudge.in_all === true && g.needs.some((n) => n.type === 'nudge' && n.agent === 'ops') && ch('docs-team').nudges >= 1 && ch('docs-team').nudge_all === ch('docs-team').nudges,
+    'an agent on Autopilot with mail is due, on Needs you and counted, as one that is off (contract v12)', JSON.stringify([ops.autopilot, ops.nudge]));
   const mark = await until(async () => ((await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=10')).rows ?? []).find((t) => t.nudge === 'autopilot') ?? null, 20000);
   ok(mark?.role === 'user' && /^nudge — auto-nudge: /.test(mark.text), "the board nudges it itself, and the turn is marked nudge: 'autopilot'", JSON.stringify(mark));
   ok(typeof deskOf(await floor(), 'docs-team', 'ops').autopilot.last_at === 'string' && deskOf(await floor(), 'docs-team', 'ops').autopilot.sent === 1, 'its last_at and sent say so');
+  g = await floor();
+  ok(deskOf(g, 'docs-team', 'ops').nudge.due === true && g.needs.some((n) => n.type === 'nudge' && n.agent === 'ops'), 'and just after Autopilot nudged it, it is still due and on Needs you: only the operator\'s own nudge starts the quiet time', JSON.stringify(deskOf(g, 'docs-team', 'ops').nudge));
   r = await auto({ channel: 'docs-team', agent: 'ops', period: 1800 });
   ok(r.results[0].period === 1800 && r.results[0].on === true, 'period alone changes the interval');
   r = await auto({ channel: 'web-team', on: true });
@@ -478,6 +488,22 @@ console.log('\nauto-nudge');
   ok(JSON.stringify(codes) === '["bad_request","bad_period","no_floor","no_room"]', 'refusals carry their codes', JSON.stringify(codes));
   await auto({ channel: 'web-team', on: false }); await auto({ channel: 'docs-team', on: false });
   await call('POST', '/api/floor/needs/read', { channel: 'docs-team' });
+}
+
+console.log('\n0.17.3: system lines and Nudge all (contract v12)');
+{
+  const g = await floor();
+  ok(g.capabilities.includes('system_lines') && g.capabilities.includes('nudge_all'), "the board names 'system_lines' and 'nudge_all'", JSON.stringify(g.capabilities));
+  ok(g.channels.every((c) => Number.isInteger(c.nudge_all)) && g.meetings.every((m) => Array.isArray(m.nudge_all)) && g.channels.flatMap((c) => c.desks).every((d) => typeof d.nudge?.in_all === 'boolean' && d.nudge.in_all === d.nudge.due),
+    'every floor carries nudge_all, every meeting its list, every desk in_all (the same as due)');
+  const ctx = [];
+  for (const c of g.channels) for (const d of c.desks) {
+    for (const t of (await call('GET', `/api/floor/turns?channel=${encodeURIComponent(c.channel)}&agent=${encodeURIComponent(d.agent)}&limit=200`)).rows ?? []) if (t.role === 'context') ctx.push(t);
+  }
+  ok(ctx.length > 0, 'the fixture: the board holds context turns (meeting notices, host lines)', String(ctx.length));
+  ok(ctx.every((t) => has(t.system, ['label', 'status', 'summary', 'body', 'note', 'file', 'usage', 'line']) && t.system.line && !/<\/?[A-Za-z][\w-]*>/.test(t.system.line)),
+    'every context turn carries system, with a line that holds no tag', JSON.stringify(ctx.filter((t) => !t.system?.line || /</.test(t.system.line)).slice(0, 2)));
+  ok(((await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=50')).rows ?? []).filter((t) => t.role !== 'context').every((t) => t.system === undefined), 'and no other turn does');
 }
 
 console.log(fails ? `\nboard.mobile: ${fails} row(s) red` : '\nboard.mobile: every row green');

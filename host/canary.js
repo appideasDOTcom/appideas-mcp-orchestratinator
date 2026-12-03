@@ -26,7 +26,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { Agent, userLine } from './agent.js';
+import { Agent, userLine, TAKEN_TIMEOUT_MS } from './agent.js';
 import { windowEnv, shellFor } from './claude.js';
 
 /**
@@ -161,12 +161,29 @@ rl.on('line', (l) => {
   const heldUuid = randomUUID();
   const tHeld = Date.now();
   a.write(userLine('Ignore this line; it only tests delivery.', heldUuid));
-  const takenHeld = () => records.some(({ r }) => r.type === 'user' && r.isReplay && r.uuid === heldUuid);
+  // "Taken" is either of Claude Code's two signs for the message's uuid:
+  // command_lifecycle `started` (or `completed`), its own receipt, or the
+  // isReplay echo written into the conversation. `queued` is not taken:
+  // Claude Code queues a message written while a permission stands at once.
+  const takenHeld = () => records.some(({ r }) => (r.type === 'command_lifecycle' && r.command_uuid === heldUuid && (r.state === 'started' || r.state === 'completed'))
+    || (r.type === 'user' && r.isReplay && r.uuid === heldUuid));
   await sleep(6000);
   row(!takenHeld(), 'a message written while a permission stands is not taken while it stands (the host holds it, and starts its receipt clock at the answer)');
   a.allow(p?.request_id);
-  for (let i = 0; i < 60 && !takenHeld(); i++) await sleep(250);
-  row(takenHeld(), `and is taken once the permission is answered (${Date.now() - tHeld} ms after it was written)`);
+  // The wait after the answer is the host's own: TAKEN_TIMEOUT_MS (30 s),
+  // the time after which the host calls a held message "not delivered"
+  // (armHeld in host/agent.js). So this row is red exactly when a desk on
+  // this Claude Code would say so, and green on a slow machine that still
+  // delivers. It was 15 s, shorter than the host's own limit, and the allowed
+  // command alone sleeps 5 s: under load the message was taken 21 s after it
+  // was written (desktop-dev's qa173, load 16–24), 2.1.332 read as differing
+  // on a row it answers as built, and the floor's banner said so in costmo's
+  // demo (2026-12-02). Re-measured with this wait on 2.1.332 at load 55–83:
+  // taken 18.4 s after it was written, 32 of 32. A message never taken still
+  // waits out the 30 s and reads red.
+  const tAnswer = Date.now();
+  while (!takenHeld() && Date.now() - tAnswer < TAKEN_TIMEOUT_MS) await sleep(250);
+  row(takenHeld(), `a message held by a permission is taken once the permission is answered (${Date.now() - tHeld} ms after it was written)`);
   await sleep(1500);
   // Sent while the allowed command runs (its sleep 5), so the turn is running.
   const mid = await a.send('Also end your reply with the word PROBE-MID.');

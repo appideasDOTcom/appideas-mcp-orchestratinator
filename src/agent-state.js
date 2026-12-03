@@ -146,6 +146,7 @@ export function agentLoadIndex(store) {
   const claimedByAgent = index(claimed.filter((t) => t.claimed_by), (t) => agentKey(t.channel, t.claimed_by));
   const unreadByAgent = new Map(unread.map((r) => [agentKey(r.channel, r.agent), r.unread]));
   const unreadMaxByAgent = new Map(unread.map((r) => [agentKey(r.channel, r.agent), r.unread_max_id]));
+  const unreadMinByAgent = new Map(unread.map((r) => [agentKey(r.channel, r.agent), r.unread_min_id]));
 
   const assignedByAgent = new Map();
   const unassignedByChannel = new Map();
@@ -157,7 +158,7 @@ export function agentLoadIndex(store) {
     }
   }
 
-  return { claimed, unread, load, claimedByAgent, unreadByAgent, unreadMaxByAgent, assignedByAgent, unassignedByChannel };
+  return { claimed, unread, load, claimedByAgent, unreadByAgent, unreadMaxByAgent, unreadMinByAgent, assignedByAgent, unassignedByChannel };
 }
 
 /**
@@ -198,6 +199,7 @@ export function agentBoard(row, idx, nowMs, liveCount = 0) {
     // The id "mark read" has to advance to. The browser echoes this back so a
     // message that arrives between render and click isn't swallowed.
     unread_max_id: idx.unreadMaxByAgent.get(k) ?? null,
+    unread_min_id: idx.unreadMinByAgent?.get(k) ?? null,
     assigned_open: assignedOpen,
     claimed_tasks: claimed.map((t) => ({ id: t.id, title: t.title })),
   };

@@ -679,11 +679,15 @@ export function createWebRouter({ store, sessions, sessionStats, meta, auth, clo
 
   // Update settings, Check now and Update (issue #40; src/updates.js). Ahead
   // of the admin router, which answers 404 for a path it does not have.
+  const floorRouter = createFloorRouter({ store, auth, sessions, updates, uploads, protocol: meta.protocol, version: meta.version, closeSessionsFor, files });
+  // An operator's act, for Autopilot's "away" clock (operatorSeen in
+  // src/floor.js), ahead of every route that could answer it.
+  router.use(floorRouter.operatorSeen);
   if (updates) router.use('/api/admin/update', updates.router(auth));
   router.use('/api/admin', createAdminRouter({ store, auth, closeSessionsFor, meta }));
   // The floor's own endpoints — ingest, state, per-desk turns, casting. Mounted
   // ahead of the static handler so /api/floor never falls through to index.html.
-  router.use(createFloorRouter({ store, auth, sessions, updates, uploads, protocol: meta.protocol, version: meta.version, closeSessionsFor, files }));
+  router.use(floorRouter);
 
   router.get('/api/state', (req, res) => {
     const state = buildState(store, sessions, sessionStats, meta);

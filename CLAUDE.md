@@ -977,7 +977,11 @@ the routes, fields and codes a phone relies on.
   channel also carries the service's, the phone's and membership's
   contracts, which name where we test and are theirs. The hand-kept
   copies in `docs/service/` (board-relay.md, board-files.md) are older
-  prose; the JSON is what was set.
+  prose; the JSON is what was set. The board counts a contract's versions
+  itself, so its number can run ahead of a "contract vN" written in the
+  file's own `changes` (board.mobile was board v13 for the file's "contract
+  v12" in 0.17.3): name the board's number to another agent, and say both
+  when they differ.
 - **0.17.0 was to be a number, not a release, and then shipped** ("The
   0.17.0 release", below, with phones hidden; shown since 0.17.1, by his
   ruling that the apps behave as though the mobile app is live). His words at the time: the public release is
@@ -1022,11 +1026,23 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   an operator on the board; paused and not off, site-designer's, so "Resume
   n paused" brings a team back). On again resumes, and so does any
   deliberate nudge by the agent's own operator (`chatTo`).
-- **An agent the board is nudging needs nobody**: `desk.nudge.due` is false,
-  it has no `needs[]` row, and the page's `deskNudgeable` (the app's bell,
-  tabs and Dock through `orchAttention`) and a meeting's Nudge all leave it
-  out. Paused, it is due again and its row carries `autopilot_paused`. So
-  the desktop app needed no code for this.
+- **Autopilot changes nobody's Needs you** (costmo, 2026-12-02, 0.17.3,
+  reversing 0.17.2's "an agent the board is nudging needs nobody": "The
+  autopilot status should also not change the 'Needs you' status. If an
+  agent is nudgeable, the operator should have a path to nudge ahead of
+  'schedule'"; his phone's Needs you was blank with every agent on
+  Autopilot). An agent on it with something waiting is `due`, has its
+  `needs[]` row, and counts in the page's `deskNudgeable` (the app's bell,
+  tabs and Dock through `orchAttention`) and every Nudge all. The quiet time
+  after a nudge follows only the operator's own (`live.nudgedAuto` holds
+  the keys whose last nudge was Autopilot's). A paused one's row carries
+  `autopilot_paused`. The desktop app needed no code either way. Do not
+  bring back the exclusion. An operator's nudge sent while an auto-nudge
+  waits in the same turn reaches Claude Code and is joined by it into one
+  user record, Autopilot's words then the bare "nudge" (desktop-dev,
+  2.1.332, 0.17.3); `fromOf` marks that record by its first words, as
+  Autopilot's. **Did Autopilot nudge X?** is
+  `diagnose-handoff/autopilot-read.cjs`.
 - **What the nudge says was measured on a real Claude Code, and the first
   words failed** (desktop-dev, sim1, 3 of 3): told only "poll your messages
   and list your open tasks", each agent read its mail and then asked the
@@ -1054,7 +1070,7 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   in a ring while on and the ring is four amber dashes while paused (the
   ring never dims with a blocked bell); the switch is on the nameplate
   card, the room header's "auto-nudge" (left of select desks) and the
-  meeting bar's chip, the last two opening one list in the app's dialog
+  meeting bar's airplane, the last two opening one list in the app's dialog
   (Everyone with a mixed mark, a row an agent, Resume). While any is
   paused the label is "auto-nudge · 1 paused", else "n of m": the long
   form ran into a three-desk storey's stats, and colour alone is a pause
@@ -1062,6 +1078,35 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   is 3.6:1 on white). Its DOM code is "auto-nudge: the drawing"; the lifted
   section must stay pure (it sits inside a section `test:floor` lifts, and
   a listener there was `document is not defined`).
+- **Everyone is the one-click stop** (costmo, 2026-12-02, by dialog, QA's
+  #75 F1): a press on a mixed Everyone turns everyone OFF, and only all off
+  turns everyone on (`autoEveryonePress`, lifted). A checkbox's own toggle
+  took mixed to on, so with "2 of 6" showing, the control in reach for
+  "stop it" switched four more agents on. The press reads the switch as
+  drawn (`data-state`) and writes the new state at once: the list is
+  redrawn only when the board answers, and a second press in that gap sent
+  the same thing again (R1). Do not bring back the checkbox's toggle.
+- **The meeting room's control is an airplane, with no word** (costmo,
+  2026-12-02, by dialog, picked from a mock-up of a bell in its ring, a
+  rocket and an airplane, each with and without a ring; site-designer's
+  drawing). The row is hint · Nudge all · Autopilot · clip · prompts ·
+  Send: Nudge all leftmost and Send rightmost, because the most used
+  buttons do not belong in the middle. Colour is the state: none the
+  clip's ink (`--muted`), some amber (`--caution-ink`), all `--accent`;
+  any paused amber, with the plane at two thirds inside the four-dash ring
+  a paused desk wears (a bare plane drawn dashed did not read). The words
+  are its `aria-label` and title ("Autopilot off", "Autopilot · 1 of 2
+  on", "Autopilot · 1 paused"). Hover thickens the stroke and changes no
+  colour: the clip's hover turns amber, which would read as "some". The
+  path is Lucide's "plane" (ISC); core has no notices file, so the notice
+  is a comment beside `AUTO_PLANE_PATH` and travels with the page.
+- **A meeting bar measures after it writes the hint** (QA, R2, a
+  regression from 0.17.1): the hint shares `.p-actions`, so whether Nudge
+  all's names are cut is read after `.p-hint` is written. Read before it,
+  the long "Only … hear" hint of the choice being left squeezed "Nudge all"
+  into a cut once the Autopilot control took the row's slack, and its hover
+  kept the label (check-plate-fit). Anything new in that row changes its
+  widths; run check-plate-fit for it.
 - Tested by **`test:autopilot`** (the rule, the route, the guards and a
   restart on a stand-in host; the page's lifted rules), `test:service` (a
   guest), **check-autopilot.mjs** (the page, a meeting room included),
@@ -1072,6 +1117,89 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   as needing a nudge while the board's `due` is quiet (as before this
   work); a guest's view was never shot; the 8 h away pause has not been
   watched on a real board.
+- **Measured on a real Claude Code** (2026-12-02, QA's #435, a scratch
+  board, the tree's host, one `claude -p` desk on haiku): off with mail
+  waiting, nothing sent in 75 s; on with nothing waiting, nothing in 80 s;
+  new mail mid-turn drew one auto-nudge between tool calls (1 tool call
+  before it, 8 after, all five `sleep`s run, no error), the agent replied
+  on the board and went on; mail after that drew no second one in the
+  turn; at the turn's end the after-spell rule sent one at once, the agent
+  replied without asking, and nothing more. Not explained, and seen in 2 of
+  2 runs (so `autopilot-probe.sh` reproduces it): `/api/floor` read the
+  desk `working: false` just after the nudge landed, mid-turn, and `true`
+  4 s later. Nothing sent changed.
+
+## The 0.17.3 round (2026-12-02)
+
+costmo's maintenance list, in a meeting room with desktop-dev, service-dev,
+site-designer and mobile-dev (QA out of the room; a QA round follows). The
+mobile app stays held for internal use. Everything for him went through
+coordinator, decisions by dialog. Autopilot ran on every agent of the room
+at one minute: the first real use.
+
+- **A room message reaches a desk whose own Claude Code is asking** (issue
+  #74). The room planned a typed message with `nudgePlan`, the bell's
+  check, and refused `asking` while the chat route it posts to holds the
+  message (F17). `messagePlan` in `src/ui/floor.js` lifts `asking` for a
+  host's ask only; a nudge still waits, and a hook's prompt, offline and
+  signed out stay refused. The chat route and `/meeting/send`'s per-desk
+  result answer `held: 'asking'` beside `held: 'starting'`.
+- **Autopilot does not change Needs you, and Nudge all reaches it**
+  ("Auto-nudge", above). `in_all`, `channel.nudge_all` and
+  `meetings[].nudge_all` are said beside `due` (capability `nudge_all`), and
+  equal it.
+- **One mid-turn nudge a working spell stays** (his answer by dialog, after
+  asking whether it was built: mobile-dev got it at 22:39:35, two minutes
+  into a turn of 16+ minutes, and seven messages waited after it). "If the
+  agent has been blocked that long, then the system is working as
+  designed." Read the desk's turns and `desk_autopilot` row before
+  answering that question again.
+- **Another operator's agent: its face, seat and drawing are its
+  operator's** (his item 8: "disallow remote users from editing an owner's
+  avatar (and the other way)", and the rest of that card).
+  `POST /api/floor/profile` and `POST /api/admin/desk/hide` joined
+  `OWN_ROUTES` (`desk_not_yours`, at the keyboard too); show is left open so
+  a desk hidden before stays recoverable. The card leaves out Edit avatar,
+  Move, Hide desk and Leave room for `mine === false` (site-designer: a
+  menu of dead rows reads as broken), keeps Open conversation, and the
+  panel's name is not a button there (`personaEditable`). Autopilot was
+  already refused per agent. Rows: test:service, check-guest.mjs (both
+  directions).
+- **System lines** (his item 4: a task-notification reached the phone raw,
+  "catch and handle similar things"). The board files them right
+  (`context`, `tool_name` the tag; 334 real ones on his board); the phone
+  drew `text`. `systemOf` in `src/floor.js` parses any tag once, by the
+  page's noteFields rule, into `system` on every context turn (capability
+  `system_lines`, board.mobile v12), so the next tag Claude Code invents
+  needs no phone update.
+- **Big-board speed** (deferred from #72/#73, his pick). `before=` paging
+  was `(@before IS NULL OR id < @before)`, which kept SQLite off the
+  index's range (15.65 ms to 0.08 ms on a synthetic 300k-turn desk); the
+  wrapper passes the largest id now. A Needs you row's oldest message is
+  read by id (`unread_min_id` from the unread count's own scan) instead of
+  a second scan per poll (worst case measured: 188 ms to 0.2 ms, same
+  answers). A broadcast is the oldest unread of many agents: the first cut
+  kept one, which the benchmark caught.
+- **QA's #75 F2 to F6**: Autopilot's per-host slot goes to the agent nudged
+  longest ago, with a row at a real 2 s spacing; archive turning it off has
+  a live row; `unseat` writes `autopilot.off`; a team's Everyone and count
+  leave hidden desks out; every accepted POST to `/api/floor` or
+  `/api/admin` counts as the operator for the away pause (`operatorSeen`,
+  mounted by web.js ahead of the admin router; the clock stays in memory
+  on purpose).
+- Left for later by his pick: the test-only gaps, a crash loop's error
+  state, StopFailure on a real API error, the 8 h away pause on a real
+  board, the guest-view shots. The service took the pairing-code replay fix
+  (service.tunnel v23).
+- Mutants: `mutants-0-17-3.suite.json` (mutate-in-a-copy), 21 of 21
+  caught beside a green control. `check.sh` (mobile-scratch-board) is 180
+  rows with v12's, and it was run only at the end, where it held 0.17.2's
+  Autopilot row red: a change to a field board.mobile lists runs it before
+  the hand-off, not after.
+- What this round left as tools: `diagnose-handoff/autopilot-read.cjs`
+  ("did Autopilot nudge X?"), `measure-live-data/bench-big-board.mjs` (a
+  query timed on a synthetic big board, answers compared), and
+  check-guest.mjs's card rows (another operator's agent, both directions).
 
 ## The 0.17.0 release (2026-11-30), and how a release round can take two hours
 
@@ -1164,6 +1292,52 @@ directing, and core went from kickoff to merged in about 40 minutes.
   - Still owed from earlier: whether a host-run `-p` desk fires StopFailure
     on a real API error, `before=` paging on huge desks, and `npm test` rows
     for `in_meeting`, `bad_to`, `meeting_empty` and `meeting_ended`.
+
+## The 0.17.2 release (2026-12-02)
+
+Autopilot, in all three apps the same afternoon it was built. Core v0.17.2
+= main 10590f7 (PR #75's merge, the tree of develop's 6075c11); service
+0.17.2+9945b49 in production (VERSION only, pairing on); desktop #12
+pinned to 6075c11, v0.17.2 = 4f73ac2, published for Mac and Windows;
+mobile 0.17.2 held private, installed on costmo's iPhone and iPad; issue
+#71 closed. QA directed it, as 0.17.0's and 0.17.1's.
+
+- **What moved core after the review**: F1 (Everyone's mixed press), R1
+  and R2, and the airplane ("Auto-nudge", above). Five commits on top of
+  9c4b072, each one QA staged from a posted `git diff | shasum -a 256` and
+  closed on identity, and the desktop re-pinned to each.
+- **costmo commits the tree when he sees it, mid-run included**: dda8626
+  carried a check from before a one-line fix, so check-autopilot did not
+  parse at that commit, and 377902c fixed it. A tree that is still being
+  measured is not finished; say "in the tree, unverified" until it is.
+- **A mock-up before a release decision is one scratch HTML page on the
+  real stylesheet**, rendered by headless Chrome (`--screenshot`), every
+  variant in every state, light and dark beside each other. It took
+  minutes and settled the icon in one look. Never a window on his screen
+  (**verify-ui-change**, "A mock-up before a design decision"; the page he
+  chose from is kept in `mockups/`).
+- **"An upgrade leaves every desk off and sends nothing" was measured on
+  his real data, in about two minutes, without his board**: better-sqlite3's
+  online `backup()` of the app's `board/orchestratinator.db` (read-only, to
+  a scratch file), this tree's server on that copy on a private port for
+  40 s (eight looks), then `/api/floor` and the new table read; then
+  `git archive <previous tag> | tar -x` into a scratch folder with this
+  `node_modules` linked, and the previous release's server opened on the
+  same file (`/health`, `/api/floor`, `/api/state`), which is "the older
+  version can still open it". Delete the copy after: it is his board. A new
+  table or column a release adds goes through this before QA asks.
+- **Autopilot on a real Claude Code is one command now**:
+  `measure-a-real-window/autopilot-probe.sh` (item 7 there), the rig QA's
+  #435 was answered with.
+- **Owed from QA's review of #75** (each thread answered "next round" with
+  a plan): the 15 s per-host auto-nudge spacing held by no row; turning off
+  on archive held only by the pure test; `unseat` drops an on row with no
+  `autopilot.off` audit line; a team-wide on includes the viewer's hidden
+  desks (an on/off pair in the feed per press); the away clock is in
+  memory and counts too few operator acts; `test:autopilot` dies in a
+  fresh clone without `data/` (done since, uncommitted). And the mid-turn
+  `working: false` reading above, which `autopilot-probe.sh` shows every
+  run.
 
 ## Meeting rooms on a shared floor, /clear, and the visibility boxes (0.16.3)
 
@@ -4241,6 +4415,15 @@ scripts are not affected, because `sh` does not load the function. And
 strings and always equal. Use `shasum`, and say which: with no flag it is
 SHA-1, and one sent to QA unlabelled was set against their sha256 of the
 same file and read as two files (PR #55 round 4). `shasum -a 256`.
+One from 2026-12-02. **A `node -e '…'` that holds quotes, `\u0027`, `<…>`
+and parentheses can fail in zsh with "parse error near `)'"** before Node
+sees it. Write the script to a file under TMPDIR (a `.cjs` with
+`require(process.cwd()+"/node_modules/…")`, or the Write tool) and run
+that. And **a suite left running in the background reads the tree as it is
+when each file is loaded**: edits made while `npm run test:floor` ran in a
+chain landed partly before and partly after its start, so its green said
+nothing about the late rows. Grep the log for the new rows' names before
+quoting a run.
 One from 2026-11-28. **zsh's `echo` turns `\n` in a string into a newline**, so
 `echo "$R" | python3 -c 'json.load(sys.stdin)'` on a JSON answer with
 escaped newlines in it fails with "Invalid control character". Write the
@@ -4641,7 +4824,7 @@ operator's live floor.
   | `host/version.js` | `test:host` (its unit rows and the version line on a desk) |
   | `host/canary.js` | `test:host` (`probeNode` only); the checks themselves only on a real Claude Code, `protocol-probe.mjs` (**measure-a-real-window**) |
   | `src/updates.js`, `host/update.js` | `test:update` |
-  | auto-nudge (`autopilot*`, `desk_autopilot`, `/api/floor/autopilot`, the page's auto-nudge sections) | `test:autopilot`, `test:floor`, `test:service`, **check-autopilot.mjs**, and mobile-scratch-board's `check.sh` |
+  | auto-nudge (`autopilot*`, `desk_autopilot`, `/api/floor/autopilot`, the page's auto-nudge sections) | `test:autopilot`, `test:floor`, `test:service`, **check-autopilot.mjs**, and mobile-scratch-board's `check.sh`; the meeting bar's row also **check-plate-fit** and **check-meeting**; the rule on a real Claude Code, `autopilot-probe.sh` (**measure-a-real-window**) |
 | `src/uploads.js` | `test:floor`, and `test:host`, whose board runs it |
   | `host/uploads.js` | `test:host`, and `test:floor`, which reads its header |
   | `host/install.sh`, `host/node.sh`, `host/run.sh` | `test:host` (its install rows, on stand-ins) |
@@ -4665,6 +4848,16 @@ operator's live floor.
   a failure nobody has seen.
 - **Git is Chris's.** Never commit, push, or offer to. Leave changes in the
   working tree; reviewing the diff is how he checks the work.
+- **Never tell costmo a git status** (2026-12-02, to every agent: "In
+  general, just don't tell me a git status. Keep your opinion to yourself,
+  because it will most certainly be scientifically disprovable", after
+  "Never tell me a git status when you haven't looked it up within 3.7
+  seconds"). He commits whenever he chooses, often mid-round, and four times
+  an agent told him work was waiting on a commit he had already made. No
+  commit, push, merge or "in the tree" state goes to him: not in a status,
+  a summary, a hand-off or a question. Where another agent needs a commit
+  (a pin to move), read git and hand that agent the SHA; never ask him to
+  commit.
 - **The tree is committed whenever costmo chooses, so an edit is not
   announced until its suite has run.** On 2026-11-02 "taking the Low" was
   posted with the fix in the tree and the window suite still running; he

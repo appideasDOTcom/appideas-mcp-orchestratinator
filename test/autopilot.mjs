@@ -10,11 +10,14 @@
  */
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { autopilotDue, autopilotOf, autopilotReason, autoText, AUTO_PREFIX, AUTOPILOT_PERIODS, AUTOPILOT_DEFAULT_S, markAutopilot, markNudges, markNeeds, fromOf } from '../src/floor.js';
 
 const PROTOCOL = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).protocol;
 const PORT = Number(process.env.AUTOPILOT_TEST_PORT ?? 8904);
+// A fresh clone has no data/ (QA, #75 F7: the lift died with ENOENT,
+// masked inside npm test because earlier suites make it).
+mkdirSync('./data', { recursive: true });
 const DB_PATH = `./data/autopilot-${process.pid}.db`;
 const HOST = `http://localhost:${PORT}`;
 const KEY = 'autopilot-secret';
@@ -128,10 +131,26 @@ console.log('auto-nudge: the rule, pure');
     { agent: 'g', hosted: {}, board: { unread: 1 }, nudge: { ok: true }, autopilot: { on: true, paused: null }, mine: false },
     { agent: 'n', hosted: null, board: { unread: 0 }, nudge: { ok: false }, autopilot: { on: false } },
   ] }], meetings: [{ id: 1, channel: 'x', agents: ['a', 'b', 'g'] }] })));
-  eq(out.channels[0].desks.map((x) => x.nudge.due), [false, true, true, false, false], 'on: not due; paused: due again; off: as before');
-  eq(out.needs.map((n) => [n.agent, n.autopilot_paused?.code ?? null]), [['b', 'stale'], ['c', null]], 'Needs you has no row for an agent the board is nudging, and a paused one\'s row says why');
+  eq(out.channels[0].desks.map((x) => x.nudge.due), [true, true, true, false, false], 'on, paused or off, an agent with something waiting is due (0.17.3, costmo: Autopilot does not change Needs you); another operator\'s and an unhosted one are not');
+  eq(out.needs.map((n) => [n.agent, n.autopilot_paused?.code ?? null]), [['a', null], ['b', 'stale'], ['c', null]], 'Needs you has a row for an agent the board is nudging too, and a paused one\'s row says why');
   eq([out.channels[0].autopilot, out.meetings[0].autopilot, out.autopilot], [{ on: 2, paused: 1, of: 3 }, { on: ['a', 'b'], paused: ['b'], of: 2 }, { periods: AUTOPILOT_PERIODS, default: 300 }],
     'a team and a meeting count this viewer\'s own hosted agents; the intervals offered are said once');
+}
+
+console.log('\nauto-nudge: a seat that ends says so (QA, #75 F4)');
+{
+  mkdirSync('./data', { recursive: true });
+  const { openDb, makeStore } = await import('../src/db.js');
+  const p = `./data/autopilot-unseat-${process.pid}.db`;
+  const st = makeStore(openDb(p));
+  st.setAutopilot('lab', 'on-one', { on: true, by: 'operator' });
+  st.setAutopilot('lab', 'off-one', { period: 900 });
+  st.unseat('lab', 'on-one');
+  st.unseat('lab', 'off-one');
+  const rows = st.activity({ channel: 'lab' }).filter((r) => JSON.stringify(r).includes('autopilot.off'));
+  eq([rows.length, JSON.stringify(rows[0] ?? {}).includes('on-one'), JSON.stringify(rows).includes('off-one'), st.autopilotOf('lab', 'on-one') ?? null],
+    [1, true, false, null], 'a move or leave that ends a seat with Autopilot on writes autopilot.off to the activity feed; one that was off writes nothing; the row goes');
+  rmDb(p);
 }
 
 console.log('\nauto-nudge: what the page decides (lifted from src/ui/floor.js)');
@@ -157,8 +176,8 @@ console.log('\nauto-nudge: what the page decides (lifted from src/ui/floor.js)')
   eq([pg.autoRows([mk('a', { on: true }), mk('b', { on: true })]).everyone, pg.autoRows([mk('a', { on: false })]).everyone, pg.autoRows([mk('g', { on: true }, { mine: false })]).everyone], ['on', 'off', 'off'], 'on when all it can switch are on, off when none is, and never on for another operator\'s agents alone');
   eq(['off', 'mixed', 'on'].map(pg.autoEveryonePress), [true, false, false], 'a press on Everyone: all off turns everyone on; mixed and all on turn everyone off (the one-click stop, costmo\'s ruling on #75 F1)');
   eq([pg.autoActive({ autopilot: { on: true, paused: null } }), pg.autoActive({ autopilot: { on: true, paused: {} } }), pg.autoActive({})], [true, false, false], 'the board is nudging an agent while its auto-nudge is on and not paused');
-  assert(/const deskNudgeable = \(d\) => nudgeWaiting\(d\) > 0 && !!d\?\.nudge\?\.ok && !autoActive\(d\);/.test(src), 'what the app\'s bell counts leaves out an agent the board is nudging');
-  assert(/desks\.filter\(\(d\) => nudgeWaiting\(d\) > 0 && !autoActive\(d\)\)/.test(src), 'and so does a meeting\'s Nudge all');
+  assert(/const deskNudgeable = \(d\) => nudgeWaiting\(d\) > 0 && !!d\?\.nudge\?\.ok;/.test(src), 'what the app\'s bell counts includes an agent the board is nudging (0.17.3: Autopilot changes no Needs you)');
+  assert(/const waiting = desks\.filter\(\(d\) => nudgeWaiting\(d\) > 0\);/.test(src), 'and a meeting\'s Nudge all sends to it (0.17.3: a press is the operator asking for it now)');
 }
 
 rmDb(DB_PATH);
@@ -188,8 +207,8 @@ try {
   assert(await until(() => count('ava') === 1), 'on, idle, mail waiting: the board sends the nudge itself');
   eq(sent.get('ava')[0], autoText({ unread: 1, tasks: 0 }), 'in words that say what waits and what to do');
   f = await fl();
-  eq([on(f, 'ava').nudge.due, on(f, 'ben').nudge.due, f.needs.filter((n) => n.type === 'nudge').map((n) => n.agent), on(f, 'ava').autopilot.sent, typeof on(f, 'ava').autopilot.last_at],
-    [false, true, ['ben'], 1, 'string'], 'an agent on auto-nudge needs nobody: not due, no Needs you row; one that is off is as before');
+  eq([on(f, 'ava').nudge.due, on(f, 'ben').nudge.due, f.needs.filter((n) => n.type === 'nudge').map((n) => n.agent).sort(), on(f, 'ava').autopilot.sent, typeof on(f, 'ava').autopilot.last_at],
+    [true, true, ['ava', 'ben'], 1, 'string'], 'Autopilot changes nobody\'s Needs you (0.17.3, costmo): an agent on it with mail waiting is due and on the list, as one that is off is, even just after Autopilot nudged it');
   await sleep(MIN * 0.5);
   await drain();
   eq(count('ava'), 1, 'not again inside its interval');
@@ -278,11 +297,44 @@ try {
   assert(await until(() => count('cal') === c0 + 6, MIN * 3), 'and resumed, it is nudged again');
   await readAll('cal');
 
+  console.log('\nNudge all reaches an agent on Autopilot (0.17.3)');
+  // costmo, 2026-12-02: "When autopilot is on, I want for the nudge all
+  // button to still function so that the operator can nudge without
+  // waiting". Autopilot's own nudge just went out, so cal is inside the
+  // quiet time; that quiet is Autopilot's, and keeps no press off it.
+  for (const a of ['ava', 'ben', 'dot', 'eve']) await readAll(a);
+  await mail('cal', 'for a press');
+  assert(await until(() => count('cal') === c0 + 7, MIN * 3), 'the fixture: Autopilot nudges cal for its new mail, and nobody else on its floor has any');
+  f = await fl();
+  eq([on(f, 'cal').nudge.due, on(f, 'cal').nudge.in_all, f.needs.some((n) => n.agent === 'cal' && n.type === 'nudge'), f.channels.find((c) => c.channel === CH).nudges, f.channels.find((c) => c.channel === CH).nudge_all, f.capabilities.includes('nudge_all')],
+    [true, true, true, 1, 1, true], 'just after Autopilot nudged it, an agent is still due and on Needs you, and a press on Nudge all reaches it (nudges and nudge_all agree)');
+  const o0 = count('other:cal');
+  r = await op('/api/floor/nudge', { channel: CH });
+  await drain();
+  eq([r.status, r.body.nudged, count('other:cal')], [200, ['cal'], o0 + 1], 'Nudge all on its floor sends to it at once, though Autopilot nudged it a moment ago');
+  r = await op('/api/floor/nudge', { channel: CH });
+  eq(r.body.none, true, 'a second press inside the quiet time after the operator\'s own nudge sends nothing, as for any agent');
+  await readAll('cal');
+
   console.log('\nput away, restarted, away');
   await auto({ channel: CH, agent: 'ava', on: true });
   await op('/api/admin/desk/hide', { channel: CH, agent: 'ava' });
   assert(await until(async () => on(await fl(), 'ava').autopilot.on === false), 'a desk hidden turns its auto-nudge off');
+  // A team's Everyone and its count leave a hidden desk out (QA, #75 F5:
+  // it was turned on, then off at the next look, two feed rows a press).
+  r = await auto({ channel: CH, on: true });
+  f = await fl();
+  eq([r.body.changed.includes('ava'), on(f, 'ava').autopilot.on, f.channels.find((c) => c.channel === CH).autopilot.of], [false, false, 4], 'a team-wide on leaves the hidden desk alone, and the team\'s count is of its drawn agents');
+  await auto({ channel: CH, on: false });
+  await auto({ channel: CH, agent: 'cal', on: true });
   await op('/api/admin/desk/show', { channel: CH, agent: 'ava' });
+  // And a floor archived (QA, #75 F3: held by the pure rule alone).
+  await auto({ channel: CH, agent: 'ava', on: true });
+  await op('/api/admin/channel/archive', { channel: CH });
+  assert(await until(async () => on(await fl(), 'ava').autopilot.on === false), 'a floor archived turns its agents\' auto-nudge off');
+  await op('/api/admin/channel/unarchive', { channel: CH });
+  await auto({ channel: CH, agent: 'cal', on: true }); // the archive turned cal's off too; the rows after read it on
+  assert(JSON.stringify(await activity()).includes('turned off: its floor was archived'), 'and says so in the activity feed');
   await auto({ channel: CH, agent: 'eve', on: true, period: 1800 });
   server.kill('SIGTERM');
   await sleep(600);
@@ -312,6 +364,40 @@ try {
   eq(on(await fl(), 'eve').autopilot.paused.reason, 'Paused. You were away for 0 hours.', 'in the board\'s sentence');
   r = await auto({ channel: CH, on: true, paused_only: true });
   eq(r.body.changed.sort(), ['cal', 'dot', 'eve'], 'and one call brings the team back');
+  // Any act of the operator's counts, not a chat or the Autopilot route
+  // alone (QA, #75 F6): here a Mark read on the board, midway through the
+  // away time, keeps the team going past it.
+  await sleep(2500);
+  eq((await op('/api/admin/desk/show', { channel: CH, agent: 'nobody-here' })).status < 400, true, 'the fixture: an operator act the board takes (Show on a desk)');
+  await sleep(2500);
+  eq(on(await fl(), 'eve').autopilot.paused, null, 'any act the board takes from the operator holds the away pause off, past the time since the last Autopilot change');
+  assert(await until(async () => on(await fl(), 'eve').autopilot.paused?.code === 'away', 9000), 'and with nothing after it, the team pauses as before');
+
+  console.log('\none host, two agents due: spaced, and shared (QA, #75 F2)');
+  // The rest of the suite runs with the spacing at 0; here it is 2 s, and
+  // each agent's interval (1.2 s) is shorter than it, so without the order
+  // the first agent in the table could take every slot.
+  server.kill('SIGTERM');
+  await sleep(600);
+  server = startServer({ ORCH_WAKE_SPACING_MS: '2000' });
+  server.stderr.on('data', (c) => { log += c; });
+  assert(await waitHealthy(), 'the board restarted with a 2 s spacing a host');
+  await register(['ava', 'ben', 'cal', 'dot', 'eve']);
+  await auto({ channel: CH, on: false });
+  for (const a of ['ava', 'ben', 'cal', 'dot', 'eve']) await readAll(a);
+  await drain();
+  await auto({ channel: CH, agents: ['ava', 'cal'], on: true, period: 60 });
+  const a0 = count('ava');
+  const k0 = count('cal');
+  await mail('ava', 'spaced'); await mail('cal', 'spaced');
+  const times = [];
+  for (const end = Date.now() + 9000; Date.now() < end && times.length < 2; await sleep(40)) {
+    await drain();
+    const got = [count('ava') - a0, count('cal') - k0];
+    while (times.length < got[0] + got[1]) times.push({ at: Date.now(), got: [...got] });
+  }
+  eq(times.length >= 2 && times[1].got, [1, 1], 'the first two auto-nudges on one host go one to each agent due, not both to the first in the table');
+  assert(times.length >= 2 && times[1].at - times[0].at >= 1800, `and the second waits out the host's spacing (${times.length >= 2 ? times[1].at - times[0].at : '?'} ms apart, 2000 set)`);
 } catch (err) {
   failures++;
   console.log(`  ✗ the suite threw: ${err.stack}`);

@@ -1,0 +1,23 @@
+[
+  ["#74: a room message planned as a nudge", "floor", "src/ui/floor.js", "const plan = nudge ? nudgePlan(desks) : messagePlan(desks);", "const plan = nudgePlan(desks);"],
+  ["#74: messagePlan holds nothing", "floor", "src/ui/floor.js", "const holds = (d) => !d.nudge?.ok && d.nudge?.code === 'asking' && !!d.permission?.host_ask;", "const holds = () => false;"],
+  ["#74: chat answers no held", "floor", "src/floor.js", "...(pending?.host_ask ? { held: 'asking' } : {}), ", ""],
+  ["#74: a room send result drops held", "floor", "src/floor.js", "return r.status === 200 ? { agent, ok: true, ...(r.body?.held ? { held: r.body.held } : {}) }", "return r.status === 200 ? { agent, ok: true }"],
+  ["Needs you: Autopilot excluded from due again", "autopilot", "src/floor.js", "const isDue = can && (!quiet || !!auto?.has(k));", "const isDue = can && (!quiet || !!auto?.has(k)) && !autopilotActive(d);"],
+  ["Needs you: Autopilot's own quiet hides it", "floor", "src/floor.js", "const isDue = can && (!quiet || !!auto?.has(k));", "const isDue = can && !quiet;"],
+  ["Needs you: no row for an Autopilot agent", "autopilot", "src/floor.js", "|| d.mine === false || d.hidden || c.archived) continue;", "|| d.mine === false || d.hidden || c.archived || autopilotActive(d)) continue;"],
+  ["Needs you: the page's bell leaves Autopilot out", "autopilot", "src/ui/floor.js", "const deskNudgeable = (d) => nudgeWaiting(d) > 0 && !!d?.nudge?.ok;", "const deskNudgeable = (d) => nudgeWaiting(d) > 0 && !!d?.nudge?.ok && !autoActive(d);"],
+  ["Nudge all: the room chip leaves Autopilot out", "autopilot", "src/ui/floor.js", "const waiting = desks.filter((d) => nudgeWaiting(d) > 0);", "const waiting = desks.filter((d) => nudgeWaiting(d) > 0 && !autoActive(d));"],
+  ["item 8: profile open to anyone", "service", "src/relay.js", "'POST /api/floor/profile', 'POST /api/admin/desk/hide',", "'POST /api/admin/desk/hide',"],
+  ["item 8: hide open to anyone", "service", "src/relay.js", "'POST /api/floor/profile', 'POST /api/admin/desk/hide',", "'POST /api/floor/profile',"],
+  ["system lines: a child's text untagged", "floor", "src/floor.js", ".map(([, v]) => v).filter(Boolean).join('\\n\\n') || null)", ".map(([, v]) => untag(v)).filter(Boolean).join('\\n\\n') || null)"],
+  ["system lines: none on a context turn", "floor", "src/floor.js", "  if (t?.role === 'context') return { ...t, system: systemOf(t) };\n", ""],
+  ["speed: a broadcast is the oldest of one agent only", "floor", "src/floor.js", "if (id != null) who.set(id, [...(who.get(id) ?? []), deskKey(c.channel, d.agent)]);", "if (id != null) who.set(id, [deskKey(c.channel, d.agent)]);"],
+  ["F2: slots in table order", "autopilot", "src/floor.js", ".filter((r) => r.on_at && !r.paused_at).sort((a, b) => (a.last_ms ?? 0) - (b.last_ms ?? 0));", ".filter((r) => r.on_at && !r.paused_at);"],
+  ["F2: no per-host spacing", "autopilot", "src/floor.js", "if (woke.includes(hostId) || now - (lastAuto.get(hostId) ?? 0) < WAKE_SPACING_MS) continue;", "if (woke.includes(hostId)) continue;"],
+  ["F3: archive leaves Autopilot on", "autopilot", "src/floor.js", "const v = autopilotDue(d, r, { archived: !!c?.archived,", "const v = autopilotDue(d, r, { archived: false,"],
+  ["F4: unseat writes no audit line", "autopilot", "src/db.js", "    if (ap?.on_at) logAdmin(", "    if (false) logAdmin("],
+  ["F5: Everyone turns a hidden desk on", "autopilot", "src/floor.js", "return d && d.mine !== false && d.hosted && !d.hidden; });", "return d && d.mine !== false && d.hosted; });"],
+  ["F5: the team count includes hidden desks", "autopilot", "src/floor.js", "const own = (c.desks ?? []).filter((d) => d.mine !== false && d.hosted && !d.hidden);", "const own = (c.desks ?? []).filter((d) => d.mine !== false && d.hosted);"],
+  ["F6: only chat and the route count as the operator", "autopilot", "src/web.js", "  router.use(floorRouter.operatorSeen);\n", ""]
+]

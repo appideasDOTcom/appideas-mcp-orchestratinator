@@ -1416,7 +1416,10 @@ export function makeStore(db) {
     // browser sends the value it rendered back, so a message that arrives between
     // render and click stays unread instead of being silently swallowed.
     unreadCounts: db.prepare(
-      `SELECT a.channel, a.agent, COUNT(m.id) AS unread, MAX(m.id) AS unread_max_id
+      // `unread_min_id`: the oldest of them, which a Needs you row speaks for
+      // (oldestWaiting in src/floor.js reads the message by this id, rather
+      // than a second scan of every agent's unread on each poll).
+      `SELECT a.channel, a.agent, COUNT(m.id) AS unread, MAX(m.id) AS unread_max_id, MIN(m.id) AS unread_min_id
          FROM agents a
          LEFT JOIN messages m
            ON m.channel = a.channel AND m.id > a.poll_cursor
@@ -1450,6 +1453,11 @@ export function makeStore(db) {
             WHERE m2.channel = a.channel AND m2.id > a.poll_cursor
               AND (m2.to_agent = a.agent OR (m2.to_agent IS NULL AND m2.from_agent != a.agent AND (m2.audience IS NULL OR instr(m2.audience, ',' || a.agent || ',') > 0))))
         WHERE a.retired_at IS NULL`
+    ),
+    // Messages by id, for the oldest unread of each agent (unread_min_id).
+    messagesByIds: db.prepare(
+      `SELECT id, channel, from_agent AS "from", body, created_at FROM messages
+        WHERE id IN (SELECT value FROM json_each(?))`
     ),
     oldestAssigned: db.prepare(
       `SELECT t.channel, t.assignee AS agent, t.id, t.title, t.created_by AS "from", t.created_at, n.newest
@@ -1707,10 +1715,16 @@ export function makeStore(db) {
       // on it, and the panel should show the one you are in. `sessions` is a
       // JSON array rather than one id because a conversation can span ids: a
       // fork carries its parent's history, and the two read as one.
+      //
+      // `before` is always a number (the wrapper passes the largest id when
+      // none is asked): `(@before IS NULL OR id < @before)` kept SQLite from
+      // using the index's range on id, so a page back walked every turn newer
+      // than it (QA's review of #72: 39 ms on a 300,000-turn desk;
+      // 15.65 ms -> 0.08 ms on a synthetic one, 0.17.3).
       `SELECT id, session_id, role, text, tool_name, via, code, created_at
          FROM turns
         WHERE channel = @channel AND agent = @agent AND id > @since
-          AND (@before IS NULL OR id < @before)
+          AND id < @before
           AND (@sessions IS NULL OR session_id IN (SELECT value FROM json_each(@sessions)))
         ORDER BY id DESC
         LIMIT @limit`
@@ -1995,7 +2009,12 @@ export function makeStore(db) {
     // the restore; this keeps the row from outliving the seat.
     db.prepare('DELETE FROM desk_flags WHERE channel = ? AND agent = ?').run(channel, agent);
     // Auto-nudge is the seat's too (issue #71: off when a desk moves or leaves).
+    // Said in the activity feed when it was on (QA, #75 F4: the contract says
+    // "turned off by the board … moves or leaves. Audited.", and a hide, an
+    // archive and the route each wrote a row while this wrote none).
+    const ap = db.prepare('SELECT on_at FROM desk_autopilot WHERE channel = ? AND agent = ?').get(channel, agent);
     db.prepare('DELETE FROM desk_autopilot WHERE channel = ? AND agent = ?').run(channel, agent);
+    if (ap?.on_at) logAdmin(channel, 'autopilot.off', { actor: 'the board', target: agent, detail: 'turned off: its desk left this floor' });
   });
 
   /* ---------- buildings ---------- */
@@ -2885,6 +2904,7 @@ export function makeStore(db) {
     unreadCounts: () => q.unreadCounts.all(),
     unreadMessages: () => q.unreadMessages.all(),
     oldestUnread: () => q.oldestUnread.all(),
+    messagesByIds: (ids) => (ids.length ? q.messagesByIds.all(JSON.stringify(ids)) : []),
     oldestAssigned: () => q.oldestAssigned.all(),
     messageById: (channel, id) => q.messageById.get({ channel, id }),
     reassignMessage: (channel, id, to) => q.reassignMessage.run({ channel, id, to: to || null }).changes,
@@ -2962,7 +2982,7 @@ export function makeStore(db) {
     // `before`: older than that turn id, for paging back (board.mobile: a
     // phone opens a desk at its newest page and scrolls up for more).
     recentTurns: (channel, agent, { since = 0, before = null, limit = 80, sessions = null } = {}) =>
-      q.recentTurns.all({ channel, agent, since, before, limit, sessions: sessions?.length ? JSON.stringify(sessions) : null }).reverse(),
+      q.recentTurns.all({ channel, agent, since, before: before ?? Number.MAX_SAFE_INTEGER, limit, sessions: sessions?.length ? JSON.stringify(sessions) : null }).reverse(),
     floorSessions: () => q.floorSessions.all(),
     lastTurns: () => q.lastTurns.all(),
     turnCounts: () => q.turnCounts.all(),

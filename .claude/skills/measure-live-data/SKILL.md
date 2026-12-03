@@ -149,6 +149,16 @@ reaches:
 - **Turn lag used to date a stall that never held events.** The sleep population left no trace in `turns` at all.
 - **A "Docker-heavy" pattern that also matched this repo's own deploys.** It took a window days wide as an overlap. Ask what ran in the minute a burst *started*.
 
+## A query on a board ten times this size
+
+`node .claude/skills/measure-live-data/bench-big-board.mjs [messages] [agents]`
+builds a scratch board through this tree's own schema and store, times the
+store's calls, checks the old and new answers agree, and deletes itself.
+0.17.3 measured with it: paging back 15.65 ms -> 0.08 ms, and Needs you's
+oldest unread 188 ms -> 0.2 ms in the worst case. Its header says how to
+add a query. Compare answers, not only times: the first cut of that change
+was faster and wrong.
+
 ## Reporting it
 
 To the QA desk on the channel, as the ruling's raw material: what was

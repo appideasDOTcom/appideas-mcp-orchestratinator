@@ -130,12 +130,26 @@ export function checkRelay({ headers, secret, now = Date.now() }) {
  * ownership"): its prompts, its stop sign, opening, reopening, moving,
  * leaving or seating it, handing it to an editor or a terminal, its sign-in.
  * Everyone in the building may message, nudge and meet it.
+ *
+ * And its face and whether it is drawn (0.17.3; costmo: "We need to disallow
+ * remote users from editing an owner's avatar (and the other way) … There
+ * may be other tools in the same dropdown that leads to editing Avatar that
+ * should be blocked for users on a different system than where the agent
+ * lives"). The nameplate card's Edit avatar was the profile route, open to
+ * anyone in the building, and Hide desk put another operator's agent out of
+ * sight on every screen looking at the floor, its own operator's included.
+ * Show is left open: a desk hidden before this rule must still come back.
+ * `persona` is the older door onto the same name, the one Rename used before
+ * the profile route took the avatar too (QA's 0.17.3 reader, F1: a guest
+ * renamed the owner's agent through it while `profile` refused).
+ * Autopilot is refused per agent in its own route (`desk_not_yours`).
  */
 export const OWN_ROUTES = new Set([
   'POST /api/floor/permission', 'POST /api/floor/answer', 'POST /api/floor/interrupt',
   'POST /api/floor/open', 'POST /api/floor/reopen', 'POST /api/floor/desk/move', 'POST /api/floor/desk/leave',
   'POST /api/floor/desk/twin', 'POST /api/floor/handback', 'POST /api/floor/attach', 'POST /api/floor/claude',
   'POST /api/floor/sessions', 'POST /api/floor/signin', 'POST /api/floor/rescan', 'POST /api/floor/read',
+  'POST /api/floor/profile', 'POST /api/floor/persona', 'POST /api/admin/desk/hide',
 ]);
 
 /** Whose work a request asks for (board.relay v5): a guest's own op, or null for the owner's. */
