@@ -309,6 +309,26 @@ desk any more. For a desk, use these:
    .claude/skills/measure-a-real-window/guest-wake-probe.sh [port]
    ```
 
+10. **`answer-probe.sh`: who may answer a prompt, on a real desk** (0.17.5,
+   QA task 453; about 2 minutes). The same rig as guest-probe (a scratch
+   board with a relay secret, this tree's host, one `claude -p` desk on
+   haiku whose folder makes Bash ask, an owner hop and a guest hop). It
+   reads: (a) a guest answers the owner's agent's AskUserQuestion, the
+   agent replies with the guest's choice, and the owner's payload says
+   `desk.answered` by the guest; (b) a guest's `/answer` and `/permission`
+   (allow, a number, deny, cancel, a case spelling) on a Bash permission are
+   refused, the prompt stands, nothing runs until the owner allows; (c) the
+   owner and the guest answer one question in the same instant: one 200,
+   the other 409 `answered` with `by`, one reply, and the loser's payload
+   says who won. ✓/✗ rows and `FAILS n`. Its first run found that the
+   plugin's hooks deleted the record `desk.answered` reads within seconds,
+   which no stand-in suite could see: a probe with the plugin installed is
+   the only place a hook's timing shows.
+
+   ```bash
+   .claude/skills/measure-a-real-window/answer-probe.sh [port]   # default 8993
+   ```
+
 Rules that carry over unchanged: never the operator's board or config
 (no `/model` or `/effort` typed anywhere a probe runs: they save the
 machine's default), a scratch folder and a scratch board of your own, and

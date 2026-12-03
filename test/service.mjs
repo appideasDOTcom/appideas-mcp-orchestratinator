@@ -691,10 +691,14 @@ try {
       // The queue is the viewer's: another operator's agent's error is not
       // on it, a question is (QA, 0.17.5 round, I7: the error guard survived).
       const hostEv = (events) => fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-own', events }) });
+      // A question the guest may answer stands on the desk too, so only the
+      // error guard keeps the error off the guest's queue.
+      await ev('h-own', 'odev', 'oq-2', null);
       await hostEv([{ type: 'error', channel: 'open-floor', agent: 'odev', session_id: 's-odev', code: 'probe_stands', message: 'a stand-in error that stands' }]);
+      eq((await view(guest(), 'odev')).d.permission?.answerable, true, 'the fixture: a question the guest may answer stands on the owner\'s agent');
       const qOf = async (p) => ((await (await fetch(`${B}/api/floor`, { headers: p ? hdr(p) : {} })).json()).queue ?? []).filter((q) => q.agent === 'odev').map((q) => q.kind);
       eq([await qOf(null), await qOf(guest())], [['error'], []], 'the owner\'s agent\'s error: on the owner\'s queue, not on the guest\'s');
-      await hostEv([{ type: 'state', channel: 'open-floor', agent: 'odev', session_id: 's-odev', state: 'working' }, { type: 'state', channel: 'open-floor', agent: 'odev', session_id: 's-odev', state: 'idle' }]);
+      await hostEv([{ type: 'ask', channel: 'open-floor', agent: 'odev', request_id: 'oq-2', gone: true }, { type: 'state', channel: 'open-floor', agent: 'odev', session_id: 's-odev', state: 'working' }, { type: 'state', channel: 'open-floor', agent: 'odev', session_id: 's-odev', state: 'idle' }]);
       eq(await qOf(null), [], 'the fixture: a turn that starts ends the error');
       // The fixture: the owner's Write permission stands again for the rows after.
       await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY },
