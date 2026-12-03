@@ -120,3 +120,29 @@ costmo committed between them. What kept it straight:
   line in `ps -Ao lstart,command` carries its start time, and
   `/health`'s `capabilities` says which patch it has. A go that crossed a
   "say go" sat three minutes that day until the board was read.
+
+## When HEAD moves under an open tree (0.17.5 QA round, 2026-12-03)
+
+In a "fix all now" round QA keeps the developer's tree open and measures it
+by its diff, while costmo commits it whenever he sees it. That round, HEAD
+moved twice under the tree (fb76fee → f33b33e → 1a09a11 → c6e09e3), each
+commit taking part of what had been posted. QA's identity check still closed
+each step because every post named the chain explicitly:
+
+- **Read `git rev-parse --short HEAD` and `git status --short` before every
+  post.** Never reuse the HEAD from the last post.
+- **Post the delta over the HEAD as it is now**: `git diff | shasum -a 256`,
+  the file list, and one line saying what the commit took, in the shape
+  "1a09a11 = f33b33e + db4b3438 (my last delta); the new delta over
+  1a09a11 is 4 files, 53d4b03a…". QA confirms the first half by tree
+  identity and the second by the hash.
+- **Readings name the code they ran on**, not the commit. A reading taken
+  on the tree just before costmo committed it is a reading of that commit,
+  if `git diff --stat <commit>` touches no code. Say so, and QA does not
+  rerun it.
+- **Which items are in which commit is asked for, so answer it in one
+  line**: "A–H all in f33b33e, src included; nothing more is coming." This
+  is what desktop-dev's pin waits on.
+- **What is not to go in the tree is held, never stashed**: a contract
+  publish, or a CLAUDE.md lesson, waits for the merge. The tree QA
+  measures holds only the round's fixes.

@@ -1241,8 +1241,66 @@ How it ran, and what to reuse:
   Android (mobile-dev); a fixture for `answer_by.you: true` (a guest named
   as the owner); `mutants-autopilot.suite.json` repaired to apply (24 of
   24: five entries rewritten to the code as it is, three that broke
-  0.17.2 rules 0.17.3 reversed removed) and not rerun since; the QA round,
-  which costmo opens himself.
+  0.17.2 rules 0.17.3 reversed removed) and not rerun since.
+
+**Released as v0.17.5** (core #78's merge e9a8af6, the tree of c6e09e3;
+service 0.17.5+05f56c2 in production). In QA's round (task 453), costmo
+ruled "fix all now", the new findings and every 0.17.4 carry-over alike.
+Each is on its code, with rows in test:service, test:floor and
+test:autopilot, and `mutants-0-17-5-qa.suite.json` (20, all caught beside
+green controls):
+- **"Answered by X." never reached another screen on a real desk.** The
+  plugin's next Stop or PreToolUse deleted `live.answered` within seconds
+  (`ingestHookEvent`), and that is the record `desk.answered` and the 409's
+  `by` are read from. It is marked `landed` now, and the answer_failed
+  re-offer and the echo guard read `landed` the way they read the delete.
+  **No stand-in suite could see this: the suites run no plugin.** It was
+  found by the first run of `answer-probe.sh` (**measure-a-real-window**,
+  10), a real `claude -p` desk with an owner hop and a guest hop. So a
+  feature that keeps state across a prompt's answer is run once on a real
+  Claude Code with the plugin installed before it is called done.
+- **A guest's open stream ends when its card stops opening that floor**
+  (`guestStreams`, `/api/relay/access` answers `streams_ended`). This is
+  defence in depth: through the tunnel, the service's CutCard already
+  resets them.
+- **`away_hours` is a JSON number only**, on the route and when read back
+  (`awayHoursOf`).
+- **The held-copy sweep is not the operator** (`deliverHeld` passes
+  `sweep: true`), so delivering a held room message resumes no pause.
+- **The cut's clock**: a request signed in the cut's own millisecond does
+  not lift it. A guest whose clock runs ahead has that lead subtracted:
+  the largest (iat − received) seen in 10 minutes, per op (`guestSkew`).
+  Clamping to the receive time was QA's first idea, and it would not have
+  helped, since a request in flight arrives after the cut either way.
+- **The bell's quiet time is checked in `chatTo`, so every door keeps it**:
+  a guest typing "nudge" into chat or a room inside it gets 409
+  `nudge_quiet` with `agent` and `retry_in_s`, and in a room that is that
+  desk's result. board.mobile.errors v8 lists it. The word sent with a file
+  is a message, not the bell.
+- **Another operator's bell reaches the agent as a nudge**:
+  `bellFromText`, "nudge — from <name>, who rang your bell on the board:
+  poll your board messages and list your open tasks, then act on what is
+  yours." `fromOf` reads it back as `nudge: 'operator'` with `from`, and
+  still reads the old "From X:\n\nnudge".
+- **The permission route's own `promptAnswerable` check is a backstop
+  behind OWN_ROUTES** and is reached by no request through the server.
+  test:service pins it with the floor router mounted alone, a relayed
+  identity set by hand.
+- The app's Settings pane draws the away row without its help line (the
+  app's "labels and controls only").
+- **Owed from QA's round:**
+  - A guest's chat "nudge" with a file attached goes out as "From
+    X:\n\nnudge", which `fromOf` still reads as the old bell form, so the
+    page may draw a message with a file as a bell.
+  - `answer_by.name` is null on a board the relay never said hello to; the
+    page says "its operator". It is only a scratch board's case: a real
+    guest arrives through the hop, which says hello.
+  - The app's board log (`~/Library/Application Support/Orchestratinator/
+    logs/board.log`) carries no time on any line. So a relayed 403 that
+    production logged at 21:41:58Z on release day could not be placed. Its
+    refused lines that day were all "refused guest POST /mcp 400", in pairs
+    and with no code, and no relayed 403 at all. Owed: time on each board
+    line, as host/log.js has, and the MCP transport's reason on a 400.
 
 ## The header round (2026-12-02, after 0.17.3)
 
@@ -5219,7 +5277,12 @@ operator's live floor.
   owner is plainly working has only lapsed**: a claim ends after fifteen
   minutes whatever is happening, the board says "claim expired —
   auto-reopened", and the owner is nudged for it. Re-claim your own at
-  each phase of a long task.
+  each phase of a long task. A `claim_task` that answers "Task not found
+  or not open" on your own task usually means it is already claimed, by
+  you, from a listing that re-claimed it. `list_tasks` with `status:
+  "claimed"` and `mine: true` shows it. An open-only listing reads empty
+  then, and so does a task QA has closed itself: read `task.done` in the
+  activity feed to tell the two apart.
 - **Whether another agent can be reached is read off the floor before a
   task is left for it.** A task assigned to an agent whose desk on this
   floor is offline is never delivered and never wakes it (`wakeDue` needs
