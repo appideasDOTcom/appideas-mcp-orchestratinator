@@ -1,6 +1,7 @@
 [
+  ["C2: any request lifts the cut (one in flight included)", "service", "src/floor.js", "if (cut != null && Number(r.iat) > cut) guestsCut.delete(r.op);", "if (cut != null) guestsCut.delete(r.op);"],
+  ["C2: no request lifts the cut (a renewal or a re-join never returns)", "service", "src/floor.js", "      if (cut != null && Number(r.iat) > cut) guestsCut.delete(r.op);\n", ""],
   ["C1: another operator's bell is not marked", "floor", "src/floor.js", "...(m[2] === NUDGE_WORD ? { nudge: 'operator' } : {}), ", ""],
-  ["C2: a request clears the cut", "service", "src/floor.js", "if (r?.role === 'guest' && r.op && !guestsCut.has(r.op)) noteGuestSeen", "if (r?.role === 'guest' && r.op && (guestsCut.delete(r.op) || true)) noteGuestSeen"],
   ["C3: a guest's bell has no quiet time", "service", "src/floor.js", "      return at != null && Date.now() - at < NUDGE_QUIET_MS;\n    };", "      return false && at != null && Date.now() - at < NUDGE_QUIET_MS;\n    };"],
   ["C3: the bell is not remembered", "service", "src/floor.js", "        bellAt.set(deskKey(channel, agent), now);", ""],
   ["C4: the route skips readRefusal", "service", "src/floor.js", "const refused = readRefusal(n, !!guestOf(req));", "const refused = null;"],

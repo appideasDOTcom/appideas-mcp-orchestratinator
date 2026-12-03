@@ -1221,6 +1221,52 @@ orchestratinator-header/review/header-final-*`, glyphs in
   send_file's folder check on Windows was measured fine (4 path spellings,
   and a file outside the folder refused).
 
+## The 0.17.4 QA fix round (2026-12-03)
+
+QA's review of #77 and last round's owed list, all taken into 0.17.4 by
+costmo's ruling ("Fix everything now, incl. service"). Each piece is on
+its code; the rows are in test:floor, test:service and test:autopilot,
+and `mutants-0-17-4.suite.json` (18, all caught beside green controls).
+- **A guest's bell is marked as a bell** (`fromOf`): "From X:\n\nnudge"
+  keeps `from` and carries `nudge: 'operator'`. The agent still receives
+  the From line; how it reads it is next round.
+- **A guest cut from the header's people** (`/api/relay/access` with no
+  buildings: a revoke, an unshare, a disconnect, a pause) **comes back with
+  its first request signed after the cut** (`guestsCut` holds when, read
+  against the relay payload's `iat`). One signed before it was in flight
+  and is not the guest returning (QA's C2: it read a revoked guest
+  "connected" for half a minute). A cut that waited for a grant never
+  lifted: a plan renewing, sharing back on and a re-join after a revoke
+  send the board no notice (service-dev, msg 6654), and the guest's host
+  registering is how the board hears it (QA's re-measure). A grant would
+  only ever be followed by such a request, so "a grant does not lift it"
+  is an equivalent mutant and is not in the list.
+- **A guest's bell keeps the quiet time** (`bellAt`, the nudge route's own
+  memory: the payload's forgets a bell when nothing is waiting). The
+  owner's own bell rings when pressed.
+- **The page counts the board's `due`** (`deskNudgeable`), so a
+  just-nudged agent is not counted as needing a nudge in its quiet time.
+- **A face is its name's on every floor** (`profileHolders` in src/db.js,
+  the scope in src/relay.js): profile and persona are refused unless the
+  requester holds the name everywhere it is, an MCP-only agent of the
+  owner's included.
+- **A guest's POST is not the operator present** (`operatorAct`), for the
+  away and runaway guards; nor is a 4xx, nor a room's touch, hold, end or
+  open.
+- **One board line per refused relayed request**: `refused <role> <METHOD>
+  <path> <code>` (src/server.js), and `refused relay …` for a signature
+  that fails (src/relay.js).
+- **A guest's message or nudge may wake a stopped owner's agent** (costmo,
+  by dialog: "Guest's message wakes it (as today)"; measured on a real
+  Claude Code: `started: true`, replied). Start, Open and Resume stay its
+  own person's. board.mobile v14 says so.
+- **A guest's ⓘ has no Up row** (its server object carries no uptime; it
+  read "Up NaNm", desktop-dev in a real guest window). check-guest holds
+  both sides.
+- The room on an asking desk has a page check (**check-room-asking.mjs**);
+  check-attention read the header's removed `#version` and was red at
+  5c509b5 (it reads ⓘ's title now).
+
 ## The 0.17.3 round (2026-12-02)
 
 costmo's maintenance list, in a meeting room with desktop-dev, service-dev,

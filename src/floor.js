@@ -4886,13 +4886,25 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   // the guest there now, a route's own 4xx included (a bad body is still a
   // person at the other end), so it counts as it arrives.
   const guestsSeen = new Map();
-  const guestsCut = new Set();
+  // op -> when the service ended its access (POST /api/relay/access with no
+  // buildings: a revoke, an unshare, a disconnect, a pause).
+  const guestsCut = new Map();
   router.guestSeen = (req, res, next) => {
     const r = req.relay;
-    // A guest whose access the service ended stays out until /api/relay/access
-    // grants it buildings again (0.17.4, QA's C2): one late request still in
-    // flight read it back in as "connected" for half a minute.
-    if (r?.role === 'guest' && r.op && !guestsCut.has(r.op)) noteGuestSeen(guestsSeen, r.op, r.name, Date.now());
+    if (r?.role === 'guest' && r.op) {
+      // The cut ends with the guest's first request signed after it (0.17.4,
+      // QA's C2 and its re-measure; service-dev's account of what the
+      // service sends, msg 6654). A request signed before it was in flight
+      // and is not the guest coming back: one such request read a revoked
+      // guest as "connected" for half a minute. And no notice comes when a
+      // guest comes back by a plan renewing, sharing back on, or a re-join
+      // after a revoke: the service admits its requests again, and the
+      // first one, its host registering, is how the board hears it. A grant
+      // (/api/relay/access with buildings) ends the cut as well.
+      const cut = guestsCut.get(r.op);
+      if (cut != null && Number(r.iat) > cut) guestsCut.delete(r.op);
+      if (!guestsCut.has(r.op)) noteGuestSeen(guestsSeen, r.op, r.name, Date.now());
+    }
     next();
   };
   const askAutopilot = () => {
@@ -5330,7 +5342,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // revoked, unshared, disconnected or paused, the guest is gone now, not
     // "reconnecting" for five minutes. Heard from again (a reconnect, a new
     // card), it is counted again.
-    if (still.length) guestsCut.delete(op); else { guestsSeen.delete(op); guestsCut.add(op); }
+    if (still.length) guestsCut.delete(op); else { guestsSeen.delete(op); guestsCut.set(op, Date.now()); }
     const detail = paused
       ? `a guest's access is paused (the owner's subscription lapsed); ${dropped.length} desk(s) offline until it is renewed`
       : still.length ? `a guest's access now opens ${still.length} building(s); ${dropped.length} desk(s) left the floor` : `a guest's access ended; ${dropped.length} desk(s) left the floor`;

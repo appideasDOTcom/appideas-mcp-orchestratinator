@@ -384,6 +384,13 @@ try {
   await sleep(2500);
   eq(on(await fl(), 'eve').autopilot.paused, null, 'any act the board takes from the operator holds the away pause off, past the time since the last Autopilot change');
   assert(await until(async () => on(await fl(), 'eve').autopilot.paused?.code === 'away', 9000), 'and with nothing after it, the team pauses as before');
+  // A request the board refused is nobody's act (0.17.4, QA's carry-over):
+  // a 4xx midway through the away time does not hold the pause off.
+  r = await auto({ channel: CH, on: true, paused_only: true });
+  eq(r.body.changed.sort(), ['cal', 'dot', 'eve'], 'the fixture: the team is back (the Autopilot route is the operator, so the away time starts again)');
+  await sleep(2500);
+  eq((await op('/api/floor/chat', { channel: CH })).status, 400, 'the fixture: a POST the board refuses (no agent named)');
+  assert(await until(async () => on(await fl(), 'eve').autopilot.paused?.code === 'away', 2400), 'and the team pauses on the away time counted from the resume, not from the refused request');
 
   console.log('\none host, two agents due: spaced, and shared (QA, #75 F2)');
   // The rest of the suite runs with the spacing at 0; here it is 2 s, and

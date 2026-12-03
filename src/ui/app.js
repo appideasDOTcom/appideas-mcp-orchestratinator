@@ -568,7 +568,9 @@ function headerPopHtml(kind, parts) {
       server: st.server, totals: st.totals, viewer: parts.v, inApp: IN_APP,
       app: /\bOrchestratinatorDesktop\/(\d+\.\d+\.\d+[\w.+-]*)/.exec(navigator.userAgent)?.[1] ?? null,
       update: st.update ? latestText(st.update) : null,
-      uptime: st.server ? duration(st.server.uptime_seconds) : '',
+      // A guest's server object carries no uptime (the board's machine is
+      // not its): no Up row then, rather than "Up NaNm" (desktop-dev, 0.17.4).
+      uptime: Number.isFinite(st.server?.uptime_seconds) ? duration(st.server.uptime_seconds) : '',
     });
   }
   if (kind === 'buildings' && parts.building) return buildingsPopHtml(parts.building);

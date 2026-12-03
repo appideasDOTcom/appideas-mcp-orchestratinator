@@ -506,10 +506,10 @@ try {
     eq((await json(await fetch(`${B}/api/relay/access`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(owner()) }, body: JSON.stringify({ op: 'op_cut', buildings: [] }) }))).status, 200, 'the fixture: the service ends its access');
     assert(!(await guestsNow()).includes('op_cut'), 'a guest whose access ended (revoked, unshared, disconnected, paused) leaves the list at once');
     // A late request, signed before the cut and still in flight, does not bring
-    // it back (0.17.4, QA's C2): only access granted again does.
-    await fetch(`${B}/api/floor`, { headers: hdr(guest({ op: 'op_cut', name: 'Cut' })) });
-    eq((await guestsNow()).includes('op_cut'), false, 'a signed request after the cut does not list it again');
-    eq((await json(await fetch(`${B}/api/relay/access`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(owner()) }, body: JSON.stringify({ op: 'op_cut', buildings: [shared] }) }))).status, 200, 'the fixture: the service grants its access again (a reconnect, a new card)');
+    // it back (0.17.4, QA's C2); a grant does.
+    await fetch(`${B}/api/floor`, { headers: hdr(guest({ op: 'op_cut', name: 'Cut', iat: Date.now() - 2000 })) });
+    eq((await guestsNow()).includes('op_cut'), false, 'a request signed before the cut, arriving after it, does not list it again');
+    eq((await json(await fetch(`${B}/api/relay/access`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(owner()) }, body: JSON.stringify({ op: 'op_cut', buildings: [shared] }) }))).status, 200, 'the fixture: the service grants its access again (a reconnect)');
     await fetch(`${B}/api/floor`, { headers: hdr(guest({ op: 'op_cut', name: 'Cut' })) });
     assert((await guestsNow()).includes('op_cut'), 'and once its access is granted again, it is listed when it is heard from');
     const st = await (await fetch(`${B}/api/state`, { headers: hdr(guest()) })).json();
@@ -648,6 +648,35 @@ try {
       const again = [await bell(guest()), await bell(guest()), await bell(guest())];
       eq(again.map((r) => [r.none ?? false, r.nudged]), [[true, []], [true, []], [true, []]], 'a guest\'s bell inside the quiet time sends nothing, however often it is pressed');
       eq((await bell(owner())).nudged, ['gdev'], 'the owner\'s own bell still rings when pressed');
+    }
+    // A guest cut from the header's people comes back with its first request
+    // signed after the cut (QA's re-measure of 0.17.4; service-dev, msg 6654:
+    // a plan renewing, sharing back on and a re-join after a revoke send the
+    // board no notice, the service just admits the guest again). A request
+    // signed before the cut was in flight, and is not the guest coming back.
+    {
+      const people = async () => ((await (await fetch(`${B}/api/floor`)).json()).guests ?? []).map((g) => g.op);
+      const access = (op, body) => fetch(`${B}/api/relay/access`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(owner()) }, body: JSON.stringify({ op, ...body }) }).then(json);
+      const pz = (iat) => guest({ op: 'op_pz', name: 'Paz', ...(iat ? { iat } : {}) });
+      eq((await json(await reg('op_pz~mac', [], pz()))).status, 200, 'the fixture: a guest\'s host registers');
+      assert((await people()).includes('op_pz'), 'the fixture: the guest is listed');
+      const before = Date.now() - 1000;
+      eq((await access('op_pz', { buildings: [], paused: true })).status, 200, 'the fixture: the service pauses its access');
+      eq((await people()).includes('op_pz'), false, 'paused: it leaves the list at once');
+      eq((await json(await reg('op_pz~mac', [], pz(before)))).status, 200, 'the fixture: a register signed before the pause arrives after it');
+      eq((await people()).includes('op_pz'), false, 'a request signed before the cut does not bring it back');
+      await sleep(5);
+      eq((await json(await reg('op_pz~mac', [], pz()))).status, 200, 'the fixture: renewed, its host registers again (no notice from the service)');
+      eq((await people()).includes('op_pz'), true, 'a paused guest whose host registers again is listed again: renewal sends no grant');
+      const rv = (iat) => guest({ op: 'op_rv', name: 'Rev', ...(iat ? { iat } : {}) });
+      eq((await json(await reg('op_rv~mac', [], rv()))).status, 200, 'the fixture: another guest\'s host registers');
+      const before2 = Date.now() - 1000;
+      eq((await access('op_rv', { buildings: [] })).status, 200, 'the fixture: the service revokes its card');
+      eq((await json(await reg('op_rv~mac', [], rv(before2)))).status, 200, 'the fixture: its host\'s register, signed before the revoke, arrives after it');
+      eq((await people()).includes('op_rv'), false, 'a revoked guest is not listed again by a request it sent before the revoke');
+      await sleep(5);
+      await fetch(`${B}/api/floor`, { headers: hdr(rv()) });
+      eq((await people()).includes('op_rv'), true, 're-invited and joined again (the same op; the service sends no notice), it is listed from its first new request');
     }
     // An agent's face and whether it is drawn are its own operator's (0.17.3;
     // costmo: "disallow remote users from editing an owner's avatar (and the
