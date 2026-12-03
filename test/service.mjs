@@ -492,7 +492,20 @@ try {
     eq(await asks(guest()), [[], 0, 0], 'the guest\'s floor does not');
     eq((await json(await reg('op_g~mac', [{ channel: 'open-floor', agent: 'gdev', cwd: '/g/gdev' }, { channel: 'open-floor', agent: 'odev', cwd: '/g/steal' }], guest()))).status, 200, 'the guest\'s host naming the owner\'s desk registers');
     eq((await (await fetch(`${B}/api/floor`)).json()).channels.find((c) => c.channel === 'open-floor').desks.find((d) => d.agent === 'odev').hosted.host_id, 'h-own', 'and the owner\'s desk stays the owner\'s host\'s');
-    const act = async (path, body, p) => (await json(await fetch(`${B}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify(body) }))).body?.code;
+    // The protocol probe's result is its own operator's (0.17.3, costmo: the
+    // banner "showed up on the other user's computer when I connected").
+    {
+      const differed = (v) => ({ version: v, ok: false, total: 32, differed: [{ what: 'a row', saw: 'x' }] });
+      await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-own', events: [{ type: 'canary', canary: differed('9.9.1') }] }) });
+      await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY, ...sign(guest()) }, body: JSON.stringify({ host_id: 'op_g~mac', events: [{ type: 'canary', canary: differed('9.9.2') }] }) });
+      const probes = async (p) => { const j = await (await fetch(`${B}/api/floor`, { headers: p ? hdr(p) : {} })).json(); return Object.fromEntries((j.hosts ?? []).filter((h) => ['h-own', 'op_g~mac'].includes(h.host_id)).map((h) => [h.host_id, h.canary?.version ?? null])); };
+      eq(await probes(), { 'h-own': '9.9.1', 'op_g~mac': null }, 'the owner reads its own host\'s probe result, and not the guest\'s');
+      const g = await probes(guest());
+      eq([g['h-own'] ?? null, g['op_g~mac']], [null, '9.9.2'], 'the guest reads its own host\'s, and not the owner\'s');
+      await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-own', events: [{ type: 'canary', canary: { version: '9.9.1', ok: true, total: 32, differed: [] } }] }) });
+      await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY, ...sign(guest()) }, body: JSON.stringify({ host_id: 'op_g~mac', events: [{ type: 'canary', canary: { version: '9.9.2', ok: true, total: 32, differed: [] } }] }) });
+    }
+    const act =async (path, body, p) => (await json(await fetch(`${B}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify(body) }))).body?.code;
     eq(await act('/api/floor/interrupt', { channel: 'open-floor', agent: 'gdev' }), 'desk_not_yours', 'the owner at the keyboard cannot stop the guest\'s agent');
     const words = (await json(await fetch(`${B}/api/floor/interrupt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'open-floor', agent: 'gdev' }) }))).body?.error ?? '';
     assert(words.startsWith('That desk is Gail\'s:'), 'and is told whose it is, in a sentence', words);
@@ -517,6 +530,26 @@ try {
     eq((await json(await fetch(`${B}/api/floor/profile`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'open-floor', agent: 'odev', persona: 'Owner\'s dev' }) }))).status, 200, 'and the owner his');
     eq(await act('/api/admin/desk/hide', { channel: 'open-floor', agent: 'gdev' }), 'desk_not_yours', 'the owner cannot hide the guest\'s agent from the floor (the guest never reaches /api/admin at all)');
     eq((await json(await fetch(`${B}/api/admin/desk/show`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'open-floor', agent: 'gdev' }) }))).status, 200, 'show stays open, so a desk hidden before this rule still comes back');
+    // QA's 0.17.3 reader: F1, the older rename route; F2, a route spelled in
+    // another case, with a trailing slash or a doubled slash, which Express
+    // routes and the exact-path checks did not see (src/server.js,
+    // canonicalPath). Each with the spelling that was let through.
+    eq(await act('/api/floor/persona', { channel: 'open-floor', agent: 'odev', persona: 'Stolen' }, guest()), 'desk_not_yours', 'F1: the guest cannot rename the owner\'s agent through /api/floor/persona either');
+    eq(await act('/api/floor/persona', { channel: 'open-floor', agent: 'gdev', persona: 'Mine now' }), 'desk_not_yours', 'F1: nor the owner at the keyboard the guest\'s');
+    eq(await act('/api/floor/Profile', { channel: 'open-floor', agent: 'odev', persona: 'Stolen' }, guest()), 'desk_not_yours', 'F2: /api/floor/Profile from the guest on the owner\'s agent: refused');
+    eq(await act('/api/floor/profile/', { channel: 'open-floor', agent: 'odev', persona: 'Stolen' }, guest()), 'desk_not_yours', 'F2: /api/floor/profile/ (a trailing slash): refused');
+    eq(await act('/api/floor//profile', { channel: 'open-floor', agent: 'odev', persona: 'Stolen' }, guest()), 'desk_not_yours', 'F2: /api/floor//profile (a doubled slash): refused');
+    eq(await act('/API/admin/desk/hide', { channel: 'open-floor', agent: 'odev' }, guest()), 'relay_guest_scope', 'F2: /API/admin/desk/hide from the guest: refused as administration');
+    eq(await act('/api/admin/desk/Hide', { channel: 'open-floor', agent: 'gdev' }), 'desk_not_yours', 'F2: /api/admin/desk/Hide from the owner at the keyboard on the guest\'s agent: refused');
+    {
+      const get = async (path, p) => { const r = await fetch(`${B}${path}`, { headers: p ? hdr(p) : {} }); return [r.status, (await r.json().catch(() => null))?.code ?? null]; };
+      eq(await get('/API/admin/backup', guest()), [403, 'relay_guest_scope'], 'F2: GET /API/admin/backup from the guest: refused, no backup');
+      eq(await get('/api/admin/backup/', guest()), [403, 'relay_guest_scope'], 'F2: GET /api/admin/backup/ from the guest: refused');
+      eq(await get('//api/admin/backup', guest()), [403, 'relay_guest_scope'], 'F2: GET //api/admin/backup from the guest: refused');
+      eq((await get('/api/%61dmin/backup', guest()))[0], 404, 'F2: a %-encoded letter does not route at all');
+      eq(await act('/API/floor/Signin', { channel: 'open-floor', agent: 'odev' }, owner()), 'relay_local_only', 'F2: the local-only list reads the same path: /API/floor/Signin relayed is refused as local only');
+      eq((await json(await fetch(`${B}/API/floor/Profile/`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'open-floor', agent: 'odev', persona: 'Owner\'s dev' }) }))).status, 200, 'F2 control: the owner at the keyboard on its own agent, spelled /API/floor/Profile/, still reaches the route');
+    }
     {
       const fl = await (await fetch(`${B}/api/floor`, { headers: hdr(guest()) })).json();
       const ds = fl.channels.find((c) => c.channel === 'open-floor').desks;

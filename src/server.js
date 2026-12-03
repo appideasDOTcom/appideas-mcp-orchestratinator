@@ -88,6 +88,37 @@ setInterval(() => {
 // And the two ends of an attachment (issue #31): 100 MB at the page's or the
 // host's pace is not the board being slow, and a line for it would read as one.
 const STREAMS = new Set(['GET /api/floor/stream', 'GET /mcp', 'POST /api/floor/upload', 'GET /api/host/upload']);
+/**
+ * One spelling of a route's path, before anything reads it (QA's 0.17.3
+ * reader, F2). Express matches a route without regard to case and with or
+ * without a trailing slash, while every check here compares the exact path:
+ * the relay's scope (OWN_ROUTES, GUEST_DENY, HOST_ID_ROUTES), its
+ * local-only list, the restore paths' body size, Autopilot's operator clock.
+ * So a guest's `GET /API/admin/backup` routed to the backup and passed the
+ * scope's `^/api/admin` test, and `/api/floor/Profile` or `profile/` passed
+ * OWN_ROUTES. Rewriting the path here, once, makes every reader see the
+ * route the router will run. Not Express's 'case sensitive routing' and
+ * 'strict routing': a Router made with express.Router() does not take the
+ * app's settings, every router would need its own, and a check added later
+ * on a new router would be open again. Only /api and /mcp are rewritten: no
+ * route there has a parameter in its path, so lowercasing changes no value,
+ * and the page's static files keep their names. A %-encoded letter is not
+ * decoded here and does not route either (Express matches the raw path):
+ * `/api/%61dmin/backup` is a 404, measured beside this.
+ */
+const ROUTED = /^\/+(api|mcp)(\/|$)/i;
+function canonicalPath(path) {
+  if (!ROUTED.test(path)) return path;
+  const p = path.replace(/\/{2,}/g, '/').toLowerCase().replace(/\/+$/, '');
+  return p || '/';
+}
+app.use((req, _res, next) => {
+  const q = req.url.indexOf('?');
+  const path = q < 0 ? req.url : req.url.slice(0, q);
+  const canon = canonicalPath(path);
+  if (canon !== path) req.url = canon + (q < 0 ? '' : req.url.slice(q));
+  next();
+});
 app.use((req, res, next) => {
   const t0 = performance.now();
   const what = `${req.method} ${req.path}`;

@@ -5257,6 +5257,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     for (const m of out.meetings) m.shown = !(m.held || m.held_other);
     // Asking is the viewer's to answer only on its own desks, as `queue` is.
     for (const m of out.meetings) m.asking = m.asking.filter((a) => mineOf(m.channel, a));
+    // What the protocol probe said about a host's Claude Code is for the
+    // operator whose computer it is (costmo, 2026-12-02, 0.17.3: the banner
+    // "showed up on the other user's computer when I connected" during a
+    // demo). Nothing another operator can do about it, so it is not theirs
+    // to read: `canary` is null on any host that is not this viewer's.
+    const hostOp = new Map(store.listHosts().map((h) => [h.host_id, h.operator ?? null]));
+    out.hosts = out.hosts.map((h) => ((hostOp.get(h.host_id) ?? null) === me ? h : { ...h, canary: null }));
     const guest = guestOf(req);
     if (guest) {
       // A guest sees its card's buildings and nothing else (board.relay v4).

@@ -8876,21 +8876,68 @@
    * and each row in the probe's own words, or that could not be checked, and
    * why. Desks are not held by it (costmo's rule: nothing that works stops
    * working). Drawn only when it changed, as the rooms are.
+   *
+   * One quiet line a host, with the rows folded under details, and a ×
+   * (costmo, 2026-12-02, 0.17.3: "I would love to make it not so obnoxious
+   * and dismissable. I was giving a demo, and it showed up on the other
+   * user's computer when I connected and looked very bad"). It used to be a
+   * box with every row spelled out, on every floor tab, with no way to put
+   * it away. The × puts away that result: the host, its Claude Code's
+   * version and what differed, kept in this browser (`orch.canaryDismissed`),
+   * so the next version, or a different difference, is said again. Another
+   * operator's host is never here: the board sends its result to the
+   * host's own operator only (floorFor in src/floor.js).
    */
+  const CANARY_KEY = 'orch.canaryDismissed';
+  const canaryId = (h) => `${h.host_id}|${JSON.stringify(h.canary)}`;
+  const canaryDismissed = () => { try { const v = JSON.parse(localStorage.getItem(CANARY_KEY) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+  function dismissCanary(id) {
+    // The newest twenty: a key is a host and a result, and a machine sees
+    // a handful of Claude Code versions a month.
+    const kept = [...canaryDismissed().filter((k) => k !== id), id].slice(-20);
+    try { localStorage.setItem(CANARY_KEY, JSON.stringify(kept)); } catch { /* private mode: it goes for this draw only */ }
+    ui.canaryGone = new Set([...(ui.canaryGone ?? []), id]);
+    drawCanary();
+  }
   function drawCanary() {
     const el = $('floor-canary');
     if (!el) return;
-    const items = (floor.hosts ?? []).filter((h) => h.canary && !h.canary.ok);
-    const sig = JSON.stringify(items.map((h) => [h.host_id, h.name, h.canary]));
+    const gone = new Set([...canaryDismissed(), ...(ui.canaryGone ?? [])]);
+    const items = (floor.hosts ?? []).filter((h) => h.canary && !h.canary.ok && !gone.has(canaryId(h)));
+    const open = ui.canaryOpen ?? (ui.canaryOpen = new Set());
+    const sig = JSON.stringify([items.map((h) => [h.host_id, h.name, h.canary]), [...open]]);
     if (sig === ui.canarySig) return;
     ui.canarySig = sig;
+    if (!el.dataset.wired) {
+      el.dataset.wired = '1';
+      el.addEventListener('click', (e) => {
+        const x = e.target.closest?.('[data-canary-dismiss]');
+        if (x) { dismissCanary(x.getAttribute('data-canary-dismiss')); return; }
+        const d = e.target.closest?.('[data-canary-more]');
+        if (!d) return;
+        // Open or closed is this page's only: a reload starts closed.
+        const id = d.getAttribute('data-canary-more');
+        if (open.has(id)) open.delete(id); else open.add(id);
+        drawCanary();
+        el.querySelector(`[data-canary-more="${CSS.escape(id)}"]`)?.focus();
+      });
+    }
     if (!items.length) { el.innerHTML = ''; el.classList.add('hidden'); return; }
     el.innerHTML = items.map((h) => {
       const c = h.canary;
-      const who = `<b>Claude Code ${esc(c.version)} on ${esc(h.name ?? h.host_id)}</b>`;
-      if (c.error) return `<div data-canary="${esc(h.host_id)}">${who} could not be checked with the floor's protocol probe: ${esc(c.error)}</div>`;
-      const rows = c.differed.map((r) => `<li>${esc(r.what)}${r.saw ? ` <span class="mono">— ${esc(r.saw)}</span>` : ''}</li>`).join('');
-      return `<div data-canary="${esc(h.host_id)}">${who} answered ${c.differed.length} of the floor's ${c.total} protocol checks differently from what it was built on. Desks keep running; if one misbehaves, these are the differences:<ul>${rows}</ul></div>`;
+      const who = `Claude Code ${esc(c.version)} on ${esc(h.name ?? h.host_id)}`;
+      const n = c.differed?.length ?? 0;
+      const said = c.error ? `${who} couldn't be checked` : `${who}: ${n} of ${c.total} checks ${n === 1 ? 'differs' : 'differ'}`;
+      const isOpen = open.has(h.host_id);
+      const more = c.error
+        ? `<div class="canary-more">Desks keep running. The floor's protocol probe could not run: ${esc(c.error)}</div>`
+        : `<div class="canary-more">Desks keep running. If one misbehaves, these are the differences:<ul>${c.differed.map((r) => `<li>${esc(r.what)}${r.saw ? ` <span class="mono">— ${esc(r.saw)}</span>` : ''}</li>`).join('')}</ul></div>`;
+      return `<div class="canary-item" data-canary="${esc(h.host_id)}">`
+        + `<div class="canary-line"><span class="canary-dot" aria-hidden="true"></span><span class="canary-said">${said}</span>`
+        + `<span aria-hidden="true">·</span><button type="button" class="canary-btn" data-canary-more="${esc(h.host_id)}" aria-expanded="${isOpen}">${isOpen ? 'hide' : 'details'}</button>`
+        + `<span aria-hidden="true">·</span><button type="button" class="canary-btn canary-x" data-canary-dismiss="${esc(canaryId(h))}" aria-label="Dismiss" title="Dismiss — said again for a new Claude Code version or a different result">×</button></div>`
+        + (isOpen ? more : '')
+        + `</div>`;
     }).join('');
     el.classList.remove('hidden');
   }

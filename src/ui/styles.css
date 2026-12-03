@@ -2150,10 +2150,21 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
 /* The protocol probe's banner (task 351): a host's Claude Code answered the
    floor's checks differently, or could not be checked. Desks keep running;
    this says where to look first. */
-.canary-warn { margin: 6px 0 10px; padding: 8px 12px; border: 1px solid var(--busy); background: var(--busy-bg); border-radius: 6px; font-size: 13px; color: var(--text); }
-.canary-warn ul { margin: 4px 0 0 18px; padding: 0; }
+/* One quiet line a host (costmo, 2026-12-02: "not so obnoxious and
+   dismissable"; site-designer's shape and tokens, task 444): an amber dot,
+   muted words, and "details" and "×" as text, never boxed. The dot stays
+   amber: grey reads as "off" on this board. */
+.canary-warn { margin: 4px 0 8px; font-size: 12px; line-height: 18px; color: var(--muted); }
+.canary-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.canary-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--busy); flex: none; }
+.canary-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); cursor: pointer; }
+.canary-btn:hover, .canary-btn:focus-visible { text-decoration: underline; }
+.canary-x { font-size: 14px; min-width: 24px; min-height: 24px; display: inline-flex; align-items: center; justify-content: center; }
+.canary-more { margin: 2px 0 0 12px; }
+.canary-more ul { color: var(--text); }
+.canary-warn ul { margin: 2px 0 0 18px; padding: 0; }
 .canary-warn li { margin: 2px 0; }
-.canary-warn .mono { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.canary-warn .mono { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 
 /* Buildings (the service round, 2026-11-24): the header's picker and the
    Settings section. */
