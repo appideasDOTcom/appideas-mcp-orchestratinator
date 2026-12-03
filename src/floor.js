@@ -3,6 +3,7 @@ import { hostname } from 'node:os';
 import { requesterOp } from './relay.js';
 import express from 'express';
 import { CAST } from './db.js';
+import { SERVER_CHANNEL } from './auth.js';
 import { agentBoard, agentLoadIndex, channelCounts, mcpSessionCounts, ZERO_COUNTS } from './agent-state.js';
 import { PALETTE, DEFAULT_HAIR, DEFAULT_SKIN, shirtForSeat } from './palette.js';
 
@@ -151,6 +152,8 @@ const AWAITING_NOTIFICATIONS = new Set(['permission_prompt']);
  * never mistaken for an echo — only the notification-only path is affected.
  */
 const ANSWER_ECHO_MS = 15_000;
+/** How long a desk says who answered its last prompt (`answered` on /api/floor). */
+const ANSWERED_SHOWN_MS = 60_000;
 /**
  * How long after a prompt was answered or worked past a heartbeat's
  * "still asking" is not believed. The host reads the pane and then
@@ -678,7 +681,7 @@ export function markNeeds(out, mail = null) {
     const words = question ? (p.questions?.[0]?.question ?? q.message) : (p ? [p.summary, p.message].filter(Boolean).join(' — ') : q.message);
     needs.push({
       key: `p:${q.channel}/${q.agent}:${q.request_id ?? q.since ?? ''}`, type: question ? 'question' : 'permission', ...base, text: rowText(words),
-      request_id: q.request_id ?? null, tool: p?.tool ?? null, via: p?.via ?? null, more: p?.more ?? 0, answerable: !!q.hosted,
+      request_id: q.request_id ?? null, tool: p?.tool ?? null, via: p?.via ?? null, more: p?.more ?? 0, answerable: !!q.hosted && p?.answerable !== false,
     });
   }
   for (const { c, d } of desks.values()) {
@@ -775,9 +778,20 @@ export function oldestWaiting(store, out = null) {
  *   runaway  AUTOPILOT_RUNAWAY nudges with nothing from its operator on its
  *            floor (his pick, 50 over the issue's 20: agents meant to work
  *            with each other; two that answer each other for ever stop)
- *   away     AUTOPILOT_AWAY_MS with nothing from an operator on the board
- *            (site-designer: paused, not off, so "Resume n paused" brings a
- *            team back and the morning after says why)
+ *   away     the board's away setting with nothing from an operator on
+ *            the board (site-designer: paused, not off, so "Resume n paused"
+ *            brings a team back and the morning after says why). Off by
+ *            default since 0.17.5 (costmo, 2026-12-03: "Since we aren't
+ *            running agent loops, I don't think this is an issue"; Never,
+ *            or 1 to 48 hours, in Settings). A board does nothing on a timer
+ *            of its own: it nudges only an agent with real work waiting, and
+ *            stale and runaway stay as the guards for two agents answering
+ *            each other all night.
+ * The operator coming back ends a pause that was about him being gone
+ * (costmo, 2026-12-03, by dialog, "Keep, lift on return"): any act of his
+ * resumes every agent paused away or runaway on the board (noteOperator).
+ * stale is about the agent's work, not about him, and stays until its work
+ * changes or he resumes it.
  */
 export const AUTOPILOT_PERIODS = [60, 300, 900, 1800, 3600];
 export const AUTOPILOT_DEFAULT_S = 300;
@@ -785,7 +799,17 @@ export const AUTOPILOT_DEFAULT_S = 300;
 const AUTOPILOT_PERIOD_UNIT_MS = Number(process.env.ORCH_AUTOPILOT_UNIT_MS) || 1000;
 export const AUTOPILOT_STALE = 3;
 export const AUTOPILOT_RUNAWAY = Number(process.env.ORCH_AUTOPILOT_RUNAWAY) || 50;
-export const AUTOPILOT_AWAY_MS = Number(process.env.ORCH_AUTOPILOT_AWAY_MS) || 8 * 3600_000;
+/** The away setting's top, in hours (costmo: "up to 24 or 48"). 0 is Never, the default. */
+export const AUTOPILOT_AWAY_MAX_H = 48;
+/** The suites' seam: an hour of the away setting, in ms. */
+const AUTOPILOT_HOUR_MS = Number(process.env.ORCH_AUTOPILOT_HOUR_MS) || 3600_000;
+/** The away setting as stored: a whole number of hours, 0 to 48, anything else read as Never. */
+export function awayHoursOf(v) {
+  // A JSON number only (QA, 0.17.5 round: Number() took true, [], "", " 2 ",
+  // "0x2" and "3"). The route stores what it was given, so a stored value
+  // that is anything else reads as Never.
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= AUTOPILOT_AWAY_MAX_H ? v : 0;
+}
 /** How an auto-nudge begins: what fromOf knows one by. */
 export const AUTO_PREFIX = 'nudge — auto-nudge: ';
 /**
@@ -809,7 +833,7 @@ export function autoText(w) {
 export function autopilotReason(code, count) {
   if (code === 'stale') return `Paused. Nudged ${count} times about the same work and nothing changed.`;
   if (code === 'runaway') return `Paused after ${count} nudges without you.`;
-  if (code === 'away') return `Paused. You were away for ${count} hours.`;
+  if (code === 'away') return `Paused. You were away for ${count} hour${count === 1 ? '' : 's'}.`;
   return 'Paused.';
 }
 /** A desk_autopilot row as /api/floor says it. Off is said too, with its interval. */
@@ -2419,8 +2443,15 @@ export function ingestHookEvent(store, body, live = null) {
     }
     // Work happening is the proof an answer landed, so there is nothing left to
     // put back. Without this an old answered prompt could be resurrected by a
-    // much later failure on the same desk.
-    live?.answered.delete(key);
+    // much later failure on the same desk. Marked, not deleted (0.17.5, QA
+    // task 453): the same record is `desk.answered`, "Answered by <name>."
+    // on another screen for a minute, and on a real desk the plugin's
+    // PostToolUse for the answered tool arrives within a second, so a delete
+    // here took the line away before any other viewer's poll could read it
+    // (answer-probe.sh, real Claude Code). The re-offer and the echo guard
+    // below read `landed` as the delete used to read "gone".
+    const done = live?.answered.get(key);
+    if (done) done.landed = true;
   }
 
   let recorded = null;
@@ -2582,7 +2613,7 @@ export function ingestHookEvent(store, body, live = null) {
       // A decision this recent, with nothing outstanding, means this is that
       // echo. Ignored entirely — not merely left without buttons.
       const echo = !open ? live?.answered.get(key) : null;
-      if (echo && Date.now() - (echo.answered_at ?? 0) < ANSWER_ECHO_MS) break;
+      if (echo && !echo.landed && Date.now() - (echo.answered_at ?? 0) < ANSWER_ECHO_MS) break;
 
       store.setAwaiting(sessionId, kind, said);
 
@@ -3712,7 +3743,8 @@ function applyHostEvent(store, live, hostId, ev) {
         state('idle');
         break;
       }
-      const failed = ['answer_failed', 'startup_answer_failed'].includes(str(ev.code)) ? live?.answered.get(key) : null;
+      const last = live?.answered.get(key);
+      const failed = ['answer_failed', 'startup_answer_failed'].includes(str(ev.code)) && !last?.landed ? last : null;
       // Re-offering is right once — an answer that genuinely did not take leaves
       // the window still holding the question. It is wrong twice. A failure that
       // is itself mistaken puts the same form back the instant it is answered,
@@ -3780,6 +3812,23 @@ function applyHostEvent(store, live, hostId, ev) {
  * board machine's own screen (relay_local_only) rather than offer a button
  * the board refuses. Everything else is the same page.
  */
+/**
+ * Whether a viewer may answer a prompt (0.17.5; costmo, 2026-12-03: "a
+ * QUESTION needs to be answerable from either side … Permissions are
+ * different"). A question form (AskUserQuestion) is anyone's on the floor,
+ * as a message is. A permission lets the agent act on its own operator's
+ * computer, so only that operator answers it. `owner`: the desk's operator
+ * row ({op}, op null for the board owner's); `me`: the viewer's op (null for
+ * the owner). Pure: the routes and the payload both read it.
+ */
+export function promptAnswerable(prompt, owner, me) {
+  if (prompt?.questions?.length) return true;
+  // A desk with no operator row is everyone's, as `mine` reads it (mineOf
+  // in floorFor): no host runs it, so no host's computer is at stake.
+  if (!owner) return true;
+  return (owner.op ?? null) === (me ?? null);
+}
+
 export function viewerOf(req) {
   // `machine` is this board's computer, so a remote page can say where it
   // is: "Headquarters at costmo4.local" (costmo, 2026-11-25). Only to a
@@ -3795,15 +3844,27 @@ export function viewerOf(req) {
  * desk's own operator (board.relay v4, "attribution"). Returns {text} or
  * {refused} for a command from someone else.
  */
-export function attributedText({ fromOp, fromName, deskOp, deskOpName, ownerName, text, command }) {
+export function attributedText({ fromOp, fromName, deskOp, deskOpName, ownerName, text, command, bell = text === NUDGE_WORD }) {
   if ((fromOp ?? null) === (deskOp ?? null)) return { text };
   if (command) {
     const whose = deskOp ? (deskOpName ?? 'a guest') : (ownerName ?? 'the board owner');
     return { refused: { error: `A command is ${whose}'s to give to this desk: it changes the agent's own settings or context. Send it a message instead.`, code: 'desk_not_yours' } };
   }
   const name = (fromName ?? '').trim() || (fromOp ? 'a guest' : (ownerName ?? 'the board owner'));
+  // Another operator's bell is said as a nudge, first word and all (QA's
+  // carry-over from 0.17.4: "From Gail:\n\nnudge" read to the agent as mail
+  // from Gail that it was expecting). The playbook's trigger word leads, as
+  // the floor's wake and Autopilot's do; fromOf reads it back as the bell.
+  // `bell` false: the word with files is a message, and is said as one.
+  if (bell) return { text: bellFromText(name) };
   return { text: `From ${name}:\n\n${text}` };
 }
+
+/** How another operator's bell reaches an agent (attributedText). */
+export const BELL_FROM_PREFIX = 'nudge — from ';
+const BELL_FROM_MID = ', who rang your bell on the board: ';
+export const bellFromText = (name) => `${BELL_FROM_PREFIX}${name}${BELL_FROM_MID}poll your board messages and list your open tasks, then act on what is yours.`;
+const BELL_FROM = /^nudge — from ([^\n]{1,80}?), who rang your bell on the board: /;
 
 /**
  * A user turn that carries an attribution line (attributedText) leaves the
@@ -3874,6 +3935,9 @@ export function fromOf(t) {
   // A system line carries its parts (systemOf). `text` stays as it was.
   if (t?.role === 'context') return { ...t, system: systemOf(t) };
   if (!t || t.role !== 'user' || typeof t.text !== 'string') return t;
+  // Another operator's bell (bellFromText, 0.17.5): its sender, the bell's word.
+  const b = BELL_FROM.exec(t.text);
+  if (b) return { ...t, from: b[1], text: NUDGE_WORD, nudge: 'operator' };
   const m = FROM_LINE.exec(t.text);
   // Another operator's bell keeps its sender and is still the bell (0.17.4,
   // QA's C1): nudges run both ways, and a guest's arrives as "From <name>:"
@@ -4305,8 +4369,15 @@ export function buildFloor(store, live = null, sessions = null) {
           // draw from if the pane cannot be read; what is drawn is already in
           // `questions`, so it is not sent a second time.
           permission: pendingReq
-            ? { ...pendingReq, asked: undefined, choices: promptChoices(pendingReq.options) }
+            ? { ...pendingReq, asked: undefined, answered_by: undefined, choices: promptChoices(pendingReq.options) }
             : null,
+          // The prompt answered last, and by whom, for a minute (0.17.5): a
+          // question is anyone's on the floor now, so a form open on another
+          // screen says "Answered by <name>." instead of vanishing.
+          answered: (() => {
+            const a = live?.answered.get(k);
+            return a?.answered_by && nowMs - (a.answered_at ?? 0) < ANSWERED_SHOWN_MS ? { request_id: a.request_id, by: a.answered_by, at: new Date(a.answered_at).toISOString() } : null;
+          })(),
           // A message the window has taken but not yet read. Carried on the
           // desk so a page that arrives mid-queue is in the same state as one
           // that watched it happen — the stream event alone would leave a
@@ -4518,13 +4589,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (who) return who.op === guest.op;
     return !store.agentOnFloor?.(channel, agent);
   };
-  const attributed = (req, channel, agent, text) => {
+  const attributed = (req, channel, agent, text, bell = text === NUDGE_WORD) => {
     const desk = store.deskOperator?.(channel, agent) ?? { op: null, name: null };
     const guest = guestOf(req);
     return attributedText({
       fromOp: guest?.op ?? null, fromName: req.relay?.name ?? store.ownerName?.() ?? null,
       deskOp: desk.op, deskOpName: desk.name, ownerName: store.ownerName?.() ?? null,
-      text, command: !!commandOf(text),
+      text, command: !!commandOf(text), bell,
     });
   };
   const live = createLive();
@@ -4857,8 +4928,28 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (!store.pauseAutopilot(channel, agent, code, count)) return;
     store.logAdmin(channel, 'autopilot.pause', { actor: autopilotActor, target: agent, detail: autopilotReason(code, count) });
   };
-  /** An operator did something on this floor: both "without you" guards start again. */
-  const noteOperator = (channel) => { opSeen.board = Date.now(); if (channel) store.autopilotAttended(channel); };
+  /** The away setting (Settings, "Pause Autopilot when I'm away"): hours, 0 is Never. */
+  const awayHours = () => awayHoursOf(store.getSetting('autopilot.away_hours', 0));
+  /** Every agent paused for one of `codes`, resumed, each with its audit line. */
+  const resumePaused = (codes, detail, actor = autopilotActor) => {
+    for (const r of store.listAutopilot()) {
+      if (!r.on_at || !r.paused_at || !codes.includes(r.paused_code)) continue;
+      store.setAutopilot(r.channel, r.agent, { on: true, by: actor });
+      store.logAdmin(r.channel, 'autopilot.resume', { actor, target: r.agent, detail });
+    }
+  };
+  /**
+   * An operator did something (never a guest: each caller checks). Both
+   * "without you" guards start again, and the pauses they made end: a pause
+   * that says he was gone is over once he is back (costmo, 2026-12-03, after
+   * a morning of resuming agents one at a time, and by dialog, "Keep, lift
+   * on return", for runaway). stale stays: it is about the agent's work.
+   */
+  const noteOperator = (channel) => {
+    opSeen.board = Date.now();
+    if (channel) store.autopilotAttended(channel);
+    resumePaused(['away', 'runaway'], 'resumed: you are back');
+  };
   /**
    * Every deliberate act from a page or a phone counts (QA, #75 F6): it was
    * a chat send and the Autopilot route alone, so an operator who spent the
@@ -4889,6 +4980,15 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   // op -> when the service ended its access (POST /api/relay/access with no
   // buildings: a revoke, an unshare, a disconnect, a pause).
   const guestsCut = new Map();
+  // op -> {v, at}: how far ahead of this board's clock the guest's signs
+  // (QA's 0.17.4 carry-over: the relay takes an iat up to five minutes off,
+  // so a guest whose clock ran four minutes fast lifted a revoke's cut with
+  // a request it signed before the cut). The largest (iat − received) seen
+  // in the last ten minutes, never below 0: transit only makes it smaller,
+  // so it is the guest's lead at most. A slow clock lifts a cut late, the
+  // safe side.
+  const guestSkew = new Map();
+  const SKEW_KEEP_MS = 10 * 60_000;
   router.guestSeen = (req, res, next) => {
     const r = req.relay;
     if (r?.role === 'guest' && r.op) {
@@ -4901,8 +5001,15 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // after a revoke: the service admits its requests again, and the
       // first one, its host registering, is how the board hears it. A grant
       // (/api/relay/access with buildings) ends the cut as well.
+      const now = Date.now();
+      const ahead = Math.max(0, Number(r.iat) - now);
+      const sk = guestSkew.get(r.op);
+      if (!sk || now - sk.at > SKEW_KEEP_MS || ahead >= sk.v) guestSkew.set(r.op, { v: ahead, at: now });
+      // Signed after the cut, on this board's clock: strictly after (a
+      // request signed in the same millisecond is not known to follow it).
+      const signed = Number(r.iat) - (guestSkew.get(r.op)?.v ?? 0);
       const cut = guestsCut.get(r.op);
-      if (cut != null && Number(r.iat) > cut) guestsCut.delete(r.op);
+      if (cut != null && signed > cut) guestsCut.delete(r.op);
       if (!guestsCut.has(r.op)) noteGuestSeen(guestsSeen, r.op, r.name, Date.now());
     }
     next();
@@ -4912,13 +5019,18 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // auto-nudge a host every WAKE_SPACING_MS) is shared: in table order the
     // first agent took every slot while another, also due, waited 24 s (QA,
     // #75 F2, measured on real time).
+    const hours = awayHours();
+    // Set to Never, an agent paused for being away is paused for nothing:
+    // the morning after an upgrade from 0.17.4, and the moment the setting
+    // is turned off.
+    if (!hours) resumePaused(['away'], 'resumed: Autopilot no longer pauses while you are away');
     const rows = store.listAutopilot().filter((r) => r.on_at && !r.paused_at).sort((a, b) => (a.last_ms ?? 0) - (b.last_ms ?? 0));
     if (!rows.length) return [];
     const now = Date.now();
     const woke = [];
     try {
-      if (now - opSeen.board >= AUTOPILOT_AWAY_MS) {
-        for (const r of rows) pauseAutopilot(r.channel, r.agent, 'away', Math.round(AUTOPILOT_AWAY_MS / 3600_000));
+      if (hours && now - opSeen.board >= hours * AUTOPILOT_HOUR_MS) {
+        for (const r of rows) pauseAutopilot(r.channel, r.agent, 'away', hours);
         return [];
       }
       const f = markNudges(buildFloor(store, live, sessions), live.nudged, now, live.nudgedAuto);
@@ -5280,6 +5392,14 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * still open here ([] for none). Its desks on any other floor leave the
    * floor, and with none left its hosts go offline.
    */
+  // A guest's open event streams, by op (0.17.5, QA's reader F1). A stream
+  // is scoped once, when it is opened with the card's buildings then; a
+  // card that shrinks later (/api/relay/access) must end the ones on floors
+  // it no longer opens, or they keep carrying that floor's turns and
+  // prompts. Ended, not filtered: the page's EventSource opens again by
+  // itself (`retry`), signed with the card as it is now, so a building
+  // added back works with nothing more.
+  const guestStreams = new Set();
   router.post('/api/relay/access', (req, res) => {
     if (req.relay?.role !== 'owner') return res.status(403).json({ error: 'Only the board owner\'s relayed request changes a guest\'s access.', code: 'relay_role' });
     const op = str(req.body?.op);
@@ -5342,12 +5462,18 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // revoked, unshared, disconnected or paused, the guest is gone now, not
     // "reconnecting" for five minutes. Heard from again (a reconnect, a new
     // card), it is counted again.
-    if (still.length) guestsCut.delete(op); else { guestsSeen.delete(op); guestsCut.set(op, Date.now()); }
+    const cutAt = Date.now();
+    if (still.length) guestsCut.delete(op); else { guestsSeen.delete(op); guestsCut.set(op, cutAt); }
+    let streamsEnded = 0;
+    for (const st of [...guestStreams]) {
+      if (st.op !== op || st.channels.every((c) => guestFloors(store, keep, [c]).has(c))) continue;
+      st.end(); streamsEnded++;
+    }
     const detail = paused
       ? `a guest's access is paused (the owner's subscription lapsed); ${dropped.length} desk(s) offline until it is renewed`
       : still.length ? `a guest's access now opens ${still.length} building(s); ${dropped.length} desk(s) left the floor` : `a guest's access ended; ${dropped.length} desk(s) left the floor`;
     store.logAdmin('(server)', 'relay.access', { target: op, detail });
-    res.json({ ok: true, op, ...(paused ? { paused: dropped } : { dropped }), hosts_offline: still.length ? [] : hosts });
+    res.json({ ok: true, op, ...(paused ? { paused: dropped } : { dropped }), hosts_offline: still.length ? [] : hosts, streams_ended: streamsEnded, ...(still.length ? {} : { cut_at: cutAt }) });
   });
 
   router.get('/api/floor', (req, res) => res.json(floorFor(req)));
@@ -5366,11 +5492,28 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // needing them, and the page draws such a desk as busy, not asking.
     const me = requesterOp(req);
     const mineOf = (channel, agent) => { const o = store.deskOperator?.(channel, agent); return !o || (o.op ?? null) === me; };
+    // And whether each standing prompt is this viewer's to answer (0.17.5):
+    // a question is anyone's, a permission its own operator's. One it cannot
+    // answer says who can and on which computer (`answer_by`), and is not
+    // counted as needing this viewer. `you`: the same person on another
+    // computer (costmo is the owner on his Mac and a guest on the PC).
+    const viewerName = req?.relay?.name ?? store.ownerName?.() ?? null;
+    const answerable = new Set();
     for (const c of out.channels) {
-      for (const d of c.desks) d.mine = mineOf(c.channel, d.agent);
-      c.awaiting = c.desks.filter((d) => d.mine && d.live && (d.session?.awaiting_kind || d.permission?.startup)).length;
+      for (const d of c.desks) {
+        d.mine = mineOf(c.channel, d.agent);
+        if (!d.permission) continue;
+        const o = store.deskOperator?.(c.channel, d.agent);
+        d.permission.answerable = promptAnswerable(d.permission, o, me);
+        if (d.permission.answerable) { answerable.add(deskKey(c.channel, d.agent)); d.permission.answer_by = null; continue; }
+        const name = o?.name ?? store.ownerName?.() ?? null;
+        d.permission.answer_by = { name, host: d.hosted?.host ?? null, you: !!name && name === viewerName };
+      }
+      c.awaiting = c.desks.filter((d) => (d.mine || answerable.has(deskKey(c.channel, d.agent))) && d.live && (d.session?.awaiting_kind || d.permission?.startup)).length;
     }
-    out.queue = out.queue.filter((q) => mineOf(q.channel, q.agent));
+    // The queue is this viewer's: its own desks' prompts and errors, and a
+    // question on anyone's desk.
+    out.queue = out.queue.filter((q) => mineOf(q.channel, q.agent) || (q.kind !== 'error' && answerable.has(deskKey(q.channel, q.agent))));
     out.totals = { ...out.totals, awaiting: out.queue.length };
     // A held meeting is held for the side whose app held it (QA, PR #70 Low
     // 1). The page reopens a `held` meeting by itself (heldPlan), and that
@@ -5392,7 +5535,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // which should not have to read the two flags above to say so.
     for (const m of out.meetings) m.shown = !(m.held || m.held_other);
     // Asking is the viewer's to answer only on its own desks, as `queue` is.
-    for (const m of out.meetings) m.asking = m.asking.filter((a) => mineOf(m.channel, a));
+    for (const m of out.meetings) m.asking = m.asking.filter((a) => mineOf(m.channel, a) || answerable.has(deskKey(m.channel, a)));
     // What the protocol probe said about a host's Claude Code is for the
     // operator whose computer it is (costmo, 2026-12-02, 0.17.3: the banner
     // "showed up on the other user's computer when I connected" during a
@@ -5415,7 +5558,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       const t = out.channels.filter((c) => !c.archived);
       out.totals = { channels: t.length, desks: t.reduce((n, c) => n + c.desks.length, 0), live: t.reduce((n, c) => n + c.live, 0), awaiting: out.queue.length, hosted: t.reduce((n, c) => n + c.desks.filter((d) => d.hosted?.live).length, 0), archived: out.channels.length - t.length };
     }
-    return markAutopilot(markNeeds(markNudges(out, live.nudged, Date.now(), live.nudgedAuto), oldestWaiting(store, out)));
+    const marked = markAutopilot(markNeeds(markNudges(out, live.nudged, Date.now(), live.nudgedAuto), oldestWaiting(store, out)));
+    // The board's away setting, read by a phone (board.autopilot); set in Settings.
+    marked.autopilot.away_hours = awayHours();
+    return marked;
   }
 
   /**
@@ -5439,6 +5585,18 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    */
   /** deskKey -> when a person's bell last rang there, through this route (a guest's repeat waits out NUDGE_QUIET_MS). */
   const bellAt = new Map();
+  /** A guest's bell inside the quiet time of the last one there, by any door: the nudge route, or the word typed into chat (QA's 0.17.4 carry-over). */
+  const bellQuiet = (req, channel, agent) => {
+    if (!guestOf(req)) return false;
+    const at = bellAt.get(deskKey(channel, agent));
+    return at != null && Date.now() - at < NUDGE_QUIET_MS;
+  };
+  /** A bell rang (chatTo, the word from any door): the quiet time starts. */
+  const bellRang = (channel, agent) => {
+    const now = Date.now();
+    for (const [k, at] of bellAt) if (now - at >= NUDGE_QUIET_MS) bellAt.delete(k);
+    bellAt.set(deskKey(channel, agent), now);
+  };
   router.post('/api/floor/nudge', auth.adminGuard, (req, res) => {
     const f = floorFor(req);
     const deskOn = (channel, agent) => f.channels.find((c) => c.channel === channel)?.desks.find((d) => d.agent === agent) ?? null;
@@ -5450,20 +5608,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // Its own record of the last bell (bellAt), because the payload's
     // memory (live.nudged) forgets a bell as soon as the agent has nothing
     // waiting, and the flood was of an agent with nothing waiting too.
-    const quiet = (channel, agent) => {
-      if (!guestOf(req)) return false;
-      const at = bellAt.get(deskKey(channel, agent));
-      return at != null && Date.now() - at < NUDGE_QUIET_MS;
-    };
+    const quiet = (channel, agent) => bellQuiet(req, channel, agent);
     const one = (channel, agent) => {
       const v = deskOn(channel, agent)?.nudge;
       if (v && !v.ok) return { agent, ok: false, code: v.code ?? null, error: v.reason ?? 'not sent' };
       const r = chatTo(req, channel, agent, NUDGE_WORD);
-      if (r.status === 200) {
-        const now = Date.now();
-        for (const [k, at] of bellAt) if (now - at >= NUDGE_QUIET_MS) bellAt.delete(k);
-        bellAt.set(deskKey(channel, agent), now);
-      }
       // `started`: it had no Claude Code running, and the nudge starts it
       // on its conversation (the verdict's `opens`), so a caller can say
       // "2 were asleep and are starting".
@@ -5529,6 +5678,28 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * nothing for the board to nudge.
    */
   const actorOf = (req) => (req.relay?.name ? `${req.relay.name} (remote)` : 'operator');
+  /**
+   * The away setting (0.17.5, costmo: "a Setting for this … global
+   * application … the default should be to not pause"). {away_hours: 0..48},
+   * 0 is Never. Under /api/admin, so a guest never reaches it; a phone, the
+   * relayed owner, may. Turning it to Never resumes every agent paused away
+   * at the next look (askAutopilot).
+   */
+  router.post('/api/admin/autopilot', auth.adminGuard, (req, res) => {
+    const raw = req.body?.away_hours;
+    // A JSON number, never a string or anything Number() would turn into one.
+    const n = typeof raw === 'number' ? raw : NaN;
+    if (!Number.isInteger(n) || n < 0 || n > AUTOPILOT_AWAY_MAX_H) {
+      return res.status(400).json({ error: `away_hours is a whole number of hours from 0 (never) to ${AUTOPILOT_AWAY_MAX_H}.`, code: 'bad_away_hours' });
+    }
+    const was = awayHours();
+    if (n !== was) {
+      store.setSetting('autopilot.away_hours', n);
+      store.logAdmin(SERVER_CHANNEL, 'autopilot.away', { actor: actorOf(req), detail: n ? `pause when nobody is here for ${n} hour${n === 1 ? '' : 's'}` : 'never pause when nobody is here' });
+    }
+    res.json({ ok: true, away_hours: n, changed: n !== was });
+  });
+
   router.post('/api/floor/autopilot', auth.adminGuard, (req, res) => {
     const b = req.body ?? {};
     const on = b.on === true ? true : b.on === false ? false : null;
@@ -5724,7 +5895,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       return live.subscribe(key, send);
     });
     const heartbeat = setInterval(() => { try { res.write(': hb\n\n'); } catch { /* closed */ } }, 15_000);
-    req.on('close', () => { clearInterval(heartbeat); for (const u of unsubs) u(); });
+    const guest = guestOf(req);
+    const entry = guest ? { op: guest.op, channels: [...new Set(desks.map(([c]) => c))], end: () => { stop(); try { res.end(); } catch { /* closed */ } } } : null;
+    let stopped = false;
+    function stop() { if (stopped) return; stopped = true; clearInterval(heartbeat); for (const u of unsubs) u(); if (entry) guestStreams.delete(entry); }
+    if (entry) guestStreams.add(entry);
+    req.on('close', stop);
   }
 
   /**
@@ -5831,6 +6007,17 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const pending = live.pending.get(deskKey(channel, agent));
     const asking = (pending?.host_ask ? null : askingWhy(pending)) ?? signedOutWhy(check.hosted);
     if (asking) return { status: 409, body: asking };
+    // The bell's word alone (a message with files is a message): a guest's,
+    // by any door (the chat box, a room's send), keeps the quiet time of the
+    // last bell there, as the nudge route does (QA's 0.17.4 carry-over, and
+    // its 0.17.5 re-measure through a room). Refused in words, so the box
+    // hands it back and a room says it on that desk. Not for a held room copy
+    // the sweep delivers: the send it belongs to was taken when it was made.
+    const bell = text === NUDGE_WORD && !files.length;
+    if (bell && !req?.sweep && bellQuiet(req, channel, agent)) {
+      const left = Math.max(1, Math.ceil((NUDGE_QUIET_MS - (Date.now() - bellAt.get(deskKey(channel, agent)))) / 1000));
+      return { status: 409, body: { error: `${agent} was just nudged. It can be nudged again in ${left} s.`, code: 'nudge_quiet', agent, retry_in_s: left } };
+    }
 
     const h = check.hosted;
     // The files go as ids with their names: the host fetches each one, writes
@@ -5877,20 +6064,27 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // and the page draws that name on the bubble (fromLine in src/ui/floor.js).
     // A command is the desk's own operator's to give: it is the agent's
     // settings and context, not a message to it.
-    const said = attributed(req, channel, agent, text);
+    const said = attributed(req, channel, agent, text, bell);
     if (said.refused) return { status: 403, body: said.refused };
     store.enqueueHostWork(h.host_id, channel, agent, 'chat', files.length ? { text: said.text, files } : { text: said.text });
     live.wake(h.host_id);
     // The bell's word, from any door (the page's bell, a room's Nudge, the
     // nudge route): the agent is not due again for a while (markNudges).
-    if (text === NUDGE_WORD) { live.nudged.set(deskKey(channel, agent), Date.now()); live.nudgedAuto.delete(deskKey(channel, agent)); }
+    if (bell) { live.nudged.set(deskKey(channel, agent), Date.now()); live.nudgedAuto.delete(deskKey(channel, agent)); if (!req?.sweep) bellRang(channel, agent); }
     // Somebody did something on this floor (auto-nudge's "without you"
     // guards). And a deliberate nudge of a paused agent by its own operator
     // resumes its auto-nudge: one action (site-designer's brief, §8.1).
-    if (!guestOf(req)) noteOperator(channel);
-    if (text === NUDGE_WORD && store.autopilotOf(channel, agent)?.paused_at && (store.deskOperator?.(channel, agent)?.op ?? null) === requesterOp(req)) {
+    // Not for a held room copy the board's own sweep delivers (`req.sweep`,
+    // deliverHeld; QA's reader F7, 0.17.5): the person's act was the send,
+    // already counted then, and a sweep minutes later lifted every away and
+    // runaway pause on the board with nobody there.
+    if (!req?.sweep && !guestOf(req)) noteOperator(channel);
+    // Any message from its own operator, not only the bell's word (costmo,
+    // 2026-12-03: "an operator's message to an agent resumes it from any
+    // pause"), stale included.
+    if (!req?.sweep && store.autopilotOf(channel, agent)?.paused_at && (store.deskOperator?.(channel, agent)?.op ?? null) === requesterOp(req)) {
       store.setAutopilot(channel, agent, { on: true, by: actorOf(req) });
-      store.logAdmin(channel, 'autopilot.resume', { actor: actorOf(req), target: agent, detail: 'resumed by a nudge' });
+      store.logAdmin(channel, 'autopilot.resume', { actor: actorOf(req), target: agent, detail: text === NUDGE_WORD ? 'resumed by a nudge' : 'resumed by a message' });
     }
     // `held: 'asking'`: taken, and waiting behind what the desk's own Claude
     // Code is asking; it goes in once that is answered (F17; issue #74 for a
@@ -6879,7 +7073,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       if (t && !store.hostedDesk(w.channel, w.agent)) continue;      // still starting: settleSeconds has it
       store.dropMeetingHeld(w.id);
       if (!t) { store.setMeetingSendResult(w.send_id, w.agent, { ok: false, code: 'second_not_started', error: 'the second session was closed before it started' }); continue; }
-      const r = chatTo({ relay: w.sender ?? undefined }, w.channel, w.agent, w.text, []);
+      const r = chatTo({ relay: w.sender ?? undefined, sweep: true }, w.channel, w.agent, w.text, []);
       store.setMeetingSendResult(w.send_id, w.agent, r.status === 200
         ? { ok: true, sent_at: new Date().toISOString() }
         : { ok: false, code: r.body?.code ?? null, error: r.body?.error ?? 'not sent' });
@@ -7321,6 +7515,21 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     res.json({ ok: true, queued: true, cmd: can.cmd });
   });
 
+  /** Who answered a prompt, in words another viewer can be shown (0.17.5). */
+  const answererOf = (req) => req.relay?.name ?? store.ownerName?.() ?? 'the board owner';
+  /**
+   * An answer to a prompt that is no longer open. When it was answered
+   * elsewhere, say by whom, so the second person reads "<name> answered this
+   * first." and not an error (site-designer, 0.17.5: questions are now
+   * anyone's on the floor, so two people can answer one).
+   */
+  const staleAnswer = (key, requestId) => {
+    const a = live.answered.get(key);
+    return a?.request_id === requestId && a.answered_by
+      ? { error: `${a.answered_by} answered this first.`, code: 'answered', by: a.answered_by }
+      : { error: 'That prompt is no longer open.', code: 'stale_request' };
+  };
+
   /**
    * Answer a permission prompt a hosted desk is holding open. This is the
    * human-in-the-middle, done from the floor: the same decision the window
@@ -7352,8 +7561,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (check.error) return res.status(409).json(check);
     const key = deskKey(channel, agent);
     const pendingReq = live.pending.get(key);
-    if (!pendingReq || pendingReq.request_id !== requestId) {
-      return res.status(409).json({ error: 'That prompt is no longer open.', code: 'stale_request' });
+    if (!pendingReq || pendingReq.request_id !== requestId) return res.status(409).json(staleAnswer(key, requestId));
+    // The relay's scope refuses this route on another operator's desk
+    // (OWN_ROUTES); said here too for the board's own page, so a prompt the
+    // page drew without controls cannot be answered by a hand-made request.
+    if (!promptAnswerable(pendingReq, store.deskOperator?.(channel, agent), requesterOp(req))) {
+      return res.status(403).json({ error: `Only the operator of ${agent} on ${channel} answers its permissions.`, code: 'desk_not_yours' });
     }
 
     // Turn the answer into the key the window will actually take.
@@ -7388,7 +7601,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const nextAsk = live.pending.shift(key);
     // Kept, not dropped: this is the only copy of the question, and if the host
     // reports that the keystroke never took it is what gets offered again.
-    live.answered.set(key, { ...pendingReq, answered_at: Date.now() });
+    live.answered.set(key, { ...pendingReq, answered_at: Date.now(), answered_by: answererOf(req) });
     // And the desk stops asking, now, rather than when the window gets round to
     // saying so.
     //
@@ -7455,9 +7668,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (check.error) return res.status(409).json(check);
     const key = deskKey(channel, agent);
     const pendingReq = live.pending.get(key);
-    if (!pendingReq || pendingReq.request_id !== requestId) {
-      return res.status(409).json({ error: 'That prompt is no longer open.', code: 'stale_request' });
-    }
+    if (!pendingReq || pendingReq.request_id !== requestId) return res.status(409).json(staleAnswer(key, requestId));
     if (!pendingReq.questions?.length) {
       return res.status(409).json({ error: 'That prompt is not a question form.', code: 'not_a_form' });
     }
@@ -7482,9 +7693,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // (host/desk.js). No keys, and so no withdrawing a form for typed words.
     const toolAnswers = pendingReq.host_ask ? answersForTool(pendingReq.questions, answers) : null;
     const nextAsk = live.pending.shift(key);
-    live.answered.set(key, { ...pendingReq, answered_at: Date.now() });
+    live.answered.set(key, { ...pendingReq, answered_at: Date.now(), answered_by: answererOf(req) });
     store.clearDeskAwaiting(channel, agent);
-    live.publish(key, { type: 'permission', request_id: requestId, decision: 'answered', resolved: true });
+    live.publish(key, { type: 'permission', request_id: requestId, decision: 'answered', resolved: true, by: answererOf(req) });
     showNextAsk(key, nextAsk);
     store.enqueueHostWork(check.hosted.host_id, channel, agent, 'answer', {
       request_id: requestId, steps, answers: toolAnswers, queued_at: Date.now(),

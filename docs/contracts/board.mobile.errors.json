@@ -8,7 +8,8 @@
     "not_on_floor (400)": "agents: [ids with no place on that team] (added 2026-11-30)",
     "desk_taken (409)": "path (the folder that name already works in), host (that computer's name) (added 2026-11-30)",
     "unanswered (400)": "question (index of the first blank), unanswered: [indexes]",
-    "other_board (409)": "other_board (the other instance's address)"
+    "other_board (409)": "other_board (the other instance's address)",
+    "nudge_quiet (409)": "agent, retry_in_s (whole seconds until it may ring again). A guest typing the bell's word into chat inside the quiet time of the last bell there (0.17.5): nothing was sent. The bell route answers none: true in the same case, as before."
   },
   "codes whose sentence names only what the phone already holds (the agent, team or computer it just acted on), so no field": "working, not_working, no_window, asking, signed_out, held_by_editor, host_offline, host_refused, not_hosted, no_host, unknown_folder, stale_choice, stale_request, bad_name, bad_agents, bad_to, no_room, meeting_ended, meeting_empty, desk_not_yours, host_not_yours, relay_local_only",
   "two that keep the board's sentence": "host_refused: its sentence is the reason a computer's own software was refused (a version mismatch), written for that case; show it. And a room message's results[].error for a desk the phone has no words for.",

@@ -17,7 +17,7 @@
  * - On Gail's gwen, the owner's panel does the same the other way, and a
  *   prompt gwen raises is shown to the owner without a way to answer it.
  */
-import { open } from './drive.mjs';
+import { open, attach } from './drive.mjs';
 
 const [ownerBase, guestBase, direct, shots, machine] = process.argv.slice(2);
 let fails = 0;
@@ -80,7 +80,7 @@ await g.key('Escape');
 await g.click('#open-settings');
 await until(g, `document.getElementById('settings-dlg').open`, 'Settings opens');
 const secs = await g.evalJs(`JSON.stringify([...document.querySelectorAll('#set-body > .set-tool, #set-body > #set-updates')].map((s) => s.id || s.querySelector('.set-h')?.textContent.trim()))`);
-ok(!/set-buildings|set-updates|Export|Recover/.test(secs), 'Settings has none of the board\'s own sections', secs);
+ok(!/set-buildings|set-updates|set-away|Export|Recover/.test(secs), 'Settings has none of the board\'s own sections (the Autopilot away setting included)', secs);
 await g.key('Escape');
 
 ok(await g.evalJs(`!document.getElementById('server-meta') && !document.getElementById('version')`), 'the guest\'s bar prints nothing of the board\'s machine');
@@ -149,13 +149,15 @@ await fetch(`${direct}/api/host/events`, { method: 'POST', headers: { 'content-t
   body: JSON.stringify({ host_id: 'op_guest~mac', events: [{ type: 'ask', channel: 'beta', agent: 'gwen', session_id: 's-gwen', request_id: 'g-1', kind: 'permission', tool: 'Bash', tool_input: { command: 'rm -rf build' }, summary: 'Bash: rm -rf build', options: [{ n: 1, text: 'Yes' }, { n: 3, text: 'No' }] }] }) });
 await until(o, `/rm -rf build/.test(document.querySelector('#floor-panel .p-alert-slot')?.textContent ?? '')`, 'gwen\'s prompt is shown to the owner');
 p = await panel(o);
-ok(p.alert.enabled === 0, 'with nothing in it the owner can press', JSON.stringify(p.alert));
+const slotButtons = await o.evalJs(`document.querySelectorAll('#floor-panel .p-alert-slot button, #floor-panel .p-alert-slot input').length`);
+ok(slotButtons === 0, 'with no controls in it at all, not dimmed ones (0.17.5, site-designer: dimmed controls still read as a form)', String(slotButtons));
 // Gwen's question is Gail's to answer, so it does not need the owner
 // (desktop-dev's walk: the asking floor said "1 need you" for someone
 // else's agent).
 await until(o, `/· 0 need you$/.test(document.getElementById('floor-totals').textContent)`, 'the owner\'s totals do not count Gwen\'s question');
 ok(true, 'the owner\'s floor says 0 need you while Gwen asks Gail');
-ok(/Gail answers Gwen's prompts/.test(p.alert.text), 'and a line saying Gail answers it', p.alert.text);
+ok(/Waiting for Gail to allow or deny this on gails-mac\./.test(p.alert.text), 'and one line saying Gail answers it, on which computer', p.alert.text);
+ok(await o.evalJs(`document.querySelector('#floor-panel .p-theirs')?.title`) === 'Only an agent\'s own operator answers its permissions, on the computer it runs on.', 'its hover says why');
 const ph = await o.evalJs(`document.getElementById('p-text').placeholder`);
 ok(/asking Gail something .* once they answer/.test(ph), 'the box says a message waits for Gail\'s answer, not "yours"', ph);
 await o.shot(`${shots}/owner-on-guest-desk.png`, null, { scale: 1 });
@@ -167,6 +169,101 @@ await until(g, `!!document.querySelector('#floor-panel .p-alert-slot button:not(
 p = await panel(g);
 ok(p.alert.enabled > 0 && !/answers Gwen/.test(p.alert.text), 'her own agent\'s prompt is hers to answer', JSON.stringify(p.alert));
 ok(p.links.length > 0 || !p.stop.disabled, 'and her own desk\'s controls are hers', JSON.stringify([p.links, p.stop]));
+
+console.log('\nthe owner\'s meeting room, Gail\'s agent asking a permission (0.17.5)');
+const made = await (await fetch(`${direct}/api/floor/meeting`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'beta', agents: ['fay', 'gwen'], hold: true }) })).json();
+const mid = made.room?.id;
+ok(Number.isInteger(mid), 'the fixture: a meeting of Fay and Gwen', JSON.stringify(made).slice(0, 160));
+await o.goto(`${direct}/?building=${shared}&floor=beta`);
+await until(o, `!!document.querySelector('svg.room[data-channel="beta"] .meetBox[data-meeting="${mid}"]')`, 'the meeting is boxed on the owner\'s floor', 12000);
+await o.press(`svg.room .meetBox[data-meeting="${mid}"] .meetLabel`);
+const room = await attach((u) => /[?&]meeting=\d+/.test(u) && u.includes(`meeting=${mid}`), { timeout: 8000 });
+await until(room, `/rm -rf build/.test(document.querySelector('.m-alert[data-for-agent="gwen"]')?.textContent ?? '')`, 'Gwen\'s permission stands in the room');
+const roomAlert = await room.evalJs(`JSON.stringify((() => { const a = document.querySelector('.m-alert[data-for-agent="gwen"]'); return { controls: a.querySelectorAll('button, input, textarea, select').length, text: a.textContent.replace(/\\s+/g, ' ').trim() }; })())`).then(JSON.parse);
+ok(roomAlert.controls === 0 && /Waiting for Gail to allow or deny this on gails-mac\./.test(roomAlert.text), 'in the room too: no controls, and the same line (it used to draw live buttons the board then refused)', JSON.stringify(roomAlert));
+await room.shot(`${shots}/room-permission-theirs.png`, null, { scale: 1 });
+await fetch(`${direct}/api/floor/meeting/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: mid, final: true }) });
+await room.close?.();
+
+console.log('\na question is anyone\'s (0.17.5)');
+const gEv = (ev) => fetch(`${direct}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': 'k' }, body: JSON.stringify({ host_id: 'op_guest~mac', events: [ev] }) });
+await gEv({ type: 'ask', channel: 'beta', agent: 'gwen', session_id: 's-gwen', request_id: 'g-1', gone: true });
+await gEv({ type: 'ask', channel: 'beta', agent: 'gwen', session_id: 's-gwen', request_id: 'gq-1', kind: 'question', tool: 'AskUserQuestion', summary: 'a question',
+  tool_input: { questions: [{ question: 'Ship it today?', header: 'Ship', multiSelect: false, options: [{ label: 'Yes, today' }, { label: 'Tomorrow' }] }] }, options: [] });
+await o.goto(`${direct}/?building=${shared}&floor=beta`);
+await openDesk(o, 'beta', 'gwen');
+await until(o, `!!document.querySelector('#floor-panel .p-ask [data-act="ask-submit"]')`, 'the owner\'s panel draws Gwen\'s question as a form');
+const oForm = await o.evalJs(`JSON.stringify({ submit: !document.querySelector('#floor-panel [data-act="ask-submit"]').disabled, cancel: !!document.querySelector('#floor-panel .p-ask [data-choice="cancel"]'), line: !!document.querySelector('#floor-panel .p-theirs') })`).then(JSON.parse);
+ok(oForm.submit && !oForm.cancel && !oForm.line, 'the owner can answer the guest\'s agent\'s question; Cancel (which stops Gail\'s agent\'s turn) is not offered', JSON.stringify(oForm));
+await until(o, `/· 1 need you$/.test(document.getElementById('floor-totals').textContent)`, 'the owner\'s totals count the question as needing the owner');
+ok(true, 'the owner\'s floor says 1 need you for it');
+await g.goto(`${guestBase}/?floor=beta`);
+await openDesk(g, 'beta', 'gwen');
+await until(g, `!!document.querySelector('#floor-panel .p-ask [data-act="ask-submit"]')`, 'Gail\'s panel has the same form open');
+ok(await g.evalJs(`!!document.querySelector('#floor-panel .p-ask [data-choice="cancel"]')`), 'on her own agent Gail keeps Cancel');
+await o.evalJs(`document.querySelector('#floor-panel .p-ask input[type="radio"]').click()`);
+await o.click('#floor-panel [data-act="ask-submit"]');
+await until(g, `/Answered by Chris\./.test(document.querySelector('#floor-panel .p-alert-slot')?.textContent ?? '')`, 'Gail\'s open form is replaced by who answered it', 12000);
+ok(await g.evalJs(`!document.querySelector('#floor-panel .p-ask')`), 'Gail\'s form says "Answered by Chris." in its place, and is gone');
+await g.shot(`${shots}/guest-answered-by.png`, null, { scale: 1 });
+const late = await g.evalJs(`fetch('./api/floor/answer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'beta', agent: 'gwen', request_id: 'gq-1', answers: [{ choose: [2] }] }) }).then(async (r) => JSON.stringify([r.status, (await r.json()).error]))`);
+ok(late === '[409,"Chris answered this first."]', 'an answer arriving second is told who answered first', late);
+
+console.log('\nCopy on an agent\'s code block (0.17.5)');
+await fetch(`${direct}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': 'k' }, body: JSON.stringify({ host_id: 'h1', events: [
+  { type: 'turn', channel: 'beta', agent: 'fay', session_id: 's-fay', role: 'assistant', at: new Date().toISOString(), uuid: 'copy-a1', text: 'Run this:\n\n```sh\nnpm test -- --a-really-long-first-line-that-runs-well-past-the-copy-icon-at-the-right-of-the-block --and-on\necho "a really long line that goes on and on and on and on and on and on and on and on and on and on and on and on and on and on and on"\n```\n\nthen tell me.' },
+  { type: 'turn', channel: 'beta', agent: 'fay', session_id: 's-fay', role: 'user', at: new Date().toISOString(), uuid: 'copy-u1', text: '```\nnot an agent block\n```' },
+] }) });
+await o.goto(`${direct}/?building=${shared}&floor=beta`);
+await openDesk(o, 'beta', 'fay');
+await until(o, `!!document.querySelector('#floor-panel .t-assistant .t-code .t-copy')`, 'the agent\'s code block has a Copy control');
+await o.shot(`${shots}/copy-icon.png`, null, { scale: 1 });
+const cp = await o.evalJs(`JSON.stringify((() => { const b = document.querySelector('#floor-panel .t-assistant .t-code .t-copy'); const pre = b.closest('.t-code').querySelector('pre'); return { inPre: pre.contains(b), label: b.getAttribute('aria-label'), pad: getComputedStyle(pre).paddingRight, bg: getComputedStyle(b).backgroundColor, user: !!document.querySelector('#floor-panel .t-user .t-copy') }; })())`).then(JSON.parse);
+ok(!cp.inPre && cp.label === 'Copy' && cp.pad === '28px' && cp.bg !== 'rgba(0, 0, 0, 0)', 'outside the scrolling block, labelled Copy, on a solid ground so a long first line passes beneath it, the block padded 28px on the right', JSON.stringify(cp));
+ok(!cp.user, 'and the operator\'s own words get none');
+await o.evalJs(`(() => { window.__copied = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__copied = t; } } }); document.querySelector('#floor-panel .t-assistant .t-code .t-copy').scrollIntoView(); })()`);
+await o.click('#floor-panel .t-assistant .t-code .t-copy');
+await until(o, `document.querySelector('#floor-panel .t-assistant .t-copy')?.textContent === 'Copied'`, 'it says Copied', 3000);
+const copied = await o.evalJs(`window.__copied`);
+ok(copied?.startsWith('npm test -- --a-really-long-first-line') && copied.includes('\necho "a really long line') && !/```|^sh/.test(copied), 'it copied the block\'s raw text, without the fence or the language', JSON.stringify(copied).slice(0, 80));
+await o.shot(`${shots}/copy-copied.png`, null, { scale: 1 });
+await new Promise((r) => setTimeout(r, 2300));
+ok(await o.evalJs(`(() => { const b = document.querySelector('#floor-panel .t-assistant .t-copy'); return !!b.querySelector('svg') && b.getAttribute('aria-label') === 'Copy'; })()`), 'and after 2 s it is the icon again');
+
+console.log('\nSettings: pause Autopilot when nobody\'s here (0.17.5)');
+await o.click('#open-settings');
+await until(o, `document.getElementById('settings-dlg').open && !!document.getElementById('set-away')`, 'the owner\'s Settings has the Autopilot row');
+const row = await o.evalJs(`JSON.stringify((() => { const r = document.getElementById('set-away'); const s = r.querySelector('select'); return { h: r.querySelector('.set-h').textContent, value: s.value, opts: [...s.options].map((o) => o.textContent), help: r.querySelector('p').textContent }; })())`).then(JSON.parse);
+ok(row.h === 'Pause Autopilot when nobody\'s here' && row.value === '0' && row.opts.join('|') === 'Never|After 1 hour|After 2 hours|After 4 hours|After 8 hours|After 12 hours|After 24 hours|After 48 hours', 'its label, Never chosen by default, and the eight choices', JSON.stringify(row));
+ok(row.help === 'Autopilot nudges an agent only when work is waiting. It still pauses an agent nudged 3 times about the same work, or 50 times without you.', 'and the help line, from the board\'s own numbers', row.help);
+await o.evalJs(`(() => { const s = document.querySelector('#set-away select'); s.value = '8'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+await until(o, `fetch('./api/floor').then((r) => r.json()).then((j) => j.autopilot.away_hours === 8)`, 'choosing After 8 hours sets the board');
+ok(true, 'choosing After 8 hours is the board\'s setting');
+await o.shot(`${shots}/settings-away.png`, null, { scale: 1 });
+await o.evalJs(`(() => { const s = document.querySelector('#set-away select'); s.value = '0'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+await until(o, `fetch('./api/floor').then((r) => r.json()).then((j) => j.autopilot.away_hours === 0)`, 'and Never puts it back');
+
+console.log('\na guest\'s card grows and shrinks, and the page follows with no reload (#69)');
+if (process.env.CARD_FILE) {
+  const { writeFileSync } = await import('node:fs');
+  const annex = (await (await fetch(`${direct}/api/admin/building/create`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Annex' }) })).json()).id;
+  await fetch(`${direct}/api/admin/floor/building`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'alpha', building: annex }) });
+  await g.goto(`${guestBase}/?floor=beta`);
+  await until(g, `!!document.querySelector('svg.room[data-channel="beta"]')`, 'the guest\'s floor is drawn');
+  ok(await g.evalJs(`!document.querySelector('#hdr-group [data-hpop="buildings"]')`), 'the fixture: one building on the card, no building button');
+  await g.evalJs(`window.__noReload = 1`);
+  writeFileSync(process.env.CARD_FILE, `${shared},${annex}`);
+  await until(g, `!!document.querySelector('#hdr-group [data-hpop="buildings"]')`, 'a second building on the card: the header grows its building button', 15000);
+  ok(await g.evalJs(`window.__noReload === 1`), 'a building added to the card shows on the guest\'s page within a poll, with no reload');
+  await g.press('#hdr-group [data-hpop="buildings"]');
+  await until(g, `!document.getElementById('hdr-pop').hidden`, 'the building popout opens');
+  const names = await g.evalJs(`document.getElementById('hdr-pop').textContent`);
+  ok(/Annex/.test(names) && /Shared/.test(names), 'and lists both buildings', names.replace(/\s+/g, ' ').slice(0, 120));
+  await g.key('Escape');
+  writeFileSync(process.env.CARD_FILE, `${shared}`);
+  await until(g, `!document.querySelector('#hdr-group [data-hpop="buildings"]')`, 'the building taken off: the button goes', 15000);
+  ok(await g.evalJs(`window.__noReload === 1 && !document.querySelector('svg.room[data-channel="alpha"]')`), 'a building taken off the card leaves the page with no reload, and alpha is not drawn');
+} else ok(false, 'CARD_FILE is not set: run this through run-check-guest.sh');
 
 console.log(fails ? `\nFAIL · ${fails} of ${total} red` : `\nPASS · ${total} of ${total}`);
 process.exit(fails ? 1 : 0);

@@ -145,7 +145,13 @@ export function checkRelay({ headers, secret, now = Date.now() }) {
  * Autopilot is refused per agent in its own route (`desk_not_yours`).
  */
 export const OWN_ROUTES = new Set([
-  'POST /api/floor/permission', 'POST /api/floor/answer', 'POST /api/floor/interrupt',
+  // Not /api/floor/answer (0.17.5; costmo, 2026-12-03: "AskUserQuestion
+  // prompts should be able to be answered anywhere there is an operator").
+  // A question is a person's words to the agent, as a message is, and
+  // anyone on the floor may send one. A permission lets the agent act on
+  // its operator's computer, so it stays here, and the board tells each
+  // viewer which prompts are theirs to answer (`answerable`, src/floor.js).
+  'POST /api/floor/permission', 'POST /api/floor/interrupt',
   'POST /api/floor/open', 'POST /api/floor/reopen', 'POST /api/floor/desk/move', 'POST /api/floor/desk/leave',
   'POST /api/floor/desk/twin', 'POST /api/floor/handback', 'POST /api/floor/attach', 'POST /api/floor/claude',
   'POST /api/floor/sessions', 'POST /api/floor/signin', 'POST /api/floor/rescan', 'POST /api/floor/read',

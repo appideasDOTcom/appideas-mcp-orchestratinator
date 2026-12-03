@@ -1240,6 +1240,21 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
   overflow-x: auto;
 }
 .t-md pre code { padding: 0; background: none; font-size: 11px; white-space: pre; }
+/* Copy on a code block (0.17.5; site-designer, after the phone's v2.33).
+   The icon stands outside the scrolling pre, at its top right, and the pre
+   keeps 28px on the right so its first line never runs under it. */
+.t-code { position: relative; }
+.t-code pre { padding-right: 28px; }
+.t-copy {
+  position: absolute; top: 2px; right: 1px; min-width: 24px; height: 24px;
+  display: flex; align-items: center; justify-content: flex-end; padding: 0 5px;
+  /* Solid, with room on its left (site-designer): the block scrolls sideways,
+     so a long first line passes beneath the icon, not through it. */
+  padding-left: 6px; background: var(--surface-2); border: 0; border-radius: 4px; color: var(--muted); cursor: pointer;
+}
+.t-copy:hover, .t-copy:focus-visible { color: var(--accent); }
+.t-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.t-copy .t-copied { font-size: 11px; color: var(--accent); white-space: nowrap; }
 .t-md blockquote {
   margin: .5em 0; padding-left: 9px;
   border-left: 2px solid var(--border); color: var(--muted);
@@ -1502,6 +1517,10 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
    alternative was Approve/Deny/Cancel over a question — buttons that answer
    something else, offered for the two seconds before the real ones arrive. */
 .p-reading { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
+/* 0.17.5: a permission this viewer cannot answer, and a prompt answered
+   elsewhere. One quiet line each, in the controls' place. */
+.p-theirs { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.p-answered { padding: 6px 0; font-size: 12px; color: var(--muted); }
 
 /* The manager's list: title, a peek at the body, and its two buttons.
    .dlg-list is indented for the bulleted prose lists it was built for; this one

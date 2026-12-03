@@ -90,7 +90,7 @@ const until = async (fn, ms = 4000) => {
 };
 const mail = (to, body = `for ${to}`) => mcpCall('zed', 'send_message', { body, to });
 const readAll = (a) => mcpCall(a, 'poll_messages', {});
-const activity = () => fetch(`${HOST}/api/activity?limit=200&channel=${CH}`).then((r) => r.json()).then((b) => (b.events ?? b.rows ?? b.activity ?? b));
+const activity = (ch = CH) => fetch(`${HOST}/api/activity?limit=200&channel=${encodeURIComponent(ch)}`).then((r) => r.json()).then((b) => (b.events ?? b.rows ?? b.activity ?? b));
 
 console.log('auto-nudge: the rule, pure');
 {
@@ -204,7 +204,7 @@ try {
   console.log('\nthe payload and the route');
   let f = await fl();
   assert(f.capabilities.includes('autopilot'), 'the board names the autopilot capability');
-  eq([on(f, 'ava').autopilot, f.autopilot, f.channels.find((c) => c.channel === CH).autopilot], [{ on: false, since: null, period: 300, paused: null, last_at: null, sent: 0 }, { periods: [60, 300, 900, 1800, 3600], default: 300 }, { on: 0, paused: 0, of: 5 }],
+  eq([on(f, 'ava').autopilot, f.autopilot, f.channels.find((c) => c.channel === CH).autopilot], [{ on: false, since: null, period: 300, paused: null, last_at: null, sent: 0 }, { periods: [60, 300, 900, 1800, 3600], default: 300, away_hours: 0 }, { on: 0, paused: 0, of: 5 }],
     'every agent says its state, off at 5 min to begin with; a team counts its agents');
   eq([(await auto({})).status, (await auto({ channel: CH, agent: 'ava' })).body.code, (await auto({ channel: CH, agent: 'ava', period: 42 })).body.code, (await auto({ channel: 'nope', on: true })).body.code, (await auto({ id: 999999, on: true })).body.code, (await auto({ channel: CH, agent: 'nobody', on: true })).body.code],
     [400, 'bad_request', 'bad_period', 'no_floor', 'no_room', 'not_on_floor'], 'a request that names nothing, a wrong interval, or a floor, meeting or agent the board does not have is refused in a code');
@@ -273,6 +273,14 @@ try {
   f = await fl();
   eq([r.status, on(f, 'ava').autopilot.paused, on(f, 'ava').autopilot.on], [200, null, true], 'its bell, rung by its operator, nudges it and resumes its auto-nudge: one action');
   await readAll('ava');
+  // 0.17.5 (costmo, 2026-12-03: "an operator's message to an agent resumes
+  // it from any pause"): any words from its operator, not only the bell's.
+  await mail('ava', 'never read either');
+  assert(await until(async () => on(await fl(), 'ava').autopilot.paused?.code === 'stale', MIN * 9), 'the fixture: paused stale again');
+  r = await op('/api/floor/chat', { channel: CH, agent: 'ava', text: 'look at the board, please' });
+  eq([r.status, on(await fl(), 'ava').autopilot.paused], [200, null], 'a message typed to it by its operator resumes it too, from stale');
+  assert(JSON.stringify(await activity()).includes('resumed by a message'), 'said in the activity feed as a message');
+  await readAll('ava');
 
   console.log('\na team and a meeting, in bulk');
   r = await auto({ channel: CH, on: false });
@@ -304,9 +312,21 @@ try {
   await mail('cal', 'round 6');
   assert(await until(async () => on(await fl(), 'cal').autopilot.paused?.code === 'runaway', MIN * 3), 'after its budget (5 on this board, 50 on a real one) it pauses itself: runaway');
   eq([on(await fl(), 'cal').autopilot.paused.count, count('cal')], [5, c0 + 5], 'with the count, and the sixth is not sent');
+  // The operator coming back lifts runaway too (costmo, 2026-12-03, by
+  // dialog: "Keep, lift on return"): any act, here one on another floor.
+  eq((await op('/api/admin/desk/show', { channel: 'elsewhere', agent: 'nobody-here' })).status < 400, true, 'the fixture: an operator act the board takes, on another floor');
+  eq(on(await fl(), 'cal').autopilot.paused, null, 'any act of the operator\'s resumes an agent paused runaway');
+  assert(await until(() => count('cal') === c0 + 6, MIN * 3), 'and resumed, it is nudged again');
+  for (let i = 2; i <= 5; i++) {
+    await mail('cal', `again ${i}`);
+    await until(() => count('cal') === c0 + 5 + i, MIN * 3);
+  }
+  await mail('cal', 'again 6');
+  assert(await until(async () => on(await fl(), 'cal').autopilot.paused?.code === 'runaway', MIN * 3), 'the fixture: with nobody touching the floor again, it pauses runaway again after its budget');
   r = await auto({ channel: CH, on: true, paused_only: true });
   eq([r.body.changed, on(await fl(), 'ava').autopilot.on], [['cal'], false], '"Resume n paused" resumes the paused and turns on nobody that was off');
-  assert(await until(() => count('cal') === c0 + 6, MIN * 3), 'and resumed, it is nudged again');
+  const c1 = count('cal');
+  assert(await until(() => count('cal') === c1 + 1, MIN * 3), 'and resumed, it is nudged again');
   await readAll('cal');
 
   console.log('\nNudge all reaches an agent on Autopilot (0.17.3)');
@@ -316,7 +336,8 @@ try {
   // quiet time; that quiet is Autopilot's, and keeps no press off it.
   for (const a of ['ava', 'ben', 'dot', 'eve']) await readAll(a);
   await mail('cal', 'for a press');
-  assert(await until(() => count('cal') === c0 + 7, MIN * 3), 'the fixture: Autopilot nudges cal for its new mail, and nobody else on its floor has any');
+  const c2 = count('cal');
+  assert(await until(() => count('cal') === c2 + 1, MIN * 3), 'the fixture: Autopilot nudges cal for its new mail, and nobody else on its floor has any');
   f = await fl();
   eq([on(f, 'cal').nudge.due, on(f, 'cal').nudge.in_all, f.needs.some((n) => n.agent === 'cal' && n.type === 'nudge'), f.channels.find((c) => c.channel === CH).nudges, f.channels.find((c) => c.channel === CH).nudge_all, f.capabilities.includes('nudge_all')],
     [true, true, true, 1, 1, true], 'just after Autopilot nudged it, an agent is still due and on Needs you, and a press on Nudge all reaches it (nudges and nudge_all agree)');
@@ -350,7 +371,8 @@ try {
   await auto({ channel: CH, agent: 'eve', on: true, period: 1800 });
   server.kill('SIGTERM');
   await sleep(600);
-  server = startServer({ ORCH_AUTOPILOT_AWAY_MS: '4000', ORCH_WAKE_AFTER_MS: '300' });
+  // An hour of the away setting is 4 s on this board (ORCH_AUTOPILOT_HOUR_MS).
+  server = startServer({ ORCH_AUTOPILOT_HOUR_MS: '4000', ORCH_WAKE_AFTER_MS: '300' });
   server.stderr.on('data', (c) => { log += c; });
   assert(await waitHealthy(), 'the board restarted on the same database');
   await register();
@@ -372,8 +394,41 @@ try {
   await sleep(800);
   await drain();
   eq((sent.get('dot') ?? []).filter((x) => x === woken.get('dot')).length, 1, 'and that wake counts as its nudge: it is not nudged again inside its interval once it is up');
+  // 0.17.5: the away pause is a board setting, Never by default (costmo,
+  // 2026-12-03). Never: nothing pauses however long nobody is here.
+  // The fixture: dot reads its mail, or it would be nudged through the waits
+  // below and pause stale, which is not what these rows are about.
+  await readAll('dot');
+  f = await fl();
+  eq([f.autopilot.away_hours, (await fetch(`${HOST}/api/state`).then((x) => x.json())).autopilot], [0, { away_hours: 0, stale: 3, runaway: 5 }], 'the away setting is Never to begin with, on /api/floor and on /api/state with the guards Settings\' help line names');
+  await sleep(6000);
+  f = await fl();
+  eq(['cal', 'dot', 'eve'].map((a) => on(f, a).autopilot.on && on(f, a).autopilot.paused), [null, null, null], 'set to Never, nobody is paused after more than an "hour" with no operator');
+  eq([(await op('/api/admin/autopilot', {})).body.code, (await op('/api/admin/autopilot', { away_hours: 49 })).body.code, (await op('/api/admin/autopilot', { away_hours: 1.5 })).body.code, (await op('/api/admin/autopilot', { away_hours: -1 })).body.code],
+    ['bad_away_hours', 'bad_away_hours', 'bad_away_hours', 'bad_away_hours'], 'the setting takes a whole number of hours from 0 to 48, nothing else');
+  // QA, 0.17.5 round (I8/I9): Number() took each of these as an hour count.
+  {
+    const odd = [true, [], '', ' 2 ', '0x2', '3', [2], false, null];
+    const codes = [];
+    for (const v of odd) codes.push((await op('/api/admin/autopilot', { away_hours: v })).body.code ?? null);
+    eq(codes, odd.map(() => 'bad_away_hours'), 'a value that is not a JSON number is refused: true, [], "", " 2 ", "0x2", "3", [2], false, null');
+    eq((await fl()).autopilot.away_hours, 0, 'and the setting is still Never after them');
+    const top = await op('/api/admin/autopilot', { away_hours: 48 });
+    eq([top.status, top.body.away_hours, (await fl()).autopilot.away_hours], [200, 48, 48], '48, the top of the range, is taken and read back as 48');
+    eq((await op('/api/admin/autopilot', { away_hours: 0 })).body.away_hours, 0, 'the fixture: back to Never');
+  }
+  r = await op('/api/admin/autopilot', { away_hours: 1 });
+  eq([r.status, r.body.away_hours, r.body.changed, (await fl()).autopilot.away_hours], [200, 1, true, 1], 'set to 1 hour, said back and on the payload');
+  assert(JSON.stringify(await activity('(server)')).includes('pause when nobody is here for 1 hour'), 'and the change is in the activity feed');
   assert(await until(async () => on(await fl(), 'eve').autopilot.paused?.code === 'away', 9000), 'with nothing from an operator for the away time, every one that is on pauses: away');
-  eq(on(await fl(), 'eve').autopilot.paused.reason, 'Paused. You were away for 0 hours.', 'in the board\'s sentence');
+  eq(on(await fl(), 'eve').autopilot.paused.reason, 'Paused. You were away for 1 hour.', 'in the board\'s sentence, with the setting\'s hours');
+  // The operator coming back ends it (costmo, 2026-12-03: a morning of
+  // resuming agents by hand). Any act the board takes from him.
+  eq((await op('/api/admin/desk/show', { channel: CH, agent: 'nobody-here' })).status < 400, true, 'the fixture: an operator act the board takes (Show on a desk)');
+  f = await fl();
+  eq(['cal', 'dot', 'eve'].map((a) => on(f, a).autopilot.paused), [null, null, null], 'any act of the operator\'s resumes every agent paused away, with no Resume pressed');
+  assert(JSON.stringify(await activity()).includes('resumed: you are back'), 'each resume is in the activity feed');
+  assert(await until(async () => on(await fl(), 'eve').autopilot.paused?.code === 'away', 9000), 'the fixture: and with nothing after it, the team pauses again');
   r = await auto({ channel: CH, on: true, paused_only: true });
   eq(r.body.changed.sort(), ['cal', 'dot', 'eve'], 'and one call brings the team back');
   // Any act of the operator's counts, not a chat or the Autopilot route
@@ -391,6 +446,29 @@ try {
   await sleep(2500);
   eq((await op('/api/floor/chat', { channel: CH })).status, 400, 'the fixture: a POST the board refuses (no agent named)');
   assert(await until(async () => on(await fl(), 'eve').autopilot.paused?.code === 'away', 2400), 'and the team pauses on the away time counted from the resume, not from the refused request');
+  // An upgrade from 0.17.4 (or the setting written back to Never): agents
+  // paused away under the old 8 h rule resume at the next look, with no
+  // operator act. Written straight into the database, so no route counts.
+  {
+    const { default: Database } = await import('better-sqlite3');
+    const db = new Database(DB_PATH);
+    db.prepare("UPDATE settings SET value = '0' WHERE key = 'autopilot.away_hours'").run();
+    db.close();
+  }
+  assert(await until(async () => { const g = await fl(); return ['cal', 'dot', 'eve'].every((a) => on(g, a).autopilot.on && !on(g, a).autopilot.paused); }, 3000), 'set to Never, an agent paused away is resumed at the next look, with nobody back');
+  assert(JSON.stringify(await activity()).includes('resumed: Autopilot no longer pauses while you are away'), 'and says why in the activity feed');
+  // QA, 0.17.5 round (I8): a stored value that is not a JSON number (a
+  // string, as Number() took it) reads as Never on every payload.
+  {
+    const { default: Database } = await import('better-sqlite3');
+    const db = new Database(DB_PATH);
+    db.prepare(`UPDATE settings SET value = '"2"' WHERE key = 'autopilot.away_hours'`).run();
+    db.close();
+    eq([(await fl()).autopilot.away_hours, (await fetch(`${HOST}/api/state`).then((x) => x.json())).autopilot.away_hours], [0, 0], 'a stored "2" (a string) reads as Never on /api/floor and /api/state');
+    const db2 = new Database(DB_PATH);
+    db2.prepare("UPDATE settings SET value = '0' WHERE key = 'autopilot.away_hours'").run();
+    db2.close();
+  }
 
   console.log('\none host, two agents due: spaced, and shared (QA, #75 F2)');
   // The rest of the suite runs with the spacing at 0; here it is 2 s, and

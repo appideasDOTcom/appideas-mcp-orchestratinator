@@ -595,6 +595,46 @@ this check a 30 ms `setTimeout` in the floor tab, set from a BroadcastChannel
 handler, fired after 400 ms, after the room's window was back. A row that
 has to act inside a gap acts in the handler itself, not on a timer.
 
+### check-guest.mjs — an owner and a guest on one floor (M2; 0.17.5)
+
+The fixture for everything that differs by whose agent it is:
+[`run-check-guest.sh`](run-check-guest.sh) starts a board with a relay
+secret, seed-select's floors with `beta` in a building "Shared", Gail's host
+(`op_guest~mac`, "gails-mac") running `gwen`, and two `relay-hop.mjs`
+stand-ins: the owner "Chris" on HOP, Gail on HOP+1.
+
+```bash
+PORT=8966 CDP=9306 bash .claude/skills/verify-ui-change/run-check-guest.sh .
+# … PASS · 50 of 50      (about a minute and a half; shots in the folder it prints)
+```
+
+What it holds since 0.17.5, beside M2's ownership rows:
+- **A permission another operator answers** has no controls at all, in the
+  panel and in a meeting room, and one line, "Waiting for Gail to allow or
+  deny this on gails-mac." The room drew live buttons before.
+- **A question is anyone's**: the owner answers Gwen's form (no Cancel on
+  it), Gail's open form turns into "Answered by Chris.", and her late
+  answer is told "Chris answered this first."
+- **Copy** on an agent's code block: outside the scrolling `pre`, on a solid
+  ground, the raw text without fence or language, "Copied" for 2 s. The
+  check stubs `navigator.clipboard` to read what was copied: a headless
+  page's real clipboard needs a permission it does not have, and the
+  desktop app refuses the async clipboard too (desktop-dev, 0.17.5), so the
+  page's `execCommand` fallback is what runs there.
+- **Settings ▸ Pause Autopilot when nobody's here**: the owner's row, its
+  eight choices, the help line from the board's numbers, a change reaching
+  `/api/floor`; a guest's Settings has no such row.
+- **A guest's card growing and shrinking with no reload** (#69): the guest's
+  hop reads its buildings from a file at every request
+  (`HOP_BUILDINGS_FILE`, which `relay-hop.mjs` honours for any check), and
+  the check (`CARD_FILE`) adds a building, sees the header's building
+  button appear, then takes it off and sees it go, with a flag set before
+  that a reload would clear.
+
+The owner's name is the relay hello's ("Chris"), so `answer_by.name` and
+"Answered by" read a name, not "the board owner". A board that never heard
+a hello words it as "the board owner".
+
 ### check-meeting-shared.mjs — a meeting on a shared floor (0.16.3)
 
 An owner and a guest each in **a browser of their own**: two

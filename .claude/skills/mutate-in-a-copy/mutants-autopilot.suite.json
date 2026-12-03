@@ -24,7 +24,7 @@
   "auto: the interval is not a floor",
   "autopilot",
   "src/floor.js",
-  "  if (nowMs - last < (row.period_s ?? AUTOPILOT_DEFAULT_S) * unit) return { wait: 'interval' };\n",
+  "  if (!afterSpell && nowMs - last < (row.period_s ?? AUTOPILOT_DEFAULT_S) * unit) return { wait: 'interval' };\n",
   ""
  ],
  [
@@ -56,20 +56,6 @@
   ""
  ],
  [
-  "auto: an agent on auto-nudge is still due",
-  "autopilot",
-  "src/floor.js",
-  " && !d.hidden && !c.archived && !autopilotActive(d);",
-  " && !d.hidden && !c.archived;"
- ],
- [
-  "auto: an agent on auto-nudge keeps its Needs you row",
-  "autopilot",
-  "src/floor.js",
-  "|| d.mine === false || d.hidden || c.archived || autopilotActive(d)) continue;",
-  "|| d.mine === false || d.hidden || c.archived) continue;"
- ],
- [
   "auto: a paused row does not say why",
   "autopilot",
   "src/floor.js",
@@ -84,24 +70,24 @@
   " : null;"
  ],
  [
-  "auto: a bell does not resume a paused agent",
+  "auto: its operator's message or bell does not resume a paused agent",
   "autopilot",
   "src/floor.js",
-  "if (text === NUDGE_WORD && store.autopilotOf(channel, agent)?.paused_at &&",
-  "if (false && store.autopilotOf(channel, agent)?.paused_at &&"
+  "    if (store.autopilotOf(channel, agent)?.paused_at && (store.deskOperator?.(channel, agent)?.op ?? null) === requesterOp(req)) {",
+  "    if (false && store.autopilotOf(channel, agent)?.paused_at && (store.deskOperator?.(channel, agent)?.op ?? null) === requesterOp(req)) {"
  ],
  [
   "auto: operator activity does not reset runaway",
   "autopilot",
   "src/floor.js",
-  "const noteOperator = (channel) => { opSeen.board = Date.now(); if (channel) store.autopilotAttended(channel); };",
-  "const noteOperator = (channel) => { opSeen.board = Date.now(); };"
+  "    if (channel) store.autopilotAttended(channel);\n",
+  ""
  ],
  [
   "auto: never away",
   "autopilot",
   "src/floor.js",
-  "      if (now - opSeen.board >= AUTOPILOT_AWAY_MS) {",
+  "      if (hours && now - opSeen.board >= hours * AUTOPILOT_HOUR_MS) {",
   "      if (false) {"
  ],
  [
@@ -115,8 +101,8 @@
   "auto: a team's count includes another operator's agents",
   "autopilot",
   "src/floor.js",
-  "const own = (c.desks ?? []).filter((d) => d.mine !== false && d.hosted);",
-  "const own = (c.desks ?? []).filter((d) => d.hosted);"
+  "const own = (c.desks ?? []).filter((d) => d.mine !== false && d.hosted && !d.hidden);",
+  "const own = (c.desks ?? []).filter((d) => d.hosted && !d.hidden);"
  ],
  [
   "auto: no audit row for on",
@@ -131,13 +117,6 @@
   "src/floor.js",
   "may not be reading this conversation. '",
   "is here. '"
- ],
- [
-  "auto (page): the app's count keeps an auto-nudged agent",
-  "autopilot",
-  "src/ui/floor.js",
-  "const deskNudgeable = (d) => nudgeWaiting(d) > 0 && !!d?.nudge?.ok && !autoActive(d);",
-  "const deskNudgeable = (d) => nudgeWaiting(d) > 0 && !!d?.nudge?.ok;"
  ],
  [
   "auto (page): Everyone reads on for another operator's agents alone",
@@ -164,7 +143,7 @@
   "auto: a wake does not count as the agent's nudge",
   "autopilot",
   "src/floor.js",
-  "          live.nudged.set(deskKey(first.desk.channel, first.desk.agent), now);\n          store.autopilotSent(first.desk.channel, first.desk.agent, `${first.w.unreadMax ?? 0}|${first.w.tasks.length}`, now);\n",
+  "          store.autopilotSent(first.desk.channel, first.desk.agent, `${first.w.unreadMax ?? 0}|${first.w.tasks.length}`, now);\n",
   ""
  ],
  [

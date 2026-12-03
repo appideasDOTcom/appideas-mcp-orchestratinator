@@ -552,6 +552,27 @@ now), and an effort saved with no model known was said as saved.
   `run-page-mutants.mjs` both default to `$TMPDIR/orch-mutate-copy`, and a
   second run refreshes the copy under the first. Give one of them
   `--dest <dir>` (and its own `FLOOR_TEST_PORT` and the like).
+- **A suite does not refuse a port somebody else is on, so curl every
+  port first** (0.17.4, 2026-12-03). `SERVICE_TEST_PORT=8981` put
+  test:service on mobile-dev's scratch board (8981/8982, its
+  mobile-scratch-board): its own two servers could not bind, `up()` read
+  the other board's `/health` as theirs, and fourteen mutants "failed" at
+  1 s each, all with the same seven reds (another board's buildings).
+  One write landed there: a building named "Lab", deleted afterwards and
+  mobile-dev told. So before a batch, curl the port and the ports the
+  suite takes beside it (test:service: PORT, +1, +2; the guest probes:
+  port, +1, +2), and read a batch whose mutants all fail in seconds with
+  the same rows as the wrong board, not as caught. Ports known taken that
+  day: 8961/8962 and 8981/8982 (mobile scratch boards), QA's 8970–8976,
+  9340–9343, 9884–9906 and 9600–9799.
+- **Killing a suite batch leaves its suite's server running in the copy.**
+  `pkill -f run-mutants.mjs` stops the runner; the `node src/server.js` of
+  the mutant in hand keeps its port, and the next batch on that port reads
+  "server never became healthy" as a red (two floor mutants on
+  2026-12-03, both caught cleanly once rerun). Find them by the copy:
+  `for p in $(pgrep -f "node src/server.js"); do ps -Eww -o command= -p $p | tr ' ' '\n' | grep -q "^PWD=.*<your --dest>" && kill $p; done`.
+  A red whose only line is "server never became healthy" or "the board did
+  not come back" is not a catch: rerun it alone.
 
 A check that is not an `npm run test:*` suite has its own runner in this
 shape: `mobile-scratch-board/run-contract-mutants.sh` runs `check.sh`

@@ -1130,10 +1130,34 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   mobile-scratch-board's `check.sh` ("auto-nudge", on the real host), and
   `mutants-autopilot.suite.json`. `board.sh autopilot` seeds one of every
   state for a phone.
-- **Owed**: the page still counts a just-nudged agent with auto-nudge off
-  as needing a nudge while the board's `due` is quiet (as before this
-  work); a guest's view was never shot; the 8 h away pause has not been
-  watched on a real board.
+- **Owed**: a guest's view was never shot. (The page's count of a
+  just-nudged agent follows the board's `due` since 0.17.4.)
+- **The away pause is a setting, Never by default, and the operator
+  coming back ends it** (0.17.5; costmo, 2026-12-03, after the first night
+  the 8 h pause was seen on his board, 14:01Z, every agent paused, and his
+  acts after it resuming nobody). His question was whether staying awake
+  is dangerous here. It is not: the board nudges only an agent with real
+  work waiting, never on a timer of its own, and the two guards against
+  agents answering each other all night stay (stale 3, runaway 50).
+  site-designer, who proposed the away pause, confirmed its reason was the
+  morning-after explanation, not safety. So:
+  - **Settings ▸ "Pause Autopilot when nobody's here"**: Never (default) or
+    after 1, 2, 4, 8, 12, 24, 48 hours (site-designer's menu; the board
+    takes any whole hour 0–48). A board setting (`autopilot.away_hours`,
+    `POST /api/admin/autopilot`), owner-only, in the General section, so the
+    app's General tab has it with no app code. Not on the phone (his pick by
+    dialog). `ORCH_AUTOPILOT_HOUR_MS` is the suites' seam; the old
+    `ORCH_AUTOPILOT_AWAY_MS` is gone.
+  - **Any operator act resumes every agent paused away or runaway**
+    (`noteOperator` → `resumePaused`; his pick by dialog for runaway, "Keep,
+    lift on return"). Never a guest's (`operatorAct`). stale stays: it is
+    about the agent's work.
+  - **Set to Never, an agent paused away resumes at the next look** (an
+    upgrade from 0.17.4 included).
+  - **Any message from its own operator resumes an agent from any pause**,
+    not only the bell's word.
+  The wider wish of that morning ("new work wakes a desk even with no
+  operator back") is what Never gives by default.
 - **Measured on a real Claude Code** (2026-12-02, QA's #435, a scratch
   board, the tree's host, one `claude -p` desk on haiku): off with mail
   waiting, nothing sent in 75 s; on with nothing waiting, nothing in 80 s;
@@ -1145,6 +1169,80 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   2 runs (so `autopilot-probe.sh` reproduces it): `/api/floor` read the
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
+
+## The 0.17.5 round (2026-12-03)
+
+costmo's list of five, in meeting room 55 (desktop-dev, service-dev,
+site-designer, mobile-dev; **QA is kept out until the QA round on purpose,
+so it reviews with a fresh eye: send it nothing about the changes before
+then**, his words). coordinator owns the round and is the one voice to
+him; design is site-designer's.
+1. **Autopilot's away pause**: "Auto-nudge", above.
+2. **3. A person's buildings, and one invitation for several** (issue #69):
+   service.tunnel v26 (one invite for a list of buildings, one email; and a
+   PUT that sets a person's buildings with no email), the app's Settings ▸
+   Sharing builds on it. Nothing on the board: it already scopes a guest to
+   the card's buildings on every request.
+4. **A question is anyone's on the floor; a permission is its agent's own
+   operator's** (costmo: "AskUserQuestion prompts should be able to be
+   answered anywhere there is an operator. Permissions are different … What's
+   worse is allowing an operator to work through an interface as though it
+   will work, only to have it tell them 'that was never going to work'").
+   - `/api/floor/answer` left `OWN_ROUTES`; `/api/floor/permission` stays, and
+     the route checks it too (`promptAnswerable`), so a hand-made request
+     from the owner's own page is refused as well.
+   - Each prompt says, per viewer, `answerable`, and when false `answer_by
+     {name, host, you}` (`floorFor`). `you` is the same name on another
+     computer: costmo is the owner on his Mac and the guest "costmo" on the
+     PC, so "costmo answers" told him nothing.
+   - A question on another operator's agent is in that viewer's queue,
+     Needs you, awaiting count and `meetings[].asking`; a permission it
+     cannot answer is in none, and pulses no tab (`deskAsking`).
+   - The page draws such a permission with no controls at all (dimmed ones
+     still read as a form) and one line, site-designer's: "Waiting for
+     <name> to allow or deny this on <host>." / "Allow or deny this on
+     <host>." The meeting room draws the same: it used to draw live buttons
+     the board then refused, which was his complaint. `notMyPrompt` is gone.
+   - Cancel on a question stays the agent's own operator's (it stops the
+     turn); another operator's form has no Cancel.
+   - Two people can answer one question now. The second gets 409 `answered`
+     with `by` ("Chris answered this first."), and `desk.answered {request_id,
+     by, at}` lets an open form elsewhere say "Answered by Chris." for a
+     minute (`ANSWERED_SHOWN_MS`).
+5. **Copy on an agent's code block**, as the phone has it (site-designer's
+   spec from the phone's v2.33): `codeCopies` on the drawn turn, not in
+   `md()`, so test:markdown's output is unchanged.
+
+Contracts: board.mobile board v17 (file "contract v15"), board.autopilot
+board v5. Rows: test:autopilot, test:service ("0.17.5" block), test:floor
+(`deskAsking`), check-guest.mjs (50: the page for 1, 4 and 5, and a
+guest's card growing and shrinking with no reload), mobile-scratch-board's
+check.sh (183), and `mutants-0-17-5.suite.json` (13 of 13 caught beside
+green controls).
+
+How it ran, and what to reuse:
+- **Lanes, each closing with (a) complete, (b) measured on a user path,
+  (c) open**, posted to coordinator: core 6826, service 6828/6843, desktop
+  6844, phone 6838/6857. The run slot was handed down the queue by
+  announcement; a short run was let ahead of a long one.
+- **The desktop app's walk ran on core as a patch** (post-a-patch, patch A
+  on fdbc537, sha256 per file) before costmo committed; his commit 8577d48
+  was then read file by file against the patch's hashes, and the app pinned
+  to it. The 0.17.5 bump came after, in the tree; desktop-dev's
+  decision-0018 readings wait for the commit that carries it.
+- **A phone that reads another operator's prompts** has a board for it:
+  `board.sh guest` in **mobile-scratch-board** (Gail's PC: one permission
+  it cannot answer, one question it can; `guest answer` for
+  `desk.answered`). mobile-dev's live tier runs against it.
+- **Copy in the desktop app goes through `execCommand`**: Electron refuses
+  the async clipboard by default (NotAllowedError, desktop-dev). The
+  fallback in `copyText` is the path there, not a leftover.
+- **Owed**: the phone on a device for the lost race, `you`, dark and
+  Android (mobile-dev); a fixture for `answer_by.you: true` (a guest named
+  as the owner); `mutants-autopilot.suite.json` repaired to apply (24 of
+  24: five entries rewritten to the code as it is, three that broke
+  0.17.2 rules 0.17.3 reversed removed) and not rerun since; the QA round,
+  which costmo opens himself.
 
 ## The header round (2026-12-02, after 0.17.3)
 
@@ -5025,7 +5123,7 @@ operator's live floor.
 | `src/uploads.js` | `test:floor`, and `test:host`, whose board runs it |
   | `host/uploads.js` | `test:host`, and `test:floor`, which reads its header |
   | `host/install.sh`, `host/node.sh`, `host/run.sh` | `test:host` (its install rows, on stand-ins) |
-  | `src/relay.js`, `src/files.js`, buildings in `src/db.js` / `src/web.js` | `test:service`, and **check-relayed.mjs** / **check-buildings.mjs** / **check-guest.mjs** for the page |
+  | `src/relay.js`, `src/files.js`, buildings in `src/db.js` / `src/web.js` | `test:service`, and **check-relayed.mjs** / **check-buildings.mjs** / **check-guest.mjs** for the page; what a guest does to an owner's real desk (nudge, refusals, presence, revoke, waking a stopped one), `guest-probe.sh` and `guest-wake-probe.sh` (**measure-a-real-window**) |
   | a route, field or code contract `board.mobile` or `board.mobile.meetings` lists (`/api/floor`'s desk and meeting shapes, turns, stream, chat, permission, answer, interrupt, open, folders, browse, desk, take, leave, and the meeting routes; in `src/floor.js`, `src/web.js`, `src/relay.js` or `host/`) | the suites above for the file, and **mobile-scratch-board**'s `check.sh` (a shipped phone cannot be told to upgrade) |
   | `scripts/set-version.mjs`, `scripts/check-lock.mjs` | `smoke` |
   | `Dockerfile`, `package.json`'s dependencies, `package-lock.json` | no suite: a real `docker build` in a scratch tag, `npm ls` inside it against the lock, and `node -v` against the gate's |

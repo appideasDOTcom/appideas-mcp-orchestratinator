@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText } from '../src/floor.js';
 import { addressed } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -107,6 +107,16 @@ let server = startServer();
 
 try {
   if (!(await waitHealthy())) throw new Error('server never became healthy');
+
+  console.log('\nwho may answer a prompt (promptAnswerable, 0.17.5; QA I3/I4)');
+  {
+    const Q = { questions: [{ question: 'q' }] }, P = { options: [{ n: 1, text: 'Yes' }] };
+    eq([promptAnswerable(Q, { op: 'op_g' }, null), promptAnswerable(Q, { op: null }, 'op_g')], [true, true], 'a question is anyone\'s, whoever\'s desk it is on');
+    eq([promptAnswerable(P, null, 'op_g'), promptAnswerable(P, undefined, null)], [true, true], 'a permission on a desk with no operator row is anyone\'s (no host\'s computer is at stake)');
+    eq([promptAnswerable(P, { op: null }, null), promptAnswerable(P, { op: null }, 'op_g')], [true, false], 'the owner\'s desk\'s permission: the owner\'s, not a guest\'s');
+    eq([promptAnswerable(P, { op: 'op_g' }, 'op_g'), promptAnswerable(P, { op: 'op_g' }, null), promptAnswerable(P, { op: 'op_g' }, 'op_h')], [true, false, false], 'a guest\'s desk\'s permission: that guest\'s only');
+    eq(promptAnswerable({ questions: [] , options: [] }, { op: 'op_g' }, null), false, 'an empty questions list is not a question');
+  }
 
   console.log('\nthe ingest door');
   eq((await post({}, null)).status, 401, 'no key → 401, the same secret that guards /mcp');
@@ -2193,6 +2203,23 @@ try {
   eq(half().session.awaiting_kind, null, 'and the late notification for it does not raise the desk again');
   eq(half().permission, null, 'nor rebuild the prompt that was just answered');
   eq(await takeWork(), [], 'and it asks the host for nothing');
+  // Once work has landed after the answer, the answer is kept (0.17.5, for
+  // "Answered by X.") but marked landed, and a notification inside the
+  // echo's time is a new prompt, not that echo (QA's N5).
+  await post(ev('halfheard', 's-half', 'PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'git tag' } }));
+  await takeWork();
+  fh = await floor();
+  await fetch(`${HOST}/api/floor/permission`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ channel: CH, agent: 'halfheard', request_id: half().permission.request_id, decision: 'allow' }),
+  });
+  await takeWork();
+  await post(ev('halfheard', 's-half', 'PreToolUse', { tool_name: 'Bash' }));
+  await post(ev('halfheard', 's-half', 'Notification', { notification_type: 'permission_prompt', notification_message: 'needs permission to run: rm -rf build' }));
+  fh = await floor();
+  eq([half().session.awaiting_kind, !!half().permission], ['permission_prompt', true], 'after the answered tool ran, a notification seconds later is a new prompt and is raised');
+  await post(ev('halfheard', 's-half', 'Stop'));
+  await takeWork();
 
 
   console.log('\nturning a filled-in form into keystrokes');
@@ -3875,6 +3902,12 @@ try {
     eq(pg.deskAsking({ ...desk('a'), signin: { ok: true, host: 'box' } }), true, 'a desk whose host\'s Claude Code is signed out is waiting on the operator\'s Sign in, so the tab pulses for it (costmo, 2026-11-19)');
     eq(pg.deskAsking({ ...desk('a', { live: false }), signin: { ok: true, host: 'box' } }), false, 'not when the desk is not live');
     eq(pg.deskAsking(desk('a', { kind: 'permission_request', live: false })), false, 'a desk that is not live is not asking, as the board counts "need you"');
+    // 0.17.5: only what this viewer can answer calls it (site-designer:
+    // "Something they can't act on mustn't call them").
+    eq([pg.deskAsking({ ...desk('a', { kind: 'permission_request' }), mine: false, permission: { answerable: false } }),
+      pg.deskAsking({ ...desk('a', { kind: 'permission_request' }), mine: false, permission: { answerable: true, questions: [{}] } }),
+      pg.deskAsking({ ...desk('a', { kind: 'permission_request' }), mine: false })],
+    [false, true, false], 'another operator\'s permission does not pulse a tab; its question does; with no answerable (an older board), whose desk it is decides');
     eq(pg.deskNudgeable(desk('a', { unread: 2 })), true, 'unread mail is a nudge waiting');
     eq(pg.deskNudgeable(desk('a', { assigned: 1 })), true, 'and so is an unclaimed task assigned to it');
     eq(pg.deskNudgeable(desk('a', { claimed: 3 })), false, 'a claimed task is not: the desk already knows about it');
@@ -4742,6 +4775,13 @@ try {
       }
       eq([fromOf({ role: 'user', text: 'nudge' }).nudge, fromOf({ role: 'user', text: wakeText({ unread: 1, tasks: [] }) }).nudge, fromOf({ role: 'user', text: 'nudge the build along' }).nudge ?? null, fromOf({ role: 'assistant', text: 'nudge' }).nudge ?? null, fromOf({ role: 'user', text: 'From Pat:\n\nnudge' }).nudge ?? null, fromOf({ role: 'user', text: 'From Pat:\n\nnudge' }).from, fromOf({ role: 'user', text: 'From Pat:\n\nnudge it along' }).nudge ?? null],
         ['operator', 'floor', null, null, 'operator', 'Pat', null], 'a turn that is the bell\'s word is marked as the operator\'s nudge, another operator\'s bell too with its sender kept (0.17.4 C1), the floor\'s wake as the floor\'s, and nothing else is');
+      {
+        // 0.17.5 (QA's carry-over): another operator's bell is said as a nudge.
+        const t = fromOf({ role: 'user', text: bellFromText('Pat, Jr') });
+        eq([t.nudge, t.from, t.text, fromOf({ role: 'user', text: 'nudge — from the build: it broke' }).nudge ?? null], ['operator', 'Pat, Jr', 'nudge', null], 'another operator\'s bell, as the agent now reads it, is the bell with its sender; words merely starting "nudge — from" are not');
+        eq(attributedText({ fromOp: 'op_g', fromName: 'Gail', deskOp: null, text: 'nudge' }).text, bellFromText('Gail'), 'attributedText says another operator\'s bell that way');
+        eq(attributedText({ fromOp: 'op_g', fromName: 'Gail', deskOp: null, text: 'nudge it' }).text, 'From Gail:\n\nnudge it', 'and any other message as before');
+      }
       // What a message carried, apart from its words (board.mobile, "attachments").
       eq(attachedOf('see these\n\nAttached by the operator:\n- /u/1/a b.png\n- C:\\up\\2\\log.txt'), { words: 'see these', attached: [{ name: 'a b.png', path: '/u/1/a b.png' }, { name: 'log.txt', path: 'C:\\up\\2\\log.txt' }] }, 'a message ending in the host\'s list is its words and its files, by name and path');
       eq([attachedOf('Attached by the operator:\n- /u/1/x.png').words, attachedOf('hi\n\nAttached by qa:\n- /u/2/y.txt')?.attached?.[0]?.name, attachedOf('hi\n\nAttached from the floor:\n- /u/3/z')?.attached?.length], ['', 'y.txt', 1], 'files alone, an agent\'s send_file list, and the older header are read the same');
@@ -5960,11 +6000,30 @@ try {
       r = await op('/api/floor/meeting/send', { id: mB.id, text: 'held until you are here' });
       const heldSend = r.body.send?.id;
       eq(r.body.send?.results, [{ agent: four, ok: true, held: 'starting' }], 'the fixture: a room message held for the one that will start');
+      // QA's reader F7 (0.17.5): the board's sweep delivering a held copy is
+      // not the operator. It lifted every runaway and away pause on the
+      // board. Paused after the send, which is the operator's act.
+      {
+        const { default: Database } = await import('better-sqlite3');
+        const db = new Database(DB_PATH);
+        db.prepare(`INSERT OR REPLACE INTO desk_autopilot (channel, agent, on_at, on_by, period_s, paused_at, paused_code, paused_count) VALUES (?, 'quinn', datetime('now'), 'test', 300, datetime('now'), 'runaway', 50)`).run(SA);
+        db.close();
+      }
       await seated(SA, four, 'sdk-second');
       await sleep(2100);
       await floor();
       const typed = (await work()).filter((x) => x.kind === 'chat' && x.agent === four).map((x) => x.payload?.text);
       eq(typed.filter((x) => x === 'held until you are here').length, 1, 'once it is seated, what was held is handed to its host, once', JSON.stringify(typed));
+      {
+        const { default: Database } = await import('better-sqlite3');
+        const db = new Database(DB_PATH, { readonly: true });
+        const ap = db.prepare(`SELECT paused_code FROM desk_autopilot WHERE channel = ? AND agent = 'quinn'`).get(SA);
+        db.close();
+        eq(ap?.paused_code ?? null, 'runaway', 'and that delivery, the board\'s own sweep, resumes no paused Autopilot: nobody acted');
+        const dbw = new Database(DB_PATH);
+        dbw.prepare(`DELETE FROM desk_autopilot WHERE channel = ? AND agent = 'quinn'`).run(SA);
+        dbw.close();
+      }
       const after = (await turnsOf(mB.id)).sends.find((x) => x.id === heldSend)?.results?.[0];
       eq([after?.agent, after?.ok, after?.held ?? null, typeof after?.sent_at], [four, true, null, 'string'], 'and its send reads sent, with when');
       await sleep(2100);
