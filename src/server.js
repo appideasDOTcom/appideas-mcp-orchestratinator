@@ -15,6 +15,12 @@ import { createUpdates } from './updates.js';
 import { createUploads } from './uploads.js';
 import { createFiles } from './files.js';
 import { HOST_STALE_SECONDS, MOBILE_API, MOBILE_CAPABILITIES } from './floor.js';
+import { timeConsole } from './log.js';
+
+// Every line the board writes from here on carries a UTC time after its tag
+// (src/log.js): the desktop app's board.log had none, so a refusal it held
+// could not be placed against the service's log or the host's.
+timeConsole();
 
 // Pick up ./.env for bare `npm start` runs. Under Docker the values arrive
 // through compose's `environment:` block instead, so a missing file is normal.
@@ -145,13 +151,44 @@ app.use(relay.middleware);
 // router reads it (canonicalPath), and the refusal's code, from the scope
 // or the route alike. A refusal before the signature is read is the relay
 // middleware's own line (src/relay.js).
+//
+// And a refusal with no code of the board's says the reason its body gives
+// (0.17.6, QA's 0.17.5 carry-over): on release day every refused line was
+// "refused guest POST /mcp 400", the MCP transport's own refusal, which
+// answers JSON-RPC (`error.message`, "Bad Request: Server not initialized")
+// through writeHead and end, never res.json. So an error answer's body is
+// kept as it is written, up to REASON_BYTES, and read once at the finish:
+// the board's `code` where there is one, else the JSON-RPC message, quoted.
+// Only an answer already ≥ 400 is kept, so a stream or a large reply costs
+// nothing.
+const REASON_BYTES = 2048;
+function refusalReason(body) {
+  let parsed;
+  try { parsed = JSON.parse(body); } catch { return null; }
+  if (typeof parsed?.code === 'string' && parsed.code) return parsed.code;
+  const msg = parsed?.error?.message ?? (typeof parsed?.error === 'string' ? parsed.error : null);
+  return typeof msg === 'string' && msg ? JSON.stringify(msg.replace(/\s+/g, ' ').slice(0, 200)) : null;
+}
 app.use((req, res, next) => {
   if (!req.relay) return next();
-  const json = res.json.bind(res);
   const path = req.path; // read now: a mounted router rewrites it while it runs
-  res.json = (body) => { res.locals.refusedCode = body?.code ?? null; return json(body); };
+  const kept = [];
+  let size = 0;
+  const keep = (chunk, encoding) => {
+    if (res.statusCode < 400 || chunk == null || typeof chunk === 'function' || size >= REASON_BYTES) return;
+    const b = Buffer.isBuffer(chunk) ? chunk : typeof chunk === 'string' ? Buffer.from(chunk, typeof encoding === 'string' ? encoding : 'utf8') : chunk instanceof Uint8Array ? Buffer.from(chunk) : null;
+    if (!b) return;
+    kept.push(b.subarray(0, REASON_BYTES - size));
+    size += Math.min(b.length, REASON_BYTES - size);
+  };
+  const write = res.write.bind(res);
+  const end = res.end.bind(res);
+  res.write = (chunk, ...rest) => { keep(chunk, rest[0]); return write(chunk, ...rest); };
+  res.end = (chunk, ...rest) => { keep(chunk, rest[0]); return end(chunk, ...rest); };
   res.on('finish', () => {
-    if (res.statusCode >= 400) console.warn(`[orchestratinator] refused ${req.relay.role} ${req.method} ${path} ${res.locals.refusedCode ?? res.statusCode}`);
+    if (res.statusCode < 400) return;
+    const why = kept.length ? refusalReason(Buffer.concat(kept).toString('utf8')) : null;
+    console.warn(`[orchestratinator] refused ${req.relay.role} ${req.method} ${path} ${why && !why.startsWith('"') ? why : `${res.statusCode}${why ? ` ${why}` : ''}`}`);
   });
   return next();
 });

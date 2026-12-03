@@ -283,3 +283,29 @@ rl.on('line', (l) => {
   }
   return { rows, version, fails, total };
 }
+
+/**
+ * Which probe a kept result came from (0.17.6, QA's 0.17.3 carry-over and
+ * site-designer's note). A result was kept by the Claude Code version alone,
+ * so a probe that changed never ran again on a version it had already
+ * checked, and a machine that kept 2.1.332's false alarm (the held-message
+ * row that waited 15 s, since fixed) showed it until the next version. So a
+ * result also names the probe that produced it: a hash of the probe's own
+ * source, every check in it, so any change to a check is a new probe without
+ * anybody remembering to bump a number. Twelve hex characters: a name, not a
+ * proof.
+ */
+export function probeRev(source) {
+  return createHash('sha256').update(String(source)).digest('hex').slice(0, 12);
+}
+export const PROBE_REV = probeRev(probeClaude);
+
+/**
+ * The kept result for this version from this probe, or null to run it again.
+ * A result from another probe, or from before results named theirs (no
+ * \`probe\`), is not this probe's answer about this version.
+ */
+export function keptCanary(all, version, rev) {
+  const k = all?.[version];
+  return k && k.probe === rev ? k : null;
+}

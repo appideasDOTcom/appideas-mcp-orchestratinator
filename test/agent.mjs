@@ -122,6 +122,21 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     result('BG-STARTED');
     const a = await sub;
     out({ type: 'assistant', message: { content: [{ type: 'text', text: 'BGSUB:' + a.behavior }] } });
+  } else if (text.startsWith('BGJOB ')) {
+    // A run_in_background Bash, as 2.1.332 writes it (measured 2026-12-03):
+    // the list with the job, its tool_result, the turn's result, and the list
+    // empty when the job ends, after the turn.
+    out({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 'tu-bg', name: 'Bash', input: { command: 'sleep 9', description: 'Run the long suite', run_in_background: true } }] } });
+    out({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'bjob1', run_id: 'r1', task_type: 'local_bash', description: 'Run the long suite' }] });
+    out({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'tu-bg', content: 'Command running in background with ID: bjob1.' }] } });
+    result('BGJOB-STARTED');
+    setTimeout(() => out({ type: 'system', subtype: 'background_tasks_changed', tasks: [] }), Number(text.slice(6)));
+  } else if (text.startsWith('CMD ')) {
+    // A foreground command: its tool_use, and its tool_result when it ends.
+    out({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 'tu-cmd', name: 'Bash', input: { command: 'npm test', description: 'Run the tests' } }] } });
+    await new Promise((res) => setTimeout(res, Number(text.slice(4))));
+    out({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'tu-cmd', content: 'ok' }] } });
+    result('CMD-DONE');
   } else if (text.startsWith('SLOW ')) {
     await new Promise((res) => { busy = setTimeout(() => { res(); }, Number(text.slice(5))); });
     if (busy) result('SLOW-DONE');
@@ -204,6 +219,47 @@ try {
   const mid = a.send('during');
   assert((await mid).ok, 'a message sent while it worked is taken into that turn');
   eq([(await slowDone)?.text, a.working], ['SLOW-DONE', false], 'and the turn ends once, in one result');
+
+  console.log('\n  what it waits on (0.17.6)');
+  {
+    const w = new Agent({ cwd: FIX, claude: STAND, env: process.env, commandWaitMs: 300 });
+    w.start();
+    const said = [];
+    w.on('waiting', (v) => said.push(v));
+    const bgOn = next(w, 'waiting', 5000, (v) => v?.kind === 'background');
+    const bgDone = next(w, 'result');
+    await w.send('BGJOB 700');
+    const on = await bgOn;
+    eq([on?.kind, on?.count, on?.label], ['background', 1, 'Run the long suite'], 'a background job: waiting on it, with Claude Code\'s description');
+    await bgDone;
+    eq(w.waitingNow()?.kind, 'background', 'and still waiting once the turn has ended: the job outlives it');
+    const bgOff = await next(w, 'waiting', 5000, (v) => v === null);
+    eq(bgOff, null, 'and nothing once the job ends');
+    eq(said.filter((v) => v?.kind === 'command').length, 0, 'a command run in the background is never a foreground wait');
+    said.length = 0;
+    const cmdOn = next(w, 'waiting', 5000, (v) => v?.kind === 'command');
+    const cmdDone = next(w, 'result', 5000);
+    await w.send('CMD 900');
+    const c = await cmdOn;
+    eq([c?.kind, c?.count, c?.label], ['command', 1, 'Run the tests'], 'a foreground command running past the threshold: waiting on it');
+    await cmdDone;
+    eq([said[said.length - 1], w.waitingNow()], [null, null], 'and nothing once its result is in');
+    said.length = 0;
+    await w.send('CMD 50');
+    await new Promise((res) => setTimeout(res, 500));
+    eq(said, [], 'a command quicker than the threshold says nothing');
+    const exitOff = next(w, 'exit', 5000);
+    await w.send('BGJOB 60000');
+    await new Promise((res) => setTimeout(res, 200));
+    w.kill('SIGKILL');
+    await exitOff;
+    eq([said[said.length - 1], w.waitingNow()], [null, null], 'and nothing once the process is gone, its jobs with it');
+  }
+  eq(readRecord({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'b', task_type: 'local_bash', description: 'd' }] }),
+    { kind: 'background', tasks: [{ id: 'b', type: 'local_bash', label: 'd' }] }, 'background_tasks_changed is the whole list');
+  eq(readRecord({ type: 'assistant', parent_tool_use_id: 'tu-parent', message: { content: [{ type: 'tool_use', id: 'x', name: 'Bash', input: { command: 'ls' } }] } }), null, 'a subagent\'s command is its own work, not the desk waiting');
+  eq(readRecord({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'x', name: 'Read', input: {} }] } }), null, 'a tool that is not a command is not waited on');
+  eq(readRecord({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'x', name: 'Bash', input: { command: 'npm test\nmore' } }] } }).tools[0].label, 'npm test', 'with no description, the command\'s first line');
 
   console.log('\n  permissions and questions');
   const permAsked = next(a, 'permission');

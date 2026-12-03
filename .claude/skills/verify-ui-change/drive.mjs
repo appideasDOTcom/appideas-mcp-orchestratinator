@@ -276,6 +276,8 @@ async function connect(target) {
     /** The console's warnings and errors and the uncaught exceptions so far; `clear` empties the list after reading it. */
     console: ({ clear = false } = {}) => { const out = said.slice(); if (clear) said.length = 0; return out; },
     evalJs,
+    /** A raw DevTools command, for what has no helper (reduced motion). */
+    cmd,
     waitFor,
     goto,
     /**

@@ -1,0 +1,163 @@
+[
+ [
+  "waiting: the background list is not read",
+  "agent",
+  "host/agent.js",
+  "if (r.type === 'system' && r.subtype === 'background_tasks_changed') {",
+  "if (false) {"
+ ],
+ [
+  "waiting: a foreground command never comes of age",
+  "agent",
+  "host/agent.js",
+  ".filter((t) => now - t.since >= this.commandWaitMs), 'command')",
+  ".filter(() => false), 'command')"
+ ],
+ [
+  "waiting: a subagent's command counts as the desk's",
+  "agent",
+  "host/agent.js",
+  "if (r.type === 'assistant' && !r.parent_tool_use_id && Array.isArray(r.message?.content)) {",
+  "if (r.type === 'assistant' && Array.isArray(r.message?.content)) {"
+ ],
+ [
+  "waiting: a process gone keeps its jobs",
+  "agent",
+  "host/agent.js",
+  "    this.bg.clear();\n    this.fg.clear();\n    this.noteWaiting();\n",
+  "\n"
+ ],
+ [
+  "waiting: served for a desk whose host does not run it",
+  "floor",
+  "src/floor.js",
+  "waiting: (h?.live && (h.window_open || h.window_id) && live?.waiting?.get(k)) || null,",
+  "waiting: live?.waiting?.get(k) || null,"
+ ],
+ [
+  "waiting: any kind is taken",
+  "floor",
+  "src/floor.js",
+  "const kind = w.kind === 'background' || w.kind === 'command' ? w.kind : null;",
+  "const kind = w.kind ?? null;"
+ ],
+ [
+  "sessions: a stopped desk counts as a session",
+  "floor",
+  "src/floor.js",
+  "    if (!d.running || !d.cwd || !d.host_id) continue;",
+  "    if (!d.cwd || !d.host_id) continue;"
+ ],
+ [
+  "sessions: told again whatever changed",
+  "floor",
+  "src/floor.js",
+  "if (!was || was.others !== sig || moved)",
+  "if (true)"
+ ],
+ [
+  "sessions: a /clear is not told again",
+  "floor",
+  "src/floor.js",
+  "const moved = !!(was && now && named(was.session_id) && named(was.session_id) !== now);",
+  "const moved = false;"
+ ],
+ [
+  "sessions: the last one left is never told",
+  "floor",
+  "src/floor.js",
+  "    } else if (was && was.others !== '') {",
+  "    } else if (false) {"
+ ],
+ [
+  "sessions: whoami lists stopped desks",
+  "floor",
+  "src/tools.js",
+  "&& d.window_id && !d.outside_pid)",
+  ")"
+ ],
+ [
+  "addressed: a second session can address itself",
+  "floor",
+  "src/tools.js",
+  "here.find((a) => a !== sender && store.twinOf(channel, a)?.base === name)",
+  "here.find((a) => store.twinOf(channel, a)?.base === name)"
+ ],
+ [
+  "api error: never stands",
+  "floor",
+  "src/floor.js",
+  "if (id && !via && !live.pending.get(key)) {",
+  "if (false) {"
+ ],
+ [
+  "api error: a subagent's stands",
+  "floor",
+  "src/floor.js",
+  "if (id && !via && !live.pending.get(key)) {",
+  "if (id && !live.pending.get(key)) {"
+ ],
+ [
+  "api error: replaces a standing prompt",
+  "floor",
+  "src/floor.js",
+  "if (id && !via && !live.pending.get(key)) {",
+  "if (id && !via) {"
+ ],
+ [
+  "clearDeskError clears any awaiting",
+  "floor",
+  "src/db.js",
+  "        WHERE awaiting_kind = 'error'\n          AND session_id = (SELECT session_id FROM agent_sessions\n                             WHERE channel = @channel AND agent = @agent",
+  "        WHERE 1\n          AND session_id = (SELECT session_id FROM agent_sessions\n                             WHERE channel = @channel AND agent = @agent"
+ ],
+ [
+  "folder id: Bring back by basename again",
+  "floor",
+  "src/ui/floor.js",
+  "const same = x.hosted?.folder && d.hosted.folder ? x.hosted.folder === d.hosted.folder : x.hosted?.host === d.hosted.host && x.hosted?.window === d.hosted.window;",
+  "const same = x.hosted?.host === d.hosted.host && x.hosted?.window === d.hosted.window;"
+ ],
+ [
+  "freeze: never freezes",
+  "floor",
+  "src/ui/app.js",
+  "return d < FREEZE_AFTER_MS ? 'live' : d < FREEZE_FOR_MS ? 'frozen' : 'down';",
+  "return 'live';"
+ ],
+ [
+  "freeze: freezes at once",
+  "floor",
+  "src/ui/app.js",
+  "return d < FREEZE_AFTER_MS ? 'live' : d < FREEZE_FOR_MS ? 'frozen' : 'down';",
+  "return d < FREEZE_FOR_MS ? 'frozen' : 'down';"
+ ],
+ [
+  "own board offline still opens",
+  "service",
+  "src/ui/app.js",
+  "if (b.mine && !b.here && b.state !== 'available') {",
+  "if (false) {"
+ ],
+ [
+  "crash loop: never stands",
+  "host",
+  "host/desk.js",
+  "if (quick && this.quickExits >= 2) {",
+  "if (false) {"
+ ],
+ [
+  "crash loop: a finished turn does not reset the count",
+  "host",
+  "host/desk.js",
+  "      this.quickExits = 0;\n      this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle' }, true);",
+  "      this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle' }, true);"
+ ],
+ [
+  "answer_by: a null name again",
+  "service",
+  "src/floor.js",
+  "name: name ?? (o?.op ? 'a guest' : 'the board owner'),",
+  "name,"
+ ]
+]

@@ -73,8 +73,8 @@
   "auto: its operator's message or bell does not resume a paused agent",
   "autopilot",
   "src/floor.js",
-  "    if (store.autopilotOf(channel, agent)?.paused_at && (store.deskOperator?.(channel, agent)?.op ?? null) === requesterOp(req)) {",
-  "    if (false && store.autopilotOf(channel, agent)?.paused_at && (store.deskOperator?.(channel, agent)?.op ?? null) === requesterOp(req)) {"
+  "    if (!req?.sweep && store.autopilotOf(channel, agent)?.paused_at && (store.deskOperator?.(channel, agent)?.op ?? null) === requesterOp(req)) {",
+  "    if (false && !req?.sweep && store.autopilotOf(channel, agent)?.paused_at && (store.deskOperator?.(channel, agent)?.op ?? null) === requesterOp(req)) {"
  ],
  [
   "auto: operator activity does not reset runaway",

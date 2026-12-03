@@ -235,6 +235,11 @@
 
      Every number below is screen-local — the glass is a nested <svg>, so (0,0)
      is its top-left corner and anything past its edges is clipped away. */
+  /** The hourglass's two sides (site-designer, handoff/figure/hourglass.svg). */
+  const HOURGLASS_GLASS = 'M1.6 1.6V3.2C1.6 5.2 4.2 6.2 4.2 7C4.2 7.8 1.6 8.8 1.6 10.8V12.4M8.4 1.6V3.2C8.4 5.2 5.8 6.2 5.8 7C5.8 7.8 8.4 8.8 8.4 10.8V12.4';
+  /** The same hourglass as a mark in a line of words (a meeting room's
+   *  participant row), in the text's own colour. */
+  const HOURGLASS_MARK = `<svg class="m-hg" viewBox="0 0 10 14" width="8" height="11" aria-hidden="true"><rect x="0" y="0" width="10" height="1.6" rx="0.5"/><rect x="0" y="12.4" width="10" height="1.6" rx="0.5"/><path d="${HOURGLASS_GLASS}" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/><path d="M2.6 12.4C2.8 11 4.2 10.2 5 10.2C5.8 10.2 7.2 11 7.4 12.4Z"/></svg>`;
   const SCREEN_X = 103;
   const SCREEN_Y = 39;
   const SCREEN_W = 36;
@@ -565,7 +570,14 @@
   function signCard(d) {
     const b = d.board;
     if (!b?.state) return null;
-    const text = b.state.detail || b.state.label;
+    let text = b.state.detail || b.state.label;
+    // A derived "idle" over a desk running a job it waits on (0.17.6,
+    // site-designer on the first shots: "idle" over a turning hourglass is
+    // the "is this room done?" confusion costmo described). Only a derived
+    // one: what an agent reported about itself is its own word. "running",
+    // not "waiting": on this sign "waiting" is mail. No age, the sign's rule.
+    const w = b.state.source !== 'reported' && /^idle\b/.test(String(text ?? '')) ? deskWaiting(d) : null;
+    if (w) text = `running \u2014 ${w.label ?? (w.kind === 'background' ? 'a background job' : 'a command')}`;
     if (!text) return null;
     const lines = wrap(text, SIGN_CHARS, SIGN_LINES);
     if (!lines.length) return null;
@@ -1727,6 +1739,31 @@
     return pills;
   }
 
+  /**
+   * What a desk is waiting on, as the room draws it (0.17.6, design v2.39):
+   * the board's \`waiting\` (a background job, or a foreground command running
+   * a while), or null. Asking outranks it, and an away desk waits on nothing
+   * anyone can see: precedence asking/error > waiting > working > idle.
+   */
+  function deskWaiting(d) {
+    if (!d?.waiting || !d.live) return null;
+    if (deskState(d) === 'needs-you') return null;
+    return d.waiting;
+  }
+
+  /** The words for it, wherever the floor names a desk's state: "Waiting ·
+   *  Run the full test suite · 12 min" (site-designer's v2.39). */
+  function waitingWords(w, nowMs = Date.now()) {
+    if (!w) return '';
+    const mins = Math.floor(Math.max(0, nowMs - (Date.parse(w.since) || nowMs)) / 60000);
+    const age = mins < 1 ? 'under a minute' : mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h ${mins % 60} min`;
+    // site-designer's words: a command is never called a background job.
+    if (w.count > 1) return `Waiting on ${w.count} ${w.kind === 'background' ? 'background jobs' : 'commands'} · ${age}`;
+    if (!w.label) return `Waiting on ${w.kind === 'background' ? 'a background job' : 'a command'} · ${age}`;
+    return `Waiting · ${w.label} · ${age}`;
+  }
+  window.waitingWords = waitingWords;
+
   /** A desk's state, in the one word the room is drawn from. */
   function deskState(d) {
     if (!d.live) return 'away';
@@ -2323,14 +2360,15 @@
 
   function desk(d, { x, y }, channel) {
     const state = deskState(d);
+    const waits = deskWaiting(d);
     const g = el('g', {
-      class: `desk ${state}${d.reporting || d.hosted ? '' : ' not-reporting'}${d.hosted ? ' hosted' : ''}`,
+      class: `desk ${state}${waits ? ' waiting' : ''}${d.reporting || d.hosted ? '' : ' not-reporting'}${d.hosted ? ' hosted' : ''}`,
       transform: `translate(${x} ${y})`,
       'data-channel': channel,
       'data-agent': d.agent,
       tabindex: '0',
       role: 'button',
-      'aria-label': `${d.persona} (${d.agent}) — ${state.replace('-', ' ')}`,
+      'aria-label': `${d.persona} (${d.agent}) — ${waits ? waitingWords(waits) : state.replace('-', ' ')}`,
     });
 
     // An invisible pad covering the whole cell, first so everything else draws
@@ -2444,11 +2482,29 @@
       feed.appendChild(el('text', { x: SCREEN_PAD, y: SCREEN_PAD + SCREEN_ASCENT + i * SCREEN_LINE, class: 'screenLine' }));
     }
     glass.appendChild(feed);
+    // Waiting on a job it started (deskWaiting): no typed lines, the glass lit
+    // as for work, and an hourglass that turns, holds, turns (v2.39; the
+    // motion is the stylesheet's, .hourglass). A test run that typed one line
+    // and then ran for an hour used to leave that line frozen on the glass,
+    // which read as nothing happening.
+    if (waits) {
+      const hg = el('g', { class: 'hourglass', transform: 'translate(13 3)' });
+      const inner = el('g', { class: 'hourglassTurn' });
+      inner.appendChild(el('rect', { x: 0, y: 0, width: 10, height: 1.6, rx: 0.5 }));
+      inner.appendChild(el('rect', { x: 0, y: 12.4, width: 10, height: 1.6, rx: 0.5 }));
+      inner.appendChild(el('path', { d: HOURGLASS_GLASS, class: 'hourglassGlass' }));
+      inner.appendChild(el('path', { d: 'M2.6 12.4C2.8 11 4.2 10.2 5 10.2C5.8 10.2 7.2 11 7.4 12.4Z' }));
+      hg.appendChild(inner);
+      const tip = el('title', {});
+      tip.textContent = waitingWords(waits);
+      hg.appendChild(tip);
+      glass.appendChild(hg);
+    }
     g.appendChild(glass);
     // Paint straight away rather than waiting for the next tick: this node was
     // created a moment ago by a rebuild, and a blank frame between rebuilds is
     // the flicker the state exists to avoid.
-    paintScreen(g, feedScreen(screenKey(channel, d.agent), d.commands, state === 'working'));
+    paintScreen(g, feedScreen(screenKey(channel, d.agent), d.commands, state === 'working' && !waits));
 
     // The bell, on the far side of the desk from the monitor. Drawn after the
     // counter so its foot sits on the counter's top edge exactly as the
@@ -6167,8 +6223,9 @@
    * brings the agent back from all meeting rooms): this desk, and every desk
    * of the same agent out of the same folder on the same host, on any
    * floor. The same name alone is not the same agent — `developer` on two
-   * floors is two repos — and the payload carries no path, so the folder is
-   * the host's name and the folder's last segment, as for a move (deskFate).
+   * floors is two repos. The folder is the board's `hosted.folder` (an id for
+   * host and path, 0.17.6); from a board before it, the host's name and the
+   * folder's last segment, as for a move (deskFate).
    * A desk with no host is only itself.
    */
   function agentDesks(channels, channel, agent) {
@@ -6180,7 +6237,11 @@
     for (const c of all) {
       for (const x of c.desks ?? []) {
         if (c.channel === channel && x.agent === agent) continue;
-        if (baseOf(x) === baseOf(d) && x.hosted?.host === d.hosted.host && x.hosted?.window === d.hosted.window) mine.push([c.channel, x.agent]);
+        // The board's folder id where both carry one (0.17.6): two folders
+        // of one name on one host are two agents. Else, as before, the host's
+        // name and the folder's last segment.
+        const same = x.hosted?.folder && d.hosted.folder ? x.hosted.folder === d.hosted.folder : x.hosted?.host === d.hosted.host && x.hosted?.window === d.hosted.window;
+        if (baseOf(x) === baseOf(d) && same) mine.push([c.channel, x.agent]);
       }
     }
     return mine;
@@ -8361,11 +8422,12 @@
       const d = deskIn(m.channel, p.agent);
       const st = d ? deskState(d) : 'away';
       return {
-        p, d, st, word: p.reopen ? 'reopening…' : MEET_STATE_WORD[st] ?? st, stop: stopBlock(d),
+        p, d, st, word: p.reopen ? 'reopening…' : deskWaiting(d) ? 'waiting' : MEET_STATE_WORD[st] ?? st, stop: stopBlock(d),
+        waits: d ? waitingWords(deskWaiting(d)) : '',
         pills: d ? signPills(d) : [], nudge: d?.nudge ?? null, off: m.hide.has(p.agent),
       };
     });
-    const partsSig = JSON.stringify(parts.map((x) => [x.p.agent, x.d?.persona, x.d?.shirt, x.d?.hair, x.st, x.word, x.stop, x.pills, x.nudge, x.off, x.d?.autopilot?.on ? (x.d.autopilot.paused ? 2 : 1) : 0]));
+    const partsSig = JSON.stringify(parts.map((x) => [x.p.agent, x.d?.persona, x.d?.shirt, x.d?.hair, x.st, x.word, x.waits, x.stop, x.pills, x.nudge, x.off, x.d?.autopilot?.on ? (x.d.autopilot.paused ? 2 : 1) : 0]));
     if (partsEl.dataset.sig !== partsSig) {
       partsEl.dataset.sig = partsSig;
       // The row is drawn whole, and a poll redraws it whenever a desk's
@@ -9039,11 +9101,16 @@
   function drawBoardDown() {
     const el = $('board-down');
     if (!el) return;
-    const text = ui.boardDown ?? '';
+    // Only once a short outage's freeze has given up (app.js, freezePlan):
+    // before that the page is frozen under "Reconnecting…", and a blip that
+    // ends in seconds says nothing at all (0.17.6, item 4).
+    const text = (window.orchOutage?.() ?? 'down') === 'down' ? ui.boardDown ?? '' : '';
     if (el.textContent !== text) el.textContent = text;
     el.classList.toggle('hidden', !text);
     document.body.classList.toggle('board-down', !!text);
   }
+
+  window.drawBoardDown = () => drawBoardDown();
 
   function render() {
     // Every draw is where what a window shows can change: a poll, a desk
@@ -9292,6 +9359,8 @@
     // still goes.
     if (ui.boardDown) { ui.pollFails = (ui.pollFails ?? 0) + 1; ui.pollHeldUntil = Date.now() + (window.pollHold?.(ui.pollFails, !!floor?.viewer?.remote) ?? 0); }
     else { ui.pollFails = 0; ui.pollHeldUntil = 0; }
+    // A short outage freezes the page rather than emptying it (app.js, freezePlan).
+    window.orchReach?.(!ui.boardDown);
     // Meetings kept with no window (0.14.4): boxed as if a room had them.
     if (ui.floorTab) keepHeld();
     // What happened to bulk nudges still in line, against the payload just read.

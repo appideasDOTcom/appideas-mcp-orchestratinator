@@ -14,8 +14,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText } from '../src/floor.js';
-import { addressed } from '../src/tools.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting } from '../src/floor.js';
+import { addressed, otherSessions } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
 // the panes of session `orch` at its start (W.endLegacyWindows), and a mutant
@@ -1288,6 +1288,23 @@ try {
     eq(m.headerVersion(`${CHROME_UA} OrchestratinatorDesktop/`, '0.14.0').text, 'v0.14.0', 'and a token with no version shows this instance\'s');
   }
 
+  // 0.17.6, item 4: a short outage freezes the page (app.js, freezePlan).
+  {
+    const src = readFileSync('src/ui/app.js', 'utf8');
+    const a = src.indexOf('/* ---------- a short outage: what the page decides ---------- */');
+    const b = src.indexOf('/* ---------- end a short outage ---------- */');
+    if (a < 0 || b < a) throw new Error('the short-outage section was not found in src/ui/app.js');
+    const tmp = `./data/freeze-${process.pid}.mjs`;
+    writeFileSync(tmp, `${src.slice(a, b)}\nexport { freezePlan, freezeWords, FREEZE_AFTER_MS, FREEZE_FOR_MS };\n`);
+    let m;
+    try { m = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
+    const t0 = 1_000_000;
+    eq([m.freezePlan(0, t0), m.freezePlan(t0, t0 + 2999), m.freezePlan(t0, t0 + 3000), m.freezePlan(t0, t0 + 119_999), m.freezePlan(t0, t0 + 120_000)],
+      ['live', 'live', 'frozen', 'frozen', 'down'], 'a board answering is live; a failed poll changes nothing for 3 s, freezes the page until 2 min, then is today\'s offline state');
+    eq([m.FREEZE_AFTER_MS, m.FREEZE_FOR_MS], [3000, 120000], 'the designer\'s 3 s and mobile-dev\'s 2 min');
+    eq([m.freezeWords('Studio Mac'), m.freezeWords(null)], ['Reconnecting to Studio Mac\u2026', 'Reconnecting\u2026'], 'it names the board\'s computer when the page is seen remotely');
+  }
+
   const lifted = await (async () => {
     const src = readFileSync('src/ui/app.js', 'utf8');
     const a = src.indexOf('/* ---------- take a desk: what the dialog reads ---------- */');
@@ -1924,7 +1941,59 @@ try {
   eq((await sessOf('changer'))?.awaiting_kind, 'error', 'a turn ending leaves an error standing');
   await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'working' }]);
   eq([(await sessOf('changer'))?.awaiting_kind, (await sessOf('changer'))?.awaiting_code], [null, null], 'and the next turn starting ends it, with no hook needed (task 414)');
+  // QA's 0.17.1 owed item: a turn starting clears an error only, never a
+  // prompt standing on the desk.
+  {
+    await hostEvents([{ type: 'ask', channel: CH, agent: 'changer', session_id: 's-changer', request_id: 'rq-keep', kind: 'permission', tool: 'Bash', summary: 'Run ls', options: [{ n: 1, text: 'Yes' }, { n: 2, text: 'No' }] }]);
+    const before = [(await sessOf('changer'))?.awaiting_kind ?? null, deskOf(await floor(), 'changer')?.permission?.request_id ?? null];
+    await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'working' }]);
+    const after = [(await sessOf('changer'))?.awaiting_kind ?? null, deskOf(await floor(), 'changer')?.permission?.request_id ?? null];
+    assert(before[1] === 'rq-keep', 'the fixture: a host\'s prompt stands on the desk', JSON.stringify(before));
+    eq(after, before, 'a turn starting leaves a standing prompt as it was: it clears an error only');
+    await hostEvents([{ type: 'ask', channel: CH, agent: 'changer', request_id: 'rq-keep', gone: true }]);
+  }
   await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
+  // 0.17.6, QA's owed item: an API error the relay reads off a host-run
+  // desk's transcript stands on the desk, as the StopFailure hook's does.
+  {
+    await hostEvents([{ type: 'turn', channel: CH, agent: 'changer', session_id: 's-changer', role: 'error', text: 'rate_limit_error: You have hit your usage limit', at: new Date().toISOString(), uuid: 'apierr-1' }]);
+    const se = await sessOf('changer');
+    eq([se?.awaiting_kind, se?.awaiting_code], ['error', 'api_error'], 'a relayed API error stands as the desk\'s error, coded api_error');
+    await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'working' }, { type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
+    eq((await sessOf('changer'))?.awaiting_kind ?? null, null, 'and the next turn ends it');
+    await hostEvents([{ type: 'turn', channel: CH, agent: 'changer', session_id: 's-changer', role: 'error', via: 'Explore the repo', text: 'overloaded_error: busy', at: new Date().toISOString(), uuid: 'apierr-2' }]);
+    eq((await sessOf('changer'))?.awaiting_kind ?? null, null, 'a subagent\'s error is a line in the conversation, not the desk\'s state');
+    await hostEvents([{ type: 'ask', channel: CH, agent: 'changer', session_id: 's-changer', request_id: 'rq-err', kind: 'permission', tool: 'Bash', summary: 'Run ls', options: [{ n: 1, text: 'Yes' }] }]);
+    await hostEvents([{ type: 'turn', channel: CH, agent: 'changer', session_id: 's-changer', role: 'error', text: 'overloaded_error: busy', at: new Date().toISOString(), uuid: 'apierr-3' }]);
+    eq((await sessOf('changer'))?.awaiting_kind, 'permission_request', 'and an error never takes the place of a prompt that stands');
+    await hostEvents([{ type: 'ask', channel: CH, agent: 'changer', request_id: 'rq-err', gone: true }, { type: 'state', channel: CH, agent: 'changer', state: 'working' }, { type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
+  }
+  // 0.17.6: what a desk's Claude Code is waiting on (cleanWaiting).
+  {
+    const was = deskOf(await floor(), 'changer')?.hosted;
+    await hostEvents([{ type: 'holder', channel: CH, agent: 'changer', holder: 'floor', window: 'proc:4242', window_open: 'proc:4242', pid: 4242, holders: 1 }]);
+    const d0 = deskOf(await floor(), 'changer');
+    assert(d0?.hosted?.live && d0?.hosted?.window_open, 'the fixture: changer\'s host is live and runs it');
+    eq(d0?.waiting, null, 'a desk waiting on nothing says null');
+    await hostEvents([{ type: 'waiting', channel: CH, agent: 'changer', waiting: { kind: 'background', count: 2, label: '  Run   the long suite ', since: '2026-12-03T22:00:00.000Z' } }]);
+    const fq = await floor();
+    eq(deskOf(fq, 'changer')?.waiting, { kind: 'background', count: 2, label: 'Run the long suite', since: '2026-12-03T22:00:00.000Z' }, 'a background job the host says is running is on the desk, its words tidied');
+    eq([deskOf(fq, 'changer')?.working, (await sessOf('changer'))?.awaiting_kind ?? null, fq.queue.some((q) => q.agent === 'changer'), (fq.needs ?? []).some((n) => n.agent === 'changer' && n.type !== 'nudge')], [false, null, false, false],
+      'and it changes no state: not working, nothing awaited, in no queue and on no Needs you');
+    assert(fq.capabilities?.includes('waiting'), 'the board says it can (capability waiting)');
+    await hostEvents([{ type: 'waiting', channel: CH, agent: 'changer', waiting: { kind: 'sleeping', count: 1 } }]);
+    eq(deskOf(await floor(), 'changer')?.waiting, null, 'a kind the board does not know is nothing');
+    await hostEvents([{ type: 'waiting', channel: CH, agent: 'changer', waiting: { kind: 'command', label: 'Run the tests', since: 'not a time' } }]);
+    const w = deskOf(await floor(), 'changer')?.waiting;
+    eq([w?.kind, w?.count, w?.label, !Number.isNaN(Date.parse(w?.since))], ['command', 1, 'Run the tests', true], 'a foreground command, with a count of one and a time when the host gave none it could read');
+    await hostEvents([{ type: 'waiting', channel: CH, agent: 'changer', waiting: null }]);
+    eq(deskOf(await floor(), 'changer')?.waiting, null, 'and nothing once the host says it ended');
+    await hostEvents([{ type: 'waiting', channel: CH, agent: 'changer', waiting: { kind: 'background', count: 1 } }]);
+    await hostEvents([{ type: 'holder', channel: CH, agent: 'changer', holder: null, window: null, window_open: null, pid: null, holders: 0 }]);
+    eq(deskOf(await floor(), 'changer')?.waiting, null, 'a desk whose Claude Code is not running waits on nothing, whatever was last said');
+    await hostEvents([{ type: 'waiting', channel: CH, agent: 'changer', waiting: null }]);
+    if (was?.window_open) await hostEvents([{ type: 'holder', channel: CH, agent: 'changer', holder: was.held, window: 'proc:1', window_open: 'proc:1', pid: 1, holders: was.holders }]);
+  }
   await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'busy', command: 'model', message: 'the desk is working — change the model when the turn ends' }]);
   eq(await asked(), ['claude-opus-5-5', null, 'medium', 'high'], 'a model change the host refused is no longer asked for, and the effort asked beside it still is');
   eq(((await turns('changer')).rows ?? []).at(-1)?.text, 'the desk is working — change the model when the turn ends', 'with the refusal on the desk in words');
@@ -5378,6 +5447,38 @@ try {
     const { commandPlan } = await import('../host/desk.js');
     eq(commandPlan(enter, 'orchestratinator'), { kind: 'message', text: enter }, 'and the host sends it as given, words and not a command');
 
+    // 0.17.6, costmo's item 2: the sessions of one agent in one folder are
+    // told of each other when one starts or ends.
+    {
+      const me = { channel: 'f', agent: 'qa', cwd: '/repo/qa', host: 'mac' };
+      const t = sessionNoticeText('tell', me, [{ channel: 'f', agent: 'qa-2', room: true }, { channel: 'g', agent: 'qa' }]);
+      assert(t.startsWith(`<${SESSIONS_NOTICE_TAG}>`) && t.endsWith(`</${SESSIONS_NOTICE_TAG}>`) && !t.includes('\n'), 'a sessions notice is one line, wholly one tagged block', t);
+      assert(/one of 3 sessions of the same agent working in one folder \(\/repo\/qa\) on mac/.test(t) && /share its files and its git working tree/.test(t), 'it says how many share the folder and what they share', t);
+      assert(/qa-2 on this floor \(in a meeting room\) and qa on the floor g/.test(t), 'it names each other session, where it is', t);
+      assert(/channel: "<their floor>"/.test(t) && /"From qa on f:"/.test(t), 'and how to reach one on another floor, signed', t);
+      assert(/before you change a file, say which files/.test(t) && /do not commit, stash, reset/.test(t) && /Send each of them one short line now/.test(t), 'with the protocol costmo typed by hand: files first, no git that moves the tree, and a hello now', t);
+      assert(!/channel: "<their floor>"/.test(sessionNoticeText('tell', me, [{ channel: 'f', agent: 'qa-2' }])), 'one on the same floor needs no channel');
+      const alone = sessionNoticeText('alone', me);
+      assert(/have ended: you are the only one/.test(alone) && /needs no reply/.test(alone), 'the last one left is told it is alone', alone);
+      const { commandPlan } = await import('../host/desk.js');
+      eq(commandPlan(t, 'orchestratinator').kind, 'message', 'and the host sends it as words');
+
+      const d = (channel, agent, more = {}) => ({ channel, agent, host_id: 'h', cwd: '/repo/qa', running: true, session: `s-${channel}-${agent}`, ...more });
+      const k = (plan) => plan.map((n) => `${n.kind}:${n.channel}/${n.agent}${n.others ? `>${n.others.map((o) => `${o.channel}/${o.agent}`).join('+')}` : ''}`);
+      eq(k(sessionNoticePlan([d('f', 'qa')], [])), [], 'one session alone is told nothing');
+      eq(k(sessionNoticePlan([d('f', 'qa'), d('g', 'qa')], [])), ['tell:f/qa>g/qa', 'tell:g/qa>f/qa'], 'a second session starting: both are told of the other');
+      const told2 = sessionNoticePlan([d('f', 'qa'), d('g', 'qa')], []).map((n) => ({ channel: n.channel, agent: n.agent, others: n.sig, session_id: n.session }));
+      eq(k(sessionNoticePlan([d('f', 'qa'), d('g', 'qa')], told2)), [], 'and not again while nothing changes');
+      eq(k(sessionNoticePlan([d('f', 'qa'), d('g', 'qa'), d('f', 'qa-2')], told2)), ['tell:f/qa>f/qa-2+g/qa', 'tell:g/qa>f/qa+f/qa-2', 'tell:f/qa-2>f/qa+g/qa'], 'a third: everyone is told the new list');
+      eq(k(sessionNoticePlan([d('f', 'qa'), d('g', 'qa', { running: false })], told2)), ['alone:f/qa', 'forget:g/qa'], 'one ending: the other is told it is alone, and the one that ended forgets');
+      eq(k(sessionNoticePlan([d('f', 'qa'), d('g', 'qa', { cwd: '/repo/qa-other' })], [])), [], 'another folder is not a sibling (same folder only, his ruling)');
+      eq(k(sessionNoticePlan([d('f', 'qa'), d('g', 'qa', { host_id: 'h2' })], [])), [], 'nor is the same path on another computer');
+      eq(k(sessionNoticePlan([d('f', 'qa'), d('g', 'qa', { cwd: '/repo/qa/' })], [])), ['tell:f/qa>g/qa', 'tell:g/qa>f/qa'], 'a trailing slash is the same folder');
+      eq(k(sessionNoticePlan([d('f', 'qa', { session: 's-new' }), d('g', 'qa')], told2)), ['tell:f/qa>g/qa'], 'a session on a new conversation (a /clear) is told again: that conversation never heard it');
+      eq(k(sessionNoticePlan([d('f', 'qa', { running: false })], [])), [], 'a desk that never ran and was never told: nothing');
+      eq(k(sessionNoticePlan([], [{ channel: 'f', agent: 'gone', others: 'g/qa' }])), ['forget:f/gone'], 'a desk gone from the board forgets');
+    }
+
     // The decision, over the cases that matter.
     const room = (id, present, more = {}) => ({ id, channel: 'f', open: true, holding: true, present, ...more });
     const kinds = (plan) => plan.map((n) => `${n.kind}:${n.agent}:${n.room}`);
@@ -6196,6 +6297,20 @@ try {
     eq(addressed(fake, 'c', 'dev', 'ops'), 'ops', 'a session the room only keeps for Resume is not in it: the name stays the first desk');
     eq(addressed(fake, 'c', 'dev', 'dev'), 'dev', 'and a name in the room under itself is itself');
     eq(addressed(fake, 'c', 'dev', null), null, 'a broadcast names nobody');
+    {
+      // QA's 0.17.5 owed item: a guest's "nudge" sent with a file is a
+      // message with a file, never drawn as the bell.
+      const { withAttachments } = await import('../host/uploads.js');
+      const ft = fromOf({ role: 'user', text: withAttachments('From Gail:\n\nnudge', ['/Users/x/.orchestratinator/uploads/u1/a.png']) });
+      eq([ft.from, ft.words, ft.attached?.length, ft.nudge ?? null], ['Gail', 'nudge', 1, null], 'a guest\'s "nudge" with a file attached is a message from them with a file, not a bell');
+    }
+    rooms['qa-2'] = rooms.dev;
+    eq(addressed(fake, 'c', 'qa-2', 'qa'), 'qa', 'a second session writing to its own agent\'s name means the first session, never itself (0.17.6)');
+    // otherSessions: what whoami lists (0.17.6, item 2).
+    const hd = (channel, agent, more = {}) => ({ channel, agent, host_id: 'h', cwd: '/r/qa', window_id: `w-${agent}`, outside_pid: null, ...more });
+    const fs = { listHostedDesks: () => [hd('c', 'qa'), hd('d', 'qa'), hd('c', 'qa-2', { window_id: null }), hd('c', 'ed', { outside_pid: 9 }), hd('c', 'x', { cwd: '/r/x' }), hd('e', 'qa', { host_id: 'h2' })] };
+    eq(otherSessions(fs, 'c', 'qa'), [{ channel: 'd', agent: 'qa' }], 'whoami lists the other running sessions in its folder on its host, and nothing else');
+    eq(otherSessions(fs, 'c', 'x'), [], 'and none for a desk alone in its folder');
 
     // The page's half.
     const src = readFileSync('src/ui/floor.js', 'utf8');
@@ -6296,6 +6411,19 @@ try {
     eq(pg.agentDesks(floors, 'lab', 'dev'), [['lab', 'dev']], 'the same name in another folder is another agent: developer on two floors is two repos');
     eq(pg.agentDesks(floors, 'lab3', 'qa'), [['lab3', 'qa']], 'and so is the same folder name on another host');
     eq(pg.agentDesks(floors, 'lab', 'nobody'), [['lab', 'nobody']], 'a desk nothing is known about is only itself');
+    // 0.17.6 (QA's PR #57 Info 9): two folders of one name on one host are
+    // two agents, told apart by the board's folder id.
+    {
+      const fid = [
+        { channel: 'a', desks: [{ agent: 'qa', hosted: { host: 'box', window: 'repo', folder: 'f1', live: true } }] },
+        { channel: 'b', desks: [{ agent: 'qa', hosted: { host: 'box', window: 'repo', folder: 'f2', live: true } }] },
+        { channel: 'c', desks: [{ agent: 'qa', hosted: { host: 'box', window: 'repo', folder: 'f1', live: true } }] },
+      ];
+      eq(pg.agentDesks(fid, 'a', 'qa'), [['a', 'qa'], ['c', 'qa']], 'two folders with one name on one host are two agents: the board\'s folder id tells them apart');
+      const { folderId } = await import('../src/floor.js');
+      eq([folderId('h', '/r/qa') === folderId('h', '/r/qa/'), folderId('h', '/r/qa') !== folderId('h', '/s/qa'), folderId('h', '/r/qa') !== folderId('h2', '/r/qa'), /^[0-9a-f]{12}$/.test(folderId('h', '/r/qa')), folderId(null, '/r')],
+        [true, true, true, true, null], 'the folder id is one per host and path (a trailing slash the same), says nothing of the path, and none without both');
+    }
 
     const bound = (host, window, extra = {}) => ({ host, window, state: 'idle', ...extra });
     const fl = (...cs) => cs.map(([channel, desks]) => ({ channel, desks }));

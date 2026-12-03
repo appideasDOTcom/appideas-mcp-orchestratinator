@@ -1170,6 +1170,102 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.17.6 round (2026-12-03)
+
+costmo's list of five, in meeting room 55 (desktop-dev, service-dev,
+site-designer, mobile-dev; QA out until its round). coordinator owns the
+round and is the one voice to him; design is site-designer's (v2.39, v2.40).
+His rulings by dialog that day: both kinds of waiting; same folder only;
+"fix everything listed" (every lane's FIX and BACKLOG lists, the release-prep
+session's items excepted); rename this phone and the Live Activity (app-only
+updates, no APNs) in; ONE SHARING SEAT per license, built now (service.tunnel
+v28: the seat follows the computer last shared or invited from, other boards'
+guests `sharing_paused`, nothing deleted); and his own second computer
+opening his own board as owner is "not sharing" (a window only, no agents
+run from it; the boards popout draws it as a `mine: true` row).
+
+1. **Waiting on a job it started** ("there's no appearance of anything
+   happening, when what's happening is that the agent is waiting"). Measured
+   first on a real 2.1.332: a `run_in_background` Bash gives
+   `system/background_tasks_changed {tasks:[{task_id, task_type,
+   description}]}` at its start and `tasks: []` at its end; the turn's
+   `result` comes before the job ends, and the job's end starts a turn of its
+   own. A foreground Bash gives `task_started`/`task_notification` too, but no
+   `background_tasks_changed`. So:
+   - `readRecord` in `host/agent.js` reads the list and the conversation's
+     own `tool_use`/`tool_result` for Bash and PowerShell (a subagent's carry
+     `parent_tool_use_id` and are its own work). `Agent.waitingNow()` is a
+     foreground command older than `COMMAND_WAIT_MS` (10 s, site-designer's)
+     first, else the background jobs; `waiting` is emitted on a change, and
+     every registration carries it (`desks[].waiting`), so a restarted board
+     has it within a heartbeat.
+   - The board keeps it in memory (`live.waiting`, `cleanWaiting`) and serves
+     `desk.waiting {kind, count, label, since} | null` only while the host is
+     live and runs the desk; the stream says `{type:'waiting'}`; capability
+     `waiting`. It changes no state and counts in nothing.
+   - The page (`deskWaiting`, `waitingWords`): precedence asking/error >
+     waiting > working > idle; the glass lit as for work with no typed line
+     (a one-line test run frozen on the glass was the complaint) and an
+     hourglass that turns and holds (`.hourglassTurn`, still under reduced
+     motion); "Waiting · <label> · 12 min" on the desk's label; the sign
+     says "running — <label>" in place of a *derived* "idle" (never over what
+     an agent reported; "waiting" on the sign means mail); the plate keeps
+     "· ready" (site-designer: one word, one meaning); a room's row reads
+     "waiting" with the mark. **check-waiting.mjs** (15).
+2. **Several sessions of one agent tell each other** (he had been doing it by
+   hand in prompts). The sessions are the running desks one host runs in one
+   folder: the folder's own desk, its seats, a meeting's second sessions.
+   `sessionNoticePlan` (pure) and `noticeSessions` on the board's 5 s timer
+   (not a page's poll, so a phone-only operator's sessions are told):
+   each running session is sent one `<other-sessions>` line naming the
+   others and the protocol (files first, read messages before and after a
+   change, no git that moves the tree without agreement, a hello now) when
+   the set changes or its conversation does (a /clear); the last one left is
+   told it is alone; a stopped one forgets (`session_told`). whoami lists
+   `sessions` (`otherSessions` in `src/tools.js`). Same folder only, his
+   ruling. Fixed on the way: `addressed()` sent qa-2's message to "qa" back
+   to qa-2 when qa-2 was in a room.
+3. ⓘ's Check for updates asks the app `settings=general&check=1` (the app
+   also opens General for any `check=1`).
+4. **A short outage freezes the page, it does not empty it** (`freezePlan`
+   in `src/ui/app.js`): nothing for 3 s, then the page as it was under
+   `#freeze` ("Reconnecting…", or "to <computer>" seen remotely), taking
+   every click and key, typed text kept; lifted with no message; at 2 min
+   today's offline state, and only then the "isn't answering" line.
+   **check-freeze.mjs** stops and starts a real server under the page (11).
+   The phone's half (2 min grace, scrim, toast) is mobile-dev's; the
+   service's `online` flaps at once on a clean drop (service-dev, 7015).
+5. **Leftovers** (core's): timed board log lines and the MCP transport's
+   reason on a refused 400 (`src/log.js`); the canary keyed on the probe's
+   own source too (`PROBE_REV`); rows for db.js's startup clean-up, the
+   phone-only refusals, `meetings[].asking`, `answer_by.you` both ways, a
+   start that never clears a standing prompt, and a guest's "nudge" with a
+   file (a message, never the bell); `answer_by.name` never null;
+   `agent_crashloop` (a Claude Code that ends within `CRASH_QUICK_MS` of two
+   starts in a row with no turn between stands as an error, test:host's
+   `die-at-start.flag`); an API error read off a host-run desk's transcript
+   stands as `api_error` whatever the StopFailure hook does (never a
+   subagent's, never over a prompt); `hosted.folder` (an id for host and
+   path, so Bring back tells two folders of one name apart, QA's Info 9).
+   And the mid-turn `working: false` that 0.17.2's autopilot-probe read 2 of
+   2 times did not reproduce on this tree: 12 samples over 4 s after the
+   nudge landed, every one working with the host's state `working`
+   (2026-12-03). Its sampler stays in `autopilot-probe.mjs`, so a recurrence
+   is read, not guessed. A Stop hook firing mid-turn was the theory, and was
+   measured false first: with a message folded into a running turn, Stop
+   fires once, at the turn's end (UserPromptSubmit fires at the fold).
+
+Contracts: board.mobile board v18 (file "contract v16"), board.mobile.errors
+v9. Tools left: `measure-a-real-window/sessions-probe.sh` (items 1 and 2 on
+a real Claude Code), `verify-ui-change/run-check-waiting.sh` and
+`run-check-freeze.sh`; `drive.mjs` now exposes `cmd` (raw DevTools, for
+reduced motion).
+
+**Two agents editing one file at once lose edits.** A helper and the
+coordinator both rewrote test/host.mjs whole (python, `sed -i`) within
+seconds, and one edit vanished. While a helper runs, edit shared files
+with the Edit tool only, never a whole-file rewrite.
+
 ## The 0.17.5 round (2026-12-03)
 
 costmo's list of five, in meeting room 55 (desktop-dev, service-dev,
@@ -5163,7 +5259,8 @@ operator's live floor.
 
   | Changed | Run |
   |---|---|
-  | `src/ui/*` | `test:floor`, and the page checks for the area (**verify-ui-change**); `test:markdown` also reads `floor.js` (the renderer), `test:update` reads `app.js` |
+  | `src/ui/*` | `test:floor`, and the page checks for the area (**verify-ui-change**); `test:markdown` also reads `floor.js` (the renderer), `test:update` reads `app.js`; a desk's glass or sign **check-waiting**, a failed poll **check-freeze** |
+  | waiting (`readRecord`'s background/tool records, `waitingNow`, `cleanWaiting`, `desk.waiting`) or the sessions notice (`sessionNoticePlan`, `noticeSessions`, `otherSessions`) | `test:agent`, `test:floor`, `test:host`, `test:seats`; on a real Claude Code `sessions-probe.sh` (**measure-a-real-window**) |
   | server `src/*.js` | `smoke`, `test:admin`, `test:auth`, `test:boardlog`, `test:floor` |
   | `host/index.js`, `dialog.js`, `history.js`, `log.js` | `test:host`, and `test:seats` for `index.js`; `test:floor` and `test:update` also read `index.js` |
   | `host/dialog-win.ps1` | `test:host` (the command rows); what it does on a screen only by hand on Windows, from a hidden scheduled task, with somebody watching (the header of `host/dialog.js`) |

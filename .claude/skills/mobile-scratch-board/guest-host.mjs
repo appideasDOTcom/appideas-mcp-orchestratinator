@@ -9,6 +9,12 @@
  *   node guest-host.mjs <port> <key> <secret> asks      raise both asks again
  *   node guest-host.mjs <port> <key> <secret> answer    Gail answers her own question (desk.answered by Gail)
  *
+ * A fifth argument names the guest (default "Gail"). `board.sh guest
+ * --as-owner` passes the owner's own name, "Scratch Owner": the same person
+ * as a guest on another computer (costmo is the owner on his Mac and the
+ * guest "costmo" on the PC), so to the relayed owner gail-api's permission
+ * reads `answer_by.you: true` (0.17.5's `you`, which had no fixture).
+ *
  * Gail is a guest of the board ("op_gail", role guest, every building on her
  * card), and her host `op_gail~pc` ("Gail's PC") runs two agents on
  * web-team: gail-api asking a Bash permission (the phone, as the relayed
@@ -23,7 +29,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [port, key, secret, mode = 'run'] = process.argv.slice(2);
+const [port, key, secret, mode = 'run', NAME = 'Gail'] = process.argv.slice(2);
 const B = `http://127.0.0.1:${port}`;
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PROTOCOL = JSON.parse(readFileSync(`${REPO}/package.json`, 'utf8')).protocol;
@@ -32,7 +38,7 @@ const CH = 'web-team';
 
 let buildings = [];
 const sign = () => {
-  const raw = Buffer.from(JSON.stringify({ v: 1, op: 'op_gail', name: 'Gail', role: 'guest', origin: 'https://app.orchestratinator.com', iat: Date.now(), buildings }), 'utf8').toString('base64url');
+  const raw = Buffer.from(JSON.stringify({ v: 1, op: 'op_gail', name: NAME, role: 'guest', origin: 'https://app.orchestratinator.com', iat: Date.now(), buildings }), 'utf8').toString('base64url');
   return { 'x-orchestratinator-key': key, 'x-orch-relay': raw, 'x-orch-relay-sig': createHmac('sha256', secret).update(raw, 'utf8').digest('hex') };
 };
 const post = (path, body) => fetch(B + path, { method: 'POST', headers: { 'content-type': 'application/json', ...sign() }, body: JSON.stringify(body) })
@@ -43,7 +49,7 @@ async function card() {
   const r = await fetch(`${B}/api/buildings`, { headers: { 'x-orchestratinator-key': key } }).then((x) => x.json());
   buildings = (r.buildings ?? []).map((b) => b.id);
 }
-const register = () => post('/api/host/register', { host_id: HOST_ID, name: 'Gail’s PC', protocol: PROTOCOL, desks: [
+const register = () => post('/api/host/register', { host_id: HOST_ID, name: `${NAME}’s PC`, protocol: PROTOCOL, desks: [
   { channel: CH, agent: 'gail-api', cwd: '/gail/api', window: 'proc:9001', window_open: '1', session_id: 's-gail-api' },
   { channel: CH, agent: 'gail-docs', cwd: '/gail/docs', window: 'proc:9002', window_open: '1', session_id: 's-gail-docs' },
 ] });
@@ -61,7 +67,7 @@ async function asks() {
 }
 
 await card();
-if (mode === 'asks') { await register(); await asks(); console.log('Gail’s two asks raised'); process.exit(0); }
+if (mode === 'asks') { await register(); await asks(); console.log(`${NAME}’s two asks raised`); process.exit(0); }
 if (mode === 'answer') {
   const f = await fetch(`${B}/api/floor`, { headers: sign() }).then((r) => r.json());
   const d = f.channels.find((c) => c.channel === CH)?.desks.find((x) => x.agent === 'gail-docs');
@@ -74,8 +80,8 @@ if (mode === 'answer') {
 // run: registered every 20 s (the board calls a host live for 90 s), and
 // the asks raised once it is.
 const r = await register();
-if (r.status !== 200) { console.error(`Gail's host was refused: ${r.status} ${JSON.stringify(r.body)}`); process.exit(1); }
+if (r.status !== 200) { console.error(`${NAME}'s host was refused: ${r.status} ${JSON.stringify(r.body)}`); process.exit(1); }
 await asks();
-console.log('Gail’s PC up: gail-api asks a permission, gail-docs a question');
+console.log(`${NAME}’s PC up: gail-api asks a permission, gail-docs a question`);
 setInterval(async () => { try { await card(); await register(); } catch { /* the next beat tries again */ } }, 20_000);
 process.on('SIGTERM', () => process.exit(0));

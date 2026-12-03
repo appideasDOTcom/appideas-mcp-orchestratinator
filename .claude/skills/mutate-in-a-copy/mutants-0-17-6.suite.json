@@ -1,0 +1,65 @@
+[
+ [
+  "db clean-up: the awaiting state is kept",
+  "service",
+  "src/db.js",
+  "            WHERE awaiting_kind = 'error' AND awaiting_message LIKE 'the desk''s Claude Code ended (%'`);",
+  "            WHERE 0 AND awaiting_kind = 'error' AND awaiting_message LIKE 'the desk''s Claude Code ended (%'`);"
+ ],
+ [
+  "db clean-up: SIGTERM/143 turns are not deleted",
+  "service",
+  "src/db.js",
+  "  db.exec(`DELETE FROM turns WHERE role = 'error'\n",
+  "  db.exec(`DELETE FROM turns WHERE 0 AND role = 'error'\n"
+ ],
+ [
+  "db clean-up: other ends are not rewritten",
+  "service",
+  "src/db.js",
+  "code = 'agent_exited'\n            WHERE role = 'error' AND",
+  "code = 'agent_exited'\n            WHERE 0 AND role = 'error' AND"
+ ],
+ [
+  "log: the console is not timed",
+  "boardlog",
+  "src/server.js",
+  "\ntimeConsole();\n",
+  "\nvoid 0;\n"
+ ],
+ [
+  "log: the time before the tag",
+  "boardlog",
+  "src/log.js",
+  "return m ? `${m[1]} ${at} ${line.slice(m[0].length)}` : `${at} ${line}`;",
+  "return `${at} ${line}`;"
+ ],
+ [
+  "log: no reason on a refused relayed request",
+  "service",
+  "src/server.js",
+  "const why = kept.length ? refusalReason(Buffer.concat(kept).toString('utf8')) : null;",
+  "const why = null;"
+ ],
+ [
+  "log: the body's reason read from res.write only",
+  "service",
+  "src/server.js",
+  "res.end = (chunk, ...rest) => { keep(chunk, rest[0]); return end(chunk, ...rest); };",
+  "res.end = (chunk, ...rest) => end(chunk, ...rest);"
+ ],
+ [
+  "canary: kept by version alone",
+  "host",
+  "host/canary.js",
+  "return k && k.probe === rev ? k : null;",
+  "return k ?? null;"
+ ],
+ [
+  "canary: the result does not name its probe",
+  "host",
+  "host/index.js",
+  "return { version, probe: rev, at: at(), ok: r.fails === 0,",
+  "return { version, at: at(), ok: r.fails === 0,"
+ ]
+]

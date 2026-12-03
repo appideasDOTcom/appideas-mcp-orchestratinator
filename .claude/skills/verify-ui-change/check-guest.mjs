@@ -243,6 +243,54 @@ await o.shot(`${shots}/settings-away.png`, null, { scale: 1 });
 await o.evalJs(`(() => { const s = document.querySelector('#set-away select'); s.value = '0'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
 await until(o, `fetch('./api/floor').then((r) => r.json()).then((j) => j.autopilot.away_hours === 0)`, 'and Never puts it back');
 
+console.log('\na guest\'s view of the owner\'s Autopilot (0.17.6, the "Auto-nudge" owed item: never shot)');
+// The owner's fay on Autopilot and oli (the owner's second computer's agent,
+// run-check-guest.sh's h-own2) paused: on through the owner's own route,
+// the pause written to the board's table, since a real one takes three
+// unread nudges (check-autopilot does the same).
+if (process.env.DB_FILE) {
+  await import('../../../src/node-floor.js').catch((e) => { if (e?.code !== 'ERR_MODULE_NOT_FOUND') throw e; });
+  const { createRequire } = await import('node:module');
+  const Database = createRequire(new URL('../../../package.json', import.meta.url))('better-sqlite3');
+  await until(o, `fetch('./api/floor').then((r) => r.json()).then((j) => !!j.channels.find((c) => c.channel === 'beta')?.desks.find((d) => d.agent === 'oli')?.hosted?.live)`, 'the fixture: the owner\'s oli is live on beta');
+  const turnOn = await (await fetch(`${direct}/api/floor/autopilot`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'beta', agents: ['fay', 'oli'], on: true }) })).json();
+  ok(turnOn.ok !== false, 'the fixture: the owner turns Autopilot on for fay and oli', JSON.stringify(turnOn).slice(0, 200));
+  const adb = new Database(process.env.DB_FILE);
+  adb.prepare(`UPDATE desk_autopilot SET paused_at = datetime('now'), paused_code = 'stale', paused_count = 3 WHERE channel = 'beta' AND agent = 'oli'`).run();
+  adb.close();
+  const bellOf = (page, a) => page.evalJs(`JSON.stringify((() => { const b = document.querySelector('svg.room[data-channel="beta"] .bell[data-agent="${a}"]'); const r = b?.querySelector('.bellAuto'); return b ? { cls: b.getAttribute('class'), ring: !!r, dashed: !!r?.getAttribute('stroke-dasharray'), tip: b.querySelector('title')?.textContent ?? '' } : null; })())`).then(JSON.parse);
+  await g.goto(`${guestBase}/?floor=beta`);
+  await until(g, `!!document.querySelector('svg.room[data-channel="beta"] .bell[data-agent="oli"]')?.classList.contains('auto-paused') && !!document.querySelector('svg.room[data-channel="beta"] .bell[data-agent="fay"]')?.classList.contains('auto-on')`, 'the guest\'s floor draws fay on and oli paused', 15000);
+  const fb = await bellOf(g, 'fay');
+  const ob = await bellOf(g, 'oli');
+  ok(fb.ring && !fb.dashed, 'to the guest, the owner\'s agent on Autopilot wears the ring round its bell, solid', JSON.stringify(fb));
+  ok(ob.ring && ob.dashed && /Paused\. Nudged 3 times about the same work and nothing changed\./.test(ob.tip), 'and the paused one the four dashes, its hover saying why', JSON.stringify(ob));
+  for (const theme of ['light', 'dark']) {
+    await g.scheme(theme);
+    await new Promise((r) => setTimeout(r, 400));
+    await g.shot(`${shots}/guest-owner-autopilot-floor-${theme}.png`, 'svg.room[data-channel="beta"]', { scale: 2 });
+  }
+  for (const a of ['fay', 'oli']) {
+    await g.evalJs(`document.getElementById('desk-pop')?.remove()`);
+    await g.click(`svg.room[data-channel="beta"] .desk[data-agent="${a}"] .plateHit`);
+    await until(g, `!!document.querySelector('#desk-pop .dp-head')`, `${a}'s card opens for the guest`);
+    const c = await g.evalJs(`JSON.stringify((() => { const i = document.querySelector('#desk-pop .dp-auto input'); return { usable: !!i && !i.disabled, sw: !!i, title: document.querySelector('#desk-pop .dp-auto-sw')?.title ?? null, resume: !!document.querySelector('#desk-pop [data-auto="resume"]'), line: document.querySelector('#desk-pop .dp-auto')?.textContent.replace(/\\s+/g, ' ').trim() ?? '' }; })())`).then(JSON.parse);
+    // The switch is the owner's (it was refused per agent since 0.17.3):
+    // no switch the guest can use, and no Resume. Drawn dimmed with whose it
+    // is, as the card does today; absent would read the same here.
+    ok(!c.usable && !c.resume && (!c.sw || /own operator/.test(c.title ?? '')), `the owner's ${a}'s card gives the guest no Autopilot switch to use and no Resume${c.sw ? ', the dimmed switch saying whose it is' : ''}`, JSON.stringify(c));
+    for (const theme of ['light', 'dark']) {
+      await g.scheme(theme);
+      await new Promise((r) => setTimeout(r, 300));
+      await g.shot(`${shots}/guest-owner-autopilot-card-${a}-${theme}.png`, '#desk-pop', { scale: 2 });
+    }
+    await g.key('Escape');
+    await g.evalJs(`document.getElementById('desk-pop')?.remove()`);
+  }
+  await g.scheme(null);
+  await fetch(`${direct}/api/floor/autopilot`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'beta', agents: ['fay', 'oli'], on: false }) });
+} else ok(false, 'DB_FILE is not set: run this through run-check-guest.sh');
+
 console.log('\na guest\'s card grows and shrinks, and the page follows with no reload (#69)');
 if (process.env.CARD_FILE) {
   const { writeFileSync } = await import('node:fs');

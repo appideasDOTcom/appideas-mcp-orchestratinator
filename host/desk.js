@@ -19,6 +19,8 @@ import * as M from './mcp.js';
 import { Agent } from './agent.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+/** An end this soon after a start, twice in a row with no turn finished, is a crash loop (agent_crashloop). */
+const CRASH_QUICK_MS = Number(process.env.ORCH_CRASH_QUICK_MS ?? 20_000);
 const TAIL_BYTES = Number(process.env.ORCH_TAIL_BYTES ?? 64 * 1024);
 
 /** Commands the floor sends that Claude Code takes as a control request, not as words. */
@@ -156,6 +158,7 @@ export class Desk {
       const { flag: permissionMode, expect } = await this.modeFor(id);
       this.expectMode = expect;
       const proc = new Agent({ cwd: this.cwd, env, resume: id, permissionMode, claude: W.CLAUDE, mcpConfig: this.host.seatConfig(this), shell: process.platform === 'win32' ? null : W.shellFor() });
+      proc.startedAt = Date.now();
       this.attach(proc);
       proc.start();
       this.proc = proc;
@@ -300,10 +303,14 @@ export class Desk {
     // working and idle, with no hook needed (src/floor.js, case 'state').
     proc.on('init', () => this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'working' }, true));
     proc.on('result', (m) => {
+      this.quickExits = 0;
       this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle' }, true);
       // A signed-out machine answers every turn with this (2.1.329's words).
       if (!m.ok && /not logged in/i.test(m.text)) this.host.noteTurn({ role: 'error', text: m.text });
     });
+    // What its Claude Code waits on (a background job, a long command), said
+    // as it changes; the registration says it again (Host, desks[].waiting).
+    proc.on('waiting', (w) => this.host.emit({ type: 'waiting', channel: this.channel, agent: this.agent, waiting: w }, true));
     proc.on('permission', (ask) => this.raise({ ...ask, kind: 'permission', rows: permissionRows(ask), summary: askSummary(ask) }));
     proc.on('garbled', (l) => warn(`${this.label}: skipped a line from Claude Code that is not JSON: ${l}`));
     // Withdrawn by Claude Code (an interrupt while it asked), or left over at
@@ -341,6 +348,20 @@ export class Desk {
         // (the board's `error` case, agent_exited).
         const onPurpose = !missing && (e.signal === 'SIGTERM' || e.code === 143);
         const why = e.stderr ? `: ${e.stderr.split('\n').slice(-3).join(' ')}` : e.error ? `: ${e.error}` : '';
+        // A Claude Code that ends within seconds of every start, with no turn
+        // finished between (QA's 0.17.1 owed item): "the next message starts
+        // it again" is then not true, so the second such end in a row stands
+        // as an error of its own (agent_crashloop: not a passing code, so the
+        // board keeps it on the desk and on Needs you). A turn that finishes
+        // ends the count.
+        const quick = !onPurpose && !missing && Date.now() - (proc.startedAt ?? 0) < CRASH_QUICK_MS;
+        this.quickExits = quick ? (this.quickExits ?? 0) + 1 : 0;
+        if (quick && this.quickExits >= 2) {
+          this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, code: 'agent_crashloop', message: `the desk's Claude Code ended within seconds of starting, ${this.quickExits} times in a row (${e.signal ?? `code ${e.code}`})${why}. Something on this computer stops it from starting.` }, true);
+          this.stopping = false;
+          this.report();
+          return;
+        }
         const message = missing
           ? `the desk's Claude Code could not be started on this machine${why}. Claude Code (\`${W.CLAUDE}\`) is not installed, or not where the host looks for it; reinstall it, or run the host's installer again so it finds it`
           : `the desk's Claude Code ended (${e.signal ?? `code ${e.code}`})${why}. The next message starts it again.`;
