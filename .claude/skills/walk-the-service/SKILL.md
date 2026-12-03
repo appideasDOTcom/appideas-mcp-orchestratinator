@@ -42,6 +42,14 @@ optional, is any text unexplained, is every message true.
 | Real inboxes | `../measure-a-real-window/real-inbox.mjs` (below) |
 | Scratch apps | `npm run scratch` in `orchestratinator-desktop` (its `scripts/start-scratch.mjs` header) |
 
+**The owner's browser sign-in is blocked by staging's reCAPTCHA in a
+headless browser** (2026-12-02, desktop-dev, the 0.17.3 item 8 walk: two
+apps, own8 and gst8, stopped at sign-in). The service's email sign-in is no
+way round it: the app never redeems an emailed sign-in code (refuseSignin,
+QA's PR #7 F2 ruling). Until that changes, an owner-and-guest page fact is
+proven by `test:service`'s rows and **check-guest.mjs** (two relay hops, both
+directions), and not taken to costmo as a threshold to lower.
+
 ## real-inbox.mjs: a real address, read over mail.tm's API
 
 ```sh

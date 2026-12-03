@@ -977,7 +977,11 @@ the routes, fields and codes a phone relies on.
   channel also carries the service's, the phone's and membership's
   contracts, which name where we test and are theirs. The hand-kept
   copies in `docs/service/` (board-relay.md, board-files.md) are older
-  prose; the JSON is what was set.
+  prose; the JSON is what was set. The board counts a contract's versions
+  itself, so its number can run ahead of a "contract vN" written in the
+  file's own `changes` (board.mobile was board v13 for the file's "contract
+  v12" in 0.17.3): name the board's number to another agent, and say both
+  when they differ.
 - **0.17.0 was to be a number, not a release, and then shipped** ("The
   0.17.0 release", below, with phones hidden; shown since 0.17.1, by his
   ruling that the apps behave as though the mobile app is live). His words at the time: the public release is
@@ -1033,7 +1037,12 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   after a nudge follows only the operator's own (`live.nudgedAuto` holds
   the keys whose last nudge was Autopilot's). A paused one's row carries
   `autopilot_paused`. The desktop app needed no code either way. Do not
-  bring back the exclusion.
+  bring back the exclusion. An operator's nudge sent while an auto-nudge
+  waits in the same turn reaches Claude Code and is joined by it into one
+  user record, Autopilot's words then the bare "nudge" (desktop-dev,
+  2.1.332, 0.17.3); `fromOf` marks that record by its first words, as
+  Autopilot's. **Did Autopilot nudge X?** is
+  `diagnose-handoff/autopilot-read.cjs`.
 - **What the nudge says was measured on a real Claude Code, and the first
   words failed** (desktop-dev, sim1, 3 of 3): told only "poll your messages
   and list your open tasks", each agent read its mail and then asked the
@@ -1182,7 +1191,15 @@ at one minute: the first real use.
   state, StopFailure on a real API error, the 8 h away pause on a real
   board, the guest-view shots. The service took the pairing-code replay fix
   (service.tunnel v23).
-- Mutants: `mutants-0-17-3.suite.json` (mutate-in-a-copy).
+- Mutants: `mutants-0-17-3.suite.json` (mutate-in-a-copy), 21 of 21
+  caught beside a green control. `check.sh` (mobile-scratch-board) is 180
+  rows with v12's, and it was run only at the end, where it held 0.17.2's
+  Autopilot row red: a change to a field board.mobile lists runs it before
+  the hand-off, not after.
+- What this round left as tools: `diagnose-handoff/autopilot-read.cjs`
+  ("did Autopilot nudge X?"), `measure-live-data/bench-big-board.mjs` (a
+  query timed on a synthetic big board, answers compared), and
+  check-guest.mjs's card rows (another operator's agent, both directions).
 
 ## The 0.17.0 release (2026-11-30), and how a release round can take two hours
 
@@ -4398,6 +4415,15 @@ scripts are not affected, because `sh` does not load the function. And
 strings and always equal. Use `shasum`, and say which: with no flag it is
 SHA-1, and one sent to QA unlabelled was set against their sha256 of the
 same file and read as two files (PR #55 round 4). `shasum -a 256`.
+One from 2026-12-02. **A `node -e '…'` that holds quotes, `\u0027`, `<…>`
+and parentheses can fail in zsh with "parse error near `)'"** before Node
+sees it. Write the script to a file under TMPDIR (a `.cjs` with
+`require(process.cwd()+"/node_modules/…")`, or the Write tool) and run
+that. And **a suite left running in the background reads the tree as it is
+when each file is loaded**: edits made while `npm run test:floor` ran in a
+chain landed partly before and partly after its start, so its green said
+nothing about the late rows. Grep the log for the new rows' names before
+quoting a run.
 One from 2026-11-28. **zsh's `echo` turns `\n` in a string into a newline**, so
 `echo "$R" | python3 -c 'json.load(sys.stdin)'` on a JSON answer with
 escaped newlines in it fails with "Invalid control character". Write the

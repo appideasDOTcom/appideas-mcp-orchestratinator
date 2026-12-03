@@ -318,6 +318,23 @@ docker image inspect appideas-mcp-orchestratinator-orchestratinator --format '{{
 docker compose up -d --build   # if src/ is newer
 ```
 
+## "Did Autopilot nudge it?" (0.17.2 on)
+
+`node .claude/skills/diagnose-handoff/autopilot-read.cjs <agent> [since]`
+reads the app board's database read-only: the agent's `desk_autopilot` row
+(`sent`, `last_ms`, `paused_*`), every user turn (an auto-nudge begins
+"nudge — auto-nudge:"), and its working turns' span. Then
+`curl -s <board>/api/floor` for the live `working`, `nudge` and `autopilot`.
+Read it against the rule before answering: one auto-nudge per working spell,
+at most once per interval when idle, the next one when the turn ends
+(`autopilotDue` in src/floor.js). On 2026-12-02 costmo asked whether
+"nudge once, even if working" had been built: mobile-dev had had one at
+22:39:35, two minutes into a turn that ran 16 more, which is the rule ("If
+the agent has been blocked that long, then the system is working as
+designed"). An operator's nudge sent while an auto-nudge waits in the same
+turn is joined with it by Claude Code into one user record (Autopilot's
+words, then the bare "nudge"), measured by desktop-dev on 2.1.332.
+
 ## Two symptoms with known signatures
 
 Both measured on the live board 2026-09-01. Check these before inventing a
