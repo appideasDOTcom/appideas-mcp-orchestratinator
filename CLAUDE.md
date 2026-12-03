@@ -1215,8 +1215,34 @@ him; design is site-designer's.
 
 Contracts: board.mobile board v17 (file "contract v15"), board.autopilot
 board v5. Rows: test:autopilot, test:service ("0.17.5" block), test:floor
-(`deskAsking`), check-guest.mjs (46: the page for 1, 4 and 5), and
-`mutants-0-17-5.suite.json`.
+(`deskAsking`), check-guest.mjs (50: the page for 1, 4 and 5, and a
+guest's card growing and shrinking with no reload), mobile-scratch-board's
+check.sh (183), and `mutants-0-17-5.suite.json` (13 of 13 caught beside
+green controls).
+
+How it ran, and what to reuse:
+- **Lanes, each closing with (a) complete, (b) measured on a user path,
+  (c) open**, posted to coordinator: core 6826, service 6828/6843, desktop
+  6844, phone 6838/6857. The run slot was handed down the queue by
+  announcement; a short run was let ahead of a long one.
+- **The desktop app's walk ran on core as a patch** (post-a-patch, patch A
+  on fdbc537, sha256 per file) before costmo committed; his commit 8577d48
+  was then read file by file against the patch's hashes, and the app pinned
+  to it. The 0.17.5 bump came after, in the tree; desktop-dev's
+  decision-0018 readings wait for the commit that carries it.
+- **A phone that reads another operator's prompts** has a board for it:
+  `board.sh guest` in **mobile-scratch-board** (Gail's PC: one permission
+  it cannot answer, one question it can; `guest answer` for
+  `desk.answered`). mobile-dev's live tier runs against it.
+- **Copy in the desktop app goes through `execCommand`**: Electron refuses
+  the async clipboard by default (NotAllowedError, desktop-dev). The
+  fallback in `copyText` is the path there, not a leftover.
+- **Owed**: the phone on a device for the lost race, `you`, dark and
+  Android (mobile-dev); a fixture for `answer_by.you: true` (a guest named
+  as the owner); `mutants-autopilot.suite.json` repaired to apply (24 of
+  24: five entries rewritten to the code as it is, three that broke
+  0.17.2 rules 0.17.3 reversed removed) and not rerun since; the QA round,
+  which costmo opens himself.
 
 ## The header round (2026-12-02, after 0.17.3)
 
