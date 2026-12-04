@@ -309,6 +309,18 @@ const PICK_STATES = new Set(['open', 'chosen', 'cancelled', 'failed']);
 const DRIVE_PATH = /^[A-Za-z]:[\\/]/;
 export const isAbsPath = (p) => typeof p === 'string' && (p.startsWith('/') || DRIVE_PATH.test(p));
 const pathKey = (p) => (DRIVE_PATH.test(p) ? p.replace(/\\/g, '/').toLowerCase() : p);
+/**
+ * One folder's key, for "the same folder" (sessions told of each other, a
+ * desk's folder id): pathKey with any trailing separator taken off. Case is
+ * folded for a drive path only (QA's L3 on #79): it was `.toLowerCase()` on
+ * every path, so on a case-sensitive host `/x/App` and `/x/app`, two
+ * folders, were told they shared one. A host does not say its platform or
+ * whether a volume folds case (APFS and NTFS can be made case-sensitive),
+ * so the board cannot fold a POSIX path safely; and it need not, since a
+ * host names one folder one way: a seat's cwd is its folder desk's, and
+ * every desk's is the host's own record of the folder it took.
+ */
+export const folderKey = (cwd) => pathKey(String(cwd ?? '').replace(/[\\/]+$/, ''));
 /** A folder's last name, by its own machine's separators. */
 export const baseName = (p) => String(p ?? '').split(DRIVE_PATH.test(p) ? /[\\/]/ : '/').filter(Boolean).pop() ?? null;
 export const underRoots = (p, roots) => {
@@ -954,7 +966,7 @@ export const boardStarting = { now: () => false };
  */
 export function folderId(hostId, cwd) {
   if (!hostId || !cwd) return null;
-  return createHash('sha256').update(`${hostId}\u0000${String(cwd).replace(/[\\/]+$/, '').toLowerCase()}`).digest('hex').slice(0, 12);
+  return createHash('sha256').update(`${hostId}\u0000${folderKey(cwd)}`).digest('hex').slice(0, 12);
 }
 
 export function cleanWaiting(w) {
@@ -965,6 +977,21 @@ export function cleanWaiting(w) {
   const label = typeof w.label === 'string' && w.label.trim() ? w.label.trim().replace(/\s+/g, ' ').slice(0, 120) : null;
   const t = Date.parse(w.since);
   return { kind, count, label, since: Number.isFinite(t) ? new Date(t).toISOString() : new Date().toISOString() };
+}
+
+/**
+ * Whether a desk's wait is said (`desk.waiting`), given whether a turn of
+ * its own is running. Working outranks waiting, of either kind (costmo,
+ * 2026-12-04: "when an agent is both working AND waiting, it's the waiting
+ * state the user sees … 'Working' is what an operator would want to see";
+ * then, by dialog, "Both": a long command inside the turn as well as a
+ * background job; QA's L1 on #79). So "Waiting" and the hourglass mean the
+ * turn has ended and a job the agent started still runs. Said once here,
+ * so the page, a phone and the meeting rows all follow it with nothing of
+ * their own to change (a phone cannot be told to upgrade).
+ */
+export function waitingShown(w, working) {
+  return w && !working ? w : null;
 }
 
 /**
@@ -1757,13 +1784,19 @@ export function sessionNoticeText(kind, me = {}, others = []) {
  *   (`alone`). One never told of any is told nothing.
  * - A desk that is not running forgets what it was told (`forget`): it is
  *   told again when it starts, since what runs beside it may have changed.
+ * - A desk standing on `agent_crashloop` (`crashloop`) is not running here,
+ *   whatever its process is doing this second (QA's L4 on #79). It starts
+ *   and ends every few seconds, so counted it told its siblings of it and
+ *   then that they were alone at each start, and a notice queued for it
+ *   started it again. It counts once a turn of its own clears the error.
  */
 export function sessionNoticePlan(desks, told) {
   const named = (sid) => (typeof sid === 'string' && sid && !sid.startsWith('host:') ? sid : null);
-  const folderOf = (d) => `${d.host_id}\u0000${String(d.cwd ?? '').replace(/[\\/]+$/, '').toLowerCase()}`;
+  const folderOf = (d) => `${d.host_id}\u0000${folderKey(d.cwd)}`;
   const groups = new Map();
+  const running = (d) => d.running && !d.crashloop;
   for (const d of desks) {
-    if (!d.running || !d.cwd || !d.host_id) continue;
+    if (!running(d) || !d.cwd || !d.host_id) continue;
     const g = folderOf(d);
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g).push(d);
@@ -1773,7 +1806,7 @@ export function sessionNoticePlan(desks, told) {
   for (const d of desks) {
     const k = deskKey(d.channel, d.agent);
     const was = toldBy.get(k);
-    if (!d.running) {
+    if (!running(d)) {
       if (was) out.push({ kind: 'forget', channel: d.channel, agent: d.agent });
       continue;
     }
@@ -2993,6 +3026,21 @@ export function createLive() {
    *  memory: after a restart the host's `replay` mark is what keeps an old
    *  error from standing. */
   const workedAt = new Map();      // deskKey -> ms
+  /** workedAt only rises, so a time later than the host's own now counts as
+   *  now (QA's owed item on #79): one future-dated record (a host clock set
+   *  wrong for a moment) otherwise held every later error as "older than the
+   *  desk's last work" until the board restarted. The host's now, not the
+   *  board's (QA's F1 on #80): workedAt and an error's `at` are both on the
+   *  host's clock, so a host running two minutes ahead had its work clamped
+   *  two minutes back, and an old error re-sent after new work stood again.
+   *  The host says its clock at each registration (`hostSkew`); one from
+   *  before says nothing and is bounded by the board's now, as before. */
+  const hostSkew = new Map();      // hostId -> ms the host's clock is ahead of the board's
+  const hostNow = (hostId) => Date.now() + (hostSkew.get(hostId) ?? 0);
+  const noteWorked = (key, at, now = Date.now()) => {
+    const t = Math.min(at, now);
+    if (t > (workedAt.get(key) ?? -Infinity)) workedAt.set(key, t);
+  };
   const apiErrorAt = new Map();    // deskKey -> ms
   /** What the host last said of the desk's turn, 'working' or 'idle': an
    *  error cleared by a late reply puts the desk back to it (QA, 0.17.6). */
@@ -3001,6 +3049,9 @@ export function createLive() {
     takes,
     waiting,
     workedAt,
+    noteWorked,
+    hostSkew,
+    hostNow,
     apiErrorAt,
     hostSaid,
     reconnect,
@@ -3534,7 +3585,7 @@ function applyHostEvent(store, live, hostId, ev) {
       // the next turn started).
       const turnAt = Date.parse(str(ev.at) ?? '');
       if (!via && ev.replay !== true && Number.isFinite(turnAt) && role !== 'error' && role !== 'context') {
-        if (turnAt > (live.workedAt.get(key) ?? -Infinity)) live.workedAt.set(key, turnAt);
+        live.noteWorked(key, turnAt, live.hostNow(hostId));
         const standing = live.apiErrorAt.get(key);
         if (role === 'assistant' && standing != null && turnAt > standing) {
           live.apiErrorAt.delete(key);
@@ -3842,8 +3893,30 @@ function applyHostEvent(store, live, hostId, ev) {
         // When it last worked, on the host's clock (QA, 0.17.6 M2). A host
         // from before 0.17.6 sends no `at`: its replies keep the time.
         const at = Date.parse(str(ev.at) ?? '');
-        if (Number.isFinite(at) && at > (live.workedAt.get(key) ?? -Infinity)) live.workedAt.set(key, at);
+        if (Number.isFinite(at)) live.noteWorked(key, at, live.hostNow(hostId));
       }
+      state(s);
+      break;
+    }
+
+    // Whether the desk's turn is running, said again at every registration
+    // (0.17.7, QA's item on #79). Only the state: nothing a turn's start
+    // does (an error ended, when it last worked) happens again, so a
+    // standing error stays. A prompt outranks it: while one stands,
+    // `awaiting` is the ask's and is left alone. One left over after its ask
+    // ended (an answer ends the ask and sets nothing; the registration's
+    // reset used to clear it) is not a prompt, and is put right here.
+    case 'turn_state': {
+      const s = str(ev.state);
+      if (s !== 'working' && s !== 'idle') break;
+      if (desk.state === s || live.pending.get(key)) break;
+      // Never over offline: a desk the host stopped naming went offline at
+      // its registration, and a turn said in the same events before the
+      // host let the desk go arrives after it (test:host, "a binding that
+      // has been removed takes its desk offline"). Its next registration
+      // brings it back, if it comes back.
+      if (desk.state === 'offline') break;
+      live.hostSaid.set(key, s);
       state(s);
       break;
     }
@@ -4467,8 +4540,9 @@ export function buildFloor(store, live = null, sessions = null) {
           // face are the agent's own already (createTwin copies the profile).
           twin: twins.has(k) ? { of: twins.get(k).base, n: twins.get(k).n, meeting: !!twins.get(k).for_meeting } : null,
           // What its Claude Code is waiting on (cleanWaiting), only while
-          // its host is live and runs it: a host gone says nothing true.
-          waiting: (h?.live && (h.window_open || h.window_id) && live?.waiting?.get(k)) || null,
+          // its host is live and runs it: a host gone says nothing true. Not
+          // while a turn runs: working outranks it (waitingShown).
+          waiting: waitingShown((h?.live && (h.window_open || h.window_id) && live?.waiting?.get(k)) || null, isWorking(h, t) || !!s?.compacting_since),
           hosted: h
             ? {
                 host: h.host_name,
@@ -4926,6 +5000,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       { signins: req.body?.signin === true, signedOut: req.body?.signed_out === true });
     store.setHostOperator?.(hostId, hostGuest?.op ?? null, hostGuest?.name ?? null);
     store.setHostFiles?.(hostId, req.body?.files === true);
+    // Its clock (0.17.7, QA's F1): how far ahead of the board's it runs, so a
+    // desk's last work and an error read off its transcript, both on its
+    // clock, are bounded by its own now (noteWorked). Read on arrival, a
+    // registration is sent the moment it is made, unlike an event that may
+    // wait in a queue.
+    const clock = Date.parse(str(req.body?.clock) ?? '');
+    if (Number.isFinite(clock)) live.hostSkew.set(hostId, clock - Date.now()); else live.hostSkew.delete(hostId);
     // Its build, its clone and the board container it found beside it: which
     // host can update this board, and whether it would be refused (issue #40).
     live.updates?.noteHost(hostId, req.body);
@@ -4969,6 +5050,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         // 'seat': an extra desk in a folder that is another desk's — one
         // agent with several sessions (host/seats.js).
         scope: ['local', 'project', 'seat'].includes(str(d?.scope)) ? str(d.scope) : null,
+        // A host that says each desk's turn again (`turn_state`) keeps the
+        // desk's state; one from before resets it to idle, as always (0.17.7).
+        keepState: req.body?.turns === true,
       });
       store.ensurePersona(channel, agent);
       // What its Claude Code is waiting on, said again at every registration
@@ -5232,8 +5316,21 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   // in the last ten minutes, never below 0: transit only makes it smaller,
   // so it is the guest's lead at most. A slow clock lifts a cut late, the
   // safe side.
+  //
+  // A slow clock (QA's owed item on #79): kept at 0 it read a guest whose
+  // clock ran four minutes slow as signing four minutes before it did, so it
+  // was missing from the people for four minutes after it came back. The
+  // largest (iat − received) is now kept below 0 too, and a lag is credited
+  // beyond SKEW_SLACK_MS only: (iat − received) is the clock's offset less
+  // the request's transit, so a lead used for a lag is never more than the
+  // lag while the fastest transit seen is under the slack, and a request
+  // signed before the cut still never lifts it (K1's millisecond included:
+  // a lag within the slack is no lag). The cost: a slow guest is back the
+  // slack after the cut at the soonest.
   const guestSkew = new Map();
   const SKEW_KEEP_MS = 10 * 60_000;
+  const SKEW_SLACK_MS = 3_000;
+  const leadOf = (v) => (v >= 0 ? v : Math.min(0, v + SKEW_SLACK_MS));
   router.guestSeen = (req, res, next) => {
     const r = req.relay;
     if (r?.role === 'guest' && r.op) {
@@ -5247,12 +5344,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // first one, its host registering, is how the board hears it. A grant
       // (/api/relay/access with buildings) ends the cut as well.
       const now = Date.now();
-      const ahead = Math.max(0, Number(r.iat) - now);
+      const ahead = Number(r.iat) - now;
       const sk = guestSkew.get(r.op);
       if (!sk || now - sk.at > SKEW_KEEP_MS || ahead >= sk.v) guestSkew.set(r.op, { v: ahead, at: now });
       // Signed after the cut, on this board's clock: strictly after (a
       // request signed in the same millisecond is not known to follow it).
-      const signed = Number(r.iat) - (guestSkew.get(r.op)?.v ?? 0);
+      const signed = Number(r.iat) - leadOf(guestSkew.get(r.op)?.v ?? 0);
       const cut = guestsCut.get(r.op);
       if (cut != null && signed > cut) guestsCut.delete(r.op);
       if (!guestsCut.has(r.op)) noteGuestSeen(guestsSeen, r.op, r.name, Date.now());
@@ -5628,6 +5725,22 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       channel: d.channel, agent: d.agent, host_id: d.host_id, cwd: d.cwd, host: d.host_name ?? null,
       running: !!d.window_id && !d.outside_pid, session: d.sdk_session_id ?? null,
     }));
+    // A crash-looping desk is nobody's running sibling (sessionNoticePlan).
+    // Its newest session's error says so, read only when two desks share a
+    // folder: every other look has nobody to tell.
+    const shared = new Map();
+    for (const d of desks) if (d.cwd && d.host_id) { const g = `${d.host_id}\u0000${folderKey(d.cwd)}`; shared.set(g, (shared.get(g) ?? 0) + 1); }
+    if ([...shared.values()].some((n) => n > 1)) {
+      const looping = new Set();
+      const seen = new Set();
+      for (const r of store.floorSessions()) {
+        const k = deskKey(r.channel, r.agent);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        if (r.awaiting_kind === 'error' && r.awaiting_code === 'agent_crashloop') looping.add(k);
+      }
+      for (const d of desks) d.crashloop = looping.has(deskKey(d.channel, d.agent));
+    }
     const inRoom = new Set();
     for (const r of store.allMeetings()) if (r.live) for (const p of r.participants) if (!p.absent) inRoom.add(deskKey(r.channel, p.agent));
     for (const n of sessionNoticePlan(desks, store.listSessionTold())) {

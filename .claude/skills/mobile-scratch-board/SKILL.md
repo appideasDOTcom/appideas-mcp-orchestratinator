@@ -263,6 +263,28 @@ seeded this way, 2026-12-01):
 
   The desk needs a session row (it has spoken once). The row's `text` is
   the words without the short code; `code` is `api_error`.
+- **A stopped agent** (an error that stands, not Claude Code's own): a
+  host `error` event with a code that is not passing, posted with the
+  board's key as the host (`scratch-mac`): `{"host_id":"scratch-mac",
+  "events":[{"type":"error","channel":"web-team","agent":"frontend",
+  "code":"agent_missing","message":"…"}]}` to `/api/host/events`. **A
+  turn that starts clears an error** (`clearDeskError`): a meeting made
+  with that desk afterwards sends it a notice, which starts a turn, and
+  the row is gone. Seed errors last.
+- **An ended meeting, for Earlier and Resume**: `POST /api/floor/meeting`
+  `{channel, agents, hold: true}` through the hop, then
+  `/api/floor/meeting/end` `{id, final: true}`.
+- **A desk waiting on a job** (the hourglass): a host `waiting` event,
+  `{"type":"waiting","channel":…,"agent":…,"waiting":{"kind":"background",
+  "count":1,"label":"Start the dev server","since":<ISO>}}`, on an idle desk
+  whose process runs. The real host says its own state again at its
+  heartbeat and clears it within a minute; for a lasting picture use
+  check-waiting's shots.
+- **`board.sh mail <team> <agent>` takes two words.** In zsh a list held in
+  a variable is not split: `for a in "docs-team ops"; do sh board.sh mail $a`
+  sent mail to a floor called "docs-team ops" and made junk floors. Write
+  `${=a}` in zsh, or `${a}` unquoted in a bash script. `board.sh reset`
+  cleans a board it has dirtied.
 - **Read the list**: `curl -s http://127.0.0.1:8962/api/floor | python3 -c
   "import json,sys;[print(n['type'],n['channel'],n['agent'],n['key'],n['text'][:60]) for n in json.load(sys.stdin)['needs']]"`.
 - **Mark as read / nudge by rows**: `POST /api/floor/needs/read` and

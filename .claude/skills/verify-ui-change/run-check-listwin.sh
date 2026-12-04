@@ -1,0 +1,27 @@
+#!/bin/bash
+# check-listwin.mjs (Needs you and Meetings in windows of their own, 0.17.7)
+# on a mobile scratch board of its own: this tree's server and host, the
+# suites' stand-in Claude Code, mail for three agents. About a minute.
+#
+#   PORT=8991 CDP=9341 run-check-listwin.sh <dir>
+set -u
+. "$(cd "$(dirname "$0")/../../.." && pwd)/scripts/node-floor.sh" || exit 2
+C="$(cd "$1" && pwd)"; PORT="${PORT:-8991}"; CDP="${CDP:-9341}"
+S="$(mktemp -d "${TMPDIR:-/tmp}/check-listwin.XXXXXX")"; mkdir -p "$S/shots"
+taken() { curl -s -m 1 -o /dev/null "localhost:$1/$2"; [ $? -ne 7 ]; }
+for p in "$PORT" "$((PORT + 1))"; do if taken "$p" health; then echo "refusing: PORT $p is taken"; exit 2; fi; done
+if taken "$CDP" json/version; then echo "refusing: CDP $CDP is taken (another session's Chrome?)"; exit 2; fi
+cd "$C" || exit 2
+echo "### $C · floor.js $(shasum -a 256 src/ui/floor.js | cut -c1-8) · $(date -u +%FT%TZ)"
+for v in $(env | grep -o -E '^ORCH_[A-Z_]+'); do unset "$v"; done
+export MOBILE_SCRATCH_DIR="$S/board"
+B=".claude/skills/mobile-scratch-board/board.sh"
+sh "$B" up --port "$PORT" > "$S/up.log" 2>&1 || { echo "the scratch board did not come up:"; tail -5 "$S/up.log"; exit 3; }
+for a in "docs-team ops" "docs-team ops" "web-team frontend" "web-team designer" "web-team designer"; do sh "$B" mail ${a} >/dev/null 2>&1; done
+ORCH_CDP_PORT=$CDP node --experimental-websocket .claude/skills/verify-ui-change/check-listwin.mjs \
+  "http://127.0.0.1:$((PORT + 1))" "$S/shots" 2> "$S/check.err" | tee "$S/out.txt"; rc=${PIPESTATUS[0]}
+sh "$B" down >/dev/null 2>&1
+pkill -f "remote-debugging-port=$CDP( |\$)" 2>/dev/null
+grep -qE '^(PASS|FAIL) · ' "$S/out.txt" || { echo "-- THE CHECK DID NOT FINISH; its stderr:"; tail -5 "$S/check.err"; rc=3; }
+echo "-- exit $rc · fixture logs and shots in $S"
+exit $rc

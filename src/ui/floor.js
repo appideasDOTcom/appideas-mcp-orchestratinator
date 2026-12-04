@@ -241,7 +241,10 @@
    *  participant row), in the text's own colour. */
   const HOURGLASS_MARK = `<svg class="m-hg" viewBox="0 0 10 14" width="8" height="11" aria-hidden="true"><rect x="0" y="0" width="10" height="1.6" rx="0.5"/><rect x="0" y="12.4" width="10" height="1.6" rx="0.5"/><path d="${HOURGLASS_GLASS}" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/><path d="M2.6 12.4C2.8 11 4.2 10.2 5 10.2C5.8 10.2 7.2 11 7.4 12.4Z"/></svg>`;
   const SCREEN_X = 103;
-  const SCREEN_Y = 39;
+  // The glass centred in the monitor (36 + 28): 40 to 60. At 39 the hourglass,
+  // centred on the glass, sat a unit high on the monitor (costmo, 2026-12-04,
+  // "a little too close to the top"; site-designer's fix, the tablet's too).
+  const SCREEN_Y = 40;
   const SCREEN_W = 36;
   const SCREEN_H = 20;
   const SCREEN_LINES = 4;
@@ -1743,11 +1746,16 @@
    * What a desk is waiting on, as the room draws it (0.17.6, design v2.39):
    * the board's \`waiting\` (a background job, or a foreground command running
    * a while), or null. Asking outranks it, and an away desk waits on nothing
-   * anyone can see: precedence asking/error > waiting > working > idle.
+   * anyone can see: precedence asking/error > working > waiting > idle (v2.42).
    */
   function deskWaiting(d) {
     if (!d?.waiting || !d.live) return null;
     if (deskState(d) === 'needs-you') return null;
+    // Working outranks waiting (0.17.7; costmo: "'Working' is what an
+    // operator would want to see if both are happening"; design v2.42). The
+    // board already says no wait while a turn runs (waitingShown); a page
+    // that drew a payload and a stream event out of step still draws work.
+    if (deskState(d) === 'working') return null;
     return d.waiting;
   }
 
@@ -6858,6 +6866,10 @@
   function attentionDesks({ here, all, scope }) {
     const pick = (chs, keep) => chs.flatMap((c) => (c.desks ?? []).filter((d) => keep(c.channel, d)).map((d) => ({ channel: c.channel, d })));
     if (scope?.kind === 'popout') return pick(all ?? [], (ch, d) => ch === scope.channel && d.agent === scope.agent);
+    if (scope?.kind === 'meetings') {
+      const set = new Set((scope.meetings ?? []).flatMap((m) => (m.agents ?? []).map((a) => `${m.channel}|${a}`)));
+      return pick(all ?? [], (ch, d) => set.has(`${ch}|${d.agent}`));
+    }
     if (scope?.kind === 'meeting') {
       const set = new Set(scope.agents ?? []);
       return pick(all ?? [], (ch, d) => ch === scope.channel && set.has(d.agent));
@@ -7126,6 +7138,7 @@
       }
       return;
     }
+    if (msg.t === 'list-raise') { if (ui.listwin?.kind === msg.kind) listRaiseSelf(msg); return; }
     const k = outKey(msg.channel, msg.agent);
     if (msg.t === 'here') {
       const was = isOut(msg.channel, msg.agent);
@@ -7310,7 +7323,13 @@
   }
 
   /** A popout handing the floor that opened it its window, so the floor can bring it to the front — again after the floor reloads. */
-  window.floorAdopt = (channel, agent, w) => { if (!ui.popout && w) ui.popWins.set(outKey(channel, agent), w); };
+  window.floorAdopt = (channel, agent, w) => {
+    if (ui.popout || !w) return;
+    ui.popWins.set(outKey(channel, agent), w);
+    // A list window (0.17.7) passes it on to the floor that opened it: a
+    // room resumed from Meetings then is that floor's to raise and to End.
+    if (ui.listwin) handHandle(channel, agent, w);
+  };
 
   /* The popout's half of the lock: taken for its desk, and `here` said
      only once it is held, so a floor that then asks for it waits for this
@@ -8881,14 +8900,825 @@
     return open;
   };
 
-  /** Resume, from the Recent list: a new window for the room, which reopens each desk on its conversation. */
-  window.floorResumeMeeting = (id) => {
-    const open = window.floorOpenMeetings().get(String(id));
-    if (open) { const [channel, agent] = open.split('|'); focusPopout(channel, agent); return true; }
-    let w = null;
-    try { w = window.open(`${location.pathname}${meetingQuery({ id, resume: true })}`, meetingName(id), popoutFeatures(meetingPlace(window.screen))); } catch { w = null; }
-    return !!w;
+  /* ---------- detached lists: what the page decides ---------- */
+  // 0.17.7 (costmo, 2026-12-04): the phone's Needs you and Meetings, as
+  // windows of their own on the desktop. "Needs you" is the left-hand
+  // button of the floor's head (it replaced "The floor"), "Meetings" the
+  // right-hand one beside Take a desk and History. Each opens one window
+  // per browser (a second press brings it to the pointer), and each draws
+  // what the board already says on /api/floor: `needs[]` and `meetings[]`,
+  // the lists a phone reads, so a phone and a desktop never disagree about
+  // what waits. Pure, and lifted into test/floor.mjs between this comment
+  // and "detached lists: the drawing".
+
+  /** Which list a page is the window of: `?needs=1` or `?meetings=1`, else null. */
+  function listWinOf(search) {
+    const q = new URLSearchParams(search ?? '');
+    if (q.get('needs') === '1') return 'needs';
+    if (q.get('meetings') === '1') return 'meetings';
+    return null;
+  }
+  /* Where each opens: centred on the press, this size. Needs you is wide
+     enough for two columns, as the iPad first shows it (costmo: "I prefer
+     the iPad layout as a default -- multicolumn"); Meetings is the tablet's
+     side panel. */
+  const LIST_WIN_SIZE = { needs: { width: 1100, height: 720 }, meetings: { width: 440, height: 640 } };
+  const listWinName = (kind) => `orch-list:${kind}`;
+  const listLockName = (kind) => `orch.list:${kind}`;
+  const LIST_TITLE = { needs: 'Needs you', meetings: 'Meetings' };
+
+  /* What kind of thing a Needs you row is. The board types it (permission,
+     question, error, nudge); an error that is Claude Code's own (`api_error`:
+     a usage limit, an overload) is "Paused", as the phone has it, because
+     it passes by itself. */
+  const NEED_KINDS = ['question', 'permission', 'paused', 'error', 'nudge'];
+  function needKind(n) {
+    if (n?.type === 'nudge' || n?.type === 'question' || n?.type === 'permission') return n.type;
+    return n?.code === 'api_error' ? 'paused' : 'error';
+  }
+  const NEED_KIND_HEAD = { question: 'Questions', permission: 'Permissions', paused: 'Paused', error: 'Stopped', nudge: 'Messages waiting' };
+
+  /**
+   * The Needs you button (costmo, 2026-12-04): grey when nothing needs the
+   * operator, amber when a decision or a permission waits ("orange/amber
+   * when there's a pending decision or permission"), blue for the rest:
+   * nudges, and paused and stopped agents (site-designer's spec v1, (b));
+   * amber over blue. A nudge row the operator just rang (`due` false) is not
+   * counted, as the phone's tab does not count it. Another operator's
+   * permission is never on `needs[]` for this viewer, so it is not counted.
+   */
+  function needsTone(needs) {
+    const due = (needs ?? []).filter((n) => n.type !== 'nudge' || n.due);
+    const asks = due.filter((n) => n.type === 'question' || n.type === 'permission').length;
+    return { tone: asks ? 'amber' : due.length ? 'blue' : 'grey', count: due.length, asks, nudges: due.length - asks };
+  }
+
+  /** The Meetings button: blue with a count while any meeting is open on the board, grey when none is. */
+  function meetingsTone(meetings) {
+    const n = (meetings ?? []).length;
+    return { tone: n ? 'blue' : 'grey', count: n };
+  }
+
+  /* How the list is grouped: the operator's choice, kept in this browser.
+     Teams by default (costmo, 2026-12-04; the phone's first is None). */
+  const NEEDS_GROUPINGS = [
+    { id: 'none', label: 'None', detail: 'Every item, oldest first' },
+    { id: 'teams', label: 'Teams', detail: 'By team, then by meeting' },
+    { id: 'types', label: 'Types', detail: 'Questions, permissions, paused, stopped, messages' },
+  ];
+  const NEEDS_GROUPING_KEY = 'orch.needsGrouping';
+  const readNeedsGrouping = (v) => (NEEDS_GROUPINGS.some((g) => g.id === v) ? v : 'teams');
+
+  const sinceMs = (s) => { const v = Date.parse(s ?? ''); return Number.isFinite(v) ? v : Infinity; };
+
+  /**
+   * The list's sections under a grouping, the phone's rule (its needs.ts,
+   * design v2.26, N3), over the board's `needs[]`, which is oldest first:
+   *   none   every item a row, oldest first, no heading
+   *   teams  a section per team (floor), the team with the oldest item
+   *          first: its agents at their desks, then each of its meetings
+   *          under a heading of its own; in each block two or more nudges
+   *          are ONE row ("all nudges from a meeting room should collapse
+   *          into one line item")
+   *   types  a section per kind, in NEED_KINDS order
+   */
+  function needSections(needs, grouping) {
+    const items = (needs ?? []).map((n) => ({ ...n, kind: needKind(n) }));
+    if (!items.length) return [];
+    const single = (list) => list.map((n) => ({ row: 'item', key: n.key, item: n }));
+    const collapsed = (key, block) => {
+      const nudges = block.filter((n) => n.kind === 'nudge');
+      const rows = single(block.filter((n) => n.kind !== 'nudge'));
+      if (nudges.length > 1) rows.push({ row: 'nudges', key: `${key}/nudges`, items: nudges, since: nudges[0].since ?? null });
+      else rows.push(...single(nudges));
+      const at = (r) => sinceMs(r.row === 'item' ? r.item.since : r.since);
+      return rows.map((r, i) => [r, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map(([r]) => r);
+    };
+    if (grouping === 'none') return [{ key: 'all', heading: null, rows: single(items), items }];
+    if (grouping === 'types') {
+      return NEED_KINDS.flatMap((kind) => {
+        const g = items.filter((n) => n.kind === kind);
+        return g.length ? [{ key: `type/${kind}`, heading: { by: 'type', kind }, rows: single(g), items: g }] : [];
+      });
+    }
+    return [...new Set(items.map((n) => n.channel))].flatMap((channel) => {
+      const team = items.filter((n) => n.channel === channel);
+      const atDesks = team.filter((n) => n.meeting == null);
+      const ids = [...new Set(team.flatMap((n) => (n.meeting == null ? [] : [n.meeting])))];
+      const key = `team/${channel}`;
+      return [
+        { key, heading: { by: 'team', channel, count: team.length }, channel, rows: collapsed(key, atDesks), items: atDesks },
+        ...ids.map((id) => {
+          const block = team.filter((n) => n.meeting === id);
+          return { key: `${key}/${id}`, heading: { by: 'meeting', id, channel }, channel, rows: collapsed(`${key}/${id}`, block), items: block };
+        }),
+      ];
+    });
+  }
+
+  /** The sections that stay together in a column: a team with its meetings is one block. */
+  function needBlocks(sections) {
+    const blocks = [];
+    for (const s of sections) {
+      if (blocks.length && s.heading?.by === 'meeting') blocks[blocks.length - 1].push(s);
+      else blocks.push([s]);
+    }
+    return blocks;
+  }
+
+  /* Columns (costmo: the iPad's multicolumn, and "if the user makes the
+     screen narrow or very wide, we need to be able to adjust reasonably and
+     rationally"; site-designer's spec v1, §3). By the window's width only:
+     as many as fit at NEEDS_COL_MIN, NEEDS_COL_GAP apart (one below 724 px
+     with the 16 px insets, two from 724, three from 1076, four from 1428),
+     never more than there are sections (or rows, ungrouped) to put in them,
+     and never wider than NEEDS_COL_MAX each: a very wide window with little
+     in it stays readable, left-aligned under the title, not stretched. */
+  const NEEDS_COL_MIN = 340;
+  const NEEDS_COL_MAX = 480;
+  const NEEDS_COL_GAP = 12;
+  function listColumns(width, count) {
+    const fit = Math.floor((Math.max(0, width) + NEEDS_COL_GAP) / (NEEDS_COL_MIN + NEEDS_COL_GAP));
+    const cols = Math.max(1, Math.min(fit, Math.max(1, count)));
+    return { cols, max: cols * NEEDS_COL_MAX + (cols - 1) * NEEDS_COL_GAP };
+  }
+
+  /** Each block into the column that is shortest so far, in order: grouped lists, as the phone's Teams. */
+  function intoShortest(blocks, count, weight) {
+    const cols = Array.from({ length: Math.max(1, count) }, () => []);
+    const h = cols.map(() => 0);
+    for (const b of blocks) {
+      const i = h.indexOf(Math.min(...h));
+      cols[i].push(b);
+      h[i] += weight(b);
+    }
+    return cols;
+  }
+
+  /** "Ingest, Warehouse and Bo": a meeting's people as its title. */
+  function peopleTitle(names) {
+    const n = (names ?? []).filter(Boolean);
+    if (n.length <= 1) return n[0] ?? '';
+    return `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
+  }
+
+  /** What waits on a nudge row's agent, in words: "2 messages and a task". */
+  function needWaitingWords(unread, tasks) {
+    const messages = unread === 1 ? '1 message' : unread > 1 ? `${unread} messages` : null;
+    const work = tasks === 1 ? 'a task' : tasks > 1 ? `${tasks} tasks` : null;
+    if (messages && work) return `${messages} and ${work}`;
+    if (messages) return messages;
+    if (tasks === 1) return 'A task';
+    return work ?? 'Needs a nudge';
+  }
+
+  /** How long ago, in the phone's words: "now", "43 min", "5 h", "2 d". */
+  function listAge(iso, nowMs = Date.now()) {
+    const t = Date.parse(iso ?? '');
+    if (!Number.isFinite(t)) return '';
+    const m = Math.floor(Math.max(0, nowMs - t) / 60000);
+    if (m < 1) return 'now';
+    if (m < 60) return `${m} min`;
+    const h = Math.floor(m / 60);
+    return h < 48 ? `${h} h` : `${Math.floor(h / 24)} d`;
+  }
+
+  /** A row's detail as plain words: a message's markdown is not drawn on a list row. */
+  function plainWords(t) {
+    return String(t ?? '')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/[*_`~]+/g, '')
+      .replace(/^\s*(#+|>|[-+] )\s*/gm, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  /** A row's second line: what kind of thing waits, in the phone's words. */
+  function needTypeWords(n) {
+    const kind = needKind(n);
+    if (kind === 'question') return 'Question';
+    if (kind === 'permission') return `Permission${n.tool ? `: ${n.tool}` : ''}${n.more ? ` · ${n.more} more` : ''}`;
+    if (kind === 'paused') return 'Paused';
+    if (kind === 'error') return n.code === 'signed_out' ? 'Signed out' : 'Stopped';
+    return n.due === false ? 'Nudged' : needWaitingWords(n.unread ?? 0, n.tasks ?? 0);
+  }
+
+  /**
+   * A meeting's prompts and errors, counted by kind, worst first, as its row
+   * shows them (the tablet's chips; never a nudge, which is the bell).
+   * `deskOf(agent)` is the member's desk on the payload.
+   */
+  function meetingAsks(m, deskOf) {
+    const kinds = [];
+    for (const a of m?.agents ?? []) {
+      const d = deskOf(a);
+      if (!d) continue;
+      if (d.permission && (m.asking ?? []).includes(a)) kinds.push(d.permission.tool === 'AskUserQuestion' ? 'question' : 'permission');
+      else if (d.session?.awaiting_kind === 'error' && d.mine !== false) kinds.push(d.session.awaiting_code === 'api_error' ? 'paused' : 'error');
+    }
+    return ['error', 'paused', 'permission', 'question'].map((kind) => ({ kind, count: kinds.filter((k) => k === kind).length })).filter((x) => x.count);
+  }
+
+  /* ---------- detached lists: the drawing ---------- */
+  // site-designer's spec v1 for 0.17.7 (its §1–§4): the four outlined
+  // buttons in the floor's head, the Meetings window, the Needs you window.
+
+  /* The head's buttons, drawn only where they changed, so a press is never
+     under a rebuilt node. */
+  function paintObtn(b, tone, count, title) {
+    if (!b) return;
+    const sig = `${tone}|${count}|${title}`;
+    if (b.dataset.sig === sig) return;
+    b.dataset.sig = sig;
+    b.classList.remove('grey', 'blue', 'amber');
+    b.classList.add(tone);
+    const n = b.querySelector('.obtn-n');
+    if (n) { n.textContent = count ? String(count) : ''; n.hidden = !count; }
+    b.title = title;
+  }
+  function drawHeadButtons() {
+    if (!floorRead) return;
+    // The desktop app's keys for the two windows (Window ▸ Needs you ⇧⌘N,
+    // Window ▸ Meetings ⇧⌘M; costmo, 2026-12-04: the menu is "mostly for the
+    // hotkeys", and the buttons teach them). The app says the strings
+    // (orchKeys), so a key changed there is never named wrong here; a
+    // browser has no menu and names none (site-designer, 7434).
+    const key = (k) => (ui.keys?.[k] ? ` (${ui.keys[k]})` : '');
+    const n = needsTone(floor.needs);
+    // The count is the whole board's, every building's (QA, 7494): said so
+    // when there is more than one (site-designer's words, 7495).
+    const everywhere = (floor.buildings?.length ?? 0) > 1;
+    paintObtn($('needs-btn'), n.tone, n.count, `${everywhere ? 'What’s waiting on you in every building, in its own window' : 'What’s waiting on you, in its own window'}${key('needs')}`);
+    const m = meetingsTone(floor.meetings);
+    paintObtn($('meetings'), m.tone, m.count, `Meetings running now, and earlier ones to resume${key('meetings')}`);
+  }
+  /* The app hands the page its keys at each load (desktop-dev, 7436; contract
+     orchestratinator.consumed, dashboard.floor): { needs, meetings }, each a
+     short string as the menu shows it, or absent. */
+  window.orchKeys = {
+    set(keys) {
+      const s = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 24) : null);
+      ui.keys = { needs: s(keys?.needs), meetings: s(keys?.meetings) };
+      drawHeadButtons();
+      return true;
+    },
   };
+
+  /** The usable part of the screen this page is on. */
+  const screenArea = () => {
+    const s = window.screen;
+    return { left: s.availLeft ?? 0, top: s.availTop ?? 0, width: s.availWidth, height: s.availHeight };
+  };
+
+  /**
+   * A window this page holds a handle to, brought to the pointer: focus
+   * (a minimized one is restored first), then the size if it is larger than
+   * this screen, then the place, then focus again. In the desktop app the
+   * move is the raise (raiseMeeting says why; contract window_moves).
+   */
+  function raiseWinAt(w, at, size) {
+    w.focus();
+    const place = meetingRaisePlace(at, { width: w.outerWidth || size.width, height: w.outerHeight || size.height }, screenArea());
+    if (place.width !== w.outerWidth || place.height !== w.outerHeight) w.resizeTo(place.width, place.height);
+    w.moveTo(place.left, place.top);
+    w.focus();
+  }
+
+  /**
+   * Needs you or Meetings, pressed: the window, at the press. One a browser:
+   * a window this page opened is raised through its handle; one another tab
+   * opened holds a Web Lock by the list's name and is asked to come here
+   * (`list-raise`, which it does itself); with neither, a new window centred
+   * on the press.
+   *
+   * In a browser window.open comes first, before anything is awaited
+   * (costmo's ruling on QA's #80 review): Safari counts a click as spent
+   * once its handler has awaited, and the lock is read with an await, so a
+   * window opened after it read as "the browser blocked the window". So the
+   * window opens blank under the list's name at once, the lock is read, and
+   * then it is sent to the list or, when another tab's list already holds
+   * the lock, closed and that one asked over. Blank, because a list page
+   * takes the lock as it loads, and the read must not find its own. In the
+   * desktop app the order is as it was: it has no popup blocker, and it
+   * maps every window.open by its address, which a blank one has none of.
+   */
+  function openListWin(kind, at) {
+    ui.listWins ??= new Map();
+    const size = LIST_WIN_SIZE[kind];
+    const had = ui.listWins.get(kind);
+    if (had && !had.closed) { try { raiseWinAt(had, at, size); return true; } catch { /* closed under the click */ } }
+    const url = `${location.pathname}?${kind}=1`;
+    const features = popoutFeatures(meetingRaisePlace(at, size, screenArea()));
+    // The blank one unnamed: under the list's name it would be a list
+    // window this tab opened before a reload, sent to blank and reloaded.
+    // The list page names itself as it loads (listWinOf's branch below).
+    const open = (href, name = listWinName(kind)) => { try { return window.open(href, name, features); } catch { return null; } };
+    const heldElsewhere = async () => {
+      try { return ((await navigator.locks.query()).held ?? []).some((l) => l.name === listLockName(kind)); } catch { return false; /* ask nobody */ }
+    };
+    if (IN_APP_UA) {
+      return (async () => {
+        if (LOCKS && (await heldElsewhere())) { say({ t: 'list-raise', kind, at, area: screenArea() }); return true; }
+        const w = open(url);
+        if (w) ui.listWins.set(kind, w);
+        return true;
+      })();
+    }
+    const w = LOCKS ? open('about:blank', '_blank') : open(url);
+    if (!w) return false;
+    if (!LOCKS) { ui.listWins.set(kind, w); return true; }
+    heldElsewhere().then((held) => {
+      if (held) { try { w.close(); } catch { /* gone */ } say({ t: 'list-raise', kind, at, area: screenArea() }); return; }
+      try { w.location.href = url; ui.listWins.set(kind, w); } catch { /* closed meanwhile */ }
+    });
+    return true;
+  }
+  /* In the desktop app a window.open of a list, a desk or a room that is
+     already open somewhere is answered null, and the app brings the open
+     one to the pointer itself (desktop-dev, 0.17.7): there, null is done,
+     never "blocked". */
+  const IN_APP_UA = APP_UA.test(navigator.userAgent ?? '');
+
+  /** A list window asked to come to a press made in another window: the move is the raise in the app, and a browser may let a popup raise itself. */
+  function listRaiseSelf(msg) {
+    try {
+      if (msg.at && msg.area) {
+        const place = meetingRaisePlace(msg.at, { width: window.outerWidth, height: window.outerHeight }, msg.area);
+        if (place.width !== window.outerWidth || place.height !== window.outerHeight) window.resizeTo(place.width, place.height);
+        window.moveTo(place.left, place.top);
+      }
+    } catch { /* not a window the page may move */ }
+    window.focus();
+  }
+
+  /** A desk's chat in a window of its own at the press, or its window brought there. */
+  function openDeskAt(channel, agent, at) {
+    const k = outKey(channel, agent);
+    const size = { width: POP_W, height: Math.min(860, screenArea().height) };
+    const had = ui.popWins.get(k);
+    if (had && !had.closed) { try { raiseWinAt(had, at, size); return true; } catch { /* closed */ } }
+    if (outsNow(ui.outs, Date.now()).has(k)) { say({ t: 'focus', channel, agent }); return true; }
+    let w = null;
+    try { w = window.open(`${location.pathname}${popoutQuery(channel, agent)}`, popoutName(channel, agent), popoutFeatures(meetingRaisePlace(at, size, screenArea()))); } catch { w = null; }
+    if (w) { ui.popWins.set(k, w); ui.outs.set(k, { at: Date.now(), id: null }); handHandle(channel, agent, w); }
+    return !!w || IN_APP_UA;
+  }
+
+  /* A window a list window opened is handed to the floor tab that opened the
+     list (floorAdopt), so that floor can raise it, and End a room through
+     it, as if it had opened the window itself (check-meeting-box: End on a
+     room resumed from the Meetings window closes a window that never heard
+     `end` by this handle). */
+  function handHandle(channel, agent, w) {
+    try { window.opener?.floorAdopt?.(channel, agent, w); } catch { /* another origin, or gone */ }
+  }
+
+  /** A meeting's room at the press: its window here brought over (raiseMeeting), or one opened on it there. */
+  function openMeetingAt(id, at, { resume = false } = {}) {
+    const m = (floor.meetings ?? []).find((x) => String(x.id) === String(id));
+    if (m && window.floorOpenMeetings?.().has(String(id))) { raiseMeeting(m.channel, String(id), at); return true; }
+    const size = { width: MEET_W, height: Math.min(900, screenArea().height) };
+    let w = null;
+    try { w = window.open(`${location.pathname}${meetingQuery({ id, resume })}`, meetingName(id), popoutFeatures(meetingRaisePlace(at, size, screenArea()))); } catch { w = null; }
+    if (w && m) for (const a of m.agents ?? []) { ui.popWins.set(outKey(m.channel, a), w); ui.outs.set(outKey(m.channel, a), { at: Date.now(), id: null, meeting: String(id) }); handHandle(m.channel, a, w); }
+    return !!w || IN_APP_UA;
+  }
+
+  /**
+   * Resume, pressed on an Earlier row. The row was drawn from the last poll,
+   * and a meeting resumed or reopened since is running: `resume=1` on a room
+   * that runs reloads it (the desktop app loads it into the open room
+   * window), and what was typed there is lost (QA on #80). So the board is
+   * read again at the press, and a running meeting is raised, or opened
+   * without resume. In a browser the window opens blank first and is sent
+   * on after the read: Safari counts the click as spent once the handler
+   * has awaited (openListWin says why). Blank and unnamed: the room page
+   * names itself as it loads, and under the room's name it would be the
+   * open room itself. In the desktop app the read comes first, as there.
+   */
+  function resumeMeetingAt(id, at) {
+    const fresh = async () => {
+      try {
+        const r = await fetch('./api/floor', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
+        if (r.ok) return (await r.json()).meetings ?? [];
+      } catch { /* the last poll's, below */ }
+      return null;
+    };
+    const runningIn = (meetings) => (meetings ?? floor.meetings ?? []).find((x) => String(x.id) === String(id)) ?? null;
+    if (IN_APP_UA) return fresh().then((ms) => openMeetingAt(id, at, { resume: !runningIn(ms) }));
+    const size = { width: MEET_W, height: Math.min(900, screenArea().height) };
+    let w = null;
+    try { w = window.open('about:blank', '_blank', popoutFeatures(meetingRaisePlace(at, size, screenArea()))); } catch { w = null; }
+    if (!w) return false;
+    fresh().then((ms) => {
+      const m = runningIn(ms);
+      if (m && window.floorOpenMeetings?.().has(String(id))) {
+        try { w.close(); } catch { /* gone */ }
+        raiseMeeting(m.channel, String(id), at);
+        return;
+      }
+      try { w.location.href = `${location.pathname}${meetingQuery({ id, resume: !m })}`; } catch { return; }
+      if (m) for (const a of m.agents ?? []) { ui.popWins.set(outKey(m.channel, a), w); ui.outs.set(outKey(m.channel, a), { at: Date.now(), id: null, meeting: String(id) }); handHandle(m.channel, a, w); }
+    });
+    return true;
+  }
+
+  /* A list window: the page with no header, floor or board, its list in
+     #listwin, polling /api/floor as a floor does. */
+  function startListWin(kind) {
+    let grouping = 'teams';
+    try { grouping = readNeedsGrouping(localStorage.getItem(NEEDS_GROUPING_KEY)); } catch { /* the first */ }
+    ui.listwin = { kind, grouping, recent: null, keep: null, recentErr: null, recentAt: 0, note: null, noteAt: 0, sig: null, menu: null, rung: new Map() };
+    document.body.classList.add('listwin', `listwin-${kind}`);
+    document.title = LIST_TITLE[kind];
+    const page = document.createElement('div');
+    page.id = 'listwin';
+    page.className = 'lw';
+    document.body.append(page);
+    page.addEventListener('click', (e) => {
+      const b = e.target.closest?.('[data-lw]');
+      if (!b) { closeListMenu(); return; }
+      if (!b.disabled) listWinClick(e, b);
+    });
+    // Right-click on a Needs you row: its menu (spec §3, "no swipe on a computer").
+    page.addEventListener('contextmenu', (e) => {
+      const row = e.target.closest?.('.lw-row[data-key], .lw-row[data-keys]');
+      if (!row) return;
+      e.preventDefault();
+      openListMenu(row, { x: e.clientX, y: e.clientY });
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeListMenu(); });
+    // Held for as long as this window is open: a press in another tab finds
+    // it by this name and asks it over, rather than opening a second one.
+    if (LOCKS) navigator.locks.request(listLockName(kind), () => new Promise(() => {})).catch(() => {});
+    window.addEventListener('resize', () => renderListWin());
+    window.addEventListener('storage', (e) => {
+      if (e.key !== NEEDS_GROUPING_KEY) return;
+      ui.listwin.grouping = readNeedsGrouping(e.newValue);
+      renderListWin();
+    });
+    // Which rooms and desks have a window open, from the windows themselves.
+    say({ t: 'who' });
+    ui.on = true;
+    start();
+    if (kind === 'meetings') {
+      loadRecentMeetings();
+      window.addEventListener('focus', () => loadRecentMeetings());
+    }
+  }
+
+  /* The earlier meetings: the board's Recent list, read on open, every
+     RECENT_EVERY_MS, and soon after a Resume. */
+  const RECENT_EVERY_MS = 15_000;
+  async function loadRecentMeetings() {
+    const lw = ui.listwin;
+    if (!lw) return;
+    lw.recentAt = Date.now();
+    try {
+      const r = await fetch('./api/floor/meetings', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
+      const got = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(got.error ?? `HTTP ${r.status}`);
+      lw.recent = got.rows ?? [];
+      lw.keep = got.keep ?? null;
+      lw.recentErr = null;
+    } catch (e) { lw.recentErr = String(e.message ?? e); }
+    renderListWin();
+  }
+
+  const deskOn = (channel, agent) => floor.channels?.find((c) => c.channel === channel)?.desks?.find((d) => d.agent === agent) ?? null;
+  const nameOn = (channel, agent) => { const d = deskOn(channel, agent); return d ? plateName(d) : agent; };
+  const faceOf = (channel, agent) => autoFace(deskOn(channel, agent) ?? {});
+  const faceStack = (channel, agents, max = 4) => `<span class="lw-faces">${agents.slice(0, max).map((a) => `<span class="lw-stack">${faceOf(channel, a)}</span>`).join('')}</span>`;
+
+  /* The glyphs: the floor's nudge bell, the phone's key, pause and people. */
+  const BELL_GLYPH = '<svg class="lw-g lw-bellg" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M4.5 17a7.5 7.5 0 0 1 15 0z"/><path d="M3 19.5h18M12 9.5V7M10 6.5h4"/></svg>';
+  const PEOPLE_GLYPH = '<svg class="lw-ppl" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14a6 6 0 0 1 3 6"/></svg>';
+  const LAYERS_GLYPH = '<svg class="lw-g" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="m2.5 12.5 9.5 5 9.5-5"/><path d="m2.5 17 9.5 5 9.5-5"/></svg>';
+  const KIND_GLYPH = {
+    question: '<b>?</b>', error: '<b>!</b>',
+    permission: '<svg class="lw-g" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3"/></svg>',
+    paused: '<svg class="lw-g" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg>',
+    nudge: BELL_GLYPH,
+  };
+  const kindMark = (kind) => `<span class="lw-mark k-${kind}">${KIND_GLYPH[kind]}</span>`;
+
+  /** A bell disc: nudge from where it stands, with its count when it is for several. */
+  function bellHtml({ attrs, title, count = 0, rung = false, off = false }) {
+    return `<button type="button" class="lw-bell${rung ? ' rung' : ''}${off ? ' off' : ''}" ${attrs} title="${esc(title)}" aria-label="${esc(title)}">${BELL_GLYPH}${count > 1 ? `<span class="lw-bn">${count}</span>` : ''}</button>`;
+  }
+
+  /** Where a row's agent is: its team, and its building when the board has more than one. */
+  function needWhere(n) {
+    const b = (floor.buildings?.length ?? 0) > 1 && n.building ? floor.buildings.find((x) => x.id === n.building)?.name : null;
+    return b ? `${n.channel} · ${b}` : n.channel;
+  }
+
+  /** May this viewer mark this row read? The board's rule (readRefusal): an error, or a nudge row with messages, and a guest only on its own agents. */
+  const needReadable = (n) => (floor.capabilities ?? []).includes('needs_read')
+    && (n.type === 'error' || (n.type === 'nudge' && (n.unread ?? 0) > 0 && (n.mine !== false || floor.viewer?.role !== 'guest')));
+
+  /** One Needs you row (spec §3, the phone's N1): a press opens its agent's chat, or its meeting, at the press. */
+  function needRowHtml(n, underMeeting) {
+    const kind = needKind(n);
+    const d = deskOn(n.channel, n.agent);
+    const name = d ? plateName(d) : (n.persona ?? n.agent);
+    const lead = kind === 'nudge' ? (n.what === 'task' ? 'Task' : n.from ? nameOn(n.channel, n.from) : null) : null;
+    const refused = kind === 'nudge' && d?.nudge && !d.nudge.ok;
+    const rung = kind === 'nudge' && (n.due === false || ui.listwin.rung.has(n.key));
+    return `<div class="lw-row k-${kind}" role="listitem" data-key="${esc(n.key)}">
+      <button type="button" class="lw-press" data-lw="open" data-channel="${esc(n.channel)}" data-agent="${esc(n.agent)}"${n.meeting != null ? ` data-meeting="${esc(n.meeting)}"` : ''}
+        title="${esc(n.meeting != null ? 'Open its meeting room, here' : 'Open its conversation, here')}">
+        <span class="lw-face${d && !d.live && !d.hosted?.live ? ' away' : ''}">${faceOf(n.channel, n.agent)}${kindMark(kind)}</span>
+        <span class="lw-words">
+          <span class="lw-l1"><span class="lw-name">${esc(name)}</span><span class="lw-age">${esc(listAge(n.since))}</span></span>
+          <span class="lw-l2"><b>${esc(needTypeWords(n))}</b>${underMeeting ? '' : ` · ${n.meeting != null ? PEOPLE_GLYPH : ''}${esc(needWhere(n))}`}</span>
+          <span class="lw-l3">${lead ? `<b>${esc(lead)}:</b> ` : ''}${esc(plainWords(n.text))}</span>
+        </span>
+      </button>
+      <button type="button" class="lw-more" data-lw="menu" data-key="${esc(n.key)}" title="More" aria-label="More for ${esc(name)}">⋯</button>
+      ${kind === 'nudge' ? bellHtml({ attrs: `data-lw="nudge" data-keys="${esc(n.key)}"`, rung, off: refused,
+    title: refused ? (d.nudge.reason ?? 'The board would not nudge this agent now.') : rung ? `Nudged${n.nudged_at ? ` ${listAge(n.nudged_at)} ago` : ''}. Press to nudge ${name} again.` : `Nudge ${name}` }) : ''}
+    </div>`;
+  }
+
+  /** Two or more nudges in one block, as one row (N3): faces, how many, the names, and one bell for all of them. */
+  function nudgesRowHtml(r, underMeeting) {
+    const names = r.items.map((n) => nameOn(n.channel, n.agent));
+    const due = r.items.filter((n) => n.due !== false && !ui.listwin.rung.has(n.key));
+    const first = r.items[0];
+    const msgs = r.items.reduce((s, n) => s + (n.unread ?? 0), 0);
+    return `<div class="lw-row k-nudge lw-many" role="listitem" data-keys="${esc(r.items.map((n) => n.key).join('\n'))}">
+      <button type="button" class="lw-press" data-lw="open" data-channel="${esc(first.channel)}" data-agent="${esc(first.agent)}"${first.meeting != null ? ` data-meeting="${esc(first.meeting)}"` : ''}
+        title="${esc(first.meeting != null ? 'Open their meeting room, here' : `Open ${names[0]}’s conversation, here`)}">
+        <span class="lw-face lw-faces2">${faceStack(first.channel, r.items.map((n) => n.agent), 2)}</span>
+        <span class="lw-words">
+          <span class="lw-l1"><span class="lw-name">${r.items.length} agents</span><span class="lw-age">${esc(listAge(r.since))}</span></span>
+          <span class="lw-l2"><b>${msgs ? `${msgs} ${msgs === 1 ? 'message' : 'messages'}` : 'Messages waiting'}</b>${underMeeting ? '' : ` · ${first.meeting != null ? PEOPLE_GLYPH : ''}${esc(needWhere(first))}`}</span>
+          <span class="lw-l3">${esc(peopleTitle(names))}</span>
+        </span>
+      </button>
+      <button type="button" class="lw-more" data-lw="menu" data-keys="${esc(r.items.map((n) => n.key).join('\n'))}" title="More" aria-label="More for ${r.items.length} agents">⋯</button>
+      ${bellHtml({ attrs: `data-lw="nudge" data-keys="${esc((due.length ? due : r.items).map((n) => n.key).join('\n'))}"`, count: due.length || r.items.length, rung: !due.length,
+    title: `Nudge ${due.length || r.items.length}: ${peopleTitle(names)}` })}
+    </div>`;
+  }
+
+  function sectionHtml(s, pin) {
+    const under = s.heading?.by === 'meeting';
+    const rows = s.rows.map((r) => (r.row === 'item' ? needRowHtml(r.item, under) : nudgesRowHtml(r, under))).join('');
+    let head = '';
+    if (s.heading?.by === 'team') {
+      head = `<div class="lw-head${pin ? ' pin' : ''}"><span class="lw-cap">${esc(s.heading.channel)}</span><span class="lw-count">${s.heading.count}</span></div>`;
+    } else if (s.heading?.by === 'meeting') {
+      const m = (floor.meetings ?? []).find((x) => String(x.id) === String(s.heading.id));
+      const names = (m?.agents ?? s.items.map((n) => n.agent)).map((a) => nameOn(s.channel, a));
+      const shown = names.slice(0, 2);
+      const said = names.length > 2 ? `${shown.join(', ')} and ${names.length - 2} more` : peopleTitle(names);
+      head = `<div class="lw-head sub">${PEOPLE_GLYPH}<span>In a meeting: ${esc(said)}</span></div>`;
+    } else if (s.heading?.by === 'type') {
+      const bulk = s.items.filter(needReadable).length > 1 || (s.heading.kind === 'nudge' && s.items.length > 1);
+      head = `<div class="lw-head${pin ? ' pin' : ''}"><span class="lw-cap">${esc(NEED_KIND_HEAD[s.heading.kind])}</span><span class="lw-count">${s.items.length}</span>${bulk
+        ? `<button type="button" class="lw-more on" data-lw="menu" data-keys="${esc(s.items.map((n) => n.key).join('\n'))}" title="More for ${esc(NEED_KIND_HEAD[s.heading.kind])}" aria-label="More for ${esc(NEED_KIND_HEAD[s.heading.kind])}">⋯</button>` : ''}</div>`;
+    }
+    return `<section class="lw-sec${under ? ' in-meeting' : ''}">${head}${rows ? `<div class="lw-rows" role="list">${rows}</div>` : ''}</section>`;
+  }
+
+  function needsBody() {
+    const lw = ui.listwin;
+    const needs = floor.needs ?? [];
+    const g = NEEDS_GROUPINGS.find((x) => x.id === lw.grouping);
+    const top = `<div class="lw-top"><h1>Needs you</h1><button type="button" class="lw-group${lw.grouping === 'none' ? '' : ' on'}" data-lw="groups" title="Group by: ${esc(g.label)}" aria-label="Group by: ${esc(g.label)}">${LAYERS_GLYPH}</button></div>`;
+    if (!needs.length) return `${top}<div class="lw-empty">Nobody needs you</div>`;
+    const sections = needSections(needs, lw.grouping);
+    const blocks = lw.grouping === 'none' ? [sections] : needBlocks(sections);
+    const width = (window.innerWidth || 1100) - 32;
+    const { cols } = listColumns(width, lw.grouping === 'none' ? needs.length : blocks.length);
+    const style = `--cols:${cols}`;
+    if (lw.grouping === 'none') {
+      // Ungrouped, the rows fill across, the oldest at the top left.
+      return `${top}<div class="lw-grid" style="${style}" role="list">${sections[0].rows.map((r) => needRowHtml(r.item, false)).join('')}</div>`;
+    }
+    const columns = intoShortest(blocks, cols, (b) => b.reduce((sum, s) => sum + s.rows.length + 0.4, 0));
+    return `${top}<div class="lw-cols" style="${style}">${columns.map((c) => `<div class="lw-col">${c.flat().map((s) => sectionHtml(s, cols === 1)).join('')}</div>`).join('')}</div>`;
+  }
+
+  /** One running meeting (spec §2; the tablet's side-panel row, v2.36). */
+  function meetingRowHtml(m) {
+    const agents = m.agents ?? [];
+    const names = agents.map((a) => nameOn(m.channel, a));
+    const here = window.floorOpenMeetings?.().has(String(m.id));
+    const asks = meetingAsks(m, (a) => deskOn(m.channel, a));
+    const due = m.nudges ?? [];
+    const chips = asks.map((x) => `<span class="lw-chip k-${x.kind}">${KIND_GLYPH[x.kind]}${x.count}</span>`).join('');
+    const rung = ui.listwin.rung.has(`m:${m.id}`);
+    return `<div class="lw-mrow" role="listitem">
+      <button type="button" class="lw-press" data-lw="meeting" data-id="${esc(m.id)}" title="${esc(here ? 'Bring this meeting’s window here' : 'Open this meeting in a window, here')}">
+        ${faceStack(m.channel, agents)}
+        <span class="lw-words">
+          <span class="lw-t">${esc(peopleTitle(names) || 'Nobody yet')}</span>
+          <span class="lw-m">Meeting ${esc(m.id)} · ${esc(m.channel)}</span>
+          <span class="lw-m">${here ? 'Open in a window' : 'No window open'}</span>
+          ${chips ? `<span class="lw-chips">${chips}</span>` : ''}
+        </span>
+      </button>
+      ${due.length || rung ? bellHtml({ attrs: `data-lw="mnudge" data-id="${esc(m.id)}"`, count: due.length, rung: rung && !due.length, title: 'Nudge everyone waiting in this meeting' }) : ''}
+    </div>`;
+  }
+
+  function meetingsBody() {
+    const lw = ui.listwin;
+    const open = floor.meetings ?? [];
+    const ids = new Set(open.map((m) => String(m.id)));
+    const top = '<div class="lw-top"><h1>Meetings</h1></div>';
+    const active = open.length
+      ? `<div class="lw-label">Open now</div><div class="lw-card" role="list">${open.map(meetingRowHtml).join('')}</div>`
+      : '<div class="lw-label">Open now</div><p class="lw-quiet">No meetings running.</p>';
+    const rows = (lw.recent ?? []).filter((r) => !ids.has(String(r.id)) && !window.floorOpenMeetings?.().has(String(r.id)));
+    const shortId = (id) => (id ? String(id).slice(0, 8) : 'no conversation recorded');
+    const earlier = lw.recentErr ? `<p class="lw-quiet"><b>${esc(lw.recentErr)}</b></p>`
+      : lw.recent === null ? '<p class="lw-quiet">Reading the list…</p>'
+        : !rows.length ? '<p class="lw-quiet">No earlier meetings.</p>'
+          : `<div class="lw-card" role="list">${rows.map((r) => {
+            const who = r.participants.map((p) => p.persona ?? p.agent);
+            const age = listAge(r.ended_at ?? r.updated_at);
+            const when = `${r.ended_at ? 'ended' : 'closed'} ${age === 'now' ? 'just now' : `${age} ago`}`;
+            const tip = r.participants.map((p) => `${p.persona ?? p.agent} · ${shortId(p.session_id)}${p.absent ? ' · not back last time' : ''}`).join('\n');
+            return `<div class="lw-mrow past" role="listitem" title="${esc(tip)}">
+              ${faceStack(r.channel, r.participants.map((p) => p.agent))}
+              <span class="lw-words"><span class="lw-t">${esc(who.length ? peopleTitle(who) : 'nobody')}</span><span class="lw-m">${esc(`${when} · ${r.channel}`)}</span></span>
+              <button type="button" class="btn obtn blue lw-resume" data-lw="resume" data-id="${esc(r.id)}"${who.length ? '' : ' disabled'} title="Open this meeting again, each desk back on the conversation it had">Resume</button>
+            </div>`;
+          }).join('')}</div>${lw.keep ? `<p class="lw-keep">The last ${esc(lw.keep)} are kept.</p>` : ''}`;
+    return `${top}${active}<hr class="lw-sep"><div class="lw-label">Earlier</div>${earlier}`;
+  }
+
+  /** Draws the list window from the payload, only where what it shows changed. */
+  function renderListWin() {
+    const lw = ui.listwin;
+    const page = $('listwin');
+    if (!lw || !page) return;
+    // The earlier list changes when a meeting ends (or is resumed): read it
+    // again as soon as the open ones change, and on a slow clock besides.
+    const openSig = floorRead ? (floor.meetings ?? []).map((m) => m.id).join(',') : null;
+    if (lw.kind === 'meetings' && openSig !== null && openSig !== lw.openSig) { lw.openSig = openSig; loadRecentMeetings(); }
+    else if (lw.kind === 'meetings' && Date.now() - lw.recentAt > RECENT_EVERY_MS) loadRecentMeetings();
+    if (!floorRead) { if (!page.innerHTML) page.innerHTML = '<p class="lw-quiet">Reading the board…</p>'; return; }
+    for (const [k, at] of lw.rung) if (Date.now() - at > 8000) lw.rung.delete(k);
+    const note = lw.note && Date.now() - lw.noteAt < 6000 ? `<div class="lw-note" role="status">${esc(lw.note)}</div>` : '';
+    const html = `<div class="lw-in-${lw.kind}">${lw.kind === 'needs' ? needsBody() : meetingsBody()}</div>${note}`;
+    if (html === lw.sig) return;
+    lw.sig = html;
+    // Focus is kept on the same control across a redraw (renderMeeting's rule).
+    const keyOf = (b) => `${b.dataset.lw}|${b.dataset.key ?? b.dataset.keys ?? b.dataset.id ?? b.dataset.agent ?? ''}`;
+    const f = document.activeElement?.closest?.('#listwin [data-lw]');
+    const fk = f ? keyOf(f) : null;
+    const y = document.scrollingElement?.scrollTop ?? 0;
+    page.innerHTML = html;
+    if (document.scrollingElement) document.scrollingElement.scrollTop = y;
+    if (fk) for (const b of page.querySelectorAll('[data-lw]')) if (keyOf(b) === fk) { b.focus(); break; }
+  }
+
+  function listSay(text) {
+    if (!ui.listwin || !text) return;
+    ui.listwin.note = text;
+    ui.listwin.noteAt = Date.now();
+    renderListWin();
+    setTimeout(renderListWin, 6100);
+  }
+
+  /* The menus: Group by (the title's button), and a row's or a heading's
+     "⋯" and right-click (spec §3, the phone's long-press rows, N5). One at a
+     time, under its button or at the pointer. */
+  function closeListMenu() {
+    document.getElementById('lw-menu')?.remove();
+    if (ui.listwin) ui.listwin.menu = null;
+  }
+  function placeMenu(menu, at) {
+    document.body.append(menu);
+    const r = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(8, Math.min(at.x, window.innerWidth - r.width - 8))}px`;
+    menu.style.top = `${Math.max(8, Math.min(at.y, window.innerHeight - r.height - 8))}px`;
+    menu.querySelector('button')?.focus();
+  }
+  function openGroupMenu(btn) {
+    closeListMenu();
+    const lw = ui.listwin;
+    const menu = document.createElement('div');
+    menu.id = 'lw-menu';
+    menu.className = 'lw-menu hpop';
+    menu.setAttribute('role', 'menu');
+    menu.innerHTML = `<div class="lw-menu-h">Group by</div>${NEEDS_GROUPINGS.map((g) => `<button type="button" role="menuitemradio" aria-checked="${g.id === lw.grouping}" data-lw="group" data-id="${g.id}"><span class="lw-tick">${g.id === lw.grouping ? '✓' : ''}</span><span><b>${esc(g.label)}</b><small>${esc(g.detail)}</small></span></button>`).join('')}`;
+    menu.addEventListener('click', (e) => { const b = e.target.closest('[data-lw]'); if (b) listWinClick(e, b); });
+    const r = btn.getBoundingClientRect();
+    placeMenu(menu, { x: r.right - 260, y: r.bottom + 6 });
+  }
+  /** What a row's, a block's or a heading's menu offers, from the board's rows it names. */
+  function openListMenu(src, at) {
+    closeListMenu();
+    const keys = (src.dataset.keys ?? src.dataset.key ?? '').split('\n').filter(Boolean);
+    const rows = keys.map((k) => (floor.needs ?? []).find((n) => n.key === k)).filter(Boolean);
+    if (!rows.length) return;
+    const items = [];
+    const nudges = rows.filter((n) => n.type === 'nudge');
+    const readable = rows.filter(needReadable);
+    const one = rows.length === 1 ? rows[0] : null;
+    const name = one ? nameOn(one.channel, one.agent) : null;
+    if (nudges.length) items.push({ lw: 'nudge', keys: nudges.map((n) => n.key), label: nudges.length > 1 ? `Nudge all ${nudges.length}` : 'Nudge' });
+    const msgs = readable.filter((n) => n.type === 'nudge').reduce((s, n) => s + (n.unread ?? 0), 0);
+    const errs = readable.filter((n) => n.type === 'error').length;
+    if (one && readable.length) {
+      items.push(one.type === 'nudge'
+        ? { lw: 'read', keys: [one.key], label: msgs === 1 ? 'Mark 1 message as read' : `Mark ${msgs} messages as read`, sub: `${name} won’t read ${msgs === 1 ? 'it' : 'them'}. This can’t be undone.${one.tasks ? ` ${one.tasks === 1 ? 'The task still waits.' : `${one.tasks} tasks still wait.`}` : ''}` }
+        : { lw: 'read', keys: [one.key], label: 'Mark as read', sub: `Takes this off Needs you. It stays in ${name}’s conversation.` });
+    } else if (readable.length > 1) {
+      items.push({ lw: 'read', keys: readable.map((n) => n.key), confirm: true, label: `Mark all ${readable.length} as read`,
+        ask: msgs && !errs ? `Mark ${msgs} ${msgs === 1 ? 'message' : 'messages'} as read?` : `Clear ${readable.length} agents?`,
+        askBody: msgs && !errs ? `${readable.length} agents won’t read them. This can’t be undone.` : 'They come off Needs you. This can’t be undone.' });
+    }
+    if (one || new Set(rows.map((n) => n.meeting)).size === 1) {
+      const n = rows[0];
+      items.push({ lw: 'open', channel: n.channel, agent: n.agent, meeting: n.meeting, label: n.meeting != null ? 'Open meeting' : 'Open conversation' });
+    }
+    const menu = document.createElement('div');
+    menu.id = 'lw-menu';
+    menu.className = 'lw-menu hpop';
+    menu.setAttribute('role', 'menu');
+    menu.innerHTML = items.map((it, i) => `<button type="button" role="menuitem" data-i="${i}"><span><b>${esc(it.label)}</b>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span></button>`).join('');
+    menu.addEventListener('click', async (e) => {
+      const b = e.target.closest('button[data-i]');
+      if (!b) return;
+      const it = items[Number(b.dataset.i)];
+      const point = pointerOf(e, b);
+      closeListMenu();
+      if (it.lw === 'open') { if (it.meeting != null) openMeetingAt(it.meeting, point); else openDeskAt(it.channel, it.agent, point); return; }
+      if (it.confirm && !window.confirm(`${it.ask}\n\n${it.askBody}`)) return;
+      await (it.lw === 'nudge' ? nudgeKeys(it.keys) : readKeys(it.keys));
+    });
+    placeMenu(menu, at);
+  }
+
+  async function nudgeKeys(keys) {
+    for (const k of keys) ui.listwin.rung.set(k, Date.now());
+    renderListWin();
+    try {
+      const got = await post('./api/floor/nudge', { keys });
+      const missed = (got.results ?? []).filter((r) => !r.ok);
+      if (missed.length) listSay(missed.map((r) => `${nameOn(r.channel ?? '', r.agent)}: ${r.error ?? 'not sent'}`).join(' '));
+    } catch (err) { for (const k of keys) ui.listwin.rung.delete(k); listSay(String(err.message ?? err)); }
+    tick();
+  }
+  async function readKeys(keys) {
+    try {
+      const got = await post('./api/floor/needs/read', { keys });
+      const gone = (got.skipped ?? []).filter((s) => s.code === 'gone').length;
+      const other = (got.skipped ?? []).filter((s) => s.code !== 'gone');
+      if (gone) listSay('Something new arrived first, so that was not marked. It is still here.');
+      else if (other.length) listSay(`Not marked: ${other.map((s) => s.code).join(', ')}`);
+    } catch (err) { listSay(String(err.message ?? err)); }
+    tick();
+  }
+
+  /** A press in a list window. */
+  async function listWinClick(e, b) {
+    const lw = ui.listwin;
+    const at = pointerOf(e, b);
+    const act = b.dataset.lw;
+    if (act === 'groups') {
+      if (document.getElementById('lw-menu')) closeListMenu(); else openGroupMenu(b);
+      return;
+    }
+    if (act === 'menu') {
+      const r = b.getBoundingClientRect();
+      openListMenu(b, { x: r.left, y: r.bottom + 4 });
+      return;
+    }
+    closeListMenu();
+    if (act === 'group') {
+      lw.grouping = readNeedsGrouping(b.dataset.id);
+      try { localStorage.setItem(NEEDS_GROUPING_KEY, lw.grouping); } catch { /* this window only */ }
+      renderListWin();
+    } else if (act === 'open') {
+      const ok = b.dataset.meeting ? openMeetingAt(b.dataset.meeting, at) : openDeskAt(b.dataset.channel, b.dataset.agent, at);
+      if (!ok) listSay('The browser blocked the window.');
+    } else if (act === 'meeting') {
+      if (!openMeetingAt(b.dataset.id, at)) listSay('The browser blocked the window.');
+    } else if (act === 'resume') {
+      if (!(await resumeMeetingAt(b.dataset.id, at))) listSay('The browser blocked the window.');
+      else setTimeout(loadRecentMeetings, 1500);
+    } else if (act === 'nudge') {
+      await nudgeKeys(b.dataset.keys.split('\n'));
+    } else if (act === 'mnudge') {
+      lw.rung.set(`m:${b.dataset.id}`, Date.now());
+      renderListWin();
+      try {
+        const got = await post('./api/floor/nudge', { id: Number(b.dataset.id) });
+        const missed = (got.results ?? []).filter((r) => !r.ok);
+        if (missed.length) listSay(missed.map((r) => `${r.agent}: ${r.error ?? 'not sent'}`).join(' '));
+      } catch (err) { listSay(String(err.message ?? err)); }
+      tick();
+    }
+  }
 
   /* ---------- live updates for the open desk ---------- */
 
@@ -9127,6 +9957,11 @@
     // going out or coming back, a room's desks, a floor picked.
     publishAttention();
     drawBoardDown();
+    // Needs you or Meetings, a window of its own (0.17.7): the list alone.
+    if (ui.listwin) {
+      renderListWin();
+      return;
+    }
     // A meeting room is its desks' chat: no rooms either (issue #44).
     if (ui.meeting) {
       renderDetails();
@@ -9140,6 +9975,7 @@
       return;
     }
     drawCanary();
+    drawHeadButtons();
     const rooms = $('floor-rooms');
     // Rooms are rebuilt only when something they depict actually changed. The
     // board does the same thing for the same reason, and here it matters more:
@@ -9255,8 +10091,9 @@
     // With several buildings the line is about the one shown, counted from
     // its floors here; the payload's totals are the whole board's.
     const t = (floor.buildings?.length ?? 0) > 1 ? buildingTotals(here, floor.queue) : (floor.totals ?? {});
+    // No "· N need you" since 0.17.7: the Needs you button says it (spec v1, (a)).
     $('floor-totals').textContent =
-      `${t.channels ?? 0} floor${t.channels === 1 ? '' : 's'} · ${t.desks ?? 0} desk${t.desks === 1 ? '' : 's'} · ${t.live ?? 0} here · ${t.awaiting ?? 0} need you`;
+      `${t.channels ?? 0} floor${t.channels === 1 ? '' : 's'} · ${t.desks ?? 0} desk${t.desks === 1 ? '' : 's'} · ${t.live ?? 0} here`;
     renderPanel();
   }
 
@@ -9395,7 +10232,7 @@
     // Envelopes come from the activity feed, which is the same source the log
     // panel reads — one shared definition of "a message happened". A popout
     // draws no rooms for one to fly across, so it does not ask.
-    if (!ui.popout && !ui.meeting) try {
+    if (!ui.popout && !ui.meeting && !ui.listwin) try {
       const r = await fetch('./api/activity?limit=40', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
       if (r.ok) {
         const rows = (await r.json()).rows.filter((x) => x.kind === 'message');
@@ -9841,10 +10678,12 @@
       stopReading();
       ui.stick = true;
       renderPanel();
-    } else if (act.dataset.act === 'meetings') {
-      // app.js owns the dialogs on this page; Resume comes back here through
-      // window.floorResumeMeeting.
-      window.meetingsDialog?.();
+    } else if (act.dataset.act === 'meetings' || act.dataset.act === 'needs-win') {
+      // Meetings and Needs you (0.17.7): a window of their own each, at
+      // the press (openListWin). The Recent meeting rooms dialog is gone
+      // with it: its list is the Meetings window's lower half.
+      const kind = act.dataset.act === 'meetings' ? 'meetings' : 'needs';
+      if (!(await openListWin(kind, pointerOf(e, act)))) flash(act, 'the browser blocked the window');
     } else if (act.dataset.act === 'history') {
       // app.js owns the dialogs on this page; a row in it comes back here
       // through window.floorRead.
@@ -10452,6 +11291,8 @@
     const m = ui.meeting;
     if (m) return { kind: 'meeting', channel: m.channel, agents: m.phase === 'live' ? m.parts.map((p) => p.agent) : [] };
     if (ui.popout) return { kind: 'popout', channel: ui.popout.channel, agent: ui.popout.agent };
+    // The Meetings window is its meetings' desks; Needs you is the board.
+    if (ui.listwin?.kind === 'meetings') return { kind: 'meetings', meetings: floor?.meetings ?? [] };
     return { kind: 'floor', floor: ui.floorFilter };
   }
   const attentionInputs = () => ({
@@ -10921,6 +11762,7 @@
     document.body.classList.toggle('view-floor', ui.on);
     for (const b of document.querySelectorAll('#view-switch .chip')) {
       b.classList.toggle('on', b.dataset.view === view);
+      b.setAttribute('aria-pressed', String(b.dataset.view === view));
     }
     try { localStorage.setItem('orch.view', view); } catch { /* not worth failing over */ }
     if (ui.on) { stopAttentionPoll(); start(); } else { stop(); startAttentionPoll(); }
@@ -10963,7 +11805,17 @@
 
   ui.popout = popoutOf(location.search);
   const meetingSpec = meetingOf(location.search);
-  if (new URLSearchParams(location.search).get('settings') === '1') {
+  const listKind = listWinOf(location.search);
+  if (listKind && !ui.popout && !meetingSpec) {
+    // Needs you or Meetings in a window of its own (0.17.7): the board's
+    // lists, and none of a floor tab's choices or address.
+    ui.popout = null;
+    // Its name, as a popout names itself: a browser opens it blank and
+    // unnamed (openListWin), and the name is what the app and a later
+    // window.open from this tab find it by.
+    try { window.name = listWinName(listKind); } catch { /* not ours to name */ }
+    startListWin(listKind);
+  } else if (new URLSearchParams(location.search).get('settings') === '1') {
     // The settings page (app.js's SETTINGS_PAGE): no floor, no popout, and
     // none of a floor tab's choices or address. Only window.floorOpen, above,
     // is used there, by the Open new floors row.

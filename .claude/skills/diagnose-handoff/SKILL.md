@@ -1,6 +1,6 @@
 ---
 name: diagnose-handoff
-description: Find out why a desk on the orchestratinator floor is not behaving — a message that will not send, a reply that never arrives, a desk that reads working or asking when it is not, or a conversation that seems to be in the wrong place. Starts with the process layer (a desk's Claude Code is the host's stream-JSON child since 0.15.0). Use before forming any theory about the host, the server, or Claude Code.
+description: Find out why a desk on the orchestratinator floor is not behaving — a message that will not send, a reply that never arrives, a desk that reads working or asking when it is not, or a conversation that seems to be in the wrong place. Starts with the process layer (a desk's Claude Code is the host's stream-JSON child since 0.15.0). Use before forming any theory about the host, the server, or Claude Code. Also: a meeting room that drops (room-watch.sh), and an unknown bell in his Mac menu bar (whose process owns it; the phone's Live Activity is gone since 0.17.7).
 ---
 
 # Diagnosing a desk
@@ -363,6 +363,60 @@ page's `window.open` (desktop-dev), and a never-shown window reads
 really covered on a screen does. Before blaming the window: `ps` for a
 renderer started at the drop (a recreated window), and `/api/state`'s
 `started_at` (a board restart).
+
+The watch is a script: `room-watch.sh <room id> <out>` (beside this file),
+run detached. The gaps are the differences between successive `live_at`
+values. Room 55 on his 0.17.6 app, 2026-12-04 16:05–16:15Z: 21 touches,
+every gap 30 s, no end (0.17.5's had been up to 251 s). Whether the window
+was covered the whole time was not known.
+
+### A bell in his Mac's menu bar he doesn't recognise
+
+Read what it *says* before naming a cause. On 2026-12-04 a grey bell beside
+his app's blue one was blamed on a test app whose Electron had started 40 s
+earlier, and that was wrong. Its box read "1 needs you · … · updated 16 min
+ago", the mobile app's Live Activity (orchestratinator-mobile
+`src/models/device/needsActivity.tsx`), which macOS mirrors from the iPhone.
+Three read-only reads:
+
+```sh
+# Who owns each menu-bar item (a mirrored Live Activity is not listed here):
+osascript -e 'tell application "System Events"
+set out to ""
+repeat with p in every process
+try
+if (count of menu bars of p) > 1 then
+repeat with mi in (menu bar items of menu bar 2 of p)
+set out to out & (name of p) & " | " & (description of mi as text) & linefeed
+end repeat
+end if
+end try
+end repeat
+return out
+end tell'
+# Which iPhone Live Activities the Mac received, from which app (/usr/bin/log:
+# zsh's own `log` builtin swallows the command and prints nothing):
+/usr/bin/log show --style compact --last 30d \
+  --predicate 'process == "liveactivitiesd" AND eventMessage CONTAINS "Starting activity"' \
+  | grep -o 'contentSources: \[[^]]*\]' | sort | uniq -c
+# When one ended on the Mac:
+/usr/bin/log show --style compact --last 1h \
+  --predicate 'process == "liveactivitiesd" AND eventMessage CONTAINS "Stopping activity"'
+```
+
+What those showed that day: in 30 days the Mac had received only ours (5,
+over the ordinary iPhone→Mac replicator, `ownership: remote(…)`), never his
+Clock timer or any other app's. The Mac subscribes to all ("subscription
+… of type: full"), so the iPhone chooses, and nobody knows yet why it chose
+ours. The Mac keeps a per-app exception list (`remoteActivityExceptions`),
+which was empty. The Live Activity was turned off that day.
+
+**Since 0.17.7 the phone has no Live Activity at all** (costmo, 2026-12-04,
+"Drop it for good": the activity, the widget extension and their modules
+are gone). So a second bell now is a desktop app instance: the osascript
+read above names its process. A test app launched without the stand-in
+tray is the likely one. The liveactivitiesd reads stay as the way to prove
+a phone app is NOT the cause.
 
 ## Two symptoms with known signatures
 

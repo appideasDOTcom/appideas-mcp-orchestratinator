@@ -72,6 +72,17 @@ that restarts far more often.
 All read-only or throwaway. Node 24 first on PATH for anything that loads
 better-sqlite3 (`. scripts/node-floor.sh`).
 
+- **`contract-other.mjs get|edit <channel> <key> …`**: the desktop app's
+  contracts that coordinator keeps (`orchestratinator.consumed`,
+  `.attention`, `.window_moves`, `.app_setup`) live on the
+  orchestratinator-desktop channel, where `scripts/contract.mjs` cannot
+  reach. `get` prints or writes the value; `edit <channel> <key> <version>
+  <edit.mjs>` runs a default-exported `(value) => value` over it and sets
+  it, refusing if the version moved since you read it. consumed is ~30 KB:
+  never retype it through set_contract. When desktop-dev hands you text for
+  it, put that text in an edit.mjs (v18, 0.17.7: `dashboard.floor.keys`,
+  `dashboard.list_windows`).
+
 - **`app-pin-check.sh [<commit>] [<app repo>]`** — every file under `host/`,
   `src/`, `plugin/` in the app's installed copy against the commit (default
   `origin/develop`), the commit its lockfile resolves, its board's

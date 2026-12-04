@@ -103,15 +103,29 @@ await events([{ type: 'ask', channel: 'lab', agent: 'cy', request_id: 'rq-cy', g
 await until(p, `!!document.querySelector('svg.room[data-channel="lab"] .desk[data-agent="cy"] .hourglassTurn')`, 'cy waiting once nothing is asked');
 ok(/Waiting on 2 background jobs/.test((await deskRead(p, 'cy')).label), 'and once its prompt is gone it waits, saying how many', (await deskRead(p, 'cy')).label);
 
+console.log('\nworking outranks waiting (0.17.7)');
+// costmo, 2026-12-04: "'Working' is what an operator would want to see if
+// both are happening", and by dialog "Both": a background job or a long
+// command, while a turn of its own runs the desk reads as working.
+await events([{ type: 'state', channel: 'lab', agent: 'cy', state: 'working', at: new Date().toISOString() }]);
+await until(p, `!document.querySelector('svg.room[data-channel="lab"] .desk[data-agent="cy"] .hourglassTurn')`, 'cy working');
+const cyw = await deskRead(p, 'cy');
+ok(!cyw.hourglass && !/\bwaiting\b/.test(cyw.cls) && /\bworking\b/.test(cyw.cls), 'a desk whose turn runs while its background jobs run draws as working, with no hourglass', cyw.cls);
+await events([{ type: 'state', channel: 'lab', agent: 'cy', state: 'idle', at: new Date().toISOString() }]);
+await until(p, `!!document.querySelector('svg.room[data-channel="lab"] .desk[data-agent="cy"] .hourglassTurn')`, 'cy waiting again once its turn ended');
+ok(true, 'and once the turn ends it reads as waiting on its jobs again');
+
 console.log('\na foreground command, and the end of a wait');
+// A command wait only ever stands inside a running turn, so since 0.17.7
+// (costmo's "Both", design v2.42) it is drawn as the work it is: no
+// hourglass, the desk working. The board says no wait at all (waitingShown).
+await events([{ type: 'state', channel: 'lab', agent: 'dee', state: 'working', at: new Date().toISOString() }]);
 await wait('dee', { kind: 'command', count: 1, label: 'Run the tests', since: ago(0) });
-await until(p, `!!document.querySelector('svg.room[data-channel="lab"] .desk[data-agent="dee"] .hourglassTurn')`, 'dee waiting');
+await until(p, `/\\bworking\\b/.test(document.querySelector('svg.room[data-channel="lab"] .desk[data-agent="dee"]').getAttribute('class'))`, 'dee working');
+await sleep(2500);
 const dw = await deskRead(p, 'dee');
-ok(dw.hourglass && dw.lines === '', 'a working desk on a long command draws the hourglass and no frozen line', dw.lines);
-ok(/Waiting · Run the tests · under a minute/.test(dw.label), 'its words', dw.label);
-// The card in view is the strip's last: a turned sign keeps the old one above it.
-const sign = await p.evalJs(`[...([...document.querySelectorAll('svg.room[data-channel="lab"] .desk[data-agent="dee"] .sign .card')].at(-1)?.querySelectorAll('.signText') ?? [])].map((t) => t.textContent).join(' ')`);
-ok(!/\bidle\b/.test(sign) && /running/.test(sign), 'its sign says "running — …", never a derived "idle" (site-designer)', sign);
+ok(!dw.hourglass && /\bworking\b/.test(dw.cls), 'a desk on a long command inside its turn draws as working, never the hourglass', dw.cls);
+ok((await deskJson('dee')).waiting === null, 'and the board says no wait for it', JSON.stringify((await deskJson('dee')).waiting));
 if (shots) await p.shot(`${shots}/waiting-command-light.png`, 'svg.room[data-channel="lab"] .desk[data-agent="dee"]', { scale: 4, pad: 12 });
 await wait('bo', null);
 await until(p, `!document.querySelector('svg.room[data-channel="lab"] .desk[data-agent="bo"] .hourglassTurn')`, 'bo idle');
@@ -119,7 +133,7 @@ await sleep(500); // .screen's fill has a 0.3 s transition
 bo = await deskRead(p, 'bo');
 // Against the lit glass beside it, not the first idle reading: the shots
 // above set the colour scheme, and the first read was the machine's.
-const lit = (await deskRead(p, 'dee')).fill;
+const lit = (await deskRead(p, 'cy')).fill;
 ok(!bo.hourglass && bo.fill !== lit && /· ready$/.test(bo.role), 'a wait that ended: glass off, no hourglass, ready', `${bo.fill} vs lit ${lit}, ${bo.role}`);
 
 console.log('\nreduced motion');

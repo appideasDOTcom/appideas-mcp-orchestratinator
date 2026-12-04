@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { STATUS_TTL_SECONDS } from './db.js';
+import { folderKey } from './floor.js';
 
 const ok = (obj) => ({ content: [{ type: 'text', text: JSON.stringify(obj, null, 2) }] });
 const safeParse = (s) => { try { return JSON.parse(s); } catch { return s; } };
@@ -55,8 +56,8 @@ export function otherSessions(store, channel, agent) {
   const all = store.listHostedDesks?.() ?? [];
   const me = all.find((d) => d.channel === channel && d.agent === agent);
   if (!me?.cwd) return [];
-  const norm = (c) => String(c ?? '').replace(/[\\/]+$/, '').toLowerCase();
-  return all.filter((d) => d !== me && d.host_id === me.host_id && norm(d.cwd) === norm(me.cwd) && d.window_id && !d.outside_pid)
+  // folderKey: case folded for a drive path only (QA's L3 on #79).
+  return all.filter((d) => d !== me && d.host_id === me.host_id && folderKey(d.cwd) === folderKey(me.cwd) && d.window_id && !d.outside_pid)
     .map((d) => ({ channel: d.channel, agent: d.agent }));
 }
 

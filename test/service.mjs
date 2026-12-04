@@ -886,6 +886,26 @@ try {
       await sleep(30);
       await fetch(`${B}/api/floor`, { headers: hdr(fast(Date.now())) });
       eq((await people()).includes('op_fast'), true, 'one it signs after the cut does');
+      // QA's owed item on #79: a slow clock was missing from the people until
+      // it passed the cut. Its measured lag counts now, beyond a 3 s slack.
+      const LAG = 4 * 60_000;
+      const slow = (signedAt) => guest({ op: 'op_slow', name: 'Slow', iat: signedAt - LAG });
+      await fetch(`${B}/api/floor`, { headers: hdr(slow(Date.now())) });
+      assert((await people()).includes('op_slow'), 'the fixture: a guest whose clock runs four minutes slow is listed');
+      const cutSlow = (await access('op_slow', { buildings: [] })).body?.cut_at;
+      await fetch(`${B}/api/floor`, { headers: hdr(slow(cutSlow - 2000)) });
+      eq((await people()).includes('op_slow'), false, 'its request signed two seconds before the cut does not lift it');
+      await sleep(3300);
+      await fetch(`${B}/api/floor`, { headers: hdr(slow(Date.now())) });
+      eq((await people()).includes('op_slow'), true, 'and one it signs after the cut lifts it seconds later, not when its clock passes the cut four minutes on');
+      // A slow transit is not a slow clock: half a second on the way is
+      // within the slack, so a request signed just before the cut and slow
+      // to arrive still never lifts it.
+      const tr = (iat) => guest({ op: 'op_tr', name: 'Transit', iat });
+      await fetch(`${B}/api/floor`, { headers: hdr(tr(Date.now() - 500)) });
+      const cutTr = (await access('op_tr', { buildings: [] })).body?.cut_at;
+      await fetch(`${B}/api/floor`, { headers: hdr(tr(cutTr - 200)) });
+      eq((await people()).includes('op_tr'), false, 'a guest whose requests take half a second to arrive is not credited that as a lag: one signed just before the cut does not lift it');
     }
     // An agent's face and whether it is drawn are its own operator's (0.17.3;
     // costmo: "disallow remote users from editing an owner's avatar (and the
@@ -1305,6 +1325,27 @@ try {
     eq(after.find((d) => d.agent === 'halagent')?.hosted?.host_id ?? null, null, 'nor is halagent, Hal\'s');
     eq((await open(id('open-floor', 'halagent'), guest())).code, 'desk_not_yours', 'and Gail\'s agent connecting as halagent is refused');
     eq((await open(id('open-floor', 'mcponly'), guest())).code, 'desk_not_yours', 'and the guest\'s agent connecting as mcponly is still refused');
+  }
+
+  // 0.17.7 (QA's inverse e on patch B): a turn kept working across a
+  // registration reads the same to the owner's page seen remotely (as a
+  // phone is, board.mobile) and to a guest on that floor.
+  console.log('\na turn kept across a registration, read by a phone and a guest (0.17.7)');
+  {
+    const proto = JSON.parse(readFileSync('package.json', 'utf8')).protocol;
+    const TD = [{ channel: 'open-floor', agent: 'oturn', cwd: '/o/oturn' }];
+    const reg = (desks = TD) => fetch(`${B}/api/host/register`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-turn', name: 'turnbox', protocol: proto, desks, turns: true, clock: new Date().toISOString() }) });
+    const ev = (events) => fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-turn', events: events.map((e) => ({ channel: 'open-floor', agent: 'oturn', ...e })) }) });
+    const read = async (p) => { const f = await (await fetch(`${B}/api/floor`, { headers: sign(p) })).json(); const d = f.channels?.find((c) => c.channel === 'open-floor')?.desks.find((x) => x.agent === 'oturn'); return d ? { working: !!d.working, waiting: d.waiting ?? null } : null; };
+    eq((await reg()).status, 200, 'the fixture: the owner\'s host runs oturn, saying it says each turn again');
+    await ev([{ type: 'state', state: 'working' }, { type: 'waiting', waiting: { kind: 'command', count: 1, label: 'npm test', since: new Date(Date.now() - 20_000).toISOString() } }]);
+    await reg();
+    const phone = await read(owner());
+    const guestSees = await read(guest());
+    eq(phone, { working: true, waiting: null }, 'a phone reads it working across the registration, its command wait not drawn while it works');
+    eq(guestSees, phone, 'and a guest on that floor reads exactly the same');
+    await ev([{ type: 'waiting', waiting: null }, { type: 'state', state: 'idle' }]);
+    await reg([]);
   }
 
   console.log('\nM3: an agent sends another a file (board.files)');

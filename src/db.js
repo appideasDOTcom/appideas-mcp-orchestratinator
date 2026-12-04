@@ -1939,7 +1939,11 @@ export function makeStore(db) {
          window_id = excluded.window_id, outside_pid = excluded.outside_pid,
          window_open = excluded.window_open, holders = excluded.holders,
          scope = COALESCE(excluded.scope, hosted_desks.scope),
-         state = 'idle', updated_at = datetime('now')`
+         -- A host that says each desk's turn again (turn_state, 0.17.7)
+         -- keeps what the board has, offline aside; one from before is
+         -- reset to idle as it always was, with nothing to put it back.
+         state = CASE WHEN @keep_state = 1 AND hosted_desks.state IS NOT NULL AND hosted_desks.state != 'offline' THEN hosted_desks.state ELSE 'idle' END,
+         updated_at = datetime('now')`
     ),
     setHostedHolder: db.prepare(
       // Only who is holding the desk. Deliberately not the upsert: that resets
@@ -3091,10 +3095,10 @@ export function makeStore(db) {
     listHosts: () => q.listHosts.all(),
     setHostedHolder: (channel, agent, { windowId = null, outsidePid = null, windowOpen = null, holders = 0, clients = 0 } = {}) =>
       q.setHostedHolder.run({ channel, agent, window_id: windowId, outside_pid: outsidePid, window_open: windowOpen, holders, clients }).changes,
-    hostDesk: (channel, agent, hostId, cwd, { windowId = null, outsidePid = null, windowOpen = null, holders = 0, scope = null } = {}) =>
+    hostDesk: (channel, agent, hostId, cwd, { windowId = null, outsidePid = null, windowOpen = null, holders = 0, scope = null, keepState = false } = {}) =>
       q.upsertHostedDesk.run({
         channel, agent, host_id: hostId, cwd, window_id: windowId, outside_pid: outsidePid,
-        window_open: windowOpen, holders, scope,
+        window_open: windowOpen, holders, scope, keep_state: keepState ? 1 : 0,
       }).changes,
     setHostedSession: (channel, agent, sdkSessionId) =>
       q.setHostedSession.run({ channel, agent, sdk_session_id: sdkSessionId }).changes,

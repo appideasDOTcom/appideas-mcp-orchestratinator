@@ -234,10 +234,12 @@ const rec = (await meetings()).find((x) => x.id === C.id);
 ok(!!rec?.ended_at && JSON.stringify(rec.participants.map((p) => [p.agent, p.base ?? null]).sort()) === JSON.stringify([['dev-2', 'dev'], ['ops-2', 'ops']]) && rec.participants.find((p) => p.agent === 'dev-2')?.session_id === sidTwin,
   'the board keeps the room with whose second session each was and the conversation it was on', JSON.stringify(rec?.participants));
 ok(JSON.stringify(rec?.participants.map((p) => p.persona).sort()) === JSON.stringify(['Dev', 'Ops']), 'named as its agent in the Recent list, though its desk is gone', JSON.stringify(rec?.participants.map((p) => p.persona)));
-await floor.click('[data-act="meetings"]');
-await floor.waitFor(`!!document.querySelector('.meet-row [data-do="meeting-resume"][data-id="${C.id}"]')`, { timeout: 5000 });
+// Resume is in the Meetings window's Earlier list since 0.17.7.
+await floor.press('[data-act="meetings"]');
+const MW = await attach((u) => /[?&]meetings=1/.test(u));
+await MW.waitFor(`!!document.querySelector('.lw-mrow.past [data-lw="resume"][data-id="${C.id}"]')`, { timeout: 20000 });
 const w6 = work().length;
-await floor.press(`.meet-row [data-do="meeting-resume"][data-id="${C.id}"]`);
+await MW.press(`.lw-mrow.past [data-lw="resume"][data-id="${C.id}"]`);
 const R1 = await attach((u) => isMeeting(u) && u.includes(`meeting=${C.id}`));
 await floor.evalJs(`document.getElementById('dlg')?.close(); true`);
 await waited(R1, `JSON.stringify([...document.querySelectorAll('.m-part')].map((n) => n.dataset.forAgent).sort()) === '["dev-2","ops-2"]'`, 'Resume brings both second sessions back into the room, under the names they had', { timeout: 25000 });

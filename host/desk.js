@@ -303,8 +303,12 @@ export class Desk {
     // working and idle, with no hook needed (src/floor.js, case 'state').
     // `at` on the host's clock, the transcript's: the board compares an API
     // error's `at` with it (QA, 0.17.6 M2), never with its own clock.
-    proc.on('init', () => this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'working', at: new Date().toISOString() }, true));
+    // `turnState` keeps the last of the two, which every registration says
+    // again (Host.register, `turn_state`): the board's record of it is reset
+    // by nothing a host does in between.
+    proc.on('init', () => { this.turnState = 'working'; this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'working', at: new Date().toISOString() }, true); });
     proc.on('result', (m) => {
+      this.turnState = 'idle';
       this.quickExits = 0;
       this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle' }, true);
       // A signed-out machine answers every turn with this (2.1.329's words).
@@ -336,6 +340,17 @@ export class Desk {
       this.sessionId = null;
       for (const id of this.asks.keys()) this.host.emit({ type: 'ask', channel: this.channel, agent: this.agent, request_id: id, gone: true }, true);
       this.asks.clear();
+      // Its turn is over with it. Said now, after its asks are gone (an idle
+      // is not taken over a standing host ask): the board keeps a desk's state
+      // across registrations (0.17.7), so a working left standing would
+      // stand until the next one said otherwise.
+      if (this.turnState === 'working') this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle' }, true);
+      this.turnState = 'idle';
+      // An end on purpose between two quick ones (code 0, as a /exit leaves,
+      // not measured on a real -p desk; or the host's own stop) is not a crash, and the two are not "in a row"
+      // (QA's L4 on #79: it was skipped here, so the count ran on through
+      // it and read the next crash as the second).
+      if (this.stopping || e.code === 0) this.quickExits = 0;
       if (!this.stopping && e.code !== 0) {
         // 127 is the shell's "command not found" (and a spawn error is the
         // same with no shell): Claude Code is not where the host was told it

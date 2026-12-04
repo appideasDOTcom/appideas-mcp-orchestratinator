@@ -173,6 +173,10 @@ export function readRecord(r) {
         // meta file carry; absent for the conversation's own: 2.1.330,
         // measured 2026-11-23 for task 352).
         agent: q.agent_id ?? null,
+        // The tool call it asks about (ask-probe.mjs read it on a real ask):
+        // a command does not count as waited on while its own permission
+        // stands (QA's L2 on #79).
+        ...(q.tool_use_id ? { tool_use_id: q.tool_use_id } : {}),
       };
     }
     // Anything else Claude Code asks of the host: a dialog it would have
@@ -326,16 +330,16 @@ export class Agent extends EventEmitter {
         return;
       }
       case 'tool_start':
-        for (const t of m.tools) if (t.id) this.fg.set(t.id, { label: t.label, since: Date.now() });
+        for (const t of m.tools) if (t.id) this.fg.set(t.id, { label: t.label, name: t.name, since: Date.now() });
         this.noteWaiting();
         return;
       case 'tool_end':
         for (const id of m.ids) this.fg.delete(id);
         this.noteWaiting();
         return;
-      case 'cancelled': this.asks.delete(m.request_id); this.armHeld(); break;
+      case 'cancelled': { const ask = this.asks.get(m.request_id); this.asks.delete(m.request_id); this.restartAsked(ask); this.armHeld(); break; }
       case 'reset': this.sessionId = null; break;
-      case 'permission': case 'question': case 'ask': this.asks.set(m.request_id, m); break;
+      case 'permission': case 'question': case 'ask': this.asks.set(m.request_id, m); if (m.kind === 'permission') this.noteWaiting(); break;
       case 'answered': {
         const w = this.controls.get(m.request_id);
         if (w) { clearTimeout(w.timer); this.controls.delete(m.request_id); w.resolve(m.ok ? { ok: true, response: m.response } : { ok: false, error: m.error ?? 'refused' }); }
@@ -408,7 +412,32 @@ export class Agent extends EventEmitter {
       const first = list.reduce((a, b) => (b.since < a.since ? b : a));
       return { kind, count: list.length, label: first.label ?? null, since: new Date(first.since).toISOString() };
     };
-    return pick([...this.fg.values()].filter((t) => now - t.since >= this.commandWaitMs), 'command') ?? pick([...this.bg.values()], 'background');
+    return pick([...this.fg].filter(([id, t]) => !this.askedFor(id, t) && now - t.since >= this.commandWaitMs).map(([, t]) => t), 'command') ?? pick([...this.bg.values()], 'background');
+  }
+
+  /**
+   * Whether a foreground command's own permission stands (QA's L2 on #79).
+   * The tool_use record comes before its can_use_tool (QA's reading), so a
+   * command whose prompt stood 10 s read as `waiting` on one not started,
+   * and its `since` held the time the prompt stood: the desk is asking, not
+   * waiting. The ask names its call by `tool_use_id`; one that names none
+   * (a Claude Code that does not send it) is matched by tool, the
+   * conversation's own asks only, since a subagent's commands are not here.
+   */
+  askedFor(id, t) {
+    for (const a of this.asks.values()) {
+      if (a.kind !== 'permission' || a.agent) continue;
+      if (a.tool_use_id ? a.tool_use_id === id : a.tool === t.name) return true;
+    }
+    return false;
+  }
+
+  /** A command's permission answered: its wait counts from now, not from the tool_use. */
+  restartAsked(ask) {
+    if (ask?.kind !== 'permission' || ask.agent) return;
+    const now = Date.now();
+    for (const [id, t] of this.fg) if (ask.tool_use_id ? ask.tool_use_id === id : ask.tool === t.name) t.since = now;
+    this.noteWaiting();
   }
 
   /** Say `waiting` when it changed, and look again when a command comes of age. */
@@ -419,7 +448,7 @@ export class Agent extends EventEmitter {
     const w = this.exited ? null : this.waitingNow(now);
     const said = JSON.stringify(w);
     if (said !== this.waitSaid) { this.waitSaid = said; this.emit('waiting', w); }
-    const young = [...this.fg.values()].map((t) => t.since + this.commandWaitMs - now).filter((ms) => ms > 0);
+    const young = [...this.fg].filter(([id, t]) => !this.askedFor(id, t)).map(([, t]) => t.since + this.commandWaitMs - now).filter((ms) => ms > 0);
     if (young.length && !this.exited) { this.waitTimer = setTimeout(() => this.noteWaiting(), Math.min(...young) + 5); this.waitTimer.unref?.(); }
   }
 
@@ -427,7 +456,9 @@ export class Agent extends EventEmitter {
   answer(requestId, response) {
     if (!this.asks.has(requestId)) return { ok: false, code: 'stale_request', error: 'that question is no longer open' };
     if (!this.write(answerLine(requestId, response))) return { ok: false, code: 'no_process', error: 'the desk\'s Claude Code is not running' };
+    const ask = this.asks.get(requestId);
     this.asks.delete(requestId);
+    this.restartAsked(ask);
     this.armHeld();
     return { ok: true };
   }

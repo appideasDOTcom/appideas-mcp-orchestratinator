@@ -268,6 +268,28 @@ try {
     eq([w.fg.size, w.waitingNow()?.kind, w.waitingNow()?.label], [0, 'background', 'Start the dev server'], 'a result clears a foreground command that never got its tool_result (an interrupt), and leaves the background job (I3)');
     clearTimeout(w.waitTimer);
   }
+  // QA's L2 on #79: a command's tool_use comes before its permission, so a
+  // prompt left standing read as waiting on a command that had not started.
+  {
+    const w = new Agent({ cwd: FIX, claude: STAND, env: process.env, commandWaitMs: 0 });
+    w.emit = () => true;
+    w.write = () => true;
+    w.line(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'fg-p', name: 'Bash', input: { command: 'npm test', description: 'Run the tests' } }] } }));
+    w.line(JSON.stringify({ type: 'control_request', request_id: 'cu-p', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'npm test' }, tool_use_id: 'fg-p' } }));
+    eq(w.waitingNow(), null, 'a command whose permission stands is not waited on: the desk is asking (L2)');
+    await new Promise((res) => setTimeout(res, 60));
+    const answeredAt = Date.now();
+    w.allow('cu-p');
+    const after = w.waitingNow();
+    assert(after?.kind === 'command' && Date.parse(after.since) >= answeredAt - 1, `and its wait counts from the answer, not from the tool_use (since ${after?.since}, answered ${new Date(answeredAt).toISOString()})`);
+    w.line(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'fg-q', name: 'Bash', input: { command: 'make' } }] } }));
+    w.line(JSON.stringify({ type: 'control_request', request_id: 'cu-q', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'make' }, tool_use_id: 'fg-q' } }));
+    w.line(JSON.stringify({ type: 'control_request', request_id: 'cu-s', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls' }, tool_use_id: 'sub-x', agent_id: 'sub1' } }));
+    eq([w.waitingNow()?.count, w.waitingNow()?.label], [1, 'Run the tests'], 'a second command asking is left out, the answered one still counts, and a subagent\'s ask holds nothing of the conversation\'s');
+    w.line(JSON.stringify({ type: 'control_cancel_request', request_id: 'cu-q' }));
+    eq(w.waitingNow()?.count, 2, 'a withdrawn ask lets its command count again');
+    clearTimeout(w.waitTimer);
+  }
   eq(readRecord({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'b', task_type: 'local_bash', description: 'd' }] }),
     { kind: 'background', tasks: [{ id: 'b', type: 'local_bash', label: 'd' }] }, 'background_tasks_changed is the whole list');
   eq(readRecord({ type: 'assistant', parent_tool_use_id: 'tu-parent', message: { content: [{ type: 'tool_use', id: 'x', name: 'Bash', input: { command: 'ls' } }] } }), null, 'a subagent\'s command is its own work, not the desk waiting');
