@@ -366,7 +366,9 @@ renderer started at the drop (a recreated window), and `/api/state`'s
 
 The watch is a script: `room-watch.sh <room id> <out>` (beside this file),
 run detached. The gaps are the differences between successive `live_at`
-values. Room 55 on his 0.17.6 app, 2026-12-04: touches every 30 s.
+values. Room 55 on his 0.17.6 app, 2026-12-04 16:05–16:15Z: 21 touches,
+every gap 30 s, no end (0.17.5's had been up to 251 s). Whether the window
+was covered the whole time was not known.
 
 ### A bell in his Mac's menu bar he doesn't recognise
 
