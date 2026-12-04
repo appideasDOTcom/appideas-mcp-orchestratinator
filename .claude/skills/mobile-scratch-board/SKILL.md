@@ -235,6 +235,23 @@ default, and a board on Never resumes an away pause within 5 s), and
 
 ## Needs you: one of every row type (contract board.mobile, "needs you")
 
+**All of them at once: `populate.sh`** (0.17.7's QA round), on a board
+`board.sh up` has made (same `MOBILE_SCRATCH_DIR`). It adds two teams, Autopilot's
+states, a guest's question, mail for five agents, an ended meeting
+(Earlier, with Resume), and last an API error ("Paused") and an
+agent_missing ("Stopped"). Types then draws 5 sections and Teams 4 teams:
+what the Needs you and Meetings windows are shot against
+(`shoot-listwin.mjs` in **verify-ui-change**). Measured: 10 rows, 5 Types
+sections in 5 columns at 1900. Two things it learned the hard way:
+- **An error on an agent with Autopilot on does not last**: the auto-nudge
+  starts a turn, and a turn that starts clears the error
+  (`clearDeskError`). So the errors go on desks with no Autopilot, after
+  everything else.
+- **`board.sh up` reseeds the board from nothing**, so after a `down` the
+  populate runs again.
+
+By hand, one type at a time:
+
 `needs[]` on `/api/floor` is the phone's Needs you list (CLAUDE.md, "Needs
 you for a phone"). check.sh's section "needs you" holds it. To put each
 type on a board by hand, here or on a real one (desktop-dev's sim1 was

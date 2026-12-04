@@ -1,6 +1,6 @@
 ---
 name: diagnose-handoff
-description: Find out why a desk on the orchestratinator floor is not behaving — a message that will not send, a reply that never arrives, a desk that reads working or asking when it is not, or a conversation that seems to be in the wrong place. Starts with the process layer (a desk's Claude Code is the host's stream-JSON child since 0.15.0). Use before forming any theory about the host, the server, or Claude Code. Also: a meeting room that drops (room-watch.sh), and an unknown bell in his Mac menu bar (whose process owns it; the phone's Live Activity is gone since 0.17.7).
+description: Find out why a desk on the orchestratinator floor is not behaving — a message that will not send, a reply that never arrives, a desk that reads working or asking when it is not, or a conversation that seems to be in the wrong place. Starts with the process layer (a desk's Claude Code is the host's stream-JSON child since 0.15.0). Use before forming any theory about the host, the server, or Claude Code. Also: a meeting room that drops (room-watch.sh), an unknown bell in his Mac menu bar (whose process owns it; the phone's Live Activity is gone since 0.17.7), and an "Electron unexpectedly quit… Reopen?" sheet on his screen (a test Electron, never his app).
 ---
 
 # Diagnosing a desk
@@ -417,6 +417,27 @@ are gone). So a second bell now is a desktop app instance: the osascript
 read above names its process. A test app launched without the stand-in
 tray is the likely one. The liveactivitiesd reads stay as the way to prove
 a phone app is NOT the cause.
+
+### "Electron unexpectedly quit while reopening windows" on his screen
+
+A macOS sheet over his work, again and again: "The last time you opened
+Electron, it unexpectedly quit while reopening windows. Do you want to try
+to reopen its windows again?" (2026-12-04, during desktop-dev's held
+chain). The app it names is **Electron**, the plain binary, so it is never
+his Orchestratinator.app: it is a test copy a chain starts and kills, and
+each kill leaves window-restore state that the next launch asks about. Read
+who, in one line:
+
+```bash
+ps -Ao pid,etime,command | command grep -i electron | command grep -v -e grep -e Orchestratinator.app -e Helper
+```
+
+That day it was `…/T/orch-desktop-copy/node_modules/electron/…`,
+desktop-dev's. The remedy is the launcher's, so it goes to that agent with
+the line read: `-ApplePersistenceIgnoreState YES` on every launch, and no
+`~/Library/Saved Application State/com.github.Electron.savedState` left
+before one (desktop-dev's D4). His answer meanwhile is Don't Reopen: it is
+the test copy's state, nothing of his.
 
 ## Two symptoms with known signatures
 

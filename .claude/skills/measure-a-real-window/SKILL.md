@@ -1,6 +1,6 @@
 ---
 name: measure-a-real-window
-description: Find out what Claude Code actually does — run a real Claude Code the way a desk runs it (stream-JSON, through host/agent.js) with protocol-probe.mjs, drive the whole floor end to end on a scratch board with floor-e2e.mjs, see what one prompt makes Claude Code ask and do next with ask-probe.mjs (subagent asks, allow rules, signed out), see what the floor files when a desk's Claude Code ends (SIGTERM, SIGKILL, an app quit) with desk-exit-probe.sh, see what Autopilot's auto-nudge does to a real desk (mid-turn, idle, off) with autopilot-probe.sh, see a meeting-room message reach a desk that is asking (issue #74) with room-asking-probe.sh, see a guest's nudge, refusals, presence and wake on an owner's real desk with guest-probe.sh and guest-wake-probe.sh, or measure one record order with a one-liner. Use before believing any claim about how Claude Code behaves, after every Claude Code update that touches the desk path, and before a release round.
+description: Find out what Claude Code actually does — run a real Claude Code the way a desk runs it (stream-JSON, through host/agent.js) with protocol-probe.mjs, drive the whole floor end to end on a scratch board with floor-e2e.mjs, see what one prompt makes Claude Code ask and do next with ask-probe.mjs (subagent asks, allow rules, signed out), see what the floor files when a desk's Claude Code ends (SIGTERM, SIGKILL, an app quit) with desk-exit-probe.sh, see what Autopilot's auto-nudge does to a real desk (mid-turn, idle, off) with autopilot-probe.sh, see a meeting-room message reach a desk that is asking (issue #74) with room-asking-probe.sh, see a guest's nudge, refusals, presence and wake on an owner's real desk with guest-probe.sh and guest-wake-probe.sh, see a desk's turn state against what its host said (a permission's wait, a long turn across registrations and a board restart, working over waiting, a crash-looping second session) with state-probe.sh, or measure one record order with a one-liner. Use before believing any claim about how Claude Code behaves, after every Claude Code update that touches the desk path, and before a release round.
 ---
 
 # Asking Claude Code instead of reasoning about it
@@ -366,6 +366,45 @@ desk any more. For a desk, use these:
    - **2.1.332 refuses a bare foreground `sleep`** in some prompts
      (desktop-dev on sim1): seed a long foreground command with a real one
      (a benchmark, a test run), and read `waiting.label` for what ran.
+
+12. **`state-probe.sh`: a desk's turn state, and what its host said about
+   it** (0.17.7's QA round, 2026-12-04; about 8 minutes of haiku turns).
+   Scratch board on 8985, `state-proxy.mjs` on 8986 between the host and
+   the board, this tree's host at a 10 s heartbeat (`HB=` to change it),
+   and `crashloop-claude.sh` as the host's Claude Code: the real one for
+   the main desk, exit 1 for a second session while `crash.flag` stands.
+   Each phase prints a RESULT line:
+   - A, L2: a Bash permission stood 15 s with 0 `waiting:command` from the
+     host, and the first came 10.2 s after the allow, `since` = the allow.
+   - D1 and D2: a 38 s turn with no tool, with the board restarted mid-turn
+     in D2. Before the registration fix, 69 of 75 and 23 of 27 reads were
+     idle; 0 and 0 after.
+   - B1: the host said `command`, and desk.waiting was set in 0 reads while
+     the turn ran.
+   - B2: waiting:background after the turn and not working, none during.
+   - C, L4: the second session started 3 times (made, then one per
+     message), stood `agent_crashloop` from the second, was not started
+     again in 75 s, and its sibling got 0 `<other-sessions>` lines.
+
+   ```bash
+   .claude/skills/measure-a-real-window/state-probe.sh [port]   # default 8985
+   ```
+
+   Why a proxy: `/api/floor` cannot say what the host said. Working
+   outranks waiting there, so a host's `command` wait is hidden while the
+   turn runs, and the probe needs the host's own words with times
+   (`events.jsonl`). Three traps it met:
+   - **Claude Code asked a permission for `node -e …` with `Bash(node:*)`
+     allowed** (2.1.332), and refused a bare `sleep 25`. A phase that is
+     not about prompts allows them itself (the probe's allower from phase
+     D on); one that is about a prompt holds it (A).
+   - **A board the probe restarts is started detached**, so it outlives
+     the probe if the run is cut. Its pid goes into `board.pid`, which the
+     runner's teardown kills. The first cut left one up for two hours.
+   - **The wrapper is copied into the scratch folder and given the real
+     `claude` path there**: a host passes a desk's Claude Code none of
+     its own variables (`windowEnv`), so a flag or log path in the
+     environment would not reach it.
 
 `autopilot-probe.mjs` now samples `working`, the host's state and the last
 turn for 4 s after the first auto-nudge lands: the 0.17.2 mid-turn

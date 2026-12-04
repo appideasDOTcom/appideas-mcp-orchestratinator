@@ -2161,6 +2161,24 @@ is broken rather than the fixture:
   `Stop` arrives, whatever its turns say. Seed the `Stop` when you want a desk
   merely `here`, or every hosted desk in your fixture animates its thought trail.
 
+## The list windows, populated (0.17.7)
+
+`shoot-listwin.mjs` shoots the Needs you window at 1900 and 1100 wide,
+light and dark, in each grouping, the Meetings window at 440, and the
+floor's head, printing each grouping's sections, columns and rows beside
+its shot. It reads a board that **mobile-scratch-board**'s `populate.sh`
+has filled. That pair is what site-designer's "Needs you at 1900 with 5+
+sections" was answered with.
+
+**A row that proves an order of calls stubs both ends and records them.**
+check-listwin's "a press opens the window before anything is awaited"
+replaces `window.open` and `navigator.locks.query` for one dispatched
+press, records the order, and puts both back in `finally`. Mind what the
+stub leaves: the page keeps the fake window as the list's handle, so mark
+it `closed` after. A stubbed Resume of a running meeting marked its room
+open in that browser, and the next real press only raised. Those rows run
+last for that reason.
+
 ## A mock-up before a design decision
 
 When costmo wants to see options before deciding (the 0.17.2 room icon: a

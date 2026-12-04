@@ -1260,6 +1260,90 @@ ends everywhere else.
   tree; "Forget this computer" for dead duplicate boards, built in 0.17.7
   (desktop-dev, service v21).
 
+**The QA round** (2026-12-04, PR #80; merged as 3f5d787, core's last
+commit 3ed58d3 = patches A and B, QA's chain EXIT=0):
+- **The header's board | floor is one segmented control** (costmo, in the
+  room: "like the three-way auto/light/dark settings switch … only
+  smaller"). The reference is the phone's Settings ▸ Appearance, not the
+  desktop app's (a `<select>`). site-designer's spec, taken whole: 24 px,
+  12 px text, radius on the end parts (not `overflow: hidden`, which clips
+  the focus ring), equal columns that reserve each word's bold width, and
+  `--seg-on` (plain `--accent` under white is 4.47:1). `aria-pressed`
+  follows `.on` in `setView`. `.chip`, `.on` and `data-view` are kept, so no
+  check's selector changed.
+- **A registration no longer resets a desk to idle** (last round's item,
+  not in #80 as reviewed). `upsertHostedDesk` wrote `state = 'idle'` at
+  every registration: every heartbeat, every bind, and the re-register
+  after a board restart. Only a turn's `init` said working again, so a turn
+  whose newest row was not a tool read idle until it ended. Measured on a
+  real 2.1.332 at a 10 s heartbeat: 69 of 75 reads idle in a 38 s turn with
+  no tool, and 23 of 27 with the board restarted mid-turn; 0 and 0 after.
+  - The host says each desk's turn again at every registration, as a
+    `turn_state` event in its own ordered events, not as a field. A turn
+    that ends after that line is said after it, so its idle is the last
+    word (QA's inverse a). Registering with `turns: true` makes the board
+    keep the state (`keep_state`).
+  - `turn_state` never touches a standing prompt or `offline`. The offline
+    guard was found by test:host: a turn said before the host let a desk go
+    arrived after the registration that took it offline. It does put
+    right an `awaiting` left over after its prompt ended.
+  - A desk whose Claude Code exits mid-turn says idle at once, after its
+    asks' `gone` (a SIGTERM, which a real one exits 143 on, says nothing
+    else).
+  - A host from before resets to idle, as always.
+- **The host says its clock at registration** (QA's F1, `hostSkew`,
+  `hostNow`). `workedAt` and an error's `at` are both on the host's clock,
+  and the board bounded the work by its own now. A host two minutes ahead
+  had its work clamped back, and an old error re-sent after new work stood
+  again. A host that says no clock is bounded by the board's now, as before.
+- **In a browser, window.open comes before any await** (costmo's ruling: a
+  Safari risk). `openListWin` and the Meetings window's Resume
+  (`resumeMeetingAt`) open a blank, unnamed window at the press, then read
+  (the list lock; a fresh `/api/floor`), then send it on, or close it and
+  raise the one that is open. Blank because a list page takes its lock as
+  it loads, and unnamed because under the room's or list's name it would be
+  the open window itself. The page names itself on load. In the desktop app
+  the read comes first, as before: it has no popup blocker and maps every
+  window.open by its address.
+- **Resume reads the board again at the press** (QA, 7529). An Earlier row
+  drawn before its meeting ran again loaded `resume=1` into the running
+  room, and what was typed there was lost.
+- Needs you's hover says "in every building" with two or more (the count is
+  the whole board's; site-designer's words). `window.floorResumeMeeting` is
+  gone with the Recent dialog.
+- **0.17.8's first item** (costmo, by dialog, QA 7587): a guest is offered
+  Mark read on another operator's agents, and the board refuses it
+  (`relay_guest_scope`; Mark read there is the owner's, `readRefusal`).
+  Seen on his PC (guest e3-pc15) at 19:35:58Z. Two doors: the floor's bulk
+  select ▸ Mark read (`readPlan` in src/ui/floor.js takes every selected
+  desk with mail) and the backlog dialog's Mark read (app.js `advance`, no
+  mine check). Leave out `d.mine === false` for a guest viewer in both, and
+  add a check-guest row. Needs you's menu already does (`readable`).
+- **Owed to 0.18.x** (costmo's deferral by dialog, QA 7547):
+  - An outside (terminal) desk still gets `turn_state` idle at each
+    registration (host/index.js, register()). It should send none for a
+    desk whose process isn't the host's.
+  - J5: the idle on a mid-turn exit (host/desk.js, the exit handler) has a
+    row whose 0.7 s heartbeat also rescues it, so the row reads the pair,
+    not the line.
+  - J8 and J9 in check-listwin: a held-elsewhere close, and a running
+    meeting's Resume with no window here (QA's reader checks in its rig).
+  - `hostSkew` is empty after a board restart until each host's next
+    registration.
+  - Carried from his 0.17.7 ruling: leadOf's transit credit, and L2's
+    fallback.
+- Tools left in this round, each run once as saved:
+  - `measure-a-real-window/state-probe.sh` (item 12 there), the round's
+    real-Claude-Code readings in one run. It logs what the host says with a
+    proxy (`state-proxy.mjs`), and makes one second session crash-loop
+    (`crashloop-claude.sh`).
+  - `mobile-scratch-board/populate.sh`: every Needs you row type, and an
+    Earlier meeting.
+  - `verify-ui-change/shoot-listwin.mjs`: the list windows at 1900 and
+    1100, each grouping, light and dark.
+  - diagnose-handoff's note on the "Electron unexpectedly quit" sheet: a
+    test Electron's, never his app's.
+
 ## The 0.17.6 round (2026-12-03)
 
 costmo's list of five, in meeting room 55 (desktop-dev, service-dev,
@@ -5467,6 +5551,7 @@ operator's live floor.
   |---|---|
   | `src/ui/*` | `test:floor`, and the page checks for the area (**verify-ui-change**); `test:markdown` also reads `floor.js` (the renderer), `test:update` reads `app.js`; a desk's glass or sign **check-waiting**, a failed poll **check-freeze**, the head's buttons or the Needs you and Meetings windows **check-listwin** |
   | waiting (`readRecord`'s background/tool records, `waitingNow`, `cleanWaiting`, `desk.waiting`) or the sessions notice (`sessionNoticePlan`, `noticeSessions`, `otherSessions`) | `test:agent`, `test:floor`, `test:host`, `test:seats`; on a real Claude Code `sessions-probe.sh` (**measure-a-real-window**) |
+  | a desk's turn state (`state` / `turn_state` events, `keep_state` in `upsertHostedDesk`, `hostSkew`, the crash loop) | `test:floor`, `test:host`, `test:service`; on a real Claude Code `state-probe.sh` (**measure-a-real-window**) |
   | server `src/*.js` | `smoke`, `test:admin`, `test:auth`, `test:boardlog`, `test:floor` |
   | `host/index.js`, `dialog.js`, `history.js`, `log.js` | `test:host`, and `test:seats` for `index.js`; `test:floor` and `test:update` also read `index.js` |
   | `host/dialog-win.ps1` | `test:host` (the command rows); what it does on a screen only by hand on Windows, from a hidden scheduled task, with somebody watching (the header of `host/dialog.js`) |
