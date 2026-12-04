@@ -734,6 +734,28 @@ window.orchSharing = {
   get: () => (hdr.sharing ? JSON.parse(JSON.stringify(hdr.sharing)) : null),
 };
 
+/* The desktop app's word that its operator is at the desk (board.push,
+   0.17.8; costmo by dialog: "Quiet while at the desk"). The app calls set()
+   on every board page it has, at once on a change and again every 30 s
+   (desktop-dev 7629). Only a page on the board's own machine says it: a page
+   seen remotely, a guest's floor through the relay among them, is not this
+   board's desk, and the board would refuse it (relay_local_only). Until the
+   page knows which it is, the word waits, and goes when the viewer is read. */
+const presence = { want: null, sent: 0 };
+function sayPresence() {
+  if (presence.want == null) return;
+  const viewer = ui.state?.viewer ?? globalThis.floorViewer?.() ?? null;
+  if (!ui.state && !viewer) return;
+  if (viewer?.remote || viewer?.role === 'guest') return;
+  const active = presence.want;
+  presence.want = null;
+  fetch('./api/push/presence', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ active }) })
+    .then(() => { presence.sent = Date.now(); }).catch(() => {});
+}
+window.orchPresence = {
+  set: (v) => { presence.want = !!v?.active; sayPresence(); return true; },
+};
+
 /* ---------- formatting ---------- */
 
 const esc = (s) =>
@@ -1547,8 +1569,21 @@ async function backlogDialog(channel, agent, seen = null) {
   const names = (c?.agents ?? []).map((x) => x.agent);
   const who = nameAndId(channel, agent);
   const list = a.unread_list ?? [];
+  // A guest reaches no /api/admin route, so it gets no reassign, no close and
+  // no advance here: its own agent's mail is marked read through Needs you's
+  // route, and another operator's is not offered at all (floorReadDoor,
+  // 0.17.8's first item). The owner's dialog is as it was.
+  const guest = window.floorViewer?.()?.role === 'guest';
+  const door = guest ? (window.floorReadDoor?.(channel, agent) ?? null) : { door: 'admin' };
 
-  const rows = list.length ? list.map((m) => `
+  const rows = list.length ? list.map((m) => guest ? `
+    <div class="task-row">
+      <div>
+        <span class="ref">#${m.id}</span> <span class="title">${esc(excerpt(m.body))}</span>
+        <span class="badge ${m.to ? 'opened' : 'claimed'}">${m.to ? 'direct' : 'broadcast'}</span>
+        <div class="muted mono tiny">sent by ${esc(nameOf(channel, m.from))} · ${age(m.created_at)}</div>
+      </div>
+    </div>` : `
     <div class="task-row">
       <div>
         <span class="ref">#${m.id}</span> <span class="title">${esc(excerpt(m.body))}</span>
@@ -1573,15 +1608,17 @@ async function backlogDialog(channel, agent, seen = null) {
       on <span class="mono">${esc(channel)}</span> · ${esc(a.presence)}${a.sessions ? ` · ${a.sessions} live session${n(a.sessions)}` : ''} · seen ${age(a.last_seen)}${a.unread > list.length ? ` · showing ${list.length} of ${a.unread}` : ''}
     </p>
     <div class="task-list">${rows}</div>
-    <p class="dlg-note">
+    ${guest ? `<p class="dlg-note">${door ? 'Mark all read marks these read for this agent. The log keeps the record.' : `Marking ${esc(nameOf(channel, agent))}'s messages read is its own operator's.`}</p>` : `<p class="dlg-note">
       Whether an agent has seen a message is one cursor, not a flag per message — so <b>close</b> marks that
       message read <b>and anything older than it</b>. Closing the top row is the same as marking all read.
       Either way ${esc(nameOf(channel, agent))} never sees them, and the log keeps the record. Changing the dropdown re-addresses
       the message immediately.
-    </p>
+    </p>`}
     <div class="dlg-foot">
       <button type="button" class="btn" data-do="cancel">Cancel</button>
-      <button type="button" class="btn primary" data-do="advance" data-up-to="${upTo}" ${at}>Mark all read (operator)</button>
+      ${!door ? ''
+        : door.door === 'needs' ? `<button type="button" class="btn primary" data-do="read-needs" data-key="${esc(door.key)}" ${at}>Mark all read</button>`
+        : `<button type="button" class="btn primary" data-do="advance" data-up-to="${upTo}" ${at}>Mark all read (operator)</button>`}
     </div>
   `);
 }
@@ -3102,6 +3139,7 @@ async function tick({ background = false } = {}) {
     noteReach(false);
   } finally {
     inFlight = false;
+    sayPresence();
   }
 }
 
@@ -3251,6 +3289,15 @@ el.dlgBody.addEventListener('click', (e) => {
       break;
     case 'advance':
       act(() => admin('agent/advance', { channel: d.channel, agent: d.agent, up_to_id: Number(d.upTo) }));
+      break;
+    // A guest's own agent (floorReadDoor): Needs you's mark read, by the
+    // agent's nudge row, since a guest reaches no /api/admin route.
+    case 'read-needs':
+      act(async () => {
+        const got = await floorPost('needs/read', { keys: [d.key] });
+        if (!got?.read?.length) throw new Error(got?.skipped?.[0]?.code === 'gone' ? 'Nothing to mark read any more.' : `Not marked read (${got?.skipped?.[0]?.code ?? 'refused'}).`);
+        return got;
+      });
       break;
     // --- take a desk / leave a desk. See deskDialog below.
     case 'desk-look':

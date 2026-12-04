@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS } from '../src/floor.js';
 import { addressed, otherSessions } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -3665,6 +3665,22 @@ try {
     eq(readChip(rp).text, 'Mark read · 4', 'and the count is on the control before it runs');
     assert(/cannot be undone/.test(readChip(rp).title), 'which says it cannot be undone');
     eq(readChip(readPlan([])).disabled, true, 'with nothing unread there is nothing to press');
+    {
+      // 0.17.8's first item (costmo by dialog, QA 7587): a guest reaches no
+      // /api/admin route, so its own agents go through Needs you's mark read
+      // by their nudge row, another operator's agents are offered nothing,
+      // and the owner is as before.
+      const d = (agent, mine, unread = 3) => ({ agent, persona: agent, mine, board: { unread, unread_max_id: 90 } });
+      const desks = [d('own', true), d('theirs', false), d('norow', true), d('quiet', true, 0)];
+      const keys = { own: 'nudge:own:90' };
+      const guest = { role: 'guest' };
+      const gp = readPlan(desks, guest, (x) => keys[x.agent] ?? null);
+      eq(gp.rows.map((r) => `${r.agent}:${r.door}:${r.key ?? ''}`), ['own:needs:nudge:own:90'], 'a guest marks only its own agent with a nudge row, through Needs you');
+      eq(gp.total, 3, 'and the count on the control is that agent\'s alone');
+      eq(readPlan(desks, guest, () => null).total, 0, 'a guest with no nudge rows is offered no Mark read');
+      eq(readPlan(desks, { role: 'owner' }, () => null).rows.map((r) => `${r.agent}:${r.door}`), ['own:admin', 'theirs:admin', 'norow:admin'], 'the owner marks every agent through advance, as before');
+      eq(readPlan(desks).rows.length, 3, 'and a page with no viewer is the owner\'s');
+    }
     sql.prepare(`INSERT INTO messages (channel, from_agent, to_agent, body) VALUES (?, 'win', 'hook', '"arrived after the draw"')`).run(CHB);
     const actBefore = new Set((await fetch(`${HOST}/api/activity?limit=500&channel=${CHB}`).then((r) => r.json())).rows.map((r) => JSON.stringify(r)));
     for (const r of rp.rows) eq((await postJson('/api/admin/agent/advance', { channel: CHB, agent: r.agent, up_to_id: r.upTo })).status, 200, `${r.agent} marked read to ${r.upTo}`);
@@ -5081,6 +5097,39 @@ try {
         const long = markNeeds({ channels: [{ channel: 'x', desks: [{ agent: 'a', board: { unread: 1, unread_max_id: 1 }, nudge: { ok: true, waiting: 1, due: true } }] }], queue: [] }, new Map([['x|a', { message: { id: 1, from: 'b', text: `one\n\n  two ${'w'.repeat(400)}`, at: '2026-12-01T00:00:00Z' }, task: null }]])).needs[0].text;
         eq([long.length, long.startsWith('one two w'), long.endsWith('…')], [NEEDS_TEXT_MAX, true, true], `a row's words are one run of text, cut at ${NEEDS_TEXT_MAX}`);
         eq(needsNamed({ needs: g }, ['p:x/p:r1', 'zz', 'p:x/p:r1']).map((n) => n.agent), ['p'], 'keys name rows, each once, and a key that is no row names nothing');
+      }
+      {
+        // Push (contract board.push, 0.17.8): what the board says to the
+        // service, per operator. Each rule the round's; see pushSummary.
+        const T = Date.parse('2026-12-04T12:00:00Z');
+        const ago = (m) => new Date(T - m * 60_000).toISOString();
+        const needs = [
+          { key: 'p:x/q:r1', type: 'question', channel: 'x', agent: 'q', persona: 'Quinn', building: 'b1', meeting: null, since: ago(1), text: 'the secret question' },
+          { key: 'p:x/b:r2', type: 'permission', channel: 'x', agent: 'b', persona: 'Ben', building: 'b1', meeting: 4, since: ago(1), tool: 'Bash', text: 'rm -rf secrets' },
+          { key: 'p:x/g:r3', type: 'permission', channel: 'x', agent: 'g', persona: 'Gail', building: 'b1', meeting: null, since: ago(1), tool: 'Read' },
+          { key: 'e:x/q:t', type: 'error', channel: 'x', agent: 'q', since: ago(1) },
+          { key: 'n:x/n:9:0', type: 'nudge', channel: 'x', agent: 'n', due: true, since: ago(2), what: 'message' },
+          { key: 'n:x/j:9:0', type: 'nudge', channel: 'x', agent: 'j', due: false, nudged_at: ago(0), since: ago(30) },
+          { key: 'n:x/a:9:0', type: 'nudge', channel: 'x', agent: 'a', due: true, since: ago(9) },
+          { key: 'n:x/o:9:0', type: 'nudge', channel: 'x', agent: 'o', due: true, since: ago(11) },
+        ];
+        const opOf = (c, a) => (a === 'g' ? 'op_gail' : 'owner');
+        const auto = (c, a) => a === 'a' || a === 'o';
+        const ps = pushSummary(needs, opOf, { autopilotOn: auto, nowMs: T });
+        const own = ps.operators.find((o) => o.op === 'owner');
+        const gail = ps.operators.find((o) => o.op === 'op_gail');
+        eq(own.items.map((i) => i.key), ['p:x/q:r1', 'p:x/b:r2', 'n:x/n:9:0', 'n:x/o:9:0'], 'push: a question, a permission and a due nudge are items; an error, a just-nudged agent and an Autopilot agent under 10 min are not');
+        eq(gail.items.map((i) => i.key), ['p:x/g:r3'], "another operator's agent's prompt is that operator's item, never the owner's");
+        eq([own.badge, gail.badge], [7, 1], "the badge counts every one of an operator's own rows, with no Autopilot gate");
+        eq(own.items.find((i) => i.kind === 'permission'), { key: 'p:x/b:r2', kind: 'permission', channel: 'x', building: 'b1', meeting: 4, agent: 'b', persona: 'Ben', tool: 'Bash', since: ago(1), autopilot: false }, 'an item says who, where, what kind and a tool name: never the agent\'s words');
+        assert(!JSON.stringify(ps).includes('secret'), 'no question text or command reaches the summary');
+        eq(own.items.find((i) => i.agent === 'o').autopilot, true, 'an Autopilot item says so');
+        eq(PUSH_AUTOPILOT_WAIT_MS, 600_000, "Autopilot's wait is 10 minutes (costmo's pick)");
+        eq(pushSummary(needs, opOf, { autopilotOn: auto, nowMs: T }).rev, ps.rev, 'the same state is the same rev, so a restarted board does not read as new');
+        assert(pushSummary(needs.slice(1), opOf, { autopilotOn: auto, nowMs: T }).rev !== ps.rev, 'an item gone moves the rev');
+        eq(pushSummary(needs, opOf, { autopilotOn: auto, nowMs: T, present: { active: true, at: T - 5000 } }).present.active, true, 'the desktop says its operator is at the desk');
+        eq(pushSummary(needs, opOf, { autopilotOn: auto, nowMs: T, present: { active: true, at: T - PRESENT_STALE_MS } }).present.active, false, 'and that goes stale when it is not said again');
+        assert(pushSummary(needs, opOf, { autopilotOn: auto, nowMs: T, present: { active: true, at: T } }).rev !== ps.rev, 'being at the desk moves the rev, so the long poll answers it');
       }
       for (const a of ['noa', 'oli', 'mia']) await mcpCall(a, 'poll_messages', {});
       f = await fl();

@@ -164,8 +164,27 @@ await sleep(4000);
 const opened = (await openWindows()).filter((u) => u.includes(`meeting=${C.id}`));
 ok(opened.length === 1, 'two app floors loading together open it once', JSON.stringify(opened));
 ok(!(await heldNow()).some((h) => h.id === C.id), 'and it is not held any more');
-await C2.click('[data-act="m-end"]');
-ok(!!await until(async () => !!(await meetingRow(C.id))?.ended_at), 'its own End meeting ends it');
+
+console.log('\nin the desktop app, closing a room\'s own window keeps the meeting (0.17.8, his ruling)');
+// The room's window as the app's: its user agent, then a reload, which is a
+// close and an open in one (the reload's /open takes the meeting back).
+await C2.beforeLoad(UA);
+await C2.goto(await C2.evalJs('location.href'));
+await waited(C2, `document.querySelectorAll('.m-part').length === 2 && / OrchestratinatorDesktop\\//.test(navigator.userAgent)`, 'reloaded as the app\'s window, the room takes its desks back');
+ok(!(await meetingRow(C.id))?.ended_at, 'and the reload ended nothing');
+await C2.evalJs('window.close(), 1').catch(() => {});
+await sleep(3000);
+const cRow = await meetingRow(C.id);
+const cOpen = (await (await fetch(`${base}/api/floor`)).json()).meetings.find((m) => m.id === C.id) ?? null;
+ok(!cRow?.ended_at && cOpen?.standing === true && cOpen?.held_other === true, 'closed by its window controls, the meeting runs on, standing, opened by a click', JSON.stringify({ ended_at: cRow?.ended_at, standing: cOpen?.standing, held_other: cOpen?.held_other }));
+await waited(app1, boxOn(C.id), 'its box stands on the app\'s floor');
+await sleep(5000);
+ok(!(await openWindows()).some((u) => u.includes(`meeting=${C.id}`)), 'and the app\'s floor does not reopen it by itself', JSON.stringify(await openWindows()));
+await app1.press(`svg.room .meetBox[data-meeting="${C.id}"] .meetLabel`);
+const C3 = await attach((u) => isMeeting(u) && u.includes(`meeting=${C.id}`), { timeout: 8000 });
+await waited(C3, `document.querySelectorAll('.m-part').length === 2`, '"In a meeting", pressed, opens the room with both desks');
+await C3.click('[data-act="m-end"]');
+ok(!!await until(async () => !!(await meetingRow(C.id))?.ended_at), 'and only End meeting ends it');
 
 console.log(`\n${fails ? 'FAIL' : 'PASS'} · ${fails ? `${fails} of ${total} red` : `${total} ✓`}`);
 process.exit(fails ? 1 : 0);
