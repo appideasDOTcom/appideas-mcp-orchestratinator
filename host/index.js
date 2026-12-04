@@ -337,6 +337,10 @@ class Host {
         return { version, probe: rev, at: at(), ok: r.fails === 0, total: r.total, differed: r.rows.filter((x) => !x.ok).map(({ what, saw }) => ({ what, saw })) };
       }, (err) => ({ version, probe: rev, at: at(), error: err.message }))
       .then((res) => {
+        // A probe the host's own stop ended proves nothing about Claude
+        // Code: kept, it would read "could not be checked" for this version
+        // for good. Left unkept, the next run checks it again.
+        if (this.stopping) return;
         const all = read();
         all[version] = res;
         try {
@@ -1928,6 +1932,10 @@ class Host {
     // conversation is on disk; the next run of the host resumes it at the
     // desk's next message.
     await Promise.all([...this.desks.values()].map((d) => d.stop().catch(() => {})));
+    // And the protocol probe's own Claude Code, if a stop lands while it runs
+    // (C.endProbes; desktop-dev's rehearse:lifecycle found one left behind).
+    const probing = C.endProbes();
+    if (probing) log(`ended the protocol probe's Claude Code (${probing}), which was still running`);
     // One last read of every desk's transcript, so what was written between
     // the relay's last tick and the stop reaches the floor (pc-developer,
     // measured on Windows: a reply finished 234 ms before a stop was never
@@ -2058,6 +2066,7 @@ async function main() {
   // here: the next run's endLeftoverDesks is for that.
   process.on('exit', () => {
     for (const d of host.desks.values()) { try { d.proc?.kill('SIGTERM', { sync: true }); } catch { /* gone */ } }
+    try { C.endProbes({ sync: true }); } catch { /* gone */ }
   });
   // And when the process that started it says so, which is the only stop
   // Windows has: Task Scheduler's own is a kill with no signal (measured), so

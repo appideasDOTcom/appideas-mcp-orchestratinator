@@ -1271,6 +1271,15 @@ run from it; the boards popout draws it as a `mine: true` row).
    `board.sh guest --as-owner` (**mobile-scratch-board**) makes a guest named
    as the owner, for `answer_by.you: true`. check-guest shoots a guest's view
    of an owner's agents on Autopilot (a dimmed switch, never a usable one).
+   **A host's stop ends the protocol probe's Claude Code too**
+   (desktop-dev's rehearse:lifecycle at 1d6485c: a quit that landed while
+   the probe ran left its Claude Code running, parent 1, for minutes).
+   `endProbes` in `host/canary.js`, called from the host's stop and its
+   `exit` handler, ends any running and refuses the probe a new one (it
+   starts a second, a resume, partway through); every wait in the probe ends
+   when its process does, so a stopped probe settles in about 3 s; and a
+   result from a probe the stop ended is not kept, or that version would read
+   "could not be checked" for good. test:agent's row, with three mutants.
    And the mid-turn `working: false` that 0.17.2's autopilot-probe read 2 of
    2 times did not reproduce on this tree: 12 samples over 4 s after the
    nudge landed, every one working with the host's state `working`

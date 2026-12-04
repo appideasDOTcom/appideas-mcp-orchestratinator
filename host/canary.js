@@ -50,6 +50,24 @@ export function probeNode({ env = process.env, versions = process.versions, exec
   return exists(carried) ? carried : 'node';
 }
 
+/**
+ * The probe's own Claude Codes while it runs, so a host that stops ends them
+ * with its desks (0.17.6, desktop-dev's rehearse:lifecycle: an app quit that
+ * landed mid-probe left the probe's Claude Code running, parent 1, for
+ * minutes after the host was gone). `endProbes` ends any still running and
+ * refuses the probe a new one: it starts a second partway through (a resume),
+ * which a quit can land between.
+ */
+const probes = new Set();
+let probesEnded = false;
+export function endProbes({ sync = false } = {}) {
+  probesEnded = true;
+  for (const a of probes) { try { if (sync) a.kill('SIGTERM', { sync: true }); else a.stop({ graceMs: 1000 }); } catch { /* gone */ } }
+  return probes.size;
+}
+/** For the suites: the probe's Claude Codes running now. */
+export function probesRunning() { return probes.size; }
+
 export async function probeClaude({ claude = 'claude', model = 'haiku', dir, say = () => {} } = {}) {
   const rows = [];
   let fails = 0;
@@ -93,20 +111,32 @@ rl.on('line', (l) => {
   let a = null;
   try {
   const records = [];
+  // A stop (endProbes) ends every wait at once: nothing more will come.
+  const pause = (ms) => (probesEnded ? Promise.resolve() : sleep(ms));
   const start = (resume = null) => {
     // In default mode whatever the person's settings say: its rows measure a
     // permission being asked, and under a `defaultMode` of auto nothing asks,
     // so every launch would read as Claude Code having changed (measured on
     // 2.1.331: settings auto and no flag, init auto; with this flag, default).
+    if (probesEnded) throw new Error('the host is stopping');
     const a = new Agent({ cwd: CWD, env: windowEnv(), resume, mcpConfig: MCP, model: MODEL, permissionMode: 'default', claude: CLAUDE, shell: process.platform === 'win32' ? null : shellFor() });
     a.on('record', (r) => records.push({ at: Date.now(), r }));
+    probes.add(a);
+    a.once('exit', () => probes.delete(a));
     a.start();
     return a;
   };
+  // Nothing comes from a process that has gone (its own end, or the host's
+  // stop through endProbes): the wait ends then, not at its timeout, so a
+  // probe a stop ended stops too instead of sitting out every step.
   const next = (a, kind, ms = 90_000, pred = () => true) => new Promise((res) => {
-    const t = setTimeout(() => { a.off(kind, on); res(null); }, ms);
-    function on(m) { if (!pred(m)) return; clearTimeout(t); a.off(kind, on); res(m); }
+    if (a.exited && kind !== 'exit') return res(null);
+    const done = (v) => { clearTimeout(t); a.off(kind, on); a.off('exit', gone); res(v); };
+    const t = setTimeout(() => done(null), ms);
+    function on(m) { if (pred(m)) done(m); }
+    function gone() { if (kind !== 'exit') done(null); }
     a.on(kind, on);
+    a.on('exit', gone);
   });
   const turn = async (a, text, ms = 120_000) => {
     const ended = next(a, 'result', ms);
@@ -118,7 +148,7 @@ rl.on('line', (l) => {
   a = start();
 
   say('\nstarting');
-  await sleep(3000);
+  await pause(3000);
   row(!records.some(({ r }) => r.type === 'system' && r.subtype === 'init'), 'nothing is said before the first message (no init at start)', records.map(({ r }) => `${r.type}/${r.subtype ?? ''}`).join(' '));
   row(!a.exited, 'and the process is still running, waiting on its input', a.exited ? JSON.stringify(a.exited) : '');
 
@@ -167,7 +197,7 @@ rl.on('line', (l) => {
   // Claude Code queues a message written while a permission stands at once.
   const takenHeld = () => records.some(({ r }) => (r.type === 'command_lifecycle' && r.command_uuid === heldUuid && (r.state === 'started' || r.state === 'completed'))
     || (r.type === 'user' && r.isReplay && r.uuid === heldUuid));
-  await sleep(6000);
+  await pause(6000);
   row(!takenHeld(), 'a message written while a permission stands is not taken while it stands (the host holds it, and starts its receipt clock at the answer)');
   a.allow(p?.request_id);
   // The wait after the answer is the host's own: TAKEN_TIMEOUT_MS (30 s),
@@ -182,15 +212,15 @@ rl.on('line', (l) => {
   // taken 18.4 s after it was written, 32 of 32. A message never taken still
   // waits out the 30 s and reads red.
   const tAnswer = Date.now();
-  while (!takenHeld() && Date.now() - tAnswer < TAKEN_TIMEOUT_MS) await sleep(250);
+  while (!takenHeld() && !probesEnded && Date.now() - tAnswer < TAKEN_TIMEOUT_MS) await pause(250);
   row(takenHeld(), `a message held by a permission is taken once the permission is answered (${Date.now() - tHeld} ms after it was written)`);
-  await sleep(1500);
+  await pause(1500);
   // Sent while the allowed command runs (its sleep 5), so the turn is running.
   const mid = await a.send('Also end your reply with the word PROBE-MID.');
   row(mid.ok, 'a message sent while the turn runs is taken at once', mid.error);
   let res = await ended;
   row(res?.ok && /PROBE-BASH/.test(res.text), 'the allowed command ran', res?.text);
-  await sleep(4000);
+  await pause(4000);
   const extra = records.filter(({ r }) => r.type === 'result').length - resultsBefore;
   row(/PROBE-MID/.test(res?.text ?? '') || extra >= 2, `the mid-turn message is answered (in that turn's result, or one more turn: ${extra} result(s))`, res?.text);
 
@@ -232,7 +262,7 @@ rl.on('line', (l) => {
   // background would end the turn on its own and prove nothing.
   ended = next(a, 'result', 180_000);
   await a.send('Write a 1500-word story about a lighthouse keeper. Use no tools.');
-  await sleep(3000);
+  await pause(3000);
   const tStop = Date.now();
   c = await a.control('interrupt');
   res = await ended;

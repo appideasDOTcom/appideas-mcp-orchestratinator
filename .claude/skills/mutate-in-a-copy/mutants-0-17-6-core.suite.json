@@ -159,5 +159,26 @@
   "src/floor.js",
   "name: name ?? (o?.op ? 'a guest' : 'the board owner'),",
   "name,"
+ ],
+ [
+  "probe: its Claude Code not tracked",
+  "agent",
+  "host/canary.js",
+  "    probes.add(a);\n",
+  "\n"
+ ],
+ [
+  "probe: a stopped probe's waits run their course",
+  "agent",
+  "host/canary.js",
+  "  const pause = (ms) => (probesEnded ? Promise.resolve() : sleep(ms));",
+  "  const pause = (ms) => sleep(ms);"
+ ],
+ [
+  "probe: a stopped probe may start another",
+  "agent",
+  "host/canary.js",
+  "    if (probesEnded) throw new Error('the host is stopping');\n",
+  "\n"
  ]
 ]

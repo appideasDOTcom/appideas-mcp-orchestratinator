@@ -20,6 +20,7 @@
 import { writeFileSync, chmodSync, mkdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Agent, readRecord, agentArgs, userLine, spawnPlan, winQuote } from '../host/agent.js';
+import { probeClaude, endProbes, probesRunning } from '../host/canary.js';
 
 let failures = 0;
 const assert = (cond, msg) => { console.log(`  ${cond ? '✓' : '✗'} ${msg}`); if (!cond) failures++; };
@@ -260,6 +261,30 @@ try {
   eq(readRecord({ type: 'assistant', parent_tool_use_id: 'tu-parent', message: { content: [{ type: 'tool_use', id: 'x', name: 'Bash', input: { command: 'ls' } }] } }), null, 'a subagent\'s command is its own work, not the desk waiting');
   eq(readRecord({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'x', name: 'Read', input: {} }] } }), null, 'a tool that is not a command is not waited on');
   eq(readRecord({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'x', name: 'Bash', input: { command: 'npm test\nmore' } }] } }).tools[0].label, 'npm test', 'with no description, the command\'s first line');
+
+  console.log('\n  the protocol probe ends with its host (0.17.6)');
+  {
+    // desktop-dev's rehearse:lifecycle: a quit while the probe ran left its
+    // Claude Code running, parent 1, for minutes. A host's stop calls
+    // endProbes; this is that call landing mid-probe.
+    mkdirSync(`${FIX}/probe`, { recursive: true });
+    const run = probeClaude({ claude: STAND, model: 'haiku', dir: `${FIX}/probe`, say: process.env.PROBE_SAY ? (x) => console.log('    probe:', String(x).trim().slice(0, 90)) : () => {} }).then(() => 'done', (e) => `refused: ${e.message}`);
+    const t = Date.now();
+    while (probesRunning() === 0 && Date.now() - t < 5000) await new Promise((res) => setTimeout(res, 20));
+    eq(probesRunning(), 1, 'the fixture: the probe has its Claude Code running');
+    endProbes();
+    const t2 = Date.now();
+    while (probesRunning() > 0 && Date.now() - t2 < 5000) await new Promise((res) => setTimeout(res, 50));
+    eq(probesRunning(), 0, 'a host stopping ends the probe\'s Claude Code');
+    // Watched until the probe settles: a Claude Code started after the stop
+    // (its resume step) shows up here even if it ends again before the end.
+    let after = 0;
+    const watch = setInterval(() => { after = Math.max(after, probesRunning()); }, 10);
+    const how = await Promise.race([run, new Promise((res) => setTimeout(() => res('still running'), 5000))]);
+    clearInterval(watch);
+    assert(how !== 'still running', `and the probe itself ends within 5 s of the stop, not at its waits' ends (${how}, ${Date.now() - t2} ms)`);
+    eq(after, 0, 'and starts no other Claude Code after it');
+  }
 
   console.log('\n  permissions and questions');
   const permAsked = next(a, 'permission');
