@@ -1980,6 +1980,20 @@ try {
     eq(await kindNow(), null, 'a reply of its own conversation after the error ends it: the desk carried on past it');
     await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
     eq(await kindNow(), null, 'and the idle after it leaves it ended');
+    // QA's re-measure of 0.17.6: in a real host the stream's working and idle
+    // come at once, and the transcript's error and reply on the next watch
+    // tick, after the idle. The reply that ends the error puts the desk back
+    // to what the host last said, not to working.
+    const deskNow = async () => { const d = deskOf(await floor(), 'changer'); return [d?.hosted?.state, !!d?.working]; };
+    await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'working', at: T(2500) }, { type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
+    await hostEvents([err(T(2600))]);
+    eq(await kindNow(), 'error', 'the fixture (real order): working and idle, then the transcript\'s error stands');
+    await hostEvents([{ type: 'turn', channel: CH, agent: 'changer', session_id: 's-changer', role: 'assistant', text: 'the late reply', at: T(2700), uuid: 'apierr-m2-late-idle' }]);
+    eq([await kindNow(), ...(await deskNow())], [null, 'idle', false], 'a late reply ends the error and the desk is idle, as its host last said: not working, its stop sign dark');
+    await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'working', at: T(2800) }, err(T(2900))]);
+    await hostEvents([{ type: 'turn', channel: CH, agent: 'changer', session_id: 's-changer', role: 'assistant', text: 'still going', at: T(2950), uuid: 'apierr-m2-still' }]);
+    eq([await kindNow(), ...(await deskNow())], [null, 'working', true], 'and with the host still working, the reply puts it back to working');
+    await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
     await hostEvents([err(T(-7 * 86400_000))]);
     eq(await kindNow(), null, 'the same record re-sent, a week old, older than the desk\'s last work, sets nothing');
     await hostEvents([err(T(5000), { replay: true })]);

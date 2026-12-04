@@ -1,0 +1,11 @@
+[
+ ["M2 re-measure: a late reply's clear says working", "floor", "src/floor.js",
+  "state(live.hostSaid.get(key) === 'working' ? 'working' : 'idle');",
+  "state('working');"],
+ ["M2 re-measure: a late reply's clear says idle", "floor", "src/floor.js",
+  "state(live.hostSaid.get(key) === 'working' ? 'working' : 'idle');",
+  "state('idle');"],
+ ["M2 re-measure: the host's idle is not kept", "floor", "src/floor.js",
+  "      live.hostSaid.set(key, s);\n      if (s === 'idle') {",
+  "      if (s === 'working') live.hostSaid.set(key, s);\n      if (s === 'idle') {"]
+]

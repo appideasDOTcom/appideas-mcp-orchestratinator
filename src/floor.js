@@ -2994,11 +2994,15 @@ export function createLive() {
    *  error from standing. */
   const workedAt = new Map();      // deskKey -> ms
   const apiErrorAt = new Map();    // deskKey -> ms
+  /** What the host last said of the desk's turn, 'working' or 'idle': an
+   *  error cleared by a late reply puts the desk back to it (QA, 0.17.6). */
+  const hostSaid = new Map();      // deskKey -> 'working' | 'idle'
   return {
     takes,
     waiting,
     workedAt,
     apiErrorAt,
+    hostSaid,
     reconnect,
     closing,
     unheard,
@@ -3534,7 +3538,12 @@ function applyHostEvent(store, live, hostId, ev) {
         const standing = live.apiErrorAt.get(key);
         if (role === 'assistant' && standing != null && turnAt > standing) {
           live.apiErrorAt.delete(key);
-          if (store.clearDeskError(channel, agent) && !live.pending.get(key)) state('working');
+          // Back to what the host last said of the turn, not 'working': the
+          // stream's working and idle come at once, and the transcript's error
+          // and reply on the relay's next watch tick, after the idle (QA's
+          // re-measure of 0.17.6: the desk read working, its stop sign lit,
+          // until the next registration). Unknown (a restart) is idle.
+          if (store.clearDeskError(channel, agent) && !live.pending.get(key)) state(live.hostSaid.get(key) === 'working' ? 'working' : 'idle');
         }
       }
       // No turn is written while the window compacts, so a turn is the end of
@@ -3814,6 +3823,7 @@ function applyHostEvent(store, live, hostId, ev) {
     case 'state': {
       const s = str(ev.state);
       if (s !== 'working' && s !== 'idle') break;
+      live.hostSaid.set(key, s);
       if (s === 'idle') {
         if (live.pending.get(key)?.host_ask) break;
         if (store.clearDeskCompacting(channel, agent)) live.publish(key, { type: 'compacting', compacting: null });
