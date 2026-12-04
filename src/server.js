@@ -14,7 +14,7 @@ import { buildCommit } from './build-info.js';
 import { createUpdates } from './updates.js';
 import { createUploads } from './uploads.js';
 import { createFiles } from './files.js';
-import { HOST_STALE_SECONDS, MOBILE_API, MOBILE_CAPABILITIES } from './floor.js';
+import { HOST_STALE_SECONDS, MOBILE_API, MOBILE_CAPABILITIES, boardStarting } from './floor.js';
 import { timeConsole } from './log.js';
 
 // Every line the board writes from here on carries a UTC time after its tag
@@ -373,6 +373,8 @@ app.get('/health', (_req, res) => {
     // What a phone compares before it reads anything else (board.mobile).
     mobile_api: MOBILE_API,
     capabilities: MOBILE_CAPABILITIES,
+    // Just started, its own hosts not back yet (0.17.6; createFloorRouter).
+    starting: boardStarting.now(),
     // What a page waiting out an update reads to know the new build is up.
     commit: COMMIT,
     sessions: Object.keys(transports).length,

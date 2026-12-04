@@ -9111,6 +9111,9 @@
   }
 
   window.drawBoardDown = () => drawBoardDown();
+  // Whether the floor's last poll found a board just started (`starting`),
+  // for app.js's freeze: the board answering is not yet the board back.
+  window.floorHolding = () => !!ui.starting;
 
   function render() {
     // Every draw is where what a window shows can change: a poll, a desk
@@ -9350,7 +9353,15 @@
   async function pollOnce() {
     try {
       const r = await fetch('./api/floor', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
-      if (r.ok) { floor = await r.json(); floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); window.orchHeader?.floor(floor); }
+      // A board that has just started, its own host not back yet (0.17.6,
+      // `starting`): every desk would read host-offline for a few seconds
+      // and the floor empty out. A page that has a floor keeps it, and the
+      // poll counts as not reached, so the freeze covers a long one.
+      if (r.ok) {
+        const next = await r.json();
+        ui.starting = !!next.starting && floorRead && !!floor;
+        if (!ui.starting) { floor = next; floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); window.orchHeader?.floor(floor); }
+      }
       else ui.boardDown = boardDownWords(r.status, (await r.json().catch(() => null))?.error ?? null);
     } catch { ui.boardDown = boardDownWords(0, null); }
     // A relayed page whose board has stopped answering polls it less (task
@@ -9360,7 +9371,7 @@
     if (ui.boardDown) { ui.pollFails = (ui.pollFails ?? 0) + 1; ui.pollHeldUntil = Date.now() + (window.pollHold?.(ui.pollFails, !!floor?.viewer?.remote) ?? 0); }
     else { ui.pollFails = 0; ui.pollHeldUntil = 0; }
     // A short outage freezes the page rather than emptying it (app.js, freezePlan).
-    window.orchReach?.(!ui.boardDown);
+    window.orchReach?.(!ui.boardDown && !ui.starting);
     // Meetings kept with no window (0.14.4): boxed as if a room had them.
     if (ui.floorTab) keepHeld();
     // What happened to bulk nudges still in line, against the payload just read.

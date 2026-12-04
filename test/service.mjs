@@ -277,7 +277,11 @@ try {
     const mine = m.guestBoardsList([{ id: 'own1', name: 'Studio Mac', state: 'available', mine: true }, { id: 'own2', name: 'Old PC', state: 'unknown', mine: true }, { id: 'g', name: 'Pat', state: 'available' }]);
     eq(mine.map((b) => [b.id, b.mine]), [['own1', true], ['own2', true], ['g', false]], 'mine is carried, and only true counts');
     const mh = m.guestBoardsPopHtml(mine);
-    assert(mh.startsWith('<h3>Your boards and boards shared with you</h3>'), 'the popout says it holds his own boards too', mh.slice(0, 80));
+    assert(mh.startsWith('<h3>Boards</h3>'), 'the popout\'s title is "Boards" when it holds his own boards too (site-designer)', mh.slice(0, 80));
+    const now = Date.parse('2026-12-03T22:00:00Z');
+    const yh = m.guestBoardsPopHtml(m.guestBoardsList([{ id: 'on', name: 'Mac', state: 'available', owner: 'Chris', mine: true }, { id: 'off', name: 'PC', state: 'unknown', owner: 'Chris', mine: true, last_seen: '2026-12-03T20:00:00Z' }, { id: 'off2', name: 'Old', state: 'unknown', mine: true }]), now);
+    assert(/data-guest-board="on"[\s\S]*?<span class="hp-sub">Yours<\/span>/.test(yh) && !/hp-sub">Chris/.test(yh), 'his own board reads "Yours", not his own name', yh);
+    assert(yh.includes('Yours · offline · last seen 2 hours ago') && yh.includes('Last seen ') && yh.includes('Yours · offline</span>'), 'offline: "Yours · offline · last seen 2 hours ago", the time in the hover, and no age when the app gives none');
     const own1 = mh.slice(mh.indexOf('data-guest-board="own1"'), mh.indexOf('data-guest-board="own2"'));
     const own2 = mh.slice(mh.indexOf('data-guest-board="own2"'), mh.indexOf('data-guest-board="g"'));
     assert(own1.includes('data-gb="open"'), 'his own board online opens like any row');

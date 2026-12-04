@@ -251,7 +251,10 @@ function guestBoardsList(raw) {
     // and opens one as its owner. Drawn as any row (site-designer, 7006),
     // except that an offline one is muted and opens nothing.
     const mine = b.mine === true;
-    out.push({ id, name, label, state, why, here, owner: words(b.owner), where: words(b.where), mine });
+    // When his own offline computer was last heard from, if the app says
+    // (`last_seen`, ISO): its row's second line (site-designer, 7102).
+    const lastSeen = mine && typeof b.last_seen === 'string' && Number.isFinite(Date.parse(b.last_seen)) ? b.last_seen : null;
+    out.push({ id, name, label, state, why, here, owner: words(b.owner), where: words(b.where), mine, last_seen: lastSeen });
   }
   return out;
 }
@@ -271,21 +274,38 @@ function guestBoardUrl(path, id, label = null) {
   if (label !== null) q.set('label', label.trim());
   return `${path}?${q.toString()}`;
 }
+/** How long ago his own offline computer was last heard from: "2 hours ago". */
+function ownAgo(iso, nowMs = Date.now()) {
+  const t = Date.parse(iso ?? '');
+  if (!Number.isFinite(t)) return null;
+  const s = Math.max(0, Math.round((nowMs - t) / 1000));
+  const n = (v, unit) => `${v} ${unit}${v === 1 ? '' : 's'} ago`;
+  if (s < 90) return 'a minute ago';
+  if (s < 3600) return n(Math.round(s / 60), 'minute');
+  if (s < 86400) return n(Math.round(s / 3600), 'hour');
+  return n(Math.round(s / 86400), 'day');
+}
 /** The boards popout's rows (C): its state as a glyph, never a colour alone; Open ⧉, or HERE for this window. */
-function guestBoardsPopHtml(list) {
+function guestBoardsPopHtml(list, nowMs = Date.now()) {
   const gl = { available: 'ok', blocked: 'no', unknown: '' };
   const rows = list.map((b) => {
-    const sub = [b.owner, b.where].filter(Boolean).join(' · ') || (b.state === 'available' ? '' : GUEST_STATES[b.state].word.toLowerCase());
+    // His own board says "Yours", the Settings words (site-designer, 7102):
+    // his own name under his own board told him nothing.
+    const ago = b.mine && b.state !== 'available' ? ownAgo(b.last_seen, nowMs) : null;
+    const sub = b.mine
+      ? (b.state === 'available' ? 'Yours' : `Yours · offline${ago ? ` · last seen ${ago}` : ''}`)
+      : [b.owner, b.where].filter(Boolean).join(' · ') || (b.state === 'available' ? '' : GUEST_STATES[b.state].word.toLowerCase());
     const inner = `<span class="hp-gl ${gl[b.state]}" aria-hidden="true">${GUEST_STATES[b.state].glyph}</span>
         <span class="hp-gr"><span class="hp-nm">${esc(b.label)}</span>${sub ? `<span class="hp-sub">${esc(sub)}</span>` : ''}</span>`;
     if (b.mine && !b.here && b.state !== 'available') {
-      return `<div class="hp-row mine off" data-guest-board="${esc(b.id)}" title="${esc(guestBoardTitle(b))}" aria-disabled="true">${inner}</div>`;
+      const at = b.last_seen ? `\nLast seen ${new Date(b.last_seen).toLocaleString()}` : '';
+      return `<div class="hp-row mine off" data-guest-board="${esc(b.id)}" title="${esc(guestBoardTitle(b) + at)}" aria-disabled="true">${inner}</div>`;
     }
     return b.here
       ? `<div class="hp-row here" data-guest-board="${esc(b.id)}" aria-current="page" title="${esc(guestBoardTitle(b))}">${inner}<span class="hp-here">here</span></div>`
       : `<button type="button" class="hp-row" data-guest-board="${esc(b.id)}" data-gb="open" title="${esc(guestBoardTitle(b))}" aria-label="Open ${esc(b.label)} in a new window (${esc(GUEST_STATES[b.state].word)})">${inner}<span class="hp-open hp-link">Open ⧉</span></button>`;
   }).join('');
-  return `<h3>${list.some((b) => b.mine) ? 'Your boards and boards shared with you' : 'Boards shared with you'}</h3>${rows}<div class="hp-ft"><span></span><button type="button" class="hp-link" data-hp="settings" data-section="sharing">Manage in Settings</button></div>`;
+  return `<h3>${list.some((b) => b.mine) ? 'Boards' : 'Boards shared with you'}</h3>${rows}<div class="hp-ft"><span></span><button type="button" class="hp-link" data-hp="settings" data-section="sharing">Manage in Settings</button></div>`;
 }
 
 /* ---------- end guest boards ---------- */
@@ -2991,6 +3011,10 @@ function freezeWords(machine) {
 const freeze = { since: 0, el: null };
 /** Every poll says whether the board answered (this file's tick and the floor's). */
 function noteReach(ok) {
+  // A board that answers but has just started, its own host not back
+  // (the floor's `starting`, 0.17.6), is not back for this page either:
+  // /api/state answering would otherwise lift what the floor's poll holds.
+  if (ok && window.floorHolding?.()) ok = false;
   if (ok) freeze.since = 0;
   else if (!freeze.since) freeze.since = Date.now();
   drawFreeze();

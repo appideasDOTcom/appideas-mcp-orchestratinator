@@ -51,10 +51,26 @@ const keyEaten = await p.evalJs(`(() => { const ev = new KeyboardEvent('keydown'
 ok(keyEaten, 'and a key is taken by it');
 if (shots) { for (const t of ['light', 'dark']) { await p.scheme(t); await sleep(300); await p.shot(`${shots}/freeze-${t}.png`, null, { scale: 1 }); } await p.scheme('light'); }
 
-console.log('\nthe board back');
+console.log('\nthe board back, its host not yet (0.17.6, `starting`)');
 say('start');
+// The board answers first; its own host registers a moment later, as the
+// desktop app's does about 5 s after its board (desktop-dev, sim1's quit).
+// Until then the board says `starting`, and the page keeps its floor frozen.
+const health = async () => { try { return await (await fetch(`${base}/health`)).json(); } catch { return null; } };
+const t1 = Date.now();
+while (Date.now() - t1 < 20000 && !(await health())) await sleep(200);
+const h1 = await health();
+ok(h1?.starting === true, 'the board answers again, and says it is starting: its host has not registered', JSON.stringify(h1?.starting));
+await sleep(2500);
+ok(await p.evalJs(`!!document.getElementById('freeze')`) && (await desks()) === before, 'the page stays frozen over its floor while the board is starting, every desk kept');
+// Now the host, as a real one does: it registers its desks (seed-meeting's).
+const desksOf = [['lab', 'bo'], ['lab', 'cy'], ['lab', 'dee'], ['lab2', 'zed']].map(([channel, agent]) => ({ channel, agent, cwd: `/repo/${agent}`, window: `${agent}-window`, window_open: `${agent}-window` }));
+const { readFileSync } = await import('node:fs');
+const PROTOCOL = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')).protocol;
+await fetch(`${base}/api/host/register`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': 'k' }, body: JSON.stringify({ host_id: 'h1', name: 'testbox', protocol: PROTOCOL, desks: desksOf }) });
+ok((await health())?.starting === false, 'its host registered: the board is not starting');
 const lift = await until(p, `!document.getElementById('freeze')`, 'the layer lifting', 30000);
-ok(true, `the layer lifts once the board answers (${lift} ms after the start was asked)`);
+ok(true, `the layer lifts once the board is back with its host (${lift} ms after the host registered)`);
 ok(!(await p.evalJs(`document.body.classList.contains('frozen')`)), 'with nothing left behind');
 const hit2 = await p.evalJs(`(() => { const r = document.querySelector('svg.room .desk[data-agent="bo"]').getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return e?.closest('.desk') ? 'desk' : e?.tagName; })()`);
 ok(hit2 === 'desk', 'and a click reaches the desk again', hit2);

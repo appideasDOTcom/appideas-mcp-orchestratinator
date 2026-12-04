@@ -1221,7 +1221,11 @@ run from it; the boards popout draws it as a `mine: true` row).
    others and the protocol (files first, read messages before and after a
    change, no git that moves the tree without agreement, a hello now) when
    the set changes or its conversation does (a /clear); the last one left is
-   told it is alone; a stopped one forgets (`session_told`). whoami lists
+   told it is alone; a stopped one forgets (`session_told`). **A row that
+   reads a host's work exactly, where two running desks share a folder,
+   meets these notices on the timer's schedule**: test:floor's seat section
+   keeps them apart (`sessionNotices`) and holds them with a row of its own,
+   after the mutant runs read two such rows red on timing. whoami lists
    `sessions` (`otherSessions` in `src/tools.js`). Same folder only, his
    ruling. Fixed on the way: `addressed()` sent qa-2's message to "qa" back
    to qa-2 when qa-2 was in a room.
@@ -1235,6 +1239,16 @@ run from it; the boards popout draws it as a `mine: true` row).
    **check-freeze.mjs** stops and starts a real server under the page (11).
    The phone's half (2 min grace, scrim, toast) is mobile-dev's; the
    service's `online` flaps at once on a clean drop (service-dev, 7015).
+   **A board answers before its own host is back** (mobile-dev on sim1's
+   real 20 s quit: the board at 00:23:10.3Z, the tunnel 0.3 s later, the
+   host 5 s after that, and the phone drew every team empty meanwhile). So
+   `/api/floor` and `/health` say `starting: true` for at most `STARTING_MS`
+   (60 s) after a start, while a host of the owner's that ran desks before
+   has not registered since (`startingNow`, pure); the page keeps its floor
+   frozen through it (`ui.starting`, and app.js's `/api/state` poll does not
+   lift the freeze then, `floorHolding`); capability `starting`. The app's
+   half (desktop-dev): it dials the tunnel only once its host has
+   registered, so a phone meets `board_offline` there instead.
 5. **Leftovers** (core's): timed board log lines and the MCP transport's
    reason on a refused 400 (`src/log.js`); the canary keyed on the probe's
    own source too (`PROBE_REV`); rows for db.js's startup clean-up, the
@@ -1247,6 +1261,16 @@ run from it; the boards popout draws it as a `mine: true` row).
    stands as `api_error` whatever the StopFailure hook does (never a
    subagent's, never over a prompt); `hosted.folder` (an id for host and
    path, so Bring back tells two folders of one name apart, QA's Info 9).
+   A slow attachment fetch keeps its host live (`keptLive` in
+   `host/index.js`: an empty events batch every `KEEP_LIVE_MS`, 20 s, while a
+   fetch or send_file runs; and the fetch's 120 s limit is a stall limit,
+   reset by each chunk, since a total cut any 100 MB fetch under about
+   6 Mbit/s; QA's Info 8, test:host drips a file through a proxy). The
+   protocol probe's never-taken row was seen red on a stand-in (test:host,
+   `PROBE_STANDIN_SRC`). `mutants-autopilot.suite.json` re-run, 24 of 24.
+   `board.sh guest --as-owner` (**mobile-scratch-board**) makes a guest named
+   as the owner, for `answer_by.you: true`. check-guest shoots a guest's view
+   of an owner's agents on Autopilot (a dimmed switch, never a usable one).
    And the mid-turn `working: false` that 0.17.2's autopilot-probe read 2 of
    2 times did not reproduce on this tree: 12 samples over 4 s after the
    nudge landed, every one working with the host's state `working`

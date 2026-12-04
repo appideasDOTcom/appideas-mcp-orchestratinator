@@ -5786,7 +5786,17 @@ try {
       method: 'POST', headers: sHK,
       body: JSON.stringify({ host_id: 'h-seat', name: 'seatbox', tmux: 'orch', protocol: PROTOCOL, roots: ['/repo'], folders: sFolders, desks: [...sDesks.values()], ...(seats ? { seats: true } : {}) }),
     }).then((r) => r.json());
-    const work = () => fetch(`${HOST}/api/host/work?host_id=h-seat&wait=0`, { headers: sHK }).then((r) => r.json()).then((b) => b.work ?? []);
+    // The sessions notices (0.17.6, noticeSessions) are sent on the board's
+    // own 5 s timer to every running seat in one folder, whenever it looks:
+    // kept apart here, so a row reading this host's work exactly reads what
+    // it asked for (the 0.17.6 mutant runs read them in two such rows), and
+    // held by a row of their own below.
+    const sessionNotices = [];
+    const work = () => fetch(`${HOST}/api/host/work?host_id=h-seat&wait=0`, { headers: sHK }).then((r) => r.json()).then((b) => (b.work ?? []).filter((x) => {
+      const n = x.kind === 'chat' && String(x.payload?.text ?? '').startsWith('<other-sessions>');
+      if (n) sessionNotices.push(x);
+      return !n;
+    }));
     const hev = (events) => fetch(`${HOST}/api/host/events`, { method: 'POST', headers: sHK, body: JSON.stringify({ host_id: 'h-seat', events }) }).then((r) => r.json());
     const op = (path, body) => fetch(`${HOST}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
@@ -5917,6 +5927,15 @@ try {
     await work();
     await sql((db) => db.prepare(`DELETE FROM personas WHERE channel = 'elsewhere'`).run());
 
+    // Two running sessions of quinn in /repo/quinn (its own desk and the seat
+    // on SB) are told of each other by the board's timer, no page asking.
+    {
+      const t = Date.now();
+      while (Date.now() - t < 9000 && !new Set(sessionNotices.map((x) => `${x.channel}/${x.agent}`)).has(`${SB}/quinn`)) { await work(); await sleep(300); }
+      const told = new Set(sessionNotices.map((x) => `${x.channel}/${x.agent}`));
+      assert(told.has(`${SA}/quinn`) && told.has(`${SB}/quinn`), 'the sessions of one agent in one folder are each sent the other-sessions notice by the board\'s own timer', [...told].join(', '));
+      assert(sessionNotices.every((x) => x.payload?.notice === true), 'as notices, which the host types only into an empty box');
+    }
     // Leaving a seat takes the desk away and nothing else.
     r = await op('/api/floor/desk/leave', { channel: SB, agent: 'quinn' });
     eq([r.status, (await work()).map((x) => `${x.kind}:${x.channel}/${x.agent}`)], [200, [`unbind:${SB}/quinn`]], 'a seat is left like any desk: its host is handed the unbind');
@@ -6267,6 +6286,19 @@ try {
     server = startServer();
     if (!(await waitHealthy())) throw new Error('the board did not come back');
     eq(deskOf(await floor(), 'asa', 'ask-ch')?.permission ?? null, null, 'a restarted board has forgotten it: open questions are memory');
+    // 0.17.6 (mobile-dev on sim1's real quit): a board that has just started
+    // says so until its own hosts that ran desks have registered again.
+    {
+      const f0 = await floor();
+      const h0 = await fetch(`${HOST}/health`).then((x) => x.json());
+      eq([f0.starting, h0.starting, f0.capabilities?.includes('starting')], [true, true, true], 'a board just started, its hosts not back, says starting on /api/floor and /health');
+      await rBeat();
+      eq((await floor()).starting, true, 'one host back is not all of them: still starting while another that ran desks has not registered');
+      const { startingNow } = await import('../src/floor.js');
+      const owed = new Set(['a', 'b']);
+      eq([startingNow(0, 1000, owed, new Set(['a'])), startingNow(0, 1000, owed, new Set(['a', 'b'])), startingNow(0, 60_000, owed, new Set()), startingNow(0, 1000, new Set(), new Set())],
+        [true, false, false, false], 'starting until every owed host is back, never past the limit, and never on a board that owed none');
+    }
     // The host says what its desks' Claude Codes are still asking at every
     // heartbeat, as `ask` events (host/index.js register): that is what a
     // restarted board raises the question again from.

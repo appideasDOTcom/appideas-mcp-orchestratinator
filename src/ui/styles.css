@@ -2363,4 +2363,8 @@ body.board-down #floor-rooms, body.board-down .meet-boxes { opacity: 0.45; }
 }
 
 /* Your own board on a computer that is offline (0.17.6): muted, opens nothing. */
-.hp-row.mine.off { opacity: .55; cursor: default; }
+/* Muted by colour, not opacity (site-designer, 7102: at .55 the name read
+   4.0:1 and its line 2.1:1). The disc may stay faint: the words carry it. */
+.hp-row.mine.off { cursor: default; }
+.hp-row.mine.off .hp-nm, .hp-row.mine.off .hp-sub { color: var(--muted); }
+.hp-row.mine.off .hp-gl { opacity: .55; }

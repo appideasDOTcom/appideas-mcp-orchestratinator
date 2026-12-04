@@ -920,7 +920,18 @@ export function markAutopilot(out) {
 }
 /* ---------- /auto-nudge: what the board decides ---------- */
 
-export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting'];
+export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting', 'starting'];
+
+/** How long a board that has just started waits for its own hosts before
+ *  it stops saying `starting` (createFloorRouter's live.starting). */
+export const STARTING_MS = Number(process.env.ORCH_STARTING_MS) || 60_000;
+/** Starting: under `limitMs` since the board started, and a host owed (one
+ *  of the owner's that ran desks before) not registered since. Pure. */
+export function startingNow(bootMs, nowMs, owed, since, limitMs = STARTING_MS) {
+  return nowMs - bootMs < limitMs && [...owed].some((h) => !since.has(h));
+}
+/** The same answer for /health (src/server.js), which has no router's live. */
+export const boardStarting = { now: () => false };
 
 /**
  * What a desk's Claude Code is waiting on, as its host says it (0.17.6,
@@ -4752,6 +4763,18 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     });
   };
   const live = createLive();
+  // A board that has just started, before its own host is back (0.17.6;
+  // mobile-dev on sim1's real 20 s quit: the board answered ~5 s before
+  // its host registered, every desk read host-offline, and the phone drew
+  // empty teams, which is costmo's "switching to empty … then coming back").
+  // Owed: each host of the owner's that ran a desk before this start. It is
+  // starting while any of them has not registered since, for STARTING_MS
+  // at most, so a host that never comes back does not hide the board.
+  const bootMs = Date.now();
+  const owedHosts = new Set((store.listHostedDesks?.() ?? []).filter((d) => !d.host_operator).map((d) => d.host_id));
+  const hostsSince = new Set();
+  live.starting = () => startingNow(bootMs, Date.now(), owedHosts, hostsSince);
+  boardStarting.now = live.starting;
   // What this board speaks, for the registration check below. Null only in a
   // test that builds the router by hand; the server always names it.
   const boardProtocol = protocol != null && Number.isFinite(Number(protocol)) ? Number(protocol) : null;
@@ -4959,6 +4982,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       }
       live.wake(hostId);
     }
+    hostsSince.add(hostId);
     res.json({ ok: true, host_id: hostId, desks: accepted, work_wait_max_ms: WORK_WAIT_MAX_MS });
   });
 
@@ -5668,7 +5692,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     sweep();
     // `owner`: the owner's name as the board last verified it (relay hello),
     // so the page names whose a desk is rather than "the board owner".
-    const out = { ...buildFloor(store, live, sessions), viewer: viewerOf(req), owner: store.ownerName?.() ?? null, mobile_api: MOBILE_API, capabilities: MOBILE_CAPABILITIES, models: MODEL_CHOICES, efforts: EFFORT_LEVELS };
+    const out = { ...buildFloor(store, live, sessions), viewer: viewerOf(req), owner: store.ownerName?.() ?? null, mobile_api: MOBILE_API, capabilities: MOBILE_CAPABILITIES, models: MODEL_CHOICES, efforts: EFFORT_LEVELS, starting: live.starting() };
     // Whose each desk is, for this viewer (board.relay v6; desktop-dev's
     // walk: Pat's floor said "1 need you", with the red mark, for a question
     // only Chris can answer). `mine` is false on another operator's desk; its
