@@ -1876,6 +1876,37 @@ reduced motion still; shots light and dark. Two traps it hit:
 - **A sign that turned keeps its old card on the strip** until the next
   redraw: read the last `.sign .card`, never every `.signText`.
 
+### check-listwin.mjs — Needs you and Meetings, windows of their own (0.17.7)
+
+`PORT=8991 CDP=9341 run-check-listwin.sh <dir>` starts a **mobile scratch
+board of its own** (`MOBILE_SCRATCH_DIR` under the run's temp folder,
+`board.sh up --port $PORT`, the hop on PORT+1), seeds mail for three agents,
+and drives the page through the hop as the relayed owner. It does not touch
+mobile-dev's board on 8961. 36 rows: the head's four outlined buttons and
+their tones and counts, the tooltips with and without `orchKeys`, one window
+a kind (a second press opens none), Teams/Types/None and the grouping kept,
+columns by width, a row's bell, the right-click menu's Mark as read, a row
+opening a desk's popout, the Meetings rows (faces, chips, bell), the bell
+nudging without opening anything, and a meeting opened then raised, not
+opened twice. In the release pages (`ALL` starts with it).
+
+- **A real press opens a list window** (`press`, never `click`), and the
+  window is a target of its own: `attach((u) => /[?&]needs=1/.test(u))`.
+  `isMeeting`'s `u.includes('meeting=')` does not match `?meetings=1`.
+- **A check that resumes a meeting goes through the Meetings window**
+  since 0.17.7 (the Recent dialog is gone): check-meeting, check-meeting-box
+  and check-sessions carry an `openMeetingsWin` helper and read a past
+  row's per-person lines off its `title`.
+- **A room opened from a list window is handed to its floor**
+  (`floorAdopt` passed up). Without it check-meeting-box's "a window that
+  never hears the floor" rows went red: End's fallback closes a room by the
+  floor's handle.
+
+**Shots for a design review**: `shot-listwin.mjs <hop> <out>` writes both
+windows and the head at 420, 800, 1100 and 1900, light and dark, from
+whatever the board holds. Seed it first (mobile-scratch-board's SKILL.md,
+"one of every row type": a stopped agent, an ended meeting, a waiting job).
+
 ### check-freeze.mjs — a short outage freezes the page (0.17.6)
 
 `PORT=8965 CDP=9299 run-check-freeze.sh <dir>` stops and starts a real

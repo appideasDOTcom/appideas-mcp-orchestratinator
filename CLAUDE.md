@@ -5291,6 +5291,23 @@ fix the markers, do not route around the test. What only a real page shows
 — what is drawn, focused, in view — is `verify-ui-change`'s, and is reported
 as measured there. There is still no browser tier in `npm test`.
 
+**A helper in a git worktree is how an owed list runs beside a round**
+(0.17.7: L2–L4 and two clock fixes, about an hour, beside the page work).
+Brief it with the items, their file:line, the suites each reaches and the
+rule that every row is proven red by a mutant, and give it ports of its own
+(`FLOOR_TEST_PORT` and the like). Three things went wrong once each:
+- **`cd` into its worktree moves your own session's directory.** Every
+  later command then ran in the helper's tree. Read it with `git -C <wt>`
+  or absolute paths, never `cd`.
+- **Bring its work over with plain `git apply`** of `git -C <wt> diff`. Its
+  base can be an older commit than yours. `git apply -3` wants the index
+  and refused with "does not match index", where a plain apply was clean.
+  Then run every suite the diff reaches on the merged tree: the helper's
+  greens were on its own tree.
+- **A worktree has no `node_modules`.** It resolves the parent's, so smoke's
+  "this tree's node_modules is its lock's" row is red there and means
+  nothing.
+
 **Never break the working tree to watch a test fail.** Mutation checks run
 in a copy outside the repo — the **mutate-in-a-copy** skill, whose tool
 refuses to edit a git checkout. The working tree is the commit surface at

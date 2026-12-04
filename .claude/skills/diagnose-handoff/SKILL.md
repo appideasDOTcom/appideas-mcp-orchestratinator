@@ -1,6 +1,6 @@
 ---
 name: diagnose-handoff
-description: Find out why a desk on the orchestratinator floor is not behaving — a message that will not send, a reply that never arrives, a desk that reads working or asking when it is not, or a conversation that seems to be in the wrong place. Starts with the process layer (a desk's Claude Code is the host's stream-JSON child since 0.15.0). Use before forming any theory about the host, the server, or Claude Code. Also: a meeting room that drops (room-watch.sh), and an unknown bell in his Mac menu bar (the iPhone Live Activity, read from liveactivitiesd).
+description: Find out why a desk on the orchestratinator floor is not behaving — a message that will not send, a reply that never arrives, a desk that reads working or asking when it is not, or a conversation that seems to be in the wrong place. Starts with the process layer (a desk's Claude Code is the host's stream-JSON child since 0.15.0). Use before forming any theory about the host, the server, or Claude Code. Also: a meeting room that drops (room-watch.sh), and an unknown bell in his Mac menu bar (whose process owns it; the phone's Live Activity is gone since 0.17.7).
 ---
 
 # Diagnosing a desk
@@ -410,6 +410,13 @@ Clock timer or any other app's. The Mac subscribes to all ("subscription
 … of type: full"), so the iPhone chooses, and nobody knows yet why it chose
 ours. The Mac keeps a per-app exception list (`remoteActivityExceptions`),
 which was empty. The Live Activity was turned off that day.
+
+**Since 0.17.7 the phone has no Live Activity at all** (costmo, 2026-12-04,
+"Drop it for good": the activity, the widget extension and their modules
+are gone). So a second bell now is a desktop app instance: the osascript
+read above names its process. A test app launched without the stand-in
+tray is the likely one. The liveactivitiesd reads stay as the way to prove
+a phone app is NOT the cause.
 
 ## Two symptoms with known signatures
 

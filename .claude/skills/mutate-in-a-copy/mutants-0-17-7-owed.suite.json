@@ -1,0 +1,72 @@
+[
+ [
+  "L2: a command counts while its permission stands",
+  "agent",
+  "host/agent.js",
+  "filter(([id, t]) => !this.askedFor(id, t) && now - t.since >= this.commandWaitMs)",
+  "filter(([id, t]) => now - t.since >= this.commandWaitMs)"
+ ],
+ [
+  "L2: its wait counts from the tool_use, not the answer",
+  "agent",
+  "host/agent.js",
+  "for (const [id, t] of this.fg) if (ask.tool_use_id ? ask.tool_use_id === id : ask.tool === t.name) t.since = now;",
+  "void now;"
+ ],
+ [
+  "L3: folderKey folds case on every path",
+  "floor",
+  "src/floor.js",
+  "export const folderKey = (cwd) => pathKey(String(cwd ?? '').replace(/[\\\\/]+$/, ''));",
+  "export const folderKey = (cwd) => pathKey(String(cwd ?? '').replace(/[\\\\/]+$/, '')).toLowerCase();"
+ ],
+ [
+  "L3: otherSessions folds case",
+  "floor",
+  "src/tools.js",
+  "folderKey(d.cwd) === folderKey(me.cwd)",
+  "folderKey(d.cwd).toLowerCase() === folderKey(me.cwd).toLowerCase()"
+ ],
+ [
+  "L4a: a crash-looping desk counts as running (plan)",
+  "floor",
+  "src/floor.js",
+  "const running = (d) => d.running && !d.crashloop;",
+  "const running = (d) => d.running;"
+ ],
+ [
+  "L4a: noticeSessions never reads agent_crashloop",
+  "floor",
+  "src/floor.js",
+  "if (r.awaiting_kind === 'error' && r.awaiting_code === 'agent_crashloop') looping.add(k);",
+  "void k;"
+ ],
+ [
+  "L4b: an end on purpose does not reset the count",
+  "host",
+  "host/desk.js",
+  "if (this.stopping || e.code === 0) this.quickExits = 0;",
+  ";"
+ ],
+ [
+  "workedAt: no clamp to now",
+  "floor",
+  "src/floor.js",
+  "const t = Math.min(at, now);",
+  "const t = at;"
+ ],
+ [
+  "slow guest: lag never credited (the old clamp)",
+  "service",
+  "src/floor.js",
+  "const leadOf = (v) => (v >= 0 ? v : Math.min(0, v + SKEW_SLACK_MS));",
+  "const leadOf = (v) => Math.max(0, v);"
+ ],
+ [
+  "slow guest: lag credited with no slack",
+  "service",
+  "src/floor.js",
+  "const leadOf = (v) => (v >= 0 ? v : Math.min(0, v + SKEW_SLACK_MS));",
+  "const leadOf = (v) => v;"
+ ]
+]
