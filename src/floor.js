@@ -3910,6 +3910,12 @@ function applyHostEvent(store, live, hostId, ev) {
       const s = str(ev.state);
       if (s !== 'working' && s !== 'idle') break;
       if (desk.state === s || live.pending.get(key)) break;
+      // Never over offline: a desk the host stopped naming went offline at
+      // its registration, and a turn said in the same events before the
+      // host let the desk go arrives after it (test:host, "a binding that
+      // has been removed takes its desk offline"). Its next registration
+      // brings it back, if it comes back.
+      if (desk.state === 'offline') break;
       live.hostSaid.set(key, s);
       state(s);
       break;

@@ -778,6 +778,8 @@ try {
     // Offline is never kept: a desk the host stopped naming, then named again.
     await reg({ turns: true }, []);
     eq((await seen())[0], 'offline', 'the fixture: a desk the host stops naming goes offline');
+    await ev({ type: 'turn_state', state: 'idle' });
+    eq((await seen())[0], 'offline', 'and a turn said before the host let it go, arriving after, leaves it offline (test:host read it lifted once)');
     await reg({ turns: true });
     eq(await seen(), ['idle', false], 'and named again comes back idle, never a working kept from before it went');
     // QA's reader on #80: after a board restart the desk read idle, so a

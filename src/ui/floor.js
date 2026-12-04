@@ -9285,6 +9285,45 @@
     return !!w || IN_APP_UA;
   }
 
+  /**
+   * Resume, pressed on an Earlier row. The row was drawn from the last poll,
+   * and a meeting resumed or reopened since is running: `resume=1` on a room
+   * that runs reloads it (the desktop app loads it into the open room
+   * window), and what was typed there is lost (QA on #80). So the board is
+   * read again at the press, and a running meeting is raised, or opened
+   * without resume. In a browser the window opens blank first and is sent
+   * on after the read: Safari counts the click as spent once the handler
+   * has awaited (openListWin says why). Blank and unnamed: the room page
+   * names itself as it loads, and under the room's name it would be the
+   * open room itself. In the desktop app the read comes first, as there.
+   */
+  function resumeMeetingAt(id, at) {
+    const fresh = async () => {
+      try {
+        const r = await fetch('./api/floor', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
+        if (r.ok) return (await r.json()).meetings ?? [];
+      } catch { /* the last poll's, below */ }
+      return null;
+    };
+    const runningIn = (meetings) => (meetings ?? floor.meetings ?? []).find((x) => String(x.id) === String(id)) ?? null;
+    if (IN_APP_UA) return fresh().then((ms) => openMeetingAt(id, at, { resume: !runningIn(ms) }));
+    const size = { width: MEET_W, height: Math.min(900, screenArea().height) };
+    let w = null;
+    try { w = window.open('about:blank', '_blank', popoutFeatures(meetingRaisePlace(at, size, screenArea()))); } catch { w = null; }
+    if (!w) return false;
+    fresh().then((ms) => {
+      const m = runningIn(ms);
+      if (m && window.floorOpenMeetings?.().has(String(id))) {
+        try { w.close(); } catch { /* gone */ }
+        raiseMeeting(m.channel, String(id), at);
+        return;
+      }
+      try { w.location.href = `${location.pathname}${meetingQuery({ id, resume: !m })}`; } catch { return; }
+      if (m) for (const a of m.agents ?? []) { ui.popWins.set(outKey(m.channel, a), w); ui.outs.set(outKey(m.channel, a), { at: Date.now(), id: null, meeting: String(id) }); handHandle(m.channel, a, w); }
+    });
+    return true;
+  }
+
   /* A list window: the page with no header, floor or board, its list in
      #listwin, polling /api/floor as a floor does. */
   function startListWin(kind) {
@@ -9665,7 +9704,7 @@
     } else if (act === 'meeting') {
       if (!openMeetingAt(b.dataset.id, at)) listSay('The browser blocked the window.');
     } else if (act === 'resume') {
-      if (!openMeetingAt(b.dataset.id, at, { resume: true })) listSay('The browser blocked the window.');
+      if (!(await resumeMeetingAt(b.dataset.id, at))) listSay('The browser blocked the window.');
       else setTimeout(loadRecentMeetings, 1500);
     } else if (act === 'nudge') {
       await nudgeKeys(b.dataset.keys.split('\n'));

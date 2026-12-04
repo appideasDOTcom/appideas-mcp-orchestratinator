@@ -197,6 +197,32 @@ await mw.press('#listwin [data-lw="meeting"][data-id="1"]');
 await sleep(800);
 ok((await targets()).filter((u) => /[?&]meeting=1\b/.test(u)).length === 1, 'a second press brings that window over rather than opening another');
 await room.close();
+await sleep(2500); // the room's window gone, and the list window's record of it with it
+// QA on #80: Resume on an Earlier row drawn from a poll before the meeting
+// ran again would load `resume=1` into the running room. The board is read
+// at the press: a running meeting opens without resume, an ended one with
+// it, and in a browser the window opens before that read (Safari). A
+// Resume button for each, pressed with window.open stubbed.
+const resumeOf = async (id) => JSON.parse(await mw.evalJs(`(async () => {
+  const seen = [];
+  const realOpen = window.open;
+  const fake = { closed: false, close() { seen.push('close'); this.closed = true; }, focus() {}, location: { set href(v) { seen.push('href:' + v.replace(location.pathname, '/')); } } };
+  window.open = (url) => { seen.push('open:' + String(url).replace(location.pathname, '/')); return fake; };
+  const b = document.createElement('button');
+  b.type = 'button'; b.dataset.lw = 'resume'; b.dataset.id = '${id}'; b.hidden = true;
+  document.getElementById('listwin').appendChild(b);
+  try {
+    b.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 200, clientY: 200 }));
+    for (let i = 0; i < 40 && !seen.some((x) => /^href:|^close$/.test(x)); i++) await new Promise((r) => setTimeout(r, 100));
+  } finally { window.open = realOpen; b.remove(); fake.closed = true; }
+  return JSON.stringify(seen);
+})()`));
+const live = await resumeOf(1);
+// Raised (the blank closed) when this browser still counts the room as open,
+// or the blank sent to it: never resume=1.
+ok(live[0] === 'open:about:blank' && live.length > 1 && live.slice(1).every((x) => !/resume=1/.test(x)) && live.slice(1).some((x) => /meeting=1$|^close$/.test(x)), 'Resume pressed for a meeting that is running (a stale row) raises or opens it, never with resume=1, the window opened first', JSON.stringify(live));
+const ended = await resumeOf(987);
+ok(ended[0] === 'open:about:blank' && /^href:\/\?meeting=987&resume=1$/.test(ended[1] ?? ''), 'and for a meeting that is not running, it resumes it', JSON.stringify(ended));
 
 console.log(`\n${fails ? 'FAIL' : 'PASS'} · ${fails ? `${fails} of ${total} red` : `${total} of ${total}`}`);
 process.exit(fails ? 1 : 0);

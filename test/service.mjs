@@ -1327,6 +1327,27 @@ try {
     eq((await open(id('open-floor', 'mcponly'), guest())).code, 'desk_not_yours', 'and the guest\'s agent connecting as mcponly is still refused');
   }
 
+  // 0.17.7 (QA's inverse e on patch B): a turn kept working across a
+  // registration reads the same to the owner's page seen remotely (as a
+  // phone is, board.mobile) and to a guest on that floor.
+  console.log('\na turn kept across a registration, read by a phone and a guest (0.17.7)');
+  {
+    const proto = JSON.parse(readFileSync('package.json', 'utf8')).protocol;
+    const TD = [{ channel: 'open-floor', agent: 'oturn', cwd: '/o/oturn' }];
+    const reg = (desks = TD) => fetch(`${B}/api/host/register`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-turn', name: 'turnbox', protocol: proto, desks, turns: true, clock: new Date().toISOString() }) });
+    const ev = (events) => fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-turn', events: events.map((e) => ({ channel: 'open-floor', agent: 'oturn', ...e })) }) });
+    const read = async (p) => { const f = await (await fetch(`${B}/api/floor`, { headers: sign(p) })).json(); const d = f.channels?.find((c) => c.channel === 'open-floor')?.desks.find((x) => x.agent === 'oturn'); return d ? { working: !!d.working, waiting: d.waiting ?? null } : null; };
+    eq((await reg()).status, 200, 'the fixture: the owner\'s host runs oturn, saying it says each turn again');
+    await ev([{ type: 'state', state: 'working' }, { type: 'waiting', waiting: { kind: 'command', count: 1, label: 'npm test', since: new Date(Date.now() - 20_000).toISOString() } }]);
+    await reg();
+    const phone = await read(owner());
+    const guestSees = await read(guest());
+    eq(phone, { working: true, waiting: null }, 'a phone reads it working across the registration, its command wait not drawn while it works');
+    eq(guestSees, phone, 'and a guest on that floor reads exactly the same');
+    await ev([{ type: 'waiting', waiting: null }, { type: 'state', state: 'idle' }]);
+    await reg([]);
+  }
+
   console.log('\nM3: an agent sends another a file (board.files)');
   {
     const UP = await import('../host/uploads.js');

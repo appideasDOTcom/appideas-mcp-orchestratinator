@@ -2402,10 +2402,17 @@ try {
   tMark = await lastId();
   await chat('free', 'QUIET 9000');
   assert(await until(async () => (deskOf(await floor(), 'free')?.working ? true : null), 5000), 'the fixture: another turn with no tool, working');
-  const procPid = Number(String(deskOf(await floor(), 'free')?.hosted?.window_id ?? '').replace(/^proc:/, ''));
+  // Its process, from Claude Code's roster as the stand-in writes it (the
+  // floor's payload names no pid): the entry in the desk's folder that runs.
+  const procPid = readdirSync(SESSIONS_DIR).map((f) => { try { return JSON.parse(readFileSync(`${SESSIONS_DIR}/${f}`, 'utf8')); } catch { return null; } })
+    .filter((e) => e?.cwd === REPO && e.kind !== 'bg' && (() => { try { process.kill(e.pid, 0); return true; } catch { return false; } })())
+    .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))[0]?.pid ?? 0;
   assert(procPid > 0, 'the fixture: the desk names its Claude Code\'s pid', String(procPid));
-  try { process.kill(procPid, 'SIGKILL'); } catch { /* gone */ }
-  assert(await until(async () => (deskOf(await floor(), 'free')?.working === false ? true : null), 3000), 'a desk whose Claude Code ends mid-turn reads idle within seconds, not working for good');
+  // SIGTERM, as an app quit or a restart ends it: a real one exits 143 and
+  // the host says nothing of an end on purpose (onPurpose), so no error
+  // turn's idle covers it. SIGKILL would: agent_exited sets idle by itself.
+  try { process.kill(procPid, 'SIGTERM'); } catch { /* gone */ }
+  assert(await until(async () => (deskOf(await floor(), 'free')?.working === false ? true : null), 3000), 'a desk whose Claude Code is ended mid-turn reads idle within seconds, not working for good');
   host.kill('SIGTERM');
   await new Promise((r) => host.once('exit', r));
   host = startHost('host-test-1');
