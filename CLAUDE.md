@@ -1170,6 +1170,149 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.17.6 round (2026-12-03)
+
+costmo's list of five, in meeting room 55 (desktop-dev, service-dev,
+site-designer, mobile-dev; QA out until its round). coordinator owns the
+round and is the one voice to him; design is site-designer's (v2.39, v2.40).
+His rulings by dialog that day: both kinds of waiting; same folder only;
+"fix everything listed" (every lane's FIX and BACKLOG lists, the release-prep
+session's items excepted); rename this phone and the Live Activity (app-only
+updates, no APNs) in; ONE SHARING SEAT per license, built now (service.tunnel
+v28: the seat follows the computer last shared or invited from, other boards'
+guests `sharing_paused`, nothing deleted); and his own second computer
+opening his own board as owner is "not sharing" (a window only, no agents
+run from it; the boards popout draws it as a `mine: true` row).
+
+1. **Waiting on a job it started** ("there's no appearance of anything
+   happening, when what's happening is that the agent is waiting"). Measured
+   first on a real 2.1.332: a `run_in_background` Bash gives
+   `system/background_tasks_changed {tasks:[{task_id, task_type,
+   description}]}` at its start and `tasks: []` at its end; the turn's
+   `result` comes before the job ends, and the job's end starts a turn of its
+   own. A foreground Bash gives `task_started`/`task_notification` too, but no
+   `background_tasks_changed`. So:
+   - `readRecord` in `host/agent.js` reads the list and the conversation's
+     own `tool_use`/`tool_result` for Bash and PowerShell (a subagent's carry
+     `parent_tool_use_id` and are its own work). `Agent.waitingNow()` is a
+     foreground command older than `COMMAND_WAIT_MS` (10 s, site-designer's)
+     first, else the background jobs; `waiting` is emitted on a change, and
+     every registration carries it (`desks[].waiting`), so a restarted board
+     has it within a heartbeat.
+   - The board keeps it in memory (`live.waiting`, `cleanWaiting`) and serves
+     `desk.waiting {kind, count, label, since} | null` only while the host is
+     live and runs the desk; the stream says `{type:'waiting'}`; capability
+     `waiting`. It changes no state and counts in nothing.
+   - The page (`deskWaiting`, `waitingWords`): precedence asking/error >
+     waiting > working > idle; the glass lit as for work with no typed line
+     (a one-line test run frozen on the glass was the complaint) and an
+     hourglass that turns and holds (`.hourglassTurn`, still under reduced
+     motion); "Waiting · <label> · 12 min" on the desk's label; the sign
+     says "running — <label>" in place of a *derived* "idle" (never over what
+     an agent reported; "waiting" on the sign means mail); the plate keeps
+     "· ready" (site-designer: one word, one meaning); a room's row reads
+     "waiting" with the mark. **check-waiting.mjs** (15).
+2. **Several sessions of one agent tell each other** (he had been doing it by
+   hand in prompts). The sessions are the running desks one host runs in one
+   folder: the folder's own desk, its seats, a meeting's second sessions.
+   `sessionNoticePlan` (pure) and `noticeSessions` on the board's 5 s timer
+   (not a page's poll, so a phone-only operator's sessions are told):
+   each running session is sent one `<other-sessions>` line naming the
+   others and the protocol (files first, read messages before and after a
+   change, no git that moves the tree without agreement, a hello now) when
+   the set changes or its conversation does (a /clear); the last one left is
+   told it is alone; a stopped one forgets (`session_told`). **A row that
+   reads a host's work exactly, where two running desks share a folder,
+   meets these notices on the timer's schedule**: test:floor's seat section
+   keeps them apart (`sessionNotices`) and holds them with a row of its own,
+   after the mutant runs read two such rows red on timing. whoami lists
+   `sessions` (`otherSessions` in `src/tools.js`). Same folder only, his
+   ruling. Fixed on the way: `addressed()` sent qa-2's message to "qa" back
+   to qa-2 when qa-2 was in a room.
+3. ⓘ's Check for updates asks the app `settings=general&check=1` (the app
+   also opens General for any `check=1`).
+4. **A short outage freezes the page, it does not empty it** (`freezePlan`
+   in `src/ui/app.js`): nothing for 3 s, then the page as it was under
+   `#freeze` ("Reconnecting…", or "to <computer>" seen remotely), taking
+   every click and key, typed text kept; lifted with no message; at 2 min
+   today's offline state, and only then the "isn't answering" line.
+   **check-freeze.mjs** stops and starts a real server under the page (11).
+   The phone's half (2 min grace, scrim, toast) is mobile-dev's; the
+   service's `online` flaps at once on a clean drop (service-dev, 7015).
+   **A board answers before its own host is back** (mobile-dev on sim1's
+   real 20 s quit: the board at 00:23:10.3Z, the tunnel 0.3 s later, the
+   host 5 s after that, and the phone drew every team empty meanwhile). So
+   `/api/floor` and `/health` say `starting: true` for at most `STARTING_MS`
+   (60 s) after a start, while a host of the owner's that ran desks before
+   has not registered since (`startingNow`, pure); the page keeps its floor
+   frozen through it (`ui.starting`, and app.js's `/api/state` poll does not
+   lift the freeze then, `floorHolding`); capability `starting`. The app's
+   half (desktop-dev): it dials the tunnel only once its host has
+   registered, so a phone meets `board_offline` there instead.
+5. **Leftovers** (core's): timed board log lines and the MCP transport's
+   reason on a refused 400 (`src/log.js`); the canary keyed on the probe's
+   own source too (`PROBE_REV`); rows for db.js's startup clean-up, the
+   phone-only refusals, `meetings[].asking`, `answer_by.you` both ways, a
+   start that never clears a standing prompt, and a guest's "nudge" with a
+   file (a message, never the bell); `answer_by.name` never null;
+   `agent_crashloop` (a Claude Code that ends within `CRASH_QUICK_MS` of two
+   starts in a row with no turn between stands as an error, test:host's
+   `die-at-start.flag`); an API error read off a host-run desk's transcript
+   stands as `api_error` whatever the StopFailure hook does (never a
+   subagent's, never over a prompt); `hosted.folder` (an id for host and
+   path, so Bring back tells two folders of one name apart, QA's Info 9).
+   A slow attachment fetch keeps its host live (`keptLive` in
+   `host/index.js`: an empty events batch every `KEEP_LIVE_MS`, 20 s, while a
+   fetch or send_file runs; and the fetch's 120 s limit is a stall limit,
+   reset by each chunk, since a total cut any 100 MB fetch under about
+   6 Mbit/s; QA's Info 8, test:host drips a file through a proxy). The
+   protocol probe's never-taken row was seen red on a stand-in (test:host,
+   `PROBE_STANDIN_SRC`). `mutants-autopilot.suite.json` re-run, 24 of 24.
+   `board.sh guest --as-owner` (**mobile-scratch-board**) makes a guest named
+   as the owner, for `answer_by.you: true`. check-guest shoots a guest's view
+   of an owner's agents on Autopilot (a dimmed switch, never a usable one).
+   **A host's stop ends the protocol probe's Claude Code too**
+   (desktop-dev's rehearse:lifecycle at 1d6485c: a quit that landed while
+   the probe ran left its Claude Code running, parent 1, for minutes).
+   `endProbes` in `host/canary.js`, called from the host's stop and its
+   `exit` handler, ends any running and refuses the probe a new one (it
+   starts a second, a resume, partway through); every wait in the probe ends
+   when its process does, so a stopped probe settles in about 3 s; and a
+   result from a probe the stop ended is not kept, or that version would read
+   "could not be checked" for good. test:agent's row, with three mutants.
+   And the mid-turn `working: false` that 0.17.2's autopilot-probe read 2 of
+   2 times did not reproduce on this tree: 12 samples over 4 s after the
+   nudge landed, every one working with the host's state `working`
+   (2026-12-03). Its sampler stays in `autopilot-probe.mjs`, so a recurrence
+   is read, not guessed. A Stop hook firing mid-turn was the theory, and was
+   measured false first: with a message folded into a running turn, Stop
+   fires once, at the turn's end (UserPromptSubmit fires at the fold).
+
+Contracts: board.mobile board v18 (file "contract v16"), board.mobile.errors
+v9. Tools left: `measure-a-real-window/sessions-probe.sh` (items 1 and 2 on
+a real Claude Code), `verify-ui-change/run-check-waiting.sh` and
+`run-check-freeze.sh`; `drive.mjs` now exposes `cmd` (raw DevTools, for
+reduced motion).
+
+**Words the board sends an agent name the board's tool in full**
+(`mcp__orchestratinator__send_message`): Claude Code has a `SendMessage`
+of its own, to a local Claude session, and on a real 2.1.332 one of two
+sessions took "send_message" for it and its hello never reached the board.
+
+**A meeting a desktop room window holds drops when that window is
+throttled** (costmo, the same evening, watching from his phone and iPad,
+the Mac untouched: room 55 left and came back three times). Measured on
+his app's board, read-only: the room's touches came 192, 61, 251 s apart,
+and a "left" goes out after about 240 s of silence (`roomHolds`). The
+window was behind others; Chromium throttled its timers. The desktop app's
+0.17.6 turns throttling off for room windows; the reading on his own app
+waits for him to run 0.17.6. The recipe is in **diagnose-handoff**.
+
+**Two agents editing one file at once lose edits.** A helper and the
+coordinator both rewrote test/host.mjs whole (python, `sed -i`) within
+seconds, and one edit vanished. While a helper runs, edit shared files
+with the Edit tool only, never a whole-file rewrite.
+
 ## The 0.17.5 round (2026-12-03)
 
 costmo's list of five, in meeting room 55 (desktop-dev, service-dev,
@@ -1241,8 +1384,66 @@ How it ran, and what to reuse:
   Android (mobile-dev); a fixture for `answer_by.you: true` (a guest named
   as the owner); `mutants-autopilot.suite.json` repaired to apply (24 of
   24: five entries rewritten to the code as it is, three that broke
-  0.17.2 rules 0.17.3 reversed removed) and not rerun since; the QA round,
-  which costmo opens himself.
+  0.17.2 rules 0.17.3 reversed removed) and not rerun since.
+
+**Released as v0.17.5** (core #78's merge e9a8af6, the tree of c6e09e3;
+service 0.17.5+05f56c2 in production). In QA's round (task 453), costmo
+ruled "fix all now", the new findings and every 0.17.4 carry-over alike.
+Each is on its code, with rows in test:service, test:floor and
+test:autopilot, and `mutants-0-17-5-qa.suite.json` (20, all caught beside
+green controls):
+- **"Answered by X." never reached another screen on a real desk.** The
+  plugin's next Stop or PreToolUse deleted `live.answered` within seconds
+  (`ingestHookEvent`), and that is the record `desk.answered` and the 409's
+  `by` are read from. It is marked `landed` now, and the answer_failed
+  re-offer and the echo guard read `landed` the way they read the delete.
+  **No stand-in suite could see this: the suites run no plugin.** It was
+  found by the first run of `answer-probe.sh` (**measure-a-real-window**,
+  10), a real `claude -p` desk with an owner hop and a guest hop. So a
+  feature that keeps state across a prompt's answer is run once on a real
+  Claude Code with the plugin installed before it is called done.
+- **A guest's open stream ends when its card stops opening that floor**
+  (`guestStreams`, `/api/relay/access` answers `streams_ended`). This is
+  defence in depth: through the tunnel, the service's CutCard already
+  resets them.
+- **`away_hours` is a JSON number only**, on the route and when read back
+  (`awayHoursOf`).
+- **The held-copy sweep is not the operator** (`deliverHeld` passes
+  `sweep: true`), so delivering a held room message resumes no pause.
+- **The cut's clock**: a request signed in the cut's own millisecond does
+  not lift it. A guest whose clock runs ahead has that lead subtracted:
+  the largest (iat − received) seen in 10 minutes, per op (`guestSkew`).
+  Clamping to the receive time was QA's first idea, and it would not have
+  helped, since a request in flight arrives after the cut either way.
+- **The bell's quiet time is checked in `chatTo`, so every door keeps it**:
+  a guest typing "nudge" into chat or a room inside it gets 409
+  `nudge_quiet` with `agent` and `retry_in_s`, and in a room that is that
+  desk's result. board.mobile.errors v8 lists it. The word sent with a file
+  is a message, not the bell.
+- **Another operator's bell reaches the agent as a nudge**:
+  `bellFromText`, "nudge — from <name>, who rang your bell on the board:
+  poll your board messages and list your open tasks, then act on what is
+  yours." `fromOf` reads it back as `nudge: 'operator'` with `from`, and
+  still reads the old "From X:\n\nnudge".
+- **The permission route's own `promptAnswerable` check is a backstop
+  behind OWN_ROUTES** and is reached by no request through the server.
+  test:service pins it with the floor router mounted alone, a relayed
+  identity set by hand.
+- The app's Settings pane draws the away row without its help line (the
+  app's "labels and controls only").
+- **Owed from QA's round:**
+  - A guest's chat "nudge" with a file attached goes out as "From
+    X:\n\nnudge", which `fromOf` still reads as the old bell form, so the
+    page may draw a message with a file as a bell.
+  - `answer_by.name` is null on a board the relay never said hello to; the
+    page says "its operator". It is only a scratch board's case: a real
+    guest arrives through the hop, which says hello.
+  - The app's board log (`~/Library/Application Support/Orchestratinator/
+    logs/board.log`) carries no time on any line. So a relayed 403 that
+    production logged at 21:41:58Z on release day could not be placed. Its
+    refused lines that day were all "refused guest POST /mcp 400", in pairs
+    and with no code, and no relayed 403 at all. Owed: time on each board
+    line, as host/log.js has, and the MCP transport's reason on a 400.
 
 ## The header round (2026-12-02, after 0.17.3)
 
@@ -5105,7 +5306,8 @@ operator's live floor.
 
   | Changed | Run |
   |---|---|
-  | `src/ui/*` | `test:floor`, and the page checks for the area (**verify-ui-change**); `test:markdown` also reads `floor.js` (the renderer), `test:update` reads `app.js` |
+  | `src/ui/*` | `test:floor`, and the page checks for the area (**verify-ui-change**); `test:markdown` also reads `floor.js` (the renderer), `test:update` reads `app.js`; a desk's glass or sign **check-waiting**, a failed poll **check-freeze** |
+  | waiting (`readRecord`'s background/tool records, `waitingNow`, `cleanWaiting`, `desk.waiting`) or the sessions notice (`sessionNoticePlan`, `noticeSessions`, `otherSessions`) | `test:agent`, `test:floor`, `test:host`, `test:seats`; on a real Claude Code `sessions-probe.sh` (**measure-a-real-window**) |
   | server `src/*.js` | `smoke`, `test:admin`, `test:auth`, `test:boardlog`, `test:floor` |
   | `host/index.js`, `dialog.js`, `history.js`, `log.js` | `test:host`, and `test:seats` for `index.js`; `test:floor` and `test:update` also read `index.js` |
   | `host/dialog-win.ps1` | `test:host` (the command rows); what it does on a screen only by hand on Windows, from a hidden scheduled task, with somebody watching (the header of `host/dialog.js`) |
@@ -5219,7 +5421,12 @@ operator's live floor.
   owner is plainly working has only lapsed**: a claim ends after fifteen
   minutes whatever is happening, the board says "claim expired —
   auto-reopened", and the owner is nudged for it. Re-claim your own at
-  each phase of a long task.
+  each phase of a long task. A `claim_task` that answers "Task not found
+  or not open" on your own task usually means it is already claimed, by
+  you, from a listing that re-claimed it. `list_tasks` with `status:
+  "claimed"` and `mine: true` shows it. An open-only listing reads empty
+  then, and so does a task QA has closed itself: read `task.done` in the
+  activity feed to tell the two apart.
 - **Whether another agent can be reached is read off the floor before a
   task is left for it.** A task assigned to an agent whose desk on this
   floor is offline is never delivered and never wakes it (`wakeDue` needs

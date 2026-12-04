@@ -273,6 +273,20 @@ try {
     assert(hereRow.includes('aria-current="page"') && !hereRow.includes('data-gb="open"') && hereRow.includes('>here</span>'), 'the board here is a label reading HERE: nothing that opens');
     assert(hh.slice(hh.indexOf('data-guest-board="b"')).includes('data-gb="open"'), 'the others still open');
     assert(m.guestBoardTitle(two[0]).includes('You are on this board'), 'its hover says so');
+    // 0.17.6: the person's own board on another computer (`mine: true`), opened as its owner.
+    const mine = m.guestBoardsList([{ id: 'own1', name: 'Studio Mac', state: 'available', mine: true }, { id: 'own2', name: 'Old PC', state: 'unknown', mine: true }, { id: 'g', name: 'Pat', state: 'available' }]);
+    eq(mine.map((b) => [b.id, b.mine]), [['own1', true], ['own2', true], ['g', false]], 'mine is carried, and only true counts');
+    const mh = m.guestBoardsPopHtml(mine);
+    assert(mh.startsWith('<h3>Boards</h3>'), 'the popout\'s title is "Boards" when it holds his own boards too (site-designer)', mh.slice(0, 80));
+    const now = Date.parse('2026-12-03T22:00:00Z');
+    const yh = m.guestBoardsPopHtml(m.guestBoardsList([{ id: 'on', name: 'Mac', state: 'available', owner: 'Chris', mine: true }, { id: 'off', name: 'PC', state: 'unknown', owner: 'Chris', mine: true, last_seen: '2026-12-03T20:00:00Z' }, { id: 'off2', name: 'Old', state: 'unknown', mine: true }]), now);
+    assert(/data-guest-board="on"[\s\S]*?<span class="hp-sub">Yours<\/span>/.test(yh) && !/hp-sub">Chris/.test(yh), 'his own board reads "Yours", not his own name', yh);
+    assert(yh.includes('Yours · offline · last seen 2 hours ago') && yh.includes('Last seen ') && yh.includes('Yours · offline</span>'), 'offline: "Yours · offline · last seen 2 hours ago", the time in the hover, and no age when the app gives none');
+    const own1 = mh.slice(mh.indexOf('data-guest-board="own1"'), mh.indexOf('data-guest-board="own2"'));
+    const own2 = mh.slice(mh.indexOf('data-guest-board="own2"'), mh.indexOf('data-guest-board="g"'));
+    assert(own1.includes('data-gb="open"'), 'his own board online opens like any row');
+    assert(!own2.includes('data-gb="open"') && own2.includes('aria-disabled="true"'), 'and one offline is muted and opens nothing (site-designer)');
+    assert(m.guestBoardsPopHtml(m.guestBoardsList([{ id: 'g', name: 'Pat' }])).startsWith('<h3>Boards shared with you</h3>'), 'with none of his own the title is as before');
   }
 
   console.log('\nthe page: the header, one row (costmo, 2026-12-02; site-designer\'s sheets)');
@@ -397,6 +411,58 @@ try {
     db = openDb(path);
     eq(makeStore(db).listBuildings().map((b) => b.name), ['Main'], 'once: a building the operator names Main afterwards keeps it');
     db.close();
+    for (const ext of ['', '-wal', '-shm']) rmSync(path + ext, { force: true });
+  }
+
+  // The start's clean-up of what 0.17.0 filed (src/db.js, beside the
+  // awaiting_code column; QA's review of #73: each of its three statements
+  // made inert stayed green). A Claude Code that ended by itself stopped
+  // being an error on 2026-12-01: a board from before holds the state and
+  // the turns that said it was one.
+  console.log('\nthe start\'s clean-up of a board 0.17.0 filed: an ended Claude Code is no error');
+  {
+    const { openDb } = await import('../src/db.js');
+    const path = `./data/service-exited-${process.pid}.db`;
+    for (const ext of ['', '-wal', '-shm']) rmSync(path + ext, { force: true });
+    let db = openDb(path);
+    // 0.17.0's shape for these two tables: no turns.code, no awaiting_code.
+    db.exec('ALTER TABLE turns DROP COLUMN code');
+    db.exec('ALTER TABLE agent_sessions DROP COLUMN awaiting_code');
+    const ended = (why) => `the desk's Claude Code ended (${why}). The next message starts it again.`;
+    const turn = db.prepare('INSERT INTO turns (channel, agent, session_id, role, text, tool_name) VALUES (?, ?, ?, ?, ?, ?)');
+    const T = {
+      sigterm: turn.run('f', 'a', 's1', 'error', ended('SIGTERM'), null).lastInsertRowid,
+      c143: turn.run('f', 'a', 's1', 'error', ended('code 143'), null).lastInsertRowid,
+      c1: turn.run('f', 'a', 's1', 'error', ended('code 1') + '\nboom', null).lastInsertRowid,
+      api: turn.run('f', 'a', 's2', 'error', 'overloaded_error: Overloaded', null).lastInsertRowid,
+      said: turn.run('f', 'a', 's1', 'assistant', ended('SIGTERM'), null).lastInsertRowid,
+      reply: turn.run('f', 'a', 's1', 'assistant', 'done', null).lastInsertRowid,
+    };
+    const sess = db.prepare("INSERT INTO agent_sessions (session_id, channel, agent, awaiting_kind, awaiting_message, awaiting_since) VALUES (?, 'f', ?, ?, ?, datetime('now'))");
+    sess.run('s1', 'a', 'error', ended('code 1'));
+    sess.run('s2', 'b', 'error', 'overloaded_error: Overloaded');
+    sess.run('s3', 'c', 'permission_prompt', 'Claude needs your permission to use Bash');
+    sess.run('s4', 'd', 'error', ended('SIGTERM'));
+    db.close();
+    const read = () => {
+      const d = openDb(path);
+      const turns = d.prepare('SELECT id, role, text, tool_name, code FROM turns ORDER BY id').all();
+      const sessions = d.prepare('SELECT session_id, awaiting_kind, awaiting_message, awaiting_since IS NOT NULL AS since, awaiting_code FROM agent_sessions ORDER BY session_id').all();
+      d.close();
+      return { turns, sessions };
+    };
+    const first = read();
+    const byId = (id) => first.turns.find((t) => t.id === Number(id)) ?? null;
+    eq([byId(T.sigterm), byId(T.c143)], [null, null], 'an end somebody asked for (SIGTERM, code 143) is taken out of the conversation');
+    eq(byId(T.c1) && [byId(T.c1).role, byId(T.c1).tool_name, byId(T.c1).code, byId(T.c1).text], ['context', 'host', 'agent_exited', `${ended('code 1')}\nboom`], 'any other end becomes the quiet host line it is today, with its code, the words kept');
+    eq([byId(T.api)?.role, byId(T.api)?.code, byId(T.said)?.role, byId(T.reply)?.text], ['error', null, 'assistant', 'done'], 'an error that is not an end, and an agent\'s own words that quote one, are kept as they were');
+    eq(first.sessions.map((r) => [r.session_id, r.awaiting_kind, r.awaiting_message, r.since, r.awaiting_code]), [
+      ['s1', null, null, 0, null],
+      ['s2', 'error', 'overloaded_error: Overloaded', 1, null],
+      ['s3', 'permission_prompt', 'Claude needs your permission to use Bash', 1, null],
+      ['s4', null, null, 0, null],
+    ], 'a desk standing as an error for an ended Claude Code stands as nothing; one for Claude Code\'s own error, and a prompt, still stand');
+    eq(read(), first, 'and a second start changes nothing');
     for (const ext of ['', '-wal', '-shm']) rmSync(path + ext, { force: true });
   }
 
@@ -638,9 +704,16 @@ try {
       const QS = [{ question: 'Which way?', header: 'Way', multiSelect: false, options: [{ label: 'Left' }, { label: 'Right' }] }];
       const ev = (hostId, agent, rid, p, more = {}) => fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY, ...(p ? sign(p) : {}) },
         body: JSON.stringify({ host_id: hostId, events: [{ type: 'ask', channel: 'open-floor', agent, session_id: `s-${agent}`, request_id: rid, kind: 'question', tool: 'AskUserQuestion', tool_input: { questions: QS }, summary: 'a question', options: [], ...more }] }) });
+      const view = async (p, ag) => { const j = await (await fetch(`${B}/api/floor`, { headers: p ? hdr(p) : {} })).json(); return { j, d: j.channels.find((c) => c.channel === 'open-floor').desks.find((d) => d.agent === ag) }; };
+      // 0.17.6 (QA's 0.17.5 owed item): before the board is told the
+      // owner's name, the guest still reads a name, never null ("its operator").
+      {
+        const pre = await view(guest(), 'odev');
+        eq([pre.d.permission.answerable, pre.d.permission.answer_by?.name, pre.d.permission.answer_by?.you], [false, 'the board owner', false],
+          'before the hello, the owner\'s permission names "the board owner" to a guest, and is not the guest\'s');
+      }
       // The owner's name, as the board learns it from the relay's hello.
       await fetch(`${B}/api/relay/hello`, { headers: sign(owner()) });
-      const view = async (p, ag) => { const j = await (await fetch(`${B}/api/floor`, { headers: p ? hdr(p) : {} })).json(); return { j, d: j.channels.find((c) => c.channel === 'open-floor').desks.find((d) => d.agent === ag) }; };
       // The owner's Write permission (q-own, above) on odev.
       let v = await view(guest(), 'odev');
       eq([v.d.permission.answerable, v.d.permission.answer_by, v.j.needs.some((n) => n.agent === 'odev')], [false, { name: 'Chris', host: 'h-own', you: false }, false],
@@ -649,6 +722,20 @@ try {
       eq([v.d.permission.answerable, v.d.permission.answer_by ?? null], [true, null], 'to the owner, its own permission is answerable');
       v = await view(guest({ name: 'Chris' }), 'odev');
       eq(v.d.permission.answer_by?.you, true, 'answer_by.you: the same name on another computer (costmo as a guest on his PC)');
+      // And the other way (0.17.6): costmo the owner on his Mac reading the
+      // permission of an agent his PC runs, where he is the guest "Chris".
+      {
+        const chris = guest({ op: 'op_c', name: 'Chris' });
+        eq((await json(await reg('op_c~pc', [{ channel: 'open-floor', agent: 'cdev', cwd: '/c/cdev' }], chris))).status, 200, 'the fixture: a guest named as the owner registers its host and agent');
+        await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY, ...sign(chris) },
+          body: JSON.stringify({ host_id: 'op_c~pc', events: [{ type: 'ask', channel: 'open-floor', agent: 'cdev', session_id: 's-cdev', request_id: 'cq-1', kind: 'permission', tool: 'Bash', tool_input: { command: 'ls' }, summary: 'Bash: ls', options: [{ n: 1, text: 'Yes' }, { n: 3, text: 'No' }] }] }) });
+        const own = await view(null, 'cdev');
+        eq([own.d?.mine, own.d?.permission?.answerable, own.d?.permission?.answer_by], [false, false, { name: 'Chris', host: 'op_c~pc', you: true }],
+          'answer_by.you, the other way: the owner reading a permission on the PC\'s agent, whose operator has the owner\'s name');
+        eq((await view(guest(), 'cdev')).d?.permission?.answer_by?.you, false, 'and to a guest of another name it is not you');
+        await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY, ...sign(chris) }, body: JSON.stringify({ host_id: 'op_c~pc', events: [{ type: 'ask', channel: 'open-floor', agent: 'cdev', request_id: 'cq-1', gone: true }] }) });
+        await fetch(`${B}/api/host/unregister`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY, ...sign(chris) }, body: JSON.stringify({ host_id: 'op_c~pc' }) });
+      }
       // A question on the guest's agent, and one on the owner's (behind the permission).
       await ev('op_g~mac', 'gdev', 'gq-1', guest());
       v = await view(null, 'gdev');
@@ -823,8 +910,14 @@ try {
       await fetch(`${B}/api/floor`, { headers: { 'x-orch-relay': 'bm90LXNpZ25lZA', 'x-orch-relay-sig': 'ab' } });
       await act('/api/floor/interrupt', { channel: 'open-floor', agent: 'gdev' });
       await sleep(200);
-      const lines = relayed.out.text.slice(mark).split('\n').filter((l) => l.includes('] refused '));
-      eq(lines.map((l) => l.replace(/^.*\] refused /, '')), ['guest POST /api/floor/interrupt desk_not_yours', 'relay GET /api/floor relay_bad_signature'], 'a refused relayed request is one line: the role, the route as routed, the code; a bad signature says relay; a refusal at the keyboard is not a relayed one');
+      const lines = relayed.out.text.slice(mark).split('\n').filter((l) => / refused /.test(l));
+      eq(lines.map((l) => l.replace(/^.*? refused /, '')), ['guest POST /api/floor/interrupt desk_not_yours', 'relay GET /api/floor relay_bad_signature'], 'a refused relayed request is one line: the role, the route as routed, the code; a bad signature says relay; a refusal at the keyboard is not a relayed one');
+      // 0.17.6: every board line carries a UTC time after its tag (src/log.js).
+      const TIMED = /^\[orchestratinator\] \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z refused /;
+      eq(lines.map((l) => TIMED.test(l)), [true, true], 'each carries a UTC time after its tag, the scope\'s refusal and the relay\'s alike');
+      const at = lines.map((l) => Date.parse(l.split(' ')[1]));
+      assert(at.every((t) => Math.abs(Date.now() - t) < 60_000), 'and the time is the moment it was written', JSON.stringify(at));
+      eq(/^\[orchestratinator\] \d{4}-\d\d-\d\dT[\d:.]+Z MCP {7}http:/m.test(relayed.out.text), true, 'and so does a line written at the board\'s start, by the same rule');
     }
     // A face is the agent's name's on every floor (0.17.4, QA's carry-over):
     // a guest naming, from its shared floor, an agent that has no desk there
@@ -933,7 +1026,44 @@ try {
       eq([two.status, two.body?.code, two.body?.agents], [403, 'desk_not_yours', ['odev']], 'and the guest of the owner\'s');
       const twins = (await (await fetch(`${B}/api/floor`)).json()).channels.find((c) => c.channel === 'open-floor').desks.filter((d) => d.twin).map((d) => d.agent);
       eq(twins, [], 'and nothing was made by either refusal');
+      // Who in a meeting is asking, per viewer (meetings[].asking; QA's
+      // review of #72 found no row for it). A permission is its agent's own
+      // operator's, a question anyone's (0.17.5), so the owner reads both
+      // and the guest only the question.
+      const hostEv = (hostId, p, events) => fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY, ...(p ? sign(p) : {}) }, body: JSON.stringify({ host_id: hostId, events }) });
+      const room = one.body.room.id;
+      const askingIn = async (p) => (await (await fetch(`${B}/api/floor`, { headers: p ? hdr(p) : {} })).json()).meetings.find((m) => m.id === room)?.asking ?? null;
+      await hostEv('h-own', null, [{ type: 'ask', channel: 'open-floor', agent: 'odev', request_id: 'q-own', gone: true }]);
+      eq([await askingIn(), await askingIn(guest())], [[], []], 'the fixture: nobody in the meeting is asking');
+      await hostEv('h-own', null, [{ type: 'ask', channel: 'open-floor', agent: 'odev', session_id: 's-odev', request_id: 'mq-perm', kind: 'permission', tool: 'Write', tool_input: { file_path: 'm' }, summary: 'Write: m', options: [{ n: 1, text: 'Yes' }, { n: 3, text: 'No' }] }]);
+      eq([await askingIn(), await askingIn(guest())], [['odev'], []], 'the owner\'s agent asking a permission: in the owner\'s meetings[].asking, not the guest\'s (it cannot answer it)');
+      await hostEv('op_g~mac', guest(), [{ type: 'ask', channel: 'open-floor', agent: 'gdev', session_id: 's-gdev', request_id: 'mq-q', kind: 'question', tool: 'AskUserQuestion', tool_input: { questions: [{ question: 'Which?', header: 'W', multiSelect: false, options: [{ label: 'A' }, { label: 'B' }] }] }, summary: 'a question', options: [] }]);
+      eq([await askingIn(), await askingIn(guest())], [['gdev', 'odev'], ['gdev']], 'and the guest\'s agent asking a question: in both, in the meeting\'s order');
+      await hostEv('op_g~mac', guest(), [{ type: 'ask', channel: 'open-floor', agent: 'gdev', request_id: 'mq-q', gone: true }]);
+      await hostEv('h-own', null, [{ type: 'ask', channel: 'open-floor', agent: 'odev', request_id: 'mq-perm', gone: true }]);
+      eq(await askingIn(), [], 'an ask that is gone leaves it');
+      // The refusals only a phone meets (board.mobile.meetings; QA's review
+      // of #72: asserted only in mobile-scratch-board's check.sh, which
+      // npm test does not run). A phone is a relayed request naming no
+      // room window.
+      const send = (body, p) => fetch(`${B}/api/floor/meeting/send`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify(body) }).then(json);
+      let r = await mk({ channel: 'open-floor', agents: ['odev'], hold: true }, owner());
+      eq([r.status, r.body?.code, r.body?.agents], [409, 'in_meeting', ['odev']], 'a phone making a meeting of an agent already in one, without second: 409 in_meeting, naming it');
+      r = await fetch(`${B}/api/floor/meeting/participants`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(owner()) }, body: JSON.stringify({ id: room, add: ['odev'] }) }).then(json);
+      eq(r.status, 200, 'the fixture: adding a desk already in this meeting is not "another meeting"');
+      for (const to of [[], 'odev']) {
+        r = await send({ id: room, text: 'hi', to }, owner());
+        eq([r.status, r.body?.code], [400, 'bad_to'], `a room message whose to is ${JSON.stringify(to)}: 400 bad_to`);
+      }
+      r = await send({ id: room, text: 'hi', to: ['zed'] }, owner());
+      eq([r.status, r.body?.code, r.body?.agents], [400, 'not_in_meeting', ['zed']], 'one naming a desk not in the meeting: 400 not_in_meeting, naming it');
+      r = await fetch(`${B}/api/floor/meeting/participants`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: room, remove: ['gdev', 'odev'] }) }).then(json);
+      eq(r.status, 200, 'the fixture: every desk taken out leaves the meeting open with nobody in it');
+      r = await send({ id: room, text: 'anyone?' }, owner());
+      eq([r.status, r.body?.code], [409, 'meeting_empty'], 'a room message to a meeting with nobody in it: 409 meeting_empty');
       await fetch(`${B}/api/floor/meeting/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: one.body.room.id, final: true }) });
+      r = await send({ id: room, text: 'too late' }, owner());
+      eq([r.status, r.body?.code], [409, 'meeting_ended'], 'and to an ended one: 409 meeting_ended');
     }
     eq(await act('/api/floor/browse', { host_id: 'h-own', path: '/o' }, guest()), 'relay_host_id', 'and the guest not the owner\'s host');
     // A name another operator holds is refused at the take, in words, not
@@ -994,6 +1124,26 @@ try {
     eq(await mcp('open-floor', 'mcponly', guest()), 'desk_not_yours', 'a guest\'s agent claiming the name of the owner\'s MCP-only agent: refused');
     const fresh = await mcp('open-floor', 'newcomer', guest());
     assert(!['desk_not_yours', 'relay_guest_scope'].includes(fresh), `a name no desk holds, on its floor: let through (${fresh})`);
+    // A refusal on /mcp says the transport's reason (0.17.6, QA's 0.17.5
+    // carry-over: production's refused lines were all "refused guest POST
+    // /mcp 400", in pairs, with no code). The board's own JSON-RPC answer
+    // and the MCP transport's both carry error.message, never a `code`.
+    {
+      const mark = relayed.out.text.length;
+      const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...sign(guest()), 'x-orchestratinator-key': KEY, 'x-channel': 'open-floor', 'x-agent': 'newcomer' };
+      const initBody = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } });
+      const none = await fetch(`${B}/mcp`, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }) });
+      await none.text();
+      const init = await fetch(`${B}/mcp`, { method: 'POST', headers, body: initBody });
+      const sid = init.headers.get('mcp-session-id'); await init.text();
+      const again = await fetch(`${B}/mcp`, { method: 'POST', headers: { ...headers, 'mcp-session-id': sid }, body: initBody });
+      const againBody = await again.text();
+      await sleep(200);
+      eq([none.status, again.status, /already initialized/.test(againBody)], [400, 400, true], 'the fixture held: a call with no session, then a second initialize on a live session, each a 400');
+      const lines = relayed.out.text.slice(mark).split('\n').filter((l) => / refused guest POST \/mcp /.test(l)).map((l) => l.replace(/^.*? refused /, ''));
+      eq(lines, ['guest POST /mcp 400 "No valid session. Send an initialize request first."', 'guest POST /mcp 400 "Invalid Request: Server already initialized"'],
+        'a refused /mcp request names its reason: the board\'s JSON-RPC message, and the MCP transport\'s own');
+    }
   }
 
   console.log('\nM3: a guest\'s desk starts reading where its name became that guest\'s');

@@ -243,6 +243,26 @@ await p.press('#hdr-pop [data-guest-board="brd_b"]');
 await until(p, `window.__opened.length === 1`, 'the other board still opens');
 await until(p, `document.title.endsWith(" · Pat's Mac")`, 'the window\'s title names the board, after the floor');
 ok(true, `title: ${await p.evalJs('document.title')}`);
+console.log('\nyour own boards on other computers (0.17.6, `mine: true`): first, as any row; offline muted');
+await p.evalJs(`window.__opened = []; window.orchBoards.set([
+  { id: 'own_on', name: 'Studio Mac', label: 'Studio Mac', state: 'available', why: 'Studio Mac: Online', owner: 'Chris', where: [], mine: true },
+  { id: 'own_off', name: 'Old PC', label: 'Old PC', state: 'unknown', why: 'Old PC: Offline', owner: 'Chris', where: [], mine: true, last_seen: new Date(Date.now() - 2 * 3600e3 - 60e3).toISOString() },
+  { id: 'brd_b', name: 'Studio', label: 'Design team', state: 'available', owner: 'Pat', where: ['Studio'] } ])`);
+await p.press('#hdr-group [data-hpop="boards"]');
+await until(p, `document.querySelectorAll('#hdr-pop [data-guest-board]').length === 3`, 'the popout with his own boards');
+ok(await p.evalJs(`document.querySelector('#hdr-pop h3').textContent`) === 'Boards', 'its title is "Boards" (site-designer)');
+ok(await p.evalJs(`document.querySelector('#hdr-pop [data-guest-board="own_on"] .hp-sub').textContent`) === 'Yours' && /^Yours · offline · last seen 2 hours ago$/.test(await p.evalJs(`document.querySelector('#hdr-pop [data-guest-board="own_off"] .hp-sub').textContent`)), 'his own rows read "Yours" and "Yours · offline · last seen 2 hours ago"');
+ok(await p.evalJs(`getComputedStyle(document.querySelector('#hdr-pop [data-guest-board="own_off"]')).opacity === '1' && getComputedStyle(document.querySelector('#hdr-pop [data-guest-board="own_off"] .hp-nm')).color === getComputedStyle(document.querySelector('#hdr-pop [data-guest-board="brd_b"] .hp-sub')).color`), 'the offline row is muted by colour (the second line\'s ink), not by opacity');
+ok(await p.evalJs(`!!document.querySelector('#hdr-pop [data-guest-board="own_on"][data-gb="open"]') && !document.querySelector('#hdr-pop [data-guest-board="own_off"][data-gb="open"]') && document.querySelector('#hdr-pop [data-guest-board="own_off"]').getAttribute('aria-disabled') === 'true'`), 'the online one opens, the offline one is muted and opens nothing');
+for (const theme of ['light', 'dark']) { await p.scheme(theme); await sleep(300); await p.shot(`${shots}/header-boards-mine-${theme}.png`, '#hdr-pop', { scale: 2, pad: 16 }); }
+await p.scheme('light');
+await p.press('#hdr-pop [data-guest-board="own_off"]');
+await sleep(400);
+ok(await p.evalJs(`window.__opened.length === 0`), 'a click on the offline one asks the app for nothing', await p.evalJs(`JSON.stringify(window.__opened)`));
+await p.press('#hdr-pop [data-guest-board="own_on"]');
+await until(p, `window.__opened.length === 1`, 'the online one asks the app');
+ok(await p.evalJs(`window.__opened[0]`) === '/?guest_board=own_on', 'to open it, as any board', await p.evalJs(`window.__opened[0]`));
+
 await p.evalJs(`window.orchBoards.set([])`);
 await until(p, `!document.title.includes("Pat's Mac")`, 'and without it, the app\'s name comes back');
 ok(await p.evalJs(`!document.querySelector('#hdr-group [data-hpop="boards"]')`), 'an empty list takes the icon away');

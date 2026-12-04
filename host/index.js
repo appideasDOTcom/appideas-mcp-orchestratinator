@@ -80,6 +80,16 @@ const BOARD_TOOLS_RECORD = join(dirname(W.deskPidsFile('host')), 'board-tools-al
 /** How long a queued permission answer stays worth delivering. */
 const ANSWER_TTL_MS = Number(process.env.ORCH_ANSWER_TTL_MS ?? 30_000);
 const HEARTBEAT_MS = Number(process.env.ORCH_HOST_HEARTBEAT_MS ?? 60_000);
+/**
+ * How often a host whose line is held by a file going to or from the board
+ * says it is still here (keptLive). The board reads a host as live for 90 s
+ * after it last heard from it (HOST_STALE_SECONDS in src/floor.js, never under
+ * 30), and the work poll and the heartbeat are both on the line the fetch
+ * holds, so 100 MB on a link of about 9 Mbit/s or less read the host offline
+ * until it ended (CLAUDE.md, "A file attached to a message", Info 8). Under
+ * the smallest window the board takes, so one late touch is not a gap.
+ */
+const KEEP_LIVE_MS = Math.max(100, Number(process.env.ORCH_HOST_KEEP_LIVE_MS ?? 20_000));
 /** How often a startup question still on screen is said to the board again. */
 const STARTUP_RESAY_MS = Number(process.env.ORCH_STARTUP_RESAY_MS ?? 60_000);
 /** How often a registered floor window's screen is read for a dialog or a screen the floor does not know (Desk.tick). */
@@ -292,7 +302,7 @@ class Host {
    * Check a Claude Code version this host has not checked with the protocol
    * probe (host/canary.js, task 351; costmo, 2026-11-23: "Orchestratinator
    * breaks every time anything comes in even with the slightest difference
-   * from before"). Once per version per machine, kept in CANARY_FILE; run
+   * from before"). Once per version and probe per machine, kept in CANARY_FILE; run
    * in the background, one at a time; desks are not held by it. A probe
    * whose first message does not come back (not signed in, no network) is
    * kept as "could not be checked" with why, and not run again for that
@@ -303,23 +313,34 @@ class Host {
   canaryCheck(version) {
     if (!version || process.env.ORCH_CANARY === 'off' || this.canaryRunning) return;
     const read = () => { try { return JSON.parse(readFileSync(CANARY_FILE, 'utf8')) ?? {}; } catch { return {}; } };
-    const known = read()[version];
+    // Kept by version and by the probe that ran (C.keptCanary): a changed
+    // probe, or a result kept before results named their probe, runs again.
+    // A stand-in is named by its own file's text, the real probe by its
+    // source (C.PROBE_REV).
+    const standin = process.env.ORCH_CANARY_STANDIN;
+    let rev = C.PROBE_REV;
+    if (standin) { try { rev = C.probeRev(readFileSync(standin, 'utf8')); } catch { rev = 'standin'; } }
+    const known = C.keptCanary(read(), version, rev);
     if (known) { this.canary = known; return; }
     if (this.signedOut()) return;
     this.canaryRunning = true;
     log(`checking Claude Code ${version} with the protocol probe (about a minute, a dozen short haiku turns)`);
     const at = () => new Date().toISOString();
-    const probe = process.env.ORCH_CANARY_STANDIN
-      ? import(pathToFileURL(process.env.ORCH_CANARY_STANDIN).href).then((m) => m.probeClaude)
+    const probe = standin
+      ? import(pathToFileURL(standin).href).then((m) => m.probeClaude)
       : Promise.resolve(C.probeClaude);
     probe
       .then((fn) => fn({ claude: W.CLAUDE, model: 'haiku', dir: CANARY_DIR }))
       .then((r) => {
         const first = r.rows.find((x) => /the turn ends in one result/.test(x.what));
-        if (!r.total || (first && !first.ok)) return { version, at: at(), error: `its first message did not come back (${first?.saw || 'no answer'}), so nothing could be compared` };
-        return { version, at: at(), ok: r.fails === 0, total: r.total, differed: r.rows.filter((x) => !x.ok).map(({ what, saw }) => ({ what, saw })) };
-      }, (err) => ({ version, at: at(), error: err.message }))
+        if (!r.total || (first && !first.ok)) return { version, probe: rev, at: at(), error: `its first message did not come back (${first?.saw || 'no answer'}), so nothing could be compared` };
+        return { version, probe: rev, at: at(), ok: r.fails === 0, total: r.total, differed: r.rows.filter((x) => !x.ok).map(({ what, saw }) => ({ what, saw })) };
+      }, (err) => ({ version, probe: rev, at: at(), error: err.message }))
       .then((res) => {
+        // A probe the host's own stop ended proves nothing about Claude
+        // Code: kept, it would read "could not be checked" for this version
+        // for good. Left unkept, the next run checks it again.
+        if (this.stopping) return;
         const all = read();
         all[version] = res;
         try {
@@ -362,6 +383,22 @@ class Host {
 
   /** A seat's own binding file, which its Claude Code is started with; none for a folder's own desk. */
   seatConfig(desk) { return desk.seat ? S.configPath(desk.seat) : null; }
+
+  /**
+   * Run `work`, a file going to or from the board, and while it runs tell the
+   * board every KEEP_LIVE_MS that this host is still here. An empty batch of
+   * events is the touch: the board's /api/host/events marks the host seen
+   * before it reads a single event, and every board this host can register
+   * with takes one. Not the heartbeat's register(): that rescans and names
+   * every desk, which is the line's work, and the line is busy. Outside the
+   * events chain (flush), because it carries nothing that has an order.
+   */
+  async keptLive(what, work) {
+    const touch = () => this.request('/api/host/events', { method: 'POST', body: { host_id: this.cfg.hostId, events: [] }, timeout: 10_000 })
+      .catch((err) => warn(`saying this host is still here during ${what}: ${err.message}`));
+    const t = setInterval(touch, KEEP_LIVE_MS);
+    try { return await work(); } finally { clearInterval(t); }
+  }
 
   emit(ev, now = false) {
     this.outbox.push(ev);
@@ -432,6 +469,9 @@ class Host {
         outside_pid: d.running ? null : d.outsidePid,
         window_open: d.windowMark,
         holders: d.holders ?? 0,
+        // What its Claude Code waits on (0.17.6), so a board that restarted
+        // draws it again within a heartbeat. Null while none runs.
+        waiting: d.running ? d.proc.waitingNow() : null,
       });
     }
     // The folders too, with paths and roots spelled the one way the board
@@ -1565,7 +1605,7 @@ class Host {
         // on. Awaited on this line like an attachment's fetch: a file is a
         // read and one request. A file it cannot send is said to the board,
         // which tells the agent that asked.
-        const r = await UP.sendFile({ url: this.cfg.url, token: this.cfg.token, hostId: this.cfg.hostId, transfer: String(item.payload?.transfer ?? ''), path: item.payload?.path, cwd: desk.cwd ?? item.payload?.cwd ?? null });
+        const r = await this.keptLive('a file sent to the board', () => UP.sendFile({ url: this.cfg.url, token: this.cfg.token, hostId: this.cfg.hostId, transfer: String(item.payload?.transfer ?? ''), path: item.payload?.path, cwd: desk.cwd ?? item.payload?.cwd ?? null }));
         if (r.error) warn(`${desk.label}: a file was not sent — ${r.error}`);
         else log(`${desk.label}: sent ${r.name} (${r.size} bytes) to the board`);
         break;
@@ -1588,12 +1628,16 @@ class Host {
         // from the board, seconds at most. One that does not arrive stops
         // the message: words about a file the agent cannot open are worse
         // than the error turn, which hands the words and the files back to
-        // the box.
+        // the box. On a slow link a large file holds the line past the
+        // board's live window, so the host says it is still here meanwhile
+        // (keptLive), or its desks read offline until the file is in.
         const files = Array.isArray(item.payload?.files) ? item.payload.files : [];
         if (files.length) {
           const paths = [];
           try {
-            for (const f of files) paths.push(await UP.fetchUpload({ url: this.cfg.url, token: this.cfg.token, hostId: this.cfg.hostId, file: f }));
+            await this.keptLive('an attachment\'s fetch', async () => {
+              for (const f of files) paths.push(await UP.fetchUpload({ url: this.cfg.url, token: this.cfg.token, hostId: this.cfg.hostId, file: f }));
+            });
           } catch (err) {
             warn(`${desk.label}: an attachment did not arrive — ${err.message}; the message was not sent`);
             // The why, then what became of the message. Not "not sent — …":
@@ -1888,6 +1932,10 @@ class Host {
     // conversation is on disk; the next run of the host resumes it at the
     // desk's next message.
     await Promise.all([...this.desks.values()].map((d) => d.stop().catch(() => {})));
+    // And the protocol probe's own Claude Code, if a stop lands while it runs
+    // (C.endProbes; desktop-dev's rehearse:lifecycle found one left behind).
+    const probing = C.endProbes();
+    if (probing) log(`ended the protocol probe's Claude Code (${probing}), which was still running`);
     // One last read of every desk's transcript, so what was written between
     // the relay's last tick and the stop reaches the floor (pc-developer,
     // measured on Windows: a reply finished 234 ms before a stop was never
@@ -2018,6 +2066,7 @@ async function main() {
   // here: the next run's endLeftoverDesks is for that.
   process.on('exit', () => {
     for (const d of host.desks.values()) { try { d.proc?.kill('SIGTERM', { sync: true }); } catch { /* gone */ } }
+    try { C.endProbes({ sync: true }); } catch { /* gone */ }
   });
   // And when the process that started it says so, which is the only stop
   // Windows has: Task Scheduler's own is a kill with no signal (measured), so

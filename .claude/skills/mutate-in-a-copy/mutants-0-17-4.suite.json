@@ -14,7 +14,7 @@
   ["operatorAct: a 4xx counts", "autopilot", "src/floor.js", "  return status == null || status < 400;\n}", "  return true;\n}"],
   ["operatorAct: a room's touch counts", "autopilot", "src/floor.js", "|| /^\\/api\\/floor\\/meeting\\/(touch|hold|end|open)$/.test(req.path)) return false;", ") return false;"],
   ["operatorSeen: 4xx counted at the route", "autopilot", "src/floor.js", "if (operatorAct(req)) res.on('finish', () => { if (res.statusCode < 400) noteOperator", "if (operatorAct(req)) res.on('finish', () => { if (true) noteOperator"],
-  ["log: no line for a refused relayed request", "service", "src/server.js", "    if (res.statusCode >= 400) console.warn(`[orchestratinator] refused ${req.relay.role}", "    if (false) console.warn(`[orchestratinator] refused ${req.relay.role}"],
+  ["log: no line for a refused relayed request", "service", "src/server.js", "    if (res.statusCode < 400) return;\n    const why = kept.length", "    return;\n    const why = kept.length"],
   ["log: no line for a bad signature", "service", "src/relay.js", "      console.warn(`[orchestratinator] refused relay ${req.method} ${req.path} ${r.code}`);\n", ""],
   ["held desk: named by host id", "floor", "src/ui/floor.js", "host: d.hosted?.host ?? d.hosted?.host_id ?? null, opens: false", "host: d.hosted?.host_id ?? null, opens: false"],
   ["preview: system dropped", "floor", "src/floor.js", "preview = { agent: p.agent, ...t };", "preview = { agent: p.agent, ...t, system: undefined };"]

@@ -48,6 +48,20 @@ export const CONTROL_TIMEOUT_MS = Number(process.env.ORCH_CONTROL_TIMEOUT_MS ?? 
 export const TAKEN_TIMEOUT_MS = Number(process.env.ORCH_TAKEN_TIMEOUT_MS ?? 30_000);
 /** How long a stopping process is given to leave before it is killed. */
 export const STOP_GRACE_MS = Number(process.env.ORCH_STOP_GRACE_MS ?? 5_000);
+/** How long a foreground command runs before the desk reads as waiting on
+ *  it (0.17.6, site-designer's ~10 s): a quick ls is work, a test run is a wait. */
+export const COMMAND_WAIT_MS = Number(process.env.ORCH_COMMAND_WAIT_MS ?? 10_000);
+/** The tools whose foreground run is a command being waited on. A subagent
+ *  (Agent) is not one: its own turns reach the floor while it runs. */
+const COMMAND_TOOLS = new Set(['Bash', 'PowerShell']);
+/** A tool call's short words: Claude Code's own description, else the
+ *  command's first line. */
+function toolLabel(input) {
+  const d = typeof input?.description === 'string' ? input.description.trim() : '';
+  if (d) return d.slice(0, 120);
+  const c = typeof input?.command === 'string' ? input.command.trim().split('\n')[0] : '';
+  return c ? c.slice(0, 120) : null;
+}
 
 /** The command line, one place. `resume`, `mcpConfig` and `permissionMode` are optional. */
 export function agentArgs({ resume = null, mcpConfig = null, model = null, permissionMode = null } = {}) {
@@ -122,6 +136,30 @@ export function readRecord(r) {
     return { kind: 'status', status: r.status ?? null, compact: r.compact_result ?? null, mode: r.permissionMode ?? null };
   }
   if (r.type === 'system' && r.subtype === 'compact_boundary') return { kind: 'compacted' };
+  // A background job started or ended: Claude Code says the whole list each
+  // time (2.1.332, measured 2026-12-03 with a run_in_background Bash:
+  // `background_tasks_changed` with one task, task_type local_bash and its
+  // description, then \`tasks: []\` 24 s after the turn's result, as the job
+  // ended and its notification started a turn of its own).
+  if (r.type === 'system' && r.subtype === 'background_tasks_changed') {
+    const tasks = (Array.isArray(r.tasks) ? r.tasks : []).filter((t) => t && typeof t === 'object')
+      .map((t) => ({ id: String(t.task_id ?? t.run_id ?? ''), type: t.task_type ?? null, label: typeof t.description === 'string' && t.description.trim() ? t.description.trim().slice(0, 120) : null }));
+    return { kind: 'background', tasks };
+  }
+  // A foreground command starting, and tool calls ending, in the
+  // conversation's own records (a subagent's carry parent_tool_use_id and are
+  // its own work, said on the floor as it goes). One run in the background
+  // is the list above's.
+  if (r.type === 'assistant' && !r.parent_tool_use_id && Array.isArray(r.message?.content)) {
+    const tools = r.message.content
+      .filter((c) => c?.type === 'tool_use' && COMMAND_TOOLS.has(c.name) && c.input?.run_in_background !== true)
+      .map((c) => ({ id: c.id ?? null, name: c.name, label: toolLabel(c.input) }));
+    return tools.length ? { kind: 'tool_start', tools } : null;
+  }
+  if (r.type === 'user' && !r.parent_tool_use_id && Array.isArray(r.message?.content)) {
+    const ids = r.message.content.filter((c) => c?.type === 'tool_result' && c.tool_use_id).map((c) => c.tool_use_id);
+    return ids.length ? { kind: 'tool_end', ids } : null;
+  }
   if (r.type === 'control_request') {
     const q = r.request ?? {};
     if (q.subtype === 'can_use_tool' && q.tool_name === 'AskUserQuestion') {
@@ -164,6 +202,7 @@ export function readRecord(r) {
  *   reset     { session_id }                          /clear made a new conversation
  *   status    { status, compact, mode }               compacting began or ended; the mode it runs in
  *   permission, question, ask                         Claude Code asks the host something
+ *   waiting   { kind, count, label, since } | null  what it waits on changed (waitingNow)
  *   exit      { code, signal, stderr }                the process is gone
  */
 /** One argument quoted for a Windows command line (the MSVCRT rules node and
@@ -191,8 +230,9 @@ export function spawnPlan(claude, args, shell, platform = process.platform) {
 }
 
 export class Agent extends EventEmitter {
-  constructor({ cwd, env = process.env, resume = null, mcpConfig = null, model = null, permissionMode = null, claude = CLAUDE, shell = null } = {}) {
+  constructor({ cwd, env = process.env, resume = null, mcpConfig = null, model = null, permissionMode = null, claude = CLAUDE, shell = null, commandWaitMs = COMMAND_WAIT_MS } = {}) {
     super();
+    this.commandWaitMs = commandWaitMs;
     this.cwd = cwd;
     this.env = env;
     this.args = agentArgs({ resume, mcpConfig, model, permissionMode });
@@ -210,6 +250,10 @@ export class Agent extends EventEmitter {
     this.takenWaits = new Map(); // uuid -> { resolve, timer }
     this.asks = new Map();      // request_id -> what Claude Code is waiting on us for
     this.stderr = '';
+    this.bg = new Map();        // background task id -> { label, since }
+    this.fg = new Map();        // foreground command's tool_use id -> { label, since }
+    this.waitSaid = 'null';     // the last \`waiting\` said, as JSON
+    this.waitTimer = null;
   }
 
   get pid() { return this.child?.pid ?? null; }
@@ -263,6 +307,9 @@ export class Agent extends EventEmitter {
       // control_cancel_request.
       case 'result': {
         this.working = false;
+        // A turn that ended runs no foreground command (an interrupt ends one
+        // with no tool_result of its own).
+        if (this.fg.size) { this.fg.clear(); this.noteWaiting(); }
         if (m.session_id) this.sessionId = m.session_id;
         for (const [id, ask] of [...this.asks]) {
           if (ask.agent) continue;
@@ -272,6 +319,20 @@ export class Agent extends EventEmitter {
         this.armHeld();
         break;
       }
+      case 'background': {
+        const seen = new Map(this.bg);
+        this.bg = new Map(m.tasks.map((t) => [t.id, seen.get(t.id) ?? { label: t.label, since: Date.now() }]));
+        this.noteWaiting();
+        return;
+      }
+      case 'tool_start':
+        for (const t of m.tools) if (t.id) this.fg.set(t.id, { label: t.label, since: Date.now() });
+        this.noteWaiting();
+        return;
+      case 'tool_end':
+        for (const id of m.ids) this.fg.delete(id);
+        this.noteWaiting();
+        return;
       case 'cancelled': this.asks.delete(m.request_id); this.armHeld(); break;
       case 'reset': this.sessionId = null; break;
       case 'permission': case 'question': case 'ask': this.asks.set(m.request_id, m); break;
@@ -336,6 +397,32 @@ export class Agent extends EventEmitter {
     });
   }
 
+  /**
+   * What it waits on now, or null: a foreground command running longer than
+   * COMMAND_WAIT_MS first (it holds the turn), else its background jobs. The
+   * oldest of the kind gives the label and `since`.
+   */
+  waitingNow(now = Date.now()) {
+    const pick = (list, kind) => {
+      if (!list.length) return null;
+      const first = list.reduce((a, b) => (b.since < a.since ? b : a));
+      return { kind, count: list.length, label: first.label ?? null, since: new Date(first.since).toISOString() };
+    };
+    return pick([...this.fg.values()].filter((t) => now - t.since >= this.commandWaitMs), 'command') ?? pick([...this.bg.values()], 'background');
+  }
+
+  /** Say `waiting` when it changed, and look again when a command comes of age. */
+  noteWaiting() {
+    clearTimeout(this.waitTimer);
+    this.waitTimer = null;
+    const now = Date.now();
+    const w = this.exited ? null : this.waitingNow(now);
+    const said = JSON.stringify(w);
+    if (said !== this.waitSaid) { this.waitSaid = said; this.emit('waiting', w); }
+    const young = [...this.fg.values()].map((t) => t.since + this.commandWaitMs - now).filter((ms) => ms > 0);
+    if (young.length && !this.exited) { this.waitTimer = setTimeout(() => this.noteWaiting(), Math.min(...young) + 5); this.waitTimer.unref?.(); }
+  }
+
   /** Answer something Claude Code asked: allow (with the input it is to run with) or deny. */
   answer(requestId, response) {
     if (!this.asks.has(requestId)) return { ok: false, code: 'stale_request', error: 'that question is no longer open' };
@@ -392,6 +479,9 @@ export class Agent extends EventEmitter {
     for (const [, w] of this.controls) { clearTimeout(w.timer); w.resolve({ ok: false, code: 'exited', error: 'the desk\'s Claude Code ended before it answered' }); }
     this.controls.clear();
     this.asks.clear();
+    this.bg.clear();
+    this.fg.clear();
+    this.noteWaiting();
     this.emit('exit', this.exited);
   }
 }

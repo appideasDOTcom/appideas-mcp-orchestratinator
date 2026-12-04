@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import { hostname } from 'node:os';
 import { requesterOp } from './relay.js';
 import express from 'express';
@@ -920,7 +920,52 @@ export function markAutopilot(out) {
 }
 /* ---------- /auto-nudge: what the board decides ---------- */
 
-export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines'];
+export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting', 'starting'];
+
+/** How long a board that has just started waits for its own hosts before
+ *  it stops saying `starting` (createFloorRouter's live.starting). */
+export const STARTING_MS = Number(process.env.ORCH_STARTING_MS) || 60_000;
+/** Starting: under `limitMs` since the board started, and a host owed (one
+ *  of the owner's that ran desks before) not registered since. Pure. */
+export function startingNow(bootMs, nowMs, owed, since, limitMs = STARTING_MS) {
+  return nowMs - bootMs < limitMs && [...owed].some((h) => !since.has(h));
+}
+/** The same answer for /health (src/server.js), which has no router's live. */
+export const boardStarting = { now: () => false };
+
+/**
+ * What a desk's Claude Code is waiting on, as its host says it (0.17.6,
+ * costmo: "there's no appearance of anything happening, when what's
+ * happening is that the agent is waiting for the thing to complete"), or
+ * null. Two kinds, both measured on a real 2.1.332 (host/agent.js,
+ * readRecord): `background`, a job it started in the background that has not
+ * ended (Claude Code's background_tasks_changed; the turn's result comes
+ * before the job ends, and the job's end starts a turn of its own), and
+ * `command`, a foreground command running longer than COMMAND_WAIT_MS.
+ * `label` is Claude Code's own short description of the job, not the
+ * command. It changes no state and counts in nothing: the agent needs nobody.
+ */
+/**
+ * Which folder on which computer a hosted desk runs in, as an id that says
+ * nothing of the path (0.17.6, QA's PR #57 Info 9): Bring back took two
+ * folders of one name on one host for one agent, because the payload
+ * carries no path and the page compared the folder's last segment. A guest
+ * is told no server details, so not the path itself.
+ */
+export function folderId(hostId, cwd) {
+  if (!hostId || !cwd) return null;
+  return createHash('sha256').update(`${hostId}\u0000${String(cwd).replace(/[\\/]+$/, '').toLowerCase()}`).digest('hex').slice(0, 12);
+}
+
+export function cleanWaiting(w) {
+  if (!w || typeof w !== 'object') return null;
+  const kind = w.kind === 'background' || w.kind === 'command' ? w.kind : null;
+  if (!kind) return null;
+  const count = Math.max(1, Math.min(99, Math.floor(Number(w.count)) || 1));
+  const label = typeof w.label === 'string' && w.label.trim() ? w.label.trim().replace(/\s+/g, ' ').slice(0, 120) : null;
+  const t = Date.parse(w.since);
+  return { kind, count, label, since: Number.isFinite(t) ? new Date(t).toISOString() : new Date().toISOString() };
+}
 
 /**
  * The models a desk can be put on, as the page's select offers them
@@ -1661,6 +1706,90 @@ export function roomNoticePlan(rooms, told, twins = new Set(), sessionOf = null)
   for (const [k, t] of toldBy) {
     if (inOpen.has(k) || held.has(`${t.meeting_id}|${k}`)) continue;
     out.push({ kind: twins.has(k) ? 'forget' : 'leave', channel: t.channel, agent: t.agent, room: t.meeting_id });
+  }
+  return out;
+}
+
+/**
+ * One agent, several sessions, told of each other (0.17.6, costmo's item 2:
+ * "An operator should be able to open several sessions of the same agent,
+ * and the agent(s) in each session should automatically establish
+ * communication and protocol on connect and disconnect." He had been
+ * telling each session by hand where the others were and to tell them of
+ * file changes). Sessions are the desks one host runs in one folder: the
+ * folder's own desk, its seats on other floors, and the second sessions a
+ * meeting room makes. Same folder only (his ruling by dialog): another
+ * checkout shares no files. One line, wholly one tagged block, so the relay
+ * files it as a quiet context line, as a room's notice is.
+ */
+export const SESSIONS_NOTICE_TAG = 'other-sessions';
+export function sessionNoticeText(kind, me = {}, others = []) {
+  const wrap = (t) => `<${SESSIONS_NOTICE_TAG}>${t}</${SESSIONS_NOTICE_TAG}>`;
+  const folder = me.cwd ? ` (${me.cwd})` : '';
+  if (kind === 'alone') {
+    return wrap(`The other sessions of this agent in this folder${folder} have ended: you are the only one working in it now, and need not coordinate with them any more. This note needs no reply.`);
+  }
+  const list = (xs) => (xs.length === 1 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+  const named = others.map((o) => `${o.agent} ${o.channel === me.channel ? 'on this floor' : `on the floor ${o.channel}`}${o.room ? ' (in a meeting room)' : ''}`);
+  // The board's tool, by its full name: on a real 2.1.332 one of two sessions
+  // took "send_message" for Claude Code's own SendMessage (a message to a
+  // local Claude session, outside the board) and its hello never reached
+  // the board (sessions-probe, 2026-12-03).
+  const tool = 'the orchestratinator board\'s send_message tool (mcp__orchestratinator__send_message; not Claude Code\'s own SendMessage)';
+  const how = others.some((o) => o.channel !== me.channel)
+    ? `${tool}, to each by name (to: "<name>"), adding channel: "<their floor>" for one on another floor, and beginning such a message with "From ${me.agent} on ${me.channel}:"; their replies arrive with poll_messages`
+    : `${tool}, to each by name (to: "<name>"); their replies arrive with poll_messages`;
+  return wrap(`You are one of ${others.length + 1} sessions of the same agent working in one folder${folder}${me.host ? ` on ${me.host}` : ''}, so you share its files and its git working tree. You are ${me.agent} on ${me.channel}. The other${others.length === 1 ? ' is' : 's are'} ${list(named)}. Coordinate with ${others.length === 1 ? 'it' : 'them'} on the board with ${how}: before you change a file, say which files; read your messages before you start a change and after each step; do not change a file another session says it is changing; do not commit, stash, reset, rebase, switch branches or otherwise move the working tree unless the others agree; and when you finish a change, say what you changed. Everything else stays on your own floor as before. You will be told again when a session starts or ends. Send each of them one short line now saying what you are working on.`);
+}
+
+/**
+ * Who is owed a sessions notice now. Pure, so the suite holds every case.
+ *
+ * `desks`: every hosted desk, each { channel, agent, host_id, cwd, running,
+ * session }. Running is a Claude Code its host runs now: only a running
+ * session can be told, and only a running one is somebody to coordinate
+ * with. `told`: the session_told rows.
+ * - A running desk whose running siblings (same host, same folder) are not
+ *   the ones it was told of is told of them (`tell`). So is one told on
+ *   another conversation than its own now (a /clear: the new conversation
+ *   never heard it).
+ * - A running desk told of siblings that has none now is told it is alone
+ *   (`alone`). One never told of any is told nothing.
+ * - A desk that is not running forgets what it was told (`forget`): it is
+ *   told again when it starts, since what runs beside it may have changed.
+ */
+export function sessionNoticePlan(desks, told) {
+  const named = (sid) => (typeof sid === 'string' && sid && !sid.startsWith('host:') ? sid : null);
+  const folderOf = (d) => `${d.host_id}\u0000${String(d.cwd ?? '').replace(/[\\/]+$/, '').toLowerCase()}`;
+  const groups = new Map();
+  for (const d of desks) {
+    if (!d.running || !d.cwd || !d.host_id) continue;
+    const g = folderOf(d);
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(d);
+  }
+  const toldBy = new Map(told.map((t) => [deskKey(t.channel, t.agent), t]));
+  const out = [];
+  for (const d of desks) {
+    const k = deskKey(d.channel, d.agent);
+    const was = toldBy.get(k);
+    if (!d.running) {
+      if (was) out.push({ kind: 'forget', channel: d.channel, agent: d.agent });
+      continue;
+    }
+    const others = (groups.get(folderOf(d)) ?? []).filter((o) => o !== d)
+      .sort((a, b) => deskKey(a.channel, a.agent).localeCompare(deskKey(b.channel, b.agent)));
+    const sig = others.map((o) => deskKey(o.channel, o.agent)).join('\n');
+    const now = named(d.session);
+    const moved = !!(was && now && named(was.session_id) && named(was.session_id) !== now);
+    if (others.length) {
+      if (!was || was.others !== sig || moved) out.push({ kind: 'tell', channel: d.channel, agent: d.agent, cwd: d.cwd, host_id: d.host_id, others, sig, session: now });
+    } else if (was && was.others !== '') {
+      out.push({ kind: 'alone', channel: d.channel, agent: d.agent, cwd: d.cwd, sig: '', session: now });
+    }
+  }
+  for (const [k, t] of toldBy) {
+    if (!desks.some((d) => deskKey(d.channel, d.agent) === k)) out.push({ kind: 'forget', channel: t.channel, agent: t.agent });
   }
   return out;
 }
@@ -2852,8 +2981,28 @@ export function createLive() {
   /** Floor windows with no MCP session: since when, and the reconnects the
    *  board has asked of their host since (reconnectDue). */
   const reconnect = new Map();     // deskKey -> { since, tries, at }
+  /** What each desk's Claude Code is waiting on, as its host last said it
+   *  (cleanWaiting): a background job it started, or a foreground command
+   *  running a while. In memory: the host says it again at every
+   *  registration, so a board that restarted has it within a heartbeat. */
+  const waiting = new Map();       // deskKey -> { kind, count, label, since }
+  /** When each desk last worked, on its host's clock (a `state: working`'s
+   *  `at`, or the `at` of a turn of its own conversation that is not a
+   *  replay), and the `at` of the API error read off its transcript that
+   *  stands on it now (applyHostEvent's `turn` case; QA, 0.17.6 M2). In
+   *  memory: after a restart the host's `replay` mark is what keeps an old
+   *  error from standing. */
+  const workedAt = new Map();      // deskKey -> ms
+  const apiErrorAt = new Map();    // deskKey -> ms
+  /** What the host last said of the desk's turn, 'working' or 'idle': an
+   *  error cleared by a late reply puts the desk back to it (QA, 0.17.6). */
+  const hostSaid = new Map();      // deskKey -> 'working' | 'idle'
   return {
     takes,
+    waiting,
+    workedAt,
+    apiErrorAt,
+    hostSaid,
     reconnect,
     closing,
     unheard,
@@ -3351,9 +3500,52 @@ function applyHostEvent(store, live, hostId, ev) {
       // An error is the record Claude Code writes when a turn ends in one
       // (isApiErrorMessage), or the host's own, in the same role the hook's
       // StopFailure uses — one role for the desk to read either by.
-      else if (role === 'error') turn(role, ev.text, null, via, errorCodeOf(ev.text));
+      else if (role === 'error') {
+        // And the error stands on the desk, as the StopFailure hook's does
+        // (0.17.6, QA's owed item: nobody had measured that a host-run -p
+        // desk fires StopFailure on a real API error, and if it does not, a
+        // usage limit showed in the conversation and nowhere on Needs you).
+        // The conversation's own error only, and never over a prompt that
+        // stands: the prompt is what is waited on. The hook setting it too
+        // changes nothing.
+        // And only an error said now (QA, 0.17.6 M2: the turns table keeps
+        // no record ids, so a re-sent record files again). Not one the host
+        // marks `replay`, the recent past a resume, reopen or move re-reads
+        // (Bring back on a conversation that ended last week on a usage
+        // limit stood red at once). Not one older than the desk's last
+        // work, on the host's own clock: the agent has carried on since.
+        const code = errorCodeOf(ev.text);
+        const id = turn(role, ev.text, null, via, code);
+        const errAt = Date.parse(str(ev.at) ?? '');
+        const stale = ev.replay === true || (Number.isFinite(errAt) && errAt < (live.workedAt.get(key) ?? -Infinity));
+        if (id && !via && !stale && !live.pending.get(key)) {
+          store.setAwaiting(sessionId, 'error', clip(str(ev.text) ?? 'the turn ended with an API error', 500), code);
+          if (Number.isFinite(errAt)) live.apiErrorAt.set(key, errAt); else live.apiErrorAt.delete(key);
+          state('awaiting');
+        }
+      }
       else if (role === 'user' || role === 'assistant' || role === 'thinking') turn(role, ev.text, null, via);
       else return false;
+      // The desk working on, as its own conversation says it (not a
+      // subagent's, not a replay, not the system's lines): when it last
+      // worked, for the rule above, and a reply after an error read off the
+      // transcript ends that error, since the desk has carried on past it
+      // (QA, 0.17.6 M2: it stood through the reply and the idle after, until
+      // the next turn started).
+      const turnAt = Date.parse(str(ev.at) ?? '');
+      if (!via && ev.replay !== true && Number.isFinite(turnAt) && role !== 'error' && role !== 'context') {
+        if (turnAt > (live.workedAt.get(key) ?? -Infinity)) live.workedAt.set(key, turnAt);
+        const standing = live.apiErrorAt.get(key);
+        if (role === 'assistant' && standing != null && turnAt > standing) {
+          live.apiErrorAt.delete(key);
+          // Back to what the host last said of the turn, not 'working': the
+          // stream's working and idle come at once, and the transcript's error
+          // and reply on the relay's next watch tick, after the idle (QA's
+          // re-measure of 0.17.6: the desk read working, its stop sign lit,
+          // until the next registration). Unknown (a restart) is idle.
+          if (store.clearDeskError(channel, agent) && !live.pending.get(key)) state(live.hostSaid.get(key) === 'working' ? 'working' : 'idle');
+        }
+      }
       // No turn is written while the window compacts, so a turn is the end of
       // any compaction still on the desk — the belt to the boundary's braces.
       if (role !== 'context' && store.clearDeskCompacting(channel, agent)) live.publish(key, { type: 'compacting', compacting: null });
@@ -3631,6 +3823,7 @@ function applyHostEvent(store, live, hostId, ev) {
     case 'state': {
       const s = str(ev.state);
       if (s !== 'working' && s !== 'idle') break;
+      live.hostSaid.set(key, s);
       if (s === 'idle') {
         if (live.pending.get(key)?.host_ask) break;
         if (store.clearDeskCompacting(channel, agent)) live.publish(key, { type: 'compacting', compacting: null });
@@ -3643,8 +3836,24 @@ function applyHostEvent(store, live, hostId, ev) {
       // error). On `working`, the host's word at a turn's init, and not on
       // a relayed turn: the transcript's loop is not the events', and the
       // message that ended a process arrived after the error that said so.
-      if (s === 'working') store.clearDeskError(channel, agent);
+      if (s === 'working') {
+        store.clearDeskError(channel, agent);
+        live.apiErrorAt.delete(key);
+        // When it last worked, on the host's clock (QA, 0.17.6 M2). A host
+        // from before 0.17.6 sends no `at`: its replies keep the time.
+        const at = Date.parse(str(ev.at) ?? '');
+        if (Number.isFinite(at) && at > (live.workedAt.get(key) ?? -Infinity)) live.workedAt.set(key, at);
+      }
       state(s);
+      break;
+    }
+
+    // What the desk's Claude Code is waiting on now (cleanWaiting), or null.
+    // Published so a panel and the stream redraw at once, not at the next poll.
+    case 'waiting': {
+      const w = cleanWaiting(ev.waiting);
+      if (w) live.waiting.set(key, w); else live.waiting.delete(key);
+      live.publish(key, { type: 'waiting', waiting: w });
       break;
     }
 
@@ -3786,6 +3995,9 @@ function applyHostEvent(store, live, hostId, ev) {
       // above, and the desk is as it was.
       if (str(ev.code) !== 'startup_question' && (again || !PASSING_ERRORS.has(why))) {
         store.setDeskAwaiting(channel, agent, again ? 'permission_request' : 'error', clip(said, 500), why);
+        // The host's own error takes the API error's place: a reply after it
+        // does not clear the host's (the `turn` case, QA 0.17.6 M2).
+        live.apiErrorAt.delete(key);
         state(again ? 'awaiting' : 'idle');
       }
       break;
@@ -4254,12 +4466,18 @@ export function buildFloor(store, live = null, sessions = null) {
           // is in none). The nameplate draws the number; the name and the
           // face are the agent's own already (createTwin copies the profile).
           twin: twins.has(k) ? { of: twins.get(k).base, n: twins.get(k).n, meeting: !!twins.get(k).for_meeting } : null,
+          // What its Claude Code is waiting on (cleanWaiting), only while
+          // its host is live and runs it: a host gone says nothing true.
+          waiting: (h?.live && (h.window_open || h.window_id) && live?.waiting?.get(k)) || null,
           hosted: h
             ? {
                 host: h.host_name,
                 // Which of `hosts` runs it: the box reads that row's
                 // `uploads` to offer a paperclip or say why not (issue #31).
                 host_id: h.host_id,
+                // Which folder on that computer (folderId): one agent's
+                // desks share it, wherever they sit (agentDesks).
+                folder: folderId(h.host_id, h.cwd),
                 live: h.live,
                 // Whose desk this is (board.relay v4): {op, name} for a
                 // guest's, null for the owner's. The page offers the desk's
@@ -4599,6 +4817,25 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     });
   };
   const live = createLive();
+  // A board that has just started, before its own host is back (0.17.6;
+  // mobile-dev on sim1's real 20 s quit: the board answered ~5 s before
+  // its host registered, every desk read host-offline, and the phone drew
+  // empty teams, which is costmo's "switching to empty … then coming back").
+  // Owed: each host of the owner's that ran a desk before this start. It is
+  // starting while any of them has not registered since, for STARTING_MS
+  // at most, so a host that never comes back does not hide the board.
+  const bootMs = Date.now();
+  const owedHosts = new Set((store.listHostedDesks?.() ?? []).filter((d) => !d.host_operator).map((d) => d.host_id));
+  const hostsSince = new Set();
+  live.starting = () => startingNow(bootMs, Date.now(), owedHosts, hostsSince);
+  // A host is back at its first word since this start, not only its next
+  // register (QA, 0.17.6 M1): a running host re-registers on its 60 s
+  // heartbeat, and its work polls and events reach a restarted board within
+  // seconds, so a board-only restart (a Docker update) froze every open page
+  // for up to a minute with the host live. Never a guest's word: the owed
+  // hosts are the owner's.
+  const hostBack = (req, hostId) => { if (!guestOf(req)) hostsSince.add(hostId); };
+  boardStarting.now = live.starting;
   // What this board speaks, for the registration check below. Null only in a
   // test that builds the router by hand; the server always names it.
   const boardProtocol = protocol != null && Number.isFinite(Number(protocol)) ? Number(protocol) : null;
@@ -4734,6 +4971,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         scope: ['local', 'project', 'seat'].includes(str(d?.scope)) ? str(d.scope) : null,
       });
       store.ensurePersona(channel, agent);
+      // What its Claude Code is waiting on, said again at every registration
+      // (cleanWaiting). A host from before 0.17.6 sends no field, and is left
+      // with nothing.
+      if (d && 'waiting' in d) {
+        const w = cleanWaiting(d.waiting);
+        if (w) live.waiting.set(deskKey(channel, agent), w); else live.waiting.delete(deskKey(channel, agent));
+      }
       // The conversation the host is following, when it names one. The desk's
       // `session` event is what normally sets this — but it fires once, when
       // the host first adopts a session, and the host's watch loop starts
@@ -4799,6 +5043,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       }
       live.wake(hostId);
     }
+    hostsSince.add(hostId);
     res.json({ ok: true, host_id: hostId, desks: accepted, work_wait_max_ms: WORK_WAIT_MAX_MS });
   });
 
@@ -5075,12 +5320,14 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       }
       for (const hostId of askAutopilot()) live.wake(hostId);
     } catch { /* the next tick looks again */ }
+    try { noticeSessions(); } catch (err) { console.error(`[floor] sessions notices: ${err.message}`); }
   }, Number(process.env.ORCH_FLOOR_TICK_MS) || 5000).unref();
 
   router.get('/api/host/work', auth.ingestGuard, async (req, res) => {
     const hostId = str(req.query.host_id);
     if (!hostId) return res.status(400).json({ error: 'host_id is required' });
     store.touchHost(hostId);
+    hostBack(req, hostId);
     const waitMs = Math.min(WORK_WAIT_MAX_MS, Math.max(0, Number(req.query.wait) || 0) * 1000);
     // What it finished since its last poll, said before it is handed more
     // (takeHostWork's guarantee). `boot` names this run of the host.
@@ -5245,6 +5492,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const hostId = str(req.body?.host_id);
     if (!hostId) return res.status(400).json({ error: 'host_id is required' });
     store.touchHost(hostId);
+    hostBack(req, hostId);
     const guest = guestOf(req);
     // The same rule for what a host says about a desk (board.relay v4): an
     // event naming a floor outside a guest's card, or another operator's
@@ -5371,6 +5619,29 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     }
   };
 
+  // One agent, several sessions, told of each other (sessionNoticePlan): on
+  // the board's own timer, not a page's poll, so a phone-only operator's
+  // sessions are told too. A desk that is asking, signed out or not
+  // deliverable is tried again at the next look, as a room's notice is.
+  const noticeSessions = () => {
+    const desks = store.listHostedDesks().map((d) => ({
+      channel: d.channel, agent: d.agent, host_id: d.host_id, cwd: d.cwd, host: d.host_name ?? null,
+      running: !!d.window_id && !d.outside_pid, session: d.sdk_session_id ?? null,
+    }));
+    const inRoom = new Set();
+    for (const r of store.allMeetings()) if (r.live) for (const p of r.participants) if (!p.absent) inRoom.add(deskKey(r.channel, p.agent));
+    for (const n of sessionNoticePlan(desks, store.listSessionTold())) {
+      if (n.kind === 'forget') { store.clearSessionTold(n.channel, n.agent); continue; }
+      const check = hostedOrWhyNot(n.channel, n.agent);
+      if (check.error || askingWhy(live.pending.get(deskKey(n.channel, n.agent))) || signedOutWhy(check.hosted)) continue;
+      const me = desks.find((d) => d.channel === n.channel && d.agent === n.agent);
+      const others = (n.others ?? []).map((o) => ({ channel: o.channel, agent: o.agent, room: inRoom.has(deskKey(o.channel, o.agent)) }));
+      store.enqueueHostWork(check.hosted.host_id, n.channel, n.agent, 'chat', { text: sessionNoticeText(n.kind, { channel: n.channel, agent: n.agent, cwd: n.cwd, host: me?.host }, others), notice: true });
+      live.wake(check.hosted.host_id);
+      store.setSessionTold(n.channel, n.agent, n.sig, n.session ?? null);
+    }
+  };
+
   /**
    * The owner's name, for attribution (board.relay v4): the app calls this,
    * owner-signed, at each tunnel ready, so a message the owner types at the
@@ -5484,7 +5755,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     sweep();
     // `owner`: the owner's name as the board last verified it (relay hello),
     // so the page names whose a desk is rather than "the board owner".
-    const out = { ...buildFloor(store, live, sessions), viewer: viewerOf(req), owner: store.ownerName?.() ?? null, mobile_api: MOBILE_API, capabilities: MOBILE_CAPABILITIES, models: MODEL_CHOICES, efforts: EFFORT_LEVELS };
+    const out = { ...buildFloor(store, live, sessions), viewer: viewerOf(req), owner: store.ownerName?.() ?? null, mobile_api: MOBILE_API, capabilities: MOBILE_CAPABILITIES, models: MODEL_CHOICES, efforts: EFFORT_LEVELS, starting: live.starting() };
     // Whose each desk is, for this viewer (board.relay v6; desktop-dev's
     // walk: Pat's floor said "1 need you", with the red mark, for a question
     // only Chris can answer). `mine` is false on another operator's desk; its
@@ -5507,7 +5778,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         d.permission.answerable = promptAnswerable(d.permission, o, me);
         if (d.permission.answerable) { answerable.add(deskKey(c.channel, d.agent)); d.permission.answer_by = null; continue; }
         const name = o?.name ?? store.ownerName?.() ?? null;
-        d.permission.answer_by = { name, host: d.hosted?.host ?? null, you: !!name && name === viewerName };
+        // A name always (0.17.6, QA's 0.17.5 owed item): a board the relay
+        // never said hello to has no owner's name, and the page then said
+        // "its operator". `you` compares real names only.
+        d.permission.answer_by = { name: name ?? (o?.op ? 'a guest' : 'the board owner'), host: d.hosted?.host ?? null, you: !!name && name === viewerName };
       }
       c.awaiting = c.desks.filter((d) => (d.mine || answerable.has(deskKey(c.channel, d.agent))) && d.live && (d.session?.awaiting_kind || d.permission?.startup)).length;
     }

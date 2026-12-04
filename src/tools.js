@@ -49,13 +49,28 @@ function resolve(args, context) {
  * asked for in the room would land with the session outside it), and every
  * session (each would have to decide whether a message was its own).
  */
+/** The other running desks its host runs in the same folder as this one
+ *  (sessionNoticePlan's rule), as { channel, agent }. */
+export function otherSessions(store, channel, agent) {
+  const all = store.listHostedDesks?.() ?? [];
+  const me = all.find((d) => d.channel === channel && d.agent === agent);
+  if (!me?.cwd) return [];
+  const norm = (c) => String(c ?? '').replace(/[\\/]+$/, '').toLowerCase();
+  return all.filter((d) => d !== me && d.host_id === me.host_id && norm(d.cwd) === norm(me.cwd) && d.window_id && !d.outside_pid)
+    .map((d) => ({ channel: d.channel, agent: d.agent }));
+}
+
 export function addressed(store, channel, sender, name) {
   if (!name || store.twinOf(channel, name)) return name;
   const room = store.liveMeetingOf(channel, sender);
   if (!room) return name;
   const here = room.participants.filter((p) => !p.absent).map((p) => p.agent);
   if (here.includes(name)) return name;
-  return here.find((a) => store.twinOf(channel, a)?.base === name) ?? name;
+  // Never the sender itself: qa-2 in a room writing to "qa" means its own
+  // first session, and read as "the qa session in my room" it went to qa-2
+  // (0.17.6, found building item 2, where sessions of one agent write to
+  // each other by name).
+  return here.find((a) => a !== sender && store.twinOf(channel, a)?.base === name) ?? name;
 }
 
 /**
@@ -91,6 +106,10 @@ export function registerTools(server, { store, context, files = null }) {
           session_of: twin.base,
           note: `You are a second session of ${twin.base} on this channel, running beside its first. Other agents know you as ${agent}: sign and address yourself by that name here. Messages and tasks addressed to ${agent} are yours; ones addressed to ${twin.base} are yours only when their sender is in a meeting room with you.`,
         } : {}),
+        // The other sessions of this agent in its folder (0.17.6, item 2):
+        // the board tells each of them when one starts or ends, and this is
+        // the same list on asking.
+        ...(() => { const o = otherSessions(store, channel, agent); return o.length ? { sessions: o } : {}; })(),
         present: store.listAgents(channel),
       });
     }

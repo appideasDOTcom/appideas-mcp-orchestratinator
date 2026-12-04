@@ -383,6 +383,20 @@ export function openDb(path) {
       PRIMARY KEY (channel, agent)
     );
 
+    -- What each running session of an agent was last told about the other
+    -- sessions in its folder (0.17.6, costmo's item 2; sessionNoticePlan in
+    -- src/floor.js): \`others\` is the sorted list of their desk keys it was
+    -- told of, '' for "you are the only one". A table for room_told's reason:
+    -- the app restarts its board at every launch. Not in BACKUP_TABLES.
+    CREATE TABLE IF NOT EXISTS session_told (
+      channel    TEXT NOT NULL,
+      agent      TEXT NOT NULL,
+      others     TEXT NOT NULL,
+      session_id TEXT,
+      told_at    TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (channel, agent)
+    );
+
     -- ─── One agent, several sessions (costmo, 2026-11-16) ─────────────────────
     -- A second session of an agent on a floor it already has a desk on. The
     -- board files turns, unread mail, tasks and a meeting room's members by
@@ -1293,6 +1307,12 @@ export function makeStore(db) {
        ON CONFLICT(channel, agent) DO UPDATE SET meeting_id = excluded.meeting_id, session_id = excluded.session_id, told_at = datetime('now')`
     ),
     clearRoomTold: db.prepare(`DELETE FROM room_told WHERE channel = ? AND agent = ?`),
+    listSessionTold: db.prepare(`SELECT channel, agent, others, session_id FROM session_told`),
+    setSessionTold: db.prepare(
+      `INSERT INTO session_told (channel, agent, others, session_id) VALUES (?, ?, ?, ?)
+       ON CONFLICT(channel, agent) DO UPDATE SET others = excluded.others, session_id = excluded.session_id, told_at = datetime('now')`
+    ),
+    clearSessionTold: db.prepare(`DELETE FROM session_told WHERE channel = ? AND agent = ?`),
     // One agent, several sessions: the link from a second session to its agent.
     twinOf: db.prepare(`SELECT channel, agent, base, n, for_meeting, by_board, created_at, start_cursor,
                                CAST((julianday('now') - julianday(created_at)) * 86400 AS INTEGER) AS age_s
@@ -2125,7 +2145,7 @@ export function makeStore(db) {
   const purgeChannel = db.transaction((channel, by) => {
     const counts = {};
     for (const table of ['messages', 'tasks', 'contracts', 'contract_history', 'agents',
-      'channel_flags', 'desk_flags', 'agent_sessions', 'turns', 'personas', 'hosted_desks', 'host_outbox', 'meeting_rooms', 'desk_twins', 'room_told', 'desk_operators', 'desk_autopilot']) {
+      'channel_flags', 'desk_flags', 'agent_sessions', 'turns', 'personas', 'hosted_desks', 'host_outbox', 'meeting_rooms', 'desk_twins', 'room_told', 'session_told', 'desk_operators', 'desk_autopilot']) {
       counts[table] = db.prepare(`DELETE FROM ${table} WHERE channel = ?`).run(channel).changes;
     }
     q.insertAdminEvent.run({
@@ -2879,6 +2899,10 @@ export function makeStore(db) {
     listRoomTold: () => q.listRoomTold.all(),
     setRoomTold: (channel, agent, meetingId, sessionId = null) => q.setRoomTold.run(channel, agent, meetingId, sessionId).changes,
     clearRoomTold: (channel, agent) => q.clearRoomTold.run(channel, agent).changes,
+    /** What each session was last told of the others in its folder (session_told). */
+    listSessionTold: () => q.listSessionTold.all(),
+    setSessionTold: (channel, agent, others, sessionId = null) => q.setSessionTold.run(channel, agent, others, sessionId).changes,
+    clearSessionTold: (channel, agent) => q.clearSessionTold.run(channel, agent).changes,
     // --- one agent, several sessions -------------------------------------------
     /** The link from a second session to its agent, or null: `{ base, n, for_meeting, age_s }`. */
     twinOf: (channel, agent) => q.twinOf.get(channel, agent) ?? null,

@@ -246,7 +246,15 @@ function guestBoardsList(raw) {
     const here = b.here === true && !out.some((x) => x.here);
     // Whose board, and which of its buildings: the popout row's second line
     // (site-designer, 2026-12-02). Optional; a row without them is its label.
-    out.push({ id, name, label, state, why, here, owner: words(b.owner), where: words(b.where) });
+    // The person's own board on another of their computers (0.17.6; costmo:
+    // reaching your own board "is not sharing"): the app lists those first
+    // and opens one as its owner. Drawn as any row (site-designer, 7006),
+    // except that an offline one is muted and opens nothing.
+    const mine = b.mine === true;
+    // When his own offline computer was last heard from, if the app says
+    // (`last_seen`, ISO): its row's second line (site-designer, 7102).
+    const lastSeen = mine && typeof b.last_seen === 'string' && Number.isFinite(Date.parse(b.last_seen)) ? b.last_seen : null;
+    out.push({ id, name, label, state, why, here, owner: words(b.owner), where: words(b.where), mine, last_seen: lastSeen });
   }
   return out;
 }
@@ -266,18 +274,38 @@ function guestBoardUrl(path, id, label = null) {
   if (label !== null) q.set('label', label.trim());
   return `${path}?${q.toString()}`;
 }
+/** How long ago his own offline computer was last heard from: "2 hours ago". */
+function ownAgo(iso, nowMs = Date.now()) {
+  const t = Date.parse(iso ?? '');
+  if (!Number.isFinite(t)) return null;
+  const s = Math.max(0, Math.round((nowMs - t) / 1000));
+  const n = (v, unit) => `${v} ${unit}${v === 1 ? '' : 's'} ago`;
+  if (s < 90) return 'a minute ago';
+  if (s < 3600) return n(Math.round(s / 60), 'minute');
+  if (s < 86400) return n(Math.round(s / 3600), 'hour');
+  return n(Math.round(s / 86400), 'day');
+}
 /** The boards popout's rows (C): its state as a glyph, never a colour alone; Open ⧉, or HERE for this window. */
-function guestBoardsPopHtml(list) {
+function guestBoardsPopHtml(list, nowMs = Date.now()) {
   const gl = { available: 'ok', blocked: 'no', unknown: '' };
   const rows = list.map((b) => {
-    const sub = [b.owner, b.where].filter(Boolean).join(' · ') || (b.state === 'available' ? '' : GUEST_STATES[b.state].word.toLowerCase());
+    // His own board says "Yours", the Settings words (site-designer, 7102):
+    // his own name under his own board told him nothing.
+    const ago = b.mine && b.state !== 'available' ? ownAgo(b.last_seen, nowMs) : null;
+    const sub = b.mine
+      ? (b.state === 'available' ? 'Yours' : `Yours · offline${ago ? ` · last seen ${ago}` : ''}`)
+      : [b.owner, b.where].filter(Boolean).join(' · ') || (b.state === 'available' ? '' : GUEST_STATES[b.state].word.toLowerCase());
     const inner = `<span class="hp-gl ${gl[b.state]}" aria-hidden="true">${GUEST_STATES[b.state].glyph}</span>
         <span class="hp-gr"><span class="hp-nm">${esc(b.label)}</span>${sub ? `<span class="hp-sub">${esc(sub)}</span>` : ''}</span>`;
+    if (b.mine && !b.here && b.state !== 'available') {
+      const at = b.last_seen ? `\nLast seen ${new Date(b.last_seen).toLocaleString()}` : '';
+      return `<div class="hp-row mine off" data-guest-board="${esc(b.id)}" title="${esc(guestBoardTitle(b) + at)}" aria-disabled="true">${inner}</div>`;
+    }
     return b.here
       ? `<div class="hp-row here" data-guest-board="${esc(b.id)}" aria-current="page" title="${esc(guestBoardTitle(b))}">${inner}<span class="hp-here">here</span></div>`
       : `<button type="button" class="hp-row" data-guest-board="${esc(b.id)}" data-gb="open" title="${esc(guestBoardTitle(b))}" aria-label="Open ${esc(b.label)} in a new window (${esc(GUEST_STATES[b.state].word)})">${inner}<span class="hp-open hp-link">Open ⧉</span></button>`;
   }).join('');
-  return `<h3>Boards shared with you</h3>${rows}<div class="hp-ft"><span></span><button type="button" class="hp-link" data-hp="settings" data-section="sharing">Manage in Settings</button></div>`;
+  return `<h3>${list.some((b) => b.mine) ? 'Boards' : 'Boards shared with you'}</h3>${rows}<div class="hp-ft"><span></span><button type="button" class="hp-link" data-hp="settings" data-section="sharing">Manage in Settings</button></div>`;
 }
 
 /* ---------- end guest boards ---------- */
@@ -662,7 +690,9 @@ document.addEventListener('click', (e) => {
   }
   if (what === 'check') {
     closeHeaderPop();
-    if (IN_APP) { askApp('settings=about&check=1'); return; }
+    // General is where the app's update row is (costmo, 0.17.6: About was
+    // the wrong screen). The app also opens General for any check=1.
+    if (IN_APP) { askApp('settings=general&check=1'); return; }
     openSettings();
     if (ui.state?.update) updateAction('checknow', act);
     return;
@@ -2955,6 +2985,67 @@ async function getJson(url) {
   }
 }
 
+/* ---------- a short outage: what the page decides ---------- */
+/**
+ * A board that stops answering for a moment (0.17.6, costmo's item 4: "short
+ * outages need to be less interrupting … the remote interface [can] remain,
+ * but be effectively frozen for further use until it comes back"; design
+ * v2.39). For FREEZE_AFTER_MS nothing changes: a poll can fail once and
+ * the next answer. Then until FREEZE_FOR_MS the page stays as it was, under
+ * a layer that takes every click and key, with "Reconnecting…" on it. Past
+ * that, today's offline state: the layer lifts and the composer says why.
+ * Coming back lifts everything with no message. Typed text is kept.
+ */
+const FREEZE_AFTER_MS = 3000;
+const FREEZE_FOR_MS = 120000;
+function freezePlan(downSince, nowMs) {
+  if (!downSince) return 'live';
+  const d = nowMs - downSince;
+  return d < FREEZE_AFTER_MS ? 'live' : d < FREEZE_FOR_MS ? 'frozen' : 'down';
+}
+function freezeWords(machine) {
+  return machine ? `Reconnecting to ${machine}\u2026` : 'Reconnecting\u2026';
+}
+/* ---------- end a short outage ---------- */
+
+const freeze = { since: 0, el: null };
+/** Every poll says whether the board answered (this file's tick and the floor's). */
+function noteReach(ok) {
+  // A board that answers but has just started, its own host not back
+  // (the floor's `starting`, 0.17.6), is not back for this page either:
+  // /api/state answering would otherwise lift what the floor's poll holds.
+  if (ok && window.floorHolding?.()) ok = false;
+  if (ok) freeze.since = 0;
+  else if (!freeze.since) freeze.since = Date.now();
+  drawFreeze();
+}
+function drawFreeze() {
+  const st = freezePlan(freeze.since, Date.now());
+  if (st !== freeze.was) { freeze.was = st; window.drawBoardDown?.(); }
+  document.body.classList.toggle('frozen', st === 'frozen');
+  if (st === 'frozen' && !freeze.el) {
+    const viewer = window.floorViewer?.() ?? ui.state?.viewer ?? null;
+    freeze.el = document.createElement('div');
+    freeze.el.id = 'freeze';
+    freeze.el.innerHTML = `<div class="freeze-toast" role="status" aria-live="polite"><span class="pspin" aria-hidden="true"></span><span>${esc(freezeWords(viewer?.remote ? viewer.machine : null))}</span></div>`;
+    // Nothing under it is pressed, scrolled or focused by the pointer.
+    for (const ev of ['pointerdown', 'mousedown', 'click', 'dblclick', 'wheel', 'touchstart', 'contextmenu']) freeze.el.addEventListener(ev, (e) => { e.preventDefault(); e.stopPropagation(); }, { passive: false });
+    document.body.appendChild(freeze.el);
+  } else if (st !== 'frozen' && freeze.el) {
+    freeze.el.remove();
+    freeze.el = null;
+  }
+}
+// And no key while frozen, caught first so no field, shortcut or dialog sees it.
+document.addEventListener('keydown', (e) => {
+  if (!freeze.el) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
+setInterval(drawFreeze, 500);
+window.orchReach = noteReach;
+window.orchOutage = () => freezePlan(freeze.since, Date.now());
+
 async function tick({ background = false } = {}) {
   if (inFlight) return;
   if (background && document.hidden) return; // don't poll a tab nobody is looking at
@@ -2977,6 +3068,7 @@ async function tick({ background = false } = {}) {
       renderUpdate(ui.state);
       el.dot.className = 'dot';
       pollFails = 0; pollHeldUntil = 0;
+      noteReach(true);
       return;
     }
     const qs = new URLSearchParams({ limit: String(ui.limit) });
@@ -2998,11 +3090,13 @@ async function tick({ background = false } = {}) {
     el.dot.className = 'dot';
     el.dot.title = `connected · updated ${new Date().toLocaleTimeString()}`;
     pollFails = 0; pollHeldUntil = 0;
+    noteReach(true);
   } catch (err) {
     el.dot.className = 'dot down';
     el.dot.title = `cannot reach the server: ${err?.message ?? err}`;
     pollFails += 1;
     pollHeldUntil = Date.now() + pollHold(pollFails, pageIsRemote());
+    noteReach(false);
   } finally {
     inFlight = false;
   }

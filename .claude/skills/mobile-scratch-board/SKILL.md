@@ -209,7 +209,17 @@ board: read `desk.mine === false` beside `desk.autopilot`.
 sh .claude/skills/mobile-scratch-board/board.sh guest           # Gail's PC: gail-api asks a permission, gail-docs a question
 sh .claude/skills/mobile-scratch-board/board.sh guest asks      # raise both again
 sh .claude/skills/mobile-scratch-board/board.sh guest answer    # Gail answers her question: desk.answered {by: "Gail"} for 60 s
+sh .claude/skills/mobile-scratch-board/board.sh guest --as-owner  # the guest carries the owner's own name: answer_by.you: true
 ```
+
+`--as-owner` (0.17.6) signs the guest as "Scratch Owner", the name the hop
+signs the owner with: the same person on another computer, as costmo is
+the owner on his Mac and the guest "costmo" on the PC. Through the hop,
+gail-api's permission then reads `answer_by {name: "Scratch Owner", host:
+"Scratch Owner's PC", you: true}`, still unanswerable and in no count. The
+name is kept for `guest asks` and `guest answer` until `guest` is run
+without it. `you` is read against the viewer's relayed name, so it is only
+true through the hop; `guest` prints what the hop reads.
 
 `guest-host.mjs` signs every request as Gail (role guest, every building on
 her card) and keeps her host `op_gail~pc` registered every 20 s; `down`

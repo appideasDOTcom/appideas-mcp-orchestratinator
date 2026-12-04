@@ -596,3 +596,25 @@ against the copy's own scratch board, one mutant at a time.
   a row that reads the source for the call. Say in the row that it pins
   text, and in the report that the behaviour is measured only on a real
   app.
+
+## 0.17.6's lists, and two things from running them (2026-12-03)
+
+- `mutants-0-17-6-core.suite.json` (26: waiting, the sessions notice,
+  `addressed`, the API-error state, `clearDeskError`, the folder id, the
+  freeze, `mine` rows, the crash loop, `answer_by`, `endProbes`) and
+  `mutants-0-17-6.suite.json` (the board-log time, the canary's probe key,
+  db.js's startup clean-up), `mutants-attach-slow.suite.json`. All caught
+  beside green controls. Run a list split by suite in two `--dest` copies
+  with their own ports (`FLOOR_TEST_PORT` for one, `HOST_TEST_PORT`,
+  `SEATS_TEST_PORT`, `FLOOR_TEST_PORT` for the other): the floor copy's 15
+  and the rest's 7 ran side by side in about 35 minutes at load 120–300.
+- **A mutant's incidental reds are findings too.** The freeze mutant also
+  turned a seat row red, which read a sessions notice in a host's work list:
+  the notices arrive on the board's own timer, and two old rows read that
+  list exactly. The fix was in the test (keep the notices apart in that
+  section's reader, and hold them with a row of their own), found only
+  because the incidental red was read rather than skipped.
+- **A row that a mutant survives is too loose, not proven.** The first
+  `endProbes` row waited 30 s and checked only at the end; two of three
+  mutants survived. It now says the probe settles within 5 s and that no
+  Claude Code appears after the stop, watched every 10 ms.

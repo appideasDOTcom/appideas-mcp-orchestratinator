@@ -23,6 +23,11 @@
  *                               board is unchanged. `guest asks` raises both again;
  *                               `guest answer` has Gail answer her question, so the
  *                               phone reads desk.answered {by: "Gail"} for a minute.
+ *   board.sh guest --as-owner   the same, but the guest carries the owner's own name
+ *                               ("Scratch Owner", as on another computer of his): to the
+ *                               phone gail-api's permission reads answer_by.you: true.
+ *                               Kept for `guest asks` and `guest answer` until the next
+ *                               `guest` without it.
  *   board.sh down               stop everything (the fixture stays)
  *   board.sh reset              down, delete the fixture, up
  *
@@ -314,16 +319,24 @@ else if (cmd === 'down') { stopAll(st); await waitGone(st); console.log('down');
 else if (cmd === 'reset') { stopAll(st); await waitGone(st); rmSync(FIX, { recursive: true, force: true }); await up(); }
 else if (cmd === 'guest') {
   const g = join(HERE, 'guest-host.mjs');
-  if (rest[0] === 'asks' || rest[0] === 'answer') {
-    execFileSync(process.execPath, [g, String(st.port), st.key, st.secret, rest[0]], { stdio: 'inherit' });
+  const sub = rest.find((x) => x === 'asks' || x === 'answer');
+  if (sub) {
+    execFileSync(process.execPath, [g, String(st.port), st.key, st.secret, sub, st.guestName ?? 'Gail'], { stdio: 'inherit' });
   } else {
+    // The owner's own name (the hop signs as it, up's relay-hop line): a
+    // guest who is the owner on another computer.
+    st.guestName = rest.includes('--as-owner') ? 'Scratch Owner' : 'Gail';
     if (st.pids.guest && alive(st.pids.guest)) { try { process.kill(st.pids.guest, 'SIGTERM'); } catch { /* gone */ } }
-    st.pids.guest = start(g, [String(st.port), st.key, st.secret, 'run'], {}, 'guest.log');
+    st.pids.guest = start(g, [String(st.port), st.key, st.secret, 'run', st.guestName], {}, 'guest.log');
     writeFileSync(STATE, JSON.stringify(st, null, 2));
-    await waitFor(async () => (await client(st).get('/api/floor')).channels.find((c) => c.channel === 'web-team')?.desks.filter((d) => /^gail-/.test(d.agent) && d.permission).length === 2, 15000, 'Gail\u2019s two asks to stand');
+    await waitFor(async () => (await client(st).get('/api/floor')).channels.find((c) => c.channel === 'web-team')?.desks.filter((d) => /^gail-/.test(d.agent) && d.permission && d.permission.answer_by?.name !== (st.guestName === 'Gail' ? 'Scratch Owner' : 'Gail')).length === 2, 15000, `${st.guestName}\u2019s two asks to stand`);
   }
   await sleep(500);
-  const f = await client(st).get('/api/floor');
+  // Read through the hop, as the phone (the relayed owner) reads it: `you`
+  // compares the viewer's relayed name, which a request straight to the
+  // board does not carry.
+  const f = await fetch(`http://127.0.0.1:${st.hop}/api/floor`).then((r) => r.json());
+  console.log(`  as the relayed owner reads it, through the hop on ${st.hop}:`);
   for (const d of f.channels.find((c) => c.channel === 'web-team')?.desks.filter((x) => /^gail-/.test(x.agent)) ?? []) {
     console.log(`  web-team/${d.agent} (mine: ${d.mine}): ${d.permission ? `asking ${d.permission.questions?.length ? 'a question' : d.permission.summary}, answerable ${d.permission.answerable}${d.permission.answer_by ? `, answer_by ${JSON.stringify(d.permission.answer_by)}` : ''}` : 'asking nothing'}${d.answered ? `; answered ${JSON.stringify(d.answered)}` : ''}`);
   }

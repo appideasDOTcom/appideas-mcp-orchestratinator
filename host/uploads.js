@@ -30,13 +30,20 @@
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { isUnder } from './identity.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_RETENTION_DAYS = 30;
-/** How long one file may take to arrive from the board. 100 MB on a LAN is seconds. */
+/**
+ * How long a request for a file may go with nothing arriving. For a fetch
+ * from the board it is a stall, not a total (0.17.6): 100 MB on a LAN is
+ * seconds, and on a link of 6 Mbit/s it is over two minutes of bytes still
+ * coming, which a total of 120 s cut off at the end while the host kept
+ * itself live for it (keptLive in host/index.js). A sendFile's request keeps
+ * it as a total: the board's own wait for the transfer bounds that one.
+ */
 const FETCH_TIMEOUT_MS = Number(process.env.ORCH_UPLOAD_FETCH_MS ?? 120_000);
 
 /**
@@ -113,24 +120,43 @@ export async function fetchUpload({ url, token, hostId, file, dir = uploadsDir()
   // a bare "EEXIST: … mkdir '<path>'" named none.
   try { mkdirSync(home, { recursive: true }); } catch (err) { throw new Error(`${name} could not be written on this machine (${err.code ?? err.message})`); }
   const part = `${path}.part`;
+  // Aborted when nothing has arrived for FETCH_TIMEOUT_MS, the answer's
+  // headers first and then each chunk of the body; never for taking long.
+  const ac = new AbortController();
+  let stall = null;
+  const arm = () => {
+    clearTimeout(stall);
+    stall = setTimeout(() => {
+      const e = new Error(`nothing arrived for ${Math.round(FETCH_TIMEOUT_MS / 1000)} s`);
+      e.name = 'TimeoutError';
+      ac.abort(e);
+    }, FETCH_TIMEOUT_MS);
+  };
+  arm();
   let res;
   try {
-    res = await fetch(`${url}/api/host/upload?host_id=${encodeURIComponent(hostId)}&id=${encodeURIComponent(id)}`, {
-      headers: { 'x-orchestratinator-key': token ?? '' },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-  } catch (err) {
-    throw new Error(`could not reach the board for ${name} (${err.cause?.code ?? err.name ?? err.message})`);
-  }
-  if (!res.ok) {
-    const why = await res.json().then((b) => b?.error).catch(() => null);
-    throw new Error(`the board would not give ${name}: ${why ?? res.status}`);
-  }
-  try {
-    await pipeline(Readable.fromWeb(res.body), createWriteStream(part));
-  } catch (err) {
-    rmSync(part, { force: true });
-    throw new Error(`${name} did not arrive whole (${err.message})`);
+    try {
+      res = await fetch(`${url}/api/host/upload?host_id=${encodeURIComponent(hostId)}&id=${encodeURIComponent(id)}`, {
+        headers: { 'x-orchestratinator-key': token ?? '' },
+        signal: ac.signal,
+      });
+    } catch (err) {
+      throw new Error(`could not reach the board for ${name} (${err.cause?.code ?? err.name ?? err.message})`);
+    }
+    if (!res.ok) {
+      const why = await res.json().then((b) => b?.error).catch(() => null);
+      throw new Error(`the board would not give ${name}: ${why ?? res.status}`);
+    }
+    try {
+      arm();
+      const moving = new Transform({ transform(chunk, _enc, done) { arm(); done(null, chunk); } });
+      await pipeline(Readable.fromWeb(res.body), moving, createWriteStream(part));
+    } catch (err) {
+      rmSync(part, { force: true });
+      throw new Error(`${name} did not arrive whole (${ac.signal.aborted ? ac.signal.reason?.message : err.message})`);
+    }
+  } finally {
+    clearTimeout(stall);
   }
   const want = Number(res.headers.get('content-length'));
   // A second guard. Measured on Node 24 (QA, PR #58 Info 3): a body that

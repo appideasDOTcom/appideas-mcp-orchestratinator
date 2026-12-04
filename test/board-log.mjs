@@ -16,6 +16,7 @@ import { writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { stamp, timeConsole } from '../src/log.js';
 
 const PORT = Number(process.env.BOARD_LOG_TEST_PORT ?? 8898);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -24,8 +25,8 @@ const DB_PATH = `./data/board-log-${process.pid}.db`;
 const PRELOAD = join(tmpdir(), `orch-hold-${process.pid}.mjs`);
 
 let failures = 0;
-const assert = (cond, msg) => {
-  console.log(`  ${cond ? '✓' : '✗'} ${msg}`);
+const assert = (cond, msg, extra) => {
+  console.log(`  ${cond ? '✓' : '✗'} ${msg}${cond || extra == null ? '' : `  (${extra})`}`);
   if (!cond) failures++;
 };
 const rmDb = () => { for (const ext of ['', '-wal', '-shm']) { try { rmSync(DB_PATH + ext); } catch { /* none */ } } };
@@ -41,9 +42,25 @@ writeFileSync(PRELOAD, [
 ].join('\n'));
 const holdFor = (ms) => { writeFileSync(`${PRELOAD}.ms`, String(ms)); };
 
+// Every line the board writes is timed after its tag (0.17.6, src/log.js).
+const AT = '\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z';
 let out = '';
 const since = () => { const at = out.length; return () => out.slice(at); };
 const get = (path, headers = {}) => fetch(`${BASE}${path}`, { headers: { 'x-orchestratinator-key': KEY, ...headers } });
+
+console.log('board log: every line carries its time');
+{
+  const at = new Date('2026-12-03T21:41:58.123Z');
+  assert(stamp(['[orchestratinator] refused guest POST /mcp 400'], at) === '[orchestratinator] 2026-12-03T21:41:58.123Z refused guest POST /mcp 400', 'a tagged line: the time after the tag, in UTC');
+  assert(stamp(['no tag here'], at) === '2026-12-03T21:41:58.123Z no tag here', 'a line with no tag (a dependency\'s): the time first');
+  assert(stamp(['[floor] wake check: boom\n    at x (y.js:1)'], at) === '[floor] 2026-12-03T21:41:58.123Z wake check: boom\n2026-12-03T21:41:58.123Z     at x (y.js:1)', 'each line of a message is timed, a stack trace\'s too');
+  assert(stamp(['[db] %s rows', 3], at) === '[db] 2026-12-03T21:41:58.123Z 3 rows', 'arguments joined as console.log joins them');
+  const said = [];
+  const con = { log: (l) => said.push(l), info: (l) => said.push(l), warn: (l) => said.push(l), error: (l) => said.push(l), debug: (l) => said.push(l) };
+  timeConsole(con); timeConsole(con);
+  con.warn('[orchestratinator] x');
+  assert(said.length === 1 && /^\[orchestratinator\] \d{4}-[^ ]+Z x$/.test(said[0]), 'timing a console twice times its lines once', said[0]);
+}
 
 rmDb();
 // A file URL, not a path: on Windows a bare C:\\ path is not an import
@@ -67,7 +84,7 @@ try {
   await sleep(1600 + 700); // the line is written when the hold ends, at the next tick
   // Read by the next tick, so a 1600 ms hold reads 1350–1600 depending on where
   // in the 250 ms period it began.
-  assert(/\[orchestratinator\] event loop held (1[3-9]\d\d|2\d\d\d)ms/.test(after()), 'a hold of the event loop past a second is written, with how long it was held');
+  assert(new RegExp(`\\[orchestratinator\\] ${AT} event loop held (1[3-9]\\d\\d|2\\d\\d\\d)ms`).test(after()), 'a hold of the event loop past a second is written, with when (UTC, after the tag) and how long it was held');
   after = since();
   holdFor(500);
   await sleep(500 + 700);
@@ -82,8 +99,9 @@ try {
   holdFor(3500);
   await held;
   await sleep(300);
-  const heldLine = /\[orchestratinator\] slow GET \/api\/host\/work (\d+)ms 200/.exec(after());
-  assert(!!heldLine && Number(heldLine[1]) > 3000, 'a request held past its allowance is written as slow, with its method, path, time and status');
+  const heldLine = new RegExp(`\\[orchestratinator\\] (${AT}) slow GET /api/host/work (\\d+)ms 200`).exec(after());
+  assert(!!heldLine && Number(heldLine[2]) > 3000, 'a request held past its allowance is written as slow, with when, its method, path, time and status');
+  assert(!!heldLine && Math.abs(Date.now() - Date.parse(heldLine[1])) < 30_000, 'and when is the moment it was written, in UTC', heldLine?.[1]);
   assert(!/secret-host-name|wait=1/.test(after()), 'with the path only — nothing from its query');
 
   console.log('\nboard log: what is not slow');

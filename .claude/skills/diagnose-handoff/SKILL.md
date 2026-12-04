@@ -335,6 +335,35 @@ designed"). An operator's nudge sent while an auto-nudge waits in the same
 turn is joined with it by Claude Code into one user record (Autopilot's
 words, then the bare "nudge"), measured by desktop-dev on 2.1.332.
 
+## "The meeting dropped and came back" (0.17.6)
+
+The agents' conversations say it first: a `context` turn labelled
+`meeting-room` for each "left" and "now in a meeting room". Their times:
+
+```bash
+curl -s "<board>/api/floor/turns?channel=<ch>&agent=<agent>&limit=400" \
+  | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const r of JSON.parse(s).rows.filter(r=>r.tool_name==="meeting-room"))console.log(r.created_at,r.text.slice(13,60))})'
+```
+
+A "left" goes out only when the room is neither live (a window's touch
+within `MEETING_LIVE_SECONDS`, 150 s) nor still watched (`TWIN_UNHEARD_MS`,
+90 s more), and not ended a moment ago by a reloading window
+(`roomHolds`). So a drop with nobody acting is the room's window not
+touching for about 240 s. Read the touches themselves, read-only, without a
+request to his app: `meeting_rooms.live_at` for the room every 2 s for 10
+minutes (`sqlite3 -readonly` on the app's `board/orchestratinator.db`).
+Measured 2026-12-03 on costmo's 0.17.5 app, the room's window behind other
+windows while he watched from his phone: touches 192, 61, 251, 49, 46 and
+18 s apart, the drop at 251 s. Chromium's background and occlusion
+throttling (App Nap on top). The desktop app's 0.17.6 makes room windows
+`setBackgroundThrottling(false)`; Electron 45.2.3 ignores both
+`backgroundThrottling` and `paintWhenInitiallyHidden` given through a
+page's `window.open` (desktop-dev), and a never-shown window reads
+"visible", so a hidden scratch app cannot show the fault: only a window
+really covered on a screen does. Before blaming the window: `ps` for a
+renderer started at the drop (a recreated window), and `/api/state`'s
+`started_at` (a board restart).
+
 ## Two symptoms with known signatures
 
 Both measured on the live board 2026-09-01. Check these before inventing a

@@ -83,7 +83,15 @@ await mail(st, CH, AGENT, 'postie', 'PROBE-B: please reply "ack B" to postie on 
 log('mail B sent');
 const first = await until(async () => (await autos(mark))[0], 60_000);
 log('auto-nudge #1', first ? brief(first) : 'NONE within 60 s', 'desk working:', (await desk())?.working);
-await sleep(4000);
+// What the board reads in the seconds after the nudge lands (0.17.6: the
+// mid-turn working:false of 2026-12-02, explained by these samples): the
+// desk's working, its host's state, its last turn's role.
+for (let i = 0; i < 12; i++) {
+  const d = await desk();
+  const last = (await rows()).at(-1);
+  log('sample', `working=${d?.working} hosted.state=${d?.hosted?.state} last=${last?.role}${last?.tool_name ? `/${last.tool_name}` : ''}${last?.nudge ? ` nudge=${last.nudge}` : ''}`);
+  await sleep(350);
+}
 const stillWorking = (await desk())?.working;
 await mail(st, CH, AGENT, 'postie', 'PROBE-C: and reply "ack C" to postie too.');
 log('mail C sent while working =', stillWorking);

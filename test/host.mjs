@@ -361,7 +361,10 @@ const at = argv.indexOf('--resume');
 let session = at >= 0 ? argv[at + 1] : newId();
 const signedOut = fs.existsSync(path.join(FIX, 'signed-out.flag')) && !process.env.TEST_ZSHENV_SIGNIN;
 const startDelay = Number(flag('start-delay.flag')) || 0;
-const applied = (() => { const f = flag('settings-applied.flag'); try { if (f) return JSON.parse(f); } catch {} return { model: 'claude-opus-5-5', effort: 'medium' }; })();
+// A Claude Code that cannot start: it ends with code 1 at once, every time
+// (the crash-loop rows, 0.17.6).
+if (fs.existsSync(path.join(FIX, 'die-at-start.flag'))) { process.stderr.write('stand-in: cannot start\n'); process.exit(1); }
+const applied =(() => { const f = flag('settings-applied.flag'); try { if (f) return JSON.parse(f); } catch {} return { model: 'claude-opus-5-5', effort: 'medium' }; })();
 const ROSTER = path.join(SESSIONS, process.pid + '.json');
 const announce = () => { fs.mkdirSync(SESSIONS, { recursive: true }); fs.writeFileSync(ROSTER, JSON.stringify({ pid: process.pid, sessionId: session, cwd: process.cwd(), kind: 'interactive', startedAt: Date.now(), name: 'stand-in' })); };
 announce();
@@ -529,6 +532,107 @@ require('readline').createInterface({ input: process.stdin }).on('line', async (
 // Input closed is a stop (host/agent.js stop()): a turn running finishes and
 // the process leaves; one waiting on an answer that can no longer come leaves at once.
 process.stdin.on('end', () => { closing = true; if (waits.size) process.exit(0); done(); });
+`;
+
+/* A Claude Code for the protocol probe alone (host/canary.js): it answers
+ * every check the way 2.1.330 was measured to, without waiting on a model.
+ * `__MODE__` is "take" (a message written while a permission stands is taken
+ * once it is answered, as Claude Code does) or "never" (left queued for ever:
+ * the held-message row's red). Mid-turn messages are taken at once either way. */
+const PROBE_STANDIN_SRC = String.raw`const { randomUUID } = require('crypto');
+const MODE = '__MODE__';
+const argv = process.argv.slice(2);
+if (argv[0] === '--version') { process.stdout.write('2.1.399-probe (Claude Code)\n'); process.exit(0); }
+if (argv[0] === 'auth') { process.stdout.write(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }) + '\n'); process.exit(0); }
+if (argv[0] !== '-p') process.exit(0);
+const at = argv.indexOf('--resume');
+let session = at >= 0 ? argv[at + 1] : randomUUID();
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let inTurn = false;
+let asking = 0;
+let asks = 0;
+const waits = new Map();
+let held = [];
+let folded = [];
+let interrupted = null;
+const lc = (uuid, state) => out({ type: 'command_lifecycle', command_uuid: uuid, state });
+const ask = (request) => new Promise((res) => { const id = 'cu-' + (++asks); asking++; waits.set(id, res); out({ type: 'control_request', request_id: id, request }); });
+const result = (text, ok = true, subtype = 'success') => { inTurn = false; out({ type: 'result', subtype, is_error: !ok, result: text, session_id: session }); };
+const turn = async (text) => {
+  if (/^Reply with exactly: /.test(text)) return result(text.slice(20).trim());
+  if (/500-word story/.test(text)) { await sleep(2600); return result('A harbour story. '.repeat(30)); }
+  if (/1500-word story/.test(text)) {
+    const stopped = await new Promise((r) => { interrupted = () => r(true); setTimeout(() => r(false), 60000); });
+    interrupted = null;
+    return stopped ? result('The keeper climbed', false, 'error_during_execution') : result('A long story. '.repeat(200));
+  }
+  if (/touch probe-made\.txt/.test(text)) {
+    const a = await ask({ subtype: 'can_use_tool', tool_name: 'Bash', display_name: 'Bash', input: { command: 'touch probe-made.txt && sleep 5 && echo PROBE-BASH' }, description: 'Touch a file', permission_suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'touch:*' }], behavior: 'allow', destination: 'localSettings' }] });
+    if (a.behavior !== 'allow') return result('Denied.');
+    await sleep(6000);
+    return result('PROBE-BASH' + (folded.some((t) => /PROBE-MID/.test(t)) ? ' PROBE-MID' : ''));
+  }
+  if (/touch probe-denied\.txt/.test(text)) {
+    const a = await ask({ subtype: 'can_use_tool', tool_name: 'Bash', display_name: 'Bash', input: { command: 'touch probe-denied.txt' }, description: 'Touch a file', permission_suggestions: [] });
+    return result(a.behavior === 'allow' ? 'ran' : 'The command was declined.');
+  }
+  if (/AskUserQuestion/.test(text)) {
+    const input = { questions: [{ question: 'Pick a colour', header: 'Colour', multiSelect: false, options: [{ label: 'Red' }, { label: 'Blue' }] }, { question: 'Pick a day', header: 'Day', multiSelect: false, options: [{ label: 'Monday' }, { label: 'Friday' }] }] };
+    const a = await ask({ subtype: 'can_use_tool', tool_name: 'AskUserQuestion', display_name: 'AskUserQuestion', input });
+    return result(Object.values(a.updatedInput?.answers ?? {}).join(', '));
+  }
+  if (text === '/cost') return result('Total cost: $0.00');
+  if (text === '/compact') {
+    out({ type: 'system', subtype: 'status', status: 'compacting' });
+    await sleep(200);
+    out({ type: 'system', subtype: 'status', status: null, compact_result: 'success' });
+    out({ type: 'system', subtype: 'compact_boundary' });
+    return result('');
+  }
+  if (text === '/clear') {
+    out({ type: 'conversation_reset', new_conversation_id: randomUUID(), trigger: 'clear' });
+    session = randomUUID();
+    out({ type: 'system', subtype: 'init', session_id: session, model: 'claude-haiku-5-5', permissionMode: 'default', claude_code_version: '2.1.399-probe' });
+    return result('');
+  }
+  return result('OK');
+};
+require('readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  let r; try { r = JSON.parse(line); } catch { return; }
+  if (r.type === 'control_response') {
+    const id = r.response?.request_id;
+    const w = waits.get(id);
+    if (!w) return;
+    waits.delete(id);
+    asking--;
+    // The answer: what was held is taken now, unless this one never takes it.
+    if (!asking && MODE === 'take') for (const h of held.splice(0)) { lc(h.uuid, 'started'); out({ type: 'user', uuid: h.uuid, isReplay: true, message: { role: 'user', content: h.text } }); folded.push(h.text); }
+    w(r.response.response || {});
+    return;
+  }
+  if (r.type === 'control_request') {
+    const q = r.request || {};
+    const ok = (response) => out({ type: 'control_response', response: { subtype: 'success', request_id: r.request_id, response } });
+    if (q.subtype === 'interrupt') { ok({}); if (interrupted) interrupted(); return; }
+    if (q.subtype === 'side_question') { ok({ response: 'PROBE-BTW' }); return; }
+    if (q.subtype === 'mcp_reconnect' && q.serverName !== 'probe') { out({ type: 'control_response', response: { subtype: 'error', request_id: r.request_id, error: 'Server not found: ' + q.serverName } }); return; }
+    ok({});
+    return;
+  }
+  if (r.type !== 'user') return;
+  const text = typeof r.message.content === 'string' ? r.message.content : JSON.stringify(r.message.content);
+  lc(r.uuid, 'queued');
+  if (asking) { held.push({ uuid: r.uuid, text }); return; }
+  if (inTurn) { lc(r.uuid, 'started'); out({ type: 'user', uuid: r.uuid, isReplay: true, message: { role: 'user', content: text } }); folded.push(text); return; }
+  inTurn = true;
+  folded = [];
+  lc(r.uuid, 'started');
+  out({ type: 'system', subtype: 'init', session_id: session, model: 'claude-haiku-5-5', permissionMode: 'default', claude_code_version: '2.1.399-probe' });
+  out({ type: 'user', uuid: r.uuid, isReplay: true, message: { role: 'user', content: text } });
+  turn(text);
+});
+process.stdin.on('end', () => process.exit(0));
 `;
 
 function startHost(id = 'host-test-1', extraEnv = {}, { ipc = false } = {}) {
@@ -1123,7 +1227,34 @@ try {
   mark = await lastId();
   eq((await chat('free', 'after the end')).status, 200, 'the next message is taken');
   assert(await until(async () => ((await newRows(mark)).some((r) => r.text === 'ECHO:after the end') ? true : null), 10000), 'and starts it again, on the same conversation, and is answered');
+  // Counted here, before the crash-loop rows below start it four more times
+  // (read at the end of them, it read 4: the rows' own starts).
   eq((await launchedSince(argvAt)).length, 1, 'one Claude Code started for it');
+
+  // A Claude Code that ends within seconds of every start (QA's 0.17.1 owed
+  // item, 0.17.6): the first end is the quiet line; the second in a row
+  // stands as an error, because the next message does not start it again.
+  {
+    await quitByHand();
+    writeFileSync(join(FIX, 'die-at-start.flag'), '1');
+    mark = await lastId();
+    await chat('free', 'first try');
+    const first = await until(async () => (await newRows(mark)).find((r) => /Claude Code ended/.test(r.text ?? '')) ?? null, 10000);
+    eq([first?.role, first?.code], ['context', 'agent_exited'], 'a first quick end is the quiet line');
+    mark = await lastId();
+    await chat('free', 'second try');
+    const loop = await until(async () => (await newRows(mark)).find((r) => r.code === 'agent_crashloop') ?? null, 10000);
+    assert(/ended within seconds of starting, 2 times in a row \(code 1\): stand-in: cannot start/.test(loop?.text ?? ''), `the second in a row says so, with Claude Code's last words — ${loop?.text}`);
+    const fx = await json('/api/floor').then((r) => r.json());
+    const dx = fx.channels.flatMap((c) => c.desks).find((d) => d.agent === 'free');
+    eq([loop?.role, dx?.session?.awaiting_kind ?? null, dx?.session?.awaiting_code ?? null], ['error', 'error', 'agent_crashloop'], 'and it stands on the desk as an error with its code');
+    rmSync(join(FIX, 'die-at-start.flag'), { force: true });
+    mark = await lastId();
+    await chat('free', 'after the loop');
+    assert(await until(async () => ((await newRows(mark)).some((r) => r.text === 'ECHO:after the loop') ? true : null), 10000), 'once Claude Code starts again, the next message is answered');
+    const fy = await json('/api/floor').then((r) => r.json());
+    eq(fy.channels.flatMap((c) => c.desks).find((d) => d.agent === 'free')?.session?.awaiting_kind ?? null, null, 'and the turn starting ends the error');
+  }
 
   // Held by a background session (Claude Code's daemon kept it running after
   // its tab closed): there is nobody to close it, so the host stops it with
@@ -2561,7 +2692,99 @@ export async function probeClaude() {
     assert(await until(async () => ((await hostCanary())?.error ? true : null), 20000), 'the fixture: the host is back with that record');
     eq(runCount(), 3, 'and it is not run again for that version: it does not loop');
     h.kill('SIGTERM');
+    await new Promise((res) => h.once('exit', res));
+    // A kept result names the probe that made it (0.17.6, QA's 0.17.3
+    // carry-over): kept by the version alone, a changed probe never ran
+    // again, and a kept false alarm stood until the next Claude Code.
+    const { probeRev, keptCanary, PROBE_REV } = await import('../host/canary.js');
+    eq([/^[0-9a-f]{12}$/.test(PROBE_REV), probeRev('a') === probeRev('a'), probeRev('a') === probeRev('b')], [true, true, false], 'the probe is named by a hash of its own checks: the same probe the same name, a changed one another');
+    const kept = { '2.1.332': { version: '2.1.332', probe: 'aaa', ok: false } };
+    eq([keptCanary(kept, '2.1.332', 'aaa')?.ok, keptCanary(kept, '2.1.332', 'bbb'), keptCanary({ '2.1.332': { version: '2.1.332', ok: false } }, '2.1.332', 'aaa'), keptCanary(kept, '2.1.333', 'aaa')],
+      [false, null, null, null], 'a kept result is this probe\'s answer about this version only: another probe\'s, one kept before results named theirs, or another version\'s is run again');
+    const stateFile = `${FIX}/canary-state.json`;
+    const keptRev = () => { try { return Object.values(JSON.parse(readFileSync(stateFile, 'utf8')))[0]?.probe ?? null; } catch { return null; } };
+    const standinRev = () => probeRev(readFileSync(`${FIX}/canary-standin.mjs`, 'utf8'));
+    eq(keptRev(), standinRev(), 'the fixture: the kept result names the stand-in probe that made it');
+    // An older file: the same record with no probe named.
+    const old = JSON.parse(readFileSync(stateFile, 'utf8'));
+    for (const v of Object.keys(old)) delete old[v].probe;
+    writeFileSync(stateFile, JSON.stringify(old));
+    writeFileSync(mode, 'differ');
+    h = startHost('host-test-canary', canaryEnv);
+    assert(await until(async () => (keptRev() === standinRev() ? true : null), 20000), 'a result kept before results named their probe is run again, and kept with its probe');
+    eq([runCount(), (await until(async () => { const c = await hostCanary(); return c?.differed?.length ? c : null; }, 10000))?.ok], [4, false], 'once, and what it found now is on the floor in place of the old record\'s');
+    h.kill('SIGTERM');
+    await new Promise((res) => h.once('exit', res));
+    // The probe changed (one line added to the stand-in): run again on the same version.
+    const before = keptRev();
+    writeFileSync(`${FIX}/canary-standin.mjs`, `${readFileSync(`${FIX}/canary-standin.mjs`, 'utf8')}// a check added\n`);
+    h = startHost('host-test-canary', canaryEnv);
+    assert(await until(async () => (keptRev() === standinRev() && keptRev() !== before ? true : null), 20000), 'a changed probe runs again on a version the old one had checked');
+    eq(runCount(), 5, 'once');
+    h.kill('SIGTERM');
+    await new Promise((res) => h.once('exit', res));
+    h = startHost('host-test-canary', canaryEnv);
+    assert(await until(async () => ((await hostCanary())?.differed?.length ? true : null), 20000), 'the fixture: the host is back with that record');
+    await sleep(1500);
+    eq(runCount(), 5, 'and the same probe on the same version is not run again');
+    h.kill('SIGTERM');
     await sleep(300);
+  }
+
+  /* ── the protocol probe's held-message row, red (0.17.6, QA's 0.17.3
+   * carry-over): host/canary.js waits TAKEN_TIMEOUT_MS after the answer for
+   * a message written while a permission stood, and a Claude Code that never
+   * takes it is the row read red. That path had only been read from the code.
+   * PROBE_STANDIN_SRC is a Claude Code that answers every one of the probe's
+   * checks as 2.1.330 was measured to, quickly, and in "never" mode leaves the
+   * held message queued for ever. The real probeClaude runs against it twice,
+   * the host's receipt limit at 3 s (ORCH_TAKEN_TIMEOUT_MS): in "take" mode
+   * from a process of its own, the control (every row green, so a red below
+   * is the held row and not the stand-in); in "never" mode by a host's own
+   * canary check, so the row is read the way the floor's banner reads it. */
+  console.log('\n  the protocol probe\'s held-message row, when the message is never taken');
+  {
+    const pdir = `${FIX}/probe-rig`;
+    mkdirSync(`${pdir}/host`, { recursive: true });
+    mkdirSync(`${pdir}/empty`, { recursive: true });
+    for (const mode of ['take', 'never']) {
+      writeFileSync(`${pdir}/claude-${mode}.cjs`, PROBE_STANDIN_SRC.replace('__MODE__', mode));
+      writeFileSync(`${pdir}/claude-${mode}`, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(`${pdir}/claude-${mode}.cjs`)} "$@"\n`);
+      chmodSync(`${pdir}/claude-${mode}`, 0o755);
+    }
+    writeFileSync(`${pdir}/control.mjs`, `
+import { probeClaude } from ${JSON.stringify(resolve('host/canary.js'))};
+const r = await probeClaude({ claude: process.argv[2], model: 'haiku', dir: process.argv[3] });
+process.stdout.write(JSON.stringify(r));
+`);
+    const control = new Promise((res) => {
+      const c = spawn(process.execPath, [`${pdir}/control.mjs`, `${pdir}/claude-take`, `${pdir}/ctl`], { env: { ...process.env, HOME, ORCH_TAKEN_TIMEOUT_MS: '3000' }, stdio: ['ignore', 'pipe', 'pipe'] });
+      let o = '';
+      let e = '';
+      c.stdout.on('data', (d) => { o += d; });
+      c.stderr.on('data', (d) => { e += d; });
+      c.on('exit', () => { try { res(JSON.parse(o)); } catch { res({ error: e.slice(-400) || o.slice(-400) }); } });
+    });
+    const h = startHost('host-test-probe', {
+      ORCH_HOST_ROOTS: `${pdir}/empty`, ORCH_HOST_CLAUDE: `${pdir}/claude-never`, ORCH_CANARY: 'on',
+      ORCH_CANARY_FILE: `${pdir}/canary-state.json`, ORCH_HOST_CONFIG: `${pdir}/host/host.json`, ORCH_TAKEN_TIMEOUT_MS: '3000',
+    });
+    try {
+      const ctl = await control;
+      eq([ctl.total > 20, ctl.fails, (ctl.rows ?? []).filter((x) => !x.ok).map((x) => x.what)], [true, 0, []],
+        `the fixture: the stand-in answers every check of the real probe as built when it takes the held message (${ctl.total ?? 0} rows${ctl.error ? `; ${ctl.error}` : ''})`);
+      const c = await until(async () => (await floor()).hosts?.find((x) => x.host_id === 'host-test-probe')?.canary ?? null, 90000);
+      const held = /a message held by a permission is taken once the permission is answered/;
+      eq([c?.ok, (c?.differed ?? []).map((x) => held.test(x.what))], [false, [true]],
+        'a Claude Code that never takes a message held by a permission reads red on that row alone, and the host reports it as a check that differed', JSON.stringify(c));
+      const waited = Number(/\((\d+) ms after it was written\)/.exec(c?.differed?.[0]?.what ?? '')?.[1]);
+      assert(waited >= 6000 + 3000 && waited < 6000 + 3000 + 2500, `after waiting the host's own receipt limit past the answer, and no longer (${waited} ms after it was written: 6 s held, then 3 s)`);
+      const said = /answered 1 of the floor's \d+ protocol checks differently/.test(h.log);
+      assert(said, 'and the host says it in the floor\'s words');
+    } finally {
+      h.kill('SIGTERM');
+      await new Promise((res) => h.once('exit', res));
+    }
   }
 
   /* ── Claude Code missing from where the host looks (task 341 C2h) ───────────
@@ -2580,6 +2803,88 @@ export async function probeClaude() {
     assert(!!said && /could not be started on this machine/.test(said.text) && !/next message starts it again/.test(said.text), 'a Claude Code that is not there is said as that, never as "the next message starts it again"', said?.text);
     h.kill('SIGTERM');
     await sleep(300);
+  }
+
+  /* ── an attachment that takes longer than the board's live window (0.17.6)
+   * CLAUDE.md, "A file attached to a message", Info 8: the fetch holds the
+   * host's line, and with it the work poll and the heartbeat, so on a slow
+   * link the board read the host offline until the file was in. The host now
+   * says it is still here while a fetch runs (keptLive, every
+   * ORCH_HOST_KEEP_LIVE_MS), and the fetch's limit is a stall, not a total.
+   * The board's window is never under 30 s, so the rows read what decides
+   * it: the longest the board went without hearing from the host while the
+   * file dripped in, against the keep-live interval, and the host's
+   * last_seen moving on the board meanwhile. The host reaches the board
+   * through a proxy here that drips the file over DRIP_MS. */
+  console.log('\n  an attachment that takes longer to arrive than the board waits to hear from a host');
+  {
+    const DRIP_MS = 4800;
+    const KEEP_MS = 600;
+    const root = `${FIX}/drip-root`;
+    mkdirSync(`${root}/d1`, { recursive: true });
+    const contacts = [];
+    const drip = { start: 0, end: 0, seen: [] };
+    const hostSeen = async () => Date.parse((await floor()).hosts?.find((h) => h.host_id === 'host-test-drip')?.last_seen ?? '') || 0;
+    const proxy = http.createServer(async (req, res) => {
+      try {
+        const chunks = [];
+        for await (const c of req) chunks.push(c);
+        const u = new URL(req.url, HOST);
+        contacts.push({ at: Date.now(), path: u.pathname });
+        const r = await fetch(`${HOST}${req.url}`, {
+          method: req.method,
+          headers: { 'content-type': req.headers['content-type'] ?? 'application/json', 'x-orchestratinator-key': req.headers['x-orchestratinator-key'] ?? '' },
+          body: req.method === 'GET' ? undefined : Buffer.concat(chunks),
+        });
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (u.pathname === '/api/host/upload' && r.ok) {
+          res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(buf.length) });
+          const n = 16;
+          const per = Math.ceil(buf.length / n);
+          // The host has the whole file at the last write (its length is
+          // declared), so what the board says is read just before it.
+          drip.start = Date.now();
+          for (let i = 0; i < n; i++) {
+            if (i === 1 || i === n - 1) drip.seen.push(await hostSeen());
+            if (i === n - 1) drip.end = Date.now();
+            res.write(buf.subarray(i * per, (i + 1) * per));
+            if (i < n - 1) await sleep(DRIP_MS / n);
+          }
+          res.end();
+          return;
+        }
+        res.writeHead(r.status, { 'content-type': r.headers.get('content-type') ?? 'application/json' });
+        res.end(buf);
+      } catch (err) {
+        if (!res.headersSent) res.writeHead(502);
+        res.end(String(err.message));
+      }
+    });
+    await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
+    const PURL = `http://127.0.0.1:${proxy.address().port}`;
+    writeFileSync(`${root}/d1/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${PURL}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'drip-1', 'X-Orchestratinator-Key': KEY } } } }));
+    // A stall limit of 2 s, under the drip's 4.8 s: a total would cut it off.
+    const h = startHost('host-test-drip', { ORCH_URL: PURL, ORCH_HOST_ROOTS: root, ORCH_HOST_KEEP_LIVE_MS: String(KEEP_MS), ORCH_UPLOAD_FETCH_MS: '2000' });
+    try {
+      assert(await until(async () => (deskOf(await floor(), 'drip-1')?.hosted?.live ? true : null), 20000), 'the fixture: the desk is live on a host that reaches the board through the proxy');
+      const bytes = Buffer.alloc(64 * 1024, 7);
+      const up = await fetch(`${HOST}/api/floor/upload?name=slow.bin&type=application%2Foctet-stream`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: bytes }).then((r) => r.json());
+      eq((await json('/api/floor/chat', { channel: CH, agent: 'drip-1', text: 'the slow one', files: [up.id] })).status, 200, 'the fixture: the board takes a message with a file');
+      const slowPath = `${FIX}/uploads/${up.id}/slow.bin`;
+      const sent = await until(() => stdinRecords().find((r) => r.type === 'user' && (r.text ?? '').includes(slowPath))?.text ?? null, 30000);
+      eq(sent, `the slow one\n\n${ATTACHED_HEADER}\n- ${slowPath}`, `a file that takes ${DRIP_MS / 1000} s to arrive, every chunk inside the 2 s stall limit, is delivered: the limit is a stall, not a total`);
+      eq(existsSync(slowPath) && readFileSync(slowPath).equals(bytes), true, 'and it is on the host\'s disk whole');
+      await until(() => drip.end, 5000);
+      const during = [drip.start, ...contacts.filter((c) => c.at > drip.start && c.at < drip.end).map((c) => c.at), drip.end];
+      const gap = Math.max(...during.slice(1).map((t, i) => t - during[i]));
+      assert(drip.end > drip.start && gap < 2.5 * KEEP_MS, `while the file came in (${drip.end - drip.start} ms), the board never went longer than ${2.5 * KEEP_MS} ms without hearing from the host (longest ${gap} ms; keep-live every ${KEEP_MS} ms)`);
+      const moved = (drip.seen[1] ?? 0) - (drip.seen[0] ?? 0);
+      assert(moved >= 2000, `and the board's record of when it last heard from the host moved on during the fetch, by ${moved} ms: the host stays live past the window, however long the file takes`);
+    } finally {
+      h.kill('SIGTERM');
+      await new Promise((res) => h.once('exit', res));
+      proxy.close();
+    }
   }
 
   /* ── the floor keeps hearing while a message is being delivered ─────────────
@@ -2780,6 +3085,11 @@ export async function probeClaude() {
     const f5 = await floor();
     eq([f5.hosts.find((h) => h.host_id === 'host-test-1')?.signed_out, !!deskOf(f5, 'free')?.signin, deskOf(f5, 'free')?.nudge?.ok], [false, false, true],
       'history mutes nothing: the host is not listed signed out, the desk offers no Sign in, the bell rings');
+    // QA, 0.17.6 M2: and the replayed error does not stand on the desk
+    // either (Bring back on a conversation that ended on an API error went
+    // red on Needs you at once). The host marks it `replay`.
+    eq([deskOf(f5, 'free')?.session?.awaiting_kind ?? null, f5.queue.some((q) => q.agent === 'free' && q.code), (f5.needs ?? []).some((n) => n.agent === 'free' && n.type === 'error')], [null, false, false],
+      'nor does the replayed error stand on the desk: no error state, no queue entry, no Needs you row');
     assert(!!(await backHome()), 'the fixture: back on the conversation the sections below expect');
   }
 
