@@ -124,14 +124,25 @@ await sleep(10000);
 const online = polls((await hop()).asked);
 ok(online >= 9, 'the fixture: with the board answering, the page polls at its usual pace', `${online} polls in 10 s`);
 await hop({ away: true });
-await until(p, `!document.getElementById('board-down').classList.contains('hidden')`, 'the page says the board is offline', 15000);
-ok(/computer is offline/.test(await p.evalJs(`document.getElementById('board-down').textContent`)), 'the page says the board\'s computer is offline, in the service\'s meaning', await p.evalJs(`document.getElementById('board-down').textContent`));
+const awayAt = Date.now();
+// 0.17.6 (costmo's item 4, app.js freezePlan): a page that loses its board
+// freezes for two minutes, "Reconnecting to <computer>…", before it says
+// the board is offline. QA found this row still waiting 15 s for the
+// offline line (0.17.6 review). There is no seam for the two minutes, so the
+// row waits for them once, while the poll count below runs.
+await until(p, `!!document.getElementById('freeze')`, 'the page freezes over the away board', 15000);
+ok((await p.evalJs(`document.querySelector('#freeze .freeze-toast')?.textContent ?? ''`)) === `Reconnecting to ${machine}\u2026`, 'the page freezes, naming the board\'s computer', await p.evalJs(`document.querySelector('#freeze .freeze-toast')?.textContent`));
+ok(await p.evalJs(`document.getElementById('board-down').classList.contains('hidden')`), 'and says nothing of offline yet: that waits for the two minutes');
 await sleep(26000);                      // past the three full-pace misses and the three held 5 s
 await hop({ away: true });               // counts from here
 await sleep(30000);
 const awayPolls = polls((await hop()).asked);
 ok(awayPolls <= 8, 'with the board away, the page asks for it a few times in 30 s where it asked dozens', `${awayPolls} polls in 30 s (at the usual pace about ${online * 3})`);
 ok(awayPolls >= 1, 'and still asks: it is how it learns the board is back', `${awayPolls} polls in 30 s`);
+await until(p, `!document.getElementById('board-down').classList.contains('hidden')`, 'the page says the board is offline, at two minutes', Math.max(15000, 140000 - (Date.now() - awayAt)));
+ok(Date.now() - awayAt >= 115000, 'the offline line comes at the two minutes, not before', `${Date.now() - awayAt} ms after the board went away`);
+ok(/computer is offline/.test(await p.evalJs(`document.getElementById('board-down').textContent`)), 'the page says the board\'s computer is offline, in the service\'s meaning', await p.evalJs(`document.getElementById('board-down').textContent`));
+ok(!(await p.evalJs(`!!document.getElementById('freeze')`)), 'and the freeze has lifted for it');
 await hop({ away: false });
 const t0 = Date.now();
 await until(p, `document.getElementById('board-down').classList.contains('hidden')`, 'the page sees the board back', 25000);
@@ -145,7 +156,11 @@ ok(again >= 9, 'and polls at its usual pace again', `${again} polls in 10 s`);
 console.log('\nthe board goes away under an open page');
 ok(boardPid > 0, 'the fixture named the board\'s pid');
 process.kill(boardPid, 'SIGTERM');
-await until(p, `!document.getElementById('board-down').classList.contains('hidden')`, 'the page says the board is gone', 15000);
+const goneAt = Date.now();
+await until(p, `!!document.getElementById('freeze')`, 'the page freezes over the gone board', 15000);
+ok(/^Reconnecting to /.test(await p.evalJs(`document.querySelector('#freeze .freeze-toast')?.textContent ?? ''`)), 'the page freezes first, "Reconnecting to <computer>…"');
+await until(p, `!document.getElementById('board-down').classList.contains('hidden')`, 'the page says the board is gone, at two minutes', 140000);
+ok(Date.now() - goneAt >= 115000, 'and says it is gone only at the two minutes', `${Date.now() - goneAt} ms`);
 const down = await p.evalJs(`document.getElementById('board-down').textContent`);
 ok(/isn.t answering/.test(down) && /Nothing can be sent/.test(down), 'a line over the page says the board isn\'t answering and nothing can be sent', down);
 await until(p, `document.querySelector('#floor-panel [data-act="send"]').disabled`, 'Send goes dim');

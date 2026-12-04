@@ -2986,9 +2986,19 @@ export function createLive() {
    *  running a while. In memory: the host says it again at every
    *  registration, so a board that restarted has it within a heartbeat. */
   const waiting = new Map();       // deskKey -> { kind, count, label, since }
+  /** When each desk last worked, on its host's clock (a `state: working`'s
+   *  `at`, or the `at` of a turn of its own conversation that is not a
+   *  replay), and the `at` of the API error read off its transcript that
+   *  stands on it now (applyHostEvent's `turn` case; QA, 0.17.6 M2). In
+   *  memory: after a restart the host's `replay` mark is what keeps an old
+   *  error from standing. */
+  const workedAt = new Map();      // deskKey -> ms
+  const apiErrorAt = new Map();    // deskKey -> ms
   return {
     takes,
     waiting,
+    workedAt,
+    apiErrorAt,
     reconnect,
     closing,
     unheard,
@@ -3491,18 +3501,42 @@ function applyHostEvent(store, live, hostId, ev) {
         // (0.17.6, QA's owed item: nobody had measured that a host-run -p
         // desk fires StopFailure on a real API error, and if it does not, a
         // usage limit showed in the conversation and nowhere on Needs you).
-        // The conversation's own error only, once (a turn already filed
-        // returns no id), and never over a prompt that stands: the prompt
-        // is what is waited on. The hook setting it too changes nothing.
+        // The conversation's own error only, and never over a prompt that
+        // stands: the prompt is what is waited on. The hook setting it too
+        // changes nothing.
+        // And only an error said now (QA, 0.17.6 M2: the turns table keeps
+        // no record ids, so a re-sent record files again). Not one the host
+        // marks `replay`, the recent past a resume, reopen or move re-reads
+        // (Bring back on a conversation that ended last week on a usage
+        // limit stood red at once). Not one older than the desk's last
+        // work, on the host's own clock: the agent has carried on since.
         const code = errorCodeOf(ev.text);
         const id = turn(role, ev.text, null, via, code);
-        if (id && !via && !live.pending.get(key)) {
+        const errAt = Date.parse(str(ev.at) ?? '');
+        const stale = ev.replay === true || (Number.isFinite(errAt) && errAt < (live.workedAt.get(key) ?? -Infinity));
+        if (id && !via && !stale && !live.pending.get(key)) {
           store.setAwaiting(sessionId, 'error', clip(str(ev.text) ?? 'the turn ended with an API error', 500), code);
+          if (Number.isFinite(errAt)) live.apiErrorAt.set(key, errAt); else live.apiErrorAt.delete(key);
           state('awaiting');
         }
       }
       else if (role === 'user' || role === 'assistant' || role === 'thinking') turn(role, ev.text, null, via);
       else return false;
+      // The desk working on, as its own conversation says it (not a
+      // subagent's, not a replay, not the system's lines): when it last
+      // worked, for the rule above, and a reply after an error read off the
+      // transcript ends that error, since the desk has carried on past it
+      // (QA, 0.17.6 M2: it stood through the reply and the idle after, until
+      // the next turn started).
+      const turnAt = Date.parse(str(ev.at) ?? '');
+      if (!via && ev.replay !== true && Number.isFinite(turnAt) && role !== 'error' && role !== 'context') {
+        if (turnAt > (live.workedAt.get(key) ?? -Infinity)) live.workedAt.set(key, turnAt);
+        const standing = live.apiErrorAt.get(key);
+        if (role === 'assistant' && standing != null && turnAt > standing) {
+          live.apiErrorAt.delete(key);
+          if (store.clearDeskError(channel, agent) && !live.pending.get(key)) state('working');
+        }
+      }
       // No turn is written while the window compacts, so a turn is the end of
       // any compaction still on the desk — the belt to the boundary's braces.
       if (role !== 'context' && store.clearDeskCompacting(channel, agent)) live.publish(key, { type: 'compacting', compacting: null });
@@ -3792,7 +3826,14 @@ function applyHostEvent(store, live, hostId, ev) {
       // error). On `working`, the host's word at a turn's init, and not on
       // a relayed turn: the transcript's loop is not the events', and the
       // message that ended a process arrived after the error that said so.
-      if (s === 'working') store.clearDeskError(channel, agent);
+      if (s === 'working') {
+        store.clearDeskError(channel, agent);
+        live.apiErrorAt.delete(key);
+        // When it last worked, on the host's clock (QA, 0.17.6 M2). A host
+        // from before 0.17.6 sends no `at`: its replies keep the time.
+        const at = Date.parse(str(ev.at) ?? '');
+        if (Number.isFinite(at) && at > (live.workedAt.get(key) ?? -Infinity)) live.workedAt.set(key, at);
+      }
       state(s);
       break;
     }
@@ -3944,6 +3985,9 @@ function applyHostEvent(store, live, hostId, ev) {
       // above, and the desk is as it was.
       if (str(ev.code) !== 'startup_question' && (again || !PASSING_ERRORS.has(why))) {
         store.setDeskAwaiting(channel, agent, again ? 'permission_request' : 'error', clip(said, 500), why);
+        // The host's own error takes the API error's place: a reply after it
+        // does not clear the host's (the `turn` case, QA 0.17.6 M2).
+        live.apiErrorAt.delete(key);
         state(again ? 'awaiting' : 'idle');
       }
       break;
@@ -4774,6 +4818,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   const owedHosts = new Set((store.listHostedDesks?.() ?? []).filter((d) => !d.host_operator).map((d) => d.host_id));
   const hostsSince = new Set();
   live.starting = () => startingNow(bootMs, Date.now(), owedHosts, hostsSince);
+  // A host is back at its first word since this start, not only its next
+  // register (QA, 0.17.6 M1): a running host re-registers on its 60 s
+  // heartbeat, and its work polls and events reach a restarted board within
+  // seconds, so a board-only restart (a Docker update) froze every open page
+  // for up to a minute with the host live. Never a guest's word: the owed
+  // hosts are the owner's.
+  const hostBack = (req, hostId) => { if (!guestOf(req)) hostsSince.add(hostId); };
   boardStarting.now = live.starting;
   // What this board speaks, for the registration check below. Null only in a
   // test that builds the router by hand; the server always names it.
@@ -5266,6 +5317,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const hostId = str(req.query.host_id);
     if (!hostId) return res.status(400).json({ error: 'host_id is required' });
     store.touchHost(hostId);
+    hostBack(req, hostId);
     const waitMs = Math.min(WORK_WAIT_MAX_MS, Math.max(0, Number(req.query.wait) || 0) * 1000);
     // What it finished since its last poll, said before it is handed more
     // (takeHostWork's guarantee). `boot` names this run of the host.
@@ -5430,6 +5482,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const hostId = str(req.body?.host_id);
     if (!hostId) return res.status(400).json({ error: 'host_id is required' });
     store.touchHost(hostId);
+    hostBack(req, hostId);
     const guest = guestOf(req);
     // The same rule for what a host says about a desk (board.relay v4): an
     // event naming a floor outside a guest's card, or another operator's

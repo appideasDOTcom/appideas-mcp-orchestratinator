@@ -19,10 +19,10 @@ echo '{}' > "$S/ctl.json"
 node .claude/skills/verify-ui-change/seed-meeting.mjs "http://localhost:$PORT" --db "$S/r.db" --ctl "$S/ctl.json" > "$S/work.jsonl" 2> "$S/seed.err" & SEED=$!
 sleep 2
 : > "$S/power"
-( last=''; while :; do w=$(cat "$S/power" 2>/dev/null); if [ "$w" != "$last" ]; then last=$w; case $w in stop) kill $SRV 2>/dev/null; wait $SRV 2>/dev/null;; start) serve;; esac; fi; sleep 0.2; done ) & WATCH=$!
+( last=''; while :; do w=$(cat "$S/power" 2>/dev/null); if [ "$w" != "$last" ]; then last=$w; case $w in stop) kill -STOP $SEED 2>/dev/null; kill $SRV 2>/dev/null; wait $SRV 2>/dev/null;; start) serve;; host) kill -CONT $SEED 2>/dev/null;; esac; fi; sleep 0.2; done ) & WATCH=$!
 ORCH_CDP_PORT=$CDP node --experimental-websocket .claude/skills/verify-ui-change/check-freeze.mjs \
   "http://localhost:$PORT" "$S/power" "$S/shots" 2> "$S/check.err" | tee "$S/out.txt"; rc=${PIPESTATUS[0]}
-kill $WATCH $SEED 2>/dev/null; pkill -f "DB_PATH=$S" 2>/dev/null
+kill -CONT $SEED 2>/dev/null; kill $WATCH $SEED 2>/dev/null; pkill -f "DB_PATH=$S" 2>/dev/null
 for pid in $(ps -Ao pid,command | command grep "src/server.js" | command grep -v grep | awk '{print $1}'); do ps -p $pid -o command= -E 2>/dev/null | command grep -q "$S/r.db" && kill $pid; done
 pkill -f "remote-debugging-port=$CDP( |\$)" 2>/dev/null
 grep -qE '^(PASS|FAIL) · ' "$S/out.txt" || { echo "-- THE CHECK DID NOT FINISH; its stderr:"; tail -5 "$S/check.err"; rc=3; }

@@ -301,7 +301,9 @@ export class Desk {
     });
     // Each turn's start and end, as the process says them: the board's
     // working and idle, with no hook needed (src/floor.js, case 'state').
-    proc.on('init', () => this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'working' }, true));
+    // `at` on the host's clock, the transcript's: the board compares an API
+    // error's `at` with it (QA, 0.17.6 M2), never with its own clock.
+    proc.on('init', () => this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'working', at: new Date().toISOString() }, true));
     proc.on('result', (m) => {
       this.quickExits = 0;
       this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle' }, true);
@@ -594,11 +596,20 @@ export class Desk {
         this.host.emit({ type: 'model', channel: this.channel, agent: this.agent, session_id: this.lastSessionId, model: turn.model }, true);
       }
       if (turn.role === 'model') continue;
-      if (!(this.joinedAt && Date.parse(turn.at) < this.joinedAt)) this.host.noteTurn?.(turn);
+      // Written before this desk joined the conversation: the recent past a
+      // resume, a reopen or a move re-reads (follow's 'tail'). Said as such
+      // (`replay`), so the board files it for the panel and does not take
+      // an old API error for one now (QA, 0.17.6 M2: Bring back on a
+      // conversation that ended last week on a usage limit went red on
+      // Needs you at once). One clock, the host's: the transcript's `at`
+      // and joinedAt are both this machine's.
+      const replay = !!(this.joinedAt && Date.parse(turn.at) < this.joinedAt);
+      if (!replay) this.host.noteTurn?.(turn);
       this.host.emit({
         type: 'turn', channel: this.channel, agent: this.agent, session_id: this.lastSessionId,
         role: turn.role, text: turn.text, at: turn.at, uuid: turn.uuid,
         tool_name: turn.tool_name ?? null, tool_input: turn.tool_input ?? null, via: turn.via ?? null,
+        ...(replay ? { replay: true } : {}),
       });
     }
   }

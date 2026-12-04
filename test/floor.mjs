@@ -1967,6 +1967,33 @@ try {
     await hostEvents([{ type: 'turn', channel: CH, agent: 'changer', session_id: 's-changer', role: 'error', text: 'overloaded_error: busy', at: new Date().toISOString(), uuid: 'apierr-3' }]);
     eq((await sessOf('changer'))?.awaiting_kind, 'permission_request', 'and an error never takes the place of a prompt that stands');
     await hostEvents([{ type: 'ask', channel: CH, agent: 'changer', request_id: 'rq-err', gone: true }, { type: 'state', channel: CH, agent: 'changer', state: 'working' }, { type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
+    // QA, 0.17.6 M2: only an error said now stands. The turns table keeps no
+    // record ids, so a re-sent record files again; the board reads its `at`
+    // against the desk's last work (on the host's clock) and the host's
+    // `replay` mark.
+    const T = (ms) => new Date(Date.now() + ms).toISOString();
+    const err = (at, extra = {}) => ({ type: 'turn', channel: CH, agent: 'changer', session_id: 's-changer', role: 'error', text: 'rate_limit_error: You have hit your usage limit', at, uuid: 'apierr-m2', ...extra });
+    const kindNow = async () => (await sessOf('changer'))?.awaiting_kind ?? null;
+    await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'working', at: T(0) }, err(T(1000))]);
+    eq(await kindNow(), 'error', 'the fixture (M2): a desk working, then an API error read off its transcript, stands');
+    await hostEvents([{ type: 'turn', channel: CH, agent: 'changer', session_id: 's-changer', role: 'assistant', text: 'carrying on after the retry', at: T(2000), uuid: 'apierr-m2-reply' }]);
+    eq(await kindNow(), null, 'a reply of its own conversation after the error ends it: the desk carried on past it');
+    await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
+    eq(await kindNow(), null, 'and the idle after it leaves it ended');
+    await hostEvents([err(T(-7 * 86400_000))]);
+    eq(await kindNow(), null, 'the same record re-sent, a week old, older than the desk\'s last work, sets nothing');
+    await hostEvents([err(T(5000), { replay: true })]);
+    eq(await kindNow(), null, 'a record the host marks replay (the recent past a resume, reopen or move re-reads) sets nothing, whatever its time');
+    await hostEvents([{ type: 'turn', channel: CH, agent: 'changer', session_id: 's-changer', role: 'assistant', text: 'an old reply', at: T(9000), uuid: 'apierr-m2-old', replay: true }, err(T(6000))]);
+    eq(await kindNow(), 'error', 'a fresh error still stands, and a replayed reply is not the desk working since');
+    await hostEvents([{ type: 'turn', channel: CH, agent: 'changer', session_id: 's-changer', role: 'assistant', text: 'a subagent', via: 'Explore the repo', at: T(7000), uuid: 'apierr-m2-sub' }]);
+    eq(await kindNow(), 'error', 'a subagent\'s reply does not end the desk\'s error');
+    await hostEvents([{ type: 'error', channel: CH, agent: 'changer', code: 'held_elsewhere', message: 'held by pid 1' }, { type: 'turn', channel: CH, agent: 'changer', session_id: 's-changer', role: 'assistant', text: 'a late line', at: T(8000), uuid: 'apierr-m2-late' }]);
+    eq((await sessOf('changer'))?.awaiting_code, 'held_elsewhere', 'and a reply does not end an error the host said after it: only the transcript\'s own');
+    await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'working', at: T(10_000) }, { type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
+    await hostEvents([{ type: 'ask', channel: CH, agent: 'changer', session_id: 's-changer', request_id: 'rq-m2', kind: 'permission', tool: 'Bash', summary: 'Run ls', options: [{ n: 1, text: 'Yes' }] }, err(T(11_000))]);
+    eq(await kindNow(), 'permission_request', 'a fresh error still never stands over a prompt');
+    await hostEvents([{ type: 'ask', channel: CH, agent: 'changer', request_id: 'rq-m2', gone: true }, { type: 'state', channel: CH, agent: 'changer', state: 'working', at: T(12_000) }, { type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
   }
   // 0.17.6: what a desk's Claude Code is waiting on (cleanWaiting).
   {
@@ -6294,6 +6321,18 @@ try {
       eq([f0.starting, h0.starting, f0.capabilities?.includes('starting')], [true, true, true], 'a board just started, its hosts not back, says starting on /api/floor and /health');
       await rBeat();
       eq((await floor()).starting, true, 'one host back is not all of them: still starting while another that ran desks has not registered');
+      // QA, 0.17.6 M1: a running host re-registers only on its 60 s
+      // heartbeat, so a board-only restart read starting for up to a minute
+      // with the host live and polling. Its first word since the start counts:
+      // a work poll or an events post. h-seat's work is read by the rows
+      // below, so it says it by events; every other owed host by a work poll.
+      const others = (await floor()).hosts.filter((h) => !h.operator && h.host_id !== 'h-ask').map((h) => h.host_id);
+      assert(others.includes('h-seat') && others.length >= 2, 'the fixture: h-seat and another host ran desks here and have not registered since', JSON.stringify(others));
+      const byWork = others.filter((h) => h !== 'h-seat');
+      for (const h of byWork) await fetch(`${HOST}/api/host/work?host_id=${encodeURIComponent(h)}&wait=0`, { headers: rHK });
+      eq((await floor()).starting, true, 'hosts back by a work poll are not all of them: still starting while h-seat has said nothing since');
+      await fetch(`${HOST}/api/host/events`, { method: 'POST', headers: rHK, body: JSON.stringify({ host_id: 'h-seat', events: [] }) });
+      eq((await floor()).starting, false, 'and the last one\'s first events post ends it, with no host registering again');
       const { startingNow } = await import('../src/floor.js');
       const owed = new Set(['a', 'b']);
       eq([startingNow(0, 1000, owed, new Set(['a'])), startingNow(0, 1000, owed, new Set(['a', 'b'])), startingNow(0, 60_000, owed, new Set()), startingNow(0, 1000, new Set(), new Set())],

@@ -3085,6 +3085,11 @@ process.stdout.write(JSON.stringify(r));
     const f5 = await floor();
     eq([f5.hosts.find((h) => h.host_id === 'host-test-1')?.signed_out, !!deskOf(f5, 'free')?.signin, deskOf(f5, 'free')?.nudge?.ok], [false, false, true],
       'history mutes nothing: the host is not listed signed out, the desk offers no Sign in, the bell rings');
+    // QA, 0.17.6 M2: and the replayed error does not stand on the desk
+    // either (Bring back on a conversation that ended on an API error went
+    // red on Needs you at once). The host marks it `replay`.
+    eq([deskOf(f5, 'free')?.session?.awaiting_kind ?? null, f5.queue.some((q) => q.agent === 'free' && q.code), (f5.needs ?? []).some((n) => n.agent === 'free' && n.type === 'error')], [null, false, false],
+      'nor does the replayed error stand on the desk: no error state, no queue entry, no Needs you row');
     assert(!!(await backHome()), 'the fixture: back on the conversation the sections below expect');
   }
 

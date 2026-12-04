@@ -256,6 +256,18 @@ try {
     await exitOff;
     eq([said[said.length - 1], w.waitingNow()], [null, null], 'and nothing once the process is gone, its jobs with it');
   }
+  // QA, 0.17.6 review (I1, I3): the order of the two kinds and a result's
+  // clear, on records fed to an Agent with no process behind it.
+  {
+    const w = new Agent({ cwd: FIX, claude: STAND, env: process.env, commandWaitMs: 0 });
+    w.emit = () => true;
+    w.line(JSON.stringify({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'bg1', task_type: 'local_bash', description: 'Start the dev server' }] }));
+    w.line(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'fg1', name: 'Bash', input: { command: 'npm test', description: 'Run the tests' } }] } }));
+    eq([w.waitingNow()?.kind, w.waitingNow()?.label], ['command', 'Run the tests'], 'a foreground command outranks a background job: it holds the turn (I1)');
+    w.line(JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: 's-i3' }));
+    eq([w.fg.size, w.waitingNow()?.kind, w.waitingNow()?.label], [0, 'background', 'Start the dev server'], 'a result clears a foreground command that never got its tool_result (an interrupt), and leaves the background job (I3)');
+    clearTimeout(w.waitTimer);
+  }
   eq(readRecord({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'b', task_type: 'local_bash', description: 'd' }] }),
     { kind: 'background', tasks: [{ id: 'b', type: 'local_bash', label: 'd' }] }, 'background_tasks_changed is the whole list');
   eq(readRecord({ type: 'assistant', parent_tool_use_id: 'tu-parent', message: { content: [{ type: 'tool_use', id: 'x', name: 'Bash', input: { command: 'ls' } }] } }), null, 'a subagent\'s command is its own work, not the desk waiting');

@@ -9113,7 +9113,14 @@
   window.drawBoardDown = () => drawBoardDown();
   // Whether the floor's last poll found a board just started (`starting`),
   // for app.js's freeze: the board answering is not yet the board back.
-  window.floorHolding = () => !!ui.starting;
+  // And, after a failed floor poll, until the floor's own poll has answered
+  // (0.17.6 QA round, check-freeze red at 55c485e and alone at load 12): a
+  // board back from a restart answered app.js's /api/state first, which
+  // lifted the freeze before the floor had read `starting`, and the hold
+  // that came a moment later waited FREEZE_AFTER_MS to draw again, so the
+  // page went live over a board still starting. Only while the floor polls
+  // (ui.on): on the rows view nothing would end the wait.
+  window.floorHolding = () => !!ui.on && (!!ui.starting || !!ui.floorUnheard);
 
   function render() {
     // Every draw is where what a window shows can change: a poll, a desk
@@ -9359,6 +9366,7 @@
       // poll counts as not reached, so the freeze covers a long one.
       if (r.ok) {
         const next = await r.json();
+        ui.floorUnheard = false;
         ui.starting = !!next.starting && floorRead && !!floor;
         if (!ui.starting) { floor = next; floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); window.orchHeader?.floor(floor); }
       }
@@ -9368,6 +9376,7 @@
     // 397; pollHold in app.js has the measurement and the steps). Counted on
     // /api/floor alone, and only the timer waits: a poll an action asks for
     // still goes.
+    if (ui.boardDown) ui.floorUnheard = !!floor;
     if (ui.boardDown) { ui.pollFails = (ui.pollFails ?? 0) + 1; ui.pollHeldUntil = Date.now() + (window.pollHold?.(ui.pollFails, !!floor?.viewer?.remote) ?? 0); }
     else { ui.pollFails = 0; ui.pollHeldUntil = 0; }
     // A short outage freezes the page rather than emptying it (app.js, freezePlan).

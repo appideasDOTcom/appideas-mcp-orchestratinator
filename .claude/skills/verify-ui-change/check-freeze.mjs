@@ -4,7 +4,10 @@
  * item 4; design v2.39; app.js freezePlan). run-check-freeze.sh stops the
  * board under the page and starts it again on the same database:
  *
- *   control file <ctl>: the check writes "stop" or "start", the runner acts.
+ *   control file <ctl>: the check writes "stop" or "start", the runner acts;
+ *   "stop" also pauses the stand-in host (seed-meeting.mjs, which polls the
+ *   board's work every 2 s), and "host" lets it go on, as a host that was
+ *   away and is back.
  *
  * 1. Under 3 s of failed polls nothing changes.
  * 2. Past 3 s: the floor is still drawn, under #freeze with "Reconnecting…",
@@ -62,15 +65,18 @@ while (Date.now() - t1 < 20000 && !(await health())) await sleep(200);
 const h1 = await health();
 ok(h1?.starting === true, 'the board answers again, and says it is starting: its host has not registered', JSON.stringify(h1?.starting));
 await sleep(2500);
-ok(await p.evalJs(`!!document.getElementById('freeze')`) && (await desks()) === before, 'the page stays frozen over its floor while the board is starting, every desk kept');
-// Now the host, as a real one does: it registers its desks (seed-meeting's).
-const desksOf = [['lab', 'bo'], ['lab', 'cy'], ['lab', 'dee'], ['lab2', 'zed']].map(([channel, agent]) => ({ channel, agent, cwd: `/repo/${agent}`, window: `${agent}-window`, window_open: `${agent}-window` }));
-const { readFileSync } = await import('node:fs');
-const PROTOCOL = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')).protocol;
-await fetch(`${base}/api/host/register`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': 'k' }, body: JSON.stringify({ host_id: 'h1', name: 'testbox', protocol: PROTOCOL, desks: desksOf }) });
-ok((await health())?.starting === false, 'its host registered: the board is not starting');
+const fz = await p.evalJs(`!!document.getElementById('freeze')`); const dk = await desks(); const st = (await health())?.starting;
+ok(fz && dk === before, 'the page stays frozen over its floor while the board is starting, every desk kept', `frozen ${fz}, desks ${dk} of ${before}, starting ${st}, outage ${await p.evalJs('window.orchOutage?.()')}`);
+// Now the host goes on, as a running one does after a board-only restart:
+// its next work poll, with no register (QA, 0.17.6 M1: a running host
+// registers again only on its 60 s heartbeat, and the board read starting
+// for up to a minute with it live and polling).
+say('host');
+const hostAt = Date.now();
+while (Date.now() - hostAt < 15000 && (await health())?.starting !== false) await sleep(200);
+ok((await health())?.starting === false, 'its host\'s first work poll, with no register: the board is not starting', `${Date.now() - hostAt} ms`);
 const lift = await until(p, `!document.getElementById('freeze')`, 'the layer lifting', 30000);
-ok(true, `the layer lifts once the board is back with its host (${lift} ms after the host registered)`);
+ok(true, `the layer lifts once the board is back with its host (${lift} ms after the board said so)`);
 ok(!(await p.evalJs(`document.body.classList.contains('frozen')`)), 'with nothing left behind');
 const hit2 = await p.evalJs(`(() => { const r = document.querySelector('svg.room .desk[data-agent="bo"]').getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return e?.closest('.desk') ? 'desk' : e?.tagName; })()`);
 ok(hit2 === 'desk', 'and a click reaches the desk again', hit2);
