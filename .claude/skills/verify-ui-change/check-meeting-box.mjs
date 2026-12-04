@@ -65,6 +65,17 @@ process.on('uncaughtException', stopped);
 process.on('unhandledRejection', stopped);
 
 const isMeeting = (u) => u.includes('meeting=');
+
+// The Meetings window (0.17.7) holds what was the Recent meeting rooms
+// dialog, as "Earlier": opened by a real press on the floor's Meetings, one
+// window however often it is pressed, and its Resume opens the room.
+let meetingsWin = null;
+const openMeetingsWin = async (floor) => {
+  if (meetingsWin) { try { await meetingsWin.evalJs('1'); } catch { meetingsWin = null; } }
+  if (!meetingsWin) { await floor.press('[data-act="meetings"]'); meetingsWin = await attach((u) => /[?&]meetings=1/.test(u)); }
+  return meetingsWin;
+};
+const pastRowOf = (id) => `[...document.querySelectorAll('.lw-mrow.past')].find((r) => r.querySelector('[data-id="${id}"]'))`;
 const read = (page) => page.probe(P).then(JSON.parse);
 const roomOf = (r, ch = 'lab') => r.rooms.find((x) => x.ch === ch);
 const deskOf = (room, a) => room.desks.find((d) => d.agent === a);
@@ -470,13 +481,13 @@ ok(JSON.stringify(lab.viewBox) === JSON.stringify(home.viewBox) && lab.meta === 
 rec = (await meetings()).find((x) => x.id === A.id);
 ok(!!rec?.ended_at && rec.participants.map((p) => p.agent).join() === 'bo,cy,dee', 'the board has the room ended with the three who were in it at the end: it is in Recent meeting rooms for Resume', JSON.stringify(rec));
 ok(typed().length === chatsBefore, 'and ending a meeting from the floor, four times over, typed into nobody\'s window', JSON.stringify(typed().slice(chatsBefore).map((x) => [x.agent, String(x.payload?.text ?? '').slice(0, 40)])));
-await floor.click('[data-act="meetings"]');
-await floor.waitFor(`!!document.querySelector('.meet-row')`, { timeout: 5000 });
-ok(await floor.evalJs(`!![...document.querySelectorAll('.meet-row')].find((x) => x.querySelector('[data-do="meeting-resume"][data-id="${A.id}"]'))`), 'where the floor lists it, with Resume');
+const mw = await openMeetingsWin(floor);
+await mw.waitFor(`!!${pastRowOf(A.id)}`, { timeout: 20000 }).catch(() => {});
+ok(await mw.evalJs(`!!${pastRowOf(A.id)}?.querySelector('[data-lw="resume"]')`), 'where the Meetings window lists it, with Resume');
 
 console.log('\nResume puts the desks back in a box');
 await watchBoxes(floor);
-await floor.press(`.meet-row [data-do="meeting-resume"][data-id="${A.id}"]`);
+await mw.press(`.lw-mrow.past [data-lw="resume"][data-id="${A.id}"]`);
 const R1 = await attach((u) => isMeeting(u));
 await R1.waitFor(`document.querySelectorAll('.m-part').length === 3`, { timeout: 25000 });
 await floor.evalJs(`document.getElementById('dlg')?.close(); true`);

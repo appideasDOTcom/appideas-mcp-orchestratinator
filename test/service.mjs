@@ -886,6 +886,26 @@ try {
       await sleep(30);
       await fetch(`${B}/api/floor`, { headers: hdr(fast(Date.now())) });
       eq((await people()).includes('op_fast'), true, 'one it signs after the cut does');
+      // QA's owed item on #79: a slow clock was missing from the people until
+      // it passed the cut. Its measured lag counts now, beyond a 3 s slack.
+      const LAG = 4 * 60_000;
+      const slow = (signedAt) => guest({ op: 'op_slow', name: 'Slow', iat: signedAt - LAG });
+      await fetch(`${B}/api/floor`, { headers: hdr(slow(Date.now())) });
+      assert((await people()).includes('op_slow'), 'the fixture: a guest whose clock runs four minutes slow is listed');
+      const cutSlow = (await access('op_slow', { buildings: [] })).body?.cut_at;
+      await fetch(`${B}/api/floor`, { headers: hdr(slow(cutSlow - 2000)) });
+      eq((await people()).includes('op_slow'), false, 'its request signed two seconds before the cut does not lift it');
+      await sleep(3300);
+      await fetch(`${B}/api/floor`, { headers: hdr(slow(Date.now())) });
+      eq((await people()).includes('op_slow'), true, 'and one it signs after the cut lifts it seconds later, not when its clock passes the cut four minutes on');
+      // A slow transit is not a slow clock: half a second on the way is
+      // within the slack, so a request signed just before the cut and slow
+      // to arrive still never lifts it.
+      const tr = (iat) => guest({ op: 'op_tr', name: 'Transit', iat });
+      await fetch(`${B}/api/floor`, { headers: hdr(tr(Date.now() - 500)) });
+      const cutTr = (await access('op_tr', { buildings: [] })).body?.cut_at;
+      await fetch(`${B}/api/floor`, { headers: hdr(tr(cutTr - 200)) });
+      eq((await people()).includes('op_tr'), false, 'a guest whose requests take half a second to arrive is not credited that as a lag: one signed just before the cut does not lift it');
     }
     // An agent's face and whether it is drawn are its own operator's (0.17.3;
     // costmo: "disallow remote users from editing an owner's avatar (and the

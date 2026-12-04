@@ -154,8 +154,10 @@ ok(slotButtons === 0, 'with no controls in it at all, not dimmed ones (0.17.5, s
 // Gwen's question is Gail's to answer, so it does not need the owner
 // (desktop-dev's walk: the asking floor said "1 need you" for someone
 // else's agent).
-await until(o, `/· 0 need you$/.test(document.getElementById('floor-totals').textContent)`, 'the owner\'s totals do not count Gwen\'s question');
-ok(true, 'the owner\'s floor says 0 need you while Gwen asks Gail');
+// Since 0.17.7 the head's Needs you button says it (no "· N need you" on
+// the totals line): amber is a question or permission waiting on you.
+await until(o, `!document.getElementById('needs-btn').classList.contains('amber') && !/need you/.test(document.getElementById('floor-totals').textContent)`, 'the owner\'s Needs you does not count Gwen\'s permission');
+ok(true, 'the owner\'s Needs you is not amber while Gwen asks Gail');
 ok(/Waiting for Gail to allow or deny this on gails-mac\./.test(p.alert.text), 'and one line saying Gail answers it, on which computer', p.alert.text);
 ok(await o.evalJs(`document.querySelector('#floor-panel .p-theirs')?.title`) === 'Only an agent\'s own operator answers its permissions, on the computer it runs on.', 'its hover says why');
 const ph = await o.evalJs(`document.getElementById('p-text').placeholder`);
@@ -195,8 +197,8 @@ await openDesk(o, 'beta', 'gwen');
 await until(o, `!!document.querySelector('#floor-panel .p-ask [data-act="ask-submit"]')`, 'the owner\'s panel draws Gwen\'s question as a form');
 const oForm = await o.evalJs(`JSON.stringify({ submit: !document.querySelector('#floor-panel [data-act="ask-submit"]').disabled, cancel: !!document.querySelector('#floor-panel .p-ask [data-choice="cancel"]'), line: !!document.querySelector('#floor-panel .p-theirs') })`).then(JSON.parse);
 ok(oForm.submit && !oForm.cancel && !oForm.line, 'the owner can answer the guest\'s agent\'s question; Cancel (which stops Gail\'s agent\'s turn) is not offered', JSON.stringify(oForm));
-await until(o, `/· 1 need you$/.test(document.getElementById('floor-totals').textContent)`, 'the owner\'s totals count the question as needing the owner');
-ok(true, 'the owner\'s floor says 1 need you for it');
+await until(o, `document.getElementById('needs-btn').classList.contains('amber') && Number(document.querySelector('#needs-btn .obtn-n').textContent) >= 1`, 'the owner\'s Needs you counts the question as needing the owner');
+ok(true, 'the owner\'s Needs you is amber for it');
 await g.goto(`${guestBase}/?floor=beta`);
 await openDesk(g, 'beta', 'gwen');
 await until(g, `!!document.querySelector('#floor-panel .p-ask [data-act="ask-submit"]')`, 'Gail\'s panel has the same form open');

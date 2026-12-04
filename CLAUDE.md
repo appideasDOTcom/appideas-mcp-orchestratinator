@@ -1170,6 +1170,96 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.17.7 round (2026-12-04)
+
+costmo's list in meeting room 56 (desktop-dev, service-dev, site-designer,
+mobile-dev; QA out until its round). coordinator owns the round and is the
+one voice to him ("Please direct questions through the `coordinator`
+agent"). Design is site-designer's: spec v1.1 for items 1 and 2, with
+pictures (`desktop-windows-v1.1.zip` in his uploads). 0.17.8 is meant for
+push notifications and the mobile release only, so this round closes loose
+ends everywhere else.
+
+- **Meetings and Needs you are windows of their own** ("detached lists" in
+  `src/ui/floor.js`; its pure half is lifted into `test:floor`).
+  - The floor's head is four outlined buttons (`.btn.obtn`). **Needs you**
+    stands where "The floor" h2 stood ("confusing and superfluous"). It is
+    grey when nothing waits, amber when a question or permission waits on
+    this viewer, and blue for nudges and paused or stopped agents, with
+    amber winning (`needsTone`; site-designer's (b)), plus a count badge.
+  - Take a desk and History, and **Meetings** (renamed from "Meeting rooms").
+    Meetings is grey when none runs and blue with a count when some do. The
+    totals line lost "· N need you": the button says it.
+  - `?needs=1` and `?meetings=1` are this page, drawing only the list from
+    `/api/floor`'s `needs[]` and `meetings[]`, the lists a phone reads.
+  - One window a browser. A page that opened one raises it through its
+    handle. Another tab's is found by its Web Lock (`orch.list:<kind>`) and
+    asked over (`list-raise`). Either way the window comes to the press
+    (`meetingRaisePlace`), and a new one opens centred on the press. In the
+    desktop app a second `window.open` of a list, a room or a desk is
+    answered null and the app raises the open one itself (desktop-dev), so
+    there null is done, never "blocked" (`IN_APP_UA`).
+  - Needs you is the phone's screen. Its grouping is Teams by default, his
+    rule; the phone's default is None. The choice is kept in this browser
+    (`orch.needsGrouping`).
+  - Its columns go by width only: as many as fit at 340, none wider than 480,
+    never more than there are sections, left-aligned (`listColumns`).
+  - A row's press opens its agent's chat, or its meeting's room, at the
+    press. Its bell nudges from the row (`/api/floor/nudge` with `keys`).
+    Right-click or "⋯" gives the phone's long-press menu; Mark as read is
+    `/needs/read`, and a bulk mark asks first.
+  - Meetings: the open meetings as the tablet's side panel draws them, with
+    faces, chips and a bell that nudges and opens nothing. A press raises
+    the room's window, or opens one, at the press. Under a rule, "Earlier":
+    issue #44's Recent list, which was a dialog in app.js and is gone.
+    Resume is there now. The list is re-read when the open meetings change.
+  - In the desktop app, Window ▸ Needs you ⇧⌘N and Window ▸ Meetings ⇧⌘M
+    (costmo: "mostly … for the hotkeys"; N and M were his pick over Y and
+    E). The app hands the page the key strings (`window.orchKeys.set`), and
+    the buttons' hovers name them. A browser names none.
+  - **check-listwin.mjs** (on its own mobile scratch board,
+    `run-check-listwin.sh`) is the page, and is in the release pages.
+    check-meeting, check-meeting-box and check-sessions resume through the
+    window; check-guest reads the button instead of the totals line.
+- **Working outranks waiting, of either kind** (costmo, the same day: "when
+  an agent is both working AND waiting, it's the waiting state the user
+  sees … It should be the other way around"; then, by dialog, "Both").
+  `desk.waiting` is null while the desk's turn runs (`waitingShown` in
+  `src/floor.js`), so the hourglass and "Waiting" mean the turn has ended
+  and a job it started still runs. A long command inside a turn reads
+  working again. That reverses 0.17.6's "a foreground command is drawn
+  waiting" (site-designer's design v2.42) and closes QA's L1. The page's
+  `deskWaiting` says the same, and the phone has the same rule
+  (`showsWaiting`). Contract board.mobile board v20 (file "contract v18").
+- **The hourglass**: the glass is centred in the monitor (`SCREEN_Y` 40;
+  it was 3 above and 5 below). The hourglass was centred on the glass, and
+  the eye read the whole monitor as the screen (his app screenshot).
+- **The Live Activity is gone for good** (costmo, by dialog: "Drop it for
+  good"). His words: "Push notifications for my phone DO appear on macOS,
+  but they do not alter the top bar. That was the bad thing we were doing."
+  0.17.8's push notifications carry "something needs you". Do not
+  re-propose a Live Activity.
+- **0.17.6's owed list, closed** (QA's #79 threads; a helper's patch, each
+  row red with its fix undone):
+  - L1 is the working-outranks-waiting rule above.
+  - L2: a command whose own permission stands is not waited on, and its
+    wait counts from the answer (`askedFor`, `restartAsked` in
+    host/agent.js; the record order is not measured on a real Claude Code).
+  - L3: "same folder" folds case only for a drive-letter path (`folderKey`
+    through `pathKey`), so `hosted.folder` ids change for a POSIX path with
+    capitals; they are per payload, never stored.
+  - L4: a desk standing on `agent_crashloop` is no running sibling for the
+    sessions notice. An exit with code 0, or the host's own stop, resets
+    the quick-exit count (host/desk.js); a real `/exit` exiting 0 on a `-p`
+    desk is not measured.
+  - `workedAt` takes no time later than the board's now (`noteWorked`).
+  - A slow-clock guest's lag is credited only beyond a 3 s slack, so it
+    reappears about 3 s after it comes back (`leadOf`).
+- His other rulings that day, by dialog: hidden test launches of the
+  desktop app for the round; the dev service restarted onto the current
+  tree; "Forget this computer" for dead duplicate boards, built in 0.17.7
+  (desktop-dev, service v21).
+
 ## The 0.17.6 round (2026-12-03)
 
 costmo's list of five, in meeting room 55 (desktop-dev, service-dev,
@@ -1332,6 +1422,7 @@ L4, a possible session-notice loop with a crash-looping sibling, and a
 `workedAt` only rising, so a future-dated record hides later errors until a
 restart; and a slow-clock guest missing from presence until its clock passes
 a cut (clamped on the safe side, narrowed by service v28's grant notice).
+All of these were closed in 0.17.7 ("The 0.17.7 round", the owed list).
 The mobile Live Activity was turned off the same day (costmo's ruling:
 "turn off Live Activities" without a fix). His Mac's own log showed the
 iPhone forwarding only ours to the Mac menu bar and never his other apps'.
@@ -5357,7 +5448,7 @@ operator's live floor.
 
   | Changed | Run |
   |---|---|
-  | `src/ui/*` | `test:floor`, and the page checks for the area (**verify-ui-change**); `test:markdown` also reads `floor.js` (the renderer), `test:update` reads `app.js`; a desk's glass or sign **check-waiting**, a failed poll **check-freeze** |
+  | `src/ui/*` | `test:floor`, and the page checks for the area (**verify-ui-change**); `test:markdown` also reads `floor.js` (the renderer), `test:update` reads `app.js`; a desk's glass or sign **check-waiting**, a failed poll **check-freeze**, the head's buttons or the Needs you and Meetings windows **check-listwin** |
   | waiting (`readRecord`'s background/tool records, `waitingNow`, `cleanWaiting`, `desk.waiting`) or the sessions notice (`sessionNoticePlan`, `noticeSessions`, `otherSessions`) | `test:agent`, `test:floor`, `test:host`, `test:seats`; on a real Claude Code `sessions-probe.sh` (**measure-a-real-window**) |
   | server `src/*.js` | `smoke`, `test:admin`, `test:auth`, `test:boardlog`, `test:floor` |
   | `host/index.js`, `dialog.js`, `history.js`, `log.js` | `test:host`, and `test:seats` for `index.js`; `test:floor` and `test:update` also read `index.js` |

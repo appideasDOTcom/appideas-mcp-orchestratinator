@@ -40,6 +40,17 @@ process.on('unhandledRejection', stopped);
 const work = () => readFileSync(WORK, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
 const workSince = (n) => work().slice(n);
 const isMeeting = (u) => u.includes('meeting=');
+
+// The Meetings window (0.17.7) holds what was the Recent meeting rooms
+// dialog, as "Earlier": opened by a real press on the floor's Meetings, one
+// window however often it is pressed, and its Resume opens the room.
+let meetingsWin = null;
+const openMeetingsWin = async (floor) => {
+  if (meetingsWin) { try { await meetingsWin.evalJs('1'); } catch { meetingsWin = null; } }
+  if (!meetingsWin) { await floor.press('[data-act="meetings"]'); meetingsWin = await attach((u) => /[?&]meetings=1/.test(u)); }
+  return meetingsWin;
+};
+const pastRowOf = (id) => `[...document.querySelectorAll('.lw-mrow.past')].find((r) => r.querySelector('[data-id="${id}"]'))`;
 const text = (page, sel) => page.evalJs(`document.querySelector(${JSON.stringify(sel)})?.innerText ?? null`);
 const parts = (page) => page.evalJs(`JSON.stringify([...document.querySelectorAll('.m-part')].map((n) => n.dataset.forAgent))`).then(JSON.parse);
 const say = async (page, words) => {
@@ -565,19 +576,20 @@ console.log('\nRecent meeting rooms, and Resume');
 writeFileSync(CTL, JSON.stringify({ session: { bo: 'sess-bo-new' } }));
 await floor.waitFor(`(() => { return true; })()`);
 await sleep(3500);
-await floor.click('[data-act="meetings"]');
-await floor.waitFor(`!!document.querySelector('.meet-row')`, { timeout: 5000 });
+let mw = await openMeetingsWin(floor);
+await mw.waitFor(`document.querySelectorAll('.lw-mrow.past').length === 2`, { timeout: 20000 }).catch(() => {});
 // Both rooms ended within a second, and the list's order is updated_at at
 // second resolution, then id: this room is found by its id, not its place.
-const rowOf = (id) => `[...document.querySelectorAll('.meet-row')].find((r) => r.querySelector('[data-id="${id}"]'))`;
-const allRows = await floor.evalJs(`document.querySelectorAll('.meet-row').length`);
-const row = [await floor.evalJs(`${rowOf(roomId)}?.innerText ?? ''`)];
-ok(allRows === 2 && /Bo, Ed/.test(row[0]) && /lab/.test(row[0]) && /ended/.test(row[0]),
+// The per-person lines are on the row's hover since 0.17.7 (spec v1, §2).
+const rowOf = (id) => `((r) => r ? r.innerText + '\\n' + r.title : '')(${pastRowOf(id)})`;
+const allRows = await mw.evalJs(`document.querySelectorAll('.lw-mrow.past').length`);
+const row = [await mw.evalJs(rowOf(roomId))];
+ok(allRows === 2 && /Bo and Ed/.test(row[0]) && /lab/.test(row[0]) && /ended/.test(row[0]),
   'this room is listed with its participants, its floor and when it ended, beside the second room', JSON.stringify(row));
 ok(/Bo · sess-bo/.test(row[0]), 'with the conversation each was on as it ended', row[0]);
-await floor.shot(`${shots}/meeting-recent.png`, null, { scale: 1 });
+await mw.shot(`${shots}/meeting-recent.png`, null, { scale: 1 });
 w0 = work().length;
-await floor.press(`.meet-row [data-do="meeting-resume"][data-id="${roomId}"]`);
+await mw.press(`.lw-mrow.past [data-lw="resume"][data-id="${roomId}"]`);
 m = await attach(isMeeting);
 await m.resize(760, 980);
 await m.waitFor(`/Resumed\\./.test(document.querySelector('#p-turns')?.innerText ?? '')`, { timeout: 20000 }).catch(() => {});
@@ -609,11 +621,11 @@ const resumeAgain = async (ctlNow, before = async () => {}) => {
   writeFileSync(CTL, JSON.stringify(ctlNow));
   await before();
   await sleep(3500);
-  await floor.click('[data-act="meetings"]');
-  await floor.waitFor(`!!document.querySelector('.meet-row')`, { timeout: 5000 });
-  const rowNow = await floor.evalJs(`${rowOf(roomId)}?.innerText ?? ''`);
+  const mwin = await openMeetingsWin(floor);
+  await mwin.waitFor(`!!${pastRowOf(roomId)}`, { timeout: 20000 }).catch(() => {});
+  const rowNow = await mwin.evalJs(rowOf(roomId));
   w0 = work().length;
-  await floor.press(`.meet-row [data-do="meeting-resume"][data-id="${roomId}"]`);
+  await mwin.press(`.lw-mrow.past [data-lw="resume"][data-id="${roomId}"]`);
   const r = await attach(isMeeting);
   await r.waitFor(`/Resumed\\./.test(document.querySelector('#p-turns')?.innerText ?? '')`, { timeout: 25000 }).catch(() => {});
   return { r, rowNow };

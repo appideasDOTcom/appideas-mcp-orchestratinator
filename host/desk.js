@@ -336,6 +336,11 @@ export class Desk {
       this.sessionId = null;
       for (const id of this.asks.keys()) this.host.emit({ type: 'ask', channel: this.channel, agent: this.agent, request_id: id, gone: true }, true);
       this.asks.clear();
+      // An end on purpose between two quick ones (code 0, as a /exit leaves,
+      // not measured on a real -p desk; or the host's own stop) is not a crash, and the two are not "in a row"
+      // (QA's L4 on #79: it was skipped here, so the count ran on through
+      // it and read the next crash as the second).
+      if (this.stopping || e.code === 0) this.quickExits = 0;
       if (!this.stopping && e.code !== 0) {
         // 127 is the shell's "command not found" (and a spawn error is the
         // same with no shell): Claude Code is not where the host was told it

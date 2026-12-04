@@ -459,6 +459,9 @@ require('readline').createInterface({ input: process.stdin }).on('line', async (
     result('Not logged in · Please run /login', false, 'error_during_execution');
   } else if (text === 'DIE') {
     process.exit(3);
+  } else if (text === 'BYE') {
+    // Ends with code 0 mid-turn, as a /exit leaves: an end on purpose.
+    process.exit(0);
   } else if (text.startsWith('PERMIT ')) {
     const tool = text.slice(7);
     const a = await ask({ subtype: 'can_use_tool', tool_name: tool, display_name: tool, input: { command: 'ls' }, description: 'List files', permission_suggestions: [{ type: 'addRules', rules: [{ toolName: tool, ruleContent: 'ls' }], behavior: 'allow', destination: 'localSettings' }] });
@@ -1254,6 +1257,29 @@ try {
     assert(await until(async () => ((await newRows(mark)).some((r) => r.text === 'ECHO:after the loop') ? true : null), 10000), 'once Claude Code starts again, the next message is answered');
     const fy = await json('/api/floor').then((r) => r.json());
     eq(fy.channels.flatMap((c) => c.desks).find((d) => d.agent === 'free')?.session?.awaiting_kind ?? null, null, 'and the turn starting ends the error');
+  }
+  // QA's L4 on #79: an end on purpose (a /exit, code 0) between two quick
+  // ends is not a crash, so the two are not "in a row".
+  {
+    await quitByHand();
+    writeFileSync(join(FIX, 'die-at-start.flag'), '1');
+    mark = await lastId();
+    await chat('free', 'a quick end');
+    const first = await until(async () => (await newRows(mark)).find((r) => r.code === 'agent_exited') ?? null, 10000);
+    rmSync(join(FIX, 'die-at-start.flag'), { force: true });
+    await chat('free', 'BYE');
+    const bye = await until(async () => ((await newRows(mark)).some((r) => r.text === 'BYE') ? true : null), 10000);
+    await heldBy('free', null, undefined, 8000);
+    writeFileSync(join(FIX, 'die-at-start.flag'), '1');
+    mark = await lastId();
+    await chat('free', 'another quick end');
+    const next = await until(async () => (await newRows(mark)).find((r) => r.code === 'agent_exited' || r.code === 'agent_crashloop') ?? null, 10000);
+    rmSync(join(FIX, 'die-at-start.flag'), { force: true });
+    assert(!!first && !!bye, 'the fixture: a quick end, then a start that ends on purpose (code 0, as /exit)');
+    eq([next?.role, next?.code], ['context', 'agent_exited'], 'a quick end after an end on purpose is a first one again, a quiet line, never agent_crashloop (L4)');
+    mark = await lastId();
+    await chat('free', 'after the bye');
+    assert(await until(async () => ((await newRows(mark)).some((r) => r.text === 'ECHO:after the bye') ? true : null), 10000), 'and the next message is answered');
   }
 
   // Held by a background session (Claude Code's daemon kept it running after

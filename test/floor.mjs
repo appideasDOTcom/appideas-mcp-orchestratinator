@@ -2008,6 +2008,14 @@ try {
     await hostEvents([{ type: 'ask', channel: CH, agent: 'changer', session_id: 's-changer', request_id: 'rq-m2', kind: 'permission', tool: 'Bash', summary: 'Run ls', options: [{ n: 1, text: 'Yes' }] }, err(T(11_000))]);
     eq(await kindNow(), 'permission_request', 'a fresh error still never stands over a prompt');
     await hostEvents([{ type: 'ask', channel: CH, agent: 'changer', request_id: 'rq-m2', gone: true }, { type: 'state', channel: CH, agent: 'changer', state: 'working', at: T(12_000) }, { type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
+    // QA's owed item on #79: workedAt only rises, so one future-dated record
+    // held every later error as older than the desk's last work until a
+    // restart. A time past the board's now counts as now.
+    await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'working', at: T(365 * 86400_000) }, { type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
+    await new Promise((res) => setTimeout(res, 20));
+    await hostEvents([err(T(0), { uuid: 'apierr-future' })]);
+    eq(await kindNow(), 'error', 'an error after a future-dated record still stands: the board counts that record as now, not a year on');
+    await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'working', at: T(0) }, { type: 'state', channel: CH, agent: 'changer', state: 'idle' }]);
   }
   // 0.17.6: what a desk's Claude Code is waiting on (cleanWaiting).
   {
@@ -2022,6 +2030,16 @@ try {
     eq([deskOf(fq, 'changer')?.working, (await sessOf('changer'))?.awaiting_kind ?? null, fq.queue.some((q) => q.agent === 'changer'), (fq.needs ?? []).some((n) => n.agent === 'changer' && n.type !== 'nudge')], [false, null, false, false],
       'and it changes no state: not working, nothing awaited, in no queue and on no Needs you');
     assert(fq.capabilities?.includes('waiting'), 'the board says it can (capability waiting)');
+    // Working outranks waiting, of either kind (costmo, 2026-12-04, "Both";
+    // waitingShown): a running turn reads as working, never as waiting.
+    await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'working', at: new Date().toISOString() }]);
+    const fw = deskOf(await floor(), 'changer');
+    eq([fw?.working, fw?.waiting], [true, null], 'while a turn of its own runs, the background job is not said: working outranks it (0.17.7)');
+    await hostEvents([{ type: 'waiting', channel: CH, agent: 'changer', waiting: { kind: 'command', label: 'Run the tests', since: new Date().toISOString() } }]);
+    eq(deskOf(await floor(), 'changer')?.waiting, null, 'nor a long command inside the turn ("Both", by dialog)');
+    await hostEvents([{ type: 'state', channel: CH, agent: 'changer', state: 'idle', at: new Date().toISOString() }]);
+    await hostEvents([{ type: 'waiting', channel: CH, agent: 'changer', waiting: { kind: 'background', count: 2, label: 'Run the long suite', since: '2026-12-03T22:00:00.000Z' } }]);
+    eq(deskOf(await floor(), 'changer')?.waiting?.kind, 'background', 'and once the turn ends, the job it left running is said again');
     await hostEvents([{ type: 'waiting', channel: CH, agent: 'changer', waiting: { kind: 'sleeping', count: 1 } }]);
     eq(deskOf(await floor(), 'changer')?.waiting, null, 'a kind the board does not know is nothing');
     await hostEvents([{ type: 'waiting', channel: CH, agent: 'changer', waiting: { kind: 'command', label: 'Run the tests', since: 'not a time' } }]);
@@ -5515,6 +5533,14 @@ try {
       eq(k(sessionNoticePlan([d('f', 'qa'), d('g', 'qa', { cwd: '/repo/qa-other' })], [])), [], 'another folder is not a sibling (same folder only, his ruling)');
       eq(k(sessionNoticePlan([d('f', 'qa'), d('g', 'qa', { host_id: 'h2' })], [])), [], 'nor is the same path on another computer');
       eq(k(sessionNoticePlan([d('f', 'qa'), d('g', 'qa', { cwd: '/repo/qa/' })], [])), ['tell:f/qa>g/qa', 'tell:g/qa>f/qa'], 'a trailing slash is the same folder');
+      // QA's L3 on #79: case is folded for a drive path only.
+      eq(k(sessionNoticePlan([d('f', 'qa', { cwd: '/repo/App' }), d('g', 'qa', { cwd: '/repo/app' })], [])), [], 'two POSIX folders that differ only in case are two folders, not siblings (L3)');
+      eq(k(sessionNoticePlan([d('f', 'qa', { cwd: 'C:\\Repo\\App' }), d('g', 'qa', { cwd: 'c:/repo/app/' })], [])), ['tell:f/qa>g/qa', 'tell:g/qa>f/qa'], 'and on a drive path, case and separators fold, as Windows does');
+      // QA's L4 on #79: a crash-looping sibling starts and ends every few
+      // seconds; counted, it told the others of it, then that they were alone.
+      eq(k(sessionNoticePlan([d('f', 'qa'), d('g', 'qa', { crashloop: true })], [])), [], 'a sibling standing on agent_crashloop is not a running sibling: nobody is told of it (L4)');
+      eq(k(sessionNoticePlan([d('f', 'qa'), d('g', 'qa', { crashloop: true })], told2)), ['alone:f/qa', 'forget:g/qa'], 'and one that starts crash-looping is as one that ended: told once, never again on its next start');
+      eq(k(sessionNoticePlan([d('f', 'qa'), d('g', 'qa', { crashloop: true })], [{ channel: 'f', agent: 'qa', others: '', session_id: 's-f-qa' }])), [], 'so the one left is not told again at each of its starts');
       eq(k(sessionNoticePlan([d('f', 'qa', { session: 's-new' }), d('g', 'qa')], told2)), ['tell:f/qa>g/qa'], 'a session on a new conversation (a /clear) is told again: that conversation never heard it');
       eq(k(sessionNoticePlan([d('f', 'qa', { running: false })], [])), [], 'a desk that never ran and was never told: nothing');
       eq(k(sessionNoticePlan([], [{ channel: 'f', agent: 'gone', others: 'g/qa' }])), ['forget:f/gone'], 'a desk gone from the board forgets');
@@ -5977,6 +6003,22 @@ try {
       assert(told.has(`${SA}/quinn`) && told.has(`${SB}/quinn`), 'the sessions of one agent in one folder are each sent the other-sessions notice by the board\'s own timer', [...told].join(', '));
       assert(sessionNotices.every((x) => x.payload?.notice === true), 'as notices, which the host types only into an empty box');
     }
+    // QA's L4 on #79: a sibling standing on agent_crashloop starts and ends
+    // every few seconds, and is nobody's running sibling while it does.
+    {
+      const had = await sql((db) => db.prepare(`SELECT COUNT(*) AS n FROM agent_sessions WHERE channel = ? AND agent = 'quinn'`).get(SB).n);
+      if (!had) await sql((db) => db.prepare(`INSERT INTO agent_sessions (session_id, channel, agent, cwd) VALUES ('sdk-qb-loop', ?, 'quinn', '/repo/quinn')`).run(SB));
+      sessionNotices.length = 0;
+      await hev([{ type: 'error', channel: SB, agent: 'quinn', code: 'agent_crashloop', message: 'the desk\'s Claude Code ended within seconds of starting, 2 times in a row (code 1).' }]);
+      const code = await sql((db) => db.prepare(`SELECT awaiting_code AS c FROM agent_sessions WHERE channel = ? AND agent = 'quinn' ORDER BY (ended_at IS NULL) DESC, updated_at DESC LIMIT 1`).get(SB)?.c);
+      const t = Date.now();
+      while (Date.now() - t < 9000 && !sessionNotices.some((x) => x.channel === SA && x.agent === 'quinn')) { await work(); await sleep(300); }
+      await work();
+      const to = sessionNotices.map((x) => `${x.channel}/${x.agent}:${(x.payload?.text ?? '').includes(`on the floor ${SB}`) ? 'names it' : 'without it'}`).sort();
+      assert(code === 'agent_crashloop', 'the fixture: the seat stands on agent_crashloop', String(code));
+      eq(to, [`${SA}/quinn-2:without it`, `${SA}/quinn:without it`].sort(), 'a sibling standing on agent_crashloop is not counted: the others in the folder are told the list without it, and it is sent nothing that would start it again (L4)');
+      await hev([{ type: 'state', channel: SB, agent: 'quinn', state: 'working' }, { type: 'state', channel: SB, agent: 'quinn', state: 'idle' }]);
+    }
     // Leaving a seat takes the desk away and nothing else.
     r = await op('/api/floor/desk/leave', { channel: SB, agent: 'quinn' });
     eq([r.status, (await work()).map((x) => `${x.kind}:${x.channel}/${x.agent}`)], [200, [`unbind:${SB}/quinn`]], 'a seat is left like any desk: its host is handed the unbind');
@@ -6396,6 +6438,8 @@ try {
     const fs = { listHostedDesks: () => [hd('c', 'qa'), hd('d', 'qa'), hd('c', 'qa-2', { window_id: null }), hd('c', 'ed', { outside_pid: 9 }), hd('c', 'x', { cwd: '/r/x' }), hd('e', 'qa', { host_id: 'h2' })] };
     eq(otherSessions(fs, 'c', 'qa'), [{ channel: 'd', agent: 'qa' }], 'whoami lists the other running sessions in its folder on its host, and nothing else');
     eq(otherSessions(fs, 'c', 'x'), [], 'and none for a desk alone in its folder');
+    const cs = { listHostedDesks: () => [hd('c', 'qa', { cwd: '/r/App' }), hd('d', 'qa', { cwd: '/r/app' }), hd('e', 'qa', { cwd: '/r/App/' })] };
+    eq(otherSessions(cs, 'c', 'qa'), [{ channel: 'e', agent: 'qa' }], 'and on a POSIX path, a folder that differs only in case is another folder (L3)');
 
     // The page's half.
     const src = readFileSync('src/ui/floor.js', 'utf8');
@@ -6508,6 +6552,7 @@ try {
       const { folderId } = await import('../src/floor.js');
       eq([folderId('h', '/r/qa') === folderId('h', '/r/qa/'), folderId('h', '/r/qa') !== folderId('h', '/s/qa'), folderId('h', '/r/qa') !== folderId('h2', '/r/qa'), /^[0-9a-f]{12}$/.test(folderId('h', '/r/qa')), folderId(null, '/r')],
         [true, true, true, true, null], 'the folder id is one per host and path (a trailing slash the same), says nothing of the path, and none without both');
+      eq([folderId('h', '/r/App') !== folderId('h', '/r/app'), folderId('h', 'C:\\R\\App') === folderId('h', 'c:/r/app/')], [true, true], 'and case tells two POSIX folders apart, while a drive path folds it (L3)');
     }
 
     const bound = (host, window, extra = {}) => ({ host, window, state: 'idle', ...extra });
@@ -6563,6 +6608,60 @@ try {
     eq(dlg.seatOutcome(seatFloor({ hosted: { live: true } }, {}), ask, 5), 'seated', 'it is there once its host is running it');
     eq(dlg.seatOutcome(seatFloor(null, { last_turn: { id: 9, role: 'error', text: 'no new desk on lab2: refused' } }), ask, 5), { refused: 'no new desk on lab2: refused' }, 'a refusal is read off the desk it was made beside, where the host says it');
     eq(dlg.seatOutcome(seatFloor(null, { last_turn: { id: 5, role: 'error', text: 'an old one' } }), ask, 5), null, 'and an error that was there before is not this one');
+  }
+
+  // 0.17.7: Needs you and Meetings, windows of their own (costmo,
+  // 2026-12-04; site-designer's spec v1.1). What the page decides, lifted.
+  console.log('\nNeeds you and Meetings in windows of their own (0.17.7)');
+  {
+    const lw = await (async () => {
+      const src = readFileSync('src/ui/floor.js', 'utf8');
+      const a = src.indexOf('  /* ---------- detached lists: what the page decides ---------- */');
+      const b = src.indexOf('  /* ---------- detached lists: the drawing ---------- */');
+      if (a < 0 || b < 0 || b < a) throw new Error('the detached-lists section was not found in src/ui/floor.js between its two section comments');
+      const tmp = `./data/listwin-${process.pid}.mjs`;
+      writeFileSync(tmp, `${src.slice(a, b)}\nexport { listWinOf, needKind, needsTone, meetingsTone, readNeedsGrouping, needSections, needBlocks, listColumns, intoShortest, peopleTitle, needWaitingWords, needTypeWords, meetingAsks, listAge, plainWords };\n`);
+      try { return await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
+    })();
+    eq([lw.listWinOf('?needs=1'), lw.listWinOf('?meetings=1'), lw.listWinOf('?meeting=4'), lw.listWinOf('?floor=lab')], ['needs', 'meetings', null, null], 'a list window is ?needs=1 or ?meetings=1, never a room\'s ?meeting=');
+    const q = (o) => ({ key: `k${Math.random()}`, channel: 'lab', agent: 'a', since: null, ...o });
+    eq(lw.needsTone([]), { tone: 'grey', count: 0, asks: 0, nudges: 0 }, 'Needs you is grey when nothing waits');
+    eq(lw.needsTone([q({ type: 'nudge', due: true }), q({ type: 'error', code: 'api_error' })]).tone, 'blue', 'blue for nudges, and for paused and stopped agents (spec v1, (b))');
+    eq(lw.needsTone([q({ type: 'nudge', due: true }), q({ type: 'permission' })]), { tone: 'amber', count: 2, asks: 1, nudges: 1 }, 'amber over blue when a permission waits');
+    eq(lw.needsTone([q({ type: 'question' })]).tone, 'amber', 'and for a question');
+    eq(lw.needsTone([q({ type: 'nudge', due: false })]), { tone: 'grey', count: 0, asks: 0, nudges: 0 }, 'a nudge just rung is not counted, as the phone\'s tab does not count it');
+    eq([lw.meetingsTone([]), lw.meetingsTone([{ id: 1 }, { id: 2 }])], [{ tone: 'grey', count: 0 }, { tone: 'blue', count: 2 }], 'Meetings is grey with none running, blue with the count');
+    eq([lw.readNeedsGrouping(null), lw.readNeedsGrouping('types'), lw.readNeedsGrouping('groups')], ['teams', 'types', 'teams'], 'grouping is Teams until chosen, and a value this build does not know is Teams');
+    eq([lw.needKind({ type: 'error', code: 'api_error' }), lw.needKind({ type: 'error', code: 'agent_missing' }), lw.needKind({ type: 'odd' })], ['paused', 'error', 'error'], 'Claude Code\'s own error is Paused; any other, or a type never heard of, is Stopped');
+    const rows = [
+      q({ key: 'q1', type: 'question', channel: 'docs', since: '2026-12-04T10:00:00Z' }),
+      q({ key: 'n1', type: 'nudge', channel: 'web', meeting: 7, agent: 'fran', since: '2026-12-04T10:01:00Z' }),
+      q({ key: 'p1', type: 'permission', channel: 'web', meeting: 7, agent: 'ben', since: '2026-12-04T10:02:00Z' }),
+      q({ key: 'n2', type: 'nudge', channel: 'web', meeting: 7, agent: 'dee', since: '2026-12-04T10:03:00Z' }),
+      q({ key: 'n3', type: 'nudge', channel: 'docs', agent: 'otto', since: null }),
+    ];
+    const teams = lw.needSections(rows, 'teams');
+    eq(teams.map((s) => [s.heading.by, s.heading.by === 'meeting' ? s.heading.id : s.heading.channel, s.rows.map((r) => r.row === 'item' ? r.key : `[${r.items.map((i) => i.key)}]`)]),
+      [['team', 'docs', ['q1', 'n3']], ['team', 'web', []], ['meeting', 7, ['[n1,n2]', 'p1']]],
+      'Teams: the team with the oldest item first, its desks then each meeting; two nudges in a block are one row, oldest first');
+    eq(teams.find((s) => s.heading.by === 'team' && s.heading.channel === 'web').heading.count, 3, 'a team counts its meetings\' items too');
+    eq(lw.needBlocks(teams).map((b) => b.length), [1, 2], 'a team with its meetings is one block in a column');
+    eq(lw.needSections(rows, 'types').map((s) => [s.heading.kind, s.items.length]), [['question', 1], ['permission', 1], ['nudge', 3]], 'Types: a section per kind, in the phone\'s order');
+    eq(lw.needSections(rows, 'none')[0].rows.map((r) => r.key), ['q1', 'n1', 'p1', 'n2', 'n3'], 'None: every row as the board ordered it, oldest first');
+    eq(lw.needSections([], 'teams'), [], 'nothing waits: no sections');
+    eq([lw.listColumns(360 - 32, 5).cols, lw.listColumns(724 - 32, 5).cols, lw.listColumns(1100 - 32, 5).cols, lw.listColumns(1428 - 32, 9).cols, lw.listColumns(1900 - 32, 9).cols],
+      [1, 2, 3, 4, 5], 'columns by width: one below 724, two from 724, three from 1076, four from 1428, five at 1900 (spec v1.1)');
+    eq([lw.listColumns(1900 - 32, 2).cols, lw.listColumns(1900 - 32, 2).max], [2, 972], 'never more columns than sections, and none wider than 480: a wide window with little in it is not stretched');
+    eq(lw.intoShortest([['a'], ['b'], ['c']], 2, () => 1), [[['a'], ['c']], [['b']]], 'each block into the shortest column so far, in order');
+    eq([lw.peopleTitle(['Fran']), lw.peopleTitle(['Fran', 'Ben']), lw.peopleTitle(['Fran', 'Ben', 'Dee'])], ['Fran', 'Fran and Ben', 'Fran, Ben and Dee'], 'a meeting\'s people as its title');
+    eq([lw.needWaitingWords(2, 1), lw.needWaitingWords(1, 0), lw.needWaitingWords(0, 1), lw.needWaitingWords(0, 2), lw.needWaitingWords(0, 0)], ['2 messages and a task', '1 message', 'A task', '2 tasks', 'Needs a nudge'], 'what waits on a nudge row, in the phone\'s words');
+    eq([lw.needTypeWords({ type: 'permission', tool: 'Bash', more: 2 }), lw.needTypeWords({ type: 'error', code: 'signed_out' }), lw.needTypeWords({ type: 'nudge', due: false })], ['Permission: Bash · 2 more', 'Signed out', 'Nudged'], 'a row\'s type words');
+    const now = Date.parse('2026-12-04T12:00:00Z');
+    eq(['2026-12-04T11:59:40Z', '2026-12-04T11:17:00Z', '2026-12-04T07:00:00Z', '2026-12-02T10:00:00Z', null].map((t) => lw.listAge(t, now)), ['now', '43 min', '5 h', '2 d', ''], 'ages in the phone\'s words');
+    eq(lw.plainWords('**Gateway:** see [the doc](http://x) `now`\n# Head'), 'Gateway: see the doc now Head', 'a row\'s detail has its markdown stripped');
+    const desks = { a: { permission: { tool: 'AskUserQuestion' } }, b: { permission: { tool: 'Bash' } }, c: { session: { awaiting_kind: 'error', awaiting_code: 'api_error' } }, d: { session: { awaiting_kind: 'error', awaiting_code: 'x' }, mine: false } };
+    eq(lw.meetingAsks({ agents: ['a', 'b', 'c', 'd'], asking: ['a', 'b'] }, (x) => desks[x]), [{ kind: 'paused', count: 1 }, { kind: 'permission', count: 1 }, { kind: 'question', count: 1 }],
+      'a meeting\'s chips: worst first, only what this viewer answers (another operator\'s error is not one)');
   }
 } catch (err) {
   failures++;
