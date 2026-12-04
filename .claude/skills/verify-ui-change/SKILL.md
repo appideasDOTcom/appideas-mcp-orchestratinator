@@ -1863,6 +1863,37 @@ hand-back as a `window.open` it stubs, and ⓘ. Four things it taught:
 The board's half (`guests`, two-way nudges, `readRefusal`) is in
 test:service and test:floor, with `mutants-header.suite.json`.
 
+### check-waiting.mjs — a desk waiting on a job it started (0.17.6)
+
+`PORT=8964 CDP=9298 run-check-waiting.sh <dir>`, seed-meeting's floor, the
+check posting `waiting` events as its host (h1, key k). 15 rows: the
+hourglass drawn and turning, no typed line, the glass lit as a working
+desk's, the plate still "· ready", the label's words, asking outranking it,
+a foreground command, the sign's "running — <label>" over a derived "idle",
+reduced motion still; shots light and dark. Two traps it hit:
+- **`.screen`'s fill has a 0.3 s transition**: read a colour 500 ms after
+  the class changes, or the reading is half way.
+- **A sign that turned keeps its old card on the strip** until the next
+  redraw: read the last `.sign .card`, never every `.signText`.
+
+### check-freeze.mjs — a short outage freezes the page (0.17.6)
+
+`PORT=8965 CDP=9299 run-check-freeze.sh <dir>` stops and starts a real
+server under the page (the check writes `stop`/`start` to a control file;
+the runner acts). 14 rows: nothing for 3 s, then `#freeze` over the floor
+with every desk kept, clicks and keys taken, the "isn't answering" line
+held back; the board back but `starting` (its host not registered), still
+frozen; the host registers (the check does it, with seed-meeting's desks),
+the layer lifts. **app.js's own `/api/state` poll answers while the floor's
+says `starting`**: noteReach consults `floorHolding()`, or the board view's
+poll lifted the freeze the floor was holding.
+
+### Raw DevTools from a check
+
+`drive.mjs` exposes `cmd(method, params)` on a page (0.17.6), for what has
+no helper: `p.cmd('Emulation.setEmulatedMedia', { features: [{ name:
+'prefers-reduced-motion', value: 'reduce' }] })`.
+
 ## Driving the page
 
 **Use `drive.mjs`, in this directory.** Headless Chrome over CDP, no

@@ -1294,6 +1294,20 @@ a real Claude Code), `verify-ui-change/run-check-waiting.sh` and
 `run-check-freeze.sh`; `drive.mjs` now exposes `cmd` (raw DevTools, for
 reduced motion).
 
+**Words the board sends an agent name the board's tool in full**
+(`mcp__orchestratinator__send_message`): Claude Code has a `SendMessage`
+of its own, to a local Claude session, and on a real 2.1.332 one of two
+sessions took "send_message" for it and its hello never reached the board.
+
+**A meeting a desktop room window holds drops when that window is
+throttled** (costmo, the same evening, watching from his phone and iPad,
+the Mac untouched: room 55 left and came back three times). Measured on
+his app's board, read-only: the room's touches came 192, 61, 251 s apart,
+and a "left" goes out after about 240 s of silence (`roomHolds`). The
+window was behind others; Chromium throttled its timers. The desktop app's
+0.17.6 turns throttling off for room windows; the reading on his own app
+waits for him to run 0.17.6. The recipe is in **diagnose-handoff**.
+
 **Two agents editing one file at once lose edits.** A helper and the
 coordinator both rewrote test/host.mjs whole (python, `sed -i`) within
 seconds, and one edit vanished. While a helper runs, edit shared files

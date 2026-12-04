@@ -329,6 +329,48 @@ desk any more. For a desk, use these:
    .claude/skills/measure-a-real-window/answer-probe.sh [port]   # default 8993
    ```
 
+11. **`sessions-probe.sh`: waiting, and several sessions of one agent, on a
+   real desk** (0.17.6; about 2 minutes of haiku turns, a scratch board on
+   8987, this tree's host, torn down after). Phases, each a `RESULT` line:
+   1a a `run_in_background` Bash: `desk.waiting {kind: background, label}`
+   on `/api/floor` after the turn ended, null once the job ends; 1b a
+   foreground command: `{kind: command}` from about 10 s in, null at its
+   result; 2 a second session in the same folder (`/api/floor/desk/twin`):
+   each gets the `<other-sessions>` notice, each says hello on the board
+   (the activity feed's `actor` per message, and which messaging tool each
+   used); 2b one leaves and the other is told it is alone. The 2026-12-03
+   reading on 2.1.332: all green on the second run.
+
+   ```bash
+   .claude/skills/measure-a-real-window/sessions-probe.sh [port]   # default 8987
+   ```
+
+   Four things learned building it, each a trap for the next probe:
+   - **Claude Code has a `SendMessage` tool of its own** (a message to a
+     local Claude session, off the board). Told only "send_message", one of
+     two sessions used it and its hello never reached the board. Any words
+     the board sends an agent name the board's tool in full:
+     `mcp__orchestratinator__send_message`.
+   - **What a background job writes** (one record-order run, item 3's
+     one-liner with a `run_in_background` prompt and
+     `--permission-mode bypassPermissions` in a scratch folder):
+     `system/background_tasks_changed {tasks:[{task_id, task_type:
+     "local_bash", description}]}` at its start and `tasks: []` at its end;
+     `task_started`/`task_notification` bracket it; the turn's `result` comes
+     before the job ends, and the end starts a turn of its own. A foreground
+     Bash gives `task_started`/`task_notification` too, never
+     `background_tasks_changed`.
+   - **A Stop hook does not fire mid-turn** when a message is folded into a
+     running turn: UserPromptSubmit fires at the fold, Stop once at the
+     turn's end (measured with `--settings` hooks writing to a file).
+   - **2.1.332 refuses a bare foreground `sleep`** in some prompts
+     (desktop-dev on sim1): seed a long foreground command with a real one
+     (a benchmark, a test run), and read `waiting.label` for what ran.
+
+`autopilot-probe.mjs` now samples `working`, the host's state and the last
+turn for 4 s after the first auto-nudge lands: the 0.17.2 mid-turn
+`working: false` did not reproduce on 2026-12-03 (12 of 12 working).
+
 Rules that carry over unchanged: never the operator's board or config
 (no `/model` or `/effort` typed anywhere a probe runs: they save the
 machine's default), a scratch folder and a scratch board of your own, and
