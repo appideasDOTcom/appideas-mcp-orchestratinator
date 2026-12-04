@@ -112,6 +112,15 @@ function fire(event, { home = FIX, env = {}, cwd } = {}) {
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 250));
+// A report from a process the hook's wrapper detached arrives when that
+// process gets there, which under load is later than any fixed settle: the
+// wrapper's row read 0 of 1 at a 250 ms settle in every 0.17.x QA round
+// (0.17.6: red 3 of 3 alone at load 58–78). So it waits for the arrival,
+// bounded, and a report that never comes is still red after `ms`.
+const arrival = async (list, n, ms = 5000) => {
+  const until = Date.now() + ms;
+  while (list.length < n && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+};
 const memoPath = `${FIX}/.orchestratinator/sessions.json`;
 const readMemo = () => (existsSync(memoPath) ? JSON.parse(readFileSync(memoPath, 'utf8')) : null);
 
@@ -820,9 +829,9 @@ async function main() {
     eq(wrapped.code, 0, 'the wrapper exits 0');
     eq(wrapped.stdout + wrapped.stderr, '', 'and prints nothing — every stream of the real work goes to /dev/null');
     assert(wrapped.ms < 1500, `without waiting for the report to land (returned in ${wrapped.ms}ms)`);
-    await settle();
+    await arrival(received, 1);
     eq(received.length, 1, 'while the detached report still arrives');
-    eq(received[0].body?.message, 'hello floor', 'intact');
+    eq(received[0]?.body?.message, 'hello floor', 'intact');
 
     received.length = 0;
     const wrappedEmpty = await runWrapper('');
@@ -855,14 +864,14 @@ async function main() {
     received.length = 0;
     const viaFallback = await runWrapper(event('through the app\'s node'), { PATH: NO_NODE_PATH });
     eq([viaFallback.code, viaFallback.stdout + viaFallback.stderr], [0, ''], 'with no node on PATH and the app\'s link in place, it exits 0 in silence');
-    await settle();
+    await arrival(received, 1);
     eq(received.map((r) => r.body?.message), ['through the app\'s node'], 'and the report arrives, run by the linked node');
     // A fallback that is not node, to see which one ran.
     rmSync(join(binDir, 'node'));
     writeFileSync(join(binDir, 'node'), `#!/bin/sh\ntouch "${FIX}/fallback-ran"\n`, { mode: 0o755 });
     received.length = 0;
     await runWrapper(event('node on PATH first'));
-    await settle();
+    await arrival(received, 1);
     eq([received.map((r) => r.body?.message), existsSync(join(FIX, 'fallback-ran'))], [['node on PATH first'], false], 'a node on PATH outranks the link: the line is what it was wherever node is installed');
     rmSync(join(FIX, '.orchestratinator'), { recursive: true, force: true });
     }
