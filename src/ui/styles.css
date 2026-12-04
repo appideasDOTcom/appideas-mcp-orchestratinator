@@ -44,6 +44,10 @@
   --idle-bg:   #e6f3ea;
   --off:       #8a929c;
   --off-bg:    #eceef1;
+  /* The header's board | floor, its chosen part (site-designer, 2026-12-04):
+     plain --accent under white is 4.47:1; this is 5.14:1. */
+  --seg-on:     color-mix(in srgb, var(--accent) 92%, black);
+  --seg-on-ink: #fff;
 
   /* 0.17.7: Needs you and Meetings (site-designer's spec v1, §4; the
      phone's validated values, contrast measured there). */
@@ -90,6 +94,8 @@
     --block-bg:  #3a2321;
     --idle:      #6cc48a;
     --idle-ink:  #6cc48a;
+    --seg-on:     var(--accent);   /* var(--surface) on it: 6.95:1 */
+    --seg-on-ink: var(--surface);
     --idle-bg:   #1d2f24;
     --off:       #7b848f;
     --off-bg:    #23282e;
@@ -310,6 +316,23 @@ main {
   cursor: pointer;
 }
 .chip.on { background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); }
+/* The header's board | floor: one control of joined parts, the phone's
+   Settings ▸ Appearance at header size (costmo, 2026-12-04; site-designer's
+   spec the same hour). One outline, a hairline between, the chosen part
+   filled with --seg-on. The radius is on the end parts, not overflow:hidden
+   on the group, so the focus ring is not clipped. Equal columns (the wider
+   word's), so nothing shifts when the bold part changes. Scoped to
+   #view-switch: the log's chips are unchanged. */
+#view-switch.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; flex: none; white-space: nowrap; }
+#view-switch.seg .chip { display: flex; flex-direction: column; align-items: center; height: 24px; line-height: 22px; padding: 0 10px; font-size: 12px; font-weight: 400; border: 1px solid var(--border); border-radius: 0; background: transparent; color: var(--muted); }
+/* Each part keeps room for its word in bold, so choosing it widens nothing. */
+#view-switch.seg .chip::after { content: attr(data-view); font-weight: 600; height: 0; overflow: hidden; visibility: hidden; }
+#view-switch.seg .chip + .chip { margin-left: -1px; }
+#view-switch.seg .chip:first-child { border-radius: 6px 0 0 6px; }
+#view-switch.seg .chip:last-child { border-radius: 0 6px 6px 0; }
+#view-switch.seg .chip:not(.on):hover { color: var(--text); }
+#view-switch.seg .chip.on { background: var(--seg-on); border-color: var(--seg-on); color: var(--seg-on-ink); font-weight: 600; cursor: default; }
+#view-switch.seg .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; position: relative; z-index: 1; }
 
 .panel-log { display: flex; flex-direction: column; min-height: 340px; }
 .log-scroll { overflow: auto; max-height: min(58vh, 720px); }

@@ -2355,6 +2355,61 @@ try {
   host = startHost('host-test-1');
   assert(await until(async () => (deskOf(await floor(), 'free')?.hosted?.live ? true : null), 15000), 'a host speaking the board\'s protocol is back');
   eq((await floor()).hosts.find((h) => h.host_id === 'host-test-1')?.refused, null, 'and the refusal is gone from its row');
+
+  // 0.17.7, QA's item on #79: every registration reset each desk to idle, and
+  // only a turn's start said working again, so a turn whose newest row was not
+  // a tool read idle from the host's next heartbeat, or a board restart, to
+  // its end (measured on a real 2.1.332: 69 of 75 reads idle in a 38 s turn
+  // with no tool, at a 10 s heartbeat). The host says each desk's turn again
+  // at every registration (`turn_state`), in its events' order.
+  console.log('\n  a turn\'s state across registrations and a board restart (0.17.7)');
+  host.kill('SIGTERM');
+  await new Promise((r) => host.once('exit', r));
+  host = startHost('host-test-1', { ORCH_HOST_HEARTBEAT_MS: '700' });
+  assert(await until(async () => (deskOf(await floor(), 'free')?.hosted?.live ? true : null), 15000), 'the fixture: the host is back, registering every 0.7 s');
+  const workingFor = async (ms) => { const out = []; const end = Date.now() + ms; while (Date.now() < end) { out.push(!!deskOf(await floor(), 'free')?.working); await sleep(120); } return out; };
+  await until(async () => (deskOf(await floor(), 'free')?.working === false ? true : null), 15000);
+  const idleReads = await workingFor(2500);
+  eq(idleReads.filter(Boolean).length, 0, `an idle desk stays idle across its host's registrations (${idleReads.length} reads; inverse b)`);
+  let tMark = await lastId();
+  await chat('free', 'QUIET 7000');
+  assert(await until(async () => (deskOf(await floor(), 'free')?.working ? true : null), 5000), 'the fixture: a turn with no tool starts, and the desk reads working');
+  const quietReads = await workingFor(2500);
+  eq(quietReads.filter((w) => !w).length, 0, `and reads working through its host's registrations, its newest row not a tool (${quietReads.length} reads)`);
+  const wasServer = server;
+  await new Promise((done) => { wasServer.once('exit', done); wasServer.kill('SIGTERM'); });
+  server = startServer();
+  assert(await waitHealthy(), 'the fixture: the board restarts mid-turn, on the same database');
+  const backReads = await workingFor(1500);
+  eq(backReads.filter((w) => !w).length, 0, `and after the restart it still reads working, to the turn's end (${backReads.length} reads)`);
+  assert(!!(await until(async () => (await turnRows()).find((r) => r.id > tMark && r.text === 'QUIET-DONE') ?? null, 15000)), 'the fixture: the turn finishes');
+  assert(await until(async () => (deskOf(await floor(), 'free')?.working === false ? true : null), 5000), 'and the desk reads idle at its end');
+  const doneReads = await workingFor(2000);
+  eq(doneReads.filter(Boolean).length, 0, 'and stays idle across the registrations after: a working said before the end never comes back');
+  // Inverse a: turns that end at any point of the heartbeat, one of them
+  // between the host saying it again and the board's next read.
+  for (const ms of [250, 430, 610, 790]) {
+    tMark = await lastId();
+    await chat('free', `QUIET ${ms}`);
+    await until(async () => (await turnRows()).find((r) => r.id > tMark && r.text === 'QUIET-DONE') ?? null, 10000);
+  }
+  await sleep(400);
+  const shortReads = await workingFor(2000);
+  eq(shortReads.filter(Boolean).length, 0, 'four short turns ending at any point of the host\'s heartbeat leave the desk idle (inverse a)');
+  // A Claude Code that ends mid-turn: its working must not stand, now that a
+  // registration no longer resets it. The host says idle at the exit, and
+  // says the turn again at its next registration.
+  tMark = await lastId();
+  await chat('free', 'QUIET 9000');
+  assert(await until(async () => (deskOf(await floor(), 'free')?.working ? true : null), 5000), 'the fixture: another turn with no tool, working');
+  const procPid = Number(String(deskOf(await floor(), 'free')?.hosted?.window_id ?? '').replace(/^proc:/, ''));
+  assert(procPid > 0, 'the fixture: the desk names its Claude Code\'s pid', String(procPid));
+  try { process.kill(procPid, 'SIGKILL'); } catch { /* gone */ }
+  assert(await until(async () => (deskOf(await floor(), 'free')?.working === false ? true : null), 3000), 'a desk whose Claude Code ends mid-turn reads idle within seconds, not working for good');
+  host.kill('SIGTERM');
+  await new Promise((r) => host.once('exit', r));
+  host = startHost('host-test-1');
+  assert(await until(async () => (deskOf(await floor(), 'free')?.hosted?.live ? true : null), 15000), 'the fixture: the host with its usual heartbeat is back');
   host.kill('SIGTERM');
   await new Promise((r) => host.once('exit', r));
   host = startHost('host-test-1', { ORCH_FOLDER_DIALOG: 'parent' });

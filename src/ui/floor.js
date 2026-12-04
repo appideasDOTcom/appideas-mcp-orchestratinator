@@ -8900,15 +8900,6 @@
     return open;
   };
 
-  /** Resume, from the Recent list: a new window for the room, which reopens each desk on its conversation. */
-  window.floorResumeMeeting = (id) => {
-    const open = window.floorOpenMeetings().get(String(id));
-    if (open) { const [channel, agent] = open.split('|'); focusPopout(channel, agent); return true; }
-    let w = null;
-    try { w = window.open(`${location.pathname}${meetingQuery({ id, resume: true })}`, meetingName(id), popoutFeatures(meetingPlace(window.screen))); } catch { w = null; }
-    return !!w;
-  };
-
   /* ---------- detached lists: what the page decides ---------- */
   // 0.17.7 (costmo, 2026-12-04): the phone's Needs you and Meetings, as
   // windows of their own on the desktop. "Needs you" is the left-hand
@@ -9155,7 +9146,10 @@
     // browser has no menu and names none (site-designer, 7434).
     const key = (k) => (ui.keys?.[k] ? ` (${ui.keys[k]})` : '');
     const n = needsTone(floor.needs);
-    paintObtn($('needs-btn'), n.tone, n.count, `What’s waiting on you, in its own window${key('needs')}`);
+    // The count is the whole board's, every building's (QA, 7494): said so
+    // when there is more than one (site-designer's words, 7495).
+    const everywhere = (floor.buildings?.length ?? 0) > 1;
+    paintObtn($('needs-btn'), n.tone, n.count, `${everywhere ? 'What’s waiting on you in every building, in its own window' : 'What’s waiting on you, in its own window'}${key('needs')}`);
     const m = meetingsTone(floor.meetings);
     paintObtn($('meetings'), m.tone, m.count, `Meetings running now, and earlier ones to resume${key('meetings')}`);
   }
@@ -9196,23 +9190,49 @@
    * a window this page opened is raised through its handle; one another tab
    * opened holds a Web Lock by the list's name and is asked to come here
    * (`list-raise`, which it does itself); with neither, a new window centred
-   * on the press. The lock is read inside the click, which a browser still
-   * counts as the click for window.open.
+   * on the press.
+   *
+   * In a browser window.open comes first, before anything is awaited
+   * (costmo's ruling on QA's #80 review): Safari counts a click as spent
+   * once its handler has awaited, and the lock is read with an await, so a
+   * window opened after it read as "the browser blocked the window". So the
+   * window opens blank under the list's name at once, the lock is read, and
+   * then it is sent to the list or, when another tab's list already holds
+   * the lock, closed and that one asked over. Blank, because a list page
+   * takes the lock as it loads, and the read must not find its own. In the
+   * desktop app the order is as it was: it has no popup blocker, and it
+   * maps every window.open by its address, which a blank one has none of.
    */
-  async function openListWin(kind, at) {
+  function openListWin(kind, at) {
     ui.listWins ??= new Map();
     const size = LIST_WIN_SIZE[kind];
     const had = ui.listWins.get(kind);
     if (had && !had.closed) { try { raiseWinAt(had, at, size); return true; } catch { /* closed under the click */ } }
-    if (LOCKS) {
-      let held = false;
-      try { held = ((await navigator.locks.query()).held ?? []).some((l) => l.name === listLockName(kind)); } catch { /* ask nobody */ }
-      if (held) { say({ t: 'list-raise', kind, at, area: screenArea() }); return true; }
+    const url = `${location.pathname}?${kind}=1`;
+    const features = popoutFeatures(meetingRaisePlace(at, size, screenArea()));
+    // The blank one unnamed: under the list's name it would be a list
+    // window this tab opened before a reload, sent to blank and reloaded.
+    // The list page names itself as it loads (listWinOf's branch below).
+    const open = (href, name = listWinName(kind)) => { try { return window.open(href, name, features); } catch { return null; } };
+    const heldElsewhere = async () => {
+      try { return ((await navigator.locks.query()).held ?? []).some((l) => l.name === listLockName(kind)); } catch { return false; /* ask nobody */ }
+    };
+    if (IN_APP_UA) {
+      return (async () => {
+        if (LOCKS && (await heldElsewhere())) { say({ t: 'list-raise', kind, at, area: screenArea() }); return true; }
+        const w = open(url);
+        if (w) ui.listWins.set(kind, w);
+        return true;
+      })();
     }
-    let w = null;
-    try { w = window.open(`${location.pathname}?${kind}=1`, listWinName(kind), popoutFeatures(meetingRaisePlace(at, size, screenArea()))); } catch { w = null; }
-    if (w) ui.listWins.set(kind, w);
-    return !!w || IN_APP_UA;
+    const w = LOCKS ? open('about:blank', '_blank') : open(url);
+    if (!w) return false;
+    if (!LOCKS) { ui.listWins.set(kind, w); return true; }
+    heldElsewhere().then((held) => {
+      if (held) { try { w.close(); } catch { /* gone */ } say({ t: 'list-raise', kind, at, area: screenArea() }); return; }
+      try { w.location.href = url; ui.listWins.set(kind, w); } catch { /* closed meanwhile */ }
+    });
+    return true;
   }
   /* In the desktop app a window.open of a list, a desk or a room that is
      already open somewhere is answered null, and the app brings the open
@@ -11703,6 +11723,7 @@
     document.body.classList.toggle('view-floor', ui.on);
     for (const b of document.querySelectorAll('#view-switch .chip')) {
       b.classList.toggle('on', b.dataset.view === view);
+      b.setAttribute('aria-pressed', String(b.dataset.view === view));
     }
     try { localStorage.setItem('orch.view', view); } catch { /* not worth failing over */ }
     if (ui.on) { stopAttentionPoll(); start(); } else { stop(); startAttentionPoll(); }
@@ -11750,6 +11771,10 @@
     // Needs you or Meetings in a window of its own (0.17.7): the board's
     // lists, and none of a floor tab's choices or address.
     ui.popout = null;
+    // Its name, as a popout names itself: a browser opens it blank and
+    // unnamed (openListWin), and the name is what the app and a later
+    // window.open from this tab find it by.
+    try { window.name = listWinName(listKind); } catch { /* not ours to name */ }
     startListWin(listKind);
   } else if (new URLSearchParams(location.search).get('settings') === '1') {
     // The settings page (app.js's SETTINGS_PAGE): no floor, no popout, and

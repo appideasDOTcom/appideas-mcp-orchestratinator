@@ -3026,10 +3026,17 @@ export function createLive() {
    *  memory: after a restart the host's `replay` mark is what keeps an old
    *  error from standing. */
   const workedAt = new Map();      // deskKey -> ms
-  /** workedAt only rises, so a time later than the board's own now counts as
+  /** workedAt only rises, so a time later than the host's own now counts as
    *  now (QA's owed item on #79): one future-dated record (a host clock set
    *  wrong for a moment) otherwise held every later error as "older than the
-   *  desk's last work" until the board restarted. */
+   *  desk's last work" until the board restarted. The host's now, not the
+   *  board's (QA's F1 on #80): workedAt and an error's `at` are both on the
+   *  host's clock, so a host running two minutes ahead had its work clamped
+   *  two minutes back, and an old error re-sent after new work stood again.
+   *  The host says its clock at each registration (`hostSkew`); one from
+   *  before says nothing and is bounded by the board's now, as before. */
+  const hostSkew = new Map();      // hostId -> ms the host's clock is ahead of the board's
+  const hostNow = (hostId) => Date.now() + (hostSkew.get(hostId) ?? 0);
   const noteWorked = (key, at, now = Date.now()) => {
     const t = Math.min(at, now);
     if (t > (workedAt.get(key) ?? -Infinity)) workedAt.set(key, t);
@@ -3043,6 +3050,8 @@ export function createLive() {
     waiting,
     workedAt,
     noteWorked,
+    hostSkew,
+    hostNow,
     apiErrorAt,
     hostSaid,
     reconnect,
@@ -3576,7 +3585,7 @@ function applyHostEvent(store, live, hostId, ev) {
       // the next turn started).
       const turnAt = Date.parse(str(ev.at) ?? '');
       if (!via && ev.replay !== true && Number.isFinite(turnAt) && role !== 'error' && role !== 'context') {
-        live.noteWorked(key, turnAt);
+        live.noteWorked(key, turnAt, live.hostNow(hostId));
         const standing = live.apiErrorAt.get(key);
         if (role === 'assistant' && standing != null && turnAt > standing) {
           live.apiErrorAt.delete(key);
@@ -3884,8 +3893,24 @@ function applyHostEvent(store, live, hostId, ev) {
         // When it last worked, on the host's clock (QA, 0.17.6 M2). A host
         // from before 0.17.6 sends no `at`: its replies keep the time.
         const at = Date.parse(str(ev.at) ?? '');
-        if (Number.isFinite(at)) live.noteWorked(key, at);
+        if (Number.isFinite(at)) live.noteWorked(key, at, live.hostNow(hostId));
       }
+      state(s);
+      break;
+    }
+
+    // Whether the desk's turn is running, said again at every registration
+    // (0.17.7, QA's item on #79). Only the state: nothing a turn's start
+    // does (an error ended, when it last worked) happens again, so a
+    // standing error stays. A prompt outranks it: while one stands,
+    // `awaiting` is the ask's and is left alone. One left over after its ask
+    // ended (an answer ends the ask and sets nothing; the registration's
+    // reset used to clear it) is not a prompt, and is put right here.
+    case 'turn_state': {
+      const s = str(ev.state);
+      if (s !== 'working' && s !== 'idle') break;
+      if (desk.state === s || live.pending.get(key)) break;
+      live.hostSaid.set(key, s);
       state(s);
       break;
     }
@@ -4969,6 +4994,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       { signins: req.body?.signin === true, signedOut: req.body?.signed_out === true });
     store.setHostOperator?.(hostId, hostGuest?.op ?? null, hostGuest?.name ?? null);
     store.setHostFiles?.(hostId, req.body?.files === true);
+    // Its clock (0.17.7, QA's F1): how far ahead of the board's it runs, so a
+    // desk's last work and an error read off its transcript, both on its
+    // clock, are bounded by its own now (noteWorked). Read on arrival, a
+    // registration is sent the moment it is made, unlike an event that may
+    // wait in a queue.
+    const clock = Date.parse(str(req.body?.clock) ?? '');
+    if (Number.isFinite(clock)) live.hostSkew.set(hostId, clock - Date.now()); else live.hostSkew.delete(hostId);
     // Its build, its clone and the board container it found beside it: which
     // host can update this board, and whether it would be refused (issue #40).
     live.updates?.noteHost(hostId, req.body);
@@ -5012,6 +5044,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         // 'seat': an extra desk in a folder that is another desk's — one
         // agent with several sessions (host/seats.js).
         scope: ['local', 'project', 'seat'].includes(str(d?.scope)) ? str(d.scope) : null,
+        // A host that says each desk's turn again (`turn_state`) keeps the
+        // desk's state; one from before resets it to idle, as always (0.17.7).
+        keepState: req.body?.turns === true,
       });
       store.ensurePersona(channel, agent);
       // What its Claude Code is waiting on, said again at every registration

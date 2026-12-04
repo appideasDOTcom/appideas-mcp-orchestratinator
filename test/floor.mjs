@@ -726,6 +726,102 @@ try {
   await hWork();
   }
 
+  // 0.17.7, QA's item on #79: every registration reset each of the host's
+  // desks to idle (upsertHostedDesk), and only a turn's init said working
+  // again, so a turn whose newest row was not a tool read idle from the first
+  // heartbeat, or a board restart, to its end. A host that says each desk's
+  // turn again (`turn_state`, registered with `turns: true`) keeps what the
+  // board has; one from before is reset as it always was.
+  console.log('\na turn\'s state across registrations (0.17.7)');
+  {
+    const TD = { channel: CH, agent: 'turner', cwd: '/repo/turner' };
+    const reg = (extra = {}, desks = [TD]) => fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: JSON.stringify({ host_id: 'h-turns', name: 'turnbox', tmux: null, protocol: PROTOCOL, desks, ...extra }) });
+    const ev = (...events) => fetch(`${HOST}/api/host/events`, { method: 'POST', headers: HK, body: JSON.stringify({ host_id: 'h-turns', events: events.map((e) => ({ channel: CH, agent: 'turner', ...e })) }) }).then((r) => r.json());
+    const seen = async () => { const d = (await floor()).channels.find((c) => c.channel === CH)?.desks.find((x) => x.agent === 'turner'); return [d?.hosted?.state ?? null, !!d?.working]; };
+    eq((await reg()).status, 200, 'the fixture: a host registers a desk');
+    await ev({ type: 'state', state: 'working' });
+    eq(await seen(), ['working', true], 'the fixture: its turn starts, and the desk reads working');
+    await reg();
+    eq(await seen(), ['idle', false], 'a host from before (no `turns`) is reset to idle by its next registration, as always (inverse c)');
+    await ev({ type: 'state', state: 'working' });
+    await reg({ turns: true });
+    eq(await seen(), ['working', true], 'a host that says each turn again keeps the desk working across a registration');
+    await reg({ turns: true }); await reg({ turns: true });
+    eq(await seen(), ['working', true], 'and across several');
+    eq((await ev({ type: 'turn_state', state: 'working' })).applied, 1, 'its turn said again is taken');
+    eq(await seen(), ['working', true], 'and changes nothing when it agrees');
+    // Inverse a: the host said the turn again just before it ended; both are
+    // in its events, in order, so the end is the last word whatever the
+    // registration does after.
+    await ev({ type: 'turn_state', state: 'working' }, { type: 'state', state: 'idle' });
+    await reg({ turns: true });
+    eq(await seen(), ['idle', false], 'a turn that ends after it was said again ends idle, and a registration after does not bring it back (inverse a)');
+    await reg({ turns: true }); await ev({ type: 'turn_state', state: 'idle' }); await reg({ turns: true });
+    eq(await seen(), ['idle', false], 'an idle desk stays idle across registrations (inverse b)');
+    // A board that missed the turn's start (restarted after it) is told by
+    // the next registration's events.
+    await ev({ type: 'turn_state', state: 'working' });
+    eq(await seen(), ['working', true], 'a turn said again where the board had idle reads working');
+    await ev({ type: 'turn_state', state: 'idle' });
+    eq(await seen(), ['idle', false], 'and one said idle where the board had working reads idle (a process that ended, a turn the board missed the end of)');
+    // Inverse d: a prompt outranks it.
+    await ev({ type: 'state', state: 'working' });
+    await ev({ type: 'ask', request_id: 'turner-ask-1', kind: 'permission', tool: 'Bash', summary: 'Bash: ls', options: [{ n: 1, text: 'Yes' }, { n: 2, text: 'No' }] });
+    eq((await seen())[0], 'awaiting', 'the fixture: Claude Code asks, and the desk is awaiting');
+    await reg({ turns: true });
+    await ev({ type: 'turn_state', state: 'working' });
+    const asking = (await floor()).channels.find((c) => c.channel === CH)?.desks.find((x) => x.agent === 'turner');
+    eq([asking?.hosted?.state, asking?.permission?.request_id], ['awaiting', 'turner-ask-1'], 'a registration and a turn said working leave a standing prompt as it stands (inverse d)');
+    await ev({ type: 'ask', request_id: 'turner-ask-1', gone: true });
+    await ev({ type: 'turn_state', state: 'working' });
+    eq(await seen(), ['working', true], 'once the prompt is over, a leftover awaiting is put right by the turn said again');
+    // Offline is never kept: a desk the host stopped naming, then named again.
+    await reg({ turns: true }, []);
+    eq((await seen())[0], 'offline', 'the fixture: a desk the host stops naming goes offline');
+    await reg({ turns: true });
+    eq(await seen(), ['idle', false], 'and named again comes back idle, never a working kept from before it went');
+    // QA's reader on #80: after a board restart the desk read idle, so a
+    // host's `command` wait (which waitingShown hides only while working)
+    // drew the hourglass on a desk still in its turn.
+    await reg({ turns: true });
+    await ev({ type: 'state', state: 'working' }, { type: 'waiting', waiting: { kind: 'command', count: 1, label: 'npm test', since: new Date(Date.now() - 15_000).toISOString() } });
+    await reg({ turns: true });
+    const mid = (await floor()).channels.find((c) => c.channel === CH)?.desks.find((x) => x.agent === 'turner');
+    eq([mid?.working, mid?.waiting ?? null], [true, null], 'a desk in its turn with a long command reads working, not waiting, across a registration (the restart a board makes)');
+    await ev({ type: 'waiting', waiting: null }, { type: 'state', state: 'idle' });
+    await reg({ turns: true }, []);
+  }
+
+  // QA's F1 on #80: a desk's last work and an error read off its
+  // transcript are both on its host's clock, and the board bounded the work
+  // by its own now. A host two minutes ahead had its work clamped back, so
+  // an old error re-sent after new work stood again (QA's skew.mjs). The
+  // host says its clock at registration now.
+  console.log('\na host whose clock runs ahead (0.17.7, QA F1)');
+  {
+    const SK = 120_000;
+    const SD = { channel: CH, agent: 'skewer', cwd: '/repo/skewer', window: '@1' };
+    const H = (ms) => new Date(Date.now() + SK + ms).toISOString();
+    const reg = () => fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: JSON.stringify({ host_id: 'h-skew', name: 'aheadbox', tmux: 'orch', protocol: PROTOCOL, desks: [SD], turns: true, clock: H(0) }) });
+    const ev = (...events) => fetch(`${HOST}/api/host/events`, { method: 'POST', headers: HK, body: JSON.stringify({ host_id: 'h-skew', events: events.map((e) => ({ channel: CH, agent: 'skewer', ...e })) }) }).then((r) => r.json());
+    const kind = async () => deskOf(await floor(), 'skewer')?.session?.awaiting_kind ?? null;
+    eq((await reg()).status, 200, 'the fixture: a host two minutes ahead of the board registers, saying its clock');
+    await ev({ type: 'session', session_id: 's-skewer', cwd: '/repo/skewer' });
+    await fetch(`${HOST}/api/ingest`, { method: 'POST', headers: HK, body: JSON.stringify({ channel: CH, agent: 'skewer', session_id: 's-skewer', hook_event_name: 'SessionStart', cwd: '/repo/skewer', source: 'startup' }) });
+    const err = { type: 'turn', session_id: 's-skewer', role: 'error', text: 'rate_limit_error: You have hit your usage limit', at: H(-20_000), uuid: 'skew-e1' };
+    await ev({ type: 'state', state: 'working', at: H(-30_000) }, { type: 'state', state: 'idle' });
+    await ev(err);
+    eq(await kind(), 'error', 'the fixture: a usage-limit error read off its transcript stands');
+    await ev({ type: 'state', state: 'working', at: H(0) });
+    eq(await kind(), null, 'the fixture: the next turn starts on its clock, and ends it');
+    await ev(err);
+    eq(await kind(), null, 'the same error re-sent after that work, older on the host\'s clock, sets nothing (it stood again when the board bounded the work by its own clock)');
+    await ev({ type: 'state', state: 'idle' });
+    await ev({ ...err, at: H(1_000), uuid: 'skew-e2' });
+    eq(await kind(), 'error', 'and a new error after it still stands');
+    await fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: JSON.stringify({ host_id: 'h-skew', name: 'aheadbox', tmux: 'orch', protocol: PROTOCOL, desks: [], turns: true, clock: H(0) }) });
+  }
+
   console.log('\nthe protocol a host speaks, checked at registration (desktop #288)');
   {
     const B = { protocol: 2, version: '0.13.0' };

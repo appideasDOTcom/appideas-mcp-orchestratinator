@@ -458,6 +458,15 @@ class Host {
     const desks = [];
     for (const d of this.desks.values()) {
       for (const ev of d.standingAsks()) this.emit(ev);
+      // Whether its turn is running, said again (0.17.7, QA's item on #79:
+      // a registration used to reset every desk to idle, so a turn whose
+      // newest row was not a tool read idle from the first heartbeat, or a
+      // board restart, until it ended). Sent as an event, not a field of
+      // this registration, so it keeps its place among the turn's own
+      // `state` events: a turn that ends after this line is said after it,
+      // and its idle is the last word (QA's inverse a). `turns: true` below
+      // tells the board this host says it, so the board keeps what it has.
+      this.emit({ type: 'turn_state', channel: d.channel, agent: d.agent, state: d.running && d.turnState === 'working' ? 'working' : 'idle' });
       desks.push({
         channel: d.channel, agent: d.agent, cwd: d.cwd, scope: d.scope,
         session_id: d.sessionId ?? d.lastSessionId,
@@ -503,7 +512,7 @@ class Host {
         // asks only a host that says so; an older one would ignore the work.
         // `uploads`: it fetches a message's attachments (host/uploads.js); a
         // board refuses files to a host that does not say so.
-        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, uploads: true, files: true, reconnect: true, signin: true, signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...me },
+        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, uploads: true, files: true, reconnect: true, signin: true, turns: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...me },
       });
     } catch (err) {
       // The board refusing this host for its protocol (protocolRefusal in

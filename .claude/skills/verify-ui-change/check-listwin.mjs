@@ -71,7 +71,32 @@ const t0 = await floor.evalJs(`[document.getElementById('needs-btn').title, docu
 ok(!/\(/.test(t0), 'in a browser the buttons name no key', t0);
 await floor.evalJs(`window.orchKeys.set({ needs: '⇧⌘N', meetings: '⇧⌘M' })`);
 const t1 = await floor.evalJs(`[document.getElementById('needs-btn').title, document.getElementById('meetings').title].join('|')`);
-ok(t1 === 'What’s waiting on you, in its own window (⇧⌘N)|Meetings running now, and earlier ones to resume (⇧⌘M)', 'given the app\'s keys, each button\'s hover names its own', t1);
+// With two buildings the count is every building's, and Needs you's hover
+// says so (site-designer, 7495); with one, the words are as they were.
+const twoB = (f0.buildings?.length ?? 0) > 1;
+ok(t1 === `What’s waiting on you${twoB ? ' in every building' : ''}, in its own window (⇧⌘N)|Meetings running now, and earlier ones to resume (⇧⌘M)`, `given the app's keys, each button's hover names its own${twoB ? ', and Needs you\'s says every building' : ''}`, t1);
+
+// Safari counts a click as spent once its handler has awaited (QA's #80
+// review, costmo's ruling): window.open must come before the lock is read.
+// Both stubbed for one dispatched press, recording the order.
+const order = JSON.parse(await floor.evalJs(`(async () => {
+  const seen = [];
+  const realOpen = window.open;
+  const realQ = navigator.locks?.query?.bind(navigator.locks);
+  const fake = window.__lwFake = { closed: false, close() { seen.push('close'); this.closed = true; }, focus() {}, location: { set href(v) { seen.push('href:' + v.replace(location.pathname, '/')); } } };
+  window.open = (url) => { seen.push('open:' + String(url).replace(location.pathname, '/')); return fake; };
+  if (realQ) navigator.locks.query = () => { seen.push('locks'); return realQ(); };
+  try {
+    document.getElementById('needs-btn').dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 600, clientY: 60 }));
+    await new Promise((r) => setTimeout(r, 400));
+  } finally {
+    window.open = realOpen;
+    if (realQ) delete navigator.locks.query;
+    fake.closed = true;
+  }
+  return JSON.stringify(seen);
+})()`));
+ok(order[0] === 'open:about:blank' && order[1] === 'locks' && order[2] === 'href:/?needs=1', 'a press opens the window before anything is awaited: blank, then the lock read, then sent to the list', JSON.stringify(order));
 
 console.log('\nNeeds you, a window of its own');
 await floor.press('#needs-btn');
