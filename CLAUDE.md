@@ -1244,9 +1244,18 @@ run from it; the boards popout draws it as a `mine: true` row).
    host 5 s after that, and the phone drew every team empty meanwhile). So
    `/api/floor` and `/health` say `starting: true` for at most `STARTING_MS`
    (60 s) after a start, while a host of the owner's that ran desks before
-   has not registered since (`startingNow`, pure); the page keeps its floor
-   frozen through it (`ui.starting`, and app.js's `/api/state` poll does not
-   lift the freeze then, `floorHolding`); capability `starting`. The app's
+   has not been heard from since (`startingNow`, pure). Heard from is its
+   first register, work poll or events post (`hostBack`, never a guest's),
+   because a running host registers again only on its 60 s heartbeat: with
+   register alone, a board-only restart froze every page for a minute with
+   the host live (QA's M1). The page keeps its floor frozen through it
+   (`ui.starting`), and app.js's `/api/state` poll does not lift the freeze
+   while the floor holds (`floorHolding`): on `starting`, and after a failed
+   floor poll until the floor's own poll has answered (`ui.floorUnheard`).
+   Without the second, a restarted board answered `/api/state` first, the
+   page went live over a board still starting, and the floor's hold then
+   waited 3 s to draw again (check-freeze, red alone at load 12). Capability
+   `starting`. The app's
    half (desktop-dev): it dials the tunnel only once its host has
    registered, so a phone meets `board_offline` there instead.
 5. **Leftovers** (core's): timed board log lines and the MCP transport's
@@ -1259,7 +1268,17 @@ run from it; the boards popout draws it as a `mine: true` row).
    starts in a row with no turn between stands as an error, test:host's
    `die-at-start.flag`); an API error read off a host-run desk's transcript
    stands as `api_error` whatever the StopFailure hook does (never a
-   subagent's, never over a prompt); `hosted.folder` (an id for host and
+   subagent's, never over a prompt). It stands only if it is said now (QA's
+   M2). `turns` keeps no record ids, so a re-sent record files again, and
+   the host re-reads a conversation's recent past on a resume, reopen or
+   move. So a turn from before the desk joined goes out with `replay: true`
+   (`host/desk.js`, on the host's own clock) and never stands, and an error
+   older than the desk's last work (`live.workedAt`: a `state: working`'s
+   `at`, or an own non-replay turn's) does not either. An own assistant
+   reply after the error ends it, back to what the host last said of the
+   turn (`live.hostSaid`), never to `working`: in a real host the stream's
+   idle comes before the transcript's error and reply, and the first cut
+   left the desk "working" for a minute. `hosted.folder` (an id for host and
    path, so Bring back tells two folders of one name apart, QA's Info 9).
    A slow attachment fetch keeps its host live (`keptLive` in
    `host/index.js`: an empty events batch every `KEEP_LIVE_MS`, 20 s, while a
@@ -1293,6 +1312,31 @@ v9. Tools left: `measure-a-real-window/sessions-probe.sh` (items 1 and 2 on
 a real Claude Code), `verify-ui-change/run-check-waiting.sh` and
 `run-check-freeze.sh`; `drive.mjs` now exposes `cmd` (raw DevTools, for
 reduced motion).
+
+**The QA round** (2026-12-04, QA's review of #79; merged as main 0a1e126,
+the tree of dc4fac7): M1 and M2 and the page's freeze race, above; two
+`test:agent` rows (a command outranks a background job; a result clears
+a foreground command); check-relayed, which now asserts the freeze and the
+offline line at two minutes (no seam for the two minutes, so it waits for
+them, about 2.5 min more); check-freeze, whose stand-in host is paused
+through the outage. And `test:plugin`'s detached-report rows wait for the
+report (`arrival`, 50 ms polls up to 5 s): a fixed 250 ms settle read red
+in every 0.17.x QA round under load. Mutant lists:
+`mutants-0-17-6-qa.suite.json` (10) and `-qa2` (3), all caught beside green
+controls. **Owed, next round** (answered on #79's threads): L1, a background
+job masks real work on the desk (site-designer's ruling first); L2, a Bash
+call's wait counted while its permission stands; L3, folders grouped by
+`.toLowerCase()` on a case-sensitive host (src/floor.js:1763, src/tools.js:58);
+L4, a possible session-notice loop with a crash-looping sibling, and a
+`/exit` between two crashes counted as two in a row (host/desk.js:337);
+`workedAt` only rising, so a future-dated record hides later errors until a
+restart; and a slow-clock guest missing from presence until its clock passes
+a cut (clamped on the safe side, narrowed by service v28's grant notice).
+The mobile Live Activity was turned off the same day (costmo's ruling:
+"turn off Live Activities" without a fix). His Mac's own log showed the
+iPhone forwarding only ours to the Mac menu bar and never his other apps'.
+The cause is not known, and the readings are in the mobile repo's
+docs/observations.md. How to read the Mac side is in **diagnose-handoff**.
 
 **Words the board sends an agent name the board's tool in full**
 (`mcp__orchestratinator__send_message`): Claude Code has a `SendMessage`
@@ -4806,6 +4850,13 @@ command. Or `. scripts/node-floor.sh && npm test`, which puts such a Node
 first for the shell, chosen by what it needs (Node-API 10), not by its
 number ("The host under the desktop app", above); every runner under
 `.claude/skills` sources it.
+
+**A row that waits on a detached process waits for the thing, bounded.**
+`test:plugin`'s wrapper rows read the hook's report after the wrapper has
+returned, which is the point of the wrapper. A fixed 250 ms settle there
+read red in every 0.17.x QA round under load. `arrival(list, n, ms)` polls
+for it instead. A row that proves something did *not* arrive keeps the
+settle, because an absence has nothing to wait on.
 
 **And the host's own `ORCH_` variables are not in a suite's environment.**
 A suite's hosts are started with `...process.env`, so an inherited

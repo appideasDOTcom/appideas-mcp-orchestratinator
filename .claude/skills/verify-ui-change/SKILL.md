@@ -1886,7 +1886,24 @@ held back; the board back but `starting` (its host not registered), still
 frozen; the host registers (the check does it, with seed-meeting's desks),
 the layer lifts. **app.js's own `/api/state` poll answers while the floor's
 says `starting`**: noteReach consults `floorHolding()`, or the board view's
-poll lifted the freeze the floor was holding.
+poll lifted the freeze the floor was holding. And `floorHolding` holds after
+a failed floor poll until the floor's own poll answers. Without that, the
+restarted board answered `/api/state` first and the page went live over it
+(0.17.6 QA round, red alone at load 12).
+
+The fixture's stand-in host (seed-meeting.mjs) polls the board's work every
+2 s, and since QA's M1 a work poll counts a host as back. So the runner
+pauses the stand-in (`kill -STOP`) on `stop` and lets it go on (`kill -CONT`)
+when the check writes `host`. The check then proves M1 on the page: the
+host's first work poll, with no register, ends `starting` and lifts the
+freeze. A new outage check whose host must stay away pauses its stand-in
+the same way.
+
+check-relayed asserts the same freeze for a relayed page (0.17.6): the page
+freezes "Reconnecting to <computer>…" and shows the offline line only at
+two minutes, for both the 503 `board_offline` and a board killed under the
+page. There is no seam for the two minutes, so the check waits them out
+(about 2.5 min more than before).
 
 ### Raw DevTools from a check
 
