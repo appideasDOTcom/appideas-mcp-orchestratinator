@@ -2996,7 +2996,13 @@ const POLL_TIMEOUT_MS = 8000;
 async function getJson(url) {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      // The status and the body go with the error, for refusalOf.
+      const e = new Error(`HTTP ${res.status}`);
+      e.status = res.status;
+      e.body = await res.json().catch(() => null);
+      throw e;
+    }
     return await res.json();
   } catch (err) {
     throw err?.name === 'TimeoutError' ? new Error(`no answer in ${POLL_TIMEOUT_MS / 1000} s`) : err;
@@ -3023,6 +3029,29 @@ function freezePlan(downSince, nowMs) {
 }
 function freezeWords(machine) {
   return machine ? `Reconnecting to ${machine}\u2026` : 'Reconnecting\u2026';
+}
+/**
+ * A relayed board the service will not open for this viewer until somebody
+ * acts: the owner's license is on another of their computers (service.tunnel
+ * v31, 0.17.8; costmo's ruling, "Move license here"). That is an answer, not
+ * an outage: the page does not freeze under "Reconnecting…" for two minutes
+ * and then say the board isn't answering, which is what any other refusal
+ * reads as. It says why at once, and polls on the held schedule (15 s), so a
+ * Move made on that computer clears it with no click. The words are
+ * site-designer's phone line (L6, as amended in 8025), with the offline
+ * clause of the desktop's L1.
+ */
+const REFUSAL_CODES = new Set(['license_elsewhere']);
+function refusalOf(status, body) {
+  if (status !== 403 || !body || !REFUSAL_CODES.has(body.error)) return null;
+  const lb = body.licensed_board && typeof body.licensed_board === 'object' ? body.licensed_board : null;
+  const name = typeof lb?.name === 'string' && lb.name.trim() ? lb.name.trim() : null;
+  return { code: body.error, licensed: lb ? { name, online: lb.online !== false } : null };
+}
+function refusalWords(ref, machine) {
+  const where = ref?.licensed?.name ?? 'another computer';
+  const offline = ref?.licensed?.name && ref.licensed.online === false ? ', which is offline' : '';
+  return `Your license is on ${where}${offline}. To use ${machine ? machine : 'this board\u2019s computer'} from here, choose Move license here in its Orchestratinator app\u2019s Settings.`;
 }
 /* ---------- end a short outage ---------- */
 
@@ -3112,6 +3141,14 @@ async function tick({ background = false } = {}) {
   } catch (err) {
     el.dot.className = 'dot down';
     el.dot.title = `cannot reach the server: ${err?.message ?? err}`;
+    // Refused for a reason somebody must act on (refusalOf): an answer, so
+    // no freeze, and the held 15 s poll to notice it lifting.
+    if (refusalOf(err?.status, err?.body)) {
+      pollFails = POLL_HOLDS.length;
+      pollHeldUntil = Date.now() + pollHold(pollFails, true);
+      noteReach(true);
+      return;
+    }
     pollFails += 1;
     pollHeldUntil = Date.now() + pollHold(pollFails, pageIsRemote());
     noteReach(false);

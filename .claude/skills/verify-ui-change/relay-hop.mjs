@@ -18,6 +18,12 @@
  * also counts what it was asked meanwhile: `GET /__hop/away` answers
  * {away, asked: {path: n}} since the last switch (task 397: how hard a
  * page polls a board that is away).
+ *
+ * `{"license": {"name": "<computer>", "online": true}}` on the same route
+ * makes it answer as the service does for an owner reaching a board that
+ * does not hold the license (service.tunnel v31, 0.17.8): 403
+ * {"error":"license_elsewhere","licensed_board":{id,name,online}}.
+ * `{"license": null}` (or any switch without it) clears it.
  */
 import http from 'node:http';
 import { createHmac } from 'node:crypto';
@@ -41,6 +47,7 @@ const AGENT_ROUTE = /^\/(mcp|api\/ingest)(\/|\?|$)/;
 const PASS = /^(x-channel|x-agent|x-orchestratinator-channel|x-orchestratinator-agent)$/i;
 
 let away = false;
+let license = null;
 let asked = {};
 http.createServer((req, res) => {
   if (req.url === '/__hop/away') {
@@ -48,14 +55,15 @@ http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => { body += c; });
     return req.on('end', () => {
-      try { away = JSON.parse(body || '{}').away === true; } catch { away = false; }
+      try { const b = JSON.parse(body || '{}'); away = b.away === true; license = b.license && typeof b.license === 'object' ? b.license : null; } catch { away = false; license = null; }
       asked = {};
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ away }));
+      res.end(JSON.stringify({ away, license }));
     });
   }
   const path = req.url.split('?')[0];
   asked[path] = (asked[path] ?? 0) + 1;
+  if (license) { req.resume(); res.writeHead(403, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'license_elsewhere', licensed_board: { id: 'b_licensed', name: license.name ?? null, online: license.online !== false } })); }
   if (away) { req.resume(); res.writeHead(503, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'board_offline', message: 'This board is offline.' })); }
   const headers = {};
   for (const [k, v] of Object.entries(req.headers)) if ((!STRIP.test(k) || (PASS.test(k) && AGENT_ROUTE.test(req.url))) && k !== 'host') headers[k] = v;

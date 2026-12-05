@@ -10001,7 +10001,9 @@
     // Only once a short outage's freeze has given up (app.js, freezePlan):
     // before that the page is frozen under "Reconnecting…", and a blip that
     // ends in seconds says nothing at all (0.17.6, item 4).
-    const text = (window.orchOutage?.() ?? 'down') === 'down' ? ui.boardDown ?? '' : '';
+    // A refusal (the license is on another computer) is said at once: it is
+    // an answer, and no freeze stands over it.
+    const text = ui.boardRefused || (window.orchOutage?.() ?? 'down') === 'down' ? ui.boardDown ?? '' : '';
     if (el.textContent !== text) el.textContent = text;
     el.classList.toggle('hidden', !text);
     document.body.classList.toggle('board-down', !!text);
@@ -10274,23 +10276,32 @@
       // `starting`): every desk would read host-offline for a few seconds
       // and the floor empty out. A page that has a floor keeps it, and the
       // poll counts as not reached, so the freeze covers a long one.
+      ui.boardRefused = false;
       if (r.ok) {
         const next = await r.json();
         ui.floorUnheard = false;
         ui.starting = !!next.starting && floorRead && !!floor;
         if (!ui.starting) { floor = next; floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); window.orchHeader?.floor(floor); }
+      } else {
+        const body = await r.json().catch(() => null);
+        // Refused until somebody acts (the license is on another computer,
+        // app.js refusalOf): said at once, never frozen over as an outage.
+        const ref = window.refusalOf?.(r.status, body) ?? null;
+        ui.boardRefused = !!ref;
+        ui.boardDown = ref ? window.refusalWords(ref, floor?.viewer?.machine ?? null) : boardDownWords(r.status, body?.error ?? null);
       }
-      else ui.boardDown = boardDownWords(r.status, (await r.json().catch(() => null))?.error ?? null);
-    } catch { ui.boardDown = boardDownWords(0, null); }
+    } catch { ui.boardRefused = false; ui.boardDown = boardDownWords(0, null); }
     // A relayed page whose board has stopped answering polls it less (task
     // 397; pollHold in app.js has the measurement and the steps). Counted on
     // /api/floor alone, and only the timer waits: a poll an action asks for
     // still goes.
-    if (ui.boardDown) ui.floorUnheard = !!floor;
-    if (ui.boardDown) { ui.pollFails = (ui.pollFails ?? 0) + 1; ui.pollHeldUntil = Date.now() + (window.pollHold?.(ui.pollFails, !!floor?.viewer?.remote) ?? 0); }
+    if (ui.boardDown) ui.floorUnheard = !!floor && !ui.boardRefused;
+    // A refusal goes straight to the longest hold: nothing changes it but a
+    // person on another computer, and the first three quick tries are for a blip.
+    if (ui.boardDown) { ui.pollFails = ui.boardRefused ? 8 : (ui.pollFails ?? 0) + 1; ui.pollHeldUntil = Date.now() + (window.pollHold?.(ui.pollFails, !!floor?.viewer?.remote || ui.boardRefused) ?? 0); }
     else { ui.pollFails = 0; ui.pollHeldUntil = 0; }
     // A short outage freezes the page rather than emptying it (app.js, freezePlan).
-    window.orchReach?.(!ui.boardDown && !ui.starting);
+    window.orchReach?.((!ui.boardDown || ui.boardRefused) && !ui.starting);
     // Meetings kept with no window (0.14.4): boxed as if a room had them.
     if (ui.floorTab) keepHeld();
     // What happened to bulk nudges still in line, against the payload just read.

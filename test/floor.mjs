@@ -1393,7 +1393,7 @@ try {
     const b = src.indexOf('/* ---------- end a short outage ---------- */');
     if (a < 0 || b < a) throw new Error('the short-outage section was not found in src/ui/app.js');
     const tmp = `./data/freeze-${process.pid}.mjs`;
-    writeFileSync(tmp, `${src.slice(a, b)}\nexport { freezePlan, freezeWords, FREEZE_AFTER_MS, FREEZE_FOR_MS };\n`);
+    writeFileSync(tmp, `${src.slice(a, b)}\nexport { freezePlan, freezeWords, FREEZE_AFTER_MS, FREEZE_FOR_MS, refusalOf, refusalWords };\n`);
     let m;
     try { m = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
     const t0 = 1_000_000;
@@ -1401,6 +1401,20 @@ try {
       ['live', 'live', 'frozen', 'frozen', 'down'], 'a board answering is live; a failed poll changes nothing for 3 s, freezes the page until 2 min, then is today\'s offline state');
     eq([m.FREEZE_AFTER_MS, m.FREEZE_FOR_MS], [3000, 120000], 'the designer\'s 3 s and mobile-dev\'s 2 min');
     eq([m.freezeWords('Studio Mac'), m.freezeWords(null)], ['Reconnecting to Studio Mac\u2026', 'Reconnecting\u2026'], 'it names the board\'s computer when the page is seen remotely');
+    // 0.17.8 (service.tunnel v31, costmo's "Move license here"): the service
+    // refusing an owner's relayed request because the license is on another
+    // computer is an answer, read as such, never as an outage.
+    const lb = { id: 'b_x', name: 'Studio PC', online: true };
+    eq(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb }), { code: 'license_elsewhere', licensed: { name: 'Studio PC', online: true } }, 'a 403 license_elsewhere is a refusal, naming the licensed computer');
+    eq([m.refusalOf(403, { error: 'relay_guest_scope' }), m.refusalOf(503, { error: 'board_offline' }), m.refusalOf(401, { error: 'license_elsewhere' }), m.refusalOf(403, null), m.refusalOf(0, undefined)], [null, null, null, null, null],
+      'any other code, status or no body is not: those stay the outage path');
+    eq(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: null }).licensed, null, 'no licensed board named: none');
+    eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb }), 'Studio Mac'),
+      'Your license is on Studio PC. To use Studio Mac from here, choose Move license here in its Orchestratinator app\u2019s Settings.', 'the words name both computers (site-designer\'s L6)');
+    eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: { ...lb, online: false } }), 'Studio Mac'),
+      'Your license is on Studio PC, which is offline. To use Studio Mac from here, choose Move license here in its Orchestratinator app\u2019s Settings.', 'and say when the licensed computer is offline');
+    eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: null }), null),
+      'Your license is on another computer. To use this board\u2019s computer from here, choose Move license here in its Orchestratinator app\u2019s Settings.', 'with neither name known, it says so without guessing');
   }
 
   const lifted = await (async () => {
@@ -4080,6 +4094,30 @@ try {
       eq([!!d.permission?.request_id, !!d.permission?.host_ask, (await pushItems()).length], [true, false, 1], "a desk held by a terminal keeps the prompt its hook raised (the host did not raise it, and no process of the host's ended)");
       await post(ev('mover-a', askSid, 'Stop', {}));
       eq((await moverDesk()).permission ?? null, null, 'the fixture: that prompt closes by its own hook');
+      // G1 (QA on 2f0b972): agent_exited on its own does it, with no holder
+      // after it (a host whose holder report is lost or late).
+      await eventsMove([{ type: 'holder', channel: CH, agent: 'mover-a', holder: 'floor', window: 'proc:80', window_open: 'proc:80' }, ask('g-1')]);
+      setWin(null);
+      await post(ev('mover-a', askSid, 'PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'touch g-1' } }));
+      setWin('proc:80');
+      eq((await moverDesk()).permission?.more, 1, 'the fixture: the host\'s ask and the hook\'s copy both stand');
+      await eventsMove([ask('g-1', { gone: true }), { type: 'error', channel: CH, agent: 'mover-a', code: 'agent_exited', message: "the desk's Claude Code ended (SIGKILL). The next message starts it again." }]);
+      eq([(await moverDesk()).permission ?? null, (await pushItems()).length], [null, 0], 'agent_exited alone, no holder after it: nothing stands, nothing to push');
+      // G2 (QA on 2f0b972): only the ended conversation's prompts go. A
+      // prompt from another conversation on the same desk stays.
+      await eventsMove([{ type: 'holder', channel: CH, agent: 'mover-a', holder: 'floor', window: 'proc:81', window_open: 'proc:81' },
+        { type: 'session', channel: CH, agent: 'mover-a', session_id: askSid, cwd: '/repo/mover-a' }, ask('g-2')]);
+      setWin(null);
+      await post(ev('mover-a', 'other-conv', 'PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'touch g-2-other' } }));
+      setWin('proc:81');
+      d = await moverDesk();
+      eq(d.permission ? 1 + d.permission.more : 0, 2, 'the fixture: the host\'s ask on the desk\'s conversation, and a prompt from another conversation', JSON.stringify(d.permission));
+      await eventsMove([ask('g-2', { gone: true }), { type: 'error', channel: CH, agent: 'mover-a', code: 'agent_exited', message: "the desk's Claude Code ended (SIGKILL). The next message starts it again." },
+        { type: 'holder', channel: CH, agent: 'mover-a', holder: null, window: null, window_open: null }]);
+      d = await moverDesk();
+      eq([d.permission?.session_id ?? null, (await pushItems()).length], ['other-conv', 1], "the ended conversation's prompts go; the other conversation's prompt stays, and still pushes");
+      await post(ev('mover-a', 'other-conv', 'Stop', {}));
+      eq((await moverDesk()).permission ?? null, null, 'the fixture: that prompt closes by its own conversation\'s hook');
       await eventsMove([{ type: 'holder', channel: CH, agent: 'mover-a', holder: 'floor', window: 'proc:77', window_open: 'proc:77' }]);
     }
     // The map itself.

@@ -104,6 +104,38 @@ ok(await p.evalJs(`document.querySelector('#hdr-pop [data-k="computer"]')?.textC
 await p.key('Escape');
 await p.shot(`${shots}/relayed-floor.png`, null, { scale: 1 });
 
+console.log('\nthe license is on another computer (0.17.8, service.tunnel v31)');
+// The service answers an owner reaching a board that does not hold the
+// license 403 license_elsewhere (costmo's "Move license here"). An answer,
+// not an outage: said at once, no "Reconnecting…" freeze, polled on the
+// held schedule, gone when the license moves.
+{
+  const hopSet = async (body) => (await fetch(`${base}/__hop/away`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+  await p.front();
+  await hopSet({ license: { name: 'Studio PC', online: true } });
+  const refAt = Date.now();
+  await until(p, `!document.getElementById('board-down').classList.contains('hidden')`, 'the refusal is said', 15000);
+  ok(Date.now() - refAt < 8000, 'said at once, not after a two-minute freeze', `${Date.now() - refAt} ms`);
+  const words = await p.evalJs(`document.getElementById('board-down').textContent`);
+  ok(words === `Your license is on Studio PC. To use ${machine} from here, choose Move license here in its Orchestratinator app\u2019s Settings.`, 'it names the computer the license is on, and this board\'s', words);
+  let froze = false;
+  for (let i = 0; i < 12; i++) { if (await p.evalJs(`!!document.getElementById('freeze')`)) froze = true; await new Promise((r) => setTimeout(r, 500)); }
+  ok(!froze, 'and no "Reconnecting…" freeze stands over it (sampled for 6 s)');
+  ok(await p.evalJs(`document.body.classList.contains('board-down')`), 'the floor is dimmed under it');
+  await hopSet({ license: { name: 'Studio PC', online: true } });   // counts from here
+  await new Promise((r) => setTimeout(r, 20000));
+  const asked = await (await fetch(`${base}/__hop/away`)).json();
+  const n = ['/api/floor', '/api/state', '/api/activity'].reduce((s, k) => s + (asked.asked[k] ?? 0), 0);
+  ok(n >= 1 && n <= 8, 'it polls on the held schedule, not at full pace and not never', `${n} polls in 20 s`);
+  await hopSet({ license: { name: 'Studio PC', online: false } });
+  await until(p, `/which is offline/.test(document.getElementById('board-down').textContent)`, 'an offline licensed computer is said', 25000);
+  ok(/^Your license is on Studio PC, which is offline\./.test(await p.evalJs(`document.getElementById('board-down').textContent`)), 'and says the licensed computer is offline when it is');
+  await hopSet({});
+  const movedAt = Date.now();
+  await until(p, `document.getElementById('board-down').classList.contains('hidden')`, 'the license moved here: the line goes', 25000);
+  ok(Date.now() - movedAt < 22000, 'with no click, within the longest hold', `${Date.now() - movedAt} ms`);
+}
+
 console.log('\na relayed board that is away is polled less (task 397)');
 // The hop answers as the service's relay does while the board's computer is
 // off (503 board_offline) and counts what it is asked. desktop-dev measured
