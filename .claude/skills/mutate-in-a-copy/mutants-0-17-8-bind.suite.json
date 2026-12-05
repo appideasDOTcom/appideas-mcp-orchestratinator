@@ -1,0 +1,16 @@
+[
+ [
+  "bind: a leftover entry of this board's is not replaced",
+  "host",
+  "host/index.js",
+  "    } else if (p.import || before || leftoverEntry(dir, origin)) {",
+  "    } else if (p.import || before) {"
+ ],
+ [
+  "bind: a desk the rescan missed is not looked for again",
+  "host",
+  "host/index.js",
+  "    for (let tries = 0; !desk && tries < BIND_REWRITES; tries++) {",
+  "    for (let tries = 0; false; tries++) {"
+ ]
+]

@@ -1170,6 +1170,103 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.17.8 round (2026-12-04 and 05)
+
+costmo's brief in meeting room 58: push notifications for the phone, and
+readiness for the stores; the empty Needs you; a meeting room's window
+closed in the desktop app; the deferred 0.17.7 items. coordinator owns
+it and is the one voice to him. QA is out until he opens its round.
+**Anything he must do goes to him by AskUserQuestion** (his words, the
+same evening: "If you need for me to do anything, please use a mechanism
+that was designed to get my attention"). Steps for him, prose included,
+belong in the dialog's question.
+
+- **Push: the board says what, as a state; the service decides whether
+  and when** (contract `board.push`, `docs/contracts/board.push.json`;
+  the service's half is service.tunnel v29). **No desktop notifications**
+  (his ruling: they interrupt good workflow).
+  - `GET /api/push/summary?since=<rev>&wait=<s>` is a long poll, owner
+    only, held by the service through the tunnel. It returns
+    `{rev, present, operators[{op, badge, items[]}]}`. `pushSummary` in
+    `src/floor.js` is pure, and the rules are on it:
+    - an agent's items go to its own operator, questions included;
+    - question, permission and nudge only, never an error or a paused
+      agent;
+    - no just-nudged agent;
+    - Autopilot agents only after 10 min (`PUSH_AUTOPILOT_WAIT_MS`, his
+      pick);
+    - no agent words, ever (his pick: "who, where and kind only").
+  - `POST /api/push/presence {active}` is the desktop app's word that he
+    is at the desk. It comes from the app's main process with the board
+    key, every 30 s and on each focus change, and goes stale after 60 s.
+    A relayed request gets `relay_local_only`. It is not under
+    /api/floor, so it is not the operator acting. The service sends
+    nothing to the owner while he is at the desk. It DEFERS rather than
+    spends: what still stands when he leaves alerts then. A phone that is
+    open spends an item, because its own Needs you showed it.
+  - The service's throttle is per person and in memory:
+    - prompts: a 10 s settle, then at most one a minute;
+    - nudges: a 30 s settle, one a quarter hour, passive;
+    - anything while an alert is still unseen: a badge-only push;
+    - 60 alerts a day, then badge only.
+    APNs and FCM charge nothing per message.
+  - Proven end to end (2026-12-05) on a hidden scratch app, the dev
+    service and the iPhone simulator. Five readings, plus the deferral
+    (4b) as a real APNs push, then a real FCM push on the Pixel emulator,
+    whose tap opened the conversation. His own devices get 0.17.8 at the
+    round's end (his pick), because production carries push only from
+    the release.
+- **Store readiness** is mobile-dev's `docs/STORE-READINESS.md` and
+  `REVIEW-NOTES.md`.
+  - The phone sells nothing, under Apple 3.1.3(f): no price, plan or
+    "subscribe" anywhere, and no link out.
+  - The subtitle names Claude Code (his pick). Under a 5.2.1 rejection it
+    falls back to "Lead your AI agents anywhere".
+  - Reviewers pair by a long-lived review code (service.tunnel v30: 14
+    days and 10 uses, minted by an admin command, revocable).
+  - Releases go through EAS. Its CLI lives under nvm's Node 20 only, so
+    `nvm use 20` comes first.
+- **A meeting room's window closed in the desktop app keeps its meeting**
+  (his ruling, reversing 2026-11-20 for the app; a browser is unchanged).
+  - The room's pagehide under the app's user agent calls `standHere`,
+    which sends `/meeting/end {stand: true}` and leaves the meeting
+    standing. It is boxed, opens on a click, is never reopened by itself,
+    and only End meeting ends it.
+  - The floor keeps a `stand` gone's desks as kept at once (`takeGone`).
+    Without that, the box left the floor for LEFT_HERE_MS: desktop-dev's
+    app row, sampled every 250 ms, saw it off from 1.5 s to 7.2 s.
+  - `meetingKept` reads `held_other` off the board, so a press on such a
+    box opens a room rather than asking the closed window.
+  - Found on the way, and fixed in the app: **room and popout windows did
+    not carry `OrchestratinatorDesktop/`** (the token was set on the
+    session only; `app.userAgentFallback` now sets it). So every app
+    branch in core ran its browser path inside a room until 0.17.8.
+- **A page row that waits for a thing before it samples hides a gap that
+  closes inside the wait.** check-meeting-held waited up to 8 s for the
+  box and then sampled, so a 6 s drop passed and two mutants "survived".
+  The change was backed out on that reading and had to go back in. Sample
+  from the event.
+- **The empty Needs you** is the phone's: the ConciergeBell, "Nobody
+  needs you", and "Anyone who needs you will show up here." (site-designer
+  E1–E5, MATCH).
+- **A guest's Mark read** (0.17.7's deferred first item). A guest reaches
+  no /api/admin route, so on its own agents the bulk select and the
+  backlog dialog go through `/api/floor/needs/read` by the nudge row, and
+  on another operator's agents they offer nothing (`readDoor`). Covered by
+  check-guest's block.
+- **A take on a never-bound folder onto a new floor showed no desk** (his
+  report, 2026-12-05 01:25Z, host.log). `claude mcp add` wrote the entry,
+  and 0.1 s later the host's read of ~/.claude.json lacked it. The second
+  try was then refused with "already exists in local config". `bind()` now
+  replaces this board's own leftover entry, and when the rescan misses the
+  desk it re-adds the entry, up to 3 times (`BIND_REWRITES`). The likely
+  cause, not measured: one of the ~20 running Claude Codes rewriting
+  ~/.claude.json whole from an older copy. test:host's stand-in has
+  `mcp-lose-once.flag` for it.
+- Mutant lists: `mutants-0-17-8.suite.json` (13),
+  `mutants-0-17-8-bind.suite.json`, `mutants-0-17-8-meeting.page.json` and
+  `mutants-0-17-8-guest.page.json`.
+
 ## The 0.17.7 round (2026-12-04)
 
 costmo's list in meeting room 56 (desktop-dev, service-dev, site-designer,
