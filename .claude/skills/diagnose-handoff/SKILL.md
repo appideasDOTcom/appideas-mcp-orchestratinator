@@ -773,6 +773,24 @@ For a wait he is watching, a loop does this every five minutes
 to him with times in Pacific, deleted at the final report. The loop fires
 only while your own session is idle.
 
+## "Take a desk" said nothing and no desk came (0.17.8)
+
+His report, 2026-12-05: a never-bound folder taken onto a new floor showed
+no desk. The board's activity feed had `admin.desk.take` with no
+`admin.desk.bound` after it. Read the host's log next
+(`~/Library/Application Support/Orchestratinator/logs/host.log` for the app):
+- `bound <dir>, but the rescan did not find the desk`: the local-scope entry
+  `claude mcp add` wrote was gone from ~/.claude.json a moment later. Since
+  0.17.8, `bind()` looks again and writes it again
+  (`… wrote it again` in the log). A host before that just failed.
+- `claude mcp add exited 1 — MCP server orchestratinator already exists in
+  local config`: a leftover entry from a take that did not land. Since
+  0.17.8 it is replaced.
+- No host line at all for the take: the work never reached the host. Read
+  the host's work poll and the board's log for that time.
+The feed's rows are newest first: `curl -s "<board>/api/activity?limit=300"`
+with the board key, filtered on the folder's path.
+
 ## What not to do
 
 - Do not theorise about environment drift, versions, or infrastructure until

@@ -82,6 +82,24 @@ makes another from the hop, sends to it, ends its meeting and waits for
 the session to leave the team, which takes up to a minute: the board
 leaves any new session alone for its first 30 s.
 
+## Push: what the board says to the service (board.push, 0.17.8)
+
+Read through the hop, as the service reads it (the owner relayed):
+`curl -s localhost:8962/api/push/summary`, then hold
+`?since=<rev>&wait=20` and answer the seeded permission
+(`/api/floor/permission` with `request_id` and `decision`). The long poll
+answers within about 1.5 s with the item gone. A guest gets
+`relay_guest_scope`. Presence goes straight to the board with the key
+(`POST :8961/api/push/presence {"active":true}`). Through the hop it is
+`relay_local_only`, as it is for any phone. The push itself (throttle,
+APNs/FCM) is the service's: the end-to-end walk of 2026-12-05 used a hidden
+scratch desktop app (desktop-dev), the dev service with `DEV_PUSH=dir`, then
+real keys (service-dev), and a paired simulator (mobile-dev). Five readings:
+a prompt with the phone closed alerts once after ~10 s; one answered at the
+desk sends nothing; mail to two agents is one passive nudge after ~30 s;
+nothing at the desk; nothing while the phone polls. Plus 4b: raised while at
+the desk, then left standing, alerts once he leaves.
+
 ## Adding something a phone will rely on
 
 The order the meeting routes were built in (tasks 376 to 387), which is

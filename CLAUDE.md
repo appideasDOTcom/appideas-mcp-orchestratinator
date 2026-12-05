@@ -1216,6 +1216,12 @@ belong in the dialog's question.
     whose tap opened the conversation. His own devices get 0.17.8 at the
     round's end (his pick), because production carries push only from
     the release.
+- **The stores get placeholder information until site-designer delivers
+  content, in a later phase costmo calls** (his words: "I wanted basically
+  placeholder information in the all store until the designer gave us
+  content"). Store images made this round without being asked were
+  deleted on his word ("You need to get rid of it"). What follows are his
+  rulings, kept for that phase.
 - **Store readiness** is mobile-dev's `docs/STORE-READINESS.md` and
   `REVIEW-NOTES.md`.
   - The phone sells nothing, under Apple 3.1.3(f): no price, plan or
@@ -5564,6 +5570,18 @@ operator's live floor.
 
 ## Conventions
 
+- **Do what you are told. Do not do what you are not told.** costmo's
+  standing rule, restated 2026-12-05 after the 0.17.8 round: "I do not
+  EVER want you getting ahead of what I tell you to do because you 'think'
+  you know better than I do. You don't. If you make a guess at process that
+  differs from everything you have ever seen, your guess is wrong." Read his
+  brief literally: "cover this topic" means discuss it with him, not
+  produce artifacts. Work his words don't ask for doesn't start, and a
+  coordinator stops a lane that drifts the moment it is seen. In 0.17.8,
+  store listing copy and about 3.5 hours of screenshot reshoots ran on a
+  brief that said to cover approval after push, with placeholders in the
+  stores until the designer supplies content. It cost him hours, and more to
+  undo.
 - **Run the suites a change reaches; the full `npm test` runs once, at the
   release.** costmo, 2026-11-16, in two steps. While building the meeting
   box: "limit tests you run during turn-by-turn development to those that
