@@ -116,7 +116,13 @@ const B2 = await attach((u) => isMeeting(u) && u.includes(`meeting=${B.id}`), { 
 await waited(B2, `document.querySelectorAll('.m-part').length === 2`, 'pressed, it opens the room with both desks');
 ok(await holdAndClose(B2) === 'true', 'held again');
 await waited(floor, boxOn(B.id), 'its box stands again');
-await sleep(1500);
+// The box first stands on the closing window's rejoin entry, which lapses at
+// REJOIN_MS (1.5 s); the next poll then keeps it as held. A press at 1.5 s
+// landed in that gap twice under load ("no element for … .meetEnd"), so the
+// press waits for the held box, past the rejoin, with the floor in front.
+await floor.front();
+await sleep(2500);
+await waited(floor, boxOn(B.id), 'and stands, held, after the rejoin lapses');
 await floor.press(`svg.room .meetBox[data-meeting="${B.id}"] .meetEnd`);
 ok(!!await until(async () => !!(await meetingRow(B.id))?.ended_at), 'End meeting on a held box ends it on the board, with no window to ask');
 await waited(floor, `!(${boxOn(B.id)})`, 'and the box goes');
@@ -173,14 +179,15 @@ await C2.goto(await C2.evalJs('location.href'));
 await waited(C2, `document.querySelectorAll('.m-part').length === 2 && / OrchestratinatorDesktop\\//.test(navigator.userAgent)`, 'reloaded as the app\'s window, the room takes its desks back');
 ok(!(await meetingRow(C.id))?.ended_at, 'and the reload ended nothing');
 await C2.evalJs('window.close(), 1').catch(() => {});
-await sleep(3000);
+// From the close on, every 250 ms for 8 s: the box never leaves the floor.
+// (A wait for the box first hid a 6 s gap: it came back inside the wait.)
+await app1.front();
+const seen = [];
+for (let i = 0; i < 32; i++) { seen.push(await app1.evalJs(boxOn(C.id))); await sleep(250); }
+ok(seen.every(Boolean), 'its box stays on the app\'s floor from the close on, sampled every 250 ms for 8 s', JSON.stringify(seen.map((x) => (x ? 1 : 0)).join('')));
 const cRow = await meetingRow(C.id);
 const cOpen = (await (await fetch(`${base}/api/floor`)).json()).meetings.find((m) => m.id === C.id) ?? null;
 ok(!cRow?.ended_at && cOpen?.standing === true && cOpen?.held_other === true, 'closed by its window controls, the meeting runs on, standing, opened by a click', JSON.stringify({ ended_at: cRow?.ended_at, standing: cOpen?.standing, held_other: cOpen?.held_other }));
-await waited(app1, boxOn(C.id), 'its box stands on the app\'s floor');
-const seen = [];
-for (let i = 0; i < 10; i++) { seen.push(await app1.evalJs(boxOn(C.id))); await sleep(500); }
-ok(seen.every(Boolean), 'and it stays there', JSON.stringify(seen));
 ok(!(await openWindows()).some((u) => u.includes(`meeting=${C.id}`)), 'and the app\'s floor does not reopen it by itself', JSON.stringify(await openWindows()));
 // app1 is behind app2 since app2 opened: a hidden tab, whose real input
 // can go unanswered under load (seen twice). Brought to the front first.

@@ -322,6 +322,11 @@ if (argv[0] === 'mcp') {
     const [name, url] = positional; const headers = {};
     rest.forEach((x, i) => { if (x === '-H') { const [k, ...v] = rest[i + 1].split(':'); headers[k.trim()] = v.join(':').trim(); } });
     if (p.mcpServers[name]) { process.stderr.write('MCP server ' + name + ' already exists in local config\n'); process.exit(1); }
+    // mcp-lose-once.flag: this add says it wrote the entry and the entry is
+    // not there, once, as when another Claude Code rewrites ~/.claude.json
+    // from an older copy right after the add (costmo, 2026-12-05).
+    const LOSE = path.join(FIX, 'mcp-lose-once.flag');
+    if (fs.existsSync(LOSE)) { fs.unlinkSync(LOSE); process.stdout.write('File modified: ' + CFG + ' [project: ' + dir + ']\n'); process.exit(0); }
     p.mcpServers[name] = { type: transport, url, headers }; done();
   }
   if (sub === 'remove') {
@@ -1681,6 +1686,48 @@ try {
   await json('/api/floor/desk/leave', { channel: CH, agent: 'outsider' });
   await until(async () => (deskOf(await floor(), 'outsider')?.hosted?.state === 'offline' ? true : null), 20000);
   rmSync(OUT, { recursive: true, force: true });
+
+  // A new folder on a new floor, taken twice (costmo, 2026-12-05). First the
+  // entry is gone from ~/.claude.json a moment after `claude mcp add` wrote
+  // it (another Claude Code rewrote the file): the host finds it missing,
+  // writes it again, and the desk registers. Then a leftover entry of this
+  // board's, from a take that did not land, is replaced rather than refused
+  // with "already exists".
+  {
+    const NEW = resolve(`./data/host-newfloor-${process.pid}`);
+    mkdirSync(NEW, { recursive: true });
+    await json('/api/floor/browse', { host_id: 'host-test-1', path: resolve('./data') });
+    await until(async () => { const g = await browsed(resolve('./data')); return g.at && (g.entries ?? []).some((f) => f.path === NEW) ? true : null; }, 15000);
+    writeFileSync(`${FIX}/mcp-lose-once.flag`, '1');
+    const tookNew = await take({ host_id: 'host-test-1', path: NEW, channel: 'host-test-newfloor', agent: 'fresh-one', open: false });
+    eq(tookNew.status, 200, 'a new folder on a new floor: taken');
+    const onNew = async (agent) => (await floor()).channels.find((c) => c.channel === 'host-test-newfloor')?.desks.find((d) => d.agent === agent);
+    assert(await until(async () => ((await onNew('fresh-one'))?.hosted?.live ? true : null), 20000), 'its entry lost from ~/.claude.json right after the add, the host writes it again and the desk registers');
+    assert(/fresh-one: the local-scope entry in .*host-newfloor-.* was gone a moment after it was written .*wrote it again/.test(host.log), 'and the host says it wrote the entry again, and why');
+    await json('/api/floor/desk/leave', { channel: 'host-test-newfloor', agent: 'fresh-one' });
+    await until(async () => ((await onNew('fresh-one'))?.hosted?.state === 'offline' ? true : null), 20000);
+    // The leftover: this board's entry for a second new folder, outside the
+    // roots (so no desk shows for it), under another agent's name, as the
+    // first take left the folder on his machine.
+    const NEW2 = resolve(`./data/host-newfloor2-${process.pid}`);
+    mkdirSync(NEW2, { recursive: true });
+    await json('/api/floor/browse', { host_id: 'host-test-1', path: resolve('./data') });
+    await until(async () => { const g = await browsed(resolve('./data')); return g.at && (g.entries ?? []).some((f) => f.path === NEW2) ? true : null; }, 15000);
+    const cfg = localCfg();
+    cfg.projects[NEW2] = { mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': 'host-test-newfloor', 'X-Agent': 'never-landed', 'X-Orchestratinator-Key': KEY } } } };
+    writeFileSync(`${HOME}/.claude.json`, JSON.stringify(cfg, null, 2));
+    await sleep(1500);
+    assert(!(await onNew('never-landed'))?.hosted?.live, 'the fixture: the leftover entry is no desk here (outside the roots)');
+    const tookAgain = await take({ host_id: 'host-test-1', path: NEW2, channel: 'host-test-newfloor', agent: 'second-try', open: false });
+    eq(tookAgain.status, 200, 'taken again under another name');
+    assert(await until(async () => ((await onNew('second-try'))?.hosted?.live ? true : null), 20000), 'a leftover entry of this board\'s is replaced, and the desk registers');
+    assert(!/second-try: could not bind .*already exists/.test(host.log), 'never refused with "already exists in local config"');
+    eq(localCfg().projects?.[NEW2]?.mcpServers?.orchestratinator?.headers?.['X-Agent'], 'second-try', 'and ~/.claude.json names the new agent');
+    await json('/api/floor/desk/leave', { channel: 'host-test-newfloor', agent: 'second-try' });
+    await until(async () => ((await onNew('second-try'))?.hosted?.state === 'offline' ? true : null), 20000);
+    rmSync(NEW, { recursive: true, force: true });
+    rmSync(NEW2, { recursive: true, force: true });
+  }
 
   /* ── releasing a folder from another instance ───────────────────────────────
    * A folder bound to another instance, taken here because the take names

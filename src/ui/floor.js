@@ -7302,8 +7302,10 @@
     const stands = !!msg.rejoin && (floor?.meetings ?? []).some((x) => String(x.id) === String(o.meeting) && x.standing);
     // A room window closing in the desktop app has just made its meeting
     // standing (standHere, 0.17.8), which no payload in hand says yet: its
-    // desks are kept for it now, as heldPlan will keep them from the next
-    // poll's held_other, so the box does not leave the floor in between.
+    // desks are kept for it now, as heldPlan keeps them from the next poll's
+    // held_other. Without this the desks went into leftHere and the box left
+    // the floor for LEFT_HERE_MS (desktop-dev's floor-windows row, 250 ms
+    // samples: off from 1.5 s to 7.2 s after the close).
     if (msg.stand && o.meeting && o.meeting !== 'new') {
       ui.outs.set(k, { at: Date.now(), id: null, held: true, kept: true, meeting: o.meeting });
       render();
