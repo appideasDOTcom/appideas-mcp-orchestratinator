@@ -2,8 +2,8 @@
  [
   "a room's window ends its meeting on close even when the app said it is quitting",
   "src/ui/floor.js",
-  "window.addEventListener('pagehide', () => (ui.meeting?.held ? leaveHeld() : endMeeting({ closing: true })));",
-  "window.addEventListener('pagehide', () => endMeeting({ closing: true }));"
+  "(ui.meeting?.held ? leaveHeld() : IN_APP_UA ? standHere() : endMeeting({ closing: true }))",
+  "(endMeeting({ closing: true }))"
  ],
  [
   "the floor draws nothing for a held meeting",

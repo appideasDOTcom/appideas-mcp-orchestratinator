@@ -1,0 +1,26 @@
+[
+ [
+  "in the app, a room window's close ends its meeting",
+  "src/ui/floor.js",
+  "(ui.meeting?.held ? leaveHeld() : IN_APP_UA ? standHere() : endMeeting({ closing: true }))",
+  "(ui.meeting?.held ? leaveHeld() : endMeeting({ closing: true }))"
+ ],
+ [
+  "the board ignores stand",
+  "src/floor.js",
+  "    if (!final && req.body?.stand === true && !room.ended_at && !room.standing) {",
+  "    if (false) {"
+ ],
+ [
+  "the floor waits for a poll to keep a standing box",
+  "src/ui/floor.js",
+  "    if (msg.stand && o.meeting && o.meeting !== 'new') {",
+  "    if (false) {"
+ ],
+ [
+  "the window does not say stand",
+  "src/ui/floor.js",
+  "    leaveHeld({ stand: true });\n  }",
+  "    leaveHeld();\n  }"
+ ]
+]

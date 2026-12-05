@@ -178,8 +178,13 @@ const cRow = await meetingRow(C.id);
 const cOpen = (await (await fetch(`${base}/api/floor`)).json()).meetings.find((m) => m.id === C.id) ?? null;
 ok(!cRow?.ended_at && cOpen?.standing === true && cOpen?.held_other === true, 'closed by its window controls, the meeting runs on, standing, opened by a click', JSON.stringify({ ended_at: cRow?.ended_at, standing: cOpen?.standing, held_other: cOpen?.held_other }));
 await waited(app1, boxOn(C.id), 'its box stands on the app\'s floor');
-await sleep(5000);
+const seen = [];
+for (let i = 0; i < 10; i++) { seen.push(await app1.evalJs(boxOn(C.id))); await sleep(500); }
+ok(seen.every(Boolean), 'and it stays there', JSON.stringify(seen));
 ok(!(await openWindows()).some((u) => u.includes(`meeting=${C.id}`)), 'and the app\'s floor does not reopen it by itself', JSON.stringify(await openWindows()));
+// app1 is behind app2 since app2 opened: a hidden tab, whose real input
+// can go unanswered under load (seen twice). Brought to the front first.
+await app1.front();
 await app1.press(`svg.room .meetBox[data-meeting="${C.id}"] .meetLabel`);
 const C3 = await attach((u) => isMeeting(u) && u.includes(`meeting=${C.id}`), { timeout: 8000 });
 await waited(C3, `document.querySelectorAll('.m-part').length === 2`, '"In a meeting", pressed, opens the room with both desks');

@@ -7300,6 +7300,15 @@
     // after the window closed and then came back (check-meeting-phone's
     // samples, 2026-11-30). End meeting (`now`, not `rejoin`) is as before.
     const stands = !!msg.rejoin && (floor?.meetings ?? []).some((x) => String(x.id) === String(o.meeting) && x.standing);
+    // A room window closing in the desktop app has just made its meeting
+    // standing (standHere, 0.17.8), which no payload in hand says yet: its
+    // desks are kept for it now, as heldPlan will keep them from the next
+    // poll's held_other, so the box does not leave the floor in between.
+    if (msg.stand && o.meeting && o.meeting !== 'new') {
+      ui.outs.set(k, { at: Date.now(), id: null, held: true, kept: true, meeting: o.meeting });
+      render();
+      return;
+    }
     if (o.meeting && o.meeting !== 'new' && !o.kept && !stands) ui.leftHere.set(k, { meeting: String(o.meeting), at: Date.now() });
     // A meeting room's window closing for a reload (issue #44) says `here`
     // again in a moment, like a popout's; held out for REJOIN_MS so the
@@ -8091,12 +8100,12 @@
    * desks are let go here, as a closing window lets them go, and nothing
    * ends the record. The floor boxes them again from `meetings_held`.
    */
-  function leaveHeld() {
+  function leaveHeld({ stand = false } = {}) {
     const m = ui.meeting;
     if (!m) return;
     stashDraft();
     for (const p of m.parts) {
-      say({ t: 'gone', channel: m.channel, agent: p.agent, id: POP_ID, open: false, rejoin: true });
+      say({ t: 'gone', channel: m.channel, agent: p.agent, id: POP_ID, open: false, rejoin: true, ...(stand ? { stand: true } : {}) });
       p.release?.();
       p.release = null;
     }
@@ -8119,7 +8128,7 @@
         }).catch(() => {});
       } catch { /* the page is going */ }
     }
-    leaveHeld();
+    leaveHeld({ stand: true });
   }
 
   /** End the meeting: every desk back on the floor, the record kept for Resume, and the window closed. */

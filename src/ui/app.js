@@ -734,28 +734,6 @@ window.orchSharing = {
   get: () => (hdr.sharing ? JSON.parse(JSON.stringify(hdr.sharing)) : null),
 };
 
-/* The desktop app's word that its operator is at the desk (board.push,
-   0.17.8; costmo by dialog: "Quiet while at the desk"). The app calls set()
-   on every board page it has, at once on a change and again every 30 s
-   (desktop-dev 7629). Only a page on the board's own machine says it: a page
-   seen remotely, a guest's floor through the relay among them, is not this
-   board's desk, and the board would refuse it (relay_local_only). Until the
-   page knows which it is, the word waits, and goes when the viewer is read. */
-const presence = { want: null, sent: 0 };
-function sayPresence() {
-  if (presence.want == null) return;
-  const viewer = ui.state?.viewer ?? globalThis.floorViewer?.() ?? null;
-  if (!ui.state && !viewer) return;
-  if (viewer?.remote || viewer?.role === 'guest') return;
-  const active = presence.want;
-  presence.want = null;
-  fetch('./api/push/presence', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ active }) })
-    .then(() => { presence.sent = Date.now(); }).catch(() => {});
-}
-window.orchPresence = {
-  set: (v) => { presence.want = !!v?.active; sayPresence(); return true; },
-};
-
 /* ---------- formatting ---------- */
 
 const esc = (s) =>
@@ -3139,7 +3117,6 @@ async function tick({ background = false } = {}) {
     noteReach(false);
   } finally {
     inFlight = false;
-    sayPresence();
   }
 }
 
