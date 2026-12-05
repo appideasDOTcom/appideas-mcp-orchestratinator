@@ -3672,7 +3672,9 @@ try {
       // and the owner is as before.
       const d = (agent, mine, unread = 3) => ({ agent, persona: agent, mine, board: { unread, unread_max_id: 90 } });
       const desks = [d('own', true), d('theirs', false), d('norow', true), d('quiet', true, 0)];
-      const keys = { own: 'nudge:own:90' };
+      // `theirs` has a nudge row too: nudges run both ways, so a guest's
+      // Needs you does list the owner's agent. Only `mine` keeps it out.
+      const keys = { own: 'nudge:own:90', theirs: 'nudge:theirs:90' };
       const guest = { role: 'guest' };
       const gp = readPlan(desks, guest, (x) => keys[x.agent] ?? null);
       eq(gp.rows.map((r) => `${r.agent}:${r.door}:${r.key ?? ''}`), ['own:needs:nudge:own:90'], 'a guest marks only its own agent with a nudge row, through Needs you');
