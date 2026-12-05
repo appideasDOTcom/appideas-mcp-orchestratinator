@@ -10003,7 +10003,10 @@
     // ends in seconds says nothing at all (0.17.6, item 4).
     // A refusal (the license is on another computer) is said at once: it is
     // an answer, and no freeze stands over it.
-    const text = ui.boardRefused || (window.orchOutage?.() ?? 'down') === 'down' ? ui.boardDown ?? '' : '';
+    // On the board view the floor does not poll, so app.js's own refusal
+    // is the one said there (QA's L2 on b487843).
+    const refused = ui.on ? (ui.boardRefused ? ui.boardDown : null) : (window.appRefusal?.() ?? null);
+    const text = refused ?? ((window.orchOutage?.() ?? 'down') === 'down' ? ui.boardDown ?? '' : '');
     if (el.textContent !== text) el.textContent = text;
     el.classList.toggle('hidden', !text);
     document.body.classList.toggle('board-down', !!text);

@@ -134,6 +134,31 @@ console.log('\nthe license is on another computer (0.17.8, service.tunnel v31)')
   const movedAt = Date.now();
   await until(p, `document.getElementById('board-down').classList.contains('hidden')`, 'the license moved here: the line goes', 25000);
   ok(Date.now() - movedAt < 22000, 'with no click, within the longest hold', `${Date.now() - movedAt} ms`);
+
+  // The board view (QA's L2 on b487843): the floor does not poll there, so
+  // app.js's own refusal is the one said, in the same words.
+  const noFreezeFor = async (ms) => { let f = false; for (let i = 0; i < ms / 500; i++) { if (await p.evalJs(`!!document.getElementById('freeze')`)) f = true; await new Promise((r) => setTimeout(r, 500)); } return !f; };
+  await p.evalJs(`document.querySelector('#hdr-group [data-view="board"], [data-view="board"]').click(), 1`);
+  await until(p, `!document.body.classList.contains('view-floor')`, 'the fixture: the board view', 10000);
+  await hopSet({ license: { name: 'Studio PC', online: true } });
+  await until(p, `!document.getElementById('board-down').classList.contains('hidden')`, 'the board view says the refusal', 15000);
+  const bw = await p.evalJs(`document.getElementById('board-down').textContent`);
+  ok(bw === `Your license is on Studio PC. To use ${machine} from here, choose Move license here in its Orchestratinator app’s Settings.`, 'on the board view too, in the same words', bw);
+  ok(await noFreezeFor(6000), 'and no "Reconnecting…" freeze there either (sampled for 6 s)');
+  await hopSet({});
+  await until(p, `document.getElementById('board-down').classList.contains('hidden')`, 'the board view: the license moved here, the line goes', 25000);
+  await p.evalJs(`document.querySelector('#hdr-group [data-view="floor"], [data-view="floor"]').click(), 1`);
+  await until(p, `document.body.classList.contains('view-floor')`, 'the fixture: back on the floor view', 10000);
+
+  // Auto-refresh off (QA's L-c pin): app.js polls nothing by its timer, so
+  // the floor's poll is the only thing saying the board answered.
+  await p.evalJs(`setAutoRefresh(false), 1`);
+  await hopSet({ license: { name: 'Studio PC', online: true } });
+  await until(p, `!document.getElementById('board-down').classList.contains('hidden')`, 'auto-refresh off: the refusal is said', 15000);
+  ok(await noFreezeFor(8000), 'with auto-refresh off, the floor\'s own poll keeps the freeze away (sampled for 8 s)');
+  await hopSet({});
+  await until(p, `document.getElementById('board-down').classList.contains('hidden')`, 'auto-refresh off: the line goes once the license moves', 25000);
+  await p.evalJs(`setAutoRefresh(true), 1`);
 }
 
 console.log('\na relayed board that is away is polled less (task 397)');

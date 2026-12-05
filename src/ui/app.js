@@ -3056,6 +3056,9 @@ function refusalWords(ref, machine) {
 /* ---------- end a short outage ---------- */
 
 const freeze = { since: 0, el: null };
+/** This page's own poll was refused for a reason somebody must act on (refusalOf): its words, or null. The board view draws it (floor.js drawBoardDown). */
+let appRefusal = null;
+window.appRefusal = () => appRefusal;
 /** Every poll says whether the board answered (this file's tick and the floor's). */
 function noteReach(ok) {
   // A board that answers but has just started, its own host not back
@@ -3137,15 +3140,23 @@ async function tick({ background = false } = {}) {
     el.dot.className = 'dot';
     el.dot.title = `connected · updated ${new Date().toLocaleTimeString()}`;
     pollFails = 0; pollHeldUntil = 0;
+    if (appRefusal) { appRefusal = null; window.drawBoardDown?.(); }
     noteReach(true);
   } catch (err) {
     el.dot.className = 'dot down';
     el.dot.title = `cannot reach the server: ${err?.message ?? err}`;
     // Refused for a reason somebody must act on (refusalOf): an answer, so
     // no freeze, and the held 15 s poll to notice it lifting.
-    if (refusalOf(err?.status, err?.body)) {
+    const ref = refusalOf(err?.status, err?.body);
+    if (ref) {
       pollFails = POLL_HOLDS.length;
       pollHeldUntil = Date.now() + pollHold(pollFails, true);
+      // Said in words on either view (QA's L2 on b487843): the board view
+      // polls only this, so without them it was a red dot on a board that
+      // had silently stopped updating.
+      appRefusal = refusalWords(ref, window.floorViewer?.()?.machine ?? ui.state?.viewer?.machine ?? null);
+      el.dot.title = appRefusal;
+      window.drawBoardDown?.();
       noteReach(true);
       return;
     }
