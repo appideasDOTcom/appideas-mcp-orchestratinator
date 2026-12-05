@@ -8938,6 +8938,14 @@
    */
   function meetingKept(channel, key) {
     if ((floor?.meetings_held ?? []).some((m) => m.channel === channel && String(m.id) === String(key))) return true;
+    // No window on this side shows it (`held_other`: a standing meeting, a
+    // phone's or one whose app window was closed, 0.17.8; or the other side's
+    // on a shared floor): a click opens a room here, by 0.16.3's rule. Read
+    // off the board, because a desk's entry here can still be the closed
+    // window's for POP_TTL_MS (keepHeld's drop), and the click then asked a
+    // window that was gone to come forward (check-meeting-held, 0.17.8).
+    const board = (floor?.meetings ?? []).find((m) => m.channel === channel && String(m.id) === String(key));
+    if (board?.held_other && !(board.agents ?? []).some((a) => { const w = ui.popWins.get(`${channel}|${a}`); return !!w && !w.closed; })) return true;
     const mine = [...ui.outs].filter(([k, o]) => k.startsWith(`${channel}|`) && meetBoxKey(o) === key);
     return mine.length > 0 && mine.every(([, o]) => o.kept);
   }

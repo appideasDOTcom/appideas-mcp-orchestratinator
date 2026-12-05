@@ -22,5 +22,11 @@
   "src/ui/floor.js",
   "    leaveHeld({ stand: true });\n  }",
   "    leaveHeld();\n  }"
+ ],
+ [
+  "a press on a standing meeting's box asks a closed window instead of opening one",
+  "src/ui/floor.js",
+  "    if (board?.held_other && !(board.agents",
+  "    if (false && !(board.agents"
  ]
 ]
