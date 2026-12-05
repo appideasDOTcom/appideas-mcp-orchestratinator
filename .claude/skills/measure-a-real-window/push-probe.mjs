@@ -161,6 +161,10 @@ if (p) {
 }
 
 console.log('\n== 5. a desk that ends while asking → its item goes');
+// Run 1's shape (2026-12-05): its end came about 100 s after the host
+// started, past the host's first 60 s heartbeat. PUSH_PROBE_END_AFTER_S holds
+// this case until that long after the probe began.
+{ const at = Number(process.env.PUSH_PROBE_END_AFTER_S || 0) * 1000; if (Date.now() - t0 < at) { log(`waiting until +${at / 1000}s (PUSH_PROBE_END_AFTER_S)`); await sleep(at - (Date.now() - t0)); } }
 mark = await lastId();
 await chat(PERM('END'));
 p = await asking('p');
