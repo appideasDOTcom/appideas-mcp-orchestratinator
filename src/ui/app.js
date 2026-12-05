@@ -3160,6 +3160,10 @@ async function tick({ background = false } = {}) {
       noteReach(true);
       return;
     }
+    // Not a refusal: whatever this page was refused for has passed, and an
+    // outage is said as one (QA's N1 on d606a2d: the license words stood
+    // over a later outage on the board view).
+    if (appRefusal) { appRefusal = null; window.drawBoardDown?.(); }
     pollFails += 1;
     pollHeldUntil = Date.now() + pollHold(pollFails, pageIsRemote());
     noteReach(false);
