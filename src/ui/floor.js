@@ -3417,11 +3417,32 @@
    * only moves forward, so this is the one action here with no undo, and
    * its count is on the control before it is pressed.
    */
-  function readPlan(desks) {
-    const rows = desks
-      .filter((d) => (d.board?.unread ?? 0) > 0 && Number.isInteger(d.board?.unread_max_id))
-      .map((d) => ({ agent: d.agent, persona: d.persona, upTo: d.board.unread_max_id, count: d.board.unread }));
+  function readPlan(desks, viewer = null, needKey = () => null) {
+    const rows = [];
+    for (const d of desks) {
+      if (!((d.board?.unread ?? 0) > 0 && Number.isInteger(d.board?.unread_max_id))) continue;
+      const how = readDoor(d, viewer, needKey);
+      if (!how) continue;
+      rows.push({ agent: d.agent, persona: d.persona, upTo: d.board.unread_max_id, count: d.board.unread, ...how });
+    }
     return { rows, total: rows.reduce((s, r) => s + r.count, 0) };
+  }
+
+  /**
+   * Which door marks a desk's mail read for this viewer, or null for none
+   * (0.17.8's first item; costmo by dialog, QA 7587). The owner uses the
+   * backlog dialog's advance. A guest reaches no /api/admin route at all
+   * (GUEST_DENY), so its own agents go through Needs you's mark read, by the
+   * desk's nudge row (the board's readRefusal is the same rule), and
+   * another operator's agents are offered nothing: Mark read there is the
+   * owner's. A guest's own desk with no nudge row (the board would not
+   * nudge it) has no door either, rather than a button the board refuses.
+   */
+  function readDoor(d, viewer, needKey = () => null) {
+    if (viewer?.role !== 'guest') return { door: 'admin' };
+    if (d?.mine === false) return null;
+    const key = needKey(d);
+    return key ? { door: 'needs', key } : null;
   }
 
   function readChip(plan) {
@@ -3703,7 +3724,7 @@
     const busy = !!ui.bulk.get(ch)?.nudge?.entries.some((e) => e.state === 'line');
     for (const [act, chip] of [
       ['sel-nudge', nudgeChip(nudgePlan(desks), busy)],
-      ['sel-read', readChip(readPlan(desks))],
+      ['sel-read', readChip(readPlan(desks, floor?.viewer, nudgeKeyOf(ch)))],
       ['sel-hide', hideChip(desks)],
     ]) {
       const { g: cg, w } = selChip(x, act, chip, ch);
@@ -7279,6 +7300,17 @@
     // after the window closed and then came back (check-meeting-phone's
     // samples, 2026-11-30). End meeting (`now`, not `rejoin`) is as before.
     const stands = !!msg.rejoin && (floor?.meetings ?? []).some((x) => String(x.id) === String(o.meeting) && x.standing);
+    // A room window closing in the desktop app has just made its meeting
+    // standing (standHere, 0.17.8), which no payload in hand says yet: its
+    // desks are kept for it now, as heldPlan keeps them from the next poll's
+    // held_other. Without this the desks went into leftHere and the box left
+    // the floor for LEFT_HERE_MS (desktop-dev's floor-windows row, 250 ms
+    // samples: off from 1.5 s to 7.2 s after the close).
+    if (msg.stand && o.meeting && o.meeting !== 'new') {
+      ui.outs.set(k, { at: Date.now(), id: null, held: true, kept: true, meeting: o.meeting });
+      render();
+      return;
+    }
     if (o.meeting && o.meeting !== 'new' && !o.kept && !stands) ui.leftHere.set(k, { meeting: String(o.meeting), at: Date.now() });
     // A meeting room's window closing for a reload (issue #44) says `here`
     // again in a moment, like a popout's; held out for REJOIN_MS so the
@@ -8070,16 +8102,35 @@
    * desks are let go here, as a closing window lets them go, and nothing
    * ends the record. The floor boxes them again from `meetings_held`.
    */
-  function leaveHeld() {
+  function leaveHeld({ stand = false } = {}) {
     const m = ui.meeting;
     if (!m) return;
     stashDraft();
     for (const p of m.parts) {
-      say({ t: 'gone', channel: m.channel, agent: p.agent, id: POP_ID, open: false, rejoin: true });
+      say({ t: 'gone', channel: m.channel, agent: p.agent, id: POP_ID, open: false, rejoin: true, ...(stand ? { stand: true } : {}) });
       p.release?.();
       p.release = null;
     }
     closeStream();
+  }
+
+  /**
+   * The room's window closing in the desktop app (0.17.8): the meeting goes
+   * on, standing (`stand` on /meeting/end; the board's standMeeting), with
+   * its desks let go here as a held window lets them go. A reload is the same
+   * close followed by the reloaded window's /open, which takes it back.
+   */
+  function standHere() {
+    const m = ui.meeting;
+    if (!m || m.phase === 'ended' || m.phase === 'failed') return;
+    if (m.id) {
+      try {
+        fetch('./api/floor/meeting/end', {
+          method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: m.id, final: false, stand: true, window: POP_ID }),
+        }).catch(() => {});
+      } catch { /* the page is going */ }
+    }
+    leaveHeld({ stand: true });
   }
 
   /** End the meeting: every desk back on the floor, the record kept for Resume, and the window closed. */
@@ -8889,6 +8940,14 @@
    */
   function meetingKept(channel, key) {
     if ((floor?.meetings_held ?? []).some((m) => m.channel === channel && String(m.id) === String(key))) return true;
+    // No window on this side shows it (`held_other`: a standing meeting, a
+    // phone's or one whose app window was closed, 0.17.8; or the other side's
+    // on a shared floor): a click opens a room here, by 0.16.3's rule. Read
+    // off the board, because a desk's entry here can still be the closed
+    // window's for POP_TTL_MS (keepHeld's drop), and the click then asked a
+    // window that was gone to come forward (check-meeting-held, 0.17.8).
+    const board = (floor?.meetings ?? []).find((m) => m.channel === channel && String(m.id) === String(key));
+    if (board?.held_other && !(board.agents ?? []).some((a) => { const w = ui.popWins.get(`${channel}|${a}`); return !!w && !w.closed; })) return true;
     const mine = [...ui.outs].filter(([k, o]) => k.startsWith(`${channel}|`) && meetBoxKey(o) === key);
     return mine.length > 0 && mine.every(([, o]) => o.kept);
   }
@@ -9484,12 +9543,20 @@
     return `<section class="lw-sec${under ? ' in-meeting' : ''}">${head}${rows ? `<div class="lw-rows" role="list">${rows}</div>` : ''}</section>`;
   }
 
+  /**
+   * The empty Needs you window, as the phone draws it (costmo, 0.17.8: "like
+   * that of the mobile app … a large service bell icon"; site-designer's
+   * E1–E5). The phone's glyph, Lucide's ConciergeBell (ISC, as the plane's
+   * notice beside AUTO_PLANE_PATH), never BELL_GLYPH: that is the nudge mark,
+   * and an empty list must not look like a nudge. Not a button, no motion.
+   */
+  const EMPTY_NEEDS_HTML = `<div class="lw-empty"><svg class="lw-empty-bell" viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20a1 1 0 0 1-1-1v-1a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v1a1 1 0 0 1-1 1Z"/><path d="M20 16a8 8 0 1 0-16 0"/><path d="M12 4v4"/><path d="M10 4h4"/></svg><div class="lw-empty-title">Nobody needs you</div><div class="lw-empty-detail">Anyone who needs you will show up here.</div></div>`;
   function needsBody() {
     const lw = ui.listwin;
     const needs = floor.needs ?? [];
     const g = NEEDS_GROUPINGS.find((x) => x.id === lw.grouping);
     const top = `<div class="lw-top"><h1>Needs you</h1><button type="button" class="lw-group${lw.grouping === 'none' ? '' : ' on'}" data-lw="groups" title="Group by: ${esc(g.label)}" aria-label="Group by: ${esc(g.label)}">${LAYERS_GLYPH}</button></div>`;
-    if (!needs.length) return `${top}<div class="lw-empty">Nobody needs you</div>`;
+    if (!needs.length) return `${top}${EMPTY_NEEDS_HTML}`;
     const sections = needSections(needs, lw.grouping);
     const blocks = lw.grouping === 'none' ? [sections] : needBlocks(sections);
     const width = (window.innerWidth || 1100) - 32;
@@ -9934,7 +10001,12 @@
     // Only once a short outage's freeze has given up (app.js, freezePlan):
     // before that the page is frozen under "Reconnecting…", and a blip that
     // ends in seconds says nothing at all (0.17.6, item 4).
-    const text = (window.orchOutage?.() ?? 'down') === 'down' ? ui.boardDown ?? '' : '';
+    // A refusal (the license is on another computer) is said at once: it is
+    // an answer, and no freeze stands over it.
+    // On the board view the floor does not poll, so app.js's own refusal
+    // is the one said there (QA's L2 on b487843).
+    const refused = ui.on ? (ui.boardRefused ? ui.boardDown : null) : (window.appRefusal?.() ?? null);
+    const text = refused ?? ((window.orchOutage?.() ?? 'down') === 'down' ? ui.boardDown ?? '' : '');
     if (el.textContent !== text) el.textContent = text;
     el.classList.toggle('hidden', !text);
     document.body.classList.toggle('board-down', !!text);
@@ -10163,6 +10235,12 @@
   // Who is looking, for the building picker (app.js) on a page that polls
   // only the floor.
   window.floorViewer = () => floor?.viewer ?? null;
+  /** A desk's nudge row on this viewer's Needs you, by its key, or null. */
+  function nudgeKeyOf(channel) {
+    return (d) => (floor?.needs ?? []).find((n) => n.type === 'nudge' && n.channel === channel && n.agent === d?.agent)?.key ?? null;
+  }
+  /** The backlog dialog's door for marking a desk's mail read (readDoor): {door: 'admin'}, {door: 'needs', key}, or null. */
+  window.floorReadDoor = (channel, agent) => readDoor(deskOn(channel, agent) ?? { agent }, floor?.viewer, nudgeKeyOf(channel));
 
   /** Ride to a floor, or back out to the building. */
   function setFloor(name) {
@@ -10201,23 +10279,32 @@
       // `starting`): every desk would read host-offline for a few seconds
       // and the floor empty out. A page that has a floor keeps it, and the
       // poll counts as not reached, so the freeze covers a long one.
+      ui.boardRefused = false;
       if (r.ok) {
         const next = await r.json();
         ui.floorUnheard = false;
         ui.starting = !!next.starting && floorRead && !!floor;
         if (!ui.starting) { floor = next; floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); window.orchHeader?.floor(floor); }
+      } else {
+        const body = await r.json().catch(() => null);
+        // Refused until somebody acts (the license is on another computer,
+        // app.js refusalOf): said at once, never frozen over as an outage.
+        const ref = window.refusalOf?.(r.status, body) ?? null;
+        ui.boardRefused = !!ref;
+        ui.boardDown = ref ? window.refusalWords(ref, floor?.viewer?.machine ?? null) : boardDownWords(r.status, body?.error ?? null);
       }
-      else ui.boardDown = boardDownWords(r.status, (await r.json().catch(() => null))?.error ?? null);
-    } catch { ui.boardDown = boardDownWords(0, null); }
+    } catch { ui.boardRefused = false; ui.boardDown = boardDownWords(0, null); }
     // A relayed page whose board has stopped answering polls it less (task
     // 397; pollHold in app.js has the measurement and the steps). Counted on
     // /api/floor alone, and only the timer waits: a poll an action asks for
     // still goes.
-    if (ui.boardDown) ui.floorUnheard = !!floor;
-    if (ui.boardDown) { ui.pollFails = (ui.pollFails ?? 0) + 1; ui.pollHeldUntil = Date.now() + (window.pollHold?.(ui.pollFails, !!floor?.viewer?.remote) ?? 0); }
+    if (ui.boardDown) ui.floorUnheard = !!floor && !ui.boardRefused;
+    // A refusal goes straight to the longest hold: nothing changes it but a
+    // person on another computer, and the first three quick tries are for a blip.
+    if (ui.boardDown) { ui.pollFails = ui.boardRefused ? 8 : (ui.pollFails ?? 0) + 1; ui.pollHeldUntil = Date.now() + (window.pollHold?.(ui.pollFails, !!floor?.viewer?.remote || ui.boardRefused) ?? 0); }
     else { ui.pollFails = 0; ui.pollHeldUntil = 0; }
     // A short outage freezes the page rather than emptying it (app.js, freezePlan).
-    window.orchReach?.(!ui.boardDown && !ui.starting);
+    window.orchReach?.((!ui.boardDown || ui.boardRefused) && !ui.starting);
     // Meetings kept with no window (0.14.4): boxed as if a room had them.
     if (ui.floorTab) keepHeld();
     // What happened to bulk nudges still in line, against the payload just read.
@@ -11082,14 +11169,17 @@
     }
 
     if (kind === 'read') {
-      const plan = readPlan(desks);
+      const plan = readPlan(desks, floor?.viewer, nudgeKeyOf(channel));
       if (!plan.total) return;
       const rec = { kind: 'read', at: Date.now(), entries: plan.rows.map((r) => ({ ...r, state: 'sending' })) };
       b.read = rec;
       render();
       for (const e of rec.entries) {
         try {
-          const got = await post('./api/admin/agent/advance', { channel, agent: e.agent, up_to_id: e.upTo });
+          const got = e.door === 'needs'
+            ? await post('./api/floor/needs/read', { keys: [e.key] })
+            : await post('./api/admin/agent/advance', { channel, agent: e.agent, up_to_id: e.upTo });
+          if (e.door === 'needs' && !got.read?.length) throw new Error(got.skipped?.[0]?.code ?? 'nothing was marked read');
           e.state = 'done';
           e.cleared = got.cleared ?? e.count;
         } catch (err) {
@@ -11831,11 +11921,19 @@
     startMeeting(meetingSpec);
     if (!LOCKS) setInterval(() => meetingAnnounce(), POP_BEAT_MS);
     setInterval(meetingTouch, MEETING_TOUCH_MS);
-    // Closing the window ends the meeting (the issue's 7), and so does a
-    // reload, which then opens the room again from its address. Not when
-    // the desktop app said it is quitting (hold, below): then the meeting is
-    // kept, and the room comes back at the app's next launch.
-    window.addEventListener('pagehide', () => (ui.meeting?.held ? leaveHeld() : endMeeting({ closing: true })));
+    // In a browser, closing the window ends the meeting (the issue's 7), and
+    // so does a reload, which then opens the room again from its address.
+    // Not when the desktop app said it is quitting (hold, below): then the
+    // meeting is kept, and the room comes back at the app's next launch.
+    // And in the desktop app, closing a room's window never ends it (costmo,
+    // 0.17.8, reversing 2026-11-20 for the app: "When an operator closes a
+    // meeting room's window using window controls, the meeting should stay
+    // in place and running (uninterrupted)"; only End meeting ends it). The
+    // window makes it standing, as a phone's meeting is (standHere), so the
+    // app's floor boxes it and opens it on a click, never by itself: held,
+    // it would be reopened at once (heldPlan). A browser cannot tell a close
+    // from a tab it will never come back to, so the browser is as it was.
+    window.addEventListener('pagehide', () => (ui.meeting?.held ? leaveHeld() : IN_APP_UA ? standHere() : endMeeting({ closing: true })));
     /*
      * The desktop app's word, before it quits (0.14.4; costmo, 2026-11-20:
      * a meeting outlives a quit of the app, and closing the room's own

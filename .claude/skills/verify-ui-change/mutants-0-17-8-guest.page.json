@@ -1,0 +1,20 @@
+[
+ [
+  "the guest's bulk Mark read counts the owner's agents",
+  "src/ui/floor.js",
+  "    if (d?.mine === false) return null;\n",
+  "\n"
+ ],
+ [
+  "the guest's bulk Mark read posts advance",
+  "src/ui/floor.js",
+  "          const got = e.door === 'needs'",
+  "          const got = false"
+ ],
+ [
+  "the guest's dialog offers the owner's Mark all read",
+  "src/ui/app.js",
+  "  const door = guest ? (window.floorReadDoor?.(channel, agent) ?? null) : { door: 'admin' };",
+  "  const door = { door: 'admin' };"
+ ]
+]

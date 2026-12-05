@@ -104,6 +104,72 @@ ok(await p.evalJs(`document.querySelector('#hdr-pop [data-k="computer"]')?.textC
 await p.key('Escape');
 await p.shot(`${shots}/relayed-floor.png`, null, { scale: 1 });
 
+console.log('\nthe license is on another computer (0.17.8, service.tunnel v31)');
+// The service answers an owner reaching a board that does not hold the
+// license 403 license_elsewhere (costmo's "Move license here"). An answer,
+// not an outage: said at once, no "Reconnecting…" freeze, polled on the
+// held schedule, gone when the license moves.
+{
+  const hopSet = async (body) => (await fetch(`${base}/__hop/away`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+  await p.front();
+  await hopSet({ license: { name: 'Studio PC', online: true } });
+  const refAt = Date.now();
+  await until(p, `!document.getElementById('board-down').classList.contains('hidden')`, 'the refusal is said', 15000);
+  ok(Date.now() - refAt < 8000, 'said at once, not after a two-minute freeze', `${Date.now() - refAt} ms`);
+  const words = await p.evalJs(`document.getElementById('board-down').textContent`);
+  ok(words === `Your license is on Studio PC. To use ${machine} from here, choose Move license here in its Orchestratinator app\u2019s Settings.`, 'it names the computer the license is on, and this board\'s', words);
+  let froze = false;
+  for (let i = 0; i < 12; i++) { if (await p.evalJs(`!!document.getElementById('freeze')`)) froze = true; await new Promise((r) => setTimeout(r, 500)); }
+  ok(!froze, 'and no "Reconnecting…" freeze stands over it (sampled for 6 s)');
+  ok(await p.evalJs(`document.body.classList.contains('board-down')`), 'the floor is dimmed under it');
+  await hopSet({ license: { name: 'Studio PC', online: true } });   // counts from here
+  await new Promise((r) => setTimeout(r, 20000));
+  const asked = await (await fetch(`${base}/__hop/away`)).json();
+  const n = ['/api/floor', '/api/state', '/api/activity'].reduce((s, k) => s + (asked.asked[k] ?? 0), 0);
+  ok(n >= 1 && n <= 8, 'it polls on the held schedule, not at full pace and not never', `${n} polls in 20 s`);
+  await hopSet({ license: { name: 'Studio PC', online: false } });
+  await until(p, `/which is offline/.test(document.getElementById('board-down').textContent)`, 'an offline licensed computer is said', 25000);
+  ok(/^Your license is on Studio PC, which is offline\./.test(await p.evalJs(`document.getElementById('board-down').textContent`)), 'and says the licensed computer is offline when it is');
+  await hopSet({});
+  const movedAt = Date.now();
+  await until(p, `document.getElementById('board-down').classList.contains('hidden')`, 'the license moved here: the line goes', 25000);
+  ok(Date.now() - movedAt < 22000, 'with no click, within the longest hold', `${Date.now() - movedAt} ms`);
+
+  // The board view (QA's L2 on b487843): the floor does not poll there, so
+  // app.js's own refusal is the one said, in the same words.
+  const noFreezeFor = async (ms) => { let f = false; for (let i = 0; i < ms / 500; i++) { if (await p.evalJs(`!!document.getElementById('freeze')`)) f = true; await new Promise((r) => setTimeout(r, 500)); } return !f; };
+  await p.evalJs(`document.querySelector('#hdr-group [data-view="board"], [data-view="board"]').click(), 1`);
+  await until(p, `!document.body.classList.contains('view-floor')`, 'the fixture: the board view', 10000);
+  await hopSet({ license: { name: 'Studio PC', online: true } });
+  await until(p, `!document.getElementById('board-down').classList.contains('hidden')`, 'the board view says the refusal', 15000);
+  const bw = await p.evalJs(`document.getElementById('board-down').textContent`);
+  ok(bw === `Your license is on Studio PC. To use ${machine} from here, choose Move license here in its Orchestratinator app’s Settings.`, 'on the board view too, in the same words', bw);
+  ok(await noFreezeFor(6000), 'and no "Reconnecting…" freeze there either (sampled for 6 s)');
+  // Then the board goes away for real (QA's N1 on d606a2d): the license
+  // words go, and the outage is said as one, by its freeze. Past the 15 s
+  // hold a refusal sets.
+  await hopSet({ away: true });
+  await until(p, `!!document.getElementById('freeze')`, 'the board view: a real outage after the refusal freezes the page', 30000);
+  ok(!/Your license is on/.test(await p.evalJs(`document.getElementById('board-down').textContent`)), 'and the license words are gone from the board view', await p.evalJs(`document.getElementById('board-down').textContent`));
+  ok(/^Reconnecting to /.test(await p.evalJs(`document.querySelector('#freeze .freeze-toast')?.textContent ?? ''`)), 'the outage is said as one, "Reconnecting to <computer>…"');
+  await hopSet({ license: { name: 'Studio PC', online: true } });
+  await until(p, `/Your license is on/.test(document.getElementById('board-down').textContent) && !document.getElementById('freeze')`, 'the board view: refused again, the words are back and the freeze lifts', 30000);
+  await hopSet({});
+  await until(p, `document.getElementById('board-down').classList.contains('hidden')`, 'the board view: the license moved here, the line goes', 25000);
+  await p.evalJs(`document.querySelector('#hdr-group [data-view="floor"], [data-view="floor"]').click(), 1`);
+  await until(p, `document.body.classList.contains('view-floor')`, 'the fixture: back on the floor view', 10000);
+
+  // Auto-refresh off (QA's L-c pin): app.js polls nothing by its timer, so
+  // the floor's poll is the only thing saying the board answered.
+  await p.evalJs(`setAutoRefresh(false), 1`);
+  await hopSet({ license: { name: 'Studio PC', online: true } });
+  await until(p, `!document.getElementById('board-down').classList.contains('hidden')`, 'auto-refresh off: the refusal is said', 15000);
+  ok(await noFreezeFor(8000), 'with auto-refresh off, the floor\'s own poll keeps the freeze away (sampled for 8 s)');
+  await hopSet({});
+  await until(p, `document.getElementById('board-down').classList.contains('hidden')`, 'auto-refresh off: the line goes once the license moves', 25000);
+  await p.evalJs(`setAutoRefresh(true), 1`);
+}
+
 console.log('\na relayed board that is away is polled less (task 397)');
 // The hop answers as the service's relay does while the board's computer is
 // off (503 board_offline) and counts what it is asked. desktop-dev measured

@@ -112,6 +112,16 @@ try {
   await sleep(200);
   assert(waited > 2900 && !/slow/.test(after()), `a work poll that takes its own wait (${waited}ms) is not slow`);
 
+  // The push summary is the service's long poll (board.push, 0.17.8; QA's F1
+  // on #81): held on an unchanged rev for its wait, it is not slow either.
+  const rev = (await get('/api/push/summary').then((r) => r.json())).rev;
+  after = since();
+  const t1 = Date.now();
+  const held2 = await get(`/api/push/summary?since=${rev}&wait=3`).then((r) => r.json());
+  const waited2 = Date.now() - t1;
+  await sleep(200);
+  assert(held2.rev === rev && waited2 > 2900 && !/slow/.test(after()), `a push summary poll held for its own wait (${waited2}ms) is not slow`, after());
+
   after = since();
   const ac = new AbortController();
   const stream = await fetch(`${BASE}/api/floor/stream?channel=c&agent=a`, { signal: ac.signal });

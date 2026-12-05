@@ -293,6 +293,65 @@ if (process.env.DB_FILE) {
   await fetch(`${direct}/api/floor/autopilot`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'beta', agents: ['fay', 'oli'], on: false }) });
 } else ok(false, 'DB_FILE is not set: run this through run-check-guest.sh');
 
+console.log('\nMark read, from a guest (0.17.8\'s first item; costmo by dialog, QA 7587)');
+// A guest reaches no /api/admin route, so the page offered it a Mark read the
+// board then refused. Now its own agent is marked through Needs you's route,
+// and the owner's agent is offered nothing, in the bulk select and the dialog.
+if (process.env.DB_FILE) {
+  const { createRequire } = await import('node:module');
+  const Database = createRequire(new URL('../../../package.json', import.meta.url))('better-sqlite3');
+  const mdb = new Database(process.env.DB_FILE);
+  for (const a of ['fay', 'gwen']) {
+    mdb.prepare(`INSERT OR IGNORE INTO agents (channel, agent) VALUES ('beta', ?)`).run(a);
+    for (const n of [1, 2]) mdb.prepare(`INSERT INTO messages (channel, from_agent, to_agent, body) VALUES ('beta', 'oli', ?, ?)`).run(a, JSON.stringify(`mail ${n} for ${a}`));
+  }
+  mdb.close();
+  const unread = async (a) => (await (await fetch(`${direct}/api/floor`)).json()).channels.find((c) => c.channel === 'beta')?.desks.find((d) => d.agent === a)?.board?.unread ?? 0;
+  await g.goto(`${guestBase}/?floor=beta`);
+  await until(g, `fetch('./api/floor').then((r) => r.json()).then((j) => { const ds = j.channels.find((c) => c.channel === 'beta')?.desks ?? []; return ds.find((d) => d.agent === 'gwen')?.board?.unread === 2 && ds.find((d) => d.agent === 'fay')?.board?.unread === 2 && (j.needs ?? []).some((n) => n.type === 'nudge' && n.agent === 'gwen'); })`, 'the fixture: two unread each for fay (the owner\'s) and gwen (Gail\'s), and gwen\'s Needs you row', 15000);
+  await g.front();
+  await until(g, `!!document.querySelector('svg.room[data-channel="beta"] .roomSel')`, 'select desks is drawn');
+  await g.click('svg.room[data-channel="beta"] .roomSel');
+  await until(g, `!!document.querySelector('svg.room.selecting')`, 'selecting');
+  await g.click('svg.room[data-channel="beta"] .selAll');
+  await until(g, `document.querySelector('svg.room[data-channel="beta"] [data-act="sel-read"]')?.getAttribute('aria-disabled') === 'false'`, 'Mark read is offered');
+  const chip = await g.evalJs(`document.querySelector('svg.room[data-channel="beta"] [data-act="sel-read"] .selChipText').textContent`);
+  ok(chip === 'Mark read · 2', 'with every desk checked, the guest\'s Mark read counts its own gwen\'s two, not the owner\'s fay\'s', chip);
+  await g.evalJs(`document.querySelector('svg.room[data-channel="beta"] [data-act="sel-read"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), 1`);
+  await until(g, `!document.querySelector('svg.room.selecting')`, 'Mark read sends and closes the selection');
+  let gw = 2;
+  for (let i = 0; i < 20 && gw; i++) { await new Promise((r) => setTimeout(r, 250)); gw = await unread('gwen'); }
+  ok(gw === 0, 'gwen\'s mail is marked read on the board (through Needs you\'s route)', `gwen unread ${gw}`);
+  ok(await unread('fay') === 2, 'and the owner\'s fay is untouched');
+  ok(await g.evalJs(`!document.querySelector('svg.room[data-channel="beta"] .missBar, svg.room[data-channel="beta"] .p-miss')`), 'and nothing on the room says a desk was missed');
+  await g.evalJs(`backlogDialog('beta', 'fay'), 1`);
+  await until(g, `!!document.querySelector('dialog[open] .task-list')`, 'the owner\'s fay\'s unread dialog opens for the guest');
+  const dlg = await g.evalJs(`JSON.stringify({ advance: !!document.querySelector('dialog[open] [data-do="advance"]'), needs: !!document.querySelector('dialog[open] [data-do="read-needs"]'), close: !!document.querySelector('dialog[open] [data-do="read-to"]'), reassign: !!document.querySelector('dialog[open] [data-reassign-msg]'), note: document.querySelector('dialog[open] .dlg-note')?.textContent ?? '' })`).then(JSON.parse);
+  ok(!dlg.advance && !dlg.needs && !dlg.close && !dlg.reassign && /its own operator/.test(dlg.note), 'and offers no Mark all read, close or reassign, saying it is its own operator\'s', JSON.stringify(dlg));
+  await g.key('Escape');
+  // The guest's OWN agent, from its unread dialog (QA's R2 on #81): Mark all
+  // read there is Needs you's route by gwen's nudge row (read-needs), pressed
+  // as a person presses it.
+  const mdb2 = new Database(process.env.DB_FILE);
+  for (const n of [3, 4]) mdb2.prepare(`INSERT INTO messages (channel, from_agent, to_agent, body) VALUES ('beta', 'oli', 'gwen', ?)`).run(JSON.stringify(`mail ${n} for gwen`));
+  mdb2.close();
+  await until(g, `fetch('./api/floor').then((r) => r.json()).then((j) => { const ds = j.channels.find((c) => c.channel === 'beta')?.desks ?? []; return ds.find((d) => d.agent === 'gwen')?.board?.unread === 2 && (j.needs ?? []).some((n) => n.type === 'nudge' && n.agent === 'gwen'); })`, 'the fixture: two more unread for gwen, and its Needs you row', 15000);
+  // The dialog reads app.js's /api/state copy, and its door the floor's needs[]: both polls, a moment.
+  await new Promise((r) => setTimeout(r, 3500));
+  await g.evalJs(`backlogDialog('beta', 'gwen'), 1`);
+  await until(g, `!!document.querySelector('dialog[open] [data-do="read-needs"]')`, 'gwen\'s unread dialog offers the guest Mark all read', 15000);
+  const own = await g.evalJs(`JSON.stringify({ advance: !!document.querySelector('dialog[open] [data-do="advance"]'), close: !!document.querySelector('dialog[open] [data-do="read-to"]'), reassign: !!document.querySelector('dialog[open] [data-reassign-msg]') })`).then(JSON.parse);
+  ok(!own.advance && !own.close && !own.reassign, 'on its own gwen the dialog\'s Mark all read is Needs you\'s, with no admin advance, close or reassign', JSON.stringify(own));
+  await g.click('dialog[open] [data-do="read-needs"]');
+  gw = 2;
+  for (let i = 0; i < 20 && gw; i++) { await new Promise((r) => setTimeout(r, 250)); gw = await unread('gwen'); }
+  ok(gw === 0, 'pressed, gwen\'s mail is marked read on the board', `gwen unread ${gw}`);
+  ok(await unread('fay') === 2, 'and the owner\'s fay still has its two');
+  const err = await g.evalJs(`document.querySelector('dialog[open] .err, dialog[open] .dlg-err')?.textContent ?? ''`);
+  ok(!err, 'and the dialog says no refusal', err);
+  await g.key('Escape');
+} else ok(false, 'DB_FILE is not set: run this through run-check-guest.sh');
+
 console.log('\na guest\'s card grows and shrinks, and the page follows with no reload (#69)');
 if (process.env.CARD_FILE) {
   const { writeFileSync } = await import('node:fs');

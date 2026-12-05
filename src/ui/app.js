@@ -1547,8 +1547,21 @@ async function backlogDialog(channel, agent, seen = null) {
   const names = (c?.agents ?? []).map((x) => x.agent);
   const who = nameAndId(channel, agent);
   const list = a.unread_list ?? [];
+  // A guest reaches no /api/admin route, so it gets no reassign, no close and
+  // no advance here: its own agent's mail is marked read through Needs you's
+  // route, and another operator's is not offered at all (floorReadDoor,
+  // 0.17.8's first item). The owner's dialog is as it was.
+  const guest = window.floorViewer?.()?.role === 'guest';
+  const door = guest ? (window.floorReadDoor?.(channel, agent) ?? null) : { door: 'admin' };
 
-  const rows = list.length ? list.map((m) => `
+  const rows = list.length ? list.map((m) => guest ? `
+    <div class="task-row">
+      <div>
+        <span class="ref">#${m.id}</span> <span class="title">${esc(excerpt(m.body))}</span>
+        <span class="badge ${m.to ? 'opened' : 'claimed'}">${m.to ? 'direct' : 'broadcast'}</span>
+        <div class="muted mono tiny">sent by ${esc(nameOf(channel, m.from))} · ${age(m.created_at)}</div>
+      </div>
+    </div>` : `
     <div class="task-row">
       <div>
         <span class="ref">#${m.id}</span> <span class="title">${esc(excerpt(m.body))}</span>
@@ -1573,15 +1586,17 @@ async function backlogDialog(channel, agent, seen = null) {
       on <span class="mono">${esc(channel)}</span> · ${esc(a.presence)}${a.sessions ? ` · ${a.sessions} live session${n(a.sessions)}` : ''} · seen ${age(a.last_seen)}${a.unread > list.length ? ` · showing ${list.length} of ${a.unread}` : ''}
     </p>
     <div class="task-list">${rows}</div>
-    <p class="dlg-note">
+    ${guest ? `<p class="dlg-note">${door ? 'Mark all read marks these read for this agent. The log keeps the record.' : `Marking ${esc(nameOf(channel, agent))}'s messages read is its own operator's.`}</p>` : `<p class="dlg-note">
       Whether an agent has seen a message is one cursor, not a flag per message — so <b>close</b> marks that
       message read <b>and anything older than it</b>. Closing the top row is the same as marking all read.
       Either way ${esc(nameOf(channel, agent))} never sees them, and the log keeps the record. Changing the dropdown re-addresses
       the message immediately.
-    </p>
+    </p>`}
     <div class="dlg-foot">
       <button type="button" class="btn" data-do="cancel">Cancel</button>
-      <button type="button" class="btn primary" data-do="advance" data-up-to="${upTo}" ${at}>Mark all read (operator)</button>
+      ${!door ? ''
+        : door.door === 'needs' ? `<button type="button" class="btn primary" data-do="read-needs" data-key="${esc(door.key)}" ${at}>Mark all read</button>`
+        : `<button type="button" class="btn primary" data-do="advance" data-up-to="${upTo}" ${at}>Mark all read (operator)</button>`}
     </div>
   `);
 }
@@ -2981,7 +2996,13 @@ const POLL_TIMEOUT_MS = 8000;
 async function getJson(url) {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      // The status and the body go with the error, for refusalOf.
+      const e = new Error(`HTTP ${res.status}`);
+      e.status = res.status;
+      e.body = await res.json().catch(() => null);
+      throw e;
+    }
     return await res.json();
   } catch (err) {
     throw err?.name === 'TimeoutError' ? new Error(`no answer in ${POLL_TIMEOUT_MS / 1000} s`) : err;
@@ -3009,9 +3030,35 @@ function freezePlan(downSince, nowMs) {
 function freezeWords(machine) {
   return machine ? `Reconnecting to ${machine}\u2026` : 'Reconnecting\u2026';
 }
+/**
+ * A relayed board the service will not open for this viewer until somebody
+ * acts: the owner's license is on another of their computers (service.tunnel
+ * v31, 0.17.8; costmo's ruling, "Move license here"). That is an answer, not
+ * an outage: the page does not freeze under "Reconnecting…" for two minutes
+ * and then say the board isn't answering, which is what any other refusal
+ * reads as. It says why at once, and polls on the held schedule (15 s), so a
+ * Move made on that computer clears it with no click. The words are
+ * site-designer's phone line (L6, as amended in 8025), with the offline
+ * clause of the desktop's L1.
+ */
+const REFUSAL_CODES = new Set(['license_elsewhere']);
+function refusalOf(status, body) {
+  if (status !== 403 || !body || !REFUSAL_CODES.has(body.error)) return null;
+  const lb = body.licensed_board && typeof body.licensed_board === 'object' ? body.licensed_board : null;
+  const name = typeof lb?.name === 'string' && lb.name.trim() ? lb.name.trim() : null;
+  return { code: body.error, licensed: lb ? { name, online: lb.online !== false } : null };
+}
+function refusalWords(ref, machine) {
+  const where = ref?.licensed?.name ?? 'another computer';
+  const offline = ref?.licensed?.name && ref.licensed.online === false ? ', which is offline' : '';
+  return `Your license is on ${where}${offline}. To use ${machine ? machine : 'this board\u2019s computer'} from here, choose Move license here in its Orchestratinator app\u2019s Settings.`;
+}
 /* ---------- end a short outage ---------- */
 
 const freeze = { since: 0, el: null };
+/** This page's own poll was refused for a reason somebody must act on (refusalOf): its words, or null. The board view draws it (floor.js drawBoardDown). */
+let appRefusal = null;
+window.appRefusal = () => appRefusal;
 /** Every poll says whether the board answered (this file's tick and the floor's). */
 function noteReach(ok) {
   // A board that answers but has just started, its own host not back
@@ -3093,10 +3140,30 @@ async function tick({ background = false } = {}) {
     el.dot.className = 'dot';
     el.dot.title = `connected · updated ${new Date().toLocaleTimeString()}`;
     pollFails = 0; pollHeldUntil = 0;
+    if (appRefusal) { appRefusal = null; window.drawBoardDown?.(); }
     noteReach(true);
   } catch (err) {
     el.dot.className = 'dot down';
     el.dot.title = `cannot reach the server: ${err?.message ?? err}`;
+    // Refused for a reason somebody must act on (refusalOf): an answer, so
+    // no freeze, and the held 15 s poll to notice it lifting.
+    const ref = refusalOf(err?.status, err?.body);
+    if (ref) {
+      pollFails = POLL_HOLDS.length;
+      pollHeldUntil = Date.now() + pollHold(pollFails, true);
+      // Said in words on either view (QA's L2 on b487843): the board view
+      // polls only this, so without them it was a red dot on a board that
+      // had silently stopped updating.
+      appRefusal = refusalWords(ref, window.floorViewer?.()?.machine ?? ui.state?.viewer?.machine ?? null);
+      el.dot.title = appRefusal;
+      window.drawBoardDown?.();
+      noteReach(true);
+      return;
+    }
+    // Not a refusal: whatever this page was refused for has passed, and an
+    // outage is said as one (QA's N1 on d606a2d: the license words stood
+    // over a later outage on the board view).
+    if (appRefusal) { appRefusal = null; window.drawBoardDown?.(); }
     pollFails += 1;
     pollHeldUntil = Date.now() + pollHold(pollFails, pageIsRemote());
     noteReach(false);
@@ -3251,6 +3318,15 @@ el.dlgBody.addEventListener('click', (e) => {
       break;
     case 'advance':
       act(() => admin('agent/advance', { channel: d.channel, agent: d.agent, up_to_id: Number(d.upTo) }));
+      break;
+    // A guest's own agent (floorReadDoor): Needs you's mark read, by the
+    // agent's nudge row, since a guest reaches no /api/admin route.
+    case 'read-needs':
+      act(async () => {
+        const got = await floorPost('needs/read', { keys: [d.key] });
+        if (!got?.read?.length) throw new Error(got?.skipped?.[0]?.code === 'gone' ? 'Nothing to mark read any more.' : `Not marked read (${got?.skipped?.[0]?.code ?? 'refused'}).`);
+        return got;
+      });
       break;
     // --- take a desk / leave a desk. See deskDialog below.
     case 'desk-look':

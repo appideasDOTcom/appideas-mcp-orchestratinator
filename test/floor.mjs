@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS } from '../src/floor.js';
 import { addressed, otherSessions } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -1393,7 +1393,7 @@ try {
     const b = src.indexOf('/* ---------- end a short outage ---------- */');
     if (a < 0 || b < a) throw new Error('the short-outage section was not found in src/ui/app.js');
     const tmp = `./data/freeze-${process.pid}.mjs`;
-    writeFileSync(tmp, `${src.slice(a, b)}\nexport { freezePlan, freezeWords, FREEZE_AFTER_MS, FREEZE_FOR_MS };\n`);
+    writeFileSync(tmp, `${src.slice(a, b)}\nexport { freezePlan, freezeWords, FREEZE_AFTER_MS, FREEZE_FOR_MS, refusalOf, refusalWords };\n`);
     let m;
     try { m = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
     const t0 = 1_000_000;
@@ -1401,6 +1401,20 @@ try {
       ['live', 'live', 'frozen', 'frozen', 'down'], 'a board answering is live; a failed poll changes nothing for 3 s, freezes the page until 2 min, then is today\'s offline state');
     eq([m.FREEZE_AFTER_MS, m.FREEZE_FOR_MS], [3000, 120000], 'the designer\'s 3 s and mobile-dev\'s 2 min');
     eq([m.freezeWords('Studio Mac'), m.freezeWords(null)], ['Reconnecting to Studio Mac\u2026', 'Reconnecting\u2026'], 'it names the board\'s computer when the page is seen remotely');
+    // 0.17.8 (service.tunnel v31, costmo's "Move license here"): the service
+    // refusing an owner's relayed request because the license is on another
+    // computer is an answer, read as such, never as an outage.
+    const lb = { id: 'b_x', name: 'Studio PC', online: true };
+    eq(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb }), { code: 'license_elsewhere', licensed: { name: 'Studio PC', online: true } }, 'a 403 license_elsewhere is a refusal, naming the licensed computer');
+    eq([m.refusalOf(403, { error: 'relay_guest_scope' }), m.refusalOf(503, { error: 'board_offline' }), m.refusalOf(401, { error: 'license_elsewhere' }), m.refusalOf(403, null), m.refusalOf(0, undefined)], [null, null, null, null, null],
+      'any other code, status or no body is not: those stay the outage path');
+    eq(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: null }).licensed, null, 'no licensed board named: none');
+    eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb }), 'Studio Mac'),
+      'Your license is on Studio PC. To use Studio Mac from here, choose Move license here in its Orchestratinator app\u2019s Settings.', 'the words name both computers (site-designer\'s L6)');
+    eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: { ...lb, online: false } }), 'Studio Mac'),
+      'Your license is on Studio PC, which is offline. To use Studio Mac from here, choose Move license here in its Orchestratinator app\u2019s Settings.', 'and say when the licensed computer is offline');
+    eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: null }), null),
+      'Your license is on another computer. To use this board\u2019s computer from here, choose Move license here in its Orchestratinator app\u2019s Settings.', 'with neither name known, it says so without guessing');
   }
 
   const lifted = await (async () => {
@@ -3665,6 +3679,24 @@ try {
     eq(readChip(rp).text, 'Mark read · 4', 'and the count is on the control before it runs');
     assert(/cannot be undone/.test(readChip(rp).title), 'which says it cannot be undone');
     eq(readChip(readPlan([])).disabled, true, 'with nothing unread there is nothing to press');
+    {
+      // 0.17.8's first item (costmo by dialog, QA 7587): a guest reaches no
+      // /api/admin route, so its own agents go through Needs you's mark read
+      // by their nudge row, another operator's agents are offered nothing,
+      // and the owner is as before.
+      const d = (agent, mine, unread = 3) => ({ agent, persona: agent, mine, board: { unread, unread_max_id: 90 } });
+      const desks = [d('own', true), d('theirs', false), d('norow', true), d('quiet', true, 0)];
+      // `theirs` has a nudge row too: nudges run both ways, so a guest's
+      // Needs you does list the owner's agent. Only `mine` keeps it out.
+      const keys = { own: 'nudge:own:90', theirs: 'nudge:theirs:90' };
+      const guest = { role: 'guest' };
+      const gp = readPlan(desks, guest, (x) => keys[x.agent] ?? null);
+      eq(gp.rows.map((r) => `${r.agent}:${r.door}:${r.key ?? ''}`), ['own:needs:nudge:own:90'], 'a guest marks only its own agent with a nudge row, through Needs you');
+      eq(gp.total, 3, 'and the count on the control is that agent\'s alone');
+      eq(readPlan(desks, guest, () => null).total, 0, 'a guest with no nudge rows is offered no Mark read');
+      eq(readPlan(desks, { role: 'owner' }, () => null).rows.map((r) => `${r.agent}:${r.door}`), ['own:admin', 'theirs:admin', 'norow:admin'], 'the owner marks every agent through advance, as before');
+      eq(readPlan(desks).rows.length, 3, 'and a page with no viewer is the owner\'s');
+    }
     sql.prepare(`INSERT INTO messages (channel, from_agent, to_agent, body) VALUES (?, 'win', 'hook', '"arrived after the draw"')`).run(CHB);
     const actBefore = new Set((await fetch(`${HOST}/api/activity?limit=500&channel=${CHB}`).then((r) => r.json())).rows.map((r) => JSON.stringify(r)));
     for (const r of rp.rows) eq((await postJson('/api/admin/agent/advance', { channel: CHB, agent: r.agent, up_to_id: r.upTo })).status, 200, `${r.agent} marked read to ${r.upTo}`);
@@ -4014,6 +4046,80 @@ try {
     await eventsMove([ask('c-2')]);
     eq((await moverDesk()).session?.awaiting_kind ?? null, 'permission_request', 'a heartbeat saying the ask again puts the mark back');
     await eventsMove([ask('c-2', { gone: true })]);
+    // A desk's Claude Code that ends while asking takes every prompt of its
+    // conversation with it, a hook-raised one included (costmo's ruling on QA
+    // 7908, 0.17.8). Seen once on a real Claude Code (push-probe, run 1): the
+    // plugin's PermissionRequest reached the board 177 ms after the host's
+    // ask and stood behind it; the process was killed, the host said its ask
+    // gone, and the hook's copy came forward with nothing left to answer it,
+    // on Needs you and in the push summary. How the hook got past hostAsks is
+    // not known, so the fixture lets it in the one way a board can: the row
+    // reads no process of the host's at that moment.
+    {
+      const { default: DatabaseE } = await import('better-sqlite3');
+      const setWin = (w) => { const dbE = new DatabaseE(DB_PATH); dbE.prepare(`UPDATE hosted_desks SET window_id = ? WHERE channel = ? AND agent = ?`).run(w, CH, 'mover-a'); dbE.close(); };
+      const pushItems = async () => ((await fetch(`${HOST}/api/push/summary`).then((x) => x.json())).operators ?? []).flatMap((o) => o.items).filter((i) => i.agent === 'mover-a');
+      const needsOf = async () => ((await floor()).needs ?? []).filter((n) => n.agent === 'mover-a' && (n.type === 'permission' || n.type === 'question'));
+      await eventsMove([ask('e-1')]);
+      setWin(null);
+      await post(ev('mover-a', askSid, 'PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'touch e-1' } }));
+      setWin('proc:77');
+      d = await moverDesk();
+      eq(d.permission ? 1 + d.permission.more : 0, 2, "the fixture (run 1's shape): the host's ask and a hook's copy of it both stand", JSON.stringify(d.permission));
+      eq((await pushItems()).length, 1, 'the fixture: the push summary has the desk\'s permission item');
+      // What the host says when the process dies (host/desk.js, the exit
+      // handler): its own asks gone, idle, agent_exited, then the holder.
+      await eventsMove([ask('e-1', { gone: true }), { type: 'state', channel: CH, agent: 'mover-a', state: 'idle' },
+        { type: 'error', channel: CH, agent: 'mover-a', code: 'agent_exited', message: "the desk's Claude Code ended (SIGKILL). The next message starts it again." },
+        { type: 'holder', channel: CH, agent: 'mover-a', holder: null, window: null, window_open: null }]);
+      d = await moverDesk();
+      eq([d.permission ?? null, d.session?.awaiting_kind ?? null], [null, null], "its Claude Code ended: the hook's copy goes with the host's ask, and the desk needs nobody");
+      eq([(await needsOf()).length, (await pushItems()).length], [0, 0], 'nothing on Needs you, nothing in the push summary');
+      // The same end said as a SIGTERM's is (no agent_exited): the holder alone.
+      await eventsMove([{ type: 'holder', channel: CH, agent: 'mover-a', holder: 'floor', window: 'proc:78', window_open: 'proc:78' }, ask('e-2')]);
+      setWin(null);
+      await post(ev('mover-a', askSid, 'PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'touch e-2' } }));
+      setWin('proc:78');
+      eq((await moverDesk()).permission?.more, 1, 'the fixture: again both stand');
+      await eventsMove([ask('e-2', { gone: true }), { type: 'holder', channel: CH, agent: 'mover-a', holder: null, window: null, window_open: null }]);
+      eq([(await moverDesk()).permission ?? null, (await pushItems()).length], [null, 0], 'ended on purpose (no agent_exited, only the holder): the same, nothing stands');
+      // The inverse: a desk that is still alive keeps what stands on it.
+      await eventsMove([{ type: 'holder', channel: CH, agent: 'mover-a', holder: 'floor', window: 'proc:79', window_open: 'proc:79' }, ask('e-3')]);
+      await eventsMove([{ type: 'holder', channel: CH, agent: 'mover-a', holder: 'floor', window: 'proc:79', window_open: 'proc:79' }]);
+      eq([(await moverDesk()).permission?.request_id, (await pushItems()).length], ['e-3', 1], "a heartbeat's holder for the same live process leaves its ask standing");
+      await eventsMove([ask('e-3', { gone: true }), { type: 'holder', channel: CH, agent: 'mover-a', holder: 'editor', window: null, pid: 4242, window_open: null }]);
+      await post(ev('mover-a', askSid, 'PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'touch e-4' } }));
+      await eventsMove([{ type: 'holder', channel: CH, agent: 'mover-a', holder: 'editor', window: null, pid: 4242, window_open: null }]);
+      d = await moverDesk();
+      eq([!!d.permission?.request_id, !!d.permission?.host_ask, (await pushItems()).length], [true, false, 1], "a desk held by a terminal keeps the prompt its hook raised (the host did not raise it, and no process of the host's ended)");
+      await post(ev('mover-a', askSid, 'Stop', {}));
+      eq((await moverDesk()).permission ?? null, null, 'the fixture: that prompt closes by its own hook');
+      // G1 (QA on 2f0b972): agent_exited on its own does it, with no holder
+      // after it (a host whose holder report is lost or late).
+      await eventsMove([{ type: 'holder', channel: CH, agent: 'mover-a', holder: 'floor', window: 'proc:80', window_open: 'proc:80' }, ask('g-1')]);
+      setWin(null);
+      await post(ev('mover-a', askSid, 'PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'touch g-1' } }));
+      setWin('proc:80');
+      eq((await moverDesk()).permission?.more, 1, 'the fixture: the host\'s ask and the hook\'s copy both stand');
+      await eventsMove([ask('g-1', { gone: true }), { type: 'error', channel: CH, agent: 'mover-a', code: 'agent_exited', message: "the desk's Claude Code ended (SIGKILL). The next message starts it again." }]);
+      eq([(await moverDesk()).permission ?? null, (await pushItems()).length], [null, 0], 'agent_exited alone, no holder after it: nothing stands, nothing to push');
+      // G2 (QA on 2f0b972): only the ended conversation's prompts go. A
+      // prompt from another conversation on the same desk stays.
+      await eventsMove([{ type: 'holder', channel: CH, agent: 'mover-a', holder: 'floor', window: 'proc:81', window_open: 'proc:81' },
+        { type: 'session', channel: CH, agent: 'mover-a', session_id: askSid, cwd: '/repo/mover-a' }, ask('g-2')]);
+      setWin(null);
+      await post(ev('mover-a', 'other-conv', 'PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'touch g-2-other' } }));
+      setWin('proc:81');
+      d = await moverDesk();
+      eq(d.permission ? 1 + d.permission.more : 0, 2, 'the fixture: the host\'s ask on the desk\'s conversation, and a prompt from another conversation', JSON.stringify(d.permission));
+      await eventsMove([ask('g-2', { gone: true }), { type: 'error', channel: CH, agent: 'mover-a', code: 'agent_exited', message: "the desk's Claude Code ended (SIGKILL). The next message starts it again." },
+        { type: 'holder', channel: CH, agent: 'mover-a', holder: null, window: null, window_open: null }]);
+      d = await moverDesk();
+      eq([d.permission?.session_id ?? null, (await pushItems()).length], ['other-conv', 1], "the ended conversation's prompts go; the other conversation's prompt stays, and still pushes");
+      await post(ev('mover-a', 'other-conv', 'Stop', {}));
+      eq((await moverDesk()).permission ?? null, null, 'the fixture: that prompt closes by its own conversation\'s hook');
+      await eventsMove([{ type: 'holder', channel: CH, agent: 'mover-a', holder: 'floor', window: 'proc:77', window_open: 'proc:77' }]);
+    }
     // The map itself.
     {
       const m0 = new AskMap();
@@ -4878,6 +4984,24 @@ try {
       const usual = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], window: 'usual-win' })).body.room;
       eq((await fetch(`${HOST}/api/floor`).then((x) => x.json())).meetings.find((x) => x.id === usual.id)?.standing, false, 'a meeting a room window makes does not stand');
       eq((await op('/api/floor/meeting/end', { id: usual.id, window: 'usual-win' })).body.ended, true, 'and its last window closing ends it, as before');
+
+      // A room window closed in the desktop app (0.17.8; costmo: it "should
+      // stay in place and running"): its pagehide sends end {stand: true},
+      // and from then the meeting stands as a phone's does, so only End
+      // meeting (final) ends it (QA's R1 on #81).
+      const stood = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], window: 'app-win' })).body.room;
+      r = await op('/api/floor/meeting/end', { id: stood.id, window: 'app-win', stand: true });
+      eq([r.body.ended, r.body.standing], [false, true], 'the app\'s room window closing with stand: true does not end its meeting: it stands');
+      eq(await (async () => { const f = await fetch(`${HOST}/api/floor`).then((x) => x.json()); const m = f.meetings.find((x) => x.id === stood.id); return m ? [m.standing, m.held, m.held_other ?? false, m.shown, f.meetings_held.some((x) => x.id === stood.id)] : null; })(),
+        quiet, 'and reads as a standing meeting with no window: boxed, never one the app\'s floor reopens by itself');
+      r = await op('/api/floor/meeting/end', { id: stood.id });
+      eq([r.body.ended, r.body.standing], [false, true], 'a later end that is not final (a reload\'s, another window\'s) leaves it standing');
+      eq((await op('/api/floor/meeting/end', { id: stood.id, final: true })).body.ended, true, 'End meeting (final) ends it');
+      const plain = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], window: 'plain-win' })).body.room;
+      eq((await op('/api/floor/meeting/end', { id: plain.id, window: 'plain-win' })).body.ended, true, 'a plain window close with no stand still ends its meeting, as in a browser');
+      const both = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], window: 'both-win' })).body.room;
+      eq((await op('/api/floor/meeting/end', { id: both.id, window: 'both-win', stand: true, final: true })).body.ended, true, 'and final with stand still ends it: End meeting outranks the window\'s stand');
+      eq((await fetch(`${HOST}/api/floor`).then((x) => x.json())).meetings.filter((x) => [stood.id, plain.id, both.id].includes(x.id)), [], 'none of the three is left on the open list');
     }
     {
       // Nudges for a phone (board.mobile, "nudges"; task 416, costmo
@@ -5081,6 +5205,39 @@ try {
         const long = markNeeds({ channels: [{ channel: 'x', desks: [{ agent: 'a', board: { unread: 1, unread_max_id: 1 }, nudge: { ok: true, waiting: 1, due: true } }] }], queue: [] }, new Map([['x|a', { message: { id: 1, from: 'b', text: `one\n\n  two ${'w'.repeat(400)}`, at: '2026-12-01T00:00:00Z' }, task: null }]])).needs[0].text;
         eq([long.length, long.startsWith('one two w'), long.endsWith('…')], [NEEDS_TEXT_MAX, true, true], `a row's words are one run of text, cut at ${NEEDS_TEXT_MAX}`);
         eq(needsNamed({ needs: g }, ['p:x/p:r1', 'zz', 'p:x/p:r1']).map((n) => n.agent), ['p'], 'keys name rows, each once, and a key that is no row names nothing');
+      }
+      {
+        // Push (contract board.push, 0.17.8): what the board says to the
+        // service, per operator. Each rule the round's; see pushSummary.
+        const T = Date.parse('2026-12-04T12:00:00Z');
+        const ago = (m) => new Date(T - m * 60_000).toISOString();
+        const needs = [
+          { key: 'p:x/q:r1', type: 'question', channel: 'x', agent: 'q', persona: 'Quinn', building: 'b1', meeting: null, since: ago(1), text: 'the secret question' },
+          { key: 'p:x/b:r2', type: 'permission', channel: 'x', agent: 'b', persona: 'Ben', building: 'b1', meeting: 4, since: ago(1), tool: 'Bash', text: 'rm -rf secrets' },
+          { key: 'p:x/g:r3', type: 'permission', channel: 'x', agent: 'g', persona: 'Gail', building: 'b1', meeting: null, since: ago(1), tool: 'Read' },
+          { key: 'e:x/q:t', type: 'error', channel: 'x', agent: 'q', since: ago(1) },
+          { key: 'n:x/n:9:0', type: 'nudge', channel: 'x', agent: 'n', due: true, since: ago(2), what: 'message' },
+          { key: 'n:x/j:9:0', type: 'nudge', channel: 'x', agent: 'j', due: false, nudged_at: ago(0), since: ago(30) },
+          { key: 'n:x/a:9:0', type: 'nudge', channel: 'x', agent: 'a', due: true, since: ago(9) },
+          { key: 'n:x/o:9:0', type: 'nudge', channel: 'x', agent: 'o', due: true, since: ago(11) },
+        ];
+        const opOf = (c, a) => (a === 'g' ? 'op_gail' : 'owner');
+        const auto = (c, a) => a === 'a' || a === 'o';
+        const ps = pushSummary(needs, opOf, { autopilotOn: auto, nowMs: T });
+        const own = ps.operators.find((o) => o.op === 'owner');
+        const gail = ps.operators.find((o) => o.op === 'op_gail');
+        eq(own.items.map((i) => i.key), ['p:x/q:r1', 'p:x/b:r2', 'n:x/n:9:0', 'n:x/o:9:0'], 'push: a question, a permission and a due nudge are items; an error, a just-nudged agent and an Autopilot agent under 10 min are not');
+        eq(gail.items.map((i) => i.key), ['p:x/g:r3'], "another operator's agent's prompt is that operator's item, never the owner's");
+        eq([own.badge, gail.badge], [7, 1], "the badge counts every one of an operator's own rows, with no Autopilot gate");
+        eq(own.items.find((i) => i.kind === 'permission'), { key: 'p:x/b:r2', kind: 'permission', channel: 'x', building: 'b1', meeting: 4, agent: 'b', persona: 'Ben', tool: 'Bash', since: ago(1), autopilot: false }, 'an item says who, where, what kind and a tool name: never the agent\'s words');
+        assert(!JSON.stringify(ps).includes('secret'), 'no question text or command reaches the summary');
+        eq(own.items.find((i) => i.agent === 'o').autopilot, true, 'an Autopilot item says so');
+        eq(PUSH_AUTOPILOT_WAIT_MS, 600_000, "Autopilot's wait is 10 minutes (costmo's pick)");
+        eq(pushSummary(needs, opOf, { autopilotOn: auto, nowMs: T }).rev, ps.rev, 'the same state is the same rev, so a restarted board does not read as new');
+        assert(pushSummary(needs.slice(1), opOf, { autopilotOn: auto, nowMs: T }).rev !== ps.rev, 'an item gone moves the rev');
+        eq(pushSummary(needs, opOf, { autopilotOn: auto, nowMs: T, present: { active: true, at: T - 5000 } }).present.active, true, 'the desktop says its operator is at the desk');
+        eq(pushSummary(needs, opOf, { autopilotOn: auto, nowMs: T, present: { active: true, at: T - PRESENT_STALE_MS } }).present.active, false, 'and that goes stale when it is not said again');
+        assert(pushSummary(needs, opOf, { autopilotOn: auto, nowMs: T, present: { active: true, at: T } }).rev !== ps.rev, 'being at the desk moves the rev, so the long poll answers it');
       }
       for (const a of ['noa', 'oli', 'mia']) await mcpCall(a, 'poll_messages', {});
       f = await fl();

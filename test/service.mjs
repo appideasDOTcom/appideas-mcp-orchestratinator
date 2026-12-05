@@ -596,6 +596,16 @@ try {
     };
     eq(await scope('POST', '/api/admin/building/create', { name: 'Mine' }), 'relay_guest_scope', 'building admin: refused');
     eq(await scope('GET', '/api/admin/backup'), 'relay_guest_scope', 'a backup: refused');
+    // Push (board.push, 0.17.8): the summary names every operator's agents,
+    // so it is the owner's; presence is the board machine's own word.
+    eq(await scope('GET', '/api/push/summary'), 'relay_guest_scope', 'the push summary: refused to a guest');
+    {
+      const ps = await (await fetch(`${B}/api/push/summary`, { headers: hdr(owner()) })).json();
+      assert(typeof ps.rev === 'string' && Array.isArray(ps.operators), 'the push summary: the relayed owner reads it');
+      eq(await scope('POST', '/api/push/presence', { active: true }), 'relay_local_only', 'presence from a guest: refused');
+      const r = await fetch(`${B}/api/push/presence`, { method: 'POST', headers: { ...hdr(owner()), 'content-type': 'application/json' }, body: JSON.stringify({ active: true }) });
+      eq([r.status, (await r.json()).code], [409, 'relay_local_only'], 'presence from the relayed owner (a phone): refused, a phone is not at this desk');
+    }
     eq(await scope('GET', '/api/floor/history/recent'), 'relay_guest_scope', 'history across the owner\'s hosts: refused');
     eq(await scope('GET', '/api/floor/turns?channel=private&agent=dev'), 'relay_guest_scope', 'a floor outside its card, read: refused');
     eq(await scope('POST', '/api/floor/chat', { channel: 'private', agent: 'dev', text: 'hi' }), 'relay_guest_scope', 'a floor outside its card, written: refused');

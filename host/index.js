@@ -103,6 +103,16 @@ const WORK_WAIT_S = Math.max(1, Number(process.env.ORCH_HOST_POLL_WAIT ?? 25));
 const WATCH_MS = Math.max(250, Number(process.env.ORCH_HOST_WATCH_MS ?? 700));
 /* test:host's seam for the move race (bind): ms to hold after a bind's rescan. */
 const BIND_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_BIND_GAP_MS ?? 0) || 0);
+/** How many times a bind writes its local-scope entry again when the rescan
+ *  after it finds the entry gone (bind(), 0.17.8), and how long it waits
+ *  before each look. */
+const BIND_REWRITES = 3;
+const BIND_REWRITE_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_BIND_REWRITE_GAP_MS ?? 400) || 0);
+/** This board's own orchestratinator entry in `dir`'s local scope, if there is one. */
+const leftoverEntry = (dir, origin) => {
+  const held = localEntries(dir);
+  return held.ok && held.entries.some((x) => x.board === origin);
+};
 // How much of a conversation the board has never seen goes up when it is
 // reopened from the picker — see Desk.follow's 'tail'.
 const TAIL_BYTES = Number(process.env.ORCH_TAIL_BYTES ?? 64 * 1024);
@@ -849,7 +859,13 @@ class Host {
         }
         if (rm.removed) log(`${channel}/${agent}: removed the local-scope entry "${name}" in ${dir}, which pointed at ${leaving}`);
       }
-    } else if (p.import || before) {
+    } else if (p.import || before || leftoverEntry(dir, origin)) {
+      // `leftoverEntry`: this board's own entry in local scope with no desk
+      // here to show for it, which a bind that did not take leaves behind
+      // (costmo, 2026-12-05: a take on a new floor whose rescan missed the
+      // desk, then a second take refused by `claude mcp add` with "MCP server
+      // orchestratinator already exists in local config"). It is this
+      // board's entry, being rebound by this board, so it is replaced.
       const rm = await M.mcpRemove(dir);
       if (!rm.ok) return fail(`could not clear the old local-scope entry in ${dir}: ${rm.error}`);
       if (rm.removed) log(`${channel}/${agent}: removed the previous local-scope entry in ${dir}`);
@@ -917,7 +933,26 @@ class Host {
     // watch tick lands in it every run rather than under load only. Unset
     // (the default) it is no pause at all.
     if (BIND_GAP_MS) await sleep(BIND_GAP_MS);
-    const desk = this.desks.get(key);
+    let desk = this.desks.get(key);
+    // The entry can be gone again a moment after `claude mcp add` wrote it
+    // (costmo, 2026-12-05: written at 01:25:53.0, missing from the rescan's
+    // read at 01:25:53.1, there again a minute later, gone by 01:32). Every
+    // running Claude Code rewrites ~/.claude.json whole, and one holding an
+    // older copy drops a new entry. So a missed desk is looked for in the
+    // file itself, and an entry that is not there is written again, a few
+    // times, before the bind is called failed.
+    for (let tries = 0; !desk && tries < BIND_REWRITES; tries++) {
+      const held = localEntries(dir);
+      const ours = held.ok && held.entries.some((x) => x.board === origin && x.channel === channel && x.agent === agent);
+      if (held.ok && !ours) {
+        const again = await M.mcpAdd(dir, { url: `${this.cfg.url}/mcp`, channel, agent, key: this.cfg.token });
+        if (!again.ok && !/already exists/i.test(again.error)) return fail(`could not bind ${dir}: its entry was gone from local scope a moment after it was written, and writing it again failed: ${again.error}`);
+        log(`${channel}/${agent}: the local-scope entry in ${dir} was gone a moment after it was written (another Claude Code rewrote ~/.claude.json); wrote it again`);
+      }
+      await sleep(BIND_REWRITE_GAP_MS);
+      await this.rescan(`bound from the floor, looked for again — ${channel}/${agent}`);
+      desk = this.desks.get(key);
+    }
     if (!desk) {
       return fail(`bound ${dir}, but the rescan did not find the desk — is ${this.cfg.url} the board its entry names?`);
     }

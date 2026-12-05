@@ -125,10 +125,15 @@ app.use((req, _res, next) => {
   if (canon !== path) req.url = canon + (q < 0 ? '' : req.url.slice(q));
   next();
 });
+const HELD_POLLS = new Set(['/api/host/work', '/api/push/summary']);
 app.use((req, res, next) => {
   const t0 = performance.now();
   const what = `${req.method} ${req.path}`;
-  const allowed = 2000 + (req.path === '/api/host/work' ? 1000 * (Number(req.query.wait) || 0) : 0);
+  // A long poll asks to be held for its wait, and only time past that is slow:
+  // the host's work poll, and the push summary the service holds through the
+  // tunnel (board.push, 0.17.8; QA's F1 on #81: without it every held summary
+  // wrote a `slow … 200`, about 3,400 lines a day for a board with a phone).
+  const allowed = 2000 + (HELD_POLLS.has(req.path) ? 1000 * (Number(req.query.wait) || 0) : 0);
   res.on('close', () => {
     const ms = Math.round(performance.now() - t0);
     if (ms > allowed && !STREAMS.has(what)) console.warn(`[orchestratinator] slow ${what} ${ms}ms ${res.writableFinished ? res.statusCode : 'unfinished'}`);

@@ -1,0 +1,93 @@
+[
+ [
+  "push: an error row is an item",
+  "floor",
+  "src/floor.js",
+  "    if (!['question', 'permission', 'nudge'].includes(n.type)) continue;",
+  "    if (!['question', 'permission', 'nudge', 'error'].includes(n.type)) continue;"
+ ],
+ [
+  "push: a just-nudged agent (due false) is an item",
+  "floor",
+  "src/floor.js",
+  "      if (!n.due) continue;\n",
+  "\n"
+ ],
+ [
+  "push: Autopilot agents push at once",
+  "floor",
+  "src/floor.js",
+  "        if (!Number.isFinite(since) || nowMs - since < waitMs) continue;",
+  "        void since;"
+ ],
+ [
+  "push: every item goes to the owner",
+  "floor",
+  "src/floor.js",
+  "    const o = of(opOf(n.channel, n.agent) ?? 'owner');",
+  "    const o = of('owner');"
+ ],
+ [
+  "push: an item carries the agent's words",
+  "floor",
+  "src/floor.js",
+  "      since: n.since ?? null, autopilot: auto,\n    });",
+  "      since: n.since ?? null, autopilot: auto, text: n.text,\n    });"
+ ],
+ [
+  "push: presence never goes stale",
+  "floor",
+  "src/floor.js",
+  "active: !!present.active && nowMs - present.at < PRESENT_STALE_MS",
+  "active: !!present.active"
+ ],
+ [
+  "push: presence is not in the rev",
+  "floor",
+  "src/floor.js",
+  "const sig = JSON.stringify([operators.map((o) => [o.op, o.badge, o.items.map((i) => i.key)]), p.active]);",
+  "const sig = JSON.stringify([operators.map((o) => [o.op, o.badge, o.items.map((i) => i.key)])]);"
+ ],
+ [
+  "push: the badge leaves out errors",
+  "floor",
+  "src/floor.js",
+  "    o.badge += 1;\n    if (!['question', 'permission', 'nudge'].includes(n.type)) continue;",
+  "    if (!['question', 'permission', 'nudge'].includes(n.type)) continue;\n    o.badge += 1;"
+ ],
+ [
+  "push: the summary is a guest's to read",
+  "service",
+  "src/floor.js",
+  "    if (guestOf(req)) return res.status(403).json({ error: 'The push summary is the board owner\\'s.', code: 'relay_guest_scope' });",
+  "    if (false) return;"
+ ],
+ [
+  "push: a phone may say presence",
+  "service",
+  "src/floor.js",
+  "    if (req.relay) return res.status(409)",
+  "    if (req.relay?.role === 'guest') return res.status(409)"
+ ],
+ [
+  "guest Mark read: a guest marks the owner's agents",
+  "floor",
+  "src/ui/floor.js",
+  "    if (d?.mine === false) return null;\n",
+  "\n"
+ ],
+ [
+  "guest Mark read: a guest goes through advance",
+  "floor",
+  "src/ui/floor.js",
+  "    if (viewer?.role !== 'guest') return { door: 'admin' };",
+  "    return { door: 'admin' };"
+ ],
+ [
+  "guest Mark read: a guest's own agent with no nudge row is offered",
+  "floor",
+  "src/ui/floor.js",
+  "    return key ? { door: 'needs', key } : null;",
+  "    return { door: 'needs', key };"
+ ]
+]

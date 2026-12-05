@@ -742,6 +742,65 @@ export function needsNamed(f, keys) {
   return [...new Set((keys ?? []).map((k) => String(k)))].map((k) => by.get(k)).filter(Boolean);
 }
 
+/**
+ * How long an agent on Autopilot waits before its work counts for a push
+ * (costmo, 2026-12-04, by dialog: "10 minutes"). The board is already
+ * nudging it, so its phone is told only once Autopilot has had that long
+ * to get it moving.
+ */
+export const PUSH_AUTOPILOT_WAIT_MS = Number(process.env.ORCH_PUSH_AUTOPILOT_WAIT_MS) || 10 * 60_000;
+/** How long the desktop's word that its operator is at the desk holds without being said again. */
+export const PRESENT_STALE_MS = 60_000;
+
+/**
+ * What the board says to the service about who needs pushing (contract
+ * board.push; 0.17.8). The board says what, as a state; the service decides
+ * whether and when to push, per person across their boards and phones.
+ * `needs`: an owner's-eye markNeeds over every desk, before any viewer's
+ * filter. `opOf(channel, agent)`: the desk's operator, 'owner' or a guest's
+ * op id. Rules, each the round's:
+ *  - an agent's items go to its own operator only, questions included
+ *    (a question is anyone's to answer on the floor, but it pushes to
+ *    nobody else's phone);
+ *  - question, permission and nudge only: errors and paused/stopped agents
+ *    do not push (site-designer P1);
+ *  - a nudge whose `due` is false (just nudged, inside the quiet time) is not
+ *    an item: somebody just acted on it;
+ *  - an agent on Autopilot is an item only once its oldest waiting thing is
+ *    PUSH_AUTOPILOT_WAIT_MS old;
+ *  - no agent words: who, where, what kind, and a permission's tool name.
+ * `badge`: that operator's own Needs you rows, every type, with no
+ * Autopilot gate. `rev` names the whole state, so the service's `since`
+ * survives a board restart: the same state is the same rev. Pure.
+ */
+export function pushSummary(needs, opOf, { autopilotOn = () => false, present = null, nowMs = Date.now(), waitMs = PUSH_AUTOPILOT_WAIT_MS } = {}) {
+  const ops = new Map();
+  const of = (op) => { if (!ops.has(op)) ops.set(op, { op, badge: 0, items: [] }); return ops.get(op); };
+  for (const n of needs ?? []) {
+    const o = of(opOf(n.channel, n.agent) ?? 'owner');
+    o.badge += 1;
+    if (!['question', 'permission', 'nudge'].includes(n.type)) continue;
+    const auto = n.type === 'nudge' && !!autopilotOn(n.channel, n.agent);
+    if (n.type === 'nudge') {
+      if (!n.due) continue;
+      if (auto) {
+        const since = Date.parse(n.since ?? '');
+        if (!Number.isFinite(since) || nowMs - since < waitMs) continue;
+      }
+    }
+    o.items.push({
+      key: n.key, kind: n.type, channel: n.channel, building: n.building ?? null, meeting: n.meeting ?? null,
+      agent: n.agent, persona: n.persona ?? null, ...(n.type === 'permission' && n.tool ? { tool: n.tool } : {}),
+      ...(n.type === 'nudge' ? { what: n.what ?? null } : {}),
+      since: n.since ?? null, autopilot: auto,
+    });
+  }
+  const operators = [...ops.values()].sort((a, b) => (a.op < b.op ? -1 : a.op > b.op ? 1 : 0));
+  const p = present && Number.isFinite(present.at) ? { active: !!present.active && nowMs - present.at < PRESENT_STALE_MS, at: new Date(present.at).toISOString() } : { active: false, at: null };
+  const sig = JSON.stringify([operators.map((o) => [o.op, o.badge, o.items.map((i) => i.key)]), p.active]);
+  return { rev: createHash('sha256').update(sig).digest('hex').slice(0, 16), present: p, operators };
+}
+
 /** deskKey -> the oldest unread message and the oldest unclaimed task, for markNeeds. */
 export function oldestWaiting(store, out = null) {
   const mail = new Map();
@@ -3366,6 +3425,39 @@ function applyHostEvent(store, live, hostId, ev) {
     live.publish(key, { type: 'state', state: s });
   };
   /**
+   * The desk's own Claude Code has ended: every prompt still standing on the
+   * desk from its conversation goes with it, a hook-raised one included,
+   * because nothing is left that could answer it (costmo's ruling on QA 7908,
+   * 0.17.8). Seen on a real Claude Code (push-probe, run 1 of 5): the
+   * plugin's PermissionRequest reached the board 177 ms after the host's own
+   * ask and stood behind it; the process was killed, the host said its ask
+   * gone, and the hook's copy came forward, answerable by nobody, on Needs
+   * you and in the push summary. Why ingestHookEvent's hostAsks let that
+   * hook through is not known (4 later runs, 16 asks, never again), so this
+   * does not depend on it: an ended process takes its prompts.
+   */
+  const dropEndedPrompts = () => {
+    const sid = desk.sdk_session_id && !String(desk.sdk_session_id).startsWith('host:') ? desk.sdk_session_id : null;
+    const ours = live.pending.all(key).filter((r) => !sid || !r.session_id || r.session_id === sid);
+    if (!ours.length) return 0;
+    const sessions = new Set();
+    for (const r of ours) {
+      const { was } = live.pending.remove(key, r.request_id);
+      if (r.session_id) sessions.add(r.session_id);
+      if (was === 'shown') live.publish(key, { type: 'permission', request_id: r.request_id, decision: 'gone', resolved: true });
+    }
+    const next = live.pending.get(key);
+    if (next) {
+      store.setAwaiting(next.session_id ?? sessionId, 'permission_request', next.summary);
+      live.publish(key, { type: 'permission', request: next });
+    } else {
+      for (const id of sessions) store.clearAwaiting(id);
+      store.clearAwaiting(sessionId);
+      store.clearDeskAwaiting(channel, agent);
+    }
+    return ours.length;
+  };
+  /**
    * A model or effort change the window did not make: what the floor asked
    * for stops standing beside what the window has. `what` is 'model' or
    * 'effort'.
@@ -3403,6 +3495,11 @@ function applyHostEvent(store, live, hostId, ev) {
       // Who is holding this desk's conversation, as of the host's last look.
       // Reported on its own so the floor knows within a poll rather than
       // within a heartbeat.
+      // The desk's own process is no longer the one it was (ended, or a new
+      // one in its place): its prompts go with it (dropEndedPrompts). Every
+      // end says this, a SIGTERM's included, which sends no agent_exited.
+      const was = String(desk.window_id ?? '');
+      if (was.startsWith('proc:') && !(ev.holder === 'floor' && str(ev.window) === was)) dropEndedPrompts();
       store.setHostedHolder(channel, agent, {
         windowId: ev.holder === 'floor' ? (str(ev.window) ?? null) : null,
         outsidePid: ev.holder === 'editor' ? (Number(ev.pid) || null) : null,
@@ -4021,6 +4118,7 @@ function applyHostEvent(store, live, hostId, ev) {
       // totally irrelevant and nothing is broken". Read off the sentence
       // too, because a host from before this still sends it.
       if (str(ev.code) === 'agent_exited') {
+        dropEndedPrompts();
         if (!ENDED_ON_PURPOSE.test(str(ev.message) ?? '')) turn('context', str(ev.message) ?? 'its Claude Code ended; the next message starts it again', 'host', null, 'agent_exited');
         state('idle');
         break;
@@ -6142,6 +6240,60 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   });
 
   /**
+   * What needs whom, for the service's push (contract board.push; 0.17.8).
+   * The service holds this as the owner through the tunnel, one request a
+   * board, and decides per person whether and when to push. A long poll:
+   * answered at once when the state's `rev` is not `since`, else when it
+   * changes, or at `wait` seconds (at most 25). The state is read again every
+   * PUSH_LOOK_MS rather than hooked into each thing that changes it,
+   * because an Autopilot item appears by the clock alone. Never a guest's:
+   * it names every operator's agents.
+   */
+  const PUSH_LOOK_MS = Number(process.env.ORCH_PUSH_LOOK_MS) || 1500;
+  let present = null;
+  const pushNow = () => {
+    const out = buildFloor(store, live, sessions);
+    markNudges(out, live.nudged, Date.now(), live.nudgedAuto);
+    markNeeds(out, oldestWaiting(store, out));
+    const auto = new Set();
+    for (const c of out.channels) for (const d of c.desks) if (d.autopilot?.on) auto.add(deskKey(c.channel, d.agent));
+    return pushSummary(out.needs, (channel, agent) => store.deskOperator?.(channel, agent)?.op ?? 'owner', {
+      autopilotOn: (channel, agent) => auto.has(deskKey(channel, agent)), present,
+    });
+  };
+  router.get('/api/push/summary', (req, res) => {
+    if (guestOf(req)) return res.status(403).json({ error: 'The push summary is the board owner\'s.', code: 'relay_guest_scope' });
+    const since = str(req.query.since);
+    const wait = Math.min(25, Math.max(0, Number(req.query.wait) || 0)) * 1000;
+    const first = pushNow();
+    if (!since || first.rev !== since || !wait) return res.json(first);
+    const end = Date.now() + wait;
+    let timer = null;
+    const done = (body) => { clearTimeout(timer); timer = null; if (!res.writableEnded) res.json(body); };
+    req.on('close', () => { clearTimeout(timer); timer = null; });
+    const look = () => {
+      if (res.writableEnded || req.destroyed) return;
+      const now = pushNow();
+      if (now.rev !== since || Date.now() >= end) return done(now);
+      timer = setTimeout(look, Math.min(PUSH_LOOK_MS, Math.max(0, end - Date.now())));
+    };
+    timer = setTimeout(look, PUSH_LOOK_MS);
+  });
+  /**
+   * The desktop app's word that its operator is at the desk (costmo,
+   * 2026-12-04, by dialog: "Quiet while at the desk"): `active` is true
+   * while an app window is focused and the computer has had input in the
+   * last 2 minutes, said again every 30 s. It holds PRESENT_STALE_MS. The
+   * board's own machine only: a phone or a guest is not at this desk. Not
+   * under /api/floor, so it is not the operator acting (operatorAct).
+   */
+  router.post('/api/push/presence', auth.adminGuard, (req, res) => {
+    if (req.relay) return res.status(409).json({ error: 'Only the computer the board is on says whether its operator is at the desk.', code: 'relay_local_only' });
+    present = { active: req.body?.active === true, at: Date.now() };
+    res.json({ ok: true, active: present.active });
+  });
+
+  /**
    * Mark as read, from the Needs you list (board.mobile, "needs"; costmo,
    * 2026-12-01, by dialog, twice: for a pending nudge "Clear the agent's
    * mail", the desktop's Mark read, over a "seen" mark that would have left
@@ -7665,6 +7817,14 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const room = roomOr404(req, res);
     if (!room) return;
     const final = req.body?.final === true;
+    // A room window closing in the desktop app (0.17.8; costmo: closing a
+    // meeting room's window "should stay in place and running"): the
+    // meeting stands from now on, as a phone's does, so only End meeting
+    // ends it, and the app's floor boxes it without reopening it.
+    if (!final && req.body?.stand === true && !room.ended_at && !room.standing) {
+      store.standMeeting(room.id);
+      room.standing = true;
+    }
     // A window going away while another window is still open on the room
     // (the other side of a shared floor, 0.16.3): that side leaves, and the
     // meeting goes on (costmo, 2026-11-29). End meeting ends it for both.
