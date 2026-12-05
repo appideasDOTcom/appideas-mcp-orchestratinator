@@ -3425,6 +3425,39 @@ function applyHostEvent(store, live, hostId, ev) {
     live.publish(key, { type: 'state', state: s });
   };
   /**
+   * The desk's own Claude Code has ended: every prompt still standing on the
+   * desk from its conversation goes with it, a hook-raised one included,
+   * because nothing is left that could answer it (costmo's ruling on QA 7908,
+   * 0.17.8). Seen on a real Claude Code (push-probe, run 1 of 5): the
+   * plugin's PermissionRequest reached the board 177 ms after the host's own
+   * ask and stood behind it; the process was killed, the host said its ask
+   * gone, and the hook's copy came forward, answerable by nobody, on Needs
+   * you and in the push summary. Why ingestHookEvent's hostAsks let that
+   * hook through is not known (4 later runs, 16 asks, never again), so this
+   * does not depend on it: an ended process takes its prompts.
+   */
+  const dropEndedPrompts = () => {
+    const sid = desk.sdk_session_id && !String(desk.sdk_session_id).startsWith('host:') ? desk.sdk_session_id : null;
+    const ours = live.pending.all(key).filter((r) => !sid || !r.session_id || r.session_id === sid);
+    if (!ours.length) return 0;
+    const sessions = new Set();
+    for (const r of ours) {
+      const { was } = live.pending.remove(key, r.request_id);
+      if (r.session_id) sessions.add(r.session_id);
+      if (was === 'shown') live.publish(key, { type: 'permission', request_id: r.request_id, decision: 'gone', resolved: true });
+    }
+    const next = live.pending.get(key);
+    if (next) {
+      store.setAwaiting(next.session_id ?? sessionId, 'permission_request', next.summary);
+      live.publish(key, { type: 'permission', request: next });
+    } else {
+      for (const id of sessions) store.clearAwaiting(id);
+      store.clearAwaiting(sessionId);
+      store.clearDeskAwaiting(channel, agent);
+    }
+    return ours.length;
+  };
+  /**
    * A model or effort change the window did not make: what the floor asked
    * for stops standing beside what the window has. `what` is 'model' or
    * 'effort'.
@@ -3462,6 +3495,11 @@ function applyHostEvent(store, live, hostId, ev) {
       // Who is holding this desk's conversation, as of the host's last look.
       // Reported on its own so the floor knows within a poll rather than
       // within a heartbeat.
+      // The desk's own process is no longer the one it was (ended, or a new
+      // one in its place): its prompts go with it (dropEndedPrompts). Every
+      // end says this, a SIGTERM's included, which sends no agent_exited.
+      const was = String(desk.window_id ?? '');
+      if (was.startsWith('proc:') && !(ev.holder === 'floor' && str(ev.window) === was)) dropEndedPrompts();
       store.setHostedHolder(channel, agent, {
         windowId: ev.holder === 'floor' ? (str(ev.window) ?? null) : null,
         outsidePid: ev.holder === 'editor' ? (Number(ev.pid) || null) : null,
@@ -4080,6 +4118,7 @@ function applyHostEvent(store, live, hostId, ev) {
       // totally irrelevant and nothing is broken". Read off the sentence
       // too, because a host from before this still sends it.
       if (str(ev.code) === 'agent_exited') {
+        dropEndedPrompts();
         if (!ENDED_ON_PURPOSE.test(str(ev.message) ?? '')) turn('context', str(ev.message) ?? 'its Claude Code ended; the next message starts it again', 'host', null, 'agent_exited');
         state('idle');
         break;

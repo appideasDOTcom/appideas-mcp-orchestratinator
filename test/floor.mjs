@@ -4032,6 +4032,56 @@ try {
     await eventsMove([ask('c-2')]);
     eq((await moverDesk()).session?.awaiting_kind ?? null, 'permission_request', 'a heartbeat saying the ask again puts the mark back');
     await eventsMove([ask('c-2', { gone: true })]);
+    // A desk's Claude Code that ends while asking takes every prompt of its
+    // conversation with it, a hook-raised one included (costmo's ruling on QA
+    // 7908, 0.17.8). Seen once on a real Claude Code (push-probe, run 1): the
+    // plugin's PermissionRequest reached the board 177 ms after the host's
+    // ask and stood behind it; the process was killed, the host said its ask
+    // gone, and the hook's copy came forward with nothing left to answer it,
+    // on Needs you and in the push summary. How the hook got past hostAsks is
+    // not known, so the fixture lets it in the one way a board can: the row
+    // reads no process of the host's at that moment.
+    {
+      const { default: DatabaseE } = await import('better-sqlite3');
+      const setWin = (w) => { const dbE = new DatabaseE(DB_PATH); dbE.prepare(`UPDATE hosted_desks SET window_id = ? WHERE channel = ? AND agent = ?`).run(w, CH, 'mover-a'); dbE.close(); };
+      const pushItems = async () => ((await fetch(`${HOST}/api/push/summary`).then((x) => x.json())).operators ?? []).flatMap((o) => o.items).filter((i) => i.agent === 'mover-a');
+      const needsOf = async () => ((await floor()).needs ?? []).filter((n) => n.agent === 'mover-a' && (n.type === 'permission' || n.type === 'question'));
+      await eventsMove([ask('e-1')]);
+      setWin(null);
+      await post(ev('mover-a', askSid, 'PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'touch e-1' } }));
+      setWin('proc:77');
+      d = await moverDesk();
+      eq(d.permission ? 1 + d.permission.more : 0, 2, "the fixture (run 1's shape): the host's ask and a hook's copy of it both stand", JSON.stringify(d.permission));
+      eq((await pushItems()).length, 1, 'the fixture: the push summary has the desk\'s permission item');
+      // What the host says when the process dies (host/desk.js, the exit
+      // handler): its own asks gone, idle, agent_exited, then the holder.
+      await eventsMove([ask('e-1', { gone: true }), { type: 'state', channel: CH, agent: 'mover-a', state: 'idle' },
+        { type: 'error', channel: CH, agent: 'mover-a', code: 'agent_exited', message: "the desk's Claude Code ended (SIGKILL). The next message starts it again." },
+        { type: 'holder', channel: CH, agent: 'mover-a', holder: null, window: null, window_open: null }]);
+      d = await moverDesk();
+      eq([d.permission ?? null, d.session?.awaiting_kind ?? null], [null, null], "its Claude Code ended: the hook's copy goes with the host's ask, and the desk needs nobody");
+      eq([(await needsOf()).length, (await pushItems()).length], [0, 0], 'nothing on Needs you, nothing in the push summary');
+      // The same end said as a SIGTERM's is (no agent_exited): the holder alone.
+      await eventsMove([{ type: 'holder', channel: CH, agent: 'mover-a', holder: 'floor', window: 'proc:78', window_open: 'proc:78' }, ask('e-2')]);
+      setWin(null);
+      await post(ev('mover-a', askSid, 'PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'touch e-2' } }));
+      setWin('proc:78');
+      eq((await moverDesk()).permission?.more, 1, 'the fixture: again both stand');
+      await eventsMove([ask('e-2', { gone: true }), { type: 'holder', channel: CH, agent: 'mover-a', holder: null, window: null, window_open: null }]);
+      eq([(await moverDesk()).permission ?? null, (await pushItems()).length], [null, 0], 'ended on purpose (no agent_exited, only the holder): the same, nothing stands');
+      // The inverse: a desk that is still alive keeps what stands on it.
+      await eventsMove([{ type: 'holder', channel: CH, agent: 'mover-a', holder: 'floor', window: 'proc:79', window_open: 'proc:79' }, ask('e-3')]);
+      await eventsMove([{ type: 'holder', channel: CH, agent: 'mover-a', holder: 'floor', window: 'proc:79', window_open: 'proc:79' }]);
+      eq([(await moverDesk()).permission?.request_id, (await pushItems()).length], ['e-3', 1], "a heartbeat's holder for the same live process leaves its ask standing");
+      await eventsMove([ask('e-3', { gone: true }), { type: 'holder', channel: CH, agent: 'mover-a', holder: 'editor', window: null, pid: 4242, window_open: null }]);
+      await post(ev('mover-a', askSid, 'PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'touch e-4' } }));
+      await eventsMove([{ type: 'holder', channel: CH, agent: 'mover-a', holder: 'editor', window: null, pid: 4242, window_open: null }]);
+      d = await moverDesk();
+      eq([!!d.permission?.request_id, !!d.permission?.host_ask, (await pushItems()).length], [true, false, 1], "a desk held by a terminal keeps the prompt its hook raised (the host did not raise it, and no process of the host's ended)");
+      await post(ev('mover-a', askSid, 'Stop', {}));
+      eq((await moverDesk()).permission ?? null, null, 'the fixture: that prompt closes by its own hook');
+      await eventsMove([{ type: 'holder', channel: CH, agent: 'mover-a', holder: 'floor', window: 'proc:77', window_open: 'proc:77' }]);
+    }
     // The map itself.
     {
       const m0 = new AskMap();
@@ -4896,6 +4946,24 @@ try {
       const usual = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], window: 'usual-win' })).body.room;
       eq((await fetch(`${HOST}/api/floor`).then((x) => x.json())).meetings.find((x) => x.id === usual.id)?.standing, false, 'a meeting a room window makes does not stand');
       eq((await op('/api/floor/meeting/end', { id: usual.id, window: 'usual-win' })).body.ended, true, 'and its last window closing ends it, as before');
+
+      // A room window closed in the desktop app (0.17.8; costmo: it "should
+      // stay in place and running"): its pagehide sends end {stand: true},
+      // and from then the meeting stands as a phone's does, so only End
+      // meeting (final) ends it (QA's R1 on #81).
+      const stood = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], window: 'app-win' })).body.room;
+      r = await op('/api/floor/meeting/end', { id: stood.id, window: 'app-win', stand: true });
+      eq([r.body.ended, r.body.standing], [false, true], 'the app\'s room window closing with stand: true does not end its meeting: it stands');
+      eq(await (async () => { const f = await fetch(`${HOST}/api/floor`).then((x) => x.json()); const m = f.meetings.find((x) => x.id === stood.id); return m ? [m.standing, m.held, m.held_other ?? false, m.shown, f.meetings_held.some((x) => x.id === stood.id)] : null; })(),
+        quiet, 'and reads as a standing meeting with no window: boxed, never one the app\'s floor reopens by itself');
+      r = await op('/api/floor/meeting/end', { id: stood.id });
+      eq([r.body.ended, r.body.standing], [false, true], 'a later end that is not final (a reload\'s, another window\'s) leaves it standing');
+      eq((await op('/api/floor/meeting/end', { id: stood.id, final: true })).body.ended, true, 'End meeting (final) ends it');
+      const plain = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], window: 'plain-win' })).body.room;
+      eq((await op('/api/floor/meeting/end', { id: plain.id, window: 'plain-win' })).body.ended, true, 'a plain window close with no stand still ends its meeting, as in a browser');
+      const both = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], window: 'both-win' })).body.room;
+      eq((await op('/api/floor/meeting/end', { id: both.id, window: 'both-win', stand: true, final: true })).body.ended, true, 'and final with stand still ends it: End meeting outranks the window\'s stand');
+      eq((await fetch(`${HOST}/api/floor`).then((x) => x.json())).meetings.filter((x) => [stood.id, plain.id, both.id].includes(x.id)), [], 'none of the three is left on the open list');
     }
     {
       // Nudges for a phone (board.mobile, "nudges"; task 416, costmo
