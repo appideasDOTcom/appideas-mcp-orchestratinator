@@ -1219,9 +1219,12 @@ belong in the dialog's question.
 - **The stores get placeholder information until site-designer delivers
   content, in a later phase costmo calls** (his words: "I wanted basically
   placeholder information in the all store until the designer gave us
-  content"). Store images made this round without being asked were
-  deleted on his word ("You need to get rid of it"). What follows are his
-  rulings, kept for that phase.
+  content"). The developers' raw store captures were deleted on his word
+  ("You need to get rid of it"). Design's frames stay, held: creating images
+  is design's ("totally within scope"). What wasted the hours was capturing
+  every screen on every device before design named the target screens and
+  data. Design names the targets first, then one capped capture. What
+  follows are his rulings, kept for that phase.
 - **Store readiness** is mobile-dev's `docs/STORE-READINESS.md` and
   `REVIEW-NOTES.md`.
   - The phone sells nothing, under Apple 3.1.3(f): no price, plan or
