@@ -1170,6 +1170,66 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.17.9 round, and the store round (2026-12-05 and 06)
+
+0.17.8's QA round became **0.17.9 for all four repos** by costmo's ruling
+mid-round (core #81, merged). Then a store round (meeting room 59) took
+the phone to both stores. Both were submitted on 2026-12-06, and the App
+Store release is **manual**, his choice, so the landing page goes first.
+Do not set it back to release after approval.
+
+- **One licensed computer per account** (service.tunnel v31). The licensed
+  board is the sharing seat. Pairing, remote control, the owner's pushes
+  and Share work only there. "Move license here" moves the license and
+  unshares the old board. Other computers join by invite, a self-invite
+  included; on that board his own agents read as another operator's.
+  The word is "license", never "seat". **The board holds no license
+  state**: the page reads 403 `license_elsewhere` as an answer
+  (`REFUSAL_CODES` in `src/ui/app.js`). It says the words at once, with no
+  Reconnecting freeze, and holds them 15 s, on both views.
+- **A desk's ended Claude Code drops every prompt of its conversation**,
+  hook-raised ones included (`dropEndedPrompts` in `src/floor.js`). One
+  real run in five had a hook's PermissionRequest get past `hostAsks`. The
+  cause was not found, and it is owed.
+- **Push is proven on real devices.** `push-probe.sh` (**measure-a-real-window**,
+  13) holds board.push on a real desk. His words on loudness: "I'd rather
+  err on the quiet side". Do not make nudges louder.
+- **A review code redeems only for an account with an active plan.** The
+  service's code is bound to one operator, and redeem runs that operator's
+  plan check.
+- **Guest desks lose their tools every ~17 minutes when idle** (found on
+  the App Review board, owed to the next release). `sweepIdleSessions`
+  (src/server.js) closes an MCP session 15 min after its last request
+  (`SESSION_TTL_MINUTES`). It skips only a session with a request in
+  flight or an open GET stream, and a local Claude Code holds that stream.
+  A guest's desk reaches the board through the hop and the service's
+  relay, and no MCP GET stream is held over that path: the service's
+  longest relayed request in two hours was 1.85 s. So an idle guest
+  desk's session expires, `reconnectDue` asks its host 20 s later, and
+  the conversation gets an amber "the desk's tools had lost the board"
+  line each time. Fix one side: keep a live guest host's sessions
+  warm, or hold the stream end to end. A 22-minute cadence seen overnight
+  is not explained. site-designer's ruling for the phone: a reconnect the
+  host made by itself is one quiet line, and repeated ones collapse.
+- **The phone's turns are every session's.** Its `/api/floor/turns` call
+  passes no `session`, so a fresh session on a desk does not clear what
+  the phone shows. Rows already filed stay.
+- Also owed, from the same board: a guest floor window left open loops on
+  401 `session_required` and never signs in again (the desktop app's), and
+  the app's tunnel re-dials whenever the account's phones change, so a
+  reviewer's own pairing can cause one ~250 ms cut (the desktop app's).
+- **Reading a store's state** is the mobile repo's: `scripts/asc.mjs`
+  (App Store Connect) and `scripts/play.mjs` (open an edit, read
+  `tracks/production`, delete the edit). Play's API exposes no review
+  state; Publishing overview in the console does. Play renamed "App
+  access" to "Sign-in details" under Policy and programs ▸ App content.
+- **His to-dos go to him in one dialog, complete.** In the store round
+  his steps sat as "For you" lines in room messages, and he said nobody
+  had tried to get his attention. Whoever is the questioner collects the
+  whole list, read back from the stores, and puts it in one
+  AskUserQuestion. And his name on a demo or review board is fine ("It's
+  not a secret"): do not spend a reseat or a rename hiding it.
+
 ## The 0.17.8 round (2026-12-04 and 05)
 
 costmo's brief in meeting room 58: push notifications for the phone, and
