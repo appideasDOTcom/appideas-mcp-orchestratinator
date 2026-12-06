@@ -1405,16 +1405,22 @@ try {
     // refusing an owner's relayed request because the license is on another
     // computer is an answer, read as such, never as an outage.
     const lb = { id: 'b_x', name: 'Studio PC', online: true };
-    eq(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb }), { code: 'license_elsewhere', licensed: { name: 'Studio PC', online: true } }, 'a 403 license_elsewhere is a refusal, naming the licensed computer');
+    eq(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb }), { code: 'license_elsewhere', licensed: { name: 'Studio PC', online: true }, several: false }, 'a 403 license_elsewhere is a refusal, naming the licensed computer');
     eq([m.refusalOf(403, { error: 'relay_guest_scope' }), m.refusalOf(503, { error: 'board_offline' }), m.refusalOf(401, { error: 'license_elsewhere' }), m.refusalOf(403, null), m.refusalOf(0, undefined)], [null, null, null, null, null],
       'any other code, status or no body is not: those stay the outage path');
     eq(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: null }).licensed, null, 'no licensed board named: none');
     eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb }), 'Studio Mac'),
-      'Your license is on Studio PC. To use Studio Mac from here, choose Move license here in its Orchestratinator app\u2019s Settings.', 'the words name both computers (site-designer\'s L6)');
+      'Your seat is on Studio PC. To use Studio Mac from here, choose Move seat here in its Orchestratinator app\u2019s Settings.', 'the words name both computers (site-designer\'s L6)');
+    // v32 (seat packs): with more than one license, every one is in use when
+    // this comes, so no single computer is named (site-designer 8524).
+    eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 5, used: 5, boards: [lb] } }), 'Studio Mac'),
+      'All your seats are in use. To use Studio Mac from here, choose Move seat here in its Orchestratinator app\u2019s Settings.', 'several licenses: all in use, none named');
+    eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 1, used: 1, boards: [lb] } }), 'Studio Mac'),
+      'Your seat is on Studio PC. To use Studio Mac from here, choose Move seat here in its Orchestratinator app\u2019s Settings.', 'one license under v32: today\'s sentence');
     eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: { ...lb, online: false } }), 'Studio Mac'),
-      'Your license is on Studio PC, which is offline. To use Studio Mac from here, choose Move license here in its Orchestratinator app\u2019s Settings.', 'and say when the licensed computer is offline');
+      'Your seat is on Studio PC, which is offline. To use Studio Mac from here, choose Move seat here in its Orchestratinator app\u2019s Settings.', 'and say when the licensed computer is offline');
     eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: null }), null),
-      'Your license is on another computer. To use this board\u2019s computer from here, choose Move license here in its Orchestratinator app\u2019s Settings.', 'with neither name known, it says so without guessing');
+      'Your seat is on another computer. To use this board\u2019s computer from here, choose Move seat here in its Orchestratinator app\u2019s Settings.', 'with neither name known, it says so without guessing');
   }
 
   const lifted = await (async () => {

@@ -3046,12 +3046,20 @@ function refusalOf(status, body) {
   if (status !== 403 || !body || !REFUSAL_CODES.has(body.error)) return null;
   const lb = body.licensed_board && typeof body.licensed_board === 'object' ? body.licensed_board : null;
   const name = typeof lb?.name === 'string' && lb.name.trim() ? lb.name.trim() : null;
-  return { code: body.error, licensed: lb ? { name, online: lb.online !== false } : null };
+  // service.tunnel v32 (seat packs, costmo 2026-12-06): an account may
+  // license several computers, and license_elsewhere then comes only when
+  // every one is in use. Naming one of them (the oldest, which is what
+  // licensed_board stays) would be wrong, so with more than one the words
+  // say all are in use (site-designer 8524; "seat" for "license" by costmo's
+  // ruling of 2026-12-06, SEATS-WORDS.md). `seats` absent is v31: one.
+  const total = Number(body.seats?.total);
+  return { code: body.error, licensed: lb ? { name, online: lb.online !== false } : null, several: Number.isFinite(total) && total > 1 };
 }
 function refusalWords(ref, machine) {
+  if (ref?.several) return `All your seats are in use. To use ${machine ? machine : 'this board\u2019s computer'} from here, choose Move seat here in its Orchestratinator app\u2019s Settings.`;
   const where = ref?.licensed?.name ?? 'another computer';
   const offline = ref?.licensed?.name && ref.licensed.online === false ? ', which is offline' : '';
-  return `Your license is on ${where}${offline}. To use ${machine ? machine : 'this board\u2019s computer'} from here, choose Move license here in its Orchestratinator app\u2019s Settings.`;
+  return `Your seat is on ${where}${offline}. To use ${machine ? machine : 'this board\u2019s computer'} from here, choose Move seat here in its Orchestratinator app\u2019s Settings.`;
 }
 /* ---------- end a short outage ---------- */
 
