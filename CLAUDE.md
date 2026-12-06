@@ -1183,7 +1183,8 @@ Do not set it back to release after approval.
   and Share work only there. "Move license here" moves the license and
   unshares the old board. Other computers join by invite, a self-invite
   included; on that board his own agents read as another operator's.
-  The word is "license", never "seat". **The board holds no license
+  (Reversed 2026-12-06: the word is "seat" now, and an account may hold
+  several; see "Seat packs" below.) **The board holds no license
   state**: the page reads 403 `license_elsewhere` as an answer
   (`REFUSAL_CODES` in `src/ui/app.js`). It says the words at once, with no
   Reconnecting freeze, and holds them 15 s, on both views.
@@ -1229,6 +1230,47 @@ Do not set it back to release after approval.
   whole list, read back from the stores, and puts it in one
   AskUserQuestion. And his name on a demo or review board is fine ("It's
   not a secret"): do not spend a reseat or a rename hiding it.
+
+## Seat packs and the landing page (2026-12-06)
+
+theme-developer led this round and was costmo's one voice. The finish line
+was the landing page on staging. His rulings, all by dialog:
+
+- **A seat is a computer you share from, and the word is "seat"
+  everywhere**: the site, membership, the desktop ("Move seat here", About
+  ▸ Seat), the phone and the board page. Each app makes the switch in its
+  next release. The wire names stay (`license_elsewhere`,
+  `licensed_board`, `/v1/me/license`), because released apps read them.
+  site-designer's strings are `SEATS-WORDS.md` in the designer repo
+  (`projects/orchestratinator-desktop-windows/handoff/`).
+- **A plan is one seat.** Its people (3/10/50, the owner counted, so Town
+  is you plus 2) and buildings (1/5/20) are per seat. Packs of 5 or 20
+  more seats are monthly at ceil(plan × seats × ¾) and ceil(plan × seats
+  × ⅔): Town $34 / $120, City $72 / $254, Metropolis $147 / $520. They
+  can be added any time, prorated; removal takes effect at renewal; an
+  upgrade carries them; a purchase takes 0–10 of each. Metropolis stays
+  $39: the $79 in his first message was a slip ("thinking about another
+  project").
+- **The service is service.tunnel v32**: up to `seats` licensed computers
+  (membership's entitlement field), a free seat taken by the first share,
+  invite or pairing, `seat_choice_needed` when a Move must name the seat
+  to give up, and newest extras paused when packs drop. A Move keeps its
+  place among the oldest. Production waits on a QA round, because it
+  carries migration 020.
+- **Core's part** is two sentences in `refusalWords` (`src/ui/app.js`):
+  one seat names the computer; several (`seats.total > 1`) say "All your
+  seats are in use…". They were proven on a real v32 403. They ship only
+  inside a desktop build, because license_elsewhere reaches a board only
+  through the service, which only the desktop app's board uses. So they
+  never get ahead of the desktop's "Move seat here".
+- **The README's pack paragraph is held until v32 is in production.** Its
+  text is costmo's, verbatim, under the plan table with the pack prices:
+  "A 'seat' allows sharing from one computer at a time. You can move a
+  seat to another computer whenever you like. To share from more
+  computers, add seats. Computers that connect to your board do not need
+  their own seats." His rule for that copy is to explain it once.
+- **A phone needs the desktop app.** A Docker board has no tunnel and no
+  pairing. That claim nearly reached the page from two lanes.
 
 ## The 0.17.8 round (2026-12-04 and 05)
 
