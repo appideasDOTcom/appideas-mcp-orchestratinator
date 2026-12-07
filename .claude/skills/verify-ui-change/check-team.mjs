@@ -318,6 +318,22 @@ ok(a0.note === 'The board this app is connected to runs an older version. Whoeve
 await setHost({ kind: 'refused' });
 a0 = await appRead();
 ok(a0.note === "This app is an older version than its board, so the board can't run agents through it." && a0.act === 'Check for updates', 'this app is older, or the app cannot tell: Check for updates', JSON.stringify(a0));
+// Claude Code here not ready (desktop-dev 9059, QA's #19 review at
+// host-page.ts:37): the app said `starting` and Start read "Getting
+// ready…" for ever. It says setup with its own setup page's words.
+await setHost({ kind: 'setup', detail: 'Sign in to Claude to start working with your agents.', action: 'Sign in to Claude' });
+a0 = await appRead();
+ok(a0.note === 'Sign in to Claude to start working with your agents.' && a0.act === 'Sign in to Claude' && a0.start === 'Waiting for a computer…' && a0.off,
+  'Claude Code signed out here: the app\'s own sign-in line and button, said at once', JSON.stringify(a0));
+await ap.shot(`${shots}/team-app-setup.png`, '#dlg', { scale: 1 });
+await ap.evalJs(`window.__opened = []; window.__open0 = window.open; window.open = (u) => { window.__opened.push(String(u)); return null; }`);
+await ap.click('#dlg [data-tw="hostact"]');
+const setupOpened = await ap.evalJs(`JSON.stringify(window.__opened)`).then(JSON.parse);
+await ap.evalJs(`window.open = window.__open0`);
+ok(setupOpened.length === 1 && setupOpened[0] === '?host_setup=1', 'its button hands back to the app\'s setup step', JSON.stringify(setupOpened));
+await setHost({ kind: 'setup', detail: 'Setting up Claude Code on this computer. This takes a few minutes…' });
+a0 = await appRead();
+ok(a0.note === 'Setting up Claude Code on this computer. This takes a few minutes…' && a0.act === null && a0.off, 'installing: the app\'s line, nothing to press', JSON.stringify(a0));
 await setHost({ kind: 'restarting' });
 a0 = await appRead();
 ok(a0.start === 'Getting ready…' && a0.note === null, 'restarting heals by itself: Getting ready…, the line gone', JSON.stringify(a0));

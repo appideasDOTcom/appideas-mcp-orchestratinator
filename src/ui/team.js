@@ -228,7 +228,7 @@ function hostWait(host, missingSince, now, { inApp = false, app = null } = {}) {
   // app has just seen fail still reads ready there, and a Start then queues
   // a team for nobody (desktop-dev's walk of patch G, 8996). The app's word
   // on its own host outranks the list; another computer's host does not.
-  const appDown = kind === 'failed' || kind === 'needs-key' || kind === 'refused';
+  const appDown = kind === 'failed' || kind === 'needs-key' || kind === 'refused' || kind === 'setup';
   if (host && !(appDown && (!app.host_id || app.host_id === host.host_id))) return host.teams ? 'ready' : 'old';
   // The desktop app says what its own host is doing (window.orchHost,
   // desktop-dev 8981): starting and restarting heal by themselves, with no
@@ -251,12 +251,21 @@ function appHostLine(app) {
     case 'refused': return app.older === 'board'
       ? { text: 'The board this app is connected to runs an older version. Whoever runs that board needs to update it.', action: null }
       : { text: 'This app is an older version than its board, so the board can\'t run agents through it.', action: { id: 'update', label: 'Check for updates' } };
+    // Claude Code on this computer is not ready (signed out, being
+    // installed, or its install failed; desktop-dev 9059, QA's #19 review at
+    // host-page.ts:37). The words and the action are the app's own setup
+    // page's, so the wizard and that page never say two things. Without
+    // this the app said `starting` and Start read "Getting ready…" for ever.
+    case 'setup': return {
+      text: app.detail || "This computer isn't ready to run agents yet.",
+      action: app.action ? { id: 'setup', label: app.action } : null,
+    };
     default: return null;
   }
 }
 /** Where each action hands back to the app (the board's pages have no
  *  preload, so a hand-back is a window.open of this page's own address). */
-const APP_HOST_ACTS = { retry: '?host_restart=1', key: '?board_change=1', update: '?settings=general&check=1' };
+const APP_HOST_ACTS = { retry: '?host_restart=1', key: '?board_change=1', update: '?settings=general&check=1', setup: '?host_setup=1' };
 /** The one amber line when no computer came. On a board with no host it
  *  says how to install one, and the wizard carries on by itself when it
  *  registers (watchHosts reads on after the grace); site-designer's words.
@@ -283,9 +292,10 @@ function teamHost(hosts, chosen) {
 
   /**
    * The desktop app's word on its own host (desktop-dev 8981; contract
-   * dashboard.new_team): `set({ kind, detail, older, host_id })`, kind one
+   * dashboard.new_team): `set({ kind, detail, older, host_id, action })`, kind one
    * of starting | running | restarting | failed | refused | needs-key |
-   * stood-down. `host_id` names the app's own host, so failed, refused and
+   * stood-down | setup. On setup, `detail` and `action` are the app's own
+   * setup words (the line, and its button's label, or none). `host_id` names the app's own host, so failed, refused and
    * needs-key outrank the board still listing that host (and no other). Called by the app's main process with
    * executeJavaScript on every board page, as orchKeys and orchBoards are.
    * The wizard redraws on a change; nothing else reads it yet.
@@ -294,7 +304,7 @@ function teamHost(hosts, chosen) {
     let state = null;
     window.orchHost = {
       set(s) {
-        const next = s && typeof s === 'object' && typeof s.kind === 'string' ? { kind: s.kind, detail: typeof s.detail === 'string' ? s.detail : null, older: s.older === 'board' || s.older === 'app' ? s.older : null, host_id: typeof s.host_id === 'string' && s.host_id ? s.host_id : null } : null;
+        const next = s && typeof s === 'object' && typeof s.kind === 'string' ? { kind: s.kind, detail: typeof s.detail === 'string' ? s.detail : null, older: s.older === 'board' || s.older === 'app' ? s.older : null, host_id: typeof s.host_id === 'string' && s.host_id ? s.host_id : null, action: typeof s.action === 'string' && s.action.trim() ? s.action.trim().slice(0, 60) : null } : null;
         if (JSON.stringify(next) === JSON.stringify(state)) return true;
         state = next;
         const tw = ui.teamWiz;

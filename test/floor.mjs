@@ -7188,6 +7188,13 @@ try {
       ['app', 'app', 'app', 'ready', 'ready', 'ready', 'ready'], 'the app\'s own host failing outranks the board still listing it; another computer\'s host stays ready');
     eq([W.appHostLine({ kind: 'failed' })?.action?.id, W.appHostLine({ kind: 'needs-key' })?.action?.id, W.appHostLine({ kind: 'refused' })?.action?.id, W.appHostLine({ kind: 'refused', older: 'board' })?.action, W.appHostLine({ kind: 'running' }), W.appHostLine(null)],
       ['retry', 'key', 'update', null, null, null], 'each app host state has its one action, and the board being older has none here');
+    // Claude Code here not ready (signed out, installing, install failed):
+    // the app says setup with its own words, said at once and never
+    // "Getting ready…" for ever (desktop-dev 9059, QA's #19 review).
+    eq([k('setup', 0), w({ kind: 'setup', host_id: 'mac' }), w({ kind: 'setup', host_id: 'pc' })], ['app', 'app', 'ready'], 'setup is said at once, and outranks only the app\'s own listed host');
+    eq([W.appHostLine({ kind: 'setup', detail: 'Sign in to Claude to start working with your agents.', action: 'Sign in to Claude' }), W.appHostLine({ kind: 'setup', detail: 'Setting up Claude Code on this computer.', action: null }), W.appHostLine({ kind: 'setup' })?.text],
+      [{ text: 'Sign in to Claude to start working with your agents.', action: { id: 'setup', label: 'Sign in to Claude' } }, { text: 'Setting up Claude Code on this computer.', action: null }, "This computer isn't ready to run agents yet."], 'setup says the app\'s own words and button, and never an empty line');
+    eq(W.APP_HOST_ACTS.setup, '?host_setup=1', 'setup hands back to the app\'s setup step');
     eq(Object.keys(W.APP_HOST_ACTS).every((id) => W.APP_HOST_ACTS[id].startsWith('?')), true, 'every action is a hand-back of this page\'s own address');
     // Every state where Start is off says the one thing that fixes it
     // (site-designer's audit, 2026-12-07).

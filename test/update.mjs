@@ -798,6 +798,15 @@ try {
     await blip;
     host = startHost(); // what launchd does
     const done = await until(async () => ((await upd()).run?.state === 'done' ? upd() : null), 15000);
+    // QA, 0.17.8/0.17.9 rounds: these rows went red only in the full chain
+    // under load (pre-existing at v0.17.7), and green alone. When the run is
+    // not done in the window, say what the restarted host and the run were
+    // doing, so the next red is read and not guessed.
+    if (!done) {
+      const now = await upd();
+      console.log(`    [instrument] run not done after 15 s at load ${(await import('node:os')).loadavg().map((l) => l.toFixed(1)).join(' ')}: state ${now.run?.state}, steps ${JSON.stringify(now.run?.steps?.map((s) => `${s.step}:${s.state}`))}, host build ${now.host?.build?.commit ?? 'none'}`);
+      console.log(`    [instrument] restarted host's output:\n${host.out.slice(-3000)}`);
+    }
     eq(done?.run.steps.map((s) => `${s.step}:${s.state}`), ['preflight:done', 'fetch:done', 'checkout:done', 'server:skipped', 'plugin:done', 'host:done'],
       'finished: the board is not rebuilt again, the plugin is updated, the host restarts and comes back');
     eq(lines(join(FIX, 'docker.log')).filter((l) => l.args[0] === 'compose').length, 1, 'docker compose ran once, for the first run only');
