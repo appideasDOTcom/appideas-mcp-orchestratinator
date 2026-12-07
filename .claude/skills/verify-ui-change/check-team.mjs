@@ -326,6 +326,20 @@ await setHost(null);
 await ap.waitFor(`!document.querySelector('#dlg [data-tw="start"]').disabled`, { timeout: 8000 }).catch(() => {});
 a0 = await appRead();
 ok(!a0.off && a0.start === `Start ${startRoles.length} agent${startRoles.length === 1 ? '' : 's'}` && a0.note === null, 'and when the host registers, Start turns on by itself', JSON.stringify(a0));
+// A host that goes away after Step 2 had one (desktop-dev's walk of patch
+// G, 8996): the board lists a dead host live for 90 s, so the app's word on
+// its own host outranks the list, and the page keeps reading the list.
+await setHost({ kind: 'failed', host_id: 'h1' });
+a0 = await appRead();
+ok(a0.off && a0.act === 'Try again', 'Start on, then the app says its own host failed: Start goes off at once, with Try again, though the board still lists it', JSON.stringify(a0));
+await setHost({ kind: 'failed', host_id: 'another-computer' });
+a0 = await appRead();
+ok(!a0.off && a0.note === null, 'a failure of some other host leaves this one ready', JSON.stringify(a0));
+await setHost(null);
+await fetch(`${base}/api/host/register`, { method: 'POST', headers: H, body: JSON.stringify({ host_id: 'h1', name: 'Studio Mac', protocol: 999, desks: [], roots: [HOME], folders: [], dialog: true, teams: true, home: HOME, sep: '/' }) }).catch(() => null);
+await ap.waitFor(`document.querySelector('#dlg [data-tw="start"]').disabled`, { timeout: 8000 }).catch(() => {});
+a0 = await appRead();
+ok(a0.off && a0.start === 'Getting ready…', 'the board stops listing the host after Step 2 had it: the page notices by itself and waits again', JSON.stringify(a0));
 await ap.close();
 
 console.log(fails ? `\nFAIL · ${fails} of ${total} red` : `\nPASS · ${total} of ${total}`);

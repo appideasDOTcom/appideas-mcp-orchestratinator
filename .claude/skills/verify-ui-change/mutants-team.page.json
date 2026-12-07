@@ -70,5 +70,23 @@
   "src/ui/styles.css",
   "#floor-pick .fplus:hover svg circle, #floor-pick .fplus:focus-visible svg circle { fill: color-mix(in srgb, var(--accent) 16%, transparent); }",
   ""
+ ],
+ [
+  "the listed host outranks the app's failed again",
+  "src/ui/team.js",
+  "  if (host && !(appDown && (!app.host_id || app.host_id === host.host_id))) return host.teams ? 'ready' : 'old';",
+  "  if (host) return host.teams ? 'ready' : 'old';"
+ ],
+ [
+  "hosts re-read only while none is ready",
+  "src/ui/team.js",
+  "      await loadHosts(tw);\n      if (ui.teamWiz !== tw) return;",
+  "      if (!teamHost(tw.hosts, tw.hostId)?.teams) await loadHosts(tw);\n      if (ui.teamWiz !== tw) return;"
+ ],
+ [
+  "Start follows the listed host, not the verdict",
+  "src/ui/team.js",
+  "${chk.ok && wait === 'ready' && !tw.busy ? '' : ' disabled'}",
+  "${chk.ok && host?.teams && !tw.busy ? '' : ' disabled'}"
  ]
 ]

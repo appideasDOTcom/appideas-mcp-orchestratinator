@@ -7110,8 +7110,15 @@ try {
     const k = (kind, t) => W.hostWait(null, 0, t, { inApp: true, app: kind ? { kind } : null });
     eq([k('starting', 1e9), k('restarting', 1e9), k('failed', 0), k('needs-key', 0), k('refused', 0), k('running', ga - 1), k('running', ga), k('stood-down', g), k(null, ga - 1)],
       ['waiting', 'waiting', 'app', 'app', 'app', 'waiting', 'none', 'none', 'waiting'], 'the app\'s word on its own host decides the wait');
-    eq([W.hostWait(null, 0, 0, { inApp: false, app: { kind: 'failed' } }), W.hostWait({ teams: true }, 0, 0, { inApp: true, app: { kind: 'failed' } })], ['waiting', 'ready'],
-      'a browser reads no app state, and a listed host is ready whatever the app last said');
+    eq([W.hostWait(null, 0, 0, { inApp: false, app: { kind: 'failed' } })], ['waiting'],
+      'a browser reads no app state');
+    // The board lists a host live for 90 s after its last beat; the app's
+    // word on its own host outranks that, never another computer's host
+    // (desktop-dev's walk of patch G, 8996).
+    const listed = { host_id: 'mac', teams: true };
+    const w = (app) => W.hostWait(listed, null, 0, { inApp: true, app });
+    eq([w({ kind: 'failed', host_id: 'mac' }), w({ kind: 'refused' }), w({ kind: 'needs-key', host_id: 'mac' }), w({ kind: 'failed', host_id: 'pc' }), w({ kind: 'restarting', host_id: 'mac' }), w(null), W.hostWait(listed, null, 0, { inApp: false, app: { kind: 'failed' } })],
+      ['app', 'app', 'app', 'ready', 'ready', 'ready', 'ready'], 'the app\'s own host failing outranks the board still listing it; another computer\'s host stays ready');
     eq([W.appHostLine({ kind: 'failed' })?.action?.id, W.appHostLine({ kind: 'needs-key' })?.action?.id, W.appHostLine({ kind: 'refused' })?.action?.id, W.appHostLine({ kind: 'refused', older: 'board' })?.action, W.appHostLine({ kind: 'running' }), W.appHostLine(null)],
       ['retry', 'key', 'update', null, null, null], 'each app host state has its one action, and the board being older has none here');
     eq(Object.keys(W.APP_HOST_ACTS).every((id) => W.APP_HOST_ACTS[id].startsWith('?')), true, 'every action is a hand-back of this page\'s own address');

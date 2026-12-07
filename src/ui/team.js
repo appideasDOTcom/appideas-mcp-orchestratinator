@@ -223,17 +223,21 @@ const TEAM_HOST_GRACE_MS = 30_000;
 // before its last-resort line: the app heals it first.
 const TEAM_HOST_GRACE_APP_MS = 120_000;
 function hostWait(host, missingSince, now, { inApp = false, app = null } = {}) {
-  if (host?.teams) return 'ready';
-  if (host) return 'old';
+  const kind = inApp ? app?.kind ?? null : null;
+  // The board lists a host live for 90 s after its last beat, so a host the
+  // app has just seen fail still reads ready there, and a Start then queues
+  // a team for nobody (desktop-dev's walk of patch G, 8996). The app's word
+  // on its own host outranks the list; another computer's host does not.
+  const appDown = kind === 'failed' || kind === 'needs-key' || kind === 'refused';
+  if (host && !(appDown && (!app.host_id || app.host_id === host.host_id))) return host.teams ? 'ready' : 'old';
   // The desktop app says what its own host is doing (window.orchHost,
   // desktop-dev 8981): starting and restarting heal by themselves, with no
   // clock; failed, needs-key and refused are said at once, each with its one
   // action; stood-down means a hand-installed host is the one to wait for,
   // as in a browser. running (up, not yet listed) and an app that says
   // nothing keep the long grace, so a host that never lists is still said.
-  const kind = inApp ? app?.kind ?? null : null;
   if (kind === 'starting' || kind === 'restarting') return 'waiting';
-  if (kind === 'failed' || kind === 'needs-key' || kind === 'refused') return 'app';
+  if (appDown) return 'app';
   const grace = inApp && kind !== 'stood-down' ? TEAM_HOST_GRACE_APP_MS : TEAM_HOST_GRACE_MS;
   return missingSince != null && now - missingSince >= grace ? 'none' : 'waiting';
 }
@@ -279,9 +283,10 @@ function teamHost(hosts, chosen) {
 
   /**
    * The desktop app's word on its own host (desktop-dev 8981; contract
-   * dashboard.new_team): `set({ kind, detail, older })`, kind one of
-   * starting | restarting | failed | refused | needs-key | stood-down, or
-   * null when its host is registered. Called by the app's main process with
+   * dashboard.new_team): `set({ kind, detail, older, host_id })`, kind one
+   * of starting | running | restarting | failed | refused | needs-key |
+   * stood-down. `host_id` names the app's own host, so failed, refused and
+   * needs-key outrank the board still listing that host (and no other). Called by the app's main process with
    * executeJavaScript on every board page, as orchKeys and orchBoards are.
    * The wizard redraws on a change; nothing else reads it yet.
    */
@@ -289,7 +294,7 @@ function teamHost(hosts, chosen) {
     let state = null;
     window.orchHost = {
       set(s) {
-        const next = s && typeof s === 'object' && typeof s.kind === 'string' ? { kind: s.kind, detail: typeof s.detail === 'string' ? s.detail : null, older: s.older === 'board' || s.older === 'app' ? s.older : null } : null;
+        const next = s && typeof s === 'object' && typeof s.kind === 'string' ? { kind: s.kind, detail: typeof s.detail === 'string' ? s.detail : null, older: s.older === 'board' || s.older === 'app' ? s.older : null, host_id: typeof s.host_id === 'string' && s.host_id ? s.host_id : null } : null;
         if (JSON.stringify(next) === JSON.stringify(state)) return true;
         state = next;
         const tw = ui.teamWiz;
@@ -389,7 +394,7 @@ function teamHost(hosts, chosen) {
       + `${why ? `<p class="tw-note${said?.action ? ' tw-note-act' : ''}"><span>${esc(why)}${none?.link ? ` <a class="tw-link" href="${esc(none.link.href)}" target="_blank" rel="noopener">${esc(none.link.text)}</a>` : ''}</span>${said?.action ? `<button type="button" class="tw-chg" data-tw="hostact" data-act="${esc(said.action.id)}"${tw.trying === app?.kind ? ' disabled' : ''}>${esc(tw.trying === app?.kind && said.action.busy ? said.action.busy : said.action.label)}</button>` : ''}</p>` : ''}`
       + `<div class="tw-foot"><button type="button" class="btn" data-tw="back">Back</button><span class="tw-sp"></span>${tw.made
         ? `<button type="button" class="btn tw-go" data-tw="goto">Go to ${esc(tw.made.title)}</button>`
-        : `<button type="button" class="btn tw-go" data-tw="start"${chk.ok && host?.teams && !tw.busy ? '' : ' disabled'}>${tw.busy ? (tw.progress ? `Starting ${tw.progress.seated} of ${tw.progress.n}…` : 'Starting…') : wait === 'waiting' ? 'Getting ready…' : wait === 'none' || wait === 'app' ? 'Waiting for a computer…' : startWords(chk.n)}</button>`}</div>`;
+        : `<button type="button" class="btn tw-go" data-tw="start"${chk.ok && wait === 'ready' && !tw.busy ? '' : ' disabled'}>${tw.busy ? (tw.progress ? `Starting ${tw.progress.seated} of ${tw.progress.n}…` : 'Starting…') : wait === 'waiting' ? 'Getting ready…' : wait === 'none' || wait === 'app' ? 'Waiting for a computer…' : startWords(chk.n)}</button>`}</div>`;
   }
 
   function foldersHtml(tw) {
@@ -524,7 +529,10 @@ function teamHost(hosts, chosen) {
   function watchHosts(tw) {
     const tick = async () => {
       if (ui.teamWiz !== tw || !el.dlg.open) return;
-      if (!teamHost(tw.hosts, tw.hostId)?.teams) await loadHosts(tw);
+      // Read again for as long as the wizard is open, ready or not: a host
+      // can go away after Step 2 had one (desktop-dev, 8996), and loadHosts
+      // draws only what changed.
+      await loadHosts(tw);
       if (ui.teamWiz !== tw) return;
       const ready = !!teamHost(tw.hosts, tw.hostId)?.teams;
       if (ready) tw.missingSince = null;
