@@ -10086,7 +10086,14 @@
     ui.floorNames = names;
     syncAddress();
     const openMode = floorOpenNow();
-    const pickSig = JSON.stringify([names, names.map(floorTitle), ui.floorFilter, openMode]);
+    // New team is a circle-plus at the end of the list (costmo, 2026-12-07:
+    // "I do not want the 'New team' button where it is"; site-designer's
+    // spec, 8988). It is a reason to draw the picker with one floor: right
+    // after the wizard a new person has one team, and the second has to be
+    // one click away. A guest starts nothing on the owner's board, so a
+    // guest gets no + and its picker keeps the two-floor rule.
+    const canStart = floor?.viewer?.role !== 'guest';
+    const pickSig = JSON.stringify([names, names.map(floorTitle), ui.floorFilter, openMode, canStart]);
     if (pickSig !== ui.pickSig) {
       ui.pickSig = pickSig;
       // Each chip is a link to its floor, so ⌘-click, middle-click and the
@@ -10094,17 +10101,24 @@
       // stays in the page (the click handler). The ⧉ beside it opens the
       // floor in a new tab, or a window of its own in the desktop app (task
       // 315). A popout's page has no picker, so none of this is drawn there.
-      const chip = (n) => {
-        const on = ui.floorFilter === n ? ' on' : '';
+      const chip = (n, lit = false) => {
+        const on = lit || ui.floorFilter === n ? ' on' : '';
         const tip = floorPopTitle(n, openMode);
         return `<span class="fchip${on}"><a class="chip${on}" href="${esc(floorHref(n))}" data-floor="${esc(n)}">${esc(floorTitle(n))}</a>`
           + `<button type="button" class="fchip-pop" data-floor-pop="${esc(n)}" title="${esc(tip)}" aria-label="${esc(tip)}">⧉</button></span>`;
       };
-      // A picker with one choice is furniture. A put-away floor is not a choice
-      // here at all: it is a pill under the building, and only there.
-      $('floor-pick').innerHTML = names.length < 2 ? '' : [
-        `<a class="chip${ui.floorFilter ? '' : ' on'}" href="${esc(floorHref(null))}" data-floor="">all floors</a>`,
-        ...here.map((c) => chip(c.channel)),
+      // A picker with one choice is furniture; with the + beside it, one
+      // floor is drawn as that floor, lit, and no "all floors" (which would
+      // be the same floor twice). A put-away floor is not a choice here at
+      // all: it is a pill under the building, and only there. With no floor
+      // the wizard opens itself and the empty board says Start a team.
+      const plus = `<button type="button" class="fplus" data-act="new-team" title="New team" aria-label="New team">`
+        + `<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><circle cx="9" cy="9" r="7.75"/><path d="M9 5.25v7.5M5.25 9h7.5"/></svg></button>`;
+      const one = names.length === 1;
+      $('floor-pick').innerHTML = names.length < (canStart ? 1 : 2) ? '' : [
+        one ? '' : `<a class="chip${ui.floorFilter ? '' : ' on'}" href="${esc(floorHref(null))}" data-floor="">all floors</a>`,
+        ...here.map((c) => chip(c.channel, one)),
+        canStart ? plus : '',
       ].join('');
     }
     // "all floors" means the floors in the building. Named, it is that one.

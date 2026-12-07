@@ -222,11 +222,37 @@ const TEAM_HOST_GRACE_MS = 30_000;
 // when it has not registered (desktop-dev's lane), so the page waits longer
 // before its last-resort line: the app heals it first.
 const TEAM_HOST_GRACE_APP_MS = 120_000;
-function hostWait(host, missingSince, now, { inApp = false } = {}) {
+function hostWait(host, missingSince, now, { inApp = false, app = null } = {}) {
   if (host?.teams) return 'ready';
   if (host) return 'old';
-  return missingSince != null && now - missingSince >= (inApp ? TEAM_HOST_GRACE_APP_MS : TEAM_HOST_GRACE_MS) ? 'none' : 'waiting';
+  // The desktop app says what its own host is doing (window.orchHost,
+  // desktop-dev 8981): starting and restarting heal by themselves, with no
+  // clock; failed, needs-key and refused are said at once, each with its one
+  // action; stood-down means a hand-installed host is the one to wait for,
+  // as in a browser. running (up, not yet listed) and an app that says
+  // nothing keep the long grace, so a host that never lists is still said.
+  const kind = inApp ? app?.kind ?? null : null;
+  if (kind === 'starting' || kind === 'restarting') return 'waiting';
+  if (kind === 'failed' || kind === 'needs-key' || kind === 'refused') return 'app';
+  const grace = inApp && kind !== 'stood-down' ? TEAM_HOST_GRACE_APP_MS : TEAM_HOST_GRACE_MS;
+  return missingSince != null && now - missingSince >= grace ? 'none' : 'waiting';
 }
+/** The app's own host, in site-designer's words (2026-12-07): one line and
+ *  one action, or null for a state that is not said. `older` on refused is
+ *  which side is behind, when the app can tell. */
+function appHostLine(app) {
+  switch (app?.kind) {
+    case 'failed': return { text: "Orchestratinator couldn't start running agents on this computer. It tries again every 5 minutes, or you can try now.", action: { id: 'retry', label: 'Try again', busy: 'Trying…' } };
+    case 'needs-key': return { text: "This app is connected to a board on another computer, and needs that board's key to run agents here.", action: { id: 'key', label: 'Add the key…' } };
+    case 'refused': return app.older === 'board'
+      ? { text: 'The board this app is connected to runs an older version. Whoever runs that board needs to update it.', action: null }
+      : { text: 'This app is an older version than its board, so the board can\'t run agents through it.', action: { id: 'update', label: 'Check for updates' } };
+    default: return null;
+  }
+}
+/** Where each action hands back to the app (the board's pages have no
+ *  preload, so a hand-back is a window.open of this page's own address). */
+const APP_HOST_ACTS = { retry: '?host_restart=1', key: '?board_change=1', update: '?settings=general&check=1' };
 /** The one amber line when no computer came. On a board with no host it
  *  says how to install one, and the wizard carries on by itself when it
  *  registers (watchHosts reads on after the grace); site-designer's words.
@@ -250,6 +276,29 @@ function teamHost(hosts, chosen) {
 
 (() => {
   const IN_APP_TEAM = /\bOrchestratinatorDesktop\//.test(navigator.userAgent);
+
+  /**
+   * The desktop app's word on its own host (desktop-dev 8981; contract
+   * dashboard.new_team): `set({ kind, detail, older })`, kind one of
+   * starting | restarting | failed | refused | needs-key | stood-down, or
+   * null when its host is registered. Called by the app's main process with
+   * executeJavaScript on every board page, as orchKeys and orchBoards are.
+   * The wizard redraws on a change; nothing else reads it yet.
+   */
+  if (!window.orchHost) {
+    let state = null;
+    window.orchHost = {
+      set(s) {
+        const next = s && typeof s === 'object' && typeof s.kind === 'string' ? { kind: s.kind, detail: typeof s.detail === 'string' ? s.detail : null, older: s.older === 'board' || s.older === 'app' ? s.older : null } : null;
+        if (JSON.stringify(next) === JSON.stringify(state)) return true;
+        state = next;
+        const tw = ui.teamWiz;
+        if (tw) { tw.trying = null; if (tw.step === 'team') refreshTeam(); }
+        return true;
+      },
+      get: () => state,
+    };
+  }
   /** mock.py's face(i): the floor's person, head and shoulders. */
   const HAIRP = {
     m: [null, 'M -11.8 6 A 12 12 0 0 1 11.3 0 C 4 4 -3 2 -11.8 6 Z'],
@@ -321,9 +370,12 @@ function teamHost(hosts, chosen) {
         + `<button type="button" class="tw-x" data-tw="remove" data-uid="${r.uid}" title="Remove" aria-label="Remove ${esc(r.name || 'this agent')}">×</button></div>`;
     }).join('');
     const chips = (tw.suggested ?? []).map((s, i) => `<button type="button" class="tw-chip" data-tw="suggest" data-i="${i}">+ ${esc(s.name)}</button>`).join('');
-    const wait = hostWait(host, tw.missingSince ?? null, Date.now(), { inApp: IN_APP_TEAM });
-    const none = wait === 'none' ? noHostLine({ inApp: IN_APP_TEAM }) : null;
+    const app = window.orchHost?.get?.() ?? null;
+    const wait = hostWait(host, tw.missingSince ?? null, Date.now(), { inApp: IN_APP_TEAM, app });
+    const said = wait === 'app' ? appHostLine(app) : null;
+    const none = wait === 'none' ? noHostLine({ inApp: IN_APP_TEAM && app?.kind !== 'stood-down' }) : null;
     const why = wait === 'waiting' ? null
+      : said ? said.text
       : none ? none.text
       : wait === 'old' ? `${host.name} runs a build from before a team could be made in one go. Update it, or add agents with Take a desk.`
         : tw.error ?? '';
@@ -334,10 +386,10 @@ function teamHost(hosts, chosen) {
       + `<div class="tw-rows"><div class="tw-hdr"><span></span><span>Name</span><span>Role</span><span></span></div>${rows}</div>`
       + `<div class="tw-more"><button type="button" class="tw-add" data-tw="add"${tw.rows.length >= TEAM_MAX ? ' disabled' : ''}>+ Add an agent</button><span class="tw-why-line" data-why="rows">${esc(rowsWhy(chk))}</span>${chips ? `<span class="tw-lab">Suggested</span>${chips}` : ''}</div>`
       + `<div class="tw-fline"><span class="tw-fl">Folders</span><span class="tw-fp">${esc(teamFolder(host, tw.title, tw.base))}</span><span class="tw-fd">a new folder for each agent</span><span class="tw-sp"></span><button type="button" class="tw-chg" data-tw="folders">Change</button></div>`
-      + `${why ? `<p class="tw-note">${esc(why)}${none?.link ? ` <a class="tw-link" href="${esc(none.link.href)}" target="_blank" rel="noopener">${esc(none.link.text)}</a>` : ''}</p>` : ''}`
+      + `${why ? `<p class="tw-note${said?.action ? ' tw-note-act' : ''}"><span>${esc(why)}${none?.link ? ` <a class="tw-link" href="${esc(none.link.href)}" target="_blank" rel="noopener">${esc(none.link.text)}</a>` : ''}</span>${said?.action ? `<button type="button" class="tw-chg" data-tw="hostact" data-act="${esc(said.action.id)}"${tw.trying === app?.kind ? ' disabled' : ''}>${esc(tw.trying === app?.kind && said.action.busy ? said.action.busy : said.action.label)}</button>` : ''}</p>` : ''}`
       + `<div class="tw-foot"><button type="button" class="btn" data-tw="back">Back</button><span class="tw-sp"></span>${tw.made
         ? `<button type="button" class="btn tw-go" data-tw="goto">Go to ${esc(tw.made.title)}</button>`
-        : `<button type="button" class="btn tw-go" data-tw="start"${chk.ok && host?.teams && !tw.busy ? '' : ' disabled'}>${tw.busy ? (tw.progress ? `Starting ${tw.progress.seated} of ${tw.progress.n}…` : 'Starting…') : wait === 'waiting' ? 'Getting ready…' : wait === 'none' ? 'Waiting for a computer…' : startWords(chk.n)}</button>`}</div>`;
+        : `<button type="button" class="btn tw-go" data-tw="start"${chk.ok && host?.teams && !tw.busy ? '' : ' disabled'}>${tw.busy ? (tw.progress ? `Starting ${tw.progress.seated} of ${tw.progress.n}…` : 'Starting…') : wait === 'waiting' ? 'Getting ready…' : wait === 'none' || wait === 'app' ? 'Waiting for a computer…' : startWords(chk.n)}</button>`}</div>`;
   }
 
   function foldersHtml(tw) {
@@ -477,7 +529,7 @@ function teamHost(hosts, chosen) {
       const ready = !!teamHost(tw.hosts, tw.hostId)?.teams;
       if (ready) tw.missingSince = null;
       else tw.missingSince ??= Date.now();
-      const said = hostWait(teamHost(tw.hosts, tw.hostId), tw.missingSince, Date.now(), { inApp: IN_APP_TEAM });
+      const said = hostWait(teamHost(tw.hosts, tw.hostId), tw.missingSince, Date.now(), { inApp: IN_APP_TEAM, app: window.orchHost?.get?.() ?? null });
       if (said !== tw.waitSaid) { tw.waitSaid = said; if (tw.step === 'team') refreshTeam(); }
       setTimeout(tick, 2000);
     };
@@ -621,6 +673,14 @@ function teamHost(hosts, chosen) {
     if (act === 'tpl') return choose('tpl', b.dataset.id);
     if (act === 'own' || act === 'empty') return choose(act);
     if (act === 'back') { tw.step = 'start'; tw.error = null; return render(); }
+    if (act === 'hostact') {
+      const go = APP_HOST_ACTS[b.dataset.act];
+      if (!go) return undefined;
+      // Try again reads "Trying…" until the app says the host's state again.
+      if (b.dataset.act === 'retry') { tw.trying = window.orchHost?.get?.()?.kind ?? null; refreshTeam(); }
+      window.open(go);
+      return undefined;
+    }
     if (act === 'goto' && tw.made) {
       const to = tw.made.channel;
       close();

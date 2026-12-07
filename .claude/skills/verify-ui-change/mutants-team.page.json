@@ -40,5 +40,35 @@
   "src/ui/floor.js",
   "    } else if (act.dataset.act === 'new-team') {\n      window.teamWizard?.();",
   "    } else if (act.dataset.act === 'new-team') {\n      void 0;"
+ ],
+ [
+  "one floor draws no picker again, so no +",
+  "src/ui/floor.js",
+  "$('floor-pick').innerHTML = names.length < (canStart ? 1 : 2) ? '' : [",
+  "$('floor-pick').innerHTML = names.length < 2 ? '' : ["
+ ],
+ [
+  "one floor keeps all floors beside its chip",
+  "src/ui/floor.js",
+  "        one ? '' : `<a class=\"chip${ui.floorFilter ? '' : ' on'}\"",
+  "        `<a class=\"chip${ui.floorFilter ? '' : ' on'}\""
+ ],
+ [
+  "no + at the end",
+  "src/ui/floor.js",
+  "        canStart ? plus : '',",
+  "        '',"
+ ],
+ [
+  "the + opens nothing",
+  "src/ui/floor.js",
+  "<button type=\"button\" class=\"fplus\" data-act=\"new-team\"",
+  "<button type=\"button\" class=\"fplus\""
+ ],
+ [
+  "no hover tint",
+  "src/ui/styles.css",
+  "#floor-pick .fplus:hover svg circle, #floor-pick .fplus:focus-visible svg circle { fill: color-mix(in srgb, var(--accent) 16%, transparent); }",
+  ""
  ]
 ]

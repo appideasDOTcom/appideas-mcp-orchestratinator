@@ -1705,6 +1705,14 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
    (task 315). The two halves are drawn as one pill, split down the middle,
    so the chip reads as one thing with a second door on its end. */
 #floor-pick a.chip { text-decoration: none; display: inline-block; }
+/* New team: a circle-plus after the last floor (site-designer, 8988). A hit
+   target as tall as a chip with no border of its own; the circle takes a low
+   accent tint on hover and focus. */
+#floor-pick .fplus { display: inline-flex; align-items: center; justify-content: center; align-self: stretch; min-height: 24px; padding: 0 3px; border: 0; background: transparent; color: var(--accent); cursor: pointer; border-radius: 999px; }
+#floor-pick .fplus svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+#floor-pick .fplus svg circle { fill: transparent; transition: fill .12s; }
+#floor-pick .fplus:hover svg circle, #floor-pick .fplus:focus-visible svg circle { fill: color-mix(in srgb, var(--accent) 16%, transparent); }
+#floor-pick .fplus:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .fchip { display: inline-flex; align-items: stretch; }
 .fchip > a.chip { border-top-right-radius: 0; border-bottom-right-radius: 0; padding-right: 7px; }
 .fchip-pop {
@@ -1942,9 +1950,8 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 
 /* The take-a-desk button sits at the head's right edge, beside the totals. */
-#new-team { margin-left: 10px; flex: 0 0 auto; }
 /* New team and Take a desk are a pair: the same gap as Take a desk to History (site-designer). */
-#take-desk { margin-left: 6px; flex: 0 0 auto; }
+#take-desk { margin-left: 10px; flex: 0 0 auto; }
 #history { margin-left: 6px; flex: 0 0 auto; }
 /* The dialog's folder select carries a long path per row; keep it on one
    line and let the row say what it is with the name first. */
@@ -2624,6 +2631,9 @@ body.listwin { background: var(--bg); }
 .dlg-team .tw-sp { flex: 1; }
 .dlg-team .tw-chg { all: unset; cursor: pointer; font-size: 12px; color: var(--accent); flex: none; }
 .dlg-team .tw-note { font-size: 12px; color: var(--caution-ink, var(--muted)); margin: 12px 0 0; }
+.dlg-team .tw-note.tw-note-act { display: flex; gap: 12px; align-items: baseline; }
+.dlg-team .tw-note.tw-note-act > span { flex: 1; }
+.dlg-team .tw-note .tw-chg[disabled] { color: var(--muted); cursor: default; }
 .dlg-team .tw-why-line { font-size: 12px; color: var(--caution-ink, var(--muted)); margin: 4px 0 0; }
 .dlg-team .tw-why-line:empty { display: none; }
 .dlg-team .tw-more .tw-why-line { margin: 0 0 0 8px; }

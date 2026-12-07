@@ -70,6 +70,7 @@ await until(g, `!!document.querySelector('svg.room[data-channel="beta"]')`, 'bet
 ok(await g.evalJs(`!document.querySelector('svg.room[data-channel="alpha"]')`), 'alpha, outside the card, is not drawn');
 const floors = await g.evalJs(`fetch('./api/floor').then((r) => r.json()).then((j) => JSON.stringify(j.channels.map((c) => c.channel)))`);
 ok(floors === '["beta"]', 'and its payload holds beta alone', floors);
+ok(await g.evalJs(`!document.querySelector('#floor-pick .fplus') && document.getElementById('floor-pick').innerHTML === ''`), 'a guest starts no team on the owner\'s board: no + after its floors, and one floor is no picker (0.17.11)');
 ok(await g.evalJs(`!document.querySelector('#hdr-group [data-hpop]')`), 'one building, nothing shared that is its, no phones: no icons on its bar');
 await g.press('#about-btn');
 await until(g, `!!document.querySelector('#hdr-pop .hp-kv')`, 'ⓘ opens');
@@ -111,6 +112,7 @@ console.log('\nthe owner, at the keyboard, reads it as from Gail');
 const shared = await g.evalJs(`fetch('./api/buildings').then((r) => r.json()).then((j) => j.buildings[0].id)`);
 const o = await open({ base: `${direct}/?building=${shared}&floor=beta`, view: 'floor', floor: 'beta' });
 await until(o, `!!document.querySelector('svg.room[data-channel="beta"]')`, 'the owner\'s floor is drawn');
+await until(o, `!!document.querySelector('#floor-pick .fplus[data-act="new-team"]')`, 'the owner\'s floors end in the + (0.17.11)');
 await o.press('#about-btn');
 await until(o, `!!document.querySelector('#hdr-pop .hp-kv')`, 'the owner\'s ⓘ opens');
 const up = await o.evalJs(`document.querySelector('#hdr-pop [data-k="up"]')?.textContent ?? null`);

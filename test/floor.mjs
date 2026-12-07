@@ -7062,7 +7062,7 @@ try {
     const b = src.indexOf('/* ---------- new team: the wizard ---------- */');
     if (a < 0 || b < a) throw new Error('the wizard\'s pure section was not found in src/ui/team.js');
     const tmp = `./data/team-wiz-${process.pid}.mjs`;
-    writeFileSync(tmp, `${src.slice(a, b)}\nexport { twId, teamLook, templateRows, teamCheck, startWords, teamFolder, teamBody, teamHost, teamRow, TEAM_MAX, teamOutcome, teamFailWords, hostWait, noHostLine, TEAM_HOST_GRACE_MS, TEAM_HOST_GRACE_APP_MS, titleWhy, rowsWhy, startFailWords };\n`);
+    writeFileSync(tmp, `${src.slice(a, b)}\nexport { twId, teamLook, templateRows, teamCheck, startWords, teamFolder, teamBody, teamHost, teamRow, TEAM_MAX, teamOutcome, teamFailWords, hostWait, noHostLine, TEAM_HOST_GRACE_MS, TEAM_HOST_GRACE_APP_MS, titleWhy, rowsWhy, startFailWords, appHostLine, APP_HOST_ACTS };\n`);
     let W;
     try { W = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
     eq(ids.map(([t]) => W.twId(t)), ids.map(([t]) => T.idFrom(t)), 'the page converts ids exactly as the board does');
@@ -7103,6 +7103,18 @@ try {
     const ga = W.TEAM_HOST_GRACE_APP_MS;
     eq([ga > g, W.hostWait(null, 0, g, { inApp: true }), W.hostWait(null, 0, ga, { inApp: true })], [true, 'waiting', 'none'],
       'in the app the page waits longer, while the app starts its own host again');
+    // The app says what its own host is doing (window.orchHost): starting and
+    // restarting heal with no clock; failed, needs-key, refused are said at
+    // once; running and an app that says nothing keep the app's grace;
+    // stood-down waits for a hand-installed host, as a browser does.
+    const k = (kind, t) => W.hostWait(null, 0, t, { inApp: true, app: kind ? { kind } : null });
+    eq([k('starting', 1e9), k('restarting', 1e9), k('failed', 0), k('needs-key', 0), k('refused', 0), k('running', ga - 1), k('running', ga), k('stood-down', g), k(null, ga - 1)],
+      ['waiting', 'waiting', 'app', 'app', 'app', 'waiting', 'none', 'none', 'waiting'], 'the app\'s word on its own host decides the wait');
+    eq([W.hostWait(null, 0, 0, { inApp: false, app: { kind: 'failed' } }), W.hostWait({ teams: true }, 0, 0, { inApp: true, app: { kind: 'failed' } })], ['waiting', 'ready'],
+      'a browser reads no app state, and a listed host is ready whatever the app last said');
+    eq([W.appHostLine({ kind: 'failed' })?.action?.id, W.appHostLine({ kind: 'needs-key' })?.action?.id, W.appHostLine({ kind: 'refused' })?.action?.id, W.appHostLine({ kind: 'refused', older: 'board' })?.action, W.appHostLine({ kind: 'running' }), W.appHostLine(null)],
+      ['retry', 'key', 'update', null, null, null], 'each app host state has its one action, and the board being older has none here');
+    eq(Object.keys(W.APP_HOST_ACTS).every((id) => W.APP_HOST_ACTS[id].startsWith('?')), true, 'every action is a hand-back of this page\'s own address');
     // Every state where Start is off says the one thing that fixes it
     // (site-designer's audit, 2026-12-07).
     eq([W.titleWhy({ title: '!!!', titleTyped: true }), W.titleWhy({ title: '   ', titleTyped: true }), W.titleWhy({ title: '', titleTyped: false }), W.titleWhy({ title: 'Ok', titleTyped: true })],

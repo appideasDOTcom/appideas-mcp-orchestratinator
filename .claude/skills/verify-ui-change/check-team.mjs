@@ -173,11 +173,22 @@ ok(shownAs === 'My New Project', 'the Floor list names the floor by its title, n
 await page.key('Escape');
 await page.waitFor(`!document.querySelector('dialog[open]')`, { timeout: 3000 });
 
-console.log('\nNew team in the head');
-await page.click('#new-team');
+// New team is a circle-plus at the end of the floor list (costmo,
+// 2026-12-07; site-designer's spec, 8988), drawn from one floor, because
+// that is a new person's board right after the wizard.
+console.log('\nNew team, the + at the end of the floors');
+const pickOf = (pg) => pg.evalJs(`JSON.stringify({ head: !!document.querySelector('#new-team'), items: [...document.querySelectorAll('#floor-pick > *')].map((e) => e.matches('.fplus') ? '+' : (e.querySelector('a.chip') ?? e).dataset.floor + (e.matches('.on') || e.querySelector('a.chip.on') ? '*' : '')), plus: (() => { const b = document.querySelector('#floor-pick .fplus'); return b && [b.title, b.getAttribute('aria-label'), b.dataset.act]; })() })`).then(JSON.parse);
+const pick1 = await pickOf(page);
+ok(!pick1.head && JSON.stringify(pick1.items) === '["my-new-project*","+"]' && JSON.stringify(pick1.plus) === '["New team","New team","new-team"]',
+  'one floor: its chip, lit, then the +, with no "all floors" and no New team in the head', JSON.stringify(pick1));
+await page.hover('#floor-pick .fplus');
+await page.shot(`${shots}/plus-1-floor-hover.png`, '#floor-pick', { scale: 2 });
+const tint = await page.evalJs(`getComputedStyle(document.querySelector('#floor-pick .fplus circle')).fill`);
+ok(tint !== 'rgba(0, 0, 0, 0)' && tint !== 'transparent' && tint !== 'none', 'hover tints the circle', tint);
+await page.click('#floor-pick .fplus');
 await page.waitFor(`!!document.querySelector('dialog[open] .tw-card')`, { timeout: 5000 });
 f = await read(page);
-ok(f.head === 'New team' && f.skip === 'Cancel', 'the button opens it, with its everyday words', JSON.stringify([f.head, f.skip]));
+ok(f.head === 'New team' && f.skip === 'Cancel', 'the + opens it, with its everyday words', JSON.stringify([f.head, f.skip]));
 // The cards are drawn when the board's list arrives, a moment after the
 // dialog opens; a dialog closed just before (Take a desk, above) must not
 // stop that draw.
@@ -235,7 +246,13 @@ console.log('\nLight theme');
 const lp = await open({ base, view: 'floor', floor: 'my-new-project' });
 await lp.scheme('light');
 await lp.shot(`${shots}/light-empty-floor.png`, null, { scale: 1 });
-await lp.click('#new-team');
+// The floors this check made by now, each with the + after the last.
+const pickN = await pickOf(lp);
+ok(pickN.items.length >= 4 && pickN.items[0] === '' && pickN.items.includes('my-new-project*') && pickN.items.at(-1) === '+', 'several floors: all floors first, the + last', JSON.stringify(pickN));
+await lp.shot(`${shots}/light-plus-floors.png`, '#floor-pick', { scale: 2 });
+await lp.hover('#floor-pick .fplus');
+await lp.shot(`${shots}/light-plus-floors-hover.png`, '#floor-pick', { scale: 2 });
+await lp.click('#floor-pick .fplus');
 await lp.waitFor(`document.querySelectorAll('#dlg .tw-card').length === ${templates.length + 2}`, { timeout: 8000 });
 await lp.shot(`${shots}/light-team-start.png`, '#dlg', { scale: 1 });
 await lp.click(`#dlg .tw-card[data-id="${t0.id}"]`);
@@ -264,6 +281,52 @@ await lp.shot(`${shots}/light-team-folders.png`, '#dlg', { scale: 1 });
 ok(true, 'light-theme shots taken');
 await lp.close();
 
+// Inside the desktop app, the app says what its own host is doing
+// (window.orchHost), and the wizard says the true thing for each state,
+// with the one action that fixes it (desktop-dev 8981, site-designer 8985).
+console.log('\nIn the desktop app, with its host not here');
 clearInterval(beat);
+// The board refuses h1 (another protocol), so no computer can make a team.
+await fetch(`${base}/api/host/register`, { method: 'POST', headers: H, body: JSON.stringify({ host_id: 'h1', name: 'Studio Mac', protocol: 999, desks: [], roots: [HOME], folders: [], dialog: true, teams: true, home: HOME, sep: '/' }) }).catch(() => null);
+const ap = await open({ base, view: 'floor', floor: 'my-new-project' });
+await ap.beforeLoad(`Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' Electron/45.2.3 OrchestratinatorDesktop/9.8.7', configurable: true })`);
+await ap.goto(`${base}/?floor=my-new-project`);
+await ap.waitFor(`!!document.querySelector('#floor-pick .fplus')`, { timeout: 8000 });
+await ap.shot(`${shots}/dark-plus-floors.png`, '#floor-pick', { scale: 2 });
+await ap.click('#floor-pick .fplus');
+await ap.waitFor(`document.querySelectorAll('#dlg .tw-card').length === ${templates.length + 2}`, { timeout: 8000 });
+await ap.click(`#dlg .tw-card[data-id="${t0.id}"]`);
+await ap.waitFor(`!!document.querySelector('#tw-title')`);
+const appRead = () => ap.evalJs(`JSON.stringify({ start: document.querySelector('#dlg [data-tw="start"]')?.textContent ?? null, off: !!document.querySelector('#dlg [data-tw="start"]')?.disabled, note: document.querySelector('#dlg[open] .tw-note > span')?.textContent ?? null, act: document.querySelector('#dlg[open] .tw-note [data-tw="hostact"]')?.textContent ?? null, actOff: !!document.querySelector('#dlg[open] .tw-note [data-tw="hostact"]')?.disabled })`).then(JSON.parse);
+let a0 = await appRead();
+ok(a0.start === 'Getting ready…' && a0.note === null, 'the app says nothing yet: Getting ready…, nothing amber', JSON.stringify(a0));
+const setHost = (st) => ap.evalJs(`window.orchHost.set(${JSON.stringify(st)})`);
+await setHost({ kind: 'failed', detail: 'trying again in 5 min' });
+a0 = await appRead();
+ok(a0.note === "Orchestratinator couldn't start running agents on this computer. It tries again every 5 minutes, or you can try now." && a0.act === 'Try again' && a0.start === 'Waiting for a computer…' && a0.off,
+  'the host kept failing: said at once, with Try again', JSON.stringify(a0));
+await ap.shot(`${shots}/team-app-failed.png`, '#dlg', { scale: 1 });
+await ap.click('#dlg [data-tw="hostact"]');
+a0 = await appRead();
+ok(a0.act === 'Trying…' && a0.actOff, 'Try again reads Trying… until the app says the host\'s state again', JSON.stringify(a0));
+await setHost({ kind: 'needs-key' });
+a0 = await appRead();
+ok(a0.note === "This app is connected to a board on another computer, and needs that board's key to run agents here." && a0.act === 'Add the key…', 'no key for a board elsewhere: Add the key…', JSON.stringify(a0));
+await setHost({ kind: 'refused', older: 'board' });
+a0 = await appRead();
+ok(a0.note === 'The board this app is connected to runs an older version. Whoever runs that board needs to update it.' && a0.act === null, 'the board is older: said, with nothing here to press', JSON.stringify(a0));
+await setHost({ kind: 'refused' });
+a0 = await appRead();
+ok(a0.note === "This app is an older version than its board, so the board can't run agents through it." && a0.act === 'Check for updates', 'this app is older, or the app cannot tell: Check for updates', JSON.stringify(a0));
+await setHost({ kind: 'restarting' });
+a0 = await appRead();
+ok(a0.start === 'Getting ready…' && a0.note === null, 'restarting heals by itself: Getting ready…, the line gone', JSON.stringify(a0));
+await register();
+await setHost(null);
+await ap.waitFor(`!document.querySelector('#dlg [data-tw="start"]').disabled`, { timeout: 8000 }).catch(() => {});
+a0 = await appRead();
+ok(!a0.off && a0.start === `Start ${startRoles.length} agent${startRoles.length === 1 ? '' : 's'}` && a0.note === null, 'and when the host registers, Start turns on by itself', JSON.stringify(a0));
+await ap.close();
+
 console.log(fails ? `\nFAIL · ${fails} of ${total} red` : `\nPASS · ${total} of ${total}`);
 process.exit(fails ? 1 : 0);
