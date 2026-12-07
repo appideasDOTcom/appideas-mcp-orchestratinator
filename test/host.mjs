@@ -17,7 +17,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
 import { dialogCommand, hasDialog, startFor, readAnswer, pickIsStale, parentPort, readParentAnswer, askParent, dialogBackend } from '../host/dialog.js';
@@ -2211,9 +2211,15 @@ try {
     // on 2.1.337), so the folder gets a binding of its own: the host's seat
     // record and a --mcp-config file. The root's agent is left as it was.
     console.log('\na folder inside a git repository');
-    const MONO = `${FIX}/models`;
+    // Its real spelling: Claude Code (and the stand-in) files local scope
+    // under the resolved path, and a copy of this repo under $TMPDIR is
+    // reached through /var, a link to /private/var. Written under the other
+    // spelling, the root's entry was never there for the stand-in, and the
+    // rows below passed whatever the host did (QA's ownLocal mutant
+    // survived in such a copy).
+    mkdirSync(`${FIX}/models/.git`, { recursive: true });
+    const MONO = realpathSync(`${FIX}/models`);
     const SUB = `${MONO}/SD MicroSD and Adaptor - 2939459`;
-    mkdirSync(`${MONO}/.git`, { recursive: true });
     mkdirSync(SUB, { recursive: true });
     const rootEntry = { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'models-root', 'X-Orchestratinator-Key': KEY } };
     { const c = localCfg(); c.projects[MONO] = { mcpServers: { orchestratinator: rootEntry } }; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(c, null, 2)); }
