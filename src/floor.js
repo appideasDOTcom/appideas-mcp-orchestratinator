@@ -5533,6 +5533,23 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     return woke;
   };
 
+  // A desk left by a take from before 0.17.11 that its host refused (the
+  // store's clean-up at start, beside `awaiting_code`): asked for again,
+  // the same folder, floor and name, from the work sent the first time, so
+  // it comes up by itself after the upgrade (costmo's sd-card-modeler).
+  // Nothing is opened: the next message starts its Claude Code. A refusal
+  // this time takes the desk away and is said in the activity feed, as any
+  // refused take is now (`made`).
+  try {
+    for (const t of store.neverSeated?.() ?? []) {
+      if (!t.pending) {
+        store.enqueueHostWork(t.host_id, t.channel, t.agent, 'bind', { ...t.payload, open: false, queued_at: new Date().toISOString() });
+        store.logAdmin(t.channel, 'desk.take', { actor: 'the board', target: t.agent, detail: `again ${t.payload.path} — a take from before 0.17.11 that never seated` });
+      }
+      noteTake(live, t.host_id, { path: t.payload.path, channel: t.channel, agent: t.agent, mode: 'take', made: true });
+    }
+  } catch (err) { console.error(`[floor] taking never-seated desks again: ${err.message}`); }
+
   // And every five seconds, waking the host's poll when there is work: a
   // host's poll can sit in its wait for WORK_WAIT_MAX_MS, and a desk whose
   // tools dropped should not wait that long again after RECONNECT_AFTER_MS.

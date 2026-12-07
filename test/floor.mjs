@@ -6758,6 +6758,12 @@ try {
       seat.run('ghost', 0); ev.run('desk.take', 'ghost'); ev.run('desk.take', 'ghost');
       seat.run('was-bound', 1); ev.run('desk.take', 'was-bound'); ev.run('desk.bound', 'was-bound');
       seat.run('no-take', 2);
+      // One whose first take is still on record, to the fixture's live host.
+      seat.run('retake', 3); ev.run('desk.take', 'retake');
+      // And a later try of the same folder under another name: only that one is asked again.
+      seat.run('retake-old', 4); ev.run('desk.take', 'retake-old');
+      const work = db.prepare(`INSERT INTO host_outbox (host_id, channel, agent, kind, payload, taken_at, done_at) VALUES ('h-ask', 'ghost-ch', ?, 'bind', ?, datetime('now'), datetime('now'))`);
+      for (const a of ['retake-old', 'retake']) work.run(a, JSON.stringify({ path: '/repo/models/SD card - 1', channel: 'ghost-ch', agent: a, import: false, from: null, release: null, open: true }));
       db.close();
     }
 
@@ -6769,10 +6775,22 @@ try {
     {
       const { default: Database } = await import('better-sqlite3');
       const db = new Database(DB_PATH, { readonly: true });
-      eq(db.prepare(`SELECT agent FROM personas WHERE channel = 'ghost-ch' ORDER BY agent`).all().map((r) => r.agent), ['no-take', 'was-bound'],
-        'a restarted board clears a desk left by a take that never seated, and keeps one that was bound once and one nobody took');
-      eq(db.prepare(`SELECT target, actor FROM admin_events WHERE channel = 'ghost-ch' AND action = 'desk.take.refused'`).all().map((r) => [r.target, r.actor]), [['ghost', 'the board']],
-        'said once in the activity feed, by the board');
+      eq(db.prepare(`SELECT agent FROM personas WHERE channel = 'ghost-ch' ORDER BY agent`).all().map((r) => r.agent), ['no-take', 'retake', 'was-bound'],
+        'a restarted board clears a desk left by a take that never seated and has nothing to ask again from, and keeps one that was bound once, one nobody took, and one it can take again');
+      eq(db.prepare(`SELECT target, actor, detail FROM admin_events WHERE channel = 'ghost-ch' AND action = 'desk.take.refused' ORDER BY target`).all().map((r) => [r.target, r.actor, r.detail.replace(/^.*never seated, /, '')]),
+        [['ghost', 'the board', 'with nothing left to ask again from'], ['retake-old', 'the board', 'taken again later as retake on ghost-ch']],
+        'each cleared one is said once in the activity feed, by the board, with why: an earlier try of a folder tried again later is the later one\'s, so one folder never comes up as several agents');
+      const again = db.prepare(`SELECT host_id, payload FROM host_outbox WHERE channel = 'ghost-ch' AND agent = 'retake' AND taken_at IS NULL`).all();
+      eq(again.map((w) => [w.host_id, JSON.parse(w.payload).path, JSON.parse(w.payload).agent, JSON.parse(w.payload).open]), [['h-ask', '/repo/models/SD card - 1', 'retake', false]],
+        'the one it can is asked for again from its host: the same folder, floor and name, opening nothing (costmo\'s sd-card-modeler comes up by itself after the upgrade)');
+      db.close();
+    }
+    eq((await fetch(`${HOST}/api/floor/take?host_id=h-ask&channel=ghost-ch&agent=retake`).then((r) => r.json())).take?.state, 'asked', 'and the take is on record as asked');
+    await fetch(`${HOST}/api/host/events`, { method: 'POST', headers: rHK, body: JSON.stringify({ host_id: 'h-ask', events: [{ type: 'error', channel: 'ghost-ch', agent: 'retake', code: 'bind_refused', message: 'refused again', taking: { channel: 'ghost-ch', agent: 'retake' } }] }) });
+    {
+      const { default: Database } = await import('better-sqlite3');
+      const db = new Database(DB_PATH, { readonly: true });
+      eq(db.prepare(`SELECT count(*) n FROM personas WHERE channel = 'ghost-ch' AND agent = 'retake'`).get().n, 0, 'refused again, its desk goes as any refused take\'s does');
       db.close();
     }
     // 0.17.6 (mobile-dev on sim1's real quit): a board that has just started

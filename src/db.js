@@ -488,13 +488,19 @@ export function openDb(path) {
   // was counted in "x/y here", never drawn, and its chat said no host runs
   // the repo (costmo, 2026-12-07: sd-card-modeler, and three more tries
   // within two minutes on his board). A refusal takes the seat away now
-  // (applyHostEvent); this clears what was left before. Such a desk is one
-  // the operator took (a desk.take row) that was never bound or moved here,
-  // has no host's row, never connected (no agents row), never spoke (no
-  // turns), and is not a second session. Its binding was never written, so
-  // nothing would ever have brought it up; taking the folder again does.
-  // A take still in flight across this restart is not lost by it: the
-  // host's `bound` seats the desk again.
+  // (applyHostEvent). What was left before is healed, not just cleared
+  // (mobile-dev and site-designer, 9027/9028: clearing loses the agent he
+  // asked for, and "take it again" hands him the repair): the board asks
+  // the host for the same take again, from the work it sent the first time
+  // (`neverSeated`, sent by the floor router at its start). Only a seat
+  // with nothing to ask again from (its work pruned after a day, or its
+  // host gone from the board) is cleared here.
+  //
+  // Such a desk is one the operator took (a desk.take row) that was never
+  // bound or moved here, has no host's row, never connected (no agents
+  // row), never spoke (no turns), and is not a second session.
+  // Kept on the handle for makeStore, which opens no database of its own.
+  const neverSeated = db.neverSeated = [];
   {
     const never = db.prepare(`SELECT p.channel, p.agent FROM personas p
       WHERE EXISTS (SELECT 1 FROM admin_events e WHERE e.channel = p.channel AND e.target = p.agent AND e.action = 'desk.take')
@@ -503,11 +509,33 @@ export function openDb(path) {
         AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.channel = p.channel AND a.agent = p.agent)
         AND NOT EXISTS (SELECT 1 FROM turns t WHERE t.channel = p.channel AND t.agent = p.agent)
         AND NOT EXISTS (SELECT 1 FROM desk_twins w WHERE w.channel = p.channel AND w.agent = p.agent)`).all();
-    for (const { channel, agent } of never) {
+    const lastBind = db.prepare(`SELECT o.id, o.host_id, o.payload, o.taken_at FROM host_outbox o
+      WHERE o.channel = ? AND o.agent = ? AND o.kind = 'bind' AND EXISTS (SELECT 1 FROM hosts h WHERE h.host_id = o.host_id)
+      ORDER BY o.id DESC LIMIT 1`);
+    const clear = (channel, agent, why) => {
       for (const t of ['personas', 'desk_flags', 'desk_autopilot']) db.prepare(`DELETE FROM ${t} WHERE channel = ? AND agent = ?`).run(channel, agent);
       db.prepare(`INSERT INTO admin_events (channel, action, actor, target, detail) VALUES (?, 'desk.take.refused', 'the board', ?, ?)`)
-        .run(channel, agent, 'its desk was taken off the floor: a take from before 0.17.11 that never seated');
+        .run(channel, agent, `its desk was taken off the floor: a take from before 0.17.11 that never seated, ${why}`);
+    };
+    // One folder, one desk asked for again: the newest take of it. A person
+    // whose take was refused tries again, under another name or on another
+    // floor (costmo's board held four takes of his SD folder in 48 minutes,
+    // three names, two floors), and the last try is what he wanted; asking
+    // for every one would put four agents in one folder.
+    const newest = new Map();
+    for (const { channel, agent } of never) {
+      const w = lastBind.get(channel, agent);
+      let payload = null;
+      try { payload = w ? JSON.parse(w.payload) : null; } catch { payload = null; }
+      if (!payload?.path) { clear(channel, agent, 'with nothing left to ask again from'); continue; }
+      const t = { id: w.id, channel, agent, host_id: w.host_id, payload, pending: !w.taken_at };
+      const key = `${w.host_id}\n${payload.path}`;
+      const had = newest.get(key);
+      if (had && had.id > t.id) { clear(channel, agent, `taken again later as ${had.agent} on ${had.channel}`); continue; }
+      if (had) clear(had.channel, had.agent, `taken again later as ${agent} on ${channel}`);
+      newest.set(key, t);
     }
+    neverSeated.push(...newest.values());
   }
 
   // Who a broadcast reaches, when not the whole channel: `,bo,cy,dee,`, the
@@ -3211,6 +3239,8 @@ export function makeStore(db) {
     /** Hand a taken item out again: it was never started, or it is safe to do twice. */
     rehandHostWork: (id) => db.prepare(`UPDATE host_outbox SET taken_at = NULL, boot = NULL WHERE id = ? AND done_at IS NULL`).run(id).changes,
     pruneHostWork: () => q.pruneHostWork.run().changes,
+    /** Desks left by a take that never seated, found as this board started, with the work to ask again (see the clean-up beside `awaiting_code`). Read once. */
+    neverSeated: () => (db.neverSeated ?? []).splice(0),
     /**
      * A hosted session only learns its own id on its first turn, so the message
      * that started it was filed under a placeholder. Move those turns to the
