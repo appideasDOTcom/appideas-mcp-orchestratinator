@@ -6791,6 +6791,8 @@ try {
       const { default: Database } = await import('better-sqlite3');
       const db = new Database(DB_PATH, { readonly: true });
       eq(db.prepare(`SELECT count(*) n FROM personas WHERE channel = 'ghost-ch' AND agent = 'retake'`).get().n, 0, 'refused again, its desk goes as any refused take\'s does');
+      eq(db.prepare(`SELECT detail FROM admin_events WHERE channel = 'ghost-ch' AND target = 'retake' AND action = 'desk.take.refused'`).all().map((r) => r.detail),
+        ["retake couldn't be added back on ghost-ch. Take a desk to try again."], 'and the activity feed says so in plain words, since nobody was watching a dialog (site-designer, 9031)');
       db.close();
     }
     // 0.17.6 (mobile-dev on sim1's real quit): a board that has just started

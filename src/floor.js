@@ -378,11 +378,11 @@ const takeKey = (hostId, channel, agent) => `${hostId}|${deskKey(channel, agent)
 
 /** A take the board has just handed to a host. Replaces what is known about
  *  an earlier take of the same names on that host: this is the one in flight. */
-function noteTake(live, hostId, { path, channel, agent, mode, from_board = null, made = false }) {
+function noteTake(live, hostId, { path, channel, agent, mode, from_board = null, made = false, retake = false }) {
   const key = takeKey(hostId, channel, agent);
   live.takes.delete(key);
   const at = new Date().toISOString();
-  live.takes.set(key, { host_id: hostId, path, channel, agent, mode, from_board, made, asked_at: at, state: 'asked', at, error: null, code: null });
+  live.takes.set(key, { host_id: hostId, path, channel, agent, mode, from_board, made, retake, asked_at: at, state: 'asked', at, error: null, code: null });
   while (live.takes.size > TAKES_MAX) live.takes.delete(live.takes.keys().next().value);
 }
 
@@ -3421,7 +3421,12 @@ function applyHostEvent(store, live, hostId, ev) {
       const took = tookWord ? live.takes.get(takeKey(hostId, t.channel, t.agent)) : null;
       if (took?.made && !store.hostedDesk(t.channel, t.agent)) {
         store.unseat(t.channel, t.agent);
-        store.logAdmin(t.channel, 'desk.take.refused', { actor: 'the board', target: t.agent, detail: `its desk was taken off the floor: ${took.error}` });
+        // One the board asked for again at its start was refused with
+        // nobody watching, so its line is in plain words, for a person
+        // reading the feed (site-designer, 9031).
+        store.logAdmin(t.channel, 'desk.take.refused', { actor: 'the board', target: t.agent, detail: took.retake
+          ? `${t.agent} couldn't be added back on ${t.channel}. Take a desk to try again.`
+          : `its desk was taken off the floor: ${took.error}` });
       }
     }
   }
@@ -5546,7 +5551,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         store.enqueueHostWork(t.host_id, t.channel, t.agent, 'bind', { ...t.payload, open: false, queued_at: new Date().toISOString() });
         store.logAdmin(t.channel, 'desk.take', { actor: 'the board', target: t.agent, detail: `again ${t.payload.path} — a take from before 0.17.11 that never seated` });
       }
-      noteTake(live, t.host_id, { path: t.payload.path, channel: t.channel, agent: t.agent, mode: 'take', made: true });
+      noteTake(live, t.host_id, { path: t.payload.path, channel: t.channel, agent: t.agent, mode: 'take', made: true, retake: true });
     }
   } catch (err) { console.error(`[floor] taking never-seated desks again: ${err.message}`); }
 

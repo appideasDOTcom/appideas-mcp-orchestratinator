@@ -17,8 +17,8 @@
   "startup: a retake refused again leaves its desk",
   "floor",
   "src/floor.js",
-  "      noteTake(live, t.host_id, { path: t.payload.path, channel: t.channel, agent: t.agent, mode: 'take', made: true });",
-  "      noteTake(live, t.host_id, { path: t.payload.path, channel: t.channel, agent: t.agent, mode: 'take', made: false });"
+  "      noteTake(live, t.host_id, { path: t.payload.path, channel: t.channel, agent: t.agent, mode: 'take', made: true, retake: true });",
+  "      noteTake(live, t.host_id, { path: t.payload.path, channel: t.channel, agent: t.agent, mode: 'take', made: false, retake: true });"
  ],
  [
   "startup: every try of one folder is asked again",
@@ -54,5 +54,12 @@
   "src/floor.js",
   "      if (took?.made && !store.hostedDesk(t.channel, t.agent)) {",
   "      if (!store.hostedDesk(t.channel, t.agent)) {"
+ ],
+ [
+  "startup: a retake refused again is said in the host's raw words",
+  "floor",
+  "src/floor.js",
+  "detail: took.retake\n",
+  "detail: false\n"
  ]
 ]
