@@ -1,0 +1,58 @@
+[
+ [
+  "startup: a never-seated desk is not asked for again",
+  "floor",
+  "src/floor.js",
+  "        store.enqueueHostWork(t.host_id, t.channel, t.agent, 'bind', { ...t.payload, open: false, queued_at: new Date().toISOString() });",
+  "        void 0;"
+ ],
+ [
+  "startup: the retake opens a Claude Code",
+  "floor",
+  "src/floor.js",
+  "{ ...t.payload, open: false, queued_at",
+  "{ ...t.payload, open: true, queued_at"
+ ],
+ [
+  "startup: a retake refused again leaves its desk",
+  "floor",
+  "src/floor.js",
+  "      noteTake(live, t.host_id, { path: t.payload.path, channel: t.channel, agent: t.agent, mode: 'take', made: true });",
+  "      noteTake(live, t.host_id, { path: t.payload.path, channel: t.channel, agent: t.agent, mode: 'take', made: false });"
+ ],
+ [
+  "startup: every try of one folder is asked again",
+  "floor",
+  "src/db.js",
+  "      if (had && had.id > t.id) { clear(channel, agent, `taken again later as ${had.agent} on ${had.channel}`); continue; }\n      if (had) clear(had.channel, had.agent, `taken again later as ${agent} on ${channel}`);\n      newest.set(key, t);",
+  "      newest.set(`${key}\\n${agent}`, t);"
+ ],
+ [
+  "startup: nothing is cleared",
+  "floor",
+  "src/db.js",
+  "      if (!payload?.path) { clear(channel, agent, 'with nothing left to ask again from'); continue; }",
+  "      if (!payload?.path) continue;"
+ ],
+ [
+  "startup: a desk bound once is cleared too",
+  "floor",
+  "src/db.js",
+  "e.action IN ('desk.bound', 'desk.moved'))",
+  "e.action IN ('nothing'))"
+ ],
+ [
+  "refusal: a take's own desk stays",
+  "floor",
+  "src/floor.js",
+  "      if (took?.made && !store.hostedDesk(t.channel, t.agent)) {",
+  "      if (false) {"
+ ],
+ [
+  "refusal: a desk there before the take is removed too",
+  "floor",
+  "src/floor.js",
+  "      if (took?.made && !store.hostedDesk(t.channel, t.agent)) {",
+  "      if (!store.hostedDesk(t.channel, t.agent)) {"
+ ]
+]
