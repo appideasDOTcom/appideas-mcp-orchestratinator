@@ -108,6 +108,9 @@ function teamFolder(host, title, base = null) {
   const slug = twId(title) || '…';
   const full = base || (host?.home ? [host.home.replace(/[\\/]+$/, ''), 'Documents', 'orchestratinator', slug].join(sep) : null);
   if (!full) return `~/Documents/orchestratinator/${slug}/`;
+  // `sep === '/'` changes nothing a host sends (a Windows home and its
+  // folders are backslashed, so never start with `<home>/`): kept to say ~ is
+  // a POSIX form, and an equivalent mutant left out of mutants-team.suite.json.
   const shown = sep === '/' && host?.home && (full === host.home || full.startsWith(`${host.home}/`)) ? `~${full.slice(host.home.length)}` : full;
   return shown.endsWith(sep) ? shown : `${shown}${sep}`;
 }

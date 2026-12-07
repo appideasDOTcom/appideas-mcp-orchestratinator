@@ -7150,6 +7150,10 @@ try {
     const plain = (await floor()).channels.find((x) => !x.title && x.channel !== 'empty-studio')?.channel;
     const nm = await (await fpost('team/unmake', { channel: plain })).json();
     eq([!!plain, nm.unmade, (await floor()).channels.some((x) => x.channel === plain)], [true, false, true], 'nor a floor that was not made on purpose');
+    // That floor has a desk on it as well, so the table guard alone would
+    // keep it: a name with nothing anywhere is what holds the made_at guard.
+    const none = await (await fpost('team/unmake', { channel: 'never-a-floor' })).json();
+    eq(none.unmade, false, 'and a name that is no floor at all is not "taken back"');
   }
 } catch (err) {
   failures++;

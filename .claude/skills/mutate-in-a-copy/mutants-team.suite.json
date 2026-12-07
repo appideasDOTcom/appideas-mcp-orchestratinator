@@ -77,13 +77,6 @@
   "filter(([, n]) => n > 2)"
  ],
  [
-  "teamFolder: ~ on Windows too",
-  "floor",
-  "src/ui/team.js",
-  "const shown = sep === '/' && host?.home &&",
-  "const shown = host?.home &&"
- ],
- [
   "teamBody: an empty team sends agents",
   "floor",
   "src/ui/team.js",
