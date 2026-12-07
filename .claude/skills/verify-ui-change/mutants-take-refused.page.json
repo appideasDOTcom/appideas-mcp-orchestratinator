@@ -16,5 +16,17 @@
   "src/floor.js",
   "    noteTake(live, hostRow.host_id, { path, channel, agent, mode, from_board: release?.board ?? null, made });",
   "    noteTake(live, hostRow.host_id, { path, channel, agent, mode, from_board: release?.board ?? null });"
+ ],
+ [
+  "a refused take shows the host's raw text",
+  "src/ui/app.js",
+  "        throw new Error(takeRefusalWords(out.refused));",
+  "        throw new Error(out.refused);"
+ ],
+ [
+  "a gone folder reads as any refusal",
+  "src/ui/app.js",
+  "  return /does not exist|no such file|ENOENT|isn't there|is not there/i.test(String(said ?? ''))",
+  "  return false"
  ]
 ]

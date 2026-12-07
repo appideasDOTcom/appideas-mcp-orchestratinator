@@ -157,12 +157,19 @@ r = await read();
 ok(r.open, 'while the host has it, the dialog stays and says who was asked', r.note);
 await page.waitFor(`!!document.querySelector('#dlg .dlg-err:not([hidden])')`, { timeout: 14000 });
 r = await read();
-ok(r.err === refusedWords && r.open, 'refused, the dialog shows why, in the host\'s words, and stays open', [r.err, r.open]);
+ok(r.err === 'This agent couldn\'t be added. Try Take again, or choose another folder.' && r.open && r.go?.disabled === false, 'refused, the dialog says so in a person\'s words (never the host\'s raw text), stays open, and Take is still on', [r.err, r.open, r.go]);
 await sleep(300);
 ok((await lab('sd-card-modeler')) === null, 'and the floor has no desk for it: nothing counted, nothing to open', await lab('sd-card-modeler'));
 const where2 = JSON.parse(await page.evalJs(`JSON.stringify({ panel: document.querySelector('#floor-panel')?.dataset.agent ?? null })`));
 ok(where2.panel !== 'sd-card-modeler', 'the page did not open an empty chat for it', where2);
 await page.shot(`${OUT}/take-refused.png`, '#dlg');
+
+console.log('\n## a take of a folder that has gone since it was chosen');
+answers({ bind: { mode: 'refused', error: 'refused: /private/var/folders/x/T/gone-gone1 does not exist', delay: 600 } });
+await page.click('#dlg [data-do="desk-take"]');
+await page.waitFor(`/isn't there any more/.test(document.querySelector('#dlg .dlg-err:not([hidden])')?.textContent ?? '')`, { timeout: 14000 });
+r = await read();
+ok(r.err === 'That folder isn\'t there any more. Choose it again, or choose another folder.' && r.open, 'a folder that is gone is said as that, with what to do', r.err);
 
 console.log('\n## the same take, seated');
 answers({ bind: { mode: 'bound', delay: 900, session_id: 'sess-sd' } });

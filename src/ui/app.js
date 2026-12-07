@@ -3852,6 +3852,17 @@ function releaseNoteText(agent, to, board, scope) {
 }
 
 /**
+ * A refused take, in the words a person reads (site-designer, 9028): a
+ * folder that has gone since it was chosen, or anything else, each with
+ * what to do next. Take stays on, so a retry is one click.
+ */
+function takeRefusalWords(said) {
+  return /does not exist|no such file|ENOENT|isn't there|is not there/i.test(String(said ?? ''))
+    ? 'That folder isn\'t there any more. Choose it again, or choose another folder.'
+    : 'This agent couldn\'t be added. Try Take again, or choose another folder.';
+}
+
+/**
  * What the host did with a take, read off `GET /api/floor/take`: 'seated',
  * `{ refused }` in the host's words, or null while it has said neither (or
  * this instance remembers no such take).
@@ -4570,7 +4581,14 @@ async function waitForTake(body, host, mode = 'release') {
       const got = await fetch(`./api/floor/take?${q}`, { headers: { accept: 'application/json' } }).then((r) => r.json()).catch(() => null);
       const out = takeOutcome(got?.take);
       if (out === 'seated') return;
-      if (out?.refused) throw new Error(out.refused);
+      if (out?.refused) {
+        if (mode === 'release') throw new Error(out.refused);
+        // A plain take's refusal is said in a person's words (site-designer,
+        // 9028): the dialog already names the folder, and the host's own
+        // text (a full path, "refused:", an exit code) is for the console.
+        console.info(`[take] ${host ?? 'the host'} refused ${body.channel}/${body.agent}: ${out.refused}`);
+        throw new Error(takeRefusalWords(out.refused));
+      }
       if (Date.now() > until) {
         throw new Error(mode === 'release'
           ? `No seat on ${body.channel} and no refusal from ${host ?? 'the host'} after ${MOVE_WAIT_MS / 1000}s. The release may yet arrive; look at the folder again to see where it is bound.`
