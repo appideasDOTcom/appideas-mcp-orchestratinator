@@ -18,6 +18,11 @@ but the board.
 Already running a board in Docker on this computer? On first launch the app
 offers to use it instead of its own.
 
+Sharing a building with other people, the phone app and its notifications
+are the desktop app's: they go through the Orchestratinator service, and a
+board run from source never connects to it. Everything else in the
+[README](../README.md) works the same either way.
+
 ## Install
 
 **The easiest path from source is to have an AI agent do it.** This is a
@@ -89,16 +94,16 @@ list, no shared parent folder:
 ```
 
 Repos sharing an `X-Channel` share a floor, a mailbox, and a task board. The
-`X-Agent` is that repo's seat on it. A directory without a binding is invisible
+`X-Agent` is that repo's agent name on it. A directory without a binding is invisible
 to the whole system.
 
 **Or skip the file.** Once the host is installed (step 5), **Take a desk** on
-the floor does this for you: pick the folder, name the floor and the seat, and
+the floor does this for you: pick the folder, name the floor and the agent, and
 the host binds it in Claude Code's own configuration and starts it there.
 No approval dialog, and the key never leaves that machine. A folder that
 already has a `.mcp.json` entry is imported the same way. A folder bound to
 another instance of the orchestratinator, at another address, is released
-from it and seated here on the same click: the dialog names the address it
+from it and set up here on the same click: the dialog names the address it
 is leaving before you press. Its conversations come with it; its messages
 and tasks stay on the instance it left.
 

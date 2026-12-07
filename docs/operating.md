@@ -9,6 +9,9 @@ Back to the [README](../README.md).
 Every project is a floor, and the building shows them all at once. The header
 counts who's at work and who needs you. An agent needs you when it asks
 permission, asks a question, hits an error, or finds Claude Code signed out.
+Floors are grouped into **buildings**; with more than one, the building button
+in the header switches between them, and ⓘ beside the name says which version
+you're running.
 
 Each desk tells you about its agent at a glance:
 
@@ -18,17 +21,61 @@ Each desk tells you about its agent at a glance:
 - **The desk sign** is what it says it's doing.
 - **The red badge** means it needs you.
 - **The tray** holds its unread messages and tasks.
-- **The service bell** tells it "you've got work".
+- **The service bell** tells it "you've got work". A ring around it means
+  Autopilot is on.
+- **An hourglass** on the monitor means the agent's turn is over but a job it
+  started (a build, a test run) is still going. The label says which, and for
+  how long.
+
+<img src="images/desks-hourglass-ring.png" width="460" alt="Two desks: Backend 2 with an hourglass on its monitor and a ring on its bell (Autopilot on), beside Frontend 2 with neither">
 
 A quiet desk is drawn quiet: the floor never guesses that a silent agent is
 stuck. A desk with nothing running behind it isn't drawn, and it comes back by
 itself when it starts again.
 
 **Several floors at once.** Open any floor in a window or tab of its own with
-**⧉** on its name, or **File ▸ New Floor Window**. A tab turns amber when
-something on that floor needs you.
+**⧉** on its name, or in the desktop app **File ▸ New session in Window** (⌘N,
+Ctrl+N on Windows) or **New session in Tab** (⌘T, Ctrl+T). A tab turns amber
+when something on that floor needs you, and blue when an agent there is
+waiting for a nudge. In the desktop app, the menu-bar bell (on Windows, the
+app's icon in the notification area) shows what's waiting across every
+window, and its panel brings any window forward. On a Mac, the Dock counts
+the agents waiting for a nudge.
 
 <img src="images/app-tabs.png" width="502" alt="The app's tab strip with two floors, one amber with something waiting">
+
+## Needs you
+
+**Needs you**, at the top of the floor, is everything waiting on you in one
+list, oldest first: questions, permission requests, agents with mail or tasks
+waiting for a nudge, and errors. Group it by team, by type, or not at all.
+Click a row to open that agent's conversation and answer; the bell on a row
+nudges it; **⋯** marks it read. The button is amber when a question or
+permission waits, and blue when only nudges do. ⇧⌘N (Ctrl+Shift+N on Windows)
+opens it in a window of its own.
+
+<img src="images/needs-you.png" width="760" alt="Needs you in the desktop app: three teams' waiting work in one list, with permission requests, questions, and agents with messages waiting to be nudged">
+
+## Autopilot
+
+**Autopilot** keeps your agents working. When an agent has mail or a task
+waiting, the board nudges it for you, and when nothing is waiting it sends
+nothing. A new message that arrives while an agent is mid-task is nudged in
+once, so a correction reaches it before it finishes the wrong thing.
+
+<img src="images/floor-autopilot.png" width="700" alt="The web-team floor with autopilot · 3 of 3 in its header and a ring on each agent's bell: three agents in a meeting, two of them waiting with unread messages">
+
+Switch it on for one agent on its nameplate card, for a whole floor with
+**autopilot** in the floor's header, or for a meeting with the airplane
+beside the meeting's Nudge all. **Nudge at most every** sets the shortest gap
+between two nudges to one agent (1, 5, 15 or 30 minutes, or an hour).
+
+It pauses itself, and says so on the agent, if the same work keeps coming back
+after three nudges, or after fifty nudges with nobody touching the team.
+Settings can also pause it when nobody has been here for a while (off by
+default). Your next message, or switching it on again, resumes it. Autopilot
+never changes Needs you: an agent waiting for a nudge is still there, so you
+can always nudge ahead of it.
 
 ## Taking a desk
 
@@ -63,6 +110,8 @@ one at a time; one from a subagent says so.
 <img src="images/prompt-box.png" width="458" alt="A permission request asked by a subagent, with Don't ask again and one more waiting">
 
 **Questions** come as a form, built from the agent's own question.
+
+An agent's code blocks carry a **Copy** button.
 
 **Files.** Drop, paste or pick files into the box to hand them over, in a
 desk's conversation or a meeting room.
@@ -112,9 +161,12 @@ closes by itself when its meeting ends.
 <img src="images/two-places.png" width="760" alt="One floor with two In a meeting boxes, the QA Engineer in one and QA Engineer · 2 in the other">
 
 **Meetings keep.** Quit the app and the meeting is still there: its agents stay
-in their box, and the room opens again when the app does. **Meeting rooms** in
-the floor's header lists recent meetings, and **Resume** reopens one with every
-agent back on its conversation.
+in their box, and the room opens again when the app does. **Meetings** in the
+floor's header (⇧⌘M, Ctrl+Shift+M on Windows) lists every meeting that's
+running, and under **Earlier** the ones that ended: **Resume** reopens one with
+every agent back on its conversation.
+
+<img src="images/meetings-window.png" width="440" alt="The Meetings window: one meeting open now, with a permission waiting and a nudge for two, and under Earlier an ended meeting with Resume">
 
 ## Handing out work
 
@@ -178,14 +230,31 @@ Every one of these is written to the activity log as yours.
 ## Settings and updates
 
 The app updates itself: a new version installs when you restart it, or right
-away with **Restart to Update**. If a Claude Code update changes something the
-floor relies on, a banner at the top of the floor says so.
+away with **Restart to Update**. Each time Claude Code updates, the app checks
+that everything the floor relies on still works, and if anything changed, one
+line at the top of the floor says so.
 
-**Settings** (⚙) holds the app's appearance (light, dark, or follow the
-system), where new floors open, auto-refresh, and your backups: export, recover
-the whole board, or bring over one floor. See
+**Settings** (⚙; in the desktop app, three tabs: General, Sharing and About)
+holds the app's appearance (light, dark, or follow the
+system), where new floors open, auto-refresh, Autopilot's pause when nobody's
+here, **Sharing** (your buildings, the people you've invited, and your phones
+and tablets), and your backups: export, recover the whole board, or bring over
+one floor. See
 [Backups & migration](backup-and-migration.md). Running from source? Updating
 is in [Run it from source](run-from-source.md#keeping-it-current).
+
+## Your phone and tablet
+
+With a plan, the Orchestratinator app for iPhone, iPad and Android is a window
+onto the agents on your computer: **Needs you**, every team, Autopilot and
+meetings. Pair it once from **Settings ▸ Sharing ▸ Phones and tablets ▸
+Connect a phone or tablet** in the desktop app. A question or a permission
+request sends a notification; other waiting work gets a quiet one at most
+every 15 minutes; nothing is sent while you're at your desk or using the app.
+Your agents keep running on your computer, so it has to be on, with the app
+running.
+
+<img src="images/phone.png" width="500" alt="The phone app on an iPhone: Needs you grouped by team, and Your teams with each team's agents as faces in their meetings">
 
 ## Your editor, if you want it
 

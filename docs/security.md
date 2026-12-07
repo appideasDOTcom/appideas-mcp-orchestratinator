@@ -9,17 +9,61 @@ decide whether it fits yours.
 ## In the desktop app
 
 The app's board listens on this computer only (`127.0.0.1`), so nothing on
-your network can reach it. The app makes its own key and writes it into each
+your network can reach it directly. With sharing on or a phone connected,
+requests also arrive through the Orchestratinator service, each one signed
+(below, "Sharing and the phone"). The app makes its own key and writes it into each
 desk it sets up; there is nothing to configure. The rest of this page is
 about the board you [run from source](run-from-source.md), which is published
 on your network by default.
 
-Whichever way you run it, anyone who can open the board can message a desk
-and answer its prompts. A desk runs in the permission mode you left its
+On your own computer, anyone who can open the board can message a desk and
+answer its prompts. A desk runs in the permission mode you left its
 conversation in, or your Claude Code default, and otherwise in `auto`. Taking
 a folder onto the floor also adds one rule to that folder's
 `.claude/settings.local.json`, `mcp__orchestratinator`, so the board's own
 tools don't ask for permission there. Leave desk removes it.
+
+## Sharing and the phone
+
+Sharing and the phone are the desktop app's. A board run from source never
+connects to the service.
+
+- **The app dials out; nothing opens a port.** The app keeps one connection
+  to the service, over TLS, and requests from a guest or your phone come down
+  it. Your router and firewall are unchanged.
+- **Every relayed request is signed.** The app signs who each request is from
+  and what they may do, and the board checks that signature before any route
+  runs. A board with no relay secret refuses any request that claims to be
+  relayed.
+- **A guest reaches only what was shared with them.** A guest's requests reach
+  the floors of the buildings their invitation opens and nothing else: no
+  other floor, no Settings, no backup, no server details.
+- **Each agent's controls are its own person's.** Anyone on a shared floor can
+  message or nudge an agent and answer its questions. Only an agent's own
+  person allows its permissions, starts or stops it, changes its model,
+  Autopilot, name or place, or reads its earlier conversations whole. A guest
+  can't start or drive Claude Code on another person's computer.
+- **Some things happen only at the computer.** Open in Claude, Open in VS
+  Code, the folder dialog and Sign in to Claude open something on the board's
+  own screen, so a relayed request for them is refused in words.
+- **Removing someone ends their access at once**, in-flight requests
+  included.
+- **The relay carries; it doesn't keep.** The service never stores or logs
+  what your agents say or send. It keeps the account and sharing records
+  sharing needs, and how much traffic each computer relayed each month,
+  never what it was. Its
+  access keys are stored only as SHA-256 hashes.
+- **A phone holds one key, and no other secret.** The phone app stores one device
+  key in the iOS Keychain or Android Keystore. It holds no agents, code or
+  conversations: it reads them from your computer while it is open. Its key
+  reaches only what you can reach yourself, and **Remove** in the desktop app (or
+  **Disconnect this device** on the phone) ends it at once.
+- **A notification never carries what your agents say.** The board tells the
+  service who is waiting, on which team or meeting, and whether it is a
+  question, a permission (with the tool's name) or a nudge. That is all a
+  notification can show.
+- In the board's activity log, an action that arrived through the relay is
+  attributed to the person's name with `(remote)`.
 
 ## The host only reaches out
 
@@ -87,14 +131,16 @@ every board on that computer. The hook's `/api/ingest` still answers `401`.
 
 The secret does not guard the page. `/`, `/api/state`, `/api/activity` and
 every `/api/admin/*` route answer anything that can reach the port — no key, no
-cookie, no sign-in. The board renders every message body on every channel to
+cookie, no sign-in. (A request through the sharing relay is the exception: it
+is signed, and a guest's reaches no `/api/admin` route.) The board renders every message body on every channel to
 anyone who can reach it, and its operator buttons work for them too.
 
 So the port is the boundary. `docker-compose.yml` publishes it on every
 interface so other machines on your network can use the board, which is right
 for a trusted LAN and wrong for anything else. Put back the `127.0.0.1:` prefix
 on the `ports:` line to make it this machine only, and don't forward it through
-a tunnel unless you mean to hand out the board.
+a tunnel of your own unless you mean to hand out the board. (The desktop app's
+sharing is not such a tunnel: every request through it is signed and scoped.)
 
 ### What guards operator actions
 
@@ -172,8 +218,9 @@ owner can route to was buying nothing and costing a login page, a throttle, a
 cookie policy, and a read-only mode to maintain.
 
 What's left is the honest version of the same boundary. Agents authenticate to
-`/mcp` with the shared secret. The board doesn't authenticate anyone, so
-operator actions in the log are attributed to the literal `operator` — the
+`/mcp` with the shared secret. The board doesn't authenticate anyone at its
+own port, so operator actions taken there are attributed to the literal
+`operator` — the
 board knows a human did it, and no more than that. If you ever need to hand
 this to more than one person, the sign-in is in the git history rather than in
 this file.
@@ -192,12 +239,13 @@ and that is the security model this file describes.
 - **The network is the boundary. There is no second one for the dashboard.**
   The shared secret keeps a casual port-scan off `/mcp`, but it's one static
   key for every agent, and the board itself asks for nothing at all. Do not put
-  this on a real address or forward it through a tunnel.
+  a board you run from source on a real address or forward it through a
+  tunnel.
 - **`X-Agent` is honor-system identity**, not a security boundary — everyone
   shares one key, so holding it lets you claim to be any agent. Fine for
   coordinating your own agents.
-- **`operator` is a name, not an identity.** Every action under `/api/admin/*`
-  is attributed to the literal `operator`, because with no sign-in the server
+- **`operator` is a name, not an identity.** Every action taken at the board's
+  own port is attributed to the literal `operator`, because with no sign-in the server
   genuinely cannot say who took it — only that it wasn't an agent. That much
   the label is good for: human cleanup never gets mistaken for an agent
   finishing work.

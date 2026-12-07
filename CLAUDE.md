@@ -1086,10 +1086,10 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
 - **The page** (brief v0.2 on): nothing new stands on a desk. The bell is
   in a ring while on and the ring is four amber dashes while paused (the
   ring never dims with a blocked bell); the switch is on the nameplate
-  card, the room header's "auto-nudge" (left of select desks) and the
+  card, the room header's "autopilot" (left of select desks) and the
   meeting bar's airplane, the last two opening one list in the app's dialog
   (Everyone with a mixed mark, a row an agent, Resume). While any is
-  paused the label is "auto-nudge · 1 paused", else "n of m": the long
+  paused the label is "autopilot · 1 paused", else "n of m": the long
   form ran into a three-desk storey's stats, and colour alone is a pause
   unsaid. Caution as words is `--caution-ink` in the light theme (`--busy`
   is 3.6:1 on white). Its DOM code is "auto-nudge: the drawing"; the lifted
@@ -1263,12 +1263,16 @@ was the landing page on staging. His rulings, all by dialog:
   inside a desktop build, because license_elsewhere reaches a board only
   through the service, which only the desktop app's board uses. So they
   never get ahead of the desktop's "Move seat here".
-- **The README's pack paragraph is held until v32 is in production.** Its
-  text is costmo's, verbatim, under the plan table with the pack prices:
-  "A 'seat' allows sharing from one computer at a time. You can move a
-  seat to another computer whenever you like. To share from more
+- **The README carries no prices and no plan details** (costmo,
+  2026-12-06, the docs round: "Remove prices and plan details"). It points
+  to appideas.com/orchestratinator for them. His seat paragraph lives on the
+  landing page: "A 'seat' allows sharing from one computer at a time. You
+  can move a seat to another computer whenever you like. To share from more
   computers, add seats. Computers that connect to your board do not need
-  their own seats." His rule for that copy is to explain it once.
+  their own seats." His rule for that copy is to explain it once. In the
+  same round he made Needs you the README tour's first picture
+  (docs/images/needs-you.png, site-designer's), because it is the screen
+  operators use most.
 - **A phone needs the desktop app.** A Docker board has no tunnel and no
   pairing. That claim nearly reached the page from two lanes.
 
@@ -5833,10 +5837,6 @@ operator's live floor.
   spent a run measuring a commit that could not pass. Say "in the tree,
   unverified" if you must say anything before the suite is green — and
   prefer saying nothing until it is.
-- **The README's plan table is a hand-kept copy of the prices** (0.16.2,
-  "Share with your team"). The landing page renders prices from membership,
-  and nothing reads the README's copy, so a price change is membership,
-  then the page, then this table, by hand.
 - **The version lives in three files, so bump it with one command.**
   `npm run set-version <x.y.z>` writes `package.json`, `host/package.json` and
   `plugin/.claude-plugin/plugin.json`. They must agree — `npm run smoke` asserts

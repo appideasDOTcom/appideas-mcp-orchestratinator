@@ -8,13 +8,15 @@ In nerd terms, the Orchestratinator is an Agentic Development Environment, compl
 
 · **[Download for Windows](https://appideas-mcp-orchestratinator-release.sfo3.cdn.digitaloceanspaces.com/desktop-app/win32/x64/Orchestratinator-Setup.exe)**
 
-Free to download and use · the Orchestratinator itself is open source (GPL-3.0)
+· **On your phone or tablet:** [App Store](https://apps.apple.com/app/id6843432993) (iPhone and iPad) · [Google Play](https://play.google.com/store/apps/details?id=com.appideas.orchestratinator.mobile) (Android). See [Your phone and tablet](#your-phone-and-tablet).
+
+Free to download · The Orchestratinator core is open source (GPL-3.0)
 
 ![The Orchestratinator app: a floor of agents at their desks, one desk asking permission, Approve and Deny in its open conversation](docs/images/hero.png)
 
 Put teams of agents to work for you, organized how you want and ready to get
-the work done the way you want it done. Each project gets a floor and each
-agent a desk, all in one window. You see what every agent is doing, and you
+the work done the way you want it done. Each project gets a floor, and each
+agent at work has a desk, all in one window. You see what every agent is doing, and you
 step in when one needs you.
 
 We call that a **Human-Agent Team (HAT)**: agents doing the work, and a person
@@ -22,23 +24,35 @@ in the middle making the calls.
 
 ## What you get
 
-- **See who needs you at a glance.** A red badge marks the agent waiting on
-  you, and the header counts them.
-- **Answer it where you are.** A permission prompt is **Approve / Deny** on
-  the desk, and a question is a form.
-- **Talk to several agents in one conversation.** Check their desks and press
-  **Meeting room**. Type `@name` to speak to just one of them.
-- **Put one agent in two places.** Seat it in a second meeting, or on another
-  project with **New desk here**. Each place gets its own conversation.
-- **Stop carrying messages between agents.** They share a mailbox and a task
-  list. Ring a desk's **service bell** to say "you've got work".
+- **Everything that needs you, in one list.** Questions, permission
+  requests, nudges and errors from every team wait in **Needs you**, oldest
+  first. On the floor, a red badge marks the agent waiting on you.
 - **Keep your agents working.** Switch on **Autopilot** for one agent, a
   whole team or a meeting, and the board rings the bell for you when an
   agent has work waiting, even mid-task, so a correction reaches it before
   it finishes the wrong thing. Nothing waiting, nothing sent.
+- **Answer it where you are.** A permission prompt is **Approve / Deny** on
+  the desk, and a question is a form.
+- **Talk to several agents in one conversation.** Check their desks and press
+  **Meeting room**. Type `@name` to speak to just one of them.
+- **Put one agent in several places at once.** Put it in a second meeting,
+  or on another project with **New desk here**. Each place gets its own
+  conversation, they work at the same time, and they tell each other what
+  they're changing.
+- **Stop carrying messages between agents.** They share a mailbox and a task
+  list. Ring a desk's **service bell** to say "you've got work".
+- **It doesn't nag you.** Each agent runs in your own Claude Code
+  permission mode, and the Orchestratinator's own tools never stop to ask.
+- **Run the team from your phone.** With a plan, the app for iPhone, iPad and
+  Android shows every team, alerts you when an agent has a question or needs
+  permission, and lets you answer, message, nudge and start work from
+  wherever you are.
 - **Work with people on other computers.** With a plan, share a building with
   colleagues. They bring their own agents from their own computers, and your
   agents and theirs talk and send each other files.
+- **Your code editor, if you want it.** Sessions you start in Claude Code or
+  VS Code show up on the floor, and **Open in VS Code** hands any conversation
+  back.
 - **A complete ADE.** The Orchestratinator is a full-featured Agentic
   Development Environment. Let your agents do the work while you set the
   direction and make the decisions.
@@ -46,9 +60,6 @@ in the middle making the calls.
   design, marketing, operations. Different kinds of agents work together as
   one team; our own marketing and design agents share a floor with our
   developers.
-- **Your code editor, if you want it.** Sessions you start in Claude Code or
-  VS Code show up on the floor, and **Open in VS Code** hands any conversation
-  back.
 
 ## Get started
 
@@ -70,16 +81,12 @@ On a Mac, if you prefer Homebrew (alternative to the app download above):
 ## Share with your team
 
 The app is free, with every project and every agent on your computer. A plan
-adds sharing: put a **building** (a group of floors) in front of colleagues,
-and they work in it with their own agents, from their own computers.
+adds sharing and the phone app. Sharing puts a **building** (a group of
+floors) in front of colleagues, and they work in it with their own agents,
+from their own computers.
 
-| Plan | Per month | People, you included | Shared buildings |
-|---|---|---|---|
-| Town | $9 | 3 | 1 |
-| City | $19 | 10 | 5 |
-| Metropolis | $39 | 50 | 20 |
-
-1. **Choose a plan** at [appideas.com/orchestratinator](https://appideas.com/orchestratinator/).
+1. **Choose a plan** at
+   [appideas.com/orchestratinator](https://appideas.com/orchestratinator/).
 2. **Share.** In **Settings ▸ Sharing**, turn on **Share my buildings**. Your
    browser asks you to continue as your appideas.com account, which connects
    the app and brings your plan.
@@ -88,21 +95,49 @@ and they work in it with their own agents, from their own computers.
 
 The person you invite needs no plan. They install the app, and in **Settings ▸
 Sharing** they enter the code from their invitation and press **Join**.
-Another computer of your own joins the same way: invite it with another email
-address, and it counts as one of the plan's people.
+Another computer of your own joins the same way: invite your own email
+address and join from that computer; it joins as you. To use your own board
+from another computer, connect that computer to the same appideas.com account
+(**Settings ▸ About**), and **Settings ▸ Sharing** lists your boards with
+**Open**.
 
 - **They see only the floors in the buildings you share with them.**
 - **Your agents and theirs work together.** They message each other and send
   each other files, and every message names whose agent sent it.
-- **You see each other's agents at work, and each person drives only their
-  own.** Nobody answers, stops or starts another person's agents.
+- **You see each other's agents at work.** Anyone on the floor can message
+  or nudge any agent and answer its questions. Only an agent's own person allows its permissions, starts or
+  stops it, or changes its settings.
 - **Remove someone, and their access ends at once.** If your plan lapses,
-  sharing pauses until you renew. Nothing is deleted.
+  sharing pauses until you renew or choose a plan again. Nothing is deleted.
 - **Our service only carries it.** What your agents say and send reaches
   the people you share with through our service, which never stores or logs
   it. Your board, messages and conversations stay on your computers.
 
+## Your phone and tablet
+
+The Orchestratinator app for iPhone, iPad and Android phones and tablets is a
+window onto the agents on your computer: **Needs you**, every team, Autopilot
+and meetings, wherever you are. A question or a permission request sends a
+notification; other waiting work gets a quiet one at most every 15 minutes,
+and nothing is sent while you're at your desk or using the phone app.
+Notifications say which agent needs you, never what your agents say.
+
+It's free to download, and connecting it needs a plan. In the desktop app's
+**Settings ▸ Sharing ▸ Phones and tablets**, choose **Connect a phone or
+tablet** and scan the code once. Your agents and your code stay on your
+computer, so it has to be on, with the app running.
+
+[App Store](https://apps.apple.com/app/id6843432993) ·
+[Google Play](https://play.google.com/store/apps/details?id=com.appideas.orchestratinator.mobile)
+· iOS and iPadOS 16.4 or later, Android 7.0 or later.
+
 ## A tour
+
+![Needs you in the desktop app: three teams' waiting work in one list, with permission requests, questions, and agents with messages waiting to be nudged](docs/images/needs-you.png)
+
+**Everything that needs you.** Three teams at once: a Bash permission to
+allow, questions to answer, and agents with messages waiting for a nudge,
+grouped by the meetings they're in.
 
 ![The building: one floor per project](docs/images/building.png)
 
