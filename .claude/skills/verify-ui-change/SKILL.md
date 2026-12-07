@@ -1936,6 +1936,51 @@ two minutes, for both the 503 `board_offline` and a board killed under the
 page. There is no seam for the two minutes, so the check waits them out
 (about 2.5 min more than before).
 
+### check-team.mjs — New team, the wizard (0.17.11)
+
+`PORT=8949 CDP=9289 run-check-team.sh <dir>` (about 90 s: it waits out
+the 30 s browser grace once). 48 rows at patch H. A server on a database
+with no floors, so the wizard opens by itself in its first-run words, and a
+stand-in host **the check registers only after Step 2 is open**. That order
+is the whole point of the first rows. On a fresh desktop install the board
+answers about 5 s before its host registers. The first cut registered the
+host before opening the page and passed while costmo's first walk sat on
+"No computer is connected" for good. Rows, in order:
+- Skip for now: the empty board offers Start a team and take a desk.
+- Step 2 with no host: "Getting ready…", nothing amber.
+- After the grace: "Waiting for a computer…", the install line and link.
+- The host registers: Start turns on by itself.
+- The + at the end of #floor-pick: one floor shows its chip lit then the +,
+  hover tints the circle, and the + opens the wizard as New team.
+- A host that refuses every agent: the wizard stays with site-designer's
+  by-cause words, and the floor it made is taken back. The check waits for
+  the floor's chip before refusing, or the row cannot see the chip go.
+- Start again, the agents bound: the page lands on the team's floor.
+- Light theme: the title and rows why-lines.
+- **The desktop app**, run as the app: `page.beforeLoad(Object.defineProperty(
+  navigator, 'userAgent', … + ' Electron/45.2.3 OrchestratinatorDesktop/9.8.7'))`,
+  then `page.goto`. Each `window.orchHost.set({kind, host_id, older})` state
+  is said with its one action. A host the app says failed outranks the
+  board still listing it, and another computer's does not. A host that goes
+  away after Step 2 had one is noticed with no app state at all.
+
+**To make a listed host not live, register it with a wrong protocol**
+(`protocol: 999`): that sets `live.refused`, and a good registration
+clears it. `/api/host/unregister` does not do it: `live` is "not refused,
+and seen within HOST_STALE_SECONDS", so an unregistered host reads live
+for 90 s. That is also the real fault desktop-dev's walk of patch G found:
+a killed host stays listed, so the app's word has to outrank the list.
+
+A first-run screen is checked in first-run order, by pressing the page's
+own controls. The other half of "never stuck" is a state that comes back
+after success: give such a screen a row where what it found goes away.
+
+Mutants: `mutants-team.page.json` (15, run against this check) and
+`mutants-team-guest.page.json` (the guest's +, run against
+`run-check-guest.sh`). Two page batches at once each need their own
+`--dest`. Without one they share `orch-page-copy`, and the second fails on
+`ln: node_modules: File exists`.
+
 ### Raw DevTools from a check
 
 `drive.mjs` exposes `cmd(method, params)` on a page (0.17.6), for what has

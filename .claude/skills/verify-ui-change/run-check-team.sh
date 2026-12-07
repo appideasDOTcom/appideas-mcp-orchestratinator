@@ -5,9 +5,11 @@
 #   PORT=8949 CDP=9289 run-check-team.sh <dir>     # → the check's lines on stdout
 #
 # A server from <dir> on a scratch DB with no floors (so the wizard opens by
-# itself), the check's own stand-in host (registered by the check, it says
-# teams: true and takes no work), its own Chrome, then all of it killed.
-# About twenty seconds. A PORT or CDP that anything answers on is refused.
+# itself), the check's own stand-in host (registered by the check only after
+# Step 2 is open, as on a fresh install; it says teams: true and takes no
+# work), its own Chrome, then all of it killed. About ninety seconds: it
+# waits out the 30 s grace once. A PORT or CDP that anything answers on is
+# refused.
 set -u
 . "$(cd "$(dirname "$0")/../../.." && pwd)/scripts/node-floor.sh" || exit 2
 C="$(cd "$1" && pwd)"; PORT="${PORT:-8949}"; CDP="${CDP:-9289}"
