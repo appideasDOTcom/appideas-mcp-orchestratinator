@@ -6764,6 +6764,13 @@ try {
       seat.run('retake-old', 4); ev.run('desk.take', 'retake-old');
       const work = db.prepare(`INSERT INTO host_outbox (host_id, channel, agent, kind, payload, taken_at, done_at) VALUES ('h-ask', 'ghost-ch', ?, 'bind', ?, datetime('now'), datetime('now'))`);
       for (const a of ['retake-old', 'retake']) work.run(a, JSON.stringify({ path: '/repo/models/SD card - 1', channel: 'ghost-ch', agent: a, import: false, from: null, release: null, open: true }));
+      // A refused move and a refused release, as a 0.17.9 board keeps them
+      // (QA's #82 review): their seat here never sat, and re-sent they would
+      // move a working desk, or release a folder, with nobody asking.
+      seat.run('moved-eve', 5); ev.run('desk.take', 'moved-eve');
+      work.run('moved-eve', JSON.stringify({ path: '/repo/eve', channel: 'ghost-ch', agent: 'moved-eve', import: false, from: { channel: 'main', agent: 'eve' }, release: null, open: true }));
+      seat.run('released', 6); ev.run('desk.take', 'released');
+      work.run('released', JSON.stringify({ path: '/repo/rel', channel: 'ghost-ch', agent: 'released', import: false, from: null, release: { board: 'http://elsewhere:8787' }, open: true }));
       db.close();
     }
 
@@ -6778,8 +6785,11 @@ try {
       eq(db.prepare(`SELECT agent FROM personas WHERE channel = 'ghost-ch' ORDER BY agent`).all().map((r) => r.agent), ['no-take', 'retake', 'was-bound'],
         'a restarted board clears a desk left by a take that never seated and has nothing to ask again from, and keeps one that was bound once, one nobody took, and one it can take again');
       eq(db.prepare(`SELECT target, actor, detail FROM admin_events WHERE channel = 'ghost-ch' AND action = 'desk.take.refused' ORDER BY target`).all().map((r) => [r.target, r.actor, r.detail.replace(/^.*never seated, /, '')]),
-        [['ghost', 'the board', 'with nothing left to ask again from'], ['retake-old', 'the board', 'taken again later as retake on ghost-ch']],
+        [['ghost', 'the board', 'with nothing left to ask again from'], ['moved-eve', 'the board', 'a move from main the host refused, which is not asked again'],
+          ['released', 'the board', 'a release from another instance the host refused, which is not asked again'], ['retake-old', 'the board', 'taken again later as retake on ghost-ch']],
         'each cleared one is said once in the activity feed, by the board, with why: an earlier try of a folder tried again later is the later one\'s, so one folder never comes up as several agents');
+      eq(db.prepare(`SELECT agent FROM host_outbox WHERE channel = 'ghost-ch' AND taken_at IS NULL ORDER BY agent`).all().map((w) => w.agent), ['retake'],
+        'a refused move or release is never sent again: only the plain take is (QA\'s #82 review)');
       const again = db.prepare(`SELECT host_id, payload FROM host_outbox WHERE channel = 'ghost-ch' AND agent = 'retake' AND taken_at IS NULL`).all();
       eq(again.map((w) => [w.host_id, JSON.parse(w.payload).path, JSON.parse(w.payload).agent, JSON.parse(w.payload).open]), [['h-ask', '/repo/models/SD card - 1', 'retake', false]],
         'the one it can is asked for again from its host: the same folder, floor and name, opening nothing (costmo\'s sd-card-modeler comes up by itself after the upgrade)');
@@ -7106,6 +7116,14 @@ try {
     eq([T.teamPlan({ title: '' }).code, T.teamPlan({ title: '!!!' }).code, T.teamPlan({ title: 'x', agents: [{ name: 'Dev' }, { name: 'dev' }] }).code,
       T.teamPlan({ title: 'x', agents: Array.from({ length: T.TEAM_MAX_AGENTS + 1 }, (_, i) => ({ name: `a${i}` })) }).code],
       ['no_title', 'bad_title', 'duplicate_role', 'too_many'], 'what is refused: no name, a name with nothing in it, one role twice, too many');
+    // A name in another script has letters and makes no id (QA's #82 review,
+    // 0.17.11): it gets team / agent with -2, and the words stay as typed.
+    const cjk = T.teamPlan({ title: '日本語チーム', agents: [{ name: '设计师' }, { name: 'Agent' }, { name: 'Δέλτα' }, { name: 'Writer' }] }, { channels: [] });
+    eq([cjk.error ?? null, cjk.channel, cjk.title, cjk.agents.map((x) => x.agent), cjk.agents.map((x) => x.name)],
+      [null, 'team', '日本語チーム', ['agent-2', 'agent', 'agent-3', 'writer'], ['设计师', 'Agent', 'Δέλτα', 'Writer']],
+      'a CJK team and Greek and Chinese agents: fallback ids that take no typed one, the typed words kept as the title and names');
+    eq([T.teamPlan({ title: 'Команда' }, { channels: ['team'] }).channel, T.teamPlan({ title: '🚀🚀' }).code, T.teamPlan({ title: 'x', agents: [{ name: '🚀🚀' }] }).code],
+      ['team-2', 'bad_title', 'bad_name'], 'a second such team takes team-2; an emoji-only name, with no letter in any script, is still refused');
 
     const tmpl = '# {name}\n\nYou are {name} on {team} as `{role}`.\n\n## Your job\n\n{description}\n\n## Your team\n\n{teammates}\n\nHand off.\n\n## Working together\n\nTools.\n';
     const full = T.teamBrief({ name: 'Dev', role: 'dev', team: 'Garden', description: 'Builds.', teammates: [{ name: 'Priya', role: 'priya', description: null }, { name: 'QA', role: 'qa', description: 'Tests.' }] }, tmpl);
@@ -7200,6 +7218,14 @@ try {
     // (site-designer's audit, 2026-12-07).
     eq([W.titleWhy({ title: '!!!', titleTyped: true }), W.titleWhy({ title: '   ', titleTyped: true }), W.titleWhy({ title: '', titleTyped: false }), W.titleWhy({ title: 'Ok', titleTyped: true })],
       ['Use at least one letter or digit.', 'Use at least one letter or digit.', '', ''], 'a team name with nothing to make an id of says so, once typed');
+    eq([W.titleWhy({ title: '日本語チーム', titleTyped: true }), W.titleWhy({ title: '🚀🚀', titleTyped: true })], ['', 'Use at least one letter or digit.'],
+      'letters in any script are letters: only text with none is cautioned (QA\'s #82 review)');
+    const intl = { title: 'Команда', rows: [W.teamRow('Δέλτα'), W.teamRow('🚀🚀')], hostId: 'h1' };
+    let ci = W.teamCheck(intl);
+    eq([ci.titleOk, ci.empty.has(intl.rows[0].uid), ci.empty.has(intl.rows[1].uid), ci.ok], [true, false, true, false], 'Step 2: a Greek agent counts; an emoji-only one stops Start');
+    intl.rows.pop(); ci = W.teamCheck(intl);
+    eq([ci.ok, W.teamBody(intl).agents.map((x) => [x.name, x.agent]), W.teamFolder({ home: '/Users/gail', sep: '/' }, 'Команда')],
+      [true, [['Δέλτα', '']], '~/Documents/orchestratinator/team/'], 'and Start sends its name, leaving its id to the board; the folder reads team');
     eq([W.rowsWhy({ n: 0 }), W.rowsWhy({ n: 1 })], ['Add at least one agent.', ''], 'no agents left says so');
     eq([W.startFailWords('HTTP 500'), W.startFailWords('Failed to fetch'), W.startFailWords('Studio Mac is not connected.')],
       ["Your team couldn't start. Try Start again.", "Your team couldn't start. Try Start again.", 'Studio Mac is not connected.'],

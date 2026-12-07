@@ -119,6 +119,12 @@ export function teamBrief({ name, role, team, description = null, teammates = []
 }
 
 export const TEAM_MAX_AGENTS = 20;
+/** A letter or a digit in any script. A name in Japanese, Greek or Russian
+ *  has letters, and idFrom keeps none of them (QA's #82 review, 0.17.11): such
+ *  a name gets a fallback id (`team`, `agent`, with -2) and is kept as typed
+ *  for the title or the display name. Only a name with none at all ("!!!",
+ *  "🚀🚀") is refused. The page has the same rule (hasText in src/ui/team.js). */
+export const HAS_TEXT = /[\p{L}\p{N}]/u;
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 /**
@@ -138,7 +144,7 @@ export function teamPlan(body, { channels = [] } = {}) {
   const title = typeof body?.title === 'string' ? body.title.trim().replace(/\s+/g, ' ') : '';
   if (!title) return { error: 'Give the team a name.', code: 'no_title' };
   if (title.length > 64) return { error: 'A team name is 64 characters or fewer.', code: 'bad_title' };
-  const base = idFrom(title);
+  const base = idFrom(title) || (HAS_TEXT.test(title) ? 'team' : '');
   if (!base) return { error: 'A team name needs a letter or a digit in it.', code: 'bad_title' };
   const have = new Set(channels);
   const channel = uniqueId(base, have);
@@ -149,15 +155,19 @@ export function teamPlan(body, { channels = [] } = {}) {
   if (raw.length > TEAM_MAX_AGENTS) return { error: `A team starts with at most ${TEAM_MAX_AGENTS} agents. Add more later with Take a desk.`, code: 'too_many' };
   const agents = [];
   const seen = new Set();
+  const fallback = [];
   for (const a of raw) {
     const name = typeof a?.name === 'string' ? a.name.trim().replace(/\s+/g, ' ') : '';
     const typed = typeof a?.agent === 'string' && a.agent.trim() ? a.agent : name;
-    const agent = idFrom(typed);
+    let agent = idFrom(typed);
     if (!name && !agent) continue; // a blank row is not counted
-    if (!agent || !NAME_RE.test(agent)) return { error: `"${name || typed}" needs a letter or a digit in it.`, code: 'bad_name', agent: name || typed };
+    // Letters that make no id ("设计师", "Δέλτα"): an id is given below, once
+    // every typed id is known, so the fallback never takes one of them.
+    if (!agent && HAS_TEXT.test(name || typed)) { agent = null; }
+    else if (!agent || !NAME_RE.test(agent)) return { error: `"${name || typed}" needs a letter or a digit in it.`, code: 'bad_name', agent: name || typed };
     if (name.length > 40) return { error: `"${name.slice(0, 40)}…" is longer than 40 characters.`, code: 'bad_name', agent };
-    if (seen.has(agent)) return { error: `${agent} is on this team twice. Give one of them another role.`, code: 'duplicate_role', agent };
-    seen.add(agent);
+    if (agent !== null && seen.has(agent)) return { error: `${agent} is on this team twice. Give one of them another role.`, code: 'duplicate_role', agent };
+    if (agent !== null) seen.add(agent);
     const description = typeof a?.description === 'string' && a.description.trim() ? a.description.trim().slice(0, 500) : null;
     // The face the wizard drew for the row, so the desk that comes up is the
     // one the person saw. Only colours from the board's own lists; anything
@@ -165,8 +175,11 @@ export function teamPlan(body, { channels = [] } = {}) {
     const l = a?.look && typeof a.look === 'object' ? a.look : null;
     const look = l && SHIRTS.includes(l.shirt) && HAIRS.includes(l.hair) && SKINS.includes(l.skin) && (l.gender === 'm' || l.gender === 'f')
       ? { shirt: l.shirt, hair: l.hair, skin: l.skin, gender: l.gender } : null;
-    agents.push({ agent, name: name || agent, description, look });
+    const row = { agent, name: name || agent || typed.trim(), description, look };
+    if (agent === null) fallback.push(row);
+    agents.push(row);
   }
+  for (const row of fallback) { row.agent = uniqueId('agent', seen); seen.add(row.agent); }
   const template = typeof body?.template === 'string' && body.template.trim() ? body.template.trim().slice(0, 64) : null;
   return { channel, title: shownTitle, agents, template };
 }

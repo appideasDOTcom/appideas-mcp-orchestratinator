@@ -264,6 +264,27 @@ await lp.type('!!!');
 await lp.waitFor(`(document.querySelector('[data-why="title"]')?.textContent ?? '') !== ''`, { timeout: 3000 }).catch(() => {});
 const tWhy = await lp.evalJs(`document.querySelector('[data-why="title"]')?.textContent ?? null`);
 ok(tWhy === 'Use at least one letter or digit.', 'a team name with no letter or digit says so under it', String(tWhy));
+// Letters in any script are letters (QA's #82 review, 0.17.11): a CJK team
+// and a Greek agent go through, and only a name with none at all is cautioned.
+await typeInto(lp, '#tw-title', '日本語チーム');
+await lp.waitFor(`(document.querySelector('[data-why="title"]')?.textContent ?? 'x') === ''`, { timeout: 3000 }).catch(() => {});
+const cjkWhy = await lp.evalJs(`document.querySelector('[data-why="title"]')?.textContent ?? null`);
+ok(cjkWhy === '', 'a team named 日本語チーム has letters: no caution', String(cjkWhy));
+const rowWhy = async (name) => {
+  await typeInto(lp, '#dlg .tw-name', name);
+  await lp.evalJs(`document.querySelector('#dlg .tw-name').blur()`);
+  await new Promise((r) => setTimeout(r, 300));
+  return lp.evalJs(`document.querySelector('#dlg .tw-row .tw-why')?.textContent ?? ''`);
+};
+const greek = await rowWhy('Δέλτα');
+ok(greek === '', 'an agent named Δέλτα: no caution on its row', JSON.stringify(greek));
+const rocket = await rowWhy('🚀🚀');
+ok(rocket === 'Needs a letter or a digit', 'an agent named 🚀🚀, with no letter in any script: cautioned', JSON.stringify(rocket));
+await typeInto(lp, '#tw-title', '🚀🚀');
+await lp.waitFor(`(document.querySelector('[data-why="title"]')?.textContent ?? '') !== ''`, { timeout: 3000 }).catch(() => {});
+ok(await lp.evalJs(`document.querySelector('[data-why="title"]')?.textContent ?? null`) === 'Use at least one letter or digit.', 'a team named 🚀🚀: cautioned');
+const made = await lp.evalJs(`fetch('./api/floor/team', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Команда' }) }).then((r) => r.json()).then((j) => JSON.stringify([j.channel, j.title]))`).then(JSON.parse);
+ok(made[0] && /^team(-\d+)?$/.test(made[0]) && made[1] === 'Команда', 'the board makes a team named Команда, on a floor of its own, titled as typed', JSON.stringify(made));
 for (let i = 0; i < 12; i++) {
   if (!(await lp.evalJs(`!!document.querySelector('#dlg [data-tw="remove"]')`))) break;
   await lp.click('#dlg [data-tw="remove"]');

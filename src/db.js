@@ -528,6 +528,12 @@ export function openDb(path) {
       let payload = null;
       try { payload = w ? JSON.parse(w.payload) : null; } catch { payload = null; }
       if (!payload?.path) { clear(channel, agent, 'with nothing left to ask again from'); continue; }
+      // A refused move or release is never sent again (QA's #82 review,
+      // 0.17.11): its work carries `from` (the desk it moves) or `release`
+      // (the instance it leaves), and re-sent at an upgrade it would stop a
+      // working desk's Claude Code, or release a folder, with nobody asking.
+      // The agent is still where it was; only the seat made for the move goes.
+      if (payload.from || payload.release) { clear(channel, agent, payload.from ? `a move from ${payload.from.channel ?? 'another floor'} the host refused, which is not asked again` : 'a release from another instance the host refused, which is not asked again'); continue; }
       const t = { id: w.id, channel, agent, host_id: w.host_id, payload, pending: !w.taken_at };
       const key = `${w.host_id}\n${payload.path}`;
       const had = newest.get(key);

@@ -70,6 +70,12 @@ function templateRows(t) {
   };
 }
 
+/** A letter or a digit in any script: the board's HAS_TEXT (src/team.js).
+ *  "日本語チーム" and "Δέλτα" have letters and make no id; the board gives
+ *  them one (team, agent, with -2) and keeps the words as typed. Only text
+ *  with none at all ("!!!", "🚀🚀") is cautioned (QA's #82 review). */
+const hasText = (t) => /[\p{L}\p{N}]/u.test(String(t ?? ''));
+
 /** A row's role, the id it goes by on the board: what was typed in Role,
  *  converted, or else its name, converted ("Role follows name"). */
 const rowRole = (r) => twId(r.roleTyped ? r.role : r.name);
@@ -87,9 +93,9 @@ function teamCheck(tw) {
   const seen = new Map();
   for (const r of rows) { const id = rowRole(r); if (id) seen.set(id, (seen.get(id) ?? 0) + 1); }
   const dupes = new Set([...seen].filter(([, n]) => n > 1).map(([id]) => id));
-  const empty = new Set(rows.filter((r) => !rowRole(r)).map((r) => r.uid));
+  const empty = new Set(rows.filter((r) => !rowRole(r) && !hasText(r.roleTyped ? r.role : r.name)).map((r) => r.uid));
   const title = String(tw.title ?? '').trim();
-  const titleOk = !!title && !!twId(title) && title.length <= 64;
+  const titleOk = !!title && hasText(title) && title.length <= 64;
   const n = rows.length;
   return { rows, n, dupes, empty, titleOk, ok: titleOk && n > 0 && n <= TEAM_MAX && !dupes.size && !empty.size };
 }
@@ -102,7 +108,7 @@ function teamCheck(tw) {
  */
 function titleWhy(tw) {
   const t = String(tw.title ?? '').trim();
-  return tw.titleTyped && !(t && twId(t)) ? 'Use at least one letter or digit.' : '';
+  return tw.titleTyped && !(t && hasText(t)) ? 'Use at least one letter or digit.' : '';
 }
 function rowsWhy(chk) {
   return chk.n === 0 ? 'Add at least one agent.' : '';
@@ -126,7 +132,7 @@ const startWords = (n) => `Start ${n} agent${n === 1 ? '' : 's'}`;
  */
 function teamFolder(host, title, base = null) {
   const sep = host?.sep === '\\' ? '\\' : '/';
-  const slug = twId(title) || '…';
+  const slug = twId(title) || (hasText(title) ? 'team' : '…');
   const full = base || (host?.home ? [host.home.replace(/[\\/]+$/, ''), 'Documents', 'orchestratinator', slug].join(sep) : null);
   if (!full) return `~/Documents/orchestratinator/${slug}/`;
   // `sep === '/'` changes nothing a host sends (a Windows home and its
@@ -411,7 +417,7 @@ function teamHost(hosts, chosen) {
     const host = teamHost(tw.hosts, tw.hostId);
     const chk = teamCheck(tw);
     const rows = chk.rows.map((r) => `<div class="tw-frow">${face(lookFor(tw, r))}<div class="tw-who"><b>${esc(String(r.name).trim() || rowRole(r))}</b><span>${esc(rowRole(r))}</span></div>`
-      + `<div class="tw-where"><span class="tw-path"><b>${esc(rowRole(r))}</b>/</span><span class="tw-tag new">new</span></div></div>`).join('');
+      + `<div class="tw-where"><span class="tw-path"><b>${esc(rowRole(r) || 'agent')}</b>/</span><span class="tw-tag new">new</span></div></div>`).join('');
     const canPick = host?.dialog === true && !ui.state?.viewer?.remote;
     return `${steps(2, ['Start', 'Team'])}<div class="dlg-head"><h3>Folders</h3></div>`
       + '<p class="tw-lead">Each agent works in a folder of its own. They are made for you inside the team folder.</p>'
@@ -425,7 +431,7 @@ function teamHost(hosts, chosen) {
   }
 
   function nameHtml(tw) {
-    const ok = !!String(tw.title ?? '').trim() && !!twId(tw.title);
+    const ok = !!String(tw.title ?? '').trim() && hasText(tw.title);
     return `${steps(2, ['Start', 'Name'])}<div class="dlg-head"><h3>Empty team</h3></div>`
       + `<label class="field"><span>Team name</span><input id="tw-title" class="input" type="text" maxlength="64" value="${esc(tw.title)}" placeholder="My team" autocomplete="off"></label>`
       + `<p class="tw-why-line" data-why="title">${esc(titleWhy(tw))}</p>`
@@ -745,7 +751,7 @@ function teamHost(hosts, chosen) {
       tw.titleTyped = true;
       if (tw.step === 'name') {
         const go = el.dlgBody.querySelector('[data-tw="create"]');
-        if (go) go.disabled = !(t.value.trim() && twId(t.value)) || tw.busy;
+        if (go) go.disabled = !(t.value.trim() && hasText(t.value)) || tw.busy;
         const why = el.dlgBody.querySelector('[data-why="title"]');
         if (why) why.textContent = titleWhy(tw);
       } else refreshTeam();

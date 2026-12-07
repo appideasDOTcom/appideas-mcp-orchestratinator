@@ -2251,6 +2251,23 @@ try {
     eq(deskOf(await floor(), 'inner-part')?.hosted?.scope, 'seat', 'with a binding of its own');
     eq(localCfg().projects?.[BARE]?.mcpServers?.orchestratinator ?? null, null, 'and the binding Claude Code filed under the repository\'s root is taken back out');
     eq((await json('/api/floor/desk/leave', { channel: CH, agent: 'inner-part' })).status, 200, 'the fixture: left');
+
+    // A rebind of a folder inside that repository (an import here: its own
+    // .mcp.json names this board) clears the folder's old local-scope entry
+    // only when one is filed under the folder itself. `claude mcp remove`
+    // run there removes what is filed under the repository's root, which is
+    // another agent's binding (QA's #82 review: ownLocal, the heart of task
+    // 476, held by no row).
+    const IMP = `${MONO}/imported part`;
+    mkdirSync(IMP, { recursive: true });
+    writeFileSync(`${IMP}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'imp-part', 'X-Orchestratinator-Key': KEY } } } }, null, 2));
+    eq((await pickedIn(IMP))?.path, IMP, 'the fixture: chosen in the folder dialog');
+    const imp = await take({ host_id: 'host-test-1', path: IMP, channel: CH, agent: 'imp-part', open: false });
+    eq([imp.status, (await imp.json()).mode], [200, 'import'], 'the fixture: a folder inside another agent\'s repository, bound in its .mcp.json, is imported');
+    assert(await until(async () => (deskOf(await floor(), 'imp-part')?.hosted?.live === true ? true : null), 20000),
+      `it comes up as a desk of its own — ${host.log.split('\n').filter((l) => /imp-part/.test(l)).slice(-3).join(' | ')}`);
+    eq(localCfg().projects?.[MONO]?.mcpServers?.orchestratinator, rootEntry, 'the import leaves the repository\'s own agent\'s binding exactly as it was');
+    eq((await json('/api/floor/desk/leave', { channel: CH, agent: 'imp-part' })).status, 200, 'the fixture: left');
     { const c = localCfg(); delete c.projects[MONO]; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(c, null, 2)); }
   }
   await until(async () => (deskOf(await floor(), 'picked')?.hosted?.state === 'offline' ? true : null), 20000);
