@@ -483,6 +483,32 @@ export function openDb(path) {
               AND (text LIKE 'the desk''s Claude Code ended (SIGTERM)%' OR text LIKE 'the desk''s Claude Code ended (code 143)%')`);
   db.exec(`UPDATE turns SET role = 'context', tool_name = 'host', code = 'agent_exited'
             WHERE role = 'error' AND text LIKE 'the desk''s Claude Code ended (%'`);
+  // A take the host refused left its desk on the floor until 0.17.11: the
+  // seat is made when the take is asked for, and nothing took it away. It
+  // was counted in "x/y here", never drawn, and its chat said no host runs
+  // the repo (costmo, 2026-12-07: sd-card-modeler, and three more tries
+  // within two minutes on his board). A refusal takes the seat away now
+  // (applyHostEvent); this clears what was left before. Such a desk is one
+  // the operator took (a desk.take row) that was never bound or moved here,
+  // has no host's row, never connected (no agents row), never spoke (no
+  // turns), and is not a second session. Its binding was never written, so
+  // nothing would ever have brought it up; taking the folder again does.
+  // A take still in flight across this restart is not lost by it: the
+  // host's `bound` seats the desk again.
+  {
+    const never = db.prepare(`SELECT p.channel, p.agent FROM personas p
+      WHERE EXISTS (SELECT 1 FROM admin_events e WHERE e.channel = p.channel AND e.target = p.agent AND e.action = 'desk.take')
+        AND NOT EXISTS (SELECT 1 FROM admin_events e WHERE e.channel = p.channel AND e.target = p.agent AND e.action IN ('desk.bound', 'desk.moved'))
+        AND NOT EXISTS (SELECT 1 FROM hosted_desks h WHERE h.channel = p.channel AND h.agent = p.agent)
+        AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.channel = p.channel AND a.agent = p.agent)
+        AND NOT EXISTS (SELECT 1 FROM turns t WHERE t.channel = p.channel AND t.agent = p.agent)
+        AND NOT EXISTS (SELECT 1 FROM desk_twins w WHERE w.channel = p.channel AND w.agent = p.agent)`).all();
+    for (const { channel, agent } of never) {
+      for (const t of ['personas', 'desk_flags', 'desk_autopilot']) db.prepare(`DELETE FROM ${t} WHERE channel = ? AND agent = ?`).run(channel, agent);
+      db.prepare(`INSERT INTO admin_events (channel, action, actor, target, detail) VALUES (?, 'desk.take.refused', 'the board', ?, ?)`)
+        .run(channel, agent, 'its desk was taken off the floor: a take from before 0.17.11 that never seated');
+    }
+  }
 
   // Who a broadcast reaches, when not the whole channel: `,bo,cy,dee,`, the
   // participants of the meeting room its sender was in (issue #44, costmo:

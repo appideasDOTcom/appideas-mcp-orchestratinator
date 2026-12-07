@@ -6747,11 +6747,34 @@ try {
     await post({ channel: 'ask-ch', agent: 'asa', session_id: 'sdk-asa', hook_event_name: 'PermissionRequest', cwd: '/repo/asa', tool_name: 'Bash', tool_input: { command: 'make deploy' } });
     assert(/make deploy/.test(deskOf(await floor(), 'asa', 'ask-ch')?.permission?.summary ?? ''), 'before the restart, the question is on the floor');
 
+    // A take from before 0.17.11 that the host refused left its desk on the
+    // floor, counted and never drawn (costmo's sd-card-modeler, 2026-12-07).
+    // Seeded the way his board held it, beside two that must stay.
+    {
+      const { default: Database } = await import('better-sqlite3');
+      const db = new Database(DB_PATH);
+      const seat = db.prepare(`INSERT INTO personas (channel, agent, seat) VALUES ('ghost-ch', ?, ?)`);
+      const ev = db.prepare(`INSERT INTO admin_events (channel, action, target, detail) VALUES ('ghost-ch', ?, ?, 'seeded')`);
+      seat.run('ghost', 0); ev.run('desk.take', 'ghost'); ev.run('desk.take', 'ghost');
+      seat.run('was-bound', 1); ev.run('desk.take', 'was-bound'); ev.run('desk.bound', 'was-bound');
+      seat.run('no-take', 2);
+      db.close();
+    }
+
     server.kill();
     await sleep(300);
     server = startServer();
     if (!(await waitHealthy())) throw new Error('the board did not come back');
     eq(deskOf(await floor(), 'asa', 'ask-ch')?.permission ?? null, null, 'a restarted board has forgotten it: open questions are memory');
+    {
+      const { default: Database } = await import('better-sqlite3');
+      const db = new Database(DB_PATH, { readonly: true });
+      eq(db.prepare(`SELECT agent FROM personas WHERE channel = 'ghost-ch' ORDER BY agent`).all().map((r) => r.agent), ['no-take', 'was-bound'],
+        'a restarted board clears a desk left by a take that never seated, and keeps one that was bound once and one nobody took');
+      eq(db.prepare(`SELECT target, actor FROM admin_events WHERE channel = 'ghost-ch' AND action = 'desk.take.refused'`).all().map((r) => [r.target, r.actor]), [['ghost', 'the board']],
+        'said once in the activity feed, by the board');
+      db.close();
+    }
     // 0.17.6 (mobile-dev on sim1's real quit): a board that has just started
     // says so until its own hosts that ran desks have registered again.
     {
