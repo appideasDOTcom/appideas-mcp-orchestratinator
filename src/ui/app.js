@@ -124,7 +124,7 @@ function pillTitle(c) {
 function pillHtml(c) {
   const f = pillFacts(c);
   return `<button type="button" class="min-pill" data-act="unarchive" data-channel="${esc(c.channel)}" title="${esc(pillTitle(c))}">
-            <span class="min-name">${esc(c.channel)}</span>
+            <span class="min-name">${esc(c.title || c.channel)}</span>
             ${f.unread ? `<span class="min-count">${f.unread}</span>` : ''}
           </button>`;
 }
@@ -739,6 +739,11 @@ window.orchSharing = {
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// What a person reads for a floor: the name it was given (a team's typed
+// title, costmo's 0.17.11 ruling), else its id. The id stays in every value
+// and request. floor.js owns the lookup; a page without it shows the id.
+const floorName = (c) => (c && window.floorTitle?.(c)) || c;
+
 function relTime(iso) {
   if (!iso) return '—';
   const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
@@ -934,7 +939,7 @@ function channelCard(c) {
   return `
       <div class="channel${c.archived ? ' archived' : ''}">
         <div class="channel-head">
-          <span class="channel-name">${esc(c.channel)}</span>
+          <span class="channel-name">${esc(c.title || c.channel)}</span>
           ${c.archived ? `<span class="state off" title="archived ${esc(absTime(c.archived_at))} — nothing was deleted">archived</span>` : ''}
           ${retiredChip}
           <span class="channel-stats">
@@ -3357,14 +3362,16 @@ el.dlgBody.addEventListener('click', (e) => {
       // the host the way the card's does, and is said in the dialog if it is
       // refused (PR #33 finding 1). A take or an import lands at once, as it
       // always has: the operator watches the desk come up.
-      const was = ui.deskForm.listing?.self?.bound ?? null;
-      const moving = was && was.agent === body.agent && was.channel !== body.channel ? { channel: was.channel, agent: body.agent, to: body.channel } : null;
+      // Under another agent it is a move too, on the same floor or another
+      // (costmo, 2026-12-07: "Becomes new agent"), left from the old name.
+      const was = ui.deskForm.listing?.self?.other_board ? null : ui.deskForm.listing?.self?.bound ?? null;
+      const moving = was && (was.agent !== body.agent || was.channel !== body.channel) ? { channel: was.channel, agent: body.agent, fromAgent: was.agent, to: body.channel } : null;
       const hostName = (ui.deskForm.hosts ?? []).find((h) => h.host_id === body.host_id)?.name ?? null;
       // A release waits the same way, on the board's own record of the take:
       // the desk it leaves is on another instance, so there is no desk here
       // for the host to say a refusal on.
       act(async () => {
-        const before = moving && !body.from_board ? await lastTurnIdOf(moving.channel, moving.agent) : null;
+        const before = moving && !body.from_board ? await lastTurnIdOf(moving.channel, moving.fromAgent) : null;
         const r = await floorPost('desk', body);
         if (r.mode === 'release') await waitForTake(body, hostName);
         else if (moving && r.mode === 'move') await waitForMove(moving, before, hostName);
@@ -3663,6 +3670,24 @@ function savedName(names, agent) {
   return typeof name === 'string' && name.trim() ? name.trim() : null;
 }
 
+/**
+ * The name typed in the Agent field when it is more than its id: "Human
+ * Resources" for human-resources (site-designer, 2026-12-07: the wizard's
+ * Name → Role rule). Kept from the blur that converted it (`fm.agentName`),
+ * or read off the box while it is still being typed, and only while the id
+ * is still the one it makes. The board keeps it only for an id nobody has
+ * named (`persona_new`), so a take never renames an agent.
+ */
+function typedName(fm) {
+  if (!fm?.agentTyped) return null;
+  const id = agentIdOf(fm);
+  const raw = String(fm.agentName ?? fm.agent ?? '').trim().replace(/\s+/g, ' ');
+  return raw && id && raw !== id && idFrom(raw) === id ? raw.slice(0, 40) : null;
+}
+
+/** The NAME line: the agent's saved name, else the one being typed for it. */
+const nameShown = (fm) => savedName(fm.names, agentIdOf(fm)) ?? typedName(fm);
+
 /** Where this browser keeps the folder the last choice was made in, per host. */
 const DESK_DIR_KEY = 'orch.desk.dir';
 
@@ -3704,6 +3729,73 @@ function rememberDir(storage, hostId, dir) {
   } catch { /* not worth failing over */ }
 }
 
+/**
+ * An id made from whatever was typed: an agent's, or a new floor's. Never
+ * refused for its characters (the design owner's spec, 2026-12-07): accents
+ * lose their marks, "&" is "and", spaces and underscores are hyphens, and
+ * anything else that is not a-z, 0-9 or a hyphen is dropped. "Human
+ * Resources" is human-resources, "Café_Ops!!" is cafe-ops, "R&D" is r-and-d.
+ * Only an empty result is no id, and the dialog says so on the field.
+ *
+ * The board's own rule (NAME_RE in src/floor.js) is unchanged and still
+ * refuses a bad name from any other caller: the page converts, so the board
+ * never sees one from here. Pure, and reused beyond Take a desk.
+ */
+function idFrom(text) {
+  return String(text ?? '')
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[\s_]+/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64)
+    .replace(/-+$/, '');
+}
+
+/**
+ * The agent id the form names. The folder's own agent is sent exactly as the
+ * folder names it, even where the board's rule allows what idFrom would
+ * change (capitals, a dot): converted, a folder bound as `Dev.Ops` would
+ * read as a new agent and be moved. Anything else is converted.
+ */
+function agentIdOf(fm) {
+  const typed = String(fm?.agent ?? '').trim();
+  const bound = fm?.listing?.self?.bound?.agent ?? null;
+  return bound && typed === bound ? typed : idFrom(typed);
+}
+
+/** The floor the form names: one on the board as it is, a new one converted. */
+function channelIdOf(fm) {
+  return fm?.channel === '__new__' ? idFrom(fm.newChannel) : (fm?.channel ?? '');
+}
+
+/** Said on a field whose text makes no id at all ("!!!"): the one refusal. */
+const ID_EMPTY_WHY = 'Use at least one letter or digit.';
+
+/**
+ * A field left (blur): its text shown as the id it will be sent as. Text
+ * that makes no id is left as typed, marked bad, and Take stays dimmed; an
+ * empty field is not an error, only not ready. `fm.agent` and
+ * `fm.newChannel` are written, and the two marks set.
+ */
+function settleIds(fm) {
+  const agentText = String(fm.agent ?? '').trim();
+  const agentId = agentIdOf(fm);
+  fm.agentBad = !!agentText && !agentId;
+  if (agentId && agentText !== agentId) fm.agentName = agentText;
+  if (agentId) fm.agent = agentId;
+  const floorText = String(fm.newChannel ?? '').trim();
+  const floorId = idFrom(floorText);
+  fm.channelBad = fm.channel === '__new__' && !!floorText && !floorId;
+  if (floorId) fm.newChannel = floorId;
+}
+
+/** The folder's last segment, on either machine's separators. */
+const folderNameOf = (self, path) => self?.name || String(path ?? '').split(/[\\/]/).filter(Boolean).pop() || '';
+
 /** A new floor typed in Take a desk is made in the building on screen. */
 function newFloorBuilding(fm) {
   const b = currentBuilding();
@@ -3718,12 +3810,13 @@ function newFloorBuilding(fm) {
  * rename it on every floor it sits on, which a typed field here could.
  */
 function takeBody(fm, { seat = false } = {}) {
-  const channel = fm.channel === '__new__' ? fm.newChannel.trim() : fm.channel;
+  const channel = channelIdOf(fm);
   // A folder bound to another instance: the take names the instance it is
   // leaving, as the dialog showed it. That is what makes it a release, and
   // the board refuses one whose address is no longer what the host reads.
   const leaving = fm.listing?.self?.other_board ?? null;
-  return { host_id: fm.hostId, path: fm.path, channel, agent: fm.agent.trim(), open: true, ...(seat ? { seat: true } : {}), ...(leaving ? { from_board: leaving } : {}) };
+  const named = typedName(fm);
+  return { host_id: fm.hostId, path: fm.path, channel, agent: agentIdOf(fm), open: true, ...(named ? { persona_new: named } : {}), ...(seat ? { seat: true } : {}), ...(leaving ? { from_board: leaving } : {}) };
 }
 
 /**
@@ -3852,10 +3945,12 @@ function moveBody(fm) {
  * why (QA, PR #33 finding 1). "When the move is made, the operator is taken
  * to the floor" (#18 Decided 3) is this function saying 'seated'.
  */
-function moveOutcome(floor, { channel, agent, to }, beforeId) {
-  const deskOn = (ch) => (floor?.channels ?? []).find((c) => c.channel === ch)?.desks?.find((d) => d.agent === agent) ?? null;
-  if (deskOn(to)?.hosted?.live) return 'seated';
-  const t = deskOn(channel)?.last_turn;
+function moveOutcome(floor, { channel, agent, to, fromAgent = null }, beforeId) {
+  // A move under a new name (Take a desk, a bound folder given another
+  // agent) leaves from the old name and sits down under the new one.
+  const deskOn = (ch, a) => (floor?.channels ?? []).find((c) => c.channel === ch)?.desks?.find((d) => d.agent === a) ?? null;
+  if (deskOn(to, agent)?.hosted?.live) return 'seated';
+  const t = deskOn(channel, fromAgent ?? agent)?.last_turn;
   if (t?.role === 'error' && (beforeId == null || t.id > beforeId)) return { refused: t.text };
   return null;
 }
@@ -3863,9 +3958,26 @@ function moveOutcome(floor, { channel, agent, to }, beforeId) {
 /**
  * What the host listed, and the form filled from the folder it stands in.
  *
- * Filled once per folder: the folder's own binding fixes the agent; an
- * unbound folder asks for a name. Typed values survive a redraw, not a new
- * folder.
+ * What the operator typed stays (the design owner's spec and costmo's
+ * ruling, 2026-12-07). A name typed before a folder is chosen is kept
+ * whatever folder is chosen after it, bound or not: `agentTyped`, set by
+ * typing, and cleared only by emptying the box or a change of host. With
+ * nothing typed, the folder fills the box: the agent it is bound as, or an
+ * id made from its name (`~/code/Garden Planner` is garden-planner). So a
+ * name the folder filled in follows the operator to the next folder, and a
+ * typed one does not. It used to be the other way round: a bound folder's
+ * agent overwrote anything typed, and an unbound folder emptied the box.
+ * A bound folder given another agent is a move under the new name
+ * (seatDesk in src/floor.js), which the title and button say.
+ *
+ * One exception, a folder bound to another instance: its agent is the
+ * folder's whatever was typed, because the release keeps its name (the host
+ * refuses a release under another, bind() in host/index.js).
+ *
+ * Filled once per folder: the same folder listed again (Look again) changes
+ * nothing. "Not a new folder" is decided when the folder is chosen, not
+ * when its listing arrives (issue #37), so a name typed while the listing
+ * was on its way is kept too.
  *
  * The floor is the operator's, not the folder's, when the dialog was
  * opened from a floor (`wantChannel`; costmo, 2026-11-16). Standing on a
@@ -3879,28 +3991,18 @@ function moveOutcome(floor, { channel, agent, to }, beforeId) {
  * all floors, where no floor is being looked at, a bound folder still
  * proposes its own.
  *
- * "Not a new folder" is decided when the folder is chosen, not when its
- * listing arrives (issue #37). The listing comes a moment after the choice,
- * and the name used to be emptied on its arrival whatever had been typed
- * meanwhile, the first folder included: opened on a folder, the dialog took
- * the 3 letters typed before its listing and the rest went to `body`. So
- * the form says whether the box was typed into since the folder was chosen
- * (`agentTyped`: set by typing, cleared by browseTo on another folder, by a
- * pick and by a change of host), and only an untyped name is emptied. A
- * bound folder's agent still wins over anything typed.
- *
- * A folder bound to another instance fixes the agent the same way and
- * proposes no floor: the floor it names is that instance's, and the dialog
- * starts on the floor it was opened from, like an unbound folder (costmo,
- * 2026-11-08, asked both ways: "The floor you opened from").
+ * A folder bound to another instance proposes no floor: the floor it names
+ * is that instance's, and the dialog starts on the floor it was opened
+ * from, like an unbound folder (costmo, 2026-11-08, asked both ways: "The
+ * floor you opened from").
  */
 function takeListing(fm, got) {
   fm.listing = got;
   if (got.path) fm.path = got.path;
   if (fm.prefilled !== fm.path) {
     const b = got.self?.bound ?? null;
-    if (b) fm.agent = b.agent;
-    else if (!fm.agentTyped) fm.agent = '';
+    if (b && got.self?.other_board) fm.agent = b.agent;
+    else if (!fm.agentTyped) fm.agent = b ? b.agent : idFrom(folderNameOf(got.self, fm.path));
     if (!fm.wantChannel) { if (b && !got.self?.other_board) fm.channel = b.channel; }
     else if (!fm.channel) fm.channel = fm.wantChannel;
     fm.prefilled = fm.path;
@@ -3935,13 +4037,14 @@ function takeListing(fm, got) {
  * are where the host looks for desks on its own, not a limit on what you may
  * pick.
  *
- * The folder you stand in fills the form. A folder that already names its
- * agent (in its .mcp.json, or in Claude Code's local scope) fixes the agent:
- * the field is locked, because "my agent lives in this directory" is the
- * whole idea, and only the floor is yours to choose. A floor other than the
- * folder's own makes the take a move; its own makes it an import into local
- * scope; an unbound folder asks for a name. One dialog, three modes, decided
- * by what the folder says and what you pick. The floor starts as the one
+ * The folder you stand in fills the form, unless a name was typed first
+ * (takeListing). The Agent field is never locked: a bound folder given
+ * another agent, or another floor, is a move (costmo, 2026-12-07: "Becomes
+ * new agent"); its own agent on its own floor is an import into local
+ * scope; an unbound folder is a take, named from the folder or as typed.
+ * Whatever is typed is converted to an id on blur (idFrom), never refused.
+ * One dialog, three modes, decided by what the folder says and what you
+ * pick. The floor starts as the one
  * you are standing on and a folder does not change it (takeListing). And a
  * fourth, decided by the folder alone: one bound to another instance is
  * released from it and seated here (releaseNoteText), where the dialog used
@@ -3966,7 +4069,7 @@ function deskDialog({ channel = null, hostId = null, path = null } = {}) {
     // to. listMode: the page's list is drawn although the host has a dialog,
     // because that dialog failed, and pickError is what it said.
     picking: null, listMode: false, pickError: null, pickNote: null,
-    wantChannel: channel, channel, newChannel: '', agent: '', agentTyped: false, prefilled: null, error: null,
+    wantChannel: channel, channel, newChannel: '', agent: '', agentTyped: false, agentBad: false, channelBad: false, prefilled: null, error: null,
   };
   renderDeskDialog({ opening: true });
   loadFolders();
@@ -4040,7 +4143,6 @@ async function pickFolder() {
   fm.picking = 'asking';
   fm.listMode = false;
   fm.waiting = false;
-  fm.agentTyped = false;
   fm.error = null;
   fm.pickError = null;
   fm.pickNote = null;
@@ -4109,9 +4211,7 @@ async function browseTo(path, { keep = false } = {}) {
   fm.picking = null;
   fm.waiting = true;
   fm.error = null;
-  // Another folder is a new name; the same one (Look again, the first
-  // listing) keeps what was typed — see takeListing.
-  if (path !== fm.path) fm.agentTyped = false;
+  // What was typed stays, whatever folder is opened (takeListing).
   fm.path = path;
   renderDeskDialog();
   const mine = () => ui.dlgCtx?.kind === 'desk' && ui.deskForm === fm && fm.seq === seq;
@@ -4202,8 +4302,12 @@ function renderDeskDialog({ opening = false } = {}) {
   const L = fm.listing && !fm.listing.error ? fm.listing : null;
   const self = L?.self ?? null;
   const bound = self?.bound ?? null;
-  const channelNow = fm.channel === '__new__' ? fm.newChannel.trim() : fm.channel;
-  const mode = self?.other_board ? 'release' : !bound ? 'take' : bound.channel === channelNow ? 'import' : 'move';
+  const channelNow = channelIdOf(fm);
+  const agentNow = agentIdOf(fm);
+  // Its own agent on its own floor is an import; another floor, or another
+  // agent (costmo, 2026-12-07: "Becomes new agent"), is a move.
+  const renamed = !!bound && !self?.other_board && !!agentNow && agentNow !== bound.agent;
+  const mode = self?.other_board ? 'release' : !bound ? 'take' : bound.channel === channelNow && !renamed ? 'import' : 'move';
   // The floors on the board, never a put-away one — plus whatever the form
   // already holds, so a floor archived while the dialog is open keeps its place
   // in the dropdown rather than silently becoming another floor.
@@ -4212,7 +4316,7 @@ function renderDeskDialog({ opening = false } = {}) {
   const crumbs = L ? crumbsOf(L.root, L.path) : [];
   const dirs = L?.entries ?? [];
   const recent = recentFolders(host?.folders);
-  const name = savedName(fm.names, fm.agent);
+  const name = nameShown(fm);
   // Which picker is drawn: the host's own dialog behind a button, or the
   // page's list — for a host with no dialog, and for one whose dialog failed.
   const native = host?.dialog === true && !fm.listMode;
@@ -4224,9 +4328,10 @@ function renderDeskDialog({ opening = false } = {}) {
     : '';
 
   const title = mode === 'release' ? `Release ${esc(bound?.agent ?? self.name)} from ${esc(self.other_board)}`
-    : mode === 'import' ? `Bring ${esc(self.name)} onto the floor` : mode === 'move' ? `Move ${esc(bound.agent)} to ${esc(channelNow || '…')}` : 'Take a desk';
+    : mode === 'import' ? `Bring ${esc(self.name)} onto the floor`
+    : mode === 'move' ? `Move ${esc(bound.agent)} to ${esc(floorName(channelNow) || '…')}${renamed ? ` as ${esc(agentNow)}` : ''}` : 'Take a desk';
   const primary = mode === 'release' ? 'Release and seat here'
-    : mode === 'import' ? 'Bring onto the floor' : mode === 'move' ? `Move to ${esc(channelNow || '…')}` : 'Take desk';
+    : mode === 'import' ? 'Bring onto the floor' : mode === 'move' ? `Move to ${esc(floorName(channelNow) || '…')}${renamed ? ` as ${esc(agentNow)}` : ''}` : 'Take desk';
   const dirRow = (f) => {
     const marks = [
       f.bound && !f.other_board ? `${f.bound.channel} / ${f.bound.agent}` : null,
@@ -4266,19 +4371,23 @@ function renderDeskDialog({ opening = false } = {}) {
       : `${esc(host?.name ?? 'This host')} runs a build from before a folder could be released from another instance. It can once it is updated.`);
   } else if (self) {
     if (mode === 'take') {
-      notes.push(`Binds this folder as the agent you name, on the floor you pick, and opens a window there. Nothing in the folder is edited.${self.trusted ? '' : ' Claude Code has not opened it before, so its window will ask the folder-trust question — on the desk, for you to answer.'}`);
+      // No trust question follows a take: a desk's Claude Code runs -p, which
+      // asks none (CLAUDE.md, "No trust question and no MCP approval"). The
+      // note said one would come, and on a real 2.1.337 none did (0.17.11 walk).
+      notes.push('Binds this folder as the agent you name, on the floor you pick, and opens a window there. Nothing in the folder is edited.');
     } else if (mode === 'import') {
       notes.push(`Brings it onto the floor as it is. The binding moves into Claude Code's local scope${bound.scope === 'project' ? ' and the orchestratinator entry comes out of its .mcp.json (other servers stay)' : ''}. A window already open there is not touched.`);
     } else {
-      notes.push(esc(moveNoteText(bound.agent, channelNow, bound.channel)));
+      notes.push(esc(moveNoteText(renamed ? agentNow : bound.agent, channelNow, bound.channel)));
     }
   }
-  const canGo = !!(host?.live && takeable(self, host) && channelNow && fm.agent.trim() && !fm.waiting && !fm.picking);
+  const canGo = !!(host?.live && takeable(self, host) && channelNow && agentNow && !fm.waiting && !fm.picking);
   // "New desk here": the folder's agent seated on this floor as well, its
   // other sessions left running (seatOffer). Whether somebody already
   // answers to its name here is read off the board's own copy of the floor.
   const nameTaken = !!bound && (ui.state?.channels ?? []).find((c) => c.channel === channelNow)?.agents?.some((a) => a.agent === bound.agent && !a.retired);
-  const seat = self && !self.other_board ? seatOffer(bound, channelNow, host, nameTaken) : null;
+  // Offered for the folder's own agent only: under another name it is a move.
+  const seat = self && !self.other_board && !renamed ? seatOffer(bound, channelNow, host, nameTaken) : null;
   if (seat && !fm.error) notes.push(esc(seat.why ?? seat.note));
   openDialog(`
     <div class="dlg-head"><h3>${title}</h3></div>
@@ -4316,20 +4425,22 @@ function renderDeskDialog({ opening = false } = {}) {
     </div>`}
     <p class="dlg-self">${here || '&nbsp;'}</p>
     <label class="field">
-      <span>Agent${bound ? ' — set by the folder' : ''}</span>
-      <input id="desk-agent" class="input" type="text" maxlength="64" value="${esc(fm.agent)}" placeholder="developer" autocomplete="off" spellcheck="false"${bound ? ' readonly' : ''}>
+      <span>Agent${mode === 'release' ? ' — set by the folder' : ''}</span>
+      <input id="desk-agent" class="input" type="text" maxlength="64" value="${esc(fm.agent)}" placeholder="developer" autocomplete="off" spellcheck="false"${mode === 'release' ? ' readonly' : ''}${fm.agentBad ? ' aria-invalid="true" aria-describedby="desk-agent-why"' : ''}>
+      ${fm.agentBad ? `<span id="desk-agent-why" class="field-why">${esc(ID_EMPTY_WHY)}</span>` : ''}
     </label>
     <label class="field">
       <span>Floor</span>
       <select id="desk-channel" class="input">
-        ${channels.map((c) => `<option value="${esc(c)}"${c === fm.channel ? ' selected' : ''}>${esc(c)}</option>`).join('')}
+        ${channels.map((c) => `<option value="${esc(c)}"${c === fm.channel ? ' selected' : ''}>${esc(floorName(c))}</option>`).join('')}
         <option value="__new__"${fm.channel === '__new__' ? ' selected' : ''}>new floor…</option>
       </select>
     </label>
     ${fm.channel === '__new__' ? `
     <label class="field">
       <span>New floor's name</span>
-      <input id="desk-new-channel" class="input" type="text" maxlength="64" value="${esc(fm.newChannel)}" placeholder="my-project" autocomplete="off" spellcheck="false">
+      <input id="desk-new-channel" class="input" type="text" maxlength="64" value="${esc(fm.newChannel)}" placeholder="my-project" autocomplete="off" spellcheck="false"${fm.channelBad ? ' aria-invalid="true" aria-describedby="desk-new-channel-why"' : ''}>
+      ${fm.channelBad ? `<span id="desk-new-channel-why" class="field-why">${esc(ID_EMPTY_WHY)}</span>` : ''}
     </label>` : ''}
     <div class="field desk-name">
       <span>Name</span>
@@ -4485,12 +4596,12 @@ function renderMoveDialog() {
   const { to } = moveBody(fm);
   const where = [fm.folder ? `folder ${fm.folder}` : null, fm.host ? `on ${fm.host}` : null].filter(Boolean).join(' · ');
   openDialog(`
-    <div class="dlg-head"><h3>Move ${esc(fm.persona ?? fm.agent)} to ${esc(to || '…')}</h3></div>
-    <p class="dlg-sub">from <span class="mono">${esc(fm.channel)}</span>${where ? ` · ${esc(where)}` : ''}</p>
+    <div class="dlg-head"><h3>Move ${esc(fm.persona ?? fm.agent)} to ${esc(floorName(to) || '…')}</h3></div>
+    <p class="dlg-sub">from <span class="mono">${esc(floorName(fm.channel))}</span>${where ? ` · ${esc(where)}` : ''}</p>
     <label class="field">
       <span>Floor</span>
       <select id="move-to" class="input">
-        ${floors.map((c) => `<option value="${esc(c)}"${c === fm.to ? ' selected' : ''}>${esc(c)}</option>`).join('')}
+        ${floors.map((c) => `<option value="${esc(c)}"${c === fm.to ? ' selected' : ''}>${esc(floorName(c))}</option>`).join('')}
         <option value="__new__"${fm.to === '__new__' ? ' selected' : ''}>new floor…</option>
       </select>
     </label>
@@ -4506,7 +4617,7 @@ function renderMoveDialog() {
     <p class="dlg-note">${esc(moveNoteText(fm.agent, to || '…', fm.channel))}</p>
     <div class="dlg-foot">
       <button type="button" class="btn" data-do="cancel">Cancel</button>
-      <button type="button" class="btn primary" data-do="desk-move"${to ? '' : ' disabled'}>Move to ${esc(to || '…')}</button>
+      <button type="button" class="btn primary" data-do="desk-move"${to ? '' : ' disabled'}>Move to ${esc(floorName(to) || '…')}</button>
     </div>
   `);
 }
@@ -4526,7 +4637,7 @@ el.dlgBody.addEventListener('input', (e) => {
   const go = el.dlgBody.querySelector('[data-do="desk-move"]');
   if (go) { go.disabled = !to; go.textContent = `Move to ${to || '…'}`; }
   const head = el.dlgBody.querySelector('.dlg-head h3');
-  if (head) head.textContent = `Move ${ui.moveForm.persona ?? ui.moveForm.agent} to ${to || '…'}`;
+  if (head) head.textContent = `Move ${ui.moveForm.persona ?? ui.moveForm.agent} to ${floorName(to) || '…'}`;
   const note = el.dlgBody.querySelector('.dlg-note');
   if (note) note.textContent = moveNoteText(ui.moveForm.agent, to || '…', ui.moveForm.channel);
 });
@@ -4544,8 +4655,21 @@ el.dlgBody.addEventListener('click', (e) => {
 // mid-word. Changing host starts the picker again at that host's root.
 el.dlgBody.addEventListener('change', (e) => {
   if (ui.dlgCtx?.kind !== 'desk') return;
-  if (!e.target.matches('#desk-host, #desk-channel')) return;
+  if (!e.target.matches('#desk-host, #desk-channel, #desk-agent, #desk-new-channel')) return;
   readDeskForm();
+  // A typed id, left: shown as what it will be sent as (idFrom), and the
+  // title, note and buttons redrawn for it (a bound folder's agent changed
+  // is a move).
+  if (e.target.matches('#desk-agent, #desk-new-channel')) {
+    // Left because Take was pressed: act() disables every control, and a
+    // focused field disabled fires its change after that. Redrawn then, the
+    // form would write its note back over "waiting for it to sit down…"
+    // (check-release, red on the first cut). takeBody converts anyway.
+    if (e.target.disabled) return;
+    settleIds(ui.deskForm);
+    renderDeskDialog();
+    return;
+  }
   if (e.target.matches('#desk-host')) {
     const fm = ui.deskForm;
     fm.listing = null;
@@ -4573,19 +4697,21 @@ el.dlgBody.addEventListener('input', (e) => {
   if (!e.target.matches('#desk-agent, #desk-new-channel')) return;
   readDeskForm();
   const fm = ui.deskForm;
-  if (e.target.matches('#desk-agent')) fm.agentTyped = true;
+  // Typed is what the operator put there; emptied, the next folder fills it.
+  if (e.target.matches('#desk-agent')) { fm.agentTyped = fm.agent.trim() !== ''; fm.agentBad = false; fm.agentName = null; }
+  else fm.channelBad = false;
   // The name follows the id as it is typed, without a redraw: an unbound
   // folder's agent is whatever is in the box, and so is whose name this is.
   const shown = el.dlgBody.querySelector('#desk-name');
   if (shown) {
-    const name = savedName(fm.names, fm.agent);
+    const name = nameShown(fm);
     shown.textContent = name ?? 'none';
     shown.classList.toggle('none', !name);
   }
-  const channelNow = fm.channel === '__new__' ? fm.newChannel.trim() : fm.channel;
+  const channelNow = channelIdOf(fm);
   const go = el.dlgBody.querySelector('[data-do="desk-take"]');
   const host = (fm.hosts ?? []).find((h) => h.host_id === fm.hostId) ?? null;
-  if (go && !go.dataset.held) go.disabled = !(takeable(fm.listing?.self, host) && channelNow && fm.agent.trim() && !fm.waiting && !fm.picking);
+  if (go && !go.dataset.held) go.disabled = !(takeable(fm.listing?.self, host) && channelNow && agentIdOf(fm) && !fm.waiting && !fm.picking);
   // A release's note names the floor it lands on, like a move's.
   if (fm.listing?.self?.other_board && takeable(fm.listing.self, host)) {
     const note = el.dlgBody.querySelector('.dlg-note');

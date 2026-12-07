@@ -539,6 +539,9 @@ pre.raw {
 .field > span { display: block; font-size: 10.5px; text-transform: uppercase;
                 letter-spacing: .06em; color: var(--muted); margin-bottom: 5px; }
 .field .input { width: 100%; font-size: 14px; padding: 7px 9px; }
+/* An id that converts to nothing, said on its field (Take a desk, idFrom). */
+.field > .field-why { margin: 5px 0 0; font-size: 11.5px; text-transform: none;
+                      letter-spacing: 0; color: var(--caution-ink); }
 
 /* The colour rows sit under the gender picker inside the same Avatar field —
    they are all properties of one thing, so they get one heading between them
@@ -765,6 +768,8 @@ body.view-floor main > .panel:not(.panel-floor) { display: none; }
 .floor-body { display: flex; gap: 14px; align-items: flex-start; }
 .rooms { flex: 1 1 auto; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .rooms > .q-empty { padding: 28px; text-align: center; }
+.q-empty .q-go { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
+.q-empty .q-go:hover, .q-empty .q-go:focus-visible { text-decoration: underline; }
 
 svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margin-inline: auto; }
 
@@ -829,6 +834,10 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
 .roomFloor { fill: var(--surface-2); stroke: var(--border); }
 .roomWall  { fill: color-mix(in srgb, var(--border) 45%, transparent); stroke: none; }
 .roomName  { fill: var(--text); font: 600 13px var(--sans); }
+/* An empty floor's one line (0.17.11, site-designer): muted, its link the accent. */
+.roomEmpty { fill: var(--muted); font: 12.5px var(--sans); }
+.roomEmptyGo { fill: var(--accent); cursor: pointer; }
+.roomEmptyGo:hover { text-decoration: underline; }
 .roomMeta  { fill: var(--muted); font: 11px var(--mono); }
 /* The board's channel-header line, on a storey. Same 11px mono, same muted
    body with the counts picked out — .channel-stats and .channel-stats b are the
@@ -1933,7 +1942,9 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 
 /* The take-a-desk button sits at the head's right edge, beside the totals. */
-#take-desk { margin-left: 10px; flex: 0 0 auto; }
+#new-team { margin-left: 10px; flex: 0 0 auto; }
+/* New team and Take a desk are a pair: the same gap as Take a desk to History (site-designer). */
+#take-desk { margin-left: 6px; flex: 0 0 auto; }
 #history { margin-left: 6px; flex: 0 0 auto; }
 /* The dialog's folder select carries a long path per row; keep it on one
    line and let the row say what it is with the name first. */
@@ -2559,3 +2570,75 @@ body.listwin { background: var(--bg); }
 .lw-menu button > span { display: flex; flex-direction: column; min-width: 0; }
 .lw-menu small { color: var(--muted); font-size: 12px; }
 .lw-tick { width: 14px; flex: none; color: var(--accent); font-weight: 700; }
+
+/* New team (0.17.11, src/ui/team.js). site-designer's frames, from her
+   mock.py's CSS (appideas-designer/projects/orchestratinator-team-wizard),
+   each class prefixed tw- so nothing here reaches another dialog. */
+.dlg.dlg-team { width: min(760px, calc(100vw - 32px)); box-sizing: border-box; padding: 20px 22px 18px; }
+.dlg-team .tw-steps { display: flex; gap: 6px; align-items: center; font-size: 11.5px; color: var(--muted); margin: 0 0 12px; }
+.dlg-team .tw-steps > span { display: inline-flex; align-items: center; }
+.dlg-team .tw-steps b { color: var(--text); font-weight: 600; }
+.dlg-team .tw-sdot { width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 700; border: 1px solid var(--border); color: var(--muted); margin-right: 5px; }
+.dlg-team .tw-steps .on .tw-sdot { background: var(--seg-on); border-color: var(--seg-on); color: var(--seg-on-ink); }
+.dlg-team .tw-steps .done .tw-sdot { color: var(--accent); border-color: var(--accent); }
+.dlg-team .tw-ln { width: 22px; height: 1px; background: var(--border); }
+.dlg-team .dlg-head h3 { margin: 0; }
+.dlg-team .tw-lead { font-size: 12.5px; color: var(--muted); margin: 4px 0 14px; line-height: 1.5; }
+.dlg-team .tw-lead-tight { margin-bottom: 0; }
+.dlg-team .tw-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+@media (max-width: 720px) { .dlg-team .tw-cards { grid-template-columns: repeat(2, 1fr); } }
+.dlg-team .tw-card { all: unset; box-sizing: border-box; cursor: pointer; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 12px 12px 13px; min-height: 112px; display: flex; flex-direction: column; text-align: left; }
+.dlg-team .tw-card:hover, .dlg-team .tw-card:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+.dlg-team .tw-fs { display: flex; height: 30px; margin-bottom: 9px; }
+.dlg-team .tw-fs .tw-fc { margin-right: -7px; background: var(--surface-2); border-radius: 50%; box-shadow: 0 0 0 2px var(--surface); flex: none; }
+.dlg-team .tw-t { font-size: 13.5px; font-weight: 600; color: var(--text); line-height: 1.25; }
+.dlg-team .tw-d { font-size: 11.5px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+.dlg-team .tw-card.own { background: transparent; border-style: dashed; }
+.dlg-team .tw-gl { width: 30px; height: 30px; border-radius: 8px; border: 1.5px dashed var(--muted); display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 18px; line-height: 1; margin-bottom: 9px; box-sizing: border-box; }
+.dlg-team .tw-gl.plus { border-style: solid; border-color: var(--accent); color: var(--accent); }
+.dlg-team .field .input { box-sizing: border-box; }
+.dlg-team .tw-rows { margin-top: 14px; border-top: 1px solid var(--border); }
+.dlg-team .tw-hdr, .dlg-team .tw-row { display: grid; grid-template-columns: 34px 1fr 1fr 22px; gap: 8px; align-items: center; }
+.dlg-team .tw-hdr { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 12px 0 2px; }
+.dlg-team .tw-row { padding: 6px 0; align-items: start; }
+.dlg-team .tw-row > .tw-fc { background: var(--surface-2); border-radius: 50%; margin-top: 1px; }
+.dlg-team .tw-row .input { width: 100%; box-sizing: border-box; font-size: 13px; padding: 6px 8px; }
+.dlg-team .tw-row .input.mono { font-family: var(--mono); font-size: 12px; }
+.dlg-team .tw-rolecell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.dlg-team .tw-auto-wrap { position: relative; display: block; }
+.dlg-team .tw-role.auto { color: var(--muted); padding-right: 52px; }
+.dlg-team .tw-autotag { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); pointer-events: none; font: 600 10px var(--sans); font-style: normal; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; }
+.dlg-team .tw-why { font-size: 11.5px; color: var(--caution-ink, var(--muted)); }
+.dlg-team .tw-x { all: unset; cursor: pointer; color: var(--muted); font-size: 15px; text-align: center; line-height: 30px; }
+.dlg-team .tw-x:hover, .dlg-team .tw-x:focus-visible { color: var(--text); }
+.dlg-team .tw-more { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.dlg-team .tw-add { all: unset; cursor: pointer; color: var(--accent); font-size: 12.5px; font-weight: 600; margin-right: 10px; }
+.dlg-team .tw-add[disabled] { opacity: .45; cursor: default; }
+.dlg-team .tw-lab { font-size: 11.5px; color: var(--muted); }
+.dlg-team .tw-chip { all: unset; cursor: pointer; font-size: 12px; padding: 3px 10px; border: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent); color: var(--accent); border-radius: 14px; }
+.dlg-team .tw-chip:hover, .dlg-team .tw-chip:focus-visible { border-style: solid; }
+.dlg-team .tw-fline { display: flex; align-items: center; gap: 10px; margin-top: 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); font-size: 12px; min-width: 0; }
+.dlg-team .tw-fl { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); flex: none; }
+.dlg-team .tw-fp { font-family: var(--mono); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dlg-team .tw-fd { color: var(--muted); flex: none; }
+.dlg-team .tw-sp { flex: 1; }
+.dlg-team .tw-chg { all: unset; cursor: pointer; font-size: 12px; color: var(--accent); flex: none; }
+.dlg-team .tw-note { font-size: 12px; color: var(--caution-ink, var(--muted)); margin: 12px 0 0; }
+.dlg-team .tw-foot { display: flex; align-items: center; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.dlg-team .btn.tw-go { background: var(--seg-on); border-color: var(--seg-on); color: var(--seg-on-ink); font-weight: 600; padding: 5px 14px; }
+.dlg-team .btn.tw-go[disabled] { opacity: .45; }
+.dlg-team .btn.tw-go:hover { color: var(--seg-on-ink); }
+.dlg-team .tw-namehint { font-size: 11.5px; color: var(--muted); margin-top: 5px; }
+.dlg-team .tw-tfold { display: flex; gap: 8px; align-items: center; margin: -2px 0 12px; }
+.dlg-team .tw-tfold .input { flex: 1; font-family: var(--mono); font-size: 12.5px; padding: 7px 9px; }
+.dlg-team .tw-host { display: block; font-size: 12px; color: var(--muted); margin: 2px 0 6px; }
+.dlg-team .tw-hostsel { font: inherit; color: var(--text); }
+.dlg-team .tw-flist { border-top: 1px solid var(--border); }
+.dlg-team .tw-frow { display: grid; grid-template-columns: 34px 190px 1fr; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.dlg-team .tw-who b { display: block; font-size: 13px; font-weight: 600; }
+.dlg-team .tw-who span { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.dlg-team .tw-where { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.dlg-team .tw-path { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dlg-team .tw-path b { color: var(--text); font-weight: 600; }
+.dlg-team .tw-tag { font: 600 10px var(--sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; flex: none; }
+.dlg-team .tw-tag.new { color: var(--idle-ink); border-color: color-mix(in srgb, var(--idle-ink) 45%, transparent); }

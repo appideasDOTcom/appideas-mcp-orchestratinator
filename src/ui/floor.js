@@ -3816,8 +3816,24 @@
     svg.appendChild(el('rect', { x: 0, y: 0, width: geo.w, height: HEAD_BAND, rx: 12, class: 'roomWall' }));
 
     const label = el('text', { x: PAD - 6, y: 23, class: 'roomName' });
-    label.textContent = c.channel;
+    label.textContent = c.title || c.channel;
     svg.appendChild(label);
+
+    // A floor nobody is on yet (an empty team, 0.17.11) says so, in the
+    // room's own height: an empty room read as broken (site-designer). The
+    // link is Take a desk on this floor. Not in the building, where a storey
+    // is navigation, and without the link for a guest, who takes no desks.
+    if (!c.desks.length && !collapsed) {
+      const empty = el('text', { x: geo.w / 2, y: HEAD_BAND + (geo.h - HEAD_BAND) / 2 + 4, class: 'roomEmpty', 'text-anchor': 'middle' });
+      empty.appendChild(el('tspan', {})).textContent = 'No agents yet.';
+      if (floor?.viewer?.role !== 'guest') {
+        empty.appendChild(el('tspan', {})).textContent = ' ';
+        const go = empty.appendChild(el('tspan', { class: 'roomEmptyGo', 'data-act': 'take-desk', 'data-channel': c.channel, role: 'button', tabindex: '0' }));
+        go.textContent = 'Take a desk';
+        empty.appendChild(el('tspan', {})).textContent = ' to add one.';
+      }
+      svg.appendChild(empty);
+    }
 
     // The board's channel-header line, verbatim, under the name and on the same
     // left edge. Same numbers from the same helper (agent-state's
@@ -3839,7 +3855,7 @@
     if (!ui.floorFilter) {
       const put = el('text', { x: geo.w - PAD + 6, y: 41, class: 'roomPut', 'text-anchor': 'end', 'data-act': 'archive-floor', 'data-channel': c.channel, role: 'button', tabindex: '0' });
       put.textContent = 'put away';
-      put.appendChild(el('title')).textContent = `Archive ${c.channel} — off the board and the floor, kept as a pill below; agents on it keep working`;
+      put.appendChild(el('title')).textContent = `Archive ${c.title || c.channel} — off the board and the floor, kept as a pill below; agents on it keep working`;
       svg.appendChild(put);
     }
 
@@ -3876,7 +3892,7 @@
       const full = n ? `autopilot · ${n}` : 'autopilot';
       const room = (geo.w - PAD + 6 - putW - selW) - (PAD - 6 + statEl.textContent.length * MONO_W + 10);
       au.textContent = full.length * MONO_W <= room ? full : 'autopilot';
-      au.appendChild(el('title')).textContent = `Autopilot on ${c.channel}: ${c.autopilot.on} of ${c.autopilot.of} on${c.autopilot.paused ? `, ${c.autopilot.paused} paused` : ''}\n${AUTO_EXPLAIN}`;
+      au.appendChild(el('title')).textContent = `Autopilot on ${c.title || c.channel}: ${c.autopilot.on} of ${c.autopilot.of} on${c.autopilot.paused ? `, ${c.autopilot.paused} paused` : ''}\n${AUTO_EXPLAIN}`;
       svg.appendChild(au);
     }
     if (selecting) svg.appendChild(selToolbar(c, drawn, geo));
@@ -8351,7 +8367,7 @@
       <div class="p-head m-head">
         <div class="p-id">
           <span class="p-persona-read">Meeting room</span>
-          <span class="mono muted">${esc(m.channel)}</span>
+          <span class="mono muted">${esc(floorTitle(m.channel))}</span>
         </div>
         <span class="m-addslot"></span>
         <button class="btn" data-act="m-end" title="Every desk goes back to the floor. The room stays in Recent meeting rooms for Resume.">End meeting</button>
@@ -9470,7 +9486,7 @@
   /** Where a row's agent is: its team, and its building when the board has more than one. */
   function needWhere(n) {
     const b = (floor.buildings?.length ?? 0) > 1 && n.building ? floor.buildings.find((x) => x.id === n.building)?.name : null;
-    return b ? `${n.channel} · ${b}` : n.channel;
+    return b ? `${floorTitle(n.channel)} · ${b}` : floorTitle(n.channel);
   }
 
   /** May this viewer mark this row read? The board's rule (readRefusal): an error, or a nudge row with messages, and a guest only on its own agents. */
@@ -9528,7 +9544,7 @@
     const rows = s.rows.map((r) => (r.row === 'item' ? needRowHtml(r.item, under) : nudgesRowHtml(r, under))).join('');
     let head = '';
     if (s.heading?.by === 'team') {
-      head = `<div class="lw-head${pin ? ' pin' : ''}"><span class="lw-cap">${esc(s.heading.channel)}</span><span class="lw-count">${s.heading.count}</span></div>`;
+      head = `<div class="lw-head${pin ? ' pin' : ''}"><span class="lw-cap">${esc(floorTitle(s.heading.channel))}</span><span class="lw-count">${s.heading.count}</span></div>`;
     } else if (s.heading?.by === 'meeting') {
       const m = (floor.meetings ?? []).find((x) => String(x.id) === String(s.heading.id));
       const names = (m?.agents ?? s.items.map((n) => n.agent)).map((a) => nameOn(s.channel, a));
@@ -9584,7 +9600,7 @@
         ${faceStack(m.channel, agents)}
         <span class="lw-words">
           <span class="lw-t">${esc(peopleTitle(names) || 'Nobody yet')}</span>
-          <span class="lw-m">Meeting ${esc(m.id)} · ${esc(m.channel)}</span>
+          <span class="lw-m">Meeting ${esc(m.id)} · ${esc(floorTitle(m.channel))}</span>
           <span class="lw-m">${here ? 'Open in a window' : 'No window open'}</span>
           ${chips ? `<span class="lw-chips">${chips}</span>` : ''}
         </span>
@@ -10070,7 +10086,7 @@
     ui.floorNames = names;
     syncAddress();
     const openMode = floorOpenNow();
-    const pickSig = JSON.stringify([names, ui.floorFilter, openMode]);
+    const pickSig = JSON.stringify([names, names.map(floorTitle), ui.floorFilter, openMode]);
     if (pickSig !== ui.pickSig) {
       ui.pickSig = pickSig;
       // Each chip is a link to its floor, so ⌘-click, middle-click and the
@@ -10081,7 +10097,7 @@
       const chip = (n) => {
         const on = ui.floorFilter === n ? ' on' : '';
         const tip = floorPopTitle(n, openMode);
-        return `<span class="fchip${on}"><a class="chip${on}" href="${esc(floorHref(n))}" data-floor="${esc(n)}">${esc(n)}</a>`
+        return `<span class="fchip${on}"><a class="chip${on}" href="${esc(floorHref(n))}" data-floor="${esc(n)}">${esc(floorTitle(n))}</a>`
           + `<button type="button" class="fchip-pop" data-floor-pop="${esc(n)}" title="${esc(tip)}" aria-label="${esc(tip)}">⧉</button></span>`;
       };
       // A picker with one choice is furniture. A put-away floor is not a choice
@@ -10133,7 +10149,13 @@
         // themselves. It says where the rooms went and how they come back.
         rooms.innerHTML = away.length
           ? `<div class="q-empty">Every floor is put away — ${away.length} archived, in the pills below. Nothing is deleted: click a pill to bring one back.</div>`
-          : '<div class="q-empty">No desks yet. An agent gets a seat the moment it appears on the board or its window posts a hook event.</div>';
+          // A new person's first screen, behind the first-run wizard and after
+          // its Skip: the two ways in, in the words the empty floor uses
+          // (0.17.11 walk, F3; it used to explain hook events). A guest
+          // starts nothing on the owner's board, so it gets the fact alone.
+          : floor?.viewer?.role === 'guest'
+            ? '<div class="q-empty">No agents yet.</div>'
+            : '<div class="q-empty">No agents yet. <button type="button" class="q-go" data-act="new-team">Start a team</button>, or <button type="button" class="q-go" data-act="take-desk">take a desk</button> to add one.</div>';
       } else {
         rooms.replaceChildren(...shown.map(room));
         if (fk) [...rooms.querySelectorAll('[data-fk]')].find((n) => n.dataset.fk === fk)?.focus();
@@ -10178,6 +10200,17 @@
    * nothing clicked. replaceState only when it changed: the page draws every
    * two seconds.
    */
+  /**
+   * The name a floor is shown by: the team name as it was typed, which the
+   * board keeps beside the floor's id (costmo, 2026-12-07, by dialog: "Typed
+   * name"), else the id. The id stays in the address, the links and every
+   * request; only what a person reads changes.
+   */
+  function floorTitle(channel) {
+    return (floor?.channels ?? []).find((c) => c.channel === channel)?.title || channel;
+  }
+  window.floorTitle = floorTitle;
+
   function syncAddress() {
     if (!ui.floorTab) return;
     const view = ui.on ? 'floor' : 'board';
@@ -10185,7 +10218,7 @@
     if (next !== location.search) {
       try { history.replaceState(history.state, '', `${location.pathname}${next}${location.hash}`); } catch { /* the address is only for a reload */ }
     }
-    const title = windowTitle({ view, floor: ui.floorFilter, floors: ui.floorNames, board: window.orchBoards?.here?.()?.label ?? null });
+    const title = windowTitle({ view, floor: ui.floorFilter && floorTitle(ui.floorFilter), floors: ui.floorNames?.map(floorTitle), board: window.orchBoards?.here?.()?.label ?? null });
     if (title && document.title !== title) document.title = title;
   }
 
@@ -10232,6 +10265,19 @@
   // The building picker (app.js) puts a tab back on all floors when it
   // changes building: a floor of the last building is not one of this one's.
   window.floorSetFloor = (name) => { if (ui.floorTab) setFloor(name); };
+  // New team (src/ui/team.js) lands the person on the floor it made. The
+  // floor is read first: render() drops a filter naming a floor the payload
+  // does not have yet (the same reason floorOpenDesk fetches first).
+  window.floorGoTo = async (name) => {
+    if (!ui.floorTab) return;
+    if (!ui.on) setView('floor');
+    await tick();
+    setFloor(name);
+  };
+  // And a floor New team took back (every agent refused) leaves now, not at
+  // the next poll: drawn behind the open wizard, it read "3 desks · 0 here"
+  // for a moment after the board had none (0.17.11 walk, desktop-dev).
+  window.floorPollNow = async () => { if (ui.floorTab) await tick(); };
   // Who is looking, for the building picker (app.js) on a page that polls
   // only the floor.
   window.floorViewer = () => floor?.viewer ?? null;
@@ -10272,6 +10318,21 @@
     return pollRun;
   }
 
+  /**
+   * A board with no floors at all opens New team, in its first-run words
+   * (Team templates, 0.17.11; costmo: the wizard opens "for first-time
+   * operators", on the first open and on any open with no floors). Once a
+   * page: Skip for now closes it until the next load. Only a floor tab, only
+   * the board's owner (a guest makes no floors), and only when no other
+   * dialog is open, so it never takes the place of something being read.
+   */
+  function offerFirstTeam() {
+    if (ui.teamOffered || !ui.floorTab || !floor) return;
+    ui.teamOffered = true;
+    if ((floor.channels ?? []).length || floor.viewer?.role === 'guest' || document.querySelector('dialog[open]')) return;
+    window.teamWizard?.({ first: true });
+  }
+
   async function pollOnce() {
     try {
       const r = await fetch('./api/floor', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
@@ -10284,7 +10345,7 @@
         const next = await r.json();
         ui.floorUnheard = false;
         ui.starting = !!next.starting && floorRead && !!floor;
-        if (!ui.starting) { floor = next; floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); window.orchHeader?.floor(floor); }
+        if (!ui.starting) { floor = next; floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); window.orchHeader?.floor(floor); offerFirstTeam(); }
       } else {
         const body = await r.json().catch(() => null);
         // Refused until somebody acts (the license is on another computer,
@@ -10945,6 +11006,8 @@
       // unread question is. One implementation: its spinner and its refusals
       // are the link's.
       await attachTmux('claude', targetOf(act), act);
+    } else if (act.dataset.act === 'new-team') {
+      window.teamWizard?.();
     } else if (act.dataset.act === 'take-desk') {
       // app.js owns the dialogs on this page. The channel comes from the
       // button when a room's control opened it, else from the floor being

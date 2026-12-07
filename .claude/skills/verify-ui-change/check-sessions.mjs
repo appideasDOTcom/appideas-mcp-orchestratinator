@@ -349,7 +349,7 @@ await lab2.waitFor(`document.querySelector('#desk-agent')?.value === 'zed'`, { t
 f = await form();
 ok(JSON.stringify(f.buttons.map((b) => b.text)) === JSON.stringify(['Cancel', 'New desk here', 'Bring onto the floor']) && /under its name with a number \(zed-2\)/.test(f.note), 'the dialog offers it there too, and says the name the new desk will take', JSON.stringify([f.buttons.map((b) => b.text), f.note]));
 await lab2.evalJs(`browseTo('/repo/empty'), 1`);
-await lab2.waitFor(`/empty/.test(document.querySelector('#dlg .dlg-self')?.textContent ?? '') && document.querySelector('#desk-agent')?.value === ''`, { timeout: 10000 });
+await lab2.waitFor(`/empty/.test(document.querySelector('#dlg .dlg-self')?.textContent ?? '') && document.querySelector('#desk-agent')?.value === 'empty'`, { timeout: 10000 });
 f = await form();
 ok(JSON.stringify(f.buttons.map((b) => b.text)) === JSON.stringify(['Cancel', 'Take desk']), 'a folder that is not a desk yet is not offered a second one', JSON.stringify(f.buttons.map((b) => b.text)));
 await lab2.click('#dlg [data-do="cancel"]');

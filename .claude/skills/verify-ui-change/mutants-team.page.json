@@ -1,0 +1,44 @@
+[
+ [
+  "the empty board explains hook events again, with no way in",
+  "src/ui/floor.js",
+  "            : '<div class=\"q-empty\">No agents yet. <button type=\"button\" class=\"q-go\" data-act=\"new-team\">Start a team</button>, or <button type=\"button\" class=\"q-go\" data-act=\"take-desk\">take a desk</button> to add one.</div>';",
+  "            : '<div class=\"q-empty\">No desks yet. An agent gets a seat the moment it appears on the board or its window posts a hook event.</div>';"
+ ],
+ [
+  "Take a desk's Floor list shows ids",
+  "src/ui/app.js",
+  "${c === fm.channel ? ' selected' : ''}>${esc(floorName(c))}</option>",
+  "${c === fm.channel ? ' selected' : ''}>${esc(c)}</option>"
+ ],
+ [
+  "floorName ignores titles",
+  "src/ui/app.js",
+  "const floorName = (c) => (c && window.floorTitle?.(c)) || c;",
+  "const floorName = (c) => c;"
+ ],
+ [
+  "Start leaves at once, without waiting on the agents",
+  "src/ui/team.js",
+  "      if (got.agents?.length) {\n        // Wait",
+  "      if (false) {\n        // Wait"
+ ],
+ [
+  "a team that did not start leaves its floor behind",
+  "src/ui/team.js",
+  "            await floorPost('team/unmake', { channel: got.channel }).catch(() => null);\n",
+  ""
+ ],
+ [
+  "the floor taken back stays drawn behind the words",
+  "src/ui/team.js",
+  "            await window.floorPollNow?.();\n",
+  ""
+ ],
+ [
+  "the empty board's Start a team opens nothing",
+  "src/ui/floor.js",
+  "    } else if (act.dataset.act === 'new-team') {\n      window.teamWizard?.();",
+  "    } else if (act.dataset.act === 'new-team') {\n      void 0;"
+ ]
+]

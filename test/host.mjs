@@ -1412,7 +1412,10 @@ try {
   eq((await take({ host_id: 'host-test-1', path: `${FIX}/plain-git`, channel: CH, agent: 'bad name!' })).status, 400, 'an agent name with a space in it is refused');
   eq((await take({ host_id: 'host-test-1', path: '/nope', channel: CH, agent: 'newbie' })).status, 409, 'a folder the host did not offer is refused');
   eq((await take({ host_id: 'host-test-1', path: `${FIX}/repo-elsewhere`, channel: CH, agent: 'newbie' })).status, 409, 'a folder bound to another instance is refused when the take does not name that instance');
-  eq((await take({ host_id: 'host-test-1', path: `${FIX}/repo-a`, channel: CH, agent: 'somebody-else' })).status, 400, 'a folder that names its agent cannot be taken under another name');
+  // Under another name a bound folder is a move now (2026-12-07, the rename
+  // rows under "the folder picker and moving a desk"); New desk here still
+  // seats only the folder's own agent.
+  eq((await take({ host_id: 'host-test-1', path: `${FIX}/repo-a`, channel: CH, agent: 'somebody-else', seat: true })).status, 400, 'New desk here under another name than the folder\'s is refused');
   const argvBefore = argvLog().length;
   const took = await take({ host_id: 'host-test-1', path: `${FIX}/plain-git`, channel: CH, agent: 'newbie', persona: 'Newbie Nine' });
   eq(took.status, 200, 'an unbound git checkout can be taken as a desk');
@@ -1729,6 +1732,34 @@ try {
     rmSync(NEW2, { recursive: true, force: true });
   }
 
+  // A bound folder taken under another agent on the same floor (costmo,
+  // 2026-12-07, by dialog: "Becomes new agent"): a move from the desk it
+  // was. The new desk registers, the old one leaves the floor, and the
+  // folder's local-scope entry names the new agent.
+  {
+    const REN = resolve(`./data/host-rename-${process.pid}`);
+    mkdirSync(REN, { recursive: true });
+    const RCH = 'host-test-rename';
+    const onRen = async (agent) => (await floor()).channels.find((c) => c.channel === RCH)?.desks.find((d) => d.agent === agent);
+    const shownAs = async (agent) => {
+      await json('/api/floor/browse', { host_id: 'host-test-1', path: resolve('./data') });
+      return until(async () => { const g = await browsed(resolve('./data')); return g.at && (g.entries ?? []).some((f) => f.path === REN && (f.bound?.agent ?? null) === agent) ? true : null; }, 15000);
+    };
+    await shownAs(null);
+    eq((await take({ host_id: 'host-test-1', path: REN, channel: RCH, agent: 'rename-before', open: false })).status, 200, 'the fixture: a folder taken as one agent');
+    assert(await until(async () => ((await onRen('rename-before'))?.hosted?.live ? true : null), 20000), 'the fixture: and its desk registers');
+    assert(await shownAs('rename-before'), 'the fixture: the picker shows it bound as that agent');
+    const renamed = await take({ host_id: 'host-test-1', path: REN, channel: RCH, agent: 'rename-after', open: false });
+    eq([renamed.status, (await renamed.json()).mode], [200, 'move'], 'taken again under another agent on the same floor, it is a move');
+    assert(await until(async () => ((await onRen('rename-after'))?.hosted?.live ? true : null), 20000), 'the desk registers under the new agent');
+    assert(await until(async () => (!(await onRen('rename-before')) ? true : null), 20000), 'and the old desk leaves the floor (unseated and retired, as a move leaves the desk it was)');
+    eq(localCfg().projects?.[REN]?.mcpServers?.orchestratinator?.headers?.['X-Agent'], 'rename-after', 'the folder\'s local-scope entry names the new agent');
+    eq(localCfg().projects?.[REN]?.mcpServers?.orchestratinator?.headers?.['X-Channel'], RCH, 'on the same floor');
+    await json('/api/floor/desk/leave', { channel: RCH, agent: 'rename-after' });
+    await until(async () => ((await onRen('rename-after'))?.hosted?.state === 'offline' ? true : null), 20000);
+    rmSync(REN, { recursive: true, force: true });
+  }
+
   /* ── releasing a folder from another instance ───────────────────────────────
    * A folder bound to another instance, taken here because the take names
    * the instance it is leaving (costmo, 2026-11-08; host/mcp.js has the
@@ -1912,7 +1943,7 @@ try {
   nextFreshId(SESSION_MOVED);
   const movedOut = await take({ host_id: 'host-test-1', path: REPO, channel: CH2, agent: 'free' });
   eq([movedOut.status, (await movedOut.json()).mode], [200, 'move'], 'taking it onto another floor under its own name is a move');
-  eq((await take({ host_id: 'host-test-1', path: REPO, channel: CH2, agent: 'renamed' })).status, 400, 'and under another name is refused — the folder names its agent');
+  eq((await take({ host_id: 'host-test-1', path: REPO, channel: CH2, agent: 'renamed', seat: true })).status, 400, 'and New desk here under another name is refused — it is the folder\'s own agent\'s');
   const onNewFloor = (f) => f.channels.find((c) => c.channel === CH2)?.desks.find((d) => d.agent === 'free');
   assert(await until(async () => (onNewFloor(await floor())?.hosted?.live ? true : null), 30000), 'the desk appears on the new floor, hosted');
   assert(/free: bound .*repo-a in local scope/.test(host.log) && /moving it from host-test\/free/.test(host.log), 'the host rebound the folder and said where from');
@@ -2513,6 +2544,64 @@ try {
     host = startHost();
     assert(await until(async () => (deskOf(await floor(), 'free')?.hosted?.live ? true : null), 20000), 'and a new run of the host is up again for what follows');
     await sleep(WATCH_SETTLE_MS);
+  }
+
+  /* ── a new team, made in one go (Team templates, 0.17.11) ─────────────────
+   * POST /api/floor/team: the board makes the floor under the typed title,
+   * and the host makes <home>/orchestratinator/<team>/<agent>/ for each
+   * agent, writes each new folder's CLAUDE.md and binds each agent through
+   * bind(), Take a desk's own path. A folder already there is never reused. */
+  console.log('\n  a new team, made in one go');
+  {
+    const deskOn = (f, ch, a) => f.channels.find((c) => c.channel === ch)?.desks.find((d) => d.agent === a);
+    const quiet = await json('/api/floor/team', { title: 'Quiet Room' });
+    eq(quiet.status, 200, 'an empty team is made with a name alone, and no host');
+    eq((await quiet.json()).channel, 'quiet-room', 'its floor id is made from the name');
+    const qf = (await floor()).channels.find((c) => c.channel === 'quiet-room');
+    eq([qf?.title ?? null, qf?.desks.length ?? null], ['Quiet Room', 0], 'and the floor is on the board at once, titled as typed, with nobody on it');
+    const regs = await (await json('/api/floor/folders')).json();
+    const me = regs.hosts.find((h) => h.host_id === 'host-test-1');
+    eq([me?.teams, me?.home], [true, HOME], 'the host says it makes teams, and where its home is');
+    // A folder from an earlier team of the same name: the new team's folder
+    // takes -2 rather than writing into it.
+    mkdirSync(`${HOME}/Documents/orchestratinator/garden-planner`, { recursive: true });
+    const before = argvLog().length;
+    const made = await json('/api/floor/team', {
+      title: 'Garden Planner', host_id: 'host-test-1', template: 'test',
+      agents: [{ name: 'Planner', description: 'Plans the beds' }, { name: 'Priya', agent: 'Seed buyer' }],
+    });
+    eq(made.status, 200, 'a team of two is accepted');
+    const madeBody = await made.json();
+    eq([madeBody.channel, madeBody.agents.map((a) => a.agent)], ['garden-planner', ['planner', 'seed-buyer']], 'ids made from what was typed: the team name, a name, a typed role');
+    const up = await until(async () => {
+      const f = await floor();
+      return ['planner', 'seed-buyer'].every((a) => deskOn(f, 'garden-planner', a)?.hosted?.live) ? f : null;
+    }, 30000);
+    assert(!!up, 'both agents are seated and their host runs them');
+    const base = `${HOME}/Documents/orchestratinator/garden-planner-2`;
+    eq([existsSync(`${base}/planner`), existsSync(`${base}/seed-buyer`)], [true, true], 'each in a new folder of its own, inside a team folder that was not there before (-2 beside the old one)');
+    eq(existsSync(`${HOME}/Documents/orchestratinator/garden-planner/planner`), false, 'and nothing was made in the folder that was already there');
+    eq(deskOn(up, 'garden-planner', 'seed-buyer')?.persona, 'Priya', 'the name typed is the name the desk wears');
+    const brief = readFileSync(`${base}/planner/CLAUDE.md`, 'utf8');
+    assert(brief.includes('You are **Planner**, one of the agents on the **Garden Planner** team') && brief.includes('`planner`'), 'each new folder has a CLAUDE.md saying who the agent is, on which team, under which id');
+    assert(brief.includes('Plans the beds') && brief.includes('- **Priya** (`seed-buyer`)'), 'with its job, and its teammates by name and id');
+    assert(!readFileSync(`${base}/seed-buyer/CLAUDE.md`, 'utf8').includes('## Your job'), 'an agent with no description has no "Your job" section');
+    eq(localCfg().projects?.[`${base}/seed-buyer`]?.mcpServers?.orchestratinator?.headers?.['X-Agent'], 'seed-buyer', 'each folder is bound in local scope as its agent, as a take binds it');
+    // Waited for: a desk reads live once it is bound and registered, a
+    // moment before its stand-in writes its own line to argv.log (red once
+    // at load 9 on that gap, with both launches in the host's log).
+    eq(!!(await until(async () => launches(before).filter((a) => !a.includes('--resume')).length >= 2, 10000)), true, 'and each agent\'s Claude Code is started, on a new conversation');
+    const takes = await Promise.all(['planner', 'seed-buyer'].map((a) => json(`/api/floor/take?host_id=host-test-1&channel=garden-planner&agent=${a}`).then((r) => r.json())));
+    eq(takes.map((t) => t.take?.state), ['seated', 'seated'], 'the board reads each agent as a take that was seated');
+    const twice = await json('/api/floor/team', { title: 'Garden Planner' });
+    const twiceBody = await twice.json();
+    eq([twiceBody.channel, twiceBody.title], ['garden-planner-2', 'Garden Planner 2'], 'a second team of the same name takes -2, and its title says so');
+    eq((await json('/api/floor/team', { title: 'Dupes', host_id: 'host-test-1', agents: [{ name: 'QA' }, { name: 'qa' }] })).status, 400, 'two agents of one id on a team is refused');
+    eq((await json('/api/floor/team', { title: '!!!' })).status, 400, 'a name with no letter or digit in it is refused');
+    // Left as the rows after this expect them: those two desks left, their
+    // processes ended.
+    for (const a of ['planner', 'seed-buyer']) eq((await json('/api/floor/desk/leave', { channel: 'garden-planner', agent: a })).status, 200, `the fixture: ${a} left`);
+    assert(await until(async () => { const f = await floor(); return ['planner', 'seed-buyer'].every((a) => deskOn(f, 'garden-planner', a)?.hosted?.state === 'offline') ? true : null; }, 20000), 'the fixture: both offline again');
   }
 
   // A host killed outright says nothing at the end, so what it finished has

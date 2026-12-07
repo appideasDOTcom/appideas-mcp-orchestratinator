@@ -41,7 +41,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { delimiter, dirname, join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
@@ -522,7 +522,7 @@ class Host {
         // asks only a host that says so; an older one would ignore the work.
         // `uploads`: it fetches a message's attachments (host/uploads.js); a
         // board refuses files to a host that does not say so.
-        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, uploads: true, files: true, reconnect: true, signin: true, turns: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...me },
+        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, teams: true, home: homedir(), sep, uploads: true, files: true, reconnect: true, signin: true, turns: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...me },
       });
     } catch (err) {
       // The board refusing this host for its protocol (protocolRefusal in
@@ -1354,6 +1354,72 @@ class Host {
   }
 
   /**
+   * New team (Team templates, 0.17.11; src/team.js on the board has the
+   * rules): make the team's folder and a folder for each agent in it, write
+   * each new folder's CLAUDE.md, and bind and open each agent through
+   * bind(), Take a desk's own path, one after another. So everything a take
+   * is (the local-scope entry, the board's tools allowed, the root added,
+   * the rescan that finds the desk, a refusal said where the board reads
+   * it) is a team's too, and a fix to one is a fix to both.
+   *
+   * The team folder is `<home>/Documents/orchestratinator/<team>` (costmo, 2026-12-07: "Let us use ~/Documents/orchestratinator/ as the default parent-level folder. Create it if needed.") unless the person
+   * chose one (`base`). The default is never reused: one that is there
+   * already takes -2 (site-designer's default, "never reuse a folder"). A
+   * chosen one is used as it is, since a person picked it. An agent's
+   * folder is never reused either: one that is there takes -2, and so a
+   * CLAUDE.md is only ever written into a folder this made. The board's
+   * words for that file are written as they come (`brief`); nothing here
+   * composes them.
+   *
+   * A folder that cannot be made is said for every agent not yet bound, each
+   * under its own name as a take that was refused (`taking`), which is where
+   * the board reads what became of a take (live.takes).
+   */
+  async team(item) {
+    const p = item.payload ?? {};
+    const channel = typeof p.channel === 'string' ? p.channel : item.channel;
+    const agents = (Array.isArray(p.agents) ? p.agents : []).filter((a) => a && typeof a.agent === 'string' && a.agent);
+    const refuse = (list, message) => Promise.all(list.map((a) => this.emit({ type: 'error', channel, agent: a.agent, code: 'team_failed', message, taking: { channel, agent: a.agent } }, true)));
+    const free = (dir) => {
+      if (!existsSync(dir)) return dir;
+      for (let n = 2; n < 1000; n++) if (!existsSync(`${dir}-${n}`)) return `${dir}-${n}`;
+      return null;
+    };
+    let base;
+    if (typeof p.base === 'string' && p.base) {
+      base = p.base.replace(/^~(?=$|[\\/])/, homedir());
+    } else {
+      base = free(join(homedir(), 'Documents', 'orchestratinator', String(channel).replace(/[\\/]/g, '-')));
+    }
+    if (!base) return refuse(agents, `not started: no free folder for the team under ${join(homedir(), 'Documents', 'orchestratinator')}`);
+    try {
+      mkdirSync(base, { recursive: true });
+    } catch (err) {
+      warn(`${channel}: could not make the team folder ${base}: ${err.message}`);
+      return refuse(agents, `not started: the team folder ${base} could not be made (${err.code ?? err.message})`);
+    }
+    log(`${channel}: making a team of ${agents.length} in ${base}`);
+    const made = [];
+    for (const a of agents) {
+      const dir = free(join(base, String(a.folder ?? a.agent).replace(/[\\/]/g, '-')));
+      try {
+        if (!dir) throw Object.assign(new Error('no free name'), { code: 'EEXIST' });
+        mkdirSync(dir, { recursive: true });
+        if (typeof a.brief === 'string' && a.brief) writeFileSync(join(dir, 'CLAUDE.md'), a.brief, { flag: 'wx' });
+        made.push({ ...a, dir });
+        log(`${channel}/${a.agent}: made ${dir}`);
+      } catch (err) {
+        warn(`${channel}/${a.agent}: could not make its folder in ${base}: ${err.message}`);
+        await refuse([a], `not started: its folder in ${base} could not be made (${err.code ?? err.message})`);
+      }
+    }
+    for (const a of made) {
+      await this.bind({ ...item, kind: 'bind', channel, agent: a.agent, payload: { path: a.dir, channel, agent: a.agent, open: p.open !== false, queued_at: p.queued_at } });
+    }
+    return this.emit({ type: 'team', channel, base, agents: made.map((a) => ({ agent: a.agent, path: a.dir })) }, true);
+  }
+
+  /**
    * A folder taken from the picker outside this host's roots becomes one of
    * them. The roots are where the host looks for desks on its own, and a
    * desk it has just bound is somewhere it must look — otherwise the rescan
@@ -1590,6 +1656,10 @@ class Host {
     }
     if (item.kind === 'seat') {
       await this.sit(item);
+      return;
+    }
+    if (item.kind === 'team') {
+      await this.team(item);
       return;
     }
     if (item.kind === 'browse') {

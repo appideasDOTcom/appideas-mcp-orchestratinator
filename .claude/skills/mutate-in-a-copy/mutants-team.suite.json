@@ -1,0 +1,170 @@
+[
+ [
+  "team idFrom: & is not and",
+  "floor",
+  "src/team.js",
+  "    .replace(/&/g, ' and ')\n",
+  ""
+ ],
+ [
+  "teamPlan: a taken floor is reused",
+  "floor",
+  "src/team.js",
+  "  const channel = uniqueId(base, have);",
+  "  const channel = base;"
+ ],
+ [
+  "teamPlan: the clash's title does not say 2",
+  "floor",
+  "src/team.js",
+  "  const shownTitle = n ? `${title} ${n}` : title;",
+  "  const shownTitle = title;"
+ ],
+ [
+  "teamPlan: a blank row is counted",
+  "floor",
+  "src/team.js",
+  "    if (!name && !agent) continue; // a blank row is not counted",
+  "    // blank rows counted"
+ ],
+ [
+  "teamBrief: Your job kept with no description",
+  "floor",
+  "src/team.js",
+  "  if (!description) cut('Your job');",
+  ""
+ ],
+ [
+  "teamBrief: Your team kept for a team of one",
+  "floor",
+  "src/team.js",
+  "  if (!teammates.length) cut('Your team');",
+  ""
+ ],
+ [
+  "listAllChannels: an empty made floor is not a floor",
+  "floor",
+  "src/db.js",
+  "         UNION SELECT channel FROM channel_flags WHERE made_at IS NOT NULL\n",
+  ""
+ ],
+ [
+  "buildFloor: no title",
+  "floor",
+  "src/floor.js",
+  "      title: titleOf.get(channel) ?? null,",
+  "      title: null,"
+ ],
+ [
+  "/api/state: no title",
+  "floor",
+  "src/web.js",
+  "      title: titleOf.get(channel) ?? null,",
+  "      title: null,"
+ ],
+ [
+  "page twId: & is not and",
+  "floor",
+  "src/ui/team.js",
+  "    .replace(/&/g, ' and ')\n",
+  ""
+ ],
+ [
+  "teamCheck: a role twice is not a duplicate",
+  "floor",
+  "src/ui/team.js",
+  "filter(([, n]) => n > 1)",
+  "filter(([, n]) => n > 2)"
+ ],
+ [
+  "teamFolder: ~ on Windows too",
+  "floor",
+  "src/ui/team.js",
+  "const shown = sep === '/' && host?.home &&",
+  "const shown = host?.home &&"
+ ],
+ [
+  "teamBody: an empty team sends agents",
+  "floor",
+  "src/ui/team.js",
+  "    ...(empty ? {} : {",
+  "    ...(false ? {} : {"
+ ],
+ [
+  "take route: persona_new renames a named agent",
+  "floor",
+  "src/floor.js",
+  "else if (personaNew && !store.listProfiles()[agent]?.persona)",
+  "else if (personaNew)"
+ ],
+ [
+  "typedName: the id itself is a name",
+  "floor",
+  "src/ui/app.js",
+  "raw && id && raw !== id && idFrom(raw) === id",
+  "raw && id && idFrom(raw) === id"
+ ],
+ [
+  "settleIds: the typed name is forgotten on blur",
+  "floor",
+  "src/ui/app.js",
+  "  if (agentId && agentText !== agentId) fm.agentName = agentText;\n",
+  ""
+ ],
+ [
+  "host team: an existing team folder is reused",
+  "host",
+  "host/index.js",
+  "      base = free(join(homedir(), 'Documents', 'orchestratinator',",
+  "      base = (join(homedir(), 'Documents', 'orchestratinator',"
+ ],
+ [
+  "host team: no CLAUDE.md",
+  "host",
+  "host/index.js",
+  "        if (typeof a.brief === 'string' && a.brief) writeFileSync(",
+  "        if (false) writeFileSync("
+ ],
+ [
+  "unmakeFloor: a floor not made on purpose is taken back",
+  "floor",
+  "src/db.js",
+  "    if (!db.prepare('SELECT made_at FROM channel_flags WHERE channel = ?').get(channel)?.made_at) return null;\n",
+  ""
+ ],
+ [
+  "unmakeFloor: a floor with messages is taken back",
+  "floor",
+  "src/db.js",
+  "for (const table of ['messages', 'tasks', 'contracts', 'hosted_desks',",
+  "for (const table of ['tasks', 'contracts', 'hosted_desks',"
+ ],
+ [
+  "teamOutcome: done at the first word",
+  "floor",
+  "src/ui/team.js",
+  "done: seated.length + refused.length === agents.length",
+  "done: seated.length + refused.length > 0"
+ ],
+ [
+  "teamFailWords: Documents words on any computer",
+  "floor",
+  "src/ui/team.js",
+  "documents: denied && mac &&",
+  "documents: denied &&"
+ ],
+ [
+  "teamFailWords: a refusal elsewhere reads as any other cause",
+  "floor",
+  "src/ui/team.js",
+  "    if (w.denied) return \"Your team couldn't start because Orchestratinator isn't allowed to make a folder there. Choose another team folder with Change.\";\n",
+  ""
+ ],
+ [
+  "teamFailWords: a bind refusal is put as a folder",
+  "floor",
+  "src/ui/team.js",
+  "return /could not be made/.test(r?.error ?? '') ?",
+  "return true ?"
+ ]
+]

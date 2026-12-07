@@ -1,0 +1,77 @@
+{
+  "format": 1,
+  "revised": "2026-12-07",
+  "templates": [
+    {
+      "id": "software-development",
+      "name": "Software Development",
+      "summary": "Plan, build, review and test code",
+      "roles": [
+        { "name": "Project manager", "brief": "Breaks the work into tasks and reports to you", "start": true },
+        { "name": "Developer", "brief": "Writes and changes the code", "start": true },
+        { "name": "Code reviewer", "brief": "Reviews every change before it's accepted", "start": true },
+        { "name": "QA engineer", "brief": "Tests the work and tries to break it", "start": true },
+        { "name": "Architect", "brief": "Owns structure, the data model and technical decisions", "start": false },
+        { "name": "Docs writer", "brief": "Keeps the README and docs in step with the code", "start": false }
+      ]
+    },
+    {
+      "id": "content-studio",
+      "name": "Content Studio",
+      "summary": "Articles, newsletters and scripts, researched and edited",
+      "roles": [
+        { "name": "Strategist", "brief": "Decides what to make, for whom, and why, and keeps the calendar", "start": true },
+        { "name": "Researcher", "brief": "Gathers the sources and facts for each piece", "start": true },
+        { "name": "Writer", "brief": "Drafts", "start": true },
+        { "name": "Editor", "brief": "Edits for voice and clarity, and checks claims against their sources", "start": true },
+        { "name": "Fact-checker", "brief": "Checks every claim, number and quote against its source", "start": false },
+        { "name": "SEO specialist", "brief": "Chooses search terms and shapes titles and headings for them", "start": false }
+      ]
+    },
+    {
+      "id": "research-and-decisions",
+      "name": "Research & Decisions",
+      "summary": "Find the options, weigh them, and test the choice",
+      "roles": [
+        { "name": "Scout", "brief": "Finds the options, sources and evidence", "start": true },
+        { "name": "Analyst", "brief": "Compares them against what matters to you and recommends one", "start": true },
+        { "name": "Critic", "brief": "Argues against the recommendation and looks for what was missed", "start": true },
+        { "name": "Report writer", "brief": "Turns the findings into a short report you can act on", "start": false }
+      ]
+    },
+    {
+      "id": "marketing-and-social",
+      "name": "Marketing & Social",
+      "summary": "Spot what's working and write posts and campaigns in your voice",
+      "roles": [
+        { "name": "Trend researcher", "brief": "Watches what's working in your space and with competitors", "start": true },
+        { "name": "Copywriter", "brief": "Writes posts, ads, emails and landing copy", "start": true },
+        { "name": "Brand owner", "brief": "Keeps everything on-voice and on-message, and approves it before it goes to you", "start": true },
+        { "name": "Designer", "brief": "Writes image briefs for each post and campaign", "start": false },
+        { "name": "Analyst", "brief": "Reports what worked and what didn't", "start": false }
+      ]
+    },
+    {
+      "id": "sales-and-outreach",
+      "name": "Sales & Outreach",
+      "summary": "Find prospects, write the outreach, and keep track of who's next",
+      "roles": [
+        { "name": "Prospect researcher", "brief": "Finds and qualifies people and companies that fit your customer", "start": true },
+        { "name": "Outreach writer", "brief": "Writes personal first messages and follow-ups", "start": true },
+        { "name": "Sales lead", "brief": "Checks every message before it goes to you, and keeps the list of who's next", "start": true },
+        { "name": "Proposal writer", "brief": "Writes proposals, quotes and answers to RFPs", "start": false }
+      ]
+    },
+    {
+      "id": "data-and-reports",
+      "name": "Data & Reports",
+      "summary": "Spreadsheets in, charts and a plain-English summary out",
+      "roles": [
+        { "name": "Analyst", "brief": "Finds the answer in your spreadsheets and files", "start": true },
+        { "name": "Report writer", "brief": "Turns the findings into charts and a short summary", "start": true },
+        { "name": "Reviewer", "brief": "Re-checks the numbers and the method before you see them", "start": true },
+        { "name": "Data preparer", "brief": "Cleans and joins messy files first", "start": false }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,232 @@
+#!/usr/bin/env node
+/**
+ * New team (Team templates, 0.17.11): the wizard a person reads, on a
+ * throwaway board with no floors and a stand-in host that says it can make
+ * teams (registered by this check every two seconds; it takes no work, so
+ * the agents never come up, and what is checked is the page and what the
+ * board was asked).
+ *
+ *   run-check-team.sh <dir>       # the whole fixture; see there
+ *
+ * First run: a board with no floors opens the wizard by itself, in its
+ * first-run words. A template fills Step 2 from the board's list (nothing
+ * here names a template: the first one served is used). A role twice stops
+ * Start, said on the row. Change shows the folders, Done comes back, Esc
+ * goes back a step. Empty team makes a floor with its name alone, and the
+ * page lands on it, titled as typed. New team in the head opens it again,
+ * and Start sends the team to the host and lands on its floor.
+ */
+import { open } from './drive.mjs';
+import { boardProtocol } from './board-protocol.mjs';
+
+const base = process.argv[2] ?? 'http://localhost:8949';
+const shots = process.argv[3] ?? '/tmp';
+const KEY = process.env.KEY ?? 'k';
+const HOME = '/Users/gail';
+
+let fails = 0;
+let total = 0;
+const ok = (cond, msg, extra = '') => { total++; console.log(`  ${cond ? '✓' : '✗'} ${msg}${cond || !extra ? '' : `  (${extra})`}`); if (!cond) fails++; };
+const stopped = (e) => { total++; fails++; console.log(`  ✗ the check stopped on: ${String(e?.message ?? e).split('\n')[0]}`); console.log(`\nFAIL · ${fails} of ${total} red`); process.exit(1); };
+process.on('uncaughtException', stopped);
+process.on('unhandledRejection', stopped);
+
+const H = { 'content-type': 'application/json', 'x-orchestratinator-key': KEY };
+const protocol = await boardProtocol(base);
+const register = () => fetch(`${base}/api/host/register`, { method: 'POST', headers: H, body: JSON.stringify({
+  host_id: 'h1', name: 'Studio Mac', protocol, desks: [], roots: [HOME], folders: [], dialog: true, teams: true, home: HOME, sep: '/',
+}) }).then((r) => r.json()).catch(() => null);
+await register();
+const beat = setInterval(register, 2000);
+const templates = (await (await fetch(`${base}/api/floor/team/templates`)).json()).templates;
+const t0 = templates[0];
+const startRoles = t0.roles.filter((r) => r.start);
+const idOf = (s) => s.normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/&/g, ' and ').toLowerCase().replace(/[\s_]+/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-').replace(/^-+|-+$/g, '');
+
+const read = (page) => page.evalJs(`JSON.stringify({
+  open: !!document.querySelector('dialog[open] .tw-steps'),
+  head: document.querySelector('#dlg h3')?.textContent ?? null,
+  cards: document.querySelectorAll('#dlg .tw-card').length,
+  skip: document.querySelector('#dlg [data-tw="cancel"]')?.textContent ?? null,
+  title: document.querySelector('#tw-title')?.value ?? null,
+  names: [...document.querySelectorAll('#dlg .tw-row .tw-name')].map((i) => i.value),
+  roles: [...document.querySelectorAll('#dlg .tw-row .tw-role')].map((i) => i.value),
+  autos: document.querySelectorAll('#dlg .tw-autotag').length,
+  why: [...document.querySelectorAll('#dlg .tw-why')].map((x) => x.textContent),
+  start: document.querySelector('#dlg [data-tw="start"]')?.textContent ?? null,
+  startOff: document.querySelector('#dlg [data-tw="start"]')?.disabled ?? null,
+  fline: document.querySelector('#dlg .tw-fp')?.textContent ?? null,
+  chips: [...document.querySelectorAll('#dlg .tw-chip')].map((c) => c.textContent),
+  frows: document.querySelectorAll('#dlg .tw-frow').length,
+  base: document.querySelector('#tw-base')?.value ?? null,
+  floor: new URLSearchParams(location.search).get('floor'),
+  label: [...document.querySelectorAll('svg.room .roomName')].map((t) => t.textContent),
+  doc: document.title,
+})`).then(JSON.parse);
+const typeInto = async (page, sel, text) => {
+  await page.evalJs(`(() => { const i = document.querySelector(${JSON.stringify(sel)}); i.focus(); i.select(); return 1; })()`);
+  await page.type(text);
+};
+
+console.log('\nA board with no floors');
+const page = await open({ base, view: 'floor', floor: '', ready: `document.readyState === 'complete'` });
+await page.waitFor(`!!document.querySelector('dialog[open] .tw-card')`, { timeout: 15000 })
+  .catch(() => { throw new Error('the wizard did not open by itself on a board with no floors'); });
+await page.waitFor(`document.querySelectorAll('#dlg .tw-card').length === ${templates.length + 2}`, { timeout: 8000 }).catch(() => {});
+let f = await read(page);
+ok(f.head === 'Who do you want to work with?' && f.skip === 'Skip for now', 'it opens by itself, in its first-run words', JSON.stringify([f.head, f.skip]));
+ok(f.cards === templates.length + 2, 'a card for each template the board serves, then Build your own and Empty team', `${f.cards} cards for ${templates.length} templates`);
+await page.shot(`${shots}/team-start.png`, '#dlg', { scale: 1 });
+
+// Skip for now leaves a new person on an empty board, which offers the two
+// ways in (0.17.11 walk, F3: it used to explain hook events). Its Start a
+// team is the wizard again, which the rows below go on in.
+await page.click('#dlg [data-tw="cancel"]');
+await page.waitFor(`!document.querySelector('dialog[open]') && !!document.querySelector('#floor-rooms .q-empty .q-go')`, { timeout: 5000 }).catch(() => {});
+const bare = await page.evalJs(`JSON.stringify({ text: document.querySelector('#floor-rooms .q-empty')?.textContent ?? null, acts: [...document.querySelectorAll('#floor-rooms .q-empty .q-go')].map((b) => b.dataset.act) })`).then(JSON.parse);
+ok(bare.text === 'No agents yet. Start a team, or take a desk to add one.' && JSON.stringify(bare.acts) === '["new-team","take-desk"]', 'Skip for now leaves an empty board that offers Start a team and Take a desk', JSON.stringify(bare));
+await page.shot(`${shots}/team-empty-board.png`, null, { scale: 1 });
+await page.click('#floor-rooms .q-empty .q-go[data-act="new-team"]');
+await page.waitFor(`document.querySelectorAll('#dlg .tw-card').length === ${templates.length + 2}`, { timeout: 8000 })
+  .catch(() => { throw new Error('the empty board\'s Start a team did not open the wizard'); });
+
+console.log('\nA template');
+await page.click(`#dlg .tw-card[data-id="${t0.id}"]`);
+await page.waitFor(`!!document.querySelector('#tw-title')`);
+f = await read(page);
+ok(f.title === t0.name, 'the team is named for the template', f.title);
+ok(JSON.stringify(f.names) === JSON.stringify(startRoles.map((r) => r.name)), 'a row for each of its starting roles, in order', JSON.stringify(f.names));
+ok(JSON.stringify(f.roles) === JSON.stringify(startRoles.map((r) => idOf(r.name))) && f.autos === startRoles.length, 'each role follows its name, marked auto', JSON.stringify(f.roles));
+ok(f.start === `Start ${startRoles.length} agent${startRoles.length === 1 ? '' : 's'}` && f.startOff === false, 'Start counts the agents', JSON.stringify([f.start, f.startOff]));
+ok(f.fline === `~/Documents/orchestratinator/${idOf(t0.name)}/`, 'the folders are one line: the team folder under ~/Documents/orchestratinator', f.fline);
+ok(f.chips.length === t0.roles.length - startRoles.length, 'the rest of its roles are suggested', JSON.stringify(f.chips));
+await page.shot(`${shots}/team-step2.png`, '#dlg', { scale: 1 });
+
+await typeInto(page, '#dlg .tw-row:nth-of-type(3) .tw-name', startRoles[0].name.toUpperCase());
+await page.waitFor(`document.querySelectorAll('#dlg .tw-why').length > 0`, { timeout: 3000 }).catch(() => {});
+f = await read(page);
+ok(f.why.includes('Already on this team') && f.startOff === true, 'a role on the team twice is said on the row, and Start waits', JSON.stringify([f.why, f.startOff]));
+await typeInto(page, '#dlg .tw-row:nth-of-type(3) .tw-name', 'Public Relations');
+await page.waitFor(`!document.querySelector('#dlg [data-tw="start"]').disabled`, { timeout: 3000 }).catch(() => {});
+f = await read(page);
+ok(f.roles[1] === 'public-relations' && f.why.length === 0 && f.startOff === false, 'a name with spaces becomes its id, never refused', JSON.stringify([f.roles[1], f.why]));
+
+await page.click('#dlg [data-tw="folders"]');
+await page.waitFor(`!!document.querySelector('#tw-base')`);
+f = await read(page);
+ok(f.frows === startRoles.length && f.base === `~/Documents/orchestratinator/${idOf(t0.name)}/`, 'Change shows the team folder and a new folder for each agent', JSON.stringify([f.frows, f.base]));
+const choose = await page.evalJs(`document.querySelector('#dlg .tw-tfold [data-tw="choose"]')?.textContent ?? null`);
+ok(choose === 'Choose…', 'beside the team folder, Choose… (the host\'s own folder dialog, as Take a desk opens it)', String(choose));
+await page.shot(`${shots}/team-folders.png`, '#dlg', { scale: 1 });
+await page.click('#dlg [data-tw="done"]');
+await page.waitFor(`!!document.querySelector('#tw-title')`);
+f = await read(page);
+ok(f.names[1] === 'Public Relations' && f.title === t0.name, 'Done comes back to the team as it was', JSON.stringify(f.names));
+
+await page.key('Escape');
+await page.waitFor(`!!document.querySelector('dialog[open] .tw-card')`, { timeout: 3000 }).catch(() => {});
+f = await read(page);
+ok(f.open && f.cards > 0, 'Esc goes back a step, and does not close the wizard', JSON.stringify([f.open, f.cards]));
+
+console.log('\nEmpty team');
+await page.click('#dlg .tw-card[data-tw="empty"]');
+await page.waitFor(`!!document.querySelector('#dlg [data-tw="create"]')`);
+await typeInto(page, '#tw-title', 'My New Project');
+await page.waitFor(`!document.querySelector('#dlg [data-tw="create"]').disabled`, { timeout: 3000 });
+await page.click('#dlg [data-tw="create"]');
+await page.waitFor(`!document.querySelector('dialog[open]') && new URLSearchParams(location.search).get('floor') === 'my-new-project'`, { timeout: 10000 })
+  .catch(async () => { const x = await read(page); throw new Error(`the page did not land on my-new-project: ${JSON.stringify([x.open, x.floor])}`); });
+await page.waitFor(`[...document.querySelectorAll('svg.room .roomName')].some((t) => t.textContent === 'My New Project')`, { timeout: 8000 }).catch(() => {});
+f = await read(page);
+ok(f.floor === 'my-new-project', 'Create makes the floor, and the page lands on it', f.floor);
+ok(f.label.includes('My New Project') && f.doc.startsWith('My New Project · '), 'the floor is drawn by the name as typed, the window title too', JSON.stringify([f.label, f.doc]));
+const line = await page.evalJs(`document.querySelector('svg.room .roomEmpty')?.textContent ?? null`);
+ok(line === 'No agents yet. Take a desk to add one.', 'an empty floor says so, in one line', String(line));
+await page.shot(`${shots}/team-empty-floor.png`, null, { scale: 1 });
+await page.click('svg.room .roomEmptyGo');
+await page.waitFor(`!!document.querySelector('dialog[open] #desk-channel')`, { timeout: 8000 })
+  .catch(() => { throw new Error('the empty floor\'s link did not open Take a desk'); });
+const chosen = await page.evalJs(`document.querySelector('#desk-channel')?.value ?? null`);
+ok(chosen === 'my-new-project', 'its link opens Take a desk with this floor chosen', String(chosen));
+const shownAs = await page.evalJs(`document.querySelector('#desk-channel option[value="my-new-project"]')?.textContent ?? null`);
+ok(shownAs === 'My New Project', 'the Floor list names the floor by its title, not its id (walk F2)', String(shownAs));
+await page.key('Escape');
+await page.waitFor(`!document.querySelector('dialog[open]')`, { timeout: 3000 });
+
+console.log('\nNew team in the head');
+await page.click('#new-team');
+await page.waitFor(`!!document.querySelector('dialog[open] .tw-card')`, { timeout: 5000 });
+f = await read(page);
+ok(f.head === 'New team' && f.skip === 'Cancel', 'the button opens it, with its everyday words', JSON.stringify([f.head, f.skip]));
+// The cards are drawn when the board's list arrives, a moment after the
+// dialog opens; a dialog closed just before (Take a desk, above) must not
+// stop that draw.
+await page.waitFor(`document.querySelectorAll('#dlg .tw-card').length === ${templates.length + 2}`, { timeout: 8000 })
+  .catch(async () => { throw new Error(`the templates were never drawn: ${(await page.evalJs(`document.querySelector('#dlg')?.innerText ?? ''`)).replace(/\s+/g, ' ').slice(0, 200)}`); });
+await page.click(`#dlg .tw-card[data-id="${t0.id}"]`);
+await page.waitFor(`!!document.querySelector('#dlg [data-tw="start"]') && !document.querySelector('#dlg [data-tw="start"]').disabled`, { timeout: 5000 });
+await page.click('#dlg [data-tw="start"]');
+const slug = idOf(t0.name);
+// This check is the host: it reads the team work and answers it. First as a
+// Mac whose person pressed Don't Allow for Documents (0.17.11 walk, F4): the
+// team folder cannot be made, and every agent is refused in the host's words.
+const hostEvents = (events) => fetch(`${base}/api/host/events`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ host_id: 'h1', events }) });
+const teamWork = async () => {
+  for (let i = 0; i < 40; i++) {
+    const w = await (await fetch(`${base}/api/host/work?host_id=h1&wait=0`, { headers: H })).json().catch(() => ({}));
+    const t = (w.items ?? w.work ?? []).find((x) => x.kind === 'team');
+    if (t) return t;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return null;
+};
+let team = await teamWork();
+const fl = await (await fetch(`${base}/api/floor`)).json();
+const ch = fl.channels.find((c) => c.channel === slug);
+ok(ch?.title === t0.name, 'Start makes the team\'s floor, titled', JSON.stringify(ch?.title));
+ok(!!team && team.payload?.agents?.length === startRoles.length && !team.payload?.base, 'and asks the host to make the team: an agent a starting role, in the default folder', JSON.stringify(team?.payload ? { agents: team.payload.agents.map((a) => a.agent), base: team.payload.base ?? null } : team).slice(0, 300));
+const denied = `/Users/gail/Documents/orchestratinator/${slug}`;
+// The host answers once the page has drawn the new floor, as a real one's
+// refusal comes after a poll or two: that drawing is what must not outlive it.
+await page.waitFor(`[...document.querySelectorAll('.fchip .chip')].some((a) => a.textContent === ${JSON.stringify(t0.name)})`, { timeout: 8000 }).catch(() => {});
+await hostEvents((team?.payload?.agents ?? []).map((a) => ({ type: 'error', channel: slug, agent: a.agent, code: 'team_failed', message: `not started: the team folder ${denied} could not be made (EACCES)`, taking: { channel: slug, agent: a.agent } })));
+await page.waitFor(`!!document.querySelector('#dlg[open] .tw-note') && !document.querySelector('#dlg [data-tw="start"]').disabled`, { timeout: 8000 }).catch(() => {});
+const note = await page.evalJs(`document.querySelector('#dlg[open] .tw-note')?.textContent ?? null`);
+ok(note === "Your team couldn't start because Orchestratinator isn't allowed to use your Documents folder. Allow it in System Settings ▸ Privacy & Security ▸ Files and Folders, then press Start again. Or choose another team folder with Change.",
+  'a team folder refused: the wizard stays open and says why, and where to allow Documents', String(note));
+const chipsThen = await page.evalJs(`JSON.stringify([...document.querySelectorAll('.fchip .chip')].map((a) => a.textContent))`).then(JSON.parse);
+ok(!chipsThen.includes(t0.name), 'and the floor is gone from the page by the time the words are (walk: it stood drawn behind them)', JSON.stringify(chipsThen));
+await page.shot(`${shots}/team-denied.png`, '#dlg', { scale: 1 });
+const gone = !(await (await fetch(`${base}/api/floor`)).json()).channels.some((c) => c.channel === slug);
+ok(gone, 'and the floor it made is taken back, so nothing empty is left behind', slug);
+// Start again, and this time the host seats every agent: the page lands on
+// the floor under the same name.
+await page.click('#dlg [data-tw="start"]');
+team = await teamWork();
+ok(team?.channel === slug || team?.payload?.channel === slug, 'Start again makes the team under the same name', JSON.stringify(team?.payload?.channel ?? null));
+await hostEvents((team?.payload?.agents ?? []).map((a) => ({ type: 'bound', channel: slug, agent: a.agent, cwd: `/Users/gail/scratch/${slug}/${a.agent}` })));
+await page.waitFor(`!document.querySelector('dialog[open]') && new URLSearchParams(location.search).get('floor') === ${JSON.stringify(slug)}`, { timeout: 10000 })
+  .catch(async () => { const x = await read(page); throw new Error(`Start did not land on ${slug}: ${JSON.stringify([x.open, x.floor, await page.evalJs(`document.querySelector('#dlg .tw-note')?.textContent ?? ''`)])}`); });
+ok(true, 'every agent seated: the wizard closes and the page lands on the team');
+await page.close();
+
+// The same screens in the light theme, for the design owner's review.
+console.log('\nLight theme');
+const lp = await open({ base, view: 'floor', floor: 'my-new-project' });
+await lp.scheme('light');
+await lp.shot(`${shots}/light-empty-floor.png`, null, { scale: 1 });
+await lp.click('#new-team');
+await lp.waitFor(`document.querySelectorAll('#dlg .tw-card').length === ${templates.length + 2}`, { timeout: 8000 });
+await lp.shot(`${shots}/light-team-start.png`, '#dlg', { scale: 1 });
+await lp.click(`#dlg .tw-card[data-id="${t0.id}"]`);
+await lp.waitFor(`!!document.querySelector('#tw-title')`);
+await lp.shot(`${shots}/light-team-step2.png`, '#dlg', { scale: 1 });
+await lp.click('#dlg [data-tw="folders"]');
+await lp.waitFor(`!!document.querySelector('#tw-base')`);
+await lp.shot(`${shots}/light-team-folders.png`, '#dlg', { scale: 1 });
+ok(true, 'light-theme shots taken');
+await lp.close();
+
+clearInterval(beat);
+console.log(fails ? `\nFAIL · ${fails} of ${total} red` : `\nPASS · ${total} of ${total}`);
+process.exit(fails ? 1 : 0);

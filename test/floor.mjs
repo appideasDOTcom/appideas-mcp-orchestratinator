@@ -994,9 +994,41 @@ try {
   eq((await rr.json()).code, 'other_board', 'a folder bound to another instance is refused when the request does not name that instance');
   rr = await take({ host_id: 'h-open', path: '/repo/zeta-newest', channel: CH, agent: 'wanderer' });
   eq((await rr.json()).code, 'desk_taken', 'a name already seated live at another folder is refused');
-  rr = await take({ host_id: 'h-open', path: '/repo/alpha-older', channel: CH, agent: 'someone-else' });
-  eq([rr.status, (await rr.json()).code], [400, 'agent_fixed'], 'a folder that names its agent cannot be taken under another name — only the floor can change');
+  rr = await take({ host_id: 'h-open', path: '/repo/alpha-older', channel: CH, agent: 'someone-else', seat: true });
+  eq([rr.status, (await rr.json()).code], [400, 'agent_fixed'], 'New desk here is a second session of the folder\'s own agent, never another agent');
   eq(await takeWork(), [], 'and none of those queued anything');
+
+  // A bound folder taken under another agent becomes that agent (costmo,
+  // 2026-12-07, by dialog: "Becomes new agent"): a move from the desk it
+  // was, on the same floor or another, where it used to be `agent_fixed`.
+  rr = await take({ host_id: 'h-open', path: '/repo/alpha-older', channel: CH, agent: 'someone-else' });
+  const renamedHere = await rr.json();
+  eq([rr.status, renamedHere.mode, renamedHere.agent], [200, 'move', 'someone-else'], 'a bound folder taken under another agent on its own floor is a move, not a refusal');
+  eq((await takeWorkFull()).map((w) => ({ kind: w.kind, channel: w.payload.channel, agent: w.payload.agent, from: w.payload.from, import: w.payload.import })),
+    [{ kind: 'bind', channel: CH, agent: 'someone-else', from: { channel: CH, agent: 'alpha' }, import: true }],
+    'the host is handed a move from the desk it was, under the new name, on the same floor');
+  rr = await take({ host_id: 'h-open', path: '/repo/alpha-older', channel: 'rename-floor', agent: 'beta' });
+  eq([rr.status, (await rr.json()).mode], [200, 'move'], 'and on another floor under another agent, a move too');
+  eq((await takeWorkFull()).map((w) => `${w.payload.channel}/${w.payload.agent} from ${w.payload.from?.channel}/${w.payload.from?.agent}`), [`rename-floor/beta from ${CH}/alpha`],
+    'from the desk it was');
+  rr = await take({ host_id: 'h-open', path: '/repo/alpha-older', channel: CH, agent: 'wanderer' });
+  eq([rr.status, (await rr.json()).code], [409, 'desk_taken'], 'a new name already seated live at another folder is still refused');
+  eq(await takeWork(), [], 'and queues nothing');
+
+  // persona_new: the name typed in the Agent field, kept only for an id
+  // nobody has named; `persona` still sets it (board.mobile promises that).
+  {
+    const nameOf = async (agent) => (await floor()).channels.flatMap((c) => c.desks).find((d) => d.agent === agent)?.persona ?? null;
+    rr = await take({ host_id: 'h-open', path: '/repo/zeta-newest', channel: 'named-floor', agent: 'human-resources', persona_new: 'Human Resources' });
+    eq([rr.status, await nameOf('human-resources')], [200, 'Human Resources'], 'a take keeps the name typed for an id with no name');
+    await takeWork();
+    rr = await take({ host_id: 'h-open', path: '/repo/zeta-newest', channel: 'named-floor', agent: 'human-resources', persona_new: 'Hr Team' });
+    eq([rr.status, await nameOf('human-resources')], [200, 'Human Resources'], 'and never renames one that has a name');
+    await takeWork();
+    rr = await take({ host_id: 'h-open', path: '/repo/zeta-newest', channel: 'named-floor', agent: 'human-resources', persona: 'People' });
+    eq([rr.status, await nameOf('human-resources')], [200, 'People'], 'the older persona field still sets it, as board.mobile says');
+    await takeWork();
+  }
 
   /* A release: a folder bound to another instance, taken here because the
    * request names the instance it is leaving (costmo, 2026-11-08; the
@@ -1179,6 +1211,22 @@ try {
   const cardWorking = await rr.json();
   eq([rr.status, cardWorking.code, cardWorking.error], [409, 'working', switchable({ agent: 'alpha', state: 'idle', host_seen: new Date().toISOString() }, { role: 'tool' }).error],
     'a desk mid-turn is not moved — Take a desk\'s refusal, word for word');
+  // Take a desk under another agent is a move, and refused mid-turn as one.
+  {
+    const listed = (bound, at) => hostEvents([{
+      type: 'browse', requested: '/repo', path: '/repo', root: '/repo', parent: null, at,
+      self: { path: '/repo', name: 'repo', depth: 0, bound: null, has_mcp_json: false, other_board: null, trusted: true, git: false, last_active: null, sessions: 0 },
+      entries: [
+        { path: '/repo/gamma-deep', name: 'gamma-deep', depth: 1, bound: null, has_mcp_json: false, other_board: null, trusted: false, git: true, last_active: null, sessions: 0 },
+        { path: '/repo/alpha-older', name: 'alpha-older', depth: 1, bound, has_mcp_json: false, other_board: null, trusted: false, git: true, last_active: '2026-09-08T01:02:03.000Z', sessions: 2 },
+      ],
+    }]);
+    await listed({ channel: 'other-floor', agent: 'alpha', scope: 'local', board: HOST }, '2026-09-10T02:03:05.000Z');
+    rr = await take({ host_id: 'h-open', path: '/repo/alpha-older', channel: 'other-floor', agent: 'alpha-renamed' });
+    const renWorking = await rr.json();
+    eq([rr.status, renWorking.code], [409, 'working'], 'a bound folder taken under another agent on its own floor, its desk mid-turn, is refused as a move is');
+    await listed({ channel: CH, agent: 'alpha', scope: 'local', board: HOST }, '2026-09-10T02:03:06.000Z');
+  }
   // A desk its host has stopped running — the host is here, the row says
   // offline — is not movable either, and in the same words: the card draws
   // its button disabled exactly when `hosted.live` is false, which this is
@@ -1429,10 +1477,48 @@ try {
     const b = src.indexOf('/* ---------- take a desk: the dialog ---------- */');
     if (a < 0 || b < 0 || b < a) throw new Error('the take-a-desk section was not found in src/ui/app.js between its two section comments');
     const tmp = `./data/desk-dialog-${process.pid}.mjs`;
-    writeFileSync(tmp, `${src.slice(a, b)}\nexport { savedName, recentFolders, takeBody, RECENT_MAX, rememberedDir, rememberDir, moveNoteText, moveFloors, moveBody, moveOutcome, takeListing, takeable, releaseNoteText, takeOutcome };\n`);
+    writeFileSync(tmp, `${src.slice(a, b)}\nexport { savedName, recentFolders, takeBody, RECENT_MAX, rememberedDir, rememberDir, moveNoteText, moveFloors, moveBody, moveOutcome, takeListing, takeable, releaseNoteText, takeOutcome, idFrom, agentIdOf, settleIds, typedName, nameShown };\n`);
     try { return await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
   })();
-  const { savedName, recentFolders, takeBody, RECENT_MAX, rememberedDir, rememberDir, moveNoteText, moveFloors, moveBody, moveOutcome, takeListing, takeable, releaseNoteText, takeOutcome } = lifted;
+  const { savedName, recentFolders, takeBody, RECENT_MAX, rememberedDir, rememberDir, moveNoteText, moveFloors, moveBody, moveOutcome, takeListing, takeable, releaseNoteText, takeOutcome, idFrom, agentIdOf, settleIds, typedName, nameShown } = lifted;
+
+  // Ids are never refused for their characters (the design owner's spec,
+  // 2026-12-07): whatever is typed is converted, and only nothing is no id.
+  console.log('\nan id from what was typed');
+  eq([idFrom('Human Resources'), idFrom('QA engineer'), idFrom('Café_Ops!!'), idFrom('Garden Planner')], ['human-resources', 'qa-engineer', 'cafe-ops', 'garden-planner'],
+    'idFrom: accents lose their marks, lower case, spaces and underscores are hyphens, anything else is dropped');
+  eq([idFrom('Research & Decisions'), idFrom('R&D')], ['research-and-decisions', 'r-and-d'], 'and "&" is "and", with hyphens round it as spaces would give');
+  eq([idFrom('  --a__b  c--  '), idFrom('x'.repeat(70)).length, idFrom('!!!'), idFrom(''), idFrom(null), idFrom('Ünïcödé 2')], ['a-b-c', 64, '', '', '', 'unicode-2'],
+    'repeated hyphens collapse, none at either end, cut to 64; text with no letter or digit is no id');
+  assert([idFrom('Human Resources'), idFrom('R&D'), idFrom('x'.repeat(70))].every((id) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id)), 'every id it makes is a name by the board\'s own rule');
+  eq(agentIdOf({ agent: 'Dev.Ops', listing: { self: { bound: { channel: 'c', agent: 'Dev.Ops' } } } }), 'Dev.Ops', 'the folder\'s own agent is sent as the folder names it, never converted into another agent');
+  eq(agentIdOf({ agent: 'QA engineer', listing: { self: { bound: { channel: 'c', agent: 'Dev.Ops' } } } }), 'qa-engineer', 'anything else typed is converted');
+  {
+    const fm = { agent: ' Human Resources ', newChannel: 'Research & Decisions', channel: '__new__' };
+    settleIds(fm);
+    eq([fm.agent, fm.newChannel, fm.agentBad, fm.channelBad], ['human-resources', 'research-and-decisions', false, false], 'a field left shows the id it will be sent as');
+    const bad = { agent: '!!!', newChannel: '???', channel: '__new__' };
+    settleIds(bad);
+    eq([bad.agent, bad.agentBad, bad.newChannel, bad.channelBad], ['!!!', true, '???', true], 'text that makes no id is left as typed and marked, which is the one error');
+    const empty = { agent: '', newChannel: '', channel: '__new__' };
+    settleIds(empty);
+    eq([empty.agentBad, empty.channelBad], [false, false], 'an empty field is not an error, only not ready');
+    // The name as typed, kept beside its id (site-designer, 2026-12-07).
+    const hr = { agent: 'Human Resources', agentTyped: true, names: {} };
+    eq(typedName(hr), 'Human Resources', 'a name typed that is more than its id is kept as the agent\'s name, while typing');
+    settleIds(hr);
+    eq([hr.agent, typedName(hr), nameShown(hr)], ['human-resources', 'Human Resources', 'Human Resources'], 'and after the field is left and shows the id, NAME still reads it');
+    eq(takeBody({ ...hr, hostId: 'h', path: '/repo/x', channel: 'c' }).persona_new, 'Human Resources', 'and the take sends it as a name for an unnamed id');
+    eq(nameShown({ ...hr, names: { 'human-resources': 'Hana' } }), 'Hana', 'an agent\'s saved name wins: a take never renames it');
+    eq([typedName({ agent: 'deep', agentTyped: true }), typedName({ agent: 'Human Resources', agentTyped: false }), typedName({ agent: 'hr', agentName: 'Human Resources', agentTyped: true })], [null, null, null],
+      'no name when what was typed is the id itself, when nothing was typed (a folder filled it), or when the id has since changed');
+  }
+  eq(takeBody({ hostId: 'h', path: '/repo/x', channel: '__new__', newChannel: 'Research & Decisions', agent: 'QA engineer' }),
+    { host_id: 'h', path: '/repo/x', channel: 'research-and-decisions', agent: 'qa-engineer', open: true }, 'a take sends the converted ids, the new floor\'s included');
+  eq(moveOutcome({ channels: [{ channel: 'here', desks: [{ agent: 'alpha', last_turn: { id: 9, role: 'error', text: 'not moved to here: busy' } }, { agent: 'beta', hosted: null }] }] },
+    { channel: 'here', agent: 'beta', fromAgent: 'alpha', to: 'here' }, 7), { refused: 'not moved to here: busy' }, 'a move under a new name is refused on the desk it was, under its old name');
+  eq(moveOutcome({ channels: [{ channel: 'here', desks: [{ agent: 'beta', hosted: { live: true } }] }] },
+    { channel: 'here', agent: 'beta', fromAgent: 'alpha', to: 'here' }, 7), 'seated', 'and seated under the new one');
 
   // A move the board accepted is not yet made: the page follows the agent
   // only once its host has seated it on the target, and says the host's
@@ -1509,7 +1595,19 @@ try {
     eq(fm.agent, 'dev', 'and so is one typed before the home folder is listed, on a dialog opened with no folder');
     fm = form({ agent: 'dev', agentTyped: true });
     takeListing(fm, listingOf('/repo/a', { channel: 'elsewhere', agent: 'cy', scope: 'local' }));
-    eq([fm.agent, fm.channel], ['cy', CH], 'a bound folder\'s agent wins over anything typed, and the floor stays the one the dialog was opened from: bringing it here is what the operator came to do');
+    eq([fm.agent, fm.channel], ['dev', CH], 'what was typed stays over a bound folder\'s agent (2026-12-07; a move under that name), and the floor stays the one the dialog was opened from: bringing it here is what the operator came to do');
+    fm = form({ path: '/repo/b', prefilled: '/repo/a', agent: 'dev', agentTyped: true });
+    takeListing(fm, listingOf('/repo/b', { channel: 'elsewhere', agent: 'cy', scope: 'local' }));
+    eq(fm.agent, 'dev', 'and so does a name typed before another bound folder is chosen');
+    fm = form({ path: '/repo/b', prefilled: '/repo/a', agent: 'dev', agentTyped: true });
+    takeListing(fm, listingOf('/repo/b'));
+    eq(fm.agent, 'dev', 'or an unbound one');
+    fm = form({ path: '/repo/b', prefilled: '/repo/a', agent: 'a', agentTyped: false });
+    takeListing(fm, listingOf('/repo/b', { channel: 'elsewhere', agent: 'cy', scope: 'local' }));
+    eq(fm.agent, 'cy', 'with nothing typed, a bound folder fills in the agent it belongs to');
+    fm = form({ path: '/code/Garden Planner', prefilled: '/repo/a', agent: '', agentTyped: false });
+    takeListing(fm, { path: '/code/Garden Planner', self: { path: '/code/Garden Planner', name: 'Garden Planner', bound: null } });
+    eq(fm.agent, 'garden-planner', 'and an unbound one an id made from its name');
     // The floor is the operator's when the dialog was opened from one
     // (costmo, 2026-11-16): choosing a folder never changes it.
     fm = form({ channel: 'picked', path: '/repo/b', prefilled: '/repo/a' });
@@ -1541,10 +1639,10 @@ try {
     eq(fm.channel, 'picked-before', 'and opened from no floor, it keeps whatever the form held, as an unbound folder does');
     fm = form({ path: '/repo/b', prefilled: '/repo/a', agent: 'dev', agentTyped: false });
     takeListing(fm, listingOf('/repo/b'));
-    eq(fm.agent, '', 'a new folder the operator moved to starts with no name: typed values survive a redraw, not a new folder');
+    eq(fm.agent, 'b', 'a name the folder filled in follows the operator to the next folder: an id from its name (it used to empty)');
     fm = form({ path: '/repo/b', prefilled: '/repo/a', agent: 'cy', agentTyped: false });
     takeListing(fm, listingOf('/repo/b'));
-    eq(fm.agent, '', 'nor does a bound folder\'s agent follow the operator into an unbound one');
+    eq(fm.agent, 'b', 'nor does a bound folder\'s agent follow the operator into an unbound one: the new folder names it');
     fm = form({ path: '/repo/b', prefilled: '/repo/a', agent: 'qa', agentTyped: true });
     takeListing(fm, listingOf('/repo/b'));
     eq(fm.agent, 'qa', 'but a name typed after the folder was chosen, while its listing was on its way, is that folder\'s and is kept');
@@ -6923,6 +7021,135 @@ try {
     const desks = { a: { permission: { tool: 'AskUserQuestion' } }, b: { permission: { tool: 'Bash' } }, c: { session: { awaiting_kind: 'error', awaiting_code: 'api_error' } }, d: { session: { awaiting_kind: 'error', awaiting_code: 'x' }, mine: false } };
     eq(lw.meetingAsks({ agents: ['a', 'b', 'c', 'd'], asking: ['a', 'b'] }, (x) => desks[x]), [{ kind: 'paused', count: 1 }, { kind: 'permission', count: 1 }, { kind: 'question', count: 1 }],
       'a meeting\'s chips: worst first, only what this viewer answers (another operator\'s error is not one)');
+  }
+
+  console.log('\nNew team (Team templates, 0.17.11)');
+  {
+    const T = await import('../src/team.js');
+    // The id rule, the board's: costmo's own examples, and site-designer's "&".
+    const ids = [['Public Relations', 'public-relations'], ['My New Project', 'my-new-project'], ['Human Resources', 'human-resources'],
+      ['Research & Decisions', 'research-and-decisions'], ['  Café  Owner ', 'cafe-owner'], ['QA_engineer', 'qa-engineer'], ['--x--', 'x'], ['!!!', ''], ['A'.repeat(80), 'a'.repeat(64)]];
+    eq(ids.map(([t]) => T.idFrom(t)), ids.map(([, w]) => w), 'ids are made from what was typed, never refused for their characters');
+    eq([T.uniqueId('dev', new Set()), T.uniqueId('dev', new Set(['dev'])), T.uniqueId('dev', new Set(['dev', 'dev-2']))], ['dev', 'dev-2', 'dev-3'], 'a clash takes -2, then -3');
+
+    const plan = T.teamPlan({ title: ' Garden  Planner ', agents: [{ name: 'Planner', description: 'Plans the beds.' }, { name: '' }, { name: 'Priya', agent: 'Seed buyer', look: { shirt: '#nope', hair: '#000', skin: '#000', gender: 'f' } }] }, { channels: ['garden-planner'] });
+    eq([plan.channel, plan.title, plan.agents.map((a) => a.agent), plan.agents.map((a) => a.name), plan.agents[1].look],
+      ['garden-planner-2', 'Garden Planner 2', ['planner', 'seed-buyer'], ['Planner', 'Priya'], null],
+      'a plan: a floor that is taken takes -2 and its title " 2", a blank row is not counted, a typed role is the id, a look not from the board\'s colours is none');
+    eq([T.teamPlan({ title: '' }).code, T.teamPlan({ title: '!!!' }).code, T.teamPlan({ title: 'x', agents: [{ name: 'Dev' }, { name: 'dev' }] }).code,
+      T.teamPlan({ title: 'x', agents: Array.from({ length: T.TEAM_MAX_AGENTS + 1 }, (_, i) => ({ name: `a${i}` })) }).code],
+      ['no_title', 'bad_title', 'duplicate_role', 'too_many'], 'what is refused: no name, a name with nothing in it, one role twice, too many');
+
+    const tmpl = '# {name}\n\nYou are {name} on {team} as `{role}`.\n\n## Your job\n\n{description}\n\n## Your team\n\n{teammates}\n\nHand off.\n\n## Working together\n\nTools.\n';
+    const full = T.teamBrief({ name: 'Dev', role: 'dev', team: 'Garden', description: 'Builds.', teammates: [{ name: 'Priya', role: 'priya', description: null }, { name: 'QA', role: 'qa', description: 'Tests.' }] }, tmpl);
+    eq(full.includes('- **Priya** (`priya`)\n- **QA** (`qa`): Tests.') && full.includes('## Your job\n\nBuilds.'), true, 'a teammate line ends at the parenthesis without a description');
+    const bare = T.teamBrief({ name: 'Solo', role: 'solo', team: 'Garden' }, tmpl);
+    eq([bare.includes('## Your job'), bare.includes('## Your team'), bare.includes('Hand off.'), bare.includes('## Working together')], [false, false, false, true],
+      'no description: no "Your job"; a team of one: no "Your team", the hand-off with it; the rest stays');
+    const real = T.teamBriefs(T.teamPlan({ title: 'Garden', agents: [{ name: 'Dev', description: 'Builds.' }, { name: 'QA' }] }));
+    eq([real.length, /\{(name|role|team|description|teammates)\}/.test(real.map((b) => b.brief).join('')), real[0].brief.includes('- **QA** (`qa`)')], [2, false, true],
+      'the shipped CLAUDE.md template leaves no fill-in unfilled');
+
+    const B = T.builtinTemplates();
+    eq(B.templates.length > 0 && B.templates.every((t) => t.source === 'builtin' && t.id && t.name && Array.isArray(t.roles) && t.roles.some((r) => r.start)), true,
+      'the built-in templates are the design owner\'s file, each marked builtin, each with a role to start with');
+    eq(new Set(B.templates.map((t) => t.id)).size === B.templates.length && B.templates.every((t) => new Set(t.roles.map((r) => T.idFrom(r.name))).size === t.roles.length), true,
+      'no two templates share an id, and no template has two roles of one id');
+
+    // The page's half: the wizard's pure section, and its copy of the id rule.
+    const src = readFileSync('src/ui/team.js', 'utf8');
+    const a = src.indexOf('/* ---------- new team: what the wizard decides ---------- */');
+    const b = src.indexOf('/* ---------- new team: the wizard ---------- */');
+    if (a < 0 || b < a) throw new Error('the wizard\'s pure section was not found in src/ui/team.js');
+    const tmp = `./data/team-wiz-${process.pid}.mjs`;
+    writeFileSync(tmp, `${src.slice(a, b)}\nexport { twId, teamLook, templateRows, teamCheck, startWords, teamFolder, teamBody, teamHost, teamRow, TEAM_MAX, teamOutcome, teamFailWords };\n`);
+    let W;
+    try { W = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
+    eq(ids.map(([t]) => W.twId(t)), ids.map(([t]) => T.idFrom(t)), 'the page converts ids exactly as the board does');
+    eq(ids.map(([t]) => idFrom(t)), ids.map(([t]) => T.idFrom(t)), 'and so does Take a desk (app.js idFrom): one rule in three copies');
+    eq(W.TEAM_MAX, T.TEAM_MAX_AGENTS, 'the page and the board agree on how many agents a team starts with');
+    const { HAIRS, SHIRTS, SKINS } = await import('../src/palette.js');
+    eq(Array.from({ length: 12 }, (_, i) => W.teamLook(i)).every((l) => SHIRTS.includes(l.shirt) && HAIRS.includes(l.hair) && SKINS.includes(l.skin)), true,
+      'every face the wizard draws is one the board will keep');
+    const t0 = B.templates[0];
+    const tr = W.templateRows(t0);
+    eq([tr.rows.length, tr.suggested.length], [t0.roles.filter((r) => r.start).length, t0.roles.filter((r) => !r.start).length], 'a template fills Step 2 with its starting roles, and suggests the rest');
+    const tw = { title: 'Garden', rows: [W.teamRow('Developer'), W.teamRow('developer'), W.teamRow('')], hostId: 'h1' };
+    let c = W.teamCheck(tw);
+    eq([c.n, [...c.dupes], c.ok], [2, ['developer'], false], 'Step 2: a blank row is not counted; one role twice stops Start');
+    tw.rows[1].role = 'Lead Dev'; tw.rows[1].roleTyped = true;
+    c = W.teamCheck(tw);
+    eq([c.ok, W.startWords(c.n), W.startWords(1)], [true, 'Start 2 agents', 'Start 1 agent'], 'a role typed over the name clears it, and Start counts the agents');
+    const body = W.teamBody(tw, { building: 'b1' });
+    eq([body.title, body.host_id, body.building, body.agents.map((x) => [x.name, x.agent]), body.agents.every((x) => x.look)],
+      ['Garden', 'h1', 'b1', [['Developer', 'developer'], ['developer', 'lead-dev']], true], 'what Start sends: names, ids, faces');
+    eq(W.teamBody({ kind: 'empty', title: 'Quiet', rows: [W.teamRow('x')] }), { title: 'Quiet' }, 'an empty team sends its name alone');
+    eq([W.teamFolder({ home: '/Users/gail', sep: '/' }, 'Garden Planner'), W.teamFolder({ home: 'C:\\Users\\gail', sep: '\\' }, 'Garden Planner'),
+      W.teamFolder(null, 'Garden'), W.teamFolder({ home: '/Users/gail', sep: '/' }, 'x', '/Volumes/Work/x')],
+      ['~/Documents/orchestratinator/garden-planner/', 'C:\\Users\\gail\\Documents\\orchestratinator\\garden-planner\\', '~/Documents/orchestratinator/garden/', '/Volumes/Work/x/'],
+      'the Folders line: ~ on a Mac, the real path on Windows, a chosen folder as chosen');
+    eq([W.teamHost([{ host_id: 'a', live: true }, { host_id: 'b', live: true, teams: true }])?.host_id, W.teamHost([{ host_id: 'a', live: false }])],
+      ['b', null], 'the computer a team runs on: one that can make teams, never one that is offline');
+
+    // Start waits on each agent's take (0.17.11 walk, F4: a team folder the
+    // host could not make left an empty floor with no words).
+    const ags = [{ agent: 'pm', name: 'Project manager' }, { agent: 'dev', name: 'Developer' }, { agent: 'qa', name: 'QA engineer' }];
+    const folderNo = 'not started: the team folder /Users/gail/Documents/orchestratinator/x could not be made (EACCES)';
+    let o = W.teamOutcome(ags, [{ state: 'seated' }, { state: 'asked' }, null]);
+    eq([o.done, o.seated.length, o.refused.length], [false, 1, 0], 'a team is still starting while any agent is asked or unheard of');
+    o = W.teamOutcome(ags, ags.map(() => ({ state: 'refused', error: folderNo })));
+    eq([o.done, o.seated.length, o.refused.map((r) => r.agent)], [true, 0, ['pm', 'dev', 'qa']], 'every agent refused is a team that did not start');
+    // site-designer's words, by cause: never the code or the path.
+    eq(W.teamFailWords(o, { mac: true }),
+      "Your team couldn't start because Orchestratinator isn't allowed to use your Documents folder. Allow it in System Settings ▸ Privacy & Security ▸ Files and Folders, then press Start again. Or choose another team folder with Change.",
+      'a team folder refused in Documents on a Mac: where to allow it');
+    eq(W.teamFailWords(o, { mac: false }),
+      "Your team couldn't start because Orchestratinator isn't allowed to make a folder there. Choose another team folder with Change.",
+      'refused anywhere else: choose another folder, and no System Settings');
+    const otherFail = W.teamOutcome(ags, ags.map(() => ({ state: 'refused', error: 'not started: the team folder /Volumes/X/team could not be made (ENOSPC)' })));
+    eq(W.teamFailWords(otherFail, { mac: true }),
+      "Your team couldn't start: the team folder couldn't be made (ENOSPC). Try Start again, or choose another team folder with Change.",
+      'any other cause: the host\'s own short word, and no path');
+    o = W.teamOutcome(ags, [{ state: 'seated' }, { state: 'refused', error: 'not started: its folder in /x could not be made (EACCES)' }, { state: 'refused', error: 'not done: the binding could not be written' }]);
+    eq(W.teamFailWords(o, { mac: true }),
+      "1 of 3 agents started. Developer didn't start: Orchestratinator isn't allowed to make its folder there. QA engineer didn't start: not done: the binding could not be written.",
+      'some started: who did not and why, plain words for a folder refused, the host\'s words otherwise');
+
+    // The routes.
+    const fpost = (path, body) => fetch(`${HOST}/api/floor/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const tj = await (await fetch(`${HOST}/api/floor/team/templates`)).json();
+    eq(tj.templates?.map((t) => t.id), B.templates.map((t) => t.id), 'the board serves the templates');
+    const made = await (await fpost('team', { title: 'Empty Studio' })).json();
+    eq([made.ok, made.channel, made.title], [true, 'empty-studio', 'Empty Studio'], 'an empty team is a floor, made with its name alone');
+    const ef = (await floor()).channels.find((x) => x.channel === 'empty-studio');
+    eq([ef?.title, ef?.desks.length], ['Empty Studio', 0], 'and /api/floor carries it at once, titled, with nobody on it');
+    const st = await (await fetch(`${HOST}/api/state`)).json();
+    eq(st.channels?.find((x) => x.channel === 'empty-studio')?.title ?? null, 'Empty Studio', 'and so does /api/state, for the board view');
+    const again = await (await fpost('team', { title: 'Empty Studio' })).json();
+    eq([again.channel, again.title], ['empty-studio-2', 'Empty Studio 2'], 'a second team of the same name is a floor of its own');
+    const nh = await fpost('team', { title: 'Hostless', agents: [{ name: 'Dev' }], host_id: 'nobody' });
+    eq([nh.status, (await nh.json()).code, (await floor()).channels.some((x) => x.channel === 'hostless')], [409, 'no_host', false],
+      'agents need a computer that is here, and a refused team leaves no floor behind');
+    const dup = await fpost('team', { title: 'Twice', agents: [{ name: 'Dev' }, { name: 'dev' }] });
+    eq([dup.status, (await dup.json()).code], [400, 'duplicate_role'], 'one role twice is refused before anything is made');
+
+    // A team that did not start is taken back, so Start again makes it under
+    // the same name; anything that has happened on a floor keeps it.
+    const un = await (await fpost('team/unmake', { channel: 'empty-studio-2' })).json();
+    eq([un.unmade, (await floor()).channels.some((x) => x.channel === 'empty-studio-2')], [true, false], 'a made floor with nothing on it is taken back');
+    const remade = await (await fpost('team', { title: 'Empty Studio' })).json();
+    eq(remade.channel, 'empty-studio-2', 'and the same name is free again');
+    const mh = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'X-Channel': 'empty-studio', 'X-Agent': 'tess', 'x-orchestratinator-key': KEY };
+    const mi = await fetch(`${HOST}/mcp`, { method: 'POST', headers: mh, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'floor-test', version: '0' } } }) });
+    await mi.text();
+    const msid = mi.headers.get('mcp-session-id');
+    await fetch(`${HOST}/mcp`, { method: 'POST', headers: { ...mh, 'mcp-session-id': msid }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) }).then((r) => r.text());
+    await fetch(`${HOST}/mcp`, { method: 'POST', headers: { ...mh, 'mcp-session-id': msid }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'send_message', arguments: { body: 'hello, studio' } } }) }).then((r) => r.text());
+    const kept = await (await fpost('team/unmake', { channel: 'empty-studio' })).json();
+    eq([kept.unmade, (await floor()).channels.some((x) => x.channel === 'empty-studio')], [false, true], 'a floor somebody has spoken on is never taken back');
+    const plain = (await floor()).channels.find((x) => !x.title && x.channel !== 'empty-studio')?.channel;
+    const nm = await (await fpost('team/unmake', { channel: plain })).json();
+    eq([!!plain, nm.unmade, (await floor()).channels.some((x) => x.channel === plain)], [true, false, true], 'nor a floor that was not made on purpose');
   }
 } catch (err) {
   failures++;

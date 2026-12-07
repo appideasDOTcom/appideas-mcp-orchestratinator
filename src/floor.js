@@ -6,6 +6,7 @@ import { CAST } from './db.js';
 import { SERVER_CHANNEL } from './auth.js';
 import { agentBoard, agentLoadIndex, channelCounts, mcpSessionCounts, ZERO_COUNTS } from './agent-state.js';
 import { PALETTE, DEFAULT_HAIR, DEFAULT_SKIN, shirtForSeat } from './palette.js';
+import { builtinTemplates, teamBriefs, teamPlan } from './team.js';
 
 /**
  * The floor: what each agent's own Claude Code session is doing — and, for
@@ -202,6 +203,10 @@ export function lostWorkWords(item) {
     // it may have left the page open with nobody listening for it.
     case 'signin':
       return 'the sign-in may not have finished: the host restarted while it was open. If the desk still says Claude Code is signed out, press Sign in again';
+    // A team's folders are made and its agents started one after another;
+    // a host stopped part-way has done some of them.
+    case 'team':
+      return 'the team may not be finished: the host restarted while it was making the folders and starting the agents. An agent that is not on the floor can be added with Take a desk';
     default:
       return `"${item?.kind}" may not have happened: the host restarted before it was done. Check the desk and do it again if it is needed`;
   }
@@ -4390,6 +4395,10 @@ export function meetingSummary(r, deskAt, key = deskKey) {
 
 export function buildFloor(store, live = null, sessions = null) {
   const buildingOf = store.floorBuildings?.() ?? new Map();
+  // A floor's display title (Team templates): what the person typed when
+  // the floor was made, shown where the page names the floor. Null on every
+  // floor from before, which shows its id.
+  const titleOf = store.floorTitles?.() ?? new Map();
   const nowMs = Date.now();
   const key = deskKey;
 
@@ -4848,6 +4857,7 @@ export function buildFloor(store, live = null, sessions = null) {
       // Which building the floor is in (src/db.js, `buildings`), so the page
       // can show one building's floors and the board's rows alike.
       building: buildingOf.get(channel) ?? null,
+      title: titleOf.get(channel) ?? null,
       desks,
       live: desks.filter((d) => d.live).length,
       awaiting: desks.filter((d) => d.live && (d.session?.awaiting_kind || d.permission?.startup)).length,
@@ -5098,6 +5108,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       { signins: req.body?.signin === true, signedOut: req.body?.signed_out === true });
     store.setHostOperator?.(hostId, hostGuest?.op ?? null, hostGuest?.name ?? null);
     store.setHostFiles?.(hostId, req.body?.files === true);
+    // `teams`: it takes `team` work (New team: make the folders, write each
+    // new one's CLAUDE.md, bind every agent). A host from before says
+    // nothing and is refused a team in words (POST /api/floor/team).
+    store.setHostTeams?.(hostId, req.body?.teams === true);
     // Its clock (0.17.7, QA's F1): how far ahead of the board's it runs, so a
     // desk's last work and an error read off its transcript, both on its
     // clock, are bounded by its own now (noteWorked). Read on arrival, a
@@ -5120,7 +5134,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // host that predates the dialog says nothing, and gets the page's list.
       // And whether it can release a folder from another instance (seatDesk).
       // Only `true`, for the same reason.
-      live.folders.set(hostId, { at: new Date().toISOString(), roots, folders: cleanFolders(req.body.folders, roots), dialog: req.body.dialog === true, release: req.body.release === true });
+      live.folders.set(hostId, { at: new Date().toISOString(), roots, folders: cleanFolders(req.body.folders, roots), dialog: req.body.dialog === true, release: req.body.release === true,
+        // Its home folder and path separator, for New team's Folders line
+        // (`~/Documents/orchestratinator/<team>/` on a Mac, the real path on Windows).
+        home: isAbsPath(str(req.body.home) ?? '') ? str(req.body.home) : null, sep: req.body.sep === '\\' ? '\\' : '/' });
     }
 
     const desks = Array.isArray(req.body?.desks) ? req.body.desks : [];
@@ -5739,6 +5756,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         // Whether it can put a second desk in a folder: Take a desk offers
         // "New desk here" only on a host that can.
         seats: !!h.seats,
+        // Whether it makes a team's folders and binds them (New team), and
+        // where its home is, for the Folders line.
+        teams: !!h.teams,
+        home: f?.home ?? null,
+        sep: f?.sep ?? '/',
       };
     });
     // The names somebody has saved, by agent id — for the dialog to show the
@@ -6808,6 +6830,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       persona = str(req.body.persona);
       if (persona.length > 40) return res.status(400).json({ error: 'persona must be 40 characters or fewer' });
     }
+    // The name as typed in the Agent field ("Human Resources" for
+    // human-resources), kept only for an id nobody has named yet: a saved
+    // name is the agent's on every floor, and a take never renames it
+    // (site-designer, 2026-12-07, the wizard's Name → Role rule). `persona`
+    // above is the older field, which does set the name: board.mobile
+    // promises that, so this is a field of its own beside it.
+    const personaNew = !persona && typeof req.body?.persona_new === 'string' ? (str(req.body.persona_new) ?? '').slice(0, 40) || null : null;
     const nowMs = Date.now();
     const hostRow = store.listHosts().find((h) => h.host_id === hostId);
     const offered = live.folders.get(hostId);
@@ -6835,7 +6864,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     }
     // `seat`: "New desk here" — a second desk for the folder's agent, on this
     // floor, with a session of its own; the folder's own desk is left as it is.
-    return seatDesk(res, { hostRow, folder, path, channel, agent, persona, nowMs, open: req.body?.open !== false, fromBoard: str(req.body?.from_board), seat: req.body?.seat === true });
+    return seatDesk(res, { hostRow, folder, path, channel, agent, persona, personaNew, nowMs, open: req.body?.open !== false, fromBoard: str(req.body?.from_board), seat: req.body?.seat === true });
   });
 
   /**
@@ -6852,6 +6881,104 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (!hostId || !channel || !agent) return res.status(400).json({ error: 'host_id, channel and agent are required' });
     return res.json({ take: live.takes.get(takeKey(hostId, channel, agent)) ?? null });
   });
+
+  /**
+   * New team's templates (Team templates, src/team.js): the built-in set as
+   * the design owner's file has it, each marked with where it came from.
+   * Saved and library templates join this list, beside these, when they are
+   * built; the page draws whatever is here.
+   */
+  router.get('/api/floor/team/templates', (req, res) => {
+    const t = builtinTemplates();
+    res.json({ format: t.format, revised: t.revised, templates: t.templates });
+  });
+
+  /**
+   * New team: a floor made on purpose, under the title the person typed,
+   * and its agents, each in a new folder the host makes (costmo,
+   * 2026-12-07; src/team.js has the rules). Empty team is this with no
+   * agents: the floor and nothing else, and no host is needed.
+   *
+   * With agents, the host is asked for `team` work, its own kind, never a
+   * flag on `bind` (an older host reads a kind it does not know as nothing,
+   * and a `bind` with an extra flag as a bind of a folder that is not
+   * there). The host makes `<base>/<agent>/` for each (base defaults to
+   * `<home>/Documents/orchestratinator/<team>`, -2 when that is there already; costmo, 2026-12-07),
+   * writes each new folder's CLAUDE.md, and binds and opens each agent on
+   * Take a desk's own path, one after another. Each agent is a take the
+   * board remembers (`live.takes`), so `GET /api/floor/take` says, agent by
+   * agent, seated or refused in the host's words, as it does for Take a
+   * desk.
+   *
+   * A guest makes no team: a floor is the board owner's to add, and a
+   * guest's card opens buildings, not the making of floors.
+   */
+  router.post('/api/floor/team', auth.adminGuard, (req, res) => {
+    if (guestOf(req)) return res.status(403).json({ error: 'A new team is made on its owner\'s board.', code: 'relay_guest_scope' });
+    const plan = teamPlan(req.body, { channels: store.listAllChannels() });
+    if (plan.error) return res.status(400).json(plan);
+    const nowMs = Date.now();
+    let hostRow = null;
+    let base = null;
+    if (plan.agents.length) {
+      const hostId = str(req.body?.host_id);
+      hostRow = hostId ? store.listHosts().find((h) => h.host_id === hostId && (h.operator ?? null) === requesterOp(req)) ?? null : null;
+      if (!hostRow || live.refused.has(hostRow.host_id) || secondsSince(iso(hostRow.last_seen), nowMs) >= HOST_STALE_SECONDS) {
+        return res.status(409).json({ error: noHostWords(hostRow?.name ?? hostId), code: 'no_host' });
+      }
+      if (!hostRow.teams) {
+        return res.status(409).json({ error: `${hostRow.name} runs a build from before a team could be made in one go. Update it, or add each agent with Take a desk.`, code: 'old_host' });
+      }
+      base = str(req.body?.base) ?? null;
+      // A full path on the host, or one under its home (`~/…`, which the
+      // host expands: the board does not know the host's home).
+      if (base && !isAbsPath(base) && !/^~([\\/]|$)/.test(base)) return res.status(400).json({ error: 'The team folder is a full path on the computer the team runs on.', code: 'bad_base' });
+    }
+    const building = str(req.body?.building);
+    store.makeFloor(plan.channel, { title: plan.title, building: building && store.listBuildings().some((b) => b.id === building) ? building : null });
+    store.wakeChannel?.(plan.channel, 'a team was made on it', 'operator');
+    if (!plan.agents.length) return res.json({ ok: true, channel: plan.channel, title: plan.title, agents: [] });
+    const profiles = store.listProfiles();
+    for (const a of plan.agents) {
+      store.ensurePersona(plan.channel, a.agent);
+      // A name is kept by agent id for the whole board, so it is set only
+      // for an id nobody has named yet: a team's "Priya" as `designer` must
+      // not rename every other `designer` on every other floor.
+      const had = profiles[a.agent] ?? {};
+      if (!had.persona) store.setProfile(plan.channel, a.agent, { persona: a.name.slice(0, 40) });
+      // And the face the wizard drew, on the same rule: only for an id with
+      // no look of its own yet.
+      if (a.look && !had.shirt && !had.hair && !had.skin) store.setProfile(plan.channel, a.agent, a.look);
+      noteTake(live, hostRow.host_id, { path: null, channel: plan.channel, agent: a.agent, mode: 'take' });
+    }
+    const briefs = new Map(teamBriefs(plan).map((b) => [b.agent, b.brief]));
+    store.logAdmin(plan.channel, 'team.make', { target: plan.channel, detail: `${plan.title}: ${plan.agents.map((a) => a.agent).join(', ')} on ${hostRow.name}${plan.template ? ` (from ${plan.template})` : ''}` });
+    store.enqueueHostWork(hostRow.host_id, plan.channel, plan.agents[0].agent, 'team', {
+      channel: plan.channel, title: plan.title, base,
+      agents: plan.agents.map((a) => ({ agent: a.agent, folder: a.agent, brief: briefs.get(a.agent) })),
+      open: true, queued_at: new Date(nowMs).toISOString(),
+    });
+    live.wake(hostRow.host_id);
+    return res.json({ ok: true, channel: plan.channel, title: plan.title, host: hostRow.name, host_id: hostRow.host_id, agents: plan.agents.map((a) => ({ agent: a.agent, name: a.name })) });
+  });
+
+  /**
+   * A team whose every agent was refused, taken back, so the wizard that
+   * stays open with the reason can start it again under the same name
+   * (0.17.11 walk, F4: a team folder the host could not make, as on a Mac
+   * whose person pressed Don't Allow for Documents, left an empty floor
+   * with no words). `store.unmakeFloor` takes back only a floor made on
+   * purpose with nothing on it yet; anything else answers `unmade: false`
+   * and is left as it is.
+   */
+  router.post('/api/floor/team/unmake', auth.adminGuard, (req, res) => {
+    if (guestOf(req)) return res.status(403).json({ error: 'A team is taken back on its owner\'s board.', code: 'relay_guest_scope' });
+    const channel = str(req.body?.channel);
+    if (!channel) return res.status(400).json({ error: 'channel is required' });
+    const counts = store.unmakeFloor(channel, 'operator');
+    return res.json({ ok: true, channel, unmade: !!counts });
+  });
+
 
 
   /**
@@ -6961,7 +7088,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * `desk.take` row, the archived-floor wake and the host's bind work are
    * all here, so the card cannot drift from Take a desk (#18 Decided 2).
    */
-  function seatDesk(res, { hostRow, folder, path, channel, agent, persona = null, nowMs, open = true, via = null, fromBoard = null, seat = false }) {
+  function seatDesk(res, { hostRow, folder, path, channel, agent, persona = null, personaNew = null, nowMs, open = true, via = null, fromBoard = null, seat = false }) {
     // A folder bound to another instance is released from it and seated
     // here, when the request says which instance it is leaving. It used to
     // be refused outright ("Change it there"); costmo reversed that
@@ -6990,11 +7117,25 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (folder.other_board && live.folders.get(hostRow.host_id)?.release !== true) {
       return res.status(409).json({ error: `${hostRow.name} runs a build from before a folder could be released from another instance, so it is not asked. It can once it is updated.`, code: 'old_host' });
     }
-    // A folder that names its agent names it: the person picks the floor,
-    // never a new name for an agent that already has one. The dialog locks
-    // the field; this is the same rule for anything else that posts here.
-    if (folder.bound && folder.bound.agent !== agent) {
-      return res.status(400).json({ error: `This folder already names its agent — ${folder.bound.agent}. Only the floor can change.`, code: 'agent_fixed' });
+    // A folder this instance has bound, taken under another agent, becomes
+    // that agent (costmo, 2026-12-07, by dialog: "Becomes new agent"): a
+    // move, below, from the desk it was, on the same floor or another. Its
+    // messages and tasks stay with the old name, and the old desk is
+    // retired as any move retires the desk it leaves. It used to be refused
+    // here as `agent_fixed` ("Only the floor can change").
+    //
+    // Two takes still keep the folder's agent. A release: the host refuses
+    // a release under another name (bind() in host/index.js), and the names
+    // a folder carries on another instance are not a desk here to move
+    // from. And New desk here, which is a second session of the folder's
+    // own agent, never another agent.
+    if (folder.bound && folder.bound.agent !== agent && (folder.other_board || seat)) {
+      return res.status(400).json({
+        error: folder.other_board
+          ? `This folder names its agent on ${folder.other_board} — ${folder.bound.agent}. A release keeps that name; only the floor can change.`
+          : `New desk here seats the folder's own agent, ${folder.bound.agent}. To make it another agent, take it under that name.`,
+        code: 'agent_fixed',
+      });
     }
     // "New desk here" (costmo, 2026-11-16): the folder's agent gets a desk
     // on this floor as well, with a session of its own, and the desk it has
@@ -7033,11 +7174,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // desk on THIS instance for the `bound` handler to unseat and retire,
     // and the names a folder carries on another instance are either nobody
     // here or, after a restore, a real row that is not going anywhere.
-    const mode = folder.other_board ? 'release' : !folder.bound ? 'take' : folder.bound.channel === channel ? 'import' : 'move';
+    const mode = folder.other_board ? 'release' : !folder.bound ? 'take'
+      : folder.bound.channel === channel && folder.bound.agent === agent ? 'import' : 'move';
     let from = null;
     if (mode === 'move') {
       // The old desk's window is closed by the host and a new conversation
-      // opened on the new floor (#24 Decided 2), so the same rule as leaving
+      // opened on the new floor, or under the new name (#24 Decided 2), so
+      // the same rule as leaving
       // applies: not mid-turn, and an editor's chat is fine — it follows the
       // rebind on its own. A binding no host has registered yet has nothing
       // to close.
@@ -7073,6 +7216,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // while the host works, and the name it was given is on it when it comes.
     store.ensurePersona(channel, agent);
     if (persona) store.setProfile(channel, agent, { persona });
+    else if (personaNew && !store.listProfiles()[agent]?.persona) store.setProfile(channel, agent, { persona: personaNew });
     store.logAdmin(channel, 'desk.take', { target: agent, detail: `${mode} ${path}${mode === 'release' ? ` from ${folder.other_board}` : ''}${via ? ` — ${via}` : ''}` });
     // Naming an archived floor in Take a desk brings it back (Decided 6): the
     // operator typed its name, which is the plainest "I want this floor" there is.
