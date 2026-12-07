@@ -6771,6 +6771,11 @@ try {
       work.run('moved-eve', JSON.stringify({ path: '/repo/eve', channel: 'ghost-ch', agent: 'moved-eve', import: false, from: { channel: 'main', agent: 'eve' }, release: null, open: true }));
       seat.run('released', 6); ev.run('desk.take', 'released');
       work.run('released', JSON.stringify({ path: '/repo/rel', channel: 'ghost-ch', agent: 'released', import: false, from: null, release: { board: 'http://elsewhere:8787' }, open: true }));
+      // A refused take of a folder another desk was seated on later, on the
+      // same host (QA's #82 re-measure): re-sent, it would rebind fay's folder.
+      seat.run('took-fay', 7); ev.run('desk.take', 'took-fay');
+      work.run('took-fay', JSON.stringify({ path: '/repo/fay', channel: 'ghost-ch', agent: 'took-fay', import: false, from: null, release: null, open: true }));
+      db.prepare(`INSERT INTO hosted_desks (channel, agent, host_id, cwd) VALUES ('fay-ch', 'fay', 'h-ask', '/repo/fay')`).run();
       db.close();
     }
 
@@ -6786,10 +6791,11 @@ try {
         'a restarted board clears a desk left by a take that never seated and has nothing to ask again from, and keeps one that was bound once, one nobody took, and one it can take again');
       eq(db.prepare(`SELECT target, actor, detail FROM admin_events WHERE channel = 'ghost-ch' AND action = 'desk.take.refused' ORDER BY target`).all().map((r) => [r.target, r.actor, r.detail.replace(/^.*never seated, /, '')]),
         [['ghost', 'the board', 'with nothing left to ask again from'], ['moved-eve', 'the board', 'a move from main the host refused, which is not asked again'],
-          ['released', 'the board', 'a release from another instance the host refused, which is not asked again'], ['retake-old', 'the board', 'taken again later as retake on ghost-ch']],
+          ['released', 'the board', 'a release from another instance the host refused, which is not asked again'], ['retake-old', 'the board', 'taken again later as retake on ghost-ch'],
+          ['took-fay', 'the board', "its folder is fay-ch/fay's now"]],
         'each cleared one is said once in the activity feed, by the board, with why: an earlier try of a folder tried again later is the later one\'s, so one folder never comes up as several agents');
       eq(db.prepare(`SELECT agent FROM host_outbox WHERE channel = 'ghost-ch' AND taken_at IS NULL ORDER BY agent`).all().map((w) => w.agent), ['retake'],
-        'a refused move or release is never sent again: only the plain take is (QA\'s #82 review)');
+        'a refused move or release, or a take of a folder another desk sits on now, is never sent again: only the plain take is (QA\'s #82 review)');
       const again = db.prepare(`SELECT host_id, payload FROM host_outbox WHERE channel = 'ghost-ch' AND agent = 'retake' AND taken_at IS NULL`).all();
       eq(again.map((w) => [w.host_id, JSON.parse(w.payload).path, JSON.parse(w.payload).agent, JSON.parse(w.payload).open]), [['h-ask', '/repo/models/SD card - 1', 'retake', false]],
         'the one it can is asked for again from its host: the same folder, floor and name, opening nothing (costmo\'s sd-card-modeler comes up by itself after the upgrade)');
@@ -7272,6 +7278,22 @@ try {
       'agents need a computer that is here, and a refused team leaves no floor behind');
     const dup = await fpost('team', { title: 'Twice', agents: [{ name: 'Dev' }, { name: 'dev' }] });
     eq([dup.status, (await dup.json()).code], [400, 'duplicate_role'], 'one role twice is refused before anything is made');
+    // Two teams in another script, one after the other (QA's #82
+    // re-measure): a name and a face are kept by agent id for the whole
+    // board, so the second team's fallback ids must not be the first's, or
+    // its agents wear the first team's names.
+    await fetch(`${HOST}/api/host/register`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-team', name: 'teambox', protocol: PROTOCOL, desks: [], teams: true }) });
+    const cj1 = await (await fpost('team', { title: '日本語', host_id: 'h-team', agents: [{ name: '设计师' }, { name: 'Δέλτα' }] })).json();
+    const cj2 = await (await fpost('team', { title: '日本語', host_id: 'h-team', agents: [{ name: '作家' }, { name: 'Ωμέγα' }] })).json();
+    const ids1 = (cj1.agents ?? []).map((a) => a.agent);
+    const ids2 = (cj2.agents ?? []).map((a) => a.agent);
+    eq([cj1.ok, cj2.ok, ids1.length, ids2.length, ids2.some((x) => ids1.includes(x))], [true, true, 2, 2, false],
+      'a second team in another script takes fallback ids the first team\'s agents do not have');
+    const cf = await floor();
+    eq([...ids1.map((a) => deskOf(cf, a, cj1.channel)?.persona ?? null), ...ids2.map((a) => deskOf(cf, a, cj2.channel)?.persona ?? null)], ['设计师', 'Δέλτα', '作家', 'Ωμέγα'],
+      'and each team\'s agents wear the names typed for that team');
+    const tk = T.teamPlan({ title: 'x', agents: [{ name: '作家' }, { name: 'Ωμέγα' }] }, { taken: ['agent', 'agent-2'] });
+    eq(tk.agents.map((a) => a.agent), ['agent-3', 'agent-4'], 'a fallback id never takes one the board keeps a name or a face for');
 
     // A team that did not start is taken back, so Start again makes it under
     // the same name; anything that has happened on a floor keeps it.

@@ -512,6 +512,11 @@ export function openDb(path) {
     const lastBind = db.prepare(`SELECT o.id, o.host_id, o.payload, o.taken_at FROM host_outbox o
       WHERE o.channel = ? AND o.agent = ? AND o.kind = 'bind' AND EXISTS (SELECT 1 FROM hosts h WHERE h.host_id = o.host_id)
       ORDER BY o.id DESC LIMIT 1`);
+    // A folder some desk is seated on now, on the same host (QA's #82
+    // re-measure): a refused take of /p/f, then main/fay seated on /p/f, and
+    // the old take re-sent would rebind main/fay's folder to the old name.
+    const seatedAt = db.prepare(`SELECT channel, agent FROM hosted_desks
+      WHERE host_id = ? AND (cwd = ? OR rtrim(cwd, '/\\') = rtrim(?, '/\\')) LIMIT 1`);
     const clear = (channel, agent, why) => {
       for (const t of ['personas', 'desk_flags', 'desk_autopilot']) db.prepare(`DELETE FROM ${t} WHERE channel = ? AND agent = ?`).run(channel, agent);
       db.prepare(`INSERT INTO admin_events (channel, action, actor, target, detail) VALUES (?, 'desk.take.refused', 'the board', ?, ?)`)
@@ -534,6 +539,8 @@ export function openDb(path) {
       // working desk's Claude Code, or release a folder, with nobody asking.
       // The agent is still where it was; only the seat made for the move goes.
       if (payload.from || payload.release) { clear(channel, agent, payload.from ? `a move from ${payload.from.channel ?? 'another floor'} the host refused, which is not asked again` : 'a release from another instance the host refused, which is not asked again'); continue; }
+      const owner = seatedAt.get(w.host_id, payload.path, payload.path);
+      if (owner) { clear(channel, agent, `its folder is ${owner.channel}/${owner.agent}'s now`); continue; }
       const t = { id: w.id, channel, agent, host_id: w.host_id, payload, pending: !w.taken_at };
       const key = `${w.host_id}\n${payload.path}`;
       const had = newest.get(key);

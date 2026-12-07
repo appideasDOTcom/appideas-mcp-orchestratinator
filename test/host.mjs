@@ -318,7 +318,10 @@ if (argv[0] === 'mcp') {
   // real CLI does (measured on 2.1.337, costmo's sd-card-modeler take): a
   // walk up for .git, stopping at the fixture (which itself sits inside
   // this repo's own checkout).
-  const scopeKey = (start) => { for (let at = start; at.startsWith(FIX) && at !== FIX; at = path.dirname(at)) if (fs.existsSync(path.join(at, '.git'))) return at; return start; };
+  // Both spellings of the fixture: a copy of this repo under $TMPDIR is
+  // reached through /var, a link to /private/var, and a cwd is the resolved one.
+  const FIXR = (() => { try { return fs.realpathSync(FIX); } catch { return FIX; } })();
+  const scopeKey = (start) => { for (let at = start; (at.startsWith(FIX) || at.startsWith(FIXR)) && at !== FIX && at !== FIXR; at = path.dirname(at)) if (fs.existsSync(path.join(at, '.git'))) return at; return start; };
   j.projects = j.projects || {}; const dir = scopeKey(process.cwd()); j.projects[dir] = j.projects[dir] || {}; const p = j.projects[dir]; p.mcpServers = p.mcpServers || {};
   const done = () => { fs.writeFileSync(CFG, JSON.stringify(j, null, 2)); process.stdout.write('File modified: ' + CFG + ' [project: ' + dir + ']\n'); process.exit(0); };
   if (sub === 'add') {
@@ -2272,6 +2275,10 @@ try {
     eq([imp.status, (await imp.json()).mode], [200, 'import'], 'the fixture: a folder inside another agent\'s repository, bound in its .mcp.json, is imported');
     assert(await until(async () => (deskOf(await floor(), 'imp-part')?.hosted?.live === true ? true : null), 20000),
       `it comes up as a desk of its own — ${host.log.split('\n').filter((l) => /imp-part/.test(l)).slice(-3).join(' | ')}`);
+    // Its .mcp.json makes it a live desk before the bind has run, and the
+    // bind is where a remove would take the root's entry: read after it.
+    assert(await until(() => (/imp-part: (bound |not |could not)/.test(host.log) ? true : null), 20000),
+      `the fixture: the bind has finished — ${host.log.split('\n').filter((l) => /imp-part/.test(l)).slice(-3).join(' | ')}`);
     eq(localCfg().projects?.[MONO]?.mcpServers?.orchestratinator, rootEntry, 'the import leaves the repository\'s own agent\'s binding exactly as it was');
     eq((await json('/api/floor/desk/leave', { channel: CH, agent: 'imp-part' })).status, 200, 'the fixture: left');
     { const c = localCfg(); delete c.projects[MONO]; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(c, null, 2)); }

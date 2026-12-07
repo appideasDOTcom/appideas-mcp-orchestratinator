@@ -130,8 +130,8 @@ const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 /**
  * What POST /api/floor/team asks for, read and checked: the floor's id and
  * title, and each agent's id, name and description. Pure: `channels` is the
- * floors the board has (for -2 on a clash), `profiles` the saved names by
- * agent id. Returns `{ error, code, … }` for anything a person could have
+ * floors the board has (for -2 on a clash), `taken` the agent ids the board
+ * keeps a name or a face for (a fallback id never takes one). Returns `{ error, code, … }` for anything a person could have
  * typed wrong, in words.
  *
  * A clash with a floor that is already here takes `-2` (the design owner's
@@ -140,7 +140,7 @@ const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
  * thing refused, naming the id, which is what the wizard's "Already on this
  * team" stops before it is sent.
  */
-export function teamPlan(body, { channels = [] } = {}) {
+export function teamPlan(body, { channels = [], taken = [] } = {}) {
   const title = typeof body?.title === 'string' ? body.title.trim().replace(/\s+/g, ' ') : '';
   if (!title) return { error: 'Give the team a name.', code: 'no_title' };
   if (title.length > 64) return { error: 'A team name is 64 characters or fewer.', code: 'bad_title' };
@@ -179,7 +179,12 @@ export function teamPlan(body, { channels = [] } = {}) {
     if (agent === null) fallback.push(row);
     agents.push(row);
   }
-  for (const row of fallback) { row.agent = uniqueId('agent', seen); seen.add(row.agent); }
+  // A fallback id is also kept clear of every id the board already keeps a
+  // name or a face for (`taken`): a name and a look are kept by agent id for
+  // the whole board, so a second team's "agent" would wear the first team's
+  // (QA's #82 re-measure). A typed id is the person's choice and is not moved.
+  const clear = new Set([...seen, ...taken]);
+  for (const row of fallback) { row.agent = uniqueId('agent', clear); clear.add(row.agent); seen.add(row.agent); }
   const template = typeof body?.template === 'string' && body.template.trim() ? body.template.trim().slice(0, 64) : null;
   return { channel, title: shownTitle, agents, template };
 }

@@ -54,5 +54,19 @@
   "src/floor.js",
   "    if (guestOf(req)) return res.status(403).json({ error: 'A new team is made on its owner\\'s board.', code: 'relay_guest_scope' });\n    const plan = teamPlan(",
   "    const plan = teamPlan("
+ ],
+ [
+  "heal: a take of a folder another desk sits on now is sent again",
+  "floor",
+  "src/db.js",
+  "      if (owner) { clear(",
+  "      if (false) { clear("
+ ],
+ [
+  "teamPlan: a fallback id may take one the board keeps a name for",
+  "floor",
+  "src/team.js",
+  "  const clear = new Set([...seen, ...taken]);",
+  "  const clear = new Set([...seen]);"
  ]
 ]

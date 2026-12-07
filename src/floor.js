@@ -6950,7 +6950,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    */
   router.post('/api/floor/team', auth.adminGuard, (req, res) => {
     if (guestOf(req)) return res.status(403).json({ error: 'A new team is made on its owner\'s board.', code: 'relay_guest_scope' });
-    const plan = teamPlan(req.body, { channels: store.listAllChannels() });
+    const profiles = store.listProfiles();
+    const taken = Object.entries(profiles).filter(([, x]) => x?.persona || x?.shirt || x?.hair || x?.skin).map(([id]) => id);
+    const plan = teamPlan(req.body, { channels: store.listAllChannels(), taken });
     if (plan.error) return res.status(400).json(plan);
     const nowMs = Date.now();
     let hostRow = null;
@@ -6973,7 +6975,6 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     store.makeFloor(plan.channel, { title: plan.title, building: building && store.listBuildings().some((b) => b.id === building) ? building : null });
     store.wakeChannel?.(plan.channel, 'a team was made on it', 'operator');
     if (!plan.agents.length) return res.json({ ok: true, channel: plan.channel, title: plan.title, agents: [] });
-    const profiles = store.listProfiles();
     for (const a of plan.agents) {
       const made = !store.hasSeat(plan.channel, a.agent);
       store.ensurePersona(plan.channel, a.agent);
