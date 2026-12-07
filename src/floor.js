@@ -378,11 +378,11 @@ const takeKey = (hostId, channel, agent) => `${hostId}|${deskKey(channel, agent)
 
 /** A take the board has just handed to a host. Replaces what is known about
  *  an earlier take of the same names on that host: this is the one in flight. */
-function noteTake(live, hostId, { path, channel, agent, mode, from_board = null }) {
+function noteTake(live, hostId, { path, channel, agent, mode, from_board = null, made = false }) {
   const key = takeKey(hostId, channel, agent);
   live.takes.delete(key);
   const at = new Date().toISOString();
-  live.takes.set(key, { host_id: hostId, path, channel, agent, mode, from_board, asked_at: at, state: 'asked', at, error: null, code: null });
+  live.takes.set(key, { host_id: hostId, path, channel, agent, mode, from_board, made, asked_at: at, state: 'asked', at, error: null, code: null });
   while (live.takes.size > TAKES_MAX) live.takes.delete(live.takes.keys().next().value);
 }
 
@@ -3410,6 +3410,19 @@ function applyHostEvent(store, live, hostId, ev) {
       tookWord = settleTake(live, hostId, t.channel, t.agent, {
         state: 'refused', error: str(ev.message) ?? 'the host refused and did not say why', code: str(ev.code),
       });
+      // A take draws its desk the moment it is asked for (seatDesk), so one
+      // the host then refuses left a desk on the floor that counted in
+      // "x/y here" and that no host would ever run: costmo opened it and
+      // read "No host on this board is running that repo yet" (2026-12-07,
+      // sd-card-modeler, a folder inside another agent's repository). A
+      // seat this take made, for a desk no host has bound, goes with the
+      // refusal, which the dialog says instead. A desk that was there
+      // before the take is left as it was.
+      const took = tookWord ? live.takes.get(takeKey(hostId, t.channel, t.agent)) : null;
+      if (took?.made && !store.hostedDesk(t.channel, t.agent)) {
+        store.unseat(t.channel, t.agent);
+        store.logAdmin(t.channel, 'desk.take.refused', { actor: 'the board', target: t.agent, detail: `its desk was taken off the floor: ${took.error}` });
+      }
     }
   }
   const desk = store.hostedDesk(channel, agent);
@@ -6940,6 +6953,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (!plan.agents.length) return res.json({ ok: true, channel: plan.channel, title: plan.title, agents: [] });
     const profiles = store.listProfiles();
     for (const a of plan.agents) {
+      const made = !store.hasSeat(plan.channel, a.agent);
       store.ensurePersona(plan.channel, a.agent);
       // A name is kept by agent id for the whole board, so it is set only
       // for an id nobody has named yet: a team's "Priya" as `designer` must
@@ -6949,7 +6963,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // And the face the wizard drew, on the same rule: only for an id with
       // no look of its own yet.
       if (a.look && !had.shirt && !had.hair && !had.skin) store.setProfile(plan.channel, a.agent, a.look);
-      noteTake(live, hostRow.host_id, { path: null, channel: plan.channel, agent: a.agent, mode: 'take' });
+      noteTake(live, hostRow.host_id, { path: null, channel: plan.channel, agent: a.agent, mode: 'take', made });
     }
     const briefs = new Map(teamBriefs(plan).map((b) => [b.agent, b.brief]));
     store.logAdmin(plan.channel, 'team.make', { target: plan.channel, detail: `${plan.title}: ${plan.agents.map((a) => a.agent).join(', ')} on ${hostRow.name}${plan.template ? ` (from ${plan.template})` : ''}` });
@@ -7214,6 +7228,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     }
     // The seat exists from this moment, so the desk is drawn — as not hosted —
     // while the host works, and the name it was given is on it when it comes.
+    // One this take makes is taken away again if the host refuses it
+    // (`made`, applyHostEvent's refusal).
+    const made = !store.hasSeat(channel, agent);
     store.ensurePersona(channel, agent);
     if (persona) store.setProfile(channel, agent, { persona });
     else if (personaNew && !store.listProfiles()[agent]?.persona) store.setProfile(channel, agent, { persona: personaNew });
@@ -7230,7 +7247,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       path, channel, agent, import: mode === 'import' || mode === 'move', from, release,
       open, queued_at: new Date(nowMs).toISOString(),
     });
-    noteTake(live, hostRow.host_id, { path, channel, agent, mode, from_board: release?.board ?? null });
+    noteTake(live, hostRow.host_id, { path, channel, agent, mode, from_board: release?.board ?? null, made });
     live.wake(hostRow.host_id);
     return res.json({ ok: true, mode, host: hostRow.name, host_id: hostRow.host_id, channel, agent, ...(release ? { from_board: release.board } : {}) });
   }

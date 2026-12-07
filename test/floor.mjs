@@ -1111,6 +1111,30 @@ try {
     await takeWork();
     await hostEvents([{ type: 'error', channel: 'landing', agent: 'zed', code: 'no_key', message: 'this host has no shared secret to bind with', taking: { channel: 'landing', agent: 'zed' } }]);
     eq([(await takeOf('landing', 'zed'))?.state, (await takeOf('landing', 'zed'))?.code], ['refused', 'no_key'], 'a plain take the host refuses is on record too');
+    // costmo, 2026-12-07 (sd-card-modeler): a refused take left its desk
+    // counted on the floor, undrawn, its chat saying no host runs the repo.
+    {
+      const f = await fetch(`${HOST}/api/floor`).then((x) => x.json());
+      eq(deskOf(f, 'zed', 'landing'), undefined, 'and the desk the take drew is gone with the refusal: nothing counted, nothing to open');
+      eq(deskOf(f, 'y', 'landing')?.agent, 'y', 'while a desk that came up is where it was');
+      const gone = (await fetch(`${HOST}/api/activity?limit=50&channel=landing`).then((r) => r.json())).rows.filter((r) => r.kind === 'admin.desk.take.refused');
+      eq(gone.map((r) => [r.target, r.detail]), [
+        ['zed', 'its desk was taken off the floor: this host has no shared secret to bind with'],
+        ['y', 'its desk was taken off the floor: not released from http://10.0.0.9:8787 — the window is still working: esc to interrupt'],
+      ], 'said in the activity feed, in the host\'s words, a refused release\'s desk included');
+    }
+    // A desk that was on the floor before the take is not the take's to remove.
+    {
+      const { default: Database } = await import('better-sqlite3');
+      const db = new Database(DB_PATH);
+      db.prepare(`INSERT INTO personas (channel, agent, seat) VALUES ('landing', 'kept', 90)`).run();
+      db.close();
+    }
+    rr = await take({ host_id: 'h-open', path: '/repo/zeta-newest', channel: 'landing', agent: 'kept' });
+    eq((await rr.json()).mode, 'take', 'a take of a name already seated on the floor');
+    await takeWork();
+    await hostEvents([{ type: 'error', channel: 'landing', agent: 'kept', code: 'bind_refused', message: 'refused for the row', taking: { channel: 'landing', agent: 'kept' } }]);
+    eq(deskOf(await fetch(`${HOST}/api/floor`).then((x) => x.json()), 'kept', 'landing')?.agent, 'kept', 'refused, it keeps the desk it had before');
     await registerWith({ roots: ['/repo'], folders: offered });
   }
 

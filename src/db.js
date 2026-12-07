@@ -3142,6 +3142,8 @@ export function makeStore(db) {
     setProfile: (_channel, agent, { persona = null, gender = null, shirt = null, hair = null, skin = null } = {}) =>
       familyOf(agent).reduce((n, a) => n + q.upsertProfile.run({ agent: a, persona, gender, shirt, hair, skin }).changes, 0),
     ensurePersona,
+    /** Whether this floor has a seat for the agent: a desk the board draws. */
+    hasSeat: (channel, agent) => !!q.getPersona.get(channel, agent),
     pruneTurns: (keep = TURN_RETENTION) => q.pruneTurns.run({ keep }).changes,
 
     // ─── Hosting ────────────────────────────────────────────────────────────

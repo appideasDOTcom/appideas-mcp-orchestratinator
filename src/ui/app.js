@@ -3373,7 +3373,12 @@ el.dlgBody.addEventListener('click', (e) => {
       act(async () => {
         const before = moving && !body.from_board ? await lastTurnIdOf(moving.channel, moving.fromAgent) : null;
         const r = await floorPost('desk', body);
-        if (r.mode === 'release') await waitForTake(body, hostName);
+        // A plain take waits for the host's word too (costmo, 2026-12-07:
+        // sd-card-modeler was counted on the floor, never drawn, and its
+        // chat said "No host … is running that repo" after the host had
+        // refused it). Refused, the dialog says why and the board takes the
+        // desk it drew away; seated, the desk is opened as before.
+        if (r.mode === 'release' || r.mode === 'take') await waitForTake(body, hostName, r.mode);
         else if (moving && r.mode === 'move') await waitForMove(moving, before, hostName);
         window.floorOpenDesk?.(body.channel, body.agent);
       });
@@ -4550,10 +4555,14 @@ async function waitForSeat(seat, beforeId, host) {
  * host's words, and the dialog stays for the operator to look at the folder
  * again: a release that stopped partway says which part took.
  */
-async function waitForTake(body, host) {
+async function waitForTake(body, host, mode = 'release') {
   const note = el.dlgBody.querySelector('.dlg-note');
   const said = note?.textContent ?? null;
-  if (note) note.textContent = `Asked ${host ?? 'the host'} to release ${body.agent} from ${body.from_board} — waiting for it to sit down on ${body.channel}…`;
+  if (note) {
+    note.textContent = mode === 'release'
+      ? `Asked ${host ?? 'the host'} to release ${body.agent} from ${body.from_board} — waiting for it to sit down on ${body.channel}…`
+      : `Asked ${host ?? 'the host'} to seat ${body.agent} on ${body.channel}…`;
+  }
   const until = Date.now() + MOVE_WAIT_MS;
   const q = `host_id=${encodeURIComponent(body.host_id)}&channel=${encodeURIComponent(body.channel)}&agent=${encodeURIComponent(body.agent)}`;
   try {
@@ -4563,7 +4572,9 @@ async function waitForTake(body, host) {
       if (out === 'seated') return;
       if (out?.refused) throw new Error(out.refused);
       if (Date.now() > until) {
-        throw new Error(`No seat on ${body.channel} and no refusal from ${host ?? 'the host'} after ${MOVE_WAIT_MS / 1000}s. The release may yet arrive; look at the folder again to see where it is bound.`);
+        throw new Error(mode === 'release'
+          ? `No seat on ${body.channel} and no refusal from ${host ?? 'the host'} after ${MOVE_WAIT_MS / 1000}s. The release may yet arrive; look at the folder again to see where it is bound.`
+          : `${host ?? 'The host'} has not seated ${body.agent} after ${MOVE_WAIT_MS / 1000}s. It may yet arrive on ${body.channel}; if it does not, take the folder again.`);
       }
       await new Promise((r) => setTimeout(r, 500));
     }
