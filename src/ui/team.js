@@ -94,6 +94,27 @@ function teamCheck(tw) {
   return { rows, n, dupes, empty, titleOk, ok: titleOk && n > 0 && n <= TEAM_MAX && !dupes.size && !empty.size };
 }
 
+/**
+ * Why Start (or Create team) is off when the person can fix it, said where
+ * the fix is (site-designer's audit, 2026-12-07: "each one must either heal
+ * by itself or name the one action that fixes it"). A title is judged only
+ * once typed, so a fresh Build your own does not open on a caution.
+ */
+function titleWhy(tw) {
+  const t = String(tw.title ?? '').trim();
+  return tw.titleTyped && !(t && twId(t)) ? 'Use at least one letter or digit.' : '';
+}
+function rowsWhy(chk) {
+  return chk.n === 0 ? 'Add at least one agent.' : '';
+}
+/** A start that failed on the way (the board's 500, a dropped connection):
+ *  plain words, and the raw text to the console. A board's own refusal is
+ *  already a sentence for a person, and is said as it is. */
+function startFailWords(message) {
+  const m = String(message ?? '');
+  return !m || /^HTTP \d+$|fetch|network|load failed|abort/i.test(m) ? "Your team couldn't start. Try Start again." : m;
+}
+
 /** "Start 4 agents", "Start 1 agent". */
 const startWords = (n) => `Start ${n} agent${n === 1 ? '' : 's'}`;
 
@@ -188,6 +209,36 @@ function teamFailWords(out, { mac = false } = {}) {
   return `${out.seated.length} of ${n} agents started. ${out.refused.map((r) => `${r.name || r.agent} didn't start: ${reason(r)}.`).join(' ')}`;
 }
 
+/**
+ * Whether Step 2 can start, while the computers are read again (costmo,
+ * 2026-12-07: stuck at Step 2 on a first run, because the wizard opened
+ * before the app's own host had connected). Not an error while it may fix
+ * itself (site-designer): 'waiting' for TEAM_HOST_GRACE_MS from when no
+ * host that can make a team was first seen, then 'none'. A host that drops
+ * away mid-wizard waits the same, from when it went.
+ */
+const TEAM_HOST_GRACE_MS = 30_000;
+// In the desktop app the host is the app's own, and the app starts it again
+// when it has not registered (desktop-dev's lane), so the page waits longer
+// before its last-resort line: the app heals it first.
+const TEAM_HOST_GRACE_APP_MS = 120_000;
+function hostWait(host, missingSince, now, { inApp = false } = {}) {
+  if (host?.teams) return 'ready';
+  if (host) return 'old';
+  return missingSince != null && now - missingSince >= (inApp ? TEAM_HOST_GRACE_APP_MS : TEAM_HOST_GRACE_MS) ? 'none' : 'waiting';
+}
+/** The one amber line when no computer came. On a board with no host it
+ *  says how to install one, and the wizard carries on by itself when it
+ *  registers (watchHosts reads on after the grace); site-designer's words.
+ *  Inside the desktop app the host is the app's own: those words wait on
+ *  what the app knows (desktop-dev). */
+const HOST_INSTALL_URL = 'https://github.com/appideasDOTcom/appideas-mcp-orchestratinator/blob/main/docs/run-from-source.md#install';
+function noHostLine({ inApp = false } = {}) {
+  return inApp
+    ? { text: "This computer's Orchestratinator isn't running agents. Quit and reopen the app.", link: null }
+    : { text: 'No computer is running agents for this board yet. Install the host on the computer that has your projects, and this carries on by itself.', link: { href: HOST_INSTALL_URL, text: 'How to install the host →' } };
+}
+
 /** The host a team runs on: the one chosen, else the first live one that
  *  can make teams, else the first live one (said refused on Start). */
 function teamHost(hosts, chosen) {
@@ -198,6 +249,7 @@ function teamHost(hosts, chosen) {
 /* ---------- new team: the wizard ---------- */
 
 (() => {
+  const IN_APP_TEAM = /\bOrchestratinatorDesktop\//.test(navigator.userAgent);
   /** mock.py's face(i): the floor's person, head and shoulders. */
   const HAIRP = {
     m: [null, 'M -11.8 6 A 12 12 0 0 1 11.3 0 C 4 4 -3 2 -11.8 6 Z'],
@@ -236,7 +288,7 @@ function teamHost(hosts, chosen) {
       off += n;
       return `<button type="button" class="tw-card" data-tw="tpl" data-id="${esc(t.id)}"><span class="tw-fs">${fs}</span><span class="tw-t">${esc(t.name)}</span><span class="tw-d">${esc(t.summary ?? '')}</span></button>`;
     }).join('');
-    const head = tw.first ? 'Who do you want to work with?' : 'New team';
+    const head = tw.first ? 'Build your team' : 'New team';
     return `${steps(1, ['Start', 'Team'])}<div class="dlg-head"><h3>${head}</h3></div>`
       + '<p class="tw-lead">Pick a starting point. You can change anyone on the next step, and later.</p>'
       + `<div class="tw-cards">${tw.templates === null ? '<p class="tw-lead">Reading the templates…</p>' : cards}`
@@ -269,19 +321,23 @@ function teamHost(hosts, chosen) {
         + `<button type="button" class="tw-x" data-tw="remove" data-uid="${r.uid}" title="Remove" aria-label="Remove ${esc(r.name || 'this agent')}">×</button></div>`;
     }).join('');
     const chips = (tw.suggested ?? []).map((s, i) => `<button type="button" class="tw-chip" data-tw="suggest" data-i="${i}">+ ${esc(s.name)}</button>`).join('');
-    const why = !host ? 'No computer is connected to run agents right now.'
-      : !host.teams ? `${host.name} runs a build from before a team could be made in one go. Update it, or add agents with Take a desk.`
+    const wait = hostWait(host, tw.missingSince ?? null, Date.now(), { inApp: IN_APP_TEAM });
+    const none = wait === 'none' ? noHostLine({ inApp: IN_APP_TEAM }) : null;
+    const why = wait === 'waiting' ? null
+      : none ? none.text
+      : wait === 'old' ? `${host.name} runs a build from before a team could be made in one go. Update it, or add agents with Take a desk.`
         : tw.error ?? '';
     const lead = own ? '' : `<p class="tw-lead tw-lead-tight">Started from ${esc(tw.template.name)}. Rename anyone, remove anyone, or add more.</p>`;
     return `${steps(2, ['Start', 'Team'])}<div class="dlg-head"><h3>${own ? 'Build your own' : 'Your team'}</h3></div>${lead}`
       + `<label class="field"><span>Team name</span><input id="tw-title" class="input" type="text" maxlength="64" value="${esc(tw.title)}" placeholder="My team" autocomplete="off"></label>`
+      + `<p class="tw-why-line" data-why="title">${esc(titleWhy(tw))}</p>`
       + `<div class="tw-rows"><div class="tw-hdr"><span></span><span>Name</span><span>Role</span><span></span></div>${rows}</div>`
-      + `<div class="tw-more"><button type="button" class="tw-add" data-tw="add"${tw.rows.length >= TEAM_MAX ? ' disabled' : ''}>+ Add an agent</button>${chips ? `<span class="tw-lab">Suggested</span>${chips}` : ''}</div>`
+      + `<div class="tw-more"><button type="button" class="tw-add" data-tw="add"${tw.rows.length >= TEAM_MAX ? ' disabled' : ''}>+ Add an agent</button><span class="tw-why-line" data-why="rows">${esc(rowsWhy(chk))}</span>${chips ? `<span class="tw-lab">Suggested</span>${chips}` : ''}</div>`
       + `<div class="tw-fline"><span class="tw-fl">Folders</span><span class="tw-fp">${esc(teamFolder(host, tw.title, tw.base))}</span><span class="tw-fd">a new folder for each agent</span><span class="tw-sp"></span><button type="button" class="tw-chg" data-tw="folders">Change</button></div>`
-      + `${why ? `<p class="tw-note">${esc(why)}</p>` : ''}`
+      + `${why ? `<p class="tw-note">${esc(why)}${none?.link ? ` <a class="tw-link" href="${esc(none.link.href)}" target="_blank" rel="noopener">${esc(none.link.text)}</a>` : ''}</p>` : ''}`
       + `<div class="tw-foot"><button type="button" class="btn" data-tw="back">Back</button><span class="tw-sp"></span>${tw.made
         ? `<button type="button" class="btn tw-go" data-tw="goto">Go to ${esc(tw.made.title)}</button>`
-        : `<button type="button" class="btn tw-go" data-tw="start"${chk.ok && host?.teams && !tw.busy ? '' : ' disabled'}>${tw.busy ? (tw.progress ? `Starting ${tw.progress.seated} of ${tw.progress.n}…` : 'Starting…') : startWords(chk.n)}</button>`}</div>`;
+        : `<button type="button" class="btn tw-go" data-tw="start"${chk.ok && host?.teams && !tw.busy ? '' : ' disabled'}>${tw.busy ? (tw.progress ? `Starting ${tw.progress.seated} of ${tw.progress.n}…` : 'Starting…') : wait === 'waiting' ? 'Getting ready…' : wait === 'none' ? 'Waiting for a computer…' : startWords(chk.n)}</button>`}</div>`;
   }
 
   function foldersHtml(tw) {
@@ -305,6 +361,7 @@ function teamHost(hosts, chosen) {
     const ok = !!String(tw.title ?? '').trim() && !!twId(tw.title);
     return `${steps(2, ['Start', 'Name'])}<div class="dlg-head"><h3>Empty team</h3></div>`
       + `<label class="field"><span>Team name</span><input id="tw-title" class="input" type="text" maxlength="64" value="${esc(tw.title)}" placeholder="My team" autocomplete="off"></label>`
+      + `<p class="tw-why-line" data-why="title">${esc(titleWhy(tw))}</p>`
       + '<p class="tw-namehint">Add agents whenever you like with Take a desk.</p>'
       + `${tw.error ? `<p class="tw-note">${esc(tw.error)}</p>` : ''}`
       + `<div class="tw-foot"><button type="button" class="btn" data-tw="back">Back</button><span class="tw-sp"></span><button type="button" class="btn tw-go" data-tw="create"${ok && !tw.busy ? '' : ' disabled'}>${tw.busy ? 'Creating…' : 'Create team'}</button></div>`;
@@ -326,7 +383,7 @@ function teamHost(hosts, chosen) {
     if (!tw || tw.step !== 'team') return;
     const fresh = document.createElement('div');
     fresh.innerHTML = teamHtml(tw);
-    for (const sel of ['.tw-fp', '.tw-go', '.tw-note']) {
+    for (const sel of ['.tw-fp', '.tw-go', '.tw-note', '[data-why="title"]', '[data-why="rows"]']) {
       const to = el.dlgBody.querySelector(sel);
       const from = fresh.querySelector(sel);
       if (to && from) { to.outerHTML = from.outerHTML; } else if (from && !to && sel === '.tw-note') el.dlgBody.querySelector('.tw-foot')?.before(from); else if (to && !from) to.remove();
@@ -358,9 +415,16 @@ function teamHost(hosts, chosen) {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
       if (ui.teamWiz !== tw) return;
-      tw.hosts = (json.hosts ?? []).map((h) => (ui.state?.viewer?.remote ? { ...h, dialog: false } : h));
+      const hosts = (json.hosts ?? []).map((h) => (ui.state?.viewer?.remote ? { ...h, dialog: false } : h));
+      // Read again every 2 s while none is here (watchHosts), so only a
+      // change is drawn, and on the Team step only the parts it changes:
+      // a person may be typing in a row.
+      const same = tw.hosts !== null && JSON.stringify(hosts.map((h) => [h.host_id, h.live, h.teams, h.dialog, h.home])) === JSON.stringify((tw.hosts ?? []).map((h) => [h.host_id, h.live, h.teams, h.dialog, h.home]));
+      tw.hosts = hosts;
       tw.hostId = teamHost(tw.hosts, tw.hostId)?.host_id ?? null;
-      if (tw.step !== 'start') render();
+      if (same) return;
+      if (tw.step === 'team') refreshTeam();
+      else if (tw.step !== 'start') render();
     } catch { /* the Folders line says ~/Documents/orchestratinator meanwhile, and Start says why */ }
   }
 
@@ -373,14 +437,17 @@ function teamHost(hosts, chosen) {
       tw.templates = Array.isArray(json.templates) ? json.templates : [];
     } catch {
       if (ui.teamWiz !== tw) return;
-      tw.templates = [];
+      // Read again, as the computers are: an empty first screen would show
+      // Build your own and Empty team with no sign the templates are missing.
+      // tw.templates stays as it was (null: the cards' loading state).
+      if (el.dlg.open) setTimeout(() => { if (ui.teamWiz === tw && el.dlg.open) loadTemplates(tw); }, 2000);
     }
     if (tw.step === 'start') render();
   }
 
   /**
-   * Open the wizard. `first`: the first run's words ("Who do you want to
-   * work with?", Skip for now), for a board with no floors.
+   * Open the wizard. `first`: the first run's words ("Build your team",
+   * costmo 2026-12-07; Skip for now), for a board with no floors.
    */
   function open({ first = false } = {}) {
     if (ui.state?.viewer?.role === 'guest') return;
@@ -394,6 +461,28 @@ function teamHost(hosts, chosen) {
     render({ opening: true });
     loadTemplates(tw);
     loadHosts(tw);
+    watchHosts(tw);
+  }
+
+  /**
+   * The computers are read again every 2 s while none that can make a team
+   * is here (hostWait has the rule and its reason), and the grace ending
+   * redraws the Team step with nothing new from the board.
+   */
+  function watchHosts(tw) {
+    const tick = async () => {
+      if (ui.teamWiz !== tw || !el.dlg.open) return;
+      if (!teamHost(tw.hosts, tw.hostId)?.teams) await loadHosts(tw);
+      if (ui.teamWiz !== tw) return;
+      const ready = !!teamHost(tw.hosts, tw.hostId)?.teams;
+      if (ready) tw.missingSince = null;
+      else tw.missingSince ??= Date.now();
+      const said = hostWait(teamHost(tw.hosts, tw.hostId), tw.missingSince, Date.now(), { inApp: IN_APP_TEAM });
+      if (said !== tw.waitSaid) { tw.waitSaid = said; if (tw.step === 'team') refreshTeam(); }
+      setTimeout(tick, 2000);
+    };
+    tw.missingSince = Date.now();
+    setTimeout(tick, 2000);
   }
 
   function choose(kind, id = null) {
@@ -467,7 +556,8 @@ function teamHost(hosts, chosen) {
     } catch (e) {
       if (ui.teamWiz !== tw) return;
       tw.busy = false;
-      tw.error = String(e.message ?? e);
+      console.warn('[new team] start failed:', e);
+      tw.error = startFailWords(e?.message ?? e);
       render();
     }
   }
@@ -578,6 +668,8 @@ function teamHost(hosts, chosen) {
       if (tw.step === 'name') {
         const go = el.dlgBody.querySelector('[data-tw="create"]');
         if (go) go.disabled = !(t.value.trim() && twId(t.value)) || tw.busy;
+        const why = el.dlgBody.querySelector('[data-why="title"]');
+        if (why) why.textContent = titleWhy(tw);
       } else refreshTeam();
       return;
     }

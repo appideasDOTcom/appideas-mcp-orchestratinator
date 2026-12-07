@@ -36,8 +36,10 @@ const protocol = await boardProtocol(base);
 const register = () => fetch(`${base}/api/host/register`, { method: 'POST', headers: H, body: JSON.stringify({
   host_id: 'h1', name: 'Studio Mac', protocol, desks: [], roots: [HOME], folders: [], dialog: true, teams: true, home: HOME, sep: '/',
 }) }).then((r) => r.json()).catch(() => null);
-await register();
-const beat = setInterval(register, 2000);
+// No computer is registered until the wizard is on Step 2: a first run opens
+// the wizard as the board comes up, before the app's own host has connected
+// (costmo, 2026-12-07, stuck at Step 2 on a fresh scratch app).
+let beat = null;
 const templates = (await (await fetch(`${base}/api/floor/team/templates`)).json()).templates;
 const t0 = templates[0];
 const startRoles = t0.roles.filter((r) => r.start);
@@ -74,7 +76,7 @@ await page.waitFor(`!!document.querySelector('dialog[open] .tw-card')`, { timeou
   .catch(() => { throw new Error('the wizard did not open by itself on a board with no floors'); });
 await page.waitFor(`document.querySelectorAll('#dlg .tw-card').length === ${templates.length + 2}`, { timeout: 8000 }).catch(() => {});
 let f = await read(page);
-ok(f.head === 'Who do you want to work with?' && f.skip === 'Skip for now', 'it opens by itself, in its first-run words', JSON.stringify([f.head, f.skip]));
+ok(f.head === 'Build your team' && f.skip === 'Skip for now', 'it opens by itself, in its first-run words', JSON.stringify([f.head, f.skip]));
 ok(f.cards === templates.length + 2, 'a card for each template the board serves, then Build your own and Empty team', `${f.cards} cards for ${templates.length} templates`);
 await page.shot(`${shots}/team-start.png`, '#dlg', { scale: 1 });
 
@@ -94,6 +96,24 @@ console.log('\nA template');
 await page.click(`#dlg .tw-card[data-id="${t0.id}"]`);
 await page.waitFor(`!!document.querySelector('#tw-title')`);
 f = await read(page);
+const note0 = await page.evalJs(`document.querySelector('#dlg[open] .tw-note')?.textContent ?? null`);
+ok(f.start === 'Getting ready…' && f.startOff === true && note0 === null, 'before this computer has connected: Start reads Getting ready…, and nothing amber', JSON.stringify([f.start, f.startOff, note0]));
+await page.shot(`${shots}/team-getting-ready.png`, '#dlg', { scale: 1 });
+// Past the 30 s grace: one amber line that says how to install a host, and
+// Start waits for a computer. The wizard keeps reading, so a host that
+// registers after this still turns Start on (the rows after this one).
+await page.waitFor(`(document.querySelector('#dlg [data-tw="start"]')?.textContent ?? '') === 'Waiting for a computer…'`, { timeout: 40000 }).catch(() => {});
+f = await read(page);
+const late = await page.evalJs(`JSON.stringify({ note: document.querySelector('#dlg[open] .tw-note')?.textContent ?? null, href: document.querySelector('#dlg[open] .tw-note a')?.getAttribute('href') ?? null })`).then(JSON.parse);
+ok(f.start === 'Waiting for a computer…' && f.startOff === true && late.note?.startsWith('No computer is running agents for this board yet.') && /run-from-source\.md#install$/.test(late.href ?? ''),
+  'after 30 s with no computer: one line, with how to install the host, and Start waiting for a computer', JSON.stringify([f.start, late]));
+await page.shot(`${shots}/team-no-computer.png`, '#dlg', { scale: 1 });
+await register();
+beat = setInterval(register, 2000);
+await page.waitFor(`!document.querySelector('#dlg [data-tw="start"]').disabled`, { timeout: 8000 }).catch(() => {});
+f = await read(page);
+const noteLate = await page.evalJs(`document.querySelector('#dlg[open] .tw-note')?.textContent ?? null`);
+ok(f.startOff === false && f.start === `Start ${startRoles.length} agent${startRoles.length === 1 ? '' : 's'}` && noteLate === null, 'a host that registers after that carries on by itself: Start turns on, and the line goes', JSON.stringify([f.start, f.startOff, noteLate]));
 ok(f.title === t0.name, 'the team is named for the template', f.title);
 ok(JSON.stringify(f.names) === JSON.stringify(startRoles.map((r) => r.name)), 'a row for each of its starting roles, in order', JSON.stringify(f.names));
 ok(JSON.stringify(f.roles) === JSON.stringify(startRoles.map((r) => idOf(r.name))) && f.autos === startRoles.length, 'each role follows its name, marked auto', JSON.stringify(f.roles));
@@ -221,6 +241,23 @@ await lp.shot(`${shots}/light-team-start.png`, '#dlg', { scale: 1 });
 await lp.click(`#dlg .tw-card[data-id="${t0.id}"]`);
 await lp.waitFor(`!!document.querySelector('#tw-title')`);
 await lp.shot(`${shots}/light-team-step2.png`, '#dlg', { scale: 1 });
+// Start off says why, where the fix is (site-designer's audit).
+await lp.evalJs(`(() => { const i = document.querySelector('#tw-title'); i.focus(); i.select(); return 1; })()`);
+await lp.type('!!!');
+await lp.waitFor(`(document.querySelector('[data-why="title"]')?.textContent ?? '') !== ''`, { timeout: 3000 }).catch(() => {});
+const tWhy = await lp.evalJs(`document.querySelector('[data-why="title"]')?.textContent ?? null`);
+ok(tWhy === 'Use at least one letter or digit.', 'a team name with no letter or digit says so under it', String(tWhy));
+for (let i = 0; i < 12; i++) {
+  if (!(await lp.evalJs(`!!document.querySelector('#dlg [data-tw="remove"]')`))) break;
+  await lp.click('#dlg [data-tw="remove"]');
+}
+const rWhy = await lp.evalJs(`document.querySelector('[data-why="rows"]')?.textContent ?? null`);
+ok(rWhy === 'Add at least one agent.', 'every agent removed says to add one, beside + Add an agent', String(rWhy));
+await lp.shot(`${shots}/light-team-why.png`, '#dlg', { scale: 1 });
+await lp.click('#dlg [data-tw="back"]');
+await lp.waitFor(`!!document.querySelector('#dlg .tw-card')`, { timeout: 3000 });
+await lp.click(`#dlg .tw-card[data-id="${t0.id}"]`);
+await lp.waitFor(`!!document.querySelector('#tw-title')`);
 await lp.click('#dlg [data-tw="folders"]');
 await lp.waitFor(`!!document.querySelector('#tw-base')`);
 await lp.shot(`${shots}/light-team-folders.png`, '#dlg', { scale: 1 });

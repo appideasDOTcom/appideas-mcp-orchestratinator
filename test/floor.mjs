@@ -7062,7 +7062,7 @@ try {
     const b = src.indexOf('/* ---------- new team: the wizard ---------- */');
     if (a < 0 || b < a) throw new Error('the wizard\'s pure section was not found in src/ui/team.js');
     const tmp = `./data/team-wiz-${process.pid}.mjs`;
-    writeFileSync(tmp, `${src.slice(a, b)}\nexport { twId, teamLook, templateRows, teamCheck, startWords, teamFolder, teamBody, teamHost, teamRow, TEAM_MAX, teamOutcome, teamFailWords };\n`);
+    writeFileSync(tmp, `${src.slice(a, b)}\nexport { twId, teamLook, templateRows, teamCheck, startWords, teamFolder, teamBody, teamHost, teamRow, TEAM_MAX, teamOutcome, teamFailWords, hostWait, noHostLine, TEAM_HOST_GRACE_MS, TEAM_HOST_GRACE_APP_MS, titleWhy, rowsWhy, startFailWords };\n`);
     let W;
     try { W = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
     eq(ids.map(([t]) => W.twId(t)), ids.map(([t]) => T.idFrom(t)), 'the page converts ids exactly as the board does');
@@ -7090,6 +7090,27 @@ try {
       'the Folders line: ~ on a Mac, the real path on Windows, a chosen folder as chosen');
     eq([W.teamHost([{ host_id: 'a', live: true }, { host_id: 'b', live: true, teams: true }])?.host_id, W.teamHost([{ host_id: 'a', live: false }])],
       ['b', null], 'the computer a team runs on: one that can make teams, never one that is offline');
+    // A first run's wizard opens before the app's host has connected (costmo,
+    // 2026-12-07: stuck at Step 2): waiting, not an error, for the grace.
+    const g = W.TEAM_HOST_GRACE_MS;
+    eq([W.hostWait(null, 1000, 1000), W.hostWait(null, 1000, 1000 + g - 1), W.hostWait(null, 1000, 1000 + g), W.hostWait({ teams: true }, 0, 1e12), W.hostWait({ teams: false }, null, 0)],
+      ['waiting', 'waiting', 'none', 'ready', 'old'], 'no computer yet is waiting until the grace ends; one that can make teams is ready; an older one says so at once');
+    const nb = W.noHostLine({ inApp: false });
+    eq([nb.text, nb.link?.text, nb.link?.href],
+      ['No computer is running agents for this board yet. Install the host on the computer that has your projects, and this carries on by itself.', 'How to install the host →',
+        'https://github.com/appideasDOTcom/appideas-mcp-orchestratinator/blob/main/docs/run-from-source.md#install'],
+      'after the grace, a board with no host says how to install one, with the link');
+    const ga = W.TEAM_HOST_GRACE_APP_MS;
+    eq([ga > g, W.hostWait(null, 0, g, { inApp: true }), W.hostWait(null, 0, ga, { inApp: true })], [true, 'waiting', 'none'],
+      'in the app the page waits longer, while the app starts its own host again');
+    // Every state where Start is off says the one thing that fixes it
+    // (site-designer's audit, 2026-12-07).
+    eq([W.titleWhy({ title: '!!!', titleTyped: true }), W.titleWhy({ title: '   ', titleTyped: true }), W.titleWhy({ title: '', titleTyped: false }), W.titleWhy({ title: 'Ok', titleTyped: true })],
+      ['Use at least one letter or digit.', 'Use at least one letter or digit.', '', ''], 'a team name with nothing to make an id of says so, once typed');
+    eq([W.rowsWhy({ n: 0 }), W.rowsWhy({ n: 1 })], ['Add at least one agent.', ''], 'no agents left says so');
+    eq([W.startFailWords('HTTP 500'), W.startFailWords('Failed to fetch'), W.startFailWords('Studio Mac is not connected.')],
+      ["Your team couldn't start. Try Start again.", "Your team couldn't start. Try Start again.", 'Studio Mac is not connected.'],
+      'a start that failed on the way is said plainly; a refusal in the board\'s words as it is');
 
     // Start waits on each agent's take (0.17.11 walk, F4: a team folder the
     // host could not make left an empty floor with no words).
