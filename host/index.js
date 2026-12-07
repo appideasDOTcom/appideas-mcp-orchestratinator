@@ -45,7 +45,7 @@ import { delimiter, dirname, join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
-import { discover, listFolder, localEntries, originOf, readDesk, readLocalScope } from './identity.js';
+import { discover, entryKeys, listFolder, localEntries, localScopeKey, originOf, readDesk, readLocalScope } from './identity.js';
 import * as W from './claude.js';
 import { Desk } from './desk.js';
 import * as M from './mcp.js';
@@ -107,6 +107,10 @@ const BIND_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_BIND_GAP_MS ?? 0) |
  *  after it finds the entry gone (bind(), 0.17.8), and how long it waits
  *  before each look. */
 const BIND_REWRITES = 3;
+/** Whether `dir` holds a local-scope entry filed under the folder itself
+ *  (by the board's server name), as opposed to one Claude Code would read
+ *  from a repository root above it. */
+const ownLocal = (dir) => localEntries(dir).entries.some((x) => x.name === M.SERVER_NAME);
 const BIND_REWRITE_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_BIND_REWRITE_GAP_MS ?? 400) || 0);
 /** This board's own orchestratinator entry in `dir`'s local scope, if there is one. */
 const leftoverEntry = (dir, origin) => {
@@ -866,9 +870,15 @@ class Host {
       // desk, then a second take refused by `claude mcp add` with "MCP server
       // orchestratinator already exists in local config"). It is this
       // board's entry, being rebound by this board, so it is replaced.
-      const rm = await M.mcpRemove(dir);
-      if (!rm.ok) return fail(`could not clear the old local-scope entry in ${dir}: ${rm.error}`);
-      if (rm.removed) log(`${channel}/${agent}: removed the previous local-scope entry in ${dir}`);
+      // Only an entry filed under this folder itself. `claude mcp remove`
+      // run here removes whatever Claude Code files the folder's local
+      // scope under, which inside a git repository is the repository's root
+      // (localScopeKey): another agent's binding, never this one's to take.
+      if (ownLocal(dir)) {
+        const rm = await M.mcpRemove(dir);
+        if (!rm.ok) return fail(`could not clear the old local-scope entry in ${dir}: ${rm.error}`);
+        if (rm.removed) log(`${channel}/${agent}: removed the previous local-scope entry in ${dir}`);
+      }
       const dropped = M.dropProjectEntry(dir, { origin });
       if (!dropped.ok) return fail(`left ${dir}/.mcp.json alone: ${dropped.error}`);
       if (dropped.removed.length) {
@@ -877,6 +887,27 @@ class Host {
       for (const x of dropped.foreign) log(`${channel}/${agent}: left ${x.name} in ${dir}/.mcp.json alone — it points at ${x.board}`);
     }
     const added = await M.mcpAdd(dir, { url: `${this.cfg.url}/mcp`, channel, agent, key: this.cfg.token });
+    // A folder whose local scope Claude Code files under another folder: one
+    // inside a git repository, filed under the repository's root (measured
+    // on 2.1.337; localScopeKey in host/identity.js). Read off what the add
+    // did, not predicted: refused because that root already holds a binding
+    // (costmo's sd-card-modeler, 2026-12-07: three takes, "MCP server
+    // orchestratinator already exists in local config", the root being
+    // another agent's desk), or written under the root, where this desk
+    // would have run in the root's folder and every other folder in the
+    // repository would answer to its name. Either way the desk gets a
+    // binding of its own (bindOwn). Never a refusal: the operator chose a
+    // folder, and where it sits in a repository is not theirs to fix.
+    if (!leaving && !ownLocal(dir)) {
+      const elsewhere = added.ok ? entryKeys({ board: origin, channel, agent }).find((k) => dir.startsWith(k + sep)) ?? null : null;
+      if (elsewhere || (!added.ok && /already exists/i.test(added.error))) {
+        if (elsewhere) {
+          const rm = await M.mcpRemove(dir);
+          if (!rm.ok) return fail(`could not bind ${dir}: Claude Code filed its binding under ${elsewhere}, and taking it back out failed: ${rm.error}`);
+        }
+        return this.bindOwn(item, dir, elsewhere ?? localScopeKey(dir), fail, () => { rebound = true; });
+      }
+    }
     if (!added.ok) {
       // Past a release's removals there is no binding to put back with: the
       // old one was another instance's, key and all. Said as it stands.
@@ -1075,6 +1106,65 @@ class Host {
     await this.emit({ type: 'bound', channel, agent, cwd: dir, scope: 'seat', session_id: null, from: null, beside }, true);
     if (p.open === false) return undefined;
     await this.reopen(desk, { sessionId, known: p.known === true });
+    return undefined;
+  }
+
+  /**
+   * bind() for a folder that cannot hold a local-scope entry of its own
+   * (localScopeKey: it is inside a git repository, whose root holds the
+   * folder's local scope). The desk is a seat (host/seats.js): its binding is
+   * the host's record and a file handed to its Claude Code with
+   * --mcp-config, under the board's server name (`orchestratinator`, which
+   * is what every bind writes), so this desk's names outrank whatever the
+   * repository's root is bound as. A root bound by hand under another name
+   * would be a second server in this desk's Claude Code; not seen. A take, a team's
+   * agent, an import and a move all come here; a release does not (the
+   * folder holds none of the other instance's binding). It opens on a new
+   * conversation, as a seat does: the folder's newest may be another desk's.
+   */
+  async bindOwn(item, dir, scoped, fail, rebound) {
+    const { channel, agent } = item;
+    const p = item.payload ?? {};
+    const origin = originOf(this.cfg.url);
+    const key = `${channel}|${agent}`;
+    const have = this.desks.get(key);
+    if (have && !(have.seat && have.cwd === dir)) {
+      return fail(`not bound: ${agent} is already a desk on ${channel} on this computer, at ${have.cwd}. Pick another name, or leave that desk first.`, 'bind_refused');
+    }
+    const from = p.from ? this.desks.get(`${p.from.channel}|${p.from.agent}`) : null;
+    if (from?.seat && from.cwd === dir && from !== have) {
+      if (from.proc?.working) return fail(`not moved to ${channel} — its Claude Code is in the middle of a turn`, 'bind_refused');
+      await from.stop();
+      S.removeSeat(from.channel, from.agent, origin);
+    }
+    log(`${channel}/${agent}: binding ${dir} with a binding of its own — Claude Code files its local scope under the repository at ${scoped}${p.from ? ` — moving it from ${p.from.channel}/${p.from.agent}` : ''}`);
+    try {
+      const seat = S.addSeat({ channel, agent, cwd: dir, board: origin });
+      S.writeConfig(seat, { url: `${this.cfg.url}/mcp`, key: this.cfg.token });
+    } catch (err) {
+      return fail(`could not record a binding for ${dir}: ${err.message}`);
+    }
+    rebound();
+    const allowed = M.allowBoardTools(dir, BOARD_TOOLS_RECORD);
+    if (allowed.added) log(`${channel}/${agent}: allowed the board's tools (${M.boardToolRule()}) in ${allowed.file}`);
+    else if (!allowed.ok) warn(`${channel}/${agent}: the board's tools will ask for permission there: ${allowed.error}`);
+    const since = Date.now();
+    this.intents.set(key, { sessionId: null, pid: null, since, until: since + 45_000 + WATCH_MS });
+    try {
+      await this.rescan(`bound from the floor — ${channel}/${agent}`);
+    } finally {
+      this.intents.delete(key);
+    }
+    const desk = this.desks.get(key);
+    if (!desk?.seat) {
+      S.removeSeat(channel, agent, origin);
+      return fail(`recorded a binding for ${dir}, but the rescan did not find the desk`);
+    }
+    log(`${channel}/${agent}: bound ${dir} (its own binding, beside the repository's at ${scoped})`);
+    await this.register();
+    await this.emit({ type: 'bound', channel, agent, cwd: dir, scope: 'seat', session_id: null, from: p.from ?? null, released_from: null }, true);
+    if (p.open === false) return undefined;
+    await this.reopen(desk, { sessionId: null });
     return undefined;
   }
 

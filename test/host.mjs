@@ -314,7 +314,12 @@ if (argv[0] === 'mcp') {
   const a = argv.slice(1); const sub = a[0];
   const scopeAt = a.indexOf('-s'); if (scopeAt >= 0 && a[scopeAt + 1] !== 'local') { process.stderr.write('stand-in: only local scope\n'); process.exit(2); }
   const rest = a.slice(1).filter((x, i, arr) => x !== '-s' && arr[i - 1] !== '-s');
-  j.projects = j.projects || {}; const dir = process.cwd(); j.projects[dir] = j.projects[dir] || {}; const p = j.projects[dir]; p.mcpServers = p.mcpServers || {};
+  // Filed under the folder's git repository root when it is in one, as the
+  // real CLI does (measured on 2.1.337, costmo's sd-card-modeler take): a
+  // walk up for .git, stopping at the fixture (which itself sits inside
+  // this repo's own checkout).
+  const scopeKey = (start) => { for (let at = start; at.startsWith(FIX) && at !== FIX; at = path.dirname(at)) if (fs.existsSync(path.join(at, '.git'))) return at; return start; };
+  j.projects = j.projects || {}; const dir = scopeKey(process.cwd()); j.projects[dir] = j.projects[dir] || {}; const p = j.projects[dir]; p.mcpServers = p.mcpServers || {};
   const done = () => { fs.writeFileSync(CFG, JSON.stringify(j, null, 2)); process.stdout.write('File modified: ' + CFG + ' [project: ' + dir + ']\n'); process.exit(0); };
   if (sub === 'add') {
     const t = rest.indexOf('--transport'); const transport = t >= 0 ? rest[t + 1] : 'stdio';
@@ -659,6 +664,9 @@ function startHost(id = 'host-test-1', extraEnv = {}, { ipc = false } = {}) {
       // A message's attachments are written here (host/uploads.js), not
       // beside a host.json that does not exist.
       ORCH_HOST_UPLOADS: `${FIX}/uploads`,
+      // And a desk with a binding of its own (a folder inside a git
+      // repository, bindOwn) is kept here, as test:seats keeps its seats.
+      ORCH_HOST_SEATS: `${FIX}/seats`,
       // Every bind holds 700 ms after its rescan: more than a watch tick, so
       // a move's desk is always watched before bind() goes on. The move
       // section's "no session row for the conversation it left" reads the
@@ -2193,6 +2201,58 @@ try {
   eq((await take({ host_id: 'host-test-1', path: `${FIX}/picked-deep/never-named`, channel: CH, agent: 'ghost' })).status, 409, 'while a path the host has not named is still refused, dialog or no dialog');
   assert(await until(async () => (deskOf(await floor(), 'picked')?.hosted?.live ? true : null), 20000), 'the host binds it and the desk registers');
   await json('/api/floor/desk/leave', { channel: CH, agent: 'picked' });
+
+  {
+    // A folder inside another agent's git repository (costmo's
+    // sd-card-modeler, 2026-12-07, on his released app: three takes refused
+    // with "MCP server orchestratinator already exists in local config", a
+    // desk counted and never drawn). Claude Code files a folder's local
+    // scope under its repository's root (the stand-in does too, as measured
+    // on 2.1.337), so the folder gets a binding of its own: the host's seat
+    // record and a --mcp-config file. The root's agent is left as it was.
+    console.log('\na folder inside a git repository');
+    const MONO = `${FIX}/models`;
+    const SUB = `${MONO}/SD MicroSD and Adaptor - 2939459`;
+    mkdirSync(`${MONO}/.git`, { recursive: true });
+    mkdirSync(SUB, { recursive: true });
+    const rootEntry = { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'models-root', 'X-Orchestratinator-Key': KEY } };
+    { const c = localCfg(); c.projects[MONO] = { mcpServers: { orchestratinator: rootEntry } }; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(c, null, 2)); }
+    const pickedIn = async (dir) => { person({ path: dir }); const was = await pickAt(); await pickAsk(FIX); return settled(was); };
+    eq((await pickedIn(SUB))?.path, SUB, 'the fixture: chosen in the folder dialog');
+    const before = argvLog().length;
+    const took = await take({ host_id: 'host-test-1', path: SUB, channel: CH, agent: 'sd-card' });
+    eq(took.status, 200, 'the fixture: a folder inside another agent\'s repository is taken');
+    assert(await until(async () => (deskOf(await floor(), 'sd-card')?.hosted?.live === true ? true : null), 20000),
+      `it comes up as a desk of its own, live — ${host.log.split('\n').filter((l) => /sd-card/.test(l)).slice(-3).join(' | ')}`);
+    eq(deskOf(await floor(), 'sd-card')?.hosted?.scope, 'seat', 'bound by a binding of its own, not by local scope');
+    assert(!/sd-card: could not bind/.test(host.log), 'never refused with "already exists in local config"');
+    eq(localCfg().projects?.[MONO]?.mcpServers?.orchestratinator, rootEntry, 'the repository\'s own agent keeps its binding exactly as it was');
+    eq(localCfg().projects?.[SUB] ?? null, null, 'and nothing is written under the folder in local scope');
+    assert(!!(await heldBy('sd-card', 'floor', undefined, 15000)), 'its Claude Code is started, held by the floor');
+    const argv = ((await until(() => { const l = launches(before); return l.length ? l : null; }, 8000) ?? []).at(-1) ?? '').split(' ');
+    const cfgFile = argv[argv.indexOf('--mcp-config') + 1];
+    const named = argv.includes('--mcp-config') ? JSON.parse(readFileSync(cfgFile, 'utf8')).mcpServers?.orchestratinator?.headers : null;
+    eq([named?.['X-Channel'], named?.['X-Agent']], [CH, 'sd-card'], 'started in that folder with --mcp-config naming its own names, which outrank the root\'s');
+    eq(pidIn(SUB) != null, true, 'in the folder that was chosen, not the repository\'s root');
+    eq((await json('/api/floor/desk/leave', { channel: CH, agent: 'sd-card' })).status, 200, 'it can be left');
+    assert(await until(async () => (deskOf(await floor(), 'sd-card')?.hosted?.state === 'offline' ? true : null), 20000), 'and goes offline');
+    eq(localCfg().projects?.[MONO]?.mcpServers?.orchestratinator, rootEntry, 'leaving it leaves the repository\'s agent alone');
+
+    // The same with nobody at the root: the add lands under the root, where
+    // the desk would run in the wrong folder and every folder of the
+    // repository would answer to its name. It is taken back out.
+    const BARE = `${FIX}/models-bare`;
+    const INNER = `${BARE}/inner part`;
+    mkdirSync(`${BARE}/.git`, { recursive: true });
+    mkdirSync(INNER, { recursive: true });
+    eq((await pickedIn(INNER))?.path, INNER, 'the fixture: chosen in the folder dialog');
+    eq((await take({ host_id: 'host-test-1', path: INNER, channel: CH, agent: 'inner-part' })).status, 200, 'the fixture: a folder inside a repository nobody is bound to');
+    assert(await until(async () => (deskOf(await floor(), 'inner-part')?.hosted?.live === true ? true : null), 20000), 'it comes up as a desk of its own too');
+    eq(deskOf(await floor(), 'inner-part')?.hosted?.scope, 'seat', 'with a binding of its own');
+    eq(localCfg().projects?.[BARE]?.mcpServers?.orchestratinator ?? null, null, 'and the binding Claude Code filed under the repository\'s root is taken back out');
+    eq((await json('/api/floor/desk/leave', { channel: CH, agent: 'inner-part' })).status, 200, 'the fixture: left');
+    { const c = localCfg(); delete c.projects[MONO]; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(c, null, 2)); }
+  }
   await until(async () => (deskOf(await floor(), 'picked')?.hosted?.state === 'offline' ? true : null), 20000);
 
   // While a person is choosing: the host says the dialog is open, a second
