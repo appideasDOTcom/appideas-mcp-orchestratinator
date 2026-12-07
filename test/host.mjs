@@ -2235,7 +2235,7 @@ try {
     eq([named?.['X-Channel'], named?.['X-Agent']], [CH, 'sd-card'], 'started in that folder with --mcp-config naming its own names, which outrank the root\'s');
     eq(pidIn(SUB) != null, true, 'in the folder that was chosen, not the repository\'s root');
     eq((await json('/api/floor/desk/leave', { channel: CH, agent: 'sd-card' })).status, 200, 'it can be left');
-    assert(await until(async () => (deskOf(await floor(), 'sd-card')?.hosted?.state === 'offline' ? true : null), 20000), 'and goes offline');
+    assert(await until(async () => (deskOf(await floor(), 'sd-card')?.hosted?.live !== true && pidIn(SUB) == null ? true : null), 20000), 'and its desk is no longer run, its Claude Code ended');
     eq(localCfg().projects?.[MONO]?.mcpServers?.orchestratinator, rootEntry, 'leaving it leaves the repository\'s agent alone');
 
     // The same with nobody at the root: the add lands under the root, where

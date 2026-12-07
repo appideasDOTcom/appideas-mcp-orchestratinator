@@ -1,0 +1,30 @@
+[
+ [
+  "bind: a folder inside a repository goes through local scope as before (no binding of its own)",
+  "host",
+  "host/index.js",
+  "    if (!leaving && !ownLocal(dir)) {\n      const elsewhere",
+  "    if (false) {\n      const elsewhere"
+ ],
+ [
+  "bind: refused \"already exists\" is not taken as the repository root's",
+  "host",
+  "host/index.js",
+  "      if (elsewhere || (!added.ok && /already exists/i.test(added.error))) {",
+  "      if (elsewhere) {"
+ ],
+ [
+  "bind: an add filed under the repository root is not noticed",
+  "host",
+  "host/index.js",
+  "      const elsewhere = added.ok ? entryKeys({ board: origin, channel, agent }).find((k) => dir.startsWith(k + sep)) ?? null : null;",
+  "      const elsewhere = null;"
+ ],
+ [
+  "bindOwn: the entry filed under the root is left there",
+  "host",
+  "host/index.js",
+  "        if (elsewhere) {\n          const rm = await M.mcpRemove(dir);",
+  "        if (false) {\n          const rm = await M.mcpRemove(dir);"
+ ]
+]
