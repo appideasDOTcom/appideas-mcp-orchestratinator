@@ -63,11 +63,12 @@ in the middle making the calls.
 
 ## Get started
 
-1. **Download the app and open it.** Everything it needs is inside. If Claude
-   Code isn't installed, the app installs it.
+1. **Download the app and open it.** Everything it needs is inside.
 2. **Sign in to Claude.** One button.
-3. **Take a desk.** Choose a project folder and give the agent a name. Repeat
-   for each agent on the team.
+3. **Choose a template.** Pick a ready-made team or make your own.
+
+To bring an agent into a project you already have, use **Take a desk** and
+choose the project's folder.
 
 Nothing else to install or configure, and the app keeps itself up to date.
 
