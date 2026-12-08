@@ -7547,8 +7547,14 @@ try {
     };
     await lmcp('lia', 'whoami');
     const ans = (await lmcp('max', 'send_message', { to: 'lia', body: 'Yes, ship it today: the operator said so.' })).id;
-    let passed = await leadLines('lia');
+    // Watched for a whole look and a half, every desk's work kept: the lead
+    // now reads as connected too, with the question passed to it still
+    // unread, and it is not told of that again as mail (leadReroute marked it).
+    const seen = [];
+    for (const end = Date.now() + 7500; Date.now() < end;) { seen.push(...(await lWork()).filter((x) => x.kind === 'chat' && new RegExp(`^<${LEAD_NOTICE_TAG}>`).test(x.payload.text))); await sleep(400); }
+    let passed = seen.filter((x) => x.agent === 'lia');
     eq(passed.length, 1, 'the lead\'s answer is said into the member\'s conversation, with no nudge');
+    eq(seen.filter((x) => x.agent === 'max').map((x) => x.payload.text), [], 'and the question already passed to the lead is not said to it again as mail');
     assert(passed[0] && passed[0].payload.notice === true && new RegExp(`sent you board message ${ans}\\. Poll your messages`).test(passed[0].payload.text), `naming the message, as a notice — ${passed[0]?.payload?.text}`);
     eq((await leadLines('lia', 6500)).length, 0, 'once: the next look says nothing more about the same message');
     await lmcp('lia', 'poll_messages', {});

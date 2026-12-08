@@ -80,7 +80,7 @@
   "the enter notice says nothing of the lead",
   "floor",
   "src/floor.js",
-  "  const led = lead ? ` ${leadNoticeWords(lead, me)}` : '';",
+  "  const led = lead ? ` ${leadNoticeWords(lead, me, '', name)}` : '';",
   "  const led = '';"
  ],
  [
