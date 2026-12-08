@@ -1170,6 +1170,94 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.17.11 round: New team, a folder in a repository, a first run (2026-12-07)
+
+costmo's brief: "initial app use is seamless and makes sense. It can never
+error or leave the user stuck." Core and desktop only (the phone was
+parked); QA and costmo led the QA round, and QA was the one voice to him.
+Released as core v0.17.11 = main c0ddb48 (PR #82's merge, the tree of
+30d557d). The service was a version-only bump.
+
+- **New team is a wizard**: a template, then names, then a folder
+  (`src/ui/team.js`, `POST /api/floor/team`, `src/team.js` `teamPlan`). The
+  templates and the agents' CLAUDE.md are core's only copy
+  (`src/team-templates.json`, `src/team-brief.md`; site-designer reads the
+  file, and a wording change brings it in). His rulings, by dialog:
+  - a floor shows the typed name (`channel_flags.title`);
+  - a new folder gets a CLAUDE.md and nothing else (no first turn, never an
+    existing folder);
+  - the default team folder is `~/Documents/orchestratinator/<team>/`, made
+    when needed;
+  - the + is a circle at the end of the floor list (site-designer's spec:
+    drawn from one floor, never for a guest).
+
+  A team none of whose agents started is taken back
+  (`/api/floor/team/unmake`, `store.unmakeFloor`), so Start again makes it
+  under the same name. A floor anyone has spoken on is never taken back.
+- **A name in another script is a name** (QA's #82 review). `idFrom` keeps
+  only `[a-z0-9-]`, so 日本語チーム made no id and was refused. Now a title
+  or agent name with any `\p{L}\p{N}` (`HAS_TEXT`, and `hasText` on the
+  page) gets a fallback id, `team` or `agent` with uniqueId's -2, and the
+  typed words stay as the title or display name. Only a name with no letter
+  or digit at all ("!!!", "🚀🚀") is refused. A fallback agent id also
+  avoids every id the board keeps a name or face for (`taken`): a name and
+  a look are kept by agent id for the whole board, so a second CJK team
+  otherwise wore the first one's names.
+- **The desktop app says what its own host is doing**
+  (`window.orchHost.set({kind, detail, older, host_id, action})`; contract
+  `dashboard.new_team` v2 on the orchestratinator-desktop channel). The
+  kinds are starting, running, restarting, failed, refused, needs-key,
+  stood-down and **setup** (this computer is not ready: the app's own words
+  and one action). Each action is a hand-back: `?host_restart=1`,
+  `?board_change=1`, `?settings=general&check=1`, `?host_setup=1`. setup
+  came from desktop-dev's walk: signed out of Claude Code with a kept
+  board key, the wizard read "Getting ready…" for 130 s and more. A
+  failure outranks the listed host, scoped by `host_id`.
+- **A folder inside another agent's git repository is a desk of its own**
+  (task 476; costmo's sd-card-modeler). Claude Code 2.1.337 files local
+  scope under the repository's root, so `claude mcp add` there met the
+  root agent's entry ("already exists"), and `claude mcp remove` there
+  removes the root's. So such a folder is bound with a binding of its own
+  (`bindOwn`, `localScopeKey`), as a seat is. A rebind clears an old
+  local-scope entry only when one is filed under the folder itself
+  (`ownLocal`). test:host's stand-in files by the same rule, under either
+  spelling of a `$TMPDIR` path.
+- **A take from before 0.17.11 that never seated is healed at startup**
+  (`neverSeated` in `src/db.js`, the retake loop in `src/floor.js`). Its
+  desk stood on the floor, counted and never drawn. The newest plain take
+  of a folder is asked again with `open: false`. Never re-sent, and cleared
+  with the reason in the feed:
+  - a refused move (`from`), which would move a working desk;
+  - a refused release (`release`), which would release a folder;
+  - an earlier try of the same folder;
+  - a folder another desk on the same host sits on now (`seatedAt`).
+- **A row that reads a folder's binding waits for the bind's own log
+  line.** The import row's mutant survived twice because a `.mcp.json`
+  makes the desk live before its bind runs, so "live" came before the
+  remove it was meant to catch.
+- Tested by test:floor, test:host, test:service, **check-team.mjs** and
+  check-take-floor (both in run-release-pages), and
+  `mutants-team.suite.json`, `mutants-team.page.json`,
+  `mutants-team-guest.page.json` and `mutants-0-17-11-qa.suite.json` (10,
+  all red beside green controls).
+- **Owed to 0.17.12** (QA, 9090):
+  - Take a desk (`POST /api/floor/desk`) still refuses a CJK agent or floor
+    name with `bad_name` (`src/floor.js` near 6850, words near 1395). It
+    should take the wizard's fallback.
+  - A non-Latin title can take another team's number: the first "Команда"
+    reads "Команда 3" when `team` and `team-2` exist (`src/team.js`
+    `teamPlan`).
+  - #82's three Lows: the never-seated query's version cut (`src/db.js`
+    near 507); the unmake ahead of the closed-wizard path
+    (`src/ui/team.js` near 609); a Windows team folder under a OneDrive
+    Documents (`host/index.js` near 1482).
+  - Rows for the team route's `old_host` 409 and an agent's -2.
+  - `several` in `refusalOf` (`src/ui/app.js`) read as `used >= total`
+    (service.tunnel v32.1), the defensive form.
+  - check-relayed read "Your license is on" after the page said "seat",
+    four rows red and one passing vacuously. It reads "seat" now (45/45
+    after the merge).
+
 ## The 0.17.9 round, and the store round (2026-12-05 and 06)
 
 0.17.8's QA round became **0.17.9 for all four repos** by costmo's ruling
