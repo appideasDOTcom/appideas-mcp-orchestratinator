@@ -3449,6 +3449,10 @@ el.dlgBody.addEventListener('click', (e) => {
       act(async () => {
         const before = moving && !body.from_board ? await lastTurnIdOf(moving.channel, moving.fromAgent) : null;
         const r = await floorPost('desk', body);
+        // A name in another alphabet is named by the board: follow its ids.
+        if (r.channel) body.channel = r.channel;
+        if (r.agent) body.agent = r.agent;
+        if (moving) { moving.agent = body.agent; moving.to = body.channel; }
         // A plain take waits for the host's word too (costmo, 2026-12-07:
         // sd-card-modeler was counted on the floor, never drawn, and its
         // chat said "No host … is running that repo" after the host had
@@ -3471,6 +3475,7 @@ el.dlgBody.addEventListener('click', (e) => {
       act(async () => {
         const before = beside ? await lastTurnIdOf(beside.channel, beside.agent) : null;
         const r = await floorPost('desk', body);
+        if (r.channel) body.channel = r.channel;
         await waitForSeat({ channel: body.channel, agent: r.agent ?? body.agent, beside }, before, hostName);
         await window.floorOpenDesk?.(body.channel, r.agent ?? body.agent, { follow: true });
       });
@@ -3767,7 +3772,7 @@ function typedName(fm) {
 }
 
 /** The NAME line: the agent's saved name, else the one being typed for it. */
-const nameShown = (fm) => savedName(fm.names, agentIdOf(fm)) ?? typedName(fm);
+const nameShown = (fm) => savedName(fm.names, agentIdOf(fm)) ?? typedName(fm) ?? (agentKey(fm) && !agentIdOf(fm) ? agentKey(fm).slice(0, 40) : null);
 
 /** Where this browser keeps the folder the last choice was made in, per host. */
 const DESK_DIR_KEY = 'orch.desk.dir';
@@ -3853,6 +3858,27 @@ function channelIdOf(fm) {
   return fm?.channel === '__new__' ? idFrom(fm.newChannel) : (fm?.channel ?? '');
 }
 
+/** A letter or a digit in any script: the board's HAS_TEXT (src/team.js). */
+const nameHasText = (t) => /[\p{L}\p{N}]/u.test(String(t ?? ''));
+
+/**
+ * The agent the form names, for the dialog's own decisions (ready, renamed):
+ * its id, or the words as typed when they are in an alphabet idFrom keeps
+ * nothing of ("设计师", "Дизайнер"). Those are sent as `agent_text` and the
+ * board gives New team's fallback id (0.17.13, QA's #82 review: Take a desk
+ * refused them). The same for a new floor's name, sent as `channel_text`.
+ */
+function agentKey(fm) {
+  const id = agentIdOf(fm);
+  const typed = String(fm?.agent ?? '').trim();
+  return id || (nameHasText(typed) ? typed : '');
+}
+function channelKey(fm) {
+  const id = channelIdOf(fm);
+  const typed = fm?.channel === '__new__' ? String(fm?.newChannel ?? '').trim() : '';
+  return id || (nameHasText(typed) ? typed : '');
+}
+
 /** Said on a field whose text makes no id at all ("!!!"): the one refusal. */
 const ID_EMPTY_WHY = 'Use at least one letter or digit.';
 
@@ -3865,12 +3891,12 @@ const ID_EMPTY_WHY = 'Use at least one letter or digit.';
 function settleIds(fm) {
   const agentText = String(fm.agent ?? '').trim();
   const agentId = agentIdOf(fm);
-  fm.agentBad = !!agentText && !agentId;
+  fm.agentBad = !!agentText && !agentId && !nameHasText(agentText);
   if (agentId && agentText !== agentId) fm.agentName = agentText;
   if (agentId) fm.agent = agentId;
   const floorText = String(fm.newChannel ?? '').trim();
   const floorId = idFrom(floorText);
-  fm.channelBad = fm.channel === '__new__' && !!floorText && !floorId;
+  fm.channelBad = fm.channel === '__new__' && !!floorText && !floorId && !nameHasText(floorText);
   if (floorId) fm.newChannel = floorId;
 }
 
@@ -3897,7 +3923,11 @@ function takeBody(fm, { seat = false } = {}) {
   // the board refuses one whose address is no longer what the host reads.
   const leaving = fm.listing?.self?.other_board ?? null;
   const named = typedName(fm);
-  return { host_id: fm.hostId, path: fm.path, channel, agent: agentIdOf(fm), open: true, ...(named ? { persona_new: named } : {}), ...(seat ? { seat: true } : {}), ...(leaving ? { from_board: leaving } : {}) };
+  const agent = agentIdOf(fm);
+  // Words that make no id go as typed, and the board names them.
+  const agentText = !agent && agentKey(fm) ? { agent_text: agentKey(fm) } : {};
+  const channelText = !channel && channelKey(fm) ? { channel_text: channelKey(fm) } : {};
+  return { host_id: fm.hostId, path: fm.path, channel, agent, open: true, ...agentText, ...channelText, ...(named ? { persona_new: named } : {}), ...(seat ? { seat: true } : {}), ...(leaving ? { from_board: leaving } : {}) };
 }
 
 /**
@@ -4394,8 +4424,8 @@ function renderDeskDialog({ opening = false } = {}) {
   const L = fm.listing && !fm.listing.error ? fm.listing : null;
   const self = L?.self ?? null;
   const bound = self?.bound ?? null;
-  const channelNow = channelIdOf(fm);
-  const agentNow = agentIdOf(fm);
+  const channelNow = channelKey(fm);
+  const agentNow = agentKey(fm);
   // Its own agent on its own floor is an import; another floor, or another
   // agent (costmo, 2026-12-07: "Becomes new agent"), is a move.
   const renamed = !!bound && !self?.other_board && !!agentNow && agentNow !== bound.agent;
@@ -4813,10 +4843,10 @@ el.dlgBody.addEventListener('input', (e) => {
     shown.textContent = name ?? 'none';
     shown.classList.toggle('none', !name);
   }
-  const channelNow = channelIdOf(fm);
+  const channelNow = channelKey(fm);
   const go = el.dlgBody.querySelector('[data-do="desk-take"]');
   const host = (fm.hosts ?? []).find((h) => h.host_id === fm.hostId) ?? null;
-  if (go && !go.dataset.held) go.disabled = !(takeable(fm.listing?.self, host) && channelNow && agentIdOf(fm) && !fm.waiting && !fm.picking);
+  if (go && !go.dataset.held) go.disabled = !(takeable(fm.listing?.self, host) && channelNow && agentKey(fm) && !fm.waiting && !fm.picking);
   // A release's note names the floor it lands on, like a move's.
   if (fm.listing?.self?.other_board && takeable(fm.listing.self, host)) {
     const note = el.dlgBody.querySelector('.dlg-note');

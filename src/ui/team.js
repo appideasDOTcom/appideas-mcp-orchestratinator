@@ -133,7 +133,10 @@ const startWords = (n) => `Start ${n} agent${n === 1 ? '' : 's'}`;
 function teamFolder(host, title, base = null) {
   const sep = host?.sep === '\\' ? '\\' : '/';
   const slug = twId(title) || (hasText(title) ? 'team' : '…');
-  const full = base || (host?.home ? [host.home.replace(/[\\/]+$/, ''), 'Documents', 'orchestratinator', slug].join(sep) : null);
+  // The host's own Documents when it says it (on Windows it may be
+  // OneDrive's, 0.17.13), else Documents under its home, as before.
+  const docs = host?.documents ? host.documents.replace(/[\\/]+$/, '') : host?.home ? [host.home.replace(/[\\/]+$/, ''), 'Documents'].join(sep) : null;
+  const full = base || (docs ? [docs, 'orchestratinator', slug].join(sep) : null);
   if (!full) return `~/Documents/orchestratinator/${slug}/`;
   // `sep === '/'` changes nothing a host sends (a Windows home and its
   // folders are backslashed, so never start with `<home>/`): kept to say ~ is
@@ -611,18 +614,22 @@ function teamHost(hosts, chosen) {
         // Some refused, and the reason stays with Go to <team>. A host that
         // has said nothing in TEAM_WAIT_MS is left to finish: the person
         // lands on the floor, where its desks fill in as they come up.
+        // Waited for whether or not the wizard is still open: a team closed
+        // mid-start whose every agent is then refused is taken back all the
+        // same (0.17.13, QA's #82 Low: the closed path returned before the
+        // unmake and left an empty floor under the typed name).
         const out = await waitForTeam(tw, got);
+        if (out && out.refused.length && !out.seated.length) {
+          await floorPost('team/unmake', { channel: got.channel }).catch(() => null);
+          await window.floorPollNow?.();
+        }
         if (ui.teamWiz !== tw) return;
         if (out && out.refused.length) {
           const mac = /^\/Users\//.test(teamHost(tw.hosts, tw.hostId)?.home ?? '');
           tw.error = teamFailWords(out, { mac });
           tw.busy = false;
           tw.progress = null;
-          if (!out.seated.length) {
-            await floorPost('team/unmake', { channel: got.channel }).catch(() => null);
-            await window.floorPollNow?.();
-          }
-          else tw.made = { channel: got.channel, title: got.title };
+          if (out.seated.length) tw.made = { channel: got.channel, title: got.title };
           render();
           return;
         }
@@ -646,10 +653,9 @@ function teamHost(hosts, chosen) {
       .then((r) => r.json()).then((j) => j?.take ?? null).catch(() => null);
     for (;;) {
       const out = teamOutcome(got.agents, await Promise.all(got.agents.map(take)));
-      if (ui.teamWiz !== tw) return null;
       if (out.done) return out;
       const p = { seated: out.seated.length, n: got.agents.length };
-      if (p.seated !== tw.progress?.seated) { tw.progress = p; refreshTeam(); }
+      if (ui.teamWiz === tw && p.seated !== tw.progress?.seated) { tw.progress = p; refreshTeam(); }
       if (Date.now() > until) return null;
       await new Promise((r) => setTimeout(r, 500));
     }

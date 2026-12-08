@@ -6,7 +6,7 @@ import { CAST } from './db.js';
 import { SERVER_CHANNEL } from './auth.js';
 import { agentBoard, agentLoadIndex, channelCounts, mcpSessionCounts, ZERO_COUNTS } from './agent-state.js';
 import { PALETTE, DEFAULT_HAIR, DEFAULT_SKIN, shirtForSeat } from './palette.js';
-import { builtinTemplates, teamBriefs, teamPlan } from './team.js';
+import { builtinTemplates, floorFor as newFloorName, HAS_TEXT, idFrom as idFromName, teamBriefs, teamPlan, uniqueId } from './team.js';
 
 /**
  * The floor: what each agent's own Claude Code session is doing — and, for
@@ -5163,7 +5163,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       live.folders.set(hostId, { at: new Date().toISOString(), roots, folders: cleanFolders(req.body.folders, roots), dialog: req.body.dialog === true, release: req.body.release === true,
         // Its home folder and path separator, for New team's Folders line
         // (`~/Documents/orchestratinator/<team>/` on a Mac, the real path on Windows).
-        home: isAbsPath(str(req.body.home) ?? '') ? str(req.body.home) : null, sep: req.body.sep === '\\' ? '\\' : '/' });
+        home: isAbsPath(str(req.body.home) ?? '') ? str(req.body.home) : null, sep: req.body.sep === '\\' ? '\\' : '/',
+        // Its Documents folder, which on Windows may be OneDrive's (0.17.13):
+        // where a team is made when none is chosen. A host from before says
+        // none, and the page puts Documents under its home as before.
+        documents: isAbsPath(str(req.body.documents) ?? '') ? str(req.body.documents) : null });
     }
 
     const desks = Array.isArray(req.body?.desks) ? req.body.desks : [];
@@ -5803,6 +5807,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         // where its home is, for the Folders line.
         teams: !!h.teams,
         home: f?.home ?? null,
+        documents: f?.documents ?? null,
         sep: f?.sep ?? '/',
       };
     });
@@ -6875,8 +6880,28 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   router.post('/api/floor/desk', auth.adminGuard, (req, res) => {
     const hostId = str(req.body?.host_id);
     const path = str(req.body?.path);
-    const channel = str(req.body?.channel);
-    const agent = str(req.body?.agent);
+    let channel = str(req.body?.channel);
+    let agent = str(req.body?.agent);
+    // A name typed in another alphabet ("Команда", "设计师") makes no id, and
+    // the page sends it as typed (`channel_text`, `agent_text`) with no id:
+    // the board gives New team's fallback (`team`, `agent`, with -2), and
+    // keeps the words as the floor's title and the agent's name (0.17.13,
+    // QA's #82 review: Take a desk refused them with bad_name). Only a name
+    // with no letter or digit at all is still refused. A name that makes an
+    // id is the page's to convert, as before: these are read only in place
+    // of a missing id.
+    let floorTitle = null;
+    let fallbackName = null;
+    const channelText = str(req.body?.channel_text);
+    const agentText = str(req.body?.agent_text);
+    if (!channel && channelText && !idFromName(channelText)) {
+      const f = newFloorName(channelText.slice(0, 64), { channels: store.listAllChannels(), titles: floorTitles() });
+      if (f?.channel) { channel = f.channel; floorTitle = f.title; }
+    }
+    if (!agent && agentText && HAS_TEXT.test(agentText) && !idFromName(agentText)) {
+      agent = uniqueId('agent', new Set([...namedAgentIds(), ...store.listPersonas().filter((p) => p.channel === channel).map((p) => p.agent)]));
+      fallbackName = agentText.replace(/\s+/g, ' ').slice(0, 40);
+    }
     if (!hostId || !path || !channel || !agent) {
       return res.status(400).json({ error: 'host_id, path, channel and agent are required' });
     }
@@ -6904,7 +6929,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // (site-designer, 2026-12-07, the wizard's Name → Role rule). `persona`
     // above is the older field, which does set the name: board.mobile
     // promises that, so this is a field of its own beside it.
-    const personaNew = !persona && typeof req.body?.persona_new === 'string' ? (str(req.body.persona_new) ?? '').slice(0, 40) || null : null;
+    const personaNew = !persona && typeof req.body?.persona_new === 'string' ? (str(req.body.persona_new) ?? '').slice(0, 40) || null : (!persona ? fallbackName : null);
     const nowMs = Date.now();
     const hostRow = store.listHosts().find((h) => h.host_id === hostId);
     const offered = live.folders.get(hostId);
@@ -6932,8 +6957,23 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     }
     // `seat`: "New desk here" — a second desk for the folder's agent, on this
     // floor, with a session of its own; the folder's own desk is left as it is.
-    return seatDesk(res, { hostRow, folder, path, channel, agent, persona, personaNew, nowMs, open: req.body?.open !== false, fromBoard: str(req.body?.from_board), seat: req.body?.seat === true });
+    const out = seatDesk(res, { hostRow, folder, path, channel, agent, persona, personaNew, nowMs, open: req.body?.open !== false, fromBoard: str(req.body?.from_board), seat: req.body?.seat === true });
+    // The typed words become the new floor's title once the take is taken,
+    // never before: a refused take leaves no floor behind with a title.
+    if (floorTitle && res.statusCode < 300) store.setFloorTitle(channel, floorTitle);
+    return out;
   });
+
+  /** Each floor's title, by id, for numbering a new floor's title. */
+  function floorTitles() {
+    return Object.fromEntries(store.listChannelFlags().filter((f) => f.title).map((f) => [f.channel, f.title]));
+  }
+
+  /** The agent ids the board keeps a name or a face for: a fallback id
+   *  never takes one, or the new agent would wear that agent's (as New team). */
+  function namedAgentIds() {
+    return Object.entries(store.listProfiles()).filter(([, x]) => x?.persona || x?.shirt || x?.hair || x?.skin).map(([id]) => id);
+  }
 
   /**
    * What became of a take: `asked` while the host has it, then `seated` or
@@ -6985,7 +7025,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (guestOf(req)) return res.status(403).json({ error: 'A new team is made on its owner\'s board.', code: 'relay_guest_scope' });
     const profiles = store.listProfiles();
     const taken = Object.entries(profiles).filter(([, x]) => x?.persona || x?.shirt || x?.hair || x?.skin).map(([id]) => id);
-    const plan = teamPlan(req.body, { channels: store.listAllChannels(), taken });
+    const plan = teamPlan(req.body, { channels: store.listAllChannels(), taken, titles: floorTitles() });
     if (plan.error) return res.status(400).json(plan);
     const nowMs = Date.now();
     let hostRow = null;

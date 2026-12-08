@@ -501,6 +501,10 @@ export function openDb(path) {
   // row), never spoke (no turns), and is not a second session.
   // Kept on the handle for makeStore, which opens no database of its own.
   const neverSeated = db.neverSeated = [];
+  // Read below, and added further down for every other reader: here first,
+  // since a database from before them reaches this heal first.
+  addColumn(db, 'host_outbox', 'boot', 'TEXT');
+  addColumn(db, 'host_outbox', 'done_at', 'TEXT');
   {
     const never = db.prepare(`SELECT p.channel, p.agent FROM personas p
       WHERE EXISTS (SELECT 1 FROM admin_events e WHERE e.channel = p.channel AND e.target = p.agent AND e.action = 'desk.take')
@@ -509,7 +513,7 @@ export function openDb(path) {
         AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.channel = p.channel AND a.agent = p.agent)
         AND NOT EXISTS (SELECT 1 FROM turns t WHERE t.channel = p.channel AND t.agent = p.agent)
         AND NOT EXISTS (SELECT 1 FROM desk_twins w WHERE w.channel = p.channel AND w.agent = p.agent)`).all();
-    const lastBind = db.prepare(`SELECT o.id, o.host_id, o.payload, o.taken_at FROM host_outbox o
+    const lastBind = db.prepare(`SELECT o.id, o.host_id, o.payload, o.taken_at, o.done_at FROM host_outbox o
       WHERE o.channel = ? AND o.agent = ? AND o.kind = 'bind' AND EXISTS (SELECT 1 FROM hosts h WHERE h.host_id = o.host_id)
       ORDER BY o.id DESC LIMIT 1`);
     // A folder some desk is seated on now, on the same host (QA's #82
@@ -530,6 +534,15 @@ export function openDb(path) {
     const newest = new Map();
     for (const { channel, agent } of never) {
       const w = lastBind.get(channel, agent);
+      // A bind the host has taken and not yet said done is in flight, not
+      // refused: the board restarted while the host was binding it (QA's #82
+      // review, Low: re-sent, it was a second bind, and the feed called it "a
+      // take from before 0.17.11"). It is left as it is, neither asked again
+      // nor cleared: the host's `bound` or its refusal settles it, and a host
+      // that went away has it handed back or said lost at its next
+      // registration (takeHostWork's guarantee). A refused take has always
+      // been said done, since the host says each item finished.
+      if (w?.taken_at && !w.done_at) continue;
       let payload = null;
       try { payload = w ? JSON.parse(w.payload) : null; } catch { payload = null; }
       if (!payload?.path) { clear(channel, agent, 'with nothing left to ask again from'); continue; }

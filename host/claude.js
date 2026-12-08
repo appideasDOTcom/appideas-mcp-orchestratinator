@@ -1627,3 +1627,41 @@ export async function releaseBackground(held) {
     await new Promise((res) => setTimeout(res, 250));
   }
 }
+
+/**
+ * The person's Documents folder: where a team is made when none is chosen
+ * (`<Documents>/orchestratinator/<team>`, costmo, 2026-12-07).
+ *
+ * On Windows it is often not `<home>\Documents`: OneDrive's folder backup,
+ * on by default on many Windows 11 installs, moves Documents to
+ * `<home>\OneDrive\Documents`, and a team made in the old path works but is
+ * not where Explorer shows Documents (QA's #82 review, Low, 0.17.13). The
+ * known folder is what Explorer uses, and its path is the `Personal` value
+ * under User Shell Folders, a REG_EXPAND_SZ holding `%USERPROFILE%`-style
+ * variables. Read with `reg query`, which every Windows has; anything it
+ * cannot give (no value, a variable not set, a path that is not absolute)
+ * falls back to `<home>\Documents`. Elsewhere it is `<home>/Documents`.
+ *
+ * The value's shape is Microsoft's documented one; on a real redirected PC it
+ * has not been read yet (the PC was offline the day this was written).
+ */
+const SHELL_FOLDERS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders';
+export function shellFolderOf(stdout, env = process.env) {
+  const m = /^\s*Personal\s+REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/m.exec(String(stdout ?? ''));
+  if (!m) return null;
+  const keys = Object.keys(env ?? {});
+  let missing = false;
+  const path = m[1].replace(/%([^%]+)%/g, (_, name) => {
+    const k = keys.find((x) => x.toLowerCase() === name.toLowerCase());
+    const v = k ? env[k] : undefined;
+    if (typeof v !== 'string' || !v) { missing = true; return ''; }
+    return v;
+  });
+  if (missing || !/^(?:[A-Za-z]:[\\/]|\\\\)/.test(path)) return null;
+  return path.replace(/[\\/]+$/, '');
+}
+export function documentsDir({ platform = process.platform, home = homedir(), env = process.env, query = () => execFileSync('reg', ['query', SHELL_FOLDERS, '/v', 'Personal'], { encoding: 'utf8', timeout: 5000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }) } = {}) {
+  const fallback = join(home, 'Documents');
+  if (platform !== 'win32') return fallback;
+  try { return shellFolderOf(query(), env) ?? fallback; } catch { return fallback; }
+}

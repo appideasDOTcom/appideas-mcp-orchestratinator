@@ -2688,10 +2688,24 @@ try {
     eq([twiceBody.channel, twiceBody.title], ['garden-planner-2', 'Garden Planner 2'], 'a second team of the same name takes -2, and its title says so');
     eq((await json('/api/floor/team', { title: 'Dupes', host_id: 'host-test-1', agents: [{ name: 'QA' }, { name: 'qa' }] })).status, 400, 'two agents of one id on a team is refused');
     eq((await json('/api/floor/team', { title: '!!!' })).status, 400, 'a name with no letter or digit in it is refused');
-    // Left as the rows after this expect them: those two desks left, their
+    // An agent's folder that is there already in the team folder chosen
+    // (0.17.13, QA's #82 inversion H2: nothing read it red). The agent takes
+    // -2 beside it, and what was there is left exactly as it was.
+    const seedBase = `${HOME}/teams/seed-room`;
+    mkdirSync(`${seedBase}/planner`, { recursive: true });
+    writeFileSync(`${seedBase}/planner/CLAUDE.md`, 'somebody else\'s planner\n');
+    const seed = await json('/api/floor/team', { title: 'Seed Room', host_id: 'host-test-1', base: seedBase, agents: [{ name: 'Planner' }] });
+    eq(seed.status, 200, 'the fixture: a team of one asked for in a folder of the person\'s choosing');
+    const seedUp = await until(async () => (deskOn(await floor(), 'seed-room', 'planner')?.hosted?.live ? true : null), 30000);
+    assert(!!seedUp, 'the fixture: its agent is seated');
+    eq([existsSync(`${seedBase}/planner-2/CLAUDE.md`), localCfg().projects?.[`${seedBase}/planner-2`]?.mcpServers?.orchestratinator?.headers?.['X-Agent']], [true, 'planner'],
+      'an agent whose folder is there already in the team folder gets planner-2 beside it, and is bound there');
+    eq(readFileSync(`${seedBase}/planner/CLAUDE.md`, 'utf8'), 'somebody else\'s planner\n', 'and the folder that was there is left exactly as it was');
+    // Left as the rows after this expect them: those desks left, their
     // processes ended.
     for (const a of ['planner', 'seed-buyer']) eq((await json('/api/floor/desk/leave', { channel: 'garden-planner', agent: a })).status, 200, `the fixture: ${a} left`);
-    assert(await until(async () => { const f = await floor(); return ['planner', 'seed-buyer'].every((a) => deskOn(f, 'garden-planner', a)?.hosted?.state === 'offline') ? true : null; }, 20000), 'the fixture: both offline again');
+    eq((await json('/api/floor/desk/leave', { channel: 'seed-room', agent: 'planner' })).status, 200, 'the fixture: seed-room\'s planner left');
+    assert(await until(async () => { const f = await floor(); return ['planner', 'seed-buyer'].every((a) => deskOn(f, 'garden-planner', a)?.hosted?.state === 'offline') && deskOn(f, 'seed-room', 'planner')?.hosted?.state === 'offline' ? true : null; }, 20000), 'the fixture: all offline again');
   }
 
   // A host killed outright says nothing at the end, so what it finished has
