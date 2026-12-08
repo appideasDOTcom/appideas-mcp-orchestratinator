@@ -1648,8 +1648,11 @@ export async function releaseBackground(held) {
  * back as "Jos\uFFFD" and "设计师" as "???", lost before Node saw a byte.
  * PowerShell reads the raw value (`DoNotExpandEnvironmentNames`, so the
  * expansion stays ours and testable) and writes it as base64 of its UTF-8
- * bytes: plain ASCII on the pipe, whatever the code page. It costs
- * PowerShell's start once per host run (`documentsAt` caches it).
+ * bytes: plain ASCII on the pipe, whatever the code page. `-NoProfile` so a
+ * person's profile script neither runs nor prints into the answer. Async,
+ * because a cold PowerShell start takes seconds on some PCs and the host's
+ * event loop is the relay's (Host.documents in host/index.js reads it once a
+ * run, in the background).
  */
 const SHELL_FOLDERS_PS = "$k = Get-Item -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders'; "
   + "$v = $k.GetValue('Personal', $null, 'DoNotExpandEnvironmentNames'); "
@@ -1672,11 +1675,11 @@ export function shellFolderOf(stdout, env = process.env) {
   if (missing || !/^(?:[A-Za-z]:[\\/]|\\\\)/.test(path)) return null;
   return path.replace(/[\\/]+$/, '');
 }
-export function documentsDir({ platform = process.platform, home = homedir(), env = process.env, exists = existsSync, query = () => execFileSync(docsPowerShell(), ['-NoProfile', '-NonInteractive', '-Command', SHELL_FOLDERS_PS], { encoding: 'utf8', timeout: 10000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }) } = {}) {
+export async function documentsDir({ platform = process.platform, home = homedir(), env = process.env, exists = existsSync, query = () => run(docsPowerShell(), ['-NoProfile', '-NonInteractive', '-Command', SHELL_FOLDERS_PS], { encoding: 'utf8', timeout: 10000, windowsHide: true }).then((r) => r.stdout) } = {}) {
   const fallback = join(home, 'Documents');
   if (platform !== 'win32') return fallback;
   try {
-    const found = shellFolderOf(query(), env);
+    const found = shellFolderOf(await query(), env);
     return found && exists(found) ? found : fallback;
   } catch { return fallback; }
 }

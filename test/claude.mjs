@@ -416,13 +416,21 @@ try {
     eq([W.shellFolderOf(ps('%USERPROFILE%\\Société\\Documents'), { USERPROFILE: 'C:\\Users\\José' }), W.shellFolderOf(ps('C:\\Users\\设计师\\OneDrive\\文档'), {})],
       ['C:\\Users\\José\\Société\\Documents', 'C:\\Users\\设计师\\OneDrive\\文档'], 'an accented or CJK path comes back exactly, in a variable or in the value');
     const asked = [];
-    eq(W.documentsDir({ platform: 'win32', home: 'C:\\Users\\gail', env, exists: on, query: () => { asked.push(1); return out; } }), 'C:\\Users\\gail\\OneDrive\\Documents', 'on Windows the team folder goes in the Documents Explorer shows');
+    eq(await W.documentsDir({ platform: 'win32', home: 'C:\\Users\\gail', env, exists: on, query: () => { asked.push(1); return out; } }), 'C:\\Users\\gail\\OneDrive\\Documents', 'on Windows the team folder goes in the Documents Explorer shows');
     const seen = [];
-    eq([W.documentsDir({ platform: 'win32', home: '/fake-home', env, exists: (p) => { seen.push(p); return false; }, query: () => out }), seen], [resolve('/fake-home', 'Documents'), ['C:\\Users\\gail\\OneDrive\\Documents']],
+    eq([await W.documentsDir({ platform: 'win32', home: '/fake-home', env, exists: (p) => { seen.push(p); return false; }, query: () => out }), seen], [resolve('/fake-home', 'Documents'), ['C:\\Users\\gail\\OneDrive\\Documents']],
       'a path that is not on disk is never used: Documents under the home, as before');
-    eq(W.documentsDir({ platform: 'win32', home: '/fake-home', env, exists: on, query: () => { throw new Error('reg failed'); } }), resolve('/fake-home', 'Documents'), 'and a query that fails falls back to Documents under the home, as before');
-    eq(W.documentsDir({ platform: 'win32', home: '/fake-home', env, exists: on, query: () => { throw Object.assign(new Error('spawnSync powershell.exe ETIMEDOUT'), { code: 'ETIMEDOUT' }); } }), resolve('/fake-home', 'Documents'), 'and so does one that times out');
-    eq([W.documentsDir({ platform: 'darwin', home: '/Users/gail', query: () => { asked.push(2); return out; } }), asked], ['/Users/gail/Documents', [1]], 'elsewhere it is Documents under the home, and the registry is never asked');
+    eq(await W.documentsDir({ platform: 'win32', home: '/fake-home', env, exists: on, query: () => { throw new Error('reg failed'); } }), resolve('/fake-home', 'Documents'), 'and a query that fails falls back to Documents under the home, as before');
+    eq(await W.documentsDir({ platform: 'win32', home: '/fake-home', env, exists: on, query: () => { throw Object.assign(new Error('spawnSync powershell.exe ETIMEDOUT'), { code: 'ETIMEDOUT' }); } }), resolve('/fake-home', 'Documents'), 'and so does one that times out');
+    {
+      let answer; const slow = new Promise((r) => { answer = r; });
+      const pending = W.documentsDir({ platform: 'win32', home: 'C:\\Users\\gail', env, exists: on, query: () => slow });
+      const first = await Promise.race([pending.then(() => 'answered'), new Promise((r) => setTimeout(() => r('still reading'), 50))]);
+      answer(out);
+      eq([first, await pending], ['still reading', 'C:\\Users\\gail\\OneDrive\\Documents'], 'the read never holds the caller: a slow PowerShell is awaited, not waited on (QA\'s #84 F1)');
+    }
+    eq(await W.documentsDir({ platform: 'win32', home: '/fake-home', env, exists: on, query: () => Promise.reject(Object.assign(new Error('Command failed: powershell.exe'), { killed: true, signal: 'SIGTERM' })) }), resolve('/fake-home', 'Documents'), 'and a PowerShell its timeout ended falls back too');
+    eq([await W.documentsDir({ platform: 'darwin', home: '/Users/gail', query: () => { asked.push(2); return out; } }), asked], ['/Users/gail/Documents', [1]], 'elsewhere it is Documents under the home, and the registry is never asked');
   }
 } catch (err) {
   console.log(`  ✗ the suite stopped: ${err.stack}`);

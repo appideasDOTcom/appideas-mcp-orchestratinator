@@ -449,10 +449,26 @@ class Host {
   }
 
   /** The person's Documents folder (W.documentsDir has why it is not always
-   *  <home>/Documents on Windows). Read once a run: `reg` is a process, and a
-   *  registration is once a minute. */
+   *  <home>/Documents on Windows). Read once a run, in the background: on
+   *  Windows it is a PowerShell start, seconds when cold (QA's #84 F1), and
+   *  a registration must not wait on it. Until it answers, a registration
+   *  says <home>/Documents, and the host registers again when it answers
+   *  with anything else, so the wizard's Folders line follows within the
+   *  read. A team waits for it (`documentsRead`). */
   documents() {
-    return (this.documentsAt ??= W.documentsDir());
+    if (this.documentsAt) return this.documentsAt;
+    this.readDocuments();
+    return join(homedir(), 'Documents');
+  }
+
+  readDocuments() {
+    return (this.documentsRead ??= W.documentsDir().then((dir) => {
+      this.documentsAt = dir;
+      if (dir !== join(homedir(), 'Documents') && !this.stopping) {
+        this.register().catch((err) => warn(`registering with the Documents folder: ${err.message}`));
+      }
+      return dir;
+    }));
   }
 
   async register() {
@@ -1486,6 +1502,7 @@ class Host {
     if (typeof p.base === 'string' && p.base) {
       base = p.base.replace(/^~(?=$|[\\/])/, homedir());
     } else {
+      await this.readDocuments();
       base = free(join(this.documents(), 'orchestratinator', String(channel).replace(/[\\/]/g, '-')));
     }
     if (!base) return refuse(agents, `not started: no free folder for the team under ${join(this.documents(), 'orchestratinator')}`);
