@@ -297,7 +297,7 @@ try {
     assert(a > 0 && b > a, 'the section is where its markers say');
     const tmp = `./data/header-${process.pid}.mjs`;
     const escFn = `const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));\n`;
-    writeFileSync(tmp, `${escFn}${src.slice(a, b)}\nexport { sharingFrom, headerPeople, headerPhones, headerIcons, headerIconHtml, peoplePopHtml, phonesPopHtml, aboutPopHtml, PHONE_ACTIVE_MS };\n`);
+    writeFileSync(tmp, `${escFn}${src.slice(a, b)}\nexport { sharingFrom, headerPeople, headerPhones, headerIcons, headerIconHtml, peoplePopHtml, phonesPopHtml, aboutPopHtml, keepWalk, PHONE_ACTIVE_MS };\n`);
     let m;
     try { m = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
     const html = readFileSync('src/ui/index.html', 'utf8');
@@ -362,6 +362,14 @@ try {
       assert(sw(on).includes('aria-checked="true"') && sw(on).includes('role="switch"'), 'on: a switch that says it is on');
       assert(sw(cutOn).includes('disabled') && sw(cutOn).includes('aria-checked="true"') && m.phonesPopHtml(cutOn).includes('Locked until the service is back.'), 'cut off from the service: disabled, its value kept, and why');
       assert(m.phonesPopHtml(on).includes('Phone alerts, even at your desk.'), 'the line under it says what changes');
+      // QA 0.17.12 F1: keyed by an id, so patchBody patches it in place and focus stays on it.
+      assert(sw(off).includes('id="hp-walkaway"') && sw(on).includes('id="hp-walkaway"'), 'the switch carries the same id on and off, so a press keeps its focus');
+      // QA 0.17.12 F2: a poll asked before the switch's answer carries the answer.
+      const pin = { value: true, upTo: 4 };
+      eq(m.keepWalk({ push: { walk_away: false }, x: 1 }, 3, pin), { push: { walk_away: true }, x: 1 }, 'a state asked before the answer: the answered value');
+      eq(m.keepWalk({ push: { walk_away: false } }, 4, pin).push.walk_away, true, 'the last state asked before the answer: still the answered value');
+      eq(m.keepWalk({ push: { walk_away: false } }, 5, pin).push.walk_away, false, 'a state asked after the answer: the board\'s word, whatever it is');
+      eq(m.keepWalk({ push: { walk_away: false } }, 1, null).push.walk_away, false, 'no answer yet: the board\'s word');
     }
 
     eq(m.headerIcons({ phones: pp, boards: [{ id: 'b' }], people: pe, building: { label: 'Main', title: 't' } }).map((i) => i.kind), ['phones', 'boards', 'people', 'buildings'],
@@ -651,6 +659,13 @@ try {
       eq([before.present.active, before.present.walk_away], [true, undefined], 'Walk away off: the app\'s word stands');
       eq(await scope('POST', '/api/admin/push/walk-away', { on: true }), 'relay_guest_scope', 'Walk away from a guest: refused');
       eq((await post('/api/admin/push/walk-away', { on: 'yes' })).body.code, 'bad_walk_away', 'anything but true or false: refused');
+      // QA 0.17.12 F3(c): the CSRF lock is on this route too (a guest is
+      // refused by the relay first, so only a page on another site shows it).
+      const xs = await post('/api/admin/push/walk-away', { on: true }, { origin: 'https://evil.example' });
+      eq([xs.status, (await st()).walk_away], [403, false], 'Walk away from another site: refused, and still off');
+      // QA 0.17.12 F3(b): a guest's /api/state carries no push.
+      const gs = await (await fetch(`${B}/api/state`, { headers: hdr(guest()) })).json();
+      eq([Array.isArray(gs.channels), 'push' in gs], [true, false], "a guest's /api/state: no Walk away");
       const r = await post('/api/admin/push/walk-away', { on: true });
       eq([r.status, r.body.walk_away, r.body.changed], [200, true, true], 'Walk away on');
       eq(await st(), { walk_away: true }, 'and the page reads it on /api/state');

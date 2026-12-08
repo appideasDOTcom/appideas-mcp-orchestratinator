@@ -345,6 +345,36 @@ await until(p, `${sw}?.disabled === false`, 'back in reach of the service: the s
 await p.press('#hdr-pop [data-hp="walkaway"]');
 await until(p, `${sw}?.getAttribute('aria-checked') === 'false' && !document.querySelector('[data-hpop="phones"] .ib-walk')`, 'a press turns it off, and the mark goes');
 ok(await boardWalk() === false, 'and the board has it off');
+
+// QA 0.17.12 F1: by keyboard, the switch keeps focus (it was replaced on
+// each press, focus fell to BODY, and the next Space scrolled the page).
+await p.evalJs(`window.__swEl = ${sw}; ${sw}.focus(); window.scrollTo(0, 0); 'ok'`);
+await p.key(' ', { text: ' ' });
+await until(p, `${sw}?.getAttribute('aria-checked') === 'true'`, 'Space on the focused switch turns it on');
+await new Promise((r) => setTimeout(r, 3000)); // a poll or two redraws the popout
+let kf = JSON.parse(await p.evalJs(`JSON.stringify({ same: ${sw} === window.__swEl, focused: document.activeElement === ${sw}, active: document.activeElement?.tagName })`));
+ok(kf.same && kf.focused, 'and it is the same element, still focused, after the polls that follow', JSON.stringify(kf));
+await p.key(' ', { text: ' ' });
+await until(p, `${sw}?.getAttribute('aria-checked') === 'false'`, 'a second Space turns it off again');
+kf = JSON.parse(await p.evalJs(`JSON.stringify({ focused: document.activeElement === ${sw}, scrollY: window.scrollY })`));
+ok(kf.focused && kf.scrollY === 0, 'still focused, and the page did not scroll', JSON.stringify(kf));
+ok(await boardWalk() === false, 'and the board has it off');
+
+// QA 0.17.12 F2: a poll asked before the press and answered after it does
+// not put the old value back. /api/state is held 1.8 s, and the press lands
+// while one is in flight.
+await p.evalJs(`window.__of = window.fetch; window.__inflight = 0; window.fetch = async (u, o) => { const st = String(u).includes('api/state'); if (st) window.__inflight++; try { const r = await window.__of(u, o); if (st) await new Promise((z) => setTimeout(z, 1800)); return r; } finally { if (st) window.__inflight--; } }; 'ok'`);
+await until(p, `window.__inflight > 0`, 'the fixture: a slowed /api/state poll is in flight');
+await p.evalJs(`window.__flips = []; window.__fl = setInterval(() => window.__flips.push(${sw}?.getAttribute('aria-checked') ?? 'none'), 100); 'ok'`);
+await p.press('#hdr-pop [data-hp="walkaway"]');
+await new Promise((r) => setTimeout(r, 6000));
+const flips = JSON.parse(await p.evalJs(`clearInterval(window.__fl); window.fetch = window.__of; JSON.stringify(window.__flips)`));
+const firstOn = flips.indexOf('true');
+ok(firstOn >= 0 && flips.slice(firstOn).every((v) => v === 'true'), 'once on, the switch never reads off again over 6 s of slowed polls', flips.join(''));
+ok(await boardWalk() === true, 'and the board has it on');
+await p.press('#hdr-pop [data-hp="walkaway"]');
+await until(p, `${sw}?.getAttribute('aria-checked') === 'false'`, 'the fixture: off again');
+ok(await boardWalk() === false, 'the fixture: the board has it off again');
 await p.key('Escape');
 console.log('\n(back to the people and phones rows)');
 await p.evalJs(`window.orchSharing.set({ on: true, tunnel: 'retrying', people: [], phones: [{ id: 'p1', name: 'iPhone', last_seen_at: new Date().toISOString() }] }); window.__guests = []; window.orchHeader.floor({})`);

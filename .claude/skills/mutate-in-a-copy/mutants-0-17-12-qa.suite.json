@@ -1,0 +1,8 @@
+[
+ ["F1: the switch has no key (replaced on each press)", "service", "src/ui/app.js", "<button type=\"button\" id=\"hp-walkaway\" class=\"hp-sw", "<button type=\"button\" class=\"hp-sw"],
+ ["F2: the pin is never applied", "service", "src/ui/app.js", "  if (!pin || !state || seq > pin.upTo) return state;", "  return state;"],
+ ["F2: the pin covers polls asked after the answer too", "service", "src/ui/app.js", "  if (!pin || !state || seq > pin.upTo) return state;", "  if (!pin || !state) return state;"],
+ ["F2: the pin stops one poll early", "service", "src/ui/app.js", "  if (!pin || !state || seq > pin.upTo) return state;", "  if (!pin || !state || seq >= pin.upTo) return state;"],
+ ["F3a: settings ride in a backup", "auth", "src/db.js", "export const BACKUP_TABLES = [\n  'messages',", "export const BACKUP_TABLES = [\n  'settings',\n  'messages',"],
+ ["F3b: a guest's /api/state carries push", "service", "src/web.js", "    if (guest) {\n      // A guest sees its card's buildings", "    state.push = { walk_away: walkAwayOn(store) };\n    if (guest) {\n      // A guest sees its card's buildings"]
+]

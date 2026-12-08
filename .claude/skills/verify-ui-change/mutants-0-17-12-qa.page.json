@@ -1,0 +1,4 @@
+[
+ ["F1: the switch has no key, so a press replaces it and drops focus", "src/ui/app.js", "<button type=\"button\" id=\"hp-walkaway\" class=\"hp-sw", "<button type=\"button\" class=\"hp-sw"],
+ ["F2: a poll asked before the switch's answer puts the old value back", "src/ui/app.js", "  if (!pin || !state || seq > pin.upTo) return state;", "  return state;"]
+]

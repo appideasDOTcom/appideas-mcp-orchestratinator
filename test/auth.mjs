@@ -197,8 +197,15 @@ try {
     const drifted = await (await get('/api/admin/backup')).json();
     assert(drifted.counts.messages > msgsBefore, 'the live board has drifted past the backup');
 
+    // Walk away (0.17.12, QA's F3a) is a setting of this board, not of the
+    // file: on after the backup was taken, it is still on after the restore.
+    eq((await postAdmin('push/walk-away', { on: true })).status, 200, 'the fixture: Walk away on, after the backup');
+    assert(!('settings' in doc.tables), 'a backup carries no settings (Walk away among them)');
+
     const done = await postAdmin('backup/restore', { backup: doc, confirm: 'RESTORE' });
     eq(done.status, 200, 'an exact confirmation restores');
+    eq((await (await get('/api/state')).json()).push?.walk_away, true, 'Walk away survives a restore');
+    await postAdmin('push/walk-away', { on: false });
     assert(done.json.rows > 0, `and reports the rows it loaded (${done.json.rows})`);
     assert(done.json.snapshot?.saved === true, 'having first written the pre-restore board to disk');
     if (done.json.snapshot?.path) snapshots.push(done.json.snapshot.path);

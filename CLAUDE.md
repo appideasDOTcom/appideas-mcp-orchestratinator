@@ -1280,7 +1280,7 @@ Released as core v0.17.11 = main c0ddb48 (PR #82's merge, the tree of
   `mutants-team.suite.json`, `mutants-team.page.json`,
   `mutants-team-guest.page.json` and `mutants-0-17-11-qa.suite.json` (10,
   all red beside green controls).
-- **Owed to 0.17.12** (QA, 9090):
+- **Owed to 0.17.13, as its first items** (QA, 9090; deferred from 0.17.12 by costmo's ruling, QA 9152):
   - Take a desk (`POST /api/floor/desk`) still refuses a CJK agent or floor
     name with `bad_name` (`src/floor.js` near 6850, words near 1395). It
     should take the wizard's fallback.
@@ -1297,6 +1297,9 @@ Released as core v0.17.11 = main c0ddb48 (PR #82's merge, the tree of
   - check-relayed read "Your license is on" after the page said "seat",
     four rows red and one passing vacuously. It reads "seat" now (45/45
     after the merge).
+  - From 0.17.12's QA round (QA 9162): a phone's "last seen" words
+    disagree between the header's popout (active for 90 s, then "2 min
+    ago") and the desktop app's Settings ("Used 1 minute ago").
 
 ## The 0.17.9 round, and the store round (2026-12-05 and 06)
 

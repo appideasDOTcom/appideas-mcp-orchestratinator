@@ -6360,6 +6360,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * the operator is not at the desk whatever the app says (pushSummary). The
    * switch is the header's phones popout; under /api/admin, so a guest never
    * reaches it, and the relayed owner (a phone) may.
+   *
+   * auth.adminGuard here is a second guard: web.js mounts the admin router,
+   * whose own adminGuard runs for every /api/admin path, ahead of this
+   * router. So removing this one alone changes nothing, and that mutant
+   * survives by design (QA, 0.17.12 F3c). With both removed, test:service's
+   * "Walk away from another site: refused" goes red (measured).
    */
   router.post('/api/admin/push/walk-away', auth.adminGuard, (req, res) => {
     const on = req.body?.on;

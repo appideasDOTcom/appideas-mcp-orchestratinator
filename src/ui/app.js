@@ -487,8 +487,12 @@ function walkAwayRowHtml(phones) {
   // site-designer's spec (0.17.12): the line says what changes, since "Walk
   // away" alone does not; while locked it says why, and that it heals.
   const line = off ? 'Locked until the service is back.' : 'Phone alerts, even at your desk.';
+  // The id is the switch's key for patchBody (keyOf): its class and
+  // aria-checked change on every press, so matched by place it was replaced
+  // and keyboard focus fell to BODY, where the next Space scrolled the page
+  // (QA, 0.17.12 F1). Keyed, it is patched in place and keeps focus.
   return `<div class="hp-row hp-walk${off ? ' dim' : ''}"><span class="hp-gr"><span class="hp-nm">Walk away</span><span class="hp-sub">${line}</span></span>
-      <button type="button" class="hp-sw${on ? ' on' : ''}" role="switch" aria-checked="${on ? 'true' : 'false'}" aria-label="Walk away" data-hp="walkaway"${off ? ' disabled' : ''}><span class="hp-knob" aria-hidden="true"></span></button></div>`;
+      <button type="button" id="hp-walkaway" class="hp-sw${on ? ' on' : ''}" role="switch" aria-checked="${on ? 'true' : 'false'}" aria-label="Walk away" data-hp="walkaway"${off ? ' disabled' : ''}><span class="hp-knob" aria-hidden="true"></span></button></div>`;
 }
 
 function buildingsPopHtml(picker) {
@@ -524,6 +528,11 @@ function aboutPopHtml({ server, totals = {}, viewer = null, app = null, update =
     ${check || update ? `<div class="hp-ft"><span class="muted">${esc(update ?? '')}</span>${check}</div>` : ''}`;
 }
 
+/** Walk away's pin applied to a state numbered seq: pure, lifted into test:service; the pin is hdr.walkPin, below. */
+function keepWalk(state, seq, pin) {
+  if (!pin || !state || seq > pin.upTo) return state;
+  return { ...state, push: { ...(state.push ?? {}), walk_away: pin.value } };
+}
 /* ---------- end header ---------- */
 
 /* ---------- a board that is away: what the page decides ---------- */
@@ -590,7 +599,20 @@ function setBuilding(id) {
    orchSharing). */
 // walkAway: the switch's value while its POST is in flight (null otherwise),
 // so a poll answered before the board took it does not flip it back.
-const hdr = { open: null, sharing: null, guests: [], sig: '', popSig: '', walkAway: null };
+const hdr = { open: null, sharing: null, guests: [], sig: '', popSig: '', walkAway: null, walkPin: null };
+// walkPin: Walk away's value as the board answered the switch's POST
+// ({value, upTo}: the number of the last /api/state asked before that
+// answer). Any state numbered up to it was asked before the write and may
+// have been answered before it, so it carries the pinned value; a state
+// asked later is the board's word. Never cleared, only replaced by the next
+// answer: a slow old poll can land after a newer one, and it is still old.
+// stateSeq numbers each /api/state as it is asked.
+let stateSeq = 0;
+/** /api/state, with Walk away's answered value kept over a poll asked before it. */
+async function getState() {
+  const seq = ++stateSeq;
+  return keepWalk(await getJson('./api/state'), seq, hdr.walkPin);
+}
 const guestBoards = { list: [] };
 function headerParts() {
   const v = ui.state?.viewer ?? globalThis.floorViewer?.() ?? null;
@@ -699,7 +721,15 @@ async function setWalkAway(want) {
     const body = await r.json().catch(() => ({}));
     if (r.ok && typeof body.walk_away === 'boolean') got = body.walk_away;
   } catch { /* refused or unreachable: the board's own value is drawn again */ }
-  if (got !== null && ui.state) ui.state.push = { ...(ui.state.push ?? {}), walk_away: got };
+  if (got !== null) {
+    if (ui.state) ui.state.push = { ...(ui.state.push ?? {}), walk_away: got };
+    // A poll asked before this answer may have been answered before the
+    // write and land after it, putting the old value back for a cycle (QA,
+    // 0.17.12 F2: about 2.5 s wrong with /api/state slowed). So the answer
+    // stands over every poll asked up to now, and the first poll asked
+    // after it is the board's word again (getState, keepWalk).
+    hdr.walkPin = { value: got, upTo: stateSeq };
+  }
   hdr.walkAway = null;
   drawHeader();
 }
@@ -2415,7 +2445,7 @@ async function buildingAct(path, body, { keepEdit = false } = {}) {
     const res = await fetch(`./api/admin/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
-    ui.state = await getJson('./api/state');
+    ui.state = await getState();
     noteBuildings(ui.state.buildings);
     drawHeader();
     // Drawn from the answer just fetched. The tick below draws it too, but
@@ -3163,7 +3193,7 @@ async function tick({ background = false } = {}) {
   inFlight = true;
   try {
     if (POPOUT || SETTINGS_PAGE) {
-      ui.state = await getJson('./api/state');
+      ui.state = await getState();
       noteBuildings(ui.state.buildings);
       renderBuildingsSection();
       // The settings page is drawn whole once, on its first state, and
@@ -3183,7 +3213,7 @@ async function tick({ background = false } = {}) {
     const qs = new URLSearchParams({ limit: String(ui.limit) });
     if (ui.channel) qs.set('channel', ui.channel);
     const [state, activity] = await Promise.all([
-      getJson('./api/state'),
+      getState(),
       getJson(`./api/activity?${qs}`),
     ]);
     ui.hasMore = activity.count >= ui.limit;
