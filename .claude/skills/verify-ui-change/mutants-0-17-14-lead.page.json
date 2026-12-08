@@ -64,5 +64,11 @@
   "src/ui/floor.js",
   "transform: `translate(${PLATE_FLAG_W / 2 - w / 2 - PLATE_FLAG_W} -11)`",
   "transform: `translate(${PLATE_FLAG_W / 2 + w / 2 + 3} -11)`"
+ ],
+ [
+  "B: the room draws the lead notices (page)",
+  "src/ui/floor.js",
+  "        if (t.role === 'context' && t.tool_name === 'meeting-lead') continue;\n",
+  ""
  ]
 ]

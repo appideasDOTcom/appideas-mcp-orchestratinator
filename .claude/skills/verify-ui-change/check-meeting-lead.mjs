@@ -20,12 +20,14 @@
  * Every assertion reads the page, the board's payload or what the host was
  * handed (work.jsonl).
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { open, attach } from './drive.mjs';
 
 const base = process.argv[2] ?? 'http://localhost:9031';
 const shots = process.argv[3] ?? '/tmp';
 const WORK = process.argv[4];
+const CTL = process.argv[5];
+const setCtl = (o) => { if (CTL) writeFileSync(CTL, JSON.stringify(o)); };
 const KEY = 'k';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -89,6 +91,11 @@ ok(!!await until(async () => (await lwLead()).join() === 'Cy leads'), 'the Meeti
 await floor.shot(`${shots}/lead-floor.png`, null, { scale: 1 }).catch(() => {});
 await lw.shot(`${shots}/lead-meetings.png`, null, { scale: 1 }).catch(() => {});
 ok(!!await until(async () => (await notes()).some((t) => /^Cy leads this meeting\. Questions for you go to Cy first\.$/.test(t)), 10000), 'the room says Cy leads, and that questions go to Cy first', JSON.stringify(await notes()));
+// Each desk's own copy of that (a <meeting-lead> context line, as a real
+// host files it) is on the board and not in the room's transcript.
+const filed = await until(async () => { const r = await (await fetch(`${base}/api/floor/meeting/turns?id=${id}`)).json(); const n = (r.rows ?? []).filter((t) => t.tool_name === 'meeting-lead').length; return n >= 3 ? n : null; }, 10000);
+ok(!!filed, 'the fixture: each desk\'s lead notice is filed as a meeting-lead line', String(filed));
+ok(!await m.evalJs(`[...document.querySelectorAll('#p-turns .t-context')].some((n) => /meeting-lead|leads this meeting\. Send questions/.test(n.textContent))`), 'and the room\'s transcript draws none of them');
 await m.shot(`${shots}/lead-set.png`, null, { scale: 1 }).catch(() => {});
 
 console.log('\nBo asks the operator a question');
@@ -101,11 +108,14 @@ const handed = await until(async () => { const w = work().slice(w0); return w.so
 ok(!!handed, 'Bo\'s host was handed the deny, and Cy\'s the question', JSON.stringify(work().slice(w0).map((x) => [x.kind, x.agent])));
 
 console.log('\nthe lead changed from a phone');
+// The desks stay silent this time, so the floor redraws for the lead alone.
+setCtl({ silent: ['meeting-lead'] });
 await post('/api/floor/meeting/lead', { id, agent: 'dee' });
 ok(!!await until(async () => (await sel())?.text === '⚑ Lead: Dee' && (await flags()).cards.join() === 'dee', 10000), 'the window follows: Dee wears the flag', JSON.stringify([await sel(), await flags()]));
 ok(!!await until(async () => (await notes()).some((t) => /^Dee leads this meeting/.test(t)), 10000), 'and says Dee leads', JSON.stringify(await notes()));
 ok(!!await until(async () => { const v = await plateFlags(); return v.length === 1 && v[0].agent === 'dee'; }), 'the floor\'s flag moves to Dee', JSON.stringify(await plateFlags()));
 ok(!!await until(async () => (await lwLead()).join() === 'Dee leads'), 'and the Meetings row says Dee leads', JSON.stringify(await lwLead()));
+setCtl({});
 
 console.log('\nno lead again');
 await pick('-none-');

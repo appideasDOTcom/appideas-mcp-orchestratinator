@@ -7562,6 +7562,11 @@ try {
     passed = await leadLines('lia');
     assert(passed.length === 1 && /^<meeting-lead>Maxine \(max\), who leads this meeting/.test(passed[0].payload.text), `and the line names it "Maxine (max)" — ${passed[0]?.payload?.text}`);
     await lmcp('lia', 'poll_messages', {});
+    // Only mail with the lead is passed: two members write to each other as
+    // they always have, and poll for it themselves.
+    await lmcp('ned', 'send_message', { to: 'lia', body: 'Not from the lead.' });
+    eq((await leadLines('lia', 6500)).length, 0, 'a member\'s mail to another member is not said into its conversation');
+    await lmcp('lia', 'poll_messages', {});
     // A member whose own Claude Code is asking is told after the answer, as
     // a room's notice is.
     await lEvents([qAsk('lia', 'lp-2', 'permission')]);
