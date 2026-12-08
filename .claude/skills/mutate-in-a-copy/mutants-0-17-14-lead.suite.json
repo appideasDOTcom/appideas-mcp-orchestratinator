@@ -103,5 +103,68 @@
   "src/floor.js",
   "    lead: (() => { const l = meetingLead(r); return l ? { agent: l, persona: desk(l)?.persona ?? l } : null; })(),",
   ""
+ ],
+ [
+  "B: the lead's mail is never said to the member",
+  "floor",
+  "src/floor.js",
+  "    try { passLeadMail(); } catch (err) { console.error(`[floor] lead mail: ${err.message}`); }\n",
+  ""
+ ],
+ [
+  "B: the lead's mail is said at every look",
+  "floor",
+  "src/floor.js",
+  "        live.leadPassed.set(k, u.id);\n",
+  ""
+ ],
+ [
+  "B: the lead's mail is said to a member that is asking",
+  "floor",
+  "src/floor.js",
+  "        if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted)) continue;\n        store.enqueueHostWork(check.hosted.host_id, r.channel, p.agent, 'chat', { text: leadMailText(",
+  "        if (check.error || signedOutWhy(check.hosted)) continue;\n        store.enqueueHostWork(check.hosted.host_id, r.channel, p.agent, 'chat', { text: leadMailText("
+ ],
+ [
+  "B: no lead says nothing of a question already sent",
+  "floor",
+  "src/floor.js",
+  "  const pending = was && was !== me ?",
+  "  const pending = false ?"
+ ],
+ [
+  "B: an old lead is not told to answer what it has",
+  "floor",
+  "src/floor.js",
+  "'You no longer lead this meeting. Still answer, on the board, the questions already passed to you. '",
+  "'You no longer lead this meeting. '"
+ ],
+ [
+  "B: the lead's notices carry the room's tag",
+  "floor",
+  "src/floor.js",
+  "export const LEAD_NOTICE_TAG = 'meeting-lead';",
+  "export const LEAD_NOTICE_TAG = 'meeting-room';"
+ ],
+ [
+  "B: the room draws the lead notices",
+  "floor",
+  "src/ui/floor.js",
+  "        if (t.role === 'context' && t.tool_name === 'meeting-lead') continue;\n",
+  ""
+ ],
+ [
+  "B: agents are named by id only",
+  "floor",
+  "src/db.js",
+  "      return p && p.trim() && p.trim().toLowerCase() !== String(agent).toLowerCase() ? `${p.trim()} (${agent})` : agent;",
+  "      return agent;"
+ ],
+ [
+  "B: the lead's mail counts what the member sent",
+  "floor",
+  "src/db.js",
+  "          ON m.channel = a.channel AND m.id > a.poll_cursor AND m.from_agent = @lead",
+  "          ON m.channel = a.channel AND m.id > a.poll_cursor"
  ]
 ]

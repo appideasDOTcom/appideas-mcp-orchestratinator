@@ -59,6 +59,12 @@ await m.waitFor(`document.querySelectorAll('.m-part').length === 3`, { timeout: 
 const sel = () => m.evalJs(`JSON.stringify((() => { const s = document.querySelector('.m-lead-pick'); return s ? { text: s.selectedOptions[0]?.textContent, on: s.classList.contains('on'), disabled: s.disabled, colour: getComputedStyle(s).color, opts: [...s.options].map((o) => o.textContent) } : null; })())`).then(JSON.parse);
 const flags = () => m.evalJs(`JSON.stringify({ cards: [...document.querySelectorAll('.m-part')].filter((p) => p.querySelector('.m-lead')).map((p) => p.dataset.forAgent), chips: [...document.querySelectorAll('.m-to .m-to-one')].filter((c) => c.querySelector('.m-leadGlyph')).map((c) => c.dataset.agent) })`).then(JSON.parse);
 const notes = () => m.evalJs(`JSON.stringify([...document.querySelectorAll('#p-turns .m-note .t-text')].map((n) => n.textContent))`).then(JSON.parse);
+// The floor's meeting box and the Meetings window show the lead and never
+// set it (site-designer's v1.1): the flag before the lead desk's name, and
+// "⚑ <name> leads" on the meeting's row.
+const plateFlags = () => floor.evalJs(`JSON.stringify((() => { const box = document.querySelector('svg.room[data-channel="lab"] .meetBox[data-meeting="${id}"]')?.getBoundingClientRect(); return [...document.querySelectorAll('svg.room[data-channel="lab"] .plate')].filter((p) => p.querySelector('.plateLead')).map((p) => { const f = p.querySelector('.plateLead').getBoundingClientRect(); const n = p.querySelector('.plateName').getBoundingClientRect(); return { agent: p.dataset.agent, before: f.right <= n.left + 1, inBox: !!box && f.left >= box.left && n.right <= box.right }; }); })())`).then(JSON.parse);
+const lw = await open({ base: `${base}/?meetings=1`, ready: `!!document.querySelector('#listwin .lw-mrow')` });
+const lwLead = () => lw.evalJs(`JSON.stringify([...document.querySelectorAll('#listwin .lw-mrow:not(.past) .lw-lead')].map((x) => x.textContent.trim()))`).then(JSON.parse);
 const pick = (v) => m.evalJs(`(() => { const s = document.querySelector('.m-lead-pick'); s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
 
 console.log('\nno lead');
@@ -76,6 +82,12 @@ const f1 = await until(async () => { const v = await flags(); return v.cards.joi
 ok(!!f1, 'Cy\'s card carries the flag and LEAD, and its To chip the flag', JSON.stringify(await flags()));
 ok(/lead/i.test(await m.evalJs(`document.querySelector('.m-part[data-for-agent="cy"] .m-lead')?.textContent ?? ''`)), 'the card says Lead');
 ok((await floorNow()).meetings.find((x) => x.id === id)?.lead?.agent === 'cy', 'the board says Cy leads');
+const pf1 = await until(async () => { const v = await plateFlags(); return v.length === 1 && v[0].agent === 'cy' ? v : null; });
+ok(!!pf1, 'on the floor, the flag stands on Cy\'s nameplate in the meeting\'s box, and nobody else\'s', JSON.stringify(await plateFlags()));
+ok(!!pf1?.[0]?.before && !!pf1?.[0]?.inBox, 'before the name, and inside the box', JSON.stringify(pf1));
+ok(!!await until(async () => (await lwLead()).join() === 'Cy leads'), 'the Meetings window\'s row says "⚑ Cy leads"', JSON.stringify(await lwLead()));
+await floor.shot(`${shots}/lead-floor.png`, null, { scale: 1 }).catch(() => {});
+await lw.shot(`${shots}/lead-meetings.png`, null, { scale: 1 }).catch(() => {});
 ok(!!await until(async () => (await notes()).some((t) => /^Cy leads this meeting\. Questions for you go to Cy first\.$/.test(t)), 10000), 'the room says Cy leads, and that questions go to Cy first', JSON.stringify(await notes()));
 await m.shot(`${shots}/lead-set.png`, null, { scale: 1 }).catch(() => {});
 
@@ -92,6 +104,8 @@ console.log('\nthe lead changed from a phone');
 await post('/api/floor/meeting/lead', { id, agent: 'dee' });
 ok(!!await until(async () => (await sel())?.text === '⚑ Lead: Dee' && (await flags()).cards.join() === 'dee', 10000), 'the window follows: Dee wears the flag', JSON.stringify([await sel(), await flags()]));
 ok(!!await until(async () => (await notes()).some((t) => /^Dee leads this meeting/.test(t)), 10000), 'and says Dee leads', JSON.stringify(await notes()));
+ok(!!await until(async () => { const v = await plateFlags(); return v.length === 1 && v[0].agent === 'dee'; }), 'the floor\'s flag moves to Dee', JSON.stringify(await plateFlags()));
+ok(!!await until(async () => (await lwLead()).join() === 'Dee leads'), 'and the Meetings row says Dee leads', JSON.stringify(await lwLead()));
 
 console.log('\nno lead again');
 await pick('-none-');
@@ -99,6 +113,7 @@ ok(!!await until(async () => { const v = await sel(); return v?.text === 'No lea
 ok(!!await until(async () => { const v = await flags(); return !v.cards.length && !v.chips.length; }), 'and nobody wears the flag', JSON.stringify(await flags()));
 ok(!!await until(async () => (await notes()).some((t) => t === 'This meeting has no lead. Questions come to you.'), 10000), 'the room says questions come to you', JSON.stringify(await notes()));
 ok((await floorNow()).meetings.find((x) => x.id === id)?.lead === null, 'the board has no lead');
+ok(!!await until(async () => !(await plateFlags()).length && !(await lwLead()).length), 'and the floor and the Meetings window show no flag', JSON.stringify([await plateFlags(), await lwLead()]));
 
 console.log('\nthe floor\'s head sticks under the top bar');
 await floor.resize(1200, 560);

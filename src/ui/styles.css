@@ -2134,6 +2134,9 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
 .m-lead-pick { font-size: 12px; max-width: 220px; color: var(--muted); }
 .m-lead-pick.on { color: var(--accent); border-color: var(--accent); }
 .m-lead-pick option { color: var(--text); }
+.plate .plateLead { color: var(--accent); pointer-events: none; }
+.lw-lead { display: inline-flex; align-items: center; gap: 3px; color: var(--accent); font-weight: 600; }
+.lw-lead .m-leadGlyph { width: 11px; height: 11px; }
 /* The box is a control: a click outside its buttons hides or shows this
    desk's part of the transcript. Hidden reads as off without dimming its
    badges, bell or stop sign, which all still work. */

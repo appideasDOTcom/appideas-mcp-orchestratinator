@@ -2534,8 +2534,22 @@
     // Each line is one line, cut to fit with "…" (plateLine), and a cut
     // plate carries both lines whole as its hover: the browser's own
     // tooltip, which is all costmo asked for to read the rest.
-    const name = plateLine('plateName', plateName(d), 0);
+    // The meeting's lead (0.17.14, site-designer's v1.1): the flag before its
+    // name, in the meeting's box. The floor shows the lead and never sets it.
+    // Flag and name are centred together, and the name is cut that much
+    // shorter, so neither runs out of the box.
+    const leads = leadsMeeting(d, channel);
+    const name = plateLine('plateName', plateName(d), 0, '', leads ? { maxW: PLATE_MAX_W - PLATE_FLAG_W, x: PLATE_FLAG_W / 2 } : {});
     plate.appendChild(name.node);
+    if (leads) {
+      const w = textWidth('plateName', name.node.textContent);
+      const flag = el('g', { class: 'plateLead', transform: `translate(${PLATE_FLAG_W / 2 - w / 2 - PLATE_FLAG_W} -11)` });
+      flag.innerHTML = LEAD_FLAG;
+      const tip = el('title');
+      tip.textContent = `${plateName(d)} leads this meeting`;
+      flag.appendChild(tip);
+      plate.appendChild(flag);
+    }
     const role = plateLine('plateRole', String(d.agent), 15, plateState(d));
     plate.appendChild(role.node);
     if (name.cut || role.cut) {
@@ -3154,6 +3168,12 @@
       + (hidden ? ' It was hidden before it joined: it stands in the meeting’s box while the meeting lasts, and is its pill again when the meeting ends.' : '');
   }
 
+  /** Whether desk `d` on `channel` leads the meeting it stands in (the payload's meetings[].lead). */
+  function leadsMeeting(d, channel) {
+    if (d?.meeting == null) return false;
+    return (floor?.meetings ?? []).some((m) => m.channel === channel && String(m.id) === String(d.meeting) && m.lead?.agent === d.agent);
+  }
+
   /**
    * The name on a nameplate. A second session of an agent on its floor
    * (`twin`: qa-2 beside qa) carries the agent's own name and face, so the
@@ -3216,6 +3236,8 @@
      GAP's worth of air. "Orchestratinator Desktop Dev", the longest name on
      the live board, fits uncut. */
   const PLATE_MAX_W = DESK_W + (MEET_PAD_X - 3) * 2;
+  /* The lead's flag before its name (13 units of flag, 3 of air). */
+  const PLATE_FLAG_W = 16;
 
   /* What a line of text measures in a class's font. One hidden <svg> in the
      page, so the class's own CSS applies exactly as it does on the floor; a
@@ -3244,9 +3266,9 @@
   }
 
   /** A nameplate's line: cut to PLATE_MAX_W in its own font, `keep` kept whole after the cut. */
-  function plateLine(cls, text, y, keep = '') {
-    const t = el('text', { x: 0, y, class: cls, 'text-anchor': 'middle' });
-    const fit = clampLine(text, PLATE_MAX_W, (s) => textWidth(cls, s), keep);
+  function plateLine(cls, text, y, keep = '', { maxW = PLATE_MAX_W, x = 0 } = {}) {
+    const t = el('text', { x, y, class: cls, 'text-anchor': 'middle' });
+    const fit = clampLine(text, maxW, (s) => textWidth(cls, s), keep);
     t.textContent = fit.text;
     return { node: t, cut: fit.cut };
   }
@@ -6453,6 +6475,11 @@
     for (const p of parts ?? []) {
       for (const t of p.turns ?? []) {
         if (used.has(`${p.agent}|${t.id}`)) continue;
+        // The board's lead notices to each desk (0.17.14) are the agents'
+        // copies of what the room's own note says once: drawn here they put
+        // ids and a tool name in front of the operator three times a change
+        // (site-designer's review of PATCH A). The desk's panel keeps them.
+        if (t.role === 'context' && t.tool_name === 'meeting-lead') continue;
         if (t.role === 'user' && t.nudge !== 'autopilot') loose.push({ agent: p.agent, t });
         else items.push({ key: `t:${t.id}`, kind: 'turn', agent: p.agent, turn: t, order: t.id, tie: 0 });
       }
@@ -9692,7 +9719,7 @@
         ${faceStack(m.channel, agents)}
         <span class="lw-words">
           <span class="lw-t">${esc(peopleTitle(names) || 'Nobody yet')}</span>
-          <span class="lw-m">Meeting ${esc(m.id)} · ${esc(floorTitle(m.channel))}</span>
+          <span class="lw-m">${m.lead?.agent ? `<span class="lw-lead" title="${esc(LEAD_TITLE)}"><svg class="m-leadGlyph" viewBox="0 0 16 16" aria-hidden="true">${LEAD_FLAG}</svg>${esc(nameOn(m.channel, m.lead.agent))} leads</span> · ` : ''}Meeting ${esc(m.id)} · ${esc(floorTitle(m.channel))}</span>
           <span class="lw-m">${here ? 'Open in a window' : 'No window open'}</span>
           ${chips ? `<span class="lw-chips">${chips}</span>` : ''}
         </span>
@@ -10242,7 +10269,9 @@
     for (const k of [...ui.meetEnding.keys()]) if (!boxed.has(k)) ui.meetEnding.delete(k);
     const meets = shown.map((c) => floorRows(c).drawn.map((d) => meetBoxOf(c.channel, d.agent)).filter(Boolean)
       .map((k) => [k, meetEndingNow(/^\d+$/.test(k) ? k : null)]));
-    const sig = JSON.stringify([ui.floorFilter, shown, sel, meets]);
+    // And who leads each meeting: the flag on its desk's nameplate (0.17.14).
+    const leads = (floor?.meetings ?? []).map((m) => [m.id, m.lead?.agent ?? null]);
+    const sig = JSON.stringify([ui.floorFilter, shown, sel, meets, leads]);
     if (sig !== ui.roomsSig) {
       ui.roomsSig = sig;
       // Keyboard focus on a bulk control survives the rebuild. Space on a

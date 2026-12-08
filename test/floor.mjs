@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, leadMailText, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS } from '../src/floor.js';
 import { addressed, otherSessions } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -5592,6 +5592,11 @@ try {
     eq(items.find((it) => it.key === 'u:30').agents, ['bo', 'cy'], 'the same words on two desks within two minutes, not sent by this window, are one message to both');
     eq(pg.meetingItems([{ agent: 'bo', turns: [{ id: 1, role: 'user', text: 'x', created_at: '2026-11-05T10:00:00Z' }] }, { agent: 'cy', turns: [{ id: 2, role: 'user', text: 'x', created_at: '2026-11-05T10:05:00Z' }] }], [], [])
       .map((it) => it.key), ['u:1', 'u:2'], 'and five minutes apart they are two');
+    // 0.17.14, site-designer's review of PATCH A: the board's lead notices to
+    // each desk are not drawn in the room (its note is the operator's copy);
+    // the room's own notices still are.
+    eq(pg.meetingItems([{ agent: 'bo', turns: [{ id: 50, role: 'context', tool_name: 'meeting-lead', text: '<meeting-lead>Cy (cy) leads this meeting.</meeting-lead>' }, { id: 51, role: 'context', tool_name: 'meeting-room', text: '<meeting-room>You are now in a meeting room…</meeting-room>' }, { id: 52, role: 'assistant', text: 'ok' }] }], [], [])
+      .map((it) => it.key), ['t:51', 't:52'], 'a lead notice to a desk is not drawn in the room\'s transcript; a room notice and the reply are');
     // costmo, 2026-11-27: a /compact or /btw sent from the room stood under
     // everything said after it, because a command's receipt is no user turn.
     const cmdItems = pg.meetingItems(
@@ -7432,13 +7437,30 @@ try {
     assert(one(eCy) && /bo leads this meeting/.test(eCy) && /mcp__orchestratinator__send_message to "bo"/.test(eCy), `the enter notice names the lead and how to reach it, in one tagged line — ${eCy}`);
     assert(/^.*You lead this meeting.*Merge the rest, drop duplicates.*Keep the work moving/.test(roomNoticeText('enter', ['cy'], [], { lead: 'bo', me: 'bo' })), 'and the lead gets its brief: questions through it, and the work moving');
     assert(!/lead/i.test(roomNoticeText('enter', ['cy'])), 'a room with no lead says nothing of one');
+    // The lead's own notices are a tag of their own, which a room window
+    // leaves out of its transcript (site-designer's review of PATCH A).
+    const oneL = (t) => new RegExp(`^<${LEAD_NOTICE_TAG}>[^\\n]*</${LEAD_NOTICE_TAG}>$`).test(t);
     const handed = roomNoticeText('lead', [], [], { lead: 'cy', me: 'bo', was: 'bo' });
-    assert(one(handed) && /You no longer lead this meeting\. cy leads this meeting/.test(handed), `a lead handed over is told so — ${handed}`);
-    assert(/no lead now\. Ask the operator directly/.test(roomNoticeText('lead', [], [], { lead: null, me: 'cy', was: 'bo' })), 'and no lead says to ask the operator directly');
+    assert(oneL(handed) && /You no longer lead this meeting\. Still answer, on the board, the questions already passed to you\. cy leads this meeting/.test(handed), `a lead handed over is told so, and to answer what it already has — ${handed}`);
+    const offCy = roomNoticeText('lead', [], [], { lead: null, me: 'cy', was: 'bo' });
+    assert(/no lead now\. Ask the operator directly/.test(offCy), 'and no lead says to ask the operator directly');
+    // F1 of the Lead walk: a member whose question the lead had answered
+    // asked the operator again when the lead was turned off.
+    assert(/A question you already sent to bo is still theirs to answer, on the board: do not ask it again\./.test(offCy), `and that a question already sent to the old lead is still its to answer — ${offCy}`);
+    assert(/still theirs/.test(roomNoticeText('lead', [], [], { lead: 'dee', me: 'cy', was: 'bo' })) && !/still theirs/.test(roomNoticeText('lead', [], [], { lead: 'bo', me: 'cy', was: '' })), 'a lead changed says it too; a first lead has nothing pending to say');
+    // F3: names as the operator reads them, the id where a tool needs it.
+    const nm = (a) => ({ bo: 'Bo (bo)', cy: 'Cy (cy)' })[a] ?? a;
+    const named = roomNoticeText('lead', [], [], { lead: 'bo', me: 'cy', was: '', name: nm });
+    assert(/Bo \(bo\) leads this meeting\. Send questions for the operator to Bo \(bo\) on the board \(mcp__orchestratinator__send_message to "bo"\)/.test(named), `the notices name an agent by its name and id, and send_message by its id — ${named}`);
+    assert(/Cy \(cy\) asked the operator/.test(leadRerouteWords({ asker: 'cy', lead: 'bo', room: 7, msgId: 42, questions: [], name: nm }).notice), 'and so does the line to the lead');
+    // F1/F2: the lead's answers are said into the member's conversation.
+    const lm1 = leadMailText('bo', 12, 1, nm);
+    assert(oneL(lm1) && /Bo \(bo\), who leads this meeting, sent you board message 12\. Poll your messages/.test(lm1), `the line for a member the lead wrote to — ${lm1}`);
+    assert(/3 board messages \(the newest is 12\)/.test(leadMailText('bo', 12, 3)), 'and for several');
     assert(/Permission prompts still come to the operator/.test(leadNoticeWords('bo', 'cy')), 'the others are told permissions are not passed on');
     const rw = leadRerouteWords({ asker: 'cy', lead: 'bo', room: 7, msgId: 42, questions: [{ header: 'Ship', question: 'Ship it?', options: [{ label: 'Yes', description: 'today' }, { label: 'No' }] }] });
     assert(/\[Ship\] Ship it\?\n   - Yes: today\n   - No/.test(rw.mail), `the lead's mail carries the question with every choice and its description — ${rw.mail}`);
-    assert(one(rw.notice) && /board message 42 from cy/.test(rw.notice), 'the line into the lead\'s conversation names the asker and the message');
+    assert(oneL(rw.notice) && /board message 42 from cy/.test(rw.notice), 'the line into the lead\'s conversation names the asker and the message');
     assert(/bo leads this meeting.*board message 42/.test(rw.deny) && /Do not ask the operator this again/.test(rw.deny), 'and the asker is told where it went, and not to ask again');
 
     const LCH = 'lead-floor';
@@ -7469,7 +7491,7 @@ try {
     eq(lm?.lead?.agent, 'max', '/api/floor says who leads it');
     assert(lm?.note_id > 0, 'and the meeting\'s newest note moved');
     const told1 = (await lWork()).filter((w) => w.kind === 'chat');
-    eq(told1.map((w) => [w.agent, /You lead this meeting/.test(w.payload.text) ? 'brief' : /max leads this meeting/.test(w.payload.text) ? 'max' : '?']).sort(), [['lia', 'max'], ['max', 'brief'], ['ned', 'max']],
+    eq(told1.map((w) => [w.agent, /You lead this meeting/.test(w.payload.text) ? 'brief' : /max\)? leads this meeting/i.test(w.payload.text) ? 'max' : '?']).sort(), [['lia', 'max'], ['max', 'brief'], ['ned', 'max']],
       'every desk in the room is told: the lead its brief, the others who leads');
     eq((await lWork()).filter((w) => w.kind === 'chat').length, 0, 'once');
     eq([(await lop('/api/floor/meeting/lead', { id: lid, agent: 'zed' })).body.code, (await lop('/api/floor/meeting/lead', { id: lid, agent: 5 })).body.code,
@@ -7487,9 +7509,9 @@ try {
     let w = await lWork();
     const deny = w.find((x) => x.kind === 'permission' && x.agent === 'lia');
     eq([deny?.payload?.request_id, deny?.payload?.decision], ['lq-1', 'deny'], 'its Claude Code is answered for it');
-    assert(/max leads this meeting/.test(deny?.payload?.reason ?? ''), `in words that say where the question went — ${deny?.payload?.reason}`);
+    assert(/max\)? leads this meeting/i.test(deny?.payload?.reason ?? ''), `in words that say where the question went — ${deny?.payload?.reason}`);
     const toLead = w.find((x) => x.kind === 'chat' && x.agent === 'max');
-    assert(toLead?.payload?.notice === true && /lia asked the operator a question.*Ship it today\?/.test(toLead.payload.text), `and the lead hears it now — ${toLead?.payload?.text}`);
+    assert(toLead?.payload?.notice === true && /lia\)? asked the operator a question.*Ship it today\?/i.test(toLead.payload.text), `and the lead hears it now — ${toLead?.payload?.text}`);
     const mail = Number(/board message (\d+)/.exec(toLead?.payload?.text ?? '')?.[1]);
     const act = await (await fetch(`${HOST}/api/activity?limit=50&channel=${LCH}`)).json();
     const msg = JSON.stringify(act).includes('Ship it today?') && JSON.stringify(act).includes('after the gate');
@@ -7497,6 +7519,55 @@ try {
     eq((await notesOf()).map((n) => [n.code, n.agent, n.to ?? null]), [['lead_set', 'max', null], ['lead_rerouted', 'lia', 'max']], 'and the room says it went to the lead: the asker, and the lead it went to');
     await lEvents([qAsk('lia', 'lq-1')]);
     eq((await lWork()).filter((x) => x.agent !== 'max' || x.kind !== 'chat' || /asked the operator/.test(x.payload.text)).length, 0, 'said again by a heartbeat, it is passed on once');
+
+    // The lead's answer reaches the member with nobody's nudge (F1, F2 of
+    // the Lead walk): the board says it into the member's conversation on
+    // its own timer, once per new message.
+    const lmcp = async (agent, tool, args = {}) => {
+      const h = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'X-Channel': LCH, 'X-Agent': agent, 'x-orchestratinator-key': KEY };
+      const init = await fetch(`${HOST}/mcp`, { method: 'POST', headers: h, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'floor-test', version: '0' } } }) });
+      await init.text();
+      const sid = init.headers.get('mcp-session-id');
+      await fetch(`${HOST}/mcp`, { method: 'POST', headers: { ...h, 'mcp-session-id': sid }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) }).then((r) => r.text());
+      const r = await fetch(`${HOST}/mcp`, { method: 'POST', headers: { ...h, 'mcp-session-id': sid }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: tool, arguments: args } }) });
+      const text = await r.text();
+      const data = text.includes('data:') ? text.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5)).join('') : text;
+      return JSON.parse(JSON.parse(data).result.content[0].text);
+    };
+    const leadLines = async (agent, ms = 9000) => {
+      const out = [];
+      for (const end = Date.now() + ms; Date.now() < end && !out.length;) {
+        out.push(...(await lWork()).filter((x) => x.kind === 'chat' && x.agent === agent && new RegExp(`^<${LEAD_NOTICE_TAG}>`).test(x.payload.text)));
+        if (!out.length) await sleep(400);
+      }
+      return out;
+    };
+    await lmcp('lia', 'whoami');
+    const ans = (await lmcp('max', 'send_message', { to: 'lia', body: 'Yes, ship it today: the operator said so.' })).id;
+    let passed = await leadLines('lia');
+    eq(passed.length, 1, 'the lead\'s answer is said into the member\'s conversation, with no nudge');
+    assert(passed[0] && passed[0].payload.notice === true && new RegExp(`sent you board message ${ans}\\. Poll your messages`).test(passed[0].payload.text), `naming the message, as a notice — ${passed[0]?.payload?.text}`);
+    eq((await leadLines('lia', 6500)).length, 0, 'once: the next look says nothing more about the same message');
+    await lmcp('lia', 'poll_messages', {});
+    const ans2 = (await lmcp('max', 'send_message', { body: 'Everyone: ship it today.' })).id;
+    passed = await leadLines('lia');
+    assert(passed.length === 1 && new RegExp(`board message ${ans2}\\.`).test(passed[0].payload.text), 'a new message from the lead, a broadcast to the room too, is said again');
+    await lmcp('lia', 'poll_messages', {});
+    // F3: the lead by the name the operator reads, its id beside it.
+    eq((await fetch(`${HOST}/api/floor/profile`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: LCH, agent: 'max', persona: 'Maxine' }) })).status, 200, 'the fixture: the lead gets a name of its own');
+    await lmcp('max', 'send_message', { to: 'lia', body: 'One more thing.' });
+    passed = await leadLines('lia');
+    assert(passed.length === 1 && /^<meeting-lead>Maxine \(max\), who leads this meeting/.test(passed[0].payload.text), `and the line names it "Maxine (max)" — ${passed[0]?.payload?.text}`);
+    await lmcp('lia', 'poll_messages', {});
+    // A member whose own Claude Code is asking is told after the answer, as
+    // a room's notice is.
+    await lEvents([qAsk('lia', 'lp-2', 'permission')]);
+    await lmcp('max', 'send_message', { to: 'lia', body: 'While you wait.' });
+    eq((await leadLines('lia', 6500)).length, 0, 'a member with a prompt standing is not told while it stands');
+    await lEvents([{ type: 'ask', channel: LCH, agent: 'lia', request_id: 'lp-2', gone: true }]);
+    eq((await leadLines('lia')).length, 1, 'and is told once it has gone');
+    await lmcp('lia', 'poll_messages', {});
+    await lWork();
 
     await lEvents([qAsk('max', 'lq-2')]);
     lf = await floor();

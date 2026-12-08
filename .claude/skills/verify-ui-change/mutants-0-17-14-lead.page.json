@@ -40,5 +40,29 @@
   "src/ui/styles.css",
   "position: sticky; top: var(--topbar-h, 0px); z-index: 9;",
   "position: sticky; top: 0; z-index: 9;"
+ ],
+ [
+  "B: the floor never flags the lead",
+  "src/ui/floor.js",
+  "    if (d?.meeting == null) return false;\n",
+  "    return false;\n"
+ ],
+ [
+  "B: the floor's rooms are not redrawn on a change of lead",
+  "src/ui/floor.js",
+  "    const sig = JSON.stringify([ui.floorFilter, shown, sel, meets, leads]);",
+  "    const sig = JSON.stringify([ui.floorFilter, shown, sel, meets]);"
+ ],
+ [
+  "B: the Meetings row does not say who leads",
+  "src/ui/floor.js",
+  "          <span class=\"lw-m\">${m.lead?.agent ? `",
+  "          <span class=\"lw-m\">${false ? `"
+ ],
+ [
+  "B: the flag stands after the name",
+  "src/ui/floor.js",
+  "transform: `translate(${PLATE_FLAG_W / 2 - w / 2 - PLATE_FLAG_W} -11)`",
+  "transform: `translate(${PLATE_FLAG_W / 2 + w / 2 + 3} -11)`"
  ]
 ]

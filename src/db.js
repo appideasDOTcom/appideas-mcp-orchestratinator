@@ -1582,6 +1582,17 @@ export function makeStore(db) {
         ORDER BY a.channel, a.agent, m.id DESC
         LIMIT 2000`
     ),
+    // What a meeting's lead has sent one member that the member has not
+    // read (0.17.14, passLeadMail in src/floor.js): the newest id and how
+    // many. A direct message, or a broadcast that reaches the member.
+    leadUnread: db.prepare(
+      `SELECT MAX(m.id) AS id, COUNT(m.id) AS n
+         FROM agents a
+         JOIN messages m
+           ON m.channel = a.channel AND m.id > a.poll_cursor AND m.from_agent = @lead
+          AND (m.to_agent = a.agent OR (m.to_agent IS NULL AND (m.audience IS NULL OR instr(m.audience, ',' || a.agent || ',') > 0)))
+        WHERE a.channel = @channel AND a.agent = @agent`
+    ),
     // The oldest thing each agent has not read, and the oldest open task
     // assigned to it and not claimed: what a Needs you row says about a
     // pending nudge (markNeeds in src/floor.js). One row an agent, not the
@@ -3044,6 +3055,17 @@ export function makeStore(db) {
     setMeetingLead: (id, agent) => q.setMeetingLead.run(agent ?? null, id, agent ?? null).changes,
     /** The name an agent goes by on the board (its profile's, else the one made from its id). */
     personaName: (agent) => q.getName.get(agent)?.persona ?? humanName(agent),
+    // An agent as the board names it to other agents (0.17.14, F3 of the
+    // Lead walk): "Ava (own1)" when it has a name of its own, else its id,
+    // which is what send_message takes.
+    agentLabel: (agent) => {
+      const p = q.getName.get(agent)?.persona;
+      return p && p.trim() && p.trim().toLowerCase() !== String(agent).toLowerCase() ? `${p.trim()} (${agent})` : agent;
+    },
+    leadUnread: (channel, agent, lead) => {
+      const r = q.leadUnread.get({ channel, agent, lead });
+      return r?.id ? { id: r.id, n: r.n } : null;
+    },
     openMeeting: (id) => q.openMeeting.run(id).changes,
     /** `final`: End meeting, for every window on it; otherwise the last window going away. */
     endMeeting: (id, participants, final = false) => {
