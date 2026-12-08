@@ -143,6 +143,14 @@ each step because every post named the chain explicitly:
 - **Which items are in which commit is asked for, so answer it in one
   line**: "A–H all in f33b33e, src included; nothing more is coming." This
   is what desktop-dev's pin waits on.
+- **When the tree goes clean, the commit took all of it** (0.17.11: 30d557d
+  landed while the last suites ran). The diff to post is then the commit
+  over the last one QA has: `git diff <prev> <head> | shasum -a 256`, the
+  file list (`--stat`), the tree (`git rev-parse <head>^{tree}`), and
+  whether `#<pr>`'s head on GitHub is that SHA (`gh pr view <n> --json
+  headRefOid`). A clean `git status` is what says the measured tree and
+  the commit are the same bytes, so check it after the last suite, not
+  before.
 - **What is not to go in the tree is held, never stashed**: a contract
   publish, or a CLAUDE.md lesson, waits for the merge. The tree QA
   measures holds only the round's fixes.

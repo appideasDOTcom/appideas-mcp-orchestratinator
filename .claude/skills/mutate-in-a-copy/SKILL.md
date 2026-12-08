@@ -356,6 +356,38 @@ before *each* write under test (the ask itself bumps the window row's
 clock, so the second write needed its own gap). When a mutant survives,
 read the fixture for a tie before reading the code for a reason.
 
+**A survivor can be a row that reads before the code it guards has run**
+(0.17.11, the `ownLocal` row in test:host, two survivals). The row took a
+folder whose `.mcp.json` names this board, waited for its desk to read
+live, then read the repository root's binding. A `.mcp.json` makes the
+desk live at the next rescan, *before* the host's bind work runs, and the
+bind is where the mutated `claude mcp remove` happens. So the row read the
+root while it was still untouched, mutant or not. The host log in
+`--logs` showed it: the row's own message quoted the "binding … importing"
+line and nothing after it. The fix waits for the bind's own last line
+(`imp-part: bound …`, or a refusal) before reading. Any row that reads
+the *result* of host work waits for that work's own log line or event,
+never for a state an earlier path can also produce.
+
+**A copy under `$TMPDIR` has two spellings of every path.** `$TMPDIR` is
+under `/var/folders/…`, which is a link to `/private/var/folders/…`, and a
+child process's `cwd` comes back resolved. So a stand-in or row that
+compares a cwd against a fixture path built from `$TMPDIR`
+(`at.startsWith(FIX)`) fails in the copy and passes in the repo, and a
+mutant can survive the copy alone. test:host's stand-in `claude mcp`
+accepts both (`FIX` and `realpathSync(FIX)`), and the nested-folder rows
+build their paths with `realpathSync`. Check the two spellings first when
+a row passes in the tree and not in a copy, or the reverse.
+
+**One mutant out of a kept list** is a list of one, made from the kept
+file by its name, then run as usual:
+
+```
+node -e 'const l=require("./.claude/skills/mutate-in-a-copy/mutants-0-17-11-qa.suite.json");
+  require("fs").writeFileSync(process.env.TMPDIR+"/one.json", JSON.stringify(l.filter((m)=>m[0].includes("ownLocal"))))'
+HOST_TEST_PORT=8873 node .claude/skills/mutate-in-a-copy/run-mutants.mjs $TMPDIR/one.json --dest $TMPDIR/one --control --logs $TMPDIR/one-logs
+```
+
 ## Page logic
 
 `src/ui/app.js` is a classic browser script with no exports, so its logic

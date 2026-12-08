@@ -422,6 +422,44 @@ desk any more. For a desk, use these:
    .claude/skills/measure-a-real-window/push-probe.sh [port]   # default 8996
    ```
 
+14. **A real push to a phone, end to end** (0.17.12 Walk away, 2026-12-07;
+   no script, because it is three lanes). push-probe stops at the board's
+   summary. Whether the service then pushes and a device shows it takes a
+   real app, the dev service and a simulator, about 25 minutes with the
+   simulator build. Run it in a room, with the coordinator naming the
+   rows:
+   - **costmo's yes to hidden scratch-app launches**, once per round, by
+     dialog. Nothing goes on his screen.
+   - **desktop-dev**: a hidden scratch app with core's tree packed in (a
+     patch with sha256s, **post-a-patch**), Share on, a desk that asks
+     (a permission standing). A hidden app has no focused window, so "at
+     the desk" is `POST /api/push/presence {active:true}` sent by hand
+     every 5 s: the body the app sends when a window has focus. It takes
+     the run slot.
+   - **service-dev**: mints a dev operator Key (a file, 0600; never the
+     code in a message), reads its log for `pushes sent` and failures by
+     each row's time window, and revokes the Key and forgets the board
+     after.
+   - **mobile-dev**: a Release build on the iPhone simulator (about 10
+     minutes; may run beside a walk that times nothing), paired to the
+     scratch app's board. Mint the pairing code (`POST /v1/devices/pair`
+     with the same Key) **after** the app has connected its board, and
+     open the `orchestratinator://pair?...` form of the link: the https
+     form opens Safari on a simulator. Proof is the simulator's
+     SpringBoard/apsd log ("Received remote notification request") plus
+     the home screen's badge and Notification Centre.
+   - **Two traps that make a row pass for the wrong reason.** The service
+     holds every push while the phone made a request in the last 15 s
+     (`Looking`), so the phone app is **backgrounded before each row**.
+     And it holds an owner's push for up to 60 s after the last
+     `present.active: true` (`PresentFor`), then 10 s of prompt settle, so
+     a row expecting a push waits about 1½ minutes. Measured: 64–66 s.
+   - The rows run: a negative (a prompt standing, nothing expected) before
+     the positive, each for a fixed window, with all three lanes posting
+     pass or break. Teardown: answer the prompt, unpair, Share off, quit
+     the app, then service-dev revokes and reads back zero Keys, devices
+     and boards.
+
 `autopilot-probe.mjs` now samples `working`, the host's state and the last
 turn for 4 s after the first auto-nudge lands: the 0.17.2 mid-turn
 `working: false` did not reproduce on 2026-12-03 (12 of 12 working).

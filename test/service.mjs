@@ -297,7 +297,7 @@ try {
     assert(a > 0 && b > a, 'the section is where its markers say');
     const tmp = `./data/header-${process.pid}.mjs`;
     const escFn = `const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));\n`;
-    writeFileSync(tmp, `${escFn}${src.slice(a, b)}\nexport { sharingFrom, headerPeople, headerPhones, headerIcons, headerIconHtml, peoplePopHtml, phonesPopHtml, aboutPopHtml, PHONE_ACTIVE_MS };\n`);
+    writeFileSync(tmp, `${escFn}${src.slice(a, b)}\nexport { sharingFrom, headerPeople, headerPhones, headerIcons, headerIconHtml, peoplePopHtml, phonesPopHtml, aboutPopHtml, keepWalk, PHONE_ACTIVE_MS };\n`);
     let m;
     try { m = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
     const html = readFileSync('src/ui/index.html', 'utf8');
@@ -338,6 +338,39 @@ try {
     eq([m.headerPhones({ ...sh, tunnel: 'retrying' }).tone, m.headerPhones({ ...sh, tunnel: 'retrying' }).badge], ['amber', '!'], 'this computer cut off from the service: amber with "!"');
     eq(m.headerPhones({ ...sh, phones: [] }), null, 'no phone paired: no button');
     assert(m.phonesPopHtml(pp).includes('active now') && m.phonesPopHtml(pp).includes('last seen 2 h ago'), 'the popout says active now, or when each was last seen');
+    {
+      // The flicker (0.17.12): the app reads /v1/devices every 30 s, so an
+      // open phone reads up to ~34 s old just before a read. Active is three
+      // reads (costmo: "allow 2 or 3 dropped cycles").
+      const aged = (ms) => m.headerPhones(m.sharingFrom({ on: true, tunnel: 'up', phones: [{ id: 'p', name: 'iPhone', last_seen_at: new Date(Date.now() - ms).toISOString() }] }));
+      eq(m.PHONE_ACTIVE_MS, 90_000, 'a phone is active for three of the app\'s 30 s reads');
+      eq([aged(34_000).tone, aged(61_000).tone, aged(89_000).tone], ['green', 'green', 'green'], 'a phone 34 s old (just before a read) or one or two reads missed stays green: no grey blink');
+      eq(aged(95_000).tone, '', 'three reads missed: grey');
+    }
+    {
+      // Walk away (0.17.12): the mark on the icon, and the switch in the popout.
+      const off = m.headerPhones(sh, Date.now(), false);
+      const on = m.headerPhones(sh, Date.now(), true);
+      const cutOn = m.headerPhones({ ...sh, tunnel: 'retrying' }, Date.now(), true);
+      const icon = (p) => m.headerIconHtml(m.headerIcons({ phones: p })[0], false);
+      assert(!icon(off).includes('ib-walk') && !off.title.includes('Walk away'), 'Walk away off: no mark, and the title says nothing of it');
+      assert(icon(on).includes('class="ib-walk"') && / walk"/.test(icon(on).match(/class="[^"]*"/)[0] + '"') && on.title.endsWith(' · Walk away on') && icon(on).includes('aria-label="Phones and tablets: 1 active · Walk away on"'), 'Walk away on: the mark on the phone icon, and its words in the title and label', icon(on));
+      assert(icon(cutOn).includes('ib-walk') && icon(cutOn).includes('class="ib-badge"') && cutOn.tone === 'amber', 'cut off from the service with Walk away on: the amber "!" and the mark both stand');
+      const sw = (p) => m.phonesPopHtml(p).match(/<button[^>]*data-hp="walkaway"[^>]*>/)?.[0] ?? '';
+      assert(sw(off).includes('aria-checked="false"') && !sw(off).includes('disabled'), 'the switch: off by default, and usable with a phone paired, green or grey');
+      assert(sw(m.headerPhones({ ...sh, phones: [sh.phones[1]] }, Date.now(), false)) && !sw(m.headerPhones({ ...sh, phones: [sh.phones[1]] }, Date.now(), false)).includes('disabled'), 'only a grey phone paired: the switch is still usable (costmo: disabled only when none paired)');
+      assert(sw(on).includes('aria-checked="true"') && sw(on).includes('role="switch"'), 'on: a switch that says it is on');
+      assert(sw(cutOn).includes('disabled') && sw(cutOn).includes('aria-checked="true"') && m.phonesPopHtml(cutOn).includes('Locked until the service is back.'), 'cut off from the service: disabled, its value kept, and why');
+      assert(m.phonesPopHtml(on).includes('Phone alerts, even at your desk.'), 'the line under it says what changes');
+      // QA 0.17.12 F1: keyed by an id, so patchBody patches it in place and focus stays on it.
+      assert(sw(off).includes('id="hp-walkaway"') && sw(on).includes('id="hp-walkaway"'), 'the switch carries the same id on and off, so a press keeps its focus');
+      // QA 0.17.12 F2: a poll asked before the switch's answer carries the answer.
+      const pin = { value: true, upTo: 4 };
+      eq(m.keepWalk({ push: { walk_away: false }, x: 1 }, 3, pin), { push: { walk_away: true }, x: 1 }, 'a state asked before the answer: the answered value');
+      eq(m.keepWalk({ push: { walk_away: false } }, 4, pin).push.walk_away, true, 'the last state asked before the answer: still the answered value');
+      eq(m.keepWalk({ push: { walk_away: false } }, 5, pin).push.walk_away, false, 'a state asked after the answer: the board\'s word, whatever it is');
+      eq(m.keepWalk({ push: { walk_away: false } }, 1, null).push.walk_away, false, 'no answer yet: the board\'s word');
+    }
 
     eq(m.headerIcons({ phones: pp, boards: [{ id: 'b' }], people: pe, building: { label: 'Main', title: 't' } }).map((i) => i.kind), ['phones', 'boards', 'people', 'buildings'],
       'left to right: phones, boards shared with you, people, then the building rightmost');
@@ -613,6 +646,38 @@ try {
       eq(await scope('POST', '/api/push/presence', { active: true }), 'relay_local_only', 'presence from a guest: refused');
       const r = await fetch(`${B}/api/push/presence`, { method: 'POST', headers: { ...hdr(owner()), 'content-type': 'application/json' }, body: JSON.stringify({ active: true }) });
       eq([r.status, (await r.json()).code], [409, 'relay_local_only'], 'presence from the relayed owner (a phone): refused, a phone is not at this desk');
+    }
+    {
+      // Walk away (0.17.12): the board's setting; while on, the summary says
+      // the operator is not at the desk whatever the app says.
+      const post = (path, body, h = {}) => fetch(`${B}${path}`, { method: 'POST', headers: { ...h, 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(json);
+      const summary = async () => (await fetch(`${B}/api/push/summary`)).json();
+      const st = async () => (await (await fetch(`${B}/api/state`)).json()).push;
+      eq(await st(), { walk_away: false }, 'Walk away is off by default');
+      eq((await post('/api/push/presence', { active: true })).status, 200, 'the fixture: the app says its operator is at the desk');
+      const before = await summary();
+      eq([before.present.active, before.present.walk_away], [true, undefined], 'Walk away off: the app\'s word stands');
+      eq(await scope('POST', '/api/admin/push/walk-away', { on: true }), 'relay_guest_scope', 'Walk away from a guest: refused');
+      eq((await post('/api/admin/push/walk-away', { on: 'yes' })).body.code, 'bad_walk_away', 'anything but true or false: refused');
+      // QA 0.17.12 F3(c): the CSRF lock is on this route too (a guest is
+      // refused by the relay first, so only a page on another site shows it).
+      const xs = await post('/api/admin/push/walk-away', { on: true }, { origin: 'https://evil.example' });
+      eq([xs.status, (await st()).walk_away], [403, false], 'Walk away from another site: refused, and still off');
+      // QA 0.17.12 F3(b): a guest's /api/state carries no push.
+      const gs = await (await fetch(`${B}/api/state`, { headers: hdr(guest()) })).json();
+      eq([Array.isArray(gs.channels), 'push' in gs], [true, false], "a guest's /api/state: no Walk away");
+      const r = await post('/api/admin/push/walk-away', { on: true });
+      eq([r.status, r.body.walk_away, r.body.changed], [200, true, true], 'Walk away on');
+      eq(await st(), { walk_away: true }, 'and the page reads it on /api/state');
+      eq((await post('/api/push/presence', { active: true })).status, 200, 'the app says again that its operator is at the desk');
+      const away = await summary();
+      eq([away.present.active, away.present.walk_away], [false, true], 'Walk away on: the summary says away whatever the app says, so the service pushes');
+      assert(away.rev !== before.rev, 'and the rev moves, so the service\'s long poll hears it at once');
+      const ownerSet = await fetch(`${B}/api/admin/push/walk-away`, { method: 'POST', headers: { ...hdr(owner()), 'content-type': 'application/json' }, body: JSON.stringify({ on: true }) }).then(json);
+      eq([ownerSet.status, ownerSet.body.changed], [200, false], 'the relayed owner may set it too, and the same value changes nothing');
+      eq((await post('/api/admin/push/walk-away', { on: false })).body.walk_away, false, 'Walk away off');
+      const back = await summary();
+      eq([back.present.active, back.present.walk_away], [true, undefined], 'off again: the app\'s word stands again');
     }
     eq(await scope('GET', '/api/floor/history/recent'), 'relay_guest_scope', 'history across the owner\'s hosts: refused');
     eq(await scope('GET', '/api/floor/turns?channel=private&agent=dev'), 'relay_guest_scope', 'a floor outside its card, read: refused');

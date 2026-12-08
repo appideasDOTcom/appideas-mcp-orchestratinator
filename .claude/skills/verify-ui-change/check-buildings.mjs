@@ -308,7 +308,75 @@ await p.press('#hdr-group [data-hpop="phones"]');
 await until(p, `!!document.querySelector('#hdr-pop h3') && /Phones/.test(document.querySelector('#hdr-pop h3').textContent)`, 'the phones popout');
 const phn = await p.evalJs(`document.getElementById('hdr-pop').innerText.replace(/\\s+/g, ' ')`);
 ok(phn.includes('iPhone active now') && phn.includes('iPad last seen 2 h ago'), 'active now, or when last seen', phn);
+
+console.log('\nWalk away (0.17.12): the switch in the phones popout, the mark on the icon');
+const sw = `document.querySelector('#hdr-pop [data-hp="walkaway"]')`;
+const walkState = async () => JSON.parse(await p.evalJs(`JSON.stringify((() => { const s = ${sw}; const b = document.querySelector('[data-hpop="phones"]'); return { checked: s?.getAttribute('aria-checked') ?? null, disabled: s?.disabled ?? null, mark: !!b?.querySelector('.ib-walk'), title: b?.getAttribute('aria-label') ?? '', open: !document.getElementById('hdr-pop').hidden }; })())`));
+const boardWalk = async () => p.evalJs(`fetch('./api/state').then((r) => r.json()).then((s) => s.push?.walk_away ?? null)`, { awaitPromise: true });
+let w = await walkState();
+ok(w.checked === 'false' && w.disabled === false && !w.mark && !/Walk away/.test(w.title), 'off by default: the switch reads off and can be pressed, and the icon has no mark', JSON.stringify(w));
+ok(/Phone alerts, even at your desk\./.test(phn), 'the line under it says what changes', phn);
+await p.press('#hdr-pop [data-hp="walkaway"]');
+await until(p, `${sw}?.getAttribute('aria-checked') === 'true' && !!document.querySelector('[data-hpop="phones"] .ib-walk')`, 'a press turns it on, and the phone icon wears the mark');
+w = await walkState();
+ok(w.open && / · Walk away on$/.test(w.title), 'the popout stays open, and the icon\'s label says Walk away is on', JSON.stringify(w));
+ok(await boardWalk() === true, 'the board has it (/api/state.push.walk_away), so it holds across a reload and a restart');
+await p.shot(`${shots}/walkaway-pop.png`, null, { scale: 2 });
 await p.key('Escape');
+await p.evalJs(`window.orchSharing.set({ on: true, tunnel: 'up', people: [], phones: [{ id: 'p2', name: 'iPad', last_seen_at: new Date(Date.now() - 7200000).toISOString() }] })`);
+await until(p, `!/\\bgreen\\b/.test(document.querySelector('[data-hpop="phones"]')?.className ?? 'green') && !!document.querySelector('[data-hpop="phones"] .ib-walk')`, 'only a grey phone paired: the mark stays');
+await p.press('#hdr-group [data-hpop="phones"]');
+await until(p, `!!${sw}`, 'the popout opens with only a grey phone');
+ok((await walkState()).disabled === false, 'and the switch can still be pressed (costmo: disabled only when none paired)');
+await p.key('Escape');
+await p.evalJs(`window.orchSharing.set({ on: true, tunnel: 'retrying', people: [], phones: [{ id: 'p1', name: 'iPhone', last_seen_at: new Date().toISOString() }] }); window.__guests = []; window.orchHeader.floor({})`);
+await until(p, `/\\bamber\\b/.test(document.querySelector('[data-hpop="phones"]')?.className ?? '')`, 'cut off from the service: phones amber');
+const geo2 = JSON.parse(await p.evalJs(`(() => { const b = document.querySelector('[data-hpop="phones"]'); const r = (e) => e?.getBoundingClientRect(); const a = r(b.querySelector('.ib-badge')), m = r(b.querySelector('.ib-walk')); return JSON.stringify({ both: !!a && !!m, apart: !!a && !!m && (m.top >= a.bottom || a.top >= m.bottom || m.left >= a.right || a.left >= m.right) }); })()`));
+ok(geo2.both && geo2.apart, 'cut off with Walk away on: the amber "!" and the mark both stand, apart', JSON.stringify(geo2));
+await p.shot(`${shots}/walkaway-icon-amber.png`, '.topbar', { scale: 3 }).catch(() => p.shot(`${shots}/walkaway-icon-amber.png`, null, { scale: 2 }));
+await p.press('#hdr-group [data-hpop="phones"]');
+await until(p, `!!${sw}`, 'the popout opens while cut off');
+w = await walkState();
+ok(w.disabled === true && w.checked === 'true' && /Locked until the service is back\./.test(await p.evalJs(`document.getElementById('hdr-pop').innerText`)), 'cut off: the switch is disabled, keeps its value, and says why', JSON.stringify(w));
+await p.key('Escape');
+await p.evalJs(`window.orchSharing.set({ on: true, tunnel: 'up', people: [], phones: [{ id: 'p1', name: 'iPhone', last_seen_at: new Date().toISOString() }] })`);
+await p.press('#hdr-group [data-hpop="phones"]');
+await until(p, `${sw}?.disabled === false`, 'back in reach of the service: the switch can be pressed again');
+await p.press('#hdr-pop [data-hp="walkaway"]');
+await until(p, `${sw}?.getAttribute('aria-checked') === 'false' && !document.querySelector('[data-hpop="phones"] .ib-walk')`, 'a press turns it off, and the mark goes');
+ok(await boardWalk() === false, 'and the board has it off');
+
+// QA 0.17.12 F1: by keyboard, the switch keeps focus (it was replaced on
+// each press, focus fell to BODY, and the next Space scrolled the page).
+await p.evalJs(`window.__swEl = ${sw}; ${sw}.focus(); window.scrollTo(0, 0); 'ok'`);
+await p.key(' ', { text: ' ' });
+await until(p, `${sw}?.getAttribute('aria-checked') === 'true'`, 'Space on the focused switch turns it on');
+await new Promise((r) => setTimeout(r, 3000)); // a poll or two redraws the popout
+let kf = JSON.parse(await p.evalJs(`JSON.stringify({ same: ${sw} === window.__swEl, focused: document.activeElement === ${sw}, active: document.activeElement?.tagName })`));
+ok(kf.same && kf.focused, 'and it is the same element, still focused, after the polls that follow', JSON.stringify(kf));
+await p.key(' ', { text: ' ' });
+await until(p, `${sw}?.getAttribute('aria-checked') === 'false'`, 'a second Space turns it off again');
+kf = JSON.parse(await p.evalJs(`JSON.stringify({ focused: document.activeElement === ${sw}, scrollY: window.scrollY })`));
+ok(kf.focused && kf.scrollY === 0, 'still focused, and the page did not scroll', JSON.stringify(kf));
+ok(await boardWalk() === false, 'and the board has it off');
+
+// QA 0.17.12 F2: a poll asked before the press and answered after it does
+// not put the old value back. /api/state is held 1.8 s, and the press lands
+// while one is in flight.
+await p.evalJs(`window.__of = window.fetch; window.__inflight = 0; window.fetch = async (u, o) => { const st = String(u).includes('api/state'); if (st) window.__inflight++; try { const r = await window.__of(u, o); if (st) await new Promise((z) => setTimeout(z, 1800)); return r; } finally { if (st) window.__inflight--; } }; 'ok'`);
+await until(p, `window.__inflight > 0`, 'the fixture: a slowed /api/state poll is in flight');
+await p.evalJs(`window.__flips = []; window.__fl = setInterval(() => window.__flips.push(${sw}?.getAttribute('aria-checked') ?? 'none'), 100); 'ok'`);
+await p.press('#hdr-pop [data-hp="walkaway"]');
+await new Promise((r) => setTimeout(r, 6000));
+const flips = JSON.parse(await p.evalJs(`clearInterval(window.__fl); window.fetch = window.__of; JSON.stringify(window.__flips)`));
+const firstOn = flips.indexOf('true');
+ok(firstOn >= 0 && flips.slice(firstOn).every((v) => v === 'true'), 'once on, the switch never reads off again over 6 s of slowed polls', flips.join(''));
+ok(await boardWalk() === true, 'and the board has it on');
+await p.press('#hdr-pop [data-hp="walkaway"]');
+await until(p, `${sw}?.getAttribute('aria-checked') === 'false'`, 'the fixture: off again');
+ok(await boardWalk() === false, 'the fixture: the board has it off again');
+await p.key('Escape');
+console.log('\n(back to the people and phones rows)');
 await p.evalJs(`window.orchSharing.set({ on: true, tunnel: 'retrying', people: [], phones: [{ id: 'p1', name: 'iPhone', last_seen_at: new Date().toISOString() }] }); window.__guests = []; window.orchHeader.floor({})`);
 await until(p, `/\\bamber\\b/.test(document.querySelector('[data-hpop="phones"]')?.className ?? '') && !/\\b(amber|green)\\b/.test(document.querySelector('[data-hpop="people"]')?.className ?? 'x')`, 'cut off from the service: phones amber; nobody connected: people grey');
 ok(await p.evalJs(`document.querySelector('[data-hpop="phones"] .ib-badge')?.textContent === '!' && !document.querySelector('[data-hpop="people"] .ib-badge')`), 'phones carry "!", people no badge');

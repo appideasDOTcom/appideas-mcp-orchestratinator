@@ -1170,6 +1170,137 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.17.12 round: Walk away, and the phone icon's blink (2026-12-07)
+
+costmo's brief, in meeting room 66: "allow an operator to walk away from
+his or her computer and start receiving notifications regardless of the
+state of the desktop app (state of the mobile app is still considered)",
+toggled from the header's Phones and tablets popout, Off by default, with
+a mark on the phone icon while on. coordinator owned the round and was
+the one voice to him. Core only: the app and the service bumped their
+versions and nothing else.
+- **Walk away is the board's setting, not the app's** (`push.walk_away`,
+  `POST /api/admin/push/walk-away {on}`, `/api/state.push.walk_away`;
+  `walkAwayOn` in `src/floor.js`). While on, `pushSummary` says
+  `present.active: false` and `present.walk_away: true` whatever the
+  app's presence says. desktop-dev had started an app-side setting
+  posting `active: false`; that was stopped the same minute, so it is one
+  setting in one place. The service reads `present.active` only, so the
+  pushes come within its 60 s `PresentFor` hold of the last true. Reading
+  `walk_away` to clear that hold at once is the service's, if he finds a
+  minute too slow. Contract `board.push` v4.
+- **The switch is disabled only when no phone is paired** (costmo, by
+  dialog: "Only when none paired", over "when none is green": a phone in a
+  pocket is grey, and he could not have turned Walk away off at the desk).
+  The popout exists only with a phone paired, so in practice that is the
+  amber "!" (the service unreachable). Its value is kept and still applies
+  in every state.
+- **The design is site-designer's** (`orchestratinator-walk-away/review/`
+  in the designer repo): the row "Walk away" with "Phone alerts, even at
+  your desk." ("Locked until the service is back." while disabled), a
+  30×18 switch, and the mark, an accent disc with ↗ at the icon's foot,
+  apart from the badge so the amber "!" stands beside it.
+- **The blink was the page's threshold equal to the app's read**: the app
+  reads /v1/devices every 30 s, the page called a phone active within
+  30 s, and an open phone reads 30–34 s old just before each read.
+  `PHONE_ACTIVE_MS` is 90 s (three reads, his "2 or 3 dropped cycles"),
+  with no new traffic.
+- Tested by test:service (the route, the summary, the guest refusal, the
+  page's lifted header rows), test:floor (`pushSummary`),
+  **check-buildings.mjs** (the switch, the mark, the amber case, the
+  board's value), and `mutants-0-17-12.suite.json`.
+
+## The 0.17.11 round: New team, a folder in a repository, a first run (2026-12-07)
+
+costmo's brief: "initial app use is seamless and makes sense. It can never
+error or leave the user stuck." Core and desktop only (the phone was
+parked); QA and costmo led the QA round, and QA was the one voice to him.
+Released as core v0.17.11 = main c0ddb48 (PR #82's merge, the tree of
+30d557d). The service was a version-only bump.
+
+- **New team is a wizard**: a template, then names, then a folder
+  (`src/ui/team.js`, `POST /api/floor/team`, `src/team.js` `teamPlan`). The
+  templates and the agents' CLAUDE.md are core's only copy
+  (`src/team-templates.json`, `src/team-brief.md`; site-designer reads the
+  file, and a wording change brings it in). His rulings, by dialog:
+  - a floor shows the typed name (`channel_flags.title`);
+  - a new folder gets a CLAUDE.md and nothing else (no first turn, never an
+    existing folder);
+  - the default team folder is `~/Documents/orchestratinator/<team>/`, made
+    when needed;
+  - the + is a circle at the end of the floor list (site-designer's spec:
+    drawn from one floor, never for a guest).
+
+  A team none of whose agents started is taken back
+  (`/api/floor/team/unmake`, `store.unmakeFloor`), so Start again makes it
+  under the same name. A floor anyone has spoken on is never taken back.
+- **A name in another script is a name** (QA's #82 review). `idFrom` keeps
+  only `[a-z0-9-]`, so 日本語チーム made no id and was refused. Now a title
+  or agent name with any `\p{L}\p{N}` (`HAS_TEXT`, and `hasText` on the
+  page) gets a fallback id, `team` or `agent` with uniqueId's -2, and the
+  typed words stay as the title or display name. Only a name with no letter
+  or digit at all ("!!!", "🚀🚀") is refused. A fallback agent id also
+  avoids every id the board keeps a name or face for (`taken`): a name and
+  a look are kept by agent id for the whole board, so a second CJK team
+  otherwise wore the first one's names.
+- **The desktop app says what its own host is doing**
+  (`window.orchHost.set({kind, detail, older, host_id, action})`; contract
+  `dashboard.new_team` v2 on the orchestratinator-desktop channel). The
+  kinds are starting, running, restarting, failed, refused, needs-key,
+  stood-down and **setup** (this computer is not ready: the app's own words
+  and one action). Each action is a hand-back: `?host_restart=1`,
+  `?board_change=1`, `?settings=general&check=1`, `?host_setup=1`. setup
+  came from desktop-dev's walk: signed out of Claude Code with a kept
+  board key, the wizard read "Getting ready…" for 130 s and more. A
+  failure outranks the listed host, scoped by `host_id`.
+- **A folder inside another agent's git repository is a desk of its own**
+  (task 476; costmo's sd-card-modeler). Claude Code 2.1.337 files local
+  scope under the repository's root, so `claude mcp add` there met the
+  root agent's entry ("already exists"), and `claude mcp remove` there
+  removes the root's. So such a folder is bound with a binding of its own
+  (`bindOwn`, `localScopeKey`), as a seat is. A rebind clears an old
+  local-scope entry only when one is filed under the folder itself
+  (`ownLocal`). test:host's stand-in files by the same rule, under either
+  spelling of a `$TMPDIR` path.
+- **A take from before 0.17.11 that never seated is healed at startup**
+  (`neverSeated` in `src/db.js`, the retake loop in `src/floor.js`). Its
+  desk stood on the floor, counted and never drawn. The newest plain take
+  of a folder is asked again with `open: false`. Never re-sent, and cleared
+  with the reason in the feed:
+  - a refused move (`from`), which would move a working desk;
+  - a refused release (`release`), which would release a folder;
+  - an earlier try of the same folder;
+  - a folder another desk on the same host sits on now (`seatedAt`).
+- **A row that reads a folder's binding waits for the bind's own log
+  line.** The import row's mutant survived twice because a `.mcp.json`
+  makes the desk live before its bind runs, so "live" came before the
+  remove it was meant to catch.
+- Tested by test:floor, test:host, test:service, **check-team.mjs** and
+  check-take-floor (both in run-release-pages), and
+  `mutants-team.suite.json`, `mutants-team.page.json`,
+  `mutants-team-guest.page.json` and `mutants-0-17-11-qa.suite.json` (10,
+  all red beside green controls).
+- **Owed to 0.17.13, as its first items** (QA, 9090; deferred from 0.17.12 by costmo's ruling, QA 9152):
+  - Take a desk (`POST /api/floor/desk`) still refuses a CJK agent or floor
+    name with `bad_name` (`src/floor.js` near 6850, words near 1395). It
+    should take the wizard's fallback.
+  - A non-Latin title can take another team's number: the first "Команда"
+    reads "Команда 3" when `team` and `team-2` exist (`src/team.js`
+    `teamPlan`).
+  - #82's three Lows: the never-seated query's version cut (`src/db.js`
+    near 507); the unmake ahead of the closed-wizard path
+    (`src/ui/team.js` near 609); a Windows team folder under a OneDrive
+    Documents (`host/index.js` near 1482).
+  - Rows for the team route's `old_host` 409 and an agent's -2.
+  - `several` in `refusalOf` (`src/ui/app.js`) read as `used >= total`
+    (service.tunnel v32.1), the defensive form.
+  - check-relayed read "Your license is on" after the page said "seat",
+    four rows red and one passing vacuously. It reads "seat" now (45/45
+    after the merge).
+  - From 0.17.12's QA round (QA 9162): a phone's "last seen" words
+    disagree between the header's popout (active for 90 s, then "2 min
+    ago") and the desktop app's Settings ("Used 1 minute ago").
+
 ## The 0.17.9 round, and the store round (2026-12-05 and 06)
 
 0.17.8's QA round became **0.17.9 for all four repos** by costmo's ruling
@@ -5875,6 +6006,7 @@ operator's live floor.
   | `host/uploads.js` | `test:host`, and `test:floor`, which reads its header |
   | `host/install.sh`, `host/node.sh`, `host/run.sh` | `test:host` (its install rows, on stand-ins) |
   | `src/relay.js`, `src/files.js`, buildings in `src/db.js` / `src/web.js` | `test:service`, and **check-relayed.mjs** / **check-buildings.mjs** / **check-guest.mjs** for the page; what a guest does to an owner's real desk (nudge, refusals, presence, revoke, waking a stopped one), `guest-probe.sh` and `guest-wake-probe.sh` (**measure-a-real-window**) |
+  | push (`pushSummary`, `/api/push/*`, Walk away's `push.walk_away`) or the header's phones popout (`headerPhones`, `PHONE_ACTIVE_MS`) | `test:floor`, `test:service`, **check-buildings.mjs**; the summary on a real desk `push-probe.sh`, and a real push to a device item 14 of **measure-a-real-window** |
   | a route, field or code contract `board.mobile` or `board.mobile.meetings` lists (`/api/floor`'s desk and meeting shapes, turns, stream, chat, permission, answer, interrupt, open, folders, browse, desk, take, leave, and the meeting routes; in `src/floor.js`, `src/web.js`, `src/relay.js` or `host/`) | the suites above for the file, and **mobile-scratch-board**'s `check.sh` (a shipped phone cannot be told to upgrade) |
   | `scripts/set-version.mjs`, `scripts/check-lock.mjs` | `smoke` |
   | `Dockerfile`, `package.json`'s dependencies, `package-lock.json` | no suite: a real `docker build` in a scratch tag, `npm ls` inside it against the lock, and `node -v` against the gate's |

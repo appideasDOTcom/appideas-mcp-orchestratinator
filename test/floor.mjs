@@ -5366,6 +5366,13 @@ try {
         eq(pushSummary(needs, opOf, { autopilotOn: auto, nowMs: T, present: { active: true, at: T - 5000 } }).present.active, true, 'the desktop says its operator is at the desk');
         eq(pushSummary(needs, opOf, { autopilotOn: auto, nowMs: T, present: { active: true, at: T - PRESENT_STALE_MS } }).present.active, false, 'and that goes stale when it is not said again');
         assert(pushSummary(needs, opOf, { autopilotOn: auto, nowMs: T, present: { active: true, at: T } }).rev !== ps.rev, 'being at the desk moves the rev, so the long poll answers it');
+        {
+          // Walk away (0.17.12): the operator's word that they are away outranks the app's.
+          const w = pushSummary(needs, opOf, { autopilotOn: auto, nowMs: T, present: { active: true, at: T - 5000 }, walkAway: true });
+          eq([w.present.active, w.present.walk_away, w.operators], [false, true, ps.operators], 'Walk away: not at the desk whatever the app says, the items unchanged');
+          eq(pushSummary(needs, opOf, { autopilotOn: auto, nowMs: T, walkAway: true }).present.active, false, 'Walk away with no word from the app: away');
+          assert(!('walk_away' in pushSummary(needs, opOf, { autopilotOn: auto, nowMs: T, present: { active: true, at: T } }).present), 'off: no walk_away field, the summary as before');
+        }
       }
       for (const a of ['noa', 'oli', 'mia']) await mcpCall(a, 'poll_messages', {});
       f = await fl();

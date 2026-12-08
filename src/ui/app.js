@@ -332,7 +332,12 @@ function guestBoardsPopHtml(list, nowMs = Date.now()) {
  * a glyph, never a colour alone: amber always carries "!" (site-designer:
  * green and amber are one colour to some people).
  */
-const PHONE_ACTIVE_MS = 30_000;
+// Active is "seen within three of the app's reads" (0.17.12). The app reads
+// /v1/devices every 30 s (desktop-dev's GUEST_POLL_MS) and an open phone asks
+// every 2–4 s, so at 30 s an open phone read 30–34 s old just before each
+// read and the icon went grey for a few seconds (costmo: "it looks like" a
+// fault). Three reads is his "allow 2 or 3 dropped cycles", with no new traffic.
+const PHONE_ACTIVE_MS = 90_000;
 
 /** What the app said through window.orchSharing.set, made safe to read. */
 function sharingFrom(raw) {
@@ -386,7 +391,7 @@ function headerPeople(sharing, guests) {
  * active). Amber with "!" while this computer cannot reach the service,
  * since no phone can reach the board then.
  */
-function headerPhones(sharing, nowMs = Date.now()) {
+function headerPhones(sharing, nowMs = Date.now(), walkAway = false) {
   if (!sharing?.phones?.length) return null;
   const rows = sharing.phones.map((p) => {
     const t = Date.parse(p.last_seen_at ?? '');
@@ -394,18 +399,20 @@ function headerPhones(sharing, nowMs = Date.now()) {
   });
   const cut = sharing.tunnel !== 'up';
   const on = rows.filter((r) => r.active).length;
+  const walk = walkAway === true;
+  const base = cut ? 'Phones and tablets: this computer cannot reach the service right now' : on ? `Phones and tablets: ${on} active` : 'Phones and tablets: none active';
   return {
-    rows, cut,
+    rows, cut, walk,
     tone: cut ? 'amber' : on ? 'green' : '',
     badge: cut ? '!' : null,
-    title: cut ? 'Phones and tablets: this computer cannot reach the service right now' : on ? `Phones and tablets: ${on} active` : 'Phones and tablets: none active',
+    title: walk ? `${base} · Walk away on` : base,
   };
 }
 
 /** The right-hand icons, in the row's order, left to right: D, C, B, A. */
 function headerIcons({ phones = null, boards = [], people = null, building = null } = {}) {
   const out = [];
-  if (phones) out.push({ kind: 'phones', glyph: 'phone', tone: phones.tone, badge: phones.badge, title: phones.title });
+  if (phones) out.push({ kind: 'phones', glyph: 'phone', tone: phones.tone, badge: phones.badge, title: phones.title, walk: !!phones.walk });
   if (boards.length) out.push({ kind: 'boards', glyph: 'boards', tone: '', badge: null, title: `Boards shared with you: ${boards.length}` });
   if (people) out.push({ kind: 'people', glyph: 'people', tone: people.tone, badge: people.badge, title: people.title });
   if (building) out.push({ kind: 'buildings', glyph: 'buildings', tone: '', badge: null, title: building.title, label: building.label });
@@ -415,7 +422,10 @@ function headerIcons({ phones = null, boards = [], people = null, building = nul
 function headerIconHtml(ic, open) {
   const badge = ic.badge ? `<span class="ib-badge" aria-hidden="true">${esc(ic.badge)}</span>` : '';
   const lbl = ic.label ? `<span class="ib-lbl">${esc(ic.label)}</span><span class="ib-car" aria-hidden="true">▾</span>` : '';
-  return `<button type="button" class="ib${ic.label ? ' wide' : ''}${ic.tone ? ` ${ic.tone}` : ''}${open ? ' open' : ''}" data-hpop="${ic.kind}" aria-haspopup="dialog" aria-expanded="${open ? 'true' : 'false'}" title="${esc(ic.title)}" aria-label="${esc(ic.title)}"><svg aria-hidden="true"><use href="#hdr-${ic.glyph}"/></svg>${lbl}${badge}</button>`;
+  // Walk away's mark on the phone icon (0.17.12): its own element, apart from
+  // the badge, so it stands beside the amber "!" rather than replacing it.
+  const walk = ic.walk ? '<span class="ib-walk" aria-hidden="true"><svg viewBox="0 0 10 10"><path d="M2.5 7.5l5-5M3.5 2.5h4v4"/></svg></span>' : '';
+  return `<button type="button" class="ib${ic.label ? ' wide' : ''}${ic.tone ? ` ${ic.tone}` : ''}${ic.walk ? ' walk' : ''}${open ? ' open' : ''}" data-hpop="${ic.kind}" aria-haspopup="dialog" aria-expanded="${open ? 'true' : 'false'}" title="${esc(ic.title)}" aria-label="${esc(ic.title)}"><svg aria-hidden="true"><use href="#hdr-${ic.glyph}"/></svg>${lbl}${walk}${badge}</button>`;
 }
 
 /** "2:02 pm", the reader's own clock. */
@@ -459,8 +469,30 @@ function phonesPopHtml(phones, nowMs = Date.now()) {
   const rows = phones.rows.map((p) => `<div class="hp-row"><span class="hp-gl ${p.active ? 'ok' : ''}" aria-hidden="true">${p.active ? '✓' : '–'}</span>
       <span class="hp-gr"><span class="hp-nm">${esc(p.name)}</span><span class="hp-sub">${p.active ? 'active now' : esc(seenAgo(p.last_seen_at, nowMs))}</span></span></div>`).join('');
   const cut = phones.cut ? '<div class="hp-empty">This computer can\'t reach the service right now, so phones can\'t reach this board. It keeps trying.</div>' : '';
-  return `<h3>Phones and tablets</h3>${cut}${rows}
+  return `<h3>Phones and tablets</h3>${cut}${rows}${walkAwayRowHtml(phones)}
     <div class="hp-ft"><span></span><button type="button" class="hp-link" data-hp="settings" data-section="sharing">Pair and manage in Settings</button></div>`;
+}
+
+/**
+ * Walk away (0.17.12, costmo): while on, the board tells the service the
+ * operator is away from the desk whatever the app says (pushSummary in
+ * src/floor.js), so pushes reach the phones. Off by default, the board's
+ * setting. Disabled only while this computer cannot reach the service
+ * (costmo, by dialog: "Only when none paired"; the popout exists only with a
+ * phone paired), and its value is kept and still applies then.
+ */
+function walkAwayRowHtml(phones) {
+  const on = phones.walk === true;
+  const off = phones.cut;
+  // site-designer's spec (0.17.12): the line says what changes, since "Walk
+  // away" alone does not; while locked it says why, and that it heals.
+  const line = off ? 'Locked until the service is back.' : 'Phone alerts, even at your desk.';
+  // The id is the switch's key for patchBody (keyOf): its class and
+  // aria-checked change on every press, so matched by place it was replaced
+  // and keyboard focus fell to BODY, where the next Space scrolled the page
+  // (QA, 0.17.12 F1). Keyed, it is patched in place and keeps focus.
+  return `<div class="hp-row hp-walk${off ? ' dim' : ''}"><span class="hp-gr"><span class="hp-nm">Walk away</span><span class="hp-sub">${line}</span></span>
+      <button type="button" id="hp-walkaway" class="hp-sw${on ? ' on' : ''}" role="switch" aria-checked="${on ? 'true' : 'false'}" aria-label="Walk away" data-hp="walkaway"${off ? ' disabled' : ''}><span class="hp-knob" aria-hidden="true"></span></button></div>`;
 }
 
 function buildingsPopHtml(picker) {
@@ -496,6 +528,11 @@ function aboutPopHtml({ server, totals = {}, viewer = null, app = null, update =
     ${check || update ? `<div class="hp-ft"><span class="muted">${esc(update ?? '')}</span>${check}</div>` : ''}`;
 }
 
+/** Walk away's pin applied to a state numbered seq: pure, lifted into test:service; the pin is hdr.walkPin, below. */
+function keepWalk(state, seq, pin) {
+  if (!pin || !state || seq > pin.upTo) return state;
+  return { ...state, push: { ...(state.push ?? {}), walk_away: pin.value } };
+}
 /* ---------- end header ---------- */
 
 /* ---------- a board that is away: what the page decides ---------- */
@@ -560,7 +597,22 @@ function setBuilding(id) {
    buildings and the board's channels (/api/state), who is connected
    (/api/floor's `guests`), and what the desktop app said (orchBoards,
    orchSharing). */
-const hdr = { open: null, sharing: null, guests: [], sig: '', popSig: '' };
+// walkAway: the switch's value while its POST is in flight (null otherwise),
+// so a poll answered before the board took it does not flip it back.
+const hdr = { open: null, sharing: null, guests: [], sig: '', popSig: '', walkAway: null, walkPin: null };
+// walkPin: Walk away's value as the board answered the switch's POST
+// ({value, upTo}: the number of the last /api/state asked before that
+// answer). Any state numbered up to it was asked before the write and may
+// have been answered before it, so it carries the pinned value; a state
+// asked later is the board's word. Never cleared, only replaced by the next
+// answer: a slow old poll can land after a newer one, and it is still old.
+// stateSeq numbers each /api/state as it is asked.
+let stateSeq = 0;
+/** /api/state, with Walk away's answered value kept over a poll asked before it. */
+async function getState() {
+  const seq = ++stateSeq;
+  return keepWalk(await getJson('./api/state'), seq, hdr.walkPin);
+}
 const guestBoards = { list: [] };
 function headerParts() {
   const v = ui.state?.viewer ?? globalThis.floorViewer?.() ?? null;
@@ -571,7 +623,7 @@ function headerParts() {
     building: buildingPicker(buildingsSeen, currentBuilding(), ui.state?.channels ?? [], shared, v?.remote ? (v.machine ?? null) : null),
     boards: guestBoards.list,
     people: owner ? headerPeople(hdr.sharing, hdr.guests) : null,
-    phones: owner ? headerPhones(hdr.sharing) : null,
+    phones: owner ? headerPhones(hdr.sharing, Date.now(), hdr.walkAway ?? ui.state?.push?.walk_away === true) : null,
   };
 }
 function drawHeader() {
@@ -658,6 +710,29 @@ function closeHeaderPop() {
   for (const b of document.querySelectorAll('[data-hpop].open')) { b.classList.remove('open'); b.setAttribute('aria-expanded', 'false'); }
   return was;
 }
+/** Walk away's switch: drawn at once, written by the board, put back if refused. */
+async function setWalkAway(want) {
+  if (hdr.walkAway !== null) return;
+  hdr.walkAway = want;
+  drawHeader();
+  let got = null;
+  try {
+    const r = await fetch('./api/admin/push/walk-away', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: want }) });
+    const body = await r.json().catch(() => ({}));
+    if (r.ok && typeof body.walk_away === 'boolean') got = body.walk_away;
+  } catch { /* refused or unreachable: the board's own value is drawn again */ }
+  if (got !== null) {
+    if (ui.state) ui.state.push = { ...(ui.state.push ?? {}), walk_away: got };
+    // A poll asked before this answer may have been answered before the
+    // write and land after it, putting the old value back for a cycle (QA,
+    // 0.17.12 F2: about 2.5 s wrong with /api/state slowed). So the answer
+    // stands over every poll asked up to now, and the first poll asked
+    // after it is the board's word again (getState, keepWalk).
+    hdr.walkPin = { value: got, upTo: stateSeq };
+  }
+  hdr.walkAway = null;
+  drawHeader();
+}
 /** A hand-back to the desktop app: a window.open of this page's address that its open handler takes. */
 function askApp(query) {
   try { window.open(`${location.pathname}?${query}`, '_blank'); } catch { /* the app said no: nothing to undo */ }
@@ -700,6 +775,7 @@ document.addEventListener('click', (e) => {
     if (ui.state?.update) updateAction('checknow', act);
     return;
   }
+  if (what === 'walkaway') { setWalkAway(act.getAttribute('aria-checked') !== 'true'); return; }
   if (what === 'disconnect' || what === 'reconnect' || what === 'revoke') {
     // The app holds the owner's Key, so it makes the call; its next set()
     // redraws the row, with the service's words when it was refused.
@@ -2369,7 +2445,7 @@ async function buildingAct(path, body, { keepEdit = false } = {}) {
     const res = await fetch(`./api/admin/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
-    ui.state = await getJson('./api/state');
+    ui.state = await getState();
     noteBuildings(ui.state.buildings);
     drawHeader();
     // Drawn from the answer just fetched. The tick below draws it too, but
@@ -3117,7 +3193,7 @@ async function tick({ background = false } = {}) {
   inFlight = true;
   try {
     if (POPOUT || SETTINGS_PAGE) {
-      ui.state = await getJson('./api/state');
+      ui.state = await getState();
       noteBuildings(ui.state.buildings);
       renderBuildingsSection();
       // The settings page is drawn whole once, on its first state, and
@@ -3137,7 +3213,7 @@ async function tick({ background = false } = {}) {
     const qs = new URLSearchParams({ limit: String(ui.limit) });
     if (ui.channel) qs.set('channel', ui.channel);
     const [state, activity] = await Promise.all([
-      getJson('./api/state'),
+      getState(),
       getJson(`./api/activity?${qs}`),
     ]);
     ui.hasMore = activity.count >= ui.limit;

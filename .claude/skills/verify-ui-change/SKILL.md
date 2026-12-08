@@ -1846,7 +1846,12 @@ building button (its name, its popout's rows, a pick), the boards icon (C)
 from `window.orchBoards.set`, people (B) and phones (D) from
 `window.orchSharing.set` plus `guests` (the fixture wraps
 `window.orchHeader.floor` so each poll hands the header its guests), every
-hand-back as a `window.open` it stubs, and ⓘ. Four things it taught:
+hand-back as a `window.open` it stubs, and ⓘ. Since 0.17.12 it also
+drives Walk away in the phones popout: the switch, the mark on the icon,
+the amber case (disabled, still on, the "!" and the mark apart), and the
+board's value read off `/api/state`. Its shots
+`walkaway-pop.png` and `walkaway-icon-amber.png` are the ones to show.
+Four things it taught:
 - **An id the page's SVG `<symbol>` uses is taken.** The ⓘ button was
   `#hdr-info`, the glyph's own id: `getElementById` found the symbol, the
   button measured 0×0, and a press landed on the header. A new control

@@ -117,7 +117,7 @@ console.log('\nthe license is on another computer (0.17.8, service.tunnel v31)')
   await until(p, `!document.getElementById('board-down').classList.contains('hidden')`, 'the refusal is said', 15000);
   ok(Date.now() - refAt < 8000, 'said at once, not after a two-minute freeze', `${Date.now() - refAt} ms`);
   const words = await p.evalJs(`document.getElementById('board-down').textContent`);
-  ok(words === `Your license is on Studio PC. To use ${machine} from here, choose Move license here in its Orchestratinator app\u2019s Settings.`, 'it names the computer the license is on, and this board\'s', words);
+  ok(words === `Your seat is on Studio PC. To use ${machine} from here, choose Move seat here in its Orchestratinator app\u2019s Settings.`, 'it names the computer the license is on, and this board\'s', words);
   let froze = false;
   for (let i = 0; i < 12; i++) { if (await p.evalJs(`!!document.getElementById('freeze')`)) froze = true; await new Promise((r) => setTimeout(r, 500)); }
   ok(!froze, 'and no "Reconnecting…" freeze stands over it (sampled for 6 s)');
@@ -129,7 +129,7 @@ console.log('\nthe license is on another computer (0.17.8, service.tunnel v31)')
   ok(n >= 1 && n <= 8, 'it polls on the held schedule, not at full pace and not never', `${n} polls in 20 s`);
   await hopSet({ license: { name: 'Studio PC', online: false } });
   await until(p, `/which is offline/.test(document.getElementById('board-down').textContent)`, 'an offline licensed computer is said', 25000);
-  ok(/^Your license is on Studio PC, which is offline\./.test(await p.evalJs(`document.getElementById('board-down').textContent`)), 'and says the licensed computer is offline when it is');
+  ok(/^Your seat is on Studio PC, which is offline\./.test(await p.evalJs(`document.getElementById('board-down').textContent`)), 'and says the licensed computer is offline when it is');
   await hopSet({});
   const movedAt = Date.now();
   await until(p, `document.getElementById('board-down').classList.contains('hidden')`, 'the license moved here: the line goes', 25000);
@@ -143,17 +143,17 @@ console.log('\nthe license is on another computer (0.17.8, service.tunnel v31)')
   await hopSet({ license: { name: 'Studio PC', online: true } });
   await until(p, `!document.getElementById('board-down').classList.contains('hidden')`, 'the board view says the refusal', 15000);
   const bw = await p.evalJs(`document.getElementById('board-down').textContent`);
-  ok(bw === `Your license is on Studio PC. To use ${machine} from here, choose Move license here in its Orchestratinator app’s Settings.`, 'on the board view too, in the same words', bw);
+  ok(bw === `Your seat is on Studio PC. To use ${machine} from here, choose Move seat here in its Orchestratinator app’s Settings.`, 'on the board view too, in the same words', bw);
   ok(await noFreezeFor(6000), 'and no "Reconnecting…" freeze there either (sampled for 6 s)');
   // Then the board goes away for real (QA's N1 on d606a2d): the license
   // words go, and the outage is said as one, by its freeze. Past the 15 s
   // hold a refusal sets.
   await hopSet({ away: true });
   await until(p, `!!document.getElementById('freeze')`, 'the board view: a real outage after the refusal freezes the page', 30000);
-  ok(!/Your license is on/.test(await p.evalJs(`document.getElementById('board-down').textContent`)), 'and the license words are gone from the board view', await p.evalJs(`document.getElementById('board-down').textContent`));
+  ok(!/Your seat is on/.test(await p.evalJs(`document.getElementById('board-down').textContent`)), 'and the license words are gone from the board view', await p.evalJs(`document.getElementById('board-down').textContent`));
   ok(/^Reconnecting to /.test(await p.evalJs(`document.querySelector('#freeze .freeze-toast')?.textContent ?? ''`)), 'the outage is said as one, "Reconnecting to <computer>…"');
   await hopSet({ license: { name: 'Studio PC', online: true } });
-  await until(p, `/Your license is on/.test(document.getElementById('board-down').textContent) && !document.getElementById('freeze')`, 'the board view: refused again, the words are back and the freeze lifts', 30000);
+  await until(p, `/Your seat is on/.test(document.getElementById('board-down').textContent) && !document.getElementById('freeze')`, 'the board view: refused again, the words are back and the freeze lifts', 30000);
   await hopSet({});
   await until(p, `document.getElementById('board-down').classList.contains('hidden')`, 'the board view: the license moved here, the line goes', 25000);
   await p.evalJs(`document.querySelector('#hdr-group [data-view="floor"], [data-view="floor"]').click(), 1`);
