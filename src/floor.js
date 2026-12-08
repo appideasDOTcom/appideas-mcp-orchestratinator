@@ -1793,8 +1793,31 @@ export function leadNoticeWords(lead, me, was = '', name = (a) => a) {
  * (F1, F2). So the board says it, once per new message, as a quiet line.
  */
 export function leadMailText(lead, id, n, name = (a) => a) {
-  const who = name(lead);
-  return leadWrap(`${who}, who leads this meeting, sent you ${n > 1 ? `${n} board messages (the newest is ${id})` : `board message ${id}`}. Poll your messages (mcp__orchestratinator__poll_messages) and act on ${n > 1 ? 'them' : 'it'}: an answer to a question you asked is the operator's answer. This note needs no reply.`);
+  return meetingMailText({ from: [lead], id, n, name, roleOf: () => 'leads' });
+}
+
+/**
+ * The line for a member, from whoever leads or led the meeting: `roleOf(a)`
+ * is 'leads', 'led' or null. A lead turned off still answers what was passed
+ * to it, and that answer has to reach the member the notice told to wait for
+ * it (G2 of the PATCH B walk: it sat unread, with a nudge row for him).
+ */
+export function meetingMailText({ from, id, n, name = (a) => a, roleOf = () => null }) {
+  const list = (xs) => (xs.length === 1 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+  const who = list(from.map((a) => { const r = roleOf(a); return r ? `${name(a)}, who ${r === 'leads' ? 'leads' : 'led'} this meeting,` : name(a); })).replace(/,$/, '');
+  const sep = /,$/.test(list(from.map((a) => (roleOf(a) ? 'x,' : 'x')))) ? ',' : '';
+  return leadWrap(`${who}${sep} sent you ${n > 1 ? `${n} board messages (the newest is ${id})` : `board message ${id}`}. Poll your messages (mcp__orchestratinator__poll_messages) and act on ${n > 1 ? 'them' : 'it'}: an answer to a question you asked is the operator's answer. This note needs no reply.`);
+}
+
+/**
+ * The other way (G1 of the PATCH B walk): what the meeting's members wrote
+ * to its lead, said into the lead's conversation. A member's question sent
+ * on the board, as the notices ask, sat unread for minutes, with a nudge row
+ * on the operator's Needs you for the lead: the one thing a lead is for.
+ */
+export function leadInboxText(from, id, n, name = (a) => a, former = false) {
+  const list = (xs) => (xs.length === 1 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+  return leadWrap(`${list(from.map(name))} sent you, as this meeting's ${former ? 'former lead' : 'lead'}, ${n > 1 ? `${n} board messages (the newest is ${id})` : `board message ${id}`}. Poll your messages (mcp__orchestratinator__poll_messages) and act on ${n > 1 ? 'them' : 'it'}: ${former ? 'answer each on the board' : 'gather what is for the operator, and answer each on the board'}. This note needs no reply.`);
 }
 
 /**
@@ -3424,6 +3447,10 @@ function leadReroute(store, live, hostId, channel, agent, rid, ev) {
   const words = leadRerouteWords({ asker: agent, lead, room: room.id, msgId, questions, name });
   store.enqueueHostWork(hostId, channel, agent, 'permission', { request_id: rid, decision: 'deny', reason: words.deny });
   store.enqueueHostWork(lh.host_id, channel, lead, 'chat', { text: words.notice, notice: true });
+  // That line is the lead's word of this mail: passLeadMail says nothing
+  // more of it (or of anything older).
+  const lk = deskKey(channel, lead);
+  if ((live.leadPassed?.get(lk) ?? 0) < msgId) live.leadPassed?.set(lk, msgId);
   store.addMeetingNote?.(room.id, agent, null, 'lead_rerouted', `${store.personaName?.(agent) ?? agent}'s question for you went to ${store.personaName?.(lead) ?? lead}.`, lead);
   live.rerouted.set(rid, Date.now());
   // Bounded: a board up for weeks forgets the oldest.
@@ -6089,26 +6116,40 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     }
   };
 
-  // What a meeting's lead wrote to a member, said into the member's
-  // conversation (leadMailText; F1 and F2 of the Lead walk): on the board's
-  // own timer, so it reaches the member with no page open and no nudge from
-  // the operator. Once per new message: `live.leadPassed` keeps the newest id
-  // said to each desk, in memory, so a restart says a still-unread one once
-  // more. A desk asking, signed out or not deliverable is tried at the next
-  // look. Only while that agent leads the room the member is in.
+  // Mail between a meeting's lead and its members, said into the reader's
+  // conversation: what the lead wrote to a member (leadMailText; F1 and F2 of
+  // the Lead walk), and what members wrote to the lead (leadInboxText; G1).
+  // On the board's own timer, so it reaches the desk with no page open and no
+  // nudge from the operator. Once per new message: `live.leadPassed` keeps
+  // the newest id said to each desk, in memory, so a restart says a
+  // still-unread one once more. A desk asking, signed out or not deliverable
+  // is tried at the next look. Only while that agent leads the room.
+  // An agent that has led the meeting and is still in it keeps its mail
+  // passed both ways after the lead moves on or is turned off (G2): it
+  // still answers what was passed to it. Who has led is the board's own
+  // record, the meeting's lead_set notes.
   const passLeadMail = () => {
+    const name = (a) => store.agentLabel?.(a) ?? a;
     for (const r of store.allMeetings()) {
       if (!r.live) continue;
       const lead = meetingLead(r);
-      if (!lead) continue;
-      for (const p of r.participants) {
-        if (p.absent || p.agent === lead) continue;
-        const u = store.leadUnread?.(r.channel, p.agent, lead);
-        const k = deskKey(r.channel, p.agent);
+      const present = r.participants.filter((p) => !p.absent).map((p) => p.agent);
+      const led = new Set(store.meetingNotes(r.id).filter((n) => n.code === 'lead_set').map((n) => n.agent));
+      const leaders = new Set(present.filter((a) => a === lead || led.has(a)));
+      if (!leaders.size) continue;
+      const roleOf = (a) => (a === lead ? 'leads' : leaders.has(a) ? 'led' : null);
+      for (const a of present) {
+        const from = leaders.has(a) ? present.filter((x) => x !== a) : [...leaders].filter((x) => x !== a);
+        if (!from.length) continue;
+        const u = store.unreadFrom?.(r.channel, a, from);
+        const k = deskKey(r.channel, a);
         if (!u || (live.leadPassed.get(k) ?? 0) >= u.id) continue;
-        const check = hostedOrWhyNot(r.channel, p.agent);
+        const check = hostedOrWhyNot(r.channel, a);
         if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted)) continue;
-        store.enqueueHostWork(check.hosted.host_id, r.channel, p.agent, 'chat', { text: leadMailText(lead, u.id, u.n, (a) => store.agentLabel?.(a) ?? a), notice: true });
+        const text = leaders.has(a) && u.from.every((x) => !leaders.has(x))
+          ? leadInboxText(u.from, u.id, u.n, name, a !== lead)
+          : meetingMailText({ from: u.from, id: u.id, n: u.n, name, roleOf });
+        store.enqueueHostWork(check.hosted.host_id, r.channel, a, 'chat', { text, notice: true });
         live.leadPassed.set(k, u.id);
         live.wake(check.hosted.host_id);
       }

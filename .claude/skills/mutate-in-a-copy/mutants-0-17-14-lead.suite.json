@@ -122,8 +122,8 @@
   "B: the lead's mail is said to a member that is asking",
   "floor",
   "src/floor.js",
-  "        if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted)) continue;\n        store.enqueueHostWork(check.hosted.host_id, r.channel, p.agent, 'chat', { text: leadMailText(",
-  "        if (check.error || signedOutWhy(check.hosted)) continue;\n        store.enqueueHostWork(check.hosted.host_id, r.channel, p.agent, 'chat', { text: leadMailText("
+  "        if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted)) continue;\n        const text = a === lead",
+  "        if (check.error || signedOutWhy(check.hosted)) continue;\n        const text = a === lead"
  ],
  [
   "B: no lead says nothing of a question already sent",
@@ -164,7 +164,21 @@
   "B: the lead's mail counts what the member sent",
   "floor",
   "src/db.js",
-  "          ON m.channel = a.channel AND m.id > a.poll_cursor AND m.from_agent = @lead",
-  "          ON m.channel = a.channel AND m.id > a.poll_cursor"
+  "          AND m.from_agent IN (SELECT value FROM json_each(@from))\n",
+  ""
+ ],
+ [
+  "B: members' mail is not said to the lead",
+  "floor",
+  "src/floor.js",
+  "      for (const a of [lead, ...members]) {",
+  "      for (const a of members) {"
+ ],
+ [
+  "B: a rerouted question is said to the lead again as mail",
+  "floor",
+  "src/floor.js",
+  "  if ((live.leadPassed?.get(lk) ?? 0) < msgId) live.leadPassed?.set(lk, msgId);\n",
+  ""
  ]
 ]

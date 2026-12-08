@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, leadMailText, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, leadMailText, leadInboxText, meetingMailText, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS } from '../src/floor.js';
 import { addressed, otherSessions } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -7457,6 +7457,9 @@ try {
     const lm1 = leadMailText('bo', 12, 1, nm);
     assert(oneL(lm1) && /Bo \(bo\), who leads this meeting, sent you board message 12\. Poll your messages/.test(lm1), `the line for a member the lead wrote to — ${lm1}`);
     assert(/3 board messages \(the newest is 12\)/.test(leadMailText('bo', 12, 3)), 'and for several');
+    assert(/^<meeting-lead>Bo \(bo\), who led this meeting, and Cy \(cy\), who leads this meeting, sent you 2 board messages/.test(meetingMailText({ from: ['bo', 'cy'], id: 9, n: 2, name: nm, roleOf: (a) => (a === 'cy' ? 'leads' : 'led') })), 'a member\'s line names who leads and who led');
+    const li = leadInboxText(['cy', 'dee'], 20, 3, nm);
+    assert(oneL(li) && /^<meeting-lead>Cy \(cy\) and dee sent you, as this meeting's lead, 3 board messages \(the newest is 20\)\. Poll your messages.*gather what is for the operator, and answer each on the board/.test(li), `and the line for the lead, naming who wrote — ${li}`);
     assert(/Permission prompts still come to the operator/.test(leadNoticeWords('bo', 'cy')), 'the others are told permissions are not passed on');
     const rw = leadRerouteWords({ asker: 'cy', lead: 'bo', room: 7, msgId: 42, questions: [{ header: 'Ship', question: 'Ship it?', options: [{ label: 'Yes', description: 'today' }, { label: 'No' }] }] });
     assert(/\[Ship\] Ship it\?\n   - Yes: today\n   - No/.test(rw.mail), `the lead's mail carries the question with every choice and its description — ${rw.mail}`);
@@ -7567,6 +7570,13 @@ try {
     await lEvents([{ type: 'ask', channel: LCH, agent: 'lia', request_id: 'lp-2', gone: true }]);
     eq((await leadLines('lia')).length, 1, 'and is told once it has gone');
     await lmcp('lia', 'poll_messages', {});
+    // G1 of the PATCH B walk: the other way, members' mail to the lead.
+    eq((await leadLines('max', 6500)).length, 0, 'the question already passed to the lead is not said to it again as mail');
+    const q2 = (await lmcp('lia', 'send_message', { to: 'max', body: 'Which branch should I ship from?' })).id;
+    const inbox = await leadLines('max');
+    assert(inbox.length === 1 && new RegExp(`^<${LEAD_NOTICE_TAG}>lia sent you, as this meeting's lead, (board message ${q2}|\\d+ board messages \\(the newest is ${q2}\\))\\. Poll your messages`).test(inbox[0].payload.text), `a member's board message to the lead is said into the lead's conversation — ${inbox[0]?.payload?.text}`);
+    eq((await leadLines('max', 6500)).length, 0, 'once');
+    await lmcp('max', 'poll_messages', {});
     await lWork();
 
     await lEvents([qAsk('max', 'lq-2')]);
@@ -7598,6 +7608,16 @@ try {
     lf = await floor();
     eq(lf.channels.find((c) => c.channel === LCH)?.desks.find((d) => d.agent === 'lia')?.permission?.request_id, 'lq-3', 'with no lead, a member\'s question reaches the operator as before');
     await lEvents([{ type: 'ask', channel: LCH, agent: 'lia', request_id: 'lq-3', gone: true }]);
+    // G2 of the PATCH B walk: a lead turned off still answers what was
+    // passed to it, and its answer reaches the member told to wait for it.
+    const late = (await lmcp('max', 'send_message', { to: 'lia', body: 'Circle, the operator says.' })).id;
+    const lateLine = await leadLines('lia');
+    assert(lateLine.length === 1 && new RegExp(`^<${LEAD_NOTICE_TAG}>Maxine \\(max\\), who led this meeting, sent you board message ${late}\\.`).test(lateLine[0].payload.text), `a former lead's answer still reaches the member — ${lateLine[0]?.payload?.text}`);
+    await lmcp('lia', 'poll_messages', {});
+    const back = (await lmcp('lia', 'send_message', { to: 'max', body: 'Thanks.' })).id;
+    const backLine = await leadLines('max');
+    assert(backLine.length === 1 && new RegExp(`as this meeting's former lead, board message ${back}\\. .*act on it: answer each on the board\\.`).test(backLine[0].payload.text), `and a member's reply reaches the former lead, which is not asked to gather any more — ${backLine[0]?.payload?.text}`);
+    await lmcp('max', 'poll_messages', {});
 
     await lop('/api/floor/meeting/lead', { id: lid, agent: 'ned' });
     await lWork();

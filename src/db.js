@@ -1582,14 +1582,17 @@ export function makeStore(db) {
         ORDER BY a.channel, a.agent, m.id DESC
         LIMIT 2000`
     ),
-    // What a meeting's lead has sent one member that the member has not
-    // read (0.17.14, passLeadMail in src/floor.js): the newest id and how
-    // many. A direct message, or a broadcast that reaches the member.
-    leadUnread: db.prepare(
-      `SELECT MAX(m.id) AS id, COUNT(m.id) AS n
+    // What one desk in a led meeting has not read from the others it is
+    // passed mail with (0.17.14, passLeadMail in src/floor.js): a member's
+    // from the lead, the lead's from its members. The newest id, how many,
+    // and who sent them. A direct message, or a broadcast that reaches it.
+    // `@from` is a JSON array of agent ids.
+    unreadFrom: db.prepare(
+      `SELECT MAX(m.id) AS id, COUNT(m.id) AS n, group_concat(DISTINCT m.from_agent) AS senders
          FROM agents a
          JOIN messages m
-           ON m.channel = a.channel AND m.id > a.poll_cursor AND m.from_agent = @lead
+           ON m.channel = a.channel AND m.id > a.poll_cursor
+          AND m.from_agent IN (SELECT value FROM json_each(@from))
           AND (m.to_agent = a.agent OR (m.to_agent IS NULL AND (m.audience IS NULL OR instr(m.audience, ',' || a.agent || ',') > 0)))
         WHERE a.channel = @channel AND a.agent = @agent`
     ),
@@ -3062,9 +3065,9 @@ export function makeStore(db) {
       const p = q.getName.get(agent)?.persona;
       return p && p.trim() && p.trim().toLowerCase() !== String(agent).toLowerCase() ? `${p.trim()} (${agent})` : agent;
     },
-    leadUnread: (channel, agent, lead) => {
-      const r = q.leadUnread.get({ channel, agent, lead });
-      return r?.id ? { id: r.id, n: r.n } : null;
+    unreadFrom: (channel, agent, from) => {
+      const r = q.unreadFrom.get({ channel, agent, from: JSON.stringify(from) });
+      return r?.id ? { id: r.id, n: r.n, from: String(r.senders ?? '').split(',').filter(Boolean) } : null;
     },
     openMeeting: (id) => q.openMeeting.run(id).changes,
     /** `final`: End meeting, for every window on it; otherwise the last window going away. */
