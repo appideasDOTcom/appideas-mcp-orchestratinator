@@ -756,6 +756,9 @@ export function needsNamed(f, keys) {
 export const PUSH_AUTOPILOT_WAIT_MS = Number(process.env.ORCH_PUSH_AUTOPILOT_WAIT_MS) || 10 * 60_000;
 /** How long the desktop's word that its operator is at the desk holds without being said again. */
 export const PRESENT_STALE_MS = 60_000;
+/** Walk away's board setting (0.17.12): 1 on, anything else off. */
+export const WALK_AWAY_KEY = 'push.walk_away';
+export function walkAwayOn(store) { return store.getSetting(WALK_AWAY_KEY, 0) === 1; }
 
 /**
  * What the board says to the service about who needs pushing (contract
@@ -778,7 +781,7 @@ export const PRESENT_STALE_MS = 60_000;
  * Autopilot gate. `rev` names the whole state, so the service's `since`
  * survives a board restart: the same state is the same rev. Pure.
  */
-export function pushSummary(needs, opOf, { autopilotOn = () => false, present = null, nowMs = Date.now(), waitMs = PUSH_AUTOPILOT_WAIT_MS } = {}) {
+export function pushSummary(needs, opOf, { autopilotOn = () => false, present = null, walkAway = false, nowMs = Date.now(), waitMs = PUSH_AUTOPILOT_WAIT_MS } = {}) {
   const ops = new Map();
   const of = (op) => { if (!ops.has(op)) ops.set(op, { op, badge: 0, items: [] }); return ops.get(op); };
   for (const n of needs ?? []) {
@@ -802,6 +805,11 @@ export function pushSummary(needs, opOf, { autopilotOn = () => false, present = 
   }
   const operators = [...ops.values()].sort((a, b) => (a.op < b.op ? -1 : a.op > b.op ? 1 : 0));
   const p = present && Number.isFinite(present.at) ? { active: !!present.active && nowMs - present.at < PRESENT_STALE_MS, at: new Date(present.at).toISOString() } : { active: false, at: null };
+  // Walk away (0.17.12, costmo: "start receiving notifications regardless of
+  // the state of the desktop app"): the operator says they are away, so the
+  // app's word that they are at the desk is not read. `at` stays the app's
+  // last word, and the open-phone rule is the service's, unchanged.
+  if (walkAway) { p.active = false; p.walk_away = true; }
   const sig = JSON.stringify([operators.map((o) => [o.op, o.badge, o.items.map((i) => i.key)]), p.active]);
   return { rev: createHash('sha256').update(sig).digest('hex').slice(0, 16), present: p, operators };
 }
@@ -6315,7 +6323,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const auto = new Set();
     for (const c of out.channels) for (const d of c.desks) if (d.autopilot?.on) auto.add(deskKey(c.channel, d.agent));
     return pushSummary(out.needs, (channel, agent) => store.deskOperator?.(channel, agent)?.op ?? 'owner', {
-      autopilotOn: (channel, agent) => auto.has(deskKey(channel, agent)), present,
+      autopilotOn: (channel, agent) => auto.has(deskKey(channel, agent)), present, walkAway: walkAwayOn(store),
     });
   };
   router.get('/api/push/summary', (req, res) => {
@@ -6344,6 +6352,25 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * board's own machine only: a phone or a guest is not at this desk. Not
    * under /api/floor, so it is not the operator acting (operatorAct).
    */
+  /**
+   * Walk away (0.17.12; costmo: "allow an operator to walk away from his or
+   * her computer and start receiving notifications regardless of the state of
+   * the desktop app"). {on: true|false}, Off by default, a board setting kept
+   * across restarts and never in a backup. While on, the push summary says
+   * the operator is not at the desk whatever the app says (pushSummary). The
+   * switch is the header's phones popout; under /api/admin, so a guest never
+   * reaches it, and the relayed owner (a phone) may.
+   */
+  router.post('/api/admin/push/walk-away', auth.adminGuard, (req, res) => {
+    const on = req.body?.on;
+    if (typeof on !== 'boolean') return res.status(400).json({ error: 'on is true or false.', code: 'bad_walk_away' });
+    const was = walkAwayOn(store);
+    if (on !== was) {
+      store.setSetting(WALK_AWAY_KEY, on ? 1 : 0);
+      store.logAdmin(SERVER_CHANNEL, 'push.walk_away', { actor: actorOf(req), detail: on ? 'walk away on: pushes go to phones whatever the desktop app says' : 'walk away off' });
+    }
+    res.json({ ok: true, walk_away: on, changed: on !== was });
+  });
   router.post('/api/push/presence', auth.adminGuard, (req, res) => {
     if (req.relay) return res.status(409).json({ error: 'Only the computer the board is on says whether its operator is at the desk.', code: 'relay_local_only' });
     present = { active: req.body?.active === true, at: Date.now() };

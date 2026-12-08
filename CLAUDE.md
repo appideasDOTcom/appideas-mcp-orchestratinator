@@ -1170,6 +1170,46 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.17.12 round: Walk away, and the phone icon's blink (2026-12-07)
+
+costmo's brief, in meeting room 66: "allow an operator to walk away from
+his or her computer and start receiving notifications regardless of the
+state of the desktop app (state of the mobile app is still considered)",
+toggled from the header's Phones and tablets popout, Off by default, with
+a mark on the phone icon while on. coordinator owned the round and was
+the one voice to him. Core only: the app and the service bumped their
+versions and nothing else.
+- **Walk away is the board's setting, not the app's** (`push.walk_away`,
+  `POST /api/admin/push/walk-away {on}`, `/api/state.push.walk_away`;
+  `walkAwayOn` in `src/floor.js`). While on, `pushSummary` says
+  `present.active: false` and `present.walk_away: true` whatever the
+  app's presence says. desktop-dev had started an app-side setting
+  posting `active: false`; that was stopped the same minute, so it is one
+  setting in one place. The service reads `present.active` only, so the
+  pushes come within its 60 s `PresentFor` hold of the last true. Reading
+  `walk_away` to clear that hold at once is the service's, if he finds a
+  minute too slow. Contract `board.push` v4.
+- **The switch is disabled only when no phone is paired** (costmo, by
+  dialog: "Only when none paired", over "when none is green": a phone in a
+  pocket is grey, and he could not have turned Walk away off at the desk).
+  The popout exists only with a phone paired, so in practice that is the
+  amber "!" (the service unreachable). Its value is kept and still applies
+  in every state.
+- **The design is site-designer's** (`orchestratinator-walk-away/review/`
+  in the designer repo): the row "Walk away" with "Phone alerts, even at
+  your desk." ("Locked until the service is back." while disabled), a
+  30×18 switch, and the mark, an accent disc with ↗ at the icon's foot,
+  apart from the badge so the amber "!" stands beside it.
+- **The blink was the page's threshold equal to the app's read**: the app
+  reads /v1/devices every 30 s, the page called a phone active within
+  30 s, and an open phone reads 30–34 s old just before each read.
+  `PHONE_ACTIVE_MS` is 90 s (three reads, his "2 or 3 dropped cycles"),
+  with no new traffic.
+- Tested by test:service (the route, the summary, the guest refusal, the
+  page's lifted header rows), test:floor (`pushSummary`),
+  **check-buildings.mjs** (the switch, the mark, the amber case, the
+  board's value), and `mutants-0-17-12.suite.json`.
+
 ## The 0.17.11 round: New team, a folder in a repository, a first run (2026-12-07)
 
 costmo's brief: "initial app use is seamless and makes sense. It can never
@@ -5963,6 +6003,7 @@ operator's live floor.
   | `host/uploads.js` | `test:host`, and `test:floor`, which reads its header |
   | `host/install.sh`, `host/node.sh`, `host/run.sh` | `test:host` (its install rows, on stand-ins) |
   | `src/relay.js`, `src/files.js`, buildings in `src/db.js` / `src/web.js` | `test:service`, and **check-relayed.mjs** / **check-buildings.mjs** / **check-guest.mjs** for the page; what a guest does to an owner's real desk (nudge, refusals, presence, revoke, waking a stopped one), `guest-probe.sh` and `guest-wake-probe.sh` (**measure-a-real-window**) |
+  | push (`pushSummary`, `/api/push/*`, Walk away's `push.walk_away`) or the header's phones popout (`headerPhones`, `PHONE_ACTIVE_MS`) | `test:floor`, `test:service`, **check-buildings.mjs**; the summary on a real desk `push-probe.sh`, and a real push to a device item 14 of **measure-a-real-window** |
   | a route, field or code contract `board.mobile` or `board.mobile.meetings` lists (`/api/floor`'s desk and meeting shapes, turns, stream, chat, permission, answer, interrupt, open, folders, browse, desk, take, leave, and the meeting routes; in `src/floor.js`, `src/web.js`, `src/relay.js` or `host/`) | the suites above for the file, and **mobile-scratch-board**'s `check.sh` (a shipped phone cannot be told to upgrade) |
   | `scripts/set-version.mjs`, `scripts/check-lock.mjs` | `smoke` |
   | `Dockerfile`, `package.json`'s dependencies, `package-lock.json` | no suite: a real `docker build` in a scratch tag, `npm ls` inside it against the lock, and `node -v` against the gate's |
