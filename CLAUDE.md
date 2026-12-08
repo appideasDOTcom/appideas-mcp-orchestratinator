@@ -1170,6 +1170,136 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.17.14 round: a meeting's lead, and a sticky floor head (2026-12-08)
+
+costmo's brief, in meeting room 72, for all apps: "a simple, visual way to
+appoint a meeting leader, change which agent is the leader, turn off
+meeting leader, and know who is the leader in a glance". The lead (A)
+filters and aggregates requests for the operator and (B) keeps the work
+moving toward the session's goals. A question an agent sends the operator
+directly is intercepted and delivered to the lead. And: "the process needs
+to not disturb the operator's workflow and technical limitations and
+details need to be hidden and worked through". The floor's head (Needs you
+… Meetings) became sticky in the same round. coordinator owned the round,
+led the meeting, and was the one voice to him. Design was
+site-designer's (PROPOSAL v1), and desktop-dev walked it in two hidden
+apps.
+His rulings, all by dialog unless quoted:
+- **The word is "Lead", and the mark is a flag** ("Lead, with a flag",
+  over Chair and a gavel).
+- **Any operator on the floor appoints, changes or clears the lead,
+  owner or guest, whoever's agents or meeting it is.** His words: "Who's
+  agent or who's meeting shouldn't affect who gets to appoint/change/
+  toggle". So `/api/floor/meeting/lead` is not in `OWN_ROUTES`. Do not
+  put it there.
+- **A question already waiting on the operator when a lead is appointed
+  stays with the operator** ("Leave them with you", over moving it to
+  the new lead). Only a question asked after a lead is set is passed on.
+  Do not re-propose the move.
+- **The real-app walk ran hidden** ("Yes, hidden walk").
+
+What the board does (each rule is on its code in `src/floor.js`):
+- **One field, one route.** `meeting_rooms.lead`, and `meetingLead(r)`
+  reads it only while that agent is present in the record. An absent lead
+  leads nothing, so its members' questions reach the operator. `POST
+  /api/floor/meeting/lead {id, agent | null}` returns `lead: {agent,
+  persona} | null` and `rev`, with codes `not_in_meeting` (with `agents`),
+  `bad_agent` and `meeting_ended`. `meetings[].lead` is on `/api/floor`,
+  and the capability is `meeting_lead`. The room's notes say `lead_set`,
+  `lead_off`, `lead_left` (the lead taken out clears it) and
+  `lead_rerouted`. Contract `board.mobile.meetings` v13, "a meeting's
+  lead".
+- **Only an AskUserQuestion is rerouted, never a permission**
+  (`leadReroute`, from a host's `ask` event). A lead cannot allow another
+  desk's tool use; coordinator's call, said in the notices. Three steps:
+  1. The question goes to the lead as a board message from the member,
+     with every choice.
+  2. The member's Claude Code gets a deny whose reason says where the
+     question went and that the board will say when it is answered.
+  3. One line is said into the lead's conversation now.
+
+  A lead whose desk cannot take a message (`deliverable`, signed out), or
+  the asker being the lead itself, leaves the question with the operator
+  as before. A question typed as plain text is not seen. The notices ask
+  agents to send those to the lead on the board.
+- **Every desk is told who leads**: in its enter notice, and again
+  whenever the lead changes (`leadNoticePlan`, against `room_told.lead`).
+  The lead gets `LEAD_BRIEF`.
+  - A lead let go is told to still answer what was passed to it.
+  - A member whose question is with the old lead is told not to ask it
+    again. Without that, on the first walk a member asked the operator
+    again and held the opposite answer.
+  - These lines are wholly `<meeting-lead>` notices, filed as `context`
+    turns labeled `meeting-lead`. The room's transcript leaves them out,
+    and a phone does the same (contract).
+- **Board mail between the lead and its members is said into the reader's
+  conversation, both ways** (`passLeadMail`, on the board's 5 s timer).
+  Without it, the lead's answer sat unread with a nudge row on the
+  operator's Needs you, which is the one thing a lead is for (walk G1).
+  How it works:
+  - A desk that has led the meeting and is still present keeps passing
+    and getting mail (`lead_set` notes; walk G2).
+  - Each line names who wrote it ("Ava (own1), who led this meeting…",
+    `store.agentLabel`).
+  - Each line is said once per new message (`live.leadPassed`), never to
+    a desk that is asking or signed out.
+  - A question `leadReroute` already passed is not said again.
+  - **`live.leadPassed` is in memory**, so after a board restart unread
+    lead mail is said once more.
+  - Mail between two members is not passed. Making every meeting's mail
+    pass was desktop-dev's proposal, and it is costmo's call, not taken.
+- **The page**:
+  - the room head's lead select ("No lead", muted; "⚑ Lead: Cy" in the
+    accent);
+  - the flag on the lead's card and To chip;
+  - on the floor, a flag before the lead's name on its nameplate, cut
+    to fit with the flag (`PLATE_FLAG_W`);
+  - "Cy leads" on the Meetings window's row;
+  - and the sticky floor head.
+
+Lessons from the round:
+- **`addColumn` goes after the table's `CREATE`.** `meeting_notes.to_agent`
+  was added above its table, so a fresh board (every suite, every new
+  install) never came up, while a board that already had the table was
+  fine. The suites caught it as "server never healthy".
+- **A row that proves "not said again" has to put the thing within
+  reach.** `passLeadMail` reads unread mail through the agent's `agents`
+  row, which only an MCP connect makes. So the row for "a rerouted
+  question is not said to the lead again as mail" passed with the guard
+  removed until the lead was MCP-connected first.
+- **A seeded floor's bubbles are the seed's echo.** See
+  check-meeting-lead in **verify-ui-change**. A tag seen in a bubble there
+  was the fixture, and real-desk shots settled it.
+- **The sticky head covers whatever scrolls under it, and a check that
+  presses must see its control first.** check-plate-fit scrolled the page
+  for one row, then pressed a room's "Meeting room" button. It now stood
+  under the stuck head, the press landed on `#floor-totals`, and no room
+  opened. 0.17.13 passed the same check (a `git archive` control), which
+  is how it was placed in this round. The check now scrolls the button
+  into view first. A `scroll-padding-top` for the head was tried and taken
+  back out: its two page mutants survived. The page never scrolls anything
+  to the top edge, and Chromium centres what it focuses or finds. Do not
+  re-add it without a row that goes red without it.
+- **A walk's observation can be a ruling to ask for, not a fault to
+  fix.** The standing-question case went to him by dialog, as above.
+
+Tested by:
+- `test:floor` ("a meeting's lead": the words, the plan, the reroute, the
+  mail both ways, and a former lead) and `test:service` (a guest sets it);
+- **check-meeting-lead.mjs** (31 rows, release pages) and
+  mobile-scratch-board's `check.sh` ("meetings: a lead", 195 in all);
+- mutants `mutants-0-17-14-lead.suite.json` (27) and
+  `mutants-0-17-14-lead.page.json` (12), plus the seven `lead:` entries
+  in `mutants-mobile-meetings.contract.json`, every one red beside a
+  green control.
+
+On a real Claude Code: desktop-dev's walk on two hidden apps, owner and
+guest, at 13cc4da, with G1 and G2 PASS. That rig is the desktop repo's
+`.claude/skills/meeting-room-walks/SKILL.md`, "A meeting's Lead, owner and
+guest" (`leadwalk/`). Its decision record is that repo's
+`docs/desktop-app.md`, "A meeting's Lead is the board's". Core has no
+probe of its own for it in **measure-a-real-window**.
+
 ## The 0.17.13 round: the backlog (2026-12-08)
 
 costmo's brief, in meeting room 68: a maintenance release covering the
@@ -3491,7 +3621,7 @@ repo (`projects/appideas-mcp-orchestratinator/audit-2026-11-17.md`).
   host in words now that every prompt arrives as data. Rows in `test:host`.
 - **One stack** (finding 5): Tests, above.
 - **The release gate is one command: `npm run release-gate`** (item A).
-  Every suite and the release page checks (twenty-eight since 0.17.0; `ALL` in run-release-pages.sh is the list), on the Node and the
+  Every suite and the release page checks (thirty-four since 0.17.14; `ALL` in run-release-pages.sh is the list), on the Node and the
   packages that ship, with one log whose first line names the head, the
   tree and `node -v`, and whose last is `EXIT=`. Both halves run even
   when the first is red. Measured with a red seeded in a copy, one in
@@ -6114,6 +6244,7 @@ operator's live floor.
   | `host/version.js` | `test:host` (its unit rows and the version line on a desk) |
   | `host/canary.js` | `test:host` (`probeNode` only); the checks themselves only on a real Claude Code, `protocol-probe.mjs` (**measure-a-real-window**) |
   | `src/updates.js`, `host/update.js` | `test:update` |
+  | a meeting's lead (`meetingLead`, `leadReroute`, `leadNoticePlan`, `passLeadMail`, `/api/floor/meeting/lead`, the page's lead select, flag and Meetings row) | `test:floor`, `test:service`, **check-meeting-lead**, and mobile-scratch-board's `check.sh`; the plate flag also **check-plate-fit** |
   | auto-nudge (`autopilot*`, `desk_autopilot`, `/api/floor/autopilot`, the page's auto-nudge sections) | `test:autopilot`, `test:floor`, `test:service`, **check-autopilot.mjs**, and mobile-scratch-board's `check.sh`; the meeting bar's row also **check-plate-fit** and **check-meeting**; the rule on a real Claude Code, `autopilot-probe.sh` (**measure-a-real-window**) |
 | `src/uploads.js` | `test:floor`, and `test:host`, whose board runs it |
   | `host/uploads.js` | `test:host`, and `test:floor`, which reads its header |

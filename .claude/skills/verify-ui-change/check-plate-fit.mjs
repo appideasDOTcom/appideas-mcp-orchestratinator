@@ -74,6 +74,10 @@ await floor.click('svg.room[data-channel="lab"] [data-act="select-room"]');
 await floor.waitFor(`!!document.querySelector('svg.room[data-channel="lab"].selecting')`);
 for (const a of ['bo', 'cy', LONG]) { await floor.click(`svg.room.selecting .desk[data-agent="${a}"] .deskHit`); await sleep(120); }
 await floor.waitFor(`document.querySelector('svg.room.selecting [data-act="sel-meeting"]')?.getAttribute('aria-disabled') === 'false'`);
+// Brought into view as a person would see it: the row above scrolled the
+// page, and since 0.17.14 the floor's head sticks, so the toolbar can stand
+// under it, where a press lands on the head (red at the 0.17.14 round's end).
+await floor.evalJs(`document.querySelector('svg.room.selecting [data-act="sel-meeting"]').scrollIntoView({ block: 'center' })`);
 await floor.press('svg.room.selecting [data-act="sel-meeting"]');
 const m = await attach((u) => u.includes('meeting='));
 await m.waitFor(`document.querySelectorAll('.m-part').length === 3 && /[?&]meeting=\\d+$/.test(location.search)`, { timeout: 15000 });

@@ -46,7 +46,9 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 # 0.17.0's popout desk-size fix, and it was run by hand at that release.
 # empty-lists (0.17.13, item 14): the empty Meetings and Needs you windows,
 # which no other check opens with nothing in them.
-ALL="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists"
+# meeting-lead (0.17.14): a meeting's lead (the select, the flag on the
+# floor and in Meetings, a question passed to the lead) and the sticky head.
+ALL="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists meeting-lead"
 LIST="${*:-$ALL}"
 COPY="$("$REPO/.claude/skills/mutate-in-a-copy/copy-repo.sh" "${TMPDIR:-/tmp}/orch-release-pages")" || exit 2
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/release-pages-out.XXXXXX")"
