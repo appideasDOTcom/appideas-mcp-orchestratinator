@@ -307,7 +307,7 @@ if (await p.evalJs(`document.getElementById('settings-dlg').open`)) { await p.ke
 await p.press('#hdr-group [data-hpop="phones"]');
 await until(p, `!!document.querySelector('#hdr-pop h3') && /Phones/.test(document.querySelector('#hdr-pop h3').textContent)`, 'the phones popout');
 const phn = await p.evalJs(`document.getElementById('hdr-pop').innerText.replace(/\\s+/g, ' ')`);
-ok(phn.includes('iPhone active now') && phn.includes('iPad last seen 2 h ago'), 'active now, or when last seen', phn);
+ok(phn.includes('iPhone Active now') && phn.includes('iPad Used 2 hours ago'), 'Active now, or when last used, in the desktop Settings\' words (0.17.13)', phn);
 
 console.log('\nWalk away (0.17.12): the switch in the phones popout, the mark on the icon');
 const sw = `document.querySelector('#hdr-pop [data-hp="walkaway"]')`;

@@ -399,6 +399,21 @@ try {
     writeFileSync(`${CLAUDE_HOME}/sessions/4242.json`, JSON.stringify({ pid: 4242, sessionId: 'new-1', cwd: '/x' }));
     eq([W.sessionOfPid(4242), W.sessionOfPid(4243), W.sessionOfPid(null)], ['new-1', null, null], 'a process\'s conversation from its own roster file, before any message');
   }
+  // The person's Documents folder (0.17.13, QA's #82 Low): on Windows the
+  // known folder, which OneDrive's backup moves, read from User Shell Folders.
+  console.log('\nthe Documents folder a team is made in');
+  {
+    const out = '\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\r\n    Personal    REG_EXPAND_SZ    %USERPROFILE%\\OneDrive\\Documents\r\n\r\n';
+    const env = { UserProfile: 'C:\\Users\\gail' };
+    eq(W.shellFolderOf(out, env), 'C:\\Users\\gail\\OneDrive\\Documents', 'a redirected Documents is read off its REG_EXPAND_SZ, its variable expanded whatever its case');
+    eq(W.shellFolderOf('    Personal    REG_SZ    D:\\Docs\\\r\n', {}), 'D:\\Docs', 'a plain REG_SZ path is taken as it is, without its trailing separator');
+    eq([W.shellFolderOf(out, {}), W.shellFolderOf('    Personal    REG_SZ    Documents\r\n', {}), W.shellFolderOf('ERROR: The system was unable to find the specified registry key or value.', env)], [null, null, null],
+      'nothing is made up: a variable that is not set, a path that is not absolute, or no value at all reads as none');
+    const asked = [];
+    eq(W.documentsDir({ platform: 'win32', home: 'C:\\Users\\gail', env, query: () => { asked.push(1); return out; } }), 'C:\\Users\\gail\\OneDrive\\Documents', 'on Windows the team folder goes in the Documents Explorer shows');
+    eq(W.documentsDir({ platform: 'win32', home: '/fake-home', env, query: () => { throw new Error('reg failed'); } }), resolve('/fake-home', 'Documents'), 'and a reg that fails falls back to Documents under the home, as before');
+    eq([W.documentsDir({ platform: 'darwin', home: '/Users/gail', query: () => { asked.push(2); return out; } }), asked], ['/Users/gail/Documents', [1]], 'elsewhere it is Documents under the home, and the registry is never asked');
+  }
 } catch (err) {
   console.log(`  ✗ the suite stopped: ${err.stack}`);
   failures++;

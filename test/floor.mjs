@@ -1525,6 +1525,14 @@ try {
     // this comes, so no single computer is named (site-designer 8524).
     eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 5, used: 5, boards: [lb] } }), 'Studio Mac'),
       'All your seats are in use. To use Studio Mac from here, choose Move seat here in its Orchestratinator app\u2019s Settings.', 'several licenses: all in use, none named');
+    // service.tunnel v32.1 (0.17.13, item 11): "all in use" only when every
+    // seat is used. With one free the refusal is this board being another
+    // computer's, so it names that computer, never "all in use".
+    eq(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 5, used: 4, boards: [lb] } }).several, false, 'several seats with one free: not all in use');
+    eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 5, used: 4, boards: [lb] } }), 'Studio Mac'),
+      'Your seat is on Studio PC. To use Studio Mac from here, choose Move seat here in its Orchestratinator app\u2019s Settings.', 'and its words name the computer, as with one seat');
+    eq(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 5, used: 6, boards: [lb] } }).several, true, 'more used than total (a count catching up) reads as all in use');
+    eq(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 5 } }).several, false, 'a count with no used is not read as all in use');
     eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 1, used: 1, boards: [lb] } }), 'Studio Mac'),
       'Your seat is on Studio PC. To use Studio Mac from here, choose Move seat here in its Orchestratinator app\u2019s Settings.', 'one license under v32: today\'s sentence');
     eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: { ...lb, online: false } }), 'Studio Mac'),
@@ -7249,6 +7257,11 @@ try {
       W.teamFolder(null, 'Garden'), W.teamFolder({ home: '/Users/gail', sep: '/' }, 'x', '/Volumes/Work/x')],
       ['~/Documents/orchestratinator/garden-planner/', 'C:\\Users\\gail\\Documents\\orchestratinator\\garden-planner\\', '~/Documents/orchestratinator/garden/', '/Volumes/Work/x/'],
       'the Folders line: ~ on a Mac, the real path on Windows, a chosen folder as chosen');
+    eq([W.teamFolder({ home: 'C:\\Users\\gail', documents: 'C:\\Users\\gail\\OneDrive\\Documents\\', sep: '\\' }, 'Garden Planner'),
+      W.teamFolder({ home: '/Users/gail', documents: '/Users/gail/Documents', sep: '/' }, 'Garden Planner'),
+      W.teamFolder({ home: 'C:\\Users\\gail', documents: 'C:\\Users\\gail\\OneDrive\\Documents', sep: '\\' }, 'x', 'D:\\Work\\x')],
+      ['C:\\Users\\gail\\OneDrive\\Documents\\orchestratinator\\garden-planner\\', '~/Documents/orchestratinator/garden-planner/', 'D:\\Work\\x\\'],
+      'the host\'s own Documents when it says one (a OneDrive-redirected Windows, 0.17.13 item 5), ~ still on a Mac, a chosen folder still as chosen');
     eq([W.teamHost([{ host_id: 'a', live: true }, { host_id: 'b', live: true, teams: true }])?.host_id, W.teamHost([{ host_id: 'a', live: false }])],
       ['b', null], 'the computer a team runs on: one that can make teams, never one that is offline');
     // A first run's wizard opens before the app's host has connected (costmo,

@@ -297,7 +297,7 @@ try {
     assert(a > 0 && b > a, 'the section is where its markers say');
     const tmp = `./data/header-${process.pid}.mjs`;
     const escFn = `const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));\n`;
-    writeFileSync(tmp, `${escFn}${src.slice(a, b)}\nexport { sharingFrom, headerPeople, headerPhones, headerIcons, headerIconHtml, peoplePopHtml, phonesPopHtml, aboutPopHtml, keepWalk, PHONE_ACTIVE_MS };\n`);
+    writeFileSync(tmp, `${escFn}${src.slice(a, b)}\nexport { sharingFrom, headerPeople, headerPhones, headerIcons, headerIconHtml, peoplePopHtml, phonesPopHtml, aboutPopHtml, keepWalk, seenAgo, PHONE_ACTIVE_MS };\n`);
     let m;
     try { m = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
     const html = readFileSync('src/ui/index.html', 'utf8');
@@ -337,7 +337,23 @@ try {
     eq([pp.rows.map((r) => r.active), pp.tone, pp.badge], [[true, false], 'green', null], 'a phone seen in the last 30 s is active, and the icon is green');
     eq([m.headerPhones({ ...sh, tunnel: 'retrying' }).tone, m.headerPhones({ ...sh, tunnel: 'retrying' }).badge], ['amber', '!'], 'this computer cut off from the service: amber with "!"');
     eq(m.headerPhones({ ...sh, phones: [] }), null, 'no phone paired: no button');
-    assert(m.phonesPopHtml(pp).includes('active now') && m.phonesPopHtml(pp).includes('last seen 2 h ago'), 'the popout says active now, or when each was last seen');
+    assert(m.phonesPopHtml(pp).includes('Active now') && m.phonesPopHtml(pp).includes('Used 2 hours ago'), 'the popout says Active now, or when each was last used');
+    {
+      // One vocabulary with the desktop app's Settings (0.17.13, item 9;
+      // site-designer 9187): the same last_seen_at and now give the same
+      // words at every boundary. Settings' own row is lastUsedInWords in the
+      // desktop repo's src/main/devices.ts, with these same instants.
+      const now = Date.parse('2026-12-08T12:00:00Z');
+      const at = (s) => m.seenAgo(new Date(now - s * 1000).toISOString(), now);
+      eq([0, 89, 90, 91, 3599, 3600, 86340, 86400 - 1].map(at),
+        ['Active now', 'Active now', 'Active now', 'Used 1 minute ago', 'Used 59 minutes ago', 'Used 1 hour ago', 'Used 23 hours ago', 'Used 23 hours ago'],
+        'Active now to 90 s inclusive, then minutes and hours floored, singular at one');
+      const day = new Date(now - 86_400_000).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+      eq(at(86400), `Last used ${day}`, 'from a day on, the date in this computer\'s own time zone');
+      eq([m.seenAgo(null, now), m.seenAgo('not a time', now)], ['Not used yet', 'Not used yet'], 'never seen: Not used yet');
+      const one = m.headerPhones(m.sharingFrom({ on: true, tunnel: 'up', phones: [{ id: 'p', name: 'iPhone', last_seen_at: new Date(Date.now() - 91_000).toISOString() }] }));
+      assert(m.phonesPopHtml(one).includes('Used 1 minute ago') && !one.rows[0].active, 'the popout and the icon agree just past 90 s: grey, and Used 1 minute ago');
+    }
     {
       // The flicker (0.17.12): the app reads /v1/devices every 30 s, so an
       // open phone reads up to ~34 s old just before a read. Active is three

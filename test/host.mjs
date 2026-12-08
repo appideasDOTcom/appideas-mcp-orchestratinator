@@ -2652,6 +2652,10 @@ try {
     const regs = await (await json('/api/floor/folders')).json();
     const me = regs.hosts.find((h) => h.host_id === 'host-test-1');
     eq([me?.teams, me?.home], [true, HOME], 'the host says it makes teams, and where its home is');
+    // 0.17.13, item 5: the host says its Documents (on Windows the one
+    // Explorer shows, which may be OneDrive's), and Take a desk's host list
+    // serves it for the wizard's Folders line. Off Windows it is <home>/Documents.
+    eq(me?.documents, join(HOME, 'Documents'), 'and where its Documents folder is, for the team folder');
     // A folder from an earlier team of the same name: the new team's folder
     // takes -2 rather than writing into it.
     mkdirSync(`${HOME}/Documents/orchestratinator/garden-planner`, { recursive: true });

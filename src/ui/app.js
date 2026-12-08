@@ -433,15 +433,24 @@ function clockAt(iso) {
   const t = Date.parse(iso ?? '');
   return Number.isFinite(t) ? new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase() : null;
 }
-/** "2 h ago", for a phone last seen. */
+/**
+ * A phone's last use in words (0.17.13, site-designer 9187): one vocabulary
+ * and one threshold with the desktop app's Settings ▸ Phones and tablets
+ * (lastUsedInWords in its src/main/devices.ts), so the two never say different
+ * things of the same phone. Within PHONE_ACTIVE_MS "Active now"; then minutes
+ * and hours floored from the same timestamp; from a day on, the date in this
+ * computer's own time zone. The header used to say "active now" at 90 s and
+ * "last seen a minute ago" (rounded) where Settings said "Used 1 minute ago".
+ */
 function seenAgo(iso, nowMs = Date.now()) {
   const t = Date.parse(iso ?? '');
-  if (!Number.isFinite(t)) return 'not seen yet';
-  const s = Math.max(0, Math.round((nowMs - t) / 1000));
-  if (s < 90) return 'last seen a minute ago';
-  if (s < 3600) return `last seen ${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `last seen ${Math.round(s / 3600)} h ago`;
-  return `last seen ${Math.round(s / 86400)} d ago`;
+  if (!Number.isFinite(t)) return 'Not used yet';
+  if (nowMs - t <= PHONE_ACTIVE_MS) return 'Active now';
+  const minutes = Math.floor((nowMs - t) / 60_000);
+  if (minutes < 60) return `Used ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `Used ${hours} ${hours === 1 ? 'hour' : 'hours'} ago`;
+  return `Last used ${new Date(t).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}`;
 }
 
 const GLYPH_OF = { connected: ['ok', '✓'], reconnecting: ['am', '!'], disconnected: ['', '–'] };
@@ -467,7 +476,7 @@ function peoplePopHtml(people) {
 
 function phonesPopHtml(phones, nowMs = Date.now()) {
   const rows = phones.rows.map((p) => `<div class="hp-row"><span class="hp-gl ${p.active ? 'ok' : ''}" aria-hidden="true">${p.active ? '✓' : '–'}</span>
-      <span class="hp-gr"><span class="hp-nm">${esc(p.name)}</span><span class="hp-sub">${p.active ? 'active now' : esc(seenAgo(p.last_seen_at, nowMs))}</span></span></div>`).join('');
+      <span class="hp-gr"><span class="hp-nm">${esc(p.name)}</span><span class="hp-sub">${esc(seenAgo(p.last_seen_at, nowMs))}</span></span></div>`).join('');
   const cut = phones.cut ? '<div class="hp-empty">This computer can\'t reach the service right now, so phones can\'t reach this board. It keeps trying.</div>' : '';
   return `<h3>Phones and tablets</h3>${cut}${rows}${walkAwayRowHtml(phones)}
     <div class="hp-ft"><span></span><button type="button" class="hp-link" data-hp="settings" data-section="sharing">Pair and manage in Settings</button></div>`;
@@ -3133,8 +3142,16 @@ function refusalOf(status, body) {
   // licensed_board stays) would be wrong, so with more than one the words
   // say all are in use (site-designer 8524; "seat" for "license" by costmo's
   // ruling of 2026-12-06, SEATS-WORDS.md). `seats` absent is v31: one.
+  // v32.1 (QA F3 on service #12) withdrew "all in use" for total > 1 alone:
+  // it holds only when every seat is used. With one free, license_elsewhere
+  // means this board is another computer's, and the one-seat sentence (use
+  // that computer's app) is the nearer one. `>=` is the defensive form
+  // (0.17.13, item 11): a count the service has not caught up with reads as
+  // full, never as a seat that is not there. A `seats` with no `used` is read
+  // as not all in use.
   const total = Number(body.seats?.total);
-  return { code: body.error, licensed: lb ? { name, online: lb.online !== false } : null, several: Number.isFinite(total) && total > 1 };
+  const used = Number(body.seats?.used);
+  return { code: body.error, licensed: lb ? { name, online: lb.online !== false } : null, several: Number.isFinite(total) && total > 1 && Number.isFinite(used) && used >= total };
 }
 function refusalWords(ref, machine) {
   if (ref?.several) return `All your seats are in use. To use ${machine ? machine : 'this board\u2019s computer'} from here, choose Move seat here in its Orchestratinator app\u2019s Settings.`;
