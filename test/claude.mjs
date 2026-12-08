@@ -403,15 +403,25 @@ try {
   // known folder, which OneDrive's backup moves, read from User Shell Folders.
   console.log('\nthe Documents folder a team is made in');
   {
-    const out = '\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\r\n    Personal    REG_EXPAND_SZ    %USERPROFILE%\\OneDrive\\Documents\r\n\r\n';
+    // What PowerShell writes: base64 of the raw value's UTF-8 (QA's #84 F1:
+    // reg.exe's pipe is the OEM code page, and lost é and 设计师).
+    const ps = (raw) => Buffer.from(raw, 'utf8').toString('base64') + '\r\n';
+    const out = ps('%USERPROFILE%\\OneDrive\\Documents');
     const env = { UserProfile: 'C:\\Users\\gail' };
+    const on = () => true;
     eq(W.shellFolderOf(out, env), 'C:\\Users\\gail\\OneDrive\\Documents', 'a redirected Documents is read off its REG_EXPAND_SZ, its variable expanded whatever its case');
-    eq(W.shellFolderOf('    Personal    REG_SZ    D:\\Docs\\\r\n', {}), 'D:\\Docs', 'a plain REG_SZ path is taken as it is, without its trailing separator');
-    eq([W.shellFolderOf(out, {}), W.shellFolderOf('    Personal    REG_SZ    Documents\r\n', {}), W.shellFolderOf('ERROR: The system was unable to find the specified registry key or value.', env)], [null, null, null],
-      'nothing is made up: a variable that is not set, a path that is not absolute, or no value at all reads as none');
+    eq(W.shellFolderOf(ps('D:\\Docs\\'), {}), 'D:\\Docs', 'a plain REG_SZ path is taken as it is, without its trailing separator');
+    eq([W.shellFolderOf(out, {}), W.shellFolderOf(ps('Documents'), {}), W.shellFolderOf('', env), W.shellFolderOf('ERROR: no such value', env)], [null, null, null, null],
+      'nothing is made up: a variable that is not set, a path that is not absolute, no value, or anything that is not PowerShell\'s answer reads as none');
+    eq([W.shellFolderOf(ps('%USERPROFILE%\\Société\\Documents'), { USERPROFILE: 'C:\\Users\\José' }), W.shellFolderOf(ps('C:\\Users\\设计师\\OneDrive\\文档'), {})],
+      ['C:\\Users\\José\\Société\\Documents', 'C:\\Users\\设计师\\OneDrive\\文档'], 'an accented or CJK path comes back exactly, in a variable or in the value');
     const asked = [];
-    eq(W.documentsDir({ platform: 'win32', home: 'C:\\Users\\gail', env, query: () => { asked.push(1); return out; } }), 'C:\\Users\\gail\\OneDrive\\Documents', 'on Windows the team folder goes in the Documents Explorer shows');
-    eq(W.documentsDir({ platform: 'win32', home: '/fake-home', env, query: () => { throw new Error('reg failed'); } }), resolve('/fake-home', 'Documents'), 'and a reg that fails falls back to Documents under the home, as before');
+    eq(W.documentsDir({ platform: 'win32', home: 'C:\\Users\\gail', env, exists: on, query: () => { asked.push(1); return out; } }), 'C:\\Users\\gail\\OneDrive\\Documents', 'on Windows the team folder goes in the Documents Explorer shows');
+    const seen = [];
+    eq([W.documentsDir({ platform: 'win32', home: '/fake-home', env, exists: (p) => { seen.push(p); return false; }, query: () => out }), seen], [resolve('/fake-home', 'Documents'), ['C:\\Users\\gail\\OneDrive\\Documents']],
+      'a path that is not on disk is never used: Documents under the home, as before');
+    eq(W.documentsDir({ platform: 'win32', home: '/fake-home', env, exists: on, query: () => { throw new Error('reg failed'); } }), resolve('/fake-home', 'Documents'), 'and a query that fails falls back to Documents under the home, as before');
+    eq(W.documentsDir({ platform: 'win32', home: '/fake-home', env, exists: on, query: () => { throw Object.assign(new Error('spawnSync powershell.exe ETIMEDOUT'), { code: 'ETIMEDOUT' }); } }), resolve('/fake-home', 'Documents'), 'and so does one that times out');
     eq([W.documentsDir({ platform: 'darwin', home: '/Users/gail', query: () => { asked.push(2); return out; } }), asked], ['/Users/gail/Documents', [1]], 'elsewhere it is Documents under the home, and the registry is never asked');
   }
 } catch (err) {

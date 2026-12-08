@@ -1638,20 +1638,32 @@ export async function releaseBackground(held) {
  * not where Explorer shows Documents (QA's #82 review, Low, 0.17.13). The
  * known folder is what Explorer uses, and its path is the `Personal` value
  * under User Shell Folders, a REG_EXPAND_SZ holding `%USERPROFILE%`-style
- * variables. Read with `reg query`, which every Windows has; anything it
- * cannot give (no value, a variable not set, a path that is not absolute)
- * falls back to `<home>\Documents`. Elsewhere it is `<home>/Documents`.
+ * variables. Read through Windows PowerShell, which every Windows has; anything it
+ * cannot give (no value, a variable not set, a path that is not absolute,
+ * a folder that is not on disk) falls back to `<home>\Documents`.
+ * Elsewhere it is `<home>/Documents`.
  *
- * The value's shape is Microsoft's documented one; on a real redirected PC it
- * has not been read yet (the PC was offline the day this was written).
+ * Not `reg query`: reg.exe writes to a pipe in the console's OEM code page
+ * (CP437 on desktop-windows' PC, 2026-12-08, QA's #84 F1), so "José" came
+ * back as "Jos\uFFFD" and "设计师" as "???", lost before Node saw a byte.
+ * PowerShell reads the raw value (`DoNotExpandEnvironmentNames`, so the
+ * expansion stays ours and testable) and writes it as base64 of its UTF-8
+ * bytes: plain ASCII on the pipe, whatever the code page. It costs
+ * PowerShell's start once per host run (`documentsAt` caches it).
  */
-const SHELL_FOLDERS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders';
+const SHELL_FOLDERS_PS = "$k = Get-Item -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders'; "
+  + "$v = $k.GetValue('Personal', $null, 'DoNotExpandEnvironmentNames'); "
+  + "if ($v) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$v)) }";
+const docsPowerShell = () => join(process.env.SystemRoot || process.env.SYSTEMROOT || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+/** PowerShell's answer (base64 of the raw value's UTF-8) to a path, or null. */
 export function shellFolderOf(stdout, env = process.env) {
-  const m = /^\s*Personal\s+REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/m.exec(String(stdout ?? ''));
-  if (!m) return null;
+  const b64 = String(stdout ?? '').trim();
+  if (!b64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) return null;
+  const raw = Buffer.from(b64, 'base64').toString('utf8').trim();
+  if (!raw) return null;
   const keys = Object.keys(env ?? {});
   let missing = false;
-  const path = m[1].replace(/%([^%]+)%/g, (_, name) => {
+  const path = raw.replace(/%([^%]+)%/g, (_, name) => {
     const k = keys.find((x) => x.toLowerCase() === name.toLowerCase());
     const v = k ? env[k] : undefined;
     if (typeof v !== 'string' || !v) { missing = true; return ''; }
@@ -1660,8 +1672,11 @@ export function shellFolderOf(stdout, env = process.env) {
   if (missing || !/^(?:[A-Za-z]:[\\/]|\\\\)/.test(path)) return null;
   return path.replace(/[\\/]+$/, '');
 }
-export function documentsDir({ platform = process.platform, home = homedir(), env = process.env, query = () => execFileSync('reg', ['query', SHELL_FOLDERS, '/v', 'Personal'], { encoding: 'utf8', timeout: 5000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }) } = {}) {
+export function documentsDir({ platform = process.platform, home = homedir(), env = process.env, exists = existsSync, query = () => execFileSync(docsPowerShell(), ['-NoProfile', '-NonInteractive', '-Command', SHELL_FOLDERS_PS], { encoding: 'utf8', timeout: 10000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }) } = {}) {
   const fallback = join(home, 'Documents');
   if (platform !== 'win32') return fallback;
-  try { return shellFolderOf(query(), env) ?? fallback; } catch { return fallback; }
+  try {
+    const found = shellFolderOf(query(), env);
+    return found && exists(found) ? found : fallback;
+  } catch { return fallback; }
 }
