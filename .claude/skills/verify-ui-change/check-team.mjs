@@ -295,6 +295,14 @@ await typeInto(lp, '#tw-title', '日本語チーム');
 await lp.waitFor(`(document.querySelector('[data-why="title"]')?.textContent ?? 'x') === ''`, { timeout: 3000 }).catch(() => {});
 const cjkWhy = await lp.evalJs(`document.querySelector('[data-why="title"]')?.textContent ?? null`);
 ok(cjkWhy === '', 'a team named 日本語チーム has letters: no caution', String(cjkWhy));
+// A second team of a title already on the board shows the folder the host
+// will make for it, named by its floor id (0.17.13, desktop-dev's first-
+// session walk: it read .../garden/ and landed in .../garden-2/).
+await typeInto(lp, '#tw-title', 'My New Project');
+await lp.waitFor(`/my-new-project-2\\/$/.test(document.querySelector('#dlg .tw-fp')?.textContent ?? '')`, { timeout: 3000 }).catch(() => {});
+const again = await lp.evalJs(`document.querySelector('#dlg .tw-fp')?.textContent ?? null`);
+ok(again === '~/Documents/orchestratinator/my-new-project-2/', 'a title already on the board: the Folders line names the -2 folder the host will make', String(again));
+await typeInto(lp, '#tw-title', '日本語チーム');
 const rowWhy = async (name) => {
   await typeInto(lp, '#dlg .tw-name', name);
   await lp.evalJs(`document.querySelector('#dlg .tw-name').blur()`);

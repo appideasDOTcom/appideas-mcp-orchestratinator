@@ -653,6 +653,13 @@ try {
       const chans = (await (await fetch(`${B}/api/floor`)).json()).channels.map((c) => c.channel ?? c.id ?? c);
       eq([r.status, r.body?.code, chans.some((c) => String(c).startsWith('guest-team'))], [403, 'relay_guest_scope', false], 'a new team from a guest: refused, and no floor made');
     }
+    {
+      // 0.17.13: the templates carry the board's floor ids for the owner's
+      // wizard (teamFloorId); a guest makes no team and reads none of them.
+      const g = await fetch(`${B}/api/floor/team/templates`, { signal: AbortSignal.timeout(5000), headers: hdr(guest()) }).then(json);
+      const o = await fetch(`${B}/api/floor/team/templates`, { signal: AbortSignal.timeout(5000) }).then(json);
+      eq([g.status === 200 || g.body?.code === 'relay_guest_scope', (g.body?.floors ?? []).length, (o.body?.floors ?? []).length > 0], [true, 0, true], 'the templates\' floor ids: the owner\'s, never a guest\'s');
+    }
     // Push (board.push, 0.17.8): the summary names every operator's agents,
     // so it is the owner's; presence is the board machine's own word.
     eq(await scope('GET', '/api/push/summary'), 'relay_guest_scope', 'the push summary: refused to a guest');

@@ -1,0 +1,14 @@
+[
+ [
+  "the wizard does not keep the board's floor ids",
+  "src/ui/team.js",
+  "      tw.floors = Array.isArray(json.floors) ? json.floors.filter((f) => typeof f === 'string') : [];",
+  "      tw.floors = [];"
+ ],
+ [
+  "the Folders line is drawn without the floor ids",
+  "src/ui/team.js",
+  "${esc(teamFolder(host, tw.title, tw.base, tw.floors))}",
+  "${esc(teamFolder(host, tw.title, tw.base))}"
+ ]
+]

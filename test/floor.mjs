@@ -7231,10 +7231,20 @@ try {
     const b = src.indexOf('/* ---------- new team: the wizard ---------- */');
     if (a < 0 || b < a) throw new Error('the wizard\'s pure section was not found in src/ui/team.js');
     const tmp = `./data/team-wiz-${process.pid}.mjs`;
-    writeFileSync(tmp, `${src.slice(a, b)}\nexport { twId, teamLook, templateRows, teamCheck, startWords, teamFolder, teamBody, teamHost, teamRow, TEAM_MAX, teamOutcome, teamFailWords, hostWait, noHostLine, TEAM_HOST_GRACE_MS, TEAM_HOST_GRACE_APP_MS, titleWhy, rowsWhy, startFailWords, appHostLine, APP_HOST_ACTS };\n`);
+    writeFileSync(tmp, `${src.slice(a, b)}\nexport { twId, teamFloorId, teamLook, templateRows, teamCheck, startWords, teamFolder, teamBody, teamHost, teamRow, TEAM_MAX, teamOutcome, teamFailWords, hostWait, noHostLine, TEAM_HOST_GRACE_MS, TEAM_HOST_GRACE_APP_MS, titleWhy, rowsWhy, startFailWords, appHostLine, APP_HOST_ACTS };\n`);
     let W;
     try { W = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
     eq(ids.map(([t]) => W.twId(t)), ids.map(([t]) => T.idFrom(t)), 'the page converts ids exactly as the board does');
+    {
+      // The Folders line names the folder the host will make, which is named
+      // by the team's floor id (0.17.13, desktop-dev's first-session walk: a
+      // second "Garden" read .../garden/ and landed in .../garden-2/).
+      const cases = [['Garden', []], ['Garden', ['garden']], ['Garden', ['garden', 'garden-2']], ['Команда', []], ['Команда', ['team', 'team-2']], ['设计 Garden', ['garden']], ['!!!', []], ['x'.repeat(70), ['x'.repeat(64)]]];
+      eq(cases.map(([t, f]) => W.teamFloorId(t, f)), cases.map(([t, f]) => T.floorFor(t, { channels: f })?.channel ?? ''), 'the page names a team\'s floor exactly as the board does, past every floor it has');
+      eq([W.teamFolder({ home: '/Users/gail', sep: '/' }, 'Garden', null, ['garden']), W.teamFolder({ home: 'C:\\Users\\gail', sep: '\\' }, 'Команда', null, ['team', 'team-2']), W.teamFolder({ home: '/Users/gail', sep: '/' }, 'Garden', '/Volumes/Work/g', ['garden'])],
+        ['~/Documents/orchestratinator/garden-2/', 'C:\\Users\\gail\\Documents\\orchestratinator\\team-3\\', '/Volumes/Work/g/'],
+        'a second team of a title already taken shows the -2 folder the host will make, not the first team\'s; a chosen folder is still as chosen');
+    }
     eq(ids.map(([t]) => idFrom(t)), ids.map(([t]) => T.idFrom(t)), 'and so does Take a desk (app.js idFrom): one rule in three copies');
     eq(W.TEAM_MAX, T.TEAM_MAX_AGENTS, 'the page and the board agree on how many agents a team starts with');
     const { HAIRS, SHIRTS, SKINS } = await import('../src/palette.js');
@@ -7350,6 +7360,7 @@ try {
     eq(tj.templates?.map((t) => t.id), B.templates.map((t) => t.id), 'the board serves the templates');
     const made = await (await fpost('team', { title: 'Empty Studio' })).json();
     eq([made.ok, made.channel, made.title], [true, 'empty-studio', 'Empty Studio'], 'an empty team is a floor, made with its name alone');
+    eq((await (await fetch(`${HOST}/api/floor/team/templates`)).json()).floors?.includes('empty-studio'), true, 'and the templates carry the board\'s floor ids, so the next team\'s Folders line steps past it (0.17.13)');
     const ef = (await floor()).channels.find((x) => x.channel === 'empty-studio');
     eq([ef?.title, ef?.desks.length], ['Empty Studio', 0], 'and /api/floor carries it at once, titled, with nobody on it');
     const st = await (await fetch(`${HOST}/api/state`)).json();

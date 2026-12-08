@@ -6998,7 +6998,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    */
   router.get('/api/floor/team/templates', (req, res) => {
     const t = builtinTemplates();
-    res.json({ format: t.format, revised: t.revised, templates: t.templates });
+    // `floors`: every floor id the board has, archived included, so the
+    // wizard's Folders line names the folder the host will make, which is
+    // named by the floor id the team gets (teamFloorId in src/ui/team.js,
+    // 0.17.13). A guest makes no team, and is shown no ids outside its card.
+    res.json({ format: t.format, revised: t.revised, templates: t.templates, floors: guestOf(req) ? [] : store.listAllChannels() });
   });
 
   /**
