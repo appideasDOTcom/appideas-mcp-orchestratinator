@@ -206,6 +206,18 @@ Traps that cost a round each:
   argument** unless `[CmdletBinding(PositionalBinding = $false)]`:
   `probe-task.ps1 <program>` named the task after the program until it was
   set.
+- **A OneDrive-redirected Documents can be staged on a PC without OneDrive**
+  (0.17.13, item 5; costmo's pick over finding a OneDrive machine). Set
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders`
+  `Personal` to `REG_EXPAND_SZ %USERPROFILE%\OneDrive\Documents`, make the
+  folder, read, then put it back to `%USERPROFILE%\Documents` and remove the
+  folder. **`[Environment]::GetFolderPath('MyDocuments')` keeps the old
+  folder until the person signs out**, so anything that asks the shell API
+  reads the wrong one in that session. Core's `documentsDir`
+  (`host/claude.js`) reads the registry, and read the new folder at once.
+  Calling the tree's own function under Node on the PC was enough proof;
+  the wizard's half is the same code on every platform and is held by
+  test:floor, test:host and check-team.
 
 ### Driving a dialog the browser opens, without a person's hands
 
