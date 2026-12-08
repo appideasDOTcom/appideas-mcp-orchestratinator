@@ -1170,6 +1170,92 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.17.13 round: the backlog (2026-12-08)
+
+costmo's brief, in meeting room 68: a maintenance release covering the
+backlog, plus the phone's empty Meetings screen (built, not released). QA
+surfaced the backlog and he chose the scope; then QA left the room until
+its session. coordinator owned the round and was the one voice to him. **The
+round's checklist is a file he asked for, `docs/.private/0.17.13.md`**
+(gitignored): a box an item, ticked only when built and proven, with the
+readings beside it. Keep one for a round he asks to track the same way.
+Core shipped in 15c509b, then 23aa34c.
+- **Take a desk takes a name in any script** (item 1). The page sends what
+  was typed as `channel_text` / `agent_text` when it makes no id
+  (`takeBody`, `agentKey`/`channelKey` in app.js's lifted section), and the
+  route gives the wizard's fallback ids: the floor by `floorFor`, the agent
+  `agent`, `agent-2`… past every id the board keeps a name or face for
+  (`namedAgentIds`). The words become the floor's title and the agent's
+  name. A sent id always stands; raw non-Latin text in `channel`/`agent` is
+  still `bad_name`. **`src/floor.js` has a `floorFor(req)` of its own**, so
+  team.js's `floorFor` is imported as `newFloorName`: imported under its
+  own name it was shadowed, and the route answered "required" with no
+  error anywhere.
+- **A non-Latin team is numbered only against floors titled the same**
+  (item 3, `floorFor` in src/team.js): the first "Команда" reads "Команда"
+  beside `team` and `team-2`. A Latin title keeps its id's number.
+- **Closing New Team mid-start still takes back a team none of whose agents
+  started** (item 2): `waitForTeam` waits whether or not the wizard is open,
+  and the unmake runs before `if (ui.teamWiz !== tw) return`. **Escape steps
+  the wizard back one step and closes it only from Start**, by design: a walk
+  that presses it once and sees step 1 has not found a fault.
+- **The never-seated heal leaves a bind its host is still carrying** (item
+  4): `host_outbox.done_at` is a column, and a bind with `taken_at` and no
+  `done_at` is not sent again at startup.
+- **The team folder is the Documents Explorer shows** (item 5).
+  `documentsDir` in host/claude.js reads `User Shell Folders\Personal` with
+  `reg query` on Windows (a OneDrive-redirected one included), expands its
+  `%VAR%` whatever its case, and needs a drive or UNC path. Anything else,
+  and every other platform, is `<home>/Documents`. The host says it as
+  `documents` at registration, Take a desk's host list serves it, and the
+  wizard prefers it over `home`. Measured on the PC with the registry
+  stand-in in **measure-the-desktop** (Windows).
+- **The New Team Folders line names the floor id the team will get** (item
+  15, found by desktop-dev's first-session walk; costmo: "Fix it now"). The
+  host names a default team folder by the floor id (host/index.js, `team`
+  work), and the line named it from the title, so a second "Garden" read
+  `…/garden/` and landed in `…/garden-2/`. `GET /api/floor/team/templates`
+  carries `floors` (every floor id, archived included; empty for a guest),
+  and `teamFloorId` in src/ui/team.js is held to the board's `floorFor` by a
+  row. Still unseen from the page: a folder on disk with no floor, which
+  the host steps past with its own -2.
+- **A phone's last use has one vocabulary on both apps** (item 9,
+  site-designer 9187): within `PHONE_ACTIVE_MS` (90 s, inclusive) "Active
+  now", then "Used N minute(s)/hour(s) ago" floored, then "Last used
+  <Month D, YYYY>", never "Not used yet". `seenAgo` in app.js and the
+  desktop's `lastUsedInWords` (src/main/devices.ts) are copies; each has a
+  row at the same instants (0, 89, 90, 91 s, 59 min 59 s, 1 h, 23 h 59 min,
+  24 h). A change to one is a change to both.
+- **"All your seats are in use" needs every seat used** (item 11,
+  service.tunnel v32.1): `several` is `total > 1 && used >= total`. With a
+  seat free the one-seat sentence stands. A sentence of its own for that
+  case ("that board is another computer's") was not in scope and is not
+  built.
+- **An empty Meetings window draws the Needs you empty block** (item 14,
+  costmo mid-round: "I have honestly never seen a truly empty one"). The
+  people glyph at 64 px, "No meetings are open.", and "Select two or more
+  agents on a team, then choose Meeting room." With history only, "No
+  meetings are open." stands above Earlier. **check-empty-lists.mjs** is the
+  page, in the release pages.
+- What the round showed about running one:
+  - **A seat case is walked on two computers, and a free seat comes from
+    membership** (**walk-the-service**, "A walk that needs more seats").
+    Only costmo starts a membership agent. The walk found a real fault no
+    row had (the superseded computer's tunnel stayed shut).
+  - **A first-session walk finds what rows cannot**: the Folders line was
+    wrong since 0.17.11 under every suite. Run it after the items are in,
+    before QA.
+  - **Say only what you have read about coverage.** coordinator told the
+    Windows agent that suites held the rest of item 5's path, then found
+    no row did, and wrote them. Grep for the row before saying it exists.
+  - **costmo commits mid-round, so a patch is often not needed**: read
+    `git status` before posting one, and when the tree is clean hand the
+    other agent the SHA on origin and the product files' sha256.
+- Mutant lists: `mutants-0-17-13-names.suite.json` (8),
+  `mutants-0-17-13.suite.json` (13), `mutants-0-17-13-folders.suite.json`
+  (4), and the page lists `mutants-0-17-13-team`, `-empty` and `-folders`
+  (6), all red beside green controls.
+
 ## The 0.17.12 round: Walk away, and the phone icon's blink (2026-12-07)
 
 costmo's brief, in meeting room 66: "allow an operator to walk away from
@@ -6012,7 +6098,7 @@ operator's live floor.
 
   | Changed | Run |
   |---|---|
-  | `src/ui/*` | `test:floor`, and the page checks for the area (**verify-ui-change**); `test:markdown` also reads `floor.js` (the renderer), `test:update` reads `app.js`; a desk's glass or sign **check-waiting**, a failed poll **check-freeze**, the head's buttons or the Needs you and Meetings windows **check-listwin** |
+  | `src/ui/*` | `test:floor`, and the page checks for the area (**verify-ui-change**); `test:markdown` also reads `floor.js` (the renderer), `test:update` reads `app.js`; a desk's glass or sign **check-waiting**, a failed poll **check-freeze**, the head's buttons or the Needs you and Meetings windows **check-listwin**, and those windows empty **check-empty-lists** |
   | waiting (`readRecord`'s background/tool records, `waitingNow`, `cleanWaiting`, `desk.waiting`) or the sessions notice (`sessionNoticePlan`, `noticeSessions`, `otherSessions`) | `test:agent`, `test:floor`, `test:host`, `test:seats`; on a real Claude Code `sessions-probe.sh` (**measure-a-real-window**) |
   | a desk's turn state (`state` / `turn_state` events, `keep_state` in `upsertHostedDesk`, `hostSkew`, the crash loop) | `test:floor`, `test:host`, `test:service`; on a real Claude Code `state-probe.sh` (**measure-a-real-window**) |
   | server `src/*.js` | `smoke`, `test:admin`, `test:auth`, `test:boardlog`, `test:floor` |
