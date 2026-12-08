@@ -1,10 +1,10 @@
 {
- "how": "Run with .claude/skills/mobile-scratch-board/run-contract-mutants.sh (no arguments: this file). Each mutant is applied alone in a copy outside the tree and check.sh is run against the copy's own scratch board; the control runs first. Last whole run of the list's parts: 2026-11-30, every mutant red on a row naming its promise, controls green.",
+ "how": "Run with .claude/skills/mobile-scratch-board/run-contract-mutants.sh (no arguments: this file). Each mutant is applied alone in a copy outside the tree and check.sh is run against the copy's own scratch board; the control runs first. Last whole run of the list's parts: 2026-11-30, every mutant red on a row naming its promise, controls green. The seven 'lead:' mutants (0.17.14, a meeting's lead) were run 2026-12-08: each red on its row, control 195 green.",
  "mutants": [
   [
    "no capability",
    "src/floor.js",
-   "export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds'];",
+   "export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting', 'starting', 'meeting_lead'];",
    "export const MOBILE_CAPABILITIES = [];"
   ],
   [
@@ -52,8 +52,8 @@
   [
    "an ended meeting takes messages",
    "src/floor.js",
-   "    if (room.ended_at) return res.status(409).json({ error: 'This meeting has ended.', code: 'meeting_ended' });",
-   ""
+   "    if (room.ended_at) return res.status(409).json({ error: 'This meeting has ended.', code: 'meeting_ended' });\n    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';",
+   "    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';"
   ],
   [
    "not_on_floor names nobody",
@@ -88,14 +88,56 @@
   [
    "the board does not say it takes second: true",
    "src/floor.js",
-   "export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds'];",
-   "export const MOBILE_CAPABILITIES = ['meetings'];"
+   "export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting', 'starting', 'meeting_lead'];",
+   "export const MOBILE_CAPABILITIES = ['meetings', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting', 'starting', 'meeting_lead'];"
   ],
   [
    "a message to a starting second session is refused, not held",
    "src/floor.js",
    "      if (starting(agent)) { waits.push(agent); return { agent, ok: true, held: 'starting' }; }\n",
    ""
+  ],
+  [
+   "lead: no capability",
+   "src/floor.js",
+   "'starting', 'meeting_lead'];",
+   "'starting'];"
+  ],
+  [
+   "lead: not on meetings[]",
+   "src/floor.js",
+   "    lead: (() => { const l = meetingLead(r); return l ? { agent: l, persona: desk(l)?.persona ?? l } : null; })(),",
+   "    lead: null,"
+  ],
+  [
+   "lead: any agent taken",
+   "src/floor.js",
+   "    if (agent && !room.participants.some((p) => p.agent === agent && !p.absent)) {",
+   "    if (false) {"
+  ],
+  [
+   "lead: a non-name taken as null",
+   "src/floor.js",
+   "    if (raw !== null && raw !== undefined && typeof raw !== 'string') return",
+   "    if (false) return"
+  ],
+  [
+   "lead: ended meeting taken",
+   "src/floor.js",
+   "    if (room.ended_at) return res.status(409).json({ error: 'This meeting has ended.', code: 'meeting_ended' });\n    const raw = req.body?.agent;",
+   "    const raw = req.body?.agent;"
+  ],
+  [
+   "lead: no note",
+   "src/floor.js",
+   "      store.addMeetingNote(room.id, agent ?? was ?? '', null, agent ? 'lead_set' : 'lead_off', agent",
+   "      void (room.id, agent ?? was ?? '', null, agent ? 'lead_set' : 'lead_off', agent"
+  ],
+  [
+   "lead: notices filed as a room's",
+   "src/floor.js",
+   "export const LEAD_NOTICE_TAG = 'meeting-lead';",
+   "export const LEAD_NOTICE_TAG = 'meeting-room';"
   ]
  ]
 }
