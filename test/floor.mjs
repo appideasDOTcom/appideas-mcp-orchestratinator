@@ -1030,6 +1030,44 @@ try {
     await takeWork();
   }
 
+  // The team route's old_host (0.17.13, QA's #82 inversion F2: nothing
+  // read it red). A host whose registration does not say `teams` is from
+  // before a team could be made in one go: it is never sent `team` work,
+  // which it would drop, and no floor is made for a team it cannot start.
+  {
+    eq((await folders()).hosts.find((h) => h.host_id === 'h-open')?.teams, false, 'the fixture: h-open says nothing of teams');
+    const r = await fetch(`${HOST}/api/floor/team`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Old Host Team', host_id: 'h-open', agents: [{ name: 'Dev' }] }) });
+    const j = await r.json();
+    eq([r.status, j.code], [409, 'old_host'], 'a team on a host from before teams is refused old_host');
+    assert(/openbox/.test(j.error) && /Take a desk/.test(j.error), `naming the host and the way that works there — ${j.error}`);
+    eq([(await floor()).channels.some((c) => c.channel === 'old-host-team'), await takeWork()], [false, []], 'with no floor made and nothing queued');
+  }
+
+  // A name in another alphabet (0.17.13, QA's #82 review: Take a desk
+  // refused them with bad_name). The page sends the words as typed, with no
+  // id; the board gives New team's fallback and keeps the words.
+  {
+    const deskAt = async (channel, agent) => {
+      const c = (await floor()).channels.find((x) => x.channel === channel);
+      const d = c?.desks.find((x) => x.agent === agent);
+      return d ? { title: c.title, persona: d.persona } : null;
+    };
+    rr = await take({ host_id: 'nobody', path: '/repo/zeta-newest', channel: '', channel_text: 'Отдел', agent: '', agent_text: 'Аналитик' });
+    eq([rr.status, (await rr.json()).code], [409, 'no_host'], 'a Russian floor and agent pass the name check: refused for the host, not bad_name');
+    eq((await floor()).channels.some((c) => c.title === 'Отдел'), false, 'and a refused take leaves no floor titled with the words');
+    rr = await take({ host_id: 'h-open', path: '/repo/zeta-newest', channel: '', channel_text: 'Команда', agent: '', agent_text: '设计师' });
+    const intl = await rr.json();
+    eq([rr.status, /^team(-\d+)?$/.test(intl.channel ?? ''), /^agent(-\d+)?$/.test(intl.agent ?? '')], [200, true, true],
+      'a take named in Cyrillic and Chinese is taken under the fallback ids, which the answer names');
+    eq(await deskAt(intl.channel, intl.agent), { title: 'Команда', persona: '设计师' }, 'and the words are the floor\'s title and the agent\'s name');
+    eq((await takeWorkFull()).map((w) => [w.kind, w.payload.channel, w.payload.agent]), [['bind', intl.channel, intl.agent]], 'the host is handed a bind under those ids');
+    rr = await take({ host_id: 'h-open', path: '/repo/zeta-newest', channel: CH, agent: '', agent_text: '🚀🚀' });
+    eq(rr.status, 400, 'words with no letter or digit in any script are still refused');
+    rr = await take({ host_id: 'h-open', path: '/repo/zeta-newest', channel: CH, agent: 'fresh', agent_text: '设计师' });
+    eq([rr.status, (await rr.json()).agent], [200, 'fresh'], 'and the words are read only in place of a missing id: a sent id stands');
+    await takeWork();
+  }
+
   /* A release: a folder bound to another instance, taken here because the
    * request names the instance it is leaving (costmo, 2026-11-08; the
    * ruling and what keeps it narrow are in host/mcp.js). What the board
@@ -1487,6 +1525,14 @@ try {
     // this comes, so no single computer is named (site-designer 8524).
     eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 5, used: 5, boards: [lb] } }), 'Studio Mac'),
       'All your seats are in use. To use Studio Mac from here, choose Move seat here in its Orchestratinator app\u2019s Settings.', 'several licenses: all in use, none named');
+    // service.tunnel v32.1 (0.17.13, item 11): "all in use" only when every
+    // seat is used. With one free the refusal is this board being another
+    // computer's, so it names that computer, never "all in use".
+    eq(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 5, used: 4, boards: [lb] } }).several, false, 'several seats with one free: not all in use');
+    eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 5, used: 4, boards: [lb] } }), 'Studio Mac'),
+      'Your seat is on Studio PC. To use Studio Mac from here, choose Move seat here in its Orchestratinator app\u2019s Settings.', 'and its words name the computer, as with one seat');
+    eq(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 5, used: 6, boards: [lb] } }).several, true, 'more used than total (a count catching up) reads as all in use');
+    eq(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 5 } }).several, false, 'a count with no used is not read as all in use');
     eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 1, used: 1, boards: [lb] } }), 'Studio Mac'),
       'Your seat is on Studio PC. To use Studio Mac from here, choose Move seat here in its Orchestratinator app\u2019s Settings.', 'one license under v32: today\'s sentence');
     eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: { ...lb, online: false } }), 'Studio Mac'),
@@ -1539,6 +1585,16 @@ try {
   }
   eq(takeBody({ hostId: 'h', path: '/repo/x', channel: '__new__', newChannel: 'Research & Decisions', agent: 'QA engineer' }),
     { host_id: 'h', path: '/repo/x', channel: 'research-and-decisions', agent: 'qa-engineer', open: true }, 'a take sends the converted ids, the new floor\'s included');
+  {
+    // 0.17.13: words in an alphabet idFrom keeps nothing of are a name, not
+    // an error, and go as typed for the board to name.
+    const intl = { agent: ' 设计师 ', newChannel: 'Команда', channel: '__new__', agentTyped: true, names: {} };
+    settleIds(intl);
+    eq([intl.agentBad, intl.channelBad, nameShown(intl)], [false, false, '设计师'], 'a Chinese agent and a Russian floor are not marked bad, and NAME reads the words');
+    eq(takeBody({ ...intl, hostId: 'h', path: '/repo/x' }),
+      { host_id: 'h', path: '/repo/x', channel: '', agent: '', open: true, agent_text: '设计师', channel_text: 'Команда' }, 'the take sends them as typed, with no id');
+    eq(takeBody({ hostId: 'h', path: '/repo/x', channel: 'c', agent: 'Δέλτα 2' }).agent_text, undefined, 'words that make an id ("2") go as that id, never as words');
+  }
   eq(moveOutcome({ channels: [{ channel: 'here', desks: [{ agent: 'alpha', last_turn: { id: 9, role: 'error', text: 'not moved to here: busy' } }, { agent: 'beta', hosted: null }] }] },
     { channel: 'here', agent: 'beta', fromAgent: 'alpha', to: 'here' }, 7), { refused: 'not moved to here: busy' }, 'a move under a new name is refused on the desk it was, under its old name');
   eq(moveOutcome({ channels: [{ channel: 'here', desks: [{ agent: 'beta', hosted: { live: true } }] }] },
@@ -6783,6 +6839,11 @@ try {
       seat.run('took-fay', 7); ev.run('desk.take', 'took-fay');
       work.run('took-fay', JSON.stringify({ path: '/repo/fay', channel: 'ghost-ch', agent: 'took-fay', import: false, from: null, release: null, open: true }));
       db.prepare(`INSERT INTO hosted_desks (channel, agent, host_id, cwd) VALUES ('fay-ch', 'fay', 'h-ask', '/repo/fay')`).run();
+      // A take the host had taken and not yet answered when the board
+      // restarted (0.17.13, QA's #82 Low): in flight, not refused.
+      seat.run('in-flight', 8); ev.run('desk.take', 'in-flight');
+      db.prepare(`INSERT INTO host_outbox (host_id, channel, agent, kind, payload, taken_at) VALUES ('h-ask', 'ghost-ch', 'in-flight', 'bind', ?, datetime('now'))`)
+        .run(JSON.stringify({ path: '/repo/flight', channel: 'ghost-ch', agent: 'in-flight', import: false, from: null, release: null, open: true }));
       db.close();
     }
 
@@ -6794,8 +6855,11 @@ try {
     {
       const { default: Database } = await import('better-sqlite3');
       const db = new Database(DB_PATH, { readonly: true });
-      eq(db.prepare(`SELECT agent FROM personas WHERE channel = 'ghost-ch' ORDER BY agent`).all().map((r) => r.agent), ['no-take', 'retake', 'was-bound'],
-        'a restarted board clears a desk left by a take that never seated and has nothing to ask again from, and keeps one that was bound once, one nobody took, and one it can take again');
+      eq(db.prepare(`SELECT count(*) n FROM host_outbox WHERE agent = 'in-flight'`).get().n, 1, 'a take in flight across the restart is not sent a second time (0.17.13, QA\'s #82 Low)');
+      eq(db.prepare(`SELECT count(*) n FROM admin_events WHERE target = 'in-flight' AND (action = 'desk.take.refused' OR detail LIKE '%before 0.17.11%')`).get().n, 0,
+        'and the feed says nothing of it: it is not a take from before 0.17.11, and its host answers for it');
+      eq(db.prepare(`SELECT agent FROM personas WHERE channel = 'ghost-ch' ORDER BY agent`).all().map((r) => r.agent), ['in-flight', 'no-take', 'retake', 'was-bound'],
+        'a restarted board clears a desk left by a take that never seated and has nothing to ask again from, and keeps one that was bound once, one nobody took, one it can take again, and one still in flight');
       eq(db.prepare(`SELECT target, actor, detail FROM admin_events WHERE channel = 'ghost-ch' AND action = 'desk.take.refused' ORDER BY target`).all().map((r) => [r.target, r.actor, r.detail.replace(/^.*never seated, /, '')]),
         [['ghost', 'the board', 'with nothing left to ask again from'], ['moved-eve', 'the board', 'a move from main the host refused, which is not asked again'],
           ['released', 'the board', 'a release from another instance the host refused, which is not asked again'], ['retake-old', 'the board', 'taken again later as retake on ghost-ch'],
@@ -7137,6 +7201,13 @@ try {
       'a CJK team and Greek and Chinese agents: fallback ids that take no typed one, the typed words kept as the title and names');
     eq([T.teamPlan({ title: 'Команда' }, { channels: ['team'] }).channel, T.teamPlan({ title: '🚀🚀' }).code, T.teamPlan({ title: 'x', agents: [{ name: '🚀🚀' }] }).code],
       ['team-2', 'bad_title', 'bad_name'], 'a second such team takes team-2; an emoji-only name, with no letter in any script, is still refused');
+    // 0.17.13 (QA's #82 Low): the fallback's -N is not the title's number.
+    eq([T.teamPlan({ title: 'Команда' }, { channels: ['team', 'team-2'], titles: { team: 'Alpha', 'team-2': 'Beta' } }),
+      T.teamPlan({ title: 'Команда' }, { channels: ['team'], titles: { team: 'Команда' } }).title,
+      T.teamPlan({ title: 'Команда' }, { channels: ['team', 'team-2'], titles: { team: 'Команда', 'team-2': 'Команда 2' } }).title,
+      T.teamPlan({ title: 'Garden' }, { channels: ['garden'], titles: { garden: 'Garden' } }).title].map((x) => (typeof x === 'string' ? x : [x.channel, x.title])),
+      [['team-3', 'Команда'], 'Команда 2', 'Команда 3', 'Garden 2'],
+      'the first "Команда" reads "Команда" beside other teams\' team and team-2; it is numbered only against floors titled the same; a Latin name keeps its id\'s number');
 
     const tmpl = '# {name}\n\nYou are {name} on {team} as `{role}`.\n\n## Your job\n\n{description}\n\n## Your team\n\n{teammates}\n\nHand off.\n\n## Working together\n\nTools.\n';
     const full = T.teamBrief({ name: 'Dev', role: 'dev', team: 'Garden', description: 'Builds.', teammates: [{ name: 'Priya', role: 'priya', description: null }, { name: 'QA', role: 'qa', description: 'Tests.' }] }, tmpl);
@@ -7160,10 +7231,20 @@ try {
     const b = src.indexOf('/* ---------- new team: the wizard ---------- */');
     if (a < 0 || b < a) throw new Error('the wizard\'s pure section was not found in src/ui/team.js');
     const tmp = `./data/team-wiz-${process.pid}.mjs`;
-    writeFileSync(tmp, `${src.slice(a, b)}\nexport { twId, teamLook, templateRows, teamCheck, startWords, teamFolder, teamBody, teamHost, teamRow, TEAM_MAX, teamOutcome, teamFailWords, hostWait, noHostLine, TEAM_HOST_GRACE_MS, TEAM_HOST_GRACE_APP_MS, titleWhy, rowsWhy, startFailWords, appHostLine, APP_HOST_ACTS };\n`);
+    writeFileSync(tmp, `${src.slice(a, b)}\nexport { twId, teamFloorId, teamLook, templateRows, teamCheck, startWords, teamFolder, teamBody, teamHost, teamRow, TEAM_MAX, teamOutcome, teamFailWords, hostWait, noHostLine, TEAM_HOST_GRACE_MS, TEAM_HOST_GRACE_APP_MS, titleWhy, rowsWhy, startFailWords, appHostLine, APP_HOST_ACTS };\n`);
     let W;
     try { W = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
     eq(ids.map(([t]) => W.twId(t)), ids.map(([t]) => T.idFrom(t)), 'the page converts ids exactly as the board does');
+    {
+      // The Folders line names the folder the host will make, which is named
+      // by the team's floor id (0.17.13, desktop-dev's first-session walk: a
+      // second "Garden" read .../garden/ and landed in .../garden-2/).
+      const cases = [['Garden', []], ['Garden', ['garden']], ['Garden', ['garden', 'garden-2']], ['Команда', []], ['Команда', ['team', 'team-2']], ['设计 Garden', ['garden']], ['!!!', []], ['x'.repeat(70), ['x'.repeat(64)]]];
+      eq(cases.map(([t, f]) => W.teamFloorId(t, f)), cases.map(([t, f]) => T.floorFor(t, { channels: f })?.channel ?? ''), 'the page names a team\'s floor exactly as the board does, past every floor it has');
+      eq([W.teamFolder({ home: '/Users/gail', sep: '/' }, 'Garden', null, ['garden']), W.teamFolder({ home: 'C:\\Users\\gail', sep: '\\' }, 'Команда', null, ['team', 'team-2']), W.teamFolder({ home: '/Users/gail', sep: '/' }, 'Garden', '/Volumes/Work/g', ['garden'])],
+        ['~/Documents/orchestratinator/garden-2/', 'C:\\Users\\gail\\Documents\\orchestratinator\\team-3\\', '/Volumes/Work/g/'],
+        'a second team of a title already taken shows the -2 folder the host will make, not the first team\'s; a chosen folder is still as chosen');
+    }
     eq(ids.map(([t]) => idFrom(t)), ids.map(([t]) => T.idFrom(t)), 'and so does Take a desk (app.js idFrom): one rule in three copies');
     eq(W.TEAM_MAX, T.TEAM_MAX_AGENTS, 'the page and the board agree on how many agents a team starts with');
     const { HAIRS, SHIRTS, SKINS } = await import('../src/palette.js');
@@ -7186,6 +7267,11 @@ try {
       W.teamFolder(null, 'Garden'), W.teamFolder({ home: '/Users/gail', sep: '/' }, 'x', '/Volumes/Work/x')],
       ['~/Documents/orchestratinator/garden-planner/', 'C:\\Users\\gail\\Documents\\orchestratinator\\garden-planner\\', '~/Documents/orchestratinator/garden/', '/Volumes/Work/x/'],
       'the Folders line: ~ on a Mac, the real path on Windows, a chosen folder as chosen');
+    eq([W.teamFolder({ home: 'C:\\Users\\gail', documents: 'C:\\Users\\gail\\OneDrive\\Documents\\', sep: '\\' }, 'Garden Planner'),
+      W.teamFolder({ home: '/Users/gail', documents: '/Users/gail/Documents', sep: '/' }, 'Garden Planner'),
+      W.teamFolder({ home: 'C:\\Users\\gail', documents: 'C:\\Users\\gail\\OneDrive\\Documents', sep: '\\' }, 'x', 'D:\\Work\\x')],
+      ['C:\\Users\\gail\\OneDrive\\Documents\\orchestratinator\\garden-planner\\', '~/Documents/orchestratinator/garden-planner/', 'D:\\Work\\x\\'],
+      'the host\'s own Documents when it says one (a OneDrive-redirected Windows, 0.17.13 item 5), ~ still on a Mac, a chosen folder still as chosen');
     eq([W.teamHost([{ host_id: 'a', live: true }, { host_id: 'b', live: true, teams: true }])?.host_id, W.teamHost([{ host_id: 'a', live: false }])],
       ['b', null], 'the computer a team runs on: one that can make teams, never one that is offline');
     // A first run's wizard opens before the app's host has connected (costmo,
@@ -7274,6 +7360,7 @@ try {
     eq(tj.templates?.map((t) => t.id), B.templates.map((t) => t.id), 'the board serves the templates');
     const made = await (await fpost('team', { title: 'Empty Studio' })).json();
     eq([made.ok, made.channel, made.title], [true, 'empty-studio', 'Empty Studio'], 'an empty team is a floor, made with its name alone');
+    eq((await (await fetch(`${HOST}/api/floor/team/templates`)).json()).floors?.includes('empty-studio'), true, 'and the templates carry the board\'s floor ids, so the next team\'s Folders line steps past it (0.17.13)');
     const ef = (await floor()).channels.find((x) => x.channel === 'empty-studio');
     eq([ef?.title, ef?.desks.length], ['Empty Studio', 0], 'and /api/floor carries it at once, titled, with nobody on it');
     const st = await (await fetch(`${HOST}/api/state`)).json();

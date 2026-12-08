@@ -1,0 +1,30 @@
+[
+[
+"the Folders line names the folder by its title (the 0.17.11 rule)",
+"floor",
+"src/ui/team.js",
+"  const slug = teamFloorId(title, floors) || '…';",
+"  const slug = twId(title) || (hasText(title) ? 'team' : '…');"
+],
+[
+"the page's floor id is never numbered",
+"floor",
+"src/ui/team.js",
+"  if (!have.has(base)) return base;",
+"  return base;"
+],
+[
+"the templates carry no floor ids",
+"floor",
+"src/floor.js",
+"floors: guestOf(req) ? [] : store.listAllChannels() });",
+"floors: [] });"
+],
+[
+"a guest reads the board's floor ids",
+"service",
+"src/floor.js",
+"floors: guestOf(req) ? [] : store.listAllChannels() });",
+"floors: store.listAllChannels() });"
+]
+]

@@ -1,0 +1,14 @@
+[
+ [
+  "a team closed mid-start returns before its unmake (the 0.17.11 order)",
+  "src/ui/team.js",
+  "        const out = await waitForTeam(tw, got);\n        if (out && out.refused.length && !out.seated.length) {",
+  "        const out = await waitForTeam(tw, got);\n        if (ui.teamWiz !== tw) return;\n        if (out && out.refused.length && !out.seated.length) {"
+ ],
+ [
+  "the team's wait gives up when the wizard closes",
+  "src/ui/team.js",
+  "      if (out.done) return out;",
+  "      if (ui.teamWiz !== tw) return null;\n      if (out.done) return out;"
+ ]
+]

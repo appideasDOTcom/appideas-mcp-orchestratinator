@@ -1,0 +1,93 @@
+[
+[
+"a take its host is still carrying is healed (sent twice)",
+"floor",
+"src/db.js",
+"if (w?.taken_at && !w.done_at) continue;",
+";"
+],
+[
+"a registry variable is matched by exact case only",
+"claude",
+"host/claude.js",
+"const k = keys.find((x) => x.toLowerCase() === name.toLowerCase());",
+"const k = keys.find((x) => x === name);"
+],
+[
+"Windows reads no registry",
+"claude",
+"host/claude.js",
+"if (platform !== 'win32') return fallback;",
+"if (true) return fallback;"
+],
+[
+"a relative registry value is taken as a folder",
+"claude",
+"host/claude.js",
+"if (missing || !/^(?:[A-Za-z]:[\\\\/]|\\\\\\\\)/.test(path)) return null;",
+"if (missing) return null;"
+],
+[
+"the phone is Active only before 90 s, not at it",
+"service",
+"src/ui/app.js",
+"if (nowMs - t <= PHONE_ACTIVE_MS) return 'Active now';",
+"if (nowMs - t < PHONE_ACTIVE_MS) return 'Active now';"
+],
+[
+"a phone's minutes are rounded (the old seenAgo)",
+"service",
+"src/ui/app.js",
+"const minutes = Math.floor((nowMs - t) / 60_000);",
+"const minutes = Math.round((nowMs - t) / 60_000);"
+],
+[
+"the popout keeps its own 'active now' (two vocabularies)",
+"service",
+"src/ui/app.js",
+"<span class=\"hp-sub\">${esc(seenAgo(p.last_seen_at, nowMs))}</span>",
+"<span class=\"hp-sub\">${p.active ? 'active now' : esc(seenAgo(p.last_seen_at, nowMs))}</span>"
+],
+[
+"several seats read all in use with one free (v32, before v32.1)",
+"floor",
+"src/ui/app.js",
+"&& Number.isFinite(used) && used >= total };",
+" };"
+],
+[
+"all in use only at exactly used == total",
+"floor",
+"src/ui/app.js",
+"&& Number.isFinite(used) && used >= total };",
+"&& Number.isFinite(used) && used === total };"
+],
+[
+"the team route asks a host from before teams (no old_host)",
+"floor",
+"src/floor.js",
+"      if (!hostRow.teams) {",
+"      if (false) {"
+],
+[
+"the wizard ignores the host's Documents",
+"floor",
+"src/ui/team.js",
+"const docs = host?.documents ? host.documents.replace(",
+"const docs = false ? host.documents.replace("
+],
+[
+"the board drops a host's Documents",
+"host",
+"src/floor.js",
+"documents: f?.documents ?? null,",
+"documents: null,"
+],
+[
+"the host does not say its Documents",
+"host",
+"host/index.js",
+"home: homedir(), documents: this.documents(), sep,",
+"home: homedir(), sep,"
+]
+]

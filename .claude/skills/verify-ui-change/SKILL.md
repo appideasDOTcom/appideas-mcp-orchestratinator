@@ -1941,6 +1941,22 @@ two minutes, for both the 503 `board_offline` and a board killed under the
 page. There is no seam for the two minutes, so the check waits them out
 (about 2.5 min more than before).
 
+### check-empty-lists.mjs — the empty Meetings and Needs you windows (0.17.13)
+
+`PORT=8953 CDP=9293 run-check-empty-lists.sh <dir>` (about 20 s, 8 rows, in
+the release pages). A board with no meeting, no earlier meeting and nothing
+waiting: each window draws the phone's empty block (`.lw-empty`: a 64 px
+glyph of at least two shapes, site-designer's title and detail) and nothing
+else, no section heading and no bare line. Shots in light and dark. The
+history-only case ("No meetings are open." above Earlier) has no row here:
+desktop-dev's in-app shots were its proof. Mutants:
+`mutants-0-17-13-empty.page.json`.
+
+**A page mutant that "hides" an inline SVG with the `hidden` attribute is
+not a mutant.** `[hidden]` is an HTML rule, and an `<svg>` in the page kept
+its 64 px box, so the row passed and the mutant read as a survivor
+(0.17.13). Use `style="display:none"`, or remove the element.
+
 ### check-team.mjs — New team, the wizard (0.17.11)
 
 `PORT=8949 CDP=9289 run-check-team.sh <dir>` (about 90 s: it waits out
@@ -1962,6 +1978,13 @@ host before opening the page and passed while costmo's first walk sat on
   the floor's chip before refusing, or the row cannot see the chip go.
 - Start again, the agents bound: the page lands on the team's floor.
 - Light theme: the title and rows why-lines.
+- 0.17.13: **closed mid-start** (Start, then Escape until the wizard is
+  gone, while a host refuses every agent): the floor is still taken back
+  (`mutants-0-17-13-team.page.json`). And a title already on the board: the
+  Folders line names the `-2` folder the host will make
+  (`mutants-0-17-13-folders.page.json`). **Escape steps the wizard back one
+  step and closes it only from Start** (team.js, the `cancel` handler), so a
+  walk that presses it once and sees step 1 is the design, not a fault.
 - **The desktop app**, run as the app: `page.beforeLoad(Object.defineProperty(
   navigator, 'userAgent', … + ' Electron/45.2.3 OrchestratinatorDesktop/9.8.7'))`,
   then `page.goto`. Each `window.orchHost.set({kind, host_id, older})` state

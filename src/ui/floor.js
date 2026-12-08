@@ -9567,6 +9567,18 @@
    * and an empty list must not look like a nudge. Not a button, no motion.
    */
   const EMPTY_NEEDS_HTML = `<div class="lw-empty"><svg class="lw-empty-bell" viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20a1 1 0 0 1-1-1v-1a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v1a1 1 0 0 1-1 1Z"/><path d="M20 16a8 8 0 1 0-16 0"/><path d="M12 4v4"/><path d="M10 4h4"/></svg><div class="lw-empty-title">Nobody needs you</div><div class="lw-empty-detail">Anyone who needs you will show up here.</div></div>`;
+  /**
+   * The empty Meetings window: nothing open and no earlier meeting (0.17.13,
+   * costmo: "make sure that an empty Meetings panel looks correct in the core
+   * and Desktop apps"; he had never seen one, since Earlier usually fills it).
+   * It was two bare lines under two headings. Now the Needs you block, as the
+   * phone's empty Meetings screen is (site-designer 9191/9193): the list's own
+   * people glyph (PEOPLE_GLYPH's paths) at 64, the phone's title, and a detail
+   * line that says how a meeting starts here, since this window has no Start.
+   * Drawn only once the Earlier list has been read with no error, so a window
+   * still reading never flashes it. With history, the sections stay.
+   */
+  const EMPTY_MEETINGS_HTML = `<div class="lw-empty"><svg class="lw-empty-bell" viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14a6 6 0 0 1 3 6"/></svg><div class="lw-empty-title">No meetings are open.</div><div class="lw-empty-detail">Select two or more agents on a team, then choose Meeting room.</div></div>`;
   function needsBody() {
     const lw = ui.listwin;
     const needs = floor.needs ?? [];
@@ -9616,8 +9628,9 @@
     const top = '<div class="lw-top"><h1>Meetings</h1></div>';
     const active = open.length
       ? `<div class="lw-label">Open now</div><div class="lw-card" role="list">${open.map(meetingRowHtml).join('')}</div>`
-      : '<div class="lw-label">Open now</div><p class="lw-quiet">No meetings running.</p>';
+      : '<div class="lw-label">Open now</div><p class="lw-quiet">No meetings are open.</p>';
     const rows = (lw.recent ?? []).filter((r) => !ids.has(String(r.id)) && !window.floorOpenMeetings?.().has(String(r.id)));
+    if (!open.length && Array.isArray(lw.recent) && !lw.recentErr && !rows.length) return `${top}${EMPTY_MEETINGS_HTML}`;
     const shortId = (id) => (id ? String(id).slice(0, 8) : 'no conversation recorded');
     const earlier = lw.recentErr ? `<p class="lw-quiet"><b>${esc(lw.recentErr)}</b></p>`
       : lw.recent === null ? '<p class="lw-quiet">Reading the list…</p>'

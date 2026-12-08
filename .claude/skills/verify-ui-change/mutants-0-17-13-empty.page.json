@@ -1,0 +1,14 @@
+[
+ [
+  "an empty Meetings window draws its two bare lines again",
+  "src/ui/floor.js",
+  "    if (!open.length && Array.isArray(lw.recent) && !lw.recentErr && !rows.length) return `${top}${EMPTY_MEETINGS_HTML}`;",
+  "    if (false) return `${top}${EMPTY_MEETINGS_HTML}`;"
+ ],
+ [
+  "the empty Meetings state has no glyph",
+  "src/ui/floor.js",
+  "  const EMPTY_MEETINGS_HTML = `<div class=\"lw-empty\"><svg class=\"lw-empty-bell\"",
+  "  const EMPTY_MEETINGS_HTML = `<div class=\"lw-empty\"><svg style=\"display:none\" class=\"lw-empty-bell\""
+ ]
+]

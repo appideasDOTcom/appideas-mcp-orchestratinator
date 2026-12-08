@@ -399,6 +399,39 @@ try {
     writeFileSync(`${CLAUDE_HOME}/sessions/4242.json`, JSON.stringify({ pid: 4242, sessionId: 'new-1', cwd: '/x' }));
     eq([W.sessionOfPid(4242), W.sessionOfPid(4243), W.sessionOfPid(null)], ['new-1', null, null], 'a process\'s conversation from its own roster file, before any message');
   }
+  // The person's Documents folder (0.17.13, QA's #82 Low): on Windows the
+  // known folder, which OneDrive's backup moves, read from User Shell Folders.
+  console.log('\nthe Documents folder a team is made in');
+  {
+    // What PowerShell writes: base64 of the raw value's UTF-8 (QA's #84 F1:
+    // reg.exe's pipe is the OEM code page, and lost é and 设计师).
+    const ps = (raw) => Buffer.from(raw, 'utf8').toString('base64') + '\r\n';
+    const out = ps('%USERPROFILE%\\OneDrive\\Documents');
+    const env = { UserProfile: 'C:\\Users\\gail' };
+    const on = () => true;
+    eq(W.shellFolderOf(out, env), 'C:\\Users\\gail\\OneDrive\\Documents', 'a redirected Documents is read off its REG_EXPAND_SZ, its variable expanded whatever its case');
+    eq(W.shellFolderOf(ps('D:\\Docs\\'), {}), 'D:\\Docs', 'a plain REG_SZ path is taken as it is, without its trailing separator');
+    eq([W.shellFolderOf(out, {}), W.shellFolderOf(ps('Documents'), {}), W.shellFolderOf('', env), W.shellFolderOf('ERROR: no such value', env)], [null, null, null, null],
+      'nothing is made up: a variable that is not set, a path that is not absolute, no value, or anything that is not PowerShell\'s answer reads as none');
+    eq([W.shellFolderOf(ps('%USERPROFILE%\\Société\\Documents'), { USERPROFILE: 'C:\\Users\\José' }), W.shellFolderOf(ps('C:\\Users\\设计师\\OneDrive\\文档'), {})],
+      ['C:\\Users\\José\\Société\\Documents', 'C:\\Users\\设计师\\OneDrive\\文档'], 'an accented or CJK path comes back exactly, in a variable or in the value');
+    const asked = [];
+    eq(await W.documentsDir({ platform: 'win32', home: 'C:\\Users\\gail', env, exists: on, query: () => { asked.push(1); return out; } }), 'C:\\Users\\gail\\OneDrive\\Documents', 'on Windows the team folder goes in the Documents Explorer shows');
+    const seen = [];
+    eq([await W.documentsDir({ platform: 'win32', home: '/fake-home', env, exists: (p) => { seen.push(p); return false; }, query: () => out }), seen], [resolve('/fake-home', 'Documents'), ['C:\\Users\\gail\\OneDrive\\Documents']],
+      'a path that is not on disk is never used: Documents under the home, as before');
+    eq(await W.documentsDir({ platform: 'win32', home: '/fake-home', env, exists: on, query: () => { throw new Error('reg failed'); } }), resolve('/fake-home', 'Documents'), 'and a query that fails falls back to Documents under the home, as before');
+    eq(await W.documentsDir({ platform: 'win32', home: '/fake-home', env, exists: on, query: () => { throw Object.assign(new Error('spawnSync powershell.exe ETIMEDOUT'), { code: 'ETIMEDOUT' }); } }), resolve('/fake-home', 'Documents'), 'and so does one that times out');
+    {
+      let answer; const slow = new Promise((r) => { answer = r; });
+      const pending = W.documentsDir({ platform: 'win32', home: 'C:\\Users\\gail', env, exists: on, query: () => slow });
+      const first = await Promise.race([pending.then(() => 'answered'), new Promise((r) => setTimeout(() => r('still reading'), 50))]);
+      answer(out);
+      eq([first, await pending], ['still reading', 'C:\\Users\\gail\\OneDrive\\Documents'], 'the read never holds the caller: a slow PowerShell is awaited, not waited on (QA\'s #84 F1)');
+    }
+    eq(await W.documentsDir({ platform: 'win32', home: '/fake-home', env, exists: on, query: () => Promise.reject(Object.assign(new Error('Command failed: powershell.exe'), { killed: true, signal: 'SIGTERM' })) }), resolve('/fake-home', 'Documents'), 'and a PowerShell its timeout ended falls back too');
+    eq([await W.documentsDir({ platform: 'darwin', home: '/Users/gail', query: () => { asked.push(2); return out; } }), asked], ['/Users/gail/Documents', [1]], 'elsewhere it is Documents under the home, and the registry is never asked');
+  }
 } catch (err) {
   console.log(`  ✗ the suite stopped: ${err.stack}`);
   failures++;

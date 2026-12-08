@@ -448,6 +448,29 @@ class Host {
     }
   }
 
+  /** The person's Documents folder (W.documentsDir has why it is not always
+   *  <home>/Documents on Windows). Read once a run, in the background: on
+   *  Windows it is a PowerShell start, seconds when cold (QA's #84 F1), and
+   *  a registration must not wait on it. Until it answers, a registration
+   *  says <home>/Documents, and the host registers again when it answers
+   *  with anything else, so the wizard's Folders line follows within the
+   *  read. A team waits for it (`documentsRead`). */
+  documents() {
+    if (this.documentsAt) return this.documentsAt;
+    this.readDocuments();
+    return join(homedir(), 'Documents');
+  }
+
+  readDocuments() {
+    return (this.documentsRead ??= W.documentsDir().then((dir) => {
+      this.documentsAt = dir;
+      if (dir !== join(homedir(), 'Documents') && !this.stopping) {
+        this.register().catch((err) => warn(`registering with the Documents folder: ${err.message}`));
+      }
+      return dir;
+    }));
+  }
+
   async register() {
     // Which Claude Code runs here, and a change said on every desk this host
     // runs (host/version.js: report only, never a gate). Read before the
@@ -526,7 +549,7 @@ class Host {
         // asks only a host that says so; an older one would ignore the work.
         // `uploads`: it fetches a message's attachments (host/uploads.js); a
         // board refuses files to a host that does not say so.
-        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, teams: true, home: homedir(), sep, uploads: true, files: true, reconnect: true, signin: true, turns: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...me },
+        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, teams: true, home: homedir(), documents: this.documents(), sep, uploads: true, files: true, reconnect: true, signin: true, turns: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...me },
       });
     } catch (err) {
       // The board refusing this host for its protocol (protocolRefusal in
@@ -1479,9 +1502,10 @@ class Host {
     if (typeof p.base === 'string' && p.base) {
       base = p.base.replace(/^~(?=$|[\\/])/, homedir());
     } else {
-      base = free(join(homedir(), 'Documents', 'orchestratinator', String(channel).replace(/[\\/]/g, '-')));
+      await this.readDocuments();
+      base = free(join(this.documents(), 'orchestratinator', String(channel).replace(/[\\/]/g, '-')));
     }
-    if (!base) return refuse(agents, `not started: no free folder for the team under ${join(homedir(), 'Documents', 'orchestratinator')}`);
+    if (!base) return refuse(agents, `not started: no free folder for the team under ${join(this.documents(), 'orchestratinator')}`);
     try {
       mkdirSync(base, { recursive: true });
     } catch (err) {

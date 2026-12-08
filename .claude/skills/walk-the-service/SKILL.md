@@ -232,6 +232,33 @@ Licensing (About ▸ License with a key) is desktop-dev's walk.
   - Unticking the toggle pauses guests ("Walk Owner has paused sharing.
     Nothing has been deleted.") and ticking it restores them.
 
+## A walk that needs more seats than the account has (0.17.13)
+
+The walk account ("Walk Owner") is Town with one seat, and that seat is in
+use. A case that needs a seat free (0.17.13's item 6: a refused seat with
+one free reconnects silently) cannot be walked on it as it stands. Seats
+are membership's: the service only counts the ones in use. What worked:
+
+1. **Membership seeds a pack on staging**: a local seed line on the
+   account, with no Stripe and production untouched. No membership agent
+   runs on this Mac by default, and **only costmo starts one**, so ask him
+   by dialog: "start membership for this one change, or leave the walk owed
+   to QA". Then the walker DMs membership the account. It took membership
+   about a minute (6 seats in place of 1).
+2. **Wait out the service's plan cache**, up to 5 minutes after the seed
+   (the entitlement's freshness). Membership says when the service will see
+   it.
+3. Walk, with two hidden scratch apps on the dev service (desktop-dev's
+   `i6a`/`i6b`), and read the raw `license_elsewhere` (`seats.used`,
+   `seats.total`) before trusting what the screen says.
+4. **Tell membership when the walk is done**: it deletes the seed line and
+   the account goes back exactly as it was. service-dev revokes the walk's
+   Keys.
+
+That walk found a real fault no row had: the computer whose tunnel the
+other had superseded stayed shut with sharing on, and a take-back now dials
+it again. A seat case is walked, not only rowed.
+
 ## Not covered here yet
 
 The parts saved for subscription testing (plan.md, "M3 closed"):

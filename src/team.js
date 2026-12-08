@@ -128,6 +128,34 @@ export const HAS_TEXT = /[\p{L}\p{N}]/u;
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 /**
+ * A new floor's id and title from the name a person typed: New team's rule,
+ * and Take a desk's for a floor typed new. Null for a name with no letter or
+ * digit at all; `{ channel: null }` when no id is free.
+ *
+ * A name that makes an id takes its id's -2 on a clash, and its title the
+ * same " 2", as before. A name idFrom keeps nothing of ("Команда", "设计")
+ * gets the fallback id `team`, `team-2`…, and its title is numbered only
+ * against floors already titled the same (0.17.13, QA's #82 Low: the first
+ * "Команда" read "Команда 3" because `team` and `team-2` were there, under
+ * other names). `titles` is each floor's title by id.
+ */
+export function floorFor(title, { channels = [], titles = {} } = {}) {
+  const typed = idFrom(title);
+  const base = typed || (HAS_TEXT.test(title) ? 'team' : '');
+  if (!base) return null;
+  const channel = uniqueId(base, new Set(channels));
+  if (!channel) return { channel: null };
+  if (typed) {
+    const n = channel === base ? null : channel.slice(base.length + 1);
+    return { channel, title: n ? `${title} ${n}` : title };
+  }
+  const same = new Set(Object.values(titles ?? {}).filter((t) => typeof t === 'string'));
+  let shown = title;
+  for (let n = 2; same.has(shown) && n < 1000; n++) shown = `${title} ${n}`;
+  return { channel, title: shown };
+}
+
+/**
  * What POST /api/floor/team asks for, read and checked: the floor's id and
  * title, and each agent's id, name and description. Pure: `channels` is the
  * floors the board has (for -2 on a clash), `taken` the agent ids the board
@@ -140,17 +168,14 @@ const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
  * thing refused, naming the id, which is what the wizard's "Already on this
  * team" stops before it is sent.
  */
-export function teamPlan(body, { channels = [], taken = [] } = {}) {
+export function teamPlan(body, { channels = [], taken = [], titles = {} } = {}) {
   const title = typeof body?.title === 'string' ? body.title.trim().replace(/\s+/g, ' ') : '';
   if (!title) return { error: 'Give the team a name.', code: 'no_title' };
   if (title.length > 64) return { error: 'A team name is 64 characters or fewer.', code: 'bad_title' };
-  const base = idFrom(title) || (HAS_TEXT.test(title) ? 'team' : '');
-  if (!base) return { error: 'A team name needs a letter or a digit in it.', code: 'bad_title' };
-  const have = new Set(channels);
-  const channel = uniqueId(base, have);
-  if (!channel) return { error: `No name is free on this board for another "${title}".`, code: 'no_name' };
-  const n = channel === base ? null : channel.slice(base.length + 1);
-  const shownTitle = n ? `${title} ${n}` : title;
+  const floor = floorFor(title, { channels, titles });
+  if (!floor) return { error: 'A team name needs a letter or a digit in it.', code: 'bad_title' };
+  if (!floor.channel) return { error: `No name is free on this board for another "${title}".`, code: 'no_name' };
+  const { channel, title: shownTitle } = floor;
   const raw = Array.isArray(body?.agents) ? body.agents : [];
   if (raw.length > TEAM_MAX_AGENTS) return { error: `A team starts with at most ${TEAM_MAX_AGENTS} agents. Add more later with Take a desk.`, code: 'too_many' };
   const agents = [];

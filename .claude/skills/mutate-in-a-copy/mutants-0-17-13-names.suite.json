@@ -1,0 +1,10 @@
+[
+  ["the take route gives no fallback agent id", "floor", "src/floor.js", "if (!agent && agentText && HAS_TEXT.test(agentText) && !idFromName(agentText)) {", "if (false) {"],
+  ["the take route gives no fallback floor id", "floor", "src/floor.js", "if (!channel && channelText && !idFromName(channelText)) {", "if (false) {"],
+  ["the typed floor words are not kept as its title", "floor", "src/floor.js", "if (floorTitle && res.statusCode < 300) store.setFloorTitle(channel, floorTitle);", ";"],
+  ["the typed agent words are not kept as its name", "floor", "src/floor.js", ": (!persona ? fallbackName : null);", ": null;"],
+  ["the take route reads the words in place of a sent id", "floor", "src/floor.js", "let agent = str(req.body?.agent);\n    // A name typed", "let agent = str(req.body?.agent_text) ? null : str(req.body?.agent);\n    // A name typed"],
+  ["a fallback floor's title takes the -N (the 0.17.11 numbering)", "floor", "src/team.js", "  if (typed) {\n    const n = channel", "  if (true) {\n    const n = channel"],
+  ["the dialog marks other-alphabet words bad", "floor", "src/ui/app.js", "fm.agentBad = !!agentText && !agentId && !nameHasText(agentText);", "fm.agentBad = !!agentText && !agentId;"],
+  ["the dialog sends no agent_text", "floor", "src/ui/app.js", "const agentText = !agent && agentKey(fm) ? { agent_text: agentKey(fm) } : {};", "const agentText = {};"]
+]

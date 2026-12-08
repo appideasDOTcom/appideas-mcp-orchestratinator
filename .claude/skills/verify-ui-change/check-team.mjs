@@ -239,6 +239,31 @@ await hostEvents((team?.payload?.agents ?? []).map((a) => ({ type: 'bound', chan
 await page.waitFor(`!document.querySelector('dialog[open]') && new URLSearchParams(location.search).get('floor') === ${JSON.stringify(slug)}`, { timeout: 10000 })
   .catch(async () => { const x = await read(page); throw new Error(`Start did not land on ${slug}: ${JSON.stringify([x.open, x.floor, await page.evalJs(`document.querySelector('#dlg .tw-note')?.textContent ?? ''`)])}`); });
 ok(true, 'every agent seated: the wizard closes and the page lands on the team');
+// 0.17.13 (QA's #82 Low): the wizard closed while its team is starting, and
+// then every agent refused. The floor it made is taken back all the same;
+// the closed path used to return before the unmake.
+{
+  const t1 = templates.find((t) => idOf(t.name) !== slug) ?? templates[1];
+  const slug1 = idOf(t1.name);
+  await page.evalJs(`window.orchNewTeam()`);
+  await page.waitFor(`document.querySelectorAll('#dlg .tw-card').length === ${templates.length + 2}`, { timeout: 8000 });
+  await page.click(`#dlg .tw-card[data-id="${t1.id}"]`);
+  await page.waitFor(`!!document.querySelector('#dlg [data-tw="start"]') && !document.querySelector('#dlg [data-tw="start"]').disabled`, { timeout: 5000 });
+  await page.click('#dlg [data-tw="start"]');
+  const team1 = await teamWork();
+  const made1 = (await (await fetch(`${base}/api/floor`)).json()).channels.some((c) => c.channel === slug1);
+  await page.key('Escape');
+  await page.waitFor(`!document.querySelector('dialog[open]')`, { timeout: 3000 }).catch(() => {});
+  const closed1 = await page.evalJs(`!document.querySelector('dialog[open]')`);
+  await hostEvents((team1?.payload?.agents ?? []).map((a) => ({ type: 'error', channel: slug1, agent: a.agent, code: 'team_failed', message: 'not started: the team folder could not be made (EACCES)', taking: { channel: slug1, agent: a.agent } })));
+  let gone1 = false;
+  for (let i = 0; i < 40 && !gone1; i++) {
+    gone1 = !(await (await fetch(`${base}/api/floor`)).json()).channels.some((c) => c.channel === slug1);
+    if (!gone1) await new Promise((r) => setTimeout(r, 250));
+  }
+  ok(made1 && closed1, 'the fixture: a second team was made and its wizard closed while it started', JSON.stringify([slug1, made1, closed1]));
+  ok(gone1, 'closed mid-start and every agent refused: the floor it made is taken back, so nothing empty is left behind', slug1);
+}
 await page.close();
 
 // The same screens in the light theme, for the design owner's review.
@@ -270,6 +295,14 @@ await typeInto(lp, '#tw-title', '日本語チーム');
 await lp.waitFor(`(document.querySelector('[data-why="title"]')?.textContent ?? 'x') === ''`, { timeout: 3000 }).catch(() => {});
 const cjkWhy = await lp.evalJs(`document.querySelector('[data-why="title"]')?.textContent ?? null`);
 ok(cjkWhy === '', 'a team named 日本語チーム has letters: no caution', String(cjkWhy));
+// A second team of a title already on the board shows the folder the host
+// will make for it, named by its floor id (0.17.13, desktop-dev's first-
+// session walk: it read .../garden/ and landed in .../garden-2/).
+await typeInto(lp, '#tw-title', 'My New Project');
+await lp.waitFor(`/my-new-project-2\\/$/.test(document.querySelector('#dlg .tw-fp')?.textContent ?? '')`, { timeout: 3000 }).catch(() => {});
+const again = await lp.evalJs(`document.querySelector('#dlg .tw-fp')?.textContent ?? null`);
+ok(again === '~/Documents/orchestratinator/my-new-project-2/', 'a title already on the board: the Folders line names the -2 folder the host will make', String(again));
+await typeInto(lp, '#tw-title', '日本語チーム');
 const rowWhy = async (name) => {
   await typeInto(lp, '#dlg .tw-name', name);
   await lp.evalJs(`document.querySelector('#dlg .tw-name').blur()`);

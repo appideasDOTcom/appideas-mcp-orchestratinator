@@ -433,15 +433,24 @@ function clockAt(iso) {
   const t = Date.parse(iso ?? '');
   return Number.isFinite(t) ? new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase() : null;
 }
-/** "2 h ago", for a phone last seen. */
+/**
+ * A phone's last use in words (0.17.13, site-designer 9187): one vocabulary
+ * and one threshold with the desktop app's Settings ▸ Phones and tablets
+ * (lastUsedInWords in its src/main/devices.ts), so the two never say different
+ * things of the same phone. Within PHONE_ACTIVE_MS "Active now"; then minutes
+ * and hours floored from the same timestamp; from a day on, the date in this
+ * computer's own time zone. The header used to say "active now" at 90 s and
+ * "last seen a minute ago" (rounded) where Settings said "Used 1 minute ago".
+ */
 function seenAgo(iso, nowMs = Date.now()) {
   const t = Date.parse(iso ?? '');
-  if (!Number.isFinite(t)) return 'not seen yet';
-  const s = Math.max(0, Math.round((nowMs - t) / 1000));
-  if (s < 90) return 'last seen a minute ago';
-  if (s < 3600) return `last seen ${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `last seen ${Math.round(s / 3600)} h ago`;
-  return `last seen ${Math.round(s / 86400)} d ago`;
+  if (!Number.isFinite(t)) return 'Not used yet';
+  if (nowMs - t <= PHONE_ACTIVE_MS) return 'Active now';
+  const minutes = Math.floor((nowMs - t) / 60_000);
+  if (minutes < 60) return `Used ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `Used ${hours} ${hours === 1 ? 'hour' : 'hours'} ago`;
+  return `Last used ${new Date(t).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}`;
 }
 
 const GLYPH_OF = { connected: ['ok', '✓'], reconnecting: ['am', '!'], disconnected: ['', '–'] };
@@ -467,7 +476,7 @@ function peoplePopHtml(people) {
 
 function phonesPopHtml(phones, nowMs = Date.now()) {
   const rows = phones.rows.map((p) => `<div class="hp-row"><span class="hp-gl ${p.active ? 'ok' : ''}" aria-hidden="true">${p.active ? '✓' : '–'}</span>
-      <span class="hp-gr"><span class="hp-nm">${esc(p.name)}</span><span class="hp-sub">${p.active ? 'active now' : esc(seenAgo(p.last_seen_at, nowMs))}</span></span></div>`).join('');
+      <span class="hp-gr"><span class="hp-nm">${esc(p.name)}</span><span class="hp-sub">${esc(seenAgo(p.last_seen_at, nowMs))}</span></span></div>`).join('');
   const cut = phones.cut ? '<div class="hp-empty">This computer can\'t reach the service right now, so phones can\'t reach this board. It keeps trying.</div>' : '';
   return `<h3>Phones and tablets</h3>${cut}${rows}${walkAwayRowHtml(phones)}
     <div class="hp-ft"><span></span><button type="button" class="hp-link" data-hp="settings" data-section="sharing">Pair and manage in Settings</button></div>`;
@@ -3133,8 +3142,16 @@ function refusalOf(status, body) {
   // licensed_board stays) would be wrong, so with more than one the words
   // say all are in use (site-designer 8524; "seat" for "license" by costmo's
   // ruling of 2026-12-06, SEATS-WORDS.md). `seats` absent is v31: one.
+  // v32.1 (QA F3 on service #12) withdrew "all in use" for total > 1 alone:
+  // it holds only when every seat is used. With one free, license_elsewhere
+  // means this board is another computer's, and the one-seat sentence (use
+  // that computer's app) is the nearer one. `>=` is the defensive form
+  // (0.17.13, item 11): a count the service has not caught up with reads as
+  // full, never as a seat that is not there. A `seats` with no `used` is read
+  // as not all in use.
   const total = Number(body.seats?.total);
-  return { code: body.error, licensed: lb ? { name, online: lb.online !== false } : null, several: Number.isFinite(total) && total > 1 };
+  const used = Number(body.seats?.used);
+  return { code: body.error, licensed: lb ? { name, online: lb.online !== false } : null, several: Number.isFinite(total) && total > 1 && Number.isFinite(used) && used >= total };
 }
 function refusalWords(ref, machine) {
   if (ref?.several) return `All your seats are in use. To use ${machine ? machine : 'this board\u2019s computer'} from here, choose Move seat here in its Orchestratinator app\u2019s Settings.`;
@@ -3449,6 +3466,10 @@ el.dlgBody.addEventListener('click', (e) => {
       act(async () => {
         const before = moving && !body.from_board ? await lastTurnIdOf(moving.channel, moving.fromAgent) : null;
         const r = await floorPost('desk', body);
+        // A name in another alphabet is named by the board: follow its ids.
+        if (r.channel) body.channel = r.channel;
+        if (r.agent) body.agent = r.agent;
+        if (moving) { moving.agent = body.agent; moving.to = body.channel; }
         // A plain take waits for the host's word too (costmo, 2026-12-07:
         // sd-card-modeler was counted on the floor, never drawn, and its
         // chat said "No host … is running that repo" after the host had
@@ -3471,6 +3492,7 @@ el.dlgBody.addEventListener('click', (e) => {
       act(async () => {
         const before = beside ? await lastTurnIdOf(beside.channel, beside.agent) : null;
         const r = await floorPost('desk', body);
+        if (r.channel) body.channel = r.channel;
         await waitForSeat({ channel: body.channel, agent: r.agent ?? body.agent, beside }, before, hostName);
         await window.floorOpenDesk?.(body.channel, r.agent ?? body.agent, { follow: true });
       });
@@ -3767,7 +3789,7 @@ function typedName(fm) {
 }
 
 /** The NAME line: the agent's saved name, else the one being typed for it. */
-const nameShown = (fm) => savedName(fm.names, agentIdOf(fm)) ?? typedName(fm);
+const nameShown = (fm) => savedName(fm.names, agentIdOf(fm)) ?? typedName(fm) ?? (agentKey(fm) && !agentIdOf(fm) ? agentKey(fm).slice(0, 40) : null);
 
 /** Where this browser keeps the folder the last choice was made in, per host. */
 const DESK_DIR_KEY = 'orch.desk.dir';
@@ -3853,6 +3875,27 @@ function channelIdOf(fm) {
   return fm?.channel === '__new__' ? idFrom(fm.newChannel) : (fm?.channel ?? '');
 }
 
+/** A letter or a digit in any script: the board's HAS_TEXT (src/team.js). */
+const nameHasText = (t) => /[\p{L}\p{N}]/u.test(String(t ?? ''));
+
+/**
+ * The agent the form names, for the dialog's own decisions (ready, renamed):
+ * its id, or the words as typed when they are in an alphabet idFrom keeps
+ * nothing of ("设计师", "Дизайнер"). Those are sent as `agent_text` and the
+ * board gives New team's fallback id (0.17.13, QA's #82 review: Take a desk
+ * refused them). The same for a new floor's name, sent as `channel_text`.
+ */
+function agentKey(fm) {
+  const id = agentIdOf(fm);
+  const typed = String(fm?.agent ?? '').trim();
+  return id || (nameHasText(typed) ? typed : '');
+}
+function channelKey(fm) {
+  const id = channelIdOf(fm);
+  const typed = fm?.channel === '__new__' ? String(fm?.newChannel ?? '').trim() : '';
+  return id || (nameHasText(typed) ? typed : '');
+}
+
 /** Said on a field whose text makes no id at all ("!!!"): the one refusal. */
 const ID_EMPTY_WHY = 'Use at least one letter or digit.';
 
@@ -3865,12 +3908,12 @@ const ID_EMPTY_WHY = 'Use at least one letter or digit.';
 function settleIds(fm) {
   const agentText = String(fm.agent ?? '').trim();
   const agentId = agentIdOf(fm);
-  fm.agentBad = !!agentText && !agentId;
+  fm.agentBad = !!agentText && !agentId && !nameHasText(agentText);
   if (agentId && agentText !== agentId) fm.agentName = agentText;
   if (agentId) fm.agent = agentId;
   const floorText = String(fm.newChannel ?? '').trim();
   const floorId = idFrom(floorText);
-  fm.channelBad = fm.channel === '__new__' && !!floorText && !floorId;
+  fm.channelBad = fm.channel === '__new__' && !!floorText && !floorId && !nameHasText(floorText);
   if (floorId) fm.newChannel = floorId;
 }
 
@@ -3897,7 +3940,11 @@ function takeBody(fm, { seat = false } = {}) {
   // the board refuses one whose address is no longer what the host reads.
   const leaving = fm.listing?.self?.other_board ?? null;
   const named = typedName(fm);
-  return { host_id: fm.hostId, path: fm.path, channel, agent: agentIdOf(fm), open: true, ...(named ? { persona_new: named } : {}), ...(seat ? { seat: true } : {}), ...(leaving ? { from_board: leaving } : {}) };
+  const agent = agentIdOf(fm);
+  // Words that make no id go as typed, and the board names them.
+  const agentText = !agent && agentKey(fm) ? { agent_text: agentKey(fm) } : {};
+  const channelText = !channel && channelKey(fm) ? { channel_text: channelKey(fm) } : {};
+  return { host_id: fm.hostId, path: fm.path, channel, agent, open: true, ...agentText, ...channelText, ...(named ? { persona_new: named } : {}), ...(seat ? { seat: true } : {}), ...(leaving ? { from_board: leaving } : {}) };
 }
 
 /**
@@ -4394,8 +4441,8 @@ function renderDeskDialog({ opening = false } = {}) {
   const L = fm.listing && !fm.listing.error ? fm.listing : null;
   const self = L?.self ?? null;
   const bound = self?.bound ?? null;
-  const channelNow = channelIdOf(fm);
-  const agentNow = agentIdOf(fm);
+  const channelNow = channelKey(fm);
+  const agentNow = agentKey(fm);
   // Its own agent on its own floor is an import; another floor, or another
   // agent (costmo, 2026-12-07: "Becomes new agent"), is a move.
   const renamed = !!bound && !self?.other_board && !!agentNow && agentNow !== bound.agent;
@@ -4813,10 +4860,10 @@ el.dlgBody.addEventListener('input', (e) => {
     shown.textContent = name ?? 'none';
     shown.classList.toggle('none', !name);
   }
-  const channelNow = channelIdOf(fm);
+  const channelNow = channelKey(fm);
   const go = el.dlgBody.querySelector('[data-do="desk-take"]');
   const host = (fm.hosts ?? []).find((h) => h.host_id === fm.hostId) ?? null;
-  if (go && !go.dataset.held) go.disabled = !(takeable(fm.listing?.self, host) && channelNow && agentIdOf(fm) && !fm.waiting && !fm.picking);
+  if (go && !go.dataset.held) go.disabled = !(takeable(fm.listing?.self, host) && channelNow && agentKey(fm) && !fm.waiting && !fm.picking);
   // A release's note names the floor it lands on, like a move's.
   if (fm.listing?.self?.other_board && takeable(fm.listing.self, host)) {
     const note = el.dlgBody.querySelector('.dlg-note');

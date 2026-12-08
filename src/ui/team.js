@@ -125,15 +125,44 @@ function startFailWords(message) {
 const startWords = (n) => `Start ${n} agent${n === 1 ? '' : 's'}`;
 
 /**
+ * The floor id the board will give a team of this title (floorFor in
+ * src/team.js): its id, or `team` for a title with no Latin letter, then -2,
+ * -3… past every floor the board has, archived ones included (`floors`, from
+ * GET /api/floor/team/templates). test:floor holds it to the board's answer.
+ */
+function teamFloorId(title, floors = []) {
+  const base = twId(title) || (hasText(title) ? 'team' : '');
+  if (!base) return '';
+  const have = new Set(floors ?? []);
+  if (!have.has(base)) return base;
+  for (let n = 2; n < 1000; n++) {
+    const id = `${base.slice(0, 64 - `-${n}`.length)}-${n}`;
+    if (!have.has(id)) return id;
+  }
+  return base;
+}
+
+/**
  * The team folder as the Folders line shows it: the person's choice, or
  * `<home>/Documents/orchestratinator/<team>/` (costmo, 2026-12-07), with the
  * home written `~` on a host whose paths are `/…`. On Windows the real path
  * is shown: `~` means nothing there.
+ *
+ * `<team>` is the floor id the board will give the team, because that is
+ * what the host names the default folder by (host/index.js, the `team`
+ * work). Named from the title alone, a second "Garden" read `…/garden/` and
+ * landed in `…/garden-2/` (0.17.13, found by desktop-dev's first-session
+ * walk; costmo: fix it now). Still unseen from here: a folder of that name
+ * left on disk with no floor (its floor deleted), which the host steps past
+ * with its own -2.
  */
-function teamFolder(host, title, base = null) {
+function teamFolder(host, title, base = null, floors = []) {
   const sep = host?.sep === '\\' ? '\\' : '/';
-  const slug = twId(title) || (hasText(title) ? 'team' : '…');
-  const full = base || (host?.home ? [host.home.replace(/[\\/]+$/, ''), 'Documents', 'orchestratinator', slug].join(sep) : null);
+  const slug = teamFloorId(title, floors) || '…';
+  // The host's own Documents when it says it (on Windows it may be
+  // OneDrive's, 0.17.13), else Documents under its home, as before.
+  const docs = host?.documents ? host.documents.replace(/[\\/]+$/, '') : host?.home ? [host.home.replace(/[\\/]+$/, ''), 'Documents'].join(sep) : null;
+  const full = base || (docs ? [docs, 'orchestratinator', slug].join(sep) : null);
   if (!full) return `~/Documents/orchestratinator/${slug}/`;
   // `sep === '/'` changes nothing a host sends (a Windows home and its
   // folders are backslashed, so never start with `<home>/`): kept to say ~ is
@@ -406,7 +435,7 @@ function teamHost(hosts, chosen) {
       + `<p class="tw-why-line" data-why="title">${esc(titleWhy(tw))}</p>`
       + `<div class="tw-rows"><div class="tw-hdr"><span></span><span>Name</span><span>Role</span><span></span></div>${rows}</div>`
       + `<div class="tw-more"><button type="button" class="tw-add" data-tw="add"${tw.rows.length >= TEAM_MAX ? ' disabled' : ''}>+ Add an agent</button><span class="tw-why-line" data-why="rows">${esc(rowsWhy(chk))}</span>${chips ? `<span class="tw-lab">Suggested</span>${chips}` : ''}</div>`
-      + `<div class="tw-fline"><span class="tw-fl">Folders</span><span class="tw-fp">${esc(teamFolder(host, tw.title, tw.base))}</span><span class="tw-fd">a new folder for each agent</span><span class="tw-sp"></span><button type="button" class="tw-chg" data-tw="folders">Change</button></div>`
+      + `<div class="tw-fline"><span class="tw-fl">Folders</span><span class="tw-fp">${esc(teamFolder(host, tw.title, tw.base, tw.floors))}</span><span class="tw-fd">a new folder for each agent</span><span class="tw-sp"></span><button type="button" class="tw-chg" data-tw="folders">Change</button></div>`
       + `${why ? `<p class="tw-note${said?.action ? ' tw-note-act' : ''}"><span>${esc(why)}${none?.link ? ` <a class="tw-link" href="${esc(none.link.href)}" target="_blank" rel="noopener">${esc(none.link.text)}</a>` : ''}</span>${said?.action ? `<button type="button" class="tw-chg" data-tw="hostact" data-act="${esc(said.action.id)}"${tw.trying === app?.kind ? ' disabled' : ''}>${esc(tw.trying === app?.kind && said.action.busy ? said.action.busy : said.action.label)}</button>` : ''}</p>` : ''}`
       + `<div class="tw-foot"><button type="button" class="btn" data-tw="back">Back</button><span class="tw-sp"></span>${tw.made
         ? `<button type="button" class="btn tw-go" data-tw="goto">Go to ${esc(tw.made.title)}</button>`
@@ -422,7 +451,7 @@ function teamHost(hosts, chosen) {
     return `${steps(2, ['Start', 'Team'])}<div class="dlg-head"><h3>Folders</h3></div>`
       + '<p class="tw-lead">Each agent works in a folder of its own. They are made for you inside the team folder.</p>'
       + '<label class="field"><span>Team folder</span></label>'
-      + `<div class="tw-tfold"><input id="tw-base" class="input mono" type="text" value="${esc(tw.base ?? teamFolder(host, tw.title))}" autocomplete="off" spellcheck="false" aria-label="Team folder">`
+      + `<div class="tw-tfold"><input id="tw-base" class="input mono" type="text" value="${esc(tw.base ?? teamFolder(host, tw.title, null, tw.floors))}" autocomplete="off" spellcheck="false" aria-label="Team folder">`
       + `${canPick ? `<button type="button" class="btn" data-tw="choose"${tw.picking ? ' disabled' : ''}>${tw.picking ? 'Choose in the dialog…' : 'Choose…'}</button>` : ''}</div>`
       + hostLine(tw, host)
       + `<div class="tw-flist">${rows}</div>`
@@ -508,6 +537,7 @@ function teamHost(hosts, chosen) {
       if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
       if (ui.teamWiz !== tw) return;
       tw.templates = Array.isArray(json.templates) ? json.templates : [];
+      tw.floors = Array.isArray(json.floors) ? json.floors.filter((f) => typeof f === 'string') : [];
     } catch {
       if (ui.teamWiz !== tw) return;
       // Read again, as the computers are: an empty first screen would show
@@ -528,7 +558,7 @@ function teamHost(hosts, chosen) {
     const tw = {
       id: Date.now().toString(36), step: 'start', first, templates: null, template: null, kind: null,
       title: '', titleTyped: false, rows: [], suggested: [], faces: 0, hosts: null, hostId: null, base: null,
-      busy: false, error: null, picking: false,
+      busy: false, error: null, picking: false, floors: [],
     };
     ui.teamWiz = tw;
     render({ opening: true });
@@ -611,18 +641,22 @@ function teamHost(hosts, chosen) {
         // Some refused, and the reason stays with Go to <team>. A host that
         // has said nothing in TEAM_WAIT_MS is left to finish: the person
         // lands on the floor, where its desks fill in as they come up.
+        // Waited for whether or not the wizard is still open: a team closed
+        // mid-start whose every agent is then refused is taken back all the
+        // same (0.17.13, QA's #82 Low: the closed path returned before the
+        // unmake and left an empty floor under the typed name).
         const out = await waitForTeam(tw, got);
+        if (out && out.refused.length && !out.seated.length) {
+          await floorPost('team/unmake', { channel: got.channel }).catch(() => null);
+          await window.floorPollNow?.();
+        }
         if (ui.teamWiz !== tw) return;
         if (out && out.refused.length) {
           const mac = /^\/Users\//.test(teamHost(tw.hosts, tw.hostId)?.home ?? '');
           tw.error = teamFailWords(out, { mac });
           tw.busy = false;
           tw.progress = null;
-          if (!out.seated.length) {
-            await floorPost('team/unmake', { channel: got.channel }).catch(() => null);
-            await window.floorPollNow?.();
-          }
-          else tw.made = { channel: got.channel, title: got.title };
+          if (out.seated.length) tw.made = { channel: got.channel, title: got.title };
           render();
           return;
         }
@@ -646,10 +680,9 @@ function teamHost(hosts, chosen) {
       .then((r) => r.json()).then((j) => j?.take ?? null).catch(() => null);
     for (;;) {
       const out = teamOutcome(got.agents, await Promise.all(got.agents.map(take)));
-      if (ui.teamWiz !== tw) return null;
       if (out.done) return out;
       const p = { seated: out.seated.length, n: got.agents.length };
-      if (p.seated !== tw.progress?.seated) { tw.progress = p; refreshTeam(); }
+      if (ui.teamWiz === tw && p.seated !== tw.progress?.seated) { tw.progress = p; refreshTeam(); }
       if (Date.now() > until) return null;
       await new Promise((r) => setTimeout(r, 500));
     }
@@ -731,7 +764,7 @@ function teamHost(hosts, chosen) {
     if (act === 'done') {
       const v = el.dlgBody.querySelector('#tw-base')?.value.trim() ?? '';
       const host = teamHost(tw.hosts, tw.hostId);
-      const def = teamFolder(host, tw.title);
+      const def = teamFolder(host, tw.title, null, tw.floors);
       tw.base = !v || v === def ? null : (v.startsWith('~') && host?.home ? host.home + v.slice(1) : v).replace(/[\\/]+$/, '');
       tw.step = 'team';
       return render();
