@@ -125,7 +125,40 @@ ok(!!await until(async () => (await notes()).some((t) => t === 'This meeting has
 ok((await floorNow()).meetings.find((x) => x.id === id)?.lead === null, 'the board has no lead');
 ok(!!await until(async () => !(await plateFlags()).length && !(await lwLead()).length), 'and the floor and the Meetings window show no flag', JSON.stringify([await plateFlags(), await lwLead()]));
 
+// L3 of QA's 0.17.14 review: a choice made on the focused select keeps
+// keyboard focus there (it was rebuilt, and focus fell to the body within
+// 50 ms, for three polls).
+console.log('\nfocus stays on the lead select after a choice');
+// The room's window to the front: behind the Meetings window it is a hidden
+// page, which draws nothing, so neither fault could be seen (both rows read
+// green at 72be6cd until this line).
+await m.front();
+ok(await m.evalJs('document.visibilityState') === 'visible', 'the fixture: the room\'s window is the visible page');
+const ae = () => m.evalJs(`(() => { const a = document.activeElement; return a?.classList?.contains('m-lead-pick') ? 'lead' : (a?.tagName ?? 'null'); })()`);
+await m.evalJs(`(() => { const s = document.querySelector('.m-lead-pick'); s.focus(); s.value = 'bo'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+const focusSeen = [];
+for (const end = Date.now() + 5000; Date.now() < end; await sleep(100)) focusSeen.push(await ae());
+ok(focusSeen.every((x) => x === 'lead'), 'the select keeps focus through the change and the next polls', JSON.stringify([...new Set(focusSeen)]));
+ok((await floorNow()).meetings.find((x) => x.id === id)?.lead?.agent === 'bo' && (await sel())?.text === '⚑ Lead: Bo', 'and the choice took: Bo leads', JSON.stringify(await sel()));
+await m.evalJs('document.activeElement?.blur?.(), 1');
+
+// L4: a floor poll asked before a change and answered after it must not
+// draw the old lead again (No lead, then Cy for 1.8 s, then No lead).
+console.log('\na floor poll in flight does not put the old lead back');
+await post('/api/floor/meeting/lead', { id, agent: null });
+ok(!!await until(async () => (await sel())?.text === 'No lead', 10000), 'the fixture: no lead, from elsewhere', JSON.stringify(await sel()));
+await m.evalJs(`window.__of = window.__of ?? window.fetch; window.__inflight = 0; window.fetch = async (u, o) => { const g = String(u) === './api/floor' && (!o || !o.method || o.method === 'GET'); if (g) window.__inflight++; try { const r = await window.__of(u, o); if (g) await new Promise((z) => setTimeout(z, 1800)); return r; } finally { if (g) window.__inflight--; } }; 1`);
+await m.waitFor('window.__inflight > 0', { timeout: 8000 });
+await m.evalJs(`(() => { const s = document.querySelector('.m-lead-pick'); s.value = 'cy'; s.dispatchEvent(new Event('change', { bubbles: true })); window.__t0 = performance.now(); return 1; })()`);
+const seenVals = JSON.parse(await m.evalJs(`new Promise((res) => { const out = []; const t = setInterval(() => { out.push(document.querySelector('.m-lead-pick')?.value ?? ''); if (out.length >= 80) { clearInterval(t); res(JSON.stringify(out)); } }, 50); })`));
+await m.evalJs('window.fetch = window.__of, 1');
+const firstCy = seenVals.indexOf('cy');
+ok(firstCy >= 0 && seenVals.slice(firstCy).every((v) => v === 'cy'), 'once Cy is chosen, the select never reads the old lead again', JSON.stringify(seenVals.map((v, i) => (i && seenVals[i - 1] === v ? null : `${i * 50}ms:${v}`)).filter(Boolean)));
+ok((await floorNow()).meetings.find((x) => x.id === id)?.lead?.agent === 'cy', 'and the board says Cy leads');
+await post('/api/floor/meeting/lead', { id, agent: null });
+
 console.log('\nthe floor\'s head sticks under the top bar');
+await floor.front();
 await floor.resize(1200, 560);
 await floor.evalJs(`(() => { const d = document.createElement('div'); d.id = 'tall'; d.style.height = '3000px'; document.querySelector('#floor .floor-body').appendChild(d); return 1; })()`);
 await sleep(300);
