@@ -122,8 +122,8 @@
   "B: the lead's mail is said to a member that is asking",
   "floor",
   "src/floor.js",
-  "        if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted)) continue;\n        const text = a === lead",
-  "        if (check.error || signedOutWhy(check.hosted)) continue;\n        const text = a === lead"
+  "        if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted)) continue;\n        const text = leaders.has(a)",
+  "        if (check.error || signedOutWhy(check.hosted)) continue;\n        const text = leaders.has(a)"
  ],
  [
   "B: no lead says nothing of a question already sent",
@@ -171,8 +171,8 @@
   "B: members' mail is not said to the lead",
   "floor",
   "src/floor.js",
-  "      for (const a of [lead, ...members]) {",
-  "      for (const a of members) {"
+  "        const from = leaders.has(a) ? present.filter((x) => x !== a) : [...leaders].filter((x) => x !== a);",
+  "        const from = leaders.has(a) ? [] : [...leaders].filter((x) => x !== a);"
  ],
  [
   "B: a rerouted question is said to the lead again as mail",
@@ -180,5 +180,12 @@
   "src/floor.js",
   "  if ((live.leadPassed?.get(lk) ?? 0) < msgId) live.leadPassed?.set(lk, msgId);\n",
   ""
+ ],
+ [
+  "B: a former lead's mail is not passed",
+  "floor",
+  "src/floor.js",
+  "      const leaders = new Set(present.filter((a) => a === lead || led.has(a)));",
+  "      const leaders = new Set(present.filter((a) => a === lead));"
  ]
 ]
