@@ -1209,6 +1209,33 @@ versions and nothing else.
   page's lifted header rows), test:floor (`pushSummary`),
   **check-buildings.mjs** (the switch, the mark, the amber case, the
   board's value), and `mutants-0-17-12.suite.json`.
+- **Released as v0.17.12** (core main f36bf3e, the tree of 30e256a; service
+  0.17.12+267533a; desktop c3c61d0, Mac and Windows). costmo walked it on
+  both after the release. QA's round (9162) found three faults, and each
+  one is a rule for any new control:
+  - **A control in a patched popout needs a key.** `patchBody` keeps an
+    element only when it has an id or a `data-*` key (`keyOf`), and
+    replaces it otherwise. The switch had neither, so each poll after a
+    Space press replaced it and focus fell to the body. It is
+    `#hp-walkaway` now. A new button in any panel the header or a dialog
+    redraws gets an id.
+  - **A switch the page sets must not be put back by a poll that was
+    already in flight.** A `/api/state` poll asked before the POST
+    answered can land after it, carrying the old value, and the switch
+    reads off again for one poll. Every `/api/state` read goes through
+    `getState()`, which numbers it (`stateSeq`). The POST's answer pins
+    its value up to the last number handed out (`hdr.walkPin`), and
+    `keepWalk` applies the pin to any answer at or below that number.
+    The pin is never cleared, because an old answer arriving late must
+    still be overruled. A later toggle of the same kind uses the same
+    pattern.
+  - **Settings are not in a backup, and that is pinned now.** Walk away
+    survives a restore (`test:auth`). The route's own `adminGuard` is a
+    second guard behind the admin router's, so a mutant that removes it
+    alone survives by design (the comment is on the route). Removing both
+    is red in test:service.
+  - Mutants: `mutants-0-17-12-qa.suite.json` (6) and
+    `mutants-0-17-12-qa.page.json` (2), all red beside green controls.
 
 ## The 0.17.11 round: New team, a folder in a repository, a first run (2026-12-07)
 
