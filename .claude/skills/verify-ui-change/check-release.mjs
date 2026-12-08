@@ -138,6 +138,49 @@ ok(/^oldbox runs a build from before a folder could be released from another ins
 ok(r.go.disabled === true, 'and its button cannot be pressed', r.go);
 await page.shot(`${OUT}/release-old-host.png`, '#dlg');
 
+// costmo, 2026-12-07: sd-card-modeler, taken in a folder inside another
+// agent's repository. The host refused, the dialog had already closed, and
+// the floor counted a desk it never drew whose chat said "No host on this
+// board is running that repo yet". A plain take now waits for the host's
+// word as a release does, and the board takes the drawn desk away.
+console.log('\n## a plain take the host refuses');
+const SD = '/repo/deep/nest/SD card - 1';
+await page.evalJs(`document.querySelector('#dlg').close(); deskDialog({ hostId: 'h1', path: ${JSON.stringify(SD)} }); 'ok'`);
+await page.waitFor(`!!document.querySelector('#dlg #desk-agent') && !!document.querySelector('#dlg [data-do="desk-take"]') && /SD card/.test(document.querySelector('#dlg')?.textContent ?? '')`, { timeout: 14000 });
+await page.evalJs(`(() => { const s = document.querySelector('#dlg #desk-channel'); if (s && s.value !== 'lab') { s.value = 'lab'; s.dispatchEvent(new Event('change', { bubbles: true })); } const i = document.querySelector('#dlg #desk-agent'); i.value = 'sd-card-modeler'; i.dispatchEvent(new Event('input', { bubbles: true })); return 'ok'; })()`);
+const refusedWords = 'could not bind /repo/deep/nest/SD card - 1: claude mcp add exited 1 — MCP server orchestratinator already exists in local config';
+answers({ bind: { mode: 'refused', error: refusedWords, delay: 1800 } });
+const lab = async (agent) => (await fetch(`${base}/api/floor`).then((x) => x.json())).channels.find((c) => c.channel === 'lab')?.desks.find((d) => d.agent === agent) ?? null;
+await page.click('#dlg [data-do="desk-take"]');
+await page.waitFor(`/Asked testbox to seat sd-card-modeler on lab/.test(document.querySelector('#dlg .dlg-note')?.textContent ?? '')`, { timeout: 8000 });
+r = await read();
+ok(r.open, 'while the host has it, the dialog stays and says who was asked', r.note);
+await page.waitFor(`!!document.querySelector('#dlg .dlg-err:not([hidden])')`, { timeout: 14000 });
+r = await read();
+ok(r.err === 'This agent couldn\'t be added. Try Take again, or choose another folder.' && r.open && r.go?.disabled === false, 'refused, the dialog says so in a person\'s words (never the host\'s raw text), stays open, and Take is still on', [r.err, r.open, r.go]);
+await sleep(300);
+ok((await lab('sd-card-modeler')) === null, 'and the floor has no desk for it: nothing counted, nothing to open', await lab('sd-card-modeler'));
+const where2 = JSON.parse(await page.evalJs(`JSON.stringify({ panel: document.querySelector('#floor-panel')?.dataset.agent ?? null })`));
+ok(where2.panel !== 'sd-card-modeler', 'the page did not open an empty chat for it', where2);
+await page.shot(`${OUT}/take-refused.png`, '#dlg');
+
+console.log('\n## a take of a folder that has gone since it was chosen');
+answers({ bind: { mode: 'refused', error: 'refused: /private/var/folders/x/T/gone-gone1 does not exist', delay: 600 } });
+await page.click('#dlg [data-do="desk-take"]');
+await page.waitFor(`/isn't there any more/.test(document.querySelector('#dlg .dlg-err:not([hidden])')?.textContent ?? '')`, { timeout: 14000 });
+r = await read();
+ok(r.err === 'That folder isn\'t there any more. Choose it again, or choose another folder.' && r.open, 'a folder that is gone is said as that, with what to do', r.err);
+
+console.log('\n## the same take, seated');
+answers({ bind: { mode: 'bound', delay: 900, session_id: 'sess-sd' } });
+await page.click('#dlg [data-do="desk-take"]');
+await page.waitFor(`!document.querySelector('#dlg').open`, { timeout: 14000 });
+await sleep(400);
+const sd = await lab('sd-card-modeler');
+ok(sd?.hosted?.live === true, 'the dialog closes once the host has seated it, and the desk is hosted', sd?.hosted ?? null);
+const where3 = JSON.parse(await page.evalJs(`JSON.stringify({ panel: document.querySelector('#floor-panel')?.dataset.agent ?? null })`));
+ok(where3.panel === 'sd-card-modeler', 'and the page has gone to its desk', where3);
+
 const errs = (await page.console()).filter((e) => !/favicon/.test(JSON.stringify(e)));
 ok(errs.length === 0, 'no console warnings or errors on the way', errs.slice(0, 3));
 await page.close();

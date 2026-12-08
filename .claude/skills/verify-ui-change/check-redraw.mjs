@@ -209,7 +209,9 @@ for (const d of TYPING) {
   await typeSlowly('zzzzzzzzzzzzzzzzzzzzzz');
   const at = await landedAt('desk');
   const got = await read('#desk-agent');
-  row('take a desk · a bound folder\'s agent wins', `${got.value}${got.readOnly ? ' (read-only)' : ''}`, { after: 'cy (read-only)', before: 'cy (read-only)' },
+  // What was typed stays over a bound folder's agent, and the field is never
+  // locked (2026-12-07); it was the folder's, read-only, before.
+  row('take a desk · typed over a bound folder\'s listing', `${got.value}${got.readOnly ? ' (read-only)' : ''}`, { after: 'zzzzzzzzzzzzzzzzzzzzzz', before: 'cy (read-only)' },
     at === null || at < t0 ? 'the bound listing did not land while typing' : null);
 }
 {
@@ -218,6 +220,9 @@ for (const d of TYPING) {
   await opened(`deskDialog({ hostId: 'h1', path: '/repo/deep/nest/alpha-older' })`, 'desk');
   await landed('desk');
   await page.press('#desk-agent');
+  // The folder filled the box with its name (2026-12-07), so what is typed
+  // replaces it, as a person selecting it and typing does.
+  await page.evalJs(`document.querySelector('#desk-agent').select(), 'ok'`);
   await typeSlowly('abc');
   const typed = (await read('#desk-agent')).value;
   await page.evalJs(`window.__landed.desk = null, 'ok'`);
@@ -225,7 +230,8 @@ for (const d of TYPING) {
   await landed('desk');
   const path = await page.evalJs(`ui.deskForm.path`);
   const got = await read('#desk-agent');
-  row('take a desk · a folder chosen afterwards empties it', got.value === '' ? 'emptied' : `"${got.value}"`, { after: 'emptied', before: 'emptied' },
+  // What was typed stays when another folder is chosen (2026-12-07).
+  row('take a desk · a folder chosen afterwards keeps it', got.value === 'abc' ? 'kept' : got.value === '' ? 'emptied' : `"${got.value}"`, { after: 'kept', before: 'emptied' },
     typed !== 'abc' ? `"abc" never got into the box (${typed})` : path !== '/repo/deep/nest/zeta-newest' ? `the dialog stands in ${path}` : null);
 
   process.stderr.write('take a desk: typed while on its way… ');
@@ -233,6 +239,7 @@ for (const d of TYPING) {
   await page.evalJs(`window.__landed.desk = null, 'ok'`);
   await page.press('#dlg .recent-row[data-go="/repo/deep/nest/alpha-older"]');
   await page.press('#desk-agent');
+  await page.evalJs(`document.querySelector('#desk-agent').select(), 'ok'`);
   await typeSlowly('qa');
   const t1 = await now();
   await landed('desk', 4000);

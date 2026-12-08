@@ -1,0 +1,86 @@
+[
+ [
+  "idFrom: & is not and",
+  "floor",
+  "src/ui/app.js",
+  "    .replace(/&/g, ' and ')\n",
+  ""
+ ],
+ [
+  "takeListing: a bound folder overwrites what was typed",
+  "floor",
+  "src/ui/app.js",
+  "    else if (!fm.agentTyped) fm.agent = b ? b.agent",
+  "    else fm.agent = b ? b.agent"
+ ],
+ [
+  "takeListing: an unbound folder empties the field",
+  "floor",
+  "src/ui/app.js",
+  "b ? b.agent : idFrom(folderNameOf(got.self, fm.path));",
+  "b ? b.agent : '';"
+ ],
+ [
+  "seatDesk: another agent refused as agent_fixed again",
+  "floor",
+  "src/floor.js",
+  "if (folder.bound && folder.bound.agent !== agent && (folder.other_board || seat)) {",
+  "if (folder.bound && folder.bound.agent !== agent) {"
+ ],
+ [
+  "seatDesk: same floor, another agent read as an import",
+  "floor",
+  "src/floor.js",
+  "folder.bound.channel === channel && folder.bound.agent === agent ? 'import' : 'move';",
+  "folder.bound.channel === channel ? 'import' : 'move';"
+ ],
+ [
+  "seatDesk: New desk here under another name taken",
+  "floor",
+  "src/floor.js",
+  "(folder.other_board || seat)) {",
+  "(folder.other_board)) {"
+ ],
+ [
+  "moveOutcome: refusal read under the new name",
+  "floor",
+  "src/ui/app.js",
+  "deskOn(channel, fromAgent ?? agent)?.last_turn;",
+  "deskOn(channel, agent)?.last_turn;"
+ ],
+ [
+  "agentIdOf: the folder's own agent converted",
+  "floor",
+  "src/ui/app.js",
+  "return bound && typed === bound ? typed : idFrom(typed);",
+  "return idFrom(typed);"
+ ],
+ [
+  "settleIds: no id is not marked",
+  "floor",
+  "src/ui/app.js",
+  "fm.agentBad = !!agentText && !agentId;",
+  "fm.agentBad = false;"
+ ],
+ [
+  "takeBody: the new floor not converted",
+  "floor",
+  "src/ui/app.js",
+  "  const channel = channelIdOf(fm);\n  // A folder bound",
+  "  const channel = fm.channel === '__new__' ? fm.newChannel.trim() : fm.channel;\n  // A folder bound"
+ ],
+ [
+  "bound: a same-floor rename does not unseat the old desk",
+  "host",
+  "src/floor.js",
+  "if (from?.channel && from?.agent && (from.channel !== channel || from.agent !== agent)) {",
+  "if (from?.channel && from?.agent && from.channel !== channel) {"
+ ],
+ [
+  "seatDesk: same floor, another agent read as an import",
+  "host",
+  "src/floor.js",
+  "folder.bound.channel === channel && folder.bound.agent === agent ? 'import' : 'move';",
+  "folder.bound.channel === channel ? 'import' : 'move';"
+ ]
+]

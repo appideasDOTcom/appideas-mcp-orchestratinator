@@ -406,6 +406,22 @@ desk any more. For a desk, use these:
      its own variables (`windowEnv`), so a flag or log path in the
      environment would not reach it.
 
+13. **`push-probe.sh`: the push summary on a real desk** (0.17.8/0.17.9,
+   QA task 466; about 4 minutes). A scratch board on 8996, this tree's
+   host, and one `claude -p` desk on haiku whose folder makes Bash always
+   ask. What `GET /api/push/summary` says for a permission, a question,
+   mail on an idle desk, each one answered, a permission answered before
+   the service's next look, and a desk that ends while asking. It also
+   checks that no body carries an agent's or a person's words. There is no
+   relay hop: a local request reads the summary as the owner, as the
+   service does. `PUSH_PROBE_END_AFTER_S` puts the desk's end past a
+   heartbeat. Prints ✓/✗ rows and a FAILS count, and leaves its logs in
+   `$TMPDIR/push-probe`.
+
+   ```bash
+   .claude/skills/measure-a-real-window/push-probe.sh [port]   # default 8996
+   ```
+
 `autopilot-probe.mjs` now samples `working`, the host's state and the last
 turn for 4 s after the first auto-nudge lands: the 0.17.2 mid-turn
 `working: false` did not reproduce on 2026-12-03 (12 of 12 working).

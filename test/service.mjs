@@ -596,6 +596,14 @@ try {
     };
     eq(await scope('POST', '/api/admin/building/create', { name: 'Mine' }), 'relay_guest_scope', 'building admin: refused');
     eq(await scope('GET', '/api/admin/backup'), 'relay_guest_scope', 'a backup: refused');
+    // A new team makes the owner's host create folders and write files, and
+    // only the route's own line refuses a guest (no scope rule reaches it;
+    // QA's #82 review, 0.17.11).
+    {
+      const r = await fetch(`${B}/api/floor/team`, { method: 'POST', signal: AbortSignal.timeout(5000), headers: { ...hdr(guest()), 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Guest Team', agents: [{ name: 'Dev' }] }) }).then(json);
+      const chans = (await (await fetch(`${B}/api/floor`)).json()).channels.map((c) => c.channel ?? c.id ?? c);
+      eq([r.status, r.body?.code, chans.some((c) => String(c).startsWith('guest-team'))], [403, 'relay_guest_scope', false], 'a new team from a guest: refused, and no floor made');
+    }
     // Push (board.push, 0.17.8): the summary names every operator's agents,
     // so it is the owner's; presence is the board machine's own word.
     eq(await scope('GET', '/api/push/summary'), 'relay_guest_scope', 'the push summary: refused to a guest');

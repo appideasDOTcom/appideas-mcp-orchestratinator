@@ -1,0 +1,72 @@
+[
+ [
+  "heal: a refused move or release is sent again",
+  "floor",
+  "src/db.js",
+  "      if (payload.from || payload.release) { clear(",
+  "      if (false) { clear("
+ ],
+ [
+  "teamPlan: a non-Latin team name is refused",
+  "floor",
+  "src/team.js",
+  "const base = idFrom(title) || (HAS_TEXT.test(title) ? 'team' : '');",
+  "const base = idFrom(title);"
+ ],
+ [
+  "teamPlan: a non-Latin agent name is refused",
+  "floor",
+  "src/team.js",
+  "if (!agent && HAS_TEXT.test(name || typed)) { agent = null; }",
+  "if (false) { agent = null; }"
+ ],
+ [
+  "teamPlan: a fallback id may take a typed one",
+  "floor",
+  "src/team.js",
+  "row.agent = uniqueId('agent', seen); seen.add(row.agent);",
+  "row.agent = 'agent';"
+ ],
+ [
+  "page titleWhy: letters only in Latin",
+  "floor",
+  "src/ui/team.js",
+  "return tw.titleTyped && !(t && hasText(t)) ?",
+  "return tw.titleTyped && !(t && twId(t)) ?"
+ ],
+ [
+  "page teamCheck: a non-Latin agent stops Start",
+  "floor",
+  "src/ui/team.js",
+  "rows.filter((r) => !rowRole(r) && !hasText(r.roleTyped ? r.role : r.name))",
+  "rows.filter((r) => !rowRole(r))"
+ ],
+ [
+  "host bind: ownLocal guard on a rebind",
+  "host",
+  "host/index.js",
+  "      if (ownLocal(dir)) {\n        const rm = await M.mcpRemove(dir);",
+  "      if (true) {\n        const rm = await M.mcpRemove(dir);"
+ ],
+ [
+  "team route: a guest makes a team",
+  "service",
+  "src/floor.js",
+  "    if (guestOf(req)) return res.status(403).json({ error: 'A new team is made on its owner\\'s board.', code: 'relay_guest_scope' });\n    const plan = teamPlan(",
+  "    const plan = teamPlan("
+ ],
+ [
+  "heal: a take of a folder another desk sits on now is sent again",
+  "floor",
+  "src/db.js",
+  "      if (owner) { clear(",
+  "      if (false) { clear("
+ ],
+ [
+  "teamPlan: a fallback id may take one the board keeps a name for",
+  "floor",
+  "src/team.js",
+  "  const clear = new Set([...seen, ...taken]);",
+  "  const clear = new Set([...seen]);"
+ ]
+]

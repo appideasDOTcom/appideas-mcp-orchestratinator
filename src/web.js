@@ -80,6 +80,7 @@ function buildState(store, sessions, sessionStats, meta) {
   );
   const tasksByChannel = index(store.boardTasks(), (t) => t.channel);
   const buildingOf = store.floorBuildings();
+  const titleOf = store.floorTitles?.() ?? new Map();
 
 
   // Channels known to the database, plus any a live session claims but that has
@@ -174,6 +175,7 @@ function buildState(store, sessions, sessionStats, meta) {
       archived: archivedAt.has(channel),
       archived_at: iso(archivedAt.get(channel)),
       building: buildingOf.get(channel) ?? null,
+      title: titleOf.get(channel) ?? null,
       connected: agents.filter((a) => a.presence === 'connected').length,
       agents,
       retired_agents: retiredAgents,

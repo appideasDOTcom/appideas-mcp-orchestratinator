@@ -262,6 +262,11 @@ async function up() {
   // A fresh database every up: the seed is what a developer resets to.
   for (const f of ['board.db', 'board.db-wal', 'board.db-shm']) rmSync(join(FIX, f), { force: true });
   rmSync(join(home, '.claude', 'sessions'), { recursive: true, force: true });
+  // And the host's seat records: a board stopped before its host had let a
+  // seat go (a `down` that took the board first) left one in seats.json, and
+  // the next up's host found it again as a plain desk beside the seed's own
+  // second session, which then came up as backend-3 (mobile-dev, 2026-12-07).
+  rmSync(join(FIX, 'seats'), { recursive: true, force: true });
   mkdirSync(join(home, '.claude', 'sessions'), { recursive: true });
   writeFileSync(join(home, '.claude.json'), '{}\n');
   st.pids.server = start('src/server.js', [], {

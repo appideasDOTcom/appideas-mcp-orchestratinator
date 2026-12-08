@@ -1,0 +1,8 @@
+[
+ [
+  "a guest is offered the +",
+  "src/ui/floor.js",
+  "const canStart = floor?.viewer?.role !== 'guest';",
+  "const canStart = true;"
+ ]
+]

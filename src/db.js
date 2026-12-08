@@ -483,6 +483,73 @@ export function openDb(path) {
               AND (text LIKE 'the desk''s Claude Code ended (SIGTERM)%' OR text LIKE 'the desk''s Claude Code ended (code 143)%')`);
   db.exec(`UPDATE turns SET role = 'context', tool_name = 'host', code = 'agent_exited'
             WHERE role = 'error' AND text LIKE 'the desk''s Claude Code ended (%'`);
+  // A take the host refused left its desk on the floor until 0.17.11: the
+  // seat is made when the take is asked for, and nothing took it away. It
+  // was counted in "x/y here", never drawn, and its chat said no host runs
+  // the repo (costmo, 2026-12-07: sd-card-modeler, and three more tries
+  // within two minutes on his board). A refusal takes the seat away now
+  // (applyHostEvent). What was left before is healed, not just cleared
+  // (mobile-dev and site-designer, 9027/9028: clearing loses the agent he
+  // asked for, and "take it again" hands him the repair): the board asks
+  // the host for the same take again, from the work it sent the first time
+  // (`neverSeated`, sent by the floor router at its start). Only a seat
+  // with nothing to ask again from (its work pruned after a day, or its
+  // host gone from the board) is cleared here.
+  //
+  // Such a desk is one the operator took (a desk.take row) that was never
+  // bound or moved here, has no host's row, never connected (no agents
+  // row), never spoke (no turns), and is not a second session.
+  // Kept on the handle for makeStore, which opens no database of its own.
+  const neverSeated = db.neverSeated = [];
+  {
+    const never = db.prepare(`SELECT p.channel, p.agent FROM personas p
+      WHERE EXISTS (SELECT 1 FROM admin_events e WHERE e.channel = p.channel AND e.target = p.agent AND e.action = 'desk.take')
+        AND NOT EXISTS (SELECT 1 FROM admin_events e WHERE e.channel = p.channel AND e.target = p.agent AND e.action IN ('desk.bound', 'desk.moved'))
+        AND NOT EXISTS (SELECT 1 FROM hosted_desks h WHERE h.channel = p.channel AND h.agent = p.agent)
+        AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.channel = p.channel AND a.agent = p.agent)
+        AND NOT EXISTS (SELECT 1 FROM turns t WHERE t.channel = p.channel AND t.agent = p.agent)
+        AND NOT EXISTS (SELECT 1 FROM desk_twins w WHERE w.channel = p.channel AND w.agent = p.agent)`).all();
+    const lastBind = db.prepare(`SELECT o.id, o.host_id, o.payload, o.taken_at FROM host_outbox o
+      WHERE o.channel = ? AND o.agent = ? AND o.kind = 'bind' AND EXISTS (SELECT 1 FROM hosts h WHERE h.host_id = o.host_id)
+      ORDER BY o.id DESC LIMIT 1`);
+    // A folder some desk is seated on now, on the same host (QA's #82
+    // re-measure): a refused take of /p/f, then main/fay seated on /p/f, and
+    // the old take re-sent would rebind main/fay's folder to the old name.
+    const seatedAt = db.prepare(`SELECT channel, agent FROM hosted_desks
+      WHERE host_id = ? AND (cwd = ? OR rtrim(cwd, '/\\') = rtrim(?, '/\\')) LIMIT 1`);
+    const clear = (channel, agent, why) => {
+      for (const t of ['personas', 'desk_flags', 'desk_autopilot']) db.prepare(`DELETE FROM ${t} WHERE channel = ? AND agent = ?`).run(channel, agent);
+      db.prepare(`INSERT INTO admin_events (channel, action, actor, target, detail) VALUES (?, 'desk.take.refused', 'the board', ?, ?)`)
+        .run(channel, agent, `its desk was taken off the floor: a take from before 0.17.11 that never seated, ${why}`);
+    };
+    // One folder, one desk asked for again: the newest take of it. A person
+    // whose take was refused tries again, under another name or on another
+    // floor (costmo's board held four takes of his SD folder in 48 minutes,
+    // three names, two floors), and the last try is what he wanted; asking
+    // for every one would put four agents in one folder.
+    const newest = new Map();
+    for (const { channel, agent } of never) {
+      const w = lastBind.get(channel, agent);
+      let payload = null;
+      try { payload = w ? JSON.parse(w.payload) : null; } catch { payload = null; }
+      if (!payload?.path) { clear(channel, agent, 'with nothing left to ask again from'); continue; }
+      // A refused move or release is never sent again (QA's #82 review,
+      // 0.17.11): its work carries `from` (the desk it moves) or `release`
+      // (the instance it leaves), and re-sent at an upgrade it would stop a
+      // working desk's Claude Code, or release a folder, with nobody asking.
+      // The agent is still where it was; only the seat made for the move goes.
+      if (payload.from || payload.release) { clear(channel, agent, payload.from ? `a move from ${payload.from.channel ?? 'another floor'} the host refused, which is not asked again` : 'a release from another instance the host refused, which is not asked again'); continue; }
+      const owner = seatedAt.get(w.host_id, payload.path, payload.path);
+      if (owner) { clear(channel, agent, `its folder is ${owner.channel}/${owner.agent}'s now`); continue; }
+      const t = { id: w.id, channel, agent, host_id: w.host_id, payload, pending: !w.taken_at };
+      const key = `${w.host_id}\n${payload.path}`;
+      const had = newest.get(key);
+      if (had && had.id > t.id) { clear(channel, agent, `taken again later as ${had.agent} on ${had.channel}`); continue; }
+      if (had) clear(had.channel, had.agent, `taken again later as ${agent} on ${channel}`);
+      newest.set(key, t);
+    }
+    neverSeated.push(...newest.values());
+  }
 
   // Who a broadcast reaches, when not the whole channel: `,bo,cy,dee,`, the
   // participants of the meeting room its sender was in (issue #44, costmo:
@@ -752,6 +819,22 @@ export function openDb(path) {
   // the row an operator's statement about a floor lives on: it is backed up,
   // restored one floor at a time, and swept by purgeChannel with the floor.
   addColumn(db, 'channel_flags', 'building_id', 'TEXT');
+  // A floor's display title and whether the operator made it as a floor
+  // (Team templates, costmo 2026-12-07). `title` is what a person typed
+  // ("My New Project"); the channel id is made from it (my-new-project),
+  // and the page shows the title wherever it names the floor ("Typed name",
+  // his ruling by dialog). Null shows the id, as every floor from before.
+  // `made_at`: the floor was made on purpose, by New team, so it is a floor
+  // with nobody on it yet. Before this a floor existed only as the trace of
+  // something on it (listAllChannels), and Empty team needs one that is a
+  // name and nothing else. On channel_flags for building_id's reason: backed
+  // up, restored with the floor, and swept by purgeChannel with it.
+  addColumn(db, 'channel_flags', 'title', 'TEXT');
+  addColumn(db, 'channel_flags', 'made_at', 'TEXT');
+  // Whether the host takes `team` work: make a team's folders, write each
+  // new folder's CLAUDE.md and bind every agent (Team templates). On the row
+  // for `seats`' reason; a host from before it would drop the work.
+  addColumn(db, 'hosts', 'teams', 'INTEGER NOT NULL DEFAULT 0');
   // Whose a host is (board.relay v4, M2): NULL for a host registered at the
   // board's own machine, which is the owner's; the service's operator id for
   // one registered through the relay as a guest. A desk belongs to its host's
@@ -1199,7 +1282,7 @@ export function makeStore(db) {
       `INSERT INTO admin_events (channel, action, actor, target, detail)
        VALUES (@channel, @action, @actor, @target, @detail)`
     ),
-    listChannelFlags: db.prepare(`SELECT channel, archived_at, archived_by, building_id FROM channel_flags`),
+    listChannelFlags: db.prepare(`SELECT channel, archived_at, archived_by, building_id, title, made_at FROM channel_flags`),
     // The tasks a desk has to do: open ones assigned to it and the ones it
     // has claimed (wakeDue in src/floor.js).
     wakeTasks: db.prepare(
@@ -1400,6 +1483,7 @@ export function makeStore(db) {
          SELECT channel FROM agents    UNION SELECT channel FROM messages
          UNION SELECT channel FROM tasks UNION SELECT channel FROM contracts
          UNION SELECT channel FROM personas
+         UNION SELECT channel FROM channel_flags WHERE made_at IS NOT NULL
        ) WHERE channel IS NOT NULL ORDER BY channel`
     ),
     countTasksByStatus: db.prepare(
@@ -1924,9 +2008,11 @@ export function makeStore(db) {
     ),
     setHostRefused: db.prepare(`UPDATE hosts SET refused = ? WHERE host_id = ?`),
     touchHost: db.prepare(`UPDATE hosts SET last_seen = datetime('now') WHERE host_id = ?`),
-    listHosts: db.prepare(`SELECT host_id, name, tmux_session, seats, uploads, signins, signed_out, registered_at, last_seen, operator, operator_name FROM hosts ORDER BY name`),
+    listHosts: db.prepare(`SELECT host_id, name, tmux_session, seats, uploads, signins, signed_out, teams, registered_at, last_seen, operator, operator_name FROM hosts ORDER BY name`),
     hostUploads: db.prepare(`SELECT uploads FROM hosts WHERE host_id = ?`),
     hostReconnects: db.prepare(`SELECT reconnects FROM hosts WHERE host_id = ?`),
+    hostTeams: db.prepare(`SELECT teams FROM hosts WHERE host_id = ?`),
+    setHostTeams: db.prepare(`UPDATE hosts SET teams = ? WHERE host_id = ?`),
     upsertHostedDesk: db.prepare(
       // Re-registering brings a desk back from offline; the session id it had
       // is deliberately left alone so the host can resume it.
@@ -2124,6 +2210,47 @@ export function makeStore(db) {
     db.prepare('UPDATE buildings SET is_default = 1 WHERE id = ?').run(id);
     logAdmin(SERVER_CHANNEL, 'building.default', { actor: by, target: id, detail: `made "${b.name}" the default building` });
     return { id, name: b.name, moved: true };
+  });
+  /**
+   * A floor made on purpose, by New team (Team templates): it is on the
+   * board from this moment, with nobody on it, under the title the person
+   * typed and in the building given (or the default). A floor that is
+   * already here keeps what it has; only a title is added if it has none.
+   */
+  const makeFloor = db.transaction((channel, { title = null, building = null, by = 'operator' } = {}) => {
+    const had = db.prepare('SELECT made_at, title FROM channel_flags WHERE channel = ?').get(channel);
+    db.prepare(`INSERT INTO channel_flags (channel, title, made_at) VALUES (?, ?, datetime('now'))
+                ON CONFLICT(channel) DO UPDATE SET made_at = COALESCE(made_at, excluded.made_at),
+                  title = COALESCE(title, excluded.title)`).run(channel, title);
+    if (building && db.prepare('SELECT 1 FROM buildings WHERE id = ?').get(building)) {
+      db.prepare('UPDATE channel_flags SET building_id = ? WHERE channel = ?').run(building, channel);
+    }
+    if (!had?.made_at) logAdmin(channel, 'floor.made', { actor: by, target: channel, detail: title ? `made as "${title}"` : 'made' });
+    return { channel, title: had?.title ?? title };
+  });
+  /**
+   * A team's floor whose start came to nothing, taken back (0.17.11 walk,
+   * F4: a team folder the host could not make left an empty floor with no
+   * words). Only a floor made on purpose, and only while nothing has
+   * happened on it: no message, task, contract, seated desk, conversation,
+   * turn or meeting. Anything there and it is left alone, with null: what
+   * somebody has started is never deleted behind them. The audit keeps its
+   * rows, so what was made and taken back is still read.
+   */
+  const unmakeFloor = db.transaction((channel, by = 'operator') => {
+    if (!db.prepare('SELECT made_at FROM channel_flags WHERE channel = ?').get(channel)?.made_at) return null;
+    for (const table of ['messages', 'tasks', 'contracts', 'hosted_desks', 'agent_sessions', 'turns', 'meeting_rooms', 'desk_twins']) {
+      if (db.prepare(`SELECT 1 FROM ${table} WHERE channel = ? LIMIT 1`).get(channel)) return null;
+    }
+    return purgeChannel(channel, by);
+  });
+  /** A floor's display title; empty or null clears it, and the id shows. */
+  const setFloorTitle = db.transaction((channel, title, by = 'operator') => {
+    const t = typeof title === 'string' && title.trim() ? title.trim() : null;
+    db.prepare(`INSERT INTO channel_flags (channel, title) VALUES (?, ?)
+                ON CONFLICT(channel) DO UPDATE SET title = excluded.title`).run(channel, t);
+    logAdmin(channel, 'floor.title', { actor: by, target: channel, detail: t ? `titled "${t}"` : 'title cleared' });
+    return { channel, title: t };
   });
   const setFloorBuilding = db.transaction((channel, id, by = 'operator') => {
     const b = db.prepare('SELECT name, is_default FROM buildings WHERE id = ?').get(id);
@@ -2664,6 +2791,7 @@ export function makeStore(db) {
       return true;
     },
     purgeChannel,
+    unmakeFloor,
     logAdmin,
 
     // --- backup / restore -----------------------------------------------------
@@ -2789,6 +2917,10 @@ export function makeStore(db) {
     setDefaultBuilding,
     deleteBuilding,
     setFloorBuilding,
+    makeFloor,
+    setFloorTitle,
+    /** channel → display title, for every floor that has one. */
+    floorTitles: () => new Map(db.prepare('SELECT channel, title FROM channel_flags WHERE title IS NOT NULL').all().map((r) => [r.channel, r.title])),
 
     // --- dashboard reads ------------------------------------------------------
     listAllAgents: () => q.listAllAgents.all(),
@@ -3077,6 +3209,8 @@ export function makeStore(db) {
     setProfile: (_channel, agent, { persona = null, gender = null, shirt = null, hair = null, skin = null } = {}) =>
       familyOf(agent).reduce((n, a) => n + q.upsertProfile.run({ agent: a, persona, gender, shirt, hair, skin }).changes, 0),
     ensurePersona,
+    /** Whether this floor has a seat for the agent: a desk the board draws. */
+    hasSeat: (channel, agent) => !!q.getPersona.get(channel, agent),
     pruneTurns: (keep = TURN_RETENTION) => q.pruneTurns.run({ keep }).changes,
 
     // ─── Hosting ────────────────────────────────────────────────────────────
@@ -3089,6 +3223,9 @@ export function makeStore(db) {
       q.upsertHost.run({ host_id: hostId, name, tmux_session: tmuxSession, seats: seats ? 1 : 0, uploads: uploads ? 1 : 0, reconnects: reconnects ? 1 : 0, signins: signins ? 1 : 0, signed_out: signedOut ? 1 : 0 }).changes,
     hostTakesUploads: (hostId) => !!q.hostUploads.get(hostId)?.uploads,
     hostReconnects: (hostId) => !!q.hostReconnects.get(hostId)?.reconnects,
+    /** Whether the host takes `team` work (Team templates), from its last registration. */
+    hostTakesTeams: (hostId) => !!q.hostTeams.get(hostId)?.teams,
+    setHostTeams: (hostId, yes) => q.setHostTeams.run(yes ? 1 : 0, hostId).changes,
     touchHost: (hostId) => q.touchHost.run(hostId).changes,
     /** The words a host was refused in at registration (F4), or null to clear them. A host with no row has no desks to say them on. */
     setHostRefused: (hostId, why) => q.setHostRefused.run(why ?? null, hostId).changes,
@@ -3115,6 +3252,8 @@ export function makeStore(db) {
     /** Hand a taken item out again: it was never started, or it is safe to do twice. */
     rehandHostWork: (id) => db.prepare(`UPDATE host_outbox SET taken_at = NULL, boot = NULL WHERE id = ? AND done_at IS NULL`).run(id).changes,
     pruneHostWork: () => q.pruneHostWork.run().changes,
+    /** Desks left by a take that never seated, found as this board started, with the work to ask again (see the clean-up beside `awaiting_code`). Read once. */
+    neverSeated: () => (db.neverSeated ?? []).splice(0),
     /**
      * A hosted session only learns its own id on its first turn, so the message
      * that started it was filed under a placeholder. Move those turns to the

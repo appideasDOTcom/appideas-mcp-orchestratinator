@@ -1086,10 +1086,10 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
 - **The page** (brief v0.2 on): nothing new stands on a desk. The bell is
   in a ring while on and the ring is four amber dashes while paused (the
   ring never dims with a blocked bell); the switch is on the nameplate
-  card, the room header's "auto-nudge" (left of select desks) and the
+  card, the room header's "autopilot" (left of select desks) and the
   meeting bar's airplane, the last two opening one list in the app's dialog
   (Everyone with a mixed mark, a row an agent, Resume). While any is
-  paused the label is "auto-nudge · 1 paused", else "n of m": the long
+  paused the label is "autopilot · 1 paused", else "n of m": the long
   form ran into a three-desk storey's stats, and colour alone is a pause
   unsaid. Caution as words is `--caution-ink` in the light theme (`--busy`
   is 3.6:1 on white). Its DOM code is "auto-nudge: the drawing"; the lifted
@@ -1169,6 +1169,193 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   2 runs (so `autopilot-probe.sh` reproduces it): `/api/floor` read the
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
+
+## The 0.17.9 round, and the store round (2026-12-05 and 06)
+
+0.17.8's QA round became **0.17.9 for all four repos** by costmo's ruling
+mid-round (core #81, merged). Then a store round (meeting room 59) took
+the phone to both stores. Both were submitted on 2026-12-06, and the App
+Store release is **manual**, his choice, so the landing page goes first.
+Do not set it back to release after approval.
+
+- **One licensed computer per account** (service.tunnel v31). The licensed
+  board is the sharing seat. Pairing, remote control, the owner's pushes
+  and Share work only there. "Move license here" moves the license and
+  unshares the old board. Other computers join by invite, a self-invite
+  included; on that board his own agents read as another operator's.
+  (Reversed 2026-12-06: the word is "seat" now, and an account may hold
+  several; see "Seat packs" below.) **The board holds no license
+  state**: the page reads 403 `license_elsewhere` as an answer
+  (`REFUSAL_CODES` in `src/ui/app.js`). It says the words at once, with no
+  Reconnecting freeze, and holds them 15 s, on both views.
+- **A desk's ended Claude Code drops every prompt of its conversation**,
+  hook-raised ones included (`dropEndedPrompts` in `src/floor.js`). One
+  real run in five had a hook's PermissionRequest get past `hostAsks`. The
+  cause was not found, and it is owed.
+- **Push is proven on real devices.** `push-probe.sh` (**measure-a-real-window**,
+  13) holds board.push on a real desk. His words on loudness: "I'd rather
+  err on the quiet side". Do not make nudges louder.
+- **A review code redeems only for an account with an active plan.** The
+  service's code is bound to one operator, and redeem runs that operator's
+  plan check.
+- **Guest desks lose their tools every ~17 minutes when idle** (found on
+  the App Review board, owed to the next release). `sweepIdleSessions`
+  (src/server.js) closes an MCP session 15 min after its last request
+  (`SESSION_TTL_MINUTES`). It skips only a session with a request in
+  flight or an open GET stream, and a local Claude Code holds that stream.
+  A guest's desk reaches the board through the hop and the service's
+  relay, and no MCP GET stream is held over that path: the service's
+  longest relayed request in two hours was 1.85 s. So an idle guest
+  desk's session expires, `reconnectDue` asks its host 20 s later, and
+  the conversation gets an amber "the desk's tools had lost the board"
+  line each time. Fix one side: keep a live guest host's sessions
+  warm, or hold the stream end to end. A 22-minute cadence seen overnight
+  is not explained. site-designer's ruling for the phone: a reconnect the
+  host made by itself is one quiet line, and repeated ones collapse.
+- **The phone's turns are every session's.** Its `/api/floor/turns` call
+  passes no `session`, so a fresh session on a desk does not clear what
+  the phone shows. Rows already filed stay.
+- Also owed, from the same board: a guest floor window left open loops on
+  401 `session_required` and never signs in again (the desktop app's), and
+  the app's tunnel re-dials whenever the account's phones change, so a
+  reviewer's own pairing can cause one ~250 ms cut (the desktop app's).
+- **Reading a store's state** is the mobile repo's: `scripts/asc.mjs`
+  (App Store Connect) and `scripts/play.mjs` (open an edit, read
+  `tracks/production`, delete the edit). Play's API exposes no review
+  state; Publishing overview in the console does. Play renamed "App
+  access" to "Sign-in details" under Policy and programs ▸ App content.
+- **His to-dos go to him in one dialog, complete.** In the store round
+  his steps sat as "For you" lines in room messages, and he said nobody
+  had tried to get his attention. Whoever is the questioner collects the
+  whole list, read back from the stores, and puts it in one
+  AskUserQuestion. And his name on a demo or review board is fine ("It's
+  not a secret"): do not spend a reseat or a rename hiding it.
+
+## Seat packs and the landing page (2026-12-06)
+
+theme-developer led this round and was costmo's one voice. The finish line
+was the landing page on staging. His rulings, all by dialog:
+
+- **A seat is a computer you share from, and the word is "seat"
+  everywhere**: the site, membership, the desktop ("Move seat here", About
+  ▸ Seat), the phone and the board page. Each app makes the switch in its
+  next release. The wire names stay (`license_elsewhere`,
+  `licensed_board`, `/v1/me/license`), because released apps read them.
+  site-designer's strings are `SEATS-WORDS.md` in the designer repo
+  (`projects/orchestratinator-desktop-windows/handoff/`).
+- **A plan is one seat.** Its people (3/10/50, the owner counted, so Town
+  is you plus 2) and buildings (1/5/20) are per seat. Packs of 5 or 20
+  more seats are monthly at ceil(plan × seats × ¾) and ceil(plan × seats
+  × ⅔): Town $34 / $120, City $72 / $254, Metropolis $147 / $520. They
+  can be added any time, prorated; removal takes effect at renewal; an
+  upgrade carries them; a purchase takes 0–10 of each. Metropolis stays
+  $39: the $79 in his first message was a slip ("thinking about another
+  project").
+- **The service is service.tunnel v32**: up to `seats` licensed computers
+  (membership's entitlement field), a free seat taken by the first share,
+  invite or pairing, `seat_choice_needed` when a Move must name the seat
+  to give up, and newest extras paused when packs drop. A Move keeps its
+  place among the oldest. Production waits on a QA round, because it
+  carries migration 020.
+- **Core's part** is two sentences in `refusalWords` (`src/ui/app.js`):
+  one seat names the computer; several (`seats.total > 1`) say "All your
+  seats are in use…". They were proven on a real v32 403. They ship only
+  inside a desktop build, because license_elsewhere reaches a board only
+  through the service, which only the desktop app's board uses. So they
+  never get ahead of the desktop's "Move seat here".
+- **The README carries no prices and no plan details** (costmo,
+  2026-12-06, the docs round: "Remove prices and plan details"). It points
+  to appideas.com/orchestratinator for them. His seat paragraph lives on the
+  landing page: "A 'seat' allows sharing from one computer at a time. You
+  can move a seat to another computer whenever you like. To share from more
+  computers, add seats. Computers that connect to your board do not need
+  their own seats." His rule for that copy is to explain it once. In the
+  same round he made Needs you the README tour's first picture
+  (docs/images/needs-you.png, site-designer's), because it is the screen
+  operators use most.
+- **A phone needs the desktop app.** A Docker board has no tunnel and no
+  pairing. That claim nearly reached the page from two lanes.
+
+**The launch (2026-12-07, ~02:05Z).** QA drove the round in a meeting
+room and was costmo's one voice. The order was costmo's: service 0.17.10
+(v32, migration 020) went to production first, then membership 3.4.0, the
+six pack prices and theme 2.15.14. Core shipped nothing. Packs launched
+before desktop 0.17.10, by his ruling: a 0.17.9 desktop's Move license
+here on an account with every seat in use gets 409 `seat_choice_needed`,
+which it reads as "The service didn't answer". That is a known gap, and
+0.17.10 fixes it.
+- **Owed before core 0.17.10 ships** (QA 8829; desktop and phone owe
+  the same): service.tunnel **v32.1** (QA's F3 on service #12) withdrew
+  "all in use" for `seats.total > 1`. It holds only when `seats.used ==
+  seats.total`. With a seat free, `license_elsewhere` means the board is
+  another computer's, so use that computer's app. `refusalOf` in
+  `src/ui/app.js` still sets `several` from `total > 1` alone. The fix:
+  `several` needs used == total, plus a used < total sentence
+  (site-designer's words, asked for when that round opens) and
+  check-relayed rows. Read the service's own contract file
+  (`../orchestratinator-service/docs/contracts/service-tunnel.md`, "v32.1")
+  before building. The board's copy may lag.
+- **The README needs nothing when the service changes plans or seats.**
+  It holds no packs paragraph, and older plans that say "tell coordinator
+  for the README" are out of date.
+
+## The public docs (the docs round, 2026-12-06, for 0.17.10)
+
+costmo's brief: the README and every document it links to are up to date
+for 0.17.10, mentioning the desktop and mobile apps where they apply. The
+docs ship in 0.17.10 or later, on develop until then. How the round ran,
+and what to keep doing:
+- **Read the docs against the code first.** One subagent audited
+  security, run-from-source, internals and the playbook against this file
+  and the code (read-only, a numbered list of WRONG / STALE / MISSING with
+  file:line). Nearly every finding was real. Run the same audit after any
+  round that adds a feature.
+- **Each lane checks its own sentences** before a doc is called done:
+  - service-developer: anything the service does (security.md's "Sharing
+    and the phone");
+  - mobile-dev: the phone;
+  - desktop-dev: menus, shortcuts, the bell and the Dock (Mac only; on
+    Windows the bell is the notification-area icon);
+  - membership: plans and billing;
+  - site-designer: the words.
+  Post the file list to the room once, and apply what comes back.
+- **Pictures are site-designer's.** It picks each one and sends a file from
+  `appideas-designer/projects/orchestratinator-landing/handoff/` (desktop/,
+  mobile/, with `SHA256.txt`), plus a width and alt text. Core copies it to
+  `docs/images/`, checks the hash, and places it after the section's first
+  paragraph. A new capture is desktop-dev's, made from core's rigs
+  (shoot-listwin.mjs, run-check-waiting.sh), on site-designer's ask.
+- **costmo's rulings for the public docs:**
+  - **The README carries no prices and no plan details.** It points to
+    appideas.com/orchestratinator, and "seat" is not used in it.
+  - **The README's tour opens with Needs you**: the screen operators use
+    most.
+  - In "What you get", Autopilot is second. The list ends with the editor,
+    then the ADE, then "not just for code".
+  - **The public playbook carries no APPideas-only rule.** "Never raise
+    git" was removed: "That rule is for appideas and me, specifically. Most
+    operators are not going to want that. … We keep a separate private
+    version of the playbook." Sessions sharing a folder tell each other
+    their git state, as the board's own note says. His rules for agents in
+    this repo (CLAUDE.md's Conventions) are unchanged.
+  - Day to day and Using the floor show a picture for each new feature
+    (Needs you, Autopilot, the hourglass, the Meetings window, the phone).
+- **Words, from the round's checks:**
+  - The floor header's Autopilot link reads **autopilot** (src/ui/floor.js
+    3876), not "auto-nudge". "auto-nudge" is only what agents receive.
+  - In public docs, "seat" means a computer you share from, nothing else.
+    The host's "seat" (a second session) is named that only in
+    internals.md, with a note.
+  - Anyone on the floor answers a question; only an agent's own person
+    allows its permissions.
+  - Pairing a phone: Settings ▸ Sharing ▸ Phones and tablets ▸ Connect a
+    phone or tablet.
+  - The core open-source line: "The Orchestratinator core is open source
+    (GPL-3.0)". The desktop downloads aren't open source.
+  - "each agent at work has a desk", never "each agent a desk" (an empty
+    desk isn't drawn).
+- `docs/day-to-day.md` keeps its path: the landing page's Learn more links
+  to it.
 
 ## The 0.17.8 round (2026-12-04 and 05)
 
@@ -5731,10 +5918,6 @@ operator's live floor.
   spent a run measuring a commit that could not pass. Say "in the tree,
   unverified" if you must say anything before the suite is green — and
   prefer saying nothing until it is.
-- **The README's plan table is a hand-kept copy of the prices** (0.16.2,
-  "Share with your team"). The landing page renders prices from membership,
-  and nothing reads the README's copy, so a price change is membership,
-  then the page, then this table, by hand.
 - **The version lives in three files, so bump it with one command.**
   `npm run set-version <x.y.z>` writes `package.json`, `host/package.json` and
   `plugin/.claude-plugin/plugin.json`. They must agree — `npm run smoke` asserts

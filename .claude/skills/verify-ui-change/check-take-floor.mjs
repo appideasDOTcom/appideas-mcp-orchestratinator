@@ -13,6 +13,13 @@
  * proposes its own floor. The rule itself is in test/floor.mjs
  * (takeListing); this is the dialog a person reads.
  *
+ * And the Agent field (2026-12-07, item A): what was typed stays whatever
+ * folder is chosen after it, an untyped field is the folder's (its agent,
+ * or an id from its name), the field is never locked (a bound folder under
+ * another agent is a move), and whatever is typed becomes an id on blur
+ * (idFrom), "!!!" being the one error, said on the field. Mutants:
+ * mutants-take-agent.page.json beside this file.
+ *
  * A folder is chosen with browseTo(), the function a row's click calls:
  * this host has a folder dialog of its own, so the page draws no rows to
  * click. That is the one step here a person does differently.
@@ -52,10 +59,19 @@ const takeFrom = async (floor) => {
 };
 const choose = async (page, path, agent) => {
   await page.evalJs(`browseTo(${JSON.stringify(path)}), 1`);
+  // The folder's own listing in hand, not the last one's: with a typed name
+  // the agent is already what it will be, and the old path can hold the
+  // new folder's name (/repo/deep in /repo/deep/nest/bound-here).
+  await page.waitFor(`ui.deskForm?.listing?.path === ${JSON.stringify(path)} && !ui.deskForm.waiting`, { timeout: 10000 }).catch(() => {});
   // What the dialog holds when the folder never arrives is the finding, so it is said.
   await page.waitFor(`document.querySelector('#desk-agent')?.value === ${JSON.stringify(agent)} && /${path.split('/').at(-1)}/.test(document.querySelector('#dlg')?.innerText ?? '')`, { timeout: 10000 })
     .catch(async () => { const f = await read(page); throw new Error(`${path} was not listed in 10 s: agent "${f.agent}", floor "${f.floor}", dialog: ${f.text.replace(/\s+/g, ' ').slice(0, 300)}`); });
 };
+
+// A folder chosen and its listing in hand, whatever the agent field then
+// holds: for the rows that read the field, so a wrong value is that row's red.
+const chooseOnly = (page, path) => page.evalJs(`browseTo(${JSON.stringify(path)}), 1`)
+  .then(() => page.waitFor(`ui.deskForm?.listing?.path === ${JSON.stringify(path)} && !ui.deskForm.waiting`, { timeout: 10000 }));
 
 console.log('\nTake a desk, standing on a floor');
 let page = await takeFrom('lab');
@@ -63,7 +79,7 @@ let f = await read(page);
 ok(f.floor === 'lab' && f.button === 'Take desk', 'the form opens on the floor being looked at', JSON.stringify([f.floor, f.button]));
 await choose(page, BOUND, 'cy');
 f = await read(page);
-ok(f.agent === 'cy' && f.locked === true && /is cy on elsewhere/.test(f.text), 'the fixture: the folder chosen is bound as cy on another floor, and the dialog says so', f.text.match(/[^\n]* is cy on [^\n]*/)?.[0] ?? f.text.slice(0, 200));
+ok(f.agent === 'cy' && /is cy on elsewhere/.test(f.text), 'the fixture: the folder chosen is bound as cy on another floor, and the dialog says so', f.text.match(/[^\n]* is cy on [^\n]*/)?.[0] ?? f.text.slice(0, 200));
 ok(f.floor === 'lab', 'the floor is still the one being looked at: choosing a folder did not change it', f.floor);
 ok(f.button === 'Move to lab' && /Move cy to lab/.test(f.text), 'so the dialog is a move to this floor, and says so before anything is pressed', f.button);
 await page.shot(`${shots}/take-from-floor.png`, '#dlg', { scale: 1 });
@@ -74,12 +90,53 @@ const other = f.floors.find((v) => v && v !== 'lab' && v !== 'elsewhere');
 ok(!!other, 'the fixture: the form offers a floor that is neither this one nor the folder\'s', JSON.stringify(f.floors));
 await page.evalJs(`(() => { const s = document.querySelector('#desk-channel'); s.value = ${JSON.stringify(other)}; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
 await page.waitFor(`document.querySelector('#desk-channel')?.value === ${JSON.stringify(other)}`);
-await choose(page, '/repo/deep', '');
+await choose(page, '/repo/deep', 'deep');
 f = await read(page);
 ok(f.floor === other, 'a floor picked by hand in the dialog is kept when another folder is chosen after it', `${other} → ${f.floor}`);
 await choose(page, BOUND, 'cy');
 f = await read(page);
 ok(f.floor === other, 'a bound one included', `${other} → ${f.floor}`);
+await page.close();
+
+// The Agent field (the design owner's spec and costmo's ruling,
+// 2026-12-07): what was typed stays, an untyped field is the folder's, the
+// field is never locked, and whatever is typed becomes an id on blur.
+console.log('\nTake a desk, the Agent field');
+const typeInto = async (page, sel, text) => {
+  await page.evalJs(`(() => { const i = document.querySelector(${JSON.stringify(sel)}); i.focus(); i.select(); return 1; })()`);
+  await page.type(text);
+  await page.key('Tab');
+};
+page = await takeFrom('lab');
+await choose(page, BOUND, 'cy');
+f = await read(page);
+ok(f.agent === 'cy' && f.locked === false, 'nothing typed, a bound folder fills in the agent it belongs to, and the field is not locked', JSON.stringify([f.agent, f.locked]));
+await typeInto(page, '#desk-agent', 'Human Resources');
+await page.waitFor(`document.querySelector('#desk-agent')?.value === 'human-resources'`, { timeout: 5000 }).catch(() => {});
+f = await read(page);
+ok(f.agent === 'human-resources', 'typed "Human Resources" and left, the field shows human-resources', f.agent);
+ok(f.button === 'Move to lab as human-resources' && /Move cy to lab as human-resources/.test(f.text), 'a bound folder under another agent is a move, said by the title and the button', JSON.stringify([f.button, f.text.match(/Move cy[^\n]*/)?.[0]]));
+await chooseOnly(page, '/repo/deep');
+f = await read(page);
+ok(f.agent === 'human-resources', 'a name typed before another folder is chosen stays: an unbound folder', f.agent);
+await chooseOnly(page, BOUND);
+f = await read(page);
+ok(f.agent === 'human-resources', 'and a bound one', f.agent);
+await page.shot(`${shots}/take-typed-name.png`, '#dlg', { scale: 1 });
+await typeInto(page, '#desk-agent', '!!!');
+await page.waitFor(`!!document.querySelector('#desk-agent-why')`, { timeout: 5000 }).catch(() => {});
+const bad = await page.evalJs(`JSON.stringify({ v: document.querySelector('#desk-agent')?.value, why: document.querySelector('#desk-agent-why')?.textContent ?? null, go: document.querySelector('#dlg [data-do="desk-take"]')?.disabled })`).then(JSON.parse);
+ok(bad.v === '!!!' && !!bad.why && bad.go === true, 'text that makes no id is said on the field, and Take stays disabled', JSON.stringify(bad));
+await page.shot(`${shots}/take-bad-name.png`, '#dlg', { scale: 1 });
+await page.close();
+page = await takeFrom('lab');
+await choose(page, '/repo/deep', 'deep');
+ok((await read(page)).agent === 'deep', 'nothing typed, an unbound folder fills in an id made from its name');
+await page.evalJs(`(() => { const s = document.querySelector('#desk-channel'); s.value = '__new__'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+await page.waitFor(`!!document.querySelector('#desk-new-channel')`, { timeout: 5000 });
+await typeInto(page, '#desk-new-channel', 'Research & Decisions');
+await page.waitFor(`document.querySelector('#desk-new-channel')?.value === 'research-and-decisions'`, { timeout: 5000 }).catch(() => {});
+ok((await page.evalJs(`document.querySelector('#desk-new-channel')?.value`)) === 'research-and-decisions', 'a new floor\'s name typed "Research & Decisions" and left shows research-and-decisions');
 await page.close();
 
 console.log('\nTake a desk, from all floors');

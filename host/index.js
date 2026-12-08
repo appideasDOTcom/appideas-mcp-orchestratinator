@@ -41,11 +41,11 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { delimiter, dirname, join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
-import { discover, listFolder, localEntries, originOf, readDesk, readLocalScope } from './identity.js';
+import { discover, entryKeys, listFolder, localEntries, localScopeKey, originOf, readDesk, readLocalScope } from './identity.js';
 import * as W from './claude.js';
 import { Desk } from './desk.js';
 import * as M from './mcp.js';
@@ -107,6 +107,10 @@ const BIND_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_BIND_GAP_MS ?? 0) |
  *  after it finds the entry gone (bind(), 0.17.8), and how long it waits
  *  before each look. */
 const BIND_REWRITES = 3;
+/** Whether `dir` holds a local-scope entry filed under the folder itself
+ *  (by the board's server name), as opposed to one Claude Code would read
+ *  from a repository root above it. */
+const ownLocal = (dir) => localEntries(dir).entries.some((x) => x.name === M.SERVER_NAME);
 const BIND_REWRITE_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_BIND_REWRITE_GAP_MS ?? 400) || 0);
 /** This board's own orchestratinator entry in `dir`'s local scope, if there is one. */
 const leftoverEntry = (dir, origin) => {
@@ -522,7 +526,7 @@ class Host {
         // asks only a host that says so; an older one would ignore the work.
         // `uploads`: it fetches a message's attachments (host/uploads.js); a
         // board refuses files to a host that does not say so.
-        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, uploads: true, files: true, reconnect: true, signin: true, turns: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...me },
+        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, teams: true, home: homedir(), sep, uploads: true, files: true, reconnect: true, signin: true, turns: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...me },
       });
     } catch (err) {
       // The board refusing this host for its protocol (protocolRefusal in
@@ -866,9 +870,15 @@ class Host {
       // desk, then a second take refused by `claude mcp add` with "MCP server
       // orchestratinator already exists in local config"). It is this
       // board's entry, being rebound by this board, so it is replaced.
-      const rm = await M.mcpRemove(dir);
-      if (!rm.ok) return fail(`could not clear the old local-scope entry in ${dir}: ${rm.error}`);
-      if (rm.removed) log(`${channel}/${agent}: removed the previous local-scope entry in ${dir}`);
+      // Only an entry filed under this folder itself. `claude mcp remove`
+      // run here removes whatever Claude Code files the folder's local
+      // scope under, which inside a git repository is the repository's root
+      // (localScopeKey): another agent's binding, never this one's to take.
+      if (ownLocal(dir)) {
+        const rm = await M.mcpRemove(dir);
+        if (!rm.ok) return fail(`could not clear the old local-scope entry in ${dir}: ${rm.error}`);
+        if (rm.removed) log(`${channel}/${agent}: removed the previous local-scope entry in ${dir}`);
+      }
       const dropped = M.dropProjectEntry(dir, { origin });
       if (!dropped.ok) return fail(`left ${dir}/.mcp.json alone: ${dropped.error}`);
       if (dropped.removed.length) {
@@ -877,6 +887,27 @@ class Host {
       for (const x of dropped.foreign) log(`${channel}/${agent}: left ${x.name} in ${dir}/.mcp.json alone — it points at ${x.board}`);
     }
     const added = await M.mcpAdd(dir, { url: `${this.cfg.url}/mcp`, channel, agent, key: this.cfg.token });
+    // A folder whose local scope Claude Code files under another folder: one
+    // inside a git repository, filed under the repository's root (measured
+    // on 2.1.337; localScopeKey in host/identity.js). Read off what the add
+    // did, not predicted: refused because that root already holds a binding
+    // (costmo's sd-card-modeler, 2026-12-07: three takes, "MCP server
+    // orchestratinator already exists in local config", the root being
+    // another agent's desk), or written under the root, where this desk
+    // would have run in the root's folder and every other folder in the
+    // repository would answer to its name. Either way the desk gets a
+    // binding of its own (bindOwn). Never a refusal: the operator chose a
+    // folder, and where it sits in a repository is not theirs to fix.
+    if (!leaving && !ownLocal(dir)) {
+      const elsewhere = added.ok ? entryKeys({ board: origin, channel, agent }).find((k) => dir.startsWith(k + sep)) ?? null : null;
+      if (elsewhere || (!added.ok && /already exists/i.test(added.error))) {
+        if (elsewhere) {
+          const rm = await M.mcpRemove(dir);
+          if (!rm.ok) return fail(`could not bind ${dir}: Claude Code filed its binding under ${elsewhere}, and taking it back out failed: ${rm.error}`);
+        }
+        return this.bindOwn(item, dir, elsewhere ?? localScopeKey(dir), fail, () => { rebound = true; });
+      }
+    }
     if (!added.ok) {
       // Past a release's removals there is no binding to put back with: the
       // old one was another instance's, key and all. Said as it stands.
@@ -1075,6 +1106,65 @@ class Host {
     await this.emit({ type: 'bound', channel, agent, cwd: dir, scope: 'seat', session_id: null, from: null, beside }, true);
     if (p.open === false) return undefined;
     await this.reopen(desk, { sessionId, known: p.known === true });
+    return undefined;
+  }
+
+  /**
+   * bind() for a folder that cannot hold a local-scope entry of its own
+   * (localScopeKey: it is inside a git repository, whose root holds the
+   * folder's local scope). The desk is a seat (host/seats.js): its binding is
+   * the host's record and a file handed to its Claude Code with
+   * --mcp-config, under the board's server name (`orchestratinator`, which
+   * is what every bind writes), so this desk's names outrank whatever the
+   * repository's root is bound as. A root bound by hand under another name
+   * would be a second server in this desk's Claude Code; not seen. A take, a team's
+   * agent, an import and a move all come here; a release does not (the
+   * folder holds none of the other instance's binding). It opens on a new
+   * conversation, as a seat does: the folder's newest may be another desk's.
+   */
+  async bindOwn(item, dir, scoped, fail, rebound) {
+    const { channel, agent } = item;
+    const p = item.payload ?? {};
+    const origin = originOf(this.cfg.url);
+    const key = `${channel}|${agent}`;
+    const have = this.desks.get(key);
+    if (have && !(have.seat && have.cwd === dir)) {
+      return fail(`not bound: ${agent} is already a desk on ${channel} on this computer, at ${have.cwd}. Pick another name, or leave that desk first.`, 'bind_refused');
+    }
+    const from = p.from ? this.desks.get(`${p.from.channel}|${p.from.agent}`) : null;
+    if (from?.seat && from.cwd === dir && from !== have) {
+      if (from.proc?.working) return fail(`not moved to ${channel} — its Claude Code is in the middle of a turn`, 'bind_refused');
+      await from.stop();
+      S.removeSeat(from.channel, from.agent, origin);
+    }
+    log(`${channel}/${agent}: binding ${dir} with a binding of its own — Claude Code files its local scope under the repository at ${scoped}${p.from ? ` — moving it from ${p.from.channel}/${p.from.agent}` : ''}`);
+    try {
+      const seat = S.addSeat({ channel, agent, cwd: dir, board: origin });
+      S.writeConfig(seat, { url: `${this.cfg.url}/mcp`, key: this.cfg.token });
+    } catch (err) {
+      return fail(`could not record a binding for ${dir}: ${err.message}`);
+    }
+    rebound();
+    const allowed = M.allowBoardTools(dir, BOARD_TOOLS_RECORD);
+    if (allowed.added) log(`${channel}/${agent}: allowed the board's tools (${M.boardToolRule()}) in ${allowed.file}`);
+    else if (!allowed.ok) warn(`${channel}/${agent}: the board's tools will ask for permission there: ${allowed.error}`);
+    const since = Date.now();
+    this.intents.set(key, { sessionId: null, pid: null, since, until: since + 45_000 + WATCH_MS });
+    try {
+      await this.rescan(`bound from the floor — ${channel}/${agent}`);
+    } finally {
+      this.intents.delete(key);
+    }
+    const desk = this.desks.get(key);
+    if (!desk?.seat) {
+      S.removeSeat(channel, agent, origin);
+      return fail(`recorded a binding for ${dir}, but the rescan did not find the desk`);
+    }
+    log(`${channel}/${agent}: bound ${dir} (its own binding, beside the repository's at ${scoped})`);
+    await this.register();
+    await this.emit({ type: 'bound', channel, agent, cwd: dir, scope: 'seat', session_id: null, from: p.from ?? null, released_from: null }, true);
+    if (p.open === false) return undefined;
+    await this.reopen(desk, { sessionId: null });
     return undefined;
   }
 
@@ -1354,6 +1444,72 @@ class Host {
   }
 
   /**
+   * New team (Team templates, 0.17.11; src/team.js on the board has the
+   * rules): make the team's folder and a folder for each agent in it, write
+   * each new folder's CLAUDE.md, and bind and open each agent through
+   * bind(), Take a desk's own path, one after another. So everything a take
+   * is (the local-scope entry, the board's tools allowed, the root added,
+   * the rescan that finds the desk, a refusal said where the board reads
+   * it) is a team's too, and a fix to one is a fix to both.
+   *
+   * The team folder is `<home>/Documents/orchestratinator/<team>` (costmo, 2026-12-07: "Let us use ~/Documents/orchestratinator/ as the default parent-level folder. Create it if needed.") unless the person
+   * chose one (`base`). The default is never reused: one that is there
+   * already takes -2 (site-designer's default, "never reuse a folder"). A
+   * chosen one is used as it is, since a person picked it. An agent's
+   * folder is never reused either: one that is there takes -2, and so a
+   * CLAUDE.md is only ever written into a folder this made. The board's
+   * words for that file are written as they come (`brief`); nothing here
+   * composes them.
+   *
+   * A folder that cannot be made is said for every agent not yet bound, each
+   * under its own name as a take that was refused (`taking`), which is where
+   * the board reads what became of a take (live.takes).
+   */
+  async team(item) {
+    const p = item.payload ?? {};
+    const channel = typeof p.channel === 'string' ? p.channel : item.channel;
+    const agents = (Array.isArray(p.agents) ? p.agents : []).filter((a) => a && typeof a.agent === 'string' && a.agent);
+    const refuse = (list, message) => Promise.all(list.map((a) => this.emit({ type: 'error', channel, agent: a.agent, code: 'team_failed', message, taking: { channel, agent: a.agent } }, true)));
+    const free = (dir) => {
+      if (!existsSync(dir)) return dir;
+      for (let n = 2; n < 1000; n++) if (!existsSync(`${dir}-${n}`)) return `${dir}-${n}`;
+      return null;
+    };
+    let base;
+    if (typeof p.base === 'string' && p.base) {
+      base = p.base.replace(/^~(?=$|[\\/])/, homedir());
+    } else {
+      base = free(join(homedir(), 'Documents', 'orchestratinator', String(channel).replace(/[\\/]/g, '-')));
+    }
+    if (!base) return refuse(agents, `not started: no free folder for the team under ${join(homedir(), 'Documents', 'orchestratinator')}`);
+    try {
+      mkdirSync(base, { recursive: true });
+    } catch (err) {
+      warn(`${channel}: could not make the team folder ${base}: ${err.message}`);
+      return refuse(agents, `not started: the team folder ${base} could not be made (${err.code ?? err.message})`);
+    }
+    log(`${channel}: making a team of ${agents.length} in ${base}`);
+    const made = [];
+    for (const a of agents) {
+      const dir = free(join(base, String(a.folder ?? a.agent).replace(/[\\/]/g, '-')));
+      try {
+        if (!dir) throw Object.assign(new Error('no free name'), { code: 'EEXIST' });
+        mkdirSync(dir, { recursive: true });
+        if (typeof a.brief === 'string' && a.brief) writeFileSync(join(dir, 'CLAUDE.md'), a.brief, { flag: 'wx' });
+        made.push({ ...a, dir });
+        log(`${channel}/${a.agent}: made ${dir}`);
+      } catch (err) {
+        warn(`${channel}/${a.agent}: could not make its folder in ${base}: ${err.message}`);
+        await refuse([a], `not started: its folder in ${base} could not be made (${err.code ?? err.message})`);
+      }
+    }
+    for (const a of made) {
+      await this.bind({ ...item, kind: 'bind', channel, agent: a.agent, payload: { path: a.dir, channel, agent: a.agent, open: p.open !== false, queued_at: p.queued_at } });
+    }
+    return this.emit({ type: 'team', channel, base, agents: made.map((a) => ({ agent: a.agent, path: a.dir })) }, true);
+  }
+
+  /**
    * A folder taken from the picker outside this host's roots becomes one of
    * them. The roots are where the host looks for desks on its own, and a
    * desk it has just bound is somewhere it must look — otherwise the rescan
@@ -1590,6 +1746,10 @@ class Host {
     }
     if (item.kind === 'seat') {
       await this.sit(item);
+      return;
+    }
+    if (item.kind === 'team') {
+      await this.team(item);
       return;
     }
     if (item.kind === 'browse') {

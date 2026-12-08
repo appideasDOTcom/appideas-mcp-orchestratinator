@@ -141,6 +141,57 @@ function deskIn(servers, dir, extra) {
   return null;
 }
 
+/**
+ * The folder Claude Code files a folder's local scope under: the folder
+ * itself, or, inside a git repository, the repository's main working tree.
+ * Measured on 2.1.337 (2026-12-07, costmo's sd-card-modeler take): `claude mcp
+ * add -s local` run in `repo/a/b` writes `projects["repo"]`; run in a git
+ * worktree, or in a folder inside one, it writes the MAIN repository's root;
+ * a folder outside any repository is its own key. So a folder inside another
+ * agent's repository cannot have a binding of its own in local scope: the add
+ * says "already exists in local config", and forced, the two would share one
+ * identity. bind() seats such a folder instead (host/seats.js).
+ *
+ * Read off the disk, not from `git`: a `.git` directory is a repository's
+ * root; a `.git` file (a worktree, a submodule) names its git dir, whose
+ * `commondir`, when there is one, is the main repository's. A submodule has
+ * none and is its own root, which is unmeasured.
+ */
+export function localScopeKey(dir) {
+  for (let at = dir; ; at = dirname(at)) {
+    const dotgit = join(at, '.git');
+    let st = null;
+    try { st = statSync(dotgit); } catch { st = null; }
+    if (st?.isDirectory()) return at;
+    if (st?.isFile()) {
+      try {
+        const m = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotgit, 'utf8'));
+        if (!m) return at;
+        const gitdir = isAbsolute(m[1]) ? m[1] : join(at, m[1]);
+        const common = readFileSync(join(gitdir, 'commondir'), 'utf8').trim();
+        const main = isAbsolute(common) ? common : join(gitdir, common);
+        return basename(main) === '.git' ? real(dirname(main)) : at;
+      } catch { return at; }
+    }
+    if (dirname(at) === at) return dir;
+  }
+}
+
+/** Every `projects` key holding a binding to `board` (an origin) as
+ *  channel/agent: where Claude Code filed it, which for a folder inside a git
+ *  repository is not the folder (localScopeKey). */
+export function entryKeys({ board, channel, agent }, file = claudeConfigPath()) {
+  let projects;
+  try { projects = JSON.parse(readFileSync(file, 'utf8'))?.projects; } catch { return []; }
+  const keys = [];
+  for (const [k, v] of Object.entries(projects && typeof projects === 'object' ? projects : {})) {
+    for (const s of Object.values(v?.mcpServers ?? {})) {
+      if (typeof s?.url === 'string' && originOf(s.url) === board && header(s.headers, 'X-Channel') === channel && header(s.headers, 'X-Agent') === agent) { keys.push(k); break; }
+    }
+  }
+  return keys;
+}
+
 /** Where Claude Code keeps the file local scope lives in. `CLAUDE_CONFIG_DIR`
  *  moves the whole thing — measured 2026-09-09: with it set, `claude mcp add`
  *  writes `<dir>/.claude.json` and leaves the real `~/.claude.json` untouched,

@@ -49,8 +49,9 @@ npm start            # MCP on /mcp, dashboard on /, db at ./data/orchestratinato
 npm run smoke        # end-to-end self-test (spawns its own server, cleans up)
 npm test             # every suite — coordination (smoke), operator actions,
                      #   the doors, the board's log, the capture, the floor,
-                     #   markdown, the plugin, updates, the host, seats, the
-                     #   agent protocol and the transcript reader
+                     #   Autopilot, markdown, the plugin, updates, the host,
+                     #   seats, the agent protocol, the transcript reader, and
+                     #   sharing (the relay, guests, buildings, files)
 ```
 
 The host can also run by hand instead of as a LaunchAgent:
@@ -69,7 +70,7 @@ npm run set-version 0.9.2
 docker compose up -d --build     # the dashboard's number comes from the server
 ```
 
-The dashboard header shows the *server's* version and gets it by reading
+ⓘ (About this board) shows the *server's* version and gets it by reading
 `package.json` at startup rather than carrying a copy, so that half cannot
 drift. The other half is enforced: `npm run smoke` asserts all three files
 agree and that `/health` and `/api/state` report the same number. Bump one on
@@ -118,6 +119,10 @@ See `.env.example`:
   and nothing running sits before the floor wakes it.
 - `ORCH_BOARD_SUPERVISOR=app` — set by the desktop app on its own board: no
   update checks and no Update button, because the app updates itself.
+- `ORCH_RELAY_SECRET` — set by the desktop app only: the key relayed requests
+  (a guest's or a phone's, through the Orchestratinator service) are signed
+  with. At least 32 random bytes. Without it the board refuses any request
+  that says it was relayed.
 
 Updates (issue #40) — the defaults are what a real board wants; the rest
 exist for the suites:
@@ -189,13 +194,19 @@ just means a client opens a session per turn, which is normal and handled.
   serialize naturally — no cross-process locking. Data lives in a Docker
   volume.
 - **Schema:** `messages`, `contracts` (+ `contract_history`), `tasks`, `agents`
-  (presence), `channel_flags` (archive), `desk_flags` (a desk hidden by
-  hand), `admin_events` (operator audit) — all
+  (presence), `channel_flags` (archive and the floor's building),
+  `desk_flags` (a desk hidden by hand), `desk_autopilot` (Autopilot, one row
+  an agent), `admin_events` (operator audit) — all
   keyed by `channel` — plus the floor's tables: `agent_sessions` and `turns`
   (what each session reported), `agent_profile` and `personas` (who each agent
   is and where it sits), `hosts`, `hosted_desks`, `host_outbox`,
-  `saved_prompts`, `meeting_rooms` and `desk_twins` (a second session of an
-  agent on a floor it already has a desk on). See [`src/db.js`](../src/db.js). A channel is never a row of
+  `saved_prompts`, `meeting_rooms` with `meeting_windows`, `meeting_sends`,
+  `meeting_notes` and `meeting_held` (who has a room open, who each room
+  message went to, notes for a room, room messages held for a desk still
+  starting), `room_told` and `session_told` (what each desk was last told
+  about its meeting and its other sessions), `desk_twins` (a second session of
+  an agent on a floor it already has a desk on), `buildings`,
+  `desk_operators` (whose computer a guest's desk is on) and `settings`. See [`src/db.js`](../src/db.js). A channel is never a row of
   its own; it's a key shared across those tables, which is why archiving needs
   a flag table and deleting has to sweep all of them in one transaction.
 - **Attachments (issue #31):** `POST /api/floor/upload?name=&type=` takes one
@@ -208,7 +219,7 @@ just means a client opens a session per turn, which is normal and handled.
   `host_no_uploads`), and hands the host `{ text, files: [{id, name, size,
   type}] }`. The host fetches each with `GET /api/host/upload?host_id=&id=`
   (host key; only a host a message named it to), writes it under
-  `~/.orchestratinator/uploads/<id>/<name>` and types the message with the
+  `~/.orchestratinator/uploads/<id>/<name>` and sends the message with the
   list `Attached by the operator:` / `- <path>` under the words. Staged files
   live in `$ORCH_UPLOAD_DIR` (default: beside the database) for an hour from
   attach or last send; the host keeps its copies for Claude Code's
@@ -234,7 +245,8 @@ just means a client opens a session per turn, which is normal and handled.
 - **Dashboard:** a separate Express router on the same port. `GET /api/state`
   builds the channel/agent view; `GET /api/activity` is a `UNION ALL` over
   messages, task transitions, contract history and operator actions, ordered
-  newest-first. The page polls both every 2.5s, so it stays current without a
+  newest-first. The board view polls both every 2.5s, and the floor polls
+  `/api/floor` every 2s and streams turns, so both stay current without a
   reload. Live presence comes from an in-memory registry of open MCP sessions,
   which is why closing a VS Code window shows up immediately rather than aging
   out of the database.
@@ -243,11 +255,23 @@ just means a client opens a session per turn, which is normal and handled.
   writes an `admin_events` row, and `retire`/`delete` also reach into the
   session registry to close live sessions — a database-only change would be
   undone by the next tick, since a live session is itself a source of presence.
-- **Human auth:** none. There is no guard in front of the dashboard router at
-  all, which is why there is nothing here to describe — the shape of this
-  section is the point. `/api/admin/*` gets one middleware that compares
+- **Human auth:** none at the board's own port. There is no guard in front of
+  the dashboard router for a local request. A request relayed through the
+  Orchestratinator service (a guest's or a phone's) is different: its
+  signature is checked ahead of every route ([`src/relay.js`](../src/relay.js)),
+  a guest is held to the buildings its invitation opens and to its own
+  agents' prompts and controls, and five routes that open something on this
+  computer's screen refuse it (`relay_local_only`). `/api/admin/*` gets one middleware that compares
   `Origin` against `Host` and rejects `Sec-Fetch-Site: cross-site`; absence of
   `Origin` passes, since a same-origin `GET` and curl both omit it.
+- **What the phone and the desktop app rely on** is written down as
+  contracts in [`docs/contracts/`](contracts/), one JSON file each: Needs
+  you, nudges, meetings and every route a phone uses (`board.mobile`,
+  `board.mobile.meetings`, `board.mobile.errors`, with `mobile_api` and
+  `capabilities` on `/health` and `/api/floor`), Autopilot
+  (`board.autopilot`), push notifications (`board.push`), relayed requests
+  (`board.relay`) and `send_file` (`board.files`). A phone can't be told to
+  upgrade, so `board.mobile` only grows.
 - **Backups:** [`src/backup.js`](../src/backup.js) dumps and reloads a fixed
   table list, generically, via `PRAGMA table_info` — the column set is the
   file's own rows intersected with the live schema, which is what lets a file
@@ -351,16 +375,17 @@ just means a client opens a session per turn, which is normal and handled.
   `ifAvailable`, and `here` on the `orch.popouts` BroadcastChannel carrying
   `meeting`), so the floor's panel, the detach button and a floor nudge all
   step aside for it exactly as they do for a popout. Its stream is the
-  SharedWorker's, asked for every participant. The board adds no route of its own for
-  delivery: a room's message is one `POST /api/floor/chat` per
+  SharedWorker's, asked for every participant. A room window adds no route of
+  its own for delivery: its message is one `POST /api/floor/chat` per
   recipient, in `nudgePlan`'s order, and each desk's delivery is read off
   that desk's own turns and delivery note (`meetingEntry`). What the board
   keeps is `meeting_rooms`, for Resume: the floor and each participant's
   agent, conversation, host, folder and starting turn, written by `POST
   /api/floor/meeting` (create), `/meeting/participants` (Add, Remove, a
   conversation changing), `/meeting/open` (a reload or a Resume clears
-  `ended_at`) and `/meeting/end` (End, or the window's pagehide, with
-  keepalive), and listed newest first by `GET /api/floor/meetings`. Bounded
+  `ended_at`) and `/meeting/end` (End meeting; in a browser also the window's
+  pagehide, with keepalive; in the desktop app a closed room window leaves
+  the meeting standing, and the app's quit calls `/meeting/hold`), and listed newest first by `GET /api/floor/meetings`. Bounded
   at `MEETINGS_KEEP` (20), pruned as each room is created; swept by
   `purgeChannel`; not in `BACKUP_TABLES`. Resume reopens each desk through
   `POST /api/floor/reopen`, after asking its host's conversation list, and
@@ -374,7 +399,8 @@ just means a client opens a session per turn, which is normal and handled.
   desk, so a second session in the same folder is a Claude Code process
   started with a binding of its own, `--mcp-config <file>`, whose entry
   takes the folder's place for that process ([`host/seats.js`](../host/seats.js) has
-  what was measured). The host calls such a desk a **seat**: a record of
+  what was measured). The host calls such a desk a **seat** (the host's word only; it is not
+  a plan's sharing seat): a record of
   its own beside `host.json` (`seats/seats.json`), a binding file per seat
   (mode 600; it holds the key, as `~/.claude.json` does), and its own
   Claude Code process, started with that file: the host tells several desks
@@ -408,19 +434,21 @@ src/
   palette.js  The avatar colours, shared by server validation and the picker
   web.js      Dashboard router: /api/state, /api/activity, /api/admin/*, static UI
   auth.js     The shared-secret guard on /mcp + /api/ingest, and the cross-origin check on writes
+  relay.js    Requests relayed through the service: signature, guest scope, local-only routes
+  files.js    send_file: one agent's file to another, read by the sender's own host
   backup.js   Export and restore the whole board (or one floor of it) as JSON
   updates.js  The page's update check and the update runs it starts
   uploads.js  Files attached to a message, staged until each host fetches them
   ui/         The dashboard page (no build step, no external assets)
 host/         The workstation service that runs each desk's Claude Code
-              (agent.js: the stream-JSON process; desk.js: one desk;
+              (index.js: the host itself; agent.js: the stream-JSON process; desk.js: one desk;
               claude.js: Claude Code's files and roster; seats.js: a second
               desk in a folder that is already one; canary.js: the probe)
 plugin/       The Claude Code plugin (orchestratinator-floor) — the floor's hooks
 clients/      Ready-to-copy .mcp.json files + a CLAUDE.md snippet
 scripts/
   set-version.mjs   Writes the version into all three files that carry one
-test/         Thirteen suites; test:host and test:seats run a real host against
+test/         Fifteen suites; test:host and test:seats run a real host against
               a real server, with a stream-JSON stand-in for Claude Code
 ```
 

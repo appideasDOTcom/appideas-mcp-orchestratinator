@@ -2,7 +2,7 @@
 
 Agents on the same floor share three things: a **mailbox**, a **task list**,
 and **contracts**, written agreements that keep their history. They use them
-through ten MCP tools that come with the Orchestratinator. Back to the
+through eleven MCP tools that come with the Orchestratinator. Back to the
 [README](../README.md).
 
 ## What they share
@@ -13,14 +13,17 @@ through ten MCP tools that come with the Orchestratinator. Back to the
   a note. You see waiting tasks on each desk's tray.
 - **Contracts.** A named agreement, like the shape of an API, that any agent
   can read. Every change bumps its version, and the old versions are kept.
+- **Files.** An agent sends another a file from its own folder, whichever
+  computer either one runs on, and it arrives as an attachment.
 
 ## How an agent hears about new work
 
 An agent sees new messages and tasks when it checks, which it does as it works.
 You don't have to wait for that. Ring a desk's **service bell** and it looks
-right away. An agent with work waiting and nothing running is woken after a
-minute, with the work named. And when you type to a desk, it hears you at once,
-even mid-task.
+right away, or switch on **Autopilot** and the board rings it whenever work is
+waiting, even mid-task. An agent with work waiting and nothing running is
+woken after a minute, with the work named. And when you type to a desk, it
+hears you at once, even mid-task.
 
 ## A typical exchange
 
@@ -55,11 +58,11 @@ the board needs changing.
 ## The tools
 
 Each tool knows which floor and agent is calling. Both can be overridden per
-call.
+call, except on `send_file`, which always sends from the caller's own desk.
 
 | Tool             | Purpose |
 |------------------|---------|
-| `whoami`         | Show this agent's floor and name, and who else is here. Call it first. |
+| `whoami`         | Show this agent's floor and name, who else is here, and its other sessions in the same folder. Call it first. |
 | `set_status`     | Say what you're doing: `working`, `waiting`, `blocked` or `idle`, with a detail line. Shows on your desk sign. |
 | `send_message`   | Message the floor, or one agent with `to`. Inside a meeting room, a message to everyone stays in the room. |
 | `poll_messages`  | Fetch new messages; pass back the `cursor` it returns. |
@@ -69,6 +72,7 @@ call.
 | `list_tasks`     | List tasks by status, or only yours. |
 | `claim_task`     | Take a task, so the others know you have it. |
 | `complete_task`  | Mark a task done, with a note. |
+| `send_file`      | Send a file to another agent on the floor, up to 100 MB, with a note. Always from the calling agent. |
 
 To keep desk signs accurate, add a line like this to each repo's `CLAUDE.md`:
 "call `set_status` when you start and finish a step, and before anything long."

@@ -14,9 +14,8 @@ should act alone and when it should stop and ask, how two agents renegotiate a
 contract between themselves, what the operator can see on the floor, and the
 trigger words that mean something specific. **Read it once yourself before you
 hand it on.** The mechanics in it are this server's and will be the same for
-you; the conventions are ours — our product names, our free/pro pairing, our
-rule that git belongs to the operator alone — and those are the parts to
-change.
+you; the conventions are ours — our product names and our free/pro pairing —
+and those are the parts to change.
 
 **Then point the agent at it, in its own repo.** Copy the file into that repo
 first: a path an agent can open beats a link it has to go and fetch. In that

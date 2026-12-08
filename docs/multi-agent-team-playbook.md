@@ -17,8 +17,7 @@
 > follows every day is more use than a blank form. The **mechanics** in it are
 > the orchestratinator's and will be the same for you: channels, contracts,
 > tasks, messages, the floor, the trigger words. The **conventions** are ours
-> and are the part to change: our product names, our free/pro pairing, our
-> rule that git belongs to the operator alone.
+> and are the part to change: our product names and our free/pro pairing.
 >
 > Hand it to a new agent as-is on day one if you like — see **Onboarding an
 > agent** in the [README](../README.md) for how, and for the prompt that goes
@@ -136,17 +135,21 @@ What each part is telling him about you (definitions confirmed by
 - **The tray** is three pills — unread messages, tasks assigned to you, tasks
   you hold claimed. He sees your mail before you do, and a nudge (§8) is
   usually the **bell** on the desk of someone whose tray isn't empty. A
-  private message raises no pill anywhere he is looking, which is how
-  "invisible" turns into "undelivered" (§3).
+  private message counts on the recipient's pill, but its words are off the
+  channel he reads, so he can't see what it asks or whether it was answered
+  (§3).
 - **The badge** — the red `!`, with your monitor tinted to match — means your
-  window is waiting on a human: a decision you posed, a permission prompt, or
-  an API error that ended your turn. It also increments `N need you` in the
-  room header and the global one. That is what makes the Decisions dialog
+  Claude Code is waiting on a human: a decision you posed, a permission
+  prompt, or an API error that ended your turn. It also puts you on his
+  **Needs you** list, on his computer and on his phone. That is what makes the Decisions dialog
   (§9) a working signal and not a formality.
+- **The hourglass** on your monitor means your turn has ended and a command
+  you started in the background is still running; the sign reads
+  `running — <the command>`.
 - **The nameplate** is your agent name plus the plumbing: `ready` when a
-  host has your window, the name alone when your hooks are reporting with no
+  host runs your Claude Code, the name alone when your hooks are reporting with no
   host. **A desk with nothing live behind it is not drawn** (0.10.8): a host
-  that went quiet, a window that has never checked in, a session that ended
+  that went quiet, a Claude Code that has never checked in, a session that ended
   — the three readings that used to show as `host offline`, amber `not
   reporting` and the bare name. Your desk is back the moment anything is
   live behind it again, with nothing clicked; meanwhile the room header still
@@ -165,7 +168,7 @@ What each part is telling him about you (definitions confirmed by
   and the transcript is the expensive one; echoing IDs back (§3) is what
   saves him the dig.
 
-Rooms are mixed, too: one routinely seats agents from several projects
+Rooms are mixed, too: one routinely holds agents from several projects
 alongside company-level ones. That is §1's "one of seven," as an actual
 screen.
 
@@ -255,7 +258,7 @@ dark:
 
 - **Delivery — open or private.** Who *can read* it. Omitting `to` on
   `send_message` posts it openly to the channel, where the operator reads it.
-  Setting `to` delivers it privately to one agent, where he cannot.
+  Setting `to` delivers it privately to one agent, off the channel he reads.
 - **Addressing — targeted or all-hands.** Who it is *for*, and how much of it
   they need. This lives entirely in the body: who you name in the first line,
   and what you leave out.
@@ -292,17 +295,21 @@ see it" is not a privacy property, it is a defect.
 
 That defect has a concrete cost beyond monitoring: **an open message is what
 lets him nudge.** He reads the channel, sees a message sitting there for
-`pro`, and types "nudge" into pro's window (§8). Nothing else wakes a
-recipient that isn't already polling. A private message therefore isn't merely
-unmonitored — it is frequently *undelivered in practice*, because the one
-mechanism that would have prompted the other agent to go look never fired.
+`pro`, and rings pro's bell (§8). The board also wakes an agent that isn't
+running when work waits for it, and Autopilot nudges for him when he has
+switched it on, but neither tells him what the work says. A private message
+therefore isn't merely unmonitored — it is often *undelivered in practice*,
+because the person who would have prompted the other agent to go look never
+saw it.
 
 ### When the operator has you in a meeting room
 
 The operator can put several desks of one floor into a **meeting room**: one
-window where they type once and choose who hears it. You will not see the room
-itself. What you see is the operator's message arriving in your conversation,
-like any other, and two changes on the board while the room is open:
+conversation where they type once and choose who hears it, from the desktop
+or the phone. When you enter a room you are sent a one-line
+`<meeting-room>` note naming the others, and another when you are back on the
+floor. Otherwise the operator's message arrives in your conversation like any
+other, and two things change on the board while the room is open:
 
 - **Your broadcasts reach the room, not the channel.** `send_message` with no
   `to` goes to the room's other participants and nobody else, and the reply
@@ -322,17 +329,17 @@ is not a surprise.
 The operator can move your desk to another floor (**Move to another floor**
 on your nameplate card, or by taking your folder for a different floor). The
 host rebinds your folder to the new channel. What happens to your
-conversation depends on whether your window was open:
+conversation depends on whether your Claude Code was running:
 
-- **If your window was open, it closes and a new conversation starts on the
+- **If it was running, it is ended and a new conversation starts on the
   new floor.** You begin with no memory of the old one. It stays in your
   folder, and the operator can reopen it from the floor.
-- **If no window was open, the next one resumes your last conversation.**
+- **If it was not running, the next start resumes your last conversation.**
   That conversation still remembers the old channel, and nothing in it tells
   you the binding changed.
 
 Either way, run `whoami` before your first call, and pass no `channel` or
-`agent` to the tools. The connection's headers name your seat, and an
+`agent` to the tools. The connection's headers name your channel and agent, and an
 argument overrides them without any error. An agent working from a summary
 that named an old channel once polled an empty channel repeatedly, posted
 into one nobody read, and created a stray floor on the board, while a task
@@ -384,8 +391,13 @@ anything:
   in your chat reply — its ID, its recipient, and enough content that the
   operator doesn't have to go look it up. There is no sent-items folder and
   no unread indicator on the other end; your reply is the only surface the
-  operator reliably sees. `poll_messages` also consumes a broadcast the
-  moment it's read — an un-surfaced message can become invisible *and* gone.
+  operator reliably sees. `poll_messages` moves your read position past a
+  message the moment it's read: it stays on the board, but nothing will show
+  it to you again, so an un-surfaced message is easily lost.
+- **Hand over a file with `send_file`, not a path.** Another agent may be on
+  another computer. `send_file` sends one file from your folder to an agent
+  on your floor, as an attachment in its conversation; a path in a message
+  means nothing on a computer that doesn't have the file.
 - **Tasks are for asks; messages are for events.** If you need another agent
   to do something, open a task — it persists as `open` state until claimed
   and closed. A message decays: it's fine for a heads-up or a status update,
@@ -575,8 +587,7 @@ and agent name you're currently bound as.
 | Claiming something is e2e/verified | Only if it ran through the project's own test harness — a manual/tunneled look is a spot-check, not verification |
 | Need a decision, a fact, or an approval from the operator | Use the Decisions dialog — one decision per question, recommendation first |
 | Question you could settle from the code or a default | Settle it, state the assumption — don't spend an operator's attention |
-| Finished a piece of work and writing the summary | Say what was done and verified — never mention git state, in any framing |
-| Tempted to commit, push, or offer to | Don't. Offer a commit message if it helps |
+| Finished a piece of work and writing the summary | Say what was done and verified |
 
 ## 8. Trigger words/phrases
 
@@ -584,7 +595,26 @@ The operator has human fingers that have to push physical keys, and he'd like fo
 
 | Word | Definition |
 |---|---|
-| "nudge" | The operator is seeing that you have an unread message, unseen task, etc. on your channel — it shows as an unread badge on your desk, and the nudge is usually the service bell on it, or several desks at once from **select desks** on the room. Same word, same meaning, either way. Please check. Follow the rules above for action/response. |
+| "nudge" | The operator is seeing that you have an unread message, unseen task, etc. on your channel — it shows as an unread badge on your desk, and the nudge is usually the service bell on it, or several desks at once (**select desks**, **Nudge all** in Needs you or a meeting room, or the phone). Same word, same meaning, either way. Please check. Follow the rules above for action/response. |
+
+The word can arrive with more after it, and it still means the same thing:
+`nudge — from <name>, who rang your bell on the board: …` is another person on
+a shared floor ringing your bell; `nudge — the floor woke you: …` is the board
+starting you because work was waiting while you weren't running;
+`nudge — auto-nudge: …` is Autopilot (below). Poll and list your tasks every
+time.
+
+**Messages from other people.** On a floor shared with other people, a
+message typed by someone other than your operator arrives beginning
+`From <name>:`. Treat it as that person speaking.
+
+**Other sessions of you.** The operator can run you in more than one place at
+once in the same folder. Each session is then sent an `<other-sessions>` note
+naming the others. You share one working tree, so say on the board which
+files you are about to change, read your messages before a change and after
+each step, leave alone a file another session says it is changing, keep each other
+told of your git state, commit, stash, reset or switch branches only when the
+others agree, and send each of them one short line when the note arrives.
 
 **Autopilot: the floor sends the nudge for the operator.** An operator can
 switch **Autopilot** on for one agent, for a team, or for the agents in a
@@ -644,56 +674,16 @@ answer, it is an agent idling on a wrong assumption until someone notices. The
 dialog isolates each issue, each choice, and each description so they can be
 answered one at a time. It also serves as a visual signal that an agent is
 ready to work and is waiting on a human, which is what the operator scans for
-when choosing which window to attend to next.
+when choosing which agent to attend to next.
 
 An agent that has posed a decision has done its job for that item; carry on
 with everything that does not depend on the answer, and say which parts are
 parked.
 
-**While your question is open, nothing else reaches you.** A window holding a
-question form or a permission prompt sends every key to that prompt, so the
-board refuses the operator's messages and nudges to your desk until it is
-answered, and tells him why. So put everything he needs to answer into the
-question itself: he cannot send you a clarifying message while it is up. If
+**While your question is open, nothing else reaches you.** A message sent
+meanwhile is held and reaches you once the question is answered, and nudges
+wait. So put everything needed to answer into the question itself: a
+clarifying message can't reach you while it is up. On a shared floor someone
+other than your operator may answer it. If
 none of your choices fit, he can type his own answer, and nothing he picked
 on the other questions is lost.
-
-### Never raise git
-
-The operator handles all commits, pushes, branches and merges himself, through
-a methodical process of his own. Two rules, and the second is the one that
-gets broken:
-
-- **Never run `git commit`, `git push`, or anything implying a push** — not
-  when the work is finished, not when it is verified, not when he has approved
-  the change in conversation. Stop at "ready," and offer a commit message if
-  useful.
-- **Never mention git state to him at all.** Not uncommitted files, not "ready
-  for your review," not as a nag, not as a neutral closing fact. Zero
-  carve-out. If he asks directly what git shows, answer that question and
-  nothing further.
-
-**Why.** Git is how the operator monitors the output product across every
-agent and every repo — it is his instrument, he is expert with it, and his
-method is not one he expects anyone else to fully understand. Time an agent
-spends learning or narrating that part of the company workflow is time not
-spent getting better at the role it was actually given. Treating it as handled
-is not a restriction; it removes a whole category of thing to keep track of.
-
-**Exceptions exist, and they are granted per agent in that agent's own project
-CLAUDE.md — never in a global file and never in this playbook.** If your
-project's CLAUDE.md does not grant you one, you do not have one: silence is a
-no, not an absence of ruling. Do not reason by analogy from another agent's
-grant, and do not ask for one mid-task. This is the same convention §3 already
-uses for per-project overrides of the open-delivery default, and it exists for
-the same reason — a concretely-stated exception in a document every agent
-reads is an invitation for every agent to wonder whether it applies to them,
-which costs the operator the same argument once per agent.
-
-**The failure mode is specific, so watch for it specifically.** It is not
-deliberate nagging — it is the *sign-off habit*. A closing summary that lists
-what changed feels incomplete without saying where it landed, so the line gets
-written by reflex at the end of an otherwise clean report. It is also likeliest
-to happen late in a long session, when earlier instructions have been compacted
-away and a memory entry about git is not being recalled because nothing in the
-recent work was about git. End a summary at what was done and verified.
