@@ -1723,7 +1723,7 @@ const WHOLE_TAG = /^\s*<([A-Za-z][\w-]*)>[\s\S]*<\/[A-Za-z][\w-]*>\s*$/;
  */
 export const LEAD_NOTICE_TAG = 'meeting-lead';
 const leadWrap = (t) => `<${LEAD_NOTICE_TAG}>${t}</${LEAD_NOTICE_TAG}>`;
-export function roomNoticeText(kind, others = [], operators = [], { lead = null, me = null, was = '', name = (a) => a } = {}) {
+export function roomNoticeText(kind, others = [], operators = [], { lead = null, me = null, was = '', gone = false, name = (a) => a } = {}) {
   const wrap = (t) => `<${ROOM_NOTICE_TAG}>${t}</${ROOM_NOTICE_TAG}>`;
   const list = (xs) => (xs.length === 1 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
   // A room holding two operators' agents (board.relay v5, a shared
@@ -1736,7 +1736,7 @@ export function roomNoticeText(kind, others = [], operators = [], { lead = null,
     return wrap(`You have left the meeting room and are back on the floor. ${several ? 'The operators\' messages are' : 'The operator\'s messages are'} addressed to you again, and your broadcasts reach the whole floor. This note needs no reply.`);
   }
   // Who leads the room changed while the desk was in it (0.17.14).
-  if (kind === 'lead') return leadWrap(`${leadNoticeWords(lead, me, was, name)} This note needs no reply.`);
+  if (kind === 'lead') return leadWrap(`${leadNoticeWords(lead, me, was, name, gone)} This note needs no reply.`);
   const people = several ? `their operators, ${list(ops)}` : 'the operator';
   const names = others.length ? `${list(others)} and ${people}` : people;
   const led = lead ? ` ${leadNoticeWords(lead, me, '', name)}` : '';
@@ -1766,17 +1766,27 @@ const LEAD_BRIEF = 'You lead this meeting. The operator wants questions for them
  * What a desk in a meeting is told about who leads it, inside a room notice.
  * `lead`: the leader's id or null; `me`: the desk told; `was`: the leader it
  * was told of before ('' for nobody), so a lead that hands over is told so.
+ * `gone`: that former lead is no longer present in the room (removed,
+ * brought back, moved, its desk gone or absent), so it cannot answer.
  * Permission prompts are not rerouted, and the others are told so: a lead
  * cannot allow another desk's tool use (coordinator's call, 2026-12-08).
  */
-export function leadNoticeWords(lead, me, was = '', name = (a) => a) {
+export function leadNoticeWords(lead, me, was = '', name = (a) => a, gone = false) {
   if (lead && lead === me) return LEAD_BRIEF;
   // Handing over: a lead let go still answers what was already passed to it,
   // and the others are told so. Without it, a member whose question the lead
   // had already answered asked the operator again when the lead was turned
   // off, and held the opposite answer (desktop-dev's Lead walk, F1).
   const handed = was && was === me ? 'You no longer lead this meeting. Still answer, on the board, the questions already passed to you. ' : '';
-  const pending = was && was !== me ? ` A question you already sent to ${name(was)} is still theirs to answer, on the board: do not ask it again.` : '';
+  // A former lead that left the room answers nothing more: passLeadMail
+  // passes only present desks' mail, and a member told "do not ask it
+  // again" held a question nobody would answer (QA's M1 at 72be6cd). So a
+  // member whose question went to a lead that left is told to ask again:
+  // the new lead on the board, or the operator directly, which a new
+  // AskUserQuestion reaches (a new request id; leadReroute finds no lead).
+  const pending = !was || was === me ? ''
+    : gone ? ` ${name(was)} left the meeting, so a question you sent ${name(was)} that has not been answered on the board will not be: ask it again${lead ? `, of ${name(lead)} on the board` : ', of the operator directly'}.`
+    : ` A question you already sent to ${name(was)} is still theirs to answer, on the board: do not ask it again.`;
   if (lead) {
     const who = name(lead);
     return `${handed}${who} leads this meeting. Send questions for the operator to ${who} on the board (mcp__orchestratinator__send_message to "${lead}"), not to the operator: ${who} gathers them, asks the operator, and answers you there. A question you ask the operator directly with AskUserQuestion is passed to ${who} the same way. Permission prompts still come to the operator.${lead !== was ? pending : ''}`;
@@ -1839,7 +1849,7 @@ export function leadNoticePlan(rooms, told) {
       const t = toldBy.get(deskKey(r.channel, a));
       if (!t || t.meeting_id !== r.id) continue;
       const was = t.lead ?? '';
-      if (was !== lead) out.push({ channel: r.channel, agent: a, room: r.id, lead: lead || null, was });
+      if (was !== lead) out.push({ channel: r.channel, agent: a, room: r.id, lead: lead || null, was, gone: !!was && !r.present.includes(was) });
     }
   }
   return out;
@@ -6110,7 +6120,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     for (const n of leadNoticePlan(leadRooms, store.listRoomTold())) {
       const check = hostedOrWhyNot(n.channel, n.agent);
       if (check.error || askingWhy(live.pending.get(deskKey(n.channel, n.agent))) || signedOutWhy(check.hosted)) continue;
-      store.enqueueHostWork(check.hosted.host_id, n.channel, n.agent, 'chat', { text: roomNoticeText('lead', [], [], { lead: n.lead, me: n.agent, was: n.was, name: (a) => store.agentLabel?.(a) ?? a }), notice: true });
+      store.enqueueHostWork(check.hosted.host_id, n.channel, n.agent, 'chat', { text: roomNoticeText('lead', [], [], { lead: n.lead, me: n.agent, was: n.was, gone: n.gone, name: (a) => store.agentLabel?.(a) ?? a }), notice: true });
       live.wake(check.hosted.host_id);
       store.setRoomToldLead(n.channel, n.agent, n.lead ?? '');
     }

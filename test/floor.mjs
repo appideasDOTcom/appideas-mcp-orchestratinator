@@ -7432,6 +7432,9 @@ try {
     eq(leadNoticePlan([LR('bo')], [told('bo', null, 2)]), [], 'a desk not yet told of this room hears the lead in its enter notice instead');
     eq(leadNoticePlan([LR('bo', false)], [told('bo', '')]), [], 'a room that is not open tells nobody');
     eq(leadNoticePlan([LR(null)], [told('bo', 'bo'), told('cy', 'bo')]).map((n) => [n.agent, n.was]), [['bo', 'bo'], ['cy', 'bo']], 'a lead turned off is said to everyone told of it');
+    // M1 of QA's 0.17.14 review: a former lead no longer in the room answers
+    // nothing more, and the plan says so; one still present is not gone.
+    eq(leadNoticePlan([LR(null)], [told('bo', 'dee'), told('cy', 'bo')]).map((n) => [n.agent, n.was, n.gone]), [['bo', 'dee', true], ['cy', 'bo', false]], 'a former lead that left the room is gone; one still in it is not');
     const one = (t) => new RegExp(`^<${ROOM_NOTICE_TAG}>[^\\n]*</${ROOM_NOTICE_TAG}>$`).test(t);
     const eCy = roomNoticeText('enter', ['bo'], [], { lead: 'bo', me: 'cy' });
     assert(one(eCy) && /bo leads this meeting/.test(eCy) && /mcp__orchestratinator__send_message to "bo"/.test(eCy), `the enter notice names the lead and how to reach it, in one tagged line — ${eCy}`);
@@ -7448,6 +7451,12 @@ try {
     // asked the operator again when the lead was turned off.
     assert(/A question you already sent to bo is still theirs to answer, on the board: do not ask it again\./.test(offCy), `and that a question already sent to the old lead is still its to answer — ${offCy}`);
     assert(/still theirs/.test(roomNoticeText('lead', [], [], { lead: 'dee', me: 'cy', was: 'bo' })) && !/still theirs/.test(roomNoticeText('lead', [], [], { lead: 'bo', me: 'cy', was: '' })), 'a lead changed says it too; a first lead has nothing pending to say');
+    // M1: a lead that LEFT cannot answer, so its members are told to ask again.
+    const goneOff = roomNoticeText('lead', [], [], { lead: null, me: 'cy', was: 'bo', gone: true });
+    assert(oneL(goneOff) && /bo left the meeting, so a question you sent bo that has not been answered on the board will not be: ask it again, of the operator directly\./.test(goneOff) && !/do not ask it again|still theirs/.test(goneOff), `a lead that left: ask the operator again, never "do not ask it again" — ${goneOff}`);
+    const goneNew = roomNoticeText('lead', [], [], { lead: 'dee', me: 'cy', was: 'bo', gone: true });
+    assert(/ask it again, of dee on the board\./.test(goneNew) && !/still theirs/.test(goneNew), `and with a new lead, ask that lead — ${goneNew}`);
+    assert(/still theirs/.test(roomNoticeText('lead', [], [], { lead: null, me: 'cy', was: 'bo', gone: false })), 'a former lead still in the room keeps what was passed to it');
     // F3: names as the operator reads them, the id where a tool needs it.
     const nm = (a) => ({ bo: 'Bo (bo)', cy: 'Cy (cy)' })[a] ?? a;
     const named = roomNoticeText('lead', [], [], { lead: 'bo', me: 'cy', was: '', name: nm });
@@ -7631,11 +7640,24 @@ try {
     await lmcp('max', 'poll_messages', {});
 
     await lop('/api/floor/meeting/lead', { id: lid, agent: 'ned' });
+    await floor();
     await lWork();
+    // M1 of QA's 0.17.14 review: a question passed to a lead that then
+    // LEAVES the room must still reach the operator. It went to ned; ned is
+    // taken out; lia is told to ask again, and a new ask stands for him.
+    await lEvents([qAsk('lia', 'lq-4')]);
+    eq((await lWork()).filter((x) => x.kind === 'permission' && x.agent === 'lia').map((x) => x.payload.request_id), ['lq-4'], 'the fixture: lia\'s question went to ned');
     lr = await lop('/api/floor/meeting/participants', { id: lid, agents: ['lia', 'max'] });
     lf = await floor();
     eq(lf.meetings.find((m) => m.id === lid)?.lead, null, 'a lead taken out of the meeting leads it no more');
     eq((await notesOf()).at(-1)?.code, 'lead_left', 'and the room says so');
+    const leftTold = (await lWork()).filter((x) => x.kind === 'chat' && new RegExp(`^<${LEAD_NOTICE_TAG}>`).test(x.payload.text) && x.agent === 'lia');
+    assert(leftTold.length === 1 && /ned\)? left the meeting, so a question you sent .* will not be: ask it again, of the operator directly/i.test(leftTold[0].payload.text) && !/do not ask it again/.test(leftTold[0].payload.text),
+      `a member is told the lead that left will not answer, and to ask the operator again — ${leftTold[0]?.payload?.text}`);
+    await lEvents([qAsk('lia', 'lq-5')]);
+    lf = await floor();
+    eq(lf.channels.find((c) => c.channel === LCH)?.desks.find((d) => d.agent === 'lia')?.permission?.request_id, 'lq-5', 'and asked again, the question stands for the operator: nothing swallows it');
+    await lEvents([{ type: 'ask', channel: LCH, agent: 'lia', request_id: 'lq-5', gone: true }]);
     lr = await lop('/api/floor/meeting/participants', { id: lid, agents: ['lia', 'max', 'ned'] });
     eq((await floor()).meetings.find((m) => m.id === lid)?.lead, null, 'added again, it is a member until somebody makes it lead');
   }

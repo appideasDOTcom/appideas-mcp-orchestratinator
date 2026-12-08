@@ -7773,7 +7773,12 @@
   function meetingFollowLead(r) {
     const m = ui.meeting;
     if (!m) return;
-    if (!m.leadBusy) m.lead = r.lead?.agent ?? null;
+    // Not while a change is in flight, and not from a poll asked before the
+    // last change was answered: that poll can land after the POST and carry
+    // the lead from before it (QA's L4 at 72be6cd: No lead, then Cy again for
+    // 1.8 s). A payload with no askedAt (none was stamped) is taken.
+    const asked = floor?.askedAt;
+    if (!m.leadBusy && !(asked != null && asked < (m.leadAt ?? 0))) m.lead = r.lead?.agent ?? null;
     const top = Number(r.note_id) || 0;
     if (m.noteSeen == null) { m.noteSeen = top; return; }
     if (top <= m.noteSeen || m.noteReading) return;
@@ -7798,11 +7803,14 @@
     if (!m?.id || m.phase !== 'live') return;
     m.lead = agent;
     m.leadBusy = true;
+    // The select stays usable while a change is in flight (L3), so a second
+    // choice can follow the first: only the newest one's answer counts.
+    const seq = (m.leadSeq = (m.leadSeq ?? 0) + 1);
     render();
     post('./api/floor/meeting/lead', { id: m.id, agent })
-      .then((got) => { if (ui.meeting === m && got) m.lead = got.lead?.agent ?? null; })
+      .then((got) => { if (ui.meeting === m && got && seq === m.leadSeq) m.lead = got.lead?.agent ?? null; })
       .catch((err) => { if (ui.meeting === m) meetingNote(`The lead was not changed: ${err?.message ?? 'the board did not answer'}`, 'bad'); })
-      .finally(() => { m.leadBusy = false; render(); tick(); });
+      .finally(() => { if (seq === m.leadSeq) m.leadBusy = false; m.leadAt = Date.now(); render(); tick(); });
   }
 
   function meetingFollowRecord(agents, rev, own = false) {
@@ -8602,11 +8610,30 @@
     // it, whoever's agents they are (costmo).
     const leadSlot = wrap.querySelector('.m-leadslot');
     const leadNames = m.parts.map((p) => [p.agent, meetPersona(p.agent)]);
-    const leadSig = JSON.stringify([m.phase, m.lead ?? null, leadNames, !!m.leadBusy]);
+    // Kept, not rebuilt, while the same names stand: rebuilt on a choice (and
+    // disabled while it was in flight), the select dropped keyboard focus to
+    // the body (QA's L3 at 72be6cd). So it stays enabled while the change is
+    // in flight (aria-busy says so; a second choice is a later change), its
+    // options are written in place, and a rebuild puts focus back.
+    const leadSig = JSON.stringify([m.phase, m.lead ?? null, leadNames]);
     if (leadSlot.dataset.sig !== leadSig) {
+      const old = leadSlot.querySelector('.m-lead-pick');
+      const had = !!old && document.activeElement === old;
+      const tmp = document.createElement('div');
+      tmp.innerHTML = meetingLeadSelect(leadNames, m.lead ?? null, m.phase === 'live');
+      const fresh = tmp.firstElementChild;
+      if (old && old.options.length === fresh.options.length && [...old.options].every((o, i) => o.value === fresh.options[i].value)) {
+        [...fresh.options].forEach((o, i) => { old.options[i].textContent = o.textContent; old.options[i].selected = o.selected; });
+        old.className = fresh.className;
+        old.disabled = fresh.disabled;
+      } else {
+        leadSlot.replaceChildren(fresh);
+        if (had && !fresh.disabled) fresh.focus();
+      }
       leadSlot.dataset.sig = leadSig;
-      leadSlot.innerHTML = meetingLeadSelect(leadNames, m.lead ?? null, m.phase === 'live' && !m.leadBusy);
     }
+    const pick = leadSlot.querySelector('.m-lead-pick');
+    if (pick) pick.setAttribute('aria-busy', m.leadBusy ? 'true' : 'false');
 
     // Who is in it, each with its state at a glance, its stop sign and a way
     // back to the floor.
@@ -10470,6 +10497,9 @@
   }
 
   async function pollOnce() {
+    // When this poll was asked: a meeting's lead read from an answer asked
+    // before the last lead change landed is older than it (meetingFollowLead).
+    const asked = Date.now();
     try {
       const r = await fetch('./api/floor', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
       // A board that has just started, its own host not back yet (0.17.6,
@@ -10481,7 +10511,7 @@
         const next = await r.json();
         ui.floorUnheard = false;
         ui.starting = !!next.starting && floorRead && !!floor;
-        if (!ui.starting) { floor = next; floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); window.orchHeader?.floor(floor); offerFirstTeam(); }
+        if (!ui.starting) { floor = next; floor.askedAt = asked; floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); window.orchHeader?.floor(floor); offerFirstTeam(); }
       } else {
         const body = await r.json().catch(() => null);
         // Refused until somebody acts (the license is on another computer,
@@ -12083,8 +12113,9 @@
     if (ui.attnTimer || !ui.floorTab || !APP_UA.test(navigator.userAgent)) return;
     const read = async () => {
       try {
+        const asked = Date.now();
         const r = await fetch('./api/floor', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
-        if (r.ok && !ui.on) { floor = await r.json(); floorRead = true; }
+        if (r.ok && !ui.on) { floor = await r.json(); floor.askedAt = asked; floorRead = true; }
         attnFails = r.ok ? 0 : attnFails + 1;
       } catch { attnFails += 1; /* the board's own dot already reports the connection */ }
       attnHeldUntil = Date.now() + (window.pollHold?.(attnFails, !!floor?.viewer?.remote) ?? 0);
