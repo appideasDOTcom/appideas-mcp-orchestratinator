@@ -1307,7 +1307,7 @@ Released as core v0.17.11 = main c0ddb48 (PR #82's merge, the tree of
   `mutants-team.suite.json`, `mutants-team.page.json`,
   `mutants-team-guest.page.json` and `mutants-0-17-11-qa.suite.json` (10,
   all red beside green controls).
-- **Owed to 0.17.13, as its first items** (QA, 9090; deferred from 0.17.12 by costmo's ruling, QA 9152):
+- **Owed to 0.17.13, as its first items** (QA, 9090; deferred from 0.17.12 by costmo's ruling, QA 9152). **All closed in 0.17.13** ("The 0.17.13 round", above):
   - Take a desk (`POST /api/floor/desk`) still refuses a CJK agent or floor
     name with `bad_name` (`src/floor.js` near 6850, words near 1395). It
     should take the wizard's fallback.
@@ -1442,7 +1442,7 @@ before desktop 0.17.10, by his ruling: a 0.17.9 desktop's Move license
 here on an account with every seat in use gets 409 `seat_choice_needed`,
 which it reads as "The service didn't answer". That is a known gap, and
 0.17.10 fixes it.
-- **Owed before core 0.17.10 ships** (QA 8829; desktop and phone owe
+- **Owed before core 0.17.10 ships; core's half closed in 0.17.13 (the defensive `used >= total`; no sentence of its own for a seat free)** (QA 8829; desktop and phone owe
   the same): service.tunnel **v32.1** (QA's F3 on service #12) withdrew
   "all in use" for `seats.total > 1`. It holds only when `seats.used ==
   seats.total`. With a seat free, `license_elsewhere` means the board is
