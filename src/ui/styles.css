@@ -765,6 +765,23 @@ body.view-floor main > .panel:not(.panel-floor) { display: none; }
 .panel-floor > .chips { padding-top: 10px; }
 .panel-floor > .floor-body { padding-bottom: 14px; }
 
+/* The floor's head (Needs you … Meetings) sticks under the top bar once it
+   reaches it, and stays in view for the rest of the page (costmo, 0.17.14;
+   site-designer's PROPOSAL v1 §6: its own surface and bottom rule, no
+   shadow, the floor chips under it scroll away). The panel clips rather
+   than hides its overflow: `hidden` makes the panel a scroll container,
+   and a sticky child then sticks to the panel, which never scrolls, so it
+   never stuck. `clip` keeps the rounded corners and makes no scroll
+   container. --topbar-h is the top bar's height as drawn now (floor.js
+   keeps it with a ResizeObserver: the bar wraps on a narrow window).
+   z-index: nothing positioned scrolls under the head today (the rooms
+   are SVG), so its mutant survives by design; it keeps a positioned
+   element added to the floor later from painting over the stuck head. */
+.panel-floor { overflow: clip; }
+.panel-floor > .panel-head {
+  position: sticky; top: var(--topbar-h, 0px); z-index: 9;
+  background: var(--surface);
+}
 .floor-body { display: flex; gap: 14px; align-items: flex-start; }
 .rooms { flex: 1 1 auto; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .rooms > .q-empty { padding: 28px; text-align: center; }
@@ -2098,7 +2115,7 @@ body.popout .deskpanel.pop-wide:has(> .p-deskslot) {
    told apart by its shirt colour (--m-c), the one thing that tells two
    desks apart on the floor. */
 body.meeting .deskpanel { display: flex; flex-direction: column; }
-.m-head .m-addslot { margin-left: auto; }
+.m-head .m-leadslot { margin-left: auto; }
 .m-add { font-size: 12px; max-width: 220px; }
 .m-parts { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); flex: none; }
 .m-empty { font-size: 12px; }
@@ -2108,6 +2125,15 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
   font-size: 12px; background: var(--surface);
 }
 .m-part .m-state { font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+/* A meeting's lead (0.17.14; site-designer's PROPOSAL v1 §2): the flag and
+   LEAD in the accent between the name and the state, the flag before its
+   To chip's name, and the head's select in the accent while one leads. */
+.m-part .m-lead { display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--accent); }
+.m-leadGlyph { width: 12px; height: 12px; flex: none; vertical-align: -1px; }
+.m-to .m-to-one .m-leadGlyph { margin-right: 4px; color: var(--accent); }
+.m-lead-pick { font-size: 12px; max-width: 220px; color: var(--muted); }
+.m-lead-pick.on { color: var(--accent); border-color: var(--accent); }
+.m-lead-pick option { color: var(--text); }
 /* The box is a control: a click outside its buttons hides or shows this
    desk's part of the transcript. Hidden reads as off without dimming its
    badges, bell or stop sign, which all still work. */

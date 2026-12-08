@@ -6173,6 +6173,28 @@
      (a reload lost its record; it was typed into the windows). */
   const MEET_GROUP_MS = 120_000;
 
+  /* A meeting's lead (0.17.14): the word and the flag are costmo's pick by
+     dialog, the control site-designer's (PROPOSAL v1 §2). The flag is drawn
+     in the room's own glyph style; in a <select>'s text, where no SVG can
+     go, it is U+2691. LEAD_NONE is the "No lead" option's value: no agent id
+     is empty, and an empty value is what a select reads before a choice. */
+  const LEAD_FLAG = '<path d="M3.6 1.6v12.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M4.4 2.2h8.4l-2.1 3.3 2.1 3.3H4.4z" fill="currentColor"/>';
+  const LEAD_TITLE = 'Who sorts questions for you and keeps this meeting moving. Questions for you from the others go to the lead first.';
+  const LEAD_NONE = '-none-';
+  /**
+   * The room head's lead control: `names` is [[agent, persona], …] in the
+   * room's order, `lead` the leading agent or null. Every participant by
+   * name, a divider, then No lead. The select's own face is its chosen
+   * option, so the chosen one reads "⚑ Lead: <name>" and the rest plain.
+   */
+  function meetingLeadSelect(names, lead, enabled = true) {
+    const h = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    const led = !!lead && names.some(([a]) => a === lead);
+    const opts = names.map(([a, who]) => `<option value="${h(a)}"${a === lead ? ' selected' : ''}>${a === lead ? `\u2691 Lead: ${h(who)}` : h(who)}</option>`).join('');
+    return `<select class="input m-lead-pick${led ? ' on' : ''}" data-act="m-lead" aria-label="Who leads this meeting" title="${h(LEAD_TITLE)}"${enabled && names.length ? '' : ' disabled'}>`
+      + `${opts}${names.length ? '<option disabled>\u2500\u2500\u2500\u2500\u2500\u2500</option>' : ''}<option value="${LEAD_NONE}"${led ? '' : ' selected'}>No lead</option></select>`;
+  }
+
   /** The window name a meeting room is opened under: one per room. */
   const meetingName = (key) => `orch-meeting:${key}`;
 
@@ -7712,6 +7734,50 @@
       .finally(() => m.leaving.delete(agent));
   }
 
+  /**
+   * The lead as the board has it (0.17.14), and what the board says in the
+   * room about it: who leads now, no lead, the lead gone, a member's
+   * question passed to the lead. The board keeps those as notes on the
+   * meeting (`notes` on /meeting/turns, codes lead_*), written whichever
+   * window or phone made the change, so every window says each one once.
+   * `note_id` on the meeting is the newest note's id: the notes are read
+   * only when it moves. Notes from before this window opened are not said.
+   */
+  function meetingFollowLead(r) {
+    const m = ui.meeting;
+    if (!m) return;
+    if (!m.leadBusy) m.lead = r.lead?.agent ?? null;
+    const top = Number(r.note_id) || 0;
+    if (m.noteSeen == null) { m.noteSeen = top; return; }
+    if (top <= m.noteSeen || m.noteReading) return;
+    m.noteReading = true;
+    fetch(`./api/floor/meeting/turns?id=${encodeURIComponent(m.id)}&limit=1`).then((x) => x.json())
+      .then((got) => {
+        if (ui.meeting !== m) return;
+        for (const n of got?.notes ?? []) {
+          if (n.id <= m.noteSeen) continue;
+          if (String(n.code ?? '').startsWith('lead_')) meetingNote(n.text);
+        }
+        m.noteSeen = Math.max(m.noteSeen, ...(got?.notes ?? []).map((n) => n.id));
+        render();
+      })
+      .catch(() => {})
+      .finally(() => { m.noteReading = false; });
+  }
+
+  /** Make `agent` the meeting's lead, or none (null). The board answers with the lead as it stands. */
+  function meetingSetLead(agent) {
+    const m = ui.meeting;
+    if (!m?.id || m.phase !== 'live') return;
+    m.lead = agent;
+    m.leadBusy = true;
+    render();
+    post('./api/floor/meeting/lead', { id: m.id, agent })
+      .then((got) => { if (ui.meeting === m && got) m.lead = got.lead?.agent ?? null; })
+      .catch((err) => { if (ui.meeting === m) meetingNote(`The lead was not changed: ${err?.message ?? 'the board did not answer'}`, 'bad'); })
+      .finally(() => { m.leadBusy = false; render(); tick(); });
+  }
+
   function meetingFollowRecord(agents, rev, own = false) {
     const m = ui.meeting;
     if (!m || m.phase !== 'live') return;
@@ -8024,6 +8090,7 @@
     if (Array.isArray(floor?.meetings) && m.phase === 'live') {
       const r = floor.meetings.find((x) => x.id === m.id);
       if (r) meetingFollowRecord(r.agents ?? [], r.rev ?? 0);
+      if (r) meetingFollowLead(r);
       else if (Date.now() - (m.touchedAt ?? 0) > 3000) await meetingTouch();
     }
     if (m.phase !== 'live') return;
@@ -8369,6 +8436,7 @@
           <span class="p-persona-read">Meeting room</span>
           <span class="mono muted">${esc(floorTitle(m.channel))}</span>
         </div>
+        <span class="m-leadslot"></span>
         <span class="m-addslot"></span>
         <button class="btn" data-act="m-end" title="Every desk goes back to the floor. The room stays in Recent meeting rooms for Resume.">End meeting</button>
       </div>
@@ -8501,6 +8569,18 @@
       </select>`;
     }
 
+    // Who leads the meeting (0.17.14; site-designer's PROPOSAL v1 §2): one
+    // select in the head, left of Add a desk. Muted "No lead" with none; the
+    // flag, "Lead:" and the name in the accent with one. Any operator may set
+    // it, whoever's agents they are (costmo).
+    const leadSlot = wrap.querySelector('.m-leadslot');
+    const leadNames = m.parts.map((p) => [p.agent, meetPersona(p.agent)]);
+    const leadSig = JSON.stringify([m.phase, m.lead ?? null, leadNames, !!m.leadBusy]);
+    if (leadSlot.dataset.sig !== leadSig) {
+      leadSlot.dataset.sig = leadSig;
+      leadSlot.innerHTML = meetingLeadSelect(leadNames, m.lead ?? null, m.phase === 'live' && !m.leadBusy);
+    }
+
     // Who is in it, each with its state at a glance, its stop sign and a way
     // back to the floor.
     const partsEl = wrap.querySelector('.m-parts');
@@ -8513,7 +8593,7 @@
         pills: d ? signPills(d) : [], nudge: d?.nudge ?? null, off: m.hide.has(p.agent),
       };
     });
-    const partsSig = JSON.stringify(parts.map((x) => [x.p.agent, x.d?.persona, x.d?.shirt, x.d?.hair, x.st, x.word, x.waits, x.stop, x.pills, x.nudge, x.off, x.d?.autopilot?.on ? (x.d.autopilot.paused ? 2 : 1) : 0]));
+    const partsSig = JSON.stringify(parts.map((x) => [x.p.agent, m.lead === x.p.agent, x.d?.persona, x.d?.shirt, x.d?.hair, x.st, x.word, x.waits, x.stop, x.pills, x.nudge, x.off, x.d?.autopilot?.on ? (x.d.autopilot.paused ? 2 : 1) : 0]));
     if (partsEl.dataset.sig !== partsSig) {
       partsEl.dataset.sig = partsSig;
       // The row is drawn whole, and a poll redraws it whenever a desk's
@@ -8545,7 +8625,7 @@
       partsEl.innerHTML = parts.length ? parts.map(({ p, d, st, word, stop, pills, nudge, off }) => `
         <span class="m-part s-${esc(st)}${pills.some((x) => x.act === 'unread') ? ' has-unread' : ''}${off ? ' m-off' : ''}" role="listitem" tabindex="0" data-act="m-show" data-shown="${off ? 'no' : 'yes'}" title="${esc(showTitle(p.agent, d?.persona ?? p.agent))}" data-for-channel="${esc(m.channel)}" data-for-agent="${esc(p.agent)}" style="--m-c:${esc(d?.shirt ?? 'var(--muted)')};--m-h:${esc(d?.hair ?? 'var(--muted)')}">
           <span class="m-row m-row-name">
-          <b>${esc(d?.persona ?? p.agent)}</b>
+          <b>${esc(d?.persona ?? p.agent)}</b>${m.lead === p.agent ? `<span class="m-lead" title="${esc(LEAD_TITLE)}"><svg class="m-leadGlyph" viewBox="0 0 16 16" aria-hidden="true">${LEAD_FLAG}</svg>Lead</span>` : ''}
           <span class="m-state">${esc(word)}</span>${off ? '<span class="m-off-word">hidden</span>' : ''}
           <button class="btn m-remove" data-act="m-remove" title="Take ${esc(d?.persona ?? p.agent)} out of the meeting room: back on the floor, its own chat working there again" aria-label="Remove ${esc(d?.persona ?? p.agent)} from the meeting room">✕</button>
           </span>
@@ -8591,12 +8671,12 @@
     const to = meetingTo(inRoomNow, m.to);
     const everyone = to.length === m.parts.length;
     const toEl = wrap.querySelector('.m-to');
-    const toSig = JSON.stringify([m.parts.map((p) => [p.agent, meetPersona(p.agent), meetColour(p.agent), meetHair(p.agent)]), to]);
+    const toSig = JSON.stringify([m.parts.map((p) => [p.agent, meetPersona(p.agent), meetColour(p.agent), meetHair(p.agent)]), to, m.lead ?? null]);
     if (toEl.dataset.sig !== toSig) {
       toEl.dataset.sig = toSig;
       toEl.innerHTML = m.parts.length ? `<span class="muted m-to-label">To</span>
         <button type="button" class="chip${everyone ? ' on' : ''}" data-act="m-to-all" aria-pressed="${everyone}">everyone</button>
-        ${m.parts.map((p) => `<button type="button" class="chip m-to-one${to.includes(p.agent) ? ' on' : ''}" data-act="m-to" data-agent="${esc(p.agent)}" aria-pressed="${to.includes(p.agent)}" title="${esc(meetingToTitle(inRoomNow, m.to, p.agent, meetPersona(p.agent)))}" style="--m-c:${esc(meetColour(p.agent))};--m-h:${esc(meetHair(p.agent))}">${esc(meetPersona(p.agent))}</button>`).join('')}` : '';
+        ${m.parts.map((p) => `<button type="button" class="chip m-to-one${to.includes(p.agent) ? ' on' : ''}" data-act="m-to" data-agent="${esc(p.agent)}" aria-pressed="${to.includes(p.agent)}" title="${esc(meetingToTitle(inRoomNow, m.to, p.agent, meetPersona(p.agent)))}" style="--m-c:${esc(meetColour(p.agent))};--m-h:${esc(meetHair(p.agent))}">${m.lead === p.agent ? `<svg class="m-leadGlyph" viewBox="0 0 16 16" aria-label="Lead">${LEAD_FLAG}</svg>` : ''}${esc(meetPersona(p.agent))}</button>`).join('')}` : '';
     }
     const ta = $('p-text');
     ta.placeholder = ui.boardDown ? ui.boardDown : !to.length ? 'Choose who hears this…' : everyone ? 'Message everyone in the room… (start with @name for some)' : `Message ${to.map(meetPersona).join(', ')}…`;
@@ -11800,8 +11880,22 @@
     const row = e.target?.closest?.('.p-slash-row');
     if (row) { e.preventDefault(); takeSlash(row.dataset.slash); }
   });
+  // The floor's head sticks under the top bar (0.17.14, styles.css
+  // .panel-floor > .panel-head), so it needs the bar's height as drawn: the
+  // bar wraps its controls under the name on a narrow window.
+  (() => {
+    const bar = document.querySelector('.topbar');
+    if (!bar) return;
+    const keep = () => document.documentElement.style.setProperty('--topbar-h', `${bar.offsetHeight}px`);
+    keep();
+    if (typeof ResizeObserver === 'function') new ResizeObserver(keep).observe(bar);
+  })();
   document.addEventListener('change', (e) => {
     const act = e.target?.dataset?.act;
+    if (act === 'm-lead' && ui.meeting) {
+      meetingSetLead(e.target.value === LEAD_NONE ? null : e.target.value);
+      return;
+    }
     if (act === 'm-add' && ui.meeting && e.target.value) {
       const agent = e.target.value;
       e.target.value = '';

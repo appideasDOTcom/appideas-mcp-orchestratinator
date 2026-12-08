@@ -601,6 +601,11 @@ export function openDb(path) {
   // either new conversation), so a desk whose conversation changed under the
   // room is told again (roomNoticePlan).
   addColumn(db, 'room_told', 'session_id', 'TEXT');
+  // Who the desk was last told leads its room (0.17.14): the leader's id, ''
+  // for "nobody", null for never said (a row from before, or a room it was
+  // moved into quietly), which reads as nobody. A move to another room
+  // clears it (setRoomTold), so the new room's lead is said there.
+  addColumn(db, 'room_told', 'lead', 'TEXT');
   addColumn(db, 'meeting_rooms', 'ended_final', 'INTEGER NOT NULL DEFAULT 0');
   // Whose app held the meeting (0.16.3, QA's Low 1 on PR #70): null for the
   // owner, else the guest's operator id. Only the side that held a meeting
@@ -625,6 +630,15 @@ export function openDb(path) {
   // itself. `held_at` still says whether a window shows it: set when none
   // does. Set once, at creation (`hold: true`), and kept across a Resume.
   addColumn(db, 'meeting_rooms', 'standing', 'INTEGER NOT NULL DEFAULT 0');
+  // Who leads the meeting (0.17.14, costmo: "Appointing a meeting leader"):
+  // the agent id it is in the room as, or null. The leader gathers the
+  // others' questions for the operator and keeps the work moving; the
+  // board tells everyone in the room who it is and sends a member's
+  // AskUserQuestion to it instead of the operator (leadReroute in
+  // src/floor.js). Kept across End and Resume; cleared when the leader
+  // leaves the record (setMeetingParticipants, endMeeting). It counts
+  // only while the leader is present (`meetingLead`).
+  addColumn(db, 'meeting_rooms', 'lead', 'TEXT');
   // A second session the board itself made for a meeting, for a phone
   // (task 385), told apart from one a room window asked for: the window
   // watches its own and takes it out of its room in its own words, and a
@@ -677,6 +691,11 @@ export function openDb(path) {
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_meeting_notes_meeting ON meeting_notes(meeting_id, id)`);
+  // The agent a note is about besides its own: for lead_rerouted, the lead
+  // the question went to (0.17.14; a phone words the note itself).
+  // After the table is made: above it, a new board's first start found no
+  // table and never came up.
+  addColumn(db, 'meeting_notes', 'to_agent', 'TEXT');
   // A room message held for a second session that is still starting (task
   // 387): the board made that session for a phone's meeting, and a message
   // to the room in the seconds before its computer has it would be refused
@@ -1322,13 +1341,14 @@ export function makeStore(db) {
     // window opens on it — a reload, or a Resume — so "ended" always means
     // "no window has it now, as far as the board was told".
     insertMeeting: db.prepare(`INSERT INTO meeting_rooms (channel, participants, live_at) VALUES (?, ?, datetime('now'))`),
-    getMeeting: db.prepare(`SELECT id, channel, participants, started_at, updated_at, ended_at, rev, ended_final, standing FROM meeting_rooms WHERE id = ?`),
+    getMeeting: db.prepare(`SELECT id, channel, participants, lead, started_at, updated_at, ended_at, rev, ended_final, standing FROM meeting_rooms WHERE id = ?`),
     standMeeting: db.prepare(`UPDATE meeting_rooms SET standing = 1 WHERE id = ?`),
     meetingHeldBy: db.prepare(`SELECT held_wid FROM meeting_rooms WHERE id = ? AND ended_at IS NULL AND held_at IS NOT NULL`),
     setMeetingParticipants: db.prepare(
       `UPDATE meeting_rooms SET participants = ?, updated_at = datetime('now'), live_at = datetime('now'),
               rev = rev + (CASE WHEN participants = ? THEN 0 ELSE 1 END) WHERE id = ?`
     ),
+    setMeetingLead: db.prepare(`UPDATE meeting_rooms SET lead = ?, updated_at = datetime('now'), rev = rev + 1 WHERE id = ? AND lead IS NOT ?`),
     openMeeting: db.prepare(`UPDATE meeting_rooms SET ended_at = NULL, held_at = NULL, ended_final = 0, updated_at = datetime('now'), live_at = datetime('now') WHERE id = ?`),
     seeMeetingWindow: db.prepare(
       `INSERT INTO meeting_windows (meeting_id, wid, op) VALUES (?, ?, ?)
@@ -1348,8 +1368,8 @@ export function makeStore(db) {
     deleteMeetingHeld: db.prepare(`DELETE FROM meeting_held WHERE id = ?`),
     getMeetingSend: db.prepare(`SELECT id, results FROM meeting_sends WHERE id = ?`),
     setMeetingSendResults: db.prepare(`UPDATE meeting_sends SET results = ? WHERE id = ?`),
-    insertMeetingNote: db.prepare(`INSERT INTO meeting_notes (meeting_id, agent, base, code, text) VALUES (?, ?, ?, ?, ?)`),
-    meetingNotes: db.prepare(`SELECT id, meeting_id, agent, base, code, text, created_at FROM meeting_notes WHERE meeting_id = ? ORDER BY id`),
+    insertMeetingNote: db.prepare(`INSERT INTO meeting_notes (meeting_id, agent, base, code, text, to_agent) VALUES (?, ?, ?, ?, ?, ?)`),
+    meetingNotes: db.prepare(`SELECT id, meeting_id, agent, base, code, text, to_agent, created_at FROM meeting_notes WHERE meeting_id = ? ORDER BY id`),
     insertMeetingSend: db.prepare(`INSERT INTO meeting_sends (meeting_id, text, recipients, results, from_name) VALUES (?, ?, ?, ?, ?)`),
     meetingSends: db.prepare(
       `SELECT id, meeting_id, text, recipients, results, from_name, created_at FROM meeting_sends
@@ -1358,7 +1378,8 @@ export function makeStore(db) {
     openMeetings: db.prepare(
       // `held` for a standing meeting is "no window shows it": held, or its
       // window not heard from within the live window (it crashed).
-      `SELECT id, channel, participants, started_at, updated_at, ended_at, rev, standing, held_op,
+      `SELECT id, channel, participants, lead, started_at, updated_at, ended_at, rev, standing, held_op,
+              (SELECT MAX(n.id) FROM meeting_notes n WHERE n.meeting_id = meeting_rooms.id) AS note_id,
               (held_at IS NOT NULL OR (standing = 1 AND (live_at IS NULL OR live_at <= datetime('now', ?)))) AS held
          FROM meeting_rooms
         WHERE ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL OR standing = 1) ORDER BY id`
@@ -1366,11 +1387,11 @@ export function makeStore(db) {
     touchMeeting: db.prepare(`UPDATE meeting_rooms SET live_at = datetime('now'), held_at = NULL WHERE id = ? AND ended_at IS NULL`),
     holdMeeting: db.prepare(`UPDATE meeting_rooms SET held_at = datetime('now'), held_op = ?, held_wid = ?, live_at = datetime('now') WHERE id = ? AND ended_at IS NULL`),
     heldMeetings: db.prepare(
-      `SELECT id, channel, participants, started_at, updated_at, ended_at, held_op FROM meeting_rooms
+      `SELECT id, channel, participants, lead, started_at, updated_at, ended_at, held_op FROM meeting_rooms
         WHERE ended_at IS NULL AND held_at IS NOT NULL AND standing = 0 ORDER BY id`
     ),
     liveMeetings: db.prepare(
-      `SELECT id, channel, participants, started_at, updated_at, ended_at FROM meeting_rooms
+      `SELECT id, channel, participants, lead, started_at, updated_at, ended_at FROM meeting_rooms
         WHERE channel = ? AND ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL OR standing = 1) ORDER BY live_at DESC, id DESC`
     ),
     endMeeting: db.prepare(
@@ -1378,7 +1399,7 @@ export function makeStore(db) {
               ended_final = ?, rev = rev + 1 WHERE id = ?`
     ),
     recentMeetings: db.prepare(
-      `SELECT id, channel, participants, started_at, updated_at, ended_at FROM meeting_rooms ORDER BY updated_at DESC, id DESC LIMIT ?`
+      `SELECT id, channel, participants, lead, started_at, updated_at, ended_at FROM meeting_rooms ORDER BY updated_at DESC, id DESC LIMIT ?`
     ),
     pruneMeetings: db.prepare(
       `DELETE FROM meeting_rooms WHERE id NOT IN (SELECT id FROM meeting_rooms ORDER BY updated_at DESC, id DESC LIMIT ?)`
@@ -1386,22 +1407,25 @@ export function makeStore(db) {
     // Every room on a floor with when its window last spoke, for the sweep
     // that closes a second session once it is in no room (src/floor.js).
     meetingsOn: db.prepare(
-      `SELECT id, channel, participants, started_at, updated_at, ended_at, live_at,
+      `SELECT id, channel, participants, lead, started_at, updated_at, ended_at, live_at,
               CAST((julianday('now') - julianday(ended_at)) * 86400 AS INTEGER) AS ended_s,
               (ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL OR standing = 1)) AS live
          FROM meeting_rooms WHERE channel = ?`
     ),
     allMeetings: db.prepare(
-      `SELECT id, channel, participants, started_at, updated_at, ended_at, live_at,
+      `SELECT id, channel, participants, lead, started_at, updated_at, ended_at, live_at,
               CAST((julianday('now') - julianday(ended_at)) * 86400 AS INTEGER) AS ended_s,
               (ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL OR standing = 1)) AS live
          FROM meeting_rooms ORDER BY id`
     ),
-    listRoomTold: db.prepare(`SELECT channel, agent, meeting_id, session_id FROM room_told`),
+    listRoomTold: db.prepare(`SELECT channel, agent, meeting_id, session_id, lead FROM room_told`),
     setRoomTold: db.prepare(
       `INSERT INTO room_told (channel, agent, meeting_id, session_id) VALUES (?, ?, ?, ?)
-       ON CONFLICT(channel, agent) DO UPDATE SET meeting_id = excluded.meeting_id, session_id = excluded.session_id, told_at = datetime('now')`
+       ON CONFLICT(channel, agent) DO UPDATE SET
+         lead = CASE WHEN room_told.meeting_id = excluded.meeting_id THEN room_told.lead ELSE NULL END,
+         meeting_id = excluded.meeting_id, session_id = excluded.session_id, told_at = datetime('now')`
     ),
+    setRoomToldLead: db.prepare(`UPDATE room_told SET lead = ? WHERE channel = ? AND agent = ?`),
     clearRoomTold: db.prepare(`DELETE FROM room_told WHERE channel = ? AND agent = ?`),
     listSessionTold: db.prepare(`SELECT channel, agent, others, session_id FROM session_told`),
     setSessionTold: db.prepare(
@@ -2733,6 +2757,22 @@ export function makeStore(db) {
     return { persona: q.getName.get(agent)?.persona ?? humanName(agent), seat };
   }
 
+  // A leader who is no longer in a meeting's record leads nothing: removed,
+  // brought back, moved, its desk gone. Cleared, not hidden, so the same
+  // desk added again later is a member until somebody appoints it again.
+  // An absent entry (a Resume that could not bring it back) is still in the
+  // record and keeps the lead; it counts again once the desk is back.
+  function dropLeadGone(id, participants) {
+    const lead = q.getMeeting.get(id)?.lead;
+    if (lead && !(participants ?? []).some((p) => p?.agent === lead)) {
+      q.setMeetingLead.run(null, id, null);
+      // Said in the room, as a note the board keeps (a phone has no window
+      // to have watched it go): site-designer's words, PROPOSAL v1 §2.
+      const name = q.getName.get(lead)?.persona ?? humanName(lead);
+      q.insertMeetingNote.run(id, lead, null, 'lead_left', `${name} left, so this meeting has no lead. Questions come to you.`, null);
+    }
+  }
+
   return {
     // `audience` (issue #44): the agents a broadcast reaches, or null for the
     // whole channel — see the column.
@@ -2994,11 +3034,21 @@ export function makeStore(db) {
       return id;
     },
     meeting: (id) => meetingRow(q.getMeeting.get(id)),
-    setMeetingParticipants: (id, participants) => { const j = JSON.stringify(participants); return q.setMeetingParticipants.run(j, j, id).changes; },
+    setMeetingParticipants: (id, participants) => {
+      const j = JSON.stringify(participants);
+      const changed = q.setMeetingParticipants.run(j, j, id).changes;
+      dropLeadGone(id, participants);
+      return changed;
+    },
+    /** Meeting `id`'s leader is `agent` (an agent id in its record), or none (null). Changes counted, 0 when it already was. */
+    setMeetingLead: (id, agent) => q.setMeetingLead.run(agent ?? null, id, agent ?? null).changes,
+    /** The name an agent goes by on the board (its profile's, else the one made from its id). */
+    personaName: (agent) => q.getName.get(agent)?.persona ?? humanName(agent),
     openMeeting: (id) => q.openMeeting.run(id).changes,
     /** `final`: End meeting, for every window on it; otherwise the last window going away. */
     endMeeting: (id, participants, final = false) => {
       const changed = q.endMeeting.run(JSON.stringify(participants), final ? 1 : 0, id).changes;
+      dropLeadGone(id, participants);
       q.dropMeetingWindows.run(id);
       return changed;
     },
@@ -3017,7 +3067,7 @@ export function makeStore(db) {
       return q.setMeetingSendResults.run(JSON.stringify(results.map((r) => (r?.agent === agent ? { agent, ...result } : r))), sendId).changes;
     },
     /** Something the board says in meeting `id` about `agent` (a second session of `base`): a `code` and the words. */
-    addMeetingNote: (id, agent, base, code, text) => n(q.insertMeetingNote.run(id, agent, base ?? null, code, text).lastInsertRowid),
+    addMeetingNote: (id, agent, base, code, text, to = null) => n(q.insertMeetingNote.run(id, agent, base ?? null, code, text, to ?? null).lastInsertRowid),
     meetingNotes: (id) => q.meetingNotes.all(id),
     /** A message sent to meeting `id`: the words, the desks it was for, and each desk's answer. Its id. */
     addMeetingSend: (id, text, recipients, results, fromName = null) =>
@@ -3048,6 +3098,8 @@ export function makeStore(db) {
     listRoomTold: () => q.listRoomTold.all(),
     setRoomTold: (channel, agent, meetingId, sessionId = null) => q.setRoomTold.run(channel, agent, meetingId, sessionId).changes,
     clearRoomTold: (channel, agent) => q.clearRoomTold.run(channel, agent).changes,
+    /** Who the desk was told leads its room: an agent id, or '' for nobody. */
+    setRoomToldLead: (channel, agent, lead) => q.setRoomToldLead.run(lead ?? '', channel, agent).changes,
     /** What each session was last told of the others in its folder (session_told). */
     listSessionTold: () => q.listSessionTold.all(),
     setSessionTold: (channel, agent, others, sessionId = null) => q.setSessionTold.run(channel, agent, others, sessionId).changes,

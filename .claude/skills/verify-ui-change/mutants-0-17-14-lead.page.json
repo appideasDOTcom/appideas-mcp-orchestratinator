@@ -1,0 +1,44 @@
+[
+ [
+  "the room window never follows the board's lead",
+  "src/ui/floor.js",
+  "      if (r) meetingFollowLead(r);",
+  ""
+ ],
+ [
+  "the card wears no flag",
+  "src/ui/floor.js",
+  "<b>${esc(d?.persona ?? p.agent)}</b>${m.lead === p.agent ?",
+  "<b>${esc(d?.persona ?? p.agent)}</b>${false ?"
+ ],
+ [
+  "the To chips are not redrawn on a change of lead",
+  "src/ui/floor.js",
+  "meetHair(p.agent)]), to, m.lead ?? null]);",
+  "meetHair(p.agent)]), to]);"
+ ],
+ [
+  "the board's lead notes are not said in the room",
+  "src/ui/floor.js",
+  "          if (String(n.code ?? '').startsWith('lead_')) meetingNote(n.text);",
+  ""
+ ],
+ [
+  "the floor's head does not stick",
+  "src/ui/styles.css",
+  ".panel-floor > .panel-head {\n  position: sticky;",
+  ".panel-floor > .panel-head {\n  position: static;"
+ ],
+ [
+  "the floor panel hides its overflow (sticky never sticks)",
+  "src/ui/styles.css",
+  ".panel-floor { overflow: clip; }",
+  ".panel-floor { overflow: hidden; }"
+ ],
+ [
+  "the head sticks at the very top, under the bar",
+  "src/ui/styles.css",
+  "position: sticky; top: var(--topbar-h, 0px); z-index: 9;",
+  "position: sticky; top: 0; z-index: 9;"
+ ]
+]

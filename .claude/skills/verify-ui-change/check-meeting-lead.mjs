@@ -1,0 +1,124 @@
+#!/usr/bin/env node
+/**
+ * A meeting's lead (0.17.14; costmo's word and flag, site-designer's
+ * PROPOSAL v1 §2 and §6), on a throwaway server with seed-meeting.mjs's
+ * floor and host, in a room of Bo, Cy and Dee:
+ *   - the room head's select reads "No lead", muted, and nobody wears the flag;
+ *   - choosing Cy: the select reads "⚑ Lead: Cy" in the accent, Cy's card
+ *     carries the flag and LEAD, Cy's To chip the flag, the board says Cy
+ *     leads, and the room says "Cy leads this meeting…";
+ *   - Bo's question for the operator (a host's AskUserQuestion) never stands
+ *     in the room: the room says it went to Cy, and Bo's host was handed the
+ *     deny while Cy's was handed the question;
+ *   - the lead changed from somewhere else (a phone): the window follows it;
+ *   - No lead: the flag goes, and the room says questions come to you;
+ *   - the floor's head (Needs you … Meetings) sticks under the top bar when
+ *     the page scrolls, and the floor chips under it scroll away.
+ *
+ *   run-check-meeting-lead.sh <dir>
+ *
+ * Every assertion reads the page, the board's payload or what the host was
+ * handed (work.jsonl).
+ */
+import { readFileSync } from 'node:fs';
+import { open, attach } from './drive.mjs';
+
+const base = process.argv[2] ?? 'http://localhost:9031';
+const shots = process.argv[3] ?? '/tmp';
+const WORK = process.argv[4];
+const KEY = 'k';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let fails = 0;
+let total = 0;
+const ok = (cond, msg, extra = '') => {
+  total++;
+  console.log(`  ${cond ? '✓' : '✗'} ${msg}${cond || !extra ? '' : `  (${extra})`}`);
+  if (!cond) fails++;
+};
+const stopped = (e) => { total++; fails++; console.log(`  ✗ the check stopped on: ${String(e?.message ?? e).split('\n')[0]}`); console.log(`\nFAIL · ${fails} of ${total} red`); process.exit(1); };
+process.on('uncaughtException', stopped);
+process.on('unhandledRejection', stopped);
+const work = () => readFileSync(WORK, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+const post = (path, body, headers = {}) => fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }).then((r) => r.json());
+const hostEvents = (events) => post('/api/host/events', { host_id: 'h1', events }, { 'x-orchestratinator-key': KEY });
+const floorNow = async () => (await fetch(`${base}/api/floor`)).json();
+const until = async (fn, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) { const v = await fn(); if (v) return v; } return null; };
+const isMeeting = (u) => u.includes('meeting=');
+
+const made = await post('/api/floor/meeting', { channel: 'lab', agents: ['bo', 'cy', 'dee'], hold: true });
+const id = made.room?.id;
+ok(Number.isInteger(id), 'the fixture: a meeting of Bo, Cy and Dee', JSON.stringify(made).slice(0, 160));
+const floor = await open({ base, view: 'floor', floor: 'lab' });
+await floor.resize(1400, 900);
+await floor.waitFor(`!!document.querySelector('svg.room[data-channel="lab"] .meetBox[data-meeting="${id}"]')`, { timeout: 10000 });
+await floor.press(`svg.room .meetBox[data-meeting="${id}"] .meetLabel`);
+const m = await attach((u) => isMeeting(u) && u.includes(`meeting=${id}`), { timeout: 8000 });
+await m.resize?.(1200, 900);
+await m.waitFor(`document.querySelectorAll('.m-part').length === 3`, { timeout: 10000 });
+const sel = () => m.evalJs(`JSON.stringify((() => { const s = document.querySelector('.m-lead-pick'); return s ? { text: s.selectedOptions[0]?.textContent, on: s.classList.contains('on'), disabled: s.disabled, colour: getComputedStyle(s).color, opts: [...s.options].map((o) => o.textContent) } : null; })())`).then(JSON.parse);
+const flags = () => m.evalJs(`JSON.stringify({ cards: [...document.querySelectorAll('.m-part')].filter((p) => p.querySelector('.m-lead')).map((p) => p.dataset.forAgent), chips: [...document.querySelectorAll('.m-to .m-to-one')].filter((c) => c.querySelector('.m-leadGlyph')).map((c) => c.dataset.agent) })`).then(JSON.parse);
+const notes = () => m.evalJs(`JSON.stringify([...document.querySelectorAll('#p-turns .m-note .t-text')].map((n) => n.textContent))`).then(JSON.parse);
+const pick = (v) => m.evalJs(`(() => { const s = document.querySelector('.m-lead-pick'); s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+
+console.log('\nno lead');
+let s0 = await sel();
+ok(s0?.text === 'No lead' && !s0.on && !s0.disabled, 'the head\'s select reads "No lead", not in the accent', JSON.stringify(s0));
+ok(JSON.stringify(s0?.opts.slice(0, 3)) === '["Bo","Cy","Dee"]' && s0.opts.at(-1) === 'No lead', 'its options: each participant by name, then No lead', JSON.stringify(s0?.opts));
+let f0 = await flags();
+ok(!f0.cards.length && !f0.chips.length, 'nobody wears the flag', JSON.stringify(f0));
+
+console.log('\nCy leads');
+await pick('cy');
+const s1 = await until(async () => { const v = await sel(); return v?.text === '⚑ Lead: Cy' && v.on ? v : null; });
+ok(!!s1, 'the select reads "⚑ Lead: Cy", in the accent', JSON.stringify(await sel()));
+const f1 = await until(async () => { const v = await flags(); return v.cards.join() === 'cy' && v.chips.join() === 'cy' ? v : null; });
+ok(!!f1, 'Cy\'s card carries the flag and LEAD, and its To chip the flag', JSON.stringify(await flags()));
+ok(/lead/i.test(await m.evalJs(`document.querySelector('.m-part[data-for-agent="cy"] .m-lead')?.textContent ?? ''`)), 'the card says Lead');
+ok((await floorNow()).meetings.find((x) => x.id === id)?.lead?.agent === 'cy', 'the board says Cy leads');
+ok(!!await until(async () => (await notes()).some((t) => /^Cy leads this meeting\. Questions for you go to Cy first\.$/.test(t)), 10000), 'the room says Cy leads, and that questions go to Cy first', JSON.stringify(await notes()));
+await m.shot(`${shots}/lead-set.png`, null, { scale: 1 }).catch(() => {});
+
+console.log('\nBo asks the operator a question');
+let w0 = work().length;
+await hostEvents([{ type: 'ask', channel: 'lab', agent: 'bo', session_id: 'sess-bo', request_id: 'lead-q1', kind: 'question', tool: 'AskUserQuestion', summary: 'a question',
+  tool_input: { questions: [{ header: 'Ship', question: 'Ship it today?', options: [{ label: 'Yes' }, { label: 'No' }] }] } }]);
+ok(!!await until(async () => (await notes()).some((t) => t === 'Bo\'s question for you went to Cy.'), 10000), 'the room says Bo\'s question went to Cy', JSON.stringify(await notes()));
+ok(!await m.evalJs(`!!document.querySelector('.m-alert[data-for-agent="bo"] .p-alert')`), 'and no prompt stands for Bo in the room');
+const handed = await until(async () => { const w = work().slice(w0); return w.some((x) => x.kind === 'permission' && x.agent === 'bo') && w.some((x) => x.kind === 'chat' && x.agent === 'cy' && /Ship it today\?/.test(x.payload?.text ?? '')) ? w : null; });
+ok(!!handed, 'Bo\'s host was handed the deny, and Cy\'s the question', JSON.stringify(work().slice(w0).map((x) => [x.kind, x.agent])));
+
+console.log('\nthe lead changed from a phone');
+await post('/api/floor/meeting/lead', { id, agent: 'dee' });
+ok(!!await until(async () => (await sel())?.text === '⚑ Lead: Dee' && (await flags()).cards.join() === 'dee', 10000), 'the window follows: Dee wears the flag', JSON.stringify([await sel(), await flags()]));
+ok(!!await until(async () => (await notes()).some((t) => /^Dee leads this meeting/.test(t)), 10000), 'and says Dee leads', JSON.stringify(await notes()));
+
+console.log('\nno lead again');
+await pick('-none-');
+ok(!!await until(async () => { const v = await sel(); return v?.text === 'No lead' && !v.on; }), 'the select reads No lead', JSON.stringify(await sel()));
+ok(!!await until(async () => { const v = await flags(); return !v.cards.length && !v.chips.length; }), 'and nobody wears the flag', JSON.stringify(await flags()));
+ok(!!await until(async () => (await notes()).some((t) => t === 'This meeting has no lead. Questions come to you.'), 10000), 'the room says questions come to you', JSON.stringify(await notes()));
+ok((await floorNow()).meetings.find((x) => x.id === id)?.lead === null, 'the board has no lead');
+
+console.log('\nthe floor\'s head sticks under the top bar');
+await floor.resize(1200, 560);
+await floor.evalJs(`(() => { const d = document.createElement('div'); d.id = 'tall'; d.style.height = '3000px'; document.querySelector('#floor .floor-body').appendChild(d); return 1; })()`);
+await sleep(300);
+const at = () => floor.evalJs(`JSON.stringify((() => { const bar = document.querySelector('.topbar').getBoundingClientRect(); const head = document.querySelector('#floor > .panel-head').getBoundingClientRect(); const chips = document.querySelector('#floor-pick').getBoundingClientRect(); return { bar: Math.round(bar.bottom), head: Math.round(head.top), chips: Math.round(chips.top), y: Math.round(scrollY) }; })())`).then(JSON.parse);
+const a0 = await at();
+ok(a0.head > a0.bar, 'before scrolling, the head stands below the top bar', JSON.stringify(a0));
+await floor.evalJs('window.scrollTo(0, 1500), 1');
+await sleep(300);
+const a1 = await at();
+ok(a1.y > 1000 && Math.abs(a1.head - a1.bar) <= 1, 'scrolled down, the head stands right under the top bar', JSON.stringify(a1));
+ok(a1.chips < a1.head, 'and the floor chips under it have scrolled away', JSON.stringify(a1));
+const hit = await floor.evalJs(`(() => { const b = document.querySelector('#needs-btn').getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return e?.closest('#needs-btn') ? 'needs' : (e?.className?.baseVal ?? e?.className ?? e?.tagName); })()`);
+ok(hit === 'needs', 'and its buttons are on top and can be pressed there', String(hit));
+await floor.shot(`${shots}/sticky-head.png`, null, { scale: 1 }).catch(() => {});
+await floor.evalJs('window.scrollTo(0, 0), 1');
+await sleep(200);
+const a2 = await at();
+ok(a2.head > a2.bar, 'scrolled back, it is where it was', JSON.stringify(a2));
+
+console.log(`\n${fails ? 'FAIL' : 'PASS'} · ${fails ? `${fails} of ${total} red` : `${total} ✓`}`);
+process.exit(fails ? 1 : 0);

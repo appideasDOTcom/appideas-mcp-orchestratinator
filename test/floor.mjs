@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS } from '../src/floor.js';
 import { addressed, otherSessions } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -7411,6 +7411,133 @@ try {
     const none = await (await fpost('team/unmake', { channel: 'never-a-floor' })).json();
     eq(none.unmade, false, 'and a name that is no floor at all is not "taken back"');
   }
+  {
+    // A meeting's lead (0.17.14; costmo, 2026-12-08). The rules first, then
+    // the board end to end on a host of its own.
+    console.log('\na meeting\'s lead');
+    const P = (...a) => a.map((x) => (typeof x === 'string' ? { agent: x } : x));
+    eq(meetingLead({ lead: 'bo', participants: P('bo', 'cy') }), 'bo', 'the lead is the agent its record names');
+    eq(meetingLead({ lead: 'bo', participants: P({ agent: 'bo', absent: true }, 'cy') }), null, 'an absent lead leads nothing until its desk is back');
+    eq(meetingLead({ lead: 'zz', participants: P('bo') }), null, 'nor one not in the record');
+    eq(meetingLead({ lead: null, participants: P('bo') }), null, 'and a meeting may have none');
+    const LR = (lead, open = true, id = 1) => ({ id, channel: 'f', open, present: ['bo', 'cy'], lead });
+    const told = (agent, lead, meeting_id = 1) => ({ channel: 'f', agent, meeting_id, lead });
+    eq(leadNoticePlan([LR('bo')], [told('bo', null), told('cy', 'bo')]).map((n) => [n.agent, n.lead, n.was]), [['bo', 'bo', '']], 'a desk told of the room and not of its lead is told; one already told is not');
+    eq(leadNoticePlan([LR(null)], [told('bo', null), told('cy', null)]), [], 'a row from before 0.17.14 in a room with no lead is owed nothing');
+    eq(leadNoticePlan([LR('bo')], [told('bo', null, 2)]), [], 'a desk not yet told of this room hears the lead in its enter notice instead');
+    eq(leadNoticePlan([LR('bo', false)], [told('bo', '')]), [], 'a room that is not open tells nobody');
+    eq(leadNoticePlan([LR(null)], [told('bo', 'bo'), told('cy', 'bo')]).map((n) => [n.agent, n.was]), [['bo', 'bo'], ['cy', 'bo']], 'a lead turned off is said to everyone told of it');
+    const one = (t) => new RegExp(`^<${ROOM_NOTICE_TAG}>[^\\n]*</${ROOM_NOTICE_TAG}>$`).test(t);
+    const eCy = roomNoticeText('enter', ['bo'], [], { lead: 'bo', me: 'cy' });
+    assert(one(eCy) && /bo leads this meeting/.test(eCy) && /mcp__orchestratinator__send_message to "bo"/.test(eCy), `the enter notice names the lead and how to reach it, in one tagged line — ${eCy}`);
+    assert(/^.*You lead this meeting.*Merge the rest, drop duplicates.*Keep the work moving/.test(roomNoticeText('enter', ['cy'], [], { lead: 'bo', me: 'bo' })), 'and the lead gets its brief: questions through it, and the work moving');
+    assert(!/lead/i.test(roomNoticeText('enter', ['cy'])), 'a room with no lead says nothing of one');
+    const handed = roomNoticeText('lead', [], [], { lead: 'cy', me: 'bo', was: 'bo' });
+    assert(one(handed) && /You no longer lead this meeting\. cy leads this meeting/.test(handed), `a lead handed over is told so — ${handed}`);
+    assert(/no lead now\. Ask the operator directly/.test(roomNoticeText('lead', [], [], { lead: null, me: 'cy', was: 'bo' })), 'and no lead says to ask the operator directly');
+    assert(/Permission prompts still come to the operator/.test(leadNoticeWords('bo', 'cy')), 'the others are told permissions are not passed on');
+    const rw = leadRerouteWords({ asker: 'cy', lead: 'bo', room: 7, msgId: 42, questions: [{ header: 'Ship', question: 'Ship it?', options: [{ label: 'Yes', description: 'today' }, { label: 'No' }] }] });
+    assert(/\[Ship\] Ship it\?\n   - Yes: today\n   - No/.test(rw.mail), `the lead's mail carries the question with every choice and its description — ${rw.mail}`);
+    assert(one(rw.notice) && /board message 42 from cy/.test(rw.notice), 'the line into the lead\'s conversation names the asker and the message');
+    assert(/bo leads this meeting.*board message 42/.test(rw.deny) && /Do not ask the operator this again/.test(rw.deny), 'and the asker is told where it went, and not to ask again');
+
+    const LCH = 'lead-floor';
+    const lHK = { 'content-type': 'application/json', 'x-orchestratinator-key': KEY };
+    const lDesks = ['lia', 'max', 'ned'].map((a) => ({ channel: LCH, agent: a, cwd: `/repo/${a}`, session_id: `sdk-${a}` }));
+    const regLead = () => fetch(`${HOST}/api/host/register`, { method: 'POST', headers: lHK, body: JSON.stringify({ host_id: 'h-lead', name: 'leadbox', tmux: 'orch', protocol: PROTOCOL, desks: lDesks }) }).then((r) => r.json());
+    const lEvents = (events) => fetch(`${HOST}/api/host/events`, { method: 'POST', headers: lHK, body: JSON.stringify({ host_id: 'h-lead', events }) }).then((r) => r.json());
+    const lWork = () => fetch(`${HOST}/api/host/work?host_id=h-lead&wait=0`, { headers: lHK }).then((r) => r.json()).then((b) => b.work ?? []);
+    const lop = (path, body) => fetch(`${HOST}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      .then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
+    await regLead();
+    for (const d of lDesks) await post({ channel: LCH, agent: d.agent, session_id: d.session_id, hook_event_name: 'SessionStart', cwd: d.cwd });
+    let lr = await lop('/api/floor/meeting', { channel: LCH, agents: ['lia', 'max', 'ned'] });
+    eq(lr.status, 200, 'the fixture: a meeting of three');
+    const lid = lr.body.room.id;
+    await floor();
+    const enters = (await lWork()).filter((w) => w.kind === 'chat');
+    eq(enters.map((w) => w.agent).sort(), ['lia', 'max', 'ned'], 'the fixture: each is told it is in the room');
+    assert(enters.every((w) => !/leads this meeting/.test(w.payload.text)), 'and a meeting made with no lead says nothing of one');
+    let lf = await floor();
+    eq(lf.meetings.find((m) => m.id === lid)?.lead, null, 'a new meeting has no lead');
+    assert(lf.capabilities.includes('meeting_lead'), 'and the board says it takes one (capability meeting_lead)');
+
+    lr = await lop('/api/floor/meeting/lead', { id: lid, agent: 'max' });
+    eq([lr.status, lr.body.lead?.agent, typeof lr.body.lead?.persona, typeof lr.body.rev], [200, 'max', 'string', 'number'], 'a lead is set, and the answer is the lead with its name and the meeting\'s rev');
+    lf = await floor();
+    const lm = lf.meetings.find((m) => m.id === lid);
+    eq(lm?.lead?.agent, 'max', '/api/floor says who leads it');
+    assert(lm?.note_id > 0, 'and the meeting\'s newest note moved');
+    const told1 = (await lWork()).filter((w) => w.kind === 'chat');
+    eq(told1.map((w) => [w.agent, /You lead this meeting/.test(w.payload.text) ? 'brief' : /max leads this meeting/.test(w.payload.text) ? 'max' : '?']).sort(), [['lia', 'max'], ['max', 'brief'], ['ned', 'max']],
+      'every desk in the room is told: the lead its brief, the others who leads');
+    eq((await lWork()).filter((w) => w.kind === 'chat').length, 0, 'once');
+    eq([(await lop('/api/floor/meeting/lead', { id: lid, agent: 'zed' })).body.code, (await lop('/api/floor/meeting/lead', { id: lid, agent: 5 })).body.code,
+      (await lop('/api/floor/meeting/lead', { id: 99999, agent: 'max' })).status], ['not_in_meeting', 'bad_agent', 404], 'refused: an agent not in it, a name that is not one, a meeting that is not there');
+    const notesOf = async () => (await (await fetch(`${HOST}/api/floor/meeting/turns?id=${lid}&limit=1`)).json()).notes ?? [];
+    eq((await notesOf()).map((n) => n.code), ['lead_set'], 'the room keeps a note of it');
+
+    // A member's question to the operator goes to the lead.
+    const Q = { questions: [{ header: 'Ship', question: 'Ship it today?', options: [{ label: 'Yes', description: 'after the gate' }, { label: 'No' }], multiSelect: false }] };
+    const qAsk = (agent, rid, kind = 'question') => ({ type: 'ask', channel: LCH, agent, session_id: `sdk-${agent}`, request_id: rid, kind, tool: kind === 'question' ? 'AskUserQuestion' : 'Bash', summary: 'asked', ...(kind === 'question' ? { tool_input: Q } : { options: [{ n: 1, text: 'Yes' }, { n: 2, text: 'No' }] }) });
+    await lEvents([qAsk('lia', 'lq-1')]);
+    lf = await floor();
+    const lia = lf.channels.find((c) => c.channel === LCH)?.desks.find((d) => d.agent === 'lia');
+    eq([lia?.permission ?? null, (lf.needs ?? []).some((n) => n.agent === 'lia' && n.type !== 'nudge')], [null, false], 'a member\'s question never stands: no prompt on its desk, no Needs you row');
+    let w = await lWork();
+    const deny = w.find((x) => x.kind === 'permission' && x.agent === 'lia');
+    eq([deny?.payload?.request_id, deny?.payload?.decision], ['lq-1', 'deny'], 'its Claude Code is answered for it');
+    assert(/max leads this meeting/.test(deny?.payload?.reason ?? ''), `in words that say where the question went — ${deny?.payload?.reason}`);
+    const toLead = w.find((x) => x.kind === 'chat' && x.agent === 'max');
+    assert(toLead?.payload?.notice === true && /lia asked the operator a question.*Ship it today\?/.test(toLead.payload.text), `and the lead hears it now — ${toLead?.payload?.text}`);
+    const mail = Number(/board message (\d+)/.exec(toLead?.payload?.text ?? '')?.[1]);
+    const act = await (await fetch(`${HOST}/api/activity?limit=50&channel=${LCH}`)).json();
+    const msg = JSON.stringify(act).includes('Ship it today?') && JSON.stringify(act).includes('after the gate');
+    assert(mail > 0 && msg, 'the question is on the board as a message from the member to the lead, with its choices');
+    eq((await notesOf()).map((n) => [n.code, n.agent, n.to ?? null]), [['lead_set', 'max', null], ['lead_rerouted', 'lia', 'max']], 'and the room says it went to the lead: the asker, and the lead it went to');
+    await lEvents([qAsk('lia', 'lq-1')]);
+    eq((await lWork()).filter((x) => x.agent !== 'max' || x.kind !== 'chat' || /asked the operator/.test(x.payload.text)).length, 0, 'said again by a heartbeat, it is passed on once');
+
+    await lEvents([qAsk('max', 'lq-2')]);
+    lf = await floor();
+    eq(lf.channels.find((c) => c.channel === LCH)?.desks.find((d) => d.agent === 'max')?.permission?.request_id, 'lq-2', 'the lead\'s own question reaches the operator');
+    await lEvents([{ type: 'ask', channel: LCH, agent: 'max', request_id: 'lq-2', gone: true }]);
+    await lEvents([qAsk('ned', 'lp-1', 'permission')]);
+    lf = await floor();
+    eq(lf.channels.find((c) => c.channel === LCH)?.desks.find((d) => d.agent === 'ned')?.permission?.request_id, 'lp-1', 'a member\'s permission is never passed on: only its own operator can allow it');
+    await lEvents([{ type: 'ask', channel: LCH, agent: 'ned', request_id: 'lp-1', gone: true }]);
+    // A lead that cannot take a message now (an editor holds its
+    // conversation) would leave the question with nobody: the operator is
+    // asked, as before.
+    lDesks[1] = { ...lDesks[1], outside_pid: 4242 };
+    await regLead();
+    await lEvents([qAsk('lia', 'lq-x')]);
+    lf = await floor();
+    eq(lf.channels.find((c) => c.channel === LCH)?.desks.find((d) => d.agent === 'lia')?.permission?.request_id, 'lq-x', 'a lead an editor holds cannot take it now, so the question reaches the operator');
+    await lEvents([{ type: 'ask', channel: LCH, agent: 'lia', request_id: 'lq-x', gone: true }]);
+    lDesks[1] = { ...lDesks[1], outside_pid: null };
+    await regLead();
+    await lWork();
+
+    lr = await lop('/api/floor/meeting/lead', { id: lid, agent: null });
+    eq([lr.status, lr.body.lead], [200, null], 'no lead');
+    const told2 = (await lWork()).filter((w2) => w2.kind === 'chat');
+    eq(told2.map((x) => [x.agent, /no lead now/.test(x.payload.text), /You no longer lead/.test(x.payload.text)]).sort(), [['lia', true, false], ['max', true, true], ['ned', true, false]], 'everyone is told, the old lead that it leads no more');
+    await lEvents([qAsk('lia', 'lq-3')]);
+    lf = await floor();
+    eq(lf.channels.find((c) => c.channel === LCH)?.desks.find((d) => d.agent === 'lia')?.permission?.request_id, 'lq-3', 'with no lead, a member\'s question reaches the operator as before');
+    await lEvents([{ type: 'ask', channel: LCH, agent: 'lia', request_id: 'lq-3', gone: true }]);
+
+    await lop('/api/floor/meeting/lead', { id: lid, agent: 'ned' });
+    await lWork();
+    lr = await lop('/api/floor/meeting/participants', { id: lid, agents: ['lia', 'max'] });
+    lf = await floor();
+    eq(lf.meetings.find((m) => m.id === lid)?.lead, null, 'a lead taken out of the meeting leads it no more');
+    eq((await notesOf()).at(-1)?.code, 'lead_left', 'and the room says so');
+    lr = await lop('/api/floor/meeting/participants', { id: lid, agents: ['lia', 'max', 'ned'] });
+    eq((await floor()).meetings.find((m) => m.id === lid)?.lead, null, 'added again, it is a member until somebody makes it lead');
+  }
+
 } catch (err) {
   failures++;
   console.error(`\n  ✗ ${err.stack ?? err}`);

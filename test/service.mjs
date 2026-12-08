@@ -1168,6 +1168,20 @@ try {
       await hostEv('op_g~mac', guest(), [{ type: 'ask', channel: 'open-floor', agent: 'gdev', request_id: 'mq-q', gone: true }]);
       await hostEv('h-own', null, [{ type: 'ask', channel: 'open-floor', agent: 'odev', request_id: 'mq-perm', gone: true }]);
       eq(await askingIn(), [], 'an ask that is gone leaves it');
+      // A meeting's lead (0.17.14): any operator may set it on any agent,
+      // whoever's (costmo, 2026-12-08: "Who's agent or who's meeting
+      // shouldn't affect who gets to appoint/change/toggle").
+      const lead = (body, p) => fetch(`${B}/api/floor/meeting/lead`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify(body) }).then(json);
+      const leadIs = async (p) => (await (await fetch(`${B}/api/floor`, { headers: p ? hdr(p) : {} })).json()).meetings.find((m) => m.id === room)?.lead?.agent ?? null;
+      let lr = await lead({ id: room, agent: 'odev' }, guest());
+      eq([lr.status, lr.body?.lead?.agent], [200, 'odev'], 'a guest makes the owner\'s agent the lead');
+      eq([await leadIs(), await leadIs(guest())], ['odev', 'odev'], 'and both sides read it');
+      lr = await lead({ id: room, agent: 'gdev' }, owner());
+      eq([lr.status, lr.body?.lead?.agent], [200, 'gdev'], 'the owner, from a phone, makes the guest\'s agent the lead');
+      await hostEv('h-own', null, [{ type: 'ask', channel: 'open-floor', agent: 'odev', session_id: 's-odev', request_id: 'lead-q', kind: 'question', tool: 'AskUserQuestion', tool_input: { questions: [{ question: 'Which?', header: 'W', multiSelect: false, options: [{ label: 'A' }, { label: 'B' }] }] }, summary: 'a question', options: [] }]);
+      eq([await askingIn(), await askingIn(guest())], [[], []], 'the owner\'s agent\'s question goes to the guest\'s lead, and stands on neither side');
+      lr = await lead({ id: room, agent: null }, guest());
+      eq([lr.status, lr.body?.lead, await leadIs()], [200, null, null], 'and a guest turns the lead off');
       // The refusals only a phone meets (board.mobile.meetings; QA's review
       // of #72: asserted only in mobile-scratch-board's check.sh, which
       // npm test does not run). A phone is a relayed request naming no
@@ -1669,7 +1683,7 @@ try {
     assert(/with desk-ask and their operators, Owner Walk and Guest Walk\./.test(two) && /either operator sends/.test(two), 'two: "their operators, Owner Walk and Guest Walk"', two);
     assert(/The operators' messages/.test(roomNoticeText('leave', [], ['Gail', 'Chris'])), 'and the way back out says operators');
     const src = readFileSync('src/floor.js', 'utf8');
-    assert(src.includes("roomNoticeText(n.kind, n.others, n.kind === 'enter' ? operatorsIn(n.channel, n.room) : operatorsOfDesk(n.channel, n.agent))"), 'the board hands the room\'s operators to the note');
+    assert(src.includes("roomNoticeText(n.kind, n.others, n.kind === 'enter' ? operatorsIn(n.channel, n.room) : operatorsOfDesk(n.channel, n.agent), { lead, me: n.agent })"), 'the board hands the room\'s operators to the note');
   }
 
   // The permission route's own check (promptAnswerable) is a backstop: on
