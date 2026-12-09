@@ -1300,6 +1300,58 @@ guest" (`leadwalk/`). Its decision record is that repo's
 `docs/desktop-app.md`, "A meeting's Lead is the board's". Core has no
 probe of its own for it in **measure-a-real-window**.
 
+**Released as v0.17.14** (core main 51e9a5d, PR #85, the tree of
+d6c75c9; QA led the release round, the meeting's lead by costmo's
+appointment). costmo ruled four findings "fix now", each a rule:
+- **A question passed to a lead that leaves the room must reach the
+  operator** (M1). A former lead no longer present (removed, Bring back,
+  moved, gone or absent: passLeadMail's rule) answers nothing, so its
+  members are told "<lead> left the meeting… ask it again, of <new lead>
+  on the board" (or of the operator directly), never "do not ask it
+  again" (`leadLeftWords`, `gone` in `leadNoticePlan`). A re-ask is a new
+  request id, so `live.rerouted` never swallows it.
+- **And the same for any former lead a desk was told to wait for** (M1b):
+  `room_told.waits` keeps them, and one that leaves is said (`kind:
+  'waited'`) whether or not the room's lead changes then. A move to
+  another room drops `waits` with `lead` (setRoomTold's CASE). A row that
+  proves that CASE moves a desk straight into the next room: a removal
+  sends a leave, which deletes the row whole, and the mutant survived it.
+- **The lead select keeps focus after a choice** (L3): enabled while the
+  change is in flight (`aria-busy`), written in place, and only the
+  newest choice's answer counts (`m.leadSeq`).
+- **A poll asked before the last lead change is not drawn** (L4):
+  `floor.askedAt` against `m.leadAt`. The meeting's `rev` is a hash, not
+  an order, so it cannot be the guard.
+
+Lessons from the round:
+- **A page check's rows read a hidden page as green.** The room's window
+  behind the Meetings window draws nothing, so both page rows passed on
+  the old code until the check called `m.front()` (and the sticky-head
+  rows need `floor.front()`). Run a new page row against the previous
+  commit (a `git archive` copy) before trusting it.
+- **A page's own tick() after a POST heals a wrong value within one
+  sample**, so the `leadSeq` mutant survived until floor polls were held
+  1.2 s in its row.
+- **costmo commits mid-round, so a "HEAD" control may already hold your
+  change.** A control at HEAD read green because HEAD was the fix: run
+  the control at the commit named in the finding.
+
+Owed to 0.17.15 (answered on #85's threads and to QA on the board):
+- L1: `agent: ''` or whitespace on `/meeting/lead` turns the lead off with
+  200. Refuse it; only `null` or a missing key means off.
+- L2: a board restart before a reroute's deny is delivered reroutes it
+  again (two messages, two lines, two notes). Keep rerouted request ids
+  in the database.
+- Info: `passLeadMail`'s `unreadFrom` counts unread mail from those
+  senders on the whole floor, not this meeting's (after a restart a lead
+  was told of 8 messages from earlier meetings).
+- Still owed: a real-Claude-Code probe of the reroute in core.
+- costmo's item (QA 9415, list only until 0.17.15 opens): the room
+  window's lead select takes less space. No lead: the flag alone in a
+  square outlined button the height of End meeting. A lead: the flag and
+  the agent's name. The grey and blue colouring and the behaviour stay;
+  only the footprint shrinks. The spec is site-designer's.
+
 ## The 0.17.13 round: the backlog (2026-12-08)
 
 costmo's brief, in meeting room 68: a maintenance release covering the
