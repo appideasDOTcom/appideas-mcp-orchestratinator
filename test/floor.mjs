@@ -7687,6 +7687,30 @@ try {
       `max taken out with ned still leading: lia is told to ask again, of ned — ${maxLeft[0]?.payload?.text}`);
     await floor();
     eq((await lWork()).filter((x) => x.kind === 'chat' && x.agent === 'lia').length, 0, 'once');
+    // K4 of QA's re-measure: what a desk waits for belongs to the room it
+    // was told it in. lia waits on max in this room, is moved to a room of
+    // her own, and max is not in that one: she is told nothing of max there.
+    await lop('/api/floor/meeting/participants', { id: lid, agents: ['lia', 'max', 'ned'] });
+    await lop('/api/floor/meeting/lead', { id: lid, agent: 'max' });
+    await floor();
+    await lop('/api/floor/meeting/lead', { id: lid, agent: 'ned' });
+    await floor();
+    const waitsMax = (await lWork()).filter((x) => x.kind === 'chat' && x.agent === 'lia');
+    assert(waitsMax.some((x) => /still theirs/.test(x.payload.text) && /max/i.test(x.payload.text)), `the fixture: lia waits on max in the first room — ${waitsMax.map((x) => x.payload.text).join(' | ')}`);
+    // Straight from one room into the other, with no leave between (the
+    // first room ended, not finally, and the next opened at once): that is
+    // the move setRoomTold's CASE sees. A removal sends a leave, which drops
+    // the row whole, so it would prove nothing about the CASE.
+    eq((await lop('/api/floor/meeting/end', { id: lid })).status, 200, 'the fixture: the first room ends (not finally)');
+    const lr2 = await lop('/api/floor/meeting', { channel: LCH, agents: ['lia', 'ned'] });
+    eq(lr2.status, 200, 'the fixture: lia is moved straight into a room without max');
+    await floor();
+    const entered = (await lWork()).filter((x) => x.kind === 'chat' && x.agent === 'lia');
+    assert(entered.some((x) => new RegExp(`^<${ROOM_NOTICE_TAG}>You are now in a meeting room`).test(x.payload.text)), `the fixture: she is told she is in the new room — ${entered.map((x) => x.payload.text.slice(0, 60)).join(' | ')}`);
+    assert(!entered.some((x) => /back on the floor/.test(x.payload.text)), 'the fixture: with no leave between');
+    const after = [];
+    for (let i = 0; i < 3; i++) { await floor(); after.push(...(await lWork()).filter((x) => x.kind === 'chat' && x.agent === 'lia')); await sleep(300); }
+    eq([...entered, ...after].filter((x) => new RegExp(`^<${LEAD_NOTICE_TAG}>.*left the meeting, so a question`).test(x.payload.text)).map((x) => x.payload.text), [], 'in the new room she is told nothing of max: a move takes what she waited for with the old room');
   }
 
 } catch (err) {
