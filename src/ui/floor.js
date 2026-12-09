@@ -3511,12 +3511,20 @@
   /** A refusal's code, as a desk's tag says it under its checkbox. */
   /** The kinds whose result is said on the room even when every desk took it. */
   const SAYS_DONE = ['session', 'model'];
-  const SESSION_SHORT = { working: 'working', held_by_editor: 'in another app', desk_not_yours: 'not yours', not_hosted: 'not reachable', host_offline: 'not reachable' };
+  const SESSION_SHORT = { working: 'working', waiting: 'job running', asking: 'waiting for you', held_by_editor: 'in another app', desk_not_yours: 'not yours', not_hosted: 'not reachable', host_offline: 'not reachable' };
+  // Skipped for what the desk is doing, never a failure: said in the agent's
+  // name on the room's line, quietly (QA's #86 Medium 2; site-designer 9530).
+  const SESSION_BUSY = { working: 'is working', waiting: 'has a job running', asking: 'is waiting for you' };
   function sessionWhyNot(d) {
     if (d?.mine === false) return 'not yours';
     if (!d?.hosted?.live) return 'not reachable';
     if (d.hosted.held === 'editor') return 'open in another app';
     if (d.working) return 'working';
+    // A prompt standing (a background subagent's included) or a background
+    // job the turn left running: a new session would drop either (QA's #86
+    // Medium 2). The board refuses the same desks by the same rule.
+    if (d.permission || ['permission', 'question'].includes(d.session?.awaiting_kind)) return 'waiting for you';
+    if (d.waiting) return 'job running';
     return null;
   }
   function sessionPlan(desks) {
@@ -3707,7 +3715,10 @@
       const parts = [
         n('done') && `New session on ${n('done')}`,
         n('asked') && `starting on ${n('asked')}`,
-        ...missed.map((e) => (e.words === 'working' || e.code === 'working' ? `${who(e)} is working` : e.state === 'failed' ? `${who(e)}: not started` : `${who(e)}: ${e.words}`)),
+        ...missed.map((e) => {
+          const busy = SESSION_BUSY[e.code] ?? SESSION_BUSY[Object.keys(SESSION_SHORT).find((c) => SESSION_SHORT[c] === e.words && SESSION_BUSY[c])] ?? (e.words === 'working' ? SESSION_BUSY.working : null);
+          return busy ? `${who(e)} ${busy}` : e.state === 'failed' ? `${who(e)}: not started` : `${who(e)}: ${e.words}`;
+        }),
       ];
       const line = parts.filter(Boolean).join(' · ');
       return line && line[0].toUpperCase() + line.slice(1);
@@ -3749,7 +3760,7 @@
     const why = recs.flatMap((r) => r.entries
       .filter(missed)
       .map((e) => `${e.agent}: ${e.words || 'no reason was given'}`));
-    const quiet = recs.every((r) => SAYS_DONE.includes(r.kind) && !r.entries.some((e) => e.state === 'failed' && e.code !== 'working'));
+    const quiet = recs.every((r) => SAYS_DONE.includes(r.kind) && !r.entries.some((e) => e.state === 'failed' && !SESSION_BUSY[e.code]));
     return { text: recs.map(bulkSummary).join('   ·   '), title: why.join('\n'), quiet };
   }
 
@@ -11626,6 +11637,7 @@
       await bulkResults(rec, './api/floor/desks/new', { channel, agents: plan.send.map((e) => e.agent) });
       for (const e of rec.entries) if (e.state === 'done') e.state = 'asked';
       doneActing(channel, set);
+      focusSelectRoom(channel);
       tick();
     }
   }
@@ -11703,7 +11715,19 @@
     b.model = rec;
     document.getElementById('dlg')?.close();
     doneActing(ch, set);
+    focusSelectRoom(ch);
     tick();
+  }
+  /**
+   * Where focus goes once a bulk action has closed selection (QA's #86 Low
+   * 3: after Apply or New session it fell to the page's body). The chip
+   * that was pressed is gone with the mode, so it is the room's own select
+   * control, the one that brings the mode back, as a dialog gives focus back
+   * to what opened it.
+   */
+  function focusSelectRoom(ch) {
+    const el = [...document.querySelectorAll('svg.room [data-act="select-room"]')].find((x) => x.closest('svg.room')?.dataset.channel === ch);
+    el?.focus?.({ preventScroll: true });
   }
   document.addEventListener('change', (e) => {
     const box = e.target.closest?.('.mp-pick');
@@ -11725,6 +11749,8 @@
    * are written, and nothing here goes on a clock (task 267 step 1: a desk
    * can wait 45 s in a line with nothing wrong).
    */
+  const BULK_FOLLOW_MS = 120_000;
+  const BULK_FOLLOW_EVERY_MS = 5_000;
   async function followBulk() {
     for (const [ch, b] of ui.bulk) {
       const rec = b.nudge;
@@ -11735,6 +11761,15 @@
         const d = c?.desks.find((x) => x.agent === e.agent);
         const now = d?.hosted?.session_id ?? null;
         if (now && now !== e.from) { e.state = 'done'; return; }
+        // A host that went away after the board took the press never acts
+        // on it (QA's #86 Low 1: "Starting on 2" for 100 s, and a turns read
+        // per desk on every poll). Settled once the board says the host is
+        // not live, or after BULK_FOLLOW_MS; read at most every
+        // BULK_FOLLOW_EVERY_MS meanwhile.
+        if (d && !d.hosted?.live) { Object.assign(e, { state: 'failed', code: 'host_offline', words: SESSION_SHORT.host_offline }); return; }
+        if (Date.now() - (b.session.at ?? 0) > BULK_FOLLOW_MS) { Object.assign(e, { state: 'failed', code: null, words: 'its host did not start it' }); return; }
+        if (e.lookedAt && Date.now() - e.lookedAt < BULK_FOLLOW_EVERY_MS) return;
+        e.lookedAt = Date.now();
         try {
           const r = await fetch(`./api/floor/turns?channel=${encodeURIComponent(ch)}&agent=${encodeURIComponent(e.agent)}&since=${e.base}&limit=200`,
             { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });

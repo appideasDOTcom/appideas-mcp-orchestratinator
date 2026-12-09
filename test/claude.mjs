@@ -431,6 +431,14 @@ try {
     }
     eq(await W.documentsDir({ platform: 'win32', home: '/fake-home', env, exists: on, query: () => Promise.reject(Object.assign(new Error('Command failed: powershell.exe'), { killed: true, signal: 'SIGTERM' })) }), resolve('/fake-home', 'Documents'), 'and a PowerShell its timeout ended falls back too');
     eq([await W.documentsDir({ platform: 'darwin', home: '/Users/gail', query: () => { asked.push(2); return out; } }), asked], ['/Users/gail/Documents', [1]], 'elsewhere it is Documents under the home, and the registry is never asked');
+    {
+      // QA's 0.17.13 I7: the default query is bounded, and starts no console window.
+      const calls = [];
+      const got = await W.documentsDir({ platform: 'win32', home: 'C:\\Users\\gail', env, exists: on, exec: (cmd, args, opts) => { calls.push({ cmd, args, opts }); return Promise.resolve({ stdout: out }); } });
+      const o = calls[0]?.opts ?? {};
+      eq([got, calls.length, Number.isFinite(o.timeout) && o.timeout > 0 && o.timeout <= 15000, o.windowsHide, /powershell\.exe$/i.test(calls[0]?.cmd ?? '')], ['C:\\Users\\gail\\OneDrive\\Documents', 1, true, true, true],
+        'the default read is one PowerShell with a time limit of at most 15 s, hidden', JSON.stringify(o));
+    }
   }
 } catch (err) {
   console.log(`  ✗ the suite stopped: ${err.stack}`);

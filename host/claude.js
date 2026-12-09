@@ -1675,7 +1675,11 @@ export function shellFolderOf(stdout, env = process.env) {
   if (missing || !/^(?:[A-Za-z]:[\\/]|\\\\)/.test(path)) return null;
   return path.replace(/[\\/]+$/, '');
 }
-export async function documentsDir({ platform = process.platform, home = homedir(), env = process.env, exists = existsSync, query = () => run(docsPowerShell(), ['-NoProfile', '-NonInteractive', '-Command', SHELL_FOLDERS_PS], { encoding: 'utf8', timeout: 10000, windowsHide: true }).then((r) => r.stdout) } = {}) {
+// `exec` is the suites' seam for the default query (QA's 0.17.13 I7): the
+// rows inject `query` itself, so nothing held its time limit, and a read
+// with none could hang the team route's first answer for as long as
+// PowerShell does. The default is execFile, the read it always was.
+export async function documentsDir({ platform = process.platform, home = homedir(), env = process.env, exists = existsSync, exec = run, query = () => exec(docsPowerShell(), ['-NoProfile', '-NonInteractive', '-Command', SHELL_FOLDERS_PS], { encoding: 'utf8', timeout: 10000, windowsHide: true }).then((r) => r.stdout) } = {}) {
   const fallback = join(home, 'Documents');
   if (platform !== 'win32') return fallback;
   try {

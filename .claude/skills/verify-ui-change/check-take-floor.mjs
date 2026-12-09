@@ -139,6 +139,29 @@ await page.waitFor(`document.querySelector('#desk-new-channel')?.value === 'rese
 ok((await page.evalJs(`document.querySelector('#desk-new-channel')?.value`)) === 'research-and-decisions', 'a new floor\'s name typed "Research & Decisions" and left shows research-and-decisions');
 await page.close();
 
+// A desk taken onto a new floor named in another script (QA's 0.17.13 I9:
+// no page row took one). The page makes no id from "Отдел" or "Аналитик",
+// sends the words, and follows the ids the board names: the page lands on
+// that floor, where the desk wears the typed name.
+console.log('\nTake a desk onto a new floor named in another script');
+page = await takeFrom('lab');
+await choose(page, '/repo/deep', 'deep');
+await page.evalJs(`(() => { const s = document.querySelector('#desk-channel'); s.value = '__new__'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+await page.waitFor(`!!document.querySelector('#desk-new-channel')`, { timeout: 5000 });
+await typeInto(page, '#desk-new-channel', 'Отдел');
+await typeInto(page, '#desk-agent', 'Аналитик');
+// What the page opens once the host has seated it, read off the call itself.
+await page.evalJs(`(() => { const o = window.floorOpenDesk; window.__opened = []; window.floorOpenDesk = (...a) => { window.__opened.push(a.slice(0, 2)); return o?.(...a); }; return 1; })()`);
+await page.evalJs(`document.querySelector('#dlg [data-do="desk-take"]')?.click(), 1`);
+await page.waitFor(`window.__opened.length > 0`, { timeout: 15000 }).catch(() => {});
+const fl = await fetch(`${base}/api/floor`, { headers: { 'x-orchestratinator-key': 'k' } }).then((r) => r.json());
+const made = fl.channels.find((c) => c.title === 'Отдел');
+const deskThere = made?.desks.find((d) => d.persona === 'Аналитик');
+ok(!!made && /^team(-\d+)?$/.test(made.channel) && !!deskThere && /^agent(-\d+)?$/.test(deskThere.agent), 'the board names the floor and the desk by their fallback ids, titled and named as typed', JSON.stringify([made?.channel, deskThere?.agent, deskThere?.persona]));
+const opened = await page.evalJs('JSON.stringify(window.__opened)').then(JSON.parse);
+ok(JSON.stringify(opened) === JSON.stringify([[made?.channel, deskThere?.agent]]), 'and the page opens that desk by the board\'s ids', JSON.stringify(opened));
+await page.close();
+
 console.log('\nTake a desk, from all floors');
 page = await takeFrom('');
 await choose(page, BOUND, 'cy');

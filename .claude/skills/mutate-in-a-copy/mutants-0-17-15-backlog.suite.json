@@ -1,0 +1,72 @@
+[
+ [
+  "5: a pin over an older poll ignores another client's later change (0.17.12 I1)",
+  "service",
+  "src/ui/app.js",
+  "  if (Number.isInteger(rev) && Number.isInteger(pin.rev) && rev > pin.rev) return state;\n",
+  ""
+ ],
+ [
+  "5: a change of Walk away is not counted",
+  "service",
+  "src/floor.js",
+  "      store.setSetting(WALK_AWAY_REV_KEY, walkAwayRev(store) + 1);\n",
+  ""
+ ],
+ [
+  "5: /api/state does not say the count",
+  "service",
+  "src/web.js",
+  "walk_away: walkAwayOn(store), walk_away_rev: walkAwayRev(store) };",
+  "walk_away: walkAwayOn(store) };"
+ ],
+ [
+  "9: the plan marks no gone lead as only absent",
+  "floor",
+  "src/floor.js",
+  "      const away = [...new Set([...left, ...(gone ? [was] : [])])].filter((x) => absent.includes(x));\n",
+  "      const away = [];\n"
+ ],
+ [
+  "9: the rooms the board plans over carry no absent desks",
+  "floor",
+  "src/floor.js",
+  "      absent: r.participants.filter((p) => p.absent).map((p) => p.agent),\n",
+  ""
+ ],
+ [
+  "9: an absent lead is said to have left the meeting",
+  "floor",
+  "src/floor.js",
+  "  const gone = left.filter((a) => !away.includes(a));\n  const aways = left.filter((a) => away.includes(a));",
+  "  const gone = left;\n  const aways = [];"
+ ],
+ [
+  "11: a signed-out lead is passed the question",
+  "floor",
+  "src/floor.js",
+  "  if (ok.error || signedOutWhy(lh)) return false;\n  const questions",
+  "  if (ok.error) return false;\n  const questions"
+ ],
+ [
+  "11: an ended meeting takes a lead",
+  "floor",
+  "src/floor.js",
+  "  router.post('/api/floor/meeting/lead', auth.adminGuard, (req, res) => {\n    const room = roomOr404(req, res);\n    if (!room) return;\n    if (room.ended_at) return res.status(409).json({ error: 'This meeting has ended.', code: 'meeting_ended' });\n    const raw = req.body?.agent;",
+  "  router.post('/api/floor/meeting/lead', auth.adminGuard, (req, res) => {\n    const room = roomOr404(req, res);\n    if (!room) return;\n    const raw = req.body?.agent;"
+ ],
+ [
+  "I7: the default Documents read has no time limit",
+  "claude",
+  "host/claude.js",
+  "{ encoding: 'utf8', timeout: 10000, windowsHide: true }).then((r) => r.stdout) } = {}) {",
+  "{ encoding: 'utf8', windowsHide: true }).then((r) => r.stdout) } = {}) {"
+ ],
+ [
+  "I3b: the team route numbers a title against nothing (QA's 0.17.13 I3, on test:host)",
+  "host",
+  "src/floor.js",
+  "    const plan = teamPlan(req.body, { channels: store.listAllChannels(), taken, titles: floorTitles() });",
+  "    const plan = teamPlan(req.body, { channels: store.listAllChannels(), taken });"
+ ]
+]

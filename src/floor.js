@@ -759,6 +759,18 @@ export const PRESENT_STALE_MS = 60_000;
 /** Walk away's board setting (0.17.12): 1 on, anything else off. */
 export const WALK_AWAY_KEY = 'push.walk_away';
 export function walkAwayOn(store) { return store.getSetting(WALK_AWAY_KEY, 0) === 1; }
+/**
+ * How many times Walk away has been changed on this board (0.17.15, QA's
+ * 0.17.12 I1). A page pins the value its own switch's POST was answered with
+ * over every /api/state it asked before that answer (keepWalk in app.js), and
+ * one of those can be answered after ANOTHER client changed it again: the pin
+ * then drew the stale value for one cycle. So the board counts its writes and
+ * says the count beside the value, and a page keeps its pin only over a state
+ * that is not newer than its answer. A count, not updated_at: that column is
+ * whole seconds, and two changes inside one second would read as one.
+ */
+export const WALK_AWAY_REV_KEY = 'push.walk_away_rev';
+export function walkAwayRev(store) { const n = store.getSetting(WALK_AWAY_REV_KEY, 0); return Number.isInteger(n) && n > 0 ? n : 0; }
 
 /**
  * What the board says to the service about who needs pushing (contract
@@ -1723,7 +1735,7 @@ const WHOLE_TAG = /^\s*<([A-Za-z][\w-]*)>[\s\S]*<\/[A-Za-z][\w-]*>\s*$/;
  */
 export const LEAD_NOTICE_TAG = 'meeting-lead';
 const leadWrap = (t) => `<${LEAD_NOTICE_TAG}>${t}</${LEAD_NOTICE_TAG}>`;
-export function roomNoticeText(kind, others = [], operators = [], { lead = null, me = null, was = '', gone = false, left = [], name = (a) => a } = {}) {
+export function roomNoticeText(kind, others = [], operators = [], { lead = null, me = null, was = '', gone = false, left = [], away = [], name = (a) => a } = {}) {
   const wrap = (t) => `<${ROOM_NOTICE_TAG}>${t}</${ROOM_NOTICE_TAG}>`;
   const list = (xs) => (xs.length === 1 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
   // A room holding two operators' agents (board.relay v5, a shared
@@ -1736,10 +1748,10 @@ export function roomNoticeText(kind, others = [], operators = [], { lead = null,
     return wrap(`You have left the meeting room and are back on the floor. ${several ? 'The operators\' messages are' : 'The operator\'s messages are'} addressed to you again, and your broadcasts reach the whole floor. This note needs no reply.`);
   }
   // Who leads the room changed while the desk was in it (0.17.14).
-  if (kind === 'lead') return leadWrap(`${leadNoticeWords(lead, me, was, name, gone)}${left.length ? ` ${leadLeftWords(left, lead, me, name)}` : ''} This note needs no reply.`);
+  if (kind === 'lead') return leadWrap(`${leadNoticeWords(lead, me, was, name, gone, away)}${left.length ? ` ${leadLeftWords(left, lead, me, name, away)}` : ''} This note needs no reply.`);
   // A former lead this desk was told to wait for left the room, the lead
   // itself unchanged (QA's M1b).
-  if (kind === 'waited') return leadWrap(`${leadLeftWords(left, lead, me, name)} This note needs no reply.`);
+  if (kind === 'waited') return leadWrap(`${leadLeftWords(left, lead, me, name, away)} This note needs no reply.`);
   const people = several ? `their operators, ${list(ops)}` : 'the operator';
   const names = others.length ? `${list(others)} and ${people}` : people;
   const led = lead ? ` ${leadNoticeWords(lead, me, '', name)}` : '';
@@ -1774,7 +1786,7 @@ const LEAD_BRIEF = 'You lead this meeting. The operator wants questions for them
  * Permission prompts are not rerouted, and the others are told so: a lead
  * cannot allow another desk's tool use (coordinator's call, 2026-12-08).
  */
-export function leadNoticeWords(lead, me, was = '', name = (a) => a, gone = false) {
+export function leadNoticeWords(lead, me, was = '', name = (a) => a, gone = false, away = []) {
   if (lead && lead === me) return LEAD_BRIEF;
   // Handing over: a lead let go still answers what was already passed to it,
   // and the others are told so. Without it, a member whose question the lead
@@ -1788,7 +1800,7 @@ export function leadNoticeWords(lead, me, was = '', name = (a) => a, gone = fals
   // the new lead on the board, or the operator directly, which a new
   // AskUserQuestion reaches (a new request id; leadReroute finds no lead).
   const pending = !was || was === me ? ''
-    : gone ? ` ${leadLeftWords([was], lead, me, name)}`
+    : gone ? ` ${leadLeftWords([was], lead, me, name, away)}`
     : ` A question you already sent to ${name(was)} is still theirs to answer, on the board: do not ask it again.`;
   if (lead) {
     const who = name(lead);
@@ -1803,11 +1815,22 @@ export function leadNoticeWords(lead, me, was = '', name = (a) => a, gone = fals
  * them now, so the desk asks again, of the lead (not itself), or of the
  * operator directly, which a new AskUserQuestion reaches.
  */
-export function leadLeftWords(left, lead, me, name = (a) => a) {
+export function leadLeftWords(left, lead, me, name = (a) => a, away = []) {
   const list = (xs) => (xs.length === 1 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
-  const who = list(left.map(name));
   const target = lead && lead !== me ? lead : null;
-  return `${who} left the meeting, so a question you sent ${left.length === 1 ? who : 'them'} that has not been answered on the board will not be: ask it again${target ? `, of ${name(target)} on the board` : ', of the operator directly'}.`;
+  const again = `ask it again${target ? `, of ${name(target)} on the board` : ', of the operator directly'}`;
+  // A former lead that is only absent (QA's 0.17.14 item 9; a Resume could
+  // not bring its desk back) is still in the meeting's record and leads
+  // again once its desk is back, when passLeadMail passes its mail again.
+  // So it is "away for now", and a question sent to it may wait; one taken
+  // out of the record has left, and its questions will not be answered.
+  // site-designer's words (0.17.15, board 9508).
+  const gone = left.filter((a) => !away.includes(a));
+  const aways = left.filter((a) => away.includes(a));
+  const out = [];
+  if (gone.length) { const who = list(gone.map(name)); out.push(`${who} left the meeting, so a question you sent ${gone.length === 1 ? who : 'them'} that has not been answered on the board will not be: ${again}.`); }
+  if (aways.length) { const who = list(aways.map(name)); out.push(`${who} ${aways.length === 1 ? 'is' : 'are'} away for now, so a question you sent ${aways.length === 1 ? who : 'them'} may wait: if it can't, ${again}.`); }
+  return out.join(' ');
 }
 
 /**
@@ -1850,7 +1873,8 @@ export function leadInboxText(from, id, n, name = (a) => a, former = false) {
  * Which desks are owed word of a change of lead: each present in an open
  * room it was already told of, whose last word on the lead differs from the
  * room's now. Pure. `rooms`: { id, channel, open, present, lead }; `told`:
- * room_told rows ({ channel, agent, meeting_id, lead }). A desk not yet told
+ * room_told rows ({ channel, agent, meeting_id, lead }); a room may list
+ * `absent` (in its record, not present), which are said "away for now". A desk not yet told
  * of the room hears the lead in its enter notice (roomNoticePlan), so it is
  * not here; null on a row reads as nobody, so a row from before 0.17.14 in a
  * room with no lead is owed nothing.
@@ -1875,7 +1899,11 @@ export function leadNoticePlan(rooms, told) {
       if (!changed && !left.length) continue;
       const next = waits.filter((w) => r.present.includes(w));
       if (changed && was && was !== a && !gone && !next.includes(was)) next.push(was);
-      out.push({ channel: r.channel, agent: a, room: r.id, kind: changed ? 'lead' : 'waited', lead: lead || null, was, gone, left, waits: next.join(',') });
+      // Which of the leads said to have gone are only absent (item 9): kept
+      // in the record, so "away for now", not "left the meeting".
+      const absent = r.absent ?? [];
+      const away = [...new Set([...left, ...(gone ? [was] : [])])].filter((x) => absent.includes(x));
+      out.push({ channel: r.channel, agent: a, room: r.id, kind: changed ? 'lead' : 'waited', lead: lead || null, was, gone, left, away, waits: next.join(',') });
     }
   }
   return out;
@@ -4836,16 +4864,26 @@ export function buildFloor(store, live = null, sessions = null) {
         // conversation's last line in the bubble until the agent spoke again.
         // So what was said, and what it was asked, count only under the
         // session the desk shows; a desk with none known keeps both.
-        const onNow = s?.session_id ?? h?.sdk_session_id ?? null;
+        // The hosted conversation first (QA's #86 Medium 1): when its row has
+        // ended (a stopped desk), `s` falls back to the desk's newest live
+        // row, which can be another conversation entirely, an editor's or a
+        // terminal's that never said SessionEnd. Read first, it emptied the
+        // bubble of every stopped desk with such a row (desktop-dev measured
+        // two on each of his desks). A host's placeholder names nothing.
+        const hostedSid = h?.sdk_session_id && !String(h.sdk_session_id).startsWith('host:') ? h.sdk_session_id : null;
+        const onNow = hostedSid ?? s?.session_id ?? null;
         const here = (row) => (row && onNow && row.session_id !== onNow ? null : row);
-        const m = here(store.deskLastMessage(channel, p.agent));
+        // Looked up in that conversation, not the desk's newest row filtered
+        // (QA's #86 Low 2): a conversation resumed from History or Sessions
+        // has lines of its own, older than another conversation's newest.
+        const m = here(store.deskLastMessage(channel, p.agent, onNow));
         // Has the agent said anything since it was last spoken to? The bubble
         // shows the newest thing an agent said, and between a request landing
         // and the agent's first words there can be minutes — during which the
         // bubble still shows the answer to the *previous* question, so a desk
         // that has just been given new work is indistinguishable from one still
         // grinding on the old. A fact, reported here; the floor picks the words.
-        const u = here(store.deskLastUserTurn(channel, p.agent));
+        const u = here(store.deskLastUserTurn(channel, p.agent, onNow));
         const heard = !!u && (!m || u.id > m.id);
         const awaitingSince = iso(s?.awaiting_since);
         // Live means "heard from recently", never "still open" — see
@@ -6111,6 +6149,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const rooms = store.allMeetings().map((r) => ({
       id: r.id, channel: r.channel, open: r.live, holding: roomHolds(live, r, nowMs, ended),
       present: r.participants.filter((p) => !p.absent).map((p) => p.agent),
+      absent: r.participants.filter((p) => p.absent).map((p) => p.agent),
       seats: Object.fromEntries(r.participants.filter((p) => !p.absent).map((p) => [p.agent, p.session_id ?? null])),
     }));
     // Whose each room's desks are, so a room with two operators names both.
@@ -6151,7 +6190,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     for (const n of leadNoticePlan(leadRooms, store.listRoomTold())) {
       const check = hostedOrWhyNot(n.channel, n.agent);
       if (check.error || askingWhy(live.pending.get(deskKey(n.channel, n.agent))) || signedOutWhy(check.hosted)) continue;
-      store.enqueueHostWork(check.hosted.host_id, n.channel, n.agent, 'chat', { text: roomNoticeText(n.kind, [], [], { lead: n.lead, me: n.agent, was: n.was, gone: n.gone, left: n.left, name: (a) => store.agentLabel?.(a) ?? a }), notice: true });
+      store.enqueueHostWork(check.hosted.host_id, n.channel, n.agent, 'chat', { text: roomNoticeText(n.kind, [], [], { lead: n.lead, me: n.agent, was: n.was, gone: n.gone, left: n.left, away: n.away, name: (a) => store.agentLabel?.(a) ?? a }), notice: true });
       live.wake(check.hosted.host_id);
       store.setRoomToldLead(n.channel, n.agent, n.lead ?? '');
       store.setRoomToldWaits?.(n.channel, n.agent, n.waits);
@@ -6693,6 +6732,23 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * asks first (his second answer): the control carries the count. The
    * conversations left stay in their folders, in Sessions and History.
    */
+  /**
+   * What a new session would cut off that `switchable` does not see (QA's
+   * #86 Medium 2; costmo's "never cut off" and "nothing may be lost"). A
+   * background job the turn left running (`desk.waiting`, which the host
+   * forgets when its process ends), and a question or permission standing,
+   * a background subagent's included, which a stopped process says `gone`
+   * with nobody's answer. Both are skipped and said, as working is: neither
+   * is a failure. site-designer's words (board 9530). Only while the desk's
+   * Claude Code runs: a job dies with the process, and so does its wait.
+   */
+  const startNewBusy = (channel, agent, h, persona = agent) => {
+    const k = deskKey(channel, agent);
+    if (live.pending.get(k)) return { code: 'asking', error: `${persona} is waiting for you. Answer its question, then start its new session.` };
+    if (h && (h.window_open || h.window_id) && live.waiting?.get(k)) return { code: 'waiting', error: `${persona} has a job running. Start its new session when the job is done.` };
+    return null;
+  };
+
   router.post('/api/floor/desks/new', auth.adminGuard, (req, res) => {
     const who = bulkDesks(req, res);
     if (!who) return;
@@ -6708,6 +6764,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         const why = check.code === 'working' ? `${persona} is working. Its turn is not cut off: start its new session when it finishes.` : check.error;
         return { agent, ok: false, code: check.code, error: why };
       }
+      const busy = startNewBusy(who.channel, agent, h, desk.persona ?? agent);
+      if (busy) return { agent, ok: false, ...busy };
       store.logAdmin(who.channel, 'desk.new', { actor: actorOf(req), target: agent, detail: 'a new conversation (several desks)' });
       store.enqueueHostWork(h.host_id, who.channel, agent, 'reopen', { session_id: null, known: false, queued_at: new Date().toISOString() });
       live.wake(h.host_id);
@@ -6819,9 +6877,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const was = walkAwayOn(store);
     if (on !== was) {
       store.setSetting(WALK_AWAY_KEY, on ? 1 : 0);
+      store.setSetting(WALK_AWAY_REV_KEY, walkAwayRev(store) + 1);
       store.logAdmin(SERVER_CHANNEL, 'push.walk_away', { actor: actorOf(req), detail: on ? 'walk away on: pushes go to phones whatever the desktop app says' : 'walk away off' });
     }
-    res.json({ ok: true, walk_away: on, changed: on !== was });
+    res.json({ ok: true, walk_away: on, walk_away_rev: walkAwayRev(store), changed: on !== was });
   });
   router.post('/api/push/presence', auth.adminGuard, (req, res) => {
     if (req.relay) return res.status(409).json({ error: 'Only the computer the board is on says whether its operator is at the desk.', code: 'relay_local_only' });
@@ -8143,6 +8202,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const last = store.lastTurns().find((t) => t.channel === channel && t.agent === agent) ?? null;
     const check = switchable(h, last, Date.now(), { editorOk: false });
     if (check.error) return res.status(409).json(check);
+    // Start new on one desk is held to the same rule as several (QA's #86
+    // Medium 2). A resume names a conversation and is left as it was.
+    const busy = sessionId ? null : startNewBusy(channel, agent, h, store.personaName?.(agent) ?? agent);
+    if (busy) return res.status(409).json(busy);
     const known = sessionId ? (store.turnsInSessions(channel, agent, [sessionId])?.n ?? 0) > 0 : false;
     store.logAdmin(channel, sessionId ? 'desk.reopen' : 'desk.new', { target: agent, detail: sessionId ?? 'a new conversation' });
     store.enqueueHostWork(h.host_id, channel, agent, 'reopen', { session_id: sessionId, known, queued_at: new Date().toISOString() });

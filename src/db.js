@@ -2010,6 +2010,22 @@ export function makeStore(db) {
        last spoke", which is an id comparison, and the delivery note asks "is
        the message I am about to say is queued already in the conversation",
        which can only be answered by the words. */
+    // The same two, in one conversation (QA's #86 Low 2: the bubble of a
+    // conversation resumed from History is its own last line).
+    deskLastMessageIn: db.prepare(
+      `SELECT id, text, created_at, session_id
+         FROM turns
+        WHERE channel = ? AND agent = ? AND session_id = ? AND role IN ('assistant', 'thinking')
+          AND text IS NOT NULL AND text != ''
+        ORDER BY id DESC LIMIT 1`
+    ),
+    deskLastUserTurnIn: db.prepare(
+      `SELECT id, text, created_at, session_id
+         FROM turns
+        WHERE channel = ? AND agent = ? AND session_id = ? AND role = 'user'
+          AND NOT (text LIKE '[Request interrupted%' AND text LIKE '%]')
+        ORDER BY id DESC LIMIT 1`
+    ),
     deskLastUserTurn: db.prepare(
       `SELECT id, text, created_at, session_id
          FROM turns
@@ -3307,11 +3323,11 @@ export function makeStore(db) {
     floorSessions: () => q.floorSessions.all(),
     lastTurns: () => q.lastTurns.all(),
     turnCounts: () => q.turnCounts.all(),
-    deskLastMessage: (channel, agent) => q.deskLastMessage.get(channel, agent) ?? null,
+    deskLastMessage: (channel, agent, session = null) => (session ? q.deskLastMessageIn.get(channel, agent, session) : q.deskLastMessage.get(channel, agent)) ?? null,
     // Reversed here rather than in SQL: the screen types them in the order they
     // happened, and LIMIT has to keep the newest end.
     deskCommands: (channel, agent, n) => q.deskCommands.all(channel, agent, n).reverse(),
-    deskLastUserTurn: (channel, agent) => q.deskLastUserTurn.get(channel, agent) ?? null,
+    deskLastUserTurn: (channel, agent, session = null) => (session ? q.deskLastUserTurnIn.get(channel, agent, session) : q.deskLastUserTurn.get(channel, agent)) ?? null,
     deskLastTurn: (channel, agent) => q.deskLastTurn.get(channel, agent) ?? null,
     // Names filled in here rather than in SQL: the derivation is JavaScript, and
     // duplicating it as SQL string surgery is exactly how two answers to "what

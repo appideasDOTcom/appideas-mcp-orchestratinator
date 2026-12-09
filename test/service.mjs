@@ -386,6 +386,13 @@ try {
       eq(m.keepWalk({ push: { walk_away: false } }, 4, pin).push.walk_away, true, 'the last state asked before the answer: still the answered value');
       eq(m.keepWalk({ push: { walk_away: false } }, 5, pin).push.walk_away, false, 'a state asked after the answer: the board\'s word, whatever it is');
       eq(m.keepWalk({ push: { walk_away: false } }, 1, null).push.walk_away, false, 'no answer yet: the board\'s word');
+      // QA 0.17.12 I1 (0.17.15): a poll asked before the answer but answered
+      // after ANOTHER client's change carries a later write count, and is the board's word.
+      const rpin = { value: true, upTo: 4, rev: 7 };
+      eq(m.keepWalk({ push: { walk_away: false, walk_away_rev: 8 } }, 3, rpin).push, { walk_away: false, walk_away_rev: 8 }, 'a state asked before the answer that carries a later change: the board\'s word, not the pin');
+      eq(m.keepWalk({ push: { walk_away: false, walk_away_rev: 6 } }, 3, rpin).push, { walk_away: true, walk_away_rev: 7 }, 'a state asked before the answer and older than it: the answered value');
+      eq(m.keepWalk({ push: { walk_away: false, walk_away_rev: 7 } }, 4, rpin).push.walk_away, true, 'the same write as the answer: the answered value');
+      eq(m.keepWalk({ push: { walk_away: false } }, 3, rpin).push.walk_away, true, 'a board that says no count: the pin stands, as before');
     }
 
     eq(m.headerIcons({ phones: pp, boards: [{ id: 'b' }], people: pe, building: { label: 'Main', title: 't' } }).map((i) => i.kind), ['phones', 'boards', 'people', 'buildings'],
@@ -676,7 +683,7 @@ try {
       const post = (path, body, h = {}) => fetch(`${B}${path}`, { method: 'POST', headers: { ...h, 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(json);
       const summary = async () => (await fetch(`${B}/api/push/summary`)).json();
       const st = async () => (await (await fetch(`${B}/api/state`)).json()).push;
-      eq(await st(), { walk_away: false }, 'Walk away is off by default');
+      eq(await st(), { walk_away: false, walk_away_rev: 0 }, 'Walk away is off by default, never changed');
       eq((await post('/api/push/presence', { active: true })).status, 200, 'the fixture: the app says its operator is at the desk');
       const before = await summary();
       eq([before.present.active, before.present.walk_away], [true, undefined], 'Walk away off: the app\'s word stands');
@@ -690,15 +697,17 @@ try {
       const gs = await (await fetch(`${B}/api/state`, { headers: hdr(guest()) })).json();
       eq([Array.isArray(gs.channels), 'push' in gs], [true, false], "a guest's /api/state: no Walk away");
       const r = await post('/api/admin/push/walk-away', { on: true });
-      eq([r.status, r.body.walk_away, r.body.changed], [200, true, true], 'Walk away on');
-      eq(await st(), { walk_away: true }, 'and the page reads it on /api/state');
+      eq([r.status, r.body.walk_away, r.body.changed, r.body.walk_away_rev], [200, true, true, 1], 'Walk away on, its first change');
+      eq(await st(), { walk_away: true, walk_away_rev: 1 }, 'and the page reads it on /api/state, with the count');
+      eq([(await post('/api/admin/push/walk-away', { on: true })).body.walk_away_rev, (await st()).walk_away_rev], [1, 1], 'asked again with no change: the count stays');
       eq((await post('/api/push/presence', { active: true })).status, 200, 'the app says again that its operator is at the desk');
       const away = await summary();
       eq([away.present.active, away.present.walk_away], [false, true], 'Walk away on: the summary says away whatever the app says, so the service pushes');
       assert(away.rev !== before.rev, 'and the rev moves, so the service\'s long poll hears it at once');
       const ownerSet = await fetch(`${B}/api/admin/push/walk-away`, { method: 'POST', headers: { ...hdr(owner()), 'content-type': 'application/json' }, body: JSON.stringify({ on: true }) }).then(json);
       eq([ownerSet.status, ownerSet.body.changed], [200, false], 'the relayed owner may set it too, and the same value changes nothing');
-      eq((await post('/api/admin/push/walk-away', { on: false })).body.walk_away, false, 'Walk away off');
+      const offR = (await post('/api/admin/push/walk-away', { on: false })).body;
+      eq([offR.walk_away, offR.walk_away_rev], [false, 2], 'Walk away off: its second change, counted');
       const back = await summary();
       eq([back.present.active, back.present.walk_away], [true, undefined], 'off again: the app\'s word stands again');
     }

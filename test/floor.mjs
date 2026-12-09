@@ -623,7 +623,7 @@ try {
     eq([r.status, r.body.code], [400, 'bad_model'], 'and a model name with a space in it');
     r = await bulk('model', { channel: BF, agents: ['bk-idle', 'bk-busy', 'bk-nobody'], model: 'sonnet', effort: 'HIGH' });
     eq(r.body.results.map((x) => `${x.agent}:${x.ok}:${x.model ?? ''}:${x.effort ?? ''}`), ['bk-idle:true:sonnet:high', 'bk-busy:true:sonnet:high', 'bk-nobody:false::'],
-      'model and effort go to every desk the chat route would take, a working one included (a command waits in its turn, as the desk\'s own select does)');
+      'model and effort go to every desk the chat route would take, a working one included (the change is a control request, made at once mid-turn, as the desk\'s own select does)');
     w = await workFull();
     eq(w.map((x) => `${x.kind}:${x.agent}:${x.payload.text}`), ['chat:bk-idle:/model sonnet', 'chat:bk-idle:/effort high', 'chat:bk-busy:/model sonnet', 'chat:bk-busy:/effort high'],
       'each desk is sent the model first, then the effort: effort is kept per model');
@@ -644,6 +644,54 @@ try {
     r = await bulk('new', { channel: BF, agents: ['bk-tool'] });
     eq(r.body.results.map((x) => `${x.agent}:${x.ok}:${x.code ?? ''}`), ['bk-tool:false:working'], 'a desk mid-tool-call is skipped as working, never cut off');
     eq((await workFull()).filter((x) => x.kind === 'reopen').length, 0, 'and its host is asked nothing');
+    // QA's #86 Medium 2: Start new ends the desk's Claude Code, so a desk
+    // with a background job running or a prompt standing (a subagent's
+    // question included) is skipped and said, as a working one is, on both
+    // doors: several desks and the single desk's Start new.
+    const reopenOne = (agent, extra = {}) => fetch(`${HOST}/api/floor/reopen`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: BF, agent, ...extra }) })
+      .then(async (x) => ({ status: x.status, body: await x.json() }));
+    await register({ channel: BF, agent: 'bk-job', cwd: '/repo/bk-job', window: '@25', scope: 'project' });
+    await register({ channel: BF, agent: 'bk-ask', cwd: '/repo/bk-ask', window: '@26', scope: 'project' });
+    await hostEvents([
+      { type: 'waiting', channel: BF, agent: 'bk-job', waiting: { kind: 'background', count: 1, label: 'the long suite', since: new Date().toISOString() } },
+      { type: 'ask', channel: BF, agent: 'bk-ask', request_id: 'bk-ask-q', kind: 'question', agent_id: 'sub-1', questions: [{ question: 'Which?', options: [{ label: 'A' }, { label: 'B' }] }] },
+    ]);
+    await workFull();
+    r = await bulk('new', { channel: BF, agents: ['bk-job', 'bk-ask', 'bk-idle'] });
+    eq(r.body.results.map((x) => `${x.agent}:${x.ok}:${x.code ?? ''}`), ['bk-job:false:waiting', 'bk-ask:false:asking', 'bk-idle:true:'], 'a desk with a background job, or a prompt standing, is skipped and said; the rest start');
+    eq(r.body.results.slice(0, 2).map((x) => / has a job running\. | is waiting for you\. /.test(x.error)), [true, true], 'each in its own words');
+    eq((await workFull()).filter((x) => x.kind === 'reopen').map((x) => x.agent), ['bk-idle'], 'and only the desk that can start is asked for a new session');
+    r = await reopenOne('bk-job');
+    eq([r.status, r.body.code], [409, 'waiting'], 'the single desk\'s Start new refuses the same job');
+    r = await reopenOne('bk-ask');
+    eq([r.status, r.body.code], [409, 'asking'], 'and the same standing question');
+    r = await reopenOne('bk-job', { session_id: 'sess-job-old' });
+    eq(r.status, 200, 'a resume of a named conversation is left as it was');
+    await hostEvents([
+      { type: 'waiting', channel: BF, agent: 'bk-job', waiting: null },
+      { type: 'ask', channel: BF, agent: 'bk-ask', request_id: 'bk-ask-q', gone: true },
+    ]);
+    await workFull();
+    r = await bulk('new', { channel: BF, agents: ['bk-job', 'bk-ask'] });
+    eq(r.body.results.map((x) => `${x.agent}:${x.ok}`), ['bk-job:true', 'bk-ask:true'], 'once the job ends and the question goes, both start');
+    await workFull();
+    // QA's #86 test gaps: a list named twice is one desk; a meeting's {id}
+    // acts on its own desks only, even when another desk of the floor is
+    // named; and an ended meeting takes no bulk action.
+    r = await bulk('model', { channel: BF, agents: ['bk-idle', ' bk-idle', 'bk-idle'], effort: 'medium' });
+    eq(r.body.results.map((x) => `${x.agent}:${x.ok}`), ['bk-idle:true'], 'a desk named twice (or with a space) is one desk, answered once');
+    eq((await workFull()).map((x) => `${x.agent}:${x.payload.text}`), ['bk-idle:/effort medium'], 'and sent once');
+    const bkRoom = (await (await fetch(`${HOST}/api/floor/meeting`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: BF, agents: ['bk-idle', 'bk-busy'], hold: true }) })).json()).room;
+    await workFull();
+    r = await bulk('model', { id: bkRoom?.id, agents: ['bk-idle', 'bk-tool'], effort: 'low' });
+    eq(r.body.results.map((x) => `${x.agent}:${x.ok}:${x.code ?? ''}`), ['bk-idle:true:', 'bk-tool:false:not_in_meeting'], 'a meeting\'s {id} acts on its own desks: a desk of the same floor not in it is refused, not sent');
+    eq((await workFull()).filter((x) => x.kind === 'chat').map((x) => x.agent), ['bk-idle'], 'and nothing reaches the desk outside the meeting');
+    await fetch(`${HOST}/api/floor/meeting/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: bkRoom?.id, final: true }) });
+    r = await bulk('new', { id: bkRoom?.id });
+    eq([r.status, r.body.code], [409, 'meeting_ended'], 'an ended meeting takes no New session');
+    r = await bulk('model', { id: bkRoom?.id, effort: 'high' });
+    eq([r.status, r.body.code], [409, 'meeting_ended'], 'nor a Model…');
+    eq((await workFull()).filter((x) => x.kind === 'reopen' || (x.kind === 'chat' && !/^<meeting-/.test(x.payload?.text ?? ''))).map((x) => `${x.kind}:${x.agent}:${x.payload?.text ?? ''}`), [], 'and nothing is sent but the room\'s own notices');
     // The thought bubble is the conversation the desk is on (costmo,
     // 2026-12-08: "We can remove the thought bubble on a new session").
     await register({ channel: BF, agent: 'bk-said', cwd: '/repo/bk-said', window: '@24', scope: 'project', session_id: 'sess-said-1' });
@@ -662,10 +710,25 @@ try {
     await hostEvents([{ type: 'turn', channel: BF, agent: 'bk-said', session_id: 'sess-said-2', role: 'assistant', text: 'the new answer' }]);
     said = deskOf(await floor(), 'bk-said', BF);
     eq([said?.last_message?.text, said?.heard], ['the new answer', null], 'and what it says there is the bubble');
+    // QA's #86 Low 2: an older conversation resumed (History, Sessions) shows
+    // its own last line, though another conversation's turn is newer.
+    await hostEvents([{ type: 'session', channel: BF, agent: 'bk-said', session_id: 'sess-said-1', cwd: '/repo/bk-said' }]);
+    said = deskOf(await floor(), 'bk-said', BF);
+    eq([said?.hosted?.session_id, said?.last_message?.text, said?.heard], ['sess-said-1', 'the old answer', null], 'back on an older conversation, the bubble is that conversation\'s own last line');
+    // QA's #86 Medium 1 (desktop-dev's step 3 on a real Claude Code): the
+    // desk's newest live session row is not the conversation its host runs
+    // (here sess-said-2, which never ended when the host went back to
+    // sess-said-1; on a real desk a stopped run's or an editor's row). The
+    // bubble is the hosted conversation's, not that row's. The hosted row
+    // ends (its Claude Code stopped), as on desktop-dev's desk.
+    await post({ channel: BF, agent: 'bk-said', session_id: 'sess-said-1', hook_event_name: 'SessionEnd', cwd: '/repo/bk-said' });
+    said = deskOf(await floor(), 'bk-said', BF);
+    eq([said?.hosted?.session_id, said?.session?.session_id], ['sess-said-1', 'sess-said-2'], 'the fixture: the hosted row ended, and the desk\'s live row is another conversation');
+    eq([said?.last_message?.text, said?.heard], ['the old answer', null], 'the bubble is still the hosted conversation\'s last line');
     await workFull();
     // Leave the fixture's desks off the host's list, so later registrations of
     // this host carry nothing the sections after this one would read.
-    for (const a of ['bk-idle', 'bk-busy', 'bk-editor', 'bk-tool', 'bk-said']) known.delete(a);
+    for (const a of ['bk-idle', 'bk-busy', 'bk-editor', 'bk-tool', 'bk-job', 'bk-ask', 'bk-said']) known.delete(a);
     await register({ channel: CH, agent: 'wanderer', cwd: '/repo/wanderer', window: '@7', scope: 'project' });
   }
 
@@ -1169,6 +1232,17 @@ try {
     const joinedDesk = await rr.json();
     eq([rr.status, joinedDesk.channel, joinedDesk.agent], [200, intl.channel, intl.agent], 'an agent typed in another script, as an agent of that name is on the floor, is that agent');
     eq((await floor()).channels.find((c) => c.channel === intl.channel)?.desks.filter((d) => d.persona === '设计师').length, 1, 'and no second desk of that name is made');
+    await takeWork();
+    // QA's #86 test gap M6: the same words typed in another normal form
+    // (a Mac's file dialog and some keyboards give NFD) are the same name.
+    const nfc = 'Сервисный отдел й';
+    const nfd = nfc.normalize('NFD');
+    eq(nfc === nfd, false, 'the fixture: the two spellings differ by code points');
+    rr = await take({ host_id: 'h-open', path: '/repo/zeta-newest', channel: '', channel_text: nfc, agent: 'joiner' });
+    const nfcFloor = await rr.json();
+    await takeWork();
+    rr = await take({ host_id: 'h-open', path: '/repo/zeta-newest', channel: '', channel_text: nfd, agent: 'joiner' });
+    eq([rr.status, (await rr.json()).channel], [200, nfcFloor.channel], 'a floor title typed decomposed is the floor titled composed, not a second one');
     await takeWork();
 
     // Take a desk's other lines for a name in another script, each read red
@@ -3911,6 +3985,21 @@ try {
       eq(bulkSummary(mrec), 'Opus · high on 1 · ed: not set', 'and the line says what was set and where it was not');
       eq(missedNote({ model: { ...mrec, entries: [mrec.entries[0]] } }), { text: 'Opus · high on 1', title: '', quiet: true }, 'a Model… that reached every desk still says so on the room, quietly (nothing else on screen says it worked)');
       eq(missedNote({ session: { ...rec, entries: [rec.entries[0]] } })?.text, 'New session on 1', 'and so does a New session');
+      // QA's #86 Medium 2: a background job or a standing prompt is skipped
+      // as working is, in its own words, and the line stays quiet.
+      const held = sessionPlan([
+        live('job', { waiting: { kind: 'background', count: 1 } }),
+        live('perm', { permission: { request_id: 'r1' } }),
+        live('sub', { session: { awaiting_kind: 'question' } }),
+        live('free'),
+      ]);
+      eq([held.send.map((e) => e.agent), held.blocked.map((b) => `${b.agent}:${b.reason}`)],
+        [['free'], ['job:job running', 'perm:waiting for you', 'sub:waiting for you']],
+        'a desk with a background job, a permission or a question standing (a subagent\'s included) is left out of New session');
+      const busyRec = { kind: 'session', at: 1, entries: [{ agent: 'free', state: 'done' }, { agent: 'job', persona: 'Jo', state: 'failed', code: 'waiting', words: 'Jo has a job running.' }, { agent: 'sub', persona: 'Su', state: 'failed', code: 'asking', words: 'Su is waiting for you.' }] };
+      eq([bulkSummary(busyRec), missedNote({ session: busyRec }).quiet], ['New session on 1 · Jo has a job running · Su is waiting for you', true],
+        'the room\'s line names each in its own words, quietly: a skip for what a desk is doing is not an error');
+      eq([bulkTag(busyRec, 'job', null).text, bulkTag(busyRec, 'sub', null).text], ['job running', 'waiting for you'], 'and each desk\'s tag says it short');
     }
     {
       // Issue #74: a typed room message reaches a desk whose own Claude Code
@@ -6257,6 +6346,24 @@ try {
     eq(sqlT.prepare(`SELECT agent, meeting_id FROM room_told WHERE channel = ? ORDER BY agent`).all(TCH).map((x) => `${x.agent}:${x.meeting_id}`), ['tia:' + tRoom, 'udo:' + tRoom, 'vel:' + tRoom],
       'what each desk was told is kept in the database, so a board restarted mid-meeting still owes the way back');
     sqlT.close();
+    {
+      // QA's #86 test gap M4: told_at is when the desk's part in a meeting
+      // began (passLeadMail counts mail from it), so the same room telling it
+      // again keeps it, and another room starts it anew.
+      const { openDb, makeStore } = await import('../src/db.js');
+      const toldPath = `${DB_PATH}-told.db`;
+      const tdb = openDb(toldPath);
+      const ts = makeStore(tdb);
+      const at = () => tdb.prepare(`SELECT told_at FROM room_told WHERE channel = 'tc' AND agent = 'ta'`).get()?.told_at;
+      ts.setRoomTold('tc', 'ta', 1, 's1');
+      tdb.prepare(`UPDATE room_told SET told_at = '2000-01-01 00:00:00'`).run();
+      ts.setRoomTold('tc', 'ta', 1, 's2');
+      eq(at(), '2000-01-01 00:00:00', 'the same room telling a desk again (a /clear there) keeps when its part in the meeting began');
+      ts.setRoomTold('tc', 'ta', 2, 's2');
+      eq(at() !== '2000-01-01 00:00:00' && !!at(), true, 'a move to another room starts it anew');
+      tdb.close();
+      for (const f of [toldPath, `${toldPath}-wal`, `${toldPath}-shm`]) rmSync(f, { force: true });
+    }
     // A /clear in the room: the host names tia's new conversation.
     desksT[0] = { ...desksT[0], session_id: 'sdk-tia-cleared' };
     await regT();
@@ -7615,6 +7722,11 @@ try {
     eq(leadNoticePlan([LR('dee')], [told('cy', 'bo')]).map((n) => [n.agent, n.kind, n.waits]), [['cy', 'lead', 'bo']], 'a lead changed with the old one still present: the desk now waits for the old one');
     eq(leadNoticePlan([LR('dee')], [{ ...told('cy', 'dee'), waits: 'max' }]).map((n) => [n.agent, n.kind, n.left, n.waits]), [['cy', 'waited', ['max'], '']], 'a former lead it waits for left, the lead unchanged: it is told, and waits for it no more');
     eq(leadNoticePlan([LR('dee')], [{ ...told('cy', 'dee'), waits: 'bo' }]), [], 'one it waits for that is still in the room: nothing to say');
+    // Item 9: the plan says which of the gone leads are only absent.
+    const LA = (lead, present, absent) => ({ id: 1, channel: 'f', open: true, present, absent, lead });
+    eq(leadNoticePlan([LA(null, ['cy'], ['bo'])], [told('cy', 'bo')]).map((n) => [n.agent, n.gone, n.away]), [['cy', true, ['bo']]], 'a lead gone absent: gone, and away');
+    eq(leadNoticePlan([LA(null, ['cy'], [])], [told('cy', 'bo')]).map((n) => [n.agent, n.gone, n.away]), [['cy', true, []]], 'a lead removed: gone, not away');
+    eq(leadNoticePlan([LA('dee', ['cy', 'dee'], ['max'])], [{ ...told('cy', 'dee'), waits: 'max,eve' }]).map((n) => [n.kind, n.left, n.away]), [['waited', ['max', 'eve'], ['max']]], 'of the former leads it waited for, the absent one is away and the removed one is not');
     const one = (t) => new RegExp(`^<${ROOM_NOTICE_TAG}>[^\\n]*</${ROOM_NOTICE_TAG}>$`).test(t);
     const eCy = roomNoticeText('enter', ['bo'], [], { lead: 'bo', me: 'cy' });
     assert(one(eCy) && /bo leads this meeting/.test(eCy) && /mcp__orchestratinator__send_message to "bo"/.test(eCy), `the enter notice names the lead and how to reach it, in one tagged line — ${eCy}`);
@@ -7640,6 +7752,13 @@ try {
     const waited = roomNoticeText('waited', [], [], { lead: 'ned', me: 'kai', left: ['max'] });
     assert(oneL(waited) && /^<meeting-lead>max left the meeting, so a question you sent max that has not been answered on the board will not be: ask it again, of ned on the board\. This note needs no reply\.<\/meeting-lead>$/.test(waited), `M1b's words: the one waited for left, ask the lead — ${waited}`);
     assert(/ask it again, of the operator directly/.test(roomNoticeText('waited', [], [], { lead: 'kai', me: 'kai', left: ['max'] })), 'and a desk that now leads itself asks the operator');
+    // Item 9 (QA's 0.17.14 list, 0.17.15): a lead only absent is "away for
+    // now", not "left the meeting"; site-designer's words (9508).
+    const awayOff = roomNoticeText('lead', [], [], { lead: null, me: 'cy', was: 'bo', gone: true, away: ['bo'] });
+    assert(oneL(awayOff) && /bo is away for now, so a question you sent bo may wait: if it can't, ask it again, of the operator directly\./.test(awayOff) && !/left the meeting|will not be/.test(awayOff), `an absent lead is away for now, not gone — ${awayOff}`);
+    assert(/bo is away for now, so a question you sent bo may wait: if it can't, ask it again, of dee on the board\./.test(roomNoticeText('lead', [], [], { lead: 'dee', me: 'cy', was: 'bo', gone: true, away: ['bo'] })), 'and with a new lead, ask that lead');
+    const mixed = roomNoticeText('waited', [], [], { lead: 'ned', me: 'kai', left: ['max', 'ava', 'eve'], away: ['ava', 'eve'] });
+    assert(/max left the meeting, so a question you sent max that has not been answered on the board will not be: ask it again, of ned on the board\. ava and eve are away for now, so a question you sent them may wait: if it can't, ask it again, of ned on the board\. This note needs no reply\./.test(mixed), `one removed and two away, each said in its own words — ${mixed}`);
     // F3: names as the operator reads them, the id where a tool needs it.
     const nm = (a) => ({ bo: 'Bo (bo)', cy: 'Cy (cy)' })[a] ?? a;
     const named = roomNoticeText('lead', [], [], { lead: 'bo', me: 'cy', was: '', name: nm });
@@ -7843,6 +7962,28 @@ try {
     await lEvents([{ type: 'ask', channel: LCH, agent: 'lia', request_id: 'lq-5', gone: true }]);
     lr = await lop('/api/floor/meeting/participants', { id: lid, agents: ['lia', 'max', 'ned'] });
     eq((await floor()).meetings.find((m) => m.id === lid)?.lead, null, 'added again, it is a member until somebody makes it lead');
+    // Item 9 (QA's 0.17.14 list, 0.17.15): a lead only ABSENT (a Resume
+    // could not bring its desk back) is in the record still, so a member is
+    // told it is away for now, never that it left; and the room keeps no
+    // lead_left note, since nobody left.
+    await lop('/api/floor/meeting/lead', { id: lid, agent: 'ned' });
+    await floor();
+    await lWork();
+    await lEvents([qAsk('lia', 'lq-a1')]);
+    eq((await lWork()).filter((x) => x.kind === 'permission' && x.agent === 'lia').map((x) => x.payload.request_id), ['lq-a1'], 'the fixture: lia\'s question went to ned');
+    const notesBefore = (await notesOf()).length;
+    lr = await lop('/api/floor/meeting/participants', { id: lid, agents: ['lia', 'max'], absent: ['ned'] });
+    lf = await floor();
+    const lmA = lf.meetings.find((m) => m.id === lid);
+    eq([lr.status, lmA?.lead ?? null, (lmA?.members ?? []).find((m) => m.agent === 'ned')?.absent], [200, null, true], 'the fixture: ned is absent, and leads nothing while it is');
+    const awayTold = (await lWork()).filter((x) => x.kind === 'chat' && x.agent === 'lia' && new RegExp(`^<${LEAD_NOTICE_TAG}>`).test(x.payload.text));
+    assert(awayTold.length === 1 && /ned\)? is away for now, so a question you sent .* may wait: if it can't, ask it again, of the operator directly/i.test(awayTold[0].payload.text) && !/left the meeting/.test(awayTold[0].payload.text),
+      `a member is told an absent lead is away for now, not that it left — ${awayTold[0]?.payload?.text}`);
+    eq((await notesOf()).slice(notesBefore).map((n) => n.code), [], 'and the room keeps no note that the lead left');
+    await lop('/api/floor/meeting/participants', { id: lid, agents: ['lia', 'max', 'ned'] });
+    await lop('/api/floor/meeting/lead', { id: lid, agent: null });
+    await floor();
+    await lWork();
     // M1b of QA's 0.17.14 review: max leads, lia's question goes to max, the
     // lead is changed to ned with max still in the room (lia: still max's),
     // then max is taken out with the lead unchanged. lia must hear it.
@@ -7981,6 +8122,28 @@ try {
     eq((await floor()).meetings.find((m) => m.id === rid)?.lead?.agent, 'oda', 'and the lead is unchanged');
     const off = await rop('/api/floor/meeting/lead', { id: rid });
     eq([off.status, off.body.lead], [200, null], 'no agent key at all turns the lead off, as null does');
+
+    // Item 11 (QA's 0.17.14 list): a lead whose Claude Code is signed out
+    // could not take the question, so it stays with the operator; and an
+    // ended meeting takes no lead.
+    eq((await rop('/api/floor/meeting/lead', { id: rid, agent: 'oda' })).body.lead?.agent, 'oda', 'the fixture: oda leads again');
+    await rWork();
+    const regSo = (so) => fetch(`${HOST}/api/host/register`, { method: 'POST', headers: rHK2, body: JSON.stringify({ host_id: 'h-lr', name: 'lrbox', tmux: 'orch', protocol: PROTOCOL, desks: rDesks, signin: true, signed_out: so }) }).then((r) => r.json());
+    await regSo(true);
+    assert(!!deskOf(await floor(), 'oda', RCH)?.signin, 'the fixture: the lead\'s machine reads signed out (its desk offers Sign in)');
+    const soMails = await rMails();
+    await rEv([rAsk('ory', 'lr-so')]);
+    await floor();
+    const wso = await rWork();
+    eq([wso.filter((x) => x.kind === 'permission' && x.agent === 'ory').length, wso.filter((x) => x.kind === 'chat' && x.agent === 'oda').length, await rMails()],
+      [0, 0, soMails], 'a lead signed out is passed nothing: no deny for the member, no line or message for the lead');
+    eq(deskOf(await floor(), 'ory', RCH)?.permission?.request_id ?? null, 'lr-so', 'and the question stands for the operator');
+    await rEv([{ type: 'ask', channel: RCH, agent: 'ory', request_id: 'lr-so', gone: true }]);
+    await regSo(false);
+    const ended = await rop('/api/floor/meeting/end', { id: rid, final: true });
+    eq(ended.status, 200, 'the fixture: the meeting is ended');
+    const late = await rop('/api/floor/meeting/lead', { id: rid, agent: 'obi' });
+    eq([late.status, late.body.code], [409, 'meeting_ended'], 'an ended meeting takes no lead: meeting_ended');
   }
 
 } catch (err) {

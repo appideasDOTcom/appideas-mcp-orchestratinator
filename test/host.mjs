@@ -2692,6 +2692,25 @@ try {
     eq([twiceBody.channel, twiceBody.title], ['garden-planner-2', 'Garden Planner 2'], 'a second team of the same name takes -2, and its title says so');
     eq((await json('/api/floor/team', { title: 'Dupes', host_id: 'host-test-1', agents: [{ name: 'QA' }, { name: 'qa' }] })).status, 400, 'two agents of one id on a team is refused');
     eq((await json('/api/floor/team', { title: '!!!' })).status, 400, 'a name with no letter or digit in it is refused');
+    {
+      // A team in another script, through the real host (QA's 0.17.13 I3b:
+      // only test:floor's stand-in made one). The ids are the fallbacks, the
+      // typed words are the title and the name, a second team of that title
+      // is numbered against it, and the agent is seated in a folder named by
+      // the floor id.
+      const ru = await json('/api/floor/team', { title: 'Команда', host_id: 'host-test-1', agents: [{ name: 'Аналитик' }] });
+      eq(ru.status, 200, 'a team named in Cyrillic, with a Cyrillic agent, is accepted');
+      const ruBody = await ru.json();
+      assert(/^team(-\d+)?$/.test(ruBody.channel ?? '') && /^agent(-\d+)?$/.test(ruBody.agents?.[0]?.agent ?? ''), `the ids are the fallbacks — ${JSON.stringify([ruBody.channel, ruBody.agents])}`);
+      const ruUp = await until(async () => { const f = await floor(); return deskOn(f, ruBody.channel, ruBody.agents[0].agent)?.hosted?.live ? f : null; }, 30000);
+      eq([!!ruUp, deskOn(ruUp, ruBody.channel, ruBody.agents?.[0]?.agent)?.persona, ruUp?.channels.find((c) => c.channel === ruBody.channel)?.title], [true, 'Аналитик', 'Команда'],
+        'its agent is seated and run by the host, wearing the typed name, on a floor titled as typed');
+      const ruDir = Object.entries(localCfg().projects ?? {}).find(([, v]) => v?.mcpServers?.orchestratinator?.headers?.['X-Channel'] === ruBody.channel)?.[0] ?? '';
+      assert(ruDir.startsWith(`${HOME}/Documents/orchestratinator/${ruBody.channel}`) && ruDir.endsWith(`/${ruBody.agents[0].agent}`) && readFileSync(`${ruDir}/CLAUDE.md`, 'utf8').includes('**Аналитик**'),
+        `in a folder named by the floor and agent ids, bound there, with its brief naming it as typed — ${ruDir}`);
+      const ru2 = await (await json('/api/floor/team', { title: 'Команда' })).json();
+      eq(ru2.title, 'Команда 2', 'a second team of that title is numbered against it');
+    }
     // An agent's folder that is there already in the team folder chosen
     // (0.17.13, QA's #82 inversion H2: nothing read it red). The agent takes
     // -2 beside it, and what was there is left exactly as it was.

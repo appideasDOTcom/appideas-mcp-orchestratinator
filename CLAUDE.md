@@ -1209,8 +1209,25 @@ What the board does (`src/floor.js`, after the Autopilot route):
   model goes first; a desk refused its model is not sent the effort), so
   each is saved as the default for new sessions, as the desk's own selects
   do. Codes: `bad_request`, `bad_agents`, `no_floor`, `bad_model`,
-  `bad_effort`, `meeting_ended`, and per desk `working`,
-  `held_by_editor`, `not_on_floor`, `not_in_meeting`, `desk_not_yours`.
+  `bad_effort`, `meeting_ended`, and per desk `working`, `waiting` (a
+  background job runs), `asking` (a prompt stands), `held_by_editor`,
+  `not_on_floor`, `not_in_meeting`, `desk_not_yours`.
+- **Model… starts each stopped desk's Claude Code** (QA's #86 Info 1):
+  `chatTo` → `desk.say` → `ensure()`, so ten stopped desks are ten
+  processes, with no turn run and no tokens spent, as the desk's own
+  select does for its one desk. The change is a control request, made at
+  once on a working desk, never queued behind its turn (Info 2).
+- **New session skips a desk that is waiting on something** (QA's #86
+  M2, bulk and single alike, `startNewBusy`): a background job
+  (`waiting`) or a standing prompt, a subagent's question included
+  (`asking`). Ending the process would cut the job off or drop the
+  question. Said in site-designer's words on the desk's tag.
+- **A desk's bubble is read from the conversation the host runs**
+  (QA's #86 M1 and L2): `onNow` prefers the hosted session id over the
+  newest session row, because a stopped desk keeps an un-ended row of an
+  editor's or an older run, and the last message and last user turn are
+  each read within that session (`deskLastMessageIn`), not the desk's
+  newest row filtered after.
 - **Another operator's desk is refused per desk** (`d.mine === false`):
   `OWN_ROUTES` checks one `agent` and cannot see a list.
 - Capabilities `bulk_session` and `bulk_model`. Contract `board.mobile`
@@ -1335,6 +1352,43 @@ Tested by:
   check-select. One survives by design: the page sending the desks it
   cannot start too, because the board refuses the same desks by the
   same rule (`switchable`) and the line says the same.
+
+**The QA round's backlog** (costmo, by dialog through QA in meeting room
+75: "Fix all now", for every item of QA's 0.17.14 hand-off that #86 had
+not covered):
+- **Item 5, a Walk away change from another client one cycle late** (QA's
+  0.17.12 I1). The pin over polls asked before the switch's answer
+  (`keepWalk`) also overruled a poll answered after *another* client's
+  change. The board now counts every change (`push.walk_away_rev`,
+  `walkAwayRev`) and serves the count in `/api/state` and in the POST's
+  answer. The pin gives way to a state with a higher count. A count, not
+  `updated_at`, which is whole seconds. A board with no count keeps the old
+  rule.
+- **Item 9, an absent lead read as "left the meeting"**. An absent desk is
+  still in the record and leads again once back, so members are told
+  "<lead> is away for now, so a question you sent <lead> may wait: if it
+  can't, ask it again, of …" (site-designer's words, board 9508).
+  `leadNoticePlan` says which of the gone leads are only absent (`away`,
+  from the room's `absent`), and `leadLeftWords` says each kind in its own
+  sentence. **The board writes no room note for an absent lead**
+  (`dropLeadGone` fires only on removal), so the phone draws nothing for
+  one and needed no change (QA's ruling, 9515). Do not add an absent note
+  or a `lead_left` field without a ruling.
+- **Item 11, rows only**: a lead whose machine is signed out is passed no
+  question, which stands for the operator; an ended meeting takes no lead
+  (`meeting_ended`).
+- **Item 4's remainder, QA's 0.17.13 inversions**: I7, the default
+  Documents read is one hidden PowerShell with a time limit
+  (`documentsDir`'s `exec` seam, test:claude); I3b, a Cyrillic team through
+  the real host (test:host); I9, a desk taken onto a new floor named in
+  another script is opened by the ids the board names (check-take-floor,
+  whose answering host now seats a bind).
+- Mutants: `mutants-0-17-15-backlog.suite.json` and
+  `mutants-0-17-15-backlog.page.json`.
+- Seen while writing I9, not changed: on that row's fixture the page
+  lands on all floors (`?floor=`) after the take, not on the new floor.
+  Read from the code, not measured: `floorOpenDesk` is called without
+  `follow`, and the new floor is not in the payload yet.
 
 ## The 0.17.14 round: a meeting's lead, and a sticky floor head (2026-12-08)
 
