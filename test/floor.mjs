@@ -665,8 +665,14 @@ try {
     eq([r.status, r.body.code], [409, 'waiting'], 'the single desk\'s Start new refuses the same job');
     r = await reopenOne('bk-ask');
     eq([r.status, r.body.code], [409, 'asking'], 'and the same standing question');
+    // QA's patch E (b): a named resume ends the process just the same, so it
+    // is held to the same rule, in its own words (site-designer, 9589).
     r = await reopenOne('bk-job', { session_id: 'sess-job-old' });
-    eq(r.status, 200, 'a resume of a named conversation is left as it was');
+    eq([r.status, r.body.code, /has a job running\. Resume this conversation when the job is done\./.test(r.body.error ?? '')], [409, 'waiting', true], 'a named resume on a desk with a job running is refused as waiting, in a resume\'s words');
+    r = await reopenOne('bk-ask', { session_id: 'sess-ask-old' });
+    eq([r.status, r.body.code, /is waiting for you\. Answer its question, then resume this conversation\./.test(r.body.error ?? '')], [409, 'asking', true], 'and on one with a prompt standing, as asking');
+    r = await reopenOne('bk-idle', { session_id: 'sess-idle-old' });
+    eq(r.status, 200, 'a named resume on an idle desk is taken as before');
     // desktop-dev's real Claude Code (9578): a standing AskUserQuestion is a
     // tool call mid-turn, so the desk reads working too. It is said as
     // asking, ahead of working; a desk only working still says working.
@@ -7752,6 +7758,24 @@ try {
     eq(leadNoticePlan([LA(null, ['cy'], ['bo'])], [told('cy', 'bo')]).map((n) => [n.agent, n.gone, n.away]), [['cy', true, ['bo']]], 'a lead gone absent: gone, and away');
     eq(leadNoticePlan([LA(null, ['cy'], [])], [told('cy', 'bo')]).map((n) => [n.agent, n.gone, n.away]), [['cy', true, []]], 'a lead removed: gone, not away');
     eq(leadNoticePlan([LA('dee', ['cy', 'dee'], ['max'])], [{ ...told('cy', 'dee'), waits: 'max,eve' }]).map((n) => [n.kind, n.left, n.away]), [['waited', ['max', 'eve'], ['max']]], 'of the former leads it waited for, the absent one is away and the removed one is not');
+    // QA's patch E (a): a lead said away and then removed while still
+    // absent is said once more, as left; never twice, and nothing changes for
+    // one that came back first or was removed outright.
+    const tw = (lead, waits) => ({ ...told('cy', lead), waits });
+    let st = leadNoticePlan([LA(null, ['cy'], ['bo'])], [told('cy', 'bo')]);
+    eq(st.map((n) => [n.kind, n.away, n.waits]), [['lead', ['bo'], '~bo']], 'absent: said away, and kept as one already said away');
+    eq(leadNoticePlan([LA(null, ['cy'], ['bo'])], [tw('', '~bo')]), [], 'still absent: nothing said again');
+    st = leadNoticePlan([LA(null, ['cy'], [])], [tw('', '~bo')]);
+    eq(st.map((n) => [n.kind, n.left, n.away, n.waits]), [['waited', ['bo'], [], '']], 'then removed while absent: said once, as left the meeting');
+    eq(leadNoticePlan([LA(null, ['cy'], [])], [tw('', '')]), [], 'and not again');
+    st = leadNoticePlan([LA('dee', ['cy', 'dee'], ['bo'])], [tw('', '~bo')]);
+    eq(st.map((n) => [n.kind, n.lead, n.left, n.waits]), [['lead', 'dee', [], '~bo']], 'absent, then a new lead: the new lead is said, the absent one still kept');
+    st = leadNoticePlan([LA('dee', ['cy', 'dee'], [])], [tw('dee', '~bo')]);
+    eq(st.map((n) => [n.kind, n.left, n.away]), [['waited', ['bo'], []]], 'and its removal under the new lead is said once, as left');
+    st = leadNoticePlan([LA('bo', ['cy', 'bo'], [])], [tw('', '~bo')]);
+    eq(st.map((n) => [n.kind, n.lead]), [['lead', 'bo']], 'absent, then back: it leads again, said as before');
+    st = leadNoticePlan([LA(null, ['cy'], [])], [tw('bo', '')]);
+    eq(st.map((n) => [n.kind, n.gone, n.away]), [['lead', true, []]], 'and then removed: said left, as a lead removed outright is');
     const one = (t) => new RegExp(`^<${ROOM_NOTICE_TAG}>[^\\n]*</${ROOM_NOTICE_TAG}>$`).test(t);
     const eCy = roomNoticeText('enter', ['bo'], [], { lead: 'bo', me: 'cy' });
     assert(one(eCy) && /bo leads this meeting/.test(eCy) && /mcp__orchestratinator__send_message to "bo"/.test(eCy), `the enter notice names the lead and how to reach it, in one tagged line — ${eCy}`);

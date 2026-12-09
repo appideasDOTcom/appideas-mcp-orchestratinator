@@ -1894,14 +1894,28 @@ export function leadNoticePlan(rooms, told) {
       // The former leads this desk was told to wait for (M1b): one that has
       // left is said now, lead changed or not, and leaves the list; the lead
       // let go now (present) joins it, as the notice tells it to wait.
+      // One only absent (item 9) is said "away for now" once and stays on
+      // the list marked `~` (said away), so its removal later is said too:
+      // dropped at "away", a lead removed while absent was told to nobody,
+      // and its members' questions waited for good (QA's patch E, a).
+      const absent = r.absent ?? [];
       const waits = String(t.waits ?? '').split(',').filter(Boolean);
-      const left = waits.filter((w) => !r.present.includes(w) && !(changed && w === was));
+      const left = [];
+      const next = [];
+      for (const w of waits) {
+        const n = w.replace(/^~/, '');
+        if (changed && n === was) continue;
+        if (r.present.includes(n)) { if (!next.includes(n)) next.push(n); continue; }
+        if (absent.includes(n)) { if (!w.startsWith('~')) left.push(n); next.push(`~${n}`); continue; }
+        left.push(n);
+      }
       if (!changed && !left.length) continue;
-      const next = waits.filter((w) => r.present.includes(w));
-      if (changed && was && was !== a && !gone && !next.includes(was)) next.push(was);
+      if (changed && was && was !== a) {
+        if (!gone) { if (!next.includes(was)) next.push(was); }
+        else if (absent.includes(was)) next.push(`~${was}`);
+      }
       // Which of the leads said to have gone are only absent (item 9): kept
       // in the record, so "away for now", not "left the meeting".
-      const absent = r.absent ?? [];
       const away = [...new Set([...left, ...(gone ? [was] : [])])].filter((x) => absent.includes(x));
       out.push({ channel: r.channel, agent: a, room: r.id, kind: changed ? 'lead' : 'waited', lead: lead || null, was, gone, left, away, waits: next.join(',') });
     }
@@ -6742,10 +6756,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * is a failure. site-designer's words (board 9530). Only while the desk's
    * Claude Code runs: a job dies with the process, and so does its wait.
    */
-  const startNewBusy = (channel, agent, h, persona = agent) => {
+  // A named resume (Sessions ▸ a conversation) ends the process the same
+  // way, so it is held to the same rule (QA's patch E, b), in its own words
+  // (site-designer, 9589).
+  const startNewBusy = (channel, agent, h, persona = agent, { resume = false } = {}) => {
     const k = deskKey(channel, agent);
-    if (live.pending.get(k)) return { code: 'asking', error: `${persona} is waiting for you. Answer its question, then start its new session.` };
-    if (h && (h.window_open || h.window_id) && live.waiting?.get(k)) return { code: 'waiting', error: `${persona} has a job running. Start its new session when the job is done.` };
+    if (live.pending.get(k)) return { code: 'asking', error: `${persona} is waiting for you. Answer its question, then ${resume ? 'resume this conversation' : 'start its new session'}.` };
+    if (h && (h.window_open || h.window_id) && live.waiting?.get(k)) return { code: 'waiting', error: `${persona} has a job running. ${resume ? 'Resume this conversation' : 'Start its new session'} when the job is done.` };
     return null;
   };
 
@@ -8206,8 +8223,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const check = switchable(h, last, Date.now(), { editorOk: false });
     // Start new on one desk is held to the same rule as several (QA's #86
     // Medium 2), a standing prompt said ahead of the working it also reads
-    // as. A resume names a conversation and is left as it was.
-    const busy = sessionId ? null : startNewBusy(channel, agent, h, store.personaName?.(agent) ?? agent);
+    // as. A named resume too (patch E, b): it ends the process just the same.
+    const busy = startNewBusy(channel, agent, h, store.personaName?.(agent) ?? agent, { resume: !!sessionId });
     if (busy && (!check.error || check.code === 'working')) return res.status(409).json(busy);
     if (check.error) return res.status(409).json(check);
     const known = sessionId ? (store.turnsInSessions(channel, agent, [sessionId])?.n ?? 0) > 0 : false;

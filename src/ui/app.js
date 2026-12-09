@@ -5068,7 +5068,7 @@ function renderSessionDialog({ opening = false } = {}) {
   if (fm.error) notes.push(`<b>${esc(fm.error)}</b>`);
   else if (fm.waiting) notes.push('Asking the host for a fresh list…');
   else if (fm.note) notes.push(esc(fm.note));
-  notes.push('Picking one closes the desk\'s window and reopens it with <span class="mono">--resume</span>; the conversation carries on where it left off. Refused while a turn is running.');
+  notes.push('Picking one closes the desk\'s window and reopens it with <span class="mono">--resume</span>; the conversation carries on where it left off. Refused while a turn is running, a job it started is still running, or it is waiting for your answer, as Start new is.');
   openDialog(`
     <div class="dlg-head"><h3>Sessions — ${esc(fm.persona)}</h3></div>
     <p class="dlg-sub">on <span class="mono">${esc(fm.channel)}</span> · <span class="mono">${esc(fm.agent)}</span> · this folder's conversations</p>
