@@ -659,12 +659,128 @@ export async function openInEditor({ sessionId = null, text = null } = {}) {
   // test:host's seam, so a handback in the suite puts nothing on the
   // operator's screen. Nothing installed sets it.
   const opener = process.env.ORCH_EDITOR_OPEN;
+  if (!opener && LINUX) return openUrlLinux(url);
   try {
     await run(opener || 'open', opener ? [url] : ['-a', 'Visual Studio Code', url], { timeout: 10_000 });
     return { ok: true, url };
   } catch (err) {
     return { ok: false, error: (err?.stderr || err?.message || String(err)).trim() };
   }
+}
+
+/**
+ * Linux has no `open -a`: a `vscode://` link is the desktop's to route, and
+ * VS Code's own .desktop file registers the scheme (x-scheme-handler/vscode).
+ * `xdg-open` first, which is how any Linux app opens a link; then VS Code's
+ * own `code --open-url`, for a desktop whose handler table lost the scheme.
+ * Started detached and not awaited past its start: xdg-open can stay up as
+ * long as the app it launched (gio on some desktops), and the host's line is
+ * the one that delivers messages.
+ */
+async function openUrlLinux(url) {
+  const tried = [];
+  for (const [cmd, args] of [['xdg-open', [url]], ['code', ['--open-url', url]]]) {
+    const exe = onPath(cmd);
+    if (!exe) continue;
+    try {
+      await startSettled(exe, args);
+      return { ok: true, url };
+    } catch (err) { tried.push(`${cmd}: ${err?.message ?? err}`); }
+  }
+  // Measured on Ubuntu 26.04 with no VS Code: xdg-open (gio) exits 4 at once
+  // with "The specified location is not supported". Said as what it means.
+  return { ok: false, error: `VS Code did not open: nothing on this machine opens VS Code's links, so VS Code (with the Claude Code extension) is not installed here${tried.length ? ` (${tried.join('; ')})` : ''}.` };
+}
+
+/**
+ * Start a program and give it a moment: one that exits with an error inside
+ * SETTLE_MS failed (xdg-open with no handler exits 4 at once), one that is
+ * still running or exited 0 did its job. Never waits longer than that,
+ * because an opener can stay up as long as the app it launched.
+ */
+const SETTLE_MS = Number(process.env.ORCH_OPEN_SETTLE_MS ?? 4000);
+function startSettled(exe, args, { cwd } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(exe, args, { cwd, detached: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    let err = '';
+    child.stderr.on('data', (d) => { if (err.length < 400) err += d; });
+    const t = setTimeout(() => { child.stderr.destroy(); child.unref(); resolve(); }, SETTLE_MS);
+    child.once('error', (e) => { clearTimeout(t); reject(e); });
+    child.once('exit', (code) => {
+      clearTimeout(t);
+      if (code === 0) resolve();
+      else reject(new Error(`${err.trim().split('\n').pop() || 'failed'} (exit ${code})`));
+    });
+  });
+}
+
+/** True on Linux, or where the suites say so (ORCH_HOST_PLATFORM). */
+const LINUX = (process.env.ORCH_HOST_PLATFORM ?? process.platform) === 'linux';
+
+/** A program on PATH (or in the usual bin folders), by its path; null when there is none. */
+export function onPath(name, { env = process.env, exists = existsSync } = {}) {
+  const dirs = [...String(env.PATH ?? '').split(':'), '/usr/local/bin', '/usr/bin', '/bin'];
+  for (const d of dirs) if (d && exists(join(d, name))) return join(d, name);
+  return null;
+}
+
+/**
+ * The terminals a Linux desktop may have, and how each is told to run a
+ * command in a new window. Which one is the person's own is the desktop's:
+ * xdg-terminal-exec (the freedesktop default-terminal spec, which GNOME and
+ * Ubuntu ship) first, then the desktop's own terminal by XDG_CURRENT_DESKTOP
+ * (Konsole on KDE; Ptyxis, Console and GNOME Terminal on GNOME, Ptyxis being
+ * the default since Ubuntu 25.10 and Fedora 41), then Debian's
+ * x-terminal-emulator and xterm. ORCH_TERMINAL names one outright, as it
+ * names iTerm or Terminal on a Mac.
+ */
+export const LINUX_TERMINALS = {
+  'xdg-terminal-exec': { app: 'the default terminal', args: (argv) => argv },
+  ptyxis: { app: 'Ptyxis', args: (argv) => ['--new-window', '--', ...argv] },
+  kgx: { app: 'Console', args: (argv) => ['--', ...argv] },
+  'gnome-terminal': { app: 'GNOME Terminal', args: (argv) => ['--', ...argv] },
+  konsole: { app: 'Konsole', args: (argv) => ['-e', ...argv] },
+  'x-terminal-emulator': { app: 'the default terminal', args: (argv) => ['-e', ...argv] },
+  xterm: { app: 'xterm', args: (argv) => ['-e', ...argv] },
+};
+
+/** The order to try them in, for this desktop. Pure, for test:claude. */
+export function linuxTerminalOrder(env = process.env) {
+  const want = String(env.ORCH_TERMINAL ?? '').trim().toLowerCase();
+  if (want) return [want];
+  const desk = String(env.XDG_CURRENT_DESKTOP ?? '').toLowerCase();
+  const own = /kde/.test(desk) ? ['konsole'] : /gnome|unity|ubuntu/.test(desk) ? ['ptyxis', 'kgx', 'gnome-terminal'] : [];
+  const rest = ['ptyxis', 'kgx', 'gnome-terminal', 'konsole'].filter((t) => !own.includes(t));
+  return ['xdg-terminal-exec', ...own, ...rest, 'x-terminal-emulator', 'xterm'];
+}
+
+/**
+ * What a Linux terminal runs: the person's own shell, as a login shell so
+ * their PATH (~/.local/bin, where Claude Code installs itself) is there, in
+ * the desk's folder, running Claude Code on the conversation; and that shell
+ * again after it exits, so the window stays as a Mac's Terminal does. The
+ * folder and session go in as arguments, never into the script's text.
+ */
+export function linuxTerminalArgv({ cwd, sessionId, shell }) {
+  const script = 'cd -- "$1" || exit; if [ -n "$2" ]; then claude --resume "$2"; else claude; fi; exec "$0" -l';
+  return [shell, '-lc', script, shell, cwd, sessionId ?? ''];
+}
+
+async function openInTerminalLinux({ cwd, sessionId, cmd }) {
+  const argv = linuxTerminalArgv({ cwd, sessionId, shell: shellFor() });
+  const order = linuxTerminalOrder();
+  const tried = [];
+  for (const name of order) {
+    const term = LINUX_TERMINALS[name];
+    if (!term) return { ok: false, cmd, error: `ORCH_TERMINAL is set to "${process.env.ORCH_TERMINAL}", which this host has no script for. Set it to one of ${Object.keys(LINUX_TERMINALS).join(', ')}, or run \`${cmd}\` yourself.` };
+    const exe = onPath(name);
+    if (!exe) continue;
+    try {
+      await startSettled(exe, term.args(argv), { cwd });
+      return { ok: true, app: term.app, cmd };
+    } catch (err) { tried.push(`${name}: ${err?.message ?? err}`); }
+  }
+  return { ok: false, cmd, error: `could not open a terminal: ${tried.length ? tried.join('; ') : 'none of ' + order.join(', ') + ' is installed'}. Run \`${cmd}\` on this machine yourself.` };
 }
 
 /**
@@ -768,6 +884,7 @@ export async function openInTerminal({ cwd, sessionId }) {
     }
   }
   const cmd = `cd ${q(cwd)} && claude${resume}`;
+  if (LINUX) return openInTerminalLinux({ cwd, sessionId, cmd });
   const term = pickTerminal();
   if (!term) return { ok: false, cmd, error: `ORCH_TERMINAL is set to "${process.env.ORCH_TERMINAL}", which this host has no script for. Set it to "iterm" or "terminal", or run \`${cmd}\` yourself.` };
   try {

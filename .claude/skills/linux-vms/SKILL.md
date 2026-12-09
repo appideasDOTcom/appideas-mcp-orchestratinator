@@ -51,3 +51,25 @@ closed KWallet hung Chromium's Secret portal until the app switched it off.
 Stock Fedora GNOME has no tray (no StatusNotifierWatcher). Not read yet: a
 password-login VM (`--password-login`, built but never run), a desk taken
 (Claude Code on a VM needs a person's browser sign-in), x64.
+
+Two traps from core's handoff walk (coordinator, 2026-12-09, 0.18.0):
+- **An ssh shell is not the desktop session.** Start a GUI program from
+  ssh with the session's own variables, read from the user manager:
+  `export XDG_RUNTIME_DIR=/run/user/1000
+  DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus; eval "export
+  $(systemctl --user show-environment | grep -E
+  '^(DISPLAY|XAUTHORITY|WAYLAND_DISPLAY|XDG_CURRENT_DESKTOP)=' | tr '\n'
+  ' ')"`. With WAYLAND_DISPLAY alone, Electron apps (VS Code, the app)
+  exit "Missing X server or $DISPLAY", and XWayland's auth file is
+  per-session (`/run/user/1000/.mutter-Xwaylandauth.*`).
+- **`~/.local/bin/claude` is a link into `~/.local/share/claude/versions/`**
+  once the app has installed Claude Code. Writing a stand-in to that path
+  replaces the real binary. A stand-in goes in a folder of its own, put
+  first on PATH. And a stand-in that sleeps outlives the walk: its
+  orphans held the app's DevTools port and mount for the next agent.
+  Kill it, and delete what the walk left (`~/core`, Node, scratch
+  folders), before RELEASED.
+- The VNC reader gave black 1280×720 frames on Kubuntu and Fedora right
+  after a boot with auto-login, and a real frame on Ubuntu after a
+  password login. Where it reads black, prove a window by its process
+  (`pgrep -af`) and what it ran, and say which you used.
