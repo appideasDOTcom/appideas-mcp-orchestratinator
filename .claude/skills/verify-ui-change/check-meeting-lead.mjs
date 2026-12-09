@@ -156,6 +156,27 @@ const firstCy = seenVals.indexOf('cy');
 ok(firstCy >= 0 && seenVals.slice(firstCy).every((v) => v === 'cy'), 'once Cy is chosen, the select never reads the old lead again', JSON.stringify(seenVals.map((v, i) => (i && seenVals[i - 1] === v ? null : `${i * 50}ms:${v}`)).filter(Boolean)));
 ok((await floorNow()).meetings.find((x) => x.id === id)?.lead?.agent === 'cy', 'and the board says Cy leads');
 await post('/api/floor/meeting/lead', { id, agent: null });
+ok(!!await until(async () => (await sel())?.text === 'No lead', 10000), 'the fixture: no lead again', JSON.stringify(await sel()));
+
+// J5 of QA's re-measure: two choices in quick succession, the first one's
+// answer landing last. Only the newest choice's answer counts (m.leadSeq).
+console.log('\ntwo quick choices: the second stands');
+// Floor polls are held 1.2 s too: the POST's own tick() re-reads the board
+// at once, which would hide a wrong lead within one 50 ms sample.
+// The board answers each POST with the lead as it stands when it answers,
+// which on a local board is often already the second choice; so the first
+// answer is replayed as it reads on a slow link: Bo, landing last.
+await m.evalJs(`window.__of = window.__of ?? window.fetch; window.__boAt = null; window.fetch = async (u, o) => { const r = await window.__of(u, o); if (String(u) === './api/floor' && (!o?.method || o.method === 'GET')) await new Promise((z) => setTimeout(z, 1200)); if (String(u).includes('/meeting/lead') && /"agent":"bo"/.test(String(o?.body ?? ''))) { await new Promise((z) => setTimeout(z, 1500)); window.__boAt = performance.now(); return new Response(JSON.stringify({ ok: true, lead: { agent: 'bo', persona: 'Bo' }, rev: 0 }), { status: 200, headers: { 'content-type': 'application/json' } }); } return r; }; 1`);
+await m.evalJs(`(() => { const s = document.querySelector('.m-lead-pick'); s.value = 'bo'; s.dispatchEvent(new Event('change', { bubbles: true })); setTimeout(() => { s.value = 'dee'; s.dispatchEvent(new Event('change', { bubbles: true })); }, 100); return 1; })()`);
+// Sampled until 600 ms after the late answer has landed (under load it can
+// land after any fixed window), and no longer than 15 s.
+const twoVals = JSON.parse(await m.evalJs(`new Promise((res) => { const out = []; const t0 = performance.now(); const t = setInterval(() => { out.push(document.querySelector('.m-lead-pick')?.value ?? ''); const now = performance.now(); if ((window.__boAt && now - window.__boAt > 600) || now - t0 > 15000) { clearInterval(t); res(JSON.stringify(out)); } }, 50); })`));
+ok(!!await m.evalJs('!!window.__boAt'), 'the fixture: the late answer for Bo landed while the select was watched');
+await m.evalJs('window.fetch = window.__of, 1');
+const firstDee = twoVals.indexOf('dee');
+ok(firstDee >= 0 && twoVals.slice(firstDee).every((v) => v === 'dee'), 'once Dee is chosen, the late answer for Bo does not put Bo back', JSON.stringify(twoVals.map((v, i) => (i && twoVals[i - 1] === v ? null : `${i * 50}ms:${v}`)).filter(Boolean)));
+ok((await floorNow()).meetings.find((x) => x.id === id)?.lead?.agent === 'dee', 'and the board says Dee leads');
+await post('/api/floor/meeting/lead', { id, agent: null });
 
 console.log('\nthe floor\'s head sticks under the top bar');
 await floor.front();

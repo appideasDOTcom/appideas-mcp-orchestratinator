@@ -1723,7 +1723,7 @@ const WHOLE_TAG = /^\s*<([A-Za-z][\w-]*)>[\s\S]*<\/[A-Za-z][\w-]*>\s*$/;
  */
 export const LEAD_NOTICE_TAG = 'meeting-lead';
 const leadWrap = (t) => `<${LEAD_NOTICE_TAG}>${t}</${LEAD_NOTICE_TAG}>`;
-export function roomNoticeText(kind, others = [], operators = [], { lead = null, me = null, was = '', gone = false, name = (a) => a } = {}) {
+export function roomNoticeText(kind, others = [], operators = [], { lead = null, me = null, was = '', gone = false, left = [], name = (a) => a } = {}) {
   const wrap = (t) => `<${ROOM_NOTICE_TAG}>${t}</${ROOM_NOTICE_TAG}>`;
   const list = (xs) => (xs.length === 1 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
   // A room holding two operators' agents (board.relay v5, a shared
@@ -1736,7 +1736,10 @@ export function roomNoticeText(kind, others = [], operators = [], { lead = null,
     return wrap(`You have left the meeting room and are back on the floor. ${several ? 'The operators\' messages are' : 'The operator\'s messages are'} addressed to you again, and your broadcasts reach the whole floor. This note needs no reply.`);
   }
   // Who leads the room changed while the desk was in it (0.17.14).
-  if (kind === 'lead') return leadWrap(`${leadNoticeWords(lead, me, was, name, gone)} This note needs no reply.`);
+  if (kind === 'lead') return leadWrap(`${leadNoticeWords(lead, me, was, name, gone)}${left.length ? ` ${leadLeftWords(left, lead, me, name)}` : ''} This note needs no reply.`);
+  // A former lead this desk was told to wait for left the room, the lead
+  // itself unchanged (QA's M1b).
+  if (kind === 'waited') return leadWrap(`${leadLeftWords(left, lead, me, name)} This note needs no reply.`);
   const people = several ? `their operators, ${list(ops)}` : 'the operator';
   const names = others.length ? `${list(others)} and ${people}` : people;
   const led = lead ? ` ${leadNoticeWords(lead, me, '', name)}` : '';
@@ -1785,13 +1788,26 @@ export function leadNoticeWords(lead, me, was = '', name = (a) => a, gone = fals
   // the new lead on the board, or the operator directly, which a new
   // AskUserQuestion reaches (a new request id; leadReroute finds no lead).
   const pending = !was || was === me ? ''
-    : gone ? ` ${name(was)} left the meeting, so a question you sent ${name(was)} that has not been answered on the board will not be: ask it again${lead ? `, of ${name(lead)} on the board` : ', of the operator directly'}.`
+    : gone ? ` ${leadLeftWords([was], lead, me, name)}`
     : ` A question you already sent to ${name(was)} is still theirs to answer, on the board: do not ask it again.`;
   if (lead) {
     const who = name(lead);
     return `${handed}${who} leads this meeting. Send questions for the operator to ${who} on the board (mcp__orchestratinator__send_message to "${lead}"), not to the operator: ${who} gathers them, asks the operator, and answers you there. A question you ask the operator directly with AskUserQuestion is passed to ${who} the same way. Permission prompts still come to the operator.${lead !== was ? pending : ''}`;
   }
   return `${handed}This meeting has no lead now. Ask the operator directly.${pending}`;
+}
+
+/**
+ * Former leads that left the room, said to a desk told their questions were
+ * still theirs (M1 and M1b of QA's 0.17.14 review): nobody will answer
+ * them now, so the desk asks again, of the lead (not itself), or of the
+ * operator directly, which a new AskUserQuestion reaches.
+ */
+export function leadLeftWords(left, lead, me, name = (a) => a) {
+  const list = (xs) => (xs.length === 1 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+  const who = list(left.map(name));
+  const target = lead && lead !== me ? lead : null;
+  return `${who} left the meeting, so a question you sent ${left.length === 1 ? who : 'them'} that has not been answered on the board will not be: ask it again${target ? `, of ${name(target)} on the board` : ', of the operator directly'}.`;
 }
 
 /**
@@ -1849,7 +1865,17 @@ export function leadNoticePlan(rooms, told) {
       const t = toldBy.get(deskKey(r.channel, a));
       if (!t || t.meeting_id !== r.id) continue;
       const was = t.lead ?? '';
-      if (was !== lead) out.push({ channel: r.channel, agent: a, room: r.id, lead: lead || null, was, gone: !!was && !r.present.includes(was) });
+      const changed = was !== lead;
+      const gone = !!was && !r.present.includes(was);
+      // The former leads this desk was told to wait for (M1b): one that has
+      // left is said now, lead changed or not, and leaves the list; the lead
+      // let go now (present) joins it, as the notice tells it to wait.
+      const waits = String(t.waits ?? '').split(',').filter(Boolean);
+      const left = waits.filter((w) => !r.present.includes(w) && !(changed && w === was));
+      if (!changed && !left.length) continue;
+      const next = waits.filter((w) => r.present.includes(w));
+      if (changed && was && was !== a && !gone && !next.includes(was)) next.push(was);
+      out.push({ channel: r.channel, agent: a, room: r.id, kind: changed ? 'lead' : 'waited', lead: lead || null, was, gone, left, waits: next.join(',') });
     }
   }
   return out;
@@ -6120,9 +6146,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     for (const n of leadNoticePlan(leadRooms, store.listRoomTold())) {
       const check = hostedOrWhyNot(n.channel, n.agent);
       if (check.error || askingWhy(live.pending.get(deskKey(n.channel, n.agent))) || signedOutWhy(check.hosted)) continue;
-      store.enqueueHostWork(check.hosted.host_id, n.channel, n.agent, 'chat', { text: roomNoticeText('lead', [], [], { lead: n.lead, me: n.agent, was: n.was, gone: n.gone, name: (a) => store.agentLabel?.(a) ?? a }), notice: true });
+      store.enqueueHostWork(check.hosted.host_id, n.channel, n.agent, 'chat', { text: roomNoticeText(n.kind, [], [], { lead: n.lead, me: n.agent, was: n.was, gone: n.gone, left: n.left, name: (a) => store.agentLabel?.(a) ?? a }), notice: true });
       live.wake(check.hosted.host_id);
       store.setRoomToldLead(n.channel, n.agent, n.lead ?? '');
+      store.setRoomToldWaits?.(n.channel, n.agent, n.waits);
     }
   };
 

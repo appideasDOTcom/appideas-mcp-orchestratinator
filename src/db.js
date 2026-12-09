@@ -606,6 +606,12 @@ export function openDb(path) {
   // moved into quietly), which reads as nobody. A move to another room
   // clears it (setRoomTold), so the new room's lead is said there.
   addColumn(db, 'room_told', 'lead', 'TEXT');
+  // The former leads this desk was told still hold its questions ("still
+  // theirs… do not ask it again"), comma-separated (0.17.14, QA's M1b). When
+  // one of them leaves the room, the desk is told to ask again, whether or
+  // not the room's lead changes then (leadNoticePlan). Cleared with `lead`
+  // on a move to another room.
+  addColumn(db, 'room_told', 'waits', 'TEXT');
   addColumn(db, 'meeting_rooms', 'ended_final', 'INTEGER NOT NULL DEFAULT 0');
   // Whose app held the meeting (0.16.3, QA's Low 1 on PR #70): null for the
   // owner, else the guest's operator id. Only the side that held a meeting
@@ -1418,14 +1424,16 @@ export function makeStore(db) {
               (ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL OR standing = 1)) AS live
          FROM meeting_rooms ORDER BY id`
     ),
-    listRoomTold: db.prepare(`SELECT channel, agent, meeting_id, session_id, lead FROM room_told`),
+    listRoomTold: db.prepare(`SELECT channel, agent, meeting_id, session_id, lead, waits FROM room_told`),
     setRoomTold: db.prepare(
       `INSERT INTO room_told (channel, agent, meeting_id, session_id) VALUES (?, ?, ?, ?)
        ON CONFLICT(channel, agent) DO UPDATE SET
          lead = CASE WHEN room_told.meeting_id = excluded.meeting_id THEN room_told.lead ELSE NULL END,
+         waits = CASE WHEN room_told.meeting_id = excluded.meeting_id THEN room_told.waits ELSE NULL END,
          meeting_id = excluded.meeting_id, session_id = excluded.session_id, told_at = datetime('now')`
     ),
     setRoomToldLead: db.prepare(`UPDATE room_told SET lead = ? WHERE channel = ? AND agent = ?`),
+    setRoomToldWaits: db.prepare(`UPDATE room_told SET waits = ? WHERE channel = ? AND agent = ?`),
     clearRoomTold: db.prepare(`DELETE FROM room_told WHERE channel = ? AND agent = ?`),
     listSessionTold: db.prepare(`SELECT channel, agent, others, session_id FROM session_told`),
     setSessionTold: db.prepare(
@@ -3125,6 +3133,8 @@ export function makeStore(db) {
     clearRoomTold: (channel, agent) => q.clearRoomTold.run(channel, agent).changes,
     /** Who the desk was told leads its room: an agent id, or '' for nobody. */
     setRoomToldLead: (channel, agent, lead) => q.setRoomToldLead.run(lead ?? '', channel, agent).changes,
+    /** The former leads the desk was told still hold its questions: a comma list. */
+    setRoomToldWaits: (channel, agent, waits) => q.setRoomToldWaits.run(waits || null, channel, agent).changes,
     /** What each session was last told of the others in its folder (session_told). */
     listSessionTold: () => q.listSessionTold.all(),
     setSessionTold: (channel, agent, others, sessionId = null) => q.setSessionTold.run(channel, agent, others, sessionId).changes,
