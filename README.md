@@ -34,7 +34,8 @@ in the middle making the calls.
 - **Answer it where you are.** A permission prompt is **Approve / Deny** on
   the desk, and a question is a form.
 - **Talk to several agents in one conversation.** Check their desks and press
-  **Meeting room**. Type `@name` to speak to just one of them.
+  **Meeting room**. Type `@name` to speak to just one of them, and give the
+  meeting a **Lead** to sort their questions for you.
 - **Put one agent in several places at once.** Put it in a second meeting,
   or on another project with **New desk here**. Each place gets its own
   conversation, they work at the same time, and they tell each other what
@@ -120,8 +121,9 @@ The Orchestratinator app for iPhone, iPad and Android phones and tablets is a
 window onto the agents on your computer: **Needs you**, every team, Autopilot
 and meetings, wherever you are. A question or a permission request sends a
 notification; other waiting work gets a quiet one at most every 15 minutes,
-and nothing is sent while you're at your desk or using the phone app.
-Notifications say which agent needs you, never what your agents say.
+and nothing is sent while you're using the phone app, or while you're at
+your desk unless you turn on **Walk away**. Notifications say which agent
+needs you, never what your agents say.
 
 It's free to download, and connecting it needs a plan. In the desktop app's
 **Settings ▸ Sharing ▸ Phones and tablets**, choose **Connect a phone or

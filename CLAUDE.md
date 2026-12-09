@@ -1394,7 +1394,7 @@ not covered):
 - Seen while writing I9, not changed: after a take onto a new floor the
   page lands on all floors (`?floor=`), not on the new floor. Measured on
   check-take-floor's fixture for a Latin floor and a Cyrillic one, in this
-  tree and in v0.17.14 alike, so not a regression (0.17.16's list):
+  tree and in v0.17.14 alike, so not a regression (the next release's list):
   `floorOpenDesk` is called without `follow`, and the new floor is not in
   the payload yet.
 
@@ -1451,8 +1451,10 @@ costmo. What the round showed:
   the current check run in a `git archive v<prev>` copy and in the tree
   (**verify-ui-change**, "Is it a regression?").
 
-Owed to 0.17.16 (QA's round record holds the same 8; nothing is lost in
-any):
+Owed to the next release, 0.17.16 (costmo, 2026-12-09, first "0.17.16
+is likely to be 0.18.2 instead", then the same day "We'll probably do a
+0.17.16 release before 0.18.x comes in"; 0.18 bumps with Linux desktop
+support; QA's round record holds the same 8; nothing is lost in any):
 - After a take onto a new floor the page lands on all floors
   (`floorOpenDesk` without `follow`; since 0.17.14 or before).
 - A meeting's Resume on a busy participant says the Sessions dialog's
@@ -5855,12 +5857,16 @@ decided for it, each additive:
 - **The hook runs without a node on PATH.** A Mac whose only Claude Code
   is Anthropic's native install has no `node`, so every hook died in
   silence: no prompt, question or stop ever reached the floor. The line in
-  hooks.json tries `command -v node` first, as before, then
-  `~/.orchestratinator/bin/node`, a link the app keeps to the Node it
-  carries, then nothing. `test:plugin` runs all three under a bare PATH.
-  The hook line is in hooks.json twelve times, so mutate.py's
-  exactly-once rule cannot carry its mutants: both were run as a whole
-  file (the old line; the link tried before PATH), each red on its row.
+  hooks.json tries `~/.orchestratinator/bin/node` first (a link the app
+  keeps to the Node it carries) when it is executable, then
+  `command -v node`, then nothing; a dangling link falls to PATH (costmo,
+  2026-12-09, by dialog, "App's Node first", reversing PATH-first: on Linux
+  an old distro Node on PATH would run the hooks. A Docker install has no
+  link and runs PATH's node as before). `test:plugin` runs each case under
+  a bare PATH. The hook line is in hooks.json twelve times, so mutate.py's
+  exactly-once rule cannot carry its mutants: they were run as a whole
+  file (the old line; PATH tried first; the link with no PATH fallback),
+  each red on its row.
   The other four of the round are `mutants-desktop-catchup.suite.json`.
 - **The app installs the plugin as its own directory marketplace,
   `orchestratinator-app`, and only when no `orchestratinator-floor@…` is
