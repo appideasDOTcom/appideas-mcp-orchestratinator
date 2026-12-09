@@ -1170,6 +1170,65 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.17.16 release: a join code that failed once (2026-12-09)
+
+costmo, from the Mac mini, the morning 0.17.15 shipped: a code he had just
+emailed himself read "That code has expired or was already used" on its
+first Join, and on every Join after it, signed in or out. His words: "As
+an operator. I HAVE DONE NOTHING WRONG. The app is broken." He was right,
+and the fault was the service's, not new in 0.17.15. An invitation to an
+address already on the board makes no waiting invitation, so a computer
+signed in as anyone else found nothing to attach, and a refused press
+deleted the code. Every later press then read "expired or used".
+- **The fix is the service's** (service.tunnel v33, service 0.17.16, in
+  production since 19:27Z). A refused press never spends a code. A code to
+  an address already on the board lets the pressing computer in as its own
+  person. A re-invite keeps the earlier codes good. And an app that sends
+  `X-Orch-Join-Codes: 2` gets the cause (`join_expired`, `join_used`,
+  `join_own_board`, `join_revoked`, `join_invalid`). An older app keeps
+  `join_invalid`, never a code it would read as "the service didn't
+  answer".
+- **Core's part** was the version, plus the hook's Node line (app's Node
+  first), PR #87. The desktop's part is one sentence a cause in
+  site-designer's words, under the Join button when signed in (PR #24).
+- **What the round showed**, each a rule:
+  - **A reading of code is not a cause.** Three agents named a cause from
+    the code before anything was run, and costmo rejected each ("Your
+    analysis is wrong"). The reproduction in the real handlers settled it
+    in five minutes. Run it first.
+  - **An API call is not a user path.** "A guest can reach the board from
+    a second computer by signing in" was shown with hand-made requests.
+    No shipped app makes that request, and the desktop refuses sign-in
+    links. He was told it anyway, and it cost an hour.
+  - **One voice to him, one answer.** When several agents answered the
+    same question in their own windows, each in other words, he read it
+    as conflicting ("Every word at every turn from every agent has made
+    this more confusing"). The meeting's lead answers, and nobody else does.
+  - **His model is the product's**: an invitation line is one computer,
+    and duplicates are fine ("Stop splitting hairs that humans won't
+    split"). Do not re-open it.
+- **Owed**: QA's I5 row (an expired code, re-invited, still says
+  join_expired), and the service accepting a hand-made sign-in to a guest
+  board (QA's, 0.17.17 or later).
+- **The phone's 0.17.15 went to both stores the same afternoon**, after
+  this release. Three things for the next store round:
+  - **The review Mac is set up again before every submission** (costmo:
+    "Every time we are going for review, expect to have to setup the demo
+    computer. Tool up for it."). That day the reviewer instance had quit,
+    its seeded prompts were gone, and the guest agents had vanished with
+    the mini's main instance, which he had moved to another account. The
+    one command is the desktop repo's `review-board.mjs`
+    (`.claude/skills/service-walks`, "The review Mac, in one command"). It
+    is safe to run again, opens nothing that takes focus, and ends with
+    PASS or FAIL per line of the review notes' "What to try". A guest
+    instance (macmini@, its own profile, 6726) runs the guest agents.
+    Signing it in needs his one browser sign-in: tell him to act only
+    once its window is on his screen, with the one control to press.
+  - **App Store release is automatic** since 0.17.15. Manual was only for
+    the first version, so the landing page could go first.
+  - **Play saves a listing only together with sending it to review**, so
+    mobile-dev does both in one API edit on his word.
+
 ## The 0.17.15 round: several desks at once, and the backlog (2026-12-08)
 
 costmo's brief, in meeting room 74: the backlog owed to 0.17.15 first,
@@ -6796,6 +6855,12 @@ operator's live floor.
 
   What does not change: git is still his, you still write in this repo, and
   every measured rule above still binds you.
+- **A string that is superfluous or will change regularly stays out**
+  (costmo, 2026-12-09: "if a string is either superfluous OR is going to
+  change regularly, you should opt to not include it. If both are true,
+  don't even ask me. The answer is no."). That covers product copy, docs
+  and comments. A "not in the app stores yet" line he had said not to
+  write went in anyway, and later had to come out of every repo.
 - **Errors state what is observed, never a guessed cause.** A message that named
   one likely reason for a stalled window sent two people after a dialog that was
   not on screen while the real prompt sat there unread. Quote what was seen: the log line, Claude Code's own words.
