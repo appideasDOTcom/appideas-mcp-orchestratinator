@@ -1271,7 +1271,8 @@ each a rule now:
   turn".** Measured on 2.1.339 through the tree's host, in a scratch copy
   with `saveDefaults` pointed at a scratch file (`~/.claude/settings.json`
   hashed the same before and after; never `/model` on the operator's
-  config). After a turn, `set_model` writes a `<local-command-stdout>Set
+  config). That rig is `bulk-session-probe.sh` now
+  (**measure-a-real-window**, 16). After a turn, `set_model` writes a `<local-command-stdout>Set
   model to …` user record with `isReplay` and a uuid the host never sent,
   and no `result` follows. The host read every replayed user record as
   the receipt of a message, so the desk stood `working` until a next
@@ -6457,7 +6458,7 @@ operator's live floor.
   | `host/dialog-win.ps1` | `test:host` (the command rows); what it does on a screen only by hand on Windows, from a hidden scheduled task, with somebody watching (the header of `host/dialog.js`) |
   | `host/front-win.ps1`, `host/install.ps1` | no suite: by hand on Windows through pc-developer (**measure-the-desktop**, Windows) |
   | `host/supervise.mjs` | `test:host` ("the supervisor Windows runs the host under") |
-  | `host/agent.js` | `test:agent`, and `test:host` and `test:seats`, whose host runs it |
+  | `host/agent.js` | `test:agent`, and `test:host` and `test:seats`, whose host runs it; a change to how a `user` record or `command_lifecycle` is read, `bulk-session-probe.sh` (**measure-a-real-window**) |
   | `host/desk.js` | `test:host`, `test:seats`, and `test:floor` (`commandPlan`) |
   | `host/claude.js` | `test:claude`, `test:host`, `test:seats` |
   | `host/seats.js`, `host/identity.js` | `test:seats`, `test:host` |
@@ -6466,7 +6467,7 @@ operator's live floor.
   | `host/canary.js` | `test:host` (`probeNode` only); the checks themselves only on a real Claude Code, `protocol-probe.mjs` (**measure-a-real-window**) |
   | `src/updates.js`, `host/update.js` | `test:update` |
   | a meeting's lead (`meetingLead`, `leadReroute`, `leadNoticePlan`, `passLeadMail`, `/api/floor/meeting/lead`, the page's lead select, flag and Meetings row) | `test:floor`, `test:service`, **check-meeting-lead**, and mobile-scratch-board's `check.sh`; the plate flag also **check-plate-fit** |
-  | several desks at once (`bulkDesks`, `/api/floor/desks/new`, `/api/floor/desks/model`, the page's `sessionPlan`, `modelPick*`, the selection toolbar's rows) | `test:floor`, `test:service`, **check-bulk-session**, **check-select**, and mobile-scratch-board's `check.sh` |
+  | several desks at once (`bulkDesks`, `/api/floor/desks/new`, `/api/floor/desks/model`, the page's `sessionPlan`, `modelPick*`, the selection toolbar's rows), or a desk's thought bubble (`last_message`, `heard`) | `test:floor`, `test:service`, **check-bulk-session**, **check-select**, and mobile-scratch-board's `check.sh`; on a real Claude Code `bulk-session-probe.sh` (**measure-a-real-window**) |
   | auto-nudge (`autopilot*`, `desk_autopilot`, `/api/floor/autopilot`, the page's auto-nudge sections) | `test:autopilot`, `test:floor`, `test:service`, **check-autopilot.mjs**, and mobile-scratch-board's `check.sh`; the meeting bar's row also **check-plate-fit** and **check-meeting**; the rule on a real Claude Code, `autopilot-probe.sh` (**measure-a-real-window**) |
 | `src/uploads.js` | `test:floor`, and `test:host`, whose board runs it |
   | `host/uploads.js` | `test:host`, and `test:floor`, which reads its header |

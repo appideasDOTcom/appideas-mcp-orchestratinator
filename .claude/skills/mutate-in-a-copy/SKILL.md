@@ -650,3 +650,28 @@ against the copy's own scratch board, one mutant at a time.
   `endProbes` row waited 30 s and checked only at the end; two of three
   mutants survived. It now says the probe settles within 5 s and that no
   Claude Code appears after the stop, watched every 10 ms.
+
+## Four things from 0.17.15's batches (2026-12-09)
+
+- **A mutant that names a field the code does not have is an
+  equivalent, not a survivor to test for.** "A bulk New session reopens
+  the old conversation" was written `h.session_id ?? null`, but the hosted
+  row's column is `sdk_session_id`, so the mutant changed nothing. Before
+  writing a row for a survivor, read the mutated line against the shape
+  it reads: print the object, or grep the column.
+- **A page mutant runs against the check that reads it, which need not be
+  the check named for the area.** The Select toolbar's row positions are
+  read by check-bulk-session (`rowOf(33)`), not check-select, so two
+  layout mutants survived check-select and were red in check-bulk-session.
+  When a page mutant survives, grep the checks for what the mutated line
+  draws before writing a new row.
+- **`run-page-mutants.mjs` copies the tree at each start**, so in a chain
+  of lanes (`node … ; node … ; node …`) an edit made while the first runs
+  lands in the later ones. That is fine for a check you are fixing, and
+  wrong for a control you meant to be the tree you posted. Start the lanes
+  together, or edit only after the chain ends.
+- **A guard the board repeats survives on the page, by design.** The page
+  leaving out desks it cannot start (`sessionPlan`) survives
+  check-bulk-session, because the board refuses the same desks by the same
+  rule (`switchable`) in the same words. Say so beside the list; do not
+  weaken the board to make the page row bite.
