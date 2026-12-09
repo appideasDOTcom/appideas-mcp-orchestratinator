@@ -1957,6 +1957,58 @@ not a mutant.** `[hidden]` is an HTML rule, and an `<svg>` in the page kept
 its 64 px box, so the row passed and the mutant read as a survivor
 (0.17.13). Use `style="display:none"`, or remove the element.
 
+### check-meeting-lead.mjs — a meeting's lead, and the sticky floor head (0.17.14)
+
+`PORT=9061 CDP=9401 run-check-meeting-lead.sh <dir>` (about a minute, 31
+rows, in the release pages). seed-meeting.mjs's floor and host, a room of
+Bo, Cy and Dee, with popups allowed:
+- the room head's lead select ("No lead", then "⚑ Lead: Cy"), Cy's card,
+  its To chip, and the board saying Cy leads;
+- Bo's question (a host's AskUserQuestion) never stands in the room. The
+  room says it went to Cy, Bo's host was handed the deny, and Cy's host
+  the question (read off `work.jsonl`);
+- the lead changed from elsewhere (as a phone does), and the window
+  follows;
+- No lead;
+- the floor's nameplate flag (before the name, inside the meeting's box,
+  moving with the lead, gone with none), and the Meetings window's "Cy
+  leads" (`?meetings=1`);
+- the board's lead notices filed as `meeting-lead` context turns and drawn
+  nowhere in the room's transcript;
+- the floor head (Needs you … Meetings) sticking under the top bar while
+  the floor chips scroll away.
+
+Two fixture facts it needed, both in seed-meeting.mjs now:
+- **The seed's host echoes every chat it is handed as the desk's reply**
+  (`ECHO:` and the text). So on a seeded floor a board notice to an agent
+  shows up in the desk's bubble with its tags. site-designer read that as
+  the product leaking `<meeting-lead>` into bubbles. It was the seed: on a
+  real desk the notice is a user record, filed as a context line, and
+  bubbles carry assistant turns only (desktop-dev's real-desk shots). The
+  seed now files any wholly tagged one-line text as a `context` turn
+  labeled by its tag, as `readTranscript` does. **Before reporting a page
+  fault seen only on a seeded floor, read what the seed files for it.**
+- **`silent: ["meeting-lead"]`** in the control file files nothing for
+  that tag. The page mutant "the floor's rooms are not redrawn on a change
+  of lead" survived while every notice changed a desk's last turn, which
+  redrew the rooms anyway. The check sets it around the change it is
+  measuring.
+
+**Since the floor's head sticks, a press after a scroll can land on the
+head.** `press()` reads the control's box and presses there, without
+scrolling. A control the page has scrolled up past the head is covered,
+and the press goes to the head. check-plate-fit went red on this at the
+round's end ("no window matching meeting="). It now calls
+`scrollIntoView({ block: 'center' })` on the button first. A new check
+that presses a control on the floor after scrolling does the same, and
+reads `document.elementFromPoint` at the control's centre when a press
+"does nothing".
+
+Mutants: `mutants-0-17-14-lead.page.json` (12, all red). One was taken out
+as equivalent: dropping the sticky head's `z-index` changes nothing,
+because nothing positioned scrolls under it. The reason is beside the rule
+in styles.css.
+
 ### check-team.mjs — New team, the wizard (0.17.11)
 
 `PORT=8949 CDP=9289 run-check-team.sh <dir>` (about 90 s: it waits out

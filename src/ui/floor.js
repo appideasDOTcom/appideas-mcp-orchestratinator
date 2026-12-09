@@ -2534,8 +2534,22 @@
     // Each line is one line, cut to fit with "…" (plateLine), and a cut
     // plate carries both lines whole as its hover: the browser's own
     // tooltip, which is all costmo asked for to read the rest.
-    const name = plateLine('plateName', plateName(d), 0);
+    // The meeting's lead (0.17.14, site-designer's v1.1): the flag before its
+    // name, in the meeting's box. The floor shows the lead and never sets it.
+    // Flag and name are centred together, and the name is cut that much
+    // shorter, so neither runs out of the box.
+    const leads = leadsMeeting(d, channel);
+    const name = plateLine('plateName', plateName(d), 0, '', leads ? { maxW: PLATE_MAX_W - PLATE_FLAG_W, x: PLATE_FLAG_W / 2 } : {});
     plate.appendChild(name.node);
+    if (leads) {
+      const w = textWidth('plateName', name.node.textContent);
+      const flag = el('g', { class: 'plateLead', transform: `translate(${PLATE_FLAG_W / 2 - w / 2 - PLATE_FLAG_W} -11)` });
+      flag.innerHTML = LEAD_FLAG;
+      const tip = el('title');
+      tip.textContent = `${plateName(d)} leads this meeting`;
+      flag.appendChild(tip);
+      plate.appendChild(flag);
+    }
     const role = plateLine('plateRole', String(d.agent), 15, plateState(d));
     plate.appendChild(role.node);
     if (name.cut || role.cut) {
@@ -3154,6 +3168,12 @@
       + (hidden ? ' It was hidden before it joined: it stands in the meeting’s box while the meeting lasts, and is its pill again when the meeting ends.' : '');
   }
 
+  /** Whether desk `d` on `channel` leads the meeting it stands in (the payload's meetings[].lead). */
+  function leadsMeeting(d, channel) {
+    if (d?.meeting == null) return false;
+    return (floor?.meetings ?? []).some((m) => m.channel === channel && String(m.id) === String(d.meeting) && m.lead?.agent === d.agent);
+  }
+
   /**
    * The name on a nameplate. A second session of an agent on its floor
    * (`twin`: qa-2 beside qa) carries the agent's own name and face, so the
@@ -3216,6 +3236,8 @@
      GAP's worth of air. "Orchestratinator Desktop Dev", the longest name on
      the live board, fits uncut. */
   const PLATE_MAX_W = DESK_W + (MEET_PAD_X - 3) * 2;
+  /* The lead's flag before its name (13 units of flag, 3 of air). */
+  const PLATE_FLAG_W = 16;
 
   /* What a line of text measures in a class's font. One hidden <svg> in the
      page, so the class's own CSS applies exactly as it does on the floor; a
@@ -3244,9 +3266,9 @@
   }
 
   /** A nameplate's line: cut to PLATE_MAX_W in its own font, `keep` kept whole after the cut. */
-  function plateLine(cls, text, y, keep = '') {
-    const t = el('text', { x: 0, y, class: cls, 'text-anchor': 'middle' });
-    const fit = clampLine(text, PLATE_MAX_W, (s) => textWidth(cls, s), keep);
+  function plateLine(cls, text, y, keep = '', { maxW = PLATE_MAX_W, x = 0 } = {}) {
+    const t = el('text', { x, y, class: cls, 'text-anchor': 'middle' });
+    const fit = clampLine(text, maxW, (s) => textWidth(cls, s), keep);
     t.textContent = fit.text;
     return { node: t, cut: fit.cut };
   }
@@ -6173,6 +6195,28 @@
      (a reload lost its record; it was typed into the windows). */
   const MEET_GROUP_MS = 120_000;
 
+  /* A meeting's lead (0.17.14): the word and the flag are costmo's pick by
+     dialog, the control site-designer's (PROPOSAL v1 §2). The flag is drawn
+     in the room's own glyph style; in a <select>'s text, where no SVG can
+     go, it is U+2691. LEAD_NONE is the "No lead" option's value: no agent id
+     is empty, and an empty value is what a select reads before a choice. */
+  const LEAD_FLAG = '<path d="M3.6 1.6v12.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M4.4 2.2h8.4l-2.1 3.3 2.1 3.3H4.4z" fill="currentColor"/>';
+  const LEAD_TITLE = 'Who sorts questions for you and keeps this meeting moving. Questions for you from the others go to the lead first.';
+  const LEAD_NONE = '-none-';
+  /**
+   * The room head's lead control: `names` is [[agent, persona], …] in the
+   * room's order, `lead` the leading agent or null. Every participant by
+   * name, a divider, then No lead. The select's own face is its chosen
+   * option, so the chosen one reads "⚑ Lead: <name>" and the rest plain.
+   */
+  function meetingLeadSelect(names, lead, enabled = true) {
+    const h = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    const led = !!lead && names.some(([a]) => a === lead);
+    const opts = names.map(([a, who]) => `<option value="${h(a)}"${a === lead ? ' selected' : ''}>${a === lead ? `\u2691 Lead: ${h(who)}` : h(who)}</option>`).join('');
+    return `<select class="input m-lead-pick${led ? ' on' : ''}" data-act="m-lead" aria-label="Who leads this meeting" title="${h(LEAD_TITLE)}"${enabled && names.length ? '' : ' disabled'}>`
+      + `${opts}${names.length ? '<option disabled>\u2500\u2500\u2500\u2500\u2500\u2500</option>' : ''}<option value="${LEAD_NONE}"${led ? '' : ' selected'}>No lead</option></select>`;
+  }
+
   /** The window name a meeting room is opened under: one per room. */
   const meetingName = (key) => `orch-meeting:${key}`;
 
@@ -6431,6 +6475,11 @@
     for (const p of parts ?? []) {
       for (const t of p.turns ?? []) {
         if (used.has(`${p.agent}|${t.id}`)) continue;
+        // The board's lead notices to each desk (0.17.14) are the agents'
+        // copies of what the room's own note says once: drawn here they put
+        // ids and a tool name in front of the operator three times a change
+        // (site-designer's review of PATCH A). The desk's panel keeps them.
+        if (t.role === 'context' && t.tool_name === 'meeting-lead') continue;
         if (t.role === 'user' && t.nudge !== 'autopilot') loose.push({ agent: p.agent, t });
         else items.push({ key: `t:${t.id}`, kind: 'turn', agent: p.agent, turn: t, order: t.id, tie: 0 });
       }
@@ -7712,6 +7761,58 @@
       .finally(() => m.leaving.delete(agent));
   }
 
+  /**
+   * The lead as the board has it (0.17.14), and what the board says in the
+   * room about it: who leads now, no lead, the lead gone, a member's
+   * question passed to the lead. The board keeps those as notes on the
+   * meeting (`notes` on /meeting/turns, codes lead_*), written whichever
+   * window or phone made the change, so every window says each one once.
+   * `note_id` on the meeting is the newest note's id: the notes are read
+   * only when it moves. Notes from before this window opened are not said.
+   */
+  function meetingFollowLead(r) {
+    const m = ui.meeting;
+    if (!m) return;
+    // Not while a change is in flight, and not from a poll asked before the
+    // last change was answered: that poll can land after the POST and carry
+    // the lead from before it (QA's L4 at 72be6cd: No lead, then Cy again for
+    // 1.8 s). A payload with no askedAt (none was stamped) is taken.
+    const asked = floor?.askedAt;
+    if (!m.leadBusy && !(asked != null && asked < (m.leadAt ?? 0))) m.lead = r.lead?.agent ?? null;
+    const top = Number(r.note_id) || 0;
+    if (m.noteSeen == null) { m.noteSeen = top; return; }
+    if (top <= m.noteSeen || m.noteReading) return;
+    m.noteReading = true;
+    fetch(`./api/floor/meeting/turns?id=${encodeURIComponent(m.id)}&limit=1`).then((x) => x.json())
+      .then((got) => {
+        if (ui.meeting !== m) return;
+        for (const n of got?.notes ?? []) {
+          if (n.id <= m.noteSeen) continue;
+          if (String(n.code ?? '').startsWith('lead_')) meetingNote(n.text);
+        }
+        m.noteSeen = Math.max(m.noteSeen, ...(got?.notes ?? []).map((n) => n.id));
+        render();
+      })
+      .catch(() => {})
+      .finally(() => { m.noteReading = false; });
+  }
+
+  /** Make `agent` the meeting's lead, or none (null). The board answers with the lead as it stands. */
+  function meetingSetLead(agent) {
+    const m = ui.meeting;
+    if (!m?.id || m.phase !== 'live') return;
+    m.lead = agent;
+    m.leadBusy = true;
+    // The select stays usable while a change is in flight (L3), so a second
+    // choice can follow the first: only the newest one's answer counts.
+    const seq = (m.leadSeq = (m.leadSeq ?? 0) + 1);
+    render();
+    post('./api/floor/meeting/lead', { id: m.id, agent })
+      .then((got) => { if (ui.meeting === m && got && seq === m.leadSeq) m.lead = got.lead?.agent ?? null; })
+      .catch((err) => { if (ui.meeting === m) meetingNote(`The lead was not changed: ${err?.message ?? 'the board did not answer'}`, 'bad'); })
+      .finally(() => { if (seq === m.leadSeq) m.leadBusy = false; m.leadAt = Date.now(); render(); tick(); });
+  }
+
   function meetingFollowRecord(agents, rev, own = false) {
     const m = ui.meeting;
     if (!m || m.phase !== 'live') return;
@@ -8024,6 +8125,7 @@
     if (Array.isArray(floor?.meetings) && m.phase === 'live') {
       const r = floor.meetings.find((x) => x.id === m.id);
       if (r) meetingFollowRecord(r.agents ?? [], r.rev ?? 0);
+      if (r) meetingFollowLead(r);
       else if (Date.now() - (m.touchedAt ?? 0) > 3000) await meetingTouch();
     }
     if (m.phase !== 'live') return;
@@ -8369,6 +8471,7 @@
           <span class="p-persona-read">Meeting room</span>
           <span class="mono muted">${esc(floorTitle(m.channel))}</span>
         </div>
+        <span class="m-leadslot"></span>
         <span class="m-addslot"></span>
         <button class="btn" data-act="m-end" title="Every desk goes back to the floor. The room stays in Recent meeting rooms for Resume.">End meeting</button>
       </div>
@@ -8501,6 +8604,37 @@
       </select>`;
     }
 
+    // Who leads the meeting (0.17.14; site-designer's PROPOSAL v1 §2): one
+    // select in the head, left of Add a desk. Muted "No lead" with none; the
+    // flag, "Lead:" and the name in the accent with one. Any operator may set
+    // it, whoever's agents they are (costmo).
+    const leadSlot = wrap.querySelector('.m-leadslot');
+    const leadNames = m.parts.map((p) => [p.agent, meetPersona(p.agent)]);
+    // Kept, not rebuilt, while the same names stand: rebuilt on a choice (and
+    // disabled while it was in flight), the select dropped keyboard focus to
+    // the body (QA's L3 at 72be6cd). So it stays enabled while the change is
+    // in flight (aria-busy says so; a second choice is a later change), its
+    // options are written in place, and a rebuild puts focus back.
+    const leadSig = JSON.stringify([m.phase, m.lead ?? null, leadNames]);
+    if (leadSlot.dataset.sig !== leadSig) {
+      const old = leadSlot.querySelector('.m-lead-pick');
+      const had = !!old && document.activeElement === old;
+      const tmp = document.createElement('div');
+      tmp.innerHTML = meetingLeadSelect(leadNames, m.lead ?? null, m.phase === 'live');
+      const fresh = tmp.firstElementChild;
+      if (old && old.options.length === fresh.options.length && [...old.options].every((o, i) => o.value === fresh.options[i].value)) {
+        [...fresh.options].forEach((o, i) => { old.options[i].textContent = o.textContent; old.options[i].selected = o.selected; });
+        old.className = fresh.className;
+        old.disabled = fresh.disabled;
+      } else {
+        leadSlot.replaceChildren(fresh);
+        if (had && !fresh.disabled) fresh.focus();
+      }
+      leadSlot.dataset.sig = leadSig;
+    }
+    const pick = leadSlot.querySelector('.m-lead-pick');
+    if (pick) pick.setAttribute('aria-busy', m.leadBusy ? 'true' : 'false');
+
     // Who is in it, each with its state at a glance, its stop sign and a way
     // back to the floor.
     const partsEl = wrap.querySelector('.m-parts');
@@ -8513,7 +8647,7 @@
         pills: d ? signPills(d) : [], nudge: d?.nudge ?? null, off: m.hide.has(p.agent),
       };
     });
-    const partsSig = JSON.stringify(parts.map((x) => [x.p.agent, x.d?.persona, x.d?.shirt, x.d?.hair, x.st, x.word, x.waits, x.stop, x.pills, x.nudge, x.off, x.d?.autopilot?.on ? (x.d.autopilot.paused ? 2 : 1) : 0]));
+    const partsSig = JSON.stringify(parts.map((x) => [x.p.agent, m.lead === x.p.agent, x.d?.persona, x.d?.shirt, x.d?.hair, x.st, x.word, x.waits, x.stop, x.pills, x.nudge, x.off, x.d?.autopilot?.on ? (x.d.autopilot.paused ? 2 : 1) : 0]));
     if (partsEl.dataset.sig !== partsSig) {
       partsEl.dataset.sig = partsSig;
       // The row is drawn whole, and a poll redraws it whenever a desk's
@@ -8545,7 +8679,7 @@
       partsEl.innerHTML = parts.length ? parts.map(({ p, d, st, word, stop, pills, nudge, off }) => `
         <span class="m-part s-${esc(st)}${pills.some((x) => x.act === 'unread') ? ' has-unread' : ''}${off ? ' m-off' : ''}" role="listitem" tabindex="0" data-act="m-show" data-shown="${off ? 'no' : 'yes'}" title="${esc(showTitle(p.agent, d?.persona ?? p.agent))}" data-for-channel="${esc(m.channel)}" data-for-agent="${esc(p.agent)}" style="--m-c:${esc(d?.shirt ?? 'var(--muted)')};--m-h:${esc(d?.hair ?? 'var(--muted)')}">
           <span class="m-row m-row-name">
-          <b>${esc(d?.persona ?? p.agent)}</b>
+          <b>${esc(d?.persona ?? p.agent)}</b>${m.lead === p.agent ? `<span class="m-lead" title="${esc(LEAD_TITLE)}"><svg class="m-leadGlyph" viewBox="0 0 16 16" aria-hidden="true">${LEAD_FLAG}</svg>Lead</span>` : ''}
           <span class="m-state">${esc(word)}</span>${off ? '<span class="m-off-word">hidden</span>' : ''}
           <button class="btn m-remove" data-act="m-remove" title="Take ${esc(d?.persona ?? p.agent)} out of the meeting room: back on the floor, its own chat working there again" aria-label="Remove ${esc(d?.persona ?? p.agent)} from the meeting room">✕</button>
           </span>
@@ -8591,12 +8725,12 @@
     const to = meetingTo(inRoomNow, m.to);
     const everyone = to.length === m.parts.length;
     const toEl = wrap.querySelector('.m-to');
-    const toSig = JSON.stringify([m.parts.map((p) => [p.agent, meetPersona(p.agent), meetColour(p.agent), meetHair(p.agent)]), to]);
+    const toSig = JSON.stringify([m.parts.map((p) => [p.agent, meetPersona(p.agent), meetColour(p.agent), meetHair(p.agent)]), to, m.lead ?? null]);
     if (toEl.dataset.sig !== toSig) {
       toEl.dataset.sig = toSig;
       toEl.innerHTML = m.parts.length ? `<span class="muted m-to-label">To</span>
         <button type="button" class="chip${everyone ? ' on' : ''}" data-act="m-to-all" aria-pressed="${everyone}">everyone</button>
-        ${m.parts.map((p) => `<button type="button" class="chip m-to-one${to.includes(p.agent) ? ' on' : ''}" data-act="m-to" data-agent="${esc(p.agent)}" aria-pressed="${to.includes(p.agent)}" title="${esc(meetingToTitle(inRoomNow, m.to, p.agent, meetPersona(p.agent)))}" style="--m-c:${esc(meetColour(p.agent))};--m-h:${esc(meetHair(p.agent))}">${esc(meetPersona(p.agent))}</button>`).join('')}` : '';
+        ${m.parts.map((p) => `<button type="button" class="chip m-to-one${to.includes(p.agent) ? ' on' : ''}" data-act="m-to" data-agent="${esc(p.agent)}" aria-pressed="${to.includes(p.agent)}" title="${esc(meetingToTitle(inRoomNow, m.to, p.agent, meetPersona(p.agent)))}" style="--m-c:${esc(meetColour(p.agent))};--m-h:${esc(meetHair(p.agent))}">${m.lead === p.agent ? `<svg class="m-leadGlyph" viewBox="0 0 16 16" aria-label="Lead">${LEAD_FLAG}</svg>` : ''}${esc(meetPersona(p.agent))}</button>`).join('')}` : '';
     }
     const ta = $('p-text');
     ta.placeholder = ui.boardDown ? ui.boardDown : !to.length ? 'Choose who hears this…' : everyone ? 'Message everyone in the room… (start with @name for some)' : `Message ${to.map(meetPersona).join(', ')}…`;
@@ -9612,7 +9746,7 @@
         ${faceStack(m.channel, agents)}
         <span class="lw-words">
           <span class="lw-t">${esc(peopleTitle(names) || 'Nobody yet')}</span>
-          <span class="lw-m">Meeting ${esc(m.id)} · ${esc(floorTitle(m.channel))}</span>
+          <span class="lw-m">${m.lead?.agent ? `<span class="lw-lead" title="${esc(LEAD_TITLE)}"><svg class="m-leadGlyph" viewBox="0 0 16 16" aria-hidden="true">${LEAD_FLAG}</svg>${esc(nameOn(m.channel, m.lead.agent))} leads</span> · ` : ''}Meeting ${esc(m.id)} · ${esc(floorTitle(m.channel))}</span>
           <span class="lw-m">${here ? 'Open in a window' : 'No window open'}</span>
           ${chips ? `<span class="lw-chips">${chips}</span>` : ''}
         </span>
@@ -10162,7 +10296,9 @@
     for (const k of [...ui.meetEnding.keys()]) if (!boxed.has(k)) ui.meetEnding.delete(k);
     const meets = shown.map((c) => floorRows(c).drawn.map((d) => meetBoxOf(c.channel, d.agent)).filter(Boolean)
       .map((k) => [k, meetEndingNow(/^\d+$/.test(k) ? k : null)]));
-    const sig = JSON.stringify([ui.floorFilter, shown, sel, meets]);
+    // And who leads each meeting: the flag on its desk's nameplate (0.17.14).
+    const leads = (floor?.meetings ?? []).map((m) => [m.id, m.lead?.agent ?? null]);
+    const sig = JSON.stringify([ui.floorFilter, shown, sel, meets, leads]);
     if (sig !== ui.roomsSig) {
       ui.roomsSig = sig;
       // Keyboard focus on a bulk control survives the rebuild. Space on a
@@ -10361,6 +10497,9 @@
   }
 
   async function pollOnce() {
+    // When this poll was asked: a meeting's lead read from an answer asked
+    // before the last lead change landed is older than it (meetingFollowLead).
+    const asked = Date.now();
     try {
       const r = await fetch('./api/floor', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
       // A board that has just started, its own host not back yet (0.17.6,
@@ -10372,7 +10511,7 @@
         const next = await r.json();
         ui.floorUnheard = false;
         ui.starting = !!next.starting && floorRead && !!floor;
-        if (!ui.starting) { floor = next; floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); window.orchHeader?.floor(floor); offerFirstTeam(); }
+        if (!ui.starting) { floor = next; floor.askedAt = asked; floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); window.orchHeader?.floor(floor); offerFirstTeam(); }
       } else {
         const body = await r.json().catch(() => null);
         // Refused until somebody acts (the license is on another computer,
@@ -11800,8 +11939,22 @@
     const row = e.target?.closest?.('.p-slash-row');
     if (row) { e.preventDefault(); takeSlash(row.dataset.slash); }
   });
+  // The floor's head sticks under the top bar (0.17.14, styles.css
+  // .panel-floor > .panel-head), so it needs the bar's height as drawn: the
+  // bar wraps its controls under the name on a narrow window.
+  (() => {
+    const bar = document.querySelector('.topbar');
+    if (!bar) return;
+    const keep = () => document.documentElement.style.setProperty('--topbar-h', `${bar.offsetHeight}px`);
+    keep();
+    if (typeof ResizeObserver === 'function') new ResizeObserver(keep).observe(bar);
+  })();
   document.addEventListener('change', (e) => {
     const act = e.target?.dataset?.act;
+    if (act === 'm-lead' && ui.meeting) {
+      meetingSetLead(e.target.value === LEAD_NONE ? null : e.target.value);
+      return;
+    }
     if (act === 'm-add' && ui.meeting && e.target.value) {
       const agent = e.target.value;
       e.target.value = '';
@@ -11960,8 +12113,9 @@
     if (ui.attnTimer || !ui.floorTab || !APP_UA.test(navigator.userAgent)) return;
     const read = async () => {
       try {
+        const asked = Date.now();
         const r = await fetch('./api/floor', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
-        if (r.ok && !ui.on) { floor = await r.json(); floorRead = true; }
+        if (r.ok && !ui.on) { floor = await r.json(); floor.askedAt = asked; floorRead = true; }
         attnFails = r.ok ? 0 : attnFails + 1;
       } catch { attnFails += 1; /* the board's own dot already reports the connection */ }
       attnHeldUntil = Date.now() + (window.pollHold?.(attnFails, !!floor?.viewer?.remote) ?? 0);

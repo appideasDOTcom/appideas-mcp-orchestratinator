@@ -1004,7 +1004,7 @@ export function markAutopilot(out) {
 }
 /* ---------- /auto-nudge: what the board decides ---------- */
 
-export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting', 'starting'];
+export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting', 'starting', 'meeting_lead'];
 
 /** How long a board that has just started waits for its own hosts before
  *  it stops saying `starting` (createFloorRouter's live.starting). */
@@ -1714,7 +1714,16 @@ export function wakeDue(desks, { work, state, skip = new Map(), blocked = () => 
 export const ROOM_NOTICE_TAG = 'meeting-room';
 /** Text that is wholly one tagged block: what the relay files as `context` (contextTagOf in host/window.js). */
 const WHOLE_TAG = /^\s*<([A-Za-z][\w-]*)>[\s\S]*<\/[A-Za-z][\w-]*>\s*$/;
-export function roomNoticeText(kind, others = [], operators = []) {
+/**
+ * The lead's notices (0.17.14) are a tag of their own, so a room window can
+ * leave them out of its transcript: its italic room note is the operator's
+ * copy, and the agents' copies put ids and a tool name in front of him three
+ * times a change (site-designer's review of PATCH A). The desk's own panel
+ * still draws them, as quiet lines.
+ */
+export const LEAD_NOTICE_TAG = 'meeting-lead';
+const leadWrap = (t) => `<${LEAD_NOTICE_TAG}>${t}</${LEAD_NOTICE_TAG}>`;
+export function roomNoticeText(kind, others = [], operators = [], { lead = null, me = null, was = '', gone = false, left = [], name = (a) => a } = {}) {
   const wrap = (t) => `<${ROOM_NOTICE_TAG}>${t}</${ROOM_NOTICE_TAG}>`;
   const list = (xs) => (xs.length === 1 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
   // A room holding two operators' agents (board.relay v5, a shared
@@ -1726,9 +1735,183 @@ export function roomNoticeText(kind, others = [], operators = []) {
   if (kind === 'leave') {
     return wrap(`You have left the meeting room and are back on the floor. ${several ? 'The operators\' messages are' : 'The operator\'s messages are'} addressed to you again, and your broadcasts reach the whole floor. This note needs no reply.`);
   }
+  // Who leads the room changed while the desk was in it (0.17.14).
+  if (kind === 'lead') return leadWrap(`${leadNoticeWords(lead, me, was, name, gone)}${left.length ? ` ${leadLeftWords(left, lead, me, name)}` : ''} This note needs no reply.`);
+  // A former lead this desk was told to wait for left the room, the lead
+  // itself unchanged (QA's M1b).
+  if (kind === 'waited') return leadWrap(`${leadLeftWords(left, lead, me, name)} This note needs no reply.`);
   const people = several ? `their operators, ${list(ops)}` : 'the operator';
   const names = others.length ? `${list(others)} and ${people}` : people;
-  return wrap(`You are now in a meeting room with ${names}. Messages ${several ? 'either operator sends' : 'the operator sends'} to the room go to every agent in it, so they are not necessarily addressed to you, and there is no need to relay them to the others. Answer only what is meant for you. Your broadcasts reach only the room. This note needs no reply.`);
+  const led = lead ? ` ${leadNoticeWords(lead, me, '', name)}` : '';
+  return wrap(`You are now in a meeting room with ${names}. Messages ${several ? 'either operator sends' : 'the operator sends'} to the room go to every agent in it, so they are not necessarily addressed to you, and there is no need to relay them to the others. Answer only what is meant for you. Your broadcasts reach only the room.${led} This note needs no reply.`);
+}
+
+/**
+ * A meeting's lead (0.17.14; costmo, 2026-12-08: "Appointing a meeting
+ * leader". He used to tell every room by hand to funnel questions for him
+ * through one agent, which ran the meeting with him. The word and the flag
+ * are his pick by dialog, over Chair and a gavel; the words below are
+ * site-designer's, PROPOSAL v1 §5, with what the board does put in).
+ *
+ * Who leads meeting `r`: its `lead`, while that agent is present in its
+ * record. An absent leader (a Resume could not bring its desk back) leads
+ * nothing until it is back, so its members' questions reach the operator.
+ */
+export function meetingLead(r) {
+  const lead = typeof r?.lead === 'string' && r.lead ? r.lead : null;
+  return lead && (r.participants ?? []).some((p) => p?.agent === lead && !p.absent) ? lead : null;
+}
+
+/** The lead's brief: what it is for, and what the board does around it. */
+const LEAD_BRIEF = 'You lead this meeting. The operator wants questions for them to come through you. (1) Questions from the others come to you first, as board messages, and a question another agent here asks the operator with AskUserQuestion is passed to you the same way. Answer what you can. Merge the rest, drop duplicates, and ask the operator once, clearly, in one AskUserQuestion where you can; then answer each agent that asked, on the board (mcp__orchestratinator__send_message). (2) Keep the work moving toward the session\'s goals: notice who is stuck or idle, and say what should happen next. Your own questions still reach the operator as before.';
+
+/**
+ * What a desk in a meeting is told about who leads it, inside a room notice.
+ * `lead`: the leader's id or null; `me`: the desk told; `was`: the leader it
+ * was told of before ('' for nobody), so a lead that hands over is told so.
+ * `gone`: that former lead is no longer present in the room (removed,
+ * brought back, moved, its desk gone or absent), so it cannot answer.
+ * Permission prompts are not rerouted, and the others are told so: a lead
+ * cannot allow another desk's tool use (coordinator's call, 2026-12-08).
+ */
+export function leadNoticeWords(lead, me, was = '', name = (a) => a, gone = false) {
+  if (lead && lead === me) return LEAD_BRIEF;
+  // Handing over: a lead let go still answers what was already passed to it,
+  // and the others are told so. Without it, a member whose question the lead
+  // had already answered asked the operator again when the lead was turned
+  // off, and held the opposite answer (desktop-dev's Lead walk, F1).
+  const handed = was && was === me ? 'You no longer lead this meeting. Still answer, on the board, the questions already passed to you. ' : '';
+  // A former lead that left the room answers nothing more: passLeadMail
+  // passes only present desks' mail, and a member told "do not ask it
+  // again" held a question nobody would answer (QA's M1 at 72be6cd). So a
+  // member whose question went to a lead that left is told to ask again:
+  // the new lead on the board, or the operator directly, which a new
+  // AskUserQuestion reaches (a new request id; leadReroute finds no lead).
+  const pending = !was || was === me ? ''
+    : gone ? ` ${leadLeftWords([was], lead, me, name)}`
+    : ` A question you already sent to ${name(was)} is still theirs to answer, on the board: do not ask it again.`;
+  if (lead) {
+    const who = name(lead);
+    return `${handed}${who} leads this meeting. Send questions for the operator to ${who} on the board (mcp__orchestratinator__send_message to "${lead}"), not to the operator: ${who} gathers them, asks the operator, and answers you there. A question you ask the operator directly with AskUserQuestion is passed to ${who} the same way. Permission prompts still come to the operator.${lead !== was ? pending : ''}`;
+  }
+  return `${handed}This meeting has no lead now. Ask the operator directly.${pending}`;
+}
+
+/**
+ * Former leads that left the room, said to a desk told their questions were
+ * still theirs (M1 and M1b of QA's 0.17.14 review): nobody will answer
+ * them now, so the desk asks again, of the lead (not itself), or of the
+ * operator directly, which a new AskUserQuestion reaches.
+ */
+export function leadLeftWords(left, lead, me, name = (a) => a) {
+  const list = (xs) => (xs.length === 1 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+  const who = list(left.map(name));
+  const target = lead && lead !== me ? lead : null;
+  return `${who} left the meeting, so a question you sent ${left.length === 1 ? who : 'them'} that has not been answered on the board will not be: ask it again${target ? `, of ${name(target)} on the board` : ', of the operator directly'}.`;
+}
+
+/**
+ * The line said into a member's conversation when the lead has written to it
+ * (passLeadMail, 0.17.14). The lead's answers are board messages, and a board
+ * message reaches an idle agent only when somebody nudges it: on the Lead
+ * walk the member never read the lead's answer, the operator's Needs you
+ * counted it as a nudge, and the member asked him the same question again
+ * (F1, F2). So the board says it, once per new message, as a quiet line.
+ */
+export function leadMailText(lead, id, n, name = (a) => a) {
+  return meetingMailText({ from: [lead], id, n, name, roleOf: () => 'leads' });
+}
+
+/**
+ * The line for a member, from whoever leads or led the meeting: `roleOf(a)`
+ * is 'leads', 'led' or null. A lead turned off still answers what was passed
+ * to it, and that answer has to reach the member the notice told to wait for
+ * it (G2 of the PATCH B walk: it sat unread, with a nudge row for him).
+ */
+export function meetingMailText({ from, id, n, name = (a) => a, roleOf = () => null }) {
+  const list = (xs) => (xs.length === 1 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+  const who = list(from.map((a) => { const r = roleOf(a); return r ? `${name(a)}, who ${r === 'leads' ? 'leads' : 'led'} this meeting,` : name(a); })).replace(/,$/, '');
+  const sep = /,$/.test(list(from.map((a) => (roleOf(a) ? 'x,' : 'x')))) ? ',' : '';
+  return leadWrap(`${who}${sep} sent you ${n > 1 ? `${n} board messages (the newest is ${id})` : `board message ${id}`}. Poll your messages (mcp__orchestratinator__poll_messages) and act on ${n > 1 ? 'them' : 'it'}: an answer to a question you asked is the operator's answer. This note needs no reply.`);
+}
+
+/**
+ * The other way (G1 of the PATCH B walk): what the meeting's members wrote
+ * to its lead, said into the lead's conversation. A member's question sent
+ * on the board, as the notices ask, sat unread for minutes, with a nudge row
+ * on the operator's Needs you for the lead: the one thing a lead is for.
+ */
+export function leadInboxText(from, id, n, name = (a) => a, former = false) {
+  const list = (xs) => (xs.length === 1 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+  return leadWrap(`${list(from.map(name))} sent you, as this meeting's ${former ? 'former lead' : 'lead'}, ${n > 1 ? `${n} board messages (the newest is ${id})` : `board message ${id}`}. Poll your messages (mcp__orchestratinator__poll_messages) and act on ${n > 1 ? 'them' : 'it'}: ${former ? 'answer each on the board' : 'gather what is for the operator, and answer each on the board'}. This note needs no reply.`);
+}
+
+/**
+ * Which desks are owed word of a change of lead: each present in an open
+ * room it was already told of, whose last word on the lead differs from the
+ * room's now. Pure. `rooms`: { id, channel, open, present, lead }; `told`:
+ * room_told rows ({ channel, agent, meeting_id, lead }). A desk not yet told
+ * of the room hears the lead in its enter notice (roomNoticePlan), so it is
+ * not here; null on a row reads as nobody, so a row from before 0.17.14 in a
+ * room with no lead is owed nothing.
+ */
+export function leadNoticePlan(rooms, told) {
+  const toldBy = new Map(told.map((t) => [deskKey(t.channel, t.agent), t]));
+  const out = [];
+  for (const r of rooms) {
+    if (!r.open) continue;
+    const lead = r.lead ?? '';
+    for (const a of r.present) {
+      const t = toldBy.get(deskKey(r.channel, a));
+      if (!t || t.meeting_id !== r.id) continue;
+      const was = t.lead ?? '';
+      const changed = was !== lead;
+      const gone = !!was && !r.present.includes(was);
+      // The former leads this desk was told to wait for (M1b): one that has
+      // left is said now, lead changed or not, and leaves the list; the lead
+      // let go now (present) joins it, as the notice tells it to wait.
+      const waits = String(t.waits ?? '').split(',').filter(Boolean);
+      const left = waits.filter((w) => !r.present.includes(w) && !(changed && w === was));
+      if (!changed && !left.length) continue;
+      const next = waits.filter((w) => r.present.includes(w));
+      if (changed && was && was !== a && !gone && !next.includes(was)) next.push(was);
+      out.push({ channel: r.channel, agent: a, room: r.id, kind: changed ? 'lead' : 'waited', lead: lead || null, was, gone, left, waits: next.join(',') });
+    }
+  }
+  return out;
+}
+
+/** One line of a rerouted question's text, for the lead's mail and its notice. */
+export function leadQuestionLines(questions) {
+  const qs = Array.isArray(questions) ? questions : [];
+  const out = [];
+  qs.forEach((q, i) => {
+    const head = str(q?.header);
+    out.push(`${qs.length > 1 ? `${i + 1}. ` : ''}${head ? `[${head}] ` : ''}${str(q?.question) ?? '(no question text)'}${q?.multiSelect === true ? ' (more than one may be chosen)' : ''}`);
+    for (const o of Array.isArray(q?.options) ? q.options : []) {
+      const label = str(o?.label);
+      if (label) out.push(`   - ${label}${str(o?.description) ? `: ${str(o.description)}` : ''}`);
+    }
+  });
+  return out;
+}
+
+/**
+ * The words around a question a member asked the operator, which the board
+ * sent to the lead instead (leadReroute): the board message the lead reads
+ * (from the member), the line said into the lead's conversation now, and the
+ * answer the member's Claude Code gets in place of the operator's.
+ */
+export function leadRerouteWords({ asker, lead, room, msgId, questions, name = (a) => a }) {
+  const lines = leadQuestionLines(questions);
+  const A = name(asker);
+  const L = name(lead);
+  const first = str(questions?.[0]?.question) ?? 'a question';
+  return {
+    mail: `Question for the operator, sent to you because you lead meeting room ${room} (I asked it with AskUserQuestion, and the board passed it to you):\n\n${lines.join('\n')}`,
+    notice: leadWrap(`${A} asked the operator a question, and the board passed it to you because you lead this meeting: "${clip(first, 300)}"${questions?.length > 1 ? ` and ${questions.length - 1} more` : ''}. It is board message ${msgId} from ${asker}, with its choices. Gather it with any others, ask the operator (naming ${A} where it helps), and answer ${asker} on the board.`),
+    deny: `Not asked of the operator: ${L} leads this meeting, so the board passed your question to ${L} as board message ${msgId}, and ${L} will ask the operator for everyone. Carry on with what does not depend on the answer; ${L}'s answer arrives as a board message, and the board tells you when it does. Do not ask the operator this again yourself.`,
+  };
 }
 
 /**
@@ -2988,6 +3171,14 @@ export function createLive() {
   // back — unless it was kept here. See the answer_failed case in
   // applyHostEvent, which is what puts it back.
   const answered = new Map(); // deskKey -> { request_id, tool, summary, message, at }
+  // Questions a meeting's member asked the operator that the board passed to
+  // the meeting's lead instead (leadReroute), by request id -> ms: a
+  // heartbeat says a standing ask again until the host has answered it, and
+  // it is passed on once.
+  const rerouted = new Map();
+  // The newest message from its meeting's lead said into each member's
+  // conversation (passLeadMail), by deskKey -> message id.
+  const leadPassed = new Map();
   // When a desk's prompt was last closed by its window's work, so a
   // heartbeat that read the pane just before is not believed (RESAY_QUIET_MS).
   const clearedAt = new Map(); // deskKey -> ms
@@ -3142,6 +3333,8 @@ export function createLive() {
     reads,
     pending,
     answered,
+    rerouted,
+    leadPassed,
     clearedAt,
     delivery,
     sentAfter,
@@ -3250,6 +3443,59 @@ export function askRescan(store, live, { channel, agent, why, force = false, ope
  * hook doesn't (the reply as it streams, a prompt it is holding open) lives in
  * `live`.
  */
+/**
+ * A question a meeting's member asks the operator goes to the meeting's lead
+ * instead (0.17.14; costmo: "if they end up send a question to the operator
+ * directly, the system should intercept it and deliver it to the meeting
+ * leader to be parsed and reposted … technical limitations and details need
+ * to be hidden"). True when it was passed on; the caller then files nothing,
+ * so it is never a prompt, a Needs you row, a push or a queue entry.
+ *
+ * Only an AskUserQuestion on a desk the floor runs (a host's ask), from a
+ * desk present in a live meeting whose lead is another agent there, and only
+ * while that lead can take a message now (deliverable, not signed out): a
+ * lead whose host is offline, or whose conversation an editor holds, would
+ * leave the question with nobody, so the operator is asked as before. A
+ * permission is never passed on: a lead cannot allow another desk's tool
+ * use. A question typed as plain text is not seen here; the notices ask the
+ * agents to send those to the lead (leadNoticeWords).
+ *
+ * Three things, in this order: the question as a board message from the
+ * member to the lead (its record, with every choice); the member's Claude
+ * Code answered with words saying where it went (a deny, which is how a
+ * tool's caller hears a reason); one line said into the lead's conversation
+ * now, so a lead mid-turn hears it between steps and a stopped one is
+ * started. And a note in the room, which the room window and a phone draw
+ * ("Mobile Dev's question for you went to Coordinator.").
+ */
+function leadReroute(store, live, hostId, channel, agent, rid, ev) {
+  if (live.rerouted?.has(rid)) return true;
+  const room = store.liveMeetingOf?.(channel, agent);
+  const lead = room ? meetingLead(room) : null;
+  if (!lead || lead === agent) return false;
+  const lh = store.hostedDesk(channel, lead);
+  const ok = deliverable(lh);
+  if (ok.error || signedOutWhy(lh)) return false;
+  const questions = Array.isArray(ev.tool_input?.questions) ? ev.tool_input.questions : [];
+  const name = (a) => store.agentLabel?.(a) ?? a;
+  const draft = leadRerouteWords({ asker: agent, lead, room: room.id, msgId: 0, questions, name });
+  const msgId = store.insertMessage(channel, agent, lead, draft.mail);
+  const words = leadRerouteWords({ asker: agent, lead, room: room.id, msgId, questions, name });
+  store.enqueueHostWork(hostId, channel, agent, 'permission', { request_id: rid, decision: 'deny', reason: words.deny });
+  store.enqueueHostWork(lh.host_id, channel, lead, 'chat', { text: words.notice, notice: true });
+  // That line is the lead's word of this mail: passLeadMail says nothing
+  // more of it (or of anything older).
+  const lk = deskKey(channel, lead);
+  if ((live.leadPassed?.get(lk) ?? 0) < msgId) live.leadPassed?.set(lk, msgId);
+  store.addMeetingNote?.(room.id, agent, null, 'lead_rerouted', `${store.personaName?.(agent) ?? agent}'s question for you went to ${store.personaName?.(lead) ?? lead}.`, lead);
+  live.rerouted.set(rid, Date.now());
+  // Bounded: a board up for weeks forgets the oldest.
+  if (live.rerouted.size > 500) live.rerouted.delete(live.rerouted.keys().next().value);
+  live.wake?.(hostId);
+  if (lh.host_id !== hostId) live.wake?.(lh.host_id);
+  return true;
+}
+
 function applyHostEvent(store, live, hostId, ev) {
   // A step of an update this host is carrying out: about the board, not a desk.
   if (str(ev.type) === 'update') return live.updates?.applyEvent(hostId, ev) ?? false;
@@ -4089,6 +4335,9 @@ function applyHostEvent(store, live, hostId, ev) {
       }
       if (live.answered.get(key)?.request_id === rid) break;
       const isQuestion = str(ev.kind) === 'question';
+      // A member of a led meeting asking the operator: the lead gets it
+      // instead, and nothing stands on this desk (0.17.14).
+      if (isQuestion && leadReroute(store, live, hostId, channel, agent, rid, ev)) break;
       const form = isQuestion ? formFromInput(ev.tool_input?.questions) : null;
       const options = Array.isArray(ev.options)
         ? ev.options.filter((o) => o && Number.isInteger(o.n) && typeof o.text === 'string').map((o) => ({ n: o.n, text: clip(o.text, 200) }))
@@ -4416,6 +4665,12 @@ export function meetingSummary(r, deskAt, key = deskKey) {
     working: present.filter((p) => desk(p.agent)?.working).map((p) => p.agent),
     since: iso(r.started_at),
     preview,
+    // Who leads it (0.17.14), while that agent is present: the id it is in
+    // the room as, and the name the room draws.
+    lead: (() => { const l = meetingLead(r); return l ? { agent: l, persona: desk(l)?.persona ?? l } : null; })(),
+    // The newest note the board keeps on the meeting (its id, 0 for none):
+    // a room window reads `notes` on /meeting/turns only when it moves.
+    note_id: Number(r.note_id) || 0,
   };
 }
 
@@ -5580,6 +5835,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       for (const hostId of askAutopilot()) live.wake(hostId);
     } catch { /* the next tick looks again */ }
     try { noticeSessions(); } catch (err) { console.error(`[floor] sessions notices: ${err.message}`); }
+    try { passLeadMail(); } catch (err) { console.error(`[floor] lead mail: ${err.message}`); }
   }, Number(process.env.ORCH_FLOOR_TICK_MS) || 5000).unref();
 
   router.get('/api/host/work', auth.ingestGuard, async (req, res) => {
@@ -5867,6 +6123,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       return o?.op ? [o.name ?? 'a guest', store.ownerName?.() ?? 'the board owner'] : [];
     };
     const sessionOf = (channel, agent) => store.hostedDesk(channel, agent)?.sdk_session_id ?? null;
+    const leadOf = new Map(store.allMeetings().map((r) => [r.id, meetingLead(r)]));
     for (const n of roomNoticePlan(rooms, store.listRoomTold(), twins, sessionOf)) {
       if (n.kind === 'forget') { store.clearRoomTold(n.channel, n.agent); continue; }
       if (n.kind === 'quiet') { store.setRoomTold(n.channel, n.agent, n.room, n.session ?? null); continue; }
@@ -5877,10 +6134,62 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       }
       if (check.error || askingWhy(live.pending.get(deskKey(n.channel, n.agent))) || signedOutWhy(check.hosted)) continue;
       // `notice`: the host types it only into an empty box (F2, 0.14.5 review).
-      store.enqueueHostWork(check.hosted.host_id, n.channel, n.agent, 'chat', { text: roomNoticeText(n.kind, n.others, n.kind === 'enter' ? operatorsIn(n.channel, n.room) : operatorsOfDesk(n.channel, n.agent)), notice: true });
+      const lead = n.kind === 'enter' ? (leadOf.get(n.room) ?? null) : null;
+      store.enqueueHostWork(check.hosted.host_id, n.channel, n.agent, 'chat', { text: roomNoticeText(n.kind, n.others, n.kind === 'enter' ? operatorsIn(n.channel, n.room) : operatorsOfDesk(n.channel, n.agent), { lead, me: n.agent, name: (a) => store.agentLabel?.(a) ?? a }), notice: true });
       live.wake(check.hosted.host_id);
-      if (n.kind === 'enter') store.setRoomTold(n.channel, n.agent, n.room, n.session ?? null);
+      if (n.kind === 'enter') { store.setRoomTold(n.channel, n.agent, n.room, n.session ?? null); store.setRoomToldLead(n.channel, n.agent, lead ?? ''); }
       else store.clearRoomTold(n.channel, n.agent);
+    }
+    // A lead appointed, changed or let go while desks were in the room
+    // (0.17.14): each is told, by the same checks as a room's notice.
+    const leadRooms = rooms.map((r) => ({ ...r, lead: leadOf.get(r.id) ?? null }));
+    for (const n of leadNoticePlan(leadRooms, store.listRoomTold())) {
+      const check = hostedOrWhyNot(n.channel, n.agent);
+      if (check.error || askingWhy(live.pending.get(deskKey(n.channel, n.agent))) || signedOutWhy(check.hosted)) continue;
+      store.enqueueHostWork(check.hosted.host_id, n.channel, n.agent, 'chat', { text: roomNoticeText(n.kind, [], [], { lead: n.lead, me: n.agent, was: n.was, gone: n.gone, left: n.left, name: (a) => store.agentLabel?.(a) ?? a }), notice: true });
+      live.wake(check.hosted.host_id);
+      store.setRoomToldLead(n.channel, n.agent, n.lead ?? '');
+      store.setRoomToldWaits?.(n.channel, n.agent, n.waits);
+    }
+  };
+
+  // Mail between a meeting's lead and its members, said into the reader's
+  // conversation: what the lead wrote to a member (leadMailText; F1 and F2 of
+  // the Lead walk), and what members wrote to the lead (leadInboxText; G1).
+  // On the board's own timer, so it reaches the desk with no page open and no
+  // nudge from the operator. Once per new message: `live.leadPassed` keeps
+  // the newest id said to each desk, in memory, so a restart says a
+  // still-unread one once more. A desk asking, signed out or not deliverable
+  // is tried at the next look. Only while that agent leads the room.
+  // An agent that has led the meeting and is still in it keeps its mail
+  // passed both ways after the lead moves on or is turned off (G2): it
+  // still answers what was passed to it. Who has led is the board's own
+  // record, the meeting's lead_set notes.
+  const passLeadMail = () => {
+    const name = (a) => store.agentLabel?.(a) ?? a;
+    for (const r of store.allMeetings()) {
+      if (!r.live) continue;
+      const lead = meetingLead(r);
+      const present = r.participants.filter((p) => !p.absent).map((p) => p.agent);
+      const led = new Set(store.meetingNotes(r.id).filter((n) => n.code === 'lead_set').map((n) => n.agent));
+      const leaders = new Set(present.filter((a) => a === lead || led.has(a)));
+      if (!leaders.size) continue;
+      const roleOf = (a) => (a === lead ? 'leads' : leaders.has(a) ? 'led' : null);
+      for (const a of present) {
+        const from = leaders.has(a) ? present.filter((x) => x !== a) : [...leaders].filter((x) => x !== a);
+        if (!from.length) continue;
+        const u = store.unreadFrom?.(r.channel, a, from);
+        const k = deskKey(r.channel, a);
+        if (!u || (live.leadPassed.get(k) ?? 0) >= u.id) continue;
+        const check = hostedOrWhyNot(r.channel, a);
+        if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted)) continue;
+        const text = leaders.has(a) && u.from.every((x) => !leaders.has(x))
+          ? leadInboxText(u.from, u.id, u.n, name, a !== lead)
+          : meetingMailText({ from: u.from, id: u.id, n: u.n, name, roleOf });
+        store.enqueueHostWork(check.hosted.host_id, r.channel, a, 'chat', { text, notice: true });
+        live.leadPassed.set(k, u.id);
+        live.wake(check.hosted.host_id);
+      }
     }
   };
 
@@ -8112,6 +8421,38 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     res.json({ ok: true, ended: true });
   });
 
+  /**
+   * Who leads a meeting (0.17.14): `{id, agent}` makes `agent` the lead (an
+   * agent id present in the meeting), `{id, agent: null}` leaves it with
+   * none. Any operator on the floor may set, change or clear it, whoever's
+   * agents or meeting it is (costmo, 2026-12-08: "Who's agent or who's
+   * meeting shouldn't affect who gets to appoint/change/toggle"); a guest
+   * is held to its own buildings' rooms by roomOr404, as for every meeting
+   * route. Said in the room as a note (lead_set, lead_off), and to its
+   * desks by the next sweep (leadNoticePlan), run now.
+   */
+  router.post('/api/floor/meeting/lead', auth.adminGuard, (req, res) => {
+    const room = roomOr404(req, res);
+    if (!room) return;
+    if (room.ended_at) return res.status(409).json({ error: 'This meeting has ended.', code: 'meeting_ended' });
+    const raw = req.body?.agent;
+    if (raw !== null && raw !== undefined && typeof raw !== 'string') return res.status(400).json({ error: 'Name the agent to lead the meeting, or null for no lead.', code: 'bad_agent' });
+    const agent = str(raw);
+    if (agent && !room.participants.some((p) => p.agent === agent && !p.absent)) {
+      return res.status(400).json({ error: `${agent} is not in this meeting, so it cannot lead it.`, code: 'not_in_meeting', agents: [agent] });
+    }
+    const was = meetingLead(room);
+    if (store.setMeetingLead(room.id, agent) && (agent ?? null) !== was) {
+      store.addMeetingNote(room.id, agent ?? was ?? '', null, agent ? 'lead_set' : 'lead_off', agent
+        ? `${store.personaName(agent)} leads this meeting. Questions for you go to ${store.personaName(agent)} first.`
+        : 'This meeting has no lead. Questions come to you.');
+    }
+    sweep(true);
+    const now = store.meeting(room.id);
+    const lead = meetingLead(now);
+    res.json({ ok: true, id: room.id, lead: lead ? { agent: lead, persona: store.personaName(lead) } : null, rev: now.rev ?? 0 });
+  });
+
   /** Recent meeting rooms, newest first: the Resume list. Personas are the board's, so every viewer reads one name. */
   router.get('/api/floor/meetings', (req, res) => {
     const personas = personasNow();
@@ -8241,7 +8582,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // What the board itself has to say in this meeting (a second session
     // that never started). Every one, each time: they are few, and a phone
     // keeps the ids it has shown.
-    const notes = store.meetingNotes(room.id).map((x) => ({ id: x.id, agent: x.agent, of: x.base ?? null, code: x.code, text: x.text, at: iso(x.created_at) }));
+    const notes = store.meetingNotes(room.id).map((x) => ({ id: x.id, agent: x.agent, of: x.base ?? null, code: x.code, text: x.text, at: iso(x.created_at), ...(x.to_agent ? { to: x.to_agent } : {}) }));
     res.json({ id: room.id, channel: room.channel, since, before, count: page.length, rows: meetingFold(page, sends), sends, partials, notes });
   });
 

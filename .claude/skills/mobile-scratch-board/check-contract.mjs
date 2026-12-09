@@ -197,6 +197,34 @@ ok(!after.meetings.some((m) => m.id === made) && deskOf(after, 'web-team', 'desi
 r = await call('POST', '/api/floor/meeting/send', { id: made, text: 'hi' });
 ok(r.status === 409 && r.code === 'meeting_ended', 'a message to an ended meeting is 409 meeting_ended');
 
+// board.mobile.meetings, "a meeting's lead" (0.17.14). The seeded room
+// holds frontend and backend now (designer was taken out above).
+console.log("\nmeetings: a lead");
+ok(health.capabilities?.includes('meeting_lead') && f.capabilities?.includes('meeting_lead'), "/health and /api/floor list 'meeting_lead'", JSON.stringify(health.capabilities));
+let lroom = (await floor()).meetings.find((m) => m.id === st.meeting);
+ok(lroom && Object.hasOwn(lroom, 'lead') && lroom.lead === null, 'a meeting carries lead, null with none', JSON.stringify(lroom?.lead));
+r = await call('POST', '/api/floor/meeting/lead', { id: st.meeting, agent: 'backend' });
+ok(r.status === 200 && r.ok === true && r.id === st.meeting && r.lead?.agent === 'backend' && typeof r.lead?.persona === 'string' && Number.isInteger(r.rev), 'a present member is made the lead: 200 {ok, id, lead: {agent, persona}, rev}', JSON.stringify(r));
+lroom = (await floor()).meetings.find((m) => m.id === st.meeting);
+ok(lroom?.lead?.agent === 'backend' && typeof lroom.lead.persona === 'string', 'and /api/floor reads it on the meeting', JSON.stringify(lroom?.lead));
+let lnotes = (await call('GET', `/api/floor/meeting/turns?id=${st.meeting}`)).notes ?? [];
+ok(lnotes.some((n) => n.code === 'lead_set' && n.agent === 'backend' && typeof n.text === 'string'), "the room's notes say it (lead_set)", JSON.stringify(lnotes.map((n) => n.code)));
+const told = await until(async () => (await call('GET', `/api/floor/meeting/turns?id=${st.meeting}`)).rows?.find((t) => t.agent === 'frontend' && t.role === 'context' && t.tool_name === 'meeting-lead'), 20000);
+ok(!!told && told.system?.label === 'meeting lead', "the member is told, as a context turn tool_name 'meeting-lead' (system.label 'meeting lead'), for a phone to leave out", JSON.stringify(told ? { tool_name: told.tool_name, system: told.system } : null));
+r = await call('POST', '/api/floor/meeting/lead', { id: st.meeting, agent: 'frontend' });
+ok(r.status === 200 && r.lead?.agent === 'frontend', 'the lead is changed by naming another member', JSON.stringify(r));
+r = await call('POST', '/api/floor/meeting/lead', { id: st.meeting, agent: 'designer' });
+ok(r.status === 400 && r.code === 'not_in_meeting' && JSON.stringify(r.agents) === '["designer"]', 'an agent not in the meeting is 400 not_in_meeting, naming it in agents', JSON.stringify(r));
+r = await call('POST', '/api/floor/meeting/lead', { id: st.meeting, agent: 7 });
+ok(r.status === 400 && r.code === 'bad_agent', 'an agent that is not a name is 400 bad_agent', JSON.stringify(r));
+r = await call('POST', '/api/floor/meeting/lead', { id: st.meeting, agent: null });
+ok(r.status === 200 && r.ok === true && r.lead === null, 'agent: null leaves the meeting with no lead', JSON.stringify(r));
+lroom = (await floor()).meetings.find((m) => m.id === st.meeting);
+lnotes = (await call('GET', `/api/floor/meeting/turns?id=${st.meeting}`)).notes ?? [];
+ok(lroom?.lead === null && lnotes.some((n) => n.code === 'lead_off'), "and it reads null, with a lead_off note", JSON.stringify([lroom?.lead, lnotes.map((n) => n.code)]));
+r = await call('POST', '/api/floor/meeting/lead', { id: made, agent: 'designer' });
+ok(r.status === 409 && r.code === 'meeting_ended', 'a lead for an ended meeting is 409 meeting_ended', JSON.stringify(r));
+
 console.log('\na second meeting, made from the phone');
 r = await call('POST', '/api/floor/meeting', { channel: 'web-team', agents: ['frontend'], hold: true });
 ok(r.status === 409 && r.code === 'in_meeting', 'without second, a desk already in a meeting is still 409 in_meeting');

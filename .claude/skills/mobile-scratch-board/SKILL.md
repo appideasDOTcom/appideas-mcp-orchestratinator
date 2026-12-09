@@ -75,6 +75,24 @@ loop that ran them in its first line: each is applied in a copy
 (**mutate-in-a-copy**) and `check.sh --port <free>` run in the copy with
 `MOBILE_SCRATCH_DIR` set, so it never touches a board somebody is using.
 
+**A meeting's lead** (0.17.14, `board.mobile.meetings` v13, capability
+`meeting_lead`): the section "meetings: a lead" (12 rows, 195 in all).
+On the seeded room, after designer is taken out, it covers:
+- `meetings[].lead` null, then `{agent, persona}` from `POST
+  /api/floor/meeting/lead`;
+- the `lead_set` and `lead_off` notes;
+- the member told by a `context` turn with `tool_name: 'meeting-lead'`
+  and `system.label: 'meeting lead'`, which a phone leaves out of a room's
+  transcript;
+- changing the lead, and clearing it with `agent: null`;
+- `not_in_meeting` with `agents`, `bad_agent`, and `meeting_ended`.
+
+The seven `lead:` mutants in `mutants-mobile-meetings.contract.json` were
+each red on their own row beside a green control (2026-12-08). Not here:
+a question rerouted to the lead, and the lead's mail said both ways.
+Those need a host's AskUserQuestion and MCP-connected agents, and are held
+by test:floor ("a meeting's lead") and desktop-dev's real-app walk.
+
 **One agent in two meetings** (task 385): the seed's second meeting holds
 `backend-2`, a second session of `backend` made with `second: true` and
 seated by the scratch host (`state.json`: `meeting2`, `second`). The check

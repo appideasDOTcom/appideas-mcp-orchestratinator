@@ -1,0 +1,191 @@
+[
+ [
+  "a member's question is never passed to the lead",
+  "floor",
+  "src/floor.js",
+  "      if (isQuestion && leadReroute(store, live, hostId, channel, agent, rid, ev)) break;",
+  ""
+ ],
+ [
+  "a permission is passed to the lead too",
+  "floor",
+  "src/floor.js",
+  "      if (isQuestion && leadReroute(store, live, hostId, channel, agent, rid, ev)) break;",
+  "      if (leadReroute(store, live, hostId, channel, agent, rid, ev)) break;"
+ ],
+ [
+  "the lead's own question is passed to itself",
+  "floor",
+  "src/floor.js",
+  "  if (!lead || lead === agent) return false;",
+  "  if (!lead) return false;"
+ ],
+ [
+  "a lead that cannot take a message still gets the question",
+  "floor",
+  "src/floor.js",
+  "  if (ok.error || signedOutWhy(lh)) return false;",
+  ""
+ ],
+ [
+  "a heartbeat's re-said ask is passed on again",
+  "floor",
+  "src/floor.js",
+  "  if (live.rerouted?.has(rid)) return true;",
+  ""
+ ],
+ [
+  "the member's Claude Code is not answered",
+  "floor",
+  "src/floor.js",
+  "  store.enqueueHostWork(hostId, channel, agent, 'permission', { request_id: rid, decision: 'deny', reason: words.deny });",
+  ""
+ ],
+ [
+  "the lead is not told now",
+  "floor",
+  "src/floor.js",
+  "  store.enqueueHostWork(lh.host_id, channel, lead, 'chat', { text: words.notice, notice: true });",
+  ""
+ ],
+ [
+  "a lead taken out of the record keeps leading",
+  "floor",
+  "src/db.js",
+  "    if (lead && !(participants ?? []).some((p) => p?.agent === lead)) {",
+  "    if (false) {"
+ ],
+ [
+  "an absent lead still leads",
+  "floor",
+  "src/floor.js",
+  "  return lead && (r.participants ?? []).some((p) => p?.agent === lead && !p.absent) ? lead : null;",
+  "  return lead && (r.participants ?? []).some((p) => p?.agent === lead) ? lead : null;"
+ ],
+ [
+  "a change of lead is told to nobody",
+  "floor",
+  "src/floor.js",
+  "      if (was !== lead) out.push({ channel: r.channel, agent: a, room: r.id, lead: lead || null, was });",
+  ""
+ ],
+ [
+  "a desk not yet told of the room is told of its lead twice",
+  "floor",
+  "src/floor.js",
+  "      if (!t || t.meeting_id !== r.id) continue;",
+  "      if (!t) continue;"
+ ],
+ [
+  "the enter notice says nothing of the lead",
+  "floor",
+  "src/floor.js",
+  "  const led = lead ? ` ${leadNoticeWords(lead, me, '', name)}` : '';",
+  "  const led = '';"
+ ],
+ [
+  "the route takes an agent not in the meeting",
+  "floor",
+  "src/floor.js",
+  "    if (agent && !room.participants.some((p) => p.agent === agent && !p.absent)) {",
+  "    if (false) {"
+ ],
+ [
+  "a guest may not set the lead (owner only)",
+  "service",
+  "src/floor.js",
+  "    if (room.ended_at) return res.status(409).json({ error: 'This meeting has ended.', code: 'meeting_ended' });\n    const raw = req.body?.agent;",
+  "    if (room.ended_at) return res.status(409).json({ error: 'This meeting has ended.', code: 'meeting_ended' });\n    if (guestOf(req)) return res.status(403).json({ error: 'no', code: 'desk_not_yours' });\n    const raw = req.body?.agent;"
+ ],
+ [
+  "/api/floor carries no lead",
+  "floor",
+  "src/floor.js",
+  "    lead: (() => { const l = meetingLead(r); return l ? { agent: l, persona: desk(l)?.persona ?? l } : null; })(),",
+  ""
+ ],
+ [
+  "B: the lead's mail is never said to the member",
+  "floor",
+  "src/floor.js",
+  "    try { passLeadMail(); } catch (err) { console.error(`[floor] lead mail: ${err.message}`); }\n",
+  ""
+ ],
+ [
+  "B: the lead's mail is said at every look",
+  "floor",
+  "src/floor.js",
+  "        live.leadPassed.set(k, u.id);\n",
+  ""
+ ],
+ [
+  "B: the lead's mail is said to a member that is asking",
+  "floor",
+  "src/floor.js",
+  "        if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted)) continue;\n        const text = leaders.has(a)",
+  "        if (check.error || signedOutWhy(check.hosted)) continue;\n        const text = leaders.has(a)"
+ ],
+ [
+  "B: no lead says nothing of a question already sent",
+  "floor",
+  "src/floor.js",
+  "  const pending = was && was !== me ?",
+  "  const pending = false ?"
+ ],
+ [
+  "B: an old lead is not told to answer what it has",
+  "floor",
+  "src/floor.js",
+  "'You no longer lead this meeting. Still answer, on the board, the questions already passed to you. '",
+  "'You no longer lead this meeting. '"
+ ],
+ [
+  "B: the lead's notices carry the room's tag",
+  "floor",
+  "src/floor.js",
+  "export const LEAD_NOTICE_TAG = 'meeting-lead';",
+  "export const LEAD_NOTICE_TAG = 'meeting-room';"
+ ],
+ [
+  "B: the room draws the lead notices",
+  "floor",
+  "src/ui/floor.js",
+  "        if (t.role === 'context' && t.tool_name === 'meeting-lead') continue;\n",
+  ""
+ ],
+ [
+  "B: agents are named by id only",
+  "floor",
+  "src/db.js",
+  "      return p && p.trim() && p.trim().toLowerCase() !== String(agent).toLowerCase() ? `${p.trim()} (${agent})` : agent;",
+  "      return agent;"
+ ],
+ [
+  "B: the lead's mail counts what the member sent",
+  "floor",
+  "src/db.js",
+  "          AND m.from_agent IN (SELECT value FROM json_each(@from))\n",
+  ""
+ ],
+ [
+  "B: members' mail is not said to the lead",
+  "floor",
+  "src/floor.js",
+  "        const from = leaders.has(a) ? present.filter((x) => x !== a) : [...leaders].filter((x) => x !== a);",
+  "        const from = leaders.has(a) ? [] : [...leaders].filter((x) => x !== a);"
+ ],
+ [
+  "B: a rerouted question is said to the lead again as mail",
+  "floor",
+  "src/floor.js",
+  "  if ((live.leadPassed?.get(lk) ?? 0) < msgId) live.leadPassed?.set(lk, msgId);\n",
+  ""
+ ],
+ [
+  "B: a former lead's mail is not passed",
+  "floor",
+  "src/floor.js",
+  "      const leaders = new Set(present.filter((a) => a === lead || led.has(a)));",
+  "      const leaders = new Set(present.filter((a) => a === lead));"
+ ]
+]

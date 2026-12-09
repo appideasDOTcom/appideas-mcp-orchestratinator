@@ -183,9 +183,14 @@ async function handle(item) {
     // (contextTagOf), never as the operator's words. Echoed as a user turn
     // with a reply, it put five reds in this check from the day notices
     // went in (seen 2026-11-27, the same five at HEAD as a control).
-    if (/^<meeting-room>[\s\S]*<\/meeting-room>$/.test(text.trim())) {
+    // A lead's notice (0.17.14) is filed the same way, under its own tag.
+    // `silent: ["meeting-lead"]` in the control file files nothing for it, so
+    // a row can see the floor redraw for the lead alone (check-meeting-lead).
+    const tagged = /^<(meeting-room|meeting-lead)>[\s\S]*<\/\1>$/.exec(text.trim());
+    if (tagged) {
+      if ((ctl().silent ?? []).includes(tagged[1])) return;
       await sleep(150);
-      await events([{ ...turn(channel, agent, 'context', text), tool_name: 'meeting-room' }]);
+      await events([{ ...turn(channel, agent, 'context', text), tool_name: tagged[1] }]);
       return;
     }
     // `asking: ["bo"]` in the control file: the desk's own Claude Code is
