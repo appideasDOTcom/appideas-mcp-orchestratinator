@@ -42,6 +42,9 @@ const base = process.argv[2] ?? 'http://localhost:8905';
 const out = process.argv[3] ?? tmpdir();
 const DB = process.argv[4] ?? './data/select.db';
 const ANSWERS = process.argv[5] ?? '/tmp/select-host.json';
+// The selection toolbar's band (SEL_BAND in src/ui/floor.js): 52 with one row of chips, 79 since
+// 0.17.15's three fixed rows (nudge, read, hide; meeting, new session, model; the summary).
+const SEL_BAND = 79;
 const WORK = process.argv[6] ?? '/tmp/select-work.jsonl';
 const REPO = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 const Database = createRequire(`${REPO}/package.json`)('better-sqlite3');
@@ -164,12 +167,12 @@ await page.click('svg.room[data-channel="alpha"] .selAll');
 await sleep(150);
 r = await read(page);
 eq(roomOf(r, 'alpha').bar?.count, '0 of 6', 'uncheck all unchecks them');
-eq(roomOf(r, 'alpha').bar?.chips, ['sel-nudge:Nudge 0:off', 'sel-read:Mark read:off', 'sel-hide:Hide 0:off', 'sel-meeting:Meeting room:off'], 'with nothing checked every action is off — Meeting room (#44) too');
+eq(roomOf(r, 'alpha').bar?.chips, ['sel-nudge:Nudge 0:off', 'sel-read:Mark read:off', 'sel-hide:Hide 0:off', 'sel-meeting:Meeting room:off', 'sel-session:New session:off', 'sel-model:Model…:off'], 'with nothing checked every action is off — Meeting room (#44) too');
 await page.click('svg.room[data-channel="alpha"] .selAll');
 await sleep(150);
 r = await read(page);
 show('check all again: the controls before anything runs', r);
-eq(roomOf(r, 'alpha').bar?.chips, ['sel-nudge:Nudge 4 · 2 open a window:on', 'sel-read:Mark read · 7:on', 'sel-hide:Hide 6:on', 'sel-meeting:Meeting room · 6:on'],
+eq(roomOf(r, 'alpha').bar?.chips, ['sel-nudge:Nudge 4 · 2 open a window:on', 'sel-read:Mark read · 7:on', 'sel-hide:Hide 6:on', 'sel-meeting:Meeting room · 6:on', 'sel-session:New session · 4:on', 'sel-model:Model…:on'],
   'Nudge says how many and that two open a window first; Mark read says its count before it runs');
 eq(roomOf(r, 'alpha').desks, ['ed[x]<can\'t nudge>', 'ann[x]', 'bo[x]', 'cy[x]<no window>', 'di[x]<can\'t nudge>', 'gil[x]<no window>'], 'and each checked desk a nudge cannot reach, or would open, says so before the click');
 console.log(`    nudge title: ${roomOf(r, 'alpha').bar.titles['sel-nudge'].replace(/\n/g, ' / ')}`);
@@ -191,7 +194,7 @@ show('the nudge is sent: selection closed itself', r);
 ok(closed && closedMs < 4000, `the room stopped selecting by itself, ${closedMs} ms after the click, with nudges still in line`);
 eq([roomOf(r, 'alpha').control, roomOf(r, 'alpha').desks], ['select desks', ['ed', 'ann', 'bo', 'cy', 'di', 'gil']], 'the control is select desks again and no desk has a checkbox');
 eq(roomOf(r, 'alpha').miss, 'nudge: 4 in line · 2 not nudged — ed, di', 'the two desks the board cannot reach are said on the room, with the four in line counted');
-eq(roomOf(r, 'alpha').h, h0 - 52 + 24, 'the toolbar\'s band is gone and the line\'s is there: the desks clear it');
+eq(roomOf(r, 'alpha').h, h0 - SEL_BAND + 24, 'the toolbar\'s band is gone and the line\'s is there: the desks clear it');
 await page.shot(`${out}/select-alpha-closed-line.png`, '#floor-rooms');
 const seen = [];
 let pastGrace = null;
@@ -236,7 +239,7 @@ ok(!roomOf(r, 'alpha').selecting && roomOf(r, 'alpha').miss === null, 'the store
 await page.click('#floor-pick [data-floor="alpha"]');
 await page.waitFor("!document.querySelector('#floor-rooms svg.room.collapsed') && document.querySelectorAll('#floor-rooms svg.room').length === 1");
 r = await read(page);
-eq(roomOf(r, 'alpha').h, h0 - 52, 'and the room is its own height again');
+eq(roomOf(r, 'alpha').h, h0 - SEL_BAND, 'and the room is its own height again');
 
 // Mark read, with a message to bo landing after the page drew it.
 await page.click('svg.room[data-channel="alpha"] .roomSel');

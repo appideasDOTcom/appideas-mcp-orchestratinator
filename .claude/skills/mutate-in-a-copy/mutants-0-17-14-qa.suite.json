@@ -1,0 +1,7 @@
+[
+ ["M1: a lead that left reads as still answering", "floor", "src/floor.js", "      const gone = !!was && !r.present.includes(was);", "      const gone = false;"],
+ ["M1b: a waited-for lead that left is never said", "floor", "src/floor.js", "      const left = waits.filter((w) => !r.present.includes(w) && !(changed && w === was));", "      const left = [];"],
+ ["M1b: the lead let go is not added to waits", "floor", "src/floor.js", "      if (changed && was && was !== a && !gone && !next.includes(was)) next.push(was);", ""],
+ ["M1b: waits are never written", "floor", "src/floor.js", "      store.setRoomToldWaits?.(n.channel, n.agent, n.waits);", ""],
+ ["K4: a move to another room keeps waits", "floor", "src/db.js", "         waits = CASE WHEN room_told.meeting_id = excluded.meeting_id THEN room_told.waits ELSE NULL END,", "         waits = room_told.waits,"]
+]

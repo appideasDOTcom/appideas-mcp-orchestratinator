@@ -4,7 +4,7 @@ import { SERVER_CHANNEL } from './auth.js';
 import {
   applyBackup, applyFloor, backupFilename, buildBackup, floorsIn, snapshotBeforeRestore, validateBackup,
 } from './backup.js';
-import { createFloorRouter, deliverable, nudgeable, viewerOf, guestOf, guestFloors, awayHoursOf, walkAwayOn, AUTOPILOT_STALE, AUTOPILOT_RUNAWAY } from './floor.js';
+import { createFloorRouter, deliverable, nudgeable, viewerOf, guestOf, guestFloors, awayHoursOf, walkAwayOn, walkAwayRev, AUTOPILOT_STALE, AUTOPILOT_RUNAWAY } from './floor.js';
 // The same derivation the store uses, so a row for an agent with no persona row
 // yet shows the name it is about to be given rather than a raw id for one poll.
 import { humanName } from './db.js';
@@ -716,7 +716,9 @@ export function createWebRouter({ store, sessions, sessionStats, meta, auth, clo
     state.autopilot = { away_hours: awayHoursOf(store.getSetting('autopilot.away_hours', 0)), stale: AUTOPILOT_STALE, runaway: AUTOPILOT_RUNAWAY };
     // The header's phones popout reads Walk away from here (0.17.12). The
     // owner's only: a guest returned above.
-    state.push = { walk_away: walkAwayOn(store) };
+    // walk_away_rev: how many times it has been changed, so a page's pin over
+    // an older poll gives way to another client's newer change (keepWalk).
+    state.push = { walk_away: walkAwayOn(store), walk_away_rev: walkAwayRev(store) };
     res.json(state);
   });
 

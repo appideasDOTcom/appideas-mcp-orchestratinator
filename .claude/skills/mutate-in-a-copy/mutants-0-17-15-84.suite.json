@@ -1,0 +1,12 @@
+[
+  ["F2: the team route numbers a title against no floor's (QA's I3)", "floor", "src/floor.js", "const plan = teamPlan(req.body, { channels: store.listAllChannels(), taken, titles: floorTitles() });", "const plan = teamPlan(req.body, { channels: store.listAllChannels(), taken, titles: {} });"],
+  ["F3: a take's fallback agent id may be one the board keeps a name for (QA's I4)", "floor", "src/floor.js", "agent = uniqueId('agent', new Set([...namedAgentIds(), ...here]));", "agent = uniqueId('agent', new Set([...here]));"],
+  ["F3: a take's name in another script is not cut to 40 characters (QA's I5)", "floor", "src/floor.js", "const typed = agentText.replace(/\\s+/g, ' ').slice(0, 40);", "const typed = agentText.replace(/\\s+/g, ' ');"],
+  ["F3: a take refused in seatDesk still titles its new floor (QA's I1)", "floor", "src/floor.js", "if (floorTitle && res.statusCode < 300) store.setFloorTitle(channel, floorTitle);", "if (floorTitle) store.setFloorTitle(channel, floorTitle);"],
+  ["F5: a floor typed in another script never joins one titled so", "floor", "src/floor.js", "if (there) channel = there.channel;", "if (false) channel = there.channel;"],
+  ["F5: an agent typed in another script never joins one named so on the floor", "floor", "src/floor.js", "if (there) agent = there;", "if (false) agent = there;"],
+  ["F5: the words are matched with their case", "floor", "src/floor.js", "return String(s ?? '').normalize('NFC').trim().replace(/\\s+/g, ' ').toLowerCase();", "return String(s ?? '').normalize('NFC').trim().replace(/\\s+/g, ' ');"],
+  ["F1-r1: a Documents read that answers another folder registers nothing more (QA's :467 inversion)", "host", "host/index.js", "        this.register().catch((err) => warn(`registering with the Documents folder: ${err.message}`));", "        Promise.resolve().catch((err) => warn(`registering with the Documents folder: ${err.message}`));"],
+  ["F1-r1: a team does not wait for the Documents read (QA's :1505 inversion)", "host", "host/index.js", "      await this.readDocuments();\n      base = free(", "      base = free("],
+  ["F2-r1: a Documents read that fails is passed on, not <home>/Documents", "host", "host/index.js", "      warn(`the Documents folder could not be read (${err?.message ?? err}); a team folder goes under ${dir}`);\n      return dir;", "      throw err;"]
+]

@@ -60,11 +60,14 @@ await m.resize?.(1200, 900);
 await m.waitFor(`document.querySelectorAll('.m-part').length === 3`, { timeout: 10000 });
 const sel = () => m.evalJs(`JSON.stringify((() => { const s = document.querySelector('.m-lead-pick'); return s ? { text: s.selectedOptions[0]?.textContent, on: s.classList.contains('on'), disabled: s.disabled, colour: getComputedStyle(s).color, opts: [...s.options].map((o) => o.textContent) } : null; })())`).then(JSON.parse);
 const flags = () => m.evalJs(`JSON.stringify({ cards: [...document.querySelectorAll('.m-part')].filter((p) => p.querySelector('.m-lead')).map((p) => p.dataset.forAgent), chips: [...document.querySelectorAll('.m-to .m-to-one')].filter((c) => c.querySelector('.m-leadGlyph')).map((c) => c.dataset.agent) })`).then(JSON.parse);
+// The lead control's face (0.17.15, site-designer's §3): its box, its words
+// and its colour, beside End meeting's height.
+const face = () => m.evalJs(`JSON.stringify((() => { const f = document.querySelector('.m-leadslot .m-lead-face'); const e = document.querySelector('[data-act="m-end"]'); const s = document.querySelector('.m-lead-pick'); if (!f) return null; const r = f.getBoundingClientRect(); const sr = s?.getBoundingClientRect(); return { w: +r.width.toFixed(1), h: +r.height.toFixed(1), endH: +e.getBoundingClientRect().height.toFixed(1), text: f.textContent.trim(), flag: !!f.querySelector('svg'), on: f.classList.contains('on'), colour: getComputedStyle(f).color, accent: getComputedStyle(document.body).getPropertyValue('--accent').trim(), selOpacity: s ? getComputedStyle(s).opacity : null, covers: !!sr && Math.abs(sr.width - r.width) < 1.5 && Math.abs(sr.height - r.height) < 1.5 }; })())`).then(JSON.parse);
 const notes = () => m.evalJs(`JSON.stringify([...document.querySelectorAll('#p-turns .m-note .t-text')].map((n) => n.textContent))`).then(JSON.parse);
 // The floor's meeting box and the Meetings window show the lead and never
 // set it (site-designer's v1.1): the flag before the lead desk's name, and
 // "⚑ <name> leads" on the meeting's row.
-const plateFlags = () => floor.evalJs(`JSON.stringify((() => { const box = document.querySelector('svg.room[data-channel="lab"] .meetBox[data-meeting="${id}"]')?.getBoundingClientRect(); return [...document.querySelectorAll('svg.room[data-channel="lab"] .plate')].filter((p) => p.querySelector('.plateLead')).map((p) => { const f = p.querySelector('.plateLead').getBoundingClientRect(); const n = p.querySelector('.plateName').getBoundingClientRect(); return { agent: p.dataset.agent, before: f.right <= n.left + 1, inBox: !!box && f.left >= box.left && n.right <= box.right }; }); })())`).then(JSON.parse);
+const plateFlags = () => floor.evalJs(`JSON.stringify((() => { const box = document.querySelector('svg.room[data-channel="lab"] .meetBox[data-meeting="${id}"]')?.getBoundingClientRect(); return [...document.querySelectorAll('svg.room[data-channel="lab"] .plate')].filter((p) => p.querySelector('.plateLead')).map((p) => { const f = p.querySelector('.plateLead').getBoundingClientRect(); const n = p.querySelector('.plateName').getBoundingClientRect(); return { agent: p.dataset.agent, before: f.right <= n.left + 1, inBox: !!box && f.left >= box.left && n.right <= box.right, ratio: +(f.height / n.height).toFixed(2), foot: +(n.bottom - f.bottom).toFixed(1) }; }); })())`).then(JSON.parse);
 const lw = await open({ base: `${base}/?meetings=1`, ready: `!!document.querySelector('#listwin .lw-mrow')` });
 const lwLead = () => lw.evalJs(`JSON.stringify([...document.querySelectorAll('#listwin .lw-mrow:not(.past) .lw-lead')].map((x) => x.textContent.trim()))`).then(JSON.parse);
 const pick = (v) => m.evalJs(`(() => { const s = document.querySelector('.m-lead-pick'); s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
@@ -75,6 +78,9 @@ ok(s0?.text === 'No lead' && !s0.on && !s0.disabled, 'the head\'s select reads "
 ok(JSON.stringify(s0?.opts.slice(0, 3)) === '["Bo","Cy","Dee"]' && s0.opts.at(-1) === 'No lead', 'its options: each participant by name, then No lead', JSON.stringify(s0?.opts));
 let f0 = await flags();
 ok(!f0.cards.length && !f0.chips.length, 'nobody wears the flag', JSON.stringify(f0));
+const fc0 = await face();
+ok(!!fc0 && fc0.flag && fc0.text === '' && Math.abs(fc0.w - fc0.h) < 1.5 && Math.abs(fc0.h - fc0.endH) < 1.5, 'the lead control is the flag alone, in a square the height of End meeting (0.17.15)', JSON.stringify(fc0));
+ok(!!fc0 && fc0.selOpacity === '0' && fc0.covers, 'and the select lies over it, unseen, the size of the face, so a click opens the platform\'s own list', JSON.stringify(fc0));
 
 console.log('\nCy leads');
 await pick('cy');
@@ -82,11 +88,16 @@ const s1 = await until(async () => { const v = await sel(); return v?.text === '
 ok(!!s1, 'the select reads "⚑ Lead: Cy", in the accent', JSON.stringify(await sel()));
 const f1 = await until(async () => { const v = await flags(); return v.cards.join() === 'cy' && v.chips.join() === 'cy' ? v : null; });
 ok(!!f1, 'Cy\'s card carries the flag and LEAD, and its To chip the flag', JSON.stringify(await flags()));
-ok(/lead/i.test(await m.evalJs(`document.querySelector('.m-part[data-for-agent="cy"] .m-lead')?.textContent ?? ''`)), 'the card says Lead');
+const card1 = JSON.parse(await m.evalJs(`JSON.stringify((() => { const p = document.querySelector('.m-part[data-for-agent="cy"]'); const l = p?.querySelector('.m-lead'); const b = p?.querySelector('b'); return { text: l?.textContent ?? null, label: l?.querySelector('svg')?.getAttribute('aria-label') ?? null, before: !!l && !!b && l.getBoundingClientRect().right <= b.getBoundingClientRect().left + 1 }; })())`));
+ok(card1.text === '' && card1.label === 'Lead' && card1.before, 'the card carries the flag alone, before the name, as the floor\'s plate does: no word (costmo, 0.17.15)', JSON.stringify(card1));
+const fc1 = await until(async () => { const v = await face(); return v?.on && v.text === 'Cy' ? v : null; });
+ok(!!fc1 && fc1.flag && fc1.w <= 160 && Math.abs(fc1.h - fc1.endH) < 1.5, 'the lead control is the flag and "Cy", the height of End meeting, no wider than 160', JSON.stringify(await face()));
+ok(!!fc1 && !!fc0 && fc1.colour !== fc0.colour, 'in the accent, where No lead was muted', JSON.stringify([fc0?.colour, fc1?.colour]));
 ok((await floorNow()).meetings.find((x) => x.id === id)?.lead?.agent === 'cy', 'the board says Cy leads');
 const pf1 = await until(async () => { const v = await plateFlags(); return v.length === 1 && v[0].agent === 'cy' ? v : null; });
 ok(!!pf1, 'on the floor, the flag stands on Cy\'s nameplate in the meeting\'s box, and nobody else\'s', JSON.stringify(await plateFlags()));
 ok(!!pf1?.[0]?.before && !!pf1?.[0]?.inBox, 'before the name, and inside the box', JSON.stringify(pf1));
+ok(!!pf1?.[0] && pf1[0].ratio <= 0.7, 'the flag is the name\'s cap height, not taller than the name (costmo, 0.17.15: "They should match size")', JSON.stringify(pf1));
 ok(!!await until(async () => (await lwLead()).join() === 'Cy leads'), 'the Meetings window\'s row says "⚑ Cy leads"', JSON.stringify(await lwLead()));
 await floor.shot(`${shots}/lead-floor.png`, null, { scale: 1 }).catch(() => {});
 await lw.shot(`${shots}/lead-meetings.png`, null, { scale: 1 }).catch(() => {});

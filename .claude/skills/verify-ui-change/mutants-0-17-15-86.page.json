@@ -1,0 +1,1 @@
+[["#86 L3: focus drops after New session", "src/ui/floor.js", "      doneActing(channel, set);\n      focusSelectRoom(channel);\n", "      doneActing(channel, set);\n"], ["#86 L3: focus drops after Apply", "src/ui/floor.js", "    doneActing(ch, set);\n    focusSelectRoom(ch);\n", "    doneActing(ch, set);\n"]]

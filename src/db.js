@@ -702,6 +702,20 @@ export function openDb(path) {
   // After the table is made: above it, a new board's first start found no
   // table and never came up.
   addColumn(db, 'meeting_notes', 'to_agent', 'TEXT');
+  // The questions the board passed to a meeting's lead (leadReroute in
+  // src/floor.js), by the request id Claude Code gave each (0.17.15, QA's L2
+  // on 0.17.14). A heartbeat says a standing ask again until its host has
+  // answered it, and it is passed on once. In memory, a board restarted
+  // before the deny reached the member's Claude Code passed it on a second
+  // time: two messages to the lead, two lines in its conversation, two
+  // notes in the room. On disk, as room_told is, because the desktop app
+  // restarts its board at every launch. Bounded to the newest 500, as the
+  // Map it replaces was (pruned at each insert). Not in BACKUP_TABLES: a
+  // request id names a prompt on one machine's running Claude Code.
+  db.exec(`CREATE TABLE IF NOT EXISTS lead_rerouted (
+    request_id TEXT PRIMARY KEY,
+    at         TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
   // A room message held for a second session that is still starting (task
   // 387): the board made that session for a phone's meeting, and a message
   // to the room in the seconds before its computer has it would be refused
@@ -1424,13 +1438,21 @@ export function makeStore(db) {
               (ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL OR standing = 1)) AS live
          FROM meeting_rooms ORDER BY id`
     ),
-    listRoomTold: db.prepare(`SELECT channel, agent, meeting_id, session_id, lead, waits FROM room_told`),
+    listRoomTold: db.prepare(`SELECT channel, agent, meeting_id, session_id, lead, waits, told_at FROM room_told`),
+    wasRerouted: db.prepare(`SELECT 1 FROM lead_rerouted WHERE request_id = ?`),
+    insertRerouted: db.prepare(`INSERT OR IGNORE INTO lead_rerouted (request_id) VALUES (?)`),
+    pruneRerouted: db.prepare(`DELETE FROM lead_rerouted WHERE rowid NOT IN (SELECT rowid FROM lead_rerouted ORDER BY rowid DESC LIMIT ?)`),
+    // `told_at` is when the desk's part in this meeting began, as the board
+    // knows it (0.17.15): kept when the same room tells it again (a /clear
+    // there, a quiet re-tell), set anew on a move to another room or after
+    // a leave (which deletes the row). passLeadMail counts mail from then.
     setRoomTold: db.prepare(
       `INSERT INTO room_told (channel, agent, meeting_id, session_id) VALUES (?, ?, ?, ?)
        ON CONFLICT(channel, agent) DO UPDATE SET
          lead = CASE WHEN room_told.meeting_id = excluded.meeting_id THEN room_told.lead ELSE NULL END,
          waits = CASE WHEN room_told.meeting_id = excluded.meeting_id THEN room_told.waits ELSE NULL END,
-         meeting_id = excluded.meeting_id, session_id = excluded.session_id, told_at = datetime('now')`
+         told_at = CASE WHEN room_told.meeting_id = excluded.meeting_id THEN room_told.told_at ELSE datetime('now') END,
+         meeting_id = excluded.meeting_id, session_id = excluded.session_id`
     ),
     setRoomToldLead: db.prepare(`UPDATE room_told SET lead = ? WHERE channel = ? AND agent = ?`),
     setRoomToldWaits: db.prepare(`UPDATE room_told SET waits = ? WHERE channel = ? AND agent = ?`),
@@ -1594,12 +1616,16 @@ export function makeStore(db) {
     // passed mail with (0.17.14, passLeadMail in src/floor.js): a member's
     // from the lead, the lead's from its members. The newest id, how many,
     // and who sent them. A direct message, or a broadcast that reaches it.
-    // `@from` is a JSON array of agent ids.
+    // `@from` is a JSON array of agent ids. `@after` is when the desk's part
+    // in this meeting began (room_told.told_at): mail from the same agents
+    // before it belongs to earlier meetings or none (0.17.15, QA's Info on
+    // 0.17.14: a lead was told of 8 messages from earlier meetings).
     unreadFrom: db.prepare(
       `SELECT MAX(m.id) AS id, COUNT(m.id) AS n, group_concat(DISTINCT m.from_agent) AS senders
          FROM agents a
          JOIN messages m
            ON m.channel = a.channel AND m.id > a.poll_cursor
+          AND m.created_at >= @after
           AND m.from_agent IN (SELECT value FROM json_each(@from))
           AND (m.to_agent = a.agent OR (m.to_agent IS NULL AND (m.audience IS NULL OR instr(m.audience, ',' || a.agent || ',') > 0)))
         WHERE a.channel = @channel AND a.agent = @agent`
@@ -1953,7 +1979,7 @@ export function makeStore(db) {
        time the same work is 0.15ms and 0.23ms for twenty desks. A seek per desk
        beats a scan per poll. */
     deskLastMessage: db.prepare(
-      `SELECT id, text, created_at
+      `SELECT id, text, created_at, session_id
          FROM turns
         WHERE channel = ? AND agent = ? AND role IN ('assistant', 'thinking')
           AND text IS NOT NULL AND text != ''
@@ -1984,8 +2010,24 @@ export function makeStore(db) {
        last spoke", which is an id comparison, and the delivery note asks "is
        the message I am about to say is queued already in the conversation",
        which can only be answered by the words. */
+    // The same two, in one conversation (QA's #86 Low 2: the bubble of a
+    // conversation resumed from History is its own last line).
+    deskLastMessageIn: db.prepare(
+      `SELECT id, text, created_at, session_id
+         FROM turns
+        WHERE channel = ? AND agent = ? AND session_id = ? AND role IN ('assistant', 'thinking')
+          AND text IS NOT NULL AND text != ''
+        ORDER BY id DESC LIMIT 1`
+    ),
+    deskLastUserTurnIn: db.prepare(
+      `SELECT id, text, created_at, session_id
+         FROM turns
+        WHERE channel = ? AND agent = ? AND session_id = ? AND role = 'user'
+          AND NOT (text LIKE '[Request interrupted%' AND text LIKE '%]')
+        ORDER BY id DESC LIMIT 1`
+    ),
     deskLastUserTurn: db.prepare(
-      `SELECT id, text, created_at
+      `SELECT id, text, created_at, session_id
          FROM turns
         WHERE channel = ? AND agent = ? AND role = 'user'
           AND NOT (text LIKE '[Request interrupted%' AND text LIKE '%]')
@@ -3073,8 +3115,9 @@ export function makeStore(db) {
       const p = q.getName.get(agent)?.persona;
       return p && p.trim() && p.trim().toLowerCase() !== String(agent).toLowerCase() ? `${p.trim()} (${agent})` : agent;
     },
-    unreadFrom: (channel, agent, from) => {
-      const r = q.unreadFrom.get({ channel, agent, from: JSON.stringify(from) });
+    /** `after`: a datetime('now')-shaped time; only mail written at or after it counts. */
+    unreadFrom: (channel, agent, from, after) => {
+      const r = q.unreadFrom.get({ channel, agent, from: JSON.stringify(from), after: String(after ?? '') });
       return r?.id ? { id: r.id, n: r.n, from: String(r.senders ?? '').split(',').filter(Boolean) } : null;
     },
     openMeeting: (id) => q.openMeeting.run(id).changes,
@@ -3131,6 +3174,14 @@ export function makeStore(db) {
     listRoomTold: () => q.listRoomTold.all(),
     setRoomTold: (channel, agent, meetingId, sessionId = null) => q.setRoomTold.run(channel, agent, meetingId, sessionId).changes,
     clearRoomTold: (channel, agent) => q.clearRoomTold.run(channel, agent).changes,
+    /** Whether the question with this request id was passed to a meeting's lead (lead_rerouted). */
+    wasRerouted: (requestId) => !!q.wasRerouted.get(String(requestId)),
+    /** Record that it was; the table keeps the newest `keep`. */
+    noteRerouted: (requestId, keep = 500) => {
+      const added = q.insertRerouted.run(String(requestId)).changes;
+      if (added) q.pruneRerouted.run(keep);
+      return added;
+    },
     /** Who the desk was told leads its room: an agent id, or '' for nobody. */
     setRoomToldLead: (channel, agent, lead) => q.setRoomToldLead.run(lead ?? '', channel, agent).changes,
     /** The former leads the desk was told still hold its questions: a comma list. */
@@ -3272,11 +3323,11 @@ export function makeStore(db) {
     floorSessions: () => q.floorSessions.all(),
     lastTurns: () => q.lastTurns.all(),
     turnCounts: () => q.turnCounts.all(),
-    deskLastMessage: (channel, agent) => q.deskLastMessage.get(channel, agent) ?? null,
+    deskLastMessage: (channel, agent, session = null) => (session ? q.deskLastMessageIn.get(channel, agent, session) : q.deskLastMessage.get(channel, agent)) ?? null,
     // Reversed here rather than in SQL: the screen types them in the order they
     // happened, and LIMIT has to keep the newest end.
     deskCommands: (channel, agent, n) => q.deskCommands.all(channel, agent, n).reverse(),
-    deskLastUserTurn: (channel, agent) => q.deskLastUserTurn.get(channel, agent) ?? null,
+    deskLastUserTurn: (channel, agent, session = null) => (session ? q.deskLastUserTurnIn.get(channel, agent, session) : q.deskLastUserTurn.get(channel, agent)) ?? null,
     deskLastTurn: (channel, agent) => q.deskLastTurn.get(channel, agent) ?? null,
     // Names filled in here rather than in SQL: the derivation is JavaScript, and
     // duplicating it as SQL string surgery is exactly how two answers to "what

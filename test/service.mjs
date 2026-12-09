@@ -386,6 +386,13 @@ try {
       eq(m.keepWalk({ push: { walk_away: false } }, 4, pin).push.walk_away, true, 'the last state asked before the answer: still the answered value');
       eq(m.keepWalk({ push: { walk_away: false } }, 5, pin).push.walk_away, false, 'a state asked after the answer: the board\'s word, whatever it is');
       eq(m.keepWalk({ push: { walk_away: false } }, 1, null).push.walk_away, false, 'no answer yet: the board\'s word');
+      // QA 0.17.12 I1 (0.17.15): a poll asked before the answer but answered
+      // after ANOTHER client's change carries a later write count, and is the board's word.
+      const rpin = { value: true, upTo: 4, rev: 7 };
+      eq(m.keepWalk({ push: { walk_away: false, walk_away_rev: 8 } }, 3, rpin).push, { walk_away: false, walk_away_rev: 8 }, 'a state asked before the answer that carries a later change: the board\'s word, not the pin');
+      eq(m.keepWalk({ push: { walk_away: false, walk_away_rev: 6 } }, 3, rpin).push, { walk_away: true, walk_away_rev: 7 }, 'a state asked before the answer and older than it: the answered value');
+      eq(m.keepWalk({ push: { walk_away: false, walk_away_rev: 7 } }, 4, rpin).push.walk_away, true, 'the same write as the answer: the answered value');
+      eq(m.keepWalk({ push: { walk_away: false } }, 3, rpin).push.walk_away, true, 'a board that says no count: the pin stands, as before');
     }
 
     eq(m.headerIcons({ phones: pp, boards: [{ id: 'b' }], people: pe, building: { label: 'Main', title: 't' } }).map((i) => i.kind), ['phones', 'boards', 'people', 'buildings'],
@@ -676,7 +683,7 @@ try {
       const post = (path, body, h = {}) => fetch(`${B}${path}`, { method: 'POST', headers: { ...h, 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(json);
       const summary = async () => (await fetch(`${B}/api/push/summary`)).json();
       const st = async () => (await (await fetch(`${B}/api/state`)).json()).push;
-      eq(await st(), { walk_away: false }, 'Walk away is off by default');
+      eq(await st(), { walk_away: false, walk_away_rev: 0 }, 'Walk away is off by default, never changed');
       eq((await post('/api/push/presence', { active: true })).status, 200, 'the fixture: the app says its operator is at the desk');
       const before = await summary();
       eq([before.present.active, before.present.walk_away], [true, undefined], 'Walk away off: the app\'s word stands');
@@ -690,15 +697,17 @@ try {
       const gs = await (await fetch(`${B}/api/state`, { headers: hdr(guest()) })).json();
       eq([Array.isArray(gs.channels), 'push' in gs], [true, false], "a guest's /api/state: no Walk away");
       const r = await post('/api/admin/push/walk-away', { on: true });
-      eq([r.status, r.body.walk_away, r.body.changed], [200, true, true], 'Walk away on');
-      eq(await st(), { walk_away: true }, 'and the page reads it on /api/state');
+      eq([r.status, r.body.walk_away, r.body.changed, r.body.walk_away_rev], [200, true, true, 1], 'Walk away on, its first change');
+      eq(await st(), { walk_away: true, walk_away_rev: 1 }, 'and the page reads it on /api/state, with the count');
+      eq([(await post('/api/admin/push/walk-away', { on: true })).body.walk_away_rev, (await st()).walk_away_rev], [1, 1], 'asked again with no change: the count stays');
       eq((await post('/api/push/presence', { active: true })).status, 200, 'the app says again that its operator is at the desk');
       const away = await summary();
       eq([away.present.active, away.present.walk_away], [false, true], 'Walk away on: the summary says away whatever the app says, so the service pushes');
       assert(away.rev !== before.rev, 'and the rev moves, so the service\'s long poll hears it at once');
       const ownerSet = await fetch(`${B}/api/admin/push/walk-away`, { method: 'POST', headers: { ...hdr(owner()), 'content-type': 'application/json' }, body: JSON.stringify({ on: true }) }).then(json);
       eq([ownerSet.status, ownerSet.body.changed], [200, false], 'the relayed owner may set it too, and the same value changes nothing');
-      eq((await post('/api/admin/push/walk-away', { on: false })).body.walk_away, false, 'Walk away off');
+      const offR = (await post('/api/admin/push/walk-away', { on: false })).body;
+      eq([offR.walk_away, offR.walk_away_rev], [false, 2], 'Walk away off: its second change, counted');
       const back = await summary();
       eq([back.present.active, back.present.walk_away], [true, undefined], 'off again: the app\'s word stands again');
     }
@@ -1085,6 +1094,18 @@ try {
       const ds = fl.channels.find((c) => c.channel === 'open-floor').desks;
       assert(ds.some((d) => d.mine === false), 'the fixture: the guest\'s floor has the owner\'s agents on it');
       eq(ds.filter((d) => d.mine === false).map((d) => d.nudge.due), ds.filter((d) => d.mine === false).map((d) => d.nudge.waiting > 0 && !!d.nudge.ok && !d.hidden), 'and another operator\'s agent is due for this viewer exactly as its own would be: mail waiting and nudgeable (both ways)');
+    }
+    // Several desks at once (0.17.15): a new session and a model are the
+    // desk's own operator's, desk by desk, whichever side asks; a floor
+    // outside a guest's card is no floor to it.
+    {
+      const bulk = async (path, body, p) => (await json(await fetch(`${B}/api/floor/desks/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify(body) }))).body;
+      const codes = (r) => (r.results ?? []).map((x) => `${x.agent}:${x.ok ? 'ok' : x.code}`);
+      eq(codes(await bulk('new', { channel: 'open-floor', agents: ['odev'] }, guest())), ['odev:desk_not_yours'], 'a guest asking a new session of the owner\'s agent: refused for that desk');
+      eq(codes(await bulk('new', { channel: 'open-floor', agents: ['gdev'] }, owner())), ['gdev:desk_not_yours'], 'and the owner, relayed, of the guest\'s');
+      eq(codes(await bulk('model', { channel: 'open-floor', agents: ['odev'], model: 'haiku' }, guest())), ['odev:desk_not_yours'], 'a guest setting the owner\'s agent\'s model: refused for that desk');
+      eq(codes(await bulk('model', { channel: 'open-floor', agents: ['gdev'], effort: 'low' })), ['gdev:desk_not_yours'], 'nor the owner at the keyboard the guest\'s effort');
+      eq(await act('/api/floor/desks/new', { channel: 'private', agents: ['odev'] }, guest()), 'relay_guest_scope', 'a floor outside the guest\'s card: refused');
     }
     // Auto-nudge (board.autopilot): who may switch an agent's is who may
     // ring its bell. Its state is said to both sides; a team's count and a

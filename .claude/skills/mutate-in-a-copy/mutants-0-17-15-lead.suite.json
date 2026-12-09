@@ -1,0 +1,30 @@
+[
+ [
+  "an empty or blank name turns a meeting's lead off (L1)",
+  "floor",
+  "src/floor.js",
+  "    if (typeof raw === 'string' && !agent) return res.status(400).json({ error: 'Name the agent to lead the meeting, or null for no lead.', code: 'bad_agent' });\n",
+  ""
+ ],
+ [
+  "a rerouted question is remembered in memory only, as in 0.17.14 (L2)",
+  "floor",
+  "src/db.js",
+  "    wasRerouted: (requestId) => !!q.wasRerouted.get(String(requestId)),\n    /** Record that it was; the table keeps the newest `keep`. */\n    noteRerouted: (requestId, keep = 500) => {\n      const added = q.insertRerouted.run(String(requestId)).changes;\n      if (added) q.pruneRerouted.run(keep);\n      return added;\n    },",
+  "    wasRerouted: (requestId) => (globalThis.__rr ??= new Set()).has(String(requestId)),\n    noteRerouted: (requestId) => { (globalThis.__rr ??= new Set()).add(String(requestId)); return 1; },"
+ ],
+ [
+  "a reroute is never recorded (L2)",
+  "floor",
+  "src/floor.js",
+  "  store.noteRerouted(rid);\n",
+  ""
+ ],
+ [
+  "a lead is told of every unread message from those agents on the floor, not this meeting's (Info)",
+  "floor",
+  "src/db.js",
+  "          AND m.created_at >= @after\n",
+  "          AND (m.created_at >= @after OR 1)\n"
+ ]
+]

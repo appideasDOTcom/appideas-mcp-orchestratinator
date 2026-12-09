@@ -1943,7 +1943,7 @@ page. There is no seam for the two minutes, so the check waits them out
 
 ### check-empty-lists.mjs — the empty Meetings and Needs you windows (0.17.13)
 
-`PORT=8953 CDP=9293 run-check-empty-lists.sh <dir>` (about 20 s, 8 rows, in
+`PORT=8953 CDP=9293 run-check-empty-lists.sh <dir>` (about 20 s, 9 rows, in
 the release pages). A board with no meeting, no earlier meeting and nothing
 waiting: each window draws the phone's empty block (`.lw-empty`: a 64 px
 glyph of at least two shapes, site-designer's title and detail) and nothing
@@ -1957,9 +1957,38 @@ not a mutant.** `[hidden]` is an HTML rule, and an `<svg>` in the page kept
 its 64 px box, so the row passed and the mutant read as a survivor
 (0.17.13). Use `style="display:none"`, or remove the element.
 
+### check-bulk-session.mjs — Select desks' New session and Model… (0.17.15)
+
+`PORT=9141 CDP=9481 run-check-bulk-session.sh <dir>` (30 rows, in the
+release pages). seed-select.mjs's floor and host, `alpha`: ann and bo with
+windows, cy and gil without, di held by an editor, ed with no host.
+- the toolbar is three fixed rows (Nudge, Mark read, Hide; Meeting room,
+  New session, Model…; the line), every chip inside the band and none
+  overlapping, at 600, 1100 and 1900 wide with every desk checked;
+- New session's count before the press (no confirmation, his ruling); the
+  press closes the selection, the host is handed a reopen of nothing
+  (`session_id: null`) for each desk it can start, nothing for di and ed,
+  and the room's line names them;
+- Model… opens on "—" where the desks differ, Apply disabled until a
+  select changes; Apply sends `/model` then `/effort` to each checked desk
+  and closes the dialog and the selection.
+- after New session, the desks on a new conversation draw no thought
+  bubble and the skipped one keeps its line;
+- a second Model… on the same desks opens on what they share now (the
+  seed's host answers `/model` and `/effort` with a `model` event), and
+  Apply sends only what changed;
+- mutants: `mutants-0-17-15-bulk.page.json` against this check, all but
+  "the band is one row high again", which is check-select's (SEL_BAND);
+  "New session sends the desks it cannot start too" survives by design
+  (the board refuses the same desks).
+
+**check-select.mjs reads the band's height** (`SEL_BAND`, 79 since this
+round's three rows; it was 52). A change to the toolbar's rows changes that
+constant in both files.
+
 ### check-meeting-lead.mjs — a meeting's lead, and the sticky floor head (0.17.14)
 
-`PORT=9061 CDP=9401 run-check-meeting-lead.sh <dir>` (about a minute, 31
+`PORT=9061 CDP=9401 run-check-meeting-lead.sh <dir>` (about a minute, 41
 rows, in the release pages). seed-meeting.mjs's floor and host, a room of
 Bo, Cy and Dee, with popups allowed:
 - the room head's lead select ("No lead", then "⚑ Lead: Cy"), Cy's card,
@@ -2003,6 +2032,26 @@ round's end ("no window matching meeting="). It now calls
 that presses a control on the floor after scrolling does the same, and
 reads `document.elementFromPoint` at the control's centre when a press
 "does nothing".
+
+**The QA round's rows (L3, L4, J5; 41 rows in all since).** Three
+lessons, each of which once let a row pass on the old code:
+- **A room window behind the Meetings window draws nothing.** The check
+  opens `?meetings=1` after the room, so the room is a hidden page and
+  its rows read whatever was last drawn. Call `m.front()` before the
+  lead rows and `floor.front()` before the sticky-head rows, with a
+  `document.visibilityState` fixture row each.
+- **The page's own tick() after the POST heals a wrong value within one
+  sample.** The "two quick choices" row (only the newest choice's answer
+  counts, `m.leadSeq`) replays Bo's answer 1.5 s late, holds `/api/floor`
+  1.2 s so no poll rescues it, and samples until 600 ms after the late
+  answer lands (`window.__boAt`). Shorter, the mutant survived.
+- **Run a new row against the commit named in the finding**, from a
+  `git archive` copy. costmo commits mid-round, so "HEAD" was already
+  the fix and read green.
+
+Mutants: `mutants-0-17-14-qa.page.json` (3: L3, J5, L4) beside the
+first list; the board's half is `mutants-0-17-14-qa.suite.json` in
+mutate-in-a-copy (M1, M1b, K4).
 
 Mutants: `mutants-0-17-14-lead.page.json` (12, all red). One was taken out
 as equivalent: dropping the sticky head's `z-index` changes nothing,

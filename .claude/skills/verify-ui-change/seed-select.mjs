@@ -103,7 +103,27 @@ for (;;) {
         }
         await sleep(a.delayMs ?? 1200);
         await events([{ type: 'turn', channel: w.channel, agent: w.agent, session_id: `s-${w.agent}`, role: 'user', text: w.payload?.text ?? '' }]);
+        // A /model or /effort is answered as a real host does after one: a
+        // `model` event naming what the desk runs with now (Desk.noteSettings), on
+        // the conversation the desk is on (a New session has moved it),
+        // so a second Model… opens on the value the desks share.
+        const cmd = /^\/(model|effort)\s+(\S+)/.exec(w.payload?.text ?? '');
+        if (cmd) await events([{ type: 'model', channel: w.channel, agent: w.agent, [cmd[1]]: cmd[2] }]);
         did = row?.window_id ? 'typed' : 'opened, typed';
+      }
+    }
+    // A new conversation (0.17.15's New session): the desk is put on another
+    // session, as a real host's `session` event says, unless the answers
+    // file names it in `refuseReopen`, which is refused in a real host's
+    // words (desktop-dev's walk: a desk the host read as mid-turn).
+    if (w.kind === 'reopen') {
+      await sleep(a.delayMs ?? 1200);
+      if ((a.refuseReopen ?? []).includes(w.agent)) {
+        await events([{ type: 'error', channel: w.channel, agent: w.agent, code: 'reopen_failed', message: 'not reopened — its Claude Code is in the middle of a turn' }]);
+        did = 'refused';
+      } else {
+        await events([{ type: 'session', channel: w.channel, agent: w.agent, session_id: `s-${w.agent}-new-${Date.now()}`, cwd: `/repo/${w.agent}` }]);
+        did = 'new session';
       }
     }
     process.stdout.write(`${JSON.stringify({ kind: w.kind, channel: w.channel, agent: w.agent, payload: w.payload, taken, answered: Date.now(), did })}\n`);

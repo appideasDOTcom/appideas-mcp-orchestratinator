@@ -19,7 +19,8 @@ if taken "$CDP" json/version; then echo "refusing: CDP $CDP is taken (another se
 cd "$C" || exit 2
 HERE=.claude/skills/verify-ui-change
 echo "### $C · app.js $(shasum -a 256 src/ui/app.js | cut -c1-8) · $(date -u +%FT%TZ)"
-echo '{"browse":{"bound":{"/repo/deep/nest/bound-here":{"channel":"elsewhere","agent":"cy","scope":"local"}}}}' > "$S/answers.json"
+# bind: a take is seated, as a host does (the non-Latin floor row waits for it).
+echo '{"browse":{"bound":{"/repo/deep/nest/bound-here":{"channel":"elsewhere","agent":"cy","scope":"local"}}},"bind":{"mode":"bound"}}' > "$S/answers.json"
 PORT=$PORT DB_PATH="$S/r.db" ORCH_AUTH_TOKEN=k node src/server.js > "$S/server.log" 2>&1 & SRV=$!
 for _ in $(seq 1 40); do curl -s -m 1 "localhost:$PORT/health" >/dev/null && break; sleep 0.25; done
 node $HERE/seed-desk.mjs "http://localhost:$PORT" --db "$S/r.db" > "$S/seed.log" 2>&1 & SEED=$!

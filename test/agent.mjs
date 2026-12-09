@@ -71,7 +71,10 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     // control_cancel_request naming the ask, then the turn ends.
     if (q.subtype === 'interrupt' && waits.size) { reply({ still_queued: [] }); for (const id of [...waits.keys()]) { waits.delete(id); out({ type: 'control_cancel_request', request_id: id }); } result('', false, 'error_during_execution'); pending--; done(); return; }
     if (q.subtype === 'interrupt') { reply({ still_queued: [] }); if (busy) { clearTimeout(busy); out({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } }); result('', false, 'error_during_execution'); pending--; done(); } return; }
-    if (q.subtype === 'set_model') { reply({ model: 'claude-' + q.model + '-5-5' }); return; }
+    // 2.1.339 (measured through the host, 2026-12-09): after a turn, a model
+    // change is echoed as a user record of Claude Code's own, the local
+    // command's output, with a uuid nobody sent and no turn after it.
+    if (q.subtype === 'set_model') { out({ type: 'user', isReplay: true, uuid: 'local-' + r.request_id, message: { role: 'user', content: '<local-command-stdout>Set model to ' + q.model + '</local-command-stdout>' } }); reply({ model: 'claude-' + q.model + '-5-5' }); return; }
     if (q.subtype === 'side_question') { reply({ response: 'ASIDE:' + q.question, synthetic: false }); return; }
     if (q.subtype === 'refuse_me') { out({ type: 'control_response', response: { subtype: 'error', request_id: r.request_id, error: 'not supported' } }); return; }
     if (q.subtype === 'never_answer') return;
@@ -411,6 +414,15 @@ try {
 
   console.log('\n  control requests');
   eq(await a.control('set_model', { model: 'sonnet' }), { ok: true, response: { model: 'claude-sonnet-5-5' } }, 'a model change is a request with an answer that names the model');
+  await new Promise((r) => setTimeout(r, 150));
+  eq(a.working, false, 'and the local command\'s own echo is no turn: the process is not left working (Model… then New session, 0.17.15)');
+  {
+    // QA's #86 test gap M10: the uuids a host remembers as its own are
+    // bounded, so a desk that runs for weeks does not grow without end.
+    const idle = new Agent({ cwd: FIX, claude: STAND, env: process.env });
+    for (let i = 0; i < 250; i++) await idle.send(`m${i}`);
+    eq(idle.sentIds.size, 200, 'a host remembers the uuids of its last 200 messages and no more');
+  }
   eq((await a.control('side_question', { question: 'two plus two' })).response?.response, 'ASIDE:two plus two', 'a side question (/btw) is answered outside the conversation');
   eq(await a.control('refuse_me'), { ok: false, error: 'not supported' }, 'a refused request says so');
   eq((await a.control('never_answer', {}, { timeoutMs: 300 })).code, 'no_answer', 'and one never answered is said as that, not waited on for ever');

@@ -2692,6 +2692,25 @@ try {
     eq([twiceBody.channel, twiceBody.title], ['garden-planner-2', 'Garden Planner 2'], 'a second team of the same name takes -2, and its title says so');
     eq((await json('/api/floor/team', { title: 'Dupes', host_id: 'host-test-1', agents: [{ name: 'QA' }, { name: 'qa' }] })).status, 400, 'two agents of one id on a team is refused');
     eq((await json('/api/floor/team', { title: '!!!' })).status, 400, 'a name with no letter or digit in it is refused');
+    {
+      // A team in another script, through the real host (QA's 0.17.13 I3b:
+      // only test:floor's stand-in made one). The ids are the fallbacks, the
+      // typed words are the title and the name, a second team of that title
+      // is numbered against it, and the agent is seated in a folder named by
+      // the floor id.
+      const ru = await json('/api/floor/team', { title: 'Команда', host_id: 'host-test-1', agents: [{ name: 'Аналитик' }] });
+      eq(ru.status, 200, 'a team named in Cyrillic, with a Cyrillic agent, is accepted');
+      const ruBody = await ru.json();
+      assert(/^team(-\d+)?$/.test(ruBody.channel ?? '') && /^agent(-\d+)?$/.test(ruBody.agents?.[0]?.agent ?? ''), `the ids are the fallbacks — ${JSON.stringify([ruBody.channel, ruBody.agents])}`);
+      const ruUp = await until(async () => { const f = await floor(); return deskOn(f, ruBody.channel, ruBody.agents[0].agent)?.hosted?.live ? f : null; }, 30000);
+      eq([!!ruUp, deskOn(ruUp, ruBody.channel, ruBody.agents?.[0]?.agent)?.persona, ruUp?.channels.find((c) => c.channel === ruBody.channel)?.title], [true, 'Аналитик', 'Команда'],
+        'its agent is seated and run by the host, wearing the typed name, on a floor titled as typed');
+      const ruDir = Object.entries(localCfg().projects ?? {}).find(([, v]) => v?.mcpServers?.orchestratinator?.headers?.['X-Channel'] === ruBody.channel)?.[0] ?? '';
+      assert(ruDir.startsWith(`${HOME}/Documents/orchestratinator/${ruBody.channel}`) && ruDir.endsWith(`/${ruBody.agents[0].agent}`) && readFileSync(`${ruDir}/CLAUDE.md`, 'utf8').includes('**Аналитик**'),
+        `in a folder named by the floor and agent ids, bound there, with its brief naming it as typed — ${ruDir}`);
+      const ru2 = await (await json('/api/floor/team', { title: 'Команда' })).json();
+      eq(ru2.title, 'Команда 2', 'a second team of that title is numbered against it');
+    }
     // An agent's folder that is there already in the team folder chosen
     // (0.17.13, QA's #82 inversion H2: nothing read it red). The agent takes
     // -2 beside it, and what was there is left exactly as it was.
@@ -2710,6 +2729,75 @@ try {
     for (const a of ['planner', 'seed-buyer']) eq((await json('/api/floor/desk/leave', { channel: 'garden-planner', agent: a })).status, 200, `the fixture: ${a} left`);
     eq((await json('/api/floor/desk/leave', { channel: 'seed-room', agent: 'planner' })).status, 200, 'the fixture: seed-room\'s planner left');
     assert(await until(async () => { const f = await floor(); return ['planner', 'seed-buyer'].every((a) => deskOn(f, 'garden-planner', a)?.hosted?.state === 'offline') && deskOn(f, 'seed-room', 'planner')?.hosted?.state === 'offline' ? true : null; }, 20000), 'the fixture: all offline again');
+  }
+
+  /* ── the Documents folder, read in the background (QA's #84 F1 re-measure) ─
+   * On Windows the read is a PowerShell start, seconds when cold, so the host
+   * registers without waiting on it and registers again when it answers
+   * with another folder; a team waits for it; and a read that fails is
+   * <home>/Documents, never an unhandled rejection that ends the host. The
+   * answer is played by ORCH_DOCUMENTS_STANDIN (host/index.js), one host
+   * run each, because each run reads it once. */
+  console.log('\n  the Documents folder, read in the background');
+  {
+    const deskOn = (f, ch, a) => f.channels.find((c) => c.channel === ch)?.desks.find((d) => d.agent === a);
+    const docsOf = async () => (await (await json('/api/floor/folders')).json()).hosts.find((h) => h.host_id === 'host-test-1')?.documents ?? null;
+    const standin = `${FIX}/documents-standin.json`;
+    const restart = async (env = {}) => {
+      const exited = new Promise((done) => host.once('exit', done));
+      host.kill('SIGTERM');
+      await Promise.race([exited, sleep(25000)]);
+      host = startHost('host-test-1', env);
+      return host;
+    };
+    const leaveTeam = async (channel, agent) => {
+      eq((await json('/api/floor/desk/leave', { channel, agent })).status, 200, `the fixture: ${channel}'s ${agent} left`);
+      assert(await until(async () => (deskOn(await floor(), channel, agent)?.hosted?.state === 'offline' ? true : null), 20000), `the fixture: ${channel}'s ${agent} offline again`);
+    };
+
+    // An answer that differs: one more registration, not the next heartbeat
+    // (a minute). No work is sent in this run, because a bind registers too.
+    const oneDrive = `${HOME}/OneDrive/Documents`;
+    mkdirSync(oneDrive, { recursive: true });
+    writeFileSync(standin, JSON.stringify({ dir: oneDrive, after_ms: 3000 }));
+    eq(await docsOf(), join(HOME, 'Documents'), 'the fixture: the board has the last run\'s <home>/Documents');
+    const t0 = Date.now();
+    const h1 = await restart({ ORCH_DOCUMENTS_STANDIN: standin });
+    const moved = await until(async () => ((await docsOf()) === oneDrive ? true : null), 20000);
+    assert(!!moved && Date.now() - t0 < 30000, `a Documents read that answers another folder is registered at once, not at the next heartbeat (${Date.now() - t0} ms)`);
+    assert(!/could not be read/.test(h1.log), 'and an answer is not a failure');
+
+    // A team started before the read answers waits for it, and its folder is
+    // under the answer, not under the <home>/Documents said meanwhile.
+    const late = `${HOME}/Late/Documents`;
+    mkdirSync(late, { recursive: true });
+    writeFileSync(standin, JSON.stringify({ dir: late, after_ms: 6000 }));
+    await restart({ ORCH_DOCUMENTS_STANDIN: standin });
+    const asked = await json('/api/floor/team', { title: 'Docs Wait', host_id: 'host-test-1', agents: [{ name: 'Scribe' }] });
+    eq(asked.status, 200, 'the fixture: a team of one asked for as the host starts, its Documents read still out');
+    assert(!!(await until(async () => (deskOn(await floor(), 'docs-wait', 'scribe')?.hosted?.live ? true : null), 40000)), 'the fixture: its agent is seated');
+    eq([existsSync(`${late}/orchestratinator/docs-wait/scribe`), existsSync(`${HOME}/Documents/orchestratinator/docs-wait`)], [true, false],
+      'a team started before the Documents read answers waits for it: its folder is under the folder read, never under <home>/Documents');
+    await leaveTeam('docs-wait', 'scribe');
+
+    // A read that fails: the host stays up, says it once, and a team goes
+    // under <home>/Documents.
+    writeFileSync(standin, JSON.stringify({ reject: 'the stand-in read failed' }));
+    const h3 = await restart({ ORCH_DOCUMENTS_STANDIN: standin });
+    await sleep(3000);
+    eq(h3.exitCode, null, 'a Documents read that fails does not end the host (no unhandled rejection)');
+    assert(/the Documents folder could not be read \(the stand-in read failed\)/.test(h3.log), 'and the host says it, in the failure\'s own words');
+    const fb = await json('/api/floor/team', { title: 'Docs Fallback', host_id: 'host-test-1', agents: [{ name: 'Scribe' }] });
+    eq(fb.status, 200, 'the fixture: a team asked for after the failed read');
+    assert(!!(await until(async () => (deskOn(await floor(), 'docs-fallback', 'scribe')?.hosted?.live ? true : null), 40000)), 'the fixture: its agent is seated');
+    eq(existsSync(`${HOME}/Documents/orchestratinator/docs-fallback/scribe`), true, 'and a team then goes under <home>/Documents');
+    eq((h3.log.match(/the Documents folder could not be read/g) ?? []).length, 1, 'said once, not at every registration or team');
+    await leaveTeam('docs-fallback', 'scribe');
+
+    // Back to a plain host for what follows.
+    await restart();
+    assert(await until(async () => (deskOf(await floor(), 'free')?.hosted?.live ? true : null), 20000), 'the fixture: a plain run of the host is up again for what follows');
+    await sleep(WATCH_SETTLE_MS);
   }
 
   // A host killed outright says nothing at the end, so what it finished has

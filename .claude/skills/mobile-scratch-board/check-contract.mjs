@@ -543,5 +543,39 @@ console.log('\n0.17.3: system lines and Nudge all (contract v12)');
   ok(((await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=50')).rows ?? []).filter((t) => t.role !== 'context').every((t) => t.system === undefined), 'and no other turn does');
 }
 
+// board.mobile, "several agents at once" (0.17.15, contract v19): New
+// session and model/effort for a team's or a meeting's checked agents, one
+// call each, answered per agent. On the real host's stand-in desks, so a
+// new session is a real reopen and the desk's session_id moves (the phone's
+// cue to start its conversation fresh, costmo's ruling).
+console.log('\nseveral agents at once');
+{
+  const g = await floor();
+  ok(g.capabilities.includes('bulk_session') && g.capabilities.includes('bulk_model'), "the board names 'bulk_session' and 'bulk_model'", JSON.stringify(g.capabilities));
+  await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: 'settle' });
+  const idle = await until(async () => { const d = deskOf(await floor(), 'docs-team', 'ops'); return d?.hosted?.window_open && !d.working && d.session?.session_id ? d : null; });
+  ok(!!idle, 'the fixture: ops is running and idle on a conversation', JSON.stringify(idle?.session?.session_id));
+  let r = await call('POST', '/api/floor/desks/model', { channel: 'docs-team', agents: ['ops', 'nobody'], effort: 'low' });
+  ok(r.status === 200 && r.ok === true && r.results[0].agent === 'ops' && r.results[0].ok === true && r.results[0].effort === 'low' && r.results[1].code === 'not_on_floor',
+    'an effort for two agents: one set, one not on the team, said per agent', JSON.stringify(r));
+  const before = idle?.session?.session_id;
+  r = await call('POST', '/api/floor/desks/new', { channel: 'docs-team', agents: ['ops', 'nobody'] });
+  ok(r.status === 200 && r.ok === true && r.results[0].ok === true && r.results[1].code === 'not_on_floor', 'a new session for two agents, answered per agent', JSON.stringify(r));
+  const moved = await until(async () => { const s = deskOf(await floor(), 'docs-team', 'ops')?.session?.session_id; return s && s !== before ? s : null; }, 30000);
+  ok(!!moved, "and the agent's session_id moves to the new conversation", JSON.stringify([before, moved]));
+  const room = (await floor()).meetings[0];
+  r = await call('POST', '/api/floor/desks/new', { id: room.id, agents: ['not-a-member'] });
+  ok(r.status === 200 && r.results[0].code === 'not_in_meeting', "by a meeting's id, an agent not in it is not_in_meeting", JSON.stringify(r));
+  const codes = [
+    (await call('POST', '/api/floor/desks/new', {})).code,
+    (await call('POST', '/api/floor/desks/new', { channel: 'docs-team', agents: [] })).code,
+    (await call('POST', '/api/floor/desks/new', { channel: 'no-such', agents: ['ops'] })).code,
+    (await call('POST', '/api/floor/desks/model', { channel: 'docs-team', agents: ['ops'] })).code,
+    (await call('POST', '/api/floor/desks/model', { channel: 'docs-team', agents: ['ops'], effort: 'loudest' })).code,
+    (await call('POST', '/api/floor/desks/model', { channel: 'docs-team', agents: ['ops'], model: 'two words' })).code,
+  ];
+  ok(JSON.stringify(codes) === '["bad_request","bad_agents","no_floor","bad_request","bad_effort","bad_model"]', 'refusals carry their codes', JSON.stringify(codes));
+}
+
 console.log(fails ? `\nboard.mobile: ${fails} row(s) red` : '\nboard.mobile: every row green');
 process.exit(fails ? 1 : 0);

@@ -1,0 +1,184 @@
+[
+ [
+  "#86 M1: the bubble reads the newest session row before the hosted id",
+  "floor",
+  "src/floor.js",
+  "        const onNow = hostedSid ?? s?.session_id ?? null;",
+  "        const onNow = s?.session_id ?? hostedSid ?? null;"
+ ],
+ [
+  "#86 L2: the last message is the desk's newest, filtered after",
+  "floor",
+  "src/floor.js",
+  "        const m = here(store.deskLastMessage(channel, p.agent, onNow));",
+  "        const m = here(store.deskLastMessage(channel, p.agent));"
+ ],
+ [
+  "#86 M2: a desk with a standing prompt is given a new session",
+  "floor",
+  "src/floor.js",
+  "    if (live.pending.get(k)) return { code: 'asking',",
+  "    if (false) return { code: 'asking',"
+ ],
+ [
+  "#86 M2: a desk with a background job is given a new session",
+  "floor",
+  "src/floor.js",
+  "    if (h && (h.window_open || h.window_id) && live.waiting?.get(k)) return",
+  "    if (false) return"
+ ],
+ [
+  "#86 M2: the bulk route does not ask",
+  "floor",
+  "src/floor.js",
+  "      const busy = startNewBusy(who.channel, agent, h, desk.persona ?? agent);",
+  "      const busy = null;"
+ ],
+ [
+  "#86 M2: the single Start new does not ask",
+  "floor",
+  "src/floor.js",
+  "    const busy = sessionId ? null : startNewBusy(channel, agent, h, store.personaName?.(agent) ?? agent);",
+  "    const busy = null;"
+ ],
+ [
+  "#86 gap: a bulk list is not deduped",
+  "floor",
+  "src/floor.js",
+  "    const picked = Array.isArray(b.agents) ? [...new Set(b.agents.map((a) => str(a)).filter(Boolean))] : null;",
+  "    const picked = Array.isArray(b.agents) ? b.agents.map((a) => str(a)).filter(Boolean) : null;"
+ ],
+ [
+  "#86 gap: a meeting's {id} acts on a floor desk not in it",
+  "floor",
+  "src/floor.js",
+  "      if (!d || (inRoom && !inRoom.includes(agent))) {",
+  "      if (!d) {"
+ ],
+ [
+  "#86 gap: an ended meeting takes bulk actions",
+  "floor",
+  "src/floor.js",
+  "      if (room.ended_at) { res.status(409).json({ error: 'This meeting has ended.', code: 'meeting_ended' }); return null; }\n      channel = room.channel;\n      inRoom",
+  "      channel = room.channel;\n      inRoom"
+ ],
+ [
+  "#86 gap: told_at is reset on a same-room re-tell (0.17.14's behaviour)",
+  "floor",
+  "src/db.js",
+  "         told_at = CASE WHEN room_told.meeting_id = excluded.meeting_id THEN room_told.told_at ELSE datetime('now') END,",
+  "         told_at = datetime('now'),"
+ ],
+ [
+  "#86 gap: sameWords without NFC",
+  "floor",
+  "src/floor.js",
+  "    return String(s ?? '').normalize('NFC').trim()",
+  "    return String(s ?? '').trim()"
+ ],
+ [
+  "#86 gap: sentIds unbounded",
+  "agent",
+  "host/agent.js",
+  "    if (this.sentIds.size > 200) this.sentIds.delete(this.sentIds.values().next().value);\n",
+  ""
+ ],
+ [
+  "#86 L1: a desk whose host left stays starting",
+  "floor",
+  "src/ui/floor.js",
+  "    if (d && !d.hosted?.live) return { state: 'failed', code: 'host_offline', words: SESSION_SHORT.host_offline };\n",
+  ""
+ ],
+ [
+  "#86 L1: never settled by time",
+  "floor",
+  "src/ui/floor.js",
+  "    if (now - (at ?? 0) > BULK_FOLLOW_MS) return { state: 'failed', code: null, words: 'its host did not start it' };\n",
+  ""
+ ],
+ [
+  "#86 L1: turns read on every poll",
+  "floor",
+  "src/ui/floor.js",
+  "    if (e.lookedAt && now - e.lookedAt < BULK_FOLLOW_EVERY_MS) return null;\n",
+  ""
+ ],
+ [
+  "#86 M2 page: a standing prompt is offered New session",
+  "floor",
+  "src/ui/floor.js",
+  "    if (d.permission || (d.session?.awaiting_kind && d.session.awaiting_kind !== 'error')) return 'waiting for you';\n",
+  ""
+ ],
+ [
+  "#86 M2 page: a background job is offered New session",
+  "floor",
+  "src/ui/floor.js",
+  "    if (d.waiting) return 'job running';\n",
+  ""
+ ],
+ [
+  "#86 M2 page: the line says a job or a prompt as a failure",
+  "floor",
+  "src/ui/floor.js",
+  "  const SESSION_BUSY = { working: 'is working', waiting: 'has a job running', asking: 'is waiting for you' };",
+  "  const SESSION_BUSY = { working: 'is working' };"
+ ],
+ [
+  "#86 M2 (9578): a working desk's standing prompt is said as working (bulk)",
+  "floor",
+  "src/floor.js",
+  "      if (busy && (!check.error || check.code === 'working')) return { agent, ok: false, ...busy };",
+  "      if (busy && !check.error) return { agent, ok: false, ...busy };"
+ ],
+ [
+  "#86 M2 (9578): and on the single Start new",
+  "floor",
+  "src/floor.js",
+  "    if (busy && (!check.error || check.code === 'working')) return res.status(409).json(busy);",
+  "    if (busy && !check.error) return res.status(409).json(busy);"
+ ],
+ [
+  "#86 M2 (9578) page: working is said ahead of a standing prompt",
+  "floor",
+  "src/ui/floor.js",
+  "    if (d.permission || (d.session?.awaiting_kind && d.session.awaiting_kind !== 'error')) return 'waiting for you';\n    if (d.working) return 'working';\n",
+  "    if (d.working) return 'working';\n    if (d.permission || (d.session?.awaiting_kind && d.session.awaiting_kind !== 'error')) return 'waiting for you';\n"
+ ],
+ [
+  "patch E (a): a former lead said away is dropped from waits (its removal is said to nobody)",
+  "floor",
+  "src/floor.js",
+  "        if (absent.includes(n)) { if (!w.startsWith('~')) left.push(n); next.push(`~${n}`); continue; }",
+  "        if (absent.includes(n)) { left.push(n); continue; }"
+ ],
+ [
+  "patch E (a): an absent former lead is said away at every look",
+  "floor",
+  "src/floor.js",
+  "        if (absent.includes(n)) { if (!w.startsWith('~')) left.push(n); next.push(`~${n}`); continue; }",
+  "        if (absent.includes(n)) { left.push(n); next.push(`~${n}`); continue; }"
+ ],
+ [
+  "patch E (a): the lead gone absent is not kept",
+  "floor",
+  "src/floor.js",
+  "        else if (absent.includes(was)) next.push(`~${was}`);\n",
+  ""
+ ],
+ [
+  "patch E (b): a named resume is not held to the busy rule",
+  "floor",
+  "src/floor.js",
+  "    const busy = startNewBusy(channel, agent, h, store.personaName?.(agent) ?? agent, { resume: !!sessionId });",
+  "    const busy = sessionId ? null : startNewBusy(channel, agent, h, store.personaName?.(agent) ?? agent);"
+ ],
+ [
+  "patch E (b): a named resume is refused in Start new's words",
+  "floor",
+  "src/floor.js",
+  "{ resume: !!sessionId });",
+  "{ resume: false });"
+ ]
+]

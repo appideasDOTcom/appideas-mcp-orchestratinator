@@ -264,6 +264,33 @@ ok(true, 'every agent seated: the wizard closes and the page lands on the team')
   ok(made1 && closed1, 'the fixture: a second team was made and its wizard closed while it started', JSON.stringify([slug1, made1, closed1]));
   ok(gone1, 'closed mid-start and every agent refused: the floor it made is taken back, so nothing empty is left behind', slug1);
 }
+// 0.17.15 (QA's #84 F6): the Folders line's floor ids were read once, as the
+// wizard opened. A floor of the team's id made after that (here an Empty
+// team from another client) moved the team to -2 while the line still named
+// the plain id. Start reads them again, so the line the wizard stands on
+// after a refusal names the folder this team was given.
+{
+  const t2 = templates.find((t) => idOf(t.name) !== slug) ?? templates[1];
+  const slug2 = idOf(t2.name);
+  await page.evalJs(`window.orchNewTeam()`);
+  await page.waitFor(`document.querySelectorAll('#dlg .tw-card').length === ${templates.length + 2}`, { timeout: 8000 });
+  await page.click(`#dlg .tw-card[data-id="${t2.id}"]`);
+  await page.waitFor(`!!document.querySelector('#dlg [data-tw="start"]') && !document.querySelector('#dlg [data-tw="start"]').disabled`, { timeout: 5000 });
+  const before = (await read(page)).fline;
+  const other = await (await fetch(`${base}/api/floor/team`, { method: 'POST', headers: H, body: JSON.stringify({ title: t2.name }) })).json();
+  ok(before === `~/Documents/orchestratinator/${slug2}/` && other?.channel === slug2, 'the fixture: the line names the plain id, and then another client makes a floor of that id', JSON.stringify([before, other?.channel]));
+  await page.click('#dlg [data-tw="start"]');
+  const team2 = await teamWork();
+  const got2 = team2?.payload?.channel ?? team2?.channel;
+  await hostEvents((team2?.payload?.agents ?? []).map((a) => ({ type: 'error', channel: got2, agent: a.agent, code: 'team_failed', message: 'not started: the team folder could not be made (EACCES)', taking: { channel: got2, agent: a.agent } })));
+  await page.waitFor(`!!document.querySelector('#dlg[open] .tw-note') && !document.querySelector('#dlg [data-tw="start"]').disabled`, { timeout: 8000 }).catch(() => {});
+  const after = (await read(page)).fline;
+  ok(got2 === `${slug2}-2`, 'the fixture: the team was made under -2', String(got2));
+  ok(after === `~/Documents/orchestratinator/${slug2}-2/`, 'Start reads the floor ids again: the line the wizard stands on names the -2 folder the team was given', String(after));
+  await page.key('Escape');
+  await page.key('Escape');
+  await page.waitFor(`!document.querySelector('dialog[open]')`, { timeout: 3000 }).catch(() => {});
+}
 await page.close();
 
 // The same screens in the light theme, for the design owner's review.

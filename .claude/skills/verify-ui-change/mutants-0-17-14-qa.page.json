@@ -1,0 +1,5 @@
+[
+ ["L3: the select is rebuilt on every change (focus drops to the body)", "src/ui/floor.js", "      if (old && old.options.length === fresh.options.length && [...old.options].every((o, i) => o.value === fresh.options[i].value)) {", "      if (false) {"],
+ ["J5: an older choice's answer overwrites a newer one", "src/ui/floor.js", "if (ui.meeting === m && got && seq === m.leadSeq) m.lead", "if (ui.meeting === m && got) m.lead"],
+ ["L4: a poll asked before the change is drawn", "src/ui/floor.js", "    if (!m.leadBusy && !(asked != null && asked < (m.leadAt ?? 0))) m.lead", "    if (!m.leadBusy) m.lead"]
+]

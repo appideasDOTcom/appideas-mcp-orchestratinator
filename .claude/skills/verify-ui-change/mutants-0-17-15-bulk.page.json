@@ -1,0 +1,92 @@
+[
+ [
+  "the second row is drawn over the first",
+  "src/ui/floor.js",
+  "    row(PAD - 6, 33, [",
+  "    row(PAD - 6, 6, ["
+ ],
+ [
+  "the line is drawn inside the second row",
+  "src/ui/floor.js",
+  "const sum = el('text', { x: PAD - 6, y: 70, class: 'selSum' });",
+  "const sum = el('text', { x: PAD - 6, y: 44, class: 'selSum' });"
+ ],
+ [
+  "the band is one row high again",
+  "src/ui/floor.js",
+  "  const SEL_BAND = 79;",
+  "  const SEL_BAND = 52;"
+ ],
+ [
+  "New session is not a control",
+  "src/ui/floor.js",
+  "['sel-nudge', 'sel-read', 'sel-hide', 'sel-session'].includes(ctl.dataset.act)",
+  "['sel-nudge', 'sel-read', 'sel-hide'].includes(ctl.dataset.act)"
+ ],
+ [
+  "New session sends the desks it cannot start too",
+  "src/ui/floor.js",
+  "await bulkResults(rec, './api/floor/desks/new', { channel, agents: plan.send.map((e) => e.agent) });",
+  "await bulkResults(rec, './api/floor/desks/new', { channel, agents: desks.map((d) => d.agent) });"
+ ],
+ [
+  "New session leaves the selection open",
+  "src/ui/floor.js",
+  "e.state = 'asked';\n      doneActing(channel, set);\n",
+  "e.state = 'asked';\n"
+ ],
+ [
+  "Apply never comes live",
+  "src/ui/floor.js",
+  "    if (apply) apply.disabled = !modelPickSend(JSON.parse(box.dataset.start), modelPickNow(box));",
+  "    if (apply) apply.disabled = true;"
+ ],
+ [
+  "Apply leaves the dialog open",
+  "src/ui/floor.js",
+  "    document.getElementById('dlg')?.close();\n    doneActing(ch, set);\n",
+  "    doneActing(ch, set);\n"
+ ],
+ [
+  "Apply sends both selects whatever changed",
+  "src/ui/floor.js",
+  "{ channel: ch, agents: rec.entries.map((e) => e.agent), ...send }",
+  "{ channel: ch, agents: rec.entries.map((e) => e.agent), ...modelPickNow(box) }"
+ ],
+ [
+  "the board taking a New session is read as the new session (BREAK 2)",
+  "src/ui/floor.js",
+  "      for (const e of rec.entries) if (e.state === 'done') e.state = 'asked';\n",
+  ""
+ ],
+ [
+  "a host's refusal of a new session is never read",
+  "src/ui/floor.js",
+  "          if (err) Object.assign(e, { state: 'failed',",
+  "          if (false) Object.assign(e, { state: 'failed',"
+ ],
+ [
+  "the line is never quiet",
+  "src/ui/floor.js",
+  "      class: `missBar${note.quiet ? ' quiet' : ''}`,",
+  "      class: 'missBar',"
+ ],
+ [
+  "the Model… dialog is the dialogs' fixed width",
+  "src/ui/styles.css",
+  ".dlg:has(.mp-pick) { width: fit-content; max-width: calc(100vw - 32px); }\n",
+  ""
+ ],
+ [
+  "the Model… selects are not the app's inputs",
+  "src/ui/floor.js",
+  "<select class=\"input\" id=\"mp-model\" data-mp=\"pick\">",
+  "<select id=\"mp-model\" data-mp=\"pick\">"
+ ],
+ [
+  "the bubble reads the last conversation on a new session",
+  "src/floor.js",
+  "const here = (row) => (row && onNow && row.session_id !== onNow ? null : row);",
+  "const here = (row) => row;"
+ ]
+]

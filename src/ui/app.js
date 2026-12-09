@@ -540,7 +540,12 @@ function aboutPopHtml({ server, totals = {}, viewer = null, app = null, update =
 /** Walk away's pin applied to a state numbered seq: pure, lifted into test:service; the pin is hdr.walkPin, below. */
 function keepWalk(state, seq, pin) {
   if (!pin || !state || seq > pin.upTo) return state;
-  return { ...state, push: { ...(state.push ?? {}), walk_away: pin.value } };
+  // A state that carries a later write than the answer's is another
+  // client's change, made after this switch's: the board's word (QA's
+  // 0.17.12 I1). A board from before the count says none, and the pin stands.
+  const rev = state.push?.walk_away_rev;
+  if (Number.isInteger(rev) && Number.isInteger(pin.rev) && rev > pin.rev) return state;
+  return { ...state, push: { ...(state.push ?? {}), walk_away: pin.value, ...(Number.isInteger(pin.rev) ? { walk_away_rev: pin.rev } : {}) } };
 }
 /* ---------- end header ---------- */
 
@@ -725,19 +730,20 @@ async function setWalkAway(want) {
   hdr.walkAway = want;
   drawHeader();
   let got = null;
+  let rev = null;
   try {
     const r = await fetch('./api/admin/push/walk-away', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: want }) });
     const body = await r.json().catch(() => ({}));
-    if (r.ok && typeof body.walk_away === 'boolean') got = body.walk_away;
+    if (r.ok && typeof body.walk_away === 'boolean') { got = body.walk_away; rev = body.walk_away_rev; }
   } catch { /* refused or unreachable: the board's own value is drawn again */ }
   if (got !== null) {
-    if (ui.state) ui.state.push = { ...(ui.state.push ?? {}), walk_away: got };
+    if (ui.state) ui.state.push = { ...(ui.state.push ?? {}), walk_away: got, walk_away_rev: rev };
     // A poll asked before this answer may have been answered before the
     // write and land after it, putting the old value back for a cycle (QA,
     // 0.17.12 F2: about 2.5 s wrong with /api/state slowed). So the answer
     // stands over every poll asked up to now, and the first poll asked
     // after it is the board's word again (getState, keepWalk).
-    hdr.walkPin = { value: got, upTo: stateSeq };
+    hdr.walkPin = { value: got, upTo: stateSeq, rev: Number.isInteger(rev) ? rev : null };
   }
   hdr.walkAway = null;
   drawHeader();
@@ -5062,7 +5068,7 @@ function renderSessionDialog({ opening = false } = {}) {
   if (fm.error) notes.push(`<b>${esc(fm.error)}</b>`);
   else if (fm.waiting) notes.push('Asking the host for a fresh list…');
   else if (fm.note) notes.push(esc(fm.note));
-  notes.push('Picking one closes the desk\'s window and reopens it with <span class="mono">--resume</span>; the conversation carries on where it left off. Refused while a turn is running.');
+  notes.push('Picking one closes the desk\'s window and reopens it with <span class="mono">--resume</span>; the conversation carries on where it left off. Refused while a turn is running, a job it started is still running, or it is waiting for your answer, as Start new is.');
   openDialog(`
     <div class="dlg-head"><h3>Sessions — ${esc(fm.persona)}</h3></div>
     <p class="dlg-sub">on <span class="mono">${esc(fm.channel)}</span> · <span class="mono">${esc(fm.agent)}</span> · this folder's conversations</p>

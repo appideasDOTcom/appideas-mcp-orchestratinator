@@ -1,6 +1,6 @@
 ---
 name: measure-a-real-window
-description: Find out what Claude Code actually does — run a real Claude Code the way a desk runs it (stream-JSON, through host/agent.js) with protocol-probe.mjs, drive the whole floor end to end on a scratch board with floor-e2e.mjs, see what one prompt makes Claude Code ask and do next with ask-probe.mjs (subagent asks, allow rules, signed out), see what the floor files when a desk's Claude Code ends (SIGTERM, SIGKILL, an app quit) with desk-exit-probe.sh, see what Autopilot's auto-nudge does to a real desk (mid-turn, idle, off) with autopilot-probe.sh, see a meeting-room message reach a desk that is asking (issue #74) with room-asking-probe.sh, see a guest's nudge, refusals, presence and wake on an owner's real desk with guest-probe.sh and guest-wake-probe.sh, see a desk's turn state against what its host said (a permission's wait, a long turn across registrations and a board restart, working over waiting, a crash-looping second session) with state-probe.sh, or measure one record order with a one-liner. Use before believing any claim about how Claude Code behaves, after every Claude Code update that touches the desk path, and before a release round.
+description: Find out what Claude Code actually does — run a real Claude Code the way a desk runs it (stream-JSON, through host/agent.js) with protocol-probe.mjs, drive the whole floor end to end on a scratch board with floor-e2e.mjs, see what one prompt makes Claude Code ask and do next with ask-probe.mjs (subagent asks, allow rules, signed out), see what the floor files when a desk's Claude Code ends (SIGTERM, SIGKILL, an app quit) with desk-exit-probe.sh, see what Autopilot's auto-nudge does to a real desk (mid-turn, idle, off) with autopilot-probe.sh, see a meeting-room message reach a desk that is asking (issue #74) with room-asking-probe.sh, see a guest's nudge, refusals, presence and wake on an owner's real desk with guest-probe.sh and guest-wake-probe.sh, see a desk's turn state against what its host said (a permission's wait, a long turn across registrations and a board restart, working over waiting, a crash-looping second session) with state-probe.sh, see a meeting lead take a member's AskUserQuestion (deny to the member, the question in the lead's conversation, nothing on Needs you) with lead-reroute-probe.sh, see Select desks' Model… then New session on real desks without touching the operator's settings (bulk-session-probe.sh, runs from a copy with saveDefaults redirected), or measure one record order with a one-liner. Use before believing any claim about how Claude Code behaves, after every Claude Code update that touches the desk path, and before a release round.
 ---
 
 # Asking Claude Code instead of reasoning about it
@@ -459,6 +459,80 @@ desk any more. For a desk, use these:
      pass or break. Teardown: answer the prompt, unpair, Share off, quit
      the app, then service-dev revokes and reads back zero Keys, devices
      and boards.
+
+15. **`lead-reroute-probe.sh`: a meeting's lead takes a member's question**
+   (0.17.14's reroute, owed to 0.17.15 by QA's review of #85; about two
+   minutes). Its own board (8994, with a key) and dev host, two scratch
+   desks, `lead` and `member`, each folder's `.claude/settings.json`
+   saying `model: haiku` and `defaultMode: default` (so the model is set
+   with nothing written to `~/.claude/settings.json`, which the script
+   hashes before and after and says "unchanged" or "CHANGED"). A standing
+   meeting of the two with `lead` appointed; the member is told to ask the
+   operator one question with AskUserQuestion. It reads:
+   - nothing stood for the operator: the member's desk had no prompt and
+     Needs you no question or permission row, sampled every 500 ms from the
+     send until the member's turn ended, and again at the end;
+   - the room has a `lead_rerouted` note, the member's, `to` the lead;
+   - the member's own Claude Code got a deny naming the lead: the
+     AskUserQuestion's `tool_result` in the member's transcript on disk
+     (`~/.claude/projects/<the folder's slug>/`), `is_error`, its words
+     "Not asked of the operator: lead leads this meeting…";
+   - the lead's conversation got the passed question, a `context` turn
+     labeled `meeting-lead` naming the member, the question and the board
+     message number.
+
+   PASS on 2.1.339 (2026-12-09, 14 rows, the 0.17.15 tree; settings.json's
+   sha256 unchanged). The run's output is kept beside it,
+   `lead-reroute-probe.out`. Two things it showed that no row asserts:
+   haiku, denied, told the operator it had no answer to quote and would
+   wait for the lead (it did not ask again), and the lead's next reply read
+   as an answer to its brief ("nothing to route right now"), not to the
+   passed question, so whether a lead acts on what it is passed is a walk's
+   to read, not this probe's. Not covered: a permission (never passed on;
+   `test:floor`), a restart between the reroute and the deny (`test:floor`,
+   0.17.15), and the lead's answer reaching the member (passLeadMail;
+   `test:floor`, and desktop-dev's Lead walk). Run it after any change to
+   `leadReroute`, `leadRerouteWords`, or how the host answers a
+   `permission` work item with a deny.
+
+   ```bash
+   .claude/skills/measure-a-real-window/lead-reroute-probe.sh [port]   # default 8994
+   ```
+
+16. **`bulk-session-probe.sh`: Select desks' Model… then New session**
+   (0.17.15, about two minutes). Two `claude -p` desks on haiku, each
+   with one turn, then `POST /api/floor/desks/model` (sonnet, high), then
+   `/desks/new`. It reads that no desk is left `working` after Model…,
+   that both desks are taken and land on a new conversation, and that
+   each one's thought bubble (`last_message`) is empty there.
+   **It runs the board and host from a copy of the tree** (`$TMPDIR/
+   bulk-session-probe/repo`), with `saveDefaults` in `host/claude.js`
+   pointed at a scratch `defaults.json`. Model… sends `/model` and
+   `/effort`, and the host saves those as the machine's default, so run
+   from the tree it would rewrite `~/.claude/settings.json`. The script
+   refuses if that line has moved, hashes the real file before and after,
+   and prints what the host saved instead.
+   - **It is how BREAK 1 was found** (desktop-dev's walk; costmo's
+     ruling was to fix it at once). After a turn, `set_model` writes a
+     `<local-command-stdout>Set model to …` user record with `isReplay`
+     and a uuid the host never sent, and no `result` follows. The host
+     read it as a message taken, and the desk stood "working" until a
+     turn that never came, so New session was refused "in the middle
+     of a turn".
+   - **The Agent driven alone did not show it**, with or without
+     `--model`, fresh, after a turn or resumed. Only a real host's
+     order did (a turn, its result, then the control). So reproduce a
+     host-path fault through a real host first, and a bare Agent only
+     after that.
+   - The fix is `Agent.sentIds` (`test:agent` holds it).
+
+   PASS on 2.1.339 (2026-12-09, 8 rows, settings.json unchanged). Run it
+   after any change to how `host/agent.js` reads a `user` record or
+   `command_lifecycle`, or to how the bulk routes or `last_message` work.
+
+   ```bash
+   .claude/skills/measure-a-real-window/bulk-session-probe.sh [port]   # default 8996
+   ```
 
 `autopilot-probe.mjs` now samples `working`, the host's state and the last
 turn for 4 s after the first auto-nudge lands: the 0.17.2 mid-turn

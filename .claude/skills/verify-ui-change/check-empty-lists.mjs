@@ -44,6 +44,21 @@ for (const [kind, title, detail, h1] of [
     await page.scheme(scheme);
     await page.shot(`${shots}/empty-${kind}-${scheme}.png`, null, { scale: 1 });
   }
+  // 0.17.15 (QA's #84 F4): the earlier meetings read again and failing,
+  // after a read that found none. The window says the failure rather than
+  // "No meetings are open" over a list it could not read (`!lw.recentErr`).
+  if (kind === 'meetings') {
+    await page.evalJs(`(() => {
+      const real = window.fetch;
+      window.fetch = (u, o) => String(u).includes('api/floor/meetings') ? Promise.reject(new Error('the board did not answer (check-empty-lists)')) : real(u, o);
+      window.dispatchEvent(new Event('focus'));
+      return 1;
+    })()`);
+    await page.waitFor(`[...document.querySelectorAll('.lw-quiet b')].some((b) => b.textContent.includes('check-empty-lists'))`, { timeout: 5000 }).catch(() => {});
+    const e = await read(page);
+    const err = await page.evalJs(`[...document.querySelectorAll('.lw-quiet b')].map((b) => b.textContent).join(' | ')`);
+    ok(e.title === null && /the board did not answer/.test(err), 'a later read that fails is said, not drawn over with the empty block', JSON.stringify([e.title, err]));
+  }
   await page.close();
 }
 
