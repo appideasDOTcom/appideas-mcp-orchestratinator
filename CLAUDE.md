@@ -1334,7 +1334,7 @@ Tested by:
   `test:floor` ("several desks at once: new session, model and effort",
   and "a meeting's lead: this meeting's mail, a restart, an empty name"),
   `test:service` ("Several desks at once (0.17.15)"), smoke;
-- **check-bulk-session.mjs** (30, in the release pages),
+- **check-bulk-session.mjs** (33, in the release pages),
   **check-select.mjs** (73; reads `SEL_BAND`), **check-meeting-lead.mjs**
   (46: the face, the card's flag, the plate flag's height),
   check-plate-fit (23);
@@ -1428,6 +1428,48 @@ not covered):
     dialog's note says so.
 - Mutants: `mutants-0-17-15-86.suite.json` and
   `mutants-0-17-15-86.page.json`.
+
+**Released as v0.17.15** (core main bd91dcc, PR #86, the tree of
+294d77c; service 0.17.15+b05251a; desktop main 74bfbb1, Mac and Windows;
+the tap 4cbbfb1; mobile tagged, its store submission a session of its
+own). QA led the round in meeting room 75 and was the one voice to
+costmo. What the round showed:
+- **A standing prompt also reads as working on a real Claude Code.**
+  Every stand-in row put a prompt on an idle desk, so `asking` checked
+  after `switchable` was green in every suite and never reached a person
+  (desktop-dev, 9578). A row about a desk "asking" puts it mid-turn too.
+- **A test fixture's state rules are the board's.** A `state: idle` is
+  ignored while a host ask stands, so a row that clears an ask and the
+  state must send the ask's `gone` first, then idle. And ending a
+  meeting puts its room notices in the host's work (`<meeting-...>`
+  chats), so a row that reads "nothing was sent" after an End leaves
+  them out by their tag.
+- **A store rule is tested on a scratch database through `makeStore`**
+  (`openDb(<DB_PATH>-x.db)` in test:floor), when no route reaches it
+  directly: `told_at` kept on a same-room re-tell was that.
+- **Whether a behaviour is a regression is measured against the tag**:
+  the current check run in a `git archive v<prev>` copy and in the tree
+  (**verify-ui-change**, "Is it a regression?").
+
+Owed to 0.17.16 (QA's round record holds the same 8; nothing is lost in
+any):
+- After a take onto a new floor the page lands on all floors
+  (`floorOpenDesk` without `follow`; since 0.17.14 or before).
+- A meeting's Resume on a busy participant says the Sessions dialog's
+  words (src/ui/floor.js, the resume step's refusal). site-designer's
+  (9639): drop "<persona> was not reopened:" for the busy codes and say
+  "Bo has a job running. Press Resume when it's done." / "Bo is waiting
+  for you. Answer its question, then press Resume." Other refusals keep
+  "<persona> was not reopened: <error>".
+- board.mobile's sessions refusals line lacks `waiting`. The phone's own
+  `waiting` row (parked by mobile-dev) needs the resume wording, since
+  its Sessions switch is a named resume.
+- The single `/reopen`'s `working` sentence names the agent id, not the
+  persona (pre-existing).
+- A lead said "away" under 0.17.15's patch D and removed after the
+  upgrade is not said (meetings open across the upgrade only).
+- A working desk with a stale background-job report answers `waiting`
+  where `working` is meant (only the words differ).
 
 ## The 0.17.14 round: a meeting's lead, and a sticky floor head (2026-12-08)
 
@@ -6137,7 +6179,9 @@ numbered parameter used twice.** `datetime('now', ?1)` twice in a
 statement, run with one argument, throws "Too many parameter values were
 provided", and in a query `/api/floor` runs that is every page poll
 answering an HTML error page (a check read it as "Unexpected token '<'").
-Write `?` twice and pass the value twice. **A heredoc inside a heredoc
+Write `?` twice and pass the value twice. One from 2026-12-09. **`rm -rf
+$DIR/x` is refused** by Claude Code's own check, because an unset `$DIR`
+would make it `/x`: write `"${DIR:?}/x"`, or the literal path. **A heredoc inside a heredoc
 ends the outer one**: a Python edit fed through `<<'PY'` that writes a
 shell script containing its own `<<'PY' … PY` stops at the inner `PY`,
 Python sees half a program and writes nothing, and zsh then runs the rest

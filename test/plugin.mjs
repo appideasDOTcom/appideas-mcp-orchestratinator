@@ -846,9 +846,13 @@ async function main() {
     // install has no node on PATH, and the line used to die there in silence
     // on every event: no prompt, question or stop ever reached the floor. The
     // desktop app keeps ~/.orchestratinator/bin/node linked to the Node it
-    // carries, and the line falls back to it. node on PATH still comes first.
-    // The fallback is the desktop app's, which runs on macOS only so far, and
-    // the rows below build a POSIX PATH and a symlink: off Windows only.
+    // carries. Since 2026-12-09 that link comes FIRST, and node on PATH is
+    // the fallback (costmo, by dialog, reversing November's PATH-first order):
+    // on Linux an old distribution Node on PATH would otherwise run the hooks,
+    // and the app's Node is the one it ships and tests. A machine without the
+    // app (a Docker install) has no link and runs node on PATH as before, and
+    // a link left dangling by a deleted app is not executable, so PATH runs.
+    // The rows below build a POSIX PATH and a symlink: off Windows only.
     if (process.platform !== 'win32') {
     const NO_NODE_PATH = '/usr/bin:/bin';
     assert(!execFileSync('/bin/sh', ['-c', 'command -v node || true'], { env: { PATH: NO_NODE_PATH } }).toString().trim(), `the fixture's bare PATH (${NO_NODE_PATH}) has no node`);
@@ -870,9 +874,17 @@ async function main() {
     rmSync(join(binDir, 'node'));
     writeFileSync(join(binDir, 'node'), `#!/bin/sh\ntouch "${FIX}/fallback-ran"\n`, { mode: 0o755 });
     received.length = 0;
-    await runWrapper(event('node on PATH first'));
+    await runWrapper(event('the link first'));
+    for (let i = 0; i < 100 && !existsSync(join(FIX, 'fallback-ran')); i++) await new Promise((r) => setTimeout(r, 50));
+    await settle();
+    eq([existsSync(join(FIX, 'fallback-ran')), received.length], [true, 0], 'the app\'s link outranks a node on PATH: the link ran, and PATH\'s node did not');
+    // A link whose target is gone (the app was deleted): PATH's node runs.
+    rmSync(join(binDir, 'node'));
+    symlinkSync(join(FIX, 'no-such-node'), join(binDir, 'node'));
+    received.length = 0;
+    await runWrapper(event('dangling link, node on PATH'));
     await arrival(received, 1);
-    eq([received.map((r) => r.body?.message), existsSync(join(FIX, 'fallback-ran'))], [['node on PATH first'], false], 'a node on PATH outranks the link: the line is what it was wherever node is installed');
+    eq(received.map((r) => r.body?.message), ['dangling link, node on PATH'], 'a link left dangling by a deleted app falls back to node on PATH');
     rmSync(join(FIX, '.orchestratinator'), { recursive: true, force: true });
     }
   } finally {
