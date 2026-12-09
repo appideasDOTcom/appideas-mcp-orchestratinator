@@ -669,6 +669,8 @@ try {
     // is held to the same rule, in its own words (site-designer, 9589).
     r = await reopenOne('bk-job', { session_id: 'sess-job-old' });
     eq([r.status, r.body.code, /has a job running\. Resume this conversation when the job is done\./.test(r.body.error ?? '')], [409, 'waiting', true], 'a named resume on a desk with a job running is refused as waiting, in a resume\'s words');
+    r = await bulk('new', { channel: BF, agents: ['bk-job'] });
+    eq(/has a job running\. Start its new session when the job is done\./.test(r.body.results?.[0]?.error ?? ''), true, 'the same busy desk gets Start new\'s own sentence from New session, and the resume\'s from a named resume');
     r = await reopenOne('bk-ask', { session_id: 'sess-ask-old' });
     eq([r.status, r.body.code, /is waiting for you\. Answer its question, then resume this conversation\./.test(r.body.error ?? '')], [409, 'asking', true], 'and on one with a prompt standing, as asking');
     r = await reopenOne('bk-idle', { session_id: 'sess-idle-old' });

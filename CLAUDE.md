@@ -1415,6 +1415,17 @@ not covered):
 - Test gaps, a row each: the `{id}` filter, the agents dedupe, `told_at`
   kept, NFC in `sameWords`, the `sentIds` bound, `meeting_ended` on the
   bulk routes.
+- **Patch E** (costmo, by QA 9588, both "now"):
+  - **A lead said away and then removed while still absent is said once,
+    as left** (`leadNoticePlan`). An absent former lead stays in the
+    desk's `waits` marked `~` (said away), so its removal later is said;
+    dropped at "away", its members' questions waited for good.
+  - **A named resume is held to Start new's rule** (`startNewBusy` with
+    `resume`): 409 `waiting` or `asking` on `/reopen` with a session_id,
+    in site-designer's resume words (9589: "Resume this conversation when
+    the job is done.", "Answer its question, then resume this
+    conversation."). The short lines are Start new's. The Sessions
+    dialog's note says so.
 - Mutants: `mutants-0-17-15-86.suite.json` and
   `mutants-0-17-15-86.page.json`.
 
