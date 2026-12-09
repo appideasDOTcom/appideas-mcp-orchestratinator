@@ -764,6 +764,42 @@ own check too. Read which rows the tree has that HEAD has not before
 comparing counts. Same step twice is a reason to run the control, never to
 call it load.
 
+### Is it a regression? The current check against the last release
+
+QA asked it of a page landing on all floors after a take (0.17.15, 9552).
+The question is what the *previous release* does, so the previous
+release's code is served with **today's check**, which has the row that
+measures it, beside the tree. The runner serves whichever directory it is
+given and runs that directory's own skill folder, so copy the current one
+into the old tree:
+
+```bash
+L=/tmp/land; rm -rf /tmp/land; mkdir -p "$L/tree" "$L/prev"
+git archive v0.17.14 | tar -x -C "$L/prev"
+git archive HEAD | tar -x -C "$L/tree"; cp -R src host "$L/tree/"   # the tree, edits included
+for d in tree prev; do
+  rm -rf "${L:?}/${d:?}/.claude/skills/verify-ui-change"
+  cp -R .claude/skills/verify-ui-change "$L/$d/.claude/skills/"
+  ln -s "$PWD/node_modules" "$L/$d/node_modules"
+done
+# edit the copies' check to print what is measured (a MEASURE line), then:
+for d in tree prev; do PORT=8984 CDP=8985 bash "$L/$d/.claude/skills/verify-ui-change/run-check-take-floor.sh" "$L/$d" | grep MEASURE; done
+```
+
+The same reading in both is "not a regression, the next round's list";
+different readings are the regression, and go into the round. Sample what
+is measured over a few seconds (0, 1, 3, 6 s), since a page that settles
+late reads differently at one instant. Delete `/tmp/land` after.
+
+### A focus row is driven with keys
+
+A mouse click on an SVG chip moves no focus, so a row that clicks the
+control and then reads `document.activeElement` after a dialog closes
+reads wherever focus was before the click: the 0.17.15 "focus after
+Apply" row passed with the fix removed. Focus the control, then
+`page.key('Enter', { text: '\r' })` (a `rawKeyDown` alone presses no
+button). check-bulk-session's second Model… run is the example.
+
 ### check-sessions.mjs — one agent, several sessions (0.12.9)
 
 The nameplate card's **Leave room** and its controls going dim in a meeting

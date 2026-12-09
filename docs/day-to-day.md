@@ -79,6 +79,14 @@ one conversation for all of them. Type `@name` to speak to just one.
 **Meetings** (⇧⌘M, Ctrl+Shift+M on Windows) lists the meetings that are
 running, and earlier ones to resume.
 
+Give a meeting a **Lead** with the flag in its header. The lead sorts the
+other agents' questions before they reach you, and keeps the work moving.
+Anyone on the floor can appoint, change or clear the lead.
+
+The same checked desks take **New session**, a fresh conversation for each
+(a busy agent is skipped, and the line says why), and **Model…**, one
+model and effort for all of them.
+
 <img src="images/select-desks.png" width="775" alt="A room's header with three desks checked and the Meeting room button">
 
 ## 7. Keep more than one thing open
@@ -125,7 +133,8 @@ team in your hand: **Needs you**, every team, Autopilot and meetings. Answer
 questions and permissions, message an agent or a meeting with photos and
 files, start a meeting, and add an agent from a folder on your computer. For
 your own agents, you can also stop or start one and change its model and
-effort. On a tablet it spreads into columns.
+effort, one agent or a whole team or meeting at once. You can also give any
+meeting a lead. On a tablet it spreads into columns.
 
 Pair it once: in the desktop app, **Settings ▸ Sharing ▸ Phones and tablets ▸
 Connect a phone or tablet** shows a code to scan, and lists your paired
@@ -135,9 +144,11 @@ seat.
 A question or a permission request sends a notification, if nobody has
 answered it. Other waiting work gets a quiet one, at most every 15 minutes.
 Nothing is sent while you're at the desktop or have the phone app open, and a
-notification names the agent, never what it said. Your agents keep running on
-your computer, so it has to be on, with the app running; a sleeping computer
-shows as offline on the phone.
+notification names the agent, never what it said. Leaving your desk for a
+while? Turn on **Walk away** in the desktop app's **Phones and tablets** menu,
+and the notifications come to the phone even while the desktop app is open.
+Your agents keep running on your computer, so it has to be on, with the app
+running; a sleeping computer shows as offline on the phone.
 
 ## Your editor, if you want it
 
