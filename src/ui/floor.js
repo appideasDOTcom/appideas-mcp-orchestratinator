@@ -3519,13 +3519,33 @@
     if (d?.mine === false) return 'not yours';
     if (!d?.hosted?.live) return 'not reachable';
     if (d.hosted.held === 'editor') return 'open in another app';
-    if (d.working) return 'working';
     // A prompt standing (a background subagent's included) or a background
     // job the turn left running: a new session would drop either (QA's #86
-    // Medium 2). The board refuses the same desks by the same rule.
-    if (d.permission || ['permission', 'question'].includes(d.session?.awaiting_kind)) return 'waiting for you';
+    // Medium 2). The board refuses the same desks by the same rule. A prompt
+    // is a tool call mid-turn, so it is said ahead of working (9578).
+    if (d.permission || (d.session?.awaiting_kind && d.session.awaiting_kind !== 'error')) return 'waiting for you';
+    if (d.working) return 'working';
     if (d.waiting) return 'job running';
     return null;
+  }
+  /**
+   * What became of a desk whose host was asked for a new session, at one
+   * poll: `{state: 'done'}` once its conversation is another; failed once
+   * the board says its host is not live (a host that went away after the
+   * board took the press never acts on it: QA's #86 Low 1, "Starting on 2"
+   * for 100 s and a turns read per desk on every poll) or after
+   * BULK_FOLLOW_MS; 'look' when its turns are due a read (at most every
+   * BULK_FOLLOW_EVERY_MS); null to wait.
+   */
+  const BULK_FOLLOW_MS = 120_000;
+  const BULK_FOLLOW_EVERY_MS = 5_000;
+  function sessionFollow(e, d, at, now) {
+    const sid = d?.hosted?.session_id ?? null;
+    if (sid && sid !== e.from) return { state: 'done' };
+    if (d && !d.hosted?.live) return { state: 'failed', code: 'host_offline', words: SESSION_SHORT.host_offline };
+    if (now - (at ?? 0) > BULK_FOLLOW_MS) return { state: 'failed', code: null, words: 'its host did not start it' };
+    if (e.lookedAt && now - e.lookedAt < BULK_FOLLOW_EVERY_MS) return null;
+    return 'look';
   }
   function sessionPlan(desks) {
     const send = [];
@@ -11749,8 +11769,6 @@
    * are written, and nothing here goes on a clock (task 267 step 1: a desk
    * can wait 45 s in a line with nothing wrong).
    */
-  const BULK_FOLLOW_MS = 120_000;
-  const BULK_FOLLOW_EVERY_MS = 5_000;
   async function followBulk() {
     for (const [ch, b] of ui.bulk) {
       const rec = b.nudge;
@@ -11759,16 +11777,8 @@
       // conversation is another, failed on an error turn after the press.
       await Promise.all((b.session?.entries ?? []).filter((e) => e.state === 'asked').map(async (e) => {
         const d = c?.desks.find((x) => x.agent === e.agent);
-        const now = d?.hosted?.session_id ?? null;
-        if (now && now !== e.from) { e.state = 'done'; return; }
-        // A host that went away after the board took the press never acts
-        // on it (QA's #86 Low 1: "Starting on 2" for 100 s, and a turns read
-        // per desk on every poll). Settled once the board says the host is
-        // not live, or after BULK_FOLLOW_MS; read at most every
-        // BULK_FOLLOW_EVERY_MS meanwhile.
-        if (d && !d.hosted?.live) { Object.assign(e, { state: 'failed', code: 'host_offline', words: SESSION_SHORT.host_offline }); return; }
-        if (Date.now() - (b.session.at ?? 0) > BULK_FOLLOW_MS) { Object.assign(e, { state: 'failed', code: null, words: 'its host did not start it' }); return; }
-        if (e.lookedAt && Date.now() - e.lookedAt < BULK_FOLLOW_EVERY_MS) return;
+        const step = sessionFollow(e, d, b.session.at, Date.now());
+        if (step !== 'look') { if (step) Object.assign(e, step); return; }
         e.lookedAt = Date.now();
         try {
           const r = await fetch(`./api/floor/turns?channel=${encodeURIComponent(ch)}&agent=${encodeURIComponent(e.agent)}&since=${e.base}&limit=200`,

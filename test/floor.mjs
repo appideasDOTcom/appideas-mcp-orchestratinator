@@ -667,9 +667,22 @@ try {
     eq([r.status, r.body.code], [409, 'asking'], 'and the same standing question');
     r = await reopenOne('bk-job', { session_id: 'sess-job-old' });
     eq(r.status, 200, 'a resume of a named conversation is left as it was');
+    // desktop-dev's real Claude Code (9578): a standing AskUserQuestion is a
+    // tool call mid-turn, so the desk reads working too. It is said as
+    // asking, ahead of working; a desk only working still says working.
+    await hostEvents([{ type: 'turn', channel: BF, agent: 'bk-ask', role: 'tool', text: 'AskUserQuestion: Which?' }, { type: 'state', channel: BF, agent: 'bk-ask', state: 'working' }]);
+    await workFull();
+    r = await bulk('new', { channel: BF, agents: ['bk-ask', 'bk-tool'] });
+    eq(r.body.results.map((x) => `${x.agent}:${x.ok}:${x.code ?? ''}`), ['bk-ask:false:asking', 'bk-tool:false:working'], 'a desk both working and asking is said as asking; one only working as working');
+    r = await reopenOne('bk-ask');
+    eq([r.status, r.body.code], [409, 'asking'], 'and so on the single Start new');
+    r = await reopenOne('bk-tool');
+    eq([r.status, r.body.code], [409, 'working'], 'where a desk only working is still working');
     await hostEvents([
       { type: 'waiting', channel: BF, agent: 'bk-job', waiting: null },
       { type: 'ask', channel: BF, agent: 'bk-ask', request_id: 'bk-ask-q', gone: true },
+      { type: 'turn', channel: BF, agent: 'bk-ask', role: 'assistant', text: 'done' },
+      { type: 'state', channel: BF, agent: 'bk-ask', state: 'idle' },
     ]);
     await workFull();
     r = await bulk('new', { channel: BF, agents: ['bk-job', 'bk-ask'] });
@@ -3936,11 +3949,11 @@ try {
     const { deskRows } = await lift('  /* ---------- a desk\'s place on the floor: what the page decides ---------- */',
       '  /* ---------- a desk\'s place on the floor: the drawing ---------- */', ['deskRows']);
     const { checkedDesks, nudgePlan, messagePlan, nudgeChip, readPlan, readChip, hideChip, nudgeOutcome, aheadOf, bulkWait, bulkTag, bulkSummary, missedNote, bulkKept,
-      sessionPlan, sessionChip, modelChip, modelPickStart, modelPickSend } = await lift(
+      sessionPlan, sessionChip, modelChip, modelPickStart, modelPickSend, sessionFollow } = await lift(
       '  /* ---------- bulk selection: what the page decides ---------- */',
       '  /* ---------- bulk selection: the drawing ---------- */',
       ['checkedDesks', 'nudgePlan', 'messagePlan', 'nudgeChip', 'readPlan', 'readChip', 'hideChip', 'nudgeOutcome', 'aheadOf', 'bulkWait', 'bulkTag', 'bulkSummary', 'missedNote', 'bulkKept',
-        'sessionPlan', 'sessionChip', 'modelChip', 'modelPickStart', 'modelPickSend']);
+        'sessionPlan', 'sessionChip', 'modelChip', 'modelPickStart', 'modelPickSend', 'sessionFollow']);
     {
       // 0.17.15: New session and Model… on the checked desks (costmo,
       // 2026-12-08; his rulings by dialog: a working desk is skipped and
@@ -3996,10 +4009,22 @@ try {
       eq([held.send.map((e) => e.agent), held.blocked.map((b) => `${b.agent}:${b.reason}`)],
         [['free'], ['job:job running', 'perm:waiting for you', 'sub:waiting for you']],
         'a desk with a background job, a permission or a question standing (a subagent\'s included) is left out of New session');
+      eq([sessionPlan([live('both', { working: true, session: { awaiting_kind: 'permission_request' } })]).blocked[0]?.reason, sessionPlan([live('w', { working: true })]).blocked[0]?.reason],
+        ['waiting for you', 'working'], 'a desk working and asking (a real question is a tool call mid-turn) is said as waiting for you; one only working as working (desktop-dev, 9578)');
       const busyRec = { kind: 'session', at: 1, entries: [{ agent: 'free', state: 'done' }, { agent: 'job', persona: 'Jo', state: 'failed', code: 'waiting', words: 'Jo has a job running.' }, { agent: 'sub', persona: 'Su', state: 'failed', code: 'asking', words: 'Su is waiting for you.' }] };
       eq([bulkSummary(busyRec), missedNote({ session: busyRec }).quiet], ['New session on 1 · Jo has a job running · Su is waiting for you', true],
         'the room\'s line names each in its own words, quietly: a skip for what a desk is doing is not an error');
       eq([bulkTag(busyRec, 'job', null).text, bulkTag(busyRec, 'sub', null).text], ['job running', 'waiting for you'], 'and each desk\'s tag says it short');
+      // QA's #86 Low 1: a desk whose host was asked is settled, never left
+      // "starting", and its turns are read at most every 5 s meanwhile.
+      const asked1 = { agent: 'a', state: 'asked', from: 's-old' };
+      const T0 = 1_000_000;
+      eq(sessionFollow(asked1, { hosted: { live: true, session_id: 's-new' } }, T0, T0 + 1000), { state: 'done' }, 'a desk on another conversation is a new session');
+      eq(sessionFollow(asked1, { hosted: { live: false, session_id: 's-old' } }, T0, T0 + 1000)?.code, 'host_offline', 'a desk whose host is no longer live is settled as not reachable at once');
+      eq(sessionFollow(asked1, { hosted: { live: true, session_id: 's-old' } }, T0, T0 + 121_000)?.state, 'failed', 'one its host never acts on is settled after two minutes');
+      eq(sessionFollow(asked1, { hosted: { live: true, session_id: 's-old' } }, T0, T0 + 1000), 'look', 'meanwhile its turns are read');
+      eq(sessionFollow({ ...asked1, lookedAt: T0 + 1000 }, { hosted: { live: true, session_id: 's-old' } }, T0, T0 + 3000), null, 'but not again within 5 s');
+      eq(sessionFollow({ ...asked1, lookedAt: T0 + 1000 }, { hosted: { live: true, session_id: 's-old' } }, T0, T0 + 6500), 'look', 'and again after');
     }
     {
       // Issue #74: a typed room message reaches a desk whose own Claude Code

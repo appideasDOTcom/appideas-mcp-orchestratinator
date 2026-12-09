@@ -416,6 +416,13 @@ try {
   eq(await a.control('set_model', { model: 'sonnet' }), { ok: true, response: { model: 'claude-sonnet-5-5' } }, 'a model change is a request with an answer that names the model');
   await new Promise((r) => setTimeout(r, 150));
   eq(a.working, false, 'and the local command\'s own echo is no turn: the process is not left working (Model… then New session, 0.17.15)');
+  {
+    // QA's #86 test gap M10: the uuids a host remembers as its own are
+    // bounded, so a desk that runs for weeks does not grow without end.
+    const idle = new Agent({ cwd: FIX, claude: STAND, env: process.env });
+    for (let i = 0; i < 250; i++) await idle.send(`m${i}`);
+    eq(idle.sentIds.size, 200, 'a host remembers the uuids of its last 200 messages and no more');
+  }
   eq((await a.control('side_question', { question: 'two plus two' })).response?.response, 'ASIDE:two plus two', 'a side question (/btw) is answered outside the conversation');
   eq(await a.control('refuse_me'), { ok: false, error: 'not supported' }, 'a refused request says so');
   eq((await a.control('never_answer', {}, { timeoutMs: 300 })).code, 'no_answer', 'and one never answered is said as that, not waited on for ever');

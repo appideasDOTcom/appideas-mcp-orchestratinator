@@ -88,6 +88,7 @@ await sleep(300);
 await page.shot(`${out}/bulk-toolbar.png`, '#floor-rooms').catch(() => {});
 
 console.log('\nNew session');
+const focusedOn = () => page.evalJs(`(() => { const a = document.activeElement; return a?.dataset?.act === 'select-room' && a.closest('svg.room')?.dataset.channel === 'alpha' ? 'select-room' : (a?.tagName ?? 'none'); })()`);
 await page.click('svg.room[data-channel="alpha"] .selAll'); // uncheck all
 await sleep(200);
 for (const a of ['ann', 'bo', 'cy', 'di', 'ed']) await page.click(`svg.room[data-channel="alpha"] .desk[data-agent="${a}"] .deskHit`);
@@ -99,6 +100,9 @@ const bub0 = JSON.parse(await page.evalJs(`JSON.stringify(Object.fromEntries(['a
 ok(bub0.ann === 'ann ready' && bub0.bo === 'bo ready' && bub0.cy === 'cy ready', 'the fixture: each desk\'s bubble shows its line before the press', JSON.stringify(bub0));
 await page.click('svg.room[data-channel="alpha"] [data-act="sel-session"]');
 ok(await waited("!document.querySelector('svg.room.selecting')", { timeout: 6000 }), 'the press runs at once, nothing asks first, and the selection closes');
+// QA's #86 Low 3: focus does not drop to the page's body when the selection
+// closes; it lands on the room's own select desks, the control that opened it.
+ok((await until(async () => ((await focusedOn()) === 'select-room' ? true : null), 3000)) === true, 'focus lands on the room\'s select desks, not the page body (QA\'s #86 Low 3)', await focusedOn());
 const line = () => page.evalJs(`JSON.stringify((() => { const g = document.querySelector('svg.room[data-channel="alpha"] .missBar'); return g ? { text: g.querySelector('.missText')?.textContent ?? '', quiet: g.classList.contains('quiet') } : null; })())`).then(JSON.parse);
 // Read before the host answers (the seed's host takes 1.2 s an item).
 const l0 = await until(async () => { const v = await line(); return v?.text ? v : null; }, 3000, 50);
@@ -143,6 +147,7 @@ w0 = work().length;
 await page.click('#mp-apply');
 ok(await waited("!document.querySelector('#dlg[open] .mp-pick')", { timeout: 6000 }), 'Apply closes the dialog');
 ok(await waited("!document.querySelector('svg.room.selecting')", { timeout: 6000 }), 'and the selection');
+ok((await until(async () => ((await focusedOn()) === 'select-room' ? true : null), 3000)) === true, 'and focus lands on the room\'s select desks after Apply, not the page body', await focusedOn());
 const sent = await until(async () => { const w = work().slice(w0).filter((x) => x.kind === 'chat'); return w.length >= 4 ? w : null; }, 15000);
 ok(!!sent && JSON.stringify(sent.map((x) => `${x.agent}:${x.payload?.text}`)) === '["ann:/model opus","ann:/effort high","bo:/model opus","bo:/effort high"]', 'each desk is sent the model, then the effort', JSON.stringify(work().slice(w0).map((x) => `${x.agent}:${x.payload?.text}`)));
 const ml = await until(async () => { const v = await line(); return v && /on 2$/.test(v.text) ? v : null; }, 8000);
@@ -155,13 +160,18 @@ await page.click('svg.room[data-channel="alpha"] .roomSel');
 await page.waitFor("!!document.querySelector('svg.room.selecting')", { timeout: 4000 });
 for (const a of ['ann', 'bo']) await page.click(`svg.room[data-channel="alpha"] .desk[data-agent="${a}"] .deskHit`);
 await sleep(300);
-await page.click('svg.room[data-channel="alpha"] [data-act="sel-model"]');
+// This time with keys, as QA's #86 Low 3 measured it: focus on the chip,
+// Enter, then Enter on Apply. A mouse click leaves focus where it was (on
+// select desks), so the dialog's own close put it back there either way.
+await page.evalJs(`(() => { document.querySelector('svg.room[data-channel="alpha"] [data-act="sel-model"]').focus(); return 1; })()`);
+await page.key('Enter', { text: '\r' });
 await waited("!!document.querySelector('#dlg[open] .mp-pick')", { timeout: 4000 });
 d = await dlg();
-ok(d?.model === 'opus' && d?.effort === 'high', 'a second Model… opens on the model and effort every desk shares', JSON.stringify(d));
-await page.evalJs(`(() => { const s = document.querySelector('#mp-effort'); s.value = 'low'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+ok(d?.model === 'opus' && d?.effort === 'high', 'a second Model… opens on the model and effort every desk shares (opened from the keyboard)', JSON.stringify(d));
+await page.evalJs(`(() => { const s = document.querySelector('#mp-effort'); s.value = 'low'; s.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#mp-apply').focus(); return 1; })()`);
 w0 = work().length;
-await page.click('#mp-apply');
+await page.key('Enter', { text: '\r' });
+ok((await until(async () => ((await focusedOn()) === 'select-room' ? true : null), 3000)) === true, 'Enter on Apply leaves focus on the room\'s select desks, not the page body (QA\'s #86 Low 3, with keys)', await focusedOn());
 const sent2 = await until(async () => { const w = work().slice(w0).filter((x) => x.kind === 'chat'); return w.length >= 2 ? w : null; }, 15000);
 await sleep(1500);
 ok(!!sent2 && JSON.stringify(work().slice(w0).filter((x) => x.kind === 'chat').map((x) => `${x.agent}:${x.payload?.text}`)) === '["ann:/effort low","bo:/effort low"]', 'only what changed is sent: the effort, not the model again', JSON.stringify(work().slice(w0).map((x) => `${x.agent}:${x.payload?.text}`)));

@@ -1221,7 +1221,13 @@ What the board does (`src/floor.js`, after the Autopilot route):
   M2, bulk and single alike, `startNewBusy`): a background job
   (`waiting`) or a standing prompt, a subagent's question included
   (`asking`). Ending the process would cut the job off or drop the
-  question. Said in site-designer's words on the desk's tag.
+  question. Said in site-designer's words on the desk's tag. **A standing
+  prompt is said ahead of working** (desktop-dev on a real Claude Code,
+  9578): an AskUserQuestion or permission is a tool call mid-turn, so the
+  desk also reads working (`isWorking`), and checked after `switchable`
+  the operator only ever saw "is working". The suites' first rows set a
+  prompt on an idle desk and could not see it; the row now has a desk
+  both working and asking.
 - **A desk's bubble is read from the conversation the host runs**
   (QA's #86 M1 and L2): `onNow` prefers the hosted session id over the
   newest session row, because a stopped desk keeps an un-ended row of an
@@ -1385,10 +1391,32 @@ not covered):
   whose answering host now seats a bind).
 - Mutants: `mutants-0-17-15-backlog.suite.json` and
   `mutants-0-17-15-backlog.page.json`.
-- Seen while writing I9, not changed: on that row's fixture the page
-  lands on all floors (`?floor=`) after the take, not on the new floor.
-  Read from the code, not measured: `floorOpenDesk` is called without
-  `follow`, and the new floor is not in the payload yet.
+- Seen while writing I9, not changed: after a take onto a new floor the
+  page lands on all floors (`?floor=`), not on the new floor. Measured on
+  check-take-floor's fixture for a Latin floor and a Cyrillic one, in this
+  tree and in v0.17.14 alike, so not a regression (0.17.16's list):
+  `floorOpenDesk` is called without `follow`, and the new floor is not in
+  the payload yet.
+
+**QA's #86 review** (costmo, "Fix all now", QA 9529), each a rule now:
+- M1, L2 and M2 are in "What the board does", above.
+- **A desk whose host was asked for a new session is settled, never left
+  "starting"** (L1, `sessionFollow`, lifted): not reachable at once when
+  the board says its host is not live, given up after `BULK_FOLLOW_MS`
+  (120 s), its turns read at most every 5 s. QA measured "Starting on 2"
+  for 100 s and 102 turns reads.
+- **Focus goes back to the room's select desks after New session and
+  Apply** (L3, `focusSelectRoom`): the chip it came from is gone with the
+  selection. **A page row about focus is driven with keys**: a mouse click
+  on an SVG chip moves no focus, so the dialog's close put focus back on
+  select desks with the fix removed, and the row survived until it pressed
+  Enter on the focused chip and on Apply (`key('Enter', { text: '\r' })`;
+  a `rawKeyDown` alone presses no button).
+- Test gaps, a row each: the `{id}` filter, the agents dedupe, `told_at`
+  kept, NFC in `sameWords`, the `sentIds` bound, `meeting_ended` on the
+  bulk routes.
+- Mutants: `mutants-0-17-15-86.suite.json` and
+  `mutants-0-17-15-86.page.json`.
 
 ## The 0.17.14 round: a meeting's lead, and a sticky floor head (2026-12-08)
 

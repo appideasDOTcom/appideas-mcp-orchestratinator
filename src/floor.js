@@ -6757,6 +6757,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       if (refused) return { agent, ok: false, ...refused };
       const h = store.hostedDesk(who.channel, agent);
       const check = switchable(h, last.find((t) => t.agent === agent) ?? null, Date.now(), { editorOk: false });
+      // A standing question or permission is a tool call mid-turn, so it
+      // reads as working too; it is said as what it is, what the operator
+      // can act on (desktop-dev's real Claude Code, 9578).
+      const busy = startNewBusy(who.channel, agent, h, desk.persona ?? agent);
+      if (busy && (!check.error || check.code === 'working')) return { agent, ok: false, ...busy };
       if (check.error) {
         const persona = desk.persona ?? agent;
         // The single desk's words name the agent by id and speak of a window;
@@ -6764,8 +6769,6 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         const why = check.code === 'working' ? `${persona} is working. Its turn is not cut off: start its new session when it finishes.` : check.error;
         return { agent, ok: false, code: check.code, error: why };
       }
-      const busy = startNewBusy(who.channel, agent, h, desk.persona ?? agent);
-      if (busy) return { agent, ok: false, ...busy };
       store.logAdmin(who.channel, 'desk.new', { actor: actorOf(req), target: agent, detail: 'a new conversation (several desks)' });
       store.enqueueHostWork(h.host_id, who.channel, agent, 'reopen', { session_id: null, known: false, queued_at: new Date().toISOString() });
       live.wake(h.host_id);
@@ -8201,11 +8204,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const h = store.hostedDesk(channel, agent);
     const last = store.lastTurns().find((t) => t.channel === channel && t.agent === agent) ?? null;
     const check = switchable(h, last, Date.now(), { editorOk: false });
-    if (check.error) return res.status(409).json(check);
     // Start new on one desk is held to the same rule as several (QA's #86
-    // Medium 2). A resume names a conversation and is left as it was.
+    // Medium 2), a standing prompt said ahead of the working it also reads
+    // as. A resume names a conversation and is left as it was.
     const busy = sessionId ? null : startNewBusy(channel, agent, h, store.personaName?.(agent) ?? agent);
-    if (busy) return res.status(409).json(busy);
+    if (busy && (!check.error || check.code === 'working')) return res.status(409).json(busy);
+    if (check.error) return res.status(409).json(check);
     const known = sessionId ? (store.turnsInSessions(channel, agent, [sessionId])?.n ?? 0) > 0 : false;
     store.logAdmin(channel, sessionId ? 'desk.reopen' : 'desk.new', { target: agent, detail: sessionId ?? 'a new conversation' });
     store.enqueueHostWork(h.host_id, channel, agent, 'reopen', { session_id: sessionId, known, queued_at: new Date().toISOString() });
