@@ -1,6 +1,6 @@
 ---
 name: measure-a-real-window
-description: Find out what Claude Code actually does — run a real Claude Code the way a desk runs it (stream-JSON, through host/agent.js) with protocol-probe.mjs, drive the whole floor end to end on a scratch board with floor-e2e.mjs, see what one prompt makes Claude Code ask and do next with ask-probe.mjs (subagent asks, allow rules, signed out), see what the floor files when a desk's Claude Code ends (SIGTERM, SIGKILL, an app quit) with desk-exit-probe.sh, see what Autopilot's auto-nudge does to a real desk (mid-turn, idle, off) with autopilot-probe.sh, see a meeting-room message reach a desk that is asking (issue #74) with room-asking-probe.sh, see a guest's nudge, refusals, presence and wake on an owner's real desk with guest-probe.sh and guest-wake-probe.sh, see a desk's turn state against what its host said (a permission's wait, a long turn across registrations and a board restart, working over waiting, a crash-looping second session) with state-probe.sh, or measure one record order with a one-liner. Use before believing any claim about how Claude Code behaves, after every Claude Code update that touches the desk path, and before a release round.
+description: Find out what Claude Code actually does — run a real Claude Code the way a desk runs it (stream-JSON, through host/agent.js) with protocol-probe.mjs, drive the whole floor end to end on a scratch board with floor-e2e.mjs, see what one prompt makes Claude Code ask and do next with ask-probe.mjs (subagent asks, allow rules, signed out), see what the floor files when a desk's Claude Code ends (SIGTERM, SIGKILL, an app quit) with desk-exit-probe.sh, see what Autopilot's auto-nudge does to a real desk (mid-turn, idle, off) with autopilot-probe.sh, see a meeting-room message reach a desk that is asking (issue #74) with room-asking-probe.sh, see a guest's nudge, refusals, presence and wake on an owner's real desk with guest-probe.sh and guest-wake-probe.sh, see a desk's turn state against what its host said (a permission's wait, a long turn across registrations and a board restart, working over waiting, a crash-looping second session) with state-probe.sh, see a meeting lead take a member's AskUserQuestion (deny to the member, the question in the lead's conversation, nothing on Needs you) with lead-reroute-probe.sh, or measure one record order with a one-liner. Use before believing any claim about how Claude Code behaves, after every Claude Code update that touches the desk path, and before a release round.
 ---
 
 # Asking Claude Code instead of reasoning about it
@@ -459,6 +459,45 @@ desk any more. For a desk, use these:
      pass or break. Teardown: answer the prompt, unpair, Share off, quit
      the app, then service-dev revokes and reads back zero Keys, devices
      and boards.
+
+15. **`lead-reroute-probe.sh`: a meeting's lead takes a member's question**
+   (0.17.14's reroute, owed to 0.17.15 by QA's review of #85; about two
+   minutes). Its own board (8994, with a key) and dev host, two scratch
+   desks, `lead` and `member`, each folder's `.claude/settings.json`
+   saying `model: haiku` and `defaultMode: default` (so the model is set
+   with nothing written to `~/.claude/settings.json`, which the script
+   hashes before and after and says "unchanged" or "CHANGED"). A standing
+   meeting of the two with `lead` appointed; the member is told to ask the
+   operator one question with AskUserQuestion. It reads:
+   - nothing stood for the operator: the member's desk had no prompt and
+     Needs you no question or permission row, sampled every 500 ms from the
+     send until the member's turn ended, and again at the end;
+   - the room has a `lead_rerouted` note, the member's, `to` the lead;
+   - the member's own Claude Code got a deny naming the lead: the
+     AskUserQuestion's `tool_result` in the member's transcript on disk
+     (`~/.claude/projects/<the folder's slug>/`), `is_error`, its words
+     "Not asked of the operator: lead leads this meeting…";
+   - the lead's conversation got the passed question, a `context` turn
+     labeled `meeting-lead` naming the member, the question and the board
+     message number.
+
+   PASS on 2.1.339 (2026-12-09, 14 rows, the 0.17.15 tree; settings.json's
+   sha256 unchanged). The run's output is kept beside it,
+   `lead-reroute-probe.out`. Two things it showed that no row asserts:
+   haiku, denied, told the operator it had no answer to quote and would
+   wait for the lead (it did not ask again), and the lead's next reply read
+   as an answer to its brief ("nothing to route right now"), not to the
+   passed question, so whether a lead acts on what it is passed is a walk's
+   to read, not this probe's. Not covered: a permission (never passed on;
+   `test:floor`), a restart between the reroute and the deny (`test:floor`,
+   0.17.15), and the lead's answer reaching the member (passLeadMail;
+   `test:floor`, and desktop-dev's Lead walk). Run it after any change to
+   `leadReroute`, `leadRerouteWords`, or how the host answers a
+   `permission` work item with a deny.
+
+   ```bash
+   .claude/skills/measure-a-real-window/lead-reroute-probe.sh [port]   # default 8994
+   ```
 
 `autopilot-probe.mjs` now samples `working`, the host's state and the last
 turn for 4 s after the first auto-nudge lands: the 0.17.2 mid-turn

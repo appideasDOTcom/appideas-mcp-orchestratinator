@@ -177,6 +177,26 @@ const PRESS_KEY = { yes: '1', no: 'Escape' };
 
 /* ───────────────────────── configuration ───────────────────────── */
 
+/**
+ * The person's Documents folder (W.documentsDir), or, for the suites, a
+ * stand-in for it: `ORCH_DOCUMENTS_STANDIN` names a JSON file, `{ "dir":
+ * <path>, "after_ms": <n> }` to answer that path after n ms, or `{ "reject":
+ * <words> }` to fail. The read that answers something other than
+ * <home>/Documents is Windows' alone, and what the host does with a slow,
+ * different or failed answer (Host.readDocuments, Host.team) is not, so
+ * test:host plays the answer here (QA's #84 F1 re-measure: both of that
+ * code's inversions stayed green in the suite).
+ */
+function documentsRead() {
+  const file = process.env.ORCH_DOCUMENTS_STANDIN;
+  if (!file) return W.documentsDir();
+  return new Promise((answer, fail) => {
+    let s;
+    try { s = JSON.parse(readFileSync(file, 'utf8')) ?? {}; } catch (err) { fail(err); return; }
+    setTimeout(() => (s.reject ? fail(new Error(String(s.reject))) : answer(String(s.dir))), Math.max(0, Number(s.after_ms) || 0));
+  });
+}
+
 function loadConfig() {
   let file = {};
   if (existsSync(CONFIG_FILE)) {
@@ -462,7 +482,17 @@ class Host {
   }
 
   readDocuments() {
-    return (this.documentsRead ??= W.documentsDir().then((dir) => {
+    // A read that fails is <home>/Documents, said once (QA's #84 F1
+    // re-measure, F2-r1). W.documentsDir catches everything itself today,
+    // but documents() starts this read and does not wait on it, so a
+    // rejection here would be an unhandled one, and Node ends the host on
+    // that. The catch is ahead of the `then`, so the fallback is kept as
+    // the answer and registers nothing new.
+    return (this.documentsRead ??= documentsRead().catch((err) => {
+      const dir = join(homedir(), 'Documents');
+      warn(`the Documents folder could not be read (${err?.message ?? err}); a team folder goes under ${dir}`);
+      return dir;
+    }).then((dir) => {
       this.documentsAt = dir;
       if (dir !== join(homedir(), 'Documents') && !this.stopping) {
         this.register().catch((err) => warn(`registering with the Documents folder: ${err.message}`));

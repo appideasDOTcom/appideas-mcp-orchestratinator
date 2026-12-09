@@ -1,0 +1,177 @@
+[
+ [
+  "a working desk is cut off by a bulk New session (his ruling: skip it, say why)",
+  "floor",
+  "src/floor.js",
+  "      const check = switchable(h, last.find((t) => t.agent === agent) ?? null, Date.now(), { editorOk: false });\n",
+  "      const check = switchable(h, null, Date.now(), { editorOk: false });\n"
+ ],
+ [
+  "a desk an editor holds is taken from it by a bulk New session",
+  "floor",
+  "src/floor.js",
+  "Date.now(), { editorOk: false });\n      if (check.error) {",
+  "Date.now(), { editorOk: true });\n      if (check.error) {"
+ ],
+ [
+  "a skipped working desk is said in the single desk's words, not why",
+  "floor",
+  "src/floor.js",
+  "const why = check.code === 'working' ? `${persona} is working. Its turn is not cut off: start its new session when it finishes.` : check.error;",
+  "const why = check.error;"
+ ],
+ [
+  "a bulk New session asks the host for the old conversation, not a new one",
+  "floor",
+  "src/floor.js",
+  "'reopen', { session_id: null, known: false, queued_at: new Date().toISOString() });\n      live.wake(h.host_id);\n      return { agent, ok: true };",
+  "'reopen', { session_id: h.sdk_session_id ?? null, known: false, queued_at: new Date().toISOString() });\n      live.wake(h.host_id);\n      return { agent, ok: true };"
+ ],
+ [
+  "an empty agents list reads as everyone",
+  "floor",
+  "src/floor.js",
+  "    if (picked && !picked.length) { res.status(400).json({ error: 'agents must name at least one desk', code: 'bad_agents' }); return null; }\n",
+  ""
+ ],
+ [
+  "no agents list on a floor is taken",
+  "floor",
+  "src/floor.js",
+  "    if (!picked && !inRoom) { res.status(400).json({ error: 'agents must be a list of the desks to act on', code: 'bad_agents' }); return null; }\n",
+  "    if (!picked && !inRoom) { res.status(200).json({ ok: false, results: [] }); return null; }\n"
+ ],
+ [
+  "a desk not on the floor is skipped in silence",
+  "floor",
+  "src/floor.js",
+  "      if (!d || (inRoom && !inRoom.includes(agent))) {",
+  "      if (!d && false) {"
+ ],
+ [
+  "another operator's desk is acted on in bulk",
+  "service",
+  "src/floor.js",
+  "      if (d.mine === false) return { agent, refused: { code: 'desk_not_yours',",
+  "      if (false) return { agent, refused: { code: 'desk_not_yours',"
+ ],
+ [
+  "an effort Claude Code has not got is sent",
+  "floor",
+  "src/floor.js",
+  "    if (badEffort) return res.status(400).json(badEffort);\n",
+  ""
+ ],
+ [
+  "a model name with a space in it is sent",
+  "floor",
+  "src/floor.js",
+  "(model.length > 100 || /\\s/.test(model))",
+  "(model.length > 100)"
+ ],
+ [
+  "the effort is sent before the model (effort is kept per model)",
+  "floor",
+  "src/floor.js",
+  "[['model', model], ['effort', effort]]",
+  "[['effort', effort], ['model', model]]"
+ ],
+ [
+  "a desk refused its model or effort reads as done",
+  "floor",
+  "src/floor.js",
+  "        if (r.status !== 200) return { agent, ok: false,",
+  "        if (r.status !== 200 && false) return { agent, ok: false,"
+ ],
+ [
+  "the page: a working desk is counted for New session",
+  "floor",
+  "src/ui/floor.js",
+  "    if (d.hosted.held === 'editor') return 'open in another app';\n    if (d.working) return 'working';\n",
+  "    if (d.hosted.held === 'editor') return 'open in another app';\n"
+ ],
+ [
+  "the page: a desk held by an editor is counted for New session",
+  "floor",
+  "src/ui/floor.js",
+  "    if (d.hosted.held === 'editor') return 'open in another app';\n    if (d.working) return 'working';\n",
+  "    if (d.working) return 'working';\n"
+ ],
+ [
+  "the page: another operator's desk is counted for New session",
+  "floor",
+  "src/ui/floor.js",
+  "    if (d?.mine === false) return 'not yours';\n",
+  ""
+ ],
+ [
+  "the page: New session is pressable with nothing it can start",
+  "floor",
+  "src/ui/floor.js",
+  "      disabled: !n,\n    };\n  }\n\n  /**\n   * Model…",
+  "      disabled: false,\n    };\n  }\n\n  /**\n   * Model…"
+ ],
+ [
+  "the page: the dialog opens on one desk's value where they differ",
+  "floor",
+  "src/ui/floor.js",
+  "vals.length && vals.every((v) => v && v === vals[0]) ? vals[0] : ''",
+  "vals[0] ?? ''"
+ ],
+ [
+  "the page: Apply sends a value the desks already have",
+  "floor",
+  "src/ui/floor.js",
+  "if (now.model && now.model !== start.model) out.model",
+  "if (now.model) out.model"
+ ],
+ [
+  "the page: Apply sends \"—\" as a value",
+  "floor",
+  "src/ui/floor.js",
+  "if (now.effort && now.effort !== start.effort) out.effort",
+  "if (now.effort !== start.effort) out.effort"
+ ],
+ [
+  "a local command's own echo is read as a message taken (Model… then New session refused)",
+  "agent",
+  "host/agent.js",
+  "        if (!this.sentIds.has(m.uuid)) break;\n",
+  ""
+ ],
+ [
+  "the page: a New session or Model… that reached every desk says nothing",
+  "floor",
+  "src/ui/floor.js",
+  "  const SAYS_DONE = ['session', 'model'];",
+  "  const SAYS_DONE = [];"
+ ],
+ [
+  "the page: a skipped working desk is said in the miss colour",
+  "floor",
+  "src/ui/floor.js",
+  "SAYS_DONE.includes(r.kind) && !r.entries.some((e) => e.state === 'failed' && e.code !== 'working'));",
+  "SAYS_DONE.includes(r.kind) && !r.entries.some((e) => e.state === 'failed' || e.state === 'refused'));"
+ ],
+ [
+  "the page: a desk whose host was asked reads as on a new session",
+  "floor",
+  "src/ui/floor.js",
+  "if (e.state === 'sending' || e.state === 'asked') return { text: 'starting'",
+  "if (e.state === 'sending') return { text: 'starting'"
+ ],
+ [
+  "the bubble reads the last conversation on a new session",
+  "floor",
+  "src/floor.js",
+  "const here = (row) => (row && onNow && row.session_id !== onNow ? null : row);",
+  "const here = (row) => row;"
+ ],
+ [
+  "a new session's desk reads as asked the last conversation's question",
+  "floor",
+  "src/floor.js",
+  "const u = here(store.deskLastUserTurn(channel, p.agent));",
+  "const u = store.deskLastUserTurn(channel, p.agent);"
+ ]
+]

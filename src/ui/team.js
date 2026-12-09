@@ -548,6 +548,16 @@ function teamHost(hosts, chosen) {
     if (tw.step === 'start') render();
   }
 
+  /** The board's floor ids alone, for the Folders line; a failed read keeps
+   *  what the wizard had. */
+  async function loadFloors(tw) {
+    try {
+      const res = await fetch('./api/floor/team/templates');
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && ui.teamWiz === tw && Array.isArray(json.floors)) tw.floors = json.floors.filter((f) => typeof f === 'string');
+    } catch { /* the line stands as it was */ }
+  }
+
   /**
    * Open the wizard. `first`: the first run's words ("Build your team",
    * costmo 2026-12-07; Skip for now), for a board with no floors.
@@ -632,6 +642,13 @@ function teamHost(hosts, chosen) {
     tw.busy = true;
     tw.error = null;
     render();
+    // The floor ids again, at the moment they matter (0.17.15, QA's #84 F6):
+    // they were read once, as the wizard opened, so a floor made since (by
+    // another window, a phone, Take a desk) left the Folders line naming
+    // `…/garden/` for a team the host then made in `…/garden-2/`. Read
+    // before the POST, so the line the wizard stands on after it (a refusal
+    // keeps it open) names the folder this team was given.
+    if (body.agents?.length) await loadFloors(tw);
     try {
       const got = await floorPost('team', body);
       if (got.agents?.length) {

@@ -1086,6 +1086,18 @@ try {
       assert(ds.some((d) => d.mine === false), 'the fixture: the guest\'s floor has the owner\'s agents on it');
       eq(ds.filter((d) => d.mine === false).map((d) => d.nudge.due), ds.filter((d) => d.mine === false).map((d) => d.nudge.waiting > 0 && !!d.nudge.ok && !d.hidden), 'and another operator\'s agent is due for this viewer exactly as its own would be: mail waiting and nudgeable (both ways)');
     }
+    // Several desks at once (0.17.15): a new session and a model are the
+    // desk's own operator's, desk by desk, whichever side asks; a floor
+    // outside a guest's card is no floor to it.
+    {
+      const bulk = async (path, body, p) => (await json(await fetch(`${B}/api/floor/desks/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify(body) }))).body;
+      const codes = (r) => (r.results ?? []).map((x) => `${x.agent}:${x.ok ? 'ok' : x.code}`);
+      eq(codes(await bulk('new', { channel: 'open-floor', agents: ['odev'] }, guest())), ['odev:desk_not_yours'], 'a guest asking a new session of the owner\'s agent: refused for that desk');
+      eq(codes(await bulk('new', { channel: 'open-floor', agents: ['gdev'] }, owner())), ['gdev:desk_not_yours'], 'and the owner, relayed, of the guest\'s');
+      eq(codes(await bulk('model', { channel: 'open-floor', agents: ['odev'], model: 'haiku' }, guest())), ['odev:desk_not_yours'], 'a guest setting the owner\'s agent\'s model: refused for that desk');
+      eq(codes(await bulk('model', { channel: 'open-floor', agents: ['gdev'], effort: 'low' })), ['gdev:desk_not_yours'], 'nor the owner at the keyboard the guest\'s effort');
+      eq(await act('/api/floor/desks/new', { channel: 'private', agents: ['odev'] }, guest()), 'relay_guest_scope', 'a floor outside the guest\'s card: refused');
+    }
     // Auto-nudge (board.autopilot): who may switch an agent's is who may
     // ring its bell. Its state is said to both sides; a team's count and a
     // bulk call are the viewer's own agents.

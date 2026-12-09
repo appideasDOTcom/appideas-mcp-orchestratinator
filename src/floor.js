@@ -1004,7 +1004,7 @@ export function markAutopilot(out) {
 }
 /* ---------- /auto-nudge: what the board decides ---------- */
 
-export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting', 'starting', 'meeting_lead'];
+export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting', 'starting', 'meeting_lead', 'bulk_session', 'bulk_model'];
 
 /** How long a board that has just started waits for its own hosts before
  *  it stops saying `starting` (createFloorRouter's live.starting). */
@@ -3171,11 +3171,6 @@ export function createLive() {
   // back — unless it was kept here. See the answer_failed case in
   // applyHostEvent, which is what puts it back.
   const answered = new Map(); // deskKey -> { request_id, tool, summary, message, at }
-  // Questions a meeting's member asked the operator that the board passed to
-  // the meeting's lead instead (leadReroute), by request id -> ms: a
-  // heartbeat says a standing ask again until the host has answered it, and
-  // it is passed on once.
-  const rerouted = new Map();
   // The newest message from its meeting's lead said into each member's
   // conversation (passLeadMail), by deskKey -> message id.
   const leadPassed = new Map();
@@ -3333,7 +3328,6 @@ export function createLive() {
     reads,
     pending,
     answered,
-    rerouted,
     leadPassed,
     clearedAt,
     delivery,
@@ -3469,7 +3463,11 @@ export function askRescan(store, live, { channel, agent, why, force = false, ope
  * ("Mobile Dev's question for you went to Coordinator.").
  */
 function leadReroute(store, live, hostId, channel, agent, rid, ev) {
-  if (live.rerouted?.has(rid)) return true;
+  // A heartbeat says a standing ask again until its host has answered it,
+  // and it is passed on once. Kept on disk (lead_rerouted, 0.17.15, QA's
+  // L2): a board restarted before the deny reached the member passed it on
+  // a second time when it was memory.
+  if (store.wasRerouted(rid)) return true;
   const room = store.liveMeetingOf?.(channel, agent);
   const lead = room ? meetingLead(room) : null;
   if (!lead || lead === agent) return false;
@@ -3488,9 +3486,8 @@ function leadReroute(store, live, hostId, channel, agent, rid, ev) {
   const lk = deskKey(channel, lead);
   if ((live.leadPassed?.get(lk) ?? 0) < msgId) live.leadPassed?.set(lk, msgId);
   store.addMeetingNote?.(room.id, agent, null, 'lead_rerouted', `${store.personaName?.(agent) ?? agent}'s question for you went to ${store.personaName?.(lead) ?? lead}.`, lead);
-  live.rerouted.set(rid, Date.now());
-  // Bounded: a board up for weeks forgets the oldest.
-  if (live.rerouted.size > 500) live.rerouted.delete(live.rerouted.keys().next().value);
+  // Bounded: a board up for weeks forgets the oldest of 500.
+  store.noteRerouted(rid);
   live.wake?.(hostId);
   if (lh.host_id !== hostId) live.wake?.(lh.host_id);
   return true;
@@ -4833,14 +4830,22 @@ export function buildFloor(store, live = null, sessions = null) {
         const t = lastTurn.get(k) ?? null;
         // Said and did, kept apart, and looked up per desk — see the note on
         // deskLastMessage in db.js for why these are not one query each.
-        const m = store.deskLastMessage(channel, p.agent);
+        // Only the conversation the desk is on (costmo, 2026-12-08: "We can
+        // remove the thought bubble on a new session"). Read per desk, a new
+        // session (New session, several at once, /clear) kept the last
+        // conversation's last line in the bubble until the agent spoke again.
+        // So what was said, and what it was asked, count only under the
+        // session the desk shows; a desk with none known keeps both.
+        const onNow = s?.session_id ?? h?.sdk_session_id ?? null;
+        const here = (row) => (row && onNow && row.session_id !== onNow ? null : row);
+        const m = here(store.deskLastMessage(channel, p.agent));
         // Has the agent said anything since it was last spoken to? The bubble
         // shows the newest thing an agent said, and between a request landing
         // and the agent's first words there can be minutes — during which the
         // bubble still shows the answer to the *previous* question, so a desk
         // that has just been given new work is indistinguishable from one still
         // grinding on the old. A fact, reported here; the floor picks the words.
-        const u = store.deskLastUserTurn(channel, p.agent);
+        const u = here(store.deskLastUserTurn(channel, p.agent));
         const heard = !!u && (!m || u.id > m.id);
         const awaitingSince = iso(s?.awaiting_since);
         // Live means "heard from recently", never "still open" — see
@@ -6165,8 +6170,20 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   // passed both ways after the lead moves on or is turned off (G2): it
   // still answers what was passed to it. Who has led is the board's own
   // record, the meeting's lead_set notes.
+  //
+  // Only mail written since the reader's own part in this meeting began
+  // (0.17.15, QA's Info on 0.17.14: after a restart a lead was told of 8
+  // unread messages, every one from an earlier meeting with the same
+  // agents). The anchor is room_told.told_at for this room: when the board
+  // told the desk it is in it, which a re-tell in the same room keeps and a
+  // move or a leave starts again. Not the meeting's started_at, which a
+  // Resume keeps from the room's first day, nor a lead_set note, which a
+  // member's mail to a desk that came to lead later would fall before. A
+  // desk not yet told of this room is passed nothing: its enter notice
+  // comes first, at the same look or the next.
   const passLeadMail = () => {
     const name = (a) => store.agentLabel?.(a) ?? a;
+    const toldAt = new Map(store.listRoomTold().map((t) => [deskKey(t.channel, t.agent), t]));
     for (const r of store.allMeetings()) {
       if (!r.live) continue;
       const lead = meetingLead(r);
@@ -6178,8 +6195,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       for (const a of present) {
         const from = leaders.has(a) ? present.filter((x) => x !== a) : [...leaders].filter((x) => x !== a);
         if (!from.length) continue;
-        const u = store.unreadFrom?.(r.channel, a, from);
         const k = deskKey(r.channel, a);
+        const told = toldAt.get(k);
+        if (!told || told.meeting_id !== r.id || !told.told_at) continue;
+        const u = store.unreadFrom?.(r.channel, a, from, told.told_at);
         if (!u || (live.leadPassed.get(k) ?? 0) >= u.id) continue;
         const check = hostedOrWhyNot(r.channel, a);
         if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted)) continue;
@@ -6616,6 +6635,119 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const body = { ok: results.some((r) => r.ok), ...(on != null ? { on } : {}), changed: results.filter((r) => r.changed).map((r) => r.agent), results };
     if (single && !results[0].ok) return res.status(results[0].code === 'desk_not_yours' ? 403 : 409).json({ error: results[0].error, code: results[0].code, results });
     res.json(body);
+  });
+
+  /*
+   * Several desks at once (0.17.15; costmo, 2026-12-08: "Additional features
+   * available through bulk selection: New session, Set model and effort",
+   * from the floor's Select desks and the phone's team and meeting menus).
+   * Each is the one-desk control, desk by desk, with the one-desk refusals,
+   * and answers what became of each desk (`results`), the way the Autopilot
+   * route does: a phone has one request to make and a line to draw.
+   *
+   * Who: {channel, agents} names desks on a floor, {id} a meeting's present
+   * agents (or {id, agents} some of them). Every one is checked on its own:
+   * another operator's desk is `desk_not_yours` (OWN_ROUTES reads a single
+   * `agent`, and these take a list, so the scope's check is made here).
+   */
+  const BULK_MAX = 200;
+  const bulkDesks = (req, res) => {
+    const b = req.body ?? {};
+    const f = floorFor(req);
+    let channel;
+    let inRoom = null;
+    if (b.id != null) {
+      const room = roomOr404(req, res);
+      if (!room) return null;
+      if (room.ended_at) { res.status(409).json({ error: 'This meeting has ended.', code: 'meeting_ended' }); return null; }
+      channel = room.channel;
+      inRoom = f.meetings.find((m) => m.id === room.id)?.agents ?? [];
+    } else {
+      channel = str(b.channel);
+      if (!channel) { res.status(400).json({ error: 'channel and agents, or a meeting id, are required', code: 'bad_request' }); return null; }
+    }
+    const floor = f.channels.find((c) => c.channel === channel);
+    if (!floor) { res.status(404).json({ error: `There is no floor named ${channel}.`, code: 'no_floor' }); return null; }
+    const picked = Array.isArray(b.agents) ? [...new Set(b.agents.map((a) => str(a)).filter(Boolean))] : null;
+    if (picked && picked.length > BULK_MAX) { res.status(400).json({ error: `agents is at most ${BULK_MAX} desks`, code: 'bad_agents' }); return null; }
+    if (!picked && !inRoom) { res.status(400).json({ error: 'agents must be a list of the desks to act on', code: 'bad_agents' }); return null; }
+    if (picked && !picked.length) { res.status(400).json({ error: 'agents must name at least one desk', code: 'bad_agents' }); return null; }
+    const names = picked ?? inRoom;
+    const desks = names.map((agent) => {
+      const d = floor.desks.find((x) => x.agent === agent);
+      if (!d || (inRoom && !inRoom.includes(agent))) {
+        return { agent, refused: inRoom ? { code: 'not_in_meeting', error: `${agent} is not in this meeting.` } : { code: 'not_on_floor', error: `${agent} is not on ${channel}.` } };
+      }
+      if (d.mine === false) return { agent, refused: { code: 'desk_not_yours', error: `${d.persona ?? agent} is another operator's agent. Only its own operator starts its sessions or changes its model.` } };
+      return { agent, desk: d };
+    });
+    return { channel, desks };
+  };
+  const bulkAnswer = (res, results) => res.json({ ok: results.some((r) => r.ok), results });
+
+  /**
+   * A new conversation on each desk: /reopen with `session_id: null`, desk
+   * by desk. A desk whose turn is running is skipped and said, never cut off
+   * (costmo, by dialog: "Skip it, say why"), as are one held by an editor and
+   * one whose host is away: switchable(), the single desk's rule. Nothing
+   * asks first (his second answer): the control carries the count. The
+   * conversations left stay in their folders, in Sessions and History.
+   */
+  router.post('/api/floor/desks/new', auth.adminGuard, (req, res) => {
+    const who = bulkDesks(req, res);
+    if (!who) return;
+    const last = store.lastTurns().filter((t) => t.channel === who.channel);
+    const results = who.desks.map(({ agent, desk, refused }) => {
+      if (refused) return { agent, ok: false, ...refused };
+      const h = store.hostedDesk(who.channel, agent);
+      const check = switchable(h, last.find((t) => t.agent === agent) ?? null, Date.now(), { editorOk: false });
+      if (check.error) {
+        const persona = desk.persona ?? agent;
+        // The single desk's words name the agent by id and speak of a window;
+        // a line naming several reads better with the name and the reason.
+        const why = check.code === 'working' ? `${persona} is working. Its turn is not cut off: start its new session when it finishes.` : check.error;
+        return { agent, ok: false, code: check.code, error: why };
+      }
+      store.logAdmin(who.channel, 'desk.new', { actor: actorOf(req), target: agent, detail: 'a new conversation (several desks)' });
+      store.enqueueHostWork(h.host_id, who.channel, agent, 'reopen', { session_id: null, known: false, queued_at: new Date().toISOString() });
+      live.wake(h.host_id);
+      return { agent, ok: true };
+    });
+    if (!guestOf(req)) noteOperator(who.channel);
+    bulkAnswer(res, results);
+  });
+
+  /**
+   * A model, an effort level, or both, on each desk: `/model` then `/effort`
+   * through chatTo, which is what the desk's own selects send, so each is
+   * also saved as the default for new sessions (costmo, 2026-11-22) and a
+   * desk with no Claude Code running is started to take it. Effort is kept
+   * per model, so the model goes first. A desk refused its model is not sent
+   * the effort: it would land on the model it was leaving.
+   */
+  router.post('/api/floor/desks/model', auth.adminGuard, (req, res) => {
+    const model = str(req.body?.model);
+    const effort = str(req.body?.effort)?.toLowerCase() ?? null;
+    if (!model && !effort) return res.status(400).json({ error: 'model or effort is required', code: 'bad_request' });
+    if (model && (model.length > 100 || /\s/.test(model))) return res.status(400).json({ error: 'That is not a model name.', code: 'bad_model' });
+    const badEffort = effort ? commandRefusal(commandOf(`/effort ${effort}`)) : null;
+    if (badEffort) return res.status(400).json(badEffort);
+    const who = bulkDesks(req, res);
+    if (!who) return;
+    const results = who.desks.map(({ agent, refused }) => {
+      if (refused) return { agent, ok: false, ...refused };
+      const out = { agent, ok: true };
+      for (const [name, value] of [['model', model], ['effort', effort]]) {
+        if (!value) continue;
+        const text = `/${name} ${value}`;
+        const r = chatTo(req, who.channel, agent, text, [], commandOf(text));
+        if (r.status !== 200) return { agent, ok: false, code: r.body.code ?? null, error: r.body.error, ...(out.model ? { model: out.model } : {}) };
+        out[name] = value;
+        if (r.body.held) out.held = r.body.held;
+      }
+      return out;
+    });
+    bulkAnswer(res, results);
   });
 
   /**
@@ -7203,13 +7335,34 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     let fallbackName = null;
     const channelText = str(req.body?.channel_text);
     const agentText = str(req.body?.agent_text);
+    //
+    // Words that name what is there join it, as a Latin name joins by its id
+    // ("Lab" typed new beside `lab` is `lab`): a floor whose title is the
+    // words, and an agent on that floor whose name is (0.17.15, QA's #84 F5:
+    // "Отдел" typed beside a floor titled "Отдел" made "Отдел 2", and a
+    // second "设计师" a second desk of that name). Compared as a Latin id
+    // is, without case or runs of spaces (`sameWords`). Only what is not
+    // there gets a fallback id.
     if (!channel && channelText && !idFromName(channelText)) {
-      const f = newFloorName(channelText.slice(0, 64), { channels: store.listAllChannels(), titles: floorTitles() });
-      if (f?.channel) { channel = f.channel; floorTitle = f.title; }
+      const named = store.listAllChannels();
+      const want = sameWords(channelText.slice(0, 64));
+      const there = store.listChannelFlags().find((f) => f.title && named.includes(f.channel) && sameWords(f.title) === want);
+      if (there) channel = there.channel;
+      else {
+        const f = newFloorName(channelText.slice(0, 64), { channels: named, titles: floorTitles() });
+        if (f?.channel) { channel = f.channel; floorTitle = f.title; }
+      }
     }
     if (!agent && agentText && HAS_TEXT.test(agentText) && !idFromName(agentText)) {
-      agent = uniqueId('agent', new Set([...namedAgentIds(), ...store.listPersonas().filter((p) => p.channel === channel).map((p) => p.agent)]));
-      fallbackName = agentText.replace(/\s+/g, ' ').slice(0, 40);
+      const typed = agentText.replace(/\s+/g, ' ').slice(0, 40);
+      const here = store.listPersonas().filter((p) => p.channel === channel).map((p) => p.agent);
+      const profiles = store.listProfiles();
+      const there = channel ? here.find((id) => profiles[id]?.persona && sameWords(profiles[id].persona) === sameWords(typed)) : null;
+      if (there) agent = there;
+      else {
+        agent = uniqueId('agent', new Set([...namedAgentIds(), ...here]));
+        fallbackName = typed;
+      }
     }
     if (!hostId || !path || !channel || !agent) {
       return res.status(400).json({ error: 'host_id, path, channel and agent are required' });
@@ -7272,6 +7425,14 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (floorTitle && res.statusCode < 300) store.setFloorTitle(channel, floorTitle);
     return out;
   });
+
+  /** Words as Take a desk compares them with a title or a name: without
+   *  case or runs of spaces, the two things an id leaves out of a Latin
+   *  name and nothing more (an id also drops accents and punctuation, which
+   *  in another script can be the whole difference between two names). */
+  function sameWords(s) {
+    return String(s ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+  }
 
   /** Each floor's title, by id, for numbering a new floor's title. */
   function floorTitles() {
@@ -8438,6 +8599,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const raw = req.body?.agent;
     if (raw !== null && raw !== undefined && typeof raw !== 'string') return res.status(400).json({ error: 'Name the agent to lead the meeting, or null for no lead.', code: 'bad_agent' });
     const agent = str(raw);
+    // Only null or a missing key turns the lead off (0.17.15, QA's L1 on
+    // 0.17.14): an empty or blank name is a caller that meant to name an
+    // agent and sent nothing, and reading it as "no lead" switched a room's
+    // lead off with a 200 nobody asked for.
+    if (typeof raw === 'string' && !agent) return res.status(400).json({ error: 'Name the agent to lead the meeting, or null for no lead.', code: 'bad_agent' });
     if (agent && !room.participants.some((p) => p.agent === agent && !p.absent)) {
       return res.status(400).json({ error: `${agent} is not in this meeting, so it cannot lead it.`, code: 'not_in_meeting', agents: [agent] });
     }

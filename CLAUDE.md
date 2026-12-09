@@ -1170,6 +1170,171 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.17.15 round: several desks at once, and the backlog (2026-12-08)
+
+costmo's brief, in meeting room 74: the backlog owed to 0.17.15 first,
+then two more actions on Select desks, **New session** and **Model…**
+(model and effort), on the floor and in the phone's team and meeting
+menus. His points: `/clear` to a group leaves a different interface than
+a new session; operators will not know to type `/model` and `/effort`;
+the toolbar already wrapped awkwardly; and the meeting room's window gets
+nothing new ("Operators can do these things in bulk outside of meeting
+context, and I feel that is sufficient"). coordinator owned the round,
+led the meeting and was the one voice to him. Design was site-designer's.
+His rulings, by dialog unless quoted:
+- **A working desk in a bulk New session is skipped and said, never cut
+  off** ("Skip it, say why").
+- **New session asks nothing first; its count is on the control** ("No
+  confirm, count shown").
+- **Fewer words** (his words in the room: "Words add clutter, and
+  consuming screen space for words that people aren't going to need after
+  5-10 seconds should be a consideration"). So the chip is "Model…", the
+  dialog is two selects and Apply with no counts, no "keep as is" rows
+  ("—" is no change), no list of refused desks (each is said on its tag),
+  and what Apply saves is its title, not a line.
+- **The phone's conversation starts fresh on a new session**, as the
+  desktop's panel does (the phone follows `desk.session.session_id`;
+  single, bulk and `/clear` alike; earlier sessions stay in Sessions).
+- **In the room's participant list the lead is the flag before the name,
+  no word**, as on the floor; and the floor's plate flag is no taller than
+  the name (site-designer's rule: the pole spans the name's cap height).
+
+What the board does (`src/floor.js`, after the Autopilot route):
+- **Two routes, the Autopilot route's shape**: `{channel, agents[]}` or
+  `{id[, agents]}`, answered per desk as `results[]` (`bulkDesks`,
+  `BULK_MAX` 200). `POST /api/floor/desks/new` is the single desk's rule
+  (`switchable`, editor not OK) and a `reopen` of nothing for each desk it
+  can start. `POST /api/floor/desks/model {model?, effort?}` is `chatTo`
+  of `/model` then `/effort` per desk (effort is kept per model, so the
+  model goes first; a desk refused its model is not sent the effort), so
+  each is saved as the default for new sessions, as the desk's own selects
+  do. Codes: `bad_request`, `bad_agents`, `no_floor`, `bad_model`,
+  `bad_effort`, `meeting_ended`, and per desk `working`,
+  `held_by_editor`, `not_on_floor`, `not_in_meeting`, `desk_not_yours`.
+- **Another operator's desk is refused per desk** (`d.mine === false`):
+  `OWN_ROUTES` checks one `agent` and cannot see a list.
+- Capabilities `bulk_session` and `bulk_model`. Contract `board.mobile`
+  (file "contract v19", board v23), "several agents at once".
+
+The page (`src/ui/floor.js`, the lifted section "bulk selection: what the
+page decides", and the drawing after it):
+- **The toolbar is three fixed rows** (`SEL_BAND` 79, was 52): Nudge, Mark
+  read, Hide; Meeting room, New session, Model…; the line. Nothing jumps to
+  a second line by its counts any more (site-designer measured the worst
+  case at 533 and 409 of 598).
+- `sessionWhyNot` / `sessionPlan` / `sessionChip`, `modelChip`,
+  `modelPickStart` (the value every desk shares, else "—"; its readers are
+  passed in, since the section is lifted alone) and `modelPickSend` (only
+  what changed, never "—"). `BULK_KINDS` is the one list of kinds.
+- The room's lead select is a face (`meetingLeadFace`): with no lead, the
+  flag alone in a square the height of End meeting, muted; with one, the
+  flag and the name in the accent. The native select sits over it at
+  opacity 0, so the behaviour is the select's.
+
+The backlog:
+- **L1**: `/meeting/lead` refuses an empty or blank name (`bad_agent`);
+  only `null` or no key is off.
+- **L2**: a rerouted question is kept in the database (`lead_rerouted`,
+  the newest 500, not in backups), so a board restart before the deny is
+  delivered does not reroute it again.
+- **Info**: `passLeadMail` counts from when the desk was told it is in
+  this meeting (`room_told.told_at`, kept when the same room tells it
+  again), not the whole floor's mail.
+- **The reroute on a real Claude Code**: `lead-reroute-probe.sh`
+  (**measure-a-real-window**, 15). PASS: nothing stood for the operator,
+  the member's AskUserQuestion was denied naming the lead, and the lead's
+  conversation got the question naming the member. Seen there and not a
+  fault: the lead's next reply said it had no board messages yet, though
+  the line named message 1. The lead was told; whether it polls is the
+  agent's.
+- QA 9415, the lead select's footprint: the face above.
+- **QA's #84 list** (a helper in a worktree, brought over with `git
+  apply`):
+  - F2, F3: rows for `teamPlan`'s titles and Take a desk's lines for a
+    name in another script.
+  - F4: the Meetings window says a failed later read, never "No
+    meetings are open" over a list it could not read.
+  - F5: typed words that name what is there join it, as a Latin name
+    joins by its id. A floor titled "Отдел" or an agent named "设计师" on
+    that floor is that one (`sameWords`: case and runs of spaces aside),
+    not "Отдел 2" or a second desk.
+  - F6: Start reads the floor ids again (`loadFloors`), so the Folders
+    line after a refusal names the -2 folder the team was given.
+  - F1-r1 and F2-r1: `test:host` rows for the background Documents read,
+    which the host plays with `ORCH_DOCUMENTS_STANDIN` (a JSON file,
+    one host run each). A failed read is `<home>/Documents`, said once,
+    never an unhandled rejection that ends the host.
+
+What desktop-dev's walk of the bulk actions found on a real Claude Code,
+each a rule now:
+- **BREAK 1: Model… then New session was refused "in the middle of a
+  turn".** Measured on 2.1.339 through the tree's host, in a scratch copy
+  with `saveDefaults` pointed at a scratch file (`~/.claude/settings.json`
+  hashed the same before and after; never `/model` on the operator's
+  config). After a turn, `set_model` writes a `<local-command-stdout>Set
+  model to …` user record with `isReplay` and a uuid the host never sent,
+  and no `result` follows. The host read every replayed user record as
+  the receipt of a message, so the desk stood `working` until a next
+  turn that never came. Now only uuids this host wrote are receipts
+  (`Agent.sentIds` in `host/agent.js`). Probes that drove the Agent
+  directly did not reproduce it; only a real host did. The doubled
+  "/model model sonnet" line beside it is Claude Code's own
+  command-name record, drawn as it always has been.
+- **BREAK 2: the room's line said "New session" before the host had
+  acted.** The board accepting a desk is not the desk on a new
+  conversation. An accepted entry is `asked` and reads "starting" until
+  the desk's `session_id` moves (then "new session"), or an error turn
+  after the press arrives (then "Bo is working", or "Bo: not started";
+  `followBulk`). The line for New session and Model… is said even when
+  every desk was reached, and quietly (`missedNote`'s `quiet`, the
+  `missBar quiet` colours): it is a report, not a miss. It turns the miss
+  colour only for a real failure. A working desk skipped by his ruling
+  stays quiet.
+- site-designer's three (9460): the Model… dialog is as wide as its two
+  selects (`fit-content`), the selects use the app's `input` style, and
+  the line's words are the persona's.
+- seed-select's host answers `reopen` (a new session, or the refusal for
+  an agent named in `refuseReopen`), so check-bulk-session sees both.
+- **A new session empties the desk's thought bubble** (costmo, the same
+  evening, of desktop-dev's note from the patch B walk: "it always
+  bothered me a little … We can remove the thought bubble on a new
+  session"). `last_message` and `heard` count only turns of the
+  conversation the desk shows (`here` in `buildFloor`, against
+  `session.session_id`, else the hosted pin), so New session, several at
+  once and `/clear` all leave the bubble empty until the agent speaks or
+  is spoken to there. A desk with no known session keeps both. The phone
+  draws no desk line; contract board.mobile (board v23) says it.
+
+Tested by:
+- `test:agent` ("the local command's own echo is no turn"),
+  `test:floor` ("several desks at once: new session, model and effort",
+  and "a meeting's lead: this meeting's mail, a restart, an empty name"),
+  `test:service` ("Several desks at once (0.17.15)"), smoke;
+- **check-bulk-session.mjs** (30, in the release pages),
+  **check-select.mjs** (73; reads `SEL_BAND`), **check-meeting-lead.mjs**
+  (46: the face, the card's flag, the plate flag's height),
+  check-plate-fit (23);
+- mobile-scratch-board's `check.sh` ("several agents at once", 202 rows
+  in all), where a new session moves a real stand-in desk's `session_id`;
+- mutants `mutants-0-17-15-bulk.suite.json`, `mutants-0-17-15-lead.suite.json`
+  and `mutants-0-17-15-84.suite.json` (mutate-in-a-copy);
+  `mutants-0-17-15-bulk.page.json`, `mutants-0-17-15-lead.page.json` and
+  `mutants-0-17-15-84.page.json` (verify-ui-change);
+- check-empty-lists (9: F4's failed read), check-team (F6's -2 line).
+- What the mutant runs found, each a row now: a desk mid-tool-call with
+  its state idle is skipped as working (test:floor, `bk-tool`); a bulk
+  New session asks for no conversation even when the desk is on one
+  (the fixture's `bk-idle` has a session, so a mutant reopening
+  `sdk_session_id` is red; the first cut's mutant named `h.session_id`,
+  a field the row does not have, and survived as an equivalent); a
+  second Model… opens on what the desks share and Apply sends only what
+  changed (check-bulk-session; seed-select's host answers a `/model` or
+  `/effort` with a `model` event, as a real host does). The toolbar's
+  row mutants are read by check-bulk-session (`rowOf`), not
+  check-select. One survives by design: the page sending the desks it
+  cannot start too, because the board refuses the same desks by the
+  same rule (`switchable`) and the line says the same.
+
 ## The 0.17.14 round: a meeting's lead, and a sticky floor head (2026-12-08)
 
 costmo's brief, in meeting room 72, for all apps: "a simple, visual way to
@@ -1286,7 +1451,7 @@ Lessons from the round:
 Tested by:
 - `test:floor` ("a meeting's lead": the words, the plan, the reroute, the
   mail both ways, and a former lead) and `test:service` (a guest sets it);
-- **check-meeting-lead.mjs** (31 rows, release pages) and
+- **check-meeting-lead.mjs** (41 rows since the QA round, release pages) and
   mobile-scratch-board's `check.sh` ("meetings: a lead", 195 in all);
 - mutants `mutants-0-17-14-lead.suite.json` (27) and
   `mutants-0-17-14-lead.page.json` (12), plus the seven `lead:` entries
@@ -1335,8 +1500,12 @@ Lessons from the round:
 - **costmo commits mid-round, so a "HEAD" control may already hold your
   change.** A control at HEAD read green because HEAD was the fix: run
   the control at the commit named in the finding.
+- The fix round's mutants are `mutants-0-17-14-qa.suite.json` (M1, M1b,
+  K4; mutate-in-a-copy) and `mutants-0-17-14-qa.page.json` (L3, J5, L4;
+  verify-ui-change).
 
-Owed to 0.17.15 (answered on #85's threads and to QA on the board):
+Owed to 0.17.15 (answered on #85's threads and to QA on the board).
+**All closed in 0.17.15** ("The 0.17.15 round", above):
 - L1: `agent: ''` or whitespace on `/meeting/lead` turns the lead off with
   200. Refuse it; only `null` or a missing key means off.
 - L2: a board restart before a reroute's deny is delivered reroutes it
@@ -6297,6 +6466,7 @@ operator's live floor.
   | `host/canary.js` | `test:host` (`probeNode` only); the checks themselves only on a real Claude Code, `protocol-probe.mjs` (**measure-a-real-window**) |
   | `src/updates.js`, `host/update.js` | `test:update` |
   | a meeting's lead (`meetingLead`, `leadReroute`, `leadNoticePlan`, `passLeadMail`, `/api/floor/meeting/lead`, the page's lead select, flag and Meetings row) | `test:floor`, `test:service`, **check-meeting-lead**, and mobile-scratch-board's `check.sh`; the plate flag also **check-plate-fit** |
+  | several desks at once (`bulkDesks`, `/api/floor/desks/new`, `/api/floor/desks/model`, the page's `sessionPlan`, `modelPick*`, the selection toolbar's rows) | `test:floor`, `test:service`, **check-bulk-session**, **check-select**, and mobile-scratch-board's `check.sh` |
   | auto-nudge (`autopilot*`, `desk_autopilot`, `/api/floor/autopilot`, the page's auto-nudge sections) | `test:autopilot`, `test:floor`, `test:service`, **check-autopilot.mjs**, and mobile-scratch-board's `check.sh`; the meeting bar's row also **check-plate-fit** and **check-meeting**; the rule on a real Claude Code, `autopilot-probe.sh` (**measure-a-real-window**) |
 | `src/uploads.js` | `test:floor`, and `test:host`, whose board runs it |
   | `host/uploads.js` | `test:host`, and `test:floor`, which reads its header |

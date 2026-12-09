@@ -580,6 +580,95 @@ try {
   eq((await fetch(`${HOST}/api/floor/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: CH, agent: 'nobody-hosts-me' }) })).status, 409,
     'a desk no host runs has no folder to list');
 
+  /* ── several desks at once (0.17.15) ───────────────────────────────────────
+   * New session and model+effort from Select desks and the phone's menus:
+   * the one-desk control desk by desk, each desk answered. Its own floor, so
+   * nothing here changes what the sections around it read of CH. */
+  console.log('\nseveral desks at once: new session, model and effort');
+  {
+    const BF = 'bulk-floor';
+    const workFull = () => fetch(`${HOST}/api/host/work?host_id=h-open&wait=0`, { headers: HK }).then((r) => r.json()).then((w) => w.work ?? []);
+    const bulk = (path, body) => fetch(`${HOST}/api/floor/desks/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      .then(async (r) => ({ status: r.status, body: await r.json() }));
+    await register({ channel: BF, agent: 'bk-idle', cwd: '/repo/bk-idle', window: '@21', scope: 'project', session_id: 'sess-bk-idle' });
+    await register({ channel: BF, agent: 'bk-busy', cwd: '/repo/bk-busy', window: '@22', scope: 'project' });
+    await register({ channel: BF, agent: 'bk-editor', cwd: '/repo/bk-editor', outside_pid: 5151 });
+    eq((await hostEvents([{ type: 'state', channel: BF, agent: 'bk-busy', state: 'working' }])).applied, 1, 'the fixture: bk-busy is mid-turn');
+    await workFull();
+    eq(deskOf(await floor(), 'bk-idle', BF)?.hosted?.session_id, 'sess-bk-idle', 'the fixture: bk-idle is on a conversation, so a reopen of it would name one');
+    const caps = (await floor()).capabilities ?? [];
+    eq([caps.includes('bulk_session'), caps.includes('bulk_model')], [true, true], 'the board says it takes both, so a phone knows before it offers them');
+
+    let r = await bulk('new', { channel: BF, agents: ['bk-idle', 'bk-busy', 'bk-editor', 'bk-nobody'] });
+    eq(r.status, 200, 'a new session for four desks answers once');
+    eq(r.body.results.map((x) => `${x.agent}:${x.ok}:${x.code ?? ''}`), ['bk-idle:true:', 'bk-busy:false:working', 'bk-editor:false:held_by_editor', 'bk-nobody:false:not_on_floor'],
+      'each desk by the single desk\'s rule: the idle one starts new, the busy one is skipped, never cut off (costmo: "Skip it, say why"), an editor\'s is not taken');
+    eq(/working/.test(r.body.results[1].error) && /not cut off/.test(r.body.results[1].error), true, 'and the skip says why in words a line can carry');
+    let w = await workFull();
+    eq(w.map((x) => `${x.kind}:${x.agent}:${x.payload.session_id}`), ['reopen:bk-idle:null'], 'only the idle desk\'s host is asked, for a reopen of nothing: a new conversation');
+    eq(r.body.ok, true, 'ok while any desk took it');
+
+    r = await bulk('new', { channel: BF, agents: [] });
+    eq([r.status, r.body.code], [400, 'bad_agents'], 'an empty list is refused, not read as everyone');
+    r = await bulk('new', { channel: BF });
+    eq([r.status, r.body.code], [400, 'bad_agents'], 'and so is no list, on a floor');
+    r = await bulk('new', { channel: 'no-such-floor', agents: ['x'] });
+    eq([r.status, r.body.code], [404, 'no_floor'], 'a floor that is not there is said');
+
+    r = await bulk('model', { channel: BF, agents: ['bk-idle', 'bk-busy'] });
+    eq([r.status, r.body.code], [400, 'bad_request'], 'model or effort is required');
+    r = await bulk('model', { channel: BF, agents: ['bk-idle'], effort: 'enormous' });
+    eq([r.status, r.body.code], [400, 'bad_effort'], 'an effort that is not one of Claude Code\'s is refused before anything is sent');
+    r = await bulk('model', { channel: BF, agents: ['bk-idle'], model: 'two words' });
+    eq([r.status, r.body.code], [400, 'bad_model'], 'and a model name with a space in it');
+    r = await bulk('model', { channel: BF, agents: ['bk-idle', 'bk-busy', 'bk-nobody'], model: 'sonnet', effort: 'HIGH' });
+    eq(r.body.results.map((x) => `${x.agent}:${x.ok}:${x.model ?? ''}:${x.effort ?? ''}`), ['bk-idle:true:sonnet:high', 'bk-busy:true:sonnet:high', 'bk-nobody:false::'],
+      'model and effort go to every desk the chat route would take, a working one included (a command waits in its turn, as the desk\'s own select does)');
+    w = await workFull();
+    eq(w.map((x) => `${x.kind}:${x.agent}:${x.payload.text}`), ['chat:bk-idle:/model sonnet', 'chat:bk-idle:/effort high', 'chat:bk-busy:/model sonnet', 'chat:bk-busy:/effort high'],
+      'each desk is sent the model first, then the effort: effort is kept per model');
+    r = await bulk('model', { channel: BF, agents: ['bk-busy', 'bk-editor'], effort: 'low' });
+    eq(r.body.results.map((x) => `${x.agent}:${x.ok}:${x.code ?? ''}`), ['bk-busy:true:', 'bk-editor:false:held_by_editor'], 'effort alone is enough, and a desk an editor holds is refused by the chat route\'s own rule');
+    w = await workFull();
+    eq(w.map((x) => x.payload.text), ['/effort low'], 'and only the effort is sent');
+    r = await bulk('model', { channel: BF, agents: ['bk-idle', 'bk-gone'], model: 'opus' });
+    eq(r.body.results.map((x) => `${x.agent}:${x.ok}:${x.code ?? ''}`), ['bk-idle:true:', 'bk-gone:false:not_on_floor'], 'a desk not on the floor is said, the rest are sent');
+    await workFull();
+    // A desk whose newest turn is a tool call is mid-turn whatever its state
+    // says (isWorking): the single desk's rule reads its last turn, and a
+    // bulk New session reads the same, so it is skipped too.
+    await register({ channel: BF, agent: 'bk-tool', cwd: '/repo/bk-tool', window: '@23', scope: 'project' });
+    await hostEvents([{ type: 'turn', channel: BF, agent: 'bk-tool', role: 'tool', text: 'Bash: make' }]);
+    await workFull();
+    eq(deskOf(await floor(), 'bk-tool', BF)?.hosted?.state === 'working', false, 'the fixture: bk-tool\'s state is not working, only its last turn is a tool call');
+    r = await bulk('new', { channel: BF, agents: ['bk-tool'] });
+    eq(r.body.results.map((x) => `${x.agent}:${x.ok}:${x.code ?? ''}`), ['bk-tool:false:working'], 'a desk mid-tool-call is skipped as working, never cut off');
+    eq((await workFull()).filter((x) => x.kind === 'reopen').length, 0, 'and its host is asked nothing');
+    // The thought bubble is the conversation the desk is on (costmo,
+    // 2026-12-08: "We can remove the thought bubble on a new session").
+    await register({ channel: BF, agent: 'bk-said', cwd: '/repo/bk-said', window: '@24', scope: 'project', session_id: 'sess-said-1' });
+    await hostEvents([
+      { type: 'turn', channel: BF, agent: 'bk-said', session_id: 'sess-said-1', role: 'user', text: 'the old question' },
+      { type: 'turn', channel: BF, agent: 'bk-said', session_id: 'sess-said-1', role: 'assistant', text: 'the old answer' },
+    ]);
+    let said = deskOf(await floor(), 'bk-said', BF);
+    eq([said?.last_message?.text, said?.heard], ['the old answer', null], 'the fixture: the bubble shows what the agent last said');
+    await hostEvents([{ type: 'session', channel: BF, agent: 'bk-said', session_id: 'sess-said-2', cwd: '/repo/bk-said' }]);
+    said = deskOf(await floor(), 'bk-said', BF);
+    eq([said?.hosted?.session_id, said?.last_message, said?.heard], ['sess-said-2', null, null], 'on a new session the bubble is empty: the last conversation\'s line is not this one\'s, and its question is not one this desk was asked');
+    await hostEvents([{ type: 'turn', channel: BF, agent: 'bk-said', session_id: 'sess-said-2', role: 'user', text: 'a new question' }]);
+    said = deskOf(await floor(), 'bk-said', BF);
+    eq([said?.last_message, !!said?.heard], [null, true], 'asked something there, it is heard');
+    await hostEvents([{ type: 'turn', channel: BF, agent: 'bk-said', session_id: 'sess-said-2', role: 'assistant', text: 'the new answer' }]);
+    said = deskOf(await floor(), 'bk-said', BF);
+    eq([said?.last_message?.text, said?.heard], ['the new answer', null], 'and what it says there is the bubble');
+    await workFull();
+    // Leave the fixture's desks off the host's list, so later registrations of
+    // this host carry nothing the sections after this one would read.
+    for (const a of ['bk-idle', 'bk-busy', 'bk-editor', 'bk-tool', 'bk-said']) known.delete(a);
+    await register({ channel: CH, agent: 'wanderer', cwd: '/repo/wanderer', window: '@7', scope: 'project' });
+  }
+
   /* ── opening a conversation to read, as it was (issue #8, Remaining 4) ──────
    * The board's own copy of a conversation is a tail, so reading one means
    * the host reading the whole transcript and the board holding it — in
@@ -1066,6 +1155,39 @@ try {
     rr = await take({ host_id: 'h-open', path: '/repo/zeta-newest', channel: CH, agent: 'fresh', agent_text: '设计师' });
     eq([rr.status, (await rr.json()).agent], [200, 'fresh'], 'and the words are read only in place of a missing id: a sent id stands');
     await takeWork();
+
+    // Words that name what is there join it, as a Latin name joins by its id
+    // (0.17.15, QA's #84 F5: "Отдел" typed new beside "Отдел" made "Отдел 2",
+    // and a second "设计师" a second desk of that name).
+    const titled = async (t) => (await floor()).channels.filter((c) => c.title === t).map((c) => c.channel);
+    rr = await take({ host_id: 'h-open', path: '/repo/zeta-newest', channel: '', channel_text: 'команда', agent: 'joiner' });
+    const joinedFloor = await rr.json();
+    eq([rr.status, joinedFloor.channel], [200, intl.channel], 'a floor typed in another script, as a floor titled so is there already, is that floor (case aside, as an id)');
+    eq([await titled('Команда'), await titled('Команда 2'), await titled('команда')], [[intl.channel], [], []], 'and no second floor of that name is made');
+    await takeWork();
+    rr = await take({ host_id: 'h-open', path: '/repo/zeta-newest', channel: '', channel_text: 'Команда', agent: '', agent_text: '设计师' });
+    const joinedDesk = await rr.json();
+    eq([rr.status, joinedDesk.channel, joinedDesk.agent], [200, intl.channel, intl.agent], 'an agent typed in another script, as an agent of that name is on the floor, is that agent');
+    eq((await floor()).channels.find((c) => c.channel === intl.channel)?.desks.filter((d) => d.persona === '设计师').length, 1, 'and no second desk of that name is made');
+    await takeWork();
+
+    // Take a desk's other lines for a name in another script, each read red
+    // without it (0.17.15, QA's #84 F3).
+    eq(intl.agent, 'agent', 'the fixture: the first fallback agent, named 设计师, is `agent`, on a floor other than CH');
+    rr = await take({ host_id: 'h-open', path: '/repo/zeta-newest', channel: CH, agent: '', agent_text: 'Аналитик' });
+    const analyst = await rr.json();
+    eq([rr.status, analyst.agent === intl.agent, await deskAt(CH, analyst.agent)], [200, false, { title: (await floor()).channels.find((c) => c.channel === CH)?.title ?? null, persona: 'Аналитик' }],
+      'a new agent in another script never takes an id the board keeps a name for on another floor, so it wears its own name, not that one\'s');
+    await takeWork();
+    const long = 'Д'.repeat(45);
+    rr = await take({ host_id: 'h-open', path: '/repo/zeta-newest', channel: CH, agent: '', agent_text: long });
+    const longOne = await rr.json();
+    eq([rr.status, (await deskAt(CH, longOne.agent))?.persona], [200, 'Д'.repeat(40)], 'a name in another script is kept to its first 40 characters, as any name is');
+    await takeWork();
+    rr = await take({ host_id: 'h-open', path: '/repo/elsewhere-bound', channel: '', channel_text: 'Склад', agent: 'y' });
+    eq([rr.status, (await rr.json()).code], [409, 'other_board'], 'the fixture: a take onto a floor typed in another script, refused in seatDesk after the names pass (a folder of another instance, not named)');
+    eq([await titled('Склад'), (await (await fetch(`${HOST}/api/state`)).json()).channels?.some((c) => c.title === 'Склад')], [[], false], 'a take refused past the name check leaves no floor titled with the words, on either view');
+    eq(await takeWork(), [], 'and queues nothing');
   }
 
   /* A release: a folder bound to another instance, taken here because the
@@ -3739,10 +3861,57 @@ try {
     };
     const { deskRows } = await lift('  /* ---------- a desk\'s place on the floor: what the page decides ---------- */',
       '  /* ---------- a desk\'s place on the floor: the drawing ---------- */', ['deskRows']);
-    const { checkedDesks, nudgePlan, messagePlan, nudgeChip, readPlan, readChip, hideChip, nudgeOutcome, aheadOf, bulkWait, bulkTag, bulkSummary, missedNote, bulkKept } = await lift(
+    const { checkedDesks, nudgePlan, messagePlan, nudgeChip, readPlan, readChip, hideChip, nudgeOutcome, aheadOf, bulkWait, bulkTag, bulkSummary, missedNote, bulkKept,
+      sessionPlan, sessionChip, modelChip, modelPickStart, modelPickSend } = await lift(
       '  /* ---------- bulk selection: what the page decides ---------- */',
       '  /* ---------- bulk selection: the drawing ---------- */',
-      ['checkedDesks', 'nudgePlan', 'messagePlan', 'nudgeChip', 'readPlan', 'readChip', 'hideChip', 'nudgeOutcome', 'aheadOf', 'bulkWait', 'bulkTag', 'bulkSummary', 'missedNote', 'bulkKept']);
+      ['checkedDesks', 'nudgePlan', 'messagePlan', 'nudgeChip', 'readPlan', 'readChip', 'hideChip', 'nudgeOutcome', 'aheadOf', 'bulkWait', 'bulkTag', 'bulkSummary', 'missedNote', 'bulkKept',
+        'sessionPlan', 'sessionChip', 'modelChip', 'modelPickStart', 'modelPickSend']);
+    {
+      // 0.17.15: New session and Model… on the checked desks (costmo,
+      // 2026-12-08; his rulings by dialog: a working desk is skipped and
+      // said, and nothing asks first).
+      const live = (agent, more = {}) => ({ agent, persona: agent.toUpperCase(), hosted: { live: true, held: 'floor' }, ...more });
+      const ds = [
+        live('idle'),
+        live('busy', { working: true }),
+        live('ed', { hosted: { live: true, held: 'editor' } }),
+        live('away', { hosted: { live: false } }),
+        live('theirs', { mine: false }),
+        live('mine', { mine: true }),
+      ];
+      const sp = sessionPlan(ds);
+      eq([sp.send.map((e) => e.agent), sp.blocked.map((b) => `${b.agent}:${b.reason}`)],
+        [['idle', 'mine'], ['busy:working', 'ed:open in another app', 'away:not reachable', 'theirs:not yours']],
+        'New session sends to the idle desks only: a working desk is skipped, never cut off, and an editor\'s, an unreachable one and another operator\'s are said');
+      const sc = sessionChip(sp);
+      eq([sc.text, sc.disabled, /2 desks/.test(sc.title), /BUSY: working/.test(sc.title)], ['New session · 2', false, true, true], 'its control carries the count before it is pressed (no confirmation), and names each desk it leaves out');
+      eq([sessionChip(sessionPlan([ds[1]])).text, sessionChip(sessionPlan([ds[1]])).disabled], ['New session', true], 'with nothing it could start, no count and disabled');
+      eq([modelChip([]).disabled, modelChip(ds).disabled, modelChip(ds).text], [true, false, 'Model…'], 'Model… is disabled only with nothing checked');
+      const fam = (s) => (s?.model ? String(s.model).replace(/^claude-([a-z]+).*/, '$1') : '');
+      const eff = (s) => s?.effort ?? '';
+      const two = [{ session: { model: 'claude-opus-5-5', effort: 'high' } }, { session: { model: 'claude-opus-5-5', effort: 'low' } }];
+      eq(modelPickStart(two, fam, eff), { model: 'opus', effort: '' }, 'the dialog opens on the value every desk shares, and "—" where they differ');
+      eq(modelPickStart([{ session: null }, two[0]], fam, eff), { model: '', effort: '' }, 'a desk with no known model is a difference, not agreement');
+      eq(modelPickSend({ model: 'opus', effort: '' }, { model: 'opus', effort: '' }), null, 'Apply sends nothing while nothing changed');
+      eq(modelPickSend({ model: 'opus', effort: '' }, { model: 'sonnet', effort: '' }), { model: 'sonnet' }, 'a changed model alone is sent alone');
+      eq(modelPickSend({ model: 'opus', effort: '' }, { model: 'opus', effort: 'max' }), { effort: 'max' }, 'a chosen effort alone is sent alone');
+      eq(modelPickSend({ model: 'opus', effort: 'high' }, { model: '', effort: 'high' }), null, 'and "—" is never sent: it is no change');
+      eq(modelPickSend({ model: 'opus', effort: 'high' }, { model: 'opus', effort: '' }), null, 'for the effort too');
+      const rec = { kind: 'session', at: 1, entries: [{ agent: 'idle', state: 'done' }, { agent: 'busy', persona: 'Bo', state: 'failed', code: 'working', words: 'BUSY is working.' }, { agent: 'ed', persona: 'Ed', state: 'refused', words: 'open in another app' }] };
+      eq([bulkTag(rec, 'idle', null).text, bulkTag(rec, 'busy', null).text, bulkTag(rec, 'busy', null).title], ['new session', 'working', 'BUSY is working.'], 'each desk\'s tag says what became of it, a refusal in short form with the board\'s words on hover');
+      eq(bulkSummary(rec), 'New session on 1 · Bo is working · Ed: open in another app', 'the room\'s line counts the started and names each skipped agent by its name and why (site-designer, after the walk)');
+      eq(missedNote({ session: rec }), { text: 'New session on 1 · Bo is working · Ed: open in another app', title: 'busy: BUSY is working.\ned: open in another app', quiet: true }, 'and is said on the room once selection closes, quietly: a skip is not an error');
+      const asked = { kind: 'session', at: 1, entries: [{ agent: 'a', state: 'asked' }, { agent: 'b', state: 'asked' }, { agent: 'c', state: 'done' }] };
+      eq([bulkSummary(asked), bulkTag(asked, 'a', null).text], ['New session on 1 · starting on 2', 'starting'], 'a desk whose host was asked is "starting" until its conversation moves (desktop-dev\'s walk: the line said done before the host refused)');
+      const hostSaid = { kind: 'session', at: 1, entries: [{ agent: 'a', persona: 'Ada', state: 'failed', code: null, words: 'not reopened — the host could not' }] };
+      eq([bulkSummary(hostSaid), missedNote({ session: hostSaid }).quiet], ['Ada: not started', false], 'a host that did not start it is said, and the line is not quiet');
+      const mrec = { kind: 'model', at: 2, model: 'opus', effort: 'high', entries: [{ agent: 'idle', state: 'done', model: 'opus', effort: 'high' }, { agent: 'ed', state: 'failed', words: 'open in another app' }] };
+      eq([bulkTag(mrec, 'idle', null).text, bulkTag(mrec, 'ed', null).text], ['opus · high', 'not set'], 'after Model…, each desk\'s tag is what it was sent, or not set');
+      eq(bulkSummary(mrec), 'Opus · high on 1 · ed: not set', 'and the line says what was set and where it was not');
+      eq(missedNote({ model: { ...mrec, entries: [mrec.entries[0]] } }), { text: 'Opus · high on 1', title: '', quiet: true }, 'a Model… that reached every desk still says so on the room, quietly (nothing else on screen says it worked)');
+      eq(missedNote({ session: { ...rec, entries: [rec.entries[0]] } })?.text, 'New session on 1', 'and so does a New session');
+    }
     {
       // Issue #74: a typed room message reaches a desk whose own Claude Code
       // is asking (the host holds it until the answer); a nudge still waits.
@@ -3911,7 +4080,7 @@ try {
 
     // Selection closes itself once an action is sent (costmo, 2026-11-14),
     // so what it did not reach is said on the room, and only that.
-    eq(missedNote({ nudge: rec }), { text: 'nudge: 1 nudged · 1 in line · 2 not nudged — ed, hook', title: 'ed: held\nhook: no host' },
+    eq(missedNote({ nudge: rec }), { text: 'nudge: 1 nudged · 1 in line · 2 not nudged — ed, hook', title: 'ed: held\nhook: no host', quiet: false },
       'a room whose nudge missed desks keeps one line: every desk counted, the missed ones named, each reason on hover');
     eq(missedNote({ nudge: { kind: 'nudge', entries: [{ agent: 'win', state: 'sent' }, { agent: 'cold', state: 'line', host: 'openbox' }] } }), null,
       'a nudge that has missed nobody leaves nothing on the room, in line or landed');
@@ -3927,7 +4096,7 @@ try {
     eq([missedNote(kept), !!kept.read], [null, false], 'so its line is gone');
     eq(bulkWait(kept.nudge.entries, 'cold', true)?.note, 'opening its window — the host waits up to 45 s for it', 'and the desk in line still waits on the same facts');
     kept.nudge.entries[0].state = 'failed'; kept.nudge.entries[0].words = 'never came up';
-    eq(missedNote(kept), { text: 'nudge: 1 not nudged — cold', title: 'cold: never came up' }, 'a nudge that fails after that is new, and the room says it');
+    eq(missedNote(kept), { text: 'nudge: 1 not nudged — cold', title: 'cold: never came up', quiet: false }, 'a nudge that fails after that is new, and the room says it');
     eq(bulkKept({ nudge: { kind: 'nudge', entries: [{ agent: 'win', state: 'sent' }] } }), null, 'with nothing in line, a seen room keeps nothing');
 
     // Decided 5: a desk's unread pill opens its backlog dialog every time.
@@ -7388,6 +7557,12 @@ try {
     const ids2 = (cj2.agents ?? []).map((a) => a.agent);
     eq([cj1.ok, cj2.ok, ids1.length, ids2.length, ids2.some((x) => ids1.includes(x))], [true, true, 2, 2, false],
       'a second team in another script takes fallback ids the first team\'s agents do not have');
+    // The route hands teamPlan the board's titles (0.17.15, QA's #84 F2: only
+    // the pure teamPlan was read). The first "日本語" stands beside the
+    // fallback floors other names hold, and the second is numbered against it.
+    const fallbackFloors = (await floor()).channels.filter((c) => /^team(-\d+)?$/.test(c.channel) && c.channel !== cj1.channel && c.title !== '日本語');
+    eq([fallbackFloors.length > 0, /^team-\d+$/.test(cj1.channel ?? ''), cj1.title, cj2.title], [true, true, '日本語', '日本語 2'],
+      'through the route: a first team in another script is titled as typed beside other teams\' fallback floors, and a second of the same name is numbered against it');
     const cf = await floor();
     eq([...ids1.map((a) => deskOf(cf, a, cj1.channel)?.persona ?? null), ...ids2.map((a) => deskOf(cf, a, cj2.channel)?.persona ?? null)], ['设计师', 'Δέλτα', '作家', 'Ωμέγα'],
       'and each team\'s agents wear the names typed for that team');
@@ -7711,6 +7886,101 @@ try {
     const after = [];
     for (let i = 0; i < 3; i++) { await floor(); after.push(...(await lWork()).filter((x) => x.kind === 'chat' && x.agent === 'lia')); await sleep(300); }
     eq([...entered, ...after].filter((x) => new RegExp(`^<${LEAD_NOTICE_TAG}>.*left the meeting, so a question`).test(x.payload.text)).map((x) => x.payload.text), [], 'in the new room she is told nothing of max: a move takes what she waited for with the old room');
+  }
+
+  {
+    // 0.17.15, QA's owed items from 0.17.14: a lead's mail counted from this
+    // meeting only (Info), a rerouted question kept across a board restart
+    // (L2), and an empty name refused (L1). Last in the suite on purpose: it
+    // restarts the board a second time, and everything the board keeps in
+    // memory is gone after it (the first restart is in the section before
+    // "Needs you and Meetings in windows of their own").
+    console.log('\na meeting\'s lead: this meeting\'s mail, a restart, an empty name (0.17.15)');
+    const RCH = 'lead-restart';
+    const rHK2 = { 'content-type': 'application/json', 'x-orchestratinator-key': KEY };
+    const rDesks = ['oda', 'obi', 'ory'].map((a) => ({ channel: RCH, agent: a, cwd: `/repo/${a}`, session_id: `sdk-${a}` }));
+    const reg = () => fetch(`${HOST}/api/host/register`, { method: 'POST', headers: rHK2, body: JSON.stringify({ host_id: 'h-lr', name: 'lrbox', tmux: 'orch', protocol: PROTOCOL, desks: rDesks }) }).then((r) => r.json());
+    const rEv = (events) => fetch(`${HOST}/api/host/events`, { method: 'POST', headers: rHK2, body: JSON.stringify({ host_id: 'h-lr', events }) }).then((r) => r.json());
+    const rWork = () => fetch(`${HOST}/api/host/work?host_id=h-lr&wait=0`, { headers: rHK2 }).then((r) => r.json()).then((b) => b.work ?? []);
+    const rop = (path, body) => fetch(`${HOST}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      .then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
+    const rmcp = async (agent, tool, args = {}) => {
+      const h = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'X-Channel': RCH, 'X-Agent': agent, 'x-orchestratinator-key': KEY };
+      const init = await fetch(`${HOST}/mcp`, { method: 'POST', headers: h, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'floor-test', version: '0' } } }) });
+      await init.text();
+      const sid = init.headers.get('mcp-session-id');
+      await fetch(`${HOST}/mcp`, { method: 'POST', headers: { ...h, 'mcp-session-id': sid }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) }).then((r) => r.text());
+      const r = await fetch(`${HOST}/mcp`, { method: 'POST', headers: { ...h, 'mcp-session-id': sid }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: tool, arguments: args } }) });
+      const text = await r.text();
+      const data = text.includes('data:') ? text.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5)).join('') : text;
+      return JSON.parse(JSON.parse(data).result.content[0].text);
+    };
+    const leadLinesTo = async (agent, ms) => {
+      const out = [];
+      for (const end = Date.now() + ms; Date.now() < end;) {
+        out.push(...(await rWork()).filter((x) => x.kind === 'chat' && x.agent === agent && new RegExp(`^<${LEAD_NOTICE_TAG}>`).test(x.payload.text)));
+        await sleep(400);
+      }
+      return out;
+    };
+    await reg();
+    for (const d of rDesks) await post({ channel: RCH, agent: d.agent, session_id: d.session_id, hook_event_name: 'SessionStart', cwd: d.cwd });
+
+    // Info: mail obi wrote oda before this meeting, still unread, is not
+    // this meeting's. A whole second apart, since the board's times are to
+    // the second.
+    await rmcp('oda', 'whoami');
+    await rmcp('obi', 'send_message', { to: 'oda', body: 'From before any meeting.' });
+    await sleep(1100);
+    const room = await rop('/api/floor/meeting', { channel: RCH, agents: ['oda', 'obi', 'ory'] });
+    eq(room.status, 200, 'the fixture: a meeting of three, one of them with unread mail from before it');
+    const rid = room.body.room.id;
+    await floor();
+    eq((await rWork()).filter((w) => w.kind === 'chat').map((w) => w.agent).sort(), ['obi', 'oda', 'ory'], 'the fixture: each is told it is in the room');
+    eq((await rop('/api/floor/meeting/lead', { id: rid, agent: 'oda' })).body.lead?.agent, 'oda', 'the fixture: oda leads');
+    await floor();
+    await rWork();
+    const fresh = (await rmcp('obi', 'send_message', { to: 'oda', body: 'Written in this meeting.' })).id;
+    const odaLines = await leadLinesTo('oda', 7500);
+    eq(odaLines.map((x) => new RegExp(`^<${LEAD_NOTICE_TAG}>obi sent you, as this meeting's lead, board message ${fresh}\\. Poll your messages`).test(x.payload.text)), [true],
+      `the lead is told of this meeting's message alone, not the one from before it (QA's Info on 0.17.14) — ${odaLines.map((x) => x.payload.text).join(' | ')}`);
+    await rmcp('oda', 'poll_messages', {});
+
+    // L2: a question passed to the lead, then the board restarted before the
+    // member's host answered, then the same ask said again.
+    const RQ = { questions: [{ header: 'Go', question: 'Go ahead with the rename?', options: [{ label: 'Yes' }, { label: 'No' }], multiSelect: false }] };
+    const rAsk = (agent, rq) => ({ type: 'ask', channel: RCH, agent, session_id: `sdk-${agent}`, request_id: rq, kind: 'question', tool: 'AskUserQuestion', summary: 'asked', tool_input: RQ });
+    const rNotes = async () => ((await (await fetch(`${HOST}/api/floor/meeting/turns?id=${rid}&limit=1`)).json()).notes ?? []).filter((n) => n.code === 'lead_rerouted').length;
+    const rMails = async () => {
+      const { default: Database } = await import('better-sqlite3');
+      const db = new Database(DB_PATH, { readonly: true });
+      try { return db.prepare(`SELECT count(*) n FROM messages WHERE channel = ? AND from_agent = 'ory' AND to_agent = 'oda' AND body LIKE '%Go ahead with the rename?%'`).get(RCH).n; } finally { db.close(); }
+    };
+    await rEv([rAsk('ory', 'lr-1')]);
+    const w1 = await rWork();
+    eq([w1.filter((x) => x.kind === 'permission' && x.agent === 'ory').map((x) => x.payload.request_id), w1.some((x) => x.kind === 'chat' && x.agent === 'oda' && /asked the operator/.test(x.payload.text)), await rMails(), await rNotes()],
+      [['lr-1'], true, 1, 1], 'the fixture: ory\'s question went to oda (one deny, one line, one message, one note)');
+    await rmcp('oda', 'poll_messages', {});
+    server.kill();
+    await sleep(300);
+    server = startServer();
+    if (!(await waitHealthy())) throw new Error('the board did not come back the second time');
+    await reg();
+    await rEv([rAsk('ory', 'lr-1')]);
+    await floor();
+    const w2 = await rWork();
+    eq([w2.filter((x) => x.kind === 'permission' && x.agent === 'ory').length, w2.filter((x) => x.kind === 'chat' && x.agent === 'oda' && /asked the operator/.test(x.payload.text)).length, await rMails(), await rNotes()],
+      [0, 0, 1, 1], 'said again after a board restart, it is not passed on a second time: no second deny, line, message or note (QA\'s L2 on 0.17.14)');
+    eq(deskOf(await floor(), 'ory', RCH)?.permission ?? null, null, 'and it does not stand for the operator either');
+    await rEv([rAsk('ory', 'lr-2')]);
+    eq((await rWork()).filter((x) => x.kind === 'permission' && x.agent === 'ory').map((x) => x.payload.request_id), ['lr-2'], 'a new question after the restart is passed on as before');
+
+    // L1: an empty or blank name is refused, and only null or no key is off.
+    const blank = [await rop('/api/floor/meeting/lead', { id: rid, agent: '' }), await rop('/api/floor/meeting/lead', { id: rid, agent: '  \t' })];
+    eq(blank.map((x) => [x.status, x.body.code]), [[400, 'bad_agent'], [400, 'bad_agent']], 'an empty or blank agent is refused as bad_agent (QA\'s L1 on 0.17.14)');
+    eq((await floor()).meetings.find((m) => m.id === rid)?.lead?.agent, 'oda', 'and the lead is unchanged');
+    const off = await rop('/api/floor/meeting/lead', { id: rid });
+    eq([off.status, off.body.lead], [200, null], 'no agent key at all turns the lead off, as null does');
   }
 
 } catch (err) {

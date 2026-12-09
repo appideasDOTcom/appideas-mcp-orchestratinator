@@ -2712,6 +2712,75 @@ try {
     assert(await until(async () => { const f = await floor(); return ['planner', 'seed-buyer'].every((a) => deskOn(f, 'garden-planner', a)?.hosted?.state === 'offline') && deskOn(f, 'seed-room', 'planner')?.hosted?.state === 'offline' ? true : null; }, 20000), 'the fixture: all offline again');
   }
 
+  /* ── the Documents folder, read in the background (QA's #84 F1 re-measure) ─
+   * On Windows the read is a PowerShell start, seconds when cold, so the host
+   * registers without waiting on it and registers again when it answers
+   * with another folder; a team waits for it; and a read that fails is
+   * <home>/Documents, never an unhandled rejection that ends the host. The
+   * answer is played by ORCH_DOCUMENTS_STANDIN (host/index.js), one host
+   * run each, because each run reads it once. */
+  console.log('\n  the Documents folder, read in the background');
+  {
+    const deskOn = (f, ch, a) => f.channels.find((c) => c.channel === ch)?.desks.find((d) => d.agent === a);
+    const docsOf = async () => (await (await json('/api/floor/folders')).json()).hosts.find((h) => h.host_id === 'host-test-1')?.documents ?? null;
+    const standin = `${FIX}/documents-standin.json`;
+    const restart = async (env = {}) => {
+      const exited = new Promise((done) => host.once('exit', done));
+      host.kill('SIGTERM');
+      await Promise.race([exited, sleep(25000)]);
+      host = startHost('host-test-1', env);
+      return host;
+    };
+    const leaveTeam = async (channel, agent) => {
+      eq((await json('/api/floor/desk/leave', { channel, agent })).status, 200, `the fixture: ${channel}'s ${agent} left`);
+      assert(await until(async () => (deskOn(await floor(), channel, agent)?.hosted?.state === 'offline' ? true : null), 20000), `the fixture: ${channel}'s ${agent} offline again`);
+    };
+
+    // An answer that differs: one more registration, not the next heartbeat
+    // (a minute). No work is sent in this run, because a bind registers too.
+    const oneDrive = `${HOME}/OneDrive/Documents`;
+    mkdirSync(oneDrive, { recursive: true });
+    writeFileSync(standin, JSON.stringify({ dir: oneDrive, after_ms: 3000 }));
+    eq(await docsOf(), join(HOME, 'Documents'), 'the fixture: the board has the last run\'s <home>/Documents');
+    const t0 = Date.now();
+    const h1 = await restart({ ORCH_DOCUMENTS_STANDIN: standin });
+    const moved = await until(async () => ((await docsOf()) === oneDrive ? true : null), 20000);
+    assert(!!moved && Date.now() - t0 < 30000, `a Documents read that answers another folder is registered at once, not at the next heartbeat (${Date.now() - t0} ms)`);
+    assert(!/could not be read/.test(h1.log), 'and an answer is not a failure');
+
+    // A team started before the read answers waits for it, and its folder is
+    // under the answer, not under the <home>/Documents said meanwhile.
+    const late = `${HOME}/Late/Documents`;
+    mkdirSync(late, { recursive: true });
+    writeFileSync(standin, JSON.stringify({ dir: late, after_ms: 6000 }));
+    await restart({ ORCH_DOCUMENTS_STANDIN: standin });
+    const asked = await json('/api/floor/team', { title: 'Docs Wait', host_id: 'host-test-1', agents: [{ name: 'Scribe' }] });
+    eq(asked.status, 200, 'the fixture: a team of one asked for as the host starts, its Documents read still out');
+    assert(!!(await until(async () => (deskOn(await floor(), 'docs-wait', 'scribe')?.hosted?.live ? true : null), 40000)), 'the fixture: its agent is seated');
+    eq([existsSync(`${late}/orchestratinator/docs-wait/scribe`), existsSync(`${HOME}/Documents/orchestratinator/docs-wait`)], [true, false],
+      'a team started before the Documents read answers waits for it: its folder is under the folder read, never under <home>/Documents');
+    await leaveTeam('docs-wait', 'scribe');
+
+    // A read that fails: the host stays up, says it once, and a team goes
+    // under <home>/Documents.
+    writeFileSync(standin, JSON.stringify({ reject: 'the stand-in read failed' }));
+    const h3 = await restart({ ORCH_DOCUMENTS_STANDIN: standin });
+    await sleep(3000);
+    eq(h3.exitCode, null, 'a Documents read that fails does not end the host (no unhandled rejection)');
+    assert(/the Documents folder could not be read \(the stand-in read failed\)/.test(h3.log), 'and the host says it, in the failure\'s own words');
+    const fb = await json('/api/floor/team', { title: 'Docs Fallback', host_id: 'host-test-1', agents: [{ name: 'Scribe' }] });
+    eq(fb.status, 200, 'the fixture: a team asked for after the failed read');
+    assert(!!(await until(async () => (deskOn(await floor(), 'docs-fallback', 'scribe')?.hosted?.live ? true : null), 40000)), 'the fixture: its agent is seated');
+    eq(existsSync(`${HOME}/Documents/orchestratinator/docs-fallback/scribe`), true, 'and a team then goes under <home>/Documents');
+    eq((h3.log.match(/the Documents folder could not be read/g) ?? []).length, 1, 'said once, not at every registration or team');
+    await leaveTeam('docs-fallback', 'scribe');
+
+    // Back to a plain host for what follows.
+    await restart();
+    assert(await until(async () => (deskOf(await floor(), 'free')?.hosted?.live ? true : null), 20000), 'the fixture: a plain run of the host is up again for what follows');
+    await sleep(WATCH_SETTLE_MS);
+  }
+
   // A host killed outright says nothing at the end, so what it finished has
   // to have been said already (QA, the re-measure's L1). It used to ride the
   // next poll, after the whole batch, and every message of a batch the host

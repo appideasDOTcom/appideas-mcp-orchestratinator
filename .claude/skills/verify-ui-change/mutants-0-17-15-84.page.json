@@ -1,0 +1,5 @@
+[
+  ["(check-empty-lists) F4: an empty Meetings window draws its empty block over a read that failed", "src/ui/floor.js", "    if (!open.length && Array.isArray(lw.recent) && !lw.recentErr && !rows.length) return `${top}${EMPTY_MEETINGS_HTML}`;", "    if (!open.length && Array.isArray(lw.recent) && !rows.length) return `${top}${EMPTY_MEETINGS_HTML}`;"],
+  ["(check-team) F6: Start does not read the floor ids again", "src/ui/team.js", "    if (body.agents?.length) await loadFloors(tw);", "    ;"],
+  ["(check-team) F6: the ids read at Start are not kept", "src/ui/team.js", "if (res.ok && ui.teamWiz === tw && Array.isArray(json.floors)) tw.floors = json.floors.filter((f) => typeof f === 'string');", "if (false) tw.floors = json.floors.filter((f) => typeof f === 'string');"]
+]

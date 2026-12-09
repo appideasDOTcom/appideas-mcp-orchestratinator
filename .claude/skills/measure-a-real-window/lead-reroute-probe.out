@@ -1,0 +1,17 @@
+  ✓ take lead  — 200 {"ok":true,"mode":"take","host":"lead-reroute-probe","host_id":"lead-reroute-probe","channel":"leadprobe","agent":"lead"}
+  ✓ take member  — 200 {"ok":true,"mode":"take","host":"lead-reroute-probe","host_id":"lead-reroute-probe","channel":"leadprobe","agent":"member"}
+  ✓ lead seated and live
+  ✓ member seated and live
+  ✓ lead answered READY
+  ✓ member answered READY
+  ✓ meeting made (hold: true, no window)  — {"ok":true,"room":{"id":1,"channel":"leadprobe","participants":[{"agent":"lead","session_id":"e7562548-0ea2-4098-8b0d-d623257d8fb1","host":"lead-reroute-probe",
+  ✓ lead appointed
+  ✓ nothing stood for the operator: no prompt on the member, no Needs you row
+  ✓ the room has a lead_rerouted note: the member, to the lead  — {"id":2,"agent":"member","of":null,"code":"lead_rerouted","text":"Member's question for you went to Lead.","at":"2026-12-09T01:33:11Z","to":"lead"}
+  ✓ the member's AskUserQuestion was answered with a deny whose reason names the lead  — is_error Not asked of the operator: lead leads this meeting, so the board passed your question to lead as board message 1, and lead will ask the operator for everyone. Carry on with what does not depend on the answer; lead's answer arrives as a board message, and the board tells you when it does. Do not ask the operator this again yourself.
+    the member's reply: I couldn't get an answer from the operator. The AskUserQuestion call returned an error saying lead leads this meeting, so the question went to lead as board message 1 instead. Lead will ask the operator and send the answer back on the board. So there is no tool result to quote yet. I'll wait for lea
+  ✓ the lead's conversation got the passed question, naming the member  — context/meeting-lead: <meeting-lead>member asked the operator a question, and the board passed it to you because you lead this meeting: "Which colour should the probe banner use?". It is board message 1 from member, with its choices. Gather it with any others, ask the operator (naming member where it helps), and answer member on the board.</meeting-lead>
+  ✓ and the line names the board message the question was filed as  — 1
+    the lead's next reply: Noted. I'm leading this meeting. Questions from the other agents will come to me first, and I'll answer what I can, merge the rest, and ask the operator once. I don't have any board messages yet, so there's nothing to route right now.
+  ✓ and Needs you still has no question or permission row for the member at the end
+PASS

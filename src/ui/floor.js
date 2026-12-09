@@ -93,7 +93,10 @@
      choosing which desks to act on is the one reading it most. The desks move
      down to clear the band for as long as it is there; floorPlan carries
      the offset, so an envelope lands where the desk is. */
-  const SEL_BAND = 52;
+  // Three rows since 0.17.15 (site-designer's spec): the desks' mail, the
+  // desks' sessions, and the line of what the last action did. Fixed rows,
+  // so no chip's place depends on a count or the width.
+  const SEL_BAND = 79;
   /* The line a room keeps once selection has closed itself, when an action
      did not reach a desk (missedNote): one row of text under the header.
      Carried the way the toolbar's band is, so the desks clear it. */
@@ -2543,7 +2546,10 @@
     plate.appendChild(name.node);
     if (leads) {
       const w = textWidth('plateName', name.node.textContent);
-      const flag = el('g', { class: 'plateLead', transform: `translate(${PLATE_FLAG_W / 2 - w / 2 - PLATE_FLAG_W} -11)` });
+      // The pole spans the name's cap height, the cap line to the baseline
+      // (costmo, 0.17.15: "They should match size"; site-designer's rule):
+      // the glyph's 12.8-unit pole at 0.67 is the 12px name's 8.6.
+      const flag = el('g', { class: 'plateLead', transform: `translate(${PLATE_FLAG_W / 2 - w / 2 - PLATE_FLAG_W} -9.7) scale(0.67)` });
       flag.innerHTML = LEAD_FLAG;
       const tip = el('title');
       tip.textContent = `${plateName(d)} leads this meeting`;
@@ -3237,7 +3243,7 @@
      the live board, fits uncut. */
   const PLATE_MAX_W = DESK_W + (MEET_PAD_X - 3) * 2;
   /* The lead's flag before its name (13 units of flag, 3 of air). */
-  const PLATE_FLAG_W = 16;
+  const PLATE_FLAG_W = 12;
 
   /* What a line of text measures in a class's font. One hidden <svg> in the
      page, so the class's own CSS applies exactly as it does on the floor; a
@@ -3345,6 +3351,8 @@
 
   const bulkSquash = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
   const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  /** Every kind of bulk action a room keeps a record of, in the order they were added. */
+  const BULK_KINDS = ['nudge', 'read', 'hide', 'session', 'model'];
 
   /**
    * The desks a room's actions reach: drawn and checked, in drawn order.
@@ -3490,6 +3498,85 @@
   }
 
   /**
+   * New session (0.17.15; costmo, 2026-12-08): a new conversation on each
+   * checked desk, as Sessions ▸ Start new does on one. Which of them the
+   * board will take, said before the press: another operator's desk, one no
+   * reachable host runs, one an editor holds, and one mid-turn are not
+   * (/api/floor/desks/new refuses each by the single desk's rule, and his
+   * ruling by dialog: a working desk is skipped and said, never cut off).
+   * The board answers per desk too, so a desk that started working after
+   * this was drawn is refused there and said on its tag. Nothing asks first
+   * (his second answer): the count is on the control.
+   */
+  /** A refusal's code, as a desk's tag says it under its checkbox. */
+  /** The kinds whose result is said on the room even when every desk took it. */
+  const SAYS_DONE = ['session', 'model'];
+  const SESSION_SHORT = { working: 'working', held_by_editor: 'in another app', desk_not_yours: 'not yours', not_hosted: 'not reachable', host_offline: 'not reachable' };
+  function sessionWhyNot(d) {
+    if (d?.mine === false) return 'not yours';
+    if (!d?.hosted?.live) return 'not reachable';
+    if (d.hosted.held === 'editor') return 'open in another app';
+    if (d.working) return 'working';
+    return null;
+  }
+  function sessionPlan(desks) {
+    const send = [];
+    const blocked = [];
+    for (const d of desks) {
+      const why = sessionWhyNot(d);
+      if (why) blocked.push({ agent: d.agent, persona: d.persona, reason: why });
+      else send.push({ agent: d.agent, persona: d.persona });
+    }
+    return { send, blocked };
+  }
+  function sessionChip(plan) {
+    const n = plan.send.length;
+    return {
+      text: `New session${n ? ` · ${n}` : ''}`,
+      title: [
+        n ? `Starts a new conversation on ${plural(n, 'desk')}, as Sessions → Start new does on one. The old conversations are kept and can be resumed from Sessions.` : 'Nothing checked can start a new session.',
+        ...plan.blocked.map((b) => `${b.persona ?? b.agent}: ${b.reason}`),
+      ].join('\n'),
+      disabled: !n,
+    };
+  }
+
+  /**
+   * Model… (0.17.15): a model, an effort level or both for every checked
+   * desk, chosen in a small dialog (site-designer's spec, "fewer words":
+   * each select shows the value every checked desk agrees on, or "—" when
+   * they differ, and "—" is no change). Disabled only with nothing checked;
+   * a desk the board will not send to is said on its tag after Apply.
+   */
+  function modelChip(desks) {
+    return {
+      text: 'Model…',
+      title: desks.length ? `Set the model and effort for ${plural(desks.length, 'desk')}.` : 'Nothing checked.',
+      disabled: !desks.length,
+    };
+  }
+  /**
+   * What the dialog's two selects open on: the value all the desks share,
+   * else '' ("—"). Each desk's value is read the way its own selects read
+   * it (`modelOf`, `effortOf`: modelSelectValue and effortSelectValue, passed
+   * in so this section stays one the suite can lift alone).
+   */
+  function modelPickStart(desks, modelOf, effortOf) {
+    const agree = (f) => {
+      const vals = desks.map((d) => f(d.session ?? null) || '');
+      return vals.length && vals.every((v) => v && v === vals[0]) ? vals[0] : '';
+    };
+    return { model: agree(modelOf), effort: agree(effortOf) };
+  }
+  /** What Apply sends: only what differs from what the dialog opened on, and never "—". */
+  function modelPickSend(start, now) {
+    const out = {};
+    if (now.model && now.model !== start.model) out.model = now.model;
+    if (now.effort && now.effort !== start.effort) out.effort = now.effort;
+    return Object.keys(out).length ? out : null;
+  }
+
+  /**
    * What a desk's turns since the bulk nudge say happened to it, or null
    * while they say nothing yet.
    *
@@ -3577,6 +3664,18 @@
       // A desk that was hidden is a pill; if it is drawn again, its pill
       // brought it back, and there is nothing left to say about the hide.
       if (rec.kind === 'hide') return e.state === 'failed' ? { text: 'not hidden', kind: 'bad', title: e.words ?? '' } : null;
+      if (rec.kind === 'session') {
+        if (e.state === 'sending' || e.state === 'asked') return { text: 'starting', kind: 'wait', title: e.state === 'asked' ? 'Its host was asked for a new conversation' : '' };
+        return e.state === 'done'
+          ? { text: 'new session', kind: 'ok', title: 'On a new conversation' }
+          : { text: SESSION_SHORT[e.code] ?? 'not started', kind: 'bad', title: e.words ?? '' };
+      }
+      if (rec.kind === 'model') {
+        if (e.state === 'sending') return { text: 'setting', kind: 'wait', title: '' };
+        return e.state === 'done'
+          ? { text: [e.model, e.effort].filter(Boolean).join(' · '), kind: 'ok', title: 'Sent to its Claude Code, and saved as your default for new sessions' }
+          : { text: 'not set', kind: 'bad', title: e.words ?? '' };
+      }
     }
     if (desk && !desk.nudge?.ok) return { text: "can't nudge", kind: 'note', title: desk.nudge?.reason ?? '' };
     if (desk?.nudge?.opens) return { text: 'no window', kind: 'note', title: 'Nudging this desk opens its window first, resuming its conversation' };
@@ -3599,6 +3698,26 @@
       const parts = [done.length && `${plural(cleared, 'message')} read on ${plural(done.length, 'desk')}`, missed.length && `${missed.length} not marked${named}`];
       return `mark read: ${parts.filter(Boolean).join(' · ')}`;
     }
+    // New session and Model… (0.17.15) speak in the agents' names and in
+    // sentence case, site-designer's words after the walk: "New session on 2
+    // · Bo is working", "Opus · high on 3". A desk skipped for what it is
+    // doing (working) is said as that, not as a failure.
+    const who = (e) => e.persona ?? e.agent;
+    if (rec.kind === 'session') {
+      const parts = [
+        n('done') && `New session on ${n('done')}`,
+        n('asked') && `starting on ${n('asked')}`,
+        ...missed.map((e) => (e.words === 'working' || e.code === 'working' ? `${who(e)} is working` : e.state === 'failed' ? `${who(e)}: not started` : `${who(e)}: ${e.words}`)),
+      ];
+      const line = parts.filter(Boolean).join(' · ');
+      return line && line[0].toUpperCase() + line.slice(1);
+    }
+    if (rec.kind === 'model') {
+      const cap = (v) => (/^[a-z]+$/.test(v) ? v[0].toUpperCase() + v.slice(1) : v);
+      const what = [rec.model && cap(rec.model), rec.effort].filter(Boolean).join(' · ');
+      const parts = [n('done') && `${what} on ${n('done')}`, ...missed.map((e) => `${who(e)}: not set`)];
+      return parts.filter(Boolean).join(' · ');
+    }
     const parts = [n('done') && `${n('done')} hidden`, missed.length && `${missed.length} not hidden${named}`];
     return `hide: ${parts.filter(Boolean).join(' · ')}`;
   }
@@ -3617,14 +3736,21 @@
    * is on the line too: it was checked, and it was not nudged.
    */
   function missedNote(b) {
-    const recs = ['nudge', 'read', 'hide'].map((k) => b?.[k])
-      .filter((r) => r?.entries?.some((e) => e.state === 'refused' || e.state === 'failed'))
+    const missed = (e) => e.state === 'refused' || e.state === 'failed';
+    // New session and Model… leave their line whatever happened (0.17.15,
+    // site-designer after the walk: selection closes, and with nothing said
+    // nothing on screen says it worked). Quiet unless a desk failed: a desk
+    // skipped because it is working is not an error, and pressing again
+    // later is the remedy.
+    const recs = BULK_KINDS.map((k) => b?.[k])
+      .filter((r) => r?.entries?.length && (SAYS_DONE.includes(r.kind) || r.entries.some(missed)))
       .sort((x, y) => (y.at ?? 0) - (x.at ?? 0));
     if (!recs.length) return null;
     const why = recs.flatMap((r) => r.entries
-      .filter((e) => e.state === 'refused' || e.state === 'failed')
+      .filter(missed)
       .map((e) => `${e.agent}: ${e.words || 'no reason was given'}`));
-    return { text: recs.map(bulkSummary).join('   ·   '), title: why.join('\n') };
+    const quiet = recs.every((r) => SAYS_DONE.includes(r.kind) && !r.entries.some((e) => e.state === 'failed' && e.code !== 'working'));
+    return { text: recs.map(bulkSummary).join('   ·   '), title: why.join('\n'), quiet };
   }
 
   /**
@@ -3650,7 +3776,7 @@
   function bulkLine(channel) {
     const b = ui.bulk.get(channel);
     if (!b) return '';
-    return ['nudge', 'read', 'hide'].map((k) => b[k]).filter(Boolean)
+    return BULK_KINDS.map((k) => b[k]).filter(Boolean)
       .sort((x, y) => y.at - x.at).map(bulkSummary).filter(Boolean).join('   ·   ');
   }
 
@@ -3661,7 +3787,7 @@
     // A nudge still in line outranks anything newer: it is the one thing
     // still happening, and the tag is how the operator sees it finish.
     const live = b.nudge?.entries.some((e) => e.agent === agent && e.state === 'line') ? b.nudge : null;
-    return live ?? ['nudge', 'read', 'hide'].map((k) => b[k])
+    return live ?? BULK_KINDS.map((k) => b[k])
       .filter((r) => r?.entries.some((e) => e.agent === agent))
       .sort((x, y) => y.at - x.at)[0] ?? null;
   }
@@ -3679,7 +3805,7 @@
    */
   function missBar(c, note, geo) {
     const g = el('g', {
-      class: 'missBar', transform: `translate(0 ${HEAD_BAND})`,
+      class: `missBar${note.quiet ? ' quiet' : ''}`, transform: `translate(0 ${HEAD_BAND})`,
       'data-act': 'bulk-seen', 'data-channel': c.channel, 'data-fk': `${c.channel}|bulk-seen`,
       role: 'button', tabindex: '0', 'aria-label': `${note.text}. Dismiss.`,
     });
@@ -3744,27 +3870,33 @@
     x += `${desks.length} of ${drawn.length}`.length * MONO_W + 16;
 
     const busy = !!ui.bulk.get(ch)?.nudge?.entries.some((e) => e.state === 'line');
-    for (const [act, chip] of [
+    const row = (x0, y, chips) => {
+      let at = x0;
+      for (const [act, chip] of chips) {
+        const { g: cg, w } = selChip(at, act, chip, ch, y);
+        g.appendChild(cg);
+        at += w + 8;
+      }
+    };
+    // Row 1, the desks' mail: as it always was.
+    row(x, 6, [
       ['sel-nudge', nudgeChip(nudgePlan(desks), busy)],
       ['sel-read', readChip(readPlan(desks, floor?.viewer, nudgeKeyOf(ch)))],
       ['sel-hide', hideChip(desks)],
-    ]) {
-      const { g: cg, w } = selChip(x, act, chip, ch);
-      g.appendChild(cg);
-      x += w + 8;
-    }
-    // Meeting room (issue #44), after the three. When the row is already
-    // full — a long Nudge label, a big unread count — it stands at the
-    // right end of the line under them, and the summary gives it room.
-    const meet = meetingChip(desks, outsNow(ui.outs, Date.now()), ch, (d) => (meetBoxOf(ch, d.agent) ? seatAgain(d, floor.hosts) : null));
-    const meetW = meet.text.length * MONO_W + 16;
-    const right = geo.w - PAD + 6;
-    const wrapped = x + meetW > right;
-    g.appendChild(selChip(wrapped ? right - meetW : x, 'sel-meeting', meet, ch, wrapped ? 27 : 6).g);
+    ]);
+    // Row 2, the desks' sessions (0.17.15): Meeting room (issue #44), then
+    // New session and Model…, from the check-all box's x. Meeting room used
+    // to stand after the three and jump to a second line when the counts
+    // were long; with two more beside it the row is its own.
+    row(PAD - 6, 33, [
+      ['sel-meeting', meetingChip(desks, outsNow(ui.outs, Date.now()), ch, (d) => (meetBoxOf(ch, d.agent) ? seatAgain(d, floor.hosts) : null))],
+      ['sel-session', sessionChip(sessionPlan(desks))],
+      ['sel-model', modelChip(desks)],
+    ]);
 
     const said = [meetSelNote.get(ch), bulkLine(ch)].filter(Boolean).join('   ·   ');
-    const sum = el('text', { x: PAD - 6, y: 43, class: 'selSum' });
-    const room_ = Math.floor((geo.w - (PAD - 6) * 2 - (wrapped ? meetW + 8 : 0)) / 5.9);
+    const sum = el('text', { x: PAD - 6, y: 70, class: 'selSum' });
+    const room_ = Math.floor((geo.w - (PAD - 6) * 2) / 5.9);
     sum.textContent = said.length > room_ ? `${said.slice(0, room_ - 1)}…` : said || 'Click a desk to check it.';
     if (said) sum.appendChild(el('title')).textContent = said;
     g.appendChild(sum);
@@ -6217,6 +6349,20 @@
       + `${opts}${names.length ? '<option disabled>\u2500\u2500\u2500\u2500\u2500\u2500</option>' : ''}<option value="${LEAD_NONE}"${led ? '' : ' selected'}>No lead</option></select>`;
   }
 
+  /**
+   * The lead control's face (0.17.15; costmo via QA 9415, site-designer's
+   * §3): the select is laid over it at no opacity, so the platform's own
+   * list opens exactly as before and only the footprint shrinks. No lead:
+   * the flag alone in a square the height of End meeting. A lead: the flag
+   * and its name. The words are in the open list, where the face no longer
+   * carries them.
+   */
+  function meetingLeadFace(names, lead) {
+    const h = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    const who = lead ? names.find(([a]) => a === lead)?.[1] ?? null : null;
+    return `<svg class="m-lead-flag" viewBox="0 0 16 16" aria-hidden="true">${LEAD_FLAG}</svg>${who ? `<span class="m-lead-name">${h(who)}</span>` : ''}`;
+  }
+
   /** The window name a meeting room is opened under: one per room. */
   const meetingName = (key) => `orch-meeting:${key}`;
 
@@ -8617,6 +8763,12 @@
     // options are written in place, and a rebuild puts focus back.
     const leadSig = JSON.stringify([m.phase, m.lead ?? null, leadNames]);
     if (leadSlot.dataset.sig !== leadSig) {
+      let face = leadSlot.querySelector('.m-lead-face');
+      if (!face) { face = document.createElement('span'); face.setAttribute('aria-hidden', 'true'); leadSlot.prepend(face); }
+      const led = !!m.lead && leadNames.some(([a]) => a === m.lead);
+      face.className = `m-lead-face${led ? ' on' : ''}${m.phase === 'live' && leadNames.length ? '' : ' off'}`;
+      face.innerHTML = meetingLeadFace(leadNames, led ? m.lead : null);
+      leadSlot.title = led ? `${meetPersona(m.lead)} leads this meeting` : LEAD_TITLE;
       const old = leadSlot.querySelector('.m-lead-pick');
       const had = !!old && document.activeElement === old;
       const tmp = document.createElement('div');
@@ -8627,7 +8779,7 @@
         old.className = fresh.className;
         old.disabled = fresh.disabled;
       } else {
-        leadSlot.replaceChildren(fresh);
+        if (old) old.replaceWith(fresh); else leadSlot.appendChild(fresh);
         if (had && !fresh.disabled) fresh.focus();
       }
       leadSlot.dataset.sig = leadSig;
@@ -8679,7 +8831,7 @@
       partsEl.innerHTML = parts.length ? parts.map(({ p, d, st, word, stop, pills, nudge, off }) => `
         <span class="m-part s-${esc(st)}${pills.some((x) => x.act === 'unread') ? ' has-unread' : ''}${off ? ' m-off' : ''}" role="listitem" tabindex="0" data-act="m-show" data-shown="${off ? 'no' : 'yes'}" title="${esc(showTitle(p.agent, d?.persona ?? p.agent))}" data-for-channel="${esc(m.channel)}" data-for-agent="${esc(p.agent)}" style="--m-c:${esc(d?.shirt ?? 'var(--muted)')};--m-h:${esc(d?.hair ?? 'var(--muted)')}">
           <span class="m-row m-row-name">
-          <b>${esc(d?.persona ?? p.agent)}</b>${m.lead === p.agent ? `<span class="m-lead" title="${esc(LEAD_TITLE)}"><svg class="m-leadGlyph" viewBox="0 0 16 16" aria-hidden="true">${LEAD_FLAG}</svg>Lead</span>` : ''}
+          ${m.lead === p.agent ? `<span class="m-lead" title="${esc(LEAD_TITLE)}"><svg class="m-leadGlyph" viewBox="0 0 16 16" role="img" aria-label="Lead">${LEAD_FLAG}</svg></span>` : ''}<b>${esc(d?.persona ?? p.agent)}</b>
           <span class="m-state">${esc(word)}</span>${off ? '<span class="m-off-word">hidden</span>' : ''}
           <button class="btn m-remove" data-act="m-remove" title="Take ${esc(d?.persona ?? p.agent)} out of the meeting room: back on the floor, its own chat working there again" aria-label="Remove ${esc(d?.persona ?? p.agent)} from the meeting room">✕</button>
           </span>
@@ -10830,7 +10982,11 @@
       const ch = selRoom.dataset.channel;
       const ctl = e.target.closest('[data-act^="sel-"]');
       if (ctl?.dataset.act === 'sel-all') { checkAll(ch); return; }
-      if (ctl && ['sel-nudge', 'sel-read', 'sel-hide'].includes(ctl.dataset.act)) {
+      if (ctl?.dataset.act === 'sel-model') {
+        if (ctl.getAttribute('aria-disabled') !== 'true') openModelPick(ch);
+        return;
+      }
+      if (ctl && ['sel-nudge', 'sel-read', 'sel-hide', 'sel-session'].includes(ctl.dataset.act)) {
         if (ctl.getAttribute('aria-disabled') !== 'true') bulkAct(ch, ctl.dataset.act.slice(4));
         return;
       }
@@ -11441,8 +11597,126 @@
       }
       doneActing(channel, set);
       tick();
+      return;
+    }
+
+    // New session (0.17.15): one request for every desk the plan sends to,
+    // answered desk by desk (/api/floor/desks/new). A desk the plan already
+    // knows the board refuses is said with nothing sent, as Nudge does.
+    if (kind === 'session') {
+      const plan = sessionPlan(desks);
+      if (!plan.send.length) return;
+      const rec = {
+        kind: 'session', at: Date.now(),
+        entries: [
+          // The conversation each was on, and its newest turn: the board
+          // taking the request is not the new session (desktop-dev's walk:
+          // the host refused after the board said ok, and the line said
+          // done). followBulk settles each on its conversation moving, or
+          // on the host's error turn.
+          ...plan.send.map((e) => {
+            const d = desks.find((x) => x.agent === e.agent);
+            return { ...e, state: 'sending', from: d?.hosted?.session_id ?? null, base: d?.last_turn?.id ?? 0 };
+          }),
+          ...plan.blocked.map((e) => ({ ...e, state: 'refused', words: e.reason })),
+        ],
+      };
+      b.session = rec;
+      render();
+      await bulkResults(rec, './api/floor/desks/new', { channel, agents: plan.send.map((e) => e.agent) });
+      for (const e of rec.entries) if (e.state === 'done') e.state = 'asked';
+      doneActing(channel, set);
+      tick();
     }
   }
+
+  /** One bulk route's answer onto a record's entries: each desk's own result, or the call's failure on all of them. */
+  async function bulkResults(rec, path, body) {
+    const out = rec.entries.filter((e) => e.state === 'sending');
+    try {
+      const got = await post(path, body);
+      for (const e of out) {
+        const r = (got.results ?? []).find((x) => x.agent === e.agent);
+        if (r?.ok) Object.assign(e, { state: 'done', model: r.model ?? null, effort: r.effort ?? null });
+        else Object.assign(e, { state: 'failed', code: r?.code ?? null, words: r?.error ?? 'the board did not say' });
+      }
+    } catch (err) {
+      for (const e of out) Object.assign(e, { state: 'failed', words: String(err.message ?? err) });
+    }
+  }
+
+  /*
+   * Model… (0.17.15): the dialog. Two selects and Apply, in the app's own
+   * dialog as the Autopilot list is (site-designer's spec, "fewer words"):
+   * each select opens on the value every checked desk shares, or "—" when
+   * they differ, and "—" means no change; Apply is live once a select differs
+   * from what it opened on. What it saves (the default for new sessions) is
+   * Apply's title, not a line on the dialog. Each desk's result is said on
+   * its tag and the room's line, never in the dialog; a failure of the call
+   * itself stays in the dialog, which stays open.
+   */
+  function modelPickHtml(ch, start) {
+    const opts = (rows, v) => [`<option value=""${v ? '' : ' selected'}>—</option>`, ...rows.map((r) => `<option value="${esc(r.value)}"${r.value === v ? ' selected' : ''}>${esc(r.label)}</option>`)].join('');
+    const models = floor.models ?? MODEL_CHOICES;
+    const efforts = (floor.efforts ?? EFFORT_LEVELS).map((l) => ({ value: l, label: l }));
+    return `<div class="mp-pick" data-channel="${esc(ch)}" data-start="${esc(JSON.stringify(start))}"><h3>Model &amp; effort</h3>` +
+      `<div class="mp-rows"><label class="mp-row"><span>Model</span><select class="input" id="mp-model" data-mp="pick">${opts(models, start.model)}</select></label>` +
+      `<label class="mp-row"><span>Effort</span><select class="input" id="mp-effort" data-mp="pick">${opts(efforts, start.effort)}</select></label></div>` +
+      '<div class="dlg-foot"><button type="button" class="btn" data-do="cancel">Cancel</button>' +
+      '<button type="button" class="btn primary" id="mp-apply" data-mp="apply" disabled title="Saved as your default for new sessions too">Apply</button></div></div>';
+  }
+  function openModelPick(ch) {
+    const desks = checkedHere(ch);
+    if (!desks.length || typeof window.openDialog !== 'function') return;
+    window.openDialog(modelPickHtml(ch, modelPickStart(desks, modelSelectValue, effortSelectValue)), { as: 'model-pick' });
+  }
+  function modelPickNow(box) {
+    return { model: box.querySelector('#mp-model')?.value ?? '', effort: box.querySelector('#mp-effort')?.value ?? '' };
+  }
+  async function modelPickApply(box) {
+    const ch = box.dataset.channel;
+    const set = ui.select.get(ch);
+    const send = modelPickSend(JSON.parse(box.dataset.start), modelPickNow(box));
+    const desks = checkedHere(ch);
+    if (!set || !send || !desks.length) return;
+    const err = box.parentElement?.querySelector('.dlg-err') ?? null;
+    if (err) err.hidden = true;
+    const b = ui.bulk.get(ch) ?? {};
+    ui.bulk.set(ch, b);
+    const rec = { kind: 'model', at: Date.now(), model: send.model ?? null, effort: send.effort ?? null, entries: desks.map((d) => ({ agent: d.agent, persona: d.persona, state: 'sending' })) };
+    const apply = box.querySelector('#mp-apply');
+    if (apply) apply.disabled = true;
+    try {
+      // The call's own failure (the board unreachable, a refused value) is
+      // the dialog's to say; a desk's own refusal is its tag's.
+      const got = await post('./api/floor/desks/model', { channel: ch, agents: rec.entries.map((e) => e.agent), ...send });
+      for (const e of rec.entries) {
+        const r = (got.results ?? []).find((x) => x.agent === e.agent);
+        if (r?.ok) Object.assign(e, { state: 'done', model: r.model ?? null, effort: r.effort ?? null });
+        else Object.assign(e, { state: 'failed', code: r?.code ?? null, words: r?.error ?? 'the board did not say' });
+      }
+    } catch (e2) {
+      if (err) { err.textContent = String(e2.message ?? e2); err.hidden = false; }
+      if (apply) apply.disabled = false;
+      return;
+    }
+    b.model = rec;
+    document.getElementById('dlg')?.close();
+    doneActing(ch, set);
+    tick();
+  }
+  document.addEventListener('change', (e) => {
+    const box = e.target.closest?.('.mp-pick');
+    if (!box || e.target.dataset.mp !== 'pick') return;
+    const apply = box.querySelector('#mp-apply');
+    if (apply) apply.disabled = !modelPickSend(JSON.parse(box.dataset.start), modelPickNow(box));
+  }, true);
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest?.('.mp-pick [data-mp="apply"]');
+    if (!t) return;
+    e.stopPropagation();
+    if (!t.disabled) modelPickApply(t.closest('.mp-pick'));
+  }, true);
 
   /**
    * Each poll, what happened to the nudges still in line: the word on the
@@ -11455,6 +11729,20 @@
     for (const [ch, b] of ui.bulk) {
       const rec = b.nudge;
       const c = roomOf(ch);
+      // A new session the host was asked for: done when the desk's
+      // conversation is another, failed on an error turn after the press.
+      await Promise.all((b.session?.entries ?? []).filter((e) => e.state === 'asked').map(async (e) => {
+        const d = c?.desks.find((x) => x.agent === e.agent);
+        const now = d?.hosted?.session_id ?? null;
+        if (now && now !== e.from) { e.state = 'done'; return; }
+        try {
+          const r = await fetch(`./api/floor/turns?channel=${encodeURIComponent(ch)}&agent=${encodeURIComponent(e.agent)}&since=${e.base}&limit=200`,
+            { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
+          if (!r.ok) return;
+          const err = ((await r.json()).rows ?? []).find((t) => t.role === 'error');
+          if (err) Object.assign(e, { state: 'failed', code: /middle of a turn/.test(err.text ?? '') ? 'working' : (err.code ?? null), words: err.text || 'its host did not start it' });
+        } catch { /* the next poll asks again */ }
+      }));
       const line = rec?.entries.filter((e) => e.state === 'line') ?? [];
       await Promise.all(line.map(async (e) => {
         const d = c?.desks.find((x) => x.agent === e.agent);

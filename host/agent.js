@@ -252,6 +252,7 @@ export class Agent extends EventEmitter {
     this.exited = null;         // { code, signal, stderr } once gone
     this.controls = new Map();  // request_id -> { resolve, timer }
     this.takenWaits = new Map(); // uuid -> { resolve, timer }
+    this.sentIds = new Set();   // the uuids of the messages this host wrote: only theirs are receipts
     this.asks = new Map();      // request_id -> what Claude Code is waiting on us for
     this.stderr = '';
     this.bg = new Map();        // background task id -> { label, since }
@@ -296,6 +297,15 @@ export class Agent extends EventEmitter {
         // process working with nothing running. The result says when a
         // turn ends.
         if (m.state !== 'queued' && m.state !== 'started' && m.state !== 'echo') break;
+        // Only a message this host wrote is a turn. Claude Code writes a
+        // user record of its own for a local command run by a control
+        // request, echoed like a message: a desk's `set_model` after a turn
+        // came back as `<local-command-stdout>Set model to …` with no turn
+        // and no result after it (2.1.339, measured 2026-12-09 through the
+        // host: Model… then New session, the reopen refused "in the middle
+        // of a turn" for ever). Read as taken, it left the process working
+        // until the next real message.
+        if (!this.sentIds.has(m.uuid)) break;
         this.working = true;
         const w = this.takenWaits.get(m.uuid);
         if (w) { clearTimeout(w.timer); this.takenWaits.delete(m.uuid); w.resolve({ ok: true, uuid: m.uuid }); }
@@ -358,6 +368,8 @@ export class Agent extends EventEmitter {
   /** Send a message. Resolves once Claude Code has taken it, or says why not. */
   send(text, { timeoutMs = TAKEN_TIMEOUT_MS } = {}) {
     const uuid = randomUUID();
+    this.sentIds.add(uuid);
+    if (this.sentIds.size > 200) this.sentIds.delete(this.sentIds.values().next().value);
     if (!this.alive) return Promise.resolve({ ok: false, code: 'no_process', error: 'the desk\'s Claude Code is not running' });
     // While it waits on an answer, Claude Code does not take a message: it
     // is taken only once the ask is answered (the protocol probe,

@@ -940,6 +940,14 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
    as one sentence (site-designer, on the first shots). */
 .an-period { font: inherit; font-weight: 600; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; field-sizing: content; }
 .an-list h3 { margin: 0 0 4px; }
+/* Model… on Select desks (0.17.15): two selects and Apply, no other words. */
+.mp-pick h3 { margin: 0 0 10px; }
+/* Sized to its content (site-designer on the walk's shots: the selects stretched to ~470px for "—"). */
+.dlg:has(.mp-pick) { width: fit-content; max-width: calc(100vw - 32px); }
+.mp-rows { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 8px 12px; align-items: center; }
+.mp-row { display: contents; }
+.mp-row > span { color: var(--muted); font-size: 12px; }
+.mp-row select { width: auto; min-width: 120px; }
 .an-explain { margin: 0 0 12px; font-size: 13px; max-width: 44ch; }
 .an-rows { border: 1px solid var(--border); border-radius: 10px; max-height: min(52vh, 420px); overflow-y: auto; }
 .an-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--border); }
@@ -1778,6 +1786,10 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
 .missX { fill: var(--muted); font: 11px var(--mono); }
 .missBar:hover .missX, .missBar:focus-visible .missX { fill: var(--text); }
 .missBar:hover .missBand, .missBar:focus-visible .missBand { fill: color-mix(in srgb, var(--block) 15%, var(--surface-2)); }
+/* A finished New session or Model… (0.17.15): said quietly, not in the miss colour (site-designer). */
+.missBar.quiet .missBand { fill: var(--surface-2); }
+.missBar.quiet .missText { fill: var(--muted); }
+.missBar.quiet:hover .missBand, .missBar.quiet:focus-visible .missBand { fill: color-mix(in srgb, var(--text) 5%, var(--surface-2)); }
 .selAll, .selChip, .selBox { cursor: pointer; }
 .selAll:focus, .selChip:focus, .selBox:focus { outline: none; }
 .selAllBox { fill: var(--surface); stroke: var(--muted); stroke-width: 1.4; }
@@ -2128,11 +2140,24 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
 /* A meeting's lead (0.17.14; site-designer's PROPOSAL v1 §2): the flag and
    LEAD in the accent between the name and the state, the flag before its
    To chip's name, and the head's select in the accent while one leads. */
-.m-part .m-lead { display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--accent); }
-.m-leadGlyph { width: 12px; height: 12px; flex: none; vertical-align: -1px; }
+/* The lead's flag before its name, as the floor's plate draws it (costmo,
+   0.17.15), sized to the 12px name's cap height (site-designer 9433). */
+.m-part .m-lead { display: inline-flex; align-items: center; margin-right: 4px; color: var(--accent); }
+.m-leadGlyph { width: 11px; height: 11px; flex: none; vertical-align: -1px; }
 .m-to .m-to-one .m-leadGlyph { margin-right: 4px; color: var(--accent); }
-.m-lead-pick { font-size: 12px; max-width: 220px; color: var(--muted); }
-.m-lead-pick.on { color: var(--accent); border-color: var(--accent); }
+/* The lead control (0.17.15, site-designer's §3): a drawn face, the select
+   over it at no opacity, so the platform's own list still opens. No lead is
+   a square the height of End meeting (.btn: 12px type, 4px padding, 1px
+   border); a lead is the flag and the name. */
+.m-head .m-leadslot { position: relative; display: inline-flex; }
+.m-lead-face { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: calc(1lh + 10px); aspect-ratio: 1; padding: 0; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--muted); }
+.m-lead-face.on { aspect-ratio: auto; padding: 0 8px; max-width: 160px; color: var(--accent); border-color: var(--accent); }
+.m-lead-face.off { opacity: .45; }
+.m-lead-flag { width: 14px; height: 14px; flex: none; }
+.m-lead-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.m-leadslot .m-lead-pick { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; }
+.m-leadslot .m-lead-pick:disabled { cursor: default; }
+.m-lead-face:has(~ .m-lead-pick:focus-visible) { outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: -1px; }
 .m-lead-pick option { color: var(--text); }
 .plate .plateLead { color: var(--accent); pointer-events: none; }
 .lw-lead { display: inline-flex; align-items: center; gap: 3px; color: var(--accent); font-weight: 600; }
