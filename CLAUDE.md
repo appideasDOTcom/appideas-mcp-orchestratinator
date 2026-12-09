@@ -1170,6 +1170,40 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## Linux desktop prep (meeting room 76, 2026-12-09), for the 0.18 round
+
+costmo's brief: get the environment ready for the Linux desktop app, which
+the next session builds (0.18 is the Linux bump). coordinator-2 led the room
+with orchestratinator-desktop-dev-2 and orchestratinator-service-developer-2.
+Where things are:
+- **The VMs** are the **linux-vms** skill: Ubuntu 26.04, Kubuntu 26.04 and
+  Fedora Workstation, each one CLI command, headless, under Tart (his picks:
+  Tart, `brew trust openai/tools`, Fedora to prove Red Hat; he deletes and
+  remakes them for disk space).
+- **The app's Linux work is the desktop repo's** (its plan is
+  `docs/plan/phase-5-windows-linux.md`, its VM tools `docs/plan/linux-tools/`).
+  It was taken out as a patch while the 0.17.16 bugfix round shipped a
+  desktop build (his ruling: "take them out and save as patches … so we can
+  re-apply when the other work finishes"), and was back in the desktop tree
+  at the session's end. AppImage only, a launcher that turns the Chromium
+  sandbox off where AppArmor's userns restriction needs it, a bundled Node,
+  and secrets in a 0600 file when no keyring answers, silently (his rulings:
+  frictionless install, no first-run note; no system Node relied on). Owed
+  first: the launch.spec mutation on the Mac.
+- **Closing the last window on Linux** (his pick by dialog, "Tray where
+  there is one"): where the desktop has a tray (StatusNotifierWatcher on the
+  session bus: Ubuntu, Kubuntu) it keeps the agents running as on Mac and
+  Windows; where it has none (stock Fedora GNOME) it quits.
+- **Core's one change**: the plugin's hooks run the app's own Node first
+  (`~/.orchestratinator/bin/node`), then PATH's ("App's Node first", his pick:
+  an old distro Node on PATH would otherwise run them). In "The host under
+  the desktop app".
+- The service needs nothing for Linux (service-developer-2).
+- Open for the Linux session: a password-login VM (the keyring branch;
+  `create <vm> --password-login`, never run), a desk taken on a VM (Claude
+  Code there needs a person's browser sign-in), x64, the AppImage's
+  self-update, a Linux build on GitHub's runner, tray icons.
+
 ## The 0.17.16 release: a join code that failed once (2026-12-09)
 
 costmo, from the Mac mini, the morning 0.17.15 shipped: a code he had just
