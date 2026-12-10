@@ -1269,6 +1269,16 @@ part:
   README is `(curl -fsSL <base>/install-linux.sh || wget -qO- <base>/install-linux.sh) | sh`,
   because stock Ubuntu desktop may lack curl (costmo's ruling: a one-line
   installer, the plain AppImage beside it).
+- **Released as v0.18.2** (2026-12-10; core main 57d3f9a, PR #88, the
+  tree of c7bad8c; desktop v0.18.2 = aad0f20, PR #25, Mac, Windows and
+  Linux arm64/x64 AppImages; service 0.18.2+7d0aab5, PR #19, version only;
+  the tap 40f0ef2; the phone unchanged). QA led the review round in a
+  meeting room and was the one voice to costmo. Core needed no change
+  after the review. **Owed to 0.18.3, core's part**: `docs/marketing-facts.md`
+  near 172 and `docs/backlog.md` near 174 still describe Linux as not
+  supported. The rest of QA's list for 0.18.3 belongs to the desktop
+  (release-linux reads the runtime before ensuring it; its `build.json`
+  commit is empty) and to the service (a Forget timing row).
 
 ## The 0.17.16 release: a join code that failed once (2026-12-09)
 
