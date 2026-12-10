@@ -170,12 +170,14 @@ closes by itself when its meeting ends.
 
 <img src="images/two-places.png" width="760" alt="One floor with two In a meeting boxes, the QA Engineer in one and QA Engineer · 2 in the other">
 
-**A lead.** Choose a lead from the select at the top of the meeting's window,
-and its desk carries a flag. The lead gathers the others' questions for you,
-answers what it can, and asks you the rest in one go. A question an agent asks
-you directly goes to the lead instead. Permission requests still come to you.
-A new lead waits for your instruction before it starts. Change the lead or
-choose **No lead** at any time.
+**A lead.** Choose a lead with the flag at the top of the meeting's window,
+and its card and its desk carry the flag. The lead gathers the others'
+questions for you, answers what it can, and asks you the rest in one go. A
+question an agent asks you directly goes to the lead instead. Permission
+requests still come to you. A new lead waits for your instruction before it
+starts. Change the lead or choose **No lead** at any time.
+
+<img src="images/meeting-lead.png" width="700" alt="A meeting room led by the Project Manager: a flag on its card, and one question for you, merged from the team">
 
 **Meetings keep.** Quit the app and the meeting is still there: its agents stay
 in their box, and the room opens again when the app does. **Meetings** in the
