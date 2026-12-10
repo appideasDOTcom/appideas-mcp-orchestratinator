@@ -458,6 +458,12 @@ try {
     sh('ptyxis', `printf '%s\\n' "$@" > '${rec}/term.argv'; shift 2; cd /; "$1" -c "$3" "$4" "$5" "$6" > '${rec}/ran.txt' 2>&1 < /dev/null`);
     sh('claude', `echo "claude $* in $(pwd)"; exit 0`);
     sh('xdg-open', `printf '%s' "$1" > '${rec}/url.txt'`);
+    // A mutant that sends these probes down the Mac path must meet stand-ins,
+    // never the real osascript and open: one did, and opened two iTerm
+    // windows on the operator's screen (2026-12-09). They fail, so the row
+    // still reads red.
+    sh('osascript', 'exit 1');
+    sh('open', 'exit 1');
     mkdirSync(rec, { recursive: true });
     const { execFileSync } = await import('node:child_process');
     const probe = (code, env) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], {
@@ -478,7 +484,7 @@ try {
     const nob = `${FIX}/linux-novscode`;
     mkdirSync(nob, { recursive: true });
     writeFileSync(`${nob}/xdg-open`, `#!/bin/sh\necho "gio: $1: The specified location is not supported" >&2\nexit 4\n`, { mode: 0o755 });
-    const no = probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInEditor({ sessionId: 'sess-9' })))`, { PATH: `${nob}:/usr/bin:/bin` });
+    const no = probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInEditor({ sessionId: 'sess-9' })))`, { PATH: `${nob}:${bin}:/usr/bin:/bin` });
     assert(no.ok === false && /nothing on this machine opens VS Code's links/.test(no.error) && /exit 4/.test(no.error), 'with no VS Code, Open in VS Code says so', no.error);
   }
 } catch (err) {
