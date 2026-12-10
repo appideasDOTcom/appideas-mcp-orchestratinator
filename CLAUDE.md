@@ -1240,6 +1240,20 @@ What the round showed:
   about 200 s each, and the first batch was stopped at the limit after
   three. Give `run_in_background` a `timeout` of 3600000 for a batch.
 
+**Released as v0.18.3** (2026-12-10; core main 25aa2ad, PR #89's merge,
+the tree of a25d144; desktop v0.18.3 = d9ebfbc, PR #26, Mac, Windows and
+Linux; the tap bf01d8d). QA led the review in meeting room 84 and was the
+one voice to costmo. **The service was not deployed**: QA's call, which
+costmo delegated. develop's diff from production was VERSION plus docs,
+so production stays 0.18.2+7d0aab5, and the bump ships with the next
+service change. Nothing in core changed after the review. QA asked core
+one question, "is this head the whole of the round?". It was answered from
+git in one message: a clean tree, origin/develop equal to the PR's head,
+and the last commit's `--stat` (docs only). It took about an hour from
+costmo's request to the release being published, because the proofs had
+all been posted before QA started (the 2026-11-23 rule, under
+Conventions). The 0.18.4 list is in QA's round record.
+
 ## Linux desktop prep (meeting room 76, 2026-12-09), for the 0.18 round
 
 costmo's brief: get the environment ready for the Linux desktop app, which
