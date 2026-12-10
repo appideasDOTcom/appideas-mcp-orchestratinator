@@ -1170,6 +1170,76 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.18.3 round: a new Lead waits for the operator (meeting room 84, 2026-12-10)
+
+costmo's brief: "about 50% of the time, the appointed lead makes a guess at
+what's next and just begins 'leading' … That can't happen." The fix is two
+pieces of wording, both his picks by dialog:
+- **The Lead's brief, part (2), now begins with the operator's word**:
+  "Once the operator has said what to work on, keep that work moving…".
+  It used to say "Keep the work moving toward the session's goals", which
+  desktop-dev read as the line telling a new Lead to start on its own.
+  ("Keep (2) as is" and "Drop (2)" were the options not picked.)
+- **`LEAD_WAIT` is the last thing a Lead is told**: his sentence, as given,
+  after "This note needs no reply.", in both the enter notice and the
+  `<meeting-lead>` appointment (`roomNoticeText`, `lead === me`). A member,
+  a Lead that was let go, a room with no Lead and a `waited` notice get
+  nothing new. The tag stays `meeting-lead`, which the phone's room hides
+  by (mobile-dev). An operator who wants the Lead to go on asks it
+  "What's next?". Do not take the sentence back out, and do not move it
+  ahead of the no-reply line.
+
+Measured on real desks (desktop-dev, a hidden scratch app on Claude Code
+2.1.341, three desks seeded the same, 10 appointments each):
+- **Before**, at c7bad8c: 2 Leads messaged the members a plan or a status
+  check unasked and the members ran tools, and 2 more offered "Suggested
+  next steps". 3 of the first 5 led or guessed.
+- **After**: 10 of 10 waited, with no tool call, no message, no plan and
+  no question. With a member saying "I'm free" (3 trials), none started
+  work; one passed the member's "may I start?" to the operator as one
+  question. Asked "What's next?", the Lead answered at once.
+
+That rig is the desktop repo's (meeting-room-walks). Core has no probe of
+its own for the Lead in **measure-a-real-window**. Rows: `test:floor`'s
+five "0.18.3:" rows, one of them through `/meeting/lead`. Mutants:
+`mutants-0-18-3-lead.suite.json`, 6 of 6 caught beside a green control.
+
+The rest of the round, each by his "Include them" or his asks that day:
+- **The owed docs**: `docs/marketing-facts.md` and `docs/backlog.md`
+  describe Linux as the desktop app has it since 0.18.2. The hook line's
+  Node order (the app's Node first) is written there too.
+- **The README and `docs/operating.md` show the current app.** Four README
+  images and eight of operating.md's were reshot, plus `new-team.png`.
+  `meeting-lead.png` is site-designer's capture from 12-09. operating.md
+  gained four sections: Starting a team, A lead, select desks' New session
+  and Model…, and Walk away. Its keyboard shortcuts now name Linux. How the
+  reshoot was made is in **verify-ui-change**, "Shooting the README images".
+  `shoot-readme.sh` writes into `docs/images/` directly, so never run it
+  over reviewed images.
+- **Desktop's part**: a boards read asked before a Forget is dropped (a
+  forgotten row came back for 30 s), the Forget row's three test races,
+  and release-linux's runtime order and `build.json` commit. These are
+  desktop-dev's, in its repo.
+
+What the round showed:
+- **The release gate's page checks use ports 8941 and up.** buildings
+  and relayed are 8961 and 8962, the same ports as **mobile-scratch-board**
+  (8961, hop 8962). A scratch board left up since 12-08 made both checks
+  "refusing: PORT … is taken", exit 2 with no verdict. Before the gate,
+  `ps -Ao pid,command | command grep -e 8961 -e 8962`. Rerun a refused
+  check alone on free ports: `PORT=8981 CDP=9381
+  .claude/skills/verify-ui-change/run-check-buildings.sh "$PWD"`.
+- **The gate's "packages" red was `node_modules/node_modules`**, a link to
+  `node_modules` itself (dated 11-30; whoever made it is not known). `npm
+  ls --all` reads it as extraneous, and every dependency reads as UNMET,
+  while `check-lock.mjs` says 206 of 206 are the lock's. Read
+  `npm-ls.txt` in the gate's folder before running `npm ci`. Removing the
+  link (`rm`, never `-r`) cleared it.
+- **A mutant batch in the background runs past the harness's default
+  limit.** Six `test:floor` mutants plus a control is about 23 minutes at
+  about 200 s each, and the first batch was stopped at the limit after
+  three. Give `run_in_background` a `timeout` of 3600000 for a batch.
+
 ## Linux desktop prep (meeting room 76, 2026-12-09), for the 0.18 round
 
 costmo's brief: get the environment ready for the Linux desktop app, which
@@ -1274,9 +1344,9 @@ part:
   Linux arm64/x64 AppImages; service 0.18.2+7d0aab5, PR #19, version only;
   the tap 40f0ef2; the phone unchanged). QA led the review round in a
   meeting room and was the one voice to costmo. Core needed no change
-  after the review. **Owed to 0.18.3, core's part**: `docs/marketing-facts.md`
-  near 172 and `docs/backlog.md` near 174 still describe Linux as not
-  supported. The rest of QA's list for 0.18.3 belongs to the desktop
+  after the review. **Owed to 0.18.3, core's part** (closed in 0.18.3):
+  `docs/marketing-facts.md` near 172 and `docs/backlog.md` near 174
+  described Linux as not supported. The rest of QA's list for 0.18.3 belongs to the desktop
   (release-linux reads the runtime before ensuring it; its `build.json`
   commit is empty) and to the service (a Forget timing row).
 
@@ -6778,7 +6848,7 @@ operator's live floor.
   | `host/version.js` | `test:host` (its unit rows and the version line on a desk) |
   | `host/canary.js` | `test:host` (`probeNode` only); the checks themselves only on a real Claude Code, `protocol-probe.mjs` (**measure-a-real-window**) |
   | `src/updates.js`, `host/update.js` | `test:update` |
-  | a meeting's lead (`meetingLead`, `leadReroute`, `leadNoticePlan`, `passLeadMail`, `/api/floor/meeting/lead`, the page's lead select, flag and Meetings row) | `test:floor`, `test:service`, **check-meeting-lead**, and mobile-scratch-board's `check.sh`; the plate flag also **check-plate-fit** |
+  | a meeting's lead (`meetingLead`, `leadReroute`, `leadNoticePlan`, `passLeadMail`, `/api/floor/meeting/lead`, the page's lead select, flag and Meetings row) | `test:floor`, `test:service`, **check-meeting-lead**, and mobile-scratch-board's `check.sh`; the plate flag also **check-plate-fit**; the Lead's words (`LEAD_BRIEF`, `LEAD_WAIT`) also desktop-dev's Lead walk on real desks, before and after ("The 0.18.3 round") |
   | several desks at once (`bulkDesks`, `/api/floor/desks/new`, `/api/floor/desks/model`, the page's `sessionPlan`, `modelPick*`, the selection toolbar's rows), or a desk's thought bubble (`last_message`, `heard`) | `test:floor`, `test:service`, **check-bulk-session**, **check-select**, and mobile-scratch-board's `check.sh`; on a real Claude Code `bulk-session-probe.sh` (**measure-a-real-window**) |
   | auto-nudge (`autopilot*`, `desk_autopilot`, `/api/floor/autopilot`, the page's auto-nudge sections) | `test:autopilot`, `test:floor`, `test:service`, **check-autopilot.mjs**, and mobile-scratch-board's `check.sh`; the meeting bar's row also **check-plate-fit** and **check-meeting**; the rule on a real Claude Code, `autopilot-probe.sh` (**measure-a-real-window**) |
 | `src/uploads.js` | `test:floor`, and `test:host`, whose board runs it |

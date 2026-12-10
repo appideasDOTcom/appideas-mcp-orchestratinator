@@ -875,6 +875,15 @@ card's buttons went red at the release run (PR #57, 2026-11-17), on a page
 that was right. The row is brought along. Before writing "none of whose
 code paths changed", run the check.
 
+**Before the release page checks, look for a board on 8941–8975.** Each
+check takes `8940 + n`, so buildings and relayed are 8961 and 8962,
+mobile-scratch-board's ports. A scratch board left up (one from 12-08 in
+the 0.18.3 gate) makes those two refuse ("PORT … is taken", exit 2, no
+verdict). `ps -Ao pid,command | command grep -e 8961 -e 8962` first; ask its
+owner to take it down, or rerun the two alone on free ports
+(`PORT=8981 CDP=9381 .claude/skills/verify-ui-change/run-check-buildings.sh
+"$PWD"`, the same for relayed).
+
 **The release's page checks are one command**: `run-release-pages.sh`
 (all nine, or the ones named), in a copy outside the repo, one at a time,
 a verdict line each. At PR #57's release run, 185b4a5: eight PASS (backdrop
