@@ -1170,6 +1170,165 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## Linux desktop prep (meeting room 76, 2026-12-09), for the 0.18 round
+
+costmo's brief: get the environment ready for the Linux desktop app, which
+the next session builds (0.18 is the Linux bump). coordinator-2 led the room
+with orchestratinator-desktop-dev-2 and orchestratinator-service-developer-2.
+Where things are:
+- **The VMs** are the **linux-vms** skill: Ubuntu 26.04, Kubuntu 26.04 and
+  Fedora Workstation, each one CLI command, headless, under Tart (his picks:
+  Tart, `brew trust openai/tools`, Fedora to prove Red Hat; he deletes and
+  remakes them for disk space).
+- **The app's Linux work is the desktop repo's** (its plan is
+  `docs/plan/phase-5-windows-linux.md`, its VM tools `docs/plan/linux-tools/`).
+  It was taken out as a patch while the 0.17.16 bugfix round shipped a
+  desktop build (his ruling: "take them out and save as patches … so we can
+  re-apply when the other work finishes"), and was back in the desktop tree
+  at the session's end. AppImage only, a launcher that turns the Chromium
+  sandbox off where AppArmor's userns restriction needs it, a bundled Node,
+  and secrets in a 0600 file when no keyring answers, silently (his rulings:
+  frictionless install, no first-run note; no system Node relied on). Owed
+  first: the launch.spec mutation on the Mac.
+- **Closing the last window on Linux** (his pick by dialog, "Tray where
+  there is one"): where the desktop has a tray (StatusNotifierWatcher on the
+  session bus: Ubuntu, Kubuntu) it keeps the agents running as on Mac and
+  Windows; where it has none (stock Fedora GNOME) it quits.
+- **Core's one change**: the plugin's hooks run the app's own Node first
+  (`~/.orchestratinator/bin/node`), then PATH's ("App's Node first", his pick:
+  an old distro Node on PATH would otherwise run them). In "The host under
+  the desktop app".
+- The service needs nothing for Linux (service-developer-2).
+- Open for the Linux session: a password-login VM (the keyring branch;
+  `create <vm> --password-login`, never run), a desk taken on a VM (Claude
+  Code there needs a person's browser sign-in), x64, the AppImage's
+  self-update, a Linux build on GitHub's runner, tray icons.
+
+**The 0.18.2 round (meeting room 79, 2026-12-09), led by coordinator.**
+Most of the open list closed in the desktop repo: the keyring branch, the
+AppImage's self-update, phase 2 on a real Claude Code (a permission and a
+question answered from the floor), and the tray on GNOME and KDE. Its
+record is the desktop repo's `docs/plan/phase-5-windows-linux.md`. Core's
+part:
+- **Open in Claude and Open in VS Code on Linux** (`openInTerminalLinux`,
+  `openUrlLinux` in `host/claude.js`). Before this, both called `osascript`
+  and `open -a` there and failed.
+  - Open in Claude tries terminals in this order: `xdg-terminal-exec`,
+    then the desktop's own by XDG_CURRENT_DESKTOP (Konsole on KDE; Ptyxis,
+    Console, GNOME Terminal on GNOME), then the rest, `x-terminal-emulator`
+    and xterm. `ORCH_TERMINAL` names one outright.
+  - It runs the person's login shell with the folder and session as
+    arguments, never in the script text. It `cd`s itself, because Ptyxis
+    and GNOME Terminal are one server process whose folder is not ours.
+    The shell stays after claude exits.
+  - Open in VS Code is `xdg-open` of the `vscode://` link, then `code
+    --open-url`.
+  - An opener that exits with an error within `SETTLE_MS` (4 s) has
+    failed. Measured on Ubuntu 26.04 with no VS Code: xdg-open exits 4,
+    and the first cut called that a handoff.
+- **Measured on the three VMs** (a stand-in claude recording its folder and
+  arguments): Ubuntu → Ptyxis by `xdg-terminal-exec`, in front and
+  focused; Kubuntu → Konsole; Fedora → Ptyxis. desktop-dev's phase-2 walk
+  then pressed Open in Claude on the real app with a real Claude Code: a
+  Ptyxis window ran `claude --resume <id>` in the desk's folder.
+- **The app must hand its host the desktop session's variables**
+  (DISPLAY, XAUTHORITY, WAYLAND_DISPLAY, XDG_RUNTIME_DIR, DBUS…). Without
+  them every terminal said "Cannot open display". That fix is the app's
+  (`systemEnvironment` in its `platform.ts`); core's openers inherit what
+  the host has.
+- Rows: test:claude ("the handoffs on Linux"), with
+  `mutants-0-18-2-linux-handoffs.suite.json` (8 of 8 caught beside a green
+  control).
+- **The VM rig's traps** are in **linux-vms**: an ssh shell needs the
+  session's variables; `~/.local/bin/claude` is a link into Claude Code's
+  own install, so a stand-in goes elsewhere (coordinator's overwrote it on
+  all three VMs); `tart stop` is a hard stop that loses unflushed writes
+  (`stop` syncs first now); and `pkill -f` must bracket a letter.
+- costmo's ruling for a real desk on a VM: a token from `claude
+  setup-token` on his Mac, in `~/.orchestratinator/linux-vm-token` (0600),
+  never in a repo or log. On the VM it went into `~/.claude/.credentials.json`.
+- **Core's handoffs on a real desktop are one command**:
+  `.claude/skills/linux-vms/handoff-walk.sh <vm> [terminal|editor|both]`
+  (a stand-in claude, the session's variables, cleaned up and synced). Run
+  it after any change to `openInTerminalLinux` or `openUrlLinux`.
+- **Owed to the 0.18.2 release round** (costmo calls it):
+  - the full chain and the release pages at the final commit, then
+    desktop-dev pins core to that commit's full SHA, rebuilds the arm64
+    AppImage at 0.18.2 and reruns the installer walks on Ubuntu and Fedora
+    (about 20 min);
+  - the desktop's gate and `test:packaged` on macOS (forge.config.ts and
+    check-packaged changed), and the Windows build by its workflow;
+  - `release:linux` with the CDN base, then publish, on costmo's word;
+  - after his push, `linux-x64-check.yml` on ubuntu-latest (blocks
+    nothing: x64 was proven under qemu);
+  - the landing page's Linux block (site-designer's words, COPY.md §2) is
+    theme-developer's, at release, in a later session.
+- **Not blocking, on the follow-ups list**: on Fedora's first start the
+  window overview shows GNOME's generic icon for that one window; stock
+  Fedora GNOME has no tray. The Linux install line on the page and in the
+  README is `(curl -fsSL <base>/install-linux.sh || wget -qO- <base>/install-linux.sh) | sh`,
+  because stock Ubuntu desktop may lack curl (costmo's ruling: a one-line
+  installer, the plain AppImage beside it).
+
+## The 0.17.16 release: a join code that failed once (2026-12-09)
+
+costmo, from the Mac mini, the morning 0.17.15 shipped: a code he had just
+emailed himself read "That code has expired or was already used" on its
+first Join, and on every Join after it, signed in or out. His words: "As
+an operator. I HAVE DONE NOTHING WRONG. The app is broken." He was right,
+and the fault was the service's, not new in 0.17.15. An invitation to an
+address already on the board makes no waiting invitation, so a computer
+signed in as anyone else found nothing to attach, and a refused press
+deleted the code. Every later press then read "expired or used".
+- **The fix is the service's** (service.tunnel v33, service 0.17.16, in
+  production since 19:27Z). A refused press never spends a code. A code to
+  an address already on the board lets the pressing computer in as its own
+  person. A re-invite keeps the earlier codes good. And an app that sends
+  `X-Orch-Join-Codes: 2` gets the cause (`join_expired`, `join_used`,
+  `join_own_board`, `join_revoked`, `join_invalid`). An older app keeps
+  `join_invalid`, never a code it would read as "the service didn't
+  answer".
+- **Core's part** was the version, plus the hook's Node line (app's Node
+  first), PR #87. The desktop's part is one sentence a cause in
+  site-designer's words, under the Join button when signed in (PR #24).
+- **What the round showed**, each a rule:
+  - **A reading of code is not a cause.** Three agents named a cause from
+    the code before anything was run, and costmo rejected each ("Your
+    analysis is wrong"). The reproduction in the real handlers settled it
+    in five minutes. Run it first.
+  - **An API call is not a user path.** "A guest can reach the board from
+    a second computer by signing in" was shown with hand-made requests.
+    No shipped app makes that request, and the desktop refuses sign-in
+    links. He was told it anyway, and it cost an hour.
+  - **One voice to him, one answer.** When several agents answered the
+    same question in their own windows, each in other words, he read it
+    as conflicting ("Every word at every turn from every agent has made
+    this more confusing"). The meeting's lead answers, and nobody else does.
+  - **His model is the product's**: an invitation line is one computer,
+    and duplicates are fine ("Stop splitting hairs that humans won't
+    split"). Do not re-open it.
+- **Owed**: QA's I5 row (an expired code, re-invited, still says
+  join_expired), and the service accepting a hand-made sign-in to a guest
+  board (QA's, 0.17.17 or later).
+- **The phone's 0.17.15 went to both stores the same afternoon**, after
+  this release. Three things for the next store round:
+  - **The review Mac is set up again before every submission** (costmo:
+    "Every time we are going for review, expect to have to setup the demo
+    computer. Tool up for it."). That day the reviewer instance had quit,
+    its seeded prompts were gone, and the guest agents had vanished with
+    the mini's main instance, which he had moved to another account. The
+    one command is the desktop repo's `review-board.mjs`
+    (`.claude/skills/service-walks`, "The review Mac, in one command"). It
+    is safe to run again, opens nothing that takes focus, and ends with
+    PASS or FAIL per line of the review notes' "What to try". A guest
+    instance (macmini@, its own profile, 6726) runs the guest agents.
+    Signing it in needs his one browser sign-in: tell him to act only
+    once its window is on his screen, with the one control to press.
+  - **App Store release is automatic** since 0.17.15. Manual was only for
+    the first version, so the landing page could go first.
+  - **Play saves a listing only together with sending it to review**, so
+    mobile-dev does both in one API edit on his word.
+
 ## The 0.17.15 round: several desks at once, and the backlog (2026-12-08)
 
 costmo's brief, in meeting room 74: the backlog owed to 0.17.15 first,
@@ -6603,7 +6762,7 @@ operator's live floor.
   | `host/supervise.mjs` | `test:host` ("the supervisor Windows runs the host under") |
   | `host/agent.js` | `test:agent`, and `test:host` and `test:seats`, whose host runs it; a change to how a `user` record or `command_lifecycle` is read, `bulk-session-probe.sh` (**measure-a-real-window**) |
   | `host/desk.js` | `test:host`, `test:seats`, and `test:floor` (`commandPlan`) |
-  | `host/claude.js` | `test:claude`, `test:host`, `test:seats` |
+  | `host/claude.js` | `test:claude`, `test:host`, `test:seats`; its Linux handoffs on a real desktop, `handoff-walk.sh` (**linux-vms**) |
   | `host/seats.js`, `host/identity.js` | `test:seats`, `test:host` |
   | `host/auth.js` | `test:host` |
   | `host/version.js` | `test:host` (its unit rows and the version line on a desk) |
@@ -6796,6 +6955,12 @@ operator's live floor.
 
   What does not change: git is still his, you still write in this repo, and
   every measured rule above still binds you.
+- **A string that is superfluous or will change regularly stays out**
+  (costmo, 2026-12-09: "if a string is either superfluous OR is going to
+  change regularly, you should opt to not include it. If both are true,
+  don't even ask me. The answer is no."). That covers product copy, docs
+  and comments. A "not in the app stores yet" line he had said not to
+  write went in anyway, and later had to come out of every repo.
 - **Errors state what is observed, never a guessed cause.** A message that named
   one likely reason for a stalled window sent two people after a dialog that was
   not on screen while the real prompt sat there unread. Quote what was seen: the log line, Claude Code's own words.

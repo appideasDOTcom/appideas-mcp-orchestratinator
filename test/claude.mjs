@@ -440,6 +440,53 @@ try {
         'the default read is one PowerShell with a time limit of at most 15 s, hidden', JSON.stringify(o));
     }
   }
+  console.log('\n  the handoffs on Linux: a terminal and VS Code');
+  {
+    eq(W.linuxTerminalOrder({ XDG_CURRENT_DESKTOP: 'KDE' }).slice(0, 2), ['xdg-terminal-exec', 'konsole'], 'KDE: the default terminal, then Konsole');
+    eq(W.linuxTerminalOrder({ XDG_CURRENT_DESKTOP: 'ubuntu:GNOME' }).slice(0, 4), ['xdg-terminal-exec', 'ptyxis', 'kgx', 'gnome-terminal'], 'GNOME: the default terminal, then Ptyxis, Console, GNOME Terminal');
+    eq(W.linuxTerminalOrder({ ORCH_TERMINAL: 'Konsole' }), ['konsole'], 'ORCH_TERMINAL names one outright');
+    eq(W.linuxTerminalArgv({ cwd: "/a b/c'd", sessionId: 's1', shell: '/bin/zsh' }).slice(3), ['/bin/zsh', "/a b/c'd", 's1'], 'the folder and session go in as arguments, never into the script');
+    // The real thing, in a host that thinks it is on Linux: a stand-in
+    // terminal on PATH records what it was asked to run, and runs it, as a
+    // plain shell rather than a login one: this Mac's profile would put the
+    // real claude ahead of the stand-in. It runs from / because a real
+    // Ptyxis or GNOME Terminal is one process serving every window, whose
+    // folder is not ours: the script's own cd is what puts it in the desk's.
+    const bin = `${FIX}/linux-bin`, folder = `${FIX}/linux desk`, rec = `${FIX}/linux-rec`;
+    mkdirSync(bin, { recursive: true }); mkdirSync(folder, { recursive: true });
+    const sh = (name, body) => { writeFileSync(`${bin}/${name}`, `#!/bin/sh\n${body}\n`, { mode: 0o755 }); };
+    sh('ptyxis', `printf '%s\\n' "$@" > '${rec}/term.argv'; shift 2; cd /; "$1" -c "$3" "$4" "$5" "$6" > '${rec}/ran.txt' 2>&1 < /dev/null`);
+    sh('claude', `echo "claude $* in $(pwd)"; exit 0`);
+    sh('xdg-open', `printf '%s' "$1" > '${rec}/url.txt'`);
+    // A mutant that sends these probes down the Mac path must meet stand-ins,
+    // never the real osascript and open: one did, and opened two iTerm
+    // windows on the operator's screen (2026-12-09). They fail, so the row
+    // still reads red.
+    sh('osascript', 'exit 1');
+    sh('open', 'exit 1');
+    mkdirSync(rec, { recursive: true });
+    const { execFileSync } = await import('node:child_process');
+    const probe = (code, env) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], {
+      env: { ...process.env, ORCH_HOST_PLATFORM: 'linux', PATH: `${bin}:/usr/bin:/bin`, SHELL: '/bin/sh', ORCH_TERMINAL: '', ORCH_EDITOR_OPEN: '', ...env }, encoding: 'utf8' }));
+    const url = new URL('../host/claude.js', import.meta.url).href;
+    const t = probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInTerminal({ cwd: ${JSON.stringify(folder)}, sessionId: 'sess-9' })))`, { XDG_CURRENT_DESKTOP: 'GNOME' });
+    eq([t.ok, t.app], [true, 'Ptyxis'], 'Open in Claude on GNOME opens Ptyxis');
+    await until(() => existsSync(`${rec}/ran.txt`) && readFileSync(`${rec}/ran.txt`, 'utf8').includes('claude'));
+    const ran = existsSync(`${rec}/ran.txt`) ? readFileSync(`${rec}/ran.txt`, 'utf8') : '';
+    assert(ran.includes(`claude --resume sess-9 in ${folder}`), 'and the window runs Claude Code on the conversation, in the desk\'s folder', ran);
+    const none = probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInTerminal({ cwd: '/', sessionId: 'x' })))`, { PATH: `${FIX}/nowhere`, XDG_CURRENT_DESKTOP: 'KDE' });
+    assert(none.ok === false && /could not open a terminal: none of xdg-terminal-exec, konsole/.test(none.error), 'no terminal at all is said, naming what was looked for', none.error);
+    const ed = probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInEditor({ sessionId: 'sess-9' })))`, {});
+    await until(() => existsSync(`${rec}/url.txt`));
+    eq([ed.ok, existsSync(`${rec}/url.txt`) ? readFileSync(`${rec}/url.txt`, 'utf8') : ''], [true, 'vscode://anthropic.claude-code/open?session=sess-9'], 'Open in VS Code hands the link to xdg-open');
+    // No VS Code: xdg-open exits 4 at once (Ubuntu 26.04, measured), and
+    // that is a failure said in words, not a handoff that went nowhere.
+    const nob = `${FIX}/linux-novscode`;
+    mkdirSync(nob, { recursive: true });
+    writeFileSync(`${nob}/xdg-open`, `#!/bin/sh\necho "gio: $1: The specified location is not supported" >&2\nexit 4\n`, { mode: 0o755 });
+    const no = probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInEditor({ sessionId: 'sess-9' })))`, { PATH: `${nob}:${bin}:/usr/bin:/bin` });
+    assert(no.ok === false && /nothing on this machine opens VS Code's links/.test(no.error) && /exit 4/.test(no.error), 'with no VS Code, Open in VS Code says so', no.error);
+  }
 } catch (err) {
   console.log(`  ✗ the suite stopped: ${err.stack}`);
   failures++;

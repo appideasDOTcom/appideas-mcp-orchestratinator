@@ -8,6 +8,10 @@ In nerd terms, the Orchestratinator is an Agentic Development Environment, compl
 
 · **[Download for Windows](https://appideas-mcp-orchestratinator-release.sfo3.cdn.digitaloceanspaces.com/desktop-app/win32/x64/Orchestratinator-Setup.exe)**
 
+· **Linux** (x64 or arm64): install from a terminal with
+`(curl -fsSL https://appideas-mcp-orchestratinator-release.sfo3.cdn.digitaloceanspaces.com/desktop-app/install-linux.sh || wget -qO- https://appideas-mcp-orchestratinator-release.sfo3.cdn.digitaloceanspaces.com/desktop-app/install-linux.sh) | sh`,
+or download the AppImage for [x64](https://appideas-mcp-orchestratinator-release.sfo3.cdn.digitaloceanspaces.com/desktop-app/linux/x64/Orchestratinator-x64.AppImage) or [arm64](https://appideas-mcp-orchestratinator-release.sfo3.cdn.digitaloceanspaces.com/desktop-app/linux/arm64/Orchestratinator-arm64.AppImage). See [Get started](#get-started).
+
 · **On your phone or tablet:** [App Store](https://apps.apple.com/app/id6843432993) (iPhone and iPad) · [Google Play](https://play.google.com/store/apps/details?id=com.appideas.orchestratinator.mobile) (Android). See [Your phone and tablet](#your-phone-and-tablet).
 
 Free to download · The Orchestratinator core is open source (GPL-3.0)
@@ -74,8 +78,13 @@ choose the project's folder.
 Nothing else to install or configure, and the app keeps itself up to date.
 
 You need a Claude account that can use Claude Code. The Windows installer
-isn't code-signed, so Windows asks you to confirm the first time. No Linux
-app yet.
+isn't code-signed, so Windows asks you to confirm the first time.
+
+On Linux, the terminal line above installs the app in `~/Applications`, adds
+it to your apps and starts it. The app is one AppImage for most
+distributions, for x64 and arm64. If you downloaded the AppImage instead,
+right-click it, choose **Properties**, turn on **Executable as Program**,
+then double-click it.
 
 On a Mac, if you prefer Homebrew (alternative to the app download above):
 `brew install --cask appideasDOTcom/tap/orchestratinator`.

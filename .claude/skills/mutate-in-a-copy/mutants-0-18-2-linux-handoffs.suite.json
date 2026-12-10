@@ -1,0 +1,18 @@
+[
+ ["linux: Open in Claude takes the Mac path", "claude", "host/claude.js",
+  "  if (LINUX) return openInTerminalLinux({ cwd, sessionId, cmd });\n", ""],
+ ["linux: Open in VS Code takes the Mac path", "claude", "host/claude.js",
+  "  if (!opener && LINUX) return openUrlLinux(url);\n", ""],
+ ["linux: KDE's own terminal not preferred", "claude", "host/claude.js",
+  "/kde/.test(desk) ? ['konsole']", "/kdeX/.test(desk) ? ['konsole']"],
+ ["linux: the session is not resumed", "claude", "host/claude.js",
+  "then claude --resume \"$2\"; else", "then claude; else"],
+ ["linux: the window does not start in the desk's folder", "claude", "host/claude.js",
+  "'cd -- \"$1\" || exit; if", "'if"],
+ ["linux: ORCH_TERMINAL ignored", "claude", "host/claude.js",
+  "  if (want) return [want];\n  const desk", "  const desk"],
+ ["linux: no terminal said without naming what was looked for", "claude", "host/claude.js",
+  "'none of ' + order.join(', ') + ' is installed'", "'none is installed'"],
+ ["linux: an opener that exits with an error reads as opened", "claude", "host/claude.js",
+  "      if (code === 0) resolve();", "      if (code === 0 || code) resolve();"]
+]
