@@ -1204,6 +1204,50 @@ Where things are:
   Code there needs a person's browser sign-in), x64, the AppImage's
   self-update, a Linux build on GitHub's runner, tray icons.
 
+**The 0.18.0 round (meeting room 79, 2026-12-09), led by coordinator.**
+Most of the open list closed in the desktop repo: the keyring branch, the
+AppImage's self-update, phase 2 on a real Claude Code (a permission and a
+question answered from the floor), and the tray on GNOME and KDE. Its
+record is the desktop repo's `docs/plan/phase-5-windows-linux.md`. Core's
+part:
+- **Open in Claude and Open in VS Code on Linux** (`openInTerminalLinux`,
+  `openUrlLinux` in `host/claude.js`). Before this, both called `osascript`
+  and `open -a` there and failed.
+  - Open in Claude tries terminals in this order: `xdg-terminal-exec`,
+    then the desktop's own by XDG_CURRENT_DESKTOP (Konsole on KDE; Ptyxis,
+    Console, GNOME Terminal on GNOME), then the rest, `x-terminal-emulator`
+    and xterm. `ORCH_TERMINAL` names one outright.
+  - It runs the person's login shell with the folder and session as
+    arguments, never in the script text. It `cd`s itself, because Ptyxis
+    and GNOME Terminal are one server process whose folder is not ours.
+    The shell stays after claude exits.
+  - Open in VS Code is `xdg-open` of the `vscode://` link, then `code
+    --open-url`.
+  - An opener that exits with an error within `SETTLE_MS` (4 s) has
+    failed. Measured on Ubuntu 26.04 with no VS Code: xdg-open exits 4,
+    and the first cut called that a handoff.
+- **Measured on the three VMs** (a stand-in claude recording its folder and
+  arguments): Ubuntu → Ptyxis by `xdg-terminal-exec`, in front and
+  focused; Kubuntu → Konsole; Fedora → Ptyxis. desktop-dev's phase-2 walk
+  then pressed Open in Claude on the real app with a real Claude Code: a
+  Ptyxis window ran `claude --resume <id>` in the desk's folder.
+- **The app must hand its host the desktop session's variables**
+  (DISPLAY, XAUTHORITY, WAYLAND_DISPLAY, XDG_RUNTIME_DIR, DBUS…). Without
+  them every terminal said "Cannot open display". That fix is the app's
+  (`systemEnvironment` in its `platform.ts`); core's openers inherit what
+  the host has.
+- Rows: test:claude ("the handoffs on Linux"), with
+  `mutants-0-18-0-linux-handoffs.suite.json` (8 of 8 caught beside a green
+  control).
+- **The VM rig's traps** are in **linux-vms**: an ssh shell needs the
+  session's variables; `~/.local/bin/claude` is a link into Claude Code's
+  own install, so a stand-in goes elsewhere (coordinator's overwrote it on
+  all three VMs); `tart stop` is a hard stop that loses unflushed writes
+  (`stop` syncs first now); and `pkill -f` must bracket a letter.
+- costmo's ruling for a real desk on a VM: a token from `claude
+  setup-token` on his Mac, in `~/.orchestratinator/linux-vm-token` (0600),
+  never in a repo or log. On the VM it went into `~/.claude/.credentials.json`.
+
 ## The 0.17.16 release: a join code that failed once (2026-12-09)
 
 costmo, from the Mac mini, the morning 0.17.15 shipped: a code he had just

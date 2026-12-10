@@ -73,3 +73,11 @@ Two traps from core's handoff walk (coordinator, 2026-12-09, 0.18.0):
   after a boot with auto-login, and a real frame on Ubuntu after a
   password login. Where it reads black, prove a window by its process
   (`pgrep -af`) and what it ran, and say which you used.
+- **`tart stop` is a hard stop, and loses what the guest had not
+  flushed.** A cleanup's deletes came back after a stop and restart,
+  twice, while files written long before a stop had stuck. `stop` now
+  runs `sync` over ssh first. Still prove a cleanup by starting the VM
+  again and looking.
+- **`pkill -f "<words>"` over ssh kills the ssh shell too** when the
+  words are in its own command line, and everything after it never
+  runs. Bracket a letter: `pkill -f "[s]leep 3600"`.

@@ -253,7 +253,13 @@ case "$cmd" in
       tart run "$PREFIX$k" > /dev/null 2>&1 &
       echo "$PREFIX$k starting (pid $!)"
     fi ;;
-  stop) k=$(kinds "${1:-}"); tart stop "$PREFIX$k" ;;
+  stop)
+    # tart stop is a hard stop: writes the guest had not flushed are lost
+    # (coordinator, 2026-12-09: a clean-up's deletes came back after a stop,
+    # twice). So sync over ssh first, when the VM answers.
+    k=$(kinds "${1:-}")
+    if ip=$(vm_ip "$k" 2>/dev/null); then ssh "${SSH_OPTS[@]}" "orch@$ip" 'sync' 2>/dev/null || true; fi
+    tart stop "$PREFIX$k" ;;
   ssh)
     k=$(kinds "${1:-}"); ip=$(vm_ip "$k") || die "$PREFIX$k does not answer ssh: is it running?"
     shift; exec ssh "${SSH_OPTS[@]}" "orch@$ip" "$@" ;;
