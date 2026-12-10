@@ -52,7 +52,7 @@ Stock Fedora GNOME has no tray (no StatusNotifierWatcher). Not read yet: a
 password-login VM (`--password-login`, built but never run), a desk taken
 (Claude Code on a VM needs a person's browser sign-in), x64.
 
-Two traps from core's handoff walk (coordinator, 2026-12-09, 0.18.0):
+Two traps from core's handoff walk (coordinator, 2026-12-09, 0.18.2):
 - **An ssh shell is not the desktop session.** Start a GUI program from
   ssh with the session's own variables, read from the user manager:
   `export XDG_RUNTIME_DIR=/run/user/1000

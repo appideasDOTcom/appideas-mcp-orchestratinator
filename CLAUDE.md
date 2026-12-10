@@ -1204,7 +1204,7 @@ Where things are:
   Code there needs a person's browser sign-in), x64, the AppImage's
   self-update, a Linux build on GitHub's runner, tray icons.
 
-**The 0.18.0 round (meeting room 79, 2026-12-09), led by coordinator.**
+**The 0.18.2 round (meeting room 79, 2026-12-09), led by coordinator.**
 Most of the open list closed in the desktop repo: the keyring branch, the
 AppImage's self-update, phase 2 on a real Claude Code (a permission and a
 question answered from the floor), and the tray on GNOME and KDE. Its
@@ -1237,7 +1237,7 @@ part:
   (`systemEnvironment` in its `platform.ts`); core's openers inherit what
   the host has.
 - Rows: test:claude ("the handoffs on Linux"), with
-  `mutants-0-18-0-linux-handoffs.suite.json` (8 of 8 caught beside a green
+  `mutants-0-18-2-linux-handoffs.suite.json` (8 of 8 caught beside a green
   control).
 - **The VM rig's traps** are in **linux-vms**: an ssh shell needs the
   session's variables; `~/.local/bin/claude` is a link into Claude Code's
