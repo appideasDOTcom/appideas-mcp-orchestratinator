@@ -1247,6 +1247,28 @@ part:
 - costmo's ruling for a real desk on a VM: a token from `claude
   setup-token` on his Mac, in `~/.orchestratinator/linux-vm-token` (0600),
   never in a repo or log. On the VM it went into `~/.claude/.credentials.json`.
+- **Core's handoffs on a real desktop are one command**:
+  `.claude/skills/linux-vms/handoff-walk.sh <vm> [terminal|editor|both]`
+  (a stand-in claude, the session's variables, cleaned up and synced). Run
+  it after any change to `openInTerminalLinux` or `openUrlLinux`.
+- **Owed to the 0.18.2 release round** (costmo calls it):
+  - the full chain and the release pages at the final commit, then
+    desktop-dev pins core to that commit's full SHA, rebuilds the arm64
+    AppImage at 0.18.2 and reruns the installer walks on Ubuntu and Fedora
+    (about 20 min);
+  - the desktop's gate and `test:packaged` on macOS (forge.config.ts and
+    check-packaged changed), and the Windows build by its workflow;
+  - `release:linux` with the CDN base, then publish, on costmo's word;
+  - after his push, `linux-x64-check.yml` on ubuntu-latest (blocks
+    nothing: x64 was proven under qemu);
+  - the landing page's Linux block (site-designer's words, COPY.md §2) is
+    theme-developer's, at release, in a later session.
+- **Not blocking, on the follow-ups list**: on Fedora's first start the
+  window overview shows GNOME's generic icon for that one window; stock
+  Fedora GNOME has no tray. The Linux install line on the page and in the
+  README is `(curl -fsSL <base>/install-linux.sh || wget -qO- <base>/install-linux.sh) | sh`,
+  because stock Ubuntu desktop may lack curl (costmo's ruling: a one-line
+  installer, the plain AppImage beside it).
 
 ## The 0.17.16 release: a join code that failed once (2026-12-09)
 
@@ -6740,7 +6762,7 @@ operator's live floor.
   | `host/supervise.mjs` | `test:host` ("the supervisor Windows runs the host under") |
   | `host/agent.js` | `test:agent`, and `test:host` and `test:seats`, whose host runs it; a change to how a `user` record or `command_lifecycle` is read, `bulk-session-probe.sh` (**measure-a-real-window**) |
   | `host/desk.js` | `test:host`, `test:seats`, and `test:floor` (`commandPlan`) |
-  | `host/claude.js` | `test:claude`, `test:host`, `test:seats` |
+  | `host/claude.js` | `test:claude`, `test:host`, `test:seats`; its Linux handoffs on a real desktop, `handoff-walk.sh` (**linux-vms**) |
   | `host/seats.js`, `host/identity.js` | `test:seats`, `test:host` |
   | `host/auth.js` | `test:host` |
   | `host/version.js` | `test:host` (its unit rows and the version line on a desk) |

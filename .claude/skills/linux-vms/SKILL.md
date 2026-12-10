@@ -48,9 +48,34 @@ Ubuntu and Kubuntu need the Chromium sandbox off (AppArmor's userns
 restriction; the app's launcher does it), Fedora keeps it. None has an
 unlocked keyring under auto-login, so the app's 0600 file is used; Kubuntu's
 closed KWallet hung Chromium's Secret portal until the app switched it off.
-Stock Fedora GNOME has no tray (no StatusNotifierWatcher). Not read yet: a
-password-login VM (`--password-login`, built but never run), a desk taken
-(Claude Code on a VM needs a person's browser sign-in), x64.
+Stock Fedora GNOME has no tray (no StatusNotifierWatcher).
+
+Read since, in the 0.18.2 round (2026-12-09; the desktop repo's
+`docs/plan/phase-5-windows-linux.md` has the readings):
+- **orch-ubuntu is a password-login build now** (the keyring branch).
+  Log in over VNC with the desktop repo's `docs/plan/linux-tools/vnc-type.mjs`:
+  `click:960,490 sleep:2500 text:orch key:Return`. A first try can land
+  before the greeter is ready; read `loginctl list-sessions` for a seat0
+  session, and send it again if there is none.
+- **A desk taken on a VM, with a real Claude Code**: costmo's token from
+  `claude setup-token`, kept on this Mac at
+  `~/.orchestratinator/linux-vm-token` (0600). On a VM it goes into
+  `~/.claude/.credentials.json`; the app does not pass
+  `CLAUDE_CODE_OAUTH_TOKEN` through. Never in a repo or a log.
+- **x64 cannot run under Tart.** It was proven in Docker on this Mac:
+  `qemu-x86_64-static ./<x64>.AppImage` called explicitly (binfmt's magic
+  match fails on the AppImage header) with `APPIMAGE_EXTRACT_AND_RUN=1`,
+  under xvfb.
+- **A play copy for costmo** (he asked to try the app himself): `tart clone
+  orch-ubuntu orch-play && tart set orch-play --random-mac`, then `tart
+  run orch-play` *with* its window (his, so it may take focus). Put the
+  newest AppImage over `~/Applications/Orchestratinator.AppImage` and start
+  it once from the session, so its app-grid entry exists before he looks.
+  Hold other VM runs while it runs (16 GB, 8 GB a VM), and `tart delete
+  orch-play` when he is done.
+- **Core's handoffs on a real desktop**: `handoff-walk.sh` beside this
+  file (Open in Claude and Open in VS Code, a stand-in claude, cleaned up
+  after).
 
 Two traps from core's handoff walk (coordinator, 2026-12-09, 0.18.2):
 - **An ssh shell is not the desktop session.** Start a GUI program from
