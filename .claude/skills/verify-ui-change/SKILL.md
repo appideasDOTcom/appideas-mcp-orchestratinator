@@ -2490,6 +2490,28 @@ why this one is here. Three things in `landing-shot.mjs` are worth keeping:
 
 ## Shooting the README images
 
+**The 0.18.3 reshoot (2026-12-10) is the newest set, and was not shot by
+`shoot-readme.sh` alone.** desktop-dev shot all 19 of the README's and
+`docs/operating.md`'s 0.15-era images, plus `new-team.png`, on the
+current app against this fixture (`landing-seed.mjs`, `landing-host.mjs` on
+:8916). The fixes it needed are in the tree: `landing-host.mjs` answers what
+the panels ask for (seat, pick, browse, history, read) and keeps a
+`<meeting-room>` notice out of the YOU lines; `readme-shot.mjs` draws the
+room at 700 CSS; `drive.mjs` takes `ORCH_COLOR_SCHEME=light|dark`, which
+`shoot-readme.sh` sets to light, because headless Chrome follows the Mac and
+the first shots came out dark. Two steps were done by hand and are not in
+any script yet: every `agent_sessions` row seeded with effort `high` (the
+panel otherwise reads "effort…"), and host h1 registered again with seats,
+dialog, folders and signin (`reshoot-0.18.3/rereg.mjs`). desktop-dev's one-off
+drivers for the shots are in `reshoot-0.18.3/`, as it left them (their
+imports now point at `../drive.mjs`). Read one before reusing it: they
+were written against that fixture on :8916 and are not a suite. Every image is site-designer's to pick and
+review (RESHOOT-0.18.md and HERO-0.18.md in the designer repo,
+`orchestratinator-readme-app/`). Its reviewed files come through
+`handoff/desktop/docs-0.18/` with a SHA256.txt. Check them against that file
+before copying them in. Never run `shoot-readme.sh` over reviewed images: it
+writes into `docs/images/` directly.
+
 Every image in `docs/images/` (2026-11-05 at 0.12.3) comes from one fresh
 seed. The README's five are the landing captures plus two of their own, and
 `docs/operating.md`'s five are element crops at DPR 2 (`operating-shot.mjs`:

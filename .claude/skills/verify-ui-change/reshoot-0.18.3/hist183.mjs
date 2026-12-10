@@ -1,0 +1,25 @@
+import { open } from '../drive.mjs';
+const OUT = process.argv[2];
+const p = await open({ base: 'http://localhost:8916', view: 'floor', floor: 'trailtracker-mobile' });
+await p.resize(1400, 1200, { dpr: 2 });
+const pause = (ms) => p.evalJs(`new Promise(r => setTimeout(r, ${ms}))`);
+await pause(1500);
+await p.click('#history');
+await p.waitFor(`!!document.querySelector('#dlg #hist-query')`, { timeout: 10000 });
+await pause(1500);
+await p.evalJs(`(() => { const q = document.querySelector('#dlg #hist-query'); q.focus(); q.value = 'keystore'; q.dispatchEvent(new Event('input', { bubbles: true })); q.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return 1; })()`);
+await p.waitFor(`document.querySelectorAll('#dlg .hist-row').length >= 2 && /conversations? where/.test(document.querySelector('#dlg').textContent)`, { timeout: 15000 });
+await pause(800);
+await p.evalJs(`document.activeElement?.blur(), 1`);
+await p.shot(`${OUT}/history.png`, '#dlg', { pad: 0, scale: 1 });
+console.log('history', await p.evalJs(`JSON.stringify(document.querySelector('#dlg').getBoundingClientRect())`));
+const rows = await p.evalJs(`JSON.stringify([...document.querySelectorAll('#dlg .hist-row')].map(r => r.textContent.replace(/\\s+/g,' ').slice(0,60)))`);
+console.log(rows);
+await p.evalJs(`(() => { const r = [...document.querySelectorAll('#dlg .hist-row')].find(r => /Move Android/.test(r.textContent)); r.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); return 1; })()`);
+await p.waitFor(`/Back to live/.test(document.querySelector('#floor-panel')?.textContent ?? '') && /Done\\. Tokens/.test(document.querySelector('#floor-panel')?.textContent ?? '')`, { timeout: 15000 });
+await pause(1000);
+for (let w = 1400; w >= 1000; w -= 10) { await p.resize(w, 1400, { dpr: 2 }); await pause(250); const pw = Number(await p.evalJs(`document.querySelector('#floor-panel').getBoundingClientRect().width`)); if (pw <= 442) { console.log('w', w, 'pw', pw); break; } }
+await pause(800);
+console.log('panel', await p.evalJs(`JSON.stringify(document.querySelector('#floor-panel').getBoundingClientRect())`));
+await p.shot(`${OUT}/history-read.png`, '#floor-panel', { pad: 0, scale: 1 });
+await p.close(); process.exit(0);

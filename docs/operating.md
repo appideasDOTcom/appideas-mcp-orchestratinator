@@ -87,6 +87,8 @@ Start. Each agent gets a folder of its own under the team's folder, with a
 CLAUDE.md that says who it is and who it works with, and its Claude Code
 starts there.
 
+<img src="images/new-team.png" width="560" alt="The New team window: six starting points, plus Build your own and Empty team">
+
 ## Taking a desk
 
 **Take a desk** puts an agent on a floor. Choose the project folder, name the
@@ -199,7 +201,7 @@ waiting and nothing running is woken after a minute anyway, with the work named.
 model and effort for all of them). A desk in the middle of a turn is skipped,
 and says why.
 
-<img src="images/select-desks.png" width="775" alt="A room's header in select mode: three desks checked, with Nudge, Mark read, Hide and Meeting room">
+<img src="images/select-desks.png" width="775" alt="A floor in select mode: three desks checked, with Nudge, Mark read, Hide, Meeting room, New session and Model…">
 
 ## History
 

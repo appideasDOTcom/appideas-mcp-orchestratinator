@@ -46,6 +46,8 @@ sleep 6
 grep -q "heartbeat running" "$OUT/seed.log" || { echo "seed did not come up:"; tail -5 "$OUT/seed.log"; exit 1; }
 
 export ORCH_CDP_PORT=$CDP
+# The docs' pictures are the light theme, whatever the Mac's (drive.mjs).
+export ORCH_COLOR_SCHEME=light
 node --experimental-websocket $SK/landing-shot.mjs "$OUT" || { echo "landing-shot failed"; exit 1; }
 # Before readme-shot: its meeting room adds turns, and operating.md's images are the seed as it stands.
 node --experimental-websocket $SK/operating-shot.mjs "$OUT" || { echo "operating-shot failed"; exit 1; }

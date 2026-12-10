@@ -81,7 +81,8 @@ console.log('meeting-room', await room.evalJs(`JSON.stringify([...document.query
 // height at which the transcript needs no scrolling.
 const oneLine = `(() => { const n = document.querySelector('[data-act="m-nudge-all"]'), s = document.querySelector('#p-send, [data-act="send"]') ?? n;
   return n.getBoundingClientRect().height <= s.getBoundingClientRect().height + 1 && n.scrollHeight <= n.clientHeight + 1; })()`;
-let roomW = 560;
+// reshoot183: operating.md draws it at 700, as the 0.15.2 file was (site-designer's RESHOOT-0.18).
+let roomW = 700;
 for (; roomW <= 760; roomW += 10) {
   await room.resize(roomW, 1000, { dpr: 2 });
   await pause(room, 200);
@@ -146,10 +147,10 @@ async function compose(list, out) {
   const GAP = 24, EDGE = 24;
   const width = list.reduce((s, p) => s + p.w, 0) + GAP * (list.length - 1) + EDGE * 2;
   const height = H + EDGE * 2;
-  const look = 'border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.55)';
+  const look = 'border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.16)';
   const imgs = list.map((p) => `<img src="data:image/png;base64,${readFileSync(p.file).toString('base64')}" style="${look};width:${p.w}px;height:${H}px">`).join('');
   const html = join(TMP, 'compose.html');
-  writeFileSync(html, `<!doctype html><html><body style="margin:0;background:#0b0d10">
+  writeFileSync(html, `<!doctype html><html><body style="margin:0;background:#e9ecf1">
     <div style="display:flex;gap:${GAP}px;padding:${EDGE}px">${imgs}</div></body></html>`);
   const c = await open({ base: `file://${html}` });
   await c.resize(width, height, { dpr: 2 });
