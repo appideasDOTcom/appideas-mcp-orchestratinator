@@ -48,7 +48,9 @@ moves with the board. A field removed or renamed reads red here.
 **`check.sh` resets the board it runs on, so it never runs on a board
 somebody else may be driving.** Check `ps` first: in a round, a board
 already up on 8961 is most likely mobile-dev's or a walk's, with a phone
-or simulator pointed at it. Give the check a board of its own (about 50 s,
+or simulator pointed at it. Take your own down when the walk ends: 8961 and 8962 are
+also two of the release page checks' ports, and a board left up for two
+days made both refuse in the 0.18.3 gate. Give the check a board of its own (about 50 s,
 160 rows; task 430, 0.17.1 round), then stop that board:
 
 ```bash

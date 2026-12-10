@@ -1,0 +1,22 @@
+import { attach } from '../drive.mjs';
+const BASE = 'http://localhost:8916', KEY = 'k', TT = 'trailtracker-mobile';
+const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-channel': TT, 'x-agent': 'qa-engineer-2', 'x-orchestratinator-key': KEY };
+const init = await fetch(`${BASE}/mcp`, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'seed', version: '1.0' } } }) });
+const sid = init.headers.get('mcp-session-id'); await init.text();
+const h2 = { ...headers, 'mcp-session-id': sid };
+await fetch(`${BASE}/mcp`, { method: 'POST', headers: h2, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) }).then((r) => r.text());
+console.log((await (await fetch(`${BASE}/mcp`, { method: 'POST', headers: h2, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'set_status', arguments: { status: 'working', detail: 'Launch page check on three phone sizes', ttl_seconds: 3600 } } }) })).text()).slice(0, 120));
+const ing = (ev) => fetch(`${BASE}/api/ingest`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ channel: TT, agent: 'qa-engineer-2', session_id: 'sess-tt-qa-2', cwd: '/Users/sam/dev/trailtracker/qa', git_branch: 'main', model: 'claude-opus-5-5', permission_mode: 'default', hook_event_name: ev }) }).then((r) => r.status);
+console.log('ingest', await ing('UserPromptSubmit'), await ing('Stop'));
+const say = async (room, words) => {
+  await room.evalJs(`(() => { const t = document.getElementById('p-text'); t.focus(); t.value = ${JSON.stringify(words)}; t.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+  await room.key('Enter');
+};
+const a = await attach((u) => /[?&]meeting=4\b/.test(u));
+const b = await attach((u) => /[?&]meeting=6\b/.test(u));
+await say(a, 'RC 2.0 goes to App Review on Thursday. Anything blocking on your side?');
+await say(b, '@marketing-site-dev @qa-engineer-2 The launch page goes live with the release. Where does it stand?');
+await a.waitFor(`document.querySelectorAll('#p-turns .t-assistant').length >= 3`, { timeout: 20000 }).catch(() => console.log('A replies short'));
+await b.waitFor(`document.querySelectorAll('#p-turns .t-assistant').length >= 2`, { timeout: 20000 }).catch(() => console.log('B replies short'));
+for (const r of [a, b]) console.log(await r.evalJs(`JSON.stringify([...document.querySelectorAll('#p-turns > *')].map(n => n.textContent.replace(/\\s+/g,' ').slice(0,70)))`));
+process.exit(0);

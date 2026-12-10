@@ -1,0 +1,24 @@
+import { open, attach } from '../drive.mjs';
+const BASE = 'http://localhost:8916', KEY = 'k', TT = 'trailtracker-mobile';
+const post = async (path, body) => (await fetch(BASE + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify(body) })).status;
+console.log('perm', await post('/api/ingest', { channel: TT, agent: 'designer', session_id: 'sess-tt-design', cwd: '/Users/sam/dev/trailtracker/design-system', git_branch: 'main', model: 'claude-opus-5-5', permission_mode: 'default', hook_event_name: 'PermissionRequest', tool_name: 'Write', tool_input: { file_path: 'store/listing/6.7-inch/01-onboarding.png' } }));
+console.log('api asks gone', await post('/api/host/events', { host_id: 'h1', events: ['rq-pb-1', 'rq-pb-2'].map((rid) => ({ type: 'ask', channel: TT, agent: 'api-developer', session_id: 'sess-tt-api', request_id: rid, gone: true })) }));
+console.log('ap', await post('/api/floor/autopilot', { channel: TT, agent: 'qa-engineer', on: false }), await post('/api/floor/autopilot', { channel: TT, agent: 'qa-engineer', on: true }));
+const floor = await open({ base: BASE, view: 'floor', floor: TT });
+await floor.resize(1600, 1000, { dpr: 2 });
+const pause = (p, ms) => p.evalJs(`new Promise(r => setTimeout(r, ${ms}))`);
+await pause(floor, 2500);
+await floor.click(`svg.room[data-channel="${TT}"] [data-act="select-room"]`);
+await floor.waitFor(`!!document.querySelector('svg.room.selecting')`);
+for (const a of ['project-manager', 'designer', 'marketing-site-dev']) { await floor.click(`svg.room.selecting .desk[data-agent="${a}"] .deskHit`); await pause(floor, 250); }
+await floor.waitFor(`document.querySelector('svg.room.selecting [data-act="sel-meeting"]')?.getAttribute('aria-disabled') === 'false'`);
+await floor.press('svg.room.selecting [data-act="sel-meeting"]');
+const room = await attach((u) => /[?&]meeting=\d/.test(u) && !/meeting=[1-7]\b/.test(u), { timeout: 12000 });
+await room.resize(780, 900, { dpr: 2 });
+await room.waitFor(`document.querySelectorAll('.m-part').length === 3`, { timeout: 15000 });
+const id = Number(new URL(await room.evalJs('location.href')).searchParams.get('meeting'));
+console.log('meeting', id, 'lead', await post('/api/floor/meeting/lead', { id, agent: 'project-manager' }));
+await floor.close();
+const f = await (await fetch(`${BASE}/api/floor`, { headers: { 'x-orchestratinator-key': KEY } })).json();
+console.log('needs', (f.needs ?? []).map((n) => `${n.type}:${n.agent}`).join(' '));
+process.exit(0);

@@ -208,6 +208,11 @@ async function connect(target) {
 
   await cmd('Page.enable');
   await cmd('Runtime.enable');
+  // A colour scheme named by ORCH_COLOR_SCHEME (light or dark), for captures:
+  // headless Chrome follows the Mac's, so the 0.18.3 reshoot came out dark
+  // (desktop-dev). Only when asked, so every check still runs on what it ran
+  // on before; shoot-readme.sh asks for light.
+  if (process.env.ORCH_COLOR_SCHEME) await cmd('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: process.env.ORCH_COLOR_SCHEME }] });
   await cmd('Log.enable');
   // Page coverage for `npm run coverage` (scripts/coverage/; costmo's ruling
   // on the milestone audit, 2026-11-17, item B; QA's instrument made

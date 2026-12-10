@@ -35,10 +35,10 @@ itself when it starts again.
 
 **Several floors at once.** Open any floor in a window or tab of its own with
 **⧉** on its name, or in the desktop app **File ▸ New session in Window** (⌘N,
-Ctrl+N on Windows) or **New session in Tab** (⌘T, Ctrl+T). A tab turns amber
+Ctrl+N on Windows and Linux) or **New session in Tab** (⌘T, Ctrl+T). A tab turns amber
 when something on that floor needs you, and blue when an agent there is
-waiting for a nudge. In the desktop app, the menu-bar bell (on Windows, the
-app's icon in the notification area) shows what's waiting across every
+waiting for a nudge. In the desktop app, the menu-bar bell (on Windows and Linux,
+the app's icon in the system tray) shows what's waiting across every
 window, and its panel brings any window forward. On a Mac, the Dock counts
 the agents waiting for a nudge.
 
@@ -51,7 +51,7 @@ list, oldest first: questions, permission requests, agents with mail or tasks
 waiting for a nudge, and errors. Group it by team, by type, or not at all.
 Click a row to open that agent's conversation and answer; the bell on a row
 nudges it; **⋯** marks it read. The button is amber when a question or
-permission waits, and blue when only nudges do. ⇧⌘N (Ctrl+Shift+N on Windows)
+permission waits, and blue when only nudges do. ⇧⌘N (Ctrl+Shift+N on Windows and Linux)
 opens it in a window of its own.
 
 <img src="images/needs-you.png" width="760" alt="Needs you in the desktop app: three teams' waiting work in one list, with permission requests, questions, and agents with messages waiting to be nudged">
@@ -76,6 +76,18 @@ Settings can also pause it when nobody has been here for a while (off by
 default). Your next message, or switching it on again, resumes it. Autopilot
 never changes Needs you: an agent waiting for a nudge is still there, so you
 can always nudge ahead of it.
+
+## Starting a team
+
+**New team**, the ⊕ at the end of the floor list, starts a whole team at once.
+Pick a starting point (Software Development, Content Studio, Research &
+Decisions, Marketing & Social, Sales & Outreach, or Data & Reports), build
+your own, or start an empty team. Name the team and each agent, and press
+Start. Each agent gets a folder of its own under the team's folder, with a
+CLAUDE.md that says who it is and who it works with, and its Claude Code
+starts there.
+
+<img src="images/new-team.png" width="560" alt="The New team window: six starting points, plus Build your own and Empty team">
 
 ## Taking a desk
 
@@ -160,9 +172,18 @@ closes by itself when its meeting ends.
 
 <img src="images/two-places.png" width="760" alt="One floor with two In a meeting boxes, the QA Engineer in one and QA Engineer · 2 in the other">
 
+**A lead.** Choose a lead with the flag at the top of the meeting's window,
+and its card and its desk carry the flag. The lead gathers the others'
+questions for you, answers what it can, and asks you the rest in one go. A
+question an agent asks you directly goes to the lead instead. Permission
+requests still come to you. A new lead waits for your instruction before it
+starts. Change the lead or choose **No lead** at any time.
+
+<img src="images/meeting-lead.png" width="700" alt="A meeting room led by the Project Manager: a flag on its card, and one question for you, merged from the team">
+
 **Meetings keep.** Quit the app and the meeting is still there: its agents stay
 in their box, and the room opens again when the app does. **Meetings** in the
-floor's header (⇧⌘M, Ctrl+Shift+M on Windows) lists every meeting that's
+floor's header (⇧⌘M, Ctrl+Shift+M on Windows and Linux) lists every meeting that's
 running, and under **Earlier** the ones that ended: **Resume** reopens one with
 every agent back on its conversation.
 
@@ -176,9 +197,11 @@ isn't running, the bell starts it first, where it left off. An agent with work
 waiting and nothing running is woken after a minute anyway, with the work named.
 
 **select desks** also acts on several desks at once: **Nudge**, **Mark read**,
-or **Hide**.
+**Hide**, **New session** (a fresh conversation on each), or **Model…** (one
+model and effort for all of them). A desk in the middle of a turn is skipped,
+and says why.
 
-<img src="images/select-desks.png" width="775" alt="A room's header in select mode: three desks checked, with Nudge, Mark read, Hide and Meeting room">
+<img src="images/select-desks.png" width="775" alt="A floor in select mode: three desks checked, with Nudge, Mark read, Hide, Meeting room, New session and Model…">
 
 ## History
 
@@ -250,7 +273,9 @@ onto the agents on your computer: **Needs you**, every team, Autopilot and
 meetings. Pair it once from **Settings ▸ Sharing ▸ Phones and tablets ▸
 Connect a phone or tablet** in the desktop app. A question or a permission
 request sends a notification; other waiting work gets a quiet one at most
-every 15 minutes; nothing is sent while you're at your desk or using the app.
+every 15 minutes; nothing is sent while you're at your desk or using the app. Turn on **Walk
+away** in the header's phone menu and the alerts reach your phone even while
+you're at your desk.
 Your agents keep running on your computer, so it has to be on, with the app
 running.
 
