@@ -1,0 +1,44 @@
+[
+ [
+  "the lead entering a room is not told to wait",
+  "floor",
+  "src/floor.js",
+  "Your broadcasts reach only the room.${led} This note needs no reply.${wait}`);",
+  "Your broadcasts reach only the room.${led} This note needs no reply.`);"
+ ],
+ [
+  "a desk appointed lead in the room is not told to wait",
+  "floor",
+  "src/floor.js",
+  "${leadLeftWords(left, lead, me, name, away)}` : ''} This note needs no reply.${wait}`);",
+  "${leadLeftWords(left, lead, me, name, away)}` : ''} This note needs no reply.`);"
+ ],
+ [
+  "every desk in a led room is told to wait",
+  "floor",
+  "src/floor.js",
+  "  const wait = lead && lead === me ? ` ${LEAD_WAIT}` : '';",
+  "  const wait = lead ? ` ${LEAD_WAIT}` : '';"
+ ],
+ [
+  "the wait comes before the no-reply line",
+  "floor",
+  "src/floor.js",
+  "${leadLeftWords(left, lead, me, name, away)}` : ''} This note needs no reply.${wait}`);",
+  "${leadLeftWords(left, lead, me, name, away)}` : ''}${wait} This note needs no reply.`);"
+ ],
+ [
+  "(2) back to the old words",
+  "floor",
+  "src/floor.js",
+  "(2) Once the operator has said what to work on, keep that work moving:",
+  "(2) Keep the work moving toward the session\\'s goals:"
+ ],
+ [
+  "the sentence is not his",
+  "floor",
+  "src/floor.js",
+  "export const LEAD_WAIT = 'Do not start working until you have received further instruction from the operator.';",
+  "export const LEAD_WAIT = 'Wait for the operator before you start.';"
+ ]
+]

@@ -1748,14 +1748,16 @@ export function roomNoticeText(kind, others = [], operators = [], { lead = null,
     return wrap(`You have left the meeting room and are back on the floor. ${several ? 'The operators\' messages are' : 'The operator\'s messages are'} addressed to you again, and your broadcasts reach the whole floor. This note needs no reply.`);
   }
   // Who leads the room changed while the desk was in it (0.17.14).
-  if (kind === 'lead') return leadWrap(`${leadNoticeWords(lead, me, was, name, gone, away)}${left.length ? ` ${leadLeftWords(left, lead, me, name, away)}` : ''} This note needs no reply.`);
+  // The lead itself is told to wait for the operator, last (LEAD_WAIT).
+  const wait = lead && lead === me ? ` ${LEAD_WAIT}` : '';
+  if (kind === 'lead') return leadWrap(`${leadNoticeWords(lead, me, was, name, gone, away)}${left.length ? ` ${leadLeftWords(left, lead, me, name, away)}` : ''} This note needs no reply.${wait}`);
   // A former lead this desk was told to wait for left the room, the lead
   // itself unchanged (QA's M1b).
   if (kind === 'waited') return leadWrap(`${leadLeftWords(left, lead, me, name, away)} This note needs no reply.`);
   const people = several ? `their operators, ${list(ops)}` : 'the operator';
   const names = others.length ? `${list(others)} and ${people}` : people;
   const led = lead ? ` ${leadNoticeWords(lead, me, '', name)}` : '';
-  return wrap(`You are now in a meeting room with ${names}. Messages ${several ? 'either operator sends' : 'the operator sends'} to the room go to every agent in it, so they are not necessarily addressed to you, and there is no need to relay them to the others. Answer only what is meant for you. Your broadcasts reach only the room.${led} This note needs no reply.`);
+  return wrap(`You are now in a meeting room with ${names}. Messages ${several ? 'either operator sends' : 'the operator sends'} to the room go to every agent in it, so they are not necessarily addressed to you, and there is no need to relay them to the others. Answer only what is meant for you. Your broadcasts reach only the room.${led} This note needs no reply.${wait}`);
 }
 
 /**
@@ -1775,7 +1777,18 @@ export function meetingLead(r) {
 }
 
 /** The lead's brief: what it is for, and what the board does around it. */
-const LEAD_BRIEF = 'You lead this meeting. The operator wants questions for them to come through you. (1) Questions from the others come to you first, as board messages, and a question another agent here asks the operator with AskUserQuestion is passed to you the same way. Answer what you can. Merge the rest, drop duplicates, and ask the operator once, clearly, in one AskUserQuestion where you can; then answer each agent that asked, on the board (mcp__orchestratinator__send_message). (2) Keep the work moving toward the session\'s goals: notice who is stuck or idle, and say what should happen next. Your own questions still reach the operator as before.';
+const LEAD_BRIEF = 'You lead this meeting. The operator wants questions for them to come through you. (1) Questions from the others come to you first, as board messages, and a question another agent here asks the operator with AskUserQuestion is passed to you the same way. Answer what you can. Merge the rest, drop duplicates, and ask the operator once, clearly, in one AskUserQuestion where you can; then answer each agent that asked, on the board (mcp__orchestratinator__send_message). (2) Once the operator has said what to work on, keep that work moving: notice who is stuck or idle, and say what should happen next. Your own questions still reach the operator as before.';
+
+/**
+ * The last words a lead is told, after "This note needs no reply." (costmo,
+ * 2026-12-10, 0.18.3: "about 50% of the time, the appointed lead makes a
+ * guess at what's next and just begins 'leading' … That can't happen.").
+ * Part (2) above used to read "Keep the work moving toward the session's
+ * goals", which a new lead took as leave to start (desktop-dev's reading);
+ * it was reworded by his pick by dialog, and this sentence is his, as given.
+ * An operator who wants the lead to go on asks it "What's next?".
+ */
+export const LEAD_WAIT = 'Do not start working until you have received further instruction from the operator.';
 
 /**
  * What a desk in a meeting is told about who leads it, inside a room notice.

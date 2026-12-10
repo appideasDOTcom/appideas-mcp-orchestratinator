@@ -130,9 +130,9 @@ shares plugin installs with the terminal `claude`. One install covers both.
 - The reporter: `plugin/hooks/report.mjs`. Identity is read from the repo's
   own `.mcp.json` or Claude Code's local-scope entry, never configured
   (`report.mjs:25-29`, `report.mjs:149-194`).
-- OS: the hook line is POSIX shell plus a `node`: the one on PATH, or,
-  with none there, the Node the desktop app keeps a link to at
-  `~/.orchestratinator/bin/node`; with neither the hook does nothing
+- OS: the hook line is POSIX shell plus a `node`: the Node the desktop app
+  keeps a link to at `~/.orchestratinator/bin/node` when it is there (since
+  0.18.2), else the one on PATH; with neither the hook does nothing
   (`hooks.json:9`). Measured on macOS only. Linux is expected to work and
   is **not measured**. Windows is **not claimed**.
 
@@ -169,15 +169,24 @@ as held outside the floor (`host/desk.js:127-141, 333-334`).
   (`host/dialog.js:42-63, 214`) and Windows Terminal for Open in Claude
   (`host/claude.js:587-601`), measured on one PC on the window layer before
   0.15.0; the process layer has not been measured on Windows
-  (`docs/stream-json-spike.md:119-121`). Linux has no folder dialog
-  (`host/dialog.js:65-71`) and no host installer.
+  (`docs/stream-json-spike.md:119-121`). A source install's host on Linux
+  has no native folder dialog (`host/dialog.js:65-71`; the page draws its
+  own list) and no installer. **Since 0.18.2 (2026-12-10) the desktop app
+  ships for Linux** (an AppImage, arm64 and x64; the desktop repo's
+  `docs/plan/phase-5-windows-linux.md`). Its host asks the app for the
+  folder dialog (`ORCH_FOLDER_DIALOG=parent`), and Open in Claude and Open
+  in VS Code have Linux openers (`host/claude.js:680-693, 718-784`),
+  measured on Ubuntu 26.04, Kubuntu 26.04 and Fedora Workstation VMs
+  (**linux-vms**, `handoff-walk.sh`). The app was walked there on a real
+  Claude Code: New Team, a first message, a permission, a question, and
+  Open in Claude.
   **Since 0.15.2 (2026-11-24) the desktop app ships for Windows**, and its
   host was walked there on a real PC: install, Take a desk, a message, a
   permission, a question, attachments, the tray and an update (the desktop
   repo's rounds, board msgs 4321, 4326, 4332, 4340, 4360). Not walked on
   Windows: Open in VS Code and Open in Claude (msg 4599), and Claude Code's
-  automatic install by the app (msg 4589). Say "macOS and Windows" for the
-  app; for the source install's host, macOS, with Windows as the tree's
+  automatic install by the app (msg 4589). Say "macOS, Windows and Linux"
+  for the app; for the source install's host, macOS, with Windows as the tree's
   `install.ps1`; the two handoffs and the Claude Code install, macOS only.
 - Two texts in the tree still describe the window layer: `host/package.json`'s
   `description` ("in a tmux pane") and the header of `host/index.js`

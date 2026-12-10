@@ -169,7 +169,7 @@ Rows: `test:floor` "an open question stays on the floor" and the restart
 row beside the suite's own board restart; `test:host` restarts the board
 while a real pane asks and reads the question back on the floor.
 
-## Linux and Windows backends for the folder picker
+## A Linux backend for the folder picker, for a source install's host
 
-`host/dialog.js` has a native folder dialog for macOS only, so a Linux or Windows host gets the page's in-page list — issue #4 is held open as partially implemented until each backend is built and watched taking focus from the host's own service, or ruled out.
+`host/dialog.js` has native folder dialogs for macOS and Windows (`host/dialog-win.ps1`, issue #28). The desktop app's host, Linux included since 0.18.2, asks the app for its own dialog (`ORCH_FOLDER_DIALOG=parent`). What is left is a host run from source on Linux with no app around it: it gets the page's in-page list until a backend is built and watched taking focus from the host's own service, or ruled out (issue #4).
 

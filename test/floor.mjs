@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, leadMailText, leadInboxText, meetingMailText, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, LEAD_WAIT, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, leadMailText, leadInboxText, meetingMailText, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS } from '../src/floor.js';
 import { addressed, otherSessions } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -7781,7 +7781,19 @@ try {
     const one = (t) => new RegExp(`^<${ROOM_NOTICE_TAG}>[^\\n]*</${ROOM_NOTICE_TAG}>$`).test(t);
     const eCy = roomNoticeText('enter', ['bo'], [], { lead: 'bo', me: 'cy' });
     assert(one(eCy) && /bo leads this meeting/.test(eCy) && /mcp__orchestratinator__send_message to "bo"/.test(eCy), `the enter notice names the lead and how to reach it, in one tagged line — ${eCy}`);
-    assert(/^.*You lead this meeting.*Merge the rest, drop duplicates.*Keep the work moving/.test(roomNoticeText('enter', ['cy'], [], { lead: 'bo', me: 'bo' })), 'and the lead gets its brief: questions through it, and the work moving');
+    assert(/^.*You lead this meeting.*Merge the rest, drop duplicates.*Once the operator has said what to work on, keep that work moving/.test(roomNoticeText('enter', ['cy'], [], { lead: 'bo', me: 'bo' })), 'and the lead gets its brief: questions through it, and the work moving once the operator has said what it is');
+    // 0.18.3 (costmo, 2026-12-10): a new lead guessed what was next and
+    // started "leading" about half the time. Its brief no longer says "keep
+    // the work moving toward the session's goals" alone, and every notice
+    // that makes a desk the lead ends with his sentence, after the no-reply
+    // line. Nobody else is told it: a member or a lead let go keeps working.
+    const waitEnd = (t, tag) => t.endsWith(`This note needs no reply. ${LEAD_WAIT}</${tag}>`);
+    const eBo = roomNoticeText('enter', ['cy'], [], { lead: 'bo', me: 'bo' });
+    assert(LEAD_WAIT === 'Do not start working until you have received further instruction from the operator.' && waitEnd(eBo, ROOM_NOTICE_TAG) && !/toward the session's goals/.test(eBo), `0.18.3: the lead entering a room is told to wait for the operator, last — ${eBo}`);
+    const lBo = roomNoticeText('lead', [], [], { lead: 'bo', me: 'bo', was: '' });
+    assert(waitEnd(lBo, LEAD_NOTICE_TAG), `0.18.3: a desk appointed lead in the room is told the same, last — ${lBo}`);
+    assert(waitEnd(roomNoticeText('lead', [], [], { lead: 'bo', me: 'bo', was: 'cy', gone: true, left: ['cy'] }), LEAD_NOTICE_TAG), '0.18.3: and when it takes over from a lead that left');
+    assert([roomNoticeText('enter', ['bo'], [], { lead: 'bo', me: 'cy' }), roomNoticeText('lead', [], [], { lead: 'bo', me: 'cy' }), roomNoticeText('lead', [], [], { lead: 'cy', me: 'bo', was: 'bo' }), roomNoticeText('lead', [], [], { lead: null, me: 'bo', was: 'bo' }), roomNoticeText('enter', ['cy']), roomNoticeText('waited', [], [], { lead: 'bo', me: 'bo', left: ['cy'] })].every((t) => !t.includes(LEAD_WAIT)), '0.18.3: a member, a lead let go, a room with no lead and a former lead leaving are not told to wait');
     assert(!/lead/i.test(roomNoticeText('enter', ['cy'])), 'a room with no lead says nothing of one');
     // The lead's own notices are a tag of their own, which a room window
     // leaves out of its transcript (site-designer's review of PATCH A).
@@ -7858,6 +7870,7 @@ try {
     const told1 = (await lWork()).filter((w) => w.kind === 'chat');
     eq(told1.map((w) => [w.agent, /You lead this meeting/.test(w.payload.text) ? 'brief' : /max\)? leads this meeting/i.test(w.payload.text) ? 'max' : '?']).sort(), [['lia', 'max'], ['max', 'brief'], ['ned', 'max']],
       'every desk in the room is told: the lead its brief, the others who leads');
+    eq(told1.map((w) => [w.agent, w.payload.text.endsWith(`${LEAD_WAIT}</${LEAD_NOTICE_TAG}>`)]).sort(), [['lia', false], ['max', true], ['ned', false]], '0.18.3: through the route, only the lead\'s notice ends with "Do not start working…"');
     eq((await lWork()).filter((w) => w.kind === 'chat').length, 0, 'once');
     eq([(await lop('/api/floor/meeting/lead', { id: lid, agent: 'zed' })).body.code, (await lop('/api/floor/meeting/lead', { id: lid, agent: 5 })).body.code,
       (await lop('/api/floor/meeting/lead', { id: 99999, agent: 'max' })).status], ['not_in_meeting', 'bad_agent', 404], 'refused: an agent not in it, a name that is not one, a meeting that is not there');
