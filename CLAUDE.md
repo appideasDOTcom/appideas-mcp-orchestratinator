@@ -1204,7 +1204,8 @@ leftovers, desktop's small items, service F2 (docs/backlog.md keeps them).
   and test:seats set it to the fixture) stops the walk there, as the
   stand-in's does and as git's `GIT_CEILING_DIRECTORIES` does.
 - Measured on a real Claude Code 2.1.341 (desktop-dev, hidden scratch
-  gr185): red on 0.18.4 (two desks "Server not found", a re-take did not
+  gr185, the desktop repo's `walk-git-root.mjs` in its
+  **real-machine-proofs** skill; core has no probe of its own): red on 0.18.4 (two desks "Server not found", a re-take did not
   heal); green on 26c7fbc with nothing clicked (both answered whoami on
   their old conversations), re-take, rename (the binding file named the new
   id), Leave (entry, binding file and rule gone, the root untouched).
@@ -1220,7 +1221,8 @@ HOST_STALE_SECONDS, not refused) says that desk's Claude Code runs
 (`window_id`, no outside process), and swept as before once it does not.
 `ORCH_SESSION_SWEEP_MS` is the suites' seam. Red on 0.18.4 on the dev
 service (desktop-dev's owner and guest pair: the reconnect line ~26 min
-after the last turn, `expired 1`). The service's half is service-dev's: the
+after the last turn, `expired 1`), green on 26c7fbc (36 min idle,
+`expired 0`); that walk is the desktop repo's **service-walks**. The service's half is service-dev's: the
 relay's 10-minute read window ended any bodyless relayed request, a held
 GET included.
 
@@ -7070,6 +7072,8 @@ operator's live floor.
   | `host/desk.js` | `test:host`, `test:seats`, and `test:floor` (`commandPlan`) |
   | `host/claude.js` | `test:claude`, `test:host`, `test:seats`; its Linux handoffs on a real desktop, `handoff-walk.sh` (**linux-vms**) |
   | `host/seats.js`, `host/identity.js` | `test:seats`, `test:host` |
+  | a desk inside a repository made above it (`localFiledElsewhere`, `localScopeKey`'s ceiling, `M.editLocalEntry`, `keepsOwnLocal`, the `in-repo:` binding file in `seatConfig`) | `test:host` (its later-repository rows), `test:seats`, `mutants-0-18-5-inrepo.suite.json`; on a real Claude Code the desktop repo's `walk-git-root.mjs`; a phone's view `board.sh reset --in-repo` (**mobile-scratch-board**) |
+  | the MCP session sweep (`sweepIdleSessions`, `relayKept`) | `test:service` ("an idle relayed session is kept while its Claude Code runs"); a guest desk idle past 15 min, the desktop repo's **service-walks** |
   | `host/auth.js` | `test:host` |
   | `host/version.js` | `test:host` (its unit rows and the version line on a desk) |
   | `host/canary.js` | `test:host` (`probeNode` only); the checks themselves only on a real Claude Code, `protocol-probe.mjs` (**measure-a-real-window**) |
