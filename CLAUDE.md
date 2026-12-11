@@ -1170,6 +1170,93 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.18.4 round: Teams, the board's bells, and renaming an id (meeting room 86, 2026-12-10)
+
+costmo's brief, desktop and core (the service a version bump only, the
+phone advisory). A third view, **team**, beside board and floor, with floor
+still the default. On the board view, a bell per agent and per floor, and an
+inline pencil that renames a floor's or an agent's id. "The appearance and
+disappearance of icons/controls on the screen in the items above cannot
+visually shift the layout" (Rule 0), and "I do not want to make further
+'view' updates to the boards screen". coordinator led the room and was the
+one voice to him. Design was site-designer's (SPEC in the designer repo,
+`projects/orchestratinator-desktop-teams/SPEC.md`). His rulings, by dialog:
+- **A rename is the identity** (X-Channel / X-Agent), not the display name.
+- **Teams keep their place**: a drag sets a team's column and spot, a fold
+  moves only its own column, and only a column-count change re-deals.
+- The service is bumped, version only. Walks run hidden on real desks.
+
+**Renaming an id** (`src/rename.js`, `/api/admin/rename/{floor,agent}`):
+- Every record moves in one transaction, and **the old id is an alias for
+  ever**. Aliases chain: a floor renamed twice resolves its first name to the
+  last. Taking a name again (Take a desk, New team) drops it as an alias.
+- **The alias is read once, in server.js, ahead of the scope**: headers (a
+  running Claude Code keeps the ones it started with), a hook's body, a
+  host's heartbeat and events, a page's query and body. A body that names a
+  meeting by `id` alone resolves its agent fields on the meeting's floor
+  (`to`, `add`, `remove`, `absent`, `agents`, the lead's `agent`).
+  mobile-dev found that gap on the scratch board: a room left open across a
+  rename had its send refused `not_in_meeting`, and its Remove answered ok
+  and removed nobody.
+- **The host rewrites the binding and restarts nothing** (`rename` work,
+  `renames: true` at registration, else `old_host` in words). A desk whose
+  Claude Code runs is told in one quiet `<board-rename>` line; one that is
+  not running gets a board message. Measured on a real 2.1.341 (walk184):
+  same pid, same session, whoami and local-scope X-Agent read the new id,
+  and a floor renamed mid-turn let the turn finish and file whole.
+- `renamed[]` on /api/floor (board.mobile v26), `renaming[]` on /api/state
+  (the board view's hourglass and "Renaming…" until the host says so).
+- **Every page follows a rename**: an open popout re-takes its lock and
+  window name under the new names (`followTo`), and a floor tab rewrites
+  `?floor=`. A page *loaded* on old ids follows them on its first payload,
+  but only for an alias whose old id is gone and whose new one is there.
+
+**The board view** (site-designer's B and C, MATCH light and dark):
+- The bell has a 24 px column of its own. The floor head reads name, pencil,
+  bell and trash on line 1, with the stats on line 2.
+- The glyph is the floor's service bell, `BELL_GLYPH`, shared as
+  `window.orchBellGlyph` and never redrawn (the first cut drew a
+  notification bell).
+- **The rename field is an overlay** (amended C2): from the id's left edge
+  to 8 px short of the bell, at least 160 px, the line's whole height, ✓ and
+  ✕ inside it, over the chip and the presence word, never moving them. Sized
+  to the old id, it clipped what was typed to two characters (walk184).
+- Chrome fires `focusout` on a focused field that a redraw removes, so
+  `renderChannels` sets `ui.idRedrawing` around its redraw.
+
+**Teams** (`src/ui/teams.js`, `src/teams-layout.js`):
+- A layout per operator and building is kept as a board setting
+  (`teams.layout.<op>.<building>`), so it survives a view switch and a
+  relaunch with nothing in localStorage.
+- Columns grow with the width. teamColumnMax 440 is a target, not a cap.
+- One run of counts after the team's name. A meeting box reads
+  "<Lead>'s meeting", else "In a meeting: A, B and N more" (Needs you's
+  `peopleSaid`). "Ben · 2" is a second session's own mark, kept.
+- A refused layout save puts the layout back on the screen and saves
+  nothing more until the operator acts. The first cut re-saved at every draw.
+
+What the round showed:
+- **A full-page shot is not a still camera.** `captureBeyondViewport` widens
+  the page for a moment, and at 1440 (one step from four columns) that
+  re-dealt the Teams columns. Two shots in a row read as a fold that
+  re-dealt, and a full-page "before" shot turned the fold rows red. Shoot a
+  layout that depends on width with viewport shots.
+- **A phone-side reading of a route is a test only once it is run.**
+  mobile-dev's first read said a stale room's send would land. Running it on
+  the scratch board found the BREAK.
+
+Tested by:
+- suites: test:rename (59), test:host's "a desk renamed on the board" and
+  its end-to-end block (the real route, a running desk, the same pid),
+  test:seats, test:floor, test:service, test:autopilot;
+- page checks: **check-board-rename** (40) and **check-teams** (72), both in
+  the release pages;
+- suite mutants: `mutants-0-18-4-rename.suite.json` (22),
+  `mutants-0-18-4-rename-host.suite.json` and
+  `mutants-0-18-4-teams.suite.json`;
+- page mutants: `mutants-0-18-4-board.page.json` (20) and
+  `mutants-0-18-4-teams.page.json`.
+
 ## The 0.18.3 round: a new Lead waits for the operator (meeting room 84, 2026-12-10)
 
 costmo's brief: "about 50% of the time, the appointed lead makes a guess at

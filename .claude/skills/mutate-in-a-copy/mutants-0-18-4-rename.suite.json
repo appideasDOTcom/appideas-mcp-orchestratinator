@@ -124,5 +124,33 @@
   "src/floor.js",
   "out.renamed = ",
   "out.renamed_x = "
+ ],
+ [
+  "a meeting named by id alone resolves no old agent id (10392)",
+  "rename",
+  "src/server.js",
+  "    if (meetingId != null) floorOf = store.meeting(meetingId)?.channel ?? null;\n",
+  ""
+ ],
+ [
+  "a meeting send's to-list is not resolved",
+  "rename",
+  "src/server.js",
+  "for (const k of ['agents', 'to', 'add', 'remove', 'absent'])",
+  "for (const k of ['agents', 'add', 'remove', 'absent'])"
+ ],
+ [
+  "a meeting's Remove list is not resolved",
+  "rename",
+  "src/server.js",
+  "for (const k of ['agents', 'to', 'add', 'remove', 'absent'])",
+  "for (const k of ['agents', 'to', 'add', 'absent'])"
+ ],
+ [
+  "a meeting's lead name is not resolved",
+  "rename",
+  "src/server.js",
+  "      if (meetingId != null && typeof b.agent === 'string') b.agent = one(b.agent);\n",
+  ""
  ]
 ]

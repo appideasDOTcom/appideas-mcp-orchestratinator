@@ -46,6 +46,7 @@
       <div class="chips seg" id="view-switch" role="group" aria-label="View">
         <button class="chip on" type="button" aria-pressed="true" data-view="board" title="The board — channels, agents, tasks">board</button>
         <button class="chip" type="button" aria-pressed="false" data-view="floor" title="The floor — one room per channel, one desk per agent">floor</button>
+        <button class="chip" type="button" aria-pressed="false" data-view="team" title="The teams — every team at a glance, one card each">team</button>
       </div>
       <span id="admin-state" class="admin-locked mono hidden"></span>
       <!-- Shown only while checking for updates is on and the followed branch
@@ -73,6 +74,13 @@
       working well and nothing here is allowed to regress it. `body.view-floor`
       decides which of the two is on screen.
     -->
+    <!--
+      The Teams view (0.18.4): every team at a glance, a card each, in
+      columns that keep their place. Drawn by teams.js from the floor's own
+      /api/floor; body.view-team shows it.
+    -->
+    <section id="teams" aria-label="Teams"></section>
+
     <section class="panel panel-floor" id="floor">
       <div class="panel-head">
         <!-- Needs you (0.17.7; costmo, 2026-12-04: "THE FLOOR" was "confusing
@@ -192,5 +200,6 @@
   <script src="./app.js"></script>
   <script src="./team.js"></script>
   <script src="./floor.js"></script>
+  <script src="./teams.js"></script>
 </body>
 </html>

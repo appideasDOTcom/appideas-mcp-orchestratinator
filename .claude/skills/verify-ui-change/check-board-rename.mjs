@@ -108,6 +108,25 @@ const moved = (A, B) => {
   return out;
 };
 const bell = (p, sel) => js(p, `(() => { const b = document.querySelector(${JSON.stringify(sel)}); if (!b) return null; const cs = getComputedStyle(b); return { cls: b.getAttribute('class'), vis: cs.visibility, count: b.querySelector('.b-count')?.textContent ?? null, title: b.title, keys: b.dataset.keys ?? null }; })()`);
+// The field's overlay (C2 as amended, 10376): where it starts against the
+// id, how far short of the row's bell it stops, its width, whether what is
+// typed is clipped, whether ✓ and ✕ are inside it, and whether it lies over
+// the line's words (a presence word or a chip, the point under its middle).
+const overOf = (p, key) => js(p, `(() => {
+  const b = document.querySelector('.idbox[data-key="${key}"]'); const o = b?.querySelector('.id-over'); if (!o) return null;
+  const row = b.closest('.agent, .channel-head');
+  const bell = row.querySelector(':scope > .b-bell, :scope > .b-bell-slot');
+  const R = o.getBoundingClientRect(), I = b.querySelector('.agent-id, .channel-id').getBoundingClientRect(), f = o.querySelector('.id-edit');
+  const inside = (e) => { const r = e.getBoundingClientRect(); return r.left >= R.left - 0.5 && r.right <= R.right + 0.5; };
+  // Every word on the line that starts under the overlay is covered whole,
+  // top to bottom (a chip is taller than the id: walk184's shot showed one
+  // peeking above and below a field the id's height).
+  const covers = [...row.querySelectorAll('.agent-line .presence, .agent-line .state')].filter((e) => e.getBoundingClientRect().left < R.right - 30).every((e) => {
+    const r = e.getBoundingClientRect(); const x = r.left + 4;
+    return [r.top + 1, r.top + r.height / 2, r.bottom - 1].every((y) => o.contains(document.elementFromPoint(x, y)));
+  });
+  return { left: R.left - I.left, gap: bell.getBoundingClientRect().left - R.right, w: R.width, want: Math.max(160, bell.getBoundingClientRect().left - 8 - I.left), clip: f.scrollWidth > f.clientWidth, buttonsIn: inside(o.querySelector('.id-ok')) && inside(o.querySelector('.id-cancel')), covers };
+})()`);
 const idText = (p, key) => js(p, `(() => { const b = document.querySelector('.idbox[data-key="${key}"]'); if (!b) return null; const f = b.querySelector('.id-edit'); return { edit: !!f, value: f ? f.value : b.querySelector('.agent-id, .channel-id')?.textContent, focus: !!f && document.activeElement === f, ok: !!b.querySelector('.id-ok'), okOff: !!b.querySelector('.id-ok')?.disabled, cancel: !!b.querySelector('.id-cancel'), glass: !!b.querySelector('.id-glass'), pencilVis: b.querySelector('.pencil') ? getComputedStyle(b.querySelector('.pencil')).visibility : null }; })()`);
 const subOf = (p, ch, agent) => js(p, `(() => { const b = document.querySelector('.idbox[data-key="a|${ch}|${agent}"]'); const row = b?.closest('.agent'); const s = row?.querySelector('.agent-sub'); return s ? { text: s.textContent.trim(), note: s.classList.contains('id-note'), danger: s.classList.contains('danger') } : null; })()`);
 
@@ -188,11 +207,25 @@ await until(p, `document.activeElement?.classList.contains('id-edit')`, 'the id 
 let t = await idText(p, 'a|alpha|ann');
 ok(t.edit && t.value === 'ann' && t.focus && t.ok && t.okOff && t.cancel, 'the field holds "ann", focused; ✓ (off until it changes) and ✕ take the slots', JSON.stringify(t));
 m = moved(L3, await layout(p, 'alpha'));
-ok(m.filter((k) => !/^a\|alpha\|ann (idbox|id-slot|agent-id)/.test(k)).length === 0, 'Rule 0: the field opened in the same box, and nothing else in the card moved', m.slice(0, 4).join(' | '));
+ok(m.length === 0, 'Rule 0: the field opened over the line, and nothing in the card moved, the id and its slots included', m.slice(0, 4).join(' | '));
+let g = await overOf(p, 'a|alpha|ann');
+ok(g && Math.abs(g.left) <= 1 && Math.abs(g.w - g.want) <= 1 && g.buttonsIn && g.covers, 'C2 (amended): the field runs from the id\'s left edge to 8 px short of the bell, at least 160 px, ✓ and ✕ inside its right end, over the line\'s words', JSON.stringify(g));
 await p.evalJs(`(() => { const f = document.activeElement; f.setSelectionRange(0, f.value.length); return 1; })()`);
 await p.type('Anna B!');
 t = await idText(p, 'a|alpha|ann');
 ok(t.value === 'anna-b' && !t.okOff, 'what is typed keeps an id\'s alphabet: "Anna B!" reads "anna-b", and ✓ is live', JSON.stringify(t));
+await p.type('-the-long-one');
+g = await overOf(p, 'a|alpha|ann');
+if (SHOTS) {
+  await p.shot(`${SHOTS}/br-4-field.png`, '.channel', { scale: 2 });
+  await p.scheme('light');
+  await new Promise((x) => setTimeout(x, 200));
+  await p.shot(`${SHOTS}/br-4-field-light.png`, '.channel', { scale: 2 });
+  await p.scheme(null);
+}
+ok(g && !g.clip, 'a long id is not clipped: "anna-b-the-long-one" fits the field (walk184 c3: two or three characters showed)', JSON.stringify(g));
+await p.evalJs(`(() => { const f = document.activeElement; f.setSelectionRange(0, f.value.length); return 1; })()`);
+await p.type('anna-b');
 await p.key('Enter');
 await until(p, `/runs a build from before renames/.test(document.querySelector('.idbox[data-key="a|alpha|ann"]')?.closest('.agent')?.querySelector('.agent-sub')?.textContent ?? '')`, 'the old host\'s refusal stood in the sub-line');
 let s = await subOf(p, 'alpha', 'ann');
@@ -254,6 +287,8 @@ console.log('\na floor, saved with ✓');
 await p.hover('.idbox[data-key="c|beta"]');
 await p.press('.pencil[data-kind="channel"][data-channel="beta"]');
 await until(p, `document.activeElement?.classList.contains('id-edit')`, 'beta\'s field');
+g = await overOf(p, 'c|beta');
+ok(g && Math.abs(g.left) <= 1 && Math.abs(g.w - g.want) <= 1 && g.buttonsIn, 'a floor\'s field runs from its id to 8 px short of the floor\'s bell, at least 160 px', JSON.stringify(g));
 await p.evalJs(`(() => { const f = document.activeElement; f.setSelectionRange(0, f.value.length); return 1; })()`);
 await p.type('lab');
 await p.press('.idbox[data-key="c|beta"] .id-ok');
@@ -281,6 +316,18 @@ await p.press('.persona-btn[data-agent="cy"]');
 await until(p, `!!document.querySelector('#dlg[open] #persona-name')`, 'the name-and-look dialog');
 ok(true, 'a press on the name opens the name-and-look dialog');
 await p.key('Escape');
+
+console.log('\na page loaded on the old ids follows them (walk184 LOW)');
+const p2 = await open({ base });
+await p2.goto(`${base}/?popout=1&channel=alpha&agent=ann`);
+await until(p2, `/[?&]agent=anna(&|$)/.test(location.search)`, 'the popout\'s address read anna');
+await new Promise((x) => setTimeout(x, 1500));
+const pop = await js(p2, `({ search: location.search, gone: /no longer on the board/.test(document.body.textContent), name: window.name })`);
+ok(/channel=alpha/.test(pop.search) && !pop.gone && /anna/.test(pop.name), 'a popout opened on alpha/ann reads alpha/anna: its address and its window name, and never "no longer on the board"', JSON.stringify(pop));
+await p2.goto(`${base}/?floor=beta`);
+await until(p2, `location.search === '?floor=lab'`, 'the floor tab\'s address read lab');
+ok(true, 'a floor tab opened on ?floor=beta reads ?floor=lab, not all floors');
+await p2.close?.();
 
 // The two refusals this check asks for are 409s, which the browser logs as network errors.
 const said = p.console().filter((l) => !/favicon|ERR_CONNECTION/.test(l) && !/status of 409 \(Conflict\) .*\/api\/admin\/rename\/agent/.test(l));

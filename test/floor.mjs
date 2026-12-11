@@ -8210,6 +8210,122 @@ try {
     eq([late.status, late.body.code], [409, 'meeting_ended'], 'an ended meeting takes no lead: meeting_ended');
   }
 
+  // The Teams view (0.18.4; site-designer's SPEC.md, section A): what the
+  // page decides, lifted out of src/ui/teams.js, and the board's half, the
+  // layout kept per operator and per building. A guest's own layout is in
+  // test:service, which has a relay secret.
+  console.log('\nthe Teams view (0.18.4)');
+  {
+    const tm = await (async () => {
+      const src = readFileSync('src/ui/teams.js', 'utf8');
+      const a = src.indexOf('/* ---------- teams view: what the page decides ----------');
+      const b = src.indexOf('/* ---------- teams view: the drawing ---------- */');
+      if (a < 0 || b < a) throw new Error('the Teams view\'s pure section was not found in src/ui/teams.js between its two section comments');
+      const tmp = `./data/teams-view-${process.pid}.mjs`;
+      writeFileSync(tmp, `${src.slice(a, b)}\nexport { teamColumns, teamColWidth, desksAcross, teamHeight, teamFlatten, teamDeal, teamLayout, teamSame, teamMove, teamKeyMove, teamInsertAt, teamFold, teamCounts, teamPageCounts, teamCountWords };\n`);
+      try { return await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
+    })();
+
+    // A3: the spec's own three readings, and the widths each gives.
+    eq([800, 1440, 2560].map(tm.teamColumns), [2, 3, 6], 'columns: 800 → 2, 1440 → 3, 2560 → 6 (A3, the spec\'s checked numbers)');
+    eq([tm.teamColWidth(800, 2), tm.teamColWidth(2560, 6)], [369, 407], 'and each column is (avail − (n−1)·14) / n, avail the window less 48');
+    eq([700, 1000, 1200, 1900, 3840].map(tm.teamColumns), [1, 2, 3, 5, 9], 'one column at least, more as the window widens, with no cap');
+    eq([tm.desksAcross(100), tm.desksAcross(300), tm.desksAcross(360), tm.desksAcross(500)], [2, 2, 3, 4], 'desks a row: floor(inner / 120), at least two (A8)');
+    {
+      const h = tm.teamHeight({ desks: 5, meetings: 0 }, 454.6666);
+      const f = tm.teamHeight({ desks: 0, meetings: 0 }, 454.6666);
+      eq([Math.round(h.expanded), h.folded, h.across, f.expanded], [299, 42, 3, 42], 'a card\'s height: its header (40 and its border) and, open, two rows of three desks; a team with nothing is its header');
+      eq(Math.round(tm.teamHeight({ desks: 0, meetings: 2 }, 454.6666).expanded), 230, 'two meeting boxes and the gap between them');
+    }
+
+    // A4: placement.
+    const H = { a: 300, b: 100, c: 100, d: 100, e: 50 };
+    const hOf = (id) => H[id] ?? 100;
+    eq(tm.teamFlatten([['a', 'd'], ['b', 'e'], ['c']]), ['a', 'b', 'c', 'd', 'e'], 'the operator\'s order is read row-wise: every column\'s first, then every second');
+    eq(tm.teamDeal(['a', 'b', 'c', 'd', 'e'], 3, hOf), [['a'], ['b', 'd'], ['c', 'e']], 'a deal puts each team in the column with the least height so far, the leftmost on a tie');
+    eq(tm.teamDeal(['x', 'y'], 2, () => 100), [['x'], ['y']], 'two the same: the leftmost first');
+    eq(tm.teamLayout(null, ['a', 'b', 'c', 'd', 'e'], 3, hOf), { cols: 3, columns: [['a'], ['b', 'd'], ['c', 'e']], folded: [] }, 'the first run deals in the board\'s floor order');
+    {
+      // Same n: nothing moves, even where a deal would now put teams elsewhere.
+      const stored = { cols: 3, columns: [['e', 'a'], ['b'], ['c', 'd']], folded: ['a'] };
+      eq(tm.teamLayout(stored, ['a', 'b', 'c', 'd', 'e'], 3, () => 999), stored, 'with the same column count every team keeps its place, whatever its height now (A4: re-deal only when n changes)');
+      // a is folded and drawn 42 high: dealt by what is drawn, d would follow
+      // it into the second column (156 < 164). By expanded height it does not.
+      const drawnA = (id) => (id === 'a' ? 42 : hOf(id));
+      eq(tm.teamLayout(stored, ['a', 'b', 'c', 'd', 'e'], 2, hOf, drawnA), { cols: 2, columns: [['e', 'c', 'd'], ['b', 'a']], folded: ['a'] },
+        'a change of column count re-deals: the old layout read row-wise (e b c a d), each to the shortest by EXPANDED height, a folded team counted open');
+      const back = tm.teamLayout(tm.teamLayout(stored, ['a', 'b', 'c', 'd', 'e'], 2, hOf), ['a', 'b', 'c', 'd', 'e'], 3, hOf);
+      assert(!tm.teamSame(back, stored), `going back to the old width deals again; it does not restore the old layout (${JSON.stringify(back.columns)})`);
+      // A fold changes only that team's own height: its own column.
+      const folded = tm.teamFold(stored, 'b');
+      eq([folded.columns, folded.folded], [stored.columns, ['a', 'b']], 'folding moves nobody: the columns are as they were, and the fold is the team\'s own');
+      eq(tm.teamFold(folded, 'a').folded, ['b'], 'and unfolding takes it out');
+      eq(tm.teamLayout(folded, ['a', 'b', 'c', 'd', 'e'], 3, hOf), folded, 'a folded team\'s layout drawn again is the same layout: other columns never move');
+      // A new team: the bottom of the shortest column, as drawn.
+      const drawn = (id) => (folded.folded.includes(id) ? 42 : hOf(id));
+      eq(tm.teamLayout(folded, ['a', 'b', 'c', 'd', 'e', 'n'], 3, hOf, drawn).columns, [['e', 'a'], ['b', 'n'], ['c', 'd']],
+        'a new team goes to the bottom of the shortest column as drawn (b folded is the shortest), and nobody else moves');
+      eq(tm.teamLayout(folded, ['a', 'c', 'd', 'e'], 3, hOf, drawn), { cols: 3, columns: [['e', 'a'], [], ['c', 'd']], folded: ['a'] }, 'a team that is gone is dropped, from its column and from the folded');
+      eq(tm.teamLayout(folded, ['a', 'c', 'd', 'e', 'b'], 3, hOf, drawn).columns, folded.columns, 'the board\'s floor order is not the layout: a team that lists elsewhere stays where it stands');
+    }
+    eq(tm.teamLayout({ cols: 2, columns: [['a', 'b'], ['a']], folded: ['a', 'a'] }, ['a', 'b'], 2, hOf), { cols: 2, columns: [['a', 'b'], []], folded: ['a'] }, 'a team named twice stands once');
+
+    // A7: dropping, and the keyboard.
+    eq([tm.teamInsertAt([20, 120, 260], 10), tm.teamInsertAt([20, 120, 260], 70), tm.teamInsertAt([20, 120, 260], 200), tm.teamInsertAt([20, 120, 260], 900), tm.teamInsertAt([], 50)], [0, 1, 2, 3, 0],
+      'the drop place is between the two cards whose middles straddle the pointer');
+    const L = { cols: 3, columns: [['a', 'b'], ['c'], []], folded: [] };
+    eq(tm.teamMove(L, 'a', 1, 1).columns, [['b'], ['c', 'a'], []], 'a drop puts the team where the gap was, counted without itself');
+    eq(tm.teamMove(L, 'a', 0, 1).columns, [['b', 'a'], ['c'], []], 'and within its own column');
+    eq(tm.teamMove(L, 'c', 2, 0).columns, [['a', 'b'], [], ['c']], 'an empty column takes a team');
+    eq([tm.teamKeyMove(L, 'b', 'ArrowUp')?.columns, tm.teamKeyMove(L, 'a', 'ArrowDown')?.columns, tm.teamKeyMove(L, 'b', 'ArrowRight')?.columns, tm.teamKeyMove(L, 'c', 'ArrowLeft')?.columns],
+      [[['b', 'a'], ['c'], []], [['b', 'a'], ['c'], []], [['a'], ['c', 'b'], []], [['c', 'a', 'b'], [], []]], 'Alt+arrows: one place up, down, or across a column, at the same place in it or its foot');
+    eq([tm.teamKeyMove(L, 'a', 'ArrowUp'), tm.teamKeyMove(L, 'b', 'ArrowDown'), tm.teamKeyMove(L, 'a', 'ArrowLeft'), tm.teamKeyMove({ cols: 1, columns: [['a']], folded: [] }, 'a', 'ArrowRight'), tm.teamKeyMove(L, 'zz', 'ArrowUp')], [null, null, null, null, null],
+      'and nothing at an edge, or for a team not in the layout');
+
+    // The counts: the board's own fields, never derived again.
+    const st = (d) => d.st ?? 'here';
+    const c1 = { channel: 'x', nudges: 1, desks: [{ agent: 'a', st: 'needs-you', nudge: { due: true }, meeting: null }, { agent: 'b', nudge: { due: true }, meeting: 3 }, { agent: 'c', st: 'needs-you', nudge: { due: false }, meeting: 3 }] };
+    eq(tm.teamCounts(c1, st), { need: 2, due: 2, all: 1 }, 'a team\'s "need you" and "due" count its meeting members too (A9); its Nudge all is the board\'s channel.nudges, those at their desks');
+    const needs = [{ key: 'n:x:a', type: 'nudge', channel: 'x', due: true }, { key: 'n:x:b', type: 'nudge', channel: 'x', due: false }, { key: 'n:y:q', type: 'nudge', channel: 'y', due: true }, { key: 'p:x:a', type: 'permission', channel: 'x' }];
+    eq(tm.teamPageCounts([c1], needs, st), { teams: 1, need: 2, nudge: 2, keys: ['n:x:a'] }, 'the page\'s Nudge all is the due nudge rows of Needs you on the teams shown, by their keys; a team in another building is not one of them');
+    eq([tm.teamCountWords({ teams: 1, need: 1, nudge: 1 }), tm.teamCountWords({ teams: 6, need: 0, nudge: 4 })], ['1 team · 1 needs you · 1 needs a nudge', '6 teams · 0 need you · 4 need a nudge'], 'the count line, in the tablet\'s words');
+
+    // The board's half: a layout per operator and per building.
+    const tl = (q = '') => fetch(`${HOST}/api/floor/teams-layout${q}`).then(async (r) => ({ status: r.status, body: await r.json() }));
+    const tlPost = (body) => fetch(`${HOST}/api/floor/teams-layout`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+    eq(await tl('?building=b_tlone'), { status: 200, body: { layout: null } }, 'no layout stored: null');
+    const one = { cols: 2, columns: [['alpha', 'beta'], ['gamma']], folded: ['beta'] };
+    eq((await tlPost({ building: 'b_tlone', ...one })).body, { ok: true, layout: one }, 'a layout is taken whole');
+    eq((await tl('?building=b_tlone')).body.layout, one, 'and read back in that building');
+    eq([(await tl('?building=b_tltwo')).body.layout, (await tl('')).body.layout], [null, null], 'another building, and none named, have their own (none yet)');
+    await tlPost({ building: '', cols: 1, columns: [['delta']], folded: [] });
+    eq([(await tl('')).body.layout?.columns, (await tl('?building=b_tlone')).body.layout?.columns], [[['delta']], one.columns], 'a save in one building leaves another\'s as it was');
+    {
+      const { default: Database } = await import('better-sqlite3');
+      const db = new Database(DB_PATH, { readonly: true });
+      try {
+        const rows = db.prepare(`SELECT key, value FROM settings WHERE key LIKE 'teams.layout.%' ORDER BY key`).all();
+        eq(rows.map((r) => [r.key, JSON.parse(r.value)]), [['teams.layout.owner._', { cols: 1, columns: [['delta']], folded: [] }], ['teams.layout.owner.b_tlone', one]],
+          'kept in settings as teams.layout.<op>.<building>, the channel ids plain strings in columns and folded (the rename rewrites them there)');
+      } finally { db.close(); }
+    }
+    const bad = [
+      { building: 'b_tlone', cols: 0, columns: [], folded: [] },
+      { building: 'b_tlone', cols: 2, columns: [['a']], folded: [] },
+      { building: 'b_tlone', cols: 2, columns: [['a'], ['a']], folded: [] },
+      { building: 'b_tlone', cols: 1, columns: [[7]], folded: [] },
+      { building: 'b_tlone', cols: 1, columns: [['a']], folded: 'a' },
+      { building: 'b_tlone', cols: 1, columns: [['']], folded: [] },
+      { building: 'b_tlone', cols: 1, columns: [Array.from({ length: 2001 }, (_, i) => `t${i}`)], folded: [] },
+    ];
+    const refused = [];
+    for (const b of bad) refused.push(await tlPost(b));
+    eq(refused.map((r) => [r.status, r.body.code]), bad.map(() => [400, 'bad_layout']),
+      'refused as bad_layout: no columns, a count that does not match, a team in two places, an id not a string, folded not a list, an empty id, more than 2000');
+    eq([(await tlPost({ building: '../x', ...one })).body.code, (await tl('?building=b%20x')).body.code], ['bad_building', 'bad_building'], 'a building that is not an id is refused');
+    eq((await tl('?building=b_tlone')).body.layout, one, 'and nothing refused changed what was kept');
+  }
+
 } catch (err) {
   failures++;
   console.error(`\n  ✗ ${err.stack ?? err}`);

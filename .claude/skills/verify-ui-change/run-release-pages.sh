@@ -52,7 +52,9 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 # toolbar's three rows fitting at 600, 1100 and 1900 wide.
 # board-rename (0.18.4): the board view's bells and the inline rename of an
 # id, with Rule 0 (nothing that comes or goes moves the layout).
-ALL="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists meeting-lead bulk-session board-rename"
+# teams (0.18.4): the Teams view (masonry columns, fold, drag, layout kept
+# per operator and building, the one-tap controls).
+ALL="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists meeting-lead bulk-session board-rename teams"
 LIST="${*:-$ALL}"
 COPY="$("$REPO/.claude/skills/mutate-in-a-copy/copy-repo.sh" "${TMPDIR:-/tmp}/orch-release-pages")" || exit 2
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/release-pages-out.XXXXXX")"

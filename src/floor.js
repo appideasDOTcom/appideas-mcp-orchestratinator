@@ -627,6 +627,9 @@ export function markNudges(out, nudged = null, nowMs = Date.now(), auto = null) 
 export function operatorAct(req, status = null) {
   if (req?.method !== 'POST' || req?.relay?.role === 'guest') return false;
   if (!/^\/api\/(floor|admin)\//.test(req.path ?? '') || /^\/api\/floor\/meeting\/(touch|hold|end|open)$/.test(req.path)) return false;
+  // The Teams view's layout (0.18.4): a page saves it by itself when a
+  // resize re-deals the columns, so it is a window, not a person.
+  if (req.path === '/api/floor/teams-layout') return false;
   return status == null || status < 400;
 }
 

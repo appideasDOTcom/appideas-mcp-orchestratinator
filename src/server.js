@@ -263,9 +263,20 @@ app.use((req, _res, next) => {
   const b = req.body;
   if (b && typeof b === 'object' && !Buffer.isBuffer(b)) {
     aliasPair(b);
-    // A list of agents named beside one floor (bulk routes, a meeting).
-    if (typeof b.channel === 'string' && Array.isArray(b.agents)) {
-      b.agents = b.agents.map((a) => (typeof a === 'string' ? store.resolveAlias(b.channel, a.trim()).agent : a));
+    // Agents named beside one floor: in a list (bulk routes, a meeting's
+    // create), or beside a meeting named by its id alone, whose floor is the
+    // meeting's (send's `to`, a participants save's `add`/`remove`/`absent`,
+    // the lead's `agent`). A room left open across a rename still names its
+    // desks by their old ids, and before this its send was refused
+    // not_in_meeting and its Remove answered ok and removed nobody
+    // (mobile-dev's check, 10392).
+    let floorOf = typeof b.channel === 'string' ? b.channel : null;
+    const meetingId = floorOf == null && req.path.startsWith('/api/floor/') && /^\d+$/.test(String(b.id ?? '')) ? Number(b.id) : null;
+    if (meetingId != null) floorOf = store.meeting(meetingId)?.channel ?? null;
+    if (floorOf) {
+      const one = (a) => (typeof a === 'string' ? store.resolveAlias(floorOf, a.trim()).agent : a);
+      for (const k of ['agents', 'to', 'add', 'remove', 'absent']) if (Array.isArray(b[k])) b[k] = b[k].map(one);
+      if (meetingId != null && typeof b.agent === 'string') b.agent = one(b.agent);
     }
     for (const list of [b.desks, b.events]) if (Array.isArray(list)) for (const d of list) aliasPair(d);
   }

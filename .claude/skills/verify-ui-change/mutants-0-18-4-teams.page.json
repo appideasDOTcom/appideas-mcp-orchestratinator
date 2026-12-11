@@ -1,0 +1,128 @@
+[
+ [
+  "a reload forgets the stored layout and deals again",
+  "src/ui/teams.js",
+  "      tv.stored = body.layout ?? null;\n      tv.readFailed = false;",
+  "      tv.stored = null;\n      tv.readFailed = false;"
+ ],
+ [
+  "Escape does not put a lifted card back",
+  "src/ui/teams.js",
+  "if (e.key !== 'Escape' || !tv.drag) return;",
+  "if (true) return;"
+ ],
+ [
+  "the gap is a folded card's height, not the card's own",
+  "src/ui/teams.js",
+  "gap.style.height = `${rect.height}px`;",
+  "gap.style.height = '42px';"
+ ],
+ [
+  "a lifted open card shows its desks",
+  "src/ui/styles.css",
+  "#teams .tm-card.tm-lifted .tm-body { display: none; }\n",
+  ""
+ ],
+ [
+  "Rule 0: a Nudge all leaves the line when it has nothing to nudge",
+  "src/ui/teams.js",
+  "    btn.style.visibility = n > 0 ? 'visible' : 'hidden';\n    btn.setAttribute('aria-label', label);",
+  "    btn.style.visibility = n > 0 ? 'visible' : 'hidden';\n    btn.style.display = n > 0 ? '' : 'none';\n    btn.setAttribute('aria-label', label);"
+ ],
+ [
+  "the page's Nudge all names the building's floors, not the due rows",
+  "src/ui/teams.js",
+  "const body = kind === 'page' ? { keys: JSON.parse(btn.dataset.keys || '[]') }",
+  "const body = kind === 'page' ? { channel: (F().floors() ?? [])[0]?.channel }"
+ ],
+ [
+  "a meeting's Nudge all nudges its whole team",
+  "src/ui/teams.js",
+  "      : kind === 'meeting' ? { id: Number(btn.dataset.tmId) }",
+  "      : kind === 'meeting' ? { channel: meetingChannel(btn.dataset.tmId) }"
+ ],
+ [
+  "a bell that cannot ring sends its nudge anyway",
+  "src/ui/teams.js",
+  "    if (btn.dataset.blocked) { say(btn.dataset.blocked); return; }\n",
+  ""
+ ],
+ [
+  "a press on a desk stays on the Teams view",
+  "src/ui/teams.js",
+  "    F().setView('floor');\n    F().openDesk(tile.dataset.tmChannel, tile.dataset.tmDesk);",
+  "    F().openDesk(tile.dataset.tmChannel, tile.dataset.tmDesk);"
+ ],
+ [
+  "a team's + opens Take a desk on no floor",
+  "src/ui/teams.js",
+  "window.deskDialog?.({ channel: add.dataset.tmTeam });",
+  "window.deskDialog?.({});"
+ ],
+ [
+  "the \"!\" stands on every desk",
+  "src/ui/floor.js",
+  "visibility: state === 'needs-you' ? 'visible' : 'hidden' });",
+  "visibility: 'visible' });"
+ ],
+ [
+  "the grip never shows",
+  "src/ui/styles.css",
+  "#teams .tm-head:hover .tm-grip, #teams .tm-head:focus-within .tm-grip { opacity: .6; }",
+  "#teams .tm-head:hover .tm-grip, #teams .tm-head:focus-within .tm-grip { opacity: 0; }"
+ ],
+ [
+  "a press on a header folds nothing",
+  "src/ui/teams.js",
+  "commit(teamFold(tv.layout, id));",
+  "commit(tv.layout);"
+ ],
+ [
+  "Alt+arrow moves nothing",
+  "src/ui/teams.js",
+  "const next = teamKeyMove(tv.layout, id, e.key);",
+  "const next = null;"
+ ],
+ [
+  "a re-deal the page makes by itself (a resize) is drawn and never saved",
+  "src/ui/teams.js",
+  "    if (f.read() && !tv.saveRefused && !teamSame(next, tv.stored)) saveLayout(next, tv.stored);\n",
+  ""
+ ],
+ [
+  "the counts float off the name: the flex space before them (site-designer's D2)",
+  "src/ui/teams.js",
+  "      + '<span class=\"tm-counts\"></span>'\n      + '<span class=\"tm-flex\"></span>'",
+  "      + '<span class=\"tm-flex\"></span>'\n      + '<span class=\"tm-counts\"></span>'"
+ ],
+ [
+  "the counts are two runs with a gap, not one (D2)",
+  "src/ui/teams.js",
+  ".filter(Boolean).join(' · ');",
+  ".filter(Boolean).join('    ');"
+ ],
+ [
+  "a meeting with a lead still reads \"In a meeting\" (D3)",
+  "src/ui/teams.js",
+  "const called = m.lead?.persona ? `${m.lead.persona}'s meeting` : `In a meeting: ${f.peopleSaid(names)}`;",
+  "const called = m.lead?.persona ? 'In a meeting' : `In a meeting: ${f.peopleSaid(names)}`;"
+ ],
+ [
+  "a refused save leaves the refused layout drawn, and saves it again every draw",
+  "src/ui/teams.js",
+  "      tv.layout = before ?? null;\n      tv.stored = before ?? null;",
+  "      tv.stored = before ?? null;"
+ ],
+ [
+  "a lead-less meeting reads only \"In a meeting\": two boxes alike (D3)",
+  "src/ui/teams.js",
+  "const called = m.lead?.persona ? `${m.lead.persona}'s meeting` : `In a meeting: ${f.peopleSaid(names)}`;",
+  "const called = m.lead?.persona ? `${m.lead.persona}'s meeting` : 'In a meeting';"
+ ],
+ [
+  "a desk opened from Teams leaves another desk wearing the focus ring (walk184 t5)",
+  "src/ui/floor.js",
+  "      if (a?.closest?.('#floor-rooms .desk') && !(a.dataset.channel === channel && a.dataset.agent === agent)) a.blur();\n",
+  ""
+ ]
+]

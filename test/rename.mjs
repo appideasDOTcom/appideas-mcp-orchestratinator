@@ -51,6 +51,7 @@ async function waitHealthy() {
 const HK = { 'content-type': 'application/json', 'x-orchestratinator-key': KEY };
 const op = (path, body) => fetch(`${HOST}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   .then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
+const J = (x) => JSON.stringify(x);
 const fl = () => fetch(`${HOST}/api/floor`).then((r) => r.json());
 const state = () => fetch(`${HOST}/api/state`).then((r) => r.json());
 const desk = (f, ch, a) => f.channels.find((c) => c.channel === ch)?.desks.find((d) => d.agent === a) ?? null;
@@ -236,6 +237,26 @@ try {
   eq([whoLab.channel, whoLab.agent], ['studio', 'bo'], 'a new connection as lab/bo (two floor names ago) is studio/bo: the aliases chain');
   f = await fl();
   eq((f.renamed ?? []).filter((x) => x.kind === 'channel').map((x) => [x.from, x.to]).sort(), [['design', 'studio'], ['lab', 'studio']], 'renamed[]: both old floor names point at studio');
+
+  console.log('\na meeting named by its id reads an old agent id as the new one');
+  // A room left open across a rename still names its desks by their old ids
+  // (mobile-dev's check on the scratch board, 10392: send refused
+  // not_in_meeting, lead refused, and Remove answered ok removing nobody).
+  f = await fl();
+  const two = (f.channels.find((c) => c.channel === 'studio')?.desks ?? []).map((d) => d.agent).slice(0, 2);
+  const mk = await op('/api/floor/meeting', { channel: 'studio', agents: two, hold: true });
+  eq(mk.status, 200, `a meeting of ${two.join(' and ')} on studio`);
+  const mid = mk.body.room?.id ?? mk.body.id;
+  const [was] = two;
+  eq((await op('/api/admin/rename/agent', { channel: 'studio', agent: was, to: `${was}-r` })).status, 200, `${was} renamed ${was}-r`);
+  const sent = await op('/api/floor/meeting/send', { id: mid, text: 'hello', to: [was] });
+  assert(sent.status === 200 && J(sent.body.send?.to) === J([`${was}-r`]) && (sent.body.send?.results ?? []).some((r) => r.agent === `${was}-r` && r.ok), `a send to [${was}] goes to ${was}-r, not refused not_in_meeting`);
+  const led = await op('/api/floor/meeting/lead', { id: mid, agent: was });
+  assert(led.status === 200 && led.body.lead?.agent === `${was}-r`, `the lead named ${was} is ${was}-r`);
+  const rm = await op('/api/floor/meeting/participants', { id: mid, remove: [was] });
+  f = await fl();
+  const m = (f.meetings ?? []).find((x) => String(x.id) === String(mid));
+  assert(rm.status === 200 && m && !(m.agents ?? []).includes(`${was}-r`), `Remove of [${was}] takes ${was}-r out of the meeting`);
 } catch (err) {
   failures++;
   console.log(`  ✗ ${err.stack ?? err}`);

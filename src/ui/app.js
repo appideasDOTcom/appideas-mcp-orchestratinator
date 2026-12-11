@@ -1015,17 +1015,54 @@ function idBox(kind, channel, agent = null) {
   const busy = !ed && (ui.idSaving === key || (renamingRow(kind, channel, agent) && !renamingRow(kind, channel, agent).error));
   const what = kind === 'channel' ? `the floor ${id}` : id;
   const at = `data-kind="${kind}" data-channel="${esc(channel)}"${kind === 'agent' ? ` data-agent="${esc(agent)}"` : ''}`;
-  const text = ed
-    ? `<input class="id-edit mono" type="text" value="${esc(ui.idEdit.value)}" spellcheck="false" autocomplete="off" maxlength="64" aria-label="New id for ${esc(what)}" ${at}>`
-    : `<span class="${kind === 'channel' ? 'channel-id' : 'agent-id'} mono" title="${kind === 'channel' ? 'X-Channel — what routes this floor' : 'X-Agent — what routes messages to this desk'}">${esc(id)}</span>`;
+  // The id's own text and its two slots stay in the flow whatever happens,
+  // so the row measures the same open and closed (Rule 0). While editing,
+  // the field is an overlay over them (site-designer's amended C2, 10376):
+  // from the id's left edge to 8 px short of the bell, at least 160 px, ✓
+  // and ✕ inside its right end, covering the presence word and the chip
+  // rather than moving them. Sized to the id alone, what was typed was
+  // clipped to two or three characters (desktop-dev's walk184, c3–c5).
+  const text = `<span class="${kind === 'channel' ? 'channel-id' : 'agent-id'} mono" title="${kind === 'channel' ? 'X-Channel — what routes this floor' : 'X-Agent — what routes messages to this desk'}">${esc(id)}</span>`;
   const unchanged = ed && (!ui.idEdit.value || ui.idEdit.value === id);
+  const over = ed
+    ? `<span class="id-over"><input class="id-edit mono" type="text" value="${esc(ui.idEdit.value)}" spellcheck="false" autocomplete="off" maxlength="64" aria-label="New id for ${esc(what)}" ${at}><button type="button" class="id-btn id-ok" data-act="id-save" ${at} title="Save" aria-label="Save the new id"${unchanged ? ' disabled' : ''}>✓</button><button type="button" class="id-btn id-cancel" data-act="id-cancel" ${at} title="Cancel" aria-label="Cancel">✕</button></span>`
+    : '';
   const slots = busy
     ? `<span class="id-slot" title="Renaming…">${HOURGLASS_SVG}</span><span class="id-slot"></span>`
     : ed
-      ? `<button type="button" class="id-slot id-ok" data-act="id-save" ${at} title="Save" aria-label="Save the new id"${unchanged ? ' disabled' : ''}>✓</button><button type="button" class="id-slot id-cancel" data-act="id-cancel" ${at} title="Cancel" aria-label="Cancel">✕</button>`
+      ? '<span class="id-slot"></span><span class="id-slot"></span>'
       : `<button type="button" class="id-slot pencil" data-act="id-edit" ${at} title="Rename ${esc(what)}" aria-label="Rename ${esc(what)}">✎</button><span class="id-slot"></span>`;
-  return `<span class="idbox${ed ? ' editing' : ''}${kind === 'channel' ? ' floor-id' : ''}" data-key="${esc(key)}">${text}<span class="id-slots">${slots}</span></span>`;
+  return `<span class="idbox${ed ? ' editing' : ''}${kind === 'channel' ? ' floor-id' : ''}" data-key="${esc(key)}">${text}<span class="id-slots">${slots}</span>${over}</span>`;
 }
+
+/**
+ * The overlay's place: from the id's left edge to 8 px short of the row's
+ * bell, never under 160 px, and the whole height of the id's line, so a
+ * chip taller than the id is covered, not left showing above and below it
+ * (C2). The field inside keeps the id's own height.
+ */
+function fitIdOver() {
+  const over = el.channels.querySelector('.id-over');
+  if (!over) return;
+  const box = over.parentElement;
+  const row = box.closest('.agent, .channel-head');
+  const bell = row?.querySelector(':scope > .b-bell, :scope > .b-bell-slot');
+  const B = box.getBoundingClientRect();
+  const end = bell ? bell.getBoundingClientRect().left : (row?.getBoundingClientRect().right ?? 0);
+  // The line: an agent's first line, or what stands on the head's first
+  // line beside the id (its title, the bell), the stats' line left out.
+  const line = row?.classList.contains('agent')
+    ? [row.querySelector('.agent-line')]
+    : [...(row?.children ?? [])].filter((e) => { const r = e.getBoundingClientRect(); const c = (r.top + r.bottom) / 2; return r.height > 0 && c >= B.top - 4 && c <= B.bottom + 4; });
+  const rs = line.filter(Boolean).map((e) => e.getBoundingClientRect());
+  const top = Math.min(B.top, ...rs.map((r) => r.top));
+  const bottom = Math.max(B.bottom, ...rs.map((r) => r.bottom));
+  over.style.width = `${Math.max(160, Math.round(end - 8 - B.left))}px`;
+  over.style.top = `${Math.floor(top - B.top)}px`;
+  over.style.height = `${Math.ceil(bottom - top)}px`;
+  over.style.setProperty('--idh', `${B.height}px`);
+}
+window.addEventListener('resize', fitIdOver);
 
 /** The sub-line's words while a rename applies or after one is refused, or null (the usual line stands). */
 function idNote(kind, channel, agent, count = 0) {
@@ -1083,7 +1120,7 @@ function restoreIdEdit() {
   if (!ed) return;
   const box = el.channels.querySelector(`.idbox[data-key="${CSS.escape(ed.key)}"] .id-edit`);
   if (!box) { ui.idEdit = null; return; }
-  if (ed.width) box.parentElement.style.width = `${ed.width}px`;
+  fitIdOver();
   box.value = ed.value;
   if (ed.focus !== false) {
     box.focus();
@@ -3579,9 +3616,8 @@ el.channels.addEventListener('click', (e) => {
   if (action === 'id-edit') {
     const kind = btn.dataset.kind;
     const key = idRowKey(kind, channel, agent);
-    const box = btn.closest('.idbox');
     ui.idError = null;
-    ui.idEdit = { key, kind, channel, agent: agent ?? null, value: kind === 'channel' ? channel : agent, width: box?.offsetWidth ?? null };
+    ui.idEdit = { key, kind, channel, agent: agent ?? null, value: kind === 'channel' ? channel : agent };
     ui.lastChannelSig = null;
     if (ui.lastState) renderChannels(ui.lastState);
     return;

@@ -1,0 +1,121 @@
+[
+ [
+  "the column count rounds the wide side down (800 reads one column)",
+  "floor",
+  "src/ui/teams.js",
+  "const least = Math.max(1, Math.ceil((avail + TEAM_GAP) / (TEAM_MAX + TEAM_GAP)));",
+  "const least = Math.max(1, Math.floor((avail + TEAM_GAP) / (TEAM_MAX + TEAM_GAP)));"
+ ],
+ [
+  "a narrow card takes one desk a row, not two",
+  "floor",
+  "src/ui/teams.js",
+  "return Math.max(2, Math.floor(inner / DESK_MIN));",
+  "return Math.max(1, Math.floor(inner / DESK_MIN));"
+ ],
+ [
+  "a tie goes to the rightmost column",
+  "floor",
+  "src/ui/teams.js",
+  "if (heights[i] < heights[at]) at = i;",
+  "if (heights[i] <= heights[at]) at = i;"
+ ],
+ [
+  "teams are dealt again at every draw, the same column count or not",
+  "floor",
+  "src/ui/teams.js",
+  "const fits = stored && stored.cols === n &&",
+  "const fits = false && stored && stored.cols === n &&"
+ ],
+ [
+  "a re-deal forgets the stored order and deals in board order",
+  "floor",
+  "src/ui/teams.js",
+  "const order = [...was, ...ids.filter((id) => !seen.has(id))];",
+  "const order = [...ids];"
+ ],
+ [
+  "a re-deal measures folded cards as drawn, so a fold moves teams",
+  "floor",
+  "src/ui/teams.js",
+  "return { cols: n, columns: teamDeal(order, n, expandedOf), folded };",
+  "return { cols: n, columns: teamDeal(order, n, drawnOf), folded };"
+ ],
+ [
+  "a new team goes to the first column, not the shortest",
+  "floor",
+  "src/ui/teams.js",
+  "      const at = shortestOf(heights);\n      heights[at] += (columns[at].length ? TEAM_GAP : 0) + drawnOf(id);",
+  "      const at = 0;\n      heights[at] += (columns[at].length ? TEAM_GAP : 0) + drawnOf(id);"
+ ],
+ [
+  "a team that is gone keeps its place",
+  "floor",
+  "src/ui/teams.js",
+  "const columns = stored.columns.map((c) => c.filter((id) => here.has(id) && !placed.has(id) && placed.add(id)));",
+  "const columns = stored.columns.map((c) => c.filter((id) => !placed.has(id) && placed.add(id)));"
+ ],
+ [
+  "Alt+Up at the top of a column moves it anyway",
+  "floor",
+  "src/ui/teams.js",
+  "if (key === 'ArrowUp') return i > 0 ? teamMove(layout, id, col, i - 1) : null;",
+  "if (key === 'ArrowUp') return teamMove(layout, id, col, i - 1);"
+ ],
+ [
+  "the page's Nudge all takes rows that are not due",
+  "floor",
+  "src/ui/teams.js",
+  "r.type === 'nudge' && r.due === true && shown.has(r.channel)",
+  "r.type === 'nudge' && shown.has(r.channel)"
+ ],
+ [
+  "the count line says \"1 need you\"",
+  "floor",
+  "src/ui/teams.js",
+  "need === 1 ? '1 needs you' : `${need} need you`,",
+  "`${need} need you`,"
+ ],
+ [
+  "a layout may name one team twice",
+  "floor",
+  "src/teams-layout.js",
+  "if (placed.has(id)) return bad(",
+  "if (false) return bad("
+ ],
+ [
+  "a layout's column count need not match its columns",
+  "floor",
+  "src/teams-layout.js",
+  "if (!Array.isArray(columns) || columns.length !== cols) return bad(",
+  "if (!Array.isArray(columns)) return bad("
+ ],
+ [
+  "one building's layout is every building's",
+  "floor",
+  "src/teams-layout.js",
+  "return `${TEAMS_LAYOUT_PREFIX}${op ?? 'owner'}.${building}`;",
+  "return `${TEAMS_LAYOUT_PREFIX}${op ?? 'owner'}`;"
+ ],
+ [
+  "every operator shares the owner's layout",
+  "service",
+  "src/teams-layout.js",
+  "return teamsLayoutKey(requesterOp(req), building);",
+  "return teamsLayoutKey(null, building);"
+ ],
+ [
+  "a guest may read and write a building its card does not open",
+  "service",
+  "src/teams-layout.js",
+  "if (req.relay?.role === 'guest' && building !== '_' &&",
+  "if (false && req.relay?.role === 'guest' && building !== '_' &&"
+ ],
+ [
+  "saving a layout counts as the operator present",
+  "autopilot",
+  "src/floor.js",
+  "  if (req.path === '/api/floor/teams-layout') return false;\n",
+  ""
+ ]
+]
