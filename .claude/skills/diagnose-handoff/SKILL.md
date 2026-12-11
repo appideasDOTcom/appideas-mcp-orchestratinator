@@ -1,6 +1,6 @@
 ---
 name: diagnose-handoff
-description: Find out why a desk on the orchestratinator floor is not behaving — a message that will not send, a reply that never arrives, a desk that reads working or asking when it is not, or a conversation that seems to be in the wrong place. Starts with the process layer (a desk's Claude Code is the host's stream-JSON child since 0.15.0). Use before forming any theory about the host, the server, or Claude Code. Also: a meeting room that drops (room-watch.sh), an unknown bell in his Mac menu bar (whose process owns it; the phone's Live Activity is gone since 0.17.7), and an "Electron unexpectedly quit… Reopen?" sheet on his screen (a test Electron, never his app).
+description: Find out why a desk on the orchestratinator floor is not behaving — a message that will not send, a reply that never arrives, a desk that reads working or asking when it is not, or a conversation that seems to be in the wrong place. Starts with the process layer (a desk's Claude Code is the host's stream-JSON child since 0.15.0). Use before forming any theory about the host, the server, or Claude Code. Also: a meeting room that drops (room-watch.sh), an unknown bell in his Mac menu bar (whose process owns it; the phone's Live Activity is gone since 0.17.7), and an "Electron unexpectedly quit… Reopen?" sheet on his screen (a test Electron, never his app), or a "JavaScript error occurred in the main process" dialog (read whose process first).
 ---
 
 # Diagnosing a desk
@@ -438,6 +438,24 @@ the line read: `-ApplePersistenceIgnoreState YES` on every launch, and no
 `~/Library/Saved Application State/com.github.Electron.savedState` left
 before one (desktop-dev's D4). His answer meanwhile is Don't Reopen: it is
 the test copy's state, nothing of his.
+
+### "A JavaScript error occurred in the main process" on his screen
+
+An Electron error dialog with a stack (2026-12-11: "setTypeOfService
+EINVAL", undici, during desktop-dev's 0.18.5 gate). Same first read, with
+start times, before saying anything about his app:
+
+```bash
+ps -Ao pid,lstart,command | command grep -e 'Electron.app/Contents/MacOS/Electron' -e 'Orchestratinator.app/Contents/MacOS' | command grep -v grep
+```
+
+A path under `…/T/orch-desktop-copy/` is desktop-dev's build copy: tell
+that agent the pid and let it stop its own process. His Orchestratinator.app
+pid unchanged means his app was not touched. Whether the packaged app can
+hit the same throw is desktop-dev's question to answer, not a cause to
+guess (0.18.5's was already in 0.18.4, and is on desktop's 0.18.6 list).
+costmo's standing reading: "As long as it's not a problem with our app that
+real people (not me) will see, it doesn't concern me."
 
 ## Two symptoms with known signatures
 

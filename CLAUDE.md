@@ -1237,6 +1237,38 @@ waits (`bubbleSays`). board.mobile board v27 (file "contract v22").
 Mutants: `mutants-0-18-5-inrepo.suite.json` (the in-repo paths and the
 sweep).
 
+**Released as v0.18.5** (2026-12-11; core main 6b5a146, PR #91's merge,
+the tree of 6cb3016; desktop v0.18.5 = 5f0cd8d, Mac, Windows and Linux;
+service 0.18.5 in production, source 55e4708; the tap 2ca94f1; the phone
+unchanged). QA led the review round and was the one voice to costmo. Its
+two Mediums, each a rule now:
+- **A SQLite time is read through `iso()`, always.** `datetime('now')` is
+  UTC with no zone, and `Date.parse` reads it as local time. `relayKept`
+  read `host_seen` raw: in Berlin a fresh host's guest session was swept
+  at once, and in PST a silent host's was kept about 8 h. Every suite runs
+  in the machine's zone, so a row about a stored time is run under
+  `TZ=Europe/Berlin` and `TZ=UTC` too (test:service's "a host that goes
+  silent" row prints its TZ).
+- **The host's JSON writes keep the file's mode and write through a
+  link** (`writeJson` in host/mcp.js, which serves ~/.claude.json,
+  settings.local.json and the board-tools record). A temp file and a
+  rename made a 600 ~/.claude.json 644 and replaced a symlinked one with
+  a regular file. **A mode row uses a mode the umask would strip** (664):
+  a 600 row passed with the `chmod` removed, because creating the file
+  with `{ mode: 0o600 }` under umask 022 is 600 anyway.
+- QA's chain at d1317f5 read 12 reds in test:host's "the session picker
+  and reopening" (a 409 on a pick) with a reader's test:floor beside it.
+  The lone run was green, and so was the lone run at 6cb3016 (883/0).
+  /reopen had no new 409 path.
+- A test copy's Electron dialog ("setTypeOfService EINVAL", undici, in the
+  main process) reached his screen during desktop-dev's gate. ps names the
+  launch (`…/T/orch-desktop-copy/…`). costmo: "As long as it's not a
+  problem with our app that real people (not me) will see, it doesn't
+  concern me." The packaged app can hit it rarely, and it was already
+  there in 0.18.4, so it is first on the 0.18.6 list (desktop-dev's).
+- The next round's core items are in docs/backlog.md, "Left from 0.18.5's
+  review (PR #91)". Mutants: `mutants-0-18-5-qa.suite.json`.
+
 ## The 0.18.4 round: Teams, the board's bells, and renaming an id (meeting room 86, 2026-12-10)
 
 costmo's brief, desktop and core (the service a version bump only, the
@@ -7072,8 +7104,9 @@ operator's live floor.
   | `host/desk.js` | `test:host`, `test:seats`, and `test:floor` (`commandPlan`) |
   | `host/claude.js` | `test:claude`, `test:host`, `test:seats`; its Linux handoffs on a real desktop, `handoff-walk.sh` (**linux-vms**) |
   | `host/seats.js`, `host/identity.js` | `test:seats`, `test:host` |
+  | `host/mcp.js` (binding entries, `allowBoardTools`, `writeJson`) | `test:host`, `test:seats`; a change to a JSON write keeps the mode rows (664, not 600: the umask hides a dropped chmod at 600) and the symlink row green, `mutants-0-18-5-qa.suite.json` |
   | a desk inside a repository made above it (`localFiledElsewhere`, `localScopeKey`'s ceiling, `M.editLocalEntry`, `keepsOwnLocal`, the `in-repo:` binding file in `seatConfig`) | `test:host` (its later-repository rows), `test:seats`, `mutants-0-18-5-inrepo.suite.json`; on a real Claude Code the desktop repo's `walk-git-root.mjs`; a phone's view `board.sh reset --in-repo` (**mobile-scratch-board**) |
-  | the MCP session sweep (`sweepIdleSessions`, `relayKept`) | `test:service` ("an idle relayed session is kept while its Claude Code runs"); a guest desk idle past 15 min, the desktop repo's **service-walks** |
+  | the MCP session sweep (`sweepIdleSessions`, `relayKept`) | `test:service` ("an idle relayed session is kept while its Claude Code runs"), run three times: local, `TZ=Europe/Berlin` and `TZ=UTC` (a stored SQLite time read without `iso()` is green in PST); a guest desk idle past 15 min, the desktop repo's **service-walks** |
   | `host/auth.js` | `test:host` |
   | `host/version.js` | `test:host` (its unit rows and the version line on a desk) |
   | `host/canary.js` | `test:host` (`probeNode` only); the checks themselves only on a real Claude Code, `protocol-probe.mjs` (**measure-a-real-window**) |
