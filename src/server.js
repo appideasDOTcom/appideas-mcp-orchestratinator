@@ -14,7 +14,7 @@ import { buildCommit } from './build-info.js';
 import { createUpdates } from './updates.js';
 import { createUploads } from './uploads.js';
 import { createFiles } from './files.js';
-import { HOST_STALE_SECONDS, MOBILE_API, MOBILE_CAPABILITIES, boardStarting } from './floor.js';
+import { HOST_STALE_SECONDS, MOBILE_API, MOBILE_CAPABILITIES, boardStarting, relayKept } from './floor.js';
 import { timeConsole } from './log.js';
 
 // Every line the board writes from here on carries a UTC time after its tag
@@ -52,7 +52,9 @@ const DB_PATH = process.env.DB_PATH ?? './data/orchestratinator.db';
 // is free (all state lives in SQLite and identity rides on the headers), so this
 // can be aggressive; it exists to bound memory and to keep "connected" honest.
 const SESSION_TTL_MINUTES = Number(process.env.SESSION_TTL_MINUTES ?? 15);
-const SWEEP_MS = 60_000;
+// ORCH_SESSION_SWEEP_MS is the suites' seam (test:service, the relayed
+// session the sweep keeps); a board runs the minute.
+const SWEEP_MS = Math.max(100, Number(process.env.ORCH_SESSION_SWEEP_MS ?? 60_000));
 const STARTED_AT = new Date().toISOString();
 
 const db = openDb(DB_PATH);
@@ -425,9 +427,16 @@ store.renamedHook = ({ channel, agent = null, to }) => {
 /** Backstop for sessions no successor ever supersedes (unbound or last of their kind). */
 function sweepIdleSessions() {
   const cutoff = Date.now() - SESSION_TTL_MINUTES * 60_000;
+  // A relayed desk holds no stream; its host's word that its Claude Code
+  // runs keeps it instead (relayKept in src/floor.js, 0.18.5).
+  let kept = null;
   for (const [sid, s] of Object.entries(sessions)) {
     if (s.inflight > 0 || s.streaming) continue;
     if (Date.parse(s.last_seen) > cutoff) continue;
+    if (s.relayed) {
+      try { kept ??= relayKept(store.listHostedDesks()); } catch { kept = new Set(); }
+      if (kept.has(`${s.channel}|${s.agent}`)) continue;
+    }
     sessionStats.expired++;
     closeSession(sid);
   }
@@ -557,6 +566,9 @@ app.post('/mcp', async (req, res) => {
           agent: context.agent ?? null,
           // The connection's own names, which a rename moves (renamedHook).
           ctx: context,
+          // Through the app's hop and the service's relay, which hold no
+          // GET stream open (sweepIdleSessions).
+          relayed: !!req.relay,
           connected_at: now,
           last_seen: now,
           inflight: 1,       // this initialize request; markIdle clears it

@@ -402,6 +402,34 @@ const secondsSince = (isoStr, nowMs) => {
   return Number.isFinite(at) ? (nowMs - at) / 1000 : Infinity;
 };
 
+/**
+ * The desks whose MCP session the idle sweep keeps (src/server.js,
+ * sweepIdleSessions) when it came through the relay: a desk whose Claude
+ * Code its host says is running (`window_id`, not an outside process), on
+ * a host heard from within HOST_STALE_SECONDS and not refused.
+ *
+ * Why (0.18.5, costmo's ruling "Guest tools drop every ~15 min"): a local
+ * Claude Code holds the session's GET stream open, and the sweep skips a
+ * streaming session, so an idle local desk keeps its tools. A guest's desk
+ * reaches the board through the app's hop and the service's relay, which
+ * hold no stream (the service's longest relayed request was 1.85 s), so
+ * every idle guest desk was closed at SESSION_TTL_MINUTES, and the board
+ * then asked its host to reconnect it (reconnectDue): an amber line on the
+ * desk every ~17 minutes. What the stream says for a local desk, its host's
+ * word says for a relayed one. A process that ends, or a host that goes
+ * quiet, ends the exemption, and the sweep's own TTL runs from there, so
+ * "connected" stays honest.
+ */
+export function relayKept(desks, nowMs = Date.now()) {
+  const kept = new Set();
+  for (const d of desks ?? []) {
+    if (!d?.window_id || d.outside_pid || d.host_refused || d.state === 'offline') continue;
+    if (secondsSince(d.host_seen, nowMs) >= HOST_STALE_SECONDS) continue;
+    kept.add(deskKey(d.channel, d.agent));
+  }
+  return kept;
+}
+
 /*
  * Who is connected to this board from another computer, for the header's
  * people panel (costmo, 2026-12-02: "who is connected, basic connection

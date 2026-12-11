@@ -1,0 +1,72 @@
+[
+ [
+  "a folder a repository appeared above starts with no binding file (0.18.4's fault)",
+  "host",
+  "host/index.js",
+  "    if (desk.scope !== 'local' || !localFiledElsewhere(desk.cwd)) return null;",
+  "    return null;"
+ ],
+ [
+  "Leave removes through the CLI, which reaches the repository root's entry",
+  "host",
+  "host/index.js",
+  "  if (!localFiledElsewhere(dir)) return M.mcpRemove(dir, name);",
+  "  return M.mcpRemove(dir, name);"
+ ],
+ [
+  "Leave leaves the in-repo binding file behind",
+  "host",
+  "host/index.js",
+  "    S.removeConfig(this.inRepoTag(desk.cwd));\n",
+  "\n"
+ ],
+ [
+  "a re-take binds through the CLI, which writes under the root",
+  "host",
+  "host/index.js",
+  "    const inPlace = !leaving && keepsOwnLocal(dir);",
+  "    const inPlace = false;"
+ ],
+ [
+  "a rename goes through the CLI inside a repository",
+  "host",
+  "host/index.js",
+  "    if (localFiledElsewhere(dir)) {\n      for (const e of mine) {",
+  "    if (false) {\n      for (const e of mine) {"
+ ],
+ [
+  "a rename rewrites the entry's agent header to the old name",
+  "host",
+  "host/mcp.js",
+  "    h[keyOf('X-Agent')] = to.agent;",
+  "    void 0;"
+ ],
+ [
+  "a rename leaves the binding file on the old names",
+  "host",
+  "host/index.js",
+  "      if (S.hasConfig(this.inRepoTag(dir))) {",
+  "      if (false) {"
+ ],
+ [
+  "an idle relayed session is swept whatever its host says",
+  "service",
+  "src/server.js",
+  "      if (kept.has(`${s.channel}|${s.agent}`)) continue;",
+  "      void 0;"
+ ],
+ [
+  "a relayed session is kept even after its Claude Code ends",
+  "service",
+  "src/floor.js",
+  "    if (!d?.window_id || d.outside_pid || d.host_refused || d.state === 'offline') continue;",
+  "    if (d.outside_pid || d.host_refused || d.state === 'offline') continue;"
+ ],
+ [
+  "a session is never marked relayed",
+  "service",
+  "src/server.js",
+  "          relayed: !!req.relay,",
+  "          relayed: false,"
+ ]
+]

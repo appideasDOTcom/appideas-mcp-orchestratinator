@@ -29,6 +29,15 @@ QA's review of core #90 (task 496), each read by QA, not built here:
   view after 60 s** (`src/rename.js` near 258), and nothing then says the
   folder still has the old name. Delivery is right either way since F2's
   fix.
+- **F2b: the host's `renamed` map is in memory only** (`host/index.js`,
+  `Host.renamed`). After a host restart, work queued under a desk's old
+  names whose binding rewrite had failed is dropped again (QA 10416).
+- **F1b: a take the host refuses after the board's `claimName` ran does not
+  restore the alias** (`src/rename.js`): the old name stays taken by the
+  refused take and no longer resolves to the renamed agent (QA 10416).
+- **The page's `teamRenamed` could keep `followRenames`' rule** (map an old
+  id only while it is not a live floor), as a second guard behind the
+  board's (QA 10418).
 
 ## Left from 0.16.3's review (PR #70)
 
