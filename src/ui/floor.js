@@ -2139,8 +2139,9 @@
         moved = true;
       }
     }
+    typeTeams(instant);
     if (!moved) return;
-    for (const el_ of document.querySelectorAll('svg.room .desk, svg.tm-scene')) {
+    for (const el_ of document.querySelectorAll('svg.room .desk')) {
       paintScreen(el_, ui.screens.get(screenKey(el_.dataset.channel, el_.dataset.agent)));
     }
   }
@@ -2692,14 +2693,67 @@
     x: (BELL_CX - TEAM_SCENE.x) / TEAM_SCENE.w,
     y: (BELL_FOOT - BASE_H - DOME_R * 0.45 - TEAM_SCENE.y) / TEAM_SCENE.h,
   };
-  function teamScene(d, channel) {
-    const state = deskState(d);
+  /*
+   * The Teams view's glass is the tablet's, not the floor's (costmo,
+   * 2026-12-11: "when agent is working, the screen is green and the lines are
+   * arbitrary and animated (not repeating the actual commands like they do on
+   * the floor view). The purpose of this view is to be able to see everything
+   * at once, and the green that was chosen for the iPad/tablet Team view
+   * makes the activity stand out in a field of agent desks."). The marks are
+   * the phone's desk.json monitor.lines, in glass-local units: four rows,
+   * each typing out 1.4 a tick; when the fourth is full they move up a row
+   * and a new fourth starts at a width between 10 and 32. They say nothing
+   * the agent did. Under reduced motion, the first three, still.
+   *
+   * Two faults this replaced, both on try184 (costmo's 5:48 shot): an idle
+   * desk's tile showed the floor's last commands, because the typewriter
+   * painted every svg.tm-scene from the floor's own screens, which nothing
+   * clears while the floor is not drawn; and that tile's figure read smaller.
+   */
+  const TM_ROWS = [[1.9, 21], [6.2, 30], [10.5, 13], [14.8, 25]];
+  const TM_STEP = 1.4;
+  const tmTyping = new Map();   // screenKey -> { widths, count, width }
+
+  function typeTeams(instant) {
+    const seen = new Set();
+    for (const row of document.querySelectorAll('svg.tm-scene .tm-typing')) {
+      const svg = row.closest('svg.tm-scene');
+      const k = screenKey(svg.dataset.channel, svg.dataset.agent);
+      let st = tmTyping.get(k);
+      if (!st) { st = { widths: TM_ROWS.map((r) => r[1]), count: 1, width: 0 }; tmTyping.set(k, st); }
+      if (!seen.has(k) && !instant) {
+        const full = st.widths[st.count - 1];
+        if (st.width + TM_STEP < full) st.width += TM_STEP;
+        else if (st.count < TM_ROWS.length) { st.count += 1; st.width = 0; }
+        else { st.widths = [...st.widths.slice(1), 10 + Math.random() * 22]; st.width = 0; }
+      }
+      seen.add(k);
+      paintTyping(row, st, instant);
+    }
+    for (const k of tmTyping.keys()) if (!seen.has(k)) tmTyping.delete(k);
+  }
+
+  function paintTyping(row, st, instant) {
+    const shown = instant
+      ? TM_ROWS.slice(0, 3).map((r) => r[1])
+      : st.widths.slice(0, st.count).map((w, i) => (i === st.count - 1 ? st.width : w));
+    row.querySelectorAll('rect').forEach((r, i) => {
+      const w = shown[i];
+      r.setAttribute('width', w === undefined ? 0 : Math.round(w * 100) / 100);
+    });
+  }
+
+  function teamScene(d, channel, { faded = false, glass = null } = {}) {
+    // A desk the Teams view reads as asleep or offline keeps its own colours
+    // and fades (the tablet's figureOpacity, task 497), where the floor greys
+    // an away desk out: drawn as here, under the view's own fade.
+    const state = faded && deskState(d) === 'away' ? 'here' : deskState(d);
     const waits = deskWaiting(d);
     const svg = el('svg', {
       class: 'tm-scene', viewBox: `${TEAM_SCENE.x} ${TEAM_SCENE.y} ${TEAM_SCENE.w} ${TEAM_SCENE.h}`,
       'data-channel': channel, 'data-agent': d.agent, 'aria-hidden': 'true', focusable: 'false',
     });
-    const g = el('g', { class: `desk ${state}${waits ? ' waiting' : ''}` });
+    const g = el('g', { class: `desk ${state}${waits ? ' waiting' : ''}${faded ? ' tm-fade' : ''}` });
     const p = person(state, d.seat, d);
     p.setAttribute('transform', `translate(${PERSON_X} ${PERSON_Y})`);
     g.appendChild(p);
@@ -2707,6 +2761,16 @@
     // the chest down, which is what sitting at a desk looks like.
     g.appendChild(el('rect', { x: TEAM_SCENE.x, y: FACE_Y, width: TEAM_SCENE.w, height: 10, rx: 3, class: 'deskTop' }));
     monitorOn(g, waits);
+    const gl = g.querySelector('svg.glass');
+    gl.querySelector('.screenText')?.remove();
+    if (glass) gl.classList.add(glass === 'on' ? 'tm-on' : 'tm-needs');
+    if (glass === 'on' && !waits) {
+      const row = el('g', { class: 'tm-typing' });
+      for (const [y] of TM_ROWS) row.appendChild(el('rect', { x: 1.4, y, width: 0, height: 1.7, rx: 0.6 }));
+      gl.appendChild(row);
+      const st = tmTyping.get(screenKey(channel, d.agent));
+      if (st) paintTyping(row, st, still?.matches ?? false);
+    }
     const b = bell(d, channel);
     // Not a control here: the Teams view's own button lies over it.
     for (const a of ['data-act', 'data-channel', 'data-agent', 'role', 'tabindex', 'aria-label', 'aria-disabled']) b.removeAttribute(a);
@@ -2724,7 +2788,6 @@
     mark.appendChild(t);
     g.appendChild(mark);
     svg.appendChild(g);
-    paintScreen(svg, feedScreen(screenKey(channel, d.agent), d.commands, state === 'working' && !waits));
     return svg;
   }
 
@@ -2754,6 +2817,14 @@
     ringMs: () => ringPeriod(),
     openMeetingAt: (id, at) => openMeetingAt(id, at),
     pointerOf: (e, node) => pointerOf(e, node),
+    // The Teams view's Start a meeting (task 497, the tablet's): the floor's
+    // own way to start one, on that team's floor, select desks already on,
+    // so the next press is the desks and then Meeting room.
+    startMeeting: (channel) => {
+      setView('floor');
+      setFloor(channel);
+      if (!ui.select.has(channel)) toggleSelecting(channel);
+    },
     // A desk opened from Teams is the floor's one chosen desk: a desk that
     // still holds focus from before would wear the focus ring beside it
     // (desktop-dev's walk184 t5, site-designer: "clear it").

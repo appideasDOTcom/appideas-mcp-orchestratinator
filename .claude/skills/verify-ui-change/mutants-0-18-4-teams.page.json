@@ -66,12 +66,6 @@
   "visibility: 'visible' });"
  ],
  [
-  "the grip never shows",
-  "src/ui/styles.css",
-  "#teams .tm-head:hover .tm-grip, #teams .tm-head:focus-within .tm-grip { opacity: .6; }",
-  "#teams .tm-head:hover .tm-grip, #teams .tm-head:focus-within .tm-grip { opacity: 0; }"
- ],
- [
   "a press on a header folds nothing",
   "src/ui/teams.js",
   "commit(teamFold(tv.layout, id));",
@@ -90,34 +84,16 @@
   ""
  ],
  [
-  "the counts float off the name: the flex space before them (site-designer's D2)",
-  "src/ui/teams.js",
-  "      + '<span class=\"tm-counts\"></span>'\n      + '<span class=\"tm-flex\"></span>'",
-  "      + '<span class=\"tm-flex\"></span>'\n      + '<span class=\"tm-counts\"></span>'"
- ],
- [
   "the counts are two runs with a gap, not one (D2)",
   "src/ui/teams.js",
   ".filter(Boolean).join(' · ');",
   ".filter(Boolean).join('    ');"
  ],
  [
-  "a meeting with a lead still reads \"In a meeting\" (D3)",
-  "src/ui/teams.js",
-  "const called = m.lead?.persona ? `${m.lead.persona}'s meeting` : `In a meeting: ${f.peopleSaid(names)}`;",
-  "const called = m.lead?.persona ? 'In a meeting' : `In a meeting: ${f.peopleSaid(names)}`;"
- ],
- [
   "a refused save leaves the refused layout drawn, and saves it again every draw",
   "src/ui/teams.js",
   "      tv.layout = before ?? null;\n      tv.stored = before ?? null;",
   "      tv.stored = before ?? null;"
- ],
- [
-  "a lead-less meeting reads only \"In a meeting\": two boxes alike (D3)",
-  "src/ui/teams.js",
-  "const called = m.lead?.persona ? `${m.lead.persona}'s meeting` : `In a meeting: ${f.peopleSaid(names)}`;",
-  "const called = m.lead?.persona ? `${m.lead.persona}'s meeting` : 'In a meeting';"
  ],
  [
   "a desk opened from Teams leaves another desk wearing the focus ring (walk184 t5)",
@@ -136,5 +112,101 @@
   "src/ui/teams.js",
   "    tv.stored = teamRenamed(tv.stored, payload?.renamed);\n    tv.layout = teamRenamed(tv.layout, payload?.renamed);\n",
   ""
+ ],
+ [
+  "task 497 item 1: the nameplate has no box",
+  "src/ui/styles.css",
+  "padding: 6px 4px; border: 1px solid var(--border); border-radius: 10px;",
+  "padding: 6px 4px; border: 0; border-radius: 0;"
+ ],
+ [
+  "task 497 item 1: the name is not centred",
+  "src/ui/styles.css",
+  "font-weight: 600; text-align: center; overflow: hidden; display: -webkit-box;",
+  "font-weight: 600; text-align: left; overflow: hidden; display: -webkit-box;"
+ ],
+ [
+  "task 497 item 2: no Claude Code running reads Idle, not Asleep",
+  "src/ui/teams.js",
+  "    if (h.window_open !== true) return 'stopped';\n",
+  ""
+ ],
+ [
+  "task 497 item 2: the state row has no glyph",
+  "src/ui/teams.js",
+  "row.querySelector('.tm-sIcon').innerHTML = tag.icon === 'asking' ? bellIcon() : stateGlyph(tag.icon);",
+  "row.querySelector('.tm-sIcon').innerHTML = '';"
+ ],
+ [
+  "task 497 item 2: an asleep figure is not faded",
+  "src/ui/styles.css",
+  "svg.tm-scene .tm-fade .person { opacity: .45; }\n",
+  ""
+ ],
+ [
+  "task 497 item 2: an asleep figure is greyed as the floor's away, not its own colours",
+  "src/ui/floor.js",
+  "const state = faded && deskState(d) === 'away' ? 'here' : deskState(d);",
+  "const state = faded ? 'away' : deskState(d);"
+ ],
+ [
+  "task 497 item 3: a meeting's members are not drawn in its box",
+  "src/ui/teams.js",
+  "      drawDesks(grid, c, people, true);",
+  "      drawDesks(grid, c, [], true);"
+ ],
+ [
+  "task 497 item 3: a meeting's members also stand at their desks",
+  "src/ui/teams.js",
+  "const deskRows = (c) => (F().drawn(c) ?? []).filter((d) => d.meeting == null);",
+  "const deskRows = (c) => (F().drawn(c) ?? []);"
+ ],
+ [
+  "task 497 item 3: the meeting box is below the team's desks",
+  "src/ui/teams.js",
+  "'</div><div class=\"tm-body\"><div class=\"tm-meets\"></div><div class=\"tm-grid\"></div></div>'",
+  "'</div><div class=\"tm-body\"><div class=\"tm-grid\"></div><div class=\"tm-meets\"></div></div>'"
+ ],
+ [
+  "task 497 item 3: a meeting box is called by a name",
+  "src/ui/teams.js",
+  "<span class=\"tm-meetName\">In a meeting</span>",
+  "<span class=\"tm-meetName\">Bo's meeting</span>"
+ ],
+ [
+  "task 497 item 3: a meeting's desks take focus",
+  "src/ui/teams.js",
+  "        if (!inert) {\n          tile.tabIndex = 0;",
+  "        if (true) {\n          tile.tabIndex = 0;"
+ ],
+ [
+  "task 497 item 4: Start a meeting opens the floor without select desks",
+  "src/ui/floor.js",
+  "      if (!ui.select.has(channel)) toggleSelecting(channel);\n",
+  ""
+ ],
+ [
+  "task 497 item 5: something stands after the + (the grip back)",
+  "src/ui/teams.js",
+  "data-tm-team=\"${esc(id)}\">${plainPlus}</button>`)",
+  "data-tm-team=\"${esc(id)}\">${plainPlus}</button><span class=\"tm-grip\" style=\"flex:none;width:16px\"></span>`)"
+ ],
+ [
+  "task 497 item 5: the header buttons are not outlined circles",
+  "src/ui/styles.css",
+  "padding: 0; border: 1px solid var(--tm-meet-edge); border-radius: 999px;",
+  "padding: 0; border: 0; border-radius: 4px;"
+ ],
+ [
+  "the counts float off the name (site-designer's D2)",
+  "src/ui/styles.css",
+  "#teams .tm-line { display: flex; align-items: baseline; gap: 6px;",
+  "#teams .tm-line { display: flex; align-items: baseline; gap: 40px;"
+ ],
+ [
+  "task 497 item 5: the \"where\" line names no computer",
+  "src/ui/teams.js",
+  "(c.desks ?? []).map((d) => d.hosted?.host ?? d.hosted?.host_id ?? null)",
+  "[]"
  ]
 ]

@@ -30,14 +30,20 @@
   const DESK_MIN = 120;         // deskMin
   const CARD_BORDER = 1;
   const CARD_PAD = 12;
-  const CARD_HEAD = 40;         // the header line, open or folded
-  const BODY_GAP = 8;           // between the desks and each meeting box
+  const CARD_HEAD = 52;         // the header: the name over its "where" line, open or folded
+  const BODY_GAP = 8;           // between each meeting box and the desks
   const TILE_PAD = 4;           // round each desk, inside its tile
   const SCENE_RATIO = 74 / 160; // the desk drawing's box (floor.js, TEAM_SCENE)
   const PLATE_GAP = 4;
-  const PLATE_H = 32;           // two lines of 16, always
-  const STATE_H = 16;
-  const MEET_H = 84;            // a meeting box: its heading and a row of faces
+  // The nameplate is a box of its own, the iPad's (task 497, costmo: "the
+  // box that contains the name and status are missing"): a border, 6 above
+  // and below, two lines of name (16 each, always), 2, the state's row (18).
+  const PLATE_H = 2 + 6 + 32 + 2 + 18 + 6;
+  // A meeting box: its border (2), padding (8), heading (28) and a gap (8)
+  // over its members, each the same desk as on the team (the iPad's).
+  const MEET_BORDER = 2;
+  const MEET_PAD = 8;
+  const MEET_HEAD = 28;
   const DRAG_SLOP = 4;          // a move this far with the button held is a drag
 
   /** How many columns at this window width (A3). */
@@ -59,21 +65,27 @@
     return Math.max(2, Math.floor(inner / DESK_MIN));
   }
 
+  /** One desk tile's height at this width (its scene, the gap and its nameplate). */
+  const tileHeight = (tileW) => TILE_PAD * 2 + (tileW - TILE_PAD * 2) * SCENE_RATIO + PLATE_GAP + PLATE_H;
+
   /**
    * A card's height, open and folded, from what it holds: its desks (those
-   * not in a meeting) and its meeting boxes. Counted with the drawing's own
-   * numbers, so it is the height the card is drawn at, and a re-deal can use
-   * it for a card that is folded now (A4: EXPANDED heights) without drawing
-   * it open first.
+   * not in a meeting) and its meeting boxes, each of which holds its members
+   * as desks (`meetings`: how many each holds; a number is that many empty
+   * boxes). Counted with the drawing's own numbers, so it is the height the
+   * card is drawn at, and a re-deal can use it for a card that is folded now
+   * (A4: EXPANDED heights) without drawing it open first.
    */
-  function teamHeight({ desks = 0, meetings = 0 } = {}, colW) {
+  function teamHeight({ desks = 0, meetings = [] } = {}, colW) {
     const inner = colW - 2 * CARD_BORDER - 2 * CARD_PAD;
     const across = desksAcross(inner);
-    const tileW = inner / across;
-    const tileH = TILE_PAD * 2 + (tileW - TILE_PAD * 2) * SCENE_RATIO + PLATE_GAP + PLATE_H + STATE_H;
     const rows = Math.ceil(desks / across);
-    const items = (desks ? 1 : 0) + meetings;
-    const body = rows * tileH + meetings * MEET_H + BODY_GAP * Math.max(0, items - 1);
+    const boxes = Array.isArray(meetings) ? meetings : new Array(Number(meetings) || 0).fill(0);
+    // A meeting's members stand in the team's own grid: as many a row.
+    const meetTile = tileHeight((inner - 2 * MEET_BORDER - 2 * MEET_PAD) / across);
+    const meetH = (n) => 2 * MEET_BORDER + 2 * MEET_PAD + MEET_HEAD + (n ? BODY_GAP + Math.ceil(n / across) * meetTile : 0);
+    const items = (desks ? 1 : 0) + boxes.length;
+    const body = rows * tileHeight(inner / across) + boxes.reduce((h, n) => h + meetH(n), 0) + BODY_GAP * Math.max(0, items - 1);
     const folded = 2 * CARD_BORDER + CARD_HEAD;
     return { folded, expanded: folded + (items ? body + CARD_PAD : 0), across };
   }
@@ -235,6 +247,88 @@
     ].join(' · ');
   }
 
+  /**
+   * A desk's state as the iPad says it (task 497; costmo: the iPad read
+   * "Asleep" where this view read "Ready"). The tablet's own order, from
+   * orchestratinator-mobile's readBoard.ts readState and readAsk, on the
+   * same /api/floor fields, first match wins:
+   * - offline: its host is not live (and a desk no host runs at all);
+   * - asking: a prompt stands, whoever answers it;
+   * - Claude Code stopped on its own error (`api_error`): asking for its own
+   *   operator, idle for anyone else;
+   * - error: any other error that stands, one a message does not put right
+   *   (`agent_exited` does);
+   * - working;
+   * - stopped (the tablet's "Asleep"): the host is live and no Claude Code
+   *   runs for the desk (`window_open` not true): its next message starts it;
+   * - idle: a Claude Code runs and is not working.
+   * The floor and the board view keep their own (deskState): this is the
+   * Teams view's alone, held to the tablet's.
+   */
+  function teamDeskState(d) {
+    const h = d?.hosted ?? {};
+    if (h.live !== true) return 'offline';
+    const p = d.permission;
+    if (p && typeof p === 'object' && typeof p.request_id === 'string') return 'asking';
+    const mine = d.mine !== false;
+    const s = d.session ?? {};
+    if (s.awaiting_kind === 'error' && s.awaiting_code !== 'agent_exited') {
+      if (s.awaiting_code === 'api_error') return mine ? 'asking' : 'idle';
+      return 'error';
+    }
+    if (d.working === true) return 'working';
+    if (h.window_open !== true) return 'stopped';
+    return 'idle';
+  }
+
+  /**
+   * What a desk's state row draws (the tablet's StateTag): an icon and a
+   * word, never colour alone. Waiting on a job of its own is said only when
+   * idle (the tablet's showsWaiting). A prompt another operator answers is a
+   * quiet "Waiting for <name>", never the call to act; another operator's
+   * error is said quietly too.
+   */
+  function teamStateTag(d, state = teamDeskState(d)) {
+    if (state === 'idle' && d?.waiting) return { icon: 'waiting', word: 'Waiting', tone: 'waiting' };
+    if (state === 'asking') {
+      const p = d.permission;
+      if (p && typeof p === 'object' && p.answerable === false) {
+        const by = p.answer_by ?? null;
+        return { icon: null, word: by?.you && by.host ? `Waiting on ${by.host}` : `Waiting for ${by?.name ?? 'its operator'}`, tone: 'quiet' };
+      }
+      return { icon: 'asking', word: 'Needs you', tone: 'asking' };
+    }
+    const words = { error: 'Error', working: 'Working', idle: 'Idle', stopped: 'Asleep', offline: 'Offline' };
+    const tone = state === 'error' && d?.mine === false ? 'quiet' : state;
+    return { icon: state, word: words[state] ?? 'Idle', tone };
+  }
+
+  /**
+   * What a desk's glass shows on the Teams view (the tablet's DeskScene,
+   * costmo 2026-12-11: "when agent is working, the screen is green and the
+   * lines are arbitrary and animated"): 'on' (green, and the marks typing
+   * while it works) for working or waiting on a job of its own, 'needs'
+   * (amber) for a prompt or an error that is this viewer's, else off. Never
+   * the floor's typed commands: this view is for seeing everything at once.
+   */
+  function teamGlass(state, tag) {
+    if (state === 'working' || tag?.tone === 'waiting') return 'on';
+    if ((state === 'asking' || state === 'error') && tag?.tone !== 'quiet') return 'needs';
+    return null;
+  }
+
+  /**
+   * A team's "where" line (the tablet's teams.where): "<building> · <computer>",
+   * the computer alone when the two read the same. The computer is its
+   * hosts' names, without the " (app)" the desktop app puts on its own host's
+   * ("costmo4.local (app)"): the tablet says the computer, "costmo4.local".
+   */
+  function teamWhere(building, hosts) {
+    const place = [...new Set((hosts ?? []).filter(Boolean).map((h) => String(h).replace(/ \(app\)$/, '')))].join(', ');
+    if (!place) return building ?? '';
+    return !building || building === place ? place : `${building} · ${place}`;
+  }
+
   /* ---------- teams view: the drawing ---------- */
 
   const tv = {
@@ -263,7 +357,22 @@
   const bellIcon = () => window.orchBellGlyph ?? '';
   const plusIcon = (s) => `<svg viewBox="0 0 18 18" width="${s}" height="${s}" aria-hidden="true"><circle cx="9" cy="9" r="7.75"/><path d="M9 5.25v7.5M5.25 9h7.5"/></svg>`;
   const chevron = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>';
-  const grip = '<svg viewBox="0 0 16 24" width="16" height="24" aria-hidden="true"><circle cx="5" cy="7" r="1.5"/><circle cx="11" cy="7" r="1.5"/><circle cx="5" cy="12" r="1.5"/><circle cx="11" cy="12" r="1.5"/><circle cx="5" cy="17" r="1.5"/><circle cx="11" cy="17" r="1.5"/></svg>';
+  // The tablet's header buttons: lucide's Users and Plus, each in an
+  // outlined circle (TeamsPane.tsx, headerButton).
+  const usersIcon = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
+  const plainPlus = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+  // The state row's glyphs, 14 each (the tablet's StateTag): a filled dot
+  // working, a ring idle, its crescent asleep (ASLEEP_MARK), a triangle for an
+  // error, a cloud struck through offline, a turning hourglass waiting.
+  const STATE_GLYPH = {
+    working: '<circle cx="7" cy="7" r="5" class="fill"/>',
+    idle: '<circle cx="7" cy="7" r="5"/>',
+    stopped: '<path d="M12 8.7A5.6 5.6 0 0 1 5.3 2 5.6 5.6 0 1 0 12 8.7Z" class="fill"/>',
+    error: '<path d="M7 1.8 12.6 12H1.4Z"/><path d="M7 5.6v3"/><path d="M7 10.4v.1"/>',
+    offline: '<path d="M4.4 11.5h5.9a2.6 2.6 0 0 0 .5-5.1A3.6 3.6 0 0 0 4 5.3a3 3 0 0 0 .4 6.2Z"/><path d="M1.5 1.5l11 11"/>',
+    waiting: '<g class="tm-hourglass"><path d="M3.5 1.5h7M3.5 12.5h7M4.5 1.5c0 3 5 3.5 5 5.5s-5 2.5-5 5.5M9.5 1.5c0 3-5 3.5-5 5.5s5 2.5 5 5.5"/></g>',
+  };
+  const stateGlyph = (icon) => (STATE_GLYPH[icon] ? `<svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">${STATE_GLYPH[icon]}</svg>` : '');
   const peopleIcon = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="6" cy="5.5" r="2.5"/><path d="M1.5 13.5a4.5 4.5 0 0 1 9 0z"/><circle cx="11.5" cy="6" r="2"/><path d="M10.6 9.6a3.6 3.6 0 0 1 4.4 3.9h-3.3"/></svg>';
 
   /** A Nudge all: the bell with its count, always in its slot, shown only with someone due. */
@@ -351,7 +460,17 @@
     draw();
   }
 
-  const shapeOf = (c, meetingsOf) => ({ desks: deskRows(c).length, meetings: meetingsOf(c.channel).length });
+  const shapeOf = (c, meetingsOf) => ({ desks: deskRows(c).length, meetings: meetingsOf(c.channel).map((m) => membersOf(c, m).length) });
+  /**
+   * A meeting's members as desks, in the order the room lists them: each is
+   * drawn in the meeting's box exactly as at its desk (task 497, the iPad's
+   * MeetingBox). Every one present whose desk is on this team, hidden or
+   * empty included, as the floor's own box keeps them (deskRows in floor.js).
+   */
+  const membersOf = (c, m) => {
+    const desks = new Map((c.desks ?? []).map((d) => [d.agent, d]));
+    return (m.members ?? []).filter((p) => !p.absent).map((p) => desks.get(p.agent)).filter(Boolean);
+  };
   /** The desks a card draws: the floor's own drawn desks, less those in a meeting (they are in its box, A9). */
   const deskRows = (c) => (F().drawn(c) ?? []).filter((d) => d.meeting == null);
 
@@ -447,15 +566,19 @@
     card.className = 'tm-card';
     card.dataset.tmTeam = id;
     const guest = isGuest();
+    // The tablet's header (task 497): the name over "<building> · <computer>"
+    // at the left; at the right, Nudge all, Start a meeting and "+", the "+"
+    // last, at the edge. The fold and the drag are this view's own: the
+    // chevron before the name, and the header itself is what is dragged (no
+    // grip: it stood where the tablet's "+" is).
     card.innerHTML = `<div class="tm-head" tabindex="0" role="button" aria-expanded="true">`
       + `<span class="tm-fold" aria-hidden="true">${chevron}</span>`
-      + '<span class="tm-name"></span>'
-      + '<span class="tm-counts"></span>'
+      + '<span class="tm-titles"><span class="tm-line"><span class="tm-name"></span><span class="tm-counts"></span></span><span class="tm-where"></span></span>'
       + '<span class="tm-flex"></span>'
       + allButton(`data-tm-all="team" data-tm-team="${esc(id)}"`, 0, 'Nudge all')
-      + (guest ? '<span class="tm-addSlot"></span>' : `<button type="button" class="tm-add" data-tm-team="${esc(id)}">${plusIcon(16)}</button>`)
-      + `<span class="tm-grip" aria-hidden="true">${grip}</span>`
-      + '</div><div class="tm-body"><div class="tm-grid"></div><div class="tm-meets"></div></div>';
+      + `<button type="button" class="tm-circle tm-meetStart" data-tm-team="${esc(id)}">${usersIcon}</button>`
+      + (guest ? '<span class="tm-circle tm-addSlot"></span>' : `<button type="button" class="tm-circle tm-add" data-tm-team="${esc(id)}">${plainPlus}</button>`)
+      + '</div><div class="tm-body"><div class="tm-meets"></div><div class="tm-grid"></div></div>';
     tv.cards.set(id, card);
     return card;
   }
@@ -479,78 +602,114 @@
     setAll(card.querySelector('.tm-all'), t.all, `Nudge all ${t.all} due on ${title}`);
     const add = card.querySelector('.tm-add');
     if (add) { add.title = `Add an agent to ${title}`; add.setAttribute('aria-label', add.title); }
+    const start = card.querySelector('.tm-meetStart');
+    const startWords = `Start a meeting with ${title}`;
+    if (start.title !== startWords) { start.title = startWords; start.setAttribute('aria-label', startWords); }
+    const payload = f.payload();
+    const building = (payload?.buildings ?? []).find((b) => b.id === c.building)?.name ?? null;
+    const where = teamWhere(building, (c.desks ?? []).map((d) => d.hosted?.host ?? d.hosted?.host_id ?? null));
+    const whereEl = card.querySelector('.tm-where');
+    if (whereEl.textContent !== where) { whereEl.textContent = where; whereEl.title = where; }
     const inner = colW - 2 * CARD_BORDER - 2 * CARD_PAD;
+    const across = desksAcross(inner);
     const grid = card.querySelector('.tm-grid');
-    grid.style.gridTemplateColumns = `repeat(${desksAcross(inner)}, minmax(0, 1fr))`;
-    drawDesks(grid, c);
-    drawMeetings(card.querySelector('.tm-meets'), c, meetings);
+    grid.style.gridTemplateColumns = `repeat(${across}, minmax(0, 1fr))`;
+    drawDesks(grid, c, deskRows(c));
+    drawMeetings(card.querySelector('.tm-meets'), c, meetings, across);
     card.classList.toggle('tm-none', !deskRows(c).length && !meetings.length);
   }
 
-  /** The state line's words: a state, never anything a desk said (A8). */
-  function stateWords(d) {
-    const f = F();
-    const s = f.state(d);
-    if (s === 'needs-you') return 'Needs you';
-    const w = f.waiting(d);
-    if (w) return f.waitingWords(w);
-    if (s === 'working') return 'Working';
-    if (s === 'away') return 'Away';
-    return 'Ready';
-  }
+  /** The state row's words: a state, never anything a desk said (A8), in the tablet's words (teamStateTag). */
+  const stateWords = (d) => teamStateTag(d).word;
 
-  function drawDesks(grid, c) {
+  /**
+   * Draw `rows` as desk tiles into `grid`. A meeting's members are `inert`:
+   * the same desk, drawn the same, but the meeting box is the one thing to
+   * press (the tablet's), so they take no focus and their bell is art.
+   */
+  function drawDesks(grid, c, rows, inert = false) {
     const f = F();
-    const rows = deskRows(c);
     grid.style.display = rows.length ? '' : 'none';
     const have = new Map([...grid.children].map((x) => [x.dataset.tmDesk, x]));
     rows.forEach((d, i) => {
       let tile = have.get(d.agent);
       if (!tile) {
         tile = document.createElement('div');
-        tile.className = 'tm-tile';
+        tile.className = `tm-tile${inert ? ' tm-inert' : ''}`;
         tile.dataset.tmDesk = d.agent;
         tile.dataset.tmChannel = c.channel;
-        tile.tabIndex = 0;
-        tile.setAttribute('role', 'button');
-        tile.innerHTML = '<div class="tm-art"><button type="button" class="tm-bell"></button></div><div class="tm-plate"></div><div class="tm-state"></div>';
-        const at = f.bellAt;
-        const b = tile.querySelector('.tm-bell');
-        b.style.left = `calc(${(at.x * 100).toFixed(3)}% - 16px)`;
-        b.style.top = `calc(${(at.y * 100).toFixed(3)}% - 16px)`;
-        b.dataset.tmChannel = c.channel;
-        b.dataset.tmAgent = d.agent;
+        tile.innerHTML = `<div class="tm-art">${inert ? '' : '<button type="button" class="tm-bell"></button>'}</div>`
+          + '<div class="tm-nameplate"><div class="tm-plate"></div><div class="tm-state"><span class="tm-sIcon"></span><span class="tm-sWord"></span></div></div>';
+        if (!inert) {
+          tile.tabIndex = 0;
+          tile.setAttribute('role', 'button');
+          const at = f.bellAt;
+          const b = tile.querySelector('.tm-bell');
+          b.style.left = `calc(${(at.x * 100).toFixed(3)}% - 16px)`;
+          b.style.top = `calc(${(at.y * 100).toFixed(3)}% - 16px)`;
+          b.dataset.tmChannel = c.channel;
+          b.dataset.tmAgent = d.agent;
+        }
       }
       have.delete(d.agent);
       if (grid.children[i] !== tile) grid.insertBefore(tile, grid.children[i] ?? null);
       const name = f.plateName(d);
-      tile.setAttribute('aria-label', `${name}: ${stateWords(d)}. Opens the desk on the floor.`);
+      const state = teamDeskState(d);
+      const tag = teamStateTag(d, state);
+      if (tile.dataset.tmState !== state) tile.dataset.tmState = state;
+      // The tablet fades the figure alone, its colours kept, for asleep and offline.
+      tile.classList.toggle('tm-faded', state === 'stopped' || state === 'offline');
+      if (!inert) tile.setAttribute('aria-label', `${name}: ${tag.word}. Opens the desk on the floor.`);
       const plate = tile.querySelector('.tm-plate');
       if (plate.textContent !== name) { plate.textContent = name; plate.title = name; }
-      tile.querySelector('.tm-state').textContent = stateWords(d);
-      const blocked = f.blocked(d);
+      const row = tile.querySelector('.tm-state');
+      const rowSig = JSON.stringify(tag);
+      if (row.dataset.sig !== rowSig) {
+        row.dataset.sig = rowSig;
+        row.dataset.tone = tag.tone;
+        row.classList.toggle('tm-chip', tag.icon === 'asking');
+        row.querySelector('.tm-sIcon').innerHTML = tag.icon === 'asking' ? bellIcon() : stateGlyph(tag.icon);
+        row.querySelector('.tm-sIcon').hidden = !tag.icon;
+        row.querySelector('.tm-sWord').textContent = tag.word;
+        row.title = tag.word;
+      }
       const bell = tile.querySelector('.tm-bell');
-      const label = blocked ? `Cannot nudge ${d.persona}` : `Nudge ${d.persona}`;
-      bell.setAttribute('aria-label', label);
-      bell.title = blocked ?? label;
-      bell.classList.toggle('blocked', !!blocked);
-      bell.dataset.blocked = blocked ?? '';
+      if (bell) {
+        const blocked = f.blocked(d);
+        const label = blocked ? `Cannot nudge ${d.persona}` : `Nudge ${d.persona}`;
+        bell.setAttribute('aria-label', label);
+        bell.title = blocked ?? label;
+        bell.classList.toggle('blocked', !!blocked);
+        bell.dataset.blocked = blocked ?? '';
+      }
       const art = tile.querySelector('.tm-art');
-      const sig = JSON.stringify([f.state(d), !!f.waiting(d), d.nudge?.ok, d.nudge?.due, d.nudge?.nudged_at, d.nudge?.opens, d.autopilot?.on, d.autopilot?.paused,
-        d.shirt, d.hair, d.skin, d.gender, d.seat, d.commands ?? null, f.ringing(c.channel, d.agent) ? 1 : 0]);
+      const faded = state === 'stopped' || state === 'offline';
+      const glass = teamGlass(state, tag);
+      const sig = JSON.stringify([f.state(d), faded, glass, !!f.waiting(d), d.nudge?.ok, d.nudge?.due, d.nudge?.nudged_at, d.nudge?.opens, d.autopilot?.on, d.autopilot?.paused,
+        d.shirt, d.hair, d.skin, d.gender, d.seat, f.ringing(c.channel, d.agent) ? 1 : 0]);
       if (art.dataset.sig !== sig) {
         art.dataset.sig = sig;
         art.querySelector('svg.tm-scene')?.remove();
-        art.insertBefore(f.scene(d, c.channel), bell);
+        art.insertBefore(f.scene(d, c.channel, { faded, glass }), bell ?? null);
       }
     });
     for (const gone of have.values()) gone.remove();
   }
 
-  function drawMeetings(wrap, c, meetings) {
+  /**
+   * Each meeting on the team, in a box at the top of the card (the tablet's
+   * MeetingBox, task 497): "In a meeting" and "Open ›" over its members,
+   * each the same desk as at its place, in the team's own grid. The box is
+   * what is pressed: it opens the room. Called "In a meeting" and nothing
+   * more (costmo, 2026-12-11: "'In a meeting' is sufficient label for the top
+   * of a meeting on the Team view. We do not need to add the participant
+   * names to that label"), which supersedes the first cut's "<Lead>'s
+   * meeting" (site-designer's D3): the members are drawn in the box.
+   */
+  function drawMeetings(wrap, c, meetings, across) {
     const f = F();
+    wrap.style.display = meetings.length ? '' : 'none';
     const have = new Map([...wrap.children].map((x) => [x.dataset.tmMeet, x]));
-    const desks = new Map((c.desks ?? []).map((d) => [d.agent, d]));
     meetings.forEach((m, i) => {
       const id = String(m.id);
       let box = have.get(id);
@@ -560,30 +719,21 @@
         box.dataset.tmMeet = id;
         box.tabIndex = 0;
         box.setAttribute('role', 'button');
-        box.innerHTML = `<div class="tm-meetHead"><span class="tm-meetIcon">${peopleIcon}</span><span class="tm-meetName"></span><span class="tm-flex"></span>`
+        box.innerHTML = `<div class="tm-meetHead"><span class="tm-meetIcon">${usersIcon}</span><span class="tm-meetName">In a meeting</span><span class="tm-flex"></span>`
+          + '<span class="tm-meetOpen">Open ›</span>'
           + allButton(`data-tm-all="meeting" data-tm-id="${esc(id)}"`, 0, 'Nudge all')
-          + '</div><div class="tm-faces"></div>';
+          + '</div><div class="tm-grid tm-meetGrid"></div>';
       }
       have.delete(id);
       if (wrap.children[i] !== box) wrap.insertBefore(box, wrap.children[i] ?? null);
-      const people = (m.members ?? []).filter((p) => !p.absent).map((p) => ({ ...p, d: desks.get(p.agent) ?? null }));
-      const names = people.map((p) => p.d ? f.plateName(p.d) : p.persona);
-      // A meeting is told apart by its lead, the one name a room has on the
-      // board, else by its people in Needs you's words (site-designer's D3:
-      // two boxes both read "In a meeting"; the room's number is seen nowhere
-      // else, so it is not used).
-      const called = m.lead?.persona ? `${m.lead.persona}'s meeting` : `In a meeting: ${f.peopleSaid(names)}`;
-      const nameEl = box.querySelector('.tm-meetName');
-      if (nameEl.textContent !== called) nameEl.textContent = called;
-      box.setAttribute('aria-label', `${m.lead?.persona ? `${called}: ` : 'In a meeting: '}${names.join(', ')}. Opens the meeting room.`);
+      const people = membersOf(c, m);
+      const names = people.map((d) => f.plateName(d));
+      box.setAttribute('aria-label', `In a meeting: ${names.join(', ')}. Opens the meeting room.`);
       const due = Array.isArray(m.nudges) ? m.nudges.length : 0;
       setAll(box.querySelector('.tm-all'), due, `Nudge all ${due} due in this meeting`);
-      const facesSig = JSON.stringify(people.map((p) => [p.agent, p.d?.shirt, p.d?.hair, p.d?.skin, names]));
-      const faces = box.querySelector('.tm-faces');
-      if (faces.dataset.sig !== facesSig) {
-        faces.dataset.sig = facesSig;
-        faces.innerHTML = people.map((p, k) => `<span class="tm-face" title="${esc(names[k])}">${f.face(p.d ?? {})}</span>`).join('');
-      }
+      const grid = box.querySelector('.tm-meetGrid');
+      grid.style.gridTemplateColumns = `repeat(${across}, minmax(0, 1fr))`;
+      drawDesks(grid, c, people, true);
     });
     for (const gone of have.values()) gone.remove();
   }
@@ -651,6 +801,10 @@
     if (t.closest('.tm-new')) { if (!isGuest()) window.teamWizard?.(); return; }
     const add = t.closest('.tm-add');
     if (add) { window.deskDialog?.({ channel: add.dataset.tmTeam }); return; }
+    // Start a meeting: the floor's own way of starting one, on that team's
+    // floor (select desks, then Meeting room).
+    const start = t.closest('.tm-meetStart');
+    if (start) { F().startMeeting(start.dataset.tmTeam); return; }
     const bell = t.closest('.tm-bell');
     if (bell) { strikeBell(bell); return; }
     const meet = t.closest('.tm-meet');

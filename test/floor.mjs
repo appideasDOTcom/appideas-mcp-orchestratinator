@@ -8222,7 +8222,7 @@ try {
       const b = src.indexOf('/* ---------- teams view: the drawing ---------- */');
       if (a < 0 || b < a) throw new Error('the Teams view\'s pure section was not found in src/ui/teams.js between its two section comments');
       const tmp = `./data/teams-view-${process.pid}.mjs`;
-      writeFileSync(tmp, `${src.slice(a, b)}\nexport { teamColumns, teamColWidth, desksAcross, teamHeight, teamFlatten, teamDeal, teamLayout, teamRenamed, teamSame, teamMove, teamKeyMove, teamInsertAt, teamFold, teamCounts, teamPageCounts, teamCountWords };\n`);
+      writeFileSync(tmp, `${src.slice(a, b)}\nexport { teamColumns, teamColWidth, desksAcross, teamHeight, teamFlatten, teamDeal, teamLayout, teamRenamed, teamSame, teamMove, teamKeyMove, teamInsertAt, teamFold, teamCounts, teamPageCounts, teamCountWords, teamDeskState, teamStateTag, teamWhere, teamGlass };\n`);
       try { return await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
     })();
 
@@ -8234,8 +8234,11 @@ try {
     {
       const h = tm.teamHeight({ desks: 5, meetings: 0 }, 454.6666);
       const f = tm.teamHeight({ desks: 0, meetings: 0 }, 454.6666);
-      eq([Math.round(h.expanded), h.folded, h.across, f.expanded], [299, 42, 3, 42], 'a card\'s height: its header (40 and its border) and, open, two rows of three desks; a team with nothing is its header');
-      eq(Math.round(tm.teamHeight({ desks: 0, meetings: 2 }, 454.6666).expanded), 230, 'two meeting boxes and the gap between them');
+      eq([Math.round(h.expanded), h.folded, h.across, f.expanded], [347, 54, 3, 54], 'a card\'s height: its header (52, two lines, and its border) and, open, two rows of three desks, each over its boxed nameplate (66); a team with nothing is its header');
+      eq(Math.round(tm.teamHeight({ desks: 0, meetings: 2 }, 454.6666).expanded), 170, 'two empty meeting boxes (48: border, padding, heading) and the gap between them');
+      // task 497: a meeting box holds its members as desks, in the team's grid.
+      eq([Math.round(tm.teamHeight({ desks: 0, meetings: [2] }, 454.6666).expanded), Math.round(tm.teamHeight({ desks: 0, meetings: [4] }, 454.6666).expanded)], [259, 397], 'a meeting of two is one row of desks in its box, of four two rows: as many a row as the team\'s own grid');
+      eq(Math.round(tm.teamHeight({ desks: 3, meetings: [3] }, 454.6666).expanded), 408, 'a team with a meeting of three and three at their desks: the box, the gap, the row');
     }
 
     // A4: placement.
@@ -8299,6 +8302,55 @@ try {
     const needs = [{ key: 'n:x:a', type: 'nudge', channel: 'x', due: true }, { key: 'n:x:b', type: 'nudge', channel: 'x', due: false }, { key: 'n:y:q', type: 'nudge', channel: 'y', due: true }, { key: 'p:x:a', type: 'permission', channel: 'x' }];
     eq(tm.teamPageCounts([c1], needs, st), { teams: 1, need: 2, nudge: 2, keys: ['n:x:a'] }, 'the page\'s Nudge all is the due nudge rows of Needs you on the teams shown, by their keys; a team in another building is not one of them');
     eq([tm.teamCountWords({ teams: 1, need: 1, nudge: 1 }), tm.teamCountWords({ teams: 6, need: 0, nudge: 4 })], ['1 team · 1 needs you · 1 needs a nudge', '6 teams · 0 need you · 4 need a nudge'], 'the count line, in the tablet\'s words');
+
+    // task 497: a desk's state as the tablet reads it (readBoard.ts readState).
+    const live = (x = {}) => ({ hosted: { live: true, window_open: true }, ...x });
+    const ds = (d) => tm.teamDeskState(d);
+    eq([
+      ds({ hosted: { live: false, window_open: true }, working: true }),
+      ds({ working: true }),
+      ds(live({ permission: { request_id: 'r1' }, working: true })),
+      ds(live({ permission: { request_id: 'r1', answerable: false }, mine: false })),
+      ds(live({ session: { awaiting_kind: 'error', awaiting_code: 'api_error' } })),
+      ds(live({ mine: false, session: { awaiting_kind: 'error', awaiting_code: 'api_error' } })),
+      ds(live({ session: { awaiting_kind: 'error', awaiting_code: 'held_elsewhere' } })),
+      ds(live({ session: { awaiting_kind: 'error', awaiting_code: 'agent_exited' } })),
+      ds(live({ working: true })),
+      ds({ hosted: { live: true, window_open: false } }),
+      ds({ hosted: { live: true } }),
+      ds(live()),
+    ], ['offline', 'offline', 'asking', 'asking', 'asking', 'idle', 'error', 'idle', 'working', 'stopped', 'stopped', 'idle'],
+    'the tablet\'s order: offline (a host not live, or no host), asking (any prompt), its own api_error asking and another\'s idle, error (not agent_exited), working, asleep (no Claude Code running), idle');
+    const tg = (d) => { const t = tm.teamStateTag(d); return [t.icon, t.word, t.tone]; };
+    eq([
+      tg({ hosted: { live: true } }),
+      tg(live()),
+      tg(live({ working: true })),
+      tg(live({ waiting: { kind: 'job', count: 1 } })),
+      tg(live({ working: true, waiting: { kind: 'job', count: 1 } })),
+      tg(live({ permission: { request_id: 'r1' } })),
+      tg(live({ permission: { request_id: 'r1', answerable: false, answer_by: { name: 'Chris', host: 'PC', you: false } } })),
+      tg(live({ permission: { request_id: 'r1', answerable: false, answer_by: { name: 'costmo', host: 'PC', you: true } } })),
+      tg({ hosted: { live: false } }),
+      tg(live({ mine: false, session: { awaiting_kind: 'error', awaiting_code: 'held_elsewhere' } })),
+    ], [['stopped', 'Asleep', 'stopped'], ['idle', 'Idle', 'idle'], ['working', 'Working', 'working'], ['waiting', 'Waiting', 'waiting'], ['working', 'Working', 'working'],
+      ['asking', 'Needs you', 'asking'], [null, 'Waiting for Chris', 'quiet'], [null, 'Waiting on PC', 'quiet'], ['offline', 'Offline', 'offline'], ['error', 'Error', 'quiet']],
+    'and its state row (StateTag): a glyph and a word, never "Ready"; waiting only when idle; another\'s prompt a quiet "Waiting for", another\'s error quiet');
+    const gl = (d) => tm.teamGlass(tm.teamDeskState(d), tm.teamStateTag(d));
+    eq([
+      gl(live({ working: true })),
+      gl(live({ working: false, commands: [{ id: 9, text: 'Bash: ls' }] })),
+      gl(live({ waiting: { kind: 'job', count: 1 } })),
+      gl(live({ permission: { request_id: 'r1' } })),
+      gl(live({ permission: { request_id: 'r1', answerable: false, answer_by: { name: 'Chris', host: 'PC', you: false } } })),
+      gl(live({ session: { awaiting_kind: 'error', awaiting_code: 'held_elsewhere' } })),
+      gl(live({ mine: false, session: { awaiting_kind: 'error', awaiting_code: 'held_elsewhere' } })),
+      gl({ hosted: { live: true } }),
+      gl({ hosted: { live: false } }),
+    ], ['on', null, 'on', 'needs', null, 'needs', null, null, null],
+    'its glass (the tablet\'s DeskScene, costmo 2026-12-11): green while working or waiting on a job, amber for this viewer\'s prompt or error, else off; an idle desk with recent commands is off');
+    eq([tm.teamWhere('APP(ideas)', ['costmo4.local', 'costmo4.local']), tm.teamWhere(null, ['mac']), tm.teamWhere('Main', []), tm.teamWhere('mac', ['mac']), tm.teamWhere('HQ', ['mac', 'pc']), tm.teamWhere('APP(ideas)', ['costmo4.local (app)'])],
+      ['APP(ideas) · costmo4.local', 'mac', 'Main', 'mac', 'HQ · mac, pc', 'APP(ideas) · costmo4.local'], 'a team\'s "where" line, the tablet\'s teams.where: building · computer, the desktop app\'s " (app)" left off');
 
     // The board's half: a layout per operator and per building.
     const tl = (q = '') => fetch(`${HOST}/api/floor/teams-layout${q}`).then(async (r) => ({ status: r.status, body: await r.json() }));

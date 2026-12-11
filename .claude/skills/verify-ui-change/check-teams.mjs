@@ -27,6 +27,13 @@
  * 7. The +s open New team and Take a desk onto that floor; a desk's press
  *    lands on the floor view with that desk's panel; a meeting box opens
  *    `?meeting=<n>`.
+ * 8. The tablet's Teams view (task 497, costmo's five): the nameplate is a
+ *    box; each desk's state is the tablet's (Asleep, Idle, Needs you…) with
+ *    its glyph; a meeting's members are drawn as their desks in its box;
+ *    Start a meeting opens the floor's select desks; "+" is at the header's
+ *    right edge, with no grip, and the header is what is dragged. The glass
+ *    is the tablet's: green with marks typing while working, blank when
+ *    idle (never the floor's commands), still under reduced motion.
  */
 import { open, attach, targets } from './drive.mjs';
 
@@ -99,11 +106,14 @@ const heightsMatch = () => page.evalJs(`JSON.stringify([...document.querySelecto
   const colW = c.parentElement.getBoundingClientRect().width;
   const inner = colW - 26;
   const across = Math.max(2, Math.floor(inner / 120));
-  const tileH = 8 + (inner / across - 8) * 74 / 160 + 4 + 32 + 16;
-  const desks = c.querySelectorAll('.tm-tile').length;
-  const meets = c.querySelectorAll('.tm-meet').length;
-  const items = (desks ? 1 : 0) + meets;
-  const want = c.classList.contains('folded') ? 42 : 42 + (items ? Math.ceil(desks / across) * tileH + meets * 84 + 8 * Math.max(0, items - 1) + 12 : 0);
+  // A tile: its padding, the scene, 4, and the boxed nameplate (66; task 497).
+  const tileH = (w) => 8 + (w - 8) * 74 / 160 + 4 + 66;
+  const desks = c.querySelectorAll(':scope > .tm-body > .tm-grid > .tm-tile').length;
+  // A meeting box holds its members as desks in the team's own grid (task 497).
+  const meets = [...c.querySelectorAll('.tm-meet')].map((m) => m.querySelectorAll('.tm-tile').length);
+  const meetH = (n) => 4 + 16 + 28 + (n ? 8 + Math.ceil(n / across) * tileH((inner - 20) / across) : 0);
+  const items = (desks ? 1 : 0) + meets.length;
+  const want = c.classList.contains('folded') ? 54 : 54 + (items ? Math.ceil(desks / across) * tileH(inner / across) + meets.reduce((h, n) => h + meetH(n), 0) + 8 * Math.max(0, items - 1) + 12 : 0);
   return [c.dataset.tmTeam, Math.round(c.getBoundingClientRect().height * 10) / 10, Math.round(want * 10) / 10];
 }).filter(([, got, want]) => Math.abs(got - want) > 0.6))`).then(JSON.parse);
 for (const [w, n] of [[800, 2], [1440, 3], [2560, 6]]) {
@@ -152,11 +162,13 @@ await until(page, `document.querySelector('#teams .tm-card[data-tm-team="${F}"]'
 await sleep(250);
 const a0 = byTeam(await rects(page, '#teams .tm-card', 'data-tm-team'));
 const others = L0.flatMap((c, i) => (i === colF ? [] : c));
-ok(Math.round(a0[F][3]) === 42 && a0[F][1] === b0[F][1], `a press on ${F}'s header folds it to its header, 42 px, where it stood`, J({ before: b0[F], after: a0[F] }));
+ok(Math.round(a0[F][3]) === 54 && a0[F][1] === b0[F][1], `a press on ${F}'s header folds it to its header, 54 px, where it stood`, J({ before: b0[F], after: a0[F] }));
 ok(others.every((t) => J(a0[t]) === J(b0[t])), `every card in every other column keeps its rect to the hundredth of a pixel (${others.length} cards)`, J(others.filter((t) => J(a0[t]) !== J(b0[t]))));
-ok(Math.abs((b0[below][1] - a0[below][1]) - (b0[F][3] - 42)) < 0.02, `and ${below}, below it, moves up by what ${F} lost`, J({ before: b0[below], after: a0[below] }));
+ok(Math.abs((b0[below][1] - a0[below][1]) - (b0[F][3] - 54)) < 0.02, `and ${below}, below it, moves up by what ${F} lost`, J({ before: b0[below], after: a0[below] }));
 const saved = (await posts(page, '/api/floor/teams-layout')).at(-1);
 ok(saved?.folded?.includes(F) && J(saved.columns) === J(L0) && saved.building === (hq ?? ''), 'the fold is saved at once, in this building, with nobody moved', J(saved));
+// The header is the drag surface too (task 497): a plain press folds and moves nobody.
+ok(J(await layoutOnPage(page)) === J(L0), 'a plain press on the header folds it and moves no team', J({ before: L0, after: await layoutOnPage(page) }));
 ok((await stored())?.folded?.includes(F), 'and the board keeps it');
 await page.evalJs(`document.querySelector('#teams .tm-card[data-tm-team="${F}"] .tm-head').focus(); 'ok'`);
 await page.key('Enter', { text: '\r' });
@@ -184,6 +196,7 @@ const tgt = JSON.parse(await page.evalJs(`JSON.stringify((() => {
   return { x: cr.left + cr.width / 2, y: a.bottom + 7, n: cards.length };
 })())`));
 const xOld = byTeam(await rects(page, '#teams .tm-card', 'data-tm-team'));
+const foldsBeforeDrag = await foldedOnPage(page);
 const nextInFrom = L1[dragFrom][1] ?? null;
 await clearPosts(page);
 const during = await page.press(`#teams .tm-card[data-tm-team="${X}"] .tm-name`, tgt, {
@@ -210,7 +223,7 @@ const during = await page.press(`#teams .tm-card[data-tm-team="${X}"] .tm-name`,
   },
 });
 const D = during.during;
-ok(D.lifted && /rgba?\(0, 0, 0, 0\.18\)/.test(D.shadow) && D.opacity === '0.92' && Math.round(D.h) === 42 && Math.abs(D.w - xOld[X][2]) < 0.5,
+ok(D.lifted && /rgba?\(0, 0, 0, 0\.18\)/.test(D.shadow) && D.opacity === '0.92' && Math.round(D.h) === 54 && Math.abs(D.w - xOld[X][2]) < 0.5,
   'the card lifts: the shadow, 0.92, the same width, and an open card shows only its header', J(D));
 // Chrome draws a 1.5 px border at a device pixel ratio of 1 as 1 px, and says
 // so in the computed width; the stylesheet's 1.5 px is what a Retina screen gets.
@@ -221,6 +234,12 @@ ok(/grabbing/.test(D.cursor), 'the cursor is grabbing while it moves', D.cursor)
 await sleep(300);
 const L2 = await layoutOnPage(page);
 ok(L2[toCol][1] === X && !L2[dragFrom].includes(X), `${X} lands where the gap was: column ${toCol + 1}, second`, J(L2));
+// A drag from the header is a move, never a fold (task 497: the header is the drag surface).
+// Its mutant (teams.js's clickGuard taken out) survives by design: after a
+// drag the press and the release land on different elements (the card is
+// lifted out of the flow), so Chrome sends the click to their common
+// ancestor, #teams, never to the header. The guard is a second line.
+ok(J(await foldedOnPage(page)) === J(foldsBeforeDrag), `the drag from ${X}'s header folded nothing`, J({ before: foldsBeforeDrag, after: await foldedOnPage(page) }));
 const sv2 = (await posts(page, '/api/floor/teams-layout')).at(-1);
 ok(J(sv2?.columns) === J(L2) && J((await stored())?.columns) === J(L2), 'the drop is saved at once, and the board keeps it', J({ sent: sv2?.columns, board: (await stored())?.columns }));
 ok(await page.evalJs(`!document.querySelector('#teams .tm-gap') && !document.querySelector('.tm-lifted') && !document.body.classList.contains('tm-dragging')`), 'nothing of the drag is left on the page');
@@ -335,7 +354,7 @@ await sleep(400);
 const said = await page.evalJs(`document.getElementById('admin-state').textContent`);
 ok((await posts(page, '/api/floor/nudge')).length === 0 && said === carol.nudge.reason, 'a bell that cannot ring sends nothing, and says why in one notify line', J({ said, reason: carol.nudge.reason }));
 ok(await page.evalJs(`getComputedStyle(document.querySelector('${deskSel('carol')} .bell')).opacity`) === '0.4', 'and is drawn at 0.4');
-const marks = JSON.parse(await page.evalJs(`JSON.stringify([...document.querySelectorAll('#teams .tm-tile')].map((t) => [t.dataset.tmDesk, t.querySelector('.tm-mark').getAttribute('visibility')]))`));
+const marks = JSON.parse(await page.evalJs(`JSON.stringify([...document.querySelectorAll('#teams .tm-body > .tm-grid:not(.tm-meetGrid) > .tm-tile')].map((t) => [t.dataset.tmDesk, t.querySelector('.tm-mark').getAttribute('visibility')]))`));
 ok(marks.every(([a, v]) => v === (a === 'carol' ? 'visible' : 'hidden')), 'the "!" stands on the desk that needs you alone, and every other desk has its place kept', J(marks));
 
 // A team's Nudge all: {channel}; Rule 0 as it goes.
@@ -345,7 +364,7 @@ const headSel = (t) => `#teams .tm-card[data-tm-team="${t}"] .tm-head > *`;
 // flex space after them takes up the difference. Everything else is exact.
 const headAt = (t) => page.evalJs(`JSON.stringify([...document.querySelectorAll('#teams .tm-card[data-tm-team="${t}"] .tm-head > *')].map((e) => {
   const r = e.getBoundingClientRect(); const R = (v) => Math.round(v * 100) / 100;
-  const words = e.classList.contains('tm-counts'), space = e.classList.contains('tm-flex');
+  const words = e.classList.contains('tm-titles'), space = e.classList.contains('tm-flex');
   return [e.className.baseVal ?? e.className, space ? null : R(r.x), R(r.y), words || space ? null : R(r.width), R(r.height)];
 }))`).then(JSON.parse);
 const counts = (t) => page.evalJs(`JSON.stringify((() => { const h = document.querySelector('#teams .tm-card[data-tm-team="${t}"] .tm-head'); const n = h.querySelector('.tm-name').getBoundingClientRect(), c = h.querySelector('.tm-counts'); return { text: c.textContent, gap: Math.round((c.getBoundingClientRect().left - n.right) * 100) / 100 }; })())`).then(JSON.parse);
@@ -365,7 +384,7 @@ ok(J(await headAt('api-team')) === J(head0), 'Rule 0: its header\'s controls kee
 
 // A meeting's Nudge all: {id}.
 const meetSel = '#teams .tm-meet[data-tm-meet="1"]';
-const m0 = await rects(page, `${meetSel} .tm-meetHead > *, ${meetSel} .tm-faces`);
+const m0 = await rects(page, `${meetSel} .tm-meetHead > *, ${meetSel} .tm-meetGrid`);
 ok(await vis(page, `${meetSel} .tm-all`) === 'visible', 'a meeting with someone due shows its own Nudge all');
 await clearPosts(page);
 await page.press(`${meetSel} .tm-all`);
@@ -374,22 +393,21 @@ ok(J(await posts(page, '/api/floor/nudge')) === J([{ id: 1 }]), 'a meeting\'s Nu
 ok(await targets().then((t) => !t.some((u) => /[?&]meeting=1\b/.test(u))), 'and opens no room: the press was the button\'s');
 await until(page, `getComputedStyle(document.querySelector('${meetSel} .tm-all')).visibility === 'hidden'`, 'the meeting\'s Nudge all to hide');
 await sleep(300);
-ok(J(await rects(page, `${meetSel} .tm-meetHead > *, ${meetSel} .tm-faces`)) === J(m0), 'Rule 0: the meeting box moves nothing as it hides');
+ok(J(await rects(page, `${meetSel} .tm-meetHead > *, ${meetSel} .tm-meetGrid`)) === J(m0), 'Rule 0: the meeting box moves nothing as it hides');
 
-// A meeting is called by its lead, the one name a room has on the board
-// (site-designer's D3: two boxes on one team both read "In a meeting").
+// A meeting is called "In a meeting", as on the tablet, with or without a
+// lead (costmo, 2026-12-11: "'In a meeting' is sufficient label"; task 497
+// supersedes D3's "<Lead>'s meeting"): its members are drawn in the box.
 const nameOf = () => page.evalJs(`document.querySelector('${meetSel} .tm-meetName').textContent`);
-const name0 = await nameOf();
 const allNames = JSON.parse(await page.evalJs(`JSON.stringify([...document.querySelectorAll('#teams .tm-card[data-tm-team="web-team"] .tm-meetName')].map((e) => e.textContent))`));
-ok(/^In a meeting: [^,]+, [^,]+ and 1 more$/.test(name0) && allNames.length === 2 && allNames[0] !== allNames[1] && allNames.every((t) => t.startsWith('In a meeting: ')), 'a meeting with no lead is called by its people, in Needs you\'s words ("A, B and 1 more"), so two such boxes read apart', J(allNames));
+ok(allNames.length === 2 && allNames.every((t) => t === 'In a meeting'), 'each meeting box reads "In a meeting", no names', J(allNames));
 const mt = (await floorJson()).meetings.find((m) => String(m.id) === '1');
 const leadAgent = (mt?.members ?? []).find((x) => !x.absent)?.agent;
 const lr = await (await fetch(`${hop}/api/floor/meeting/lead`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: J({ id: 1, agent: leadAgent }) })).json();
-await until(page, `/'s meeting$/.test(document.querySelector('${meetSel} .tm-meetName').textContent)`, 'the lead\'s name on the meeting');
-ok(lr.lead?.persona && await nameOf() === `${lr.lead.persona}'s meeting` && (await page.evalJs(`document.querySelector('${meetSel}').getAttribute('aria-label')`)).startsWith(`${lr.lead.persona}'s meeting:`), 'with a lead it reads "<Lead>\'s meeting", and says so to a screen reader', J({ lead: lr.lead, got: await nameOf() }));
+await until(page, `window.floorTeams.payload().meetings.find((m) => String(m.id) === '1')?.lead`, 'the lead on the payload');
+await sleep(400);
+ok(lr.lead?.persona && await nameOf() === 'In a meeting', 'and with a lead it still reads "In a meeting"', J({ lead: lr.lead, got: await nameOf() }));
 await fetch(`${hop}/api/floor/meeting/lead`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: J({ id: 1, agent: null }) });
-await until(page, `document.querySelector('${meetSel} .tm-meetName').textContent === ${J(name0)}`, 'the lead to go');
-ok(true, 'and the lead let go, its people\'s names again');
 
 // The page's: {keys} of what is still due.
 const fNow = await floorJson();
@@ -407,11 +425,24 @@ ok(J(await rects(page, '#teams .tm-top > .tm-all, #teams .tm-top > .tm-new')) ==
 const asking = (fNow.needs ?? []).filter((n) => n.type !== 'nudge' && inHq.includes(n.channel)).length;
 const wantLine = `6 teams · ${asking === 1 ? '1 needs you' : `${asking} need you`} · 0 need a nudge`;
 ok(asking >= 1 && await page.evalJs(`document.querySelector('#teams .tm-count').textContent`) === wantLine, 'the count line, in the tablet\'s words', J({ got: await page.evalJs(`document.querySelector('#teams .tm-count').textContent`), want: wantLine }));
-// The grip: shown on hover, its room kept either way.
-const g0 = await rects(page, headSel('qa-team'));
-await page.hover('#teams .tm-card[data-tm-team="qa-team"] .tm-name');
-await sleep(250);
-ok(await page.evalJs(`getComputedStyle(document.querySelector('#teams .tm-card[data-tm-team="qa-team"] .tm-grip')).opacity`) === '0.6' && J(await rects(page, headSel('qa-team'))) === J(g0), 'the grip shows at 0.6 on the header\'s hover, and moves nothing');
+// No grip (task 497): the tablet's "+" stands at the header's right edge,
+// Start a meeting before it, Nudge all before that; the header is dragged.
+const order = JSON.parse(await page.evalJs(`JSON.stringify((() => {
+  const h = document.querySelector('#teams .tm-card[data-tm-team="qa-team"] .tm-head');
+  const kids = [...h.children].map((e) => e.className);
+  const add = h.querySelector('.tm-add').getBoundingClientRect(), hr = h.getBoundingClientRect(), card = h.closest('.tm-card').getBoundingClientRect();
+  const circ = [...h.querySelectorAll('button.tm-circle')].map((b) => { const cs = getComputedStyle(b); const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), cs.borderTopWidth, cs.borderTopStyle, parseFloat(cs.borderTopLeftRadius) >= r.width / 2 - 0.5]; });
+  return { kids, grip: !!document.querySelector('#teams .tm-grip'), addRight: Math.round((card.right - 13 - add.right) * 100) / 100, headRight: Math.round((hr.right - add.right) * 100) / 100, circ, cursor: getComputedStyle(h).cursor };
+})())`));
+ok(!order.grip && J(order.kids.slice(-3).map((k) => k.split(' ').find((x) => ['tm-all', 'tm-meetStart', 'tm-add'].includes(x)))) === J(['tm-all', 'tm-meetStart', 'tm-add']) && Math.abs(order.headRight) < 0.5,
+  'the header ends Nudge all, Start a meeting, "+", the "+" at its right edge, and there is no grip', J(order));
+ok(order.circ.length === 2 && order.circ.every(([w, h, bw, bs, round]) => w === 32 && h === 32 && bw === '1px' && bs === 'solid' && round), 'Start a meeting and "+" are outlined circles, 32 across (the tablet\'s header buttons)', J(order.circ));
+ok(order.cursor === 'grab', 'and the header itself shows it can be dragged', order.cursor);
+// The tablet's "where" line under the name: "<building> · <computer>".
+const whereLine = await page.evalJs(`document.querySelector('#teams .tm-card[data-tm-team="qa-team"] .tm-where').textContent`);
+const qaHost = (await floorJson()).channels.find((c) => c.channel === 'qa-team').desks[0]?.hosted?.host;
+const hqName = (await floorJson()).buildings.find((b) => b.default)?.name;
+ok(!!qaHost && whereLine === (hqName === qaHost ? qaHost : `${hqName} · ${qaHost}`), 'under each team\'s name, the tablet\'s "<building> · <computer>"', J({ whereLine, hqName, qaHost }));
 
 console.log('\nthe +s, a desk, a meeting');
 await page.press('#teams .tm-top .tm-new');
@@ -426,9 +457,9 @@ ok(await page.evalJs(`document.getElementById('desk-channel').value`) === 'qa-te
 await page.key('Escape');
 await until(page, `!document.getElementById('dlg').open`, 'Take a desk to close');
 ok(await page.evalJs(`document.body.classList.contains('view-team')`), 'and the page is still on the Teams view');
-await page.press(`${meetSel} .tm-faces`);
+await pressSeen(`${meetSel} .tm-tile .tm-plate`);
 const room = await attach((u) => /[?&]meeting=1\b/.test(u));
-ok(!!room, 'a press on a meeting box opens its room, ?meeting=1');
+ok(!!room, 'a press on a meeting box, on one of its desks, opens its room, ?meeting=1');
 await room.close();
 await sleep(500);
 await pressSeen(`${deskSel('gus')} .tm-plate`);
@@ -445,6 +476,150 @@ await sleep(400);
 const ringed = await page.evalJs(`(() => { const a = document.activeElement; return a?.closest?.('#floor-rooms .desk') ? a.dataset.agent : null; })()`);
 ok(ringed === null || ringed === 'erin', 'a desk opened as Teams opens one leaves no other desk with the focus ring', String(ringed));
 ok(/[?&]floor=api-team\b/.test(await page.evalJs('location.search')), 'a press on a desk lands on the floor view, on that floor, with that desk\'s panel open', await page.evalJs('location.search'));
+
+console.log('\nthe tablet\'s Teams view (task 497)');
+await page.press('#view-switch .chip[data-view="team"]');
+await until(page, `document.body.classList.contains('view-team') && document.querySelectorAll('#teams .tm-card').length === 6`, 'the Teams view');
+// hank's Claude Code ends by itself (the stand-in's DIE): the host is live and
+// nothing runs, which the tablet calls Asleep.
+await fetch(`${hop}/api/floor/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: J({ channel: 'ops', agent: 'hank', text: 'DIE' }) });
+for (let i = 0; i < 60; i++) {
+  const h = (await floorJson()).channels.find((c) => c.channel === 'ops')?.desks.find((d) => d.agent === 'hank');
+  if (h?.hosted?.live && h.hosted.window_open === false && !h.working) break;
+  await sleep(250);
+}
+await sleep(2500);
+// The tablet's readState, written again here from readBoard.ts, not read from the page.
+const ipad = (d) => {
+  const h = d.hosted ?? {};
+  if (h.live !== true) return 'Offline';
+  if (typeof d.permission?.request_id === 'string') return d.permission.answerable === false ? 'quiet' : 'Needs you';
+  const s = d.session ?? {};
+  if (s.awaiting_kind === 'error' && s.awaiting_code !== 'agent_exited') return s.awaiting_code === 'api_error' ? (d.mine !== false ? 'Needs you' : 'Idle') : 'Error';
+  if (d.working === true) return 'Working';
+  if (h.window_open !== true) return 'Asleep';
+  return d.waiting ? 'Waiting' : 'Idle';
+};
+const fT = await floorJson();
+const wantWord = new Map(fT.channels.flatMap((c) => c.desks.map((d) => [`${c.channel}/${d.agent}`, ipad(d)])));
+const tiles = JSON.parse(await page.evalJs(`JSON.stringify([...document.querySelectorAll('#teams .tm-tile')].map((t) => ({ k: t.dataset.tmChannel + '/' + t.dataset.tmDesk, w: t.querySelector('.tm-sWord').textContent, svg: !!t.querySelector('.tm-sIcon svg'), chip: t.querySelector('.tm-state').classList.contains('tm-chip') })))`));
+const wrong = tiles.filter((t) => t.w !== wantWord.get(t.k));
+ok(tiles.length > 10 && wrong.length === 0, `every desk's state is the tablet's word for it (${tiles.length} desks)`, J(wrong));
+const saidWords = new Set(tiles.map((t) => t.w));
+ok(['Asleep', 'Idle', 'Needs you'].every((w) => saidWords.has(w)) && !saidWords.has('Ready'), 'the fixture shows Asleep, Idle and Needs you, and no desk says "Ready"', J([...saidWords]));
+ok(tiles.every((t) => t.svg), 'each state is a glyph and a word, never the word alone (the asking chip with its bell)', J(tiles.filter((t) => !t.svg)));
+const hank = JSON.parse(await page.evalJs(`JSON.stringify((() => {
+  const t = document.querySelector('#teams .tm-tile[data-tm-desk="hank"]');
+  const idle = [...document.querySelectorAll('#teams .tm-tile')].find((x) => x.querySelector('.tm-sWord').textContent === 'Idle');
+  return {
+    moon: t.querySelector('.tm-sIcon svg path')?.getAttribute('d'),
+    fade: getComputedStyle(t.querySelector('svg.tm-scene .person')).opacity,
+    nameInk: getComputedStyle(t.querySelector('.tm-plate')).color, muted: getComputedStyle(document.querySelector('#teams .tm-count')).color,
+    idleFill: idle ? getComputedStyle(idle.querySelector('.tm-sIcon circle')).fill : null,
+    idleInk: idle ? getComputedStyle(idle.querySelector('.tm-state')).color : null, hankInk: getComputedStyle(t.querySelector('.tm-state')).color,
+    // Its own colours: not drawn as the floor's away (grey, its hair hidden), its shirt on its body.
+    own: !t.querySelector('svg.tm-scene .desk.away') && getComputedStyle(t.querySelector('svg.tm-scene .person .body')).fill === getComputedStyle(t.querySelector('svg.tm-scene .person')).getPropertyValue('--shirt').trim().replace(/^#(..)(..)(..)$/, (m, r, g, b) => 'rgb(' + [r, g, b].map((x) => parseInt(x, 16)).join(', ') + ')'),
+  };
+})())`));
+ok(hank.moon === 'M12 8.7A5.6 5.6 0 0 1 5.3 2 5.6 5.6 0 1 0 12 8.7Z' && hank.idleFill === 'none', 'Asleep is the tablet\'s crescent, Idle a ring', J(hank));
+ok(hank.fade === '0.45' && hank.own && hank.nameInk === hank.muted, 'an asleep desk\'s figure fades to 0.45 in its own colours, and its name goes muted', J(hank));
+// The nameplate is a box (item 1): bordered, rounded, the name and its state centred in it, and a row of plates ends level.
+const plates = JSON.parse(await page.evalJs(`JSON.stringify([...document.querySelectorAll('#teams .tm-card:not(.folded) .tm-tile')].map((t) => {
+  const box = t.querySelector('.tm-nameplate'); if (!box) return { k: t.dataset.tmDesk, box: false };
+  const cs = getComputedStyle(box), b = box.getBoundingClientRect(), n = t.querySelector('.tm-plate').getBoundingClientRect(), st = t.querySelector('.tm-state').getBoundingClientRect();
+  const R = (v) => Math.round(v * 100) / 100;
+  return { k: t.dataset.tmDesk, box: true, bw: cs.borderTopWidth, bs: cs.borderTopStyle, r: cs.borderTopLeftRadius, align: getComputedStyle(t.querySelector('.tm-plate')).textAlign,
+    inside: n.top >= b.top && st.bottom <= b.bottom && st.top >= n.bottom - 0.5, centre: R(Math.abs((st.left + st.right) / 2 - (b.left + b.right) / 2)), bottom: R(b.bottom), top: R(t.getBoundingClientRect().top) };
+}))`));
+ok(plates.length && plates.every((p) => p.box && p.bw === '1px' && p.bs === 'solid' && p.r === '10px' && p.align === 'center' && p.inside && p.centre < 1), 'each nameplate is a bordered, rounded box, its name centred over its state, both inside it', J(plates.filter((p) => !(p.box && p.bw === '1px' && p.r === '10px' && p.inside && p.centre < 1))));
+const rows = new Map();
+for (const p of plates) rows.set(p.top, [...(rows.get(p.top) ?? []), p.bottom]);
+ok([...rows.values()].every((b) => b.every((x) => x === b[0])), 'and every plate in a row ends level', J([...rows.entries()]));
+// A meeting's members are drawn as their desks, in its box, at the top of the team (item 3).
+const mtg = fT.meetings.find((m) => String(m.id) === '1');
+const present = (mtg?.members ?? []).filter((m) => !m.absent).map((m) => m.agent).sort();
+const inBox = JSON.parse(await page.evalJs(`JSON.stringify((() => {
+  const box = document.querySelector('${meetSel}');
+  const card = box.closest('.tm-card');
+  const own = card.querySelector(':scope > .tm-body > .tm-grid');
+  const tiles = [...box.querySelectorAll('.tm-tile')];
+  return {
+    agents: tiles.map((t) => t.dataset.tmDesk).sort(),
+    whole: tiles.every((t) => t.querySelector('svg.tm-scene .person') && t.querySelector('svg.tm-scene .monitor') && t.querySelector('svg.tm-scene .bell') && t.querySelector('.tm-nameplate .tm-sWord')),
+    focusable: tiles.filter((t) => t.tabIndex >= 0 || t.querySelector('button')).length,
+    alsoAtDesk: tiles.filter((t) => own && own.querySelector('.tm-tile[data-tm-desk="' + t.dataset.tmDesk + '"]')).length,
+    // At the top of the card: the meetings come first in its body, and stand above its own desks when it has any.
+    // (web-team's desks are all in meetings, so its own grid is not drawn and the order alone is what can be read.)
+    above: !!own && !!(box.parentElement.compareDocumentPosition(own) & Node.DOCUMENT_POSITION_FOLLOWING) && (own.style.display === 'none' || box.getBoundingClientRect().bottom <= own.getBoundingClientRect().top),
+    head: [...box.querySelector('.tm-meetHead').children].map((e) => e.textContent.trim()).filter(Boolean),
+    open: getComputedStyle(box.querySelector('.tm-meetOpen')).color, accent: getComputedStyle(document.querySelector('#teams .tm-new')).color,
+    edge: [getComputedStyle(box).borderTopWidth, getComputedStyle(box).borderTopLeftRadius],
+  };
+})())`));
+ok(present.length >= 2 && J(inBox.agents) === J(present) && inBox.whole, 'every member present is drawn in the meeting\'s box as its desk: figure, monitor, bell and nameplate', J({ present, inBox }));
+ok(inBox.alsoAtDesk === 0 && inBox.above, 'and nowhere else on the team, with the box above the team\'s own desks', J(inBox));
+ok(inBox.focusable === 0 && J(inBox.head.slice(0, 2)) === J(['In a meeting', 'Open ›']) && inBox.open === inBox.accent && J(inBox.edge) === J(['2px', '14px']), 'the box is what is pressed: its desks take no focus; it reads "In a meeting" and "Open ›" in the accent, in a 2 px box rounded 14', J(inBox));
+// The glass is the tablet's (costmo, 2026-12-11): green with marks that type
+// themselves while the agent works, never the floor's commands; off when idle,
+// even with commands just run. oli runs a short turn (a tool, so commands)
+// and is idle again; ned's turn runs on through the rows.
+const sayTo = (ch, a, text) => fetch(`${hop}/api/floor/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: J({ channel: ch, agent: a, text }) });
+await sayTo('data', 'oli', 'SLOW 1500');
+for (let i = 0; i < 60; i++) { const o = (await floorJson()).channels.find((c) => c.channel === 'data')?.desks.find((d) => d.agent === 'oli'); if (o?.commands?.length && !o.working) break; await sleep(250); }
+await sayTo('data', 'ned', 'SLOW 90000');
+await until(page, `document.querySelector('#teams .tm-tile[data-tm-desk="ned"] .tm-sWord')?.textContent === 'Working' && document.querySelector('#teams .tm-tile[data-tm-desk="oli"] .tm-sWord')?.textContent === 'Idle'`, 'ned working and oli idle on the Teams view', 20000);
+// The light scheme's colours are the ones named below; a headless Chrome otherwise takes the machine's.
+await page.scheme('light');
+await sleep(400);
+const glassOf = (a) => `(() => { const t = document.querySelector('#teams .tm-tile[data-tm-desk="${a}"]'); const sc = t.querySelector('svg.tm-scene'); const person = sc.querySelector('.person').getBoundingClientRect();
+  return { fill: getComputedStyle(sc.querySelector('.glass .screen')).fill, marks: [...sc.querySelectorAll('.glass .tm-typing rect')].map((r) => Number(r.getAttribute('width'))),
+    markFill: sc.querySelector('.glass .tm-typing rect') ? getComputedStyle(sc.querySelector('.glass .tm-typing rect')).fill : null,
+    text: [...sc.querySelectorAll('text')].filter((x) => x.closest('.glass')).map((x) => x.textContent).join(''), person: [Math.round(person.width * 100) / 100, Math.round(person.height * 100) / 100] }; })()`;
+const glassNow = async (a) => JSON.parse(await page.evalJs(`JSON.stringify(${glassOf(a)})`));
+const oliCmds = (await floorJson()).channels.find((c) => c.channel === 'data')?.desks.find((d) => d.agent === 'oli')?.commands ?? [];
+const ned1 = await glassNow('ned');
+await sleep(500);
+const ned2 = await glassNow('ned');
+const oli = await glassNow('oli');
+const maxG = await glassNow('max');
+await page.scheme('dark');
+await sleep(300);
+const nedDark = await glassNow('ned');
+const oliDark = await glassNow('oli');
+await page.scheme(null);
+const rgb = (hex) => 'rgb(' + [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ') + ')';
+ok(ned1.fill === rgb('#0B8F5A') && ned1.markFill === 'rgb(255, 255, 255)' && ned1.marks.length === 4 && ned1.text === '', 'a working desk\'s glass is the tablet\'s green, with its marks and no words', J(ned1));
+ok(J(ned1.marks) !== J(ned2.marks) && ned2.marks.some((w) => w > 0), 'and the marks type on, half a second apart', J({ ned1: ned1.marks, ned2: ned2.marks }));
+ok(oliCmds.length > 0 && oli.fill === rgb('#E4E8ED') && oli.marks.length === 0 && oli.text === '', 'an idle desk with commands just run has a blank glass: nothing of the floor\'s commands', J({ oli, oliCmds }));
+ok(nedDark.fill === rgb('#2FA872') && oliDark.fill === rgb('#262A31'), 'in the dark theme, the tablet\'s dark green and dark off', J({ ned: nedDark.fill, oli: oliDark.fill }));
+ok(J(oli.person) === J(maxG.person) && J(ned1.person) === J(maxG.person), 'and its figure is drawn the size of every other desk\'s (costmo\'s smaller Sales lead)', J({ oli: oli.person, ned: ned1.person, max: maxG.person }));
+await page.cmd('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+await sleep(300);
+const still1 = await glassNow('ned');
+await sleep(500);
+const still2 = await glassNow('ned');
+await page.cmd('Emulation.setEmulatedMedia', { features: [] });
+ok(J(still1.marks) === J([21, 30, 13, 0]) && J(still2.marks) === J(still1.marks), 'under reduced motion, the first three marks, still', J({ still1: still1.marks, still2: still2.marks }));
+if (shots) {
+  await page.resize(1238, 900);
+  await sleep(600);
+  await page.scheme('dark');
+  await sleep(300);
+  await page.shot(`${shots}/teams-1238-dark.png`);
+  await page.scheme('light');
+  await sleep(300);
+  await page.shot(`${shots}/teams-1238-light.png`);
+  await page.scheme(null);
+  await page.resize(1440, 900);
+  await until(page, `document.querySelectorAll('#teams .tm-col').length === 3`, '3 columns again');
+  await sleep(400);
+}
+// Start a meeting (item 4): the floor's own way, on that team's floor, select desks on.
+await pressSeen('#teams .tm-card[data-tm-team="qa-team"] .tm-meetStart');
+await until(page, `document.body.classList.contains('view-floor') && document.querySelector('#floor-rooms svg.room.selecting[data-channel="qa-team"]')`, 'qa-team selecting on the floor');
+ok(/[?&]floor=qa-team\b/.test(await page.evalJs('location.search')) && await page.evalJs(`document.querySelectorAll('#floor-rooms svg.room.selecting').length === 1`), 'Start a meeting opens the floor on that team, select desks on: the floor\'s own start-a-meeting', await page.evalJs('location.search'));
+await page.press('#floor-rooms svg.room.selecting[data-channel="qa-team"] .roomSel');
+await until(page, `!document.querySelector('#floor-rooms svg.room.selecting')`, 'done selecting');
 
 console.log('\na resize from 3 columns to 2');
 await page.press('#view-switch .chip[data-view="team"]');
