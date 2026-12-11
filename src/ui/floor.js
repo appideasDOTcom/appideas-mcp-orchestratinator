@@ -2721,7 +2721,8 @@
       const k = screenKey(svg.dataset.channel, svg.dataset.agent);
       let st = tmTyping.get(k);
       if (!st) { st = { widths: TM_ROWS.map((r) => r[1]), count: 1, width: 0 }; tmTyping.set(k, st); }
-      if (!seen.has(k) && !instant) {
+      // Under reduced motion the paint draws three still marks whatever this says.
+      if (!seen.has(k)) {
         const full = st.widths[st.count - 1];
         if (st.width + TM_STEP < full) st.width += TM_STEP;
         else if (st.count < TM_ROWS.length) { st.count += 1; st.width = 0; }
