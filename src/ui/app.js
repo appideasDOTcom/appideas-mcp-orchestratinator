@@ -1099,13 +1099,17 @@ function restoreIdEdit() {
 // needs[] nudge rows of /api/floor (markNeeds): due, or just nudged (drawn
 // quiet until it falls off). Read by floor.js's poll on this view too
 // (boardFloorRead).
-const BELL_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
+// The nudge's own glyph, the service bell the floor and Needs you draw
+// (floor.js's BELL_GLYPH, shared through window: one drawing of it). floor.js
+// loads after this script, so a bell drawn before it has none, and
+// applyBells fills it in.
+const bellGlyph = () => window.orchBellGlyph ?? '';
 
 function bellSlot(channel, agent = null) {
   const at = `data-channel="${esc(channel)}"${agent ? ` data-agent="${esc(agent)}"` : ''}`;
   return agent
-    ? `<button type="button" class="b-bell" data-act="b-nudge" ${at} aria-label="Nudge ${esc(agent)}" tabindex="-1">${BELL_SVG}</button>`
-    : `<button type="button" class="b-bell b-bell-all" data-act="b-nudge-all" ${at} aria-label="Nudge everyone due on ${esc(channel)}" tabindex="-1">${BELL_SVG}<span class="b-count"></span></button>`;
+    ? `<button type="button" class="b-bell" data-act="b-nudge" ${at} aria-label="Nudge ${esc(agent)}" tabindex="-1">${bellGlyph()}</button>`
+    : `<button type="button" class="b-bell b-bell-all" data-act="b-nudge-all" ${at} aria-label="Nudge everyone due on ${esc(channel)}" tabindex="-1">${bellGlyph()}<span class="b-count"></span></button>`;
 }
 
 /** The nudge rows per desk and the due ones per floor, from the floor payload. */
@@ -1127,6 +1131,7 @@ function applyBells() {
   const plan = ui.bellPlan;
   if (!plan || !el.channels) return;
   for (const b of el.channels.querySelectorAll('.b-bell')) {
+    if (!b.querySelector('svg') && window.orchBellGlyph) b.insertAdjacentHTML('afterbegin', window.orchBellGlyph);
     const { channel, agent } = b.dataset;
     if (agent) {
       const n = plan.desks.get(`${channel}|${agent}`);

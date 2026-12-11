@@ -328,6 +328,7 @@ span.id-slot { cursor: default; }
    solid when on, dashed amber when paused, as on the floor. */
 .b-bell { position: relative; display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: default; visibility: hidden; }
 .b-bell.shown { visibility: visible; }
+.b-bell > .lw-g { width: 16px; height: 16px; }
 .b-bell.due { color: var(--accent); cursor: pointer; }
 .b-bell.due:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .b-bell.auto { box-shadow: inset 0 0 0 1.5px var(--accent); }

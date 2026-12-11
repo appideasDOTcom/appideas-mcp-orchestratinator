@@ -118,6 +118,7 @@ console.log('\nthe bells (SPEC B): shown only while someone is due, and nothing 
 await until(p, `!!document.querySelector('.b-bell[data-agent="bo"].shown')`, 'bo\'s bell came up (four unread)');
 let b = await bell(p, '.b-bell[data-agent="bo"]');
 ok(b.vis === 'visible' && /\bdue\b/.test(b.cls) && /Types “nudge” into Bo's window on testbox/.test(b.title), 'bo has mail: its bell stands after its state, due, and its hover says what it does', JSON.stringify(b));
+ok(await js(p, `[...document.querySelectorAll('.b-bell')].every((x) => x.querySelectorAll('svg').length === 1 && x.querySelector('svg.lw-bellg') && [...x.querySelectorAll('path')].map((q) => q.getAttribute('d')).join('|') === [...new DOMParser().parseFromString(window.orchBellGlyph, 'image/svg+xml').querySelectorAll('path')].map((q) => q.getAttribute('d')).join('|'))`), 'every bell draws the service bell the floor and Needs you draw (floor.js\'s BELL_GLYPH), once');
 b = await bell(p, '.b-bell[data-agent="ann"]');
 ok(b.vis === 'hidden' && !/shown/.test(b.cls), 'ann has nothing waiting: its bell\'s slot is there and empty', JSON.stringify(b));
 ok((await bell(p, '.b-bell[data-agent="ed"]'))?.vis === 'hidden', 'ed (no computer runs it) has no bell: the board would not nudge it');

@@ -3046,6 +3046,28 @@ try {
       assert(await echoed('rn-proj', 'ECHO:on the new floor', CH2), 'and it answers there');
       eq(readFileSync(`${FIX}/env.log`, 'utf8').slice(envMark2).split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.cwd === PROJ_DIR).map((e) => e.bound), [{ channel: CH2, agent: 'rn-proj' }],
         'on the binding that names the new floor');
+
+      // The two halves together (0.18.4): the board's own route, as the
+      // board view's ✓ sends it, through this real host. Above, the work
+      // was put in the outbox by hand; here the board moves its records,
+      // asks the host, tells the running desk, and hears it is done.
+      const pidNow = await until(() => pidIn(LOCAL_DIR));
+      const argvEnd = argvLog().length;
+      mark = said.length;
+      const rr = await json('/api/admin/rename/agent', { channel: CH, agent: 'rn-local-2', to: 'rn-local-3' });
+      const rb = await rr.json();
+      eq([rr.status, rb.agent, rb.renaming], [200, 'rn-local-3', true], 'the board\'s route renames a desk this host runs, and says a host is still to rewrite its binding');
+      eq(((await (await json('/api/state')).json()).renaming ?? []).filter((x) => x.agent === 'rn-local-3').length, 1, 'the board view reads "Renaming…" meanwhile');
+      const viaBoard = await eventAfter(mark, (ev) => ev.type === 'renamed' && ev.agent === 'rn-local-3');
+      eq(viaBoard?.from, { channel: CH, agent: 'rn-local-2' }, 'the host rewrote it and said `renamed`');
+      eq(Object.values(claudeJson().projects[LOCAL_DIR]?.mcpServers ?? {}).map((e) => e.headers['X-Agent']), ['rn-local-3'], 'its local-scope entry names rn-local-3');
+      assert(!!(await until(async () => (((await (await json('/api/state')).json()).renaming ?? []).some((x) => x.agent === 'rn-local-3') ? null : true), 10000)), 'and "Renaming…" is gone from the board view once the board has heard it');
+      assert(!!(await until(() => (/<board-rename>You are now rn-local-3 \(was rn-local-2\)/.test(received()) ? true : null), 15000)), 'the running desk was told in one quiet line');
+      const d3 = deskOf(await floor(), 'rn-local-3');
+      eq([d3?.hosted?.live, d3?.hosted?.held, !!deskOf(await floor(), 'rn-local-2')], [true, 'floor', false], 'the floor shows rn-local-3, live and held by the floor, and rn-local-2 is gone');
+      eq([pidIn(LOCAL_DIR), alive(pidNow), launches(argvEnd)], [pidNow, true, []], 'by the same Claude Code, nothing stopped or started');
+      eq((await chat('rn-local-2', 'by the old name')).status, 200, 'a message to the old name is taken (the alias)');
+      assert(await echoed('rn-local-3', 'ECHO:by the old name'), 'and answered under the new');
     } finally {
       const gone = new Promise((done) => rh.once('exit', done));
       try { rh.kill('SIGTERM'); } catch { /* gone */ }

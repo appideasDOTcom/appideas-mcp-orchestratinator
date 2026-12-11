@@ -9785,6 +9785,9 @@
 
   /* The glyphs: the floor's nudge bell, the phone's key, pause and people. */
   const BELL_GLYPH = '<svg class="lw-g lw-bellg" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M4.5 17a7.5 7.5 0 0 1 15 0z"/><path d="M3 19.5h18M12 9.5V7M10 6.5h4"/></svg>';
+  // The board view's bells draw this same glyph (0.18.4, site-designer: the
+  // service bell everywhere a nudge is, never a second drawing of it).
+  window.orchBellGlyph = BELL_GLYPH;
   const PEOPLE_GLYPH = '<svg class="lw-ppl" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14a6 6 0 0 1 3 6"/></svg>';
   const LAYERS_GLYPH = '<svg class="lw-g" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="m2.5 12.5 9.5 5 9.5-5"/><path d="m2.5 17 9.5 5 9.5-5"/></svg>';
   const KIND_GLYPH = {
