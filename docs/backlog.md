@@ -4,6 +4,24 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## Left from 0.18.5's review (PR #91), next round
+
+QA's review of core #91 (task 498), each read by QA, not built here:
+- **L1: a half-open relayed session is kept too** (`src/server.js` near
+  436). `relayKept` exempts every relayed session of a running desk,
+  including one that never sent `initialized`. Exempt only `s.ready`, or
+  keep one a desk.
+- **Gaps**: no test:service row for a refused host (QA's I5), and none for
+  a non-relayed idle session (I4).
+- **Info: a meeting's Resume "working" sentence** names the persona twice
+  and says "resume this conversation" (`src/ui/floor.js` near 6958).
+- **Info: `seats/in-repo_*.mcp.json` is removed only on Leave.** A folder
+  that stops being inside a repository keeps its file until then.
+- **Info (QA's own call, not a fix)**: the in-repo heal runs when a desk's
+  Claude Code starts. The app's quit ends every desk, so an upgrade
+  relaunch heals them. A repository made above a running desk waits for
+  that desk's next start.
+
 ## Left from 0.18.4's review (PR #90), next round
 
 QA's review of core #90 (task 496), each read by QA, not built here:
@@ -29,6 +47,26 @@ QA's review of core #90 (task 496), each read by QA, not built here:
   view after 60 s** (`src/rename.js` near 258), and nothing then says the
   folder still has the old name. Delivery is right either way since F2's
   fix.
+- **F2b: the host's `renamed` map is in memory only** (`host/index.js`,
+  `Host.renamed`). After a host restart, work queued under a desk's old
+  names whose binding rewrite had failed is dropped again (QA 10416).
+- **F1b: a take the host refuses after the board's `claimName` ran does not
+  restore the alias** (`src/rename.js`): the old name stays taken by the
+  refused take and no longer resolves to the renamed agent (QA 10416).
+- **The page's `teamRenamed` could keep `followRenames`' rule** (map an old
+  id only while it is not a live floor), as a second guard behind the
+  board's (QA 10418).
+
+## A re-take on 0.18.4 inside a repository made since can leave an entry at its root
+
+Seen by desktop-dev's 0.18.5 git-root walk (2026-12-11, scratch gr185, real
+Claude Code 2.1.341): on 0.18.4, a re-take of a desk whose folder a
+repository had appeared above ran `claude mcp add` in the folder, and
+Claude Code filed the entry under the repository's root (X-Agent naming
+that desk). 0.18.5 no longer writes one, and Leave does not remove one
+written before. A Claude Code started at that root, or in an unbound
+folder under it, would connect as that desk. costmo's appideas-marketing
+root held none (read 2026-12-11). Not built: no machine is known to have one.
 
 ## Left from 0.16.3's review (PR #70)
 

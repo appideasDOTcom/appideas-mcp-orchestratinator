@@ -47,6 +47,10 @@ const KEY = 'seats-shared-secret';
 const SA = 'seat-a';
 const SB = 'seat-b';
 const FIX = resolve(`./data/seats-fixture-${process.pid}`);
+// The fixture sits inside this repository's checkout: every host started
+// here stops its walk for a repository at the fixture, as the stand-in's
+// does (localScopeKey in host/identity.js).
+process.env.ORCH_HOST_SCOPE_CEILING = FIX;
 const HOME = `${FIX}/home`;
 const CLAUDE_HOME = `${HOME}/.claude`;
 const SEATS = `${FIX}/seats`;

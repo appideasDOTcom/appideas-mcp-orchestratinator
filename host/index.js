@@ -45,7 +45,7 @@ import { delimiter, dirname, join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
-import { discover, entryKeys, listFolder, localEntries, localScopeKey, originOf, readDesk, readLocalScope } from './identity.js';
+import { discover, entryKeys, listFolder, localEntries, localFiledElsewhere, localScopeKey, originOf, readDesk, readLocalScope } from './identity.js';
 import * as W from './claude.js';
 import { Desk } from './desk.js';
 import * as M from './mcp.js';
@@ -115,6 +115,20 @@ const BIND_REWRITES = 3;
  *  (by the board's server name), as opposed to one Claude Code would read
  *  from a repository root above it. */
 const ownLocal = (dir) => localEntries(dir).entries.some((x) => x.name === M.SERVER_NAME);
+/** Remove `dir`'s own local-scope entry `name`, in mcpRemove's shape. By
+ *  the CLI where Claude Code files the folder's local scope under the folder,
+ *  and by editing the file where it files it under a repository's root
+ *  (M.editLocalEntry: the CLI there would remove the root's entry). */
+/** A folder bound under itself whose local scope Claude Code files under
+ *  a repository made above it since: its entry is written where it is,
+ *  never through the CLI (removeLocal). A folder in a repository with no
+ *  entry of its own is bound by bindOwn instead. */
+const keepsOwnLocal = (dir) => ownLocal(dir) && localFiledElsewhere(dir);
+const removeLocal = async (dir, name = M.SERVER_NAME) => {
+  if (!localFiledElsewhere(dir)) return M.mcpRemove(dir, name);
+  const r = M.editLocalEntry(dir, name);
+  return r.ok ? { ok: true, removed: r.changed } : { ok: false, error: r.error };
+};
 const BIND_REWRITE_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_BIND_REWRITE_GAP_MS ?? 400) || 0);
 /** This board's own orchestratinator entry in `dir`'s local scope, if there is one. */
 const leftoverEntry = (dir, origin) => {
@@ -250,6 +264,7 @@ class Host {
     this.current = null;
     // A move's reopen intent, keyed like `desks`, for the rescan to set on the desk it creates (bind).
     this.intents = new Map();
+    this.inRepoSaid = new Set(); // desks said to be started with a binding file of their own inside a repository (seatConfig)
     // A desk's names before a rename, keyed like `desks`, to the names it has
     // now (rename()): work queued under the old names before the rename
     // still reaches the desk (deskFor). In memory only: the board keeps the
@@ -425,7 +440,60 @@ class Host {
   seatPids() { return new Set([...this.desks.values()].filter((d) => d.running && d.seat).map((d) => d.proc.pid)); }
 
   /** A seat's own binding file, which its Claude Code is started with; none for a folder's own desk. */
-  seatConfig(desk) { return desk.seat ? S.configPath(desk.seat) : null; }
+  /**
+   * The binding file a desk's Claude Code is started with, or null for the
+   * folder's own. A seat's is its record's.
+   *
+   * And a desk bound in local scope under its own folder that a git
+   * repository has since appeared above (costmo's appideas-marketing team,
+   * 2026-12-10: `git init` at the team's folder, its six desks already
+   * bound). Claude Code files a folder's local scope under its repository's
+   * root (measured on 2.1.337; localScopeKey), finds no entry there, and
+   * every such desk's Claude Code ran with no board tools: "Server not
+   * found: orchestratinator" at each reconnect, for a day. bindOwn handles a
+   * folder already in a repository when it is bound; nothing looked again
+   * once one appeared, and a re-take could not heal it (its `claude mcp
+   * remove` resolves to the root). So at each start such a desk gets a file
+   * of its own, written from its own local-scope entry as it stands (url,
+   * names, the key as written, a `${VAR}` kept as one), under the entry's
+   * server name, the way bindOwn's seat file is, and is started with it.
+   * The entry itself stays: it is how this host and the plugin's hook still
+   * find the desk by its folder, and the desk keeps its conversation. Leave,
+   * a re-take or move, and a rename edit that entry where it is
+   * (M.editLocalEntry), since `claude mcp` run in the folder reaches the
+   * root's.
+   */
+  /** The tag of the binding file seatConfig writes for a folder's own desk
+   *  inside a repository (never a seat's: a seat's tag is its record's). By
+   *  its folder, not its names, so a rename rewrites the one file and Leave
+   *  finds it whatever the desk was called when it started. */
+  inRepoTag(cwd) { return `in-repo:${cwd}`; }
+
+  /** Write the folder's own local-scope entry where it is filed, for a
+   *  folder inside a repository made since it was bound (keepsOwnLocal), in
+   *  mcpAdd's shape: as this host binds, with this board's address and key. */
+  writeOwnLocal(dir, { channel, agent }) {
+    const r = M.editLocalEntry(dir, M.SERVER_NAME, { url: `${this.cfg.url}/mcp`, channel, agent, key: this.cfg.token, create: true });
+    return r.ok ? { ok: true } : { ok: false, error: r.error };
+  }
+
+  seatConfig(desk) {
+    if (desk.seat) return S.configPath(desk.seat);
+    if (desk.scope !== 'local' || !localFiledElsewhere(desk.cwd)) return null;
+    const e = localEntries(desk.cwd).entries.find((x) => x.name === desk.server && x.channel === desk.channel && x.agent === desk.agent);
+    if (!e) return null;
+    try {
+      const file = S.writeConfig({ seat: this.inRepoTag(desk.cwd), channel: desk.channel, agent: desk.agent }, { url: e.url, key: e.key, name: e.name });
+      if (!this.inRepoSaid.has(desk.label)) {
+        this.inRepoSaid.add(desk.label);
+        log(`${desk.label}: ${desk.cwd} is inside the repository at ${localScopeKey(desk.cwd)}, where Claude Code looks for its binding and finds none; started with a binding file of its own (${file})`);
+      }
+      return file;
+    } catch (err) {
+      warn(`${desk.label}: ${desk.cwd} is inside a repository, and a binding file of its own could not be written (${err.message}); its Claude Code starts without the board's tools`);
+      return null;
+    }
+  }
 
   /**
    * Run `work`, a file going to or from the board, and while it runs tell the
@@ -940,7 +1008,7 @@ class Host {
       const held = localEntries(dir);
       const names = held.ok ? held.entries.filter((x) => x.board === leaving).map((x) => x.name) : [M.SERVER_NAME];
       for (const name of names) {
-        const rm = await M.mcpRemove(dir, name);
+        const rm = await removeLocal(dir, name);
         if (!rm.ok) {
           return fail(`${dropped.removed.length ? `took the entry for ${leaving} out of ${dir}/.mcp.json, but ` : 'not released: '}could not remove the local-scope entry "${name}" in ${dir}: ${rm.error}`);
         }
@@ -957,7 +1025,7 @@ class Host {
       // run here removes whatever Claude Code files the folder's local
       // scope under, which inside a git repository is the repository's root
       // (localScopeKey): another agent's binding, never this one's to take.
-      if (ownLocal(dir)) {
+      if (ownLocal(dir) && !localFiledElsewhere(dir)) {
         const rm = await M.mcpRemove(dir);
         if (!rm.ok) return fail(`could not clear the old local-scope entry in ${dir}: ${rm.error}`);
         if (rm.removed) log(`${channel}/${agent}: removed the previous local-scope entry in ${dir}`);
@@ -969,7 +1037,12 @@ class Host {
       }
       for (const x of dropped.foreign) log(`${channel}/${agent}: left ${x.name} in ${dir}/.mcp.json alone — it points at ${x.board}`);
     }
-    const added = await M.mcpAdd(dir, { url: `${this.cfg.url}/mcp`, channel, agent, key: this.cfg.token });
+    // A folder already bound under itself, inside a repository made since
+    // (keepsOwnLocal): its entry is rewritten in place, and it stays the
+    // folder's own desk, conversation and all; it starts with a binding file
+    // of its own (seatConfig). The CLI would write under the root.
+    const inPlace = !leaving && keepsOwnLocal(dir);
+    const added = inPlace ? this.writeOwnLocal(dir, { channel, agent }) : await M.mcpAdd(dir, { url: `${this.cfg.url}/mcp`, channel, agent, key: this.cfg.token });
     // A folder whose local scope Claude Code files under another folder: one
     // inside a git repository, filed under the repository's root (measured
     // on 2.1.337; localScopeKey in host/identity.js). Read off what the add
@@ -1059,7 +1132,7 @@ class Host {
       const held = localEntries(dir);
       const ours = held.ok && held.entries.some((x) => x.board === origin && x.channel === channel && x.agent === agent);
       if (held.ok && !ours) {
-        const again = await M.mcpAdd(dir, { url: `${this.cfg.url}/mcp`, channel, agent, key: this.cfg.token });
+        const again = inPlace ? this.writeOwnLocal(dir, { channel, agent }) : await M.mcpAdd(dir, { url: `${this.cfg.url}/mcp`, channel, agent, key: this.cfg.token });
         if (!again.ok && !/already exists/i.test(again.error)) return fail(`could not bind ${dir}: its entry was gone from local scope a moment after it was written, and writing it again failed: ${again.error}`);
         log(`${channel}/${agent}: the local-scope entry in ${dir} was gone a moment after it was written (another Claude Code rewrote ~/.claude.json); wrote it again`);
       }
@@ -1277,8 +1350,9 @@ class Host {
       await this.register();
       return this.emit({ type: 'unbound', channel, agent, cwd: desk.cwd, seat: true }, true);
     }
-    const rm = await M.mcpRemove(desk.cwd);
+    const rm = await removeLocal(desk.cwd, desk.server);
     if (!rm.ok) return fail(`could not remove the local-scope entry in ${desk.cwd}: ${rm.error}`);
+    S.removeConfig(this.inRepoTag(desk.cwd));
     if (rm.removed) log(`${desk.label}: removed the local-scope entry in ${desk.cwd}`);
     const unallowed = M.unallowBoardTools(desk.cwd, BOARD_TOOLS_RECORD);
     if (unallowed.removed) log(`${desk.label}: took the board's tools rule out of ${unallowed.file}`);
@@ -1444,6 +1518,29 @@ class Host {
     if (!held.ok) return { ok: false, error: `not renamed: Claude Code's settings file could not be read, so the binding in ${dir} was left as it is and the desk is still ${said(was)}` };
     const mine = held.entries.filter((x) => x.board === origin && x.channel === was.channel && x.agent === was.agent);
     if (!mine.length) return { ok: false, error: `not renamed: ${dir} holds no local-scope entry for ${said(was)} on this board, so nothing was changed` };
+    // Inside a repository made since the folder was bound, the CLI reaches
+    // the root's entry, not this one (keepsOwnLocal): each entry's two
+    // headers are rewritten where it is, in one write each, and looked for
+    // again below as after the CLI. Its binding file follows at the desk's
+    // next start (seatConfig), as a running Claude Code keeps its headers
+    // anyway.
+    if (localFiledElsewhere(dir)) {
+      for (const e of mine) {
+        const r = M.editLocalEntry(dir, e.name, to);
+        if (!r.ok) return { ok: false, error: `not renamed: the local-scope entry "${e.name}" in ${dir} could not be rewritten (${r.error}), so the desk is still ${said(was)}` };
+      }
+      const now = localEntries(dir);
+      if (now.ok && !now.entries.some((x) => x.board === origin && x.channel === to.channel && x.agent === to.agent)) {
+        const again = M.editLocalEntry(dir, mine[0].name, { url: mine[0].url, channel: to.channel, agent: to.agent, key: mine[0].key, create: true });
+        if (!again.ok) return { ok: false, error: `the local-scope entry in ${dir} was gone a moment after it was rewritten as ${said(to)}, and writing it again failed (${again.error})` };
+      }
+      // The binding file a running Claude Code was started with names the
+      // new desk too, for a reconnect that reads it again.
+      if (S.hasConfig(this.inRepoTag(dir))) {
+        try { S.writeConfig({ seat: this.inRepoTag(dir), channel: to.channel, agent: to.agent }, { url: mine[0].url, key: mine[0].key, name: mine[0].name }); } catch (err) { warn(`${said(to)}: its binding file could not be rewritten (${err.message}); its next start writes it`); }
+      }
+      return { ok: true, where: `local scope at ${dir} (written in place: Claude Code files this folder's local scope under the repository at ${localScopeKey(dir)})` };
+    }
     const entry = (e, n) => ({ url: e.url, channel: n.channel, agent: n.agent, key: e.key, name: e.name });
     const done = [];
     // The entries already renamed go back to the old names, so one desk is

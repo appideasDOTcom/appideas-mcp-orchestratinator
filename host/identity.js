@@ -158,7 +158,12 @@ function deskIn(servers, dir, extra) {
  * none and is its own root, which is unmeasured.
  */
 export function localScopeKey(dir) {
+  // The suites' seam: their fixtures sit inside this repository's own
+  // checkout, and their stand-in Claude Code stops its walk at the fixture
+  // (test/host.mjs), as git stops at GIT_CEILING_DIRECTORIES.
+  const ceiling = process.env.ORCH_HOST_SCOPE_CEILING ? [process.env.ORCH_HOST_SCOPE_CEILING, real(process.env.ORCH_HOST_SCOPE_CEILING)] : [];
   for (let at = dir; ; at = dirname(at)) {
+    if (ceiling.includes(at)) return dir;
     const dotgit = join(at, '.git');
     let st = null;
     try { st = statSync(dotgit); } catch { st = null; }
@@ -238,6 +243,25 @@ export function atFolder(map, dir) {
   const want = new Set([folderKey(dir), folderKey(real(dir))]);
   for (const [known, v] of map instanceof Map ? map : Object.entries(map)) if (want.has(folderKey(known))) return v;
   return undefined;
+}
+
+/** The key atFolder() would read `dir` under in a plain object, or null:
+ *  for a write to the entry it found (host/mcp.js, editLocalEntry). */
+export function folderKeyIn(map, dir) {
+  if (!map || typeof map !== 'object') return null;
+  for (const k of [dir, real(dir)]) if (Object.hasOwn(map, k)) return k;
+  if (!WINDOWS) return null;
+  const want = new Set([folderKey(dir), folderKey(real(dir))]);
+  return Object.keys(map).find((k) => want.has(folderKey(k))) ?? null;
+}
+
+/** Whether Claude Code files `dir`'s local scope under another folder (its
+ *  repository's root, localScopeKey), so `claude mcp add|remove -s local`
+ *  run there reaches that folder's entry and never one filed under `dir`
+ *  itself. */
+export function localFiledElsewhere(dir) {
+  const at = localScopeKey(dir);
+  return at !== dir && at !== real(dir);
 }
 
 /**

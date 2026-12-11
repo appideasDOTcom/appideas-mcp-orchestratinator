@@ -1170,6 +1170,73 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.18.5 round: a repository made above a bound desk, and the backlog (meeting room 88, 2026-12-11)
+
+costmo's brief: "fix the bug that was just uncovered with folders and git",
+and surface backlog for the release. coordinator led the room and was the
+one voice to him. His picks by dialog: core's "Floors and Resume words" and
+"\"Thinking…\" while asking"; the other lanes' "Guest tools drop every ~15
+min" and "Pushes late after upgrade" (service F3); "Yes, hidden walks";
+"Keep phone out". Left out: the rename/Teams leftovers, the host-state
+leftovers, desktop's small items, service F2 (docs/backlog.md keeps them).
+
+**A desk bound in local scope that a git repository later appears above**
+(costmo's appideas-marketing team: `git init` at the team folder on
+2026-12-10, seven desks with no board tools for a day):
+- It stays the folder's own desk, with its conversation and its resume
+  rules, and its entry stays filed under the folder: that is how the host
+  and the hook find it. At each start the host writes it a binding file
+  from that entry (`seatConfig`, `in-repo:<cwd>` tag, keyed by folder so a
+  rename cannot orphan it) and starts its Claude Code with `--mcp-config`.
+  Converting it to a seat (bindOwn's form) was weighed and not taken: a
+  seat starts new conversations and refuses the card's Move and Open in VS
+  Code.
+- **Inside such a repository `claude mcp` reaches the root's entry, never
+  the folder's**, so Leave, a re-take or move, and a rename edit the
+  folder's entry in `~/.claude.json` directly (`M.editLocalEntry`, read just
+  before the write and renamed over it; `removeLocal`, `keepsOwnLocal`,
+  `writeOwnLocal`). Only where `localFiledElsewhere(dir)`: everywhere else
+  is the CLI, as before. A folder in a repository with no entry of its own
+  is bindOwn's, as since 0.17.11.
+- **The suites' fixtures sit inside this checkout**, which is a repository,
+  so the host's walk found this repo's `.git` and read every fixture desk
+  as in-repo (one red, then a cascade). `ORCH_HOST_SCOPE_CEILING` (test:host
+  and test:seats set it to the fixture) stops the walk there, as the
+  stand-in's does and as git's `GIT_CEILING_DIRECTORIES` does.
+- Measured on a real Claude Code 2.1.341 (desktop-dev, hidden scratch
+  gr185, the desktop repo's `walk-git-root.mjs` in its
+  **real-machine-proofs** skill; core has no probe of its own): red on 0.18.4 (two desks "Server not found", a re-take did not
+  heal); green on 26c7fbc with nothing clicked (both answered whoami on
+  their old conversations), re-take, rename (the binding file named the new
+  id), Leave (entry, binding file and rule gone, the root untouched).
+- A 0.18.4 re-take inside such a repository could leave an entry at the
+  root (docs/backlog.md). costmo's appideas-marketing root holds none.
+
+**An idle guest desk's tools dropped every ~15–26 min** (src/server.js
+`sweepIdleSessions`, `relayKept` in src/floor.js). A local Claude Code holds
+its session's GET stream, which the sweep skips; a relayed one holds none
+through the service, so the board closed it and asked its host to
+reconnect. A relayed session is now kept while its host (heard from within
+HOST_STALE_SECONDS, not refused) says that desk's Claude Code runs
+(`window_id`, no outside process), and swept as before once it does not.
+`ORCH_SESSION_SWEEP_MS` is the suites' seam. Red on 0.18.4 on the dev
+service (desktop-dev's owner and guest pair: the reconnect line ~26 min
+after the last turn, `expired 1`), green on 26c7fbc (36 min idle,
+`expired 0`); that walk is the desktop repo's **service-walks**. The service's half is service-dev's: the
+relay's 10-minute read window ended any bodyless relayed request, a held
+GET included.
+
+The small core fixes (a helper in a worktree; rows in test:floor and the
+page checks, `mutants-0-18-5-small.suite.json` and `.page.json`): a take
+onto a new floor follows to it; a meeting Resume on a desk with a job or a
+question says the designer's words (`meetingReopenRefusal`); the single
+`/reopen`'s working sentence names the persona; only `asking` outranks
+`working` (`outranks`); the bubble never says Thinking… while a prompt
+waits (`bubbleSays`). board.mobile board v27 (file "contract v22").
+
+Mutants: `mutants-0-18-5-inrepo.suite.json` (the in-repo paths and the
+sweep).
+
 ## The 0.18.4 round: Teams, the board's bells, and renaming an id (meeting room 86, 2026-12-10)
 
 costmo's brief, desktop and core (the service a version bump only, the
@@ -1249,13 +1316,73 @@ Tested by:
 - suites: test:rename (59), test:host's "a desk renamed on the board" and
   its end-to-end block (the real route, a running desk, the same pid),
   test:seats, test:floor, test:service, test:autopilot;
-- page checks: **check-board-rename** (40) and **check-teams** (72), both in
+- page checks: **check-board-rename** (40) and **check-teams** (99), both in
   the release pages;
 - suite mutants: `mutants-0-18-4-rename.suite.json` (22),
   `mutants-0-18-4-rename-host.suite.json` and
-  `mutants-0-18-4-teams.suite.json`;
+  `mutants-0-18-4-teams.suite.json`, `mutants-0-18-4-teams497.suite.json`
+  (12);
 - page mutants: `mutants-0-18-4-board.page.json` (20) and
-  `mutants-0-18-4-teams.page.json`.
+  `mutants-0-18-4-teams.page.json` (42).
+
+**The Teams view is the iPad's** (task 497; costmo, 2026-12-11, from the
+scratch app after QA's round had started: "I wanted this to look and behave
+like the iPad app with expand/collapse and drag-reorder added"). The tablet's
+Teams screen is the spec, and where the desktop differs, the tablet wins,
+except fold and drag. Build from the phone's code, not from a description
+(orchestratinator-mobile, read-only):
+- **State**: `readState` in `src/models/board/readBoard.ts`; the words and glyphs
+  are `StateTag` (Needs you, Error, Working, Idle, Asleep, Offline). Asleep
+  is `hosted.window_open !== true`. The Teams screen itself is
+  `src/views/workspace/TeamsPane.tsx`. In core these are `teamDeskState` and
+  `teamStateTag` in src/ui/teams.js's lifted section, Teams view only.
+- **The desk drawing** is `src/views/components/DeskScene.tsx`, with
+  `src/constants/desk.json` (the monitor, its glass and its four marks) and
+  the palette in `src/constants/designTokens.ts` (`deskScreenWorking`,
+  `deskScreenOff`, `deskScreenNeeds`).
+- **The glass**: green with marks that type themselves while working or
+  waiting on a job, amber for a prompt or error that is this viewer's, else
+  off (`teamGlass`; `typeTeams` and `paintTyping` in floor.js). His words:
+  "not repeating the actual commands like they do on the floor view. The
+  purpose of this view is to be able to see everything at once." A Teams
+  glass holds no text rows at all. Before that, the floor's typewriter
+  painted every `svg.tm-scene` from the floor's own screens, which nothing
+  clears while the floor is not drawn, so an idle desk showed its last
+  commands, and its figure drew smaller.
+- A meeting's members are drawn as whole desks in a box at the top of the
+  team, headed "In a meeting" and "Open ›" and nothing more (his words,
+  superseding D3). A start-meeting button per team opens the floor's own
+  select desks. "+" sits at the header's right edge, the header is the drag
+  surface, and a plain press only folds.
+
+**Show costmo the scratch app before a QA round opens on a UI change**
+(his words: "I should have done this with you before we started our QA
+round. The sequencing was my mistake"). The five items came after QA had
+measured the tree, and QA was taken out of the room for them. So: build,
+desktop-dev reloads his scratch app, he looks, then QA.
+
+**Released as v0.18.4** (2026-12-11; core v0.18.4 = 01c8c7f, PR #90's
+merge, the tree of 50e6cb8; desktop v0.18.4 = cd07931; the tap a393fc5).
+QA led it and was the one voice to costmo. Owed to 0.18.5, by his ruling
+(all closed in 0.18.5, above):
+- **A desk bound in local scope that a git repository later appears above
+  has no board tools.** Claude Code files local scope under the repository's
+  root and finds no entry there. His appideas-marketing team after `git init`
+  at the team folder, 2026-12-10: every desk read "Server not found:
+  orchestratinator". `bindOwn` runs only at bind time, and a re-take cannot
+  heal it (`claude mcp remove` resolves to the root). Moving `.git` away is
+  not a remedy (his ruling). The started fix, untested, is saved at
+  `~/.orchestratinator/coordinator-owed/0185-inrepo-wip.patch`: at each
+  start the host writes such a desk a binding file from its own entry
+  (`seatConfig`), and test:host's stand-in reads local scope by repository
+  root. Leave and rename for such a desk still go through the CLI. Heal one
+  of his desks first and prove it with whoami before the other five.
+- check-attention's row "in a browser it polls nothing of the floor" is
+  stale: 0.18.4's board-view bells read /api/floor through the attention
+  poll, so a browser's board tab does too (inert there). QA accepted the
+  test-only patch, `~/.orchestratinator/coordinator-owed/check-attention-0184.patch`.
+- docs/backlog.md: F2b, F1b and the teamRenamed second guard; board.mobile's
+  "renamed ids" wording, then `scripts/contract.mjs set board.mobile`.
 
 ## The 0.18.3 round: a new Lead waits for the operator (meeting room 84, 2026-12-10)
 
@@ -6945,6 +7072,8 @@ operator's live floor.
   | `host/desk.js` | `test:host`, `test:seats`, and `test:floor` (`commandPlan`) |
   | `host/claude.js` | `test:claude`, `test:host`, `test:seats`; its Linux handoffs on a real desktop, `handoff-walk.sh` (**linux-vms**) |
   | `host/seats.js`, `host/identity.js` | `test:seats`, `test:host` |
+  | a desk inside a repository made above it (`localFiledElsewhere`, `localScopeKey`'s ceiling, `M.editLocalEntry`, `keepsOwnLocal`, the `in-repo:` binding file in `seatConfig`) | `test:host` (its later-repository rows), `test:seats`, `mutants-0-18-5-inrepo.suite.json`; on a real Claude Code the desktop repo's `walk-git-root.mjs`; a phone's view `board.sh reset --in-repo` (**mobile-scratch-board**) |
+  | the MCP session sweep (`sweepIdleSessions`, `relayKept`) | `test:service` ("an idle relayed session is kept while its Claude Code runs"); a guest desk idle past 15 min, the desktop repo's **service-walks** |
   | `host/auth.js` | `test:host` |
   | `host/version.js` | `test:host` (its unit rows and the version line on a desk) |
   | `host/canary.js` | `test:host` (`probeNode` only); the checks themselves only on a real Claude Code, `protocol-probe.mjs` (**measure-a-real-window**) |

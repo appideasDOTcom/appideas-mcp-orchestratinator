@@ -20,6 +20,10 @@
  * (idFrom), "!!!" being the one error, said on the field. Mutants:
  * mutants-take-agent.page.json beside this file.
  *
+ * And from all floors, a take onto a new floor lands on that floor (0.18.5):
+ * `?floor=` names it and the desk's panel is open there. Its mutant is in
+ * mutants-0-18-5-small.page.json.
+ *
  * A folder is chosen with browseTo(), the function a row's click calls:
  * this host has a folder dialog of its own, so the page draws no rows to
  * click. That is the one step here a person does differently.
@@ -168,6 +172,25 @@ await choose(page, BOUND, 'cy');
 f = await read(page);
 ok(f.floor === 'elsewhere' && f.button === 'Bring onto the floor', 'with no floor being looked at, a bound folder still proposes its own, as it always did', JSON.stringify([f.floor, f.button]));
 await page.shot(`${shots}/take-from-all.png`, '#dlg', { scale: 1 });
+await page.close();
+
+// From all floors, a take onto a floor named in the dialog lands on that
+// floor (0.18.5; since 0.17.14 or before the page stayed on all floors:
+// floorOpenDesk was called without `follow`, and a floor the payload did
+// not have yet was dropped by render()).
+console.log('\nTake a desk onto a new floor, from all floors');
+page = await takeFrom('');
+await choose(page, '/repo/deep', 'deep');
+await page.evalJs(`(() => { const s = document.querySelector('#desk-channel'); s.value = '__new__'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+await page.waitFor(`!!document.querySelector('#desk-new-channel')`, { timeout: 5000 });
+await typeInto(page, '#desk-new-channel', 'Landing Floor');
+await page.waitFor(`document.querySelector('#desk-new-channel')?.value === 'landing-floor'`, { timeout: 5000 }).catch(() => {});
+await page.evalJs(`document.querySelector('#dlg [data-do="desk-take"]')?.click(), 1`);
+await page.waitFor(`new URLSearchParams(location.search).get('floor') === 'landing-floor'`, { timeout: 15000 }).catch(() => {});
+await page.waitFor(`document.getElementById('floor-panel')?.dataset?.channel === 'landing-floor'`, { timeout: 5000 }).catch(() => {});
+const landed = await page.evalJs(`JSON.stringify({ floor: new URLSearchParams(location.search).get('floor'), stored: localStorage.getItem('orch.floor'), panel: (document.getElementById('floor-panel')?.dataset?.channel ?? '') + '/' + (document.getElementById('floor-panel')?.dataset?.agent ?? '') })`).then(JSON.parse);
+ok(landed.floor === 'landing-floor' && landed.stored === 'landing-floor', 'the page lands on the new floor: ?floor= names it', JSON.stringify(landed));
+ok(landed.panel === 'landing-floor/deep', 'and the taken desk\'s panel is open there', landed.panel);
 await page.close();
 
 console.log(fails ? `\nFAIL · ${fails} of ${total} red` : `\nPASS · ${total} of ${total}`);

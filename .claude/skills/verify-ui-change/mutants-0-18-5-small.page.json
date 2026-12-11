@@ -1,0 +1,32 @@
+[
+  [
+    "check-take-floor: a take does not follow to the floor it was taken onto (since 0.17.14 or before)",
+    "src/ui/app.js",
+    "        await window.floorOpenDesk?.(body.channel, body.agent, { follow: true });",
+    "        window.floorOpenDesk?.(body.channel, body.agent);"
+  ],
+  [
+    "check-meeting: the room's post drops the board's code, so a job running reads 'was not reopened:'",
+    "src/ui/floor.js",
+    "      if (got.code) e.code = got.code;\n",
+    ""
+  ],
+  [
+    "check-meeting: a meeting's Resume on a job running says 'was not reopened:' again",
+    "src/ui/floor.js",
+    "    if (err?.code === 'waiting') return `${persona} has a job running. Press Resume when it's done.`;\n",
+    ""
+  ],
+  [
+    "check-meeting: the single /reopen's working sentence names the agent id again",
+    "src/floor.js",
+    "    if (check.code === 'working') {\n      return res.status(409).json({ ...check, error:",
+    "    if (false) {\n      return res.status(409).json({ ...check, error:"
+  ],
+  [
+    "check-room-asking: the bubble says Thinking… while the desk is asking",
+    "src/ui/floor.js",
+    "    const said = bubbleSays(d, state === 'needs-you', THINKING);",
+    "    const said = bubbleSays(d, false, THINKING);"
+  ]
+]

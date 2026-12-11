@@ -55,10 +55,10 @@
  * this instance's own entry; the dialog says so before the click.
  */
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { header, isUnder, originOf } from './identity.js';
+import { claudeConfigPath, folderKeyIn, header, isUnder, originOf } from './identity.js';
 import { canonical } from './claude.js';
 
 const run = promisify(execFile);
@@ -120,6 +120,64 @@ export async function mcpRemove(dir, name = SERVER_NAME) {
   if (r.ok) return { ok: true, removed: true };
   if (/No MCP server named/i.test(r.error)) return { ok: true, removed: false };
   return { ok: false, error: `claude mcp remove exited ${r.code ?? '?'} — ${r.error}` };
+}
+
+/**
+ * Remove, or rename, one local-scope entry filed under `dir` itself, by
+ * writing Claude Code's settings file in place of `claude mcp`. Only for a
+ * folder whose local scope Claude Code now files under another folder
+ * (localFiledElsewhere: a git repository made above a desk already bound,
+ * costmo's appideas-marketing team on 2026-12-10). There `claude mcp
+ * remove -s local` reaches the repository root's entry, never this one,
+ * and `add` writes under the root, where every folder in the repository
+ * would answer to its names. So Leave, a re-take and a rename of such a
+ * desk come here (Host.dropLocal, Host.rename).
+ *
+ * `to` null removes the entry. `{ channel, agent }` rewrites its two
+ * headers under their own spelling, and nothing else of it changes (url,
+ * key, a `${VAR}` kept as one): a rename. With `url` and `key` too it is a
+ * bind's whole entry, written in the shape `claude mcp add --transport
+ * http` writes, and made if it is not there (`create`: an entry another
+ * Claude Code's rewrite dropped). Read just before the write and renamed over
+ * the file, as `claude mcp` itself writes it. Another Claude Code rewriting
+ * the file from an older copy can still put an entry back (bind(), 0.17.8);
+ * the callers look again afterwards, as they do after the CLI.
+ */
+export function editLocalEntry(dir, name, to = null, file = claudeConfigPath()) {
+  let raw;
+  let json;
+  try {
+    raw = readFileSync(file, 'utf8');
+    json = JSON.parse(raw);
+  } catch (e) {
+    return { ok: false, error: `${file} could not be read (${e.code ?? e.message})` };
+  }
+  const key = folderKeyIn(json?.projects, dir);
+  let servers = key ? json.projects[key]?.mcpServers : null;
+  if (!servers || typeof servers !== 'object' || !Object.hasOwn(servers, name)) {
+    if (!to?.create || !key) return { ok: true, changed: false };
+    servers = json.projects[key].mcpServers = (servers && typeof servers === 'object') ? servers : {};
+    servers[name] = { type: 'http', url: to.url, headers: {} };
+  }
+  if (to) {
+    const s = servers[name];
+    if (!s || typeof s !== 'object') return { ok: false, error: `the local-scope entry "${name}" in ${dir} is not an object` };
+    if (!s.headers || typeof s.headers !== 'object') s.headers = {};
+    const h = s.headers;
+    const keyOf = (want) => Object.keys(h).find((k) => k.toLowerCase() === want.toLowerCase()) ?? want;
+    if (typeof to.url === 'string') s.url = to.url;
+    h[keyOf('X-Channel')] = to.channel;
+    h[keyOf('X-Agent')] = to.agent;
+    if (typeof to.key === 'string' && to.key) h[keyOf('X-Orchestratinator-Key')] = to.key;
+  } else {
+    delete servers[name];
+  }
+  try {
+    writeJson(file, json, raw);
+  } catch (e) {
+    return { ok: false, error: `${file} could not be written (${e.code ?? e.message})` };
+  }
+  return { ok: true, changed: true };
 }
 
 /**
@@ -253,11 +311,23 @@ export function insideRoots(dir, roots) {
 export function boardToolRule(name = SERVER_NAME) { return `mcp__${name}`; }
 const settingsAt = (dir) => join(dir, '.claude', 'settings.local.json');
 const readRecord = (record) => { try { return JSON.parse(readFileSync(record, 'utf8')) ?? {}; } catch { return {}; } };
+/* Written beside the file and renamed over it, so a reader never sees half
+ * of it. Two things a rename loses are kept by hand (QA, #91 M-2, measured
+ * on a scratch HOME): the file's mode (a 600 ~/.claude.json became 644
+ * under umask 022) and a symlink (the link was replaced by a regular file,
+ * its target left as it was). So a link is written through, at its real
+ * path, and the temporary file takes the old file's mode before the rename.
+ * A file that is new takes the umask's mode, as writeFileSync gives. */
 const writeJson = (file, json, raw = '') => {
   const indent = /^([ \t]+)"/m.exec(raw)?.[1] ?? '  ';
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(`${file}.${process.pid}`, JSON.stringify(json, null, indent) + '\n');
-  renameSync(`${file}.${process.pid}`, file);
+  let target = file;
+  let mode = null;
+  try { target = realpathSync(file); mode = statSync(target).mode & 0o7777; } catch { /* not there yet: written where it was named */ }
+  mkdirSync(dirname(target), { recursive: true });
+  const tmp = `${target}.${process.pid}`;
+  writeFileSync(tmp, JSON.stringify(json, null, indent) + '\n', mode == null ? undefined : { mode });
+  if (mode != null) chmodSync(tmp, mode);
+  renameSync(tmp, target);
 };
 
 export function allowBoardTools(dir, record, name = SERVER_NAME) {

@@ -1757,6 +1757,67 @@ try {
     for (const ext of ['', '-wal', '-shm']) rmSync(`${dbPath}${ext}`, { force: true });
   }
 
+  // 0.18.5 (costmo's ruling "Guest tools drop every ~15 min"): a relayed
+  // desk holds no GET stream, so the idle sweep closed its MCP session at
+  // SESSION_TTL_MINUTES, and the board then asked its host to reconnect it.
+  // Kept while its host says its Claude Code runs (relayKept); swept as
+  // before once it does not. A board of its own, with a 1.2 s TTL and a
+  // 300 ms sweep, so the row waits seconds.
+  console.log('\nrelay: an idle relayed session is kept while its Claude Code runs (0.18.5)');
+  {
+    const P3 = PORT + 3;
+    const db3 = `./data/service-sweep-${process.pid}.db`;
+    const sw = start(P3, db3, { ORCH_RELAY_SECRET: SECRET, SESSION_TTL_MINUTES: '0.02', ORCH_SESSION_SWEEP_MS: '300' });
+    try {
+      assert(await up(P3), 'the fixture: a board with a 1.2 s session TTL');
+      const C = `http://127.0.0.1:${P3}`;
+      const hdr = (agent, sid) => ({ 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...sign(owner()), 'x-orchestratinator-key': KEY, 'x-channel': 'sweep', 'x-agent': agent, ...(sid ? { 'mcp-session-id': sid } : {}) });
+      const open = async (agent) => {
+        const r = await fetch(`${C}/mcp`, { method: 'POST', headers: hdr(agent), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) });
+        const sid = r.headers.get('mcp-session-id'); await r.text();
+        await (await fetch(`${C}/mcp`, { method: 'POST', headers: hdr(agent, sid), body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) })).text();
+        return sid;
+      };
+      const call = async (agent, sid) => (await fetch(`${C}/mcp`, { method: 'POST', headers: hdr(agent, sid), body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'whoami', arguments: {} } }) })).status;
+      const reg = (desks) => fetch(`${C}/api/host/register`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-sweep', name: 'h-sweep', protocol: JSON.parse(readFileSync('package.json', 'utf8')).protocol, desks }) });
+      const running = { channel: 'sweep', agent: 'runs', cwd: '/s/runs', window: 'proc:4242' };
+      const stopped = { channel: 'sweep', agent: 'stopped', cwd: '/s/stopped' };
+      eq((await reg([running, stopped])).status, 200, 'the fixture: a host says one desk\'s Claude Code runs and the other\'s does not');
+      const sRuns = await open('runs');
+      const sStopped = await open('stopped');
+      eq([!!sRuns, !!sStopped], [true, true], 'the fixture: each desk opens a session through the relay');
+      // Past the TTL and several sweeps, the host heard from all the while.
+      for (let i = 0; i < 6; i++) { await sleep(500); await reg([running, stopped]); }
+      eq(await call('runs', sRuns), 200, 'idle past the TTL, the relayed session of a desk whose Claude Code runs is kept: its next call is answered');
+      eq(await call('stopped', sStopped), 404, 'and one whose desk runs no Claude Code is swept, as before');
+      // Its Claude Code ends: the exemption ends with it.
+      eq((await reg([{ ...running, window: null }, stopped])).status, 200, 'the fixture: the host says the first one\'s Claude Code has ended');
+      await sleep(2500);
+      eq(await call('runs', sRuns), 404, 'and its idle session is swept then');
+    } finally {
+      sw.proc.kill();
+      await sleep(200);
+      for (const ext of ['', '-wal', '-shm']) rmSync(`${db3}${ext}`, { force: true });
+    }
+  }
+
+  // QA, #91 M-1: host_seen is SQLite's datetime('now') (UTC, no zone).
+  // relayKept read it as local time, so in Berlin a fresh host's session
+  // was swept and in PST a silent host's was kept ~8 h. A host that goes
+  // silent ends the exemption at HOST_STALE_SECONDS, in any zone; the suite
+  // is run under TZ=Europe/Berlin and TZ=UTC beside the local one.
+  console.log(`\nrelay: a host that goes silent ends the kept session (TZ=${process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone})`);
+  {
+    const { relayKept, HOST_STALE_SECONDS } = await import('../src/floor.js');
+    const seenAt = Date.UTC(2026, 11, 11, 17, 0, 0);
+    const sqlite = new Date(seenAt).toISOString().replace('T', ' ').slice(0, 19);
+    const desk = { channel: 'sweep', agent: 'runs', window_id: 'proc:4242', host_seen: sqlite };
+    eq(relayKept([desk], seenAt + 5_000).size, 1,
+      'a host heard from 5 s ago keeps its running desk\'s relayed session');
+    eq(relayKept([desk], seenAt + (HOST_STALE_SECONDS + 5) * 1000).size, 0,
+      'and once it has been silent past HOST_STALE_SECONDS, the session is no longer kept');
+  }
+
   console.log('\nrelay: a short secret fails the start');
   {
     const short = start(PORT + 2, `./data/service-short-${process.pid}.db`, { ORCH_RELAY_SECRET: 'x'.repeat(42) });

@@ -510,6 +510,15 @@ mutant run there counts 0 failing and reads as a **survivor**. `run-mutant.sh` a
 and `run-batches.mjs` start each suite through it. Start them from any
 shell.
 
+**Two guards against one fault make each one's mutant survive.** Task
+497's fix kept the floor's command text off a Teams tile two ways: the
+typewriter skipped Teams tiles, and the tiles had no text rows. Each
+mutant was green because the other guard held. A reduced-motion check in
+the ticker was the same: the paint drew the still marks either way. Keep
+the one guard a row can see, delete the other, and point the mutant at
+what is left. A survivor that is a second guard is a design question
+before it is a test gap.
+
 **A run with no ✗ and no ✓ is not a survivor, and every runner says so**
 ("THE SUITE DID NOT RUN — not a result", with its last lines). Two causes
 were met on 2026-11-08, packaging the above: the Node, and the suite's

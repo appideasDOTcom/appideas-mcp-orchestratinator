@@ -686,6 +686,30 @@ try {
     eq([r.status, r.body.code], [409, 'asking'], 'and so on the single Start new');
     r = await reopenOne('bk-tool');
     eq([r.status, r.body.code], [409, 'working'], 'where a desk only working is still working');
+    // 0.18.5: the single route's working sentence names the desk as the
+    // operator knows it, as the bulk route's does, never by its id.
+    const bkToolName = deskOf(await floor(), 'bk-tool', BF)?.persona;
+    eq([bkToolName !== 'bk-tool', (r.body.error ?? '').startsWith(`${bkToolName} is working.`), /bk-tool is working/.test(r.body.error ?? '')], [true, true, false],
+      '0.18.5: the single Start new\'s working refusal names the desk by its name, not its id');
+    r = await reopenOne('bk-tool', { session_id: 'sess-tool-old' });
+    eq([r.status, r.body.code, r.body.error], [409, 'working', `${bkToolName} is working. Its turn is not cut off: resume this conversation when it finishes.`],
+      '0.18.5: and a named resume\'s says to resume once the turn finishes');
+    // 0.18.5: a job report on a desk whose turn runs is said as working.
+    // The host forgets a job only when the process ends, so the report can
+    // be an earlier turn's; only a standing prompt outranks working.
+    await hostEvents([{ type: 'turn', channel: BF, agent: 'bk-job', role: 'tool', text: 'Bash: make' }, { type: 'state', channel: BF, agent: 'bk-job', state: 'working' }]);
+    await workFull();
+    r = await bulk('new', { channel: BF, agents: ['bk-job', 'bk-ask'] });
+    eq(r.body.results.map((x) => `${x.agent}:${x.ok}:${x.code ?? ''}`), ['bk-job:false:working', 'bk-ask:false:asking'],
+      '0.18.5: a desk both working and with a job report is said as working; one both working and asking still as asking');
+    r = await reopenOne('bk-job');
+    eq([r.status, r.body.code], [409, 'working'], '0.18.5: and so on the single Start new');
+    r = await reopenOne('bk-ask');
+    eq([r.status, r.body.code], [409, 'asking'], '0.18.5: where a prompt standing mid-turn is still asking');
+    await hostEvents([{ type: 'turn', channel: BF, agent: 'bk-job', role: 'assistant', text: 'made' }, { type: 'state', channel: BF, agent: 'bk-job', state: 'idle' }]);
+    await workFull();
+    r = await reopenOne('bk-job');
+    eq([r.status, r.body.code], [409, 'waiting'], '0.18.5: the fixture: bk-job idle again, its job report still standing, is waiting');
     await hostEvents([
       { type: 'waiting', channel: BF, agent: 'bk-job', waiting: null },
       { type: 'ask', channel: BF, agent: 'bk-ask', request_id: 'bk-ask-q', gone: true },
@@ -3752,10 +3776,21 @@ try {
       const b = src.indexOf('  /* ---------- a desk\'s place on the floor: the drawing ---------- */');
       if (a < 0 || b < 0 || b < a) throw new Error('the desk-place section was not found in src/ui/floor.js between its two section comments');
       const tmp = `./data/desk-place-${process.pid}.mjs`;
-      writeFileSync(tmp, `${src.slice(a, b)}\nexport { deskEmpty, deskRows, moveBlockedWords, hideRefusal };\n`);
+      writeFileSync(tmp, `${src.slice(a, b)}\nexport { deskEmpty, deskRows, moveBlockedWords, hideRefusal, bubbleSays };\n`);
       try { return await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
     })();
-    const { deskEmpty, deskRows, moveBlockedWords, hideRefusal } = lifted;
+    const { deskEmpty, deskRows, moveBlockedWords, hideRefusal, bubbleSays } = lifted;
+    // The thought bubble (0.18.5): a desk just spoken to says "Thinking…",
+    // except while it asks the operator something, when it quotes its last
+    // words; a compaction says so either way.
+    const spoken = { heard: true, last_message: { text: 'Shall I go on?' } };
+    eq([
+      bubbleSays(spoken, false, 'Thinking…'),
+      bubbleSays(spoken, true, 'Thinking…'),
+      bubbleSays({ heard: false, last_message: { text: 'Done.' } }, false, 'Thinking…'),
+      bubbleSays({ ...spoken, session: { compacting: { trigger: 'manual' } } }, true, 'Thinking…'),
+    ], ['Thinking…', 'Shall I go on?', 'Done.', 'Compacting the conversation (manual)…'],
+    '0.18.5: the bubble says Thinking… after a message, never while a permission or question waits on the operator');
     // The card's Move to another floor (#18), drawn disabled with Take a
     // desk's no_host words while no live host runs the desk — the page's
     // copy of the sentence held to the server's.
@@ -5814,7 +5849,7 @@ try {
       cut('  /* ---------- bulk selection: what the page decides ---------- */', '  /* ---------- bulk selection: the drawing ---------- */'),
       cut('  /* ---------- popouts: what the page decides ---------- */', '  /* ---------- meeting rooms: what the page decides ---------- */'),
       cut('  /* ---------- meeting rooms: what the page decides ---------- */', '  /* ---------- meeting rooms: the decisions end ---------- */'),
-      'export { meetingQuery, meetingOf, meetingPlace, meetingChip, meetingAddable, meetingEntry, meetingEntryWord, meetingItems, meetingShown, meetingShowClick, meetingShowLeft, meetingShowTitle, meetingHiddenNote, meetingResumePlan, meetingTo, meetingToClick, meetingToLeft, meetingToTitle, meetingToLine, meetingNudgeChip, meetingMentions, MEET_STATE_WORD, MEET_W, nudgePlan };',
+      'export { meetingQuery, meetingOf, meetingPlace, meetingChip, meetingAddable, meetingEntry, meetingEntryWord, meetingItems, meetingShown, meetingShowClick, meetingShowLeft, meetingShowTitle, meetingHiddenNote, meetingResumePlan, meetingReopenRefusal, meetingTo, meetingToClick, meetingToLeft, meetingToTitle, meetingToLine, meetingNudgeChip, meetingMentions, MEET_STATE_WORD, MEET_W, nudgePlan };',
     ].join('\n'));
     let pg;
     try { pg = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
@@ -5976,6 +6011,21 @@ try {
     ]), new Set(['lab|dee'])).map((x) => [x.agent, x.act, x.keep]);
     eq(keeps, [['bo', 'skip', true], ['cy', 'skip', true], ['dee', 'skip', true], ['ed', 'skip', false], ['fay', 'skip', false]],
       'a reason that may pass (host offline, an editor, out in a window) keeps the desk for the next Resume; one that will not (left, gone) does not');
+    // 0.18.5 (site-designer, 9639): a Resume the reopen route refuses for a
+    // job running or a question standing says what to do next, without
+    // "was not reopened:"; any other refusal keeps the route's words.
+    const refused = (code, message) => Object.assign(new Error(message), code ? { code } : {});
+    eq([
+      pg.meetingReopenRefusal('Bo', refused('waiting', 'Bo has a job running. Resume this conversation when the job is done.')),
+      pg.meetingReopenRefusal('Bo', refused('asking', 'Bo is waiting for you. Answer its question, then resume this conversation.')),
+      pg.meetingReopenRefusal('Bo', refused('working', 'Bo is working. Its turn is not cut off: resume this conversation when it finishes.')),
+      pg.meetingReopenRefusal('Bo', refused(null, 'HTTP 502')),
+    ], [
+      'Bo has a job running. Press Resume when it\'s done.',
+      'Bo is waiting for you. Answer its question, then press Resume.',
+      'Bo was not reopened: Bo is working. Its turn is not cut off: resume this conversation when it finishes.',
+      'Bo was not reopened: HTTP 502',
+    ], '0.18.5: a meeting\'s Resume on a desk with a job running, or a question standing, says what to press and when; other refusals keep "was not reopened:"');
 
     eq([pg.meetingTo(['a', 'b'], null), pg.meetingTo(['a', 'b'], new Set(['b', 'z']))], [['a', 'b'], ['b']], 'everyone by default; narrowed, only desks still in the room');
     eq([pg.meetingToLine(['a', 'b'], true, (x) => x.toUpperCase()), pg.meetingToLine(['a'], true, (x) => x)], ['everyone (A, B)', 'a'], 'the line over a message names who heard it');

@@ -2629,7 +2629,7 @@
     // heard you. This is the one case where the bubble is not a quotation.
     // A compacting desk says so in its bubble: it is doing nothing else, and
     // for 10–150 s a quotation of its last reply would read as idle.
-    const said = d.session?.compacting ? `Compacting the conversation (${d.session.compacting.trigger ?? 'auto'})…` : d.heard ? THINKING : d.last_message?.text;
+    const said = bubbleSays(d, state === 'needs-you', THINKING);
     if (said) {
       const lines = wrap(said, PER_LINE, BUBBLE_LINES);
       if (lines.length) {
@@ -3409,6 +3409,19 @@
       if (widthOf(at(mid)) <= maxW) lo = mid; else hi = mid - 1;
     }
     return { text: at(lo), cut: true };
+  }
+
+  /**
+   * What a desk's thought bubble says (see desk(), where it is drawn). A
+   * desk that has just been spoken to says "Thinking…", unless it is asking
+   * the operator something (`asking`: the red "!" is up): then it is not
+   * thinking, it is waiting on him, and "Thinking…" beside a standing prompt
+   * read as a desk still at work (0.18.5). It quotes its last words instead.
+   */
+  function bubbleSays(d, asking, thinking) {
+    if (d.session?.compacting) return `Compacting the conversation (${d.session.compacting.trigger ?? 'auto'})…`;
+    if (d.heard && !asking) return thinking;
+    return d.last_message?.text;
   }
 
   /* ---------- a desk's place on the floor: the drawing ---------- */
@@ -6934,6 +6947,19 @@
   }
 
   /**
+   * What a room says when the reopen route refuses a participant's Resume.
+   * A job running and a question standing are each said as what to do next
+   * (site-designer, 9639): the press that works is Resume again, once the job
+   * is done or the question answered, and "was not reopened:" in front of
+   * that read as a failure. Every other refusal keeps the route's words.
+   */
+  function meetingReopenRefusal(persona, err) {
+    if (err?.code === 'waiting') return `${persona} has a job running. Press Resume when it's done.`;
+    if (err?.code === 'asking') return `${persona} is waiting for you. Answer its question, then press Resume.`;
+    return `${persona} was not reopened: ${err?.message ?? err}`;
+  }
+
+  /**
    * What Resume does with each participant of a room as it ended
    * (`room.participants`, as the board recorded them), against the floor
    * now. `act`:
@@ -8295,7 +8321,7 @@
     } catch (err) {
       // The reopen route's own refusal: busy, an editor, a host offline —
       // each may pass, so the desk is kept for the next Resume.
-      meetingMissed(step.agent, `${step.persona} was not reopened: ${err.message ?? err}`, true);
+      meetingMissed(step.agent, meetingReopenRefusal(step.persona, err), true);
       return;
     }
     await meetingJoin(step.agent, {
@@ -11708,7 +11734,13 @@
   const post = async (path, body) => {
     const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const got = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(got.error ?? `HTTP ${r.status}`);
+    if (!r.ok) {
+      // The board's code goes with its words, so a caller can say a refusal
+      // in words of its own (a meeting's Resume on a busy desk).
+      const e = new Error(got.error ?? `HTTP ${r.status}`);
+      if (got.code) e.code = got.code;
+      throw e;
+    }
     return got;
   };
 
@@ -12120,8 +12152,8 @@
   // sending an agent somewhere and going with it. The payload is fetched
   // first because the floor may be one this page has not seen yet (a new
   // one by name), and a floor filter naming a floor the payload lacks is
-  // dropped back to all floors by render(). Take a desk's call is as it was:
-  // from all floors it opens the panel and leaves the view where it is.
+  // dropped back to all floors by render(). Take a desk follows too since
+  // 0.18.5: without it a take onto a new floor landed on all floors.
   window.floorOpenDesk = async (channel, agent, { follow = false } = {}) => {
     // A popout has one desk. A move made from its own card lands here once
     // the desk is seated on the new floor; the popout goes with it (#19).

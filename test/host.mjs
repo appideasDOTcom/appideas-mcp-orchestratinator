@@ -39,6 +39,10 @@ const HOST = `http://localhost:${PORT}`;
 const KEY = 'host-shared-secret';
 const CH = 'host-test';
 const FIX = resolve(`./data/host-fixture-${process.pid}`);
+// The fixture sits inside this repository's checkout: every host started
+// here stops its walk for a repository at the fixture, as the stand-in's
+// does (localScopeKey in host/identity.js).
+process.env.ORCH_HOST_SCOPE_CEILING = FIX;
 const HOME = `${FIX}/home`;
 const WATCH_SETTLE_MS = 2000;
 const SESSION_ID = '11111111-2222-3333-4444-555555555555';
@@ -377,7 +381,12 @@ const boundAs = (() => {
   const pick = (servers) => { const s = Object.values(servers || {}).find((x) => x && x.headers); if (!s) return null; const h = Object.fromEntries(Object.entries(s.headers).map(([k, v]) => [k.toLowerCase(), v])); return { channel: h['x-channel'] ?? null, agent: h['x-agent'] ?? null }; };
   const cfg = argv.indexOf('--mcp-config');
   if (cfg >= 0) return pick(read(argv[cfg + 1])?.mcpServers);
-  return pick(read(path.join(process.env.CLAUDE_CONFIG_DIR || os.homedir(), '.claude.json'))?.projects?.[process.cwd()]?.mcpServers) || pick(read(path.join(process.cwd(), '.mcp.json'))?.mcpServers);
+  // Local scope as Claude Code reads it: under the folder's repository root
+  // when it is in one (as mcp add files it, below), so a folder a
+  // repository has appeared above finds nothing there (0.18.5).
+  const FIXR = (() => { try { return fs.realpathSync(FIX); } catch { return FIX; } })();
+  const key = ((start) => { for (let at = start; (at.startsWith(FIX) || at.startsWith(FIXR)) && at !== FIX && at !== FIXR; at = path.dirname(at)) if (fs.existsSync(path.join(at, '.git'))) return at; return start; })(process.cwd());
+  return pick(read(path.join(process.env.CLAUDE_CONFIG_DIR || os.homedir(), '.claude.json'))?.projects?.[key]?.mcpServers) || pick(read(path.join(process.cwd(), '.mcp.json'))?.mcpServers);
 })();
 fs.appendFileSync(path.join(FIX, 'env.log'), JSON.stringify({ cwd: process.cwd(), key: process.env.ORCH_TEST_PANE_KEY ?? null, orch: Object.keys(process.env).filter((k) => k.startsWith('ORCH_') && k !== 'ORCH_TEST_PANE_KEY'), bound: boundAs }) + '\n');
 const newId = () => { const f = path.join(FIX, 'fresh-id.flag'); let id = null; try { id = fs.readFileSync(f, 'utf8').trim(); fs.rmSync(f, { force: true }); } catch {} return id || randomUUID(); };
@@ -1537,6 +1546,36 @@ try {
     writeFileSync(`${own}/.claude/settings.local.json`, '{ not json');
     eq([M.allowBoardTools(own, rec).ok, readFileSync(`${own}/.claude/settings.local.json`, 'utf8')], [false, '{ not json'], 'a settings file that is not JSON is left as it is');
   }
+  {
+    // The host's own write to ~/.claude.json (editLocalEntry, a desk inside
+    // a repository made above it, 0.18.5) keeps the file's mode and writes
+    // through a symlink (QA, #91 M-2: a 600 file became 644, and a link was
+    // replaced by a regular file with its target left behind).
+    const M = await import('../host/mcp.js');
+    const { statSync: st, lstatSync: lst, symlinkSync: ln } = await import('node:fs');
+    const dir = `${FIX}/cfg-write/desk`;
+    mkdirSync(dir, { recursive: true });
+    const body = (agent) => JSON.stringify({ projects: { [dir]: { mcpServers: { orchestratinator: { type: 'http', url: 'http://x/mcp', headers: { 'X-Channel': 'c', 'X-Agent': agent } } } } } }, null, 2);
+    const cfg = `${FIX}/cfg-write/claude.json`;
+    writeFileSync(cfg, body('before'));
+    chmodSync(cfg, 0o600);
+    const to = { url: 'http://x/mcp', channel: 'c', agent: 'after' };
+    eq(M.editLocalEntry(dir, 'orchestratinator', to, cfg).ok, true, 'the fixture: the entry is rewritten');
+    eq((st(cfg).mode & 0o777).toString(8), '600', 'a 600 ~/.claude.json stays 600 after the host rewrites an entry in it');
+    // A mode the umask would strip (group write, under 022) is kept too: the
+    // temporary file is chmod-ed, not only created with the mode.
+    chmodSync(cfg, 0o664);
+    eq(M.editLocalEntry(dir, 'orchestratinator', { ...to, agent: 'again' }, cfg).ok, true, 'the fixture: the entry is rewritten again');
+    eq((st(cfg).mode & 0o777).toString(8), '664', 'a 664 file stays 664, a mode the umask alone would have cut to 644');
+    const real = `${FIX}/cfg-write/real.json`;
+    const link = `${FIX}/cfg-write/linked.json`;
+    writeFileSync(real, body('before'));
+    chmodSync(real, 0o600);
+    ln(real, link);
+    eq(M.editLocalEntry(dir, 'orchestratinator', to, link).ok, true, 'the fixture: the entry is rewritten through a link');
+    eq([lst(link).isSymbolicLink(), JSON.parse(readFileSync(real, 'utf8')).projects[dir].mcpServers.orchestratinator.headers['X-Agent'], (st(real).mode & 0o777).toString(8)], [true, 'after', '600'],
+      'a symlinked ~/.claude.json is still a link after the write, and its target holds the new entry with its mode kept');
+  }
 
   /* ── the session picker and the reopen primitive ────────────────────────────
    * A desk's folder holds many conversations; the picker lists them and a
@@ -2292,6 +2331,59 @@ try {
       `the fixture: the bind has finished — ${host.log.split('\n').filter((l) => /imp-part/.test(l)).slice(-3).join(' | ')}`);
     eq(localCfg().projects?.[MONO]?.mcpServers?.orchestratinator, rootEntry, 'the import leaves the repository\'s own agent\'s binding exactly as it was');
     eq((await json('/api/floor/desk/leave', { channel: CH, agent: 'imp-part' })).status, 200, 'the fixture: left');
+
+    // A folder bound in local scope, and a repository made above it later
+    // (costmo's appideas-marketing, 2026-12-10: `git init` at the team's
+    // folder, six desks already bound). Claude Code then looks for the
+    // binding under the repository's root, finds none, and the desk's
+    // Claude Code had no board tools for a day. The host starts such a desk
+    // with a binding file of its own, written from its entry (0.18.5).
+    mkdirSync(`${FIX}/later-repo/desk one`, { recursive: true });
+    const LATER = realpathSync(`${FIX}/later-repo/desk one`);
+    eq((await pickedIn(LATER))?.path, LATER, 'the fixture: a plain folder, chosen in the folder dialog');
+    eq((await take({ host_id: 'host-test-1', path: LATER, channel: CH, agent: 'later-repo', open: false })).status, 200, 'the fixture: taken while no repository is above it');
+    assert(await until(async () => (deskOf(await floor(), 'later-repo')?.hosted?.live === true ? true : null), 20000), 'the fixture: it comes up live');
+    eq(deskOf(await floor(), 'later-repo')?.hosted?.scope, 'local', 'the fixture: bound in local scope, under its own folder');
+    const laterEntry = localCfg().projects?.[LATER]?.mcpServers?.orchestratinator;
+    mkdirSync(`${FIX}/later-repo/.git`, { recursive: true });
+    const envAt = existsSync(`${FIX}/env.log`) ? readFileSync(`${FIX}/env.log`, 'utf8').length : 0;
+    const launchedAt = argvLog().length;
+    eq((await chat('later-repo', 'hello after git init')).status, 200, 'a repository is made above it, and a message is sent');
+    const startedAs = await until(() => { const l = existsSync(`${FIX}/env.log`) ? readFileSync(`${FIX}/env.log`, 'utf8').slice(envAt).split('\n').filter(Boolean).map((x) => JSON.parse(x)).filter((e) => e.cwd === LATER) : []; return l.length ? l : null; }, 15000);
+    eq(startedAs?.at(-1)?.bound, { channel: CH, agent: 'later-repo' }, 'its Claude Code starts bound as the desk, though Claude Code finds no entry under the repository\'s root');
+    const laterArgv = (launches(launchedAt).at(-1) ?? '').split(' ');
+    eq(laterArgv.includes('--mcp-config'), true, 'by a binding file of its own');
+    eq(localCfg().projects?.[LATER]?.mcpServers?.orchestratinator, laterEntry, 'and its local-scope entry is left as it was, which is how the host still finds it by its folder');
+    eq(deskOf(await floor(), 'later-repo')?.hosted?.scope, 'local', 'still the folder\'s own desk, not a seat');
+    const laterFile = laterArgv[laterArgv.indexOf('--mcp-config') + 1];
+    // Everything else that writes its binding, with the repository still
+    // there: `claude mcp` run in the folder reaches the root's entry, never
+    // the folder's, so each edits the folder's entry where it is (0.18.5).
+    const LROOT = realpathSync(`${FIX}/later-repo`);
+    const rootCfg = () => localCfg().projects?.[LROOT]?.mcpServers ?? {};
+    // A rename, through the board's own route.
+    eq((await json('/api/admin/rename/agent', { channel: CH, agent: 'later-repo', to: 'later-two' })).status, 200, 'the fixture: renamed on the board');
+    eq(await until(() => (localCfg().projects?.[LATER]?.mcpServers?.orchestratinator?.headers?.['X-Agent'] === 'later-two' ? true : null), 15000), true,
+      'a rename rewrites the entry filed under the folder itself');
+    eq(rootCfg(), {}, 'and writes nothing under the repository\'s root');
+    eq(JSON.parse(readFileSync(laterFile, 'utf8')).mcpServers?.orchestratinator?.headers?.['X-Agent'], 'later-two', 'and the binding file its Claude Code was started with names the new agent too');
+    // A take of the same folder again, as the operator would to mend it.
+    const retake = await take({ host_id: 'host-test-1', path: LATER, channel: CH, agent: 'later-two', open: false });
+    eq(retake.status, 200, 'the fixture: the folder taken again');
+    assert(await until(() => (/later-two: bound .*later-repo\/desk one in local scope/.test(host.log) ? true : null), 15000), 'the take binds it again in local scope', host.log.split('\n').filter((l) => /later-two/.test(l)).slice(-4).join(' | '));
+    eq([localCfg().projects?.[LATER]?.mcpServers?.orchestratinator?.headers?.['X-Agent'], rootCfg()], ['later-two', {}],
+      'its entry is rewritten under the folder, and nothing is written under the root');
+    eq(deskOf(await floor(), 'later-two')?.hosted?.scope, 'local', 'and it is still the folder\'s own desk, not a seat');
+    // Leave, with another agent's binding at the repository's root, which
+    // the CLI's remove would have taken.
+    const rootAgent = { type: 'http', url: 'http://127.0.0.1:1/mcp', headers: { 'X-Channel': 'elsewhere', 'X-Agent': 'root-agent' } };
+    { const c = localCfg(); c.projects[LROOT] = { mcpServers: { orchestratinator: rootAgent } }; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(c, null, 2)); }
+    eq((await json('/api/floor/desk/leave', { channel: CH, agent: 'later-two' })).status, 200, 'the fixture: left from the floor');
+    eq(await until(() => (localCfg().projects?.[LATER]?.mcpServers?.orchestratinator ? null : true), 15000), true, 'Leave removes the entry filed under the folder itself');
+    eq(rootCfg().orchestratinator, rootAgent, 'and leaves the repository root\'s entry, another desk\'s, exactly as it was');
+    eq(existsSync(laterFile), false, 'and its binding file is gone');
+    { const c = localCfg(); delete c.projects[LROOT]; delete c.projects[LATER]; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(c, null, 2)); }
+    rmSync(`${FIX}/later-repo`, { recursive: true, force: true });
     { const c = localCfg(); delete c.projects[MONO]; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(c, null, 2)); }
   }
   await until(async () => (deskOf(await floor(), 'picked')?.hosted?.state === 'offline' ? true : null), 20000);

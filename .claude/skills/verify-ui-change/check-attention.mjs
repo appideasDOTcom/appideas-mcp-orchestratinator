@@ -151,9 +151,13 @@ const onFloorTab = (await get(alpha)).board;
 ok(ab.nudges === 1 && JSON.stringify(ab.board) === JSON.stringify(onFloorTab), 'in the app, a board-view tab still reports its floor (fay), and the board as a floor tab reads it', JSON.stringify([ab, onFloorTab]));
 const plain = await open({ base, view: 'floor', floor: 'alpha' });
 await plain.goto(`${base}/?floor=beta&view=board`);
-await sleep(3000);
+// Since 0.18.4 a browser's board tab reads the floor too: the board view's
+// bells are the board's own rows (boardFloorRead, fed by this poll). So it
+// reports what the app's board tab does; nothing in a browser reads it.
+for (let i = 0; i < 40 && JSON.stringify((await get(plain)).board) !== JSON.stringify((await get(alpha)).board); i++) await sleep(250);
 const pb = await get(plain);
-ok(pb.nudges === 0 && pb.board.nudges === 0, 'in a browser it polls nothing of the floor, as before, and so reports nothing', JSON.stringify(pb));
+const pbAlpha = (await get(alpha)).board;
+ok(pb.nudges === 1 && JSON.stringify(pb.board) === JSON.stringify(pbAlpha), 'in a browser a board-view tab reads the floor for its bells (0.18.4), so it reports its floor (fay) and the board as the app\'s does', JSON.stringify([pb, pbAlpha]));
 
 // The header's number (costmo, 2026-11-20): the app's own inside the app,
 // this instance's in a browser. The app's page here says it is 9.8.7.
