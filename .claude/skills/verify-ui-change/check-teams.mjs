@@ -574,7 +574,7 @@ await sleep(400);
 const glassOf = (a) => `(() => { const t = document.querySelector('#teams .tm-tile[data-tm-desk="${a}"]'); const sc = t.querySelector('svg.tm-scene'); const person = sc.querySelector('.person').getBoundingClientRect();
   return { fill: getComputedStyle(sc.querySelector('.glass .screen')).fill, marks: [...sc.querySelectorAll('.glass .tm-typing rect')].map((r) => Number(r.getAttribute('width'))),
     markFill: sc.querySelector('.glass .tm-typing rect') ? getComputedStyle(sc.querySelector('.glass .tm-typing rect')).fill : null,
-    text: [...sc.querySelectorAll('text')].filter((x) => x.closest('.glass')).map((x) => x.textContent).join(''), person: [Math.round(person.width * 100) / 100, Math.round(person.height * 100) / 100] }; })()`;
+    text: [...sc.querySelectorAll('.glass text')].length, person: [Math.round(person.width * 100) / 100, Math.round(person.height * 100) / 100] }; })()`;
 const glassNow = async (a) => JSON.parse(await page.evalJs(`JSON.stringify(${glassOf(a)})`));
 const oliCmds = (await floorJson()).channels.find((c) => c.channel === 'data')?.desks.find((d) => d.agent === 'oli')?.commands ?? [];
 const ned1 = await glassNow('ned');
@@ -588,9 +588,9 @@ const nedDark = await glassNow('ned');
 const oliDark = await glassNow('oli');
 await page.scheme(null);
 const rgb = (hex) => 'rgb(' + [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ') + ')';
-ok(ned1.fill === rgb('#0B8F5A') && ned1.markFill === 'rgb(255, 255, 255)' && ned1.marks.length === 4 && ned1.text === '', 'a working desk\'s glass is the tablet\'s green, with its marks and no words', J(ned1));
+ok(ned1.fill === rgb('#0B8F5A') && ned1.markFill === 'rgb(255, 255, 255)' && ned1.marks.length === 4 && ned1.text === 0, 'a working desk\'s glass is the tablet\'s green, with its marks and no words', J(ned1));
 ok(J(ned1.marks) !== J(ned2.marks) && ned2.marks.some((w) => w > 0), 'and the marks type on, half a second apart', J({ ned1: ned1.marks, ned2: ned2.marks }));
-ok(oliCmds.length > 0 && oli.fill === rgb('#E4E8ED') && oli.marks.length === 0 && oli.text === '', 'an idle desk with commands just run has a blank glass: nothing of the floor\'s commands', J({ oli, oliCmds }));
+ok(oliCmds.length > 0 && oli.fill === rgb('#E4E8ED') && oli.marks.length === 0 && oli.text === 0, 'an idle desk with commands just run has a blank glass, and no Teams glass holds a text row the floor\'s typewriter could type its commands on', J({ oli, oliCmds }));
 ok(nedDark.fill === rgb('#2FA872') && oliDark.fill === rgb('#262A31'), 'in the dark theme, the tablet\'s dark green and dark off', J({ ned: nedDark.fill, oli: oliDark.fill }));
 ok(J(oli.person) === J(maxG.person) && J(ned1.person) === J(maxG.person), 'and its figure is drawn the size of every other desk\'s (costmo\'s smaller Sales lead)', J({ oli: oli.person, ned: ned1.person, max: maxG.person }));
 await page.cmd('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });

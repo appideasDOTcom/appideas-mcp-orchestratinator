@@ -2141,7 +2141,7 @@
     }
     typeTeams(instant);
     if (!moved) return;
-    for (const el_ of document.querySelectorAll('svg.room .desk')) {
+    for (const el_ of document.querySelectorAll('svg.room .desk, svg.tm-scene')) {
       paintScreen(el_, ui.screens.get(screenKey(el_.dataset.channel, el_.dataset.agent)));
     }
   }
@@ -2762,6 +2762,8 @@
     g.appendChild(el('rect', { x: TEAM_SCENE.x, y: FACE_Y, width: TEAM_SCENE.w, height: 10, rx: 3, class: 'deskTop' }));
     monitorOn(g, waits);
     const gl = g.querySelector('svg.glass');
+    // No text rows on this glass at all, so the typewriter (which paints every
+    // svg.tm-scene's rows from the floor's own screens) has nothing to type on.
     gl.querySelector('.screenText')?.remove();
     if (glass) gl.classList.add(glass === 'on' ? 'tm-on' : 'tm-needs');
     if (glass === 'on' && !waits) {
