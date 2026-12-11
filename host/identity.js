@@ -293,7 +293,10 @@ export function localEntries(dir, file = claudeConfigPath()) {
   for (const [name, s] of Object.entries(servers && typeof servers === 'object' ? servers : {})) {
     const channel = header(s?.headers, 'X-Channel');
     const agent = header(s?.headers, 'X-Agent');
-    if (channel && agent && typeof s?.url === 'string') entries.push({ name, board: originOf(s.url), channel, agent });
+    // `url` and `key` as written (the key unexpanded, a `${VAR}` kept as
+    // one), for a rename, which writes the entry again under new names and
+    // nothing else changed (Host.rename).
+    if (channel && agent && typeof s?.url === 'string') entries.push({ name, board: originOf(s.url), channel, agent, url: s.url, key: header(s.headers, 'X-Orchestratinator-Key') ?? null });
   }
   return { ok: true, entries };
 }

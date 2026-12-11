@@ -8,6 +8,7 @@ import { createFloorRouter, deliverable, nudgeable, viewerOf, guestOf, guestFloo
 // The same derivation the store uses, so a row for an agent with no persona row
 // yet shows the name it is about to be given rather than a raw id for one poll.
 import { humanName } from './db.js';
+import { createTeamsLayoutRouter } from './teams-layout.js';
 import { PALETTE, SHIRTS, DEFAULT_HAIR, DEFAULT_SKIN } from './palette.js';
 import {
   agentBoard, agentKey, agentLoadIndex, channelCounts, index, iso, ZERO_COUNTS,
@@ -689,6 +690,8 @@ export function createWebRouter({ store, sessions, sessionStats, meta, auth, clo
   router.use(floorRouter.guestSeen);
   if (updates) router.use('/api/admin/update', updates.router(auth));
   router.use('/api/admin', createAdminRouter({ store, auth, closeSessionsFor, meta }));
+  // The Teams view's layout, each operator's own (0.18.4, src/teams-layout.js).
+  router.use(createTeamsLayoutRouter({ store, auth }));
   // The floor's own endpoints — ingest, state, per-desk turns, casting. Mounted
   // ahead of the static handler so /api/floor never falls through to index.html.
   router.use(floorRouter);
@@ -719,6 +722,9 @@ export function createWebRouter({ store, sessions, sessionStats, meta, auth, clo
     // walk_away_rev: how many times it has been changed, so a page's pin over
     // an older poll gives way to another client's newer change (keepWalk).
     state.push = { walk_away: walkAwayOn(store), walk_away_rev: walkAwayRev(store) };
+    // Renames still being applied by a host (0.18.4): the board view's row
+    // reads "Renaming…", or the host's words when it could not.
+    state.renaming = store.renamingList?.() ?? [];
     res.json(state);
   });
 

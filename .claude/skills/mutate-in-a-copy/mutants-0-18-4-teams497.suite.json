@@ -1,0 +1,86 @@
+[
+ [
+  "task 497: no Claude Code running reads Idle, not the tablet's Asleep",
+  "floor",
+  "src/ui/teams.js",
+  "    if (h.window_open !== true) return 'stopped';\n",
+  ""
+ ],
+ [
+  "task 497: working outranks a standing prompt (the floor's order, not the tablet's)",
+  "floor",
+  "src/ui/teams.js",
+  "    const p = d.permission;\n    if (p && typeof p === 'object' && typeof p.request_id === 'string') return 'asking';\n    const mine",
+  "    const p = d.permission;\n    if (d.working === true) return 'working';\n    if (p && typeof p === 'object' && typeof p.request_id === 'string') return 'asking';\n    const mine"
+ ],
+ [
+  "task 497: another operator's api_error reads Needs you",
+  "floor",
+  "src/ui/teams.js",
+  "if (s.awaiting_code === 'api_error') return mine ? 'asking' : 'idle';",
+  "if (s.awaiting_code === 'api_error') return 'asking';"
+ ],
+ [
+  "task 497: a Claude Code that ended by itself reads Error",
+  "floor",
+  "src/ui/teams.js",
+  "if (s.awaiting_kind === 'error' && s.awaiting_code !== 'agent_exited') {",
+  "if (s.awaiting_kind === 'error') {"
+ ],
+ [
+  "task 497: waiting is said while working",
+  "floor",
+  "src/ui/teams.js",
+  "if (state === 'idle' && d?.waiting) return",
+  "if (d?.waiting) return"
+ ],
+ [
+  "task 497: another operator's prompt reads Needs you",
+  "floor",
+  "src/ui/teams.js",
+  "if (p && typeof p === 'object' && p.answerable === false) {",
+  "if (false) {"
+ ],
+ [
+  "task 497: the where line repeats a building that is the computer",
+  "floor",
+  "src/ui/teams.js",
+  "return !building || building === place ? place : `${building} \u00b7 ${place}`;",
+  "return !building ? place : `${building} \u00b7 ${place}`;"
+ ],
+ [
+  "task 497: a meeting's height leaves out its members",
+  "floor",
+  "src/ui/teams.js",
+  "MEET_HEAD + (n ? BODY_GAP + Math.ceil(n / across) * meetTile : 0);",
+  "MEET_HEAD;"
+ ],
+ [
+  "task 497: the where line keeps the desktop app's \" (app)\"",
+  "floor",
+  "src/ui/teams.js",
+  ".map((h) => String(h).replace(/ \\(app\\)$/, ''))",
+  ""
+ ],
+ [
+  "glass: an idle desk lit",
+  "floor",
+  "src/ui/teams.js",
+  "    if (state === 'working' || tag?.tone === 'waiting') return 'on';",
+  "    if (state === 'working' || state === 'idle' || tag?.tone === 'waiting') return 'on';"
+ ],
+ [
+  "glass: another's prompt amber",
+  "floor",
+  "src/ui/teams.js",
+  "    if ((state === 'asking' || state === 'error') && tag?.tone !== 'quiet') return 'needs';",
+  "    if (state === 'asking' || state === 'error') return 'needs';"
+ ],
+ [
+  "glass: waiting not lit",
+  "floor",
+  "src/ui/teams.js",
+  "    if (state === 'working' || tag?.tone === 'waiting') return 'on';",
+  "    if (state === 'working') return 'on';"
+ ]
+]

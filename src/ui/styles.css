@@ -238,21 +238,37 @@ main {
   border-bottom: 1px solid var(--border);
 }
 .channel-name { font-family: var(--mono); font-size: 13px; font-weight: 600; white-space: nowrap; }
-.channel-stats { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+/* 0.18.4 (site-designer): the head's first line is the name and its pencil,
+   then the floor's bell and the trash at the right; the stats are a line of
+   their own, left-aligned under the name, so a count gaining a digit moves
+   nothing (right-aligned, their left edge moved with "7 msgs" to "12 msgs"). */
+.channel-stats { flex-basis: 100%; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.channel-head > .b-bell-all { margin-left: auto; align-self: center; }
 .channel-stats b { font-weight: 600; color: var(--text); }
 
 .agent {
   display: grid;
   /* Third column holds the operator affordance; it collapses to nothing when the
      board is read-only, so the row is unchanged for a browser that can't write. */
-  grid-template-columns: 9px 1fr auto;
+  /* 0.18.4: the bell's column (site-designer's B1 change), before the trash:
+     one x for every bell on the card, so the eye runs down them. */
+  grid-template-columns: 9px 1fr 24px auto;
   gap: 9px;
   padding: 9px 12px;
   border-top: 1px solid var(--border);
 }
 .agent:first-child { border-top: none; }
 .agent .dot { margin-top: 6px; }
-.agent-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* One line, never wrapped (0.18.4): the bell's slot is reserved after the
+   state chip (Rule 0), and with wrapping on, an empty slot pushed a long
+   chip's row onto a second line at an ordinary width. The chip gives way
+   instead: it already ellipsizes, and nothing else on the line shrinks. */
+.agent-line { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
+.agent-line > * { flex-shrink: 0; }
+.agent-line > .state { flex-shrink: 1; min-width: 0; }
+/* The grid's 1fr column would otherwise hold the line at its content's width. */
+.agent > div:not(.row-acts) { min-width: 0; }
+.agent > .b-bell, .agent > .b-bell-slot { align-self: start; width: 24px; height: 24px; }
 /* The name reads as a name — the id beside it keeps the monospace, so the two
    are told apart by shape before you have read either. */
 .agent-name { font: 600 13.5px var(--sans); letter-spacing: -.01em; }
@@ -275,6 +291,55 @@ main {
    tabbed to is not a control. */
 .pencil:focus-visible { visibility: visible; outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); }
 .agent-sub { font-size: 11.5px; color: var(--muted); font-family: var(--mono); margin-top: 2px; }
+
+/* ── 0.18.4: the persona opens the name-and-look dialog; the pencil renames
+   the id inline (site-designer's SPEC C). Every slot is drawn always and
+   shown by visibility, so nothing moves when a control comes or goes
+   (Rule 0). While editing, the field is an overlay from the id's left edge
+   to 8 px short of the bell (fitIdOver, at least 160 px), on --surface, so
+   the id and its slots stay in the flow underneath and nothing moves; the
+   id's font, its border an inset shadow (site-designer's amended C2). */
+.persona-btn { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; text-align: left; }
+.persona-btn:hover { text-decoration: underline; text-underline-offset: 2px; }
+.persona-btn:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 3px; }
+.idbox { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.idbox .agent-id, .idbox .channel-id { white-space: nowrap; }
+.channel-id { font: inherit; }
+.channel-title { font-family: var(--sans); }
+.channel-title + .channel-name .channel-id { color: var(--muted); font-weight: 500; font-size: 11px; }
+.id-slots { display: inline-flex; gap: 0; }
+.id-slot { display: inline-grid; place-items: center; width: 20px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); font: 12px var(--sans); line-height: 1; cursor: pointer; }
+span.id-slot { cursor: default; }
+.idbox .pencil { visibility: hidden; padding: 0; }
+.idbox:hover .pencil, .agent-line:hover .agent-id + .id-slots .pencil, .channel-head:hover .floor-id .pencil, .idbox .pencil:focus-visible { visibility: visible; }
+.idbox.editing { position: relative; }
+.id-over { position: absolute; left: 0; top: 0; height: 100%; z-index: 2; display: flex; align-items: center; min-width: 160px; background: var(--surface); }
+.id-btn { flex: none; display: inline-grid; place-items: center; width: 20px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); font: 12px var(--sans); line-height: 1; cursor: pointer; }
+.id-ok:hover:not(:disabled), .id-cancel:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.id-ok:disabled { opacity: .4; cursor: default; }
+.id-edit {
+  font: inherit; font-family: var(--mono); font-size: 11px; line-height: inherit; color: var(--text);
+  flex: 1 1 auto; height: var(--idh, 18px); box-sizing: border-box; width: auto; min-width: 0; margin: 0; padding: 0 2px; border: 0; border-radius: 3px; background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--accent); outline: none;
+}
+.floor-id .id-edit { font-size: 13px; font-weight: 600; }
+.id-glass { color: var(--muted); }
+.id-note { color: var(--muted); }
+.id-note.danger { color: var(--danger, #c0392b); }
+
+/* ── 0.18.4: the board's bell (SPEC B). A 16 px glyph in a 24 px target,
+   reserved always; shown only while somebody is due. Autopilot is a ring,
+   solid when on, dashed amber when paused, as on the floor. */
+.b-bell { position: relative; display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: default; visibility: hidden; }
+.b-bell.shown { visibility: visible; }
+.b-bell > .lw-g { width: 16px; height: 16px; }
+.b-bell.due { color: var(--accent); cursor: pointer; }
+.b-bell.due:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.b-bell.auto { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.b-bell.auto-paused { outline: 1.5px dashed var(--caution-ink, #8a5a00); outline-offset: -2px; }
+.b-bell:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+.b-bell-all { width: auto; min-width: 24px; padding: 0 4px; border-radius: 12px; gap: 2px; grid-auto-flow: column; align-self: center; }
+.b-count { font: 600 11px var(--mono); display: inline-block; width: 2ch; text-align: left; }
 
 .presence { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 
@@ -2732,3 +2797,128 @@ body.listwin { background: var(--bg); }
 .dlg-team .tw-path b { color: var(--text); font-weight: 600; }
 .dlg-team .tw-tag { font: 600 10px var(--sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; flex: none; }
 .dlg-team .tw-tag.new { color: var(--idle-ink); border-color: color-mix(in srgb, var(--idle-ink) 45%, transparent); }
+
+/* ─── The Teams view (0.18.4) ─────────────────────────────────────────────────
+   site-designer's SPEC.md, section A, and Rule 0: every count, button and
+   grip has its room whether it is shown or not, and showing is visibility.
+   The lengths here are the ones teamHeight() in teams.js counts with
+   (TEAM_PAD, CARD_HEAD, TILE_PAD, PLATE_H, MEET_BORDER, MEET_PAD, MEET_HEAD, BODY_GAP):
+   change both or neither, or a re-deal balances heights the page does not
+   draw. Scoped under #teams and body.view-team. */
+#teams { display: none;
+  /* The tablet's state colours (designTokens, task 497): working green; idle,
+     asleep and offline its muted grey (--needs-muted is the same pair). */
+  --tm-working: #058351; --tm-error: #C2410C; --tm-meet-edge: #7C8693;
+  /* The tablet's glass (deskScreenOff / Working / Needs, costmo 2026-12-11). */
+  --tm-glass-off: #E4E8ED; --tm-glass-on: #0B8F5A; --tm-glass-needs: #F7943F; }
+@media (prefers-color-scheme: dark) { #teams { --tm-working: #4CC38A; --tm-error: #F07A5A;
+  --tm-glass-off: #262A31; --tm-glass-on: #2FA872; } }
+body.view-team #teams { display: block; padding: 16px 24px 24px; }
+body.view-team main { max-width: none; padding: 0; }
+body.view-team main > .panel { display: none; }
+
+#teams .tm-top { display: flex; align-items: center; gap: 8px; height: 32px; margin-bottom: 12px; }
+#teams .tm-count { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#teams .tm-flex { flex: 1 1 auto; min-width: 0; }
+#teams .tm-new { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--accent); cursor: pointer; flex: none; }
+#teams .tm-new svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+#teams .tm-new svg circle { fill: transparent; transition: fill .12s; }
+#teams .tm-new:hover svg circle,
+#teams .tm-new:focus-visible svg circle { fill: color-mix(in srgb, var(--accent) 16%, transparent); }
+
+/* Nudge all: the tablet's bell in an accent circle, its count on a badge. */
+#teams .tm-all { position: relative; flex: none; width: 36px; height: 28px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+#teams .tm-allBell { position: absolute; left: 2px; top: 2px; width: 24px; height: 24px; border-radius: 999px; background: var(--accent); display: flex; align-items: center; justify-content: center; }
+#teams .tm-allBell svg { width: 16px; height: 16px; color: var(--surface); }
+#teams .tm-allN { position: absolute; right: 0; top: 0; min-width: 16px; height: 16px; padding: 0 3px; box-sizing: border-box; border-radius: 999px; border: 1px solid var(--accent); background: var(--surface); color: var(--accent); font: 600 10px/14px var(--sans); text-align: center; }
+#teams .tm-all:hover .tm-allBell { background: color-mix(in srgb, var(--accent) 85%, var(--text)); }
+#teams .tm-all:disabled { cursor: progress; opacity: .7; }
+
+#teams .tm-cols { display: flex; align-items: flex-start; gap: 14px; }
+#teams .tm-col { position: relative; display: flex; flex-direction: column; gap: 14px; flex: none; min-height: 40px; }
+
+#teams .tm-card { position: relative; box-sizing: border-box; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 0 12px; }
+#teams .tm-head { display: flex; align-items: center; gap: 6px; height: 52px; cursor: grab; user-select: none; -webkit-user-select: none; outline: none; touch-action: none; }
+#teams .tm-head:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: 6px; }
+#teams .tm-fold { flex: none; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+#teams .tm-fold svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform 150ms ease; }
+#teams .tm-card.folded .tm-fold svg { transform: rotate(-90deg); }
+#teams .tm-titles { display: flex; flex-direction: column; min-width: 0; flex: 0 1 auto; }
+#teams .tm-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; height: 20px; }
+#teams .tm-name { font-size: 15px; line-height: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+#teams .tm-where { font-size: 12px; line-height: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#teams .tm-counts { flex: 0 1000 auto; min-width: 0; font-size: 12px; line-height: 18px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The tablet's header buttons (task 497): an outlined circle, its glyph in
+   the accent. Start a meeting, then "+" at the right edge. */
+#teams .tm-circle { flex: none; box-sizing: border-box; width: 32px; height: 32px; }
+#teams button.tm-circle { display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid var(--tm-meet-edge); border-radius: 999px; background: var(--surface); color: var(--accent); cursor: pointer; }
+#teams button.tm-circle svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#teams button.tm-circle:hover, #teams button.tm-circle:focus-visible { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+#teams button.tm-circle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+#teams .tm-body { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; }
+#teams .tm-meets { display: contents; }
+#teams .tm-card.folded .tm-body, #teams .tm-card.tm-none .tm-body { display: none; }
+#teams .tm-grid { display: grid; }
+
+#teams .tm-tile { padding: 4px; min-width: 0; cursor: pointer; border-radius: 8px; outline: none; }
+#teams .tm-tile:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+#teams .tm-tile:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+#teams .tm-art { position: relative; aspect-ratio: 160 / 74; }
+#teams .tm-art svg.tm-scene { display: block; width: 100%; height: 100%; overflow: visible; }
+#teams .tm-bell { position: absolute; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 999px; background: transparent; cursor: pointer; }
+#teams .tm-bell.blocked { cursor: default; }
+#teams .tm-bell:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#teams .tm-art:has(.tm-bell:not(.blocked):hover) .bell .bellDome { fill: color-mix(in srgb, var(--accent) 55%, var(--surface)); }
+/* The bell is not pressed through the drawing here; its button is. 0.4 when
+   it cannot ring (A8). Its fill: due in the accent, just nudged quieter. */
+svg.tm-scene .bell { cursor: inherit; pointer-events: none; }
+svg.tm-scene .bell.blocked { opacity: .4; }
+svg.tm-scene .bell.tm-due:not(.blocked) .bellDome, svg.tm-scene .bell.tm-due:not(.blocked) .bellBase { fill: var(--accent); }
+svg.tm-scene .bell.tm-quiet:not(.tm-due) > :not(.bellAuto):not(.bellRing) { opacity: .55; }
+svg.tm-scene .bell.auto-paused .bellAuto { stroke: var(--caution-ink); }
+/* The nameplate is a box (the tablet's, task 497): the name centred on two
+   lines, the state's row under it, held at one height so a row of plates
+   ends level. 66 tall in all: PLATE_H in teams.js. */
+#teams .tm-nameplate { box-sizing: border-box; height: 66px; margin-top: 4px; padding: 6px 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); display: flex; flex-direction: column; align-items: center; gap: 2px; }
+#teams .tm-plate { width: 100%; height: 32px; font-size: 13px; line-height: 16px; font-weight: 600; text-align: center; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+#teams .tm-tile.tm-faded .tm-plate { color: var(--muted); }
+#teams .tm-state { box-sizing: border-box; height: 18px; max-width: 100%; display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--needs-muted); white-space: nowrap; overflow: hidden; }
+#teams .tm-state[data-tone="working"] { color: var(--tm-working); }
+#teams .tm-state[data-tone="error"] { color: var(--tm-error); }
+#teams .tm-state[data-tone="waiting"] { color: var(--caution-ink); }
+#teams .tm-state.tm-chip { padding: 0 8px; border-radius: 999px; background: var(--attention); color: #1B1B1B; }
+#teams .tm-sWord { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#teams .tm-sIcon { flex: none; display: flex; }
+#teams .tm-sIcon svg { display: block; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#teams .tm-sIcon svg .fill { fill: currentColor; stroke: none; }
+#teams .tm-chip .tm-sIcon svg { width: 12px; height: 12px; }
+#teams .tm-hourglass { transform-box: fill-box; transform-origin: center; animation: hourglass-turn 4s linear infinite; }
+svg.tm-scene .tm-fade .person { opacity: .45; }
+/* The glass is the tablet's, whatever the floor's own .desk.<state> .screen
+   rules say: green while working (or waiting on a job), amber for a prompt or
+   error that is this viewer's, else off. The marks are white at .88. */
+svg.tm-scene .desk .glass .screen { fill: var(--tm-glass-off); }
+svg.tm-scene .desk .glass.tm-on .screen { fill: var(--tm-glass-on); }
+svg.tm-scene .desk .glass.tm-needs .screen { fill: var(--tm-glass-needs); }
+svg.tm-scene .tm-typing rect { fill: #FFFFFF; opacity: .88; }
+
+/* A meeting (the tablet's MeetingBox, task 497): a box at the top of the
+   team, its members drawn as their desks in the team's own grid. */
+#teams .tm-meet { box-sizing: border-box; padding: 8px; border: 2px solid var(--tm-meet-edge); border-radius: 14px; background: var(--bg); cursor: pointer; outline: none; }
+#teams .tm-meet:hover { border-color: color-mix(in srgb, var(--accent) 60%, var(--tm-meet-edge)); }
+#teams .tm-meet:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+#teams .tm-meetHead { display: flex; align-items: center; gap: 6px; height: 28px; }
+#teams .tm-meetIcon svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#teams .tm-meetName { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#teams .tm-meetOpen { flex: none; font-size: 13px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+#teams .tm-meetGrid { margin-top: 8px; }
+#teams .tm-tile.tm-inert { cursor: inherit; }
+#teams .tm-tile.tm-inert:hover { background: transparent; }
+
+/* A7: the card lifts and follows the pointer, open or not as its header
+   alone; where it will land is a dashed gap of its own height. */
+#teams .tm-card.tm-lifted { position: fixed; z-index: 50; margin: 0; pointer-events: none; box-shadow: 0 8px 24px rgb(0 0 0 / .18); opacity: .92; }
+#teams .tm-card.tm-lifted .tm-body { display: none; }
+#teams .tm-gap { box-sizing: border-box; border: 1.5px dashed var(--accent); border-radius: 10px; flex: none; }
+body.tm-dragging, body.tm-dragging * { cursor: grabbing !important; }

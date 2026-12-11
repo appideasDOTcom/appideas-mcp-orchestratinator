@@ -509,6 +509,10 @@ export const PASSING_ERRORS = new Set([
   'not_delivered', 'not_taken', 'exited', 'no_process', 'stale_request', 'upload_failed', 'legacy_busy',
   'busy', 'refused', 'picker', 'empty', 'bad_decision', 'no_answer', 'press_failed', 'signin_failed', 'released',
   'bind_failed', 'bind_refused', 'seat_failed', 'seat_refused', 'seat_no_editor', 'reopen_failed', 'unbind_failed', 'no_key',
+  // A host that could not rewrite a folder's binding to a new id (0.18.4):
+  // the rename stands on the board and the alias carries it, so nothing the
+  // operator does next is stopped by it. Said on the desk and on the board's row.
+  'rename_failed',
 ]);
 
 /** A desk's Claude Code ended by a stop somebody asked for, in the host's sentence. */
@@ -623,6 +627,9 @@ export function markNudges(out, nudged = null, nowMs = Date.now(), auto = null) 
 export function operatorAct(req, status = null) {
   if (req?.method !== 'POST' || req?.relay?.role === 'guest') return false;
   if (!/^\/api\/(floor|admin)\//.test(req.path ?? '') || /^\/api\/floor\/meeting\/(touch|hold|end|open)$/.test(req.path)) return false;
+  // The Teams view's layout (0.18.4): a page saves it by itself when a
+  // resize re-deals the columns, so it is a window, not a person.
+  if (req.path === '/api/floor/teams-layout') return false;
   return status == null || status < 400;
 }
 
@@ -3213,6 +3220,37 @@ export function protocolRefusal({ board, host }) {
   return `${name} is ${which} this board: it ${speaks} and the board speaks protocol ${b} (${bv}). The two must match. ${fix}`;
 }
 
+/**
+ * Move what the board holds in memory about a desk to its new id after a
+ * rename (0.18.4): a standing prompt, a delivery note, a waiting job, the
+ * quiet time after a nudge, and the rest. `move(key)` gives a key's new
+ * form, or null to leave it. Without this, a prompt standing on the desk
+ * left the floor until the host's next heartbeat said it again under the
+ * new name, up to a minute.
+ */
+export function rekeyLive(live, move) {
+  for (const m of Object.values(live)) {
+    if (m instanceof Map) {
+      for (const k of [...m.keys()]) {
+        if (typeof k !== 'string') continue;
+        const nk = move(k);
+        if (!nk || nk === k) continue;
+        const v = Map.prototype.get.call(m, k);
+        const behind = m.behind?.get(k);
+        if (m.behind) m.behind.delete(k);
+        Map.prototype.delete.call(m, k);
+        Map.prototype.set.call(m, nk, v);
+        if (behind) m.behind.set(nk, behind);
+      }
+    } else if (m instanceof Set) {
+      for (const k of [...m]) {
+        const nk = typeof k === 'string' ? move(k) : null;
+        if (nk && nk !== k) { m.delete(k); m.add(nk); }
+      }
+    }
+  }
+}
+
 export function createLive() {
   const partial = new Map();   // deskKey -> text of the reply so far
   /** What each host's protocol probe said about its Claude Code (task 351,
@@ -3646,6 +3684,12 @@ function applyHostEvent(store, live, hostId, ev) {
   // A desk just bound from the floor has no row until this says so — and if
   // it was another host's before (a folder moved between machines), it is
   // this host's now. So this one event is taken before the ownership check.
+  // A host has rewritten a renamed desk's binding (0.18.4). The board's
+  // records moved when the operator pressed ✓; this only ends the "Renaming…".
+  if (str(ev.type) === 'renamed') {
+    store.renamingDone?.(hostId, channel, agent);
+    return true;
+  }
   if (str(ev.type) === 'bound') {
     const cwd = str(ev.cwd);
     if (!cwd) return false;
@@ -4415,6 +4459,9 @@ function applyHostEvent(store, live, hostId, ev) {
     }
 
     case 'error': {
+      // A rename the host could not carry out (0.18.4): the board's row for it
+      // says so ("Renaming…" ends, with the host's words).
+      if (str(ev.code) === 'rename_failed') store.renamingFailed?.(hostId, channel, agent, str(ev.message));
       // Whatever else this is, nothing is quietly on its way any more. Leaving
       // the note up would have the desk showing "queued" beside the error
       // explaining that it was not — and the browser hands the words back to
@@ -5463,6 +5510,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // new one's CLAUDE.md, bind every agent). A host from before says
     // nothing and is refused a team in words (POST /api/floor/team).
     store.setHostTeams?.(hostId, req.body?.teams === true);
+    // `renames`: it rewrites a folder's binding to a renamed floor's or agent's
+    // new id (`rename` work, 0.18.4). A host from before is refused a rename in
+    // words (renameRefusal).
+    store.setHostRenames?.(hostId, req.body?.renames === true);
     // Its clock (0.17.7, QA's F1): how far ahead of the board's it runs, so a
     // desk's last work and an error read off its transcript, both on its
     // clock, are bounded by its own now (noteWorked). Read on arrival, a
@@ -5905,6 +5956,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       for (const hostId of askAutopilot()) live.wake(hostId);
     } catch { /* the next tick looks again */ }
     try { noticeSessions(); } catch (err) { console.error(`[floor] sessions notices: ${err.message}`); }
+    try { noticeRenames(); } catch (err) { console.error(`[floor] rename notices: ${err.message}`); }
     try { passLeadMail(); } catch (err) { console.error(`[floor] lead mail: ${err.message}`); }
   }, Number(process.env.ORCH_FLOOR_TICK_MS) || 5000).unref();
 
@@ -6431,6 +6483,15 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // `owner`: the owner's name as the board last verified it (relay hello),
     // so the page names whose a desk is rather than "the board owner".
     const out = { ...buildFloor(store, live, sessions), viewer: viewerOf(req), owner: store.ownerName?.() ?? null, mobile_api: MOBILE_API, capabilities: MOBILE_CAPABILITIES, models: MODEL_CHOICES, efforts: EFFORT_LEVELS, starting: live.starting() };
+    // Every rename's old id and new (0.18.4), so a page whose address names
+    // an old floor or agent (a floor tab, a popout, a phone's remembered
+    // place) follows it to the new one. The board resolves old ids itself;
+    // this is for what a page shows and keeps.
+    // A guest is told only of its own floors' renames: an alias names a floor.
+    const floorsHere = req.relay?.role === 'guest' ? new Set((out.channels ?? []).map((c) => c.channel)) : null;
+    out.renamed = (store.listAliases?.() ?? [])
+      .filter((a) => !floorsHere || floorsHere.has(a.kind === 'agent' ? a.channel : a.new))
+      .map((a) => ({ kind: a.kind, channel: a.kind === 'agent' ? a.channel : null, from: a.old, to: a.new, at: iso(a.at) }));
     // Whose each desk is, for this viewer (board.relay v6; desktop-dev's
     // walk: Pat's floor said "1 need you", with the red mark, for a question
     // only Chris can answer). `mine` is false on another operator's desk; its
@@ -7070,6 +7131,132 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     req.on('close', stop);
   }
 
+  /* ───────────── renaming an id: a floor's, or an agent's (0.18.4) ───────────── */
+  //
+  // costmo, 2026-12-10, by dialog: the board view's rename changes the
+  // IDENTITY (what messages route by and each folder's binding carries), not
+  // the display name. The records move here at once (src/rename.js), the old
+  // id stays an alias for good, each host rewrites the folders' bindings
+  // (`rename` work) with no Claude Code stopped, and each renamed desk is
+  // told in one quiet line the next time its Claude Code runs. Nobody is
+  // woken by a rename, and nothing asks first: the alias makes a rename
+  // undoable by another one (site-designer's SPEC C3).
+
+  /** A host that cannot carry out a rename, in words, or null. */
+  function renameRefusal(desks) {
+    for (const d of desks) {
+      if (store.hostTakesRenames?.(d.host_id)) continue;
+      const name = store.listHosts().find((h) => h.host_id === d.host_id)?.name ?? d.host_id;
+      return { error: `${name} runs a build from before renames, so ${d.agent}'s folder there would keep the old name. Update it, then rename again.`, code: 'old_host', host: name };
+    }
+    return null;
+  }
+
+  /** The line a renamed desk is told (SPEC C5, site-designer's words, wholly one tag so it is a quiet line). */
+  function renameNoticeText(kind, from, to, agent) {
+    const what = kind === 'channel' ? `This floor is now ${to} (was ${from}).` : `You are now ${to} (was ${from}) on this floor.`;
+    const tail = kind === 'channel'
+      ? `Update your docs to the new name; messages and calls that still name ${from} reach it.`
+      : `Update your docs to the new name; messages to ${from} still reach you.`;
+    return `<board-rename>${what} ${tail} Your board tools already speak as ${kind === 'channel' ? `${to}/${agent}` : to}. This note needs no reply.</board-rename>`;
+  }
+
+  /** Each renamed desk's line, then the host work that rewrites its binding. */
+  function applyRename(kind, channel, from, to, desks) {
+    const owed = {};
+    for (const d of desks) {
+      const old = kind === 'channel' ? { channel: from, agent: d.agent } : { channel, agent: from };
+      const now = kind === 'channel' ? { channel: to, agent: d.agent } : { channel, agent: to };
+      store.enqueueHostWork(d.host_id, old.channel, old.agent, 'rename', { to: now });
+      owed[d.host_id] = (owed[d.host_id] ?? 0) + 1;
+      live.wake(d.host_id);
+    }
+    return owed;
+  }
+
+  function moveLive(kind, channel, from, to) {
+    if (kind === 'channel') rekeyLive(live, (k) => (k.startsWith(`${from}|`) ? `${to}|${k.slice(from.length + 1)}` : null));
+    else rekeyLive(live, (k) => (k === deskKey(channel, from) ? deskKey(channel, to) : null));
+  }
+
+  const RENAME_WORDS = {
+    bad_name: () => NAME_WHY,
+    same: () => 'That is its id already.',
+    no_floor: (x) => `There is no floor ${x.from} on this board.`,
+    no_agent: (x) => `There is no agent ${x.from} on ${x.channel}.`,
+    taken: (x) => `${x.to} is already in use on this board.`,
+  };
+  const renameError = (res, code, x) => res.status(code === 'no_floor' || code === 'no_agent' ? 404 : code === 'taken' ? 409 : 400)
+    .json({ error: RENAME_WORDS[code](x), code, to: x.to });
+
+  router.post('/api/admin/rename/floor', auth.adminGuard, (req, res) => {
+    const from = str(req.body?.channel);
+    const to = str(req.body?.to);
+    if (!from || !to) return res.status(400).json({ error: 'channel and to are required', code: 'bad_request' });
+    if (!NAME_RE.test(to)) return renameError(res, 'bad_name', { from, to });
+    const desks = store.listHostedDesks().filter((d) => d.channel === from);
+    const refusal = renameRefusal(desks);
+    if (refusal) return res.status(409).json(refusal);
+    const r = store.renameFloor(from, to, req.relay?.name ?? 'operator');
+    if (r.error) return renameError(res, r.error, { from, to, channel: from });
+    store.renamedHook?.({ channel: from, to });
+    moveLive('channel', from, from, to);
+    const owed = applyRename('channel', from, from, to, desks);
+    store.renamingStart?.(`${to}|`, { kind: 'channel', channel: to, from, hosts: new Set(Object.keys(owed)), owed });
+    for (const d of desks) store.addNotice?.(to, d.agent, renameNoticeText('channel', from, to, d.agent));
+    noticeRenames();
+    res.json({ ok: true, channel: to, from, desks: desks.length, renaming: desks.length > 0 });
+  });
+
+  router.post('/api/admin/rename/agent', auth.adminGuard, (req, res) => {
+    const channel = str(req.body?.channel);
+    const from = str(req.body?.agent);
+    const to = str(req.body?.to);
+    if (!channel || !from || !to) return res.status(400).json({ error: 'channel, agent and to are required', code: 'bad_request' });
+    if (!NAME_RE.test(to)) return renameError(res, 'bad_name', { channel, from, to });
+    // An agent's name is its own operator's (the header round's list), so
+    // another operator's agent on a shared floor is not renamed from here.
+    const op = store.deskOperator?.(channel, from)?.op ?? null;
+    if (op && op !== requesterOp(req)) return res.status(403).json({ error: `${from} is another operator's agent; its name is theirs to change.`, code: 'desk_not_yours' });
+    const h = store.hostedDesk(channel, from);
+    const desks = h ? [h] : [];
+    const refusal = renameRefusal(desks);
+    if (refusal) return res.status(409).json(refusal);
+    const r = store.renameAgent(channel, from, to, req.relay?.name ?? 'operator');
+    if (r.error) return renameError(res, r.error, { channel, from, to });
+    store.renamedHook?.({ channel, agent: from, to });
+    moveLive('agent', channel, from, to);
+    const owed = applyRename('agent', channel, from, to, desks);
+    store.renamingStart?.(deskKey(channel, to), { kind: 'agent', channel, agent: to, from, hosts: new Set(Object.keys(owed)), owed });
+    if (h) store.addNotice?.(channel, to, renameNoticeText('agent', from, to, to));
+    // An agent no host runs has nowhere to be told but its mail.
+    else store.insertMessage(channel, 'operator', to, `You are now ${to} (was ${from}) on this floor. Messages to ${from} still reach you. Update your docs, and the X-Agent header in your .mcp.json, to the new name.`);
+    noticeRenames();
+    res.json({ ok: true, channel, agent: to, from, renaming: desks.length > 0 });
+  });
+
+  /**
+   * Say each owed rename line into its desk's conversation, once its Claude
+   * Code runs (on the board's timer, and at once after a rename). A desk that
+   * is stopped is not started for it: the line waits for its next message,
+   * which starts it, and is folded into that turn. A desk asking or signed
+   * out waits too, as a room's notice does.
+   */
+  function noticeRenames() {
+    const owed = store.listNotices?.() ?? [];
+    if (!owed.length) return;
+    for (const n of owed) {
+      const h = store.hostedDesk(n.channel, n.agent);
+      if (!h) { store.dropNotice(n.id); continue; }
+      if (!h.window_id || h.outside_pid) continue;
+      const check = hostedOrWhyNot(n.channel, n.agent);
+      if (check.error || askingWhy(live.pending.get(deskKey(n.channel, n.agent))) || signedOutWhy(check.hosted)) continue;
+      store.enqueueHostWork(h.host_id, n.channel, n.agent, 'chat', { text: n.text, notice: true });
+      live.wake(h.host_id);
+      store.dropNotice(n.id);
+    }
+  }
+
   /**
    * Rename whoever sits at a desk. An operator action, so it takes the same CSRF
    * guard as the rest of them and is written where every viewer will see it —
@@ -7511,7 +7698,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     }
     // `seat`: "New desk here" — a second desk for the folder's agent, on this
     // floor, with a session of its own; the folder's own desk is left as it is.
-    const out = seatDesk(res, { hostRow, folder, path, channel, agent, persona, personaNew, nowMs, open: req.body?.open !== false, fromBoard: str(req.body?.from_board), seat: req.body?.seat === true });
+    const out = seatDesk(res, { hostRow, folder, path, channel, agent, persona, personaNew, nowMs, open: req.body?.open !== false, fromBoard: str(req.body?.from_board), seat: req.body?.seat === true, claim: true });
     // The typed words become the new floor's title once the take is taken,
     // never before: a refused take leaves no floor behind with a title.
     if (floorTitle && res.statusCode < 300) store.setFloorTitle(channel, floorTitle);
@@ -7610,6 +7797,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // host expands: the board does not know the host's home).
       if (base && !isAbsPath(base) && !/^~([\\/]|$)/.test(base)) return res.status(400).json({ error: 'The team folder is a full path on the computer the team runs on.', code: 'bad_base' });
     }
+    // Every check has passed: the team's floor and agents are taken names
+    // (claimName). Before this, New team dropped only a `channel` the page
+    // does not send, so a team titled with a renamed floor's old id was made
+    // under a name every request read as the renamed floor.
+    claimName(plan.channel);
+    for (const a of plan.agents) claimName(plan.channel, a.agent);
     const building = str(req.body?.building);
     store.makeFloor(plan.channel, { title: plan.title, building: building && store.listBuildings().some((b) => b.id === building) ? building : null });
     store.wakeChannel?.(plan.channel, 'a team was made on it', 'operator');
@@ -7746,7 +7939,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // folder's own desk instead, which is another desk.
     if (h.scope === 'seat') return res.status(409).json({ error: SEAT_NO_MOVE, code: 'seat_no_move' });
     const folder = { path: h.cwd, bound: { channel, agent, scope: h.scope ?? null }, other_board: null };
-    return seatDesk(res, { hostRow, folder, path: h.cwd, channel: to, agent, nowMs, open: true, via: 'from its nameplate card' });
+    // `to` may be typed as a new floor (moveBody in app.js), so it is a name
+    // made like Take a desk's and New team's: claimed once every check has
+    // passed (claimName). Not claimed, a move to a renamed floor's old id
+    // seated the desk on a real floor of that name while the alias still
+    // read every request for it as the renamed one (QA, #90 F1c).
+    return seatDesk(res, { hostRow, folder, path: h.cwd, channel: to, agent, nowMs, open: true, via: 'from its nameplate card', claim: true });
   });
 
   /**
@@ -7764,7 +7962,18 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * `desk.take` row, the archived-floor wake and the host's bind work are
    * all here, so the card cannot drift from Take a desk (#18 Decided 2).
    */
-  function seatDesk(res, { hostRow, folder, path, channel, agent, persona = null, personaNew = null, nowMs, open = true, via = null, fromBoard = null, seat = false }) {
+  /** A name the operator typed in Take a desk or New team, taken: it is
+   *  nobody's old id any more (0.18.4). Called by those routes once every
+   *  check has passed, never ahead of them (server.js's NAMES_MADE; QA, #90
+   *  F1: a refused take dropped the alias, and the renamed desk's processes
+   *  were then a ghost's). */
+  function claimName(channel, agent = null) {
+    if (!store.hasAliases?.()) return;
+    if (store.resolveAlias(channel, null).channel !== channel) store.dropAlias(channel);
+    if (agent && store.resolveAlias(channel, agent).agent !== agent) store.dropAlias(channel, agent);
+  }
+
+  function seatDesk(res, { hostRow, folder, path, channel, agent, persona = null, personaNew = null, nowMs, open = true, via = null, fromBoard = null, seat = false, claim = false }) {
     // A folder bound to another instance is released from it and seated
     // here, when the request says which instance it is leaving. It used to
     // be refused outright ("Change it there"); costmo reversed that
@@ -7837,6 +8046,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         store.unretireAgent(channel, id);
         store.ensurePersona(channel, id);
       }
+      if (claim) claimName(channel);
       store.logAdmin(channel, 'desk.take', { target: id, detail: `a new desk at ${path}, beside ${folder.bound.channel}/${base}${via ? ` — ${via}` : ''}` });
       store.wakeChannel(channel, `a desk was taken on it: ${id}`, 'operator');
       store.enqueueHostWork(hostRow.host_id, channel, id, 'seat', {
@@ -7892,6 +8102,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // while the host works, and the name it was given is on it when it comes.
     // One this take makes is taken away again if the host refuses it
     // (`made`, applyHostEvent's refusal).
+    // Every check has passed: the names typed are taken (claimName).
+    if (claim) claimName(channel, agent);
     const made = !store.hasSeat(channel, agent);
     store.ensurePersona(channel, agent);
     if (persona) store.setProfile(channel, agent, { persona });

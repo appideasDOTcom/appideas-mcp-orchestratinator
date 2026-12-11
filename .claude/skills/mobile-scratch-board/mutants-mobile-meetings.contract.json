@@ -4,8 +4,8 @@
   [
    "no capability",
    "src/floor.js",
-   "export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting', 'starting', 'meeting_lead'];",
-   "export const MOBILE_CAPABILITIES = [];"
+   "export const MOBILE_CAPABILITIES = ['meetings',",
+   "export const MOBILE_CAPABILITIES = [] ?? ['meetings',"
   ],
   [
    "copies not folded",
@@ -88,8 +88,8 @@
   [
    "the board does not say it takes second: true",
    "src/floor.js",
-   "export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting', 'starting', 'meeting_lead'];",
-   "export const MOBILE_CAPABILITIES = ['meetings', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting', 'starting', 'meeting_lead'];"
+   "MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', ",
+   "MOBILE_CAPABILITIES = ['meetings', "
   ],
   [
    "a message to a starting second session is refused, not held",
@@ -100,8 +100,8 @@
   [
    "lead: no capability",
    "src/floor.js",
-   "'starting', 'meeting_lead'];",
-   "'starting'];"
+   "'starting', 'meeting_lead',",
+   "'starting',"
   ],
   [
    "lead: not on meetings[]",
@@ -138,6 +138,18 @@
    "src/floor.js",
    "export const LEAD_NOTICE_TAG = 'meeting-lead';",
    "export const LEAD_NOTICE_TAG = 'meeting-room';"
+  ],
+  [
+   "renamed: a meeting named by its id alone reads no old agent id (0.18.4, mobile-dev's BREAK)",
+   "src/server.js",
+   "    if (meetingId != null) floorOf = store.meeting(meetingId)?.channel ?? null;\n",
+   ""
+  ],
+  [
+   "renamed: an old agent id in a meeting's Remove list is not resolved",
+   "src/server.js",
+   "for (const k of ['agents', 'to', 'add', 'remove', 'absent'])",
+   "for (const k of ['agents', 'to', 'add', 'absent'])"
   ]
  ]
 }

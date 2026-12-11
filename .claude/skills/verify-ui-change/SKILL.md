@@ -2002,6 +2002,54 @@ not a mutant.** `[hidden]` is an HTML rule, and an `<svg>` in the page kept
 its 64 px box, so the row passed and the mutant read as a survivor
 (0.17.13). Use `style="display:none"`, or remove the element.
 
+### check-board-rename.mjs — the board view's bells and inline rename (0.18.4)
+
+`PORT=8958 CDP=9298 run-check-board-rename.sh <dir>` (33 rows, in the
+release pages), on seed-select.mjs's floor and host. It drives the board
+view (not the floor), with site-designer's SPEC B and C
+(`appideas-designer/projects/orchestratinator-desktop-teams/SPEC.md`):
+- a bell per agent and per floor, shown only while the board's `needs[]`
+  has a nudge row;
+- a press nudges through `/api/floor/nudge`, and a quiet bell sends nothing;
+- the pencil on hover;
+- an old host's refusal (`old_host`) and a `taken` refusal said in the
+  sub-line, with the field kept;
+- Esc, ✓ and ✕;
+- "Renaming…" until the host's `renamed` event, which the check posts itself
+  (seed-select's host prints the `rename` work item and answers nothing);
+- the persona as the name-and-look button.
+
+Rule 0 (nothing that comes or goes moves the layout) is read as every box
+in the card, before and after, to the pixel. Two things a row must allow
+for, both found by the first runs:
+- **A state chip changes its words with the same mail that moves a bell**
+  ("waiting — 4 unread messages" to "idle"). So a chip is compared by where
+  it starts, and a box after it on its line by its distance from the chip's
+  end.
+- **The rows' words come from `/api/state` and the bell from `/api/floor`,
+  two polls.** So a reading waits until both have drawn the change. Read too
+  early, the control went red once in four.
+
+A save shows the old id until the board answers, so the ✕ row asks the
+board two seconds later: the "✕ saves" mutant survived without that.
+**The field is an overlay** (site-designer's amended C2, after
+desktop-dev's walk184 found a field the old id's width, 13 px for "cy",
+clipping what was typed): from the id's left edge to 8 px short of the
+row's bell, at least 160 px, the line's whole height, ✓ and ✕ inside it.
+`overOf` reads it: its width against `max(160, bell − 8 − id)`, a long id
+not clipped, and every word under it covered at its top, middle and
+bottom (the first cut was the id's height, and a taller chip showed above
+and below it in the shot). Rule 0 now holds the id and its slots too.
+**A page loaded on old ids follows them** (walk184's LOW): a second page
+opened on `?popout=1&channel=alpha&agent=ann` and `?floor=beta` after
+their renames must read anna and lab. Shots `br-4-field*.png` are the
+field open, dark and light.
+
+Mutants: `mutants-0-18-4-board.page.json` (20). The first run of this
+check found a real fault: Chrome fires `focusout` on a focused field that
+a redraw removes, so typing after a refusal lost the field's focus
+(`ui.idRedrawing` in `renderChannels`).
+
 ### check-bulk-session.mjs — Select desks' New session and Model… (0.17.15)
 
 `PORT=9141 CDP=9481 run-check-bulk-session.sh <dir>` (30 rows, in the
@@ -2154,6 +2202,70 @@ Mutants: `mutants-team.page.json` (15, run against this check) and
 `run-check-guest.sh`). Two page batches at once each need their own
 `--dest`. Without one they share `orch-page-copy`, and the second fails on
 `ln: node_modules: File exists`.
+
+### check-teams.mjs — the Teams view (0.18.4)
+
+`PORT=8984 CDP=9384 run-check-teams.sh <dir> [shots-dir]` (about a minute
+and a half). A mobile scratch board (its own web-team and docs-team, a
+standing meeting, backend asking) plus `seed-teams.mjs`, which **takes real
+folders** onto five more floors: a desk that only connected over MCP is not
+live, so the page does not draw it (#20), and a Teams card of MCP-only
+desks is empty. carol is made to ask a permission, and five agents get mail
+so the bells and the three Nudge alls have something due. Every page POST
+is recorded through a `fetch` wrapper (`window.__posts`), so a row reads the
+body the page sent, not only the board's answer. Rows: the switch and the
+address; the column count and every card's height against the layout's own
+estimate at 800, 1440 and 2560, light and dark; a fold moves no other card
+(rects); Enter/Space; a drag (the lift, the dashed gap of the card's height,
+the origin closing at once, the landing, the save), Escape and a drop
+outside; Alt+arrows with the focus kept; a reload and a trip through the
+floor keep places and folds; a desk's bell `{channel, agent}`, a blocked
+bell sends nothing and says why, the "!" on the asking desk alone; the
+team's `{channel}`, the meeting's `{id}` and the page's `{keys}` Nudge all,
+each with Rule 0 rects before and after; the grip; the two +s; a meeting
+box opens `?meeting=1`; a desk opens the floor with its panel; a resize
+from three columns to two re-deals row-wise and keeps the folds.
+
+Two things the first runs taught. **A folded card draws no desks**: a press
+on a desk inside one landed on the header bar (its rect was 0×0), and two
+rows read red as product faults until the press's target was printed. The
+desk rows open every card first and fold them back before the resize.
+**Chrome draws a 1.5 px border as 1 px at a device pixel ratio of 1**, and
+the computed style says 1px; the row takes either.
+
+Two mutants were taken out of the page list as equivalent, by reading the
+code: a fold drawn with no save of its own (`draw()` saves any layout that
+differs from the stored one, so the save happens anyway), and Alt+arrow
+without its explicit focus call (`drawColumns` puts focus back on the
+element that had it). Both survived the first batch; the three that
+replaced them are red.
+
+What site-designer's review and desktop-dev's walk added (72 rows):
+- **A team's counts are one run after its name** ("1 need you · 2 due",
+  D2), held by where the run starts; the header's other boxes keep their
+  rects exactly as the Nudge all goes.
+- **A meeting box is named**: "<Lead>'s meeting" with a lead, else "In a
+  meeting: A, B and N more", Needs you's own words (`peopleSaid`, shared
+  through the floorTeams bridge). The row sets and clears a lead through the
+  hop's `/meeting/lead`.
+- **A refused layout save is put back and not sent again**: the refusal is
+  played at the page's own fetch (a page sends nothing the board refuses).
+  The first cut put back only what was stored, so every draw saved the
+  refused layout again.
+- **A desk opened from Teams leaves no other desk with the floor's focus
+  ring** (walk184 t5). The row focuses a floor desk and calls
+  `floorTeams.openDesk` itself: through a press on a Teams tile it passed
+  with the fix taken out, because the press takes focus on its own. How the
+  walk's focus stayed on the floor is not known.
+- **The fold pair is two viewport shots** (`teams-1440-before-fold.png`,
+  `teams-1440-folded.png`). A full-page capture widens the page for a
+  moment, and 1440 is one step from four columns (1460 is four), so a full
+  shot there re-deals by his rule. That once read as the fold re-dealing,
+  and the fold rows went red until the shot was a viewport one.
+
+Mutants: `mutants-0-18-4-teams.page.json` (run against this check) and
+`../mutate-in-a-copy/mutants-0-18-4-teams.suite.json` (the pure section and
+the route, in test:floor, test:service and test:autopilot).
 
 ### Raw DevTools from a check
 

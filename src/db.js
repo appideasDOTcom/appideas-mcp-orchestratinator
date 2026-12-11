@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { shirtForSeat } from './palette.js';
 import { SERVER_CHANNEL } from './auth.js';
 import { relayedBy } from './relay.js';
+import { makeRenamer } from './rename.js';
 
 /**
  * Open (and migrate) the SQLite database.
@@ -887,6 +888,11 @@ export function openDb(path) {
   // new folder's CLAUDE.md and bind every agent (Team templates). On the row
   // for `seats`' reason; a host from before it would drop the work.
   addColumn(db, 'hosts', 'teams', 'INTEGER NOT NULL DEFAULT 0');
+  // Whether the host takes `rename` work (0.18.4, src/rename.js): rewrite a
+  // folder's binding to a floor's or an agent's new id. On the row for
+  // `seats`' reason; a host from before it would drop the work, and its
+  // folders would keep the old id for good.
+  addColumn(db, 'hosts', 'renames', 'INTEGER NOT NULL DEFAULT 0');
   // Whose a host is (board.relay v4, M2): NULL for a host registered at the
   // board's own machine, which is the owner's; the service's operator id for
   // one registered through the relay as a guest. A desk belongs to its host's
@@ -2113,6 +2119,8 @@ export function makeStore(db) {
     hostUploads: db.prepare(`SELECT uploads FROM hosts WHERE host_id = ?`),
     hostReconnects: db.prepare(`SELECT reconnects FROM hosts WHERE host_id = ?`),
     hostTeams: db.prepare(`SELECT teams FROM hosts WHERE host_id = ?`),
+    hostRenames: db.prepare(`SELECT renames FROM hosts WHERE host_id = ?`),
+    setHostRenames: db.prepare(`UPDATE hosts SET renames = ? WHERE host_id = ?`),
     setHostTeams: db.prepare(`UPDATE hosts SET teams = ? WHERE host_id = ?`),
     upsertHostedDesk: db.prepare(
       // Re-registering brings a desk back from offline; the session id it had
@@ -2837,7 +2845,12 @@ export function makeStore(db) {
     }
   }
 
+  // Renaming a floor's or an agent's id, and the aliases the old ids leave
+  // (0.18.4): src/rename.js.
+  const renamer = makeRenamer(db, logAdmin);
+
   return {
+    ...renamer,
     // `audience` (issue #44): the agents a broadcast reaches, or null for the
     // whole channel — see the column.
     insertMessage: (channel, from, to, body, audience = null) =>
@@ -3377,6 +3390,9 @@ export function makeStore(db) {
     /** Whether the host takes `team` work (Team templates), from its last registration. */
     hostTakesTeams: (hostId) => !!q.hostTeams.get(hostId)?.teams,
     setHostTeams: (hostId, yes) => q.setHostTeams.run(yes ? 1 : 0, hostId).changes,
+    /** Whether the host takes `rename` work (0.18.4), from its last registration. */
+    hostTakesRenames: (hostId) => !!q.hostRenames.get(hostId)?.renames,
+    setHostRenames: (hostId, yes) => q.setHostRenames.run(yes ? 1 : 0, hostId).changes,
     touchHost: (hostId) => q.touchHost.run(hostId).changes,
     /** The words a host was refused in at registration (F4), or null to clear them. A host with no row has no desks to say them on. */
     setHostRefused: (hostId, why) => q.setHostRefused.run(why ?? null, hostId).changes,

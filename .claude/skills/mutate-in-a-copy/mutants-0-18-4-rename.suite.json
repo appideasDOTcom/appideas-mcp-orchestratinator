@@ -1,0 +1,156 @@
+[
+ [
+  "the old floor id is no alias",
+  "rename",
+  "src/rename.js",
+  "    db.prepare(`INSERT INTO id_aliases (kind, channel, old, new) VALUES ('channel', '', ?, ?)\n                ON CONFLICT(kind, channel, old) DO UPDATE SET new = excluded.new, at = datetime('now')`).run(from, to);\n",
+  ""
+ ],
+ [
+  "an older alias of a floor does not follow it (no chain)",
+  "rename",
+  "src/rename.js",
+  "    db.prepare(`UPDATE id_aliases SET new = ? WHERE kind = 'channel' AND new = ?`).run(to, from);\n",
+  ""
+ ],
+ [
+  "the old agent id is no alias",
+  "rename",
+  "src/rename.js",
+  "    db.prepare(`INSERT INTO id_aliases (kind, channel, old, new) VALUES ('agent', ?, ?, ?)\n                ON CONFLICT(kind, channel, old) DO UPDATE SET new = excluded.new, at = datetime('now')`).run(channel, from, to);\n",
+  ""
+ ],
+ [
+  "renaming back keeps the new name as an alias",
+  "rename",
+  "src/rename.js",
+  "    db.prepare(`DELETE FROM id_aliases WHERE kind = 'agent' AND channel = ? AND old = ?`).run(channel, to);\n",
+  ""
+ ],
+ [
+  "a taken name is not refused",
+  "rename",
+  "src/rename.js",
+  "    if (agentTaken(channel, to)) return { error: 'taken' };\n",
+  ""
+ ],
+ [
+  "mail sent to the agent stays under its old name",
+  "rename",
+  "src/rename.js",
+  "    run('UPDATE messages SET to_agent = ? WHERE channel = ? AND to_agent = ?', to, channel, from);\n",
+  ""
+ ],
+ [
+  "tasks stay assigned to the old name",
+  "rename",
+  "src/rename.js",
+  "    for (const col of ['created_by', 'assignee', 'claimed_by']) run(`UPDATE tasks SET ${col} = ? WHERE channel = ? AND ${col} = ?`, to, channel, from);\n",
+  ""
+ ],
+ [
+  "headers are not read through the aliases",
+  "rename",
+  "src/server.js",
+  "    aliasPair(was);\n    req.headers[ch] = was.channel;",
+  "    req.headers[ch] = was.channel;"
+ ],
+ [
+  "a host's events are not read through the aliases",
+  "rename",
+  "src/server.js",
+  "    for (const list of [b.desks, b.events]) if (Array.isArray(list)) for (const d of list) aliasPair(d);\n",
+  ""
+ ],
+ [
+  "a live MCP session is counted under the old name (presence; its tools read the alias anyway)",
+  "rename",
+  "src/server.js",
+  "      s.agent = to;\n      if (s.ctx) s.ctx.agent = to;",
+  "      s.agent = s.agent;"
+ ],
+ [
+  "a tool's send to the old name is not delivered to the new",
+  "rename",
+  "src/tools.js",
+  "  if (name && store.resolveAlias) name = store.resolveAlias(channel, name).agent;\n",
+  ""
+ ],
+ [
+  "a stopped desk is told at once, starting nothing (the line is lost)",
+  "rename",
+  "src/floor.js",
+  "      if (!h.window_id || h.outside_pid) continue;\n",
+  ""
+ ],
+ [
+  "an agent no host runs is not told",
+  "rename",
+  "src/floor.js",
+  "    else store.insertMessage(channel, 'operator', to, `You are now ${to} (was ${from}) on this floor.",
+  "    else if (0) store.insertMessage(channel, 'operator', to, `You are now ${to} (was ${from}) on this floor."
+ ],
+ [
+  "an old host is asked anyway",
+  "rename",
+  "src/floor.js",
+  "    const refusal = renameRefusal(desks);\n    if (refusal) return res.status(409).json(refusal);\n    const r = store.renameAgent(",
+  "    const r = store.renameAgent("
+ ],
+ [
+  "the host's renamed ends nothing (Renaming… for ever)",
+  "rename",
+  "src/floor.js",
+  "    store.renamingDone?.(hostId, channel, agent);\n    return true;",
+  "    return true;"
+ ],
+ [
+  "a floor's entry ends at its host's first desk",
+  "rename",
+  "src/rename.js",
+  "(r.kind !== 'channel' || --r.owed[hostId] <= 0)",
+  "(r.kind !== 'channel' || (--r.owed[hostId], true))"
+ ],
+ [
+  "a failed rename stands as an error on the desk",
+  "rename",
+  "src/floor.js",
+  "  'rename_failed',",
+  "  'rename_failed_x',"
+ ],
+ [
+  "the floor says no renames to the pages",
+  "rename",
+  "src/floor.js",
+  "out.renamed = ",
+  "out.renamed_x = "
+ ],
+ [
+  "a meeting named by id alone resolves no old agent id (10392)",
+  "rename",
+  "src/server.js",
+  "    if (meetingId != null) floorOf = store.meeting(meetingId)?.channel ?? null;\n",
+  ""
+ ],
+ [
+  "a meeting send's to-list is not resolved",
+  "rename",
+  "src/server.js",
+  "for (const k of ['agents', 'to', 'add', 'remove', 'absent'])",
+  "for (const k of ['agents', 'add', 'remove', 'absent'])"
+ ],
+ [
+  "a meeting's Remove list is not resolved",
+  "rename",
+  "src/server.js",
+  "for (const k of ['agents', 'to', 'add', 'remove', 'absent'])",
+  "for (const k of ['agents', 'to', 'add', 'absent'])"
+ ],
+ [
+  "a meeting's lead name is not resolved",
+  "rename",
+  "src/server.js",
+  "      if (meetingId != null && typeof b.agent === 'string') b.agent = one(b.agent);\n",
+  ""
+ ]
+]

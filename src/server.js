@@ -220,6 +220,80 @@ app.use((req, res, next) => {
   if (req.path === UPLOAD_PATH || req.path === HOST_FILE_PATH) return next();
   return (RESTORE_PATHS.has(req.path) ? jsonRestore : jsonBody)(req, res, next);
 });
+// A floor's or an agent's old id, after a rename (0.18.4, src/rename.js), is
+// read as its new one wherever a request names a desk: a running Claude
+// Code's MCP headers (it keeps the ones it started with, and the rename
+// stops no process), a hook's body, a host's heartbeat and events (it may
+// speak before it has taken the rename work), and a page's or a phone's
+// request already in flight. Here, once, ahead of the scope, so every check
+// and every route after it reads the names the board files things under.
+// Nothing to do on a board that has never renamed anything.
+const ALIAS_HEADERS = [['x-channel', 'x-agent'], ['x-orchestratinator-channel', 'x-orchestratinator-agent']];
+function aliasPair(o, ck = 'channel', ak = 'agent') {
+  if (!o || typeof o !== 'object' || typeof o[ck] !== 'string') return;
+  const r = store.resolveAlias(o[ck].trim(), typeof o[ak] === 'string' ? o[ak].trim() : o[ak]);
+  if (r.channel !== o[ck].trim()) o[ck] = r.channel;
+  if (typeof o[ak] === 'string' && r.agent !== o[ak].trim()) o[ak] = r.agent;
+}
+// The two routes that make a name (Take a desk, New team): a name typed
+// there is meant as a new one, so it is not read as the desk it once was.
+// It stops being an alias, and an old process still speaking under it is
+// then that new desk's, which is what taking the name means. But only once
+// the route has taken it (claimName in src/floor.js, after every check):
+// dropped here, ahead of the scope, the CSRF lock and the route's own
+// checks, a refused take (no_host, a 403) still dropped it, and every
+// Claude Code still speaking as the old names landed on an empty ghost
+// desk or floor (QA, #90 F1).
+const NAMES_MADE = new Set(['/api/floor/desk', '/api/floor/team']);
+app.use((req, _res, next) => {
+  if (!store.hasAliases()) return next();
+  if (NAMES_MADE.has(req.path) && req.method === 'POST') return next();
+  for (const [ch, ag] of ALIAS_HEADERS) {
+    if (typeof req.headers[ch] !== 'string') continue;
+    const was = { channel: req.headers[ch], agent: req.headers[ag] };
+    aliasPair(was);
+    req.headers[ch] = was.channel;
+    if (typeof was.agent === 'string') req.headers[ag] = was.agent;
+  }
+  aliasPair(req.query);
+  // The stream's several-desk form (issue #19): `desks` is a JSON list of
+  // [channel, agent] pairs, each read as the single form's pair is (QA, #90
+  // F3: after bo→b3, desks=[["lab","bo"]] got no events while
+  // ?channel=lab&agent=bo did). A list that is not JSON is left for the
+  // route to refuse.
+  if (typeof req.query?.desks === 'string') {
+    let pairs = null;
+    try { pairs = JSON.parse(req.query.desks); } catch { pairs = null; }
+    if (Array.isArray(pairs)) {
+      req.query.desks = JSON.stringify(pairs.map((p) => {
+        if (!Array.isArray(p) || typeof p[0] !== 'string' || typeof p[1] !== 'string') return p;
+        const r = store.resolveAlias(p[0].trim(), p[1].trim());
+        return [r.channel, r.agent];
+      }));
+    }
+  }
+  const b = req.body;
+  if (b && typeof b === 'object' && !Buffer.isBuffer(b)) {
+    aliasPair(b);
+    // Agents named beside one floor: in a list (bulk routes, a meeting's
+    // create), or beside a meeting named by its id alone, whose floor is the
+    // meeting's (send's `to`, a participants save's `add`/`remove`/`absent`,
+    // the lead's `agent`). A room left open across a rename still names its
+    // desks by their old ids, and before this its send was refused
+    // not_in_meeting and its Remove answered ok and removed nobody
+    // (mobile-dev's check, 10392).
+    let floorOf = typeof b.channel === 'string' ? b.channel : null;
+    const meetingId = floorOf == null && req.path.startsWith('/api/floor/') && /^\d+$/.test(String(b.id ?? '')) ? Number(b.id) : null;
+    if (meetingId != null) floorOf = store.meeting(meetingId)?.channel ?? null;
+    if (floorOf) {
+      const one = (a) => (typeof a === 'string' ? store.resolveAlias(floorOf, a.trim()).agent : a);
+      for (const k of ['agents', 'to', 'add', 'remove', 'absent']) if (Array.isArray(b[k])) b[k] = b[k].map(one);
+      if (meetingId != null && typeof b.agent === 'string') b.agent = one(b.agent);
+    }
+    for (const list of [b.desks, b.events]) if (Array.isArray(list)) for (const d of list) aliasPair(d);
+  }
+  next();
+});
 // Who may do what, now that a body names its floor and desk (board.relay
 // v4): a guest's buildings, and a desk's own operator's actions.
 app.use(createScope({ store }));
@@ -326,6 +400,27 @@ function closeSessionsFor({ channel, agent = null, all = false }) {
   }
   return closed;
 }
+
+/**
+ * A rename (0.18.4, src/rename.js) moves every live connection on the old id
+ * to the new one: the session's names, which presence is counted by, and the
+ * context its tools were given, which every call speaks as. The connection
+ * itself stays open: its Claude Code is not stopped, and its headers keep
+ * the old id until it next starts (the alias middleware reads those).
+ */
+store.renamedHook = ({ channel, agent = null, to }) => {
+  for (const s of Object.values(sessions)) {
+    if (agent == null) {
+      if (s.channel !== channel) continue;
+      s.channel = to;
+      if (s.ctx) s.ctx.channel = to;
+    } else {
+      if (s.channel !== channel || s.agent !== agent) continue;
+      s.agent = to;
+      if (s.ctx) s.ctx.agent = to;
+    }
+  }
+};
 
 /** Backstop for sessions no successor ever supersedes (unbound or last of their kind). */
 function sweepIdleSessions() {
@@ -447,6 +542,8 @@ app.post('/mcp', async (req, res) => {
       // (resolve() in src/tools.js). The relay verifies who a request is
       // from ahead of every route, so this is the signed role.
       guest: req.relay?.role === 'guest',
+      // An old id named in a tool's arguments, after a rename (0.18.4).
+      resolveAlias: store.resolveAlias,
     };
 
     transport = new StreamableHTTPServerTransport({
@@ -458,6 +555,8 @@ app.post('/mcp', async (req, res) => {
           id: sid,
           channel: context.channel ?? null,
           agent: context.agent ?? null,
+          // The connection's own names, which a rename moves (renamedHook).
+          ctx: context,
           connected_at: now,
           last_seen: now,
           inflight: 1,       // this initialize request; markIdle clears it

@@ -368,7 +368,18 @@ fs.appendFileSync(path.join(FIX, 'argv.log'), argv.join(' ') + '\n');
 // What it was started with, for the rows about the environment a desk's
 // Claude Code gets: the variable a placeholder key names, and any of the
 // host's own ORCH_ settings (none should arrive).
-fs.appendFileSync(path.join(FIX, 'env.log'), JSON.stringify({ cwd: process.cwd(), key: process.env.ORCH_TEST_PANE_KEY ?? null, orch: Object.keys(process.env).filter((k) => k.startsWith('ORCH_') && k !== 'ORCH_TEST_PANE_KEY') }) + '\n');
+// And the desk its binding names as it starts, read where Claude Code reads
+// it (its --mcp-config file, else the folder's local-scope entry, else its
+// .mcp.json), for the rename rows: a process started after a rename connects
+// as the new names.
+const boundAs = (() => {
+  const read = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+  const pick = (servers) => { const s = Object.values(servers || {}).find((x) => x && x.headers); if (!s) return null; const h = Object.fromEntries(Object.entries(s.headers).map(([k, v]) => [k.toLowerCase(), v])); return { channel: h['x-channel'] ?? null, agent: h['x-agent'] ?? null }; };
+  const cfg = argv.indexOf('--mcp-config');
+  if (cfg >= 0) return pick(read(argv[cfg + 1])?.mcpServers);
+  return pick(read(path.join(process.env.CLAUDE_CONFIG_DIR || os.homedir(), '.claude.json'))?.projects?.[process.cwd()]?.mcpServers) || pick(read(path.join(process.cwd(), '.mcp.json'))?.mcpServers);
+})();
+fs.appendFileSync(path.join(FIX, 'env.log'), JSON.stringify({ cwd: process.cwd(), key: process.env.ORCH_TEST_PANE_KEY ?? null, orch: Object.keys(process.env).filter((k) => k.startsWith('ORCH_') && k !== 'ORCH_TEST_PANE_KEY'), bound: boundAs }) + '\n');
 const newId = () => { const f = path.join(FIX, 'fresh-id.flag'); let id = null; try { id = fs.readFileSync(f, 'utf8').trim(); fs.rmSync(f, { force: true }); } catch {} return id || randomUUID(); };
 const at = argv.indexOf('--resume');
 let session = at >= 0 ? argv[at + 1] : newId();
@@ -2843,6 +2854,251 @@ try {
     assert(lost && !lost.some((s) => s.includes('"HOLD 1000 batch two"')), 'and not the message it had finished and said');
     assert(await until(async () => (deskOf(await floor(), 'free')?.hosted?.live ? true : null), 20000), 'and the new run is up for what follows');
     await sleep(WATCH_SETTLE_MS);
+  }
+
+  /* ── a desk renamed on the board (0.18.4) ───────────────────────────────────
+   * The operator renames a floor or an agent on the board (2026-12-10), and
+   * the board sends each host a `rename` for every desk it runs that the
+   * rename touches. The host follows quietly: its desk's Claude Code is not
+   * stopped, everything it says from then on carries the new names, and the
+   * binding on disk is written again so the next process starts as them.
+   *
+   * The board this suite runs has no rename of its own (that half is built
+   * beside this one), so the work is put in its outbox directly, and what
+   * the host says back is read where it is sent: a host of its own for this
+   * section, pointed at a proxy that keeps every registration and event on
+   * the way to the board. Its desks are bound to the proxy's address, which
+   * is that host's board; the suite's own host reads them as another
+   * board's and leaves them alone. */
+  console.log('\n  a desk renamed on the board (0.18.4)');
+  {
+    const { default: Database } = await import('better-sqlite3');
+    const work = (hostId, channel, agent, kind, payload) => {
+      const db = new Database(DB_PATH);
+      try { return Number(db.prepare(`INSERT INTO host_outbox (host_id, channel, agent, kind, payload) VALUES (?, ?, ?, ?, ?)`).run(hostId, channel, agent, kind, JSON.stringify(payload)).lastInsertRowid); } finally { db.close(); }
+    };
+    const said = [];
+    const proxy = http.createServer((req, res) => {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        const body = Buffer.concat(chunks);
+        let parsed = null;
+        try { parsed = body.length ? JSON.parse(body) : null; } catch { parsed = null; }
+        if (req.url.startsWith('/api/host/events')) for (const ev of parsed?.events ?? []) said.push({ kind: 'event', ev });
+        if (req.url.startsWith('/api/host/register')) said.push({ kind: 'register', body: parsed });
+        const up = http.request({ host: 'localhost', port: PORT, path: req.url, method: req.method, headers: { ...req.headers, host: `localhost:${PORT}` } }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
+        up.on('error', () => { try { res.writeHead(502); res.end('{}'); } catch { /* gone */ } });
+        up.end(body);
+      });
+    });
+    await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
+    const PROXY = `http://127.0.0.1:${proxy.address().port}`;
+    const CH2 = `${CH}-renamed`;
+    const RN = `${FIX}/rn`;
+    const LOCAL_DIR = `${RN}/rn-local-dir`;
+    const PROJ_DIR = `${RN}/rn-proj-dir`;
+    const WATCH_DIR = `${RN}/rn-watch-dir`;
+    // A desk whose binding cannot be rewritten (its .mcp.json made read-only
+    // just before its rename): QA's #90 F2.
+    const FAIL_DIR = `${RN}/rn-fail-dir`;
+    mkdirSync(FAIL_DIR, { recursive: true });
+    mkdirSync(LOCAL_DIR, { recursive: true });
+    mkdirSync(PROJ_DIR, { recursive: true });
+    mkdirSync(WATCH_DIR, { recursive: true });
+    // Written by hand, as a person may: a server name of its own and the key
+    // as a placeholder. A rename keeps both (the board's key never lands on
+    // disk where a placeholder stood, and `/mcp reconnect <name>` still names it).
+    const LOCAL_KEY = `\${RN_KEY:-${KEY}}`;
+    const claudeJson = () => JSON.parse(readFileSync(`${HOME}/.claude.json`, 'utf8'));
+    {
+      const j = claudeJson();
+      j.projects[LOCAL_DIR] = { mcpServers: { 'my-board': { type: 'http', url: `${PROXY}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'rn-local', 'X-Orchestratinator-Key': LOCAL_KEY } } }, hasTrustDialogAccepted: true };
+      j.projects[WATCH_DIR] = { mcpServers: { orchestratinator: { type: 'http', url: `${PROXY}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'rn-watch', 'X-Orchestratinator-Key': KEY } } }, hasTrustDialogAccepted: true };
+      writeFileSync(`${HOME}/.claude.json`, JSON.stringify(j, null, 2));
+    }
+    // Written by a person: four spaces, another server beside it, a header
+    // spelled in lower case and an object on one line. A JSON.stringify of
+    // it would not give these bytes back, so "in place" is seen.
+    const projText = `{\n    "mcpServers": {\n        "notes": { "command": "notes-server", "args": ["--quiet"] },\n        "floor": {\n            "type": "http",\n            "url": "${PROXY}/mcp",\n            "headers": { "x-channel": "${CH}", "X-Agent": "rn-proj", "X-Orchestratinator-Key": "${KEY}" }\n        }\n    }\n}\n`;
+    writeFileSync(`${PROJ_DIR}/.mcp.json`, projText);
+    writeFileSync(`${FAIL_DIR}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${PROXY}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'rn-fail', 'X-Orchestratinator-Key': KEY } } } }, null, 2));
+
+    // The helper on its own first: what it changes in a file, and what not.
+    const M = await import('../host/mcp.js');
+    const scratch = `${FIX}/rn-unit`;
+    mkdirSync(scratch, { recursive: true });
+    writeFileSync(`${scratch}/.mcp.json`, projText);
+    const proxyOrigin = PROXY;
+    eq(M.renameProjectEntry(scratch, { origin: proxyOrigin, from: { channel: CH, agent: 'rn-proj' }, to: { channel: CH, agent: 'rn-proj-2' } }), { ok: true, renamed: ['floor'], inPlace: true },
+      'renameProjectEntry names the entry it renamed, and says it was rewritten in place');
+    eq(readFileSync(`${scratch}/.mcp.json`, 'utf8'), projText.replace('"X-Agent": "rn-proj"', '"X-Agent": "rn-proj-2"'),
+      'and the file is byte for byte what it was but for the one value');
+    eq(M.renameProjectEntry(scratch, { origin: 'http://localhost:9', from: { channel: CH, agent: 'rn-proj-2' }, to: { channel: CH, agent: 'x' } }).renamed, [],
+      'an entry for another board is not this board\'s to rename');
+    const twoBoards = { mcpServers: { a: { type: 'http', url: `${PROXY}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'same' } }, b: { type: 'http', url: 'http://localhost:9/mcp', headers: { 'X-Channel': CH, 'X-Agent': 'same' } } } };
+    writeFileSync(`${scratch}/.mcp.json`, JSON.stringify(twoBoards));
+    const both = M.renameProjectEntry(scratch, { origin: proxyOrigin, from: { channel: CH, agent: 'same' }, to: { channel: CH, agent: 'moved' } });
+    const after = JSON.parse(readFileSync(`${scratch}/.mcp.json`, 'utf8'));
+    eq([both.inPlace, after.mcpServers.a.headers['X-Agent'], after.mcpServers.b.headers['X-Agent']], [false, 'moved', 'same'],
+      'the same names under another board\'s entry stay as they are, the file written out whole when the text cannot be changed in place');
+    writeFileSync(`${scratch}/.mcp.json`, '{ not json');
+    eq([M.renameProjectEntry(scratch, { origin: proxyOrigin, from: { channel: CH, agent: 'x' }, to: { channel: CH, agent: 'y' } }).ok, readFileSync(`${scratch}/.mcp.json`, 'utf8')], [false, '{ not json'],
+      'a .mcp.json that is not JSON is refused and left as it is');
+    rmSync(scratch, { recursive: true, force: true });
+
+    // Every rename holds 1.5 s between the new names in memory and the
+    // binding on disk (the seam in rename()), so the watch row below lands
+    // a tick there every run.
+    const rh = startHost('rename-host', { ORCH_URL: PROXY, ORCH_HOST_ROOTS: RN, ORCH_HOST_NAME: 'Rename Mac', ORCH_HOST_RENAME_GAP_MS: '1500' });
+    try {
+      const hostedAt = (agent, ch = CH) => until(async () => { const d = (await floor()).channels.find((c) => c.channel === ch)?.desks.find((x) => x.agent === agent); return d?.hosted?.live ? d : null; }, 20000);
+      assert(!!(await hostedAt('rn-local')) && !!(await hostedAt('rn-proj')) && !!(await hostedAt('rn-watch')), 'the fixture: the renaming host has its desks, bound in local scope and by .mcp.json');
+      assert(said.some((s) => s.kind === 'register' && s.body?.renames === true), 'a host says at registration that it follows a rename (renames: true)');
+      const eventAfter = (mark, fn) => until(() => said.slice(mark).find((s) => s.kind === 'event' && fn(s.ev))?.ev ?? null, 20000);
+      const echoed = (agent, text, ch = CH) => until(async () => ((await turnRows(agent, ch)).some((r) => r.text === text) ? true : null), 20000);
+
+      // An idle desk, bound in local scope, its agent renamed.
+      const r0 = await chat('rn-local', 'first words');
+      eq(r0.status, 200, 'the fixture: a message to the desk starts its Claude Code');
+      assert(await echoed('rn-local', 'ECHO:first words'), 'the fixture: and it answers');
+      const pid = await until(() => pidIn(LOCAL_DIR));
+      const argvMark = argvLog().length;
+      let mark = said.length;
+      work('rename-host', CH, 'rn-local', 'rename', { to: { channel: CH, agent: 'rn-local-2' } });
+      const renamed = await eventAfter(mark, (ev) => ev.type === 'renamed' && ev.agent === 'rn-local-2');
+      eq(renamed, { type: 'renamed', channel: CH, agent: 'rn-local-2', from: { channel: CH, agent: 'rn-local' } }, 'an idle desk renamed: the host says `renamed`, with the names it had');
+      const entries = claudeJson().projects[LOCAL_DIR]?.mcpServers ?? {};
+      eq(Object.fromEntries(Object.entries(entries).map(([n, s]) => [n, [s.url, s.headers['X-Channel'], s.headers['X-Agent'], s.headers['X-Orchestratinator-Key']]])),
+        { 'my-board': [`${PROXY}/mcp`, CH, 'rn-local-2', LOCAL_KEY] }, 'its local-scope entry names the new agent, under the same server name, address and key (a placeholder kept as written), and the old one is gone');
+      eq([pidIn(LOCAL_DIR), alive(pid), launches(argvMark)], [pid, true, []], 'and its Claude Code is the same process, still running: nothing was stopped or started');
+      const at = said.findIndex((s) => s.kind === 'event' && s.ev === renamed);
+      const reg = said.slice(mark, at).filter((s) => s.kind === 'register').pop()?.body;
+      const regNames = (reg?.desks ?? []).map((d) => d.agent);
+      eq([regNames.includes('rn-local-2'), regNames.includes('rn-local')], [true, false], 'the registration before it lists the desk by its new names, and not by the old');
+      eq((reg?.desks ?? []).find((d) => d.agent === 'rn-local-2')?.window, `proc:${pid}`, 'with the same process holding it');
+      assert(!!(await until(async () => (deskOf(await floor(), 'rn-local-2')?.hosted?.held === 'floor' ? true : null), 10000)), 'and the board shows the new names held by the floor');
+
+      // Work still addressed to the old names after the rename (queued before it).
+      mark = said.length;
+      work('rename-host', CH, 'rn-local', 'chat', { text: 'to the name it had' });
+      assert(await until(() => (received().includes('to the name it had') ? true : null), 15000), 'a message queued under the old names reaches the renamed desk');
+      assert(await echoed('rn-local-2', 'ECHO:to the name it had'), 'and its reply is relayed under the new names');
+      eq([pidIn(LOCAL_DIR), launches(argvMark)], [pid, []], 'by the same process');
+      assert(!said.slice(mark).some((s) => s.kind === 'event' && s.ev.agent === 'rn-local'), 'and nothing the host said since names the old agent');
+
+      // A desk in the middle of a turn, bound by .mcp.json, its floor renamed.
+      // Long enough to outlast the start, the read below and the rename: a
+      // turn that ended before the rename would file its reply under the
+      // old names, and the row after it would read that as a fault.
+      const r1 = await chat('rn-proj', 'SLOW 15000');
+      eq(r1.status, 200, 'the fixture: a long turn on the .mcp.json desk');
+      assert(!!(await until(async () => (deskOf(await floor(), 'rn-proj')?.working ? true : null), 10000)), 'the fixture: the board reads it working');
+      const busyPid = await until(() => pidIn(PROJ_DIR));
+      const argvBusy = argvLog().length;
+      mark = said.length;
+      work('rename-host', CH, 'rn-proj', 'rename', { to: { channel: CH2, agent: 'rn-proj' } });
+      const moved = await eventAfter(mark, (ev) => ev.type === 'renamed' && ev.channel === CH2);
+      eq(moved, { type: 'renamed', channel: CH2, agent: 'rn-proj', from: { channel: CH, agent: 'rn-proj' } }, 'a desk mid-turn renamed onto a renamed floor: `renamed`');
+      eq(readFileSync(`${PROJ_DIR}/.mcp.json`, 'utf8'), projText.replace(`"x-channel": "${CH}"`, `"x-channel": "${CH2}"`), 'its .mcp.json is rewritten in place, the one value changed and every other byte as it was');
+      eq([pidIn(PROJ_DIR), alive(busyPid), launches(argvBusy)], [busyPid, true, []], 'and its Claude Code was not stopped mid-turn');
+      assert(await echoed('rn-proj', 'SLOW-DONE', CH2), 'the turn it was in ends, and its reply is relayed under the new names');
+      const stopLine = [...await turnRows('rn-proj', CH2), ...await turnRows('rn-proj', CH)].some((r) => /stopped in the middle of a turn/.test(r.text ?? ''));
+      eq(stopLine, false, 'with no word of a turn cut off');
+
+      // A desk this host does not have.
+      mark = said.length;
+      work('rename-host', CH, 'rn-nobody', 'rename', { to: { channel: CH, agent: 'rn-nobody-2' } });
+      const refused = await eventAfter(mark, (ev) => ev.type === 'error' && ev.code === 'rename_failed');
+      eq(refused && { channel: refused.channel, agent: refused.agent, renaming: refused.renaming }, { channel: CH, agent: 'rn-nobody-2', renaming: { from: { channel: CH, agent: 'rn-nobody' }, to: { channel: CH, agent: 'rn-nobody-2' } } },
+        'a rename for a desk the host does not have is said as rename_failed, on the new names, with both');
+      assert(/no desk host-test\/rn-nobody/.test(refused?.message ?? ''), `in words that say what was seen — ${refused?.message}`);
+
+      // A rename whose binding cannot be rewritten (QA, #90 F2). The board
+      // has already moved every record to the new names and sends the desk's
+      // work under them, so the host must still deliver it: before the fix
+      // it was dropped as "work for a desk this host doesn't have", and every
+      // message to the desk read as sent and never arrived.
+      assert(!!(await hostedAt('rn-fail')), 'the fixture: a desk bound by a .mcp.json');
+      chmodSync(`${FAIL_DIR}/.mcp.json`, 0o444);
+      mark = said.length;
+      work('rename-host', CH, 'rn-fail', 'rename', { to: { channel: CH, agent: 'rn-fail-2' } });
+      const failed = await eventAfter(mark, (ev) => ev.type === 'error' && ev.code === 'rename_failed' && ev.agent === 'rn-fail-2');
+      assert(/could not be written/.test(failed?.message ?? ''), `the fixture: a rewrite that fails is said as rename_failed — ${failed?.message}`);
+      work('rename-host', CH, 'rn-fail-2', 'chat', { text: 'to the new name after a failed rename' });
+      assert(await until(() => (received().includes('to the new name after a failed rename') ? true : null), 15000), 'after a failed rename, work under the new names (the board\'s, from now on) is delivered to the desk');
+      assert(!/work for a desk this host doesn't have[^\n]*rn-fail-2/.test(rh.log), 'and is never dropped as a desk this host does not have');
+      chmodSync(`${FAIL_DIR}/.mcp.json`, 0o644);
+
+      // A desk running nothing, and a Claude Code coming up in its folder
+      // while the rename is between memory and disk: the watch reads the
+      // folder's binding then (letGoIfReleased), which still names the old
+      // agent. That is the host's own rewrite in progress, not a release.
+      const outsider = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+      try {
+        const logMark = rh.log.length;
+        mark = said.length;
+        work('rename-host', CH, 'rn-watch', 'rename', { to: { channel: CH, agent: 'rn-watch-2' } });
+        assert(!!(await until(() => (/renaming to host-test\/rn-watch-2/.test(rh.log.slice(logMark)) ? true : null), 15000)), 'the fixture: the rename of a desk running nothing has begun');
+        rosterEntry(outsider.pid, WATCH_DIR, 'rn-watch-outside');
+        const done = await eventAfter(mark, (ev) => ev.type === 'renamed' && ev.agent === 'rn-watch-2');
+        assert(!!done, 'the fixture: a Claude Code came up in its folder during the rename, and the rename finished');
+        const lines = rh.log.slice(logMark);
+        eq([/letting the desk go/.test(lines), /dropped desk/.test(lines)], [false, false],
+          'a Claude Code coming up in a desk\'s folder mid-rename does not read as the folder released, and the desk is not let go');
+        assert(!!(await hostedAt('rn-watch-2')), 'the desk stands under its new names');
+        eq(said.slice(mark).filter((s) => s.kind === 'register').pop()?.body?.desks?.some((d) => d.agent === 'rn-watch'), false, 'and the host does not register it again under the old');
+      } finally {
+        try { outsider.kill('SIGKILL'); } catch { /* gone */ }
+        rmSync(`${SESSIONS_DIR}/${outsider.pid}.json`, { force: true });
+      }
+
+      // Its next start: the process ends, and the next message starts one as the new names.
+      assert(!!(await quitByHand(LOCAL_DIR, 'rn-local-2')), 'the fixture: the renamed desk\'s Claude Code is ended by hand');
+      const envMark = readFileSync(`${FIX}/env.log`, 'utf8').length;
+      const r2 = await chat('rn-local-2', 'after its restart');
+      eq(r2.status, 200, 'a message to the new names starts it again');
+      assert(await echoed('rn-local-2', 'ECHO:after its restart'), 'and it answers');
+      const startedAs = readFileSync(`${FIX}/env.log`, 'utf8').slice(envMark).split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.cwd === LOCAL_DIR);
+      eq(startedAs.map((e) => e.bound), [{ channel: CH, agent: 'rn-local-2' }], 'started on the binding that names the new agent');
+      assert(!!(await quitByHand(PROJ_DIR, 'rn-proj', CH2)), 'the fixture: the .mcp.json desk\'s Claude Code is ended too');
+      const envMark2 = readFileSync(`${FIX}/env.log`, 'utf8').length;
+      eq((await json('/api/floor/chat', { channel: CH2, agent: 'rn-proj', text: 'on the new floor' })).status, 200, 'a message to the renamed floor starts it again');
+      assert(await echoed('rn-proj', 'ECHO:on the new floor', CH2), 'and it answers there');
+      eq(readFileSync(`${FIX}/env.log`, 'utf8').slice(envMark2).split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.cwd === PROJ_DIR).map((e) => e.bound), [{ channel: CH2, agent: 'rn-proj' }],
+        'on the binding that names the new floor');
+
+      // The two halves together (0.18.4): the board's own route, as the
+      // board view's ✓ sends it, through this real host. Above, the work
+      // was put in the outbox by hand; here the board moves its records,
+      // asks the host, tells the running desk, and hears it is done.
+      const pidNow = await until(() => pidIn(LOCAL_DIR));
+      const argvEnd = argvLog().length;
+      mark = said.length;
+      const rr = await json('/api/admin/rename/agent', { channel: CH, agent: 'rn-local-2', to: 'rn-local-3' });
+      const rb = await rr.json();
+      eq([rr.status, rb.agent, rb.renaming], [200, 'rn-local-3', true], 'the board\'s route renames a desk this host runs, and says a host is still to rewrite its binding');
+      eq(((await (await json('/api/state')).json()).renaming ?? []).filter((x) => x.agent === 'rn-local-3').length, 1, 'the board view reads "Renaming…" meanwhile');
+      const viaBoard = await eventAfter(mark, (ev) => ev.type === 'renamed' && ev.agent === 'rn-local-3');
+      eq(viaBoard?.from, { channel: CH, agent: 'rn-local-2' }, 'the host rewrote it and said `renamed`');
+      eq(Object.values(claudeJson().projects[LOCAL_DIR]?.mcpServers ?? {}).map((e) => e.headers['X-Agent']), ['rn-local-3'], 'its local-scope entry names rn-local-3');
+      assert(!!(await until(async () => (((await (await json('/api/state')).json()).renaming ?? []).some((x) => x.agent === 'rn-local-3') ? null : true), 10000)), 'and "Renaming…" is gone from the board view once the board has heard it');
+      assert(!!(await until(() => (/<board-rename>You are now rn-local-3 \(was rn-local-2\)/.test(received()) ? true : null), 15000)), 'the running desk was told in one quiet line');
+      const d3 = deskOf(await floor(), 'rn-local-3');
+      eq([d3?.hosted?.live, d3?.hosted?.held, !!deskOf(await floor(), 'rn-local-2')], [true, 'floor', false], 'the floor shows rn-local-3, live and held by the floor, and rn-local-2 is gone');
+      eq([pidIn(LOCAL_DIR), alive(pidNow), launches(argvEnd)], [pidNow, true, []], 'by the same Claude Code, nothing stopped or started');
+      eq((await chat('rn-local-2', 'by the old name')).status, 200, 'a message to the old name is taken (the alias)');
+      assert(await echoed('rn-local-3', 'ECHO:by the old name'), 'and answered under the new');
+    } finally {
+      const gone = new Promise((done) => rh.once('exit', done));
+      try { rh.kill('SIGTERM'); } catch { /* gone */ }
+      await Promise.race([gone, sleep(20000)]);
+      try { rh.kill('SIGKILL'); } catch { /* gone */ }
+      proxy.closeAllConnections();
+      proxy.close();
+      try { const j = claudeJson(); delete j.projects[LOCAL_DIR]; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(j, null, 2)); } catch { /* the next section reads its own */ }
+      rmSync(RN, { recursive: true, force: true });
+    }
   }
 
   console.log('\nwhen the host is gone');

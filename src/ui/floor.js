@@ -2139,8 +2139,9 @@
         moved = true;
       }
     }
+    typeTeams(instant);
     if (!moved) return;
-    for (const el_ of document.querySelectorAll('svg.room .desk')) {
+    for (const el_ of document.querySelectorAll('svg.room .desk, svg.tm-scene')) {
       paintScreen(el_, ui.screens.get(screenKey(el_.dataset.channel, el_.dataset.agent)));
     }
   }
@@ -2369,6 +2370,43 @@
     return g;
   }
 
+  /** The desk's monitor and its glass, onto `g` (the floor's desk, and the Teams view's). */
+  function monitorOn(g, waits) {
+    // The monitor sits on the desk beside them and lights up only when something
+    // is really running — it is the one piece of furniture carrying state.
+    g.appendChild(el('rect', { x: 100, y: 36, width: 42, height: 28, rx: 3, class: 'monitor' }));
+    // A nested <svg> so anything drawn on the screen is clipped by the screen's
+    // own bounds — the same trick the counter's blind uses, and for the same
+    // reason: a line of text longer than the glass has to run off the edge, not
+    // across the desk. Its contents are in screen-local coordinates.
+    const glass = el('svg', { x: SCREEN_X, y: SCREEN_Y, width: SCREEN_W, height: SCREEN_H, class: 'glass' });
+    glass.appendChild(el('rect', { x: 0, y: 0, width: SCREEN_W, height: SCREEN_H, rx: 2, class: 'screen' }));
+    const feed = el('g', { class: 'screenText' });
+    for (let i = 0; i < SCREEN_LINES; i += 1) {
+      feed.appendChild(el('text', { x: SCREEN_PAD, y: SCREEN_PAD + SCREEN_ASCENT + i * SCREEN_LINE, class: 'screenLine' }));
+    }
+    glass.appendChild(feed);
+    // Waiting on a job it started (deskWaiting): no typed lines, the glass lit
+    // as for work, and an hourglass that turns, holds, turns (v2.39; the
+    // motion is the stylesheet's, .hourglass). A test run that typed one line
+    // and then ran for an hour used to leave that line frozen on the glass,
+    // which read as nothing happening.
+    if (waits) {
+      const hg = el('g', { class: 'hourglass', transform: 'translate(13 3)' });
+      const inner = el('g', { class: 'hourglassTurn' });
+      inner.appendChild(el('rect', { x: 0, y: 0, width: 10, height: 1.6, rx: 0.5 }));
+      inner.appendChild(el('rect', { x: 0, y: 12.4, width: 10, height: 1.6, rx: 0.5 }));
+      inner.appendChild(el('path', { d: HOURGLASS_GLASS, class: 'hourglassGlass' }));
+      inner.appendChild(el('path', { d: 'M2.6 12.4C2.8 11 4.2 10.2 5 10.2C5.8 10.2 7.2 11 7.4 12.4Z' }));
+      hg.appendChild(inner);
+      const tip = el('title', {});
+      tip.textContent = waitingWords(waits);
+      hg.appendChild(tip);
+      glass.appendChild(hg);
+    }
+    g.appendChild(glass);
+  }
+
   function desk(d, { x, y }, channel) {
     const state = deskState(d);
     const waits = deskWaiting(d);
@@ -2479,39 +2517,7 @@
     face.appendChild(el('rect', { x: 0, y: 0, width: FACE_W, height: FACE_H, class: 'faceHit' }));
     g.appendChild(face);
 
-    // The monitor sits on the desk beside them and lights up only when something
-    // is really running — it is the one piece of furniture carrying state.
-    g.appendChild(el('rect', { x: 100, y: 36, width: 42, height: 28, rx: 3, class: 'monitor' }));
-    // A nested <svg> so anything drawn on the screen is clipped by the screen's
-    // own bounds — the same trick the counter's blind uses, and for the same
-    // reason: a line of text longer than the glass has to run off the edge, not
-    // across the desk. Its contents are in screen-local coordinates.
-    const glass = el('svg', { x: SCREEN_X, y: SCREEN_Y, width: SCREEN_W, height: SCREEN_H, class: 'glass' });
-    glass.appendChild(el('rect', { x: 0, y: 0, width: SCREEN_W, height: SCREEN_H, rx: 2, class: 'screen' }));
-    const feed = el('g', { class: 'screenText' });
-    for (let i = 0; i < SCREEN_LINES; i += 1) {
-      feed.appendChild(el('text', { x: SCREEN_PAD, y: SCREEN_PAD + SCREEN_ASCENT + i * SCREEN_LINE, class: 'screenLine' }));
-    }
-    glass.appendChild(feed);
-    // Waiting on a job it started (deskWaiting): no typed lines, the glass lit
-    // as for work, and an hourglass that turns, holds, turns (v2.39; the
-    // motion is the stylesheet's, .hourglass). A test run that typed one line
-    // and then ran for an hour used to leave that line frozen on the glass,
-    // which read as nothing happening.
-    if (waits) {
-      const hg = el('g', { class: 'hourglass', transform: 'translate(13 3)' });
-      const inner = el('g', { class: 'hourglassTurn' });
-      inner.appendChild(el('rect', { x: 0, y: 0, width: 10, height: 1.6, rx: 0.5 }));
-      inner.appendChild(el('rect', { x: 0, y: 12.4, width: 10, height: 1.6, rx: 0.5 }));
-      inner.appendChild(el('path', { d: HOURGLASS_GLASS, class: 'hourglassGlass' }));
-      inner.appendChild(el('path', { d: 'M2.6 12.4C2.8 11 4.2 10.2 5 10.2C5.8 10.2 7.2 11 7.4 12.4Z' }));
-      hg.appendChild(inner);
-      const tip = el('title', {});
-      tip.textContent = waitingWords(waits);
-      hg.appendChild(tip);
-      glass.appendChild(hg);
-    }
-    g.appendChild(glass);
+    monitorOn(g, waits);
     // Paint straight away rather than waiting for the next tick: this node was
     // created a moment ago by a rebuild, and a blank frame between rebuilds is
     // the flicker the state exists to avoid.
@@ -2664,6 +2670,177 @@
 
     return g;
   }
+
+  /*
+   * A desk on the Teams view (0.18.4): the floor's own person, monitor and
+   * bell, the same functions the floor draws with, set on a bar of desk the
+   * way the tablet's desk is (its desk.json: the bell, the person, the
+   * computer, one group). No counter sign, nameplate, bubble or tray: the
+   * Teams view says no words a desk said (site-designer's spec, A8), and
+   * draws the nameplate and the state line itself, in HTML, so they clamp.
+   *
+   * In the floor desk's own units, cut to the box the three stand in: x 4 to
+   * 164, y 0 to 74 (the "!" at 126,12 is the top; Autopilot's ring round the
+   * bell, the bottom). The bell is drawn but not pressed here: the Teams
+   * view lays a button of its own over it, a 32 px target the drawn bell's
+   * pad is not at this size (TEAM_BELL_AT is where its middle is). The svg
+   * is not `.desk[data-channel]`, so the floor's deskBell() never finds it
+   * and the floor's click handlers (svg.room only) never see it. The "!" is
+   * always drawn and shown by visibility, so it moves nothing (Rule 0).
+   */
+  const TEAM_SCENE = { x: 4, y: 0, w: 160, h: 74 };
+  const TEAM_BELL_AT = {
+    x: (BELL_CX - TEAM_SCENE.x) / TEAM_SCENE.w,
+    y: (BELL_FOOT - BASE_H - DOME_R * 0.45 - TEAM_SCENE.y) / TEAM_SCENE.h,
+  };
+  /*
+   * The Teams view's glass is the tablet's, not the floor's (costmo,
+   * 2026-12-11: "when agent is working, the screen is green and the lines are
+   * arbitrary and animated (not repeating the actual commands like they do on
+   * the floor view). The purpose of this view is to be able to see everything
+   * at once, and the green that was chosen for the iPad/tablet Team view
+   * makes the activity stand out in a field of agent desks."). The marks are
+   * the phone's desk.json monitor.lines, in glass-local units: four rows,
+   * each typing out 1.4 a tick; when the fourth is full they move up a row
+   * and a new fourth starts at a width between 10 and 32. They say nothing
+   * the agent did. Under reduced motion, the first three, still.
+   *
+   * Two faults this replaced, both on try184 (costmo's 5:48 shot): an idle
+   * desk's tile showed the floor's last commands, because the typewriter
+   * painted every svg.tm-scene from the floor's own screens, which nothing
+   * clears while the floor is not drawn; and that tile's figure read smaller.
+   */
+  const TM_ROWS = [[1.9, 21], [6.2, 30], [10.5, 13], [14.8, 25]];
+  const TM_STEP = 1.4;
+  const tmTyping = new Map();   // screenKey -> { widths, count, width }
+
+  function typeTeams(instant) {
+    const seen = new Set();
+    for (const row of document.querySelectorAll('svg.tm-scene .tm-typing')) {
+      const svg = row.closest('svg.tm-scene');
+      const k = screenKey(svg.dataset.channel, svg.dataset.agent);
+      let st = tmTyping.get(k);
+      if (!st) { st = { widths: TM_ROWS.map((r) => r[1]), count: 1, width: 0 }; tmTyping.set(k, st); }
+      // Under reduced motion the paint draws three still marks whatever this says.
+      if (!seen.has(k)) {
+        const full = st.widths[st.count - 1];
+        if (st.width + TM_STEP < full) st.width += TM_STEP;
+        else if (st.count < TM_ROWS.length) { st.count += 1; st.width = 0; }
+        else { st.widths = [...st.widths.slice(1), 10 + Math.random() * 22]; st.width = 0; }
+      }
+      seen.add(k);
+      paintTyping(row, st, instant);
+    }
+    for (const k of tmTyping.keys()) if (!seen.has(k)) tmTyping.delete(k);
+  }
+
+  function paintTyping(row, st, instant) {
+    const shown = instant
+      ? TM_ROWS.slice(0, 3).map((r) => r[1])
+      : st.widths.slice(0, st.count).map((w, i) => (i === st.count - 1 ? st.width : w));
+    row.querySelectorAll('rect').forEach((r, i) => {
+      const w = shown[i];
+      r.setAttribute('width', w === undefined ? 0 : Math.round(w * 100) / 100);
+    });
+  }
+
+  function teamScene(d, channel, { faded = false, glass = null } = {}) {
+    // A desk the Teams view reads as asleep or offline keeps its own colours
+    // and fades (the tablet's figureOpacity, task 497), where the floor greys
+    // an away desk out: drawn as here, under the view's own fade.
+    const state = faded && deskState(d) === 'away' ? 'here' : deskState(d);
+    const waits = deskWaiting(d);
+    const svg = el('svg', {
+      class: 'tm-scene', viewBox: `${TEAM_SCENE.x} ${TEAM_SCENE.y} ${TEAM_SCENE.w} ${TEAM_SCENE.h}`,
+      'data-channel': channel, 'data-agent': d.agent, 'aria-hidden': 'true', focusable: 'false',
+    });
+    const g = el('g', { class: `desk ${state}${waits ? ' waiting' : ''}${faded ? ' tm-fade' : ''}` });
+    const p = person(state, d.seat, d);
+    p.setAttribute('transform', `translate(${PERSON_X} ${PERSON_Y})`);
+    g.appendChild(p);
+    // The desk's top, where the floor's counter is: it hides the person from
+    // the chest down, which is what sitting at a desk looks like.
+    g.appendChild(el('rect', { x: TEAM_SCENE.x, y: FACE_Y, width: TEAM_SCENE.w, height: 10, rx: 3, class: 'deskTop' }));
+    monitorOn(g, waits);
+    const gl = g.querySelector('svg.glass');
+    // No text rows on this glass at all, so the typewriter (which paints every
+    // svg.tm-scene's rows from the floor's own screens) has nothing to type on.
+    gl.querySelector('.screenText')?.remove();
+    if (glass) gl.classList.add(glass === 'on' ? 'tm-on' : 'tm-needs');
+    if (glass === 'on' && !waits) {
+      const row = el('g', { class: 'tm-typing' });
+      for (const [y] of TM_ROWS) row.appendChild(el('rect', { x: 1.4, y, width: 0, height: 1.7, rx: 0.6 }));
+      gl.appendChild(row);
+      const st = tmTyping.get(screenKey(channel, d.agent));
+      if (st) paintTyping(row, st, still?.matches ?? false);
+    }
+    const b = bell(d, channel);
+    // Not a control here: the Teams view's own button lies over it.
+    for (const a of ['data-act', 'data-channel', 'data-agent', 'role', 'tabindex', 'aria-label', 'aria-disabled']) b.removeAttribute(a);
+    b.querySelector('title')?.remove();
+    b.classList.add('tm-bellArt');
+    // What the bell's fill says (spec A6): due, just nudged, or nothing.
+    const n = d.nudge ?? null;
+    if (n?.due) b.classList.add('tm-due');
+    else if (n?.nudged_at) b.classList.add('tm-quiet');
+    g.appendChild(b);
+    const mark = el('g', { class: 'needs tm-mark', transform: 'translate(126 12)', visibility: state === 'needs-you' ? 'visible' : 'hidden' });
+    mark.appendChild(el('circle', { cx: 0, cy: 0, r: 11, class: 'needsDot' }));
+    const t = el('text', { x: 0, y: 4, 'text-anchor': 'middle', class: 'needsMark' });
+    t.textContent = '!';
+    mark.appendChild(t);
+    g.appendChild(mark);
+    svg.appendChild(g);
+    return svg;
+  }
+
+  /*
+   * What src/ui/teams.js reads off the floor, so it draws from the same
+   * payload with the same functions and derives nothing twice (0.18.4).
+   */
+  window.floorTeams = {
+    payload: () => floor,
+    read: () => floorRead,
+    floors: () => (floor ? onFloor() : []),
+    drawn: (c) => floorRows(c).drawn,
+    scene: teamScene,
+    bellAt: TEAM_BELL_AT,
+    sceneBox: TEAM_SCENE,
+    state: (d) => deskState(d),
+    waiting: (d) => deskWaiting(d),
+    waitingWords: (w) => waitingWords(w),
+    plateName: (d) => plateName(d),
+    peopleSaid: (names) => peopleSaid(names),
+    face: (d) => autoFace(d ?? {}),
+    title: (ch) => floorTitle(ch),
+    blocked: (d) => nudgeBlock(d),
+    nudged: (channel, agent) => window.floorNudged(channel, agent, NUDGE_WORD),
+    ringing: (channel, agent) => ringingSince(ringKey(channel, agent)),
+    paintRing: (node, since) => paintRing(node, since),
+    ringMs: () => ringPeriod(),
+    openMeetingAt: (id, at) => openMeetingAt(id, at),
+    pointerOf: (e, node) => pointerOf(e, node),
+    // The Teams view's Start a meeting (task 497, the tablet's): the floor's
+    // own way to start one, on that team's floor, select desks already on,
+    // so the next press is the desks and then Meeting room.
+    startMeeting: (channel) => {
+      setView('floor');
+      setFloor(channel);
+      if (!ui.select.has(channel)) toggleSelecting(channel);
+    },
+    // A desk opened from Teams is the floor's one chosen desk: a desk that
+    // still holds focus from before would wear the focus ring beside it
+    // (desktop-dev's walk184 t5, site-designer: "clear it").
+    openDesk: async (channel, agent) => {
+      await window.floorOpenDesk(channel, agent, { follow: true });
+      const a = document.activeElement;
+      if (a?.closest?.('#floor-rooms .desk') && !(a.dataset.channel === channel && a.dataset.agent === agent)) a.blur();
+    },
+    view: () => ui.view ?? null,
+    floorTab: () => !!ui.floorTab,
+    setView: (v) => setView(v),
+    tick: () => tick(),
+  };
 
   let clipSeq = 0;
 
@@ -6096,7 +6273,8 @@
     const v = q.get('view');
     // An address that names a floor is a floor view: that is what a chip's
     // link and the ⧉ open, whatever the stored view.
-    const view = v === 'board' || v === 'floor' ? v : (floor === undefined ? undefined : 'floor');
+    // `team` is the Teams view (0.18.4): every team at a glance, one card each.
+    const view = v === 'board' || v === 'floor' || v === 'team' ? v : (floor === undefined ? undefined : 'floor');
     return { floor, view };
   }
 
@@ -6104,7 +6282,7 @@
   function addressFor(search, { floor, view }) {
     const q = new URLSearchParams(search ?? '');
     q.set('floor', floor ?? '');
-    if (view === 'board') q.set('view', 'board'); else q.delete('view');
+    if (view === 'board' || view === 'team') q.set('view', view); else q.delete('view');
     return `?${q}`;
   }
 
@@ -6134,6 +6312,7 @@
   const TITLE_TAIL = 'orchestratinator';
   function windowTitle({ view, floor, floors, board = null }) {
     const head = view === 'board' ? 'Board'
+      : view === 'team' ? 'Teams'
       : floor ? floor
         : floors?.length === 1 ? floors[0]
           : floors?.length ? 'All floors' : null;
@@ -7713,11 +7892,10 @@
    * detach of the desk from its new floor finds this window and a reload
    * reopens it here.
    */
-  function followTo(channel) {
-    const { agent } = ui.popout;
+  function followTo(channel, agent = ui.popout.agent) {
     const ta = $('p-text');
     if (ta?.value) saveDraft(channel, agent, ta.value);
-    say({ t: 'gone', channel: ui.popout.channel, agent, id: POP_ID, open: false });
+    say({ t: 'gone', channel: ui.popout.channel, agent: ui.popout.agent, id: POP_ID, open: false });
     letGo?.();
     ui.popout = { channel, agent };
     try { history.replaceState(null, '', `${location.pathname}${popoutQuery(channel, agent)}`); } catch { /* the address is only for a reload */ }
@@ -9453,6 +9631,10 @@
     if (n.length <= 1) return n[0] ?? '';
     return `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
   }
+  /** A meeting's people in Needs you's words: two named, then "and N more"; the Teams view says them too. */
+  function peopleSaid(names) {
+    return names.length > 2 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : peopleTitle(names);
+  }
 
   /** What waits on a nudge row's agent, in words: "2 messages and a task". */
   function needWaitingWords(unread, tasks) {
@@ -9785,6 +9967,9 @@
 
   /* The glyphs: the floor's nudge bell, the phone's key, pause and people. */
   const BELL_GLYPH = '<svg class="lw-g lw-bellg" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M4.5 17a7.5 7.5 0 0 1 15 0z"/><path d="M3 19.5h18M12 9.5V7M10 6.5h4"/></svg>';
+  // The board view's bells draw this same glyph (0.18.4, site-designer: the
+  // service bell everywhere a nudge is, never a second drawing of it).
+  window.orchBellGlyph = BELL_GLYPH;
   const PEOPLE_GLYPH = '<svg class="lw-ppl" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14a6 6 0 0 1 3 6"/></svg>';
   const LAYERS_GLYPH = '<svg class="lw-g" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="m2.5 12.5 9.5 5 9.5-5"/><path d="m2.5 17 9.5 5 9.5-5"/></svg>';
   const KIND_GLYPH = {
@@ -9865,8 +10050,7 @@
     } else if (s.heading?.by === 'meeting') {
       const m = (floor.meetings ?? []).find((x) => String(x.id) === String(s.heading.id));
       const names = (m?.agents ?? s.items.map((n) => n.agent)).map((a) => nameOn(s.channel, a));
-      const shown = names.slice(0, 2);
-      const said = names.length > 2 ? `${shown.join(', ')} and ${names.length - 2} more` : peopleTitle(names);
+      const said = peopleSaid(names);
       head = `<div class="lw-head sub">${PEOPLE_GLYPH}<span>In a meeting: ${esc(said)}</span></div>`;
     } else if (s.heading?.by === 'type') {
       const bulk = s.items.filter(needReadable).length > 1 || (s.heading.kind === 'nudge' && s.items.length > 1);
@@ -10370,7 +10554,70 @@
   // (ui.on): on the rows view nothing would end the wait.
   window.floorHolding = () => !!ui.on && (!!ui.starting || !!ui.floorUnheard);
 
+  /**
+   * A floor or an agent renamed (0.18.4): every window whose address or
+   * state names the old id follows it to the new one, so a reload, a restored
+   * tab and the desktop app's one-window-per-desk key all read the new name
+   * (desktop-dev 10350: the app keys popouts and saved tabs by the address).
+   * The board reads old ids as new ones anyway; this is what the page shows
+   * and keeps. Only renames this page has not seen yet move anything, so a
+   * name taken again later is not followed back.
+   *
+   * A page loaded after the rename on the old ids (a saved address, a link,
+   * the app's key from before) follows too, on its first payload
+   * (desktop-dev's walk184 LOW: ?popout=1&channel=shop&agent=bo read "no
+   * longer on the board", ?floor=shop fell to all floors). There every
+   * alias counts whose old id is not on the board and whose new one is, so
+   * a name taken again is still not followed away from.
+   */
+  function followRenames() {
+    const list = floor?.renamed;
+    if (!Array.isArray(list)) return;
+    const seen = ui.renamesSeen;
+    let fresh;
+    if (seen) fresh = list.filter((r) => !seen.has(`${r.kind}|${r.channel ?? ''}|${r.from}|${r.to}|${r.at}`));
+    else {
+      const on = new Map((floor.channels ?? []).map((c) => [c.channel, new Set((c.desks ?? []).map((d) => d.agent))]));
+      fresh = list.filter((r) => (r.kind === 'channel'
+        ? !on.has(r.from) && on.has(r.to)
+        : !!on.get(r.channel) && !on.get(r.channel).has(r.from) && on.get(r.channel).has(r.to)));
+    }
+    ui.renamesSeen = new Set(list.map((r) => `${r.kind}|${r.channel ?? ''}|${r.from}|${r.to}|${r.at}`));
+    if (!fresh.length) return;
+    const fl = new Map(fresh.filter((r) => r.kind === 'channel').map((r) => [r.from, r.to]));
+    const ag = new Map(fresh.filter((r) => r.kind === 'agent').map((r) => [`${r.channel}|${r.from}`, r.to]));
+    const moved = (c, a) => { const c2 = fl.get(c) ?? c; return { channel: c2, agent: a == null ? a : (ag.get(`${c2}|${a}`) ?? a) }; };
+    if (ui.meeting) {
+      // A room holds locks and a record under its desks' names: the plain way
+      // to follow is to open it again, which a room does on every reload.
+      const m = ui.meeting;
+      const hit = fl.has(m.channel) || (m.parts ?? []).some((p) => ag.has(`${m.channel}|${p.agent ?? p}`) || ag.has(`${fl.get(m.channel) ?? ''}|${p.agent ?? p}`));
+      // A room loaded on old names was opened from the board's record,
+      // which the rename rewrote: nothing to follow, and a reload here
+      // would only come back to this line.
+      if (hit && seen) { try { location.reload(); } catch { /* the board resolves the old names meanwhile */ } }
+      return;
+    }
+    if (ui.popout) {
+      // As a move is followed: the lock, the address, the window's name and
+      // the floor's record of which desk is out all go to the new names.
+      const r = moved(ui.popout.channel, ui.popout.agent);
+      if (r.channel !== ui.popout.channel || r.agent !== ui.popout.agent) followTo(r.channel, r.agent);
+    }
+    if (ui.open) {
+      const r = moved(ui.open.channel, ui.open.agent);
+      if (r.channel !== ui.open.channel || r.agent !== ui.open.agent) ui.open = { ...ui.open, ...r };
+    }
+    if (ui.floorFilter && fl.has(ui.floorFilter)) {
+      const was = ui.floorFilter;
+      ui.floorFilter = fl.get(was);
+      try { if (localStorage.getItem('orch.floor') === was) localStorage.setItem('orch.floor', ui.floorFilter); } catch { /* the address carries it */ }
+      syncAddress();
+    }
+  }
+
   function render() {
+    followRenames();
     // Every draw is where what a window shows can change: a poll, a desk
     // going out or coming back, a room's desks, a floor picked.
     publishAttention();
@@ -10390,6 +10637,14 @@
     if (ui.popout) {
       renderDetails();
       renderPanel();
+      return;
+    }
+    // The Teams view (0.18.4): src/ui/teams.js draws it from this payload,
+    // and nothing of the floor is drawn behind it.
+    if (ui.view === 'team') {
+      if (floorRead && ui.floorFilter && !onFloor().some((c) => c.channel === ui.floorFilter)) ui.floorFilter = null;
+      syncAddress();
+      window.teamsDraw?.();
       return;
     }
     drawCanary();
@@ -10559,7 +10814,7 @@
 
   function syncAddress() {
     if (!ui.floorTab) return;
-    const view = ui.on ? 'floor' : 'board';
+    const view = ui.view ?? (ui.on ? 'floor' : 'board');
     const next = addressFor(location.search, { floor: ui.floorFilter, view });
     if (next !== location.search) {
       try { history.replaceState(history.state, '', `${location.pathname}${next}${location.hash}`); } catch { /* the address is only for a reload */ }
@@ -10616,6 +10871,10 @@
   // does not have yet (the same reason floorOpenDesk fetches first).
   window.floorGoTo = async (name) => {
     if (!ui.floorTab) return;
+    // From the Teams view, New team leaves the person on the Teams view: the
+    // + was pressed there, and the new team's card is dealt into the
+    // shortest column, where it is seen (0.18.4).
+    if (ui.view === 'team') { await tick(); return; }
     if (!ui.on) setView('floor');
     await tick();
     setFloor(name);
@@ -12424,15 +12683,24 @@
   /* ---------- view switch ---------- */
 
   function setView(view) {
-    ui.on = view === 'floor';
-    document.body.classList.toggle('view-floor', ui.on);
+    // Three views (0.18.4): the board, the floor, and the Teams view. The
+    // Teams view is drawn from the floor's own /api/floor, so the floor's
+    // poll runs under it (`ui.on` is "the floor polls"), and its drawing is
+    // src/ui/teams.js's in place of the rooms (render).
+    ui.view = view === 'team' ? 'team' : view === 'floor' ? 'floor' : 'board';
+    ui.on = ui.view !== 'board';
+    document.body.classList.toggle('view-floor', ui.view === 'floor');
+    document.body.classList.toggle('view-team', ui.view === 'team');
     for (const b of document.querySelectorAll('#view-switch .chip')) {
-      b.classList.toggle('on', b.dataset.view === view);
-      b.setAttribute('aria-pressed', String(b.dataset.view === view));
+      b.classList.toggle('on', b.dataset.view === ui.view);
+      b.setAttribute('aria-pressed', String(b.dataset.view === ui.view));
     }
-    try { localStorage.setItem('orch.view', view); } catch { /* not worth failing over */ }
+    try { localStorage.setItem('orch.view', ui.view); } catch { /* not worth failing over */ }
     if (ui.on) { stopAttentionPoll(); start(); } else { stop(); startAttentionPoll(); }
     syncAddress();
+    window.teamsShown?.(ui.view === 'team');
+    // Draw what is already in hand at once: a switch waits for no poll.
+    if (ui.on && floor) render();
   }
 
   /**
@@ -12443,7 +12711,9 @@
    * tab is as it was.
    */
   function startAttentionPoll() {
-    if (ui.attnTimer || !ui.floorTab || !APP_UA.test(navigator.userAgent)) return;
+    // Since 0.18.4 a browser's board tab reads it too: the board view's bells
+    // are the board's own needs[] rows (app.js, boardFloorRead).
+    if (ui.attnTimer || !ui.floorTab) return;
     const read = async () => {
       try {
         const asked = Date.now();
@@ -12453,7 +12723,11 @@
       } catch { attnFails += 1; /* the board's own dot already reports the connection */ }
       attnHeldUntil = Date.now() + (window.pollHold?.(attnFails, !!floor?.viewer?.remote) ?? 0);
       publishAttention();
+      if (!ui.on && floor) window.boardFloorRead?.(floor);
     };
+    // A bell pressed on the board reads the board again at once, so its fill
+    // follows the press rather than the next poll.
+    window.floorPollNow = () => { if (!ui.on) read(); };
     // Held like the floor's own poll when a relayed board is away (task 397).
     let attnFails = 0;
     let attnHeldUntil = 0;
@@ -12566,7 +12840,7 @@
        board. A stored choice (either one) always wins; only the absence of a
        choice defaults here. */
     let initial = said.view ?? 'floor';
-    if (!said.view) try { initial = (localStorage.getItem('orch.view') ?? 'floor') === 'floor' ? 'floor' : 'board'; } catch { /* default */ }
+    if (!said.view) try { const v = localStorage.getItem('orch.view') ?? 'floor'; initial = v === 'team' || v === 'board' ? v : 'floor'; } catch { /* default */ }
     setView(initial);
     // Which desks are out, from the popouts themselves: a reloaded floor
     // knows within a moment, without any of them having to be reopened.

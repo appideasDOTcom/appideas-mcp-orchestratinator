@@ -126,6 +126,7 @@ console.log('auto-nudge: the rule, pure');
     eq([operatorAct(r('POST', '/api/floor/chat'), 200), operatorAct(r('POST', '/api/floor/chat'), 399), operatorAct(r('POST', '/api/floor/chat'), 400), operatorAct(r('POST', '/api/floor/chat'), 409)], [true, true, false, false], 'only one the board took: a 4xx is nobody\'s act');
     eq(['touch', 'hold', 'end', 'open'].map((x) => operatorAct(r('POST', `/api/floor/meeting/${x}`))), [false, false, false, false], 'not what a room window sends on its own clock or as it closes');
     eq([operatorAct(r('POST', '/api/floor/meeting/send')), operatorAct(r('GET', '/api/floor')), operatorAct(r('POST', '/api/host/events')), operatorAct(r('POST', '/api/ingest'))], [true, false, false, false], 'a room message is; a GET, a host and a hook are not');
+    eq([operatorAct(r('POST', '/api/floor/teams-layout')), operatorAct(r('POST', '/api/floor/teams-layout', { role: 'owner', op: null }))], [false, false], 'nor the Teams view saving its layout (0.18.4): a page re-deals and saves it by itself when the window is resized');
   }
   eq([autopilotReason('stale', 3), autopilotReason('runaway', 50), autopilotReason('away', 8)], ['Paused. Nudged 3 times about the same work and nothing changed.', 'Paused after 50 nudges without you.', 'Paused. You were away for 8 hours.'], 'each pause has the board\'s sentence');
   eq(autopilotOf(null), { on: false, since: null, period: AUTOPILOT_DEFAULT_S, paused: null, last_at: null, sent: 0 }, 'an agent never switched reads off, at the default interval');

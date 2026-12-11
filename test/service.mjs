@@ -606,6 +606,26 @@ try {
   await floor(B, 'private');
   await post(B, '/api/admin/floor/building', { channel: 'open-floor', building: shared });
   const guest = (over = {}) => owner({ op: 'op_g', name: 'Gail', role: 'guest', buildings: [shared], ...over });
+  // The Teams view's layout (0.18.4): each operator's own, per building. A
+  // guest stores its own for a building its card opens, and never reads or
+  // writes the owner's; the owner relayed (a phone, the app's hop) is the
+  // owner at the keyboard. The owner's half and the refusals are test:floor's.
+  console.log('\nthe Teams view\'s layout: a guest keeps its own (0.18.4)');
+  {
+    const tlGet = (b, who) => fetch(`${B}/api/floor/teams-layout?building=${encodeURIComponent(b)}`, { headers: who ? hdr(who) : {} }).then(json);
+    const tlSet = async (b, lay, who) => json(await post(B, '/api/floor/teams-layout', { building: b, ...lay }, who ? hdr(who) : {}));
+    const mine = { cols: 1, columns: [['open-floor']], folded: ['open-floor'] };
+    const theirs = { cols: 2, columns: [['open-floor'], ['private']], folded: [] };
+    eq((await tlSet(shared, theirs)).status, 200, 'the fixture: the owner, at the keyboard, keeps a layout for the shared building');
+    eq((await tlGet(shared, guest())).body.layout, null, 'a guest does not read the owner\'s: it has none of its own yet');
+    eq(await tlSet(shared, mine, guest()).then((r) => [r.status, r.body.ok]), [200, true], 'a guest stores its own for a building its card opens');
+    eq([(await tlGet(shared, guest())).body.layout, (await tlGet(shared)).body.layout], [mine, theirs], 'and each reads back its own: the guest\'s, and the owner\'s as it was');
+    eq((await tlGet(shared, guest({ op: 'op_other', name: 'Ola' }))).body.layout, null, 'another guest has its own (none)');
+    eq((await tlGet(shared, owner())).body.layout, theirs, 'the owner relayed is the owner at the keyboard: one layout, whichever door');
+    const other = await tlSet('b_notshared0', mine, guest());
+    eq([other.status, other.body.code], [403, 'relay_guest_scope'], 'a guest naming a building its card does not open is refused');
+    eq((await tlGet('b_notshared0', guest())).body.code, 'relay_guest_scope', 'reading one too');
+  }
   {
     const f = await (await fetch(`${B}/api/floor`, { headers: hdr(guest()) })).json();
     eq(f.channels.map((c) => c.channel), ['open-floor'], 'its floor payload holds the shared building\'s floor alone');

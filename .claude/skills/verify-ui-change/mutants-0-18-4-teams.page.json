@@ -1,0 +1,254 @@
+[
+ [
+  "a reload forgets the stored layout and deals again",
+  "src/ui/teams.js",
+  "      tv.stored = body.layout ?? null;\n      tv.readFailed = false;",
+  "      tv.stored = null;\n      tv.readFailed = false;"
+ ],
+ [
+  "Escape does not put a lifted card back",
+  "src/ui/teams.js",
+  "if (e.key !== 'Escape' || !tv.drag) return;",
+  "if (true) return;"
+ ],
+ [
+  "the gap is a folded card's height, not the card's own",
+  "src/ui/teams.js",
+  "gap.style.height = `${rect.height}px`;",
+  "gap.style.height = '42px';"
+ ],
+ [
+  "a lifted open card shows its desks",
+  "src/ui/styles.css",
+  "#teams .tm-card.tm-lifted .tm-body { display: none; }\n",
+  ""
+ ],
+ [
+  "Rule 0: a Nudge all leaves the line when it has nothing to nudge",
+  "src/ui/teams.js",
+  "    btn.style.visibility = n > 0 ? 'visible' : 'hidden';\n    btn.setAttribute('aria-label', label);",
+  "    btn.style.visibility = n > 0 ? 'visible' : 'hidden';\n    btn.style.display = n > 0 ? '' : 'none';\n    btn.setAttribute('aria-label', label);"
+ ],
+ [
+  "the page's Nudge all names the building's floors, not the due rows",
+  "src/ui/teams.js",
+  "const body = kind === 'page' ? { keys: JSON.parse(btn.dataset.keys || '[]') }",
+  "const body = kind === 'page' ? { channel: (F().floors() ?? [])[0]?.channel }"
+ ],
+ [
+  "a meeting's Nudge all nudges its whole team",
+  "src/ui/teams.js",
+  "      : kind === 'meeting' ? { id: Number(btn.dataset.tmId) }",
+  "      : kind === 'meeting' ? { channel: meetingChannel(btn.dataset.tmId) }"
+ ],
+ [
+  "a bell that cannot ring sends its nudge anyway",
+  "src/ui/teams.js",
+  "    if (btn.dataset.blocked) { say(btn.dataset.blocked); return; }\n",
+  ""
+ ],
+ [
+  "a press on a desk stays on the Teams view",
+  "src/ui/teams.js",
+  "    F().setView('floor');\n    F().openDesk(tile.dataset.tmChannel, tile.dataset.tmDesk);",
+  "    F().openDesk(tile.dataset.tmChannel, tile.dataset.tmDesk);"
+ ],
+ [
+  "a team's + opens Take a desk on no floor",
+  "src/ui/teams.js",
+  "window.deskDialog?.({ channel: add.dataset.tmTeam });",
+  "window.deskDialog?.({});"
+ ],
+ [
+  "the \"!\" stands on every desk",
+  "src/ui/floor.js",
+  "visibility: state === 'needs-you' ? 'visible' : 'hidden' });",
+  "visibility: 'visible' });"
+ ],
+ [
+  "a press on a header folds nothing",
+  "src/ui/teams.js",
+  "commit(teamFold(tv.layout, id));",
+  "commit(tv.layout);"
+ ],
+ [
+  "Alt+arrow moves nothing",
+  "src/ui/teams.js",
+  "const next = teamKeyMove(tv.layout, id, e.key);",
+  "const next = null;"
+ ],
+ [
+  "a re-deal the page makes by itself (a resize) is drawn and never saved",
+  "src/ui/teams.js",
+  "    if (f.read() && !tv.saveRefused && !teamSame(next, tv.stored)) saveLayout(next, tv.stored);\n",
+  ""
+ ],
+ [
+  "the counts are two runs with a gap, not one (D2)",
+  "src/ui/teams.js",
+  ".filter(Boolean).join(' \u00b7 ');",
+  ".filter(Boolean).join('    ');"
+ ],
+ [
+  "a refused save leaves the refused layout drawn, and saves it again every draw",
+  "src/ui/teams.js",
+  "      tv.layout = before ?? null;\n      tv.stored = before ?? null;",
+  "      tv.stored = before ?? null;"
+ ],
+ [
+  "a desk opened from Teams leaves another desk wearing the focus ring (walk184 t5)",
+  "src/ui/floor.js",
+  "      if (a?.closest?.('#floor-rooms .desk') && !(a.dataset.channel === channel && a.dataset.agent === agent)) a.blur();\n",
+  ""
+ ],
+ [
+  "QA #90 T1: a floor renamed after the layout was read is not mapped (teamRenamed returns the layout)",
+  "src/ui/teams.js",
+  "    if (!to.size) return layout;",
+  "    return layout;"
+ ],
+ [
+  "QA #90 T1: draw() reads the stored layout without the renames",
+  "src/ui/teams.js",
+  "    tv.stored = teamRenamed(tv.stored, payload?.renamed);\n    tv.layout = teamRenamed(tv.layout, payload?.renamed);\n",
+  ""
+ ],
+ [
+  "task 497 item 1: the nameplate has no box",
+  "src/ui/styles.css",
+  "padding: 6px 4px; border: 1px solid var(--border); border-radius: 10px;",
+  "padding: 6px 4px; border: 0; border-radius: 0;"
+ ],
+ [
+  "task 497 item 1: the name is not centred",
+  "src/ui/styles.css",
+  "font-weight: 600; text-align: center; overflow: hidden; display: -webkit-box;",
+  "font-weight: 600; text-align: left; overflow: hidden; display: -webkit-box;"
+ ],
+ [
+  "task 497 item 2: no Claude Code running reads Idle, not Asleep",
+  "src/ui/teams.js",
+  "    if (h.window_open !== true) return 'stopped';\n",
+  ""
+ ],
+ [
+  "task 497 item 2: the state row has no glyph",
+  "src/ui/teams.js",
+  "row.querySelector('.tm-sIcon').innerHTML = tag.icon === 'asking' ? bellIcon() : stateGlyph(tag.icon);",
+  "row.querySelector('.tm-sIcon').innerHTML = '';"
+ ],
+ [
+  "task 497 item 2: an asleep figure is not faded",
+  "src/ui/styles.css",
+  "svg.tm-scene .tm-fade .person { opacity: .45; }\n",
+  ""
+ ],
+ [
+  "task 497 item 2: an asleep figure is greyed as the floor's away, not its own colours",
+  "src/ui/floor.js",
+  "const state = faded && deskState(d) === 'away' ? 'here' : deskState(d);",
+  "const state = faded ? 'away' : deskState(d);"
+ ],
+ [
+  "task 497 item 3: a meeting's members are not drawn in its box",
+  "src/ui/teams.js",
+  "      drawDesks(grid, c, people, true);",
+  "      drawDesks(grid, c, [], true);"
+ ],
+ [
+  "task 497 item 3: a meeting's members also stand at their desks",
+  "src/ui/teams.js",
+  "const deskRows = (c) => (F().drawn(c) ?? []).filter((d) => d.meeting == null);",
+  "const deskRows = (c) => (F().drawn(c) ?? []);"
+ ],
+ [
+  "task 497 item 3: the meeting box is below the team's desks",
+  "src/ui/teams.js",
+  "'</div><div class=\"tm-body\"><div class=\"tm-meets\"></div><div class=\"tm-grid\"></div></div>'",
+  "'</div><div class=\"tm-body\"><div class=\"tm-grid\"></div><div class=\"tm-meets\"></div></div>'"
+ ],
+ [
+  "task 497 item 3: a meeting box is called by a name",
+  "src/ui/teams.js",
+  "<span class=\"tm-meetName\">In a meeting</span>",
+  "<span class=\"tm-meetName\">Bo's meeting</span>"
+ ],
+ [
+  "task 497 item 3: a meeting's desks take focus",
+  "src/ui/teams.js",
+  "        if (!inert) {\n          tile.tabIndex = 0;",
+  "        if (true) {\n          tile.tabIndex = 0;"
+ ],
+ [
+  "task 497 item 4: Start a meeting opens the floor without select desks",
+  "src/ui/floor.js",
+  "      if (!ui.select.has(channel)) toggleSelecting(channel);\n",
+  ""
+ ],
+ [
+  "task 497 item 5: something stands after the + (the grip back)",
+  "src/ui/teams.js",
+  "data-tm-team=\"${esc(id)}\">${plainPlus}</button>`)",
+  "data-tm-team=\"${esc(id)}\">${plainPlus}</button><span class=\"tm-grip\" style=\"flex:none;width:16px\"></span>`)"
+ ],
+ [
+  "task 497 item 5: the header buttons are not outlined circles",
+  "src/ui/styles.css",
+  "padding: 0; border: 1px solid var(--tm-meet-edge); border-radius: 999px;",
+  "padding: 0; border: 0; border-radius: 4px;"
+ ],
+ [
+  "the counts float off the name (site-designer's D2)",
+  "src/ui/styles.css",
+  "#teams .tm-line { display: flex; align-items: baseline; gap: 6px;",
+  "#teams .tm-line { display: flex; align-items: baseline; gap: 40px;"
+ ],
+ [
+  "task 497 item 5: the \"where\" line names no computer",
+  "src/ui/teams.js",
+  "(c.desks ?? []).map((d) => d.hosted?.host ?? d.hosted?.host_id ?? null)",
+  "[]"
+ ],
+ [
+  "glass: the floor's text rows kept on a Teams tile",
+  "src/ui/floor.js",
+  "    gl.querySelector('.screenText')?.remove();",
+  "    void 0;"
+ ],
+ [
+  "glass: working is not the tablet's green",
+  "src/ui/styles.css",
+  "svg.tm-scene .desk .glass.tm-on .screen { fill: var(--tm-glass-on); }",
+  "svg.tm-scene .desk .glass.tm-on .screen { fill: var(--tm-glass-off); }"
+ ],
+ [
+  "glass: the marks never type",
+  "src/ui/floor.js",
+  "    typeTeams(instant);\n",
+  "\n"
+ ],
+ [
+  "glass: no marks drawn while working",
+  "src/ui/floor.js",
+  "    if (glass === 'on' && !waits) {",
+  "    if (false) {"
+ ],
+ [
+  "glass: the dark theme keeps the light green",
+  "src/ui/styles.css",
+  "  --tm-glass-off: #262A31; --tm-glass-on: #2FA872; } }",
+  "  --tm-glass-off: #262A31; } }"
+ ],
+ [
+  "glass: the glass follows the floor's working, not the tablet's",
+  "src/ui/teams.js",
+  "art.insertBefore(f.scene(d, c.channel, { faded, glass }), bell ?? null);",
+  "art.insertBefore(f.scene(d, c.channel, { faded, glass: d.commands?.length ? 'on' : glass }), bell ?? null);"
+ ],
+ [
+  "glass: reduced motion ignored (the paint types on)",
+  "src/ui/floor.js",
+  "    const shown = instant\n",
+  "    const shown = false\n"
+ ]
+]

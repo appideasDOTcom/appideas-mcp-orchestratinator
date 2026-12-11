@@ -577,5 +577,48 @@ console.log('\nseveral agents at once');
   ok(JSON.stringify(codes) === '["bad_request","bad_agents","no_floor","bad_request","bad_effort","bad_model"]', 'refusals carry their codes', JSON.stringify(codes));
 }
 
+console.log('\nrenamed ids (0.18.4, board v26)');
+// An id renamed on the board view (costmo's ruling: the identity, not the
+// persona). A phone renames nothing; what it relies on is renamed[] and every
+// old id it still holds landing on the new one, a meeting named by its id
+// alone included (mobile-dev's BREAK on 0.18.4: a stale room's send was
+// refused not_in_meeting and its Remove removed nobody).
+{
+  let g = await floor();
+  const persona = deskOf(g, 'docs-team', 'ops')?.persona;
+  let r = await call('POST', '/api/floor/meeting', { channel: 'docs-team', agents: ['ops', 'writer'], hold: true });
+  const mid = r.room?.id ?? r.id;
+  ok(r.status === 200 && mid != null, 'the fixture: a meeting of ops and writer on docs-team', JSON.stringify(r));
+  r = await call('POST', '/api/admin/rename/agent', { channel: 'docs-team', agent: 'ops', to: 'ops-lead' });
+  ok(r.status === 200, 'ops renamed ops-lead (the board view\'s route)', JSON.stringify(r));
+  g = await floor();
+  const ent = (g.renamed ?? []).find((x) => x.kind === 'agent' && x.from === 'ops');
+  ok(ent && ent.channel === 'docs-team' && ent.to === 'ops-lead' && typeof ent.at === 'string', "renamed[] carries {kind: 'agent', channel, from, to, at}", JSON.stringify(g.renamed));
+  ok(!!deskOf(g, 'docs-team', 'ops-lead') && !deskOf(g, 'docs-team', 'ops') && deskOf(g, 'docs-team', 'ops-lead').persona === persona, 'the desk is ops-lead now, ops is gone, and its persona is unchanged', JSON.stringify(persona));
+  ok((g.meetings ?? []).find((m) => m.id === mid)?.agents?.includes('ops-lead'), 'the meeting names ops-lead');
+  const t0 = await call('GET', '/api/floor/turns?channel=docs-team&agent=ops-lead&limit=50');
+  const t1 = await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=50');
+  ok(t1.status === 200 && JSON.stringify(t1.rows?.map((x) => x.id)) === JSON.stringify(t0.rows?.map((x) => x.id)), 'turns asked by the old id are the new id\'s', JSON.stringify([t0.rows?.length, t1.rows?.length]));
+  r = await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: 'from a stale screen' });
+  ok(r.status === 200, 'a chat to the old id is taken', JSON.stringify(r));
+  r = await call('POST', '/api/floor/meeting/send', { id: mid, text: 'from a stale room', to: ['ops'] });
+  ok(r.status === 200 && JSON.stringify(r.send?.to) === '["ops-lead"]', "a meeting send to: ['ops'] goes to ops-lead", JSON.stringify(r.send ?? r));
+  r = await call('POST', '/api/floor/meeting/lead', { id: mid, agent: 'ops' });
+  ok(r.status === 200 && r.lead?.agent === 'ops-lead', 'a lead named by the old id is ops-lead', JSON.stringify(r));
+  r = await call('POST', '/api/floor/meeting/participants', { id: mid, remove: ['ops'] });
+  g = await floor();
+  ok(r.status === 200 && !(g.meetings ?? []).find((m) => m.id === mid)?.agents?.includes('ops-lead'), "a Remove of ['ops'] takes ops-lead out", JSON.stringify((g.meetings ?? []).find((m) => m.id === mid)?.agents));
+  r = await call('POST', '/api/admin/rename/floor', { channel: 'docs-team', to: 'docs-hub' });
+  ok(r.status === 200, 'docs-team renamed docs-hub', JSON.stringify(r));
+  g = await floor();
+  const fe = (g.renamed ?? []).find((x) => x.kind === 'channel' && x.from === 'docs-team');
+  ok(fe && fe.channel === null && fe.to === 'docs-hub', "a team's entry is {kind: 'channel', channel: null, from, to, at}", JSON.stringify(fe));
+  ok((g.renamed ?? []).find((x) => x.kind === 'agent' && x.from === 'ops')?.channel === 'docs-hub', "an agent's entry names its team's current id", JSON.stringify(g.renamed));
+  const t2 = await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=50');
+  const t3 = await call('GET', '/api/floor/turns?channel=docs-hub&agent=ops-lead&limit=50');
+  ok(t2.status === 200 && t2.rows?.length > 0 && JSON.stringify(t2.rows.map((x) => x.id)) === JSON.stringify(t3.rows?.map((x) => x.id)), 'turns asked by both old ids are docs-hub/ops-lead\'s', JSON.stringify([t2.rows?.length, t3.rows?.length]));
+  await call('POST', '/api/floor/meeting/end', { id: mid, final: true });
+}
+
 console.log(fails ? `\nboard.mobile: ${fails} row(s) red` : '\nboard.mobile: every row green');
 process.exit(fails ? 1 : 0);

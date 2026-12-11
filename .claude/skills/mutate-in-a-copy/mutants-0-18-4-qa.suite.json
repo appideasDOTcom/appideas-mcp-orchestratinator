@@ -1,0 +1,51 @@
+[
+  [
+    "F1: the alias dropped ahead of the route again (466fb33's middleware), the claims kept",
+    "rename",
+    "src/server.js",
+    "  if (NAMES_MADE.has(req.path) && req.method === 'POST') return next();",
+    "  if (NAMES_MADE.has(req.path) && req.method === 'POST') {\n    const b = req.body ?? {};\n    const c = typeof b.channel === 'string' ? b.channel.trim() : null;\n    if (c) {\n      if (store.resolveAlias(c, null).channel !== c) store.dropAlias(c);\n      const a = typeof b.agent === 'string' ? b.agent.trim() : null;\n      if (a && store.resolveAlias(c, a).agent !== a) store.dropAlias(c, a);\n    }\n    return next();\n  }"
+  ],
+  [
+    "F1: a take that goes through claims no agent name",
+    "rename",
+    "src/floor.js",
+    "    if (claim) claimName(channel, agent);\n",
+    ""
+  ],
+  [
+    "F1: New team claims no floor name",
+    "rename",
+    "src/floor.js",
+    "    claimName(plan.channel);\n    for (const a of plan.agents) claimName(plan.channel, a.agent);\n",
+    ""
+  ],
+  [
+    "F3: the stream's desks= is not aliased",
+    "rename",
+    "src/server.js",
+    "  if (typeof req.query?.desks === 'string') {",
+    "  if (false) {"
+  ],
+  [
+    "F2: a failed rewrite maps nothing back",
+    "host",
+    "host/index.js",
+    "        this.renamed.set(toKey, fromKey);\n        return fail(wrote.error);",
+    "        return fail(wrote.error);"
+  ],
+  [
+    "T1: teamRenamed maps nothing",
+    "floor",
+    "src/ui/teams.js",
+    "    if (!to.size) return layout;",
+    "    return layout;"
+  ],
+  [
+    "F1c: a move to a new floor claims nothing",
+    "rename",
+    "src/floor.js",
+    "via: 'from its nameplate card', claim: true });",
+    "via: 'from its nameplate card' });"
+  ]
+]

@@ -23,8 +23,11 @@ function resolve(args, context) {
       if (v && v !== context[k]) throw new Error(`This connection is ${context.agent} on ${context.channel}, and a guest's agent speaks only as its own connection: leave '${k}' out (it named "${v.slice(0, 64)}").`);
     }
   }
-  const channel = (args.channel && String(args.channel)) || context.channel;
-  const agent = (args.agent && String(args.agent)) || context.agent || 'anon';
+  let channel = (args.channel && String(args.channel)) || context.channel;
+  let agent = (args.agent && String(args.agent)) || context.agent || 'anon';
+  // A name given as an argument may be an old id (0.18.4): read as its new
+  // one, as the alias middleware reads the connection's headers.
+  if (context.resolveAlias && channel) ({ channel, agent } = context.resolveAlias(channel, agent));
   if (!channel) {
     throw new Error(
       "No channel bound to this connection. Set an 'X-Channel' header in your .mcp.json " +
@@ -62,6 +65,9 @@ export function otherSessions(store, channel, agent) {
 }
 
 export function addressed(store, channel, sender, name) {
+  // An agent's old id after a rename (0.18.4) is its new one: another agent
+  // writing to the name it knew still reaches it.
+  if (name && store.resolveAlias) name = store.resolveAlias(channel, name).agent;
   if (!name || store.twinOf(channel, name)) return name;
   const room = store.liveMeetingOf(channel, sender);
   if (!room) return name;
