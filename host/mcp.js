@@ -55,7 +55,7 @@
  * this instance's own entry; the dialog says so before the click.
  */
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { claudeConfigPath, folderKeyIn, header, isUnder, originOf } from './identity.js';
@@ -311,11 +311,23 @@ export function insideRoots(dir, roots) {
 export function boardToolRule(name = SERVER_NAME) { return `mcp__${name}`; }
 const settingsAt = (dir) => join(dir, '.claude', 'settings.local.json');
 const readRecord = (record) => { try { return JSON.parse(readFileSync(record, 'utf8')) ?? {}; } catch { return {}; } };
+/* Written beside the file and renamed over it, so a reader never sees half
+ * of it. Two things a rename loses are kept by hand (QA, #91 M-2, measured
+ * on a scratch HOME): the file's mode (a 600 ~/.claude.json became 644
+ * under umask 022) and a symlink (the link was replaced by a regular file,
+ * its target left as it was). So a link is written through, at its real
+ * path, and the temporary file takes the old file's mode before the rename.
+ * A file that is new takes the umask's mode, as writeFileSync gives. */
 const writeJson = (file, json, raw = '') => {
   const indent = /^([ \t]+)"/m.exec(raw)?.[1] ?? '  ';
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(`${file}.${process.pid}`, JSON.stringify(json, null, indent) + '\n');
-  renameSync(`${file}.${process.pid}`, file);
+  let target = file;
+  let mode = null;
+  try { target = realpathSync(file); mode = statSync(target).mode & 0o7777; } catch { /* not there yet: written where it was named */ }
+  mkdirSync(dirname(target), { recursive: true });
+  const tmp = `${target}.${process.pid}`;
+  writeFileSync(tmp, JSON.stringify(json, null, indent) + '\n', mode == null ? undefined : { mode });
+  if (mode != null) chmodSync(tmp, mode);
+  renameSync(tmp, target);
 };
 
 export function allowBoardTools(dir, record, name = SERVER_NAME) {

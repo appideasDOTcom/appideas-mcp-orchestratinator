@@ -424,7 +424,11 @@ export function relayKept(desks, nowMs = Date.now()) {
   const kept = new Set();
   for (const d of desks ?? []) {
     if (!d?.window_id || d.outside_pid || d.host_refused || d.state === 'offline') continue;
-    if (secondsSince(d.host_seen, nowMs) >= HOST_STALE_SECONDS) continue;
+    // host_seen is SQLite's datetime('now'): UTC with no zone, which
+    // Date.parse reads as local time, so it goes through iso() as every
+    // other reader of it does (QA, #91 M-1: in Berlin the session was swept
+    // at once; in PST a silent host's was kept ~8 h).
+    if (secondsSince(iso(d.host_seen), nowMs) >= HOST_STALE_SECONDS) continue;
     kept.add(deskKey(d.channel, d.agent));
   }
   return kept;

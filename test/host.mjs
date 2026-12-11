@@ -1546,6 +1546,31 @@ try {
     writeFileSync(`${own}/.claude/settings.local.json`, '{ not json');
     eq([M.allowBoardTools(own, rec).ok, readFileSync(`${own}/.claude/settings.local.json`, 'utf8')], [false, '{ not json'], 'a settings file that is not JSON is left as it is');
   }
+  {
+    // The host's own write to ~/.claude.json (editLocalEntry, a desk inside
+    // a repository made above it, 0.18.5) keeps the file's mode and writes
+    // through a symlink (QA, #91 M-2: a 600 file became 644, and a link was
+    // replaced by a regular file with its target left behind).
+    const M = await import('../host/mcp.js');
+    const { statSync: st, lstatSync: lst, symlinkSync: ln } = await import('node:fs');
+    const dir = `${FIX}/cfg-write/desk`;
+    mkdirSync(dir, { recursive: true });
+    const body = (agent) => JSON.stringify({ projects: { [dir]: { mcpServers: { orchestratinator: { type: 'http', url: 'http://x/mcp', headers: { 'X-Channel': 'c', 'X-Agent': agent } } } } } }, null, 2);
+    const cfg = `${FIX}/cfg-write/claude.json`;
+    writeFileSync(cfg, body('before'));
+    chmodSync(cfg, 0o600);
+    const to = { url: 'http://x/mcp', channel: 'c', agent: 'after' };
+    eq(M.editLocalEntry(dir, 'orchestratinator', to, cfg).ok, true, 'the fixture: the entry is rewritten');
+    eq((st(cfg).mode & 0o777).toString(8), '600', 'a 600 ~/.claude.json stays 600 after the host rewrites an entry in it');
+    const real = `${FIX}/cfg-write/real.json`;
+    const link = `${FIX}/cfg-write/linked.json`;
+    writeFileSync(real, body('before'));
+    chmodSync(real, 0o600);
+    ln(real, link);
+    eq(M.editLocalEntry(dir, 'orchestratinator', to, link).ok, true, 'the fixture: the entry is rewritten through a link');
+    eq([lst(link).isSymbolicLink(), JSON.parse(readFileSync(real, 'utf8')).projects[dir].mcpServers.orchestratinator.headers['X-Agent'], (st(real).mode & 0o777).toString(8)], [true, 'after', '600'],
+      'a symlinked ~/.claude.json is still a link after the write, and its target holds the new entry with its mode kept');
+  }
 
   /* ── the session picker and the reopen primitive ────────────────────────────
    * A desk's folder holds many conversations; the picker lists them and a

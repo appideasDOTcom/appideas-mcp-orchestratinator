@@ -1801,6 +1801,23 @@ try {
     }
   }
 
+  // QA, #91 M-1: host_seen is SQLite's datetime('now') (UTC, no zone).
+  // relayKept read it as local time, so in Berlin a fresh host's session
+  // was swept and in PST a silent host's was kept ~8 h. A host that goes
+  // silent ends the exemption at HOST_STALE_SECONDS, in any zone; the suite
+  // is run under TZ=Europe/Berlin and TZ=UTC beside the local one.
+  console.log(`\nrelay: a host that goes silent ends the kept session (TZ=${process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone})`);
+  {
+    const { relayKept, HOST_STALE_SECONDS } = await import('../src/floor.js');
+    const seenAt = Date.UTC(2026, 11, 11, 17, 0, 0);
+    const sqlite = new Date(seenAt).toISOString().replace('T', ' ').slice(0, 19);
+    const desk = { channel: 'sweep', agent: 'runs', window_id: 'proc:4242', host_seen: sqlite };
+    eq(relayKept([desk], seenAt + 5_000).size, 1,
+      'a host heard from 5 s ago keeps its running desk\'s relayed session');
+    eq(relayKept([desk], seenAt + (HOST_STALE_SECONDS + 5) * 1000).size, 0,
+      'and once it has been silent past HOST_STALE_SECONDS, the session is no longer kept');
+  }
+
   console.log('\nrelay: a short secret fails the start');
   {
     const short = start(PORT + 2, `./data/service-short-${process.pid}.db`, { ORCH_RELAY_SECRET: 'x'.repeat(42) });
