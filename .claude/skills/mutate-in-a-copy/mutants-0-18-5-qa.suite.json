@@ -1,0 +1,37 @@
+[
+ [
+  "relayKept reads host_seen without iso() (the M-1 fault)",
+  "service",
+  "src/floor.js",
+  "    if (secondsSince(iso(d.host_seen), nowMs) >= HOST_STALE_SECONDS) continue;",
+  "    if (secondsSince(d.host_seen, nowMs) >= HOST_STALE_SECONDS) continue;"
+ ],
+ [
+  "relayKept has no staleness check",
+  "service",
+  "src/floor.js",
+  "    if (secondsSince(iso(d.host_seen), nowMs) >= HOST_STALE_SECONDS) continue;",
+  ""
+ ],
+ [
+  "writeJson keeps no mode (chmod dropped; 664 becomes the umask's)",
+  "host",
+  "host/mcp.js",
+  "  if (mode != null) chmodSync(tmp, mode);\n",
+  "\n"
+ ],
+ [
+  "writeJson keeps no mode at all (600 becomes 644)",
+  "host",
+  "host/mcp.js",
+  "  writeFileSync(tmp, JSON.stringify(json, null, indent) + '\\n', mode == null ? undefined : { mode });\n  if (mode != null) chmodSync(tmp, mode);\n",
+  "  writeFileSync(tmp, JSON.stringify(json, null, indent) + '\\n');\n"
+ ],
+ [
+  "writeJson replaces a symlink (no realpath)",
+  "host",
+  "host/mcp.js",
+  "  try { target = realpathSync(file); mode = statSync(target).mode & 0o7777; } catch { /* not there yet: written where it was named */ }",
+  "  try { mode = statSync(target).mode & 0o7777; } catch { /* not there yet: written where it was named */ }"
+ ]
+]

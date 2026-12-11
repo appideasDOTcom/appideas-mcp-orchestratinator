@@ -4,6 +4,24 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## Left from 0.18.5's review (PR #91), next round
+
+QA's review of core #91 (task 498), each read by QA, not built here:
+- **L1: a half-open relayed session is kept too** (`src/server.js` near
+  436). `relayKept` exempts every relayed session of a running desk,
+  including one that never sent `initialized`. Exempt only `s.ready`, or
+  keep one a desk.
+- **Gaps**: no test:service row for a refused host (QA's I5), and none for
+  a non-relayed idle session (I4).
+- **Info: a meeting's Resume "working" sentence** names the persona twice
+  and says "resume this conversation" (`src/ui/floor.js` near 6958).
+- **Info: `seats/in-repo_*.mcp.json` is removed only on Leave.** A folder
+  that stops being inside a repository keeps its file until then.
+- **Info (QA's own call, not a fix)**: the in-repo heal runs when a desk's
+  Claude Code starts. The app's quit ends every desk, so an upgrade
+  relaunch heals them. A repository made above a running desk waits for
+  that desk's next start.
+
 ## Left from 0.18.4's review (PR #90), next round
 
 QA's review of core #90 (task 496), each read by QA, not built here:

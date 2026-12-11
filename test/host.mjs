@@ -1562,6 +1562,11 @@ try {
     const to = { url: 'http://x/mcp', channel: 'c', agent: 'after' };
     eq(M.editLocalEntry(dir, 'orchestratinator', to, cfg).ok, true, 'the fixture: the entry is rewritten');
     eq((st(cfg).mode & 0o777).toString(8), '600', 'a 600 ~/.claude.json stays 600 after the host rewrites an entry in it');
+    // A mode the umask would strip (group write, under 022) is kept too: the
+    // temporary file is chmod-ed, not only created with the mode.
+    chmodSync(cfg, 0o664);
+    eq(M.editLocalEntry(dir, 'orchestratinator', { ...to, agent: 'again' }, cfg).ok, true, 'the fixture: the entry is rewritten again');
+    eq((st(cfg).mode & 0o777).toString(8), '664', 'a 664 file stays 664, a mode the umask alone would have cut to 644');
     const real = `${FIX}/cfg-write/real.json`;
     const link = `${FIX}/cfg-write/linked.json`;
     writeFileSync(real, body('before'));
