@@ -635,9 +635,23 @@ let rs = await resumeAgain({ session: { bo: 'sess-bo-x2' } },
   () => hostEv([{ type: 'turn', channel: 'lab', agent: 'bo', session_id: 'sess-bo', role: 'tool', tool_name: 'Bash', tool_input: { command: 'make' }, at: new Date().toISOString(), uuid: 'busy-1' }]));
 ok(/Ed · sess-ed · not back last time/.test(rs.rowNow), 'the Recent list says which desk did not come back last time', rs.rowNow);
 let notes = await text(rs.r, '#p-turns');
-ok(/Bo was not reopened: bo is working[^.]*\..*It stays in this room for the next Resume\./s.test(notes), 'Bo, mid-turn, is not reopened, in the reopen route\'s words, and kept for next time', notes);
+ok(/Bo was not reopened: Bo is working\. Its turn is not cut off: resume this conversation when it finishes\..*It stays in this room for the next Resume\./s.test(notes), 'Bo, mid-turn, is not reopened, in the reopen route\'s words (by its name, 0.18.5), and kept for next time', notes);
 ok(!workSince(w0).some((x) => x.kind === 'reopen'), 'and nothing was sent to its window');
 await rs.r.close();
+await sleep(1500);
+// 0.18.5 (site-designer, 9639): a job running is said as what to press and
+// when, with no "was not reopened:" in front of it.
+console.log('\nResume: a job running');
+rs = await resumeAgain({ session: { bo: 'sess-bo-x2j' } },
+  () => hostEv([
+    { type: 'turn', channel: 'lab', agent: 'bo', session_id: 'sess-bo', role: 'assistant', text: 'started the long suite', at: new Date().toISOString(), uuid: 'job-1' },
+    { type: 'waiting', channel: 'lab', agent: 'bo', waiting: { kind: 'background', count: 1, label: 'the long suite', since: new Date().toISOString() } },
+  ]));
+notes = await text(rs.r, '#p-turns');
+ok(/Bo has a job running\. Press Resume when it's done\./.test(notes) && !/not reopened: Bo has a job/.test(notes), 'Bo, with a job running, is said so in the room\'s own words: press Resume when it is done', notes);
+ok(!workSince(w0).some((x) => x.kind === 'reopen'), 'and nothing was sent to its window');
+await rs.r.close();
+await hostEv([{ type: 'waiting', channel: 'lab', agent: 'bo', waiting: null }]);
 await sleep(1500);
 console.log('\nResume: the host refuses the reopen');
 rs = await resumeAgain({ session: { bo: 'sess-bo-x3' }, reopenFail: ['bo'] },

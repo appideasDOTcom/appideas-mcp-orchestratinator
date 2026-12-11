@@ -6867,6 +6867,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (h && (h.window_open || h.window_id) && live.waiting?.get(k)) return { code: 'waiting', error: `${persona} has a job running. ${resume ? 'Resume this conversation' : 'Start its new session'} when the job is done.` };
     return null;
   };
+  // Which of the two refusals a desk gets. A standing prompt outranks
+  // working, because a prompt is a tool call mid-turn and the operator can
+  // answer it. A job report does not (0.18.5): the host forgets it only when
+  // the process ends, so on a desk whose turn runs it can be a report left
+  // from an earlier turn, and "has a job running" was said where "is
+  // working" was the truth.
+  const outranks = (busy, check) => !check.error || (check.code === 'working' && busy.code === 'asking');
 
   router.post('/api/floor/desks/new', auth.adminGuard, (req, res) => {
     const who = bulkDesks(req, res);
@@ -6880,7 +6887,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // reads as working too; it is said as what it is, what the operator
       // can act on (desktop-dev's real Claude Code, 9578).
       const busy = startNewBusy(who.channel, agent, h, desk.persona ?? agent);
-      if (busy && (!check.error || check.code === 'working')) return { agent, ok: false, ...busy };
+      if (busy && outranks(busy, check)) return { agent, ok: false, ...busy };
       if (check.error) {
         const persona = desk.persona ?? agent;
         // The single desk's words name the agent by id and speak of a window;
@@ -8477,8 +8484,15 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // Start new on one desk is held to the same rule as several (QA's #86
     // Medium 2), a standing prompt said ahead of the working it also reads
     // as. A named resume too (patch E, b): it ends the process just the same.
-    const busy = startNewBusy(channel, agent, h, store.personaName?.(agent) ?? agent, { resume: !!sessionId });
-    if (busy && (!check.error || check.code === 'working')) return res.status(409).json(busy);
+    const persona = store.personaName?.(agent) ?? agent;
+    const busy = startNewBusy(channel, agent, h, persona, { resume: !!sessionId });
+    if (busy && outranks(busy, check)) return res.status(409).json(busy);
+    // switchable()'s words name the agent by id and speak of a window, which
+    // is the leave's sentence. Here, as in the bulk route, the desk is named
+    // as the operator knows it, with what to do (0.18.5).
+    if (check.code === 'working') {
+      return res.status(409).json({ ...check, error: `${persona} is working. Its turn is not cut off: ${sessionId ? 'resume this conversation' : 'start its new session'} when it finishes.` });
+    }
     if (check.error) return res.status(409).json(check);
     const known = sessionId ? (store.turnsInSessions(channel, agent, [sessionId])?.n ?? 0) > 0 : false;
     store.logAdmin(channel, sessionId ? 'desk.reopen' : 'desk.new', { target: agent, detail: sessionId ?? 'a new conversation' });

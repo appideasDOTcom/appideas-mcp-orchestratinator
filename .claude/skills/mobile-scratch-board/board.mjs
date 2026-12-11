@@ -30,6 +30,8 @@
  *                               `guest` without it.
  *   board.sh down               stop everything (the fixture stays)
  *   board.sh reset              down, delete the fixture, up
+ *   board.sh up|reset --in-repo  the browse root inside one git repository, no folder a
+ *                               repository of its own (a phone's Add agent below a git root)
  *
  * What is on it after `up`:
  *   building (default):  floor web-team    frontend (working, a 10-minute turn: stop it)
@@ -117,7 +119,16 @@ function writeFixture() {
   // the mode is, so this only keeps the picture honest.
   writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'acceptEdits' } }, null, 2));
   const root = join(FIX, 'repos');
+  // `--in-repo` (0.18.5): the browse root is inside one git repository and
+  // no listed folder is a repository of its own, so every folder a phone
+  // adds is a folder below a git root (localScopeKey in host/identity.js).
+  const inRepo = process.argv.includes('--in-repo');
+  rmSync(join(root, '.git'), { recursive: true, force: true });
+  if (inRepo) { mkdirSync(join(root, '.git'), { recursive: true }); writeFileSync(join(root, '.git', 'HEAD'), 'ref: refs/heads/main\n'); }
   for (const name of ['web-app', 'api-server', 'design-system', 'docs-site', 'infra', 'mobile-app', 'data-pipeline', 'clients/acme-portal']) {
+    rmSync(join(root, name, '.git'), { recursive: true, force: true });
+    mkdirSync(join(root, name), { recursive: true });
+    if (inRepo) continue;
     mkdirSync(join(root, name, '.git'), { recursive: true });
     writeFileSync(join(root, name, '.git', 'HEAD'), 'ref: refs/heads/main\n');
   }

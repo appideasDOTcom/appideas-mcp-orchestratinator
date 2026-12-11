@@ -1170,6 +1170,71 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.18.5 round: a repository made above a bound desk, and the backlog (meeting room 88, 2026-12-11)
+
+costmo's brief: "fix the bug that was just uncovered with folders and git",
+and surface backlog for the release. coordinator led the room and was the
+one voice to him. His picks by dialog: core's "Floors and Resume words" and
+"\"Thinking…\" while asking"; the other lanes' "Guest tools drop every ~15
+min" and "Pushes late after upgrade" (service F3); "Yes, hidden walks";
+"Keep phone out". Left out: the rename/Teams leftovers, the host-state
+leftovers, desktop's small items, service F2 (docs/backlog.md keeps them).
+
+**A desk bound in local scope that a git repository later appears above**
+(costmo's appideas-marketing team: `git init` at the team folder on
+2026-12-10, seven desks with no board tools for a day):
+- It stays the folder's own desk, with its conversation and its resume
+  rules, and its entry stays filed under the folder: that is how the host
+  and the hook find it. At each start the host writes it a binding file
+  from that entry (`seatConfig`, `in-repo:<cwd>` tag, keyed by folder so a
+  rename cannot orphan it) and starts its Claude Code with `--mcp-config`.
+  Converting it to a seat (bindOwn's form) was weighed and not taken: a
+  seat starts new conversations and refuses the card's Move and Open in VS
+  Code.
+- **Inside such a repository `claude mcp` reaches the root's entry, never
+  the folder's**, so Leave, a re-take or move, and a rename edit the
+  folder's entry in `~/.claude.json` directly (`M.editLocalEntry`, read just
+  before the write and renamed over it; `removeLocal`, `keepsOwnLocal`,
+  `writeOwnLocal`). Only where `localFiledElsewhere(dir)`: everywhere else
+  is the CLI, as before. A folder in a repository with no entry of its own
+  is bindOwn's, as since 0.17.11.
+- **The suites' fixtures sit inside this checkout**, which is a repository,
+  so the host's walk found this repo's `.git` and read every fixture desk
+  as in-repo (one red, then a cascade). `ORCH_HOST_SCOPE_CEILING` (test:host
+  and test:seats set it to the fixture) stops the walk there, as the
+  stand-in's does and as git's `GIT_CEILING_DIRECTORIES` does.
+- Measured on a real Claude Code 2.1.341 (desktop-dev, hidden scratch
+  gr185): red on 0.18.4 (two desks "Server not found", a re-take did not
+  heal); green on 26c7fbc with nothing clicked (both answered whoami on
+  their old conversations), re-take, rename (the binding file named the new
+  id), Leave (entry, binding file and rule gone, the root untouched).
+- A 0.18.4 re-take inside such a repository could leave an entry at the
+  root (docs/backlog.md). costmo's appideas-marketing root holds none.
+
+**An idle guest desk's tools dropped every ~15–26 min** (src/server.js
+`sweepIdleSessions`, `relayKept` in src/floor.js). A local Claude Code holds
+its session's GET stream, which the sweep skips; a relayed one holds none
+through the service, so the board closed it and asked its host to
+reconnect. A relayed session is now kept while its host (heard from within
+HOST_STALE_SECONDS, not refused) says that desk's Claude Code runs
+(`window_id`, no outside process), and swept as before once it does not.
+`ORCH_SESSION_SWEEP_MS` is the suites' seam. Red on 0.18.4 on the dev
+service (desktop-dev's owner and guest pair: the reconnect line ~26 min
+after the last turn, `expired 1`). The service's half is service-dev's: the
+relay's 10-minute read window ended any bodyless relayed request, a held
+GET included.
+
+The small core fixes (a helper in a worktree; rows in test:floor and the
+page checks, `mutants-0-18-5-small.suite.json` and `.page.json`): a take
+onto a new floor follows to it; a meeting Resume on a desk with a job or a
+question says the designer's words (`meetingReopenRefusal`); the single
+`/reopen`'s working sentence names the persona; only `asking` outranks
+`working` (`outranks`); the bubble never says Thinking… while a prompt
+waits (`bubbleSays`). board.mobile board v27 (file "contract v22").
+
+Mutants: `mutants-0-18-5-inrepo.suite.json` (the in-repo paths and the
+sweep).
+
 ## The 0.18.4 round: Teams, the board's bells, and renaming an id (meeting room 86, 2026-12-10)
 
 costmo's brief, desktop and core (the service a version bump only, the
@@ -1296,7 +1361,8 @@ desktop-dev reloads his scratch app, he looks, then QA.
 
 **Released as v0.18.4** (2026-12-11; core v0.18.4 = 01c8c7f, PR #90's
 merge, the tree of 50e6cb8; desktop v0.18.4 = cd07931; the tap a393fc5).
-QA led it and was the one voice to costmo. Owed to 0.18.5, by his ruling:
+QA led it and was the one voice to costmo. Owed to 0.18.5, by his ruling
+(all closed in 0.18.5, above):
 - **A desk bound in local scope that a git repository later appears above
   has no board tools.** Claude Code files local scope under the repository's
   root and finds no entry there. His appideas-marketing team after `git init`

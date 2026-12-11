@@ -39,6 +39,17 @@ QA's review of core #90 (task 496), each read by QA, not built here:
   id only while it is not a live floor), as a second guard behind the
   board's (QA 10418).
 
+## A re-take on 0.18.4 inside a repository made since can leave an entry at its root
+
+Seen by desktop-dev's 0.18.5 git-root walk (2026-12-11, scratch gr185, real
+Claude Code 2.1.341): on 0.18.4, a re-take of a desk whose folder a
+repository had appeared above ran `claude mcp add` in the folder, and
+Claude Code filed the entry under the repository's root (X-Agent naming
+that desk). 0.18.5 no longer writes one, and Leave does not remove one
+written before. A Claude Code started at that root, or in an unbound
+folder under it, would connect as that desk. costmo's appideas-marketing
+root held none (read 2026-12-11). Not built: no machine is known to have one.
+
 ## Left from 0.16.3's review (PR #70)
 
 - **A revoked guest's holds are not released.** A meeting a guest's app

@@ -1,0 +1,44 @@
+[
+  [
+    "0.18.5 fix 5: a job report outranks working again (the old rule: any busy code over working)",
+    "floor",
+    "src/floor.js",
+    "  const outranks = (busy, check) => !check.error || (check.code === 'working' && busy.code === 'asking');",
+    "  const outranks = (busy, check) => !check.error || check.code === 'working';"
+  ],
+  [
+    "0.18.5 fix 5: nothing outranks working (a standing prompt mid-turn read as working)",
+    "floor",
+    "src/floor.js",
+    "  const outranks = (busy, check) => !check.error || (check.code === 'working' && busy.code === 'asking');",
+    "  const outranks = (busy, check) => !check.error;"
+  ],
+  [
+    "0.18.5 fix 4: the single /reopen's working sentence is switchable()'s again, naming the agent id",
+    "floor",
+    "src/floor.js",
+    "    if (check.code === 'working') {\n      return res.status(409).json({ ...check, error:",
+    "    if (false) {\n      return res.status(409).json({ ...check, error:"
+  ],
+  [
+    "0.18.5 fix 2: a meeting's Resume on a job running says 'was not reopened:' again",
+    "floor",
+    "src/ui/floor.js",
+    "    if (err?.code === 'waiting') return `${persona} has a job running. Press Resume when it's done.`;\n",
+    ""
+  ],
+  [
+    "0.18.5 fix 2: a meeting's Resume on a question standing says 'was not reopened:' again",
+    "floor",
+    "src/ui/floor.js",
+    "    if (err?.code === 'asking') return `${persona} is waiting for you. Answer its question, then press Resume.`;\n",
+    ""
+  ],
+  [
+    "0.18.5 fix 6: the bubble says Thinking… while the desk is asking",
+    "floor",
+    "src/ui/floor.js",
+    "    if (d.heard && !asking) return thinking;",
+    "    if (d.heard) return thinking;"
+  ]
+]

@@ -3776,7 +3776,11 @@ el.dlgBody.addEventListener('click', (e) => {
         // desk it drew away; seated, the desk is opened as before.
         if (r.mode === 'release' || r.mode === 'take') await waitForTake(body, hostName, r.mode);
         else if (moving && r.mode === 'move') await waitForMove(moving, before, hostName);
-        window.floorOpenDesk?.(body.channel, body.agent);
+        // The page goes to the floor the desk was taken onto, as a seat and
+        // the card's move do (0.18.5). Without `follow` a floor named in this
+        // take is not in the payload yet, render() dropped the filter, and
+        // the page landed on all floors with the new desk nowhere in view.
+        await window.floorOpenDesk?.(body.channel, body.agent, { follow: true });
       });
       break;
     }

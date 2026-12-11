@@ -20,6 +20,10 @@
  * hook's prompt in messagePlan survives by design: the page then posts the
  * message and the chat route refuses it (askingWhy) in the same words.
  *
+ * And on the floor (0.18.5): Bo, just spoken to while its prompt stands,
+ * does not say "Thinking…" in its bubble; once the prompt is gone it does.
+ * Its mutant is in mutants-0-18-5-small.page.json.
+ *
  * Every assertion reads the page or what the host was handed (work.jsonl),
  * never the room's own idea of what it sent.
  */
@@ -129,6 +133,25 @@ ok(!nudged.includes('bo'), 'nothing is typed into Bo while it asks', JSON.string
 ok(nudged.includes('cy'), 'and Cy, with mail waiting, is nudged', JSON.stringify(nudged));
 const boNudge = await lineFor(m, 'nudge', 'Bo');
 ok(!boNudge || !/delivered|held/.test(boNudge), 'Bo\'s line on the nudge is not delivered or held', String(boNudge));
+
+// 0.18.5: a desk just spoken to says "Thinking…" in its bubble, except
+// while it asks the operator something: then it quotes its last words.
+console.log('\nthe floor: Bo\'s thought bubble while it asks');
+await hostEvents([{ type: 'turn', channel: 'lab', agent: 'bo', session_id: 'sess-bo', role: 'user', text: 'over to you, Bo', at: new Date().toISOString(), uuid: 'bubble-1' }]);
+const spoken = await until(async () => { const d = await deskNow('bo'); return d?.heard && d.permission ? d : null; });
+ok(!!spoken, 'the fixture: Bo has just been spoken to, and its prompt still stands', JSON.stringify({ heard: (await deskNow('bo'))?.heard, permission: !!(await deskNow('bo'))?.permission }));
+const BO_DESK = 'svg.room[data-channel="lab"] .desk[data-agent="bo"]';
+const bubble = () => floor.evalJs(`[...document.querySelectorAll('${BO_DESK} .bubbleText')].map((t) => t.textContent).join(' ')`);
+await floor.front?.();
+await floor.waitFor(`!!document.querySelector('${BO_DESK}.needs-you')`, { timeout: 8000 }).catch(() => {});
+await sleep(2500);
+const asking = await bubble();
+ok(await floor.evalJs(`!!document.querySelector('${BO_DESK}.needs-you')`), 'the fixture: Bo\'s desk on the floor wears the red "!"');
+ok(!/Thinking…/.test(asking), 'Bo\'s bubble does not say Thinking… while its prompt waits on the operator', asking);
+await hostEvents([{ ...ask('ha-2'), gone: true }]);
+await floor.waitFor(`/Thinking…/.test([...document.querySelectorAll('${BO_DESK} .bubbleText')].map((t) => t.textContent).join(' '))`, { timeout: 8000 }).catch(() => {});
+const answered = await bubble();
+ok(/Thinking…/.test(answered), 'and once the prompt is gone, it says Thinking… again (the message is still unanswered)', answered);
 
 console.log(`\n${fails ? 'FAIL' : 'PASS'} · ${fails ? `${fails} of ${total} red` : `${total} ✓`}`);
 process.exit(fails ? 1 : 0);
