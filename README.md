@@ -4,6 +4,10 @@
 
 In nerd terms, the Orchestratinator is an Agentic Development Environment, complete with built-in MCP. For everyone else, it's a way to get your agents to work together and get stuff done.
 
+Built for Claude Code. Plans, pricing and the phone app: [appideas.com/orchestratinator](https://appideas.com/orchestratinator/)
+
+Free to download and use · The Orchestratinator core is open source (GPL-3.0)
+
 · **[Download for macOS](https://appideas-mcp-orchestratinator-release.sfo3.cdn.digitaloceanspaces.com/desktop-app/darwin/arm64/Orchestratinator-arm64.dmg)** (Apple silicon)
 
 · **[Download for Windows](https://appideas-mcp-orchestratinator-release.sfo3.cdn.digitaloceanspaces.com/desktop-app/win32/x64/Orchestratinator-Setup.exe)**
@@ -14,8 +18,6 @@ or download the AppImage for [x64](https://appideas-mcp-orchestratinator-release
 
 · **On your phone or tablet:** [App Store](https://apps.apple.com/app/id6843432993) (iPhone and iPad) · [Google Play](https://play.google.com/store/apps/details?id=com.appideas.orchestratinator.mobile) (Android). See [Your phone and tablet](#your-phone-and-tablet).
 
-Free to download · The Orchestratinator core is open source (GPL-3.0)
-
 ![The Orchestratinator app: a floor of agents at their desks, one desk asking permission, Approve and Deny in its open conversation](docs/images/hero.png)
 
 Put teams of agents to work for you, organized how you want and ready to get
@@ -23,7 +25,7 @@ the work done the way you want it done. Each project gets a floor, and each
 agent at work has a desk, all in one window. You see what every agent is doing, and you
 step in when one needs you.
 
-We call that a **Human-Agent Team (HAT)**: agents doing the work, and a person
+We call that a **human-agent team (HAT)**: agents doing the work, and a person
 in the middle making the calls.
 
 ## What you get
