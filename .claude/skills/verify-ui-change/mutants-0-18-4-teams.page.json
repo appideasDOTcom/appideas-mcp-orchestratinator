@@ -86,7 +86,7 @@
  [
   "the counts are two runs with a gap, not one (D2)",
   "src/ui/teams.js",
-  ".filter(Boolean).join(' · ');",
+  ".filter(Boolean).join(' \u00b7 ');",
   ".filter(Boolean).join('    ');"
  ],
  [
@@ -208,5 +208,47 @@
   "src/ui/teams.js",
   "(c.desks ?? []).map((d) => d.hosted?.host ?? d.hosted?.host_id ?? null)",
   "[]"
+ ],
+ [
+  "glass: the floor's text rows kept on a Teams tile",
+  "src/ui/floor.js",
+  "    gl.querySelector('.screenText')?.remove();",
+  "    void 0;"
+ ],
+ [
+  "glass: working is not the tablet's green",
+  "src/ui/styles.css",
+  "svg.tm-scene .desk .glass.tm-on .screen { fill: var(--tm-glass-on); }",
+  "svg.tm-scene .desk .glass.tm-on .screen { fill: var(--tm-glass-off); }"
+ ],
+ [
+  "glass: the marks never type",
+  "src/ui/floor.js",
+  "    typeTeams(instant);\n",
+  "\n"
+ ],
+ [
+  "glass: no marks drawn while working",
+  "src/ui/floor.js",
+  "    if (glass === 'on' && !waits) {",
+  "    if (false) {"
+ ],
+ [
+  "glass: the dark theme keeps the light green",
+  "src/ui/styles.css",
+  "  --tm-glass-off: #262A31; --tm-glass-on: #2FA872; } }",
+  "  --tm-glass-off: #262A31; } }"
+ ],
+ [
+  "glass: the glass follows the floor's working, not the tablet's",
+  "src/ui/teams.js",
+  "art.insertBefore(f.scene(d, c.channel, { faded, glass }), bell ?? null);",
+  "art.insertBefore(f.scene(d, c.channel, { faded, glass: d.commands?.length ? 'on' : glass }), bell ?? null);"
+ ],
+ [
+  "glass: reduced motion ignored (the paint types on)",
+  "src/ui/floor.js",
+  "    const shown = instant\n",
+  "    const shown = false\n"
  ]
 ]

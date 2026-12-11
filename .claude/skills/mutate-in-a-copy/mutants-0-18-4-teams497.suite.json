@@ -45,8 +45,8 @@
   "task 497: the where line repeats a building that is the computer",
   "floor",
   "src/ui/teams.js",
-  "return !building || building === place ? place : `${building} · ${place}`;",
-  "return !building ? place : `${building} · ${place}`;"
+  "return !building || building === place ? place : `${building} \u00b7 ${place}`;",
+  "return !building ? place : `${building} \u00b7 ${place}`;"
  ],
  [
   "task 497: a meeting's height leaves out its members",
@@ -61,5 +61,26 @@
   "src/ui/teams.js",
   ".map((h) => String(h).replace(/ \\(app\\)$/, ''))",
   ""
+ ],
+ [
+  "glass: an idle desk lit",
+  "floor",
+  "src/ui/teams.js",
+  "    if (state === 'working' || tag?.tone === 'waiting') return 'on';",
+  "    if (state === 'working' || state === 'idle' || tag?.tone === 'waiting') return 'on';"
+ ],
+ [
+  "glass: another's prompt amber",
+  "floor",
+  "src/ui/teams.js",
+  "    if ((state === 'asking' || state === 'error') && tag?.tone !== 'quiet') return 'needs';",
+  "    if (state === 'asking' || state === 'error') return 'needs';"
+ ],
+ [
+  "glass: waiting not lit",
+  "floor",
+  "src/ui/teams.js",
+  "    if (state === 'working' || tag?.tone === 'waiting') return 'on';",
+  "    if (state === 'working') return 'on';"
  ]
 ]
