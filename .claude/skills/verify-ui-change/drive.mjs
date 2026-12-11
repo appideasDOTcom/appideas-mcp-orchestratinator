@@ -442,7 +442,10 @@ async function connect(target) {
       // `full` captures the whole document rather than the viewport, at the
       // page's own DPR: for a view taller than the window (the building). The
       // clip is the document's size; `captureBeyondViewport` is what lets the
-      // clip reach past the bottom of the window.
+      // clip reach past the bottom of the window. It also widens the page for
+      // the capture, so a layout that changes with width (the Teams columns,
+      // at 1440 one step from four) can be re-dealt by the shot itself. Shoot
+      // those with the viewport, not `full`.
       if (full && !selector) {
         const size = JSON.parse(await evalJs(`JSON.stringify({ w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight })`));
         const png = await cmd('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true,

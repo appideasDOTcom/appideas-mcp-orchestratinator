@@ -1,6 +1,6 @@
 ---
 name: mobile-scratch-board
-description: Check contract board.mobile and board.mobile.meetings (check.sh, every route a phone relies on, 180 rows) and stand up a scratch board for the mobile app to be built against — this tree's real server and host on private ports (8961, hop 8962), the suites' stand-in Claude Code behind every desk, seeded with two buildings, two floors, a working desk, a permission and a question standing, a standing meeting room of three desks (one working, one asking), a second meeting holding a second session of one of them, and folders to add. Requests through the hop arrive as the relayed owner, exactly as a phone's do through the service. Use after any change to a route, field or code board.mobile lists, when orchestratinator-mobile-dev needs a board to drive, and before claiming a board.mobile shape from reading code.
+description: Check contract board.mobile and board.mobile.meetings (check.sh, every route a phone relies on, 216 rows) and stand up a scratch board for the mobile app to be built against — this tree's real server and host on private ports (8961, hop 8962), the suites' stand-in Claude Code behind every desk, seeded with two buildings, two floors, a working desk, a permission and a question standing, a standing meeting room of three desks (one working, one asking), a second meeting holding a second session of one of them, and folders to add. Requests through the hop arrive as the relayed owner, exactly as a phone's do through the service. Use after any change to a route, field or code board.mobile lists, when orchestratinator-mobile-dev needs a board to drive, and before claiming a board.mobile shape from reading code.
 ---
 
 # A scratch board for the phone
@@ -44,6 +44,22 @@ row is green. **Run it after any change to src/floor.js, src/web.js,
 src/relay.js or host/ that touches one of those routes**: a shipped phone
 cannot be told to upgrade, and the suites test the board's own page, which
 moves with the board. A field removed or renamed reads red here.
+
+**A promise the phone's developer reasons out is a row here before it is
+believed.** In 0.18.4 mobile-dev read the code and said a room left open
+across an id rename would still send. Running the calls on this board
+showed the board refused them `not_in_meeting`, and its Remove answered ok
+and removed nobody. The section "renamed ids" (216 rows in all) now holds
+`renamed[]`'s shape and every old id a phone may hold: a query, a chat, and
+a meeting named by its id alone (`to`, the lead, Remove). Renaming here is
+the board view's own route through the hop
+(`/api/admin/rename/{agent,floor}`); the scratch host takes renames.
+
+**The contract mutants go stale when the code they name moves**: run
+`run-contract-mutants.sh --check` after any change to a file they name. Three
+had stopped applying once the capability list grew. Anchor a mutant on the
+stable part of a line (the list's start, a neighbour that will stay), never
+on a whole list that grows.
 
 **`check.sh` resets the board it runs on, so it never runs on a board
 somebody else may be driving.** Check `ps` first: in a round, a board
