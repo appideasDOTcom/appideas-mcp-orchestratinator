@@ -236,22 +236,18 @@ function aliasPair(o, ck = 'channel', ak = 'agent') {
   if (typeof o[ak] === 'string' && r.agent !== o[ak].trim()) o[ak] = r.agent;
 }
 // The two routes that make a name (Take a desk, New team): a name typed
-// there is meant as a new one, so it is not read as the desk it once was. It
-// stops being an alias instead, and an old process still speaking under it
-// is then that new desk's, which is what taking the name means.
+// there is meant as a new one, so it is not read as the desk it once was.
+// It stops being an alias, and an old process still speaking under it is
+// then that new desk's, which is what taking the name means. But only once
+// the route has taken it (claimName in src/floor.js, after every check):
+// dropped here, ahead of the scope, the CSRF lock and the route's own
+// checks, a refused take (no_host, a 403) still dropped it, and every
+// Claude Code still speaking as the old names landed on an empty ghost
+// desk or floor (QA, #90 F1).
 const NAMES_MADE = new Set(['/api/floor/desk', '/api/floor/team']);
 app.use((req, _res, next) => {
   if (!store.hasAliases()) return next();
-  if (NAMES_MADE.has(req.path) && req.method === 'POST') {
-    const b = req.body ?? {};
-    const c = typeof b.channel === 'string' ? b.channel.trim() : null;
-    if (c) {
-      if (store.resolveAlias(c, null).channel !== c) store.dropAlias(c);
-      const a = typeof b.agent === 'string' ? b.agent.trim() : null;
-      if (a && store.resolveAlias(c, a).agent !== a) store.dropAlias(c, a);
-    }
-    return next();
-  }
+  if (NAMES_MADE.has(req.path) && req.method === 'POST') return next();
   for (const [ch, ag] of ALIAS_HEADERS) {
     if (typeof req.headers[ch] !== 'string') continue;
     const was = { channel: req.headers[ch], agent: req.headers[ag] };
@@ -260,6 +256,22 @@ app.use((req, _res, next) => {
     if (typeof was.agent === 'string') req.headers[ag] = was.agent;
   }
   aliasPair(req.query);
+  // The stream's several-desk form (issue #19): `desks` is a JSON list of
+  // [channel, agent] pairs, each read as the single form's pair is (QA, #90
+  // F3: after bo→b3, desks=[["lab","bo"]] got no events while
+  // ?channel=lab&agent=bo did). A list that is not JSON is left for the
+  // route to refuse.
+  if (typeof req.query?.desks === 'string') {
+    let pairs = null;
+    try { pairs = JSON.parse(req.query.desks); } catch { pairs = null; }
+    if (Array.isArray(pairs)) {
+      req.query.desks = JSON.stringify(pairs.map((p) => {
+        if (!Array.isArray(p) || typeof p[0] !== 'string' || typeof p[1] !== 'string') return p;
+        const r = store.resolveAlias(p[0].trim(), p[1].trim());
+        return [r.channel, r.agent];
+      }));
+    }
+  }
   const b = req.body;
   if (b && typeof b === 'object' && !Buffer.isBuffer(b)) {
     aliasPair(b);

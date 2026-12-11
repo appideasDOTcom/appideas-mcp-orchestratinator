@@ -137,6 +137,26 @@
     return { cols: n, columns, folded };
   }
 
+  /**
+   * A layout with each renamed floor under its id now (0.18.4): `renamed` is
+   * /api/floor's renamed[], every old floor id with the id it reads as now.
+   * The board rewrites the stored layouts itself at a rename (rewriteLayouts
+   * in src/rename.js), but this page read its copy before, and teamLayout
+   * took the old id for a team gone and the new one for a team new: bottom
+   * of the shortest column, fold lost, and draw() saved that over the
+   * board's right one (QA, #90 T1). The same layout back when nothing it
+   * names was renamed.
+   */
+  function teamRenamed(layout, renamed) {
+    if (!layout || !Array.isArray(layout.columns)) return layout;
+    const to = new Map((renamed ?? []).filter((x) => x?.kind === 'channel' && x.from && x.to).map((x) => [x.from, x.to]));
+    if (!to.size) return layout;
+    const ids = [...teamFlatten(layout.columns), ...(layout.folded ?? [])];
+    if (!ids.some((id) => to.has(id))) return layout;
+    const one = (id) => to.get(id) ?? id;
+    return { ...layout, columns: layout.columns.map((c) => c.map(one)), folded: (layout.folded ?? []).map(one) };
+  }
+
   /** Two layouts that would be stored the same. */
   const teamSame = (a, b) => !!a && !!b && a.cols === b.cols
     && JSON.stringify(a.columns) === JSON.stringify(b.columns)
@@ -362,6 +382,9 @@
     const width = r.getBoundingClientRect().width || document.documentElement.clientWidth;
     const n = teamColumns(width);
     const colW = teamColWidth(width, n);
+    // A floor renamed since the layout was read keeps its place (teamRenamed).
+    tv.stored = teamRenamed(tv.stored, payload?.renamed);
+    tv.layout = teamRenamed(tv.layout, payload?.renamed);
     const folded = new Set(tv.layout?.folded ?? tv.stored?.folded ?? []);
     const hOf = (id) => teamHeight(shapeOf(byId.get(id), meetingsOf), colW);
     const base = tv.layout && tv.layout.cols === n ? tv.layout : tv.stored;

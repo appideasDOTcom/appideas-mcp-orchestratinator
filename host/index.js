@@ -1370,6 +1370,14 @@ class Host {
       try { wrote = await this.rewriteBinding(desk, was, to); } catch (err) { wrote = { ok: false, error: `the rename stopped on an error in the host (${err.message}); its binding may be half rewritten, and the next look at its folder says which names it has` }; }
       if (!wrote.ok) {
         rekey(was, was.seat);
+        // The board has already moved every record to the new names, and
+        // sends this desk's work under them from now on: map them back to
+        // the desk, so a message is delivered and not dropped as "work for a
+        // desk this host doesn't have" (QA, #90 F2). What the host says is
+        // still under the old names, which the board's alias reads as the
+        // new ones. Only while no desk here really holds the new names
+        // (keyOf).
+        this.renamed.set(toKey, fromKey);
         return fail(wrote.error);
       }
       // Work queued under the old names reaches the desk (deskFor). An

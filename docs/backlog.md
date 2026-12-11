@@ -4,6 +4,32 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## Left from 0.18.4's review (PR #90), next round
+
+QA's review of core #90 (task 496), each read by QA, not built here:
+- **F4: a rename onto another agent's old id silently takes that alias**
+  (`src/rename.js` near 162 and 190). Renaming cy to bo, where bo is b3's
+  old id, makes bo cy's name and leaves nothing saying it was b3's. Refuse
+  it, or name whose it was.
+- **F5: Take a desk on an old name hands the renamed agent's running
+  process to the new agent at its next session.** By design (taking a name
+  ends its alias, and a process started under it speaks as it), but the
+  renamed desk's Claude Code should be restarted on its new names before
+  the take lands.
+- **F6: ids that differ only in case are allowed** (cy renamed BO beside
+  bo).
+- **T2: one failed layout read on opening Teams stops every save for the
+  session** (`src/ui/teams.js` near 293 and 300, `tv.readFailed`), with
+  nothing said.
+- **T3: a rename onto a stale id still listed in a stored layout, or of a
+  team named `cols`, `columns` or `folded`, makes the stored layout read as
+  null**, and Teams re-deals (`src/rename.js` near 149,
+  `src/teams-layout.js` near 104).
+- **T4 (Info): "Renaming…" and a host's failure words go from the board
+  view after 60 s** (`src/rename.js` near 258), and nothing then says the
+  folder still has the old name. Delivery is right either way since F2's
+  fix.
+
 ## Left from 0.16.3's review (PR #70)
 
 - **A revoked guest's holds are not released.** A meeting a guest's app

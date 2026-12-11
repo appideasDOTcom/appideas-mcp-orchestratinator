@@ -8222,7 +8222,7 @@ try {
       const b = src.indexOf('/* ---------- teams view: the drawing ---------- */');
       if (a < 0 || b < a) throw new Error('the Teams view\'s pure section was not found in src/ui/teams.js between its two section comments');
       const tmp = `./data/teams-view-${process.pid}.mjs`;
-      writeFileSync(tmp, `${src.slice(a, b)}\nexport { teamColumns, teamColWidth, desksAcross, teamHeight, teamFlatten, teamDeal, teamLayout, teamSame, teamMove, teamKeyMove, teamInsertAt, teamFold, teamCounts, teamPageCounts, teamCountWords };\n`);
+      writeFileSync(tmp, `${src.slice(a, b)}\nexport { teamColumns, teamColWidth, desksAcross, teamHeight, teamFlatten, teamDeal, teamLayout, teamRenamed, teamSame, teamMove, teamKeyMove, teamInsertAt, teamFold, teamCounts, teamPageCounts, teamCountWords };\n`);
       try { return await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
     })();
 
@@ -8269,6 +8269,16 @@ try {
       eq(tm.teamLayout(folded, ['a', 'c', 'd', 'e', 'b'], 3, hOf, drawn).columns, folded.columns, 'the board\'s floor order is not the layout: a team that lists elsewhere stays where it stands');
     }
     eq(tm.teamLayout({ cols: 2, columns: [['a', 'b'], ['a']], folded: ['a', 'a'] }, ['a', 'b'], 2, hOf), { cols: 2, columns: [['a', 'b'], []], folded: ['a'] }, 'a team named twice stands once');
+    {
+      // QA, #90 T1: a floor renamed after the page read its layout keeps its
+      // column, its place and its fold (QA's own case: bb renamed bb2).
+      const stored = { cols: 3, columns: [['dd'], ['bb', 'ee'], ['cc', 'aa']], folded: ['bb'] };
+      const renamed = [{ kind: 'channel', channel: null, from: 'bb', to: 'bb2' }, { kind: 'agent', channel: 'cc', from: 'bb', to: 'x' }];
+      const now = tm.teamRenamed(stored, renamed);
+      eq(now, { cols: 3, columns: [['dd'], ['bb2', 'ee'], ['cc', 'aa']], folded: ['bb2'] }, 'a renamed floor is read under its id now, in its place and folded as it was (an agent\'s rename touches no team)');
+      eq(tm.teamLayout(now, ['aa', 'bb2', 'cc', 'dd', 'ee'], 3, hOf), now, 'and drawn, nobody moves: the renamed team is not taken for one gone and one new');
+      assert(tm.teamRenamed(stored, []) === stored && tm.teamRenamed(stored, [{ kind: 'channel', from: 'zz', to: 'yy' }]) === stored && tm.teamRenamed(null, renamed) === null, 'with nothing it names renamed, the same layout back (no save)');
+    }
 
     // A7: dropping, and the keyboard.
     eq([tm.teamInsertAt([20, 120, 260], 10), tm.teamInsertAt([20, 120, 260], 70), tm.teamInsertAt([20, 120, 260], 200), tm.teamInsertAt([20, 120, 260], 900), tm.teamInsertAt([], 50)], [0, 1, 2, 3, 0],

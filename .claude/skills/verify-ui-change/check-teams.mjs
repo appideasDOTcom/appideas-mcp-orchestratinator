@@ -465,6 +465,46 @@ ok(L6[0][0] === rowWise(L5)[0] && L6[1][0] === rowWise(L5)[1], 'dealt in the old
 ok(J(await foldedOnPage(page)) === J(keptFold), 'the folds go with the teams');
 if (shots) await page.shot(`${shots}/teams-resize-3-to-2.png`, null, { full: true });
 
+console.log('\na team renamed keeps its column, its place and its fold (QA, #90 T1)');
+// The board rewrites the stored layout at a rename; the page had read its
+// copy before, took the old id for a team gone and the new one for a team
+// new (bottom of the shortest column, fold lost), and saved that over the
+// board's. Two ways in: renamed from the board view, then Teams chosen; and
+// renamed while Teams is open.
+const renameFloor = (channel, to) => fetch(`${hop}/api/admin/rename/floor`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: J({ channel, to }) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
+const byName = (L, from, to) => L.map((c) => c.map((t) => (t === from ? to : t)));
+const L7 = await layoutOnPage(page);
+// A team that is not first in its column, folded, so its place and its fold are both seen.
+const RT = L7.find((c) => c.length > 1)?.[1] ?? L7.flat()[0];
+await setFold(RT, true);
+await sleep(600);
+const F7 = await foldedOnPage(page);
+await page.press('#view-switch .chip[data-view="board"]');
+await until(page, `!document.body.classList.contains('view-team')`, 'the board view');
+const RT2 = `${RT}-r`;
+const rn1 = await renameFloor(RT, RT2);
+ok(rn1.status === 200, `the fixture: ${RT} renamed ${RT2} on the board`, J(rn1));
+for (let i = 0; i < 40 && !((await floorJson()).renamed ?? []).some((x) => x.kind === 'channel' && x.from === RT); i++) await sleep(250);
+await sleep(2500);
+await page.press('#view-switch .chip[data-view="team"]');
+await until(page, `document.querySelector('#teams .tm-card[data-tm-team="${RT2}"]')`, `the Teams view with ${RT2}`);
+await sleep(1500);
+const want1 = byName(L7, RT, RT2);
+const wantF1 = F7.map((t) => (t === RT ? RT2 : t)).sort();
+ok(J(await layoutOnPage(page)) === J(want1) && J(await foldedOnPage(page)) === J(wantF1), `renamed from the board view, then Teams: ${RT2} stands where ${RT} stood, folded`, J({ got: await layoutOnPage(page), want: want1, folded: await foldedOnPage(page) }));
+const st7 = await stored();
+ok(J(st7?.columns) === J(want1) && J([...(st7?.folded ?? [])].sort()) === J(wantF1), 'and the board\'s layout is not saved over', J(st7));
+const RT3 = `${RT}-r2`;
+const rn2 = await renameFloor(RT2, RT3);
+ok(rn2.status === 200, `the fixture: ${RT2} renamed ${RT3} while Teams is open`, J(rn2));
+await until(page, `document.querySelector('#teams .tm-card[data-tm-team="${RT3}"]')`, `${RT3} on the open Teams view`);
+await sleep(1500);
+const want2 = byName(L7, RT, RT3);
+const wantF2 = F7.map((t) => (t === RT ? RT3 : t)).sort();
+ok(J(await layoutOnPage(page)) === J(want2) && J(await foldedOnPage(page)) === J(wantF2), `renamed while Teams is open: ${RT3} stands where it stood, folded`, J({ got: await layoutOnPage(page), want: want2, folded: await foldedOnPage(page) }));
+const st8 = await stored();
+ok(J(st8?.columns) === J(want2) && J([...(st8?.folded ?? [])].sort()) === J(wantF2), 'and the board keeps it there', J(st8));
+
 await page.close();
 console.log(`\n${fails ? 'FAIL' : 'PASS'} · ${fails ? `${fails} of ${total} red` : `${total} of ${total}`}`);
 process.exit(fails ? 1 : 0);

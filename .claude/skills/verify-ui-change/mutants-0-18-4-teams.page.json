@@ -124,5 +124,17 @@
   "src/ui/floor.js",
   "      if (a?.closest?.('#floor-rooms .desk') && !(a.dataset.channel === channel && a.dataset.agent === agent)) a.blur();\n",
   ""
+ ],
+ [
+  "QA #90 T1: a floor renamed after the layout was read is not mapped (teamRenamed returns the layout)",
+  "src/ui/teams.js",
+  "    if (!to.size) return layout;",
+  "    return layout;"
+ ],
+ [
+  "QA #90 T1: draw() reads the stored layout without the renames",
+  "src/ui/teams.js",
+  "    tv.stored = teamRenamed(tv.stored, payload?.renamed);\n    tv.layout = teamRenamed(tv.layout, payload?.renamed);\n",
+  ""
  ]
 ]

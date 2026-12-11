@@ -7698,7 +7698,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     }
     // `seat`: "New desk here" — a second desk for the folder's agent, on this
     // floor, with a session of its own; the folder's own desk is left as it is.
-    const out = seatDesk(res, { hostRow, folder, path, channel, agent, persona, personaNew, nowMs, open: req.body?.open !== false, fromBoard: str(req.body?.from_board), seat: req.body?.seat === true });
+    const out = seatDesk(res, { hostRow, folder, path, channel, agent, persona, personaNew, nowMs, open: req.body?.open !== false, fromBoard: str(req.body?.from_board), seat: req.body?.seat === true, claim: true });
     // The typed words become the new floor's title once the take is taken,
     // never before: a refused take leaves no floor behind with a title.
     if (floorTitle && res.statusCode < 300) store.setFloorTitle(channel, floorTitle);
@@ -7797,6 +7797,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // host expands: the board does not know the host's home).
       if (base && !isAbsPath(base) && !/^~([\\/]|$)/.test(base)) return res.status(400).json({ error: 'The team folder is a full path on the computer the team runs on.', code: 'bad_base' });
     }
+    // Every check has passed: the team's floor and agents are taken names
+    // (claimName). Before this, New team dropped only a `channel` the page
+    // does not send, so a team titled with a renamed floor's old id was made
+    // under a name every request read as the renamed floor.
+    claimName(plan.channel);
+    for (const a of plan.agents) claimName(plan.channel, a.agent);
     const building = str(req.body?.building);
     store.makeFloor(plan.channel, { title: plan.title, building: building && store.listBuildings().some((b) => b.id === building) ? building : null });
     store.wakeChannel?.(plan.channel, 'a team was made on it', 'operator');
@@ -7933,7 +7939,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // folder's own desk instead, which is another desk.
     if (h.scope === 'seat') return res.status(409).json({ error: SEAT_NO_MOVE, code: 'seat_no_move' });
     const folder = { path: h.cwd, bound: { channel, agent, scope: h.scope ?? null }, other_board: null };
-    return seatDesk(res, { hostRow, folder, path: h.cwd, channel: to, agent, nowMs, open: true, via: 'from its nameplate card' });
+    // `to` may be typed as a new floor (moveBody in app.js), so it is a name
+    // made like Take a desk's and New team's: claimed once every check has
+    // passed (claimName). Not claimed, a move to a renamed floor's old id
+    // seated the desk on a real floor of that name while the alias still
+    // read every request for it as the renamed one (QA, #90 F1c).
+    return seatDesk(res, { hostRow, folder, path: h.cwd, channel: to, agent, nowMs, open: true, via: 'from its nameplate card', claim: true });
   });
 
   /**
@@ -7951,7 +7962,18 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * `desk.take` row, the archived-floor wake and the host's bind work are
    * all here, so the card cannot drift from Take a desk (#18 Decided 2).
    */
-  function seatDesk(res, { hostRow, folder, path, channel, agent, persona = null, personaNew = null, nowMs, open = true, via = null, fromBoard = null, seat = false }) {
+  /** A name the operator typed in Take a desk or New team, taken: it is
+   *  nobody's old id any more (0.18.4). Called by those routes once every
+   *  check has passed, never ahead of them (server.js's NAMES_MADE; QA, #90
+   *  F1: a refused take dropped the alias, and the renamed desk's processes
+   *  were then a ghost's). */
+  function claimName(channel, agent = null) {
+    if (!store.hasAliases?.()) return;
+    if (store.resolveAlias(channel, null).channel !== channel) store.dropAlias(channel);
+    if (agent && store.resolveAlias(channel, agent).agent !== agent) store.dropAlias(channel, agent);
+  }
+
+  function seatDesk(res, { hostRow, folder, path, channel, agent, persona = null, personaNew = null, nowMs, open = true, via = null, fromBoard = null, seat = false, claim = false }) {
     // A folder bound to another instance is released from it and seated
     // here, when the request says which instance it is leaving. It used to
     // be refused outright ("Change it there"); costmo reversed that
@@ -8024,6 +8046,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         store.unretireAgent(channel, id);
         store.ensurePersona(channel, id);
       }
+      if (claim) claimName(channel);
       store.logAdmin(channel, 'desk.take', { target: id, detail: `a new desk at ${path}, beside ${folder.bound.channel}/${base}${via ? ` — ${via}` : ''}` });
       store.wakeChannel(channel, `a desk was taken on it: ${id}`, 'operator');
       store.enqueueHostWork(hostRow.host_id, channel, id, 'seat', {
@@ -8079,6 +8102,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // while the host works, and the name it was given is on it when it comes.
     // One this take makes is taken away again if the host refuses it
     // (`made`, applyHostEvent's refusal).
+    // Every check has passed: the names typed are taken (claimName).
+    if (claim) claimName(channel, agent);
     const made = !store.hasSeat(channel, agent);
     store.ensurePersona(channel, agent);
     if (persona) store.setProfile(channel, agent, { persona });

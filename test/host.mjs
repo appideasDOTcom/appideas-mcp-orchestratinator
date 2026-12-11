@@ -2899,6 +2899,10 @@ try {
     const LOCAL_DIR = `${RN}/rn-local-dir`;
     const PROJ_DIR = `${RN}/rn-proj-dir`;
     const WATCH_DIR = `${RN}/rn-watch-dir`;
+    // A desk whose binding cannot be rewritten (its .mcp.json made read-only
+    // just before its rename): QA's #90 F2.
+    const FAIL_DIR = `${RN}/rn-fail-dir`;
+    mkdirSync(FAIL_DIR, { recursive: true });
     mkdirSync(LOCAL_DIR, { recursive: true });
     mkdirSync(PROJ_DIR, { recursive: true });
     mkdirSync(WATCH_DIR, { recursive: true });
@@ -2918,6 +2922,7 @@ try {
     // it would not give these bytes back, so "in place" is seen.
     const projText = `{\n    "mcpServers": {\n        "notes": { "command": "notes-server", "args": ["--quiet"] },\n        "floor": {\n            "type": "http",\n            "url": "${PROXY}/mcp",\n            "headers": { "x-channel": "${CH}", "X-Agent": "rn-proj", "X-Orchestratinator-Key": "${KEY}" }\n        }\n    }\n}\n`;
     writeFileSync(`${PROJ_DIR}/.mcp.json`, projText);
+    writeFileSync(`${FAIL_DIR}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${PROXY}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'rn-fail', 'X-Orchestratinator-Key': KEY } } } }, null, 2));
 
     // The helper on its own first: what it changes in a file, and what not.
     const M = await import('../host/mcp.js');
@@ -3008,6 +3013,22 @@ try {
       eq(refused && { channel: refused.channel, agent: refused.agent, renaming: refused.renaming }, { channel: CH, agent: 'rn-nobody-2', renaming: { from: { channel: CH, agent: 'rn-nobody' }, to: { channel: CH, agent: 'rn-nobody-2' } } },
         'a rename for a desk the host does not have is said as rename_failed, on the new names, with both');
       assert(/no desk host-test\/rn-nobody/.test(refused?.message ?? ''), `in words that say what was seen — ${refused?.message}`);
+
+      // A rename whose binding cannot be rewritten (QA, #90 F2). The board
+      // has already moved every record to the new names and sends the desk's
+      // work under them, so the host must still deliver it: before the fix
+      // it was dropped as "work for a desk this host doesn't have", and every
+      // message to the desk read as sent and never arrived.
+      assert(!!(await hostedAt('rn-fail')), 'the fixture: a desk bound by a .mcp.json');
+      chmodSync(`${FAIL_DIR}/.mcp.json`, 0o444);
+      mark = said.length;
+      work('rename-host', CH, 'rn-fail', 'rename', { to: { channel: CH, agent: 'rn-fail-2' } });
+      const failed = await eventAfter(mark, (ev) => ev.type === 'error' && ev.code === 'rename_failed' && ev.agent === 'rn-fail-2');
+      assert(/could not be written/.test(failed?.message ?? ''), `the fixture: a rewrite that fails is said as rename_failed — ${failed?.message}`);
+      work('rename-host', CH, 'rn-fail-2', 'chat', { text: 'to the new name after a failed rename' });
+      assert(await until(() => (received().includes('to the new name after a failed rename') ? true : null), 15000), 'after a failed rename, work under the new names (the board\'s, from now on) is delivered to the desk');
+      assert(!/work for a desk this host doesn't have[^\n]*rn-fail-2/.test(rh.log), 'and is never dropped as a desk this host does not have');
+      chmodSync(`${FAIL_DIR}/.mcp.json`, 0o644);
 
       // A desk running nothing, and a Claude Code coming up in its folder
       // while the rename is between memory and disk: the watch reads the

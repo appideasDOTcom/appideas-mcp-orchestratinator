@@ -257,6 +257,63 @@ try {
   f = await fl();
   const m = (f.meetings ?? []).find((x) => String(x.id) === String(mid));
   assert(rm.status === 200 && m && !(m.agents ?? []).includes(`${was}-r`), `Remove of [${was}] takes ${was}-r out of the meeting`);
+
+  console.log('\nthe stream\'s several-desk form reads an old id (QA, #90 F3)');
+  {
+    const ac = new AbortController();
+    const r = await fetch(`${HOST}/api/floor/stream?desks=${encodeURIComponent(J([['lab', 'bo']]))}`, { signal: ac.signal });
+    const reader = r.body.getReader();
+    let text = '';
+    // Something to stream: a hook on the desk, under its old names.
+    setTimeout(() => fetch(`${HOST}/api/ingest`, { method: 'POST', headers: HK, body: J({ channel: 'lab', agent: 'bo', session_id: 'sdk-bo', hook_event_name: 'UserPromptSubmit', prompt: 'stream check' }) }).catch(() => {}), 300);
+    const until = Date.now() + 3000;
+    while (Date.now() < until && !/"agent":"bo-r"/.test(text)) {
+      const { value, done } = await Promise.race([reader.read(), sleep(3000).then(() => ({ done: true }))]);
+      if (done) break;
+      text += Buffer.from(value).toString();
+    }
+    ac.abort();
+    assert(r.status === 200 && /"channel":"studio","agent":"bo-r"/.test(text), `desks=[["lab","bo"]] streams studio/bo-r (two renames on), its desk tagged under the names it has now (${JSON.stringify(text.slice(0, 200))})`);
+  }
+
+  console.log('\na name typed in Take a desk or New team: an alias is dropped only when the route takes it (QA, #90 F1)');
+  const refusedTake = await op('/api/floor/desk', { host_id: 'no-such-host', path: '/repo/zed', channel: 'lab', agent: 'zed' });
+  eq([refusedTake.status, refusedTake.body.code], [409, 'no_host'], 'the fixture: a take onto lab (studio\'s old id) with no host is refused');
+  let whoL = await mcp('lab', 'bo', 'whoami', {}, { fresh: true });
+  eq([whoL.channel, whoL.agent], ['studio', 'bo-r'], 'a refused take keeps the floor\'s alias: lab/bo is still studio/bo-r');
+  const refusedAgent = await op('/api/floor/desk', { host_id: 'no-such-host', path: '/repo/zed', channel: 'studio', agent: 'cal' });
+  eq(refusedAgent.status, 409, 'the fixture: a take of cal (cam\'s old id) with no host is refused');
+  eq((await mcp('studio', 'cal', 'whoami', {}, { fresh: true })).agent, 'cam', 'a refused take keeps the agent\'s alias: cal is still cam');
+  const refusedTeam = await op('/api/floor/team', { title: 'lab', channel: 'lab', host_id: 'no-such-host', agents: [{ name: 'Zed', agent: 'zed' }] });
+  eq([refusedTeam.status, refusedTeam.body.code], [409, 'no_host'], 'the fixture: a New team named lab with no host is refused');
+  whoL = await mcp('lab', 'bo', 'whoami', {}, { fresh: true });
+  eq([whoL.channel, (await fl()).channels.some((c) => c.channel === 'lab')], ['studio', false], 'a refused New team keeps the alias and makes no floor lab');
+
+  // The takes that go through.
+  await register('h1', [
+    { channel: 'lab', agent: 'ava', cwd: '/repo/bo', session_id: 'sdk-bo', window: 'proc:11', window_open: '1' },
+    { channel: 'lab', agent: 'cal', cwd: '/repo/cy', session_id: 'sdk-cy', window: 'proc:12', window_open: '1' },
+  ]).then(() => fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: J({ host_id: 'h1', name: 'h1', protocol: PROTOCOL, renames: true, roots: ['/repo'], folders: [{ path: '/repo/fresh', name: 'fresh', depth: 1, bound: null }], desks: [
+    { channel: 'lab', agent: 'ava', cwd: '/repo/bo', session_id: 'sdk-bo', window: 'proc:11', window_open: '1' },
+    { channel: 'lab', agent: 'cal', cwd: '/repo/cy', session_id: 'sdk-cy', window: 'proc:12', window_open: '1' },
+  ] }) }));
+  const tookAgent = await op('/api/floor/desk', { host_id: 'h1', path: '/repo/fresh', channel: 'studio', agent: 'cal' });
+  eq([tookAgent.status, tookAgent.body.mode, tookAgent.body.agent], [200, 'take', 'cal'], 'the fixture: a take of the name cal on studio goes through');
+  eq((await mcp('studio', 'cal', 'whoami', {}, { fresh: true })).agent, 'cal', 'a take that goes through drops the agent\'s alias: cal is cal');
+  eq((await mcp('studio', 'cy', 'whoami', {}, { fresh: true })).agent, 'cam', 'and only that one: cy is still cam');
+  const team = await op('/api/floor/team', { title: 'lab' });
+  eq([team.status, team.body.channel], [200, 'lab'], 'the fixture: a New team named lab goes through, as floor lab');
+  whoL = await mcp('lab', 'bo', 'whoami', {}, { fresh: true });
+  eq(whoL.channel, 'lab', 'a New team that goes through drops the floor\'s alias: lab is lab');
+  eq((await mcp('design', 'bo', 'whoami', {}, { fresh: true })).channel, 'studio', 'and only that one: design is still studio');
+
+  console.log('\na move to a new floor typed as an old id: the same rule (QA, #90 F1c)');
+  const refusedMove = await op('/api/floor/desk/move', { channel: 'studio', agent: 'dot', to: 'design' });
+  eq([refusedMove.status, refusedMove.body.code], [409, 'no_host'], 'the fixture: a move of dot (no host runs it) to design (studio\'s old id) is refused');
+  eq((await mcp('design', 'bo', 'whoami', {}, { fresh: true })).channel, 'studio', 'a refused move keeps the floor\'s alias: design is still studio');
+  const moved = await op('/api/floor/desk/move', { channel: 'studio', agent: 'cam', to: 'design' });
+  eq([moved.status, moved.body.mode, moved.body.channel], [200, 'move', 'design'], 'the fixture: cam moved to a new floor design goes through');
+  eq((await mcp('design', 'cam', 'whoami', {}, { fresh: true })).channel, 'design', 'a move that goes through drops the floor\'s alias: design is design');
 } catch (err) {
   failures++;
   console.log(`  ✗ ${err.stack ?? err}`);
