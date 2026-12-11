@@ -100,9 +100,12 @@ async function cli(args, dir) {
   }
 }
 
-/** Bind `dir` as (channel, agent) on `url`'s board, in local scope. */
-export async function mcpAdd(dir, { url, channel, agent, key }) {
-  const args = ['mcp', 'add', '-s', 'local', '--transport', 'http', SERVER_NAME, url, '-H', `X-Channel: ${channel}`, '-H', `X-Agent: ${agent}`];
+/** Bind `dir` as (channel, agent) on `url`'s board, in local scope. `name`
+ *  is for a rename (Host.rename), which writes the new names under the name
+ *  the old entry had: the desk's running Claude Code knows its server by that
+ *  name (`/mcp reconnect <name>`, commandPlan in host/desk.js). */
+export async function mcpAdd(dir, { url, channel, agent, key, name = SERVER_NAME }) {
+  const args = ['mcp', 'add', '-s', 'local', '--transport', 'http', name, url, '-H', `X-Channel: ${channel}`, '-H', `X-Agent: ${agent}`];
   if (key) args.push('-H', `X-Orchestratinator-Key: ${key}`);
   const r = await cli(args, dir);
   return r.ok ? { ok: true } : { ok: false, error: `claude mcp add exited ${r.code ?? '?'} — ${r.error}` };
@@ -162,6 +165,67 @@ export function dropProjectEntry(dir, { origin, channel = null, agent = null, al
     writeFileSync(file, JSON.stringify(json, null, indent) + (raw.endsWith('\n') ? '\n' : ''));
   }
   return { ok: true, removed, kept, foreign };
+}
+
+/**
+ * Rename this board's desk in `dir/.mcp.json`: every entry pointing at
+ * `origin` as `from` (channel and agent) is made to name `to`, and nothing
+ * else in the file changes (Host.rename; the operator's identity rename,
+ * 2026-12-10). The desk keeps its binding where the person wrote it: a
+ * `.mcp.json` is often tracked, and moving it into local scope instead would
+ * be a change to somebody's repository that nobody asked for.
+ *
+ * Byte for byte where it can be: the two header values are replaced in the
+ * file's own text, and the result is kept only if it parses to exactly the
+ * file with those values changed. A file whose text does not allow that
+ * (the same value under another board's entry, a value written with \u
+ * escapes) is written out whole in its own indentation, as dropProjectEntry
+ * writes one. A file that is not JSON is refused and left alone.
+ */
+export function renameProjectEntry(dir, { origin, from, to }) {
+  const file = join(dir, '.mcp.json');
+  if (!existsSync(file)) return { ok: true, renamed: [] };
+  let raw;
+  let json;
+  try {
+    raw = readFileSync(file, 'utf8');
+    json = JSON.parse(raw);
+  } catch (e) {
+    return { ok: false, code: 'unreadable', error: `${file} could not be read as JSON — ${e.message}` };
+  }
+  const servers = json?.mcpServers;
+  if (!servers || typeof servers !== 'object') return { ok: true, renamed: [] };
+  // Each header's own spelling in the file (`x-channel` is as good as
+  // `X-Channel` to header()), so the text is matched as it is written.
+  const keyOf = (headers, h) => Object.keys(headers ?? {}).find((k) => k.toLowerCase() === h.toLowerCase());
+  const want = JSON.parse(raw);
+  const renamed = [];
+  const swaps = [];
+  for (const [name, s] of Object.entries(servers)) {
+    if (typeof s?.url !== 'string' || originOf(s.url) !== origin) continue;
+    if (header(s.headers, 'X-Channel') !== from.channel || header(s.headers, 'X-Agent') !== from.agent) continue;
+    renamed.push(name);
+    for (const [h, was, now] of [['X-Channel', from.channel, to.channel], ['X-Agent', from.agent, to.agent]]) {
+      const k = keyOf(s.headers, h);
+      want.mcpServers[name].headers[k] = now;
+      if (was !== now) swaps.push({ k, was, now });
+    }
+  }
+  if (!renamed.length) return { ok: true, renamed };
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let text = raw;
+  for (const { k, was, now } of swaps) {
+    const at = new RegExp(`(${esc(JSON.stringify(k))}\\s*:\\s*)${esc(JSON.stringify(was))}`, 'g');
+    text = text.replace(at, (_, lead) => lead + JSON.stringify(now));
+  }
+  let inPlace = false;
+  try { inPlace = JSON.stringify(JSON.parse(text)) === JSON.stringify(want); } catch { inPlace = false; }
+  if (!inPlace) {
+    const indent = /^([ \t]+)"/m.exec(raw)?.[1] ?? '  ';
+    text = JSON.stringify(want, null, indent) + (raw.endsWith('\n') ? '\n' : '');
+  }
+  try { writeFileSync(file, text); } catch (e) { return { ok: false, code: 'unwritable', error: `${file} could not be written (${e.code ?? e.message})` }; }
+  return { ok: true, renamed, inPlace };
 }
 
 /** The fence: is `dir` one of the roots, or under one? Both sides resolved,

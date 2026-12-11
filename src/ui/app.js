@@ -964,7 +964,7 @@ function stateChip(a) {
 }
 
 /**
- * An agent's name, the id underneath it, and the way to change the name.
+ * An agent's name, the id underneath it, and the ways to change each.
  *
  * Both are shown because they answer different questions: the name is what
  * people say out loud, the id is what routes a message and what appears in
@@ -972,19 +972,197 @@ function stateChip(a) {
  * an arbitrary label standing in for an identifier — and showing only the id
  * makes the board a wall of slugs.
  *
- * The pencil is hidden until the name is hovered. It is a real button rather
- * than a click handler on the name itself so it reaches the keyboard, and it
- * carries the agent's *current* name so the dialog can open already filled in.
+ * Since 0.18.4 (site-designer's SPEC C1) the name is itself the button for
+ * today's name-and-look dialog, and the pencil is on the id: it renames the
+ * identity inline (costmo's ruling: the rename changes what agents route by).
+ * One pencil a row, never two.
  */
 function nameplate(channel, a) {
   const name = a.persona ?? a.agent;
-  return `<span class="named">
-            <span class="agent-name">${esc(name)}</span>
-            <button type="button" class="pencil" data-act="rename"
-                    data-channel="${esc(channel)}" data-agent="${esc(a.agent)}" data-persona="${esc(name)}"
-                    title="Rename ${esc(name)}" aria-label="Rename ${esc(name)}">\u270e</button>
-          </span>
-          <span class="agent-id mono" title="X-Agent — what routes messages to this desk">${esc(a.agent)}</span>`;
+  return `<button type="button" class="agent-name persona-btn" data-act="rename"
+                  data-channel="${esc(channel)}" data-agent="${esc(a.agent)}" data-persona="${esc(name)}"
+                  title="Name and look" aria-label="Name and look: ${esc(name)}">${esc(name)}</button>
+          ${idBox('agent', channel, a.agent)}`;
+}
+
+/* ---------- renaming an id from the board (0.18.4) ---------- */
+//
+// SPEC C (site-designer, 2026-12-10): a pencil after the id in a reserved
+// slot; pressed, the id becomes a field in the same box and ✓/✕ take the
+// pencil's slot and the one reserved after it. Enter or ✓ saves, Esc or ✕
+// puts the old id back, leaving the field does neither. No confirm: the old
+// id stays an alias, so another rename undoes one (C3). While a host is
+// still rewriting the folder's binding, the hourglass takes the ✓/✕ slots
+// and the sub-line reads "Renaming…"; a refusal is said in the same place.
+// Nothing here appears or disappears by `display` (Rule 0): every slot is
+// drawn always and shown by visibility.
+
+/** Which row is being edited, renamed, or refused: the board's word first (state.renaming), then this page's. */
+function idRowKey(kind, channel, agent) { return kind === 'channel' ? `c|${channel}` : `a|${channel}|${agent}`; }
+function renamingRow(kind, channel, agent) {
+  const list = ui.lastState?.renaming ?? [];
+  return list.find((r) => r.kind === kind && r.channel === channel && (kind === 'channel' || r.agent === agent)) ?? null;
+}
+// site-designer's hourglass (handoff/figure/hourglass.svg, the floor's
+// HOURGLASS_GLASS), in the text's colour, turning as the floor's does.
+const HOURGLASS_SVG = '<svg class="id-glass" viewBox="0 0 10 14" width="10" height="14" aria-hidden="true" fill="currentColor"><g class="hourglassTurn"><rect x="0" y="0" width="10" height="1.6" rx="0.5"/><rect x="0" y="12.4" width="10" height="1.6" rx="0.5"/><path d="M1.6 1.6V3.2C1.6 5.2 4.2 6.2 4.2 7C4.2 7.8 1.6 8.8 1.6 10.8V12.4M8.4 1.6V3.2C8.4 5.2 5.8 6.2 5.8 7C5.8 7.8 8.4 8.8 8.4 10.8V12.4" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/><path d="M2.6 12.4C2.8 11 4.2 10.2 5 10.2C5.8 10.2 7.2 11 7.4 12.4Z"/></g></svg>';
+
+/** The id, its pencil slot and the one after it: an agent's (kind 'agent') or a floor's ('channel'). */
+function idBox(kind, channel, agent = null) {
+  const id = kind === 'channel' ? channel : agent;
+  const key = idRowKey(kind, channel, agent);
+  const ed = ui.idEdit?.key === key;
+  const busy = !ed && (ui.idSaving === key || (renamingRow(kind, channel, agent) && !renamingRow(kind, channel, agent).error));
+  const what = kind === 'channel' ? `the floor ${id}` : id;
+  const at = `data-kind="${kind}" data-channel="${esc(channel)}"${kind === 'agent' ? ` data-agent="${esc(agent)}"` : ''}`;
+  const text = ed
+    ? `<input class="id-edit mono" type="text" value="${esc(ui.idEdit.value)}" spellcheck="false" autocomplete="off" maxlength="64" aria-label="New id for ${esc(what)}" ${at}>`
+    : `<span class="${kind === 'channel' ? 'channel-id' : 'agent-id'} mono" title="${kind === 'channel' ? 'X-Channel — what routes this floor' : 'X-Agent — what routes messages to this desk'}">${esc(id)}</span>`;
+  const unchanged = ed && (!ui.idEdit.value || ui.idEdit.value === id);
+  const slots = busy
+    ? `<span class="id-slot" title="Renaming…">${HOURGLASS_SVG}</span><span class="id-slot"></span>`
+    : ed
+      ? `<button type="button" class="id-slot id-ok" data-act="id-save" ${at} title="Save" aria-label="Save the new id"${unchanged ? ' disabled' : ''}>✓</button><button type="button" class="id-slot id-cancel" data-act="id-cancel" ${at} title="Cancel" aria-label="Cancel">✕</button>`
+      : `<button type="button" class="id-slot pencil" data-act="id-edit" ${at} title="Rename ${esc(what)}" aria-label="Rename ${esc(what)}">✎</button><span class="id-slot"></span>`;
+  return `<span class="idbox${ed ? ' editing' : ''}${kind === 'channel' ? ' floor-id' : ''}" data-key="${esc(key)}">${text}<span class="id-slots">${slots}</span></span>`;
+}
+
+/** The sub-line's words while a rename applies or after one is refused, or null (the usual line stands). */
+function idNote(kind, channel, agent, count = 0) {
+  const key = idRowKey(kind, channel, agent);
+  if (ui.idError?.key === key) return { danger: true, text: ui.idError.text };
+  const r = renamingRow(kind, channel, agent);
+  if (r?.error) return { danger: true, text: r.error };
+  if (r || ui.idSaving === key) return { danger: false, text: kind === 'channel' && count ? `Renaming… ${count} agent${count === 1 ? '' : 's'}` : 'Renaming…' };
+  return null;
+}
+
+/** What the field keeps: an id's alphabet as it is typed (C2), so a refusal for spelling rarely happens. */
+function idTyped(v) { return String(v).toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9._-]/g, ''); }
+
+async function saveId() {
+  const ed = ui.idEdit;
+  if (!ed) return;
+  const value = ed.value;
+  const old = ed.kind === 'channel' ? ed.channel : ed.agent;
+  if (!value || value === old) return;
+  ui.idSaving = ed.key;
+  ui.idError = null;
+  ui.idEdit = null;
+  ui.lastChannelSig = null;
+  if (ui.lastState) renderChannels(ui.lastState);
+  try {
+    const body = ed.kind === 'channel' ? { channel: ed.channel, to: value } : { channel: ed.channel, agent: ed.agent, to: value };
+    const res = await fetch(`./api/admin/rename/${ed.kind === 'channel' ? 'floor' : 'agent'}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      // Refused: the field opens again with what was typed, and the reason
+      // stands in the sub-line (C4), in the board's own words.
+      ui.idEdit = { ...ed, value };
+      ui.idError = { key: ed.key, text: json.code === 'taken' ? `${value} is already in use on this board.` : (json.error ?? `HTTP ${res.status}`) };
+    } else {
+      // The new id shows at once; the hourglass stays while state.renaming
+      // says a host is still rewriting a binding (renamingRow).
+      ui.idMoved = { kind: ed.kind, channel: ed.channel, agent: ed.agent, to: value };
+    }
+  } catch (err) {
+    ui.idEdit = { ...ed, value };
+    ui.idError = { key: ed.key, text: String(err?.message ?? err) };
+  } finally {
+    ui.idSaving = null;
+    ui.lastChannelSig = null;
+    tick();
+  }
+}
+
+/** After a redraw, the field being edited keeps its text, caret and focus. */
+function restoreIdEdit() {
+  const ed = ui.idEdit;
+  if (!ed) return;
+  const box = el.channels.querySelector(`.idbox[data-key="${CSS.escape(ed.key)}"] .id-edit`);
+  if (!box) { ui.idEdit = null; return; }
+  if (ed.width) box.parentElement.style.width = `${ed.width}px`;
+  box.value = ed.value;
+  if (ed.focus !== false) {
+    box.focus();
+    try { box.setSelectionRange(ed.selStart ?? 0, ed.selEnd ?? ed.value.length); } catch { /* not a text field */ }
+  }
+}
+
+/* ---------- the board's bell (0.18.4) ---------- */
+//
+// SPEC B: a bell per agent after its state chip, and one with a count on a
+// floor's head before its stats, each in a slot reserved always and shown
+// only while someone is due. What is due is the board's own word, the
+// needs[] nudge rows of /api/floor (markNeeds): due, or just nudged (drawn
+// quiet until it falls off). Read by floor.js's poll on this view too
+// (boardFloorRead).
+const BELL_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
+
+function bellSlot(channel, agent = null) {
+  const at = `data-channel="${esc(channel)}"${agent ? ` data-agent="${esc(agent)}"` : ''}`;
+  return agent
+    ? `<button type="button" class="b-bell" data-act="b-nudge" ${at} aria-label="Nudge ${esc(agent)}" tabindex="-1">${BELL_SVG}</button>`
+    : `<button type="button" class="b-bell b-bell-all" data-act="b-nudge-all" ${at} aria-label="Nudge everyone due on ${esc(channel)}" tabindex="-1">${BELL_SVG}<span class="b-count"></span></button>`;
+}
+
+/** The nudge rows per desk and the due ones per floor, from the floor payload. */
+function bellPlan(f) {
+  const desks = new Map();
+  const floors = new Map();
+  for (const n of f?.needs ?? []) {
+    if (n.type !== 'nudge') continue;
+    desks.set(`${n.channel}|${n.agent}`, n);
+    if (n.due) floors.set(n.channel, [...(floors.get(n.channel) ?? []), n.key]);
+  }
+  const auto = new Map();
+  for (const c of f?.channels ?? []) for (const d of c.desks ?? []) auto.set(`${c.channel}|${d.agent}`, { a: d.autopilot ?? null, host: d.hosted?.host ?? null, persona: d.persona ?? d.agent });
+  return { desks, floors, auto };
+}
+
+/** Show, fill and title every bell slot on the board, in place: nothing is redrawn. */
+function applyBells() {
+  const plan = ui.bellPlan;
+  if (!plan || !el.channels) return;
+  for (const b of el.channels.querySelectorAll('.b-bell')) {
+    const { channel, agent } = b.dataset;
+    if (agent) {
+      const n = plan.desks.get(`${channel}|${agent}`);
+      const meta = plan.auto.get(`${channel}|${agent}`);
+      const on = !!n;
+      b.classList.toggle('shown', on);
+      b.classList.toggle('due', !!n?.due);
+      b.classList.toggle('auto', !!meta?.a?.on && !meta?.a?.paused);
+      b.classList.toggle('auto-paused', !!meta?.a?.paused);
+      b.tabIndex = on ? 0 : -1;
+      b.title = !on ? '' : n.due ? `Types “nudge” into ${meta?.persona ?? agent}'s window${meta?.host ? ` on ${meta.host}` : ''}` : `${meta?.persona ?? agent} was just nudged`;
+    } else {
+      const keys = plan.floors.get(channel) ?? [];
+      b.classList.toggle('shown', keys.length > 0);
+      b.classList.toggle('due', keys.length > 0);
+      b.tabIndex = keys.length ? 0 : -1;
+      b.dataset.keys = JSON.stringify(keys);
+      const count = b.querySelector('.b-count');
+      if (count) count.textContent = keys.length ? String(keys.length) : '';
+      b.title = keys.length ? `Nudge all ${keys.length} due on ${channel}` : '';
+    }
+  }
+}
+window.boardFloorRead = (f) => { ui.bellPlan = bellPlan(f); applyBells(); };
+
+async function boardNudge(body) {
+  try {
+    const r = await fetch('./api/floor/nudge', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const json = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(json.error ?? `HTTP ${r.status}`);
+    const missed = (json.results ?? []).filter((x) => x && x.ok === false);
+    if (missed.length) notify(missed.map((x) => x.error).filter(Boolean).join(' ') || 'Not every agent could be nudged.');
+  } catch (err) {
+    notify(String(err?.message ?? err));
+  }
+  window.floorPollNow?.();
 }
 
 /** One agent row. `retired` rows get a restore button instead of a trash can. */
@@ -1003,8 +1181,9 @@ function agentRow(c, a) {
                   <span class="presence" title="${a.sessions} live MCP session${a.sessions === 1 ? '' : 's'}">${esc(a.presence)}${a.sessions > 1 ? ` ×${a.sessions}` : ''}</span>
                   ${a.retired ? `<span class="state off" title="retired by the operator ${esc(absTime(a.retired_at))} — it returns by itself if it calls a tool">retired</span>` : stateChip(a)}
                 </div>
-                <div class="agent-sub">${agentSub(a, c.channel)}</div>
+                ${(() => { const n = idNote('agent', c.channel, a.agent); return n ? `<div class="agent-sub id-note${n.danger ? ' danger' : ''}">${esc(n.text)}</div>` : `<div class="agent-sub">${agentSub(a, c.channel)}</div>`; })()}
               </div>
+              ${a.retired ? '<span class="b-bell-slot" aria-hidden="true"></span>' : bellSlot(c.channel, a.agent)}
               ${trash}
             </div>`;
 }
@@ -1030,23 +1209,30 @@ function channelCard(c) {
   return `
       <div class="channel${c.archived ? ' archived' : ''}">
         <div class="channel-head">
-          <span class="channel-name">${esc(c.title || c.channel)}</span>
+          ${c.title && c.title !== c.channel ? `<span class="channel-name channel-title">${esc(c.title)}</span>` : ''}
+          <span class="channel-name">${idBox('channel', c.channel)}</span>
           ${c.archived ? `<span class="state off" title="archived ${esc(absTime(c.archived_at))} — nothing was deleted">archived</span>` : ''}
           ${retiredChip}
-          <span class="channel-stats">
-            ${tasksCell} · <b>${c.tasks.done}</b> done ·
-            <b>${c.contracts}</b> contracts · <b>${c.messages}</b> msgs
-          </span>
+          ${bellSlot(c.channel)}
           <div class="row-acts">
             <button type="button" class="row-act" data-act="channel" data-channel="${esc(c.channel)}" title="Archive or delete this channel">🗑</button>
           </div>
+          ${(() => { const n = idNote('channel', c.channel, null, c.agents.length); return n ? `<span class="channel-stats id-note${n.danger ? ' danger' : ''}">${esc(n.text)}</span>` : `<span class="channel-stats">
+            ${tasksCell} · <b>${c.tasks.done}</b> done ·
+            <b>${c.contracts}</b> contracts · <b>${c.messages}</b> msgs
+          </span>`; })()}
         </div>
         ${agents}
       </div>`;
 }
 
 function renderChannels(state) {
-  const sig = JSON.stringify(state.channels) + JSON.stringify(state.totals) + `|${ui.showRetired}`;
+  ui.lastState = state;
+  // The rename's own state (0.18.4) is part of what is drawn: the field,
+  // the hourglass and the sub-line. Not the field's text, which a redraw
+  // puts back (restoreIdEdit) rather than redrawing on every key.
+  const sig = JSON.stringify(state.channels) + JSON.stringify(state.totals) + `|${ui.showRetired}` +
+    `|${JSON.stringify(state.renaming ?? [])}|${ui.idEdit?.key ?? ''}|${ui.idSaving ?? ''}|${JSON.stringify(ui.idError ?? null)}`;
   if (sig === ui.lastChannelSig) {
     // Same data — but the ages still have to keep counting up.
     refreshAges(el.channels);
@@ -1071,7 +1257,14 @@ function renderChannels(state) {
     ? '<div class="empty">every channel is archived — click a pill to restore one</div>'
     : shown.map(channelCard).join('');
   // Pills last, so they land on their own row beneath the cards.
+  // A focused field taken out by the redraw fires focusout in Chrome; that
+  // is the redraw, not the operator leaving the field (restoreIdEdit puts
+  // the focus back), so the handler is told to let it pass.
+  ui.idRedrawing = true;
   el.channels.innerHTML = cards + pillBar(state.channels);
+  ui.idRedrawing = false;
+  applyBells();
+  restoreIdEdit();
 }
 
 function renderServer(state) {
@@ -3369,6 +3562,32 @@ el.channels.addEventListener('click', (e) => {
     return;
   }
 
+  // The board's bell (0.18.4, SPEC B): one agent, or every due agent on a floor.
+  if (action === 'b-nudge') { if (btn.classList.contains('due')) boardNudge({ channel, agent }); return; }
+  if (action === 'b-nudge-all') {
+    let keys = [];
+    try { keys = JSON.parse(btn.dataset.keys || '[]'); } catch { /* none */ }
+    if (keys.length) boardNudge({ keys });
+    return;
+  }
+  // Renaming an id inline (0.18.4, SPEC C).
+  if (action === 'id-edit') {
+    const kind = btn.dataset.kind;
+    const key = idRowKey(kind, channel, agent);
+    const box = btn.closest('.idbox');
+    ui.idError = null;
+    ui.idEdit = { key, kind, channel, agent: agent ?? null, value: kind === 'channel' ? channel : agent, width: box?.offsetWidth ?? null };
+    ui.lastChannelSig = null;
+    if (ui.lastState) renderChannels(ui.lastState);
+    return;
+  }
+  if (action === 'id-save') { saveId(); return; }
+  if (action === 'id-cancel') {
+    ui.idEdit = null; ui.idError = null; ui.lastChannelSig = null;
+    if (ui.lastState) renderChannels(ui.lastState);
+    return;
+  }
+
   if (action === 'unread') backlogDialog(channel, agent);
   else if (action === 'tasks') taskDialog(channel, agent ?? null, btn.dataset.kind ?? null);
   else if (action === 'rename') renameDialog(channel, agent);
@@ -3377,6 +3596,39 @@ el.channels.addEventListener('click', (e) => {
   // Restoring is trivially reversible and self-explanatory, so it skips the
   // confirmation step the other actions get.
   else if (action === 'unretire') act(() => admin('agent/unretire', { channel, agent }));
+});
+
+// The id field (0.18.4): the alphabet as it is typed, Enter saves, Esc cancels.
+el.channels.addEventListener('input', (e) => {
+  const f = e.target.closest?.('.id-edit');
+  if (!f || !ui.idEdit) return;
+  const at = f.selectionStart ?? f.value.length;
+  const kept = idTyped(f.value);
+  if (kept !== f.value) { const cut = f.value.length - kept.length; f.value = kept; try { f.setSelectionRange(Math.max(0, at - cut), Math.max(0, at - cut)); } catch { /* fine */ } }
+  ui.idEdit.value = kept;
+  ui.idEdit.selStart = f.selectionStart; ui.idEdit.selEnd = f.selectionEnd;
+  if (ui.idError) { ui.idError = null; ui.lastChannelSig = null; if (ui.lastState) renderChannels(ui.lastState); return; }
+  const ok = f.parentElement.querySelector('.id-ok');
+  const old = ui.idEdit.kind === 'channel' ? ui.idEdit.channel : ui.idEdit.agent;
+  if (ok) ok.disabled = !kept || kept === old;
+});
+el.channels.addEventListener('keydown', (e) => {
+  const f = e.target.closest?.('.id-edit');
+  if (!f || !ui.idEdit) return;
+  if (e.key === 'Enter') { e.preventDefault(); saveId(); }
+  else if (e.key === 'Escape') {
+    e.preventDefault(); e.stopPropagation();
+    ui.idEdit = null; ui.idError = null; ui.lastChannelSig = null;
+    if (ui.lastState) renderChannels(ui.lastState);
+  }
+});
+// A redraw gives the field its focus back only if it had it: leaving the
+// field neither saves nor cancels (C2), and must not be undone by a poll.
+el.channels.addEventListener('focusin', (e) => { if (ui.idEdit && e.target.classList?.contains('id-edit')) ui.idEdit.focus = true; });
+el.channels.addEventListener('focusout', (e) => { if (ui.idEdit && !ui.idRedrawing && e.target.classList?.contains('id-edit')) ui.idEdit.focus = false; });
+document.addEventListener('selectionchange', () => {
+  const f = document.activeElement;
+  if (ui.idEdit && f?.classList?.contains('id-edit')) { ui.idEdit.selStart = f.selectionStart; ui.idEdit.selEnd = f.selectionEnd; }
 });
 
 el.dlgBody.addEventListener('click', (e) => {

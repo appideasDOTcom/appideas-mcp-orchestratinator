@@ -2002,6 +2002,41 @@ not a mutant.** `[hidden]` is an HTML rule, and an `<svg>` in the page kept
 its 64 px box, so the row passed and the mutant read as a survivor
 (0.17.13). Use `style="display:none"`, or remove the element.
 
+### check-board-rename.mjs — the board view's bells and inline rename (0.18.4)
+
+`PORT=8958 CDP=9298 run-check-board-rename.sh <dir>` (33 rows, in the
+release pages), on seed-select.mjs's floor and host. It drives the board
+view (not the floor), with site-designer's SPEC B and C
+(`appideas-designer/projects/orchestratinator-desktop-teams/SPEC.md`):
+- a bell per agent and per floor, shown only while the board's `needs[]`
+  has a nudge row;
+- a press nudges through `/api/floor/nudge`, and a quiet bell sends nothing;
+- the pencil on hover;
+- an old host's refusal (`old_host`) and a `taken` refusal said in the
+  sub-line, with the field kept;
+- Esc, ✓ and ✕;
+- "Renaming…" until the host's `renamed` event, which the check posts itself
+  (seed-select's host prints the `rename` work item and answers nothing);
+- the persona as the name-and-look button.
+
+Rule 0 (nothing that comes or goes moves the layout) is read as every box
+in the card, before and after, to the pixel. Two things a row must allow
+for, both found by the first runs:
+- **A state chip changes its words with the same mail that moves a bell**
+  ("waiting — 4 unread messages" to "idle"). So a chip is compared by where
+  it starts, and a box after it on its line by its distance from the chip's
+  end.
+- **The rows' words come from `/api/state` and the bell from `/api/floor`,
+  two polls.** So a reading waits until both have drawn the change. Read too
+  early, the control went red once in four.
+
+A save shows the old id until the board answers, so the ✕ row asks the
+board two seconds later: the "✕ saves" mutant survived without that.
+Mutants: `mutants-0-18-4-board.page.json` (13). The first run of this
+check found a real fault: Chrome fires `focusout` on a focused field that
+a redraw removes, so typing after a refusal lost the field's focus
+(`ui.idRedrawing` in `renderChannels`).
+
 ### check-bulk-session.mjs — Select desks' New session and Model… (0.17.15)
 
 `PORT=9141 CDP=9481 run-check-bulk-session.sh <dir>` (30 rows, in the

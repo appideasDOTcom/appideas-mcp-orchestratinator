@@ -103,6 +103,10 @@ const WORK_WAIT_S = Math.max(1, Number(process.env.ORCH_HOST_POLL_WAIT ?? 25));
 const WATCH_MS = Math.max(250, Number(process.env.ORCH_HOST_WATCH_MS ?? 700));
 /* test:host's seam for the move race (bind): ms to hold after a bind's rescan. */
 const BIND_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_BIND_GAP_MS ?? 0) || 0);
+/* test:host's seam for a rename (rename()): ms held after the desk takes its
+ * new names in memory and before its binding is rewritten, so a watch tick
+ * lands while the folder still names the old ones, every run. */
+const RENAME_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_RENAME_GAP_MS ?? 0) || 0);
 /** How many times a bind writes its local-scope entry again when the rescan
  *  after it finds the entry gone (bind(), 0.17.8), and how long it waits
  *  before each look. */
@@ -246,6 +250,11 @@ class Host {
     this.current = null;
     // A move's reopen intent, keyed like `desks`, for the rescan to set on the desk it creates (bind).
     this.intents = new Map();
+    // A desk's names before a rename, keyed like `desks`, to the names it has
+    // now (rename()): work queued under the old names before the rename
+    // still reaches the desk (deskFor). In memory only: the board keeps the
+    // old names as an alias for good, and is what rewrites anything it holds.
+    this.renamed = new Map();
     // Claude Code's sign-in on this machine (host/auth.js): `status` is what
     // `claude auth status` last said (null: never asked, or it could not
     // say), `said` that a window has recorded "Not logged in" since the last
@@ -579,7 +588,10 @@ class Host {
         // asks only a host that says so; an older one would ignore the work.
         // `uploads`: it fetches a message's attachments (host/uploads.js); a
         // board refuses files to a host that does not say so.
-        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, teams: true, home: homedir(), documents: this.documents(), sep, uploads: true, files: true, reconnect: true, signin: true, turns: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...me },
+        // `renames`: it follows a desk's identity rename (rename()). A board
+        // refuses a rename to a host that does not say so, since an older
+        // one ignores a work kind it does not know.
+        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, renames: true, teams: true, home: homedir(), documents: this.documents(), sep, uploads: true, files: true, reconnect: true, signin: true, turns: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...me },
       });
     } catch (err) {
       // The board refusing this host for its protocol (protocolRefusal in
@@ -649,8 +661,22 @@ class Host {
     const found = seenNow.desks.filter((d) => originOf(d.url) === origin);
     const seen = new Set();
     let changed = false;
+    // A desk being renamed (rename()) is already under its new names here
+    // while its binding on disk is being rewritten, and the disk may still
+    // name the old ones, or for a moment nothing. Read as it stands, that
+    // was a new Desk under the old names and the renamed one dropped, its
+    // Claude Code ended: the one thing a rename must not do. So the old
+    // names in its folder are not a desk, and it is not dropped.
+    // A second guard, behind boundAt's: a rename runs on the work line, so
+    // the only rescan that can land mid-rename is a watch tick's
+    // letGoIfReleased, which boundAt already stops. A mutant removing this
+    // alone survives test:host by design (mutants-0-18-4-rename-host); it
+    // is here for the next path that rescans off the work line.
+    const renaming = new Map([...this.desks.values()].filter((x) => x.renaming).map((x) => [x.renaming, x]));
     for (const d of found) {
       const k = `${d.channel}|${d.agent}`;
+      const r = renaming.get(k);
+      if (r && r.cwd === W.canonical(d.cwd) && !!r.seat === !!d.seat) continue;
       seen.add(k);
       // A seat's binding file, written at every look: it carries the board's
       // address and key as this host holds them now, and a window for the
@@ -694,7 +720,7 @@ class Host {
       changed = true;
     }
     for (const [k, desk] of this.desks) {
-      if (seen.has(k)) continue;
+      if (seen.has(k) || desk.renaming) continue;
       this.desks.delete(k);
       // Its Claude Code ends with it: a desk let go (left, moved, released
       // to another instance) must not go on talking to this board.
@@ -766,6 +792,10 @@ class Host {
    * read that lands mid-write must not cost a desk.
    */
   boundAt(desk) {
+    // A desk being renamed is this host's own rewrite in progress (rename()):
+    // its folder names the old names, or for a moment nothing, and neither is
+    // a release. Read as one, a watch tick let the desk go mid-rename.
+    if (desk.renaming) return null;
     // A seat is bound by this host's own record, never by the folder's
     // entry: the folder names its own desk, which is the point of a seat
     // (host/seats.js). Read against the folder, as it was from the merge of
@@ -1259,6 +1289,195 @@ class Host {
     await this.rescan(`left from the floor — ${desk.label}`);
     await this.register();
     return this.emit({ type: 'unbound', channel, agent, cwd: desk.cwd }, true);
+  }
+
+  /** The key a desk has now for names it may have had before a rename
+   *  (rename()): work queued under the old names before the board renamed
+   *  the desk. A desk that really holds the names outranks the memory. */
+  keyOf(channel, agent) {
+    let k = `${channel}|${agent}`;
+    for (let hops = 0; !this.desks.has(k) && this.renamed.has(k) && hops < 32; hops++) k = this.renamed.get(k);
+    return k;
+  }
+
+  deskFor(channel, agent) { return this.desks.get(this.keyOf(channel, agent)); }
+
+  /**
+   * The operator renamed a floor or an agent on the board (2026-12-10): the
+   * identity the desk's binding carries as X-Channel and X-Agent. The board
+   * moves its own records at once and keeps the old names as an alias for
+   * good; this is the host following, quietly. The desk's running Claude
+   * Code is NOT stopped or restarted (the operator's ruling: a rename must
+   * be quiet). Its MCP session keeps the headers it started with until it
+   * next starts on its own, and the board's alias reads them; a seat's
+   * process keeps ORCH_CHANNEL and ORCH_AGENT the same way. What changes now
+   * is everything the host says (every event from here on carries the new
+   * names, Desk reads its own at each emit) and the binding on disk, so the
+   * next process starts as the new names (ensure).
+   *
+   * A step that fails after an earlier one took puts back what it can and
+   * says what stands, in one sentence, on the desk's new names: the board
+   * has already moved its records there, and the alias covers the old ones.
+   */
+  async rename(item) {
+    const p = item.payload ?? {};
+    const name = (v, d) => (typeof v === 'string' && v.trim() ? v.trim() : d);
+    const asked = { channel: item.channel, agent: item.agent };
+    const to = { channel: name(p.to?.channel, asked.channel), agent: name(p.to?.agent, asked.agent) };
+    const said = (n) => `${n.channel}/${n.agent}`;
+    const fail = (message) => {
+      warn(`rename of ${said(asked)} to ${said(to)}: ${message}`);
+      return this.emit({ type: 'error', channel: to.channel, agent: to.agent, code: 'rename_failed', message, renaming: { from: asked, to } }, true);
+    };
+    const toKey = `${to.channel}|${to.agent}`;
+    const desk = this.deskFor(asked.channel, asked.agent);
+    if (!desk) return fail(`not renamed: there is no desk ${said(asked)} on ${this.cfg.name} (it may have been left or moved since), so nothing here was changed`);
+    const was = { channel: desk.channel, agent: desk.agent, seat: desk.seat };
+    const fromKey = `${was.channel}|${was.agent}`;
+    // Already under these names: the same rename handed over twice, found by
+    // the names it had (deskFor). Said as done, with nothing touched.
+    if (fromKey === toKey) {
+      await this.register().catch((err) => warn(`registering after a rename: ${err.message}`));
+      return this.emit({ type: 'renamed', channel: to.channel, agent: to.agent, from: asked }, true);
+    }
+    const other = this.desks.get(toKey);
+    if (other) return fail(`not renamed: ${said(to)} is already a desk on ${this.cfg.name}, at ${other.cwd}, so ${said(was)} keeps its names`);
+    log(`${desk.label}: renaming to ${said(to)}, its Claude Code left running${desk.running ? ` (pid ${desk.proc.pid})` : ''}`);
+    const rekey = (n, seat) => {
+      const k0 = `${desk.channel}|${desk.agent}`;
+      const k1 = `${n.channel}|${n.agent}`;
+      this.desks.delete(k0);
+      desk.channel = n.channel;
+      desk.agent = n.agent;
+      desk.seat = seat;
+      this.desks.set(k1, desk);
+      if (this.intents.has(k0)) { this.intents.set(k1, this.intents.get(k0)); this.intents.delete(k0); }
+      // Who holds it and on which conversation are said again under the
+      // names it has now (Desk.report): the same facts, so nothing on a
+      // board that moved its records changes, and a row for the new names
+      // has them either way.
+      desk.reported = null;
+      desk.saidSession = null;
+    };
+    // The guard for the watch (boundAt) and the rescan: until the binding on
+    // disk names the new names, the folder reads as the old ones, or as
+    // nothing, and neither is the desk leaving.
+    desk.renaming = fromKey;
+    try {
+      rekey(to, was.seat ? S.seatTag(to.channel, to.agent) : null);
+      if (RENAME_GAP_MS) await sleep(RENAME_GAP_MS);
+      let wrote;
+      try { wrote = await this.rewriteBinding(desk, was, to); } catch (err) { wrote = { ok: false, error: `the rename stopped on an error in the host (${err.message}); its binding may be half rewritten, and the next look at its folder says which names it has` }; }
+      if (!wrote.ok) {
+        rekey(was, was.seat);
+        return fail(wrote.error);
+      }
+      // Work queued under the old names reaches the desk (deskFor). An
+      // earlier name that pointed at the old names points here now, and a
+      // rename back to an earlier name is not a loop.
+      for (const [k, v] of this.renamed) if (v === fromKey) this.renamed.set(k, toKey);
+      this.renamed.delete(toKey);
+      this.renamed.set(fromKey, toKey);
+      log(`${desk.label}: bound as ${said(to)} in ${wrote.where}`);
+      // Looked at once, still guarded: the same Desk (same folder) under the
+      // new names, its process, its pin and its transcript watch untouched.
+      await this.rescan(`renamed from the floor — ${said(was)} is ${said(to)}`);
+    } finally {
+      desk.renaming = null;
+    }
+    if (this.desks.get(toKey) !== desk) warn(`${said(to)}: the look after the rename did not find the desk where it was renamed to`);
+    // A seat's old binding file stays while the Claude Code started with it
+    // runs: the plugin's hook in that process reads it at every event
+    // (ORCH_DESK_CONFIG). Removed once that process has ended, unless a seat
+    // has been given those names again meanwhile.
+    if (was.seat) {
+      const gone = () => { if (desk.seat !== was.seat && !S.listSeats().some((s) => s.seat === was.seat)) S.removeConfig(was.seat); };
+      if (desk.running) desk.proc.once('exit', gone);
+      else gone();
+    }
+    await this.register().catch((err) => warn(`registering after a rename: ${err.message}`));
+    desk.report();
+    return this.emit({ type: 'renamed', channel: to.channel, agent: to.agent, from: asked }, true);
+  }
+
+  /**
+   * A renamed desk's binding, written again under its new names where it
+   * was written before (rename()): a seat's record and its file, a folder's
+   * `.mcp.json` entry in place, or its local-scope entry by `claude mcp`.
+   * `{ ok, where }`, or `{ ok: false, error }` with what stands said: a step
+   * that fails after an earlier one took puts the old binding back first.
+   */
+  async rewriteBinding(desk, was, to) {
+    const dir = desk.cwd;
+    const origin = originOf(this.cfg.url);
+    const said = (n) => `${n.channel}/${n.agent}`;
+    if (was.seat) {
+      const seat = S.renameSeat(was, to, origin);
+      if (!seat) return { ok: false, error: `not renamed: there is no seat on record here as ${said(was)}, or ${said(to)} is one already, so it is still ${said(was)}` };
+      try {
+        S.writeConfig(seat, { url: `${this.cfg.url}/mcp`, key: this.cfg.token });
+      } catch (err) {
+        const back = S.renameSeat(to, was, origin);
+        return { ok: false, error: back ? `not renamed: its binding file could not be written (${err.message}), so it is still ${said(was)}` : `its binding file could not be written (${err.message}), and its record could not be put back, so it is on record as ${said(to)} with no binding file` };
+      }
+      return { ok: true, where: 'its own binding file' };
+    }
+    if (desk.scope === 'project') {
+      const r = M.renameProjectEntry(dir, { origin, from: was, to });
+      if (!r.ok) return { ok: false, error: `not renamed: ${r.error}, so it was left as it was and the desk is still ${said(was)}` };
+      if (!r.renamed.length) return { ok: false, error: `not renamed: ${dir}/.mcp.json holds no entry for ${said(was)} on this board, so nothing was changed` };
+      return { ok: true, where: `${dir}/.mcp.json${r.inPlace ? '' : ' (written out whole)'}` };
+    }
+    // Local scope, filed under the folder itself (readDesk reads no other):
+    // each of this board's entries for the old names, removed and written
+    // again under the same server name with its own url and key, a `${VAR}`
+    // kept as one (localEntries).
+    const held = localEntries(dir);
+    if (!held.ok) return { ok: false, error: `not renamed: Claude Code's settings file could not be read, so the binding in ${dir} was left as it is and the desk is still ${said(was)}` };
+    const mine = held.entries.filter((x) => x.board === origin && x.channel === was.channel && x.agent === was.agent);
+    if (!mine.length) return { ok: false, error: `not renamed: ${dir} holds no local-scope entry for ${said(was)} on this board, so nothing was changed` };
+    const entry = (e, n) => ({ url: e.url, channel: n.channel, agent: n.agent, key: e.key, name: e.name });
+    const done = [];
+    // The entries already renamed go back to the old names, so one desk is
+    // never half one name and half the other.
+    const putBack = async () => {
+      for (const e of done) {
+        const rm = await M.mcpRemove(dir, e.name);
+        const add = rm.ok ? await M.mcpAdd(dir, entry(e, was)) : rm;
+        if (!add.ok) return false;
+      }
+      return true;
+    };
+    for (const e of mine) {
+      const rm = await M.mcpRemove(dir, e.name);
+      if (!rm.ok) {
+        const back = await putBack();
+        return { ok: false, error: back ? `not renamed: the local-scope entry "${e.name}" in ${dir} could not be removed (${rm.error}), so the desk is still ${said(was)}` : `the local-scope entry "${e.name}" in ${dir} could not be removed (${rm.error}), and the entries already renamed could not be put back: ${dir} is bound partly as ${said(to)} now` };
+      }
+      const add = await M.mcpAdd(dir, entry(e, to));
+      if (!add.ok) {
+        const again = await M.mcpAdd(dir, entry(e, was));
+        const back = again.ok && await putBack();
+        return { ok: false, error: back ? `not renamed: the local-scope entry in ${dir} could not be written under the new names (${add.error}), so the old one was put back and the desk is still ${said(was)}` : `the local-scope entry "${e.name}" in ${dir} was removed and could not be written again (${add.error}), so ${dir} is bound to nothing on this board now` };
+      }
+      done.push(e);
+    }
+    // Another Claude Code rewriting ~/.claude.json from an older copy can
+    // drop an entry a moment after it was written (bind(), 0.17.8): looked
+    // for, and written again a few times, as a bind does.
+    for (let tries = 0; ; tries++) {
+      const now = localEntries(dir);
+      if (!now.ok || now.entries.some((x) => x.board === origin && x.channel === to.channel && x.agent === to.agent)) break;
+      if (tries >= BIND_REWRITES) {
+        const stands = now.entries.find((x) => x.board === origin);
+        return { ok: false, error: `the local-scope entry in ${dir} was written as ${said(to)} and was gone again each time it was looked for (another Claude Code rewriting ~/.claude.json), so ${dir} is ${stands ? `bound as ${said(stands)}` : 'bound to nothing on this board'} now` };
+      }
+      const again = await M.mcpAdd(dir, entry(mine[0], to));
+      if (!again.ok && !/already exists/i.test(again.error)) return { ok: false, error: `the local-scope entry in ${dir} was gone a moment after it was written as ${said(to)}, and writing it again failed (${again.error}), so ${dir} is bound to nothing on this board now` };
+      log(`${said(to)}: the local-scope entry in ${dir} was gone a moment after it was written (another Claude Code rewrote ~/.claude.json); wrote it again`);
+      await sleep(BIND_REWRITE_GAP_MS);
+    }
+    return { ok: true, where: `local scope at ${dir}` };
   }
 
   /**
@@ -1842,7 +2061,14 @@ class Host {
       if (await this.rescan(`${why} — ${item.channel}/${item.agent}`)) await this.register();
       return;
     }
-    const desk = this.desks.get(`${item.channel}|${item.agent}`);
+    // A new kind, so a host from before it ignores the work (below: "work
+    // for a desk this host doesn't have", or no case for it), and the board
+    // asks only a host that registers with `renames: true`.
+    if (item.kind === 'rename') {
+      await this.rename(item);
+      return;
+    }
+    const desk = this.deskFor(item.channel, item.agent);
     if (!desk) return warn(`work for a desk this host doesn't have: ${item.channel}/${item.agent}`);
     // Not into a folder that has been released to another instance since
     // this host last looked (boundAt): said on the desk, in what the disk

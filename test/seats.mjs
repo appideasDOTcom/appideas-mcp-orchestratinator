@@ -677,6 +677,52 @@ try {
   assert(ON(SC, 'quinn').test(a.answer ?? '') && (a.answer ?? '').endsWith(sidC), 'the seat\'s next message resumes its own conversation, not the editor\'s', a);
   eq(starts().slice(startsNow).map((s) => [s.me?.channel, flag(s, '--resume'), !!s.refused]), [[SC, sidC, false]], 'one process started for it, on its own');
 
+  // The operator renames a seat's agent on the board (0.18.4, 2026-12-10).
+  // This suite's board has no rename of its own (built beside this half), so
+  // the host's work is put in its outbox directly. Its process keeps running
+  // on the binding it started with (the board aliases the old names), and the
+  // next process it starts is the new names'.
+  console.log('\n  a seat renamed on the board (0.18.4)');
+  {
+    const { default: Database } = await import('better-sqlite3');
+    const work = (channel, agent, kind, payload) => {
+      const db = new Database(DB_PATH);
+      try { db.prepare(`INSERT INTO host_outbox (host_id, channel, agent, kind, payload) VALUES (?, ?, ?, ?, ?)`).run('seats-host', channel, agent, kind, JSON.stringify(payload)); } finally { db.close(); }
+    };
+    const seatPid = starts().filter((s) => s.me?.channel === SC && !s.refused).pop()?.pid;
+    assert(alive(seatPid), 'the fixture: the seat\'s Claude Code is running', seatPid);
+    const startsBefore = starts().length;
+    const oldFile = configPath(seatTag(SC, 'quinn'));
+    const newFile = configPath(seatTag(SC, 'quinn-r'));
+    work(SC, 'quinn', 'rename', { to: { channel: SC, agent: 'quinn-r' } });
+    const there = await until(async () => { const d = await desk(SC, 'quinn-r'); return d?.hosted?.live && d.hosted.held === 'floor' ? d : null; }, 20000);
+    assert(!!there, 'the host registers the seat under its new names', await desk(SC, 'quinn-r'));
+    eq(there?.hosted?.seat, true, 'still a seat');
+    eq(seatsOnRecord().filter((s) => s.channel === SC).map((s) => s.agent), ['quinn-r'], 'its record names the new agent, and not the old');
+    const cfg = existsSync(newFile) ? JSON.parse(readFileSync(newFile, 'utf8')).mcpServers.orchestratinator : null;
+    eq(cfg && [cfg.url, cfg.headers['X-Channel'], cfg.headers['X-Agent'], cfg.headers['X-Orchestratinator-Key']], [`${HOST}/mcp`, SC, 'quinn-r', KEY], 'its binding file under the new names names the new agent');
+    eq([alive(seatPid), starts().length, rosterIn(canonical(REPO)).some((x) => x.pid === seatPid)], [true, startsBefore, true], 'and its Claude Code was not stopped or started again');
+    eq(existsSync(oldFile), true, 'the file that process was started with stays while it runs: its hook reads it at every event');
+    eq((await desk(SC, 'quinn'))?.hosted?.live ?? false, false, 'the old names are not a desk on this host any more');
+    a = await ask(SC, 'quinn-r', 'renamed and still running?');
+    assert(ON(SC, 'quinn').test(a.answer ?? ''), 'a message to the new names reaches the same process, which still connects as it started', a);
+    eq(starts().length, startsBefore, 'with nothing started for it');
+    // A message still under the old names, queued before the rename.
+    work(SC, 'quinn', 'chat', { text: 'to the seat as it was' });
+    const late = await until(async () => (await turns(SC, 'quinn-r')).find((t) => t.text === 'to the seat as it was') ?? null, 15000);
+    assert(!!late, 'work under the old names reaches the renamed seat, its turn relayed under the new names');
+    // Its next start.
+    process.kill(seatPid, 'SIGTERM');
+    await until(() => (alive(seatPid) ? null : true), 8000);
+    await until(async () => ((await desk(SC, 'quinn-r'))?.hosted?.held ? null : true), 8000);
+    eq(await until(() => (existsSync(oldFile) ? null : true), 8000), true, 'once that process has ended, the old binding file goes');
+    a = await ask(SC, 'quinn-r', 'who are you now?');
+    assert(ON(SC, 'quinn-r').test(a.answer ?? '') && (a.answer ?? '').endsWith(sidC), 'the next message starts its Claude Code as the new names, on the conversation it had', a);
+    const next = starts().slice(startsBefore).filter((s) => !s.refused);
+    eq(next.map((s) => [flag(s, '--mcp-config'), s.env?.ORCH_DESK_CONFIG, s.env?.ORCH_CHANNEL, s.env?.ORCH_AGENT]), [[newFile, newFile, SC, 'quinn-r']],
+      'one process, started with the new binding file and the new names for the plugin\'s hook');
+  }
+
   console.log('\n  what the run leaves behind');
   await stopHost(host);
   await until(() => (standIns().length === 0 ? true : null), 8000);

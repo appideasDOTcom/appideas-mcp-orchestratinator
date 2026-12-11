@@ -719,6 +719,9 @@ export function createWebRouter({ store, sessions, sessionStats, meta, auth, clo
     // walk_away_rev: how many times it has been changed, so a page's pin over
     // an older poll gives way to another client's newer change (keepWalk).
     state.push = { walk_away: walkAwayOn(store), walk_away_rev: walkAwayRev(store) };
+    // Renames still being applied by a host (0.18.4): the board view's row
+    // reads "Renaming…", or the host's words when it could not.
+    state.renaming = store.renamingList?.() ?? [];
     res.json(state);
   });
 

@@ -1,0 +1,142 @@
+[
+ [
+  "the binding on disk is not rewritten",
+  "host",
+  "host/index.js",
+  "try { wrote = await this.rewriteBinding(desk, was, to); }",
+  "try { wrote = { ok: true, where: 'nowhere' }; }"
+ ],
+ [
+  "the desk's Claude Code is stopped at a rename",
+  "host",
+  "host/index.js",
+  "    desk.renaming = fromKey;\n",
+  "    if (desk.running) await desk.stop();\n    desk.renaming = fromKey;\n"
+ ],
+ [
+  "a desk mid-turn is refused a rename",
+  "host",
+  "host/index.js",
+  "    desk.renaming = fromKey;\n",
+  "    if (desk.proc?.working) return fail('busy');\n    desk.renaming = fromKey;\n"
+ ],
+ [
+  "the desk keeps its old names in memory",
+  "host",
+  "host/index.js",
+  "rekey(to, was.seat ? S.seatTag(to.channel, to.agent) : null);",
+  "void 0;"
+ ],
+ [
+  "work under the old names is not followed to the desk",
+  "host",
+  "host/index.js",
+  "      this.renamed.set(fromKey, toKey);\n",
+  "      void 0;\n"
+ ],
+ [
+  "the host does not say renames: true",
+  "host",
+  "host/index.js",
+  "seats: true, renames: true, teams",
+  "seats: true, teams"
+ ],
+ [
+  "a rename for an unknown desk is not said",
+  "host",
+  "host/index.js",
+  "if (!desk) return fail(`not renamed: there is no desk",
+  "if (!desk) return (`not renamed: there is no desk"
+ ],
+ [
+  "no `renamed` event",
+  "host",
+  "host/index.js",
+  "    desk.report();\n    return this.emit({ type: 'renamed', channel: to.channel, agent: to.agent, from: asked }, true);",
+  "    desk.report();\n    return;"
+ ],
+ [
+  "no registration after the rename",
+  "host",
+  "host/index.js",
+  "    await this.register().catch((err) => warn(`registering after a rename: ${err.message}`));\n    desk.report();",
+  "    desk.report();"
+ ],
+ [
+  "the watch reads a desk mid-rename as released",
+  "host",
+  "host/index.js",
+  "    if (desk.renaming) return null;\n",
+  ""
+ ],
+ [
+  "(by design, expected to survive) the rescan's own guard alone",
+  "host",
+  "host/index.js",
+  "if (seen.has(k) || desk.renaming) continue;",
+  "if (seen.has(k)) continue;"
+ ],
+ [
+  ".mcp.json is always written out whole",
+  "host",
+  "host/mcp.js",
+  "try { inPlace = JSON.stringify(JSON.parse(text)) === JSON.stringify(want); } catch { inPlace = false; }",
+  "inPlace = false;"
+ ],
+ [
+  "a local-scope entry loses its server name",
+  "host",
+  "host/index.js",
+  "key: e.key, name: e.name });",
+  "key: e.key });"
+ ],
+ [
+  "a local-scope entry's placeholder key is replaced by the host's",
+  "host",
+  "host/index.js",
+  "agent: n.agent, key: e.key, name: e.name",
+  "agent: n.agent, key: this.cfg.token, name: e.name"
+ ],
+ [
+  "a seat's binding is not rewritten",
+  "seats",
+  "host/index.js",
+  "try { wrote = await this.rewriteBinding(desk, was, to); }",
+  "try { wrote = { ok: true, where: 'nowhere' }; }"
+ ],
+ [
+  "a seat keeps its old tag",
+  "seats",
+  "host/index.js",
+  "rekey(to, was.seat ? S.seatTag(to.channel, to.agent) : null);",
+  "rekey(to, was.seat);"
+ ],
+ [
+  "a seat's old names are not followed",
+  "seats",
+  "host/index.js",
+  "      this.renamed.set(fromKey, toKey);\n",
+  "      void 0;\n"
+ ],
+ [
+  "a seat's old binding file is removed while its process runs",
+  "seats",
+  "host/index.js",
+  "if (desk.running) desk.proc.once('exit', gone);",
+  "if (desk.running) gone();"
+ ],
+ [
+  "a seat's old binding file is never removed",
+  "seats",
+  "host/index.js",
+  "const gone = () => { if (desk.seat !== was.seat",
+  "const gone = () => { if (false && desk.seat !== was.seat"
+ ],
+ [
+  "a seat's Claude Code is stopped at a rename",
+  "seats",
+  "host/index.js",
+  "    desk.renaming = fromKey;\n",
+  "    if (desk.running) await desk.stop();\n    desk.renaming = fromKey;\n"
+ ]
+]

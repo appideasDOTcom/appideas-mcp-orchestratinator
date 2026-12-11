@@ -1,0 +1,86 @@
+[
+ [
+  "a bell comes and goes by display (Rule 0)",
+  "src/ui/styles.css",
+  "cursor: default; visibility: hidden; }\n.b-bell.shown { visibility: visible; }",
+  "cursor: default; display: none; }\n.b-bell.shown { display: inline-grid; }"
+ ],
+ [
+  "the pencil's slot is not reserved (Rule 0)",
+  "src/ui/styles.css",
+  ".idbox .pencil { visibility: hidden; padding: 0; }",
+  ".idbox .pencil { display: none; padding: 0; }\n.idbox:hover .pencil { display: inline-grid; }"
+ ],
+ [
+  "a quiet bell nudges again",
+  "src/ui/app.js",
+  "if (action === 'b-nudge') { if (btn.classList.contains('due')) boardNudge({ channel, agent }); return; }",
+  "if (action === 'b-nudge') { boardNudge({ channel, agent }); return; }"
+ ],
+ [
+  "the floor's bell counts and nudges every nudge row, due or not",
+  "src/ui/app.js",
+  "    if (n.due) floors.set(n.channel, [...(floors.get(n.channel) ?? []), n.key]);",
+  "    floors.set(n.channel, [...(floors.get(n.channel) ?? []), n.key]);"
+ ],
+ [
+  "a redraw takes the field's focus",
+  "src/ui/app.js",
+  "if (ui.idEdit && !ui.idRedrawing && e.target.classList?.contains('id-edit')) ui.idEdit.focus = false;",
+  "if (ui.idEdit && e.target.classList?.contains('id-edit')) ui.idEdit.focus = false;"
+ ],
+ [
+  "Esc does not put the id back",
+  "src/ui/app.js",
+  "  else if (e.key === 'Escape') {\n    e.preventDefault(); e.stopPropagation();\n    ui.idEdit = null;",
+  "  else if (e.key === 'Escape') {\n    e.preventDefault(); e.stopPropagation();\n    ui.idEdit = ui.idEdit;"
+ ],
+ [
+  "the field keeps what is typed as typed",
+  "src/ui/app.js",
+  "  const kept = idTyped(f.value);",
+  "  const kept = f.value;"
+ ],
+ [
+  "a refusal closes the field",
+  "src/ui/app.js",
+  "      ui.idEdit = { ...ed, value };\n      ui.idError = { key: ed.key, text: json.code",
+  "      ui.idEdit = null;\n      ui.idError = { key: ed.key, text: json.code"
+ ],
+ [
+  "a refusal is not said",
+  "src/ui/app.js",
+  "  if (ui.idError?.key === key) return { danger: true, text: ui.idError.text };",
+  "  if (ui.idError?.key === key) return null;"
+ ],
+ [
+  "the board's renaming[] is not read (no hourglass, no Renaming…)",
+  "src/ui/app.js",
+  "  const list = ui.lastState?.renaming ?? [];",
+  "  const list = [];"
+ ],
+ [
+  "the floor head's note does not count the agents",
+  "src/ui/app.js",
+  "`Renaming… ${count} agent${count === 1 ? '' : 's'}`",
+  "'Renaming…'"
+ ],
+ [
+  "the persona is not the name-and-look button",
+  "src/ui/app.js",
+  "<button type=\"button\" class=\"agent-name persona-btn\" data-act=\"rename\"",
+  "<button type=\"button\" class=\"agent-name persona-btn\" data-act=\"persona\""
+ ],
+ [
+  "✕ saves",
+  "src/ui/app.js",
+  "  if (action === 'id-cancel') {\n    ui.idEdit = null;",
+  "  if (action === 'id-cancel') {\n    saveId(); return;\n    ui.idEdit = null;"
+ ],
+ [
+  "the bell follows each row's words, not one column (B1)",
+  "src/ui/styles.css",
+  "grid-template-columns: 9px 1fr 24px auto;",
+  "grid-template-columns: 9px auto 24px auto;"
+ ]
+]

@@ -10370,7 +10370,59 @@
   // (ui.on): on the rows view nothing would end the wait.
   window.floorHolding = () => !!ui.on && (!!ui.starting || !!ui.floorUnheard);
 
+  /**
+   * A floor or an agent renamed (0.18.4): every window whose address or
+   * state names the old id follows it to the new one, so a reload, a restored
+   * tab and the desktop app's one-window-per-desk key all read the new name
+   * (desktop-dev 10350: the app keys popouts and saved tabs by the address).
+   * The board reads old ids as new ones anyway; this is what the page shows
+   * and keeps. Only renames this page has not seen yet move anything, so a
+   * name taken again later is not followed back.
+   */
+  function followRenames() {
+    const list = floor?.renamed;
+    if (!Array.isArray(list)) return;
+    const seen = ui.renamesSeen;
+    const fresh = list.filter((r) => !seen?.has(`${r.kind}|${r.channel ?? ''}|${r.from}|${r.to}|${r.at}`));
+    ui.renamesSeen = new Set(list.map((r) => `${r.kind}|${r.channel ?? ''}|${r.from}|${r.to}|${r.at}`));
+    if (!seen || !fresh.length) return;
+    const fl = new Map(fresh.filter((r) => r.kind === 'channel').map((r) => [r.from, r.to]));
+    const ag = new Map(fresh.filter((r) => r.kind === 'agent').map((r) => [`${r.channel}|${r.from}`, r.to]));
+    const moved = (c, a) => { const c2 = fl.get(c) ?? c; return { channel: c2, agent: a == null ? a : (ag.get(`${c2}|${a}`) ?? a) }; };
+    const setParams = (pairs) => {
+      const q = new URLSearchParams(location.search);
+      for (const [k, v] of Object.entries(pairs)) q.set(k, v);
+      try { history.replaceState(history.state, '', `${location.pathname}?${q}${location.hash}`); } catch { /* only for a reload */ }
+    };
+    if (ui.meeting) {
+      // A room holds locks and a record under its desks' names: the plain way
+      // to follow is to open it again, which a room does on every reload.
+      const m = ui.meeting;
+      const hit = fl.has(m.channel) || (m.parts ?? []).some((p) => ag.has(`${m.channel}|${p.agent ?? p}`) || ag.has(`${fl.get(m.channel) ?? ''}|${p.agent ?? p}`));
+      if (hit) { try { location.reload(); } catch { /* the board resolves the old names meanwhile */ } }
+      return;
+    }
+    if (ui.popout) {
+      const r = moved(ui.popout.channel, ui.popout.agent);
+      if (r.channel !== ui.popout.channel || r.agent !== ui.popout.agent) {
+        ui.popout = r;
+        setParams({ channel: r.channel, agent: r.agent });
+      }
+    }
+    if (ui.open) {
+      const r = moved(ui.open.channel, ui.open.agent);
+      if (r.channel !== ui.open.channel || r.agent !== ui.open.agent) ui.open = { ...ui.open, ...r };
+    }
+    if (ui.floorFilter && fl.has(ui.floorFilter)) {
+      const was = ui.floorFilter;
+      ui.floorFilter = fl.get(was);
+      try { if (localStorage.getItem('orch.floor') === was) localStorage.setItem('orch.floor', ui.floorFilter); } catch { /* the address carries it */ }
+      syncAddress();
+    }
+  }
+
   function render() {
+    followRenames();
     // Every draw is where what a window shows can change: a poll, a desk
     // going out or coming back, a room's desks, a floor picked.
     publishAttention();
@@ -12443,7 +12495,9 @@
    * tab is as it was.
    */
   function startAttentionPoll() {
-    if (ui.attnTimer || !ui.floorTab || !APP_UA.test(navigator.userAgent)) return;
+    // Since 0.18.4 a browser's board tab reads it too: the board view's bells
+    // are the board's own needs[] rows (app.js, boardFloorRead).
+    if (ui.attnTimer || !ui.floorTab) return;
     const read = async () => {
       try {
         const asked = Date.now();
@@ -12453,7 +12507,11 @@
       } catch { attnFails += 1; /* the board's own dot already reports the connection */ }
       attnHeldUntil = Date.now() + (window.pollHold?.(attnFails, !!floor?.viewer?.remote) ?? 0);
       publishAttention();
+      if (!ui.on && floor) window.boardFloorRead?.(floor);
     };
+    // A bell pressed on the board reads the board again at once, so its fill
+    // follows the press rather than the next poll.
+    window.floorPollNow = () => { if (!ui.on) read(); };
     // Held like the floor's own poll when a relayed board is away (task 397).
     let attnFails = 0;
     let attnHeldUntil = 0;

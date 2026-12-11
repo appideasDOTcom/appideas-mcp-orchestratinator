@@ -108,6 +108,31 @@ export function removeSeat(channel, agent, board) {
 }
 
 /**
+ * A seat's names changed on the board (Host.rename): its row on record now
+ * names `to`, in the same place in the list, at the same folder. Its file
+ * under the new names is the caller's to write (writeConfig, with the board's
+ * address and key). The old file is left where it is, because a Claude Code
+ * running for the seat was started with its path, and the plugin's hook in
+ * that process reads it at every event (ORCH_DESK_CONFIG); the caller removes
+ * it once that process has ended (removeConfig). Null when there was no such
+ * seat, or `to` is already one on this board.
+ */
+export function renameSeat(from, to, board) {
+  const rows = listSeats();
+  const at = rows.findIndex((s) => s.channel === from.channel && s.agent === from.agent && s.board === board);
+  if (at < 0) return null;
+  if (rows.some((s, i) => i !== at && s.channel === to.channel && s.agent === to.agent && s.board === board)) return null;
+  rows[at] = { ...rows[at], channel: to.channel, agent: to.agent };
+  save(rows);
+  return { ...rows[at], seat: seatTag(to.channel, to.agent) };
+}
+
+/** Remove a seat's binding file by its tag, and nothing else. */
+export function removeConfig(tag) {
+  try { rmSync(configPath(tag), { force: true }); } catch { /* gone already */ }
+}
+
+/**
  * Write the binding a seat's windows start with: the board's address and the
  * three headers, under the server name the folder's own binding uses, so it
  * takes that entry's place in the window (see the header). Written only
