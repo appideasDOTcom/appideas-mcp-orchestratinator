@@ -884,6 +884,16 @@ owner to take it down, or rerun the two alone on free ports
 (`PORT=8981 CDP=9381 .claude/skills/verify-ui-change/run-check-buildings.sh
 "$PWD"`, the same for relayed).
 
+**A page-mutant batch you stopped leaves its board running.** Stopping
+the harness's background task ends the runner, not the scratch board or
+hop it had started, so the next check on that port reads "PORT … is
+taken" with no verdict (task 497, twice). Find what is on a port by its
+environment, since the command line does not name it:
+`ps -Aeww -o pid,command | command grep -e 'PORT=8996'`. End only what is yours
+(its `DB_PATH` is under your `check-*.XXXXXX` folder). A server whose
+DB_PATH is `./data/floor-<pid>.db` from days before is another session's
+suite; leave it and pick other ports.
+
 **The release's page checks are one command**: `run-release-pages.sh`
 (all nine, or the ones named), in a copy outside the repo, one at a time,
 a verdict line each. At PR #57's release run, 185b4a5: eight PASS (backdrop

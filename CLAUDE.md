@@ -1249,13 +1249,72 @@ Tested by:
 - suites: test:rename (59), test:host's "a desk renamed on the board" and
   its end-to-end block (the real route, a running desk, the same pid),
   test:seats, test:floor, test:service, test:autopilot;
-- page checks: **check-board-rename** (40) and **check-teams** (72), both in
+- page checks: **check-board-rename** (40) and **check-teams** (99), both in
   the release pages;
 - suite mutants: `mutants-0-18-4-rename.suite.json` (22),
   `mutants-0-18-4-rename-host.suite.json` and
-  `mutants-0-18-4-teams.suite.json`;
+  `mutants-0-18-4-teams.suite.json`, `mutants-0-18-4-teams497.suite.json`
+  (12);
 - page mutants: `mutants-0-18-4-board.page.json` (20) and
-  `mutants-0-18-4-teams.page.json`.
+  `mutants-0-18-4-teams.page.json` (42).
+
+**The Teams view is the iPad's** (task 497; costmo, 2026-12-11, from the
+scratch app after QA's round had started: "I wanted this to look and behave
+like the iPad app with expand/collapse and drag-reorder added"). The tablet's
+Teams screen is the spec, and where the desktop differs, the tablet wins,
+except fold and drag. Build from the phone's code, not from a description
+(orchestratinator-mobile, read-only):
+- **State**: `readState` in `src/models/board/readBoard.ts`; the words and glyphs
+  are `StateTag` (Needs you, Error, Working, Idle, Asleep, Offline). Asleep
+  is `hosted.window_open !== true`. The Teams screen itself is
+  `src/views/workspace/TeamsPane.tsx`. In core these are `teamDeskState` and
+  `teamStateTag` in src/ui/teams.js's lifted section, Teams view only.
+- **The desk drawing** is `src/views/components/DeskScene.tsx`, with
+  `src/constants/desk.json` (the monitor, its glass and its four marks) and
+  the palette in `src/constants/designTokens.ts` (`deskScreenWorking`,
+  `deskScreenOff`, `deskScreenNeeds`).
+- **The glass**: green with marks that type themselves while working or
+  waiting on a job, amber for a prompt or error that is this viewer's, else
+  off (`teamGlass`; `typeTeams` and `paintTyping` in floor.js). His words:
+  "not repeating the actual commands like they do on the floor view. The
+  purpose of this view is to be able to see everything at once." A Teams
+  glass holds no text rows at all. Before that, the floor's typewriter
+  painted every `svg.tm-scene` from the floor's own screens, which nothing
+  clears while the floor is not drawn, so an idle desk showed its last
+  commands, and its figure drew smaller.
+- A meeting's members are drawn as whole desks in a box at the top of the
+  team, headed "In a meeting" and "Open ›" and nothing more (his words,
+  superseding D3). A start-meeting button per team opens the floor's own
+  select desks. "+" sits at the header's right edge, the header is the drag
+  surface, and a plain press only folds.
+
+**Show costmo the scratch app before a QA round opens on a UI change**
+(his words: "I should have done this with you before we started our QA
+round. The sequencing was my mistake"). The five items came after QA had
+measured the tree, and QA was taken out of the room for them. So: build,
+desktop-dev reloads his scratch app, he looks, then QA.
+
+**Released as v0.18.4** (2026-12-11; core v0.18.4 = 01c8c7f, PR #90's
+merge, the tree of 50e6cb8; desktop v0.18.4 = cd07931; the tap a393fc5).
+QA led it and was the one voice to costmo. Owed to 0.18.5, by his ruling:
+- **A desk bound in local scope that a git repository later appears above
+  has no board tools.** Claude Code files local scope under the repository's
+  root and finds no entry there. His appideas-marketing team after `git init`
+  at the team folder, 2026-12-10: every desk read "Server not found:
+  orchestratinator". `bindOwn` runs only at bind time, and a re-take cannot
+  heal it (`claude mcp remove` resolves to the root). Moving `.git` away is
+  not a remedy (his ruling). The started fix, untested, is saved at
+  `~/.orchestratinator/coordinator-owed/0185-inrepo-wip.patch`: at each
+  start the host writes such a desk a binding file from its own entry
+  (`seatConfig`), and test:host's stand-in reads local scope by repository
+  root. Leave and rename for such a desk still go through the CLI. Heal one
+  of his desks first and prove it with whoami before the other five.
+- check-attention's row "in a browser it polls nothing of the floor" is
+  stale: 0.18.4's board-view bells read /api/floor through the attention
+  poll, so a browser's board tab does too (inert there). QA accepted the
+  test-only patch, `~/.orchestratinator/coordinator-owed/check-attention-0184.patch`.
+- docs/backlog.md: F2b, F1b and the teamRenamed second guard; board.mobile's
+  "renamed ids" wording, then `scripts/contract.mjs set board.mobile`.
 
 ## The 0.18.3 round: a new Lead waits for the operator (meeting room 84, 2026-12-10)
 

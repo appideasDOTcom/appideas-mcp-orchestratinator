@@ -791,6 +791,38 @@ no desk. The board's activity feed had `admin.desk.take` with no
 The feed's rows are newest first: `curl -s "<board>/api/activity?limit=300"`
 with the board key, filtered on the folder's path.
 
+## The same API error on every message (2026-12-11)
+
+costmo's scratch app, an Outreach writer desk: every message answered with
+the same API error, and he asked whether the product was broken. It was not.
+Read the desk's transcript (`<CLAUDE_CONFIG_DIR>/projects/<folder key>/<session>.jsonl`)
+from the first error back:
+- One model response ran 44 minutes of empty thinking to the output token
+  limit.
+- Claude Code then injected "Output token limit hit. Resume directly …
+  Pick up mid-thought".
+- The safety classifier refused that reminder (`reasoning_extraction`,
+  `model_refusal_no_fallback`).
+
+The reminder rides on every later request, so every message is refused. The
+remedy is a New session on the desk. Before naming a product fault, grep the
+transcript for `model_refusal` and the reminder's words. Autopilot keeps
+nudging such a conversation; that one is on the owed list.
+
+## A desk with no board tools, inside a repository (2026-12-11)
+
+`reconnecting its tools: Server not found: orchestratinator` for a desk in
+the host log, and no new `mcp-logs-orchestratinator` file under
+`~/Library/Caches/claude-cli-nodejs/<folder key>/`. Check
+`localScopeKey(cwd)` against the folder. If a `.git` was made above a desk
+bound in local scope, Claude Code looks for the binding under the
+repository's root and finds none. costmo's appideas-marketing team, after
+`git init` at the team folder. Read the bindings read-only:
+`node -e 'const p=require(process.env.HOME+"/.claude.json").projects; …'`.
+Each folder's entry is still there under its own key; the root has none.
+The fix is owed to 0.18.5 (CLAUDE.md, "Released as v0.18.4"). Moving the
+`.git` away is not a remedy (costmo's ruling).
+
 ## What not to do
 
 - Do not theorise about environment drift, versions, or infrastructure until
