@@ -534,6 +534,22 @@ desk any more. For a desk, use these:
    .claude/skills/measure-a-real-window/bulk-session-probe.sh [port]   # default 8996
    ```
 
+17. **`step-aside-probe.sh`: a desk nobody has spoken to steps aside for a
+   conversation begun in its folder** (0.18.6, costmo's "Fix it in 0.18.6",
+   2026-12-12). A scratch board and a dev host take a desk, which starts
+   its Claude Code as New team does. Then a second real `claude -p`, kept
+   open, begins a conversation in the folder. The roster lists it as
+   VS Code's would be, and VS Code itself is never driven (its window
+   would be on his screen). The rows: the host's "stepped aside" line, the
+   desk held by the outside process on its conversation, that
+   conversation's words on the floor, and a desk that has been spoken to
+   staying the floor's. PASS on 2.1.346, about two minutes. Run it after
+   any change to `Desk.watch`'s follow, `idleOwn` or `report`'s session.
+
+   ```bash
+   .claude/skills/measure-a-real-window/step-aside-probe.sh [port]   # default 8993
+   ```
+
 `autopilot-probe.mjs` now samples `working`, the host's state and the last
 turn for 4 s after the first auto-nudge lands: the 0.17.2 mid-turn
 `working: false` did not reproduce on 2026-12-03 (12 of 12 working).

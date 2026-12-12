@@ -1434,6 +1434,49 @@ try {
     'and a binding that has been removed takes its desk offline on the next look, rather than reading as hosted for ever');
   assert(/dropped desk .*late/.test(host.log), 'which the host also says');
 
+  // 0.18.6, costmo's ruling "Fix it in 0.18.6": New team starts each desk's
+  // Claude Code on a conversation nobody has spoken in, and a conversation
+  // he then began in VS Code in the desk's folder reached only History
+  // (look186, 2.1.346). A desk whose own conversation is still empty steps
+  // aside for one begun in its folder after it; one that has been spoken to
+  // does not. After "a desk that appears after the host started": its forced
+  // rescans hold the board's own ask back for RESCAN_MIN_MS (15 s), and that
+  // section's first row waits 10 s for one.
+  console.log('\na desk nobody has spoken to steps aside for VS Code (0.18.6)');
+  {
+    const aside = `${FIX}/repo-aside`;
+    mkdirSync(aside, { recursive: true });
+    writeFileSync(`${aside}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'aside', 'X-Orchestratinator-Key': KEY } } } }, null, 2));
+    eq((await json('/api/floor/rescan', {})).status, 200, 'the fixture: a new folder is found');
+    assert(await until(async () => (deskOf(await floor(), 'aside')?.hosted?.live === true ? true : null), 10000), 'the fixture: and hosted');
+    eq((await json('/api/floor/open', { channel: CH, agent: 'aside' })).status, 200, 'the fixture: the floor starts its Claude Code, as New team does');
+    const own = await until(() => pidIn(aside), 10000);
+    assert(!!own && !!(await heldBy('aside', 'floor', undefined, 10000)), 'the fixture: held by the floor, on a conversation nobody has spoken in');
+    const mark = await lastId('aside');
+    const vsc = spawn('sleep', ['120'], { stdio: 'ignore' });
+    await sleep(50);
+    appendFileSync((mkdirSync(join(transcriptOf(aside, 'vsc-aside-1'), '..'), { recursive: true }), transcriptOf(aside, 'vsc-aside-1')), `${JSON.stringify({ type: 'user', uuid: 'va-1', timestamp: new Date().toISOString(), sessionId: 'vsc-aside-1', message: { role: 'user', content: 'hello from VS Code' } })}\n`);
+    rosterEntry(vsc.pid, aside, 'vsc-aside-1', 'VS Code');
+    assert(!!(await heldBy('aside', 'editor', 'vsc-aside-1', 15000)), 'a conversation begun in VS Code in its folder: the desk is held by the editor, on that conversation');
+    eq(pidIn(aside), null, 'and the desk\'s own idle Claude Code was ended');
+    const first = await until(async () => (await newRows(mark, 'aside')).find((r) => r.role === 'user' && /hello from VS Code/.test(r.text)) ?? null, 10000);
+    assert(!!first, 'and what was said in VS Code reaches the floor from its first word');
+    assert(/stepped aside for the conversation begun in its folder/.test(host.log), 'and the host says so in its log');
+    vsc.kill();
+    dropRosterEntry(vsc.pid);
+    rmSync(`${aside}/.mcp.json`);
+    await json('/api/floor/rescan', {});
+    // A desk that has been spoken to keeps its conversation.
+    eq((await json('/api/floor/open', { channel: CH, agent: 'free' })).status, 200, 'the fixture: the spoken-to desk is the floor\'s');
+    const ownFree = await until(() => pidIn(REPO), 10000);
+    const other = spawn('sleep', ['120'], { stdio: 'ignore' });
+    await sleep(50);
+    rosterEntry(other.pid, REPO, 'vsc-free-1', 'VS Code');
+    await sleep(4000);
+    assert(!!(await heldBy('free', 'floor', SESSION_ID, 3000)) && pidIn(REPO) === ownFree, 'a desk that has been spoken to does not step aside: still the floor\'s, on its own conversation');
+    other.kill();
+    dropRosterEntry(other.pid);
+  }
   // A desk whose .mcp.json key is `${ORCH_TEST_PANE_KEY}`, which nothing
   // here sets (QA, PR #52 finding 1; costmo's ruling B). The desk's Claude
   // Code is given that one variable, set to the key the host signs in with,

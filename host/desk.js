@@ -554,6 +554,19 @@ export class Desk {
     }
   }
 
+  /**
+   * Whether the desk's own Claude Code runs a conversation nobody has spoken
+   * in: no message this host wrote to it, no turn running, nothing asked,
+   * and no transcript on disk (a `-p` process writes none before its first
+   * message, measured in look186 on 2.1.346).
+   */
+  async idleOwn() {
+    const proc = this.proc;
+    if (!proc?.alive || proc.sentIds?.size || this.turnState === 'working' || this.asks.size) return false;
+    if (!this.lastSessionId) return true;
+    return !(await W.transcriptSize(W.transcriptPath(this.cwd, this.lastSessionId)).catch(() => 0));
+  }
+
   /** What noteEditor knows for the conversation the desk is on: true, false, or null. */
   get editorKnown() { return this.editorFor && this.editorFor === this.lastSessionId ? this.editorOpens : null; }
 
@@ -561,13 +574,18 @@ export class Desk {
   report() {
     const holder = this.running || this.legacyPid ? 'floor' : this.outsidePid ? 'editor' : null;
     const window = this.windowMark;
-    const key = `${holder}|${window}|${this.holders}|${this.sessionId}`;
+    // The conversation an editor or a terminal holds is said as soon as it is
+    // followed, not at the next registration (a heartbeat, 60 s): a desk that
+    // stepped aside for VS Code (watch, 0.18.6) otherwise kept the board on
+    // its own empty conversation for up to a minute.
+    const sid = this.sessionId ?? (holder === 'editor' ? this.lastSessionId : null);
+    const key = `${holder}|${window}|${this.holders}|${sid}`;
     if (key === this.reported) return;
     this.reported = key;
     this.holder = holder;
-    if (this.sessionId && this.sessionId !== this.saidSession) {
-      this.saidSession = this.sessionId;
-      this.host.emit({ type: 'session', channel: this.channel, agent: this.agent, session_id: this.sessionId, cwd: this.cwd, pid: this.proc?.pid ?? null }, true);
+    if (sid && sid !== this.saidSession) {
+      this.saidSession = sid;
+      this.host.emit({ type: 'session', channel: this.channel, agent: this.agent, session_id: sid, cwd: this.cwd, pid: this.proc?.pid ?? this.outsidePid ?? null }, true);
     }
     this.host.emit({
       type: 'holder', channel: this.channel, agent: this.agent, holder, window, pid: this.proc?.pid ?? this.outsidePid ?? null,
@@ -597,6 +615,27 @@ export class Desk {
       if (await this.host.letGoIfReleased?.(this, 'a window came up in its folder')) return;
     }
     if (!others.length) this.othersSeen = '';
+    // A desk whose own conversation is still empty steps aside for one begun
+    // in its folder after it (costmo, 2026-12-12, 0.18.6, "Fix it in 0.18.6"):
+    // New team starts every agent's Claude Code at once, on a conversation
+    // nobody has spoken in, and the follow below waits for the desk to run
+    // none. So a conversation he began in VS Code in Strategist's folder
+    // reached only History ("Back to live" his only choice), on a real
+    // 2.1.346 in look186. Only while nothing has been said there: no
+    // message this host wrote, no turn, no prompt, nothing on disk. Only a
+    // Claude Code that started after the desk's own, so a New session
+    // pressed on the floor beside an editor already open in the folder
+    // stays the floor's. Stopped on purpose (the host's own stop says
+    // nothing), then followed from its first word below.
+    if (this.running && !this.stopping && others.length && await this.idleOwn()) {
+      const started = this.proc.startedAt ?? Infinity;
+      const newer = others.filter((s) => s.sessionId && s.sessionId !== this.lastSessionId && (s.startedAt ?? 0) > started);
+      if (newer.length) {
+        const pick = newer.reduce((a, b) => ((b.startedAt ?? 0) > (a.startedAt ?? 0) ? b : a));
+        log(`${this.label}: its own Claude Code (pid ${this.proc.pid}) had not been spoken to, so it stepped aside for the conversation begun in its folder by pid ${pick.pid} (${pick.sessionId})`);
+        await this.stop();
+      }
+    }
     // A conversation taken up somewhere else while this desk has none running
     // is followed there: what is said in a terminal or an editor still
     // reaches the floor.

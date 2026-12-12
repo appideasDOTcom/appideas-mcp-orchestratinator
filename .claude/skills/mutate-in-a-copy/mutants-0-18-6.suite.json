@@ -82,5 +82,26 @@
   "host/desk.js",
   "      if (changed && opens !== null) this.host.emit(",
   "      if (false) this.host.emit("
+ ],
+ [
+  "aside: a desk never steps aside for a conversation begun in its folder",
+  "host",
+  "host/desk.js",
+  "    if (this.running && !this.stopping && others.length && await this.idleOwn()) {",
+  "    if (false && this.running && !this.stopping && others.length && await this.idleOwn()) {"
+ ],
+ [
+  "aside: a desk that has been spoken to steps aside too",
+  "host",
+  "host/desk.js",
+  "    return !(await W.transcriptSize(W.transcriptPath(this.cwd, this.lastSessionId)).catch(() => 0));",
+  "    return true;"
+ ],
+ [
+  "aside: an editor's conversation reaches the board only at the next registration",
+  "host",
+  "host/desk.js",
+  "    const sid = this.sessionId ?? (holder === 'editor' ? this.lastSessionId : null);",
+  "    const sid = this.sessionId;"
  ]
 ]

@@ -1274,11 +1274,45 @@ shuts it, a poll keeps it open. The look was built to his words on the
 app's own menu style (`.pm-item`); site-designer was not in the room. A
 walk that clicked `[data-act="claude"]` opens `[data-act="open-in"]` first.
 
+**A desk nobody has spoken to steps aside for a conversation begun in its
+folder after it** (costmo, 2026-12-12, by dialog, "Fix it in 0.18.6"). His
+look in a scratch app on his real `~/.claude` (look186, 2.1.346): New team
+starts every agent's Claude Code at once, on a conversation nobody has
+spoken in. The floor followed an editor's conversation only while the desk
+ran none, so a conversation he began in VS Code in Strategist's folder
+reached only History, where "Back to live" was his only choice. This was
+older than 0.18.6.
+- `Desk.watch` ends the desk's own Claude Code and follows the outside
+  conversation from its first word when the desk's own conversation is
+  still empty (`idleOwn`: no message this host wrote, no turn, no prompt,
+  no transcript on disk; a `-p` process writes none before its first
+  message). Only for a Claude Code that started after the desk's own, so a
+  New session pressed on the floor beside an editor already open stays the
+  floor's. The host's own stop says nothing; its log line says "stepped
+  aside".
+- **An editor's conversation is said to the board as soon as it is
+  followed** (`report()`'s `session`, with the outside pid), not at the
+  next registration. Before, the board stayed on the desk's empty
+  conversation for up to a heartbeat (60 s). test:host's row read it red.
+- What is still Claude Code's, and not changed: a conversation begun on the
+  floor never appears in VS Code's list (above).
+- Measured on a real Claude Code: `step-aside-probe.sh`
+  (**measure-a-real-window**, 17), PASS on 2.1.346.
+
+To look at a UI change against VS Code, a scratch app needs his real
+`~/.claude` (`start-scratch --real-claude`, desktop-dev's). That re-points
+his installed app's plugin marketplace and `~/.orchestratinator/bin/node`
+at the scratch copy, so desktop-dev records both first and puts them back
+after, with a read-back (that is how his desks' plugin broke on
+2026-11-27). On the scratch's own config, the two sides cannot see each
+other's conversations at all, which cost his first look.
+
 Tested by: test:claude ("Open in VS Code on Windows", "whether VS Code can
 open a conversation"), test:floor ("whether VS Code can open a desk's
 conversation"), test:host ("Open in VS Code on a conversation that began
-on the floor"), **check-open-in.mjs** (in the release pages), and the
-mutant lists `mutants-0-18-6.suite.json` and
+on the floor", "a desk nobody has spoken to steps aside for VS Code"),
+**check-open-in.mjs** (in the release pages), `step-aside-probe.sh`, and
+the mutant lists `mutants-0-18-6.suite.json` and
 `mutants-0-18-6-open-in.page.json`.
 
 ## The 0.18.5 round: a repository made above a bound desk, and the backlog (meeting room 88, 2026-12-11)
@@ -7212,7 +7246,7 @@ operator's live floor.
   | `host/front-win.ps1`, `host/install.ps1` | no suite: by hand on Windows through pc-developer (**measure-the-desktop**, Windows) |
   | `host/supervise.mjs` | `test:host` ("the supervisor Windows runs the host under") |
   | `host/agent.js` | `test:agent`, and `test:host` and `test:seats`, whose host runs it; a change to how a `user` record or `command_lifecycle` is read, `bulk-session-probe.sh` (**measure-a-real-window**) |
-  | `host/desk.js` | `test:host`, `test:seats`, and `test:floor` (`commandPlan`) |
+  | `host/desk.js` | `test:host`, `test:seats`, and `test:floor` (`commandPlan`); a change to `watch`'s follow, `idleOwn` or `report`, `step-aside-probe.sh` (**measure-a-real-window**) |
   | `host/claude.js` | `test:claude`, `test:host`, `test:seats`; its Linux handoffs on a real desktop, `handoff-walk.sh` (**linux-vms**) |
   | `host/seats.js`, `host/identity.js` | `test:seats`, `test:host` |
   | `host/mcp.js` (binding entries, `allowBoardTools`, `writeJson`) | `test:host`, `test:seats`; a change to a JSON write keeps the mode rows (664, not 600: the umask hides a dropped chmod at 600) and the symlink row green, `mutants-0-18-5-qa.suite.json` |
