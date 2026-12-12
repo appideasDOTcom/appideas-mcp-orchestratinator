@@ -5,7 +5,7 @@
  * quote without a round of shell escaping. Written on 2026-11-02 after the
  * ninth mutant of a round was spent on quoting.
  *
- *   node .claude/skills/mutate-in-a-copy/run-mutants.mjs mutants.json [--dest <dir>] [--control] [--logs <dir>]
+ *   node .claude/skills/mutate-in-a-copy/run-mutants.mjs mutants.json [--dest <dir>] [--control | --control-first] [--logs <dir>]
  *
  * mutants.json is an array of [name, suite, file, old, new]:
  *   [["a pill is not the restore control", "floor", "src/ui/app.js",
@@ -41,11 +41,24 @@
  * read "9 failing" beside eight printed rows, QA had predicted eight, and
  * the ninth could only be had by running the three minutes again.
  *
+ * --control-first runs that control ahead of the mutants: on a release round
+ * the clean run matters more than any one mutant, and a batch that is cut off
+ * has it already (QA, 0.18.6).
+ *
+ * Each suite runs in a process group of its own, its output going straight
+ * to its file. On 2026-12-12 something sent SIGTERM to a whole lane three
+ * times, about six minutes into test:host, and took the runner and the rest
+ * of the list with it; who sent it was never found. Now only that suite goes,
+ * it is said to be no result (its exit would have read as a catch), and it is
+ * run once more. The other side of it: stopping this runner leaves the
+ * suite in hand running. SKILL.md has the command that finds it.
+ *
  * The copy is made once, outside the repo; the runner never touches the
  * working tree, and puts each file back whatever the suite did.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync, copyFileSync, renameSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, copyFileSync, renameSync, mkdirSync, openSync, closeSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 // A suite is started through scripts/node-floor.sh, which finds a Node that
@@ -54,20 +67,37 @@ import { dirname, join } from 'node:path';
 // smoke, which is `smoke`. Both were false survivors once (2026-11-08): a
 // suite that never starts prints no ✗, and "0 failing" was read as a mutant
 // nothing caught. So a run with no ✗ and no ✓ is said to be no result.
-const runSuite = (copy, name) => spawnSync('bash', ['-c', '. scripts/node-floor.sh && npm run "$0"', name === 'smoke' ? 'smoke' : `test:${name}`], { cwd: copy, encoding: 'utf8', maxBuffer: 64e6 });
+const runOnce = (copy, name, file) => {
+  const fd = openSync(file, 'w');
+  const run = spawnSync('bash', ['-c', '. scripts/node-floor.sh && npm run "$0"', name === 'smoke' ? 'smoke' : `test:${name}`], { cwd: copy, stdio: ['ignore', fd, fd], detached: true });
+  closeSync(fd);
+  const out = readFileSync(file, 'utf8');
+  // npm and the shell report a signal as 128 + its number; test:host catches
+  // SIGTERM to clean up and exits 130 with these words.
+  const cut = run.signal || /interrupted by SIG[A-Z]+/.exec(out)?.[0] || ([129, 130, 137, 143].includes(run.status) ? `exit ${run.status}` : null);
+  return { status: run.status, out, cut };
+};
+const runSuite = (copy, name, file) => {
+  const first = runOnce(copy, name, file);
+  if (!first.cut) return first;
+  console.log(`  (${name} was ended by a signal, ${first.cut}: not a result; its output is in ${file}.cut; running it once more)`);
+  renameSync(file, `${file}.cut`);
+  return runOnce(copy, name, file);
+};
 const didNotRun = (out) => out.trim().split('\n').filter(Boolean).slice(-4).map((l) => `    ${l.slice(0, 220)}`).join('\n');
 
 const D = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const spec = args.find((a) => !a.startsWith('--') && !['--dest', '--logs'].includes(args[args.indexOf(a) - 1]));
-const control = args.includes('--control');
+const controlFirst = args.includes('--control-first');
+const control = controlFirst || args.includes('--control');
 const destAt = args.indexOf('--dest');
 const dest = destAt >= 0 ? args[destAt + 1] : null;
 const logsAt = args.indexOf('--logs');
 const logs = logsAt >= 0 ? args[logsAt + 1] : null;
 if (logs) mkdirSync(logs, { recursive: true });
-const keep = (name, out) => { if (logs) writeFileSync(join(logs, name), out); };
-if (!spec) { console.error('usage: run-mutants.mjs <mutants.json> [--dest <dir>] [--control] [--logs <dir>]'); process.exit(1); }
+const logFile = (name) => join(logs ?? tmpdir(), logs ? name : `orch-mutant-${process.pid}-${name}`);
+if (!spec) { console.error('usage: run-mutants.mjs <mutants.json> [--dest <dir>] [--control | --control-first] [--logs <dir>]'); process.exit(1); }
 // A red and a green, as the suites print them: ✗ and ✓ for most, and
 // `FAIL <name>` / `ok   <name>` at the start of a line for test:renew.
 // Counting ✗ alone read a renew mutant its suite had failed twice as
@@ -82,6 +112,7 @@ const isGreen = (l) => l.includes('✓') || /^ok {2,}/.test(l);
 const M = JSON.parse(readFileSync(spec, 'utf8'));
 const copy = execFileSync(`${D}/copy-repo.sh`, dest ? [dest] : [], { encoding: 'utf8' }).trim();
 console.log('copy:', copy);
+if (controlFirst) runControl();
 for (const [n, [name, suite, file, oldS, newS]] of M.entries()) {
   const f = join(copy, file);
   copyFileSync(f, `${f}.unmutated`);
@@ -89,9 +120,9 @@ for (const [n, [name, suite, file, oldS, newS]] of M.entries()) {
     const applied = spawnSync('python3', [`${D}/mutate.py`, f, oldS, newS], { encoding: 'utf8' });
     if (applied.status !== 0) { console.log(`MUTANT [${name}]: DID NOT APPLY — ${(applied.stderr || applied.stdout).trim()}`); continue; }
     const t0 = Date.now();
-    const run = runSuite(copy, suite);
-    const out = `${run.stdout ?? ''}${run.stderr ?? ''}`;
-    keep(`${n + 1}-${suite}.log`, out);
+    const run = runSuite(copy, suite, logFile(`${n + 1}-${suite}.log`));
+    const out = run.out;
+    if (run.cut) { console.log(`MUTANT [${name}] (${suite}): ENDED BY A SIGNAL twice (${run.cut}) — not a result`); continue; }
     const red = out.split('\n').filter(isRed);
     const green = out.split('\n').filter(isGreen).length;
     if (!red.length && !green) { console.log(`MUTANT [${name}] (${suite}): THE SUITE DID NOT RUN — not a result. Its last lines:\n${didNotRun(out)}`); continue; }
@@ -113,12 +144,13 @@ for (const [n, [name, suite, file, oldS, newS]] of M.entries()) {
     renameSync(`${f}.unmutated`, f);
   }
 }
-if (control) {
+if (control && !controlFirst) runControl();
+function runControl() {
   for (const suite of [...new Set(M.map((m) => m[1]))]) {
     const t0 = Date.now();
-    const run = runSuite(copy, suite);
-    const out = `${run.stdout ?? ''}${run.stderr ?? ''}`;
-    keep(`control-${suite}.log`, out);
+    const run = runSuite(copy, suite, logFile(`control-${suite}.log`));
+    const out = run.out;
+    if (run.cut) { console.log(`CONTROL [nothing mutated] (${suite}): ENDED BY A SIGNAL twice (${run.cut}) — not a result`); continue; }
     const red = out.split('\n').filter(isRed);
     const green = out.split('\n').filter(isGreen).length;
     const stopped = !red.length && run.status !== 0;

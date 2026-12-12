@@ -1,6 +1,6 @@
 ---
 name: measure-the-desktop
-description: Find out what a dialog or window opened by the host actually does on the operator's screen — run it under a throwaway LaunchAgent with the host's own plist shape (macOS) or a hidden scheduled task like the installed host's (Windows), watch who is frontmost, and press it without a person. Use before adding or changing anything the host puts on the desktop (the folder dialog, a new platform backend, a terminal it opens), and before believing "it opens a dialog" means "the person can see and use it".
+description: Find out what a dialog or window opened by the host actually does on the operator's screen — run it under a throwaway LaunchAgent with the host's own plist shape (macOS) or a hidden scheduled task like the installed host's (Windows), watch who is frontmost, and press it without a person. Also presses Open in VS Code for real on a Mac and reads which window took it (vscode-mac/). Use before adding or changing anything the host puts on the desktop (the folder dialog, a new platform backend, a terminal it opens), and before believing "it opens a dialog" means "the person can see and use it".
 ---
 
 # Measuring what the host puts on the desktop
@@ -237,10 +237,50 @@ Traps that cost a round each:
 - **Pressing a native dialog with no mouse**: EnumChildWindows on the
   `#32770` window lists its buttons (`&Save`, `Do&n't Save`, …), and
   `BM_CLICK` (0x00F5) sent to a button's handle presses it with no focus
-  needed. SendKeys into VS Code's command palette lost the typed text.
+  needed. SendKeys into VS Code's command palette loses text sent at once;
+  one character at a time, 40 ms apart, after `{F1}` and a 900 ms wait, it
+  arrives whole (`window.ps1 type -Keys '{F1}'`).
 - **front-win.ps1 `-Process <image> <folder>`** brings any app's window on a
   folder forward by hand (it matches "<folder> - …" in the title), the
   unlock Open in VS Code uses.
+
+### Several windows with like titles, and VS Code on a Windows PC
+
+From core-windows, the 0.18.6 round (2026-12-12, Windows 11, VS Code 1.150).
+Every verb of `window.ps1` was run on small windows of its own.
+
+- **`windows\window.ps1` works one app's windows by handle**: `list -Process
+  Code`, then `front`, `shot`, `click`, `type` or `close` with `-Hwnd`. Click
+  coordinates are the picture's pixels, with the same `-Scale`. A dialog has a
+  handle of its own, so list again when one opens. `click` and `type` refuse
+  when that window is not in front.
+- **An ALT tap on a window already in front opens its menu**, and the first
+  letter typed is lost. `front` skips the tap then.
+- **A conversation VS Code will open, for a probe**: run `claude -p --model
+  haiku` in a scratch folder with every `CLAUDE*` variable unset, then change
+  `"entrypoint":"sdk-cli"` to `"cli"` in that scratch transcript. Copy it
+  under a new uuid for each run. Never a transcript somebody uses.
+- **What VS Code asks on a first walk, in order**: Restricted Mode (Manage,
+  Trust); the extension's own "Trust this folder in Claude Code?"; then
+  "Allow … to open this URI?" for each link. Leave "Do not ask me again"
+  unticked. Close the conversation tabs before the window, or VS Code puts
+  them back in the next walk.
+- **What such a walk leaves to clean up**: the extension if you installed it,
+  the test folder, its folder under `~/.claude/projects` and its entry in
+  `~/.claude.json`, VS Code's `User/workspaceStorage` and `Code/Workspaces`
+  entries, files in `data/`, and any scratch registry key.
+- **`test:claude` on the PC**: `NODE_OPTIONS="--import=file:///C:/…/sh-standins.mjs"
+  node test/claude.mjs` starts the suite's `#!/bin/sh` stand-ins under Git's
+  sh. It is for reading a row early, never in place of the Mac's run. On
+  2026-12-12 it read 144 green and 6 red that need a POSIX path, with the fix
+  in docs/backlog.md ("test:claude stops partway on Windows") made in a
+  scratch copy. Without that fix the suite stops partway. On a Mac the
+  preload does nothing (test:claude passes with it loaded).
+- **Git Bash rewrites `git show origin/develop:.claude/…` into a Windows
+  path** and it fails. `export MSYS_NO_PATHCONV=1` fixes it, and then `git
+  -C` wants `C:/…`, not `/c/…`.
+- **Two agents can share the PC.** Ask the other on the board before opening
+  VS Code or touching its folders.
 
 ### Driving a dialog the browser opens, without a person's hands
 
@@ -256,7 +296,9 @@ What worked, and what did not:
   dialog was the foreground 0.5 s after the host logged "opened the folder
   dialog". A click on a Chrome tab through the extension changes the active
   tab and not the foreground window.
-- **Keys, never mouse clicks, from this shell.** `SendInput` mouse clicks
+- **Keys, not `SendInput` mouse clicks, from this shell** (`mouse_event`
+  clicks do work, on VS Code and its dialogs: `window.ps1 click`, 0.18.6).
+  `SendInput` mouse clicks
   (cursor moved, `sent=2`, with the 40-byte INPUT struct) did nothing to
   the dialog. `keybd_event` and `SendKeys` work. `windows\press-keys.ps1`
   sends either, and only while the named window is the foreground, as
@@ -283,6 +325,31 @@ What worked, and what did not:
 
 Not measured on Windows: a locked screen (no window in front to take the
 focus from), two monitors, and a Linux host under WSL.
+
+## VS Code on a Mac: which window took the link, and what opened
+
+`vscode-mac/` (0.18.6, 2026-12-12) presses the host's own `openInEditor` and
+reads the answer back. Use it after a change to Open in VS Code, or when the
+Claude Code extension updates.
+
+1. `python3 vscode-mac/begin.py <scratch folder> WORD` begins a conversation
+   the extension will open. One begun on the floor opens blank: the extension
+   hides it.
+2. `node vscode-mac/trial.mjs "<label>" "$PWD/host/claude.js" '' <another
+   folder> <session> <the conversation's folder>`. It puts the other folder's
+   window in front, presses, waits 7 s, and prints the windows before and
+   after and, per window, `RESUMED the conversation` or `BLANK conversation`
+   from the extension's log.
+
+- **It takes his screen**, so it is run with his knowledge and in one sitting.
+  A trial whose own window is not in front stops with `STOP` and presses
+  nothing, because the link goes to whichever window was last active.
+- **Read the extension's log, not the title**: a blank chat and the right one
+  look alike from outside.
+- `win.swift` must be built once (the trial does it). What ran that morning
+  was the same code with the program built by hand; the saved form has been
+  built and its `list` run, and the trial itself only parsed.
+- Close what it opened with `vscode-win close <folder-name>`.
 
 ## What this has not measured
 

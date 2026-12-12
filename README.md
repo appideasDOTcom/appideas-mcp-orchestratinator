@@ -71,7 +71,7 @@ in the middle making the calls.
 ## Get started
 
 1. **Download the app and open it.** Everything it needs is inside.
-2. **Sign in to Claude.** One button.
+2. **Sign in to Claude Code.** One button.
 3. **Choose a template.** Pick a ready-made team or make your own.
 
 To bring an agent into a project you already have, use **Take a desk** and

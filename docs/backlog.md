@@ -43,6 +43,24 @@ find the thread.
   when a desk resumes, reopens or moves, which can now be one request and no
   turn. Not measured on the floor: how much of the recent past a Bring back
   shows today.
+- **Open in VS Code on an agent nobody has spoken to leaves "Open in…"
+  spinning** (desktop-windows' walk, new with F11). There is no conversation
+  on disk to open, so VS Code shows a blank chat, and the control spins for
+  up to 90 s (`MOVE_MS` in `src/ui/floor.js`) with Sessions hidden. A message
+  from the floor, or words typed in that chat, end it at once.
+- **No test covers a Claude begun and spoken in before the press** beside a
+  desk that was handed to VS Code or a terminal. It must not take the desk.
+  The guard is the date check in `Desk.spokenIn` (`Date.parse(t.at) >=
+  since`), and removing it left `test:host` green (962 ✓). The row goes beside
+  "a conversation handed to VS Code or a terminal stays the desk's", and the
+  mutant that must turn red is in `mutants-0-18-6.suite.json`.
+- **The known red row in check-relayed** (QA has the reading).
+- **test:claude stops partway on Windows** (core-windows), so every row after
+  it never runs there, the Open in VS Code ones included. Two rows of "a watch
+  tick that lands while the desk is joining a conversation" hold
+  `'/one.jsonl'`, and the path there ends `\one.jsonl`, so they wait for ever.
+  Compare with the backslashes turned to slashes inside `hold`'s stat. The Mac
+  is not affected.
 
 ## Left from 0.18.5's review (PR #91), next round
 

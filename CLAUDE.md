@@ -1401,6 +1401,34 @@ conversation handed to VS Code or a terminal stays the desk's"),
 the mutant lists `mutants-0-18-6.suite.json` and
 `mutants-0-18-6-open-in.page.json`.
 
+**Released as v0.18.6** (2026-12-12; core main 56a40e3, PR #94's merge, the
+tree of 3dc7e88; desktop on Mac, Windows and Linux; production service left
+at 0.18.5 by costmo's choice). QA led the round and was the one voice to
+him. Eleven findings were fixed in core (F1 to F11), and what the round
+showed is a rule each:
+- **A stand-in's files are small, and a real Claude Code's are not.** The
+  first fix for F9 took a file over 64 KB for an old conversation. Every
+  suite was green, and on a real Claude Code it lost the first words said.
+  So a change to what the host reads off disk is run through
+  `step-aside-probe.sh` before it is handed over, not after.
+- **The two worst faults were found by walking the packaged app on a real
+  VS Code**: F7, a silent window taking a desk, and F11, an old tab taking
+  it. VS Code puts a folder's old tabs back by itself, which no fixture did
+  until somebody saw it. A handoff to another program is walked in that
+  program, with leftovers of earlier use in it.
+- **A red that comes once in many runs was a real race again.** A row about
+  a restarted host read 2 for 1 once. The cause was `Desk.follow` against
+  the watch loop, older than the round, and a script that repeated the two
+  hit it 7 times in 200. Repeat the suspected pair alone, many times, before
+  writing "load".
+- **A request to pause is read between runs, not after them.** A batch in
+  the background does not stop the board: poll while it runs. QA's "pause
+  your mutants" was read six minutes late.
+- The next round's core items are docs/backlog.md, "Left from 0.18.6's
+  review". How to run mutants so that a stray signal costs one suite is
+  **mutate-in-a-copy**, "A batch that something kills"; a press on a real
+  VS Code on a Mac is **measure-the-desktop**.
+
 ## The 0.18.5 round: a repository made above a bound desk, and the backlog (meeting room 88, 2026-12-11)
 
 costmo's brief: "fix the bug that was just uncovered with folders and git",
@@ -6691,8 +6719,9 @@ record.
 - **Working from the PC** (core-windows, 0.18.6): Bash's `node -e`,
   heredocs and quoting eat backslashes (`\v` became a vertical tab twice:
   a bogus VS Code file, then a powershell ENOENT), so write probe scripts
-  to files or use forward slashes. test:claude on win32 has about ten rows
-  red by nature (POSIX paths, `sh` stand-ins); a Windows lane runs the
+  to files or use forward slashes. test:claude on win32 has rows red by
+  nature (POSIX paths, `sh` stand-ins; `windows/sh-standins.mjs` in
+  **measure-the-desktop** starts the stand-ins there); a Windows lane runs the
   pure rows and leaves the rest to the Mac. A patch is built on a scratch
   base (`git archive -o x.tar`, then `tar -xf x.tar --force-local`), and
   `send_file` reads only the desk's folder or its attachments (`data/` is
