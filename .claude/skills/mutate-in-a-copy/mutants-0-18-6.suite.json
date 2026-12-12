@@ -87,8 +87,8 @@
   "aside: a desk never steps aside for a conversation begun in its folder",
   "host",
   "host/desk.js",
-  "    if (this.running && !this.stopping && others.length && await this.idleOwn()) {",
-  "    if (false && this.running && !this.stopping && others.length && await this.idleOwn()) {"
+  "    if (this.running && !this.stopping && others.length) {",
+  "    if (false) {"
  ],
  [
   "aside: a desk that has been spoken to steps aside too",
@@ -103,5 +103,68 @@
   "host/desk.js",
   "    const sid = this.sessionId ?? (holder === 'editor' ? this.lastSessionId : null);",
   "    const sid = this.sessionId;"
+ ],
+ [
+  "aside: a Claude Code merely opened in its folder takes the desk (F7)",
+  "host",
+  "host/desk.js",
+  "        if (spoken && (s.startedAt ?? 0)",
+  "        if ((s.startedAt ?? 0)"
+ ],
+ [
+  "aside: an old conversation resumed and left alone counts as spoken in",
+  "host",
+  "host/desk.js",
+  " && Date.parse(t.at) >= (s.startedAt ?? 0) - 1000);",
+  ");"
+ ],
+ [
+  "aside: it follows the newest of the others, not the one spoken in",
+  "host",
+  "host/desk.js",
+  "        await this.follow(pick.sessionId, 'start');\n        this.offset = pick.from;\n",
+  ""
+ ],
+ [
+  "mac: the link alone, to whatever window is in front (F6)",
+  "claude",
+  "host/claude.js",
+  "    if (cwd) { await open(cwd); await sleep(FOLDER_FIRST_MS); }\n",
+  ""
+ ],
+ [
+  "mac: no wait between the folder and the link",
+  "claude",
+  "host/claude.js",
+  "    if (cwd) { await open(cwd); await sleep(FOLDER_FIRST_MS); }",
+  "    if (cwd) await open(cwd);"
+ ],
+ [
+  "linux: the link alone, to whatever window is in front (F6)",
+  "claude",
+  "host/claude.js",
+  "  const code = cwd ? onPath('code') : null;",
+  "  const code = null;"
+ ],
+ [
+  "linux: no wait between the folder and the link",
+  "claude",
+  "host/claude.js",
+  "await startSettled(code, [cwd]); await sleep(FOLDER_FIRST_MS); }",
+  "await startSettled(code, [cwd]); }"
+ ],
+ [
+  "aside: a big file is taken for an old conversation, its first words lost",
+  "host",
+  "host/desk.js",
+  "      const old = size > 0 && (await W.conversationBegan(path) ?? 0) < (s.startedAt ?? 0) - 1000;",
+  "      const old = size > TAIL_BYTES;"
+ ],
+ [
+  "aside: an old conversation is filed again from its first word",
+  "host",
+  "host/desk.js",
+  "        this.offset = pick.from;\n",
+  ""
  ]
 ]

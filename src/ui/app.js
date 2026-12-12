@@ -1810,7 +1810,7 @@ async function act(fn, { keepOpen = false } = {}) {
 // What the operator is told when the button cannot be pressed. The full
 // sentence is on the button's tooltip; this is the version that fits a line.
 const NUDGE_BLOCKED = {
-  held_by_editor: 'the floor needs this conversation — close it in your editor, or move it back with “Open in VS Code”.',
+  held_by_editor: 'this conversation is open in another app (your editor, or claude in a terminal). Quit it there first.',
   host_offline: 'that desk’s host is offline, so nothing can be typed into its window.',
   not_hosted: 'no host is running this repo, so this desk has no window to type into.',
 };

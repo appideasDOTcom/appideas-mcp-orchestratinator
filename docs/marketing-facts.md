@@ -184,8 +184,10 @@ as held outside the floor (`host/desk.js:127-141, 333-334`).
   host was walked there on a real PC: install, Take a desk, a message, a
   permission, a question, attachments, the tray and an update (the desktop
   repo's rounds, board msgs 4321, 4326, 4332, 4340, 4360). Not walked on
-  Windows: Open in Claude (msg 4599), and Claude Code's automatic install
-  by the app (msg 4589). **Open in VS Code was walked on Windows in 0.18.6**
+  Windows: Claude Code's automatic install by the app (msg 4589). **Open in
+  Claude was walked there in 0.18.6** (2026-12-12, desktop-windows, board msg
+  10774): from the packaged app, Windows Terminal came to the front on the
+  desk's conversation. **Open in VS Code was walked on Windows in 0.18.6**
   (2026-12-12, desktop-windows on a real PC, board msgs 10737–10748): the
   packaged app's host runs VS Code's registered `vscode:` handler on the
   desk's folder and then the link (`openUrlWindows` in `host/claude.js`),
@@ -195,7 +197,8 @@ as held outside the floor (`host/desk.js:127-141, 333-334`).
   -p`, which is every one begun on the floor, and since 0.18.6 the floor
   offers VS Code only where it opens (`editorOpens` in `host/claude.js`). Say "macOS, Windows and Linux"
   for the app; for the source install's host, macOS, with Windows as the tree's
-  `install.ps1`; the two handoffs and the Claude Code install, macOS only.
+  `install.ps1`; for the two handoffs (Open in VS Code, Open in Claude), all
+  three; for the Claude Code install, macOS only.
 - Two texts in the tree still describe the window layer: `host/package.json`'s
   `description` ("in a tmux pane") and the header of `host/index.js`
   (`host/index.js:1-14`, and `ORCH_TMUX_SESSION` at line 35). Neither is
@@ -225,8 +228,8 @@ editor, or `claude` in a terminal) means nothing can be sent to it.
 | Thinking, drawn as a thought bubble | host | `host/claude.js:1163-1164` |
 | Service bell (nudge) | host; a desk whose Claude Code is not running has it started first, on its conversation | `src/floor.js:523`, `src/ui/floor.js:1880-1893`, `host/desk.js:285` |
 | Typing to a desk, Enter sends, stop interrupts; a message is delivered when Claude Code's receipt names it, and one sent while a turn runs is taken into that turn and shown as queued | host, floor-held | `src/floor.js:426`, `host/index.js:1443, 1501`, `host/agent.js:90-100`, `host/desk.js:315-322` |
-| Open in VS Code: the desk's Claude Code ends, then the conversation opens in the editor | host (macOS) | `host/index.js:1512`, `host/claude.js:481-501` |
-| Open in Claude: the desk's Claude Code ends, then a terminal of the operator's own opens on `claude --resume` of the conversation; what is said there still reaches the floor | host (macOS) | `host/index.js:1549-1565`, `host/claude.js:585-613` |
+| Open in VS Code: the desk's Claude Code ends, then the conversation opens in the editor; offered only for a conversation VS Code can open, one begun in VS Code or a terminal | host (macOS, Windows, Linux) | `host/index.js:1512`, `host/claude.js:481-501` |
+| Open in Claude: the desk's Claude Code ends, then a terminal of the operator's own opens on `claude --resume` of the conversation; what is said there still reaches the floor | host (macOS, Windows, Linux) | `host/index.js:1549-1565`, `host/claude.js:585-613` |
 | Take a desk (bind a folder from the floor, no `.mcp.json` by hand) | host | `src/floor.js:4129`, `host/dialog.js` |
 | Move an agent to another floor from its nameplate card — only the floor is picked, the desk's own folder and host do the rest; a move that ends the desk's running Claude Code opens a new conversation there, one with none running resumes its last; it lands on the new floor drawn, even a floor it left before | host | `src/floor.js:4257, 2233`, `src/ui/floor.js:660`, `host/index.js:745, 801` |
 | Several desks at once: select desks on a room, check them, and nudge, mark read or hide them together — desks whose Claude Code is running are nudged before those that must start one, a desk that cannot be nudged is named with the reason, the selection closes itself once the action is sent, and a desk it did not reach is named on the room with the reason | host for the nudge; mark read and hide need nothing beyond the board | `src/ui/floor.js:3686, 3228, 3271, 9095` |

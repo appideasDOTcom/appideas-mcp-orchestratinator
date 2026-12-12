@@ -1196,15 +1196,33 @@ that round were **core-windows** (the host half, measured on the PC) and
 - `openInEditor` ran macOS's `open -a` everywhere but Linux, so Windows
   read `spawn open ENOENT` on every press.
 - The host reads the command VS Code registers for its scheme
-  (`HKCR\vscode\shell\open\command` through System32's `reg.exe`,
-  `ORCH_HOST_REG` the suite's seam) and runs that exe itself: never through
+  (`HKCR\vscode\shell\open\command`, through one hidden PowerShell that
+  answers in base64 of UTF-8; `ORCH_HOST_REG` is the suite's stand-in for
+  that PowerShell) and runs that exe itself. Not `reg.exe`: it writes a
+  pipe in the OEM code page, so under a user named José the per-user
+  Code.exe's path came back broken, after the desk had been ended (QA's F1
+  on #94, core-windows' measurement; the same reason as `documentsDir`). A
+  read that fails is said as that, never as "not installed". Never through
   `cmd.exe` (the link's `&`), and **never with `windowsHide`**: SW_HIDE
   travels through to Code.exe's window, which came up invisible with
   nothing on the taskbar. It is the second exception after `wt.exe`.
 - **The desk's folder first, then the link.** The extension's `/open`
   reads only `session` and `prompt`, and VS Code hands a link to its last
-  active window; on another folder it starts a blank chat. Mac and Linux
-  were left as they were: nobody has measured whether they meet the same.
+  active window; on another folder it starts a blank chat. **Mac and
+  Linux do the same since #94's review** (costmo, "Fix it in 0.18.6"): the
+  link alone went to whatever window was in front there too, since day
+  one, and his way round it was to focus the right window himself ("Your
+  fix is preferable to the manual workaround"). Measured on a Mac, VS Code
+  1.149 and extension 2.1.346: the link alone, blank chat in the front
+  window; the folder, 3 s (`FOLDER_FIRST_MS`), then the link, the right
+  window and conversation; waits of 0.3 and 1 s right too, no wait wrong.
+  `open` returns at once, so the wait is fixed, and the host's other work
+  waits behind it (docs/backlog.md). On Linux the folder is opened by
+  `code`, and with none on PATH the link goes alone; not read on a VM.
+  Which window, on every platform: the one on exactly that folder,
+  whichever is in front. A duplicate ("Untitled (Workspace)") or a
+  workspace file is not matched, so somebody with only that open gets one
+  more window (Mac, and core-windows' run 7).
 - No handler registered: "not installed" in words, and nothing run (a link
   with no handler makes Windows draw its "pick an app" dialog).
 - **The foreground lock reaches VS Code too.** Walk 3 had VS Code open
@@ -1215,8 +1233,11 @@ that round were **core-windows** (the host half, measured on the PC) and
   Windows Terminal, matching VS Code's window by "<folder> - …" in its
   title. A synthetic click does not recreate the lock (core-windows'
   control came to the front 52 of 56 times without the unlock), so the
-  before/after needs a person's real input elsewhere. The call is win32
-  only, so dropping it is a mutant no Mac suite sees: the walk is its
+  before/after needs the lock itself staged: `hold-front-lock.ps1`
+  (**measure-the-desktop**, Windows) does it with nobody at the PC. Under
+  it plain `Code.exe <folder>` stayed behind and the real `openInEditor`
+  came to the front, 7 of 7, with two same-named folders open too. The
+  call is win32 only, so dropping it is a mutant no Mac suite sees: the walk is its
   proof.
 - **front-win.ps1 goes to powershell as text, never as a path** (patch
   C, `frontArgv`). In the packaged app the script is inside app.asar,
@@ -1301,6 +1322,19 @@ older than 0.18.6.
   New session pressed on the floor beside an editor already open stays the
   floor's. The host's own stop says nothing; its log line says "stepped
   aside".
+- **Only once somebody has spoken in the other one** (`spokenIn`; QA's F7
+  on #94). As first built, a `claude` or VS Code's Claude panel merely
+  opened in the folder took the agent off the floor, its messages refused,
+  with nothing said anywhere (desktop-windows' measurement). Spoken in is a
+  user or assistant turn dated since that process started, not "a
+  transcript exists": VS Code restores a folder's old Claude tabs by
+  itself, and one resumed and left alone is not somebody at work. With
+  several open, it follows the newest one spoken in: one begun by that
+  process from its first word, an older one from a little before where it
+  stood when first seen. Which it is, is the date it began, never its size:
+  the first cut took a file over 64 KB for an old one and lost the first
+  words said in it, green on the stand-in and red on `step-aside-probe.sh`,
+  because a real conversation holds over 200 KB by its first reply.
 - **An editor's conversation is said to the board as soon as it is
   followed** (`report()`'s `session`, with the outside pid), not at the
   next registration. Before, the board stayed on the desk's empty
@@ -1330,7 +1364,8 @@ after, with a read-back (that is how his desks' plugin broke on
 2026-11-27). On the scratch's own config, the two sides cannot see each
 other's conversations at all, which cost his first look.
 
-Tested by: test:claude ("Open in VS Code on Windows", "whether VS Code can
+Tested by: test:claude ("Open in VS Code on a Mac and on Linux", "Open in
+VS Code on Windows", "whether VS Code can
 open a conversation"), test:floor ("whether VS Code can open a desk's
 conversation"), test:host ("Open in VS Code on a conversation that began
 on the floor", "a desk nobody has spoken to steps aside for VS Code"),

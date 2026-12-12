@@ -659,10 +659,15 @@ export async function openInEditor({ sessionId = null, text = null, cwd = null }
   // test:host's seam, so a handback in the suite puts nothing on the
   // operator's screen. Nothing installed sets it.
   const opener = process.env.ORCH_EDITOR_OPEN;
-  if (!opener && LINUX) return openUrlLinux(url);
+  if (!opener && LINUX) return openUrlLinux(url, cwd);
   if (!opener && WINDOWS) return openUrlWindows(url, cwd);
   try {
-    await run(opener || 'open', opener ? [url] : ['-a', 'Visual Studio Code', url], { timeout: 10_000 });
+    if (opener) await run(opener, [url], { timeout: 10_000 });
+    else {
+      const open = (what) => run('open', ['-a', 'Visual Studio Code', what], { timeout: 10_000 });
+      if (cwd) { await open(cwd); await sleep(FOLDER_FIRST_MS); }
+      await open(url);
+    }
     return { ok: true, url };
   } catch (err) {
     return { ok: false, error: (err?.stderr || err?.message || String(err)).trim() };
@@ -678,8 +683,16 @@ export async function openInEditor({ sessionId = null, text = null, cwd = null }
  * long as the app it launched (gio on some desktops), and the host's line is
  * the one that delivers messages.
  */
-async function openUrlLinux(url) {
+async function openUrlLinux(url, cwd) {
   const tried = [];
+  // The folder by VS Code's own `code`: xdg-open on a folder is the file
+  // manager. With no `code` on PATH the link goes alone, as it did.
+  const code = cwd ? onPath('code') : null;
+  if (code) {
+    try { await startSettled(code, [cwd]); await sleep(FOLDER_FIRST_MS); } catch (err) {
+      return { ok: false, error: `VS Code did not open ${cwd}: ${err?.message ?? err}` };
+    }
+  }
   for (const [cmd, args] of [['xdg-open', [url]], ['code', ['--open-url', url]]]) {
     const exe = onPath(cmd);
     if (!exe) continue;
@@ -692,6 +705,21 @@ async function openUrlLinux(url) {
   // with "The specified location is not supported". Said as what it means.
   return { ok: false, error: `VS Code did not open: nothing on this machine opens VS Code's links, so VS Code (with the Claude Code extension) is not installed here${tried.length ? ` (${tried.join('; ')})` : ''}.` };
 }
+
+// On a Mac and on Linux the desk's folder is opened first, then, this long
+// after, the link (costmo, 2026-12-12, "Fix it in 0.18.6"; Windows does the
+// same in openUrlWindows). VS Code hands a link to its front window, and on
+// another folder the extension starts a blank chat there, with the desk
+// already ended: it had always done so, and the operator's way round it was
+// to bring the right window to the front himself. Measured on real VS Code
+// 1.149 and extension 2.1.346 on a Mac: a folder's new window was in front
+// 0.9 s after `open`, and the link reached it at waits of 0.3, 1 and 3 s;
+// with no wait it went to the old front window. A window already on the
+// folder is the one used, whichever is in front; a window duplicated from it,
+// or a workspace file holding it, is not, and "Your fix is preferable to the
+// manual workaround" was his answer to that. `open` returns at once, so the
+// wait is a fixed one, and the host's other work waits behind it.
+const FOLDER_FIRST_MS = Number(process.env.ORCH_OPEN_SETTLE_MS ?? 3000);
 
 /**
  * Windows has no `open -a`. What opens a `vscode://` link there is the
@@ -716,7 +744,13 @@ async function openUrlLinux(url) {
  *     app" dialog on the operator's screen.
  */
 async function openUrlWindows(url, cwd, { query = vscodeHandler } = {}) {
-  const handler = await query();
+  let handler;
+  try { handler = await query(); } catch (err) {
+    // Not "not installed": nobody knows that when the read itself failed.
+    const why = String(err?.message ?? err);
+    warn(`VS Code's link handler could not be read from the registry: ${why}`);
+    return { ok: false, error: `VS Code did not open: which program opens VS Code's links could not be read from this machine's registry (${why}).` };
+  }
   if (!handler) return { ok: false, error: 'VS Code did not open: nothing on this machine opens VS Code\'s links, so VS Code (with the Claude Code extension) is not installed here.' };
   try {
     // startSettled sets no windowsHide, and must not: hidden, Code.exe's own
@@ -740,26 +774,43 @@ async function openUrlWindows(url, cwd, { query = vscodeHandler } = {}) {
 /**
  * The command Windows runs for a `vscode://` link, as an exe and its
  * arguments, or null when nothing is registered. HKCR is HKCU's classes over
- * HKLM's, so a per-user install and a system one are both read here.
+ * HKLM's, so a per-user install and a system one are both read here. A read
+ * that fails or times out throws, so it is never said as "not installed".
+ *
+ * Read as documentsDir reads Documents, and not with reg.exe for the same
+ * reason: a per-user VS Code sits under C:\Users\<name>, reg.exe writes the
+ * pipe in the OEM code page, and under a user named José the path came back
+ * as "Jos\uFFFD" (设计师 as "???", Łukasz as "Lukasz"), so Open in VS Code
+ * ended the desk and then read ENOENT (QA's #94 review, measured by
+ * core-windows, 2026-12-12). GetValue expands a REG_EXPAND_SZ itself and
+ * leaves a REG_SZ as it is. "-" is "nothing registered": it is not base64,
+ * and an answer of nothing at all is a read that failed. A per-user key this
+ * user may not read is "-" too: Windows itself answers "not there" for it
+ * through HKCR (measured the same day), so nothing opens the links then.
  */
-// System32's own reg.exe by its path, not whatever PATH finds first.
-// ORCH_HOST_REG is test:claude's seam for a stand-in, as ORCH_EDITOR_OPEN is
-// test:host's; nothing installed sets it.
-const REG = process.env.ORCH_HOST_REG
-  || (process.platform === 'win32' ? join(process.env.SystemRoot || process.env.SYSTEMROOT || 'C:\\Windows', 'System32', 'reg.exe') : 'reg.exe');
+const HANDLER_PS = "$ErrorActionPreference = 'Stop'; $v = $null; "
+  + "$k = [Microsoft.Win32.Registry]::ClassesRoot.OpenSubKey('vscode\\shell\\open\\command'); if ($k) { $v = $k.GetValue('') }; "
+  + "if ($v) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$v)) } else { '-' }";
+const HANDLER_TIMEOUT_MS = 10_000;
 export async function vscodeHandler({ exec = run } = {}) {
   let out;
   try {
-    out = (await exec(REG, ['query', 'HKCR\\vscode\\shell\\open\\command', '/ve'], { encoding: 'utf8', timeout: 5000, windowsHide: true })).stdout;
-  } catch { return null; }
-  return parseHandler(out);
+    // ORCH_HOST_REG is test:claude's seam: a stand-in run in PowerShell's
+    // place, as ORCH_EDITOR_OPEN is test:host's; nothing installed sets it.
+    out = (await exec(process.env.ORCH_HOST_REG || docsPowerShell(), ['-NoProfile', '-NonInteractive', '-Command', HANDLER_PS], { encoding: 'utf8', timeout: HANDLER_TIMEOUT_MS, windowsHide: true })).stdout;
+  } catch (err) {
+    if (err?.killed) throw new Error(`PowerShell gave no answer within ${HANDLER_TIMEOUT_MS / 1000} s`);
+    throw new Error(String(err?.stderr ?? '').trim().split(/\r?\n/)[0] || (err?.code != null ? `PowerShell: ${err.code}` : String(err?.message ?? err)));
+  }
+  const said = String(out ?? '').trim();
+  if (said === '-') return null;
+  if (!said || !/^[A-Za-z0-9+/]+={0,2}$/.test(said)) throw new Error(`PowerShell answered ${JSON.stringify(said.slice(0, 80))}`);
+  return parseHandler(Buffer.from(said, 'base64').toString('utf8'));
 }
 
-/** `reg query … /ve` output to { exe, args }: the (Default) REG_SZ value, split as Windows splits a command line's quoted parts. */
-export function parseHandler(out) {
-  const m = /REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/m.exec(String(out ?? ''));
-  if (!m) return null;
-  const parts = [...m[1].matchAll(/"([^"]*)"|(\S+)/g)].map((x) => x[1] ?? x[2]);
+/** A registered command line to { exe, args }, split as Windows splits its quoted parts; null when it is not an exe's. */
+export function parseHandler(command) {
+  const parts = [...String(command ?? '').matchAll(/"([^"]*)"|(\S+)/g)].map((x) => x[1] ?? x[2]);
   if (!parts.length || !/\.exe$/i.test(parts[0])) return null;
   const args = parts.slice(1);
   if (!args.some((a) => /%1|%l/i.test(a))) args.push('%1');
@@ -927,7 +978,11 @@ function pickTerminal() {
 // the folder dialog's backend is `parent`, so that file is not reached there.
 const FRONT_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'front-win.ps1');
 const FRONT_WAIT_MS = 5000;
-const psQuote = (v) => `'${String(v).replace(/'/g, "''")}'`;
+// PowerShell ends a '…' string at any of five characters, not one: ' and the
+// curly U+2018 to U+201B. A folder named "Chris’s app" was a parse error, and
+// one named "x’ (Write-Host hi) #" ran its command (QA's #94 review, measured
+// by core-windows, 2026-12-12). Doubled, each is itself.
+const psQuote = (v) => `'${String(v).replace(/['\u2018-\u201B]/g, '$&$&')}'`;
 /**
  * front-win.ps1's command line: a window titled `title`, or, with `proc`
  * (an image name, "Code"), the window of that process on the folder named
@@ -1455,6 +1510,18 @@ function personText(content) {
  * exchange reported like any other. Guessing this from "is this the first
  * read" instead silently loses the first turns of every new session.
  */
+/** When a conversation was begun, in ms: the first time written in its file; null when none is in its first 64 KB. */
+export async function conversationBegan(path) {
+  const { open } = await import('node:fs/promises');
+  let fh;
+  try { fh = await open(path, 'r'); } catch { return null; }
+  try {
+    const buf = Buffer.alloc(64 * 1024);
+    const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+    const at = Date.parse(/"timestamp"\s*:\s*"([^"]+)"/.exec(buf.toString('utf8', 0, bytesRead))?.[1] ?? '');
+    return Number.isFinite(at) ? at : null;
+  } catch { return null; } finally { await fh.close(); }
+}
 export async function transcriptSize(path) {
   try {
     const { stat } = await import('node:fs/promises');
