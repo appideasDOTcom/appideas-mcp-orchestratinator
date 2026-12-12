@@ -11,7 +11,14 @@ find the thread.
 - **When the window a desk stepped aside for closes and a silent one is
   open in the folder, the desk moves to the silent one** (QA, `Desk.watch`
   in `host/desk.js`): while the desk runs nothing it follows the newest of
-  the others, spoken in or not.
+  the others, spoken in or not. A desk that was handed to VS Code or a
+  terminal does not since F11 (`handOff`).
+- **A host restarted after Open in VS Code or Open in Claude forgets the
+  handoff** (`Desk.handed` is in memory), so an old tab in the folder can
+  take that desk as before F11. QA's call: fine for 0.18.6.
+- **While VS Code asks "Trust this folder in Claude Code?", the desk reads
+  held by nobody** (QA): no Claude Code runs there yet, so The floor can
+  take the conversation back although VS Code shows it.
 - **The refusal drawn on "Open in…" is cut before "Open it in Claude
   instead"**, the part that says what to do (QA, `src/ui/floor.js`).
 - **Tab leaves the "Open in…" menu open** (QA).

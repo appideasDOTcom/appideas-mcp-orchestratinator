@@ -115,7 +115,7 @@
   "aside: an old conversation resumed and left alone counts as spoken in",
   "host",
   "host/desk.js",
-  " && Date.parse(t.at) >= (s.startedAt ?? 0) - 1000);",
+  " && Date.parse(t.at) >= since);",
   ");"
  ],
  [
@@ -178,15 +178,15 @@
   "aside: a script's claude -p takes the desk (F8)",
   "host",
   "host/desk.js",
-  "        if (W.EDITOR_HIDDEN_ENTRYPOINTS.has(s.entrypoint)) continue;\n",
-  ""
+  " || W.EDITOR_HIDDEN_ENTRYPOINTS.has(s.entrypoint)) continue;",
+  ") continue;"
  ],
  [
   "aside: an editor opened before the desk was started takes it",
   "host",
   "host/desk.js",
-  " || !((s.startedAt ?? 0) > started)) continue;",
-  ") continue;"
+  "this.newestSpoken(others.filter((s) => (s.startedAt ?? 0) > started));",
+  "this.newestSpoken(others);"
  ],
  [
   "archive: an editor's conversation said again by a restarted host wakes the floor",
@@ -194,5 +194,33 @@
   "src/floor.js",
   "      if (moved || !ev.outside) store.wakeChannel(",
   "      store.wakeChannel("
+ ],
+ [
+  "handed: the desk follows the newest other Claude Code after a handoff (F11)",
+  "host",
+  "host/desk.js",
+  "      if (handed && !pinnedOther && !its) {",
+  "      if (false) {"
+ ],
+ [
+  "handed: a desk is stuck on the handed conversation for good",
+  "host",
+  "host/desk.js",
+  "        if (pick) await this.followOther(pick.heard);\n      } else {",
+  "      } else {"
+ ],
+ [
+  "handed: the other tab's Claude still writing takes the desk",
+  "host",
+  "host/desk.js",
+  "since: handed.at, roles: ['user'] }",
+  "since: handed.at }"
+ ],
+ [
+  "handed: The floor resumes the folder's newest for a desk handed over unspoken",
+  "host",
+  "host/desk.js",
+  "    if (pinned && this.handed?.id === pinned && !(await W.transcriptSize(W.transcriptPath(this.cwd, pinned)))) return null;\n",
+  ""
  ]
 ]

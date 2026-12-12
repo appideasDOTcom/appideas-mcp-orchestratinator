@@ -2303,6 +2303,7 @@ class Host {
           this.emit({ type: 'error', channel: desk.channel, agent: desk.agent, code: 'editor_cannot_open', message: W.EDITOR_CANNOT_OPEN }, true);
           break;
         }
+        desk.handOff(id);
         await desk.stop();
         desk.handedOffAt = Date.now();
         const opened = await W.openInEditor({ sessionId: id, cwd: desk.cwd });
@@ -2342,6 +2343,7 @@ class Host {
           break;
         }
         const id = desk.sessionId ?? await desk.resumeId();
+        desk.handOff(id);
         await desk.stop();
         desk.handedOffAt = Date.now();
         const t = await W.openInTerminal({ cwd: desk.cwd, sessionId: id });

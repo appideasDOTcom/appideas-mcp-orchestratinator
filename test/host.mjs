@@ -1598,6 +1598,104 @@ try {
     assert(!!(await heldBy('free', 'floor', SESSION_ID, 3000)) && pidIn(REPO) === ownFree, 'a desk that has been spoken to does not step aside: still the floor\'s, on its own conversation');
     other.kill();
     dropRosterEntry(other.pid);
+
+    // QA's F11 on #94, from desktop-windows' walk: VS Code opens the desk's
+    // folder, puts an old Claude tab of it back, and only then opens the
+    // conversation handed over. The panel showed the old one from then on,
+    // and Open on the floor resumed it.
+    console.log('\na conversation handed to VS Code or a terminal stays the desk\'s (0.18.6)');
+    const hand = `${FIX}/repo-hand`;
+    mkdirSync(hand, { recursive: true });
+    writeFileSync(`${hand}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'hand', 'X-Orchestratinator-Key': KEY } } } }, null, 2));
+    eq((await json('/api/floor/rescan', {})).status, 200, 'the fixture: a new folder is found');
+    assert(await until(async () => (deskOf(await floor(), 'hand')?.hosted?.live === true ? true : null), 10000), 'the fixture: and hosted');
+    nextFreshId('hand-1');
+    const handMark = await lastId('hand');
+    await chat('hand', 'the one to hand over');
+    assert(!!(await until(async () => (await newRows(handMark, 'hand')).find((r) => r.role === 'assistant') ?? null, 15000)) && !!(await heldBy('hand', 'floor', 'hand-1')), 'the fixture: a desk that has been spoken to, on a conversation of its own');
+    said(hand, 'old-tab-1', 'ot-1', 'from an old tab', Date.now() - 86_400_000);
+    const open = (id, name = 'VS Code') => {
+      const p = spawn('sleep', ['300'], { stdio: 'ignore' });
+      rosterEntry(p.pid, hand, id, name);
+      return () => { p.kill(); dropRosterEntry(p.pid); };
+    };
+    const onIt = async () => [deskOf(await floor(), 'hand')?.hosted?.held ?? null, deskOf(await floor(), 'hand')?.hosted?.session_id];
+    const give = async (how) => {
+      eq((await json(`/api/floor/${how}`, { channel: CH, agent: 'hand' })).status, 200, `the fixture: ${how === 'claude' ? 'Open in Claude' : 'Open in VS Code'} is taken`);
+      assert(await until(() => (pidIn(hand) ? null : true), 10000), 'the fixture: the desk\'s Claude Code has ended for it');
+    };
+    const toFloor = async (what) => {
+      const at = argvLog().length;
+      assert(await until(async () => ((await onIt())[0] === null ? true : null), 10000), 'the fixture: nothing holds the desk');
+      eq((await json('/api/floor/open', { channel: CH, agent: 'hand' })).status, 200, 'the fixture: The floor is pressed');
+      assert(!!(await heldBy('hand', 'floor', 'hand-1', 15000)) && /--resume hand-1$/.test((await launchedSince(at)).at(-1) ?? ''), what);
+    };
+
+    await give('handback');
+    let closeOld = open('old-tab-1');
+    await sleep(2000);
+    eq(await onIt(), [null, 'hand-1'], 'Open in VS Code, and an old tab of the folder comes back first: the desk stays on the conversation it handed over');
+    let closeIts = open('hand-1');
+    assert(!!(await heldBy('hand', 'editor', 'hand-1', 10000)), 'which then opens there, and the editor holds the desk on it');
+    closeIts();
+    await sleep(2000);
+    eq(await onIt(), [null, 'hand-1'], 'closed again with the old tab still open, the desk is still on it');
+    await toFloor('and The floor brings that conversation back, not the old tab\'s');
+
+    // The old tab is open already when the button is pressed, and the
+    // conversation never opens: VS Code's own question was canceled.
+    await give('handback');
+    await sleep(2000);
+    eq(await onIt(), [null, 'hand-1'], 'the old tab open before the press takes nothing either');
+    await toFloor('and a conversation that never opened in VS Code is brought back by The floor');
+
+    await give('claude');
+    await sleep(2000);
+    eq(await onIt(), [null, 'hand-1'], 'Open in Claude: the same, with the old tab open in the folder');
+    closeIts = open('hand-1', 'a terminal');
+    assert(!!(await heldBy('hand', 'editor', 'hand-1', 10000)), 'and the terminal holds the desk on the conversation handed over');
+    // Its own window moves on (/clear, /resume): followed at once, as ever.
+    closeIts();
+    assert(await until(async () => ((await onIt())[0] === null ? true : null), 10000), 'the fixture: closed there');
+    const term = spawn('sleep', ['300'], { stdio: 'ignore' });
+    rosterEntry(term.pid, hand, 'hand-1', 'a terminal');
+    assert(!!(await heldBy('hand', 'editor', 'hand-1', 10000)), 'the fixture: in a terminal again');
+    rosterEntry(term.pid, hand, 'hand-2', 'a terminal');
+    assert(!!(await heldBy('hand', 'editor', 'hand-2', 10000)), 'a /clear in that terminal takes the desk with it');
+    rosterEntry(term.pid, hand, 'hand-1', 'a terminal');
+    assert(!!(await heldBy('hand', 'editor', 'hand-1', 10000)), 'and back');
+    term.kill();
+    dropRosterEntry(term.pid);
+
+    // Closed, and a person writes in the other one: that takes the desk, so
+    // it is never stuck. Its Claude still writing does not.
+    await sleep(1500);
+    appendFileSync(transcriptOf(hand, 'old-tab-1'), `${JSON.stringify({ type: 'assistant', uuid: 'ot-2', timestamp: new Date().toISOString(), sessionId: 'old-tab-1', message: { role: 'assistant', content: [{ type: 'text', text: 'still at work' }] } })}\n`);
+    await sleep(1500);
+    eq(await onIt(), [null, 'hand-1'], 'the old tab\'s Claude still writing does not take the desk');
+    said(hand, 'old-tab-1', 'ot-3', 'now over here');
+    assert(!!(await heldBy('hand', 'editor', 'old-tab-1', 10000)), 'a person writing there does, with the conversation handed over closed');
+    assert(!!(await until(async () => (await newRows(handMark, 'hand')).find((r) => /now over here/.test(r.text)) ?? null, 10000)), 'and what they wrote reaches the floor');
+    eq((await newRows(handMark, 'hand')).filter((r) => /from an old tab/.test(r.text)).length, 0, 'with none of that tab\'s past');
+    closeOld();
+    // Handed over before anybody has spoken to the desk (QA).
+    assert(await until(async () => ((await onIt())[0] === null ? true : null), 10000), 'the fixture: the old tab closed');
+    const freshAt = argvLog().length;
+    const blank = await (await json('/api/floor/desks/new', { channel: CH, agents: ['hand'] })).json();
+    eq([blank.results?.map((r) => r.ok), (await launchedSince(freshAt)).length], [[true], 1], 'the fixture: a new session, nobody speaking in it');
+    const empty = await until(async () => { const [held, sid] = await onIt(); return held === 'floor' && sid !== 'old-tab-1' ? sid : null; }, 10000);
+    assert(!!empty, 'the fixture: held by the floor, on a conversation of its own');
+    await give('handback');
+    closeOld = open('old-tab-1');
+    await sleep(2000);
+    eq(await onIt(), [null, empty], 'a desk nobody has spoken to, handed over with the old tab coming back: it does not go to the old tab');
+    const emptyAt = argvLog().length;
+    eq((await json('/api/floor/open', { channel: CH, agent: 'hand' })).status, 200, 'the fixture: The floor is pressed');
+    const emptyRun = await launchedSince(emptyAt);
+    assert(!!(await heldBy('hand', 'floor', undefined, 10000)) && emptyRun.length === 1 && !/--resume/.test(emptyRun[0]) && (await onIt())[1] !== 'old-tab-1', 'and The floor starts it on a new conversation, not the old tab\'s');
+    closeOld();
+    rmSync(`${hand}/.mcp.json`);
+    await json('/api/floor/rescan', {});
   }
   // A desk whose .mcp.json key is `${ORCH_TEST_PANE_KEY}`, which nothing
   // here sets (QA, PR #52 finding 1; costmo's ruling B). The desk's Claude

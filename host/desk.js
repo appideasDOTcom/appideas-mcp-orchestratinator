@@ -83,6 +83,7 @@ export class Desk {
     this.editorFor = null;        // the conversation editorOpens is about
     this.editorOpens = null;      // whether VS Code can open it (W.editorOpens): true, false, null unknown
     this.outsidePid = null;
+    this.handed = null;           // the conversation Open in VS Code or Open in Claude gave away (handOff)
     this.heardIn = new Map();     // pid -> what spokenIn has read of another Claude Code's conversation here
     this.offset = 0;
     this.subOffsets = new Map();
@@ -165,6 +166,7 @@ export class Desk {
       this.attach(proc);
       proc.start();
       this.proc = proc;
+      this.handed = null;
       this.sessionId = id;
       this.host.notePids?.();
       if (id && id !== this.lastSessionId) await this.follow(id, 'tail');
@@ -276,6 +278,9 @@ export class Desk {
   async resumeId() {
     if (this.sessionId) return this.sessionId;
     const pinned = this.lastSessionId;
+    // Handed over before anybody spoke in it: there is nothing on disk to go
+    // back to, and the folder's newest is whatever old tab VS Code put back.
+    if (pinned && this.handed?.id === pinned && !(await W.transcriptSize(W.transcriptPath(this.cwd, pinned)))) return null;
     const pick = await W.resumable(this.where, pinned, { seatPids: this.host.seatPids?.() ?? new Set() });
     if (pick.note) this.told(pick.note, pick.id ?? pinned);
     if (pick.id && pick.id !== pinned) await this.follow(pick.id);
@@ -586,27 +591,54 @@ export class Desk {
    * said in it (step-aside-probe.sh, red on a real Claude Code and green on
    * the stand-in's small files).
    */
-  async spokenIn(s) {
+  async spokenIn(s, { since = (s.startedAt ?? 0) - 1000, roles = ['user', 'assistant'] } = {}) {
     const path = W.transcriptPath(this.cwd, s.sessionId);
     let h = this.heardIn.get(s.pid);
-    if (h?.id !== s.sessionId) {
+    if (h?.id !== s.sessionId || h.since !== since) {
       const size = await W.transcriptSize(path);
       const old = size > 0 && (await W.conversationBegan(path) ?? 0) < (s.startedAt ?? 0) - 1000;
       const from = old ? size : 0;
       const subs = new Map();
       if (old) for (const sub of await W.subagentTranscripts(path)) subs.set(sub.path, await W.transcriptSize(sub.path));
-      h = { id: s.sessionId, from, subs, offset: from, joinedAt: old ? Date.now() : 0, spoken: false };
+      h = { id: s.sessionId, since, from, subs, offset: from, joinedAt: old ? Date.now() : 0, spoken: false };
       this.heardIn.set(s.pid, h);
     }
     if (!h.spoken && await W.transcriptSize(path) > h.offset) {
       const r = await W.readTranscript(path, { after: h.offset });
       if (r.ok) {
         h.offset = r.offset;
-        h.spoken = r.turns.some((t) => (t.role === 'user' || t.role === 'assistant') && Date.parse(t.at) >= (s.startedAt ?? 0) - 1000);
+        h.spoken = r.turns.some((t) => roles.includes(t.role) && Date.parse(t.at) >= since);
       }
     }
     return h.spoken ? h : null;
   }
+
+  /**
+   * The newest of those Claude Codes somebody has spoken in (spokenIn), or
+   * null. Never a script's `claude -p`, which is not a person in VS Code or
+   * a terminal (QA's F8 on #94): it speaks, ends, and the desk's first
+   * message would go on with the script's conversation.
+   */
+  async newestSpoken(list, how) {
+    let pick = null;
+    for (const s of list) {
+      if (!s.sessionId || s.sessionId === this.lastSessionId || W.EDITOR_HIDDEN_ENTRYPOINTS.has(s.entrypoint)) continue;
+      const heard = await this.spokenIn(s, how?.(s));
+      if (heard && (s.startedAt ?? 0) > (pick?.startedAt ?? 0)) pick = { ...s, heard };
+    }
+    return pick;
+  }
+
+  /**
+   * The conversation is being given to VS Code or to a terminal. Said before
+   * this desk's Claude Code is stopped, and kept until one is started here
+   * again: while the desk runs nothing it follows the newest other Claude
+   * Code in its folder (watch), and VS Code puts a folder's old Claude tabs
+   * back by itself as it opens it. One of those came up 2 s before the
+   * conversation handed over, the panel showed it from then on, and Open on
+   * the floor resumed it (QA's F11 on #94, desktop-windows' walk).
+   */
+  handOff(id) { this.handed = id ? { id, at: Date.now(), pid: null } : null; }
 
   /** Follow the conversation spokenIn heard somebody in, from where it says. */
   async followOther(h) {
@@ -682,16 +714,7 @@ export class Desk {
     // and by name: the newest of the others may be one nobody spoke in.
     if (this.running && !this.stopping && others.length) {
       const started = this.proc.startedAt ?? Infinity;
-      let pick = null;
-      for (const s of others) {
-        if (!s.sessionId || s.sessionId === this.lastSessionId || !((s.startedAt ?? 0) > started)) continue;
-        // A script's `claude -p`, not a person in VS Code or a terminal
-        // (QA's F8 on #94): it speaks, ends, and the desk's first message
-        // would go on with the script's conversation.
-        if (W.EDITOR_HIDDEN_ENTRYPOINTS.has(s.entrypoint)) continue;
-        const heard = await this.spokenIn(s);
-        if (heard && (s.startedAt ?? 0) > (pick?.startedAt ?? 0)) pick = { ...s, heard };
-      }
+      const pick = await this.newestSpoken(others.filter((s) => (s.startedAt ?? 0) > started));
       if (pick && await this.idleOwn()) {
         log(`${this.label}: its own Claude Code (pid ${this.proc.pid}) had not been spoken to, so it stepped aside for the conversation begun in its folder by pid ${pick.pid} (${pick.sessionId})`);
         await this.stop();
@@ -701,11 +724,23 @@ export class Desk {
     for (const pid of this.heardIn.keys()) if (!others.some((s) => s.pid === pid)) this.heardIn.delete(pid);
     // A conversation taken up somewhere else while this desk has none running
     // is followed there: what is said in a terminal or an editor still
-    // reaches the floor.
+    // reaches the floor. One that was handed over (handOff) is kept through
+    // every other Claude Code in the folder, whether or not it has shown up
+    // yet and after it closes, until a person writes in another, or its own
+    // window goes to another conversation (/clear, /resume).
     if (!this.running && others.length) {
+      const handed = this.handed?.id === this.lastSessionId ? this.handed : null;
       const pinnedOther = others.find((s) => s.sessionId === this.lastSessionId);
-      const newest = pinnedOther ?? others.reduce((a, b) => ((b.startedAt ?? 0) > (a.startedAt ?? 0) ? b : a));
-      if (newest.sessionId && newest.sessionId !== this.lastSessionId) await this.follow(newest.sessionId, (newest.startedAt ?? 0) >= this.since);
+      if (handed && pinnedOther) handed.pid = pinnedOther.pid;
+      const its = handed && !pinnedOther ? others.find((s) => s.pid === handed.pid && s.sessionId) : null;
+      if (handed && !pinnedOther && !its) {
+        const pick = await this.newestSpoken(others, () => ({ since: handed.at, roles: ['user'] }));
+        if (pick) await this.followOther(pick.heard);
+      } else {
+        const newest = pinnedOther ?? its ?? others.reduce((a, b) => ((b.startedAt ?? 0) > (a.startedAt ?? 0) ? b : a));
+        if (its) handed.id = its.sessionId;
+        if (newest.sessionId && newest.sessionId !== this.lastSessionId) await this.follow(newest.sessionId, (newest.startedAt ?? 0) >= this.since);
+      }
     }
     const outside = others.find((s) => s.sessionId === this.lastSessionId) ?? null;
     // An earlier host's tmux window on the conversation (0.14.x, left by an

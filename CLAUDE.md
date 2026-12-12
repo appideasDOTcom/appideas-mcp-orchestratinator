@@ -1341,6 +1341,16 @@ older than 0.18.6.
   desk's first message went on with the script's conversation. The roster's
   `entrypoint` says it (`EDITOR_HIDDEN_ENTRYPOINTS`); one that names none
   counts as a person's.
+- **A conversation handed over stays the desk's** (`handOff`,
+  `Desk.handed`; QA's F11 on #94). While a desk runs nothing it follows
+  the newest other Claude Code in its folder, and VS Code puts a folder's
+  old Claude tabs back as it opens the folder. One came up 2 s before the
+  handed conversation on desktop-windows' walk: the panel showed it and The
+  floor resumed it. So after Open in VS Code or Open in Claude the desk
+  stays on that conversation, before it shows up and after it closes, until
+  a person writes in another (their Claude still writing does not count),
+  the handed window itself goes to another (/clear, /resume), or the
+  desk's own Claude Code starts.
 - **An editor's conversation said again does not wake an archived floor**
   (the `session` event's `outside`, src/floor.js): a host that restarts
   says it, and nothing started.
