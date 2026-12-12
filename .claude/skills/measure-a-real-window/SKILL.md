@@ -630,6 +630,13 @@ measure against — see "A background session" below — and stop only that.
 
 ## The probe inherits your environment
 
+**Since 0.15.0 the same holds for a `claude -p` probe** (core-windows,
+0.18.6): one started from inside an agent's own Claude Code inherits its
+`CLAUDE*` markers and is written as a child session (`derived-from … via
+subprocess`), which is not what a desk writes, and cost one false reading.
+Unset every `CLAUDE*` variable first, as `windowEnv()` does for a desk
+(`PARENT_SESSION` in `host/claude.js`).
+
 A fresh `tmux -L probe` server takes its environment from whoever starts it,
 and when that is a Bash tool inside a Claude Code session the pane gets
 `CLAUDECODE=1`, `CLAUDE_CODE_ENTRYPOINT=claude-vscode`, `CLAUDE_CODE_SESSION_ID`

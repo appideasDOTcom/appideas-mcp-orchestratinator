@@ -219,6 +219,20 @@ Traps that cost a round each:
   the wizard's half is the same code on every platform and is held by
   test:floor, test:host and check-team.
 
+- **Synthetic input does not reproduce the foreground lock** (core-windows,
+  0.18.6). mouse_event or SendKeys from a script, even from probe-task.ps1's
+  hidden task, left the no-unlock control coming to the front 52 of 56
+  times. Only a person's real input in another window showed "behind, the
+  taskbar button flashes". So a before/after of an unlock needs costmo to
+  click somewhere on the PC first: ask him by dialog, then press.
+- **Pressing a native dialog with no mouse**: EnumChildWindows on the
+  `#32770` window lists its buttons (`&Save`, `Do&n't Save`, …), and
+  `BM_CLICK` (0x00F5) sent to a button's handle presses it with no focus
+  needed. SendKeys into VS Code's command palette lost the typed text.
+- **front-win.ps1 `-Process <image> <folder>`** brings any app's window on a
+  folder forward by hand (it matches "<folder> - …" in the title), the
+  unlock Open in VS Code uses.
+
 ### Driving a dialog the browser opens, without a person's hands
 
 Task 356 (2026-11-24, pc-developer, Windows 11 26300, Chrome with the

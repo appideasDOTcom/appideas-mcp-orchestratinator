@@ -1008,6 +1008,9 @@ review of PR #55 (Info 4):
   FINISH", which reads as the machine. A wait that only sets up the next
   step may stay bare; one that *is* the claim goes through `ok()`.
   `check-chat-controls.mjs` had the same at the selects being dimmed.
+  **And the verdict line is `PASS · N of N`, never a bare `PASS`**
+  (0.18.6, check-open-in): `run-page-mutants.mjs` reads the count, and a
+  bare `PASS` made a green control read "THE CHECK DID NOT FINISH".
   Rows alone were not enough: with the Nudge's `doneActing` out, the
   check printed twelve ✗ and then died on a `press` of a line that was not
   drawn, still with no verdict (QA, at d5c391b). So the three checks that

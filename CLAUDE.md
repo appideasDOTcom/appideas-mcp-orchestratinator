@@ -418,9 +418,20 @@ on was measured on 2.1.330 before it was built
   desktop app the host is a utility process with no console, so a child
   without it opens a console window of its own, and `claude auth status`
   runs at every heartbeat. The Docker install's host runs under
-  `conhost --headless` and never showed it. The exception is `wt.exe`
-  (Open in Claude), which is meant to be seen. A new spawn in `host/` takes
-  the flag; it does nothing off Windows, so only the PC can prove it.
+  `conhost --headless` and never showed it. The exceptions are `wt.exe`
+  (Open in Claude) and Code.exe (Open in VS Code, 0.18.6), which are meant
+  to be seen: on a GUI program the flag is SW_HIDE, and Code.exe's window
+  came up invisible with nothing on the taskbar. A new spawn in `host/`
+  takes the flag unless it opens a window for the person; it does nothing
+  off Windows, so only the PC can prove it.
+- **Any `.ps1` the host runs goes to powershell as text, never as a
+  path** (0.18.6, patch C): in the packaged app it is inside app.asar,
+  which powershell.exe cannot open. `-EncodedCommand` with
+  `$ProgressPreference='SilentlyContinue'` (`frontArgv`). dialog-win.ps1 is
+  still run by path because under the app the folder dialog's backend is
+  `parent`, and install.ps1 is the Docker install's. Quick proof that a
+  packaged host reads inside app.asar: its startup line `build <v> … ·
+  protocol <n>` (update.js reads host/package.json there).
 - **Claude Code's own records are never somebody's words**: a `<synthetic>`
   assistant record is a `context` line labeled `synthetic` ("No response
   requested."), "[Request interrupted by user…]" is a `context` line
@@ -1295,7 +1306,19 @@ older than 0.18.6.
   next registration. Before, the board stayed on the desk's empty
   conversation for up to a heartbeat (60 s). test:host's row read it red.
 - What is still Claude Code's, and not changed: a conversation begun on the
-  floor never appears in VS Code's list (above).
+  floor never appears in VS Code's list (above). The extension also hides one whose first and
+  last parentUuid records carry `nestedSession: true`, or whose
+  sessionKind is daemon; its panel lists hidden ones only with the
+  `claudeCode.claudeProcessWrapper` setting, and `CLAUDE_CODE_ENTRYPOINT=cli`
+  is ignored under `-p` (core-windows).
+- **When the VS Code extension updates, read its rule again.**
+  `EDITOR_HIDDEN_ENTRYPOINTS` and `editorOpensText` copy the extension's own
+  filter (2.1.346's `fwe`). Find it with `command grep -o -e 'sdk-cli[^;]\{0,200\}'
+  ~/.vscode/extensions/anthropic.claude-code-*/extension.js`. If the
+  hidden set or the head-then-tail rule moved, `editor_opens` is wrong
+  and the menu offers or hides VS Code wrongly. core-windows' proof that
+  the entrypoint alone decides: the same transcript with only `sdk-cli`
+  changed to `cli` opened.
 - Measured on a real Claude Code: `step-aside-probe.sh`
   (**measure-a-real-window**, 17), PASS on 2.1.346.
 
@@ -6602,6 +6625,16 @@ record.
   adds to PATH is seen only by processes started after the install. psmux,
   which the window layer needed there, is not used. **The process path has
   not been measured on Windows** (the second spike's last line).
+- **Working from the PC** (core-windows, 0.18.6): Bash's `node -e`,
+  heredocs and quoting eat backslashes (`\v` became a vertical tab twice:
+  a bogus VS Code file, then a powershell ENOENT), so write probe scripts
+  to files or use forward slashes. test:claude on win32 has about ten rows
+  red by nature (POSIX paths, `sh` stand-ins); a Windows lane runs the
+  pure rows and leaves the rest to the Mac. A patch is built on a scratch
+  base (`git archive -o x.tar`, then `tar -xf x.tar --force-local`), and
+  `send_file` reads only the desk's folder or its attachments (`data/` is
+  gitignored and works); a note is at most 2,000 characters. costmo will
+  pull develop to the PC when a Windows lane needs the committed tree.
 - **Paths are a machine's own.** The board (Linux, in a container) takes
   `/…` or a drive (`C:\` or `C:/`) as absolute and compares a drive path
   with separators and case folded (`isAbsPath`, `underRoots`, `baseName` in
@@ -6774,6 +6807,19 @@ resume's fallback, the environment. A suite killed halfway leaves a server
 on its port (8896 for the host suite, 8902 for seats) and fixtures in
 `data/`, which will poison the next run. Check for both before concluding a
 failure is real.
+
+**A background suite is still yours until it says so** (0.18.6). A run
+started with `run_in_background` keeps going after your attention moves
+on, and a second run on the same `HOST_TEST_PORT` read six reds in rows
+nowhere near the change (scope labels, roots, a queued message), with
+the first run's `data/host-fixture-<pid>` in a row's answer. Before
+starting a suite, `ps -Ao pid,lstart,command | command grep test/host.mjs`
+(or the suite's name), and give each concurrent run its own port.
+**And a row that forces `/api/floor/rescan` holds the board's own rescan
+back for `RESCAN_MIN_MS` (15 s)**, so a later row that waits for the
+board to ask by itself (test:host's "a desk that appears after the host
+started", 10 s) goes red behind it. New rows that force a rescan go
+after that section, as the 0.18.6 step-aside rows do.
 
 **A suite can run beside a mutant batch on ports of its own**:
 `HOST_TEST_PORT`, `SEATS_TEST_PORT` and `FLOOR_TEST_PORT` move
