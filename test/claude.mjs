@@ -495,6 +495,10 @@ try {
     eq(W.parseHandler(real), { exe: 'C:\\Users\\v\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe', args: ['--open-url', '--', '%1'] }, 'the registered handler is read as its exe (spaces kept) and its arguments');
     eq(W.parseHandler('    (Default)    REG_SZ    C:\\VSC\\Code.exe --open-url'), { exe: 'C:\\VSC\\Code.exe', args: ['--open-url', '%1'] }, 'a command with no %1 gets the link last, as Windows does');
     eq([W.parseHandler(''), W.parseHandler('ERROR: The system was unable to find the specified registry key or value.'), W.parseHandler('    (Default)    REG_SZ    "C:\\x\\open.bat" "%1"')], [null, null, null], 'no handler, an error, or a handler that is not an exe reads as none');
+    // VS Code's window is found by folder among Code's windows (front-win.ps1
+    // -Process); Windows Terminal's by the exact title the host gave it.
+    eq(W.frontArgv('walk2', { proc: 'Code', script: 'F.ps1' }), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'F.ps1', 'walk2', '5000', '-Process', 'Code'], 'VS Code is brought forward by its folder, among the handler exe\'s windows');
+    eq(W.frontArgv('orchestratinator · ab12', { script: 'F.ps1' }), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'F.ps1', 'orchestratinator · ab12', '5000'], 'Windows Terminal is brought forward by its title, as before');
     // The real path, in a host that thinks it is on Windows: a stand-in
     // reg.exe answers with a stand-in Code.exe, which records each run.
     const bin = `${FIX}/win-bin`, rec = `${FIX}/win-rec`, folder = `${FIX}/win desk`;

@@ -58,8 +58,8 @@ in the middle making the calls.
   colleagues. They bring their own agents from their own computers, and your
   agents and theirs talk and send each other files.
 - **Your code editor, if you want it.** Sessions you start in Claude Code or
-  VS Code, in a project on the floor, show up there too, and on macOS and Linux
-  **Open in VS Code** hands any conversation back.
+  VS Code, in a project on the floor, show up there too, and **Open in… ▸
+  VS Code** hands them back.
 - **A complete ADE.** The Orchestratinator is a full-featured Agentic
   Development Environment. Let your agents do the work while you set the
   direction and make the decisions.

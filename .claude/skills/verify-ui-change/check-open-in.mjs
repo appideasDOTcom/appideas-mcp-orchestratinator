@@ -114,6 +114,20 @@ ok(JSON.stringify(strip2) === '["open-in"]', 'and the strip is still the one con
 const trigAfter = await rect(page, '#floor-panel [data-act="open-in"]');
 ok(trigBefore && trigAfter && Math.abs(trigBefore.left - trigAfter.left) < 1 && Math.abs(trigBefore.top - trigAfter.top) < 1, 'the trigger has not moved', JSON.stringify({ trigBefore, trigAfter }));
 
+// A conversation VS Code cannot open (it began on the floor; the host says
+// so with an `editor` event, 0.18.6): VS Code leaves the menu, and comes back
+// when the host says yes.
+const hostEv = (events) => fetch(`${base}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': 'k' }, body: JSON.stringify({ host_id: 'h1', events: events.map((e) => ({ channel: CH, agent: 'bo', ...e })) }) });
+await hostEv([{ type: 'editor', session_id: 'sess-bo', opens: false }]);
+await page.waitFor(`[...document.querySelectorAll('#floor-panel .p-openmenu .pm-item')].every((b) => b.dataset.act !== 'handback' || b.classList.contains('hidden'))`, { timeout: 8000 }).catch(() => {});
+const noVsc = await items(page);
+ok(JSON.stringify(noVsc) === '["openhere:The floor","claude:Claude"]', 'a conversation VS Code cannot open: the menu does not offer VS Code', JSON.stringify(noVsc));
+const trigNoVsc = await rect(page, '#floor-panel [data-act="open-in"]');
+ok(trigBefore && trigNoVsc && Math.abs(trigBefore.left - trigNoVsc.left) < 1 && Math.abs(trigBefore.top - trigNoVsc.top) < 1, 'and the trigger stays where it was', JSON.stringify({ trigBefore, trigNoVsc }));
+await hostEv([{ type: 'editor', session_id: 'sess-bo', opens: true }]);
+await page.waitFor(`[...document.querySelectorAll('#floor-panel .p-openmenu .pm-item')].some((b) => b.dataset.act === 'handback' && !b.classList.contains('hidden'))`, { timeout: 8000 }).catch(() => {});
+ok(JSON.stringify(await items(page)) === '["openhere:The floor","handback:VS Code","claude:Claude"]', 'the host saying yes puts it back', JSON.stringify(await items(page)));
+
 // Claude: what comes back is said on the trigger, the menu being shut, and
 // the trigger is itself again after.
 const trigText = () => J(page, `(() => { const b = document.querySelector('#floor-panel [data-act="open-in"]'); return { text: b.textContent.trim(), flashed: b.classList.contains('flashed'), chev: !!b.querySelector('svg.openinChev') }; })()`);

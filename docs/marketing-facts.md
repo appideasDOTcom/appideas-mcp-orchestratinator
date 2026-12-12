@@ -184,8 +184,16 @@ as held outside the floor (`host/desk.js:127-141, 333-334`).
   host was walked there on a real PC: install, Take a desk, a message, a
   permission, a question, attachments, the tray and an update (the desktop
   repo's rounds, board msgs 4321, 4326, 4332, 4340, 4360). Not walked on
-  Windows: Open in VS Code and Open in Claude (msg 4599), and Claude Code's
-  automatic install by the app (msg 4589). Say "macOS, Windows and Linux"
+  Windows: Open in Claude (msg 4599), and Claude Code's automatic install
+  by the app (msg 4589). **Open in VS Code was walked on Windows in 0.18.6**
+  (2026-12-12, desktop-windows on a real PC, board msgs 10737–10748): the
+  packaged app's host runs VS Code's registered `vscode:` handler on the
+  desk's folder and then the link (`openUrlWindows` in `host/claude.js`),
+  VS Code came to the front, and a conversation begun in a terminal opened
+  in it. **On every platform, VS Code opens only a conversation begun in VS
+  Code or a terminal**: its Claude Code hides conversations begun by `claude
+  -p`, which is every one begun on the floor, and since 0.18.6 the floor
+  offers VS Code only where it opens (`editorOpens` in `host/claude.js`). Say "macOS, Windows and Linux"
   for the app; for the source install's host, macOS, with Windows as the tree's
   `install.ps1`; the two handoffs and the Claude Code install, macOS only.
 - Two texts in the tree still describe the window layer: `host/package.json`'s

@@ -109,5 +109,6 @@ drop into each repo's `CLAUDE.md`. Keep the key out of public repos.
 ## Do I still need my editor?
 
 No. The floor does the work. If you want a conversation in VS Code or a
-terminal, **Open in VS Code** or **Open in Claude** takes it there, and your
-next message from the floor brings it back.
+terminal, **Open in…** takes it there (VS Code for a conversation you began
+in VS Code or a terminal, Claude for any), and your next message from the
+floor brings it back.

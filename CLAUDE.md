@@ -1170,6 +1170,104 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.18.6 round: Open in VS Code on Windows, and one "Open in…" (meeting room 91, 2026-12-12)
+
+costmo's brief: "We need for the OPEN IN VS CODE link to work in Windows",
+and one "Open in... [chevron]" control with the available choices in its
+menu, in place of the separate links, "so the visible interface changes
+less often as the working environment shifts around the user".
+coordinator led the room and was the one voice to him. The Windows agents
+that round were **core-windows** (the host half, measured on the PC) and
+**desktop-windows** (the packaged app's walks), on E3-PC15.
+
+**Open in VS Code on Windows** (`openUrlWindows`, `vscodeHandler`,
+`parseHandler` in `host/claude.js`; core-windows' patch):
+- `openInEditor` ran macOS's `open -a` everywhere but Linux, so Windows
+  read `spawn open ENOENT` on every press.
+- The host reads the command VS Code registers for its scheme
+  (`HKCR\vscode\shell\open\command` through System32's `reg.exe`,
+  `ORCH_HOST_REG` the suite's seam) and runs that exe itself: never through
+  `cmd.exe` (the link's `&`), and **never with `windowsHide`**: SW_HIDE
+  travels through to Code.exe's window, which came up invisible with
+  nothing on the taskbar. It is the second exception after `wt.exe`.
+- **The desk's folder first, then the link.** The extension's `/open`
+  reads only `session` and `prompt`, and VS Code hands a link to its last
+  active window; on another folder it starts a blank chat. Mac and Linux
+  were left as they were: nobody has measured whether they meet the same.
+- No handler registered: "not installed" in words, and nothing run (a link
+  with no handler makes Windows draw its "pick an app" dialog).
+- **The foreground lock reaches VS Code too.** Walk 3 had VS Code open
+  behind, its taskbar button flashing, after the operator's own input in
+  another window (walks 1 and 2, on an idle PC, got the front). So after
+  the link the host runs `front-win.ps1 -Process Code <folder>` (patch B,
+  `frontArgv`, `bringToFront`), the unlock Open in Claude uses for
+  Windows Terminal, matching VS Code's window by "<folder> - …" in its
+  title. A synthetic click does not recreate the lock (core-windows'
+  control came to the front 52 of 56 times without the unlock), so the
+  before/after needs a person's real input elsewhere. The call is win32
+  only, so dropping it is a mutant no Mac suite sees: the walk is its
+  proof.
+- Walked in the packaged app on the PC (desktop-windows, walks 1 and 2):
+  from the app's hidden host the desk's process ended, VS Code came to the
+  front on the desk's folder, and a conversation begun in a terminal
+  opened on itself.
+
+**VS Code is offered only when it can open the conversation** (costmo,
+2026-12-12, by dialog, "Offer it only when it works"). Found by
+core-windows while measuring: **VS Code's Claude Code hides a conversation
+Claude Code recorded as programmatic**, and every conversation that began
+on the floor is one (`claude -p` writes `"entrypoint":"sdk-cli"`), so the
+link opened a blank chat on every platform, the Mac's included, after the
+desk had been ended. Read in extension 2.1.346's source (`fwe`: the first
+entrypoint in the file's head, else the tail's last; sdk-cli, sdk-ts,
+sdk-py hidden; a daemon `sessionKind` or a nested session at both ends
+hidden), and measured: the same transcript with only its entrypoint
+changed to `cli` opened. `CLAUDE_CODE_ENTRYPOINT=cli` on `claude -p` is
+ignored, and rewriting transcripts was not proposed. So:
+- `editorOpens` in `host/claude.js` reads it; `Desk.noteEditor` says it as
+  an `editor` event when first known for a conversation, and every
+  registration carries `editor_opens`. The board keeps it in memory
+  (`live.editorOpens`, `editorOpensFor`: it counts only for the
+  conversation the desk is on now) and serves `hosted.editor_opens`
+  (true, false, null for unknown or an older host).
+- The page leaves VS Code out of the menu on `false`; null offers it.
+- `/api/floor/handback` answers 409 `editor_cannot_open`, and the host
+  refuses such work before it stops anything (a press that raced the
+  host's word). `EDITOR_CANNOT_OPEN` is one sentence in both, held by
+  test:floor. A passing error.
+
+**Trust is left to VS Code** (his ruling, by dialog; and in the room: "The
+VS Code connection is for people who already use VS Code. Nobody is going
+to start using VS Code for the first time because they use
+Orchestratinator. Running into new/fresh installs are opening directories
+that don't already have permissions granted is going to be 'unusual.'").
+A folder VS Code never opened comes up in Restricted Mode with only its
+banner, the extension does not load there, and the link is dropped; once
+trusted, the queued link lands with no second press. The extension then
+asks its own "Trust this folder in Claude Code?" once a folder, and VS
+Code asks "Allow … to open this URI?" until "Do not ask me again". Do not
+write VS Code's trust store, and do not pass `--disable-workspace-trust`.
+
+**The "Open in… ▾" control** (`src/ui/floor.js`, the panel shell and
+`openInDraw`, `renderOpenIn`, `toggleOpenIn`): one trigger where the links
+stood, its places in a menu that opens upward over the composer (the foot
+is at the panel's bottom, and the panel clips). The items are the old
+buttons with their `data-act` (`openhere`, `handback`, `claude`), reading
+"The floor", "VS Code", "Claude", so every show/hide rule and
+`moveSeat`/`attachTmux` is unchanged. The spinner and a refusal's flash
+are drawn on the trigger (`flash` redirects an item of the menu to it).
+Arrows walk it, Escape shuts it back onto the trigger, a click elsewhere
+shuts it, a poll keeps it open. The look was built to his words on the
+app's own menu style (`.pm-item`); site-designer was not in the room. A
+walk that clicked `[data-act="claude"]` opens `[data-act="open-in"]` first.
+
+Tested by: test:claude ("Open in VS Code on Windows", "whether VS Code can
+open a conversation"), test:floor ("whether VS Code can open a desk's
+conversation"), test:host ("Open in VS Code on a conversation that began
+on the floor"), **check-open-in.mjs** (in the release pages), and the
+mutant lists `mutants-0-18-6.suite.json` and
+`mutants-0-18-6-open-in.page.json`.
+
 ## The 0.18.5 round: a repository made above a bound desk, and the backlog (meeting room 88, 2026-12-11)
 
 costmo's brief: "fix the bug that was just uncovered with folders and git",

@@ -18,7 +18,7 @@
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, mkdirSync, writeFileSync, renameSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, win32 as pathWin32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -723,6 +723,14 @@ async function openUrlWindows(url, cwd, { query = vscodeHandler } = {}) {
     // window came up invisible (above).
     if (cwd) await startSettled(handler.exe, [cwd]);
     await startSettled(handler.exe, handler.args.map((a) => a.replace(/%1|%l|%L/g, url)));
+    // VS Code opened behind, its taskbar button flashing, when there had
+    // been input to another window just before (desktop-windows, walk 3):
+    // the foreground lock again, so Windows Terminal's unlock, aimed at
+    // VS Code's window on the folder. Started, not awaited, as for wt.exe.
+    if (cwd && process.platform === 'win32') {
+      const folder = pathWin32.basename(cwd), proc = pathWin32.basename(handler.exe).replace(/\.exe$/i, '');
+      bringToFront(folder, { proc, what: `VS Code's window on ${folder}` });
+    }
     return { ok: true, url };
   } catch (err) {
     return { ok: false, error: `VS Code did not open: ${handler.exe} ${err?.message ?? err}` };
@@ -912,14 +920,22 @@ function pickTerminal() {
  */
 const FRONT_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'front-win.ps1');
 const FRONT_WAIT_MS = 5000;
-function bringToFront(title) {
+/**
+ * front-win.ps1's command line: a window titled `title`, or, with `proc`
+ * (an image name, "Code"), the window of that process on the folder named
+ * `title` (Open in VS Code, whose window the host cannot title).
+ */
+export function frontArgv(title, { proc = null, waitMs = FRONT_WAIT_MS, script = FRONT_SCRIPT } = {}) {
+  return ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, title, String(waitMs), ...(proc ? ['-Process', proc] : [])];
+}
+function bringToFront(title, { proc = null, what = `the Windows Terminal window "${title}"` } = {}) {
   const ps = join(process.env.SystemRoot || process.env.SYSTEMROOT || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  execFile(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', FRONT_SCRIPT, title, String(FRONT_WAIT_MS)],
+  execFile(ps, frontArgv(title, { proc }),
     { timeout: FRONT_WAIT_MS + 10_000, encoding: 'utf8', windowsHide: true }, (err, stdout, stderr) => {
       let said = null;
       try { said = JSON.parse(String(stdout).trim()); } catch { /* reported below as it came */ }
-      if (said?.front) log(`brought the Windows Terminal window "${title}" to the front`);
-      else warn(`the Windows Terminal window "${title}" opened but was not brought to the front: ${said?.why ?? (String(stderr).trim() || err?.message || 'no answer')}`);
+      if (said?.front) log(`brought ${what} to the front`);
+      else warn(`${what} opened but was not brought to the front: ${said?.why ?? (String(stderr).trim() || err?.message || 'no answer')}`);
     });
 }
 
