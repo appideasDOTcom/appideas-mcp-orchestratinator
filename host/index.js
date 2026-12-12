@@ -625,6 +625,10 @@ class Host {
         // What its Claude Code waits on (0.17.6), so a board that restarted
         // draws it again within a heartbeat. Null while none runs.
         waiting: d.running ? d.proc.waitingNow() : null,
+        // Whether VS Code can open its conversation (0.18.6, Desk.noteEditor),
+        // so a board that restarted offers Open in VS Code rightly within a
+        // heartbeat. Null while nothing is known.
+        editor_opens: d.editorKnown,
       });
     }
     // The folders too, with paths and roots spelled the one way the board
@@ -2291,9 +2295,17 @@ class Host {
           break;
         }
         const id = desk.sessionId ?? desk.lastSessionId;
+        // A conversation VS Code's Claude Code will not open (it began on the
+        // floor: W.editorOpens) is refused before anything is stopped, so
+        // the desk is not ended for a blank chat. The board refuses it first
+        // when it knows; this is for a press that raced the host's report.
+        if (id && (await W.editorOpens(W.transcriptPath(desk.cwd, id)).catch(() => null)) === false) {
+          this.emit({ type: 'error', channel: desk.channel, agent: desk.agent, code: 'editor_cannot_open', message: W.EDITOR_CANNOT_OPEN }, true);
+          break;
+        }
         await desk.stop();
         desk.handedOffAt = Date.now();
-        const opened = await W.openInEditor({ sessionId: id });
+        const opened = await W.openInEditor({ sessionId: id, cwd: desk.cwd });
         if (!opened.ok) this.emit({ type: 'error', channel: desk.channel, agent: desk.agent, message: opened.error }, true);
         break;
       }

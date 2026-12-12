@@ -1,0 +1,74 @@
+[
+  [
+    "check-open-in: the trigger is drawn with nothing to offer",
+    "src/ui/floor.js",
+    "    toOpenIn.classList.toggle('hidden', !anyOpen);",
+    "    toOpenIn.classList.toggle('hidden', false);"
+  ],
+  [
+    "check-open-in: the trigger never spins for a place on its way",
+    "src/ui/floor.js",
+    "    const openBusy = move ? move.act : (attaching && attachAct === 'claude') ? 'claude' : null;",
+    "    const openBusy = null;"
+  ],
+  [
+    "check-open-in: the menu is never shown",
+    "src/ui/floor.js",
+    "    menu.classList.toggle('hidden', !open);",
+    "    menu.classList.toggle('hidden', true);"
+  ],
+  [
+    "check-open-in: a click elsewhere leaves the menu open",
+    "src/ui/floor.js",
+    "    if (ui.openIn && !e.target.closest?.('.p-openmenu') && !e.target.closest?.('[data-act=\"open-in\"]')) closeOpenIn();",
+    ""
+  ],
+  [
+    "check-open-in: Escape leaves the menu open",
+    "src/ui/floor.js",
+    "    if (ui.openIn && e.key === 'Escape') { closeOpenIn(true); return; }",
+    ""
+  ],
+  [
+    "check-open-in: the arrows do not walk the menu",
+    "src/ui/floor.js",
+    "      items[next]?.focus();",
+    ""
+  ],
+  [
+    "check-open-in: opening the menu leaves focus on the trigger",
+    "src/ui/floor.js",
+    "    openInItems()[0]?.focus();",
+    ""
+  ],
+  [
+    "check-open-in: a refusal is flashed on the hidden item, not the trigger",
+    "src/ui/floor.js",
+    "    if (openIn && (btn === openIn || btn.closest('.p-openmenu'))) {",
+    "    if (false) {"
+  ],
+  [
+    "check-open-in: after a flash the trigger keeps the flashed words' plain text (no chevron)",
+    "src/ui/floor.js",
+    "        openIn.innerHTML = openIn.dataset.busy ? '<span class=\"pspin\" aria-hidden=\"true\"></span>' : OPEN_IN_HTML;",
+    "        openIn.textContent = 'Open in…';"
+  ],
+  [
+    "check-open-in: the trigger is not a toggle (a second press keeps it open)",
+    "src/ui/floor.js",
+    "    if (ui.openIn || !ui.open) { ui.openIn = null; renderOpenIn(wrap); return; }",
+    "    if (!ui.open) { ui.openIn = null; renderOpenIn(wrap); return; }"
+  ],
+  [
+    "check-open-in: a poll shuts the menu (state not kept across renderPanel)",
+    "src/ui/floor.js",
+    "    if (ui.openIn && (ui.openIn.channel !== channel || ui.openIn.agent !== agent || openBusy || !anyOpen)) ui.openIn = null;",
+    "    ui.openIn = null;"
+  ],
+  [
+    "check-open-in: the menu opens downward, under the trigger",
+    "src/ui/styles.css",
+    "  position: absolute; left: 0; bottom: calc(100% + 4px); z-index: 30;",
+    "  position: absolute; left: 0; top: calc(100% + 4px); z-index: 30;"
+  ]
+]

@@ -219,6 +219,29 @@ Traps that cost a round each:
   the wizard's half is the same code on every platform and is held by
   test:floor, test:host and check-team.
 
+- **Synthetic input does not reproduce the foreground lock** (core-windows,
+  0.18.6). mouse_event or SendKeys from a script, even from probe-task.ps1's
+  hidden task, left the no-unlock control coming to the front 52 of 56
+  times.
+- **`windows/hold-front-lock.ps1` stages the lock with nobody at the PC**
+  (core-windows, 2026-12-12, VS Code 1.150). Its small window takes the
+  front and calls `LockSetForegroundWindow`. Run it in the background with
+  `-Seconds 14`, wait about 4 s, read `front=True locked=True` (anything
+  else is no reading), then open the thing being measured. Under it plain
+  `Code.exe <folder>` stayed behind, and the real `openInEditor` with
+  front-win.ps1's unlock came to the front 7 of 7. It stages the lock; only
+  a person's own input proves the case where their input causes it. Under
+  the lock VS Code still lifts the target above its own other windows, and
+  a new VS Code window is titled only "Visual Studio Code" for its first
+  1.1–1.2 s.
+- **Pressing a native dialog with no mouse**: EnumChildWindows on the
+  `#32770` window lists its buttons (`&Save`, `Do&n't Save`, …), and
+  `BM_CLICK` (0x00F5) sent to a button's handle presses it with no focus
+  needed. SendKeys into VS Code's command palette lost the typed text.
+- **front-win.ps1 `-Process <image> <folder>`** brings any app's window on a
+  folder forward by hand (it matches "<folder> - …" in the title), the
+  unlock Open in VS Code uses.
+
 ### Driving a dialog the browser opens, without a person's hands
 
 Task 356 (2026-11-24, pc-developer, Windows 11 26300, Chrome with the

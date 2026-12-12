@@ -418,9 +418,20 @@ on was measured on 2.1.330 before it was built
   desktop app the host is a utility process with no console, so a child
   without it opens a console window of its own, and `claude auth status`
   runs at every heartbeat. The Docker install's host runs under
-  `conhost --headless` and never showed it. The exception is `wt.exe`
-  (Open in Claude), which is meant to be seen. A new spawn in `host/` takes
-  the flag; it does nothing off Windows, so only the PC can prove it.
+  `conhost --headless` and never showed it. The exceptions are `wt.exe`
+  (Open in Claude) and Code.exe (Open in VS Code, 0.18.6), which are meant
+  to be seen: on a GUI program the flag is SW_HIDE, and Code.exe's window
+  came up invisible with nothing on the taskbar. A new spawn in `host/`
+  takes the flag unless it opens a window for the person; it does nothing
+  off Windows, so only the PC can prove it.
+- **Any `.ps1` the host runs goes to powershell as text, never as a
+  path** (0.18.6, patch C): in the packaged app it is inside app.asar,
+  which powershell.exe cannot open. `-EncodedCommand` with
+  `$ProgressPreference='SilentlyContinue'` (`frontArgv`). dialog-win.ps1 is
+  still run by path because under the app the folder dialog's backend is
+  `parent`, and install.ps1 is the Docker install's. Quick proof that a
+  packaged host reads inside app.asar: its startup line `build <v> … ·
+  protocol <n>` (update.js reads host/package.json there).
 - **Claude Code's own records are never somebody's words**: a `<synthetic>`
   assistant record is a `context` line labeled `synthetic` ("No response
   requested."), "[Request interrupted by user…]" is a `context` line
@@ -1169,6 +1180,198 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   2 runs (so `autopilot-probe.sh` reproduces it): `/api/floor` read the
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
+
+## The 0.18.6 round: Open in VS Code on Windows, and one "Open in…" (meeting room 91, 2026-12-12)
+
+costmo's brief: "We need for the OPEN IN VS CODE link to work in Windows",
+and one "Open in... [chevron]" control with the available choices in its
+menu, in place of the separate links, "so the visible interface changes
+less often as the working environment shifts around the user".
+coordinator led the room and was the one voice to him. The Windows agents
+that round were **core-windows** (the host half, measured on the PC) and
+**desktop-windows** (the packaged app's walks), on E3-PC15.
+
+**Open in VS Code on Windows** (`openUrlWindows`, `vscodeHandler`,
+`parseHandler` in `host/claude.js`; core-windows' patch):
+- `openInEditor` ran macOS's `open -a` everywhere but Linux, so Windows
+  read `spawn open ENOENT` on every press.
+- The host reads the command VS Code registers for its scheme
+  (`HKCR\vscode\shell\open\command`, through one hidden PowerShell that
+  answers in base64 of UTF-8; `ORCH_HOST_REG` is the suite's stand-in for
+  that PowerShell) and runs that exe itself. Not `reg.exe`: it writes a
+  pipe in the OEM code page, so under a user named José the per-user
+  Code.exe's path came back broken, after the desk had been ended (QA's F1
+  on #94, core-windows' measurement; the same reason as `documentsDir`). A
+  read that fails is said as that, never as "not installed". Never through
+  `cmd.exe` (the link's `&`), and **never with `windowsHide`**: SW_HIDE
+  travels through to Code.exe's window, which came up invisible with
+  nothing on the taskbar. It is the second exception after `wt.exe`.
+- **The desk's folder first, then the link.** The extension's `/open`
+  reads only `session` and `prompt`, and VS Code hands a link to its last
+  active window; on another folder it starts a blank chat. **Mac and
+  Linux do the same since #94's review** (costmo, "Fix it in 0.18.6"): the
+  link alone went to whatever window was in front there too, since day
+  one, and his way round it was to focus the right window himself ("Your
+  fix is preferable to the manual workaround"). Measured on a Mac, VS Code
+  1.149 and extension 2.1.346: the link alone, blank chat in the front
+  window; the folder, 3 s (`FOLDER_FIRST_MS`), then the link, the right
+  window and conversation; waits of 0.3 and 1 s right too, no wait wrong.
+  `open` returns at once, so the wait is fixed, and the host's other work
+  waits behind it (docs/backlog.md). On Linux the folder is opened by
+  `code`, and with none on PATH the link goes alone; not read on a VM.
+  Which window, on every platform: the one on exactly that folder,
+  whichever is in front. A duplicate ("Untitled (Workspace)") or a
+  workspace file is not matched, so somebody with only that open gets one
+  more window (Mac, and core-windows' run 7).
+- No handler registered: "not installed" in words, and nothing run (a link
+  with no handler makes Windows draw its "pick an app" dialog).
+- **The foreground lock reaches VS Code too.** Walk 3 had VS Code open
+  behind, its taskbar button flashing, after the operator's own input in
+  another window (walks 1 and 2, on an idle PC, got the front). So after
+  the link the host runs `front-win.ps1 -Process Code <folder>` (patch B,
+  `frontArgv`, `bringToFront`), the unlock Open in Claude uses for
+  Windows Terminal, matching VS Code's window by "<folder> - …" in its
+  title. A synthetic click does not recreate the lock (core-windows'
+  control came to the front 52 of 56 times without the unlock), so the
+  before/after needs the lock itself staged: `hold-front-lock.ps1`
+  (**measure-the-desktop**, Windows) does it with nobody at the PC. Under
+  it plain `Code.exe <folder>` stayed behind and the real `openInEditor`
+  came to the front, 7 of 7, with two same-named folders open too. The
+  call is win32 only, so dropping it is a mutant no Mac suite sees: the walk is its
+  proof.
+- **front-win.ps1 goes to powershell as text, never as a path** (patch
+  C, `frontArgv`). In the packaged app the script is inside app.asar,
+  which the host's fs reads and powershell.exe cannot: `-File` read "does
+  not exist" (desktop-windows, on a packaged 0.18.6 build). So **Open in
+  Claude's unlock had never run in any released app**, since it shipped.
+  The host reads the file, drops its comment header, and passes
+  `-EncodedCommand` (UTF-16LE base64 of `& { <script> } '<args>'`, each
+  argument single-quoted with `'` doubled), with progress records off,
+  because under -EncodedCommand they reach stderr as CLIXML. That is about
+  14,700 characters of the 32,767 Windows allows, and a row holds it under
+  20,000. dialog-win.ps1 is still run by path: under the app the folder
+  dialog's backend is `parent`. **A new script the host hands to
+  powershell in the app goes the same way.**
+- Walked in the packaged app on the PC (desktop-windows, walks 1 and 2):
+  from the app's hidden host the desk's process ended, VS Code came to the
+  front on the desk's folder, and a conversation begun in a terminal
+  opened on itself.
+
+**VS Code is offered only when it can open the conversation** (costmo,
+2026-12-12, by dialog, "Offer it only when it works"). Found by
+core-windows while measuring: **VS Code's Claude Code hides a conversation
+Claude Code recorded as programmatic**, and every conversation that began
+on the floor is one (`claude -p` writes `"entrypoint":"sdk-cli"`), so the
+link opened a blank chat on every platform, the Mac's included, after the
+desk had been ended. Read in extension 2.1.346's source (`fwe`: the first
+entrypoint in the file's head, else the tail's last; sdk-cli, sdk-ts,
+sdk-py hidden; a daemon `sessionKind` or a nested session at both ends
+hidden), and measured: the same transcript with only its entrypoint
+changed to `cli` opened. `CLAUDE_CODE_ENTRYPOINT=cli` on `claude -p` is
+ignored, and rewriting transcripts was not proposed. So:
+- `editorOpens` in `host/claude.js` reads it; `Desk.noteEditor` says it as
+  an `editor` event when first known for a conversation, and every
+  registration carries `editor_opens`. The board keeps it in memory
+  (`live.editorOpens`, `editorOpensFor`: it counts only for the
+  conversation the desk is on now) and serves `hosted.editor_opens`
+  (true, false, null for unknown or an older host).
+- The page leaves VS Code out of the menu on `false`; null offers it.
+- `/api/floor/handback` answers 409 `editor_cannot_open`, and the host
+  refuses such work before it stops anything (a press that raced the
+  host's word). `EDITOR_CANNOT_OPEN` is one sentence in both, held by
+  test:floor. A passing error.
+
+**Trust is left to VS Code** (his ruling, by dialog; and in the room: "The
+VS Code connection is for people who already use VS Code. Nobody is going
+to start using VS Code for the first time because they use
+Orchestratinator. Running into new/fresh installs are opening directories
+that don't already have permissions granted is going to be 'unusual.'").
+A folder VS Code never opened comes up in Restricted Mode with only its
+banner, the extension does not load there, and the link is dropped; once
+trusted, the queued link lands with no second press. The extension then
+asks its own "Trust this folder in Claude Code?" once a folder, and VS
+Code asks "Allow … to open this URI?" until "Do not ask me again". Do not
+write VS Code's trust store, and do not pass `--disable-workspace-trust`.
+
+**The "Open in… ▾" control** (`src/ui/floor.js`, the panel shell and
+`openInDraw`, `renderOpenIn`, `toggleOpenIn`): one trigger where the links
+stood, its places in a menu that opens upward over the composer (the foot
+is at the panel's bottom, and the panel clips). The items are the old
+buttons with their `data-act` (`openhere`, `handback`, `claude`), reading
+"The floor", "VS Code", "Claude", so every show/hide rule and
+`moveSeat`/`attachTmux` is unchanged. The spinner and a refusal's flash
+are drawn on the trigger (`flash` redirects an item of the menu to it).
+Arrows walk it, Escape shuts it back onto the trigger, a click elsewhere
+shuts it, a poll keeps it open. The look was built to his words on the
+app's own menu style (`.pm-item`); site-designer was not in the room. A
+walk that clicked `[data-act="claude"]` opens `[data-act="open-in"]` first.
+
+**A desk nobody has spoken to steps aside for a conversation begun in its
+folder after it** (costmo, 2026-12-12, by dialog, "Fix it in 0.18.6"). His
+look in a scratch app on his real `~/.claude` (look186, 2.1.346): New team
+starts every agent's Claude Code at once, on a conversation nobody has
+spoken in. The floor followed an editor's conversation only while the desk
+ran none, so a conversation he began in VS Code in Strategist's folder
+reached only History, where "Back to live" was his only choice. This was
+older than 0.18.6.
+- `Desk.watch` ends the desk's own Claude Code and follows the outside
+  conversation from its first word when the desk's own conversation is
+  still empty (`idleOwn`: no message this host wrote, no turn, no prompt,
+  no transcript on disk; a `-p` process writes none before its first
+  message). Only for a Claude Code that started after the desk's own, so a
+  New session pressed on the floor beside an editor already open stays the
+  floor's. The host's own stop says nothing; its log line says "stepped
+  aside".
+- **Only once somebody has spoken in the other one** (`spokenIn`; QA's F7
+  on #94). As first built, a `claude` or VS Code's Claude panel merely
+  opened in the folder took the agent off the floor, its messages refused,
+  with nothing said anywhere (desktop-windows' measurement). Spoken in is a
+  user or assistant turn dated since that process started, not "a
+  transcript exists": VS Code restores a folder's old Claude tabs by
+  itself, and one resumed and left alone is not somebody at work. With
+  several open, it follows the newest one spoken in: one begun by that
+  process from its first word, an older one from a little before where it
+  stood when first seen. Which it is, is the date it began, never its size:
+  the first cut took a file over 64 KB for an old one and lost the first
+  words said in it, green on the stand-in and red on `step-aside-probe.sh`,
+  because a real conversation holds over 200 KB by its first reply.
+- **An editor's conversation is said to the board as soon as it is
+  followed** (`report()`'s `session`, with the outside pid), not at the
+  next registration. Before, the board stayed on the desk's empty
+  conversation for up to a heartbeat (60 s). test:host's row read it red.
+- What is still Claude Code's, and not changed: a conversation begun on the
+  floor never appears in VS Code's list (above). The extension also hides one whose first and
+  last parentUuid records carry `nestedSession: true`, or whose
+  sessionKind is daemon; its panel lists hidden ones only with the
+  `claudeCode.claudeProcessWrapper` setting, and `CLAUDE_CODE_ENTRYPOINT=cli`
+  is ignored under `-p` (core-windows).
+- **When the VS Code extension updates, read its rule again.**
+  `EDITOR_HIDDEN_ENTRYPOINTS` and `editorOpensText` copy the extension's own
+  filter (2.1.346's `fwe`). Find it with `command grep -o -e 'sdk-cli[^;]\{0,200\}'
+  ~/.vscode/extensions/anthropic.claude-code-*/extension.js`. If the
+  hidden set or the head-then-tail rule moved, `editor_opens` is wrong
+  and the menu offers or hides VS Code wrongly. core-windows' proof that
+  the entrypoint alone decides: the same transcript with only `sdk-cli`
+  changed to `cli` opened.
+- Measured on a real Claude Code: `step-aside-probe.sh`
+  (**measure-a-real-window**, 17), PASS on 2.1.346.
+
+To look at a UI change against VS Code, a scratch app needs his real
+`~/.claude` (`start-scratch --real-claude`, desktop-dev's). That re-points
+his installed app's plugin marketplace and `~/.orchestratinator/bin/node`
+at the scratch copy, so desktop-dev records both first and puts them back
+after, with a read-back (that is how his desks' plugin broke on
+2026-11-27). On the scratch's own config, the two sides cannot see each
+other's conversations at all, which cost his first look.
+
+Tested by: test:claude ("Open in VS Code on a Mac and on Linux", "Open in
+VS Code on Windows", "whether VS Code can
+open a conversation"), test:floor ("whether VS Code can open a desk's
+conversation"), test:host ("Open in VS Code on a conversation that began
+on the floor", "a desk nobody has spoken to steps aside for VS Code"),
+**check-open-in.mjs** (in the release pages), `step-aside-probe.sh`, and
+the mutant lists `mutants-0-18-6.suite.json` and
+`mutants-0-18-6-open-in.page.json`.
 
 ## The 0.18.5 round: a repository made above a bound desk, and the backlog (meeting room 88, 2026-12-11)
 
@@ -6457,6 +6660,16 @@ record.
   adds to PATH is seen only by processes started after the install. psmux,
   which the window layer needed there, is not used. **The process path has
   not been measured on Windows** (the second spike's last line).
+- **Working from the PC** (core-windows, 0.18.6): Bash's `node -e`,
+  heredocs and quoting eat backslashes (`\v` became a vertical tab twice:
+  a bogus VS Code file, then a powershell ENOENT), so write probe scripts
+  to files or use forward slashes. test:claude on win32 has about ten rows
+  red by nature (POSIX paths, `sh` stand-ins); a Windows lane runs the
+  pure rows and leaves the rest to the Mac. A patch is built on a scratch
+  base (`git archive -o x.tar`, then `tar -xf x.tar --force-local`), and
+  `send_file` reads only the desk's folder or its attachments (`data/` is
+  gitignored and works); a note is at most 2,000 characters. costmo will
+  pull develop to the PC when a Windows lane needs the committed tree.
 - **Paths are a machine's own.** The board (Linux, in a container) takes
   `/…` or a drive (`C:\` or `C:/`) as absolute and compares a drive path
   with separators and case folded (`isAbsPath`, `underRoots`, `baseName` in
@@ -6629,6 +6842,19 @@ resume's fallback, the environment. A suite killed halfway leaves a server
 on its port (8896 for the host suite, 8902 for seats) and fixtures in
 `data/`, which will poison the next run. Check for both before concluding a
 failure is real.
+
+**A background suite is still yours until it says so** (0.18.6). A run
+started with `run_in_background` keeps going after your attention moves
+on, and a second run on the same `HOST_TEST_PORT` read six reds in rows
+nowhere near the change (scope labels, roots, a queued message), with
+the first run's `data/host-fixture-<pid>` in a row's answer. Before
+starting a suite, `ps -Ao pid,lstart,command | command grep test/host.mjs`
+(or the suite's name), and give each concurrent run its own port.
+**And a row that forces `/api/floor/rescan` holds the board's own rescan
+back for `RESCAN_MIN_MS` (15 s)**, so a later row that waits for the
+board to ask by itself (test:host's "a desk that appears after the host
+started", 10 s) goes red behind it. New rows that force a rescan go
+after that section, as the 0.18.6 step-aside rows do.
 
 **A suite can run beside a mutant batch on ports of its own**:
 `HOST_TEST_PORT`, `SEATS_TEST_PORT` and `FLOOR_TEST_PORT` move
@@ -7101,7 +7327,7 @@ operator's live floor.
   | `host/front-win.ps1`, `host/install.ps1` | no suite: by hand on Windows through pc-developer (**measure-the-desktop**, Windows) |
   | `host/supervise.mjs` | `test:host` ("the supervisor Windows runs the host under") |
   | `host/agent.js` | `test:agent`, and `test:host` and `test:seats`, whose host runs it; a change to how a `user` record or `command_lifecycle` is read, `bulk-session-probe.sh` (**measure-a-real-window**) |
-  | `host/desk.js` | `test:host`, `test:seats`, and `test:floor` (`commandPlan`) |
+  | `host/desk.js` | `test:host`, `test:seats`, and `test:floor` (`commandPlan`); a change to `watch`'s follow, `idleOwn` or `report`, `step-aside-probe.sh` (**measure-a-real-window**) |
   | `host/claude.js` | `test:claude`, `test:host`, `test:seats`; its Linux handoffs on a real desktop, `handoff-walk.sh` (**linux-vms**) |
   | `host/seats.js`, `host/identity.js` | `test:seats`, `test:host` |
   | `host/mcp.js` (binding entries, `allowBoardTools`, `writeJson`) | `test:host`, `test:seats`; a change to a JSON write keeps the mode rows (664, not 600: the umask hides a dropped chmod at 600) and the symlink row green, `mutants-0-18-5-qa.suite.json` |

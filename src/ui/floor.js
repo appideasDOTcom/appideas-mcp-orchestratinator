@@ -81,6 +81,11 @@
      the same as the link going away: handback stays offered while the editor
      has it, so a spinner keyed to its own visibility would never stop. */
   const LINK_SEAT = { openhere: 'floor', handback: 'editor' };
+  /* The "Open in…" menu (0.18.6): what each item reads under the trigger,
+     which already says "Open in…". The floor's item names the place a desk's
+     own Claude Code runs, the reverse of the other two. */
+  const OPEN_IN_ITEM = { openhere: 'The floor', handback: 'VS Code', claude: 'Claude' };
+  const OPEN_IN_HTML = 'Open in… <svg class="openinChev" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg>';
   const COLS = 3;
   const PAD = 28;
   /* The header band behind the channel name and the stat line under it. HEAD_H,
@@ -455,6 +460,7 @@
     // where the button was at click time — the same trick the nameplate popover
     // uses, and for the same reason.
     prompts: null,
+    openIn: null,        // { channel, agent } whose "Open in…" menu is open (0.18.6)
     // The library itself, kept between openings so the menu draws immediately
     // rather than after a round trip. Re-read every time it is opened, because
     // the manager may have changed it since.
@@ -5016,17 +5022,25 @@
              empty corner on each side of the fold. -->
         <div class="p-foot">
         <div class="p-links">
-          <button class="p-link" data-act="openhere" title="Start this desk's Claude Code on its conversation, on this machine">${LINK_LABEL.openhere}</button>
-          <button class="p-link" data-act="handback" title="Open this conversation in VS Code">${LINK_LABEL.handback}</button>
-          <!-- Not a seat move, though it stands with one: the window stays on
-               the floor, which keeps driving it. The terminal lands ON that
-               window, so closing it is a detach and never kills the
-               conversation — the reason this is not a hand-off to a bare
-               claude process. -->
-          <button class="p-link" data-act="claude" title="Hand this conversation to claude CLI in a terminal of your own. The floor follows what is said there; Open on the floor brings it back once you exit there.">${LINK_LABEL.claude}</button>
-          <!-- Beneath the other two, not beside them: it is not a third place to
-               put the conversation, it is the way out of this page. -->
-          <button class="p-link" data-act="attach">${LINK_LABEL.attach}</button>
+          <!-- One control for every place the conversation can go (costmo,
+               0.18.6): "Open in…" and a chevron, with the places that are
+               open to this desk right now in its menu. The separate links
+               came and went as the desk's state changed, so the foot changed
+               shape under the operator; the trigger stays put. Each item is
+               the button the link was, with its data-act, so the show/hide
+               rules below and moveSeat/attachTmux are unchanged. The busy
+               spinner and a refusal's flash are shown on the trigger
+               (openInDraw, flash), since the menu is shut while either
+               runs. -->
+          <button class="p-link p-openin" data-act="open-in" aria-haspopup="menu" aria-expanded="false" title="Open this conversation somewhere else">${OPEN_IN_HTML}</button>
+          <div class="p-openmenu hidden" role="menu" aria-label="Open in">
+            <button type="button" class="pm-item" role="menuitem" data-act="openhere" title="Start this desk's Claude Code on its conversation, on this machine">${OPEN_IN_ITEM.openhere}</button>
+            <button type="button" class="pm-item" role="menuitem" data-act="handback" title="Open this conversation in VS Code">${OPEN_IN_ITEM.handback}</button>
+            <button type="button" class="pm-item" role="menuitem" data-act="claude" title="Hand this conversation to claude CLI in a terminal of your own. The floor follows what is said there; Open on the floor brings it back once you exit there.">${OPEN_IN_ITEM.claude}</button>
+          </div>
+          <!-- Never drawn since 2026-11-22 (no tmux); kept so the hatch's
+               toggles below have their element. -->
+          <button class="p-link hidden" data-act="attach">${LINK_LABEL.attach}</button>
           <!-- Shown only when the button cannot fire. Text, not a second
                mechanism — the one thing still useful when the host that would
                have opened the terminal is itself what is down. -->
@@ -5551,7 +5565,12 @@
     // editor opened in the folder connects as the folder's own desk, so the
     // conversation would carry on there as another desk. Absent, not dimmed:
     // there is no state of this desk in which it could be pressed.
-    toVsc.classList.toggle('hidden', !h?.live || !!h.seat);
+    // Nor for a conversation VS Code's Claude Code will not open: one that
+    // began on the floor (`claude -p`), which the extension hides, so its link
+    // starts a blank chat. costmo's ruling (0.18.6): offered only when it can
+    // open it. `editor_opens` is the host's reading; null (unknown, or an
+    // older host) offers it as before, and the board refuses in words.
+    toVsc.classList.toggle('hidden', !h?.live || !!h.seat || h.editor_opens === false);
     // Offered only when the desk has no window and no editor on it. With an
     // editor holding it this would open a second process on one transcript,
     // which is the thing handback closes its own window to avoid; with a floor
@@ -5657,19 +5676,25 @@
     // Last, so no toggle above puts one back: another operator's desk has no
     // seat links, Sessions or Leave here (board.relay v5).
     if (notMine) for (const el of [toVsc, toClaude, toFloor, toSessions, toLeave]) el?.classList.add('hidden');
-    setLinkBusy(toVsc, move?.act === 'handback');
-    setLinkBusy(toFloor, move?.act === 'openhere');
     setLinkBusy(toTmux, !!attaching && attachAct === 'attach');
-    setLinkBusy(toClaude, !!attaching && attachAct === 'claude');
     setLinkBusy(toSessions, !!reopening);
-    // Hiding both links is not the same as hiding the strip: an empty flex
+    // The "Open in…" trigger stands while any place is open to this desk, and
+    // spins for the one on its way (the items are in a shut menu then).
+    const toOpenIn = wrap.querySelector('[data-act="open-in"]');
+    const openItems = [toFloor, toVsc, toClaude];
+    const anyOpen = openItems.some((el) => !el.classList.contains('hidden'));
+    toOpenIn.classList.toggle('hidden', !anyOpen);
+    const openBusy = move ? move.act : (attaching && attachAct === 'claude') ? 'claude' : null;
+    openInDraw(toOpenIn, openBusy);
+    // Shut while a place is on its way, or once nothing is left to offer;
+    // otherwise as the operator left it, on this desk.
+    if (ui.openIn && (ui.openIn.channel !== channel || ui.openIn.agent !== agent || openBusy || !anyOpen)) ui.openIn = null;
+    renderOpenIn(wrap);
+    // Hiding every link is not the same as hiding the strip: an empty flex
     // column is zero-height but still counts as a row, so .p-compose's gap
     // leaves a blank line where the links were.
     wrap.querySelector('.p-links').classList
-      .toggle('hidden', toVsc.classList.contains('hidden')
-        && toFloor.classList.contains('hidden')
-        && toTmux.classList.contains('hidden')
-        && toClaude.classList.contains('hidden'));
+      .toggle('hidden', !anyOpen && toTmux.classList.contains('hidden'));
     // After setLinkBusy, so the label is back before flash() borrows it.
     if (failed) flash(wrap.querySelector(`[data-act="${pending.act}"]`), failed);
     if (reopenFailed) flash(toSessions, reopenFailed);
@@ -5695,7 +5720,7 @@
       : holders > 1
       ? `<b>${holders} processes hold this conversation.</b> They share its transcript but not their context, and the floor types into whichever it found first. Close all but one.`
       : held
-      ? `Open in your editor${h.held_pid ? ` (pid ${h.held_pid})` : ''}. Close it there, or move it back with the link below — one app holds a conversation at a time.`
+      ? `Open in your editor${h.held_pid ? ` (pid ${h.held_pid})` : ''}. Close it there, then bring it back with Open in… — one app holds a conversation at a time.`
       : canChat
       ? `A turn in <b class="mono">${esc(h.window ?? agent)}</b> on ${esc(h.host)}. Enter sends, Shift+Enter for a new line.`
       // A host refused for its protocol is running, so "start it" is the
@@ -11154,6 +11179,9 @@
       }
       if (!e.target.closest?.('#prompt-menu') && !e.target.closest?.('[data-act="prompts"]')) closePromptMenu();
     }
+    // A click anywhere but the "Open in…" control shuts its menu. Its items
+    // and its trigger are the panel handler's (which shuts it on a pick).
+    if (ui.openIn && !e.target.closest?.('.p-openmenu') && !e.target.closest?.('[data-act="open-in"]')) closeOpenIn();
     // The card's own clicks. Everything else inside it is text, so anything not
     // named here is deliberately swallowed rather than falling through to the
     // desk handlers underneath and re-opening the thing you clicked out of.
@@ -11635,9 +11663,13 @@
       // menu button does everywhere else.
       if (ui.prompts) closePromptMenu();
       else await openPromptMenu(act);
+    } else if (act.dataset.act === 'open-in') {
+      toggleOpenIn(act);
     } else if (act.dataset.act === 'handback' || act.dataset.act === 'openhere') {
+      closeOpenIn();
       await moveSeat(act.dataset.act);
     } else if (act.dataset.act === 'attach' || act.dataset.act === 'claude') {
+      closeOpenIn();
       await attachTmux(act.dataset.act);
     } else if (act.dataset.act === 'ask-open') {
       // The same door as "Open in Claude" below the box, offered where the
@@ -12110,6 +12142,21 @@
 
   function flash(btn, text, ms = 2600) {
     if (!btn) return;
+    // An item of the shut "Open in…" menu is said on its trigger, which is
+    // the thing on screen (0.18.6).
+    const openIn = btn.closest?.('.p-links')?.querySelector('[data-act="open-in"]');
+    if (openIn && (btn === openIn || btn.closest('.p-openmenu'))) {
+      openIn.dataset.flash = '1';
+      openIn.textContent = text;
+      openIn.classList.add('flashed');
+      clearTimeout(Number(openIn.dataset.flashT));
+      openIn.dataset.flashT = String(setTimeout(() => {
+        delete openIn.dataset.flash;
+        openIn.classList.remove('flashed');
+        openIn.innerHTML = openIn.dataset.busy ? '<span class="pspin" aria-hidden="true"></span>' : OPEN_IN_HTML;
+      }, ms));
+      return;
+    }
     const was = btn.dataset.label ?? btn.textContent;
     btn.dataset.label = was;
     btn.textContent = text;
@@ -12371,6 +12418,58 @@
     } else ui.answeredHere.add(requestId);
     tick();
   }
+
+  /**
+   * The "Open in…" trigger: its label and chevron, or a spinner while the
+   * place `busyAct` names is on its way. Only on a change, as setLinkBusy
+   * does, so a spinner is not restarted every poll, and never over a flash.
+   */
+  function openInDraw(btn, busyAct) {
+    if (!btn) return;
+    const was = btn.dataset.busy ?? '';
+    const now = busyAct ?? '';
+    if (was === now) return;
+    if (now) btn.dataset.busy = now; else delete btn.dataset.busy;
+    if (now) {
+      btn.setAttribute('aria-busy', 'true');
+      btn.setAttribute('aria-label', `${LINK_LABEL[now] ?? 'Open'} — waiting`);
+    } else {
+      btn.removeAttribute('aria-busy');
+      btn.removeAttribute('aria-label');
+    }
+    if (btn.dataset.flash) return;
+    btn.innerHTML = now ? '<span class="pspin" aria-hidden="true"></span>' : OPEN_IN_HTML;
+  }
+
+  /** The "Open in…" menu, open or shut as ui.openIn says. */
+  function renderOpenIn(wrap) {
+    const btn = wrap?.querySelector('[data-act="open-in"]');
+    const menu = wrap?.querySelector('.p-openmenu');
+    if (!btn || !menu) return;
+    const open = !!ui.openIn;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    menu.classList.toggle('hidden', !open);
+  }
+
+  /** Open the menu on the panel's desk, its first place focused; or shut it. */
+  function toggleOpenIn(btn) {
+    if (btn.dataset.busy || btn.dataset.flash) return;
+    const wrap = $('floor-panel');
+    if (ui.openIn || !ui.open) { ui.openIn = null; renderOpenIn(wrap); return; }
+    ui.openIn = { channel: ui.open.channel, agent: ui.open.agent };
+    renderOpenIn(wrap);
+    openInItems()[0]?.focus();
+  }
+
+  function closeOpenIn(refocus = false) {
+    if (!ui.openIn) return;
+    ui.openIn = null;
+    renderOpenIn($('floor-panel'));
+    if (refocus) $('floor-panel')?.querySelector('[data-act="open-in"]')?.focus();
+  }
+
+  /** The menu's places that are on offer now, in order. */
+  const openInItems = () => [...($('floor-panel')?.querySelectorAll('.p-openmenu .pm-item:not(.hidden)') ?? [])];
 
   /** Swap a seat link for a spinner, and back again. */
   function setLinkBusy(btn, busy) {
@@ -12653,6 +12752,17 @@
     if (e.target?.id === 'p-text' && e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       sendChat();
+      return;
+    }
+    // The "Open in…" menu: Escape shuts it, back on its trigger; the arrows
+    // walk its places, as a menu's do.
+    if (ui.openIn && e.key === 'Escape') { closeOpenIn(true); return; }
+    if (ui.openIn && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && document.activeElement?.closest?.('.p-links')) {
+      e.preventDefault();
+      const items = openInItems();
+      const i = items.indexOf(document.activeElement);
+      const next = e.key === 'ArrowDown' ? (i + 1) % items.length : (i <= 0 ? items.length - 1 : i - 1);
+      items[next]?.focus();
       return;
     }
     // The menu first, then the panel. One Escape should undo one thing, and the

@@ -1,6 +1,6 @@
 {
   "name": "orchestratinator-host",
-  "version": "0.18.5",
+  "version": "0.18.6",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",

@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, LEAD_WAIT, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, leadMailText, leadInboxText, meetingMailText, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, LEAD_WAIT, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, leadMailText, leadInboxText, meetingMailText, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS, EDITOR_CANNOT_OPEN, editorOpensFor } from '../src/floor.js';
 import { addressed, otherSessions } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -929,6 +929,36 @@ try {
   // heartbeat, or a board restart, to its end. A host that says each desk's
   // turn again (`turn_state`, registered with `turns: true`) keeps what the
   // board has; one from before is reset as it always was.
+  // 0.18.6, costmo's ruling: Open in VS Code is offered only when VS Code's
+  // Claude Code can open the conversation. A conversation that began on the
+  // floor (claude -p, sdk-cli) is one it hides (host/claude.js editorOpens).
+  console.log('\nwhether VS Code can open a desk\'s conversation (0.18.6)');
+  {
+    eq([editorOpensFor(null, 's1'), editorOpensFor({ session: 's1', opens: false }, 's1'), editorOpensFor({ session: 's1', opens: true }, 's1'), editorOpensFor({ session: 's0', opens: false }, 's1'), editorOpensFor({ session: 's1', opens: 'no' }, 's1')],
+      [null, false, true, null, null], 'what the host said counts only for the conversation the desk is on, and only as a yes or a no');
+    const ED = { channel: CH, agent: 'vsc', cwd: '/repo/vsc', session_id: 'eo-floor' };
+    const reg = (desks = [ED]) => fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: JSON.stringify({ host_id: 'h-eo', name: 'eobox', tmux: null, protocol: PROTOCOL, desks }) });
+    const ev = (...events) => fetch(`${HOST}/api/host/events`, { method: 'POST', headers: HK, body: JSON.stringify({ host_id: 'h-eo', events: events.map((e) => ({ channel: CH, agent: 'vsc', ...e })) }) }).then((r) => r.json());
+    const opens = async () => (await floor()).channels.find((c) => c.channel === CH)?.desks.find((x) => x.agent === 'vsc')?.hosted?.editor_opens;
+    const handback = () => fetch(`${HOST}/api/floor/handback`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: CH, agent: 'vsc' }) });
+    eq((await reg()).status, 200, 'the fixture: a host registers a desk on a conversation, saying nothing of VS Code (a host from before)');
+    eq(await opens(), null, 'nothing is known: the page offers Open in VS Code as it did');
+    eq((await reg([{ ...ED, editor_opens: false }])).status, 200, 'the fixture: the host says VS Code cannot open it');
+    eq(await opens(), false, 'the desk carries it: editor_opens false');
+    const refused = await handback();
+    const rb = await refused.json();
+    eq([refused.status, rb.code, rb.error], [409, 'editor_cannot_open', EDITOR_CANNOT_OPEN], 'Open in VS Code is refused in words, before the host is asked to end anything');
+    await ev({ type: 'editor', session_id: 'eo-floor', opens: true });
+    eq(await opens(), true, 'the host\'s editor event says yes for the same conversation');
+    eq((await handback()).status, 200, 'and Open in VS Code is taken');
+    await ev({ type: 'editor', session_id: 'eo-other', opens: false });
+    eq(await opens(), null, 'a word about another conversation says nothing about this one');
+    eq((await handback()).status, 200, 'so it is not refused on it');
+    await reg([{ ...ED, editor_opens: false }]);
+    eq(await opens(), false, 'a registration says it again (a board that restarted knows within a heartbeat)');
+    await reg([]);
+  }
+
   console.log('\na turn\'s state across registrations (0.17.7)');
   {
     const TD = { channel: CH, agent: 'turner', cwd: '/repo/turner' };
@@ -2298,6 +2328,7 @@ try {
   assert(!/\/login/.test(SIGNED_OUT_WORDS), 'and those words name no command', SIGNED_OUT_WORDS);
   eq([outRows.at(-1)?.code, deskOf(await floor(), 'packer')?.session?.awaiting_code], ['signed_out', 'signed_out'], 'a signed-out turn carries the code signed_out, on the turn and the desk');
   eq(SIGNED_OUT_WORDS, (await import('../host/claude.js')).SIGNED_OUT_WORDS, 'the board and the host say it in one set of words');
+  eq(EDITOR_CANNOT_OPEN, (await import('../host/claude.js')).EDITOR_CANNOT_OPEN, 'Open in VS Code refused for a floor-born conversation: the board and the host say it in one set of words (0.18.6)');
 
   // Only a start is a start: a compaction's SessionStart and a /clear's do
   // not restore an archived floor (costmo, #15 Decided 2).

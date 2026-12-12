@@ -80,7 +80,10 @@ export class Desk {
     this.lastSessionId = null;    // the conversation this desk is, which outlives any process
     this.holder = null;           // 'floor' | 'editor' | null, as last reported
     this.holders = 0;
+    this.editorFor = null;        // the conversation editorOpens is about
+    this.editorOpens = null;      // whether VS Code can open it (W.editorOpens): true, false, null unknown
     this.outsidePid = null;
+    this.heardIn = new Map();     // pid -> what spokenIn has read of another Claude Code's conversation here
     this.offset = 0;
     this.subOffsets = new Map();
     this.since = Date.now();
@@ -532,17 +535,94 @@ export class Desk {
    *  a turn (the board reads either as the floor holding it). */
   get windowMark() { return this.running ? `proc:${this.proc.pid}` : this.legacyPid ? `legacy:${this.legacyPid}` : null; }
 
+  /**
+   * Whether VS Code can open this desk's conversation (W.editorOpens), said
+   * to the board when it is first known for a conversation and when it
+   * changes. A conversation's first entrypoint never changes once written, so
+   * a known answer is kept by id; an unknown one (nothing written yet) is
+   * read again at the next tick.
+   */
+  async noteEditor(path) {
+    const id = this.lastSessionId;
+    if (!id) return;
+    if (this.editorFor !== id || this.editorOpens === null) {
+      const opens = await W.editorOpens(path).catch(() => null);
+      if (this.lastSessionId !== id) return;
+      const changed = this.editorFor !== id || opens !== this.editorOpens;
+      this.editorFor = id;
+      this.editorOpens = opens;
+      if (changed && opens !== null) this.host.emit({ type: 'editor', channel: this.channel, agent: this.agent, session_id: id, opens }, true);
+    }
+  }
+
+  /**
+   * Whether the desk's own Claude Code runs a conversation nobody has spoken
+   * in: no message this host wrote to it, no turn running, nothing asked,
+   * and no transcript on disk (a `-p` process writes none before its first
+   * message, measured in look186 on 2.1.346).
+   */
+  async idleOwn() {
+    const proc = this.proc;
+    if (!proc?.alive || proc.sentIds?.size || this.turnState === 'working' || this.asks.size) return false;
+    if (!this.lastSessionId) return true;
+    return !(await W.transcriptSize(W.transcriptPath(this.cwd, this.lastSessionId)).catch(() => 0));
+  }
+
+  /**
+   * Whether somebody has spoken in another Claude Code's conversation since
+   * that process started: null, or where in its file to follow it from. One
+   * resumed and left alone has not been spoken in: VS Code restores a
+   * folder's old tabs by itself as it opens it (measured, 2026-12-12). Read
+   * on from where the last tick stopped, so a window left open costs a stat a
+   * tick and not its whole transcript.
+   *
+   * A conversation begun by that process is followed from its first word,
+   * an older one from a little before where it stood when first seen. Which
+   * it is, is the date it began and never its size: a real one holds over
+   * 200 KB by its first reply (2.1.346 writes each API request into the
+   * file), so taking a big file for an old conversation lost the first words
+   * said in it (step-aside-probe.sh, red on a real Claude Code and green on
+   * the stand-in's small files).
+   */
+  async spokenIn(s) {
+    const path = W.transcriptPath(this.cwd, s.sessionId);
+    let h = this.heardIn.get(s.pid);
+    if (h?.id !== s.sessionId) {
+      const size = await W.transcriptSize(path);
+      const old = size > 0 && (await W.conversationBegan(path) ?? 0) < (s.startedAt ?? 0) - 1000;
+      const from = old ? Math.max(0, size - TAIL_BYTES) : 0;
+      h = { id: s.sessionId, from, offset: from, spoken: false };
+      this.heardIn.set(s.pid, h);
+    }
+    if (!h.spoken && await W.transcriptSize(path) > h.offset) {
+      const r = await W.readTranscript(path, { after: h.offset });
+      if (r.ok) {
+        h.offset = r.offset;
+        h.spoken = r.turns.some((t) => (t.role === 'user' || t.role === 'assistant') && Date.parse(t.at) >= (s.startedAt ?? 0) - 1000);
+      }
+    }
+    return h.spoken ? { from: h.from } : null;
+  }
+
+  /** What noteEditor knows for the conversation the desk is on: true, false, or null. */
+  get editorKnown() { return this.editorFor && this.editorFor === this.lastSessionId ? this.editorOpens : null; }
+
   /** Tell the board who holds the desk now, when that changed. */
   report() {
     const holder = this.running || this.legacyPid ? 'floor' : this.outsidePid ? 'editor' : null;
     const window = this.windowMark;
-    const key = `${holder}|${window}|${this.holders}|${this.sessionId}`;
+    // The conversation an editor or a terminal holds is said as soon as it is
+    // followed, not at the next registration (a heartbeat, 60 s): a desk that
+    // stepped aside for VS Code (watch, 0.18.6) otherwise kept the board on
+    // its own empty conversation for up to a minute.
+    const sid = this.sessionId ?? (holder === 'editor' ? this.lastSessionId : null);
+    const key = `${holder}|${window}|${this.holders}|${sid}`;
     if (key === this.reported) return;
     this.reported = key;
     this.holder = holder;
-    if (this.sessionId && this.sessionId !== this.saidSession) {
-      this.saidSession = this.sessionId;
-      this.host.emit({ type: 'session', channel: this.channel, agent: this.agent, session_id: this.sessionId, cwd: this.cwd, pid: this.proc?.pid ?? null }, true);
+    if (sid && sid !== this.saidSession) {
+      this.saidSession = sid;
+      this.host.emit({ type: 'session', channel: this.channel, agent: this.agent, session_id: sid, cwd: this.cwd, pid: this.proc?.pid ?? this.outsidePid ?? null }, true);
     }
     this.host.emit({
       type: 'holder', channel: this.channel, agent: this.agent, holder, window, pid: this.proc?.pid ?? this.outsidePid ?? null,
@@ -572,6 +652,38 @@ export class Desk {
       if (await this.host.letGoIfReleased?.(this, 'a window came up in its folder')) return;
     }
     if (!others.length) this.othersSeen = '';
+    // A desk whose own conversation is still empty steps aside for one begun
+    // in its folder after it (costmo, 2026-12-12, 0.18.6, "Fix it in 0.18.6"):
+    // New team starts every agent's Claude Code at once, on a conversation
+    // nobody has spoken in, and the follow below waits for the desk to run
+    // none. So a conversation he began in VS Code in Strategist's folder
+    // reached only History ("Back to live" his only choice), on a real
+    // 2.1.346 in look186. Only while nothing has been said there: no
+    // message this host wrote, no turn, no prompt, nothing on disk. Only a
+    // Claude Code that started after the desk's own, so a New session
+    // pressed on the floor beside an editor already open in the folder
+    // stays the floor's. And only once somebody has spoken in it (spokenIn):
+    // a `claude` or a VS Code panel merely opened in the folder took the
+    // agent off the floor, its messages refused, with nothing said anywhere
+    // (QA's F7 on #94, desktop-windows' measurement). Stopped on purpose
+    // (the host's own stop says nothing), then followed from its first word,
+    // and by name: the newest of the others may be one nobody spoke in.
+    if (this.running && !this.stopping && others.length) {
+      const started = this.proc.startedAt ?? Infinity;
+      let pick = null;
+      for (const s of others) {
+        if (!s.sessionId || s.sessionId === this.lastSessionId || !((s.startedAt ?? 0) > started)) continue;
+        const spoken = await this.spokenIn(s);
+        if (spoken && (s.startedAt ?? 0) > (pick?.startedAt ?? 0)) pick = { ...s, from: spoken.from };
+      }
+      if (pick && await this.idleOwn()) {
+        log(`${this.label}: its own Claude Code (pid ${this.proc.pid}) had not been spoken to, so it stepped aside for the conversation begun in its folder by pid ${pick.pid} (${pick.sessionId})`);
+        await this.stop();
+        await this.follow(pick.sessionId, 'start');
+        this.offset = pick.from;
+      }
+    }
+    for (const pid of this.heardIn.keys()) if (!others.some((s) => s.pid === pid)) this.heardIn.delete(pid);
     // A conversation taken up somewhere else while this desk has none running
     // is followed there: what is said in a terminal or an editor still
     // reaches the floor.
@@ -594,6 +706,7 @@ export class Desk {
     this.report();
     if (!this.lastSessionId) return;
     const path = W.transcriptPath(this.cwd, this.lastSessionId);
+    await this.noteEditor(path);
     const r = await W.readTranscript(path, { after: this.offset });
     if (!r.ok) return;
     this.offset = r.offset;

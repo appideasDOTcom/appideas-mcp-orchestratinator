@@ -4,6 +4,23 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## Left from 0.18.6's review (PR #94), next round
+
+- **A handoff holds the host's other work while it settles**
+  (`openInEditor` in `host/claude.js`, called from the host's one line of
+  work). Open in VS Code waits 3 s between the folder and the link on a Mac
+  and on Linux, and about as long on Windows for its openers to settle and
+  the window to come forward. A message to another desk on that host waits
+  behind it; the relay does not. Start it and answer later, as the folder
+  dialog does.
+- **A conversation's file is no longer mostly its words** (seen 2026-12-12
+  on 2.1.346). Claude Code writes each API request into it
+  (`api-request-blob`), so a new conversation holds over 200 KB by its first
+  reply. The host re-reads the last 64 KB (`TAIL_BYTES`, `follow`'s `tail`)
+  when a desk resumes, reopens or moves, which can now be one request and no
+  turn. Not measured on the floor: how much of the recent past a Bring back
+  shows today.
+
 ## Left from 0.18.5's review (PR #91), next round
 
 QA's review of core #91 (task 498), each read by QA, not built here:

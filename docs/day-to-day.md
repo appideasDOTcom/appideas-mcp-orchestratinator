@@ -153,5 +153,6 @@ running; a sleeping computer shows as offline on the phone.
 ## Your editor, if you want it
 
 Everything above happens in the app. If you'd still like a conversation in
-your code editor, **Open in VS Code** or **Open in Claude** takes it there.
+your code editor, **Open in…** takes it there: VS Code for a conversation
+you began in VS Code or a terminal, Claude for any.
 Once you close it there, your next message from the floor brings it back.

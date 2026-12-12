@@ -487,6 +487,135 @@ try {
     const no = probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInEditor({ sessionId: 'sess-9' })))`, { PATH: `${nob}:${bin}:/usr/bin:/bin` });
     assert(no.ok === false && /nothing on this machine opens VS Code's links/.test(no.error) && /exit 4/.test(no.error), 'with no VS Code, Open in VS Code says so', no.error);
   }
+  console.log('\n  Open in VS Code on a Mac and on Linux: the folder, then the link');
+  {
+    // VS Code hands a link to its front window, and on another folder the
+    // extension starts a blank chat there (measured on real VS Code 1.149,
+    // 2026-12-12). Every opener here is a stand-in that writes down what it
+    // was asked to open; nothing of the machine's own is on PATH before it.
+    const { execFileSync } = await import('node:child_process');
+    const url = new URL('../host/claude.js', import.meta.url).href;
+    const folder = `${FIX}/vs desk`, rec = `${FIX}/vs-rec.txt`, link = 'vscode://anthropic.claude-code/open?session=sess-9';
+    mkdirSync(folder, { recursive: true });
+    const WAIT = 600;
+    const go = (name, platform, tools, cwd) => {
+      const bin = `${FIX}/vs-${name}`;
+      mkdirSync(bin, { recursive: true });
+      rmSync(rec, { force: true });
+      const all = { open: 'exit 9', osascript: 'exit 9', 'xdg-open': 'exit 9', ...tools };
+      for (const [tool, body] of Object.entries(all)) writeFileSync(`${bin}/${tool}`, `#!/bin/sh\nprintf '%s' '${tool}' >> '${rec}'; for a in "$@"; do printf '|%s' "$a" >> '${rec}'; done; printf '\\n' >> '${rec}'\n${body}\n`, { mode: 0o755 });
+      const r = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `const W = await import(${JSON.stringify(url)}); const t = Date.now(); const r = await W.openInEditor({ sessionId: 'sess-9', cwd: ${JSON.stringify(cwd)} }); console.log(JSON.stringify({ ...r, ms: Date.now() - t }))`], {
+        env: { ...process.env, ORCH_HOST_PLATFORM: platform, PATH: `${bin}:/usr/bin:/bin`, ORCH_EDITOR_OPEN: '', ORCH_OPEN_SETTLE_MS: String(WAIT) }, encoding: 'utf8' }));
+      return { ...r, ran: existsSync(rec) ? readFileSync(rec, 'utf8').split('\n').filter(Boolean) : [] };
+    };
+    const app = 'open|-a|Visual Studio Code|';
+    const mac = go('mac', 'darwin', { open: 'exit 0' }, folder);
+    eq([mac.ok, mac.ran], [true, [`${app}${folder}`, `${app}${link}`]], 'a Mac: the desk\'s folder first, its space kept, then the link');
+    assert(mac.ms >= WAIT - 20, 'with the wait between them', mac.ms);
+    eq(go('mac-nocwd', 'darwin', { open: 'exit 0' }, null).ran, [`${app}${link}`], 'a Mac with no folder to name: the link alone');
+    const macNo = go('mac-fail', 'darwin', { open: 'echo "Unable to find application named Visual Studio Code" >&2; exit 1' }, folder);
+    eq([macNo.ok, macNo.ran, /Unable to find application/.test(macNo.error)], [false, [`${app}${folder}`], true], 'a Mac whose VS Code will not open the folder: said in its words, and no link sent to another window');
+    const lin = go('lin', 'linux', { 'xdg-open': 'exit 0', code: 'exit 0' }, folder);
+    eq([lin.ok, lin.ran], [true, [`code|${folder}`, `xdg-open|${link}`]], 'Linux: `code` opens the folder first, its space kept, then xdg-open the link');
+    assert(lin.ms >= WAIT - 20, 'with the wait between them', lin.ms);
+    eq(go('lin-nocode', 'linux', { 'xdg-open': 'exit 0' }, folder).ran, [`xdg-open|${link}`], 'Linux with no `code` on PATH: the link alone');
+    eq(go('lin-nocwd', 'linux', { 'xdg-open': 'exit 0', code: 'exit 0' }, null).ran, [`xdg-open|${link}`], 'Linux with no folder to name: the link alone');
+    const linNo = go('lin-fail', 'linux', { 'xdg-open': 'exit 0', code: 'echo "cannot open display" >&2; exit 1' }, folder);
+    eq([linNo.ok, linNo.ran, /did not open .*vs desk: cannot open display/.test(linNo.error)], [false, [`code|${folder}`], true], 'Linux whose `code` will not open the folder: said in its words, and no link sent');
+  }
+  console.log('\n  Open in VS Code on Windows');
+  {
+    // The (Default) value of HKCR\vscode\shell\open\command on a Windows 11
+    // PC with VS Code 1.150.0 (core-windows, 2026-12-12).
+    const real = '"C:\\Users\\v\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe" --open-url -- "%1"';
+    eq(W.parseHandler(real), { exe: 'C:\\Users\\v\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe', args: ['--open-url', '--', '%1'] }, 'the registered handler is read as its exe (spaces kept) and its arguments');
+    eq(W.parseHandler('C:\\VSC\\Code.exe --open-url'), { exe: 'C:\\VSC\\Code.exe', args: ['--open-url', '%1'] }, 'a command with no %1 gets the link last, as Windows does');
+    eq([W.parseHandler(''), W.parseHandler('"C:\\x\\open.bat" "%1"')], [null, null], 'an empty command, or a handler that is not an exe, reads as none');
+    // The read itself: base64 of UTF-8 from PowerShell, because reg.exe's
+    // pipe is the OEM code page and lost "José" before Node saw a byte.
+    const b64 = (s) => Buffer.from(s, 'utf8').toString('base64') + '\r\n';
+    const asked = [];
+    const read = (stdout) => W.vscodeHandler({ exec: async (cmd, args, o) => { asked.push({ cmd, args, o }); if (stdout instanceof Error) throw stdout; return { stdout }; } });
+    const under = (name) => `C:\\Users\\${name}\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe`;
+    for (const name of ['gail', 'José', '设计师']) {
+      eq(await read(b64(`"${under(name)}" --open-url -- "%1"`)), { exe: under(name), args: ['--open-url', '--', '%1'] }, `a VS Code installed under a user named ${name} is read exactly`);
+    }
+    eq([/powershell\.exe$/i.test(asked[0].cmd), asked[0].o.windowsHide, asked[0].o.timeout > 0 && asked[0].o.timeout <= 15000, /ClassesRoot\.OpenSubKey\('vscode\\shell\\open\\command'\)/.test(asked[0].args.at(-1)), /ToBase64String\(\[Text\.Encoding\]::UTF8/.test(asked[0].args.at(-1))],
+      [true, true, true, true, true], 'by one hidden PowerShell with a time limit, off HKCR\\vscode, as base64 of its UTF-8');
+    eq(/DoNotExpandEnvironmentNames/.test(asked[0].args.at(-1)), false, 'and a REG_EXPAND_SZ is expanded by GetValue itself');
+    eq(await read('-\r\n'), null, 'nothing registered is an answer of its own');
+    const failed = async (x) => { try { return `answered ${JSON.stringify(await read(x))}`; } catch (err) { return err.message; } };
+    eq([await failed(Object.assign(new Error('Command failed: powershell.exe'), { killed: true, signal: 'SIGTERM' })), await failed(Object.assign(new Error('Command failed: powershell.exe'), { code: 1, stderr: 'Requested registry access is not allowed.\r\nAt line:1\r\n' })), await failed(Object.assign(new Error('spawn powershell.exe ENOENT'), { code: 'ENOENT' })), await failed('')],
+      ['PowerShell gave no answer within 10 s', 'Requested registry access is not allowed.', 'PowerShell: ENOENT', 'PowerShell answered ""'], 'a read that times out, is refused, cannot start or says nothing is a failure in its own words, never "none registered"');
+    // VS Code's window is found by folder among Code's windows (front-win.ps1
+    // -Process); Windows Terminal's by the exact title the host gave it.
+    // The script goes as text (-EncodedCommand), never as a path: in the
+    // desktop app it is inside app.asar, which powershell.exe cannot open.
+    const decoded = (argv) => Buffer.from(argv[argv.length - 1], 'base64').toString('utf16le');
+    const script = '<#\n  header\n#>\nparam($Title, $WaitMs, $Process)\n"body"';
+    const vs = W.frontArgv('walk2', { proc: 'Code', text: script });
+    eq([vs.slice(0, -1), decoded(vs)], [['-NoProfile', '-NonInteractive', '-EncodedCommand'], "$ProgressPreference = 'SilentlyContinue'\n& {\nparam($Title, $WaitMs, $Process)\n\"body\"\n} 'walk2' '5000' -Process 'Code'"], 'VS Code is brought forward by its folder among the handler exe\'s windows, the script passed as text without its header');
+    eq(decoded(W.frontArgv("orchestratinator · it's", { text: script })).split('\n').pop(), "} 'orchestratinator · it''s' '5000'", 'Windows Terminal by its title, as before; a quote in an argument is doubled inside single quotes');
+    // PowerShell ends a '…' string at any of these five, so each is doubled.
+    const quoted = (t) => decoded(W.frontArgv(t, { proc: 'Code', text: script })).split('\n').pop();
+    for (const c of ["'", '\u2018', '\u2019', '\u201A', '\u201B']) {
+      eq(quoted(`a${c}b`), `} 'a${c}${c}b' '5000' -Process 'Code'`, `a folder name holding U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')} stays one argument`);
+    }
+    eq(quoted('x\u2019 (Write-Host INJECTED) #'), "} 'x\u2019\u2019 (Write-Host INJECTED) #' '5000' -Process 'Code'", 'and a folder name that would close the string and run a command is only a name');
+    assert(/FindFolder/.test(decoded(W.frontArgv('x', { proc: 'Code' }))) && W.frontArgv('x', { proc: 'Code' }).join(' ').length < 20000, 'the real front-win.ps1 is read and encoded, well under Windows\' 32,767-character command line', W.frontArgv('x', { proc: 'Code' }).join(' ').length);
+    // The real path, in a host that thinks it is on Windows: a stand-in
+    // PowerShell (ORCH_HOST_REG) answers with a stand-in Code.exe, under an
+    // accented folder, which records each run.
+    const bin = `${FIX}/win-bin é`, rec = `${FIX}/win-rec`, folder = `${FIX}/win desk`;
+    mkdirSync(bin, { recursive: true }); mkdirSync(rec, { recursive: true }); mkdirSync(folder, { recursive: true });
+    const code = `${bin}/Code.exe`;
+    writeFileSync(code, `#!/bin/sh\nfor a in "$@"; do printf '%s\\t' "$a"; done >> '${rec}/runs.txt'\nprintf '\\n' >> '${rec}/runs.txt'\nexit 0\n`, { mode: 0o755 });
+    writeFileSync(`${bin}/ps.exe`, `#!/bin/sh\nprintf '%s\\n' "$*" > '${rec}/ps.argv'\necho '${b64(`"${code}" --open-url -- "%1"`).trim()}'\n`, { mode: 0o755 });
+    writeFileSync(`${bin}/nops.exe`, `#!/bin/sh\necho '-'\n`, { mode: 0o755 });
+    writeFileSync(`${bin}/badps.exe`, `#!/bin/sh\necho 'Requested registry access is not allowed.' >&2\nexit 1\n`, { mode: 0o755 });
+    const { execFileSync } = await import('node:child_process');
+    const url = new URL('../host/claude.js', import.meta.url).href;
+    const probe = (src, env) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', src], {
+      env: { ...process.env, PATH: `${bin}:/usr/bin:/bin`, ORCH_EDITOR_OPEN: '', ...env }, encoding: 'utf8' }));
+    // A mutant that drops the Windows branch falls to the Mac's `open -a`:
+    // it must meet a stand-in that fails, never the real one on this screen.
+    writeFileSync(`${bin}/open`, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    writeFileSync(`${bin}/osascript`, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const win = { ORCH_HOST_PLATFORM: 'win32', ORCH_OPEN_SETTLE_MS: '300', ORCH_HOST_REG: `${bin}/ps.exe` };
+    const ed = probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInEditor({ sessionId: 'sess-9', text: 'a & b', cwd: ${JSON.stringify(folder)} })))`, win);
+    const link = 'vscode://anthropic.claude-code/open?session=sess-9&prompt=a+%26+b';
+    await until(() => existsSync(`${rec}/runs.txt`) && readFileSync(`${rec}/runs.txt`, 'utf8').split('\n').length > 2);
+    const runs = existsSync(`${rec}/runs.txt`) ? readFileSync(`${rec}/runs.txt`, 'utf8').split('\n').filter(Boolean) : [];
+    eq([ed.ok, runs], [true, [`${folder}\t`, `--open-url\t--\t${link}\t`]], 'Open in VS Code runs the registered Code.exe on the desk\'s folder, then on the link, with the & kept whole');
+    assert(/-Command .*ClassesRoot\.OpenSubKey\('vscode\\shell\\open\\command'\)/.test(existsSync(`${rec}/ps.argv`) ? readFileSync(`${rec}/ps.argv`, 'utf8') : ''), 'the handler is read from HKCR\\vscode', existsSync(`${rec}/ps.argv`) ? readFileSync(`${rec}/ps.argv`, 'utf8') : '(not run)');
+    rmSync(`${rec}/runs.txt`, { force: true });
+    const no = probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInEditor({ sessionId: 'sess-9', cwd: ${JSON.stringify(folder)} })))`, { ...win, ORCH_HOST_REG: `${bin}/nops.exe` });
+    await new Promise((r) => setTimeout(r, 500));
+    assert(no.ok === false && /VS Code \(with the Claude Code extension\) is not installed here/.test(no.error) && !existsSync(`${rec}/runs.txt`), 'with no handler registered, Open in VS Code says VS Code is not installed and runs nothing', JSON.stringify(no));
+    const bad = probe(`const W = await import(${JSON.stringify(url)}); const said = []; console.warn = (...a) => said.push(a.join(' ')); console.log(JSON.stringify({ ...(await W.openInEditor({ sessionId: 'sess-9', cwd: ${JSON.stringify(folder)} })), said }))`, { ...win, ORCH_HOST_REG: `${bin}/badps.exe` });
+    await new Promise((r) => setTimeout(r, 500));
+    assert(bad.ok === false && /could not be read from this machine's registry \(Requested registry access is not allowed\.\)/.test(bad.error) && !/not installed/.test(bad.error) && bad.said.some((l) => /link handler could not be read from the registry: Requested/.test(l)) && !existsSync(`${rec}/runs.txt`), 'a read that failed is said as that, on the desk and in the host log, and runs nothing', JSON.stringify(bad));
+  }
+  console.log('\n  whether VS Code can open a conversation (0.18.6)');
+  {
+    // The extension's own rule (2.1.346's fwe): the first entrypoint in the
+    // file's head, else the tail's last; sdk-cli/ts/py hidden; and a first
+    // parentUuid record of a daemon session, or nested at both ends, hidden.
+    const rec = (o) => JSON.stringify(o);
+    eq(W.editorOpensText(rec({ type: 'user', parentUuid: null, entrypoint: 'sdk-cli' })), false, 'a conversation that began on the floor (claude -p, sdk-cli) is one VS Code will not open');
+    eq([W.editorOpensText(rec({ entrypoint: 'sdk-ts' })), W.editorOpensText(rec({ entrypoint: 'sdk-py' }))], [false, false], 'nor one begun by the SDKs');
+    eq(W.editorOpensText(`${rec({ type: 'user', parentUuid: null, entrypoint: 'cli' })}\n${rec({ type: 'user', parentUuid: 'a', entrypoint: 'sdk-cli' })}`), true, 'one begun in a terminal opens, though the floor went on with it');
+    eq(W.editorOpensText(rec({ type: 'user', parentUuid: null, entrypoint: 'claude-vscode' })), true, 'and one begun in VS Code');
+    eq(W.editorOpensText(rec({ type: 'summary' }), `${rec({ entrypoint: 'cli' })}\n${rec({ entrypoint: 'sdk-cli' })}`), false, 'with no entrypoint in the head, the tail\'s last decides');
+    eq(W.editorOpensText(rec({ type: 'summary' })), null, 'with none anywhere, nothing is known');
+    eq(W.editorOpensText(rec({ parentUuid: null, entrypoint: 'cli', sessionKind: 'daemon' })), false, 'a daemon session is hidden');
+    eq(W.editorOpensText(rec({ parentUuid: null, entrypoint: 'cli', nestedSession: true }), rec({ parentUuid: 'z', nestedSession: true })), false, 'and a nested one, at both ends');
+    eq(W.editorOpensText(rec({ parentUuid: null, entrypoint: 'cli', nestedSession: true }), rec({ parentUuid: 'z' })), true, 'but not nested at one end only');
+    const tx = `${FIX}/eo`; mkdirSync(tx, { recursive: true });
+    writeFileSync(`${tx}/floor.jsonl`, `${rec({ type: 'user', parentUuid: null, entrypoint: 'sdk-cli' })}\n`);
+    writeFileSync(`${tx}/term.jsonl`, `${rec({ type: 'user', parentUuid: null, entrypoint: 'cli' })}\n${'x'.repeat(70 * 1024)}\n${rec({ entrypoint: 'sdk-cli' })}\n`);
+    eq([await W.editorOpens(`${tx}/floor.jsonl`), await W.editorOpens(`${tx}/term.jsonl`), await W.editorOpens(`${tx}/none.jsonl`)], [false, true, null], 'read off the file: the floor\'s no, a long terminal one yes, a missing one unknown');
+  }
 } catch (err) {
   console.log(`  ✗ the suite stopped: ${err.stack}`);
   failures++;

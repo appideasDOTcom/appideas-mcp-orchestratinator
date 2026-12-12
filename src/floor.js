@@ -545,7 +545,29 @@ export const PASSING_ERRORS = new Set([
   // the rename stands on the board and the alias carries it, so nothing the
   // operator does next is stopped by it. Said on the desk and on the board's row.
   'rename_failed',
+  // Open in VS Code on a conversation that began on the floor (0.18.6):
+  // nothing was stopped, and Claude is the other door.
+  'editor_cannot_open',
 ]);
+
+/**
+ * Open in VS Code refused because VS Code's Claude Code will not open the
+ * conversation: it began on the floor (`claude -p`, entrypoint sdk-cli), and
+ * the extension hides such conversations (host/claude.js editorOpens, which
+ * has the reading). The host says the same words (EDITOR_CANNOT_OPEN there;
+ * test:floor holds the two to one).
+ */
+export const EDITOR_CANNOT_OPEN = "VS Code can't open this conversation: VS Code's Claude Code doesn't list conversations begun on the floor or by another Claude Code. Open it in Claude instead.";
+
+/**
+ * Whether VS Code can open the conversation a desk is on, as its host last
+ * said (0.18.6): true, false, or null when unknown (nothing said, an older
+ * host, or said of another conversation than the one the desk is on now).
+ */
+export function editorOpensFor(said, sessionId) {
+  if (!said || typeof said.opens !== 'boolean') return null;
+  return said.session && sessionId && said.session === sessionId ? said.opens : null;
+}
 
 /** A desk's Claude Code ended by a stop somebody asked for, in the host's sentence. */
 export const ENDED_ON_PURPOSE = /Claude Code ended \((SIGTERM|code 143)\)/;
@@ -3428,6 +3450,10 @@ export function createLive() {
   /** What the host last said of the desk's turn, 'working' or 'idle': an
    *  error cleared by a late reply puts the desk back to it (QA, 0.17.6). */
   const hostSaid = new Map();      // deskKey -> 'working' | 'idle'
+  /** Whether VS Code can open each desk's conversation, as its host last
+   *  said it (0.18.6, editorOpensFor). In memory: said again at every
+   *  registration. */
+  const editorOpens = new Map();   // deskKey -> { session, opens }
   return {
     takes,
     waiting,
@@ -3437,6 +3463,7 @@ export function createLive() {
     hostNow,
     apiErrorAt,
     hostSaid,
+    editorOpens,
     reconnect,
     closing,
     unheard,
@@ -4432,6 +4459,13 @@ function applyHostEvent(store, live, hostId, ev) {
       break;
     }
 
+    // Whether VS Code can open the conversation (0.18.6, editorOpensFor):
+    // in memory, said again at every registration.
+    case 'editor': {
+      if (typeof ev.opens === 'boolean' && str(ev.session_id)) live.editorOpens.set(key, { session: str(ev.session_id), opens: ev.opens });
+      break;
+    }
+
     case 'ask': {
       const rid = str(ev.request_id);
       if (!rid) break;
@@ -5129,6 +5163,11 @@ export function buildFloor(store, live = null, sessions = null) {
                 // and the floor used that to offer opening a window that was
                 // already on screen. This is the fact that tells them apart.
                 window_open: !!h.window_open,
+                // Whether VS Code's Claude Code can open this conversation
+                // (0.18.6, costmo's ruling: Open in VS Code is offered only
+                // when it can): false for one that began on the floor, null
+                // when the host has not said.
+                editor_opens: editorOpensFor(live?.editorOpens?.get(k), h.sdk_session_id),
                 // Terminals attached to that host's tmux session. The floor
                 // spins its attach link until this rises, so the spinner ends
                 // on a terminal really appearing rather than on a clock.
@@ -5614,6 +5653,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       if (d && 'waiting' in d) {
         const w = cleanWaiting(d.waiting);
         if (w) live.waiting.set(deskKey(channel, agent), w); else live.waiting.delete(deskKey(channel, agent));
+      }
+      // Whether VS Code can open its conversation (0.18.6), said again at
+      // every registration. A host from before sends no field: nothing is
+      // known, and Open in VS Code is offered as it was.
+      if (d && typeof d.editor_opens === 'boolean' && str(d.session_id)) {
+        live.editorOpens.set(deskKey(channel, agent), { session: str(d.session_id), opens: d.editor_opens });
       }
       // The conversation the host is following, when it names one. The desk's
       // `session` event is what normally sets this — but it fires once, when
@@ -7579,6 +7624,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // opened in the folder connects as the folder's own desk, so the
     // conversation would carry on there under another desk's name.
     if (h.scope === 'seat') return res.status(409).json({ error: SEAT_NO_EDITOR, code: 'seat_no_editor' });
+    // A conversation VS Code's Claude Code will not open (it began on the
+    // floor) is refused before the host ends anything (0.18.6).
+    if (editorOpensFor(live.editorOpens.get(deskKey(channel, agent)), h.sdk_session_id) === false) {
+      return res.status(409).json({ error: EDITOR_CANNOT_OPEN, code: 'editor_cannot_open' });
+    }
     store.enqueueHostWork(h.host_id, channel, agent, 'handback', {});
     live.wake(h.host_id);
     res.json({ ok: true });
