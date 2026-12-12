@@ -1379,6 +1379,33 @@ try {
   editor.kill();
   dropRosterEntry(editor.pid);
   assert(!!(await heldBy('free', null, undefined, 8000)), 'the editor gone, nothing holds it');
+
+  // 0.18.6, costmo's ruling: Open in VS Code only when VS Code's Claude Code
+  // can open the conversation. One that began on the floor (`claude -p`
+  // writes "entrypoint":"sdk-cli") is hidden by the extension, and its link
+  // starts a blank chat, so the desk is never ended for one. The stand-in
+  // writes no entrypoint, so every row above read "unknown" and went ahead.
+  console.log('\nOpen in VS Code on a conversation that began on the floor (0.18.6)');
+  {
+    eq((await json('/api/floor/open', { channel: CH, agent: 'free' })).status, 200, 'the fixture: the desk is opened on the floor again');
+    assert(!!(await heldBy('free', 'floor', SESSION_ID)), 'the fixture: held by the floor');
+    appendFileSync(transcript(), `${JSON.stringify({ type: 'x-test', parentUuid: null, entrypoint: 'sdk-cli' })}\n`);
+    const said = await until(async () => (deskOf(await floor(), 'free')?.hosted?.editor_opens === false ? true : null), 10000);
+    assert(!!said, 'the host reads the conversation\'s first entrypoint and the desk says VS Code cannot open it (editor_opens false)');
+    const r = await json('/api/floor/handback', { channel: CH, agent: 'free' });
+    eq([r.status, (await r.json()).code], [409, 'editor_cannot_open'], 'Open in VS Code is refused by the board, in words');
+    assert(!!(await heldBy('free', 'floor', SESSION_ID, 3000)) && !!pidIn(REPO), 'and the desk\'s Claude Code is still running');
+    // A press that raced the host's word: the work reaches the host anyway,
+    // and the host refuses it before it stops anything.
+    const { default: Database } = await import('better-sqlite3');
+    const db = new Database(DB_PATH);
+    const mark = await lastId();
+    const editorRuns = existsSync(`${FIX}/editor.log`) ? readFileSync(`${FIX}/editor.log`, 'utf8') : '';
+    try { db.prepare(`INSERT INTO host_outbox (host_id, channel, agent, kind, payload) VALUES ('host-test-1', ?, 'free', 'handback', '{}')`).run(CH); } finally { db.close(); }
+    const refusedHere = await until(async () => (await newRows(mark)).find((x) => x.role === 'error') ?? null, 35000);
+    eq(refusedHere?.text ?? null, (await import('../host/claude.js')).EDITOR_CANNOT_OPEN, 'the host refuses it too, in the same words');
+    assert(!!(await heldBy('free', 'floor', SESSION_ID, 3000)) && !!pidIn(REPO) && (existsSync(`${FIX}/editor.log`) ? readFileSync(`${FIX}/editor.log`, 'utf8') : '') === editorRuns, 'and ends nothing and opens no editor: the desk is still the floor\'s');
+  }
   console.log('\na desk that appears after the host started');
   // Desks used to be discovered once, at boot. Binding a repo to this board
   // afterwards — the most ordinary thing a person does — left the floor saying

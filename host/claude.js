@@ -645,7 +645,7 @@ const SGR = /\x1b\[[0-9;]*m/g;
  *     drops the prompt, so the caller must know that case and say so rather
  *     than hand over a message that goes nowhere.
  */
-export async function openInEditor({ sessionId = null, text = null } = {}) {
+export async function openInEditor({ sessionId = null, text = null, cwd = null } = {}) {
   // Both parts are optional: with a prompt this hands over a message, without
   // one it just brings the conversation up in the editor.
   if (!sessionId && !(typeof text === "string" && text.trim())) {
@@ -660,6 +660,7 @@ export async function openInEditor({ sessionId = null, text = null } = {}) {
   // operator's screen. Nothing installed sets it.
   const opener = process.env.ORCH_EDITOR_OPEN;
   if (!opener && LINUX) return openUrlLinux(url);
+  if (!opener && WINDOWS) return openUrlWindows(url, cwd);
   try {
     await run(opener || 'open', opener ? [url] : ['-a', 'Visual Studio Code', url], { timeout: 10_000 });
     return { ok: true, url };
@@ -690,6 +691,71 @@ async function openUrlLinux(url) {
   // Measured on Ubuntu 26.04 with no VS Code: xdg-open (gio) exits 4 at once
   // with "The specified location is not supported". Said as what it means.
   return { ok: false, error: `VS Code did not open: nothing on this machine opens VS Code's links, so VS Code (with the Claude Code extension) is not installed here${tried.length ? ` (${tried.join('; ')})` : ''}.` };
+}
+
+/**
+ * Windows has no `open -a`. What opens a `vscode://` link there is the
+ * command VS Code registers for its scheme (HKCR\vscode\shell\open\command:
+ * `"…\Code.exe" --open-url -- "%1"`, the Insiders build's own exe where that
+ * is the one installed), so the host reads it and runs it itself. Measured on
+ * Windows 11, VS Code 1.150.0, extension 2.1.346 (core-windows, 2026-12-12):
+ *   - Never through cmd.exe: the link carries `&` (session and prompt).
+ *   - Never with windowsHide. Every other spawn in host/ carries it, but
+ *     here the SW_HIDE travels through to Code.exe's own first window, and
+ *     VS Code came up running with an invisible window and nothing on the
+ *     taskbar. Code.exe is a GUI program and opens no console, as wt.exe.
+ *   - The desk's folder first, then the link. The extension's `/open` reads
+ *     only `session` and `prompt`, and VS Code hands a link to its last
+ *     active window; in a window on another folder (or none) the extension
+ *     says "Couldn't open that session here, so this is a new one" and starts
+ *     a blank conversation. Opening the folder makes its window the active
+ *     one (a window already on it is reused), and SETTLE_MS between the two
+ *     lets a VS Code that was not running create that window first.
+ *   - No handler registered means no VS Code: said in words, and nothing is
+ *     run, because a link with no handler makes Windows draw its "pick an
+ *     app" dialog on the operator's screen.
+ */
+async function openUrlWindows(url, cwd, { query = vscodeHandler } = {}) {
+  const handler = await query();
+  if (!handler) return { ok: false, error: 'VS Code did not open: nothing on this machine opens VS Code\'s links, so VS Code (with the Claude Code extension) is not installed here.' };
+  try {
+    // startSettled sets no windowsHide, and must not: hidden, Code.exe's own
+    // window came up invisible (above).
+    if (cwd) await startSettled(handler.exe, [cwd]);
+    await startSettled(handler.exe, handler.args.map((a) => a.replace(/%1|%l|%L/g, url)));
+    return { ok: true, url };
+  } catch (err) {
+    return { ok: false, error: `VS Code did not open: ${handler.exe} ${err?.message ?? err}` };
+  }
+}
+
+/**
+ * The command Windows runs for a `vscode://` link, as an exe and its
+ * arguments, or null when nothing is registered. HKCR is HKCU's classes over
+ * HKLM's, so a per-user install and a system one are both read here.
+ */
+// System32's own reg.exe by its path, not whatever PATH finds first.
+// ORCH_HOST_REG is test:claude's seam for a stand-in, as ORCH_EDITOR_OPEN is
+// test:host's; nothing installed sets it.
+const REG = process.env.ORCH_HOST_REG
+  || (process.platform === 'win32' ? join(process.env.SystemRoot || process.env.SYSTEMROOT || 'C:\\Windows', 'System32', 'reg.exe') : 'reg.exe');
+export async function vscodeHandler({ exec = run } = {}) {
+  let out;
+  try {
+    out = (await exec(REG, ['query', 'HKCR\\vscode\\shell\\open\\command', '/ve'], { encoding: 'utf8', timeout: 5000, windowsHide: true })).stdout;
+  } catch { return null; }
+  return parseHandler(out);
+}
+
+/** `reg query … /ve` output to { exe, args }: the (Default) REG_SZ value, split as Windows splits a command line's quoted parts. */
+export function parseHandler(out) {
+  const m = /REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/m.exec(String(out ?? ''));
+  if (!m) return null;
+  const parts = [...m[1].matchAll(/"([^"]*)"|(\S+)/g)].map((x) => x[1] ?? x[2]);
+  if (!parts.length || !/\.exe$/i.test(parts[0])) return null;
+  const args = parts.slice(1);
+  if (!args.some((a) => /%1|%l/i.test(a))) args.push('%1');
+  return { exe: parts[0], args };
 }
 
 /**
@@ -1181,6 +1247,66 @@ export async function conversationMode(path) {
     }
     return null;
   } finally { await fh.close(); }
+}
+
+/**
+ * Whether VS Code's Claude Code can open a conversation: true, false, or null
+ * when the transcript has said nothing yet (no file, no entrypoint).
+ *
+ * The extension hides a conversation Claude Code recorded as programmatic,
+ * and its link (`/open?session=`) then starts a blank one, "Couldn't open
+ * that session here, so this is a new one". Every conversation that began on
+ * the floor is one, because a desk's Claude Code is `claude -p` and writes
+ * `"entrypoint":"sdk-cli"`. Read from extension 2.1.346 (core-windows,
+ * 2026-12-12, and its source on the Mac): `fwe` takes the first
+ * `"entrypoint"` in the file's head chunk, else the tail's last, and hides
+ * sdk-cli, sdk-ts and sdk-py; it also hides a conversation whose first
+ * parentUuid record's sessionKind is daemon or daemon-worker, or whose
+ * first and last parentUuid records both carry `"nestedSession":true`.
+ * Measured on Windows: a clean `claude -p` conversation never opened, and
+ * the same transcript with only its entrypoint changed to `cli` opened on
+ * its conversation. A conversation that began in a terminal or in VS Code
+ * and went on on the floor keeps its first entrypoint, and opens.
+ * costmo's ruling (2026-12-12, by dialog): VS Code is offered only when it
+ * can open the conversation, so the desk's Claude Code is never ended for
+ * a blank chat. The extension's own chunk size is not read; 64 KB holds the
+ * first records of any conversation.
+ */
+/** Said on a desk when Open in VS Code is refused for that reason (src/floor.js has the same words; test:floor holds the two to one). */
+export const EDITOR_CANNOT_OPEN = "VS Code can't open this conversation: it began on the floor, and VS Code's Claude Code doesn't list conversations started here. Open it in Claude instead.";
+export const EDITOR_HIDDEN_ENTRYPOINTS = new Set(['sdk-cli', 'sdk-ts', 'sdk-py']);
+const EDITOR_CHUNK = 64 * 1024;
+export function editorOpensText(head, tail = '') {
+  const first = (text, re) => re.exec(text)?.[1] ?? null;
+  const last = (text, re) => { let m, v = null; const g = new RegExp(re.source, 'g'); while ((m = g.exec(text))) v = m[1]; return v; };
+  const ENTRY = /"entrypoint"\s*:\s*"([^"]*)"/;
+  const entry = first(head, ENTRY) ?? last(tail, ENTRY);
+  if (!entry) return null;
+  if (EDITOR_HIDDEN_ENTRYPOINTS.has(entry)) return false;
+  const parentLines = (text) => text.split('\n').filter((l) => l.includes('"parentUuid":'));
+  const firstRec = parentLines(head)[0] ?? head;
+  const kind = first(firstRec, /"sessionKind"\s*:\s*"([^"]*)"/);
+  if (kind === 'daemon' || kind === 'daemon-worker') return false;
+  const lastRec = parentLines(tail).pop() ?? tail;
+  if (/"nestedSession"\s*:\s*true/.test(firstRec) && /"nestedSession"\s*:\s*true/.test(lastRec)) return false;
+  return true;
+}
+export async function editorOpens(path) {
+  const { open } = await import('node:fs/promises');
+  let fh;
+  try { fh = await open(path, 'r'); } catch { return null; }
+  try {
+    const { size } = await fh.stat();
+    const headBuf = Buffer.alloc(Math.min(size, EDITOR_CHUNK));
+    await fh.read(headBuf, 0, headBuf.length, 0);
+    let tail = '';
+    if (size > EDITOR_CHUNK) {
+      const tailBuf = Buffer.alloc(EDITOR_CHUNK);
+      await fh.read(tailBuf, 0, EDITOR_CHUNK, size - EDITOR_CHUNK);
+      tail = tailBuf.toString('utf8');
+    } else tail = headBuf.toString('utf8');
+    return editorOpensText(headBuf.toString('utf8'), tail);
+  } catch { return null; } finally { await fh.close(); }
 }
 
 /**

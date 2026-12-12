@@ -2766,3 +2766,31 @@ docker compose up -d --build          # must print Recreated, not Running
 for i in $(seq 1 40); do curl -sf localhost:8787/health >/dev/null && break; sleep 0.5; done
 curl -s localhost:8787/health
 ```
+
+### check-open-in.mjs: the panel's "Open in… ▾" (0.18.6)
+
+`PORT=8935 CDP=9275 run-check-open-in.sh <dir>` (about 40 s). One
+`seed-desk.mjs` desk, and the check edits its `hosted_desks` row through
+the scratch DB (the runner passes the path as the third argument) to move
+the desk between states. Rows: the strip holds one control and none of the
+old links; the trigger's words, chevron and `aria-haspopup`; the menu shut,
+then open above the trigger and wholly inside the panel, focus on its first
+place; open and focused across a poll; the arrows, Escape (focus back on the
+trigger, the panel still open), the toggle, a click elsewhere; with no
+Claude Code running the floor joins the menu and the trigger does not move
+(rects); a Claude pick's answer flashed on the trigger and the trigger
+itself again after; no host, no trigger and no strip, then back; a VS Code
+pick queues the `handback` work (`host_outbox`), shuts the menu, and spins
+the trigger with "Open in VS Code — waiting" as its name.
+
+**A move in flight keeps its item shown** (`if (move)` in renderPanel puts
+the moving link back), so a row about "nothing offered" placed after the VS
+Code pick read red for 90 s (`MOVE_MS`): the trigger stayed, correctly, as
+the spinner. That row runs before the pick.
+
+The items keep their old `data-act` (`openhere`, `handback`, `claude`), so
+`check-relayed`, `check-guest` and `check-sessions` read their hidden class
+as before; their "links" lists now hold `open-in` too. A walk outside this
+tree that clicked `[data-act="claude"]` (desktop-dev's Linux `p2-walk.mjs`)
+opens `[data-act="open-in"]` first. Mutants:
+[`mutants-0-18-6-open-in.page.json`](mutants-0-18-6-open-in.page.json).

@@ -487,6 +487,62 @@ try {
     const no = probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInEditor({ sessionId: 'sess-9' })))`, { PATH: `${nob}:${bin}:/usr/bin:/bin` });
     assert(no.ok === false && /nothing on this machine opens VS Code's links/.test(no.error) && /exit 4/.test(no.error), 'with no VS Code, Open in VS Code says so', no.error);
   }
+  console.log('\n  Open in VS Code on Windows');
+  {
+    // What `reg query HKCR\vscode\shell\open\command /ve` printed on a
+    // Windows 11 PC with VS Code 1.150.0 (core-windows, 2026-12-12).
+    const real = '\r\nHKEY_CLASSES_ROOT\\vscode\\shell\\open\\command\r\n    (Default)    REG_SZ    "C:\\Users\\v\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe" --open-url -- "%1"\r\n\r\n';
+    eq(W.parseHandler(real), { exe: 'C:\\Users\\v\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe', args: ['--open-url', '--', '%1'] }, 'the registered handler is read as its exe (spaces kept) and its arguments');
+    eq(W.parseHandler('    (Default)    REG_SZ    C:\\VSC\\Code.exe --open-url'), { exe: 'C:\\VSC\\Code.exe', args: ['--open-url', '%1'] }, 'a command with no %1 gets the link last, as Windows does');
+    eq([W.parseHandler(''), W.parseHandler('ERROR: The system was unable to find the specified registry key or value.'), W.parseHandler('    (Default)    REG_SZ    "C:\\x\\open.bat" "%1"')], [null, null, null], 'no handler, an error, or a handler that is not an exe reads as none');
+    // The real path, in a host that thinks it is on Windows: a stand-in
+    // reg.exe answers with a stand-in Code.exe, which records each run.
+    const bin = `${FIX}/win-bin`, rec = `${FIX}/win-rec`, folder = `${FIX}/win desk`;
+    mkdirSync(bin, { recursive: true }); mkdirSync(rec, { recursive: true }); mkdirSync(folder, { recursive: true });
+    const code = `${bin}/Code.exe`;
+    writeFileSync(code, `#!/bin/sh\nfor a in "$@"; do printf '%s\\t' "$a"; done >> '${rec}/runs.txt'\nprintf '\\n' >> '${rec}/runs.txt'\nexit 0\n`, { mode: 0o755 });
+    writeFileSync(`${bin}/reg.exe`, `#!/bin/sh\nprintf '%s\\n' "$*" > '${rec}/reg.argv'\nprintf '\\r\\nHKEY_CLASSES_ROOT\\\\vscode\\\\shell\\\\open\\\\command\\r\\n    (Default)    REG_SZ    "%s" --open-url -- "%%1"\\r\\n' '${code}'\n`, { mode: 0o755 });
+    writeFileSync(`${bin}/noreg.exe`, `#!/bin/sh\necho 'ERROR: The system was unable to find the specified registry key or value.' >&2\nexit 1\n`, { mode: 0o755 });
+    const { execFileSync } = await import('node:child_process');
+    const url = new URL('../host/claude.js', import.meta.url).href;
+    const probe = (src, env) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', src], {
+      env: { ...process.env, PATH: `${bin}:/usr/bin:/bin`, ORCH_EDITOR_OPEN: '', ...env }, encoding: 'utf8' }));
+    // A mutant that drops the Windows branch falls to the Mac's `open -a`:
+    // it must meet a stand-in that fails, never the real one on this screen.
+    writeFileSync(`${bin}/open`, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    writeFileSync(`${bin}/osascript`, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const win = { ORCH_HOST_PLATFORM: 'win32', ORCH_OPEN_SETTLE_MS: '300', ORCH_HOST_REG: `${bin}/reg.exe` };
+    const ed = probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInEditor({ sessionId: 'sess-9', text: 'a & b', cwd: ${JSON.stringify(folder)} })))`, win);
+    const link = 'vscode://anthropic.claude-code/open?session=sess-9&prompt=a+%26+b';
+    await until(() => existsSync(`${rec}/runs.txt`) && readFileSync(`${rec}/runs.txt`, 'utf8').split('\n').length > 2);
+    const runs = existsSync(`${rec}/runs.txt`) ? readFileSync(`${rec}/runs.txt`, 'utf8').split('\n').filter(Boolean) : [];
+    eq([ed.ok, runs], [true, [`${folder}\t`, `--open-url\t--\t${link}\t`]], 'Open in VS Code runs the registered Code.exe on the desk\'s folder, then on the link, with the & kept whole');
+    assert(/query\s+HKCR\\vscode\\shell\\open\\command\s+\/ve/.test(existsSync(`${rec}/reg.argv`) ? readFileSync(`${rec}/reg.argv`, 'utf8') : ''), 'the handler is read from HKCR\\vscode', existsSync(`${rec}/reg.argv`) ? readFileSync(`${rec}/reg.argv`, 'utf8') : '(reg not run)');
+    rmSync(`${rec}/runs.txt`, { force: true });
+    const no = probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInEditor({ sessionId: 'sess-9', cwd: ${JSON.stringify(folder)} })))`, { ...win, ORCH_HOST_REG: `${bin}/noreg.exe` });
+    await new Promise((r) => setTimeout(r, 500));
+    assert(no.ok === false && /VS Code \(with the Claude Code extension\) is not installed here/.test(no.error) && !existsSync(`${rec}/runs.txt`), 'with no handler registered, Open in VS Code says VS Code is not installed and runs nothing', JSON.stringify(no));
+  }
+  console.log('\n  whether VS Code can open a conversation (0.18.6)');
+  {
+    // The extension's own rule (2.1.346's fwe): the first entrypoint in the
+    // file's head, else the tail's last; sdk-cli/ts/py hidden; and a first
+    // parentUuid record of a daemon session, or nested at both ends, hidden.
+    const rec = (o) => JSON.stringify(o);
+    eq(W.editorOpensText(rec({ type: 'user', parentUuid: null, entrypoint: 'sdk-cli' })), false, 'a conversation that began on the floor (claude -p, sdk-cli) is one VS Code will not open');
+    eq([W.editorOpensText(rec({ entrypoint: 'sdk-ts' })), W.editorOpensText(rec({ entrypoint: 'sdk-py' }))], [false, false], 'nor one begun by the SDKs');
+    eq(W.editorOpensText(`${rec({ type: 'user', parentUuid: null, entrypoint: 'cli' })}\n${rec({ type: 'user', parentUuid: 'a', entrypoint: 'sdk-cli' })}`), true, 'one begun in a terminal opens, though the floor went on with it');
+    eq(W.editorOpensText(rec({ type: 'user', parentUuid: null, entrypoint: 'claude-vscode' })), true, 'and one begun in VS Code');
+    eq(W.editorOpensText(rec({ type: 'summary' }), `${rec({ entrypoint: 'cli' })}\n${rec({ entrypoint: 'sdk-cli' })}`), false, 'with no entrypoint in the head, the tail\'s last decides');
+    eq(W.editorOpensText(rec({ type: 'summary' })), null, 'with none anywhere, nothing is known');
+    eq(W.editorOpensText(rec({ parentUuid: null, entrypoint: 'cli', sessionKind: 'daemon' })), false, 'a daemon session is hidden');
+    eq(W.editorOpensText(rec({ parentUuid: null, entrypoint: 'cli', nestedSession: true }), rec({ parentUuid: 'z', nestedSession: true })), false, 'and a nested one, at both ends');
+    eq(W.editorOpensText(rec({ parentUuid: null, entrypoint: 'cli', nestedSession: true }), rec({ parentUuid: 'z' })), true, 'but not nested at one end only');
+    const tx = `${FIX}/eo`; mkdirSync(tx, { recursive: true });
+    writeFileSync(`${tx}/floor.jsonl`, `${rec({ type: 'user', parentUuid: null, entrypoint: 'sdk-cli' })}\n`);
+    writeFileSync(`${tx}/term.jsonl`, `${rec({ type: 'user', parentUuid: null, entrypoint: 'cli' })}\n${'x'.repeat(70 * 1024)}\n${rec({ entrypoint: 'sdk-cli' })}\n`);
+    eq([await W.editorOpens(`${tx}/floor.jsonl`), await W.editorOpens(`${tx}/term.jsonl`), await W.editorOpens(`${tx}/none.jsonl`)], [false, true, null], 'read off the file: the floor\'s no, a long terminal one yes, a missing one unknown');
+  }
 } catch (err) {
   console.log(`  ✗ the suite stopped: ${err.stack}`);
   failures++;

@@ -80,6 +80,8 @@ export class Desk {
     this.lastSessionId = null;    // the conversation this desk is, which outlives any process
     this.holder = null;           // 'floor' | 'editor' | null, as last reported
     this.holders = 0;
+    this.editorFor = null;        // the conversation editorOpens is about
+    this.editorOpens = null;      // whether VS Code can open it (W.editorOpens): true, false, null unknown
     this.outsidePid = null;
     this.offset = 0;
     this.subOffsets = new Map();
@@ -532,6 +534,29 @@ export class Desk {
    *  a turn (the board reads either as the floor holding it). */
   get windowMark() { return this.running ? `proc:${this.proc.pid}` : this.legacyPid ? `legacy:${this.legacyPid}` : null; }
 
+  /**
+   * Whether VS Code can open this desk's conversation (W.editorOpens), said
+   * to the board when it is first known for a conversation and when it
+   * changes. A conversation's first entrypoint never changes once written, so
+   * a known answer is kept by id; an unknown one (nothing written yet) is
+   * read again at the next tick.
+   */
+  async noteEditor(path) {
+    const id = this.lastSessionId;
+    if (!id) return;
+    if (this.editorFor !== id || this.editorOpens === null) {
+      const opens = await W.editorOpens(path).catch(() => null);
+      if (this.lastSessionId !== id) return;
+      const changed = this.editorFor !== id || opens !== this.editorOpens;
+      this.editorFor = id;
+      this.editorOpens = opens;
+      if (changed && opens !== null) this.host.emit({ type: 'editor', channel: this.channel, agent: this.agent, session_id: id, opens }, true);
+    }
+  }
+
+  /** What noteEditor knows for the conversation the desk is on: true, false, or null. */
+  get editorKnown() { return this.editorFor && this.editorFor === this.lastSessionId ? this.editorOpens : null; }
+
   /** Tell the board who holds the desk now, when that changed. */
   report() {
     const holder = this.running || this.legacyPid ? 'floor' : this.outsidePid ? 'editor' : null;
@@ -594,6 +619,7 @@ export class Desk {
     this.report();
     if (!this.lastSessionId) return;
     const path = W.transcriptPath(this.cwd, this.lastSessionId);
+    await this.noteEditor(path);
     const r = await W.readTranscript(path, { after: this.offset });
     if (!r.ok) return;
     this.offset = r.offset;

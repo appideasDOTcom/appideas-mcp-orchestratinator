@@ -1569,6 +1569,18 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
 /* An error borrowed the label. Muted grey small-caps is the wrong voice for it,
    and the sentence is not an action, so drop the shouting with the colour. */
 .p-link.flashed { color: var(--block); text-transform: none; letter-spacing: 0; }
+/* "Open in…" (0.18.6): one trigger, its places in a menu that opens upward
+   over the composer, since the foot is at the panel's bottom and the panel
+   clips. The items take the saved-prompts menu's look (.pm-item). */
+.p-links { position: relative; }
+.p-openin { display: inline-flex; align-items: center; gap: 5px; }
+.openinChev { width: 9px; height: 6px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.p-openin[aria-expanded="true"] .openinChev { transform: rotate(180deg); }
+.p-openmenu {
+  position: absolute; left: 0; bottom: calc(100% + 4px); z-index: 30;
+  min-width: 150px; padding: 4px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
+}
 /* The command, under a hatch that cannot fire it. `user-select: all` so one
    click takes the whole line: the entire point is to get it into a terminal,
    and this is being read by someone who has already decided the page is not
