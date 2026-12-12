@@ -204,6 +204,8 @@ there if you'd rather do it by hand.
 [Run from source](docs/run-from-source.md) ·
 [Internals](docs/internals.md)
 
+[![appideasDOTcom/appideas-mcp-orchestratinator MCP server](https://glama.ai/mcp/servers/appideasDOTcom/appideas-mcp-orchestratinator/badges/score.svg)](https://glama.ai/mcp/servers/appideasDOTcom/appideas-mcp-orchestratinator)
+
 ## License
 
 GPL-3.0. Copyright (C) 2026 AppIdeas.com. See [LICENSE](LICENSE).
