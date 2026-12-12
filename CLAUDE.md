@@ -1330,11 +1330,20 @@ older than 0.18.6.
   transcript exists": VS Code restores a folder's old Claude tabs by
   itself, and one resumed and left alone is not somebody at work. With
   several open, it follows the newest one spoken in: one begun by that
-  process from its first word, an older one from a little before where it
-  stood when first seen. Which it is, is the date it began, never its size:
-  the first cut took a file over 64 KB for an old one and lost the first
-  words said in it, green on the stand-in and red on `step-aside-probe.sh`,
-  because a real conversation holds over 200 KB by its first reply.
+  process from its first word, an older one from where it and its
+  subagents' files stood when first seen, so nothing old is filed again
+  (F9: its past, an old usage limit and its subagents' turns came back as
+  new). Which it is, is the date it began, never its size: the first cut
+  took a file over 64 KB for an old one and lost the first words said in
+  it, green on the stand-in and red on `step-aside-probe.sh`, because a
+  real conversation holds over 200 KB by its first reply.
+- **Never for a script's `claude -p`** (F8): it speaks, ends, and the
+  desk's first message went on with the script's conversation. The roster's
+  `entrypoint` says it (`EDITOR_HIDDEN_ENTRYPOINTS`); one that names none
+  counts as a person's.
+- **An editor's conversation said again does not wake an archived floor**
+  (the `session` event's `outside`, src/floor.js): a host that restarts
+  says it, and nothing started.
 - **An editor's conversation is said to the board as soon as it is
   followed** (`report()`'s `session`, with the outside pid), not at the
   next registration. Before, the board stayed on the desk's empty
@@ -1354,7 +1363,8 @@ older than 0.18.6.
   the entrypoint alone decides: the same transcript with only `sdk-cli`
   changed to `cli` opened.
 - Measured on a real Claude Code: `step-aside-probe.sh`
-  (**measure-a-real-window**, 17), PASS on 2.1.346.
+  (**measure-a-real-window**, 17), PASS on 2.1.346: a script's `-p`, a
+  person's interactive one opened and silent, and then spoken in.
 
 To look at a UI change against VS Code, a scratch app needs his real
 `~/.claude` (`start-scratch --real-claude`, desktop-dev's). That re-points

@@ -118,8 +118,8 @@ const procsIn = (dir) => {
 };
 const pidIn = (dir) => procsIn(dir)[0]?.pid ?? null;
 /** A roster entry for a process that is not a stand-in: an editor, a terminal, another instance's Claude Code. */
-const rosterEntry = (pid, cwd, sessionId, name = 'someone else') =>
-  writeFileSync(`${SESSIONS_DIR}/${pid}.json`, JSON.stringify({ pid, cwd, sessionId, kind: 'interactive', startedAt: Date.now(), name }));
+const rosterEntry = (pid, cwd, sessionId, name = 'someone else', more = {}) =>
+  writeFileSync(`${SESSIONS_DIR}/${pid}.json`, JSON.stringify({ pid, cwd, sessionId, kind: 'interactive', startedAt: Date.now(), name, ...more }));
 const dropRosterEntry = (pid) => rmSync(`${SESSIONS_DIR}/${pid}.json`, { force: true });
 const argvLog = () => (existsSync(`${FIX}/argv.log`) ? readFileSync(`${FIX}/argv.log`, 'utf8') : '');
 // One line per Claude Code started (the stand-in logs nothing else), so none at all reads as [].
@@ -1457,6 +1457,16 @@ try {
       mkdirSync(join(transcriptOf(dir, id), '..'), { recursive: true });
       appendFileSync(transcriptOf(dir, id), `${JSON.stringify({ type: 'user', uuid, timestamp: new Date(at).toISOString(), sessionId: id, message: { role: 'user', content } })}\n`);
     };
+    // Open in the folder before the desk's own Claude Code was started, and
+    // spoken in after: the desk was opened on the floor beside it.
+    const before = spawn('sleep', ['120'], { stdio: 'ignore' });
+    await sleep(50);
+    rosterEntry(before.pid, aside, 'before-aside-1', 'VS Code', { startedAt: Date.now() - 600_000 });
+    said(aside, 'before-aside-1', 'bb-1', 'hello from before');
+    await sleep(3000);
+    assert(!!(await heldBy('aside', 'floor', undefined, 3000)) && pidIn(aside) === own, 'a conversation in an editor opened before the desk was started takes nothing: still the floor\'s');
+    before.kill();
+    dropRosterEntry(before.pid);
     // Opened and not spoken in (QA's F7 on #94): VS Code's Claude panel with
     // nothing on disk, and, newer, a terminal back on an hour-old
     // conversation that nobody has said anything more in.
@@ -1494,13 +1504,21 @@ try {
     const panel = spawn('sleep', ['120'], { stdio: 'ignore' });
     await sleep(50);
     rosterEntry(panel.pid, asideToo, 'vsc-too-1', 'VS Code');
-    await sleep(2500);
+    // And a script's `claude -p`, which does speak (QA's F8 on #94).
+    const script = spawn('sleep', ['120'], { stdio: 'ignore' });
+    await sleep(50);
+    rosterEntry(script.pid, asideToo, 'script-too-1', 'a script', { entrypoint: 'sdk-cli' });
+    said(asideToo, 'script-too-1', 'st-1', 'write a commit message');
+    await sleep(3000);
     const markToo = await lastId('aside-too');
-    eq((await chat('aside-too', 'good morning from the floor')).status, 200, 'with a Claude panel open and unused in its folder, the board takes a message for the desk');
+    eq((await chat('aside-too', 'good morning from the floor')).status, 200, 'with a Claude panel open and unused in its folder, and a script\'s `claude -p` at work there, the board takes a message for the desk');
     assert(!!(await until(async () => (await newRows(markToo, 'aside-too')).find((r) => r.role === 'assistant') ?? null, 15000)) && pidIn(asideToo) === ownToo,
       'and the desk\'s own Claude Code answers it');
+    eq((await newRows(0, 'aside-too')).filter((r) => /write a commit message/.test(r.text)).length, 0, 'on its own conversation: nothing of the script\'s is on the desk');
     panel.kill();
     dropRosterEntry(panel.pid);
+    script.kill();
+    dropRosterEntry(script.pid);
     rmSync(`${asideToo}/.mcp.json`);
     await json('/api/floor/rescan', {});
     // Claude Code writes each API request into the conversation's file
@@ -1526,25 +1544,47 @@ try {
     assert(!!(await bigHeard(/the very first words/)), 'a conversation first met with 200 KB already in its file is still followed from its first word');
     big.kill();
     dropRosterEntry(big.pid);
+    const unspoken = async () => {
+      await until(async () => (deskOf(await floor(), 'aside-big')?.hosted?.held ? null : true), 10000);
+      const anew = await (await json('/api/floor/desks/new', { channel: CH, agents: ['aside-big'] })).json();
+      eq(anew.results?.map((r) => r.ok), [true], 'the fixture: a new session, nobody speaking in it');
+      assert(!!(await until(() => pidIn(asideBig), 15000)), 'the fixture: its Claude Code runs');
+    };
     // The same for one resumed: what is said after it was resumed arrives,
-    // what was said long before does not.
-    await until(async () => (deskOf(await floor(), 'aside-big')?.hosted?.held ? null : true), 10000);
-    const anew = await (await json('/api/floor/desks/new', { channel: CH, agents: ['aside-big'] })).json();
-    eq(anew.results?.map((r) => r.ok), [true], 'the fixture: a new session, nobody speaking in it');
-    assert(!!(await until(() => pidIn(asideBig), 15000)), 'the fixture: its Claude Code runs');
+    // and nothing it held before does. A small file, so that no tail of it
+    // could leave the old words out by chance, with a usage limit and a
+    // subagent in it (QA's F9 on #94).
+    await unspoken();
     const back = spawn('sleep', ['120'], { stdio: 'ignore' });
     await sleep(50);
-    said(asideBig, 'term-big-1', 'tb-1', 'said last week', Date.now() - 7 * 86_400_000);
-    request('term-big-1');
+    const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    said(asideBig, 'term-big-1', 'tb-1', 'said last week', weekAgo);
+    const lastWeek = (uuid, text, more = {}) => `${JSON.stringify({ type: 'assistant', uuid, timestamp: weekAgo, sessionId: 'term-big-1', ...more, message: { role: 'assistant', content: [{ type: 'text', text }] } })}\n`;
+    appendFileSync(transcriptOf(asideBig, 'term-big-1'), lastWeek('tb-e', 'You\'ve hit your usage limit last week', { isApiErrorMessage: true }));
+    const subs = join(transcriptOf(asideBig, 'term-big-1').replace(/\.jsonl$/, ''), 'subagents');
+    mkdirSync(subs, { recursive: true });
+    writeFileSync(join(subs, 'agent-tb.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'An old helper' }));
+    writeFileSync(join(subs, 'agent-tb.jsonl'), lastWeek('tb-s', 'a helper last week', { isSidechain: true }));
     rosterEntry(back.pid, asideBig, 'term-big-1', 'a terminal');
     await sleep(2500);
     assert(!!(await heldBy('aside-big', 'floor', undefined, 3000)), 'an old conversation resumed in a terminal and left alone takes nothing');
     said(asideBig, 'term-big-1', 'tb-2', 'and now something new');
-    request('term-big-1');
     assert(!!(await bigHeard(/and now something new/)), 'the next thing said in it does, and reaches the floor');
-    eq((await newRows(bigMark, 'aside-big')).filter((r) => /said last week/.test(r.text)).length, 0, 'and its old history is not filed again');
+    eq((await newRows(bigMark, 'aside-big')).filter((r) => /last week/.test(r.text)).map((r) => r.text), [], 'and none of its past is filed: not its words, its old usage limit or its subagent\'s');
+    eq(deskOf(await floor(), 'aside-big')?.session?.awaiting_kind ?? null, null, 'nor does the desk stand on that old limit');
     back.kill();
     dropRosterEntry(back.pid);
+    // And one the floor already shows is not shown twice.
+    await unspoken();
+    const again = spawn('sleep', ['120'], { stdio: 'ignore' });
+    await sleep(50);
+    rosterEntry(again.pid, asideBig, 'vsc-big-1', 'VS Code');
+    await sleep(2500);
+    said(asideBig, 'vsc-big-1', 'vb-2', 'back in the first one');
+    assert(!!(await bigHeard(/back in the first one/)), 'a conversation the floor already shows, taken up again in VS Code: what is said in it reaches the floor');
+    eq((await newRows(bigMark, 'aside-big')).filter((r) => /the very first words/.test(r.text)).length, 1, 'and what was on the floor already is there once');
+    again.kill();
+    dropRosterEntry(again.pid);
     rmSync(`${asideBig}/.mcp.json`);
     await json('/api/floor/rescan', {});
     // A desk that has been spoken to keeps its conversation.

@@ -4034,14 +4034,17 @@ function applyHostEvent(store, live, hostId, ev) {
       // A message sent to a repo with no window was filed under the
       // placeholder while one was opening. This is when the real id is known.
       if (live_id !== placeholder) store.rekeySession(channel, agent, placeholder, live_id);
-      if (desk.sdk_session_id !== live_id) {
+      const moved = desk.sdk_session_id !== live_id;
+      if (moved) {
         store.setHostedSession(channel, agent, live_id);
         live.publish(key, { type: 'session', session_id: live_id });
       }
       store.ensurePersona(channel, agent);
       // A window's session opening on an archived floor brings it back
-      // (Decided 6) — this is a session starting, not an agent writing.
-      store.wakeChannel(channel, `a window opened a session on it: ${agent}`, agent);
+      // (Decided 6) — this is a session starting, not an agent writing. An
+      // editor's or a terminal's that the desk is on already is neither: a
+      // host that restarts says it again (QA on #94).
+      if (moved || !ev.outside) store.wakeChannel(channel, `a window opened a session on it: ${agent}`, agent);
       break;
     }
 

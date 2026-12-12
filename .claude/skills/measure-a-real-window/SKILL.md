@@ -537,10 +537,12 @@ desk any more. For a desk, use these:
 17. **`step-aside-probe.sh`: a desk nobody has spoken to steps aside for a
    conversation begun in its folder** (0.18.6, costmo's "Fix it in 0.18.6",
    2026-12-12). A scratch board and a dev host take a desk, which starts
-   its Claude Code as New team does. Then a second real `claude -p`, kept
-   open, begins a conversation in the folder. The roster lists it as
-   VS Code's would be, and VS Code itself is never driven (its window
-   would be on his screen). The rows: the host's "stepped aside" line, the
+   its Claude Code as New team does. Then, in the folder, a script's
+   `claude -p` speaks, which must take nothing, and a person's interactive
+   Claude Code opens on a pty (python3's, nothing on screen), must take
+   nothing while silent, and is then typed into. The probe answers the
+   folder's trust question itself: on 2.1.346 its first row is "No, exit".
+   VS Code is never driven (its window would be on his screen). The rows: the host's "stepped aside" line, the
    desk held by the outside process on its conversation, that
    conversation's words on the floor, and a desk that has been spoken to
    staying the floor's. PASS on 2.1.346, about two minutes. Run it after

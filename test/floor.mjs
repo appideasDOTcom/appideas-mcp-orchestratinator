@@ -3781,6 +3781,12 @@ try {
     eq((await hostEvents([{ type: 'session', channel: CHW, agent: 'riser', session_id: 's-rise-3', cwd: '/repo/riser' }])).applied, 1, 'its window opens a session');
     eq(await archivedNow(), false, 'a window opening a session on it brings it back');
 
+    eq(await admin('channel/archive', { channel: CHW }), 200, 'archived, with an editor holding that conversation');
+    eq((await hostEvents([{ type: 'session', channel: CHW, agent: 'riser', session_id: 's-rise-3', cwd: '/repo/riser', outside: true }])).applied, 1, 'a host that restarted says the editor\'s conversation again');
+    eq(await archivedNow(), true, 'which starts nothing: the floor stays put away');
+    eq((await hostEvents([{ type: 'session', channel: CHW, agent: 'riser', session_id: 's-rise-4', cwd: '/repo/riser', outside: true }])).applied, 1, 'the editor begins another conversation');
+    eq(await archivedNow(), false, 'and that brings it back');
+
     // Door 3: the operator naming it in Take a desk.
     eq(await admin('channel/archive', { channel: CHW }), 200, 'archived a third time');
     await registerWith({ roots: ['/repo'], folders: offered });
@@ -3789,7 +3795,7 @@ try {
     await takeWorkFull();
     eq(await archivedNow(), false, 'and that brings it back — the plainest "I want this floor" there is');
     rows = await restoredRows();
-    eq(rows.map((r) => r.actor).sort(), ['operator', 'riser', 'riser', 'riser'], 'each return is on the log with who started it: the agent for a session or a desk, the operator for a take');
+    eq(rows.map((r) => r.actor).sort(), ['operator', 'riser', 'riser', 'riser', 'riser'], 'each return is on the log with who started it: the agent for a session or a desk, the operator for a take');
     eq((await floor()).channels.find((c) => c.channel === CHW)?.archived, false, 'and the floor payload agrees, so the pill leaves both lists on the next poll');
   }
 

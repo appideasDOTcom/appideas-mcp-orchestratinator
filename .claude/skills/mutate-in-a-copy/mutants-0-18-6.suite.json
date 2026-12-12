@@ -108,8 +108,8 @@
   "aside: a Claude Code merely opened in its folder takes the desk (F7)",
   "host",
   "host/desk.js",
-  "        if (spoken && (s.startedAt ?? 0)",
-  "        if ((s.startedAt ?? 0)"
+  "    return h.spoken ? h : null;\n",
+  "    return h;\n"
  ],
  [
   "aside: an old conversation resumed and left alone counts as spoken in",
@@ -122,7 +122,7 @@
   "aside: it follows the newest of the others, not the one spoken in",
   "host",
   "host/desk.js",
-  "        await this.follow(pick.sessionId, 'start');\n        this.offset = pick.from;\n",
+  "        await this.followOther(pick.heard);\n",
   ""
  ],
  [
@@ -158,13 +158,41 @@
   "host",
   "host/desk.js",
   "      const old = size > 0 && (await W.conversationBegan(path) ?? 0) < (s.startedAt ?? 0) - 1000;",
-  "      const old = size > TAIL_BYTES;"
+  "      const old = size > 64 * 1024;"
  ],
  [
   "aside: an old conversation is filed again from its first word",
   "host",
   "host/desk.js",
-  "        this.offset = pick.from;\n",
+  "      const from = old ? size : 0;",
+  "      const from = old ? Math.max(0, size - TAIL_BYTES) : 0;"
+ ],
+ [
+  "aside: an old conversation's subagents are filed again (F9)",
+  "host",
+  "host/desk.js",
+  "    this.subOffsets = new Map(h.subs);\n",
   ""
+ ],
+ [
+  "aside: a script's claude -p takes the desk (F8)",
+  "host",
+  "host/desk.js",
+  "        if (W.EDITOR_HIDDEN_ENTRYPOINTS.has(s.entrypoint)) continue;\n",
+  ""
+ ],
+ [
+  "aside: an editor opened before the desk was started takes it",
+  "host",
+  "host/desk.js",
+  " || !((s.startedAt ?? 0) > started)) continue;",
+  ") continue;"
+ ],
+ [
+  "archive: an editor's conversation said again by a restarted host wakes the floor",
+  "floor",
+  "src/floor.js",
+  "      if (moved || !ev.outside) store.wakeChannel(",
+  "      store.wakeChannel("
  ]
 ]

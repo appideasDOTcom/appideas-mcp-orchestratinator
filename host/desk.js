@@ -570,15 +570,17 @@ export class Desk {
 
   /**
    * Whether somebody has spoken in another Claude Code's conversation since
-   * that process started: null, or where in its file to follow it from. One
+   * that process started: null, or what followOther needs to follow it. One
    * resumed and left alone has not been spoken in: VS Code restores a
    * folder's old tabs by itself as it opens it (measured, 2026-12-12). Read
    * on from where the last tick stopped, so a window left open costs a stat a
    * tick and not its whole transcript.
    *
    * A conversation begun by that process is followed from its first word,
-   * an older one from a little before where it stood when first seen. Which
-   * it is, is the date it began and never its size: a real one holds over
+   * an older one from where it stood when first seen, its subagents' files
+   * too: what it held already is either on the floor or long past, and an old
+   * usage limit in it would be filed as one now (QA's F9 on #94). Which it
+   * is, is the date it began and never its size: a real one holds over
    * 200 KB by its first reply (2.1.346 writes each API request into the
    * file), so taking a big file for an old conversation lost the first words
    * said in it (step-aside-probe.sh, red on a real Claude Code and green on
@@ -590,8 +592,10 @@ export class Desk {
     if (h?.id !== s.sessionId) {
       const size = await W.transcriptSize(path);
       const old = size > 0 && (await W.conversationBegan(path) ?? 0) < (s.startedAt ?? 0) - 1000;
-      const from = old ? Math.max(0, size - TAIL_BYTES) : 0;
-      h = { id: s.sessionId, from, offset: from, spoken: false };
+      const from = old ? size : 0;
+      const subs = new Map();
+      if (old) for (const sub of await W.subagentTranscripts(path)) subs.set(sub.path, await W.transcriptSize(sub.path));
+      h = { id: s.sessionId, from, subs, offset: from, joinedAt: old ? Date.now() : 0, spoken: false };
       this.heardIn.set(s.pid, h);
     }
     if (!h.spoken && await W.transcriptSize(path) > h.offset) {
@@ -601,7 +605,15 @@ export class Desk {
         h.spoken = r.turns.some((t) => (t.role === 'user' || t.role === 'assistant') && Date.parse(t.at) >= (s.startedAt ?? 0) - 1000);
       }
     }
-    return h.spoken ? { from: h.from } : null;
+    return h.spoken ? h : null;
+  }
+
+  /** Follow the conversation spokenIn heard somebody in, from where it says. */
+  async followOther(h) {
+    await this.follow(h.id, 'start');
+    this.offset = h.from;
+    this.subOffsets = new Map(h.subs);
+    this.joinedAt = h.joinedAt;
   }
 
   /** What noteEditor knows for the conversation the desk is on: true, false, or null. */
@@ -622,7 +634,7 @@ export class Desk {
     this.holder = holder;
     if (sid && sid !== this.saidSession) {
       this.saidSession = sid;
-      this.host.emit({ type: 'session', channel: this.channel, agent: this.agent, session_id: sid, cwd: this.cwd, pid: this.proc?.pid ?? this.outsidePid ?? null }, true);
+      this.host.emit({ type: 'session', channel: this.channel, agent: this.agent, session_id: sid, cwd: this.cwd, pid: this.proc?.pid ?? this.outsidePid ?? null, outside: !this.running }, true);
     }
     this.host.emit({
       type: 'holder', channel: this.channel, agent: this.agent, holder, window, pid: this.proc?.pid ?? this.outsidePid ?? null,
@@ -673,14 +685,17 @@ export class Desk {
       let pick = null;
       for (const s of others) {
         if (!s.sessionId || s.sessionId === this.lastSessionId || !((s.startedAt ?? 0) > started)) continue;
-        const spoken = await this.spokenIn(s);
-        if (spoken && (s.startedAt ?? 0) > (pick?.startedAt ?? 0)) pick = { ...s, from: spoken.from };
+        // A script's `claude -p`, not a person in VS Code or a terminal
+        // (QA's F8 on #94): it speaks, ends, and the desk's first message
+        // would go on with the script's conversation.
+        if (W.EDITOR_HIDDEN_ENTRYPOINTS.has(s.entrypoint)) continue;
+        const heard = await this.spokenIn(s);
+        if (heard && (s.startedAt ?? 0) > (pick?.startedAt ?? 0)) pick = { ...s, heard };
       }
       if (pick && await this.idleOwn()) {
         log(`${this.label}: its own Claude Code (pid ${this.proc.pid}) had not been spoken to, so it stepped aside for the conversation begun in its folder by pid ${pick.pid} (${pick.sessionId})`);
         await this.stop();
-        await this.follow(pick.sessionId, 'start');
-        this.offset = pick.from;
+        await this.followOther(pick.heard);
       }
     }
     for (const pid of this.heardIn.keys()) if (!others.some((s) => s.pid === pid)) this.heardIn.delete(pid);

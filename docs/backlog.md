@@ -6,6 +6,18 @@ find the thread.
 
 ## Left from 0.18.6's review (PR #94), next round
 
+- **A message sent while a desk's Claude Code is exiting fails** with "not
+  delivered" (QA). It could wait for the exit and start it again.
+- **When the window a desk stepped aside for closes and a silent one is
+  open in the folder, the desk moves to the silent one** (QA, `Desk.watch`
+  in `host/desk.js`): while the desk runs nothing it follows the newest of
+  the others, spoken in or not.
+- **The refusal drawn on "Open in…" is cut before "Open it in Claude
+  instead"**, the part that says what to do (QA, `src/ui/floor.js`).
+- **Tab leaves the "Open in…" menu open** (QA).
+- **Open in VS Code on Linux, folder first, on a real desktop**: held by
+  test:claude's rows on stand-ins only. `handoff-walk.sh` (**linux-vms**)
+  calls it with no folder, and the VMs have no VS Code.
 - **A handoff holds the host's other work while it settles**
   (`openInEditor` in `host/claude.js`, called from the host's one line of
   work). Open in VS Code waits 3 s between the folder and the link on a Mac
