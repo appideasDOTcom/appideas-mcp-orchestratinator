@@ -222,5 +222,26 @@
   "host/desk.js",
   "    if (pinned && this.handed?.id === pinned && !(await W.transcriptSize(W.transcriptPath(this.cwd, pinned)))) return null;\n",
   ""
+ ],
+ [
+  "join: the desk is put on a conversation before its files' ends are known",
+  "claude",
+  "host/desk.js",
+  "      this.joining = id;\n",
+  "      this.joining = id;\n      Object.assign(this, { lastSessionId: id, offset: 0, subOffsets: new Map(), joinedAt, model: null });\n"
+ ],
+ [
+  "join: an earlier follow's late answer overwrites the later one's place",
+  "claude",
+  "host/desk.js",
+  "      if (turn !== this.follows) return;\n",
+  ""
+ ],
+ [
+  "join: a tick's read moves the place of a conversation joined meanwhile",
+  "claude",
+  "host/desk.js",
+  "    if (subOffsets === this.subOffsets) this.offset = r.offset;",
+  "    this.offset = r.offset;"
  ]
 ]

@@ -87,6 +87,8 @@ export class Desk {
     this.heardIn = new Map();     // pid -> what spokenIn has read of another Claude Code's conversation here
     this.offset = 0;
     this.subOffsets = new Map();
+    this.follows = 0;             // how many times follow was asked: the newest one wins
+    this.joining = null;          // the conversation a follow is still finding the ends of
     this.since = Date.now();
     this.intent = null;
     this.model = null;
@@ -99,21 +101,37 @@ export class Desk {
   get where() { return this.seat ? { cwd: this.cwd, seat: this.seat } : this.cwd; }
   get running() { return !!this.proc?.alive; }
 
-  /** Start following a conversation: 'start' from its first word, 'end' from now, 'tail' its recent past. */
+  /**
+   * Start following a conversation: 'start' from its first word, 'end' from
+   * now, 'tail' its recent past.
+   *
+   * Where its files end is found first, and the desk is put on it in one go
+   * after. The watch runs beside this on its own loop: named first, as it
+   * was, a tick between the two read the conversation, or a subagent's file,
+   * from its first word, and a host's restart filed old turns again (seen
+   * once in test:host, 2026-12-12; 7 of 200 in a script). Until then the
+   * watch goes on with the conversation the desk was on, and nothing holds
+   * it back, so nothing can leave the desk deaf. Of two at once the one
+   * asked for last wins.
+   */
   async follow(id, mode = 'end') {
     if (mode === true) mode = 'start';
     else if (mode === false) mode = 'end';
-    this.lastSessionId = id;
-    this.subOffsets = new Map();
-    this.model = null;
-    this.joinedAt = mode === 'start' ? 0 : Date.now();
-    if (!id) { this.offset = 0; return; }
-    const path = W.transcriptPath(this.cwd, id);
-    const size = await W.transcriptSize(path);
-    this.offset = mode === 'start' ? 0 : mode === 'tail' ? Math.max(0, size - TAIL_BYTES) : size;
-    if (mode !== 'start') {
-      for (const sub of await W.subagentTranscripts(path)) this.subOffsets.set(sub.path, await W.transcriptSize(sub.path));
+    const turn = ++this.follows;
+    const joinedAt = mode === 'start' ? 0 : Date.now();
+    const subOffsets = new Map();
+    let offset = 0;
+    this.joining = null;
+    if (id && mode !== 'start') {
+      this.joining = id;
+      const path = W.transcriptPath(this.cwd, id);
+      const size = await W.transcriptSize(path);
+      offset = mode === 'tail' ? Math.max(0, size - TAIL_BYTES) : size;
+      for (const sub of await W.subagentTranscripts(path).catch(() => [])) subOffsets.set(sub.path, await W.transcriptSize(sub.path));
+      if (turn !== this.follows) return;
+      this.joining = null;
     }
+    Object.assign(this, { lastSessionId: id, offset, subOffsets, joinedAt, model: null });
   }
 
   /** Say on the floor what the host did on the person's behalf: a line labeled host. */
@@ -730,7 +748,8 @@ export class Desk {
     // window goes to another conversation (/clear, /resume).
     if (!this.running && others.length) {
       const handed = this.handed?.id === this.lastSessionId ? this.handed : null;
-      const pinnedOther = others.find((s) => s.sessionId === this.lastSessionId);
+      const pinned = this.joining ?? this.lastSessionId;
+      const pinnedOther = others.find((s) => s.sessionId === pinned);
       if (handed && pinnedOther) handed.pid = pinnedOther.pid;
       const its = handed && !pinnedOther ? others.find((s) => s.pid === handed.pid && s.sessionId) : null;
       if (handed && !pinnedOther && !its) {
@@ -739,7 +758,7 @@ export class Desk {
       } else {
         const newest = pinnedOther ?? its ?? others.reduce((a, b) => ((b.startedAt ?? 0) > (a.startedAt ?? 0) ? b : a));
         if (its) handed.id = its.sessionId;
-        if (newest.sessionId && newest.sessionId !== this.lastSessionId) await this.follow(newest.sessionId, (newest.startedAt ?? 0) >= this.since);
+        if (newest.sessionId && newest.sessionId !== pinned) await this.follow(newest.sessionId, (newest.startedAt ?? 0) >= this.since);
       }
     }
     const outside = others.find((s) => s.sessionId === this.lastSessionId) ?? null;
@@ -757,21 +776,27 @@ export class Desk {
     if (!this.lastSessionId) return;
     const path = W.transcriptPath(this.cwd, this.lastSessionId);
     await this.noteEditor(path);
-    const r = await W.readTranscript(path, { after: this.offset });
+    // The place this tick reads from, taken in one go: a follow may move the
+    // desk while it reads. What was read is still filed, under the
+    // conversation it was read from, and the new place is left as it is.
+    const { lastSessionId: sid, subOffsets, joinedAt } = this;
+    if (!sid) return;
+    const at = W.transcriptPath(this.cwd, sid);
+    const r = await W.readTranscript(at, { after: this.offset });
     if (!r.ok) return;
-    this.offset = r.offset;
+    if (subOffsets === this.subOffsets) this.offset = r.offset;
     const turns = [...r.turns];
-    for (const sub of await W.subagentTranscripts(path)) {
-      const s = await W.readTranscript(sub.path, { after: this.subOffsets.get(sub.path) ?? 0, via: sub.label });
+    for (const sub of await W.subagentTranscripts(at)) {
+      const s = await W.readTranscript(sub.path, { after: subOffsets.get(sub.path) ?? 0, via: sub.label });
       if (!s.ok) continue;
-      this.subOffsets.set(sub.path, s.offset);
+      subOffsets.set(sub.path, s.offset);
       turns.push(...s.turns);
     }
     if (turns.every((t) => Number.isFinite(Date.parse(t.at)))) turns.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     for (const turn of turns) {
       if (turn.model && !turn.via && turn.model !== this.model) {
         this.model = turn.model;
-        this.host.emit({ type: 'model', channel: this.channel, agent: this.agent, session_id: this.lastSessionId, model: turn.model }, true);
+        this.host.emit({ type: 'model', channel: this.channel, agent: this.agent, session_id: sid, model: turn.model }, true);
       }
       if (turn.role === 'model') continue;
       // Written before this desk joined the conversation: the recent past a
@@ -781,10 +806,10 @@ export class Desk {
       // conversation that ended last week on a usage limit went red on
       // Needs you at once). One clock, the host's: the transcript's `at`
       // and joinedAt are both this machine's.
-      const replay = !!(this.joinedAt && Date.parse(turn.at) < this.joinedAt);
+      const replay = !!(joinedAt && Date.parse(turn.at) < joinedAt);
       if (!replay) this.host.noteTurn?.(turn);
       this.host.emit({
-        type: 'turn', channel: this.channel, agent: this.agent, session_id: this.lastSessionId,
+        type: 'turn', channel: this.channel, agent: this.agent, session_id: sid,
         role: turn.role, text: turn.text, at: turn.at, uuid: turn.uuid,
         tool_name: turn.tool_name ?? null, tool_input: turn.tool_input ?? null, via: turn.via ?? null,
         ...(replay ? { replay: true } : {}),

@@ -1351,6 +1351,13 @@ older than 0.18.6.
   a person writes in another (their Claude still writing does not count),
   the handed window itself goes to another (/clear, /resume), or the
   desk's own Claude Code starts.
+- **`Desk.follow` finds where a conversation's files end first, and puts
+  the desk on it in one go after.** Named first, as it was since before
+  0.18.5, a watch tick in between read a subagent's file or the whole
+  conversation from its first word, so a host's restart (every app launch)
+  could file old turns again: red once in test:host, 7 of 200 in a script.
+  Nothing holds the tick back, so nothing can leave a desk deaf. Held by
+  test:claude's rows, which hold the read so the overlap is every time.
 - **An editor's conversation said again does not wake an archived floor**
   (the `session` event's `outside`, src/floor.js): a host that restarts
   says it, and nothing started.
@@ -1385,10 +1392,11 @@ after, with a read-back (that is how his desks' plugin broke on
 other's conversations at all, which cost his first look.
 
 Tested by: test:claude ("Open in VS Code on a Mac and on Linux", "Open in
-VS Code on Windows", "whether VS Code can
-open a conversation"), test:floor ("whether VS Code can open a desk's
+VS Code on Windows", "whether VS Code can open a conversation", "a watch
+tick that lands while the desk is joining a conversation"), test:floor ("whether VS Code can open a desk's
 conversation"), test:host ("Open in VS Code on a conversation that began
-on the floor", "a desk nobody has spoken to steps aside for VS Code"),
+on the floor", "a desk nobody has spoken to steps aside for VS Code", "a
+conversation handed to VS Code or a terminal stays the desk's"),
 **check-open-in.mjs** (in the release pages), `step-aside-probe.sh`, and
 the mutant lists `mutants-0-18-6.suite.json` and
 `mutants-0-18-6-open-in.page.json`.

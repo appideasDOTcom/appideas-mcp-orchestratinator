@@ -13,6 +13,10 @@ find the thread.
   in `host/desk.js`): while the desk runs nothing it follows the newest of
   the others, spoken in or not. A desk that was handed to VS Code or a
   terminal does not since F11 (`handOff`).
+- **A pick in Sessions that is refused puts the desk back without its
+  subagents' places** (`reopen` in `host/index.js`, `before`): their files
+  are then read from the start, and their old turns filed again. Read, not
+  measured.
 - **A host restarted after Open in VS Code or Open in Claude forgets the
   handoff** (`Desk.handed` is in memory), so an old tab in the folder can
   take that desk as before F11. QA's call: fine for 0.18.6.

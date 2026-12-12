@@ -487,6 +487,50 @@ try {
     const no = probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInEditor({ sessionId: 'sess-9' })))`, { PATH: `${nob}:${bin}:/usr/bin:/bin` });
     assert(no.ok === false && /nothing on this machine opens VS Code's links/.test(no.error) && /exit 4/.test(no.error), 'with no VS Code, Open in VS Code says so', no.error);
   }
+  console.log('\n  a watch tick that lands while the desk is joining a conversation (0.18.6)');
+  {
+    // The host's watch and its work are two loops, and Desk.follow has to
+    // read where a conversation's files end. The reads are held here, by
+    // name, so the tick lands in the gap on every run.
+    const { execFileSync } = await import('node:child_process');
+    const home = `${FIX}/join-home`, cwd = `${home}/w`;
+    mkdirSync(cwd, { recursive: true });
+    const script = `
+      import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+      const real = fs.promises.stat; let gate = null;
+      fs.promises.stat = async (p, ...a) => { const g = gate; if (g && g.left > 0 && String(p).endsWith(g.name)) { g.left--; const r = await real(p, ...a); g.met(); await g.open; return r; } return real(p, ...a); };
+      syncBuiltinESMExports();
+      const hold = (name) => { let open, met; const g = { name, left: 1, open: new Promise((r) => { open = r; }), reached: new Promise((r) => { met = r; }) }; g.met = met; gate = g; return { reached: g.reached, release: () => { gate = null; open(); } }; };
+      const { Desk } = await import(${JSON.stringify(new URL('../host/desk.js', import.meta.url).href)});
+      const W = await import(${JSON.stringify(new URL('../host/claude.js', import.meta.url).href)});
+      const cwd = W.canonical(${JSON.stringify(cwd)});
+      const line = (text, more = {}) => JSON.stringify({ type: 'assistant', uuid: text, timestamp: new Date().toISOString(), ...more, message: { role: 'assistant', content: [{ type: 'text', text }] } }) + '\\n';
+      const make = (id) => { const p = W.transcriptPath(cwd, id), d = p.replace(/\\.jsonl$/, '') + '/subagents'; fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(p, line(id + ' old')); fs.writeFileSync(d + '/agent-' + id + '.jsonl', line(id + ' old helper', { isSidechain: true })); fs.writeFileSync(d + '/agent-' + id + '.meta.json', '{"description":"h"}'); return { p, sub: d + '/agent-' + id + '.jsonl' }; };
+      const desk = () => { const said = []; const d = new Desk({ emit: (e) => { if (e.type === 'turn') said.push([e.session_id, e.text]); }, seatPids: () => new Set() }, { channel: 'c', agent: 'a', cwd }); return { d, said }; };
+      const out = {};
+      const one = make('one'), two = make('two');
+      const overlap = async (name, file) => {
+        const { d, said } = desk(); const h = hold(file); const f = d.follow('one', 'end');
+        await h.reached; await d.watch([]); fs.appendFileSync(one.p, line(name + ' meanwhile')); h.release(); await f;
+        await d.watch([]); fs.appendFileSync(one.p, line(name + ' after')); await d.watch([]);
+        out[name] = said.map((x) => x[1]);
+      };
+      await overlap('main', 'one.jsonl');
+      await overlap('sub', 'agent-one.jsonl');
+      { const { d, said } = desk(); const h = hold('/one.jsonl'); const f = d.follow('one', 'end'); await h.reached; await d.follow('two', 'end'); h.release(); await f;
+        fs.appendFileSync(two.p, line('two new')); fs.appendFileSync(one.p, line('one new')); await d.watch([]); out.later = [d.lastSessionId, said.map((x) => x[1])]; }
+      { const { d, said } = desk(); await d.follow('one', 'end'); fs.appendFileSync(one.p, line('one last')); const h = hold('/one.jsonl'); const w = d.watch([]); await h.reached; await d.follow('two', 'end'); h.release(); await w;
+        fs.appendFileSync(two.p, line('two last')); await d.watch([]); out.moved = said; }
+      { const { d, said } = desk(); const dir = one.sub.replace(/\\/[^/]+$/, ''); fs.chmodSync(dir, 0); await d.follow('one', 'end'); fs.chmodSync(dir, 0o755); fs.writeFileSync(one.sub, ''); fs.appendFileSync(one.p, line('one heard')); await d.watch([]); out.unread = said.map((x) => x[1]); }
+      console.log(JSON.stringify(out));`;
+    const out = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, HOME: home }, encoding: 'utf8' }).trim().split('\n').at(-1));
+    eq(out.main, ['main meanwhile', 'main after'], 'before the conversation\'s own end is known: nothing old is filed, and what was said meanwhile and after is');
+    eq(out.sub, ['sub meanwhile', 'sub after'], 'before a subagent\'s end is known: its old turns are not filed, and what was said meanwhile is');
+    eq(out.later, ['two', ['two new']], 'of two joins at once the one asked for last wins, with its own place in its own file');
+    eq(out.moved, [['one', 'one last'], ['two', 'two last']], 'a turn read while the desk moves away is filed under the conversation it was said in, and the next one is not lost');
+    eq(out.unread, ['one heard'], 'a subagents folder that cannot be read leaves the desk hearing its conversation');
+  }
+
   console.log('\n  Open in VS Code on a Mac and on Linux: the folder, then the link');
   {
     // VS Code hands a link to its front window, and on another folder the
