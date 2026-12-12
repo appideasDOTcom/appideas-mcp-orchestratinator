@@ -18,7 +18,7 @@
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, mkdirSync, writeFileSync, renameSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, win32 as pathWin32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -645,7 +645,7 @@ const SGR = /\x1b\[[0-9;]*m/g;
  *     drops the prompt, so the caller must know that case and say so rather
  *     than hand over a message that goes nowhere.
  */
-export async function openInEditor({ sessionId = null, text = null } = {}) {
+export async function openInEditor({ sessionId = null, text = null, cwd = null } = {}) {
   // Both parts are optional: with a prompt this hands over a message, without
   // one it just brings the conversation up in the editor.
   if (!sessionId && !(typeof text === "string" && text.trim())) {
@@ -659,9 +659,15 @@ export async function openInEditor({ sessionId = null, text = null } = {}) {
   // test:host's seam, so a handback in the suite puts nothing on the
   // operator's screen. Nothing installed sets it.
   const opener = process.env.ORCH_EDITOR_OPEN;
-  if (!opener && LINUX) return openUrlLinux(url);
+  if (!opener && LINUX) return openUrlLinux(url, cwd);
+  if (!opener && WINDOWS) return openUrlWindows(url, cwd);
   try {
-    await run(opener || 'open', opener ? [url] : ['-a', 'Visual Studio Code', url], { timeout: 10_000 });
+    if (opener) await run(opener, [url], { timeout: 10_000 });
+    else {
+      const open = (what) => run('open', ['-a', 'Visual Studio Code', what], { timeout: 10_000 });
+      if (cwd) { await open(cwd); await sleep(FOLDER_FIRST_MS); }
+      await open(url);
+    }
     return { ok: true, url };
   } catch (err) {
     return { ok: false, error: (err?.stderr || err?.message || String(err)).trim() };
@@ -677,8 +683,16 @@ export async function openInEditor({ sessionId = null, text = null } = {}) {
  * long as the app it launched (gio on some desktops), and the host's line is
  * the one that delivers messages.
  */
-async function openUrlLinux(url) {
+async function openUrlLinux(url, cwd) {
   const tried = [];
+  // The folder by VS Code's own `code`: xdg-open on a folder is the file
+  // manager. With no `code` on PATH the link goes alone, as it did.
+  const code = cwd ? onPath('code') : null;
+  if (code) {
+    try { await startSettled(code, [cwd]); await sleep(FOLDER_FIRST_MS); } catch (err) {
+      return { ok: false, error: `VS Code did not open ${cwd}: ${err?.message ?? err}` };
+    }
+  }
   for (const [cmd, args] of [['xdg-open', [url]], ['code', ['--open-url', url]]]) {
     const exe = onPath(cmd);
     if (!exe) continue;
@@ -690,6 +704,117 @@ async function openUrlLinux(url) {
   // Measured on Ubuntu 26.04 with no VS Code: xdg-open (gio) exits 4 at once
   // with "The specified location is not supported". Said as what it means.
   return { ok: false, error: `VS Code did not open: nothing on this machine opens VS Code's links, so VS Code (with the Claude Code extension) is not installed here${tried.length ? ` (${tried.join('; ')})` : ''}.` };
+}
+
+// On a Mac and on Linux the desk's folder is opened first, then, this long
+// after, the link (costmo, 2026-12-12, "Fix it in 0.18.6"; Windows does the
+// same in openUrlWindows). VS Code hands a link to its front window, and on
+// another folder the extension starts a blank chat there, with the desk
+// already ended: it had always done so, and the operator's way round it was
+// to bring the right window to the front himself. Measured on real VS Code
+// 1.149 and extension 2.1.346 on a Mac: a folder's new window was in front
+// 0.9 s after `open`, and the link reached it at waits of 0.3, 1 and 3 s;
+// with no wait it went to the old front window. A window already on the
+// folder is the one used, whichever is in front; a window duplicated from it,
+// or a workspace file holding it, is not, and "Your fix is preferable to the
+// manual workaround" was his answer to that. `open` returns at once, so the
+// wait is a fixed one, and the host's other work waits behind it.
+const FOLDER_FIRST_MS = Number(process.env.ORCH_OPEN_SETTLE_MS ?? 3000);
+
+/**
+ * Windows has no `open -a`. What opens a `vscode://` link there is the
+ * command VS Code registers for its scheme (HKCR\vscode\shell\open\command:
+ * `"…\Code.exe" --open-url -- "%1"`, the Insiders build's own exe where that
+ * is the one installed), so the host reads it and runs it itself. Measured on
+ * Windows 11, VS Code 1.150.0, extension 2.1.346 (core-windows, 2026-12-12):
+ *   - Never through cmd.exe: the link carries `&` (session and prompt).
+ *   - Never with windowsHide. Every other spawn in host/ carries it, but
+ *     here the SW_HIDE travels through to Code.exe's own first window, and
+ *     VS Code came up running with an invisible window and nothing on the
+ *     taskbar. Code.exe is a GUI program and opens no console, as wt.exe.
+ *   - The desk's folder first, then the link. The extension's `/open` reads
+ *     only `session` and `prompt`, and VS Code hands a link to its last
+ *     active window; in a window on another folder (or none) the extension
+ *     says "Couldn't open that session here, so this is a new one" and starts
+ *     a blank conversation. Opening the folder makes its window the active
+ *     one (a window already on it is reused), and SETTLE_MS between the two
+ *     lets a VS Code that was not running create that window first.
+ *   - No handler registered means no VS Code: said in words, and nothing is
+ *     run, because a link with no handler makes Windows draw its "pick an
+ *     app" dialog on the operator's screen.
+ */
+async function openUrlWindows(url, cwd, { query = vscodeHandler } = {}) {
+  let handler;
+  try { handler = await query(); } catch (err) {
+    // Not "not installed": nobody knows that when the read itself failed.
+    const why = String(err?.message ?? err);
+    warn(`VS Code's link handler could not be read from the registry: ${why}`);
+    return { ok: false, error: `VS Code did not open: which program opens VS Code's links could not be read from this machine's registry (${why}).` };
+  }
+  if (!handler) return { ok: false, error: 'VS Code did not open: nothing on this machine opens VS Code\'s links, so VS Code (with the Claude Code extension) is not installed here.' };
+  try {
+    // startSettled sets no windowsHide, and must not: hidden, Code.exe's own
+    // window came up invisible (above).
+    if (cwd) await startSettled(handler.exe, [cwd]);
+    await startSettled(handler.exe, handler.args.map((a) => a.replace(/%1|%l|%L/g, url)));
+    // VS Code opened behind, its taskbar button flashing, when there had
+    // been input to another window just before (desktop-windows, walk 3):
+    // the foreground lock again, so Windows Terminal's unlock, aimed at
+    // VS Code's window on the folder. Started, not awaited, as for wt.exe.
+    if (cwd && process.platform === 'win32') {
+      const folder = pathWin32.basename(cwd), proc = pathWin32.basename(handler.exe).replace(/\.exe$/i, '');
+      bringToFront(folder, { proc, what: `VS Code's window on ${folder}` });
+    }
+    return { ok: true, url };
+  } catch (err) {
+    return { ok: false, error: `VS Code did not open: ${handler.exe} ${err?.message ?? err}` };
+  }
+}
+
+/**
+ * The command Windows runs for a `vscode://` link, as an exe and its
+ * arguments, or null when nothing is registered. HKCR is HKCU's classes over
+ * HKLM's, so a per-user install and a system one are both read here. A read
+ * that fails or times out throws, so it is never said as "not installed".
+ *
+ * Read as documentsDir reads Documents, and not with reg.exe for the same
+ * reason: a per-user VS Code sits under C:\Users\<name>, reg.exe writes the
+ * pipe in the OEM code page, and under a user named José the path came back
+ * as "Jos\uFFFD" (设计师 as "???", Łukasz as "Lukasz"), so Open in VS Code
+ * ended the desk and then read ENOENT (QA's #94 review, measured by
+ * core-windows, 2026-12-12). GetValue expands a REG_EXPAND_SZ itself and
+ * leaves a REG_SZ as it is. "-" is "nothing registered": it is not base64,
+ * and an answer of nothing at all is a read that failed. A per-user key this
+ * user may not read is "-" too: Windows itself answers "not there" for it
+ * through HKCR (measured the same day), so nothing opens the links then.
+ */
+const HANDLER_PS = "$ErrorActionPreference = 'Stop'; $v = $null; "
+  + "$k = [Microsoft.Win32.Registry]::ClassesRoot.OpenSubKey('vscode\\shell\\open\\command'); if ($k) { $v = $k.GetValue('') }; "
+  + "if ($v) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$v)) } else { '-' }";
+const HANDLER_TIMEOUT_MS = 10_000;
+export async function vscodeHandler({ exec = run } = {}) {
+  let out;
+  try {
+    // ORCH_HOST_REG is test:claude's seam: a stand-in run in PowerShell's
+    // place, as ORCH_EDITOR_OPEN is test:host's; nothing installed sets it.
+    out = (await exec(process.env.ORCH_HOST_REG || docsPowerShell(), ['-NoProfile', '-NonInteractive', '-Command', HANDLER_PS], { encoding: 'utf8', timeout: HANDLER_TIMEOUT_MS, windowsHide: true })).stdout;
+  } catch (err) {
+    if (err?.killed) throw new Error(`PowerShell gave no answer within ${HANDLER_TIMEOUT_MS / 1000} s`);
+    throw new Error(String(err?.stderr ?? '').trim().split(/\r?\n/)[0] || (err?.code != null ? `PowerShell: ${err.code}` : String(err?.message ?? err)));
+  }
+  const said = String(out ?? '').trim();
+  if (said === '-') return null;
+  if (!said || !/^[A-Za-z0-9+/]+={0,2}$/.test(said)) throw new Error(`PowerShell answered ${JSON.stringify(said.slice(0, 80))}`);
+  return parseHandler(Buffer.from(said, 'base64').toString('utf8'));
+}
+
+/** A registered command line to { exe, args }, split as Windows splits its quoted parts; null when it is not an exe's. */
+export function parseHandler(command) {
+  const parts = [...String(command ?? '').matchAll(/"([^"]*)"|(\S+)/g)].map((x) => x[1] ?? x[2]);
+  if (!parts.length || !/\.exe$/i.test(parts[0])) return null;
+  const args = parts.slice(1);
+  if (!args.some((a) => /%1|%l/i.test(a))) args.push('%1');
+  return { exe: parts[0], args };
 }
 
 /**
@@ -844,16 +969,44 @@ function pickTerminal() {
  * in front and focused 1.0 to 1.3 s after opening, 4 of 4, from both
  * buttons; the table is in front-win.ps1's header.
  */
+// Read by the host and handed to powershell as text, never as a path:
+// in the desktop app this file is inside app.asar, which Electron's fs reads
+// and powershell.exe cannot ("The argument '…\app.asar\…\front-win.ps1' to
+// the -File parameter does not exist", desktop-windows, 2026-12-12, on a
+// packaged 0.18.6 build, and so in every released app since the unlock
+// shipped). host/dialog.js still runs dialog-win.ps1 by path: under the app
+// the folder dialog's backend is `parent`, so that file is not reached there.
 const FRONT_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'front-win.ps1');
 const FRONT_WAIT_MS = 5000;
-function bringToFront(title) {
+// PowerShell ends a '…' string at any of five characters, not one: ' and the
+// curly U+2018 to U+201B. A folder named "Chris’s app" was a parse error, and
+// one named "x’ (Write-Host hi) #" ran its command (QA's #94 review, measured
+// by core-windows, 2026-12-12). Doubled, each is itself.
+const psQuote = (v) => `'${String(v).replace(/['\u2018-\u201B]/g, '$&$&')}'`;
+/**
+ * front-win.ps1's command line: a window titled `title`, or, with `proc`
+ * (an image name, "Code"), the window of that process on the folder named
+ * `title` (Open in VS Code, whose window the host cannot title). The script
+ * goes as `-EncodedCommand` (UTF-16LE, base64) of `& { <script> } <args>`,
+ * every argument single-quoted, so no path and no execution policy is
+ * involved. Its comment header is left out of the copy to keep the command
+ * line short (Windows allows 32,767 characters).
+ */
+export function frontArgv(title, { proc = null, waitMs = FRONT_WAIT_MS, text = null } = {}) {
+  const body = String(text ?? readFileSync(FRONT_SCRIPT, 'utf8')).replace(/^﻿?\s*<#[\s\S]*?#>\s*/, '');
+  // Progress records off: under -EncodedCommand powershell writes them to
+  // stderr as CLIXML, which would stand in a "not brought to the front" line.
+  const cmd = `$ProgressPreference = 'SilentlyContinue'\n& {\n${body}\n} ${psQuote(title)} ${psQuote(waitMs)}${proc ? ` -Process ${psQuote(proc)}` : ''}`;
+  return ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(cmd, 'utf16le').toString('base64')];
+}
+function bringToFront(title, { proc = null, what = `the Windows Terminal window "${title}"` } = {}) {
   const ps = join(process.env.SystemRoot || process.env.SYSTEMROOT || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  execFile(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', FRONT_SCRIPT, title, String(FRONT_WAIT_MS)],
+  execFile(ps, frontArgv(title, { proc }),
     { timeout: FRONT_WAIT_MS + 10_000, encoding: 'utf8', windowsHide: true }, (err, stdout, stderr) => {
       let said = null;
       try { said = JSON.parse(String(stdout).trim()); } catch { /* reported below as it came */ }
-      if (said?.front) log(`brought the Windows Terminal window "${title}" to the front`);
-      else warn(`the Windows Terminal window "${title}" opened but was not brought to the front: ${said?.why ?? (String(stderr).trim() || err?.message || 'no answer')}`);
+      if (said?.front) log(`brought ${what} to the front`);
+      else warn(`${what} opened but was not brought to the front: ${said?.why ?? (String(stderr).trim() || err?.message || 'no answer')}`);
     });
 }
 
@@ -1184,6 +1337,66 @@ export async function conversationMode(path) {
 }
 
 /**
+ * Whether VS Code's Claude Code can open a conversation: true, false, or null
+ * when the transcript has said nothing yet (no file, no entrypoint).
+ *
+ * The extension hides a conversation Claude Code recorded as programmatic,
+ * and its link (`/open?session=`) then starts a blank one, "Couldn't open
+ * that session here, so this is a new one". Every conversation that began on
+ * the floor is one, because a desk's Claude Code is `claude -p` and writes
+ * `"entrypoint":"sdk-cli"`. Read from extension 2.1.346 (core-windows,
+ * 2026-12-12, and its source on the Mac): `fwe` takes the first
+ * `"entrypoint"` in the file's head chunk, else the tail's last, and hides
+ * sdk-cli, sdk-ts and sdk-py; it also hides a conversation whose first
+ * parentUuid record's sessionKind is daemon or daemon-worker, or whose
+ * first and last parentUuid records both carry `"nestedSession":true`.
+ * Measured on Windows: a clean `claude -p` conversation never opened, and
+ * the same transcript with only its entrypoint changed to `cli` opened on
+ * its conversation. A conversation that began in a terminal or in VS Code
+ * and went on on the floor keeps its first entrypoint, and opens.
+ * costmo's ruling (2026-12-12, by dialog): VS Code is offered only when it
+ * can open the conversation, so the desk's Claude Code is never ended for
+ * a blank chat. The extension's own chunk size is not read; 64 KB holds the
+ * first records of any conversation.
+ */
+/** Said on a desk when Open in VS Code is refused for that reason (src/floor.js has the same words; test:floor holds the two to one). */
+export const EDITOR_CANNOT_OPEN = "VS Code can't open this conversation: VS Code's Claude Code doesn't list conversations begun on the floor or by another Claude Code. Open it in Claude instead.";
+export const EDITOR_HIDDEN_ENTRYPOINTS = new Set(['sdk-cli', 'sdk-ts', 'sdk-py']);
+const EDITOR_CHUNK = 64 * 1024;
+export function editorOpensText(head, tail = '') {
+  const first = (text, re) => re.exec(text)?.[1] ?? null;
+  const last = (text, re) => { let m, v = null; const g = new RegExp(re.source, 'g'); while ((m = g.exec(text))) v = m[1]; return v; };
+  const ENTRY = /"entrypoint"\s*:\s*"([^"]*)"/;
+  const entry = first(head, ENTRY) ?? last(tail, ENTRY);
+  if (!entry) return null;
+  if (EDITOR_HIDDEN_ENTRYPOINTS.has(entry)) return false;
+  const parentLines = (text) => text.split('\n').filter((l) => l.includes('"parentUuid":'));
+  const firstRec = parentLines(head)[0] ?? head;
+  const kind = first(firstRec, /"sessionKind"\s*:\s*"([^"]*)"/);
+  if (kind === 'daemon' || kind === 'daemon-worker') return false;
+  const lastRec = parentLines(tail).pop() ?? tail;
+  if (/"nestedSession"\s*:\s*true/.test(firstRec) && /"nestedSession"\s*:\s*true/.test(lastRec)) return false;
+  return true;
+}
+export async function editorOpens(path) {
+  const { open } = await import('node:fs/promises');
+  let fh;
+  try { fh = await open(path, 'r'); } catch { return null; }
+  try {
+    const { size } = await fh.stat();
+    const headBuf = Buffer.alloc(Math.min(size, EDITOR_CHUNK));
+    await fh.read(headBuf, 0, headBuf.length, 0);
+    let tail = '';
+    if (size > EDITOR_CHUNK) {
+      const tailBuf = Buffer.alloc(EDITOR_CHUNK);
+      await fh.read(tailBuf, 0, EDITOR_CHUNK, size - EDITOR_CHUNK);
+      tail = tailBuf.toString('utf8');
+    } else tail = headBuf.toString('utf8');
+    return editorOpensText(headBuf.toString('utf8'), tail);
+  } catch { return null; } finally { await fh.close(); }
+}
+
+/**
  * The conversation a running Claude Code is on, from its own roster file, or
  * null. A `-p` process names its conversation in `init`, which it writes only
  * when its first message arrives, so a desk opened on a new conversation had
@@ -1297,6 +1510,18 @@ function personText(content) {
  * exchange reported like any other. Guessing this from "is this the first
  * read" instead silently loses the first turns of every new session.
  */
+/** When a conversation was begun, in ms: the first time written in its file; null when none is in its first 64 KB. */
+export async function conversationBegan(path) {
+  const { open } = await import('node:fs/promises');
+  let fh;
+  try { fh = await open(path, 'r'); } catch { return null; }
+  try {
+    const buf = Buffer.alloc(64 * 1024);
+    const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+    const at = Date.parse(/"timestamp"\s*:\s*"([^"]+)"/.exec(buf.toString('utf8', 0, bytesRead))?.[1] ?? '');
+    return Number.isFinite(at) ? at : null;
+  } catch { return null; } finally { await fh.close(); }
+}
 export async function transcriptSize(path) {
   try {
     const { stat } = await import('node:fs/promises');

@@ -4,6 +4,46 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## Left from 0.18.6's review (PR #94), next round
+
+- **A message sent while a desk's Claude Code is exiting fails** with "not
+  delivered" (QA). It could wait for the exit and start it again.
+- **When the window a desk stepped aside for closes and a silent one is
+  open in the folder, the desk moves to the silent one** (QA, `Desk.watch`
+  in `host/desk.js`): while the desk runs nothing it follows the newest of
+  the others, spoken in or not. A desk that was handed to VS Code or a
+  terminal does not since F11 (`handOff`).
+- **A pick in Sessions that is refused puts the desk back without its
+  subagents' places** (`reopen` in `host/index.js`, `before`): their files
+  are then read from the start, and their old turns filed again. Read, not
+  measured.
+- **A host restarted after Open in VS Code or Open in Claude forgets the
+  handoff** (`Desk.handed` is in memory), so an old tab in the folder can
+  take that desk as before F11. QA's call: fine for 0.18.6.
+- **While VS Code asks "Trust this folder in Claude Code?", the desk reads
+  held by nobody** (QA): no Claude Code runs there yet, so The floor can
+  take the conversation back although VS Code shows it.
+- **The refusal drawn on "Open in…" is cut before "Open it in Claude
+  instead"**, the part that says what to do (QA, `src/ui/floor.js`).
+- **Tab leaves the "Open in…" menu open** (QA).
+- **Open in VS Code on Linux, folder first, on a real desktop**: held by
+  test:claude's rows on stand-ins only. `handoff-walk.sh` (**linux-vms**)
+  calls it with no folder, and the VMs have no VS Code.
+- **A handoff holds the host's other work while it settles**
+  (`openInEditor` in `host/claude.js`, called from the host's one line of
+  work). Open in VS Code waits 3 s between the folder and the link on a Mac
+  and on Linux, and about as long on Windows for its openers to settle and
+  the window to come forward. A message to another desk on that host waits
+  behind it; the relay does not. Start it and answer later, as the folder
+  dialog does.
+- **A conversation's file is no longer mostly its words** (seen 2026-12-12
+  on 2.1.346). Claude Code writes each API request into it
+  (`api-request-blob`), so a new conversation holds over 200 KB by its first
+  reply. The host re-reads the last 64 KB (`TAIL_BYTES`, `follow`'s `tail`)
+  when a desk resumes, reopens or moves, which can now be one request and no
+  turn. Not measured on the floor: how much of the recent past a Bring back
+  shows today.
+
 ## Left from 0.18.5's review (PR #91), next round
 
 QA's review of core #91 (task 498), each read by QA, not built here:

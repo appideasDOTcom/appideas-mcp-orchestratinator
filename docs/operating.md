@@ -283,7 +283,11 @@ running.
 
 ## Your editor, if you want it
 
-**Open in VS Code** or **Open in Claude** moves a conversation to your editor
-or a terminal, with everything you did on the floor. Your next message from
+**Open in…** under the message box moves a conversation to your editor or a
+terminal, with everything you did on the floor. Its menu lists only the
+places open to that desk now: VS Code for a conversation you began in VS
+Code or a terminal (VS Code's Claude Code doesn't list conversations begun
+on the floor), Claude for any, and the floor when its Claude Code isn't
+running. Your next message from
 the floor brings it back. While an editor has a conversation, its desk says so,
 and anything it asks is answered there.

@@ -10,6 +10,27 @@ rule that broke them all open: **read the actual state before theorising, and
 when a window misbehaves, look at its screen.** Work down this list. Stop at the
 first step that disagrees with what you expected — that is the bug.
 
+## A desk in a scratch desktop app (desktop-dev's start-scratch)
+
+Read three things before naming a cause (0.18.6, costmo's look at the
+VS Code handoff in look186):
+- **Which Claude Code config the scratch runs on.** `ps -E -p <host pid>
+  -o command= | tr ' ' '\n' | command grep -E '^(CLAUDE_CONFIG_DIR|ORCH_CLAUDE_HOME|ORCH_URL)='`.
+  A scratch normally runs on a scratch config
+  (`…/orch-desktop-scratch/<name>/claude`), so his VS Code (`~/.claude`)
+  and its desks can never see each other's conversations. That is the
+  rig, not a fault. `--real-claude` runs on his `~/.claude`, and then
+  desktop-dev records and puts back his plugin marketplace and
+  `~/.orchestratinator/bin/node` (CLAUDE.md, the 0.18.6 round).
+- **Its logs**: `$TMPDIR/orch-desktop-scratch/<name>/profile/logs/host.log`
+  and `board.log`. Its board's port is the app's `--board-port=` in `ps`,
+  and its key is `ORCH_AUTH_TOKEN` in the host's environment.
+- **The folder's transcripts and roster**:
+  `ls ~/.claude/projects/<folder slug>/`, with each file's first
+  `"entrypoint"` (sdk-cli is the floor's, claude-vscode or cli a person's),
+  and `command grep -l <folder> ~/.claude/sessions/*.json` for who holds
+  what now.
+
 ## 0. Since 0.15.0: a desk is a process, so read the process
 
 A desk's Claude Code is the host's child, spoken to as stream-JSON

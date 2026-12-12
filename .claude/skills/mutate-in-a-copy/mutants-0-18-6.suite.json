@@ -1,0 +1,247 @@
+[
+ [
+  "windows: Open in VS Code takes the Mac path",
+  "claude",
+  "host/claude.js",
+  "  if (!opener && WINDOWS) return openUrlWindows(url, cwd);\n",
+  ""
+ ],
+ [
+  "windows: the link before the folder",
+  "claude",
+  "host/claude.js",
+  "    if (cwd) await startSettled(handler.exe, [cwd]);\n    await startSettled(handler.exe, handler.args.map((a) => a.replace(/%1|%l|%L/g, url)));",
+  "    await startSettled(handler.exe, handler.args.map((a) => a.replace(/%1|%l|%L/g, url)));\n    if (cwd) await startSettled(handler.exe, [cwd]);"
+ ],
+ [
+  "windows: no handler reads as opened",
+  "claude",
+  "host/claude.js",
+  "  if (!handler) return { ok: false, error: 'VS Code did not open:",
+  "  if (!handler) return { ok: true, error: 'VS Code did not open:"
+ ],
+ [
+  "windows: the unlock runs front-win.ps1 by path (an asar path powershell cannot open)",
+  "claude",
+  "host/claude.js",
+  "  return ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(cmd, 'utf16le').toString('base64')];",
+  "  return ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', FRONT_SCRIPT, title, String(waitMs), ...(proc ? ['-Process', proc] : [])];"
+ ],
+ [
+  "editor: a floor-born conversation (sdk-cli) reads as one VS Code opens",
+  "claude",
+  "host/claude.js",
+  "new Set(['sdk-cli', 'sdk-ts', 'sdk-py'])",
+  "new Set(['sdk-ts', 'sdk-py'])"
+ ],
+ [
+  "editor: the tail's entrypoint outranks the head's",
+  "claude",
+  "host/claude.js",
+  "  const entry = first(head, ENTRY) ?? last(tail, ENTRY);",
+  "  const entry = last(tail, ENTRY) ?? first(head, ENTRY);"
+ ],
+ [
+  "editor: the board takes a handback VS Code cannot open",
+  "floor",
+  "src/floor.js",
+  "    if (editorOpensFor(live.editorOpens.get(deskKey(channel, agent)), h.sdk_session_id) === false) {",
+  "    if (false) {"
+ ],
+ [
+  "editor: a word about another conversation counts",
+  "floor",
+  "src/floor.js",
+  "  return said.session && sessionId && said.session === sessionId ? said.opens : null;",
+  "  return said.opens;"
+ ],
+ [
+  "editor: a registration's word is not kept",
+  "floor",
+  "src/floor.js",
+  "      if (d && typeof d.editor_opens === 'boolean' && str(d.session_id)) {",
+  "      if (false) {"
+ ],
+ [
+  "editor: the host's words differ from the board's",
+  "floor",
+  "host/claude.js",
+  "or by another Claude Code. Open it in Claude instead.\";",
+  "doesn't list them. Use Claude.\";"
+ ],
+ [
+  "editor: the host ends the desk for a conversation VS Code cannot open",
+  "host",
+  "host/index.js",
+  "        if (id && (await W.editorOpens(W.transcriptPath(desk.cwd, id)).catch(() => null)) === false) {",
+  "        if (false) {"
+ ],
+ [
+  "editor: the desk never says it to the board (only a heartbeat would)",
+  "host",
+  "host/desk.js",
+  "      if (changed && opens !== null) this.host.emit(",
+  "      if (false) this.host.emit("
+ ],
+ [
+  "aside: a desk never steps aside for a conversation begun in its folder",
+  "host",
+  "host/desk.js",
+  "    if (this.running && !this.stopping && others.length) {",
+  "    if (false) {"
+ ],
+ [
+  "aside: a desk that has been spoken to steps aside too",
+  "host",
+  "host/desk.js",
+  "    return !(await W.transcriptSize(W.transcriptPath(this.cwd, this.lastSessionId)).catch(() => 0));",
+  "    return true;"
+ ],
+ [
+  "aside: an editor's conversation reaches the board only at the next registration",
+  "host",
+  "host/desk.js",
+  "    const sid = this.sessionId ?? (holder === 'editor' ? this.lastSessionId : null);",
+  "    const sid = this.sessionId;"
+ ],
+ [
+  "aside: a Claude Code merely opened in its folder takes the desk (F7)",
+  "host",
+  "host/desk.js",
+  "    return h.spoken ? h : null;\n",
+  "    return h;\n"
+ ],
+ [
+  "aside: an old conversation resumed and left alone counts as spoken in",
+  "host",
+  "host/desk.js",
+  " && Date.parse(t.at) >= since);",
+  ");"
+ ],
+ [
+  "aside: it follows the newest of the others, not the one spoken in",
+  "host",
+  "host/desk.js",
+  "        await this.followOther(pick.heard);\n",
+  ""
+ ],
+ [
+  "mac: the link alone, to whatever window is in front (F6)",
+  "claude",
+  "host/claude.js",
+  "    if (cwd) { await open(cwd); await sleep(FOLDER_FIRST_MS); }\n",
+  ""
+ ],
+ [
+  "mac: no wait between the folder and the link",
+  "claude",
+  "host/claude.js",
+  "    if (cwd) { await open(cwd); await sleep(FOLDER_FIRST_MS); }",
+  "    if (cwd) await open(cwd);"
+ ],
+ [
+  "linux: the link alone, to whatever window is in front (F6)",
+  "claude",
+  "host/claude.js",
+  "  const code = cwd ? onPath('code') : null;",
+  "  const code = null;"
+ ],
+ [
+  "linux: no wait between the folder and the link",
+  "claude",
+  "host/claude.js",
+  "await startSettled(code, [cwd]); await sleep(FOLDER_FIRST_MS); }",
+  "await startSettled(code, [cwd]); }"
+ ],
+ [
+  "aside: a big file is taken for an old conversation, its first words lost",
+  "host",
+  "host/desk.js",
+  "      const old = size > 0 && (await W.conversationBegan(path) ?? 0) < (s.startedAt ?? 0) - 1000;",
+  "      const old = size > 64 * 1024;"
+ ],
+ [
+  "aside: an old conversation is filed again from its first word",
+  "host",
+  "host/desk.js",
+  "      const from = old ? size : 0;",
+  "      const from = old ? Math.max(0, size - TAIL_BYTES) : 0;"
+ ],
+ [
+  "aside: an old conversation's subagents are filed again (F9)",
+  "host",
+  "host/desk.js",
+  "    this.subOffsets = new Map(h.subs);\n",
+  ""
+ ],
+ [
+  "aside: a script's claude -p takes the desk (F8)",
+  "host",
+  "host/desk.js",
+  " || W.EDITOR_HIDDEN_ENTRYPOINTS.has(s.entrypoint)) continue;",
+  ") continue;"
+ ],
+ [
+  "aside: an editor opened before the desk was started takes it",
+  "host",
+  "host/desk.js",
+  "this.newestSpoken(others.filter((s) => (s.startedAt ?? 0) > started));",
+  "this.newestSpoken(others);"
+ ],
+ [
+  "archive: an editor's conversation said again by a restarted host wakes the floor",
+  "floor",
+  "src/floor.js",
+  "      if (moved || !ev.outside) store.wakeChannel(",
+  "      store.wakeChannel("
+ ],
+ [
+  "handed: the desk follows the newest other Claude Code after a handoff (F11)",
+  "host",
+  "host/desk.js",
+  "      if (handed && !pinnedOther && !its) {",
+  "      if (false) {"
+ ],
+ [
+  "handed: a desk is stuck on the handed conversation for good",
+  "host",
+  "host/desk.js",
+  "        if (pick) await this.followOther(pick.heard);\n      } else {",
+  "      } else {"
+ ],
+ [
+  "handed: the other tab's Claude still writing takes the desk",
+  "host",
+  "host/desk.js",
+  "since: handed.at, roles: ['user'] }",
+  "since: handed.at }"
+ ],
+ [
+  "handed: The floor resumes the folder's newest for a desk handed over unspoken",
+  "host",
+  "host/desk.js",
+  "    if (pinned && this.handed?.id === pinned && !(await W.transcriptSize(W.transcriptPath(this.cwd, pinned)))) return null;\n",
+  ""
+ ],
+ [
+  "join: the desk is put on a conversation before its files' ends are known",
+  "claude",
+  "host/desk.js",
+  "      this.joining = id;\n",
+  "      this.joining = id;\n      Object.assign(this, { lastSessionId: id, offset: 0, subOffsets: new Map(), joinedAt, model: null });\n"
+ ],
+ [
+  "join: an earlier follow's late answer overwrites the later one's place",
+  "claude",
+  "host/desk.js",
+  "      if (turn !== this.follows) return;\n",
+  ""
+ ],
+ [
+  "join: a tick's read moves the place of a conversation joined meanwhile",
+  "claude",
+  "host/desk.js",
+  "    if (subOffsets === this.subOffsets) this.offset = r.offset;",
+  "    this.offset = r.offset;"
+ ]
+]

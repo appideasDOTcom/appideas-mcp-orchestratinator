@@ -118,8 +118,8 @@ const procsIn = (dir) => {
 };
 const pidIn = (dir) => procsIn(dir)[0]?.pid ?? null;
 /** A roster entry for a process that is not a stand-in: an editor, a terminal, another instance's Claude Code. */
-const rosterEntry = (pid, cwd, sessionId, name = 'someone else') =>
-  writeFileSync(`${SESSIONS_DIR}/${pid}.json`, JSON.stringify({ pid, cwd, sessionId, kind: 'interactive', startedAt: Date.now(), name }));
+const rosterEntry = (pid, cwd, sessionId, name = 'someone else', more = {}) =>
+  writeFileSync(`${SESSIONS_DIR}/${pid}.json`, JSON.stringify({ pid, cwd, sessionId, kind: 'interactive', startedAt: Date.now(), name, ...more }));
 const dropRosterEntry = (pid) => rmSync(`${SESSIONS_DIR}/${pid}.json`, { force: true });
 const argvLog = () => (existsSync(`${FIX}/argv.log`) ? readFileSync(`${FIX}/argv.log`, 'utf8') : '');
 // One line per Claude Code started (the stand-in logs nothing else), so none at all reads as [].
@@ -1379,6 +1379,33 @@ try {
   editor.kill();
   dropRosterEntry(editor.pid);
   assert(!!(await heldBy('free', null, undefined, 8000)), 'the editor gone, nothing holds it');
+
+  // 0.18.6, costmo's ruling: Open in VS Code only when VS Code's Claude Code
+  // can open the conversation. One that began on the floor (`claude -p`
+  // writes "entrypoint":"sdk-cli") is hidden by the extension, and its link
+  // starts a blank chat, so the desk is never ended for one. The stand-in
+  // writes no entrypoint, so every row above read "unknown" and went ahead.
+  console.log('\nOpen in VS Code on a conversation that began on the floor (0.18.6)');
+  {
+    eq((await json('/api/floor/open', { channel: CH, agent: 'free' })).status, 200, 'the fixture: the desk is opened on the floor again');
+    assert(!!(await heldBy('free', 'floor', SESSION_ID)), 'the fixture: held by the floor');
+    appendFileSync(transcript(), `${JSON.stringify({ type: 'x-test', parentUuid: null, entrypoint: 'sdk-cli' })}\n`);
+    const said = await until(async () => (deskOf(await floor(), 'free')?.hosted?.editor_opens === false ? true : null), 10000);
+    assert(!!said, 'the host reads the conversation\'s first entrypoint and the desk says VS Code cannot open it (editor_opens false)');
+    const r = await json('/api/floor/handback', { channel: CH, agent: 'free' });
+    eq([r.status, (await r.json()).code], [409, 'editor_cannot_open'], 'Open in VS Code is refused by the board, in words');
+    assert(!!(await heldBy('free', 'floor', SESSION_ID, 3000)) && !!pidIn(REPO), 'and the desk\'s Claude Code is still running');
+    // A press that raced the host's word: the work reaches the host anyway,
+    // and the host refuses it before it stops anything.
+    const { default: Database } = await import('better-sqlite3');
+    const db = new Database(DB_PATH);
+    const mark = await lastId();
+    const editorRuns = existsSync(`${FIX}/editor.log`) ? readFileSync(`${FIX}/editor.log`, 'utf8') : '';
+    try { db.prepare(`INSERT INTO host_outbox (host_id, channel, agent, kind, payload) VALUES ('host-test-1', ?, 'free', 'handback', '{}')`).run(CH); } finally { db.close(); }
+    const refusedHere = await until(async () => (await newRows(mark)).find((x) => x.role === 'error') ?? null, 35000);
+    eq(refusedHere?.text ?? null, (await import('../host/claude.js')).EDITOR_CANNOT_OPEN, 'the host refuses it too, in the same words');
+    assert(!!(await heldBy('free', 'floor', SESSION_ID, 3000)) && !!pidIn(REPO) && (existsSync(`${FIX}/editor.log`) ? readFileSync(`${FIX}/editor.log`, 'utf8') : '') === editorRuns, 'and ends nothing and opens no editor: the desk is still the floor\'s');
+  }
   console.log('\na desk that appears after the host started');
   // Desks used to be discovered once, at boot. Binding a repo to this board
   // afterwards — the most ordinary thing a person does — left the floor saying
@@ -1407,6 +1434,269 @@ try {
     'and a binding that has been removed takes its desk offline on the next look, rather than reading as hosted for ever');
   assert(/dropped desk .*late/.test(host.log), 'which the host also says');
 
+  // 0.18.6, costmo's ruling "Fix it in 0.18.6": New team starts each desk's
+  // Claude Code on a conversation nobody has spoken in, and a conversation
+  // he then began in VS Code in the desk's folder reached only History
+  // (look186, 2.1.346). A desk whose own conversation is still empty steps
+  // aside for one begun in its folder after it; one that has been spoken to
+  // does not. After "a desk that appears after the host started": its forced
+  // rescans hold the board's own ask back for RESCAN_MIN_MS (15 s), and that
+  // section's first row waits 10 s for one.
+  console.log('\na desk nobody has spoken to steps aside for VS Code (0.18.6)');
+  {
+    const aside = `${FIX}/repo-aside`;
+    mkdirSync(aside, { recursive: true });
+    writeFileSync(`${aside}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'aside', 'X-Orchestratinator-Key': KEY } } } }, null, 2));
+    eq((await json('/api/floor/rescan', {})).status, 200, 'the fixture: a new folder is found');
+    assert(await until(async () => (deskOf(await floor(), 'aside')?.hosted?.live === true ? true : null), 10000), 'the fixture: and hosted');
+    eq((await json('/api/floor/open', { channel: CH, agent: 'aside' })).status, 200, 'the fixture: the floor starts its Claude Code, as New team does');
+    const own = await until(() => pidIn(aside), 10000);
+    assert(!!own && !!(await heldBy('aside', 'floor', undefined, 10000)), 'the fixture: held by the floor, on a conversation nobody has spoken in');
+    const mark = await lastId('aside');
+    const said = (dir, id, uuid, content, at = Date.now()) => {
+      mkdirSync(join(transcriptOf(dir, id), '..'), { recursive: true });
+      appendFileSync(transcriptOf(dir, id), `${JSON.stringify({ type: 'user', uuid, timestamp: new Date(at).toISOString(), sessionId: id, message: { role: 'user', content } })}\n`);
+    };
+    // Open in the folder before the desk's own Claude Code was started, and
+    // spoken in after: the desk was opened on the floor beside it.
+    const before = spawn('sleep', ['120'], { stdio: 'ignore' });
+    await sleep(50);
+    rosterEntry(before.pid, aside, 'before-aside-1', 'VS Code', { startedAt: Date.now() - 600_000 });
+    said(aside, 'before-aside-1', 'bb-1', 'hello from before');
+    await sleep(3000);
+    assert(!!(await heldBy('aside', 'floor', undefined, 3000)) && pidIn(aside) === own, 'a conversation in an editor opened before the desk was started takes nothing: still the floor\'s');
+    before.kill();
+    dropRosterEntry(before.pid);
+    // Opened and not spoken in (QA's F7 on #94): VS Code's Claude panel with
+    // nothing on disk, and, newer, a terminal back on an hour-old
+    // conversation that nobody has said anything more in.
+    const vsc = spawn('sleep', ['120'], { stdio: 'ignore' });
+    await sleep(50);
+    rosterEntry(vsc.pid, aside, 'vsc-aside-1', 'VS Code');
+    const quiet = spawn('sleep', ['120'], { stdio: 'ignore' });
+    await sleep(50);
+    said(aside, 'quiet-aside-1', 'qa-1', 'an hour ago', Date.now() - 3_600_000);
+    rosterEntry(quiet.pid, aside, 'quiet-aside-1', 'a terminal');
+    await sleep(4000);
+    assert(!!(await heldBy('aside', 'floor', undefined, 3000)) && pidIn(aside) === own, 'a Claude Code merely opened in its folder, with nothing said in it, takes nothing: still the floor\'s, the same process');
+    said(aside, 'vsc-aside-1', 'va-1', 'hello from VS Code');
+    assert(!!(await heldBy('aside', 'editor', 'vsc-aside-1', 15000)), 'the first word said in VS Code: the desk is held by the editor, on that conversation and not on the newer one nobody spoke in');
+    eq(pidIn(aside), null, 'and the desk\'s own idle Claude Code was ended');
+    const first = await until(async () => (await newRows(mark, 'aside')).find((r) => r.role === 'user' && /hello from VS Code/.test(r.text)) ?? null, 10000);
+    assert(!!first, 'and what was said in VS Code reaches the floor from its first word');
+    assert(/stepped aside for the conversation begun in its folder/.test(host.log), 'and the host says so in its log');
+    eq((await newRows(mark, 'aside')).filter((r) => /an hour ago/.test(r.text)).length, 0, 'and nothing of the other one is on the desk');
+    vsc.kill();
+    quiet.kill();
+    dropRosterEntry(vsc.pid);
+    dropRosterEntry(quiet.pid);
+    rmSync(`${aside}/.mcp.json`);
+    await json('/api/floor/rescan', {});
+    // And such a desk still takes its first message from the floor.
+    const asideToo = `${FIX}/repo-aside-too`;
+    mkdirSync(asideToo, { recursive: true });
+    writeFileSync(`${asideToo}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'aside-too', 'X-Orchestratinator-Key': KEY } } } }, null, 2));
+    eq((await json('/api/floor/rescan', {})).status, 200, 'the fixture: a second new folder is found');
+    assert(await until(async () => (deskOf(await floor(), 'aside-too')?.hosted?.live === true ? true : null), 10000), 'the fixture: and hosted');
+    eq((await json('/api/floor/open', { channel: CH, agent: 'aside-too' })).status, 200, 'the fixture: the floor starts its Claude Code');
+    const ownToo = await until(() => pidIn(asideToo), 10000);
+    assert(!!ownToo && !!(await heldBy('aside-too', 'floor', undefined, 10000)), 'the fixture: held by the floor');
+    const panel = spawn('sleep', ['120'], { stdio: 'ignore' });
+    await sleep(50);
+    rosterEntry(panel.pid, asideToo, 'vsc-too-1', 'VS Code');
+    // And a script's `claude -p`, which does speak (QA's F8 on #94).
+    const script = spawn('sleep', ['120'], { stdio: 'ignore' });
+    await sleep(50);
+    rosterEntry(script.pid, asideToo, 'script-too-1', 'a script', { entrypoint: 'sdk-cli' });
+    said(asideToo, 'script-too-1', 'st-1', 'write a commit message');
+    await sleep(3000);
+    const markToo = await lastId('aside-too');
+    eq((await chat('aside-too', 'good morning from the floor')).status, 200, 'with a Claude panel open and unused in its folder, and a script\'s `claude -p` at work there, the board takes a message for the desk');
+    assert(!!(await until(async () => (await newRows(markToo, 'aside-too')).find((r) => r.role === 'assistant') ?? null, 15000)) && pidIn(asideToo) === ownToo,
+      'and the desk\'s own Claude Code answers it');
+    eq((await newRows(0, 'aside-too')).filter((r) => /write a commit message/.test(r.text)).length, 0, 'on its own conversation: nothing of the script\'s is on the desk');
+    panel.kill();
+    dropRosterEntry(panel.pid);
+    script.kill();
+    dropRosterEntry(script.pid);
+    rmSync(`${asideToo}/.mcp.json`);
+    await json('/api/floor/rescan', {});
+    // Claude Code writes each API request into the conversation's file
+    // (2.1.346: over 200 KB by a first reply), so its size says nothing about
+    // its age. A real one, first met after its first reply, had its first
+    // words lost (step-aside-probe.sh, 2026-12-12).
+    const request = (id) => appendFileSync(transcriptOf(asideBig, id), `${JSON.stringify({ type: 'api-request-blob', content: 'x'.repeat(200_000) })}\n`);
+    const asideBig = `${FIX}/repo-aside-big`;
+    mkdirSync(asideBig, { recursive: true });
+    writeFileSync(`${asideBig}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'aside-big', 'X-Orchestratinator-Key': KEY } } } }, null, 2));
+    eq((await json('/api/floor/rescan', {})).status, 200, 'the fixture: a third new folder is found');
+    assert(await until(async () => (deskOf(await floor(), 'aside-big')?.hosted?.live === true ? true : null), 10000), 'the fixture: and hosted');
+    eq((await json('/api/floor/open', { channel: CH, agent: 'aside-big' })).status, 200, 'the fixture: the floor starts its Claude Code');
+    assert(!!(await until(() => pidIn(asideBig), 10000)) && !!(await heldBy('aside-big', 'floor', undefined, 10000)), 'the fixture: held by the floor');
+    const bigMark = await lastId('aside-big');
+    const big = spawn('sleep', ['120'], { stdio: 'ignore' });
+    await sleep(50);
+    const bigStart = Date.now();
+    said(asideBig, 'vsc-big-1', 'vb-1', 'the very first words');
+    request('vsc-big-1');
+    writeFileSync(`${SESSIONS_DIR}/${big.pid}.json`, JSON.stringify({ pid: big.pid, cwd: asideBig, sessionId: 'vsc-big-1', kind: 'interactive', startedAt: bigStart, name: 'VS Code' }));
+    const bigHeard = (re) => until(async () => (await newRows(bigMark, 'aside-big')).find((r) => r.role === 'user' && re.test(r.text)) ?? null, 15000);
+    assert(!!(await bigHeard(/the very first words/)), 'a conversation first met with 200 KB already in its file is still followed from its first word');
+    big.kill();
+    dropRosterEntry(big.pid);
+    const unspoken = async () => {
+      await until(async () => (deskOf(await floor(), 'aside-big')?.hosted?.held ? null : true), 10000);
+      const anew = await (await json('/api/floor/desks/new', { channel: CH, agents: ['aside-big'] })).json();
+      eq(anew.results?.map((r) => r.ok), [true], 'the fixture: a new session, nobody speaking in it');
+      assert(!!(await until(() => pidIn(asideBig), 15000)), 'the fixture: its Claude Code runs');
+    };
+    // The same for one resumed: what is said after it was resumed arrives,
+    // and nothing it held before does. A small file, so that no tail of it
+    // could leave the old words out by chance, with a usage limit and a
+    // subagent in it (QA's F9 on #94).
+    await unspoken();
+    const back = spawn('sleep', ['120'], { stdio: 'ignore' });
+    await sleep(50);
+    const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    said(asideBig, 'term-big-1', 'tb-1', 'said last week', weekAgo);
+    const lastWeek = (uuid, text, more = {}) => `${JSON.stringify({ type: 'assistant', uuid, timestamp: weekAgo, sessionId: 'term-big-1', ...more, message: { role: 'assistant', content: [{ type: 'text', text }] } })}\n`;
+    appendFileSync(transcriptOf(asideBig, 'term-big-1'), lastWeek('tb-e', 'You\'ve hit your usage limit last week', { isApiErrorMessage: true }));
+    const subs = join(transcriptOf(asideBig, 'term-big-1').replace(/\.jsonl$/, ''), 'subagents');
+    mkdirSync(subs, { recursive: true });
+    writeFileSync(join(subs, 'agent-tb.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'An old helper' }));
+    writeFileSync(join(subs, 'agent-tb.jsonl'), lastWeek('tb-s', 'a helper last week', { isSidechain: true }));
+    rosterEntry(back.pid, asideBig, 'term-big-1', 'a terminal');
+    await sleep(2500);
+    assert(!!(await heldBy('aside-big', 'floor', undefined, 3000)), 'an old conversation resumed in a terminal and left alone takes nothing');
+    said(asideBig, 'term-big-1', 'tb-2', 'and now something new');
+    assert(!!(await bigHeard(/and now something new/)), 'the next thing said in it does, and reaches the floor');
+    eq((await newRows(bigMark, 'aside-big')).filter((r) => /last week/.test(r.text)).map((r) => r.text), [], 'and none of its past is filed: not its words, its old usage limit or its subagent\'s');
+    eq(deskOf(await floor(), 'aside-big')?.session?.awaiting_kind ?? null, null, 'nor does the desk stand on that old limit');
+    back.kill();
+    dropRosterEntry(back.pid);
+    // And one the floor already shows is not shown twice.
+    await unspoken();
+    const again = spawn('sleep', ['120'], { stdio: 'ignore' });
+    await sleep(50);
+    rosterEntry(again.pid, asideBig, 'vsc-big-1', 'VS Code');
+    await sleep(2500);
+    said(asideBig, 'vsc-big-1', 'vb-2', 'back in the first one');
+    assert(!!(await bigHeard(/back in the first one/)), 'a conversation the floor already shows, taken up again in VS Code: what is said in it reaches the floor');
+    eq((await newRows(bigMark, 'aside-big')).filter((r) => /the very first words/.test(r.text)).length, 1, 'and what was on the floor already is there once');
+    again.kill();
+    dropRosterEntry(again.pid);
+    rmSync(`${asideBig}/.mcp.json`);
+    await json('/api/floor/rescan', {});
+    // A desk that has been spoken to keeps its conversation.
+    eq((await json('/api/floor/open', { channel: CH, agent: 'free' })).status, 200, 'the fixture: the spoken-to desk is the floor\'s');
+    const ownFree = await until(() => pidIn(REPO), 10000);
+    const other = spawn('sleep', ['120'], { stdio: 'ignore' });
+    await sleep(50);
+    rosterEntry(other.pid, REPO, 'vsc-free-1', 'VS Code');
+    said(REPO, 'vsc-free-1', 'vf-1', 'hello from another VS Code');
+    await sleep(4000);
+    assert(!!(await heldBy('free', 'floor', SESSION_ID, 3000)) && pidIn(REPO) === ownFree, 'a desk that has been spoken to does not step aside: still the floor\'s, on its own conversation');
+    other.kill();
+    dropRosterEntry(other.pid);
+
+    // QA's F11 on #94, from desktop-windows' walk: VS Code opens the desk's
+    // folder, puts an old Claude tab of it back, and only then opens the
+    // conversation handed over. The panel showed the old one from then on,
+    // and Open on the floor resumed it.
+    console.log('\na conversation handed to VS Code or a terminal stays the desk\'s (0.18.6)');
+    const hand = `${FIX}/repo-hand`;
+    mkdirSync(hand, { recursive: true });
+    writeFileSync(`${hand}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'hand', 'X-Orchestratinator-Key': KEY } } } }, null, 2));
+    eq((await json('/api/floor/rescan', {})).status, 200, 'the fixture: a new folder is found');
+    assert(await until(async () => (deskOf(await floor(), 'hand')?.hosted?.live === true ? true : null), 10000), 'the fixture: and hosted');
+    nextFreshId('hand-1');
+    const handMark = await lastId('hand');
+    await chat('hand', 'the one to hand over');
+    assert(!!(await until(async () => (await newRows(handMark, 'hand')).find((r) => r.role === 'assistant') ?? null, 15000)) && !!(await heldBy('hand', 'floor', 'hand-1')), 'the fixture: a desk that has been spoken to, on a conversation of its own');
+    said(hand, 'old-tab-1', 'ot-1', 'from an old tab', Date.now() - 86_400_000);
+    const open = (id, name = 'VS Code') => {
+      const p = spawn('sleep', ['300'], { stdio: 'ignore' });
+      rosterEntry(p.pid, hand, id, name);
+      return () => { p.kill(); dropRosterEntry(p.pid); };
+    };
+    const onIt = async () => [deskOf(await floor(), 'hand')?.hosted?.held ?? null, deskOf(await floor(), 'hand')?.hosted?.session_id];
+    const give = async (how) => {
+      eq((await json(`/api/floor/${how}`, { channel: CH, agent: 'hand' })).status, 200, `the fixture: ${how === 'claude' ? 'Open in Claude' : 'Open in VS Code'} is taken`);
+      assert(await until(() => (pidIn(hand) ? null : true), 10000), 'the fixture: the desk\'s Claude Code has ended for it');
+    };
+    const toFloor = async (what) => {
+      const at = argvLog().length;
+      assert(await until(async () => ((await onIt())[0] === null ? true : null), 10000), 'the fixture: nothing holds the desk');
+      eq((await json('/api/floor/open', { channel: CH, agent: 'hand' })).status, 200, 'the fixture: The floor is pressed');
+      assert(!!(await heldBy('hand', 'floor', 'hand-1', 15000)) && /--resume hand-1$/.test((await launchedSince(at)).at(-1) ?? ''), what);
+    };
+
+    await give('handback');
+    let closeOld = open('old-tab-1');
+    await sleep(2000);
+    eq(await onIt(), [null, 'hand-1'], 'Open in VS Code, and an old tab of the folder comes back first: the desk stays on the conversation it handed over');
+    let closeIts = open('hand-1');
+    assert(!!(await heldBy('hand', 'editor', 'hand-1', 10000)), 'which then opens there, and the editor holds the desk on it');
+    closeIts();
+    await sleep(2000);
+    eq(await onIt(), [null, 'hand-1'], 'closed again with the old tab still open, the desk is still on it');
+    await toFloor('and The floor brings that conversation back, not the old tab\'s');
+
+    // The old tab is open already when the button is pressed, and the
+    // conversation never opens: VS Code's own question was canceled.
+    await give('handback');
+    await sleep(2000);
+    eq(await onIt(), [null, 'hand-1'], 'the old tab open before the press takes nothing either');
+    await toFloor('and a conversation that never opened in VS Code is brought back by The floor');
+
+    await give('claude');
+    await sleep(2000);
+    eq(await onIt(), [null, 'hand-1'], 'Open in Claude: the same, with the old tab open in the folder');
+    closeIts = open('hand-1', 'a terminal');
+    assert(!!(await heldBy('hand', 'editor', 'hand-1', 10000)), 'and the terminal holds the desk on the conversation handed over');
+    // Its own window moves on (/clear, /resume): followed at once, as ever.
+    closeIts();
+    assert(await until(async () => ((await onIt())[0] === null ? true : null), 10000), 'the fixture: closed there');
+    const term = spawn('sleep', ['300'], { stdio: 'ignore' });
+    rosterEntry(term.pid, hand, 'hand-1', 'a terminal');
+    assert(!!(await heldBy('hand', 'editor', 'hand-1', 10000)), 'the fixture: in a terminal again');
+    rosterEntry(term.pid, hand, 'hand-2', 'a terminal');
+    assert(!!(await heldBy('hand', 'editor', 'hand-2', 10000)), 'a /clear in that terminal takes the desk with it');
+    rosterEntry(term.pid, hand, 'hand-1', 'a terminal');
+    assert(!!(await heldBy('hand', 'editor', 'hand-1', 10000)), 'and back');
+    term.kill();
+    dropRosterEntry(term.pid);
+
+    // Closed, and a person writes in the other one: that takes the desk, so
+    // it is never stuck. Its Claude still writing does not.
+    await sleep(1500);
+    appendFileSync(transcriptOf(hand, 'old-tab-1'), `${JSON.stringify({ type: 'assistant', uuid: 'ot-2', timestamp: new Date().toISOString(), sessionId: 'old-tab-1', message: { role: 'assistant', content: [{ type: 'text', text: 'still at work' }] } })}\n`);
+    await sleep(1500);
+    eq(await onIt(), [null, 'hand-1'], 'the old tab\'s Claude still writing does not take the desk');
+    said(hand, 'old-tab-1', 'ot-3', 'now over here');
+    assert(!!(await heldBy('hand', 'editor', 'old-tab-1', 10000)), 'a person writing there does, with the conversation handed over closed');
+    assert(!!(await until(async () => (await newRows(handMark, 'hand')).find((r) => /now over here/.test(r.text)) ?? null, 10000)), 'and what they wrote reaches the floor');
+    eq((await newRows(handMark, 'hand')).filter((r) => /from an old tab/.test(r.text)).length, 0, 'with none of that tab\'s past');
+    closeOld();
+    // Handed over before anybody has spoken to the desk (QA).
+    assert(await until(async () => ((await onIt())[0] === null ? true : null), 10000), 'the fixture: the old tab closed');
+    const freshAt = argvLog().length;
+    const blank = await (await json('/api/floor/desks/new', { channel: CH, agents: ['hand'] })).json();
+    eq([blank.results?.map((r) => r.ok), (await launchedSince(freshAt)).length], [[true], 1], 'the fixture: a new session, nobody speaking in it');
+    const empty = await until(async () => { const [held, sid] = await onIt(); return held === 'floor' && sid !== 'old-tab-1' ? sid : null; }, 10000);
+    assert(!!empty, 'the fixture: held by the floor, on a conversation of its own');
+    await give('handback');
+    closeOld = open('old-tab-1');
+    await sleep(2000);
+    eq(await onIt(), [null, empty], 'a desk nobody has spoken to, handed over with the old tab coming back: it does not go to the old tab');
+    const emptyAt = argvLog().length;
+    eq((await json('/api/floor/open', { channel: CH, agent: 'hand' })).status, 200, 'the fixture: The floor is pressed');
+    const emptyRun = await launchedSince(emptyAt);
+    assert(!!(await heldBy('hand', 'floor', undefined, 10000)) && emptyRun.length === 1 && !/--resume/.test(emptyRun[0]) && (await onIt())[1] !== 'old-tab-1', 'and The floor starts it on a new conversation, not the old tab\'s');
+    closeOld();
+    rmSync(`${hand}/.mcp.json`);
+    await json('/api/floor/rescan', {});
+  }
   // A desk whose .mcp.json key is `${ORCH_TEST_PANE_KEY}`, which nothing
   // here sets (QA, PR #52 finding 1; costmo's ruling B). The desk's Claude
   // Code is given that one variable, set to the key the host signs in with,
