@@ -918,15 +918,31 @@ function pickTerminal() {
  * in front and focused 1.0 to 1.3 s after opening, 4 of 4, from both
  * buttons; the table is in front-win.ps1's header.
  */
+// Read by the host and handed to powershell as text, never as a path:
+// in the desktop app this file is inside app.asar, which Electron's fs reads
+// and powershell.exe cannot ("The argument '…\app.asar\…\front-win.ps1' to
+// the -File parameter does not exist", desktop-windows, 2026-12-12, on a
+// packaged 0.18.6 build, and so in every released app since the unlock
+// shipped). host/dialog.js still runs dialog-win.ps1 by path: under the app
+// the folder dialog's backend is `parent`, so that file is not reached there.
 const FRONT_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'front-win.ps1');
 const FRONT_WAIT_MS = 5000;
+const psQuote = (v) => `'${String(v).replace(/'/g, "''")}'`;
 /**
  * front-win.ps1's command line: a window titled `title`, or, with `proc`
  * (an image name, "Code"), the window of that process on the folder named
- * `title` (Open in VS Code, whose window the host cannot title).
+ * `title` (Open in VS Code, whose window the host cannot title). The script
+ * goes as `-EncodedCommand` (UTF-16LE, base64) of `& { <script> } <args>`,
+ * every argument single-quoted, so no path and no execution policy is
+ * involved. Its comment header is left out of the copy to keep the command
+ * line short (Windows allows 32,767 characters).
  */
-export function frontArgv(title, { proc = null, waitMs = FRONT_WAIT_MS, script = FRONT_SCRIPT } = {}) {
-  return ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, title, String(waitMs), ...(proc ? ['-Process', proc] : [])];
+export function frontArgv(title, { proc = null, waitMs = FRONT_WAIT_MS, text = null } = {}) {
+  const body = String(text ?? readFileSync(FRONT_SCRIPT, 'utf8')).replace(/^﻿?\s*<#[\s\S]*?#>\s*/, '');
+  // Progress records off: under -EncodedCommand powershell writes them to
+  // stderr as CLIXML, which would stand in a "not brought to the front" line.
+  const cmd = `$ProgressPreference = 'SilentlyContinue'\n& {\n${body}\n} ${psQuote(title)} ${psQuote(waitMs)}${proc ? ` -Process ${psQuote(proc)}` : ''}`;
+  return ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(cmd, 'utf16le').toString('base64')];
 }
 function bringToFront(title, { proc = null, what = `the Windows Terminal window "${title}"` } = {}) {
   const ps = join(process.env.SystemRoot || process.env.SYSTEMROOT || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');

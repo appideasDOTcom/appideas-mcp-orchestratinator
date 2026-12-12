@@ -497,8 +497,14 @@ try {
     eq([W.parseHandler(''), W.parseHandler('ERROR: The system was unable to find the specified registry key or value.'), W.parseHandler('    (Default)    REG_SZ    "C:\\x\\open.bat" "%1"')], [null, null, null], 'no handler, an error, or a handler that is not an exe reads as none');
     // VS Code's window is found by folder among Code's windows (front-win.ps1
     // -Process); Windows Terminal's by the exact title the host gave it.
-    eq(W.frontArgv('walk2', { proc: 'Code', script: 'F.ps1' }), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'F.ps1', 'walk2', '5000', '-Process', 'Code'], 'VS Code is brought forward by its folder, among the handler exe\'s windows');
-    eq(W.frontArgv('orchestratinator · ab12', { script: 'F.ps1' }), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'F.ps1', 'orchestratinator · ab12', '5000'], 'Windows Terminal is brought forward by its title, as before');
+    // The script goes as text (-EncodedCommand), never as a path: in the
+    // desktop app it is inside app.asar, which powershell.exe cannot open.
+    const decoded = (argv) => Buffer.from(argv[argv.length - 1], 'base64').toString('utf16le');
+    const script = '<#\n  header\n#>\nparam($Title, $WaitMs, $Process)\n"body"';
+    const vs = W.frontArgv('walk2', { proc: 'Code', text: script });
+    eq([vs.slice(0, -1), decoded(vs)], [['-NoProfile', '-NonInteractive', '-EncodedCommand'], "$ProgressPreference = 'SilentlyContinue'\n& {\nparam($Title, $WaitMs, $Process)\n\"body\"\n} 'walk2' '5000' -Process 'Code'"], 'VS Code is brought forward by its folder among the handler exe\'s windows, the script passed as text without its header');
+    eq(decoded(W.frontArgv("orchestratinator · it's", { text: script })).split('\n').pop(), "} 'orchestratinator · it''s' '5000'", 'Windows Terminal by its title, as before; a quote in an argument is doubled inside single quotes');
+    assert(/FindFolder/.test(decoded(W.frontArgv('x', { proc: 'Code' }))) && W.frontArgv('x', { proc: 'Code' }).join(' ').length < 20000, 'the real front-win.ps1 is read and encoded, well under Windows\' 32,767-character command line', W.frontArgv('x', { proc: 'Code' }).join(' ').length);
     // The real path, in a host that thinks it is on Windows: a stand-in
     // reg.exe answers with a stand-in Code.exe, which records each run.
     const bin = `${FIX}/win-bin`, rec = `${FIX}/win-rec`, folder = `${FIX}/win desk`;

@@ -21,6 +21,13 @@
   "  if (!handler) return { ok: true, error: 'VS Code did not open:"
  ],
  [
+  "windows: the unlock runs front-win.ps1 by path (an asar path powershell cannot open)",
+  "claude",
+  "host/claude.js",
+  "  return ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(cmd, 'utf16le').toString('base64')];",
+  "  return ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', FRONT_SCRIPT, title, String(waitMs), ...(proc ? ['-Process', proc] : [])];"
+ ],
+ [
   "editor: a floor-born conversation (sdk-cli) reads as one VS Code opens",
   "claude",
   "host/claude.js",

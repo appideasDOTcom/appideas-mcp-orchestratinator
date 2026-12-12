@@ -1207,6 +1207,19 @@ that round were **core-windows** (the host half, measured on the PC) and
   before/after needs a person's real input elsewhere. The call is win32
   only, so dropping it is a mutant no Mac suite sees: the walk is its
   proof.
+- **front-win.ps1 goes to powershell as text, never as a path** (patch
+  C, `frontArgv`). In the packaged app the script is inside app.asar,
+  which the host's fs reads and powershell.exe cannot: `-File` read "does
+  not exist" (desktop-windows, on a packaged 0.18.6 build). So **Open in
+  Claude's unlock had never run in any released app**, since it shipped.
+  The host reads the file, drops its comment header, and passes
+  `-EncodedCommand` (UTF-16LE base64 of `& { <script> } '<args>'`, each
+  argument single-quoted with `'` doubled), with progress records off,
+  because under -EncodedCommand they reach stderr as CLIXML. That is about
+  14,700 characters of the 32,767 Windows allows, and a row holds it under
+  20,000. dialog-win.ps1 is still run by path: under the app the folder
+  dialog's backend is `parent`. **A new script the host hands to
+  powershell in the app goes the same way.**
 - Walked in the packaged app on the PC (desktop-windows, walks 1 and 2):
   from the app's hidden host the desk's process ended, VS Code came to the
   front on the desk's folder, and a conversation begun in a terminal
