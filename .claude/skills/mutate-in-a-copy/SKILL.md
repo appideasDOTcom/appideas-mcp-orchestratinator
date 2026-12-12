@@ -684,3 +684,34 @@ against the copy's own scratch board, one mutant at a time.
   check-bulk-session, because the board refuses the same desks by the same
   rule (`switchable`) in the same words. Say so beside the list; do not
   weaken the board to make the page row bite.
+
+## A batch that something kills (0.18.6, 2026-12-12)
+
+Three batches of `test:host` mutants were ended by SIGTERM in one morning,
+each about six minutes into a suite, with every process of that lane's group
+taken and other lanes left alone. It was not the background command's limit
+(that was two hours), and nothing in test:host or the host signals its own
+group. **Who sent it is not known.** A process list saved at the moment
+showed nothing of the kind outside the lane, and it has not happened since
+each suite got a group of its own.
+
+- **`run-mutants.mjs` now starts every suite in its own process group**,
+  writes its output straight to its file, and reads a suite ended by a signal
+  as no result: it says so, keeps that output as `<file>.cut`, and runs it
+  once more. Its exit used to read as "RED by its exit", a catch that never
+  happened. Proven by killing a suite's group mid-run: the runner went on and
+  the rerun was red on its own rows.
+- **If it comes again, read the `.cut` file's last line**: it names the row
+  the suite was in, which the old runner lost. A suite cut with the runner
+  alive means the signal came from inside that suite's group, or was aimed at
+  it. A runner killed as well means it came from outside.
+- **Stopping the runner no longer stops its suite.** Find it by the copy, as
+  under "Killing a suite batch leaves its suite's server running", and end it
+  and its server by pid.
+- **`--control-first` for a release round**: the clean run matters more than
+  any one mutant, and QA asks for it first.
+
+`mutants-0-18-6.suite.json` (35): 34 were caught, across 2026-12-12's runs.
+One survives, "an old conversation resumed and left alone counts as spoken
+in". It is a missing row and not a second guard; docs/backlog.md says which
+row to write.
