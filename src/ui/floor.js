@@ -5720,7 +5720,7 @@
       : holders > 1
       ? `<b>${holders} processes hold this conversation.</b> They share its transcript but not their context, and the floor types into whichever it found first. Close all but one.`
       : held
-      ? `Open in your editor${h.held_pid ? ` (pid ${h.held_pid})` : ''}. Close it there, or move it back with the link below — one app holds a conversation at a time.`
+      ? `Open in your editor${h.held_pid ? ` (pid ${h.held_pid})` : ''}. Close it there, then bring it back with Open in… — one app holds a conversation at a time.`
       : canChat
       ? `A turn in <b class="mono">${esc(h.window ?? agent)}</b> on ${esc(h.host)}. Enter sends, Shift+Enter for a new line.`
       // A host refused for its protocol is running, so "start it" is the

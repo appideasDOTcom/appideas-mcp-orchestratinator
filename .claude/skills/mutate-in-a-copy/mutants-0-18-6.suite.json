@@ -59,7 +59,7 @@
   "editor: the host's words differ from the board's",
   "floor",
   "host/claude.js",
-  "doesn't list conversations started here. Open it in Claude instead.\";",
+  "or by another Claude Code. Open it in Claude instead.\";",
   "doesn't list them. Use Claude.\";"
  ],
  [

@@ -557,7 +557,7 @@ export const PASSING_ERRORS = new Set([
  * has the reading). The host says the same words (EDITOR_CANNOT_OPEN there;
  * test:floor holds the two to one).
  */
-export const EDITOR_CANNOT_OPEN = "VS Code can't open this conversation: it began on the floor, and VS Code's Claude Code doesn't list conversations started here. Open it in Claude instead.";
+export const EDITOR_CANNOT_OPEN = "VS Code can't open this conversation: VS Code's Claude Code doesn't list conversations begun on the floor or by another Claude Code. Open it in Claude instead.";
 
 /**
  * Whether VS Code can open the conversation a desk is on, as its host last

@@ -1289,7 +1289,7 @@ export async function conversationMode(path) {
  * first records of any conversation.
  */
 /** Said on a desk when Open in VS Code is refused for that reason (src/floor.js has the same words; test:floor holds the two to one). */
-export const EDITOR_CANNOT_OPEN = "VS Code can't open this conversation: it began on the floor, and VS Code's Claude Code doesn't list conversations started here. Open it in Claude instead.";
+export const EDITOR_CANNOT_OPEN = "VS Code can't open this conversation: VS Code's Claude Code doesn't list conversations begun on the floor or by another Claude Code. Open it in Claude instead.";
 export const EDITOR_HIDDEN_ENTRYPOINTS = new Set(['sdk-cli', 'sdk-ts', 'sdk-py']);
 const EDITOR_CHUNK = 64 * 1024;
 export function editorOpensText(head, tail = '') {
