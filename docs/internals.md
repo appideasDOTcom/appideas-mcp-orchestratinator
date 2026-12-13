@@ -247,7 +247,11 @@ just means a client opens a session per turn, which is normal and handled.
   messages, task transitions, contract history and operator actions, ordered
   newest-first. The board view polls both every 2.5s, and the floor polls
   `/api/floor` every 2s and streams turns, so both stay current without a
-  reload. Live presence comes from an in-memory registry of open MCP sessions,
+  reload. A poll is sent only what changed: the page says what it holds
+  (`?since=<rev>`) and merges the answer ([`src/changes.js`](../src/changes.js)
+  and [`src/ui/changes.js`](../src/ui/changes.js)), and reads everything
+  again every five minutes. A request with no `since` gets the whole answer,
+  and `ORCH_CHANGES=off` gives everybody that. Live presence comes from an in-memory registry of open MCP sessions,
   which is why closing a VS Code window shows up immediately rather than aging
   out of the database.
 - **Operator actions:** `POST /api/admin/*`, guarded independently of the read
@@ -389,7 +393,9 @@ just means a client opens a session per turn, which is normal and handled.
   at `MEETINGS_KEEP` (20), pruned as each room is created; swept by
   `purgeChannel`; not in `BACKUP_TABLES`. Resume reopens each desk through
   `POST /api/floor/reopen`, after asking its host's conversation list, and
-  says why for each desk it does not (`meetingResumePlan`). A room's
+  says why for each desk it does not (`meetingResumePlan`). A phone has no
+  page to run those steps, so `POST /api/floor/meeting/resume` does them on
+  the board and answers agent by agent. A room's
   conversation is contained: `send_message` with no `to` from an agent in a
   room that is open and live (its window's `POST /meeting/touch` within
   `MEETING_LIVE_SECONDS`, 150 s) stores the room's participants in

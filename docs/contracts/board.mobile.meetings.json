@@ -82,7 +82,7 @@
     "what the meeting shows": "Everything said in it before and since. What an agent said at its desk between the End and the reopen is not in it, when the meeting had been over for a minute or more.",
     "refusals of the call": "404 no_room (no such meeting, or one outside a guest's buildings; the board keeps the newest 20); 409 nobody_back with results (nobody can come back now: the meeting stays ended).",
     "guests": "A guest may reopen a meeting on a floor its card opens. Its own agents come back; another person's comes back only when it never left that conversation.",
-    "not measured": "on a real Claude Code (a conversation reopened by this route), and through the service's relay. The scratch board's check holds the rest."
+    "measured": "on a real Claude Code, 2.1.346, on Windows and macOS (2026-12-13, meeting-resume-probe.mjs): a conversation reopened in about 2 s and still knowing what it had been told, a working agent left to finish its turn, a second session started again on its own conversation, and a conversation gone from disk said with the agent left where it was. The scratch board's check holds the rest."
   },
   "with the desktop": {
     "a phone's meeting on the computer": "it shows as an 'In a meeting' box around its desks on the floor, and nothing opens by itself (costmo, 2026-11-30). A click on the box opens its room window there; shown is then true. Closing that window does not end the meeting. End meeting ends it, from the phone, that window, or the box. Walked in the real desktop app by desktop-dev (task 379).",

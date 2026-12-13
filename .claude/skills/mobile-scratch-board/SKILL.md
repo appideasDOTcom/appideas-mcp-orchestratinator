@@ -81,6 +81,10 @@ compared against the host's `host:…` placeholder and passed with the fix
 removed). Read any new row the same way, with a mutant in a copy
 (**mutate-in-a-copy**).
 
+**Both ways** (0.19.2): `SINCE=1 check.sh` runs the same rows with every
+read of `/api/floor` taken as changes only and merged, and a whole read
+compared beside each. Run both after a change to `/api/floor`.
+
 **Meeting rooms** (task 376, contract `board.mobile.meetings`): the seed
 holds one, made as a phone makes it (`hold: true`, no room window), with a
 room message to all three desks and one narrowed to `backend`, whose

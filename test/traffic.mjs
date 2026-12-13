@@ -136,6 +136,7 @@ console.log('\nthe page\'s reader');
   gates[1](); const n2 = await newer; gates[0](); const o2 = await older;
   eq([n2.channels[0].desks[0].n, o2.channels[0].desks[0].n, r.held().channels[0].desks[0].n], [4, 3, 4], 'two reads at once: each gets its own answer, and the older one landing last does not replace the newer');
   // A board from before, and one that went back to being it.
+  eq([mergeChanges({ rev: 'e.1.4', channels: [] }, { since: 'e.1.3', rev: 'e.1.5', set: { totals: 1 } }), mergeChanges(null, { since: '', rev: 'e.1.5' })], [null, null], 'changes to a copy this window doesn\'t hold are refused, so it asks for everything');
   const old = boardReader('./api/floor', { now: () => t });
   const before = []; const oldBoard = async (u) => { before.push(u); return { now: 'x', channels: [] }; };
   await old.read(oldBoard); await old.read(oldBoard);
@@ -188,6 +189,11 @@ console.log('\nunread, kept between reads, equals the same count made from nothi
   store.unreadCounts();
   db.prepare('UPDATE agents SET last_seen = datetime(\'now\')').run();
   eq(db.prepare('SELECT count(*) AS n FROM unread_dirty').get().n, 0, 'an agent seen again counts nothing again: only a message, a cursor or a retirement does');
+  // The activity feed keeps its pages the same way.
+  const newest = () => store.activity({ limit: 5 })[0]?.detail;
+  newest();
+  other.prepare('INSERT INTO messages (channel, from_agent, body) VALUES (?, ?, ?)').run('x', 'a', '"from another connection"');
+  eq(newest(), '"from another connection"', 'the activity page sees another connection\'s write');
   eq(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name LIKE 'unread_%'").get().n, 0, 'and nothing is added to the database file');
   other.close(); db.close();
 }

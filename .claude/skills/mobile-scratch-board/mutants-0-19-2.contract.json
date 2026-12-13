@@ -1,0 +1,38 @@
+[
+ [
+  "resume: a reopening agent does not read as starting",
+  "src/floor.js",
+  "      if (live.resuming.has(`${room.id}|${agent}`)) return true;",
+  "      if (false) return true;"
+ ],
+ [
+  "resume: what was said at its desk is in the meeting",
+  "src/floor.js",
+  "      out = [...got.filter((t) => !inMeetingGap(p, { id: t.id, created_at: iso(t.created_at) })), ...out];",
+  "      out = [...got, ...out];"
+ ],
+ [
+  "resume: a conversation gone opens the folder's newest",
+  "host/index.js",
+  "    if (exact && sessionId) {",
+  "    if (false) {"
+ ],
+ [
+  "resume: a working agent is stopped",
+  "src/floor.js",
+  "      if (check.error) return no(check.code, check.code === 'working'",
+  "      if (false) return no(check.code, check.code === 'working'"
+ ],
+ [
+  "resume: a busy agent is dropped from the record",
+  "src/floor.js",
+  "      return [x?.ok ? rest : { ...p, absent: true }];",
+  "      return x?.ok ? [rest] : [];"
+ ],
+ [
+  "resume: a second session is not started again",
+  "src/floor.js",
+  "      if (x.ok && x.state === 'second') {",
+  "      if (false) {"
+ ]
+]

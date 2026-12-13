@@ -1189,6 +1189,92 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.19.2 round: send only what changed, and a phone that keeps up (meeting room 93, 2026-12-13)
+
+costmo's brief: phone conversations that open at once with nothing missing,
+and a window or phone that is sent only what changed. "we need to be certain
+that we don't break anything that's working." coordinator led the room and
+was the one voice to him. The plan, with a Risk and reward row for every
+item, is `docs/.private/0.19.2.md`. The phone's half is in its own repo.
+
+**Only what changed travels** (`src/changes.js`, `src/ui/changes.js`;
+contract board.mobile, "changes only", capability `changes`):
+- A reader says what it holds (`?since=<rev>`) on `/api/floor`, `/api/state`
+  and `/api/activity`. **With no `since` the answer is what it always was**,
+  for good: every phone in a store reads that one. Never make the short
+  answer the default.
+- The promise is one sentence: what the reader holds after merging equals a
+  whole read. A `rev` names one viewer's view and this run of the board;
+  anything else is answered whole. `viewKey` is who the viewer is, its role
+  and a guest's buildings, so two viewers never share a copy.
+- **A new field on `/api/floor` needs nothing here.** A new *list* that
+  should travel item by item does (`lists`); without it the whole list is
+  resent when it moves. A field that moves on every read goes in `CLOCKS`,
+  or it defeats the whole thing in silence. Read the bytes after adding one:
+  `load-before-after.sh` (**measure-live-data**), quiet.
+- `src/unread.js` and `src/feed.js` keep the unread counts and the activity
+  pages until something moves them: TEMP triggers (nothing is written to his
+  database) for this connection, `data_version` for another. A new column
+  that the unread count reads goes in `unread_a_upd`'s list.
+- A page polls through `boardReader`, never `fetch`. It reads everything
+  again every five minutes and says on the console where its copy was wrong.
+  `localStorage['orch.changesCheck'] = '1'` compares every merged copy with a
+  whole read; `window.floorReader.stats` has the count and `differed`.
+- `ORCH_CHANGES=off` turns it off for everybody, to rule it out on a machine.
+- **A check that matches the poll by its address takes a query**:
+  `/\/api\/floor(\?|$)/`. Four fixtures ended at `$` and stopped matching,
+  and one read as a red page.
+- Measured, 0.18.6 against this: a copy of his own board, three windows and
+  a phone, five agents working, 577 to 29.5 KB/s and the board from 29% to
+  10.5% of a core; quiet, 672 to 0.4 KB/s. Three real agents on a small
+  board: 94% fewer idle, 75% fewer with every agent working without a pause.
+  costmo: "94%/75% is an acceptably significant improvement". So an agent
+  that changed is sent whole, and **sending only its changed fields, and one
+  build shared by every window (T3), are not built. Do not re-propose
+  either** without a board where the load is seen again.
+
+**A recent meeting reopened by the board** (`POST /api/floor/meeting/resume`,
+contract `board.mobile.meetings` v14, capability `meeting_resume`). Resume's
+steps lived in the desktop's page, and a phone has none. `resumePlan` says
+for each member whether it can come back; the route answers with that at
+once; `settleResumes` follows each reopen.
+- `reopen` work carries `exact: true`: that conversation or none. The host
+  looks before it stops anything, so an agent whose conversation is gone from
+  disk stays on the one it has (`conversation_gone`, a passing error). The
+  page's own Resume still falls back to the folder's newest, as before.
+- What an agent said at its own desk between the end and the reopen is not
+  the meeting's (`gaps` on a participant, `meetingGap`). A window's reload is
+  an end and an open under a minute apart, and marks none.
+- A guest reopens a meeting, but its own agents' conversations only
+  (`desk_not_yours` per agent otherwise): starting a Claude Code is its own
+  person's.
+- On a real Claude Code, Mac and Windows: `meeting-resume-probe.sh`
+  (**measure-a-real-window**, 19).
+
+**Waits that failed without a word** (`check-stuck.mjs`; site-designer's
+words): a New session or a picked conversation that did not open is one
+plain line above the message box, with the computer's reason and Try again,
+until ×, the next try or the next message. It was a 2.6 s flash of red up
+to 90 s later. The Sessions and History dialogs say the board isn't
+answering at 10 s (`BOARD_ANSWER_MS`). A History search goes on for 3
+minutes and says at 8 s that it is slow; it used to give up at 30 s.
+
+**A guest takes desks** (costmo, from his PC, a guest on his Mac's board:
+no "+" on the Teams view). `teams.js` and the empty floor left it out with
+the note "a guest, who takes no desks", which was never so: `HOST_ID_ROUTES`
+lets a guest take a desk on its own computer. Only New team is the owner's.
+Before hiding a control from a guest, read `src/relay.js` for what it may do.
+
+**The Teams view drew nobody outside a meeting's box** (his report):
+`querySelector('.tm-grid')` found the box's own grid first. And the service
+bell is on a meeting room's agent chips.
+
+Tested by: test:traffic, test:floor, test:service, test:host; the page
+checks **check-changes**, **check-stuck**, **check-guest**, **check-teams**;
+mobile-scratch-board's `check.sh`, **run both ways** (`SINCE=1 check.sh`
+reads changes only and compares every merged copy with a whole read); and
+the mutants `mutants-0-19-2.suite.json`, `.page.json` and `.contract.json`.
+
 ## The 0.18.6 round: Open in VS Code on Windows, and one "Open in…" (meeting room 91, 2026-12-12)
 
 costmo's brief: "We need for the OPEN IN VS CODE link to work in Windows",
@@ -7415,6 +7501,8 @@ operator's live floor.
   | auto-nudge (`autopilot*`, `desk_autopilot`, `/api/floor/autopilot`, the page's auto-nudge sections) | `test:autopilot`, `test:floor`, `test:service`, **check-autopilot.mjs**, and mobile-scratch-board's `check.sh`; the meeting bar's row also **check-plate-fit** and **check-meeting**; the rule on a real Claude Code, `autopilot-probe.sh` (**measure-a-real-window**) |
 | `src/uploads.js` | `test:floor`, and `test:host`, whose board runs it |
   | `host/uploads.js` | `test:host`, and `test:floor`, which reads its header |
+  | what changed (`src/changes.js`, `src/ui/changes.js`, `src/unread.js`, `src/feed.js`, `viewKey`), or a field added to `/api/floor` or `/api/state` | `test:traffic`, `test:service`, **check-changes**, `SINCE=1` on mobile-scratch-board's `check.sh`; the bytes, `load-before-after.sh` (**measure-live-data**) |
+  | a meeting reopened by the board (`resumePlan`, `settleResumes`, `meetingGap`, the host's `exact` reopen) | `test:floor`, `test:service`, `test:host`, mobile-scratch-board's `check.sh`; on a real Claude Code `meeting-resume-probe.sh` (**measure-a-real-window**) |
   | `host/install.sh`, `host/node.sh`, `host/run.sh` | `test:host` (its install rows, on stand-ins) |
   | `src/relay.js`, `src/files.js`, buildings in `src/db.js` / `src/web.js` | `test:service`, and **check-relayed.mjs** / **check-buildings.mjs** / **check-guest.mjs** for the page; what a guest does to an owner's real desk (nudge, refusals, presence, revoke, waking a stopped one), `guest-probe.sh` and `guest-wake-probe.sh` (**measure-a-real-window**) |
   | push (`pushSummary`, `/api/push/*`, Walk away's `push.walk_away`) or the header's phones popout (`headerPhones`, `PHONE_ACTIVE_MS`) | `test:floor`, `test:service`, **check-buildings.mjs**; the summary on a real desk `push-probe.sh`, and a real push to a device item 14 of **measure-a-real-window** |

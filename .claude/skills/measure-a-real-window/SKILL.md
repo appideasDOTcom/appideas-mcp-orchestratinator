@@ -590,6 +590,18 @@ Rules that carry over unchanged: never the operator's board or config
 machine's default), a scratch folder and a scratch board of your own, and
 "measured" in a comment is a claim about a version that has since moved.
 
+19. **`meeting-resume-probe.sh`: a recent meeting reopened** (0.19.2, P13;
+   core-windows wrote it on Windows, the busy and second-session parts were
+   added here). Two haiku desks, about 4 minutes, nothing on screen. 37 rows:
+   the conversation the meeting had comes back (it still knows a word it was
+   told) in about 2 s, the other member's process is not touched, a working
+   agent finishes its turn and is kept absent, a second session starts again
+   on its own conversation, and a conversation moved off the disk is
+   `conversation_gone` with the agent left on what it had. Run it after a
+   change to `reopen` in host/index.js or to `resumePlan`/`settleResumes`.
+   Its transcripts stay under `~/.claude/projects/*meeting-resume-probe*`:
+   delete those two folders after.
+
 ## Before 0.15.0: the window layer (an interactive Claude Code)
 
 This repo drives a program it does not own. Every rule in `host/window.js` is a
