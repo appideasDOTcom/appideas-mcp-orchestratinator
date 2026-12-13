@@ -690,10 +690,11 @@ against the copy's own scratch board, one mutant at a time.
 Three batches of `test:host` mutants were ended by SIGTERM in one morning,
 each about six minutes into a suite, with every process of that lane's group
 taken and other lanes left alone. It was not the background command's limit
-(that was two hours), and nothing in test:host or the host signals its own
-group. **Who sent it is not known.** A process list saved at the moment
-showed nothing of the kind outside the lane, and it has not happened since
-each suite got a group of its own.
+(that was two hours). **Who sent it was found on 2026-12-13: test:host itself.** Its row that
+ends a desk's Claude Code mid-turn read the pid as 0 when an earlier row had
+gone red, and `process.kill(0)` is the sender's whole process group: npm, the
+runner and the lane. The row signals only a pid it read now. So a suite cut
+this way had a red of its own first; read that.
 
 - **`run-mutants.mjs` now starts every suite in its own process group**,
   writes its output straight to its file, and reads a suite ended by a signal

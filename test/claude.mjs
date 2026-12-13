@@ -672,7 +672,8 @@ try {
     const kind = `${FIX}/kind.mjs`;
     writeFileSync(kind, "process.on('SIGTERM', () => { console.log('tidied'); process.exit(3); }); setTimeout(() => {}, 20000);\n");
     const tidy = await bounded(process.execPath, [kind], { timeout: 4000, graceMs: 8000 }).then(() => null, (e) => e);
-    eq([tidy?.code, tidy?.stdout, tidy?.killed], [3, 'tidied\n', true], 'one that stops when asked has its time to tidy up, and what it said is kept');
+    // Windows has no SIGTERM to catch: a stopped program ends at once there.
+    if (process.platform !== 'win32') eq([tidy?.code, tidy?.stdout, tidy?.killed], [3, 'tidied\n', true], 'one that stops when asked has its time to tidy up, and what it said is kept');
     const ok = await bounded(process.execPath, ['-e', 'console.log("out"); console.error("err")'], { timeout: 20_000 });
     eq([ok.stdout, ok.stderr], ['out\n', 'err\n'], 'one that ends by itself answers what it wrote');
     const bad = await bounded(process.execPath, ['-e', 'console.error("why"); process.exit(4)'], { timeout: 20_000 }).then(() => null, (e) => e);

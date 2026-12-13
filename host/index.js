@@ -106,6 +106,9 @@ const BIND_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_BIND_GAP_MS ?? 0) |
 /* test:host's seam for a rename (rename()): ms held after the desk takes its
  * new names in memory and before its binding is rewritten, so a watch tick
  * lands while the folder still names the old ones, every run. */
+// The suites' seam, as BIND_GAP_MS is: the moment a desk being reopened runs
+// nothing, held longer than a watch tick.
+const REOPEN_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_REOPEN_GAP_MS ?? 0) || 0);
 const RENAME_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_RENAME_GAP_MS ?? 0) || 0);
 /** How many times a bind writes its local-scope entry again when the rescan
  *  after it finds the entry gone (bind(), 0.17.8), and how long it waits
@@ -804,9 +807,20 @@ class Host {
     return changed;
   }
 
+  /** One read of the transcripts at a time. The stop reads them once more
+   *  (stop()) while the loop's read may still be under way, and both took a
+   *  conversation up from the same place, so what was written last was filed
+   *  twice (test:host at a load of 250, 2026-12-13). */
+  watch() {
+    const look = () => this.lookAround();
+    const now = this.looking ? this.looking.then(look, look) : look();
+    this.looking = now;
+    return now;
+  }
+
   /** Re-read the roster and each desk's transcript. This is the whole of how
    *  the floor learns what is happening — no hook has to report a turn. */
-  async watch() {
+  async lookAround() {
     const r = await W.roster();
     if (!r.ok) return;
     // Every live session per directory, not the newest one.
@@ -1610,7 +1624,15 @@ class Host {
    * fresh one, which has no id until its window registers; the intent's pid
    * is how that one is recognised.
    */
-  async reopen(desk, { sessionId = null, known = false, exact = false } = {}) {
+  async reopen(desk, options) {
+    // The desk is changing over: between its old Claude Code ending and the
+    // new one starting it runs none, and the watch must not take up another
+    // one open in the folder meanwhile (Desk.watch).
+    desk.changing = true;
+    try { return await this.reopenNow(desk, options); } finally { desk.changing = false; }
+  }
+
+  async reopenNow(desk, { sessionId = null, known = false, exact = false } = {}) {
     const { channel, agent } = desk;
     const fail = (message, code = 'reopen_failed') => {
       warn(`${desk.label}: ${message}`);
@@ -1628,6 +1650,7 @@ class Host {
     if (desk.running) {
       await desk.stop();
       log(`${desk.label}: ended its Claude Code to reopen on ${sessionId ?? 'a new conversation'}`);
+      if (REOPEN_GAP_MS) await sleep(REOPEN_GAP_MS);
     }
     // The conversation asked for, checked against the disk first, as a
     // resume always was (resumable): one never written (a pin with no

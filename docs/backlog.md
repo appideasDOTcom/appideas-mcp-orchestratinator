@@ -4,6 +4,21 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## The version check's line on a very busy computer (2026-12-13)
+
+Seen in 0.19.2's round, and older than it: the host's check of a new Claude
+Code can read "1 of 32 checks differs" when the computer is very busy,
+with nothing in Claude Code changed. The line stands until it is dismissed or the next
+version. A check that differed could be run once more before it is said.
+
+## A program started through cmd.exe outlives its limit on Windows (2026-12-13)
+
+core-windows, measured on E3-PC15 with a ping under cmd: at a limit
+(`host/exec.js`) only cmd.exe is stopped, and what it started runs on. In
+real use that is an npm-installed `claude.cmd` whose `mcp add` hangs past its
+60 s, read from the code and not staged. The native claude.exe is not
+affected. `host/agent.js` ends a desk with `taskkill /T /F`, which would do.
+
 ## Sign-in on a first run (2026-12-12)
 
 Found answering a question for the marketing room. Neither is started, and

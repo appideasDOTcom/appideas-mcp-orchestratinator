@@ -48,7 +48,8 @@
  * Each suite runs in a process group of its own, its output going straight
  * to its file. On 2026-12-12 something sent SIGTERM to a whole lane three
  * times, about six minutes into test:host, and took the runner and the rest
- * of the list with it; who sent it was never found. Now only that suite goes,
+ * of the list with it: the suite's own `process.kill(0)`, found a day later
+ * (SKILL.md). Now only that suite goes,
  * it is said to be no result (its exit would have read as a catch), and it is
  * run once more. The other side of it: stopping this runner leaves the
  * suite in hand running. SKILL.md has the command that finds it.

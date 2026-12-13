@@ -22,6 +22,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 /** An end this soon after a start, twice in a row with no turn finished, is a crash loop (agent_crashloop). */
 const CRASH_QUICK_MS = Number(process.env.ORCH_CRASH_QUICK_MS ?? 20_000);
 const TAIL_BYTES = Number(process.env.ORCH_TAIL_BYTES ?? 64 * 1024);
+// The suites' seam: a read held this long between the file and the filing of
+// it, so a stop always lands inside one (Host.watch, one read at a time).
+const READ_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_READ_GAP_MS ?? 0) || 0);
 
 /** Commands the floor sends that Claude Code takes as a control request, not as words. */
 export function commandPlan(text, server) {
@@ -746,7 +749,7 @@ export class Desk {
     // every other Claude Code in the folder, whether or not it has shown up
     // yet and after it closes, until a person writes in another, or its own
     // window goes to another conversation (/clear, /resume).
-    if (!this.running && others.length) {
+    if (!this.running && !this.changing && others.length) {
       const handed = this.handed?.id === this.lastSessionId ? this.handed : null;
       const pinned = this.joining ?? this.lastSessionId;
       const pinnedOther = others.find((s) => s.sessionId === pinned);
@@ -784,6 +787,7 @@ export class Desk {
     const at = W.transcriptPath(this.cwd, sid);
     const r = await W.readTranscript(at, { after: this.offset });
     if (!r.ok) return;
+    if (READ_GAP_MS && r.turns.length) await sleep(READ_GAP_MS);
     if (subOffsets === this.subOffsets) this.offset = r.offset;
     const turns = [...r.turns];
     for (const sub of await W.subagentTranscripts(at)) {

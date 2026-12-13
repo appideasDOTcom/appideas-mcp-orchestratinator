@@ -1270,13 +1270,32 @@ waits for it to end: a `ps` that ignored the signal held a 5 s limit for 21 s.
 The host does one piece of work at a time, so every message behind it waited,
 with nothing in the log. Seen once, on this Mac at a load of about 100: a
 meeting reopened, its second session never started, 45 s and more. **Which
-program held that one was not read**; 89 quiet rounds did not repeat it. The
+program held that one was not read**; 89 quiet rounds and 84 at a load of 250 and more did not repeat it. What
+was read: at a load of 250 to 330 the host's own `ps -Ao` took 5.0 s and
+3.9 s at its slowest, in 2,952 tries that are mostly well under a second. The
 fault is in 0.18.6 too. Now each program the work line waits on is killed a
 second past its limit and answered for, and work over 30 s is said in
 host.log ("still on reopen for …; the work behind it waits"). **A new wait on
 a program in `host/` goes through `bounded`, never `execFile` with a
 timeout.** `host/auth.js` and `host/version.js` have limits of their own that
 hold.
+
+**What was said just before a stop could be filed twice** (`watch` in
+`host/index.js`; older than this round). The stop reads every transcript once
+more, beside a read the loop may still have under way, and both started from
+the same place. One read at a time now. Found by a red that came once at a
+load of 250 ("a subagent file already on disk is not replayed", got 2) and
+was read, not rerun.
+
+**A pick could show another conversation for a moment** (`changing` in
+`host/index.js` and `Desk.watch`; older than this round). Between a desk's
+old Claude Code ending and the picked one starting it runs none, and the
+watch took up any other one open in the folder. The suite holds that moment
+open (`ORCH_HOST_REOPEN_GAP_MS`), where it had been red only by chance.
+
+**The SIGTERM that ended whole test lanes in 0.18.6 was test:host's own**:
+`process.kill(0)` is the sender's process group, and a row read its pid as 0
+after an earlier red. A row signals only a pid it read.
 
 **A guest takes desks** (costmo, from his PC, a guest on his Mac's board:
 no "+" on the Teams view). `teams.js` and the empty floor left it out with
@@ -7273,14 +7292,11 @@ re-registers before the next" and its neighbours, which share `runHost`,
 ending the host after 8000 ms and wanting four requests in that time), red
 in 5 of QA's runs across two commits (2026-11-16/17) and green in the next
 six; and two `test:update` rows in the Finish the update flow, once at load
-84–98 (2026-11-19), with 0 red alone straight after. And `test:host`'s
-"the fixture: the board reads the turn" (the move-mid-turn rows: a
-`QUIET 4000` turn, and the board has 5 s to read the desk as working),
-red in the 0.16.3 gate at 899c23f, load 5–8, with desktop-dev's app
-rehearsals running beside it. The host log has no line for 13 s between
-the reopen and the move that then went through, and 69 rows cascaded from
-it. Green alone straight after (658 ✓), and green in the next full gate at
-the same head. 0.16.3 touched nothing on the path to `working`.
+84–98 (2026-11-19), with 0 red alone straight after. `test:host`'s
+"the fixture: the board reads the turn" was the third, and is explained
+(2026-12-13, 0.19.2): the row before it sent its message while the desk was
+changing over, the board refused it in words, and the row never read the
+answer. A row that sends something a later row depends on asserts the answer.
 
 **The activity feed is newest-first, and a kind prefix is wider than it
 looks.** `/api/activity` returns rows newest first, so `.slice(before)`

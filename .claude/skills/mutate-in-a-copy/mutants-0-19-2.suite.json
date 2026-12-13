@@ -187,5 +187,19 @@
   "src/ui/floor.js",
   " && (t.role === 'error' || t.code === 'agent_exited'));",
   " && (t.role === 'error'));"
+ ],
+ [
+  "the stop's last read runs beside the loop's",
+  "host",
+  "host/index.js",
+  "const now = this.looking ? this.looking.then(look, look) : look();",
+  "const now = look();"
+ ],
+ [
+  "a desk changing over takes up another conversation in its folder",
+  "host",
+  "host/desk.js",
+  "if (!this.running && !this.changing && others.length) {",
+  "if (!this.running && others.length) {"
  ]
 ]
