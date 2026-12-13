@@ -136,15 +136,15 @@
   "a refused New session waits for the limit",
   "floor",
   "src/ui/floor.js",
-  "const err = turns.find((t) => t.role === 'error' && t.id > (rp.base ?? 0));",
+  "const err = startRefusal(turns, rp.base);",
   "const err = null;"
  ],
  [
   "an old error is a New session's answer",
   "floor",
   "src/ui/floor.js",
-  "t.role === 'error' && t.id > (rp.base ?? 0)",
-  "t.role === 'error'"
+  "turns.find((t) => t.id > (base ?? 0) && ",
+  "turns.find((t) => "
  ],
  [
   "a guest reopens the owner's agent's conversation",
@@ -152,5 +152,40 @@
   "src/floor.js",
   "      if (theirs(p.agent)) return no('desk_not_yours',",
   "      if (false) return no('desk_not_yours',"
+ ],
+ [
+  "a program that ignores the stop is waited for to its end",
+  "claude",
+  "host/exec.js",
+  "    asked = setTimeout(() => {\n      child.kill('SIGTERM');",
+  "    asked = setTimeout(() => {\n      child.kill('SIGTERM');\n      return;"
+ ],
+ [
+  "a program is killed at its limit with no time to tidy up",
+  "claude",
+  "host/exec.js",
+  "      child.kill('SIGTERM');",
+  "      child.kill('SIGKILL');"
+ ],
+ [
+  "the process listing waits for a ps that will not stop",
+  "host",
+  "host/claude.js",
+  "  const ps = await bounded('ps', ['-Ao', 'pid=,command='], { timeout: 5000, maxBuffer: 16 * 1024 * 1024 })\n    .then((r) => String(r.stdout), () => '');",
+  "  const ps = await new Promise((resolve) => {\n    execFile('ps', ['-Ao', 'pid=,command='], { timeout: 5000, maxBuffer: 16 * 1024 * 1024 }, (err, o) => resolve(err ? '' : String(o)));\n  });"
+ ],
+ [
+  "work that holds the line is not said",
+  "host",
+  "host/index.js",
+  "          const slow = setTimeout(() => warn(",
+  "          const slow = setTimeout(() => void ("
+ ],
+ [
+  "a new Claude Code that dies at start is not a refusal",
+  "floor",
+  "src/ui/floor.js",
+  " && (t.role === 'error' || t.code === 'agent_exited'));",
+  " && (t.role === 'error'));"
  ]
 ]

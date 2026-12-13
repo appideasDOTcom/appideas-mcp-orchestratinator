@@ -115,12 +115,16 @@ for (;;) {
     // A new conversation (0.17.15's New session): the desk is put on another
     // session, as a real host's `session` event says, unless the answers
     // file names it in `refuseReopen`, which is refused in a real host's
-    // words (desktop-dev's walk: a desk the host read as mid-turn).
+    // words (desktop-dev's walk: a desk the host read as mid-turn), or in
+    // `dieOnReopen`, whose new Claude Code ends as it starts.
     if (w.kind === 'reopen') {
       await sleep(a.delayMs ?? 1200);
       if ((a.refuseReopen ?? []).includes(w.agent)) {
         await events([{ type: 'error', channel: w.channel, agent: w.agent, code: 'reopen_failed', message: 'not reopened — its Claude Code is in the middle of a turn' }]);
         did = 'refused';
+      } else if ((a.dieOnReopen ?? []).includes(w.agent)) {
+        await events([{ type: 'error', channel: w.channel, agent: w.agent, code: 'agent_exited', message: 'the desk\'s Claude Code ended (code 1): boom. The next message starts it again.' }]);
+        did = 'ended at its start';
       } else {
         await events([{ type: 'session', channel: w.channel, agent: w.agent, session_id: `s-${w.agent}-new-${Date.now()}`, cwd: `/repo/${w.agent}` }]);
         did = 'new session';

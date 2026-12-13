@@ -54,14 +54,13 @@
  * a release can dirty the repo's tree, exactly as an import already does for
  * this instance's own entry; the dialog says so before the click.
  */
-import { execFile } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { promisify } from 'node:util';
 import { claudeConfigPath, folderKeyIn, header, isUnder, originOf } from './identity.js';
 import { canonical } from './claude.js';
+import { bounded } from './exec.js';
 
-const run = promisify(execFile);
+const run = bounded;
 const CLAUDE = process.env.ORCH_HOST_CLAUDE ?? 'claude';
 /** A ceiling, not an estimate: `mcp add` and `mcp remove` measured at well
  *  under a second (2026-09-09). Sixty seconds is for a machine that is busy

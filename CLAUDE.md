@@ -1259,6 +1259,25 @@ to 90 s later. The Sessions and History dialogs say the board isn't
 answering at 10 s (`BOARD_ANSWER_MS`). A History search goes on for 3
 minutes and says at 8 s that it is slow; it used to give up at 30 s.
 
+The same wait was still silent when the new Claude Code died as it started
+(desktop-dev, 11223: 90 s of "Starting", then "never answered"). Its end is
+filed as a quiet line, not an error, so nothing read it as the refusal;
+`startRefusal` in `src/ui/floor.js` does, for one desk and for several.
+
+**A program that will not stop held the host's whole line** (`bounded` in
+`host/exec.js`). `execFile`'s `timeout` only asks a program to stop and then
+waits for it to end: a `ps` that ignored the signal held a 5 s limit for 21 s.
+The host does one piece of work at a time, so every message behind it waited,
+with nothing in the log. Seen once, on this Mac at a load of about 100: a
+meeting reopened, its second session never started, 45 s and more. **Which
+program held that one was not read**; 89 quiet rounds did not repeat it. The
+fault is in 0.18.6 too. Now each program the work line waits on is killed a
+second past its limit and answered for, and work over 30 s is said in
+host.log ("still on reopen for …; the work behind it waits"). **A new wait on
+a program in `host/` goes through `bounded`, never `execFile` with a
+timeout.** `host/auth.js` and `host/version.js` have limits of their own that
+hold.
+
 **A guest takes desks** (costmo, from his PC, a guest on his Mac's board:
 no "+" on the Teams view). `teams.js` and the empty floor left it out with
 the note "a guest, who takes no desks", which was never so: `HOST_ID_ROUTES`
@@ -7493,6 +7512,7 @@ operator's live floor.
   | a desk inside a repository made above it (`localFiledElsewhere`, `localScopeKey`'s ceiling, `M.editLocalEntry`, `keepsOwnLocal`, the `in-repo:` binding file in `seatConfig`) | `test:host` (its later-repository rows), `test:seats`, `mutants-0-18-5-inrepo.suite.json`; on a real Claude Code the desktop repo's `walk-git-root.mjs`; a phone's view `board.sh reset --in-repo` (**mobile-scratch-board**) |
   | the MCP session sweep (`sweepIdleSessions`, `relayKept`) | `test:service` ("an idle relayed session is kept while its Claude Code runs"), run three times: local, `TZ=Europe/Berlin` and `TZ=UTC` (a stored SQLite time read without `iso()` is green in PST); a guest desk idle past 15 min, the desktop repo's **service-walks** |
   | `host/auth.js` | `test:host` |
+  | `host/exec.js` | `test:claude`, `test:host`, `test:update`, `test:seats` |
   | `host/version.js` | `test:host` (its unit rows and the version line on a desk) |
   | `host/canary.js` | `test:host` (`probeNode` only); the checks themselves only on a real Claude Code, `protocol-probe.mjs` (**measure-a-real-window**) |
   | `src/updates.js`, `host/update.js` | `test:update` |

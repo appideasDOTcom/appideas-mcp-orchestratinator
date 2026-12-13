@@ -4131,6 +4131,9 @@ try {
       eq(look(asked, { sid: null }), null, 'nor is a desk with none');
       eq(look(asked, { turns: [{ id: 39, role: 'error', text: 'an old one' }, { id: 41, role: 'assistant', text: 'hi' }] }), null, 'an error from before the press is not its answer');
       eq(look(asked, { turns: [{ id: 41, role: 'error', text: 'not reopened — its Claude Code is in the middle of a turn' }] }), { why: 'Its Claude Code is in the middle of a turn.' }, 'one after it is, at once, in the computer\'s words');
+      const ended = (id) => ({ id, role: 'context', tool_name: 'host', code: 'agent_exited', text: 'the desk\'s Claude Code ended (code 1): boom. The next message starts it again.' });
+      eq(look(asked, { turns: [ended(41)] }), { why: 'The desk\'s Claude Code ended (code 1): boom.' }, 'so is a Claude Code that ended as it started, though the board files that as a quiet line');
+      eq(look(asked, { turns: [ended(40), { id: 41, role: 'context', tool_name: 'host', text: 'reconnected' }] }), null, 'but not one that ended before the press, nor any other quiet line');
       eq(look(asked, { now: 91_000 }), null, 'no answer is waited for until the limit');
       eq(look(asked, { now: 91_001 }), { why: null }, 'and then said, with no reason made up');
       const picked = { ...asked, sessionId: 's-2' };

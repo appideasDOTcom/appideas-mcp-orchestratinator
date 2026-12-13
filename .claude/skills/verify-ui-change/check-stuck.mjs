@@ -91,6 +91,15 @@ ok(look.border === '0px' && look.bg === 'rgba(0, 0, 0, 0)' && !look.alert && loo
 await page.evalJs(`{ const t = document.querySelector('#floor-panel #p-text'); t.value = 'carry on'; t.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#floor-panel [data-act="send"]').click(); } true`);
 ok(await until(async () => await line() === null, 4000), 'a message sent to the agent puts the line away');
 
+console.log('\na Claude Code that ends as it starts');
+writeFileSync(HOST_JSON, JSON.stringify({ dieOnReopen: ['bo'], delayMs: 300 }));
+await newSession();
+const died = Date.now();
+ok(await until(line, 15_000) && /ended \(code 1\): boom\./.test(JSON.stringify(await line())) && !/next message starts/.test(JSON.stringify(await line())), 'the line says it did not start, and how it ended', JSON.stringify(await line()));
+ok(Date.now() - died < 15_000, `within seconds, not at 90 s: ${((Date.now() - died) / 1000).toFixed(1)} s`);
+writeFileSync(HOST_JSON, JSON.stringify({ refuseReopen: ['bo'], delayMs: 300 }));
+await press('reopen-dismiss');
+
 console.log('\nSessions, on a board that does not answer');
 const dlg = () => page.evalJs(`document.querySelector('dialog[open]')?.textContent.replace(/\\s+/g, ' ') ?? ''`);
 await page.evalJs(`window.__hold = 'api/floor/sessions'; document.querySelector('#floor-panel [data-act="sessions"]').click(); true`);

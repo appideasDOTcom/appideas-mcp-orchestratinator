@@ -27,11 +27,11 @@
  * refusal, never a stash: on this machine the clone is also a developer's
  * working tree (the deploy skill: "a question for the channel, not a stash").
  */
-import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { bounded } from './exec.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const CLONE = resolve(process.env.ORCH_HOST_CLONE || resolve(HERE, '..'));
@@ -46,16 +46,14 @@ const FETCH_TIMEOUT_MS = 2 * 60_000;
 
 /** One command, never through a shell. Resolves with what it said; never throws. */
 export function sh(cmd, args, { cwd = CLONE, timeout = 30_000 } = {}) {
-  return new Promise((done) => {
-    execFile(cmd, args, { cwd, timeout, maxBuffer: 8 * 1024 * 1024, env: process.env, windowsHide: true }, (err, stdout, stderr) => {
-      done({
-        ok: !err,
-        code: err ? (typeof err.code === 'number' ? err.code : err.killed ? 'timeout' : err.code ?? 'failed') : 0,
-        stdout: String(stdout ?? ''),
-        stderr: String(stderr ?? ''),
-      });
-    });
+  const said = (r, err = null) => ({
+    ok: !err,
+    code: err ? (typeof err.code === 'number' ? err.code : err.killed ? 'timeout' : err.code ?? 'failed') : 0,
+    stdout: String(r.stdout ?? ''),
+    stderr: String(r.stderr ?? ''),
   });
+  return bounded(cmd, args, { cwd, timeout, graceMs: 5000, maxBuffer: 8 * 1024 * 1024, env: process.env, windowsHide: true })
+    .then((r) => said(r), (err) => said(err, err));
 }
 
 /** What the board's /health says it is, as a commit and a phrase for the page. */

@@ -660,6 +660,25 @@ try {
     writeFileSync(`${tx}/term.jsonl`, `${rec({ type: 'user', parentUuid: null, entrypoint: 'cli' })}\n${'x'.repeat(70 * 1024)}\n${rec({ entrypoint: 'sdk-cli' })}\n`);
     eq([await W.editorOpens(`${tx}/floor.jsonl`), await W.editorOpens(`${tx}/term.jsonl`), await W.editorOpens(`${tx}/none.jsonl`)], [false, true, null], 'read off the file: the floor\'s no, a long terminal one yes, a missing one unknown');
   }
+  console.log('\n  a program that will not stop holds nobody past its limit (host/exec.js, 0.19.2)');
+  {
+    const { bounded } = await import('../host/exec.js');
+    const stuck = `${FIX}/stuck.mjs`;
+    writeFileSync(stuck, "process.on('SIGTERM', () => {}); console.log('up'); setTimeout(() => {}, 20000);\n");
+    let t = Date.now();
+    const err = await bounded(process.execPath, [stuck], { timeout: 1500, graceMs: 400 }).then(() => null, (e) => e);
+    const took = Date.now() - t;
+    assert(err?.killed === true && took >= 1500 && took < 12_000, `a program that ignores the stop is given up on at its limit, not when it ends by itself 20 s later (${took} ms)`);
+    const kind = `${FIX}/kind.mjs`;
+    writeFileSync(kind, "process.on('SIGTERM', () => { console.log('tidied'); process.exit(3); }); setTimeout(() => {}, 20000);\n");
+    const tidy = await bounded(process.execPath, [kind], { timeout: 4000, graceMs: 8000 }).then(() => null, (e) => e);
+    eq([tidy?.code, tidy?.stdout, tidy?.killed], [3, 'tidied\n', true], 'one that stops when asked has its time to tidy up, and what it said is kept');
+    const ok = await bounded(process.execPath, ['-e', 'console.log("out"); console.error("err")'], { timeout: 20_000 });
+    eq([ok.stdout, ok.stderr], ['out\n', 'err\n'], 'one that ends by itself answers what it wrote');
+    const bad = await bounded(process.execPath, ['-e', 'console.error("why"); process.exit(4)'], { timeout: 20_000 }).then(() => null, (e) => e);
+    eq([bad?.code, bad?.stderr, !!bad?.killed], [4, 'why\n', false], 'one that fails is a failure with its code and words');
+    eq((await bounded(`${FIX}/no-such-program`, [], { timeout: 20_000 }).then(() => null, (e) => e))?.code, 'ENOENT', 'and one that is not there says so');
+  }
 } catch (err) {
   console.log(`  ✗ the suite stopped: ${err.stack}`);
   failures++;

@@ -3749,14 +3749,19 @@
    * with what its computer said or null when it said nothing in `limitMs`;
    * null to wait. Any error on the desk newer than `rp.base` is the answer,
    * as it is for several desks at once: the host says one for every reopen
-   * it could not make.
+   * it could not make. So is a Claude Code that ended as it started, which
+   * the board files as a quiet line and not an error (agent_exited): read as
+   * nothing, it was said only at the limit, 90 s late (desktop-dev's staging,
+   * 2026-12-13). The host sends it only for an end it did not ask for, so the
+   * old one closing for the new is never it.
    */
+  const startRefusal = (turns, base) => turns.find((t) => t.id > (base ?? 0) && (t.role === 'error' || t.code === 'agent_exited'));
   function reopenOutcome(rp, { sid = null, turns = [], now, limitMs }) {
     const real = !!sid && !String(sid).startsWith('host:');
     if (rp.sessionId ? sid === rp.sessionId : real && sid !== rp.from) return 'landed';
-    const err = turns.find((t) => t.role === 'error' && t.id > (rp.base ?? 0));
+    const err = startRefusal(turns, rp.base);
     if (err) {
-      const why = String(err.text ?? '').replace(/^not reopened\s*[—-]\s*/, '').trim();
+      const why = String(err.text ?? '').replace(/^not reopened\s*[—-]\s*/, '').replace(/\s*The next message starts it again\.\s*$/, '').trim();
       return { why: why ? `${why[0].toUpperCase()}${why.slice(1).replace(/[.\s]+$/, '')}.` : null };
     }
     return now - rp.since > limitMs ? { why: null } : null;
@@ -12180,7 +12185,7 @@
           const r = await fetch(`./api/floor/turns?channel=${encodeURIComponent(ch)}&agent=${encodeURIComponent(e.agent)}&since=${e.base}&limit=200`,
             { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
           if (!r.ok) return;
-          const err = ((await r.json()).rows ?? []).find((t) => t.role === 'error');
+          const err = startRefusal((await r.json()).rows ?? [], e.base);
           if (err) Object.assign(e, { state: 'failed', code: /middle of a turn/.test(err.text ?? '') ? 'working' : (err.code ?? null), words: err.text || 'its host did not start it' });
         } catch { /* the next poll asks again */ }
       }));

@@ -3669,6 +3669,38 @@ process.exit(1);
     assert(!!cut, 'a turn the host\'s stop cut off is said on the desk');
   }
 
+  /* ── a process listing that will not stop (0.19.2) ──────────────────────────
+   * Before a conversation is resumed the host asks `ps` whether a terminal
+   * is already resuming it. Seen once on a busy Mac (2026-12-13): a reopen
+   * stood 45 s and more with no Claude Code started and nothing in the log,
+   * and every message behind it waited. execFile's limit only asks the
+   * program to stop; this `ps` does not, for 40 s. */
+  console.log('\n  a process listing that will not stop holds no desk');
+  {
+    const root = `${FIX}/stuck-root`; const bin = `${FIX}/stuck-bin`;
+    mkdirSync(`${root}/s1`, { recursive: true }); mkdirSync(bin, { recursive: true });
+    writeFileSync(`${root}/s1/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'stuck-1', 'X-Orchestratinator-Key': KEY } } } }));
+    writeFileSync(`${bin}/ps`, `#!/bin/sh\n[ -f "${bin}/stuck" ] || exec /bin/ps "$@"\ntrap '' TERM\nn=0; while [ $n -lt 40 ]; do /bin/sleep 1; n=$((n+1)); done\n`, { mode: 0o755 });
+    const h = startHost('host-test-stuck', { ORCH_HOST_ROOTS: root, PATH: `${bin}:${process.env.PATH}`, ORCH_SLOW_ITEM_MS: '2000' });
+    assert(await until(async () => (deskOf(await floor(), 'stuck-1')?.hosted?.live ? true : null), 20000), 'the fixture: the desk is live');
+    await chat('stuck-1', 'first words');
+    assert(await until(async () => ((((await turns('stuck-1')).rows ?? []).some((r) => r.role === 'assistant')) ? true : null), 20000), 'the fixture: the desk has a conversation');
+    await json('/api/floor/claude', { channel: CH, agent: 'stuck-1' });
+    assert(await until(async () => (deskOf(await floor(), 'stuck-1')?.hosted?.held ? null : true), 15000), 'the fixture: its Claude Code has ended');
+    const m = Math.max(0, ...(((await turns('stuck-1')).rows ?? []).map((r) => r.id)));
+    writeFileSync(`${bin}/stuck`, '');
+    const t = Date.now();
+    await chat('stuck-1', 'second words');
+    const back = await until(async () => ((((await turns('stuck-1')).rows ?? []).some((r) => r.id > m && r.role === 'assistant')) ? true : null), 25000);
+    assert(!!back, `a message to it is answered while that \`ps\` still runs (${Date.now() - t} ms)`, h.log.slice(-600));
+    assert(/ps had not ended \d+ ms after it was stopped at its 5000 ms limit; going on without it/.test(h.log), 'the log says which program would not stop');
+    assert(/still on chat for \S+\/stuck-1 after 2s; the work behind it waits/.test(h.log), 'and that the work behind it waited');
+    rmSync(`${bin}/stuck`, { force: true });
+    const gone = new Promise((res) => h.once('exit', res));
+    h.kill('SIGTERM');
+    await gone;
+  }
+
   /* ── the protocol probe on a Claude Code version not checked (task 351) ──────
    * costmo, 2026-11-23: a new Claude Code is checked with the protocol probe
    * before desks are affected, and any difference is on the floor. The probe

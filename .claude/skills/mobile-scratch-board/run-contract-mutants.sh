@@ -58,6 +58,8 @@ PY
 )
 run() {  # name
   OUT="$(sh .claude/skills/mobile-scratch-board/check.sh --port "$PORT" 2>&1)"
+  # The line below shows two reds at most; every row of each run is kept here.
+  mkdir -p "$TMPDIR/orch-contract-mutants-logs"; echo "$OUT" > "$TMPDIR/orch-contract-mutants-logs/$(echo "$1" | tr -c 'A-Za-z0-9\n' '-' | cut -c1-80).log"
   R="$(echo "$OUT" | grep -c '✗')"; G="$(echo "$OUT" | grep -c '✓')"
   echo "[$1]: $R red, $G green — $(echo "$OUT" | grep '✗' | head -2 | tr '\n' ' ' | cut -c1-260) | load $(uptime | sed 's/.*averages: //')"
   [ "$G" = 0 ] && echo "$OUT" | tail -5

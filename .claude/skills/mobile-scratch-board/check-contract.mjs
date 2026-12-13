@@ -50,6 +50,22 @@ const reader = process.env.SINCE ? await (async () => {
 const floor = () => (reader ? reader.read((url) => call('GET', url)) : call('GET', '/api/floor'));
 const deskOf = (f, c, a) => f.channels.find((x) => x.channel === c)?.desks.find((d) => d.agent === a) ?? null;
 const until = async (fn, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return null; await sleep(250); } };
+// A New session (or an earlier one) is refused while the agent is in a turn,
+// by the board or, a moment later, by its computer: and an agent that has just
+// left a meeting answers the note that says so. So this asks again until the
+// agent is there. On a quiet Mac the first ask met that answer every time, and
+// the rows after it read an agent that never moved (2026-12-13).
+const moveTo = async (channel, agent, want) => {
+  const id = async () => deskOf(await floor(), channel, agent)?.hosted?.session_id ?? null;
+  const was = await id();
+  const there = (x) => (want ? x === want : x && x !== was && !String(x).startsWith('host:'));
+  for (const end = Date.now() + 45000; Date.now() < end;) {
+    const a = await call('POST', '/api/floor/reopen', { channel, agent, ...(want ? { session_id: want } : {}) });
+    if (a.status === 200 && await until(async () => there(await id()), 5000)) return true;
+    await sleep(500);
+  }
+  return false;
+};
 const has = (o, keys) => keys.every((k) => o && Object.hasOwn(o, k));
 
 console.log('\nversioning');
@@ -401,13 +417,14 @@ console.log('\nattachments, model and effort, sessions, saved prompts');
   ok(r.status === 200 && r.ok, 'the session list is asked of the computer');
   const list = await until(async () => { const x = await call('GET', '/api/floor/sessions?channel=docs-team&agent=ops'); return x.at && x.rows?.length ? x : null; });
   ok(!!list && list.rows.every((x) => has(x, ['id', 'title', 'last_at', 'spoken', 'live', 'known'])) && list.rows.some((x) => x.id === list.current), 'and read back: rows with id, title, last_at, spoken, live, known, and which is current', JSON.stringify(list?.rows?.[0]));
+  await until(async () => !deskOf(await floor(), 'docs-team', 'ops')?.working);
   r = await call('POST', '/api/floor/reopen', { channel: 'docs-team', agent: 'ops', session_id: null });
   ok(r.status === 200 && r.ok && r.session_id === null, 'a new session is a reopen with session_id null', JSON.stringify(r));
   const fresh = await until(async () => { const d = deskOf(await floor(), 'docs-team', 'ops'); const id = d?.hosted?.session_id; return id && id !== list.current && !String(id).startsWith('host:') ? id : null; });
   ok(!!fresh, 'and the desk is then on a new conversation');
   r = await call('POST', '/api/floor/reopen', { channel: 'docs-team', agent: 'ops', session_id: list.current });
   ok(r.status === 200 && r.ok, 'an earlier session is reopened by its id');
-  ok(!!(await until(async () => (deskOf(await floor(), 'docs-team', 'ops')?.hosted?.session_id === list.current ? true : null))), 'and the desk is back on it');
+  ok(!!(await until(async () => (deskOf(await floor(), 'docs-team', 'ops')?.hosted?.session_id === list.current ? true : null), 5000)) || await moveTo('docs-team', 'ops', list.current), 'and the desk is back on it');
   r = await call('POST', '/api/floor/reopen', { channel: 'docs-team', agent: 'ops', session_id: 'not an id' });
   ok(r.status === 400 && r.code === 'bad_session', 'what is not a session id is 400 bad_session');
 
@@ -621,9 +638,9 @@ console.log('\nreopen a recent meeting (0.19.2)');
   await call('POST', '/api/floor/meeting/end', { id, final: true });
   await sleep(2200);
   await sayTo('ops', 'said at its desk afterwards'); await idle('ops');
-  r = await call('POST', '/api/floor/reopen', { channel: C, agent: 'ops' });
+  const movedOps = await moveTo(C, 'ops');
   const ops1 = (await idle('ops', ops0))?.hosted.session_id;
-  ok(r.status === 200 && ops1 && ops1 !== ops0, 'the fixture: the meeting has ended and ops is on another conversation', JSON.stringify([ops0, ops1]));
+  ok(movedOps && ops1 && ops1 !== ops0, 'the fixture: the meeting has ended and ops is on another conversation', JSON.stringify([ops0, ops1]));
   let row = await recent();
   ok(row?.resume?.ok === true && JSON.stringify(row.resume.results.map((x) => [x.agent, x.ok, x.state])) === '[["ops",true,"reopening"],["writer",true,"joined"]]' && row.resume.results.every((x) => has(x, ['agent', 'persona', 'ok', 'state'])),
     'GET /api/floor/meetings says what reopening it would do, agent by agent', JSON.stringify(row?.resume));
@@ -646,7 +663,7 @@ console.log('\nreopen a recent meeting (0.19.2)');
   // One busy, one gone; and nobody at all.
   await idle('ops'); await idle('writer');
   await call('POST', '/api/floor/meeting/end', { id, final: true });
-  await call('POST', '/api/floor/reopen', { channel: C, agent: 'ops' });
+  ok(await moveTo(C, 'ops'), 'the fixture: ops is on a new conversation');
   await idle('ops', ops0);
   await call('POST', '/api/floor/chat', { channel: C, agent: 'ops', text: 'SLOW 60000' });
   await until(async () => (await at('ops'))?.working);
@@ -669,7 +686,7 @@ console.log('\nreopen a recent meeting (0.19.2)');
   ok(note?.agent === 'ops' && /gone from its folder/.test(note.text) && !m2?.members.some((x) => x.agent === 'ops'), 'a conversation gone from its folder: a not_resumed note, and the agent is out of the meeting', JSON.stringify([note, m2?.members]));
   ok((await at('ops')).hosted.session_id === opsNow, 'and it is left on the conversation it was on', JSON.stringify([(await at('ops')).hosted.session_id, opsNow]));
   await call('POST', '/api/floor/meeting/end', { id, final: true });
-  await call('POST', '/api/floor/reopen', { channel: C, agent: 'writer' });
+  ok(await moveTo(C, 'writer'), 'the fixture: writer is on a new conversation');
   await idle('writer', wr0);
   await call('POST', '/api/floor/chat', { channel: C, agent: 'writer', text: 'SLOW 60000' });
   await until(async () => (await at('writer'))?.working);

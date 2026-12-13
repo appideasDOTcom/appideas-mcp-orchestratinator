@@ -143,6 +143,7 @@ const SESSIONS_LIMIT = Number(process.env.ORCH_SESSIONS_LIMIT ?? 30);
 // Settable only so the host suite can watch a request time out without
 // waiting five seconds for each one; nothing installed sets it.
 const REQUEST_TIMEOUT_MS = Number(process.env.ORCH_REQUEST_TIMEOUT_MS ?? 5_000);
+const SLOW_ITEM_MS = Number(process.env.ORCH_SLOW_ITEM_MS ?? 30_000);
 // A conversation read whole goes up in pages: so many turns, or so many
 // characters, whichever comes first — one long reply must not make a page
 // the board's body limit refuses.
@@ -2478,7 +2479,12 @@ class Host {
           // host's own passing screens on the floor as unknown (Desk.tick).
           this.acting = { channel: item.channel, agent: item.agent };
           this.current = this.handle(item).catch((err) => warn(`${item.kind} for ${item.channel}/${item.agent}: ${err.message}`));
+          // Everything behind this item waits for it, so one that takes this
+          // long is said: a stall once stood 45 s with nothing in the log to
+          // say what the host was on (2026-12-13, host/exec.js).
+          const slow = setTimeout(() => warn(`still on ${item.kind} for ${item.channel}/${item.agent} after ${SLOW_ITEM_MS / 1000}s; the work behind it waits`), SLOW_ITEM_MS);
           await this.current;
+          clearTimeout(slow);
           this.current = null;
           this.acting = null;
           this.acks.push(item.id);
