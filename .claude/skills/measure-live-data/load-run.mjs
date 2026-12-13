@@ -60,7 +60,8 @@ for (let i = 0; i < 5 && !up; i++) up = await browser().catch((e) => { if (i ===
 step('Chrome is up');
 const pages = [];
 for (const view of ['floor', 'board', 'floor']) { pages.push(await open({ base: 'http://localhost:9961', view, floor: '' })); step(`a ${view} window is drawn`); }
-let rev = whole.rev == null ? undefined : '';
+const asked = await fetch(`${BOARD}/api/floor?since=`).then((r) => r.json());
+let rev = asked.rev == null ? undefined : '';
 const phone = setInterval(async () => {
   const q = rev === undefined ? '' : `?since=${encodeURIComponent(rev)}`;
   const a = await fetch(`http://127.0.0.1:9961/api/floor${q}`, { headers: { 'x-phone': '1' } }).then((r) => r.json()).catch(() => null);
