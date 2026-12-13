@@ -33,7 +33,7 @@ sleep 1
 # The owner's second computer, with oli on beta: the guest's view of the
 # owner's Autopilot needs two of the owner's agents on the shared floor.
 ( for _ in $(seq 1 200); do curl -s -o /dev/null -X POST -H 'content-type: application/json' -H 'x-orchestratinator-key: k' -d "{\"host_id\":\"h-own2\",\"name\":\"chris-mini\",\"protocol\":$PROTO,\"desks\":[{\"channel\":\"beta\",\"agent\":\"oli\",\"cwd\":\"/o/oli\",\"window\":\"oli-window\"}]}" "localhost:$PORT/api/host/register"; sleep 20; done ) & REG2=$!
-( for _ in $(seq 1 200); do curl -s -o /dev/null -X POST -H 'content-type: application/json' -d "{\"host_id\":\"op_guest~mac\",\"name\":\"gails-mac\",\"protocol\":$PROTO,\"desks\":[{\"channel\":\"beta\",\"agent\":\"gwen\",\"cwd\":\"/g/gwen\",\"window\":\"gwen-window\"}]}" "localhost:$GHOP/api/host/register"; sleep 20; done ) & REG=$!
+( for _ in $(seq 1 200); do curl -s -o /dev/null -X POST -H 'content-type: application/json' -d "{\"host_id\":\"op_guest~mac\",\"name\":\"gails-mac\",\"turns\":true,\"protocol\":$PROTO,\"desks\":[{\"channel\":\"beta\",\"agent\":\"gwen\",\"cwd\":\"/g/gwen\",\"window\":\"gwen-window\"}]}" "localhost:$GHOP/api/host/register"; sleep 20; done ) & REG=$!
 sleep 1
 # Each desk on its conversation, as a host says when it adopts one, so the
 # panels are scoped to the turns the hosts write.

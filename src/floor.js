@@ -2278,7 +2278,7 @@ export function meetingSeat(agent, h, prev, lastTurnId, base = null) {
 }
 
 /** How many of a participant's gaps are kept: one per Resume, the newest. */
-const MEET_GAPS_KEEP = 20;
+export const MEET_GAPS_KEEP = 20;
 /** How long a meeting has to have been over for it to be one: under this it is a reload. */
 const MEET_GAP_MIN_MS = Number(process.env.ORCH_MEET_GAP_MIN_MS ?? 60_000);
 /**

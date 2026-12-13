@@ -3743,6 +3743,30 @@
     if (e.lookedAt && now - e.lookedAt < BULK_FOLLOW_EVERY_MS) return null;
     return 'look';
   }
+  /**
+   * A reopen asked of one desk (New session, or a pick in Sessions), at one
+   * look: 'landed' once the desk is on it; `{why}` when it did not happen,
+   * with what its computer said or null when it said nothing in `limitMs`;
+   * null to wait. Any error on the desk newer than `rp.base` is the answer,
+   * as it is for several desks at once: the host says one for every reopen
+   * it could not make.
+   */
+  function reopenOutcome(rp, { sid = null, turns = [], now, limitMs }) {
+    const real = !!sid && !String(sid).startsWith('host:');
+    if (rp.sessionId ? sid === rp.sessionId : real && sid !== rp.from) return 'landed';
+    const err = turns.find((t) => t.role === 'error' && t.id > (rp.base ?? 0));
+    if (err) {
+      const why = String(err.text ?? '').replace(/^not reopened\s*[—-]\s*/, '').trim();
+      return { why: why ? `${why[0].toUpperCase()}${why.slice(1).replace(/[.\s]+$/, '')}.` : null };
+    }
+    return now - rp.since > limitMs ? { why: null } : null;
+  }
+  /** What stands in the panel after one that did not happen, until it is dismissed. */
+  function reopenFailedWords(sessionId, persona) {
+    return sessionId
+      ? `${persona} didn't open that conversation. The one it had is still here.`
+      : `${persona}'s new session didn't start. Its last conversation is still here.`;
+  }
   function sessionPlan(desks) {
     const send = [];
     const blocked = [];
@@ -4203,16 +4227,14 @@
     // A floor nobody is on yet (an empty team, 0.17.11) says so, in the
     // room's own height: an empty room read as broken (site-designer). The
     // link is Take a desk on this floor. Not in the building, where a storey
-    // is navigation, and without the link for a guest, who takes no desks.
+    // is navigation.
     if (!c.desks.length && !collapsed) {
       const empty = el('text', { x: geo.w / 2, y: HEAD_BAND + (geo.h - HEAD_BAND) / 2 + 4, class: 'roomEmpty', 'text-anchor': 'middle' });
       empty.appendChild(el('tspan', {})).textContent = 'No agents yet.';
-      if (floor?.viewer?.role !== 'guest') {
-        empty.appendChild(el('tspan', {})).textContent = ' ';
-        const go = empty.appendChild(el('tspan', { class: 'roomEmptyGo', 'data-act': 'take-desk', 'data-channel': c.channel, role: 'button', tabindex: '0' }));
-        go.textContent = 'Take a desk';
-        empty.appendChild(el('tspan', {})).textContent = ' to add one.';
-      }
+      empty.appendChild(el('tspan', {})).textContent = ' ';
+      const go = empty.appendChild(el('tspan', { class: 'roomEmptyGo', 'data-act': 'take-desk', 'data-channel': c.channel, role: 'button', tabindex: '0' }));
+      go.textContent = 'Take a desk';
+      empty.appendChild(el('tspan', {})).textContent = ' to add one.';
       svg.appendChild(empty);
     }
 
@@ -5002,6 +5024,7 @@
              the top while your eyes were at the bottom, in the box you type in.
              It belongs against the box. -->
         <div class="p-alert-slot"></div>
+        <div class="p-failed" role="status" hidden></div>
         ${ATTACH_SLOT}
         <textarea id="p-text" class="input" rows="3"></textarea>
         <!-- The commands the floor offers, drawn while the box holds the
@@ -5504,17 +5527,14 @@
     // `session_id` becoming the chosen id is that fact; for a new conversation
     // it is any real id that is not the one it left. Failing that, the
     // deadline — and what is said is what was seen, not why.
-    let reopenFailed = null;
     const rp = ui.reopening && ui.reopening.channel === channel && ui.reopening.agent === agent ? ui.reopening : null;
     if (rp) {
-      const sid = h?.session_id ?? null;
-      const real = !!sid && !String(sid).startsWith('host:');
-      const landed = rp.sessionId ? sid === rp.sessionId : (real && sid !== rp.from);
-      if (landed) ui.reopening = null;
-      else if (Date.now() - rp.since > MOVE_MS) {
-        reopenFailed = rp.sessionId ? `not on that conversation after ${MOVE_MS / 1000}s` : `no new conversation after ${MOVE_MS / 1000}s`;
-        ui.reopening = null;
-      }
+      const got = reopenOutcome(rp, { sid: h?.session_id ?? null, turns: ui.turns, now: Date.now(), limitMs: MOVE_MS });
+      if (got) ui.reopening = null;
+      // Said in the panel and left there: it was a flash of red on the
+      // Sessions link for 2.6 s, up to ninety seconds after the click, and
+      // a panel that then looked as if nothing had been asked (0.19.2).
+      if (got?.why !== undefined) ui.reopenFailed = { channel, agent, sessionId: rp.sessionId, why: got.why };
     }
     const reopening = ui.reopening === rp ? rp : null;
     // A move in flight is settled here, against the payload, because the
@@ -5697,7 +5717,16 @@
       .toggle('hidden', !anyOpen && toTmux.classList.contains('hidden'));
     // After setLinkBusy, so the label is back before flash() borrows it.
     if (failed) flash(wrap.querySelector(`[data-act="${pending.act}"]`), failed);
-    if (reopenFailed) flash(toSessions, reopenFailed);
+    const failedEl = wrap.querySelector('.p-failed');
+    const rf = ui.reopenFailed && ui.reopenFailed.channel === channel && ui.reopenFailed.agent === agent ? ui.reopenFailed : null;
+    const rfSig = rf ? JSON.stringify([rf.sessionId, rf.why, d.persona]) : '';
+    if (failedEl.dataset.sig !== rfSig) {
+      failedEl.dataset.sig = rfSig;
+      failedEl.hidden = !rf;
+      failedEl.innerHTML = rf ? `<span>${esc(reopenFailedWords(rf.sessionId, d.persona))}${rf.why ? ` <span class="muted">${esc(rf.why)}</span>` : ''}</span>
+        <button type="button" class="p-link" data-act="reopen-again">Try again</button>
+        <button type="button" class="p-failed-x" data-act="reopen-dismiss" aria-label="Dismiss" title="Dismiss">×</button>` : '';
+    }
     // "attached", not "asked" — this one has been observed now.
     if (attachDone) flash(attachAct === 'claude' ? toClaude : toTmux, 'handed to the terminal');
     if (attachFailed) flash(attachAct === 'claude' ? toClaude : toTmux, attachFailed);
@@ -11467,6 +11496,23 @@
       render();
     } else if (act.dataset.act === 'detach') {
       detach(act.dataset.channel, act.dataset.agent, act);
+    } else if (act.dataset.act === 'reopen-dismiss') {
+      ui.reopenFailed = null;
+      renderPanel();
+    } else if (act.dataset.act === 'reopen-again') {
+      const f = ui.reopenFailed;
+      if (!f || act.disabled) return;
+      act.disabled = true;
+      const from = (floor.channels ?? []).find((c) => c.channel === f.channel)?.desks.find((x) => x.agent === f.agent)?.hosted?.session_id ?? null;
+      post('./api/floor/reopen', { channel: f.channel, agent: f.agent, session_id: f.sessionId })
+        .then(() => window.floorReopen(f.channel, f.agent, f.sessionId, from), (err) => {
+          // Refused by the board this time (working, asking): its words are
+          // the reason now.
+          ui.reopenFailed = { ...f, why: String(err.message ?? err) };
+          const el = document.querySelector('#floor-panel .p-failed');
+          if (el) el.dataset.sig = '-';
+          renderPanel();
+        });
     } else if (act.dataset.act === 'bring-back') {
       bringBack(act.dataset.channel, act.dataset.agent);
     } else if (act.dataset.act === 'open-held') {
@@ -12216,7 +12262,9 @@
    * conversation — no id until its window registers — is told from the old.
    */
   window.floorReopen = (channel, agent, sessionId, from) => {
-    ui.reopening = { channel, agent, sessionId: sessionId ?? null, from: from ?? null, since: Date.now() };
+    const d = (floor.channels ?? []).find((c) => c.channel === channel)?.desks.find((x) => x.agent === agent);
+    ui.reopening = { channel, agent, sessionId: sessionId ?? null, from: from ?? null, since: Date.now(), base: Math.max(0, Number(d?.last_turn?.id) || 0, ...ui.turns.map((t) => Number(t.id) || 0)) };
+    ui.reopenFailed = null;
     renderPanel();
     tick();
   };
@@ -12414,6 +12462,8 @@
       const files = att.ids.length ? takeChips(att.ids, akey) : [];
       ui.sending = ui.sending.concat([{ text, at: Date.now(), ...(pick ? { pick: true } : {}),
         ...(files.length ? { files, match: attachMatch(text, files), key: akey } : {}) }]);
+      // They have moved on from a new session that didn't start (site-designer).
+      ui.reopenFailed = null;
       if (fromBox) {
         $('p-text').value = '';
         stashDraft();   // handed over: no longer a draft

@@ -354,6 +354,19 @@ if (process.env.DB_FILE) {
   await g.key('Escape');
 } else ok(false, 'DB_FILE is not set: run this through run-check-guest.sh');
 
+console.log('\na guest takes a desk from the Teams view (0.19.2; costmo, from his PC)');
+await g.goto(`${guestBase}/?view=team`);
+await until(g, `!!document.querySelector('.tm-card[data-tm-team="beta"]')`, 'the guest\'s Teams view is drawn');
+ok(await g.evalJs(`(() => { const b = document.querySelector('.tm-card[data-tm-team="beta"] .tm-add'); const r = b?.getBoundingClientRect(); return !!b && r.width > 0 && getComputedStyle(b).visibility === 'visible'; })()`), 'each team has its "+"');
+ok(await g.evalJs(`getComputedStyle(document.querySelector('.tm-new')).visibility === 'hidden'`), 'and New team is still the owner\'s alone');
+await g.shot(`${shots}/guest-teams.png`, null, { scale: 1 });
+await g.press('.tm-card[data-tm-team="beta"] .tm-add');
+await until(g, `!!document.querySelector('dialog[open]') && ui.dlgCtx?.kind === 'desk'`, 'Take a desk opens');
+ok(await g.evalJs(`ui.deskForm.wantChannel === 'beta'`), 'on that team', await g.evalJs(`String(ui.deskForm?.wantChannel)`));
+const guestHosts = await until(g, `!!ui.deskForm.hosts`, 'its computers are listed').then(() => g.evalJs(`JSON.stringify(ui.deskForm.hosts.map((h) => h.name))`));
+ok(guestHosts === '["gails-mac"]', 'offering her own computer and not the owner\'s', guestHosts);
+await g.key('Escape');
+
 console.log('\na guest\'s card grows and shrinks, and the page follows with no reload (#69)');
 if (process.env.CARD_FILE) {
   const { writeFileSync } = await import('node:fs');

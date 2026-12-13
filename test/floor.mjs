@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, LEAD_WAIT, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, leadMailText, leadInboxText, meetingMailText, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS, EDITOR_CANNOT_OPEN, editorOpensFor } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, LEAD_WAIT, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, leadMailText, leadInboxText, meetingMailText, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, meetingGap, inMeetingGap, MEET_GAPS_KEEP, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS, EDITOR_CANNOT_OPEN, editorOpensFor } from '../src/floor.js';
 import { addressed, otherSessions } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -4029,11 +4029,11 @@ try {
     const { deskRows } = await lift('  /* ---------- a desk\'s place on the floor: what the page decides ---------- */',
       '  /* ---------- a desk\'s place on the floor: the drawing ---------- */', ['deskRows']);
     const { checkedDesks, nudgePlan, messagePlan, nudgeChip, readPlan, readChip, hideChip, nudgeOutcome, aheadOf, bulkWait, bulkTag, bulkSummary, missedNote, bulkKept,
-      sessionPlan, sessionChip, modelChip, modelPickStart, modelPickSend, sessionFollow } = await lift(
+      sessionPlan, sessionChip, modelChip, modelPickStart, modelPickSend, sessionFollow, reopenOutcome, reopenFailedWords } = await lift(
       '  /* ---------- bulk selection: what the page decides ---------- */',
       '  /* ---------- bulk selection: the drawing ---------- */',
       ['checkedDesks', 'nudgePlan', 'messagePlan', 'nudgeChip', 'readPlan', 'readChip', 'hideChip', 'nudgeOutcome', 'aheadOf', 'bulkWait', 'bulkTag', 'bulkSummary', 'missedNote', 'bulkKept',
-        'sessionPlan', 'sessionChip', 'modelChip', 'modelPickStart', 'modelPickSend', 'sessionFollow']);
+        'sessionPlan', 'sessionChip', 'modelChip', 'modelPickStart', 'modelPickSend', 'sessionFollow', 'reopenOutcome', 'reopenFailedWords']);
     {
       // 0.17.15: New session and Model… on the checked desks (costmo,
       // 2026-12-08; his rulings by dialog: a working desk is skipped and
@@ -4105,6 +4105,37 @@ try {
       eq(sessionFollow(asked1, { hosted: { live: true, session_id: 's-old' } }, T0, T0 + 1000), 'look', 'meanwhile its turns are read');
       eq(sessionFollow({ ...asked1, lookedAt: T0 + 1000 }, { hosted: { live: true, session_id: 's-old' } }, T0, T0 + 3000), null, 'but not again within 5 s');
       eq(sessionFollow({ ...asked1, lookedAt: T0 + 1000 }, { hosted: { live: true, session_id: 's-old' } }, T0, T0 + 6500), 'look', 'and again after');
+    }
+    {
+      // 0.19.2: a meeting reopened after it ended leaves out what each desk
+      // said at its own desk meanwhile (contract board.mobile.meetings).
+      const bo = { agent: 'bo', since: 10 };
+      const END = '2026-12-13T10:00:00Z';
+      const once = meetingGap(bo, END, 25);
+      eq(once, { agent: 'bo', since: 10, gaps: [{ from: END, to: 25 }] }, 'a reopened meeting: the stretch from its end to the desk\'s last turn is marked');
+      eq([meetingGap(bo, null, 25), meetingGap(bo, END, null), meetingGap(bo, END, 10)], [bo, bo, bo], 'nothing to mark: never ended, no turn, or none since it joined');
+      eq([inMeetingGap(once, { id: 20, created_at: '2026-12-13T09:59:59Z' }), inMeetingGap(once, { id: 25, created_at: '2026-12-13T10:30:00Z' }), inMeetingGap(once, { id: 26, created_at: '2026-12-13T11:00:00Z' }), inMeetingGap(bo, { id: 25, created_at: END })],
+        [false, true, false, false], 'said in the meeting stays, said between is left out, said after the reopen stays');
+      const many = Array.from({ length: MEET_GAPS_KEEP + 3 }, (_, i) => i).reduce((p, i) => meetingGap(p, `2026-12-13T1${i % 10}:00:00Z`, 100 + i), bo);
+      eq([many.gaps.length, many.gaps.at(-1).to], [MEET_GAPS_KEEP, 100 + MEET_GAPS_KEEP + 2], 'only the newest are kept');
+      eq(bo, { agent: 'bo', since: 10 }, 'and the record passed in is not changed');
+    }
+    {
+      // 0.19.2: a New session (or a pick in Sessions) on one desk that did
+      // not happen is said at once when its computer says why, and once when
+      // it never answers. It was a flash 90 s later.
+      const asked = { sessionId: null, from: 's-old', since: 1000, base: 40 };
+      const look = (rp, o) => reopenOutcome(rp, { sid: 's-old', turns: [], now: 2000, limitMs: 90_000, ...o });
+      eq(look(asked, { sid: 's-new' }), 'landed', 'a new session: the desk on another conversation is it');
+      eq(look(asked, { sid: 'host:h1:alpha:bo' }), null, 'a conversation with no id yet is not');
+      eq(look(asked, { sid: null }), null, 'nor is a desk with none');
+      eq(look(asked, { turns: [{ id: 39, role: 'error', text: 'an old one' }, { id: 41, role: 'assistant', text: 'hi' }] }), null, 'an error from before the press is not its answer');
+      eq(look(asked, { turns: [{ id: 41, role: 'error', text: 'not reopened — its Claude Code is in the middle of a turn' }] }), { why: 'Its Claude Code is in the middle of a turn.' }, 'one after it is, at once, in the computer\'s words');
+      eq(look(asked, { now: 91_000 }), null, 'no answer is waited for until the limit');
+      eq(look(asked, { now: 91_001 }), { why: null }, 'and then said, with no reason made up');
+      const picked = { ...asked, sessionId: 's-2' };
+      eq([look(picked, { sid: 's-3' }), look(picked, { sid: 's-2' })], [null, 'landed'], 'a picked conversation lands only on itself');
+      eq([reopenFailedWords(null, 'Bo'), reopenFailedWords('s-2', 'Bo')], ['Bo\'s new session didn\'t start. Its last conversation is still here.', 'Bo didn\'t open that conversation. The one it had is still here.'], 'each in its own words');
     }
     {
       // Issue #74: a typed room message reaches a desk whose own Claude Code

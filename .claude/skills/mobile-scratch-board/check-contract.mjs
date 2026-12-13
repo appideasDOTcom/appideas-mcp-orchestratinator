@@ -39,7 +39,15 @@ const call = async (method, path, body) => {
   let j = null; try { j = await r.json(); } catch { /* no body */ }
   return { status: r.status, ...(j ?? {}) };
 };
-const floor = () => call('GET', '/api/floor');
+// With SINCE=1 the same rows are read the way a 0.19.2 phone reads: only what
+// changed, merged into the copy held, and after every read the whole payload
+// is fetched beside it and the two compared (src/ui/changes.js, the page's own
+// reader). A row that passes without it and fails with it is a wrong merge.
+const reader = process.env.SINCE ? await (async () => {
+  await import('../../../src/ui/changes.js');
+  return globalThis.boardChanges.boardReader('/api/floor', { check: () => true });
+})() : null;
+const floor = () => (reader ? reader.read((url) => call('GET', url)) : call('GET', '/api/floor'));
 const deskOf = (f, c, a) => f.channels.find((x) => x.channel === c)?.desks.find((d) => d.agent === a) ?? null;
 const until = async (fn, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return null; await sleep(250); } };
 const has = (o, keys) => keys.every((k) => o && Object.hasOwn(o, k));
@@ -251,6 +259,15 @@ ok(r.status === 200 && r.ended === true, 'End meeting is taken');
 const left = await until(async () => !deskOf(await floor(), 'web-team', 'frontend-2')?.hosted?.live, 60000);
 ok(!!left, 'the meeting ended, its second session closes and leaves the team (within a minute)');
 ok(deskOf(await floor(), 'web-team', 'frontend')?.hosted?.live === true, "and the agent's own desk is as it was");
+
+// 0.19.2: reopened, its second session is started again for it.
+r = await call('POST', '/api/floor/meeting/resume', { id: third });
+const again = r.results?.find((x) => x.agent === 'frontend-2' || x.base === 'frontend');
+ok(r.status === 200 && again?.ok === true && again.state === 'second', "reopened, the second session is answered state: 'second'", JSON.stringify(r));
+ok(!!await until(async () => { const m = (await floor()).meetings.find((x) => x.id === third); return m && m.members?.some((x) => x.of === 'frontend' && x.starting === false); }, 30000), 'and it is started again, in the meeting', JSON.stringify((await floor()).meetings.find((x) => x.id === third)?.members));
+r = await call('POST', '/api/floor/meeting/send', { id: third, text: 'reopened second room' });
+ok(!!await until(async () => (await call('GET', `/api/floor/meeting/turns?id=${third}`)).rows?.find((t) => t.agent !== 'designer' && /ECHO:reopened second room/.test(t.text)), 20000), 'and it answers there', JSON.stringify(r.send?.results ?? r));
+await call('POST', '/api/floor/meeting/end', { id: third, final: true });
 
 console.log('\nadd and remove');
 const fo = await call('GET', '/api/floor/folders');
@@ -553,7 +570,10 @@ console.log('\nseveral agents at once');
 {
   const g = await floor();
   ok(g.capabilities.includes('bulk_session') && g.capabilities.includes('bulk_model'), "the board names 'bulk_session' and 'bulk_model'", JSON.stringify(g.capabilities));
+  const settled = ((await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=20')).rows ?? []).filter((t) => /ECHO:settle/.test(t.text)).length;
   await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: 'settle' });
+  // Its answer first: until the message is taken, the desk still reads idle.
+  await until(async () => ((await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=20')).rows ?? []).filter((t) => /ECHO:settle/.test(t.text)).length > settled);
   const idle = await until(async () => { const d = deskOf(await floor(), 'docs-team', 'ops'); return d?.hosted?.window_open && !d.working && d.session?.session_id ? d : null; });
   ok(!!idle, 'the fixture: ops is running and idle on a conversation', JSON.stringify(idle?.session?.session_id));
   let r = await call('POST', '/api/floor/desks/model', { channel: 'docs-team', agents: ['ops', 'nobody'], effort: 'low' });
@@ -704,5 +724,6 @@ console.log('\nrenamed ids (0.18.4, board v26)');
   await call('POST', '/api/floor/meeting/end', { id: mid, final: true });
 }
 
+if (reader) ok(reader.stats.compared > 50 && reader.stats.differed.length === 0, `read as changes only, every merged payload was the whole one (${reader.stats.changes} changes, ${reader.stats.compared} compared)`, JSON.stringify(reader.stats.differed.slice(0, 5)));
 console.log(fails ? `\nboard.mobile: ${fails} row(s) red` : '\nboard.mobile: every row green');
 process.exit(fails ? 1 : 0);
