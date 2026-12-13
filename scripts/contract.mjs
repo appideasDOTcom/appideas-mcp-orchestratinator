@@ -47,7 +47,11 @@ const [cmd, ...keys] = process.argv.slice(2);
 function binding() {
   const cwd = resolve(process.cwd());
   let b = null;
-  try { b = JSON.parse(readFileSync(join(homedir(), '.claude.json'), 'utf8')).projects?.[cwd]?.mcpServers ?? null; } catch { /* none */ }
+  // A second session in this folder (coordinator-2) is bound by a file of its
+  // own (host/seats.js), which its Claude Code names here; the folder may
+  // have no binding left when the first session's desk has been closed.
+  if (process.env.ORCH_DESK_CONFIG) { try { b = JSON.parse(readFileSync(process.env.ORCH_DESK_CONFIG, 'utf8')).mcpServers ?? null; } catch { /* none */ } }
+  if (!b || !Object.keys(b).length) try { b = JSON.parse(readFileSync(join(homedir(), '.claude.json'), 'utf8')).projects?.[cwd]?.mcpServers ?? null; } catch { /* none */ }
   if (!b || !Object.keys(b).length) { try { b = JSON.parse(readFileSync(join(cwd, '.mcp.json'), 'utf8')).mcpServers ?? null; } catch { /* none */ } }
   const s = b ? Object.values(b).find((x) => /\/mcp$/.test(x?.url ?? '') && x.headers) : null;
   if (!s) throw new Error(`no board binding for ${cwd} (local scope in ~/.claude.json, or .mcp.json)`);

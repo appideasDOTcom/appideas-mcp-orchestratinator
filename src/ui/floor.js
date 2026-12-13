@@ -9097,7 +9097,7 @@
           </span>
           <span class="m-row m-row-badges">
           ${pills.map((x) => `<button type="button" class="m-pill m-pill-${esc(x.cls)}" data-act="m-pill" data-which="${esc(x.act)}" data-kind="${esc(x.kind ?? '')}" title="${esc(x.title)}">${esc(x.mark)} ${x.n}</button>`).join('')}
-          <button class="btn m-bell${d?.autopilot?.on ? (d.autopilot.paused ? ' auto-paused' : ' auto-on') : ''}" data-act="m-nudge" ${nudge?.ok ? '' : 'disabled'} title="${esc(bellTitle(d?.persona ?? p.agent, nudge))}" aria-label="${esc(bellTitle(d?.persona ?? p.agent, nudge))}"><svg class="m-bellGlyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2a.9.9 0 0 1 .9.9v.5a4.2 4.2 0 0 1 3.3 4.1v2.6l1.1 1.4v.8H2.7v-.8l1.1-1.4V7.7a4.2 4.2 0 0 1 3.3-4.1v-.5a.9.9 0 0 1 .9-.9zM6.6 13.3h2.8a1.4 1.4 0 0 1-2.8 0z"/></svg></button>
+          <button class="btn m-bell${d?.autopilot?.on ? (d.autopilot.paused ? ' auto-paused' : ' auto-on') : ''}" data-act="m-nudge" ${nudge?.ok ? '' : 'disabled'} title="${esc(bellTitle(d?.persona ?? p.agent, nudge))}" aria-label="${esc(bellTitle(d?.persona ?? p.agent, nudge))}">${BELL_GLYPH}</button>
           <button class="btn stopbtn m-stop" data-act="stop" ${stop ? 'disabled' : ''} title="${esc(stop ?? `Stop ${d?.persona ?? p.agent}`)}" aria-label="${esc(stop ? `Cannot stop ${d?.persona ?? p.agent}` : `Stop ${d?.persona ?? p.agent}`)}"><svg class="stopGlyph" viewBox="${STOP_BOX}" aria-hidden="true"><polygon points="${STOP_PTS}" /></svg></button>
           </span>
         </span>`).join('') : '<span class="muted m-empty">Nobody is in this meeting room. Add a desk from the floor, or end it.</span>';
@@ -10989,19 +10989,43 @@
     window.teamWizard?.({ first: true });
   }
 
+  /**
+   * /api/floor for the two polls, the floor's and the board tab's: only what
+   * changed travels (changes.js, 0.19.2), and `next` is a whole payload as it
+   * always was. `r` is the answer itself, for a refusal's status and body.
+   * The reads a press makes (resumeMeetingAt, app.js floorNow) ask for
+   * everything: they are one at a time, and this copy is the polls'.
+   */
+  const floorReader = window.boardChanges.boardReader('./api/floor', { check: () => !!window.changesChecked?.() });
+  window.floorReader = floorReader;
+  const feedReader = window.boardChanges.pageReader();
+  async function readFloor() {
+    let r = null;
+    try {
+      const next = await floorReader.read(async (url) => {
+        r = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
+        if (!r.ok) throw r;
+        return r.json();
+      });
+      return { r, next };
+    } catch (err) {
+      if (err !== r || !r) throw err;
+      return { r, next: null };
+    }
+  }
+
   async function pollOnce() {
     // When this poll was asked: a meeting's lead read from an answer asked
     // before the last lead change landed is older than it (meetingFollowLead).
     const asked = Date.now();
     try {
-      const r = await fetch('./api/floor', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
+      const { r, next } = await readFloor();
       // A board that has just started, its own host not back yet (0.17.6,
       // `starting`): every desk would read host-offline for a few seconds
       // and the floor empty out. A page that has a floor keeps it, and the
       // poll counts as not reached, so the freeze covers a long one.
       ui.boardRefused = false;
       if (r.ok) {
-        const next = await r.json();
         ui.floorUnheard = false;
         ui.starting = !!next.starting && floorRead && !!floor;
         if (!ui.starting) { floor = next; floor.askedAt = asked; floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); window.orchHeader?.floor(floor); offerFirstTeam(); }
@@ -11040,9 +11064,12 @@
     // panel reads — one shared definition of "a message happened". A popout
     // draws no rooms for one to fly across, so it does not ask.
     if (!ui.popout && !ui.meeting && !ui.listwin) try {
-      const r = await fetch('./api/activity?limit=40', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
-      if (r.ok) {
-        const rows = (await r.json()).rows.filter((x) => x.kind === 'message');
+      const feed = await feedReader('./api/activity?limit=40', async (url) => {
+        const r = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
+        return r.ok ? r.json() : { rev: null };
+      });
+      if (feed.rows) {
+        const rows = feed.rows.filter((x) => x.kind === 'message');
         const highest = rows.reduce((m, x) => Math.max(m, x.ref_id), 0);
         if (ui.primed) {
           for (const row of rows.filter((x) => x.ref_id > ui.lastActivityId).reverse()) {
@@ -12838,7 +12865,7 @@
       b.setAttribute('aria-pressed', String(b.dataset.view === ui.view));
     }
     try { localStorage.setItem('orch.view', ui.view); } catch { /* not worth failing over */ }
-    if (ui.on) { stopAttentionPoll(); start(); } else { stop(); startAttentionPoll(); }
+    if (ui.on) { stopAttentionPoll(); start(); } else { stop(); startAttentionPoll(); window.tick?.(); }  // app.js's: the log is read only while it is shown
     syncAddress();
     window.teamsShown?.(ui.view === 'team');
     // Draw what is already in hand at once: a switch waits for no poll.
@@ -12859,8 +12886,8 @@
     const read = async () => {
       try {
         const asked = Date.now();
-        const r = await fetch('./api/floor', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
-        if (r.ok && !ui.on) { floor = await r.json(); floor.askedAt = asked; floorRead = true; }
+        const { r, next } = await readFloor();
+        if (r.ok && !ui.on) { floor = next; floor.askedAt = asked; floorRead = true; }
         attnFails = r.ok ? 0 : attnFails + 1;
       } catch { attnFails += 1; /* the board's own dot already reports the connection */ }
       attnHeldUntil = Date.now() + (window.pollHold?.(attnFails, !!floor?.viewer?.remote) ?? 0);

@@ -2290,7 +2290,7 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
 .m-pill:hover { border-color: var(--accent); color: var(--accent); }
 .m-pill-unread { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); font-weight: 600; }
 .m-part.has-unread { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); border-left-color: var(--m-c); }
-.m-bell .m-bellGlyph { width: 12px; height: 12px; fill: currentColor; display: block; }
+.m-bell .lw-g { width: 14px; height: 14px; display: block; }
 .m-nudge-all.waiting { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 /* One line, whatever the names (costmo, 2026-11-22). The box is a fixed
    height (.p-actions .btn), so a label that wrapped ran out of it. The names

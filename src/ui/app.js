@@ -622,10 +622,17 @@ const hdr = { open: null, sharing: null, guests: [], sig: '', popSig: '', walkAw
 // answer: a slow old poll can land after a newer one, and it is still old.
 // stateSeq numbers each /api/state as it is asked.
 let stateSeq = 0;
+// Only what changed travels (changes.js, 0.19.2); what is read is a whole payload, as before.
+const stateReader = window.boardChanges.boardReader('./api/state', { check: () => changesChecked() });
+/** A window that reads everything after every poll and compares: a test's switch, and a way to look into one machine's complaint. */
+function changesChecked() { try { return localStorage.getItem('orch.changesCheck') === '1'; } catch { return false; } }
+window.changesChecked = changesChecked;
+window.stateReader = stateReader;
+const logReader = window.boardChanges.pageReader();
 /** /api/state, with Walk away's answered value kept over a poll asked before it. */
 async function getState() {
   const seq = ++stateSeq;
-  return keepWalk(await getJson('./api/state'), seq, hdr.walkPin);
+  return keepWalk(await stateReader.read(getJson), seq, hdr.walkPin);
 }
 const guestBoards = { list: [] };
 function headerParts() {
@@ -3470,11 +3477,16 @@ async function tick({ background = false } = {}) {
     }
     const qs = new URLSearchParams({ limit: String(ui.limit) });
     if (ui.channel) qs.set('channel', ui.channel);
+    // The log is on the rows view alone (styles.css hides it under the floor
+    // and the Teams view), and 200 rows of it were read every 2.5 s by every
+    // window whatever it showed: 212 KB a time on costmo's board (0.19.2). So
+    // a window reads it while it shows it; setView asks at the switch.
+    const logShown = !/\bview-(floor|team)\b/.test(document.body.className);
     const [state, activity] = await Promise.all([
       getState(),
-      getJson(`./api/activity?${qs}`),
+      logShown ? logReader(`./api/activity?${qs}`, getJson) : null,
     ]);
-    ui.hasMore = activity.count >= ui.limit;
+    if (activity) ui.hasMore = activity.count >= ui.limit;
     ui.state = state;
     noteBuildings(state.buildings);
     drawHeader();
@@ -3483,7 +3495,7 @@ async function tick({ background = false } = {}) {
     renderUpdate(state);
     syncChannelFilter(state);
     renderChannels(state);
-    renderLog(activity.rows);
+    if (activity) renderLog(activity.rows);
     el.dot.className = 'dot';
     el.dot.title = `connected · updated ${new Date().toLocaleTimeString()}`;
     pollFails = 0; pollHeldUntil = 0;

@@ -612,7 +612,11 @@
     if (whereEl.textContent !== where) { whereEl.textContent = where; whereEl.title = where; }
     const inner = colW - 2 * CARD_BORDER - 2 * CARD_PAD;
     const across = desksAcross(inner);
-    const grid = card.querySelector('.tm-grid');
+    // The team's own grid, never the first `.tm-grid` in the card: a meeting's
+    // box holds one too and stands above it. Found first, it was the one drawn
+    // into, so while a team had a meeting every desk outside it kept its old
+    // state and one taken out of the meeting was on no grid (0.18.4 to 0.18.6).
+    const grid = card.querySelector(':scope > .tm-body > .tm-grid');
     grid.style.gridTemplateColumns = `repeat(${across}, minmax(0, 1fr))`;
     drawDesks(grid, c, deskRows(c));
     drawMeetings(card.querySelector('.tm-meets'), c, meetings, across);

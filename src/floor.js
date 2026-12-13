@@ -6,6 +6,7 @@ import { CAST } from './db.js';
 import { SERVER_CHANNEL } from './auth.js';
 import { agentBoard, agentLoadIndex, channelCounts, mcpSessionCounts, ZERO_COUNTS } from './agent-state.js';
 import { PALETTE, DEFAULT_HAIR, DEFAULT_SKIN, shirtForSeat } from './palette.js';
+import { CHANGES_ON, makeChanges } from './changes.js';
 import { builtinTemplates, floorFor as newFloorName, HAS_TEXT, idFrom as idFromName, teamBriefs, teamPlan, uniqueId } from './team.js';
 
 /**
@@ -1077,7 +1078,7 @@ export function markAutopilot(out) {
 }
 /* ---------- /auto-nudge: what the board decides ---------- */
 
-export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting', 'starting', 'meeting_lead', 'bulk_session', 'bulk_model'];
+export const MOBILE_CAPABILITIES = [...(CHANGES_ON ? ['changes'] : []), 'meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting', 'starting', 'meeting_lead', 'bulk_session', 'bulk_model'];
 
 /** How long a board that has just started waits for its own hosts before
  *  it stops saying `starting` (createFloorRouter's live.starting). */
@@ -4671,6 +4672,17 @@ export function viewerOf(req) {
 }
 
 /**
+ * Which view of the board a reader has (src/changes.js): two requests with
+ * one key are answered from the same payload. Who it is and, for a guest,
+ * the buildings its card opens, so a card that changes is another view and
+ * is read whole. Sorted: the service's list of them promises no order, and
+ * the same card in another order would read as another view.
+ */
+export function viewKey(req) {
+  return JSON.stringify([viewerOf(req), req?.relay?.op ?? null, req?.relay?.role === 'guest' ? [...(guestOf(req)?.buildings ?? [])].sort() : null]);
+}
+
+/**
  * The words a desk is sent, named by who sent them when that is not the
  * desk's own operator (board.relay v4, "attribution"). Returns {text} or
  * {refused} for a command from someone else.
@@ -6554,7 +6566,14 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     res.json({ ok: true, op, ...(paused ? { paused: dropped } : { dropped }), hosts_offline: still.length ? [] : hosts, streams_ended: streamsEnded, ...(still.length ? {} : { cut_at: cutAt }) });
   });
 
-  router.get('/api/floor', (req, res) => res.json(floorFor(req)));
+  // `?since=`: only what changed, for a reader that says what it holds
+  // (src/changes.js). Without it, the answer every phone and script from
+  // before 0.19.2 reads, unchanged.
+  const changes = makeChanges({ lists: { desks: 'agent' } });
+  router.get('/api/floor', (req, res) => {
+    const floor = floorFor(req);
+    res.json(CHANGES_ON && typeof req.query.since === 'string' ? changes.answer(viewKey(req), req.query.since, floor) : floor);
+  });
   // The floor as this viewer reads it: the route above, and what "nudge
   // all" resolves against (/api/floor/nudge), so the two cannot disagree
   // about who needs one.

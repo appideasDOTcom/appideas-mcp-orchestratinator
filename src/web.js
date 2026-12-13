@@ -1,10 +1,12 @@
 import express from 'express';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { SERVER_CHANNEL } from './auth.js';
 import {
   applyBackup, applyFloor, backupFilename, buildBackup, floorsIn, snapshotBeforeRestore, validateBackup,
 } from './backup.js';
-import { createFloorRouter, deliverable, nudgeable, viewerOf, guestOf, guestFloors, awayHoursOf, walkAwayOn, walkAwayRev, AUTOPILOT_STALE, AUTOPILOT_RUNAWAY } from './floor.js';
+import { CHANGES_ON, makeChanges } from './changes.js';
+import { createFloorRouter, deliverable, nudgeable, viewerOf, viewKey, guestOf, guestFloors, awayHoursOf, walkAwayOn, walkAwayRev, AUTOPILOT_STALE, AUTOPILOT_RUNAWAY } from './floor.js';
 // The same derivation the store uses, so a row for an agent with no persona row
 // yet shows the name it is about to be given rather than a raw id for one poll.
 import { humanName } from './db.js';
@@ -696,7 +698,13 @@ export function createWebRouter({ store, sessions, sessionStats, meta, auth, clo
   // ahead of the static handler so /api/floor never falls through to index.html.
   router.use(floorRouter);
 
+  // `?since=`: only what changed (src/changes.js), as on /api/floor.
+  const changes = makeChanges({ lists: { agents: 'agent', retired_agents: 'agent' } });
   router.get('/api/state', (req, res) => {
+    const state = stateFor(req);
+    res.json(CHANGES_ON && typeof req.query.since === 'string' ? changes.answer(viewKey(req), req.query.since, state) : state);
+  });
+  function stateFor(req) {
     const state = buildState(store, sessions, sessionStats, meta);
     state.viewer = viewerOf(req);
     const guest = guestOf(req);
@@ -710,7 +718,7 @@ export function createWebRouter({ store, sessions, sessionStats, meta, auth, clo
       state.server = { version: state.server.version, now: state.server.now };
       const t = state.channels.filter((c) => !c.archived);
       state.totals = { channels: t.length, agents: t.reduce((n, c) => n + c.agents.length, 0), connected: t.reduce((n, c) => n + c.connected, 0), live_sessions: state.sessions.length, open_tasks: t.reduce((n, c) => n + c.tasks.open, 0), claimed_tasks: t.reduce((n, c) => n + c.tasks.claimed, 0), archived_channels: state.channels.length - t.length, retired_agents: 0 };
-      return res.json(state);
+      return state;
     }
     // The header's Update button and the settings' Updates section read this.
     if (updates) state.update = updates.view();
@@ -725,8 +733,8 @@ export function createWebRouter({ store, sessions, sessionStats, meta, auth, clo
     // Renames still being applied by a host (0.18.4): the board view's row
     // reads "Renaming…", or the host's words when it could not.
     state.renaming = store.renamingList?.() ?? [];
-    res.json(state);
-  });
+    return state;
+  }
 
   // Read here rather than on /api/state: prompts change when an operator edits
   // one, which is rarely, and /api/state is polled every two seconds by both
@@ -760,7 +768,13 @@ export function createWebRouter({ store, sessions, sessionStats, meta, auth, clo
     }));
     const guest = guestOf(req);
     if (guest) { const keep = guestFloors(store, guest, [...new Set(rows.map((r) => r.channel))]); rows = rows.filter((r) => keep.has(r.channel)); }
-    res.json({ count: rows.length, limit, offset, channel, rows });
+    const out = { count: rows.length, limit, offset, channel, rows };
+    // `?since=<rev>`: the same page again is said in two fields. Its `rev` is
+    // the page's own text, so it needs no memory of who asked, and a guest's
+    // is of the rows it may see.
+    if (!CHANGES_ON || typeof req.query.since !== 'string') return res.json(out);
+    const rev = createHash('sha256').update(JSON.stringify(out)).digest('base64url').slice(0, 22);
+    res.json(rev === req.query.since ? { rev, since: rev } : { ...out, rev });
   });
 
   router.use(express.static(UI_DIR, { index: 'index.html', maxAge: 0 }));

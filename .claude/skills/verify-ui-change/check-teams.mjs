@@ -680,6 +680,36 @@ ok(J(await layoutOnPage(page)) === J(want2) && J(await foldedOnPage(page)) === J
 const st8 = await stored();
 ok(J(st8?.columns) === J(want2) && J([...(st8?.folded ?? [])].sort()) === J(wantF2), 'and the board keeps it there', J(st8));
 
+console.log('\nthe desks beside a meeting (0.19.2, D7)');
+// Every web-team desk is in a meeting in the fixture, so its own grid was
+// never drawn while a box was, and 0.18.4 drew the team's desks into the
+// box's grid: an outside desk kept its old state, its Autopilot ring
+// included (costmo, 2026-12-13), and one taken out was drawn nowhere.
+{
+  const f9 = await floorJson();
+  const busy = new Set(f9.meetings.flatMap((m) => m.members.map((x) => `${m.channel}/${x.agent}`)));
+  const folded9 = new Set(await foldedOnPage(page));
+  const free = (c) => c.desks.filter((d) => d.hosted?.live && !d.hidden && !busy.has(`${c.channel}/${d.agent}`)).map((d) => d.agent);
+  const onPage = new Set((await layoutOnPage(page)).flat());
+  const team = f9.channels.filter((c) => onPage.has(c.channel) && !folded9.has(c.channel)).find((c) => free(c).length >= 3);
+  ok(!!team, 'the fixture: an open team with three desks in no meeting', J(f9.channels.map((c) => [c.channel, free(c)])));
+  const [in1, in2, outside] = free(team);
+  const post9 = (path, body) => fetch(`${hop}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: J(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
+  const mk = await post9('/api/floor/meeting', { channel: team.channel, agents: [in1, in2], hold: true });
+  const id9 = mk.body.room?.id;
+  ok(mk.status === 200 && !!id9, `the fixture: ${in1} and ${in2} meet, ${outside} does not`, J(mk));
+  const own9 = `#teams .tm-card[data-tm-team="${team.channel}"] > .tm-body > .tm-grid > .tm-tile`;
+  await until(page, `document.querySelector('#teams .tm-meet[data-tm-meet="${id9}"] .tm-tile[data-tm-desk="${in1}"]')`, 'the box');
+  const ring = (want) => until(page, `!!document.querySelector('${own9}[data-tm-desk="${outside}"] .bellAuto') === ${want}`, `${outside}'s ring ${want ? 'drawn' : 'gone'}`, 8000).then(() => true, () => false);
+  const on9 = await post9('/api/floor/autopilot', { channel: team.channel, agents: [outside], on: true });
+  ok(on9.status === 200 && await ring(true), `${outside}, beside the box, takes its Autopilot ring when it is turned on`, J(on9));
+  await post9('/api/floor/autopilot', { channel: team.channel, agents: [outside], on: false });
+  ok(await ring(false), 'and loses it when it is turned off');
+  const rm = await post9('/api/floor/meeting/participants', { id: id9, remove: [in2] });
+  ok(rm.status === 200 && await until(page, `document.querySelector('${own9}[data-tm-desk="${in2}"]') && !document.querySelector('#teams .tm-meet[data-tm-meet="${id9}"] .tm-tile[data-tm-desk="${in2}"]')`, `${in2} at its place`, 8000).then(() => true, () => false), `${in2}, taken out of a meeting that goes on, is at its place on the team`, J(rm));
+  await post9('/api/floor/meeting/end', { id: id9, final: true });
+}
+
 await page.close();
 console.log(`\n${fails ? 'FAIL' : 'PASS'} · ${fails ? `${fails} of ${total} red` : `${total} of ${total}`}`);
 process.exit(fails ? 1 : 0);
