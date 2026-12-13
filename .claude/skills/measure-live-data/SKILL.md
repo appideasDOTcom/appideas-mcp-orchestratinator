@@ -176,6 +176,17 @@ the same. Needs you differed only as the release meant it to: two Autopilot
 agents shown by 0.17.3. A server run on a copy with no host may queue one
 host item (`host_outbox` +1, both versions alike); nothing is delivered.
 
+## How much data the app moves on this Mac
+
+`python3 -I .claude/skills/measure-live-data/traffic.py [seconds] [port]`
+
+Read-only (QA's script, 2026-12-13): the size of `/api/floor` and
+`/api/state` and how many fields changed between two reads, then MB/s inside
+the Mac (`lo0`) and on the network (`en0`), and the programs responsible. A
+monitor that lists programs (Stats) counts a transfer inside the Mac twice,
+once at each end. Compare a before with an after only with the same windows
+open and similar work going on. It does not count by route.
+
 ## Reporting it
 
 To the QA desk on the channel, as the ruling's raw material: what was

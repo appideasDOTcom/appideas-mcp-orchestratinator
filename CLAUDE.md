@@ -4,6 +4,14 @@ Orientation for an agent that has not been here before. The README explains what
 the orchestratinator is and how to install it; this file is the handful of things
 that are easy to get wrong and expensive to re-learn.
 
+## Before starting a round
+
+The plan for a round not yet started, and everything put off, are in
+`docs/.private/` on costmo's Mac (gitignored, since this repo is public): a
+file named for the version, and `BACKLOG.md`. Read the plan first, its "Risk
+and reward" and "Not breaking what works" before the items. Nothing in either
+file is started without costmo's word.
+
 ## The one rule everything else follows from
 
 **A conversation is one `claude` process, so one app holds it at a time.** Not a
