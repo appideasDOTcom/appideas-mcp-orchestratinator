@@ -284,6 +284,9 @@ async function up() {
     PORT: String(port), HOST: '127.0.0.1', DB_PATH: join(FIX, 'board.db'),
     ORCH_AUTH_TOKEN: st.key, ORCH_AUTH_MODE: 'enforce', ORCH_RELAY_SECRET: st.secret,
     ORCH_UPLOAD_DIR: join(FIX, 'uploads-board'),
+    // A meeting reopened counts as over after 1 s here, not a minute, so
+    // check.sh sees what was said meanwhile left out.
+    ORCH_MEET_GAP_MIN_MS: '1000',
   }, 'server.log');
   writeFileSync(STATE, JSON.stringify(st, null, 2));
   await waitFor(async () => (await fetch(`http://127.0.0.1:${port}/health`)).ok, 15000, 'the board');

@@ -1609,7 +1609,7 @@ class Host {
    * fresh one, which has no id until its window registers; the intent's pid
    * is how that one is recognised.
    */
-  async reopen(desk, { sessionId = null, known = false } = {}) {
+  async reopen(desk, { sessionId = null, known = false, exact = false } = {}) {
     const { channel, agent } = desk;
     const fail = (message, code = 'reopen_failed') => {
       warn(`${desk.label}: ${message}`);
@@ -1617,6 +1617,13 @@ class Host {
       return this.emit({ type: 'error', channel, agent, code, message }, true);
     };
     if (desk.proc?.working) return fail('not reopened — its Claude Code is in the middle of a turn');
+    // `exact` (a meeting reopened from a phone): that conversation or none.
+    // Read before anything is stopped, so a desk whose conversation is gone
+    // from its folder stays on the one it has.
+    if (exact && sessionId) {
+      const pick = await W.resumable(desk.where, sessionId, { seatPids: this.seatPids() });
+      if (pick.id !== sessionId) return fail('not reopened — its conversation is gone from its folder', 'conversation_gone');
+    }
     if (desk.running) {
       await desk.stop();
       log(`${desk.label}: ended its Claude Code to reopen on ${sessionId ?? 'a new conversation'}`);
@@ -2330,6 +2337,7 @@ class Host {
         await this.reopen(desk, {
           sessionId: typeof item.payload?.session_id === 'string' && item.payload.session_id ? item.payload.session_id : null,
           known: item.payload?.known === true,
+          exact: item.payload?.exact === true,
         });
         break;
       case 'attach':

@@ -21,7 +21,8 @@
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
-import { realpathSync } from 'node:fs';
+import { realpathSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { mail, mcpCall } from './mcp.mjs';
 
 // board.mjs's own rule, so MOBILE_SCRATCH_DIR points both at a second board.
@@ -575,6 +576,89 @@ console.log('\nseveral agents at once');
     (await call('POST', '/api/floor/desks/model', { channel: 'docs-team', agents: ['ops'], model: 'two words' })).code,
   ];
   ok(JSON.stringify(codes) === '["bad_request","bad_agents","no_floor","bad_request","bad_effort","bad_model"]', 'refusals carry their codes', JSON.stringify(codes));
+}
+
+console.log('\nreopen a recent meeting (0.19.2)');
+{
+  const g = await floor();
+  ok(g.capabilities.includes('meeting_resume'), "the board names 'meeting_resume'", JSON.stringify(g.capabilities));
+  const C = 'docs-team';
+  const at = async (a) => deskOf(await floor(), C, a);
+  const idle = (a, not = null) => until(async () => { const d = await at(a); return d && !d.working && !d.permission && d.hosted?.session_id && d.hosted.session_id !== not && !String(d.hosted.session_id).startsWith('host:') ? d : null; }, 30000);
+  const sayTo = async (a, text) => { const x = await call('POST', '/api/floor/chat', { channel: C, agent: a, text }); await until(async () => ((await call('GET', `/api/floor/turns?channel=${C}&agent=${a}&limit=40`)).rows ?? []).some((t) => t.role === 'assistant' && t.text?.includes(text))); return x; };
+  const w0 = await at('writer');
+  if (w0?.permission) await call('POST', '/api/floor/answer', { channel: C, agent: 'writer', request_id: w0.permission.request_id, answers: [{ choose: [1] }, { choose: [1] }] });
+  await idle('writer');
+  await sayTo('ops', 'before the meeting'); await sayTo('writer', 'before the meeting');
+  const ops0 = (await idle('ops')).hosted.session_id; const wr0 = (await idle('writer')).hosted.session_id;
+  let r = await call('POST', '/api/floor/meeting', { channel: C, agents: ['ops', 'writer'], hold: true });
+  const id = r.room.id;
+  const turnsOf = async () => ((await call('GET', `/api/floor/meeting/turns?id=${id}&limit=200`)).rows ?? []).map((t) => t.text).join('\n');
+  const recent = async () => ((await call('GET', '/api/floor/meetings')).rows ?? []).find((x) => x.id === id);
+  ok((await recent())?.resume === null, 'a meeting that is running has nothing to reopen: resume is null');
+  await call('POST', '/api/floor/meeting/send', { id, text: 'said in the meeting' });
+  await until(async () => (await turnsOf()).split('ECHO:said in the meeting').length > 2);
+  await call('POST', '/api/floor/meeting/end', { id, final: true });
+  await sleep(2200);
+  await sayTo('ops', 'said at its desk afterwards'); await idle('ops');
+  r = await call('POST', '/api/floor/reopen', { channel: C, agent: 'ops' });
+  const ops1 = (await idle('ops', ops0))?.hosted.session_id;
+  ok(r.status === 200 && ops1 && ops1 !== ops0, 'the fixture: the meeting has ended and ops is on another conversation', JSON.stringify([ops0, ops1]));
+  let row = await recent();
+  ok(row?.resume?.ok === true && JSON.stringify(row.resume.results.map((x) => [x.agent, x.ok, x.state])) === '[["ops",true,"reopening"],["writer",true,"joined"]]' && row.resume.results.every((x) => has(x, ['agent', 'persona', 'ok', 'state'])),
+    'GET /api/floor/meetings says what reopening it would do, agent by agent', JSON.stringify(row?.resume));
+  r = await call('POST', '/api/floor/meeting/resume', { id });
+  ok(r.status === 200 && r.ok === true && JSON.stringify(r.results.map((x) => [x.agent, x.ok, x.state])) === '[["ops",true,"reopening"],["writer",true,"joined"]]' && r.room?.id === id && r.room.ended_at === null,
+    'POST /api/floor/meeting/resume reopens it, answered agent by agent', JSON.stringify(r));
+  const m0 = (await floor()).meetings.find((x) => x.id === id);
+  ok(m0?.standing === true && m0.shown === false && m0.held === false && m0.agents.length === 2, 'it runs again as a phone made it: standing, no window opening by itself', JSON.stringify(m0));
+  ok(m0?.members.find((x) => x.agent === 'ops')?.starting === true && m0.members.find((x) => x.agent === 'writer')?.starting === false, 'an agent whose conversation is being reopened is starting', JSON.stringify(m0?.members));
+  r = await call('POST', '/api/floor/meeting/send', { id, text: 'back in the meeting' });
+  ok(r.send?.results.find((x) => x.agent === 'ops')?.held === 'starting' && r.send.results.find((x) => x.agent === 'writer')?.ok === true && !r.send.results.find((x) => x.agent === 'writer').held, "and a message to it is taken, held: 'starting'", JSON.stringify(r.send?.results ?? r));
+  const back = await until(async () => { const f9 = await floor(); const m = f9.meetings.find((x) => x.id === id); return deskOf(f9, C, 'ops')?.hosted?.session_id === ops0 && m?.members.find((x) => x.agent === 'ops')?.starting === false ? m : null; }, 30000);
+  ok(!!back && (await at('writer')).hosted.session_id === wr0, 'ops is back on the conversation it had in the meeting, and writer never left its own', JSON.stringify([(await at('ops'))?.hosted?.session_id, ops0]));
+  const got = await until(async () => { const t = await turnsOf(); return t.split('ECHO:back in the meeting').length > 2 ? t : null; }, 30000);
+  ok(!!got, 'the held message reached ops there', await turnsOf());
+  ok(got?.includes('said in the meeting') && !got.includes('said at its desk afterwards'), 'the meeting shows what was said in it, and not what ops said at its desk in between', got);
+  r = await call('POST', '/api/floor/meeting/resume', { id });
+  ok(r.status === 200 && r.ok === true && r.already === true, 'reopening one that is running answers already: true, and changes nothing', JSON.stringify(r));
+
+  // One busy, one gone; and nobody at all.
+  await idle('ops'); await idle('writer');
+  await call('POST', '/api/floor/meeting/end', { id, final: true });
+  await call('POST', '/api/floor/reopen', { channel: C, agent: 'ops' });
+  await idle('ops', ops0);
+  await call('POST', '/api/floor/chat', { channel: C, agent: 'ops', text: 'SLOW 60000' });
+  await until(async () => (await at('ops'))?.working);
+  r = await call('POST', '/api/floor/meeting/resume', { id });
+  const o = r.results?.find((x) => x.agent === 'ops');
+  ok(r.status === 200 && r.ok === true && o?.ok === false && o.code === 'working' && o.gone === false && /finishes/.test(o.error), 'an agent in the middle of a turn on another conversation is said, and the others are back', JSON.stringify(r));
+  ok((await at('ops'))?.working === true, 'and its turn is not cut off');
+  const m1 = (await floor()).meetings.find((x) => x.id === id);
+  ok(m1?.members.find((x) => x.agent === 'ops')?.absent === true && JSON.stringify(m1.agents) === '["writer"]', 'it is kept as absent, for the next time', JSON.stringify(m1?.members));
+  await call('POST', '/api/floor/interrupt', { channel: C, agent: 'ops' });
+  await idle('ops');
+  await call('POST', '/api/floor/meeting/end', { id, final: true });
+  const transcript = execFileSync('find', [join(FIX, 'home', '.claude', 'projects'), '-name', `${ops0}.jsonl`], { encoding: 'utf8' }).trim();
+  rmSync(transcript);
+  const opsNow = (await at('ops')).hosted.session_id;
+  r = await call('POST', '/api/floor/meeting/resume', { id });
+  ok(r.results?.find((x) => x.agent === 'ops')?.state === 'reopening', 'the fixture: the board cannot know that the conversation is gone from the disk', JSON.stringify(r));
+  const note = await until(async () => ((await call('GET', `/api/floor/meeting/turns?id=${id}`)).notes ?? []).find((n) => n.code === 'not_resumed'), 30000);
+  const m2 = (await floor()).meetings.find((x) => x.id === id);
+  ok(note?.agent === 'ops' && /gone from its folder/.test(note.text) && !m2?.members.some((x) => x.agent === 'ops'), 'a conversation gone from its folder: a not_resumed note, and the agent is out of the meeting', JSON.stringify([note, m2?.members]));
+  ok((await at('ops')).hosted.session_id === opsNow, 'and it is left on the conversation it was on', JSON.stringify([(await at('ops')).hosted.session_id, opsNow]));
+  await call('POST', '/api/floor/meeting/end', { id, final: true });
+  await call('POST', '/api/floor/reopen', { channel: C, agent: 'writer' });
+  await idle('writer', wr0);
+  await call('POST', '/api/floor/chat', { channel: C, agent: 'writer', text: 'SLOW 60000' });
+  await until(async () => (await at('writer'))?.working);
+  row = await recent();
+  r = await call('POST', '/api/floor/meeting/resume', { id });
+  ok(row?.resume?.ok === false && r.status === 409 && r.code === 'nobody_back' && r.results?.[0]?.code === 'working' && !(await floor()).meetings.some((x) => x.id === id), 'with nobody able to come back it is refused, nobody_back, with each reason, and stays ended', JSON.stringify(r));
+  await call('POST', '/api/floor/interrupt', { channel: C, agent: 'writer' });
+  await idle('writer');
+  ok((await call('POST', '/api/floor/meeting/resume', { id: 99999 })).code === 'no_room', 'and a meeting the board no longer has is no_room');
 }
 
 console.log('\nrenamed ids (0.18.4, board v26)');
