@@ -6979,6 +6979,10 @@ shell script containing its own `<<'PY' … PY` stops at the inner `PY`,
 Python sees half a program and writes nothing, and zsh then runs the rest
 of the text as commands. Give the outer one a delimiter the text cannot
 contain (`<<'OUTER'`).
+One from 2026-12-12. **`grep -r --include=*.go` fails in zsh** with "no
+matches found", because the glob is read before grep sees it, and behind a
+`;` the next command still runs, so a failed search looks like an empty
+answer. Quote it: `--include='*.go'`.
 One from 2026-11-18. **In zsh, `$var:h…` is a modifier, not a colon.**
 `git show "$r:host/x.js"` takes `:h` as "head of the path", so git was
 asked for `.ost/x.js` and said "ambiguous argument". It bit twice in one
@@ -7408,6 +7412,7 @@ operator's live floor.
   | push (`pushSummary`, `/api/push/*`, Walk away's `push.walk_away`) or the header's phones popout (`headerPhones`, `PHONE_ACTIVE_MS`) | `test:floor`, `test:service`, **check-buildings.mjs**; the summary on a real desk `push-probe.sh`, and a real push to a device item 14 of **measure-a-real-window** |
   | a route, field or code contract `board.mobile` or `board.mobile.meetings` lists (`/api/floor`'s desk and meeting shapes, turns, stream, chat, permission, answer, interrupt, open, folders, browse, desk, take, leave, and the meeting routes; in `src/floor.js`, `src/web.js`, `src/relay.js` or `host/`) | the suites above for the file, and **mobile-scratch-board**'s `check.sh` (a shipped phone cannot be told to upgrade) |
   | `registerTools`, `makeStore`, `openDb` or `createFiles` (name or arguments), a tool added or removed, the MCP SDK's `server/mcp.js` or `server/stdio.js` | the suites for the file, and `check-glama.sh tree` (**glama-listing**): Glama's listing runs these by name over stdio, and a broken build drops it from Glama's search with every suite green |
+  | what the service stores or a notification says, a phone library, or who handles people's data (in any of the repos) | `check.py` (**check-privacy-page**): appideas.com/privacy-policy/ promises it in public, and no suite sees that |
   | `scripts/set-version.mjs`, `scripts/check-lock.mjs` | `smoke` |
   | `Dockerfile`, `package.json`'s dependencies, `package-lock.json` | no suite: a real `docker build` in a scratch tag, `npm ls` inside it against the lock, and `node -v` against the gate's |
   | `scripts/release-gate.sh`, `scripts/coverage/` | themselves: a seeded red in a copy for the gate; for coverage, `report.mjs` over a known set of snapshots |
