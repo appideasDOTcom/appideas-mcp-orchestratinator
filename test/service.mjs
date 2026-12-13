@@ -1245,6 +1245,34 @@ try {
       await fetch(`${B}/api/floor/meeting/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: one.body.room.id, final: true }) });
       r = await send({ id: room, text: 'too late' }, owner());
       eq([r.status, r.body?.code], [409, 'meeting_ended'], 'and to an ended one: 409 meeting_ended');
+      // Reopening a recent meeting (0.19.2, capability meeting_resume): each
+      // agent's conversation is reopened for its own operator alone, since it
+      // starts a Claude Code on their computer (costmo, 2026-12-02). One that
+      // never left its conversation is in the meeting whoever asks.
+      const on = (hostId, agent, sid, p) => hostEv(hostId, p, [{ type: 'session', channel: 'open-floor', agent, session_id: sid, cwd: `/${agent}`, pid: 1 }, { type: 'state', channel: 'open-floor', agent, session_id: sid, state: 'idle' }]);
+      const resume = (id, p) => fetch(`${B}/api/floor/meeting/resume`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify({ id }) }).then(json);
+      const listed = async (id, p) => (await (await fetch(`${B}/api/floor/meetings`, { headers: p ? hdr(p) : {} })).json()).rows.find((x) => x.id === id) ?? null;
+      const said = (x) => (x ?? []).map((y) => [y.agent, y.ok ? y.state : y.code]);
+      const finish = (id) => fetch(`${B}/api/floor/meeting/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, final: true }) });
+      const took = async (hostId, p) => (await (await fetch(`${B}/api/host/work?host_id=${encodeURIComponent(hostId)}&wait=0`, { headers: { 'x-orchestratinator-key': KEY, ...(p ? sign(p) : {}) } })).json()).work ?? [];
+      await on('h-own', 'odev', 'conv-o1'); await on('op_g~mac', 'gdev', 'conv-g1', guest());
+      const both = (await mk({ channel: 'open-floor', agents: ['gdev', 'odev'], hold: true }, owner())).body.room.id;
+      eq((await listed(both, guest()))?.resume, null, 'a running meeting has no resume to offer');
+      await finish(both);
+      eq([said((await listed(both, owner()))?.resume?.results), said((await listed(both, guest()))?.resume?.results)], [[['gdev', 'joined'], ['odev', 'joined']], [['gdev', 'joined'], ['odev', 'joined']]], 'both agents still on their conversations: either side may reopen it with everyone');
+      await on('h-own', 'odev', 'conv-o2'); await on('op_g~mac', 'gdev', 'conv-g2', guest());
+      eq([said((await listed(both, owner()))?.resume?.results), said((await listed(both, guest()))?.resume?.results)], [[['gdev', 'desk_not_yours'], ['odev', 'reopening']], [['gdev', 'reopening'], ['odev', 'desk_not_yours']]], 'both on other conversations: each side is told it can bring back its own agent, not the other\'s');
+      await took('h-own'); await took('op_g~mac', guest());
+      r = await resume(both, guest());
+      eq([r.status, said(r.body?.results), r.body?.room?.participants?.map((x) => [x.agent, !!x.absent, x.session_id])], [200, [['gdev', 'reopening'], ['odev', 'desk_not_yours']], [['gdev', false, 'conv-g1'], ['odev', true, 'conv-o1']]], 'a guest reopens it: its own agent comes back, the owner\'s is kept as absent, each still for the conversation it had');
+      eq([(await took('op_g~mac', guest())).filter((w) => w.kind === 'reopen').map((w) => [w.agent, w.payload.session_id, w.payload.exact]), (await took('h-own')).filter((w) => w.kind === 'reopen')], [[['gdev', 'conv-g1', true]], []], 'and only the guest\'s own computer is asked for anything');
+      await finish(both);
+      const gFloor = (await mk({ channel: 'private', agents: ['dev'], hold: true }, owner())).body?.room?.id ?? null;
+      if (gFloor) {
+        await finish(gFloor);
+        r = await resume(gFloor, guest());
+        eq([r.status, r.body?.code, await listed(gFloor, guest())], [404, 'no_room', null], 'a meeting on a floor outside the guest\'s card: no such room, and not on its list');
+      } else assert(false, 'the fixture: a meeting on a floor outside the guest\'s card');
     }
     eq(await act('/api/floor/browse', { host_id: 'h-own', path: '/o' }, guest()), 'relay_host_id', 'and the guest not the owner\'s host');
     // A name another operator holds is refused at the take, in words, not
