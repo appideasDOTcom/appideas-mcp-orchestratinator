@@ -90,5 +90,9 @@ release reaches main, Glama rebuilds from main's HEAD (its pinned SHA is
 read-only and Glama's own), and a failing build takes the server out of
 its search.
 
+Glama also shows a copy of the README, and it lags a merge: on 2026-12-12
+the old text was still there five minutes after main had the new
+(brand-qa-reviewer). How long it takes has not been read.
+
 If a stdio entry ever lands in the repo, the CMD becomes `node <file>`.
 That is a repo change and needs the operator's say-so.

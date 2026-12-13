@@ -4,6 +4,44 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## Sign-in on a first run (2026-12-12)
+
+Found answering a question for the marketing room. Neither is started, and
+both are the desktop app's code.
+
+- **Setup does not see a credential that is only exported in the shell**: an
+  API key, or a Bedrock or Vertex configuration. It asks `claude auth
+  status` with no shell, so somebody whose only key is in `~/.zshenv` stops
+  at "Sign in to Claude", though their agents would have had the key
+  (measured with an API key; Bedrock and Vertex are from the code). A key or
+  provider in Claude Code's settings.json gets through. The button offers
+  the default sign-in only, not `--console` or `--sso`. Readings:
+  `signin-methods-probe.sh` (measure-a-real-window, 18). **Backlog only, by
+  costmo's ruling the same day**: "The gap doesn't concern me any time
+  soon." Why it would matter one day is in marketing's task #530.
+- **For costmo to decide: the button says "Sign in to Claude"** where the README and the landing
+  page now say "Sign in to Claude Code". If it changes, the FAQ's "asks you
+  to sign in to Claude" is looked at with it (marketing's, kept as it is).
+
+## The phone app's store privacy answers (2026-12-12)
+
+Found checking the new privacy page for the marketing room. **Goes with the
+next phone app update, and nothing before it** (costmo, the same day: "I do
+not want the mobile developer involved right now. We will deal with that
+with our next app update"). The brief for it is the closed task #533 on this
+floor's board. The consoles are costmo's to change.
+
+- **Google's ML Kit in the Android scanner.** The pairing scanner
+  (expo-camera) uses it, and Google documents that it sends device and app
+  information, performance metrics and a per-installation identifier, for
+  diagnostics and usage analytics
+  (developers.google.com/ml-kit/android-data-disclosure). Play's Data safety
+  answers, prepared in the phone repo's `docs/store/CONSOLE-ANSWERS.md`, do
+  not list it. From Google's pages and the source; no traffic was captured.
+- **The live listings and the prepared answers differ** (brand-qa-reviewer's
+  reading, board message 11002): Play's Data safety page, and whether the App
+  Store's data types are linked to the person.
+
 ## Left from 0.18.6's review (PR #94), next round
 
 - **A message sent while a desk's Claude Code is exiting fails** with "not

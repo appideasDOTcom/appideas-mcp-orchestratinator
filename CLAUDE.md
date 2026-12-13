@@ -4474,6 +4474,10 @@ operator a command as its answer. Both are faults by this file's own rules.
   A host from before it would drop the work, so the box dims Sign in with
   why. It is a field added, so the protocol number did not move.
 
+**The desktop app's setup reads the sign-in its own way, with no shell**, so
+a key only in `~/.zshenv` passes the host's check and not setup's
+(`signin-methods-probe.sh`, **measure-a-real-window**, 18, has every method).
+
 Not measured, and left: whether the restart above is needed at all, and
 `claude auth login` started from a launchd host on a real desktop (the
 app's own run of it is measured). The first real sign-out on his machine
