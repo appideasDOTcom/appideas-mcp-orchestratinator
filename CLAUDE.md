@@ -1302,10 +1302,18 @@ this round; read on real Windows walks of the final build):
   terminal runs. A fixture that wants an agent mid-turn says its process, as
   a real host does (a `holder` event with `proc:<pid>`).
 
+How the round was led, in order, is the **lead-a-round** skill. Its costliest
+step was an order: the final commit was named, and then the Windows quit was
+walked and found the two faults above, so builds and reruns were done twice.
+Walk the quits and upgrades before the full run.
+
 Left for the next version, by coordinator's call: **on Windows a quit of the
 app ends the host at once** (the app's SIGTERM is a kill there), so the
 host's own stop never runs and a command an agent started runs on. The host
-already listens for `{type:'stop'}`; the app never sends it.
+already listens for `{type:'stop'}`; the app never sends it. One leftover on
+the floor goes with it (docs/backlog.md). **costmo's own app never goes on a
+test build**: the updater compares version numbers only, so it would never
+take the published build of that number (measured on Windows' Update.exe).
 
 **A pick could show another conversation for a moment** (`changing` in
 `host/index.js` and `Desk.watch`; older than this round). Between a desk's
@@ -1885,7 +1893,9 @@ What the round showed:
   "refusing: PORT … is taken", exit 2 with no verdict. Before the gate,
   `ps -Ao pid,command | command grep -e 8961 -e 8962`. Rerun a refused
   check alone on free ports: `PORT=8981 CDP=9381
-  .claude/skills/verify-ui-change/run-check-buildings.sh "$PWD"`.
+  .claude/skills/verify-ui-change/run-check-buildings.sh "$PWD"`. Since
+  0.19.2 `run-release-pages.sh` steps over a taken port itself (it cost that
+  round's gate a check too).
 - **The gate's "packages" red was `node_modules/node_modules`**, a link to
   `node_modules` itself (dated 11-30; whoever made it is not known). `npm
   ls --all` reads it as extraneous, and every dependency reads as UNMET,
@@ -6870,8 +6880,22 @@ record.
   `claude.exe` is found by its path (`findExe` in `host/claude.js`:
   `where.exe`, then `~/.local/bin/claude.exe`), because a folder winget
   adds to PATH is seen only by processes started after the install. psmux,
-  which the window layer needed there, is not used. **The process path has
-  not been measured on Windows** (the second spike's last line).
+  which the window layer needed there, is not used. The process path
+  was read there on 0.19.2 (core-windows, Claude Code 2.1.346, the native
+  claude.exe): real desks started, answered, changed conversation, reopened
+  with `--resume`, ran a second session and stopped, none left running. Not
+  covered: an npm-installed `claude.cmd`.
+- **A core commit or patch is checked on the PC with one command**:
+  `node .claude\skills\measure-the-desktop\windows\check-core.mjs [commit]
+  [--patch <file>]`, after a `git fetch` (2 min 25 s). It never touches the
+  clone and knows the rows that cannot pass on win32. `test:host`,
+  `test:seats`, `test:update` and `test:agent` do not run there, so its PASS
+  says nothing about their rows.
+- **Read a change to how the host starts or stops programs on Windows before
+  the commit is named** (0.19.2): there is no SIGTERM to catch there, and a
+  program under cmd.exe outlives its stop. A dev host there is started with
+  `fork()` and ended with `send({type:'stop'})`; a kill ends it with its own
+  stop never run.
 - **Working from the PC** (core-windows, 0.18.6): Bash's `node -e`,
   heredocs and quoting eat backslashes (`\v` became a vertical tab twice:
   a bogus VS Code file, then a powershell ENOENT), so write probe scripts
@@ -6882,7 +6906,11 @@ record.
   base (`git archive -o x.tar`, then `tar -xf x.tar --force-local`), and
   `send_file` reads only the desk's folder or its attachments (`data/` is
   gitignored and works); a note is at most 2,000 characters. costmo will
-  pull develop to the PC when a Windows lane needs the committed tree.
+  pull develop to the PC when a Windows lane needs the committed tree. A
+  control missing there is usually the guest's view, not Windows (the PC is a
+  guest on the Mac's board): look for `role === 'guest'` in `src/ui` first. A
+  probe writes `~/.claude.json` back only if nobody changed it since it was
+  read: every session on the PC writes that file.
 - **Paths are a machine's own.** The board (Linux, in a container) takes
   `/…` or a drive (`C:\` or `C:/`) as absolute and compares a drive path
   with separators and case folded (`isAbsPath`, `underRoots`, `baseName` in
@@ -7534,7 +7562,7 @@ operator's live floor.
   |---|---|
   | `src/ui/*` | `test:floor`, and the page checks for the area (**verify-ui-change**); `test:markdown` also reads `floor.js` (the renderer), `test:update` reads `app.js`; a desk's glass or sign **check-waiting**, a failed poll **check-freeze**, the head's buttons or the Needs you and Meetings windows **check-listwin**, and those windows empty **check-empty-lists** |
   | waiting (`readRecord`'s background/tool records, `waitingNow`, `cleanWaiting`, `desk.waiting`) or the sessions notice (`sessionNoticePlan`, `noticeSessions`, `otherSessions`) | `test:agent`, `test:floor`, `test:host`, `test:seats`; on a real Claude Code `sessions-probe.sh` (**measure-a-real-window**) |
-  | a desk's turn state (`state` / `turn_state` events, `keep_state` in `upsertHostedDesk`, `hostSkew`, the crash loop) | `test:floor`, `test:host`, `test:service`; on a real Claude Code `state-probe.sh` (**measure-a-real-window**) |
+  | a desk's turn state (`state` / `turn_state` events, `keep_state` in `upsertHostedDesk`, `hostSkew`, the crash loop, `isWorking`, a hook's `late`) | `test:floor`, `test:host`, `test:service`; on a real Claude Code `state-probe.sh` (**measure-a-real-window**) |
   | server `src/*.js` | `smoke`, `test:admin`, `test:auth`, `test:boardlog`, `test:floor` |
   | `host/index.js`, `dialog.js`, `history.js`, `log.js` | `test:host`, and `test:seats` for `index.js`; `test:floor` and `test:update` also read `index.js` |
   | `host/dialog-win.ps1` | `test:host` (the command rows); what it does on a screen only by hand on Windows, from a hidden scheduled task, with somebody watching (the header of `host/dialog.js`) |

@@ -1950,6 +1950,14 @@ guest's "+" and the Teams view: `mutants-0-19-2.page.json`.
 
 A check that catches the page's poll by its address must take a query
 (`/\/api\/floor(\?|$)/`): since 0.19.2 the page sends `?since=`.
+Search for both spellings before a change to the address: a regex ended at
+`$`, and `=== './api/floor'` (check-meeting-lead, red only in the release run).
+
+**The long run, for a change to what travels**: `BUSY_S=3000 FREEZE_AT=1500
+PORT=9161 CDP=9507 run-check-changes.sh <dir>` works the board for fifty
+minutes, stops its Chrome for two of them as a sleep does, and compares the
+page's copy with a whole read throughout (0.19.2: 2,408 times, 0 differed).
+Start it before an edit to `src/ui`, which is served from disk.
 
 ### check-listwin.mjs — Needs you and Meetings, windows of their own (0.17.7)
 

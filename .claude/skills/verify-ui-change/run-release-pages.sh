@@ -71,10 +71,16 @@ up() { for _ in $(seq 1 40); do curl -s -m 1 "localhost:$1/health" >/dev/null &&
 # Electron of another project listened there, and the check printed
 # "refusing: CDP 9333 is taken" and no verdict). 100 up, as often as needed.
 cdp_taken() { curl -s -m 1 -o /dev/null "localhost:$1/json/version"; [ $? -ne 7 ]; }
+# The board's port too, with the ones a check puts beside it (+20 a second
+# board, +30 the hop, +40 the app's board): a mobile scratch board left up on
+# 8961 and 8962 cost the 0.18.3 and 0.19.2 gates a check each ("refusing:
+# PORT 8962 is taken", no verdict). 200 up.
+port_taken() { local p; for p in "$1" $(($1 + 20)) $(($1 + 30)) $(($1 + 40)); do curl -s -m 1 -o /dev/null "localhost:$p/health"; [ $? -ne 7 ] && return 0; done; return 1; }
 n=0; red=0
 for c in $LIST; do
   n=$((n + 1)); PORT=$((8940 + n)); CDP=$((9310 + n)); LOG="$OUT/$c.log"
   while cdp_taken "$CDP"; do echo "check-$c: CDP $CDP is taken by something else, using $((CDP + 100))"; CDP=$((CDP + 100)); done
+  while port_taken "$PORT"; do echo "check-$c: port $PORT or one beside it is taken by something else, using $((PORT + 200))"; PORT=$((PORT + 200)); done
   case "$c" in
     card-move|hide)
       W="$(mktemp -d "${TMPDIR:-/tmp}/release-$c.XXXXXX")"
