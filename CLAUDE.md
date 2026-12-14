@@ -1223,7 +1223,8 @@ contract board.mobile, "changes only", capability `changes`):
 - `ORCH_CHANGES=off` turns it off for everybody, to rule it out on a machine.
 - **A check that matches the poll by its address takes a query**:
   `/\/api\/floor(\?|$)/`. Four fixtures ended at `$` and stopped matching,
-  and one read as a red page.
+  and one read as a red page. A fifth compared with `=== './api/floor'` and
+  showed only in the release pages: search for both spellings.
 - Measured, 0.18.6 against this: a copy of his own board, three windows and
   a phone, five agents working, 577 to 29.5 KB/s and the board from 29% to
   10.5% of a core; quiet, 672 to 0.4 KB/s. Three real agents on a small
