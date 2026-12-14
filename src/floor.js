@@ -2940,8 +2940,21 @@ export function ingestHookEvent(store, body, live = null) {
   // raises a prompt; the host's ask is the one (task 352 A).
   const hostAsks = mirrored && String(hosted?.window_id ?? '').startsWith('proc:');
   const key = deskKey(channel, agent);
+  // And on such a desk the host says when the conversation's turn starts and
+  // ends (`state` events, in order). A hook reports through a process of its
+  // own, started and not waited for, so it can land after the turn it speaks
+  // of: the first message after an upgrade, a turn of under a second with
+  // three Claude Codes starting at once, left the agent "working" after it
+  // had answered, and a switch of conversation was refused, until the next
+  // registration said idle (a real Windows walk, 2026-12-14). So a hook of
+  // the conversation's own never says the opposite of the host's last word.
+  // A subagent's (`agent_id`) is left as it was: it works on after its
+  // parent's turn has ended, which the host's word does not cover.
+  const hostTurn = hostAsks && !str(body.agent_id) ? live?.hostSaid?.get(key) : null;
+  const late = (s) => (s === 'working' && hostTurn === 'idle') || (s === 'idle' && hostTurn === 'working');
   const state = (s) => {
     if (!hosted) return;
+    if ((event === 'UserPromptSubmit' || event === 'PreToolUse' || event === 'Stop') && late(s)) return;
     store.setHostedState(channel, agent, s);
     live?.publish(key, { type: 'state', state: s });
   };
