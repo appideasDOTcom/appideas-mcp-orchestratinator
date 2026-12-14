@@ -4850,10 +4850,29 @@ export function guestOf(req) {
   return req?.relay?.role === 'guest' ? req.relay : null;
 }
 
-/** A payload's floors cut to a guest's buildings (board.relay v4, "guest scope"). */
-export function guestFloors(store, relay, channels) {
+/**
+ * The floors a guest's card opens, of the names given. A floor of no building
+ * is in the default one, and so is a name that is no floor yet: a guest's
+ * computer brings its agent onto a new floor by naming it. So this is for
+ * letting a guest in or keeping it there, and guestFloors for what it is shown.
+ */
+export function guestReach(store, relay, channels) {
   const at = store.floorBuildings(channels);
   return new Set(channels.filter((c) => relay.buildings.includes(at.get(c))));
+}
+
+/**
+ * A payload's floors cut to a guest's buildings (board.relay v4, "guest
+ * scope"): only those on the board now. Rows are kept under names that are no
+ * floor, and read as the default building's they reached a guest there in its
+ * activity: the board's own (a building renamed, another guest's access), and
+ * a floor's deleted from a building its card does not open (QA, 0.19.2).
+ */
+export function guestFloors(store, relay, channels) {
+  const here = new Set(store.listAllChannels());
+  // The board's own rows are never a guest's, also when an agent has connected
+  // under that name and so made a floor of it.
+  return guestReach(store, relay, channels.filter((c) => here.has(c) && c !== SERVER_CHANNEL));
 }
 
 /**
@@ -4861,7 +4880,8 @@ export function guestFloors(store, relay, channels) {
  * `held_op` are what the page has read since 0.16.3; the rest is the phone's
  * (board.mobile, "meetings"). `preview` is the newest turn of a present
  * member after it joined (its `since`), so a line said at the desk before the
- * meeting is not the meeting's.
+ * meeting is not the meeting's; nor is one said there between an End and a
+ * Reopen (inMeetingGap), which /meeting/turns leaves out too.
  */
 export function meetingSummary(r, deskAt, key = deskKey) {
   const present = r.participants.filter((p) => !p.absent);
@@ -4869,7 +4889,7 @@ export function meetingSummary(r, deskAt, key = deskKey) {
   let preview = null;
   for (const p of present) {
     const t = desk(p.agent)?.last_turn;
-    if (t && t.id > (Number(p.since) || 0) && (!preview || t.id > preview.id)) preview = { agent: p.agent, ...t };
+    if (t && t.id > (Number(p.since) || 0) && !inMeetingGap(p, { id: t.id, created_at: t.at }) && (!preview || t.id > preview.id)) preview = { agent: p.agent, ...t };
   }
   return {
     id: r.id,
@@ -5511,7 +5531,7 @@ export function buildFloor(store, live = null, sessions = null) {
 export function createFloorRouter({ store, auth, sessions = null, updates = null, protocol = null, version = null, uploads = null, closeSessionsFor = null, files = null }) {
   const router = express.Router();
   const hostMayHold = (guest, hostId, channel, agent) => {
-    if (guest && !guestFloors(store, guest, [channel]).has(channel)) return false;
+    if (guest && !guestReach(store, guest, [channel]).has(channel)) return false;
     const was = store.hostedDesk(channel, agent);
     if (was) return was.host_id === hostId || (store.deskOperator(channel, agent)?.op ?? null) === (guest?.op ?? null);
     if (!guest) return true;
@@ -6572,7 +6592,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // removes them as before.
     const paused = req.body?.paused === true;
     for (const d of theirs) {
-      if (guestFloors(store, keep, [d.channel]).has(d.channel)) continue;
+      if (guestReach(store, keep, [d.channel]).has(d.channel)) continue;
       const k = deskKey(d.channel, d.agent);
       live.pending.delete(k);
       live.partial.delete(k);
@@ -6612,7 +6632,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (still.length) guestsCut.delete(op); else { guestsSeen.delete(op); guestsCut.set(op, cutAt); }
     let streamsEnded = 0;
     for (const st of [...guestStreams]) {
-      if (st.op !== op || st.channels.every((c) => guestFloors(store, keep, [c]).has(c))) continue;
+      if (st.op !== op || st.channels.every((c) => guestReach(store, keep, [c]).has(c))) continue;
       st.end(); streamsEnded++;
     }
     const detail = paused
@@ -6642,10 +6662,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // an old floor or agent (a floor tab, a popout, a phone's remembered
     // place) follows it to the new one. The board resolves old ids itself;
     // this is for what a page shows and keeps.
-    // A guest is told only of its own floors' renames: an alias names a floor.
-    const floorsHere = req.relay?.role === 'guest' ? new Set((out.channels ?? []).map((c) => c.channel)) : null;
+    // (A guest's is cut to its own floors below, with the rest of its payload.)
     out.renamed = (store.listAliases?.() ?? [])
-      .filter((a) => !floorsHere || floorsHere.has(a.kind === 'agent' ? a.channel : a.new))
       .map((a) => ({ kind: a.kind, channel: a.kind === 'agent' ? a.channel : null, from: a.old, to: a.new, at: iso(a.at) }));
     // Whose each desk is, for this viewer (board.relay v6; desktop-dev's
     // walk: Pat's floor said "1 need you", with the red mark, for a question
@@ -6719,6 +6737,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       out.queue = out.queue.filter((q) => keep.has(q.channel));
       out.meetings_held = out.meetings_held.filter((m) => keep.has(m.channel));
       out.meetings = out.meetings.filter((m) => keep.has(m.channel));
+      // Its own floors' renames: an alias names a floor, or an agent on one.
+      // Cut here and not where it is made: made against `channels` before they
+      // were cut, it gave a guest every rename on the board (QA, 0.19.2; since
+      // 0.18.4).
+      out.renamed = out.renamed.filter((a) => keep.has(a.kind === 'agent' ? a.channel : a.to));
       out.buildings = out.buildings.filter((b) => guest.buildings.includes(b.id));
       const t = out.channels.filter((c) => !c.archived);
       out.totals = { channels: t.length, desks: t.reduce((n, c) => n + c.desks.length, 0), live: t.reduce((n, c) => n + c.live, 0), awaiting: out.queue.length, hosted: t.reduce((n, c) => n + c.desks.filter((d) => d.hosted?.live).length, 0), archived: out.channels.length - t.length };
@@ -8886,19 +8909,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     });
     if (next.some((p, i) => p !== room.participants[i])) store.setMeetingParticipants(room.id, next);
   };
-  /** A member's newest `limit` turns in the meeting, its gaps left out: read further back when a page holds some, so a short page still means the start. */
-  const memberTurns = (channel, p, { since, before, limit }) => {
-    if (!p.gaps?.length) return store.recentTurns(channel, p.agent, { since, before, limit });
-    let out = [];
-    let b = before;
-    for (let i = 0; i < 12 && out.length < limit; i++) {
-      const got = store.recentTurns(channel, p.agent, { since, before: b, limit });
-      out = [...got.filter((t) => !inMeetingGap(p, { id: t.id, created_at: iso(t.created_at) })), ...out];
-      if (got.length < limit) break;
-      b = got[0].id;
-    }
-    return out.slice(-limit);
-  };
+  /** A member's newest `limit` turns in the meeting, its gaps left out. A short page means the start. */
+  const memberTurns = (channel, p, { since, before, limit }) => (p.gaps?.length
+    ? store.turnsOutsideGaps(channel, p.agent, p.gaps, { since, before, limit })
+    : store.recentTurns(channel, p.agent, { since, before, limit }));
 
   /**
    * What reopening an ended meeting would do for each of its agents, for
@@ -8935,7 +8949,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       if (away) return no(away.code, away.error);
       if (h.outside_pid) return no('held_by_editor', `${persona}'s conversation is open in another app. Quit it there first.`);
       const on = h.sdk_session_id && !String(h.sdk_session_id).startsWith('host:') ? h.sdk_session_id : null;
-      if (!p.session_id || on === p.session_id) return { agent: p.agent, persona, ok: true, state: 'joined', session_id: on ?? p.session_id ?? null };
+      // On it, and staying: a reopen of it still on its way (the wrong meeting
+      // reopened and ended a moment ago) is about to take it off again, so it
+      // is asked for like any other (QA, 0.19.2: it stood in the right meeting
+      // on the wrong one's conversation for good).
+      if (!p.session_id || (on === p.session_id && !store.openReopens(channel, p.agent))) return { agent: p.agent, persona, ok: true, state: 'joined', session_id: on ?? p.session_id ?? null };
       if (theirs(p.agent)) return no('desk_not_yours', `${persona} is another operator's, and on another conversation now: only they can reopen the one it had here.`);
       const busy = startNewBusy(channel, p.agent, h, persona, { resume: true });
       const check = switchable(h, last.find((t) => t.channel === channel && t.agent === p.agent) ?? null, nowMs, { editorOk: false });
@@ -8955,21 +8973,37 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * and then the agent is not in the meeting (kept absent for the next
    * Resume, or dropped when its conversation is gone) and a `not_resumed`
    * note says why, in the host's words.
+   *
+   * An agent can have more than one reopen on its way: the wrong meeting
+   * reopened, ended, and the right one reopened before the first had finished.
+   * Then it is on the first one's conversation for a while, and an error said
+   * may be the first one's. Read as this one's answer, the agent was taken out
+   * of the right meeting for good, with a reason that wasn't so (QA, 0.19.2).
+   * So nothing of that is final while a reopen of it is unfinished, nor for
+   * RESUME_SETTLE_MS after the last: a host's word that it finished and its
+   * word for where the desk is now are two requests. And only a host's own
+   * `conversation_gone` drops an agent: on another conversation it is absent.
    */
   const RESUME_WAIT_MS = Number(process.env.ORCH_RESUME_WAIT_MS) || 90_000;
+  const RESUME_SETTLE_MS = Number(process.env.ORCH_RESUME_SETTLE_MS) || 3000;
   function settleResumes(nowMs) {
     for (const [k, r] of live.resuming) {
       const room = store.meeting(r.room);
       const part = room?.participants.find((p) => p.agent === r.agent);
       if (!room || room.ended_at || !part || part.absent) { live.resuming.delete(k); continue; }
       const on = store.hostedDesk(r.channel, r.agent)?.sdk_session_id ?? null;
-      if (on === r.want) { live.resuming.delete(k); continue; }
-      const said = store.recentTurns(r.channel, r.agent, { since: r.base, limit: 20 }).find((t) => t.role === 'error') ?? null;
-      const other = on && on !== r.from && !String(on).startsWith('host:');
+      if (store.openReopens(r.channel, r.agent)) r.quietAt = null; else r.quietAt ??= nowMs;
+      const settled = r.quietAt != null && nowMs - r.quietAt >= RESUME_SETTLE_MS;
+      // `behind`: it can be where it was before the earlier reopen took it
+      // away, so being there is an answer only once both are finished.
+      if (on === r.want && (!r.behind || settled)) { live.resuming.delete(k); continue; }
+      const errors = store.recentTurns(r.channel, r.agent, { since: r.base, limit: 20 }).filter((t) => t.role === 'error');
+      const said = (r.behind ? (settled ? errors.at(-1) : null) : errors[0]) ?? null;
+      const other = settled && on && on !== r.from && !String(on).startsWith('host:');
       if (!said && !other && nowMs - r.at < RESUME_WAIT_MS) continue;
       live.resuming.delete(k);
-      const gone = said?.code === 'conversation_gone' || (!said && other);
-      const text = said ? said.text.replace(/^not reopened\s*[—-]\s*/, '') : other ? 'its conversation is gone from its folder' : `its computer had not reopened it after ${Math.round(RESUME_WAIT_MS / 1000)} seconds`;
+      const gone = said?.code === 'conversation_gone';
+      const text = said ? said.text.replace(/^not reopened\s*[—-]\s*/, '') : other ? 'its computer opened another conversation instead' : `its computer had not reopened it after ${Math.round(RESUME_WAIT_MS / 1000)} seconds`;
       store.setMeetingParticipants(room.id, gone ? room.participants.filter((p) => p.agent !== r.agent) : room.participants.map((p) => (p.agent === r.agent ? { ...p, session_id: r.want, absent: true } : p)));
       store.addMeetingNote(room.id, r.agent, null, 'not_resumed', text);
       for (const w of store.meetingHeld().filter((x) => x.meeting_id === room.id && x.agent === r.agent)) {
@@ -9286,7 +9320,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const last = new Map(store.lastTurns().filter((t) => t.channel === room.channel).map((t) => [t.agent, t.id]));
     for (const x of after) {
       const h = store.hostedDesk(room.channel, x.agent);
-      live.resuming.set(`${room.id}|${x.agent}`, { room: room.id, channel: room.channel, agent: x.agent, want: x.session_id, from: h?.sdk_session_id ?? null, base: last.get(x.agent) ?? 0, at: nowMs });
+      // `behind`: an earlier reopen of it is still on its way (settleResumes).
+      live.resuming.set(`${room.id}|${x.agent}`, { room: room.id, channel: room.channel, agent: x.agent, want: x.session_id, from: h?.sdk_session_id ?? null, base: last.get(x.agent) ?? 0, at: nowMs, behind: store.openReopens(room.channel, x.agent) > 0 });
       store.logAdmin(room.channel, 'desk.reopen', { actor: actorOf(req), target: x.agent, detail: `${x.session_id} (its meeting was reopened)` });
       // `exact`: a conversation no longer on disk is said, and the desk is
       // left on the one it has. A host from before opens the folder's newest

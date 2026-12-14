@@ -19,7 +19,7 @@ const KEY = 'traffic-suite-key';
 const SECRET = 'c'.repeat(64);
 const DB = `./data/traffic-${process.pid}.db`;
 const DB2 = `./data/traffic-unread-${process.pid}.db`;
-const rmDb = () => { for (const d of [DB, DB2]) for (const e of ['', '-wal', '-shm']) rmSync(d + e, { force: true }); };
+const rmDb = () => { for (const d of [DB, DB2, `${DB2}-many.db`]) for (const e of ['', '-wal', '-shm']) rmSync(d + e, { force: true }); };
 
 let failures = 0;
 const assert = (cond, msg, extra = '') => { console.log(`  ${cond ? '✓' : '✗'} ${msg}${cond || !extra ? '' : `  (${extra})`}`); if (!cond) failures++; };
@@ -103,6 +103,22 @@ console.log('\nthe answer\'s shape');
     assert(!('since' in c.answer('v', since, again)), `${why}: everything, never a guess`);
   }
   assert(!('since' in c.answer('another', back.rev, again)), 'another viewer\'s rev: everything');
+  // With a number this view has reached: its own number is then no defence,
+  // only the view's name and the run's are (QA, 0.19.2: without these rows
+  // both guards came out with the suite red by a TypeError or not at all).
+  {
+    const grown = (run, key) => { let a = run.answer(key, '', b()); for (let i = 2; i < 6; i++) { const x = b(); x.channels[0].desks[0].n = i; a = run.answer(key, a.rev, x); } return a; };
+    const num = (rev) => Number(rev.split('.')[2]);
+    const run = makeChanges({ lists: { desks: 'agent' } });
+    const low = run.answer('mine', '', b()); const high = grown(run, 'theirs');
+    const last = b(); last.channels[0].desks[0].n = 5;
+    const got = run.answer('theirs', low.rev, last);
+    eq([num(low.rev) < num(high.rev), 'since' in got, got.channels], [true, false, last.channels], 'another view\'s rev with a number this view is past: everything');
+    const next = makeChanges({ lists: { desks: 'agent' } });
+    const now = grown(next, 'mine');
+    const after = next.answer('mine', low.rev, last);
+    eq([low.rev.split('.')[1] === now.rev.split('.')[1], num(low.rev) < num(now.rev), 'since' in after, after.channels], [true, true, false, last.channels], 'a rev from before a restart, its view\'s name the same and its number one the new run is past: everything');
+  }
   for (let i = 0; i < 40; i++) c.answer(`g${i}`, '', b());
   assert(c.views.size <= 24 && !('since' in c.answer('v', back.rev, again)), 'views are bounded, and one that was forgotten is read whole');
 }
@@ -198,6 +214,36 @@ console.log('\nunread, kept between reads, equals the same count made from nothi
   other.close(); db.close();
 }
 
+console.log('\nunread messages, past the most that are answered');
+{
+  // Floors nobody polls: thirty of them held 60,000 message bodies for an
+  // answer of 2,000 (QA, 0.19.2). The answer is the old query's, and no floor
+  // after the last row answered is read or kept.
+  const { openDb } = await import('../src/db.js');
+  const { unreadOf } = await import('../src/unread.js');
+  const DB3 = `${DB2}-many.db`;
+  const db = openDb(DB3);
+  const old = db.prepare(`SELECT a.channel, a.agent, m.id, m.from_agent AS "from", m.to_agent AS "to", m.body, m.created_at
+     FROM agents a JOIN messages m ON m.channel = a.channel AND m.id > a.poll_cursor
+      AND (m.to_agent = a.agent OR (m.to_agent IS NULL AND m.from_agent != a.agent AND (m.audience IS NULL OR instr(m.audience, ',' || a.agent || ',') > 0)))
+    WHERE a.retired_at IS NULL ORDER BY a.channel, a.agent, m.id DESC LIMIT 2000`);
+  const ins = db.prepare('INSERT INTO messages (channel, from_agent, body) VALUES (?, ?, ?)');
+  const F = ['f1', 'f2', 'f3', 'f4', 'f5', 'f6'];
+  db.transaction(() => { for (const f of F) { db.prepare('INSERT INTO agents (channel, agent) VALUES (?, ?)').run(f, 'left'); for (let i = 0; i < 900; i++) ins.run(f, 'x', `"${f} ${i}"`); } })();
+  const u = unreadOf(db);
+  const same = () => JSON.stringify(u.messages()) === JSON.stringify(old.all());
+  eq([same(), u.messages().length, u.heldMessages()], [true, 2000, 2700], 'six floors of 900 unread: the 2,000 the old query answers, with three floors read and not six');
+  ins.run('f6', 'x', '"past the end"');
+  const past = [same(), u.heldMessages()];
+  db.prepare("UPDATE agents SET poll_cursor = 1000000 WHERE channel IN ('f1', 'f2')").run();
+  const moved = [same(), u.messages()[0].channel, u.heldMessages()];
+  db.prepare("UPDATE agents SET poll_cursor = 0 WHERE channel IN ('f1', 'f2')").run();
+  eq([past, moved, same(), u.heldMessages()], [[true, 2700], [true, 'f3', 2700], true, 2700], 'and as the floors ahead are read and fill again: the same rows, and never more kept than that');
+  db.prepare("UPDATE agents SET poll_cursor = 1000000 WHERE channel IN ('f1', 'f2', 'f3', 'f4')").run();
+  eq([same(), u.messages().at(0).body, u.messages().length], [true, '"f5 899"', 1801], 'a floor that was past the end is read whole once it isn\'t, with what was said to it meanwhile');
+  db.close();
+}
+
 console.log('\nthe two routes, on a real board');
 const start = (extra = {}) => spawn(process.execPath, ['src/server.js'], { env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DB_PATH: DB, ORCH_AUTH_TOKEN: KEY, ORCH_RELAY_SECRET: SECRET, ...extra }, stdio: ['ignore', 'ignore', 'inherit'] });
 const up = async () => { for (let i = 0; i < 100; i++) { try { if ((await fetch(`${B}/health`)).ok) return true; } catch { /* not yet */ } await sleep(100); } return false; };
@@ -265,16 +311,18 @@ try {
   const [hq] = (await get('/api/buildings')).body.buildings;
   const lab = (await post('/api/admin/building/create', { name: 'Lab' })).id;
   await post('/api/admin/floor/building', { channel: 'beta', building: lab });
+  // An answer that is changes has no list of floors: said as that, so a row reads red and the suite goes on.
+  const floorsIn = (b) => (Array.isArray(b.channels) ? b.channels.map((c) => c.channel) : 'changes, not floors');
   const gail = (buildings) => signed({ op: 'op_gail', name: 'Gail', role: 'guest', buildings });
   for (const path of ['/api/floor', '/api/state']) {
     const g = boardReader(path);
     const both = await g.read((u) => get(u, gail([hq.id, lab])).then((x) => x.body));
     eq([...both.channels.map((c) => c.channel)].sort(), ['alpha', 'beta'], `${path}: a guest whose card opens both buildings has both floors`);
     const cut = await get(`${path}?since=${g.held().rev}`, gail([hq.id]));
-    eq(['since' in cut.body, cut.body.channels.map((c) => c.channel)], [false, ['alpha']], 'its card cut to one building: everything again, and the other floor is not in it');
+    eq(['since' in cut.body, floorsIn(cut.body)], [false, ['alpha']], 'its card cut to one building: everything again, and the other floor is not in it');
     const own = await get(`${path}?since=`);
     const theft = await get(`${path}?since=${own.body.rev}`, gail([hq.id]));
-    eq(['since' in theft.body, theft.body.channels.map((c) => c.channel)], [false, ['alpha']], 'and the owner\'s rev in a guest\'s hands is answered with the guest\'s own view, whole');
+    eq(['since' in theft.body, floorsIn(theft.body)], [false, ['alpha']], 'and the owner\'s rev in a guest\'s hands is answered with the guest\'s own view, whole');
     const back = await g.read((u) => get(u, gail([hq.id, lab])).then((x) => x.body));
     await post('/api/admin/floor/building', { channel: 'beta', building: hq.id });
     await post('/api/admin/floor/building', { channel: 'alpha', building: lab });
@@ -301,6 +349,26 @@ try {
   assert(await up(), 'the board is started again');
   const again = await readIt();
   eq([had.whole, r.stats.whole, r.stats.changes - had.changes, firstDifference({ ...again, rev: 0 }, { ...(await get('/api/floor')).body, rev: 0 })], [1, 2, 0, null], 'a board that restarted sends everything once, and the page has it right');
+  // The same, for a page whose number the new board has already passed: one
+  // that slept through the restart, or any page on a board that is busy.
+  {
+    const num = (rev) => Number(rev.split('.')[2]);
+    const slept = boardReader('/api/floor');
+    await slept.read((u) => get(u).then((x) => x.body));
+    const held = slept.held().rev;
+    await down(server); server = start();
+    assert(await up(), 'the board is started once more');
+    let now = (await get('/api/floor?since=')).body.rev;
+    for (let i = 0; i < 60 && num(now) <= num(held); i++) {
+      await post(`/api/admin/channel/${i % 2 ? 'unarchive' : 'archive'}`, { channel: 'beta' });
+      now = (await get(`/api/floor?since=${now}`)).body.rev;
+    }
+    const was = slept.stats.whole;
+    const got = await slept.read((u) => get(u).then((x) => x.body));
+    eq([num(now) > num(held), slept.stats.whole - was, firstDifference({ ...got, rev: 0 }, { ...(await get('/api/floor')).body, rev: 0 })], [true, 1, null], `a page holding number ${num(held)} of the old run, on a board already at ${num(now)}: everything once, and the page has it right`);
+    await post('/api/admin/channel/unarchive', { channel: 'beta' });
+    await readIt();
+  }
 
   // The way back.
   await down(server); server = start({ ORCH_CHANGES: 'off' });

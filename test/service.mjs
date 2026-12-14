@@ -660,6 +660,56 @@ try {
     const act = (await (await fetch(`${B}/api/activity?limit=100`, { headers: hdr(guest()) })).json()).rows;
     assert(act.length > 0 && act.every((r) => r.channel === 'open-floor'), 'its activity feed is its floors\' only');
     eq((await (await fetch(`${B}/api/buildings`, { headers: hdr(guest()) })).json()).buildings.map((b) => b.id), [shared], 'GET /api/buildings: its building only');
+    {
+      // Renames (0.18.4's renamed[]): a guest had every one on the board until
+      // 0.19.2, because the list was made before its floors were cut.
+      const at = (h) => async (path) => (await fetch(`${B}${path}`, { headers: h })).json();
+      const mainB = (await at({})('/api/buildings')).buildings.find((b) => b.default).id;
+      const one = at(hdr(guest())); const none = at(hdr(guest({ buildings: [] }))); const main = at(hdr(guest({ buildings: [mainB] }))); const own = at({});
+      const says = (b) => (b.renamed ?? b.set?.renamed ?? []).map((x) => `${x.channel ?? ''}:${x.from}>${x.to}`).sort();
+      for (const f of ['rn-ours', 'rn-vault']) { await floor(B, f); }
+      await post(B, '/api/admin/floor/building', { channel: 'rn-ours', building: shared });
+      const start = { one: await one('/api/floor?since='), none: await none('/api/floor?since='), own: await own('/api/floor?since=') };
+      eq([says(start.one), says(start.none), says(start.own)], [[], [], []], 'the fixture: nothing is renamed yet');
+      const rn = async (path, body) => (await json(await post(B, path, body))).status;
+      eq([await rn('/api/admin/rename/agent', { channel: 'rn-ours', agent: 'dev', to: 'dev-ours' }), await rn('/api/admin/rename/agent', { channel: 'rn-vault', agent: 'dev', to: 'dev-vault' }),
+        await rn('/api/admin/rename/floor', { channel: 'rn-ours', to: 'rn-ours-now' }), await rn('/api/admin/rename/floor', { channel: 'rn-vault', to: 'rn-vault-now' })], [200, 200, 200, 200], 'the fixture: an agent and a floor renamed in each of two buildings');
+      const ours = [':rn-ours>rn-ours-now', 'rn-ours-now:dev>dev-ours']; const vault = [':rn-vault>rn-vault-now', 'rn-vault-now:dev>dev-vault'];
+      eq([says(await one('/api/floor')), says(await one(`/api/floor?since=${start.one.rev}`))], [ours, ours], 'a guest of one building is told of its own floors\' renames, whole and as changes');
+      const nothing = [await none('/api/floor'), await none(`/api/floor?since=${start.none.rev}`)];
+      eq([says(nothing[0]), /rn-/.test(JSON.stringify(nothing))], [[], false], 'a guest whose card opens nothing is told of none, and no renamed floor is named anywhere in its answer');
+      eq([says(await main('/api/floor')), says(await own('/api/floor')), says(await own(`/api/floor?since=${start.own.rev}`))], [vault, [...ours, ...vault].sort(), [...ours, ...vault].sort()], 'a guest of the other building has the other two, and the owner all four, both ways');
+      // The same names by the other doors a guest has.
+      const mine = JSON.stringify([await one('/api/floor'), await one('/api/state'), await one('/api/activity?limit=1000'), await one('/api/buildings')]);
+      eq([/vault/.test(mine), /renamed from rn-ours to rn-ours-now/.test(mine)], [false, true], 'nothing of the other building\'s renames on its floor, its state or its activity, and its own are in its activity');
+      const old = await json(await fetch(`${B}/api/floor/turns?channel=rn-vault&agent=dev-vault`, { headers: hdr(guest()) }));
+      eq([old.status, old.body?.code, /rn-vault/.test(JSON.stringify(old.body))], [403, 'relay_guest_scope', false], 'asked for by its old id, a floor outside its card is refused without being told what it is called now');
+      // The board's own rows are no floor's: they read as the default building's.
+      await post(B, '/api/admin/building/rename', { id: shared, name: 'Shared once' });
+      await post(B, '/api/admin/building/rename', { id: shared, name: 'Shared' });
+      const told = (rows) => rows.filter((r) => r.channel === '(server)').map((r) => r.kind);
+      const feed = (await main('/api/activity?limit=1000')).rows;
+      eq([told(feed), feed.length > 0, told((await own('/api/activity?limit=1000')).rows).includes('admin.building.rename')], [[], true, true], 'a guest of the default building has its floors\' activity and none of the board\'s own (another building\'s rename); the owner has them');
+      for (const c of ['rn-ours-now', 'rn-vault-now']) await post(B, '/api/admin/channel/delete', { channel: c, confirm: c });
+      // A floor deleted is in no building any more, so its rows read as the default one's.
+      const gone = (b, c) => b.rows.filter((x) => x.channel === c).map((x) => x.kind);
+      const [mAfter, gAfter, oAfter] = [await main('/api/activity?limit=1000'), await one('/api/activity?limit=1000'), await own('/api/activity?limit=1000')];
+      eq([gone(mAfter, 'rn-ours-now'), /rn-ours/.test(JSON.stringify(mAfter)), gone(gAfter, 'rn-vault-now'), gone(oAfter, 'rn-ours-now').includes('admin.channel.delete')], [[], false, [], true], 'a floor deleted from another building is named nowhere in a guest of the default building\'s activity; the owner still has it');
+      eq(gAfter.rows.length > 0 && mAfter.rows.length > 0, true, 'and each guest still has its own floors\' activity');
+      // The board's own name becomes a floor once an agent connects under it, and its rows are still the owner's alone.
+      const asServer = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-orchestratinator-key': KEY, 'x-channel': '(server)', 'x-agent': 'sly', ...hdr(guest({ op: 'op_sly', name: 'Sly', buildings: [mainB] })) };
+      await (await fetch(`${B}/mcp`, { method: 'POST', headers: asServer, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) })).text();
+      eq((await own('/api/state')).channels.some((c) => c.channel === '(server)'), true, 'the fixture: an agent of a guest\'s is on "(server)", so the board has a floor of that name');
+      eq([told((await main('/api/activity?limit=1000')).rows), told((await own('/api/activity?limit=1000')).rows).includes('admin.building.rename')], [[], true], 'and still none of the board\'s own rows is in a guest\'s activity; the owner has them');
+      await post(B, '/api/admin/channel/delete', { channel: '(server)', confirm: '(server)' });
+      // A floor that is not there yet is still one a guest of the default building's computer can bring its agent onto.
+      const PR = JSON.parse(readFileSync('package.json', 'utf8')).protocol;
+      const hh = { 'content-type': 'application/json', 'x-orchestratinator-key': KEY, ...hdr(guest({ op: 'op_newfloor', name: 'Nia', buildings: [mainB] })) };
+      const reg = await json(await fetch(`${B}/api/host/register`, { method: 'POST', headers: hh, body: JSON.stringify({ host_id: 'op_newfloor~pc', name: 'nia-pc', tmux: 'orch', protocol: PR, desks: [{ channel: 'rn-brand-new', agent: 'nia-dev', cwd: '/n/dev', session_id: 'nia-1' }] }) }));
+      eq([reg.status, ((await own('/api/floor')).channels.find((c) => c.channel === 'rn-brand-new')?.desks ?? []).map((d) => d.agent)], [200, ['nia-dev']], 'a guest\'s computer still brings its agent onto a floor nobody has been on');
+      await fetch(`${B}/api/relay/access`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(owner()) }, body: JSON.stringify({ op: 'op_newfloor', buildings: [] }) });
+      await post(B, '/api/admin/channel/delete', { channel: 'rn-brand-new', confirm: 'rn-brand-new' });
+    }
     await post(B, '/api/admin/prompt/create', { title: 'Owner only', content: 'the owner\'s own words' });
     eq((await (await fetch(`${B}/api/prompts`)).json()).prompts.length, 1, 'the fixture: the owner has a saved prompt');
     eq((await (await fetch(`${B}/api/prompts`, { headers: hdr(guest()) })).json()).prompts, [], 'the owner\'s saved prompts are not its');

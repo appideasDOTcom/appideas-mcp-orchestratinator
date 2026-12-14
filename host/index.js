@@ -2408,7 +2408,13 @@ class Host {
     }
     const restart = async () => {
       const until = Date.now() + 60_000;
-      while (this.outbox.length && Date.now() < until) { await this.flush(); if (this.outbox.length) await sleep(1000); }
+      // Flushed first, then read: a batch on the wire is out of the outbox
+      // until it fails, so an empty outbox alone is not "delivered".
+      for (;;) {
+        await this.flush();
+        if (!this.outbox.length || Date.now() > until) break;
+        await sleep(1000);
+      }
       log('update: exiting so launchd starts the new build');
       await this.stop();
       process.exit(0);

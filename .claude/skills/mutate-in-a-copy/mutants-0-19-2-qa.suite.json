@@ -1,0 +1,177 @@
+[
+ [
+  "0.19.2 QA: a board's run is not told apart",
+  "traffic",
+  "src/changes.js",
+  "const epoch = randomBytes(4).toString('hex');",
+  "const epoch = 'e';"
+ ],
+ [
+  "0.19.2 QA: every neglected floor's messages are read",
+  "traffic",
+  "src/unread.js",
+  "      if (rows.length >= max) { kept[what].delete(c); continue; }\n",
+  ""
+ ],
+ [
+  "0.19.2 QA: what is past the end stays kept",
+  "traffic",
+  "src/unread.js",
+  "      if (rows.length >= max) { kept[what].delete(c); continue; }\n",
+  "      if (rows.length >= max) continue;\n"
+ ],
+ [
+  "0.19.2 QA: a guest is told of every rename",
+  "service",
+  "src/floor.js",
+  "      out.renamed = out.renamed.filter((a) => keep.has(a.kind === 'agent' ? a.channel : a.to));\n",
+  ""
+ ],
+ [
+  "0.19.2 QA: an agent's rename is cut by its name",
+  "service",
+  "src/floor.js",
+  "keep.has(a.kind === 'agent' ? a.channel : a.to)",
+  "keep.has(a.to)"
+ ],
+ [
+  "0.19.2 QA: the owner's renames are cut as a guest's",
+  "service",
+  "src/floor.js",
+  "    out.renamed = (store.listAliases?.() ?? [])\n",
+  "    out.renamed = (guestOf(req) ? store.listAliases?.() ?? [] : [])\n"
+ ],
+ [
+  "0.19.2 QA: a refusal names the floor as it is called now",
+  "service",
+  "src/relay.js",
+  "'That floor is not in a building this guest\\'s card opens.'",
+  "`The floor \"${c}\" is not in a building this guest's card opens.`"
+ ],
+ [
+  "0.19.2 QA: no reopen is ever settled",
+  "floor",
+  "src/floor.js",
+  "  function settleResumes(nowMs) {\n",
+  "  function settleResumes(nowMs) {\n    return;\n"
+ ],
+ [
+  "0.19.2 QA: what was said at the desk is the meeting's",
+  "floor",
+  "src/floor.js",
+  "(p.gaps?.length\n    ? store",
+  "(false\n    ? store"
+ ],
+ [
+  "0.19.2 QA: the preview is what was said at the desk",
+  "floor",
+  "src/floor.js",
+  " && !inMeetingGap(p, { id: t.id, created_at: t.at })",
+  ""
+ ],
+ [
+  "0.19.2 QA: an unfinished reopen is not waited for",
+  "floor",
+  "src/floor.js",
+  "if (store.openReopens(r.channel, r.agent)) r.quietAt = null; else r.quietAt ??= nowMs;",
+  "r.quietAt ??= nowMs - 60_000;"
+ ],
+ [
+  "0.19.2 QA: finished is read as arrived",
+  "floor",
+  "src/floor.js",
+  "nowMs - r.quietAt >= RESUME_SETTLE_MS",
+  "true"
+ ],
+ [
+  "0.19.2 QA: the first reopen's refusal is the second's",
+  "floor",
+  "src/floor.js",
+  "const said = (r.behind ? (settled ? errors.at(-1) : null) : errors[0]) ?? null;",
+  "const said = errors[0] ?? null;"
+ ],
+ [
+  "0.19.2 QA: an older refusal is read before the last reopen is finished",
+  "floor",
+  "src/floor.js",
+  "settled ? errors.at(-1) : null",
+  "errors.at(-1)"
+ ],
+ [
+  "0.19.2 QA: a refusal waits for its work to be finished",
+  "floor",
+  "src/floor.js",
+  "const said = (r.behind ? (settled ? errors.at(-1) : null) : errors[0]) ?? null;",
+  "const said = (settled ? errors.at(-1) : null) ?? null;"
+ ],
+ [
+  "0.19.2 QA: on another conversation is gone for good",
+  "floor",
+  "src/floor.js",
+  "const gone = said?.code === 'conversation_gone';",
+  "const gone = said?.code === 'conversation_gone' || (!said && other);"
+ ],
+ [
+  "0.19.2 QA: a gap ends at no line",
+  "floor",
+  "src/db.js",
+  "                WHERE turns.id <= json_extract(g.value, '$.to')\n                  AND julianday",
+  "                WHERE julianday"
+ ],
+ [
+  "0.19.2 QA: a board away as the plugin step ends is not waited for",
+  "update",
+  "host/index.js",
+  "        await this.flush();\n        if (!this.outbox.length || Date.now() > until) break;",
+  "        if (!this.outbox.length || Date.now() > until) break;\n        await this.flush();"
+ ],
+ [
+  "0.19.2 QA: a name that is no floor is the default building's",
+  "service",
+  "src/floor.js",
+  "channels.filter((c) => here.has(c) && c !== SERVER_CHANNEL)",
+  "channels"
+ ],
+ [
+  "0.19.2 QA: a guest's computer may join only a floor already there",
+  "service",
+  "src/floor.js",
+  "if (guest && !guestReach(store, guest, [channel]).has(channel)) return false;",
+  "if (guest && !guestFloors(store, guest, [channel]).has(channel)) return false;"
+ ],
+ [
+  "0.19.2 QA: on the conversation is joined, whatever is on its way",
+  "floor",
+  "src/floor.js",
+  "(on === p.session_id && !store.openReopens(channel, p.agent))",
+  "on === p.session_id"
+ ],
+ [
+  "0.19.2 QA: being there is final before the earlier reopen lands",
+  "floor",
+  "src/floor.js",
+  "if (on === r.want && (!r.behind || settled))",
+  "if (on === r.want)"
+ ],
+ [
+  "0.19.2 QA: on the conversation is asked for again, always",
+  "floor",
+  "src/floor.js",
+  "(on === p.session_id && !store.openReopens(channel, p.agent))",
+  "false"
+ ],
+ [
+  "0.19.2 QA: the board's own rows are a guest's once somebody is on \"(server)\"",
+  "service",
+  "src/floor.js",
+  "here.has(c) && c !== SERVER_CHANNEL",
+  "here.has(c)"
+ ],
+ [
+  "0.19.2 QA: the host opens the folder's newest, asked for exactly one that is gone",
+  "host",
+  "host/index.js",
+  "if (exact && sessionId) {",
+  "if (false && sessionId) {"
+ ]
+]

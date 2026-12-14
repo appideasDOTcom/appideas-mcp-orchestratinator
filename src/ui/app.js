@@ -1405,6 +1405,26 @@ function passesFilters(r) {
   return true;
 }
 
+/** The log is drawn on the rows view alone (styles.css hides it under the floor and the Teams view). */
+const logOnView = () => !/\bview-(floor|team)\b/.test(document.body.className);
+
+/**
+ * Put the log away with the view that shows it (QA's review of 0.19.2). It is
+ * read only while it is shown, so rows left in the hidden page were as old as
+ * the switch: a guest whose card had lost a building since still had that
+ * building's messages in the page, and saw them again on switching back until
+ * the next read. Emptied, with no "Nothing logged yet." in their place: until
+ * a read answers, that is not known, and the count says it is being read.
+ */
+function dropLog() {
+  if (ui.lastLogSig === null && !el.logBody.firstChild) return;
+  el.logBody.replaceChildren();
+  el.logCount.textContent = 'reading…';
+  el.loadMore.parentElement.classList.add('hidden');
+  ui.lastLogSig = null;
+}
+window.dropLog = dropLog;
+
 function renderLog(rows) {
   const visible = rows.filter(passesFilters);
   // Re-render only when the data actually changed. Every mutation moves a row's
@@ -3480,8 +3500,9 @@ async function tick({ background = false } = {}) {
     // The log is on the rows view alone (styles.css hides it under the floor
     // and the Teams view), and 200 rows of it were read every 2.5 s by every
     // window whatever it showed: 212 KB a time on costmo's board (0.19.2). So
-    // a window reads it while it shows it; setView asks at the switch.
-    const logShown = !/\bview-(floor|team)\b/.test(document.body.className);
+    // a window reads it while it shows it; setView empties it at the switch
+    // away (dropLog) and asks at the switch back.
+    const logShown = logOnView();
     const [state, activity] = await Promise.all([
       getState(),
       logShown ? logReader(`./api/activity?${qs}`, getJson) : null,
@@ -3495,7 +3516,9 @@ async function tick({ background = false } = {}) {
     renderUpdate(state);
     syncChannelFilter(state);
     renderChannels(state);
-    if (activity) renderLog(activity.rows);
+    // Shown still: a switch to the floor while this was being read has put the
+    // log away (dropLog), and an answer landing after it would fill it again.
+    if (activity && logOnView()) renderLog(activity.rows);
     el.dot.className = 'dot';
     el.dot.title = `connected · updated ${new Date().toLocaleTimeString()}`;
     pollFails = 0; pollHeldUntil = 0;

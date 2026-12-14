@@ -93,6 +93,9 @@ const startServer = () => spawn('node', ['src/server.js'], {
     ...process.env, PORT: String(PORT), DB_PATH,
     ORCH_AUTH_TOKEN: KEY, ORCH_AUTH_MODE: 'enforce', FLOOR_SESSION_TTL_MINUTES: '1',
     ORCH_TWIN_UNHEARD_MS: String(UNHEARD_MS),
+    // A meeting reopened by the board: how long a host has (settleResumes;
+    // 90 s on a real board).
+    ORCH_RESUME_WAIT_MS: '9000',
     // A floor window with no MCP session is asked to reconnect after this
     // long, and once more after the retry (reconnectDue; 20 s and 2 min on a
     // real board).
@@ -8370,6 +8373,158 @@ try {
   // page decides, lifted out of src/ui/teams.js, and the board's half, the
   // layout kept per operator and per building. A guest's own layout is in
   // test:service, which has a relay secret.
+  console.log('\na meeting reopened by the board: where each agent lands, and what is the meeting\'s (0.19.2)');
+  {
+    const RC = 'rs-ch';
+    const rHK = { 'content-type': 'application/json', 'x-orchestratinator-key': KEY };
+    const op = (path, body) => fetch(`${HOST}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      .then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
+    const desksR = ['ria', 'sol'].map((a) => ({ channel: RC, agent: a, cwd: `/repo/${a}`, session_id: `${a}-1` }));
+    await fetch(`${HOST}/api/host/register`, { method: 'POST', headers: rHK, body: JSON.stringify({ host_id: 'h-rs', name: 'rsbox', tmux: 'orch', protocol: PROTOCOL, boot: 'b1', desks: desksR }) });
+    const say = (...events) => fetch(`${HOST}/api/host/events`, { method: 'POST', headers: rHK, body: JSON.stringify({ host_id: 'h-rs', events: events.map((e) => ({ channel: RC, ...e })) }) });
+    const on = (agent, sid) => say({ type: 'session', agent, session_id: sid, cwd: `/repo/${agent}`, pid: 1 }, { type: 'state', agent, session_id: sid, state: 'idle' });
+    const poll = (done = []) => fetch(`${HOST}/api/host/work?host_id=h-rs&boot=b1&wait=0${done.length ? `&done=${done.join(',')}` : ''}`, { headers: rHK }).then((r) => r.json()).then((b) => (b.work ?? []).filter((w) => w.kind === 'reopen'));
+    const { default: Database } = await import('better-sqlite3');
+    const wdb = new Database(DB_PATH);
+    const at = (h) => new Date(Date.now() - h * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
+    const put = wdb.prepare("INSERT INTO turns (channel, agent, session_id, role, text, created_at) VALUES (?, ?, ?, 'assistant', ?, ?)");
+    const make = async (...agents) => (await op('/api/floor/meeting', { channel: RC, agents, hold: true })).body.room.id;
+    const end = (id) => op('/api/floor/meeting/end', { id, final: true });
+    const endedHours = (id, h) => wdb.prepare('UPDATE meeting_rooms SET ended_at = ? WHERE id = ?').run(at(h), id);
+    const resume = (id) => op('/api/floor/meeting/resume', { id });
+    const said = (r) => (r.body.results ?? []).map((x) => [x.agent, x.ok ? x.state : x.code]);
+    /** The meeting as a phone reads it: each member's place, its preview, and the notes it carries. */
+    const seen = async (id) => {
+      const m = (await floor()).meetings.find((x) => x.id === id);
+      const t = await fetch(`${HOST}/api/floor/meeting/turns?id=${id}`).then((r) => r.json());
+      return { in: (m?.members ?? []).map((x) => `${x.agent}${x.absent ? ' absent' : ''}${x.starting ? ' starting' : ''}`).sort(), preview: m?.preview?.text ?? null, notes: (t.notes ?? []).filter((x) => x.code === 'not_resumed').map((x) => [x.agent, x.text]) };
+    };
+    /** The same, read for `ms`: every different answer there was. */
+    const over = async (id, ms) => { const all = new Set(); for (const e = Date.now() + ms; Date.now() < e; await sleep(150)) all.add(JSON.stringify((await seen(id)).in)); return [...all].map((x) => JSON.parse(x)); };
+    const until = async (id, f, ms = 14_000) => { let x; for (const e = Date.now() + ms; Date.now() < e; await sleep(150)) { x = await seen(id); if (f(x)) return seen(id); } return x; };
+    const still = (y) => y.in.some((z) => z.includes('starting'));
+
+    // What is the meeting's: 20 lines in it, an End, 1,000 at ria's own desk, a Reopen.
+    await on('ria', 'ria-1'); await on('sol', 'sol-1');
+    const one = await make('ria', 'sol');
+    wdb.transaction(() => { for (let i = 0; i < 20; i++) put.run(RC, i % 2 ? 'sol' : 'ria', `${i % 2 ? 'sol' : 'ria'}-1`, `in the meeting ${i}`, at(3)); })();
+    await end(one); endedHours(one, 2);
+    wdb.transaction(() => { for (let i = 0; i < 1000; i++) put.run(RC, 'ria', 'ria-2', `at the desk ${i}`, at(1)); })();
+    await on('ria', 'ria-2');
+    await poll();
+    let r = await resume(one);
+    eq([r.status, said(r)], [200, [['ria', 'reopening'], ['sol', 'joined']]], 'the fixture: reopened, ria on its way back to the conversation it had there');
+    let x = await seen(one);
+    eq([x.in, x.preview], [['ria starting', 'sol'], 'in the meeting 19'], 'its newest line on the floor is the meeting\'s, not what ria said at its own desk since');
+    const lines = async (q) => (await fetch(`${HOST}/api/floor/meeting/turns?id=${one}&${q}`).then((y) => y.json())).rows;
+    const IN = Array.from({ length: 20 }, (_, i) => `in the meeting ${i}`);
+    eq((await lines('limit=80')).map((t) => t.text), IN, 'and the page before it holds everything said in it, 1,000 lines at a desk between');
+    const back = []; let before = null;
+    for (let i = 0; i < 12; i++) { const page = await lines(`limit=7${before ? `&before=${before}` : ''}`); back.unshift(...page.map((t) => t.text)); if (page.length < 7) break; before = page[0].id; }
+    eq(back, IN, 'paged back seven at a time: each line once, in order, to the start');
+    const w1 = await poll();
+    eq(w1.map((w) => [w.agent, w.payload.session_id]), [['ria', 'ria-1']], 'its computer is asked for that conversation');
+    await on('ria', 'ria-1'); await poll(w1.map((w) => w.id));
+    await say({ type: 'turn', agent: 'ria', session_id: 'ria-1', role: 'assistant', text: 'back in the meeting', at: new Date().toISOString(), uuid: 'rs-1' });
+    x = await until(one, (y) => !still(y));
+    eq([x.in, x.preview, x.notes, (await lines('limit=80')).at(-1).text], [['ria', 'sol'], 'back in the meeting', [], 'back in the meeting'], 'there: in the meeting and no longer starting, and what it says now is the meeting\'s');
+    await end(one);
+
+    // The wrong meeting reopened, ended, and the right one, before the first has finished.
+    const pair = async (a, b) => { await on('ria', a); const m = await make('ria'); await end(m); await on('ria', b); const n = await make('ria'); await end(n); await on('ria', `${b}-after`); await poll(); return [m, n]; };
+    const wrongThenRight = async ([m, n]) => { await resume(m); await end(m); await resume(n); return poll(); };
+    {
+      const [m, n] = await pair('ria-w', 'ria-r');
+      const w = await wrongThenRight([m, n]);
+      eq(w.map((y) => y.payload.session_id), ['ria-w', 'ria-r'], 'two reopens of one agent on their way: the wrong meeting\'s, then the right one\'s');
+      await on('ria', 'ria-w'); await poll([w[0].id]);
+      eq(await over(n, 2600), [['ria starting']], 'on the wrong one\'s conversation meanwhile, it is still on its way to the right meeting');
+      await poll([w[1].id]);                       // its finish said before its place, which is another request
+      eq(await over(n, 2500), [['ria starting']], 'and while the second is said finished and not yet where it is');
+      await on('ria', 'ria-r');
+      eq([await until(n, (y) => !still(y)), await over(n, 2600)], [{ in: ['ria'], preview: null, notes: [] }, [['ria']]], 'then it is in the meeting, for good, and nothing is said of it');
+      await end(n);
+    }
+    {
+      const [m, n] = await pair('ria-w2', 'ria-r2');
+      const w = await wrongThenRight([m, n]);
+      await say({ type: 'error', agent: 'ria', code: 'conversation_gone', message: 'not reopened — its conversation is gone from its folder' }); await poll([w[0].id]);
+      eq(await over(n, 2600), [['ria starting']], 'the wrong one\'s refusal is not read as the right one\'s');   // past the sweep, which looks every 2 s
+      await on('ria', 'ria-r2'); await poll([w[1].id]);
+      x = await until(n, (y) => !still(y));
+      eq([x.in, x.notes], [['ria'], []], 'and it lands');
+      await end(n);
+    }
+    // The same slip, with the agent still on the right one's conversation: the
+    // meeting just ended is the right one, and the older one was pressed.
+    const onRight = async (a, b) => { await on('ria', a); const m = await make('ria'); await end(m); await on('ria', b); const n = await make('ria'); await end(n); await poll(); return [m, n]; };
+    {
+      const [m, n] = await onRight('ria-w3', 'ria-r3');
+      await resume(m); await end(m);
+      const r3 = await resume(n);
+      eq(said(r3), [['ria', 'reopening']], 'on the right conversation, with the wrong one\'s reopen still on its way: asked for, not "joined"');
+      const w = await poll();
+      eq(w.map((y) => y.payload.session_id), ['ria-w3', 'ria-r3'], 'so its computer has both, the right one last');
+      eq(await over(n, 2600), [['ria starting']], 'and it is not called back before either has landed');
+      await on('ria', 'ria-w3'); await poll([w[0].id]);
+      eq(await over(n, 2600), [['ria starting']], 'nor while it is on the wrong one');
+      await on('ria', 'ria-r3'); await poll([w[1].id]);
+      eq([await until(n, (y) => !still(y)), await over(n, 2600)], [{ in: ['ria'], preview: null, notes: [] }, [['ria']]], 'then it is back, on the right one, and nothing is said of it');
+      await end(n);
+    }
+    {
+      const [m, n] = await onRight('ria-w4', 'ria-r4');
+      await resume(m); await end(m); await resume(n);
+      const w = await poll();
+      await say({ type: 'error', agent: 'ria', code: 'conversation_gone', message: 'not reopened — its conversation is gone from its folder' }); await poll(w.map((y) => y.id));
+      x = await until(n, (y) => !still(y));
+      eq([x.in, x.notes, await over(n, 2600)], [['ria'], [], [['ria']]], 'the wrong one refused: it never left the right one, and is in the meeting with nothing said');
+      await end(n);
+      eq([said(await resume(n)), (await poll()).length, (await seen(n)).in], [[['ria', 'joined']], 0, ['ria']], 'and with nothing on its way, on its conversation is joined at once, as ever, and nothing is asked of its computer');
+      await end(n);
+    }
+    // What is an answer, still.
+    const lone = async (sid) => { await on('ria', sid); const m = await make('ria', 'sol'); await end(m); await on('ria', `${sid}-after`); await poll(); await resume(m); return [m, (await poll())[0]]; };
+    {
+      const [m, w] = await lone('ria-x');
+      await on('ria', 'ria-elsewhere'); await poll([w.id]);
+      x = await until(m, (y) => y.notes.length);
+      eq(x, { in: ['ria absent', 'sol'], preview: null, notes: [['ria', 'its computer opened another conversation instead']] }, 'its computer finished on another conversation: not in the meeting, kept for the next reopen, and said as what happened');
+      await end(m);
+      eq(said(await resume(m)).find(([a]) => a === 'ria'), ['ria', 'reopening'], 'and the next reopen asks for it again');
+      const [again] = await poll(); await on('ria', 'ria-x'); await poll([again.id]);
+      eq((await until(m, (y) => !still(y))).in, ['ria', 'sol'], 'and has it back');
+      await end(m);
+    }
+    {
+      const [m, w] = await lone('ria-y');
+      const sent = await op('/api/floor/meeting/send', { id: m, text: 'are you there', to: ['ria'] });
+      eq(sent.body.send?.results?.[0]?.held, 'starting', 'the fixture: a room message to it meanwhile is held');
+      const t0 = Date.now();                       // its work is not said finished here, on purpose
+      await say({ type: 'error', agent: 'ria', code: 'reopen_failed', message: 'not reopened — its Claude Code is in the middle of a turn' });
+      x = await until(m, (y) => y.notes.length);
+      eq([x.in, x.notes, Date.now() - t0 < 7000], [['ria absent', 'sol'], [['ria', 'its Claude Code is in the middle of a turn']], true], 'a refusal, with nothing else on its way, is said at once in its computer\'s words');
+      const held = (await fetch(`${HOST}/api/floor/meeting/turns?id=${m}`).then((y) => y.json())).sends.at(-1).results[0];
+      eq([held.ok, held.code], [false, 'not_resumed'], 'and the message held for it is said not sent');
+      await poll([w.id]); await end(m);
+    }
+    {
+      const [m, w] = await lone('ria-z');
+      await say({ type: 'error', agent: 'ria', code: 'conversation_gone', message: 'not reopened — its conversation is gone from its folder' }); await poll([w.id]);
+      x = await until(m, (y) => y.notes.length);
+      eq([x.in, x.notes], [['sol'], [['ria', 'its conversation is gone from its folder']]], 'a conversation its computer says is gone: out of the meeting\'s list, as before');
+      await end(m);
+    }
+    {
+      const [m, w] = await lone('ria-q');
+      x = await until(m, (y) => y.notes.length, 12_000);
+      eq([x.in, x.notes], [['ria absent', 'sol'], [['ria', 'its computer had not reopened it after 9 seconds']]], 'no word at all: the wait ends, with the reopen never finished');
+      await poll([w.id]); await end(m);
+    }
+    wdb.close();
+    await fetch(`${HOST}/api/host/register`, { method: 'POST', headers: rHK, body: JSON.stringify({ host_id: 'h-rs', name: 'rsbox', tmux: 'orch', protocol: PROTOCOL, boot: 'b1', desks: [] }) });
+  }
+
   console.log('\nthe Teams view (0.18.4)');
   {
     const tm = await (async () => {

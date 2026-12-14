@@ -212,7 +212,9 @@ export function createScope({ store }) {
         if (hid == null && /^\/api\/host\//.test(req.path)) return refuse(403, 'relay_host_id', 'A guest\'s host names itself on every call.');
       }
       for (const c of channelsNamed(req)) {
-        if (!inBuildings(req, c)) return refuse(403, 'relay_guest_scope', `The floor "${c}" is not in a building this guest's card opens.`);
+        // Not named: an old id is read as the new one before this (server.js),
+        // so the name here told a guest what a floor it cannot see is called now.
+        if (!inBuildings(req, c)) return refuse(403, 'relay_guest_scope', 'That floor is not in a building this guest\'s card opens.');
       }
     }
     // Work for a host is its own operator's to ask for (board.relay v5,

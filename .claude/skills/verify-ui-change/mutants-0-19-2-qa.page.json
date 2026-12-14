@@ -1,0 +1,38 @@
+[
+ [
+  "check-changes: the log is put away at the next poll, not at the switch",
+  "src/ui/floor.js",
+  "window.dropLog?.(); stopAttentionPoll();",
+  "stopAttentionPoll();"
+ ],
+ [
+  "check-changes: a put-away log says nothing is logged",
+  "src/ui/app.js",
+  "  el.logBody.replaceChildren();",
+  "  el.logBody.innerHTML = '<tr><td colspan=\"5\" class=\"empty\">Nothing logged yet.</td></tr>';"
+ ],
+ [
+  "check-changes: a put-away log keeps its count",
+  "src/ui/app.js",
+  "  el.logCount.textContent = 'reading…';\n",
+  ""
+ ],
+ [
+  "check-changes: an answer after the switch away fills the log",
+  "src/ui/app.js",
+  "if (activity && logOnView()) renderLog",
+  "if (activity) renderLog"
+ ],
+ [
+  "check-changes: a poll under way at the switch is taken as the log's read",
+  "src/ui/floor.js",
+  "(window.freshState ?? window.tick)?.()",
+  "window.tick?.()"
+ ],
+ [
+  "check-guest: a lost building's messages stay in the hidden log",
+  "src/ui/app.js",
+  "function dropLog() {\n",
+  "function dropLog() {\n  return;\n"
+ ]
+]

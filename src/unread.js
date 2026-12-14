@@ -95,11 +95,18 @@ export function unreadOf(db) {
     if (dirty.length) q.clean.run();
     channels ??= q.channels.all().map((r) => r.channel).sort();
   };
-  const read = (what) => {
+  /**
+   * `max`: no channel is read once that many rows are in hand, and what is
+   * kept for the channels after it is let go. The whole answer stops there, so
+   * they are in no answer; read and kept anyway, thirty floors nobody polls
+   * were 60,000 message bodies in memory for 2,000 answered (QA, 0.19.2).
+   */
+  const read = (what, max = Infinity) => {
     if (db.inTransaction) return all[what].all();
     settle();
     const rows = [];
     for (const c of channels) {
+      if (rows.length >= max) { kept[what].delete(c); continue; }
       let own = kept[what].get(c);
       if (!own) { own = q[what].all(c); kept[what].set(c, own); }
       for (const r of own) rows.push(r);
@@ -108,7 +115,9 @@ export function unreadOf(db) {
   };
   out = {
     counts: () => read('counts'),
-    messages: () => { const rows = read('messages'); return rows.length > MESSAGES_MAX ? rows.slice(0, MESSAGES_MAX) : rows; },
+    messages: () => { const rows = read('messages', MESSAGES_MAX); return rows.length > MESSAGES_MAX ? rows.slice(0, MESSAGES_MAX) : rows; },
+    /** How many message rows are kept: for the suite, which holds it near MESSAGES_MAX. */
+    heldMessages: () => [...kept.messages.values()].reduce((n, r) => n + r.length, 0),
   };
   perDb.set(db, out);
   return out;

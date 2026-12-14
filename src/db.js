@@ -1904,6 +1904,25 @@ export function makeStore(db) {
         ORDER BY id DESC
         LIMIT @limit`
     ),
+    // The same, for a member of a reopened meeting: the stretches it was at its
+    // own desk left out (meetingGap in src/floor.js; inMeetingGap is this rule
+    // for one turn). In the query and not read past in pages: an agent can say
+    // any number of things between an End and a Reopen, and a short page is
+    // how a reader knows it has reached the start (QA, 0.19.2).
+    turnsOutsideGaps: db.prepare(
+      `SELECT id, session_id, role, text, tool_name, via, code, created_at
+         FROM turns
+        WHERE channel = @channel AND agent = @agent AND id > @since AND id < @before
+          AND NOT EXISTS (SELECT 1 FROM json_each(@gaps) g
+                WHERE turns.id <= json_extract(g.value, '$.to')
+                  AND julianday(turns.created_at) > julianday(json_extract(g.value, '$.from')))
+        ORDER BY id DESC
+        LIMIT @limit`
+    ),
+    openReopens: db.prepare(
+      `SELECT COUNT(*) AS n FROM host_outbox
+        WHERE channel = ? AND agent = ? AND kind = 'reopen' AND done_at IS NULL AND created_at >= datetime('now', '-10 minutes')`
+    ),
     floorSessions: db.prepare(
       `SELECT session_id, channel, agent, cwd, transcript, model, permission_mode, git_branch,
               runner, pid, parent_session, effort, model_requested, effort_requested,
@@ -3314,6 +3333,10 @@ export function makeStore(db) {
     // phone opens a desk at its newest page and scrolls up for more).
     recentTurns: (channel, agent, { since = 0, before = null, limit = 80, sessions = null } = {}) =>
       q.recentTurns.all({ channel, agent, since, before: before ?? Number.MAX_SAFE_INTEGER, limit, sessions: sessions?.length ? JSON.stringify(sessions) : null }).reverse(),
+    turnsOutsideGaps: (channel, agent, gaps, { since = 0, before = null, limit = 80 } = {}) =>
+      q.turnsOutsideGaps.all({ channel, agent, gaps: JSON.stringify(gaps), since, before: before ?? Number.MAX_SAFE_INTEGER, limit }).reverse(),
+    /** How many reopens a host still owes this desk: asked, and not said finished. */
+    openReopens: (channel, agent) => n(q.openReopens.get(channel, agent).n),
     floorSessions: () => q.floorSessions.all(),
     lastTurns: () => q.lastTurns.all(),
     turnCounts: () => q.turnCounts.all(),

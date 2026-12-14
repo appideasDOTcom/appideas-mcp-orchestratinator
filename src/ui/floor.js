@@ -12920,7 +12920,7 @@
       b.setAttribute('aria-pressed', String(b.dataset.view === ui.view));
     }
     try { localStorage.setItem('orch.view', ui.view); } catch { /* not worth failing over */ }
-    if (ui.on) { stopAttentionPoll(); start(); } else { stop(); startAttentionPoll(); window.tick?.(); }  // app.js's: the log is read only while it is shown
+    if (ui.on) { window.dropLog?.(); stopAttentionPoll(); start(); } else { stop(); startAttentionPoll(); (window.freshState ?? window.tick)?.(); }  // app.js's: the log is read only while it is shown, and a poll already under way isn't reading it
     syncAddress();
     window.teamsShown?.(ui.view === 'team');
     // Draw what is already in hand at once: a switch waits for no poll.

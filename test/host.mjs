@@ -1943,6 +1943,28 @@ try {
   assert(launches(argvAtSecond).some((l) => l.includes(`--resume ${SESSION_B}`) && l.includes('--permission-mode auto')),
     `and in the permission mode the conversation was left in — ${JSON.stringify(launches(argvAtSecond))}`);
 
+  // `exact`, as a meeting reopened from a phone asks (0.19.2): that
+  // conversation or none. Every other reopen of one that is gone opens the
+  // folder's newest instead (resumable()).
+  {
+    const { default: Database } = await import('better-sqlite3');
+    const exactly = (sessionId) => {
+      const db = new Database(DB_PATH);
+      try { db.prepare(`INSERT INTO host_outbox (host_id, channel, agent, kind, payload) VALUES ('host-test-1', ?, 'free', 'reopen', ?)`).run(CH, JSON.stringify({ session_id: sessionId, exact: true, known: true })); } finally { db.close(); }
+    };
+    const GONE = '99999999-2222-3333-4444-555555555555';   // in no folder
+    const [pidThere, argvThere] = [pidIn(REPO), argvLog().length];
+    exactly(GONE);
+    const refused = await until(async () => (await turnRows()).find((r) => r.code === 'conversation_gone') ?? null, 35000);
+    eq(refused?.text, 'not reopened — its conversation is gone from its folder', 'asked for exactly a conversation that is gone, the host says so');
+    await sleep(WATCH_SETTLE_MS);
+    eq([pidIn(REPO), launches(argvThere), deskOf(await floor(), 'free')?.hosted?.session_id], [pidThere, [], SESSION_B], 'and the desk is left on the one it has: its Claude Code not ended, nothing else opened');
+    exactly(SESSION_B);
+    assert(await until(() => (launches(argvThere).some((l) => l.includes(`--resume ${SESSION_B}`)) ? true : null), 35000), 'one that is there is opened, asked for exactly');
+    assert(!!(await heldBy('free', 'floor', SESSION_B)), 'and the desk is on it');
+    await sleep(WATCH_SETTLE_MS);
+  }
+
   // A new conversation: nothing to resume, and the desk follows the id
   // Claude Code names at the first message.
   const SESSION_NEW = '44444444-dddd-3333-4444-555555555555';

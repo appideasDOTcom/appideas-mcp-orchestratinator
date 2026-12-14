@@ -113,5 +113,39 @@ await sleep(6000);
 const log = (await asked()).filter(([u]) => /activity\?limit=200/.test(u));
 ok(log.filter(([, b]) => b < 100).length >= 1, 'a page of it that has not moved is two fields', JSON.stringify(log));
 
+console.log('\nthe log is put away with its view (QA\'s review of 0.19.2)');
+// The page's own reads of the log are held for HOLD ms, so what stands between
+// a switch and its answer is long enough to read.
+await p.evalJs(`(() => { const f = window.fetch; window.HOLD = 0; window.fetch = async (u, o) => { if (window.HOLD && window.HOLDS.test(String(u))) await new Promise((r) => setTimeout(r, window.HOLD)); return f(u, o); }; window.HOLDS = /api\\/activity\\?limit=200/; })()`);
+const inLog = `(() => { const b = document.getElementById('log-body'); return { rows: b.querySelectorAll('tr').length, text: b.textContent.trim().slice(0, 60), count: document.getElementById('log-count').textContent, more: !document.getElementById('load-more').parentElement.classList.contains('hidden') }; })()`;
+const read = () => p.evalJs(`JSON.stringify(${inLog})`).then(JSON.parse);
+/** Switch to the rows view with its read held, and note every state the log is in from the press to the answer. */
+const back = (hold) => p.evalJs(`(async () => { const seen = new Set(); window.HOLD = ${hold}; document.querySelector('#view-switch .chip[data-view="board"]').click(); const t = Date.now(); while (Date.now() - t < ${hold - 300}) { const s = ${inLog}; seen.add(s.rows + ' rows|' + s.text + '|' + s.count); await new Promise((r) => requestAnimationFrame(r)); } window.HOLD = 0; return JSON.stringify([...seen]); })()`).then(JSON.parse);
+for (const view of ['floor', 'team']) {
+  await p.click(`#view-switch .chip[data-view="${view}"]`);
+  const away = await read();
+  ok(away.rows === 0, `on the ${view} view the page holds no row of it`, JSON.stringify(away));
+  await say('lab', 'ada', `said under the ${view} view`);
+  await sleep(3200);
+  ok((await read()).rows === 0, 'nor after the polls that follow');
+  const seen = await back(1500);
+  ok(seen.length === 1 && seen[0] === '0 rows||reading…', 'switched back, until the read answers: no old row, no "Nothing logged yet.", and the count says it is being read', JSON.stringify(seen));
+  await until(p, `/said under the ${view} view/.test(document.getElementById('log-body').textContent)`, 'the log again', 8000);
+  const full = await read();
+  ok(full.rows > 5 && /of \d+ loaded/.test(full.count), 'then the log, with what was said meanwhile', JSON.stringify(full));
+}
+// Away again while a read is under way: its answer must not fill the log.
+await p.evalJs(`window.HOLD = 1200; tick(); 1`); await sleep(200);
+await p.click('#view-switch .chip[data-view="floor"]');
+await sleep(2200);
+ok((await read()).rows === 0, 'a read that answers after the switch away fills nothing', JSON.stringify(await read()));
+await p.evalJs('window.HOLD = 0');
+// Auto-refresh off, and a poll under way at the press: nothing else would read it.
+await p.evalJs(`setAutoRefresh(false); window.HOLDS = /api\\/state/; window.HOLD = 1200; tick(); 1`); await sleep(200);
+await p.click('#view-switch .chip[data-view="board"]');
+await p.evalJs('window.HOLD = 0');
+ok(await until(p, `document.querySelectorAll('#log-body tr').length > 5`, 'the log', 8000).then(() => true, () => false), 'with auto-refresh off and a poll under way at the switch, the log is still read');
+await p.evalJs(`setAutoRefresh(true)`);
+
 console.log(`\n${fails ? 'FAIL' : 'PASS'} · ${fails ? `${fails} of ${total} red` : `${total} of ${total}`}`);
 process.exit(fails ? 1 : 0);

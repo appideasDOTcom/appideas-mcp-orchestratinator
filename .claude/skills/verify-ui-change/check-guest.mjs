@@ -384,9 +384,24 @@ if (process.env.CARD_FILE) {
   const names = await g.evalJs(`document.getElementById('hdr-pop').textContent`);
   ok(/Annex/.test(names) && /Shared/.test(names), 'and lists both buildings', names.replace(/\s+/g, ' ').slice(0, 120));
   await g.key('Escape');
+  // The activity log with both buildings on the card, then the floor, then the
+  // card cut: the log of the floor it lost must not be standing on the way back.
+  {
+    const h = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-orchestratinator-key': 'k', 'x-channel': 'alpha', 'x-agent': 'ada' };
+    const rpc = (id, method, params, sid) => fetch(`${direct}/mcp`, { method: 'POST', headers: { ...h, ...(sid ? { 'mcp-session-id': sid } : {}) }, body: JSON.stringify({ jsonrpc: '2.0', id, method, params }) });
+    const init = await rpc(1, 'initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'c', version: '1' } });
+    await init.text();
+    await (await rpc(2, 'tools/call', { name: 'send_message', arguments: { body: 'only for the annex' } }, init.headers.get('mcp-session-id'))).text();
+  }
+  await g.click('#view-switch .chip[data-view="board"]');
+  await until(g, `/only for the annex/.test(document.getElementById('log-body').textContent)`, 'the fixture: the log has the second building\'s message');
+  await g.click('#view-switch .chip[data-view="floor"]');
   writeFileSync(process.env.CARD_FILE, `${shared}`);
   await until(g, `!document.querySelector('#hdr-group [data-hpop="buildings"]')`, 'the building taken off: the button goes', 15000);
   ok(await g.evalJs(`window.__noReload === 1 && !document.querySelector('svg.room[data-channel="alpha"]')`), 'a building taken off the card leaves the page with no reload, and alpha is not drawn');
+  ok(await g.evalJs(`!/only for the annex/.test(document.documentElement.innerHTML)`), 'and its messages are nowhere in the page, the hidden activity log included (QA, 0.19.2)');
+  const seen = await g.evalJs(`(async () => { const f = window.fetch; window.fetch = async (u, o) => { if (/api\\/activity\\?limit=200/.test(String(u))) await new Promise((r) => setTimeout(r, 1200)); return f(u, o); }; let was = 0; document.querySelector('#view-switch .chip[data-view="board"]').click(); const t = Date.now(); while (Date.now() - t < 3500) { if (/only for the annex/.test(document.getElementById('log-body').textContent)) was += 1; await new Promise((r) => requestAnimationFrame(r)); } window.fetch = f; return JSON.stringify([was, document.querySelectorAll('#log-body tr').length > 0]); })()`).then(JSON.parse);
+  ok(seen[0] === 0 && seen[1], 'switched back to the rows view: never drawn, and its own building\'s log is', JSON.stringify(seen));
 } else ok(false, 'CARD_FILE is not set: run this through run-check-guest.sh');
 
 console.log(fails ? `\nFAIL · ${fails} of ${total} red` : `\nPASS · ${total} of ${total}`);

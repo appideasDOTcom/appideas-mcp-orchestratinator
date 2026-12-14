@@ -40,6 +40,16 @@ real use that is an npm-installed `claude.cmd` whose `mcp add` hangs past its
 60 s, read from the code and not staged. The native claude.exe is not
 affected. `host/agent.js` ends a desk with `taskkill /T /F`, which would do.
 
+## A program that ends well while a child of its own holds the pipe (2026-12-13)
+
+QA's review of 0.19.2 (PR #96, info, for the next version), measured: when a
+program exits 0 but something it started keeps its output open, `bounded`
+(`host/exec.js`) answers at the forced end with a failure and no output, where
+`execFile` answered with what was read. A `claude mcp add` like that would
+read as timed out although its entry was written. Nothing seen does it. The
+fix: at the forced end, if the program's exit code is 0, answer with what was
+read.
+
 ## Sign-in on a first run (2026-12-12)
 
 Found answering a question for the marketing room. Neither is started, and
