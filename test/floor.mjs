@@ -1018,6 +1018,31 @@ try {
     const mid = (await floor()).channels.find((c) => c.channel === CH)?.desks.find((x) => x.agent === 'turner');
     eq([mid?.working, mid?.waiting ?? null], [true, null], 'a desk in its turn with a long command reads working, not waiting, across a registration (the restart a board makes)');
     await ev({ type: 'waiting', waiting: null }, { type: 'state', state: 'idle' });
+
+    // 0.19.2, a real Windows walk: the plugin's hook reports through a process
+    // of its own and landed after the turn's end (the first message after an
+    // upgrade, a turn of under a second), so the desk read working after it
+    // had answered and a switch of conversation was refused.
+    const hook = (event, extra = {}) => fetch(`${HOST}/api/ingest`, { method: 'POST', headers: HK, body: JSON.stringify({ channel: CH, agent: 'turner', session_id: 'turner-s1', event, cwd: '/repo/turner', ...extra }) }).then((r) => r.status);
+    await ev({ type: 'holder', holder: 'floor', window: 'proc:4141', window_open: 'proc:4141' });
+    await ev({ type: 'state', state: 'working' }, { type: 'state', state: 'idle' });
+    eq([await hook('UserPromptSubmit'), await hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } })], [200, 200], 'the fixture: the turn has ended, and its hooks land after it');
+    eq(await seen(), ['idle', false], 'a hook that lands after the turn\'s end leaves the desk idle (0.19.2)');
+    await ev({ type: 'state', state: 'working' });
+    await hook('Stop');
+    eq(await seen(), ['working', true], 'the last turn\'s Stop landing in the next one leaves it working');
+    await ev({ type: 'state', state: 'idle' });
+    eq(await seen(), ['idle', false], 'and the host\'s word ends it');
+    await hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' }, agent_id: 'sub-1' });
+    eq(await seen(), ['working', true], 'a background subagent\'s tool, after its parent\'s turn, still reads working, as it did');
+    await ev({ type: 'state', state: 'idle' });
+    // No process of the host's: a terminal's or an editor's session, whose
+    // hooks are the only word there is.
+    await ev({ type: 'holder', holder: 'editor', window: null, pid: 4242, window_open: null });
+    await hook('UserPromptSubmit');
+    eq(await seen(), ['working', true], 'a desk held by a terminal goes by its hooks, whatever the host last said');
+    await hook('Stop');
+    eq(await seen(), ['idle', false], 'and its Stop ends it');
     await reg({ turns: true }, []);
   }
 
