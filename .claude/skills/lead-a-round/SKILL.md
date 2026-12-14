@@ -42,6 +42,10 @@ what each step needs so that nobody waits.
   still open. "Not measured" is a good answer and goes in the plan.
 - Tick a box in the plan when it is built **and** its check has run, with the
   reading beside it.
+- **A run that could put a window on costmo's screen** starts in the background,
+  ends at its first failure, and has the app's own error box turned off. One
+  that ran 40 launches in the foreground drew a box a minute, and its agent
+  could not read the messages asking it to stop (0.19.2, the morning after).
 - An unexplained red is read, not rerun until green. `repeat-suite.sh`
   (**mutate-in-a-copy**) found three old host faults in an afternoon.
 
@@ -63,12 +67,13 @@ fault, and an hour and a half of builds and reruns was done twice.
    `step-aside-probe.sh`, `sessions-probe.sh`, `state-probe.sh`
    (**measure-a-real-window**). About 25 minutes, beside other runs. Hash
    `~/.claude/settings.json` before and after.
-   **The two version mixes** go here too: the last release's test:host,
-   test:seats and test:update in two `git archive v<previous>` copies, one
-   with this tree's `host/` and one with its `src/`, on ports of their own
-   (`HOST_TEST_PORT`, `SEATS_TEST_PORT`, `UPDATE_TEST_PORT`), about 20
-   minutes. Then one real Claude Code probe of whatever this release added to
-   the work a host is asked for, run with the old host. CLAUDE.md, "Released as
+   **The two version mixes** go here too: `version-mixes.sh`
+   (**mutate-in-a-copy**), the last release's test:host, test:seats and
+   test:update with this tree's host and then with its board, about 20
+   minutes. And `saved-files.sh tree` (**measure-live-data**, 2.5 minutes): a
+   window on the board must not keep adding files to the disk. Then one real
+   Claude Code probe of whatever this release added to the work a host is asked
+   for, run with the old host. CLAUDE.md, "Released as
    v0.19.2", has the traps.
 5. Read git live, then name the commit to the room with its readings and what
    changed since the last one named. desktop-dev moves the pin and builds, and
@@ -82,6 +87,15 @@ the change is small, in one place, and somebody would see the fault; leave it
 when it changes how something else works, when one ordinary act clears it, and
 the last release has it too. Either way it is written down the same hour. A fix
 runs the whole suite again, then only the page checks that draw what changed.
+
+## The day it ships
+
+- The service deploy waits until costmo's own board runs the new version when
+  the change costs an older board more (0.19.2). That is the only board anybody
+  can see the version of: no telemetry.
+- costmo's first launch is read: the app's log for a wait, the board's
+  `/health`, one look at the agents. 0.19.2's one real fault was found there.
+- Open windows on **other** computers keep the old page until they are reloaded.
 
 ## Done
 

@@ -52,6 +52,10 @@ product. With the four changed in a copy, all 651 passed.
   same job there.
 - It deletes a database that is still open, which Windows refuses.
 
+`check-core.mjs --all` (**measure-the-desktop**, Windows) changes the last three
+in its own copy and unpacks with the committed endings. Take its `swaps` out
+once the suite is fixed.
+
 ## The version check's line on a very busy computer (2026-12-13)
 
 Seen in 0.19.2's round, and older than it: the host's check of a new Claude

@@ -192,6 +192,26 @@ is the whole round and holds its write-up until told. At 775672c the
 answer was owed and not sent, and QA wrote "I have no word from you". The
 moment a push lands, say whether it is whole, file by file if not.
 
+## When QA measures before the push (0.19.2, 2026-12-13)
+
+QA may hold the push until it has measured the tree: fixes are handed over
+uncommitted, and costmo is asked once. One hand-over message holds:
+
+- the base commit, `git diff | shasum -a 256`, and the sha256 of each **new**
+  file, since `git diff` leaves those out (`git ls-files -o --exclude-standard`);
+- for each fix, what it stops **and what must still be shown or sent** (its
+  inverse), each a row;
+- the suites on exactly those bytes, with counts, and which ran before the last
+  edit if any did;
+- what was read in the code and not run, said as that.
+
+**The tree stands still until QA answers.** A row asked for meanwhile is written
+and proven in a copy and comes as the next hand-over, which says which one it
+replaces. Three hand-overs in 0.19.2, and each kept the one before it valid
+until it arrived. Say a red to QA **before** rerunning it, with the row's name.
+After the push, QA compares the commit with those bytes, and the full gate runs
+on the commit.
+
 ## What the channel gets
 
 Announce ports before every run and release them after; QA stays off your

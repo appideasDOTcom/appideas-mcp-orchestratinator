@@ -1385,13 +1385,15 @@ eight findings and what they led to, each a rule now:
 **Versions mixed, both ways, is part of a release now** (compatibility is
 standing). From `git archive v<previous>`, one copy with this tree's `host/`
 and one with its `src/`, each running the previous release's own test:host,
-test:seats and test:update, about 20 minutes. For this release: all green,
+test:seats and test:update, about 20 minutes. It is one command,
+`version-mixes.sh` (**mutate-in-a-copy**). For this release: all green,
 and meeting-resume-probe.sh with the 0.18.6 host, the one path no suite
 covers. An old host does not know `exact`: asked for a conversation that is
 gone it restarts the agent on its folder's newest, and the meeting marks it
 absent after the 90 s wait. Nothing is lost; left as it is. Two traps:
-- **v0.18.6's test:host goes red at "the fixture: the board reads the turn"
-  by itself** (3 runs, plain 0.18.6 among them), then ends itself and the
+- **v0.18.6's test:host sometimes goes red at "the fixture: the board reads the
+  turn" by itself** (3 runs, plain 0.18.6 among them; green both ways the next
+  morning), then ends itself and the
   lane behind it with SIGTERM. It sends while the agent is still changing
   conversations and never reads the refusal ("open in another app", 409).
   This tree's test waits for the new Claude Code; give the old copy that wait
@@ -1422,7 +1424,8 @@ measured against the last release's page too.
 `?since=<rev>` made every changes-only answer a new address, `/api` carries no
 cache header, and costmo's app saved 831 files in its first 18 minutes on
 0.19.2; emptying them held the next start for 5 s. The round had counted bytes
-on the wire and never files on the disk. The fix is the first entry of
+on the wire and never files on the disk; `saved-files.sh`
+(**measure-live-data**) counts them now. The fix is the first entry of
 docs/backlog.md. Until it is in, a new polled address that changes each time
 sends `no-store` itself.
 
@@ -6982,8 +6985,10 @@ record.
   covered: an npm-installed `claude.cmd`.
 - **A core commit or patch is checked on the PC with one command**:
   `node .claude\skills\measure-the-desktop\windows\check-core.mjs [commit]
-  [--patch <file>]`, after a `git fetch` (2 min 25 s). It never touches the
-  clone and knows the rows that cannot pass on win32. `test:host`,
+  [--patch <file>]`, after a `git fetch` (2 min 25 s; `--all` adds the nine
+  other suites that run there, about 10 min, for a release's final commit).
+  It never touches the clone and knows the rows that cannot pass on win32.
+  `test:host`,
   `test:seats`, `test:update` and `test:agent` do not run there, so its PASS
   says nothing about their rows.
 - **Read a change to how the host starts or stops programs on Windows before
@@ -7003,8 +7008,11 @@ record.
   gitignored and works); a note is at most 2,000 characters. costmo will
   pull develop to the PC when a Windows lane needs the committed tree. A
   control missing there is usually the guest's view, not Windows (the PC is a
-  guest on the Mac's board): look for `role === 'guest'` in `src/ui` first. A
-  probe writes `~/.claude.json` back only if nobody changed it since it was
+  guest on the Mac's board): look for `role === 'guest'` in `src/ui` first. For
+  the same reason an agent there cannot read the board with curl: the address
+  in its binding answered `/mcp` only, and `/health` and `/api` read 404
+  (0.19.2). A probe writes `~/.claude.json` back only if nobody changed it
+  since it was
   read: every session on the PC writes that file.
 - **Paths are a machine's own.** The board (Linux, in a container) takes
   `/…` or a drive (`C:\` or `C:/`) as absolute and compares a drive path
@@ -7680,7 +7688,7 @@ operator's live floor.
   | auto-nudge (`autopilot*`, `desk_autopilot`, `/api/floor/autopilot`, the page's auto-nudge sections) | `test:autopilot`, `test:floor`, `test:service`, **check-autopilot.mjs**, and mobile-scratch-board's `check.sh`; the meeting bar's row also **check-plate-fit** and **check-meeting**; the rule on a real Claude Code, `autopilot-probe.sh` (**measure-a-real-window**) |
 | `src/uploads.js` | `test:floor`, and `test:host`, whose board runs it |
   | `host/uploads.js` | `test:host`, and `test:floor`, which reads its header |
-  | what changed (`src/changes.js`, `src/ui/changes.js`, `src/unread.js`, `src/feed.js`, `viewKey`), or a field added to `/api/floor` or `/api/state` | `test:traffic`, `test:service`, **check-changes**, `SINCE=1` on mobile-scratch-board's `check.sh`; the bytes, `load-before-after.sh` (**measure-live-data**) |
+  | what changed (`src/changes.js`, `src/ui/changes.js`, `src/unread.js`, `src/feed.js`, `viewKey`), or a field added to `/api/floor` or `/api/state` | `test:traffic`, `test:service`, **check-changes**, `SINCE=1` on mobile-scratch-board's `check.sh`; the bytes, `load-before-after.sh`, and the files a window saves, `saved-files.sh` (**measure-live-data**) |
   | a meeting reopened by the board (`resumePlan`, `settleResumes`, `meetingGap`, the host's `exact` reopen) | `test:floor`, `test:service`, `test:host`, mobile-scratch-board's `check.sh`; on a real Claude Code `meeting-resume-probe.sh` (**measure-a-real-window**) |
   | `host/install.sh`, `host/node.sh`, `host/run.sh` | `test:host` (its install rows, on stand-ins) |
   | what a guest is shown or let into (`guestFloors`, `guestReach`, a list added to `/api/floor`, `/api/state` or `/api/activity`) | `test:service`, `test:floor`, **check-guest**, **check-changes**; mutants `mutants-0-19-2-qa.suite.json` |

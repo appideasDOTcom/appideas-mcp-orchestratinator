@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Check a core commit on Windows: the suites that run here, then a real
-// meeting reopened by two real desks (haiku, hidden). About 4 minutes.
+// meeting reopened by two real desks (haiku, hidden). About 2.5 minutes, and
+// about 10 with --all, which adds the nine other suites that run here: the one
+// to use on a release's final commit.
 //
-//   node .claude\skills\measure-the-desktop\windows\check-core.mjs [commit] [--no-probe] [--keep] [--patch <file>]
+//   node .claude\skills\measure-the-desktop\windows\check-core.mjs [commit] [--all] [--no-probe] [--keep] [--patch <file>]
 //
 // The commit (origin/develop by default, `git fetch` first) is unpacked into
 // %TEMP%, never checked out here: this clone is the operator's. Exit 0 = no
@@ -29,7 +31,9 @@ const clone = must('git', run('git', ['rev-parse', '--show-toplevel']));
 const sha = must(`commit ${ref}`, run('git', ['-C', clone, 'rev-parse', '--verify', `${ref}^{commit}`]));
 const dir = join(tmpdir(), `orch-check-${sha.slice(0, 8)}`), tar = `${dir}.tar`;
 rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
-must('git archive', run('git', ['-C', clone, 'archive', '--format=tar', '-o', tar, sha]));
+// The committed line endings: a PC with core.autocrlf=true would write CRLF,
+// which the suites that read source by pattern (test:service) do not match.
+must('git archive', run('git', ['-c', 'core.autocrlf=false', '-C', clone, 'archive', '--format=tar', '-o', tar, sha]));
 // System32's tar: Git Bash's reads "C:" as another machine's name.
 must('tar', run(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', tar, '-C', dir])); rmSync(tar);
 if (patch) { must('git init', run('git', ['init', '-q'], { cwd: dir })); must('the patch', run('git', ['apply', patch], { cwd: dir })); }
@@ -39,7 +43,7 @@ console.log(`core ${sha}${patch ? ` + ${patch}` : ''}\n${process.platform}, Node
 
 let bad = 0;
 const suite = (name, args, extra = {}) => {
-  const t = Date.now(), r = run(process.execPath, args, { cwd: dir, ...extra, env: { ...env, ...extra.env } });
+  const t = Date.now(), r = run(process.execPath, args, { cwd: dir, timeout: 15 * 60e3, ...extra, env: { ...env, ...extra.env } });
   const out = `${r.stdout}\n${r.stderr}`; writeFileSync(join(dir, `${name.replace(/\W+/g, '-')}.log`), out);
   const reds = out.split('\n').filter((l) => l.includes('✗')), news = reds.filter((l) => !KNOWN.some((k) => l.includes(k)));
   const green = out.split('\n').filter((l) => l.includes('✓')).length;
@@ -60,6 +64,22 @@ if (test('rename.mjs')) suite('rename', ['test/rename.mjs']);
 const src = readFileSync(join(dir, 'test', 'claude.mjs'), 'utf8');
 writeFileSync(join(dir, 'test', 'claude-win.mjs'), src.replaceAll("hold('/one.jsonl')", "hold(String.fromCharCode(92) + 'one.jsonl')"));
 suite('claude', ['test/claude-win.mjs'], { env: { NODE_OPTIONS: `--import=${pathToFileURL(join(dir, '.claude', 'skills', 'measure-the-desktop', 'windows', 'sh-standins.mjs'))}` } });
+
+if (flag('--all')) {
+  // Three things in test:service that Windows does not have or allows only an
+  // administrator. Changed in this copy only; one that is gone from the suite
+  // (fixed there) is left alone, and said.
+  const swaps = [
+    ["symlinkSync(join(outside, 'secret.txt'), join(dir, 'link.txt'));", "symlinkSync(outside, join(dir, 'linkdir'), 'junction');"],
+    ["['link.txt', 'a link inside", "['linkdir/secret.txt', 'a link inside"],
+    ["['/etc/hosts', '/etc/hosts']", "['C:/Windows/System32/drivers/etc/hosts', 'the Windows hosts file']"],
+    ['rmSync(`${dbPath}${ext}`, { force: true });', '{ try { rmSync(`${dbPath}${ext}`, { force: true }); } catch {} }'],
+  ];
+  let svc = readFileSync(join(dir, 'test', 'service.mjs'), 'utf8');
+  for (const [a, b] of swaps) { if (svc.includes(a)) svc = svc.replaceAll(a, () => b); else console.log(`      test:service no longer has: ${a}`); }
+  writeFileSync(join(dir, 'test', 'service-win.mjs'), svc);
+  for (const s of ['floor', 'service', 'autopilot', 'admin', 'auth', 'board-log', 'markdown', 'plugin', 'capture']) if (test(`${s}.mjs`)) suite(s, [`test/${s === 'service' ? 'service-win' : s}.mjs`]);
+}
 
 const probe = join('.claude', 'skills', 'measure-a-real-window', 'meeting-resume-probe.mjs');
 if (!flag('--no-probe') && existsSync(join(dir, probe))) {

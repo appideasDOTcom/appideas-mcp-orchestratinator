@@ -1,6 +1,6 @@
 ---
 name: mutate-in-a-copy
-description: Prove a test fails without the behaviour it names — break the code in a copy of the repo outside the working tree, run the suite there, and read which assertion went red. Use whenever a task asks for "a named test that fails without it", before claiming a test covers something, and any time you are about to edit a file "just to see the test fail".
+description: Prove a test fails without the behaviour it names — break the code in a copy of the repo outside the working tree, run the suite there, and read which assertion went red. Use whenever a task asks for "a named test that fails without it", before claiming a test covers something, and any time you are about to edit a file "just to see the test fail". Also runs one section of test/floor.mjs with its mutants in minutes (section-mutants.mjs), and the last release's suites against this tree both ways (version-mixes.sh).
 ---
 
 # Breaking the code to check the tests — in a copy
@@ -684,6 +684,34 @@ against the copy's own scratch board, one mutant at a time.
   check-bulk-session, because the board refuses the same desks by the same
   rule (`switchable`) in the same words. Say so beside the list; do not
   weaken the board to make the page row bite.
+
+## One section of the floor suite, and the last release both ways (0.19.2, 2026-12-14)
+
+**`section-mutants.mjs` runs `test/floor.mjs`'s mutants on one section**, 20 to
+60 s each in place of 200 s, with a control first:
+
+```bash
+node .claude/skills/mutate-in-a-copy/section-mutants.mjs "a meeting reopened by the board" \
+  .claude/skills/mutate-in-a-copy/mutants-0-19-2-qa.suite.json [--only "<text in the entry's name>"]
+```
+
+The first argument is words of the section's own heading line. `does not stand
+alone` means the section leans on rows before it: use `run-mutants.mjs`. Use it
+while a fix is being shaped; the whole suite still runs once at the end.
+
+**`version-mixes.sh [v<previous>]`** runs the previous release's own test:host,
+test:seats and test:update with this tree's host on its board, then its host on
+this tree's board (about 20 minutes, a step of every release: **lead-a-round**).
+A red there is read against the old suite first: v0.18.6's test:host has a race
+of its own (CLAUDE.md, "Released as v0.19.2").
+
+**A row that samples must outlast what decides it.** A row watched for 1.8 s a
+thing the board settles on a 2 s sweep, so its mutant was green. Read the timer
+the code runs on before choosing how long to watch.
+
+**A green mutant can be the product's line that is not needed.** Two pointed at
+one line that did nothing, because another place had already done it. Taking the
+line out made the second mutant's own row go red.
 
 ## A batch that something kills (0.18.6, 2026-12-12)
 
