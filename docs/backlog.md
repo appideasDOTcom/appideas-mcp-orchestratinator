@@ -11,6 +11,18 @@ Code can read "1 of 32 checks differs" when the computer is very busy,
 with nothing in Claude Code changed. The line stands until it is dismissed or the next
 version. A check that differed could be run once more before it is said.
 
+## Quitting the app on Windows ends its host at once (2026-12-13)
+
+Measured by desktop-windows on 0.18.6 and 0.19.2. The app stops its host with
+SIGTERM (the desktop repo's `src/main/supervisor.ts:127` and `:130`), which on
+Windows is a kill. So `stop()` in `host/index.js` never runs there: a command
+an agent was running goes on after the app has gone (3 bash, 1 node seen),
+work in hand is not handed back, and the last read of the conversations is not
+made. The host already takes `{type:'stop'}` on its parent port; the app never
+sends it. The app's half, with walks of its own: a quit, a quit for an update,
+and a host that does not answer. The command's own processes may need ending
+too, since a Claude Code whose input closes leaves by itself.
+
 ## A program started through cmd.exe outlives its limit on Windows (2026-12-13)
 
 core-windows, measured on E3-PC15 with a ping under cmd: at a limit

@@ -1288,6 +1288,25 @@ the same place. One read at a time now. Found by a red that came once at a
 load of 250 ("a subagent file already on disk is not replayed", got 2) and
 was read, not rerun.
 
+**An agent read "working" with nothing running, two ways** (both older than
+this round; read on real Windows walks of the final build):
+- The plugin's hook reports through a process of its own, so a
+  UserPromptSubmit can land after the turn it speaks of. On a first turn of
+  under a second it put "working" back until the host's next registration,
+  and a switch of conversation was refused. On an agent the host runs, the
+  conversation's own hook now never says the opposite of the host's last
+  word (`late` in `ingestHookEvent`); a subagent's hooks (`agent_id`) and a
+  terminal's are as they were.
+- A command as the newest line counted as a turn running whatever ran
+  (`isWorking`). It counts now only where the host's Claude Code or a
+  terminal runs. A fixture that wants an agent mid-turn says its process, as
+  a real host does (a `holder` event with `proc:<pid>`).
+
+Left for the next version, by coordinator's call: **on Windows a quit of the
+app ends the host at once** (the app's SIGTERM is a kill there), so the
+host's own stop never runs and a command an agent started runs on. The host
+already listens for `{type:'stop'}`; the app never sends it.
+
 **A pick could show another conversation for a moment** (`changing` in
 `host/index.js` and `Desk.watch`; older than this round). Between a desk's
 old Claude Code ending and the picked one starting it runs none, and the
