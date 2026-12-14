@@ -690,10 +690,11 @@ against the copy's own scratch board, one mutant at a time.
 Three batches of `test:host` mutants were ended by SIGTERM in one morning,
 each about six minutes into a suite, with every process of that lane's group
 taken and other lanes left alone. It was not the background command's limit
-(that was two hours), and nothing in test:host or the host signals its own
-group. **Who sent it is not known.** A process list saved at the moment
-showed nothing of the kind outside the lane, and it has not happened since
-each suite got a group of its own.
+(that was two hours). **Who sent it was found on 2026-12-13: test:host itself.** Its row that
+ends a desk's Claude Code mid-turn read the pid as 0 when an earlier row had
+gone red, and `process.kill(0)` is the sender's whole process group: npm, the
+runner and the lane. The row signals only a pid it read now. So a suite cut
+this way had a red of its own first; read that.
 
 - **`run-mutants.mjs` now starts every suite in its own process group**,
   writes its output straight to its file, and reads a suite ended by a signal
@@ -715,3 +716,32 @@ each suite got a group of its own.
 One survives, "an old conversation resumed and left alone counts as spoken
 in". It is a missing row and not a second guard; docs/backlog.md says which
 row to write.
+
+## A suite repeated
+
+`repeat-suite.sh <suite> <times> [lanes]` runs one suite over and over in a
+copy, stops at the first red and keeps that run's whole log. With lanes it
+makes a load of its own (`load.mjs`; 80 lanes read 250 to 330 here). Use it for
+a red that came once, and for an afternoon on `host`, which has the most that
+only timing shows:
+
+```
+.claude/skills/mutate-in-a-copy/repeat-suite.sh host 20 80
+```
+
+- In 0.19.2 it found three faults older than the round, each of which had been
+  one unexplained red. So a red it finds is read: the first red row, the host's
+  log beside it, and what the row before it left behind.
+- A row that sends something a later row depends on asserts the answer. One
+  cascade was a message the board had refused in words, with the answer unread.
+- When the row points at two pieces of code overlapping, hold the gap open with
+  a seam (`ORCH_HOST_READ_GAP_MS`, `ORCH_HOST_REOPEN_GAP_MS`), so the fault is
+  seen every run and its mutant is red every time.
+
+**A row whose fixture never arrives is green for nothing** (0.19.2). The hook
+rows for "a late hook leaves the desk idle" passed at once, with the hook sent
+under `event` where `/api/ingest` reads `hook_event_name`: the board took the
+post and did nothing. What caught it was a row in the same block that wanted
+the *opposite* state. A row that says "nothing changed" gets such a partner,
+through the same helper.
+

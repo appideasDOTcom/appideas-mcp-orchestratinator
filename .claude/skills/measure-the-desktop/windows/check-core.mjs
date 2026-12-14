@@ -1,0 +1,87 @@
+#!/usr/bin/env node
+// Check a core commit on Windows: the suites that run here, then a real
+// meeting reopened by two real desks (haiku, hidden). About 4 minutes.
+//
+//   node .claude\skills\measure-the-desktop\windows\check-core.mjs [commit] [--no-probe] [--keep] [--patch <file>]
+//
+// The commit (origin/develop by default, `git fetch` first) is unpacked into
+// %TEMP%, never checked out here: this clone is the operator's. Exit 0 = no
+// red beyond KNOWN, which are the rows that cannot pass on win32. Not run:
+// test:host, test:seats, test:update, test:agent (they need a Mac or Linux).
+// core-windows, 2026-12-13, from the 0.19.2 round, where it was typed by hand.
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+if (process.platform !== 'win32') { console.error('This is the Windows check; on a Mac run the suites themselves.'); process.exit(2); }
+const argv = process.argv.slice(2), flag = (f) => argv.includes(f);
+const patch = flag('--patch') ? resolve(argv[argv.indexOf('--patch') + 1]) : null;
+const ref = argv.find((a, i) => !a.startsWith('--') && argv[i - 1] !== '--patch') ?? 'origin/develop';
+// Rows of test:claude that want a POSIX path or a POSIX signal.
+const KNOWN = ['a path that is not on disk is never used', 'and a query that fails falls back to Documents', 'and so does one that times out  (got', 'and a PowerShell its timeout ended falls back', 'elsewhere it is Documents under the home', "and the window runs Claude Code on the conversation, in the desk's folder", 'one that stops when asked has its time to tidy up'];
+
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORCH_|CLAUDE)/i.test(k)));
+const run = (file, args, opts = {}) => spawnSync(file, args, { encoding: 'utf8', env, windowsHide: true, maxBuffer: 64 * 1024 * 1024, ...opts });
+const must = (what, r) => { if (r.status !== 0) { console.error(`${what} failed: ${r.error?.message ?? (r.stderr || r.stdout).trim().slice(-600)}`); process.exit(2); } return r.stdout.trim(); };
+const clone = must('git', run('git', ['rev-parse', '--show-toplevel']));
+const sha = must(`commit ${ref}`, run('git', ['-C', clone, 'rev-parse', '--verify', `${ref}^{commit}`]));
+const dir = join(tmpdir(), `orch-check-${sha.slice(0, 8)}`), tar = `${dir}.tar`;
+rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
+must('git archive', run('git', ['-C', clone, 'archive', '--format=tar', '-o', tar, sha]));
+// System32's tar: Git Bash's reads "C:" as another machine's name.
+must('tar', run(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', tar, '-C', dir])); rmSync(tar);
+if (patch) { must('git init', run('git', ['init', '-q'], { cwd: dir })); must('the patch', run('git', ['apply', patch], { cwd: dir })); }
+// npm is a .cmd, which Node will not start without a shell: its script is run instead.
+must('npm ci', run(process.execPath, [join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'), 'ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: dir }));
+console.log(`core ${sha}${patch ? ` + ${patch}` : ''}\n${process.platform}, Node ${process.version}, ${dir}`);
+
+let bad = 0;
+const suite = (name, args, extra = {}) => {
+  const t = Date.now(), r = run(process.execPath, args, { cwd: dir, ...extra, env: { ...env, ...extra.env } });
+  const out = `${r.stdout}\n${r.stderr}`; writeFileSync(join(dir, `${name.replace(/\W+/g, '-')}.log`), out);
+  const reds = out.split('\n').filter((l) => l.includes('✗')), news = reds.filter((l) => !KNOWN.some((k) => l.includes(k)));
+  const green = out.split('\n').filter((l) => l.includes('✓')).length;
+  // No row at all, or an exit in red that no row explains, is a red too.
+  const broke = !green || (r.status !== 0 && !reds.length);
+  bad += news.length + (broke ? 1 : 0);
+  console.log(`${news.length || broke ? 'RED ' : 'ok  '} ${name}: ${green} passed, ${reds.length} failed${reds.length ? ` (${reds.length - news.length} known on Windows)` : ''}, ${((Date.now() - t) / 1000).toFixed(1)} s${/SEED=(\d+)/.test(out) ? `, seed ${RegExp.$1}` : ''}${broke ? `, exit ${r.status ?? r.signal}: see the log` : ''}`);
+  for (const l of news) console.log(`      ${l.trim().slice(0, 300)}`);
+  return out;
+};
+const test = (f) => existsSync(join(dir, 'test', f));
+if (test('traffic.mjs')) for (let i = 1; i <= 3; i++) suite(`traffic ${i}`, ['test/traffic.mjs']);
+suite('smoke', ['test/smoke.mjs']);
+if (test('rename.mjs')) suite('rename', ['test/rename.mjs']);
+// Its "#!/bin/sh" stand-ins need the preload. Its join rows hold '/one.jsonl',
+// which no Windows path ends in, and the suite stops there for good
+// (docs/backlog.md): changed in this copy only, and a no-op once that is fixed.
+const src = readFileSync(join(dir, 'test', 'claude.mjs'), 'utf8');
+writeFileSync(join(dir, 'test', 'claude-win.mjs'), src.replaceAll("hold('/one.jsonl')", "hold(String.fromCharCode(92) + 'one.jsonl')"));
+suite('claude', ['test/claude-win.mjs'], { env: { NODE_OPTIONS: `--import=${pathToFileURL(join(dir, '.claude', 'skills', 'measure-the-desktop', 'windows', 'sh-standins.mjs'))}` } });
+
+const probe = join('.claude', 'skills', 'measure-a-real-window', 'meeting-resume-probe.mjs');
+if (!flag('--no-probe') && existsSync(join(dir, probe))) {
+  suite('a meeting reopened on a real Claude Code', [probe, '8994']);
+  const log = join(tmpdir(), 'meeting-resume-probe', 'host.log');
+  const odd = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((l) => /still on |had not ended|uncaught/i.test(l)) : [];
+  console.log(odd.length ? `      the host's log: ${odd.join('\n      ')}` : '      the host\'s log has no stall and no uncaught error');
+  // What it leaves in Claude Code's own files. ~/.claude.json is written only
+  // if nobody has written it since it was read: every session here uses it.
+  const mine = /meeting-resume-probe/, cfg = join(homedir(), '.claude.json'), projects = join(homedir(), '.claude', 'projects');
+  let left = 1;
+  for (let i = 0; i < 5 && left; i++) {
+    const raw = readFileSync(cfg, 'utf8'), o = JSON.parse(raw), keys = Object.keys(o.projects ?? {}).filter((k) => mine.test(k));
+    if (!(left = keys.length)) break;
+    for (const k of keys) delete o.projects[k];
+    writeFileSync(`${cfg}.check-core`, JSON.stringify(o, null, 2));
+    if (readFileSync(cfg, 'utf8') === raw) { renameSync(`${cfg}.check-core`, cfg); left = 0; } else rmSync(`${cfg}.check-core`);
+  }
+  for (const d of readdirSync(projects).filter((d) => mine.test(d))) rmSync(join(projects, d), { recursive: true, force: true });
+  if (!bad) rmSync(join(tmpdir(), 'meeting-resume-probe'), { recursive: true, force: true });
+  console.log(left ? `      NOT cleaned: ${left} folder entries in ${cfg}` : '      its folders are out of Claude Code\'s files');
+}
+if (bad || flag('--keep')) console.log(`kept: ${dir} (a log a suite)`); else rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+console.log(bad ? `RED: ${bad} beyond the known ones` : 'PASS');
+process.exit(bad ? 1 : 0);

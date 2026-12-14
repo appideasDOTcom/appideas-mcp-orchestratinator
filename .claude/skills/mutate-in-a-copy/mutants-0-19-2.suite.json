@@ -1,0 +1,210 @@
+[
+ [
+  "a field that went is not said",
+  "traffic",
+  "src/changes.js",
+  "    if (k in now) continue;\n    held.at.delete(k);\n    held.gone.set(k, n);\n    moved = true;",
+  "    if (k in now) continue;\n    held.at.delete(k);\n    moved = true;"
+ ],
+ [
+  "a reader of another view is taken at its word",
+  "traffic",
+  "src/changes.js",
+  "e !== epoch || more !== undefined || Number(id) !== v.id ||",
+  "e !== epoch || more !== undefined ||"
+ ],
+ [
+  "a reader from before a restart is taken at its word",
+  "traffic",
+  "src/changes.js",
+  "if (e !== epoch || more",
+  "if (more"
+ ],
+ [
+  "an agent's new place in the list is not sent",
+  "traffic",
+  "src/changes.js",
+  "        if (held.orderAt > from) part.order = held.order;\n",
+  ""
+ ],
+ [
+  "a changed agent is sent one read late",
+  "traffic",
+  "src/changes.js",
+  "held.items.get(x[id]).at > from);",
+  "held.items.get(x[id]).at > from + 1);"
+ ],
+ [
+  "an agent's change is not noticed",
+  "traffic",
+  "src/changes.js",
+  "          h.s = s; h.at = n;\n          return true;",
+  "          h.s = s;\n          return true;"
+ ],
+ [
+  "a read message does not move the unread count",
+  "traffic",
+  "src/unread.js",
+  "OLD.poll_cursor IS NOT NEW.poll_cursor OR ",
+  ""
+ ],
+ [
+  "a deleted message does not move the unread count",
+  "traffic",
+  "src/unread.js",
+  "    CREATE TEMP TRIGGER IF NOT EXISTS unread_m_del AFTER DELETE ON main.messages BEGIN ${mark('OLD')} END;\n",
+  ""
+ ],
+ [
+  "another connection's write is not seen by the count",
+  "traffic",
+  "src/unread.js",
+  "    if (v !== version) {\n      version = v;\n      kept.counts.clear();",
+  "    if (version === null) {\n      version = v;\n      kept.counts.clear();"
+ ],
+ [
+  "inside a transaction the count is kept",
+  "traffic",
+  "src/unread.js",
+  "    if (db.inTransaction) return all[what].all();\n",
+  ""
+ ],
+ [
+  "a change to the board does not move the activity page",
+  "traffic",
+  "src/feed.js",
+  "if (dirty || v !== version)",
+  "if (v !== version)"
+ ],
+ [
+  "another connection's write is not seen by the activity page",
+  "traffic",
+  "src/feed.js",
+  "if (dirty || v !== version)",
+  "if (dirty || version === null)"
+ ],
+ [
+  "a window merges changes into something it doesn't hold",
+  "traffic",
+  "src/ui/changes.js",
+  "    if (!held || ans.since !== held.rev) return null;",
+  "    if (!held) return null;"
+ ],
+ [
+  "a window keeps a field the board took away",
+  "traffic",
+  "src/ui/changes.js",
+  "    for (const k of part.gone ?? []) delete out[k];\n",
+  ""
+ ],
+ [
+  "an older answer replaces a newer one",
+  "traffic",
+  "src/ui/changes.js",
+  "if (held === base) held = next;",
+  "held = next;"
+ ],
+ [
+  "a window never reads everything again",
+  "traffic",
+  "src/ui/changes.js",
+  "if (!held || now() - wholeAt >= wholeEvery)",
+  "if (!held)"
+ ],
+ [
+  "two guests share one view",
+  "traffic",
+  "src/floor.js",
+  "req?.relay?.role === 'guest' ? [...(guestOf(req)?.buildings ?? [])].sort() : null]",
+  "null]"
+ ],
+ [
+  "a reopened meeting marks nothing said between",
+  "floor",
+  "src/floor.js",
+  "  if (!endedAt || !to || to <= (Number(p.since) || 0)) return p;",
+  "  if (endedAt || !endedAt) return p;"
+ ],
+ [
+  "what was said between is in the meeting",
+  "floor",
+  "src/floor.js",
+  "t.id <= g.to && Date.parse(t.created_at) > Date.parse(g.from)",
+  "t.id < 0"
+ ],
+ [
+  "a refused New session waits for the limit",
+  "floor",
+  "src/ui/floor.js",
+  "const err = startRefusal(turns, rp.base);",
+  "const err = null;"
+ ],
+ [
+  "an old error is a New session's answer",
+  "floor",
+  "src/ui/floor.js",
+  "turns.find((t) => t.id > (base ?? 0) && ",
+  "turns.find((t) => "
+ ],
+ [
+  "a guest reopens the owner's agent's conversation",
+  "service",
+  "src/floor.js",
+  "      if (theirs(p.agent)) return no('desk_not_yours',",
+  "      if (false) return no('desk_not_yours',"
+ ],
+ [
+  "a program that ignores the stop is waited for to its end",
+  "claude",
+  "host/exec.js",
+  "    asked = setTimeout(() => {\n      child.kill('SIGTERM');",
+  "    asked = setTimeout(() => {\n      child.kill('SIGTERM');\n      return;"
+ ],
+ [
+  "a program is killed at its limit with no time to tidy up",
+  "claude",
+  "host/exec.js",
+  "      child.kill('SIGTERM');",
+  "      child.kill('SIGKILL');"
+ ],
+ [
+  "the process listing waits for a ps that will not stop",
+  "host",
+  "host/claude.js",
+  "  const ps = await bounded('ps', ['-Ao', 'pid=,command='], { timeout: 5000, maxBuffer: 16 * 1024 * 1024 })\n    .then((r) => String(r.stdout), () => '');",
+  "  const ps = await new Promise((resolve) => {\n    execFile('ps', ['-Ao', 'pid=,command='], { timeout: 5000, maxBuffer: 16 * 1024 * 1024 }, (err, o) => resolve(err ? '' : String(o)));\n  });"
+ ],
+ [
+  "work that holds the line is not said",
+  "host",
+  "host/index.js",
+  "          const slow = setTimeout(() => warn(",
+  "          const slow = setTimeout(() => void ("
+ ],
+ [
+  "a new Claude Code that dies at start is not a refusal",
+  "floor",
+  "src/ui/floor.js",
+  " && (t.role === 'error' || t.code === 'agent_exited'));",
+  " && (t.role === 'error'));"
+ ],
+ [
+  "the stop's last read runs beside the loop's",
+  "host",
+  "host/index.js",
+  "const now = this.looking ? this.looking.then(look, look) : look();",
+  "const now = look();"
+ ],
+ [
+  "a desk changing over takes up another conversation in its folder",
+  "host",
+  "host/desk.js",
+  "if (!this.running && !this.changing && others.length) {",
+  "if (!this.running && others.length) {"
+ ],
+  ["a late hook overrules the host's word that the turn ended", "floor", "src/floor.js", "const late = (s) => (s === 'working' && hostTurn === 'idle') ||", "const late = (s) => false ||"],
+  ["a late Stop ends the next turn", "floor", "src/floor.js", "|| (s === 'idle' && hostTurn === 'working');", "|| false;"],
+  ["a subagent's hook is held to the host's word too", "floor", "src/floor.js", "const hostTurn = hostAsks && !str(body.agent_id) ?", "const hostTurn = hostAsks ?"],
+  ["a terminal's hooks are held to the host's word too", "floor", "src/floor.js", "const hostTurn = hostAsks && !str(body.agent_id) ?", "const hostTurn = !str(body.agent_id) ?"],
+  ["a last command is work with nothing running", "floor", "src/floor.js", "const runs = !h || !!(h.window_id || h.outside_pid);", "const runs = true;"]
+]

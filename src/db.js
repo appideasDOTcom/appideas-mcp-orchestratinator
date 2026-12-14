@@ -7,6 +7,8 @@ import { shirtForSeat } from './palette.js';
 import { SERVER_CHANNEL } from './auth.js';
 import { relayedBy } from './relay.js';
 import { makeRenamer } from './rename.js';
+import { unreadOf } from './unread.js';
+import { feedOf } from './feed.js';
 
 /**
  * Open (and migrate) the SQLite database.
@@ -1216,6 +1218,9 @@ export function makeStore(db) {
   // in `claimed`. Should comfortably exceed your longest expected task.
   const CLAIM_TTL = `-${Math.max(0, Number(process.env.CLAIM_TTL_MINUTES ?? 15))} minutes`;
 
+  // What every agent has not read, kept between reads (src/unread.js).
+  const unread = unreadOf(db);
+
   const q = {
     insertMessage: db.prepare(
       `INSERT INTO messages (channel, from_agent, to_agent, body, audience)
@@ -1587,37 +1592,12 @@ export function makeStore(db) {
       `SELECT id, channel, title, claimed_by, updated_at FROM tasks
        WHERE status = 'claimed' ORDER BY updated_at DESC`
     ),
-    // Messages an agent would receive on its next poll_messages call.
-    // `unread_max_id` is the id the operator's "mark read" must advance to — the
-    // highest message this agent can currently see, NOT the channel's max. The
-    // browser sends the value it rendered back, so a message that arrives between
-    // render and click stays unread instead of being silently swallowed.
-    unreadCounts: db.prepare(
-      // `unread_min_id`: the oldest of them, which a Needs you row speaks for
-      // (oldestWaiting in src/floor.js reads the message by this id, rather
-      // than a second scan of every agent's unread on each poll).
-      `SELECT a.channel, a.agent, COUNT(m.id) AS unread, MAX(m.id) AS unread_max_id, MIN(m.id) AS unread_min_id
-         FROM agents a
-         LEFT JOIN messages m
-           ON m.channel = a.channel AND m.id > a.poll_cursor
-          AND (m.to_agent = a.agent OR (m.to_agent IS NULL AND m.from_agent != a.agent AND (m.audience IS NULL OR instr(m.audience, ',' || a.agent || ',') > 0)))
-        GROUP BY a.channel, a.agent`
-    ),
-    // The unread messages themselves, not just the count. Bounded like
-    // boardTasks: the join is naturally small because it only matches messages
-    // past an agent's cursor, but a channel nobody has polled for a week would
-    // otherwise put its whole history in a dashboard poll.
-    unreadMessages: db.prepare(
-      `SELECT a.channel, a.agent, m.id, m.from_agent AS "from", m.to_agent AS "to",
-              m.body, m.created_at
-         FROM agents a
-         JOIN messages m
-           ON m.channel = a.channel AND m.id > a.poll_cursor
-          AND (m.to_agent = a.agent OR (m.to_agent IS NULL AND m.from_agent != a.agent AND (m.audience IS NULL OR instr(m.audience, ',' || a.agent || ',') > 0)))
-        WHERE a.retired_at IS NULL
-        ORDER BY a.channel, a.agent, m.id DESC
-        LIMIT 2000`
-    ),
+    // What each agent has not read, counted and listed, is src/unread.js's
+    // (0.19.2): `unread_max_id` is the id the operator's "mark read" must
+    // advance to, the highest message this agent can see now and NOT the
+    // channel's max, so a message that arrives between render and click stays
+    // unread; `unread_min_id` is the oldest, which a Needs you row speaks for
+    // (oldestWaiting in src/floor.js reads the message by this id).
     // What one desk in a led meeting has not read from the others it is
     // passed mail with (0.17.14, passLeadMail in src/floor.js): a member's
     // from the lead, the lead's from its members. The newest id, how many,
@@ -1923,6 +1903,25 @@ export function makeStore(db) {
           AND (@sessions IS NULL OR session_id IN (SELECT value FROM json_each(@sessions)))
         ORDER BY id DESC
         LIMIT @limit`
+    ),
+    // The same, for a member of a reopened meeting: the stretches it was at its
+    // own desk left out (meetingGap in src/floor.js; inMeetingGap is this rule
+    // for one turn). In the query and not read past in pages: an agent can say
+    // any number of things between an End and a Reopen, and a short page is
+    // how a reader knows it has reached the start (QA, 0.19.2).
+    turnsOutsideGaps: db.prepare(
+      `SELECT id, session_id, role, text, tool_name, via, code, created_at
+         FROM turns
+        WHERE channel = @channel AND agent = @agent AND id > @since AND id < @before
+          AND NOT EXISTS (SELECT 1 FROM json_each(@gaps) g
+                WHERE turns.id <= json_extract(g.value, '$.to')
+                  AND julianday(turns.created_at) > julianday(json_extract(g.value, '$.from')))
+        ORDER BY id DESC
+        LIMIT @limit`
+    ),
+    openReopens: db.prepare(
+      `SELECT COUNT(*) AS n FROM host_outbox
+        WHERE channel = ? AND agent = ? AND kind = 'reopen' AND done_at IS NULL AND created_at >= datetime('now', '-10 minutes')`
     ),
     floorSessions: db.prepare(
       `SELECT session_id, channel, agent, cwd, transcript, model, permission_mode, git_branch,
@@ -3251,15 +3250,16 @@ export function makeStore(db) {
     }),
     agentTaskLoad: () => q.agentTaskLoad.all(),
     claimedTasks: () => q.claimedTasks.all(),
-    unreadCounts: () => q.unreadCounts.all(),
-    unreadMessages: () => q.unreadMessages.all(),
+    unreadCounts: () => unread.counts(),
+    unreadMessages: () => unread.messages(),
     oldestUnread: () => q.oldestUnread.all(),
     messagesByIds: (ids) => (ids.length ? q.messagesByIds.all(JSON.stringify(ids)) : []),
     oldestAssigned: () => q.oldestAssigned.all(),
     messageById: (channel, id) => q.messageById.get({ channel, id }),
     reassignMessage: (channel, id, to) => q.reassignMessage.run({ channel, id, to: to || null }).changes,
-    activity: ({ channel = null, limit = 200, offset = 0 } = {}) =>
-      q.activity.all({ channel, limit, offset }),
+    // Kept until a table it is made of changes (src/feed.js). The rows are
+    // shared between readers: copy one before altering it.
+    activity: feedOf(db, (page) => q.activity.all(page)),
 
     // ─── The floor ──────────────────────────────────────────────────────────
     upsertSession: (s) =>
@@ -3333,6 +3333,10 @@ export function makeStore(db) {
     // phone opens a desk at its newest page and scrolls up for more).
     recentTurns: (channel, agent, { since = 0, before = null, limit = 80, sessions = null } = {}) =>
       q.recentTurns.all({ channel, agent, since, before: before ?? Number.MAX_SAFE_INTEGER, limit, sessions: sessions?.length ? JSON.stringify(sessions) : null }).reverse(),
+    turnsOutsideGaps: (channel, agent, gaps, { since = 0, before = null, limit = 80 } = {}) =>
+      q.turnsOutsideGaps.all({ channel, agent, gaps: JSON.stringify(gaps), since, before: before ?? Number.MAX_SAFE_INTEGER, limit }).reverse(),
+    /** How many reopens a host still owes this desk: asked, and not said finished. */
+    openReopens: (channel, agent) => n(q.openReopens.get(channel, agent).n),
     floorSessions: () => q.floorSessions.all(),
     lastTurns: () => q.lastTurns.all(),
     turnCounts: () => q.turnCounts.all(),

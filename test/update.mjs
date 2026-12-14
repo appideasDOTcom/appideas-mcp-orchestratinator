@@ -783,12 +783,14 @@ try {
     // Finish the update, with the board away at the moment the host reports
     // its last two steps (Info 3: the retry before the host exits). The
     // stand-in plugin update takes 2 s; the board goes down as it starts and
-    // is back 2.5 s later.
+    // is back 5 s later, so it is away 3 s past the plugin's end: longer than
+    // one retry, so a host that stops trying after the first is always red
+    // here and not only when the board is slow to start (QA, #96).
     setMode('plugin', 'slow');
     const blip = (async () => {
       await until(async () => lines(join(FIX, 'claude.log')).length >= 2, 30000);
       await stopServer();
-      await sleep(2500);
+      await sleep(5000);
       await startServer(C2, { ORCH_UPDATE_TICK_MS: '300000' });
     })();
     const fin = await admin('start', { commit: C2 });

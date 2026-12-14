@@ -565,19 +565,20 @@
     card = document.createElement('section');
     card.className = 'tm-card';
     card.dataset.tmTeam = id;
-    const guest = isGuest();
     // The tablet's header (task 497): the name over "<building> · <computer>"
     // at the left; at the right, Nudge all, Start a meeting and "+", the "+"
     // last, at the edge. The fold and the drag are this view's own: the
     // chevron before the name, and the header itself is what is dragged (no
-    // grip: it stood where the tablet's "+" is).
+    // grip: it stood where the tablet's "+" is). A guest has the "+" too: it
+    // takes desks on its own computer (HOST_ID_ROUTES), and only New team is
+    // the owner's (costmo's report from his PC, 2026-12-13).
     card.innerHTML = `<div class="tm-head" tabindex="0" role="button" aria-expanded="true">`
       + `<span class="tm-fold" aria-hidden="true">${chevron}</span>`
       + '<span class="tm-titles"><span class="tm-line"><span class="tm-name"></span><span class="tm-counts"></span></span><span class="tm-where"></span></span>'
       + '<span class="tm-flex"></span>'
       + allButton(`data-tm-all="team" data-tm-team="${esc(id)}"`, 0, 'Nudge all')
       + `<button type="button" class="tm-circle tm-meetStart" data-tm-team="${esc(id)}">${usersIcon}</button>`
-      + (guest ? '<span class="tm-circle tm-addSlot"></span>' : `<button type="button" class="tm-circle tm-add" data-tm-team="${esc(id)}">${plainPlus}</button>`)
+      + `<button type="button" class="tm-circle tm-add" data-tm-team="${esc(id)}">${plainPlus}</button>`
       + '</div><div class="tm-body"><div class="tm-meets"></div><div class="tm-grid"></div></div>';
     tv.cards.set(id, card);
     return card;
@@ -612,7 +613,11 @@
     if (whereEl.textContent !== where) { whereEl.textContent = where; whereEl.title = where; }
     const inner = colW - 2 * CARD_BORDER - 2 * CARD_PAD;
     const across = desksAcross(inner);
-    const grid = card.querySelector('.tm-grid');
+    // The team's own grid, never the first `.tm-grid` in the card: a meeting's
+    // box holds one too and stands above it. Found first, it was the one drawn
+    // into, so while a team had a meeting every desk outside it kept its old
+    // state and one taken out of the meeting was on no grid (0.18.4 to 0.18.6).
+    const grid = card.querySelector(':scope > .tm-body > .tm-grid');
     grid.style.gridTemplateColumns = `repeat(${across}, minmax(0, 1fr))`;
     drawDesks(grid, c, deskRows(c));
     drawMeetings(card.querySelector('.tm-meets'), c, meetings, across);

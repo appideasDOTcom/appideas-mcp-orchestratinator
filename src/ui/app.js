@@ -622,10 +622,17 @@ const hdr = { open: null, sharing: null, guests: [], sig: '', popSig: '', walkAw
 // answer: a slow old poll can land after a newer one, and it is still old.
 // stateSeq numbers each /api/state as it is asked.
 let stateSeq = 0;
+// Only what changed travels (changes.js, 0.19.2); what is read is a whole payload, as before.
+const stateReader = window.boardChanges.boardReader('./api/state', { check: () => changesChecked() });
+/** A window that reads everything after every poll and compares: a test's switch, and a way to look into one machine's complaint. */
+function changesChecked() { try { return localStorage.getItem('orch.changesCheck') === '1'; } catch { return false; } }
+window.changesChecked = changesChecked;
+window.stateReader = stateReader;
+const logReader = window.boardChanges.pageReader();
 /** /api/state, with Walk away's answered value kept over a poll asked before it. */
 async function getState() {
   const seq = ++stateSeq;
-  return keepWalk(await getJson('./api/state'), seq, hdr.walkPin);
+  return keepWalk(await stateReader.read(getJson), seq, hdr.walkPin);
 }
 const guestBoards = { list: [] };
 function headerParts() {
@@ -1397,6 +1404,26 @@ function passesFilters(r) {
   }
   return true;
 }
+
+/** The log is drawn on the rows view alone (styles.css hides it under the floor and the Teams view). */
+const logOnView = () => !/\bview-(floor|team)\b/.test(document.body.className);
+
+/**
+ * Put the log away with the view that shows it (QA's review of 0.19.2). It is
+ * read only while it is shown, so rows left in the hidden page were as old as
+ * the switch: a guest whose card had lost a building since still had that
+ * building's messages in the page, and saw them again on switching back until
+ * the next read. Emptied, with no "Nothing logged yet." in their place: until
+ * a read answers, that is not known, and the count says it is being read.
+ */
+function dropLog() {
+  if (ui.lastLogSig === null && !el.logBody.firstChild) return;
+  el.logBody.replaceChildren();
+  el.logCount.textContent = 'reading…';
+  el.loadMore.parentElement.classList.add('hidden');
+  ui.lastLogSig = null;
+}
+window.dropLog = dropLog;
 
 function renderLog(rows) {
   const visible = rows.filter(passesFilters);
@@ -3470,11 +3497,17 @@ async function tick({ background = false } = {}) {
     }
     const qs = new URLSearchParams({ limit: String(ui.limit) });
     if (ui.channel) qs.set('channel', ui.channel);
+    // The log is on the rows view alone (styles.css hides it under the floor
+    // and the Teams view), and 200 rows of it were read every 2.5 s by every
+    // window whatever it showed: 212 KB a time on costmo's board (0.19.2). So
+    // a window reads it while it shows it; setView empties it at the switch
+    // away (dropLog) and asks at the switch back.
+    const logShown = logOnView();
     const [state, activity] = await Promise.all([
       getState(),
-      getJson(`./api/activity?${qs}`),
+      logShown ? logReader(`./api/activity?${qs}`, getJson) : null,
     ]);
-    ui.hasMore = activity.count >= ui.limit;
+    if (activity) ui.hasMore = activity.count >= ui.limit;
     ui.state = state;
     noteBuildings(state.buildings);
     drawHeader();
@@ -3483,7 +3516,9 @@ async function tick({ background = false } = {}) {
     renderUpdate(state);
     syncChannelFilter(state);
     renderChannels(state);
-    renderLog(activity.rows);
+    // Shown still: a switch to the floor while this was being read has put the
+    // log away (dropLog), and an answer landing after it would fill it again.
+    if (activity && logOnView()) renderLog(activity.rows);
     el.dot.className = 'dot';
     el.dot.title = `connected · updated ${new Date().toLocaleTimeString()}`;
     pollFails = 0; pollHeldUntil = 0;
@@ -5250,8 +5285,20 @@ function sessionDialog(channel, agent, persona) {
   askSessions();
 }
 
+/**
+ * How long a dialog waits for the board itself before it says so. With no
+ * limit, "Reading…" stood for as long as the board was silent (a computer
+ * asleep behind the service, a board held), with nothing to say it would not
+ * end (0.19.2).
+ */
+const BOARD_ANSWER_MS = 10_000;
+const BOARD_SILENT = 'The board isn\'t answering. Look again in a moment.';
+/** A read that got no answer, in words; anything else as it came. */
+const boardSilent = (e) => (e?.name === 'TimeoutError' || e instanceof TypeError ? new Error(BOARD_SILENT) : e);
+
 async function readSessions(fm) {
-  const res = await fetch(`./api/floor/sessions?channel=${encodeURIComponent(fm.channel)}&agent=${encodeURIComponent(fm.agent)}`);
+  const res = await fetch(`./api/floor/sessions?channel=${encodeURIComponent(fm.channel)}&agent=${encodeURIComponent(fm.agent)}`, { signal: AbortSignal.timeout(BOARD_ANSWER_MS) })
+    .catch((e) => { throw boardSilent(e); });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
   return json;
@@ -5323,7 +5370,7 @@ function sessionRowsHtml(fm) {
   const q = fm.filter.trim().toLowerCase();
   const shown = q ? rows.filter((r) => (r.title ?? '').toLowerCase().includes(q)) : rows;
   if (!shown.length) {
-    const why = fm.rows === null ? 'Reading…'
+    const why = fm.rows === null ? (fm.error ? '' : 'Reading…')
       : !rows.length ? (fm.waiting ? 'Asking the host…' : 'Claude Code has not opened this folder yet, so there is nothing to resume. Start new opens its first conversation.')
       : 'No title matches.';
     return `<p class="muted sess-empty">${esc(why)}</p>`;
@@ -5491,7 +5538,7 @@ function historyDialog() {
 }
 
 async function getHistory(path) {
-  const res = await fetch(`./api/floor/history/${path}`);
+  const res = await fetch(`./api/floor/history/${path}`, { signal: AbortSignal.timeout(BOARD_ANSWER_MS) }).catch((e) => { throw boardSilent(e); });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
   return json;
@@ -5539,6 +5586,12 @@ async function askRecent() {
   renderHistoryDialog();
 }
 
+/** When a search says it is slow, and when it stops: it used to give up at 30 s, which a long history passes. */
+const SEARCH_SLOW_MS = 8_000;
+const SEARCH_GIVE_UP_MS = 180_000;
+const SEARCH_STOPPED = `Stopped after ${Math.round(SEARCH_GIVE_UP_MS / 60_000)} minutes.`;
+const SEARCH_SLOW = 'Still looking. A long history can take a few minutes.';
+
 /** Search what was said: asked once, on Enter or the button, and read until every host has answered. */
 async function runHistorySearch() {
   const fm = ui.histForm;
@@ -5549,23 +5602,32 @@ async function runHistorySearch() {
   const seq = ++fm.seq;
   const mine = () => ui.dlgCtx?.kind === 'history' && ui.histForm === fm && fm.seq === seq;
   fm.search = { query, deep: fm.deep, hosts: null, rows: [], done: false };
+  fm.slow = false;
+  fm.gaveUp = false;
   fm.waiting = true;
   fm.error = null;
   fm.note = null;
   renderHistoryDialog();
   try {
     const asked = await floorPost('history/search', { query, deep: fm.deep });
-    for (let i = 0; i < 60 && mine(); i++) {
-      const got = await getHistory(`search?id=${encodeURIComponent(asked.id)}`);
+    const began = Date.now();
+    while (mine() && Date.now() - began < SEARCH_GIVE_UP_MS) {
+      // One read that failed is not the search: it goes on, and only a
+      // board silent to the end is said (by the note below).
+      const got = await getHistory(`search?id=${encodeURIComponent(asked.id)}`).catch((e) => { if (e.message === BOARD_SILENT) return null; throw e; });
       if (!mine()) return;
-      fm.search = { query: got.query, deep: got.deep, hosts: got.hosts, rows: got.rows, done: got.done };
-      if (got.done) { fm.waiting = false; renderHistoryDialog(); return; }
+      if (got) fm.search = { query: got.query, deep: got.deep, hosts: got.hosts, rows: got.rows, done: got.done };
+      if (got?.done) { fm.waiting = false; renderHistoryDialog(); return; }
+      if (Date.now() - began > SEARCH_SLOW_MS) fm.slow = true;
       renderHistoryDialog();
       await new Promise((r) => setTimeout(r, 500));
     }
     if (!mine()) return;
     fm.waiting = false;
-    fm.note = 'Not every host answered in 30 s — these are the results from the ones that did.';
+    // With none, the list says it instead: "nothing matches" is not known of
+    // a search that did not finish.
+    fm.gaveUp = true;
+    fm.note = fm.search?.rows?.length ? `${SEARCH_STOPPED} These are the matches so far.` : null;
   } catch (e) {
     if (!mine()) return;
     fm.waiting = false;
@@ -5580,7 +5642,7 @@ function historyRowsHtml(fm) {
   const manyHosts = new Set(rows.map((r) => r.host_id)).size > 1;
   if (!rows.length) {
     const why = searching
-      ? (fm.waiting ? 'Searching…' : `Nothing ${fm.search.deep ? 'in any conversation' : 'anybody said'} matches “${fm.search.query}”.${fm.search.deep ? '' : ' Tool calls and thinking were not searched.'}`)
+      ? (fm.waiting ? (fm.slow ? SEARCH_SLOW : 'Searching…') : fm.gaveUp ? `${SEARCH_STOPPED} Nothing found so far.` : `Nothing ${fm.search.deep ? 'in any conversation' : 'anybody said'} matches “${fm.search.query}”.${fm.search.deep ? '' : ' Tool calls and thinking were not searched.'}`)
       : (fm.rows === null || fm.waiting ? 'Asking the hosts…' : 'No conversations yet.');
     return `<p class="muted sess-empty">${esc(why)}</p>`;
   }
@@ -5619,7 +5681,9 @@ function renderHistoryDialog({ opening = false } = {}) {
     : `${rows.length} conversation${rows.length === 1 ? '' : 's'} · most recently spoken in first`;
   const notes = [];
   if (fm.error) notes.push(`<b>${esc(fm.error)}</b>`);
-  else if (fm.waiting) notes.push(searching ? 'Searching every host\'s transcripts…' : 'Asking every host for a fresh list…');
+  // One waiting line at a time: with no rows yet, the list says it is slow.
+  else if (fm.waiting && searching && fm.slow && !rows.length) { /* said in the list */ }
+  else if (fm.waiting) notes.push(searching ? (fm.slow ? SEARCH_SLOW : 'Searching every host\'s transcripts…') : 'Asking every host for a fresh list…');
   else if (fm.note) notes.push(esc(fm.note));
   notes.push('A row opens that conversation to read, in its desk\'s panel on the floor. It is not resumed — to put a desk on one, use that desk\'s Sessions.');
   const cover = coverageText(hosts, searching ? 'search' : 'recent').join(' · ');

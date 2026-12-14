@@ -21,12 +21,12 @@ import { homedir, userInfo } from 'node:os';
 import { basename, dirname, join, win32 as pathWin32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { promisify } from 'node:util';
 import { readDesk } from './identity.js';
 import { configPath } from './seats.js';
 import { log, warn } from './log.js';
+import { bounded } from './exec.js';
 
-const run = promisify(execFile);
+const run = bounded;
 
 /**
  * The board's key as this host holds it, for a window that cannot fill its
@@ -394,9 +394,8 @@ export function noteDeskPids(file, rows) {
   } catch { return false; }
 }
 
-const commandLineOf = (pid) => new Promise((resolve) => {
-  execFile('ps', ['-o', 'command=', '-p', String(pid)], { timeout: 5000 }, (err, out) => resolve(err ? null : String(out).trim()));
-});
+const commandLineOf = (pid) => bounded('ps', ['-o', 'command=', '-p', String(pid)], { timeout: 5000 })
+  .then((r) => String(r.stdout).trim(), () => null);
 
 /**
  * End the desk processes an earlier run of this host left running. A pid is
@@ -460,10 +459,8 @@ function legacyTmux() {
   const links = join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'Microsoft', 'WinGet', 'Links');
   return process.platform === 'win32' ? findExe('tmux', { extra: [join(links, 'tmux.exe')] }) : 'tmux';
 }
-const tmuxRun = (bin, args) => new Promise((resolve) => {
-  execFile(bin, args, { timeout: 5000, windowsHide: true, env: { ...process.env, LC_ALL: process.env.LC_ALL ?? 'en_US.UTF-8' } },
-    (err, out) => resolve(err ? null : String(out)));
-});
+const tmuxRun = (bin, args) => bounded(bin, args, { timeout: 5000, windowsHide: true, env: { ...process.env, LC_ALL: process.env.LC_ALL ?? 'en_US.UTF-8' } })
+  .then((r) => String(r.stdout), () => null);
 
 const legacySessionName = () => (process.env.ORCH_TMUX_SESSION ?? 'orch').replace(/[^A-Za-z0-9._-]/g, '-') || 'orch';
 /** A roster entry that is an earlier host's window: its pane is in the host's session. */
@@ -566,17 +563,15 @@ export async function resumingProcesses() {
     if (id) out.set(id, pid);
   };
   if (process.platform === 'win32') {
-    const ps = await new Promise((resolve) => {
-      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='claude.exe' OR Name='node.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"], { timeout: 8000, windowsHide: true }, (err, o) => resolve(err ? null : String(o)));
-    });
+    const ps = await bounded('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='claude.exe' OR Name='node.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"], { timeout: 8000, windowsHide: true })
+      .then((r) => String(r.stdout), () => null);
     let rows = [];
     try { rows = JSON.parse(ps || '[]'); } catch { rows = []; }
     for (const r of Array.isArray(rows) ? rows : [rows]) take(Number(r?.ProcessId), r?.CommandLine);
     return out;
   }
-  const ps = await new Promise((resolve) => {
-    execFile('ps', ['-Ao', 'pid=,command='], { timeout: 5000, maxBuffer: 16 * 1024 * 1024 }, (err, o) => resolve(err ? '' : String(o)));
-  });
+  const ps = await bounded('ps', ['-Ao', 'pid=,command='], { timeout: 5000, maxBuffer: 16 * 1024 * 1024 })
+    .then((r) => String(r.stdout), () => '');
   for (const line of ps.split('\n')) {
     const m = /^\s*(\d+)\s+(.*)$/.exec(line);
     if (m) take(Number(m[1]), m[2]);
@@ -587,9 +582,7 @@ export async function resumingProcesses() {
 /** When a process started, in ms, from how long `ps` says it has run; null when it cannot say. */
 export async function startedAt(pid) {
   if (!pid) return null;
-  const r = await new Promise((resolve) => {
-    execFile('ps', ['-o', 'etime=', '-p', String(pid)], { timeout: 5000 }, (err, out) => resolve(err ? null : String(out).trim()));
-  });
+  const r = await bounded('ps', ['-o', 'etime=', '-p', String(pid)], { timeout: 5000 }).then((x) => String(x.stdout).trim(), () => null);
   const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(r ?? '');
   if (!m) return null;
   const secs = (Number(m[1] ?? 0) * 86400) + (Number(m[2] ?? 0) * 3600) + (Number(m[3]) * 60) + Number(m[4]);

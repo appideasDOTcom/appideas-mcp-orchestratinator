@@ -176,6 +176,29 @@ the same. Needs you differed only as the release meant it to: two Autopilot
 agents shown by 0.17.3. A server run on a copy with no host may queue one
 host item (`host_outbox` +1, both versions alike); nothing is delivered.
 
+## How much data the app moves on this Mac
+
+`python3 -I .claude/skills/measure-live-data/traffic.py [seconds] [port]`
+
+Read-only (QA's script, 2026-12-13): the size of `/api/floor` and
+`/api/state` and how many fields changed between two reads, then MB/s inside
+the Mac (`lo0`) and on the network (`en0`), and the programs responsible. A
+monitor that lists programs (Stats) counts a transfer inside the Mac twice,
+once at each end. Compare a before with an after only with the same windows
+open and similar work going on. It does not count by route.
+
+## What the board costs, one version against another
+
+`load-before-after.sh <previous tag> <a copy of a database> [seconds] [work|quiet]`
+(0.19.2) starts each version on a fresh copy, opens three real page windows
+in a headless Chrome and a phone's poll through a counting proxy, and prints
+bytes and reads by address, the board's processor time and the windows'. In
+`work` a pretend host keeps five desks busy. Make the copy with
+better-sqlite3's `backup()`, and delete it after: it is his board. Two
+traps: a hidden window's timers drop to one a minute unless Chrome is told
+not to throttle them (the script does; check the read counts), and the
+first Chrome start on a loaded machine can outlast drive.mjs's wait.
+
 ## Reporting it
 
 To the QA desk on the channel, as the ruling's raw material: what was

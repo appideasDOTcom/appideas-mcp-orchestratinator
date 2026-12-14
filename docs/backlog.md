@@ -4,6 +4,90 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## The version check's line on a very busy computer (2026-12-13)
+
+Seen in 0.19.2's round, and older than it: the host's check of a new Claude
+Code can read "1 of 32 checks differs" when the computer is very busy,
+with nothing in Claude Code changed. The line stands until it is dismissed or the next
+version. A check that differed could be run once more before it is said.
+
+## Quitting the app on Windows ends its host at once (2026-12-13)
+
+Measured by desktop-windows on 0.18.6 and 0.19.2. The app stops its host with
+SIGTERM (the desktop repo's `src/main/supervisor.ts:127` and `:130`), which on
+Windows is a kill. So `stop()` in `host/index.js` never runs there: a command
+an agent was running goes on after the app has gone (3 bash, 1 node seen),
+work in hand is not handed back, and the last read of the conversations is not
+made. The host already takes `{type:'stop'}` on its parent port; the app never
+sends it. The app's half, with walks of its own: a quit, a quit for an update,
+and a host that does not answer. The command's own processes may need ending
+too, since a Claude Code whose input closes leaves by itself.
+
+**One leftover of it on the floor** (desktop-windows on 24fc763, 2 of 2):
+after such a quit and a restart, a switch to another conversation before any
+message leaves the agent `state` idle and `working` true, and a switch back
+is refused, until its next message. The switch starts a Claude Code, so the
+cut-off command, still the newest line, counts again (`isWorking` in
+`src/floor.js`). The host says each turn's start and end for an agent it
+runs, so there the newest line need not count at all; a host from before
+0.17.7 resets that word at each registration, which is the case to keep.
+
+## A program started through cmd.exe outlives its limit on Windows (2026-12-13)
+
+core-windows, measured on E3-PC15 with a ping under cmd: at a limit
+(`host/exec.js`) only cmd.exe is stopped, and what it started runs on. In
+real use that is an npm-installed `claude.cmd` whose `mcp add` hangs past its
+60 s, read from the code and not staged. The native claude.exe is not
+affected. `host/agent.js` ends a desk with `taskkill /T /F`, which would do.
+
+## A program that ends well while a child of its own holds the pipe (2026-12-13)
+
+QA's review of 0.19.2 (PR #96, info, for the next version), measured: when a
+program exits 0 but something it started keeps its output open, `bounded`
+(`host/exec.js`) answers at the forced end with a failure and no output, where
+`execFile` answered with what was read. A `claude mcp add` like that would
+read as timed out although its entry was written. Nothing seen does it. The
+fix: at the forced end, if the program's exit code is 0, answer with what was
+read.
+
+## Sign-in on a first run (2026-12-12)
+
+Found answering a question for the marketing room. Neither is started, and
+both are the desktop app's code.
+
+- **Setup does not see a credential that is only exported in the shell**: an
+  API key, or a Bedrock or Vertex configuration. It asks `claude auth
+  status` with no shell, so somebody whose only key is in `~/.zshenv` stops
+  at "Sign in to Claude", though their agents would have had the key
+  (measured with an API key; Bedrock and Vertex are from the code). A key or
+  provider in Claude Code's settings.json gets through. The button offers
+  the default sign-in only, not `--console` or `--sso`. Readings:
+  `signin-methods-probe.sh` (measure-a-real-window, 18). **Backlog only, by
+  costmo's ruling the same day**: "The gap doesn't concern me any time
+  soon." Why it would matter one day is in marketing's task #530.
+- **For costmo to decide: the button says "Sign in to Claude"** where the README and the landing
+  page now say "Sign in to Claude Code". If it changes, the FAQ's "asks you
+  to sign in to Claude" is looked at with it (marketing's, kept as it is).
+
+## The phone app's store privacy answers (2026-12-12)
+
+Found checking the new privacy page for the marketing room. **Goes with the
+next phone app update, and nothing before it** (costmo, the same day: "I do
+not want the mobile developer involved right now. We will deal with that
+with our next app update"). The brief for it is the closed task #533 on this
+floor's board. The consoles are costmo's to change.
+
+- **Google's ML Kit in the Android scanner.** The pairing scanner
+  (expo-camera) uses it, and Google documents that it sends device and app
+  information, performance metrics and a per-installation identifier, for
+  diagnostics and usage analytics
+  (developers.google.com/ml-kit/android-data-disclosure). Play's Data safety
+  answers, prepared in the phone repo's `docs/store/CONSOLE-ANSWERS.md`, do
+  not list it. From Google's pages and the source; no traffic was captured.
+- **The live listings and the prepared answers differ** (brand-qa-reviewer's
+  reading, board message 11002): Play's Data safety page, and whether the App
+  Store's data types are linked to the person.
+
 ## Left from 0.18.6's review (PR #94), next round
 
 - **A message sent while a desk's Claude Code is exiting fails** with "not

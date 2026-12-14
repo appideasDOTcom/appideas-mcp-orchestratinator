@@ -62,7 +62,10 @@ export async function browser({ port = DEBUG_PORT } = {}) {
     'about:blank',
   ], { stdio: 'ignore', detached: true });
   proc.unref();
-  for (let i = 0; i < 60; i++) {
+  // Up to 40 s for the browser to start: no row has run yet, so a long wait
+  // here hides nothing, and 9 s was "never answered" on this Mac at a load of
+  // 120 to 170 (three checks in one morning, 2026-12-13).
+  for (let i = 0; i < 266; i++) {
     if (await browserUp(port)) return { port, launched: true, profile };
     await sleep(150);
   }

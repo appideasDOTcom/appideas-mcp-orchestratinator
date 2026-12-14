@@ -1348,6 +1348,16 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
    — a failed answer that looks like an ordinary question is a failed answer you
    scroll past. */
 .p-alert.p-alert-error { border-color: var(--block); background: color-mix(in srgb, var(--block) 9%, transparent); }
+/* A New session or a picked conversation that did not open (0.19.2): one
+   plain line above the box until it is dismissed. Not the red box
+   (site-designer): nothing is lost, and one press tries it again. */
+.p-failed { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; font-size: 13px; line-height: 1.4; }
+.p-failed[hidden] { display: none; }
+.p-failed > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.p-failed .p-link { flex: none; }
+.p-failed-x { position: relative; flex: none; border: 0; background: none; color: var(--muted); font-size: 15px; line-height: 1; padding: 0 4px; cursor: pointer; }
+.p-failed-x::after { content: ""; position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; transform: translate(-50%, -50%); }
+.p-failed-x:hover { color: var(--text); }
 .p-turns { flex: 1 1 auto; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 9px; }
 .t-who { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; display: flex; gap: 6px; }
 .t-when { color: var(--muted); text-transform: none; letter-spacing: 0; }
@@ -2290,7 +2300,7 @@ body.meeting .deskpanel { display: flex; flex-direction: column; }
 .m-pill:hover { border-color: var(--accent); color: var(--accent); }
 .m-pill-unread { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); font-weight: 600; }
 .m-part.has-unread { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); border-left-color: var(--m-c); }
-.m-bell .m-bellGlyph { width: 12px; height: 12px; fill: currentColor; display: block; }
+.m-bell .lw-g { width: 14px; height: 14px; display: block; }
 .m-nudge-all.waiting { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 /* One line, whatever the names (costmo, 2026-11-22). The box is a fixed
    height (.p-actions .btn), so a label that wrapped ran out of it. The names

@@ -106,6 +106,9 @@ const BIND_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_BIND_GAP_MS ?? 0) |
 /* test:host's seam for a rename (rename()): ms held after the desk takes its
  * new names in memory and before its binding is rewritten, so a watch tick
  * lands while the folder still names the old ones, every run. */
+// The suites' seam, as BIND_GAP_MS is: the moment a desk being reopened runs
+// nothing, held longer than a watch tick.
+const REOPEN_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_REOPEN_GAP_MS ?? 0) || 0);
 const RENAME_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_RENAME_GAP_MS ?? 0) || 0);
 /** How many times a bind writes its local-scope entry again when the rescan
  *  after it finds the entry gone (bind(), 0.17.8), and how long it waits
@@ -143,6 +146,7 @@ const SESSIONS_LIMIT = Number(process.env.ORCH_SESSIONS_LIMIT ?? 30);
 // Settable only so the host suite can watch a request time out without
 // waiting five seconds for each one; nothing installed sets it.
 const REQUEST_TIMEOUT_MS = Number(process.env.ORCH_REQUEST_TIMEOUT_MS ?? 5_000);
+const SLOW_ITEM_MS = Number(process.env.ORCH_SLOW_ITEM_MS ?? 30_000);
 // A conversation read whole goes up in pages: so many turns, or so many
 // characters, whichever comes first — one long reply must not make a page
 // the board's body limit refuses.
@@ -803,9 +807,20 @@ class Host {
     return changed;
   }
 
+  /** One read of the transcripts at a time. The stop reads them once more
+   *  (stop()) while the loop's read may still be under way, and both took a
+   *  conversation up from the same place, so what was written last was filed
+   *  twice (test:host at a load of 250, 2026-12-13). */
+  watch() {
+    const look = () => this.lookAround();
+    const now = this.looking ? this.looking.then(look, look) : look();
+    this.looking = now;
+    return now;
+  }
+
   /** Re-read the roster and each desk's transcript. This is the whole of how
    *  the floor learns what is happening — no hook has to report a turn. */
-  async watch() {
+  async lookAround() {
     const r = await W.roster();
     if (!r.ok) return;
     // Every live session per directory, not the newest one.
@@ -1609,7 +1624,15 @@ class Host {
    * fresh one, which has no id until its window registers; the intent's pid
    * is how that one is recognised.
    */
-  async reopen(desk, { sessionId = null, known = false } = {}) {
+  async reopen(desk, options) {
+    // The desk is changing over: between its old Claude Code ending and the
+    // new one starting it runs none, and the watch must not take up another
+    // one open in the folder meanwhile (Desk.watch).
+    desk.changing = true;
+    try { return await this.reopenNow(desk, options); } finally { desk.changing = false; }
+  }
+
+  async reopenNow(desk, { sessionId = null, known = false, exact = false } = {}) {
     const { channel, agent } = desk;
     const fail = (message, code = 'reopen_failed') => {
       warn(`${desk.label}: ${message}`);
@@ -1617,9 +1640,17 @@ class Host {
       return this.emit({ type: 'error', channel, agent, code, message }, true);
     };
     if (desk.proc?.working) return fail('not reopened — its Claude Code is in the middle of a turn');
+    // `exact` (a meeting reopened from a phone): that conversation or none.
+    // Read before anything is stopped, so a desk whose conversation is gone
+    // from its folder stays on the one it has.
+    if (exact && sessionId) {
+      const pick = await W.resumable(desk.where, sessionId, { seatPids: this.seatPids() });
+      if (pick.id !== sessionId) return fail('not reopened — its conversation is gone from its folder', 'conversation_gone');
+    }
     if (desk.running) {
       await desk.stop();
       log(`${desk.label}: ended its Claude Code to reopen on ${sessionId ?? 'a new conversation'}`);
+      if (REOPEN_GAP_MS) await sleep(REOPEN_GAP_MS);
     }
     // The conversation asked for, checked against the disk first, as a
     // resume always was (resumable): one never written (a pin with no
@@ -2330,6 +2361,7 @@ class Host {
         await this.reopen(desk, {
           sessionId: typeof item.payload?.session_id === 'string' && item.payload.session_id ? item.payload.session_id : null,
           known: item.payload?.known === true,
+          exact: item.payload?.exact === true,
         });
         break;
       case 'attach':
@@ -2376,7 +2408,13 @@ class Host {
     }
     const restart = async () => {
       const until = Date.now() + 60_000;
-      while (this.outbox.length && Date.now() < until) { await this.flush(); if (this.outbox.length) await sleep(1000); }
+      // Flushed first, then read: a batch on the wire is out of the outbox
+      // until it fails, so an empty outbox alone is not "delivered".
+      for (;;) {
+        await this.flush();
+        if (!this.outbox.length || Date.now() > until) break;
+        await sleep(1000);
+      }
       log('update: exiting so launchd starts the new build');
       await this.stop();
       process.exit(0);
@@ -2470,7 +2508,12 @@ class Host {
           // host's own passing screens on the floor as unknown (Desk.tick).
           this.acting = { channel: item.channel, agent: item.agent };
           this.current = this.handle(item).catch((err) => warn(`${item.kind} for ${item.channel}/${item.agent}: ${err.message}`));
+          // Everything behind this item waits for it, so one that takes this
+          // long is said: a stall once stood 45 s with nothing in the log to
+          // say what the host was on (2026-12-13, host/exec.js).
+          const slow = setTimeout(() => warn(`still on ${item.kind} for ${item.channel}/${item.agent} after ${SLOW_ITEM_MS / 1000}s; the work behind it waits`), SLOW_ITEM_MS);
           await this.current;
+          clearTimeout(slow);
           this.current = null;
           this.acting = null;
           this.acks.push(item.id);

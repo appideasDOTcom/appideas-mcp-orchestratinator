@@ -6,6 +6,7 @@ import { CAST } from './db.js';
 import { SERVER_CHANNEL } from './auth.js';
 import { agentBoard, agentLoadIndex, channelCounts, mcpSessionCounts, ZERO_COUNTS } from './agent-state.js';
 import { PALETTE, DEFAULT_HAIR, DEFAULT_SKIN, shirtForSeat } from './palette.js';
+import { CHANGES_ON, makeChanges } from './changes.js';
 import { builtinTemplates, floorFor as newFloorName, HAS_TEXT, idFrom as idFromName, teamBriefs, teamPlan, uniqueId } from './team.js';
 
 /**
@@ -540,7 +541,7 @@ export const MOBILE_API = 1;
 export const PASSING_ERRORS = new Set([
   'not_delivered', 'not_taken', 'exited', 'no_process', 'stale_request', 'upload_failed', 'legacy_busy',
   'busy', 'refused', 'picker', 'empty', 'bad_decision', 'no_answer', 'press_failed', 'signin_failed', 'released',
-  'bind_failed', 'bind_refused', 'seat_failed', 'seat_refused', 'seat_no_editor', 'reopen_failed', 'unbind_failed', 'no_key',
+  'bind_failed', 'bind_refused', 'seat_failed', 'seat_refused', 'seat_no_editor', 'reopen_failed', 'conversation_gone', 'unbind_failed', 'no_key',
   // A host that could not rewrite a folder's binding to a new id (0.18.4):
   // the rename stands on the board and the alias carries it, so nothing the
   // operator does next is stopped by it. Said on the desk and on the board's row.
@@ -1077,7 +1078,7 @@ export function markAutopilot(out) {
 }
 /* ---------- /auto-nudge: what the board decides ---------- */
 
-export const MOBILE_CAPABILITIES = ['meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting', 'starting', 'meeting_lead', 'bulk_session', 'bulk_model'];
+export const MOBILE_CAPABILITIES = [...(CHANGES_ON ? ['changes'] : []), 'meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting', 'starting', 'meeting_lead', 'bulk_session', 'bulk_model', 'meeting_resume'];
 
 /** How long a board that has just started waits for its own hosts before
  *  it stops saying `starting` (createFloorRouter's live.starting). */
@@ -1463,7 +1464,13 @@ export function claudeable(h, nowMs = Date.now(), opts = {}) {
  * dead sign on it.
  */
 export function isWorking(h, lastTurn) {
-  return h?.state === 'working' || lastTurn?.role === 'tool';
+  // A tool call as the newest turn is a turn running only where something
+  // runs: an agent cut off mid-command by a quit that said nothing (Windows
+  // ends the app's host at once) kept it as its last line, and read working
+  // with no Claude Code until its next message (0.19.2, read there on
+  // 0.18.6 too).
+  const runs = !h || !!(h.window_id || h.outside_pid);
+  return h?.state === 'working' || (runs && lastTurn?.role === 'tool');
 }
 
 /**
@@ -2270,8 +2277,30 @@ export function meetingSeat(agent, h, prev, lastTurnId, base = null) {
     host: h?.host_name ?? prev?.host ?? null,
     window: (h?.cwd ? baseName(h.cwd) : null) ?? prev?.window ?? null,
     since: Number.isInteger(prev?.since) ? prev.since : (Number(lastTurnId) || 0),
+    // The stretches the meeting was not running between an End and a Resume
+    // (meetingGap): what the desk said then is its own, not the meeting's.
+    ...(Array.isArray(prev?.gaps) && prev.gaps.length ? { gaps: prev.gaps } : {}),
   };
 }
+
+/** How many of a participant's gaps are kept: one per Resume, the newest. */
+export const MEET_GAPS_KEEP = 20;
+/** How long a meeting has to have been over for it to be one: under this it is a reload. */
+const MEET_GAP_MIN_MS = Number(process.env.ORCH_MEET_GAP_MIN_MS ?? 60_000);
+/**
+ * A participant of a meeting that is being opened again, with the stretch
+ * since it ended marked: turns made after `endedAt` and no newer than
+ * `lastTurnId` were said at its desk. /meeting/turns leaves them out. A
+ * reload ends and opens a room within a second, and marks nothing worth
+ * having; a gap with no turn in it is not kept.
+ */
+export function meetingGap(p, endedAt, lastTurnId) {
+  const to = Number(lastTurnId) || 0;
+  if (!endedAt || !to || to <= (Number(p.since) || 0)) return p;
+  return { ...p, gaps: [...(Array.isArray(p.gaps) ? p.gaps : []), { from: endedAt, to }].slice(-MEET_GAPS_KEEP) };
+}
+/** Whether a turn fell in one of a participant's gaps. */
+export const inMeetingGap = (p, t) => (p.gaps ?? []).some((g) => t.id <= g.to && Date.parse(t.created_at) > Date.parse(g.from));
 
 /** How long before its copies a room message may have been recorded, and still be theirs. */
 const MEET_SEND_SLACK_MS = 120_000;
@@ -2917,8 +2946,21 @@ export function ingestHookEvent(store, body, live = null) {
   // raises a prompt; the host's ask is the one (task 352 A).
   const hostAsks = mirrored && String(hosted?.window_id ?? '').startsWith('proc:');
   const key = deskKey(channel, agent);
+  // And on such a desk the host says when the conversation's turn starts and
+  // ends (`state` events, in order). A hook reports through a process of its
+  // own, started and not waited for, so it can land after the turn it speaks
+  // of: the first message after an upgrade, a turn of under a second with
+  // three Claude Codes starting at once, left the agent "working" after it
+  // had answered, and a switch of conversation was refused, until the next
+  // registration said idle (a real Windows walk, 2026-12-14). So a hook of
+  // the conversation's own never says the opposite of the host's last word.
+  // A subagent's (`agent_id`) is left as it was: it works on after its
+  // parent's turn has ended, which the host's word does not cover.
+  const hostTurn = hostAsks && !str(body.agent_id) ? live?.hostSaid?.get(key) : null;
+  const late = (s) => (s === 'working' && hostTurn === 'idle') || (s === 'idle' && hostTurn === 'working');
   const state = (s) => {
     if (!hosted) return;
+    if ((event === 'UserPromptSubmit' || event === 'PreToolUse' || event === 'Stop') && late(s)) return;
     store.setHostedState(channel, agent, s);
     live?.publish(key, { type: 'state', state: s });
   };
@@ -3321,6 +3363,10 @@ export function createLive() {
   // The newest message from its meeting's lead said into each member's
   // conversation (passLeadMail), by deskKey -> message id.
   const leadPassed = new Map();
+  // Conversations a phone's Resume asked a host to reopen and has not heard
+  // the end of (settleResumes), by "<meeting>|<agent>". In memory: after a
+  // board restart the record still names the conversation each member is for.
+  const resuming = new Map();
   // When a desk's prompt was last closed by its window's work, so a
   // heartbeat that read the pane just before is not believed (RESAY_QUIET_MS).
   const clearedAt = new Map(); // deskKey -> ms
@@ -3481,6 +3527,7 @@ export function createLive() {
     pending,
     answered,
     leadPassed,
+    resuming,
     clearedAt,
     delivery,
     sentAfter,
@@ -4671,6 +4718,17 @@ export function viewerOf(req) {
 }
 
 /**
+ * Which view of the board a reader has (src/changes.js): two requests with
+ * one key are answered from the same payload. Who it is and, for a guest,
+ * the buildings its card opens, so a card that changes is another view and
+ * is read whole. Sorted: the service's list of them promises no order, and
+ * the same card in another order would read as another view.
+ */
+export function viewKey(req) {
+  return JSON.stringify([viewerOf(req), req?.relay?.op ?? null, req?.relay?.role === 'guest' ? [...(guestOf(req)?.buildings ?? [])].sort() : null]);
+}
+
+/**
  * The words a desk is sent, named by who sent them when that is not the
  * desk's own operator (board.relay v4, "attribution"). Returns {text} or
  * {refused} for a command from someone else.
@@ -4792,10 +4850,29 @@ export function guestOf(req) {
   return req?.relay?.role === 'guest' ? req.relay : null;
 }
 
-/** A payload's floors cut to a guest's buildings (board.relay v4, "guest scope"). */
-export function guestFloors(store, relay, channels) {
+/**
+ * The floors a guest's card opens, of the names given. A floor of no building
+ * is in the default one, and so is a name that is no floor yet: a guest's
+ * computer brings its agent onto a new floor by naming it. So this is for
+ * letting a guest in or keeping it there, and guestFloors for what it is shown.
+ */
+export function guestReach(store, relay, channels) {
   const at = store.floorBuildings(channels);
   return new Set(channels.filter((c) => relay.buildings.includes(at.get(c))));
+}
+
+/**
+ * A payload's floors cut to a guest's buildings (board.relay v4, "guest
+ * scope"): only those on the board now. Rows are kept under names that are no
+ * floor, and read as the default building's they reached a guest there in its
+ * activity: the board's own (a building renamed, another guest's access), and
+ * a floor's deleted from a building its card does not open (QA, 0.19.2).
+ */
+export function guestFloors(store, relay, channels) {
+  const here = new Set(store.listAllChannels());
+  // The board's own rows are never a guest's, also when an agent has connected
+  // under that name and so made a floor of it.
+  return guestReach(store, relay, channels.filter((c) => here.has(c) && c !== SERVER_CHANNEL));
 }
 
 /**
@@ -4803,7 +4880,8 @@ export function guestFloors(store, relay, channels) {
  * `held_op` are what the page has read since 0.16.3; the rest is the phone's
  * (board.mobile, "meetings"). `preview` is the newest turn of a present
  * member after it joined (its `since`), so a line said at the desk before the
- * meeting is not the meeting's.
+ * meeting is not the meeting's; nor is one said there between an End and a
+ * Reopen (inMeetingGap), which /meeting/turns leaves out too.
  */
 export function meetingSummary(r, deskAt, key = deskKey) {
   const present = r.participants.filter((p) => !p.absent);
@@ -4811,7 +4889,7 @@ export function meetingSummary(r, deskAt, key = deskKey) {
   let preview = null;
   for (const p of present) {
     const t = desk(p.agent)?.last_turn;
-    if (t && t.id > (Number(p.since) || 0) && (!preview || t.id > preview.id)) preview = { agent: p.agent, ...t };
+    if (t && t.id > (Number(p.since) || 0) && !inMeetingGap(p, { id: t.id, created_at: t.at }) && (!preview || t.id > preview.id)) preview = { agent: p.agent, ...t };
   }
   return {
     id: r.id,
@@ -5422,7 +5500,13 @@ export function buildFloor(store, live = null, sessions = null) {
     // The rest of each entry is what a phone's list of meetings draws
     // (board.mobile, "meetings"): who is in it by name, who of them is
     // asking or working, when it started, and the newest line said in it.
-    meetings: openRooms.map((r) => meetingSummary(r, deskAt, key)),
+    // A member whose conversation is being reopened (a Resume from a phone)
+    // is `starting`, as a second session on its way is.
+    meetings: openRooms.map((r) => {
+      const m = meetingSummary(r, deskAt, key);
+      for (const x of m.members) if (live?.resuming?.has(`${m.id}|${x.agent}`)) x.starting = true;
+      return m;
+    }),
     // The totals line describes the building, so it counts the floors in it —
     // archived channels are excluded here exactly as they are from the board's
     // own totals. A footer reading "5 floors" over a building with four is the
@@ -5447,7 +5531,7 @@ export function buildFloor(store, live = null, sessions = null) {
 export function createFloorRouter({ store, auth, sessions = null, updates = null, protocol = null, version = null, uploads = null, closeSessionsFor = null, files = null }) {
   const router = express.Router();
   const hostMayHold = (guest, hostId, channel, agent) => {
-    if (guest && !guestFloors(store, guest, [channel]).has(channel)) return false;
+    if (guest && !guestReach(store, guest, [channel]).has(channel)) return false;
     const was = store.hostedDesk(channel, agent);
     if (was) return was.host_id === hostId || (store.deskOperator(channel, agent)?.op ?? null) === (guest?.op ?? null);
     if (!guest) return true;
@@ -6288,6 +6372,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // First, so a session that never started leaves its meeting with the
     // reason before sweepTwins gives its name back.
     try { settleSeconds(); } catch (err) { console.error(`[floor] second sessions: ${err.message}`); }
+    try { settleResumes(now); } catch (err) { console.error(`[floor] resumed meetings: ${err.message}`); }
     try { sweepTwins(store, live, now, opts); } catch { /* the floor is still served */ }
     try { noticeRooms(now, opts.ended ?? null); } catch (err) { console.error(`[floor] room notices: ${err.message}`); }
     // Last, so a second session is told it is in its meeting before it is
@@ -6330,6 +6415,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     for (const n of roomNoticePlan(rooms, store.listRoomTold(), twins, sessionOf)) {
       if (n.kind === 'forget') { store.clearRoomTold(n.channel, n.agent); continue; }
       if (n.kind === 'quiet') { store.setRoomTold(n.channel, n.agent, n.room, n.session ?? null); continue; }
+      // Its conversation is still being reopened (a phone's Resume): told once
+      // it is on it, not in the one it is leaving.
+      if (n.kind === 'enter' && live.resuming.has(`${n.room}|${n.agent}`)) continue;
       const check = hostedOrWhyNot(n.channel, n.agent);
       if (check.code === 'not_hosted') {
         if (n.kind === 'leave') store.clearRoomTold(n.channel, n.agent);
@@ -6504,7 +6592,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // removes them as before.
     const paused = req.body?.paused === true;
     for (const d of theirs) {
-      if (guestFloors(store, keep, [d.channel]).has(d.channel)) continue;
+      if (guestReach(store, keep, [d.channel]).has(d.channel)) continue;
       const k = deskKey(d.channel, d.agent);
       live.pending.delete(k);
       live.partial.delete(k);
@@ -6544,7 +6632,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (still.length) guestsCut.delete(op); else { guestsSeen.delete(op); guestsCut.set(op, cutAt); }
     let streamsEnded = 0;
     for (const st of [...guestStreams]) {
-      if (st.op !== op || st.channels.every((c) => guestFloors(store, keep, [c]).has(c))) continue;
+      if (st.op !== op || st.channels.every((c) => guestReach(store, keep, [c]).has(c))) continue;
       st.end(); streamsEnded++;
     }
     const detail = paused
@@ -6554,7 +6642,14 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     res.json({ ok: true, op, ...(paused ? { paused: dropped } : { dropped }), hosts_offline: still.length ? [] : hosts, streams_ended: streamsEnded, ...(still.length ? {} : { cut_at: cutAt }) });
   });
 
-  router.get('/api/floor', (req, res) => res.json(floorFor(req)));
+  // `?since=`: only what changed, for a reader that says what it holds
+  // (src/changes.js). Without it, the answer every phone and script from
+  // before 0.19.2 reads, unchanged.
+  const changes = makeChanges({ lists: { desks: 'agent' } });
+  router.get('/api/floor', (req, res) => {
+    const floor = floorFor(req);
+    res.json(CHANGES_ON && typeof req.query.since === 'string' ? changes.answer(viewKey(req), req.query.since, floor) : floor);
+  });
   // The floor as this viewer reads it: the route above, and what "nudge
   // all" resolves against (/api/floor/nudge), so the two cannot disagree
   // about who needs one.
@@ -6567,10 +6662,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // an old floor or agent (a floor tab, a popout, a phone's remembered
     // place) follows it to the new one. The board resolves old ids itself;
     // this is for what a page shows and keeps.
-    // A guest is told only of its own floors' renames: an alias names a floor.
-    const floorsHere = req.relay?.role === 'guest' ? new Set((out.channels ?? []).map((c) => c.channel)) : null;
+    // (A guest's is cut to its own floors below, with the rest of its payload.)
     out.renamed = (store.listAliases?.() ?? [])
-      .filter((a) => !floorsHere || floorsHere.has(a.kind === 'agent' ? a.channel : a.new))
       .map((a) => ({ kind: a.kind, channel: a.kind === 'agent' ? a.channel : null, from: a.old, to: a.new, at: iso(a.at) }));
     // Whose each desk is, for this viewer (board.relay v6; desktop-dev's
     // walk: Pat's floor said "1 need you", with the red mark, for a question
@@ -6644,6 +6737,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       out.queue = out.queue.filter((q) => keep.has(q.channel));
       out.meetings_held = out.meetings_held.filter((m) => keep.has(m.channel));
       out.meetings = out.meetings.filter((m) => keep.has(m.channel));
+      // Its own floors' renames: an alias names a floor, or an agent on one.
+      // Cut here and not where it is made: made against `channels` before they
+      // were cut, it gave a guest every rename on the board (QA, 0.19.2; since
+      // 0.18.4).
+      out.renamed = out.renamed.filter((a) => keep.has(a.kind === 'agent' ? a.channel : a.to));
       out.buildings = out.buildings.filter((b) => guest.buildings.includes(b.id));
       const t = out.channels.filter((c) => !c.archived);
       out.totals = { channels: t.length, desks: t.reduce((n, c) => n + c.desks.length, 0), live: t.reduce((n, c) => n + c.live, 0), awaiting: out.queue.length, hosted: t.reduce((n, c) => n + c.desks.filter((d) => d.hosted?.live).length, 0), archived: out.channels.length - t.length };
@@ -8611,7 +8709,14 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   /** Each participant as it stands now, keeping what an earlier record knew. */
   const seatsNow = (channel, names, prev = []) => {
     const last = new Map(store.lastTurns().filter((t) => t.channel === channel).map((t) => [t.agent, t.id]));
-    return names.map((a) => meetingSeat(a, store.hostedDesk(channel, a), prev.find((p) => p.agent === a) ?? null, last.get(a) ?? 0, store.twinOf(channel, a)?.base ?? null));
+    // One being reopened (a Resume) keeps the conversation it is for: what
+    // its desk is on until then is the one it is leaving.
+    const comingBack = new Map([...live.resuming.values()].filter((r) => r.channel === channel).map((r) => [r.agent, r.want]));
+    return names.map((a) => {
+      const was = prev.find((p) => p.agent === a) ?? null;
+      const seat = meetingSeat(a, store.hostedDesk(channel, a), was, last.get(a) ?? 0, store.twinOf(channel, a)?.base ?? null);
+      return was && comingBack.has(a) ? { ...seat, session_id: comingBack.get(a) } : seat;
+    });
   };
   const roomOr404 = (req, res) => {
     const id = Number(req.body?.id ?? req.query?.id);
@@ -8749,8 +8854,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     for (const w of store.meetingHeld()) {
       const t = store.twinOf(w.channel, w.agent);
       if (t && !store.hostedDesk(w.channel, w.agent)) continue;      // still starting: settleSeconds has it
+      if (live.resuming.has(`${w.meeting_id}|${w.agent}`)) continue;  // being reopened: settleResumes has it
       store.dropMeetingHeld(w.id);
-      if (!t) { store.setMeetingSendResult(w.send_id, w.agent, { ok: false, code: 'second_not_started', error: 'the second session was closed before it started' }); continue; }
+      const here = !t && (store.meeting(w.meeting_id)?.participants ?? []).some((p) => p.agent === w.agent && !p.absent);
+      if (!t && !here) { store.setMeetingSendResult(w.send_id, w.agent, { ok: false, code: 'second_not_started', error: 'the second session was closed before it started' }); continue; }
       const r = chatTo({ relay: w.sender ?? undefined, sweep: true }, w.channel, w.agent, w.text, []);
       store.setMeetingSendResult(w.send_id, w.agent, r.status === 200
         ? { ok: true, sent_at: new Date().toISOString() }
@@ -8787,6 +8894,122 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       store.unseat(t.channel, t.agent);
       store.retireAgent(t.channel, t.agent);
       store.dropTwin(t.channel, t.agent);
+    }
+  }
+
+  /** An ended meeting opening again: each participant's stretch at its desk, marked (meetingGap). */
+  const markGaps = (room) => {
+    // A reload ends and opens its room within a second or two: what was said
+    // in that moment is the meeting's.
+    if (!room.ended_at || Date.now() - Date.parse(iso(room.ended_at)) < MEET_GAP_MIN_MS) return;
+    const ended = iso(room.ended_at);
+    const next = room.participants.map((p) => {
+      const t = store.recentTurns(room.channel, p.agent, { limit: 1 })[0] ?? null;
+      return t && Date.parse(iso(t.created_at)) > Date.parse(ended) ? meetingGap(p, ended, t.id) : p;
+    });
+    if (next.some((p, i) => p !== room.participants[i])) store.setMeetingParticipants(room.id, next);
+  };
+  /** A member's newest `limit` turns in the meeting, its gaps left out. A short page means the start. */
+  const memberTurns = (channel, p, { since, before, limit }) => (p.gaps?.length
+    ? store.turnsOutsideGaps(channel, p.agent, p.gaps, { since, before, limit })
+    : store.recentTurns(channel, p.agent, { since, before, limit }));
+
+  /**
+   * What reopening an ended meeting would do for each of its agents, for
+   * this viewer, now (meetingResumePlan is a room window's own, in the same
+   * order). `ok` with a `state`: `joined` (it is on the conversation
+   * already), `reopening`, `second` (its second session is made again); or a
+   * `code` and the sentence. `gone`: it will not come back later either, so
+   * it is not kept in the record. Only an agent's own operator starts its
+   * Claude Code, so another operator's comes back only when it is on that
+   * conversation already.
+   */
+  const resumePlan = (req, room, { personas = personasNow(), last = store.lastTurns() } = {}) => {
+    const { channel } = room;
+    const nowMs = Date.now();
+    const me = requesterOp(req);
+    const { taken } = busyElsewhere(channel, [], room.id);
+    const nameIn = (a, p) => personas.get(deskKey(channel, a)) ?? (p?.base ? personas.get(deskKey(channel, p.base)) : null) ?? a;
+    const theirs = (a) => { const o = store.deskOperator?.(channel, a); return !!o && (o.op ?? null) !== me; };
+    return room.participants.map((p) => {
+      const persona = nameIn(p.agent, p);
+      const no = (code, error, extra = {}) => ({ agent: p.agent, persona, ok: false, code, error, ...extra });
+      const h = store.hostedDesk(channel, p.agent) ?? null;
+      if (taken.has(p.agent)) return no('in_meeting', `${persona} is in another meeting now.`);
+      if (p.base && !h) {
+        const b = store.hostedDesk(channel, p.base);
+        if (!b) return no('not_on_floor', `${persona} was a second session, and its agent is not on this floor now.`, { gone: true });
+        if (theirs(p.base)) return no('desk_not_yours', `${persona} is another operator's: only they can start it again.`);
+        const away = hostAway(b, nowMs);
+        if (away) return no(away.code, away.error);
+        return { agent: p.agent, persona, ok: true, state: 'second', base: p.base, session_id: p.session_id ?? null };
+      }
+      if (!h) return no('not_on_floor', `${persona} is not on this floor now.`, { gone: true });
+      const away = hostAway(h, nowMs);
+      if (away) return no(away.code, away.error);
+      if (h.outside_pid) return no('held_by_editor', `${persona}'s conversation is open in another app. Quit it there first.`);
+      const on = h.sdk_session_id && !String(h.sdk_session_id).startsWith('host:') ? h.sdk_session_id : null;
+      // On it, and staying: a reopen of it still on its way (the wrong meeting
+      // reopened and ended a moment ago) is about to take it off again, so it
+      // is asked for like any other (QA, 0.19.2: it stood in the right meeting
+      // on the wrong one's conversation for good).
+      if (!p.session_id || (on === p.session_id && !store.openReopens(channel, p.agent))) return { agent: p.agent, persona, ok: true, state: 'joined', session_id: on ?? p.session_id ?? null };
+      if (theirs(p.agent)) return no('desk_not_yours', `${persona} is another operator's, and on another conversation now: only they can reopen the one it had here.`);
+      const busy = startNewBusy(channel, p.agent, h, persona, { resume: true });
+      const check = switchable(h, last.find((t) => t.channel === channel && t.agent === p.agent) ?? null, nowMs, { editorOk: false });
+      if (busy && outranks(busy, check)) {
+        return no(busy.code, busy.code === 'asking' ? `${persona} is waiting for an answer. Answer it, then reopen the meeting.` : `${persona} has a job running. Reopen the meeting when it's done.`);
+      }
+      if (check.error) return no(check.code, check.code === 'working' ? `${persona} is working. Reopen the meeting when it finishes.` : check.error);
+      return { agent: p.agent, persona, ok: true, state: 'reopening', session_id: p.session_id };
+    });
+  };
+  /** A plan's entry as a caller is told it. */
+  const resumeSaid = ({ agent, persona, ok, state, code, error, gone }) => (ok ? { agent, persona, ok, state } : { agent, persona, ok, code, error, gone: !!gone });
+
+  /**
+   * Conversations a Resume asked for, against what their hosts have said:
+   * landed; or refused, or another opened, or nothing for RESUME_WAIT_MS,
+   * and then the agent is not in the meeting (kept absent for the next
+   * Resume, or dropped when its conversation is gone) and a `not_resumed`
+   * note says why, in the host's words.
+   *
+   * An agent can have more than one reopen on its way: the wrong meeting
+   * reopened, ended, and the right one reopened before the first had finished.
+   * Then it is on the first one's conversation for a while, and an error said
+   * may be the first one's. Read as this one's answer, the agent was taken out
+   * of the right meeting for good, with a reason that wasn't so (QA, 0.19.2).
+   * So nothing of that is final while a reopen of it is unfinished, nor for
+   * RESUME_SETTLE_MS after the last: a host's word that it finished and its
+   * word for where the desk is now are two requests. And only a host's own
+   * `conversation_gone` drops an agent: on another conversation it is absent.
+   */
+  const RESUME_WAIT_MS = Number(process.env.ORCH_RESUME_WAIT_MS) || 90_000;
+  const RESUME_SETTLE_MS = Number(process.env.ORCH_RESUME_SETTLE_MS) || 3000;
+  function settleResumes(nowMs) {
+    for (const [k, r] of live.resuming) {
+      const room = store.meeting(r.room);
+      const part = room?.participants.find((p) => p.agent === r.agent);
+      if (!room || room.ended_at || !part || part.absent) { live.resuming.delete(k); continue; }
+      const on = store.hostedDesk(r.channel, r.agent)?.sdk_session_id ?? null;
+      if (store.openReopens(r.channel, r.agent)) r.quietAt = null; else r.quietAt ??= nowMs;
+      const settled = r.quietAt != null && nowMs - r.quietAt >= RESUME_SETTLE_MS;
+      // `behind`: it can be where it was before the earlier reopen took it
+      // away, so being there is an answer only once both are finished.
+      if (on === r.want && (!r.behind || settled)) { live.resuming.delete(k); continue; }
+      const errors = store.recentTurns(r.channel, r.agent, { since: r.base, limit: 20 }).filter((t) => t.role === 'error');
+      const said = (r.behind ? (settled ? errors.at(-1) : null) : errors[0]) ?? null;
+      const other = settled && on && on !== r.from && !String(on).startsWith('host:');
+      if (!said && !other && nowMs - r.at < RESUME_WAIT_MS) continue;
+      live.resuming.delete(k);
+      const gone = said?.code === 'conversation_gone';
+      const text = said ? said.text.replace(/^not reopened\s*[—-]\s*/, '') : other ? 'its computer opened another conversation instead' : `its computer had not reopened it after ${Math.round(RESUME_WAIT_MS / 1000)} seconds`;
+      store.setMeetingParticipants(room.id, gone ? room.participants.filter((p) => p.agent !== r.agent) : room.participants.map((p) => (p.agent === r.agent ? { ...p, session_id: r.want, absent: true } : p)));
+      store.addMeetingNote(room.id, r.agent, null, 'not_resumed', text);
+      for (const w of store.meetingHeld().filter((x) => x.meeting_id === room.id && x.agent === r.agent)) {
+        store.setMeetingSendResult(w.send_id, w.agent, { ok: false, code: 'not_resumed', error: text });
+        store.dropMeetingHeld(w.id);
+      }
     }
   }
 
@@ -8889,6 +9112,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   router.post('/api/floor/meeting/open', auth.adminGuard, (req, res) => {
     const room = roomOr404(req, res);
     if (!room) return;
+    markGaps(room);
     store.openMeeting(room.id);
     seeWindow(req, room.id);
     // `others`: windows already open on it (the other side of a shared
@@ -9033,7 +9257,80 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const guest = guestOf(req);
     let rows = store.recentMeetings(MEETINGS_KEEP);
     if (guest) { const keep = guestFloors(store, guest, [...new Set(rows.map((r) => r.channel))]); rows = rows.filter((r) => keep.has(r.channel)); }
-    res.json({ keep: MEETINGS_KEEP, rows: rows.map((r) => roomOut(r, personas)) });
+    // `resume`: what this viewer's Resume would do now (board.mobile.meetings,
+    // "reopen a recent meeting"), so a phone offers it only where it works and
+    // says who cannot come back before it is pressed. Null on a meeting that
+    // is running.
+    const last = store.lastTurns();
+    res.json({ keep: MEETINGS_KEEP, rows: rows.map((r) => {
+      const plan = r.ended_at ? resumePlan(req, r, { personas, last }) : null;
+      return { ...roomOut(r, personas), resume: plan ? { ok: plan.some((x) => x.ok), results: plan.map(resumeSaid) } : null };
+    }) });
+  });
+
+  /**
+   * Reopen a recent meeting, for a caller with no room window (a phone;
+   * 0.19.2, costmo: "Reopen a recent meeting from the phone"). What a room
+   * window does itself on Resume (meetingResumePlan and meetingReopen in
+   * src/ui/floor.js), as one request: the meeting runs again, standing, with
+   * each agent that can come back on the conversation it had.
+   *
+   * Answered at once with what was decided for each (`results`). A
+   * conversation that has to be reopened is `state: 'reopening'`: its member
+   * is `starting` until its host has it there, and one that could not be is
+   * marked absent with a `not_resumed` note (settleResumes). Nobody able to
+   * come back leaves the meeting ended: 409 nobody_back, with the results.
+   */
+  router.post('/api/floor/meeting/resume', auth.adminGuard, (req, res) => {
+    const room = roomOr404(req, res);
+    if (!room) return;
+    if (!room.ended_at) return res.json({ ok: true, already: true, room: roomOut(room), results: [] });
+    const nowMs = Date.now();
+    const plan = resumePlan(req, room);
+    const results = [];
+    const after = [];
+    for (const x of plan) {
+      if (x.ok && x.state === 'second') {
+        const got = makeSecond(room.channel, x.base, { meeting: true, as: x.agent, sessionId: x.session_id });
+        if (got.status) { Object.assign(x, { ok: false, code: got.body.code ?? null, error: got.body.error }); delete x.state; }
+        else if (!got.existing) store.markTwinByBoard(room.channel, got.agent);
+      }
+      if (x.ok && x.state === 'reopening') after.push(x);
+      results.push(resumeSaid(x));
+    }
+    if (!results.some((r) => r.ok)) {
+      return res.status(409).json({ error: 'Nobody from this meeting can come back right now.', code: 'nobody_back', results });
+    }
+    markGaps(room);
+    const marked = store.meeting(room.id).participants;
+    store.openMeeting(room.id);
+    store.holdMeeting(room.id, requesterOp(req));
+    store.standMeeting(room.id);
+    // Who is in it: each that came back as the record had it (the
+    // conversation it is for, not the one its desk is on until the reopen
+    // lands); one that may come back later is kept absent; one gone for good
+    // is not kept, as for a room window's Resume.
+    const by = new Map(plan.map((x) => [x.agent, x]));
+    store.setMeetingParticipants(room.id, marked.flatMap((p) => {
+      const x = by.get(p.agent);
+      if (x?.gone) return [];
+      const { absent: _was, ...rest } = p;
+      return [x?.ok ? rest : { ...p, absent: true }];
+    }));
+    const last = new Map(store.lastTurns().filter((t) => t.channel === room.channel).map((t) => [t.agent, t.id]));
+    for (const x of after) {
+      const h = store.hostedDesk(room.channel, x.agent);
+      // `behind`: an earlier reopen of it is still on its way (settleResumes).
+      live.resuming.set(`${room.id}|${x.agent}`, { room: room.id, channel: room.channel, agent: x.agent, want: x.session_id, from: h?.sdk_session_id ?? null, base: last.get(x.agent) ?? 0, at: nowMs, behind: store.openReopens(room.channel, x.agent) > 0 });
+      store.logAdmin(room.channel, 'desk.reopen', { actor: actorOf(req), target: x.agent, detail: `${x.session_id} (its meeting was reopened)` });
+      // `exact`: a conversation no longer on disk is said, and the desk is
+      // left on the one it has. A host from before opens the folder's newest
+      // instead, which settleResumes reads as not resumed.
+      store.enqueueHostWork(h.host_id, room.channel, x.agent, 'reopen', { session_id: x.session_id, exact: true, known: (store.turnsInSessions(room.channel, x.agent, [x.session_id])?.n ?? 0) > 0, queued_at: new Date(nowMs).toISOString() });
+      live.wake(h.host_id);
+    }
+    sweep(true);
+    res.json({ ok: true, room: roomOut(store.meeting(room.id)), results });
   });
 
   /**
@@ -9087,7 +9384,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // A second session the board made that its computer has not started
     // yet takes the message all the same (task 387): held here, and sent
     // when it is seated (deliverHeld). `held: 'starting'` on its result.
-    const starting = (agent) => { const t = store.twinOf(room.channel, agent); return !!t?.for_meeting && !!t.by_board && !store.hostedDesk(room.channel, agent); };
+    // So does a member whose conversation is being reopened (a Resume): sent
+    // now, it would be typed into the conversation that is being left.
+    const starting = (agent) => {
+      if (live.resuming.has(`${room.id}|${agent}`)) return true;
+      const t = store.twinOf(room.channel, agent);
+      return !!t?.for_meeting && !!t.by_board && !store.hostedDesk(room.channel, agent);
+    };
     const waits = [];
     const results = order.map((agent) => {
       // Words wait for a session that is starting; files do not (a held
@@ -9134,7 +9437,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const present = room.participants.filter((p) => !p.absent);
     for (const p of present) {
       const from = Math.max(since, Number(p.since) || 0);
-      for (const r of store.recentTurns(room.channel, p.agent, { since: from, before, limit })) {
+      for (const r of memberTurns(room.channel, p, { since: from, before, limit })) {
         rows.push(fromOf({ ...r, agent: p.agent, persona: personas.get(deskKey(room.channel, p.agent)) ?? p.agent, created_at: iso(r.created_at) }));
       }
     }

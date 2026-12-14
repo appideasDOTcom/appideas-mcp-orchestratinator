@@ -74,7 +74,7 @@ async function run(view) {
     const lines = readFileSync(logFile, 'utf8').split('\n').filter(Boolean);
     const at = (l) => Date.parse(l.split(' ')[0]);
     const refused = new Set(lines.filter((l) => /upstream error ECONNREFUSED/.test(l)).map((l) => l.split(' ')[1]));
-    const polls = lines.filter((l) => / GET \/api\/floor$/.test(l)).map((l) => ({ t: at(l), conn: l.split(' ')[1] }));
+    const polls = lines.filter((l) => / GET \/api\/floor(\?|$)/.test(l)).map((l) => ({ t: at(l), conn: l.split(' ')[1] }));
     const reached = polls.find((p) => p.t > freshAt && !refused.has(p.conn));
     check(!!reached && reached.t - freshAt <= 12000, `an /api/floor reaches the fresh board within 12 s (${reached ? `${((reached.t - freshAt) / 1000).toFixed(1)} s` : 'none did'})`);
     const after = polls.filter((p) => p.t > killedAt).map((p) => p.t);

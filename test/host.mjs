@@ -695,6 +695,9 @@ function startHost(id = 'host-test-1', extraEnv = {}, { ipc = false } = {}) {
       // section's "no session row for the conversation it left" reads the
       // race every run (CLAUDE.md, Tests, the seventh sighting).
       ORCH_HOST_BIND_GAP_MS: '700',
+      // And every reopen 500 ms between the old Claude Code and the new, so
+      // a watch tick always lands there ("a stray session … not adopted").
+      ORCH_HOST_REOPEN_GAP_MS: '500',
       // The folder dialog is the stand-in above, and one left open is closed
       // after four seconds rather than ten minutes — longer than the three
       // the slowest "person" below takes to choose.
@@ -1940,6 +1943,28 @@ try {
   assert(launches(argvAtSecond).some((l) => l.includes(`--resume ${SESSION_B}`) && l.includes('--permission-mode auto')),
     `and in the permission mode the conversation was left in — ${JSON.stringify(launches(argvAtSecond))}`);
 
+  // `exact`, as a meeting reopened from a phone asks (0.19.2): that
+  // conversation or none. Every other reopen of one that is gone opens the
+  // folder's newest instead (resumable()).
+  {
+    const { default: Database } = await import('better-sqlite3');
+    const exactly = (sessionId) => {
+      const db = new Database(DB_PATH);
+      try { db.prepare(`INSERT INTO host_outbox (host_id, channel, agent, kind, payload) VALUES ('host-test-1', ?, 'free', 'reopen', ?)`).run(CH, JSON.stringify({ session_id: sessionId, exact: true, known: true })); } finally { db.close(); }
+    };
+    const GONE = '99999999-2222-3333-4444-555555555555';   // in no folder
+    const [pidThere, argvThere] = [pidIn(REPO), argvLog().length];
+    exactly(GONE);
+    const refused = await until(async () => (await turnRows()).find((r) => r.code === 'conversation_gone') ?? null, 35000);
+    eq(refused?.text, 'not reopened — its conversation is gone from its folder', 'asked for exactly a conversation that is gone, the host says so');
+    await sleep(WATCH_SETTLE_MS);
+    eq([pidIn(REPO), launches(argvThere), deskOf(await floor(), 'free')?.hosted?.session_id], [pidThere, [], SESSION_B], 'and the desk is left on the one it has: its Claude Code not ended, nothing else opened');
+    exactly(SESSION_B);
+    assert(await until(() => (launches(argvThere).some((l) => l.includes(`--resume ${SESSION_B}`)) ? true : null), 35000), 'one that is there is opened, asked for exactly');
+    assert(!!(await heldBy('free', 'floor', SESSION_B)), 'and the desk is on it');
+    await sleep(WATCH_SETTLE_MS);
+  }
+
   // A new conversation: nothing to resume, and the desk follows the id
   // Claude Code names at the first message.
   const SESSION_NEW = '44444444-dddd-3333-4444-555555555555';
@@ -2376,12 +2401,22 @@ try {
 
   // A Claude Code in the middle of a turn is not moved (#24 Don't break),
   // even one running no tool: the board reads the turn from the host.
+  // The board names the picked conversation as soon as it is asked, with the
+  // old Claude Code still running, so "held, on it" is true before the
+  // change. A message in that half second was refused: the editor closed just
+  // above was still in the host's last look ("open in another app"), nobody
+  // read the refusal, and some sixty rows cascaded (0.16.3's gate, and four
+  // runs of five on 2026-12-13). So the new process is waited for.
+  const argvAtHome = argvLog().length;
   eq((await json('/api/floor/reopen', { channel: CH, agent: 'free', session_id: SESSION_ID })).status, 200, 'the fixture: home on its first conversation');
+  assert(await until(() => (launches(argvAtHome).some((l) => l.includes(`--resume ${SESSION_ID}`)) ? true : null), 20000), 'the fixture: its Claude Code started on it');
   assert(!!(await heldBy('free', 'floor', SESSION_ID)), 'the fixture: on it');
+  await sleep(WATCH_SETTLE_MS);
   const quietSeen = () => stdinRecords().filter((r) => r.text === 'QUIET 4000').length;
   const quietDone = async () => (await turnRows()).filter((r) => r.text === 'QUIET-DONE').length;
   const [quiet0, quietDone0] = [quietSeen(), await quietDone()];
-  await chat('free', 'QUIET 4000');
+  const quietSent = await chat('free', 'QUIET 4000');
+  assert(quietSent.status === 200, `the fixture: the turn's message is taken${quietSent.status === 200 ? '' : ` — ${JSON.stringify(await quietSent.json())}`}`);
   await until(() => (quietSeen() > quiet0 ? true : null));
   await sleep(300);
   const errorIds = async (ch) => new Set(((await json(`/api/floor/turns?channel=${ch}&agent=free`).then((r) => r.json())).rows ?? []).filter((r) => r.role === 'error').map((r) => r.id));
@@ -2972,7 +3007,10 @@ try {
   // SIGTERM, as an app quit or a restart ends it: a real one exits 143 and
   // the host says nothing of an end on purpose (onPurpose), so no error
   // turn's idle covers it. SIGKILL would: agent_exited sets idle by itself.
-  try { process.kill(procPid, 'SIGTERM'); } catch { /* gone */ }
+  // Only a pid that was read: signalling 0 is this suite's whole process
+  // group, npm and a mutant runner's lane with it. That was the SIGTERM "about
+  // six minutes into test:host" of 2026-12-12 whose sender was never found.
+  if (procPid > 0) { try { process.kill(procPid, 'SIGTERM'); } catch { /* gone */ } }
   assert(await until(async () => (deskOf(await floor(), 'free')?.working === false ? true : null), 3000), 'a desk whose Claude Code is ended mid-turn reads idle within seconds, not working for good');
   host.kill('SIGTERM');
   await new Promise((r) => host.once('exit', r));
@@ -3667,6 +3705,64 @@ process.exit(1);
     await gone;
     const cut = await until(async () => (((await turns('handoff-1')).rows ?? []).find((r) => r.id > sm && r.tool_name === 'host' && /stopped in the middle of a turn/.test(r.text ?? '')) ?? null), 10000);
     assert(!!cut, 'a turn the host\'s stop cut off is said on the desk');
+  }
+
+  /* ── a process listing that will not stop (0.19.2) ──────────────────────────
+   * Before a conversation is resumed the host asks `ps` whether a terminal
+   * is already resuming it. Seen once on a busy Mac (2026-12-13): a reopen
+   * stood 45 s and more with no Claude Code started and nothing in the log,
+   * and every message behind it waited. execFile's limit only asks the
+   * program to stop; this `ps` does not, for 40 s. */
+  console.log('\n  a process listing that will not stop holds no desk');
+  {
+    const root = `${FIX}/stuck-root`; const bin = `${FIX}/stuck-bin`;
+    mkdirSync(`${root}/s1`, { recursive: true }); mkdirSync(bin, { recursive: true });
+    writeFileSync(`${root}/s1/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'stuck-1', 'X-Orchestratinator-Key': KEY } } } }));
+    writeFileSync(`${bin}/ps`, `#!/bin/sh\n[ -f "${bin}/stuck" ] || exec /bin/ps "$@"\ntrap '' TERM\nn=0; while [ $n -lt 40 ]; do /bin/sleep 1; n=$((n+1)); done\n`, { mode: 0o755 });
+    const h = startHost('host-test-stuck', { ORCH_HOST_ROOTS: root, PATH: `${bin}:${process.env.PATH}`, ORCH_SLOW_ITEM_MS: '2000' });
+    assert(await until(async () => (deskOf(await floor(), 'stuck-1')?.hosted?.live ? true : null), 20000), 'the fixture: the desk is live');
+    await chat('stuck-1', 'first words');
+    assert(await until(async () => ((((await turns('stuck-1')).rows ?? []).some((r) => r.role === 'assistant')) ? true : null), 20000), 'the fixture: the desk has a conversation');
+    await json('/api/floor/claude', { channel: CH, agent: 'stuck-1' });
+    assert(await until(async () => (deskOf(await floor(), 'stuck-1')?.hosted?.held ? null : true), 15000), 'the fixture: its Claude Code has ended');
+    const m = Math.max(0, ...(((await turns('stuck-1')).rows ?? []).map((r) => r.id)));
+    writeFileSync(`${bin}/stuck`, '');
+    const t = Date.now();
+    await chat('stuck-1', 'second words');
+    const back = await until(async () => ((((await turns('stuck-1')).rows ?? []).some((r) => r.id > m && r.role === 'assistant')) ? true : null), 25000);
+    assert(!!back, `a message to it is answered while that \`ps\` still runs (${Date.now() - t} ms)`, h.log.slice(-600));
+    assert(/ps had not ended \d+ ms after it was stopped at its 5000 ms limit; going on without it/.test(h.log), 'the log says which program would not stop');
+    assert(/still on chat for \S+\/stuck-1 after 2s; the work behind it waits/.test(h.log), 'and that the work behind it waited');
+    rmSync(`${bin}/stuck`, { force: true });
+    const gone = new Promise((res) => h.once('exit', res));
+    h.kill('SIGTERM');
+    await gone;
+  }
+
+  /* ── a stop while the transcripts are being read (0.19.2) ────────────────────
+   * The stop reads every transcript once more, and the loop's own read may be
+   * under way: both started from the same place, and a subagent's line was on
+   * the board twice (this suite at a load of 250, 2026-12-13). The gap holds
+   * each read open, so the stop always lands inside one. */
+  console.log('\n  a host stopped while it reads a conversation');
+  {
+    const root = `${FIX}/once-root`; const dir = `${root}/o1`;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(`${dir}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'once-1', 'X-Orchestratinator-Key': KEY } } } }));
+    const h = startHost('host-test-once', { ORCH_HOST_ROOTS: root, ORCH_HOST_READ_GAP_MS: '2500' });
+    assert(await until(async () => (deskOf(await floor(), 'once-1')?.hosted?.live ? true : null), 20000), 'the fixture: the desk is live');
+    const rows = async () => (await turns('once-1')).rows ?? [];
+    await chat('once-1', 'first words');
+    assert(await until(async () => ((await rows()).some((r) => r.role === 'assistant') ? true : null), 30000), 'the fixture: the desk has a conversation');
+    const sid = await until(async () => deskOf(await floor(), 'once-1')?.hosted?.session_id ?? null, 10000);
+    const file = [dir, realpathSync(dir)].map((d) => transcriptOf(d, sid)).find((f) => existsSync(f));
+    await sleep(3000);
+    appendFileSync(file, `${JSON.stringify({ type: 'assistant', uuid: `once-${Date.now()}`, timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: 'SAID-ONCE' }] } })}\n`);
+    await sleep(1200);   // a tick (300 ms) has read it and is held in the gap
+    const gone = new Promise((res) => h.once('exit', res));
+    h.kill('SIGTERM');
+    await gone;
+    eq((await rows()).filter((r) => r.text === 'SAID-ONCE').length, 1, 'what was written just before the stop is filed, and once');
   }
 
   /* ── the protocol probe on a Claude Code version not checked (task 351) ──────

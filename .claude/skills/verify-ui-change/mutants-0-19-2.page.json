@@ -1,0 +1,50 @@
+[
+ [
+  "check-stuck: a failed New session is not kept on the panel",
+  "src/ui/floor.js",
+  "      if (got?.why !== undefined) ui.reopenFailed = {",
+  "      if (false) ui.reopenFailed = {"
+ ],
+ [
+  "check-stuck: the next message leaves the line",
+  "src/ui/floor.js",
+  "      ui.reopenFailed = null;\n      if (fromBox) {",
+  "      if (fromBox) {"
+ ],
+ [
+  "check-stuck: Sessions waits for ever",
+  "src/ui/app.js",
+  "&agent=${encodeURIComponent(fm.agent)}`, { signal: AbortSignal.timeout(BOARD_ANSWER_MS) })",
+  "&agent=${encodeURIComponent(fm.agent)}`, {})"
+ ],
+ [
+  "check-stuck: a History search gives up at 30 s",
+  "src/ui/app.js",
+  "const SEARCH_GIVE_UP_MS = 180_000;",
+  "const SEARCH_GIVE_UP_MS = 30_000;"
+ ],
+ [
+  "check-stuck: a search that stopped says nothing matches",
+  "src/ui/app.js",
+  "fm.gaveUp ? `${SEARCH_STOPPED} Nothing found so far.` : ",
+  ""
+ ],
+ [
+  "check-guest: a guest has no + on a team",
+  "src/ui/teams.js",
+  "+ `<button type=\"button\" class=\"tm-circle tm-add\" data-tm-team=\"${esc(id)}\">${plainPlus}</button>`",
+  "+ (isGuest() ? '' : `<button type=\"button\" class=\"tm-circle tm-add\" data-tm-team=\"${esc(id)}\">${plainPlus}</button>`)"
+ ],
+ [
+  "check-teams: desks outside the meeting box are not drawn",
+  "src/ui/teams.js",
+  ":scope > .tm-body > .tm-grid",
+  ".tm-grid"
+ ],
+ [
+  "check-changes: a window asks for everything each time",
+  "src/ui/changes.js",
+  "      if (!held || now() - wholeAt >= wholeEvery)",
+  "      if (true)"
+ ]
+]

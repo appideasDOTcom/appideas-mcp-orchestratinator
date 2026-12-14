@@ -122,7 +122,7 @@ const hiddenOnBoard = async (agent) => (await (await fetch(`${base}/api/floor`))
    runs one poll at a time (pollRun), so they do not pile up. */
 const holdPolls = (page, on) => page.evalJs(on
   ? `(() => { window.__realFetch ??= window.fetch; window.__held = []; window.__heldAsked = 0;
-      window.fetch = (u, o) => (window.__held && /\\/api\\/floor$/.test(String(u)))
+      window.fetch = (u, o) => (window.__held && /\\/api\\/floor(\\?|$)/.test(String(u)))
         ? new Promise((res, rej) => { window.__heldAsked++; window.__held.push(() => window.__realFetch(u, { ...o, signal: undefined }).then(res, rej)); })
         : window.__realFetch(u, o);
       return true; })()`

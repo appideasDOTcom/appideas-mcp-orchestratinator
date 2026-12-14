@@ -21,7 +21,8 @@
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
-import { realpathSync } from 'node:fs';
+import { realpathSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { mail, mcpCall } from './mcp.mjs';
 
 // board.mjs's own rule, so MOBILE_SCRATCH_DIR points both at a second board.
@@ -38,9 +39,33 @@ const call = async (method, path, body) => {
   let j = null; try { j = await r.json(); } catch { /* no body */ }
   return { status: r.status, ...(j ?? {}) };
 };
-const floor = () => call('GET', '/api/floor');
+// With SINCE=1 the same rows are read the way a 0.19.2 phone reads: only what
+// changed, merged into the copy held, and after every read the whole payload
+// is fetched beside it and the two compared (src/ui/changes.js, the page's own
+// reader). A row that passes without it and fails with it is a wrong merge.
+const reader = process.env.SINCE ? await (async () => {
+  await import('../../../src/ui/changes.js');
+  return globalThis.boardChanges.boardReader('/api/floor', { check: () => true });
+})() : null;
+const floor = () => (reader ? reader.read((url) => call('GET', url)) : call('GET', '/api/floor'));
 const deskOf = (f, c, a) => f.channels.find((x) => x.channel === c)?.desks.find((d) => d.agent === a) ?? null;
 const until = async (fn, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return null; await sleep(250); } };
+// A New session (or an earlier one) is refused while the agent is in a turn,
+// by the board or, a moment later, by its computer: and an agent that has just
+// left a meeting answers the note that says so. So this asks again until the
+// agent is there. On a quiet Mac the first ask met that answer every time, and
+// the rows after it read an agent that never moved (2026-12-13).
+const moveTo = async (channel, agent, want) => {
+  const id = async () => deskOf(await floor(), channel, agent)?.hosted?.session_id ?? null;
+  const was = await id();
+  const there = (x) => (want ? x === want : x && x !== was && !String(x).startsWith('host:'));
+  for (const end = Date.now() + 45000; Date.now() < end;) {
+    const a = await call('POST', '/api/floor/reopen', { channel, agent, ...(want ? { session_id: want } : {}) });
+    if (a.status === 200 && await until(async () => there(await id()), 5000)) return true;
+    await sleep(500);
+  }
+  return false;
+};
 const has = (o, keys) => keys.every((k) => o && Object.hasOwn(o, k));
 
 console.log('\nversioning');
@@ -251,6 +276,15 @@ const left = await until(async () => !deskOf(await floor(), 'web-team', 'fronten
 ok(!!left, 'the meeting ended, its second session closes and leaves the team (within a minute)');
 ok(deskOf(await floor(), 'web-team', 'frontend')?.hosted?.live === true, "and the agent's own desk is as it was");
 
+// 0.19.2: reopened, its second session is started again for it.
+r = await call('POST', '/api/floor/meeting/resume', { id: third });
+const again = r.results?.find((x) => x.agent === 'frontend-2' || x.base === 'frontend');
+ok(r.status === 200 && again?.ok === true && again.state === 'second', "reopened, the second session is answered state: 'second'", JSON.stringify(r));
+ok(!!await until(async () => { const m = (await floor()).meetings.find((x) => x.id === third); return m && m.members?.some((x) => x.of === 'frontend' && x.starting === false); }, 30000), 'and it is started again, in the meeting', JSON.stringify((await floor()).meetings.find((x) => x.id === third)?.members));
+r = await call('POST', '/api/floor/meeting/send', { id: third, text: 'reopened second room' });
+ok(!!await until(async () => (await call('GET', `/api/floor/meeting/turns?id=${third}`)).rows?.find((t) => t.agent !== 'designer' && /ECHO:reopened second room/.test(t.text)), 20000), 'and it answers there', JSON.stringify(r.send?.results ?? r));
+await call('POST', '/api/floor/meeting/end', { id: third, final: true });
+
 console.log('\nadd and remove');
 const fo = await call('GET', '/api/floor/folders');
 const host = fo.hosts?.[0];
@@ -383,13 +417,14 @@ console.log('\nattachments, model and effort, sessions, saved prompts');
   ok(r.status === 200 && r.ok, 'the session list is asked of the computer');
   const list = await until(async () => { const x = await call('GET', '/api/floor/sessions?channel=docs-team&agent=ops'); return x.at && x.rows?.length ? x : null; });
   ok(!!list && list.rows.every((x) => has(x, ['id', 'title', 'last_at', 'spoken', 'live', 'known'])) && list.rows.some((x) => x.id === list.current), 'and read back: rows with id, title, last_at, spoken, live, known, and which is current', JSON.stringify(list?.rows?.[0]));
+  await until(async () => !deskOf(await floor(), 'docs-team', 'ops')?.working);
   r = await call('POST', '/api/floor/reopen', { channel: 'docs-team', agent: 'ops', session_id: null });
   ok(r.status === 200 && r.ok && r.session_id === null, 'a new session is a reopen with session_id null', JSON.stringify(r));
   const fresh = await until(async () => { const d = deskOf(await floor(), 'docs-team', 'ops'); const id = d?.hosted?.session_id; return id && id !== list.current && !String(id).startsWith('host:') ? id : null; });
   ok(!!fresh, 'and the desk is then on a new conversation');
   r = await call('POST', '/api/floor/reopen', { channel: 'docs-team', agent: 'ops', session_id: list.current });
   ok(r.status === 200 && r.ok, 'an earlier session is reopened by its id');
-  ok(!!(await until(async () => (deskOf(await floor(), 'docs-team', 'ops')?.hosted?.session_id === list.current ? true : null))), 'and the desk is back on it');
+  ok(!!(await until(async () => (deskOf(await floor(), 'docs-team', 'ops')?.hosted?.session_id === list.current ? true : null), 5000)) || await moveTo('docs-team', 'ops', list.current), 'and the desk is back on it');
   r = await call('POST', '/api/floor/reopen', { channel: 'docs-team', agent: 'ops', session_id: 'not an id' });
   ok(r.status === 400 && r.code === 'bad_session', 'what is not a session id is 400 bad_session');
 
@@ -552,7 +587,10 @@ console.log('\nseveral agents at once');
 {
   const g = await floor();
   ok(g.capabilities.includes('bulk_session') && g.capabilities.includes('bulk_model'), "the board names 'bulk_session' and 'bulk_model'", JSON.stringify(g.capabilities));
+  const settled = ((await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=20')).rows ?? []).filter((t) => /ECHO:settle/.test(t.text)).length;
   await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: 'settle' });
+  // Its answer first: until the message is taken, the desk still reads idle.
+  await until(async () => ((await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=20')).rows ?? []).filter((t) => /ECHO:settle/.test(t.text)).length > settled);
   const idle = await until(async () => { const d = deskOf(await floor(), 'docs-team', 'ops'); return d?.hosted?.window_open && !d.working && d.session?.session_id ? d : null; });
   ok(!!idle, 'the fixture: ops is running and idle on a conversation', JSON.stringify(idle?.session?.session_id));
   let r = await call('POST', '/api/floor/desks/model', { channel: 'docs-team', agents: ['ops', 'nobody'], effort: 'low' });
@@ -575,6 +613,89 @@ console.log('\nseveral agents at once');
     (await call('POST', '/api/floor/desks/model', { channel: 'docs-team', agents: ['ops'], model: 'two words' })).code,
   ];
   ok(JSON.stringify(codes) === '["bad_request","bad_agents","no_floor","bad_request","bad_effort","bad_model"]', 'refusals carry their codes', JSON.stringify(codes));
+}
+
+console.log('\nreopen a recent meeting (0.19.2)');
+{
+  const g = await floor();
+  ok(g.capabilities.includes('meeting_resume'), "the board names 'meeting_resume'", JSON.stringify(g.capabilities));
+  const C = 'docs-team';
+  const at = async (a) => deskOf(await floor(), C, a);
+  const idle = (a, not = null) => until(async () => { const d = await at(a); return d && !d.working && !d.permission && d.hosted?.session_id && d.hosted.session_id !== not && !String(d.hosted.session_id).startsWith('host:') ? d : null; }, 30000);
+  const sayTo = async (a, text) => { const x = await call('POST', '/api/floor/chat', { channel: C, agent: a, text }); await until(async () => ((await call('GET', `/api/floor/turns?channel=${C}&agent=${a}&limit=40`)).rows ?? []).some((t) => t.role === 'assistant' && t.text?.includes(text))); return x; };
+  const w0 = await at('writer');
+  if (w0?.permission) await call('POST', '/api/floor/answer', { channel: C, agent: 'writer', request_id: w0.permission.request_id, answers: [{ choose: [1] }, { choose: [1] }] });
+  await idle('writer');
+  await sayTo('ops', 'before the meeting'); await sayTo('writer', 'before the meeting');
+  const ops0 = (await idle('ops')).hosted.session_id; const wr0 = (await idle('writer')).hosted.session_id;
+  let r = await call('POST', '/api/floor/meeting', { channel: C, agents: ['ops', 'writer'], hold: true });
+  const id = r.room.id;
+  const turnsOf = async () => ((await call('GET', `/api/floor/meeting/turns?id=${id}&limit=200`)).rows ?? []).map((t) => t.text).join('\n');
+  const recent = async () => ((await call('GET', '/api/floor/meetings')).rows ?? []).find((x) => x.id === id);
+  ok((await recent())?.resume === null, 'a meeting that is running has nothing to reopen: resume is null');
+  await call('POST', '/api/floor/meeting/send', { id, text: 'said in the meeting' });
+  await until(async () => (await turnsOf()).split('ECHO:said in the meeting').length > 2);
+  await call('POST', '/api/floor/meeting/end', { id, final: true });
+  await sleep(2200);
+  await sayTo('ops', 'said at its desk afterwards'); await idle('ops');
+  const movedOps = await moveTo(C, 'ops');
+  const ops1 = (await idle('ops', ops0))?.hosted.session_id;
+  ok(movedOps && ops1 && ops1 !== ops0, 'the fixture: the meeting has ended and ops is on another conversation', JSON.stringify([ops0, ops1]));
+  let row = await recent();
+  ok(row?.resume?.ok === true && JSON.stringify(row.resume.results.map((x) => [x.agent, x.ok, x.state])) === '[["ops",true,"reopening"],["writer",true,"joined"]]' && row.resume.results.every((x) => has(x, ['agent', 'persona', 'ok', 'state'])),
+    'GET /api/floor/meetings says what reopening it would do, agent by agent', JSON.stringify(row?.resume));
+  r = await call('POST', '/api/floor/meeting/resume', { id });
+  ok(r.status === 200 && r.ok === true && JSON.stringify(r.results.map((x) => [x.agent, x.ok, x.state])) === '[["ops",true,"reopening"],["writer",true,"joined"]]' && r.room?.id === id && r.room.ended_at === null,
+    'POST /api/floor/meeting/resume reopens it, answered agent by agent', JSON.stringify(r));
+  const m0 = (await floor()).meetings.find((x) => x.id === id);
+  ok(m0?.standing === true && m0.shown === false && m0.held === false && m0.agents.length === 2, 'it runs again as a phone made it: standing, no window opening by itself', JSON.stringify(m0));
+  ok(m0?.members.find((x) => x.agent === 'ops')?.starting === true && m0.members.find((x) => x.agent === 'writer')?.starting === false, 'an agent whose conversation is being reopened is starting', JSON.stringify(m0?.members));
+  r = await call('POST', '/api/floor/meeting/send', { id, text: 'back in the meeting' });
+  ok(r.send?.results.find((x) => x.agent === 'ops')?.held === 'starting' && r.send.results.find((x) => x.agent === 'writer')?.ok === true && !r.send.results.find((x) => x.agent === 'writer').held, "and a message to it is taken, held: 'starting'", JSON.stringify(r.send?.results ?? r));
+  const back = await until(async () => { const f9 = await floor(); const m = f9.meetings.find((x) => x.id === id); return deskOf(f9, C, 'ops')?.hosted?.session_id === ops0 && m?.members.find((x) => x.agent === 'ops')?.starting === false ? m : null; }, 30000);
+  ok(!!back && (await at('writer')).hosted.session_id === wr0, 'ops is back on the conversation it had in the meeting, and writer never left its own', JSON.stringify([(await at('ops'))?.hosted?.session_id, ops0]));
+  const got = await until(async () => { const t = await turnsOf(); return t.split('ECHO:back in the meeting').length > 2 ? t : null; }, 30000);
+  ok(!!got, 'the held message reached ops there', await turnsOf());
+  ok(got?.includes('said in the meeting') && !got.includes('said at its desk afterwards'), 'the meeting shows what was said in it, and not what ops said at its desk in between', got);
+  r = await call('POST', '/api/floor/meeting/resume', { id });
+  ok(r.status === 200 && r.ok === true && r.already === true, 'reopening one that is running answers already: true, and changes nothing', JSON.stringify(r));
+
+  // One busy, one gone; and nobody at all.
+  await idle('ops'); await idle('writer');
+  await call('POST', '/api/floor/meeting/end', { id, final: true });
+  ok(await moveTo(C, 'ops'), 'the fixture: ops is on a new conversation');
+  await idle('ops', ops0);
+  await call('POST', '/api/floor/chat', { channel: C, agent: 'ops', text: 'SLOW 60000' });
+  await until(async () => (await at('ops'))?.working);
+  r = await call('POST', '/api/floor/meeting/resume', { id });
+  const o = r.results?.find((x) => x.agent === 'ops');
+  ok(r.status === 200 && r.ok === true && o?.ok === false && o.code === 'working' && o.gone === false && /finishes/.test(o.error), 'an agent in the middle of a turn on another conversation is said, and the others are back', JSON.stringify(r));
+  ok((await at('ops'))?.working === true, 'and its turn is not cut off');
+  const m1 = (await floor()).meetings.find((x) => x.id === id);
+  ok(m1?.members.find((x) => x.agent === 'ops')?.absent === true && JSON.stringify(m1.agents) === '["writer"]', 'it is kept as absent, for the next time', JSON.stringify(m1?.members));
+  await call('POST', '/api/floor/interrupt', { channel: C, agent: 'ops' });
+  await idle('ops');
+  await call('POST', '/api/floor/meeting/end', { id, final: true });
+  const transcript = execFileSync('find', [join(FIX, 'home', '.claude', 'projects'), '-name', `${ops0}.jsonl`], { encoding: 'utf8' }).trim();
+  rmSync(transcript);
+  const opsNow = (await at('ops')).hosted.session_id;
+  r = await call('POST', '/api/floor/meeting/resume', { id });
+  ok(r.results?.find((x) => x.agent === 'ops')?.state === 'reopening', 'the fixture: the board cannot know that the conversation is gone from the disk', JSON.stringify(r));
+  const note = await until(async () => ((await call('GET', `/api/floor/meeting/turns?id=${id}`)).notes ?? []).find((n) => n.code === 'not_resumed'), 30000);
+  const m2 = (await floor()).meetings.find((x) => x.id === id);
+  ok(note?.agent === 'ops' && /gone from its folder/.test(note.text) && !m2?.members.some((x) => x.agent === 'ops'), 'a conversation gone from its folder: a not_resumed note, and the agent is out of the meeting', JSON.stringify([note, m2?.members]));
+  ok((await at('ops')).hosted.session_id === opsNow, 'and it is left on the conversation it was on', JSON.stringify([(await at('ops')).hosted.session_id, opsNow]));
+  await call('POST', '/api/floor/meeting/end', { id, final: true });
+  ok(await moveTo(C, 'writer'), 'the fixture: writer is on a new conversation');
+  await idle('writer', wr0);
+  await call('POST', '/api/floor/chat', { channel: C, agent: 'writer', text: 'SLOW 60000' });
+  await until(async () => (await at('writer'))?.working);
+  row = await recent();
+  r = await call('POST', '/api/floor/meeting/resume', { id });
+  ok(row?.resume?.ok === false && r.status === 409 && r.code === 'nobody_back' && r.results?.[0]?.code === 'working' && !(await floor()).meetings.some((x) => x.id === id), 'with nobody able to come back it is refused, nobody_back, with each reason, and stays ended', JSON.stringify(r));
+  await call('POST', '/api/floor/interrupt', { channel: C, agent: 'writer' });
+  await idle('writer');
+  ok((await call('POST', '/api/floor/meeting/resume', { id: 99999 })).code === 'no_room', 'and a meeting the board no longer has is no_room');
 }
 
 console.log('\nrenamed ids (0.18.4, board v26)');
@@ -620,5 +741,6 @@ console.log('\nrenamed ids (0.18.4, board v26)');
   await call('POST', '/api/floor/meeting/end', { id: mid, final: true });
 }
 
+if (reader) ok(reader.stats.compared > 50 && reader.stats.differed.length === 0, `read as changes only, every merged payload was the whole one (${reader.stats.changes} changes, ${reader.stats.compared} compared)`, JSON.stringify(reader.stats.differed.slice(0, 5)));
 console.log(fails ? `\nboard.mobile: ${fails} row(s) red` : '\nboard.mobile: every row green');
 process.exit(fails ? 1 : 0);

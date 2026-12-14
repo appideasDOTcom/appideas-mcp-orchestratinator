@@ -4,6 +4,14 @@ Orientation for an agent that has not been here before. The README explains what
 the orchestratinator is and how to install it; this file is the handful of things
 that are easy to get wrong and expensive to re-learn.
 
+## Before starting a round
+
+The plan for a round not yet started, and everything put off, are in
+`docs/.private/` on costmo's Mac (gitignored, since this repo is public): a
+file named for the version, and `BACKLOG.md`. Read the plan first, its "Risk
+and reward" and "Not breaking what works" before the items. Nothing in either
+file is started without costmo's word.
+
 ## The one rule everything else follows from
 
 **A conversation is one `claude` process, so one app holds it at a time.** Not a
@@ -1181,6 +1189,158 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
 
+## The 0.19.2 round: send only what changed, and a phone that keeps up (meeting room 93, 2026-12-13)
+
+costmo's brief: phone conversations that open at once with nothing missing,
+and a window or phone that is sent only what changed. "we need to be certain
+that we don't break anything that's working." coordinator led the room and
+was the one voice to him. The plan, with a Risk and reward row for every
+item, is `docs/.private/0.19.2.md`. The phone's half is in its own repo.
+
+**Only what changed travels** (`src/changes.js`, `src/ui/changes.js`;
+contract board.mobile, "changes only", capability `changes`):
+- A reader says what it holds (`?since=<rev>`) on `/api/floor`, `/api/state`
+  and `/api/activity`. **With no `since` the answer is what it always was**,
+  for good: every phone in a store reads that one. Never make the short
+  answer the default.
+- The promise is one sentence: what the reader holds after merging equals a
+  whole read. A `rev` names one viewer's view and this run of the board;
+  anything else is answered whole. `viewKey` is who the viewer is, its role
+  and a guest's buildings, so two viewers never share a copy.
+- **A new field on `/api/floor` needs nothing here.** A new *list* that
+  should travel item by item does (`lists`); without it the whole list is
+  resent when it moves. A field that moves on every read goes in `CLOCKS`,
+  or it defeats the whole thing in silence. Read the bytes after adding one:
+  `load-before-after.sh` (**measure-live-data**), quiet.
+- `src/unread.js` and `src/feed.js` keep the unread counts and the activity
+  pages until something moves them: TEMP triggers (nothing is written to his
+  database) for this connection, `data_version` for another. A new column
+  that the unread count reads goes in `unread_a_upd`'s list.
+- A page polls through `boardReader`, never `fetch`. It reads everything
+  again every five minutes and says on the console where its copy was wrong.
+  `localStorage['orch.changesCheck'] = '1'` compares every merged copy with a
+  whole read; `window.floorReader.stats` has the count and `differed`.
+- `ORCH_CHANGES=off` turns it off for everybody, to rule it out on a machine.
+- **A check that matches the poll by its address takes a query**:
+  `/\/api\/floor(\?|$)/`. Four fixtures ended at `$` and stopped matching,
+  and one read as a red page. A fifth compared with `=== './api/floor'` and
+  showed only in the release pages: search for both spellings.
+- Measured, 0.18.6 against this: a copy of his own board, three windows and
+  a phone, five agents working, 577 to 29.5 KB/s and the board from 29% to
+  10.5% of a core; quiet, 672 to 0.4 KB/s. Three real agents on a small
+  board: 94% fewer idle, 75% fewer with every agent working without a pause.
+  costmo: "94%/75% is an acceptably significant improvement". So an agent
+  that changed is sent whole, and **sending only its changed fields, and one
+  build shared by every window (T3), are not built. Do not re-propose
+  either** without a board where the load is seen again.
+
+**A recent meeting reopened by the board** (`POST /api/floor/meeting/resume`,
+contract `board.mobile.meetings` v14, capability `meeting_resume`). Resume's
+steps lived in the desktop's page, and a phone has none. `resumePlan` says
+for each member whether it can come back; the route answers with that at
+once; `settleResumes` follows each reopen.
+- `reopen` work carries `exact: true`: that conversation or none. The host
+  looks before it stops anything, so an agent whose conversation is gone from
+  disk stays on the one it has (`conversation_gone`, a passing error). The
+  page's own Resume still falls back to the folder's newest, as before.
+- What an agent said at its own desk between the end and the reopen is not
+  the meeting's (`gaps` on a participant, `meetingGap`). A window's reload is
+  an end and an open under a minute apart, and marks none.
+- A guest reopens a meeting, but its own agents' conversations only
+  (`desk_not_yours` per agent otherwise): starting a Claude Code is its own
+  person's.
+- On a real Claude Code, Mac and Windows: `meeting-resume-probe.sh`
+  (**measure-a-real-window**, 19).
+
+**Waits that failed without a word** (`check-stuck.mjs`; site-designer's
+words): a New session or a picked conversation that did not open is one
+plain line above the message box, with the computer's reason and Try again,
+until ×, the next try or the next message. It was a 2.6 s flash of red up
+to 90 s later. The Sessions and History dialogs say the board isn't
+answering at 10 s (`BOARD_ANSWER_MS`). A History search goes on for 3
+minutes and says at 8 s that it is slow; it used to give up at 30 s.
+
+The same wait was still silent when the new Claude Code died as it started
+(desktop-dev, 11223: 90 s of "Starting", then "never answered"). Its end is
+filed as a quiet line, not an error, so nothing read it as the refusal;
+`startRefusal` in `src/ui/floor.js` does, for one desk and for several.
+
+**A program that will not stop held the host's whole line** (`bounded` in
+`host/exec.js`). `execFile`'s `timeout` only asks a program to stop and then
+waits for it to end: a `ps` that ignored the signal held a 5 s limit for 21 s.
+The host does one piece of work at a time, so every message behind it waited,
+with nothing in the log. Seen once, on this Mac at a load of about 100: a
+meeting reopened, its second session never started, 45 s and more. **Which
+program held that one was not read**; 89 quiet rounds and 84 at a load of 250 and more did not repeat it. What
+was read: at a load of 250 to 330 the host's own `ps -Ao` took 5.0 s and
+3.9 s at its slowest, in 2,952 tries that are mostly well under a second. The
+fault is in 0.18.6 too. Now each program the work line waits on is killed a
+second past its limit and answered for, and work over 30 s is said in
+host.log ("still on reopen for …; the work behind it waits"). **A new wait on
+a program in `host/` goes through `bounded`, never `execFile` with a
+timeout.** `host/auth.js` and `host/version.js` have limits of their own that
+hold.
+
+**What was said just before a stop could be filed twice** (`watch` in
+`host/index.js`; older than this round). The stop reads every transcript once
+more, beside a read the loop may still have under way, and both started from
+the same place. One read at a time now. Found by a red that came once at a
+load of 250 ("a subagent file already on disk is not replayed", got 2) and
+was read, not rerun.
+
+**An agent read "working" with nothing running, two ways** (both older than
+this round; read on real Windows walks of the final build):
+- The plugin's hook reports through a process of its own, so a
+  UserPromptSubmit can land after the turn it speaks of. On a first turn of
+  under a second it put "working" back until the host's next registration,
+  and a switch of conversation was refused. On an agent the host runs, the
+  conversation's own hook now never says the opposite of the host's last
+  word (`late` in `ingestHookEvent`); a subagent's hooks (`agent_id`) and a
+  terminal's are as they were.
+- A command as the newest line counted as a turn running whatever ran
+  (`isWorking`). It counts now only where the host's Claude Code or a
+  terminal runs. A fixture that wants an agent mid-turn says its process, as
+  a real host does (a `holder` event with `proc:<pid>`).
+
+How the round was led, in order, is the **lead-a-round** skill. Its costliest
+step was an order: the final commit was named, and then the Windows quit was
+walked and found the two faults above, so builds and reruns were done twice.
+Walk the quits and upgrades before the full run.
+
+Left for the next version, by coordinator's call: **on Windows a quit of the
+app ends the host at once** (the app's SIGTERM is a kill there), so the
+host's own stop never runs and a command an agent started runs on. The host
+already listens for `{type:'stop'}`; the app never sends it. One leftover on
+the floor goes with it (docs/backlog.md). **costmo's own app never goes on a
+test build**: the updater compares version numbers only, so it would never
+take the published build of that number (measured on Windows' Update.exe).
+
+**A pick could show another conversation for a moment** (`changing` in
+`host/index.js` and `Desk.watch`; older than this round). Between a desk's
+old Claude Code ending and the picked one starting it runs none, and the
+watch took up any other one open in the folder. The suite holds that moment
+open (`ORCH_HOST_REOPEN_GAP_MS`), where it had been red only by chance.
+
+**The SIGTERM that ended whole test lanes in 0.18.6 was test:host's own**:
+`process.kill(0)` is the sender's process group, and a row read its pid as 0
+after an earlier red. A row signals only a pid it read.
+
+**A guest takes desks** (costmo, from his PC, a guest on his Mac's board:
+no "+" on the Teams view). `teams.js` and the empty floor left it out with
+the note "a guest, who takes no desks", which was never so: `HOST_ID_ROUTES`
+lets a guest take a desk on its own computer. Only New team is the owner's.
+Before hiding a control from a guest, read `src/relay.js` for what it may do.
+
+**The Teams view drew nobody outside a meeting's box** (his report):
+`querySelector('.tm-grid')` found the box's own grid first. And the service
+bell is on a meeting room's agent chips.
+
+Tested by: test:traffic, test:floor, test:service, test:host; the page
+checks **check-changes**, **check-stuck**, **check-guest**, **check-teams**;
+mobile-scratch-board's `check.sh`, **run both ways** (`SINCE=1 check.sh`
+reads changes only and compares every merged copy with a whole read); and
+the mutants `mutants-0-19-2.suite.json`, `.page.json` and `.contract.json`.
+
 ## The 0.18.6 round: Open in VS Code on Windows, and one "Open in…" (meeting room 91, 2026-12-12)
 
 costmo's brief: "We need for the OPEN IN VS CODE link to work in Windows",
@@ -1733,7 +1893,9 @@ What the round showed:
   "refusing: PORT … is taken", exit 2 with no verdict. Before the gate,
   `ps -Ao pid,command | command grep -e 8961 -e 8962`. Rerun a refused
   check alone on free ports: `PORT=8981 CDP=9381
-  .claude/skills/verify-ui-change/run-check-buildings.sh "$PWD"`.
+  .claude/skills/verify-ui-change/run-check-buildings.sh "$PWD"`. Since
+  0.19.2 `run-release-pages.sh` steps over a taken port itself (it cost that
+  round's gate a check too).
 - **The gate's "packages" red was `node_modules/node_modules`**, a link to
   `node_modules` itself (dated 11-30; whoever made it is not known). `npm
   ls --all` reads it as extraneous, and every dependency reads as UNMET,
@@ -4474,6 +4636,10 @@ operator a command as its answer. Both are faults by this file's own rules.
   A host from before it would drop the work, so the box dims Sign in with
   why. It is a field added, so the protocol number did not move.
 
+**The desktop app's setup reads the sign-in its own way, with no shell**, so
+a key only in `~/.zshenv` passes the host's check and not setup's
+(`signin-methods-probe.sh`, **measure-a-real-window**, 18, has every method).
+
 Not measured, and left: whether the restart above is needed at all, and
 `claude auth login` started from a launchd host on a real desktop (the
 app's own run of it is measured). The first real sign-out on his machine
@@ -6714,8 +6880,22 @@ record.
   `claude.exe` is found by its path (`findExe` in `host/claude.js`:
   `where.exe`, then `~/.local/bin/claude.exe`), because a folder winget
   adds to PATH is seen only by processes started after the install. psmux,
-  which the window layer needed there, is not used. **The process path has
-  not been measured on Windows** (the second spike's last line).
+  which the window layer needed there, is not used. The process path
+  was read there on 0.19.2 (core-windows, Claude Code 2.1.346, the native
+  claude.exe): real desks started, answered, changed conversation, reopened
+  with `--resume`, ran a second session and stopped, none left running. Not
+  covered: an npm-installed `claude.cmd`.
+- **A core commit or patch is checked on the PC with one command**:
+  `node .claude\skills\measure-the-desktop\windows\check-core.mjs [commit]
+  [--patch <file>]`, after a `git fetch` (2 min 25 s). It never touches the
+  clone and knows the rows that cannot pass on win32. `test:host`,
+  `test:seats`, `test:update` and `test:agent` do not run there, so its PASS
+  says nothing about their rows.
+- **Read a change to how the host starts or stops programs on Windows before
+  the commit is named** (0.19.2): there is no SIGTERM to catch there, and a
+  program under cmd.exe outlives its stop. A dev host there is started with
+  `fork()` and ended with `send({type:'stop'})`; a kill ends it with its own
+  stop never run.
 - **Working from the PC** (core-windows, 0.18.6): Bash's `node -e`,
   heredocs and quoting eat backslashes (`\v` became a vertical tab twice:
   a bogus VS Code file, then a powershell ENOENT), so write probe scripts
@@ -6726,7 +6906,11 @@ record.
   base (`git archive -o x.tar`, then `tar -xf x.tar --force-local`), and
   `send_file` reads only the desk's folder or its attachments (`data/` is
   gitignored and works); a note is at most 2,000 characters. costmo will
-  pull develop to the PC when a Windows lane needs the committed tree.
+  pull develop to the PC when a Windows lane needs the committed tree. A
+  control missing there is usually the guest's view, not Windows (the PC is a
+  guest on the Mac's board): look for `role === 'guest'` in `src/ui` first. A
+  probe writes `~/.claude.json` back only if nobody changed it since it was
+  read: every session on the PC writes that file.
 - **Paths are a machine's own.** The board (Linux, in a container) takes
   `/…` or a drive (`C:\` or `C:/`) as absolute and compares a drive path
   with separators and case folded (`isAbsPath`, `underRoots`, `baseName` in
@@ -6975,6 +7159,10 @@ shell script containing its own `<<'PY' … PY` stops at the inner `PY`,
 Python sees half a program and writes nothing, and zsh then runs the rest
 of the text as commands. Give the outer one a delimiter the text cannot
 contain (`<<'OUTER'`).
+One from 2026-12-12. **`grep -r --include=*.go` fails in zsh** with "no
+matches found", because the glob is read before grep sees it, and behind a
+`;` the next command still runs, so a failed search looks like an empty
+answer. Quote it: `--include='*.go'`.
 One from 2026-11-18. **In zsh, `$var:h…` is a modifier, not a colon.**
 `git show "$r:host/x.js"` takes `:h` as "head of the path", so git was
 asked for `.ost/x.js` and said "ambiguous argument". It bit twice in one
@@ -7152,14 +7340,11 @@ re-registers before the next" and its neighbours, which share `runHost`,
 ending the host after 8000 ms and wanting four requests in that time), red
 in 5 of QA's runs across two commits (2026-11-16/17) and green in the next
 six; and two `test:update` rows in the Finish the update flow, once at load
-84–98 (2026-11-19), with 0 red alone straight after. And `test:host`'s
-"the fixture: the board reads the turn" (the move-mid-turn rows: a
-`QUIET 4000` turn, and the board has 5 s to read the desk as working),
-red in the 0.16.3 gate at 899c23f, load 5–8, with desktop-dev's app
-rehearsals running beside it. The host log has no line for 13 s between
-the reopen and the move that then went through, and 69 rows cascaded from
-it. Green alone straight after (658 ✓), and green in the next full gate at
-the same head. 0.16.3 touched nothing on the path to `working`.
+84–98 (2026-11-19), with 0 red alone straight after. `test:host`'s
+"the fixture: the board reads the turn" was the third, and is explained
+(2026-12-13, 0.19.2): the row before it sent its message while the desk was
+changing over, the board refused it in words, and the row never read the
+answer. A row that sends something a later row depends on asserts the answer.
 
 **The activity feed is newest-first, and a kind prefix is wider than it
 looks.** `/api/activity` returns rows newest first, so `.slice(before)`
@@ -7377,7 +7562,7 @@ operator's live floor.
   |---|---|
   | `src/ui/*` | `test:floor`, and the page checks for the area (**verify-ui-change**); `test:markdown` also reads `floor.js` (the renderer), `test:update` reads `app.js`; a desk's glass or sign **check-waiting**, a failed poll **check-freeze**, the head's buttons or the Needs you and Meetings windows **check-listwin**, and those windows empty **check-empty-lists** |
   | waiting (`readRecord`'s background/tool records, `waitingNow`, `cleanWaiting`, `desk.waiting`) or the sessions notice (`sessionNoticePlan`, `noticeSessions`, `otherSessions`) | `test:agent`, `test:floor`, `test:host`, `test:seats`; on a real Claude Code `sessions-probe.sh` (**measure-a-real-window**) |
-  | a desk's turn state (`state` / `turn_state` events, `keep_state` in `upsertHostedDesk`, `hostSkew`, the crash loop) | `test:floor`, `test:host`, `test:service`; on a real Claude Code `state-probe.sh` (**measure-a-real-window**) |
+  | a desk's turn state (`state` / `turn_state` events, `keep_state` in `upsertHostedDesk`, `hostSkew`, the crash loop, `isWorking`, a hook's `late`) | `test:floor`, `test:host`, `test:service`; on a real Claude Code `state-probe.sh` (**measure-a-real-window**) |
   | server `src/*.js` | `smoke`, `test:admin`, `test:auth`, `test:boardlog`, `test:floor` |
   | `host/index.js`, `dialog.js`, `history.js`, `log.js` | `test:host`, and `test:seats` for `index.js`; `test:floor` and `test:update` also read `index.js` |
   | `host/dialog-win.ps1` | `test:host` (the command rows); what it does on a screen only by hand on Windows, from a hidden scheduled task, with somebody watching (the header of `host/dialog.js`) |
@@ -7391,6 +7576,7 @@ operator's live floor.
   | a desk inside a repository made above it (`localFiledElsewhere`, `localScopeKey`'s ceiling, `M.editLocalEntry`, `keepsOwnLocal`, the `in-repo:` binding file in `seatConfig`) | `test:host` (its later-repository rows), `test:seats`, `mutants-0-18-5-inrepo.suite.json`; on a real Claude Code the desktop repo's `walk-git-root.mjs`; a phone's view `board.sh reset --in-repo` (**mobile-scratch-board**) |
   | the MCP session sweep (`sweepIdleSessions`, `relayKept`) | `test:service` ("an idle relayed session is kept while its Claude Code runs"), run three times: local, `TZ=Europe/Berlin` and `TZ=UTC` (a stored SQLite time read without `iso()` is green in PST); a guest desk idle past 15 min, the desktop repo's **service-walks** |
   | `host/auth.js` | `test:host` |
+  | `host/exec.js` | `test:claude`, `test:host`, `test:update`, `test:seats` |
   | `host/version.js` | `test:host` (its unit rows and the version line on a desk) |
   | `host/canary.js` | `test:host` (`probeNode` only); the checks themselves only on a real Claude Code, `protocol-probe.mjs` (**measure-a-real-window**) |
   | `src/updates.js`, `host/update.js` | `test:update` |
@@ -7399,11 +7585,14 @@ operator's live floor.
   | auto-nudge (`autopilot*`, `desk_autopilot`, `/api/floor/autopilot`, the page's auto-nudge sections) | `test:autopilot`, `test:floor`, `test:service`, **check-autopilot.mjs**, and mobile-scratch-board's `check.sh`; the meeting bar's row also **check-plate-fit** and **check-meeting**; the rule on a real Claude Code, `autopilot-probe.sh` (**measure-a-real-window**) |
 | `src/uploads.js` | `test:floor`, and `test:host`, whose board runs it |
   | `host/uploads.js` | `test:host`, and `test:floor`, which reads its header |
+  | what changed (`src/changes.js`, `src/ui/changes.js`, `src/unread.js`, `src/feed.js`, `viewKey`), or a field added to `/api/floor` or `/api/state` | `test:traffic`, `test:service`, **check-changes**, `SINCE=1` on mobile-scratch-board's `check.sh`; the bytes, `load-before-after.sh` (**measure-live-data**) |
+  | a meeting reopened by the board (`resumePlan`, `settleResumes`, `meetingGap`, the host's `exact` reopen) | `test:floor`, `test:service`, `test:host`, mobile-scratch-board's `check.sh`; on a real Claude Code `meeting-resume-probe.sh` (**measure-a-real-window**) |
   | `host/install.sh`, `host/node.sh`, `host/run.sh` | `test:host` (its install rows, on stand-ins) |
   | `src/relay.js`, `src/files.js`, buildings in `src/db.js` / `src/web.js` | `test:service`, and **check-relayed.mjs** / **check-buildings.mjs** / **check-guest.mjs** for the page; what a guest does to an owner's real desk (nudge, refusals, presence, revoke, waking a stopped one), `guest-probe.sh` and `guest-wake-probe.sh` (**measure-a-real-window**) |
   | push (`pushSummary`, `/api/push/*`, Walk away's `push.walk_away`) or the header's phones popout (`headerPhones`, `PHONE_ACTIVE_MS`) | `test:floor`, `test:service`, **check-buildings.mjs**; the summary on a real desk `push-probe.sh`, and a real push to a device item 14 of **measure-a-real-window** |
   | a route, field or code contract `board.mobile` or `board.mobile.meetings` lists (`/api/floor`'s desk and meeting shapes, turns, stream, chat, permission, answer, interrupt, open, folders, browse, desk, take, leave, and the meeting routes; in `src/floor.js`, `src/web.js`, `src/relay.js` or `host/`) | the suites above for the file, and **mobile-scratch-board**'s `check.sh` (a shipped phone cannot be told to upgrade) |
   | `registerTools`, `makeStore`, `openDb` or `createFiles` (name or arguments), a tool added or removed, the MCP SDK's `server/mcp.js` or `server/stdio.js` | the suites for the file, and `check-glama.sh tree` (**glama-listing**): Glama's listing runs these by name over stdio, and a broken build drops it from Glama's search with every suite green |
+  | what the service stores or a notification says, a phone library, or who handles people's data (in any of the repos) | `check.py` (**check-privacy-page**): appideas.com/privacy-policy/ promises it in public, and no suite sees that |
   | `scripts/set-version.mjs`, `scripts/check-lock.mjs` | `smoke` |
   | `Dockerfile`, `package.json`'s dependencies, `package-lock.json` | no suite: a real `docker build` in a scratch tag, `npm ls` inside it against the lock, and `node -v` against the gate's |
   | `scripts/release-gate.sh`, `scripts/coverage/` | themselves: a seeded red in a copy for the gate; for coverage, `report.mjs` over a known set of snapshots |

@@ -81,6 +81,17 @@ compared against the host's `host:…` placeholder and passed with the fix
 removed). Read any new row the same way, with a mutant in a copy
 (**mutate-in-a-copy**).
 
+**A row that moves an agent to a conversation asks until it is there**
+(`moveTo` in check-contract.mjs, 0.19.2). The board answers a pick at once
+and the host does it after, and refuses one for an agent in the middle of a
+turn. A room's end sends every member a note, so each is briefly answering
+it: on a quiet Mac the first pick was refused and the next rows read the
+wrong conversation, twice, where a busy Mac had passed.
+
+**Both ways** (0.19.2): `SINCE=1 check.sh` runs the same rows with every
+read of `/api/floor` taken as changes only and merged, and a whole read
+compared beside each. Run both after a change to `/api/floor`.
+
 **Meeting rooms** (task 376, contract `board.mobile.meetings`): the seed
 holds one, made as a phone makes it (`hold: true`, no room window), with a
 room message to all three desks and one narrowed to `backend`, whose

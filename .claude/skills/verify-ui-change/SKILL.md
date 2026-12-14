@@ -1939,6 +1939,26 @@ reduced motion still; shots light and dark. Two traps it hit:
 - **A sign that turned keeps its old card on the strip** until the next
   redraw: read the last `.sign .card`, never every `.signText`.
 
+### check-changes.mjs and check-stuck.mjs (0.19.2)
+
+`PORT=9211 CDP=9511 run-check-changes.sh <dir>`: the page asks for changes
+only, merges them right, and reads everything again when the board restarts.
+`run-check-stuck.sh <dir>`: a New session or picked conversation that did not
+open leaves its line above the message box, and the Sessions and History
+dialogs say when the board isn't answering. Mutants for both, and for the
+guest's "+" and the Teams view: `mutants-0-19-2.page.json`.
+
+A check that catches the page's poll by its address must take a query
+(`/\/api\/floor(\?|$)/`): since 0.19.2 the page sends `?since=`.
+Search for both spellings before a change to the address: a regex ended at
+`$`, and `=== './api/floor'` (check-meeting-lead, red only in the release run).
+
+**The long run, for a change to what travels**: `BUSY_S=3000 FREEZE_AT=1500
+PORT=9161 CDP=9507 run-check-changes.sh <dir>` works the board for fifty
+minutes, stops its Chrome for two of them as a sleep does, and compares the
+page's copy with a whole read throughout (0.19.2: 2,408 times, 0 differed).
+Start it before an edit to `src/ui`, which is served from disk.
+
 ### check-listwin.mjs — Needs you and Meetings, windows of their own (0.17.7)
 
 `PORT=8991 CDP=9341 run-check-listwin.sh <dir>` starts a **mobile scratch

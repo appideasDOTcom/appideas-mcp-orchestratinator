@@ -131,7 +131,8 @@ settings. **Remove** next to someone ends their access at once.
 With a plan, the Orchestratinator app for iPhone, iPad and Android keeps the
 team in your hand: **Needs you**, every team, Autopilot and meetings. Answer
 questions and permissions, message an agent or a meeting with photos and
-files, start a meeting, and add an agent from a folder on your computer. For
+files, start a meeting or reopen a recent one, and add an agent from a folder
+on your computer. For
 your own agents, you can also stop or start one and change its model and
 effort, one agent or a whole team or meeting at once. You can also give any
 meeting a lead. On a tablet it spreads into columns.

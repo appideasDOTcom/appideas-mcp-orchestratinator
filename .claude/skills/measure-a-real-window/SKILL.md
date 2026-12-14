@@ -1,6 +1,6 @@
 ---
 name: measure-a-real-window
-description: Find out what Claude Code actually does — run a real Claude Code the way a desk runs it (stream-JSON, through host/agent.js) with protocol-probe.mjs, drive the whole floor end to end on a scratch board with floor-e2e.mjs, see what one prompt makes Claude Code ask and do next with ask-probe.mjs (subagent asks, allow rules, signed out), see what the floor files when a desk's Claude Code ends (SIGTERM, SIGKILL, an app quit) with desk-exit-probe.sh, see what Autopilot's auto-nudge does to a real desk (mid-turn, idle, off) with autopilot-probe.sh, see a meeting-room message reach a desk that is asking (issue #74) with room-asking-probe.sh, see a guest's nudge, refusals, presence and wake on an owner's real desk with guest-probe.sh and guest-wake-probe.sh, see a desk's turn state against what its host said (a permission's wait, a long turn across registrations and a board restart, working over waiting, a crash-looping second session) with state-probe.sh, see a meeting lead take a member's AskUserQuestion (deny to the member, the question in the lead's conversation, nothing on Needs you) with lead-reroute-probe.sh, see Select desks' Model… then New session on real desks without touching the operator's settings (bulk-session-probe.sh, runs from a copy with saveDefaults redirected), or measure one record order with a one-liner. Use before believing any claim about how Claude Code behaves, after every Claude Code update that touches the desk path, and before a release round.
+description: Find out what Claude Code actually does — run a real Claude Code the way a desk runs it (stream-JSON, through host/agent.js) with protocol-probe.mjs, drive the whole floor end to end on a scratch board with floor-e2e.mjs, see what one prompt makes Claude Code ask and do next with ask-probe.mjs (subagent asks, allow rules, signed out), see what the floor files when a desk's Claude Code ends (SIGTERM, SIGKILL, an app quit) with desk-exit-probe.sh, see which sign-in methods (API key, Console, Bedrock, Vertex) get past the app's setup and what a desk runs on with signin-methods-probe.sh, see what Autopilot's auto-nudge does to a real desk (mid-turn, idle, off) with autopilot-probe.sh, see a meeting-room message reach a desk that is asking (issue #74) with room-asking-probe.sh, see a guest's nudge, refusals, presence and wake on an owner's real desk with guest-probe.sh and guest-wake-probe.sh, see a desk's turn state against what its host said (a permission's wait, a long turn across registrations and a board restart, working over waiting, a crash-looping second session) with state-probe.sh, see a meeting lead take a member's AskUserQuestion (deny to the member, the question in the lead's conversation, nothing on Needs you) with lead-reroute-probe.sh, see Select desks' Model… then New session on real desks without touching the operator's settings (bulk-session-probe.sh, runs from a copy with saveDefaults redirected), or measure one record order with a one-liner. Use before believing any claim about how Claude Code behaves, after every Claude Code update that touches the desk path, and before a release round.
 ---
 
 # Asking Claude Code instead of reasoning about it
@@ -552,6 +552,35 @@ desk any more. For a desk, use these:
    .claude/skills/measure-a-real-window/step-aside-probe.sh [port]   # default 8993
    ```
 
+18. **`signin-methods-probe.sh`: which ways of signing in get past the
+   desktop app's setup, and which one a desk runs on** (2026-12-12, asked
+   for an Anthropic terms summary in the marketing room). Dummy keys in
+   scratch `CLAUDE_CONFIG_DIR`s, about 15 seconds, macOS (zsh); the
+   operator's sign-in is neither read nor written. On 2.1.346:
+
+   | Where the credential is | Setup passes | Host reads signed in | Desk runs on |
+   |---|---|---|---|
+   | settings.json: `env` key, `apiKeyHelper` | yes | yes | that key |
+   | a stored Console key | yes | yes | that key |
+   | settings.json: Bedrock, Vertex | yes | yes | not read |
+   | a key only in `~/.zshenv` | **no** | yes | that key |
+
+   The last row is the gap: setup asks `claude auth status` with no shell
+   and a handful of variables, so it stops at "Sign in to Claude", whose
+   button is `claude auth login` with no options, though a desk, started
+   through the shell, would have had the key. It is in docs/backlog.md,
+   backlog only by costmo's ruling (2026-12-12). **Not covered**: a real key, Console or cloud
+   account finishing a reply, the app itself, Windows (no shell there, so
+   settings.json is the only route, from the code), and whether the
+   browser page `auth login` opens lets a person switch to Console. Run it
+   when Claude Code updates and somebody asks about sign-in, and after a
+   change to `host/auth.js` or the app's `claudeEnvironment` (the probe
+   holds a copy of that list).
+
+   ```bash
+   .claude/skills/measure-a-real-window/signin-methods-probe.sh
+   ```
+
 `autopilot-probe.mjs` now samples `working`, the host's state and the last
 turn for 4 s after the first auto-nudge lands: the 0.17.2 mid-turn
 `working: false` did not reproduce on 2026-12-03 (12 of 12 working).
@@ -560,6 +589,18 @@ Rules that carry over unchanged: never the operator's board or config
 (no `/model` or `/effort` typed anywhere a probe runs: they save the
 machine's default), a scratch folder and a scratch board of your own, and
 "measured" in a comment is a claim about a version that has since moved.
+
+19. **`meeting-resume-probe.sh`: a recent meeting reopened** (0.19.2, P13;
+   core-windows wrote it on Windows, the busy and second-session parts were
+   added here). Two haiku desks, about 4 minutes, nothing on screen. 37 rows:
+   the conversation the meeting had comes back (it still knows a word it was
+   told) in about 2 s, the other member's process is not touched, a working
+   agent finishes its turn and is kept absent, a second session starts again
+   on its own conversation, and a conversation moved off the disk is
+   `conversation_gone` with the agent left on what it had. Run it after a
+   change to `reopen` in host/index.js or to `resumePlan`/`settleResumes`.
+   Its transcripts stay under `~/.claude/projects/*meeting-resume-probe*`:
+   delete those two folders after.
 
 ## Before 0.15.0: the window layer (an interactive Claude Code)
 

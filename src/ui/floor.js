@@ -3743,6 +3743,35 @@
     if (e.lookedAt && now - e.lookedAt < BULK_FOLLOW_EVERY_MS) return null;
     return 'look';
   }
+  /**
+   * A reopen asked of one desk (New session, or a pick in Sessions), at one
+   * look: 'landed' once the desk is on it; `{why}` when it did not happen,
+   * with what its computer said or null when it said nothing in `limitMs`;
+   * null to wait. Any error on the desk newer than `rp.base` is the answer,
+   * as it is for several desks at once: the host says one for every reopen
+   * it could not make. So is a Claude Code that ended as it started, which
+   * the board files as a quiet line and not an error (agent_exited): read as
+   * nothing, it was said only at the limit, 90 s late (desktop-dev's staging,
+   * 2026-12-13). The host sends it only for an end it did not ask for, so the
+   * old one closing for the new is never it.
+   */
+  const startRefusal = (turns, base) => turns.find((t) => t.id > (base ?? 0) && (t.role === 'error' || t.code === 'agent_exited'));
+  function reopenOutcome(rp, { sid = null, turns = [], now, limitMs }) {
+    const real = !!sid && !String(sid).startsWith('host:');
+    if (rp.sessionId ? sid === rp.sessionId : real && sid !== rp.from) return 'landed';
+    const err = startRefusal(turns, rp.base);
+    if (err) {
+      const why = String(err.text ?? '').replace(/^not reopened\s*[—-]\s*/, '').replace(/\s*The next message starts it again\.\s*$/, '').trim();
+      return { why: why ? `${why[0].toUpperCase()}${why.slice(1).replace(/[.\s]+$/, '')}.` : null };
+    }
+    return now - rp.since > limitMs ? { why: null } : null;
+  }
+  /** What stands in the panel after one that did not happen, until it is dismissed. */
+  function reopenFailedWords(sessionId, persona) {
+    return sessionId
+      ? `${persona} didn't open that conversation. The one it had is still here.`
+      : `${persona}'s new session didn't start. Its last conversation is still here.`;
+  }
   function sessionPlan(desks) {
     const send = [];
     const blocked = [];
@@ -4203,16 +4232,14 @@
     // A floor nobody is on yet (an empty team, 0.17.11) says so, in the
     // room's own height: an empty room read as broken (site-designer). The
     // link is Take a desk on this floor. Not in the building, where a storey
-    // is navigation, and without the link for a guest, who takes no desks.
+    // is navigation.
     if (!c.desks.length && !collapsed) {
       const empty = el('text', { x: geo.w / 2, y: HEAD_BAND + (geo.h - HEAD_BAND) / 2 + 4, class: 'roomEmpty', 'text-anchor': 'middle' });
       empty.appendChild(el('tspan', {})).textContent = 'No agents yet.';
-      if (floor?.viewer?.role !== 'guest') {
-        empty.appendChild(el('tspan', {})).textContent = ' ';
-        const go = empty.appendChild(el('tspan', { class: 'roomEmptyGo', 'data-act': 'take-desk', 'data-channel': c.channel, role: 'button', tabindex: '0' }));
-        go.textContent = 'Take a desk';
-        empty.appendChild(el('tspan', {})).textContent = ' to add one.';
-      }
+      empty.appendChild(el('tspan', {})).textContent = ' ';
+      const go = empty.appendChild(el('tspan', { class: 'roomEmptyGo', 'data-act': 'take-desk', 'data-channel': c.channel, role: 'button', tabindex: '0' }));
+      go.textContent = 'Take a desk';
+      empty.appendChild(el('tspan', {})).textContent = ' to add one.';
       svg.appendChild(empty);
     }
 
@@ -5002,6 +5029,7 @@
              the top while your eyes were at the bottom, in the box you type in.
              It belongs against the box. -->
         <div class="p-alert-slot"></div>
+        <div class="p-failed" role="status" hidden></div>
         ${ATTACH_SLOT}
         <textarea id="p-text" class="input" rows="3"></textarea>
         <!-- The commands the floor offers, drawn while the box holds the
@@ -5504,17 +5532,14 @@
     // `session_id` becoming the chosen id is that fact; for a new conversation
     // it is any real id that is not the one it left. Failing that, the
     // deadline — and what is said is what was seen, not why.
-    let reopenFailed = null;
     const rp = ui.reopening && ui.reopening.channel === channel && ui.reopening.agent === agent ? ui.reopening : null;
     if (rp) {
-      const sid = h?.session_id ?? null;
-      const real = !!sid && !String(sid).startsWith('host:');
-      const landed = rp.sessionId ? sid === rp.sessionId : (real && sid !== rp.from);
-      if (landed) ui.reopening = null;
-      else if (Date.now() - rp.since > MOVE_MS) {
-        reopenFailed = rp.sessionId ? `not on that conversation after ${MOVE_MS / 1000}s` : `no new conversation after ${MOVE_MS / 1000}s`;
-        ui.reopening = null;
-      }
+      const got = reopenOutcome(rp, { sid: h?.session_id ?? null, turns: ui.turns, now: Date.now(), limitMs: MOVE_MS });
+      if (got) ui.reopening = null;
+      // Said in the panel and left there: it was a flash of red on the
+      // Sessions link for 2.6 s, up to ninety seconds after the click, and
+      // a panel that then looked as if nothing had been asked (0.19.2).
+      if (got?.why !== undefined) ui.reopenFailed = { channel, agent, sessionId: rp.sessionId, why: got.why };
     }
     const reopening = ui.reopening === rp ? rp : null;
     // A move in flight is settled here, against the payload, because the
@@ -5697,7 +5722,16 @@
       .toggle('hidden', !anyOpen && toTmux.classList.contains('hidden'));
     // After setLinkBusy, so the label is back before flash() borrows it.
     if (failed) flash(wrap.querySelector(`[data-act="${pending.act}"]`), failed);
-    if (reopenFailed) flash(toSessions, reopenFailed);
+    const failedEl = wrap.querySelector('.p-failed');
+    const rf = ui.reopenFailed && ui.reopenFailed.channel === channel && ui.reopenFailed.agent === agent ? ui.reopenFailed : null;
+    const rfSig = rf ? JSON.stringify([rf.sessionId, rf.why, d.persona]) : '';
+    if (failedEl.dataset.sig !== rfSig) {
+      failedEl.dataset.sig = rfSig;
+      failedEl.hidden = !rf;
+      failedEl.innerHTML = rf ? `<span>${esc(reopenFailedWords(rf.sessionId, d.persona))}${rf.why ? ` <span class="muted">${esc(rf.why)}</span>` : ''}</span>
+        <button type="button" class="p-link" data-act="reopen-again">Try again</button>
+        <button type="button" class="p-failed-x" data-act="reopen-dismiss" aria-label="Dismiss" title="Dismiss">×</button>` : '';
+    }
     // "attached", not "asked" — this one has been observed now.
     if (attachDone) flash(attachAct === 'claude' ? toClaude : toTmux, 'handed to the terminal');
     if (attachFailed) flash(attachAct === 'claude' ? toClaude : toTmux, attachFailed);
@@ -9097,7 +9131,7 @@
           </span>
           <span class="m-row m-row-badges">
           ${pills.map((x) => `<button type="button" class="m-pill m-pill-${esc(x.cls)}" data-act="m-pill" data-which="${esc(x.act)}" data-kind="${esc(x.kind ?? '')}" title="${esc(x.title)}">${esc(x.mark)} ${x.n}</button>`).join('')}
-          <button class="btn m-bell${d?.autopilot?.on ? (d.autopilot.paused ? ' auto-paused' : ' auto-on') : ''}" data-act="m-nudge" ${nudge?.ok ? '' : 'disabled'} title="${esc(bellTitle(d?.persona ?? p.agent, nudge))}" aria-label="${esc(bellTitle(d?.persona ?? p.agent, nudge))}"><svg class="m-bellGlyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2a.9.9 0 0 1 .9.9v.5a4.2 4.2 0 0 1 3.3 4.1v2.6l1.1 1.4v.8H2.7v-.8l1.1-1.4V7.7a4.2 4.2 0 0 1 3.3-4.1v-.5a.9.9 0 0 1 .9-.9zM6.6 13.3h2.8a1.4 1.4 0 0 1-2.8 0z"/></svg></button>
+          <button class="btn m-bell${d?.autopilot?.on ? (d.autopilot.paused ? ' auto-paused' : ' auto-on') : ''}" data-act="m-nudge" ${nudge?.ok ? '' : 'disabled'} title="${esc(bellTitle(d?.persona ?? p.agent, nudge))}" aria-label="${esc(bellTitle(d?.persona ?? p.agent, nudge))}">${BELL_GLYPH}</button>
           <button class="btn stopbtn m-stop" data-act="stop" ${stop ? 'disabled' : ''} title="${esc(stop ?? `Stop ${d?.persona ?? p.agent}`)}" aria-label="${esc(stop ? `Cannot stop ${d?.persona ?? p.agent}` : `Stop ${d?.persona ?? p.agent}`)}"><svg class="stopGlyph" viewBox="${STOP_BOX}" aria-hidden="true"><polygon points="${STOP_PTS}" /></svg></button>
           </span>
         </span>`).join('') : '<span class="muted m-empty">Nobody is in this meeting room. Add a desk from the floor, or end it.</span>';
@@ -10989,19 +11023,43 @@
     window.teamWizard?.({ first: true });
   }
 
+  /**
+   * /api/floor for the two polls, the floor's and the board tab's: only what
+   * changed travels (changes.js, 0.19.2), and `next` is a whole payload as it
+   * always was. `r` is the answer itself, for a refusal's status and body.
+   * The reads a press makes (resumeMeetingAt, app.js floorNow) ask for
+   * everything: they are one at a time, and this copy is the polls'.
+   */
+  const floorReader = window.boardChanges.boardReader('./api/floor', { check: () => !!window.changesChecked?.() });
+  window.floorReader = floorReader;
+  const feedReader = window.boardChanges.pageReader();
+  async function readFloor() {
+    let r = null;
+    try {
+      const next = await floorReader.read(async (url) => {
+        r = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
+        if (!r.ok) throw r;
+        return r.json();
+      });
+      return { r, next };
+    } catch (err) {
+      if (err !== r || !r) throw err;
+      return { r, next: null };
+    }
+  }
+
   async function pollOnce() {
     // When this poll was asked: a meeting's lead read from an answer asked
     // before the last lead change landed is older than it (meetingFollowLead).
     const asked = Date.now();
     try {
-      const r = await fetch('./api/floor', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
+      const { r, next } = await readFloor();
       // A board that has just started, its own host not back yet (0.17.6,
       // `starting`): every desk would read host-offline for a few seconds
       // and the floor empty out. A page that has a floor keeps it, and the
       // poll counts as not reached, so the freeze covers a long one.
       ui.boardRefused = false;
       if (r.ok) {
-        const next = await r.json();
         ui.floorUnheard = false;
         ui.starting = !!next.starting && floorRead && !!floor;
         if (!ui.starting) { floor = next; floor.askedAt = asked; floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); window.orchHeader?.floor(floor); offerFirstTeam(); }
@@ -11040,9 +11098,12 @@
     // panel reads — one shared definition of "a message happened". A popout
     // draws no rooms for one to fly across, so it does not ask.
     if (!ui.popout && !ui.meeting && !ui.listwin) try {
-      const r = await fetch('./api/activity?limit=40', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
-      if (r.ok) {
-        const rows = (await r.json()).rows.filter((x) => x.kind === 'message');
+      const feed = await feedReader('./api/activity?limit=40', async (url) => {
+        const r = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
+        return r.ok ? r.json() : { rev: null };
+      });
+      if (feed.rows) {
+        const rows = feed.rows.filter((x) => x.kind === 'message');
         const highest = rows.reduce((m, x) => Math.max(m, x.ref_id), 0);
         if (ui.primed) {
           for (const row of rows.filter((x) => x.ref_id > ui.lastActivityId).reverse()) {
@@ -11440,6 +11501,23 @@
       render();
     } else if (act.dataset.act === 'detach') {
       detach(act.dataset.channel, act.dataset.agent, act);
+    } else if (act.dataset.act === 'reopen-dismiss') {
+      ui.reopenFailed = null;
+      renderPanel();
+    } else if (act.dataset.act === 'reopen-again') {
+      const f = ui.reopenFailed;
+      if (!f || act.disabled) return;
+      act.disabled = true;
+      const from = (floor.channels ?? []).find((c) => c.channel === f.channel)?.desks.find((x) => x.agent === f.agent)?.hosted?.session_id ?? null;
+      post('./api/floor/reopen', { channel: f.channel, agent: f.agent, session_id: f.sessionId })
+        .then(() => window.floorReopen(f.channel, f.agent, f.sessionId, from), (err) => {
+          // Refused by the board this time (working, asking): its words are
+          // the reason now.
+          ui.reopenFailed = { ...f, why: String(err.message ?? err) };
+          const el = document.querySelector('#floor-panel .p-failed');
+          if (el) el.dataset.sig = '-';
+          renderPanel();
+        });
     } else if (act.dataset.act === 'bring-back') {
       bringBack(act.dataset.channel, act.dataset.agent);
     } else if (act.dataset.act === 'open-held') {
@@ -12107,7 +12185,7 @@
           const r = await fetch(`./api/floor/turns?channel=${encodeURIComponent(ch)}&agent=${encodeURIComponent(e.agent)}&since=${e.base}&limit=200`,
             { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
           if (!r.ok) return;
-          const err = ((await r.json()).rows ?? []).find((t) => t.role === 'error');
+          const err = startRefusal((await r.json()).rows ?? [], e.base);
           if (err) Object.assign(e, { state: 'failed', code: /middle of a turn/.test(err.text ?? '') ? 'working' : (err.code ?? null), words: err.text || 'its host did not start it' });
         } catch { /* the next poll asks again */ }
       }));
@@ -12189,7 +12267,9 @@
    * conversation — no id until its window registers — is told from the old.
    */
   window.floorReopen = (channel, agent, sessionId, from) => {
-    ui.reopening = { channel, agent, sessionId: sessionId ?? null, from: from ?? null, since: Date.now() };
+    const d = (floor.channels ?? []).find((c) => c.channel === channel)?.desks.find((x) => x.agent === agent);
+    ui.reopening = { channel, agent, sessionId: sessionId ?? null, from: from ?? null, since: Date.now(), base: Math.max(0, Number(d?.last_turn?.id) || 0, ...ui.turns.map((t) => Number(t.id) || 0)) };
+    ui.reopenFailed = null;
     renderPanel();
     tick();
   };
@@ -12387,6 +12467,8 @@
       const files = att.ids.length ? takeChips(att.ids, akey) : [];
       ui.sending = ui.sending.concat([{ text, at: Date.now(), ...(pick ? { pick: true } : {}),
         ...(files.length ? { files, match: attachMatch(text, files), key: akey } : {}) }]);
+      // They have moved on from a new session that didn't start (site-designer).
+      ui.reopenFailed = null;
       if (fromBox) {
         $('p-text').value = '';
         stashDraft();   // handed over: no longer a draft
@@ -12838,7 +12920,7 @@
       b.setAttribute('aria-pressed', String(b.dataset.view === ui.view));
     }
     try { localStorage.setItem('orch.view', ui.view); } catch { /* not worth failing over */ }
-    if (ui.on) { stopAttentionPoll(); start(); } else { stop(); startAttentionPoll(); }
+    if (ui.on) { window.dropLog?.(); stopAttentionPoll(); start(); } else { stop(); startAttentionPoll(); (window.freshState ?? window.tick)?.(); }  // app.js's: the log is read only while it is shown, and a poll already under way isn't reading it
     syncAddress();
     window.teamsShown?.(ui.view === 'team');
     // Draw what is already in hand at once: a switch waits for no poll.
@@ -12859,8 +12941,8 @@
     const read = async () => {
       try {
         const asked = Date.now();
-        const r = await fetch('./api/floor', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
-        if (r.ok && !ui.on) { floor = await r.json(); floor.askedAt = asked; floorRead = true; }
+        const { r, next } = await readFloor();
+        if (r.ok && !ui.on) { floor = next; floor.askedAt = asked; floorRead = true; }
         attnFails = r.ok ? 0 : attnFails + 1;
       } catch { attnFails += 1; /* the board's own dot already reports the connection */ }
       attnHeldUntil = Date.now() + (window.pollHold?.(attnFails, !!floor?.viewer?.remote) ?? 0);

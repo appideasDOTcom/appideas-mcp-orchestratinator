@@ -81,6 +81,9 @@ const k = await open({ base: `${direct}/?floor=alpha`, view: 'floor', floor: 'al
 await openAnn(k);
 const here = await links(k);
 ok(here.includes('handback') && here.includes('claude'), 'at the keyboard, ann\'s panel offers Open in VS Code and Open in Claude (the fixture is a desk they apply to)', JSON.stringify(here));
+// In front: opening k hid this tab, and at a load over 150 its next fetch went
+// unanswered for 30 s, on this tree and on v0.18.6 alike (2026-12-13).
+await p.front();
 await p.goto(`${base}/?floor=alpha`);
 await openAnn(p);
 const there = await links(p);
@@ -208,7 +211,10 @@ ok(awayPolls >= 1, 'and still asks: it is how it learns the board is back', `${a
 await until(p, `!document.getElementById('board-down').classList.contains('hidden')`, 'the page says the board is offline, at two minutes', Math.max(15000, 140000 - (Date.now() - awayAt)));
 ok(Date.now() - awayAt >= 115000, 'the offline line comes at the two minutes, not before', `${Date.now() - awayAt} ms after the board went away`);
 ok(/computer is offline/.test(await p.evalJs(`document.getElementById('board-down').textContent`)), 'the page says the board\'s computer is offline, in the service\'s meaning', await p.evalJs(`document.getElementById('board-down').textContent`));
-ok(!(await p.evalJs(`!!document.getElementById('freeze')`)), 'and the freeze has lifted for it');
+// The floor's own poll can draw the line up to half a second ahead of the
+// freeze's timer (drawFreeze, every 500 ms): read once at that moment, this
+// row was red (2026-12-13).
+await until(p, `!document.getElementById('freeze')`, 'and the freeze has lifted for it', 3000);
 await hop({ away: false });
 const t0 = Date.now();
 await until(p, `document.getElementById('board-down').classList.contains('hidden')`, 'the page sees the board back', 25000);

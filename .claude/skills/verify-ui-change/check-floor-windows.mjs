@@ -152,7 +152,7 @@ const flaky = await open({ base, view: 'floor', floor: '' });
 await flaky.beforeLoad(`(() => {
   const real = window.fetch; let failed = false;
   window.fetch = function (u, ...rest) {
-    if (!failed && /api\\/floor$/.test(String(u))) { failed = true; window.__orchFailedFirst = true; return Promise.reject(new TypeError('the fixture: the first poll fails')); }
+    if (!failed && /api\\/floor(\\?|$)/.test(String(u))) { failed = true; window.__orchFailedFirst = true; return Promise.reject(new TypeError('the fixture: the first poll fails')); }
     return real.call(this, u, ...rest);
   };
 })()`);

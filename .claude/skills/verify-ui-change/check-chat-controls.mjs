@@ -69,7 +69,7 @@ console.log('== as opened:', JSON.stringify((({ meta, model, effort, asked }) =>
 // was replaced under the pointer. Counted with a MutationObserver from here
 // to the end of the run, and read first across three polls and a turn.
 // (endsWith, not a regex: `\/` in a template string is `/`, and `//api…` is a comment.)
-const polls = `performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/api/floor')).length`;
+const polls = `performance.getEntriesByType('resource').filter((e) => /\\/api\\/floor(\\?|$)/.test(e.name)).length`;
 await page.evalJs(`(() => { window.__sel = { rewrites: 0, polls: ${polls} };
   for (const s of document.querySelectorAll('#floor-panel [data-act="set-model"], #floor-panel [data-act="set-effort"]'))
     new MutationObserver((recs) => { window.__sel.rewrites += recs.length; }).observe(s, { childList: true });
