@@ -23,6 +23,15 @@ sends it. The app's half, with walks of its own: a quit, a quit for an update,
 and a host that does not answer. The command's own processes may need ending
 too, since a Claude Code whose input closes leaves by itself.
 
+**One leftover of it on the floor** (desktop-windows on 24fc763, 2 of 2):
+after such a quit and a restart, a switch to another conversation before any
+message leaves the agent `state` idle and `working` true, and a switch back
+is refused, until its next message. The switch starts a Claude Code, so the
+cut-off command, still the newest line, counts again (`isWorking` in
+`src/floor.js`). The host says each turn's start and end for an agent it
+runs, so there the newest line need not count at all; a host from before
+0.17.7 resets that word at each registration, which is the case to keep.
+
 ## A program started through cmd.exe outlives its limit on Windows (2026-12-13)
 
 core-windows, measured on E3-PC15 with a ping under cmd: at a limit
