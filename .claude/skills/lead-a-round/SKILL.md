@@ -63,6 +63,13 @@ fault, and an hour and a half of builds and reruns was done twice.
    `step-aside-probe.sh`, `sessions-probe.sh`, `state-probe.sh`
    (**measure-a-real-window**). About 25 minutes, beside other runs. Hash
    `~/.claude/settings.json` before and after.
+   **The two version mixes** go here too: the last release's test:host,
+   test:seats and test:update in two `git archive v<previous>` copies, one
+   with this tree's `host/` and one with its `src/`, on ports of their own
+   (`HOST_TEST_PORT`, `SEATS_TEST_PORT`, `UPDATE_TEST_PORT`), about 20
+   minutes. Then one real Claude Code probe of whatever this release added to
+   the work a host is asked for, run with the old host. CLAUDE.md, "Released as
+   v0.19.2", has the traps.
 5. Read git live, then name the commit to the room with its readings and what
    changed since the last one named. desktop-dev moves the pin and builds, and
    hands the source to the Windows agent, who builds and walks.

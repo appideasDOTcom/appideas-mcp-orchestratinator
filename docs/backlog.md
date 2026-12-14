@@ -4,6 +4,54 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## First in the next version: the app saves a file for every changes-only answer (2026-12-14)
+
+New in 0.19.2, and core's. costmo, the same day, through QA: "Next version".
+Every answer to `?since=<rev>` has an address of its own, core's `/api` answers
+carry no cache header, and so a browser keeps each one as a file nobody reads
+again: 831 in 18 minutes in costmo's app. The app empties that cache at each
+launch, file by file on a Mac, and the start waited 5 s for it (macOS's own
+record of the launch, QA 11524). Windows is flat at 20 ms for 10,000.
+
+- **Core's half is one line in `src/server.js`, ahead of everything under
+  `/api`**: `app.use('/api', (_req, res, next) => { res.set('Cache-Control',
+  'no-store'); next(); });`. Read in a scratch copy: the live stream keeps its
+  own `no-cache, no-transform` (writeHead wins), the page's files keep theirs.
+  Not the page's fetches: there are about ten, and an older page has none.
+- Files one window saved with an agent message every 2 s, at 20, 80 and 140 s:
+  0.19.2 32, 116, 203; with the line 12, 12, 12; 0.18.6 15, 15, 15.
+- Nothing found that breaks: what is a 304 today is 80 to 200 bytes. Phones
+  and guests have had `no-store` from the service since 0.19.2.
+- Rows: test:service, each kind of answer, a refusal, the stream and the page's
+  files; and **a saved-file count in a page check** (a profile's
+  `Default/Cache/Cache_Data` after a minute), since the round measured bytes
+  sent and never files saved.
+- The app's half is desktop-dev's: the old cache moved aside at launch and
+  deleted behind it.
+
+## A page left open on a board that has been updated (2026-12-14)
+
+A page reloads itself only after an update started from the page's own button
+(`reloadsFor`, `src/ui/app.js`), which a board the desktop app runs never has.
+So a window open on another computer keeps the old page until somebody reloads
+it. It works, and a page from before 0.19.2 reads the whole activity log every
+2.5 s while it is visible. Wanted (QA, 11536): a page that notices its board's
+version has changed and reloads when nobody is typing.
+
+## test:service does not pass as committed on Windows (2026-12-14)
+
+core-windows, read on b0169444: four rows' ways of doing things, not the
+product. With the four changed in a copy, all 651 passed.
+
+- A checkout or `git archive` with `core.autocrlf=true` gives CRLF files, and
+  the row that reads `boardDownWords` out of floor.js goes red. Unpack with
+  `git -c core.autocrlf=false archive`.
+- The row with a link pointing out of the folder makes a file symlink, which
+  Windows refuses without admin (EPERM). A folder junction works.
+- It reads `/etc/hosts`; `C:\Windows\System32\drivers\etc\hosts` does the
+  same job there.
+- It deletes a database that is still open, which Windows refuses.
+
 ## The version check's line on a very busy computer (2026-12-13)
 
 Seen in 0.19.2's round, and older than it: the host's check of a new Claude

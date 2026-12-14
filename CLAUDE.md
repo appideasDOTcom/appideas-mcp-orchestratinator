@@ -1341,6 +1341,101 @@ mobile-scratch-board's `check.sh`, **run both ways** (`SINCE=1 check.sh`
 reads changes only and compares every merged copy with a whole read); and
 the mutants `mutants-0-19-2.suite.json`, `.page.json` and `.contract.json`.
 
+**Released as v0.19.2** (2026-12-14; core main 0813500, PR #96's merge, the
+tree of b016944; desktop ad9fa9e, service 32d743f, the phone in a session of
+its own). QA led the review (task 546) and was the one voice to costmo. Its
+eight findings and what they led to, each a rule now:
+- **A guest is cut in two ways, and they are not the same rule**
+  (`src/floor.js`). `guestFloors` is for what a guest is *shown*: only floors
+  on the board now, and never the board's own rows (`SERVER_CHANNEL`).
+  `guestReach` is for letting it in or keeping it there, where a name that is
+  no floor yet counts, because a guest's computer brings its agent onto a new
+  floor by naming it. The reason for the first: rows outlive their floor, and
+  any name that is no floor reads as one in the default building, so a guest
+  there was shown another building's deleted floor and the board's own admin
+  rows. A name a guest can take ("(server)", by an agent connecting under it)
+  becomes a floor, so the exclusion by name stays beside the other.
+- **A list made before the guest filter is cut in the filter.** `renamed[]`
+  was made against `channels` before they were cut, and gave every guest every
+  rename on the board, since 0.18.4. And a refusal names nothing it resolved:
+  an old id is read as the new one ahead of the scope, so the refusal's
+  sentence told a guest what a floor it cannot see is called now.
+- **Two reopens of one agent can be on their way at once** (the wrong meeting
+  reopened, ended, and the right one pressed). Nothing the first one says or
+  does is the second one's answer: `settleResumes` waits while
+  `store.openReopens` is above 0 and `RESUME_SETTLE_MS` (3 s) after, because
+  "finished" and "where it is now" are two requests. `behind` marks one that
+  was asked behind another. And **an agent already on the right conversation
+  is not "joined" while a reopen of it is unfinished**: it is about to be
+  taken off it. That is likely the commonest form of the slip, since the right
+  meeting is the one just ended. Only a host's `conversation_gone` drops an
+  agent; on another conversation it is absent, and the next reopen asks again.
+- **What was said away from the meeting is left out in the query**
+  (`turnsOutsideGaps`), not read past in a fixed number of pages: a short page
+  is how a reader knows the start. On a live board the reach is each agent's
+  newest 400 turns (`TURN_RETENTION`) whatever is read, and the contract says
+  so (board.mobile.meetings v16).
+- **The hidden log is emptied at the switch** (`dropLog`, from `setView`).
+  It is read only while shown, so its rows were as old as the switch, and a
+  guest whose card had lost a building saw that building's again.
+- **The update's last steps are flushed before the outbox is read**
+  (`restart()` in `host/index.js`): a batch on the wire is out of the outbox,
+  so an empty one is not "delivered". Older than this release.
+
+**Versions mixed, both ways, is part of a release now** (compatibility is
+standing). From `git archive v<previous>`, one copy with this tree's `host/`
+and one with its `src/`, each running the previous release's own test:host,
+test:seats and test:update, about 20 minutes. For this release: all green,
+and meeting-resume-probe.sh with the 0.18.6 host, the one path no suite
+covers. An old host does not know `exact`: asked for a conversation that is
+gone it restarts the agent on its folder's newest, and the meeting marks it
+absent after the 90 s wait. Nothing is lost; left as it is. Two traps:
+- **v0.18.6's test:host goes red at "the fixture: the board reads the turn"
+  by itself** (3 runs, plain 0.18.6 among them), then ends itself and the
+  lane behind it with SIGTERM. It sends while the agent is still changing
+  conversations and never reads the refusal ("open in another app", 409).
+  This tree's test waits for the new Claude Code; give the old copy that wait
+  and the pid guard before reading a red there.
+- **Ports are said on the channel and read there first.** Another agent's
+  stand-in answered on the suite's port for a minute, and 13 reds were its.
+
+**A mutant that stays green is read before it is explained away.** Three
+did. One row watched for 1.8 s what a 2 s sweep decides. Two pointed at one
+line of the product that did nothing: it was taken out, and the second
+mutant's own row then went red.
+
+**Through the service nothing is kept by a reader any more** (the service's
+`no-store` on every relayed `/api` answer, service.tunnel v33.2): phones and
+guest windows had saved whole conversation pages to disk. `/api/floor` and
+`/api/state` never answered 304 anyway, since each carries the time; only
+`since` makes them short. Measured, it costs a phone at most about 6 KB a
+minute, and a guest window on a 0.19.2 board about 2.7. **A window on a board
+from before 0.19.2 pays far more**: its page reads 200 rows of the activity log
+every 2.5 s on every view (v0.18.6, `tick` in `src/ui/app.js`), 212 KB a time
+on costmo's board, and that was the answer its 304s kept short. Up to about
+6.4 MB a minute uncompressed, worked out, for each visible window while nothing
+new is said. The cost walk had only 0.19.2 boards in it, so this was found at
+the deploy, which was held for it. A change to how the service relays is
+measured against the last release's page too.
+
+**A polled answer with an address of its own is a file saved for nothing.**
+`?since=<rev>` made every changes-only answer a new address, `/api` carries no
+cache header, and costmo's app saved 831 files in its first 18 minutes on
+0.19.2; emptying them held the next start for 5 s. The round had counted bytes
+on the wire and never files on the disk. The fix is the first entry of
+docs/backlog.md. Until it is in, a new polled address that changes each time
+sends `no-store` itself.
+
+`scripts/contract.mjs` reads a second session's binding from
+`ORCH_DESK_CONFIG`, so in a shell where the `ORCH_` variables were unset for a
+suite it says "no board binding". Run it in a fresh one.
+
+Mutants: `mutants-0-19-2-qa.suite.json` (25) and `mutants-0-19-2-qa.page.json`
+(6). Left for the next version: the desktop's own Resume has the two-reopens
+slip too (`meetingResumePlan` in `src/ui/floor.js`), and `bounded` answers a
+failure when a program ended well while a child held its pipe
+(docs/backlog.md).
+
 ## The 0.18.6 round: Open in VS Code on Windows, and one "Open in…" (meeting room 91, 2026-12-12)
 
 costmo's brief: "We need for the OPEN IN VS CODE link to work in Windows",
@@ -7588,6 +7683,7 @@ operator's live floor.
   | what changed (`src/changes.js`, `src/ui/changes.js`, `src/unread.js`, `src/feed.js`, `viewKey`), or a field added to `/api/floor` or `/api/state` | `test:traffic`, `test:service`, **check-changes**, `SINCE=1` on mobile-scratch-board's `check.sh`; the bytes, `load-before-after.sh` (**measure-live-data**) |
   | a meeting reopened by the board (`resumePlan`, `settleResumes`, `meetingGap`, the host's `exact` reopen) | `test:floor`, `test:service`, `test:host`, mobile-scratch-board's `check.sh`; on a real Claude Code `meeting-resume-probe.sh` (**measure-a-real-window**) |
   | `host/install.sh`, `host/node.sh`, `host/run.sh` | `test:host` (its install rows, on stand-ins) |
+  | what a guest is shown or let into (`guestFloors`, `guestReach`, a list added to `/api/floor`, `/api/state` or `/api/activity`) | `test:service`, `test:floor`, **check-guest**, **check-changes**; mutants `mutants-0-19-2-qa.suite.json` |
   | `src/relay.js`, `src/files.js`, buildings in `src/db.js` / `src/web.js` | `test:service`, and **check-relayed.mjs** / **check-buildings.mjs** / **check-guest.mjs** for the page; what a guest does to an owner's real desk (nudge, refusals, presence, revoke, waking a stopped one), `guest-probe.sh` and `guest-wake-probe.sh` (**measure-a-real-window**) |
   | push (`pushSummary`, `/api/push/*`, Walk away's `push.walk_away`) or the header's phones popout (`headerPhones`, `PHONE_ACTIVE_MS`) | `test:floor`, `test:service`, **check-buildings.mjs**; the summary on a real desk `push-probe.sh`, and a real push to a device item 14 of **measure-a-real-window** |
   | a route, field or code contract `board.mobile` or `board.mobile.meetings` lists (`/api/floor`'s desk and meeting shapes, turns, stream, chat, permission, answer, interrupt, open, folders, browse, desk, take, leave, and the meeting routes; in `src/floor.js`, `src/web.js`, `src/relay.js` or `host/`) | the suites above for the file, and **mobile-scratch-board**'s `check.sh` (a shipped phone cannot be told to upgrade) |
