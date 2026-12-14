@@ -1,0 +1,107 @@
+# Files attached to a message
+
+## A file attached to a message
+
+Issue #31 (2026-11-17, costmo's rulings by AskUserQuestion that day). A file
+dropped, pasted or picked in a desk's box, or a meeting room's, stands above
+the box as a chip (a thumbnail for an image, larger on hover; its extension
+for anything else) with its own ✕, and goes with the next Send. It is three
+hops, because a window reads its own machine's disk and the board may be a
+container on another one: the page uploads each file **on attach**
+(`POST /api/floor/upload`, so the chip can say "ready" before Send), the
+message names the staged ids, and the desk's host fetches each one, writes
+it under `~/.orchestratinator/uploads/<id>/<name>` and types the path under
+the words (`withAttachments` in [`host/uploads.js`](../../host/uploads.js)). Six
+things behind it, each of which looks simpler than it is:
+
+- **Outside every repo, and Claude Code may read it there.** Inside the
+  desk's folder an attachment is a change in somebody's working tree
+  (costmo: not git-visible). Outside it, measured on 2.1.326 with a probe in
+  **manual** mode: a Read of a text file and a PNG under
+  `~/.orchestratinator` raised no permission prompt, and a message with two
+  paths (one with a space) was recorded exactly and both were read. On a
+  machine whose settings do ask, it is an ordinary prompt on the floor.
+- **The path is text in the message, not an image.** The agent reads a file
+  when it wants it, which is also what lets a 100 MB log go without filling
+  the context.
+- **Lifetime is Claude Code's own** (costmo: "the operator should not have
+  to think about it"). The host keeps a file for `cleanupPeriodDays` from
+  Claude Code's `settings.json`, 30 when unset, read at every heartbeat's
+  sweep, never under a day (Claude Code reads 0 as "keep nothing"). That is
+  how long the transcript naming the file lives. A file sent again is kept
+  from that send. The board keeps its staged copy an hour from attach or
+  last send, and does **not** delete it when a host fetches it: a meeting
+  room sends one file to desks on several hosts, and an error turn hands
+  the files back to the box to be sent again.
+- **100 MB a file, twenty a message** (costmo). Refused on the page before a
+  byte is sent, on the declared length before the board reads one, and cut
+  off at the cap while streaming. The body is never parsed (server.js skips
+  the path, so a `.json` file is not read as a request) and never held
+  whole in memory: the board shares Docker's VM (issue #5).
+- **A host says it takes files, as it says it takes seats.** `uploads: true`
+  at registration, kept on `hosts.uploads`. A host from before ignores
+  `files` and would type the words alone, so the board refuses files to it
+  in words (`host_no_uploads`) and the paperclip is dimmed with the same
+  sentence. The desk's `hosted.host_id` in `/api/floor` is how the page
+  finds that row; it was not in the projection, and the page check's first
+  row is there because the paperclip read live by fallback without it.
+- **The board never serves an upload to a page.** Thumbnails are drawn from
+  the File the page holds, so nothing from the operator's clipboard becomes
+  a document on this origin. The route's reasoning is beside adminGuard's
+  in [`src/web.js`](../../src/web.js) ("A route that takes bytes"), as the issue
+  asked, not a widening of that comment.
+
+What the page does with the result: the host writes the list as `Attached
+by the operator:` (`Attached from the floor:` until costmo renamed it the
+same day, still read) and one `- <path>` a line, after a blank line, and
+`splitAttached` draws a user turn ending in exactly that as its words plus
+file chips, the path on hover. Anything else that only looks like a list is
+the operator's words, left as typed. The page and the host spell the header
+once each and `test:floor` holds them to one. A pending message of files
+alone is matched to its turn by the first file's id and name, which only
+its own path holds (`attachMatch`): an empty match took the next user turn
+of any kind, and the name alone took an earlier message carrying a file of
+the same name (the room check sends one screenshot twice for that). The chips are one row,
+scrolled sideways: two rows pushed the panel's foot off a 640px window.
+
+Left out, with why: **thumbnails in the history** (the board keeps no bytes
+after its hour, and a recorded turn is drawn from the transcript, which
+holds a path); **a progress bar** (a local board takes 100 MB in about a
+second; the chip's spinner is the receipt); **a slash command with files**
+(the window reads the line as a command, so there is nowhere to put them;
+refused on the page and the route). `check-attach.mjs` in
+**verify-ui-change** is the page; the host's half is "a message with files
+attached" in `test:host`.
+
+What PR #58's review added (QA, 2026-11-17, 1 Low + 8 Info), each a rule
+now:
+
+- **A command is the board's `commandOf`, on the page too** (`commandLike`
+  in the attachments section, a copy, and `test:floor` runs the two over
+  the same messages). The page's first rule, "starts with / and a letter",
+  refused files on "/Users/me/build.log keeps failing", which the board
+  takes, and called it a command.
+- **The host's error is the why, then "; nothing was typed"**, never "not
+  sent — …": a meeting room puts "not delivered — " before a desk's error,
+  and the two read as a stutter. A folder the host cannot write names its
+  file ("x.png could not be written on this machine (EEXIST)").
+- **Nothing in the box is cut.** Files a failed send hands back go back
+  every one, and Send says when the box holds more than twenty and how
+  many to take out. A `slice` there dropped them without a word.
+- **A body shorter than its content-length never reaches the agent, and
+  Node's fetch is what stops it**, measured on Node 24: it throws
+  "terminated" before `fetchUpload`'s own size check runs, whether the
+  board closes or drops the socket. That check is a second guard, so QA's
+  mutant removing it survives by design; the row asserts the outcome.
+
+One item was left for a later branch, and the reason is what stops it
+being re-proposed as a gap:
+
+- **A fetch may outlast the board's 90 s host-live window** (Info 8). It
+  takes a board on another machine at about 9 Mbit/s or less to fetch
+  100 MB that slowly; locally it is a second. The two fixes behave
+  differently (the host touches the board while a fetch runs, or the fetch
+  times out under 90 s and refuses large files on slow links), so it is a
+  choice to make with a slow link measured, not a guess. Meanwhile the
+  floor draws that host's desks unreachable until the fetch ends, then
+  live again, and the message is sent then.

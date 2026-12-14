@@ -38,7 +38,7 @@ inversions table says which of your assertions they already trust.
   finding with two resolutions (PR #30: "the flag follows the desk" vs "the
   move clears it with a row"), pick the one that reads as a rule the
   operator would recognise, write the reasoning beside the code, and put
-  the rule where its siblings are (CLAUDE.md's paragraph for the issue,
+  the rule where its siblings are (the subject's note in `docs/agents/`,
   the operating doc's bullet).
 - **One named test at the tier that can see it**, beside its siblings in the
   suite — not necessarily at the line they pointed at. Say where you put it.
@@ -67,7 +67,7 @@ inversions table says which of your assertions they already trust.
   for `host/`), the page checks that read the changed code, and the
   mutants. The full `npm test` runs once, at the SHA that ships, when
   costmo calls the release, and not at a review, yours or QA's (costmo,
-  2026-11-16; QA's decisions/0015; CLAUDE.md, Conventions, has the map of
+  2026-11-16; QA's decisions/0015; `docs/agents/which-suites.md` is the map of
   which suites a path reaches). PR #56's two rounds were answered that
   way.
   Read the channel before anything long: their clean-clone runs share this

@@ -101,7 +101,9 @@ runs the whole suite again, then only the page checks that draw what changed.
 
 - `docs/.private/<version>.md` ends with "Ready for QA": the commits, the
   readings, what was **not** shown, what waits for the release.
-- The round's section in CLAUDE.md, the mutants kept in lists, the tools kept
+- The round's record in `docs/agents/rounds/<version>.md`, a rule that outlives
+  it in the subject's note (never a round section in CLAUDE.md:
+  `docs/agents/keeping-claude-md-small.md`), the mutants kept in lists, the tools kept
   as scripts and run once as saved, `docs/backlog.md`, your memory. Scratch is
   deleted last: what is only in `$TMPDIR` is what the next session re-learns.
 - Tell the room to change no product file. costmo opens QA; send QA nothing.

@@ -174,8 +174,8 @@ the order that caught things:
 5. **A mutant per row**, in the kept list, run with
    `run-contract-mutants.sh` (the control first; `--check` says which no
    longer apply). A row whose mutant survives is reading something else.
-6. **The board's own suites for the file** (the table in CLAUDE.md,
-   Conventions), and a page check when the desktop sees the same thing
+6. **The board's own suites for the file** (the table in
+   `docs/agents/which-suites.md`), and a page check when the desktop sees the same thing
    from the other side: the phone made three things a desktop window had
    never met (a meeting with no window, a meeting that outlives a window's
    close, a participant it did not add), and each needed a page change.

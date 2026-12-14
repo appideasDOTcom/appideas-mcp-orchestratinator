@@ -304,6 +304,30 @@ try {
   }
 
   {
+    // CLAUDE.md is sent with every request of every session here, and grew to
+    // 518 KB (about 190,000 tokens) with nobody deciding that it should. So its
+    // size is held, and so is every note being named where it will be found.
+    const { notesProblems, lostLines } = await import('../scripts/notes-check.mjs');
+    const here = notesProblems(new URL('..', import.meta.url).pathname);
+    assert(here.length === 0, `CLAUDE.md is small and names every note (${here.join('; ') || 'nothing to look at'})`);
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const p = mkdtempSync(`${tmpdir()}/notes-check-`);
+    mkdirSync(`${p}/docs/agents/rounds`, { recursive: true });
+    writeFileSync(`${p}/docs/agents/a.md`, '# a\n\n## Moved\n\nsee [x](../../host/x.js)\n');
+    writeFileSync(`${p}/CLAUDE.md`, 'kept\nread `a.md`\n');
+    assert(notesProblems(p).length === 0, 'a small file that names its note passes');
+    assert(notesProblems(p, 10).some((x) => /over 10/.test(x)), 'one over the limit is said, with both numbers');
+    writeFileSync(`${p}/docs/agents/b.md`, '# b\n');
+    assert(notesProblems(p).some((x) => /b\.md is not named/.test(x)), 'so is a note nothing names');
+    writeFileSync(`${p}/CLAUDE.md`, 'kept\nread `a.md`, `b.md`, `rounds/1.0.md`\n');
+    assert(notesProblems(p).join() === 'CLAUDE.md names rounds/1.0.md, which is not there', 'and a name with no note behind it');
+    assert(lostLines(p, 'kept\n\n## Moved\n\nsee [x](host/x.js)\n').length === 0, 'the proof finds every old line, a moved link included');
+    assert(lostLines(p, 'kept\nkept\ngone\n').join() === '2: kept,3: gone', 'and names a line that was dropped, a repeated one too');
+    rmSync(p, { recursive: true, force: true });
+  }
+
+  {
     // The release gate's package check (scripts/check-lock.mjs): installed
     // means the lock's exact version, not any version its range allows.
     // `npm ls --all` passed 1.4.0 against a locked 1.2.3 under ^1.2.0 (QA,

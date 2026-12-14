@@ -123,6 +123,6 @@ its work stops on the gap.
 ## 7. Write it down before the turn ends
 
 The lesson of the day is that the conversation is not the record. A
-section in CLAUDE.md, dated, saying what was read from where and what is
+note in `docs/agents/`, dated and named in CLAUDE.md's index, saying what was read from where and what is
 "not known". The contracts. A line to the other agent. Then say to costmo
 what only he can put back.
