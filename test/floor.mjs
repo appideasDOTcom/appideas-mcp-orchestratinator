@@ -407,6 +407,8 @@ try {
   assert(isWorking(live, { role: 'tool' }),
          'and so is an idle-looking one whose newest turn is a tool call — PreToolUse is recorded as the tool starts, so this is the beat before the state event lands');
   assert(!isWorking(live, { role: 'assistant' }), 'a desk that has just spoken is not');
+  eq([isWorking({ ...live, window_id: null, outside_pid: null }, { role: 'tool' }), isWorking({ ...live, window_id: null, outside_pid: 4242 }, { role: 'tool' })], [false, true],
+     'with no Claude Code of the host\'s the last command is not a turn running, unless a terminal or an editor runs one (0.19.2)');
   // Not hosted, and still working: an agent that reports through the hooks with
   // no host row is exactly this shape, and the floor has always drawn it busy
   // off its turns alone. Worth pinning, because "working" and "stoppable" part
@@ -1023,7 +1025,7 @@ try {
     // of its own and landed after the turn's end (the first message after an
     // upgrade, a turn of under a second), so the desk read working after it
     // had answered and a switch of conversation was refused.
-    const hook = (event, extra = {}) => fetch(`${HOST}/api/ingest`, { method: 'POST', headers: HK, body: JSON.stringify({ channel: CH, agent: 'turner', session_id: 'turner-s1', event, cwd: '/repo/turner', ...extra }) }).then((r) => r.status);
+    const hook = (event, extra = {}) => fetch(`${HOST}/api/ingest`, { method: 'POST', headers: HK, body: JSON.stringify({ channel: CH, agent: 'turner', session_id: 'turner-s1', hook_event_name: event, cwd: '/repo/turner', ...extra }) }).then((r) => r.status);
     await ev({ type: 'holder', holder: 'floor', window: 'proc:4141', window_open: 'proc:4141' });
     await ev({ type: 'state', state: 'working' }, { type: 'state', state: 'idle' });
     eq([await hook('UserPromptSubmit'), await hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } })], [200, 200], 'the fixture: the turn has ended, and its hooks land after it');
@@ -1564,10 +1566,13 @@ try {
   eq([rr.status, cardNoHost.code, cardNoHost.error], [409, 'no_host', noHostWords(null)], 'a desk no host runs cannot be moved, in Take a desk\'s no_host words (#18 Decided 2)');
   rr = await take({ host_id: 'nobody', path: '/repo/alpha-older', channel: CH, agent: 'alpha' });
   eq((await rr.json()).error, noHostWords('nobody'), 'which are the words Take a desk says it in, from the same sentence');
+  // Mid-turn as a real host says it: its Claude Code runs, and the newest line is a command.
+  const alphaRuns = (window) => hostEvents([{ type: 'holder', channel: 'other-floor', agent: 'alpha', holder: window ? 'floor' : null, window, window_open: window }]);
+  await alphaRuns('proc:5151');
   await hostEvents([{ type: 'turn', channel: 'other-floor', agent: 'alpha', session_id: 'sess-alpha', role: 'tool', text: 'Bash: make' }]);
   rr = await cardMove({ channel: 'other-floor', agent: 'alpha', to: 'card-floor' });
   const cardWorking = await rr.json();
-  eq([rr.status, cardWorking.code, cardWorking.error], [409, 'working', switchable({ agent: 'alpha', state: 'idle', host_seen: new Date().toISOString() }, { role: 'tool' }).error],
+  eq([rr.status, cardWorking.code, cardWorking.error], [409, 'working', switchable({ agent: 'alpha', state: 'idle', window_id: 'proc:5151', host_seen: new Date().toISOString() }, { role: 'tool' }).error],
     'a desk mid-turn is not moved — Take a desk\'s refusal, word for word');
   // Take a desk under another agent is a move, and refused mid-turn as one.
   {
@@ -1584,6 +1589,11 @@ try {
     const renWorking = await rr.json();
     eq([rr.status, renWorking.code], [409, 'working'], 'a bound folder taken under another agent on its own floor, its desk mid-turn, is refused as a move is');
     await listed({ channel: CH, agent: 'alpha', scope: 'local', board: HOST }, '2026-09-10T02:03:06.000Z');
+    // 0.19.2, a real Windows quit: the app ended its host mid-command, nothing
+    // was said of it, and the agent read working with no Claude Code.
+    eq(deskOf(await floor(), 'alpha', 'other-floor')?.working, true, 'the fixture: it reads working while its Claude Code runs');
+    await alphaRuns(null);
+    eq(deskOf(await floor(), 'alpha', 'other-floor')?.working, false, 'a command that was its last line is not work once no Claude Code runs (0.19.2)');
   }
   // A desk its host has stopped running — the host is here, the row says
   // offline — is not movable either, and in the same words: the card draws

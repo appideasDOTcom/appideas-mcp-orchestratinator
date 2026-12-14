@@ -1464,7 +1464,13 @@ export function claudeable(h, nowMs = Date.now(), opts = {}) {
  * dead sign on it.
  */
 export function isWorking(h, lastTurn) {
-  return h?.state === 'working' || lastTurn?.role === 'tool';
+  // A tool call as the newest turn is a turn running only where something
+  // runs: an agent cut off mid-command by a quit that said nothing (Windows
+  // ends the app's host at once) kept it as its last line, and read working
+  // with no Claude Code until its next message (0.19.2, read there on
+  // 0.18.6 too).
+  const runs = !h || !!(h.window_id || h.outside_pid);
+  return h?.state === 'working' || (runs && lastTurn?.role === 'tool');
 }
 
 /**
