@@ -195,7 +195,9 @@ await app1.front();
 await app1.press(`svg.room .meetBox[data-meeting="${C.id}"] .meetLabel`);
 const C3 = await attach((u) => isMeeting(u) && u.includes(`meeting=${C.id}`), { timeout: 8000 });
 await waited(C3, `document.querySelectorAll('.m-part').length === 2`, '"In a meeting", pressed, opens the room with both desks');
-await C3.click('[data-act="m-end"]');
+// End closes this window, so its answer may never come; the row below reads
+// the board.
+await C3.click('[data-act="m-end"]').catch(() => {});
 ok(!!await until(async () => !!(await meetingRow(C.id))?.ended_at), 'and only End meeting ends it');
 
 console.log(`\n${fails ? 'FAIL' : 'PASS'} · ${fails ? `${fails} of ${total} red` : `${total} ✓`}`);

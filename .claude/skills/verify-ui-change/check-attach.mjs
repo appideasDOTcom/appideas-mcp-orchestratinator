@@ -111,7 +111,11 @@ await page.hover('#p-text');
 ok(!(await page.evalJs(`document.getElementById('att-preview')?.classList.contains('on') ?? false`)), 'and gone when the pointer leaves');
 
 // 5. Remove one by a real press on its ✕; the board is told.
-const discards = `performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/api/floor/upload/discard')).length`;
+// Counted as it is sent. The browser's own list (performance entries) has a
+// request only once its answer has been read, and since every /api answer says
+// no-store (0.19.3) one the page never reads, as here, is never in it.
+await page.evalJs(`(() => { window.__discards = 0; const f = window.fetch; window.fetch = (u, o) => { const r = f(u, o); if (String(u).endsWith('/api/floor/upload/discard')) r.then((x) => { if (x.ok) window.__discards++; }); return r; }; return 1; })()`);
+const discards = 'window.__discards';
 const d0 = await page.evalJs(discards);
 await page.press('#floor-panel .att-chip:nth-child(2) .att-x');
 await page.waitFor(`document.querySelectorAll('#floor-panel .att-chip').length === 2`, { timeout: 4000 }).catch(() => {});
