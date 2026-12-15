@@ -39,6 +39,21 @@ of those the board has any row for; what it costs to read them all. For the
 question in hand, copy one and add to it. Keep the output files out of the
 repo.
 
+**The desktop app's board is a third place, and since 2026-11-08 it is the one
+with costmo's work in it**: `~/Library/Application Support/Orchestratinator/board/orchestratinator.db`,
+every message since 2026-10-01. `sqlite3 -readonly` on it answered "database is
+locked". This opens it without a lock and writes nothing:
+
+```bash
+DB="$HOME/Library/Application Support/Orchestratinator/board/orchestratinator.db"
+U="file:$(printf %s "$DB" | sed 's/ /%20/g')?immutable=1"
+sqlite3 "$U" "select id, created_at, from_agent, substr(body,1,300) from messages where body like '%K10C%' order by id"
+```
+
+`immutable=1` does not read the newest rows, still in the write-ahead file, so
+take today's messages from `poll_messages`. This is how "has this ever been
+tested?" is answered: the results are in old messages (2026-12-15).
+
 Both are read-only and neither touches the host or restarts anything. Open
 the database `{ readonly: true }`, always: it is the operator's live board.
 

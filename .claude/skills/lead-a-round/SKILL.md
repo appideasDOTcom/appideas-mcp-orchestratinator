@@ -97,6 +97,51 @@ runs the whole suite again, then only the page checks that draw what changed.
   `/health`, one look at the agents. 0.19.2's one real fault was found there.
 - Open windows on **other** computers keep the old page until they are reloaded.
 
+## A phone store submission
+
+0.19.2's took one afternoon of agents' work without costmo, then about 50
+minutes with costmo (2026-12-14 and 12-15). The steps themselves are the phone repo's
+`store-release` skill and the top of its `docs/STORE-READINESS.md`; this is the
+lead's part.
+
+**Without costmo, as far as drafts:**
+1. Check the app's code is what QA approved: `git diff --stat <QA's sha> HEAD`
+   in the phone repo, docs and tests only.
+2. Phone agent: both builds, both drafts read back, TestFlight, what simulators
+   can show. On Google a committed *description* goes to review at once, so it
+   is held; a draft *release* is safe.
+3. Designer: the What's New words and any listing line that is now false. A new
+   platform in the listing ("or Linux") is run once before it is claimed.
+4. **Read both live store pages yourself** (the privacy section of each) before
+   passing on "nothing changes". The phone agent compared its answers with our
+   own page, and both stores said something else.
+5. Desktop agent: the review Mac mini (`review-mac.sh`). Read that it is online
+   first; after a power cut it waits for costmo at its screen.
+6. The review code is minted on the day, not before: it lasts 30 days.
+
+**With costmo, in this order:** approve the words, the privacy answers, whether
+the tablet is wanted, and the day, in one dialog. Then the iPhone check on the
+TestFlight build and the console steps; `review-mac.sh` once more; costmo's
+"send play"; Apple's submit, which only costmo can press. Read Apple's state
+back by API (WAITING_FOR_REVIEW). Afterwards the mini stays on and nobody
+touches its floor.
+
+**A step in a console, as costmo needs it.** Each of these cost time that day:
+- The whole step in the message, every time: the menu path, what to press, the
+  text to paste. Never "the table I sent" or "the three checks".
+- Read Google's help page for today's menu names before sending a path. "App
+  access" had become "Sign-in details", under Monitor and improve ▸ Policy and
+  programs ▸ App content ▸ **Actioned**.
+- A long form is a file to import: the phone repo's
+  `docs/store/play-data-safety.csv`. Google's own sample CSV is older than its
+  form; current question IDs came from other projects' files on GitHub
+  (`gh api search/code`).
+- A code is put on the clipboard when costmo says they are on the screen
+  (`pbcopy` from its file, read back by equality), never shown.
+- Ask only for what is still missing, and write down each thing said to be done.
+- "Not shown in this run" is never said as "never tested": search every lane's
+  records first, and costmo's own use counts.
+
 ## Done
 
 - `docs/.private/<version>.md` ends with "Ready for QA": the commits, the

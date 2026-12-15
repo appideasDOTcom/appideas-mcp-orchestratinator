@@ -165,6 +165,9 @@ shell script containing its own `<<'PY' … PY` stops at the inner `PY`,
 Python sees half a program and writes nothing, and zsh then runs the rest
 of the text as commands. Give the outer one a delimiter the text cannot
 contain (`<<'OUTER'`).
+One from 2026-12-15. **A shell variable named `path` is PATH in zsh**, so
+`while read repo path` empties it and every command after reads "command not
+found". Name it anything else.
 One from 2026-12-12. **`grep -r --include=*.go` fails in zsh** with "no
 matches found", because the glob is read before grep sees it, and behind a
 `;` the next command still runs, so a failed search looks like an empty
