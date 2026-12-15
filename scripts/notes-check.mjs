@@ -14,7 +14,7 @@
  * here with their own folder as the argument; it has no dependencies.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const MAX_BYTES = 50_000;
@@ -29,7 +29,7 @@ const walk = (dir) => (existsSync(dir) ? readdirSync(dir) : []).flatMap((n) => {
 export function notesProblems(repo, max = MAX_BYTES) {
   const text = readFileSync(join(repo, 'CLAUDE.md'), 'utf8');
   const dir = join(repo, NOTES);
-  const notes = walk(dir).map((p) => relative(dir, p));
+  const notes = walk(dir).map((p) => relative(dir, p).split(sep).join('/')); // a note is named with /, on Windows too
   const out = [];
   const size = Buffer.byteLength(text);
   if (size > max) out.push(`CLAUDE.md is ${size} bytes, over ${max}: move what not every session needs into ${NOTES}/`);

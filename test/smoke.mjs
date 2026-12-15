@@ -9,6 +9,7 @@
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { VERSIONED, versionIn } from '../scripts/set-version.mjs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -308,7 +309,7 @@ try {
     // 518 KB (about 190,000 tokens) with nobody deciding that it should. So its
     // size is held, and so is every note being named where it will be found.
     const { notesProblems, lostLines } = await import('../scripts/notes-check.mjs');
-    const here = notesProblems(new URL('..', import.meta.url).pathname);
+    const here = notesProblems(fileURLToPath(new URL('..', import.meta.url)));
     assert(here.length === 0, `CLAUDE.md is small and names every note (${here.join('; ') || 'nothing to look at'})`);
     const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');

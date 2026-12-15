@@ -276,7 +276,7 @@ const page = await (async () => {
   const b = src.indexOf('/* ---------- updates: the dialog ---------- */');
   if (a < 0 || b < 0 || b < a) throw new Error('the updates section was not found in src/ui/app.js between its two section comments');
   const tmp = join(FIX, 'page-updates.mjs');
-  writeFileSync(tmp, `${src.slice(a, b)}\nexport { UPDATE_STEPS, updateButton, latestText, checkedText, updateStepRows, interruptLines, reloadsFor };\n`);
+  writeFileSync(tmp, `${src.slice(a, b)}\nexport { UPDATE_STEPS, updateButton, latestText, checkedText, updateStepRows, interruptLines, reloadsFor, boardBuild, reloadsForBuild, quietEnough };\n`);
   return import(`file://${tmp}`);
 })();
 
@@ -692,6 +692,18 @@ try {
     eq(page.reloadsFor(C1, C2, { commit: C2 }), true, 'which is what makes a page loaded from the old build reload itself');
     eq(page.reloadsFor(C2, C2, { commit: C2 }), false, 'and only that page: one loaded from the new build does not reload again');
     eq(page.reloadsFor(C1, C2, null), false, 'nor a page that saw no update (a deploy by hand)');
+    // 0.19.3 (QA 11536): any other change of build reloads a page too, once
+    // nobody is using it: a board the desktop app runs has no update button.
+    const was = page.boardBuild({ server: { version: '0.19.2', commit: C1 } });
+    const now = page.boardBuild({ server: { version: '0.19.3', commit: C2 } });
+    eq([page.boardBuild({ server: { version: '0.19.3', commit: null } }), page.boardBuild({ server: {} }), page.boardBuild(null)], ['0.19.3', null, null], 'a board\'s build is its version and commit, its version alone with no git, and nothing with no version');
+    eq([page.reloadsForBuild(was, now, true), page.reloadsForBuild(was, now, false), page.reloadsForBuild(now, now, true), page.reloadsForBuild(null, now, true), page.reloadsForBuild(was, null, true)], [true, false, false, false, false],
+      'a page reloads when its board\'s build changed since its first read and nobody is using it; never while somebody is, never for the same build, and never on a read with no version (0.19.3)');
+    const q = page.quietEnough;
+    eq([q(10_000), q(9_999), q(1e9, { dialog: true }), q(1e9, { files: true }), q(1e9, { field: 'words' })], [true, false, false, false, false],
+      'nobody is using a page 10 s untouched; one with a dialog open, files added to a message or words in a field a reload would lose is in use however long');
+    eq([q(119_999, { field: 'kept' }), q(120_000, { field: 'kept' }), q(119_999, { inHand: true }), q(120_000, { inHand: true })], [false, true, false, true],
+      'the cursor left in a chat box, or a conversation open to read, holds it for two minutes and not for ever');
     u = await upd();
     const before = u.run;
     eq(before.state, 'running', 'the run is open until the host is back');

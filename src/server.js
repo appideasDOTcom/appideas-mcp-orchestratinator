@@ -127,6 +127,22 @@ app.use((req, _res, next) => {
   if (canon !== path) req.url = canon + (q < 0 ? '' : req.url.slice(q));
   next();
 });
+// Nothing under /api is worth a browser's keeping (0.19.3). 0.19.2's
+// changes-only answers (`?since=<rev>`) each have an address of their own,
+// and with no cache header a browser saved every one as a file nobody read
+// again: 831 in 18 minutes in costmo's app, which the app then deleted one
+// by one at its next start, 5 s on a Mac (docs/backlog.md, 2026-12-14).
+// One window with a message every 2 s saved 32, 116 and 203 files at 20, 80
+// and 140 s; with this line 12, 12, 12. Here, after the path is made
+// canonical and before any route, so no route can be missed and an older
+// page needs nothing. A route that sets its own header keeps it: the live
+// stream's writeHead (`no-cache, no-transform`) replaces this one. A 304
+// it gives up was 80 to 200 bytes; phones and guests have had no-store
+// from the service since 0.19.2.
+app.use((req, res, next) => {
+  if (/^\/api(\/|$)/.test(req.path)) res.set('Cache-Control', 'no-store');
+  next();
+});
 const HELD_POLLS = new Set(['/api/host/work', '/api/push/summary']);
 app.use((req, res, next) => {
   const t0 = performance.now();

@@ -45,6 +45,7 @@ what a session here cost.
 | Autopilot | `autopilot.md` |
 | any route, field or code a phone reads | `mobile-board.md` |
 | what a page or phone polls, `src/changes.js`, `unread.js`, `feed.js` | `rounds/0.19.2.md` |
+| a page reloading itself, `isWorking`, a handoff kept over a restart, reading an old conversation | `rounds/0.19.3.md` |
 | push, Walk away, the phones popout | `rounds/0.17.8.md`, `rounds/0.17.12.md` |
 | a meeting room, its window, its box on the floor | `meeting-rooms.md`; the Lead `rounds/0.17.14.md` and `rounds/0.18.3.md`; reopening by the board `rounds/0.19.2.md`; closing its window in the app `rounds/0.17.8.md` |
 | the Needs you and Meetings windows | `rounds/0.17.7.md` |

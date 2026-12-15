@@ -1,0 +1,6 @@
+[
+ ["a page reloads under an open dialog", "src/ui/app.js", "  if (dialog || files || field === 'words') return false;", "  if (files || field === 'words') return false;"],
+ ["a page reloads straight after a key", "src/ui/app.js", "  return idle >= (field || inHand ? HELD_QUIET_MS : QUIET_MS);", "  return true;"],
+ ["a page never reloads for another build", "src/ui/app.js", "if (reloadsForBuild(upd.pageBuild, boardBuild(state), pageQuiet())) { window.floorCarry?.(); location.reload(); return; }", ""],
+ ["a page compares with the latest read, not its first (reloads again and again)", "src/ui/app.js", "  upd.pageBuild ??= boardBuild(state);", "  upd.pageBuild = upd.pageBuild ?? boardBuild(state); if (Math.random() < 2) upd.pageBuild = 'x';"]
+]

@@ -599,6 +599,35 @@ try {
     assert(local.body?.code !== 'relay_local_only', 'at the keyboard, Open in Claude is as it was');
   }
 
+  console.log('\nnothing under /api is kept by a browser, and the page\'s files are as before (0.19.3)');
+  {
+    // 0.19.2's changes-only answers each had an address of their own and no
+    // cache header, so a browser saved every one as a file (docs/backlog.md).
+    const cc = (r) => r.headers.get('cache-control');
+    const whole = await fetch(`${A}/api/floor`);
+    const rev = (await whole.json()).rev;
+    eq(cc(whole), 'no-store', '/api/floor whole');
+    eq(cc(await fetch(`${A}/api/floor?since=${encodeURIComponent(rev)}`)), 'no-store', '/api/floor?since=<rev>, the answer a browser kept as a file each time');
+    for (const p of ['/api/state', '/api/state?since=x', '/api/activity?limit=5', '/api/buildings', '/API//Floor/']) eq(cc(await fetch(`${A}${p}`)), 'no-store', p);
+    const posted = await post(A, '/api/floor/chat', {});
+    eq([posted.status, cc(posted)], [400, 'no-store'], 'a refusal by a route (a chat with nothing in it)');
+    const unknown = await fetch(`${A}/api/no-such-route`);
+    eq([unknown.status, cc(unknown)], [404, 'no-store'], 'an address no route answers');
+    const refused = await fetch(`${A}/api/floor`, { headers: sign(owner()) });
+    eq([refused.status, cc(refused)], [403, 'no-store'], 'a refusal before any route (relay_not_configured)');
+    eq(cc(await fetch(`${B}/api/floor`, { headers: sign(owner()) })), 'no-store', 'a relayed owner\'s read');
+    const ctl = new AbortController();
+    const stream = await fetch(`${A}/api/floor/stream?channel=alpha&agent=dev`, { signal: ctl.signal });
+    eq([stream.status, cc(stream)], [200, 'no-cache, no-transform'], 'the live stream keeps its own header');
+    ctl.abort();
+    await stream.body?.cancel().catch(() => {});
+    for (const p of ['/', '/app.js', '/health']) {
+      const r = await fetch(`${A}${p}`);
+      await r.arrayBuffer();
+      assert(r.ok && cc(r) !== 'no-store', `${p} keeps its own (${cc(r)})`);
+    }
+  }
+
   console.log('\nM2: a guest sees only its card\'s buildings, and none of the board\'s administration');
   const hdr = (p) => ({ ...sign(p), origin: ORIGIN });
   const shared = (await json(await post(B, '/api/admin/building/create', { name: 'Shared' }))).body.id;

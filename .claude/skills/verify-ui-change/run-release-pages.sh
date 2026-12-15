@@ -2,7 +2,7 @@
 # The page checks owed at a release, one at a time, in a copy of the tree
 # outside the repo, with a verdict line each and one at the end.
 #
-#   .claude/skills/verify-ui-change/run-release-pages.sh                # all twenty-eight
+#   .claude/skills/verify-ui-change/run-release-pages.sh                # all of them
 #   .claude/skills/verify-ui-change/run-release-pages.sh card-move hide # some of them
 #
 # Written after PR #57 (2026-11-17), whose release run did this by hand:
@@ -58,7 +58,11 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 # separate Open in VS Code / Claude / on the floor links.
 # changes (0.19.2): a window reads only what changed, checked poll by poll
 # against a whole read; freeze and waiting (0.17.6) were run by hand until then.
-ALL="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists meeting-lead bulk-session board-rename teams open-in changes stuck freeze waiting"
+# reading, rebuilt, rebuilt-windows, rebuilt-app (0.19.3): an old conversation
+# that stops arriving, and a page reloading itself for another build; the last
+# is rebuilt-windows with the room's window as the desktop app's. Each starts
+# its own server and Chrome, and the last two take about four minutes.
+ALL="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists meeting-lead bulk-session board-rename teams open-in changes stuck freeze waiting reading rebuilt rebuilt-windows rebuilt-app"
 LIST="${*:-$ALL}"
 COPY="$("$REPO/.claude/skills/mutate-in-a-copy/copy-repo.sh" "${TMPDIR:-/tmp}/orch-release-pages")" || exit 2
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/release-pages-out.XXXXXX")"
@@ -100,6 +104,10 @@ for c in $LIST; do
       pkill -f "remote-debugging-port=$CDP( |\$)" 2>/dev/null ;;
     update)
       node --experimental-websocket .claude/skills/verify-ui-change/check-update.mjs "$PWD" $PORT $((PORT + 20)) $CDP "$OUT/shots-update" > "$LOG" 2>&1; rc=$?
+      pkill -f "remote-debugging-port=$CDP( |\$)" 2>/dev/null ;;
+    reading|rebuilt|rebuilt-windows|rebuilt-app)
+      APP=0; F="$c"; [ "$c" = rebuilt-app ] && { APP=1; F=rebuilt-windows; }
+      ORCH_AS_APP=$APP node --experimental-websocket ".claude/skills/verify-ui-change/check-$F.mjs" "$PWD" $PORT $CDP "$OUT/shots-$c" > "$LOG" 2>&1; rc=$?
       pkill -f "remote-debugging-port=$CDP( |\$)" 2>/dev/null ;;
     *)
       PORT=$PORT CDP=$CDP .claude/skills/verify-ui-change/run-check-$c.sh "$COPY" > "$LOG" 2>&1; rc=$? ;;

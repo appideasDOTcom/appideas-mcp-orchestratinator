@@ -5147,7 +5147,10 @@
       <div class="p-reading" role="status">
         <div class="p-reading-what"><span class="p-reading-tag">Reading</span> <b class="p-reading-title"></b></div>
         <div class="p-reading-state muted"></div>
-        <button class="btn" data-act="read-back" title="Leave this conversation and show the one the desk is on now">Back to live</button>
+        <div class="p-reading-acts">
+          <button class="btn hidden" data-act="read-again" id="p-read-again" title="Ask for this conversation again, from its start">Try again</button>
+          <button class="btn" data-act="read-back" title="Leave this conversation and show the one the desk is on now">Back to live</button>
+        </div>
       </div>
       <div class="p-turns" id="p-turns"></div>`;
     wrap.querySelector('.p-reading-title').textContent = r.title || '(untitled)';
@@ -5171,6 +5174,7 @@
         : n ? `Reading it off ${d.hosted?.host ?? 'the host'}… ${turnsText} so far.`
           : `Asking ${d.hosted?.host ?? 'the host'} to read it…`;
     wrap.querySelector('.p-reading').classList.toggle('failed', !!r.error);
+    $('p-read-again').classList.toggle('hidden', !r.error);
     const box = $('p-turns');
     for (const t of r.rows.slice(r.drawn)) {
       const node = turnNode(t);
@@ -5189,7 +5193,22 @@
     for (const w of wrap.querySelectorAll('.t-when[data-at]')) w.textContent = ago(w.dataset.at);
   }
 
-  /** Fetch one conversation whole: ask, then read pages until the host says that is all. */
+  /**
+   * How long a conversation being read may go with nothing new before the
+   * panel says so (0.19.3). Only the first page had a limit, so a computer
+   * that went offline after it, or a board restarted in the middle (the
+   * pages are in its memory), left "turns so far" standing for ever. The
+   * host has read the whole file before it sends the first page and sends
+   * the rest one behind the other, so a wait this long is not a slow read.
+   */
+  const READ_QUIET_MS = 15_000;
+
+  /**
+   * Fetch one conversation whole: ask, then read pages until the host says
+   * that is all. A poll that fails is not the end of it, as anywhere else on
+   * this page: it is asked again until READ_QUIET_MS has passed with nothing
+   * new. What was read stays on screen under the words, with Try again.
+   */
   async function readWhole(r) {
     const mine = () => ui.reading === r;
     const q = `channel=${encodeURIComponent(r.channel)}&agent=${encodeURIComponent(r.agent)}&session=${encodeURIComponent(r.sessionId)}`;
@@ -5197,14 +5216,23 @@
       const asked = await fetch('./api/floor/read', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ channel: r.channel, agent: r.agent, session_id: r.sessionId }),
-      });
+        signal: AbortSignal.timeout(POLL_TIMEOUT_MS),
+      }).catch(() => { throw new Error('The board isn\'t answering.'); });
       const said = await asked.json().catch(() => ({}));
       if (!asked.ok) throw new Error(said.error ?? `HTTP ${asked.status}`);
       const started = Date.now();
+      let newAt = started;
+      let heardAt = null;
       while (mine()) {
-        const res = await fetch(`./api/floor/read?${q}&from=${r.rows.length}`);
-        const got = await res.json().catch(() => ({}));
+        let got = {};
+        try {
+          const res = await fetch(`./api/floor/read?${q}&from=${r.rows.length}`, { signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
+          got = await res.json();
+        } catch { got = {}; }
         if (!mine()) return;
+        // `at` is when the board last heard a page: one whose turns were all
+        // empty adds no row and is still the host answering.
+        if (got.request_id === said.request_id && (got.rows?.length || got.at !== heardAt)) { newAt = Date.now(); heardAt = got.at; }
         if (got.request_id === said.request_id) {
           if (got.error) throw new Error(got.error);
           if (got.rows?.length) r.rows = r.rows.concat(got.rows);
@@ -5214,6 +5242,10 @@
           renderPanel();
         }
         if (!r.heard && Date.now() - started > 8000) throw new Error('The host did not answer in 8 s.');
+        if (r.heard && Date.now() - newAt > READ_QUIET_MS) {
+          const n = r.rows.length;
+          throw new Error(`Only part of it arrived: ${n} turn${n === 1 ? '' : 's'}, then nothing for ${READ_QUIET_MS / 1000} s.`);
+        }
         await new Promise((ok) => setTimeout(ok, got.rows?.length ? 0 : 400));
       }
     } catch (e) {
@@ -5221,6 +5253,16 @@
       r.error = String(e.message ?? e);
       renderPanel();
     }
+  }
+
+  /** Try again, from the start: a new request, whose pages are numbered from 0. */
+  function readAgain() {
+    const r = ui.reading;
+    if (!r?.error) return;
+    ui.reading = { ...r, rows: [], done: false, error: null, heard: false, drawn: 0, settled: false };
+    $('p-turns').replaceChildren();
+    renderPanel();
+    readWhole(ui.reading);
   }
 
   /** Leave the reading view: the live shell is rebuilt and every live turn drawn again. */
@@ -7258,6 +7300,25 @@
   const meetingTo = (inRoom, chosen) => (chosen ? inRoom.filter((a) => chosen.has(a)) : [...inRoom]);
 
   /**
+   * The room's choices kept across a reload nobody asked for (0.19.3): the
+   * page reloads itself when its board comes back as another build (app.js,
+   * reloadsForBuild), and a room somebody had set to one desk would have
+   * come back sending to everyone with nobody having touched it. Their own
+   * reload still starts at everyone, as above: only floorCarry writes this,
+   * in this window's own storage, and it is read once.
+   */
+  const CARRY_KEY = 'orch.meeting.carry';
+  function takeCarried(id, inRoom) {
+    let c = null;
+    try { c = JSON.parse(sessionStorage.getItem(CARRY_KEY)); sessionStorage.removeItem(CARRY_KEY); } catch { return null; }
+    if (!c || c.id !== id || Date.now() - c.at > 120_000) return null;
+    const here = (list) => (Array.isArray(list) ? list.filter((a) => inRoom.includes(a)) : []);
+    const to = here(c.to);
+    const hide = here(c.hide);
+    return { to: to.length && to.length < inRoom.length ? new Set(to) : null, hide: new Set(hide.length < inRoom.length ? hide : []) };
+  }
+
+  /**
    * A click on a participant's To chip: who hears the room's messages after it
    * (costmo, 2026-11-14). Null is everyone. The chips were plain toggles, so
    * the first click on a name, with everyone lit, took that one desk *out*,
@@ -8648,6 +8709,8 @@
     // of each, made now and joined as it is made (meetingTwin).
     for (const base of spec.id ? [] : spec.twins ?? []) await meetingTwin(base);
     if (spec.resume) meetingNote(`Resumed. ${m.parts.length ? `${m.parts.map((p) => meetPersona(p.agent)).join(', ')} ${m.parts.length === 1 ? 'is' : 'are'} here.` : 'Nobody could be reopened.'}`);
+    const carried = takeCarried(m.id, m.parts.map((p) => p.agent));
+    if (carried) { m.to = carried.to; m.hide = carried.hide; }
     m.phase = 'live';
     meetingSave();
     openMeetingStream();
@@ -8675,20 +8738,24 @@
   /**
    * The room's window closing in the desktop app (0.17.8): the meeting goes
    * on, standing (`stand` on /meeting/end; the board's standMeeting), with
-   * its desks let go here as a held window lets them go. A reload is the same
-   * close followed by the reloaded window's /open, which takes it back.
+   * its desks let go here as a held window lets them go. A person's reload is
+   * the same close followed by the reloaded window's /open, which takes it
+   * back. The page's own reload (floorCarry) is not a close: it says `reload`
+   * and the meeting is left as it was. Said as a close it made every open
+   * room standing, and the app does not reopen a standing room after a quit
+   * (0.19.3, desktop-dev 11871).
    */
-  function standHere() {
+  function standHere({ reload = false } = {}) {
     const m = ui.meeting;
     if (!m || m.phase === 'ended' || m.phase === 'failed') return;
     if (m.id) {
       try {
         fetch('./api/floor/meeting/end', {
-          method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: m.id, final: false, stand: true, window: POP_ID }),
+          method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: m.id, final: false, ...(reload ? { reload: true } : { stand: true }), window: POP_ID }),
         }).catch(() => {});
       } catch { /* the page is going */ }
     }
-    leaveHeld({ stand: true });
+    leaveHeld({ stand: !reload });
   }
 
   /** End the meeting: every desk back on the floor, the record kept for Resume, and the window closed. */
@@ -10637,6 +10704,18 @@
   // that came a moment later waited FREEZE_AFTER_MS to draw again, so the
   // page went live over a board still starting. Only while the floor polls
   // (ui.on): on the rows view nothing would end the wait.
+  /** What a reload would lose or cut into here, for app.js's pageQuiet. */
+  window.floorInHand = () => ({
+    files: [...ui.attach.values()].some((list) => list.length),
+    inHand: !!ui.reading || !!document.querySelector('svg.room.selecting'),
+  });
+  /** This window is about to reload by itself: keep what a room was set to (takeCarried). */
+  window.floorCarry = () => {
+    ui.reloading = true;   // and its room is not closing (standHere)
+    const m = ui.meeting;
+    if (!m?.id || (!m.to && !m.hide.size)) return;
+    try { sessionStorage.setItem(CARRY_KEY, JSON.stringify({ id: m.id, to: m.to ? [...m.to] : [], hide: [...m.hide], at: Date.now() })); } catch { /* storage blocked: it starts at everyone */ }
+  };
   window.floorHolding = () => !!ui.on && (!!ui.starting || !!ui.floorUnheard);
 
   /**
@@ -11566,6 +11645,8 @@
         m.to = meetingToClick(m.parts.map((p) => p.agent), m.to, act.dataset.agent);
         render();
       }
+    } else if (act.dataset.act === 'read-again') {
+      readAgain();
     } else if (act.dataset.act === 'read-back') {
       stopReading();
       ui.stick = true;
@@ -13008,7 +13089,7 @@
     // app's floor boxes it and opens it on a click, never by itself: held,
     // it would be reopened at once (heldPlan). A browser cannot tell a close
     // from a tab it will never come back to, so the browser is as it was.
-    window.addEventListener('pagehide', () => (ui.meeting?.held ? leaveHeld() : IN_APP_UA ? standHere() : endMeeting({ closing: true })));
+    window.addEventListener('pagehide', () => (ui.meeting?.held ? leaveHeld() : ui.reloading ? standHere({ reload: true }) : IN_APP_UA ? standHere() : endMeeting({ closing: true })));
     /*
      * The desktop app's word, before it quits (0.14.4; costmo, 2026-11-20:
      * a meeting outlives a quit of the app, and closing the room's own

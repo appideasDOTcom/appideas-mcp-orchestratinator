@@ -904,6 +904,11 @@ export function openDb(path) {
   // at every registration; a host from before says nothing and is not asked.
   addColumn(db, 'hosts', 'files', 'INTEGER NOT NULL DEFAULT 0');
   addColumn(db, 'hosts', 'operator_name', 'TEXT');
+  // It says each of its own desks' turns, start and end, as they happen and
+  // again at every registration (`turns`, 0.17.7). Kept for isWorking
+  // (0.19.3): for such a host's own Claude Code its word is the turn, and a
+  // command cut off by a quit that said nothing is not one still running.
+  addColumn(db, 'hosts', 'turns', 'INTEGER NOT NULL DEFAULT 0');
   ensureDefaultBuilding(db);
   // The default was "Main" for the first day (4bdd410), and costmo named it
   // Headquarters the next morning. A board that still has the old default
@@ -2166,7 +2171,8 @@ export function makeStore(db) {
               d.window_id, d.outside_pid, d.window_open, d.holders, d.clients, d.scope,
               h.name AS host_name, h.last_seen AS host_seen, h.tmux_session AS host_tmux,
               h.signins AS host_signins, h.signed_out AS host_signed_out, h.refused AS host_refused,
-              h.operator AS host_operator, h.operator_name AS host_operator_name
+              h.operator AS host_operator, h.operator_name AS host_operator_name,
+              h.turns AS host_turns
          FROM hosted_desks d
          LEFT JOIN hosts h ON h.host_id = d.host_id`
     ),
@@ -2174,7 +2180,7 @@ export function makeStore(db) {
       `SELECT d.channel, d.agent, d.host_id, d.cwd, d.sdk_session_id, d.state, d.updated_at,
               d.window_id, d.outside_pid, d.window_open, d.holders, d.clients, d.scope,
               h.name AS host_name, h.last_seen AS host_seen, h.tmux_session AS host_tmux,
-              h.signins AS host_signins, h.signed_out AS host_signed_out, h.refused AS host_refused
+              h.signins AS host_signins, h.signed_out AS host_signed_out, h.refused AS host_refused, h.turns AS host_turns
          FROM hosted_desks d
          LEFT JOIN hosts h ON h.host_id = d.host_id
         WHERE d.channel = ? AND d.agent = ?`
@@ -3030,6 +3036,7 @@ export function makeStore(db) {
     /** A host whose operator's access ended (POST /api/relay/access): unheard from as of now, so it reads offline at once, not after the liveness window. Its next registration, if its access returns, brings it back. */
     retireHost: (hostId) => db.prepare("UPDATE hosts SET last_seen = datetime('now', '-1 day') WHERE host_id = ?").run(hostId).changes,
     setHostFiles: (hostId, yes) => db.prepare('UPDATE hosts SET files = ? WHERE host_id = ?').run(yes ? 1 : 0, hostId).changes,
+    setHostTurns: (hostId, yes) => db.prepare('UPDATE hosts SET turns = ? WHERE host_id = ?').run(yes ? 1 : 0, hostId).changes,
     hostTakesFiles: (hostId) => db.prepare('SELECT files FROM hosts WHERE host_id = ?').get(hostId)?.files === 1,
     hostOperator: (hostId) => {
       const r = db.prepare('SELECT operator, operator_name FROM hosts WHERE host_id = ?').get(hostId);

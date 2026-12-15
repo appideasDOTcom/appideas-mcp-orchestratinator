@@ -4,39 +4,23 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
-## First in the next version: the app saves a file for every changes-only answer (2026-12-14)
+## A quit of the desktop app can leave its process for a while on a busy Mac (2026-12-15)
 
-New in 0.19.2, and core's. costmo, the same day, through QA: "Next version".
-Every answer to `?since=<rev>` has an address of its own, core's `/api` answers
-carry no cache header, and so a browser keeps each one as a file nobody reads
-again: 831 in 18 minutes in costmo's app. The app empties that cache at each
-launch, file by file on a Mac, and the start waited 5 s for it (macOS's own
-record of the launch, QA 11524). Windows is flat at 20 ms for 10,000.
+desktop-dev's, found walking 0.19.3 and the same in 0.19.2 (11878): ten hidden
+quits of each at load 240 to 440 took 1 to 16 s on 0.19.2 and 0.4 to 13 s on
+0.19.3 until the process was gone; one at load about 520 took seven minutes. The
+app's own part was over by then. Chromium waits up to 10 s for its helper
+programs, and with no limit for a background task that has started. Switching
+off the one feature first blamed did not help. A second copy opened meanwhile,
+3 of 3. Not measured: a quit at normal priority, and a click in the Dock while
+the old process is still there. The design for a time limit, and what it could
+cost saved sign-ins, is in the desktop repo's backlog.
 
-- **Core's half is one line in `src/server.js`, ahead of everything under
-  `/api`**: `app.use('/api', (_req, res, next) => { res.set('Cache-Control',
-  'no-store'); next(); });`. Read in a scratch copy: the live stream keeps its
-  own `no-cache, no-transform` (writeHead wins), the page's files keep theirs.
-  Not the page's fetches: there are about ten, and an older page has none.
-- Files one window saved with an agent message every 2 s, at 20, 80 and 140 s:
-  0.19.2 32, 116, 203; with the line 12, 12, 12; 0.18.6 15, 15, 15.
-- Nothing found that breaks: what is a 304 today is 80 to 200 bytes. Phones
-  and guests have had `no-store` from the service since 0.19.2.
-- Rows: test:service, each kind of answer, a refusal, the stream and the page's
-  files; and **a saved-file count in a page check** (a profile's
-  `Default/Cache/Cache_Data` after a minute), since the round measured bytes
-  sent and never files saved.
-- The app's half is desktop-dev's: the old cache moved aside at launch and
-  deleted behind it.
+## A quit of the desktop app does not bring agents' popouts back (2026-12-15)
 
-## A page left open on a board that has been updated (2026-12-14)
-
-A page reloads itself only after an update started from the page's own button
-(`reloadsFor`, `src/ui/app.js`), which a board the desktop app runs never has.
-So a window open on another computer keeps the old page until somebody reloads
-it. It works, and a page from before 0.19.2 reads the whole activity log every
-2.5 s while it is visible. Wanted (QA, 11536): a page that notices its board's
-version has changed and reloads when nobody is typing.
+desktop-dev, walking 0.19.3 (11871), and the same in 0.19.2: after a quit and
+a new start the floor tabs and the meeting rooms come back, and an agent's
+chat that was open in a window of its own does not. It opens on a click.
 
 ## test:service does not pass as committed on Windows (2026-12-14)
 
@@ -62,27 +46,6 @@ Seen in 0.19.2's round, and older than it: the host's check of a new Claude
 Code can read "1 of 32 checks differs" when the computer is very busy,
 with nothing in Claude Code changed. The line stands until it is dismissed or the next
 version. A check that differed could be run once more before it is said.
-
-## Quitting the app on Windows ends its host at once (2026-12-13)
-
-Measured by desktop-windows on 0.18.6 and 0.19.2. The app stops its host with
-SIGTERM (the desktop repo's `src/main/supervisor.ts:127` and `:130`), which on
-Windows is a kill. So `stop()` in `host/index.js` never runs there: a command
-an agent was running goes on after the app has gone (3 bash, 1 node seen),
-work in hand is not handed back, and the last read of the conversations is not
-made. The host already takes `{type:'stop'}` on its parent port; the app never
-sends it. The app's half, with walks of its own: a quit, a quit for an update,
-and a host that does not answer. The command's own processes may need ending
-too, since a Claude Code whose input closes leaves by itself.
-
-**One leftover of it on the floor** (desktop-windows on 24fc763, 2 of 2):
-after such a quit and a restart, a switch to another conversation before any
-message leaves the agent `state` idle and `working` true, and a switch back
-is refused, until its next message. The switch starts a Claude Code, so the
-cut-off command, still the newest line, counts again (`isWorking` in
-`src/floor.js`). The host says each turn's start and end for an agent it
-runs, so there the newest line need not count at all; a host from before
-0.17.7 resets that word at each registration, which is the case to keep.
 
 ## A program started through cmd.exe outlives its limit on Windows (2026-12-13)
 
@@ -142,8 +105,6 @@ floor's board. The consoles are costmo's to change.
 
 ## Left from 0.18.6's review (PR #94), next round
 
-- **A message sent while a desk's Claude Code is exiting fails** with "not
-  delivered" (QA). It could wait for the exit and start it again.
 - **When the window a desk stepped aside for closes and a silent one is
   open in the folder, the desk moves to the silent one** (QA, `Desk.watch`
   in `host/desk.js`): while the desk runs nothing it follows the newest of
@@ -153,9 +114,6 @@ floor's board. The consoles are costmo's to change.
   subagents' places** (`reopen` in `host/index.js`, `before`): their files
   are then read from the start, and their old turns filed again. Read, not
   measured.
-- **A host restarted after Open in VS Code or Open in Claude forgets the
-  handoff** (`Desk.handed` is in memory), so an old tab in the folder can
-  take that desk as before F11. QA's call: fine for 0.18.6.
 - **While VS Code asks "Trust this folder in Claude Code?", the desk reads
   held by nobody** (QA): no Claude Code runs there yet, so The floor can
   take the conversation back although VS Code shows it.
@@ -184,12 +142,6 @@ floor's board. The consoles are costmo's to change.
   on disk to open, so VS Code shows a blank chat, and the control spins for
   up to 90 s (`MOVE_MS` in `src/ui/floor.js`) with Sessions hidden. A message
   from the floor, or words typed in that chat, end it at once.
-- **No test covers a Claude begun and spoken in before the press** beside a
-  desk that was handed to VS Code or a terminal. It must not take the desk.
-  The guard is the date check in `Desk.spokenIn` (`Date.parse(t.at) >=
-  since`), and removing it left `test:host` green (962 ✓). The row goes beside
-  "a conversation handed to VS Code or a terminal stays the desk's", and the
-  mutant that must turn red is in `mutants-0-18-6.suite.json`.
 - **The known red row in check-relayed** (QA has the reading).
 - **test:claude stops partway on Windows** (core-windows), so every row after
   it never runs there, the Open in VS Code ones included. Two rows of "a watch

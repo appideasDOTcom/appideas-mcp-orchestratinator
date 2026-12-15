@@ -531,6 +531,40 @@ try {
     eq(out.unread, ['one heard'], 'a subagents folder that cannot be read leaves the desk hearing its conversation');
   }
 
+  console.log('\n  a message that meets its Claude Code on its way out (0.19.3)');
+  {
+    // Desk.say alone, its Claude Code a stand-in that ends as the message is
+    // written: whose end it was decides whether the message starts another.
+    // The whole path is test:host's; an end the host made cannot be timed
+    // there, because what is asked for waits in line behind the message.
+    const { execFileSync } = await import('node:child_process');
+    const script = `
+      const { Desk } = await import(${JSON.stringify(new URL('../host/desk.js', import.meta.url).href)});
+      const out = {};
+      for (const how of ['itself', 'host', 'handed', 'stopping']) {
+        const errors = []; let starts = 0;
+        const host = { emit: (e) => { if (e.type === 'error') errors.push(e.code); }, seatPids: () => new Set(), stopping: false };
+        const d = new Desk(host, { channel: 'c', agent: 'a', cwd: ${JSON.stringify(FIX)} });
+        const make = (takes) => { const p = { alive: true, working: false, exited: null, got: 0, stop: async () => { p.alive = false; p.exited = { code: 143 }; }, send: async () => {
+          p.got++; if (takes) return { ok: true };
+          if (how === 'host') await d.stop(); else await p.stop();
+          if (how === 'handed') d.handed = { id: 's', at: 1 };
+          if (how === 'stopping') host.stopping = true;
+          return { ok: false, code: 'exited', error: 'it ended' }; } }; return p; };
+        const first = make(false), next = make(true);
+        d.proc = first;
+        d.ensure = async () => { if (!d.proc.alive) { starts++; d.proc = next; } return { ok: true }; };
+        const r = await d.say('hello');
+        out[how] = [r.ok, starts, first.got, next.got, errors];
+      }
+      console.log(JSON.stringify(out));`;
+    const out = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' }).trim().split('\n').at(-1));
+    eq(out.itself, [true, 1, 1, 1, []], 'ended by itself: one is started again, the message is sent once more, and nothing is said of it');
+    eq(out.host, [false, 0, 1, 0, ['exited']], 'ended by the host: none is started for it, and the desk says it was not delivered');
+    eq(out.handed, [false, 0, 1, 0, ['exited']], 'the conversation handed to VS Code or a terminal meanwhile: it is not taken back');
+    eq(out.stopping, [false, 0, 1, 0, ['exited']], 'the host itself stopping: none is started');
+  }
+
   console.log('\n  Open in VS Code on a Mac and on Linux: the folder, then the link');
   {
     // VS Code hands a link to its front window, and on another folder the

@@ -1,0 +1,22 @@
+[
+ ["no-store dropped from /api", "service", "src/server.js", "if (/^\\/api(\\/|$)/.test(req.path)) res.set('Cache-Control', 'no-store');", ""],
+ ["no-store on everything, the page's files included", "service", "src/server.js", "if (/^\\/api(\\/|$)/.test(req.path)) res.set('Cache-Control', 'no-store');", "res.set('Cache-Control', 'no-store');"],
+ ["the stream sends no header of its own (it must keep no-cache, no-transform)", "service", "src/floor.js", "      'cache-control': 'no-cache, no-transform',\n      connection: 'keep-alive',", "      connection: 'keep-alive',"],
+ ["C2: a host that says each turn is still read by the newest line", "floor", "src/floor.js", "  const own = !!h?.window_id && !h?.outside_pid && !!h?.host_turns;", "  const own = false;"],
+ ["C2: an editor's Claude Code beside it is read by the host's word", "floor", "src/floor.js", "const own = !!h?.window_id && !h?.outside_pid && !!h?.host_turns;", "const own = !!h?.window_id && !!h?.host_turns;"],
+ ["C2: the floor's copy of a desk does not say its host tells turns", "floor", "src/floor.js", "      host_turns: !!h.host_turns,\n", ""],
+ ["C2: a registration's `turns` is not kept", "floor", "src/floor.js", "    store.setHostTurns?.(hostId, req.body?.turns === true);\n", ""],
+ ["C4a: a message lost with its Claude Code is not sent again", "host", "host/desk.js", "if (!r.ok && proc === before && (r.code", "if (false && proc === before && (r.code"],
+ ["C4a: sent again for as long as it is lost", "host", "host/desk.js", "    if (!r.ok && proc === before && (r.code === 'exited'", "    while (!r.ok && (r.code === 'exited'"],
+ ["C4a: sent again after an end the host made", "claude", "host/desk.js", "proc.exited && !proc.byHost && !this.handed", "proc.exited && !this.handed"],
+ ["C4a: a Claude Code the message itself started is started again for it", "host", "host/desk.js", "if (!r.ok && proc === before && ", "if (!r.ok && "],
+ ["C4b: a handoff is not kept on disk", "host", "host/desk.js", "    this.host.keepHanded?.(this.channel, this.agent, h ? { id: h.id, at: h.at } : null);\n", ""],
+ ["C4b: a restarted host does not read it", "host", "host/desk.js", "this.handed = host.handedFor?.(channel, agent) ?? null;", "this.handed = null;"],
+ ["C4b: the floor's own start leaves it on disk", "host", "host/desk.js", "      if (this.handed) this.keepHanded(null);", "      this.handed = null;"],
+ ["C4c: aside: an old conversation resumed and left alone counts as spoken in", "host", "host/desk.js", " && Date.parse(t.at) >= since);", ");"],
+ ["bubble: an idle desk cut off goes on being thought about", "floor", "src/floor.js", " && !turnOver(h, u, nowMs);", ";"],
+ ["bubble: a long silent turn is said to be over", "floor", "src/floor.js", "|| h.outside_pid || h.state === 'working') return false;", "|| h.outside_pid) return false;"],
+ ["bubble: a message just given is said to be over", "floor", "src/floor.js", "> HEARD_IDLE_MS;", "> -1e9;"],
+ ["reload: read as a window closing, it ends the meeting", "floor", "src/floor.js", "req.body?.reload === true && !room.ended_at", "false"],
+ ["reload: the page that went stays a window on the room", "floor", "src/floor.js", "      if (w) store.dropMeetingWindow(room.id, w);\n      return res.json({ ok: true, ended: false, left: true, ...(room", "      return res.json({ ok: true, ended: false, left: true, ...(room"]
+]
