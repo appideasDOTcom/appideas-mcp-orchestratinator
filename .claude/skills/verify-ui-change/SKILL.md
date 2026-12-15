@@ -1990,6 +1990,29 @@ windows and the head at 420, 800, 1100 and 1900, light and dark, from
 whatever the board holds. Seed it first (mobile-scratch-board's SKILL.md,
 "one of every row type": a stopped agent, an ended meeting, a waiting job).
 
+### check-reading, check-rebuilt, check-rebuilt-windows (0.19.3)
+
+Each starts its own server and Chrome: `node --experimental-websocket
+check-<name>.mjs <dir> <port> <cdp port>`. In `run-release-pages.sh` as
+`reading`, `rebuilt`, `rebuilt-windows` and `rebuilt-app`.
+- **check-reading** (1.5 min): a conversation opened to read whose computer
+  goes quiet. The host is the script itself, over the host's own routes.
+- **check-rebuilt** (1.5 min): the board comes back as another build, which is
+  the same database with another `ORCH_BUILD_COMMIT`. When a page reloads
+  itself, and what holds it.
+- **check-rebuilt-windows** (3.5 min, most of it the two minutes a cursor in a
+  chat box holds a window): a meeting room and a detached chat. Run it again
+  with `ORCH_AS_APP=1`, the room's window as the desktop app's. The fault that
+  mattered was seen only there: a browser and the app say different things as
+  a window goes (`pagehide` in floor.js), so **a change to how a room's window
+  closes or reloads is checked both ways**.
+
+Mutants: `mutants-0-19-3.page.json`, `-reading`, `-windows` (the last with
+`ORCH_AS_APP=1` in the check command).
+
+`unread-answers.mjs` (20 s, no board): what Chrome does with answers a page
+never reads, for a check that counts requests or a change to a fetch.
+
 ### check-freeze.mjs — a short outage freezes the page (0.17.6)
 
 `PORT=8965 CDP=9299 run-check-freeze.sh <dir>` stops and starts a real

@@ -5,8 +5,8 @@ description: Lead a development round across the Orchestratinator's agents (core
 
 # Lead a round
 
-How 0.19.2 went from a plan to "ready for QA" in one day (2026-12-13, five
-other agents, two computers). CLAUDE.md has the rules; this is the order, and
+How 0.19.2 and 0.19.3 each went from a plan to "ready for QA" in one day
+(2026-12-13 and 12-15, five other agents, two computers). CLAUDE.md has the rules; this is the order, and
 what each step needs so that nobody waits.
 
 ## Start
@@ -28,6 +28,12 @@ what each step needs so that nobody waits.
   a yes. One question holds everything it needs (what, where, what it touches,
   how long). Anything on their own installed app or PC names exactly what it
   touches.
+- **Their look at a scratch app, one step at a time** (0.19.3, five minutes).
+  Rehearse it hidden first. Ask by dialog whether to show it now. Then the
+  agent that owns the app acts on your "step 1", says what happened with
+  times, and you give costmo the next clicks by the names on the screen. A
+  step that closes the app goes last. End with a dialog for what nobody can
+  read from outside.
 - Collect their to-dos into one dialog. Between dialogs, two or three plain
   sentences when something ends, in Pacific time.
 - A change they can see goes to them in a hidden-until-asked scratch app or on
@@ -40,6 +46,12 @@ what each step needs so that nobody waits.
   slot (what, how long), RELEASED. Never wait for the machine to go quiet.
 - Each lane closes with three things: complete, measured on a user's path,
   still open. "Not measured" is a good answer and goes in the plan.
+- **Never tell costmo an agent is still working without reading it.** An agent
+  that closes its task with a question raises no notice and no unread message:
+  in 0.19.3 one sat fifteen minutes while "still waiting" went to costmo twice.
+  Read the desk's `working` on `/api/floor` and the newest `task.done` rows
+  (`/api/activity?limit=15&channel=<channel>`), and write in every task that a
+  question comes as a message.
 - Tick a box in the plan when it is built **and** its check has run, with the
   reading beside it.
 - **A run that could put a window on costmo's screen** starts in the background,
@@ -54,13 +66,18 @@ what each step needs so that nobody waits.
 The order matters: 0.19.2 named a final commit, then a Windows walk found a
 fault, and an hour and a half of builds and reruns was done twice.
 
-1. **The quits and upgrades before the full run.** On the Mac and on Windows,
-   on the current tree: an upgrade from the last release with agents signed
-   in; a message to several agents at once straight after it; a quit with an
-   agent in the middle of a command, a restart, and a switch of conversation
-   before any message. Read `state` and `working` on `/api/floor` throughout.
-2. `npm run release-gate` once (about 40 min). A red check is run alone and
-   read before anything is called load.
+1. **The quits and upgrades before the full run.** On **every platform whose
+   code changed** (`git diff --stat v<last release> -- src/main` in the
+   desktop repo says which; in 0.19.3 Linux was noticed only after QA had
+   nearly been called, and its walk took 47 minutes), on the current tree: an
+   upgrade from the last release with agents signed in; a message to several
+   agents at once straight after it; a quit with an agent in the middle of a
+   command, a restart, and a switch of conversation before any message. Read
+   `state` and `working` on `/api/floor` throughout.
+2. `npm run release-gate` once (about 50 min with the 0.19.3 checks). A red
+   check is run alone and read before anything is called load; a red suite
+   leaves the ones after it unrun (`docs/agents/testing.md`). Then
+   `stale-mutants.mjs <base commit>` (**mutate-in-a-copy**).
 3. The phone's contract check both ways: `check.sh` and `SINCE=1 check.sh`
    (**mobile-scratch-board**).
 4. Real Claude Code, hidden: `protocol-probe.mjs`, `meeting-resume-probe.sh`,
@@ -78,6 +95,13 @@ fault, and an hour and a half of builds and reruns was done twice.
 5. Read git live, then name the commit to the room with its readings and what
    changed since the last one named. desktop-dev moves the pin and builds, and
    hands the source to the Windows agent, who builds and walks.
+   **The desktop's own last steps, in this order**: the pin and its full test
+   run; the packed files compared with the commit; its release rehearsals
+   (about 15 to 30 min: upgrades from the last two releases, a new operator's
+   first session, quits, first run on an empty Mac, the packaged check); the
+   short confirming walks of the final build on Windows and Linux. Ask for all
+   of them at once when the commit is named. Every repo in the round goes in
+   the list for QA, a website plugin included.
 6. Each answer is read against the plan, and what nobody showed is listed.
 
 **A fault found after the commit is named**: ask for its records first (host
@@ -152,6 +176,9 @@ touches its floor.
   as scripts and run once as saved, `docs/backlog.md`, your memory. Scratch is
   deleted last: what is only in `$TMPDIR` is what the next session re-learns.
 - Tell the room to change no product file. costmo opens QA; send QA nothing.
+- **Once every lane is ready, ask each what is still only in its head.** costmo
+  asked it himself in 0.19.3, and all of the lanes had something. Notes, skills
+  and kept scripts may still be written then; product files and tests may not.
 - **Windows: never put costmo's own app on a test build.** The updater compares
   version numbers only, so a machine on a test 0.19.2 never takes the published
   0.19.2. Test the update on a second copy (the desktop repo's

@@ -612,6 +612,8 @@ machine's default), a scratch folder and a scratch board of your own, and
    quit cuts off outlives it on Windows (the probe counts it); after `stop`
    none is left, and that stop took 5.1 s. On a Mac both endings are a stop (6 s with a command running). Run it after a change to
    `isWorking`, to the host's stop, or to the app's quit.
+   Each run uses a new folder; keep that. On Windows the command a hard quit
+   cuts off holds its folder open, and a second run there fails with EPERM.
 
 ## Before 0.15.0: the window layer (an interactive Claude Code)
 

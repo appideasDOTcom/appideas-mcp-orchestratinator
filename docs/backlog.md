@@ -22,6 +22,14 @@ desktop-dev, walking 0.19.3 (11871), and the same in 0.19.2: after a quit and
 a new start the floor tabs and the meeting rooms come back, and an agent's
 chat that was open in a window of its own does not. It opens on a click.
 
+## 141 kept mutants no longer apply (2026-12-15)
+
+`stale-mutants.mjs` (**mutate-in-a-copy**) on 0.19.3: 145 of 1,463 entries in
+51 lists named a line that had moved. The four 0.19.3 itself broke were pointed
+at today's line. The rest are from earlier rounds; each tests nothing until it
+is, and a list's count in the notes still includes it. Half an hour a list at
+most, and only worth it for a list whose subject is being changed again.
+
 ## test:service does not pass as committed on Windows (2026-12-14)
 
 core-windows, read on b0169444: four rows' ways of doing things, not the

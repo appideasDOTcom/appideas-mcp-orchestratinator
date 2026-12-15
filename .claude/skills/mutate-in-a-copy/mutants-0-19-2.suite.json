@@ -206,5 +206,5 @@
   ["a late Stop ends the next turn", "floor", "src/floor.js", "|| (s === 'idle' && hostTurn === 'working');", "|| false;"],
   ["a subagent's hook is held to the host's word too", "floor", "src/floor.js", "const hostTurn = hostAsks && !str(body.agent_id) ?", "const hostTurn = hostAsks ?"],
   ["a terminal's hooks are held to the host's word too", "floor", "src/floor.js", "const hostTurn = hostAsks && !str(body.agent_id) ?", "const hostTurn = !str(body.agent_id) ?"],
-  ["a last command is work with nothing running", "floor", "src/floor.js", "const runs = !h || !!(h.window_id || h.outside_pid);", "const runs = true;"]
+  ["a last command is work with nothing running", "floor", "src/floor.js", "const runs = !h || (!own && !!(h.window_id || h.outside_pid));", "const runs = true;"]
 ]

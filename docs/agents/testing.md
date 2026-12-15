@@ -27,14 +27,34 @@ A suite's hosts are started with `...process.env`, so an inherited
 `ORCH_AUTH_TOKEN` or `ORCH_HOST_SUPERVISOR=app` would be theirs too
 (2026-11-20: a host meant to have no key had the app's, and the host suite
 read one red). A desk's Claude Code is started with none of them ("The
-clear of 2026-11-20"; a seat's carries its own four, which a suite does
-not read), so `env | command grep -c '^ORCH_'` should print 0 (4 in a
+clear of 2026-11-20"; a seat's carries its own four,
+and a suite does read them: `test/plugin.mjs` handed `ORCH_DESK_CONFIG` to the
+hook, every event went to that agent's live board, and the first row read 0 of
+1 at any load, 0.19.3. That suite drops them itself now), so `env | command grep -c '^ORCH_'` should print 0 (4 in a
 seat's process) before a run whose result will be quoted. In a shell where it does not:
 
 ```
 for v in $(env | command grep -o -E '^ORCH_[A-Z_]+'); do unset "$v"; done
 export TMPDIR="$(getconf DARWIN_USER_TEMP_DIR)"
 ```
+
+**A red suite ends the chain, and what comes after it has not run.** `npm
+test` is joined with `&&`, so a red in test:plugin left update, host, seats,
+agent, claude and service unrun while the release gate went on to the page
+checks (0.19.3). Read the red, fix it, and run the chain again; when the red
+was one row that passes whole alone, the suites after it are run by name, and
+the report says so.
+
+**Two reds that look like load and are not, and one that is** (0.19.3):
+- A page check that counts requests from the browser's own list
+  (`performance.getEntriesByType('resource')`) misses any answer the page does
+  not read, since every `/api` answer says `no-store`. Count them as they are
+  sent (check-attach does). `unread-answers.mjs` (**verify-ui-change**) shows it.
+- A click that closes its own window (End in a room) may never be answered:
+  `.catch(() => {})`, and read the board.
+- "its computer had not reopened it after 9 seconds" in test:floor: the suite
+  shortens the board's 90 s (`ORCH_RESUME_WAIT_MS`), and the row spends five of
+  the nine on purpose. Run test:floor alone.
 
 **What ships is what is tested: one Node major and one lockfile**
 (costmo's ruling on the milestone audit's finding 5, 2026-11-17, in

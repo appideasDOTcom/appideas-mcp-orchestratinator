@@ -116,6 +116,11 @@ that answered QA's review of PR #57: the silent room, a second session's mail, a
 seat's name, the two tools that ask which session a name means, and what
 a host said about seats across a board restart.
 
+**`stale-mutants.mjs <the round's base commit>` at a round's end** reads every
+kept list at once, names the entries this round's edits broke, and exits 1 for
+them (0.19.3: four, found only because somebody asked; 141 older ones are in
+`docs/backlog.md`). Point them at the line as it stands and run them.
+
 **Run `validate-mutants.mjs` on every kept list after a round, not only
 the one you wrote.** QA found one kept row that no longer applied (PR #57
 Info 6: `cardRefusal` had taken the text it replaced). Validating all of

@@ -230,7 +230,11 @@ disappear from a floor unless/until the meeting is ended", then three
 rulings by AskUserQuestion the same hour). A room's window closing ends its
 meeting because the page cannot tell a close from a reload, and that
 stays: **closing the room's own window ends it** (his pick over "only End
-meeting ends it"). What changed is that a close caused by the app quitting
+meeting ends it"). (Since 0.17.8 a close in the desktop app makes the meeting standing
+instead, and since 0.19.3 the page's own reload says `reload` and changes
+nothing: `rounds/0.17.8.md`, `rounds/0.19.3.md`. A reload by a person in the
+app is still a close, so a walk that reloads a room itself calls
+`floorCarry()` first.) What changed is that a close caused by the app quitting
 does not, and a floor closing never did, since a room no longer closes
 with the window that opened it (the app's half, `outlivesOpener`):
 - **The app's word is `window.orchMeeting.hold()`**, which the app calls

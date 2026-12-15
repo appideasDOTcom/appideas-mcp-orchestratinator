@@ -83,6 +83,24 @@ record.
   (0.19.2). A probe writes `~/.claude.json` back only if nobody changed it
   since it was
   read: every session on the PC writes that file.
+- **Where things are, and what a walk there runs into** (core-windows, 0.19.3).
+  The round's Windows walks (build, upgrade, quit, update, clean-up) are in the
+  desktop repo, `.claude/skills/real-machine-proofs/windows-walk-kit-3*.md`;
+  the core check is here (`check-core.mjs --all`, **measure-the-desktop**).
+  Work in a folder named `orch-build` outside any clone: the kit's clean-up
+  script acts only on that name.
+  - An update walk needs costmo's yes each time, through the round's lead, even
+    on a second copy: it rewrites their Start menu entry for a second or two.
+  - A test that builds a path from `import.meta.url` uses `fileURLToPath`.
+    `new URL(...).pathname` gives `/C:/…`, which opened `C:\C:\…` in smoke's
+    notes check. Names from a folder listing are split with `path.sep` before
+    they are compared with a `/` path.
+  - Claude Code refuses a bare `sleep N` in the foreground (2.1.346), so a
+    probe's long command is `node -e "setTimeout(()=>{},150000)"` or
+    `ping -n N 127.0.0.1`.
+  - A walk's red is read against what the code promises before it is reported.
+    Two in 0.19.3 were the walk's: a room reloaded as a person does (its
+    meeting is then standing, by design), and "Thinking…" read for 12 s of 30.
 - **Paths are a machine's own.** The board (Linux, in a container) takes
   `/…` or a drive (`C:\` or `C:/`) as absolute and compares a drive path
   with separators and case folded (`isAbsPath`, `underRoots`, `baseName` in
