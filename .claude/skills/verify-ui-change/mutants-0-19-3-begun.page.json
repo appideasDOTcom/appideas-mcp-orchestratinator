@@ -1,0 +1,11 @@
+[
+ ["what is begun is read and not heeded (the fault, QA task 568)", "src/ui/app.js", "if (dialog || files || begun || field === 'words') return false;", "if (dialog || files || field === 'words') return false;"],
+ ["a choice ticked is not something begun", "src/ui/floor.js", "askAnswers(f).some((a) => a.choose.length || a.text.trim())", "askAnswers(f).some((a) => a.text.trim())"],
+ ["a reason under Deny is not something begun", "src/ui/floor.js", "      if (why.value.trim()) begun.push(", "      if (false) begun.push("],
+ ["a form the board no longer asks holds the page for good", "src/ui/floor.js", "    return begun.some(asked);", "    return begun.length > 0;"],
+ ["a name half typed over an id is lost", "src/ui/app.js", "  if (ed?.value && ed.value !== (ed.kind === 'channel' ? ed.channel : ed.agent)) return true;\n", ""],
+ ["a building's name half typed is lost", "src/ui/app.js", "some((i) => i.value.trim() && i.value !== i.defaultValue)", "some(() => false)"],
+ ["the log's filter holds the page for good", "src/ui/app.js", "a.id === 'p-text' || filter || (a.tagName", "a.id === 'p-text' || (a.tagName"],
+ ["a poll that failed takes a prompt's box down (the second fault; 0.19.2's line)", "src/ui/floor.js", "d, channel, agent, !!h?.live && !held);", "d, channel, agent, canChat);"],
+ ["an answer pressed while the board is away is not said", "src/ui/floor.js", "      if (unsent) flash(btn, unsent);\n      else if", "      if (unsent) { /* said nowhere */ }\n      else if"]
+]

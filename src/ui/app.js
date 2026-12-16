@@ -3138,7 +3138,11 @@ function reloadsForBuild(pageBuild, answeredBuild, quiet) {
  * scroll for QUIET_MS. A draft in a chat box is kept across a reload
  * (floor.js, draftKey), but a half-typed dialog or other field, files added
  * to a message and not sent, or the place a reader scrolled to is not. So
- * those hold it, or make it wait longer: with something in hand (the cursor
+ * those hold it, and so does what is begun and not sent (`begun`), wherever
+ * the cursor is: a question part answered, the reason for a refusal, an id or
+ * a building being renamed. Read from the cursor alone, a click on the
+ * question's own text was enough to lose the answers (QA, 0.19.3 task 568).
+ * Others make it wait longer: with something in hand (the cursor
  * in a chat box or an empty field, a conversation open to read, agents being
  * selected) the page is in use until HELD_QUIET_MS has passed untouched.
  * Never for ever: a window left for the day has its cursor in the chat box
@@ -3146,9 +3150,9 @@ function reloadsForBuild(pageBuild, answeredBuild, quiet) {
  */
 const QUIET_MS = 10_000;
 const HELD_QUIET_MS = 120_000;
-/** `idle`: ms since the last touch. `field` is what has the cursor: null, 'kept' (its words survive a reload, or it is empty) or 'words'. */
-function quietEnough(idle, { dialog = false, field = null, files = false, inHand = false } = {}) {
-  if (dialog || files || field === 'words') return false;
+/** `idle`: ms since the last touch. `field` is what has the cursor: null, 'kept' (its words survive a reload, it is empty, or it is the log's filter) or 'words'. */
+function quietEnough(idle, { dialog = false, field = null, files = false, begun = false, inHand = false } = {}) {
+  if (dialog || files || begun || field === 'words') return false;
   return idle >= (field || inHand ? HELD_QUIET_MS : QUIET_MS);
 }
 
@@ -3255,14 +3259,27 @@ function updatePanel(u) {
 /** What the page has in hand now, for quietEnough. */
 let lastTouch = Date.now();
 for (const t of ['keydown', 'pointerdown', 'wheel', 'touchstart', 'input']) addEventListener(t, () => { lastTouch = Date.now(); }, { capture: true, passive: true });
+/**
+ * A name typed over an id or a building's and not saved. A field opened and
+ * left as it was has nothing to lose, so it holds nothing by itself. The
+ * building's is for Settings as a page of its own, where no dialog holds it.
+ */
+function renameBegun() {
+  const ed = ui.idEdit;
+  if (ed?.value && ed.value !== (ed.kind === 'channel' ? ed.channel : ed.agent)) return true;
+  return [...el.setBody.querySelectorAll('.bld-name-input')].some((i) => i.value.trim() && i.value !== i.defaultValue);
+}
 function pageQuiet() {
   const a = document.activeElement;
   const typing = !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
   const floor = window.floorInHand?.() ?? {};
+  // The log's filter is a way of looking, not something being written: left
+  // with words in it, it holds the page two minutes and not for ever.
+  const filter = a === el.filterText || a === el.filterChannel;
   return quietEnough(Date.now() - lastTouch, {
     dialog: !!document.querySelector('dialog[open]'),
-    field: !typing ? null : a.id === 'p-text' || (a.tagName !== 'SELECT' && !String(a.value ?? a.textContent ?? '').trim()) ? 'kept' : 'words',
-    files: !!floor.files, inHand: !!floor.inHand,
+    field: !typing ? null : a.id === 'p-text' || filter || (a.tagName !== 'SELECT' && !String(a.value ?? a.textContent ?? '').trim()) ? 'kept' : 'words',
+    files: !!floor.files, begun: !!floor.begun || renameBegun(), inHand: !!floor.inHand,
   });
 }
 

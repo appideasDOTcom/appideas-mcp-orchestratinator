@@ -700,8 +700,8 @@ try {
     eq([page.reloadsForBuild(was, now, true), page.reloadsForBuild(was, now, false), page.reloadsForBuild(now, now, true), page.reloadsForBuild(null, now, true), page.reloadsForBuild(was, null, true)], [true, false, false, false, false],
       'a page reloads when its board\'s build changed since its first read and nobody is using it; never while somebody is, never for the same build, and never on a read with no version (0.19.3)');
     const q = page.quietEnough;
-    eq([q(10_000), q(9_999), q(1e9, { dialog: true }), q(1e9, { files: true }), q(1e9, { field: 'words' })], [true, false, false, false, false],
-      'nobody is using a page 10 s untouched; one with a dialog open, files added to a message or words in a field a reload would lose is in use however long');
+    eq([q(10_000), q(9_999), q(1e9, { dialog: true }), q(1e9, { files: true }), q(1e9, { field: 'words' }), q(1e9, { begun: true })], [true, false, false, false, false, false],
+      'nobody is using a page 10 s untouched; one with a dialog open, files added to a message, words in a field a reload would lose, or an answer or a rename begun and not sent (the cursor anywhere), is in use however long');
     eq([q(119_999, { field: 'kept' }), q(120_000, { field: 'kept' }), q(119_999, { inHand: true }), q(120_000, { inHand: true })], [false, true, false, true],
       'the cursor left in a chat box, or a conversation open to read, holds it for two minutes and not for ever');
     u = await upd();

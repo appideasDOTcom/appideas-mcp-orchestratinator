@@ -5504,7 +5504,14 @@
       asked.classList.toggle('hidden', !askedText);
     }
 
-    drawAlert(wrap.querySelector('.p-alert-slot'), d, channel, agent, canChat);
+    // Without canChat's `boardDown`, as a meeting room's boxes are drawn: one
+    // poll that fails says nothing about the prompt, and the box taken down
+    // for it came back with every answer empty (QA, 0.19.3 task 568: 6 of 8
+    // board restarts seen through the hop; the same in 0.19.2). A press
+    // meanwhile is refused on its button and what was filled in stays. The
+    // sign-in box stays too: the desk is as signed out as it was, and its
+    // "finish signing in" was lost with it.
+    drawAlert(wrap.querySelector('.p-alert-slot'), d, channel, agent, !!h?.live && !held);
 
     // The window is asking something: a message is taken all the same and
     // held behind the prompt until it is answered (F17, costmo 2026-11-23),
@@ -6408,6 +6415,18 @@
    * until a poll answers again. The service's own codes (service.tunnel) are
    * read where they say more than "no answer".
    */
+  /**
+   * An answer pressed while the board is away, in words for its button, or
+   * null for any other refusal. `status` is null when nothing answered at
+   * all. The box stays up through an outage (drawAlert's call in
+   * renderPanel), so this is met: without it Approve said nothing on the
+   * board's own page and put `board_offline` in a browser alert on a relayed
+   * one. Nothing was taken, and nothing filled in is lost.
+   */
+  function unsentWords(status, code) {
+    return status === null || [502, 503, 504].includes(status) || code === 'board_offline'
+      ? 'not sent: the board isn\u2019t answering' : null;
+  }
   function boardDownWords(status, code) {
     if (code === 'board_offline') return 'This board\u2019s computer is offline, or its Orchestratinator app was quit. Nothing can be sent until it is back.';
     if (code === 'session_required' || status === 401) return 'Your session for this board has ended. Sign in again to carry on.';
@@ -10704,9 +10723,30 @@
   // that came a moment later waited FREEZE_AFTER_MS to draw again, so the
   // page went live over a board still starting. Only while the floor polls
   // (ui.on): on the rows view nothing would end the wait.
+  /**
+   * A prompt somebody has begun to answer and not sent: a choice ticked or
+   * words typed in a question's form, or a reason written under Deny. Read
+   * off the fields, as askAnswers is, and not off the cursor, which a click
+   * on the question's own text takes away (QA, 0.19.3 task 568). An answer
+   * sent takes its form down (`answering`), so it holds nothing. Only while
+   * the board still has the prompt: behind the board or the Teams view the
+   * panel is not redrawn, and a form answered elsewhere would stand there
+   * half filled and hold the page for good.
+   */
+  function answerBegun() {
+    const asked = (id) => !!floor?.starting
+      || (floor?.channels ?? []).some((c) => c.desks.some((d) => d.permission && String(d.permission.request_id) === id));
+    const begun = [...document.querySelectorAll('.p-ask')]
+      .filter((f) => askAnswers(f).some((a) => a.choose.length || a.text.trim())).map((f) => f.dataset.request);
+    for (const why of document.querySelectorAll('.p-why:not(.hidden) .p-why-text')) {
+      if (why.value.trim()) begun.push(why.closest('.p-why').querySelector('[data-request]')?.dataset.request);
+    }
+    return begun.some(asked);
+  }
   /** What a reload would lose or cut into here, for app.js's pageQuiet. */
   window.floorInHand = () => ({
     files: [...ui.attach.values()].some((list) => list.length),
+    begun: answerBegun(),
     inHand: !!ui.reading || !!document.querySelector('svg.room.selecting'),
   });
   /** This window is about to reload by itself: keep what a room was set to (takeCarried). */
@@ -11717,14 +11757,14 @@
           // Somebody else answered it first (0.17.5): said in the form's
           // place as a quiet line, never as an error.
           if (body.code === 'answered') { ui.answeredFirst.set(form.dataset.request, body.by); tick(); return; }
-          flash(act, String(body.error ?? `that didn't send (${r.status})`).slice(0, 60));
+          flash(act, unsentWords(r.status, body.code ?? body.error) ?? String(body.error ?? `that didn't send (${r.status})`).slice(0, 60));
           for (const b of form.querySelectorAll('button')) b.disabled = false;
           // The board found a question unanswered that this page did not —
           // a page older than the server, say. It names which; show it.
           if (body.code === 'unanswered' && Number.isInteger(body.question)) askShow(form, body.question);
         }
       } catch (err) {
-        flash(act, String(err.message).slice(0, 60));
+        flash(act, unsentWords(null));
         for (const b of form.querySelectorAll('button')) b.disabled = false;
       }
       tick();
@@ -11763,7 +11803,7 @@
         // the host to press Enter at a prompt that has already closed.
         const box = act.closest('.p-alert')?.querySelector('.p-why-text');
         const why = act.dataset.choice === 'deny' && box ? box.value : null;
-        await decide(act.dataset.request, act.dataset.choice, why, targetOf(act));
+        await decide(act.dataset.request, act.dataset.choice, why, targetOf(act), act);
       } finally {
         for (const b of all) b.disabled = false;
       }
@@ -12566,17 +12606,19 @@
     }
   }
 
-  async function decide(requestId, decision, reason = null, to = ui.open) {
+  async function decide(requestId, decision, reason = null, to = ui.open, btn = null) {
     if (!to || !requestId) return;
     const r = await fetch('./api/floor/permission', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ channel: to.channel, agent: to.agent, request_id: requestId, decision,
         ...(typeof reason === 'string' ? { reason } : {}) }),
-    });
-    if (!r.ok) {
-      const body = await r.json().catch(() => ({}));
-      if (body.code === 'answered') ui.answeredFirst.set(requestId, body.by);
+    }).catch(() => null);
+    if (!r?.ok) {
+      const body = await r?.json().catch(() => null) ?? {};
+      const unsent = unsentWords(r?.status ?? null, body.code ?? body.error);
+      if (unsent) flash(btn, unsent);
+      else if (body.code === 'answered') ui.answeredFirst.set(requestId, body.by);
       else alert(body.error ?? `That didn't work (${r.status}).`);
     } else ui.answeredHere.add(requestId);
     tick();
