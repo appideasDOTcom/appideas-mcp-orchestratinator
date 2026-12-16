@@ -6,9 +6,9 @@
 // in it; then sends or lets go of it, and reads that the page reloads.
 //
 //   node --experimental-websocket check-rebuilt-begun.mjs <dir> [boardPort=8931] [cdpPort=9281] [shots dir]
-//   ONLY=pick,other,why,behind,id,building,outage,filter   some of the parts
+//   ONLY=pick,other,why,behind,id,building,outage,relayed,filter   some of the parts
 //
-// Refuses a port anything answers on. About six minutes; `filter` is two of them.
+// Refuses a port anything answers on. About six minutes; `filter` is two of them. The hop is boardPort + 30.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,6 +29,7 @@ const ONLY = process.env.ONLY?.split(',') ?? null;
 
 const taken = async (url) => { try { await fetch(url, { signal: AbortSignal.timeout(800) }); return true; } catch (e) { return e.cause?.code !== 'ECONNREFUSED'; } };
 if (await taken(`${BOARD}/health`)) { console.log(`refusing: PORT ${PORT} is taken`); process.exit(2); }
+if (await taken(`http://localhost:${PORT + 30}/`)) { console.log(`refusing: PORT ${PORT + 30} (the hop) is taken`); process.exit(2); }
 if (await taken(`http://localhost:${CDP}/json/version`)) { console.log(`refusing: CDP ${CDP} is taken`); process.exit(2); }
 
 let pass = 0; let fail = 0;
@@ -39,7 +40,7 @@ async function startServer() {
   build += 1;
   server = spawn(process.execPath, ['src/server.js'], {
     cwd: DIR,
-    env: { ...process.env, PORT: String(PORT), DB_PATH: join(TMP, 'r.db'), ORCH_AUTH_TOKEN: 'k', ORCH_BUILD_COMMIT: build.toString(16).repeat(40).slice(0, 40) },
+    env: { ...process.env, PORT: String(PORT), DB_PATH: join(TMP, 'r.db'), ORCH_AUTH_TOKEN: 'k', ORCH_RELAY_SECRET: 'begun-secret-of-thirty-two-characters-or-more', ORCH_BUILD_COMMIT: build.toString(16).repeat(40).slice(0, 40) },
     stdio: 'ignore',
   });
   for (let i = 0; i < 300; i++) { try { if ((await fetch(`${BOARD}/health`)).ok) return; } catch { /* */ } await sleep(40); }
@@ -60,7 +61,8 @@ async function rebuild() { await stopServer(); await startServer(); if (standing
 const QUESTION = { kind: 'question', tool: 'AskUserQuestion', summary: 'q', options: [], tool_input: { questions: [{ question: 'Pick a colour', header: 'Colour', multiSelect: false, options: [{ label: 'Red' }, { label: 'Blue' }] }] } };
 const PERMISSION = { kind: 'permission', tool: 'Bash', tool_input: { command: 'ls' }, summary: 'ls', options: [{ n: 1, text: 'Yes' }, { n: 2, text: 'No, and tell Claude what to do differently' }] };
 
-let page = null; let seed = null;
+let page = null; let seed = null; let hop = null;
+const HOP = PORT + 30;   // the same board through the app's relay, as another computer sees it
 try {
   await startServer();
   writeFileSync(join(TMP, 'ctl.json'), '{}');
@@ -174,58 +176,61 @@ try {
   });
 
   // The other way an answer begun was lost (task 568): one poll that failed
-  // took the form down, with no reload, and it came back empty.
-  await part('outage', async () => {
+  // took the form down, with no reload, and it came back empty. Only where the
+  // failure is an answer, as the relay's 502 and 503 are: on the board's own
+  // page nothing answers, the poll ends before it draws, and the fault is not
+  // there to see. So both doors, and the hop's rows are the ones that hold it.
+  const outage = async (door) => {
     const sent = (id) => readFileSync(join(TMP, 'work.jsonl'), 'utf8').split('\n').filter((l) => l.includes(id)).length;
-    const failed = () => page.waitFor(`window.floorHolding?.() === true`, { timeout: 8000, every: 50 });
+    const failed = () => page.waitFor(`window.floorHolding?.() === true`, { timeout: 8000 }).then(() => sleep(400));   // and the draw after it
     const back = async () => { build -= 1; await startServer(); await say(standing); await page.waitFor(`window.floorHolding?.() === false && (!document.getElementById('freeze') || document.getElementById('freeze').classList.contains('hidden') || document.getElementById('freeze').hidden)`, { timeout: 20000 }); await sleep(2500); };
     const two = structuredClone(QUESTION);
     two.tool_input.questions.push({ question: 'Pick a day', header: 'Day', multiSelect: false, options: [{ label: 'Monday' }, { label: 'Friday' }] });
     const both = `document.querySelector('#floor-panel [data-q="0"] input[value="2"]')?.checked === true && document.querySelector('#floor-panel .p-q[data-q="1"] .p-other')?.value === 'any day but Friday'`;
     await view('floor');
-    await ask('b-5', two, '.p-ask');
+    await ask(`b-5-${door}`, two, '.p-ask');
     await hit('#floor-panel .p-q[data-q="0"] input[value="2"]');
     await hit('#floor-panel [data-act="ask-tab"][data-q="1"]');
     await hit('#floor-panel .p-q[data-q="1"] input[data-other]');
     await page.type('any day but Friday');
     await hit('#floor-panel .p-q[data-q="1"] .p-qtext');
-    ok(await ev(both), 'the fixture: one question picked, the other typed');
+    ok(await ev(both), `${door}: the fixture: one question picked, the other typed`);
     await stopServer();
     await failed();
-    ok(await ev(both), 'a poll fails, and both answers are still in the form');
+    ok(await ev(both), `${door}: a poll fails, and both answers are still in the form`);
     await page.press('#floor-panel [data-act="ask-submit"]');
     await sleep(500);
     const said = await ev(`document.querySelector('#floor-panel [data-act="ask-submit"]')?.textContent`);
-    ok(/not sent/.test(said ?? ''), 'Submit pressed while the board is away says it was not sent', said);
-    ok(await ev(both) && await ev(`!document.querySelector('#floor-panel [data-act="ask-submit"]').disabled`), 'keeps both answers, and can be pressed again');
-    await page.shot(join(SHOTS, 'begun-outage.png')).catch(() => {});
+    ok(/not sent/.test(said ?? ''), `${door}: Submit pressed while the board is away says it was not sent`, said);
+    ok(await ev(both) && await ev(`!document.querySelector('#floor-panel [data-act="ask-submit"]').disabled`), `${door}: keeps both answers, and can be pressed again`);
+    await page.shot(join(SHOTS, `begun-outage-${door}.png`)).catch(() => {});
     await back();
-    ok(await ev(both), 'the board answers again, the same build: both are still there');
-    ok(sent('b-5') === 0, 'the fixture: the host was handed nothing yet', sent('b-5'));
+    ok(await ev(both), `${door}: the board answers again, the same build: both are still there`);
+    ok(sent(`b-5-${door}`) === 0, `${door}: the fixture: the host was handed nothing yet`, sent(`b-5-${door}`));
     await hit('#floor-panel [data-act="ask-submit"]');
     await sleep(3000);
-    ok(sent('b-5') === 1, 'Submit pressed again hands the host the answers once', sent('b-5'));
+    ok(sent(`b-5-${door}`) === 1, `${door}: Submit pressed again hands the host the answers once`, sent(`b-5-${door}`));
     await gone();
     // Claude Code going on with the answers, which ends "sending your answers".
-    await say({ type: 'turn', role: 'assistant', text: 'Blue it is', at: new Date().toISOString(), uuid: 'b-5-turn' });
+    await say({ type: 'turn', role: 'assistant', text: 'Blue it is', at: new Date().toISOString(), uuid: `b-5-turn-${door}` });
     await sleep(2500);
 
-    await ask('b-6', PERMISSION, '[data-choice="allow"]');
+    await ask(`b-6-${door}`, PERMISSION, '[data-choice="allow"]');
     await stopServer();
     await failed();
     await page.press('#floor-panel [data-choice="allow"]');
     await sleep(500);
     const word = await ev(`document.querySelector('#floor-panel [data-choice="allow"]')?.textContent`);
-    ok(/not sent/.test(word ?? ''), 'Approve pressed while the board is away says it was not sent', word);
+    ok(/not sent/.test(word ?? ''), `${door}: Approve pressed while the board is away says it was not sent`, word);
     await back();
-    ok(await ev(`(() => { const b = document.querySelector('#floor-panel [data-choice="allow"]'); return !!b && !b.disabled && b.textContent === 'Approve'; })()`) && sent('b-6') === 0, 'and the permission still stands, unanswered', sent('b-6'));
+    ok(await ev(`(() => { const b = document.querySelector('#floor-panel [data-choice="allow"]'); return !!b && !b.disabled && b.textContent === 'Approve'; })()`) && sent(`b-6-${door}`) === 0, `${door}: and the permission still stands, unanswered`, sent(`b-6-${door}`));
     await hit('#floor-panel [data-choice="allow"]');
     await sleep(3000);
-    ok(sent('b-6') === 1, 'Approve pressed again hands the host the answer once', sent('b-6'));
+    ok(sent(`b-6-${door}`) === 1, `${door}: Approve pressed again hands the host the answer once`, sent(`b-6-${door}`));
     await gone();
     await sleep(2500);
 
-    await ask('b-7', PERMISSION, '[data-act="deny-open"]');
+    await ask(`b-7-${door}`, PERMISSION, '[data-act="deny-open"]');
     await hit('#floor-panel [data-act="deny-open"]');
     await page.type('not that one');
     await stopServer();
@@ -233,13 +238,25 @@ try {
     await page.press('#floor-panel .p-why [data-act="decide"]');
     await sleep(500);
     const deny = await ev(`document.querySelector('#floor-panel .p-why [data-act="decide"]')?.textContent`);
-    ok(/not sent/.test(deny ?? ''), 'Send refusal pressed while the board is away says it was not sent', deny);
+    ok(/not sent/.test(deny ?? ''), `${door}: Send refusal pressed while the board is away says it was not sent`, deny);
     await back();
-    ok(await ev(`document.querySelector('#floor-panel .p-why:not(.hidden) .p-why-text')?.value === 'not that one'`) && sent('b-7') === 0, 'and its reason is still there', sent('b-7'));
+    ok(await ev(`document.querySelector('#floor-panel .p-why:not(.hidden) .p-why-text')?.value === 'not that one'`) && sent(`b-7-${door}`) === 0, `${door}: and its reason is still there`, sent(`b-7-${door}`));
     await hit('#floor-panel .p-why [data-act="decide"]');
     await sleep(3000);
-    ok(sent('b-7') === 1, 'Send refusal pressed again hands the host the refusal once', sent('b-7'));
+    ok(sent(`b-7-${door}`) === 1, `${door}: Send refusal pressed again hands the host the refusal once`, sent(`b-7-${door}`));
     await gone();
+  };
+  await part('outage', async () => { await outage('direct'); });
+  await part('relayed', async () => {
+    hop = spawn(process.execPath, [`${DIR}/.claude/skills/verify-ui-change/relay-hop.mjs`, String(HOP), BOARD, 'k', 'begun-secret-of-thirty-two-characters-or-more'], { stdio: 'ignore' });
+    await sleep(700);
+    const own = page;
+    page = await open({ base: `http://localhost:${HOP}`, view: 'floor', floor: 'lab', port: CDP });
+    await page.resize(1280, 1000);
+    ok(await page.evalJs(`window.floorViewer?.()?.remote === true`), 'the fixture: a page the board reads as relayed', await page.evalJs(`JSON.stringify(window.floorViewer?.())`));
+    await outage('relayed');
+    await page.close();
+    page = own;
   });
 
   await part('filter', async () => {
@@ -262,6 +279,7 @@ try {
 } finally {
   await page?.close().catch(() => {});
   seed?.kill();
+  hop?.kill();
   await stopServer();
   await new Promise((r) => spawn('pkill', ['-f', `remote-debugging-port=${CDP}( |$)`], { stdio: 'ignore' }).once('exit', r));
   for (let i = 0; i < 40 && await taken(`http://localhost:${CDP}/json/version`); i++) await sleep(250);
