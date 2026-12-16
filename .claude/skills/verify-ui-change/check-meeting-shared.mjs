@@ -46,15 +46,15 @@ const boxes = (page) => page.evalJs(`JSON.stringify((() => {
   }
   return out;
 })())`).then(JSON.parse);
+// In front first, every time: each side's pages open over the other's, and
+// Chrome 159.0.8154.107 never answers a mouse press on a page behind another
+// (red twice at the 0.19.4 gate; the build before it answered).
+const press = async (page, ...a) => { await page.front(); return page.press(...a); };
 const startMeeting = async (page) => {
   await page.click('svg.room[data-channel="beta"] [data-act="select-room"]');
   await until(page, `!!document.querySelector('svg.room.selecting')`, 'select desks is on');
   for (const a of ['fay', 'gwen']) { await page.click(`svg.room.selecting .desk[data-agent="${a}"] .deskHit`); await sleep(200); }
-  // In front first: the other side's page opened after this one, and Chrome
-  // 159.0.8154.107 never answers a mouse press on a page behind another
-  // (red twice at the 0.19.4 gate; the build before it answered).
-  await page.front();
-  await page.press('svg.room.selecting [data-act="sel-meeting"]');
+  await press(page, 'svg.room.selecting [data-act="sel-meeting"]');
 };
 const meetingsOnBoard = () => fetch(`${direct}/api/floor`).then((r) => r.json()).then((j) => j.meetings ?? []);
 
@@ -87,7 +87,7 @@ ok(/open in another window/.test(why) && await G.evalJs(`!!document.querySelecto
   'Fay\'s panel there says the meeting is open in another window, offers Open the meeting room, and no message box', why);
 
 console.log('\nthe guest opens the room from the box: two windows on one meeting');
-await G.press(`svg.room .meetBox[data-meeting="${id1}"] .meetLabel`);
+await press(G, `svg.room .meetBox[data-meeting="${id1}"] .meetLabel`);
 const gRoom = await attach(isRoom(guestBase));
 await gRoom.resize(760, 980);
 await until(gRoom, `document.querySelectorAll('.m-part').length === 2`, 'the guest\'s room has both desks', 12000);
@@ -137,7 +137,7 @@ await soon(G, `!!document.querySelector('svg.room[data-channel="beta"] .meetBox[
 ok(JSON.stringify((await boxes(G))[id1]) === '["fay","gwen"]', 'and the guest\'s floor boxes it again, from the board', JSON.stringify(await boxes(G)));
 
 console.log('\nEnd meeting from the guest\'s floor ends it for both');
-await G.press(`svg.room .meetBox[data-meeting="${id1}"] [data-act="meet-end"]`);
+await press(G, `svg.room .meetBox[data-meeting="${id1}"] [data-act="meet-end"]`);
 const ended = await soon(oRoom, `/This meeting has ended/.test(document.body.innerText)`, 12000);
 ok(ended, 'the owner\'s window says the meeting has ended', String(await oRoom.evalJs(`document.body.innerText.slice(0, 200)`)).replace(/\s+/g, ' '));
 ok(await soon(O, `!document.querySelector('svg.room[data-channel="beta"] .meetBox')`, 10000), 'the owner\'s floor drops the box');
@@ -154,7 +154,7 @@ await until(gRoom2, `document.querySelectorAll('.m-part').length === 2`, 'the gu
 const id2 = Number(new URLSearchParams(await gRoom2.evalJs('location.search')).get('meeting'));
 const oBoxed = await soon(O, `!!document.querySelector('svg.room[data-channel="beta"] .meetBox[data-meeting="${id2}"]')`, 12000);
 ok(oBoxed && JSON.stringify((await boxes(O))[id2]) === '["fay","gwen"]', 'a meeting the guest starts is boxed on the owner\'s floor, with both desks', JSON.stringify(await boxes(O)));
-await O.press(`svg.room .meetBox[data-meeting="${id2}"] [data-act="meet-end"]`);
+await press(O, `svg.room .meetBox[data-meeting="${id2}"] [data-act="meet-end"]`);
 ok(await soon(gRoom2, `/This meeting has ended/.test(document.body.innerText)`, 12000), 'End meeting on the owner\'s floor: the guest\'s window says it has ended');
 ok(await soon(G, `!document.querySelector('svg.room[data-channel="beta"] .meetBox')`, 10000) && await soon(O, `!document.querySelector('svg.room[data-channel="beta"] .meetBox')`, 10000),
   'and both floors drop the box');

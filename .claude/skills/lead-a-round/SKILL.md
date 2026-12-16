@@ -6,7 +6,8 @@ description: Lead a development round across the Orchestratinator's agents (core
 # Lead a round
 
 How 0.19.2 and 0.19.3 each went from a plan to "ready for QA" in one day
-(2026-12-13 and 12-15, five other agents, two computers). CLAUDE.md has the rules; this is the order, and
+(2026-12-13 and 12-15, five other agents, two computers), and 0.19.4 in an
+evening and a morning (12-15 and 12-16, six others, a website too). CLAUDE.md has the rules; this is the order, and
 what each step needs so that nobody waits.
 
 ## Start
@@ -39,6 +40,28 @@ what each step needs so that nobody waits.
 - A change they can see goes to them in a hidden-until-asked scratch app or on
   their phone before the round ends, never after QA has started.
 - Not theirs: git, board numbers, reruns, which lane is waiting.
+
+- **A question is asked only when there is something to choose.** "0.19.4 is
+  ready, are you opening QA now?" read as nonsense. "Ready" is said in plain
+  words, with where the hand-over is.
+- **A time costmo can hold you to**, early, and the work arranged to meet it:
+  "5 to 6 hours left" got "Really?", and starting the long runs side by side
+  made it under two and a half.
+
+## When the round is about a rule (accounts, seats, money, who may do what)
+
+0.19.4 lost most of a night here. Every lane read the rule back correctly and
+then built something else.
+1. costmo's words go in the plan unchanged, and to every lane unchanged.
+2. Before any code: a table of costmo's own examples, each with what the
+   screen must say. It becomes tests in every repo that holds the rule.
+3. costmo **sees** the screens before a patch is called finished.
+4. Walk the path of the person who reported it. The service's tests had used a
+   browser sign-in, and costmo pastes a key.
+5. When behaviour under a sentence changes, search every repo for the
+   sentence, the website's too.
+6. An act that can't be taken back: look, ask, then act, in that order, and
+   the act says what was looked at.
 
 ## While it is built
 
@@ -112,6 +135,20 @@ when it changes how something else works, when one ordinary act clears it, and
 the last release has it too. Either way it is written down the same hour. A fix
 runs the whole suite again, then only the page checks that draw what changed.
 
+**How long each took in 0.19.4**, most of them at once, at load 40 to 70:
+`npm run release-gate` 71 min (17 of them the suites); version mixes 21; the
+real Claude Code probes 12, and `files-e2e.sh` 1; both phone checks 3; core's
+Windows check 10; the app on Windows 22 for its suites and 8 for the short
+walk; Linux 45, then 15 again on the last build; the app's suite 29 and its
+rehearsals 15; the service's whole break run 79. At that load some reds are
+waits that ran out: each is read, and run again alone.
+
+**Scope is closed by name.** Once a final patch exists, say what is in it and
+that the rest goes to the next version, unless it stops a person, loses work
+or is plainly wrong on a first screen. A later patch with tests and notes only
+proves it with a checksum of the product files, equal in both, and the walks
+stand.
+
 ## The day it ships
 
 - The service deploy waits until costmo's own board runs the new version when
@@ -176,8 +213,9 @@ touches its floor.
   as scripts and run once as saved, `docs/backlog.md`, your memory. Scratch is
   deleted last: what is only in `$TMPDIR` is what the next session re-learns.
 - Tell the room to change no product file. costmo opens QA; send QA nothing.
-- **Once every lane is ready, ask each what is still only in its head.** costmo
-  asked it himself in 0.19.3, and all of the lanes had something. Notes, skills
+- **Once every lane is ready, ask each what is still only in its head,
+  before saying "ready".** costmo had to ask it in 0.19.3 and again in
+  0.19.4, and all of the lanes had something. Notes, skills
   and kept scripts may still be written then; product files and tests may not.
 - **Windows: never put costmo's own app on a test build.** The updater compares
   version numbers only, so a machine on a test 0.19.2 never takes the published

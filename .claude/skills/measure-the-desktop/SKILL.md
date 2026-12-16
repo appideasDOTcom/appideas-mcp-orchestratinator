@@ -284,6 +284,13 @@ Every verb of `window.ps1` was run on small windows of its own.
   `core.autocrlf=true` writes CRLF into a `git archive`, and test:service's
   source patterns then miss; and Git Bash's `tar` takes `C:` for another
   machine (use System32's). By hand, what it does for test:claude:
+- **A change to how the host takes, holds or finishes work, on the PC**:
+  `node .claude\skills\measure-the-desktop\windows\check-host.mjs [commit]
+  [--patch <file>] [--against <commit>] [--sections "<title>|…"] [--whole]`
+  runs `test:host`'s own rows there. On 8625b4b: 50 passed in 34 s, and
+  `--against a2353e7` named the six rows that are red without 0.19.4's
+  held-file change. Never run a host suite there without it
+  (docs/agents/windows.md, "`test:host` runs there since 0.19.4").
 - **`test:claude` on the PC**: `NODE_OPTIONS="--import=file:///C:/…/sh-standins.mjs"
   node test/claude.mjs` starts the suite's `#!/bin/sh` stand-ins under Git's
   sh. It is for reading a row early, never in place of the Mac's run. On

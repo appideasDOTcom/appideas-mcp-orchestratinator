@@ -58,8 +58,24 @@ record.
   other suites that run there, about 10 min, for a release's final commit).
   It never touches the clone and knows the rows that cannot pass on win32.
   `test:host`,
-  `test:seats`, `test:update` and `test:agent` do not run there, so its PASS
+  `test:seats`, `test:update` and `test:agent` are not in it, so its PASS
   says nothing about their rows.
+- **`test:host` runs there since 0.19.4, through one command only**:
+  `node .claude\skills\measure-the-desktop\windows\check-host.mjs [commit]
+  [--patch <file>] [--against <commit>]` (core-windows, 2026-12-16). By
+  default it runs five sections, attachments and the host's work line, in
+  about 40 s; `--sections` names others, `--whole` runs up to the row that
+  makes a symbolic link, where Windows stops it. `--against` runs the same
+  rows over another commit's host and prints only what differs: the way to
+  show that a new row is red without the change.
+  **Never start a host suite there by hand.** Node's home on Windows is
+  `USERPROFILE`, not the `HOME` a suite sets, so its hosts would read and
+  write the operator's own `~/.claude.json`; and the host does not read
+  `ORCH_TERMINAL` there (`openInTerminal`), so "Open in Claude" opened a real
+  Windows Terminal on costmo's screen for four minutes. `host-preload.mjs`
+  beside it gives a throwaway home and lets only programs with no window
+  start. `test:seats`, `test:update` and `test:agent` would need the same
+  and have not been tried.
 - **Read a change to how the host starts or stops programs on Windows before
   the commit is named** (0.19.2): there is no SIGTERM to catch there, and a
   program under cmd.exe outlives its stop. A dev host there is started with
@@ -153,7 +169,8 @@ record.
   notes, 2026-11-23): `npm ci` needed `--ignore-scripts` (better-sqlite3's
   install script went to node-gyp, which wants Python), and `test:update`,
   `test:host`, `test:seats` and `test:agent` could not run on win32, so a
-  Windows round measures by hand and the suites run on the Mac.
+  Windows round measured by hand and the suites ran on the Mac (`test:host`
+  has `check-host.mjs` since 0.19.4, above).
 - **The Docker role's agent is bound to the Mac's app board through an SSH
   tunnel** (`ssh -N -L 6724:127.0.0.1:6724 <user>@<the Mac>`, which costmo
   starts in a window of its own; the agent does not have his Mac user).

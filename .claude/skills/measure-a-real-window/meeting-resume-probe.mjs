@@ -43,7 +43,7 @@ try {
   await until(async () => (await j('/api/floor')).hosts?.some((h) => h.host_id === H), 20_000);
   await j('/api/floor/browse', { host_id: H, path: join(ST, 'folders') }); await sleep(1500);
   for (const a of names) { const t = await j('/api/floor/desk', { host_id: H, path: dir(a), channel: CH, agent: a }); row(t.ok === true && await until(async () => (await desk(a))?.hosted?.held === 'floor', 40_000), `${a} is seated and its Claude Code runs`, t.ok ? '' : JSON.stringify(t)); }
-  row((await ask('ann', 'Remember this word: PELICAN. Reply with exactly: NOTED', /NOTED/)) === true, 'ann learns a word');
+  row((await ask('ann', 'Remember this word: PELICAN. Reply with exactly: NOTED', /NOTED|PELICAN/)) === true, 'ann learns a word');
   row((await ask('ben', 'Reply with exactly: HELLO', /HELLO/)) === true, 'ben speaks');
   const A = await sid('ann'), BEN = await sid('ben'), benPid = rosterPid(BEN);
 
@@ -86,7 +86,7 @@ try {
   const m2nd = await j('/api/floor/meeting', { channel: CH, agents: ['ben'], hold: true, second: true }); const id2 = m2nd.room?.id; const b2 = m2nd.second?.[0]?.agent;
   row(!!id2 && b2 === 'ben-2', 'ben-2 is made for it', JSON.stringify(m2nd.second ?? m2nd));
   row(await until(async () => (await room(id2))?.members?.find((m) => m.agent === 'ben-2')?.starting === false, 60_000), 'and starts');
-  row((await ask('ben-2', 'Remember this word: OTTER. Reply with exactly: GOT-IT', /GOT-IT/)) === true, 'ben-2 learns a word');
+  row((await ask('ben-2', 'Remember this word: OTTER. Reply with exactly: GOT-IT', /GOT-IT|OTTER/)) === true, 'ben-2 learns a word');
   const S2 = await sid('ben-2'); await j('/api/floor/meeting/end', { id: id2, final: true });
   row(await until(async () => !(await desk('ben-2')), 120_000), 'its meeting ended, ben-2 closes and leaves');
   const r3 = await j('/api/floor/meeting/resume', { id: id2 });

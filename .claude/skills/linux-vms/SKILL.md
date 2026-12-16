@@ -106,3 +106,29 @@ Two traps from core's handoff walk (coordinator, 2026-12-09, 0.18.2):
 - **`pkill -f "<words>"` over ssh kills the ssh shell too** when the
   words are in its own command line, and everything after it never
   runs. Bracket a letter: `pkill -f "[s]leep 3600"`.
+
+## The app's Settings on Linux, by mouse and by DevTools (2026-12-16, 0.19.4)
+
+`settings-walk.mjs` beside this file; its header has the steps. About 45
+minutes with the update in place from the last release, which is the desktop
+repo's `vm-walk.sh` (its real-machine-proofs skill). In order: `vm-walk.sh up`,
+`signin`, `install <last>`, `feed <this>` **before** the app starts (a feed
+that comes up later is read minutes later), `vm.py start`, `seat`, `ask`,
+`next`, `act`, `quit`, `start`, then this script, then `signout`, `nofeed`,
+`down`.
+
+- **Pictures found what DevTools could not.** The Settings window ran off the
+  bottom of the screen on Sharing, and every reading over DevTools was right.
+  Wayland ignores a program that moves its own window, and what Electron says
+  the frame takes leaves out Ubuntu's title bar. Open Settings by its ⚙ with
+  no DevTools attached, press each tab, and look.
+- **A DevTools client that sets a viewport resizes the real window.** The
+  first walk had that and looked like the fault it then found.
+- **A question (Move seat) and a file chooser (Export, Recover) are system
+  windows**: not in the page, only in the picture, pressed by `mouse click:`.
+- **The move question needs the seat to be somewhere else.** Ask membership
+  for a plan of its own with one seat, by `send_file`, and service-dev to give
+  that seat to a made-up computer with one invited person. "linux back" put it
+  there again for a second try.
+- **A first login by a headless browser is stopped by the website's
+  reCAPTCHA.** Use a test person whose browser session is already saved.
