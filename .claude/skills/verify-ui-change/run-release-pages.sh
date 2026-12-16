@@ -64,7 +64,9 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 # its own server and Chrome, and the last two take about four minutes.
 ALL="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists meeting-lead bulk-session board-rename teams open-in changes stuck freeze waiting reading rebuilt rebuilt-windows rebuilt-app rebuilt-begun"
 LIST="${*:-$ALL}"
-COPY="$("$REPO/.claude/skills/mutate-in-a-copy/copy-repo.sh" "${TMPDIR:-/tmp}/orch-release-pages")" || exit 2
+# A red one run again while the gate is still going needs a copy of its own
+# (the gate's is made anew at this line): ORCH_PAGES_COPY=again run-release-pages.sh relayed
+COPY="$("$REPO/.claude/skills/mutate-in-a-copy/copy-repo.sh" "${TMPDIR:-/tmp}/${ORCH_PAGES_COPY:-orch-release-pages}")" || exit 2
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/release-pages-out.XXXXXX")"
 HEAD="$(cd "$REPO" && git rev-parse --short HEAD)$(cd "$REPO" && [ -n "$(git status --porcelain)" ] && echo ' + uncommitted')"
 echo "### release page checks · $HEAD · copy $COPY · logs $OUT"

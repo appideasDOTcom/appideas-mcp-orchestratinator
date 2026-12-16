@@ -1620,5 +1620,6 @@ same path picks up an old conversation with `--continue`.
   emails are tested by sending them for real and reading this inbox, never
   a file the service wrote instead. How it's used is in
   **walk-the-service**.
-- **`files-e2e.mjs`**: `send_file` between two real Claude Code desks (10 of
+- **`files-e2e.sh`** (0.19.4; it starts and ends its own board and host, about
+  a minute) runs **`files-e2e.mjs`**: `send_file` between two real Claude Code desks (10 of
   10, 2026-11-25).

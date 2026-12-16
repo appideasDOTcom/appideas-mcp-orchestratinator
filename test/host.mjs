@@ -4127,6 +4127,117 @@ process.stdout.write(JSON.stringify(r));
     }
   }
 
+  /* ── a file that will not come holds its own desk and no other (0.19.4)
+   * On 2026-12-16 one screenshot's fetch hung, and for over four minutes every
+   * message to every desk on that Mac waited behind it, until the app was
+   * restarted (docs/agents/attachments.md). The proxy here holds the file
+   * back until it is told to let go, or for good. */
+  console.log('\n  a file that will not come');
+  {
+    const root = `${FIX}/held-root`;
+    for (const d of ['h1', 'h2']) mkdirSync(`${root}/${d}`, { recursive: true });
+    let letGo = null;
+    let asked = 0;
+    const proxy = http.createServer(async (req, res) => {
+      try {
+        const chunks = [];
+        for await (const c of req) chunks.push(c);
+        const u = new URL(req.url, HOST);
+        if (u.pathname === '/api/host/upload') { asked++; await new Promise((r) => { letGo = r; res.once('close', r); }); if (res.destroyed) return; }
+        const r = await fetch(`${HOST}${req.url}`, {
+          method: req.method,
+          headers: { 'content-type': req.headers['content-type'] ?? 'application/json', 'x-orchestratinator-key': req.headers['x-orchestratinator-key'] ?? '' },
+          body: req.method === 'GET' ? undefined : Buffer.concat(chunks),
+        });
+        const buf = Buffer.from(await r.arrayBuffer());
+        res.writeHead(r.status, { 'content-type': r.headers.get('content-type') ?? 'application/json', 'content-length': String(buf.length) });
+        res.end(buf);
+      } catch (err) {
+        if (!res.headersSent) res.writeHead(502);
+        res.end(String(err.message));
+      }
+    });
+    await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
+    const PURL = `http://127.0.0.1:${proxy.address().port}`;
+    for (const d of ['h1', 'h2']) writeFileSync(`${root}/${d}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${PURL}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': `held-${d.slice(1)}`, 'X-Orchestratinator-Key': KEY } } } }));
+    const env = { ORCH_URL: PURL, ORCH_HOST_ROOTS: root, ORCH_FILES_LINE_MS: '300' };
+    const live = (a) => until(async () => (deskOf(await floor(), a)?.hosted?.live ? true : null), 20000);
+    const heard = (from, words) => stdinRecords().slice(from).filter((r) => r.type === 'user' && words.some((w) => (r.text ?? '').includes(w))).map((r) => words.find((w) => r.text.includes(w)));
+    const upload = (name) => fetch(`${HOST}/api/floor/upload?name=${name}&type=image%2Fpng`, { method: 'POST', headers: { 'content-type': 'image/png' }, body: Buffer.from(name) }).then((r) => r.json());
+    const withFile = (text, id) => json('/api/floor/chat', { channel: CH, agent: 'held-1', text, files: [id] });
+    let h = startHost('host-test-held', { ...env, ORCH_UPLOAD_FETCH_MS: '60000' });
+    try {
+      assert(await live('held-1') && await live('held-2'), 'the fixture: two desks live on a host whose file will not come');
+      let from = stdinRecords().length;
+      const words = ['held: look at this', 'held: and after it', 'held: the other desk'];
+      eq((await withFile(words[0], (await upload('held.png')).id)).status, 200, 'the fixture: the board takes a message with a file');
+      assert(await until(() => asked === 1 || null, 10000), 'the fixture: the host is fetching it');
+      await chat('held-1', words[1]);
+      await chat('held-2', words[2]);
+      assert(await until(() => heard(from, words).includes(words[2]) || null, 15000), 'a message for another desk is delivered while the file is still not in');
+      await sleep(700);
+      eq(heard(from, words), [words[2]], 'the desk whose file it is has neither its message nor the one typed after it');
+      letGo();
+      await until(() => heard(from, words).length >= 3 || null, 15000);
+      eq(heard(from, words), [words[2], words[0], words[1]], 'and once the file is in, both are delivered, in the order they were typed');
+
+      // Stopped while a file is still not in: nothing of it was typed, so it goes back in line.
+      from = stdinRecords().length;
+      const again = ['held: over a restart', 'held: and behind that'];
+      await withFile(again[0], (await upload('held2.png')).id);
+      assert(await until(() => asked === 2 || null, 10000), 'the fixture: a second file is being fetched');
+      await chat('held-1', again[1]);
+      await sleep(2500);
+      h.kill('SIGTERM');
+      await new Promise((res) => h.once('exit', res));
+      eq(heard(from, again), [], 'a host stopped with a file still not in typed nothing of it');
+      h = startHost('host-test-held', { ...env, ORCH_UPLOAD_FETCH_MS: '1500' });
+      assert(await until(() => asked === 3 || null, 20000), 'the next run asks for the file again');
+      letGo();
+      await until(() => heard(from, again).length >= 2 || null, 15000);
+      await sleep(500);
+      eq(heard(from, again), again, 'and delivers both, once each and in order');
+
+      // For good: its own words say so, and the desk goes on.
+      from = stdinRecords().length;
+      const never = ['held: this one never comes', 'held: the desk goes on'];
+      await withFile(never[0], (await upload('never.png')).id);
+      await chat('held-1', never[1]);
+      const said = await until(async () => (((await turns('held-1')).rows ?? []).find((r) => r.role === 'error' && /never\.png/.test(r.text ?? '')) ?? null), 15000);
+      assert(/nothing was typed$/.test(said?.text ?? ''), `a file that never comes is said on its desk, naming it — ${said?.text}`);
+      await until(() => heard(from, never).length || null, 15000);
+      eq(heard(from, never), [never[1]], 'and the desk\'s next message is delivered without it');
+    } finally {
+      h.kill('SIGTERM');
+      await new Promise((res) => (h.exitCode === null && h.signalCode === null ? h.once('exit', res) : res()));
+      proxy.close();
+    }
+    // The hang itself. With Node's four file workers all held, a write stream
+    // never opened and never failed, and the fetch outlived its own limit.
+    if (process.platform !== 'win32') {
+      const dir = `${FIX}/workers`;
+      mkdirSync(dir, { recursive: true });
+      const script = `
+        import http from 'node:http'; import fs from 'node:fs'; import { execFileSync } from 'node:child_process';
+        const { fetchUpload } = await import(${JSON.stringify(new URL('../host/uploads.js', import.meta.url).href)});
+        const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-length': 5 }); r.end('hello'); });
+        await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+        execFileSync('mkfifo', ['${dir}/pipe']);
+        for (let i = 0; i < 4; i++) fs.open('${dir}/pipe', 'r', () => {});
+        const went = fetchUpload({ url: 'http://127.0.0.1:' + srv.address().port, token: 'k', hostId: 'h', file: { id: '${'a'.repeat(24)}', name: 'shot.png' }, dir: '${dir}' })
+          .then((p) => 'in: ' + fs.readFileSync(p, 'utf8'), (e) => 'failed: ' + e.message);
+        fs.writeSync(1, await Promise.race([went, new Promise((r) => setTimeout(() => r('still waiting after its limit'), 6000))]));
+        process.kill(process.pid, 'SIGKILL');`;
+      const out = await new Promise((res) => {
+        const c = spawn('node', ['--input-type=module', '-e', script], { env: { ...process.env, ORCH_UPLOAD_FETCH_MS: '2000' }, stdio: ['ignore', 'pipe', 'ignore'] });
+        let t = '';
+        c.stdout.on('data', (d) => { t += d; });
+        c.once('close', () => res(t));
+      });
+      eq(out, 'in: hello', 'with every file worker of the host held by something else, a file still arrives');
+    }
+  }
+
   /* ── the floor keeps hearing while a message is being delivered ─────────────
    * Relaying the conversation and delivering a message used to share one
    * loop, so handling a chat stopped the relay. Delivering a message to a

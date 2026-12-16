@@ -232,6 +232,22 @@ Licensing (About ▸ License with a key) is desktop-dev's walk.
   - Unticking the toggle pauses guests ("Walk Owner has paused sharing.
     Nothing has been deleted.") and ticking it restores them.
 
+## Since 0.19.4: what this walk must not expect any more
+
+Read `docs/agents/rounds/0.19.4.md` first; the rules there are costmo's.
+- **Activate takes the seat**, not Share my buildings. The words "Sharing your
+  buildings needs a license" in `here-license.mjs` and the order "connect,
+  then share" are 0.19.3's. The script has not been run on 0.19.4.
+- A person has two accounts here when they need them: the **subscription**
+  (plan key or Connect to appideas.com) and whatever address an **invitation**
+  was sent to. Joining a board changes neither the plan nor who is signed in.
+- Share my buildings is the app's own setting: off, the owner's app refuses
+  guests itself, and the owner's phone goes on working.
+- The walks for seats, plan keys and scripted phones are the desktop repo's
+  (`service-walks`, `accounts-kit.sh`); test buyers with any number of seats
+  come from the membership repo's `.claude/qa/test-plan.py`; Linux is
+  `settings-walk.mjs` (**linux-vms**).
+
 ## A walk that needs more seats than the account has (0.17.13)
 
 The walk account ("Walk Owner") is Town with one seat, and that seat is in

@@ -19,6 +19,8 @@ for v in $(env | grep -o -E '^ORCH_[A-Z_]+'); do unset "$v"; done
 PREV="${1:-$(git tag --sort=-v:refname | grep -v -x "v$(node -p "require('./package.json').version")" | head -1)}"; P="${2:-8971}"
 for i in 0 1 2; do curl -s -m 1 -o /dev/null "localhost:$((P+i))/health"; [ $? -ne 7 ] && { echo "refusing: port $((P+i)) answers"; exit 2; }; done
 W="$(mktemp -d "${TMPDIR:-/tmp}/version-mixes.XXXXXX")"; bad=0
+git diff --quiet "$PREV" -- src && echo "src/ is $PREV's own: the new-board half is $PREV against itself, and a red there is not this tree's"
+git diff --quiet "$PREV" -- host/*.js host/*.mjs && echo "host/ is $PREV's own: the new-host half is $PREV against itself"
 for m in new-host new-board; do
   mkdir -p "$W/$m/data"; git archive "$PREV" | tar -x -C "$W/$m" || exit 2; ln -s "$R/node_modules" "$W/$m/node_modules"
   d=host; [ $m = new-board ] && d=src; rm -rf "${W:?}/$m/$d"; cp -R "$d" "$W/$m/$d"

@@ -5,7 +5,7 @@ description: Write the GitHub Release for a shipped Orchestratinator version and
 
 # The GitHub Release for a version
 
-Done for 0.18.5 (task #500) and 0.18.6 (task #513). It needs a task or
+Done for 0.18.5 (task #500), 0.18.6 (task #513), 0.19.2 and 0.19.3. It needs a task or
 costmo's word each time. **He publishes; an agent only makes the draft.**
 It is not a commit, a tag or a push, and it never creates a tag.
 
@@ -28,7 +28,11 @@ It is not a commit, a tag or a push, and it never creates a tag.
    copy rule: say what users get, no technical caveats or disclaimers. No
    prices; they are on the site.
 5. **brand-qa-reviewer passes it** (marketing floor): `send_file` with a note
-   saying what was checked. Wait for the PASS.
+   saying what was checked. Wait for the PASS. From the core floor
+   `send_file` doesn't reach them: `send_message` with `channel:
+   "appideas-marketing"`, the text in it, and the floor to answer on (0.19.3).
+   The draft can go up before the publish; he publishes it only after step 3
+   passes, because the links never change and serve the old files until then.
 6. **The draft, and its read-back:**
 
    ```

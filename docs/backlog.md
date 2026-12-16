@@ -4,6 +4,55 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## Left out of 0.19.4's split of subscription and invitation (2026-12-15)
+
+From the design round (board messages 12216 to 12235); the lead's choice, not
+a ruling of costmo's except where it says so.
+
+- **Phone alerts from joined boards.** A phone is paired to the subscription.
+  A board joined after 0.19.4 belongs to the invited address, so its alerts
+  don't reach that phone. costmo accepted this loss with the design.
+- **A plan key can't be replaced if it leaks** (website). The service limits
+  what one opens to a single computer, but its holder still sees the buyer's
+  name and address and can move the seat.
+- **The buyer isn't told** when a new computer uses their plan key.
+- **Two plans billing at once.** A buyer whose key was assigned away, and who
+  bought another plan since, pays for both once the key comes back. Nothing
+  says so.
+
+## A phone sees one computer when the plan key was pasted on several (2026-12-16)
+
+The phone app keeps one pairing: scanning a second computer's code drops the
+first (read in the app and the service, 12690; not tried on a phone). After a
+browser sign-in that one pairing reaches all the person's computers. After a
+plan key it reaches only its own, so somebody who activates five computers by
+key sees the last one scanned. Today's way out is "Connect to appideas.com" on
+the computer the phone is paired with. The fix needs a new phone version: on a
+second scan it also sends the pairing it has, and the service adds the
+computer in place of replacing it. Each computer is still scanned once, since
+a key can be shared in an office.
+
+## Export says "saved" after its Save window is cancelled (2026-12-16)
+
+desktop-windows, walking 0.19.4 on Windows (12668). Settings ▸ Export a backup
+in the app: Cancel in the Save As window, and the page still reads "saved
+orchestratinator-backup-….json". Read from the code: the page says it as soon
+as it has handed the file over (`src/ui/app.js`, after `a.click()`), and a page
+is never told what the person chose in that window. Older than 0.19.4. "ready"
+in place of "saved" would be true either way. Beside it, a backup chosen under
+Recover is forgotten when another Settings tab is opened and has to be chosen
+again, since each tab loads the board's page anew.
+
+## "not recorded — send again" about a message that is only waiting (2026-12-16)
+
+The desk whose attachment is slow in coming reads "not recorded — send again"
+after 30 s, while its message is in hand on the host and goes when the file is
+in. That morning it was read under a nudge that did arrive (12444), and a
+person who does as it says sends it twice. Since 0.19.4 only the desk whose
+file it is can read it for this reason. The fix would be for the host to say
+that it has the message, as it does for one a working desk has queued
+(`delivery` in `src/floor.js`, `deliveryNote` in `src/ui/floor.js`).
+
 ## A half-filled answer can still be emptied just after a board restart (2026-12-15)
 
 QA, measuring 0.19.3 (task 568), and the same in 0.19.2. A board that comes

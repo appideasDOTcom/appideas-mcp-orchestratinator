@@ -178,8 +178,8 @@
   "work that holds the line is not said",
   "host",
   "host/index.js",
-  "          const slow = setTimeout(() => warn(",
-  "          const slow = setTimeout(() => void ("
+  "    const slow = setTimeout(() => warn(",
+  "    const slow = setTimeout(() => void ("
  ],
  [
   "a new Claude Code that dies at start is not a refusal",

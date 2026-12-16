@@ -1,0 +1,118 @@
+#!/usr/bin/env node
+// test:host on Windows, which the suite was not written for: chosen sections
+// of it (about 40 s), or all of it up to the row Windows stops it at.
+//
+//   node .claude\skills\measure-the-desktop\windows\check-host.mjs [commit] [--patch <file>]
+//        [--sections "<title>|<title>…"] [--whole] [--against <commit>] [--keep]
+//
+// --sections   titles as test/host.mjs prints them (a beginning is enough).
+//              The default five are the host's work line: attachments, a file
+//              that will not come, work in hand at a stop, a batch killed.
+//              A section runs after the suite's first rows, on their host and
+//              desk; one that needs what an earlier section made will not do.
+// --whole      the whole suite. About 40 rows are red there on any version
+//              (the other slash, POSIX modes), and it stops at a symbolic
+//              link, so read it only with --against.
+// --against    the same test file over that commit's host/ and src/, and only
+//              the rows that differ. A row new in this commit must be red there.
+//
+// The commit (origin/develop by default; `git fetch` first) is unpacked into
+// %TEMP%, never checked out here. Exit 0: with --against, nothing red that is
+// green on the other; without, nothing red. Never start the suite by hand:
+// host-preload.mjs says what it did to a screen.
+// core-windows, 2026-12-16, from the 0.19.4 round.
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+if (process.platform !== 'win32') { console.error('This is the Windows check; on a Mac run npm run test:host.'); process.exit(2); }
+const argv = process.argv.slice(2), flag = (f) => argv.includes(f), value = (f) => (flag(f) ? argv[argv.indexOf(f) + 1] : null);
+const VALUED = ['--patch', '--sections', '--against'];
+const ref = argv.find((a, i) => !a.startsWith('--') && !VALUED.includes(argv[i - 1])) ?? 'origin/develop';
+const patch = value('--patch') ? resolve(value('--patch')) : null, against = value('--against');
+const SECTIONS = (value('--sections') ?? 'a message with files attached|an attachment that takes longer|a file that will not come|work in hand when the host stops|work finished in the middle of a batch').split('|').map((s) => s.trim()).filter(Boolean);
+const HERE = dirname(fileURLToPath(import.meta.url)), PORT = process.env.HOST_TEST_PORT ?? '8996';
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORCH_|CLAUDE|NODE_OPTIONS$)/i.test(k)));
+const run = (file, args, opts = {}) => spawnSync(file, args, { encoding: 'utf8', env, windowsHide: true, maxBuffer: 64 * 1024 * 1024, ...opts });
+const must = (what, r) => { if (r.status !== 0) { console.error(`${what} failed: ${r.error?.message ?? (r.stderr || r.stdout).trim().slice(-600)}`); process.exit(2); } return r.stdout.trim(); };
+const clone = must('git', run('git', ['rev-parse', '--show-toplevel']));
+
+function unpack(commit, withPatch, name) {
+  const sha = must(`commit ${commit}`, run('git', ['-C', clone, 'rev-parse', '--verify', `${commit}^{commit}`]));
+  const dir = join(tmpdir(), `orch-host-${name}-${sha.slice(0, 8)}`), tar = `${dir}.tar`;
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); mkdirSync(dir, { recursive: true });
+  must('git archive', run('git', ['-c', 'core.autocrlf=false', '-C', clone, 'archive', '--format=tar', '-o', tar, sha]));
+  must('tar', run(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', tar, '-C', dir])); rmSync(tar);
+  if (withPatch) { must('git init', run('git', ['init', '-q'], { cwd: dir })); must('the patch', run('git', ['apply', withPatch], { cwd: dir })); }
+  must('npm ci', run(process.execPath, [join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'), 'ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: dir }));
+  mkdirSync(join(dir, 'data'), { recursive: true });
+  console.log(`${name}: core ${sha}${withPatch ? ` + ${withPatch}` : ''}, ${dir}`);
+  return dir;
+}
+
+/** The suite's text with what Windows needs changed, whole or cut to SECTIONS. Every change is named if its place is gone. */
+function forWindows(text) {
+  let s = text;
+  const sub = (a, b) => { if (!s.includes(a)) { console.error(`test/host.mjs no longer has: ${a}\nchange forWindows() in check-host.mjs to match`); process.exit(2); } s = s.replace(a, () => b); };
+  // One kind of slash, so the rows' own paths compare.
+  sub('const FIX = resolve(`./data/host-fixture-${process.pid}`);', "const FIX = resolve(`./data/host-fixture-${process.pid}`).replaceAll('\\\\', '/');");
+  sub('.filter(Boolean).map((l) => JSON.parse(l)) : []);', ".filter(Boolean).map((l) => JSON.parse(l)).map((r) => (typeof r.text === 'string' ? { ...r, text: r.text.replaceAll('\\\\', '/') } : r)) : []);");
+  sub('s && s.cwd === dir &&', "s && String(s.cwd).replaceAll('\\\\', '/') === dir &&");
+  // No SIGTERM to catch there: a host is stopped by message, as the app and
+  // the supervisor stop it. A plain kill would never run its stop.
+  sub("...(ipc ? ['ipc'] : [])],", "'ipc'],");
+  sub("  h.log = '';\n", "  h.log = '';\n  const kill0 = h.kill.bind(h);\n  h.kill = (sig) => { if (sig === 'SIGTERM' && h.connected) { try { h.send({ type: 'stop' }); return true; } catch { /* gone */ } } return kill0(sig); };\n");
+  // No ps: the stand-ins left running are read from Windows.
+  sub("try { out = execFileSync('ps', ['-Ao', 'pid=,command='], { encoding: 'utf8' }); } catch { return []; }",
+    "try { out = execFileSync('powershell', ['-NoProfile', '-Command', \"ConvertTo-Json -Compress @(Get-CimInstance Win32_Process -Filter \\\"Name='node.exe'\\\" | Select-Object @{n='pid';e={$_.ProcessId}},@{n='cmd';e={[string]$_.CommandLine}})\"], { encoding: 'utf8', windowsHide: true }); } catch { return []; }\n  return JSON.parse(out).filter((p) => p.cmd.replaceAll('\\\\', '/').includes(STAND_IN) && / -p( |$)/.test(p.cmd)).map((p) => p.pid);");
+  if (flag('--whole')) return s;
+  // No mkfifo: four long pbkdf2 hold Node's four file workers instead.
+  if (s.includes("execFileSync('mkfifo', ['${dir}/pipe']);")) {
+    const at = s.indexOf("execFileSync('mkfifo'"), from = s.lastIndexOf("if (process.platform !== 'win32') {", at);
+    s = `${s.slice(0, from)}{${s.slice(from + "if (process.platform !== 'win32') {".length)}`
+      .replace("execFileSync('mkfifo', ['${dir}/pipe']);", "const { pbkdf2 } = await import('node:crypto');")
+      .replace("fs.open('${dir}/pipe', 'r', () => {});", "pbkdf2('a', 'b', 2e9, 64, 'sha512', () => {});");
+  }
+  const titles = [...s.matchAll(/^ +console\.log\('\\n *(.+)'\);$/gm)].map((m) => ({ at: m.index, title: m[1].replaceAll("\\'", "'") }));
+  const end = s.lastIndexOf('} catch (err) {\n  console.error(err);\n  failures++;');
+  const parts = SECTIONS.map((want) => {
+    const i = titles.findIndex((t) => t.title.startsWith(want));
+    if (i < 0) { console.error(`no section "${want}" in this commit's test/host.mjs. It has:\n  ${titles.map((t) => t.title).join('\n  ')}`); process.exit(2); }
+    return s.slice(titles[i].at, Math.min(titles[i + 1]?.at ?? end, end));
+  });
+  return s.slice(0, titles[0].at) + parts.join('\n') + s.slice(end);
+}
+
+function suite(dir, name) {
+  const t = Date.now(), preload = join(dir, 'host-preload.mjs'), refused = join(dir, 'refused.log');
+  copyFileSync(join(HERE, 'host-preload.mjs'), preload);
+  const r = run(process.execPath, ['test/host-win.mjs'], { cwd: dir, timeout: 20 * 60e3, env: { ...env, HOST_TEST_PORT: PORT, WIN_SUITE_HOME: join(dir, 'home'), WIN_SUITE_REFUSED: refused, NODE_OPTIONS: `--import=${pathToFileURL(preload)}` } });
+  const out = `${r.stdout}\n${r.stderr}`; writeFileSync(join(dir, 'host-win.log'), out);
+  const rows = out.split('\n').filter((l) => /^ +[✓✗] /.test(l)).map((l) => ({ ok: l.includes('✓'), text: l.trim().slice(2) }));
+  const red = rows.filter((x) => !x.ok).length, ended = /^host: (all passed|\d+ failed)/m.test(out);
+  console.log(`${name}: ${rows.length - red} passed, ${red} failed, ${((Date.now() - t) / 1000).toFixed(0)} s${ended ? '' : `, and it did not reach its end (exit ${r.status ?? r.signal})`}`);
+  return { rows, red, ended };
+}
+// A row's words without what a run measured, so two runs compare.
+const key = (t) => t.replace(/  \(got .*/, '').replace(/ — .*/, '').replace(/\d+/g, 'N');
+
+const dir = unpack(ref, patch, 'this'), text = forWindows(readFileSync(join(dir, 'test', 'host.mjs'), 'utf8'));
+writeFileSync(join(dir, 'test', 'host-win.mjs'), text);
+const a = suite(dir, 'this');
+let bad = 0, other = null;
+if (against) {
+  other = unpack(against, null, 'other');
+  writeFileSync(join(other, 'test', 'host-win.mjs'), text);
+  const b = suite(other, 'other'), was = new Map(b.rows.map((x) => [key(x.text), x.ok])), now = new Map(a.rows.map((x) => [key(x.text), x.ok]));
+  for (const x of a.rows) if (!x.ok && was.get(key(x.text)) !== false) { bad++; console.log(`RED here only:  ${x.text.slice(0, 260)}`); }
+  for (const x of b.rows) if (!x.ok && now.get(key(x.text)) === true) console.log(`red there only: ${x.text.slice(0, 260)}`);
+} else { bad = a.red; for (const x of a.rows) if (!x.ok) console.log(`RED  ${x.text.slice(0, 300)}`); }
+if (!a.rows.length || (!a.ended && !flag('--whole'))) bad++;
+const log = join(dir, 'refused.log');
+if (existsSync(log)) console.log(`not started, because it could show a window: ${[...new Set(readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => l.split(' ')[0]))].join(', ')}`);
+if (bad || flag('--keep')) console.log(`kept: ${dir} (host-win.log)`);
+else for (const d of [dir, other]) if (d) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+console.log(bad ? `RED: ${bad}` : 'PASS');
+process.exit(bad ? 1 : 0);

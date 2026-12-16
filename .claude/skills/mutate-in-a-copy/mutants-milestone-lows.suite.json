@@ -3,7 +3,7 @@
   "L1 what a host finished mid-batch rides the next poll again",
   "host",
   "host/index.js",
-  "          if (this.inHand.length) await this.sayDone();\n",
+  "    if (this.inHand.length || this.ready.length) await this.sayDone();\n",
   ""
  ],
  [

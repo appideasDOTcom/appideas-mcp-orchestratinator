@@ -1,0 +1,10 @@
+[
+ ["held file: the line waits for a file however long it takes", "host", "host/index.js", "      await Promise.race([done, sleep(FILES_LINE_MS)]);", "      await done;"],
+ ["held file: a later message to the same desk goes past its file", "host", "host/index.js", "    if (waiting) { waiting.push(item); return; }\n", ""],
+ ["held file: what waited comes back in the wrong order", "host", "host/index.js", "          this.ready.unshift(...this.aside.get(desk));", "          this.ready.unshift(...this.aside.get(desk).reverse());"],
+ ["held file: a stopping host forgets what waits for a file", "host", "host/index.js", "[...this.ready, ...[...this.aside.values()].flat(), ...this.inHand]", "[...this.ready, ...this.inHand]"],
+ ["held file: the limit never ends the wait", "host", "host/uploads.js", "      ac.abort(e);\n      giveUp(e);\n", ""],
+ ["held file: written through a stream, which waits for a file worker", "host", "host/uploads.js", "      fd = openSync(part, 'wx');", "      fd = await new Promise((ok, no) => { import('node:fs').then((f) => f.open(part, 'wx', (e, d) => (e ? no(e) : ok(d)))); });"],
+ ["held file: one that failed is fetched again for ever", "host", "host/index.js", "    if (item.files) return this.work(item);\n", ""],
+ ["held file: a stopping host is handed its own work back", "host", "host/index.js", "    if (this.aside.size || this.ready.length) await Promise.race(", "    if (false) await Promise.race("]
+]
