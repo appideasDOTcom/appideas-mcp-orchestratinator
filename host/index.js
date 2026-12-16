@@ -150,6 +150,10 @@ const SESSIONS_LIMIT = Number(process.env.ORCH_SESSIONS_LIMIT ?? 30);
 // waiting five seconds for each one; nothing installed sets it.
 const REQUEST_TIMEOUT_MS = Number(process.env.ORCH_REQUEST_TIMEOUT_MS ?? 5_000);
 const SLOW_ITEM_MS = Number(process.env.ORCH_SLOW_ITEM_MS ?? 30_000);
+// How long the line waits for a message's files before it goes on to the
+// other desks (take()). A file from a board on this machine takes
+// milliseconds, so nearly every one is still delivered in its turn.
+const FILES_LINE_MS = Number(process.env.ORCH_FILES_LINE_MS ?? 2_000);
 // A conversation read whole goes up in pages: so many turns, or so many
 // characters, whichever comes first — one long reply must not make a page
 // the board's body limit refuses.
@@ -268,6 +272,10 @@ class Host {
     this.boot = randomUUID();
     this.acks = [];
     this.inHand = [];
+    // By desk, what waits for a file still coming, the item it belongs to
+    // first; and what is back in front of the line since (take()).
+    this.aside = new Map();
+    this.ready = [];
     this.current = null;
     // A move's reopen intent, keyed like `desks`, for the rescan to set on the desk it creates (bind).
     this.intents = new Map();
@@ -2258,8 +2266,8 @@ class Host {
         // here, on this computer, and stream it to the board, which passes it
         // on. Awaited on this line like an attachment's fetch: a file is a
         // read and one request. A file it cannot send is said to the board,
-        // which tells the agent that asked.
-        const r = await this.keptLive('a file sent to the board', () => UP.sendFile({ url: this.cfg.url, token: this.cfg.token, hostId: this.cfg.hostId, transfer: String(item.payload?.transfer ?? ''), path: item.payload?.path, cwd: desk.cwd ?? item.payload?.cwd ?? null }));
+        // which tells the agent that asked. The sending is filesFor's.
+        const r = await (item.files ?? this.filesFor(item, desk));
         if (r.error) warn(`${desk.label}: a file was not sent — ${r.error}`);
         else log(`${desk.label}: sent ${r.name} (${r.size} bytes) to the board`);
         break;
@@ -2277,21 +2285,17 @@ class Host {
         }
         // Attachments (issue #31): each fetched from the board onto this
         // machine, outside the repo, and named in the message by its path
-        // (host/uploads.js). Awaited, on this line, because the message must
-        // be typed in its place among the others; a file is a local copy
-        // from the board, seconds at most. One that does not arrive stops
+        // (host/uploads.js). The message is typed in its place among its own
+        // desk's; a slow fetch holds that desk's work and no other's
+        // (take()). One that does not arrive stops
         // the message: words about a file the agent cannot open are worse
         // than the error turn, which hands the words and the files back to
-        // the box. On a slow link a large file holds the line past the
-        // board's live window, so the host says it is still here meanwhile
-        // (keptLive), or its desks read offline until the file is in.
+        // the box. The host says it is still here while one comes (keptLive).
         const files = Array.isArray(item.payload?.files) ? item.payload.files : [];
         if (files.length) {
-          const paths = [];
+          let paths;
           try {
-            await this.keptLive('an attachment\'s fetch', async () => {
-              for (const f of files) paths.push(await UP.fetchUpload({ url: this.cfg.url, token: this.cfg.token, hostId: this.cfg.hostId, file: f }));
-            });
+            paths = await (item.files ?? this.filesFor(item, desk));
           } catch (err) {
             warn(`${desk.label}: an attachment did not arrive — ${err.message}; the message was not sent`);
             // The why, then what became of the message. Not "not sent — …":
@@ -2517,10 +2521,10 @@ class Host {
         // What was finished since the last poll rides on this one; kept
         // until a poll carrying it has been answered.
         const saying = this.acks.slice();
-        const reply = await this.request(
+        const reply = await (this.polling = this.request(
           `/api/host/work?host_id=${encodeURIComponent(this.cfg.hostId)}&wait=${Math.ceil(WATCH_MS / 1000)}&boot=${this.boot}${saying.length ? `&done=${saying.join(',')}` : ''}`,
           { timeout: WATCH_MS + 10_000 },
-        );
+        ));
         this.acks = this.acks.filter((id) => !saying.includes(id));
         // One at a time, and none started once a stop has begun: those go
         // back in line for the next run (stop()).
@@ -2532,30 +2536,7 @@ class Host {
           await job().catch((err) => warn(`a job left for the host's line: ${err.message}`));
         }
         this.inHand = (reply.work ?? []).slice();
-        while (this.inHand.length && !this.stopping) {
-          const item = this.inHand.shift();
-          // Which desk the host is acting on, so the watch does not put the
-          // host's own passing screens on the floor as unknown (Desk.tick).
-          this.acting = { channel: item.channel, agent: item.agent };
-          this.current = this.handle(item).catch((err) => warn(`${item.kind} for ${item.channel}/${item.agent}: ${err.message}`));
-          // Everything behind this item waits for it, so one that takes this
-          // long is said: a stall once stood 45 s with nothing in the log to
-          // say what the host was on (2026-12-13, host/exec.js).
-          const slow = setTimeout(() => warn(`still on ${item.kind} for ${item.channel}/${item.agent} after ${SLOW_ITEM_MS / 1000}s; the work behind it waits`), SLOW_ITEM_MS);
-          await this.current;
-          clearTimeout(slow);
-          this.current = null;
-          this.acting = null;
-          this.acks.push(item.id);
-          // Said now when more of the batch is still to go, not on the next
-          // poll: that poll comes only after the whole batch, and a host
-          // killed before it had every item it finished said lost on its
-          // desk, a typed message among them as "send it again" (QA, the
-          // milestone audit's re-measure, L1). The last item of a batch
-          // rides the poll that follows at once. A failure leaves it for
-          // that poll, as before.
-          if (this.inHand.length) await this.sayDone();
-        }
+        for (let item; !this.stopping && (item = this.ready.shift() ?? this.inHand.shift());) await this.take(item);
         backoff = 1000;
       } catch (err) {
         if (this.stopping) break;
@@ -2566,6 +2547,84 @@ class Host {
       }
     }
     if (watching) await watching;
+  }
+
+  /** The files an item carries, on their way: a message's attachments as their paths, or a send_file's answer. */
+  filesFor(item, desk) {
+    const board = { url: this.cfg.url, token: this.cfg.token, hostId: this.cfg.hostId };
+    if (item.kind === 'send_file') {
+      return this.keptLive('a file sent to the board', () => UP.sendFile({ ...board, transfer: String(item.payload?.transfer ?? ''), path: item.payload?.path, cwd: desk.cwd ?? item.payload?.cwd ?? null }));
+    }
+    return this.keptLive('an attachment\'s fetch', async () => {
+      const paths = [];
+      for (const f of item.payload.files) paths.push(await UP.fetchUpload({ ...board, file: f }));
+      return paths;
+    });
+  }
+
+  /**
+   * One item off the line. A file on its way is the only thing here that can
+   * take minutes, and until 0.19.4 every desk's messages waited behind it: on
+   * 2026-12-16 one screenshot held all of them for over four minutes, until
+   * the app was restarted. So a file that is not in after FILES_LINE_MS goes
+   * aside, with whatever comes for the same desk meanwhile, in order, and the
+   * line goes on to the other desks. Once the file is in, or has failed, they
+   * come back in front of the line. Everything else is done here, one at a
+   * time, as before.
+   */
+  async take(item) {
+    // Back from aside: its file is in, or has failed, and handle() says which.
+    if (item.files) return this.work(item);
+    const desk = this.deskFor(item.channel, item.agent);
+    const waiting = desk && this.aside.get(desk);
+    if (waiting) { waiting.push(item); return; }
+    const carries = item.kind === 'send_file' || (item.kind === 'chat' && Array.isArray(item.payload?.files) && item.payload.files.length > 0);
+    // Not for a folder let go of meanwhile: handle() says so instead.
+    const files = desk && carries && !this.boundAt(desk) ? this.filesFor(item, desk) : null;
+    if (files) {
+      item.files = files;
+      let settled = false;
+      const done = files.then(() => {}, () => {}).then(() => { settled = true; });
+      // Aside from the first moment, so a stop meanwhile hands it back (stop()).
+      this.aside.set(desk, [item]);
+      await Promise.race([done, sleep(FILES_LINE_MS)]);
+      if (this.stopping) return;
+      if (!settled) {
+        warn(`${desk.label}: a file is slow in coming; this desk's messages wait for it, the others go on`);
+        done.then(() => {
+          this.ready.unshift(...this.aside.get(desk));
+          this.aside.delete(desk);
+        });
+        return;
+      }
+      this.aside.delete(desk);
+    }
+    await this.work(item);
+  }
+
+  /** Do one item, and say it is done. */
+  async work(item) {
+    // Which desk the host is acting on, so the watch does not put the
+    // host's own passing screens on the floor as unknown (Desk.tick).
+    this.acting = { channel: item.channel, agent: item.agent };
+    this.current = this.handle(item).catch((err) => warn(`${item.kind} for ${item.channel}/${item.agent}: ${err.message}`));
+    // Everything behind this item waits for it, so one that takes this
+    // long is said: a stall once stood 45 s with nothing in the log to
+    // say what the host was on (2026-12-13, host/exec.js).
+    const slow = setTimeout(() => warn(`still on ${item.kind} for ${item.channel}/${item.agent} after ${SLOW_ITEM_MS / 1000}s; the work behind it waits`), SLOW_ITEM_MS);
+    await this.current;
+    clearTimeout(slow);
+    this.current = null;
+    this.acting = null;
+    this.acks.push(item.id);
+    // Said now when more of the batch is still to go, not on the next
+    // poll: that poll comes only after the whole batch, and a host
+    // killed before it had every item it finished said lost on its
+    // desk, a typed message among them as "send it again" (QA, the
+    // milestone audit's re-measure, L1). The last item of a batch
+    // rides the poll that follows at once. A failure leaves it for
+    // that poll, as before.
+    if (this.inHand.length || this.ready.length) await this.sayDone();
   }
 
   /** What this run finished and has not said yet, told to the board now (the release route with nothing to release). */
@@ -2595,7 +2654,12 @@ class Host {
       const left = await Promise.race([this.current.then(() => false), sleep(STOP_DRAIN_MS).then(() => true)]);
       if (left) warn(`stopping with an item still in hand after ${STOP_DRAIN_MS / 1000}s; the next run will say it on its desk`);
     }
-    const release = this.inHand.map((i) => i.id);
+    // With work set aside the line goes on asking for more, and the board would
+    // hand what is released here straight back to that ask. So it is let
+    // end first, two seconds at most, and what it brought goes back too.
+    if (this.aside.size || this.ready.length) await Promise.race([Promise.resolve(this.polling).catch(() => {}).then(() => sleep(0)), sleep(WATCH_MS + 1000)]);
+    // Set aside for a file still coming counts as never started: nothing of it was typed.
+    const release = [...this.ready, ...[...this.aside.values()].flat(), ...this.inHand].map((i) => i.id);
     if (release.length || this.acks.length) {
       try {
         await this.request('/api/host/work/release', { method: 'POST', body: { host_id: this.cfg.hostId, boot: this.boot, done: this.acks, release }, timeout: 2000 });

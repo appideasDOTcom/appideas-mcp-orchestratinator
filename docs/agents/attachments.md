@@ -105,3 +105,43 @@ being re-proposed as a gap:
   choice to make with a slow link measured, not a guess. Meanwhile the
   floor draws that host's desks unreachable until the fetch ends, then
   live again, and the message is sent then.
+
+## A file that will not come holds its own desk only (0.19.4)
+
+On 2026-12-16, 5:59 a.m. Pacific, on the released 0.19.3, the fetch of one
+161 KB screenshot never ended. The host did one piece of work at a time, so
+every message to every agent on that Mac waited behind it, for over four
+minutes, until costmo restarted the app. `fetchUpload`'s 120 s limit ended
+nothing and said nothing. costmo ruled the fix into 0.19.4 that morning.
+
+**What the limit could not end.** The file was written through a write
+stream, and a stream's open waits for one of Node's four file workers. With
+all four held by something else it never opens, never fails and never closes,
+so `pipeline` never settles, whatever is aborted. Reproduced the same day:
+four opens of a pipe nobody writes to, and the fetch outlived a 1.5 s limit
+by as long as it was watched. It fits that morning (the folder had been made,
+no file was in it, no warning came); **what held the workers then was not
+found**, so this is a cause that fits and not one that was seen.
+
+Now:
+- **Written with `writeSync`, a chunk at a time**, as the rest of the host
+  writes. It needs no worker. Do not put a stream back here.
+- **The limit ends the wait itself** (`stalled`, raced against each step), and
+  not only the request, so whatever it is that hangs, the message is answered.
+- **`take()` in `host/index.js`**: a message's files, or a `send_file`, not
+  done in `FILES_LINE_MS` (2 s) go aside with whatever comes for the same desk
+  meanwhile, in order, and the line goes on. They come back in front of it
+  when the file is in or has failed. A file from a board on the same machine
+  takes milliseconds, so nearly every message is still delivered as before.
+- **One file for several desks is fetched once** (`coming`): two fetches of it
+  can now run at the same moment, which the one line never allowed.
+
+Two traps, both built and both caught by the rows ("a file that will not come"
+in `test:host`): work back from aside must not be looked at for files again,
+or a failed one is fetched for ever; and a host that stops with work aside is
+still asking the board for more, so the board hands what it releases straight
+back to it. `stop()` lets that ask end first.
+
+Left as it was: after 30 s of silence the desk whose file is slow still reads
+"not recorded — send again" while its message is only waiting
+(`docs/backlog.md`).

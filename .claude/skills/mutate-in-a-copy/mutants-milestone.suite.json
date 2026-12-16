@@ -66,14 +66,14 @@
   "F4e the host does not say what it finished",
   "host",
   "host/index.js",
-  "          this.acks.push(item.id);\n",
+  "    this.acks.push(item.id);\n",
   ""
  ],
  [
   "F4f a stopping host hands nothing back",
   "host",
   "host/index.js",
-  "    const release = this.inHand.map((i) => i.id);",
+  "    const release = [...this.ready, ...[...this.aside.values()].flat(), ...this.inHand].map((i) => i.id);",
   "    const release = [];"
  ]
 ]

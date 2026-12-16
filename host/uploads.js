@@ -27,11 +27,11 @@
  *     as "keep nothing", and a file deleted before its message is read would
  *     be a message about nothing. A file sent again is kept from that send.
  */
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { Readable, Transform } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import { Readable } from 'node:stream';
 import { isUnder } from './identity.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -116,61 +116,98 @@ export async function fetchUpload({ url, token, hostId, file, dir = uploadsDir()
     try { utimesSync(home, now, now); } catch { /* still there; kept by its old time */ }
     return path;
   }
+  // One file for several desks (a meeting room) is one fetch: since 0.19.4 a
+  // slow one no longer holds the line, so a second desk can ask meanwhile.
+  const same = coming.get(path);
+  if (same) return same;
+  const fetching = bring({ url, token, hostId, id, name, home, path }).finally(() => coming.delete(path));
+  coming.set(path, fetching);
+  return fetching;
+}
+
+/** The fetches under way, by the path each will have. */
+const coming = new Map();
+
+async function bring({ url, token, hostId, id, name, home, path }) {
   // Named, as every other failure here is: the desk is told which file, and
   // a bare "EEXIST: … mkdir '<path>'" named none.
   try { mkdirSync(home, { recursive: true }); } catch (err) { throw new Error(`${name} could not be written on this machine (${err.code ?? err.message})`); }
-  const part = `${path}.part`;
+  const part = `${path}.${randomUUID().slice(0, 8)}.part`;
   // Aborted when nothing has arrived for FETCH_TIMEOUT_MS, the answer's
   // headers first and then each chunk of the body; never for taking long.
+  // `stalled` ends the wait itself, whatever the abort is heard by: on
+  // 2026-12-16 a fetch outlived this limit by minutes, with no word, and
+  // every message on the machine waited behind it (docs/agents/attachments.md).
   const ac = new AbortController();
   let stall = null;
+  let giveUp;
+  const stalled = new Promise((_, reject) => { giveUp = reject; });
+  stalled.catch(() => {});
   const arm = () => {
     clearTimeout(stall);
     stall = setTimeout(() => {
       const e = new Error(`nothing arrived for ${Math.round(FETCH_TIMEOUT_MS / 1000)} s`);
       e.name = 'TimeoutError';
       ac.abort(e);
+      giveUp(e);
     }, FETCH_TIMEOUT_MS);
   };
+  const orStalled = (work) => Promise.race([work, stalled]);
+  let fd = null;
   arm();
-  let res;
   try {
+    let res;
     try {
-      res = await fetch(`${url}/api/host/upload?host_id=${encodeURIComponent(hostId)}&id=${encodeURIComponent(id)}`, {
+      res = await orStalled(fetch(`${url}/api/host/upload?host_id=${encodeURIComponent(hostId)}&id=${encodeURIComponent(id)}`, {
         headers: { 'x-orchestratinator-key': token ?? '' },
         signal: ac.signal,
-      });
+      }));
     } catch (err) {
       throw new Error(`could not reach the board for ${name} (${err.cause?.code ?? err.name ?? err.message})`);
     }
     if (!res.ok) {
-      const why = await res.json().then((b) => b?.error).catch(() => null);
+      const why = await orStalled(res.json()).then((b) => b?.error).catch(() => null);
       throw new Error(`the board would not give ${name}: ${why ?? res.status}`);
     }
+    let got = 0;
     try {
       arm();
-      const moving = new Transform({ transform(chunk, _enc, done) { arm(); done(null, chunk); } });
-      await pipeline(Readable.fromWeb(res.body), moving, createWriteStream(part));
+      // Written here, a chunk at a time, and not through a write stream. A
+      // stream's open waits for one of Node's four file workers, and with all
+      // four held it never opens, never fails and never closes, so the abort
+      // above ended nothing (reproduced 2026-12-16: the row "with every file
+      // worker held" in test:host). The rest of this host writes this way.
+      fd = openSync(part, 'wx');
+      const body = res.body?.getReader();
+      while (body) {
+        const { done, value } = await orStalled(body.read());
+        if (done) break;
+        arm();
+        for (let at = 0; at < value.length;) at += writeSync(fd, value, at);
+        got += value.length;
+      }
+      closeSync(fd);
+      fd = null;
     } catch (err) {
-      rmSync(part, { force: true });
       throw new Error(`${name} did not arrive whole (${ac.signal.aborted ? ac.signal.reason?.message : err.message})`);
     }
+    const want = Number(res.headers.get('content-length'));
+    // A second guard. Measured on Node 24 (QA, PR #58 Info 3): a body that
+    // ends short of its content-length makes fetch itself throw
+    // ("terminated"), whether the board closes or drops the socket, so the
+    // read above fails first. Kept for a body whose length was not
+    // declared or that a proxy rewrote.
+    if (Number.isFinite(want) && got !== want) throw new Error(`${name} arrived short (${got} of ${want} bytes)`);
+    renameSync(part, path);
+    return path;
+  } catch (err) {
+    ac.abort();
+    if (fd !== null) { try { closeSync(fd); } catch { /* closed already */ } }
+    rmSync(part, { force: true });
+    throw err;
   } finally {
     clearTimeout(stall);
   }
-  const want = Number(res.headers.get('content-length'));
-  // A second guard. Measured on Node 24 (QA, PR #58 Info 3): a body that
-  // ends short of its content-length makes fetch itself throw
-  // ("terminated"), whether the board closes or drops the socket, so the
-  // pipeline above fails first. Kept for a body whose length was not
-  // declared or that a proxy rewrote.
-  const got = statSync(part).size;
-  if (Number.isFinite(want) && got !== want) {
-    rmSync(part, { force: true });
-    throw new Error(`${name} arrived short (${got} of ${want} bytes)`);
-  }
-  renameSync(part, path);
-  return path;
 }
 
 /** The most one send_file carries: the board's cap on a staged file. */

@@ -692,6 +692,16 @@ against the copy's own scratch board, one mutant at a time.
 
 ## One section of the floor suite, and the last release both ways (0.19.2, 2026-12-14)
 
+**`host-section.sh` does the same for `test/host.mjs`** (0.19.4): one section
+alone in a copy in about 16 s, where the whole suite takes eight minutes, or
+each mutant of a list against it. Only for a section that starts a host and
+desks of its own. The whole suite is still run once on the change.
+
+```
+.claude/skills/mutate-in-a-copy/host-section.sh "a file that will not come" \
+  .claude/skills/mutate-in-a-copy/mutants-0-19-4.suite.json
+```
+
 **`section-mutants.mjs` runs `test/floor.mjs`'s mutants on one section**, 20 to
 60 s each in place of 200 s, with a control first:
 

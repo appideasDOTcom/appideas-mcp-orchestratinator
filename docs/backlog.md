@@ -20,6 +20,27 @@ a ruling of costmo's except where it says so.
   bought another plan since, pays for both once the key comes back. Nothing
   says so.
 
+## Export says "saved" after its Save window is cancelled (2026-12-16)
+
+desktop-windows, walking 0.19.4 on Windows (12668). Settings ▸ Export a backup
+in the app: Cancel in the Save As window, and the page still reads "saved
+orchestratinator-backup-….json". Read from the code: the page says it as soon
+as it has handed the file over (`src/ui/app.js`, after `a.click()`), and a page
+is never told what the person chose in that window. Older than 0.19.4. "ready"
+in place of "saved" would be true either way. Beside it, a backup chosen under
+Recover is forgotten when another Settings tab is opened and has to be chosen
+again, since each tab loads the board's page anew.
+
+## "not recorded — send again" about a message that is only waiting (2026-12-16)
+
+The desk whose attachment is slow in coming reads "not recorded — send again"
+after 30 s, while its message is in hand on the host and goes when the file is
+in. That morning it was read under a nudge that did arrive (12444), and a
+person who does as it says sends it twice. Since 0.19.4 only the desk whose
+file it is can read it for this reason. The fix would be for the host to say
+that it has the message, as it does for one a working desk has queued
+(`delivery` in `src/floor.js`, `deliveryNote` in `src/ui/floor.js`).
+
 ## A half-filled answer can still be emptied just after a board restart (2026-12-15)
 
 QA, measuring 0.19.3 (task 568), and the same in 0.19.2. A board that comes

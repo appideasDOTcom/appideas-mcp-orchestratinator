@@ -3,6 +3,6 @@
   "    const t = setInterval(touch, KEEP_LIVE_MS);",
   "    const t = null;"],
  ["slow attachment: the fetch's limit is a total again, not a stall", "host", "host/uploads.js",
-  "      const moving = new Transform({ transform(chunk, _enc, done) { arm(); done(null, chunk); } });",
-  "      const moving = new Transform({ transform(chunk, _enc, done) { done(null, chunk); } });"]
+  "        arm();\n        for (let at = 0;",
+  "        for (let at = 0;"]
 ]
