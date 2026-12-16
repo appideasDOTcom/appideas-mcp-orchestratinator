@@ -38,7 +38,7 @@ inversions table says which of your assertions they already trust.
   finding with two resolutions (PR #30: "the flag follows the desk" vs "the
   move clears it with a row"), pick the one that reads as a rule the
   operator would recognise, write the reasoning beside the code, and put
-  the rule where its siblings are (CLAUDE.md's paragraph for the issue,
+  the rule where its siblings are (the subject's note in `docs/agents/`,
   the operating doc's bullet).
 - **One named test at the tier that can see it**, beside its siblings in the
   suite — not necessarily at the line they pointed at. Say where you put it.
@@ -67,7 +67,7 @@ inversions table says which of your assertions they already trust.
   for `host/`), the page checks that read the changed code, and the
   mutants. The full `npm test` runs once, at the SHA that ships, when
   costmo calls the release, and not at a review, yours or QA's (costmo,
-  2026-11-16; QA's decisions/0015; CLAUDE.md, Conventions, has the map of
+  2026-11-16; QA's decisions/0015; `docs/agents/which-suites.md` is the map of
   which suites a path reaches). PR #56's two rounds were answered that
   way.
   Read the channel before anything long: their clean-clone runs share this
@@ -191,6 +191,26 @@ rules are in CLAUDE.md, Conventions; this is the order.
 is the whole round and holds its write-up until told. At 775672c the
 answer was owed and not sent, and QA wrote "I have no word from you". The
 moment a push lands, say whether it is whole, file by file if not.
+
+## When QA measures before the push (0.19.2, 2026-12-13)
+
+QA may hold the push until it has measured the tree: fixes are handed over
+uncommitted, and costmo is asked once. One hand-over message holds:
+
+- the base commit, `git diff | shasum -a 256`, and the sha256 of each **new**
+  file, since `git diff` leaves those out (`git ls-files -o --exclude-standard`);
+- for each fix, what it stops **and what must still be shown or sent** (its
+  inverse), each a row;
+- the suites on exactly those bytes, with counts, and which ran before the last
+  edit if any did;
+- what was read in the code and not run, said as that.
+
+**The tree stands still until QA answers.** A row asked for meanwhile is written
+and proven in a copy and comes as the next hand-over, which says which one it
+replaces. Three hand-overs in 0.19.2, and each kept the one before it valid
+until it arrived. Say a red to QA **before** rerunning it, with the row's name.
+After the push, QA compares the commit with those bytes, and the full gate runs
+on the commit.
 
 ## What the channel gets
 

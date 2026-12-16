@@ -1469,8 +1469,34 @@ export function isWorking(h, lastTurn) {
   // ends the app's host at once) kept it as its last line, and read working
   // with no Claude Code until its next message (0.19.2, read there on
   // 0.18.6 too).
-  const runs = !h || !!(h.window_id || h.outside_pid);
+  //
+  // And for a desk's own Claude Code on a host that says each turn as it
+  // starts and ends (`turns`, 0.17.7), that word is the turn: there is no
+  // late hook to cover. After such a quit and a restart, a switch of
+  // conversation started a Claude Code, and the cut-off command, still the
+  // newest line, read working again with the desk idle, and a switch back
+  // was refused, until its next message (0.19.3, desktop-windows on 0.19.2).
+  // An editor's or a terminal's Claude Code (`outside_pid`) is still read
+  // by its newest line, and so is any desk of a host from before 0.17.7,
+  // which resets the state to idle at each registration.
+  const own = !!h?.window_id && !h?.outside_pid && !!h?.host_turns;
+  const runs = !h || (!own && !!(h.window_id || h.outside_pid));
   return h?.state === 'working' || (runs && lastTurn?.role === 'tool');
+}
+
+/**
+ * Whether what a desk was last asked (`u`, the operator's newest turn) is no
+ * longer being answered (0.19.3). An agent cut off before its first words (a
+ * quit, a stop) had been spoken to and never spoke, so its bubble said
+ * "Thinking…" over an idle desk until somebody wrote to it again
+ * (desktop-dev's walk). Only where the host's word is the turn (isWorking),
+ * and only HEARD_IDLE_MS after it was asked: a message is on the desk a
+ * moment before its turn starts.
+ */
+const HEARD_IDLE_MS = 30_000;
+export function turnOver(h, u, nowMs) {
+  if (!h?.host_turns || h.outside_pid || h.state === 'working') return false;
+  return nowMs - Date.parse(iso(u?.created_at)) > HEARD_IDLE_MS;
 }
 
 /**
@@ -4960,6 +4986,9 @@ export function buildFloor(store, live = null, sessions = null) {
       // handed this entry and read the row's field (hostAway).
       refused: h.host_refused ?? null,
       host_refused: h.host_refused ?? null,
+      // Its host says each turn as it starts and ends (0.17.7), so for its
+      // own Claude Code that word is the turn (isWorking, 0.19.3).
+      host_turns: !!h.host_turns,
       // Whose desk it is (board.relay v4): null for the owner's.
       operator: h.host_operator ? { op: h.host_operator, name: h.host_operator_name ?? null } : null,
       state: h.state,
@@ -5105,7 +5134,7 @@ export function buildFloor(store, live = null, sessions = null) {
         // that has just been given new work is indistinguishable from one still
         // grinding on the old. A fact, reported here; the floor picks the words.
         const u = here(store.deskLastUserTurn(channel, p.agent, onNow));
-        const heard = !!u && (!m || u.id > m.id);
+        const heard = !!u && (!m || u.id > m.id) && !turnOver(h, u, nowMs);
         const awaitingSince = iso(s?.awaiting_since);
         // Live means "heard from recently", never "still open" — see
         // SESSION_STALE_MINUTES for why both halves of that matter. The one
@@ -5664,6 +5693,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       { signins: req.body?.signin === true, signedOut: req.body?.signed_out === true });
     store.setHostOperator?.(hostId, hostGuest?.op ?? null, hostGuest?.name ?? null);
     store.setHostFiles?.(hostId, req.body?.files === true);
+    // `turns`: it says each desk's turn as it starts and ends (isWorking).
+    store.setHostTurns?.(hostId, req.body?.turns === true);
     // `teams`: it takes `team` work (New team: make the folders, write each
     // new one's CLAUDE.md, bind every agent). A host from before says
     // nothing and is refused a team in words (POST /api/floor/team).
@@ -9180,6 +9211,16 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const room = roomOr404(req, res);
     if (!room) return;
     const final = req.body?.final === true;
+    // The room's page reloading itself onto a new build (0.19.3, floorCarry
+    // in src/ui/floor.js): nothing is closing, so nothing about the meeting
+    // changes. Only this window's id goes, because the reloaded page has
+    // another; its /open a moment later says the new one. A window that never
+    // comes back leaves the room as a crashed one does (MEETING_LIVE_SECONDS).
+    if (!final && req.body?.reload === true && !room.ended_at) {
+      const w = windowOf(req);
+      if (w) store.dropMeetingWindow(room.id, w);
+      return res.json({ ok: true, ended: false, left: true, ...(room.standing ? { standing: true } : {}) });
+    }
     // A room window closing in the desktop app (0.17.8; costmo: closing a
     // meeting room's window "should stay in place and running"): the
     // meeting stands from now on, as a phone's does, so only End meeting

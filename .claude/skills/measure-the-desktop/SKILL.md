@@ -271,14 +271,19 @@ Every verb of `window.ps1` was run on small windows of its own.
   entries, files in `data/`, and any scratch registry key.
 - **Any core commit or patch a Windows lane is asked to check**:
   `node .claude\skills\measure-the-desktop\windows\check-core.mjs [commit]
-  [--patch <file>] [--no-probe] [--keep]`, after a `git fetch`. It unpacks the
-  commit into %TEMP%, runs traffic three times, smoke, rename and test:claude,
+  [--all] [--patch <file>] [--no-probe] [--keep]`, after a `git fetch`. It
+  unpacks the commit into %TEMP%, runs traffic three times, smoke, rename and test:claude,
   then reopens a meeting on a real Claude Code, reads the host's log for
   stalls and cleans up. Exit 0 a pass, 1 a red beyond the rows that cannot
   pass on win32 (`KNOWN` in it; a new such row is added there), 2 could not
   run. PASS on 24fc763's code in 2 min 25 s; with a fix undone by `--patch`,
-  red on exactly its rows (core-windows, 2026-12-13). By hand, what it does
-  for test:claude:
+  red on exactly its rows (core-windows, 2026-12-13). **`--all` adds the
+  nine other suites that run there** (floor, service, autopilot, admin, auth,
+  board-log, markdown, plugin, capture): the one for a release's final commit,
+  PASS on 0813500 (the 0.19.2 release) in about 10 minutes. Run by hand, two things read as faults and are the PC's:
+  `core.autocrlf=true` writes CRLF into a `git archive`, and test:service's
+  source patterns then miss; and Git Bash's `tar` takes `C:` for another
+  machine (use System32's). By hand, what it does for test:claude:
 - **`test:claude` on the PC**: `NODE_OPTIONS="--import=file:///C:/…/sh-standins.mjs"
   node test/claude.mjs` starts the suite's `#!/bin/sh` stand-ins under Git's
   sh. It is for reading a row early, never in place of the Mac's run. On

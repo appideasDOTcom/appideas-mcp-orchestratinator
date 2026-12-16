@@ -73,6 +73,9 @@ const CONFIG_FILE = process.env.ORCH_HOST_CONFIG ?? join(homedir(), '.orchestrat
 // seen (task 351), beside host.json; and the folder it runs in, kept, so
 // Claude Code's own list of projects gains one entry, not one a run.
 const CANARY_FILE = process.env.ORCH_CANARY_FILE ?? join(dirname(CONFIG_FILE), 'claude-canary.json');
+// Which conversations were handed to VS Code or a terminal (Desk.keepHanded),
+// by desk, so a restarted host still knows (0.19.3).
+const HANDED_FILE = process.env.ORCH_HANDED_FILE ?? join(dirname(CONFIG_FILE), 'handed.json');
 const CANARY_DIR = join(dirname(CONFIG_FILE), 'canary');
 /** Which folders' board-tool allow rule this machine's host wrote (task 352
  *  B, host/mcp.js), beside the desk-pid record, so Leave removes only that. */
@@ -358,6 +361,33 @@ class Host {
   notePids() {
     const rows = [...this.desks.values()].filter((d) => d.running).map((d) => ({ pid: d.proc.pid, cwd: d.cwd, session: d.sessionId ?? d.lastSessionId ?? null }));
     W.noteDeskPids(W.deskPidsFile(this.cfg.hostId), rows);
+  }
+
+  /** A desk's handoff as kept on disk (Desk.keepHanded), or null. */
+  handedFor(channel, agent) {
+    let all = {};
+    try { all = JSON.parse(readFileSync(HANDED_FILE, 'utf8')) ?? {}; } catch { return null; }
+    const h = all[`${channel}|${agent}`];
+    return h && typeof h.id === 'string' && Number.isFinite(h.at) ? { id: h.id, at: h.at, pid: null } : null;
+  }
+
+  /**
+   * Keep a desk's handoff, or forget it (null). Read, changed and written
+   * whole for the one desk, so another desk's entry is never lost; written
+   * beside and renamed, as the probe's results are, so a host ended halfway
+   * leaves the old file and never half of one. A write that fails is said
+   * and the handoff is kept in memory as before.
+   */
+  keepHanded(channel, agent, h) {
+    const key = `${channel}|${agent}`;
+    let all = {};
+    try { all = JSON.parse(readFileSync(HANDED_FILE, 'utf8')) ?? {}; } catch { /* absent or unreadable: written fresh */ }
+    if (h) all[key] = h; else if (key in all) delete all[key]; else return;
+    try {
+      mkdirSync(dirname(HANDED_FILE), { recursive: true });
+      writeFileSync(`${HANDED_FILE}.${process.pid}`, `${JSON.stringify(all, null, 2)}\n`);
+      renameSync(`${HANDED_FILE}.${process.pid}`, HANDED_FILE);
+    } catch (err) { warn(`which conversation ${agent} handed over could not be kept on disk (${err.message}); a restart of the host will forget it`); }
   }
 
   /**

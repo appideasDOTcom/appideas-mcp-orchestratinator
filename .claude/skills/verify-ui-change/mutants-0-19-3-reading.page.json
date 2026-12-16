@@ -1,0 +1,7 @@
+[
+ ["a reading with nothing new stands for ever", "src/ui/floor.js", "        if (r.heard && Date.now() - newAt > READ_QUIET_MS) {", "        if (false) {"],
+ ["slow pages are cut off: the wait is counted from the start", "src/ui/floor.js", "{ newAt = Date.now(); heardAt = got.at; }", "{ heardAt = got.at; }"],
+ ["Try again is never drawn", "src/ui/floor.js", "    $('p-read-again').classList.toggle('hidden', !r.error);\n", ""],
+ ["Try again draws what arrived a second time", "src/ui/floor.js", "    ui.reading = { ...r, rows: [], done: false,", "    ui.reading = { ...r, done: false,"],
+ ["a poll that fails ends the reading", "src/ui/floor.js", "        } catch { got = {}; }\n        if (!mine()) return;", "        } catch (e) { throw e; }\n        if (!mine()) return;"]
+]

@@ -412,6 +412,14 @@ try {
   assert(!isWorking(live, { role: 'assistant' }), 'a desk that has just spoken is not');
   eq([isWorking({ ...live, window_id: null, outside_pid: null }, { role: 'tool' }), isWorking({ ...live, window_id: null, outside_pid: 4242 }, { role: 'tool' })], [false, true],
      'with no Claude Code of the host\'s the last command is not a turn running, unless a terminal or an editor runs one (0.19.2)');
+  // 0.19.3: after a quit that said nothing (Windows) and a restart, a switch
+  // of conversation started a Claude Code and the cut-off command counted
+  // again. For a desk's own Claude Code on a host that says each turn, the
+  // host's word is the turn.
+  const turnsSaid = { ...live, host_turns: 1 };
+  eq([isWorking(turnsSaid, { role: 'tool' }), isWorking({ ...turnsSaid, state: 'working' }, { role: 'tool' }), isWorking({ ...turnsSaid, window_id: null, outside_pid: 4242 }, { role: 'tool' }), isWorking({ ...turnsSaid, outside_pid: 4242 }, { role: 'tool' }), isWorking({ ...live, host_turns: 0 }, { role: 'tool' })],
+    [false, true, true, true, true],
+    'a host that says each turn: its own Claude Code idle with a command as the last line is not working, and working when it says so; a terminal\'s or an editor\'s still goes by its last line, and so does a host from before 0.17.7 (0.19.3)');
   // Not hosted, and still working: an agent that reports through the hooks with
   // no host row is exactly this shape, and the floor has always drawn it busy
   // off its turns alone. Worth pinning, because "working" and "stoppable" part
@@ -1048,6 +1056,34 @@ try {
     eq(await seen(), ['working', true], 'a desk held by a terminal goes by its hooks, whatever the host last said');
     await hook('Stop');
     eq(await seen(), ['idle', false], 'and its Stop ends it');
+    // 0.19.3, desktop-windows on 0.19.2: a quit on Windows ends the host at
+    // once, so a command cut off mid-turn stays the newest line. After a
+    // restart a switch of conversation starts the desk's own Claude Code,
+    // and that line read working with the desk idle, so a switch back was
+    // refused until its next message.
+    await reg({ turns: true }, [{ ...TD, window: 'proc:5151', window_open: 'proc:5151' }]);
+    await ev({ type: 'turn', role: 'tool', text: 'Bash: npm test' });
+    eq(await seen(), ['idle', false], 'a host that says each turn, its own Claude Code idle, a cut-off command as the last line: not working (0.19.3)');
+    await reg({}, [{ ...TD, window: 'proc:5151', window_open: 'proc:5151' }]);
+    eq(await seen(), ['idle', true], 'a host from before 0.17.7 (no `turns`) still goes by the last line: its registration resets the state, and the line is the only word');
+    // An agent cut off before its first words has been spoken to and never
+    // spoke, so its bubble said "Thinking…" over an idle desk (0.19.3).
+    const spokenTo = async () => !!(await floor()).channels.find((c) => c.channel === CH)?.desks.find((x) => x.agent === 'turner')?.heard;
+    const { default: Database } = await import('better-sqlite3');
+    const age = (secs) => { const db = new Database(DB_PATH); db.prepare(`UPDATE turns SET created_at = datetime('now', ?) WHERE channel = ? AND agent = 'turner' AND role = 'user'`).run(`-${secs} seconds`, CH); db.close(); };
+    const OWN = [{ ...TD, window: 'proc:5151', window_open: 'proc:5151' }];
+    await reg({ turns: true }, OWN);
+    await ev({ type: 'turn', role: 'user', text: 'a question nobody answered' });
+    eq(await spokenTo(), true, 'a message just given to an idle desk reads as heard: its turn is about to start');
+    age(60);
+    eq(await spokenTo(), false, 'a minute on with its turn over and no answer (cut off by a quit), it is not being thought about (0.19.3)');
+    await ev({ type: 'state', state: 'working' });
+    eq(await spokenTo(), true, 'in a long turn that has said nothing yet, it still is');
+    await ev({ type: 'state', state: 'idle' });
+    await reg({ turns: true }, [{ ...TD, outside_pid: 5252 }]);
+    eq(await spokenTo(), true, 'a terminal\'s or an editor\'s Claude Code, which the host cannot hear, keeps the old rule');
+    await reg({}, OWN);
+    eq(await spokenTo(), true, 'and so does a host from before 0.17.7');
     await reg({ turns: true }, []);
   }
 
@@ -5621,6 +5657,24 @@ try {
       const both = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], window: 'both-win' })).body.room;
       eq((await op('/api/floor/meeting/end', { id: both.id, window: 'both-win', stand: true, final: true })).body.ended, true, 'and final with stand still ends it: End meeting outranks the window\'s stand');
       eq((await fetch(`${HOST}/api/floor`).then((x) => x.json())).meetings.filter((x) => [stood.id, plain.id, both.id].includes(x.id)), [], 'none of the three is left on the open list');
+
+      // The page reloading itself onto a new build (0.19.3): not a close. Said
+      // as one in the app, it made every open room standing, and the app's
+      // next launch did not bring the room back (desktop-dev 11871).
+      const fresh = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], window: 'old-page' })).body.room;
+      const reads = async (rid) => { const f = await fetch(`${HOST}/api/floor`).then((x) => x.json()); const m = f.meetings.find((x) => x.id === rid); return m ? [m.standing, m.held, m.held_other ?? false, m.shown, f.meetings_held.some((x) => x.id === rid)] : null; };
+      r = await op('/api/floor/meeting/end', { id: fresh.id, window: 'old-page', final: false, reload: true });
+      eq([r.body.ended, r.body.standing ?? false], [false, false], 'a room\'s page reloading itself neither ends its meeting nor makes it stand');
+      eq(await reads(fresh.id), [false, false, false, true, false], 'and the meeting reads as it did, its window shown');
+      eq((await op('/api/floor/meeting/open', { id: fresh.id, window: 'new-page' })).body.others, 0, 'the page that went is no window on it: the reloaded one is alone there');
+      eq((await op('/api/floor/meeting/hold', { id: fresh.id, window: 'new-page' })).body.held, true, 'the app quitting after such a reload holds the meeting');
+      eq(await reads(fresh.id), [false, true, false, false, true], 'and it is one the app\'s floor opens again at its next launch');
+      eq((await op('/api/floor/meeting/end', { id: fresh.id, final: true, reload: true })).body.ended, true, 'End meeting ends it, whatever else is said with it');
+      const kept = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], hold: true })).body.room;
+      await op('/api/floor/meeting/open', { id: kept.id, window: 'old-page' });
+      r = await op('/api/floor/meeting/end', { id: kept.id, window: 'old-page', final: false, reload: true });
+      eq([r.body.ended, r.body.standing, (await reads(kept.id))?.[0]], [false, true, true], 'a standing meeting\'s page reloading leaves it standing');
+      await op('/api/floor/meeting/end', { id: kept.id, final: true });
     }
     {
       // Nudges for a phone (board.mobile, "nudges"; task 416, costmo

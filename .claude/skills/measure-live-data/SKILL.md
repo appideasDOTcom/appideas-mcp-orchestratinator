@@ -1,6 +1,6 @@
 ---
 name: measure-live-data
-description: Put numbers behind a design choice before building it — read the live board's database read-only inside its container, read the transcripts on the host's disk with the host's own parser, and set the two against each other. Use when a task says "measure first", when two stores could answer the same question (the board's `turns` and `agent_sessions` versus the JSONL on a host), and before claiming how much of anything the board has. Also for dating something that happened before anything recorded its time (an untimed host-log stretch, a past burst): anchoring the log's order to admin_events, turn lag, what ran on this machine when, and the machine's other clocks.
+description: Put numbers behind a design choice before building it — read the live board's database read-only inside its container, read the transcripts on the host's disk with the host's own parser, and set the two against each other. Use when a task says "measure first", when two stores could answer the same question (the board's `turns` and `agent_sessions` versus the JSONL on a host), and before claiming how much of anything the board has. Also for dating something that happened before anything recorded its time (an untimed host-log stretch, a past burst): anchoring the log's order to admin_events, turn lag, what ran on this machine when, and the machine's other clocks. Also counts the files a browser saves while a window is open on a board (saved-files.sh), for any change to what a page polls.
 ---
 
 # Measuring what the board and the disk actually hold
@@ -38,6 +38,21 @@ many rows, sessions and desks; how many conversations are on disk; how many
 of those the board has any row for; what it costs to read them all. For the
 question in hand, copy one and add to it. Keep the output files out of the
 repo.
+
+**The desktop app's board is a third place, and since 2026-11-08 it is the one
+with costmo's work in it**: `~/Library/Application Support/Orchestratinator/board/orchestratinator.db`,
+every message since 2026-10-01. `sqlite3 -readonly` on it answered "database is
+locked". This opens it without a lock and writes nothing:
+
+```bash
+DB="$HOME/Library/Application Support/Orchestratinator/board/orchestratinator.db"
+U="file:$(printf %s "$DB" | sed 's/ /%20/g')?immutable=1"
+sqlite3 "$U" "select id, created_at, from_agent, substr(body,1,300) from messages where body like '%K10C%' order by id"
+```
+
+`immutable=1` does not read the newest rows, still in the write-ahead file, so
+take today's messages from `poll_messages`. This is how "has this ever been
+tested?" is answered: the results are in old messages (2026-12-15).
 
 Both are read-only and neither touches the host or restarts anything. Open
 the database `{ readonly: true }`, always: it is the operator's live board.
@@ -198,6 +213,30 @@ better-sqlite3's `backup()`, and delete it after: it is his board. Two
 traps: a hidden window's timers drop to one a minute unless Chrome is told
 not to throttle them (the script does; check the read counts), and the
 first Chrome start on a loaded machine can outlast drive.mjs's wait.
+
+## What a window leaves on the disk (0.19.2, 2026-12-14)
+
+```bash
+.claude/skills/measure-live-data/saved-files.sh tree       # or a tag: v0.18.6
+```
+
+A scratch board, one agent message every 2 s, a hidden Chrome with a profile of
+its own, about 2.5 minutes. PASS is a count that settles. 0.19.2 read 38, 122,
+206 (FAIL) where 0.18.6 read 15, 15, 15: every `?since=<rev>` answer had an
+address of its own and became a file, and the desktop app's next start waited
+5 s to delete them. The round had counted bytes sent, many times, and never
+this. **Run it for any change to what a page polls or how /api answers**, beside
+`load-before-after.sh`. It fails on 0.19.2 until the first entry of
+docs/backlog.md is in.
+
+For a real app, read only: `ls ~/Library/Application\ Support/Orchestratinator/Cache/Cache_Data | wc -l`
+twice, some minutes apart, and `command grep -l -a -F '/api/floor?since' <that folder>/*`
+to see which addresses they are.
+
+**What it costs over the internet is the service's side**: a change to what
+travels, or to how the service relays it, is read against a board on the *last
+release* too. 0.19.2's walk had only new boards in it, and an 0.18.6 page turned
+out to cost up to 6.4 MB a minute once its 304s went.
 
 ## Reporting it
 

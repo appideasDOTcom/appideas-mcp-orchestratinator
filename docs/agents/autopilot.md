@@ -1,0 +1,163 @@
+# Autopilot (auto-nudge)
+
+## Auto-nudge: the board keeps agents working (issue #71, 2026-12-02)
+
+costmo's brief: "keep your agents working … reduce the number of times the
+operator needs to nudge or get involved", on Docker, desktop and mobile,
+switched for one agent, a team (whole or select) or a meeting (all or
+select). **It is not an agent loop and is never called one in anything an
+operator reads**: the control is "Autopilot" everywhere it is named
+(costmo, 2026-12-02, by dialog, over the brief's first word "Auto-nudge",
+which stays only in a conversation's "Auto-nudged <name>" line and the
+words agents receive), its description his own: "Keeps your work moving
+forward by nudging agents when something is waiting for them." The public
+line is "Keep your agents working". `autopilot` is the code name. Contract **`board.autopilot`**
+(`docs/contracts/board.autopilot.json`).
+
+- **The board sends the nudge, not Claude Code's `/loop`** (his ruling of
+  2026-11-30, measured in the issue: an agent-run tick is a whole turn that
+  re-reads the desk's context with nothing waiting, dies with the process,
+  and stops only if the agent obeys). `autopilotDue` in `src/floor.js` is
+  the rule, pure; `askAutopilot` runs it on the five-second timer beside
+  `askWakes`, over `buildFloor`'s own desks, so "idle", "asking" and
+  "nudgeable" are derived once. Nothing is built while no agent's is on.
+- **State is a row an agent** (`desk_autopilot` in `src/db.js`), with its
+  counters, because the app restarts its board at every launch. Not in
+  backups. A seat that ends takes it (`unseat`); a desk hidden or a floor
+  archived turns it off at the next look, audited.
+- **The interval is a per-agent menu** (his pick by dialog, over one fixed
+  number: 1, 5, 15, 30 min, 1 hour, 5 by default), and it is a floor
+  between two nudges to one agent, a bell rung by hand included ("Nudge at
+  most every"). It is not a timer: nothing is sent on it alone.
+- **Three pauses, each said on the agent with a code and a count**: `stale`
+  (3 nudges for the same work), `runaway` (50 with nothing from an operator
+  on the team: his pick over the issue's 20), `away` (8 h with nothing from
+  an operator on the board; paused and not off, site-designer's, so "Resume
+  n paused" brings a team back). On again resumes, and so does any
+  deliberate nudge by the agent's own operator (`chatTo`).
+- **Autopilot changes nobody's Needs you** (costmo, 2026-12-02, 0.17.3,
+  reversing 0.17.2's "an agent the board is nudging needs nobody": "The
+  autopilot status should also not change the 'Needs you' status. If an
+  agent is nudgeable, the operator should have a path to nudge ahead of
+  'schedule'"; his phone's Needs you was blank with every agent on
+  Autopilot). An agent on it with something waiting is `due`, has its
+  `needs[]` row, and counts in the page's `deskNudgeable` (the app's bell,
+  tabs and Dock through `orchAttention`) and every Nudge all. The quiet time
+  after a nudge follows only the operator's own (`live.nudgedAuto` holds
+  the keys whose last nudge was Autopilot's). A paused one's row carries
+  `autopilot_paused`. The desktop app needed no code either way. Do not
+  bring back the exclusion. An operator's nudge sent while an auto-nudge
+  waits in the same turn reaches Claude Code and is joined by it into one
+  user record, Autopilot's words then the bare "nudge" (desktop-dev,
+  2.1.332, 0.17.3); `fromOf` marks that record by its first words, as
+  Autopilot's. **Did Autopilot nudge X?** is
+  `diagnose-handoff/autopilot-read.cjs`.
+- **What the nudge says was measured on a real Claude Code, and the first
+  words failed** (desktop-dev, sim1, 3 of 3): told only "poll your messages
+  and list your open tasks", each agent read its mail and then asked the
+  operator whether to reply, with nothing due and nothing on Needs you.
+  `autoText` now says auto-nudge is on, the operator may not be reading,
+  act on what is yours without asking here, questions for agents go on the
+  board, stop only for what needs the operator. Re-measured: the agent
+  replied on the board in 12 s and left a status. The playbook's §8 says
+  the same to agents. Do not shorten those words without measuring again.
+- **A working agent gets one nudge for new work, mid-turn** (costmo,
+  2026-12-02, reversing the first build's "only when idle": "Sometimes
+  agents get corrections to current work, and they check messages between
+  scripts … If we wait to deliver nudges, re-doing work is going to be very
+  common"). Not for the work it was last nudged for, not right after a
+  person's bell, not held to the interval, and no more until it is idle
+  (`busySent`, `autoBusy` in memory: a restart mid-spell can send one more).
+  No alert. Do not go back to holding nudges to a turn's end.
+- **Auto-nudges have their own per-host spacing** (`lastAuto`), apart from
+  the wake's: sharing it, the first one waited 62 s behind three asleep
+  desks being started.
+- **A turn the board sent is marked `nudge: 'autopilot'`** (`fromOf`), drawn
+  as one quiet line ("Auto-nudged Bo · 6s"), never his bubble, and it is a
+  desk's own line in a meeting's transcript, not a message "you" sent.
+- **The page** (brief v0.2 on): nothing new stands on a desk. The bell is
+  in a ring while on and the ring is four amber dashes while paused (the
+  ring never dims with a blocked bell); the switch is on the nameplate
+  card, the room header's "autopilot" (left of select desks) and the
+  meeting bar's airplane, the last two opening one list in the app's dialog
+  (Everyone with a mixed mark, a row an agent, Resume). While any is
+  paused the label is "autopilot · 1 paused", else "n of m": the long
+  form ran into a three-desk storey's stats, and colour alone is a pause
+  unsaid. Caution as words is `--caution-ink` in the light theme (`--busy`
+  is 3.6:1 on white). Its DOM code is "auto-nudge: the drawing"; the lifted
+  section must stay pure (it sits inside a section `test:floor` lifts, and
+  a listener there was `document is not defined`).
+- **Everyone is the one-click stop** (costmo, 2026-12-02, by dialog, QA's
+  #75 F1): a press on a mixed Everyone turns everyone OFF, and only all off
+  turns everyone on (`autoEveryonePress`, lifted). A checkbox's own toggle
+  took mixed to on, so with "2 of 6" showing, the control in reach for
+  "stop it" switched four more agents on. The press reads the switch as
+  drawn (`data-state`) and writes the new state at once: the list is
+  redrawn only when the board answers, and a second press in that gap sent
+  the same thing again (R1). Do not bring back the checkbox's toggle.
+- **The meeting room's control is an airplane, with no word** (costmo,
+  2026-12-02, by dialog, picked from a mock-up of a bell in its ring, a
+  rocket and an airplane, each with and without a ring; site-designer's
+  drawing). The row is hint · Nudge all · Autopilot · clip · prompts ·
+  Send: Nudge all leftmost and Send rightmost, because the most used
+  buttons do not belong in the middle. Colour is the state: none the
+  clip's ink (`--muted`), some amber (`--caution-ink`), all `--accent`;
+  any paused amber, with the plane at two thirds inside the four-dash ring
+  a paused desk wears (a bare plane drawn dashed did not read). The words
+  are its `aria-label` and title ("Autopilot off", "Autopilot · 1 of 2
+  on", "Autopilot · 1 paused"). Hover thickens the stroke and changes no
+  colour: the clip's hover turns amber, which would read as "some". The
+  path is Lucide's "plane" (ISC); core has no notices file, so the notice
+  is a comment beside `AUTO_PLANE_PATH` and travels with the page.
+- **A meeting bar measures after it writes the hint** (QA, R2, a
+  regression from 0.17.1): the hint shares `.p-actions`, so whether Nudge
+  all's names are cut is read after `.p-hint` is written. Read before it,
+  the long "Only … hear" hint of the choice being left squeezed "Nudge all"
+  into a cut once the Autopilot control took the row's slack, and its hover
+  kept the label (check-plate-fit). Anything new in that row changes its
+  widths; run check-plate-fit for it.
+- Tested by **`test:autopilot`** (the rule, the route, the guards and a
+  restart on a stand-in host; the page's lifted rules), `test:service` (a
+  guest), **check-autopilot.mjs** (the page, a meeting room included),
+  mobile-scratch-board's `check.sh` ("auto-nudge", on the real host), and
+  `mutants-autopilot.suite.json`. `board.sh autopilot` seeds one of every
+  state for a phone.
+- **Owed**: a guest's view was never shot. (The page's count of a
+  just-nudged agent follows the board's `due` since 0.17.4.)
+- **The away pause is a setting, Never by default, and the operator
+  coming back ends it** (0.17.5; costmo, 2026-12-03, after the first night
+  the 8 h pause was seen on his board, 14:01Z, every agent paused, and his
+  acts after it resuming nobody). His question was whether staying awake
+  is dangerous here. It is not: the board nudges only an agent with real
+  work waiting, never on a timer of its own, and the two guards against
+  agents answering each other all night stay (stale 3, runaway 50).
+  site-designer, who proposed the away pause, confirmed its reason was the
+  morning-after explanation, not safety. So:
+  - **Settings ▸ "Pause Autopilot when nobody's here"**: Never (default) or
+    after 1, 2, 4, 8, 12, 24, 48 hours (site-designer's menu; the board
+    takes any whole hour 0–48). A board setting (`autopilot.away_hours`,
+    `POST /api/admin/autopilot`), owner-only, in the General section, so the
+    app's General tab has it with no app code. Not on the phone (his pick by
+    dialog). `ORCH_AUTOPILOT_HOUR_MS` is the suites' seam; the old
+    `ORCH_AUTOPILOT_AWAY_MS` is gone.
+  - **Any operator act resumes every agent paused away or runaway**
+    (`noteOperator` → `resumePaused`; his pick by dialog for runaway, "Keep,
+    lift on return"). Never a guest's (`operatorAct`). stale stays: it is
+    about the agent's work.
+  - **Set to Never, an agent paused away resumes at the next look** (an
+    upgrade from 0.17.4 included).
+  - **Any message from its own operator resumes an agent from any pause**,
+    not only the bell's word.
+  The wider wish of that morning ("new work wakes a desk even with no
+  operator back") is what Never gives by default.
+- **Measured on a real Claude Code** (2026-12-02, QA's #435, a scratch
+  board, the tree's host, one `claude -p` desk on haiku): off with mail
+  waiting, nothing sent in 75 s; on with nothing waiting, nothing in 80 s;
+  new mail mid-turn drew one auto-nudge between tool calls (1 tool call
+  before it, 8 after, all five `sleep`s run, no error), the agent replied
+  on the board and went on; mail after that drew no second one in the
+  turn; at the turn's end the after-spell rule sent one at once, the agent
+  replied without asking, and nothing more. Not explained, and seen in 2 of
+  2 runs (so `autopilot-probe.sh` reproduces it): `/api/floor` read the
+  desk `working: false` just after the nudge landed, mid-turn, and `true`
+  4 s later. Nothing sent changed.

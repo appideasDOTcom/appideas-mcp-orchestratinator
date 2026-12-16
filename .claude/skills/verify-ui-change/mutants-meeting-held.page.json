@@ -2,7 +2,7 @@
  [
   "a room's window ends its meeting on close even when the app said it is quitting",
   "src/ui/floor.js",
-  "(ui.meeting?.held ? leaveHeld() : IN_APP_UA ? standHere() : endMeeting({ closing: true }))",
+  "(ui.meeting?.held ? leaveHeld() : ui.reloading ? standHere({ reload: true }) : IN_APP_UA ? standHere() : endMeeting({ closing: true }))",
   "(endMeeting({ closing: true }))"
  ],
  [

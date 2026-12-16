@@ -86,7 +86,9 @@ export class Desk {
     this.editorFor = null;        // the conversation editorOpens is about
     this.editorOpens = null;      // whether VS Code can open it (W.editorOpens): true, false, null unknown
     this.outsidePid = null;
-    this.handed = null;           // the conversation Open in VS Code or Open in Claude gave away (handOff)
+    // The conversation Open in VS Code or Open in Claude gave away (handOff),
+    // as the host kept it on disk: a restarted host still knows (0.19.3).
+    this.handed = host.handedFor?.(channel, agent) ?? null;
     this.heardIn = new Map();     // pid -> what spokenIn has read of another Claude Code's conversation here
     this.offset = 0;
     this.subOffsets = new Map();
@@ -187,7 +189,7 @@ export class Desk {
       this.attach(proc);
       proc.start();
       this.proc = proc;
-      this.handed = null;
+      if (this.handed) this.keepHanded(null);
       this.sessionId = id;
       this.host.notePids?.();
       if (id && id !== this.lastSessionId) await this.follow(id, 'tail');
@@ -492,6 +494,7 @@ export class Desk {
       this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, message: plan.error, code: plan.code, command: cmdName }, true);
       return plan;
     }
+    const before = this.proc;   // what was running when the message came (below)
     const up = await this.ensure();
     if (!up.ok) {
       this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, message: up.error, code: up.code ?? null, command: cmdName }, true);
@@ -524,8 +527,33 @@ export class Desk {
       }, true);
       return { ok: true };
     }
-    const wasWorking = this.proc.working;
-    const r = await this.proc.send(plan.text);
+    let proc = this.proc;
+    let wasWorking = proc.working;
+    let r = await proc.send(plan.text);
+    // Its Claude Code ended before it took the message (0.19.3, QA's 0.18.6
+    // review): it was running when the message came, so it was written in
+    // and then lost with the process, and the floor said "not delivered" for
+    // a desk the next message would have started. Started again here, on the
+    // same conversation, and sent once more. Never after an end the host
+    // made (`byHost`), which was meant. That is rare: what is asked for waits in
+    // line behind the message, and only a rescan off the watch's own loop
+    // (letGoIfReleased, for another desk) can end this one meanwhile. Nor
+    // once the conversation was handed to VS Code or a terminal, which a
+    // start would take back. Nor for one this message started: a Claude Code
+    // that ends as it starts ends again, and each message then started two
+    // and said its crash loop twice (state-probe's C, on a real one). And
+    // only once, so one that ends on every message is said as before. Not
+    // taken is not a reply: no replayed record of it was read (agent.js
+    // send), so the words are not in the conversation twice.
+    if (!r.ok && proc === before && (r.code === 'exited' || r.code === 'no_process') && proc.exited && !proc.byHost && !this.handed && !this.host.stopping) {
+      const again = await this.ensure();
+      if (again.ok && this.proc && this.proc !== proc) {
+        log(`${this.label}: its Claude Code ended before it took a message, so the host started it again and sent the message once more`);
+        proc = this.proc;
+        wasWorking = proc.working;
+        r = await proc.send(plan.text);
+      }
+    }
     if (!r.ok) {
       this.host.emit({ type: 'error', channel: this.channel, agent: this.agent, message: `not delivered: ${r.error}`, code: r.code ?? 'not_delivered', command: cmdName }, true);
       return r;
@@ -549,6 +577,9 @@ export class Desk {
     if (!this.proc) return;
     const proc = this.proc;
     this.stopping = true;
+    // Ended by the host: a message that meets this end is not sent again
+    // into a new Claude Code (say).
+    proc.byHost = true;
     await proc.stop();
     // A turn the stop cut off is said (task 348 F4, pc-developer and QA,
     // measured): the stop suppresses agent_exited, so the floor showed the
@@ -659,7 +690,19 @@ export class Desk {
    * conversation handed over, the panel showed it from then on, and Open on
    * the floor resumed it (QA's F11 on #94, desktop-windows' walk).
    */
-  handOff(id) { this.handed = id ? { id, at: Date.now(), pid: null } : null; }
+  handOff(id) { this.keepHanded(id ? { id, at: Date.now(), pid: null } : null); }
+
+  /**
+   * Kept on disk as well as here (0.19.3, QA's 0.18.6 review): `handed` was
+   * in memory, so a host restarted after Open in VS Code or Open in Claude
+   * forgot the handoff, and an old Claude tab VS Code put back in the folder
+   * could take the desk, as before F11. The pid is not kept: a restarted
+   * host finds it again in the roster (watch).
+   */
+  keepHanded(h) {
+    this.handed = h;
+    this.host.keepHanded?.(this.channel, this.agent, h ? { id: h.id, at: h.at } : null);
+  }
 
   /** Follow the conversation spokenIn heard somebody in, from where it says. */
   async followOther(h) {
@@ -760,7 +803,7 @@ export class Desk {
         if (pick) await this.followOther(pick.heard);
       } else {
         const newest = pinnedOther ?? its ?? others.reduce((a, b) => ((b.startedAt ?? 0) > (a.startedAt ?? 0) ? b : a));
-        if (its) handed.id = its.sessionId;
+        if (its && handed.id !== its.sessionId) this.keepHanded({ ...handed, id: its.sessionId });
         if (newest.sessionId && newest.sessionId !== pinned) await this.follow(newest.sessionId, (newest.startedAt ?? 0) >= this.since);
       }
     }

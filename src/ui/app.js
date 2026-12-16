@@ -3102,17 +3102,65 @@ function interruptLines(u) {
 /**
  * Reload once the server answers as the build an update asked for. Only for
  * an update, and only when this page was loaded from another build, so the
- * page that has already reloaded does not reload again, and a deploy done by
- * hand reloads nobody's page under them.
+ * page that has already reloaded does not reload again. Any other change of
+ * build (a deploy by hand, the desktop app's update) is reloadsForBuild's,
+ * and waits for nobody to be using the page.
  */
 function reloadsFor(pageCommit, answeredCommit, run) {
   return !!(run && pageCommit && answeredCommit && answeredCommit === run.commit && pageCommit !== answeredCommit);
+}
+
+/**
+ * The board's build as a page reads it off /api/state: its version and its
+ * commit (null on a board with no git, the desktop app's).
+ */
+function boardBuild(state) {
+  const v = state?.server?.version;
+  return v ? `${v} ${state.server.commit ?? ''}`.trim() : null;
+}
+
+/**
+ * Reload when the board this page is on now runs another build than it did
+ * at the page's first read, and nobody is using the page (0.19.3, QA 11536).
+ * The update button reloads only a page that started the update itself, and
+ * a board the desktop app runs never has one, so a window open on another
+ * computer kept the old page until somebody reloaded it: a page from before
+ * 0.19.2 reads the whole log every 2.5 s. Against the first read, never the
+ * page's own build, so a page another server served (the service's, for a
+ * guest) is reloaded once for a change and never in a loop.
+ */
+function reloadsForBuild(pageBuild, answeredBuild, quiet) {
+  return !!(quiet && pageBuild && answeredBuild && pageBuild !== answeredBuild);
+}
+
+/**
+ * Nobody is using the page: no dialog open, and no key, click, touch or
+ * scroll for QUIET_MS. A draft in a chat box is kept across a reload
+ * (floor.js, draftKey), but a half-typed dialog or other field, files added
+ * to a message and not sent, or the place a reader scrolled to is not. So
+ * those hold it, and so does what is begun and not sent (`begun`), wherever
+ * the cursor is: a question part answered, the reason for a refusal, an id or
+ * a building being renamed. Read from the cursor alone, a click on the
+ * question's own text was enough to lose the answers (QA, 0.19.3 task 568).
+ * Others make it wait longer: with something in hand (the cursor
+ * in a chat box or an empty field, a conversation open to read, agents being
+ * selected) the page is in use until HELD_QUIET_MS has passed untouched.
+ * Never for ever: a window left for the day has its cursor in the chat box
+ * it was last typed in, and that is the window this is for.
+ */
+const QUIET_MS = 10_000;
+const HELD_QUIET_MS = 120_000;
+/** `idle`: ms since the last touch. `field` is what has the cursor: null, 'kept' (its words survive a reload, it is empty, or it is the log's filter) or 'words'. */
+function quietEnough(idle, { dialog = false, field = null, files = false, begun = false, inHand = false } = {}) {
+  if (dialog || files || begun || field === 'words') return false;
+  return idle >= (field || inHand ? HELD_QUIET_MS : QUIET_MS);
 }
 
 /* ---------- updates: the dialog ---------- */
 
 const upd = {
   pageCommit: null,   // the build this page was loaded from: the first state's
+  pageBuild: null,    // the board's version and commit at the first state (boardBuild)
   watching: null,     // the run whose server step this page is waiting out
   away: false,        // the board did not answer the last health read
   error: null,        // a refused Check now / Update, in words
@@ -3208,9 +3256,38 @@ function updatePanel(u) {
     ${upd.error ? `<div class="set-err">${esc(upd.error)}</div>` : ''}`;
 }
 
+/** What the page has in hand now, for quietEnough. */
+let lastTouch = Date.now();
+for (const t of ['keydown', 'pointerdown', 'wheel', 'touchstart', 'input']) addEventListener(t, () => { lastTouch = Date.now(); }, { capture: true, passive: true });
+/**
+ * A name typed over an id or a building's and not saved. A field opened and
+ * left as it was has nothing to lose, so it holds nothing by itself. The
+ * building's is for Settings as a page of its own, where no dialog holds it.
+ */
+function renameBegun() {
+  const ed = ui.idEdit;
+  if (ed?.value && ed.value !== (ed.kind === 'channel' ? ed.channel : ed.agent)) return true;
+  return [...el.setBody.querySelectorAll('.bld-name-input')].some((i) => i.value.trim() && i.value !== i.defaultValue);
+}
+function pageQuiet() {
+  const a = document.activeElement;
+  const typing = !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+  const floor = window.floorInHand?.() ?? {};
+  // The log's filter is a way of looking, not something being written: left
+  // with words in it, it holds the page two minutes and not for ever.
+  const filter = a === el.filterText || a === el.filterChannel;
+  return quietEnough(Date.now() - lastTouch, {
+    dialog: !!document.querySelector('dialog[open]'),
+    field: !typing ? null : a.id === 'p-text' || filter || (a.tagName !== 'SELECT' && !String(a.value ?? a.textContent ?? '').trim()) ? 'kept' : 'words',
+    files: !!floor.files, begun: !!floor.begun || renameBegun(), inHand: !!floor.inHand,
+  });
+}
+
 function renderUpdate(state) {
   const u = state?.update ?? null;
   upd.pageCommit ??= state?.server?.commit ?? null;
+  upd.pageBuild ??= boardBuild(state);
+  if (reloadsForBuild(upd.pageBuild, boardBuild(state), pageQuiet())) { window.floorCarry?.(); location.reload(); return; }
   const b = updateButton(u);
   el.updBtn.hidden = !b;
   if (b) { el.updBtn.textContent = b.label; el.updBtn.title = b.title; el.updBtn.classList.toggle('busy', updRunning(u.run)); }

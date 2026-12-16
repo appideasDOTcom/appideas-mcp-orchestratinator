@@ -274,6 +274,9 @@ function fixture() {
  *   signed-out.flag  signed out, as 2.1.329 is: every message is answered
  *                    "Not logged in", for as long as this process runs
  *   version.flag     what --version says
+ *   lose-next.flag   read at each message: the next message is never taken
+ *                    (no receipt, no echo) and the process ends with code 3;
+ *                    the flag goes with it. lose-all.flag: every message
  */
 const STAND_IN_SRC = String.raw`const fs = require('fs');
 const path = require('path');
@@ -471,6 +474,10 @@ require('readline').createInterface({ input: process.stdin }).on('line', async (
   if (r.type !== 'user') return;
   const text = typeof r.message.content === 'string' ? r.message.content : JSON.stringify(r.message.content);
   logIn({ type: 'user', text });
+  // Ended before it took the message (0.19.3): what a Claude Code that was
+  // already on its way out does to a message written into it.
+  if (fs.existsSync(path.join(FIX, 'lose-all.flag'))) process.exit(3);
+  if (fs.existsSync(path.join(FIX, 'lose-next.flag'))) { fs.rmSync(path.join(FIX, 'lose-next.flag'), { force: true }); process.exit(3); }
   const hold = /^HOLD (\d+)/.exec(text);
   if (hold) await new Promise((res) => setTimeout(res, Number(hold[1])));
   // The receipt, as 2.1.330 gives it (after HOLD's delay, which is how a
@@ -684,6 +691,9 @@ function startHost(id = 'host-test-1', extraEnv = {}, { ipc = false } = {}) {
       ORCH_HOST_ID: id, ORCH_HOST_NAME: 'Test Mac',
       ORCH_HOST_CLAUDE: `${FIX}/claude`,
       ORCH_HOST_WATCH_MS: '300', ORCH_HOST_CONFIG: '/nonexistent/host.json',
+      // Which conversations were handed to VS Code or a terminal (0.19.3),
+      // kept across a restart of the host.
+      ORCH_HANDED_FILE: `${FIX}/handed.json`,
       // A message's attachments are written here (host/uploads.js), not
       // beside a host.json that does not exist.
       ORCH_HOST_UPLOADS: `${FIX}/uploads`,
@@ -1273,6 +1283,39 @@ try {
   // (read at the end of them, it read 4: the rows' own starts).
   eq((await launchedSince(argvAt)).length, 1, 'one Claude Code started for it');
 
+  // 0.19.3 (QA's 0.18.6 review): a message that meets its Claude Code on its
+  // way out. It was running when the message came, so the message went into
+  // it and was lost with it, and the floor said "not delivered" for a desk
+  // the next message would have started.
+  {
+    writeFileSync(join(FIX, 'lose-next.flag'), '1');
+    argvAt = argvLog().length;
+    mark = await lastId();
+    eq((await chat('free', 'lost then found')).status, 200, 'a message that its Claude Code ends before taking is taken by the floor');
+    assert(await until(async () => ((await newRows(mark)).some((r) => r.text === 'ECHO:lost then found') ? true : null), 15000), 'and answered: the host started it again on the same conversation and sent the message once more (0.19.3)');
+    const rows = await newRows(mark);
+    eq([rows.filter((r) => /not delivered/.test(r.text ?? '')).length, rows.filter((r) => r.text === 'ECHO:lost then found').length], [0, 1], 'with no "not delivered", and answered once');
+    const relaunched = await launchedSince(argvAt);
+    eq(relaunched.map((l) => l.split(' ').slice(-2).join(' ')), [`--resume ${SESSION_ID}`], 'one Claude Code started for it, resuming the same conversation');
+    eq(received().split('\n').filter((t) => t === 'lost then found').length, 2, 'the words went to the one that ended and to the new one: the first never took them');
+  }
+  // And only once: a Claude Code that ends on every message is said as before.
+  {
+    writeFileSync(join(FIX, 'lose-all.flag'), '1');
+    argvAt = argvLog().length;
+    mark = await lastId();
+    await chat('free', 'lost for good');
+    const failed = await until(async () => (await newRows(mark)).find((r) => /not delivered/.test(r.text ?? '')) ?? null, 15000);
+    assert(!!failed, `a message lost twice is said as not delivered — ${failed?.text}`);
+    eq((await launchedSince(argvAt)).length, 1, 'after one start again, never more (0.19.3)');
+    rmSync(join(FIX, 'lose-all.flag'), { force: true });
+    // A turn that finishes ends the quick-end count, so the crash-loop rows
+    // below start from nothing.
+    mark = await lastId();
+    await chat('free', 'after the losses');
+    assert(await until(async () => ((await newRows(mark)).some((r) => r.text === 'ECHO:after the losses') ? true : null), 15000), 'and the next message, with nothing lost, is answered');
+  }
+
   // A Claude Code that ends within seconds of every start (QA's 0.17.1 owed
   // item, 0.17.6): the first end is the quiet line; the second in a row
   // stands as an error, because the next message does not start it again.
@@ -1280,12 +1323,16 @@ try {
     await quitByHand();
     writeFileSync(join(FIX, 'die-at-start.flag'), '1');
     mark = await lastId();
+    argvAt = argvLog().length;
     await chat('free', 'first try');
     const first = await until(async () => (await newRows(mark)).find((r) => /Claude Code ended/.test(r.text ?? '')) ?? null, 10000);
     eq([first?.role, first?.code], ['context', 'agent_exited'], 'a first quick end is the quiet line');
     mark = await lastId();
     await chat('free', 'second try');
     const loop = await until(async () => (await newRows(mark)).find((r) => r.code === 'agent_crashloop') ?? null, 10000);
+    await sleep(1500);
+    eq([(await launchedSince(argvAt)).length, (await newRows(mark)).filter((r) => r.code === 'agent_crashloop').length], [2, 1],
+      'each message started it once, and the loop is said once: a Claude Code the message itself started is not started again for it (0.19.3)');
     assert(/ended within seconds of starting, 2 times in a row \(code 1\): stand-in: cannot start/.test(loop?.text ?? ''), `the second in a row says so, with Claude Code's last words — ${loop?.text}`);
     const fx = await json('/api/floor').then((r) => r.json());
     const dx = fx.channels.flatMap((c) => c.desks).find((d) => d.agent === 'free');
@@ -1644,6 +1691,40 @@ try {
     await sleep(2000);
     eq(await onIt(), [null, 'hand-1'], 'closed again with the old tab still open, the desk is still on it');
     await toFloor('and The floor brings that conversation back, not the old tab\'s');
+
+    // 0.19.3 (QA's 0.18.6 review): the handoff was kept in memory, so a host
+    // restarted after the press forgot it, and the old tab took the desk.
+    {
+      const handedNow = () => { try { return JSON.parse(readFileSync(`${FIX}/handed.json`, 'utf8'))[`${CH}|hand`]?.id ?? null; } catch { return null; } };
+      await give('handback');
+      eq(handedNow(), 'hand-1', 'Open in VS Code: which conversation was handed over is kept on disk (0.19.3)');
+      host.kill('SIGTERM');
+      await new Promise((r) => host.once('exit', r));
+      host = startHost();
+      assert(await until(async () => (deskOf(await floor(), 'hand')?.hosted?.live ? true : null), 15000), 'the fixture: the host is restarted, the old tab still open in the folder');
+      await sleep(2500);
+      eq(await onIt(), [null, 'hand-1'], 'a restarted host still knows the handoff: the old tab does not take the desk (0.19.3)');
+      await toFloor('and The floor brings the conversation handed over back');
+      eq(handedNow(), null, 'and once the floor has it again, the handoff is gone from the disk');
+    }
+
+    // The row QA found missing in 0.18.6's review: a Claude begun in the
+    // folder and spoken in before the press is not "a person writing in
+    // another" after it, so it must not take the desk handed over. The guard
+    // is the date in Desk.spokenIn; without it test:host stayed green.
+    {
+      const pre = spawn('sleep', ['300'], { stdio: 'ignore' });
+      rosterEntry(pre.pid, hand, 'pre-press-1', 'VS Code');
+      await sleep(300);
+      said(hand, 'pre-press-1', 'pp-1', 'spoken just before the press');
+      await sleep(1200);
+      await give('handback');
+      await sleep(2500);
+      eq(await onIt(), [null, 'hand-1'], 'a Claude begun and spoken in just before Open in VS Code does not take the desk handed over (0.18.6\'s missing row, 0.19.3)');
+      pre.kill();
+      dropRosterEntry(pre.pid);
+      await toFloor('and The floor brings the conversation handed over back');
+    }
 
     // The old tab is open already when the button is pressed, and the
     // conversation never opens: VS Code's own question was canceled.
@@ -2968,7 +3049,11 @@ try {
   const idleReads = await workingFor(2500);
   eq(idleReads.filter(Boolean).length, 0, `an idle desk stays idle across its host's registrations (${idleReads.length} reads; inverse b)`);
   let tMark = await lastId();
-  await chat('free', 'QUIET 7000');
+  // 15 s, so that it is still running when the board is back: the start, the
+  // reads and the restart took more than the 7 it had at load 110 to 150,
+  // and the row below then read the idle after its end (0.19.3, three runs).
+  await chat('free', 'QUIET 15000');
+  const askedAt = Date.now();
   assert(await until(async () => (deskOf(await floor(), 'free')?.working ? true : null), 5000), 'the fixture: a turn with no tool starts, and the desk reads working');
   const quietReads = await workingFor(2500);
   eq(quietReads.filter((w) => !w).length, 0, `and reads working through its host's registrations, its newest row not a tool (${quietReads.length} reads)`);
@@ -2976,8 +3061,9 @@ try {
   await new Promise((done) => { wasServer.once('exit', done); wasServer.kill('SIGTERM'); });
   server = startServer();
   assert(await waitHealthy(), 'the fixture: the board restarts mid-turn, on the same database');
+  const backAt = Date.now() - askedAt;
   const backReads = await workingFor(1500);
-  eq(backReads.filter((w) => !w).length, 0, `and after the restart it still reads working, to the turn's end (${backReads.length} reads)`);
+  eq(backReads.filter((w) => !w).length, 0, `and after the restart it still reads working, to the turn's end (${backReads.length} reads, ${(backAt / 1000).toFixed(1)} to ${((Date.now() - askedAt) / 1000).toFixed(1)} s into a 15 s turn)`);
   assert(!!(await until(async () => (await turnRows()).find((r) => r.id > tMark && r.text === 'QUIET-DONE') ?? null, 15000)), 'the fixture: the turn finishes');
   assert(await until(async () => (deskOf(await floor(), 'free')?.working === false ? true : null), 5000), 'and the desk reads idle at its end');
   const doneReads = await workingFor(2000);

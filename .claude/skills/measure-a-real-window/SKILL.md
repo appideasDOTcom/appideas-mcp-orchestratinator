@@ -601,6 +601,19 @@ machine's default), a scratch folder and a scratch board of your own, and
    change to `reopen` in host/index.js or to `resumePlan`/`settleResumes`.
    Its transcripts stay under `~/.claude/projects/*meeting-resume-probe*`:
    delete those two folders after.
+20. **`quit-probe.mjs`: a quit in the middle of a command, then a restart**
+   (0.19.3, core-windows). `node quit-probe.mjs <core tree> [kill|stop]
+   [port 8995]`, one haiku desk, about 2 minutes, nothing on screen. `kill`
+   ends the host at once, as the Windows app did to 0.19.2; `stop` is
+   `{type:'stop'}`, what the app sends since. After the restart the desk is
+   moved to another conversation before anybody speaks: it must read idle and
+   not working, and the move back must be taken. On 0.19.2 a hard quit read
+   both at once and the move back was refused, 2 of 2. The command a hard
+   quit cuts off outlives it on Windows (the probe counts it); after `stop`
+   none is left, and that stop took 5.1 s. On a Mac both endings are a stop (6 s with a command running). Run it after a change to
+   `isWorking`, to the host's stop, or to the app's quit.
+   Each run uses a new folder; keep that. On Windows the command a hard quit
+   cuts off holds its folder open, and a second run there fails with EPERM.
 
 ## Before 0.15.0: the window layer (an interactive Claude Code)
 

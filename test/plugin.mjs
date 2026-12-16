@@ -33,6 +33,12 @@ import { tmpdir } from 'node:os';
 // the operator's live floor. Found the hard way: the first run of this file did
 // exactly that.
 const FIX = join(tmpdir(), `orch-plugin-fixture-${process.pid}`);
+// And nothing of the desk this suite is run from. A second session on a desk
+// carries the path of its own binding in its environment (host/claude.js
+// SEAT_ENV), which outranks the folder by design: run from one, every event
+// here went to that agent's live board, and the first row read 0 of 1 at any
+// load (0.19.3's release run). The rows that are about these set them.
+for (const k of ['ORCH_DESK_CONFIG', 'ORCH_DESK_ROOT', 'ORCH_CHANNEL', 'ORCH_AGENT', 'ORCH_FLOOR_URL', 'CLAUDE_CONFIG_DIR']) delete process.env[k];
 const HOOK = resolve('./plugin/hooks/report.mjs');
 const PLUGIN_ROOT = resolve('./plugin');
 const CH = 'plugin-lab';

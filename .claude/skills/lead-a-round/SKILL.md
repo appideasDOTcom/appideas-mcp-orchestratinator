@@ -5,8 +5,8 @@ description: Lead a development round across the Orchestratinator's agents (core
 
 # Lead a round
 
-How 0.19.2 went from a plan to "ready for QA" in one day (2026-12-13, five
-other agents, two computers). CLAUDE.md has the rules; this is the order, and
+How 0.19.2 and 0.19.3 each went from a plan to "ready for QA" in one day
+(2026-12-13 and 12-15, five other agents, two computers). CLAUDE.md has the rules; this is the order, and
 what each step needs so that nobody waits.
 
 ## Start
@@ -28,6 +28,12 @@ what each step needs so that nobody waits.
   a yes. One question holds everything it needs (what, where, what it touches,
   how long). Anything on their own installed app or PC names exactly what it
   touches.
+- **Their look at a scratch app, one step at a time** (0.19.3, five minutes).
+  Rehearse it hidden first. Ask by dialog whether to show it now. Then the
+  agent that owns the app acts on your "step 1", says what happened with
+  times, and you give costmo the next clicks by the names on the screen. A
+  step that closes the app goes last. End with a dialog for what nobody can
+  read from outside.
 - Collect their to-dos into one dialog. Between dialogs, two or three plain
   sentences when something ends, in Pacific time.
 - A change they can see goes to them in a hidden-until-asked scratch app or on
@@ -40,8 +46,18 @@ what each step needs so that nobody waits.
   slot (what, how long), RELEASED. Never wait for the machine to go quiet.
 - Each lane closes with three things: complete, measured on a user's path,
   still open. "Not measured" is a good answer and goes in the plan.
+- **Never tell costmo an agent is still working without reading it.** An agent
+  that closes its task with a question raises no notice and no unread message:
+  in 0.19.3 one sat fifteen minutes while "still waiting" went to costmo twice.
+  Read the desk's `working` on `/api/floor` and the newest `task.done` rows
+  (`/api/activity?limit=15&channel=<channel>`), and write in every task that a
+  question comes as a message.
 - Tick a box in the plan when it is built **and** its check has run, with the
   reading beside it.
+- **A run that could put a window on costmo's screen** starts in the background,
+  ends at its first failure, and has the app's own error box turned off. One
+  that ran 40 launches in the foreground drew a box a minute, and its agent
+  could not read the messages asking it to stop (0.19.2, the morning after).
 - An unexplained red is read, not rerun until green. `repeat-suite.sh`
   (**mutate-in-a-copy**) found three old host faults in an afternoon.
 
@@ -50,22 +66,42 @@ what each step needs so that nobody waits.
 The order matters: 0.19.2 named a final commit, then a Windows walk found a
 fault, and an hour and a half of builds and reruns was done twice.
 
-1. **The quits and upgrades before the full run.** On the Mac and on Windows,
-   on the current tree: an upgrade from the last release with agents signed
-   in; a message to several agents at once straight after it; a quit with an
-   agent in the middle of a command, a restart, and a switch of conversation
-   before any message. Read `state` and `working` on `/api/floor` throughout.
-2. `npm run release-gate` once (about 40 min). A red check is run alone and
-   read before anything is called load.
+1. **The quits and upgrades before the full run.** On **every platform whose
+   code changed** (`git diff --stat v<last release> -- src/main` in the
+   desktop repo says which; in 0.19.3 Linux was noticed only after QA had
+   nearly been called, and its walk took 47 minutes), on the current tree: an
+   upgrade from the last release with agents signed in; a message to several
+   agents at once straight after it; a quit with an agent in the middle of a
+   command, a restart, and a switch of conversation before any message. Read
+   `state` and `working` on `/api/floor` throughout.
+2. `npm run release-gate` once (about 50 min with the 0.19.3 checks). A red
+   check is run alone and read before anything is called load; a red suite
+   leaves the ones after it unrun (`docs/agents/testing.md`). Then
+   `stale-mutants.mjs <base commit>` (**mutate-in-a-copy**).
 3. The phone's contract check both ways: `check.sh` and `SINCE=1 check.sh`
    (**mobile-scratch-board**).
 4. Real Claude Code, hidden: `protocol-probe.mjs`, `meeting-resume-probe.sh`,
    `step-aside-probe.sh`, `sessions-probe.sh`, `state-probe.sh`
    (**measure-a-real-window**). About 25 minutes, beside other runs. Hash
    `~/.claude/settings.json` before and after.
+   **The two version mixes** go here too: `version-mixes.sh`
+   (**mutate-in-a-copy**), the last release's test:host, test:seats and
+   test:update with this tree's host and then with its board, about 20
+   minutes. And `saved-files.sh tree` (**measure-live-data**, 2.5 minutes): a
+   window on the board must not keep adding files to the disk. Then one real
+   Claude Code probe of whatever this release added to the work a host is asked
+   for, run with the old host. CLAUDE.md, "Released as
+   v0.19.2", has the traps.
 5. Read git live, then name the commit to the room with its readings and what
    changed since the last one named. desktop-dev moves the pin and builds, and
    hands the source to the Windows agent, who builds and walks.
+   **The desktop's own last steps, in this order**: the pin and its full test
+   run; the packed files compared with the commit; its release rehearsals
+   (about 15 to 30 min: upgrades from the last two releases, a new operator's
+   first session, quits, first run on an empty Mac, the packaged check); the
+   short confirming walks of the final build on Windows and Linux. Ask for all
+   of them at once when the commit is named. Every repo in the round goes in
+   the list for QA, a website plugin included.
 6. Each answer is read against the plan, and what nobody showed is listed.
 
 **A fault found after the commit is named**: ask for its records first (host
@@ -76,14 +112,73 @@ when it changes how something else works, when one ordinary act clears it, and
 the last release has it too. Either way it is written down the same hour. A fix
 runs the whole suite again, then only the page checks that draw what changed.
 
+## The day it ships
+
+- The service deploy waits until costmo's own board runs the new version when
+  the change costs an older board more (0.19.2). That is the only board anybody
+  can see the version of: no telemetry.
+- costmo's first launch is read: the app's log for a wait, the board's
+  `/health`, one look at the agents. 0.19.2's one real fault was found there.
+- Open windows on **other** computers keep the old page until they are reloaded.
+
+## A phone store submission
+
+0.19.2's took one afternoon of agents' work without costmo, then about 50
+minutes with costmo (2026-12-14 and 12-15). The steps themselves are the phone repo's
+`store-release` skill and the top of its `docs/STORE-READINESS.md`; this is the
+lead's part.
+
+**Without costmo, as far as drafts:**
+1. Check the app's code is what QA approved: `git diff --stat <QA's sha> HEAD`
+   in the phone repo, docs and tests only.
+2. Phone agent: both builds, both drafts read back, TestFlight, what simulators
+   can show. On Google a committed *description* goes to review at once, so it
+   is held; a draft *release* is safe.
+3. Designer: the What's New words and any listing line that is now false. A new
+   platform in the listing ("or Linux") is run once before it is claimed.
+4. **Read both live store pages yourself** (the privacy section of each) before
+   passing on "nothing changes". The phone agent compared its answers with our
+   own page, and both stores said something else.
+5. Desktop agent: the review Mac mini (`review-mac.sh`). Read that it is online
+   first; after a power cut it waits for costmo at its screen.
+6. The review code is minted on the day, not before: it lasts 30 days.
+
+**With costmo, in this order:** approve the words, the privacy answers, whether
+the tablet is wanted, and the day, in one dialog. Then the iPhone check on the
+TestFlight build and the console steps; `review-mac.sh` once more; costmo's
+"send play"; Apple's submit, which only costmo can press. Read Apple's state
+back by API (WAITING_FOR_REVIEW). Afterwards the mini stays on and nobody
+touches its floor.
+
+**A step in a console, as costmo needs it.** Each of these cost time that day:
+- The whole step in the message, every time: the menu path, what to press, the
+  text to paste. Never "the table I sent" or "the three checks".
+- Read Google's help page for today's menu names before sending a path. "App
+  access" had become "Sign-in details", under Monitor and improve ▸ Policy and
+  programs ▸ App content ▸ **Actioned**.
+- A long form is a file to import: the phone repo's
+  `docs/store/play-data-safety.csv`. Google's own sample CSV is older than its
+  form; current question IDs came from other projects' files on GitHub
+  (`gh api search/code`).
+- A code is put on the clipboard when costmo says they are on the screen
+  (`pbcopy` from its file, read back by equality), never shown.
+- Ask only for what is still missing, and write down each thing said to be done.
+- "Not shown in this run" is never said as "never tested": search every lane's
+  records first, and costmo's own use counts.
+
 ## Done
 
 - `docs/.private/<version>.md` ends with "Ready for QA": the commits, the
   readings, what was **not** shown, what waits for the release.
-- The round's section in CLAUDE.md, the mutants kept in lists, the tools kept
+- The round's record in `docs/agents/rounds/<version>.md`, a rule that outlives
+  it in the subject's note (never a round section in CLAUDE.md:
+  `docs/agents/keeping-claude-md-small.md`), the mutants kept in lists, the tools kept
   as scripts and run once as saved, `docs/backlog.md`, your memory. Scratch is
   deleted last: what is only in `$TMPDIR` is what the next session re-learns.
 - Tell the room to change no product file. costmo opens QA; send QA nothing.
+- **Once every lane is ready, ask each what is still only in its head.** costmo
+  asked it himself in 0.19.3, and all of the lanes had something. Notes, skills
+  and kept scripts may still be written then; product files and tests may not.
 - **Windows: never put costmo's own app on a test build.** The updater compares
   version numbers only, so a machine on a test 0.19.2 never takes the published
   0.19.2. Test the update on a second copy (the desktop repo's

@@ -2,7 +2,7 @@
  [
   "in the app, a room window's close ends its meeting",
   "src/ui/floor.js",
-  "(ui.meeting?.held ? leaveHeld() : IN_APP_UA ? standHere() : endMeeting({ closing: true }))",
+  "(ui.meeting?.held ? leaveHeld() : ui.reloading ? standHere({ reload: true }) : IN_APP_UA ? standHere() : endMeeting({ closing: true }))",
   "(ui.meeting?.held ? leaveHeld() : endMeeting({ closing: true }))"
  ],
  [
@@ -26,7 +26,7 @@
  [
   "the window does not say stand",
   "src/ui/floor.js",
-  "    leaveHeld({ stand: true });\n  }",
+  "    leaveHeld({ stand: !reload });\n  }",
   "    leaveHeld();\n  }"
  ]
 ]

@@ -12,7 +12,7 @@ It is not a commit, a tag or a push, and it never creates a tag.
 1. **Is it needed?** `gh release list -L 3` against `git tag --sort=-v:refname | head -3`
    (after `git fetch --tags`).
 2. **What is in it.** `git log --oneline v<prev>..v<new>`, then the round's
-   section in CLAUDE.md and `docs/backlog.md`, then the diff of README,
+   record, `docs/agents/rounds/<version>.md`, and `docs/backlog.md`, then the diff of README,
    `docs/operating.md` and `docs/marketing-facts.md`. Also the desktop repo's
    `git log v<prev>..v<new>`, since the notes speak for the app too.
    Leave out a fault that was made and fixed inside the same round: no user

@@ -4,33 +4,89 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## A half-filled answer can still be emptied just after a board restart (2026-12-15)
+
+QA, measuring 0.19.3 (task 568), and the same in 0.19.2. A board that comes
+back is read as back at its host's first word, and the question its agent is
+asking is listed a moment later. A page that polls in between takes the form
+down, and it comes back empty. Measured with the real server and host of
+**mobile-scratch-board**, `/api/floor` read about every 20 ms, four restarts
+each (QA's `scripts/release-0.19.3/question-gap.mjs`, in appideas-qa-agent):
+
+- The owner's host: 0 to 132 ms, at outages of 0.2, 1.5, 4 and 10 s. A page
+  polls every 2 s, so it is rarely met.
+- With `starting` switched off (`ORCH_STARTING_MS=1`), the worst case for a
+  guest's host, which a board does not wait for: 0.4 to 2.7 s mostly, twice 8
+  and 16 s.
+
+Not measured: a real guest's host beside an owner's, or another desk of the
+same host streaming a reply. QA's ruling, for the next version: the page keeps
+a form somebody has begun for a short time when its question is missing after a
+restart, unless the board says it was answered. Ending `starting` at the host's
+registration instead would bring back the long freeze 0.17.6 fixed, and does
+nothing for guests. `check-rebuilt-begun.mjs` takes `GAP_MS`, how long its
+question stays missing; it went red that way with 700.
+
+## Guests' hosts share one `handed.json` (2026-12-15)
+
+QA, in the 0.19.3 review (task 568), read in the code and not measured. The
+app runs one host for each board a person is a guest on, all with their
+configs in `guest-hosts/`, so they share `guest-hosts/handed.json`
+(`host/index.js`, `keepHanded`), keyed `channel|agent` with no board in the
+key. Two boards with an agent of the same name clear each other's entry, and
+two hosts writing at once can lose one. The worst result is what 0.19.2 did
+after a host restart: an old Claude tab in the folder can take the desk.
+
+## A quit of the desktop app can leave its process for a while on a busy Mac (2026-12-15)
+
+desktop-dev's, found walking 0.19.3 and the same in 0.19.2 (11878): ten hidden
+quits of each at load 240 to 440 took 1 to 16 s on 0.19.2 and 0.4 to 13 s on
+0.19.3 until the process was gone; one at load about 520 took seven minutes. The
+app's own part was over by then. Chromium waits up to 10 s for its helper
+programs, and with no limit for a background task that has started. Switching
+off the one feature first blamed did not help. A second copy opened meanwhile,
+3 of 3. Not measured: a quit at normal priority, and a click in the Dock while
+the old process is still there. The design for a time limit, and what it could
+cost saved sign-ins, is in the desktop repo's backlog.
+
+## A quit of the desktop app does not bring agents' popouts back (2026-12-15)
+
+desktop-dev, walking 0.19.3 (11871), and the same in 0.19.2: after a quit and
+a new start the floor tabs and the meeting rooms come back, and an agent's
+chat that was open in a window of its own does not. It opens on a click.
+
+## 141 kept mutants no longer apply (2026-12-15)
+
+`stale-mutants.mjs` (**mutate-in-a-copy**) on 0.19.3: 145 of 1,463 entries in
+51 lists named a line that had moved. The four 0.19.3 itself broke were pointed
+at today's line. The rest are from earlier rounds; each tests nothing until it
+is, and a list's count in the notes still includes it. Half an hour a list at
+most, and only worth it for a list whose subject is being changed again.
+
+## test:service does not pass as committed on Windows (2026-12-14)
+
+core-windows, read on b0169444: four rows' ways of doing things, not the
+product. With the four changed in a copy, all 651 passed.
+
+- A checkout or `git archive` with `core.autocrlf=true` gives CRLF files, and
+  the row that reads `boardDownWords` out of floor.js goes red. Unpack with
+  `git -c core.autocrlf=false archive`.
+- The row with a link pointing out of the folder makes a file symlink, which
+  Windows refuses without admin (EPERM). A folder junction works.
+- It reads `/etc/hosts`; `C:\Windows\System32\drivers\etc\hosts` does the
+  same job there.
+- It deletes a database that is still open, which Windows refuses.
+
+`check-core.mjs --all` (**measure-the-desktop**, Windows) changes the last three
+in its own copy and unpacks with the committed endings. Take its `swaps` out
+once the suite is fixed.
+
 ## The version check's line on a very busy computer (2026-12-13)
 
 Seen in 0.19.2's round, and older than it: the host's check of a new Claude
 Code can read "1 of 32 checks differs" when the computer is very busy,
 with nothing in Claude Code changed. The line stands until it is dismissed or the next
 version. A check that differed could be run once more before it is said.
-
-## Quitting the app on Windows ends its host at once (2026-12-13)
-
-Measured by desktop-windows on 0.18.6 and 0.19.2. The app stops its host with
-SIGTERM (the desktop repo's `src/main/supervisor.ts:127` and `:130`), which on
-Windows is a kill. So `stop()` in `host/index.js` never runs there: a command
-an agent was running goes on after the app has gone (3 bash, 1 node seen),
-work in hand is not handed back, and the last read of the conversations is not
-made. The host already takes `{type:'stop'}` on its parent port; the app never
-sends it. The app's half, with walks of its own: a quit, a quit for an update,
-and a host that does not answer. The command's own processes may need ending
-too, since a Claude Code whose input closes leaves by itself.
-
-**One leftover of it on the floor** (desktop-windows on 24fc763, 2 of 2):
-after such a quit and a restart, a switch to another conversation before any
-message leaves the agent `state` idle and `working` true, and a switch back
-is refused, until its next message. The switch starts a Claude Code, so the
-cut-off command, still the newest line, counts again (`isWorking` in
-`src/floor.js`). The host says each turn's start and end for an agent it
-runs, so there the newest line need not count at all; a host from before
-0.17.7 resets that word at each registration, which is the case to keep.
 
 ## A program started through cmd.exe outlives its limit on Windows (2026-12-13)
 
@@ -90,8 +146,6 @@ floor's board. The consoles are costmo's to change.
 
 ## Left from 0.18.6's review (PR #94), next round
 
-- **A message sent while a desk's Claude Code is exiting fails** with "not
-  delivered" (QA). It could wait for the exit and start it again.
 - **When the window a desk stepped aside for closes and a silent one is
   open in the folder, the desk moves to the silent one** (QA, `Desk.watch`
   in `host/desk.js`): while the desk runs nothing it follows the newest of
@@ -101,9 +155,6 @@ floor's board. The consoles are costmo's to change.
   subagents' places** (`reopen` in `host/index.js`, `before`): their files
   are then read from the start, and their old turns filed again. Read, not
   measured.
-- **A host restarted after Open in VS Code or Open in Claude forgets the
-  handoff** (`Desk.handed` is in memory), so an old tab in the folder can
-  take that desk as before F11. QA's call: fine for 0.18.6.
 - **While VS Code asks "Trust this folder in Claude Code?", the desk reads
   held by nobody** (QA): no Claude Code runs there yet, so The floor can
   take the conversation back although VS Code shows it.
@@ -132,12 +183,6 @@ floor's board. The consoles are costmo's to change.
   on disk to open, so VS Code shows a blank chat, and the control spins for
   up to 90 s (`MOVE_MS` in `src/ui/floor.js`) with Sessions hidden. A message
   from the floor, or words typed in that chat, end it at once.
-- **No test covers a Claude begun and spoken in before the press** beside a
-  desk that was handed to VS Code or a terminal. It must not take the desk.
-  The guard is the date check in `Desk.spokenIn` (`Date.parse(t.at) >=
-  since`), and removing it left `test:host` green (962 ✓). The row goes beside
-  "a conversation handed to VS Code or a terminal stays the desk's", and the
-  mutant that must turn red is in `mutants-0-18-6.suite.json`.
 - **The known red row in check-relayed** (QA has the reading).
 - **test:claude stops partway on Windows** (core-windows), so every row after
   it never runs there, the Open in VS Code ones included. Two rows of "a watch

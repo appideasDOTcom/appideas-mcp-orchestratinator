@@ -470,6 +470,15 @@ start times, before saying anything about his app:
 ps -Ao pid,lstart,command | command grep -e 'Electron.app/Contents/MacOS/Electron' -e 'Orchestratinator.app/Contents/MacOS' | command grep -v grep
 ```
 
+The path in the box itself names the copy (2026-12-14: `…/T/clr/inst`, a test
+loop of 40 launches, one box a minute). `ps -o ppid` up to the `claude` pid, and
+`~/.claude/sessions/<pid>.json`'s `cwd`, names the agent. **An agent whose own
+command is running the loop in the foreground cannot read the board until it
+returns** (up to 10 minutes): tell costmo that, and what OK does, while the
+message waits. macOS empties old folders under `$TMPDIR` overnight, so a copy
+made from yesterday's may have empty packages:
+`find <copy>/node_modules -maxdepth 1 -type d -empty | wc -l` must read 0.
+
 A path under `…/T/orch-desktop-copy/` is desktop-dev's build copy: tell
 that agent the pid and let it stop its own process. His Orchestratinator.app
 pid unchanged means his app was not touched. Whether the packaged app can

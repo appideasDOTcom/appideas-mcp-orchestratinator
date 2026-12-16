@@ -2146,7 +2146,7 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
 .p-reading-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .p-reading-tag { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--wait); font-weight: 600; margin-right: 4px; }
 .p-reading-state { grid-column: 1; font-size: 11px; }
-.p-reading .btn { grid-column: 2; grid-row: 1 / span 2; }
+.p-reading-acts { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 6px; }
 .p-reading.failed .p-reading-state { color: var(--block, #c0392b); }
 .p-persona-read { font: 600 13.5px var(--sans); }
 /* The turn a search was for, in the conversation it was found in. */
