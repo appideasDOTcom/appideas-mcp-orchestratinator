@@ -62,7 +62,7 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 # that stops arriving, and a page reloading itself for another build; the last
 # is rebuilt-windows with the room's window as the desktop app's. Each starts
 # its own server and Chrome, and the last two take about four minutes.
-ALL="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists meeting-lead bulk-session board-rename teams open-in changes stuck freeze waiting reading rebuilt rebuilt-windows rebuilt-app"
+ALL="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists meeting-lead bulk-session board-rename teams open-in changes stuck freeze waiting reading rebuilt rebuilt-windows rebuilt-app rebuilt-begun"
 LIST="${*:-$ALL}"
 COPY="$("$REPO/.claude/skills/mutate-in-a-copy/copy-repo.sh" "${TMPDIR:-/tmp}/orch-release-pages")" || exit 2
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/release-pages-out.XXXXXX")"
@@ -105,7 +105,7 @@ for c in $LIST; do
     update)
       node --experimental-websocket .claude/skills/verify-ui-change/check-update.mjs "$PWD" $PORT $((PORT + 20)) $CDP "$OUT/shots-update" > "$LOG" 2>&1; rc=$?
       pkill -f "remote-debugging-port=$CDP( |\$)" 2>/dev/null ;;
-    reading|rebuilt|rebuilt-windows|rebuilt-app)
+    reading|rebuilt|rebuilt-windows|rebuilt-app|rebuilt-begun)
       APP=0; F="$c"; [ "$c" = rebuilt-app ] && { APP=1; F=rebuilt-windows; }
       ORCH_AS_APP=$APP node --experimental-websocket ".claude/skills/verify-ui-change/check-$F.mjs" "$PWD" $PORT $CDP "$OUT/shots-$c" > "$LOG" 2>&1; rc=$?
       pkill -f "remote-debugging-port=$CDP( |\$)" 2>/dev/null ;;

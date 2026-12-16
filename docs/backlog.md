@@ -4,6 +4,39 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## A half-filled answer can still be emptied just after a board restart (2026-12-15)
+
+QA, measuring 0.19.3 (task 568), and the same in 0.19.2. A board that comes
+back is read as back at its host's first word, and the question its agent is
+asking is listed a moment later. A page that polls in between takes the form
+down, and it comes back empty. Measured with the real server and host of
+**mobile-scratch-board**, `/api/floor` read about every 20 ms, four restarts
+each (QA's `scripts/release-0.19.3/question-gap.mjs`, in appideas-qa-agent):
+
+- The owner's host: 0 to 132 ms, at outages of 0.2, 1.5, 4 and 10 s. A page
+  polls every 2 s, so it is rarely met.
+- With `starting` switched off (`ORCH_STARTING_MS=1`), the worst case for a
+  guest's host, which a board does not wait for: 0.4 to 2.7 s mostly, twice 8
+  and 16 s.
+
+Not measured: a real guest's host beside an owner's, or another desk of the
+same host streaming a reply. QA's ruling, for the next version: the page keeps
+a form somebody has begun for a short time when its question is missing after a
+restart, unless the board says it was answered. Ending `starting` at the host's
+registration instead would bring back the long freeze 0.17.6 fixed, and does
+nothing for guests. `check-rebuilt-begun.mjs` takes `GAP_MS`, how long its
+question stays missing; it went red that way with 700.
+
+## Guests' hosts share one `handed.json` (2026-12-15)
+
+QA, in the 0.19.3 review (task 568), read in the code and not measured. The
+app runs one host for each board a person is a guest on, all with their
+configs in `guest-hosts/`, so they share `guest-hosts/handed.json`
+(`host/index.js`, `keepHanded`), keyed `channel|agent` with no board in the
+key. Two boards with an agent of the same name clear each other's entry, and
+two hosts writing at once can lose one. The worst result is what 0.19.2 did
+after a host restart: an old Claude tab in the folder can take the desk.
+
 ## A quit of the desktop app can leave its process for a while on a busy Mac (2026-12-15)
 
 desktop-dev's, found walking 0.19.3 and the same in 0.19.2 (11878): ten hidden

@@ -1990,16 +1990,21 @@ windows and the head at 420, 800, 1100 and 1900, light and dark, from
 whatever the board holds. Seed it first (mobile-scratch-board's SKILL.md,
 "one of every row type": a stopped agent, an ended meeting, a waiting job).
 
-### check-reading, check-rebuilt, check-rebuilt-windows (0.19.3)
+### check-reading, check-rebuilt, check-rebuilt-begun, check-rebuilt-windows (0.19.3)
 
 Each starts its own server and Chrome: `node --experimental-websocket
 check-<name>.mjs <dir> <port> <cdp port>`. In `run-release-pages.sh` as
-`reading`, `rebuilt`, `rebuilt-windows` and `rebuilt-app`.
+`reading`, `rebuilt`, `rebuilt-windows`, `rebuilt-app` and `rebuilt-begun`.
 - **check-reading** (1.5 min): a conversation opened to read whose computer
   goes quiet. The host is the script itself, over the host's own routes.
 - **check-rebuilt** (1.5 min): the board comes back as another build, which is
   the same database with another `ORCH_BUILD_COMMIT`. When a page reloads
   itself, and what holds it.
+- **check-rebuilt-begun** (6 min, `ONLY=` for a part): an answer, a refusal's
+  reason or a rename begun and not sent holds the reload with the cursor
+  anywhere; and a poll that fails leaves the form as it was, on the board's
+  own page and through the hop. The hop's rows are the ones that go red on the
+  old line.
 - **check-rebuilt-windows** (3.5 min, most of it the two minutes a cursor in a
   chat box holds a window): a meeting room and a detached chat. Run it again
   with `ORCH_AS_APP=1`, the room's window as the desktop app's. The fault that
@@ -2007,7 +2012,7 @@ check-<name>.mjs <dir> <port> <cdp port>`. In `run-release-pages.sh` as
   a window goes (`pagehide` in floor.js), so **a change to how a room's window
   closes or reloads is checked both ways**.
 
-Mutants: `mutants-0-19-3.page.json`, `-reading`, `-windows` (the last with
+Mutants: `mutants-0-19-3.page.json`, `-reading`, `-begun`, `-windows` (the last with
 `ORCH_AS_APP=1` in the check command).
 
 `unread-answers.mjs` (20 s, no board): what Chrome does with answers a page
