@@ -50,6 +50,10 @@ const startMeeting = async (page) => {
   await page.click('svg.room[data-channel="beta"] [data-act="select-room"]');
   await until(page, `!!document.querySelector('svg.room.selecting')`, 'select desks is on');
   for (const a of ['fay', 'gwen']) { await page.click(`svg.room.selecting .desk[data-agent="${a}"] .deskHit`); await sleep(200); }
+  // In front first: the other side's page opened after this one, and Chrome
+  // 159.0.8154.107 never answers a mouse press on a page behind another
+  // (red twice at the 0.19.4 gate; the build before it answered).
+  await page.front();
   await page.press('svg.room.selecting [data-act="sel-meeting"]');
 };
 const meetingsOnBoard = () => fetch(`${direct}/api/floor`).then((r) => r.json()).then((j) => j.meetings ?? []);

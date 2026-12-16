@@ -20,6 +20,18 @@ a ruling of costmo's except where it says so.
   bought another plan since, pays for both once the key comes back. Nothing
   says so.
 
+## A phone sees one computer when the plan key was pasted on several (2026-12-16)
+
+The phone app keeps one pairing: scanning a second computer's code drops the
+first (read in the app and the service, 12690; not tried on a phone). After a
+browser sign-in that one pairing reaches all the person's computers. After a
+plan key it reaches only its own, so somebody who activates five computers by
+key sees the last one scanned. Today's way out is "Connect to appideas.com" on
+the computer the phone is paired with. The fix needs a new phone version: on a
+second scan it also sends the pairing it has, and the service adds the
+computer in place of replacing it. Each computer is still scanned once, since
+a key can be shared in an office.
+
 ## Export says "saved" after its Save window is cancelled (2026-12-16)
 
 desktop-windows, walking 0.19.4 on Windows (12668). Settings ▸ Export a backup

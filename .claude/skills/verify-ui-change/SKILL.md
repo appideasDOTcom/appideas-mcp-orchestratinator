@@ -2520,8 +2520,8 @@ first.**
 Found on PR #72's release run (2026-11-30). A check that opens a second
 page (`open()` twice in one Chrome) leaves the first one `hidden`:
 `document.visibilityState` reads `hidden` and `document.hidden` is true for
-the page opened first, for the rest of the check. Two things follow, and
-both read as product faults:
+the page opened first, for the rest of the check. Three things follow, and
+all read as product faults:
 
 - **app.js polls nothing in a hidden tab** (`tick()` returns on
   `document.hidden`), so `/api/state` is never asked there. Only the floor's
@@ -2530,6 +2530,11 @@ both read as product faults:
   for tens of seconds. check-relayed's task-397 rows counted polls on such a
   tab: 4 of 6 alone runs passed, with reds like "0 polls in 10 s" and a page
   that did not see its board come back. With the page in front, 5 of 5.
+
+- **A real mouse press on it is never answered** since Chrome 159.0.8154.107
+  (2026-12-15): `press` stops on "Input.dispatchMouseEvent never answered
+  after 30000ms". The build before answered. check-meeting-shared was red on
+  it twice at the 0.19.4 gate, and 27 of 27 with the page in front.
 
 So a row that counts polls, or waits on something only a timer brings, puts
 its page in front first: `await p.front()` (drive.mjs, CDP
