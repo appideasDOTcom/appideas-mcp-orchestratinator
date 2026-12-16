@@ -333,6 +333,14 @@ About; a row of the boards an operator was invited into; Buildings made
 simpler; more room between elements. Then hide the paid features, then
 full QA. Communication goes through coordinator.
 
+- **Replaced in 0.19.4 (costmo, 2026-12-15).** A subscription and an
+  accepted invitation have nothing to do with each other. A pasted plan key
+  connects the computer's subscription to that license and its address: the
+  account that bought it, not the one that was connected. An invitation joins
+  as the address it was sent to and never changes the subscription. Order
+  doesn't matter. Contracts: `service.tunnel` v34 and
+  `membership.service_license_account`. Decision 35 below is the old rule,
+  kept because apps up to 0.19.3 follow it.
 - **35. A pasted license key is assigned to the account that pastes it**
   (by AskUserQuestion, over "the key is the buyer's account" and "no paste
   this round"). One account holds a key at a time. Pasting it on another

@@ -14,7 +14,7 @@
   - Sharing: the service, Share my buildings, and Buildings.
   - About: the logo, "APP(ideas) MCP Orchestratinator", the version, GitHub,
     appideas.com/orchestratinator, and License.
-- **License (decision 35).** You can:
+- **License (decision 35, replaced in 0.19.4: see `plan.md`).** You can:
   - paste a key from your appideas.com Dashboard and press **Assign**;
   - or use **Connect to appideas.com**.
 

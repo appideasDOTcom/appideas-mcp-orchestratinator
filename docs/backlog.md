@@ -4,6 +4,22 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## Left out of 0.19.4's split of subscription and invitation (2026-12-15)
+
+From the design round (board messages 12216 to 12235); the lead's choice, not
+a ruling of costmo's except where it says so.
+
+- **Phone alerts from joined boards.** A phone is paired to the subscription.
+  A board joined after 0.19.4 belongs to the invited address, so its alerts
+  don't reach that phone. costmo accepted this loss with the design.
+- **A plan key can't be replaced if it leaks** (website). The service limits
+  what one opens to a single computer, but its holder still sees the buyer's
+  name and address and can move the seat.
+- **The buyer isn't told** when a new computer uses their plan key.
+- **Two plans billing at once.** A buyer whose key was assigned away, and who
+  bought another plan since, pays for both once the key comes back. Nothing
+  says so.
+
 ## A half-filled answer can still be emptied just after a board restart (2026-12-15)
 
 QA, measuring 0.19.3 (task 568), and the same in 0.19.2. A board that comes
