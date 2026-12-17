@@ -2793,6 +2793,8 @@ try {
     eq(page.deliveryNote({ state: 'queued' }), 'queued — the desk is working', 'queued is the window\'s word');
     eq(page.deliveryNote({ state: 'queued', held: true }), 'queued — the window took it once it was free', 'held: taken after a wait');
     eq(page.deliveryNote({ state: 'queued', held: 'compacting' }), 'held — the desk is compacting; it reads this when that ends', 'held by a compaction: said as that');
+    eq([page.deliveryNote({ state: 'queued', held: 'file' }), page.deliveryNote({ state: 'queued', held: 'file' }, true)], ['held — it goes once its file has arrived', 'held — it goes once its file has arrived'],
+      'held for its file (0.19.5): said as that, and never "send again", however long the file takes (12444)');
     eq(page.deliveryNote({ state: 'done', said: 'a new conversation started' }), 'a new conversation started', 'a command\'s receipt is its own sentence');
     eq(page.deliveryNote({ state: 'line', note: 'in line — 2 desks ahead on openbox' }, true), 'in line — 2 desks ahead on openbox',
       'a bulk nudge in its host\'s line says where it is, never "not recorded" (#23, bulkWait)');

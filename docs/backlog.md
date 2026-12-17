@@ -16,21 +16,24 @@ a ruling of costmo's except where it says so.
   what one opens to a single computer, but its holder still sees the buyer's
   name and address and can move the seat.
 - **The buyer isn't told** when a new computer uses their plan key.
-- **Two plans billing at once.** A buyer whose key was assigned away, and who
-  bought another plan since, pays for both once the key comes back. Nothing
-  says so.
 
-## A phone sees one computer when the plan key was pasted on several (2026-12-16)
+## The phone empties a half-filled answer just after a board restart (2026-12-16)
 
-The phone app keeps one pairing: scanning a second computer's code drops the
-first (read in the app and the service, 12690; not tried on a phone). After a
-browser sign-in that one pairing reaches all the person's computers. After a
-plan key it reaches only its own, so somebody who activates five computers by
-key sees the last one scanned. Today's way out is "Connect to appideas.com" on
-the computer the phone is paired with. The fix needs a new phone version: on a
-second scan it also sends the pairing it has, and the service adds the
-computer in place of replacing it. Each computer is still scanned once, since
-a key can be shared in an office.
+mobile-dev, read in the phone's code during 0.19.5 (12992): a phone's 4 s
+`/api/floor` poll that lands in the gap after a board restart, while the
+question is not listed yet, makes `desk.ask` null; the card unmounts, and its
+draft and any open form go with it. With the owner's gap at 132 ms or less
+that is about one restart in thirty; a guest's longer gaps make it likelier.
+0.19.5 fixed the same thing on the board's page (`BEGUN_KEEP_MS` in
+`src/ui/floor.js`); the phone would hold a begun card the same way.
+
+## A guest's own desk refuses Open in VS Code and Open in Claude in false words (2026-12-16)
+
+desktop-dev, measured on 0.19.4 (13002): from a guest's floor window, on the
+guest's own desk, `POST /api/floor/claude` and `/api/floor/handback` answer
+409 `relay_local_only` (`LOCAL_ONLY` in `src/relay.js`), saying it "opens a
+terminal on the computer the board runs on, and you are not at it". The
+guest's host and folder are on the guest's own computer, where the guest is.
 
 ## Export says "saved" after its Save window is cancelled (2026-12-16)
 

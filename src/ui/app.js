@@ -2782,7 +2782,10 @@ async function exportBackup() {
     a.download = name;
     a.click();
     URL.revokeObjectURL(url);
-    setNote(`saved ${name} · ${(blob.size / 1024).toFixed(0)} kB`);
+    // "ready", not "saved": a page is never told what the person chose in the
+    // Save window, and a Cancel there still read "saved" (desktop-windows,
+    // 0.19.4, 12668). Handed over is all this page knows.
+    setNote(`ready ${name} · ${(blob.size / 1024).toFixed(0)} kB`);
     tick();   // the export is itself a logged operator action
   } catch (e) {
     setNote(null);

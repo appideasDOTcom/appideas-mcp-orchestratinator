@@ -157,11 +157,11 @@ export function lastLine(output) {
  * error } in words: its own last line on stderr when it said one ("Couldn't
  * save your login. If your Mac's keychain is locked…").
  */
-export function signIn({ timeoutMs = SIGNIN_TIMEOUT_MS } = {}) {
+export function signIn({ timeoutMs = SIGNIN_TIMEOUT_MS, signal = null, claude = CLAUDE } = {}) {
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn(CLAUDE, ['auth', 'login'], { env: claudeEnv(), stdio: ['ignore', 'ignore', 'pipe'], detached: true, windowsHide: true });
+      child = spawn(claude, ['auth', 'login'], { env: claudeEnv(), stdio: ['ignore', 'ignore', 'pipe'], detached: true, windowsHide: true });
     } catch (err) {
       resolve({ ok: false, error: `Claude Code's sign-in could not be started: ${err.message}` });
       return;
@@ -169,14 +169,18 @@ export function signIn({ timeoutMs = SIGNIN_TIMEOUT_MS } = {}) {
     let said = '';
     child.stderr?.on('data', (c) => { said += c.toString(); });
     let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill('SIGTERM'); }
-    }, timeoutMs);
+    const end = () => { try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill('SIGTERM'); } };
+    const timer = setTimeout(() => { timedOut = true; end(); }, timeoutMs);
+    // Ended by its caller (0.19.5): Claude Code was found signed in another
+    // way while this one waited on the browser, so there is nothing left for
+    // it to do. Said as `ended`, never as a failure.
+    let ended = false;
+    signal?.addEventListener('abort', () => { ended = true; end(); }, { once: true });
     child.on('error', (err) => { clearTimeout(timer); resolve({ ok: false, error: `Claude Code's sign-in could not be started: ${err.message}` }); });
     child.on('exit', (code, signal) => {
       clearTimeout(timer);
       if (code === 0) return resolve({ ok: true });
+      if (ended) return resolve({ ok: false, ended: true });
       const why = timedOut ? `nobody finished it in the browser within ${Math.round(timeoutMs / 60_000)} minutes`
         : code === null ? `it was stopped (${signal})` : `it ended with code ${code}`;
       const line = lastLine(said);

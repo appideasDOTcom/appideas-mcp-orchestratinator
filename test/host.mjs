@@ -22,6 +22,7 @@ import { join, resolve } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
 import { dialogCommand, hasDialog, startFor, readAnswer, pickIsStale, parentPort, readParentAnswer, askParent, dialogBackend } from '../host/dialog.js';
 import { ATTACHED_HEADER, withAttachments, retentionDays, sweepUploads, fetchUpload } from '../host/uploads.js';
+import { handedFileFor, handedFiles } from '../host/desk.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
 // the panes of session `orch` at its start (W.endLegacyWindows), and a mutant
@@ -4172,6 +4173,11 @@ process.stdout.write(JSON.stringify(r));
       const words = ['held: look at this', 'held: and after it', 'held: the other desk'];
       eq((await withFile(words[0], (await upload('held.png')).id)).status, 200, 'the fixture: the board takes a message with a file');
       assert(await until(() => asked === 1 || null, 10000), 'the fixture: the host is fetching it');
+      // 0.19.5: the page's clock said "not recorded — send again" at 30 s
+      // over this message, which the host had (12444).
+      const note = async () => deskOf(await floor(), 'held-1')?.delivery ?? null;
+      const held = await until(async () => ((await note())?.held === 'file' ? note() : null), 5000);
+      eq([held?.state, held?.held, held?.text], ['queued', 'file', words[0]], 'a message whose file is slow in coming is said to the board as held for its file, in its own words (0.19.5)');
       await chat('held-1', words[1]);
       await chat('held-2', words[2]);
       assert(await until(() => heard(from, words).includes(words[2]) || null, 15000), 'a message for another desk is delivered while the file is still not in');
@@ -4180,6 +4186,7 @@ process.stdout.write(JSON.stringify(r));
       letGo();
       await until(() => heard(from, words).length >= 3 || null, 15000);
       eq(heard(from, words), [words[2], words[0], words[1]], 'and once the file is in, both are delivered, in the order they were typed');
+      assert(await until(async () => ((await note()) === null ? true : null), 15000), `and the note goes once the message is in the conversation (0.19.5) — ${JSON.stringify(await note())}`);
 
       // Stopped while a file is still not in: nothing of it was typed, so it goes back in line.
       from = stdinRecords().length;
@@ -4205,6 +4212,7 @@ process.stdout.write(JSON.stringify(r));
       await chat('held-1', never[1]);
       const said = await until(async () => (((await turns('held-1')).rows ?? []).find((r) => r.role === 'error' && /never\.png/.test(r.text ?? '')) ?? null), 15000);
       assert(/nothing was typed$/.test(said?.text ?? ''), `a file that never comes is said on its desk, naming it — ${said?.text}`);
+      eq(await note(), null, 'and no note says it is still held for its file (0.19.5)');
       await until(() => heard(from, never).length || null, 15000);
       eq(heard(from, never), [never[1]], 'and the desk\'s next message is delivered without it');
     } finally {
@@ -4442,6 +4450,29 @@ process.stdout.write(JSON.stringify(r));
     eq([deskOf(f5, 'free')?.session?.awaiting_kind ?? null, f5.queue.some((q) => q.agent === 'free' && q.code), (f5.needs ?? []).some((n) => n.agent === 'free' && n.type === 'error')], [null, false, false],
       'nor does the replayed error stand on the desk: no error state, no queue entry, no Needs you row');
     assert(!!(await backHome()), 'the fixture: back on the conversation the sections below expect');
+  }
+
+  // 0.19.5 (costmo's desk, 2026-12-16): Claude Code was signed in another way
+  // 15 s after Sign in was pressed, and the floor's own sign-in waited on the
+  // browser for the rest of 15 minutes, then said "not signed in" on the
+  // desk. Its caller ends it now, and that is not a failure.
+  console.log('\n  a sign-in its caller ends');
+  {
+    const A = await import('../host/auth.js');
+    writeFileSync(`${FIX}/signed-out.flag`, '');
+    writeFileSync(`${FIX}/signin-delay.flag`, '60000');
+    const stop = new AbortController();
+    const t0 = Date.now();
+    // Always the stand-in: in this process the default is the real claude, whose login opens a browser.
+    const going = A.signIn({ signal: stop.signal, claude: `${FIX}/claude` });
+    await sleep(800);
+    stop.abort();
+    const r = await Promise.race([going, sleep(5000).then(() => 'still waiting')]);
+    eq(r, { ok: false, ended: true }, 'a sign-in ended by its caller says `ended`, with no error words, and ends at once');
+    assert(Date.now() - t0 < 5000, `and the sign-in it started is gone: it did not wait out its ${60} s (${Date.now() - t0} ms)`);
+    eq(await A.signIn({ timeoutMs: 400, claude: `${FIX}/claude` }), { ok: false, error: 'nobody finished it in the browser within 0 minutes' }, 'one nobody ended still times out in its own words');
+    rmSync(`${FIX}/signin-delay.flag`, { force: true });
+    rmSync(`${FIX}/signed-out.flag`, { force: true });
   }
 
   console.log('\n  the host reads the sign-in a desk\'s Claude Code would have');
@@ -4842,6 +4873,29 @@ process.stdout.write(JSON.stringify(r));
    * waited. Run against a stand-in board in this process, so each way a
    * request fails is one the case chose, and the backoff and the events
    * requeue are asserted beside it: this round adds evidence, not behaviour. */
+
+  /* 0.19.5 (QA's 0.19.3 review): every guest host of an app shared
+   * guest-hosts/handed.json, keyed with no board, so two boards with an agent
+   * of the same name cleared each other's handoff. One file a config now, and
+   * a guest host's first read after the update is the shared file's. */
+  console.log('\n  which file keeps a host\'s handoffs');
+  {
+    const gdir = `${FIX}/handed-files/guest-hosts`;
+    mkdirSync(gdir, { recursive: true });
+    eq([handedFileFor('/x/.orchestratinator/host.json'), handedFileFor(`${gdir}/b1.json`), handedFileFor(`${gdir}/b2.json`)],
+      ['/x/.orchestratinator/handed.json', `${gdir}/b1.handed.json`, `${gdir}/b2.handed.json`],
+      'the installed host keeps handed.json; each guest host a file of its own, named for its board');
+    const one = handedFiles(`${gdir}/b1.json`);
+    const two = handedFiles(`${gdir}/b2.json`);
+    writeFileSync(`${gdir}/handed.json`, JSON.stringify({ 'ch|dev': { id: 'old-1', at: 1 } }));
+    eq([one.readFrom(), two.readFrom()], [`${gdir}/handed.json`, `${gdir}/handed.json`], 'a guest host with no file of its own yet reads the shared one: the update forgets no handoff');
+    writeFileSync(one.file, JSON.stringify({ 'ch|dev': { id: 'b1-conv', at: 2 } }));
+    eq([one.readFrom(), two.readFrom()], [one.file, `${gdir}/handed.json`], 'once it has its own it reads only that, and the other board\'s host still reads the shared one');
+    eq(JSON.parse(readFileSync(`${gdir}/handed.json`, 'utf8'))['ch|dev'].id, 'old-1', 'and an agent of the same name on another board keeps its entry');
+    const set = handedFiles(`${gdir}/b1.json`, `${FIX}/handed-files/forced.json`);
+    eq([set.file, set.readFrom()], [`${FIX}/handed-files/forced.json`, `${FIX}/handed-files/forced.json`], 'ORCH_HANDED_FILE is the one file, read and written, with no shared fallback');
+    eq(handedFiles('/x/.orchestratinator/host.json').readFrom(), '/x/.orchestratinator/handed.json', 'the installed host has no fallback: its own file was the shared name');
+  }
 
   /* Issue #31, in-process: how long an attachment is kept. Claude Code's own
    * cleanupPeriodDays, 30 when unset or unreadable, never under a day. */
