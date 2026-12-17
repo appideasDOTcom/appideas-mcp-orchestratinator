@@ -51,6 +51,28 @@ than 0.19.5. The row compares the tile's rects 400 ms after the board reads
 kim as no longer due; what moves has not been read (the check prints no
 rects). The rest of check-teams, 103 rows, is green each time.
 
+## 0.19.5's handoff-file rows expect "/" on Windows (2026-12-17)
+
+core-windows, task 585: the four rows of test:host's "which file keeps a
+host's handoffs" compare `handedFileFor`'s answer with paths written with
+`/`, and Node on Windows answers with `\`. The host is right; the rows
+are not. Build the expected paths with `join`. core-windows' fix to the
+Windows checker itself (an export a release lacks, the slashes, 0.19.4's
+`signIn` with no stand-in, a 60 s stand-in sign-in waited for) is in
+`docs/.private/patches/check-host-0195.patch`, on fa6850d, for after the
+release.
+
+## A guest's host can barely reach the board while a large file comes in (2026-12-17)
+
+desktop-windows, e3-pc15 (13158, 13159): while a 95 MB attachment came to a
+guest's desk on Windows, about 40 of that guest host's calls to the owner's
+board timed out (42 on 0.19.4 and on 0.19.5): "events not delivered … timed
+out after 5001ms", failed `register` calls, and the keep-live during the
+fetch at 10 s. The file arrived whole and was delivered once. The same send
+on the Mac did not show it. Not read: whether the guest read offline on the
+owner's floor meanwhile, and whether the fetch and the host's calls share one
+connection through the service.
+
 ## Export says "saved" after its Save window is cancelled (2026-12-16)
 
 desktop-windows, walking 0.19.4 on Windows (12668). Settings ▸ Export a backup
