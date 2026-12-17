@@ -122,7 +122,8 @@ ok(await sp.evalJs(`location.search`) === '?settings=1', 'and keeps its own addr
 ok(await sp.evalJs(`document.querySelector('#set-page').scrollHeight > 0 && getComputedStyle(document.body).overflowY !== 'hidden'`), 'the page scrolls itself');
 
 await sp.click('[data-set="export"]');
-await until(sp, `/^saved /.test(document.querySelector('.set-note-live')?.textContent ?? '')`, 'Export on the settings page saves a file');
+// "ready" since 0.19.5: the page is never told what was chosen in the Save window (exportBackup).
+await until(sp, `/^ready /.test(document.querySelector('.set-note-live')?.textContent ?? '')`, 'Export on the settings page hands over a file');
 ok(true, `Export works on the page: "${await sp.evalJs(`document.querySelector('.set-note-live').textContent`)}"`);
 const backup = await (await fetch(`${base}/api/admin/backup`)).text();
 await sp.evalJs(`chooseBackupFile(new File([${JSON.stringify(backup)}], 'scratch-backup.json')); 1`);

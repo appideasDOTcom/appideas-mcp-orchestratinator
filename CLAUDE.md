@@ -33,14 +33,14 @@ what a session here cost.
 | a program the host runs and waits on (`host/exec.js`, `bounded`) | `rounds/0.19.2.md` |
 | `host/mcp.js`, `identity.js`: bindings, Take a desk, move, release, Leave | `moving-and-releasing.md`; inside a git repository `rounds/0.18.5.md`, `rounds/0.17.11.md` |
 | `host/seats.js`, second sessions (`qa-2`), `sweepTwins` | `one-agent-several-sessions.md` |
-| `host/auth.js`, sign in, MCP reconnect, what a desk is told about a meeting room | `asks-and-notices.md` |
+| `host/auth.js`, sign in, MCP reconnect, what a desk is told about a meeting room | `asks-and-notices.md`; a sign-in ended by its caller `rounds/0.19.5.md` |
 | Open in VS Code, Open in Claude | `rounds/0.18.6.md`; Linux `rounds/0.18.2-linux.md` |
 | `host/canary.js`, `version.js` | `desk-process.md`; its banner `rounds/0.17.3.md` |
 | Windows: any `.ps1`, `supervise.mjs`, any new spawn | `windows.md`, and "On Windows" in `desk-process.md` |
 | a plan key, a seat, an account, an invitation, which phone reaches which computer | `rounds/0.19.4.md` |
-| attachments, `uploads.js`, `send_file` | `attachments.md`; `send_file` in `service-and-guests.md` |
+| attachments, `uploads.js`, `send_file` | `attachments.md`; `send_file` in `service-and-guests.md`; a message held for its file `rounds/0.19.5.md` |
 | `src/relay.js`, guests, buildings, who may do what | `service-and-guests.md`; `rounds/0.17.5.md` (answering), `rounds/0.17.3.md` (paths), `rounds/0.19.2.md` ("A guest is cut in two ways") |
-| a question or a permission on the floor | `asks-and-notices.md`, `desk-process.md`, `rounds/0.17.5.md` |
+| a question or a permission on the floor | `asks-and-notices.md`, `desk-process.md`, `rounds/0.17.5.md`; a begun answer across a restart `rounds/0.19.5.md` |
 | errors, "needs you", a desk's state, waiting, the freeze, several sessions in one folder | `mobile-board.md` ("not an error"), `rounds/0.17.6.md`, `rounds/0.17.7.md` |
 | nudges, the Needs you list | `mobile-board.md`, `rounds/0.17.4.md`, `rounds/0.17.5.md` |
 | Autopilot | `autopilot.md` |

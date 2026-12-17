@@ -35,6 +35,22 @@ guest's own desk, `POST /api/floor/claude` and `/api/floor/handback` answer
 terminal on the computer the board runs on, and you are not at it". The
 guest's host and folder are on the guest's own computer, where the guest is.
 
+## A Start new shows no model or effort until its first message (2026-12-16)
+
+desktop-dev, walking 0.19.5 on Claude Code 2.1.348 (13058): a Start new's
+Claude Code has no conversation id for its first 10 s ("it is named at its
+first message", the host's log), so `/api/floor` shows no session, and no
+model or effort, for that desk until something is said to it. The host code
+is the same in 0.19.4.
+
+## check-teams' "its desk moves nothing as it goes from due to just nudged" is red about half the time (2026-12-16)
+
+Read at 0.19.5's release run: red 4 times in 6 on 0.19.5 and 2 times in 4 on
+0.19.4's own `src/ui/floor.js` and check, at load 100 to 320, so it is older
+than 0.19.5. The row compares the tile's rects 400 ms after the board reads
+kim as no longer due; what moves has not been read (the check prints no
+rects). The rest of check-teams, 103 rows, is green each time.
+
 ## Export says "saved" after its Save window is cancelled (2026-12-16)
 
 desktop-windows, walking 0.19.4 on Windows (12668). Settings ▸ Export a backup
