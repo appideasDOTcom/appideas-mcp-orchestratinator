@@ -26,6 +26,16 @@ on PATH and with none, and the failure is caught, so nothing is ever
 removed and a planted two-day-old profile was left. Profiles pile up there
 until somebody deletes them.
 
+## Windows: a probe ended by a quit leaves "could not be checked" for that Claude Code version (2026-12-17)
+
+desktop-windows, walking 0.19.6 (13549), once in 7 tries: an app started 17 s
+after a quit that had ended the protocol probe while it ran said "could not
+be checked … EPERM: operation not permitted, mkdir '…\\canary\\work'". The
+error was kept in `claude-canary.json`, so that Claude Code version was not
+probed again on that profile, and the desk carried a note saying so. Not
+seen again in 6 tries on 0.19.5 or 0.19.6; `host/canary.js` is the same in
+both. Not read in the code.
+
 ## Left out of 0.19.4's split of subscription and invitation (2026-12-15)
 
 From the design round (board messages 12216 to 12235); the lead's choice, not
