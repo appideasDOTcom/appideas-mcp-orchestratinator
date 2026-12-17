@@ -203,6 +203,33 @@ touches its floor.
 - "Not shown in this run" is never said as "never tested": search every lane's
   records first, and costmo's own use counts.
 
+## When QA leads the round (0.19.4, 2026-12-16)
+
+costmo opens it in the room, QA becomes its Lead, and you are core's
+developer. About two hours from his message to "published".
+
+- **QA's first message asks every lane five things at once.** Have them
+  ready, read from the tree and not from memory: the head and `git status
+  --short`; each user path run, marked MEASURED (and where) or READ FROM CODE;
+  the deliberate behaviour changes since the released base; deploy facts and
+  order, and what each old client does against the new side; what needs
+  costmo's hands. Say which paths are another lane's rather than marking them.
+- **costmo does not pass QA the developers' "what to test" list.** Write
+  "Ready for QA" as facts and readings. What to test is QA's.
+- **Most room messages are not yours.** Poll each, answer only what names
+  core, and say nothing otherwise. Questions for costmo go to QA.
+- **A late fix in another lane brings a short repeat to core**: the Linux
+  rows (`linux-vms`, "A short repeat"). Take the run slot, check the build's
+  sha256 where it runs, post MEASURED rows and what was not run.
+- **The order after "approvable"**: costmo merges and tags; the website's
+  plugin and theme go live; the service deploys on QA's GO; the app is
+  published; QA reads the public files back. Core has no step in it.
+- **Before costmo updates the Mac's app, QA says STOP.** Finish the call in
+  hand, set status idle, start nothing: the board restarts under every agent.
+- **Then**: closing notes (notes and skills only), and delete your own test
+  data and say so in the room, so membership and the service can clear theirs.
+  Delete only files you can show are yours.
+
 ## Done
 
 - `docs/.private/<version>.md` ends with "Ready for QA": the commits, the

@@ -117,6 +117,21 @@ record.
   - A walk's red is read against what the code promises before it is reported.
     Two in 0.19.3 were the walk's: a room reloaded as a person does (its
     meeting is then standing, by design), and "Thinking…" read for 12 s of 30.
+- **How a Windows lane worked in a round** (core-windows, 0.19.4). One agent
+  built the app and ran its suites while another walked the same build, on
+  one PC at once: the suites have a copy of their own. The build and the
+  suites are one command each, in the desktop repo:
+  `docs/plan/windows-tools/windows-suites.mjs` (a build took 2 to 5
+  minutes, the five suites 22). Every patch gets a new build name, and a
+  replaced build is handed to nobody.
+  - The agent there is a helper, not the round's voice: it answers what is
+    meant for it, asks the Lead on the board, and on a nudge with nothing of
+    its own says one short line.
+  - When the app restarts for an update, the board's tools go and come back
+    not loaded. Load them again with ToolSearch, then poll from the last
+    message id. The conversation is the same one.
+  - `orch-build` is shared with the other Windows agent: each deletes its own
+    folders by name, once the Lead closes the round.
 - **Paths are a machine's own.** The board (Linux, in a container) takes
   `/…` or a drive (`C:\` or `C:/`) as absolute and compares a drive path
   with separators and case folded (`isAbsPath`, `underRoots`, `baseName` in

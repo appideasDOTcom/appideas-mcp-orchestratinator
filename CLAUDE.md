@@ -166,6 +166,9 @@ Each one has a measured failure or a ruling behind it, in the note named.
 **For the operator**
 - A remedy is never a command handed to them. If the floor can name it, the
   floor runs it on the click (`desk-process.md`).
+- No change adds a sentence, a warning or an explanation to a screen, and
+  nobody asks whether to: the answer is no (`rounds/0.19.4.md`, "standing
+  rule on words").
 - What a normal interaction fixes is not an error, on any interface. A new
   host error code goes in `PASSING_ERRORS` or is left to stand on purpose
   (`mobile-board.md`).

@@ -132,3 +132,26 @@ that comes up later is read minutes later), `vm.py start`, `seat`, `ask`,
   there again for a second try.
 - **A first login by a headless browser is stopped by the website's
   reCAPTCHA.** Use a test person whose browser session is already saved.
+
+## A short repeat after a late change (2026-12-16, the 0.19.4 QA round)
+
+`name-rows.mjs` beside this file: plan key, then browser sign-in, reading
+"Your name" and its Change. About 6 minutes with the VM stopped at the start.
+It imports the desktop repo's walk library, written out by its
+`service-walks/accounts-kit.sh` to `/tmp/w194`.
+
+- **Without `vm-walk.sh signin` the app stays on its first-run screen** and no
+  board window opens, so nothing can be pressed. Sign in first, `signout` after.
+- **Run with `SHOWN=1`**: the library otherwise sets a viewport, which resizes
+  the real window (above).
+- **With a plan key active, About has no browser link.** A browser sign-in is
+  Sign out, then Connect to appideas.com.
+- **Everything it leans on is deleted when a round closes**: the VM, the
+  library in `/tmp/w194`, the test plan's env file
+  (`~/.config/orchestratinator/v34-walk.env`, from membership) and the saved
+  browser session (`/tmp/w194/state-buyer.json`; without one the website's
+  reCAPTCHA stops the sign-in). Next time: `linux-vms.sh create ubuntu
+  --password-login`, run the desktop's `accounts-kit.sh`, and ask membership
+  for a plan and desktop-dev for a saved session before taking the slot.
+- The desktop's build for a patch not yet committed is not in `out/`:
+  copy it in by `scp` and check its sha256 inside the VM.
