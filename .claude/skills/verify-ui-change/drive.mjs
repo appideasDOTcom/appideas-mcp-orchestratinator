@@ -25,8 +25,8 @@
  * inside a heredoc inside a shell command break in ways that look like a page
  * bug — that is the reason for `probe(file)` rather than `probe(string)`.
  */
-import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync } from 'node:fs';
+import { spawn, execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, readdirSync, statSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 
@@ -51,6 +51,7 @@ async function browserUp(port) {
  */
 export async function browser({ port = DEBUG_PORT } = {}) {
   if (await browserUp(port)) return { port, launched: false };
+  sweepProfiles();
   const profile = mkdtempSync(join(tmpdir(), 'orch-cdp-'));
   const proc = spawn(CHROME, [
     '--headless=new', `--remote-debugging-port=${port}`, '--disable-gpu',
@@ -70,6 +71,25 @@ export async function browser({ port = DEBUG_PORT } = {}) {
     await sleep(150);
   }
   throw new Error(`Chrome never answered on :${port} — is it at ${CHROME}?`);
+}
+
+/**
+ * Profiles of browsers long gone. Nothing took one away when its check
+ * ended, and on 2026-12-17 this Mac held 1,994 of them, 19.8 GB, the oldest
+ * two weeks old. A check's own browser may outlive it and be reused, so the
+ * profile cannot go as the check ends: each launch takes away those over a
+ * day old that no running Chrome names. Best effort, and never a reason for
+ * a check to fail.
+ */
+function sweepProfiles(olderMs = 24 * 3600_000) {
+  try {
+    const dir = tmpdir();
+    const old = readdirSync(dir).filter((n) => n.startsWith('orch-cdp-'))
+      .filter((n) => { try { return Date.now() - statSync(join(dir, n)).mtimeMs > olderMs; } catch { return false; } });
+    if (!old.length) return;
+    const running = execFileSync('ps', ['-Ao', 'command'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    for (const n of old) if (!running.includes(n)) { try { rmSync(join(dir, n), { recursive: true, force: true }); } catch { /* another check's, or gone */ } }
+  } catch { /* no ps, no tmpdir: leave them */ }
 }
 
 /** What "the page has finished its first render" means, per view. */

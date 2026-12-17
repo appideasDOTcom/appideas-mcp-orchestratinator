@@ -291,6 +291,11 @@ Every verb of `window.ps1` was run on small windows of its own.
   `--against a2353e7` named the six rows that are red without 0.19.4's
   held-file change. Never run a host suite there without it
   (docs/agents/windows.md, "`test:host` runs there since 0.19.4").
+- **A page check on the PC** (a quiet second machine, and an older version
+  beside this one): `node
+  .claude\skills\measure-the-desktop\windows\check-page.mjs <check> [commit]
+  [--against <commit>] [--only <parts>] [--times <n>]`, for the five checks
+  that start their own board. Headless Chrome, nothing on the screen.
 - **`test:claude` on the PC**: `NODE_OPTIONS="--import=file:///C:/…/sh-standins.mjs"
   node test/claude.mjs` starts the suite's `#!/bin/sh` stand-ins under Git's
   sh. It is for reading a row early, never in place of the Mac's run. On
