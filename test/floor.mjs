@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, LEAD_WAIT, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, leadMailText, leadInboxText, meetingMailText, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, meetingGap, inMeetingGap, MEET_GAPS_KEEP, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS, EDITOR_CANNOT_OPEN, editorOpensFor } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, LEAD_WAIT, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, leadMailText, leadInboxText, meetingMailText, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, meetingGap, inMeetingGap, MEET_GAPS_KEEP, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS, EDITOR_CANNOT_OPEN, editorOpensFor, sendKeyMemory } from '../src/floor.js';
 import { addressed, otherSessions } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -5212,6 +5212,63 @@ try {
     eq(r.body.removed, 1, 'a file taken out of the box is discarded');
     r = await op('/api/floor/chat', { channel: ACH, agent: 'ada', text: 'again', files: [json] });
     eq([r.status, r.body.code], [410, 'upload_gone'], 'and a message naming it afterwards is refused');
+
+    // A send's key (board.mobile, "send keys"; QA's R3, 0.19.6): a request
+    // taken whose answer was lost is sent again by the phone, and the desk
+    // had the message twice.
+    {
+      const now = (hostId) => fetch(`${HOST}/api/host/work?host_id=${hostId}&wait=0`, { headers: aHK }).then((x) => x.json()).then((b) => (b.work ?? []).filter((w) => w.kind === 'chat').map((w) => w.payload.text));
+      await now('h-att'); await now('h-noup');
+      eq((await floor()).capabilities?.includes('send_keys'), true, "the floor names the 'send_keys' capability");
+      const kf = (await up(Buffer.from('keyed'), { name: 'k.txt', type: 'text/plain' })).body.id;
+      const first = await op('/api/floor/chat', { channel: ACH, agent: 'ada', text: 'said once', files: [kf], key: 'k-1' });
+      eq([first.status, first.body.ok, first.body.repeat ?? null], [200, true, null], 'a message with a key is taken as any message is');
+      eq(await now('h-att'), ['said once'], 'and goes to its desk');
+      await op('/api/floor/upload/discard', { ids: [kf] });
+      let again = await op('/api/floor/chat', { channel: ACH, agent: 'ada', text: 'said once', files: [kf], key: 'k-1' });
+      eq([again.status, again.body], [200, { ...first.body, repeat: true }], 'sent again with its key, it is answered as the first was, with repeat beside it, and its files are not read again');
+      eq(await now('h-att'), [], 'and the desk is not given it twice');
+      again = await op('/api/floor/chat', { channel: ACH, agent: 'ada', text: 'said once', key: 'k-2' });
+      eq([again.status, again.body.repeat ?? null, await now('h-att')], [200, null, ['said once']], 'the same words under another key are another message');
+      again = await op('/api/floor/chat', { channel: ACH, agent: 'ada', text: 'said once' });
+      eq([again.status, again.body.repeat ?? null, await now('h-att')], [200, null, ['said once']], 'and so are the same words with no key, as before keys');
+      again = await op('/api/floor/chat', { channel: ACH, agent: 'ole', text: 'to ole', key: 'k-1' });
+      eq([again.status, again.body.repeat ?? null, await now('h-noup')], [200, null, ['to ole']], 'a key used for another desk is that desk\'s own message');
+      const kg = (await up(Buffer.from('refused'), { name: 'r.txt', type: 'text/plain' })).body.id;
+      again = await op('/api/floor/chat', { channel: ACH, agent: 'ole', text: 'refused first', files: [kg], key: 'k-r' });
+      eq([again.status, again.body.code], [409, 'host_no_uploads'], 'the fixture: a keyed message that is refused');
+      again = await op('/api/floor/chat', { channel: ACH, agent: 'ole', text: 'refused first', key: 'k-r' });
+      eq([again.status, again.body.repeat ?? null, await now('h-noup')], [200, null, ['refused first']], 'a refused send is not remembered: its retry is sent');
+      await op('/api/floor/upload/discard', { ids: [kg] });
+      for (const bad of [7, '', 'x'.repeat(81), ['k'], true]) {
+        const b = await op('/api/floor/chat', { channel: ACH, agent: 'ada', text: 'bad key', key: bad });
+        eq([b.status, b.body.code], [400, 'bad_key'], `a key that is not a string of 1 to 80 characters is refused (${JSON.stringify(bad).slice(0, 12)})`);
+      }
+      eq((await op('/api/floor/chat', { channel: ACH, agent: 'ada', text: 'longest key', key: 'x'.repeat(80) })).status, 200, 'and one of 80 is taken');
+      eq(await now('h-att'), ['longest key'], 'nothing of a refused key was sent');
+
+      const kroom = (await op('/api/floor/meeting', { channel: ACH, agents: ['ada'], hold: true })).body.room;
+      const rs = await op('/api/floor/meeting/send', { id: kroom?.id, text: 'to the room', key: 'k-1' });
+      await now('h-att');
+      const rs2 = await op('/api/floor/meeting/send', { id: kroom?.id, text: 'to the room', key: 'k-1' });
+      eq([rs.status, rs.body.ok, rs.body.repeat ?? null, typeof rs.body.send?.id], [200, true, null, 'number'], 'a room message with a key is taken (and a desk\'s key is not a room\'s)');
+      eq([rs2.status, rs2.body], [200, { ...rs.body, repeat: true }], 'sent again, it is answered with the first send, same id, and repeat');
+      eq((await now('h-att')).filter((t) => /to the room/.test(t)), [], 'and no desk is given it twice');
+      const sends = (await (await fetch(`${HOST}/api/floor/meeting/turns?id=${kroom?.id}`)).json()).sends ?? [];
+      eq(sends.filter((x) => x.text === 'to the room').length, 1, 'nor is it recorded as two sends');
+      const bad = await op('/api/floor/meeting/send', { id: kroom?.id, text: 'bad', key: 9 });
+      eq([bad.status, bad.body.code], [400, 'bad_key'], 'a room refuses a key that is not one the same way');
+      await op('/api/floor/meeting/end', { id: kroom?.id, final: true });
+
+      // The clock, in-process: ten minutes are not waited.
+      const mem = sendKeyMemory(1000, 3);
+      mem.put('a', { ok: true }, 0);
+      eq([mem.get('a', 999), mem.get('a', 1000), mem.size()], [{ ok: true }, null, 0], 'a key is kept for its time and forgotten at the end of it');
+      for (const [i, k] of ['b', 'c', 'd', 'e'].entries()) mem.put(k, { ok: true }, 2000 + i);
+      eq([mem.size(), mem.get('b', 2010), !!mem.get('e', 2010)], [3, null, true], 'and the memory has a size: the oldest goes first');
+      mem.put('f', { ok: true }, 9000);
+      eq(mem.size(), 1, 'what has run out is swept when the next is kept');
+    }
 
     // The staging store's clock and names, in-process: an hour is not waited.
     const { createUploads, safeName } = await import('../src/uploads.js');

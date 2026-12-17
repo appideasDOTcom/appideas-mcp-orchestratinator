@@ -1,0 +1,93 @@
+[
+ [
+  "send keys: a repeat is delivered again",
+  "floor",
+  "src/floor.js",
+  "    if (first) { res.json({ ...first, repeat: true }); return null; }\n",
+  ""
+ ],
+ [
+  "send keys: a repeat does not say repeat",
+  "floor",
+  "src/floor.js",
+  "res.json({ ...first, repeat: true })",
+  "res.json({ ...first })"
+ ],
+ [
+  "send keys: a refused chat is remembered",
+  "floor",
+  "src/floor.js",
+  "if (k.scope && r.status === 200) sendKeys.put",
+  "if (k.scope) sendKeys.put"
+ ],
+ [
+  "send keys: any string is a key",
+  "floor",
+  "src/floor.js",
+  "typeof key !== 'string' || !key.length || key.length > 80",
+  "typeof key !== 'string'"
+ ],
+ [
+  "send keys: any value is a key",
+  "floor",
+  "src/floor.js",
+  "typeof key !== 'string' || !key.length || key.length > 80",
+  "!String(key).length || String(key).length > 80"
+ ],
+ [
+  "send keys: one key is one message wherever it was sent",
+  "floor",
+  "src/floor.js",
+  "[requesterOp(req), ...where, key]",
+  "[requesterOp(req), key]"
+ ],
+ [
+  "send keys: a key is never forgotten",
+  "floor",
+  "src/floor.js",
+  "      if (now - e.at >= ms) { kept.delete(scope); return null; }\n",
+  ""
+ ],
+ [
+  "send keys: the memory has no size",
+  "floor",
+  "src/floor.js",
+  " || kept.size >= max",
+  ""
+ ],
+ [
+  "send keys: what has run out is not swept",
+  "floor",
+  "src/floor.js",
+  "if (now - e.at >= ms || kept.size >= max) kept.delete(k); else break;",
+  "if (kept.size >= max) kept.delete(k); else break;"
+ ],
+ [
+  "send keys: a room send is not kept",
+  "floor",
+  "src/floor.js",
+  "if (k.scope && body.ok) sendKeys.put(k.scope, body);",
+  ""
+ ],
+ [
+  "send keys: the capability is not named",
+  "floor",
+  "src/floor.js",
+  "'meeting_resume', 'send_keys'];",
+  "'meeting_resume'];"
+ ],
+ [
+  "send keys: a repeat's files are read again",
+  "floor",
+  "src/floor.js",
+  "    const k = keyed(req, res, ['chat', channel, agent]);\n    if (!k) return;\n    let files = [];\n    if (hasFiles) {\n      if (!uploads) return res.status(409).json({ error: 'This board takes no attachments.', code: 'no_uploads' });\n      // A command is typed into the window as a command, and the window reads\n      // the line it is on as one: there is nowhere to put a file.\n      if (commandOf(text)) return res.status(400).json({ error: 'A command cannot carry files. Send the files as a message of their own.', code: 'command_files' });\n      const r = uploads.resolve(ids);\n      if (r.error) return res.status(r.code === 'upload_gone' ? 410 : 400).json(r);\n      files = r.files;\n    }\n",
+  "    let files = [];\n    if (hasFiles) {\n      if (!uploads) return res.status(409).json({ error: 'This board takes no attachments.', code: 'no_uploads' });\n      if (commandOf(text)) return res.status(400).json({ error: 'A command cannot carry files. Send the files as a message of their own.', code: 'command_files' });\n      const r = uploads.resolve(ids);\n      if (r.error) return res.status(r.code === 'upload_gone' ? 410 : 400).json(r);\n      files = r.files;\n    }\n    const k = keyed(req, res, ['chat', channel, agent]);\n    if (!k) return;\n"
+ ],
+ [
+  "send keys: a guest's key is the owner's",
+  "service",
+  "src/floor.js",
+  "[requesterOp(req), ...where, key]",
+  "[null, ...where, key]"
+ ]
+]

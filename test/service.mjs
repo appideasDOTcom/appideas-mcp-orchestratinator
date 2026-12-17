@@ -1379,6 +1379,17 @@ try {
     eq((await work('h-own')).map((w) => w.payload?.text), ['my own'], 'the owner to its own agent: the words alone');
     await chat('gdev', 'my own too', guest());
     eq((await work('op_g~mac', guest())).map((w) => w.payload?.text), ['my own too'], 'the guest to its own agent: the words alone');
+    // A send's key is its sender's (board.mobile, "send keys"): the owner's
+    // and a guest's same key to one agent are two people's messages.
+    {
+      const keyed = (text, p) => fetch(`${B}/api/floor/chat`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify({ channel: 'open-floor', agent: 'odev', text, key: 'same-key' }) }).then(json);
+      const mine = await keyed('keyed by the owner');
+      const theirs = await keyed('keyed by the guest', guest());
+      eq([mine.status, theirs.status, theirs.body?.repeat ?? null], [200, 200, null], 'a guest\'s key that is also the owner\'s is not the owner\'s message again');
+      eq((await work('h-own')).map((w) => w.payload?.text), ['keyed by the owner', 'From Gail:\n\nkeyed by the guest'], 'both reach the agent');
+      const twice = await keyed('keyed by the guest', guest());
+      eq([twice.status, twice.body?.repeat, (await work('h-own')).length], [200, true, 0], 'and the guest\'s own retry through the relay is answered as a repeat, with nothing sent');
+    }
     // The turn the agent's transcript records comes back to the page split.
     await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-own', events: [{ type: 'turn', channel: 'open-floor', agent: 'odev', session_id: 's-odev', role: 'user', text: 'From Gail:\n\nfrom the guest' }] }) });
     const rows = (await (await fetch(`${B}/api/floor/turns?channel=open-floor&agent=odev`)).json()).rows.filter((r) => r.role === 'user');
