@@ -76,6 +76,32 @@ record.
   beside it gives a throwaway home and lets only programs with no window
   start. `test:seats`, `test:update` and `test:agent` would need the same
   and have not been tried.
+- **Reading `check-host.mjs --against`** (core-windows, 0.19.5). Read the
+  `other:` line first: "0 passed, 0 failed … did not reach its end" means the
+  older version ran nothing, so "RED here only" says nothing about it. Its
+  `host-win.log` has the reason, usually a name the older host doesn't
+  export (0.19.5's test file imports `handedFileFor`, which 0.19.4 lacks;
+  the checker now reads a missing name as undefined there). A row can also
+  be green on both sides by nature, such as "the note goes away" where no
+  note was ever sent: name those, don't count them as proof.
+- **A test that calls `signIn()` in its own process must not run on a host
+  from before 0.19.5 as it stands**: that version ignores the stand-in and
+  asks for the real `claude`. The checker's preload refuses it, so nothing
+  opened, but the row is then red for the wrong reason. The checker gives
+  its scratch copy of the older version the stand-in, and waits for an older
+  version's 60 s stand-in sign-in to end before it deletes the folder.
+- **Paths in rows on Windows have backslashes.** 0.19.5's handoff-file rows
+  expected `/` and were red there for that alone; the checker reads both
+  sides with one kind of slash (the rows themselves are on core's backlog).
+- **The load beside a result**: neither checker prints it. Sample
+  `(Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average`
+  in PowerShell every 10 s during the run and give the average and the
+  highest. It is a percentage, not the Mac's load number.
+- **Two agents on one PC**: the second asks on the board before it starts,
+  and the first says when it is done. It cost a few minutes and kept both
+  sets of readings clean (core-windows and desktop-windows, 0.19.5).
+- **`check-core.mjs --all` leaves one folder behind**, `%TEMP%\orch-outside-…`,
+  made by test:service. Delete it by name.
 - **Read a change to how the host starts or stops programs on Windows before
   the commit is named** (0.19.2): there is no SIGTERM to catch there, and a
   program under cmd.exe outlives its stop. A dev host there is started with

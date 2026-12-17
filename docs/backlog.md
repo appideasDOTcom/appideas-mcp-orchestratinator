@@ -58,9 +58,8 @@ host's handoffs" compare `handedFileFor`'s answer with paths written with
 `/`, and Node on Windows answers with `\`. The host is right; the rows
 are not. Build the expected paths with `join`. core-windows' fix to the
 Windows checker itself (an export a release lacks, the slashes, 0.19.4's
-`signIn` with no stand-in, a 60 s stand-in sign-in waited for) is in
-`docs/.private/patches/check-host-0195.patch`, on fa6850d, for after the
-release.
+`signIn` with no stand-in, a 60 s stand-in sign-in waited for) is in the
+checker since 2026-12-17 (`docs/agents/windows.md`).
 
 ## A guest's host can barely reach the board while a large file comes in (2026-12-17)
 

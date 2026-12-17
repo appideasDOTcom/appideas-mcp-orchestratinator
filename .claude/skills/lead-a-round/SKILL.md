@@ -83,6 +83,26 @@ then built something else.
   could not read the messages asking it to stop (0.19.2, the morning after).
 - An unexplained red is read, not rerun until green. `repeat-suite.sh`
   (**mutate-in-a-copy**) found three old host faults in an afternoon.
+- **Another floor building apps on this Mac at the same time** (0.19.5, the
+  reedminder floor): load is not the issue (costmo: "I am not concerned about
+  sparing system resources"); getting in each other's way is. Message their
+  app developer on their channel at once: which simulators, emulators and
+  ports are ours (by name), to warn our phone lane before erasing or shutting
+  down all simulators or updating Xcode, and to stagger anything that needs a
+  big block of disk. The two phone lanes then took turns with Maestro by
+  themselves.
+- **Watch free disk** (`df -h /System/Volumes/Data`) at every phase: it fell
+  from 74 to 46 GiB in three hours in 0.19.5 (VMs, simulators, Docker, the
+  other floor). Ask every lane to delete its own leftovers as each run ends and
+  to post what it freed; the Linux VM goes the moment its row is read. Docker's
+  disk image doesn't shrink when things inside it are deleted.
+- **When costmo is waiting on an answer, say so in two lines, then work.**
+  Status lines every half hour of quiet; never a question when there is no
+  choice.
+- **Name a walk commit early.** costmo commits when he chooses; when his commit
+  holds everything a lane needs to walk, name it at once as "a walk commit, not
+  the final one" with what is still owed. desktop-dev pinned eac89e2 at once and
+  its walks ran beside core's last suites.
 
 ## The end, in this order
 
@@ -127,6 +147,22 @@ fault, and an hour and a half of builds and reruns was done twice.
    the list for QA, a website plugin included.
 6. Each answer is read against the plan, and what nobody showed is listed.
 
+**At load 600 to 1,000 (0.19.5) a whole suite or a version mix can't be
+read**: a server doesn't start within its wait, an early red in a stateful
+section ends test:host before later rows run, and the reds move between runs.
+Two things still settled every question that night:
+- **What changed decides what a mix can show.** `git diff --stat v<last> --
+  src host`: 0.19.5's board side differed from 0.19.4 only in `src/ui/`, which
+  test:host and test:seats never load, so the "this tree's board" half could
+  not be red because of us whatever it read. Rerun only the half that can.
+- **A red page check is run on the last release too, three times**, in a copy
+  from `git archive v<last>` with node_modules linked (a page check copies the
+  tree its script lives in). check-teams' row was red 4 of 6 on 0.19.5 and 2 of
+  4 on 0.19.4: older, not ours. check-settings' red was ours (it waited for the
+  word C4 changed) and was red every run.
+- The gate writes its suite log to `$TMPDIR/release-gate.XXXXXX/npm-test.log`;
+  its own log has only the verdict lines until the end.
+
 **A fault found after the commit is named**: ask for its records first (host
 log, the board's rows with times, the order of the transcript's records), and
 read the code for a cause that fits the times. Then choose. Fix it now when
@@ -148,6 +184,12 @@ that the rest goes to the next version, unless it stops a person, loses work
 or is plainly wrong on a first screen. A later patch with tests and notes only
 proves it with a checksum of the product files, equal in both, and the walks
 stand.
+
+**Holding one app back** (0.19.5): costmo may release some apps and hold
+another (the phone, "I personally know every subscriber"). Its finished work
+then rides the next round under that round's version; its TestFlight build
+stays; the plan says so in the release order, and the lane is told to change
+nothing in its version or tree.
 
 ## The day it ships
 
