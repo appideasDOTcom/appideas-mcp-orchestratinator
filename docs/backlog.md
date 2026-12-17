@@ -51,15 +51,60 @@ than 0.19.5. The row compares the tile's rects 400 ms after the board reads
 kim as no longer due; what moves has not been read (the check prints no
 rects). The rest of check-teams, 103 rows, is green each time.
 
-## 0.19.5's handoff-file rows expect "/" on Windows (2026-12-17)
+## Left from 0.19.5's review (PRs #99, #33, #25), 2026-12-17
 
-core-windows, task 585: the four rows of test:host's "which file keeps a
-host's handoffs" compare `handedFileFor`'s answer with paths written with
-`/`, and Node on Windows answers with `\`. The host is right; the rows
-are not. Build the expected paths with `join`. core-windows' fix to the
-Windows checker itself (an export a release lacks, the slashes, 0.19.4's
-`signIn` with no stand-in, a 60 s stand-in sign-in waited for) is in the
-checker since 2026-12-17 (`docs/agents/windows.md`).
+Each is as 0.19.4 or smaller; QA froze the round's scope without them
+(13275). Where each was seen is its board message.
+
+- **A second message behind a slow file says "not recorded — send again"
+  at 30 s** (desktop-windows, 13274, on screen: owner to a guest's desk,
+  three 12 MB files, then a message with words 11 s later). The host has
+  it and delivers both in order: `take()` sets it aside behind the first
+  and says nothing of it, since the board keeps one note a desk.
+  desktop-windows' proposal, page only: a later bubble for a desk whose
+  standing note has `waits: 'file'` stops its own 30 s clock while that
+  note stands.
+- **The raw `<id>/<name>` is drawn as the message** where a page has no
+  bubble of its own for a files-only note: the other person's window,
+  after a reload during the wait (13274, read from code), and the phone's
+  line (mobile-dev, 13278, drawn on 0.19.2's and develop's screens). Not
+  false, not a name a person knows.
+- **A page keeps a held bubble after the board drops its note** at
+  `DELIVERY_STALE_MS`, 10 minutes (13274: still drawn at 15 minutes in an
+  open panel). Low: it needs a note that is never matched.
+- **A file whose name has a character Windows cannot store never reaches a
+  Windows desk** (core-windows, 13268, measured with `fetchUpload` on the
+  PC): `? * " < > |` end "did not arrive whole (ENOENT …)", and `:` ends
+  EINVAL on the rename and leaves an entry behind. `safeName`
+  (`src/uploads.js`) does not replace them. Fix it there, on the board: the
+  held note, the page's bubble and the typed path all match on the board's
+  name, and a rename in the host alone would bring the standing note back.
+  Unchanged since 0.19.4.
+- **An upload to a board that takes over about five minutes fails with
+  408** (desktop-windows' walk, 13315; the service's log, 13316; proven by
+  core-windows straight to a board with no relay, 13320). Node's default
+  `requestTimeout`, 300 s for a whole request, checked every 30 s; nothing
+  in `src/` or `host/` sets it (`app.listen` in `src/server.js`). With
+  `server.requestTimeout = 600000` the same 380 s upload was taken whole.
+  It is for the whole server, so it lengthens every route; 10 minutes is
+  the relay's own limit for a body and the only value tried. At the
+  100 MB cap this is anyone under about 2.7 Mbit/s of upload.
+- **A Deny reason typed is not kept across a restart's gap** as a begun
+  form is (`BEGUN_KEEP_MS` keeps only a `form|` box, `drawAlert` in
+  `src/ui/floor.js`). Read from code while answering QA's
+  check-rebuilt-begun reds (13318).
+- **check-rebuilt-begun's outage part has two waits of its own that a load
+  near 300 stretches**: `back()` starts the board and only then says the
+  prompt again, so a poll between the two takes a permission's box down
+  (b-7's "its reason is still there"), and `sleep(500)` between a press and
+  reading "not sent" (the relayed door's answer is the hop's 502). 49 of 49
+  alone on a quiet machine at 775447b.
+- **The phone draws `held: 'compacting'` as "It goes in once the request
+  above is answered."** (mobile-dev, 13270). Older than 0.19.5 and the
+  phone's to fix; here so the board never adds another value to `held`.
+- A guest sending files alone to the OWNER's desk was not walked on a
+  screen (13315); its naming is rowed (`heldNoteText`, both directions are
+  one code path).
 
 ## A guest's host can barely reach the board while a large file comes in (2026-12-17)
 
@@ -83,15 +128,6 @@ in place of "saved" would be true either way. Beside it, a backup chosen under
 Recover is forgotten when another Settings tab is opened and has to be chosen
 again, since each tab loads the board's page anew.
 
-## "not recorded — send again" about a message that is only waiting (2026-12-16)
-
-The desk whose attachment is slow in coming reads "not recorded — send again"
-after 30 s, while its message is in hand on the host and goes when the file is
-in. That morning it was read under a nudge that did arrive (12444), and a
-person who does as it says sends it twice. Since 0.19.4 only the desk whose
-file it is can read it for this reason. The fix would be for the host to say
-that it has the message, as it does for one a working desk has queued
-(`delivery` in `src/floor.js`, `deliveryNote` in `src/ui/floor.js`).
 
 ## A half-filled answer can still be emptied just after a board restart (2026-12-15)
 
