@@ -279,8 +279,12 @@ const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 /* Whitespace is not meaningful when matching a message against the turn it
    became: a composer rewraps, and a transcript records what was submitted
    rather than how it was typed. The same rule the host and the browser use, so
-   all three agree about when a queued message has arrived. */
-const squash = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+   all three agree about when a queued message has arrived.
+   Backslashes as slashes too, as the page's does: a Windows host types an
+   attachment's path as `…\<id>\<name>`, and a message of files alone held
+   for its file is noted as `<id>/<name>` (0.19.5; core-windows, 13230: the
+   note stood ten minutes over a file that had been delivered). */
+const squash = (v) => String(v ?? '').replace(/\s+/g, ' ').replace(/\\/g, '/').trim();
 const clip = (v, max = TEXT_MAX) => {
   if (v === null || v === undefined) return null;
   const s = typeof v === 'string' ? v : JSON.stringify(v);

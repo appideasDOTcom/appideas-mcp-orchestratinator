@@ -2296,6 +2296,23 @@ try {
   eq(await noteOn('racer'), null,
      'a delivery reported after its own turn leaves no note — the message is already in the conversation');
 
+  // A file with no words, held for its file on a Windows desk (0.19.5,
+  // core-windows 13230): the note names it `<id>/<name>`, and the turn that
+  // delivers it carries the path as Windows types it, with backslashes.
+  const WIN_NOTE = 'f_1a2b3c/alone.png';
+  const WIN_TURN = 'Attached files:\n- C:\\Users\\dev\\.orchestratinator\\uploads\\f_1a2b3c\\alone.png';
+  await register({ channel: CH, agent: 'winfile', cwd: '/repo/winfile', window: '@13' });
+  await hostEvents([{ type: 'session', channel: CH, agent: 'winfile', session_id: 's-winfile', cwd: '/repo/winfile' }]);
+  await hostEvents([{ type: 'delivery', channel: CH, agent: 'winfile', state: 'queued', text: WIN_NOTE, held: 'file' }]);
+  eq([(await noteOn('winfile'))?.held, (await noteOn('winfile'))?.text], ['file', WIN_NOTE], 'the fixture: a file with no words is held for its file, named by its id and name');
+  await hostEvents([{ type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: WIN_TURN }]);
+  eq(await noteOn('winfile'), null, 'and the turn that delivers it on a Windows desk, its path typed with backslashes, takes the note down');
+  await register({ channel: CH, agent: 'winracer', cwd: '/repo/winracer', window: '@14' });
+  await hostEvents([{ type: 'session', channel: CH, agent: 'winracer', session_id: 's-winracer', cwd: '/repo/winracer' }]);
+  await hostEvents([{ type: 'turn', channel: CH, agent: 'winracer', role: 'user', text: WIN_TURN }]);
+  await hostEvents([{ type: 'delivery', channel: CH, agent: 'winracer', state: 'queued', text: WIN_NOTE, held: 'file' }]);
+  eq(await noteOn('winracer'), null, 'nor is one put up after that turn');
+
   // A different message is not that one. Without this the note would be retired
   // by whatever the desk happened to say next.
   await hostEvents([{ type: 'delivery', channel: CH, agent: 'racer', state: 'queued', text: 'and this one is still waiting' }]);

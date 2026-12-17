@@ -365,6 +365,8 @@ if (argv[0] === 'auth') {
   fs.appendFileSync(path.join(FIX, 'auth.log'), argv.slice(1).join(' ') + ' USER=' + (process.env.USER || '') + '\n');
   if (argv[1] === 'status') { const out = fs.existsSync(OUT) && !process.env.TEST_ZSHENV_SIGNIN; process.stdout.write(JSON.stringify({ loggedIn: !out, authMethod: out ? 'none' : 'claude.ai' }) + '\n'); process.exit(out ? 1 : 0); }
   if (argv[1] !== 'login') process.exit(2);
+  // Which process the sign-in is, for the rows that read whether it is still open.
+  fs.writeFileSync(path.join(FIX, 'login.pid'), String(process.pid));
   const fail = flag('signin-fail.flag') || '';
   const delay = Number(flag('signin-delay.flag')) || 300;
   setTimeout(() => { if (fail) { process.stderr.write('Opening browser to sign in…\n' + fail + '\n'); process.exit(1); } fs.rmSync(OUT, { force: true }); process.exit(0); }, delay);
@@ -4188,18 +4190,30 @@ process.stdout.write(JSON.stringify(r));
       eq(heard(from, words), [words[2], words[0], words[1]], 'and once the file is in, both are delivered, in the order they were typed');
       assert(await until(async () => ((await note()) === null ? true : null), 15000), `and the note goes once the message is in the conversation (0.19.5) — ${JSON.stringify(await note())}`);
 
+      // Files with no words (QA, 0.19.5 review 13209): the note's text is the
+      // first file's `<id>/<name>`, which the delivering turn's attachment
+      // path contains, so that turn takes it down as words do.
+      const alone = await upload('alone.png');
+      eq((await json('/api/floor/chat', { channel: CH, agent: 'held-1', text: '', files: [alone.id] })).status, 200, 'the fixture: the board takes a file with no words');
+      assert(await until(() => asked === 2 || null, 10000), 'the fixture: the host is fetching it');
+      const heldAlone = await until(async () => ((await note())?.held === 'file' ? note() : null), 5000);
+      eq([heldAlone?.state, heldAlone?.held, heldAlone?.text], ['queued', 'file', `${alone.id}/alone.png`], 'a file sent with no words is said as held too, named by its id and name (0.19.5)');
+      letGo();
+      assert(await until(() => stdinRecords().slice(from).some((r) => r.type === 'user' && (r.text ?? '').includes('alone.png')) || null, 15000), 'once it is in, it is delivered as the file\'s path');
+      assert(await until(async () => ((await note()) === null ? true : null), 15000), `and its note goes with the turn that delivers it — ${JSON.stringify(await note())}`);
+
       // Stopped while a file is still not in: nothing of it was typed, so it goes back in line.
       from = stdinRecords().length;
       const again = ['held: over a restart', 'held: and behind that'];
       await withFile(again[0], (await upload('held2.png')).id);
-      assert(await until(() => asked === 2 || null, 10000), 'the fixture: a second file is being fetched');
+      assert(await until(() => asked === 3 || null, 10000), 'the fixture: a second file is being fetched');
       await chat('held-1', again[1]);
       await sleep(2500);
       h.kill('SIGTERM');
       await new Promise((res) => h.once('exit', res));
       eq(heard(from, again), [], 'a host stopped with a file still not in typed nothing of it');
       h = startHost('host-test-held', { ...env, ORCH_UPLOAD_FETCH_MS: '1500' });
-      assert(await until(() => asked === 3 || null, 20000), 'the next run asks for the file again');
+      assert(await until(() => asked === 4 || null, 20000), 'the next run asks for the file again');
       letGo();
       await until(() => heard(from, again).length >= 2 || null, 15000);
       await sleep(500);
@@ -4557,6 +4571,81 @@ process.stdout.write(JSON.stringify(r));
     host = startHost('host-test-1');
     await until(async () => (deskOf(await floor(), 'free')?.hosted?.live ? true : null), 15000);
   }
+
+  // QA, 0.19.5 review (13209): the row above ends a sign-in by hand. What
+  // ends one on a person's machine is the host's own reading (checkAuth, at
+  // a heartbeat), and what follows is signIn going on as after a sign-in
+  // that finished. Neither had run in a host before this. And the opposite,
+  // which must not end: a desk has said "Not logged in" while `auth status`
+  // reads signed in (a credential that is there and no longer taken), so
+  // only the real sign-in helps, and it stays open over every heartbeat.
+  console.log('\n  a sign-in the floor opened, and Claude Code signed in another way (0.19.5)');
+  {
+    host.kill('SIGTERM');
+    await until(async () => (deskOf(await floor(), 'free')?.hosted?.live === false ? true : null), 8000);
+    host = null;
+    rmSync(`${FIX}/signed-out.flag`, { force: true });
+    host = startHost('host-test-1', { ORCH_HOST_HEARTBEAT_MS: '1000' });
+    assert(await until(async () => (deskOf(await floor(), 'free')?.hosted?.live ? true : null), 15000), 'the fixture: the host is back, reading the sign-in every second');
+    eq((await json('/api/floor/open', { channel: CH, agent: 'free' })).status, 200, 'the fixture: the desk\'s Claude Code is started on its conversation');
+    assert(!!(await heldBy('free', 'floor')), 'the fixture: it is running');
+    const authLines = (re) => (soAuthLog().match(re) ?? []).length;
+    const loginPid = () => { try { return Number(readFileSync(`${FIX}/login.pid`, 'utf8')); } catch { return 0; } };
+    const loginOpen = () => { const pid = loginPid(); if (!pid) return false; try { process.kill(pid, 0); return true; } catch { return false; } };
+    const saidSignedIn = async () => (await soHostLines()).filter((t) => t === 'signed in to Claude Code on Test Mac').length;
+    const saidFailed = async () => (await soDeskTurns()).filter((r) => r.role === 'error' && /not signed in|still says it is signed out/.test(r.text ?? '')).length;
+    const press = async () => {
+      rmSync(`${FIX}/login.pid`, { force: true });
+      const logins = authLines(/^login /gm);
+      const r = await json('/api/floor/signin', { channel: CH, agent: 'free' });
+      await until(() => (authLines(/^login /gm) > logins && loginOpen() ? true : null), 8000);
+      return r.status;
+    };
+
+    // The opposite first, while `auth status` reads signed in.
+    writeFileSync(`${FIX}/signin-delay.flag`, '12000');
+    appendTurn({ type: 'assistant', uuid: `nli-open-${Date.now()}`, timestamp: new Date().toISOString(), isApiErrorMessage: true,
+      message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'Not logged in · Please run /login' }] } });
+    assert(await until(async () => (deskOf(await floor(), 'free')?.signin ? true : null), 8000), 'the fixture: a desk has said "Not logged in" while `auth status` reads signed in, and Sign in is on it');
+    const [inBefore, failedBefore] = [await saidSignedIn(), await saidFailed()];
+    eq([await press(), loginOpen()], [200, true], 'Sign in is pressed, and Claude Code\'s sign-in is open');
+    const statusAt = authLines(/^status /gm);
+    assert(await until(() => (authLines(/^status /gm) >= statusAt + 2 ? true : null), 10000), 'the fixture: the host has read the sign-in twice since, and both times it read signed in');
+    eq([loginOpen(), await saidSignedIn() - inBefore, !!deskOf(await floor(), 'free')?.signin], [true, 0, true],
+      'a sign-in opened for a desk that said "Not logged in" stays open while `auth status` reads signed in: the person finishes it in the browser');
+    assert(await until(async () => ((await saidSignedIn()) > inBefore ? true : null), 30000), 'and once it is finished there, the desk says it is signed in');
+    eq([loginOpen(), await saidFailed() - failedBefore], [false, 0], 'with no failure said');
+    assert(await until(async () => (deskOf(await floor(), 'free')?.signin ? null : true), 10000), 'and Sign in is gone from the desk');
+
+    // Signed out by `auth status`, Sign in pressed, then signed in another way.
+    writeFileSync(`${FIX}/signed-out.flag`, '');
+    writeFileSync(`${FIX}/signin-delay.flag`, '60000');
+    assert(await until(async () => (deskOf(await floor(), 'free')?.signin ? true : null), 10000), 'the fixture: Claude Code reads signed out, and the desk offers Sign in');
+    const [inBefore2, failedBefore2] = [await saidSignedIn(), await saidFailed()];
+    const openLines = async () => (await soHostLines()).filter((t) => /sign-in is open in the browser on Test Mac/.test(t ?? '')).length;
+    const openBefore = await openLines();
+    eq([await press(), loginOpen()], [200, true], 'Sign in is pressed, and Claude Code\'s sign-in is open, for a minute if nobody ends it');
+    assert(await until(async () => ((await openLines()) > openBefore ? true : null), 8000), 'the desk says the sign-in is open in the browser');
+    const t0 = Date.now();
+    rmSync(`${FIX}/signed-out.flag`, { force: true });   // signed in another way
+    assert(await until(async () => ((await saidSignedIn()) > inBefore2 ? true : null), 20000),
+      `Claude Code signed in another way while the floor's sign-in waits: the desk says it is signed in, within the host's next readings (${Date.now() - t0} ms)`);
+    assert(await until(() => (loginOpen() ? null : true), 5000), 'the sign-in the floor opened is ended, not left to wait out its time');
+    assert(await until(async () => (deskOf(await floor(), 'free')?.signin ? null : true), 10000), 'Sign in is gone from the desk');
+    await sleep(1500);
+    eq(await saidFailed() - failedBefore2, 0, 'and nothing says the sign-in failed');
+    soMark = await lastId();
+    eq((await chat('free', 'signed in another way')).status, 200, 'a message is taken');
+    assert(await until(async () => ((await newRows(soMark)).some((r) => r.text === 'ECHO:signed in another way') ? true : null), 15000), 'and answered');
+
+    rmSync(`${FIX}/signin-delay.flag`, { force: true });
+    rmSync(`${FIX}/login.pid`, { force: true });
+    host.kill('SIGTERM');
+    await until(async () => (deskOf(await floor(), 'free')?.hosted?.live === false ? true : null), 8000);
+    host = null;
+    host = startHost('host-test-1');
+    await until(async () => (deskOf(await floor(), 'free')?.hosted?.live ? true : null), 15000);
+  }
   /* ── which board this host serves ───────────────────────────────────────────
    * This used to be `originOf(found[0].url)` — the first desk the filesystem
    * walk happened to return. On a machine whose desks point at two boards that
@@ -4881,20 +4970,21 @@ process.stdout.write(JSON.stringify(r));
   console.log('\n  which file keeps a host\'s handoffs');
   {
     const gdir = `${FIX}/handed-files/guest-hosts`;
+    // Expected paths are built with join, as the host builds them: on Windows it answers with a backslash (core-windows, task 585).
     mkdirSync(gdir, { recursive: true });
     eq([handedFileFor('/x/.orchestratinator/host.json'), handedFileFor(`${gdir}/b1.json`), handedFileFor(`${gdir}/b2.json`)],
-      ['/x/.orchestratinator/handed.json', `${gdir}/b1.handed.json`, `${gdir}/b2.handed.json`],
+      [join('/x/.orchestratinator', 'handed.json'), join(gdir, 'b1.handed.json'), join(gdir, 'b2.handed.json')],
       'the installed host keeps handed.json; each guest host a file of its own, named for its board');
     const one = handedFiles(`${gdir}/b1.json`);
     const two = handedFiles(`${gdir}/b2.json`);
     writeFileSync(`${gdir}/handed.json`, JSON.stringify({ 'ch|dev': { id: 'old-1', at: 1 } }));
-    eq([one.readFrom(), two.readFrom()], [`${gdir}/handed.json`, `${gdir}/handed.json`], 'a guest host with no file of its own yet reads the shared one: the update forgets no handoff');
+    eq([one.readFrom(), two.readFrom()], [join(gdir, 'handed.json'), join(gdir, 'handed.json')], 'a guest host with no file of its own yet reads the shared one: the update forgets no handoff');
     writeFileSync(one.file, JSON.stringify({ 'ch|dev': { id: 'b1-conv', at: 2 } }));
-    eq([one.readFrom(), two.readFrom()], [one.file, `${gdir}/handed.json`], 'once it has its own it reads only that, and the other board\'s host still reads the shared one');
+    eq([one.readFrom(), two.readFrom()], [one.file, join(gdir, 'handed.json')], 'once it has its own it reads only that, and the other board\'s host still reads the shared one');
     eq(JSON.parse(readFileSync(`${gdir}/handed.json`, 'utf8'))['ch|dev'].id, 'old-1', 'and an agent of the same name on another board keeps its entry');
     const set = handedFiles(`${gdir}/b1.json`, `${FIX}/handed-files/forced.json`);
     eq([set.file, set.readFrom()], [`${FIX}/handed-files/forced.json`, `${FIX}/handed-files/forced.json`], 'ORCH_HANDED_FILE is the one file, read and written, with no shared fallback');
-    eq(handedFiles('/x/.orchestratinator/host.json').readFrom(), '/x/.orchestratinator/handed.json', 'the installed host has no fallback: its own file was the shared name');
+    eq(handedFiles('/x/.orchestratinator/host.json').readFrom(), join('/x/.orchestratinator', 'handed.json'), 'the installed host has no fallback: its own file was the shared name');
   }
 
   /* Issue #31, in-process: how long an attachment is kept. Claude Code's own
