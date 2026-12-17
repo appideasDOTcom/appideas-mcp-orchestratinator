@@ -39,10 +39,13 @@ const run = (file, args, opts = {}) => spawnSync(file, args, { encoding: 'utf8',
 const must = (what, r) => { if (r.status !== 0) { console.error(`${what} failed: ${r.error?.message ?? (r.stderr || r.stdout).trim().slice(-600)}`); process.exit(2); } return r.stdout.trim(); };
 const clone = must('git', run('git', ['rev-parse', '--show-toplevel']));
 
+// Up to two minutes: an older host's stand-in sign-in runs its whole 60 s and holds its folder.
+const gone = (dir) => rmSync(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 1000 });
+
 function unpack(commit, withPatch, name) {
   const sha = must(`commit ${commit}`, run('git', ['-C', clone, 'rev-parse', '--verify', `${commit}^{commit}`]));
   const dir = join(tmpdir(), `orch-host-${name}-${sha.slice(0, 8)}`), tar = `${dir}.tar`;
-  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); mkdirSync(dir, { recursive: true });
+  gone(dir); mkdirSync(dir, { recursive: true });
   must('git archive', run('git', ['-c', 'core.autocrlf=false', '-C', clone, 'archive', '--format=tar', '-o', tar, sha]));
   must('tar', run(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', tar, '-C', dir])); rmSync(tar);
   if (withPatch) { must('git init', run('git', ['init', '-q'], { cwd: dir })); must('the patch', run('git', ['apply', withPatch], { cwd: dir })); }
@@ -67,6 +70,13 @@ function forWindows(text) {
   // No ps: the stand-ins left running are read from Windows.
   sub("try { out = execFileSync('ps', ['-Ao', 'pid=,command='], { encoding: 'utf8' }); } catch { return []; }",
     "try { out = execFileSync('powershell', ['-NoProfile', '-Command', \"ConvertTo-Json -Compress @(Get-CimInstance Win32_Process -Filter \\\"Name='node.exe'\\\" | Select-Object @{n='pid';e={$_.ProcessId}},@{n='cmd';e={[string]$_.CommandLine}})\"], { encoding: 'utf8', windowsHide: true }); } catch { return []; }\n  return JSON.parse(out).filter((p) => p.cmd.replaceAll('\\\\', '/').includes(STAND_IN) && / -p( |$)/.test(p.cmd)).map((p) => p.pid);");
+  // A name the other commit's host does not export is undefined there, not the end of the run.
+  let n = 0;
+  s = s.replace(/^import \{ (.+) \} from '(\.\.\/(?:host|src)\/[^']+)';$/gm, (_, names, from) => `import * as WIN${++n} from '${from}'; const { ${names.replaceAll(' as ', ': ')} } = WIN${n};`);
+  // These rows spell the host's own paths with /, and Node writes \ there: both sides are read with one slash.
+  const ho = s.indexOf("console.log('\\n  which file keeps a host\\'s handoffs');");
+  if (ho >= 0) { const to = s.indexOf("\n  console.log('\\n  ", ho); s = s.slice(0, ho) + s.slice(ho, to).replace(/\beq\(/g, 'eqPath(') + s.slice(to);
+    sub('const rmDb = ', "const slash = (v) => JSON.parse(JSON.stringify(v ?? null).replaceAll('\\\\\\\\', '/'));\nconst eqPath = (a, b, m) => eq(slash(a), slash(b), m);\nconst rmDb = "); }
   if (flag('--whole')) return s;
   // No mkfifo: four long pbkdf2 hold Node's four file workers instead.
   if (s.includes("execFileSync('mkfifo', ['${dir}/pipe']);")) {
@@ -105,6 +115,13 @@ let bad = 0, other = null;
 if (against) {
   other = unpack(against, null, 'other');
   writeFileSync(join(other, 'test', 'host-win.mjs'), text);
+  // signIn takes a stand-in claude only since 0.19.5. Before it, the row would ask for the real one.
+  const au = join(other, 'host', 'auth.js'), was0 = readFileSync(au, 'utf8');
+  const a1 = 'signIn({ timeoutMs = SIGNIN_TIMEOUT_MS } = {})', a2 = "spawn(CLAUDE, ['auth', 'login']";
+  if (was0.includes(a1) && was0.includes(a2)) {
+    writeFileSync(au, was0.replace(a1, 'signIn({ timeoutMs = SIGNIN_TIMEOUT_MS, claude = CLAUDE } = {})').replace(a2, "spawn(claude, ['auth', 'login']"));
+    console.log('other: its signIn takes the stand-in claude, and nothing else of it is changed');
+  }
   const b = suite(other, 'other'), was = new Map(b.rows.map((x) => [key(x.text), x.ok])), now = new Map(a.rows.map((x) => [key(x.text), x.ok]));
   for (const x of a.rows) if (!x.ok && was.get(key(x.text)) !== false) { bad++; console.log(`RED here only:  ${x.text.slice(0, 260)}`); }
   for (const x of b.rows) if (!x.ok && now.get(key(x.text)) === true) console.log(`red there only: ${x.text.slice(0, 260)}`);
@@ -113,6 +130,6 @@ if (!a.rows.length || (!a.ended && !flag('--whole'))) bad++;
 const log = join(dir, 'refused.log');
 if (existsSync(log)) console.log(`not started, because it could show a window: ${[...new Set(readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => l.split(' ')[0]))].join(', ')}`);
 if (bad || flag('--keep')) console.log(`kept: ${dir} (host-win.log)`);
-else for (const d of [dir, other]) if (d) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+else for (const d of [dir, other]) if (d) gone(d);
 console.log(bad ? `RED: ${bad}` : 'PASS');
 process.exit(bad ? 1 : 0);

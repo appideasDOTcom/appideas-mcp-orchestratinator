@@ -49,6 +49,17 @@
      through an error event, which raises its own alert — this deadline is just
      what stops a silent one from turning for ever. */
   const ANSWER_SEND_MS = 25_000;
+  /**
+   * How long a form somebody has begun stays up when its question is missing
+   * just after the board came back (0.19.5, QA's ruling on task 568). A board
+   * back from a restart is read as back at its host's first word, and the
+   * question is listed a moment later: 0 to 132 ms for the owner's host,
+   * mostly 0.4 to 2.7 s and twice 8 and 16 s for a guest's (QA's
+   * question-gap.mjs). A poll in between took the form down and drew it again
+   * empty. Ending `starting` at the host's registration instead would bring
+   * back 0.17.6's long freeze and does nothing for guests.
+   */
+  const BEGUN_KEEP_MS = 20_000;
   /* A desk's Sign in waits on a person in a browser on the host's machine. The
      host gives the page 15 minutes (SIGNIN_TIMEOUT_MS in host/auth.js); past
      that the box is the button again. A sign-in that failed says so in the
@@ -5971,6 +5982,14 @@
     const done = !s.awaiting_kind && !req?.host_ask && !sendingAnswers && d.answered
       && alertSlot.dataset.req === d.answered.request_id && !ui.answeredHere.has(d.answered.request_id) ? d.answered : null;
     const first = done && ui.answeredFirst.get(done.request_id);
+    // A begun form whose question is missing just after the board came back
+    // stays as it is (BEGUN_KEEP_MS): not if the board says it was answered,
+    // nor once another prompt stands, nor past the limit. A Send meanwhile
+    // that the board no longer takes says so on its button, as any late one.
+    const shownReq = alertSlot.dataset.req;
+    if (!req && !done && !sendingAnswers && shownReq && String(alertSlot.dataset.sig ?? '').startsWith('form|')
+      && Date.now() - (ui.backAt ?? 0) < BEGUN_KEEP_MS && d.answered?.request_id !== shownReq
+      && [...alertSlot.querySelectorAll('.p-ask')].some((f) => askAnswers(f).some((a) => a.choose.length || a.text.trim()))) return;
     // A host's ask is drawn with no needs-you mark too (the box's other
     // condition below), so it has a signature of its own then. Keyed on the
     // mark alone, such a box drew once under '' and was never redrawn: an
@@ -6289,6 +6308,11 @@
     if (d) {
       if (d.held === 'compacting') return 'held — the desk is compacting; it reads this when that ends';
       if (d.held === 'asking') return 'held — it reaches the desk once you answer what it is asking';
+      // Its attachment is still on its way to the desk's computer (0.19.5):
+      // the host has the message and types it once the file is in. `waits`,
+      // beside a false `held`: a phone in a store reads any `held` as held
+      // behind a prompt (src/floor.js, the delivery event).
+      if (d.waits === 'file') return 'held — it goes once its file has arrived';
       if (d.held) return 'queued — the window took it once it was free';
       return 'queued — the desk is working';
     }
@@ -10734,7 +10758,7 @@
    * half filled and hold the page for good.
    */
   function answerBegun() {
-    const asked = (id) => !!floor?.starting
+    const asked = (id) => !!floor?.starting || Date.now() - (ui.backAt ?? 0) < BEGUN_KEEP_MS
       || (floor?.channels ?? []).some((c) => c.desks.some((d) => d.permission && String(d.permission.request_id) === id));
     const begun = [...document.querySelectorAll('.p-ask')]
       .filter((f) => askAnswers(f).some((a) => a.choose.length || a.text.trim())).map((f) => f.dataset.request);
@@ -11179,9 +11203,12 @@
       // poll counts as not reached, so the freeze covers a long one.
       ui.boardRefused = false;
       if (r.ok) {
+        // Back from an outage or a start (BEGUN_KEEP_MS): a begun form is
+        // kept a moment if its question is not listed yet.
+        const away = !!ui.boardDown || !!ui.starting;
         ui.floorUnheard = false;
         ui.starting = !!next.starting && floorRead && !!floor;
-        if (!ui.starting) { floor = next; floor.askedAt = asked; floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); window.orchHeader?.floor(floor); offerFirstTeam(); }
+        if (!ui.starting) { if (away) ui.backAt = Date.now(); floor = next; floor.askedAt = asked; floorRead = true; ui.boardDown = null; window.buildings?.note(floor.buildings); window.orchHeader?.floor(floor); offerFirstTeam(); }
       } else {
         const body = await r.json().catch(() => null);
         // Refused until somebody acts (the license is on another computer,

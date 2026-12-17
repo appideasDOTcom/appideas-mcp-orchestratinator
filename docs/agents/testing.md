@@ -15,6 +15,23 @@ first for the shell, chosen by what it needs (Node-API 10), not by its
 number ("The host under the desktop app", above); every runner under
 `.claude/skills` sources it.
 
+**Two `test:host` runs at once spoil each other, on separate ports too**
+(0.19.5): its rows read the process table and Claude Code's roster, and each
+run sees the other's stand-ins. Every row about a terminal or editor holding a
+desk went red in both. One at a time, a mutant copy's run included; for a
+host row's mutant use `host-section.sh` (**mutate-in-a-copy**), seconds rather
+than a whole run.
+
+**A module the host imports, called inside a test process, runs the real
+`claude`** unless it is told otherwise: `host/auth.js` reads
+`ORCH_HOST_CLAUDE ?? 'claude'`, and only the hosts the suites start get the
+stand-in. An in-process `signIn()` would open a browser on costmo's screen.
+Pass the stand-in (`claude: \`${FIX}/claude\``) to every such call.
+
+**A path a row compares is built with `join`, not written with `/`**: Node on
+Windows answers with backslashes, and 0.19.5's handoff-file rows were red on
+the PC for that alone (core-windows, task 585).
+
 **A row that waits on a detached process waits for the thing, bounded.**
 `test:plugin`'s wrapper rows read the hook's report after the wrapper has
 returned, which is the point of the wrapper. A fixed 250 ms settle there

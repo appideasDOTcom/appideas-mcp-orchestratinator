@@ -18,6 +18,8 @@ import * as W from './claude.js';
 import * as M from './mcp.js';
 import { Agent } from './agent.js';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { basename, dirname, join } from 'node:path';
+import { existsSync } from 'node:fs';
 
 /** An end this soon after a start, twice in a row with no turn finished, is a crash loop (agent_crashloop). */
 const CRASH_QUICK_MS = Number(process.env.ORCH_CRASH_QUICK_MS ?? 20_000);
@@ -27,6 +29,37 @@ const TAIL_BYTES = Number(process.env.ORCH_TAIL_BYTES ?? 64 * 1024);
 const READ_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_READ_GAP_MS ?? 0) || 0);
 
 /** Commands the floor sends that Claude Code takes as a control request, not as words. */
+/**
+ * Where a host keeps which conversations were handed to VS Code or a
+ * terminal (Desk.keepHanded): beside its own config, one file a config. The
+ * installed host's `host.json` keeps `handed.json`, as since 0.19.3. A guest
+ * host's config is `guest-hosts/<board>.json`, and until 0.19.5 every guest
+ * host of an app shared `guest-hosts/handed.json`, keyed `channel|agent` with
+ * no board in it: two boards with an agent of the same name cleared each
+ * other's entry, and two hosts writing at once could lose one (QA, 0.19.3
+ * review). The desktop opens each guest config by its name and never lists
+ * the folder, so `<board>.handed.json` beside it is read by nobody else.
+ */
+export function handedFileFor(configFile) {
+  const dir = dirname(configFile);
+  const name = basename(configFile).replace(/\.json$/i, '');
+  return name === 'host' ? join(dir, 'handed.json') : join(dir, `${name}.handed.json`);
+}
+
+/**
+ * Which file a host reads its handoffs from, and which it writes: its own
+ * (handedFileFor), or `override` (ORCH_HANDED_FILE). A guest host with no
+ * file of its own yet reads the shared `handed.json` of the versions before,
+ * so an update forgets no handoff, and its first write carries them into its
+ * own file. It never writes the shared one: another guest host may still
+ * be reading it.
+ */
+export function handedFiles(configFile, override = null) {
+  const file = override ?? handedFileFor(configFile);
+  const shared = override ? null : join(dirname(configFile), 'handed.json');
+  return { file, readFrom: () => (shared && shared !== file && !existsSync(file) ? shared : file) };
+}
+
 export function commandPlan(text, server) {
   const cmd = W.commandOf(text);
   if (!cmd) return { kind: 'message', text };

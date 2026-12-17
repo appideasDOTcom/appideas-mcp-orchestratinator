@@ -279,8 +279,12 @@ const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 /* Whitespace is not meaningful when matching a message against the turn it
    became: a composer rewraps, and a transcript records what was submitted
    rather than how it was typed. The same rule the host and the browser use, so
-   all three agree about when a queued message has arrived. */
-const squash = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+   all three agree about when a queued message has arrived.
+   Backslashes as slashes too, as the page's does: a Windows host types an
+   attachment's path as `…\<id>\<name>`, and a message of files alone held
+   for its file is noted as `<id>/<name>` (0.19.5; core-windows, 13230: the
+   note stood ten minutes over a file that had been delivered). */
+const squash = (v) => String(v ?? '').replace(/\s+/g, ' ').replace(/\\/g, '/').trim();
 const clip = (v, max = TEXT_MAX) => {
   if (v === null || v === undefined) return null;
   const s = typeof v === 'string' ? v : JSON.stringify(v);
@@ -3406,7 +3410,7 @@ export function createLive() {
    * "queued" for those few seconds instead of counting to thirty and calling
    * it lost. Dropped the moment the real turn arrives; see the `turn` case.
    */
-  const delivery = new Map(); // deskKey -> { state, text, at, held }
+  const delivery = new Map(); // deskKey -> { state, text, at, held, waits? }
   /**
    * Where the conversation stood when the operator's message was accepted:
    * the id of the desk's last user turn at that moment, per desk.
@@ -4278,6 +4282,11 @@ function applyHostEvent(store, live, hostId, ev) {
         // true: the window took it once it was free. 'compacting': it took
         // it and went off to compact, and reads it when that ends.
         held: typeof ev.held === 'string' ? ev.held : !!ev.held,
+        // What it waits on when that is not the desk: 'file', its
+        // attachment still on its way to the desk's computer (0.19.5).
+        // Beside `held`, never a value of it: a shipped phone reads any
+        // `held` as held behind a prompt. Absent when there is nothing.
+        ...(str(ev.waits) ? { waits: str(ev.waits) } : {}),
         detail: str(ev.detail),
         at: now,
       });

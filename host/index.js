@@ -47,7 +47,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import { discover, entryKeys, listFolder, localEntries, localFiledElsewhere, localScopeKey, originOf, readDesk, readLocalScope } from './identity.js';
 import * as W from './claude.js';
-import { Desk } from './desk.js';
+import { Desk, handedFiles } from './desk.js';
 import * as M from './mcp.js';
 import * as S from './seats.js';
 import * as D from './dialog.js';
@@ -74,8 +74,13 @@ const CONFIG_FILE = process.env.ORCH_HOST_CONFIG ?? join(homedir(), '.orchestrat
 // Claude Code's own list of projects gains one entry, not one a run.
 const CANARY_FILE = process.env.ORCH_CANARY_FILE ?? join(dirname(CONFIG_FILE), 'claude-canary.json');
 // Which conversations were handed to VS Code or a terminal (Desk.keepHanded),
-// by desk, so a restarted host still knows (0.19.3).
-const HANDED_FILE = process.env.ORCH_HANDED_FILE ?? join(dirname(CONFIG_FILE), 'handed.json');
+// by desk, so a restarted host still knows (0.19.3). One file a config since
+// 0.19.5 (handedFileFor): guest hosts had shared one. A guest host with no
+// file of its own yet reads the shared one, so an update forgets nothing;
+// it never writes there.
+const HANDED = handedFiles(CONFIG_FILE, process.env.ORCH_HANDED_FILE ?? null);
+const HANDED_FILE = HANDED.file;
+const handedSource = HANDED.readFrom;
 const CANARY_DIR = join(dirname(CONFIG_FILE), 'canary');
 /** Which folders' board-tool allow rule this machine's host wrote (task 352
  *  B, host/mcp.js), beside the desk-pid record, so Leave removes only that. */
@@ -290,7 +295,7 @@ class Host {
     // say), `said` that a window has recorded "Not logged in" since the last
     // sign-in or reply, and `signing` the sign-in running now, if any. Work
     // for the host's own line that a sign-in left behind goes in `later`.
-    this.auth = { status: null, said: false, signing: null };
+    this.auth = { status: null, said: false, signing: null, signingStop: null };
     this.later = [];
     // What discover() last found under the roots that could become a desk;
     // posted with every registration. See rescan().
@@ -374,7 +379,7 @@ class Host {
   /** A desk's handoff as kept on disk (Desk.keepHanded), or null. */
   handedFor(channel, agent) {
     let all = {};
-    try { all = JSON.parse(readFileSync(HANDED_FILE, 'utf8')) ?? {}; } catch { return null; }
+    try { all = JSON.parse(readFileSync(handedSource(), 'utf8')) ?? {}; } catch { return null; }
     const h = all[`${channel}|${agent}`];
     return h && typeof h.id === 'string' && Number.isFinite(h.at) ? { id: h.id, at: h.at, pid: null } : null;
   }
@@ -389,7 +394,9 @@ class Host {
   keepHanded(channel, agent, h) {
     const key = `${channel}|${agent}`;
     let all = {};
-    try { all = JSON.parse(readFileSync(HANDED_FILE, 'utf8')) ?? {}; } catch { /* absent or unreadable: written fresh */ }
+    // From the shared file too while this host has none, so the first write
+    // carries this host's other desks' entries over with it.
+    try { all = JSON.parse(readFileSync(handedSource(), 'utf8')) ?? {}; } catch { /* absent or unreadable: written fresh */ }
     if (h) all[key] = h; else if (key in all) delete all[key]; else return;
     try {
       mkdirSync(dirname(HANDED_FILE), { recursive: true });
@@ -2100,6 +2107,9 @@ class Host {
     const st = await A.signedIn({ shell: process.platform === 'win32' ? null : W.shellFor() });
     if (st !== null) this.auth.status = st;
     const now = this.signedOut();
+    // Signed in another way while the floor's own sign-in waits on the
+    // browser: it has nothing left to do (signIn).
+    if (now === false && this.auth.signingStop) this.auth.signingStop.abort();
     if (now !== was) {
       log(`Claude Code is ${now ? 'signed out' : 'signed in'} on this machine (${why})`);
       if (register) await this.register().catch((err) => warn(`registering after the sign-in changed: ${err.message}`));
@@ -2150,9 +2160,16 @@ class Host {
     }
     desk.told(`Claude Code's sign-in is open in the browser on ${this.cfg.name}: finish it there, and this desk can answer again.`);
     log(`${desk.label}: opened Claude Code's sign-in`);
-    this.auth.signing = A.signIn();
+    const stop = new AbortController();
+    this.auth.signingStop = stop;
+    this.auth.signing = A.signIn({ signal: stop.signal });
     let r;
-    try { r = await this.auth.signing; } finally { this.auth.signing = null; }
+    try { r = await this.auth.signing; } finally { this.auth.signing = null; this.auth.signingStop = null; }
+    // Ended because Claude Code was found signed in meanwhile (checkAuth): on
+    // 2026-12-16 it was signed in 15 s after the press, and the floor waited
+    // on the browser for the rest of 15 minutes, then said "not signed in"
+    // on the desk. It goes on as a sign-in that finished.
+    if (r.ended) r = { ok: true };
     if (!r.ok) {
       warn(`${desk.label}: Claude Code's sign-in: ${r.error}`);
       await this.emit({ type: 'error', channel: desk.channel, agent: desk.agent, code: 'signin_failed', message: `not signed in: ${r.error}` }, true);
@@ -2591,6 +2608,25 @@ class Host {
       if (this.stopping) return;
       if (!settled) {
         warn(`${desk.label}: a file is slow in coming; this desk's messages wait for it, the others go on`);
+        // Said to the board, as a message a working desk has queued is: the
+        // page's clock read "not recorded — send again" at 30 s over a
+        // message that was here and went once its file was in, and a person
+        // doing as it said sent it twice (0.19.4, 12444). The words, or for
+        // files alone the first file's `<id>/<name>` (heldNoteText), which
+        // is what the page matches its bubble on (attachMatch) and what the
+        // turn's attachment path contains, so the turn that delivers it
+        // takes the note down.
+        // An upload that fails is an error event, which takes it down too.
+        // Only this message: the board keeps one note a desk, and one that
+        // named several would never be matched by any one turn.
+        // `waits`, not a value of `held`: a phone already in a store reads
+        // any `held` as "it goes in once the request above is answered"
+        // (mobile-dev, 13270), and a page from before as taken by the
+        // window. With `held` left false both say it is queued, which is so.
+        if (item.kind === 'chat') {
+          const words = UP.heldNoteText(item.payload?.text, item.payload.files);
+          if (words) this.emit({ type: 'delivery', channel: desk.channel, agent: desk.agent, state: 'queued', text: words, waits: 'file' }, true);
+        }
         done.then(() => {
           this.ready.unshift(...this.aside.get(desk));
           this.aside.delete(desk);

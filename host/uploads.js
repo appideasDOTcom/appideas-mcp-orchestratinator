@@ -79,6 +79,28 @@ export function retentionDays(settingsPath = claudeSettings()) {
 }
 
 /**
+ * What a message held for its file is named by on the board (the `delivery`
+ * note's text, take() in host/index.js): its words, or for files alone the
+ * first file's `<id>/<name>`, which is what the page matches its bubble on
+ * (attachMatch) and what the delivering turn's attachment path contains.
+ *
+ * Another operator's message arrives with the board's "From <name>:" line
+ * and a blank line before the words (attributedText, src/floor.js), so one
+ * of files alone is that line with nothing after it. That is not words:
+ * named by it, the sender's bubble found no note ("sending…", then "not
+ * recorded — send again" at 30 s) and the note was drawn as a second
+ * bubble (desktop-windows, 13260, 0.19.5). Told from typed words by that
+ * shape, the blank line included, which a typed "From me:" does not have.
+ */
+export function heldNoteText(text, files) {
+  const raw = String(text ?? '');
+  const words = /^From [^\n]+:\n\n\s*$/.test(raw) ? '' : raw.trim();
+  if (words) return words;
+  const f = files?.[0];
+  return f?.id ? `${f.id}/${f.name}` : String(f?.name ?? '');
+}
+
+/**
  * The message as typed: the operator's words, then the list. One path a
  * line, so a name with spaces in it is still one path, and nothing on a line
  * but the path after its dash.

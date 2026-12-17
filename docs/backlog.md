@@ -16,21 +16,61 @@ a ruling of costmo's except where it says so.
   what one opens to a single computer, but its holder still sees the buyer's
   name and address and can move the seat.
 - **The buyer isn't told** when a new computer uses their plan key.
-- **Two plans billing at once.** A buyer whose key was assigned away, and who
-  bought another plan since, pays for both once the key comes back. Nothing
-  says so.
 
-## A phone sees one computer when the plan key was pasted on several (2026-12-16)
+## The phone empties a half-filled answer just after a board restart (2026-12-16)
 
-The phone app keeps one pairing: scanning a second computer's code drops the
-first (read in the app and the service, 12690; not tried on a phone). After a
-browser sign-in that one pairing reaches all the person's computers. After a
-plan key it reaches only its own, so somebody who activates five computers by
-key sees the last one scanned. Today's way out is "Connect to appideas.com" on
-the computer the phone is paired with. The fix needs a new phone version: on a
-second scan it also sends the pairing it has, and the service adds the
-computer in place of replacing it. Each computer is still scanned once, since
-a key can be shared in an office.
+mobile-dev, read in the phone's code during 0.19.5 (12992): a phone's 4 s
+`/api/floor` poll that lands in the gap after a board restart, while the
+question is not listed yet, makes `desk.ask` null; the card unmounts, and its
+draft and any open form go with it. With the owner's gap at 132 ms or less
+that is about one restart in thirty; a guest's longer gaps make it likelier.
+0.19.5 fixed the same thing on the board's page (`BEGUN_KEEP_MS` in
+`src/ui/floor.js`); the phone would hold a begun card the same way.
+
+## A guest's own desk refuses Open in VS Code and Open in Claude in false words (2026-12-16)
+
+desktop-dev, measured on 0.19.4 (13002): from a guest's floor window, on the
+guest's own desk, `POST /api/floor/claude` and `/api/floor/handback` answer
+409 `relay_local_only` (`LOCAL_ONLY` in `src/relay.js`), saying it "opens a
+terminal on the computer the board runs on, and you are not at it". The
+guest's host and folder are on the guest's own computer, where the guest is.
+
+## A Start new shows no model or effort until its first message (2026-12-16)
+
+desktop-dev, walking 0.19.5 on Claude Code 2.1.348 (13058): a Start new's
+Claude Code has no conversation id for its first 10 s ("it is named at its
+first message", the host's log), so `/api/floor` shows no session, and no
+model or effort, for that desk until something is said to it. The host code
+is the same in 0.19.4.
+
+## check-teams' "its desk moves nothing as it goes from due to just nudged" is red about half the time (2026-12-16)
+
+Read at 0.19.5's release run: red 4 times in 6 on 0.19.5 and 2 times in 4 on
+0.19.4's own `src/ui/floor.js` and check, at load 100 to 320, so it is older
+than 0.19.5. The row compares the tile's rects 400 ms after the board reads
+kim as no longer due; what moves has not been read (the check prints no
+rects). The rest of check-teams, 103 rows, is green each time.
+
+## 0.19.5's handoff-file rows expect "/" on Windows (2026-12-17)
+
+core-windows, task 585: the four rows of test:host's "which file keeps a
+host's handoffs" compare `handedFileFor`'s answer with paths written with
+`/`, and Node on Windows answers with `\`. The host is right; the rows
+are not. Build the expected paths with `join`. core-windows' fix to the
+Windows checker itself (an export a release lacks, the slashes, 0.19.4's
+`signIn` with no stand-in, a 60 s stand-in sign-in waited for) is in the
+checker since 2026-12-17 (`docs/agents/windows.md`).
+
+## A guest's host can barely reach the board while a large file comes in (2026-12-17)
+
+desktop-windows, e3-pc15 (13158, 13159): while a 95 MB attachment came to a
+guest's desk on Windows, about 40 of that guest host's calls to the owner's
+board timed out (42 on 0.19.4 and on 0.19.5): "events not delivered … timed
+out after 5001ms", failed `register` calls, and the keep-live during the
+fetch at 10 s. The file arrived whole and was delivered once. The same send
+on the Mac did not show it. Not read: whether the guest read offline on the
+owner's floor meanwhile, and whether the fetch and the host's calls share one
+connection through the service.
 
 ## Export says "saved" after its Save window is cancelled (2026-12-16)
 
