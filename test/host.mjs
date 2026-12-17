@@ -21,7 +21,7 @@ import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsS
 import { join, resolve } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
 import { dialogCommand, hasDialog, startFor, readAnswer, pickIsStale, parentPort, readParentAnswer, askParent, dialogBackend } from '../host/dialog.js';
-import { ATTACHED_HEADER, withAttachments, retentionDays, sweepUploads, fetchUpload } from '../host/uploads.js';
+import { ATTACHED_HEADER, withAttachments, heldNoteText, retentionDays, sweepUploads, fetchUpload } from '../host/uploads.js';
 import { handedFileFor, handedFiles } from '../host/desk.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -4178,8 +4178,8 @@ process.stdout.write(JSON.stringify(r));
       // 0.19.5: the page's clock said "not recorded — send again" at 30 s
       // over this message, which the host had (12444).
       const note = async () => deskOf(await floor(), 'held-1')?.delivery ?? null;
-      const held = await until(async () => ((await note())?.held === 'file' ? note() : null), 5000);
-      eq([held?.state, held?.held, held?.text], ['queued', 'file', words[0]], 'a message whose file is slow in coming is said to the board as held for its file, in its own words (0.19.5)');
+      const held = await until(async () => ((await note())?.waits === 'file' ? note() : null), 5000);
+      eq([held?.state, held?.waits, held?.held, held?.text], ['queued', 'file', false, words[0]], 'a message whose file is slow in coming is said to the board as waiting for its file, in its own words, and `held` stays false: a phone in a store reads any `held` as held behind a prompt (0.19.5)');
       await chat('held-1', words[1]);
       await chat('held-2', words[2]);
       assert(await until(() => heard(from, words).includes(words[2]) || null, 15000), 'a message for another desk is delivered while the file is still not in');
@@ -4196,8 +4196,8 @@ process.stdout.write(JSON.stringify(r));
       const alone = await upload('alone.png');
       eq((await json('/api/floor/chat', { channel: CH, agent: 'held-1', text: '', files: [alone.id] })).status, 200, 'the fixture: the board takes a file with no words');
       assert(await until(() => asked === 2 || null, 10000), 'the fixture: the host is fetching it');
-      const heldAlone = await until(async () => ((await note())?.held === 'file' ? note() : null), 5000);
-      eq([heldAlone?.state, heldAlone?.held, heldAlone?.text], ['queued', 'file', `${alone.id}/alone.png`], 'a file sent with no words is said as held too, named by its id and name (0.19.5)');
+      const heldAlone = await until(async () => ((await note())?.waits === 'file' ? note() : null), 5000);
+      eq([heldAlone?.state, heldAlone?.waits, heldAlone?.held, heldAlone?.text], ['queued', 'file', false, `${alone.id}/alone.png`], 'a file sent with no words is said as waiting too, named by its id and name (0.19.5)');
       letGo();
       assert(await until(() => stdinRecords().slice(from).some((r) => r.type === 'user' && (r.text ?? '').includes('alone.png')) || null, 15000), 'once it is in, it is delivered as the file\'s path');
       assert(await until(async () => ((await note()) === null ? true : null), 15000), `and its note goes with the turn that delivers it — ${JSON.stringify(await note())}`);
@@ -5007,6 +5007,19 @@ process.stdout.write(JSON.stringify(r));
     eq([existsSync(`${udir}/${old}`), existsSync(`${udir}/${fresh}`), existsSync(`${udir}/Not-an-upload`)], [false, true, true],
       'and leaves what is younger, and anything in the folder that is not an upload of its own');
     eq(withAttachments('', ['/u/a b.png']), `${ATTACHED_HEADER}\n- /u/a b.png`, 'a message of files alone is the list alone');
+    // What a message held for its file is named by (0.19.5). Another
+    // operator's files alone arrive as the board's "From <name>:" line and
+    // nothing after, and named by that line the sender's bubble found no
+    // note (desktop-windows, 13260).
+    const hf = [{ id: 'f_9', name: 'a b.png' }, { id: 'f_10', name: 'c.png' }];
+    eq([heldNoteText('', hf), heldNoteText('   ', hf), heldNoteText('look', hf), heldNoteText(' look \n', hf)], ['f_9/a b.png', 'f_9/a b.png', 'look', 'look'],
+      'a held message is named by its words, and files alone by the first file\'s id and name');
+    eq([heldNoteText('From Gail:\n\n', hf), heldNoteText('From Gail:\n\n  ', hf), heldNoteText('From a guest:\n\n', [hf[1]])], ['f_9/a b.png', 'f_9/a b.png', 'f_10/c.png'],
+      'another operator\'s files alone, which arrive as the board\'s "From <name>:" line and nothing after, are named by the file too');
+    eq([heldNoteText('From Gail:\n\nlook', hf), heldNoteText('From Gail:\n\nnudge', hf), heldNoteText('From qa (Gail\'s agent):\n\nA file: c.png (4 B).', hf)],
+      ['From Gail:\n\nlook', 'From Gail:\n\nnudge', 'From qa (Gail\'s agent):\n\nA file: c.png (4 B).'], 'their words stay as the board sent them, and so does an agent\'s send_file');
+    eq([heldNoteText('From me:', hf), heldNoteText('From here:\nmore', hf)], ['From me:', 'From here:\nmore'], 'and words a person typed that begin "From" are words: only the board\'s own line, blank line and all, is not');
+    eq([heldNoteText('', [{ name: 'old.png' }]), heldNoteText('', []), heldNoteText(null, null)], ['old.png', '', ''], 'a file with no id is named by its name, and nothing by nothing');
 
     // QA, PR #58 Info 3: two of fetchUpload's claims, against a board of a
     // few lines. A body that ends short of its length is never put where the

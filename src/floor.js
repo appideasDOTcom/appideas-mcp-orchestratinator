@@ -3410,7 +3410,7 @@ export function createLive() {
    * "queued" for those few seconds instead of counting to thirty and calling
    * it lost. Dropped the moment the real turn arrives; see the `turn` case.
    */
-  const delivery = new Map(); // deskKey -> { state, text, at, held }
+  const delivery = new Map(); // deskKey -> { state, text, at, held, waits? }
   /**
    * Where the conversation stood when the operator's message was accepted:
    * the id of the desk's last user turn at that moment, per desk.
@@ -4282,6 +4282,11 @@ function applyHostEvent(store, live, hostId, ev) {
         // true: the window took it once it was free. 'compacting': it took
         // it and went off to compact, and reads it when that ends.
         held: typeof ev.held === 'string' ? ev.held : !!ev.held,
+        // What it waits on when that is not the desk: 'file', its
+        // attachment still on its way to the desk's computer (0.19.5).
+        // Beside `held`, never a value of it: a shipped phone reads any
+        // `held` as held behind a prompt. Absent when there is nothing.
+        ...(str(ev.waits) ? { waits: str(ev.waits) } : {}),
         detail: str(ev.detail),
         at: now,
       });

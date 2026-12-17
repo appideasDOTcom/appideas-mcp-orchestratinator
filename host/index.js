@@ -2612,16 +2612,20 @@ class Host {
         // page's clock read "not recorded — send again" at 30 s over a
         // message that was here and went once its file was in, and a person
         // doing as it said sent it twice (0.19.4, 12444). The words, or for
-        // files alone the first file's `<id>/<name>`, which is what the page
-        // matches its bubble on (attachMatch) and what the turn's attachment
-        // path contains, so the turn that delivers it takes the note down.
+        // files alone the first file's `<id>/<name>` (heldNoteText), which
+        // is what the page matches its bubble on (attachMatch) and what the
+        // turn's attachment path contains, so the turn that delivers it
+        // takes the note down.
         // An upload that fails is an error event, which takes it down too.
         // Only this message: the board keeps one note a desk, and one that
         // named several would never be matched by any one turn.
+        // `waits`, not a value of `held`: a phone already in a store reads
+        // any `held` as "it goes in once the request above is answered"
+        // (mobile-dev, 13270), and a page from before as taken by the
+        // window. With `held` left false both say it is queued, which is so.
         if (item.kind === 'chat') {
-          const f = item.payload.files[0];
-          const words = String(item.payload?.text ?? '').trim() || (f?.id ? `${f.id}/${f.name}` : String(f?.name ?? ''));
-          if (words) this.emit({ type: 'delivery', channel: desk.channel, agent: desk.agent, state: 'queued', text: words, held: 'file' }, true);
+          const words = UP.heldNoteText(item.payload?.text, item.payload.files);
+          if (words) this.emit({ type: 'delivery', channel: desk.channel, agent: desk.agent, state: 'queued', text: words, waits: 'file' }, true);
         }
         done.then(() => {
           this.ready.unshift(...this.aside.get(desk));

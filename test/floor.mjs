@@ -2296,22 +2296,60 @@ try {
   eq(await noteOn('racer'), null,
      'a delivery reported after its own turn leaves no note — the message is already in the conversation');
 
-  // A file with no words, held for its file on a Windows desk (0.19.5,
-  // core-windows 13230): the note names it `<id>/<name>`, and the turn that
-  // delivers it carries the path as Windows types it, with backslashes.
-  const WIN_NOTE = 'f_1a2b3c/alone.png';
-  const WIN_TURN = 'Attached files:\n- C:\\Users\\dev\\.orchestratinator\\uploads\\f_1a2b3c\\alone.png';
-  await register({ channel: CH, agent: 'winfile', cwd: '/repo/winfile', window: '@13' });
-  await hostEvents([{ type: 'session', channel: CH, agent: 'winfile', session_id: 's-winfile', cwd: '/repo/winfile' }]);
-  await hostEvents([{ type: 'delivery', channel: CH, agent: 'winfile', state: 'queued', text: WIN_NOTE, held: 'file' }]);
-  eq([(await noteOn('winfile'))?.held, (await noteOn('winfile'))?.text], ['file', WIN_NOTE], 'the fixture: a file with no words is held for its file, named by its id and name');
-  await hostEvents([{ type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: WIN_TURN }]);
-  eq(await noteOn('winfile'), null, 'and the turn that delivers it on a Windows desk, its path typed with backslashes, takes the note down');
-  await register({ channel: CH, agent: 'winracer', cwd: '/repo/winracer', window: '@14' });
-  await hostEvents([{ type: 'session', channel: CH, agent: 'winracer', session_id: 's-winracer', cwd: '/repo/winracer' }]);
-  await hostEvents([{ type: 'turn', channel: CH, agent: 'winracer', role: 'user', text: WIN_TURN }]);
-  await hostEvents([{ type: 'delivery', channel: CH, agent: 'winracer', state: 'queued', text: WIN_NOTE, held: 'file' }]);
-  eq(await noteOn('winracer'), null, 'nor is one put up after that turn');
+  // A message held for its file (0.19.5): every shape of it is named by the
+  // host (heldNoteText), found by the sender's bubble as the page looks for
+  // it (attachMatch: the typed words, or the first file's `<id>/<name>`),
+  // taken down by the turn that delivers it, and not put up after that turn.
+  // Each with the path as a Mac types it and as Windows does: the board's
+  // match left backslashes alone, and a files-only note stood ten minutes
+  // over a delivered file (core-windows, 13230). And from another operator,
+  // whose files alone arrive as the board's "From <name>:" line and nothing
+  // after: named by that line, the bubble found no note and read "not
+  // recorded — send again" (desktop-windows, 13260).
+  // Not here because it cannot occur: a bell with files (the board sends the
+  // word with files as a message: `bell` needs no files, src/floor.js), so "nudge"
+  // below is only words.
+  {
+    const { heldNoteText, withAttachments } = await import('../host/uploads.js');
+    await register({ channel: CH, agent: 'winfile', cwd: '/repo/winfile', window: '@13' });
+    await hostEvents([{ type: 'session', channel: CH, agent: 'winfile', session_id: 's-winfile', cwd: '/repo/winfile' }]);
+    const shapes = [
+      ['files alone', '', '', 1],
+      ['words and a file', '', 'look at this', 1],
+      ['words that are only spaces', '', '   ', 1],
+      ['several files alone', '', '', 3],
+      ['several files and words', '', 'and these', 3],
+      ['the bell\'s word and a file', '', 'nudge', 1],
+      ['another operator\'s files alone', 'From Gail:\n\n', '', 1],
+      ['another operator\'s words and a file', 'From Gail:\n\n', 'look at this', 1],
+      ['another operator\'s spaces and a file', 'From Gail:\n\n', '  ', 1],
+      ['another operator\'s several files alone', 'From Gail:\n\n', '', 3],
+      ['another operator\'s bell word and a file', 'From Gail:\n\n', 'nudge', 1],
+    ];
+    const pathsAs = { 'a Mac': (f) => `/Users/dev/.orchestratinator/uploads/${f.id}/${f.name}`, Windows: (f) => `C:\\Users\\dev\\.orchestratinator\\uploads\\${f.id}\\${f.name}` };
+    let n = 0;
+    for (const [what, from, typed, count] of shapes) {
+      for (const [os, pathOf] of Object.entries(pathsAs)) {
+        n++;
+        // Its own files and words every time, so no earlier turn is this one's.
+        const files = Array.from({ length: count }, (_, i) => ({ id: `f_${n}_${i}`, name: `shot ${i}.png` }));
+        const words = typed.trim() ? `${typed} ${n}` : typed;
+        const sent = `${from}${words}`;                      // what the board queues for the host
+        const note = heldNoteText(sent, files);              // what the host names the note by
+        const bubble = words.trim() || `${files[0].id}/${files[0].name}`;   // what the sender's page looks for (attachMatch)
+        const turn = withAttachments(sent, files.map(pathOf));              // what the host types
+        const held = { type: 'delivery', channel: CH, agent: 'winfile', state: 'queued', text: note, waits: 'file' };
+        await hostEvents([held]);
+        const up = await noteOn('winfile');
+        await hostEvents([{ type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: turn }]);
+        const down = await noteOn('winfile');
+        await hostEvents([held]);
+        const after = await noteOn('winfile');
+        eq([up?.waits, up?.held, up?.text, String(up?.text ?? '').includes(bubble), down, after], ['file', false, words.trim() ? sent.trim() : `${files[0].id}/${files[0].name}`, true, null, null],
+          `${what}, on ${os}: said as waiting for its file with held false, under a name the sender's bubble finds, taken down by the turn that delivers it, and not put up after it`);
+      }
+    }
+  }
 
   // A different message is not that one. Without this the note would be retired
   // by whatever the desk happened to say next.
@@ -2810,7 +2848,7 @@ try {
     eq(page.deliveryNote({ state: 'queued' }), 'queued — the desk is working', 'queued is the window\'s word');
     eq(page.deliveryNote({ state: 'queued', held: true }), 'queued — the window took it once it was free', 'held: taken after a wait');
     eq(page.deliveryNote({ state: 'queued', held: 'compacting' }), 'held — the desk is compacting; it reads this when that ends', 'held by a compaction: said as that');
-    eq([page.deliveryNote({ state: 'queued', held: 'file' }), page.deliveryNote({ state: 'queued', held: 'file' }, true)], ['held — it goes once its file has arrived', 'held — it goes once its file has arrived'],
+    eq([page.deliveryNote({ state: 'queued', held: false, waits: 'file' }), page.deliveryNote({ state: 'queued', held: false, waits: 'file' }, true)], ['held — it goes once its file has arrived', 'held — it goes once its file has arrived'],
       'held for its file (0.19.5): said as that, and never "send again", however long the file takes (12444)');
     eq(page.deliveryNote({ state: 'done', said: 'a new conversation started' }), 'a new conversation started', 'a command\'s receipt is its own sentence');
     eq(page.deliveryNote({ state: 'line', note: 'in line — 2 desks ahead on openbox' }, true), 'in line — 2 desks ahead on openbox',

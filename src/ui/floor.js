@@ -6309,8 +6309,10 @@
       if (d.held === 'compacting') return 'held — the desk is compacting; it reads this when that ends';
       if (d.held === 'asking') return 'held — it reaches the desk once you answer what it is asking';
       // Its attachment is still on its way to the desk's computer (0.19.5):
-      // the host has the message and types it once the file is in.
-      if (d.held === 'file') return 'held — it goes once its file has arrived';
+      // the host has the message and types it once the file is in. `waits`,
+      // beside a false `held`: a phone in a store reads any `held` as held
+      // behind a prompt (src/floor.js, the delivery event).
+      if (d.waits === 'file') return 'held — it goes once its file has arrived';
       if (d.held) return 'queued — the window took it once it was free';
       return 'queued — the desk is working';
     }
