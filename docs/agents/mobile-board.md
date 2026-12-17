@@ -374,3 +374,35 @@ the routes, fields and codes a phone relies on.
   additive and needs no switch; the desktop's Phones and tablets pane has
   its own. Real devices are tested against development code through the
   ngrok dev service, never held for production.
+
+## A send's key (0.19.6, capability `send_keys`)
+
+QA's R3: a phone whose send was taken but whose answer was lost on the way
+back sends the message again when Send is pressed, and the agent had it
+twice. Since 0.19.6 `POST /api/floor/chat` and `/api/floor/meeting/send`
+take `key` (contract `board.mobile`, "send keys"); `keyed()` and
+`sendKeyMemory` in `src/floor.js`.
+
+- **Only a taken send is kept** (chat 200; a room send with `ok: true`), for
+  ten minutes. A refused one is sent afresh by its retry, or a person who
+  fixed the cause would be answered with the refusal again.
+- **The key check comes before the files are read.** A repeat's files went
+  with the first and may be gone from the board; read again they answered
+  `upload_gone` for a message that had arrived.
+- **The scope is sender, route, desk or room, then key.** A guest's key is
+  never the owner's (`requesterOp`), and one key to two desks is two
+  messages.
+- **The board does not compare the words.** The same key means the same
+  message, so the sender makes a new key whenever the box changes
+  (the designer, 13482).
+- **In memory on purpose.** A board restarted between a send and its retry
+  delivers the retry: that needs a taken request, a lost answer and a
+  restart inside the same seconds, and a table would be one more thing a
+  backup and a restore carry. Do not move it to the database for tidiness.
+- The board's own page sends no key. Not looked at in 0.19.6, which was the
+  phone's round: whether a page's send whose answer is lost (a guest's
+  window, through the relay) is sent twice by a second press is not read.
+- Rows: `test:floor` ("attachments", the block after `upload_gone`),
+  `test:service` (M2, owner and guest with one key), check.sh; mutants
+  `mutants-0-19-6.suite.json`, 13 of 13 caught, the floor ones in 15 s with
+  `section-mutants.mjs "attachments"`.

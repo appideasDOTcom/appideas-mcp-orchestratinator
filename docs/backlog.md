@@ -4,6 +4,28 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## A files-only message waiting for its file reads as `<id>/<name>` on another device (2026-12-17)
+
+mobile-dev, 0.19.6 (13496): `desk.delivery.text` for a message of files alone
+is the first file's `<id>/<name>`, and a phone that did not send it cannot
+tell that from words. A `files: [names]` beside it on `desk.delivery` would
+let it draw the names. Added field; not built in 0.19.6.
+
+## The board's page sends no key with a message (2026-12-17)
+
+0.19.6 gave the phone a `key` so a retry of a send whose answer was lost is
+not delivered twice (`docs/agents/mobile-board.md`, "A send's key"). The
+page sends none. Whether a page's send through the relay (a guest's window)
+can lose its answer and be sent twice by a second press has not been read.
+
+## On Windows a page check's old Chrome profiles are never cleared (2026-12-17)
+
+core-windows, measured at e2a5acf (13521): `drive.mjs` sweeps old `orch-cdp`
+profiles by reading `ps -Ao command`. On Windows that fails with Git's `ps`
+on PATH and with none, and the failure is caught, so nothing is ever
+removed and a planted two-day-old profile was left. Profiles pile up there
+until somebody deletes them.
+
 ## Left out of 0.19.4's split of subscription and invitation (2026-12-15)
 
 From the design round (board messages 12216 to 12235); the lead's choice, not
