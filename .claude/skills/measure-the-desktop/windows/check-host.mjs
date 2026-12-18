@@ -11,8 +11,9 @@
 //              A section runs after the suite's first rows, on their host and
 //              desk; one that needs what an earlier section made will not do.
 // --whole      the whole suite. About 40 rows are red there on any version
-//              (the other slash, POSIX modes), and it stops at a symbolic
-//              link, so read it only with --against.
+//              (the other slash, POSIX modes), and it stops in "releasing a
+//              folder from another instance", about 450 rows in, so read it
+//              only with --against, and the later sections with --sections.
 // --against    the same test file over that commit's host/ and src/, and only
 //              the rows that differ. A row new in this commit must be red there.
 //
@@ -35,6 +36,9 @@ const patch = value('--patch') ? resolve(value('--patch')) : null, against = val
 const SECTIONS = (value('--sections') ?? 'a message with files attached|an attachment that takes longer|a file that will not come|work in hand when the host stops|work finished in the middle of a batch').split('|').map((s) => s.trim()).filter(Boolean);
 const HERE = dirname(fileURLToPath(import.meta.url)), PORT = process.env.HOST_TEST_PORT ?? '8996';
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORCH_|CLAUDE|NODE_OPTIONS$)/i.test(k)));
+// The suite starts `sleep`, which only Git's folder has: without it a run from PowerShell ended at row 175.
+const PATHKEY = Object.keys(env).find((k) => /^path$/i.test(k)) ?? 'PATH';
+env[PATHKEY] = `${env[PATHKEY]};${join(process.env.ProgramFiles ?? 'C:/Program Files', 'Git', 'usr', 'bin')}`;
 const run = (file, args, opts = {}) => spawnSync(file, args, { encoding: 'utf8', env, windowsHide: true, maxBuffer: 64 * 1024 * 1024, ...opts });
 const must = (what, r) => { if (r.status !== 0) { console.error(`${what} failed: ${r.error?.message ?? (r.stderr || r.stdout).trim().slice(-600)}`); process.exit(2); } return r.stdout.trim(); };
 const clone = must('git', run('git', ['rev-parse', '--show-toplevel']));
@@ -48,7 +52,7 @@ function unpack(commit, withPatch, name) {
   gone(dir); mkdirSync(dir, { recursive: true });
   must('git archive', run('git', ['-c', 'core.autocrlf=false', '-C', clone, 'archive', '--format=tar', '-o', tar, sha]));
   must('tar', run(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', tar, '-C', dir])); rmSync(tar);
-  if (withPatch) { must('git init', run('git', ['init', '-q'], { cwd: dir })); must('the patch', run('git', ['apply', withPatch], { cwd: dir })); }
+  if (withPatch) { must('git init', run('git', ['init', '-q'], { cwd: dir })); must('the patch', run('git', ['-c', 'core.autocrlf=false', 'apply', withPatch], { cwd: dir })); }
   must('npm ci', run(process.execPath, [join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'), 'ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: dir }));
   mkdirSync(join(dir, 'data'), { recursive: true });
   console.log(`${name}: core ${sha}${withPatch ? ` + ${withPatch}` : ''}, ${dir}`);
@@ -75,9 +79,14 @@ function forWindows(text) {
   s = s.replace(/^import \{ (.+) \} from '(\.\.\/(?:host|src)\/[^']+)';$/gm, (_, names, from) => `import * as WIN${++n} from '${from}'; const { ${names.replaceAll(' as ', ': ')} } = WIN${n};`);
   // These rows spell the host's own paths with /, and Node writes \ there: both sides are read with one slash.
   const ho = s.indexOf("console.log('\\n  which file keeps a host\\'s handoffs');");
-  if (ho >= 0) { const to = s.indexOf("\n  console.log('\\n  ", ho); s = s.slice(0, ho) + s.slice(ho, to).replace(/\beq\(/g, 'eqPath(') + s.slice(to);
+  if (ho >= 0 && !s.slice(ho, ho + 1500).includes("join(gdir, 'b1.handed.json')")) { const to = s.indexOf("\n  console.log('\\n  ", ho); s = s.slice(0, ho) + s.slice(ho, to).replace(/\beq\(/g, 'eqPath(') + s.slice(to);
     sub('const rmDb = ', "const slash = (v) => JSON.parse(JSON.stringify(v ?? null).replaceAll('\\\\\\\\', '/'));\nconst eqPath = (a, b, m) => eq(slash(a), slash(b), m);\nconst rmDb = "); }
-  if (flag('--whole')) return s;
+  if (flag('--whole')) {
+    // A symbolic link needs a right this account has not (EPERM): its two rows are left out, said as NO-LINK.
+    sub('    ln(real, link);\n', "    let linked = true; try { ln(real, link); } catch (e) { linked = false; console.log('NO-LINK ' + e.code); }\n    if (linked) {\n");
+    sub("its target holds the new entry with its mode kept');\n", "its target holds the new entry with its mode kept');\n    }\n");
+    return s;
+  }
   // No mkfifo: four long pbkdf2 hold Node's four file workers instead.
   if (s.includes("execFileSync('mkfifo', ['${dir}/pipe']);")) {
     const at = s.indexOf("execFileSync('mkfifo'"), from = s.lastIndexOf("if (process.platform !== 'win32') {", at);
@@ -130,6 +139,6 @@ if (!a.rows.length || (!a.ended && !flag('--whole'))) bad++;
 const log = join(dir, 'refused.log');
 if (existsSync(log)) console.log(`not started, because it could show a window: ${[...new Set(readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => l.split(' ')[0]))].join(', ')}`);
 if (bad || flag('--keep')) console.log(`kept: ${dir} (host-win.log)`);
-else for (const d of [dir, other]) if (d) gone(d);
-console.log(bad ? `RED: ${bad}` : 'PASS');
+console.log(bad ? `RED: ${bad}` : a.ended && !/Error: spawn|ReferenceError|TypeError/.test(readFileSync(join(dir, 'host-win.log'), 'utf8')) ? 'PASS' : 'NOTHING NEW RED, BUT IT STOPPED PARTWAY: say how many rows ran, never "passed"');
+if (!bad && !flag('--keep')) for (const d of [dir, other]) if (d) gone(d);
 process.exit(bad ? 1 : 0);

@@ -64,8 +64,9 @@ record.
   `node .claude\skills\measure-the-desktop\windows\check-host.mjs [commit]
   [--patch <file>] [--against <commit>]` (core-windows, 2026-12-16). By
   default it runs five sections, attachments and the host's work line, in
-  about 40 s; `--sections` names others, `--whole` runs up to the row that
-  makes a symbolic link, where Windows stops it. `--against` runs the same
+  about 40 s; `--sections` names others, `--whole` runs about 450 rows and
+  stops in "releasing a folder from another instance", on every version so
+  far, so it is read only with `--against`. `--against` runs the same
   rows over another commit's host and prints only what differs: the way to
   show that a new row is red without the change.
   **Never start a host suite there by hand.** Node's home on Windows is
@@ -91,8 +92,29 @@ record.
   its scratch copy of the older version the stand-in, and waits for an older
   version's 60 s stand-in sign-in to end before it deletes the folder.
 - **Paths in rows on Windows have backslashes.** 0.19.5's handoff-file rows
-  expected `/` and were red there for that alone; the checker reads both
-  sides with one kind of slash (the rows themselves are on core's backlog).
+  expected `/` and were red there for that alone. They build their paths with
+  `join` since 2edf8ba and the checker compares them exactly; only an older
+  test file is still read with one kind of slash.
+- **Evening out slashes in a test can hide a product fault** (core-windows,
+  0.19.5's QA round). The board's `squash` kept `\`, so a file sent with no
+  words to a Windows desk left its held note up for ten minutes. The page's
+  `squash` evens them out, the stand-in's record in the checker does too, and
+  neither showed it; a row that read the board's own note did. Where a path
+  is matched, a row sends it as Windows types it.
+- **One odd red in a whole run there is run again before it is named.** On
+  0.19.5 three rows of "a desk nobody has spoken to steps aside for VS Code"
+  (a third new session not running in time) were red once and green in the
+  runs before and after, on a quiet PC. Cause not found.
+- **"NOTHING NEW RED, BUT IT STOPPED PARTWAY"** is not a pass: say how many
+  rows ran. The checker printed PASS there until 2026-12-17.
+- **A page check runs there too, through one command**:
+  `node .claude\skills\measure-the-desktop\windows\check-page.mjs <check>
+  [commit] [--against <commit>] [--only <parts>] [--times <n>]`, for the five
+  that start their own board (reading, rebuilt, rebuilt-begun,
+  rebuilt-windows, update). On v0.19.5 all five were green (of rebuilt-begun, its outage and
+  relayed parts), 25 s to 2 min 11 s each. It is
+  the control when the Mac is loaded and a page check is red: the PC reads 5
+  to 10 percent while the Mac reads a load of 300.
 - **The load beside a result**: neither checker prints it. Sample
   `(Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average`
   in PowerShell every 10 s during the run and give the average and the

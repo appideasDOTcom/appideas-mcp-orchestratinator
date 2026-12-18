@@ -1,0 +1,65 @@
+[
+ [
+  "0.19.5 QA: the board's match leaves backslashes alone",
+  "floor",
+  "src/floor.js",
+  ".replace(/\\\\/g, '/').trim();",
+  ".trim();"
+ ],
+ [
+  "0.19.5 QA: the board drops what a note waits on",
+  "floor",
+  "src/floor.js",
+  "        ...(str(ev.waits) ? { waits: str(ev.waits) } : {}),\n",
+  ""
+ ],
+ [
+  "0.19.5 QA: the page reads held for a slow file",
+  "floor",
+  "src/ui/floor.js",
+  "if (d.waits === 'file') return",
+  "if (d.held === 'file') return"
+ ],
+ [
+  "0.19.5 QA: an attribution line alone is words",
+  "floor",
+  "host/uploads.js",
+  "const words = /^From [^\\n]+:\\n\\n\\s*$/.test(raw) ? '' : raw.trim();",
+  "const words = raw.trim();"
+ ],
+ [
+  "0.19.5 QA: an attribution line alone is words (the naming rows)",
+  "host",
+  "host/uploads.js",
+  "const words = /^From [^\\n]+:\\n\\n\\s*$/.test(raw) ? '' : raw.trim();",
+  "const words = raw.trim();"
+ ],
+ [
+  "0.19.5 QA: the host says a slow file as held",
+  "host",
+  "host/index.js",
+  "text: words, waits: 'file' }, true);",
+  "text: words, held: 'file' }, true);"
+ ],
+ [
+  "0.19.5 QA: a sign-in is never ended when Claude Code is signed in another way",
+  "host",
+  "host/index.js",
+  "    if (now === false && this.auth.signingStop) this.auth.signingStop.abort();\n",
+  ""
+ ],
+ [
+  "0.19.5 QA: a sign-in is ended whatever a desk has said",
+  "host",
+  "host/index.js",
+  "if (now === false && this.auth.signingStop) this.auth.signingStop.abort();",
+  "if (this.auth.signingStop) this.auth.signingStop.abort();"
+ ],
+ [
+  "0.19.5 QA: a sign-in ended by its caller is said as a failure",
+  "host",
+  "host/index.js",
+  "    if (r.ended) r = { ok: true };\n",
+  ""
+ ]
+]

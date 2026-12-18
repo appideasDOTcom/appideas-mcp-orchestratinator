@@ -404,6 +404,22 @@ console.log('\nattachments, model and effort, sessions, saved prompts');
   r = await call('POST', '/api/floor/upload/discard', { ids: [f1.id, f2.id] });
   ok(r.status === 200 && r.ok, 'files taken out before a send are discarded by id');
 
+  // Send keys (board.mobile, "send keys", capability send_keys; 0.19.6).
+  ok(health.capabilities?.includes('send_keys') && g.capabilities.includes('send_keys'), "/health and /api/floor list 'send_keys'", JSON.stringify(health.capabilities));
+  const key = `check-${Date.now()}`;
+  const k1 = await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: 'keyed once', key });
+  const k2 = await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: 'keyed once', key });
+  ok(k1.status === 200 && k1.ok && !('repeat' in k1) && k2.status === 200 && k2.repeat === true && k2.host === k1.host, 'a message sent again with its key is answered as the first was, with repeat: true', JSON.stringify([k1, k2]));
+  await until(async () => ((await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=12')).rows ?? []).find((t) => /ECHO:keyed once/.test(t.text)));
+  await sleep(1500);
+  const kt = ((await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=20')).rows ?? []).filter((t) => t.role === 'user' && (t.words ?? t.text) === 'keyed once');
+  ok(kt.length === 1, 'and the agent is given it once', JSON.stringify(kt.map((t) => t.id)));
+  r = await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: 'bad key', key: 7 });
+  ok(r.status === 400 && r.code === 'bad_key', 'a key that is not a string of 1 to 80 characters is 400 bad_key', JSON.stringify(r));
+  const kr1 = await call('POST', '/api/floor/meeting/send', { id: st.meeting, text: 'keyed to the room', to: [member], key });
+  const kr2 = await call('POST', '/api/floor/meeting/send', { id: st.meeting, text: 'keyed to the room', to: [member], key });
+  ok(kr1.status === 200 && kr1.ok && kr2.repeat === true && kr2.send?.id === kr1.send?.id, 'a room message sent again with its key is the first send, same id', JSON.stringify([kr1.send?.id, kr2.send?.id, kr2.repeat]));
+
   r = await call('POST', '/api/floor/chat', { channel: 'docs-team', agent: 'ops', text: '/effort high' });
   ok(r.status === 200 && r.ok, 'an effort change is a chat of /effort <level>');
   const eff = await until(async () => { const d = deskOf(await floor(), 'docs-team', 'ops'); return d?.session?.effort === 'high' ? d : null; });

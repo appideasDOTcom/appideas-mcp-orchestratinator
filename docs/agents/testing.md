@@ -276,6 +276,16 @@ round, and 0.16.0's from its fourth bullet):
   at End meeting, one of them a batch's control; HEAD served from a
   `git archive` copy passed beside the tree, and the tree had a real
   race). The recipe is in **verify-ui-change**, "A control at HEAD".
+- **To show a red is the check's own timing, stretch the wait it depends on
+  and see the same rows go red** (core-windows, 0.19.5's release). QA's
+  check-rebuilt-begun was red on three rows at loads of 292 and 327. The
+  check says its prompt again only once the board answers, and a poll in
+  between redraws without it. With `sleep(4000)` put in that gap, exactly
+  two of the three went red on a quiet machine, and on v0.19.4 as well; with
+  the button read 5 ms after the press in place of 500, the third did, on
+  both. That took six minutes and says more than any number of green reruns.
+  It also shows what the product does in the gap: the begun answer form was
+  kept on 0.19.5 and lost on 0.19.4, the Deny reason lost on both.
 - **A red that reproduces alone under extreme load needs a control at the
   parent commit**, not a verdict: test:floor's silent-room row was red twice
   at load 545 on a tree that did not touch it, the parent was green at 285,

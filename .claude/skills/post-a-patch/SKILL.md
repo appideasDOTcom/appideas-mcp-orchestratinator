@@ -154,3 +154,35 @@ each step because every post named the chain explicitly:
 - **What is not to go in the tree is held, never stashed**: a contract
   publish, or a CLAUDE.md lesson, waits for the merge. The tree QA
   measures holds only the round's fixes.
+
+## Three patches in one review (0.19.5 QA round, 2026-12-17)
+
+QA asked for rows, the rows found faults, and three patches went out in
+three hours, each on the head costmo had just pushed. What made each close
+in minutes:
+
+- **One patch on the pushed head, whole**: `git diff > /tmp/<name>.patch`,
+  its sha256, the sha256 of each file after it, and the tree it makes. The
+  tree without touching the index:
+  `GIT_INDEX_FILE=/tmp/x.idx; cp .git/index $GIT_INDEX_FILE; git add -u; git write-tree`
+  (export it for the two git commands only, then unset and delete it). QA
+  stages the patch, reads the same tree, and after costmo's push
+  `git rev-parse 'origin/develop^{tree}'` closes it. A later patch replaces
+  the earlier one: say "on a clean <head>; do not apply both".
+- **To a Windows agent it goes by `mcp__orchestratinator__send_file`**, and
+  the file must be inside this folder: copy it to `docs/.private/patches/`
+  (gitignored) and send that path. `/tmp` is refused, and the PC cannot
+  read the Mac's `/tmp` anyway. Name in the note the sections to run and
+  the rows to read by name.
+- **Write the rows while the ruling is awaited, run nothing heavy until the
+  slot is yours.** QA held the test:host slot all day; each time it said
+  "yours NOW" the rows were already written.
+- **The suite first, its mutants after it, never beside it.** test:host
+  beside two test:floor mutant copies read three reds of my own making.
+  The mutants are in `mutate-in-a-copy/mutants-0-19-5-qa.suite.json`.
+- **costmo may push before the last suite ends.** Read GitHub, say the
+  pushed tree is the tested one, and post the run when it ends; do not
+  rerun unless QA asks. QA's chain at the pushed head is the release's.
+- **The review threads are answered when the patch is handed over**, with
+  the patch's sha256 in the thread, and left unresolved: QA resolves them
+  on its re-measure (`gh api …/pulls/<n>/comments/<id>/replies -f body=…`).

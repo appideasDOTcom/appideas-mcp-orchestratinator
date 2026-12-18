@@ -104,6 +104,16 @@ then built something else.
   the final one" with what is still owed. desktop-dev pinned eac89e2 at once and
   its walks ran beside core's last suites.
 
+- **A dialog holds you until it is answered** (0.19.6: three hours, with
+  seven messages and a finished run behind it). Before opening one whose
+  answer is not needed in the next minutes, post what every lane needs and
+  start every run that can start.
+- **`check.sh` leaves its board up on 8961 and 8962**, which two of the
+  gate's page checks need. `board.sh down` after it, and `lsof -iTCP:8961`
+  before the gate.
+- **A lane's first report says which backlog items are already done.**
+  Three of the phone's 0.19.6 lines were fixed in 0.19.2.
+
 ## The end, in this order
 
 The order matters: 0.19.2 named a final commit, then a Windows walk found a
@@ -271,6 +281,33 @@ developer. About two hours from his message to "published".
 - **Then**: closing notes (notes and skills only), and delete your own test
   data and say so in the room, so membership and the service can clear theirs.
   Delete only files you can show are yours.
+
+### When you are also the room's Lead in QA's round (0.19.5, 2026-12-17)
+
+costmo addressed the review to QA in a room coordinator-2 led. QA ran the
+review; the Lead's part was three things.
+
+- **Read who is in the room from the board** (`meetings[].agents` on
+  `/api/floor`): the entry notice did not list QA, and the brief was QA's.
+- **QA's AskUserQuestion comes to you as a board message with its options.**
+  Put it to costmo at once as one dialog in QA's words, its header and its
+  options unchanged, naming QA; post his answer to the room verbatim; and
+  when the answer is "Pushed" or "Merged", read GitHub in the same turn and
+  post the SHA and the tree beside it. Seven dialogs went that way (publish
+  on PASS, two "fix now or 0.19.6", three pushes, merge and tag, Homebrew,
+  update). An answer in his own words (the Linux question) goes to the room
+  whole, and the part that is another lane's is asked of that lane by name.
+- **A finding from another lane that is core's is confirmed in the code
+  before it is put to anyone**, with the smallest fix and its cost in
+  builds and reads, so QA's dialog has a measured size. Write the patch
+  while the ruling is awaited; change nothing in `src/` before it.
+- **Before "ready for QA" next time, row the cross product** of whatever the
+  round's item names or matches (`rounds/0.19.5.md`, "What the round
+  taught"): QA's rows found three faults in this round's own item, and each
+  moved the desktop's pin.
+- **A wrong line in another lane's close is corrected in the room** from the
+  plan file (the phone's "costmo hasn't looked at build 9": he had, 6:15
+  that morning). QA lists the 0.19.6 items to him once from those lines.
 
 ## Done
 

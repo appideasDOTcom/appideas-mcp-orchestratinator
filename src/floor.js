@@ -1082,7 +1082,40 @@ export function markAutopilot(out) {
 }
 /* ---------- /auto-nudge: what the board decides ---------- */
 
-export const MOBILE_CAPABILITIES = [...(CHANGES_ON ? ['changes'] : []), 'meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting', 'starting', 'meeting_lead', 'bulk_session', 'bulk_model', 'meeting_resume'];
+/**
+ * A send's `key` (board.mobile, "send keys", capability `send_keys`; QA's
+ * R3, 0.19.6): a phone whose request was taken but whose answer was lost on
+ * the way back sends the same message again when Send is pressed, and the
+ * desk had it twice. The sender names each message with a key it makes
+ * once; the board remembers the answer it gave to a taken send for
+ * SEND_KEY_MS, and a repeat with that key is answered with it again and
+ * delivers nothing.
+ *
+ * Kept in memory, not in the database, on purpose: a board restarted
+ * between a send and its retry delivers the retry. That needs a request
+ * taken, its answer lost and a restart inside the same few seconds; a table
+ * would be one more thing a backup and a restore have to carry, for that.
+ * Entries are in the order they were put, so the old ones are at the front.
+ */
+export const SEND_KEY_MS = 10 * 60_000;
+export function sendKeyMemory(ms = SEND_KEY_MS, max = 5000) {
+  const kept = new Map();
+  return {
+    get(scope, now = Date.now()) {
+      const e = kept.get(scope);
+      if (!e) return null;
+      if (now - e.at >= ms) { kept.delete(scope); return null; }
+      return e.body;
+    },
+    put(scope, body, now = Date.now()) {
+      for (const [k, e] of kept) { if (now - e.at >= ms || kept.size >= max) kept.delete(k); else break; }
+      kept.set(scope, { at: now, body });
+    },
+    size: () => kept.size,
+  };
+}
+
+export const MOBILE_CAPABILITIES = [...(CHANGES_ON ? ['changes'] : []), 'meetings', 'meeting_seconds', 'nudges', 'attachments', 'models', 'needs', 'needs_read', 'autopilot', 'nudge_all', 'system_lines', 'waiting', 'starting', 'meeting_lead', 'bulk_session', 'bulk_model', 'meeting_resume', 'send_keys'];
 
 /** How long a board that has just started waits for its own hosts before
  *  it stops saying `starting` (createFloorRouter's live.starting). */
@@ -7673,6 +7706,28 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   }
 
   /**
+   * A send's `key` (sendKeyMemory): null when the route has answered (a key
+   * that is not one, or a repeat, answered as the first was with `repeat`
+   * beside it), otherwise `{ scope }` to keep the answer under, null with no
+   * key. The scope holds whose request it is, so a guest's key never meets
+   * the owner's or another guest's, and where it was sent, so one key used
+   * for two desks is two messages.
+   */
+  const sendKeys = sendKeyMemory();
+  const keyed = (req, res, where) => {
+    const key = req.body?.key;
+    if (key == null) return { scope: null };
+    if (typeof key !== 'string' || !key.length || key.length > 80) {
+      res.status(400).json({ error: 'key must be a string of 1 to 80 characters', code: 'bad_key' });
+      return null;
+    }
+    const scope = JSON.stringify([requesterOp(req), ...where, key]);
+    const first = sendKeys.get(scope);
+    if (first) { res.json({ ...first, repeat: true }); return null; }
+    return { scope };
+  };
+
+  /**
    * Say something to a hosted desk. The message is a user turn in that session:
    * recorded here, handed to the host, and answered in the same conversation.
    * Refused, with the reason, when nothing is there to receive it — the floor
@@ -7688,6 +7743,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const hasFiles = Array.isArray(ids) && ids.length > 0;
     if (!channel || !agent || (!text && !hasFiles)) return res.status(400).json({ error: 'channel, agent and text are required' });
     if (text.length > CHAT_MAX) return res.status(400).json({ error: `text must be ${CHAT_MAX} characters or fewer` });
+    // Before the files are read: a repeat's files went with the first.
+    const k = keyed(req, res, ['chat', channel, agent]);
+    if (!k) return;
     let files = [];
     if (hasFiles) {
       if (!uploads) return res.status(409).json({ error: 'This board takes no attachments.', code: 'no_uploads' });
@@ -7708,6 +7766,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const bad = commandRefusal(cmd);
     if (bad) return res.status(400).json(bad);
     const r = chatTo(req, channel, agent, text, files, cmd);
+    // Only a send that was taken: a refused one is sent afresh by its retry.
+    if (k.scope && r.status === 200) sendKeys.put(k.scope, r.body);
     res.status(r.status).json(r.body);
   });
 
@@ -9397,6 +9457,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   router.post('/api/floor/meeting/send', auth.adminGuard, (req, res) => {
     const room = roomOr404(req, res);
     if (!room) return;
+    // A send's `key`, as on /api/floor/chat: a repeat is answered with the
+    // first send, its id included, whatever has happened to the room since.
+    const k = keyed(req, res, ['room', room.id]);
+    if (!k) return;
     if (room.ended_at) return res.status(409).json({ error: 'This meeting has ended.', code: 'meeting_ended' });
     const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
     // Files staged by /api/floor/upload, as on /api/floor/chat (board.mobile,
@@ -9456,7 +9520,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     });
     const sid = store.addMeetingSend(room.id, text, order, results, req.relay?.name ?? null);
     for (const agent of waits) store.holdMeetingSend(sid, room.id, room.channel, agent, text, req.relay ? { role: req.relay.role, op: req.relay.op ?? null, name: req.relay.name ?? null } : null);
-    res.json({ ok: results.some((r) => r.ok), send: { id: sid, text, to: order, results, from: req.relay?.name ?? null, at: new Date().toISOString() } });
+    const body = { ok: results.some((r) => r.ok), send: { id: sid, text, to: order, results, from: req.relay?.name ?? null, at: new Date().toISOString() } };
+    // Kept when it reached a desk; a send that reached none is sent afresh.
+    if (k.scope && body.ok) sendKeys.put(k.scope, body);
+    res.json(body);
   });
 
   /**
