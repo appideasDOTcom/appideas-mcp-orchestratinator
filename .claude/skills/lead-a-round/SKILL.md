@@ -215,7 +215,9 @@ nothing in its version or tree.
 0.19.2's took one afternoon of agents' work without costmo, then about 50
 minutes with costmo (2026-12-14 and 12-15). The steps themselves are the phone repo's
 `store-release` skill and the top of its `docs/STORE-READINESS.md`; this is the
-lead's part.
+lead's part. 0.19.6's (2026-12-18) was led by the phone agent and took
+under an hour. Then core's only part is check-privacy-page, "A phone store
+session".
 
 **Without costmo, as far as drafts:**
 1. Check the app's code is what QA approved: `git diff --stat <QA's sha> HEAD`

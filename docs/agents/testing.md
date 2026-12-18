@@ -15,6 +15,23 @@ first for the shell, chosen by what it needs (Node-API 10), not by its
 number ("The host under the desktop app", above); every runner under
 `.claude/skills` sources it.
 
+**On the Raspberry Pi** (pi-core, 0.19.6, measured 2026-12-18) none of
+that holds. Its core checkout is
+`/home/pi/Documents/dev/appideas-mcp-orchstratinator`, on develop. Its
+shell is bash, with no zsh. It has no Node at all (not on PATH, nvm, fnm,
+volta or /usr/local), so `node-floor.sh` has nothing to pick and says so.
+A throwaway Node is allowed without asking costmo (QA, 13831), since the
+Pi's default is untouched: `mktemp -d /tmp/pi-floor.XXXXXX`, nodejs.org's
+`node-v24.22.2-linux-arm64.tar.xz` checked with `sha256sum -c` against
+`SHASUMS256.txt` (the Pi has no `shasum`), `git archive <SHA> | tar x`
+into it, that Node first on PATH, `npm ci`, the suite, then `rm -rf`.
+better-sqlite3 loads there (Node-API 10). Setup took 95 s, and test:floor
+at 8a555ff took 347 s (2,639/0) at load 7.9 on 4 cores and 3.8 GB.
+One suite at a time, and never beside pi-desktop's Electron walks without
+the run slot. pi-core and pi-desktop sit on this channel on the app's
+board. Their tools drop during a service deploy and come back on their
+own: after a drop, ToolSearch for them, then poll.
+
 **Two `test:host` runs at once spoil each other, on separate ports too**
 (0.19.5): its rows read the process table and Claude Code's roster, and each
 run sees the other's stand-ins. Every row about a terminal or editor holding a

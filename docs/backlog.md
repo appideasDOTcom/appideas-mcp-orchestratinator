@@ -296,25 +296,6 @@ both are the desktop app's code.
   page now say "Sign in to Claude Code". If it changes, the FAQ's "asks you
   to sign in to Claude" is looked at with it (marketing's, kept as it is).
 
-## The phone app's store privacy answers (2026-12-12)
-
-Found checking the new privacy page for the marketing room. **Goes with the
-next phone app update, and nothing before it** (costmo, the same day: "I do
-not want the mobile developer involved right now. We will deal with that
-with our next app update"). The brief for it is the closed task #533 on this
-floor's board. The consoles are costmo's to change.
-
-- **Google's ML Kit in the Android scanner.** The pairing scanner
-  (expo-camera) uses it, and Google documents that it sends device and app
-  information, performance metrics and a per-installation identifier, for
-  diagnostics and usage analytics
-  (developers.google.com/ml-kit/android-data-disclosure). Play's Data safety
-  answers, prepared in the phone repo's `docs/store/CONSOLE-ANSWERS.md`, do
-  not list it. From Google's pages and the source; no traffic was captured.
-- **The live listings and the prepared answers differ** (brand-qa-reviewer's
-  reading, board message 11002): Play's Data safety page, and whether the App
-  Store's data types are linked to the person.
-
 ## Left from 0.18.6's review (PR #94), next round
 
 - **When the window a desk stepped aside for closes and a silent one is

@@ -283,7 +283,11 @@ Every verb of `window.ps1` was run on small windows of its own.
   PASS on 0813500 (the 0.19.2 release) in about 10 minutes. Run by hand, two things read as faults and are the PC's:
   `core.autocrlf=true` writes CRLF into a `git archive`, and test:service's
   source patterns then miss; and Git Bash's `tar` takes `C:` for another
-  machine (use System32's). By hand, what it does for test:claude:
+  machine (use System32's). **It cannot run one suite alone.** For a
+  lead's "test:floor only" (0.19.6, 265 s at 8a555ff): `git archive` at
+  the commit into %TEMP%, System32's `tar`, `npm ci --ignore-scripts`,
+  then `node test/floor.mjs` with every `ORCH_*` and `CLAUDE*` variable
+  unset. By hand, what it does for test:claude:
 - **A change to how the host takes, holds or finishes work, on the PC**:
   `node .claude\skills\measure-the-desktop\windows\check-host.mjs [commit]
   [--patch <file>] [--against <commit>] [--sections "<title>|…"] [--whole]`
