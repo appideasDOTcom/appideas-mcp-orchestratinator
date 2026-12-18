@@ -104,6 +104,16 @@ then built something else.
   the final one" with what is still owed. desktop-dev pinned eac89e2 at once and
   its walks ran beside core's last suites.
 
+- **A dialog holds you until it is answered** (0.19.6: three hours, with
+  seven messages and a finished run behind it). Before opening one whose
+  answer is not needed in the next minutes, post what every lane needs and
+  start every run that can start.
+- **`check.sh` leaves its board up on 8961 and 8962**, which two of the
+  gate's page checks need. `board.sh down` after it, and `lsof -iTCP:8961`
+  before the gate.
+- **A lane's first report says which backlog items are already done.**
+  Three of the phone's 0.19.6 lines were fixed in 0.19.2.
+
 ## The end, in this order
 
 The order matters: 0.19.2 named a final commit, then a Windows walk found a
