@@ -4,6 +4,20 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## An old "may not have been sent" error comes back on an agent after it had gone (2026-12-18)
+
+costmo, on the desktop app, with a screenshot (06:06 PT, a meeting room's
+window, under Orchestratinator Desktop Dev): `error — may not have been
+sent: the host restarted while this message was in line. If it is not in
+the conversation, send it again — "This appeared on my screen"`, aged
+`48h`. His words: it "popped up a couple days ago" and "has reappeared a
+couple times. As soon as I chat with the agent, it goes away, but it had
+already gone away at least once, and it came back after the app update and
+restart." The sentence is `src/floor.js`'s, for work a restarted host left
+in line. Seen: the same error, about the same two-day-old message, standing
+again after it had been cleared, the last time straight after an app update
+and restart. Not read: what puts it back.
+
 ## A files-only message waiting for its file reads as `<id>/<name>` on another device (2026-12-17)
 
 mobile-dev, 0.19.6 (13496): `desk.delivery.text` for a message of files alone
