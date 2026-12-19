@@ -21,7 +21,8 @@
  * never arrive. The format is in README.md.
  *
  * What it writes, as Claude Code does, under ~/.claude of the HOME it runs
- * in (so run it under a scratch HOME, never the operator's): its roster
+ * in, or CLAUDE_CONFIG_DIR when that is set (so run it under a scratch HOME
+ * or config directory, never the operator's): its roster
  * entry (sessions/<pid>.json) while it runs, each conversation's transcript
  * (projects/<slug>/<session>.jsonl), the local-scope MCP entries the host
  * adds (~/.claude.json), and two files of its own: demo-agent-state.json
@@ -37,7 +38,15 @@ const crypto = require('crypto');
 
 const argv = process.argv.slice(2);
 const HOME = os.homedir();
-const CLAUDE_HOME = path.join(HOME, '.claude');
+// CLAUDE_CONFIG_DIR, as Claude Code reads it: its whole directory (roster,
+// transcripts) and the .claude.json local scope lives in. The desktop app
+// sets it for a profile of its own and points the host there too
+// (host-launch.ts: ORCH_CLAUDE_HOME; host/identity.js reads .claude.json
+// from it), so a stand-in that ignored it bound no desk (desktop-dev-2,
+// board 14295).
+const CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR || null;
+const CLAUDE_HOME = CONFIG_DIR || path.join(HOME, '.claude');
+const CLAUDE_JSON = path.join(CONFIG_DIR || HOME, '.claude.json');
 const SESSIONS = path.join(CLAUDE_HOME, 'sessions');
 const SCRIPT_FILE = process.env.DEMO_AGENT_SCRIPT || path.join(__dirname, 'demo.json');
 const STATE_FILE = path.join(CLAUDE_HOME, 'demo-agent-state.json');
@@ -85,7 +94,7 @@ if (argv[0] === 'plugin') {
 // 2026-09-08/09, and filed under the folder's git repository root since
 // 2.1.337): the host binds each desk this way and reads the file back.
 if (argv[0] === 'mcp') {
-  const CFG = path.join(HOME, '.claude.json');
+  const CFG = CLAUDE_JSON;
   const j = readJson(CFG, {});
   const a = argv.slice(1);
   const sub = a[0];
@@ -95,7 +104,7 @@ if (argv[0] === 'mcp') {
   const dir = scopeKey(process.cwd());
   const p = (j.projects[dir] = j.projects[dir] || {});
   p.mcpServers = p.mcpServers || {};
-  const done = () => { fs.writeFileSync(CFG, JSON.stringify(j, null, 2)); process.stdout.write(`File modified: ${CFG} [project: ${dir}]\n`); process.exit(0); };
+  const done = () => { fs.mkdirSync(path.dirname(CFG), { recursive: true }); fs.writeFileSync(CFG, JSON.stringify(j, null, 2)); process.stdout.write(`File modified: ${CFG} [project: ${dir}]\n`); process.exit(0); };
   if (sub === 'add') {
     const t = rest.indexOf('--transport');
     const transport = t >= 0 ? rest[t + 1] : 'stdio';
@@ -149,7 +158,7 @@ const binding = (() => {
   const f = flagAt('--mcp-config');
   if (f) { const b = pick((readJson(f, {}) || {}).mcpServers); if (b) return b; }
   const key = ((start) => { for (let at = start; at !== path.dirname(at); at = path.dirname(at)) if (fs.existsSync(path.join(at, '.git'))) return at; return start; })(CWD);
-  const cfg = readJson(path.join(HOME, '.claude.json'), {});
+  const cfg = readJson(CLAUDE_JSON, {});
   return pick(cfg.projects && cfg.projects[key] && cfg.projects[key].mcpServers) || pick((readJson(path.join(CWD, '.mcp.json'), {}) || {}).mcpServers);
 })();
 
@@ -459,7 +468,9 @@ async function runTurn(text) {
 async function taskIdByTitle(title) {
   try {
     const listing = JSON.parse(await boardCall('list_tasks', {}));
-    const t = (listing.tasks || []).find((x) => x.title === title);
+    // The newest one not done: a board a recording ran on before can hold a
+    // finished task of the same title.
+    const t = (listing.tasks || []).filter((x) => x.title === title && x.status !== 'done').sort((x, y) => y.id - x.id)[0];
     return t ? t.id : -1;
   } catch { return -1; }
 }

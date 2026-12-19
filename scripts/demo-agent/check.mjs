@@ -124,6 +124,26 @@ if (!process.env.DEMO_AGENT_CHECK_CHILD) {
   run('mcp', 'add', '-s', 'local', '--transport', 'http', 'orchestratinator', 'http://127.0.0.1:1/mcp', '-H', 'X-Channel: trailhead-app', '-H', 'X-Agent: ios-developer');
   r = run('mcp', 'list');
   row(/orchestratinator: http:\/\/127\.0\.0\.1:1\/mcp/.test(r.o), 'mcp add -s local is read back', r.o);
+  process.stdout.write('\n4b. a configuration directory of its own (CLAUDE_CONFIG_DIR, as the desktop app sets it)\n');
+  {
+    const CONF = join(HOME, 'app-claude');
+    const deskC = join(HOME, 'Projects', 'billing-db');
+    mkdirSync(deskC, { recursive: true });
+    const envC = { ...process.env, CLAUDE_CONFIG_DIR: CONF };
+    execFileSync(wrapper, ['mcp', 'add', '-s', 'local', '--transport', 'http', 'orchestratinator', 'http://127.0.0.1:1/mcp', '-H', 'X-Channel: billing', '-H', 'X-Agent: billing-db'], { cwd: deskC, env: envC });
+    const cfgC = (() => { try { return JSON.parse(readFileSync(join(CONF, '.claude.json'), 'utf8')); } catch { return null; } })();
+    row(!!cfgC?.projects?.[deskC]?.mcpServers?.orchestratinator, 'mcp add -s local writes <config dir>/.claude.json, where the host reads desks (host/identity.js)', JSON.stringify(cfgC?.projects ?? null).slice(0, 160));
+    const c = new Agent({ cwd: deskC, env: envC, claude: wrapper, permissionMode: 'default', shell: '/bin/sh' });
+    c.start();
+    const endC = next(c, 'result', 30_000);
+    await c.send('Status?');
+    await endC;
+    const sidC = c.sessionId;
+    await c.stop();
+    let inConf = false; try { inConf = readFileSync(join(CONF, 'projects', deskC.replace(/[^A-Za-z0-9]/g, '-'), `${sidC}.jsonl`), 'utf8').length > 0; } catch { /* not there */ }
+    row(inConf, 'and its transcript is under the config directory, where the host reads it (ORCH_CLAUDE_HOME)');
+  }
+
   process.stdout.write('\n5. the board\n');
   const PORT = Number(process.env.DEMO_AGENT_CHECK_PORT) || 8964;
   const BOARD = `http://127.0.0.1:${PORT}`;
