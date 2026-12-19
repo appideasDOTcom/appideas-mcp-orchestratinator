@@ -43,6 +43,22 @@ one-at-a-time is a lock every runner takes:
 before the run, `rmdir` after it, the release gate and version-mixes.sh
 included (both run test:host).
 
+**Running suites on the Mac mini** (core-mac-mini, 0.19.8). An M4 with 10
+cores, which takes whole test:host runs and mutant batches off this Mac.
+- `node` is not on PATH in an agent's Bash call there, and an export does not
+  carry to the next call: source `scripts/node-floor.sh` in every call that
+  runs node.
+- The App Review board (6725, its floor 6726) is there: touch neither. Ports
+  used with no clash: HOST_TEST_PORT 8931, FLOOR_TEST_PORT 8932,
+  SERVICE_TEST_PORT 8933, SEATS_TEST_PORT 8934.
+- test:host takes about 435 s at load 2 to 2.5. A control plus four mutants is
+  about 36 minutes, past a background command's 30-minute default: give the
+  batch its own timeout.
+- It has a run slot of its own, apart from costmo's Mac's; desktop-mac-mini's
+  Electron slot is on the same machine.
+- Work in a copy: `git archive` of the base commit plus the Lead's patch, its
+  sha256 checked.
+
 **A module the host imports, called inside a test process, runs the real
 `claude`** unless it is told otherwise: `host/auth.js` reads
 `ORCH_HOST_CLAUDE ?? 'claude'`, and only the hosts the suites start get the

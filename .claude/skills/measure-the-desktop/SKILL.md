@@ -416,7 +416,7 @@ focus from), two monitors, and a Linux host under WSL.
 
 ### Windows readings from 0.19.8 (core-windows, 2026-12-19)
 
-The two scripts are in `windows/`. `bash-escape-win.mjs` narrows to processes new since its run, of its images, by a number in the command line. core-windows has the next version (each run draws its own six-digit base for the sleep lengths, and the clean-up matches only those; seven digits overflow setTimeout and Start-Sleep), sent when P18 opens in 0.19.9: use that one.
+The two scripts are in `windows/`. `bash-escape-win.mjs` ends only processes new since its run, of the images it ran, whose command line carries that run's own random sleep lengths (a six-digit base: seven digits overflow setTimeout and Start-Sleep).
 
 - **A link to a file needs Developer Mode or admin on Windows** (EPERM on this PC); a junction (`symlinkSync(dir, path, 'junction')`) needs nothing. A test:host section that makes file links throws on Windows, and check-host printed PASS on it until `check-host-stop.patch` (a run is ended only when the suite's own failed count equals its ✗ rows).
 - **Node's JavaScript `realpathSync` keeps an 8.3 name and the case it was given on Windows; `realpathSync.native` gives the long name and the true case.** A path check on the JS one let `DESKS~1.JSO` through as an attachment (G5). `windows/send-file-paths-win.mjs <core> <scratch>` runs sendFile and fetchUpload of a tree against junctions, case, 8.3 names (Scripting.FileSystemObject's ShortPath), `\\?\`, streams and a hard link: 38 cases, a board of a few lines standing in.

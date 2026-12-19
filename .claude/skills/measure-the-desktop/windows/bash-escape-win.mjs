@@ -10,31 +10,40 @@ import { spawn, execFileSync } from 'node:child_process';
 const BASH = process.env.P18_BASH ?? 'C:/Program Files/Git/bin/bash.exe';
 if (process.argv[2] === 'root') {
   const cmds = JSON.parse(process.argv[3]);
+  const fg = Number(process.argv[4]);
   const one = (c) => new Promise((res) => { const p = spawn(BASH, ['-c', c], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }); p.stdout.resume(); p.stderr.resume(); const t = setTimeout(res, 8000); p.on('exit', () => { clearTimeout(t); res(); }); });
   for (const c of cmds) await one(c);
   // A tool call still running when the stop comes: the foreground one.
-  spawn(BASH, ['-c', 'sleep 6030'], { stdio: 'ignore', windowsHide: true });
+  spawn(BASH, ['-c', `sleep ${fg}`], { stdio: 'ignore', windowsHide: true });
   process.stdout.write('ready\n');
   setInterval(() => {}, 1e6);
 } else {
-  // Each command's process is named by a unique sleep length; the clean-up
-  // below ends only pids this run saw descend from its own root, never a
-  // process picked by its command line (2026-12-19: a loose match ended two
-  // of the person's Chrome processes).
+  // Each command's process carries a sleep length drawn at random for this
+  // run (a six-digit number of seconds no one else would pick), and the
+  // clean-up ends only processes that did not exist before the run, of the
+  // images it ran, whose command line holds exactly one of those numbers
+  // (2026-12-19: a loose number ended two of the person's Chrome processes;
+  // coordinator-2, 14657: a fixed number could still be someone's).
+  // Six digits: setTimeout takes at most 2,147,483,647 ms and Start-Sleep
+  // 2,147,483 s, and a larger number ends those two at once.
+  const base = 100_000 + Math.floor(Math.random() * 800_000);
+  const n = (k) => base + k;
   const cmds = [
-    'sleep 6011 &',
-    'nohup sleep 6012 >/dev/null 2>&1 &',
-    '(exec sleep 6013) &',
-    'sleep 6014 & disown',
-    'node -e "setTimeout(()=>{},6015000)" &',
-    'powershell -NoProfile -Command "Start-Sleep 6016" &',
-    'exec sleep 6018',
-    'node -e "setTimeout(()=>{},6019000)"',
+    `sleep ${n(1)} &`,
+    `nohup sleep ${n(2)} >/dev/null 2>&1 &`,
+    `(exec sleep ${n(3)}) &`,
+    `sleep ${n(4)} & disown`,
+    `node -e "setTimeout(()=>{},${n(5)}000)" &`,
+    `powershell -NoProfile -Command "Start-Sleep ${n(6)}" &`,
+    `exec sleep ${n(8)}`,
+    `node -e "setTimeout(()=>{},${n(9)}000)"`,
   ];
+  const marks = [1, 2, 3, 4, 5, 6, 8, 9, 30].map(n);
+  const MINE = new RegExp(`(^|[^0-9])(${marks.join('|')})(000)?([^0-9]|$)`);
   const ps = (s) => execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', s], { windowsHide: true, encoding: 'utf8' });
   const table = () => JSON.parse(ps('Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,@{n="Start";e={$_.CreationDate.ToFileTimeUtc()}} | ConvertTo-Json -Compress')).map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, name: p.Name, cmd: p.CommandLine ?? '', start: p.Start }));
   const before0 = new Set(table().map((p) => `${p.pid}:${p.start}`));
-  const root = spawn(process.execPath, [process.argv[1], 'root', JSON.stringify(cmds)], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+  const root = spawn(process.execPath, [process.argv[1], 'root', JSON.stringify(cmds), String(n(30))], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
   await new Promise((r) => root.stdout.on('data', (d) => { if (/ready/.test(d)) r(); }));
   await new Promise((r) => setTimeout(r, 2500));
   const before = table();
@@ -45,7 +54,7 @@ if (process.argv[2] === 'root') {
   const freshPids = new Set(fresh.map((p) => p.pid));
   const inTree = new Set([root.pid]);
   for (let grew = true; grew;) { grew = false; for (const p of before) if (inTree.has(p.ppid) && !inTree.has(p.pid)) { inTree.add(p.pid); grew = true; } }
-  const isOurs = (p) => freshPids.has(p.pid) && /^(sleep|node|powershell|bash)\.exe$/i.test(p.name) && /60(1\d|30)/.test(p.cmd);
+  const isOurs = (p) => freshPids.has(p.pid) && /^(sleep|node|powershell|bash)\.exe$/i.test(p.name) && MINE.test(p.cmd);
   const ours = fresh.filter(isOurs);
   console.log('root', root.pid);
   for (const p of ours) console.log('BEFORE', p.pid, 'ppid', p.ppid, inTree.has(p.pid) ? 'in-tree' : 'OUTSIDE (parent gone)', p.name, p.cmd.replace(/\s+/g, ' ').slice(0, 80));

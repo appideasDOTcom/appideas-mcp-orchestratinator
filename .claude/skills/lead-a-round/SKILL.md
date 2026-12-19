@@ -245,6 +245,52 @@ then rides the next round under that round's version; its TestFlight build
 stays; the plan says so in the release order, and the lane is told to change
 nothing in its version or tree.
 
+## Spreading a round across every agent and computer (0.19.8, 2026-12-19)
+
+costmo, on a list estimated at 39 hours: "significantly less than 39 hours
+if the work is parsed out to all the agents and systems we've got running".
+Nine agents on four computers took it from the plan to "ready for QA" in
+about five and a half hours (items built by 1 p.m., the gate 1:37 to 2:42,
+ready 3:40). How:
+
+- **Who is where is read from the board** (`meetings[].agents`). In 0.19.8:
+  this Mac (core, desktop-dev, mobile-dev, service-dev-2), the Mac mini
+  (core-mac-mini, desktop-mac-mini: whole test:host runs, mutant batches,
+  Electron suites and walks off this Mac; never its App Review board,
+  :6725/:6726), the Windows PC (core-windows, desktop-windows), chris+pi's
+  Pi (core-pi with no Node, reading only; desktop-pi for AppImage walks).
+  Give each machine the work only it can do, then the long runs this Mac
+  shouldn't carry.
+- **Patches, not commits, all round.** Every lane builds on the base commit
+  in a copy and posts a patch with sha256s (**post-a-patch**). The Lead reads
+  each, applies it, and compares the files' shas; a patch made before another
+  landed goes in with `patch -F3`, and a Windows file is compared after
+  `tr -d '\r'`. The whole tree goes back out as one patch:
+  `git diff --binary <base>` plus `git diff --no-index /dev/null <new file>`
+  for untracked ones, copied into `data/` (gitignored, since `send_file` sends
+  only the sender's folder), checked by applying it to `git archive <base>`.
+  That "walk tree" is what every final walk is built from, beside the gate,
+  before any commit exists. When costmo commits, the desktop re-pins
+  `--no-build` if src/host/plugin are those bytes.
+- **Helpers** (subagents) take a lane of their own in a `git archive` copy
+  (the renames items, the guests items) and hand back a patch. Read it before
+  applying it. A helper stopped by a rate limit is resumed with SendMessage
+  after the reset, and it picks up where it was.
+- **Another repo's agent can build core items** (mobile-dev did the page
+  items) as a patch from a copy, and runs the checks named for them. A
+  changed sentence still reaches page checks it didn't run
+  (**verify-ui-change**, "Running only the checks named").
+- **test:host one at a time on a Mac, by the lock** (`testing.md`): every
+  runner takes it, helpers, the gate and version-mixes included.
+- **A fault a walk finds that the round's own item made reachable** (H1: V1
+  cut held streams, and the page never reopened one) was fixed, tested and
+  walked again within the hour, then reported. It was small, in one place,
+  and people would have seen it.
+- **The closing ask, "what is only in your head"**, went to every lane at
+  once. The Windows, Pi and mini agents send what is theirs to the Mac agent
+  of their kind (core to core, desktop to desktop-dev), because their own
+  clones lag and their scratch goes when their machine does.
+
 ## The day it ships
 
 - The service deploy waits until costmo's own board runs the new version when

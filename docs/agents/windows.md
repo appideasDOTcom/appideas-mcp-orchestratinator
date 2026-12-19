@@ -124,6 +124,23 @@ record.
   sets of readings clean (core-windows and desktop-windows, 0.19.5).
 - **`check-core.mjs --all` leaves one folder behind**, `%TEMP%\orch-outside-…`,
   made by test:service. Delete it by name.
+- **Five things a Windows measurement re-learned** (core-windows' kit, kept
+  whole on costmo's Mac in `docs/.private/agent-memory/`):
+  - `windowsHide` on a GUI launch hides the GUI window too (Code.exe came up
+    invisible). Hide helpers, never the window meant to be seen.
+  - A `claude -p` started from an agent's own session is a child session
+    (its transcript says `derived-from … via subprocess`), not what a desk
+    writes. Unset every `CLAUDE*` variable for a probe's conversation.
+  - `reg.exe` writes the OEM code page whatever `chcp` says, so non-ASCII
+    names are lost before Node. Read the registry through PowerShell as
+    base64 of UTF-8. PowerShell also ends a '…' string at U+2018–U+201B.
+  - VS Code's Claude Code extension can be read:
+    `~/.vscode/extensions/anthropic.claude-code-*/extension.js` and
+    `webview/index.js` (minified: grep the words on screen, then the
+    function that sets them).
+  - A control missing on the PC's board page is usually the guest view, not
+    Windows: that PC is a guest on the Mac's board. Look for
+    `role === 'guest'` in `src/ui` first.
 - **A suite row that makes a link, names a POSIX path or deletes a file it
   still has open stops the suite on a PC** (0.19.8, O2b: test:service ended
   at its first symlink with EPERM, since a file link needs Developer Mode, and

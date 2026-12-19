@@ -242,6 +242,9 @@ Each one has a measured failure or a ruling behind it, in the note named.
 - Run the suites the change reaches (`which-suites.md`). The full chain runs
   once, at the release.
 - Never edit the working tree to watch a test fail: **mutate-in-a-copy**.
+- A probe, kit or clean-up ends only processes it started, by pid (and
+  start time), never by a match on a command line: one ended two of
+  costmo's Chrome processes on the PC (`rounds/0.19.8.md`).
 - costmo's other projects load this Mac all day. Run anyway, quote the load
   beside a result, rerun a red alone, and never wait for quiet or widen a
   timeout. Read a red before calling it load (`testing.md`).
