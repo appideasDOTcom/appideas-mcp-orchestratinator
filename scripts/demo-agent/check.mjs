@@ -94,6 +94,10 @@ if (!process.env.DEMO_AGENT_CHECK_CHILD) {
   a = new Agent({ cwd: desk, env: process.env, claude: wrapper, resume: sid, permissionMode: 'default', shell: '/bin/sh' });
   a.start();
   const init2P = next(a, 'init');
+  const noteP = next(a, 'result', 30_000);
+  await a.send('<meeting-room>You are now in a meeting room with billing-db and the operator. This note needs no reply.</meeting-room>');
+  const note = await noteP;
+  row(note?.ok && note.text === '', 'a board notice (a room\'s enter note) gets no reply', JSON.stringify(note?.text));
   const res2P = next(a, 'result', 30_000);
   await a.send('How is it going?');
   const init2 = await init2P;
@@ -123,7 +127,10 @@ if (!process.env.DEMO_AGENT_CHECK_CHILD) {
   process.stdout.write('\n5. the board\n');
   const PORT = Number(process.env.DEMO_AGENT_CHECK_PORT) || 8964;
   const BOARD = `http://127.0.0.1:${PORT}`;
-  const server = spawn(process.execPath, ['src/server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), DB_PATH: join(HOME, 'board.db'), ORCH_UPLOAD_DIR: join(HOME, 'staged') }, stdio: ['ignore', 'ignore', 'pipe'] });
+  // An open board: none of this session's own ORCH_ settings (a key, a
+  // mode) reach it.
+  const own = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('ORCH_')));
+  const server = spawn(process.execPath, ['src/server.js'], { cwd: ROOT, env: { ...own, PORT: String(PORT), DB_PATH: join(HOME, 'board.db'), ORCH_UPLOAD_DIR: join(HOME, 'staged') }, stdio: ['ignore', 'ignore', 'pipe'] });
   let serverErr = '';
   server.stderr.on('data', (d) => { serverErr += d; });
   try {

@@ -439,6 +439,11 @@ async function runTurn(text) {
   }
   if (slash) return result('');
   userText(text);
+  // The board's own notices (<meeting-room>, <meeting-lead>, …: a room's
+  // enter note and each lead change, roomNoticeText in src/floor.js) say
+  // they need no reply, and a desk that played its fallback to each would
+  // fill a meeting with "On it." (board 14224). Silent, and no turn is used.
+  if (/^\s*<([A-Za-z][\w-]*)>[\s\S]*<\/\1>\s*$/.test(text)) return result('');
   if ((await probeTurn(text)) !== null) return;
   const turn = pickTurn(text);
   if (turn) return scriptedTurn(turn);
