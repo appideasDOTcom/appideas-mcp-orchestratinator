@@ -133,11 +133,11 @@
   "      if (false) this.host.noteTurn"
  ],
  [
-  "task 340: the host does not end what an earlier run left",
+  "task 340: the host does not end what an earlier run left and no desk takes up",
   "host",
   "host/index.js",
-  "  const leftovers = await W.endLeftoverDesks(W.deskPidsFile(cfg.hostId));",
-  "  const leftovers = [];"
+  "      W.endLeftover(l.pid).then((ok) =>",
+  "      Promise.resolve(false).then((ok) =>"
  ],
  [
   "task 340: any live pid in the record is ended, whatever it is now",
@@ -154,11 +154,11 @@
   "      this.sessionId = id;"
  ],
  [
-  "task 340: the record is not cleared after the sweep",
+  "task 340: the record is not rewritten after the sweep",
   "host",
-  "host/claude.js",
-  "  noteDeskPids(file, []);\n  return ended;",
-  "  return ended;"
+  "host/index.js",
+  "  for (const l of left.live) host.adoptLeftover(l);\n  host.notePids();",
+  "  for (const l of left.live) host.adoptLeftover(l);"
  ],
  [
   "send_message files an empty message as null and says sent",

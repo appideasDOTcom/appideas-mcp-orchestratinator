@@ -127,10 +127,12 @@ if (!process.env.DEMO_AGENT_CHECK_CHILD) {
   process.stdout.write('\n5. the board\n');
   const PORT = Number(process.env.DEMO_AGENT_CHECK_PORT) || 8964;
   const BOARD = `http://127.0.0.1:${PORT}`;
-  // An open board: none of this session's own ORCH_ settings (a key, a
-  // mode) reach it.
+  // A key of its own, as the app's board has one and its bindings carry it:
+  // none of this session's ORCH_ settings reach it, and an explicit token
+  // outranks the repo's .env.
+  const KEY = 'demo-agent-check-key';
   const own = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('ORCH_')));
-  const server = spawn(process.execPath, ['src/server.js'], { cwd: ROOT, env: { ...own, PORT: String(PORT), DB_PATH: join(HOME, 'board.db'), ORCH_UPLOAD_DIR: join(HOME, 'staged') }, stdio: ['ignore', 'ignore', 'pipe'] });
+  const server = spawn(process.execPath, ['src/server.js'], { cwd: ROOT, env: { ...own, ORCH_AUTH_TOKEN: KEY, PORT: String(PORT), DB_PATH: join(HOME, 'board.db'), ORCH_UPLOAD_DIR: join(HOME, 'staged') }, stdio: ['ignore', 'ignore', 'pipe'] });
   let serverErr = '';
   server.stderr.on('data', (d) => { serverErr += d; });
   try {
@@ -139,7 +141,8 @@ if (!process.env.DEMO_AGENT_CHECK_CHILD) {
     row(up, `the scratch board is up on ${PORT}`, up ? '' : serverErr.slice(-300));
     const copy = join(HOME, 'Studio', 'larchway-site', 'site-copy');
     mkdirSync(copy, { recursive: true });
-    execFileSync(wrapper, ['mcp', 'add', '-s', 'local', '--transport', 'http', 'orchestratinator', `${BOARD}/mcp`, '-H', 'X-Channel: larchway-site', '-H', 'X-Agent: site-copy'], { cwd: copy });
+    execFileSync(wrapper, ['mcp', 'add', '-s', 'local', '--transport', 'http', 'orchestratinator', `${BOARD}/mcp`, '-H', 'X-Channel: larchway-site', '-H', 'X-Agent: site-copy', '-H', `x-orchestratinator-key: ${KEY}`], { cwd: copy });
+    const authed = { headers: { 'x-orchestratinator-key': KEY } };
     a = new Agent({ cwd: copy, env: process.env, claude: wrapper, permissionMode: 'default', shell: '/bin/sh' });
     a.start();
     const res3P = next(a, 'result', 60_000);
@@ -147,15 +150,18 @@ if (!process.env.DEMO_AGENT_CHECK_CHILD) {
     const res3 = await res3P;
     row(res3?.text === 'Sent the copy and opened the layout task for Site Builder.', 'the board-calling turn ends in its reply', res3?.text);
     await a.stop();
-    const act = await (await fetch(`${BOARD}/api/activity?limit=50&channel=larchway-site`)).json();
+    const act = await (await fetch(`${BOARD}/api/activity?limit=50&channel=larchway-site`, authed)).json();
     const rows = act.events ?? act.rows ?? act;
     const kinds = rows.map((r) => `${r.kind}:${r.actor}:${r.title ?? ''}`);
     row(rows.some((r) => r.kind === 'task.opened' && r.actor === 'site-copy' && r.title === 'Lay out the pricing page'), 'open_task put the task on the board, from the desk', kinds.join(' | '));
     row(rows.some((r) => r.kind === 'task.done' && r.actor === 'site-copy'), 'complete_task by title found the task and closed it', kinds.join(' | '));
     row(rows.some((r) => r.kind === 'message' && r.actor === 'site-copy' && /copy is in your folder/.test(r.detail ?? '')), 'send_message put the message on the board', kinds.join(' | '));
-    const state = await (await fetch(`${BOARD}/api/state`)).json();
-    const agent = JSON.stringify(state).includes('site-copy');
-    row(agent, 'the desk is an agent on the board (whoami at its first message)', JSON.stringify(state).slice(0, 200));
+    const state = await (await fetch(`${BOARD}/api/state`, authed)).json();
+    // The agents row a tool call makes (store.touchAgent): what the desk's
+    // menu and the board view read.
+    const find = (o) => (o && typeof o === 'object' ? (o.agent === 'site-copy' && o.last_action ? o : Object.values(o).map(find).find(Boolean)) : null);
+    const agent = find(state);
+    row(!!agent, 'the desk is an agent on the board that has called a tool', JSON.stringify(agent));
     const tr3 = await readTranscript(transcriptPath(copy, a.sessionId));
     const tools3 = (tr3.turns ?? []).filter((t) => t.role === 'tool').map((t) => t.tool_name);
     row(['send_file', 'open_task', 'send_message', 'complete_task'].every((n) => tools3.some((t) => t?.endsWith(n))), 'each board call is a tool line on the desk', tools3.join(' '));

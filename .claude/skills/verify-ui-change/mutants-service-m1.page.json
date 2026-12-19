@@ -2,7 +2,7 @@
  [
   "remotely, the handoffs are still drawn",
   "src/ui/floor.js",
-  "    if (floor.viewer?.remote) {\n      toVsc.classList.add('hidden');",
+  "    if (floor.viewer?.remote && !guestOwnHost(d)) {\n      toVsc.classList.add('hidden');",
   "    if (false) {\n      toVsc.classList.add('hidden');"
  ],
  [

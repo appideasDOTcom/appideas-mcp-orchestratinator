@@ -108,8 +108,8 @@
   "clearDeskError clears any awaiting",
   "floor",
   "src/db.js",
-  "        WHERE awaiting_kind = 'error'\n          AND session_id = (SELECT session_id FROM agent_sessions\n                             WHERE channel = @channel AND agent = @agent",
-  "        WHERE 1\n          AND session_id = (SELECT session_id FROM agent_sessions\n                             WHERE channel = @channel AND agent = @agent"
+  "        WHERE awaiting_kind = 'error' AND channel = @channel AND agent = @agent`",
+  "        WHERE channel = @channel AND agent = @agent`"
  ],
  [
   "folder id: Bring back by basename again",
