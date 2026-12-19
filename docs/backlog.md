@@ -4,6 +4,10 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## Windows: a leftover sessions file whose pid was reused (2026-12-19)
+
+Windows: a leftover sessions/<pid>.json whose pid was reused reads as another app (409 held_by_editor); seen 2 of 4 with the stand-in (desktop-windows 13841); measure with real Claude Code after taskkill /F first. For 0.19.8, costmo 2026-12-19.
+
 ## sessions-probe's 1b sees no command wait (2026-12-18)
 
 `measure-a-real-window/sessions-probe.sh`, phase 1b (a foreground
