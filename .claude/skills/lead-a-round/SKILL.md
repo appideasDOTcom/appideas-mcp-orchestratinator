@@ -17,6 +17,17 @@ what each step needs so that nobody waits.
 2. The plan is `docs/.private/<version>.md`. Read "Risk and reward" and "Not
    breaking what works" first. An item with no row there gets one before it is
    built, a late one included: reward, risk, the steps and the stop.
+   **Before the plan's items go to costmo**, sweep every lane's records for
+   items already promised to this version, and put each one in the dialog
+   or in `docs/.private/BACKLOG.md`:
+   `command grep -rn -i 'for <version>' docs ../orchestratinator-desktop/docs ../orchestratinator-mobile/docs ../orchestratinator-service/docs`.
+   Also ask QA for its last record's "for <version>" list, because QA keeps
+   it outside these repos. In 0.19.7 two items were missed: desktop's
+   `follow-ups.md` and its `rounds/0.19.6.md` both said "for 0.19.7" (the
+   AppImage mount left after an update), and QA's 0.19.6 record held both.
+   QA raised them during its review (14396), costmo ruled one into the round,
+   and that cost a desktop fix, two AppImage builds and a Pi walk after the
+   PRs had been reviewed.
 3. Post one message: the targets, each lane's items, what is out, and the
    rules below that bind everyone. Bump the version first.
 4. Ask each lane for an estimate and for what it needs from another lane. The

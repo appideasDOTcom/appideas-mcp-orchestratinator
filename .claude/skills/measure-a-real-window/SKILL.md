@@ -638,6 +638,11 @@ machine's default), a scratch folder and a scratch board of your own, and
    .claude/skills/measure-a-real-window/host-kill-probe.sh [port]
    ```
 
+   **On a Linux machine with no Node** (the Raspberry Pi), the probe can't
+   run. The same reading is taken from outside a packaged test copy, with
+   perl, pgrep, python3 and curl: [`linux-outside.md`](linux-outside.md)
+   (core-pi, 0.19.7).
+
 ## Before 0.15.0: the window layer (an interactive Claude Code)
 
 This repo drives a program it does not own. Every rule in `host/window.js` is a
