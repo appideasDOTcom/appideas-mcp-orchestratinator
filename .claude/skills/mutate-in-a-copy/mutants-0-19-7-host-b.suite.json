@@ -1,0 +1,23 @@
+[
+ [
+  "item 6: its desk's work is not held while it finishes",
+  "host",
+  "host/index.js",
+  "    if (desk?.leftover && !READ_ONLY_WORK.has(item.kind)) {",
+  "    if (false) {"
+ ],
+ [
+  "item 6: the watch reads it as an editor's",
+  "host",
+  "host/index.js",
+  "filter((d) => d.running || d.leftover).map((d) => [d.running ? d.proc.pid : d.leftover.pid, d]));",
+  "filter((d) => d.running).map((d) => [d.proc.pid, d]));"
+ ],
+ [
+  "item 6: one that never ends is never ended",
+  "host",
+  "host/index.js",
+  "        if (Date.now() - since > LEFTOVER_MS) {",
+  "        if (false) {"
+ ]
+]

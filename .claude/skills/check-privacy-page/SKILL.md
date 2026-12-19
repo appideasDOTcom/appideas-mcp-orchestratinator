@@ -67,6 +67,27 @@ reworded sentence were each named, with exit 1.
   provider's records also keep copies, the page says so.
 - **Answer a draft with exact replacement words or PASS**, one post, and say
   what was read from source and what was not measured.
-- The stores' own privacy answers are separate from the page:
-  docs/backlog.md, "The phone app's store privacy answers". They wait for the
-  next phone app update, by costmo's ruling.
+- The stores' own privacy answers are separate from the page. They are the
+  phone repo's `docs/store/CONSOLE-ANSWERS.md` (ML Kit in since 0.19.2), and
+  brand-qa-reviewer's `tools/store_privacy.py` reads the live stores
+  against it.
+
+## A phone store session (0.19.6, 2026-12-18)
+
+In a store session the phone agent leads, this check is all core does. Run
+it as soon as the brief arrives, read each row, `--accept`, and post PASS or
+the replacement words to the lead in one message. Nothing else in the room
+is core's, so stay quiet on it.
+
+For a new phone library, read its own folder in the phone's `node_modules`.
+It took five minutes for expo-network:
+- `android/src/main/AndroidManifest.xml` for the permissions it merges, and
+  `android/build.gradle`'s `dependencies` for anything it brings in.
+- `ios/*.podspec`'s `s.dependency` lines.
+- `command grep -rn -i -E 'https?://|URLSession|OkHttp|HttpURLConnection'
+  android/src ios`. In zsh, a bare `--include=*.kt` is a glob error.
+- On iOS, any call on Apple's required-reason API list (file timestamps,
+  boot time, disk space, active keyboards, UserDefaults) needs a privacy
+  manifest. `getifaddrs` and `NWPathMonitor` are not on it.
+A permission the library only reads on the phone is not a Data safety or
+App Privacy answer.

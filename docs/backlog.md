@@ -4,19 +4,38 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
-## An old "may not have been sent" error comes back on an agent after it had gone (2026-12-18)
+## Windows: a leftover sessions file whose pid was reused (2026-12-19)
 
-costmo, on the desktop app, with a screenshot (06:06 PT, a meeting room's
-window, under Orchestratinator Desktop Dev): `error — may not have been
-sent: the host restarted while this message was in line. If it is not in
-the conversation, send it again — "This appeared on my screen"`, aged
-`48h`. His words: it "popped up a couple days ago" and "has reappeared a
-couple times. As soon as I chat with the agent, it goes away, but it had
-already gone away at least once, and it came back after the app update and
-restart." The sentence is `src/floor.js`'s, for work a restarted host left
-in line. Seen: the same error, about the same two-day-old message, standing
-again after it had been cleared, the last time straight after an app update
-and restart. Not read: what puts it back.
+Windows: a leftover sessions/<pid>.json whose pid was reused reads as another app (409 held_by_editor); seen 2 of 4 with the stand-in (desktop-windows 13841); measure with real Claude Code after taskkill /F first. For 0.19.8, costmo 2026-12-19.
+
+## sessions-probe's 1b sees no command wait (2026-12-18)
+
+`measure-a-real-window/sessions-probe.sh`, phase 1b (a foreground
+`sleep 18`): `working` stayed false for the whole 35 s after the chat on
+Claude Code 2.1.348, in 0.19.6's one run and again in 0.19.7's, so no
+`waiting {kind: command}` was seen. 1a, 2 and 2b read true both times.
+0.19.7 changed nothing in `waiting`. Not read: whether the turn started at
+all, or whether the model ran the command another way.
+
+## test/service.mjs:1123 is red once on Windows (2026-12-18)
+
+core-windows, 0.19.7 at 9db898f: "one signed a millisecond after it does"
+was red once in 692 rows, then green 3 of 3 alone. Read from the code: the
+board is another process from the test, `guestSeen` (`src/floor.js`) keeps
+the largest positive (iat − received) as the guest's lead, and the row
+signs at `cut_at + 1`. A first request whose iat reads 1 ms ahead of the
+server's clock (two processes' reads on Windows) makes the lead 1, and the
+request then counts as signed at the cut. A fault in the row's assumption,
+not the product; seen since 0.17.5's row.
+
+## Two gaps in fetching a file on Windows, left after 0.19.7 (2026-12-18)
+
+core-windows (14071): `host/uploads.js` reads
+`Number(res.headers.get('content-length'))`, which is 0 with no header, so
+a body sent chunked would fail "arrived short"; nothing between board and
+host sends one chunked today. And names such as `CON`, `NUL`, `COM1`,
+`LPT1`, `AUX` and `PRN` are written, and Node reads them back, but
+PowerShell 5.1 does not.
 
 ## A files-only message waiting for its file reads as `<id>/<name>` on another device (2026-12-17)
 
@@ -73,14 +92,6 @@ that is about one restart in thirty; a guest's longer gaps make it likelier.
 0.19.5 fixed the same thing on the board's page (`BEGUN_KEEP_MS` in
 `src/ui/floor.js`); the phone would hold a begun card the same way.
 
-## A guest's own desk refuses Open in VS Code and Open in Claude in false words (2026-12-16)
-
-desktop-dev, measured on 0.19.4 (13002): from a guest's floor window, on the
-guest's own desk, `POST /api/floor/claude` and `/api/floor/handback` answer
-409 `relay_local_only` (`LOCAL_ONLY` in `src/relay.js`), saying it "opens a
-terminal on the computer the board runs on, and you are not at it". The
-guest's host and folder are on the guest's own computer, where the guest is.
-
 ## A Start new shows no model or effort until its first message (2026-12-16)
 
 desktop-dev, walking 0.19.5 on Claude Code 2.1.348 (13058): a Start new's
@@ -94,22 +105,19 @@ is the same in 0.19.4.
 Read at 0.19.5's release run: red 4 times in 6 on 0.19.5 and 2 times in 4 on
 0.19.4's own `src/ui/floor.js` and check, at load 100 to 320, so it is older
 than 0.19.5. The row compares the tile's rects 400 ms after the board reads
-kim as no longer due; what moves has not been read (the check prints no
-rects). The rest of check-teams, 103 rows, is green each time.
+kim as no longer due. Since 0.19.7 the check prints both readings, and the
+0.19.7 release run (load 237) read what moves: only the centred line under
+the plate, 39.75 to 66.84 px wide, its x moving left by half the
+difference, as its words change. The plate, the avatar and the name stayed
+put, scroll [0,0]. So the desk does not move; the row catches the label
+mid-change. The rest of check-teams, 103 rows, is green each time, and the
+row was green 2 of 2 alone that evening.
 
 ## Left from 0.19.5's review (PRs #99, #33, #25), 2026-12-17
 
 Each is as 0.19.4 or smaller; QA froze the round's scope without them
 (13275). Where each was seen is its board message.
 
-- **A second message behind a slow file says "not recorded — send again"
-  at 30 s** (desktop-windows, 13274, on screen: owner to a guest's desk,
-  three 12 MB files, then a message with words 11 s later). The host has
-  it and delivers both in order: `take()` sets it aside behind the first
-  and says nothing of it, since the board keeps one note a desk.
-  desktop-windows' proposal, page only: a later bubble for a desk whose
-  standing note has `waits: 'file'` stops its own 30 s clock while that
-  note stands.
 - **The raw `<id>/<name>` is drawn as the message** where a page has no
   bubble of its own for a files-only note: the other person's window,
   after a reload during the wait (13274, read from code), and the phone's
@@ -118,23 +126,6 @@ Each is as 0.19.4 or smaller; QA froze the round's scope without them
 - **A page keeps a held bubble after the board drops its note** at
   `DELIVERY_STALE_MS`, 10 minutes (13274: still drawn at 15 minutes in an
   open panel). Low: it needs a note that is never matched.
-- **A file whose name has a character Windows cannot store never reaches a
-  Windows desk** (core-windows, 13268, measured with `fetchUpload` on the
-  PC): `? * " < > |` end "did not arrive whole (ENOENT …)", and `:` ends
-  EINVAL on the rename and leaves an entry behind. `safeName`
-  (`src/uploads.js`) does not replace them. Fix it there, on the board: the
-  held note, the page's bubble and the typed path all match on the board's
-  name, and a rename in the host alone would bring the standing note back.
-  Unchanged since 0.19.4.
-- **An upload to a board that takes over about five minutes fails with
-  408** (desktop-windows' walk, 13315; the service's log, 13316; proven by
-  core-windows straight to a board with no relay, 13320). Node's default
-  `requestTimeout`, 300 s for a whole request, checked every 30 s; nothing
-  in `src/` or `host/` sets it (`app.listen` in `src/server.js`). With
-  `server.requestTimeout = 600000` the same 380 s upload was taken whole.
-  It is for the whole server, so it lengthens every route; 10 minutes is
-  the relay's own limit for a body and the only value tried. At the
-  100 MB cap this is anyone under about 2.7 Mbit/s of upload.
 - **A Deny reason typed is not kept across a restart's gap** as a begun
   form is (`BEGUN_KEEP_MS` keeps only a `form|` box, `drawAlert` in
   `src/ui/floor.js`). Read from code while answering QA's
@@ -295,25 +286,6 @@ both are the desktop app's code.
 - **For costmo to decide: the button says "Sign in to Claude"** where the README and the landing
   page now say "Sign in to Claude Code". If it changes, the FAQ's "asks you
   to sign in to Claude" is looked at with it (marketing's, kept as it is).
-
-## The phone app's store privacy answers (2026-12-12)
-
-Found checking the new privacy page for the marketing room. **Goes with the
-next phone app update, and nothing before it** (costmo, the same day: "I do
-not want the mobile developer involved right now. We will deal with that
-with our next app update"). The brief for it is the closed task #533 on this
-floor's board. The consoles are costmo's to change.
-
-- **Google's ML Kit in the Android scanner.** The pairing scanner
-  (expo-camera) uses it, and Google documents that it sends device and app
-  information, performance metrics and a per-installation identifier, for
-  diagnostics and usage analytics
-  (developers.google.com/ml-kit/android-data-disclosure). Play's Data safety
-  answers, prepared in the phone repo's `docs/store/CONSOLE-ANSWERS.md`, do
-  not list it. From Google's pages and the source; no traffic was captured.
-- **The live listings and the prepared answers differ** (brand-qa-reviewer's
-  reading, board message 11002): Play's Data safety page, and whether the App
-  Store's data types are linked to the person.
 
 ## Left from 0.18.6's review (PR #94), next round
 

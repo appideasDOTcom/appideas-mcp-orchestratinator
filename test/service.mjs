@@ -882,6 +882,37 @@ try {
     const gf = await (await fetch(`${B}/api/floor`, { headers: hdr(guest()) })).json();
     const gdesk = (ag) => gf.channels.find((c) => c.channel === 'open-floor').desks.find((d) => d.agent === ag);
     eq([gdesk('odev')?.mine, gdesk('gdev')?.mine], [false, true], 'for the guest, the other way round');
+    // 0.19.7, item 5 (a): Open in VS Code and Open in Claude open on the
+    // desk's host's screen, and a guest's own desk is hosted on the guest's
+    // own computer, so the guest is at it. Refused before, in words that said
+    // it was not (desktop-dev's walk, 0.19.4 and 0.19.6).
+    {
+      const local = async (path, agent, p) => { const r = await json(await post(B, path, { channel: 'open-floor', agent }, hdr(p))); return [r.status, r.body?.code ?? null, r.body?.error ?? '']; };
+      await work('op_g~mac', guest());
+      eq((await local('/api/floor/handback', 'gdev', guest())).slice(0, 2), [200, null], 'a guest\'s Open in VS Code on its own desk is let through');
+      eq((await work('op_g~mac', guest())).map((w) => `${w.kind} ${w.agent}`), ['handback gdev'], 'and handed to its own host, on its own computer');
+      const claude = await local('/api/floor/claude', 'gdev', guest());
+      assert(claude[1] !== 'relay_local_only', `its Open in Claude is not refused as local only (${claude.join(' ')})`);
+      await work('op_g~mac', guest());
+      for (const path of ['/api/floor/handback', '/api/floor/claude', '/api/floor/attach', '/api/floor/signin']) {
+        const r = await local(path, 'odev', guest());
+        eq(r.slice(0, 2), [409, 'relay_local_only'], `${path} from the guest on the owner's desk: refused as before`);
+        assert(/computer the board runs on/.test(r[2]), `${path}: in the same words`);
+        eq((await local(path, 'gdev', guest({ op: 'op_other', name: 'Ola' }))).slice(0, 2), [409, 'relay_local_only'], `${path} from another guest on Gail's desk: refused, it is not that guest's computer`);
+        eq((await local(path, 'gdev', owner())).slice(0, 2), [409, 'relay_local_only'], `${path} from the owner relayed (a phone) on Gail's desk: refused`);
+      }
+      // Step b: Sign in's browser and the folder dialog, on the guest's own computer.
+      const signin = await local('/api/floor/signin', 'gdev', guest());
+      assert(signin[1] !== 'relay_local_only', `a guest's Sign in on its own desk is not refused as local only (${signin.join(' ')})`);
+      // Its host says it has a folder dialog of its own, as the app's does.
+      await fetch(`${B}/api/host/register`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY, ...sign(guest()) }, body: JSON.stringify({ host_id: 'op_g~mac', name: 'op_g~mac', protocol: JSON.parse(readFileSync('package.json', 'utf8')).protocol, desks: [{ channel: 'open-floor', agent: 'gdev', cwd: '/g/gdev' }], folders: [], roots: [], dialog: true }) });
+      const pick = async (host_id, p) => { const r = await json(await post(B, '/api/floor/pick', { host_id }, hdr(p))); return [r.status, r.body?.code ?? null]; };
+      eq(await pick('op_g~mac', guest()), [200, null], 'a guest\'s folder dialog on its own host is let through');
+      eq((await work('op_g~mac', guest())).filter((w) => w.kind === 'pick').length, 1, 'and handed to its own host');
+      eq(await pick('h-own', guest()), [403, 'relay_host_id'], 'on the owner\'s host it is refused, as any work a guest asks of another host is');
+      eq(await pick('op_g~mac', owner()), [409, 'relay_local_only'], 'and the owner relayed (a phone) is refused the guest\'s, as the owner\'s own');
+      await work('op_g~mac', guest());
+    }
     // A question on the owner's desk is the owner's to answer: it needs the
     // owner, and not the guest (desktop-dev's walk, Pat's "1 need you").
     await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY },

@@ -259,6 +259,29 @@ on was measured on 2.1.330 before it was built
   (`term | eof | parentkill`, its real-machine-proofs skill). The sweep
   itself is held by `test:host` on a stand-in; it has not been run against
   that probe on a real Claude Code.
+  **Since 0.19.7 the next run lets a leftover finish instead** (item 6;
+  costmo, "Let it finish"). Ended at once, it was the loss desktop-dev
+  measured on 0.19.6: a host killed during a long turn (an update's quit, a
+  crash) left the turn's answer never written and a message queued behind
+  it "queued" for good, and a later message went in before it. Measured on
+  a real 2.1.348 with its parent killed: it finishes the turn and every
+  message it had queued (a mid-turn one is absorbed into that turn, as
+  ever), writes them, and leaves; a permission it asks for fails at once
+  ("stream error") and the turn goes on without the tool, so it never
+  waits for ever. So `leftoverDesks` finds it (on Windows by the roster,
+  which has the pid in that folder, since there is no `ps`), and
+  `Host.adoptLeftover` takes it up as the desk's own: `proc:<pid>`, held by
+  the floor, working until it has gone; its work waits aside (`take()`),
+  each message said `queued`, and goes in once it has gone; its stop sign
+  ends it; one past `ORCH_LEFTOVER_MS` (30 min) is ended; one no desk here
+  takes up is ended as before. **And the file keeps how far each
+  conversation reached the board** (`read`, `offset`; `noteRead`, written
+  once the events read are delivered), and the next run follows from there
+  (`follow(id, <offset>)`, not `replay`): until then it joined at the end,
+  and a reply written while no host ran (a first message to a stopped desk,
+  the host killed as its Claude Code started) never reached the floor, with
+  nothing said. Subagents' files are still joined at their end. The real
+  measurement is `host-kill-probe.sh` (**measure-a-real-window**).
 - **The floor wakes a desk that has work waiting and no Claude Code
   running** (task 350, costmo 2026-11-23: the coordinator was down five
   and a half hours with five tasks waiting, and nothing started it).

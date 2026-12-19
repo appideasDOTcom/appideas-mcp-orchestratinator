@@ -38,6 +38,18 @@ things behind it, each of which looks simpler than it is:
   off at the cap while streaming. The body is never parsed (server.js skips
   the path, so a `.json` file is not read as a request) and never held
   whole in memory: the board shares Docker's VM (issue #5).
+- **The board waits ten minutes for a whole upload** (0.19.7, item 3;
+  `UPLOAD_REQUEST_MS`). Node's own 300 s cut a 380 s upload off with 408,
+  which at the cap is anyone under about 2.7 Mbit/s up. Node sets the wait
+  for the whole server, not a route; the headers keep Node's 60 s. Ten
+  minutes is the relay's body window too (service, `bodyReadWindow`), so
+  past it a guest's page gets the service's ending first (not measured).
+- **A name Windows can store, on every platform** (0.19.7, item 2):
+  `safeName` turns `? * " < > | :` into `_` and drops a trailing dot or
+  space. Measured by core-windows: the six failed the open, a colon the
+  rename. On the board, because every match is on the board's name. Left as
+  they are: CON, NUL, COM1 and the like, which Node and Claude Code's Read
+  open and PowerShell 5.1 does not.
 - **A host says it takes files, as it says it takes seats.** `uploads: true`
   at registration, kept on `hosts.uploads`. A host from before ignores
   `files` and would type the words alone, so the board refuses files to it

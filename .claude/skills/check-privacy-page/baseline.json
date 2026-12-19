@@ -1,9 +1,9 @@
 {
- "service: what the database holds": "57891ca6e2d25fb86c42298cdcb9524c9284bd114346f735a84c31726363ed30",
- "service: abuse limits, emailed codes": "d9ad8d6d2ef901ac1df591f8137965b19fde32455ff4aceeb64610ccfa37d04d",
- "service: removing a phone": "092ab3cba9732e01295390ad1a564d20df98a31a1b7cbfcf172d2a452e5996a7",
+ "service: what the database holds": "b11fc7e8b17effb9d1e513a250377642f921273ddd47c15cb902a60f9aa50276",
+ "service: abuse limits, emailed codes": "e7a1553dee1a78eb642ac4e31ea07e62b0e183561a71f691039832612aabd92f",
+ "service: removing a phone": "bb60dbbcb7a78bb5964c31b18580e2968a150564533f7e668809b6f7b2d4ffd2",
  "service: what a notification says": "7a2bd9602d9906253d3271c55a4f05e460e17c6077e0eaf08fbb7394d45f0875",
- "service: the website account": "14ab01ea495c9cc5f16e1fe366bc587475380da7f6ee5707600bbfa7510a7877",
+ "service: the website account": "39f9a1ac49470849eac9803124c60c2e156739ab05c21c2e395240c946498f23",
  "service: who sends the email": "098007f07552d537377c4369d70c23fec4c6f1dec8dc2a771e86dd565b2ff8b4",
  "phone: its libraries": [
   "@expo/log-box",
@@ -19,6 +19,7 @@
   "expo-image-manipulator",
   "expo-image-picker",
   "expo-linking",
+  "expo-network",
   "expo-notifications",
   "expo-router",
   "expo-secure-store",
@@ -36,7 +37,7 @@
   "react-native-worklets",
   "zustand"
  ],
- "phone: disconnecting": "e2d771e9eda7e5af5a4ebd24db739294081726992c6b0214377feb99d6918998",
+ "phone: disconnecting": "0fff31ce4eab432380cbcd3c4880cd3fa4f5a3fc5129c334878aeccdd7c874c2",
  "board: what a notification is made from": [
   "item: {key, kind, channel, building, meeting, agent, persona, tool?, what?, since, autopilot}. key: the Needs you key (needs[].key in board.mobile): a prompt's names its request, a nudge's names the newest unread message and task, so new mail is a new key. kind: question | permission | nudge. building: the building id or null. meeting: the meeting id the agent is in, or null. persona: the agent's display name or null. tool: a permission's tool name (e.g. Bash), and only that. what: a nudge's oldest waiting thing, message | task | null. since: ISO time the thing has stood since, or null. autopilot: true on a nudge for an agent on Autopilot.",
   "no agent words: costmo, 2026-12-04, by dialog: \"Who, where and kind only\". No question text, command, tool input or message text is in the summary, ever. Words on a notification are the service's from these fields (site-designer's P3 in LAYOUTS v2.44)."

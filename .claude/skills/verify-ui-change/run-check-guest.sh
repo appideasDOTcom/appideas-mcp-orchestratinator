@@ -33,14 +33,16 @@ sleep 1
 # The owner's second computer, with oli on beta: the guest's view of the
 # owner's Autopilot needs two of the owner's agents on the shared floor.
 ( for _ in $(seq 1 200); do curl -s -o /dev/null -X POST -H 'content-type: application/json' -H 'x-orchestratinator-key: k' -d "{\"host_id\":\"h-own2\",\"name\":\"chris-mini\",\"protocol\":$PROTO,\"desks\":[{\"channel\":\"beta\",\"agent\":\"oli\",\"cwd\":\"/o/oli\",\"window\":\"oli-window\"}]}" "localhost:$PORT/api/host/register"; sleep 20; done ) & REG2=$!
-( for _ in $(seq 1 200); do curl -s -o /dev/null -X POST -H 'content-type: application/json' -d "{\"host_id\":\"op_guest~mac\",\"name\":\"gails-mac\",\"turns\":true,\"protocol\":$PROTO,\"desks\":[{\"channel\":\"beta\",\"agent\":\"gwen\",\"cwd\":\"/g/gwen\",\"window\":\"gwen-window\"}]}" "localhost:$GHOP/api/host/register"; sleep 20; done ) & REG=$!
+# Claude Code signed out on Gail's computer while $S/gail-signed-out exists
+# (check-guest's 0.19.7 item 7 rows), as her host would say it.
+( for _ in $(seq 1 200); do SO=false; [ -e "$S/gail-signed-out" ] && SO=true; curl -s -o /dev/null -X POST -H 'content-type: application/json' -d "{\"host_id\":\"op_guest~mac\",\"name\":\"gails-mac\",\"turns\":true,\"signin\":true,\"signed_out\":$SO,\"protocol\":$PROTO,\"desks\":[{\"channel\":\"beta\",\"agent\":\"gwen\",\"cwd\":\"/g/gwen\",\"window\":\"gwen-window\"}]}" "localhost:$GHOP/api/host/register"; sleep 20; done ) & REG=$!
 sleep 1
 # Each desk on its conversation, as a host says when it adopts one, so the
 # panels are scoped to the turns the hosts write.
 curl -s -o /dev/null -X POST -H 'content-type: application/json' -H 'x-orchestratinator-key: k' -d '{"host_id":"h1","events":[{"type":"session","channel":"beta","agent":"fay","session_id":"s-fay","cwd":"/repo/fay"}]}' "localhost:$PORT/api/host/events"
 curl -s -o /dev/null -X POST -H 'content-type: application/json' -d '{"host_id":"op_guest~mac","events":[{"type":"session","channel":"beta","agent":"gwen","session_id":"s-gwen","cwd":"/g/gwen"}]}' "localhost:$GHOP/api/host/events"
 curl -s -o /dev/null "localhost:$HOP/api/relay/hello"
-DB_FILE="$S/b.db" CARD_FILE="$S/card" ORCH_CDP_PORT=$CDP node --experimental-websocket $HERE/check-guest.mjs "http://b7k2.localhost:$HOP" "http://g9q4.localhost:$GHOP" "http://localhost:$PORT" "$S/shots" "$(node -e 'console.log(require("os").hostname())')" 2> "$S/check.err" | tee "$S/out.txt"; rc=${PIPESTATUS[0]}
+GAIL_SIGNED_OUT="$S/gail-signed-out" GHOP=$GHOP DB_FILE="$S/b.db" CARD_FILE="$S/card" ORCH_CDP_PORT=$CDP node --experimental-websocket $HERE/check-guest.mjs "http://b7k2.localhost:$HOP" "http://g9q4.localhost:$GHOP" "http://localhost:$PORT" "$S/shots" "$(node -e 'console.log(require("os").hostname())')" 2> "$S/check.err" | tee "$S/out.txt"; rc=${PIPESTATUS[0]}
 kill $REG $REG2 $SEED $SRV $OH $GH 2>/dev/null; wait $REG $REG2 $SEED $SRV $OH $GH 2>/dev/null
 pkill -f "remote-debugging-port=$CDP( |\$)" 2>/dev/null
 for _ in $(seq 1 40); do taken "$CDP" json/version || break; sleep 0.25; done

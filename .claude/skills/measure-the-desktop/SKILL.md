@@ -283,7 +283,11 @@ Every verb of `window.ps1` was run on small windows of its own.
   PASS on 0813500 (the 0.19.2 release) in about 10 minutes. Run by hand, two things read as faults and are the PC's:
   `core.autocrlf=true` writes CRLF into a `git archive`, and test:service's
   source patterns then miss; and Git Bash's `tar` takes `C:` for another
-  machine (use System32's). By hand, what it does for test:claude:
+  machine (use System32's). **It cannot run one suite alone.** For a
+  lead's "test:floor only" (0.19.6, 265 s at 8a555ff): `git archive` at
+  the commit into %TEMP%, System32's `tar`, `npm ci --ignore-scripts`,
+  then `node test/floor.mjs` with every `ORCH_*` and `CLAUDE*` variable
+  unset. By hand, what it does for test:claude:
 - **A change to how the host takes, holds or finishes work, on the PC**:
   `node .claude\skills\measure-the-desktop\windows\check-host.mjs [commit]
   [--patch <file>] [--against <commit>] [--sections "<title>|…"] [--whole]`
@@ -291,6 +295,21 @@ Every verb of `window.ps1` was run on small windows of its own.
   `--against a2353e7` named the six rows that are red without 0.19.4's
   held-file change. Never run a host suite there without it
   (docs/agents/windows.md, "`test:host` runs there since 0.19.4").
+  **A section the change adds is not in the default five**: run it by the
+  title test/host.mjs prints, `--sections "<its start>" --against <base>`,
+  and read the "red there only" lines. 0.19.7's leftover section read
+  25/0 at 9db898f and 16/9 at 0ed2583, all 9 of the new rows on the base
+  only; the default run's 58 rows never reached it.
+- **A Lead's patch hashes, checked on the PC**: the patch's own sha256 is
+  of the diff as posted (on 0.19.7 it matched either as cut out of the
+  message or with one newline added: try both). The file hashes beside it
+  are of LF files, and an archive on the PC is CRLF whatever
+  `-c core.autocrlf=false` says, so compare with CRs stripped:
+  `tr -d '\r' < <file> | sha256sum`. All of 0.19.7's matched that way,
+  and none matched without it. Hashes posted from the PC are of the CRLF
+  form, so say so. A patch in a poll too large for the tool's answer is
+  saved to a file: parse its JSON and cut the message body at its first
+  `diff --git`.
 - **A page check on the PC** (a quiet second machine, and an older version
   beside this one): `node
   .claude\skills\measure-the-desktop\windows\check-page.mjs <check> [commit]
@@ -349,6 +368,48 @@ What worked, and what did not:
 - **The proof of a picker is the agent reading the file**: a canary line
   in a `.log` attached with an image, the desk asked to quote it, and
   host.log's "N attachments" line beside the reply.
+
+### A host killed on Windows, and what its desks do (0.19.7, item 6)
+
+Node on Windows puts every child spawned without `detached: true` in a job
+that is ended with its parent, so until 0.19.7 a killed host took its desks'
+Claude Code with it, mid-turn, and there was no leftover for the next run to
+let finish (the Mac's `host-kill-probe` is POSIX and never saw it). Three
+scripts in `windows/`, each hidden, real Claude Code on haiku:
+
+- **`host-kill-probe-win.mjs [tree] [port]`**: the Mac probe's K1, K2 and
+  K3 on a scratch board (8987), the tree's host forked as the app starts
+  it, the kill by TerminateProcess; then S, the host's own stop. With
+  `K0=1`, first a turn that runs a Bash tool and a PowerShell tool.
+- **`installed-host-kill.mjs [tree] [port]`**: the installed shape. A
+  throwaway hidden task with `install.ps1`'s settings runs `conhost
+  --headless node` on a copy of `supervise.mjs`, which starts the host,
+  which starts the desk; then End task (`Stop-Process -Force`) on the host,
+  supervise's restart, the next message, and supervise's stop file.
+- **`watch-windows.ps1 -Out <file> -StopFile <file>`**: every 100 ms, each
+  new visible top-level window and each new conhost, cmd, powershell, bash,
+  claude or node with its parent and window handle. Start it hidden before
+  a probe, and create the stop file after. A flash shorter than 100 ms can
+  fall between two looks.
+
+`tree` is this repo by default, or an archive of the commit to measure, with
+`node_modules`. Read the lines as with the Mac probe: on 9db898f the desk
+outlives the kill, the host log says "was left running by an earlier run of
+this host", the queued message is answered, no "queued" note is left, and
+no window appeared. A queued message can be taken into the long turn and
+answered once, so a missing "long turn" answer is the model's, not a loss.
+
+Two traps:
+- **`Stop-ScheduledTask` ends only conhost.** On the installed task,
+  supervise, the host and the desks all live on, and the task reads Ready.
+  A kill of the host is `Stop-Process -Force` on its pid (supervise's child).
+- **The real `supervise.mjs` is the installed host's.** Its folder is
+  `~/.orchestratinator` (log and stop file) and its lock is a pipe named for
+  the user, so a second one run as it is writes the installed host's log or
+  refuses to start. The copy moves `DIR` and `HERE` and sets
+  `ORCH_SUPERVISE_LOCK` and `ORCH_SUPERVISE_STOP_FILE`. Each probe leaves
+  its folder's entry in `~/.claude.json` and its transcripts in
+  `~/.claude/projects` (named on its last line): remove them after.
 
 Not measured on Windows: a locked screen (no window in front to take the
 focus from), two monitors, and a Linux host under WSL.

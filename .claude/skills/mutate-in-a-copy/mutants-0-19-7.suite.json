@@ -1,0 +1,107 @@
+[
+ [
+  "item 1: a turn ends the error on the newest row only",
+  "floor",
+  "src/db.js",
+  "        WHERE awaiting_kind = 'error' AND channel = @channel AND agent = @agent`",
+  "        WHERE awaiting_kind = 'error' AND session_id = (SELECT session_id FROM agent_sessions WHERE channel = @channel AND agent = @agent ORDER BY (ended_at IS NULL) DESC, updated_at DESC LIMIT 1)`"
+ ],
+ [
+  "item 1: ending it moves every row's clock",
+  "floor",
+  "src/db.js",
+  "THEN datetime('now') ELSE updated_at END",
+  "THEN datetime('now') ELSE datetime('now') END"
+ ],
+ [
+  "item 1: no cleanup at startup",
+  "floor",
+  "src/db.js",
+  "AND t.role IN ('user', 'assistant') AND t.created_at > agent_sessions.awaiting_since)",
+  "AND 0)"
+ ],
+ [
+  "item 1: the cleanup takes every error",
+  "floor",
+  "src/db.js",
+  "AND t.role IN ('user', 'assistant') AND t.created_at > agent_sessions.awaiting_since)",
+  "OR 1)"
+ ],
+ [
+  "item 2: Windows' characters kept",
+  "floor",
+  "src/uploads.js",
+  "  s = s.replace(/[?*\"<>|:]/g, '_');\n",
+  ""
+ ],
+ [
+  "item 2: trailing dots kept",
+  "floor",
+  "src/uploads.js",
+  "  s = s.replace(/[.\\s]+$/, '');\n  return s || 'file';",
+  "  return s || 'file';"
+ ],
+ [
+  "item 3: Node's default wait",
+  "floor",
+  "src/server.js",
+  "createServer({ requestTimeout: REQUEST_MS, connectionsCheckingInterval: Math.min(30_000, REQUEST_MS) }, app)",
+  "createServer(app)"
+ ],
+ [
+  "item 3: five minutes",
+  "floor",
+  "src/uploads.js",
+  "export const UPLOAD_REQUEST_MS = 10 * 60 * 1000;",
+  "export const UPLOAD_REQUEST_MS = 5 * 60 * 1000;"
+ ],
+ [
+  "item 4: the file note does not hold the clock",
+  "floor",
+  "src/ui/floor.js",
+  "? now : (kept ?? 0);",
+  "? (kept ?? 0) : (kept ?? 0);"
+ ],
+ [
+  "item 4: the room ignores fileAt",
+  "floor",
+  "src/ui/floor.js",
+  "const since = Math.max(sentAt ?? 0, wait?.since ?? 0, e.fileAt ?? 0);",
+  "const since = Math.max(sentAt ?? 0, wait?.since ?? 0);"
+ ],
+ [
+  "item 5a: the middleware refuses the guest's own desk",
+  "service",
+  "src/relay.js",
+  "    if (refusal && r.payload.role === 'guest' && GUEST_OWN_LOCAL.has(`${req.method} ${req.path}`)) req.localOnly = refusal;\n    else if (refusal)",
+  "    if (refusal)"
+ ],
+ [
+  "item 5a: scope lets any guest through",
+  "service",
+  "src/relay.js",
+  "      if (!(guest && me.op && hostOp === me.op)) {",
+  "      if (!guest) {"
+ ],
+ [
+  "item 5a: scope lets anyone relayed through",
+  "service",
+  "src/relay.js",
+  "      if (!(guest && me.op && hostOp === me.op)) {",
+  "      if (false) {"
+ ],
+ [
+  "item 5b: Sign in is not in the guest's list",
+  "service",
+  "src/relay.js",
+  "'POST /api/floor/handback', 'POST /api/floor/signin', 'POST /api/floor/pick']",
+  "'POST /api/floor/handback', 'POST /api/floor/pick']"
+ ],
+ [
+  "item 5b: the folder dialog is judged by a desk, not its host",
+  "service",
+  "src/relay.js",
+  "const hid = what === 'POST /api/floor/pick' ? nameOf(req.body?.host_id) : (c && a",
+  "const hid = (c && a"
+ ]
+]

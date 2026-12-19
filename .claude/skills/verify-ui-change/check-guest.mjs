@@ -100,6 +100,12 @@ ok(!['rename', 'move-desk', 'hide-desk', 'leave-room'].some((a) => cd.acts.inclu
 ok(cd.auto?.disabled === true, 'and its Autopilot switch is dimmed', JSON.stringify(cd.auto));
 cd = await card(g, 'beta', 'gwen');
 ok(['rename', 'move-desk', 'hide-desk', 'leave-room', 'open'].every((a) => cd.acts.includes(a)) && cd.auto?.disabled === false, 'on her own agent the card keeps all of them', JSON.stringify(cd));
+// 0.19.7, item 5 (a): her own agent's host is her own computer, so Open in
+// VS Code and Open in Claude open where she is, and her panel offers them.
+// The owner's Fay, above, offers neither.
+await openDesk(g, 'beta', 'gwen');
+p = await panel(g);
+ok(p.links.includes('handback') && p.links.includes('claude'), 'on her own agent her panel offers Open in VS Code and Open in Claude (0.19.7)', JSON.stringify(p.links));
 await openDesk(g, 'beta', 'fay');
 await g.evalJs(`(() => { const t = document.getElementById('p-text'); t.focus(); t.value = 'hello from the guest'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 await g.click('#floor-panel [data-act="send"]');
@@ -212,6 +218,36 @@ ok(await g.evalJs(`!document.querySelector('#floor-panel .p-ask')`), 'Gail\'s fo
 await g.shot(`${shots}/guest-answered-by.png`, null, { scale: 1 });
 const late = await g.evalJs(`fetch('./api/floor/answer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'beta', agent: 'gwen', request_id: 'gq-1', answers: [{ choose: [2] }] }) }).then(async (r) => JSON.stringify([r.status, (await r.json()).error]))`);
 ok(late === '[409,"Chris answered this first."]', 'an answer arriving second is told who answered first', late);
+
+// 0.19.7, item 7 (costmo, on his Mac and PC): Claude Code signed out on
+// Gail's computer. The owner's Sign in on her agent was pressable and the
+// board refused it (desk_not_yours); on her own computer it was dimmed.
+// Now the other way round. The fixture's registration loop says signed out
+// while GAIL_SIGNED_OUT exists; registered here too, so nothing waits on it.
+if (process.env.GAIL_SIGNED_OUT && process.env.GHOP) {
+  console.log('\nClaude Code signed out on Gail\'s computer (0.19.7)');
+  const { writeFileSync, rmSync, readFileSync } = await import('node:fs');
+  const proto = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')).protocol;
+  const gReg = (out) => fetch(`http://localhost:${process.env.GHOP}/api/host/register`, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ host_id: 'op_guest~mac', name: 'gails-mac', turns: true, signin: true, signed_out: out, protocol: proto, desks: [{ channel: 'beta', agent: 'gwen', cwd: '/g/gwen', window: 'gwen-window' }] }) });
+  writeFileSync(process.env.GAIL_SIGNED_OUT, '');
+  await gReg(true);
+  const signBtn = (page) => page.evalJs(`JSON.stringify((() => { const b = document.querySelector('#floor-panel .p-signin [data-act="signin"]'); return b ? { disabled: b.disabled } : null; })())`).then(JSON.parse);
+  await o.goto(`${direct}/?building=${shared}&floor=beta`);
+  await openDesk(o, 'beta', 'gwen');
+  await until(o, `!!document.querySelector('#floor-panel .p-signin')`, 'the owner\'s panel on Gwen says Claude Code is signed out');
+  ok((await signBtn(o))?.disabled === true, 'the owner\'s Sign in on Gail\'s agent is dimmed: it is hers to press', JSON.stringify(await signBtn(o)));
+  await g.goto(`${guestBase}/?floor=beta`);
+  await openDesk(g, 'beta', 'gwen');
+  await until(g, `!!document.querySelector('#floor-panel .p-signin')`, 'Gail\'s panel on Gwen says it too');
+  ok((await signBtn(g))?.disabled === false, 'and Gail\'s, on her own computer, can be pressed (item 5)', JSON.stringify(await signBtn(g)));
+  await g.click('#floor-panel .p-signin [data-act="signin"]');
+  await until(g, `/finish signing in/.test(document.querySelector('#floor-panel .p-signin')?.textContent ?? '')`, 'Gail\'s press is taken: the box shows the wait');
+  ok(true, 'Gail\'s press is taken, and the box says to finish in the browser on gails-mac');
+  rmSync(process.env.GAIL_SIGNED_OUT, { force: true });
+  await gReg(false);
+  await until(g, `!document.querySelector('#floor-panel .p-signin')`, 'the box goes once she is signed in');
+}
 
 console.log('\nCopy on an agent\'s code block (0.17.5)');
 await fetch(`${direct}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': 'k' }, body: JSON.stringify({ host_id: 'h1', events: [

@@ -1,4 +1,5 @@
 import express from 'express';
+import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -12,7 +13,7 @@ import { createAuth } from './auth.js';
 import { createRelay, createScope, nameOf } from './relay.js';
 import { buildCommit } from './build-info.js';
 import { createUpdates } from './updates.js';
-import { createUploads } from './uploads.js';
+import { createUploads, UPLOAD_REQUEST_MS } from './uploads.js';
 import { createFiles } from './files.js';
 import { HOST_STALE_SECONDS, MOBILE_API, MOBILE_CAPABILITIES, boardStarting, relayKept } from './floor.js';
 import { timeConsole } from './log.js';
@@ -698,7 +699,12 @@ app.use(createWebRouter({
   },
 }));
 
-app.listen(PORT, HOST, () => {
+// The whole request's wait, body included (UPLOAD_REQUEST_MS in
+// src/uploads.js). ORCH_REQUEST_MS is the suites' seam, so a slow body can
+// be cut off in seconds; Node looks at most every 30 s, and less often than
+// the wait itself would let a short one run past it.
+const REQUEST_MS = Number(process.env.ORCH_REQUEST_MS) > 0 ? Number(process.env.ORCH_REQUEST_MS) : UPLOAD_REQUEST_MS;
+createServer({ requestTimeout: REQUEST_MS, connectionsCheckingInterval: Math.min(30_000, REQUEST_MS) }, app).listen(PORT, HOST, () => {
   console.log(`[orchestratinator] MCP       http://localhost:${PORT}/mcp`);
   console.log(`[orchestratinator] dashboard http://localhost:${PORT}/   (db: ${DB_PATH})`);
   console.log(`[orchestratinator] ${auth.describeStartup()}`);

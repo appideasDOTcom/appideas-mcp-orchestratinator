@@ -35,6 +35,16 @@ import { Transform } from 'node:stream';
 /** costmo, 2026-11-17: 100 MB a file, twenty files a message. */
 export const UPLOAD_MAX_BYTES = 100 * 1024 * 1024;
 export const UPLOAD_MAX_FILES = 20;
+/**
+ * How long the board waits for a whole request, body included (0.19.7,
+ * item 3). Node's own default is 300 s, and an upload that took longer was
+ * cut off with 408: measured by desktop-windows, a 380 s upload refused at
+ * 300 s and taken whole at 600 s. At the 100 MB cap that was anyone under
+ * about 2.7 Mbit/s up. Ten minutes is the relay's own limit for a body, so
+ * a guest's upload meets the same wait. Node sets it for the whole server,
+ * not a route; the headers still have Node's 60 s (headersTimeout).
+ */
+export const UPLOAD_REQUEST_MS = 10 * 60 * 1000;
 /** How long a staged file waits for a host, from attach or last send. */
 export const UPLOAD_TTL_MS = 60 * 60 * 1000;
 
@@ -46,18 +56,29 @@ const ID_RE = /^[a-z0-9]{8,40}$/;
  * the host types the path on), nothing that starts with a dot, and short
  * enough for every filesystem. What is left is the operator's own name for
  * the file, which is what the agent should see.
+ *
+ * Nor anything Windows cannot store (0.19.7, item 2). Measured by
+ * core-windows on Windows 11 with the host's own fetchUpload: ? * " < > |
+ * failed the open ("did not arrive whole", ENOENT), a colon failed the
+ * rename (EINVAL) and left its .part behind, and a trailing dot was written
+ * but PowerShell could not read it. Replaced here, on every platform,
+ * because the held note, the page's bubble and the typed path all match
+ * on this name: a host that renamed on its own would leave the note standing.
  */
 export function safeName(name) {
   let s = String(name ?? '').normalize('NFC');
   s = s.split(/[\\/]/).pop() ?? '';
   // eslint-disable-next-line no-control-regex
   s = s.replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
+  s = s.replace(/[?*"<>|:]/g, '_');
   s = s.replace(/^[.\s]+/, '');
   if (s.length > 120) {
     const dot = s.lastIndexOf('.');
     const ext = dot > 0 && s.length - dot <= 12 ? s.slice(dot) : '';
     s = s.slice(0, 120 - ext.length) + ext;
   }
+  // Last, so a name the cut leaves ending in one loses it too.
+  s = s.replace(/[.\s]+$/, '');
   return s || 'file';
 }
 

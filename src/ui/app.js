@@ -4645,7 +4645,10 @@ async function loadFolders() {
     // Seen through the service (contract board.relay), a host's own folder
     // dialog would open on a screen nobody here is at, and the board refuses
     // it: the page's own list is the way, as for a host with no dialog.
-    fm.hosts = (json.hosts ?? []).map((h) => (ui.state?.viewer?.remote ? { ...h, dialog: false } : h));
+    // Not for a guest: the board lists a guest only its own hosts, on the
+    // computer it is at, and lets their dialog through (0.19.7, item 5).
+    const v = ui.state?.viewer;
+    fm.hosts = (json.hosts ?? []).map((h) => (v?.remote && v.role !== 'guest' ? { ...h, dialog: false } : h));
     fm.names = json.names ?? {};
     fm.error = null;
   } catch (e) {

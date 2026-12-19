@@ -4757,6 +4757,12 @@
     return op === (v.role === 'guest' ? v.op : null);
   }
 
+  /** A guest looking at a desk its own computer hosts (the board's rule, GUEST_OWN_LOCAL in src/relay.js). */
+  function guestOwnHost(d) {
+    const v = floor.viewer;
+    return !!(v?.role === 'guest' && v.op && d?.hosted?.operator?.op === v.op);
+  }
+
   function turnNode(t, desk = null) {
     const div = document.createElement('div');
     div.dataset.id = t.id;
@@ -5737,7 +5743,10 @@
     // terminal would open on the board machine's own screen, where the person
     // looking is not, and the board refuses both (relay_local_only). Absent,
     // not dimmed: nothing about this desk makes them pressable from here.
-    if (floor.viewer?.remote) {
+    // Except a guest's own desk (0.19.7, item 5): its host is the guest's
+    // own computer, where the guest is, and the board lets both through
+    // for it (GUEST_OWN_LOCAL in src/relay.js).
+    if (floor.viewer?.remote && !guestOwnHost(d)) {
       toVsc.classList.add('hidden');
       toClaude.classList.add('hidden');
     }
@@ -5861,7 +5870,9 @@
       // clock may run, and says what it is waiting on (bulkWait).
       const wait = !queued && p.bulk ? bulkWaitFor(ui.open.channel, ui.open.agent) : null;
       const held = wait?.hold ? { state: 'line', note: wait.note } : null;
-      const stale = !queued && !held && Date.now() - Math.max(p.at ?? 0, wait?.since ?? 0) > SENDING_GRACE_MS;
+      // Behind another message whose file is still coming (fileWaitAt).
+      if (!queued) p.fileAt = fileWaitAt(ui.delivery, p.fileAt, Date.now());
+      const stale = !queued && !held && Date.now() - Math.max(p.at ?? 0, wait?.since ?? 0, p.fileAt ?? 0) > SENDING_GRACE_MS;
       box.insertBefore(pendingNode(p.text, queued ?? held, stale, p.files), partialNode);
     }
     // A queued message this browser did not send — the bell struck with the
@@ -6027,7 +6038,11 @@
       // Seen through the service, the sign-in's browser would open on the
       // host's screen, where the person looking is not (relay_local_only):
       // dimmed, with that said, rather than a press the board refuses.
-      const remote = !!floor.viewer?.remote;
+      // A guest's own desk is on the guest's own computer (0.19.7, item 5).
+      // And a desk another operator's computer runs is that operator's to
+      // sign in (desk_not_yours): the owner's own page offered it, and the
+      // board refused the press (costmo, 0.19.7, item 7).
+      const remote = (!!floor.viewer?.remote && !guestOwnHost(d)) || !deskMine(d);
       const sig = `signin|${si.ok}|${si.reason ?? ''}|${si.host}|${waiting}|${again}|${remote}`;
       if (alertSlot.dataset.sig !== sig) {
         alertSlot.dataset.sig = sig;
@@ -6317,6 +6332,21 @@
       return 'queued — the desk is working';
     }
     return stale ? 'not recorded — send again' : 'sending…';
+  }
+
+  /**
+   * From when a pending message's silence clock may run, given the desk's
+   * standing note (0.19.7, item 4). The board keeps one note a desk, so a
+   * second message sent behind one whose file is still on its way has none
+   * of its own, and its clock said "not recorded — send again" at 30 s
+   * while the host held both and delivered them in order (desktop-windows,
+   * three 12 MB files and a message 11 s later). So while the desk's note
+   * says it waits for a file, the clock is held: this returns `now`, and
+   * the caller keeps it as the clock's start. Once the note goes, the last
+   * value kept stands, and the clock runs its 30 s from there.
+   */
+  function fileWaitAt(delivery, kept, now) {
+    return delivery && delivery.state !== 'done' && delivery.waits === 'file' ? now : (kept ?? 0);
   }
   /* ---------- chat controls: the drawing ---------- */
 
@@ -6947,7 +6977,8 @@
     if (e.state === 'queued') return { text: deliveryNote(e.note), kind: 'wait' };
     const wait = bulkWait(entries, e.agent, opening);
     if (wait?.hold) return { text: wait.note, kind: 'wait' };
-    const since = Math.max(sentAt ?? 0, wait?.since ?? 0);
+    // `fileAt`: held while its desk's note says a file is still coming (fileWaitAt).
+    const since = Math.max(sentAt ?? 0, wait?.since ?? 0, e.fileAt ?? 0);
     return now - since > grace ? { text: 'not recorded — send again', kind: 'bad' } : { text: 'sending…', kind: 'wait' };
   }
 
@@ -8602,6 +8633,8 @@
         const d = deskIn(m.channel, e.agent);
         if (e.opens && e.readyAt == null && d?.nudge?.ok && !d.nudge.opens) e.readyAt = Date.now();
         Object.assign(e, meetingEntry(e, s.match ?? s.text, p?.turns, p?.delivery));
+        // Behind another message whose file is still coming (fileWaitAt).
+        if (e.state === 'line') e.fileAt = fileWaitAt(p?.delivery, e.fileAt, Date.now());
       }
       stampFronts(s);
       // Nothing the page does may cost somebody their own writing: a message

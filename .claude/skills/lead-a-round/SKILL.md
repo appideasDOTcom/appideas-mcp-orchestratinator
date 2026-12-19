@@ -22,6 +22,13 @@ what each step needs so that nobody waits.
 4. Ask each lane for an estimate and for what it needs from another lane. The
    lane others wait on starts first (0.19.2: core's routes, then the phone and
    the desktop).
+5. **When `whoami` says `coordinator-2`**, another session of this agent
+   works in the same folder (0.19.7: `coordinator` on the marketing floor).
+   Tell it each file you change, as `send_message` to `coordinator` with its
+   channel and "From coordinator-2 on <channel>:", and ask it to keep to new
+   files that no suite runs (it kept to `scripts/demo-agent/`). When costmo
+   commits, its files go into the round's commit too, so read every commit's
+   diff for `src/ host/ plugin/ test/` before saying readings stand.
 
 ## What reaches costmo
 
@@ -195,6 +202,32 @@ or is plainly wrong on a first screen. A later patch with tests and notes only
 proves it with a checksum of the product files, equal in both, and the walks
 stand.
 
+**What 0.19.7 added to the end** (2026-12-18, one evening, loads 13 to 530):
+- **Ask for every lane's final step in the message that names the commit**,
+  then do your own runs while they work. All five lanes reported within 70
+  minutes, before the gate (75 min) ended.
+- **Commits after the named one.** costmo committed twice more that evening
+  (retargeted mutant lists, another session's `scripts/`). Diff `src/ host/
+  plugin/ test/` against the named commit; if it is empty, say in the room that every
+  reading stands, and have desktop-dev re-pin to the merge SHA with
+  `pin.sh <sha> --no-build` plus app-pin-check, no rebuild.
+- **A stale mutant the round caused is retargeted at once and proven after
+  the gate**, never beside it: two test:host copies at once go red at their
+  first row. A page mutant's check command needs its tree:
+  `'bash .claude/skills/verify-ui-change/run-check-<x>.sh "$PWD"'`.
+- **A Windows agent's sha256s are of CRLF files.** Equal content reads
+  different here; compare with `sed 's/$/\r/' <file> | shasum -a256`.
+- **Another operator's computer** (chris+pi's Pi): a choice touching its
+  sign-in goes to costmo by dialog with the lane's options as they were
+  sent; a press there goes as one step with where it is and what it signs
+  in; credentials files are never copied.
+- **A fault a lane finds mid-round can join it** (item 6, a killed host):
+  measure the cause on a real Claude Code before naming it (the first two
+  guesses from the code were wrong), put the fix to costmo by dialog with
+  its risk, and make each platform's part conditional on a reading ("Fix
+  Windows too", with "it comes out if a window shows"). A probe written for
+  it is kept (`host-kill-probe.sh`) and Windows' rig comes back as a patch.
+
 **Holding one app back** (0.19.5): costmo may release some apps and hold
 another (the phone, "I personally know every subscriber"). Its finished work
 then rides the next round under that round's version; its TestFlight build
@@ -215,7 +248,9 @@ nothing in its version or tree.
 0.19.2's took one afternoon of agents' work without costmo, then about 50
 minutes with costmo (2026-12-14 and 12-15). The steps themselves are the phone repo's
 `store-release` skill and the top of its `docs/STORE-READINESS.md`; this is the
-lead's part.
+lead's part. 0.19.6's (2026-12-18) was led by the phone agent and took
+under an hour. Then core's only part is check-privacy-page, "A phone store
+session".
 
 **Without costmo, as far as drafts:**
 1. Check the app's code is what QA approved: `git diff --stat <QA's sha> HEAD`

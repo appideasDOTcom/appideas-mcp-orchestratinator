@@ -1,0 +1,20 @@
+[
+ [
+  "item 5a: Open in… hidden on a guest's own desk",
+  "src/ui/floor.js",
+  "if (floor.viewer?.remote && !guestOwnHost(d)) {",
+  "if (floor.viewer?.remote) {"
+ ],
+ [
+  "item 7: the owner's Sign in on a guest's agent pressable",
+  "src/ui/floor.js",
+  "const remote = (!!floor.viewer?.remote && !guestOwnHost(d)) || !deskMine(d);",
+  "const remote = (!!floor.viewer?.remote && !guestOwnHost(d));"
+ ],
+ [
+  "item 5a: Sign in dimmed on a guest's own agent",
+  "src/ui/floor.js",
+  "const remote = (!!floor.viewer?.remote && !guestOwnHost(d)) || !deskMine(d);",
+  "const remote = !!floor.viewer?.remote || !deskMine(d);"
+ ]
+]
