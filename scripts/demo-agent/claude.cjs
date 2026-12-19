@@ -194,6 +194,21 @@ const boardCall = async (tool, args) => {
   if (r && r.error) throw new Error(r.error.message || JSON.stringify(r.error));
   return ((r && r.result && r.result.content) || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
 };
+/* Held open for as long as the process runs, as Claude Code holds its MCP
+ * connection: the board counts an agent "connected" only while a session of
+ * it is live, and one with no stream open is swept after its idle time
+ * (src/server.js sweepIdleSessions). With calls alone, a working team read
+ * "12 agents · 0 connected" on the board view (social-media, board 14334). */
+const holdStream = async () => {
+  if (!binding) return;
+  try {
+    await mcpConnect();
+    const res = await fetch(binding.url, { method: 'GET', headers: { accept: 'text/event-stream', ...binding.headers, 'mcp-session-id': mcpSession } });
+    const reader = res.body && res.body.getReader();
+    if (reader) for (;;) { const { done } = await reader.read(); if (done) break; }
+  } catch (err) { process.stderr.write(`demo-agent: the board's stream ended (${err.message})\n`); }
+};
+holdStream();
 let greeted = false;
 const greet = () => { if (greeted || !binding) return; greeted = true; boardCall('whoami', {}).catch((err) => process.stderr.write(`demo-agent: the board did not answer whoami (${err.message})\n`)); };
 

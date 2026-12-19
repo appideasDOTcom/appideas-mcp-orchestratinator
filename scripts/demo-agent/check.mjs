@@ -147,12 +147,14 @@ if (!process.env.DEMO_AGENT_CHECK_CHILD) {
   process.stdout.write('\n5. the board\n');
   const PORT = Number(process.env.DEMO_AGENT_CHECK_PORT) || 8964;
   const BOARD = `http://127.0.0.1:${PORT}`;
+  // An idle MCP session swept after 3 s, not 15 min, so a desk counts as
+  // connected only by a stream it holds open, as Claude Code does.
   // A key of its own, as the app's board has one and its bindings carry it:
   // none of this session's ORCH_ settings reach it, and an explicit token
   // outranks the repo's .env.
   const KEY = 'demo-agent-check-key';
   const own = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('ORCH_')));
-  const server = spawn(process.execPath, ['src/server.js'], { cwd: ROOT, env: { ...own, ORCH_AUTH_TOKEN: KEY, PORT: String(PORT), DB_PATH: join(HOME, 'board.db'), ORCH_UPLOAD_DIR: join(HOME, 'staged') }, stdio: ['ignore', 'ignore', 'pipe'] });
+  const server = spawn(process.execPath, ['src/server.js'], { cwd: ROOT, env: { ...own, ORCH_AUTH_TOKEN: KEY, SESSION_TTL_MINUTES: '0.05', ORCH_SESSION_SWEEP_MS: '500', PORT: String(PORT), DB_PATH: join(HOME, 'board.db'), ORCH_UPLOAD_DIR: join(HOME, 'staged') }, stdio: ['ignore', 'ignore', 'pipe'] });
   let serverErr = '';
   server.stderr.on('data', (d) => { serverErr += d; });
   try {
@@ -169,6 +171,11 @@ if (!process.env.DEMO_AGENT_CHECK_CHILD) {
     await a.send('Is the pricing copy ready for Site Builder?');
     const res3 = await res3P;
     row(res3?.text === 'Sent the copy and opened the layout task for Site Builder.', 'the board-calling turn ends in its reply', res3?.text);
+    // Connected while its process runs, as a real Claude Code holding its
+    // MCP stream is, past the turn that made the calls.
+    await new Promise((r) => setTimeout(r, 5000));
+    const live = await (await fetch(`${BOARD}/api/state`, authed)).json();
+    row(live.totals?.connected >= 1, `the desk counts as connected while its Claude Code runs (board view: ${live.totals?.connected} connected)`, JSON.stringify(live.totals));
     await a.stop();
     const act = await (await fetch(`${BOARD}/api/activity?limit=50&channel=larchway-site`, authed)).json();
     const rows = act.events ?? act.rows ?? act;

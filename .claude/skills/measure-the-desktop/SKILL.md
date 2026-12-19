@@ -354,6 +354,48 @@ What worked, and what did not:
   in a `.log` attached with an image, the desk asked to quote it, and
   host.log's "N attachments" line beside the reply.
 
+### A host killed on Windows, and what its desks do (0.19.7, item 6)
+
+Node on Windows puts every child spawned without `detached: true` in a job
+that is ended with its parent, so until 0.19.7 a killed host took its desks'
+Claude Code with it, mid-turn, and there was no leftover for the next run to
+let finish (the Mac's `host-kill-probe` is POSIX and never saw it). Three
+scripts in `windows/`, each hidden, real Claude Code on haiku:
+
+- **`host-kill-probe-win.mjs [tree] [port]`**: the Mac probe's K1, K2 and
+  K3 on a scratch board (8987), the tree's host forked as the app starts
+  it, the kill by TerminateProcess; then S, the host's own stop. With
+  `K0=1`, first a turn that runs a Bash tool and a PowerShell tool.
+- **`installed-host-kill.mjs [tree] [port]`**: the installed shape. A
+  throwaway hidden task with `install.ps1`'s settings runs `conhost
+  --headless node` on a copy of `supervise.mjs`, which starts the host,
+  which starts the desk; then End task (`Stop-Process -Force`) on the host,
+  supervise's restart, the next message, and supervise's stop file.
+- **`watch-windows.ps1 -Out <file> -StopFile <file>`**: every 100 ms, each
+  new visible top-level window and each new conhost, cmd, powershell, bash,
+  claude or node with its parent and window handle. Start it hidden before
+  a probe, and create the stop file after. A flash shorter than 100 ms can
+  fall between two looks.
+
+`tree` is this repo by default, or an archive of the commit to measure, with
+`node_modules`. Read the lines as with the Mac probe: on 9db898f the desk
+outlives the kill, the host log says "was left running by an earlier run of
+this host", the queued message is answered, no "queued" note is left, and
+no window appeared. A queued message can be taken into the long turn and
+answered once, so a missing "long turn" answer is the model's, not a loss.
+
+Two traps:
+- **`Stop-ScheduledTask` ends only conhost.** On the installed task,
+  supervise, the host and the desks all live on, and the task reads Ready.
+  A kill of the host is `Stop-Process -Force` on its pid (supervise's child).
+- **The real `supervise.mjs` is the installed host's.** Its folder is
+  `~/.orchestratinator` (log and stop file) and its lock is a pipe named for
+  the user, so a second one run as it is writes the installed host's log or
+  refuses to start. The copy moves `DIR` and `HERE` and sets
+  `ORCH_SUPERVISE_LOCK` and `ORCH_SUPERVISE_STOP_FILE`. Each probe leaves
+  its folder's entry in `~/.claude.json` and its transcripts in
+  `~/.claude/projects` (named on its last line): remove them after.
+
 Not measured on Windows: a locked screen (no window in front to take the
 focus from), two monitors, and a Linux host under WSL.
 
