@@ -186,6 +186,29 @@ if (!process.env.DEMO_AGENT_CHECK_CHILD) {
     const tools3 = (tr3.turns ?? []).filter((t) => t.role === 'tool').map((t) => t.tool_name);
     row(['send_file', 'open_task', 'send_message', 'complete_task'].every((n) => tools3.some((t) => t?.endsWith(n))), 'each board call is a tool line on the desk', tools3.join(' '));
     process.stdout.write('  (send_file needs the host that reads the file, so it is proved in the app, not here)\n');
+
+    // The host's own protocol check, run by a real host on this stand-in:
+    // unseeded, it checks the version and says so on every desk; seeded
+    // (seed-canary.mjs), it has the result already and says nothing.
+    const hostRun = async (tag, seed) => {
+      const conf = join(HOME, `host-${tag}`, 'host.json');
+      mkdirSync(dirname(conf), { recursive: true });
+      if (seed) execFileSync(process.execPath, [join(HERE, 'seed-canary.mjs'), join(ROOT, 'host'), conf, VERSION]);
+      const env = { ...own, HOME, ORCH_URL: BOARD, ORCH_AUTH_TOKEN: KEY, ORCH_HOST_ROOTS: join(HOME, 'Studio'), ORCH_HOST_ID: `demo-check-${tag}`, ORCH_HOST_NAME: 'Studio Mac', ORCH_HOST_CLAUDE: wrapper, ORCH_HOST_CONFIG: conf, ORCH_HOST_WATCH_MS: '300' };
+      const h = spawn(process.execPath, ['host/index.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+      let log = '';
+      h.stdout.on('data', (d) => { log += d; });
+      h.stderr.on('data', (d) => { log += d; });
+      for (let i = 0; i < 150 && !/checked with the floor's protocol probe|answered \d+ of the floor's/.test(log); i++) await new Promise((r) => setTimeout(r, 200));
+      if (seed) await new Promise((r) => setTimeout(r, 6000));
+      h.kill('SIGTERM');
+      await new Promise((r) => h.once('exit', r));
+      return log;
+    };
+    const unseeded = await hostRun('unseeded', false);
+    row(/checked with the floor's protocol probe: it speaks what the floor reads \(32 of 32\)/.test(unseeded), 'a real host checks the stand-in itself: 32 of 32, and says so to each desk', (/.*protocol probe.*/.exec(unseeded) ?? [unseeded.slice(-200)])[0]);
+    const seeded = await hostRun('seeded', true);
+    row(!/protocol probe/.test(seeded) && /registered|host/.test(seeded), 'seeded with seed-canary.mjs, the host runs no check and says nothing', (/.*protocol probe.*/.exec(seeded) ?? [seeded.slice(-160)])[0]);
   } finally {
     server.kill('SIGTERM');
   }
