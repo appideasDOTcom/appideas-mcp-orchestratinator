@@ -767,7 +767,11 @@ export function createWebRouter({ store, sessions, sessionStats, meta, auth, clo
       ts: iso(r.ts),
     }));
     const guest = guestOf(req);
-    if (guest) { const keep = guestFloors(store, guest, [...new Set(rows.map((r) => r.channel))]); rows = rows.filter((r) => keep.has(r.channel)); }
+    // A floor's move between buildings is the owner's arrangement, and its
+    // row names a building: a floor moved into one this guest's card opens
+    // brought along the row naming the building it was in before (0.19.8,
+    // G7). The floor filter cannot see that, so the kind is left out.
+    if (guest) { const keep = guestFloors(store, guest, [...new Set(rows.map((r) => r.channel))]); rows = rows.filter((r) => keep.has(r.channel) && r.kind !== 'admin.floor.building'); }
     const out = { count: rows.length, limit, offset, channel, rows };
     // `?since=<rev>`: the same page again is said in two fields. Its `rev` is
     // the page's own text, so it needs no memory of who asked, and a guest's

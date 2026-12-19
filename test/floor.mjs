@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, LEAD_WAIT, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, leadMailText, leadInboxText, meetingMailText, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, meetingGap, inMeetingGap, MEET_GAPS_KEEP, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS, EDITOR_CANNOT_OPEN, editorOpensFor, sendKeyMemory } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, LEAD_WAIT, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, leadMailText, leadInboxText, meetingMailText, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, meetingGap, inMeetingGap, MEET_GAPS_KEEP, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS, EDITOR_CANNOT_OPEN, editorOpensFor, sendKeyMemory, deliveryNow, createLive } from '../src/floor.js';
 import { addressed, otherSessions } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -3957,7 +3957,12 @@ try {
       const b = src.indexOf('  /* ---------- a desk\'s place on the floor: the drawing ---------- */');
       if (a < 0 || b < 0 || b < a) throw new Error('the desk-place section was not found in src/ui/floor.js between its two section comments');
       const tmp = `./data/desk-place-${process.pid}.mjs`;
-      writeFileSync(tmp, `${src.slice(a, b)}\nexport { deskEmpty, deskRows, moveBlockedWords, hideRefusal, bubbleSays };\n`);
+      // bubbleSays draws its words through plainWords, which lives with the
+      // detached lists (P10, 0.19.8): lifted beside it, whole.
+      const pw = src.indexOf('  function plainWords(');
+      const pwEnd = src.indexOf('\n  }\n', pw);
+      if (pw < 0 || pwEnd < 0) throw new Error('plainWords was not found in src/ui/floor.js');
+      writeFileSync(tmp, `${src.slice(a, b)}\n${src.slice(pw, pwEnd + 5)}\nexport { deskEmpty, deskRows, moveBlockedWords, hideRefusal, bubbleSays };\n`);
       try { return await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
     })();
     const { deskEmpty, deskRows, moveBlockedWords, hideRefusal, bubbleSays } = lifted;
@@ -3972,6 +3977,12 @@ try {
       bubbleSays({ ...spoken, session: { compacting: { trigger: 'manual' } } }, true, 'Thinking…'),
     ], ['Thinking…', 'Shall I go on?', 'Done.', 'Compacting the conversation (manual)…'],
     '0.18.5: the bubble says Thinking… after a message, never while a permission or question waits on the operator');
+    // P10 (0.19.8): the bubble draws an agent's words, not its markdown, as
+    // Needs you does; a name with underscores keeps them.
+    eq(bubbleSays({ heard: false, last_message: { text: '**Done.** See [the plan](http://x) and `npm test`.\n# Next' } }, false, 'Thinking…'),
+      'Done. See the plan and npm test. Next', 'the bubble draws the words of an agent\'s markdown, not its marks');
+    eq(bubbleSays({ heard: false, last_message: { text: 'Called poll_messages and send_file.' } }, false, 'Thinking…'),
+      'Called poll_messages and send_file.', 'and keeps underscores: poll_messages does not read pollmessages');
     // The card's Move to another floor (#18), drawn disabled with Take a
     // desk's no_host words while no live host runs the desk — the page's
     // copy of the sentence held to the server's.
@@ -4862,6 +4873,41 @@ try {
     await post(ev('mover-a', 'sdk-mover-ask', 'SessionEnd', {}));
   }
 
+  console.log('\nthe shared stream, closed for good, is opened again (0.19.8)');
+  {
+    // src/ui/hub.js in a context of its own, with a stand-in EventSource and
+    // a clock it reads. A reconnect answered 401 or 403 (the service ends a
+    // held stream at a session's end or a plan's lapse since V1) closes an
+    // EventSource for good; kept under the same key, it stood in for the
+    // stream until the page reloaded (desktop-mac-mini, 3.5 minutes after a
+    // renew).
+    const vm = await import('node:vm');
+    let clock = 1_000_000, pending = null;
+    const opened = [];
+    class FakeES { constructor(url) { this.url = url; this.readyState = 0; opened.push(this); } close() { this.readyState = 2; this.closedByUs = true; } }
+    const ctx = vm.createContext({ EventSource: FakeES, setTimeout: (fn) => { pending = fn; return 1; }, setInterval: () => 0, Date: { now: () => clock }, JSON, Map, Math, encodeURIComponent, self: {} });
+    vm.runInContext(readFileSync('src/ui/hub.js', 'utf8'), ctx);
+    const port = { postMessage() {}, start() {}, onmessage: null };
+    ctx.onconnect({ ports: [port] });
+    const want = () => { port.onmessage({ data: { t: 'want', desks: [['ch', 'bo']] } }); const f = pending; pending = null; f?.(); return opened.length; };
+    eq(want(), 1, 'the fixture: a window\'s want opens one stream');
+    const refuse = (es) => { if (!es) return; es.readyState = 2; es.onerror(); };
+    opened[0].onopen();
+    refuse(opened[0]);
+    clock += 1_000;
+    eq(want(), 1, 'a stream the browser closed is not opened again within 5 s of closing');
+    clock += 5_000;
+    eq([want(), opened[1]?.url === opened[0].url], [2, true], 'and is opened again, for the same desks, at a window\'s next want after that');
+    refuse(opened[1]);
+    clock += 6_000;
+    eq(want(), 2, 'refused again, it waits twice as long');
+    clock += 5_000;
+    eq(want(), 3, 'and then tries again');
+    if (opened[2]) { opened[2].onopen(); opened[2].readyState = 0; opened[2].onerror(); }
+    clock += 60_000;
+    eq(want(), 3, 'a stream the browser is still reconnecting is left to it');
+  }
+
   console.log('\none stream for several desks (issue #19)');
   {
     // A browser holds six connections to the board, shared by all its
@@ -5298,6 +5344,22 @@ try {
       eq(mem.size(), 1, 'what has run out is swept when the next is kept');
     }
 
+    // P14 (0.19.8): a delivery note the board drops as stale at 10 min is
+    // said on the desk's stream, which is all an open panel reads it from.
+    {
+      const lv = createLive();
+      const got = [];
+      lv.subscribe('lab|old', (e) => got.push(e));
+      lv.subscribe('lab|new', (e) => got.push(e));
+      const t0 = Date.parse('2026-12-19T12:00:00Z');
+      lv.delivery.set('lab|old', { state: 'queued', held: true, text: 'held', at: new Date(t0 - 10 * 60_000).toISOString() });
+      lv.delivery.set('lab|new', { state: 'queued', held: true, text: 'held', at: new Date(t0 - 9 * 60_000).toISOString() });
+      eq([deliveryNow(lv, 'lab|new', t0)?.text, got.length], ['held', 0], 'a note under ten minutes old is carried, and nothing is said on the stream');
+      eq([deliveryNow(lv, 'lab|old', t0), lv.delivery.has('lab|old'), got], [null, false, [{ type: 'delivery', delivery: null }]],
+        'one ten minutes old is dropped, and the drop is said on its desk\'s stream as an open panel hears a delivered note');
+      eq([deliveryNow(lv, 'lab|old', t0 + 1000), got.length], [null, 1], 'and said once');
+    }
+
     // The staging store's clock and names, in-process: an hour is not waited.
     const { createUploads, safeName, UPLOAD_REQUEST_MS } = await import('../src/uploads.js');
     eq(UPLOAD_REQUEST_MS, 600_000, 'a real board waits ten minutes for a whole request, the relay\'s own limit for a body (0.19.7, item 3)');
@@ -5326,6 +5388,12 @@ try {
     eq([safeName('trail.'), safeName('trail. .'), safeName('trail '), safeName(`${'y'.repeat(119)}.${'q'.repeat(20)}`), safeName('ok name.txt')],
       ['trail', 'trail', 'trail', 'y'.repeat(119), 'ok name.txt'],
       'safeName: no trailing dot or space (PowerShell could not read "trail."), after the cut too, and an ordinary name is kept');
+    eq(['CON', 'con.txt', 'nul.tar.gz', 'Aux', 'PRN.', 'COM1', 'lpt9.log', 'COM¹.bin', 'CON .txt'].map(safeName),
+      ['CON_', 'con_.txt', 'nul_.tar.gz', 'Aux_', 'PRN_', 'COM1_', 'lpt9_.log', 'COM¹_.bin', 'CON_ .txt'],
+      'safeName: a base Windows keeps for a device gets "_" after it, any case, with an extension or none (PowerShell read NUL and CON back empty)');
+    eq([...['CONSOLE.txt', 'icon.png', 'COM10', 'my CON.txt', 'nul_.txt'].map(safeName), safeName(`CON.${'e'.repeat(130)}`).length],
+      ['CONSOLE.txt', 'icon.png', 'COM10', 'my CON.txt', 'nul_.txt', 120],
+      'safeName: a name that only begins or contains one is kept, and the "_" never takes a name past 120');
     rmSync(tdir, { recursive: true, force: true });
 
     // The page's half (issue #31): one lifted section of floor.js. What is
@@ -5335,7 +5403,7 @@ try {
     const b31 = src31.indexOf('  /* ---------- attachments: the drawing ---------- */');
     if (a31 < 0 || b31 < 0 || b31 < a31) throw new Error('the attachments section was not found in src/ui/floor.js between its two section comments');
     const tmp31 = `./data/attach-${process.pid}.mjs`;
-    writeFileSync(tmp31, `${src31.slice(a31, b31)}\nexport { ATTACHED_HEADER, ATTACH_MAX_BYTES, ATTACH_MAX_FILES, splitAttached, attachMatch, fileKind, sizeLabel, attachAdmit, pasteTakes, attachSendable, attachRefusal, commandLike };\n`);
+    writeFileSync(tmp31, `${src31.slice(a31, b31)}\nexport { ATTACHED_HEADER, ATTACH_MAX_BYTES, ATTACH_MAX_FILES, splitAttached, attachMatch, noteShown, fileKind, sizeLabel, attachAdmit, pasteTakes, attachSendable, attachRefusal, commandLike };\n`);
     let pg;
     try { pg = await import(new URL(tmp31, `file://${process.cwd()}/`)); } finally { rmSync(tmp31, { force: true }); }
     const hostUp = await import('../host/uploads.js');
@@ -5364,6 +5432,13 @@ try {
     eq([pg.attachMatch('  hi ', [{ id: 'abc123abc', name: 'a.png' }]), pg.attachMatch('', [{ id: 'abc123abc', name: 'a.png' }]), pg.attachMatch('', [])], ['hi', 'abc123abc/a.png', ''],
       'a pending message is matched by its words, or by its first file\'s id and name when it has none: a name alone is any file of that name');
     assert(hostUp.withAttachments('', ['/u/abc123abc/a.png']).includes(pg.attachMatch('', [{ id: 'abc123abc', name: 'a.png' }])), 'and that is in the list the host writes');
+    // P14 (0.19.8): a note for files alone, waiting on its file, is named
+    // `<id>/<name>`; another window draws it as that file, not as its id.
+    const fileId = 'a1b2c3d4e5f60718293a4b5c';
+    const named = hostUp.heldNoteText('', [{ id: fileId, name: 'shot one.png' }]);
+    eq(pg.noteShown({ state: 'queued', waits: 'file', text: named }), { text: '', files: [{ name: 'shot one.png' }] }, 'a files-only note waiting on its file is drawn as the file, not as <id>/<name>');
+    eq([pg.noteShown({ state: 'queued', waits: 'file', text: 'see this' }).text, pg.noteShown({ state: 'queued', text: named }).text, pg.noteShown({ state: 'queued', waits: 'file', text: `${fileId}/a/b.png` }).text],
+      ['see this', named, `${fileId}/a/b.png`], 'words stay words, and only a note that waits on a file is read so');
     eq([pg.fileKind('x.PNG', '').kind, pg.fileKind('x', 'image/jpeg').kind, pg.fileKind('r.pdf', '').kind, pg.fileKind('a.tar.gz', 'application/gzip')],
       ['image', 'image', 'pdf', { kind: 'file', ext: 'gz' }], 'a thumbnail for what the browser can draw, the extension for the rest');
     eq([pg.sizeLabel(900), pg.sizeLabel(2048), pg.sizeLabel(5.5 * 1048576), pg.sizeLabel(42 * 1048576)], ['900 B', '2 KB', '5.5 MB', '42 MB'], 'sizes read as people read them');
@@ -6394,9 +6469,9 @@ try {
     ], [
       'Bo has a job running. Press Resume when it\'s done.',
       'Bo is waiting for you. Answer its question, then press Resume.',
-      'Bo was not reopened: Bo is working. Its turn is not cut off: resume this conversation when it finishes.',
+      'Bo is working. Press Resume when it finishes.',
       'Bo was not reopened: HTTP 502',
-    ], '0.18.5: a meeting\'s Resume on a desk with a job running, or a question standing, says what to press and when; other refusals keep "was not reopened:"');
+    ], '0.18.5: a meeting\'s Resume on a desk with a job running, or a question standing, says what to press and when, and since 0.19.8 (P11) one working, naming the agent once; other refusals keep "was not reopened:"');
 
     eq([pg.meetingTo(['a', 'b'], null), pg.meetingTo(['a', 'b'], new Set(['b', 'z']))], [['a', 'b'], ['b']], 'everyone by default; narrowed, only desks still in the room');
     eq([pg.meetingToLine(['a', 'b'], true, (x) => x.toUpperCase()), pg.meetingToLine(['a'], true, (x) => x)], ['everyone (A, B)', 'a'], 'the line over a message names who heard it');
@@ -7976,6 +8051,10 @@ try {
       // second "Garden" read .../garden/ and landed in .../garden-2/).
       const cases = [['Garden', []], ['Garden', ['garden']], ['Garden', ['garden', 'garden-2']], ['Команда', []], ['Команда', ['team', 'team-2']], ['设计 Garden', ['garden']], ['!!!', []], ['x'.repeat(70), ['x'.repeat(64)]]];
       eq(cases.map(([t, f]) => W.teamFloorId(t, f)), cases.map(([t, f]) => T.floorFor(t, { channels: f })?.channel ?? ''), 'the page names a team\'s floor exactly as the board does, past every floor it has');
+      // 0.19.8 (QA's #90 F6): a floor in other capitals is the same name.
+      const capitals = [['Garden', ['Garden']], ['Lab', ['LAB', 'lab-2']]];
+      eq([capitals.map(([t, f]) => T.floorFor(t, { channels: f })?.channel), capitals.map(([t, f]) => W.teamFloorId(t, f))], [['garden-2', 'lab-3'], ['garden-2', 'lab-3']],
+        'a floor already there in other capitals takes the -2, on the board and on the page alike');
       eq([W.teamFolder({ home: '/Users/gail', sep: '/' }, 'Garden', null, ['garden']), W.teamFolder({ home: 'C:\\Users\\gail', sep: '\\' }, 'Команда', null, ['team', 'team-2']), W.teamFolder({ home: '/Users/gail', sep: '/' }, 'Garden', '/Volumes/Work/g', ['garden'])],
         ['~/Documents/orchestratinator/garden-2/', 'C:\\Users\\gail\\Documents\\orchestratinator\\team-3\\', '/Volumes/Work/g/'],
         'a second team of a title already taken shows the -2 folder the host will make, not the first team\'s; a chosen folder is still as chosen');
@@ -8854,6 +8933,10 @@ try {
       eq(now, { cols: 3, columns: [['dd'], ['bb2', 'ee'], ['cc', 'aa']], folded: ['bb2'] }, 'a renamed floor is read under its id now, in its place and folded as it was (an agent\'s rename touches no team)');
       eq(tm.teamLayout(now, ['aa', 'bb2', 'cc', 'dd', 'ee'], 3, hOf), now, 'and drawn, nobody moves: the renamed team is not taken for one gone and one new');
       assert(tm.teamRenamed(stored, []) === stored && tm.teamRenamed(stored, [{ kind: 'channel', from: 'zz', to: 'yy' }]) === stored && tm.teamRenamed(null, renamed) === null, 'with nothing it names renamed, the same layout back (no save)');
+      // 0.19.8 (QA 10418): followRenames' rule as a second guard. An old id
+      // that is a floor again (a New team took the name) is that floor.
+      eq(tm.teamRenamed(stored, renamed, ['bb', 'bb2', 'cc', 'dd', 'ee', 'aa']), stored, 'an old id that is a floor in the payload now is left as that floor, not mapped to the renamed one');
+      eq(tm.teamRenamed(stored, renamed, ['bb2', 'cc', 'dd', 'ee', 'aa']), now, 'and mapped while it is not');
     }
 
     // A7: dropping, and the keyboard.

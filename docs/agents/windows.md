@@ -124,6 +124,13 @@ record.
   sets of readings clean (core-windows and desktop-windows, 0.19.5).
 - **`check-core.mjs --all` leaves one folder behind**, `%TEMP%\orch-outside-…`,
   made by test:service. Delete it by name.
+- **A suite row that makes a link, names a POSIX path or deletes a file it
+  still has open stops the suite on a PC** (0.19.8, O2b: test:service ended
+  at its first symlink with EPERM, since a file link needs Developer Mode, and
+  then at `/etc/hosts` and a database left open). Such a row skips on EPERM,
+  takes its path by platform (`path.join`, `process.platform`), and closes
+  before it removes. test:host's G5 rows show the shape: file links only where
+  one can be made, a junction on Windows.
 - **Read a change to how the host starts or stops programs on Windows before
   the commit is named** (0.19.2): there is no SIGTERM to catch there, and a
   program under cmd.exe outlives its stop. A dev host there is started with

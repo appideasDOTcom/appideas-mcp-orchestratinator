@@ -43,6 +43,9 @@ const ports = new Map();      // port → { desks: Map<key, [channel, agent]>, a
 // it are on their way out, closed the moment a newer one is answering.
 const streams = [];
 let settling = null;
+const CLOSED_RETRY_MS = 5_000;
+const CLOSED_RETRY_MAX_MS = 60_000;
+let refused = 0;      // streams closed for good in a row, since one last opened
 
 const keyOf = (c, a) => `${c}|${a}`;
 
@@ -72,7 +75,19 @@ function reconcile() {
   settling = null;
   const desks = union();
   const key = desks.map(([k]) => k).join('\n');
-  if ((streams.at(-1)?.key ?? '') === key) return;
+  // A stream the browser has closed for good is not held. An EventSource
+  // whose reconnect is answered 401 or 403 (a session ended or a plan lapsed
+  // on the service, which cuts held streams since 0.19.8's V1) closes and
+  // never tries again, and kept here under the same key it stood in for the
+  // stream until the page reloaded (desktop-mac-mini, 3.5 minutes after a
+  // renew). Opened again at a window's next want, no sooner than CLOSED_RETRY
+  // after it closed, doubling while it keeps being refused: each try is a
+  // request the relay answers.
+  const cur = streams.at(-1);
+  if (cur?.closedAt) {
+    if (cur.key === key && Date.now() - cur.closedAt < Math.min(CLOSED_RETRY_MAX_MS, CLOSED_RETRY_MS * 2 ** (refused - 1))) return;
+    streams.pop();
+  } else if ((cur?.key ?? '') === key) return;
   if (!desks.length) {
     for (const s of streams.splice(0)) s.es.close();
     return;
@@ -82,8 +97,15 @@ function reconcile() {
   const entry = { es, key };
   streams.push(entry);
   es.onopen = () => {
+    refused = 0;
     const at = streams.indexOf(entry);
     if (at > 0) for (const s of streams.splice(0, at)) s.es.close();
+  };
+  // Called on every lost connection; CLOSED only when the browser has given up.
+  es.onerror = () => {
+    if (es.readyState !== 2 || entry.closedAt) return;
+    entry.closedAt = Date.now();
+    refused += 1;
   };
   es.onmessage = deliver;
 }

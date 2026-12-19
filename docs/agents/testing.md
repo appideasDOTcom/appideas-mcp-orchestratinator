@@ -37,7 +37,11 @@ own: after a drop, ToolSearch for them, then poll.
 run sees the other's stand-ins. Every row about a terminal or editor holding a
 desk went red in both. One at a time, a mutant copy's run included; for a
 host row's mutant use `host-section.sh` (**mutate-in-a-copy**), seconds rather
-than a whole run.
+than a whole run. With helpers and several agents on one Mac (0.19.8) the
+one-at-a-time is a lock every runner takes:
+`until mkdir "$(getconf DARWIN_USER_TEMP_DIR)orch-test-host.lock"; do sleep 5; done`
+before the run, `rmdir` after it, the release gate and version-mixes.sh
+included (both run test:host).
 
 **A module the host imports, called inside a test process, runs the real
 `claude`** unless it is told otherwise: `host/auth.js` reads

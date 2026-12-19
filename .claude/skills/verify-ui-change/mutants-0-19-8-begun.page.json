@@ -1,0 +1,8 @@
+[
+ [
+  "P14b: a reason under Deny not kept over the gap",
+  "src/ui/floor.js",
+  "      : !!alertSlot.querySelector('.p-why:not(.hidden) .p-why-text')?.value.trim());",
+  "      : false);"
+ ]
+]

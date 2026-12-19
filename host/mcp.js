@@ -54,8 +54,8 @@
  * a release can dirty the repo's tree, exactly as an import already does for
  * this instance's own entry; the dialog says so before the click.
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { claudeConfigPath, folderKeyIn, header, isUnder, originOf } from './identity.js';
 import { canonical } from './claude.js';
 import { bounded } from './exec.js';
@@ -317,11 +317,17 @@ const readRecord = (record) => { try { return JSON.parse(readFileSync(record, 'u
  * its target left as it was). So a link is written through, at its real
  * path, and the temporary file takes the old file's mode before the rename.
  * A file that is new takes the umask's mode, as writeFileSync gives. */
-const writeJson = (file, json, raw = '') => {
+export const writeJson = (file, json, raw = '') => {
   const indent = /^([ \t]+)"/m.exec(raw)?.[1] ?? '  ';
   let target = file;
   let mode = null;
-  try { target = realpathSync(file); mode = statSync(target).mode & 0o7777; } catch { /* not there yet: written where it was named */ }
+  try { target = realpathSync(file); mode = statSync(target).mode & 0o7777; } catch {
+    // Not there yet: written where it was named, unless it is a link whose
+    // target is missing. That one is written through too, creating the
+    // target, as writeFileSync on the link would; renamed over, the link
+    // became a plain file (0.19.8 P17).
+    try { if (lstatSync(file).isSymbolicLink()) target = resolve(dirname(file), readlinkSync(file)); } catch { /* nothing there at all */ }
+  }
   mkdirSync(dirname(target), { recursive: true });
   const tmp = `${target}.${process.pid}`;
   writeFileSync(tmp, JSON.stringify(json, null, indent) + '\n', mode == null ? undefined : { mode });

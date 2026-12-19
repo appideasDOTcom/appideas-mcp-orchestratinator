@@ -17,11 +17,11 @@ import { spawn, execFileSync } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync, symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
 import { dialogCommand, hasDialog, startFor, readAnswer, pickIsStale, parentPort, readParentAnswer, askParent, dialogBackend } from '../host/dialog.js';
-import { ATTACHED_HEADER, withAttachments, heldNoteText, retentionDays, sweepUploads, fetchUpload } from '../host/uploads.js';
+import { ATTACHED_HEADER, withAttachments, heldNoteText, retentionDays, sweepUploads, fetchUpload, sendFile } from '../host/uploads.js';
 import { handedFileFor, handedFiles } from '../host/desk.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -729,6 +729,8 @@ function startHost(id = 'host-test-1', extraEnv = {}, { ipc = false } = {}) {
       // The desk-pid record (task 340) goes beside host.json, which here does
       // not exist; the fixture HOME's is where the rows read it.
       ORCH_DESK_PIDS_DIR: `${HOME}/.orchestratinator`,
+      // And a desk's names before a rename (Host.renamed, 0.19.8), one file a host.
+      ORCH_HOST_RENAMED: `${FIX}/renamed-${id}.json`,
       ...extraEnv,
     },
     stdio: ['ignore', 'pipe', 'pipe', ...(ipc ? ['ipc'] : [])],
@@ -1250,6 +1252,37 @@ try {
   const idOf = (text) => ordered?.find((r) => r.text === text)?.id ?? -1;
   assert(idOf('ORDER-SUB thought earlier') < idOf('ORDER-MAIN said later'),
     'a subagent line stamped earlier is filed first even though its stamp sorts later as a string — merged by the clock, not by file order or string order');
+
+  /* 0.19.8 P4: a pick the host refuses (another app holds the picked
+   * conversation) puts the desk back where it was, its subagents' places
+   * too. Kept to the conversation and its offset, the subagents' files were
+   * read again from the start, and their old turns filed a second time. */
+  {
+    const PICKED = 'pppppppp-4444-4444-4444-444444444444';
+    writeFileSync(transcriptOf(REPO, PICKED), `${JSON.stringify({ type: 'user', uuid: 'p-u1', timestamp: '2026-09-09T07:00:00Z', message: { content: 'held elsewhere' } })}\n`);
+    const holder = spawn('sleep', ['120'], { stdio: 'ignore' });
+    // Listed in another folder: the start refuses by the conversation's id
+    // wherever its holder runs, and a holder in the desk's own folder is one
+    // the stopped desk rightly follows (watch), which is not what is measured.
+    rosterEntry(holder.pid, `${FIX}/elsewhere`, PICKED, 'an editor');
+    const at = await lastId();
+    eq((await json('/api/floor/reopen', { channel: CH, agent: 'free', session_id: PICKED })).status, 200, 'the fixture: a pick of a conversation another app holds reaches the host');
+    const refusedPick = await until(async () => (await newRows(at)).find((r) => r.role === 'error') ?? null, 20000);
+    assert(!!refusedPick, 'the fixture: the host refuses it on the desk', refusedPick?.text);
+    holder.kill();
+    dropRosterEntry(holder.pid);
+    // The pick had ended the desk's Claude Code; the next message resumes
+    // its own conversation from where the desk was put back to.
+    eq((await chat('free', 'after the refused pick')).status, 200, 'the fixture: a message for the desk is taken');
+    assert(!!(await heldBy('free', 'floor', SESSION_ID, 20000)), 'the fixture: which resumes its own conversation, held by the floor');
+    appendFileSync(`${subDir}/agent-sub1.jsonl`, `${JSON.stringify({ type: 'assistant', uuid: 'sa-after', isSidechain: true, agentId: 'sub1', timestamp: new Date().toISOString(), message: { content: [{ type: 'text', text: 'SUB-AFTER-REFUSAL' }] } })}\n`);
+    const after = await until(async () => {
+      const rows = (await turns('free')).rows ?? [];
+      return rows.some((r) => r.text === 'SUB-AFTER-REFUSAL') ? rows : null;
+    }, 20000);
+    eq([after?.filter((r) => r.text === "I'll search the official docs").length, after?.filter((r) => r.text === 'SUB-AFTER-REFUSAL').length], [1, 1],
+      'after a refused pick a subagent\'s new line is filed once and its old ones are not filed again');
+  }
 
   console.log('\nwhen the desk\'s Claude Code ends');
   // Ended from outside, as a person quitting it would. The desk remembers its
@@ -1952,6 +1985,15 @@ try {
     eq(M.editLocalEntry(dir, 'orchestratinator', to, link).ok, true, 'the fixture: the entry is rewritten through a link');
     eq([lst(link).isSymbolicLink(), JSON.parse(readFileSync(real, 'utf8')).projects[dir].mcpServers.orchestratinator.headers['X-Agent'], (st(real).mode & 0o777).toString(8)], [true, 'after', '600'],
       'a symlinked ~/.claude.json is still a link after the write, and its target holds the new entry with its mode kept');
+    // 0.19.8 P17: a settings file that is a link to nothing yet. The floor
+    // adding its permission writes through it, and the link stays a link.
+    const ddesk = `${FIX}/cfg-write/dangling-desk`;
+    mkdirSync(`${ddesk}/.claude`, { recursive: true });
+    const gone = `${FIX}/cfg-write/kept-elsewhere/settings.local.json`;
+    ln(gone, `${ddesk}/.claude/settings.local.json`);
+    eq(M.allowBoardTools(ddesk, `${FIX}/cfg-write/record.json`).ok, true, 'the fixture: the permission is added through a link to a file not made yet');
+    eq([lst(`${ddesk}/.claude/settings.local.json`).isSymbolicLink(), existsSync(gone) && JSON.parse(readFileSync(gone, 'utf8')).permissions.allow.includes('mcp__orchestratinator')], [true, true],
+      'a settings file that is a link to nothing stays a link, and the permission is written where it points');
   }
 
   /* ── the session picker and the reopen primitive ────────────────────────────
@@ -2596,6 +2638,15 @@ try {
     eq((await search('C-A-THOUGHT', true))?.rows.map((r) => r.snippets[0]?.role), ['thinking'], 'the thought');
     got = await search('c-subagent-searching', true);
     eq(got?.rows.map((r) => `${r.snippets[0]?.role}|${r.snippets[0]?.via}`), ['assistant|Find the C thing'], 'and the subagent\'s words, under its description');
+    {
+      // 0.19.8 F2: a match longer than the preview's 160 characters.
+      const { snippetOf } = await import('../host/history.js');
+      const long = 'x'.repeat(300) + 'MATCH-' + 'y'.repeat(200) + 'z'.repeat(300);
+      const sn = snippetOf(long, 300, 206);
+      assert(sn.startsWith('…MATCH-'), 'a History match longer than its preview starts the preview, not cut out of it', sn.slice(0, 40));
+      const short = snippetOf('a'.repeat(300) + 'hit' + 'b'.repeat(300), 300, 3);
+      assert(short.includes('hit') && short.indexOf('hit') > 60, 'and one that fits is still centred', short);
+    }
     eq((await search('zz-no-such-words-anywhere'))?.rows, [], 'a search that finds nothing answers with nothing, and is still an answer');
     // The module itself, run the way the host runs it — its own process, asked
     // on stdin — with one folder named twice, as a board's table of every desk
@@ -3089,9 +3140,10 @@ try {
   assert(await until(async () => (deskOf(await floor(), 'free')?.working ? true : null), 5000), 'the fixture: another turn with no tool, working');
   // Its process, from Claude Code's roster as the stand-in writes it (the
   // floor's payload names no pid): the entry in the desk's folder that runs.
-  const procPid = readdirSync(SESSIONS_DIR).map((f) => { try { return JSON.parse(readFileSync(`${SESSIONS_DIR}/${f}`, 'utf8')); } catch { return null; } })
+  const procEntry = readdirSync(SESSIONS_DIR).map((f) => { try { return JSON.parse(readFileSync(`${SESSIONS_DIR}/${f}`, 'utf8')); } catch { return null; } })
     .filter((e) => e?.cwd === REPO && e.kind !== 'bg' && (() => { try { process.kill(e.pid, 0); return true; } catch { return false; } })())
-    .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))[0]?.pid ?? 0;
+    .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))[0] ?? null;
+  const procPid = procEntry?.pid ?? 0;
   assert(procPid > 0, 'the fixture: the desk names its Claude Code\'s pid', String(procPid));
   // SIGTERM, as an app quit or a restart ends it: a real one exits 143 and
   // the host says nothing of an end on purpose (onPurpose), so no error
@@ -3101,6 +3153,24 @@ try {
   // six minutes into test:host" of 2026-12-12 whose sender was never found.
   if (procPid > 0) { try { process.kill(procPid, 'SIGTERM'); } catch { /* gone */ } }
   assert(await until(async () => (deskOf(await floor(), 'free')?.working === false ? true : null), 3000), 'a desk whose Claude Code is ended mid-turn reads idle within seconds, not working for good');
+  // 0.19.8 P7: the same conversation then open in a terminal of the
+  // person's own, mid-turn by its hook. The host runs nothing there and
+  // knows nothing of that turn, so its registrations (every 0.7 s here)
+  // say no idle over it; until 0.19.8 each one put it back to idle.
+  {
+    const sid = procEntry?.sessionId ?? SESSION_ID;
+    const term = spawn('sleep', ['60'], { stdio: 'ignore' });
+    rosterEntry(term.pid, REPO, sid, 'a terminal');
+    assert(!!(await heldBy('free', 'editor', undefined, 8000)), 'the fixture: the conversation is open in a terminal');
+    await json('/api/ingest', { channel: CH, agent: 'free', session_id: sid, hook_event_name: 'UserPromptSubmit', cwd: REPO, prompt: 'from the terminal' });
+    assert(await until(async () => (deskOf(await floor(), 'free')?.working ? true : null), 5000), 'the fixture: the terminal\'s turn reads working');
+    const termReads = await workingFor(2500);
+    eq(termReads.filter((w) => !w).length, 0, `a terminal's turn still reads working across the host's registrations (${termReads.length} reads)`);
+    await json('/api/ingest', { channel: CH, agent: 'free', session_id: sid, hook_event_name: 'Stop', cwd: REPO });
+    term.kill();
+    dropRosterEntry(term.pid);
+    assert(!!(await heldBy('free', null, undefined, 8000)), 'the fixture: the terminal gone, nothing holds it');
+  }
   host.kill('SIGTERM');
   await new Promise((r) => host.once('exit', r));
   host = startHost('host-test-1');
@@ -3598,11 +3668,35 @@ try {
       eq([pidIn(LOCAL_DIR), alive(pidNow), launches(argvEnd)], [pidNow, true, []], 'by the same Claude Code, nothing stopped or started');
       eq((await chat('rn-local-2', 'by the old name')).status, 200, 'a message to the old name is taken (the alias)');
       assert(await echoed('rn-local-3', 'ECHO:by the old name'), 'and answered under the new');
+
+      // The failed rename above, across a restart of the host (0.19.8, QA's
+      // #90 F2b): the board sends rn-fail's work under rn-fail-2 for good,
+      // and a host that kept the old names in memory only dropped it after
+      // a restart, as work for a desk it does not have.
+      eq(JSON.parse(readFileSync(`${FIX}/renamed-rename-host.json`, 'utf8'))[`${CH}|rn-fail-2`], `${CH}|rn-fail`, 'the names before a failed rename are kept on disk beside the host\'s config');
+      const ended = new Promise((done) => rh.once('exit', done));
+      rh.kill('SIGTERM');
+      await Promise.race([ended, sleep(20000)]);
+      const regMark = said.length;
+      const rh2 = startHost('rename-host', { ORCH_URL: PROXY, ORCH_HOST_ROOTS: RN, ORCH_HOST_NAME: 'Rename Mac' });
+      try {
+        assert(!!(await until(() => (said.slice(regMark).some((x) => x.kind === 'register' && (x.body?.desks ?? []).some((d) => d.agent === 'rn-fail')) ? true : null), 30000)), 'the fixture: the host started again, and registers rn-fail under the names on disk');
+        work('rename-host', CH, 'rn-fail-2', 'chat', { text: 'to the new name after a restart' });
+        assert(await until(() => (received().includes('to the new name after a restart') ? true : null), 15000), 'work under the new names after a restart still reaches the desk whose rename failed');
+        assert(!/work for a desk this host doesn't have[^\n]*rn-fail-2/.test(rh2.log), 'and is not dropped as a desk this host does not have');
+      } finally {
+        const gone2 = new Promise((done) => rh2.once('exit', done));
+        try { rh2.kill('SIGTERM'); } catch { /* gone */ }
+        await Promise.race([gone2, sleep(20000)]);
+        try { rh2.kill('SIGKILL'); } catch { /* gone */ }
+      }
     } finally {
-      const gone = new Promise((done) => rh.once('exit', done));
-      try { rh.kill('SIGTERM'); } catch { /* gone */ }
-      await Promise.race([gone, sleep(20000)]);
-      try { rh.kill('SIGKILL'); } catch { /* gone */ }
+      if (rh.exitCode == null && rh.signalCode == null) {
+        const gone = new Promise((done) => rh.once('exit', done));
+        try { rh.kill('SIGTERM'); } catch { /* gone */ }
+        await Promise.race([gone, sleep(20000)]);
+        try { rh.kill('SIGKILL'); } catch { /* gone */ }
+      }
       proxy.closeAllConnections();
       proxy.close();
       try { const j = claudeJson(); delete j.projects[LOCAL_DIR]; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(j, null, 2)); } catch { /* the next section reads its own */ }
@@ -3968,6 +4062,7 @@ import { readFileSync, appendFileSync } from 'node:fs';
 export async function probeClaude() {
   appendFileSync(${JSON.stringify(runs)}, 'run\\n');
   const m = readFileSync(${JSON.stringify(mode)}, 'utf8').trim();
+  if (m === 'unkept') throw Object.assign(new Error("the probe's folder could not be made ready (EPERM)"), { unkept: true });
   const first = { ok: m !== 'signedout', what: 'the turn ends in one result, with the reply', saw: m === 'signedout' ? 'Not logged in · Please run /login' : '' };
   const rows = [first, { ok: true, what: 'an init names the session', saw: '' }, { ok: m !== 'differ', what: 'command_lifecycle records are sent (the host\\'s receipt)', saw: m === 'differ' ? 'none seen' : '' }];
   return { rows, version: 'x', fails: rows.filter((r) => !r.ok).length, total: rows.length };
@@ -4053,7 +4148,48 @@ export async function probeClaude() {
     await sleep(1500);
     eq(runCount(), 5, 'and the same probe on the same version is not run again');
     h.kill('SIGTERM');
+    await new Promise((res) => h.once('exit', res));
+    // 0.19.8 P19: a probe whose folder was not ready (a quit's Claude Code
+    // still holding it on Windows) says nothing about Claude Code. Not kept,
+    // not tried again by that host, and run at the next start.
+    rmSync(stateFile, { force: true });
+    writeFileSync(mode, 'unkept');
+    h = startHost('host-test-canary', { ...canaryEnv, ORCH_HOST_HEARTBEAT_MS: '1500' });
+    assert(await until(() => (runCount() === 6 ? true : null), 20000), 'the fixture: the probe ran and its folder was not ready');
+    await sleep(4000);
+    eq([runCount(), existsSync(stateFile) ? Object.keys(JSON.parse(readFileSync(stateFile, 'utf8'))).length : 0, (await hostCanary())?.error ?? null], [6, 0, null],
+      'a probe whose folder was not ready is not kept, not on the floor as "could not be checked", and not run again at each heartbeat');
+    h.kill('SIGTERM');
+    await new Promise((res) => h.once('exit', res));
+    writeFileSync(mode, 'differ');
+    h = startHost('host-test-canary', canaryEnv);
+    assert(await until(async () => ((await hostCanary())?.differed?.length ? true : null), 20000), 'and the next start runs it and keeps what it found');
+    eq(runCount(), 7, 'once');
+    h.kill('SIGTERM');
     await sleep(300);
+    // The folder itself (C.freshFolder), with rm and mkdir standing in.
+    const { freshFolder } = await import('../host/canary.js');
+    const busy = (n, code = 'EPERM') => { let calls = 0; return { rm: () => { calls++; if (calls <= n) throw Object.assign(new Error(`${code}: operation not permitted, rmdir 'work'`), { code }); }, mkdir: () => {}, calls: () => calls }; };
+    const twice = busy(2);
+    const ok = await freshFolder('w', { ...twice, budgetMs: 3000, stepMs: 20 }).then(() => true, (e) => e.message);
+    eq([ok, twice.calls()], [true, 3], 'a folder held for a moment is tried again until it is free');
+    const held = busy(1e9);
+    const e1 = await freshFolder('w', { ...held, budgetMs: 200, stepMs: 20 }).then(() => null, (e) => e);
+    eq([e1?.unkept, /could not be made ready \(EPERM/.test(e1?.message ?? '')], [true, true], 'one still held after the wait is an error the host does not keep, naming what was seen');
+    const other = busy(1e9, 'EROFS');
+    const e2 = await freshFolder('w', { ...other, budgetMs: 3000, stepMs: 20 }).then(() => null, (e) => e);
+    eq([e2?.unkept, other.calls()], [true, 1], 'and any other error is not waited on');
+    if (process.platform === 'win32') {
+      // Measured on Windows 11: a folder that is a live process's working
+      // directory cannot be removed (EPERM) until the process ends.
+      const wdir = `${FIX}/canary-held/work`;
+      mkdirSync(wdir, { recursive: true });
+      const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 800)'], { cwd: wdir, stdio: 'ignore', windowsHide: true });
+      await sleep(300);
+      const real = await freshFolder(wdir, { budgetMs: 5000 }).then(() => existsSync(wdir), (e) => e.message);
+      holder.kill();
+      eq(real, true, 'on Windows, a folder a dying process still has as its working directory is ready once it has gone');
+    }
   }
 
   /* ── the protocol probe's held-message row, red (0.17.6, QA's 0.17.3
@@ -4128,6 +4264,156 @@ process.stdout.write(JSON.stringify(r));
     assert(!!said && /could not be started on this machine/.test(said.text) && !/next message starts it again/.test(said.text), 'a Claude Code that is not there is said as that, never as "the next message starts it again"', said?.text);
     h.kill('SIGTERM');
     await sleep(300);
+  }
+
+  /* ── send_file reads only what its desk may send (0.19.8, G5)
+   * Three faults QA left on PR #67, all open to an agent on this computer
+   * only: a refused path said whether it existed, any desk could send on any
+   * attachment on the host, and the path checked was not the path read. */
+  console.log('\n  an agent sends only its own folder\'s files and the attachments it was sent');
+  {
+    // In this process, against a board of a few lines that keeps what it is sent.
+    const box = realpathSync(FIX) + '/send-unit';
+    const mine = `${box}/mine`, away = `${box}/away`, ups = `${box}/ups`;
+    for (const d of [`${mine}/sub`, away, ups]) mkdirSync(d, { recursive: true });
+    writeFileSync(`${mine}/ok.txt`, 'MINE');
+    writeFileSync(`${mine}/swapped.txt`, 'CHECKED');
+    writeFileSync(`${away}/there.txt`, 'NOT YOURS');
+    // A link to a file needs a privilege on Windows that a person's account
+    // has only with Developer Mode on (EPERM otherwise, core-windows' PC):
+    // those rows run where links can be made, and junctions, which need none,
+    // are below for Windows.
+    let fileLinks = true;
+    try { symlinkSync(`${away}/there.txt`, `${mine}/to-there`); } catch (err) { if (process.platform !== 'win32' || err.code !== 'EPERM') throw err; fileLinks = false; }
+    if (fileLinks) {
+      symlinkSync(`${away}/not-there.txt`, `${mine}/to-nothing`);
+      symlinkSync('../../away/not-there.txt', `${mine}/sub/up-to-nothing`);
+      symlinkSync(`${mine}/ok.txt`, `${mine}/to-mine`);
+      symlinkSync('../gone.txt', `${mine}/sub/to-gone`);
+      symlinkSync(`${mine}/ring-b`, `${mine}/ring-a`);
+      symlinkSync(`${mine}/ring-a`, `${mine}/ring-b`);
+    }
+    const took = [];
+    const board = http.createServer(async (req, res) => {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      if (req.url.startsWith('/api/host/upload')) { res.writeHead(200, { 'content-length': '8' }); res.end('ATTACHED'); return; }
+      if (req.url.startsWith('/api/host/file?')) took.push(Buffer.concat(chunks).toString());
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{}');
+    });
+    await new Promise((r) => board.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${board.address().port}`;
+    const was = process.env.ORCH_HOST_UPLOADS;
+    process.env.ORCH_HOST_UPLOADS = ups;
+    const send = (path, desk = {}) => sendFile({ url, token: KEY, hostId: 'h', transfer: 't', path, cwd: mine, ...desk });
+    // The refusal with the path taken out of it, so two can be set side by side.
+    const why = async (path, desk) => (await send(path, desk)).error?.replace(path, '<path>') ?? 'SENT';
+    const OUT = `<path> is outside your folder (${mine}), so it was not sent; send_file sends a file from your folder or from your attachments`;
+    try {
+      if (fileLinks) eq([(await send('ok.txt')).ok, (await send('to-mine')).name, took.splice(0)], [true, 'to-mine', ['MINE', 'MINE']], 'a file in the desk\'s folder is sent, and so is a link to one, under the link\'s name');
+      else eq([(await send('ok.txt')).ok, took.splice(0)], [true, ['MINE']], 'a file in the desk\'s folder is sent');
+      eq([await why(`${away}/there.txt`), await why(`${away}/not-there.txt`)], [OUT, OUT], 'a path outside is refused in the same words whether or not a file is there');
+      eq([await why('../away/there.txt'), await why('../away/not-there.txt')], [OUT, OUT], 'and so is one climbing out of the folder');
+      if (fileLinks) {
+        eq([await why('to-there'), await why('to-nothing'), await why('sub/up-to-nothing')], [OUT, OUT, OUT], 'and a link in the folder pointing out of it, at a file or at nothing');
+        eq(await why('ring-a'), OUT, 'a ring of links is refused, not followed for ever');
+        eq([await why('gone.txt'), await why('sub/to-gone')], ['<path> does not exist on this computer', '<path> does not exist on this computer'], 'a file missing from the desk\'s own folder is still said to be missing, through a link too');
+      } else eq(await why('gone.txt'), '<path> does not exist on this computer', 'a file missing from the desk\'s own folder is still said to be missing');
+      // The check and the read are one file: the path is pointed elsewhere
+      // the moment the host has checked it, before a byte is read.
+      if (fileLinks) {
+        const sending = send('swapped.txt');
+        rmSync(`${mine}/swapped.txt`);
+        symlinkSync(`${away}/there.txt`, `${mine}/swapped.txt`);
+        eq([(await sending).ok, took.splice(0)], [true, ['CHECKED']], 'a path pointed somewhere else after the check sends the file that was checked, not the one it points at now');
+      }
+
+      // An attachment is its own desk's to send on, and nobody else's.
+      const bob = { cwd: `${box}/bob` };
+      mkdirSync(bob.cwd, { recursive: true });
+      const A = 'attachaaaa1111';
+      const at = await fetchUpload({ url, token: KEY, hostId: 'h', file: { id: A, name: 'shot.png' }, desk: { cwd: mine } });
+      eq([(await send(at)).ok, took.splice(0)], [true, ['ATTACHED']], 'an attachment is sent on by the desk it was fetched for');
+      const bobOut = OUT.replace(mine, bob.cwd);
+      eq([await why(at, bob), await why(`${ups}/${A}/nothing.png`, bob), await why(`${ups}/nosuchid9999/x.png`, bob)], [bobOut, bobOut, bobOut], 'another desk on this computer is refused it, in words that do not say whether it is there');
+      eq(await why(at, { seat: 'c/mine-2' }), OUT, 'and so is a second session in the same folder');
+      eq(await why(at, { cwd: box }), OUT.replace(mine, box), 'and so is a desk whose folder has the uploads folder inside it');
+      eq(await why(`${ups}/${A}/.desks.json`), OUT, 'the record of whose it is is nobody\'s to send');
+      if (process.platform === 'win32') {
+        // 0.19.8, G5 on Windows (core-windows): a path names a file in more
+        // ways there. A junction needs no privilege, a file has an 8.3 name
+        // beside its own, and a path's case is the person's.
+        symlinkSync(away, `${mine}/j-out`, 'junction');
+        eq([await why('j-out/there.txt'), await why('j-out/not-there.txt')], [OUT, OUT], 'Windows: a junction in the folder pointing out of it is out, at a file or at nothing');
+        const short = (p) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(New-Object -ComObject Scripting.FileSystemObject).GetFile('${p.replace(/'/g, "''")}').ShortPath`], { encoding: 'utf8', windowsHide: true }).trim();
+        const record8 = short(join(ups, A, '.desks.json')).split('\\').pop();
+        if (record8 !== '.desks.json') eq(await why(join(ups, A, record8)), OUT, `Windows: nor is the record by its 8.3 name (${record8})`);
+        eq([(await send(at.toUpperCase())).ok, took.splice(0)], [true, ['ATTACHED']], 'Windows: an attachment named in another case is still this desk\'s');
+        eq([(await send(short(join(mine, 'ok.txt')))).ok, took.splice(0)], [true, ['MINE']], 'Windows: and a file of the folder by its 8.3 path is the folder\'s');
+      }
+      // Sent to the second desk as well: already here, so it is not fetched
+      // again, and it is that desk's too. And two asking at once.
+      await fetchUpload({ url, token: KEY, hostId: 'h', file: { id: A, name: 'shot.png' }, desk: bob });
+      eq([(await send(at)).ok, (await send(at, bob)).ok], [true, true], 'sent to the other desk too, it is both desks\' to send on');
+      const B = 'attachbbbb2222';
+      const [b1] = await Promise.all([{ cwd: mine }, bob, { cwd: mine, seat: 'c/mine-2' }].map((desk) => fetchUpload({ url, token: KEY, hostId: 'h', file: { id: B, name: 'all.png' }, desk })));
+      eq([(await send(b1)).ok, (await send(b1, bob)).ok, (await send(b1, { seat: 'c/mine-2' })).ok], [true, true, true], 'one file fetched once for three desks at the same moment is all three\'s');
+      const C = 'attachcccc3333';
+      mkdirSync(`${ups}/${C}`, { recursive: true });
+      writeFileSync(`${ups}/${C}/old.png`, 'OLD');
+      eq(await why(`${ups}/${C}/old.png`), OUT, 'an attachment with no record, from before there was one, is nobody\'s');
+      const t = (Date.now() - 8 * 86400_000) / 1000;
+      utimesSync(`${ups}/${A}`, t, t);
+      eq([sweepUploads({ dir: ups, days: 7 }), existsSync(`${ups}/${A}`)], [1, false], 'and the record goes with the attachment when it is swept');
+    } finally {
+      if (was === undefined) delete process.env.ORCH_HOST_UPLOADS; else process.env.ORCH_HOST_UPLOADS = was;
+      board.close();
+    }
+
+    // The host's own wiring: who it says each attachment was for, read
+    // through the real board, two desks and a second session in one folder.
+    const root = `${FIX}/send-root`;
+    const seats = `${FIX}/send-seats`;
+    for (const d of [`${root}/sf-a`, `${root}/sf-b`, seats]) mkdirSync(d, { recursive: true });
+    for (const a of ['sf-a', 'sf-b']) writeFileSync(`${root}/${a}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': a, 'X-Orchestratinator-Key': KEY } } } }));
+    writeFileSync(`${seats}/seats.json`, JSON.stringify({ seats: [{ channel: CH, agent: 'sf-a-2', cwd: `${root}/sf-a`, board: HOST }] }));
+    const h = startHost('host-test-send', { ORCH_HOST_ROOTS: root, ORCH_HOST_SEATS: seats });
+    const sessions = [];
+    const tool = async (agent, args) => {
+      const mh = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-channel': CH, 'x-agent': agent, 'x-orchestratinator-key': KEY };
+      const init = await fetch(`${HOST}/mcp`, { method: 'POST', headers: mh, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'host-test', version: '0' } } }) });
+      await init.text();
+      mh['mcp-session-id'] = init.headers.get('mcp-session-id');
+      sessions.push(mh);
+      const t = await (await fetch(`${HOST}/mcp`, { method: 'POST', headers: mh, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'send_file', arguments: args } }) })).text();
+      const line = t.split('\n').find((l) => l.startsWith('data:'));
+      return JSON.parse(JSON.parse(line ? line.slice(5) : t).result?.content?.[0]?.text ?? 'null');
+    };
+    try {
+      for (const a of ['sf-a', 'sf-b', 'sf-a-2']) assert(await until(async () => (deskOf(await floor(), a)?.hosted?.live ? true : null), 20000), `the fixture: ${a} is live on a host of its own`);
+      const given = async (agent, name) => {
+        const up = await fetch(`${HOST}/api/floor/upload?name=${name}&type=text%2Fplain`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: name }).then((r) => r.json());
+        const path = `${FIX}/uploads/${up.id}/${name}`;
+        eq((await json('/api/floor/chat', { channel: CH, agent, text: `for ${agent}`, files: [up.id] })).status, 200, `the fixture: ${agent} is sent a file`);
+        assert(!!(await until(() => stdinRecords().find((r) => r.type === 'user' && (r.text ?? '').includes(path)) ?? null, 30000)), 'the fixture: and it arrives');
+        return path;
+      };
+      const forA = await given('sf-a', 'for-a.txt');
+      const forSeat = await given('sf-a-2', 'for-seat.txt');
+      const r1 = await tool('sf-b', { to: 'sf-a', path: forA });
+      assert(r1?.sent === false && /is outside your folder/.test(r1.error ?? ''), `through the board, one desk is refused the attachment another was sent — ${r1?.error}`);
+      const r2 = await tool('sf-a-2', { to: 'sf-b', path: forA });
+      assert(r2?.sent === false && /is outside your folder/.test(r2.error ?? ''), `and so is a second session in that desk's folder — ${r2?.error}`);
+      const r3 = await tool('sf-a', { to: 'sf-b', path: forA });
+      eq([r3?.sent, r3?.name], [true, 'for-a.txt'], 'the desk it was sent to sends it on');
+      const r4 = await tool('sf-a-2', { to: 'sf-b', path: forSeat });
+      eq([r4?.sent, r4?.name], [true, 'for-seat.txt'], 'and the second session its own');
+    } finally {
+      h.kill('SIGTERM');
+      await new Promise((res) => h.once('exit', res));
+      for (const mh of sessions) await fetch(`${HOST}/mcp`, { method: 'DELETE', headers: mh }).then((x) => x.text()).catch(() => {});
+    }
   }
 
   /* ── an attachment that takes longer than the board's live window (0.17.6)
@@ -5116,6 +5402,14 @@ process.stdout.write(JSON.stringify(r));
     await new Promise((r) => tiny.listen(0, '127.0.0.1', r));
     const short = net.createServer((sock) => sock.once('data', () => sock.end('HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\ncontent-length: 10\r\nconnection: close\r\n\r\nabcd')));
     await new Promise((r) => short.listen(0, '127.0.0.1', r));
+    // 0.19.8 O3a: a body sent with no content-length (chunked) is whole.
+    const chunked = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/octet-stream' }); res.write('hel'); res.end('lo'); });
+    await new Promise((r) => chunked.listen(0, '127.0.0.1', r));
+    try {
+      const nid = 'chunkedcccc3333';
+      const got = await fetchUpload({ url: `http://127.0.0.1:${chunked.address().port}`, token: KEY, hostId: 'h', file: { id: nid, name: 'whole.bin' }, dir: fdir }).then((p) => readFileSync(p, 'utf8'), (e) => e.message);
+      eq(got, 'hello', 'a file the board sends with no content-length arrives whole, not "short of 0 bytes"');
+    } finally { chunked.close(); }
     try {
       const sid = 'shortaaaa1111';
       const why = await fetchUpload({ url: `http://127.0.0.1:${short.address().port}`, token: KEY, hostId: 'h', file: { id: sid, name: 'cut.bin' }, dir: fdir }).then(() => null, (e) => e.message);

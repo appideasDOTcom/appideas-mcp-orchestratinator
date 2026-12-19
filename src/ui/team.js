@@ -133,7 +133,8 @@ const startWords = (n) => `Start ${n} agent${n === 1 ? '' : 's'}`;
 function teamFloorId(title, floors = []) {
   const base = twId(title) || (hasText(title) ? 'team' : '');
   if (!base) return '';
-  const have = new Set(floors ?? []);
+  // In any capitals, as the board compares them (floorFor, 0.19.8).
+  const have = new Set((floors ?? []).map((c) => String(c).toLowerCase()));
   if (!have.has(base)) return base;
   for (let n = 2; n < 1000; n++) {
     const id = `${base.slice(0, 64 - `-${n}`.length)}-${n}`;

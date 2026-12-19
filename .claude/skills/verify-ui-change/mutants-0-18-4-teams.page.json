@@ -80,13 +80,13 @@
  [
   "a re-deal the page makes by itself (a resize) is drawn and never saved",
   "src/ui/teams.js",
-  "    if (f.read() && !tv.saveRefused && !teamSame(next, tv.stored)) saveLayout(next, tv.stored);\n",
+  "    if (f.read() && !tv.saveRefused && tv.followed == null && !teamSame(next, tv.stored)) saveLayout(next, tv.stored);\n",
   ""
  ],
  [
   "the counts are two runs with a gap, not one (D2)",
   "src/ui/teams.js",
-  ".filter(Boolean).join(' \u00b7 ');",
+  ".filter(Boolean).join(' · ');",
   ".filter(Boolean).join('    ');"
  ],
  [
@@ -110,7 +110,7 @@
  [
   "QA #90 T1: draw() reads the stored layout without the renames",
   "src/ui/teams.js",
-  "    tv.stored = teamRenamed(tv.stored, payload?.renamed);\n    tv.layout = teamRenamed(tv.layout, payload?.renamed);\n",
+  "    tv.stored = teamRenamed(tv.stored, payload?.renamed, live);\n    tv.layout = teamRenamed(tv.layout, payload?.renamed, live);\n",
   ""
  ],
  [

@@ -414,6 +414,19 @@ Two traps:
 Not measured on Windows: a locked screen (no window in front to take the
 focus from), two monitors, and a Linux host under WSL.
 
+### Windows readings from 0.19.8 (core-windows, 2026-12-19)
+
+The two scripts are in `windows/`. `bash-escape-win.mjs` narrows to processes new since its run, of its images, by a number in the command line. core-windows has the next version (each run draws its own six-digit base for the sleep lengths, and the clean-up matches only those; seven digits overflow setTimeout and Start-Sleep), sent when P18 opens in 0.19.9: use that one.
+
+- **A link to a file needs Developer Mode or admin on Windows** (EPERM on this PC); a junction (`symlinkSync(dir, path, 'junction')`) needs nothing. A test:host section that makes file links throws on Windows, and check-host printed PASS on it until `check-host-stop.patch` (a run is ended only when the suite's own failed count equals its ✗ rows).
+- **Node's JavaScript `realpathSync` keeps an 8.3 name and the case it was given on Windows; `realpathSync.native` gives the long name and the true case.** A path check on the JS one let `DESKS~1.JSO` through as an attachment (G5). `windows/send-file-paths-win.mjs <core> <scratch>` runs sendFile and fetchUpload of a tree against junctions, case, 8.3 names (Scripting.FileSystemObject's ShortPath), `\\?\`, streams and a hard link: 38 cases, a board of a few lines standing in.
+- **A folder that is a live process's working directory cannot be removed on Windows** (EPERM, for as long as the process lives; 30 of 30). A watched folder or an open file inside it can.
+- **`Get-Process -Id … | % { $_.StartTime.ToFileTimeUtc() }` equals Claude Code's `procStart`** in `sessions/<pid>.json` to the digit; CIM's CreationDate drops the last digit. About 0.9 s a call. A FILETIME is past what a JSON number holds exactly, so compare within a millisecond (10,000 units).
+- **Any `&` in a Git Bash call outlives `taskkill /T /F` of its parent** (`sleep &`, `nohup … &`, `(exec …) &`, `… & disown`, `node … &`, `powershell … &`: 6 of 6); every call still in the foreground is ended (3 of 3, `exec sleep` included). The bash exits once it has backgrounded the child, so the child's parent pid is gone before the stop. `windows/bash-escape-win.mjs` is the rig (no Claude Code needed); 0.19.9's P18.
+- **A probe ends only processes it started**: pids that did not exist before the run (pid and start time), of the images it ran, never a match on command-line text. A loose number in a pattern matched two of the person's Chrome processes on 2026-12-19 and the clean-up ended them.
+- **test:claude by hand on Windows** (check-core runs it with others): a copy, `test/claude-win.mjs` with `hold('/one.jsonl')` → `hold(String.fromCharCode(92) + 'one.jsonl')`, run with `NODE_OPTIONS=--import=<core>/.claude/skills/measure-the-desktop/windows/sh-standins.mjs`. Six win32 path rows are red on any version (Documents under a fake home, the Linux stand-in terminal), eight with 0.19.8's D3 rows.
+- `test:floor` leaves `%TEMP%\orch-files-*` and `orch-outside-*` behind on Windows: delete your own by time after a run.
+
 ## VS Code on a Mac: which window took the link, and what opened
 
 `vscode-mac/` (0.18.6, 2026-12-12) presses the host's own `openInEditor` and

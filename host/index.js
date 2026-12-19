@@ -41,7 +41,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
-import { delimiter, dirname, join, sep } from 'node:path';
+import { basename, delimiter, dirname, join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
@@ -82,6 +82,10 @@ const HANDED = handedFiles(CONFIG_FILE, process.env.ORCH_HANDED_FILE ?? null);
 const HANDED_FILE = HANDED.file;
 const handedSource = HANDED.readFrom;
 const CANARY_DIR = join(dirname(CONFIG_FILE), 'canary');
+/** A desk's names before a rename this host followed (Host.renamed), beside
+ *  host.json, one file a config as the handoffs are (handedFileFor). */
+const RENAMED_FILE = process.env.ORCH_HOST_RENAMED
+  ?? join(dirname(CONFIG_FILE), basename(CONFIG_FILE).replace(/\.json$/i, '') === 'host' ? 'renamed.json' : `${basename(CONFIG_FILE).replace(/\.json$/i, '')}.renamed.json`);
 /** Which folders' board-tool allow rule this machine's host wrote (task 352
  *  B, host/mcp.js), beside the desk-pid record, so Leave removes only that. */
 const BOARD_TOOLS_RECORD = join(dirname(W.deskPidsFile('host')), 'board-tools-allowed.json');
@@ -239,6 +243,16 @@ function documentsRead() {
   });
 }
 
+/** Host.renamed as it was kept (saveRenamed): a file that is not there, or not a map of names, is nothing kept. */
+function readRenamed() {
+  const out = new Map();
+  let all = null;
+  try { all = JSON.parse(readFileSync(RENAMED_FILE, 'utf8')); } catch { return out; }
+  if (!all || typeof all !== 'object' || Array.isArray(all)) return out;
+  for (const [k, v] of Object.entries(all)) if (typeof v === 'string' && k.includes('|') && v.includes('|')) out.set(k, v);
+  return out;
+}
+
 function loadConfig() {
   let file = {};
   if (existsSync(CONFIG_FILE)) {
@@ -295,9 +309,11 @@ class Host {
     this.inRepoSaid = new Set(); // desks said to be started with a binding file of their own inside a repository (seatConfig)
     // A desk's names before a rename, keyed like `desks`, to the names it has
     // now (rename()): work queued under the old names before the rename
-    // still reaches the desk (deskFor). In memory only: the board keeps the
-    // old names as an alias for good, and is what rewrites anything it holds.
-    this.renamed = new Map();
+    // still reaches the desk (deskFor). Kept on disk (RENAMED_FILE, 0.19.8;
+    // QA's #90 F2b): in memory only, a host restarted after a rename whose
+    // binding it could not rewrite dropped every message the board sent
+    // under the new names, which is how the board sends them from then on.
+    this.renamed = readRenamed();
     // Claude Code's sign-in on this machine (host/auth.js): `status` is what
     // `claude auth status` last said (null: never asked, or it could not
     // say), `said` that a window has recorded "Not logged in" since the last
@@ -501,7 +517,7 @@ class Host {
    * \`ORCH_CANARY_STANDIN\` names a module whose probeClaude stands in.
    */
   canaryCheck(version) {
-    if (!version || process.env.ORCH_CANARY === 'off' || this.canaryRunning) return;
+    if (!version || process.env.ORCH_CANARY === 'off' || this.canaryRunning || this.canaryUnkept === version) return;
     const read = () => { try { return JSON.parse(readFileSync(CANARY_FILE, 'utf8')) ?? {}; } catch { return {}; } };
     // Kept by version and by the probe that ran (C.keptCanary): a changed
     // probe, or a result kept before results named their probe, runs again.
@@ -525,12 +541,20 @@ class Host {
         const first = r.rows.find((x) => /the turn ends in one result/.test(x.what));
         if (!r.total || (first && !first.ok)) return { version, probe: rev, at: at(), error: `its first message did not come back (${first?.saw || 'no answer'}), so nothing could be compared` };
         return { version, probe: rev, at: at(), ok: r.fails === 0, total: r.total, differed: r.rows.filter((x) => !x.ok).map(({ what, saw }) => ({ what, saw })) };
-      }, (err) => ({ version, probe: rev, at: at(), error: err.message }))
+      }, (err) => ({ version, probe: rev, at: at(), error: err.message, unkept: err?.unkept === true }))
       .then((res) => {
         // A probe the host's own stop ended proves nothing about Claude
         // Code: kept, it would read "could not be checked" for this version
         // for good. Left unkept, the next run checks it again.
         if (this.stopping) return;
+        // Nor does a probe whose folder was not ready (C.freshFolder): not
+        // kept, and not tried again by this host, so it does not loop; the
+        // next start checks the version.
+        if (res.unkept) {
+          this.canaryUnkept = version;
+          warn(`the protocol probe did not run for Claude Code ${version} (${res.error}); the host's next start runs it`);
+          return;
+        }
         const all = read();
         all[version] = res;
         try {
@@ -746,7 +770,11 @@ class Host {
       // `state` events: a turn that ends after this line is said after it,
       // and its idle is the last word (QA's inverse a). `turns: true` below
       // tells the board this host says it, so the board keeps what it has.
-      this.emit({ type: 'turn_state', channel: d.channel, agent: d.agent, state: d.running && d.turnState === 'working' ? 'working' : 'idle' });
+      // None for a desk whose conversation a process not the host's runs
+      // (a terminal, an editor, a leftover finishing its turn): the host
+      // knows nothing of that turn, and its idle put a terminal's desk to
+      // idle mid-turn at every registration (owed since 0.17.7; 0.19.8 P7).
+      if (d.running || !(d.outsidePid || d.leftover)) this.emit({ type: 'turn_state', channel: d.channel, agent: d.agent, state: d.running && d.turnState === 'working' ? 'working' : 'idle' });
       desks.push({
         channel: d.channel, agent: d.agent, cwd: d.cwd, scope: d.scope,
         session_id: d.sessionId ?? d.lastSessionId,
@@ -1531,6 +1559,11 @@ class Host {
 
   deskFor(channel, agent) { return this.desks.get(this.keyOf(channel, agent)); }
 
+  /** Host.renamed written down (best effort: a host that cannot write it maps what it holds in memory, as before 0.19.8). */
+  saveRenamed() {
+    try { M.writeJson(RENAMED_FILE, Object.fromEntries(this.renamed)); } catch (err) { warn(`the names before a rename could not be kept in ${RENAMED_FILE} (${err.code ?? err.message}); they hold until this host stops`); }
+  }
+
   /**
    * The operator renamed a floor or an agent on the board (2026-12-10): the
    * identity the desk's binding carries as X-Channel and X-Agent. The board
@@ -1607,6 +1640,7 @@ class Host {
         // new ones. Only while no desk here really holds the new names
         // (keyOf).
         this.renamed.set(toKey, fromKey);
+        this.saveRenamed();
         return fail(wrote.error);
       }
       // Work queued under the old names reaches the desk (deskFor). An
@@ -1615,6 +1649,7 @@ class Host {
       for (const [k, v] of this.renamed) if (v === fromKey) this.renamed.set(k, toKey);
       this.renamed.delete(toKey);
       this.renamed.set(fromKey, toKey);
+      this.saveRenamed();
       log(`${desk.label}: bound as ${said(to)} in ${wrote.where}`);
       // Looked at once, still guarded: the same Desk (same folder) under the
       // new names, its process, its pin and its transcript watch untouched.
@@ -1799,7 +1834,10 @@ class Host {
       if (pick.note) desk.told(pick.note, pick.id ?? sessionId);
       sessionId = pick.id;
     }
-    const before = { last: desk.lastSessionId, offset: desk.offset };
+    // All that follow() replaces, so a refusal puts the desk back where it
+    // was: kept to the first two, its subagents' places went, and their
+    // files were read again from the start, filing old turns twice (0.19.8 P4).
+    const before = { last: desk.lastSessionId, offset: desk.offset, subOffsets: desk.subOffsets, joinedAt: desk.joinedAt, model: desk.model };
     if (sessionId) await desk.follow(sessionId, known ? 'end' : 'tail');
     else { desk.lastSessionId = null; desk.offset = 0; }
     const r = await desk.ensure(sessionId ? { resume: sessionId } : { fresh: true });
@@ -1808,6 +1846,7 @@ class Host {
       // it, so it does not relay it either.
       desk.lastSessionId = before.last;
       desk.offset = before.offset;
+      Object.assign(desk, { subOffsets: before.subOffsets, joinedAt: before.joinedAt, model: before.model });
       return fail(r.error);
     }
     log(`${desk.label}: reopened on ${sessionId ?? 'a new conversation'}`);
@@ -2668,11 +2707,11 @@ class Host {
   filesFor(item, desk) {
     const board = { url: this.cfg.url, token: this.cfg.token, hostId: this.cfg.hostId };
     if (item.kind === 'send_file') {
-      return this.keptLive('a file sent to the board', () => UP.sendFile({ ...board, transfer: String(item.payload?.transfer ?? ''), path: item.payload?.path, cwd: desk.cwd ?? item.payload?.cwd ?? null }));
+      return this.keptLive('a file sent to the board', () => UP.sendFile({ ...board, transfer: String(item.payload?.transfer ?? ''), path: item.payload?.path, cwd: desk.cwd ?? item.payload?.cwd ?? null, seat: desk.seat ?? null }));
     }
     return this.keptLive('an attachment\'s fetch', async () => {
       const paths = [];
-      for (const f of item.payload.files) paths.push(await UP.fetchUpload({ ...board, file: f }));
+      for (const f of item.payload.files) paths.push(await UP.fetchUpload({ ...board, file: f, desk: { cwd: desk.cwd, seat: desk.seat ?? null } }));
       return paths;
     });
   }

@@ -56,7 +56,7 @@ what a session here cost.
 | popouts, `hub.js`, floor tabs, `window.orchAttention`, Settings | `windows-and-settings.md` |
 | a dialog, `patchBody`, the chat box | `dialogs-and-chat-box.md` |
 | `readTranscript`, a field on a turn, subagents, History | `turns-and-history.md` |
-| the Teams view, `src/rename.js` | `rounds/0.18.4.md` |
+| the Teams view, `src/rename.js` | `rounds/0.18.4.md`; renames since, and the round's other fixes, `rounds/0.19.8.md` |
 | New team, names in other scripts | `rounds/0.17.11.md`, `rounds/0.17.13.md` |
 | the page's Update, backups and restore | `update-and-backup.md` |
 | the live board or its clone | `live-instance.md`, and "Three boards" below |

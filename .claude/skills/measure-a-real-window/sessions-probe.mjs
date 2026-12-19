@@ -2,8 +2,10 @@
 // sessions-probe.sh, which stands up the scratch board and host.
 //   1a  a run_in_background Bash: desk.waiting {kind: background, label} on
 //       /api/floor while it runs, after the turn ended; null once it ends
-//   1b  a foreground `sleep 18`: desk.waiting {kind: command} from ~10 s in,
-//       null once its result is in
+//   1b  a foreground `sleep 18`: the desk reads working throughout, and
+//       desk.waiting stays null, since working outranks waiting (waitingShown,
+//       costmo 2026-12-04; QA's L1 on #79). The host's own {kind: command}
+//       from ~10 s in is test:host's to hold, not /api/floor's
 //   2   a second session of the agent in the same folder (dev-2): each is
 //       sent the <other-sessions> notice (a context line in its
 //       conversation), each says hello to the other on the board; then the
@@ -46,7 +48,7 @@ async function watchWaiting(agent, ms) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     const d = await deskOf(agent);
-    const w = JSON.stringify(d?.waiting ?? null);
+    const w = `${JSON.stringify(d?.waiting ?? null)} ${String(d?.working)}`;
     if (w !== was) { was = w; seen.push({ at: ts(), waiting: d?.waiting ?? null, working: d?.working }); log('waiting', w, 'working', d?.working); }
     await sleep(400);
   }
@@ -65,8 +67,8 @@ console.log('\n== 1b: a long foreground command');
 mark = await lastId();
 await chat('Use the Bash tool (not in the background) to run exactly: sleep 18 . Then reply with the one word DONE.');
 const b = await watchWaiting(AGENT, 35_000);
-const cmd = b.find((x) => x.waiting?.kind === 'command');
-log(`1b RESULT: command seen ${!!cmd}${cmd ? ` at ${cmd.at} (label "${cmd.waiting.label}", working ${cmd.working})` : ''}; last ${JSON.stringify(b.at(-1)?.waiting ?? null)}`);
+const ran = b.filter((x) => x.working);
+log(`1b RESULT: working seen ${ran.length > 0}${ran.length ? ` from ${ran[0].at}` : ''}; a wait shown while working ${b.some((x) => x.working && x.waiting)}; last ${JSON.stringify(b.at(-1)?.waiting ?? null)} working ${b.at(-1)?.working}`);
 await idle();
 
 console.log('\n== 2: a second session in the same folder');

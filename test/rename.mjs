@@ -14,7 +14,7 @@
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { mkdirSync, rmSync, readFileSync } from 'node:fs';
-import { swapName } from '../src/rename.js';
+import { swapName, makeRenamer } from '../src/rename.js';
 
 const PROTOCOL = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).protocol;
 const PORT = Number(process.env.RENAME_TEST_PORT ?? 8905);
@@ -34,6 +34,32 @@ const rmDb = (p) => { for (const ext of ['', '-wal', '-shm']) { try { rmSync(p +
 console.log('\nswapName: names in a stored value, never a folder');
 eq(swapName({ agent: 'bo', folder: 'bo', present: ['bo', 'cy'], since: { bo: 3 } }, 'bo', 'ava'),
   { agent: 'ava', folder: 'bo', present: ['ava', 'cy'], since: { ava: 3 } }, 'agent, lists and keys move; a folder named like its agent stays');
+
+console.log('\n"Renaming…" past its minute: a failure stays until that desk is renamed (0.19.8, QA #90 T4)');
+{
+  const { default: Database } = await import('better-sqlite3');
+  const mem = new Database(':memory:');
+  try {
+    const rn = makeRenamer(mem, () => {});
+    const later = Date.now() + 61_000;
+    rn.renamingStart('f|a2', { kind: 'agent', channel: 'f', agent: 'a2', from: 'a', hosts: new Set(['h']), owed: { h: 1 } });
+    rn.renamingFailed('h', 'f', 'a2', 'could not write');
+    rn.renamingStart('f|b2', { kind: 'agent', channel: 'f', agent: 'b2', from: 'b', hosts: new Set(['h']), owed: { h: 1 } });
+    eq(rn.renamingList(later).map((x) => [x.agent, x.error]), [['a2', 'could not write']], 'an agent\'s failed rename is still said after a minute; one only pending is not');
+    rn.renamingDone('h', 'f', 'a2');
+    eq(rn.renamingList(later), [], '…and goes once its host says renamed for that desk');
+    rn.renamingStart('g|', { kind: 'channel', channel: 'g', from: 'g0', hosts: new Set(['h']), owed: { h: 2 } });
+    rn.renamingFailed('h', 'g', 'x', 'no');
+    rn.renamingDone('h', 'g', 'y');
+    eq(rn.renamingList(later).map((x) => [x.kind, x.error]), [['channel', 'no']], 'a floor one of whose desks failed is still said after a minute, its other desk done');
+    rn.renamingDone('h', 'g', 'x');
+    eq(rn.renamingList(later), [], '…until that desk is renamed too');
+    rn.renamingStart('f|c2', { kind: 'agent', channel: 'f', agent: 'c2', from: 'c', hosts: new Set(['h']), owed: { h: 1 } });
+    rn.renamingFailed('h', 'f', 'c2', 'no');
+    rn.renamingStart('f|c3', { kind: 'agent', channel: 'f', agent: 'c3', from: 'c2', hosts: new Set(['h']), owed: { h: 1 } });
+    eq(rn.renamingList().map((x) => [x.agent, x.error]), [['c3', null]], 'a later rename of the same desk replaces what the failed one said');
+  } finally { mem.close(); }
+}
 
 const server = spawn('node', ['src/server.js'], {
   env: { ...process.env, PORT: String(PORT), DB_PATH, ORCH_AUTH_TOKEN: KEY, ORCH_AUTH_MODE: 'enforce', ORCH_FLOOR_TICK_MS: '250', ORCH_WAKE_SPACING_MS: '0' },
@@ -222,6 +248,19 @@ try {
   eq((f.renamed ?? []).filter((x) => x.from === x.to).length, 0, 'renaming back leaves no alias of a name to itself');
   assert(!(f.renamed ?? []).some((x) => x.kind === 'agent' && x.channel === 'design' && x.from === 'bo'), 'bo is nobody\'s old name any more');
 
+  console.log('\nanother id\'s old name, and a name in other capitals, are taken (0.19.8, QA #90 F4 and F6)');
+  // cy is cal's old id; dot has no host, so nothing but the board refuses.
+  const steal = await op('/api/admin/rename/agent', { channel: 'design', agent: 'dot', to: 'cy' });
+  eq([steal.status, steal.body.code], [409, 'taken'], 'dot renamed to cy, cal\'s old id, is refused as taken');
+  eq((await mcp('design', 'cy', 'whoami', {}, { fresh: true })).agent, 'cal', '…and cy still reaches cal');
+  eq((await op('/api/admin/rename/agent', { channel: 'design', agent: 'dot', to: 'CY' })).body.code, 'taken', 'so is CY, the old id in other capitals');
+  eq((await op('/api/admin/rename/agent', { channel: 'design', agent: 'dot', to: 'BO' })).body.code, 'taken', 'dot renamed BO beside bo is refused as taken');
+  await mcp('spare', 'sp', 'whoami');
+  eq((await op('/api/admin/rename/floor', { channel: 'spare', to: 'lab' })).body.code, 'taken', 'a floor renamed to lab, design\'s old id, is refused as taken');
+  eq((await op('/api/admin/rename/floor', { channel: 'spare', to: 'Design' })).body.code, 'taken', 'and one renamed Design beside design');
+  eq([(await mcp('lab', 'bo', 'whoami', {}, { fresh: true })).channel, desk(await fl(), 'design', 'dot') ? 'dot' : null], ['design', 'dot'], 'nothing refused changed anything: lab is still design, dot still dot');
+  eq((await op('/api/admin/rename/agent', { channel: 'spare', agent: 'sp', to: 'SP' })).status, 200, 'an agent may change its own capitals');
+
   console.log('\na failure from the host is said on the row');
   await op('/api/admin/rename/agent', { channel: 'design', agent: 'cal', to: 'cam' });
   await hostEvents('h1', [{ type: 'error', channel: 'design', agent: 'cam', code: 'rename_failed', message: 'could not write ~/.claude.json' }]);
@@ -301,6 +340,20 @@ try {
   eq([tookAgent.status, tookAgent.body.mode, tookAgent.body.agent], [200, 'take', 'cal'], 'the fixture: a take of the name cal on studio goes through');
   eq((await mcp('studio', 'cal', 'whoami', {}, { fresh: true })).agent, 'cal', 'a take that goes through drops the agent\'s alias: cal is cal');
   eq((await mcp('studio', 'cy', 'whoami', {}, { fresh: true })).agent, 'cam', 'and only that one: cy is still cam');
+
+  console.log('\na take the host refuses puts the old name back (0.19.8, QA #90 F1b)');
+  // Read off renamed[], not by a call as the name: a call as dee now would
+  // make dee an agent with a row of its own, which an alias may not hide.
+  const aliasOf = async (kind, channel, from) => ((await fl()).renamed ?? []).find((x) => x.kind === kind && (kind === 'channel' || x.channel === channel) && x.from === from)?.to ?? null;
+  const tookDee = await op('/api/floor/desk', { host_id: 'h1', path: '/repo/fresh', channel: 'studio', agent: 'dee' });
+  eq([tookDee.status, await aliasOf('agent', 'studio', 'dee')], [200, null], 'the fixture: a take of dee (dot\'s old id) goes through, and dee is nobody\'s old name');
+  await hostEvents('h1', [{ type: 'error', channel: 'studio', agent: 'dee', code: 'bind_failed', message: 'could not bind (rename test)', taking: { channel: 'studio', agent: 'dee' } }]);
+  eq((await mcp('studio', 'dee', 'whoami', {}, { fresh: true })).agent, 'dot', 'the host refuses it: dee is dot\'s old name again');
+  assert(!desk(await fl(), 'studio', 'dee'), '…and no desk dee is left on the floor');
+  const tookDesign = await op('/api/floor/desk', { host_id: 'h1', path: '/repo/fresh', channel: 'design', agent: 'zed' });
+  eq([tookDesign.status, await aliasOf('channel', null, 'design')], [200, null], 'the fixture: a take onto design (studio\'s old id) goes through, and design is nobody\'s old name');
+  await hostEvents('h1', [{ type: 'error', channel: 'design', agent: 'zed', code: 'bind_failed', message: 'could not bind (rename test)', taking: { channel: 'design', agent: 'zed' } }]);
+  eq((await mcp('design', 'bo', 'whoami', {}, { fresh: true })).channel, 'studio', 'the host refuses it: design is studio\'s old name again');
   const team = await op('/api/floor/team', { title: 'lab' });
   eq([team.status, team.body.channel], [200, 'lab'], 'the fixture: a New team named lab goes through, as floor lab');
   whoL = await mcp('lab', 'bo', 'whoami', {}, { fresh: true });
@@ -314,6 +367,26 @@ try {
   const moved = await op('/api/floor/desk/move', { channel: 'studio', agent: 'cam', to: 'design' });
   eq([moved.status, moved.body.mode, moved.body.channel], [200, 'move', 'design'], 'the fixture: cam moved to a new floor design goes through');
   eq((await mcp('design', 'cam', 'whoami', {}, { fresh: true })).channel, 'design', 'a move that goes through drops the floor\'s alias: design is design');
+
+  console.log('\na name typed in other capitals in Take a desk or New team (0.19.8, QA #90 F6)');
+  await fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: J({ host_id: 'h2', name: 'h2', protocol: PROTOCOL, renames: true, roots: ['/repo2'], folders: [{ path: '/repo2/one', name: 'one', depth: 1, bound: null }], desks: [] }) });
+  const caps = await op('/api/floor/desk', { host_id: 'h2', path: '/repo2/one', channel: 'STUDIO', agent: 'DOT' });
+  eq([caps.status, caps.body.channel, caps.body.agent], [200, 'studio', 'dot'], 'a take typed STUDIO / DOT is studio / dot, the names the board has');
+  assert(!(await fl()).channels.some((c) => c.channel === 'STUDIO'), '…and makes no floor STUDIO');
+  eq((await op('/api/admin/rename/floor', { channel: 'spare', to: 'Spare' })).status, 200, 'a floor may change its own capitals (the fixture: Spare)');
+  const capTeam = await op('/api/floor/team', { title: 'spare' });
+  eq([capTeam.status, capTeam.body.channel], [200, 'spare-2'], 'a New team named spare beside Spare is spare-2');
+
+  console.log('\na floor renamed keeps its Teams layout readable (0.19.8, QA #90 T3)');
+  await mcp('cols', 'c1', 'whoami');
+  await mcp('lay', 'l1', 'whoami');
+  const tl = () => fetch(`${HOST}/api/floor/teams-layout?building=`).then((x) => x.json());
+  const put = await op('/api/floor/teams-layout', { building: '', cols: 2, columns: [['cols', 'lay'], ['zz']], folded: ['lay'] });
+  eq(put.status, 200, 'the fixture: a layout with a team named cols, lay folded, and zz, a floor gone');
+  eq((await op('/api/admin/rename/floor', { channel: 'cols', to: 'tally' })).status, 200, 'the fixture: the floor cols renamed tally');
+  eq((await tl()).layout, { cols: 2, columns: [['tally', 'lay'], ['zz']], folded: ['lay'] }, 'the layout reads back with tally in cols\'s place, its own fields as they were');
+  eq((await op('/api/admin/rename/floor', { channel: 'lay', to: 'zz' })).status, 200, 'the fixture: lay renamed zz, an id the layout still names');
+  eq((await tl()).layout, { cols: 2, columns: [['tally', 'zz'], []], folded: ['zz'] }, 'the layout reads back with zz in lay\'s place and fold, and the stale zz gone');
 } catch (err) {
   failures++;
   console.log(`  ✗ ${err.stack ?? err}`);

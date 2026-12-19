@@ -31,8 +31,8 @@
   "a taken name is not refused",
   "rename",
   "src/rename.js",
-  "    if (agentTaken(channel, to)) return { error: 'taken' };\n",
-  ""
+  "    if (agentTaken(channel, to, from) || aliasOfAnother('agent', channel, to, from)) return { error: 'taken' };\n",
+  "    if (aliasOfAnother('agent', channel, to, from)) return { error: 'taken' };\n"
  ],
  [
   "mail sent to the agent stays under its old name",

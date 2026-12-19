@@ -110,7 +110,11 @@ function suite(dir, name) {
   const r = run(process.execPath, ['test/host-win.mjs'], { cwd: dir, timeout: 20 * 60e3, env: { ...env, HOST_TEST_PORT: PORT, WIN_SUITE_HOME: join(dir, 'home'), WIN_SUITE_REFUSED: refused, NODE_OPTIONS: `--import=${pathToFileURL(preload)}` } });
   const out = `${r.stdout}\n${r.stderr}`; writeFileSync(join(dir, 'host-win.log'), out);
   const rows = out.split('\n').filter((l) => /^ +[✓✗] /.test(l)).map((l) => ({ ok: l.includes('✓'), text: l.trim().slice(2) }));
-  const red = rows.filter((x) => !x.ok).length, ended = /^host: (all passed|\d+ failed)/m.test(out);
+  // Ended only when the suite's own count is the rows': a section that
+  // throws (a file symlink without the privilege, 0.19.8) still prints
+  // "host: 1 failed" with no ✗ row, and that read as PASS.
+  const red = rows.filter((x) => !x.ok).length, end = /^host: (all passed|(\d+) failed)/m.exec(out);
+  const ended = !!end && (end[1] === 'all passed' ? red === 0 : Number(end[2]) === red);
   console.log(`${name}: ${rows.length - red} passed, ${red} failed, ${((Date.now() - t) / 1000).toFixed(0)} s${ended ? '' : `, and it did not reach its end (exit ${r.status ?? r.signal})`}`);
   return { rows, red, ended };
 }

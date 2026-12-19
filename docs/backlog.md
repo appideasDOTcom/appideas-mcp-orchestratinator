@@ -8,15 +8,6 @@ find the thread.
 
 Windows: a leftover sessions/<pid>.json whose pid was reused reads as another app (409 held_by_editor); seen 2 of 4 with the stand-in (desktop-windows 13841); measure with real Claude Code after taskkill /F first. For 0.19.8, costmo 2026-12-19.
 
-## sessions-probe's 1b sees no command wait (2026-12-18)
-
-`measure-a-real-window/sessions-probe.sh`, phase 1b (a foreground
-`sleep 18`): `working` stayed false for the whole 35 s after the chat on
-Claude Code 2.1.348, in 0.19.6's one run and again in 0.19.7's, so no
-`waiting {kind: command}` was seen. 1a, 2 and 2b read true both times.
-0.19.7 changed nothing in `waiting`. Not read: whether the turn started at
-all, or whether the model ran the command another way.
-
 ## test/service.mjs:1123 is red once on Windows (2026-12-18)
 
 core-windows, 0.19.7 at 9db898f: "one signed a millisecond after it does"
@@ -118,18 +109,10 @@ row was green 2 of 2 alone that evening.
 Each is as 0.19.4 or smaller; QA froze the round's scope without them
 (13275). Where each was seen is its board message.
 
-- **The raw `<id>/<name>` is drawn as the message** where a page has no
-  bubble of its own for a files-only note: the other person's window,
-  after a reload during the wait (13274, read from code), and the phone's
-  line (mobile-dev, 13278, drawn on 0.19.2's and develop's screens). Not
-  false, not a name a person knows.
-- **A page keeps a held bubble after the board drops its note** at
-  `DELIVERY_STALE_MS`, 10 minutes (13274: still drawn at 15 minutes in an
-  open panel). Low: it needs a note that is never matched.
-- **A Deny reason typed is not kept across a restart's gap** as a begun
-  form is (`BEGUN_KEEP_MS` keeps only a `form|` box, `drawAlert` in
-  `src/ui/floor.js`). Read from code while answering QA's
-  check-rebuilt-begun reds (13318).
+- **The raw `<id>/<name>` is drawn as the message** on the phone's line
+  for a files-only note (mobile-dev, 13278, drawn on 0.19.2's and
+  develop's screens). Not false, not a name a person knows. A page draws
+  the file since 0.19.8 (P14, `noteShown`).
 - **check-rebuilt-begun's outage part has two waits of its own that a load
   near 300 stretches**: `back()` starts the board and only then says the
   prompt again, so a poll between the two takes a permission's box down
@@ -301,9 +284,6 @@ both are the desktop app's code.
 - **While VS Code asks "Trust this folder in Claude Code?", the desk reads
   held by nobody** (QA): no Claude Code runs there yet, so The floor can
   take the conversation back although VS Code shows it.
-- **The refusal drawn on "Open in…" is cut before "Open it in Claude
-  instead"**, the part that says what to do (QA, `src/ui/floor.js`).
-- **Tab leaves the "Open in…" menu open** (QA).
 - **Open in VS Code on Linux, folder first, on a real desktop**: held by
   test:claude's rows on stand-ins only. `handoff-walk.sh` (**linux-vms**)
   calls it with no folder, and the VMs have no VS Code.
@@ -343,8 +323,6 @@ QA's review of core #91 (task 498), each read by QA, not built here:
   keep one a desk.
 - **Gaps**: no test:service row for a refused host (QA's I5), and none for
   a non-relayed idle session (I4).
-- **Info: a meeting's Resume "working" sentence** names the persona twice
-  and says "resume this conversation" (`src/ui/floor.js` near 6958).
 - **Info: `seats/in-repo_*.mcp.json` is removed only on Leave.** A folder
   that stops being inside a repository keeps its file until then.
 - **Info (QA's own call, not a fix)**: the in-repo heal runs when a desk's
@@ -421,13 +399,6 @@ each left with its reason on the thread. None widens what a guest reaches.
   refused by the un-retired row (`agentOnFloor`). The 503 body says why,
   but Claude Code shows "failed". Wording the agent could act on is the
   ask.
-- **send_file, Info 1, 2 and 4 (`host/uploads.js`).** The stat runs before
-  the folder check, so a refused path still says whether it exists (to the
-  desk's own agent). The second allowed folder is the host-wide uploads
-  folder, so any desk can resend any attachment on that host;
-  docs/security.md says both "its attachments" and "this host's uploads
-  folder". And the check is on the real path while the read opens the
-  unresolved one, a window open to the desk's own agent only.
 - **Names are case-sensitive, and a guest's `x-channel` "Alpha" makes a new
   floor** beside "alpha" (as on 0.16.0). Measured by QA, round 2.
 - **A guest's page keeps polling at full rate while the owner's board is

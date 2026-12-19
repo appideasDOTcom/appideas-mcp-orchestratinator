@@ -1,0 +1,26 @@
+[
+ [
+  "F3: the refusal flashed on the trigger, cut at 60",
+  "src/ui/floor.js",
+  "        failMove(act, short);\n",
+  "        failMove(act, String(body.error ?? short).slice(0, 60));\n"
+ ],
+ [
+  "F3: the board's sentence not put beneath",
+  "src/ui/floor.js",
+  "        ui.tmuxNote = { channel, agent, text: String(body.error ?? `${short} (${r.status})`), since: Date.now() };\n",
+  ""
+ ],
+ [
+  "F4: Tab leaves the menu open",
+  "src/ui/floor.js",
+  "    if (ui.openIn && e.key === 'Tab') { closeOpenIn(!!document.activeElement?.closest?.('.p-openmenu')); return; }\n",
+  ""
+ ],
+ [
+  "F4: Tab shuts it without putting focus back on the trigger",
+  "src/ui/floor.js",
+  "closeOpenIn(!!document.activeElement?.closest?.('.p-openmenu')); return; }",
+  "closeOpenIn(); return; }"
+ ]
+]

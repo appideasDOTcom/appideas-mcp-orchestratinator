@@ -103,6 +103,20 @@ await page.click('#p-turns');
 await sleep(100);
 ok(!(await menuOpen(page)), 'a click elsewhere in the panel shuts it');
 
+// Tab leaves the menu, so it shuts it (F4, 0.19.8), and focus goes on to
+// what follows the trigger, not into the hidden menu nor out to the page.
+for (const shift of [false, true]) {
+  await page.click('#floor-panel [data-act="open-in"]');
+  await sleep(100);
+  ok(await menuOpen(page) && (await focusAct(page)) === 'handback', `opened for ${shift ? 'Shift+Tab' : 'Tab'}, focus on its first place`, await focusAct(page));
+  await page.key('Tab', shift ? { shift: true } : undefined);
+  await sleep(100);
+  const after = await J(page, `(() => { const a = document.activeElement; return { menu: !!a?.closest?.('.p-openmenu'), tag: a?.tagName ?? null, act: a?.dataset?.act ?? a?.id ?? null }; })()`);
+  ok(!(await menuOpen(page)), `${shift ? 'Shift+Tab' : 'Tab'} shuts it`);
+  ok(await J(page, `document.querySelector('#floor-panel [data-act="open-in"]').getAttribute('aria-expanded') === 'false'`), 'and aria-expanded says so');
+  ok(!after.menu && after.tag !== 'BODY' && after.act !== 'open-in', 'focus moves on past the trigger, not into the shut menu nor out to the page', JSON.stringify(after));
+}
+
 // The desk's Claude Code ends: the floor joins the menu, the trigger stays put.
 const db = new Database(DB);
 db.prepare(`UPDATE hosted_desks SET window_id = NULL WHERE channel = ? AND agent = 'bo'`).run(CH);
@@ -124,6 +138,19 @@ const noVsc = await items(page);
 ok(JSON.stringify(noVsc) === '["openhere:The floor","claude:Claude"]', 'a conversation VS Code cannot open: the menu does not offer VS Code', JSON.stringify(noVsc));
 const trigNoVsc = await rect(page, '#floor-panel [data-act="open-in"]');
 ok(trigBefore && trigNoVsc && Math.abs(trigBefore.left - trigNoVsc.left) < 1 && Math.abs(trigBefore.top - trigNoVsc.top) < 1, 'and the trigger stays where it was', JSON.stringify({ trigBefore, trigNoVsc }));
+// The board refusing VS Code (F3, 0.19.8): the item is pressed while the
+// board still says no (a click that crossed the redraw), so the refusal is
+// the board's own. The trigger flashes the short label; the whole sentence,
+// what to do included, is the line beneath.
+const outBefore = db.prepare(`SELECT COUNT(*) n FROM host_outbox WHERE kind = 'handback' AND agent = 'bo'`).get().n;
+await page.evalJs(`document.querySelector('#floor-panel .p-openmenu [data-act="handback"]').click()`);
+await page.waitFor(`document.querySelector('#floor-panel [data-act="open-in"]')?.classList.contains('flashed')`, { timeout: 5000 }).catch(() => {});
+const refused = await J(page, `(() => { const b = document.querySelector('#floor-panel [data-act="open-in"]'); const n = document.querySelector('#floor-panel .p-tmux'); return { trig: b.textContent.trim(), note: n?.textContent ?? null, shown: !!n && !n.classList.contains('hidden') && n.getBoundingClientRect().height > 0 }; })()`);
+ok(db.prepare(`SELECT COUNT(*) n FROM host_outbox WHERE kind = 'handback' AND agent = 'bo'`).get().n === outBefore, 'the fixture: the board refused the handback, nothing went to the host');
+ok(refused.trig === "couldn't move it", 'a refused VS Code flashes the short label on the trigger', JSON.stringify(refused.trig));
+ok(refused.shown && /Open it in Claude instead\.$/.test(refused.note ?? ''), 'and the board\'s whole sentence, what to do included, is the line beneath', JSON.stringify(refused));
+await page.shot(`${shots}/open-in-refused.png`, '#floor-panel');
+await sleep(2800);
 await hostEv([{ type: 'editor', session_id: 'sess-bo', opens: true }]);
 await page.waitFor(`[...document.querySelectorAll('#floor-panel .p-openmenu .pm-item')].some((b) => b.dataset.act === 'handback' && !b.classList.contains('hidden'))`, { timeout: 8000 }).catch(() => {});
 ok(JSON.stringify(await items(page)) === '["openhere:The floor","handback:VS Code","claude:Claude"]', 'the host saying yes puts it back', JSON.stringify(await items(page)));

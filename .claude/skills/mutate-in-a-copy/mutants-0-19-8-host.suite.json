@@ -1,0 +1,30 @@
+[
+ [
+  "P17: a dangling settings link is replaced by a file",
+  "host",
+  "host/mcp.js",
+  "if (lstatSync(file).isSymbolicLink()) target = resolve(dirname(file), readlinkSync(file));",
+  "lstatSync(file);"
+ ],
+ [
+  "P7: a turn's state said at registration for a desk an outside process runs",
+  "host",
+  "host/index.js",
+  "if (d.running || !(d.outsidePid || d.leftover)) this.emit({ type: 'turn_state'",
+  "this.emit({ type: 'turn_state'"
+ ],
+ [
+  "P4: a refused pick does not put the subagents' places back",
+  "host",
+  "host/index.js",
+  "Object.assign(desk, { subOffsets: before.subOffsets, joinedAt: before.joinedAt, model: before.model });",
+  "Object.assign(desk, { joinedAt: before.joinedAt, model: before.model });"
+ ],
+ [
+  "F2: a match longer than its preview is centred, and cut out of it",
+  "host",
+  "host/history.js",
+  "at - Math.max(0, Math.floor((width - len) / 2))",
+  "at - Math.floor((width - len) / 2)"
+ ]
+]

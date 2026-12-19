@@ -14,8 +14,8 @@
  [
   "a take never knows it made its desk",
   "src/floor.js",
-  "    noteTake(live, hostRow.host_id, { path, channel, agent, mode, from_board: release?.board ?? null, made });",
-  "    noteTake(live, hostRow.host_id, { path, channel, agent, mode, from_board: release?.board ?? null });"
+  "    noteTake(live, hostRow.host_id, { path, channel, agent, mode, from_board: release?.board ?? null, made, dropped });",
+  "    noteTake(live, hostRow.host_id, { path, channel, agent, mode, from_board: release?.board ?? null, dropped });"
  ],
  [
   "a refused take shows the host's raw text",

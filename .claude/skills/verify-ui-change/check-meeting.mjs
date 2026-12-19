@@ -635,7 +635,10 @@ let rs = await resumeAgain({ session: { bo: 'sess-bo-x2' } },
   () => hostEv([{ type: 'turn', channel: 'lab', agent: 'bo', session_id: 'sess-bo', role: 'tool', tool_name: 'Bash', tool_input: { command: 'make' }, at: new Date().toISOString(), uuid: 'busy-1' }]));
 ok(/Ed · sess-ed · not back last time/.test(rs.rowNow), 'the Recent list says which desk did not come back last time', rs.rowNow);
 let notes = await text(rs.r, '#p-turns');
-ok(/Bo was not reopened: Bo is working\. Its turn is not cut off: resume this conversation when it finishes\..*It stays in this room for the next Resume\./s.test(notes), 'Bo, mid-turn, is not reopened, in the reopen route\'s words (by its name, 0.18.5), and kept for next time', notes);
+// 0.19.8 P11: the room's own words, by its name once and its Resume button;
+// the route's sentence named Bo twice and said "resume this conversation".
+ok(/Bo is working\. Press Resume when it finishes\..*It stays in this room for the next Resume\./s.test(notes) && !/Bo was not reopened: Bo is working/.test(notes),
+  'Bo, mid-turn, is not reopened, said once by its name with the room\'s Resume (0.19.8 P11), and kept for next time', notes);
 ok(!workSince(w0).some((x) => x.kind === 'reopen'), 'and nothing was sent to its window');
 await rs.r.close();
 await sleep(1500);
