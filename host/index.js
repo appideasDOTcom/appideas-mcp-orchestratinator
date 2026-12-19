@@ -159,6 +159,14 @@ const SLOW_ITEM_MS = Number(process.env.ORCH_SLOW_ITEM_MS ?? 30_000);
 // other desks (take()). A file from a board on this machine takes
 // milliseconds, so nearly every one is still delivered in its turn.
 const FILES_LINE_MS = Number(process.env.ORCH_FILES_LINE_MS ?? 2_000);
+// How long a Claude Code an earlier run of this host left running is let
+// finish its turn before it is ended (adoptLeftover). It always finishes on
+// its own (W.leftoverDesks has the measurement); this is for a tool that
+// never ends. Its desk's messages wait for it meanwhile.
+const LEFTOVER_MS = Number(process.env.ORCH_LEFTOVER_MS ?? 30 * 60_000);
+// Work that only reads, which goes on while a leftover finishes: the board's
+// REHANDED_WORK (src/floor.js), harmless to do at any time.
+const READ_ONLY_WORK = new Set(['prompt', 'sessions', 'read', 'recent', 'search', 'browse', 'rescan']);
 // A conversation read whole goes up in pages: so many turns, or so many
 // characters, whichever comes first — one long reply must not make a page
 // the board's body limit refuses.
@@ -370,10 +378,85 @@ class Host {
   /** The pids of the Claude Codes this host runs for its desks, and for its seats alone. */
   ourPids() { return new Set([...this.desks.values()].filter((d) => d.running).map((d) => d.proc.pid)); }
   /** Kept on disk at each start and exit of a desk's process, so the next
-   *  run can end what a crash left (W.endLeftoverDesks, task 340). */
+   *  run can let finish what a crash left (W.leftoverDesks, task 340, 0.19.7). */
   notePids() {
-    const rows = [...this.desks.values()].filter((d) => d.running).map((d) => ({ pid: d.proc.pid, cwd: d.cwd, session: d.sessionId ?? d.lastSessionId ?? null }));
+    // And, for every desk on a conversation, how far this run has relayed it
+    // (`read`, `offset`; noteRead), so a run after a kill reads what was
+    // written while no host was running (0.19.7, item 6). A leftover still
+    // finishing is kept too: a second kill meanwhile must not lose it.
+    const rows = [];
+    for (const d of this.desks.values()) {
+      const pid = d.running ? d.proc.pid : d.leftover?.pid ?? null;
+      const read = this.relayed?.get(d) ?? null;
+      if (!pid && !read) continue;
+      rows.push({ pid, cwd: d.cwd, session: d.sessionId ?? d.lastSessionId ?? null, channel: d.channel, agent: d.agent, ...(read ? { read: read.session, offset: read.offset } : {}) });
+    }
     W.noteDeskPids(W.deskPidsFile(this.cfg.hostId), rows);
+  }
+
+  /**
+   * Keep how far each desk's conversation has reached the board (notePids),
+   * once the events read from it have been delivered: never ahead of them,
+   * so a kill between the read and the send re-reads rather than skips.
+   * Written only when it moved.
+   */
+  noteRead(snapshot) {
+    let moved = false;
+    this.relayed ??= new Map();
+    for (const [d, session, offset] of snapshot) {
+      const was = this.relayed.get(d);
+      if (!session) { if (was) { this.relayed.delete(d); moved = true; } continue; }
+      if (was?.session === session && was.offset === offset) continue;
+      this.relayed.set(d, { session, offset });
+      moved = true;
+    }
+    if (moved) this.notePids();
+  }
+
+  /**
+   * A desk's Claude Code an earlier run of this host left running when it
+   * died without its stop (W.leftoverDesks), let finish (0.19.7, item 6;
+   * costmo, "Let it finish"). Its turn and any message it had queued go on
+   * to their end, and the watch relays them as they are written; the desk
+   * reads working, and its stop sign ends it. Its work waits aside until it
+   * has gone (take()), so no second Claude Code is started on the
+   * conversation beside it. One that no desk here takes up is ended, as
+   * before (task 340): nobody would relay it.
+   */
+  adoptLeftover(l) {
+    const desk = (l.channel && l.agent ? this.desks.get(`${l.channel}|${l.agent}`) : null)
+      ?? [...this.desks.values()].find((d) => !d.seat && l.cwd && W.canonical(d.cwd) === W.canonical(l.cwd));
+    if (!desk || desk.leftover) {
+      W.endLeftover(l.pid).then((ok) => { if (ok) log(`ended a desk's Claude Code an earlier run of this host left running (pid ${l.pid}${l.cwd ? `, ${l.cwd}` : ''}${l.session ? `, conversation ${l.session}` : ''})`); });
+      return;
+    }
+    desk.leftover = { pid: l.pid, session: l.session ?? null, since: Date.now() };
+    log(`${desk.label}: its Claude Code (pid ${l.pid}) was left running by an earlier run of this host; it finishes its turn, and the desk's messages wait for it`);
+    const say = (state) => this.emit({ type: 'state', channel: desk.channel, agent: desk.agent, state, ...(state === 'working' ? { at: new Date().toISOString() } : {}) }, true);
+    // After the first registration: before it, the board drops what is said of a desk it has no row for.
+    (this.afterRegister ??= []).push(() => { if (desk.leftover) { say('working'); desk.report(); } });
+    (async () => {
+      const { pid, since } = desk.leftover;
+      while (W.isAlive(pid) && !this.stopping) {
+        if (Date.now() - since > LEFTOVER_MS) {
+          warn(`${desk.label}: the Claude Code an earlier run left (pid ${pid}) was still running after ${Math.round(LEFTOVER_MS / 60_000)} min, so the host ended it`);
+          await W.endLeftover(pid);
+          break;
+        }
+        await sleep(500);
+      }
+      // A host stopping keeps it in its record for the next run (notePids).
+      if (this.stopping) return;
+      desk.leftover = null;
+      log(`${desk.label}: the Claude Code an earlier run left (pid ${pid}) has finished`);
+      this.notePids();
+      // Its last words before the desk's own messages go in.
+      try { await this.watch(); } catch { /* the loop reads again */ }
+      if (!desk.running) { desk.turnState = 'idle'; say('idle'); }
+      desk.report();
+      const held = this.aside.get(desk);
+      if (held) { this.aside.delete(desk); this.ready.unshift(...held); }
+    })().catch((err) => warn(`${desk.label}: an earlier run's Claude Code: ${err.message}`));
   }
 
   /** A desk's handoff as kept on disk (Desk.keepHanded), or null. */
@@ -562,6 +645,7 @@ class Host {
 
   emit(ev, now = false) {
     this.outbox.push(ev);
+    this.pushed = (this.pushed ?? 0) + 1;
     if (now) return this.flush();
     if (!this.flushTimer) this.flushTimer = setTimeout(() => this.flush(), 150);
     return undefined;
@@ -587,6 +671,9 @@ class Host {
     const events = this.outbox.splice(0);
     try {
       await this.request('/api/host/events', { method: 'POST', body: { host_id: this.cfg.hostId, events } });
+      // Sent in the order said, and put back in front on a failure, so this
+      // counts the earliest events said (noteRead).
+      this.delivered = (this.delivered ?? 0) + events.length;
     } catch (err) {
       warn(`events not delivered (${err.message}); will retry with the next batch`);
       this.outbox.unshift(...events);
@@ -742,7 +829,11 @@ class Host {
     // starts a new conversation instead of continuing the one on screen.
     for (const d of Array.isArray(reply?.desks) ? reply.desks : []) {
       const desk = this.desks.get(`${d.channel}|${d.agent}`);
-      if (desk && !desk.lastSessionId && d.sdk_session_id) await desk.follow(d.sdk_session_id);
+      // From where the run before had relayed it, when that is known
+      // (noteRead): what was written while no host was running, a reply a
+      // killed host's Claude Code finished, reaches the floor (0.19.7).
+      const read = this.readAt?.get(`${d.channel}|${d.agent}`);
+      if (desk && !desk.lastSessionId && d.sdk_session_id) await desk.follow(d.sdk_session_id, read?.session === d.sdk_session_id ? read.offset : 'end');
     }
     return reply;
   }
@@ -884,7 +975,7 @@ class Host {
     // A folder can hold several desks (host/seats.js), each with a Claude
     // Code of its own. A desk's sessions are its own process's and anybody
     // else's in the folder (a terminal, an editor), never another desk's.
-    const ours = new Map([...this.desks.values()].filter((d) => d.running).map((d) => [d.proc.pid, d]));
+    const ours = new Map([...this.desks.values()].filter((d) => d.running || d.leftover).map((d) => [d.running ? d.proc.pid : d.leftover.pid, d]));
     // A terminal's or an editor's Claude Code that the roster does not list
     // yet (W.resumingProcesses), looked for only while a handoff is recent
     // (HANDOFF_WATCH_MS): that is when one is waiting on the trust question.
@@ -2489,7 +2580,14 @@ class Host {
    */
   async watchLoop() {
     while (!this.stopping) {
-      try { await this.watch(); } catch (err) { warn(`watch: ${err.message}`); }
+      try {
+        await this.watch();
+        // What was read is kept as relayed once it is on the board (noteRead).
+        const snapshot = [...this.desks.values()].map((d) => [d, d.lastSessionId, d.offset]);
+        const upTo = this.pushed;
+        await this.flush();
+        if ((this.delivered ?? 0) >= (upTo ?? 0)) this.noteRead(snapshot);
+      } catch (err) { warn(`watch: ${err.message}`); }
       // An earlier host's window that was mid-turn at the start: looked at
       // each tick until its turn ends, then ended (sweepLegacy).
       if (this.legacyWaiting) { try { await this.sweepLegacy(); } catch (err) { warn(`legacy windows: ${err.message}`); } }
@@ -2593,8 +2691,22 @@ class Host {
     // Back from aside: its file is in, or has failed, and handle() says which.
     if (item.files) return this.work(item);
     const desk = this.deskFor(item.channel, item.agent);
+    // The stop sign on a desk whose earlier run's Claude Code is finishing
+    // ends that, at once (Desk.interrupt).
+    if (desk?.leftover && item.kind === 'interrupt') return this.work(item);
     const waiting = desk && this.aside.get(desk);
     if (waiting) { waiting.push(item); return; }
+    // The rest waits aside until it has gone (adoptLeftover), in order, and
+    // the line goes on to the other desks; what only reads goes on. A
+    // message is said queued, as one behind a running turn is: it is.
+    if (desk?.leftover && !READ_ONLY_WORK.has(item.kind)) {
+      this.aside.set(desk, [item]);
+      if (item.kind === 'chat') {
+        const words = item.payload?.files?.length ? UP.heldNoteText(item.payload?.text, item.payload.files) : item.payload?.text;
+        if (words) this.emit({ type: 'delivery', channel: desk.channel, agent: desk.agent, state: 'queued', text: words, held: false }, true);
+      }
+      return;
+    }
     const carries = item.kind === 'send_file' || (item.kind === 'chat' && Array.isArray(item.payload?.files) && item.payload.files.length > 0);
     // Not for a folder let go of meanwhile: handle() says so instead.
     const files = desk && carries && !this.boundAt(desk) ? this.filesFor(item, desk) : null;
@@ -2815,14 +2927,20 @@ async function main() {
   if (D.dialogBackend() === 'parent' && !D.parentPort()) warn('ORCH_FOLDER_DIALOG=parent, but nothing started this process with a message port — this host has no folder dialog');
 
   // Desks an earlier run of this host left running when it died without its
-  // stop (a kill, a crash): ended before anything here resumes their
-  // conversations beside them (task 340; W.endLeftoverDesks).
-  const leftovers = await W.endLeftoverDesks(W.deskPidsFile(cfg.hostId));
-  for (const l of leftovers) log(`ended a desk's Claude Code an earlier run of this host left running (pid ${l.pid}${l.cwd ? `, ${l.cwd}` : ''}${l.session ? `, conversation ${l.session}` : ''})`);
+  // stop (a kill, a crash), and how far it had relayed each conversation
+  // (W.leftoverDesks; 0.19.7, item 6). Read before anything here resumes a
+  // conversation; each leftover is let finish (adoptLeftover).
+  const left = await W.leftoverDesks(W.deskPidsFile(cfg.hostId));
 
   const host = new Host(cfg);
   host.folders = folders;
   for (const d of mine) host.desks.set(`${d.channel}|${d.agent}`, new Desk(host, d));
+  host.readAt = new Map(left.read.map((r) => [`${r.channel}|${r.agent}`, r]));
+  // Kept in the record until this run has read further, so a second kill
+  // before its first read still finds where the first run had got to.
+  host.relayed = new Map(left.read.filter((r) => host.desks.has(`${r.channel}|${r.agent}`)).map((r) => [host.desks.get(`${r.channel}|${r.agent}`), { session: r.session, offset: r.offset }]));
+  for (const l of left.live) host.adoptLeftover(l);
+  host.notePids();
   // The tmux windows an earlier build (0.14.x) ran these desks in, ended so
   // their conversations come to the floor instead of reading "held by an
   // editor" behind a window nobody can see (W.endLegacyWindows, task 341).
@@ -2839,7 +2957,7 @@ async function main() {
   // A host that exits on anything but its stop (an uncaught error, a fatal
   // one in main) takes its desks with it rather than leaving each to finish
   // its turn with nobody listening (task 340). A kill outright runs nothing
-  // here: the next run's endLeftoverDesks is for that.
+  // here: the next run's leftoverDesks is for that.
   process.on('exit', () => {
     for (const d of host.desks.values()) { try { d.proc?.kill('SIGTERM', { sync: true }); } catch { /* gone */ } }
     try { C.endProbes({ sync: true }); } catch { /* gone */ }

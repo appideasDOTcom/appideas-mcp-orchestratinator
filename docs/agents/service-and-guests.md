@@ -37,6 +37,16 @@ This repo's half of M1:
   - Five routes that open something on the board machine's own screen are
     `409 relay_local_only`. The page leaves them out for a remote viewer
     (`viewer` on both payloads).
+  - **Except on a guest's own computer** (0.19.7, item 5). A guest's desk is
+    hosted on the guest's computer, so Open in VS Code, Open in Claude, Sign
+    in and the folder dialog open where the guest is. `GUEST_OWN_LOCAL` in
+    `src/relay.js` lets those through for a guest, and `createScope` decides
+    by the desk's host's operator (`host_id` for the folder dialog). The owner's
+    computer stays refused in the same words, to a guest and to the owner
+    relayed (a phone) alike. The page follows with `guestOwnHost` (the
+    panel's Open in…, Sign in) and keeps a guest's own hosts' dialog in Take
+    a desk. Before this, the refusal told a guest "you are not at it" about
+    its own computer (desktop-dev, 0.19.4 and 0.19.6).
 - **M2, a guest in an owner's building** (board.relay v4 to v6,
   2026-11-25; costmo's decisions 12 to 15 in `service.plan`).
   - **The guest role.** A relayed request may be role `guest`, carrying the

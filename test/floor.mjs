@@ -85,6 +85,8 @@ rmDb(DB_PATH);
 const UNHEARD_MS = 3000;
 const UPLOAD_DIR = `./data/floor-${process.pid}-uploads`;
 const UPLOAD_CAP = 4096;
+/** The board's wait for a whole request in this run (ORCH_REQUEST_MS). */
+const REQUEST_MS = 8000;
 // A function, because one section restarts the board on the same database.
 const startServer = () => spawn('node', ['src/server.js'], {
   // FLOOR_SESSION_TTL_MINUTES at its 1-minute floor, so the staleness assertions
@@ -103,6 +105,10 @@ const startServer = () => spawn('node', ['src/server.js'], {
     // Attachments (issue #31): staged in a folder of this run's, and a cap
     // small enough to meet without sending 100 MB.
     ORCH_UPLOAD_DIR: UPLOAD_DIR, ORCH_UPLOAD_MAX_BYTES: String(UPLOAD_CAP),
+    // The whole request's wait (0.19.7, item 3; ten minutes on a real
+    // board), short enough to meet in a row, long enough for every other
+    // request here under load.
+    ORCH_REQUEST_MS: String(REQUEST_MS),
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -2825,7 +2831,7 @@ try {
     const b = src.indexOf('  /* ---------- chat controls: the drawing ---------- */');
     if (a < 0 || b < 0 || b < a) throw new Error('the chat-controls section was not found in src/ui/floor.js between its two section comments');
     const tmp = `./data/chat-controls-${process.pid}.mjs`;
-    writeFileSync(tmp, `${src.slice(a, b)}\nexport { FLOOR_COMMANDS as PAGE_COMMANDS, EFFORT_LEVELS as PAGE_LEVELS, MODEL_CHOICES as PAGE_MODELS, slashMatches, modelFamily, modelLine, compactingLine, deliveryNote, modelSelectValue, effortSelectValue, modelOptions, effortOptions, selectBlock, handedBack };\n`);
+    writeFileSync(tmp, `${src.slice(a, b)}\nexport { FLOOR_COMMANDS as PAGE_COMMANDS, EFFORT_LEVELS as PAGE_LEVELS, MODEL_CHOICES as PAGE_MODELS, slashMatches, modelFamily, modelLine, compactingLine, deliveryNote, modelSelectValue, effortSelectValue, modelOptions, effortOptions, selectBlock, handedBack, fileWaitAt };\n`);
     let page;
     try { page = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
     eq(page.PAGE_COMMANDS.map((c) => c.name), FLOOR_COMMANDS.map((c) => c.name), 'the page offers the server\'s list');
@@ -2851,6 +2857,13 @@ try {
     eq([page.deliveryNote({ state: 'queued', held: false, waits: 'file' }), page.deliveryNote({ state: 'queued', held: false, waits: 'file' }, true)], ['held — it goes once its file has arrived', 'held — it goes once its file has arrived'],
       'held for its file (0.19.5): said as that, and never "send again", however long the file takes (12444)');
     eq(page.deliveryNote({ state: 'done', said: 'a new conversation started' }), 'a new conversation started', 'a command\'s receipt is its own sentence');
+    // 0.19.7, item 4: a second message behind one whose file is still coming.
+    const fileNote = { state: 'queued', held: false, waits: 'file', text: 'first' };
+    eq([page.fileWaitAt(fileNote, 0, 50_000), page.fileWaitAt(fileNote, 10_000, 50_000)], [50_000, 50_000],
+      'fileWaitAt: while the desk\'s note says a file is still coming, the clock of a message behind it is held at now');
+    eq([page.fileWaitAt(null, 50_000, 90_000), page.fileWaitAt({ state: 'queued' }, 50_000, 90_000), page.fileWaitAt({ ...fileNote, state: 'done' }, 50_000, 90_000), page.fileWaitAt(null, undefined, 90_000)],
+      [50_000, 50_000, 50_000, 0],
+      'and once the note goes (or says anything else) the last moment it stood is kept, so the 30 s run from there');
     eq(page.deliveryNote({ state: 'line', note: 'in line — 2 desks ahead on openbox' }, true), 'in line — 2 desks ahead on openbox',
       'a bulk nudge in its host\'s line says where it is, never "not recorded" (#23, bulkWait)');
     eq(page.modelSelectValue({ model: 'claude-haiku-5-5' }), 'haiku', 'the model select shows the confirmed model\'s family');
@@ -5173,6 +5186,21 @@ try {
       .then(async (x) => ({ status: x.status, body: await x.json().catch(() => ({})) }))
       .catch((e) => ({ status: 'reset', body: { error: e.message } }));
     eq([r.status === 413 || r.status === 'reset', staged()], [true, before], 'and one with no length is cut off at the cap while it streams, leaving nothing behind');
+    // 0.19.7, item 3: the whole request's wait is the board's, not Node's
+    // 300 s default (a 380 s upload was cut off with 408 on desktop-windows'
+    // walk). Made REQUEST_MS here so a body that stops is cut off in seconds;
+    // the value a real board has is UPLOAD_REQUEST_MS, read below.
+    const slow = await new Promise((done) => {
+      const t0 = Date.now();
+      const req = http.request(`${HOST}/api/floor/upload?name=slow.bin`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'content-length': '64' } }, (res) => {
+        res.resume(); res.on('end', () => done({ status: res.statusCode, after: Date.now() - t0 }));
+      });
+      req.on('error', (e) => done({ status: e.code ?? 'error', after: Date.now() - t0 }));
+      req.write(Buffer.alloc(16));
+      setTimeout(() => { req.destroy(); done({ status: 'no answer in 20 s', after: Date.now() - t0 }); }, 20_000);
+    });
+    eq(slow.status, 408, `a body that stops coming is cut off at the board's own wait, ORCH_REQUEST_MS here (after ${slow.after} ms)`);
+    assert(slow.after >= REQUEST_MS - 500, `and not before it (${slow.after} ms, the wait ${REQUEST_MS} ms)`);
     r = await up(png, { headers: { origin: 'http://evil.example' } });
     eq([r.status, staged()], [403, before], 'a page on another origin cannot stage a file, and nothing is written for it');
 
@@ -5271,7 +5299,8 @@ try {
     }
 
     // The staging store's clock and names, in-process: an hour is not waited.
-    const { createUploads, safeName } = await import('../src/uploads.js');
+    const { createUploads, safeName, UPLOAD_REQUEST_MS } = await import('../src/uploads.js');
+    eq(UPLOAD_REQUEST_MS, 600_000, 'a real board waits ten minutes for a whole request, the relay\'s own limit for a body (0.19.7, item 3)');
     const tdir = `./data/floor-${process.pid}-stage-unit`;
     const u = createUploads({ dir: tdir, ttlMs: 1000 });
     const fakeReq = (buf) => Readable.from([buf]);
@@ -5289,6 +5318,14 @@ try {
     eq(u.sweep(tc + 900), 0, 'a send keeps a file another hour from that send');
     eq([safeName(''), safeName('...'), safeName('a/b\\c.png'), safeName(`${'x'.repeat(200)}.tar.gz`).length, safeName(`${'x'.repeat(200)}.png`).slice(-4)],
       ['file', 'file', 'c.png', 120, '.png'], 'safeName: never empty, never a directory, never longer than 120, keeping a short extension');
+    // 0.19.7, item 2: what Windows cannot store, measured by core-windows
+    // with the host's fetchUpload (ENOENT for the six, EINVAL for a colon).
+    eq(['a?b.txt', 'a*b.txt', 'a"b.txt', 'a<b.txt', 'a>b.txt', 'a|b.txt', 'a:b.txt', 'report.txt:stream', 'C:x.txt'].map(safeName),
+      ['a_b.txt', 'a_b.txt', 'a_b.txt', 'a_b.txt', 'a_b.txt', 'a_b.txt', 'a_b.txt', 'report.txt_stream', 'C_x.txt'],
+      'safeName: ? * " < > | and a colon become _, on every platform, so every match on the board\'s name still matches');
+    eq([safeName('trail.'), safeName('trail. .'), safeName('trail '), safeName(`${'y'.repeat(119)}.${'q'.repeat(20)}`), safeName('ok name.txt')],
+      ['trail', 'trail', 'trail', 'y'.repeat(119), 'ok name.txt'],
+      'safeName: no trailing dot or space (PowerShell could not read "trail."), after the cut too, and an ordinary name is kept');
     rmSync(tdir, { recursive: true, force: true });
 
     // The page's half (issue #31): one lifted section of floor.js. What is
@@ -5463,6 +5500,59 @@ try {
     await beat(null);
     eq((await errorsNow()).length, before.length + 2, 'a host from before boots says none and is said none of: its work is taken as it always was');
     void old;
+
+    // 0.19.7, item 1 (costmo's screenshot, 2026-12-18): a lost message's
+    // error filed on an older row nothing ended (a host's, from before the
+    // hook rows) stood again at every restart, 48 h after a turn had ended
+    // it, because a turn ended it only on the newest row and the floor
+    // falls back to the newest live row while the pinned one has ended.
+    {
+      const stale = new Database(DB_PATH);
+      try {
+        stale.prepare(`INSERT INTO agent_sessions (session_id, channel, agent, cwd, runner, started_at, updated_at)
+                        VALUES ('sdk-kip-stale', ?, 'kip', '/repo/kip', 'host', datetime('now', '-3 days'), datetime('now', '-2 days'))`).run(WCH);
+      } finally { stale.close(); }
+      const regAs = (sid, boot) => fetch(`${HOST}/api/host/register`, { method: 'POST', headers: wHK, body: JSON.stringify({ host_id: 'h-boot', name: 'bootbox', tmux: 'orch', protocol: PROTOCOL, desks: [{ ...wDesks[0], session_id: sid }], boot }) });
+      const ev = (events) => fetch(`${HOST}/api/host/events`, { method: 'POST', headers: wHK, body: JSON.stringify({ host_id: 'h-boot', events }) });
+      const standing = async () => { const s = deskOf(await floor(), 'kip', WCH)?.session; return s?.awaiting_kind === 'error' ? s.awaiting_message : null; };
+      await post({ channel: WCH, agent: 'kip', session_id: 'sdk-kip', hook_event_name: 'SessionEnd', cwd: '/repo/kip' });
+      put('chat', { text: 'this appeared on my screen' });
+      await poll('boot-e');
+      await regAs('sdk-kip', 'boot-f');
+      assert(/^may not have been sent: .*"this appeared on my screen"/.test(await standing() ?? ''), `the restart after says the lost message once, on the desk — ${await standing()}`);
+      const clockOf = () => { const d = new Database(DB_PATH, { readonly: true }); try { return d.prepare(`SELECT updated_at FROM agent_sessions WHERE session_id = 'sdk-kip-stale'`).get().updated_at; } finally { d.close(); } };
+      const filedAt = clockOf();
+      await sleep(1100);
+      await regAs('sdk-kip-2', 'boot-f');
+      await post({ channel: WCH, agent: 'kip', session_id: 'sdk-kip-2', hook_event_name: 'SessionStart', cwd: '/repo/kip' });
+      await ev([{ type: 'state', channel: WCH, agent: 'kip', state: 'working' }, { type: 'state', channel: WCH, agent: 'kip', state: 'idle' }]);
+      eq(await standing(), null, 'a turn that starts ends it');
+      await post({ channel: WCH, agent: 'kip', session_id: 'sdk-kip-2', hook_event_name: 'SessionEnd', cwd: '/repo/kip' });
+      await regAs('sdk-kip-2', 'boot-g');
+      eq(await standing(), null, 'and the next restart does not stand it again: the turn ended it on the older row it was filed on too');
+      await regAs('sdk-kip-2', 'boot-h');
+      eq(await standing(), null, 'nor the one after (an update between two restarts)');
+      eq(clockOf(), filedAt, 'ending it there does not move the older row\'s clock, so it does not become the newest row the next error is filed on');
+
+      // What an earlier board left standing that way is ended when the
+      // board opens, and only that: an error with no turn after it stays.
+      const { openDb } = await import('../src/db.js');
+      const oldPath = `${DB_PATH}-lost.db`;
+      let odb = openDb(oldPath);
+      const row = (sid, agent, since) => odb.prepare(`INSERT INTO agent_sessions (session_id, channel, agent, runner, awaiting_kind, awaiting_message, awaiting_code, awaiting_since)
+                                                      VALUES (?, 'oc', ?, 'host', 'error', 'may not have been sent', 'work_lost', ?)`).run(sid, agent, since);
+      row('o-later', 'ana', '2026-12-16 14:04:24');
+      row('o-none', 'ben', '2026-12-16 14:04:24');
+      odb.prepare(`INSERT INTO turns (channel, agent, session_id, role, text, created_at) VALUES ('oc', 'ana', 'o-new', 'user', 'hi', '2026-12-17 09:00:00')`).run();
+      odb.prepare(`INSERT INTO turns (channel, agent, session_id, role, text, created_at) VALUES ('oc', 'ben', 'o-none', 'error', 'may not have been sent', '2026-12-16 14:04:24')`).run();
+      odb.close();
+      odb = openDb(oldPath);
+      const kindOf = (sid) => odb.prepare(`SELECT awaiting_kind FROM agent_sessions WHERE session_id = ?`).get(sid).awaiting_kind;
+      eq(kindOf('o-later'), null, 'opening the board ends an error its desk has had a turn since');
+      eq(kindOf('o-none'), 'error', 'and keeps one with no turn after it: a real loss still stands until the desk is spoken to');
+      odb.close();
+      for (const f of [oldPath, `${oldPath}-wal`, `${oldPath}-shm`]) rmSync(f, { force: true });
+    }
   }
 
   // Issue #44: meeting rooms. The board half is a bounded record Resume
@@ -6182,6 +6272,10 @@ try {
     eq(pg.meetingEntryWord(line[1], line, false, 0, 100_000, 30_000), { text: 'in line — 1 desk ahead on h', kind: 'wait' }, 'a desk behind another on its host waits on that, not on the clock');
     eq(pg.meetingEntryWord({ ...line[0], front: 1000 }, line, false, 0, 40_000, 30_000), { text: 'not recorded — send again', kind: 'bad' }, 'the silence clock runs from the front of the line');
     eq(pg.meetingEntryWord({ agent: 'a', state: 'refused', words: 'The host is offline.' }, [], false, 0, 0, 1).text, 'not sent — The host is offline.', 'a refusal is said in the board\'s words');
+    eq([pg.meetingEntryWord({ agent: 'a', state: 'line', host: 'h', fileAt: 35_000 }, [], false, 0, 40_000, 30_000).text,
+        pg.meetingEntryWord({ agent: 'a', state: 'line', host: 'h', fileAt: 35_000 }, [], false, 0, 70_000, 30_000).text],
+      ['sending…', 'not recorded — send again'],
+      'a room message behind one whose file is still coming (fileAt, 0.19.7 item 4) is not called lost while that file comes, and is 30 s after');
 
     const sends = [{ seq: 1, text: 'hello', at: 0, to: ['bo', 'cy'], entries: [{ agent: 'bo', state: 'recorded', turn: 21 }, { agent: 'cy', state: 'recorded', turn: 24 }] },
       { seq: 2, text: 'pending', at: 0, to: ['bo'], entries: [{ agent: 'bo', state: 'line' }] }];

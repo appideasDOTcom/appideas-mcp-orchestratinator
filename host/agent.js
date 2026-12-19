@@ -267,7 +267,17 @@ export class Agent extends EventEmitter {
   start() {
     if (this.child) return this;
     const [cmd, argv, opts] = spawnPlan(this.claude, this.args, this.shell);
-    this.child = spawn(cmd, argv, { cwd: this.cwd, env: this.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...opts });
+    // Detached on Windows (0.19.7, item 6; costmo, "Fix Windows too"): Node
+    // puts every child it starts there in a job that ends with the parent,
+    // so a host killed outright took its desks' Claude Codes with it, mid-turn,
+    // and a message queued behind the turn stood "queued" for good
+    // (core-windows, measured on 2.1.346: the child dead within 3 s;
+    // detached, alive). Out of the job it finishes its turn as on a Mac, and
+    // the next run takes it up (Host.adoptLeftover). The host's own stop
+    // still ends it (stop(), kill()). Not on a Mac or Linux, where a child
+    // outlives its parent already and a new process group would change who
+    // a terminal's signals reach.
+    this.child = spawn(cmd, argv, { cwd: this.cwd, env: this.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...(process.platform === 'win32' ? { detached: true } : {}), ...opts });
     this.child.on('error', (err) => this.gone({ code: null, signal: null, error: err.message }));
     this.child.stderr.on('data', (d) => { this.stderr = (this.stderr + d).slice(-4000); });
     this.child.stdin.on('error', () => { /* a write to a process that has left: exit says it */ });

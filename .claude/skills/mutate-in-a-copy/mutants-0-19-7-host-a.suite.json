@@ -1,0 +1,30 @@
+[
+ [
+  "item 6: a leftover on a desk is ended, as before",
+  "host",
+  "host/index.js",
+  "    if (!desk || desk.leftover) {",
+  "    if (true) {"
+ ],
+ [
+  "item 6: the restart joins at the end, not where the last run had relayed",
+  "host",
+  "host/index.js",
+  "read?.session === d.sdk_session_id ? read.offset : 'end');",
+  "'end');"
+ ],
+ [
+  "item 6: what was relayed is never kept",
+  "host",
+  "host/index.js",
+  "        if ((this.delivered ?? 0) >= (upTo ?? 0)) this.noteRead(snapshot);",
+  "        void upTo;"
+ ],
+ [
+  "item 6: the stop sign waits behind it",
+  "host",
+  "host/index.js",
+  "    if (desk?.leftover && item.kind === 'interrupt') return this.work(item);",
+  ""
+ ]
+]

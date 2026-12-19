@@ -49,6 +49,20 @@ export const LOCAL_ONLY = new Map([
   ['POST /api/floor/signin', 'Sign in to Claude opens a browser on the computer the board runs on. Sign in there when you are back at it.'],
 ]);
 
+/**
+ * Of those, the ones a guest may still ask for on its own computer (0.19.7,
+ * item 5). A guest's desk is hosted on the guest's own computer (its host is
+ * the guest's, `<op>~…`), so the editor, the terminal, the sign-in's browser
+ * and the folder dialog open on the screen the guest is at, and the
+ * refusal's "you are not at it" was false (desktop-dev measured Open in
+ * refused on 0.19.4 and 0.19.6). Whose computer it is is known once the body
+ * is read, so the middleware lets these through for a guest and createScope
+ * decides: by the desk's host for the four that name a desk, by `host_id`
+ * for the folder dialog. The owner's computer stays refused there in the
+ * same words, for a guest and for the owner relayed (a phone) alike.
+ */
+const GUEST_OWN_LOCAL = new Set(['POST /api/floor/attach', 'POST /api/floor/claude', 'POST /api/floor/handback', 'POST /api/floor/signin', 'POST /api/floor/pick']);
+
 const als = new AsyncLocalStorage();
 /** Who the request being handled was relayed from, or null for this machine. */
 export const relayedBy = () => als.getStore() ?? null;
@@ -229,6 +243,18 @@ export function createScope({ store }) {
     }
     // A desk's own operator's actions, and an agent's or hook's identity.
     const desk = (channel, agent) => { const c = nameOf(channel); const a = nameOf(agent); return c && a ? store.deskOperator(c, a) : null; };
+    // What opens on a screen, from a guest (GUEST_OWN_LOCAL): on its own
+    // computer it opens where the guest is. Anything else is refused as the
+    // middleware refuses it for everyone else.
+    if (req.localOnly) {
+      const c = nameOf(req.body?.channel); const a = nameOf(req.body?.agent);
+      const hid = what === 'POST /api/floor/pick' ? nameOf(req.body?.host_id) : (c && a ? store.hostedDesk?.(c, a)?.host_id ?? null : null);
+      const hostOp = hid ? store.hostOperator(String(hid)).op ?? null : null;
+      if (!(guest && me.op && hostOp === me.op)) {
+        console.warn(`[orchestratinator] refused ${req.relay.role} ${what} relay_local_only`);
+        return res.status(409).json({ error: req.localOnly, code: 'relay_local_only' });
+      }
+    }
     const notYours = (who) => refuse(403, 'desk_not_yours', `That desk is ${who.name ? `${who.name}'s` : (who.op ? 'a guest\'s' : 'the board owner\'s')}: only its own operator can do that.`);
     if (OWN_ROUTES.has(what) || (what === 'POST /api/floor/chat' && SETTING_COMMAND.test(String(req.body?.text ?? '')))) {
       const who = desk(req.body?.channel, req.body?.agent);
@@ -309,7 +335,8 @@ export function createRelay({ env = process.env } = {}) {
     if (!r.payload) return next();
     req.relay = r.payload;
     const refusal = LOCAL_ONLY.get(`${req.method} ${req.path}`);
-    if (refusal) { console.warn(`[orchestratinator] refused ${r.payload.role} ${req.method} ${req.path} relay_local_only`); return res.status(409).json({ error: refusal, code: 'relay_local_only' }); }
+    if (refusal && r.payload.role === 'guest' && GUEST_OWN_LOCAL.has(`${req.method} ${req.path}`)) req.localOnly = refusal;
+    else if (refusal) { console.warn(`[orchestratinator] refused ${r.payload.role} ${req.method} ${req.path} relay_local_only`); return res.status(409).json({ error: refusal, code: 'relay_local_only' }); }
     return als.run(r.payload, next);
   }
 

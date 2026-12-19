@@ -3666,6 +3666,88 @@ try {
     await sleep(300);
   }
 
+  /* ── a desk's Claude Code a killed host left, on one of its desks (0.19.7) ───
+   * A host killed in a turn (an update's quit, a crash) leaves its desk's
+   * Claude Code to finish that turn with its input closed. Until 0.19.7 the
+   * next run ended it mid-turn (task 340), so the turn's answer never came
+   * and a message queued behind it stood "queued" for good; and the next run
+   * joined the conversation at its end, so what was written while no host
+   * ran never reached the floor (desktop-dev on 0.19.6; core on a real
+   * 2.1.348 through the host, host-kill-probe). costmo: "Let it finish". */
+  console.log('\n  a desk\'s Claude Code a killed host left is let finish (0.19.7)');
+  {
+    const id = 'host-test-lefty';
+    const root = `${FIX}/lefty-root`;
+    mkdirSync(`${root}/lefty`, { recursive: true });
+    writeFileSync(`${root}/lefty/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'lefty', 'X-Orchestratinator-Key': KEY } } } }));
+    const rowsOf = async () => ((await turns('lefty')).rows ?? []).sort((a, b) => a.id - b.id);
+    const texts = async () => (await rowsOf()).map((r) => `${r.role}:${r.text ?? ''}`);
+    const lefties = () => standIns().filter((pid) => { try { return readFileSync(`${HOME}/.claude/sessions/${pid}.json`, 'utf8').includes('lefty-root'); } catch { return false; } });
+    let h = startHost(id, { ORCH_HOST_ROOTS: root });
+    assert(await until(async () => (deskOf(await floor(), 'lefty')?.hosted?.live ? true : null), 20000), 'the fixture: the desk is live');
+    await chat('lefty', 'first words');
+    assert(await until(async () => ((await texts()).includes('assistant:ECHO:first words') ? true : null), 20000), 'the fixture: the desk has a conversation');
+    // A long turn, a message queued behind it, and the host killed.
+    await chat('lefty', 'SLOW 5000');
+    assert(await until(async () => ((await rowsOf()).some((r) => r.role === 'tool') ? true : null), 15000), 'the fixture: the long turn is running');
+    await chat('lefty', 'queued behind the turn');
+    assert(await until(async () => (deskOf(await floor(), 'lefty')?.delivery?.state === 'queued' ? true : null), 10000), 'the fixture: the message behind it is queued');
+    const [leftPid] = lefties();
+    let gone = new Promise((res) => h.once('exit', res));
+    h.kill('SIGKILL');
+    await gone;
+    h = startHost(id, { ORCH_HOST_ROOTS: root });
+    assert(await until(() => (h.log.includes(`its Claude Code (pid ${leftPid}) was left running by an earlier run of this host`) ? true : null), 15000), 'the next run takes up the Claude Code the killed one left, and says so in its log', h.log.slice(-500));
+    assert(!/ended a desk's Claude Code an earlier run/.test(h.log), 'and does not end it');
+    const during = await until(async () => { const d = deskOf(await floor(), 'lefty'); return d?.hosted?.live && d.working ? d : null; }, 10000);
+    assert(!!during && during.hosted.held === 'floor', 'the desk reads working while it finishes, held by the floor and not by "an editor"', JSON.stringify(during?.hosted));
+    await chat('lefty', 'after the restart');
+    assert(await until(async () => ((await texts()).includes('assistant:SLOW-DONE') ? true : null), 20000), 'the long turn\'s answer reaches the floor');
+    const after = await until(async () => { const t = await texts(); return t.includes('assistant:ECHO:after the restart') ? t : null; }, 20000);
+    assert(!!after, 'a message sent while it finished is delivered once it has gone', JSON.stringify((await texts()).slice(-6)));
+    const at = (x) => after.indexOf(x);
+    assert(at('user:queued behind the turn') >= 0 && at('user:queued behind the turn') < at('user:after the restart') && at('assistant:SLOW-DONE') < at('user:after the restart'), 'in order: the queued message is in the conversation, and the turn ends, before the later one', JSON.stringify(after.slice(-6)));
+    assert(await until(async () => (deskOf(await floor(), 'lefty')?.delivery?.state === 'queued' ? null : true), 10000), 'and no "queued" note is left standing', JSON.stringify(deskOf(await floor(), 'lefty')?.delivery));
+    // What was written while no host was running at all: the host killed
+    // in a turn, its Claude Code finished and gone, then the next run.
+    const m = (await rowsOf()).at(-1)?.id ?? 0;
+    await chat('lefty', 'SLOW 1500');
+    assert(await until(async () => ((await rowsOf()).some((r) => r.id > m && r.role === 'tool') ? true : null), 15000), 'the fixture: another long turn is running');
+    gone = new Promise((res) => h.once('exit', res));
+    h.kill('SIGKILL');
+    await gone;
+    assert(await until(() => (lefties().length === 0 ? true : null), 15000), 'the fixture: its Claude Code finishes and leaves with no host running');
+    h = startHost(id, { ORCH_HOST_ROOTS: root });
+    const caught = await until(async () => ((await rowsOf()).filter((r) => r.id > m && r.role === 'assistant' && r.text === 'SLOW-DONE').length || null), 20000);
+    eq(caught, 1, 'what it wrote while no host ran reaches the floor at the next run, once');
+    // One that will not finish: ended after ORCH_LEFTOVER_MS, and the message behind it goes.
+    await chat('lefty', 'SLOW 60000');
+    assert(await until(async () => (deskOf(await floor(), 'lefty')?.working ? true : null), 15000), 'the fixture: a turn that will not end soon');
+    const [stuckPid] = lefties();
+    gone = new Promise((res) => h.once('exit', res));
+    h.kill('SIGKILL');
+    await gone;
+    h = startHost(id, { ORCH_HOST_ROOTS: root, ORCH_LEFTOVER_MS: '1500' });
+    await chat('lefty', 'behind the stuck one');
+    assert(await until(() => (h.log.includes(`(pid ${stuckPid}) was still running after`) ? true : null), 15000), 'one still running at ORCH_LEFTOVER_MS is ended, and the log says so', h.log.slice(-400));
+    assert(await until(async () => ((await texts()).includes('assistant:ECHO:behind the stuck one') ? true : null), 20000), 'and the message behind it is delivered');
+    // The stop sign ends one at once.
+    await chat('lefty', 'SLOW 60000');
+    assert(await until(async () => (deskOf(await floor(), 'lefty')?.working ? true : null), 15000), 'the fixture: another turn that will not end soon');
+    const [stopPid] = lefties();
+    gone = new Promise((res) => h.once('exit', res));
+    h.kill('SIGKILL');
+    await gone;
+    h = startHost(id, { ORCH_HOST_ROOTS: root });
+    assert(await until(async () => { const d = deskOf(await floor(), 'lefty'); return d?.hosted?.live && d.working && d.stop?.ok ? true : null; }, 15000), 'its stop sign is live while it runs', JSON.stringify(deskOf(await floor(), 'lefty')?.stop));
+    await json('/api/floor/interrupt', { channel: CH, agent: 'lefty' });
+    assert(await until(() => (lefties().includes(stopPid) ? null : true), 10000), 'pressed, it ends that Claude Code');
+    assert(await until(async () => (deskOf(await floor(), 'lefty')?.working ? null : true), 10000), 'and the desk is idle');
+    gone = new Promise((res) => h.once('exit', res));
+    h.kill('SIGTERM');
+    await gone;
+  }
+
   /* ── an earlier version's tmux windows (0.14.x → 0.15.0, task 341 C1) ────────
    * Up to 0.14.x each desk's Claude Code ran in a window of the host's tmux
    * session `orch`, and those windows outlive the host. Measured on a real

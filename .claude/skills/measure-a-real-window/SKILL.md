@@ -615,6 +615,26 @@ machine's default), a scratch folder and a scratch board of your own, and
    Each run uses a new folder; keep that. On Windows the command a hard quit
    cuts off holds its folder open, and a second run there fails with EPERM.
 
+21. **`host-kill-probe.sh`: what a host killed outright does to a desk's
+   messages** (0.19.7, item 6). About 4 minutes of haiku turns on its own
+   board (8987) and dev host, nothing on screen. K1: a long turn, a message
+   queued behind it, `kill -9` of the host, the host started again; K2: a
+   first message to a stopped desk, the host killed 0.5 s after its Claude
+   Code appears; K3: the next message. Each phase prints the desk's
+   `working`, `delivery` and error, which words are on the board and which
+   in the transcript, and whether the old Claude Code still runs. Read it,
+   there is no verdict. On 0.19.6's host: K1's answer and queued message
+   never reach the floor and the note stands "queued"; K2 is in the
+   transcript and not on the floor; K3 goes in beside the standing note.
+   On 0.19.7's: all of it on the floor, in order. The killed host's Claude
+   Code lives on and finishes on its own (`desk-process.md`, the task 340
+   bullet). Run it after any change to `leftoverDesks`, `adoptLeftover`,
+   `noteRead` or `follow`, and after a Claude Code update.
+
+   ```bash
+   .claude/skills/measure-a-real-window/host-kill-probe.sh [port]
+   ```
+
 ## Before 0.15.0: the window layer (an interactive Claude Code)
 
 This repo drives a program it does not own. Every rule in `host/window.js` is a

@@ -1,0 +1,122 @@
+{
+  "claude_version": "auto",
+  "model": "claude-opus-5-5",
+  "desks": {
+    "billing-api": {
+      "history": [
+        {
+          "at": "-2d 16:02",
+          "you": "The invoice total is off by a cent on some orders.",
+          "tools": [
+            {
+              "tool": "Bash",
+              "command": "npm test -- invoice",
+              "output": "Tests: 2 failed, 212 passed, 214 total"
+            },
+            {
+              "tool": "Read",
+              "file_path": "src/invoice.ts"
+            },
+            {
+              "tool": "Edit",
+              "file_path": "src/invoice.ts"
+            },
+            {
+              "tool": "Bash",
+              "command": "npm test -- invoice",
+              "output": "Tests: 214 passed, 214 total"
+            }
+          ],
+          "reply": "Rounding happened per line instead of on the total. Fixed in src/invoice.ts, and all 214 tests pass."
+        }
+      ],
+      "turns": [
+        {
+          "steps": [
+            {
+              "say": "Checking the staging build first."
+            },
+            {
+              "tool": "Bash",
+              "command": "npm run build",
+              "ms": 6000,
+              "output": "built in 5.8s"
+            },
+            {
+              "permit": {
+                "tool": "Bash",
+                "command": "git push origin fix/rounding",
+                "description": "Push the fix branch"
+              },
+              "denied": "Understood, not pushing. It's committed locally."
+            },
+            {
+              "ask": [
+                {
+                  "header": "Release",
+                  "question": "Ship it today or with Friday's release?",
+                  "options": [
+                    "Today",
+                    "Friday"
+                  ]
+                }
+              ]
+            }
+          ],
+          "reply": "Pushed. Shipping {Release}, as you said.",
+          "mid": "And yes, I'll keep the old endpoint until Friday."
+        }
+      ],
+      "fallback": [
+        "On it.",
+        "Give me a minute, I'm in the middle of the export."
+      ]
+    },
+    "site-copy": {
+      "history": [],
+      "turns": [
+        {
+          "when": "pricing",
+          "steps": [
+            {
+              "say": "The pricing copy is ready. Handing it to Site Builder."
+            },
+            {
+              "board": "send_file",
+              "args": {
+                "to": "site-build",
+                "path": "pricing-page-copy.md",
+                "note": "Final pricing copy, three tiers."
+              },
+              "content": "# Pricing\n\nThree plans, billed monthly.\n"
+            },
+            {
+              "board": "open_task",
+              "args": {
+                "title": "Lay out the pricing page",
+                "body": "Use pricing-page-copy.md.",
+                "assignee": "site-build"
+              }
+            },
+            {
+              "board": "send_message",
+              "args": {
+                "to": "site-build",
+                "body": "The copy is in your folder. The task is on the board."
+              }
+            },
+            {
+              "board": "complete_task",
+              "args": {
+                "title": "Lay out the pricing page",
+                "note": "Done on my side."
+              }
+            }
+          ],
+          "reply": "Sent the copy and opened the layout task for Site Builder."
+        }
+      ],
+      "fallback": []
+    }
+  }
+}

@@ -1,0 +1,14 @@
+[
+ [
+  "item 4: the panel's clock ignores the file note",
+  "src/ui/floor.js",
+  "      if (!queued) p.fileAt = fileWaitAt(ui.delivery, p.fileAt, Date.now());\n",
+  ""
+ ],
+ [
+  "item 4: the panel's clock never runs again after a file note",
+  "src/ui/floor.js",
+  "? now : (kept ?? 0);",
+  "? now : Date.now();"
+ ]
+]

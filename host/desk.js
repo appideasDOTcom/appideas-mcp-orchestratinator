@@ -119,6 +119,10 @@ export class Desk {
     this.editorFor = null;        // the conversation editorOpens is about
     this.editorOpens = null;      // whether VS Code can open it (W.editorOpens): true, false, null unknown
     this.outsidePid = null;
+    // The Claude Code an earlier run of this host left running on this desk,
+    // finishing its turn with nobody at its input (Host.adoptLeftover,
+    // 0.19.7): { pid, session, since }, until it has gone.
+    this.leftover = null;
     // The conversation Open in VS Code or Open in Claude gave away (handOff),
     // as the host kept it on disk: a restarted host still knows (0.19.3).
     this.handed = host.handedFor?.(channel, agent) ?? null;
@@ -141,7 +145,9 @@ export class Desk {
 
   /**
    * Start following a conversation: 'start' from its first word, 'end' from
-   * now, 'tail' its recent past.
+   * now, 'tail' its recent past, or a number: the byte an earlier run of this
+   * host had read it to (Host.noteRead, 0.19.7). What was written after it
+   * while no host was running is new to the floor, so it is not `replay`.
    *
    * Where its files end is found first, and the desk is put on it in one go
    * after. The watch runs beside this on its own loop: named first, as it
@@ -156,7 +162,8 @@ export class Desk {
     if (mode === true) mode = 'start';
     else if (mode === false) mode = 'end';
     const turn = ++this.follows;
-    const joinedAt = mode === 'start' ? 0 : Date.now();
+    const at = typeof mode === 'number' && Number.isInteger(mode) && mode >= 0 ? mode : null;
+    const joinedAt = mode === 'start' || at != null ? 0 : Date.now();
     const subOffsets = new Map();
     let offset = 0;
     this.joining = null;
@@ -164,7 +171,9 @@ export class Desk {
       this.joining = id;
       const path = W.transcriptPath(this.cwd, id);
       const size = await W.transcriptSize(path);
-      offset = mode === 'tail' ? Math.max(0, size - TAIL_BYTES) : size;
+      // A conversation shorter than where it was read to has been written
+      // anew; it is joined at its end, as before.
+      offset = at != null && at <= size ? at : mode === 'tail' ? Math.max(0, size - TAIL_BYTES) : size;
       for (const sub of await W.subagentTranscripts(path).catch(() => [])) subOffsets.set(sub.path, await W.transcriptSize(sub.path));
       if (turn !== this.follows) return;
       this.joining = null;
@@ -191,6 +200,10 @@ export class Desk {
   async ensure({ resume, fresh = false } = {}) {
     if (this.running) return { ok: true, created: false };
     if (this.starting) return this.starting;
+    // Never a second Claude Code beside the one an earlier run left finishing
+    // its turn (the one rule): the host holds this desk's work until it has
+    // gone (Host.take), so this is only the guard behind that.
+    if (this.leftover && W.isAlive(this.leftover.pid)) return { ok: false, code: 'leftover_busy', pid: this.leftover.pid, error: `its Claude Code (pid ${this.leftover.pid}) is finishing a turn an earlier run of the host left it in` };
     this.starting = (async () => {
       const id = fresh ? null : (resume ?? await this.resumeId());
       if (id) {
@@ -507,6 +520,12 @@ export class Desk {
   }
 
   async interrupt() {
+    // The stop sign on a desk whose leftover is finishing its turn ends that
+    // turn, as it would end the desk's own (Host.adoptLeftover).
+    if (!this.running && this.leftover) {
+      log(`${this.label}: stopped the Claude Code an earlier run of the host left running (pid ${this.leftover.pid}), as asked from the floor`);
+      return { ok: await W.endLeftover(this.leftover.pid) };
+    }
     if (!this.running) return { ok: false, code: 'no_process', error: 'the desk\'s Claude Code is not running' };
     return this.proc.control('interrupt');
   }
@@ -623,7 +642,7 @@ export class Desk {
   /** The desk's window mark, said the same in a holder report and at every
    *  registration: its own process, or an earlier version's window finishing
    *  a turn (the board reads either as the floor holding it). */
-  get windowMark() { return this.running ? `proc:${this.proc.pid}` : this.legacyPid ? `legacy:${this.legacyPid}` : null; }
+  get windowMark() { return this.running ? `proc:${this.proc.pid}` : this.leftover ? `proc:${this.leftover.pid}` : this.legacyPid ? `legacy:${this.legacyPid}` : null; }
 
   /**
    * Whether VS Code can open this desk's conversation (W.editorOpens), said
@@ -750,7 +769,7 @@ export class Desk {
 
   /** Tell the board who holds the desk now, when that changed. */
   report() {
-    const holder = this.running || this.legacyPid ? 'floor' : this.outsidePid ? 'editor' : null;
+    const holder = this.running || this.leftover || this.legacyPid ? 'floor' : this.outsidePid ? 'editor' : null;
     const window = this.windowMark;
     // The conversation an editor or a terminal holds is said as soon as it is
     // followed, not at the next registration (a heartbeat, 60 s): a desk that
@@ -763,10 +782,10 @@ export class Desk {
     this.holder = holder;
     if (sid && sid !== this.saidSession) {
       this.saidSession = sid;
-      this.host.emit({ type: 'session', channel: this.channel, agent: this.agent, session_id: sid, cwd: this.cwd, pid: this.proc?.pid ?? this.outsidePid ?? null, outside: !this.running }, true);
+      this.host.emit({ type: 'session', channel: this.channel, agent: this.agent, session_id: sid, cwd: this.cwd, pid: this.proc?.pid ?? this.leftover?.pid ?? this.outsidePid ?? null, outside: !this.running && !this.leftover }, true);
     }
     this.host.emit({
-      type: 'holder', channel: this.channel, agent: this.agent, holder, window, pid: this.proc?.pid ?? this.outsidePid ?? null,
+      type: 'holder', channel: this.channel, agent: this.agent, holder, window, pid: this.proc?.pid ?? this.leftover?.pid ?? this.outsidePid ?? null,
       window_open: window, holders: this.holders, clients: 0,
     }, true);
   }
@@ -776,7 +795,8 @@ export class Desk {
    * from Claude Code's roster), and every new turn of the transcript.
    */
   async watch(live = []) {
-    const mine = this.proc?.pid ?? null;
+    // An earlier run's leftover finishing its turn is this desk's own (Host.adoptLeftover).
+    const mine = this.proc?.pid ?? this.leftover?.pid ?? null;
     const others = live.filter((s) => s.pid !== mine);
     // A Claude Code coming up in the folder while this desk runs none may be
     // the one another instance's host opened after releasing the folder

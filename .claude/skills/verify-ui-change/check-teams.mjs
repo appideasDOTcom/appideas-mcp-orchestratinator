@@ -346,7 +346,12 @@ ok(J(await posts(page, '/api/floor/nudge')) === J([{ channel: 'design-lab', agen
 ok(ringing, 'and rings');
 await until(page, `!window.floorTeams.payload().channels.find((c) => c.channel === 'design-lab').desks.find((d) => d.agent === 'kim').nudge.due`, 'kim to read not due');
 await sleep(400);
-ok(J(await rects(page, `${deskSel('kim')} .tm-plate, ${deskSel('kim')} .tm-state, ${deskSel('kim')} .tm-bell, ${deskSel('kim')} svg.tm-scene`)) === J(kimTile0), 'its desk moves nothing as it goes from due to just nudged');
+{
+  // Red about half the time on 0.19.4 and 0.19.5 (0.19.7, T1): printed with
+  // both readings and the page's scroll, so a red says what moved.
+  const kimTile1 = await rects(page, `${deskSel('kim')} .tm-plate, ${deskSel('kim')} .tm-state, ${deskSel('kim')} .tm-bell, ${deskSel('kim')} svg.tm-scene`);
+  ok(J(kimTile1) === J(kimTile0), 'its desk moves nothing as it goes from due to just nudged', `before ${J(kimTile0)} after ${J(kimTile1)} scroll ${await page.evalJs('JSON.stringify([scrollY, document.querySelector("#teams")?.scrollTop ?? null])')}`);
+}
 const carol = (await floorJson()).channels.find((c) => c.channel === 'api-team').desks.find((d) => d.agent === 'carol');
 await clearPosts(page);
 await pressSeen(`${deskSel('carol')} .tm-bell`);

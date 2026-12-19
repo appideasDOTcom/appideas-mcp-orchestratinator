@@ -362,7 +362,7 @@ async function rosterViaCli() {
 
 /**
  * The desk processes a host has running, kept on disk so the next run of the
- * same host can end any that a crash left behind (task 340, desktop-dev,
+ * same host knows any that a crash left behind (task 340, desktop-dev,
  * measured on 2.1.330). A host stopped properly ends its desks (stop() in
  * host/agent.js). A host that dies outright (a kill, a crash that takes the
  * process, the app's utility process going with the app) closes their input
@@ -370,7 +370,9 @@ async function rosterViaCli() {
  * is in first: a desk in a 41 s tool call ran on 38 s with nobody listening.
  * A host started meanwhile then found its conversation held by a process it
  * did not know and refused it ("held elsewhere"), so the operator was handed
- * a remedy for the host's own leftover. Now the new run ends it first.
+ * a remedy for the host's own leftover. Task 340 ended it first; 0.19.7
+ * takes it up as the desk's own and lets it finish (leftoverDesks), and
+ * the file also keeps how far each conversation had reached the board.
  *
  * One file per host id, beside host.json: two hosts on one machine (the
  * app's and one started by hand) never end each other's desks.
@@ -398,23 +400,46 @@ const commandLineOf = (pid) => bounded('ps', ['-o', 'command=', '-p', String(pid
   .then((r) => String(r.stdout).trim(), () => null);
 
 /**
- * End the desk processes an earlier run of this host left running. A pid is
- * ended only while `ps` still shows it as a Claude Code on the stream-JSON
- * path, so a pid the system has since given to something else is left alone.
- * SIGTERM ends Claude Code at once, tool and all (0.5 s, measured); SIGKILL
- * after `graceMs` for one that has not gone. Not on Windows, where there is
- * no `ps` to tell a reused pid apart: there the leftover finishes its turn
- * and leaves, as before (unmeasured there). Returns what it ended.
+ * The desk processes an earlier run of this host left running, and how far
+ * that run had read each desk's conversation (0.19.7, item 6). Ended at once
+ * until 0.19.7 (task 340), and that was the loss: a host killed during a
+ * long turn (an update's quit, a crash, a force quit) left its Claude Code
+ * to finish the turn with its input closed, and the next run ended it in
+ * the middle, so the turn's answer was never written and a message queued
+ * behind it was never taken; its "queued" note stood for good (desktop-dev
+ * on 0.19.6, then core on a real 2.1.348 through this host). Now the next
+ * run lets it finish (Host.adoptLeftover). Measured on 2.1.348 with its
+ * parent killed: it finishes the turn and every message it had queued,
+ * writes them to the transcript, and leaves; a permission it asks for with
+ * nobody to answer fails at once and the turn goes on without the tool, so
+ * it never waits for ever.
+ *
+ * A pid counts only while it is still a desk's Claude Code: on a Mac or
+ * Linux `ps` shows the desk's own command line (a pid the system has since
+ * given to something else, or the VS Code extension's Claude Code, which
+ * speaks stream-JSON too, is left alone); on Windows, which has no `ps`,
+ * Claude Code's own roster lists that pid in that folder. `read` is where
+ * the earlier run had read each desk's conversation to (Host.noteRead), so
+ * what was written while no host was running reaches the floor too.
  */
-export async function endLeftoverDesks(file, { graceMs = 5000 } = {}) {
+export async function leftoverDesks(file) {
   let rows = [];
-  try { rows = JSON.parse(readFileSync(file, 'utf8')); } catch { return []; }
+  try { rows = JSON.parse(readFileSync(file, 'utf8')); } catch { return { live: [], read: [] }; }
   if (!Array.isArray(rows)) rows = [];
-  const ended = [];
-  if (process.platform !== 'win32') {
-    for (const r of rows) {
-      const pid = Number(r?.pid);
-      if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid || !alive(pid)) continue;
+  const live = [];
+  const listed = process.platform === 'win32' ? new Map(((await roster()).sessions ?? []).map((s) => [s.pid, s])) : null;
+  for (const r of rows) {
+    const pid = Number(r?.pid);
+    if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid || !alive(pid)) continue;
+    let own = pid;
+    if (listed) {
+      // The roster's pid is Claude Code's own; the one kept may be the
+      // cmd.exe a `.cmd` install is started through (spawnPlan), so the
+      // conversation in that folder names it as well.
+      const s = listed.get(pid) ?? [...listed.values()].find((x) => r.session && x.sessionId === r.session && r.cwd && canonical(x.cwd) === canonical(r.cwd));
+      if (!s || !r.cwd || canonical(s.cwd) !== canonical(r.cwd)) continue;
+      own = s.pid;
+    } else {
       const cmd = await commandLineOf(pid);
       // A desk's own command line (agentArgs): \`-p\` and the space form of
       // --permission-prompt-tool. The VS Code extension's Claude Code also
@@ -422,16 +447,33 @@ export async function endLeftoverDesks(file, { graceMs = 5000 } = {}) {
       // and no \`-p\` (read off a running one, 2.1.329), so it never matches.
       const argv = cmd ? cmd.split(/\s+/) : [];
       if (!argv.includes('-p') || !cmd.includes('--input-format stream-json') || !cmd.includes('--permission-prompt-tool stdio')) continue;
-      try { process.kill(pid, 'SIGTERM'); } catch { continue; }
-      const end = Date.now() + graceMs;
-      while (alive(pid) && Date.now() < end) await sleep(100);
-      if (alive(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
-      ended.push({ pid, cwd: r.cwd ?? null, session: r.session ?? null });
     }
+    live.push({ pid: own, cwd: r.cwd ?? null, session: r.session ?? null, channel: r.channel ?? null, agent: r.agent ?? null });
   }
-  noteDeskPids(file, []);
-  return ended;
+  const read = rows
+    .filter((r) => typeof r?.channel === 'string' && typeof r?.agent === 'string' && typeof r?.session === 'string' && Number.isInteger(r?.offset) && r.offset >= 0)
+    .map((r) => ({ channel: r.channel, agent: r.agent, session: r.session, offset: r.offset }));
+  return { live, read };
 }
+
+/** End one leftover: SIGTERM ends Claude Code at once, tool and all (0.5 s, measured); SIGKILL after `graceMs`. */
+export async function endLeftover(pid, { graceMs = 5000 } = {}) {
+  // On Windows the whole tree, as a desk's own is ended (Agent.kill): a
+  // signal there is TerminateProcess of the one pid, and leaves its tool running.
+  if (process.platform === 'win32') {
+    if (!alive(pid)) return false;
+    await bounded('taskkill', ['/PID', String(pid), '/T', '/F'], { timeout: 10_000, windowsHide: true }).catch(() => null);
+    return true;
+  }
+  try { process.kill(pid, 'SIGTERM'); } catch { return false; }
+  const end = Date.now() + graceMs;
+  while (alive(pid) && Date.now() < end) await sleep(100);
+  if (alive(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+  return true;
+}
+
+/** Whether a pid is still running (signal 0). */
+export const isAlive = (pid) => alive(pid);
 
 /**
  * The windows an earlier build of the host ran desks in, ended so their

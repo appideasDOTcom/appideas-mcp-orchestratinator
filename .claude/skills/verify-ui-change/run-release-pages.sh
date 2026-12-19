@@ -62,11 +62,16 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 # that stops arriving, and a page reloading itself for another build; the last
 # is rebuilt-windows with the room's window as the desktop app's. Each starts
 # its own server and Chrome, and the last two take about four minutes.
-ALL="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists meeting-lead bulk-session board-rename teams open-in changes stuck freeze waiting reading rebuilt rebuilt-windows rebuilt-app rebuilt-begun"
+# file-wait (0.19.7, item 4): a message sent behind one whose file is still
+# on its way is not called lost while the file comes; about 90 s.
+ALL="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists meeting-lead bulk-session board-rename teams open-in changes stuck freeze waiting reading rebuilt rebuilt-windows rebuilt-app rebuilt-begun file-wait"
 LIST="${*:-$ALL}"
-# A red one run again while the gate is still going needs a copy of its own
-# (the gate's is made anew at this line): ORCH_PAGES_COPY=again run-release-pages.sh relayed
-COPY="$("$REPO/.claude/skills/mutate-in-a-copy/copy-repo.sh" "${TMPDIR:-/tmp}/${ORCH_PAGES_COPY:-orch-release-pages}")" || exit 2
+# A copy of its own for every run (0.19.7, T2): with one name for all, a
+# red one run again while the gate was still going, or two lanes' runs on
+# one Mac, made the copy anew under the other run's checks. ORCH_PAGES_COPY
+# still names one. The copy goes when the run ends; the logs are in $OUT.
+COPY="$("$REPO/.claude/skills/mutate-in-a-copy/copy-repo.sh" "${TMPDIR:-/tmp}/${ORCH_PAGES_COPY:-orch-release-pages.$$}")" || exit 2
+trap 'rm -rf "$COPY"' EXIT
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/release-pages-out.XXXXXX")"
 HEAD="$(cd "$REPO" && git rev-parse --short HEAD)$(cd "$REPO" && [ -n "$(git status --porcelain)" ] && echo ' + uncommitted')"
 echo "### release page checks · $HEAD · copy $COPY · logs $OUT"

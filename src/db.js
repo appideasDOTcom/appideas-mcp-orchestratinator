@@ -486,6 +486,15 @@ export function openDb(path) {
               AND (text LIKE 'the desk''s Claude Code ended (SIGTERM)%' OR text LIKE 'the desk''s Claude Code ended (code 143)%')`);
   db.exec(`UPDATE turns SET role = 'context', tool_name = 'host', code = 'agent_exited'
             WHERE role = 'error' AND text LIKE 'the desk''s Claude Code ended (%'`);
+  // An error a later turn of its desk should have ended, filed before
+  // clearDeskError ended it on every row of the desk (0.19.7, item 1): it
+  // stood on an older row and came back at each restart. Its words were
+  // said once, as an error turn, when it was filed.
+  db.exec(`UPDATE agent_sessions SET awaiting_kind = NULL, awaiting_message = NULL, awaiting_since = NULL, awaiting_code = NULL
+            WHERE awaiting_kind = 'error' AND awaiting_since IS NOT NULL
+              AND EXISTS (SELECT 1 FROM turns t
+                           WHERE t.channel = agent_sessions.channel AND t.agent = agent_sessions.agent
+                             AND t.role IN ('user', 'assistant') AND t.created_at > agent_sessions.awaiting_since)`);
   // A take the host refused left its desk on the floor until 0.17.11: the
   // seat is made when the take is asked for, and nothing took it away. It
   // was counted in "x/y here", never drawn, and its chat said no host runs
@@ -1851,14 +1860,25 @@ export function makeStore(db) {
     ),
     // An error only: a turn that starts ends the error before it, and never
     // a prompt that stands (the `state` case in src/floor.js).
+    // On every row of the desk, not only its newest (0.19.7, item 1). An
+    // error is filed on the newest live row, and during a restart that can
+    // be an older row nothing ever ended (a host's, from before the hook
+    // rows). A turn then ended it only on the new session's row, and the
+    // floor, which falls back to the newest live row while the pinned one
+    // has ended, showed it again at every restart after: measured on
+    // costmo's board, a work_lost from 2026-12-16 standing again 48 h later
+    // on session 8d1d32b5 after eight newer sessions. Only the newest row's
+    // clock moves, as before: an older row touched now would become the
+    // newest live row, the one the floor falls back to and the next error
+    // is filed on.
     clearDeskError: db.prepare(
       `UPDATE agent_sessions
           SET awaiting_kind = NULL, awaiting_message = NULL, awaiting_since = NULL,
-              updated_at = datetime('now')
-        WHERE awaiting_kind = 'error'
-          AND session_id = (SELECT session_id FROM agent_sessions
-                             WHERE channel = @channel AND agent = @agent
-                             ORDER BY (ended_at IS NULL) DESC, updated_at DESC LIMIT 1)`
+              updated_at = CASE WHEN session_id = (SELECT session_id FROM agent_sessions
+                                                     WHERE channel = @channel AND agent = @agent
+                                                     ORDER BY (ended_at IS NULL) DESC, updated_at DESC LIMIT 1)
+                                THEN datetime('now') ELSE updated_at END
+        WHERE awaiting_kind = 'error' AND channel = @channel AND agent = @agent`
     ),
     endSession: db.prepare(
       `UPDATE agent_sessions
