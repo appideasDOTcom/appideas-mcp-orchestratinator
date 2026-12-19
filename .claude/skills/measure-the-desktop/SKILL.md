@@ -295,6 +295,21 @@ Every verb of `window.ps1` was run on small windows of its own.
   `--against a2353e7` named the six rows that are red without 0.19.4's
   held-file change. Never run a host suite there without it
   (docs/agents/windows.md, "`test:host` runs there since 0.19.4").
+  **A section the change adds is not in the default five**: run it by the
+  title test/host.mjs prints, `--sections "<its start>" --against <base>`,
+  and read the "red there only" lines. 0.19.7's leftover section read
+  25/0 at 9db898f and 16/9 at 0ed2583, all 9 of the new rows on the base
+  only; the default run's 58 rows never reached it.
+- **A Lead's patch hashes, checked on the PC**: the patch's own sha256 is
+  of the diff as posted (on 0.19.7 it matched either as cut out of the
+  message or with one newline added: try both). The file hashes beside it
+  are of LF files, and an archive on the PC is CRLF whatever
+  `-c core.autocrlf=false` says, so compare with CRs stripped:
+  `tr -d '\r' < <file> | sha256sum`. All of 0.19.7's matched that way,
+  and none matched without it. Hashes posted from the PC are of the CRLF
+  form, so say so. A patch in a poll too large for the tool's answer is
+  saved to a file: parse its JSON and cut the message body at its first
+  `diff --git`.
 - **A page check on the PC** (a quiet second machine, and an older version
   beside this one): `node
   .claude\skills\measure-the-desktop\windows\check-page.mjs <check> [commit]

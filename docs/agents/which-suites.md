@@ -25,6 +25,7 @@
   | `host/exec.js` | `test:claude`, `test:host`, `test:update`, `test:seats` |
   | `host/version.js` | `test:host` (its unit rows and the version line on a desk) |
   | `host/canary.js` | `test:host` (`probeNode` only); the checks themselves only on a real Claude Code, `protocol-probe.mjs` (**measure-a-real-window**) |
+  | `scripts/demo-agent/*`, or anything the marketing demo recorder's stand-in Claude Code mimics: `host/agent.js`'s reading of stream-JSON, `host/canary.js`'s probe, `readTranscript`, the board's MCP sessions or tools, the app's `claude plugin`/`auth` calls | `node scripts/demo-agent/check.mjs` (no suite runs it; about 1 min, its own board on 8964); a new demo.json, `dry-run.mjs <file>` (**demo-stand-in**) |
   | `src/updates.js`, `host/update.js` | `test:update` |
   | a page reloading itself for another build (`reloadsForBuild`, `quietEnough`, `floorInHand`, `floorCarry`) | `test:update`, **check-rebuilt**, **check-rebuilt-windows** (a room and a detached chat, 3.5 min), **check-rebuilt-begun** (what is begun and not sent: `answerBegun`, `renameBegun`, `unsentWords`; 6 min), and again with `ORCH_AS_APP=1` (the room's window as the app's) |
   | a conversation opened to read (`readWhole`, `/api/floor/read`) | `test:floor`, `test:host`, **check-reading** |

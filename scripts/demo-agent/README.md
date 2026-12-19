@@ -7,13 +7,31 @@ with no model and nothing private on screen.
 
 ```
 node scripts/demo-agent/install.mjs <dir> [demo.json]   # writes <dir>/claude, claude.cjs, demo.json; prints <dir>/claude
+node scripts/demo-agent/seed-canary.mjs <host dir> <host config file> <version>   # no first-run probe line
+node scripts/demo-agent/dry-run.mjs <demo.json>         # plays a whole script on a scratch board, ~5 min
 node scripts/demo-agent/check.mjs                       # its own check, under a scratch HOME (Node 24: . scripts/node-floor.sh)
 ```
 
 Point the app's (or host's) Claude Code at `<dir>/claude`, and run it under a
-scratch HOME. It writes what Claude Code writes under `~/.claude` (the
-roster, transcripts, local MCP entries), plus `demo-agent-state.json`, which
-records which turn each desk is on.
+scratch HOME or config directory. It writes what Claude Code writes under
+`~/.claude`, or `CLAUDE_CONFIG_DIR` when that is set: the roster, transcripts
+and local MCP entries. It also writes `demo-agent-state.json`, which records
+which turn each desk is on.
+
+Before the app starts, run `seed-canary.mjs` with the app's own bundled host
+folder, the `ORCH_HOST_CONFIG` file the app gives its host, and the version in
+the installed demo.json. Otherwise the host checks the stand-in on first
+launch (it passes, 32 of 32) and writes a "host" line saying so into every
+desk's chat.
+
+`dry-run.mjs` reports any board call the board refuses, a task closed before
+it was opened, a turn that never ends, ECHO, and any task left open for a
+desk (that one is a Needs you item, so the last shot could never reach
+"Nobody needs you"). It plays turns in rounds, not in the shots' order.
+send_file needs the app's host, so the dry run reports it and does not count
+it as a fault.
+
+The skill **demo-stand-in** lists every fault seen on footage, with its cause.
 
 ## What it does with no script
 
@@ -21,11 +39,13 @@ records which turn each desk is on.
   shows no "checks differ" banner.
 - Answers `--version`, `auth`, `agents`, `stop`, `mcp add/remove/list` and
   every `plugin …` at once. `plugin list --json` reads back what `plugin
-  install` added.
+  install` added. The wrapper answers `--version` and `auth status` in sh,
+  before Node starts, so the app's 20 s sign-in check is met under any load.
 - Stays silent on the board's own notices: a message that is wholly one
   tagged block, such as a meeting room's enter note or a lead change.
-- Calls `whoami` on its board at its first message, so the board has the desk
-  as an agent that has called a tool.
+- Holds its board's MCP stream open for as long as it runs, as Claude Code
+  does, so the board counts the desk as connected. It calls `whoami` at its
+  first message, so the board has it as an agent that has called a tool.
 - Never says "ECHO". A desk with no script says "On it.".
 
 ## demo.json
