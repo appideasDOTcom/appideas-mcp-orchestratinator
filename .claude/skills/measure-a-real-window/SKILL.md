@@ -339,7 +339,10 @@ desk any more. For a desk, use these:
    each gets the `<other-sessions>` notice, each says hello on the board
    (the activity feed's `actor` per message, and which messaging tool each
    used); 2b one leaves and the other is told it is alone. The 2026-12-03
-   reading on 2.1.332: all green on the second run.
+   reading on 2.1.332: all green on the second run. Since 0.19.6 (2.1.348)
+   1b reads "command seen false" with `working` false throughout, on the
+   base as well as the round; it is in `docs/backlog.md`, not a regression
+   to chase at a release.
 
    ```bash
    .claude/skills/measure-a-real-window/sessions-probe.sh [port]   # default 8987
