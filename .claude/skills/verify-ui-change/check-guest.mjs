@@ -401,6 +401,29 @@ await until(g, `!!document.querySelector('dialog[open]') && ui.dlgCtx?.kind === 
 ok(await g.evalJs(`ui.deskForm.wantChannel === 'beta'`), 'on that team', await g.evalJs(`String(ui.deskForm?.wantChannel)`));
 const guestHosts = await until(g, `!!ui.deskForm.hosts`, 'its computers are listed').then(() => g.evalJs(`JSON.stringify(ui.deskForm.hosts.map((h) => h.name))`));
 ok(guestHosts === '["gails-mac"]', 'offering her own computer and not the owner\'s', guestHosts);
+// A folder of hers bound to her own board (0.19.9, G1): Release as before,
+// and New desk here beside it. The listing is put in the form by hand: this
+// guest's host here is a stand-in that shows no folders.
+const away = JSON.parse(await g.evalJs(`(async () => {
+  const fm = ui.deskForm;
+  const h = fm.hosts[0];
+  Object.assign(h, { live: true, release: true, seats: true });
+  fm.hostId = h.host_id; fm.waiting = null; fm.picking = false; fm.error = null;
+  fm.path = '/g/solo'; fm.agent = 'solo'; fm.channel = 'beta';
+  fm.listing = { root: '/g', path: '/g', parent: null, entries: [], self: { path: '/g/solo', name: 'solo', bound: { channel: 'mine', agent: 'solo', scope: 'local' }, other_board: 'http://127.0.0.1:6724' } };
+  renderDeskDialog();
+  const d = document.querySelector('dialog[open]');
+  const b = d.querySelector('[data-do="desk-seat"]');
+  const shown = { seat: b ? [b.textContent.trim(), b.disabled, b.title] : null, take: d.querySelector('[data-do="desk-take"]')?.textContent.trim() ?? null, sentences: /New desk here starts/.test(d.textContent) };
+  const real = window.fetch; let sent = null;
+  window.fetch = async (u, o) => { if (/api\\/floor\\/desk$/.test(String(u))) { sent = JSON.parse(o.body); return new Response('{"error":"held by the check"}', { status: 409 }); } return real(u, o); };
+  b?.click();
+  for (let i = 0; i < 40 && !sent; i++) await new Promise((r) => setTimeout(r, 100));
+  window.fetch = real;
+  return JSON.stringify({ ...shown, sent: sent && { seat: sent.seat, from_board: sent.from_board ?? null, agent: sent.agent, channel: sent.channel } });
+})()`));
+ok(JSON.stringify(away.seat) === '["New desk here",false,""]' && /Release/.test(away.take) && !away.sentences, 'a guest has New desk here beside Release for a folder on her own board, with no added sentence', away);
+ok(JSON.stringify(away.sent) === '{"seat":true,"from_board":null,"agent":"solo","channel":"beta"}', 'and it asks for a seat, naming no release', away.sent);
 await g.key('Escape');
 
 console.log('\na guest\'s card grows and shrinks, and the page follows with no reload (#69)');

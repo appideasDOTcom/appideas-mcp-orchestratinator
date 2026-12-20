@@ -3,7 +3,8 @@
 # folder after it, on a REAL Claude Code (0.18.6; SKILL.md, item 17). A
 # scratch board and a dev host of its own; beside the desk, a script's
 # `claude -p` (which must take nothing) and then a person's interactive
-# Claude Code on a pty, silent first. About three minutes of haiku turns; nothing on screen; tears down.
+# Claude Code on a pty, silent first, and a silent second one left open as the
+# first closes (0.19.9, P1). About three minutes of haiku turns; nothing on screen; tears down.
 #
 #   .claude/skills/measure-a-real-window/step-aside-probe.sh [port]     # default 8993
 #

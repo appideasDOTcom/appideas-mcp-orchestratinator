@@ -439,7 +439,7 @@ function teamHost(hosts, chosen) {
       + `<div class="tw-fline"><span class="tw-fl">Folders</span><span class="tw-fp">${esc(teamFolder(host, tw.title, tw.base, tw.floors))}</span><span class="tw-fd">a new folder for each agent</span><span class="tw-sp"></span><button type="button" class="tw-chg" data-tw="folders">Change</button></div>`
       + `${why ? `<p class="tw-note${said?.action ? ' tw-note-act' : ''}"><span>${esc(why)}${none?.link ? ` <a class="tw-link" href="${esc(none.link.href)}" target="_blank" rel="noopener">${esc(none.link.text)}</a>` : ''}</span>${said?.action ? `<button type="button" class="tw-chg" data-tw="hostact" data-act="${esc(said.action.id)}"${tw.trying === app?.kind ? ' disabled' : ''}>${esc(tw.trying === app?.kind && said.action.busy ? said.action.busy : said.action.label)}</button>` : ''}</p>` : ''}`
       + `<div class="tw-foot"><button type="button" class="btn" data-tw="back">Back</button><span class="tw-sp"></span>${tw.made
-        ? `<button type="button" class="btn tw-go" data-tw="goto">Go to ${esc(tw.made.title)}</button>`
+        ? `${tw.again ? `<button type="button" class="btn" data-tw="again"${tw.busy ? ' disabled' : ''}>${tw.busy ? 'Starting…' : 'Try again'}</button>` : ''}<button type="button" class="btn tw-go" data-tw="goto"${tw.busy ? ' disabled' : ''}>Go to ${esc(tw.made.title)}</button>`
         : `<button type="button" class="btn tw-go" data-tw="start"${chk.ok && wait === 'ready' && !tw.busy ? '' : ' disabled'}>${tw.busy ? (tw.progress ? `Starting ${tw.progress.seated} of ${tw.progress.n}…` : 'Starting…') : wait === 'waiting' ? 'Getting ready…' : wait === 'none' || wait === 'app' ? 'Waiting for a computer…' : startWords(chk.n)}</button>`}</div>`;
   }
 
@@ -607,6 +607,7 @@ function teamHost(hosts, chosen) {
     if (!tw) return;
     tw.error = null;
     tw.made = null;
+    tw.again = null;
     tw.kind = kind;
     tw.faces = 0;
     if (kind === 'empty') {
@@ -674,7 +675,10 @@ function teamHost(hosts, chosen) {
           tw.error = teamFailWords(out, { mac });
           tw.busy = false;
           tw.progress = null;
-          if (out.seated.length) tw.made = { channel: got.channel, title: got.title };
+          if (out.seated.length) {
+            tw.made = { channel: got.channel, title: got.title, ids: got.agents.map((a) => a.agent) };
+            tw.again = out;
+          }
           render();
           return;
         }
@@ -685,6 +689,43 @@ function teamHost(hosts, chosen) {
       if (ui.teamWiz !== tw) return;
       tw.busy = false;
       console.warn('[new team] start failed:', e);
+      tw.error = startFailWords(e?.message ?? e);
+      render();
+    }
+  }
+
+  /**
+   * Try again (0.19.9, P16): the agents that did not start, on the floor the
+   * team was given, in its folder; the ones that started are left alone.
+   * Each is sent under the id it was given the first time.
+   */
+  async function startAgain() {
+    const tw = ui.teamWiz;
+    if (!tw || tw.busy || !tw.again || !tw.made) return;
+    const was = tw.again;
+    const body = teamBody(tw);
+    body.agents = (body.agents ?? []).map((a, i) => ({ ...a, agent: tw.made.ids?.[i] ?? a.agent }));
+    body.again = { channel: tw.made.channel, agents: was.refused.map((r) => r.agent) };
+    tw.busy = true;
+    tw.error = null;
+    render();
+    try {
+      const got = await floorPost('team', body);
+      const out = got.agents?.length ? await waitForTeam(tw, got) : null;
+      if (ui.teamWiz !== tw) return;
+      tw.busy = false;
+      tw.progress = null;
+      if (out && out.refused.length) {
+        tw.again = { seated: [...was.seated, ...out.seated], refused: out.refused };
+        tw.error = teamFailWords(tw.again, { mac: /^\/Users\//.test(teamHost(tw.hosts, tw.hostId)?.home ?? '') });
+        render();
+        return;
+      }
+      close();
+      await window.floorGoTo?.(tw.made.channel);
+    } catch (e) {
+      if (ui.teamWiz !== tw) return;
+      tw.busy = false;
       tw.error = startFailWords(e?.message ?? e);
       render();
     }
@@ -789,6 +830,7 @@ function teamHost(hosts, chosen) {
     }
     if (act === 'choose') return chooseBase();
     if (act === 'start') return start();
+    if (act === 'again') return startAgain();
     if (act === 'create') return start();
     return undefined;
   });

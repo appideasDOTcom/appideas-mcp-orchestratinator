@@ -25,9 +25,13 @@ mkdirSync(process.env.USERPROFILE, { recursive: true });
 const QUIET = new Set(['node', 'taskkill', 'where', 'ps', 'git', 'sleep']);
 const shows = (f, a) => {
   const n = String(f).split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, '');
+  // host/deskjob.js's helper is the one PowerShell with no window that is
+  // sent encoded: it is let through by its own class name (0.19.9 P18).
+  if (n === 'powershell' && deskJob(a)) return false;
   if (n === 'powershell') return (a ?? []).some((x) => /EncodedCommand|-STA|Dialog|Forms/i.test(String(x)));
   return !QUIET.has(n);
 };
+const deskJob = (a) => { const i = (a ?? []).indexOf('-EncodedCommand'); if (i < 0) return false; try { const t = Buffer.from(String(a[i + 1]), 'base64').toString('utf16le'); return /public static class OrchDeskJob/.test(t) && !/Forms|Dialog|PresentationFramework/.test(t); } catch { return false; } };
 const allowed = (f, a) => {
   if (!shows(f, a)) return f;
   if (process.env.WIN_SUITE_REFUSED) try { appendFileSync(process.env.WIN_SUITE_REFUSED, `${f} ${(a ?? []).join(' ').slice(0, 120)}\n`); } catch { /* only a record */ }

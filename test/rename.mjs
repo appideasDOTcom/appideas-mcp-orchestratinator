@@ -251,12 +251,13 @@ try {
   console.log('\nanother id\'s old name, and a name in other capitals, are taken (0.19.8, QA #90 F4 and F6)');
   // cy is cal's old id; dot has no host, so nothing but the board refuses.
   const steal = await op('/api/admin/rename/agent', { channel: 'design', agent: 'dot', to: 'cy' });
-  eq([steal.status, steal.body.code], [409, 'taken'], 'dot renamed to cy, cal\'s old id, is refused as taken');
+  eq([steal.status, steal.body.code, steal.body.error], [409, 'name_used_before', 'cy is cal\'s old name.'], 'dot renamed to cy, cal\'s old id, is refused, naming whose old name it is (0.19.9, Q3: not "in use" with nobody of that name to be seen)');
   eq((await mcp('design', 'cy', 'whoami', {}, { fresh: true })).agent, 'cal', '…and cy still reaches cal');
-  eq((await op('/api/admin/rename/agent', { channel: 'design', agent: 'dot', to: 'CY' })).body.code, 'taken', 'so is CY, the old id in other capitals');
+  eq((await op('/api/admin/rename/agent', { channel: 'design', agent: 'dot', to: 'CY' })).body.code, 'name_used_before', 'so is CY, the old id in other capitals');
   eq((await op('/api/admin/rename/agent', { channel: 'design', agent: 'dot', to: 'BO' })).body.code, 'taken', 'dot renamed BO beside bo is refused as taken');
   await mcp('spare', 'sp', 'whoami');
-  eq((await op('/api/admin/rename/floor', { channel: 'spare', to: 'lab' })).body.code, 'taken', 'a floor renamed to lab, design\'s old id, is refused as taken');
+  const labOld = (await op('/api/admin/rename/floor', { channel: 'spare', to: 'lab' })).body;
+  eq([labOld.code, labOld.error], ['name_used_before', 'lab is design\'s old name.'], 'a floor renamed to lab, design\'s old id, is refused, naming whose (Q3)');
   eq((await op('/api/admin/rename/floor', { channel: 'spare', to: 'Design' })).body.code, 'taken', 'and one renamed Design beside design');
   eq([(await mcp('lab', 'bo', 'whoami', {}, { fresh: true })).channel, desk(await fl(), 'design', 'dot') ? 'dot' : null], ['design', 'dot'], 'nothing refused changed anything: lab is still design, dot still dot');
   eq((await op('/api/admin/rename/agent', { channel: 'spare', agent: 'sp', to: 'SP' })).status, 200, 'an agent may change its own capitals');

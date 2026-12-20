@@ -41,6 +41,13 @@ things behind it each look like they could be done more simply:
   (`rejoin`), so its panel does not flash a composer. So "ended" is not
   final, and the Recent list leaves out rooms open in a window
   (`floorOpenMeetings`) rather than trusting the column.
+- **In the app a close stands the meeting, and only the last window's close
+  does** (0.19.9, N3). With another window on the room (the other side of a
+  shared floor) that side just leaves. A reload by hand (View, Reload) reads
+  as a close as the page goes, so the reloaded page keeps the same window id
+  (`POP_ID`, kept in `sessionStorage` for a `reload` navigation alone) and
+  the board takes the stand back when that id speaks again
+  (`takeStandBack`).
 - **Resume reuses the room's row, and asks before it reopens.** A new row
   per resume filled the list with copies of one room. The host's
   conversation list is asked first: `reopen` of an id gone from disk makes

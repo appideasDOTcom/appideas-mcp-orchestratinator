@@ -248,9 +248,20 @@ app.use((req, res, next) => {
 // and every route after it reads the names the board files things under.
 // Nothing to do on a board that has never renamed anything.
 const ALIAS_HEADERS = [['x-channel', 'x-agent'], ['x-orchestratinator-channel', 'x-orchestratinator-agent']];
-function aliasPair(o, ck = 'channel', ak = 'agent') {
+// And a floor named in other capitals is that floor (0.19.9, G3), at the
+// doors that take a name as somebody wrote it in a binding: MCP, the hooks
+// and a host. Without it `Alpha` beside `alpha` made a second floor, which
+// for a guest was filed in the default building. Not the page's routes,
+// which send names the board gave them, and not a restore, whose floor is
+// the file's.
+const CASE_DOORS = /^\/(mcp|api\/ingest|api\/host)(\/|$)/;
+function meantNames(channel, agent, fold) {
+  const r = store.resolveAlias(channel, agent);
+  return fold ? { ...r, channel: store.floorInCase(r.channel) } : r;
+}
+function aliasPair(o, fold = false, ck = 'channel', ak = 'agent') {
   if (!o || typeof o !== 'object' || typeof o[ck] !== 'string') return;
-  const r = store.resolveAlias(o[ck].trim(), typeof o[ak] === 'string' ? o[ak].trim() : o[ak]);
+  const r = meantNames(o[ck].trim(), typeof o[ak] === 'string' ? o[ak].trim() : o[ak], fold);
   if (r.channel !== o[ck].trim()) o[ck] = r.channel;
   if (typeof o[ak] === 'string' && r.agent !== o[ak].trim()) o[ak] = r.agent;
 }
@@ -265,16 +276,20 @@ function aliasPair(o, ck = 'channel', ak = 'agent') {
 // desk or floor (QA, #90 F1).
 const NAMES_MADE = new Set(['/api/floor/desk', '/api/floor/team']);
 app.use((req, _res, next) => {
-  if (!store.hasAliases()) return next();
+  // A host from before renames can't be told the board's spelling, so what
+  // it says stays as written (below, and /api/host/register).
+  const hostId = req.body?.host_id ?? req.query?.host_id;
+  const fold = CASE_DOORS.test(req.path) && (!req.path.startsWith('/api/host/') || store.hostTakesRenames(String(hostId ?? '')));
+  if (!store.hasAliases() && !fold) return next();
   if (NAMES_MADE.has(req.path) && req.method === 'POST') return next();
   for (const [ch, ag] of ALIAS_HEADERS) {
     if (typeof req.headers[ch] !== 'string') continue;
     const was = { channel: req.headers[ch], agent: req.headers[ag] };
-    aliasPair(was);
+    aliasPair(was, fold);
     req.headers[ch] = was.channel;
     if (typeof was.agent === 'string') req.headers[ag] = was.agent;
   }
-  aliasPair(req.query);
+  aliasPair(req.query, fold);
   // The stream's several-desk form (issue #19): `desks` is a JSON list of
   // [channel, agent] pairs, each read as the single form's pair is (QA, #90
   // F3: after bo→b3, desks=[["lab","bo"]] got no events while
@@ -293,7 +308,7 @@ app.use((req, _res, next) => {
   }
   const b = req.body;
   if (b && typeof b === 'object' && !Buffer.isBuffer(b)) {
-    aliasPair(b);
+    aliasPair(b, fold);
     // Agents named beside one floor: in a list (bulk routes, a meeting's
     // create), or beside a meeting named by its id alone, whose floor is the
     // meeting's (send's `to`, a participants save's `add`/`remove`/`absent`,
@@ -309,7 +324,10 @@ app.use((req, _res, next) => {
       for (const k of ['agents', 'to', 'add', 'remove', 'absent']) if (Array.isArray(b[k])) b[k] = b[k].map(one);
       if (meetingId != null && typeof b.agent === 'string') b.agent = one(b.agent);
     }
-    for (const list of [b.desks, b.events]) if (Array.isArray(list)) for (const d of list) aliasPair(d);
+    // A registration's desks keep their capitals here: the route folds them
+    // itself, to tell the host which spelling the board has.
+    if (Array.isArray(b.desks)) for (const d of b.desks) aliasPair(d);
+    if (Array.isArray(b.events)) for (const d of b.events) aliasPair(d, fold);
   }
   next();
 });
@@ -573,6 +591,7 @@ app.post('/mcp', async (req, res) => {
       guest: req.relay?.role === 'guest',
       // An old id named in a tool's arguments, after a rename (0.18.4).
       resolveAlias: store.resolveAlias,
+      floorInCase: store.floorInCase,
     };
 
     transport = new StreamableHTTPServerTransport({

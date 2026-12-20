@@ -1,0 +1,175 @@
+/**
+ * A Job object for each desk's Claude Code, on Windows (0.19.9 P18).
+ *
+ * The host ends a desk with `taskkill /PID <claude> /T /F` (Agent.kill,
+ * endLeftover), which walks parent links. A Bash tool's command run in the
+ * background, by `&` or by Claude Code's run_in_background, is started by
+ * a bash that exits at once, so its process has no parent left to walk
+ * from: on 2.1.346 both `sleep 911 &` and a run_in_background `sleep 912`
+ * outlived the desk that taskkill /T had ended (core-windows, measured
+ * through stream-JSON as a desk runs). A job is inherited at creation, not
+ * walked, so a desk's Claude Code put in a job of its own takes every
+ * process it ever starts with it: both sleeps, both bashes and Claude Code
+ * itself were in the job, and TerminateJobObject left none of them. Claude
+ * Code does not start anything with CREATE_BREAKAWAY_FROM_JOB (a job that
+ * forbids it ran both commands), and AssignProcessToJobObject takes a
+ * claude.exe already in Node's own job (jobs nest on Windows 8 and later).
+ *
+ * Node has no call for jobs, so one hidden PowerShell per host makes them,
+ * its C# given as text (a .ps1 goes to powershell as text: an asar path is
+ * one it cannot open), and is told by a line on its input. Each job is
+ * named by the desk's pid in this logon's namespace, so a later run of the
+ * host reaches the job of a desk an earlier run left (Host.adoptLeftover,
+ * endLeftover). Windows takes an object's name away with its last handle
+ * (the job lives on while a process is in it, but nameless: measured, a
+ * later helper found nothing), so a copy of the handle is put in the desk's
+ * own Claude Code, and the name lasts as long as the desk does.
+ *
+ * Deliberately NOT kill-on-close. A desk outlives a host that was killed
+ * (0.19.7 item 6: detached, so it finishes its turn and the next run takes
+ * it up), and the helper is the host's child, so a job that ended with its
+ * last handle would end every desk with the host, or with a PowerShell
+ * somebody ended in Task Manager. So a job ends only when the host ends that
+ * desk, or once that desk's Claude Code has gone (what it left running goes
+ * with it, as its own stop would on a Mac).
+ *
+ * Anything that fails here leaves today's behaviour: Agent.kill still runs
+ * taskkill /T after the job, and a helper that cannot start is said once in
+ * the host log, never on a desk.
+ */
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { join } from 'node:path';
+import { warn } from './log.js';
+
+const PS = String.raw`
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+Add-Type -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public static class OrchDeskJob {
+  [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr a, string n);
+  [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern IntPtr OpenJobObject(uint acc, bool inh, string n);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr OpenProcess(uint acc, bool inh, uint pid);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr proc);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool TerminateJobObject(IntPtr job, uint code);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool DuplicateHandle(IntPtr sp, IntPtr h, IntPtr tp, out IntPtr th, uint acc, bool inh, uint opt);
+  static Dictionary<uint, IntPtr> held = new Dictionary<uint, IntPtr>();
+  static string Name(uint pid) { return "Local\\orchestratinator-desk-" + pid; }
+  public static string Hold(uint pid) {
+    IntPtr job;
+    if (!held.TryGetValue(pid, out job)) {
+      job = CreateJobObject(IntPtr.Zero, Name(pid));
+      if (job == IntPtr.Zero) return "no job " + Marshal.GetLastWin32Error();
+      held[pid] = job;
+    }
+    // PROCESS_SET_QUOTA | PROCESS_TERMINATE, what assigning takes, and
+    // PROCESS_DUP_HANDLE for the copy below
+    IntPtr p = OpenProcess(0x0100 | 0x0001 | 0x0040, false, pid);
+    if (p == IntPtr.Zero) return "no process " + Marshal.GetLastWin32Error();
+    bool ok = AssignProcessToJobObject(job, p);
+    int e = Marshal.GetLastWin32Error();
+    // A copy of the handle inside the desk's own process, never used there:
+    // Windows takes a name away with the last handle, so without it the
+    // name went with this helper and a later run found nothing.
+    IntPtr copy;
+    if (ok) DuplicateHandle(GetCurrentProcess(), job, p, out copy, 0, false, 2);
+    CloseHandle(p);
+    return ok ? "held" : "not assigned " + e;
+  }
+  public static string End(uint pid) {
+    IntPtr job;
+    bool mine = held.TryGetValue(pid, out job);
+    // JOB_OBJECT_TERMINATE: an earlier run's job, by its name
+    if (!mine) job = OpenJobObject(0x0008, false, Name(pid));
+    if (job == IntPtr.Zero) return "none";
+    bool ok = TerminateJobObject(job, 1);
+    int e = Marshal.GetLastWin32Error();
+    CloseHandle(job);
+    held.Remove(pid);
+    return ok ? "ended" : "not ended " + e;
+  }
+}
+"@
+[Console]::Out.WriteLine('ready')
+while ($true) {
+  $line = [Console]::In.ReadLine()
+  if ($line -eq $null) { break }
+  $w = $line.Split(' ')
+  $said = 'unknown'
+  try {
+    if ($w[0] -eq 'hold') { $said = [OrchDeskJob]::Hold([uint32]$w[1]) }
+    elseif ($w[0] -eq 'end') { $said = [OrchDeskJob]::End([uint32]$w[1]) }
+  } catch { $said = 'failed ' + $_.Exception.Message }
+  [Console]::Out.WriteLine($w[0] + ' ' + $w[1] + ' ' + $said)
+}
+`;
+
+const ANSWER_MS = 10_000;
+let helper = null;
+let failedSaid = false;
+const waits = new Map(); // `${verb} ${pid}` -> [resolve]
+
+const on = () => process.platform === 'win32' && process.env.ORCH_DESK_JOBS !== 'off';
+const powershell = () => join(process.env.SystemRoot || process.env.SYSTEMROOT || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+
+function started() {
+  if (helper) return helper;
+  const script = Buffer.from(PS, 'utf16le').toString('base64');
+  let child;
+  try {
+    child = spawn(powershell(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', script], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  } catch (err) { said(err.message); return null; }
+  helper = child;
+  let stderr = '';
+  child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-600); });
+  child.stdin.on('error', () => { /* exit says it */ });
+  child.on('error', (err) => said(err.message));
+  child.on('exit', (code) => {
+    if (helper === child) helper = null;
+    if (code) said(`PowerShell ended with ${code}${stderr.trim() ? `: ${stderr.trim().split(/\r?\n/)[0]}` : ''}`);
+    for (const [, list] of waits) for (const r of list) r(null);
+    waits.clear();
+  });
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    const [verb, pid, ...rest] = line.trim().split(' ');
+    const what = rest.join(' ');
+    if (verb === 'hold' && what !== 'held') said(`pid ${pid}: ${what}`);
+    const list = waits.get(`${verb} ${pid}`);
+    if (list?.length) { list.shift()(what); if (!list.length) waits.delete(`${verb} ${pid}`); }
+  });
+  // Never kept alive for its own sake: a host with no desks left exits.
+  child.unref(); child.stdout.unref?.(); child.stderr.unref?.(); child.stdin.unref?.();
+  return child;
+}
+
+function said(why) {
+  if (failedSaid) return;
+  failedSaid = true;
+  warn(`a desk's processes could not be put in a job of its own (${why}); a desk is ended by taskkill, and what its tools ran in the background may outlive it`);
+}
+
+function ask(verb, pid) {
+  const h = started();
+  if (!h || !Number.isInteger(pid) || pid <= 0) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const key = `${verb} ${pid}`;
+    const timer = setTimeout(() => resolve(null), ANSWER_MS);
+    timer.unref();
+    const list = waits.get(key) ?? [];
+    list.push((v) => { clearTimeout(timer); resolve(v); });
+    waits.set(key, list);
+    try { h.stdin.write(`${key}\n`); } catch { resolve(null); }
+  });
+}
+
+/** Put a desk's Claude Code in a job of its own. Resolves 'held', or why not, or null. */
+export const holdDesk = (pid) => (on() ? ask('hold', pid) : Promise.resolve(null));
+/** End everything in a desk's job, this run's or an earlier one's. Resolves 'ended', 'none', or null. */
+export const endDesk = (pid) => (on() ? ask('end', pid) : Promise.resolve(null));
+/** For the suites. */
+export function stopHelper() { const h = helper; helper = null; failedSaid = false; try { h?.stdin.end(); } catch { /* gone */ } }

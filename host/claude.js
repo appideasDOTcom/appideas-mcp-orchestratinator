@@ -24,6 +24,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { readDesk } from './identity.js';
 import { configPath } from './seats.js';
 import { log, warn } from './log.js';
+import { endDesk } from './deskjob.js';
 import { bounded } from './exec.js';
 
 const run = bounded;
@@ -290,7 +291,9 @@ export async function roster() {
  */
 const starts = new Map();
 const startKeepMs = () => Number(process.env.ORCH_START_KEEP_MS ?? 30_000);
+const startRetryMs = () => Number(process.env.ORCH_START_RETRY_MS ?? 30_000);
 let startsFailedAt = 0;
+let startsWarned = false;
 let startsLookup = null;
 async function lookupStarts(pids) {
   startLookups++;
@@ -311,7 +314,7 @@ const checksStarts = () => process.platform === 'win32' || !!process.env.ORCH_ST
 let checking = null;
 async function checkStarts(pids) {
   if (checking) return checking;
-  if (Date.now() - startsFailedAt < 30_000) return;
+  if (Date.now() - startsFailedAt < startRetryMs()) return;
   checking = (async () => {
     try {
       const got = await lookupStarts(pids);
@@ -319,6 +322,11 @@ async function checkStarts(pids) {
       for (const pid of pids) starts.set(pid, { ft: got.get(pid) ?? null, at });
     } catch (err) {
       startsFailedAt = Date.now();
+      // Once a run. The retry every 30 s stays, but a PowerShell that kept
+      // failing wrote this line twice a minute for as long as the host ran
+      // (0.19.9 Q1).
+      if (startsWarned) return;
+      startsWarned = true;
       warn(`the start times of Claude Code's processes could not be read (${err.message}); a session file is believed while its pid is alive`);
     } finally { checking = null; }
   })();
@@ -326,7 +334,7 @@ async function checkStarts(pids) {
 }
 /** For the suites: how often the start times were looked up. */
 export let startLookups = 0;
-export function forgetStarts() { starts.clear(); startsFailedAt = 0; startLookups = 0; }
+export function forgetStarts() { starts.clear(); startsFailedAt = 0; startsWarned = false; startLookups = 0; }
 
 /** Signal 0 is the portable "are you there". EPERM means yes, just not ours. */
 function alive(pid) {
@@ -350,6 +358,37 @@ function alive(pid) {
  * isn't there at all, so the caller can fall back rather than conclude that
  * nothing is running.
  */
+/**
+ * Which of these sessions are another host's desk processes (0.19.9, G1): a
+ * Claude Code started with a binding file of its own (`--mcp-config
+ * …/seats/<name>.<hash>.mcp.json`, seats.js) speaks as the desk in that file,
+ * on the board that file names, never as the folder's own desk. A guest's
+ * second session of its own board's agent is one: the guest's host runs it in
+ * the folder the own board's host has a desk on, and read as anybody else's
+ * process the folder's desk went "held elsewhere" and followed its
+ * conversation. `ours`: the pids this host runs, not asked about. Only a
+ * `sdk-cli` session is asked: a terminal or an editor is not one. A command
+ * line that cannot be read is asked again, and counts as anybody's meanwhile.
+ */
+const SEAT_ARG = /--mcp-config[= ].*[\\/]seats[\\/][^\\/]+\.[0-9a-f]{8}\.mcp\.json/;
+const seatKnown = new Map();
+export async function othersSeats(sessions, ours = new Set()) {
+  const found = new Set();
+  const live = new Set();
+  for (const s of sessions) {
+    if (s.entrypoint !== 'sdk-cli' || ours.has(s.pid)) continue;
+    const k = `${s.pid} ${s.startedAt ?? ''}`;
+    live.add(k);
+    if (!seatKnown.has(k)) {
+      const cmd = await commandLineOf(s.pid);
+      if (cmd) seatKnown.set(k, SEAT_ARG.test(cmd));
+    }
+    if (seatKnown.get(k)) found.add(s.pid);
+  }
+  for (const k of seatKnown.keys()) if (!live.has(k)) seatKnown.delete(k);
+  return found;
+}
+
 function readSessionFiles() {
   const dir = join(CLAUDE_HOME, 'sessions');
   let names;
@@ -472,7 +511,10 @@ export function noteDeskPids(file, rows) {
   } catch { return false; }
 }
 
-const commandLineOf = (pid) => bounded('ps', ['-o', 'command=', '-p', String(pid)], { timeout: 5000 })
+// Windows has no `ps`; PowerShell's CIM row has the same line.
+const commandLineOf = (pid) => (process.platform === 'win32'
+  ? bounded('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}').CommandLine`], { timeout: 10_000, windowsHide: true })
+  : bounded('ps', ['-o', 'command=', '-p', String(pid)], { timeout: 5000 }))
   .then((r) => String(r.stdout).trim(), () => null);
 
 /**
@@ -543,6 +585,9 @@ export async function endLeftover(pid, { graceMs = 5000 } = {}) {
   // signal there is TerminateProcess of the one pid, and leaves its tool running.
   if (process.platform === 'win32') {
     if (!alive(pid)) return false;
+    // Its job first, made by the run that started it (host/deskjob.js):
+    // what its tools started in the background is in it, and not in its tree.
+    await endDesk(pid);
     await bounded('taskkill', ['/PID', String(pid), '/T', '/F'], { timeout: 10_000, windowsHide: true }).catch(() => null);
     return true;
   }

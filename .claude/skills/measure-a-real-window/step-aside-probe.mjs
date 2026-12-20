@@ -118,7 +118,20 @@ row(!!held, 'the desk is held by the outside process, on its conversation', JSON
 const got = await until(async () => (await since(mark)).find((t) => t.role === 'assistant' && t.text?.includes('ASIDE-ONE')), 20_000);
 row(!!got, 'what was said there reaches the floor', JSON.stringify((await since(mark)).map((t) => [t.role, (t.text ?? '').slice(0, 40)])));
 row(own?.hosted?.session_id !== o.sid(), 'and it was not the desk\'s own conversation', `${own?.hosted?.session_id} vs ${o.sid()}`);
+
+// 0.19.9 (P1): the window it stepped aside for closes while another person's
+// Claude Code is open and silent in the folder. Until then the desk, running
+// nothing, followed the newest one in the folder, and moved to the silent one.
+console.log('the window it stepped aside for closes, with a silent one still open in the folder');
+const q = await person();
+row(!!q.listed, 'a second interactive Claude Code is open in the folder, silent', `pid ${q.pid}, ${q.sid()}`);
+await sleep(3000);
+const oSid = o.sid();
 await o.end();
+await sleep(6000);
+const stay = await desk();
+row((stay?.hosted?.held ?? null) === null && stay?.hosted?.session_id === oSid, 'the one it stepped aside for closed: the desk stays on that conversation, not the silent one\'s', JSON.stringify(stay?.hosted ?? {}));
+await q.end();
 row(!!(await until(async () => (await desk())?.hosted?.held === null || (await desk())?.hosted?.held === undefined, 20_000)), 'the outside process gone, nothing holds the desk');
 
 console.log('a desk that has been spoken to keeps its conversation');

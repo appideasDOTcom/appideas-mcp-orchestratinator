@@ -38,6 +38,7 @@
  */
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { holdDesk, endDesk } from './deskjob.js';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
@@ -283,6 +284,9 @@ export class Agent extends EventEmitter {
     this.child.stdin.on('error', () => { /* a write to a process that has left: exit says it */ });
     createInterface({ input: this.child.stdout }).on('line', (line) => this.line(line));
     this.child.on('exit', (code, signal) => this.gone({ code, signal }));
+    // In a job of its own on Windows, so what its tools start ends with it
+    // (host/deskjob.js, 0.19.9 P18).
+    this.held = process.platform === 'win32' && this.child.pid ? holdDesk(this.child.pid) : null;
     return this;
   }
 
@@ -524,6 +528,9 @@ export class Agent extends EventEmitter {
 
   gone(info) {
     if (this.exited) return;
+    // What its tools left running in the background goes with it, on Windows
+    // where nothing else reaches it (host/deskjob.js).
+    if (process.platform === 'win32' && this.child?.pid) endDesk(this.child.pid);
     // midTurn: it left with a turn running and no result for it.
     this.exited = { ...info, stderr: this.stderr.trim().slice(-600), midTurn: this.working };
     this.working = false;

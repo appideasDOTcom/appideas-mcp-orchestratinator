@@ -76,6 +76,8 @@
      and says what it saw, rather than turning forever; comfortably past the
      host's own timeout so a slow open is a slow open and not a lie. */
   const MOVE_MS = 90_000;
+  // How long a desk's host must owe it no reopen before a Resume behind one reads where it is (the board's RESUME_SETTLE_MS).
+  const MEET_SETTLE_MS = 3000;
   // How long a refused attach keeps its sentence on screen. Longer than a
   // flash, because that sentence usually carries the command the person now has
   // to type somewhere else, and it should not vanish while they read it.
@@ -1389,10 +1391,12 @@
    * A delivery note as the panel draws it: words, and files under them. A
    * note for files alone that wait on their way to the desk is named by its
    * first file's `<id>/<name>` (heldNoteText in host/uploads.js); drawn as
-   * that file, not as its id (P14, 0.19.8). The board's id is 24 hex.
+   * that file, not as its id (P14, 0.19.8). The board's id is 24 hex. Not
+   * only under `waits: 'file'`: one queued behind a leftover desk says no
+   * `waits` and is named the same way (0.19.9, N2).
    */
   function noteShown(note) {
-    const m = note?.waits === 'file' ? /^[0-9a-f]{24}\/([^\n/\\]+)$/.exec(String(note.text ?? '')) : null;
+    const m = /^[0-9a-f]{24}\/([^\n/\\]+)$/.exec(String(note?.text ?? ''));
     return m ? { text: '', files: [{ name: m[1] }] } : splitAttached(note?.text);
   }
 
@@ -5628,7 +5632,10 @@
     let failed = null;
     const pending = ui.moving && ui.moving.channel === channel && ui.moving.agent === agent ? ui.moving : null;
     if (pending) {
-      if (h?.held === LINK_SEAT[pending.act]) ui.moving = null;
+      // Or, for VS Code, the desk handed over with no conversation on disk
+      // (nobody had spoken to it) once its Claude Code has ended: no editor
+      // will ever hold it, and this spun for the whole MOVE_MS (0.19.9).
+      if (h?.held === LINK_SEAT[pending.act] || (pending.act === 'handback' && h?.handed_empty === true)) ui.moving = null;
       else if (Date.now() - pending.since > MOVE_MS) {
         // What was seen, not why it happened. If the host failed it has already
         // said so in its own error turn, right above this; all this line knows
@@ -7206,9 +7213,27 @@
       if (!d.hosted.live) return skip(`${who}'s host (${d.hosted.host}) is offline.`, true);
       if (d.hosted.held === 'editor') return skip(`${who}'s conversation is open in another app. One app holds a conversation at a time.`, true);
       const now = d.hosted.session_id ?? null;
-      if (!p.session_id || now === p.session_id) return { agent: p.agent, persona: who, act: 'join', session_id: now };
-      return { agent: p.agent, persona: who, act: 'reopen', session_id: p.session_id, from: now };
+      // On it, and staying: a reopen still on its way (the wrong meeting
+      // reopened and ended a moment ago) is about to take it off again, so
+      // it is asked for like any other, behind that one (0.19.9, P6; the
+      // board's resumePlan does the same for a phone).
+      const behind = !!d.hosted.reopening;
+      if (!p.session_id || (now === p.session_id && !behind)) return { agent: p.agent, persona: who, act: 'join', session_id: now };
+      return { agent: p.agent, persona: who, act: 'reopen', session_id: p.session_id, from: now, ...(behind ? { behind } : {}) };
     });
+  }
+
+  /**
+   * Where a Resume's reopen stands (0.19.9, P6). `settled` once the desk's
+   * host has owed it no reopen for `settleMs`, or at once when it was not
+   * behind another; `back` when it is then on the conversation asked for.
+   * Before that, where it is may be the earlier reopen's doing. Moves
+   * `r.quietAt`.
+   */
+  function reopenStands(r, hosted, now, settleMs) {
+    if (hosted?.reopening) r.quietAt = null; else r.quietAt ??= now;
+    const settled = !r.behind || now - r.quietAt >= settleMs;
+    return { settled, back: settled && (hosted?.session_id ?? null) === r.sessionId };
   }
 
   /* ---------- auto-nudge: what the page decides ---------- */
@@ -7757,7 +7782,18 @@
    *                  nudged { channel, agent, text, bulk, rec }  a nudge sent here
    *                  focus  { channel, agent }            come to the front
    */
-  const POP_ID = Math.random().toString(36).slice(2);
+  // A room window's id survives a reload by hand (0.19.9, N3): the desktop
+  // app's page cannot tell that from a close as it goes, and says `stand`
+  // (standHere); speaking again under the same id is what takes it back.
+  const RELOADED_KEY = 'orch.meeting.window';
+  const POP_ID = (() => {
+    try {
+      const was = sessionStorage.getItem(RELOADED_KEY);
+      sessionStorage.removeItem(RELOADED_KEY);
+      if (was && performance.getEntriesByType('navigation')[0]?.type === 'reload') return was;
+    } catch { /* storage blocked: a new id */ }
+    return Math.random().toString(36).slice(2);
+  })();
   const outKey = (channel, agent) => `${channel}|${agent}`;
   const bc = (() => { try { return new BroadcastChannel('orch.popouts'); } catch { return null; } })();
   const say = (msg) => { try { bc?.postMessage(msg); } catch { /* the channel is gone with the page */ } };
@@ -8541,7 +8577,7 @@
     }
     await meetingJoin(step.agent, {
       since, quiet: true, keep: true,
-      reopen: { sessionId: step.session_id, from: step.from ?? null, since: Date.now(), base: d?.last_turn?.id ?? 0 },
+      reopen: { sessionId: step.session_id, from: step.from ?? null, since: Date.now(), base: d?.last_turn?.id ?? 0, behind: !!step.behind, quietAt: null },
     });
   }
 
@@ -8597,27 +8633,35 @@
     }
   }
 
-  /** A reopen in flight, against the payload: landed, refused by the host, the host opening another, or out of time. */
+  /**
+   * A reopen in flight, against the payload: landed, refused by the host,
+   * the host opening another, or out of time. `behind` another reopen of the
+   * desk (P6): until its host owes none for MEET_SETTLE_MS, being on the
+   * conversation is no answer, an error may be the earlier one's, and the
+   * conversation it is on may be the earlier one's (settleResumes' rule).
+   */
   async function meetingSettleReopen(p, d) {
     const r = p.reopen;
     const who = d?.persona ?? p.agent;
     const sid = d?.hosted?.session_id ?? null;
-    if (sid === r.sessionId) {
+    const { settled, back } = reopenStands(r, d?.hosted, Date.now(), MEET_SETTLE_MS);
+    if (back) {
       p.reopen = null;
       meetingNote(`${who} is back on its conversation.`);
       return;
     }
     // The host's refusal is an error turn, filed under whatever conversation
     // the desk had, so it is read unscoped rather than through the room's view.
-    try {
+    if (settled) try {
       const got = await fetch(`./api/floor/turns?channel=${encodeURIComponent(ui.meeting.channel)}&agent=${encodeURIComponent(p.agent)}&since=${r.base}&limit=100`).then((x) => x.json());
-      const err = (got.rows ?? []).find((t) => t.role === 'error');
+      const errs = (got.rows ?? []).filter((t) => t.role === 'error');
+      const err = r.behind ? errs.at(-1) : errs[0];
       // Marked absent before it is removed: the remove saves the record,
       // and the board keeps an absent desk only from the record it had.
       if (err) { meetingMissed(p.agent, `${who} was not reopened: ${err.text}`, true); meetingRemove(p.agent, null); return; }
     } catch { /* asked again next poll */ }
     const real = !!sid && !String(sid).startsWith('host:');
-    if (real && sid !== r.from) {
+    if (settled && real && sid !== r.from) {
       meetingRemove(p.agent, `${who}'s conversation could not be opened, and its host opened another one instead, so it is not in this meeting room.`);
       return;
     }
@@ -8846,6 +8890,7 @@
     const m = ui.meeting;
     if (!m || m.phase === 'ended' || m.phase === 'failed') return;
     if (m.id) {
+      if (!reload) try { sessionStorage.setItem(RELOADED_KEY, POP_ID); } catch { /* storage blocked: a reload by hand leaves it standing */ }
       try {
         fetch('./api/floor/meeting/end', {
           method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: m.id, final: false, ...(reload ? { reload: true } : { stand: true }), window: POP_ID }),

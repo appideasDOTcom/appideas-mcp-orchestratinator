@@ -167,7 +167,8 @@ export function makeRenamer(db, logAdmin) {
    */
   function aliasOfAnother(kind, channel, to, from) {
     const rows = db.prepare(`SELECT new FROM id_aliases WHERE kind = ? AND channel = ? AND old = ? COLLATE NOCASE`).all(kind, channel, to);
-    return rows.some((r) => r.new !== from && (kind === 'channel' ? floorHeld(r.new) : agentHeld(channel, r.new)));
+    // The id it now stands for, so the refusal can name it (0.19.9, Q3).
+    return rows.find((r) => r.new !== from && (kind === 'channel' ? floorHeld(r.new) : agentHeld(channel, r.new)))?.new ?? null;
   }
 
   /**
@@ -201,7 +202,9 @@ export function makeRenamer(db, logAdmin) {
     if (!ID_RE.test(to)) return { error: 'bad_name' };
     if (from === to) return { error: 'same' };
     if (!floorHeld(from)) return { error: 'no_floor' };
-    if (floorTaken(to, from) || aliasOfAnother('channel', '', to, from)) return { error: 'taken' };
+    if (floorTaken(to, from)) return { error: 'taken' };
+    const floorHolder = aliasOfAnother('channel', '', to, from);
+    if (floorHolder) return { error: 'name_used_before', holder: floorHolder };
     for (const t of CHANNEL_TABLES) db.prepare(`UPDATE ${t} SET channel = ? WHERE channel = ?`).run(to, from);
     db.prepare('UPDATE admin_events SET channel = ? WHERE channel = ?').run(to, from);
     rewriteLayouts(from, to);
@@ -229,7 +232,9 @@ export function makeRenamer(db, logAdmin) {
     if (!ID_RE.test(to)) return { error: 'bad_name' };
     if (from === to) return { error: 'same' };
     if (!agentHeld(channel, from)) return { error: 'no_agent' };
-    if (agentTaken(channel, to, from) || aliasOfAnother('agent', channel, to, from)) return { error: 'taken' };
+    if (agentTaken(channel, to, from)) return { error: 'taken' };
+    const holder = aliasOfAnother('agent', channel, to, from);
+    if (holder) return { error: 'name_used_before', holder };
     const run = (sql, ...a) => db.prepare(sql).run(...a);
     for (const t of AGENT_TABLES) run(`UPDATE ${t} SET agent = ? WHERE channel = ? AND agent = ?`, to, channel, from);
     run('UPDATE desk_twins SET base = ? WHERE channel = ? AND base = ?', to, channel, from);

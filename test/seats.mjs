@@ -681,6 +681,30 @@ try {
   assert(ON(SC, 'quinn').test(a.answer ?? '') && (a.answer ?? '').endsWith(sidC), 'the seat\'s next message resumes its own conversation, not the editor\'s', a);
   eq(starts().slice(startsNow).map((s) => [s.me?.channel, flag(s, '--resume'), !!s.refused]), [[SC, sidC, false]], 'one process started for it, on its own');
 
+  // Another host's desk process in this folder (0.19.9, G1): a guest's second
+  // session of this computer's own board's agent. Its command line names a
+  // binding file of its own. The second of these has none, and is anybody's.
+  console.log('\n  another host\'s desk in the folder');
+  {
+    await until(async () => ((await desk(SB, 'quinn'))?.hosted?.held ? null : true), 8000);
+    const before = (await desk(SB, 'quinn'))?.hosted?.session_id;
+    const inRoster = async (extra, sessionId) => {
+      const p = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', '--', ...extra], { stdio: 'ignore' });
+      writeFileSync(`${CLAUDE_HOME}/sessions/${p.pid}.json`, JSON.stringify({ pid: p.pid, sessionId, cwd: canonical(REPO), kind: 'interactive', entrypoint: 'sdk-cli', startedAt: Date.now() }));
+      return p;
+    };
+    const gone = (p) => { p.kill('SIGKILL'); try { unlinkSync(`${CLAUDE_HOME}/sessions/${p.pid}.json`); } catch { /* gone */ } };
+    const theirs = await inRoster(['--mcp-config', `${FIX}/their profile/seats/other_quinn-2.0123abcd.mcp.json`], 'their-conversation');
+    await sleep(3500);
+    const d = (await desk(SB, 'quinn'))?.hosted;
+    eq([d?.held ?? null, d?.session_id === before], [null, true], 'the folder\'s desk is not held by it, and stays on its own conversation');
+    gone(theirs);
+    const plain = await inRoster([], before);
+    assert(!!await until(async () => ((await desk(SB, 'quinn'))?.hosted?.held === 'editor' ? true : null), 8000), 'one with no binding file of its own still holds the desk', (await desk(SB, 'quinn'))?.hosted);
+    gone(plain);
+    await until(async () => ((await desk(SB, 'quinn'))?.hosted?.held ? null : true), 8000);
+  }
+
   // The operator renames a seat's agent on the board (0.18.4, 2026-12-10).
   // This suite's board has no rename of its own (built beside this half), so
   // the host's work is put in its outbox directly. Its process keeps running

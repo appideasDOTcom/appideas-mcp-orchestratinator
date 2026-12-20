@@ -593,7 +593,7 @@ class Host {
     if (waiting.length && !this.legacyWaiting) for (const w of waiting) log(`left the tmux window an earlier version ran ${w.cwd} in (pid ${w.pid}) to finish its turn; the floor takes it over when it ends`);
     this.legacyWaiting = waiting.length > 0;
   }
-  seatPids() { return new Set([...this.desks.values()].filter((d) => d.running && d.seat).map((d) => d.proc.pid)); }
+  seatPids() { return new Set([...[...this.desks.values()].filter((d) => d.running && d.seat).map((d) => d.proc.pid), ...(this.theirSeats ?? [])]); }
 
   /** A seat's own binding file, which its Claude Code is started with; none for a folder's own desk. */
   /**
@@ -1016,10 +1016,14 @@ class Host {
       try { this.resuming = await W.resumingProcesses(); } catch { this.resuming = new Map(); }
     }
     for (const desk of this.desks.values()) desk.resuming = this.resuming ?? new Map();
+    // Another host's desk in one of these folders (a guest's host, or this
+    // computer's own beside it) is nobody holding the folder's desk (G1).
+    const folders = new Set([...this.desks.values()].filter((d) => !d.seat).map((d) => d.cwd));
+    this.theirSeats = await W.othersSeats([...folders].flatMap((cwd) => byCwd.get(cwd) ?? []), new Set(ours.keys()));
     for (const desk of this.desks.values()) {
       // A seat's are its own process's only; the folder's own desk has the
       // rest, an editor's or a terminal's included (host/seats.js).
-      const live = (byCwd.get(desk.cwd) ?? []).filter((s) => (desk.seat ? ours.get(s.pid) === desk : !ours.has(s.pid) || ours.get(s.pid) === desk));
+      const live = (byCwd.get(desk.cwd) ?? []).filter((s) => (desk.seat ? ours.get(s.pid) === desk : ours.get(s.pid) === desk || (!ours.has(s.pid) && !this.theirSeats.has(s.pid))));
       try { await desk.watch(live); } catch (err) { warn(`${desk.label}: ${err.message}`); }
     }
   }
@@ -1458,8 +1462,9 @@ class Host {
    * repository's root is bound as. A root bound by hand under another name
    * would be a second server in this desk's Claude Code; not seen. A take, a team's
    * agent, an import and a move all come here; a release does not (the
-   * folder holds none of the other instance's binding). It opens on a new
-   * conversation, as a seat does: the folder's newest may be another desk's.
+   * folder holds none of the other instance's binding). It opens on the
+   * desk's own last conversation here when the board names one (D2), else
+   * on a new one, as a seat does: the folder's newest may be another desk's.
    */
   async bindOwn(item, dir, scoped, fail, rebound) {
     const { channel, agent } = item;
@@ -1503,7 +1508,13 @@ class Host {
     await this.register();
     await this.emit({ type: 'bound', channel, agent, cwd: dir, scope: 'seat', session_id: null, from: p.from ?? null, released_from: null }, true);
     if (p.open === false) return undefined;
-    await this.reopen(desk, { sessionId: null });
+    // Its own last conversation here, when the board names one and it is not
+    // a move (D2, 0.19.9): named by the desk's own names, so not another
+    // desk's newest. resumable() takes it only with turns in its transcript,
+    // and for a seat never falls back to the folder's newest.
+    const own = !p.from && typeof p.session_id === 'string' && p.session_id ? p.session_id : null;
+    const back = own ? await W.resumable(desk.where, own, { seatPids: this.seatPids() }) : { id: null };
+    await this.reopen(desk, { sessionId: back.id ?? null });
     return undefined;
   }
 
@@ -2515,11 +2526,24 @@ class Host {
           this.emit({ type: 'error', channel: desk.channel, agent: desk.agent, code: 'editor_cannot_open', message: W.EDITOR_CANNOT_OPEN }, true);
           break;
         }
+        // Nothing on disk to open (nobody has spoken to the desk): said on
+        // the desk's holder once its Claude Code has ended (Desk.report).
+        desk.handedEmpty = !id || !(await W.transcriptSize(W.transcriptPath(desk.cwd, id))) ? { id: id ?? null } : null;
         desk.handOff(id);
         await desk.stop();
         desk.handedOffAt = Date.now();
-        const opened = await W.openInEditor({ sessionId: id, cwd: desk.cwd });
-        if (!opened.ok) this.emit({ type: 'error', channel: desk.channel, agent: desk.agent, message: opened.error }, true);
+        desk.report();
+        // Started and not awaited: on a Mac and on Linux it waits 3 s between
+        // the folder and the link (FOLDER_FIRST_MS), about as long on Windows,
+        // and every other desk's messages on this host waited behind it on
+        // this line. This desk's own next start waits for it instead
+        // (Desk.ensure), so the floor never resumes the conversation while
+        // VS Code is being handed it. A failure is said as before.
+        const opening = W.openInEditor({ sessionId: id, cwd: desk.cwd })
+          .then((opened) => { if (!opened.ok) this.emit({ type: 'error', channel: desk.channel, agent: desk.agent, message: opened.error }, true); })
+          .catch((err) => warn(`${desk.label}: Open in VS Code: ${err.message}`))
+          .finally(() => { if (desk.opening === opening) desk.opening = null; });
+        desk.opening = opening;
         break;
       }
       case 'open': {

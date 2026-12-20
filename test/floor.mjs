@@ -1241,6 +1241,23 @@ try {
   assert(!('folders' in (fl.hosts.find((h) => h.host_id === 'h-open') ?? {})), 'the list itself stays off the payload every page polls');
   await registerWith({ roots: ['/repo'], folders: offered });
 
+  // Take a desk's suggestion for a folder with no binding: the agent that
+  // last worked in it (costmo, 2026-12-20). An agent seated in another
+  // folder now would be moved, not brought back, so it is not proposed. On
+  // its own floor, so no count below sees these desks.
+  {
+    const LF = 'lastfloor';
+    const ingest = (b) => fetch(`${HOST}/api/ingest`, { method: 'POST', headers: HK, body: JSON.stringify({ channel: LF, hook_event_name: 'SessionStart', source: 'startup', ...b }) });
+    await ingest({ agent: 'lastling-old', session_id: 's-last-1', cwd: '/repo/lastling' });
+    await new Promise((r) => setTimeout(r, 1100));
+    await ingest({ agent: 'lastling', session_id: 's-last-2', cwd: '/repo/lastling' });
+    eq((await folders()).last?.['/repo/lastling'], { agent: 'lastling', channel: LF }, 'the folders list names the agent that last worked in each folder, the newer of two');
+    await register({ channel: LF, agent: 'lastling', cwd: '/repo/moved-on' });
+    eq((await folders()).last?.['/repo/lastling'] ?? null, null, 'and none for a folder whose last agent is seated in another folder now');
+    known.delete('lastling');
+    await registerWith({ roots: ['/repo'], folders: offered });
+  }
+
   // A Windows host's paths are drive paths, and every check above was
   // `startsWith('/')`: the board dropped its roots and folders, and Take a
   // desk on it offered nothing (pc-developer, 2026-11-20). A drive path is
@@ -1883,6 +1900,12 @@ try {
     eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 5, used: 4, boards: [lb] } }), 'Studio Mac'),
       'Your seat is on Studio PC. To use Studio Mac from here, choose Move seat here in its Orchestratinator app\u2019s Settings.', 'and its words name the computer, as with one seat');
     eq(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 5, used: 6, boards: [lb] } }).several, true, 'more used than total (a count catching up) reads as all in use');
+    // N1 (0.19.9): a guest's board its owner has paused is an answer, said at
+    // once in the desktop's words, never "Reconnecting…" then "isn't answering".
+    eq([m.refusalOf(403, { error: 'sharing_paused' })?.code, m.refusalOf(403, { error: 'invitation_paused' })?.code, m.refusalOf(503, { error: 'sharing_paused' })],
+      ['sharing_paused', 'invitation_paused', null], 'N1: a 403 sharing_paused or invitation_paused is a refusal; another status is not');
+    eq([m.refusalWords(m.refusalOf(403, { error: 'sharing_paused' }), 'Studio Mac'), m.refusalWords(m.refusalOf(403, { error: 'invitation_paused' }), 'Studio Mac')],
+      ['Its owner has paused sharing. Nothing has been deleted.', 'Its owner\u2019s invitations are paused until their plan is renewed.'], 'N1: each in its own words');
     eq(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 5 } }).several, false, 'a count with no used is not read as all in use');
     eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 1, used: 1, boards: [lb] } }), 'Studio Mac'),
       'Your seat is on Studio PC. To use Studio Mac from here, choose Move seat here in its Orchestratinator app\u2019s Settings.', 'one license under v32: today\'s sentence');
@@ -2039,6 +2062,33 @@ try {
     fm = form({ path: '/code/Garden Planner', prefilled: '/repo/a', agent: '', agentTyped: false });
     takeListing(fm, { path: '/code/Garden Planner', self: { path: '/code/Garden Planner', name: 'Garden Planner', bound: null } });
     eq(fm.agent, 'garden-planner', 'and an unbound one an id made from its name');
+    // Take a desk proposes the agent that last worked in a folder with no
+    // binding (costmo, 2026-12-20: after a Leave the box said the folder's
+    // name, and he had to remember which name he had used).
+    {
+      const last = { '/code/members': { agent: 'membership', channel: 'shop' }, '/code/gone/': { agent: 'old', channel: 'removed-floor' } };
+      fm = form({ path: '/code/members', prefilled: null, agent: '', agentTyped: false, last });
+      takeListing(fm, { path: '/code/members', self: { path: '/code/members', name: 'members', bound: null } });
+      eq(fm.agent, 'membership', 'an unbound folder an agent last worked in proposes that agent, not an id from the folder\'s name');
+      fm = form({ path: '/code/gone', prefilled: null, agent: '', agentTyped: false, last });
+      takeListing(fm, { path: '/code/gone', self: { path: '/code/gone', name: 'gone', bound: null } });
+      eq(fm.agent, 'old', 'and a trailing separator on either side is the same folder');
+      fm = form({ path: '/code/members', prefilled: null, agent: 'dev', agentTyped: true, last });
+      takeListing(fm, { path: '/code/members', self: { path: '/code/members', name: 'members', bound: null } });
+      eq(fm.agent, 'dev', 'what was typed still wins over the last agent');
+      fm = form({ path: '/code/members', prefilled: null, agent: '', agentTyped: false, last });
+      takeListing(fm, listingOf('/code/members', { channel: 'elsewhere', agent: 'cy', scope: 'local' }));
+      eq(fm.agent, 'cy', 'and so does the folder\'s own binding');
+      fm = form({ path: '/code/members', prefilled: null, agent: '', agentTyped: false, channel: 'picked', wantChannel: null, last, floors: ['shop', 'picked'] });
+      takeListing(fm, { path: '/code/members', self: { path: '/code/members', name: 'members', bound: null } });
+      eq(fm.channel, 'shop', 'opened from all floors, it proposes that agent\'s floor too, while the floor is there');
+      fm = form({ path: '/code/gone', prefilled: null, agent: '', agentTyped: false, channel: 'picked', wantChannel: null, last, floors: ['shop', 'picked'] });
+      takeListing(fm, { path: '/code/gone', self: { path: '/code/gone', name: 'gone', bound: null } });
+      eq(fm.channel, 'picked', 'but not a floor that has gone: a take onto it would make it again');
+      fm = form({ path: '/code/members', prefilled: null, agent: '', agentTyped: false, last, floors: ['shop'] });
+      takeListing(fm, { path: '/code/members', self: { path: '/code/members', name: 'members', bound: null } });
+      eq(fm.channel, CH, 'and opened from a floor, the floor stays the one it was opened from (costmo, 2026-11-16)');
+    }
     // The floor is the operator's when the dialog was opened from one
     // (costmo, 2026-11-16): choosing a folder never changes it.
     fm = form({ channel: 'picked', path: '/repo/b', prefilled: '/repo/a' });
@@ -5437,8 +5487,10 @@ try {
     const fileId = 'a1b2c3d4e5f60718293a4b5c';
     const named = hostUp.heldNoteText('', [{ id: fileId, name: 'shot one.png' }]);
     eq(pg.noteShown({ state: 'queued', waits: 'file', text: named }), { text: '', files: [{ name: 'shot one.png' }] }, 'a files-only note waiting on its file is drawn as the file, not as <id>/<name>');
-    eq([pg.noteShown({ state: 'queued', waits: 'file', text: 'see this' }).text, pg.noteShown({ state: 'queued', text: named }).text, pg.noteShown({ state: 'queued', waits: 'file', text: `${fileId}/a/b.png` }).text],
-      ['see this', named, `${fileId}/a/b.png`], 'words stay words, and only a note that waits on a file is read so');
+    eq([pg.noteShown({ state: 'queued', waits: 'file', text: 'see this' }).text, pg.noteShown({ state: 'queued', waits: 'file', text: `${fileId}/a/b.png` }).text],
+      ['see this', `${fileId}/a/b.png`], 'words stay words, and only a file\'s own name is read so');
+    // N2 (0.19.9): the same note queued behind a leftover desk says no `waits`.
+    eq(pg.noteShown({ state: 'queued', held: false, text: named }), { text: '', files: [{ name: 'shot one.png' }] }, 'N2: a files-only note behind a leftover desk is drawn as the file too');
     eq([pg.fileKind('x.PNG', '').kind, pg.fileKind('x', 'image/jpeg').kind, pg.fileKind('r.pdf', '').kind, pg.fileKind('a.tar.gz', 'application/gzip')],
       ['image', 'image', 'pdf', { kind: 'file', ext: 'gz' }], 'a thumbnail for what the browser can draw, the extension for the rest');
     eq([pg.sizeLabel(900), pg.sizeLabel(2048), pg.sizeLabel(5.5 * 1048576), pg.sizeLabel(42 * 1048576)], ['900 B', '2 KB', '5.5 MB', '42 MB'], 'sizes read as people read them');
@@ -5954,6 +6006,33 @@ try {
       r = await op('/api/floor/meeting/end', { id: kept.id, window: 'old-page', final: false, reload: true });
       eq([r.body.ended, r.body.standing, (await reads(kept.id))?.[0]], [false, true, true], 'a standing meeting\'s page reloading leaves it standing');
       await op('/api/floor/meeting/end', { id: kept.id, final: true });
+
+      // One side of a shared floor closing its own window (0.19.9, N3): the
+      // other window is still open, so nothing about the meeting changes.
+      const two = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], window: 'side-a' })).body.room;
+      await op('/api/floor/meeting/open', { id: two.id, window: 'side-b' });
+      r = await op('/api/floor/meeting/end', { id: two.id, window: 'side-b', stand: true });
+      eq([r.body.ended, r.body.left, (await reads(two.id))?.[0]], [false, true, false], 'one side\'s app window closing leaves a meeting another window is on as it was, not standing');
+      eq((await op('/api/floor/meeting/end', { id: two.id, window: 'side-a' })).body.ended, true, 'so the other side\'s browser closing still ends it');
+
+      // A reload by hand in the app (View, Reload) reads as a close as the
+      // page goes: the same window speaking again takes the stand back.
+      const hand = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], window: 'hand-win' })).body.room;
+      await op('/api/floor/meeting/end', { id: hand.id, window: 'hand-win', stand: true });
+      await op('/api/floor/meeting/touch', { id: hand.id, window: 'hand-win' });
+      eq((await reads(hand.id))?.[0], true, 'a touch already on its way as a window closes does not take the stand back');
+      await op('/api/floor/meeting/open', { id: hand.id, window: 'another-win' });
+      eq((await reads(hand.id))?.[0], true, 'nor does another window opening it, as a click on its box does');
+      await op('/api/floor/meeting/end', { id: hand.id, window: 'another-win' });
+      await op('/api/floor/meeting/open', { id: hand.id, window: 'hand-win' });
+      eq(await reads(hand.id), [false, false, false, true, false], 'the reloaded page, under the same window id, does: it is as it was before the reload');
+      eq((await op('/api/floor/meeting/end', { id: hand.id, window: 'hand-win' })).body.ended, true, 'and ends as any meeting of a window does');
+      const late = (await op('/api/floor/meeting', { channel: MCH, agents: ['noa'], window: 'late-win' })).body.room;
+      await op('/api/floor/meeting/end', { id: late.id, window: 'late-win', stand: true });
+      await sleep(1700);
+      await op('/api/floor/meeting/touch', { id: late.id, window: 'late-win' });
+      eq((await reads(late.id))?.[0], false, 'a reload\'s end that landed after the new page\'s open is taken back by its next touch');
+      await op('/api/floor/meeting/end', { id: late.id, final: true });
     }
     {
       // Nudges for a phone (board.mobile, "nudges"; task 416, costmo
@@ -6292,6 +6371,7 @@ try {
       cut('  /* ---------- popouts: what the page decides ---------- */', '  /* ---------- meeting rooms: what the page decides ---------- */'),
       cut('  /* ---------- meeting rooms: what the page decides ---------- */', '  /* ---------- meeting rooms: the decisions end ---------- */'),
       'export { meetingQuery, meetingOf, meetingPlace, meetingChip, meetingAddable, meetingEntry, meetingEntryWord, meetingItems, meetingShown, meetingShowClick, meetingShowLeft, meetingShowTitle, meetingHiddenNote, meetingResumePlan, meetingReopenRefusal, meetingTo, meetingToClick, meetingToLeft, meetingToTitle, meetingToLine, meetingNudgeChip, meetingMentions, MEET_STATE_WORD, MEET_W, nudgePlan };',
+      'export { reopenStands };',
     ].join('\n'));
     let pg;
     try { pg = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
@@ -6415,6 +6495,18 @@ try {
     eq(plan1({ agent: 'bo', persona: 'Bo', hosted: H({ held: 'editor' }) }, P('bo')).act, 'skip', 'held by an editor: not taken');
     eq(pg.meetingResumePlan(roomOf([P('bo'), P('cy')]), chans([{ agent: 'bo', persona: 'Bo', hosted: H() }]), new Set()).map((s) => s.act), ['join', 'skip'],
       'one desk that cannot be reopened does not stop the rest');
+
+    // P6 (0.19.9): the wrong meeting reopened and ended, the right one
+    // resumed before that reopen has landed.
+    eq(plan1({ agent: 'bo', persona: 'Bo', hosted: H({ reopening: true }) }, P('bo')), { agent: 'bo', persona: 'Bo', act: 'reopen', session_id: 'S1', from: 'S1', behind: true },
+      'P6: on its conversation with a reopen still owed: reopened behind it, not joined');
+    const rs = { sessionId: 'S1', behind: true, quietAt: null };
+    eq(pg.reopenStands(rs, { session_id: 'S1', reopening: true }, 1000, 3000), { settled: false, back: false }, 'P6: behind another reopen, on the conversation is no answer yet');
+    eq(pg.reopenStands(rs, { session_id: 'SW' }, 2000, 3000), { settled: false, back: false }, 'P6: nor on the wrong one\'s, just after it landed');
+    eq(pg.reopenStands(rs, { session_id: 'S1' }, 4999, 3000), { settled: false, back: false }, 'P6: nor before its host has owed none for the settle time');
+    eq(pg.reopenStands(rs, { session_id: 'S1' }, 5000, 3000), { settled: true, back: true }, 'P6: then it is back');
+    eq(pg.reopenStands({ sessionId: 'S1', behind: true, quietAt: null }, { session_id: 'SW' }, 0, 0), { settled: true, back: false }, 'P6: settled on the wrong one: not back, so the room says so');
+    eq(pg.reopenStands({ sessionId: 'S1', quietAt: null }, { session_id: 'S1', reopening: true }, 0, 3000), { settled: true, back: true }, 'P6: a reopen behind nothing is read at once, as before');
 
     const U = (agent, unread, nudge = { ok: true, host: 'h' }, assigned = 0) => ({ ...D(agent, { nudge }), board: { unread, assigned_open: assigned } });
     let nc = pg.meetingNudgeChip([U('bo', 2), U('cy', 1), U('dee', 0)], true);
@@ -8823,6 +8915,19 @@ try {
       await end(n);
       eq([said(await resume(n)), (await poll()).length, (await seen(n)).in], [[['ria', 'joined']], 0, ['ria']], 'and with nothing on its way, on its conversation is joined at once, as ever, and nothing is asked of its computer');
       await end(n);
+    }
+    // P6 (0.19.9): the floor says a desk is owed a reopen, so a room
+    // window's own Resume waits behind it, as the phone's does above.
+    {
+      const [m] = await onRight('ria-w5', 'ria-r5');
+      const hosted = async () => deskOf(await floor(), 'ria', RC)?.hosted ?? null;
+      eq((await hosted())?.reopening, undefined, 'P6: no reopen owed: the floor says nothing of one');
+      await resume(m); await end(m);
+      const w = await poll();
+      const h = await hosted();
+      eq([h?.reopening, h?.session_id], [true, 'ria-r5'], 'P6: on the right conversation with the wrong one\'s reopen owed: the floor says one is owed');
+      await on('ria', 'ria-w5'); await poll(w.map((y) => y.id));
+      eq((await hosted())?.reopening, undefined, 'P6: and says nothing once its computer has said it finished');
     }
     // What is an answer, still.
     const lone = async (sid) => { await on('ria', sid); const m = await make('ria', 'sol'); await end(m); await on('ria', `${sid}-after`); await poll(); await resume(m); return [m, (await poll())[0]]; };

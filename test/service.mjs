@@ -824,6 +824,18 @@ try {
       eq([offR.walk_away, offR.walk_away_rev], [false, 2], 'Walk away off: its second change, counted');
       const back = await summary();
       eq([back.present.active, back.present.walk_away], [true, undefined], 'off again: the app\'s word stands again');
+      // Two apps on one board (0.19.9, N3): each says its own word.
+      await post('/api/push/presence', { active: false });
+      const at = async () => (await summary()).present.active;
+      await post('/api/push/presence', { active: true, app: 'app-one' });
+      await post('/api/push/presence', { active: false, app: 'app-two' });
+      eq(await at(), true, 'an idle app does not say away over the one in use');
+      await post('/api/push/presence', { active: false, app: 'app-one' });
+      eq(await at(), false, 'and with neither in use, the operator is away');
+      await post('/api/push/presence', { active: true, app: 'not an id!' });
+      await post('/api/push/presence', { active: false });
+      eq(await at(), false, 'a word with no id it can use shares the slot of an app that sends none, as before');
+      await post('/api/push/presence', { active: true });
     }
     eq(await scope('GET', '/api/floor/history/recent'), 'relay_guest_scope', 'history across the owner\'s hosts: refused');
     eq(await scope('GET', '/api/floor/turns?channel=private&agent=dev'), 'relay_guest_scope', 'a floor outside its card, read: refused');
@@ -1931,6 +1943,101 @@ try {
   // (OWN_ROUTES), so no request through it reaches this line (QA's D4,
   // 0.17.5). Pinned here on the floor router mounted alone, with a relayed
   // identity set by hand and no scope in front.
+  console.log('\nM2: a floor named in other capitals is that floor (0.19.9, G3)');
+  {
+    await floor(B, 'casefold');
+    await floor(B, 'casehid');
+    await post(B, '/api/admin/floor/building', { channel: 'casefold', building: shared });
+    const cas = () => guest({ op: 'op_case', name: 'Cas' });
+    const floors = async () => (await (await fetch(`${B}/api/floor`)).json()).channels.map((c) => c.channel).filter((c) => /^case/i.test(c)).sort();
+    const two = ['casefold', 'casehid'];
+    eq(await floors(), two, 'the fixture: a floor in the shared building and one outside it');
+    const connect = async (channel, agent, p) => {
+      const h = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-orchestratinator-key': KEY, 'x-channel': channel, 'x-agent': agent, ...(p ? sign(p) : {}) };
+      const r = await fetch(`${B}/mcp`, { method: 'POST', headers: h, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) });
+      const sid = r.headers.get('mcp-session-id');
+      const text = await r.text();
+      const call = async (name, args) => (await fetch(`${B}/mcp`, { method: 'POST', headers: { ...h, ...(p ? sign({ ...p, iat: Date.now() }) : {}), 'mcp-session-id': sid }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }) })).text();
+      return { status: r.status, text, call };
+    };
+    const gm = await connect('CaseFold', 'cm', cas());
+    eq(gm.status, 200, 'a guest\'s binding in other capitals connects');
+    await gm.call('send_message', { channel: 'CASEFOLD', body: 'hi' });
+    eq(await floors(), two, 'and neither its connection nor a tool call naming the floor makes a second floor');
+    const hid = await connect('CaseHid', 'cm', cas());
+    assert(hid.status === 503 && hid.text.includes('relay_guest_scope'), `in other capitals a floor outside the guest's card is still outside it (${hid.status} ${hid.text.slice(0, 80)})`);
+    const own = await connect('casefold', 'co');
+    await own.call('send_message', { channel: 'CaseHid', body: 'over' });
+    eq(await floors(), two, 'a tool call naming another floor in other capitals reaches that floor');
+    await post(B, '/api/ingest', { channel: 'CaseFold', agent: 'hk', event: 'Stop', session_id: 's-hk' }, { 'x-orchestratinator-key': KEY });
+    eq(await floors(), two, 'a hook\'s body too');
+
+    const protocol = JSON.parse(readFileSync('package.json', 'utf8')).protocol;
+    const reg = async (hostId, desks, more = {}, p) => json(await post(B, '/api/host/register', { host_id: hostId, name: hostId, protocol, desks, ...more }, { 'x-orchestratinator-key': KEY, ...(p ? sign(p) : {}) }));
+    const work = async (hostId, p) => (await json(await fetch(`${B}/api/host/work?host_id=${encodeURIComponent(hostId)}&wait=0`, { headers: { 'x-orchestratinator-key': KEY, ...(p ? sign(p) : {}) } }))).body?.work ?? [];
+    const desks = [{ channel: 'CaseFold', agent: 'cd', cwd: '/c/cd' }];
+    const r = await reg('op_case~mac', desks, { renames: true }, cas());
+    eq([r.status, r.body?.desks?.map((d) => d.channel)], [200, ['casefold']], 'a host\'s desk in other capitals is filed on the floor the board has');
+    eq(await floors(), two, 'with no second floor');
+    eq((await work('op_case~mac', cas())).map((w) => [w.kind, w.channel, w.agent, w.payload?.to]), [['rename', 'CaseFold', 'cd', { channel: 'casefold', agent: 'cd' }]], 'and the host is told that spelling, with a rename\'s work');
+    await reg('op_case~mac', desks, { renames: true }, cas());
+    eq(await work('op_case~mac', cas()), [], 'once, however often it registers again');
+    await post(B, '/api/host/events', { host_id: 'op_case~mac', events: [{ type: 'session', channel: 'CaseFold', agent: 'cd', session_id: 's-cd' }] }, { 'x-orchestratinator-key': KEY, ...sign(cas()) });
+    eq(await floors(), two, 'its events in the meantime reach the same desk');
+    const old = await reg('h-caseold', [{ channel: 'CASEHID', agent: 'old', cwd: '/o/old' }]);
+    eq(old.body?.desks?.map((d) => d.channel), ['CASEHID'], 'a host from before renames keeps its own spelling: it could not be told another');
+  }
+
+  console.log('\nM2: a guest seats a folder bound to its own board (0.19.9, G1)');
+  {
+    const casey = () => guest({ op: 'op_seat', name: 'Sia' });
+    const protocol = JSON.parse(readFileSync('package.json', 'utf8')).protocol;
+    const AWAY = 'http://127.0.0.1:6724';
+    const hostReg = async (hostId, folders, p) => json(await post(B, '/api/host/register', { host_id: hostId, name: hostId, protocol, desks: [], seats: true, renames: true, release: true, roots: ['/s'], folders }, { 'x-orchestratinator-key': KEY, ...(p ? sign(p) : {}) }));
+    const work = async (hostId, p) => (await json(await fetch(`${B}/api/host/work?host_id=${encodeURIComponent(hostId)}&wait=0`, { headers: { 'x-orchestratinator-key': KEY, ...(p ? sign(p) : {}) } }))).body?.work ?? [];
+    const bound = (path, agent) => ({ path, name: agent, bound: { channel: 'my-floor', agent, scope: 'local', board: AWAY }, other_board: AWAY });
+    eq((await hostReg('op_seat~mac', [bound('/s/solo', 'solo'), bound('/s/odev', 'odev')], casey())).status, 200, 'the fixture: the guest\'s host shows two folders bound to the guest\'s own board');
+    await hostReg('h-seatown', [{ path: '/s/x', name: 'x', bound: { channel: 'my-floor', agent: 'x', scope: 'local', board: AWAY }, other_board: AWAY }]);
+    const take = async (body, p) => json(await post(B, '/api/floor/desk', body, p ? hdr(p) : {}));
+    const own = await take({ host_id: 'h-seatown', path: '/s/x', channel: 'open-floor', agent: 'x', seat: true });
+    eq([own.status, own.body?.code], [409, 'other_board'], 'the owner is refused it as before');
+    const r = await take({ host_id: 'op_seat~mac', path: '/s/solo', channel: 'open-floor', agent: 'solo', seat: true }, casey());
+    eq([r.status, r.body?.mode, r.body?.agent], [200, 'seat', 'solo'], 'a guest seats it, under the agent\'s name, naming no release');
+    eq((await work('op_seat~mac', casey())).map((w) => [w.kind, w.agent, w.payload?.beside]), [['seat', 'solo', null]], 'and its host is asked for a seat, beside no desk of this board\'s');
+    // odev on open-floor is the owner's (the section on whose a desk is).
+    const t = await take({ host_id: 'op_seat~mac', path: '/s/odev', channel: 'open-floor', agent: 'odev', seat: true }, casey());
+    eq([t.status, t.body?.agent], [200, 'odev-2'], 'a name the owner holds there is numbered');
+    await work('op_seat~mac', casey());
+    // A desk of the owner's that is offline reads free to take, and is still
+    // the owner's: the guest's host would be refused it at registration.
+    await hostReg('h-asleep', [], undefined);
+    await post(B, '/api/host/register', { host_id: 'h-asleep', name: 'h-asleep', protocol, desks: [{ channel: 'open-floor', agent: 'sleepy', cwd: '/o/sleepy' }] }, { 'x-orchestratinator-key': KEY });
+    await post(B, '/api/host/unregister', { host_id: 'h-asleep' }, { 'x-orchestratinator-key': KEY });
+    await hostReg('op_seat~mac', [bound('/s/sleepy', 'sleepy'), bound('/s/solo', 'solo')], casey());
+    const z = await take({ host_id: 'op_seat~mac', path: '/s/sleepy', channel: 'open-floor', agent: 'sleepy', seat: true }, casey());
+    eq([z.status, z.body?.agent], [200, 'sleepy-2'], 'and so is the name of an offline desk of the owner\'s');
+    await work('op_seat~mac', casey());
+    const log = JSON.stringify(await (await fetch(`${B}/api/activity?limit=60&channel=open-floor`)).json());
+    assert(log.includes('which it has on another instance') && !log.includes('my-floor'), 'and the guest\'s own floor\'s name is not written on this board');
+    const rel = await take({ host_id: 'op_seat~mac', path: '/s/solo', channel: 'open-floor', agent: 'solo' }, casey());
+    eq([rel.status, rel.body?.code], [409, 'other_board'], 'without a seat, a release still has to be asked for by name');
+  }
+
+  console.log('\nG3: a floor the board has by that name is not looked for among all of them');
+  {
+    const { openDb, makeStore } = await import('../src/db.js');
+    const path = `./data/service-case-${process.pid}.db`;
+    for (const ext of ['', '-wal', '-shm']) rmSync(path + ext, { force: true });
+    const db = openDb(path);
+    const store = makeStore(db);
+    store.touchAgent('Lab', 'a');
+    store.ensurePersona('Den', 'b');
+    eq([store.floorInCase('Lab'), store.floorInCase('Den'), store.floorScans()], ['Lab', 'Den', 0], 'a name the board has exactly never reaches the scan');
+    eq([store.floorInCase('lab'), store.floorInCase('new'), store.floorScans()], ['Lab', 'new', 2], 'another spelling, or a new name, does');
+    db.close();
+    for (const ext of ['', '-wal', '-shm']) rmSync(path + ext, { force: true });
+  }
+
   console.log('\nthe permission route\'s own check, reached with no relay scope in front (QA D4)');
   {
     const { openDb, makeStore } = await import('../src/db.js');

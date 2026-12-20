@@ -136,6 +136,8 @@ export class Desk {
     this.model = null;
     this.asks = new Map();        // request_id -> the ask, as said to the board
     this.starting = null;         // the promise of a process being started
+    this.opening = null;          // the promise of Open in VS Code still on its way (Host.handle)
+    this.handedEmpty = null;      // { id }: handed to VS Code with nothing on disk to open (report)
     this.expectMode = null;       // the mode its Claude Code was started to run in (modeFor), to catch a silent fall back
   }
 
@@ -205,6 +207,11 @@ export class Desk {
     // gone (Host.take), so this is only the guard behind that.
     if (this.leftover && W.isAlive(this.leftover.pid)) return { ok: false, code: 'leftover_busy', pid: this.leftover.pid, error: `its Claude Code (pid ${this.leftover.pid}) is finishing a turn an earlier run of the host left it in` };
     this.starting = (async () => {
+      // Open in VS Code still on its way (Host.handle's handback, started
+      // and not awaited): its desk starts nothing until it is through, so
+      // the conversation is never resumed here while the editor is being
+      // handed it.
+      if (this.opening) await this.opening;
       const id = fresh ? null : (resume ?? await this.resumeId());
       if (id) {
         const held = (await W.roster()).sessions?.find((s) => s.sessionId === id && s.pid !== this.proc?.pid);
@@ -776,7 +783,17 @@ export class Desk {
     // stepped aside for VS Code (watch, 0.18.6) otherwise kept the board on
     // its own empty conversation for up to a minute.
     const sid = this.sessionId ?? (holder === 'editor' ? this.lastSessionId : null);
-    const key = `${holder}|${window}|${this.holders}|${sid}`;
+    // Handed to VS Code with nothing in it (handedEmpty, set by the host's
+    // handback): no conversation on disk for VS Code to open, so no editor
+    // will ever hold this one, and the page's "Open in…" spun for its whole
+    // 90 s (MOVE_MS) with Sessions hidden (desktop-windows' walk, 0.18.6's
+    // review). Said once the desk's own Claude Code has ended, which is all
+    // there is to wait for; the page settles the move on it. Gone once the
+    // desk holds anything or is on another conversation: somebody spoke in
+    // VS Code's new chat and the desk followed it, or its own Claude Code
+    // started again, which with nothing to resume is a new one (resumeId).
+    const empty = holder === null && !!this.handedEmpty && this.handedEmpty.id === (this.lastSessionId ?? null);
+    const key = `${holder}|${window}|${this.holders}|${sid}|${empty}`;
     if (key === this.reported) return;
     this.reported = key;
     this.holder = holder;
@@ -787,6 +804,7 @@ export class Desk {
     this.host.emit({
       type: 'holder', channel: this.channel, agent: this.agent, holder, window, pid: this.proc?.pid ?? this.leftover?.pid ?? this.outsidePid ?? null,
       window_open: window, holders: this.holders, clients: 0,
+      ...(empty ? { handed_empty: true } : {}),
     }, true);
   }
 
@@ -836,6 +854,12 @@ export class Desk {
         log(`${this.label}: its own Claude Code (pid ${this.proc.pid}) had not been spoken to, so it stepped aside for the conversation begun in its folder by pid ${pick.pid} (${pick.sessionId})`);
         await this.stop();
         await this.followOther(pick.heard);
+        // Kept as a handoff (handOff), as Open in VS Code's is (F11): while
+        // the desk runs nothing the follow below takes the newest Claude
+        // Code in the folder, so when this window closed with a silent one
+        // still open there (a panel VS Code put back, a terminal left on an
+        // old conversation) the desk moved to that one (QA, 0.18.6's review).
+        this.handOff(pick.sessionId);
       }
     }
     for (const pid of this.heardIn.keys()) if (!others.some((s) => s.pid === pid)) this.heardIn.delete(pid);
