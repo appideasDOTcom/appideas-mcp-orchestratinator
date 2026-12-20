@@ -19,6 +19,12 @@ tree.
   patch: `git diff <base> > $SP/patch-<release>-<letter>.diff`. When he
   commits mid-round (he did, twice), the next patch is on the new commit, and
   the message says the base.
+- **For a helper whose clone lacks his newest commits** (the Mac mini and
+  the PC don't fetch; 0.19.9): the message lists the layers in order, each
+  with its sha256 (the base tag or commit, then each patch), so the tree can
+  be rebuilt in a scratch dir: `git archive <base>`, `git init`, commit,
+  `git apply` each layer, then `git tag v<last> HEAD` if `version-mixes.sh`
+  runs there.
 - **Fingerprints**: `shasum -a 256` of the diff file, and of every changed
   file (`git status --porcelain | awk '{print $2}' | while read f; do shasum
   -a 256 "$f"; done`). Name `-a 256`; plain shasum is SHA-1 (CLAUDE.md,

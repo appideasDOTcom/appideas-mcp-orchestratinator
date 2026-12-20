@@ -120,6 +120,9 @@ a host said about seats across a board restart.
 kept list at once, names the entries this round's edits broke, and exits 1 for
 them (0.19.3: four, found only because somebody asked; 141 older ones are in
 `docs/backlog.md`). Point them at the line as it stands and run them.
+When a line one mutant removed has become two, the new entry removes both,
+or it tests less than it did (0.19.9, the rename list's "host's events").
+A list is written as JSON by a script, never by hand, then validated.
 
 **Run `validate-mutants.mjs` on every kept list after a round, not only
 the one you wrote.** QA found one kept row that no longer applied (PR #57

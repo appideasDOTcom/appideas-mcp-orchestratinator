@@ -429,6 +429,12 @@ The two scripts are in `windows/`. `bash-escape-win.mjs` ends only processes new
 
 ### What 0.19.9 taught (core-windows, measured on e3-pc15, Claude Code 2.1.346, Node 24)
 
+**A small request behind a large answer on the service tunnel** (N7, in
+`docs/backlog.md`) is re-measured with `tunnel-n7/` (its README: stand-ins
+for the service, the board and a throttled upload, and the desktop's
+`tunnel.ts` copied in from the desktop repo). 0.19.9's reading at 5 MB/s
+with the shipped windows: p50 639 ms, max 756 ms.
+
 #### A `.cmd`, and what npm installs
 
 - **A detached `cmd.exe` passes no pipes to the programs it starts.** Its

@@ -52,6 +52,19 @@ record.
   claude.exe): real desks started, answered, changed conversation, reopened
   with `--resume`, ran a second session and stopped, none left running. Not
   covered: an npm-installed `claude.cmd`.
+- **An npm-installed `claude.cmd` is spawned through its target** (0.19.9,
+  W1). Before it, such a host could not register (auth.js read its timer
+  before declaring it) nor run any Claude Code command (a plain spawn of a
+  `.cmd` is EINVAL); 0.19.8 had it too. Every Claude Code command goes
+  through `claudeCommand` in `host/plan.js` (windowsHide forced), and
+  `shimTarget` reads npm's two shim shapes (`"%dp0%\…\claude.exe" %*`, and
+  node plus a script) to spawn the `.exe` or script itself, so every pid
+  path sees `claude.exe`; cmd.exe only when the target is not on disk.
+  Not spawning cmd.exe matters: a detached cmd.exe passes no pipes to its
+  child, and a roster pid that is cmd.exe's child is not the desk's. The
+  packaged app never meets a shim (it uses its own `claude.exe`). A desk's
+  Job object (`host/deskjob.js`, P18) is named by the spawned pid; the
+  leftover path passes it as `{ job }`.
 - **A core commit or patch is checked on the PC with one command**:
   `node .claude\skills\measure-the-desktop\windows\check-core.mjs [commit]
   [--patch <file>]`, after a `git fetch` (2 min 25 s; `--all` adds the nine

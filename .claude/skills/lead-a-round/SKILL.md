@@ -291,6 +291,25 @@ ready 3:40). How:
   of their kind (core to core, desktop to desktop-dev), because their own
   clones lag and their scratch goes when their machine does.
 
+## What 0.19.9 added (2026-12-20, Stage 1, ten agents, about 8 hours)
+
+- **costmo commits mid-fix.** c4ca9da landed between a src change and its
+  test row's correction. Before naming what is left, read `git diff HEAD`,
+  and before calling readings final, `git diff --stat <gated> <his newest>`:
+  notes only means the gate stands, so a desktop re-pin with `--no-build`.
+- **His look at the scratch app is a test.** T1 passed every check; his look
+  found NAME reading "none" under a desk named "Membership". A fix from a
+  look is shown to him again in the same app (refresh it to the commit,
+  keep its profile), then the gate runs again: src changed.
+- **A page with someone else's sign-in times out in 30 minutes** (the Pi).
+  Open it only when costmo says he is at the screen, and prefer the app's
+  own Sign in, which the app notices; one made outside it is not.
+- **A shown window may move where a hidden one did not.** macOS fits a shown
+  window to the screen's visible frame (D5's 86 px). Read it before calling
+  it a fault.
+- **A lane's correction of its own reason is checked too.** desktop-dev's
+  second reason for the 86 px read the wrong display; its first was right.
+
 ## The day it ships
 
 - The service deploy waits until costmo's own board runs the new version when

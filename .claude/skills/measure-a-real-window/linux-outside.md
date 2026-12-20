@@ -64,3 +64,74 @@ answer.
 - The Pi has no zsh (`/etc/shells`: sh, bash, rbash, dash; pi's login shell
   is /bin/bash), so a Linux zsh case needs Docker or a VM. It has no Node
   either, and nothing gets installed on it (core-pi, 0.19.9).
+
+## A whole walk, step by step (0.19.9)
+
+In 0.19.9, core-pi read desktop-pi's final Linux walk from outside: sign-in,
+seating three desks, Restart to Update from 0.19.8, a message to all of
+them, a second conversation, a quit mid-command, restart, and a switch back.
+The readings are messages 15058, 15073, 15081 and 15084 on
+appideas-mcp-orchestratinator. What made it work, and what didn't:
+
+- **Agree the "go" first.** Ask desktop-pi for the copy's folder, profile,
+  board port, `--claude-config-dir`, the Electron main pid and the desk
+  folders, plus a "go <step>" before each step. In 0.19.9 no "go" came for
+  T1 or D5, so those two have only the host log. Ask for every step by
+  name.
+- **Leave out desktop-pi's own Claude Code calls.** While waiting on a
+  sign-in, desktop-pi polls `claude auth status --json` every few seconds
+  from its Bash tool, with its cwd in the scratch `bin/`. These look like the
+  app's processes and aren't. To tell them apart, read the parent's
+  cmdline: a `/bin/bash -c source …/shell-snapshots/…` parent is an agent's
+  Bash tool.
+- **Announced times drift.** The update and the quit both came 50 to 80 s
+  before the time desktop-pi gave. Run the watch the whole time, not just at
+  the announced moment.
+- **Signed in or not is read off the config dir**: `.credentials.json`
+  appears in the `--claude-config-dir` folder, not `~/.claude`. A sign-in
+  made outside the app (`claude auth login` in a terminal) is never noticed
+  by a running app; it shows "Sign in to Claude" until relaunched. The app's
+  own Sign in clears in about 11 s (desktop-pi, 15088). So before calling
+  a sign-in delay a fault, ask which of the two it was (coordinator-2, 15076).
+- **The host.log lines that time each step**: "shutting down" (quit or
+  update), "build <x.y.z>" (which version came up), "<desk>: ended its
+  Claude Code to reopen on a new conversation" / "on new conversation <id>"
+  (a second conversation), "its Claude Code was stopped in the middle of a
+  turn… that turn ended unfinished" (quit mid-command), "Claude Code started
+  (pid N) on <id>" / "reopened on <id>" (which conversation a desk resumes;
+  compare the id with the desk's first "on new conversation"). After a quit
+  mid-command, `pgrep -x sleep` with its cwd shows whether the command
+  outlived its Claude Code. In 0.19.9 it didn't.
+- **After a restart, no desk process starts** until a message or a switch:
+  the floor reads idle with held None, and that's correct.
+
+The watch used, from a scratch folder outside the tree (`/tmp/corepi-r199`):
+`watch.sh <port> <log>`, run as a background task and stopped with
+TaskStop, never `pkill`:
+
+```bash
+#!/bin/bash
+# Read-only: the copy's /api/floor and the claude processes under the walk's folder.
+# Logs a block only when something changes. Change WALK to the walk's folder.
+PORT="$1"; LOG="$2"; WALK=/home/pi/pi-r199; last=""
+while :; do
+  floor=$(curl -s -m 2 "http://127.0.0.1:$PORT/api/floor" | python3 -c '
+import sys,json
+try: d=json.load(sys.stdin)
+except Exception: print("floor: no answer"); sys.exit()
+print("hosts=%s totals=%s" % ([(h.get("id"),h.get("live",h.get("online"))) for h in d.get("hosts",[])], d.get("totals")))
+for c in d.get("channels",[]):
+  for k in c.get("desks",[]):
+    h=k.get("hosted") or {}
+    print("%s/%s state=%s held=%s holders=%s working=%s waiting=%s" % (c.get("channel") or c.get("name"),k.get("agent"),h.get("state"),h.get("held"),h.get("holders"),k.get("working"),k.get("waiting")))
+')
+  procs=$(for p in $(pgrep -x claude); do case "$(readlink /proc/$p/cwd)" in "$WALK"/bin|"$WALK"/bin/*) continue;; "$WALK"/*) ;; *) continue;; esac; echo "claude pid=$p ppid=$(ps -o ppid= -p $p | tr -d ' ') cwd=$(readlink /proc/$p/cwd)"; done)
+  now="$floor
+$procs"
+  [ "$now" != "$last" ] && { printf '%s\n%s\n' "=== $(date -u +%H:%M:%S)Z" "$now" >> "$LOG"; last="$now"; }
+  sleep 1
+done
+```
+
+A watch left running after the walk ends just logs "floor: no answer"
+(desktop-pi saw one of these, 15089). Stop it when desktop-pi releases the Pi.
