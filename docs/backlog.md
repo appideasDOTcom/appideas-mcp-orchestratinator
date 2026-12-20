@@ -39,6 +39,22 @@ message starts it again". It reaches only a bash user on a Mac with
 127. 126 also means "found, not executable", so a fix reads which one it was
 (the path's existence) rather than treating 126 as missing.
 
+## Left from the 0.19.9 round's walks (2026-12-20)
+
+- **A refused guest seat shows only as the dialog's timeout.** core-mac-mini's
+  G1 walk: when the owner's board refuses a guest's Take a desk for want of a
+  seat, the guest's dialog waits its 90 s and times out; the refusal's own
+  words never reach it.
+- **An own-board host below 0.19.9 reads its folder desk as held.** The
+  version mixes (mini): the last release's host under this board writes "the
+  tools had lost the board" and reads the desk as held by another process.
+  Only until that host is updated; the board and host of one app never mix.
+- **The relay's 403 page and core's banner word one case two ways.** The
+  service's page says "The owner…", core's banner "Its owner…". Words only.
+- **Desktop-filed, for its lane:** Squirrel's lock on uninstall while the
+  update check runs (Windows); a sign-in made outside the app is not noticed
+  until the app's own Sign in (seen on the Pi); the Q4 test row.
+
 ## Left from QA's review of 0.19.8 (core #102), 2026-12-20
 
 - **Windows: C1's "start times could not be read" is logged every 30 s for

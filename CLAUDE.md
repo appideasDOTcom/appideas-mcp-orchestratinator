@@ -37,7 +37,7 @@ what a session here cost.
 | `host/auth.js`, sign in, MCP reconnect, what a desk is told about a meeting room | `asks-and-notices.md`; a sign-in ended by its caller `rounds/0.19.5.md` |
 | Open in VS Code, Open in Claude | `rounds/0.18.6.md`; Linux `rounds/0.18.2-linux.md` |
 | `host/canary.js`, `version.js` | `desk-process.md`; its banner `rounds/0.17.3.md` |
-| Windows: any `.ps1`, `supervise.mjs`, any new spawn | `windows.md`, and "On Windows" in `desk-process.md` |
+| Windows: any `.ps1`, `supervise.mjs`, any new spawn | `windows.md`, and "On Windows" in `desk-process.md`; a desk's Job object (`host/deskjob.js`), a Claude Code command or npm's `claude.cmd` (`host/plan.js`) `rounds/0.19.9.md` |
 | a plan key, a seat, an account, an invitation, which phone reaches which computer | `rounds/0.19.4.md` |
 | attachments, `uploads.js`, `send_file` | `attachments.md`; `send_file` in `service-and-guests.md`; a message held for its file `rounds/0.19.5.md` |
 | `src/relay.js`, guests, buildings, who may do what | `service-and-guests.md`; `rounds/0.17.5.md` (answering), `rounds/0.17.3.md` (paths), `rounds/0.19.2.md` ("A guest is cut in two ways") |
@@ -51,7 +51,7 @@ what a session here cost.
 | push, Walk away, the phones popout | `rounds/0.17.8.md`, `rounds/0.17.12.md` |
 | a meeting room, its window, its box on the floor | `meeting-rooms.md`; the Lead `rounds/0.17.14.md` and `rounds/0.18.3.md`; reopening by the board `rounds/0.19.2.md`; closing its window in the app `rounds/0.17.8.md` |
 | the Needs you and Meetings windows | `rounds/0.17.7.md` |
-| archive, hide, empty desks, nameplates, select desks | `floor-and-desks.md`; New session and Model… for several `rounds/0.17.15.md` |
+| archive, hide, empty desks, nameplates, select desks | `floor-and-desks.md`; New session and Model… for several `rounds/0.17.15.md`; Take a desk's proposed agent and NAME `rounds/0.19.9.md` |
 | the header and its popouts | `rounds/0.17.4.md`, `rounds/0.17.12.md` |
 | popouts, `hub.js`, floor tabs, `window.orchAttention`, Settings | `windows-and-settings.md` |
 | a dialog, `patchBody`, the chat box | `dialogs-and-chat-box.md` |

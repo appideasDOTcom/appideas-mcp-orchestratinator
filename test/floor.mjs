@@ -2005,7 +2005,7 @@ try {
   assert(/stays in its folder, in the session picker and History/.test(note), 'and where the one it was on went');
   eq(savedName(named, 'alpha'), 'Alpha Prime', 'the dialog reads an agent\'s saved name from that map');
   eq(savedName(named, '  alpha '), 'Alpha Prime', 'whatever space was typed around the id');
-  eq(savedName(named, 'gamma'), null, 'and reads none for an agent with nothing saved — drawn as "none"');
+  eq([savedName(named, 'gamma'), savedName(named, 'never-seen-here')], [gammaDesk.persona, null], 'and reads an unnamed agent\'s name as its desk says it; none for an id the board has never seen — drawn as "none" (0.19.9)');
   eq([savedName(named, ''), savedName(null, 'alpha'), savedName({ alpha: '   ' }, 'alpha'), savedName(named, 'constructor')], [null, null, null, null],
     'no id, no map, a blank name and a name that is only an object\'s own plumbing are all none');
   eq(takeBody({ hostId: 'h-open', path: '/repo/zeta-newest', channel: CH, newChannel: '', agent: ' fresh ', persona: 'Typed Name' }),

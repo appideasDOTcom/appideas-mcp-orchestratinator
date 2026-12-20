@@ -1,0 +1,9 @@
+[
+ [
+  "0.19.9: NAME reads only saved names (costmo's NAME = the desk's name)",
+  "floor",
+  "src/floor.js",
+  "    for (const r of store.listPersonas?.() ?? []) if (r.persona) names[r.agent] ??= r.persona;\n",
+  ""
+ ]
+]

@@ -576,3 +576,23 @@ Its fixture lives in `tmpdir()`, not `data/`: the hook walks six levels up
 looking for `.mcp.json`, and a fixture inside the repo reaches this repo's own —
 so the "outside a repo" cases resolve against the real board and post to the
 operator's live floor.
+
+### Side by side, and sections that do not stand alone (0.19.9, core-mac-mini)
+
+- Every suite run beside another gets its own port: `test:rename` and
+  `test:traffic` both default to 8905, and `test:service` takes PORT and
+  PORT+1.
+- `host-section.sh` finds only a heading written `\n  <words>` (two spaces).
+  Some sections of `test/host.mjs` lean on an earlier one: the folder dialog
+  (needs `take`, `browsed`) and the sign-in ones (`soMark`). So does
+  test/floor.mjs's "the name a desk already carries" (`folders`). Their
+  mutants run as a whole suite in a copy.
+- Under `SHELL=/bin/bash` on a Mac one test:host row is red with nothing
+  mutated ("a Claude Code that is not there is said as that…"): bash 3.2
+  exits 126 for a missing full path (`docs/backlog.md`). And the Q2 mutant
+  (the `.zshenv` host without `SHELL=/bin/zsh`) can go red only in a run
+  with `SHELL=/bin/bash`.
+- A copy rebuilt from patches needs `git tag v<last> HEAD` before
+  `version-mixes.sh`, which reads tags.
+- When a line one mutant removed becomes two, its repoint removes both, or
+  it tests less than it did.
