@@ -1424,6 +1424,27 @@ try {
     eq(await folders(), ['h-own'], 'the owner\'s folder lists are its own hosts\'');
     eq(await folders(guest()), ['op_g~mac'], 'the guest\'s are its own');
     assert(await act('/api/floor/browse', { host_id: 'op_g~mac', path: '/g' }, guest()) !== 'host_not_yours', 'the guest browses its own computer');
+    // Take a desk's `last` and `names` (0.19.9, QA's review): a guest is given
+    // its own operator's history alone, and the names of agents on floors it
+    // is shown alone. Here an agent with no saved name on the private floor,
+    // beside pdev ("Pat"), the owner's there too.
+    {
+      const init = await mcpPost(B, 'private', 'zeta-secret', { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } });
+      const sid = init.headers.get('mcp-session-id'); await init.text();
+      await (await fetch(`${B}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-orchestratinator-key': KEY, 'x-channel': 'private', 'x-agent': 'zeta-secret', 'mcp-session-id': sid }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'send_message', arguments: { body: 'hello from private' } } }) })).text();
+      const read = async (path, p) => (await fetch(`${B}${path}`, { headers: p ? hdr(p) : {} })).json();
+      const whose = (last) => Object.values(last ?? {}).map((x) => x.agent);
+      await read('/api/floor'); // the desk record a floor's read makes, as on a real board
+      const own = await read('/api/floor/folders');
+      const theirs = await read('/api/floor/folders', guest());
+      eq([whose(own.last).includes('odev'), whose(own.last).includes('gdev')], [true, false], 'the owner\'s `last` names his own agent\'s folder, never the guest\'s');
+      eq([whose(theirs.last).includes('gdev'), whose(theirs.last).includes('odev')], [true, false], 'a guest\'s names its own agent\'s folder, never the owner\'s');
+      eq([own.names?.pdev, own.names?.['zeta-secret'], own.names?.odev], ['Pat', 'Zeta Secret', 'Owner\'s dev'], 'the owner\'s `names` has every agent\'s, saved or derived');
+      for (const path of ['/api/floor/folders', '/api/floor/folders/', '/API/floor/folders', '/api//floor/folders']) {
+        const n = (await read(path, guest())).names ?? {};
+        eq(['pdev', 'zeta-secret', 'odev', 'gdev'].map((a) => Object.hasOwn(n, a)), [false, false, true, true], `a guest's ${path}: the names of agents on its building's floor, none of the private floor's`);
+      }
+    }
   }
 
   console.log('\nM2: every message names its sender when it is not the desk\'s own operator');

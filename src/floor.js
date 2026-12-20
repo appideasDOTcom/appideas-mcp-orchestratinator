@@ -6488,9 +6488,18 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // 0.19.9: NAME read "none" under a desk that said "Membership", and the
     // same words in both places are how the operator confirms the agent).
     // An id the board has never seen is absent, and the dialog says "none".
+    // A guest is given only the agents on floors it is shown (guestFloors):
+    // every id with a desk anywhere reached a guest whose card opens one
+    // building, and ids are mostly project names (QA, 0.19.9 review).
     const names = {};
-    for (const r of store.listPersonas?.() ?? []) if (r.persona) names[r.agent] ??= r.persona;
-    for (const [agent, p] of Object.entries(store.listProfiles())) if (p.persona) names[agent] = p.persona;
+    const guest = guestOf(req);
+    let personas = store.listPersonas?.() ?? [];
+    if (guest) {
+      const keep = guestFloors(store, guest, [...new Set(personas.map((r) => r.channel))]);
+      personas = personas.filter((r) => keep.has(r.channel));
+    }
+    for (const r of personas) if (r.persona) names[r.agent] ??= r.persona;
+    for (const [agent, p] of Object.entries(store.listProfiles())) if (p.persona && (!guest || Object.hasOwn(names, agent))) names[agent] = p.persona;
     // The agent that last worked in each folder, so Take a desk proposes it
     // for a folder with no binding (costmo, 2026-12-20: after a Leave the box
     // said the folder's name, and the operator had to remember whether they
