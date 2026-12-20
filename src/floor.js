@@ -3565,7 +3565,8 @@ export function createLive() {
    *  host's clock, so a host running two minutes ahead had its work clamped
    *  two minutes back, and an old error re-sent after new work stood again.
    *  The host says its clock at each registration (`hostSkew`); one from
-   *  before says nothing and is bounded by the board's now, as before. */
+   *  before says nothing and is bounded by the board's now, as before.
+   *  Filled from the hosts' rows at the router's start (0.19.9). */
   const hostSkew = new Map();      // hostId -> ms the host's clock is ahead of the board's
   const hostNow = (hostId) => Date.now() + (hostSkew.get(hostId) ?? 0);
   const noteWorked = (key, at, now = Date.now()) => {
@@ -5660,6 +5661,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     });
   };
   const live = createLive();
+  // Each host's clock as it said it last (0.19.9): after a restart its held
+  // events arrive before its registration does, and were bounded by the
+  // board's now meanwhile, so a host running ahead had its work clamped back
+  // and an old error re-sent after new work could stand again (hostSkew).
+  try { for (const h of store.hostSkews?.() ?? []) live.hostSkew.set(h.host_id, h.clock_skew_ms); } catch (err) { console.error(`[floor] host clocks: ${err.message}`); }
   // A board that has just started, before its own host is back (0.17.6;
   // mobile-dev on sim1's real 20 s quit: the board answered ~5 s before
   // its host registered, every desk read host-offline, and the phone drew
@@ -5786,6 +5792,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // wait in a queue.
     const clock = Date.parse(str(req.body?.clock) ?? '');
     if (Number.isFinite(clock)) live.hostSkew.set(hostId, clock - Date.now()); else live.hostSkew.delete(hostId);
+    store.setHostSkew?.(hostId, live.hostSkew.get(hostId) ?? null);
     // Its build, its clone and the board container it found beside it: which
     // host can update this board, and whether it would be refused (issue #40).
     live.updates?.noteHost(hostId, req.body);
@@ -9286,9 +9293,20 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * RESUME_SETTLE_MS after the last: a host's word that it finished and its
    * word for where the desk is now are two requests. And only a host's own
    * `conversation_gone` drops an agent: on another conversation it is absent.
+   *
+   * RESUME_WAIT_MS is timed from the later of the queueing and the last
+   * reopen its host said finished, up to RESUME_CAP_MS (0.19.9). A host
+   * reopens one desk at a time, so a large team's members queue behind each
+   * other, and behind a second reopen pressed while the first was still
+   * going: timed from the queueing alone, the last ones were marked absent
+   * while their host was still working down the line. A host that never
+   * takes the work, or takes it and says nothing, moves no line and still
+   * ends at RESUME_WAIT_MS; the cap is for a line that keeps moving and
+   * never reaches it, and is the window openReopens reads.
    */
   const RESUME_WAIT_MS = Number(process.env.ORCH_RESUME_WAIT_MS) || 90_000;
   const RESUME_SETTLE_MS = Number(process.env.ORCH_RESUME_SETTLE_MS) || 3000;
+  const RESUME_CAP_MS = Number(process.env.ORCH_RESUME_CAP_MS) || 600_000;
   function settleResumes(nowMs) {
     for (const [k, r] of live.resuming) {
       const room = store.meeting(r.room);
@@ -9303,10 +9321,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       const errors = store.recentTurns(r.channel, r.agent, { since: r.base, limit: 20 }).filter((t) => t.role === 'error');
       const said = (r.behind ? (settled ? errors.at(-1) : null) : errors[0]) ?? null;
       const other = settled && on && on !== r.from && !String(on).startsWith('host:');
-      if (!said && !other && nowMs - r.at < RESUME_WAIT_MS) continue;
+      const moved = r.host ? Date.parse(iso(store.lastReopenDone(r.host))) : NaN;
+      const until = Math.min(r.at + RESUME_CAP_MS, Math.max(r.at, Number.isFinite(moved) ? moved : 0) + RESUME_WAIT_MS);
+      if (!said && !other && nowMs < until) continue;
       live.resuming.delete(k);
       const gone = said?.code === 'conversation_gone';
-      const text = said ? said.text.replace(/^not reopened\s*[—-]\s*/, '') : other ? 'its computer opened another conversation instead' : `its computer had not reopened it after ${Math.round(RESUME_WAIT_MS / 1000)} seconds`;
+      const text = said ? said.text.replace(/^not reopened\s*[—-]\s*/, '') : other ? 'its computer opened another conversation instead' : `its computer had not reopened it after ${Math.round((until - r.at) / 1000)} seconds`;
       store.setMeetingParticipants(room.id, gone ? room.participants.filter((p) => p.agent !== r.agent) : room.participants.map((p) => (p.agent === r.agent ? { ...p, session_id: r.want, absent: true } : p)));
       store.addMeetingNote(room.id, r.agent, null, 'not_resumed', text);
       for (const w of store.meetingHeld().filter((x) => x.meeting_id === room.id && x.agent === r.agent)) {
@@ -9638,7 +9658,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     for (const x of after) {
       const h = store.hostedDesk(room.channel, x.agent);
       // `behind`: an earlier reopen of it is still on its way (settleResumes).
-      live.resuming.set(`${room.id}|${x.agent}`, { room: room.id, channel: room.channel, agent: x.agent, want: x.session_id, from: h?.sdk_session_id ?? null, base: last.get(x.agent) ?? 0, at: nowMs, behind: store.openReopens(room.channel, x.agent) > 0 });
+      live.resuming.set(`${room.id}|${x.agent}`, { room: room.id, channel: room.channel, agent: x.agent, want: x.session_id, from: h?.sdk_session_id ?? null, base: last.get(x.agent) ?? 0, at: nowMs, host: h?.host_id ?? null, behind: store.openReopens(room.channel, x.agent) > 0 });
       store.logAdmin(room.channel, 'desk.reopen', { actor: actorOf(req), target: x.agent, detail: `${x.session_id} (its meeting was reopened)` });
       // `exact`: a conversation no longer on disk is said, and the desk is
       // left on the one it has. A host from before opens the folder's newest

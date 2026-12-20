@@ -918,6 +918,13 @@ export function openDb(path) {
   // (0.19.3): for such a host's own Claude Code its word is the turn, and a
   // command cut off by a quit that said nothing is not one still running.
   addColumn(db, 'hosts', 'turns', 'INTEGER NOT NULL DEFAULT 0');
+  // How far ahead of the board's clock the host's runs, in ms, as it said at
+  // its last registration (`clock`, 0.17.7; `hostSkew` in src/floor.js). On
+  // the row since 0.19.9 so a board restart keeps it: a host's held events
+  // reach a restarted board within a second, its registration only after
+  // its work poll's backoff (up to a heartbeat), and meanwhile its work and
+  // error times were bounded by the board's own now. NULL: never said.
+  addColumn(db, 'hosts', 'clock_skew_ms', 'INTEGER');
   ensureDefaultBuilding(db);
   // The default was "Main" for the first day (4bdd410), and costmo named it
   // Headquarters the next morning. A board that still has the old default
@@ -1952,6 +1959,12 @@ export function makeStore(db) {
                   AND julianday(turns.created_at) > julianday(json_extract(g.value, '$.from')))
         ORDER BY id DESC
         LIMIT @limit`
+    ),
+    // The newest reopen a host said finished, in the window openReopens
+    // reads: its line of reopens still moving (settleResumes).
+    lastReopenDone: db.prepare(
+      `SELECT MAX(done_at) AS at FROM host_outbox
+        WHERE host_id = ? AND kind = 'reopen' AND done_at IS NOT NULL AND done_at >= datetime('now', '-10 minutes')`
     ),
     openReopens: db.prepare(
       `SELECT COUNT(*) AS n FROM host_outbox
@@ -3088,6 +3101,9 @@ export function makeStore(db) {
     retireHost: (hostId) => db.prepare("UPDATE hosts SET last_seen = datetime('now', '-1 day') WHERE host_id = ?").run(hostId).changes,
     setHostFiles: (hostId, yes) => db.prepare('UPDATE hosts SET files = ? WHERE host_id = ?').run(yes ? 1 : 0, hostId).changes,
     setHostTurns: (hostId, yes) => db.prepare('UPDATE hosts SET turns = ? WHERE host_id = ?').run(yes ? 1 : 0, hostId).changes,
+    /** The host's clock against the board's (`clock_skew_ms`); null forgets it. */
+    setHostSkew: (hostId, ms) => db.prepare('UPDATE hosts SET clock_skew_ms = ? WHERE host_id = ?').run(Number.isFinite(ms) ? Math.round(ms) : null, hostId).changes,
+    hostSkews: () => db.prepare('SELECT host_id, clock_skew_ms FROM hosts WHERE clock_skew_ms IS NOT NULL').all(),
     hostTakesFiles: (hostId) => db.prepare('SELECT files FROM hosts WHERE host_id = ?').get(hostId)?.files === 1,
     hostOperator: (hostId) => {
       const r = db.prepare('SELECT operator, operator_name FROM hosts WHERE host_id = ?').get(hostId);
@@ -3416,6 +3432,8 @@ export function makeStore(db) {
     openReopens: (channel, agent) => n(q.openReopens.get(channel, agent).n),
     /** Every desk a host still owes a reopen, as openReopens counts them: one read for a floor. */
     reopensOwed: () => q.reopensOwed.all(),
+    /** SQLite time text, or null: read it through iso(). */
+    lastReopenDone: (hostId) => q.lastReopenDone.get(hostId)?.at ?? null,
     floorSessions: () => q.floorSessions.all(),
     lastTurns: () => q.lastTurns.all(),
     turnCounts: () => q.turnCounts.all(),

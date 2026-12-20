@@ -7749,11 +7749,31 @@ try {
       db.close();
     }
 
+    // A host's clock across the restart (0.19.9): its held events reach the
+    // board before its registration does, and were bounded by the board's
+    // own now meanwhile (hostSkew). The host does not register again here.
+    const RSK = 120_000;
+    const RH = (ms) => new Date(Date.now() + RSK + ms).toISOString();
+    const rSkEv = (...events) => fetch(`${HOST}/api/host/events`, { method: 'POST', headers: rHK, body: JSON.stringify({ host_id: 'h-skew-r', events: events.map((e) => ({ channel: CH, agent: 'skewer-r', ...e })) }) }).then((x) => x.json());
+    const rSkKind = async () => deskOf(await floor(), 'skewer-r')?.session?.awaiting_kind ?? null;
+    const rSkErr = { type: 'turn', session_id: 's-skewer-r', role: 'error', text: 'rate_limit_error: You have hit your usage limit', at: RH(-20_000), uuid: 'skew-r-e1' };
+    await fetch(`${HOST}/api/host/register`, { method: 'POST', headers: rHK, body: JSON.stringify({ host_id: 'h-skew-r', name: 'aheadbox-r', tmux: 'orch', protocol: PROTOCOL, desks: [{ channel: CH, agent: 'skewer-r', cwd: '/repo/skewer-r', window: '@1' }], turns: true, clock: RH(0) }) });
+    await rSkEv({ type: 'session', session_id: 's-skewer-r', cwd: '/repo/skewer-r' });
+    await post({ channel: CH, agent: 'skewer-r', session_id: 's-skewer-r', hook_event_name: 'SessionStart', cwd: '/repo/skewer-r', source: 'startup' });
+    await rSkEv({ type: 'state', state: 'working', at: RH(-30_000) }, { type: 'state', state: 'idle' });
+    await rSkEv(rSkErr);
+    eq(await rSkKind(), 'error', 'the fixture: a host two minutes ahead, an error off its transcript standing, before the restart');
+
     server.kill();
     await sleep(300);
     server = startServer();
     if (!(await waitHealthy())) throw new Error('the board did not come back');
     eq(deskOf(await floor(), 'asa', 'ask-ch')?.permission ?? null, null, 'a restarted board has forgotten it: open questions are memory');
+    await rSkEv({ type: 'state', state: 'working', at: RH(0) });
+    eq(await rSkKind(), null, 'the fixture: after the restart, its next turn starts on its clock and ends the error');
+    await rSkEv(rSkErr);
+    eq(await rSkKind(), null, 'the same error re-sent after that work, before its host registers again, sets nothing: the board kept its clock on the host\'s row (0.19.9)');
+    await rSkEv({ type: 'state', state: 'idle' });
     {
       const { default: Database } = await import('better-sqlite3');
       const db = new Database(DB_PATH, { readonly: true });
@@ -8960,6 +8980,29 @@ try {
       x = await until(m, (y) => y.notes.length);
       eq([x.in, x.notes], [['sol'], [['ria', 'its conversation is gone from its folder']]], 'a conversation its computer says is gone: out of the meeting\'s list, as before');
       await end(m);
+    }
+    // A line of reopens on one computer (0.19.9): the host reopens one desk
+    // at a time, so the wait runs from the last one it said finished, not
+    // from the queueing alone, which marked the last of a large team absent
+    // while its host was still working down the line.
+    {
+      await on('ria', 'ria-L'); await on('sol', 'sol-L');
+      const m = await make('ria', 'sol'); await end(m);
+      await on('ria', 'ria-L-after'); await on('sol', 'sol-L-after'); await poll();
+      eq(said(await resume(m)), [['ria', 'reopening'], ['sol', 'reopening']], 'the fixture: both on their way back, one computer');
+      const t0 = Date.now();
+      const w = await poll();
+      eq(w.map((y) => y.agent), ['ria', 'sol'], 'and its computer has both, in line');
+      await sleep(6000);
+      await on('ria', 'ria-L'); await poll([w[0].id]);
+      eq((await until(m, (y) => !y.in.includes('ria starting'))).in, ['ria', 'sol starting'], 'the first lands six seconds on');
+      await sleep(Math.max(0, t0 + 12_500 - Date.now()));
+      x = await seen(m);
+      eq([x.in, x.notes], [['ria', 'sol starting'], []], 'past the wait from the queueing, the second is still on its way: its computer is still going down the line');
+      x = await until(m, (y) => y.notes.length, 12_000);
+      const n = Number(/after (\d+) seconds$/.exec(x.notes[0]?.[1] ?? '')?.[1]);
+      eq([x.in, n >= 14 && n <= 16], [['ria', 'sol absent'], true], `and once the line stops, the wait ends from its last finish: absent, its note counting the whole wait (${x.notes[0]?.[1]})`);
+      await poll([w[1].id]); await end(m);
     }
     {
       const [m, w] = await lone('ria-q');
