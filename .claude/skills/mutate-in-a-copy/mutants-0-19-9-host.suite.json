@@ -1,0 +1,177 @@
+[
+ [
+  "G1: another host's desk holds the folder desk",
+  "seats",
+  "host/index.js",
+  "(!ours.has(s.pid) && !this.theirSeats.has(s.pid))",
+  "!ours.has(s.pid)"
+ ],
+ [
+  "G1 narrow: any sdk-cli process reads as another host's desk",
+  "seats",
+  "host/claude.js",
+  "if (seatKnown.get(k)) found.add(s.pid);",
+  "found.add(s.pid);"
+ ],
+ [
+  "G1: a guest is refused a seat on its own board's folder",
+  "service",
+  "src/floor.js",
+  "const away = seat && guest && folder.other_board ? folder.other_board : null;",
+  "const away = null;"
+ ],
+ [
+  "G1: a name the owner holds is refused, not numbered",
+  "service",
+  "src/floor.js",
+  "const numbered = req.body?.seat === true && !!guestOf(req) && !!folderShown()?.other_board;",
+  "const numbered = false;"
+ ],
+ [
+  "G1: the owner's names are not looked at",
+  "service",
+  "src/floor.js",
+  "if (others(base)) {",
+  "if (false) {"
+ ],
+ [
+  "G3: no door folds",
+  "service",
+  "src/server.js",
+  "const CASE_DOORS = /^\\/(mcp|api\\/ingest|api\\/host)(\\/|$)/;",
+  "const CASE_DOORS = /(?!)/;"
+ ],
+ [
+  "G3: a tool argument is not folded",
+  "service",
+  "src/tools.js",
+  "if (args.channel && context.floorInCase) args",
+  "if (false) args"
+ ],
+ [
+  "G3: a registration's desk keeps its capitals",
+  "service",
+  "src/floor.js",
+  "const channel = folds ? store.floorInCase(written) : written;",
+  "const channel = written;"
+ ],
+ [
+  "G3: the host is not told the spelling",
+  "service",
+  "src/floor.js",
+  "store.enqueueHostWork(hostId, written, agent, 'rename', { to: { channel, agent } });",
+  ""
+ ],
+ [
+  "G3: told at every registration",
+  "service",
+  "src/floor.js",
+  "caseTold.add(told);",
+  ""
+ ],
+ [
+  "G3: a host from before renames is folded too",
+  "service",
+  "src/floor.js",
+  "const folds = req.body?.renames === true;",
+  "const folds = true;"
+ ],
+ [
+  "G3: every floor is read for every name",
+  "service",
+  "src/db.js",
+  "if (!name || q.floorHas.get({ channel: name })) return name;",
+  "if (!name) return name;"
+ ],
+ [
+  "N3a: one word for every app",
+  "service",
+  "src/floor.js",
+  "const app = /^[A-Za-z0-9._-]{1,64}$/.test(req.body?.app ?? '') ? req.body.app : '';",
+  "const app = '';"
+ ],
+ [
+  "N3b: stand before the other-window check",
+  "floor",
+  "src/floor.js",
+  "    const w = windowOf(req);\n    if (!final && w && !room.ended_at) {",
+  "    const w = windowOf(req);\n    if (!final && req.body?.stand === true && !room.ended_at && !room.standing) { store.standMeeting(room.id); room.standing = true; }\n    if (!final && w && !room.ended_at) {"
+ ],
+ [
+  "N3b: the stand is never taken back",
+  "floor",
+  "src/floor.js",
+  "    stoodBy.delete(room.id);\n    store.unstandMeeting(room.id);",
+  "    stoodBy.delete(room.id);"
+ ],
+ [
+  "N3b: a touch takes it back at once",
+  "floor",
+  "src/floor.js",
+  "takeStandBack(req, room, 1500);",
+  "takeStandBack(req, room);"
+ ],
+ [
+  "N3b: any window takes it back",
+  "floor",
+  "src/floor.js",
+  "if (!s || s.w !== windowOf(req) ||",
+  "if (!s ||"
+ ],
+ [
+  "P1: stepping aside is not kept as a handoff",
+  "host",
+  "host/desk.js",
+  "this.handOff(pick.sessionId);",
+  ""
+ ],
+ [
+  "P3: Open in VS Code is awaited on the work line",
+  "host",
+  "host/index.js",
+  "desk.opening = opening;",
+  "desk.opening = opening; await opening;"
+ ],
+ [
+  "P3: the desk starts while VS Code is still being handed it",
+  "host",
+  "host/desk.js",
+  "if (this.opening) await this.opening;",
+  ""
+ ],
+ [
+  "F5: handed over empty is never said",
+  "host",
+  "host/desk.js",
+  "...(empty ? { handed_empty: true } : {}),",
+  ""
+ ],
+ [
+  "F5: a spoken desk is said to have had nothing",
+  "host",
+  "host/index.js",
+  "desk.handedEmpty = !id || !(await W.transcriptSize(W.transcriptPath(desk.cwd, id))) ? { id: id ?? null } : null;",
+  "desk.handedEmpty = { id: id ?? null };"
+ ],
+ [
+  "D2: the take route names no session",
+  "host",
+  "src/floor.js",
+  "...(own ? { session_id: own } : {}),",
+  ""
+ ],
+ [
+  "D2: the host binds on a new conversation",
+  "host",
+  "host/index.js",
+  "const own = !p.from && typeof p.session_id === 'string' && p.session_id ? p.session_id : null;",
+  "const own = null;"
+ ],
+ [
+  "Q2: the .zshenv host is started without SHELL=/bin/zsh (run under SHELL=/bin/bash)",
+  "host",
+  "test/host.mjs",
+  "host = startHost('host-test-1', { ZDOTDIR: zd, SHELL: '/bin/zsh' });",
+  "host = startHost('host-test-1', { ZDOTDIR: zd });"
+ ]
+]

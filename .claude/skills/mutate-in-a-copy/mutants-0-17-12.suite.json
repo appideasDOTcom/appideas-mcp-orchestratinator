@@ -2,7 +2,7 @@
  ["walk away: the summary ignores it", "floor", "src/floor.js",
   "  if (walkAway) { p.active = false; p.walk_away = true; }", "  if (walkAway) { p.walk_away = true; }"],
  ["walk away: the board never passes it to the summary", "service", "src/floor.js",
-  "present, walkAway: walkAwayOn(store),", "present, walkAway: false,"],
+  "present: presentNow(), walkAway: walkAwayOn(store),", "present: presentNow(), walkAway: false,"],
  ["walk away: the route takes a string", "service", "src/floor.js",
   "    if (typeof on !== 'boolean') return res.status(400)", "    if (on == null) return res.status(400)"],
  ["walk away: the route writes nothing", "service", "src/floor.js",

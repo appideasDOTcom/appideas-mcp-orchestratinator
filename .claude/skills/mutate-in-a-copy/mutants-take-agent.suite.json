@@ -17,7 +17,7 @@
   "takeListing: an unbound folder empties the field",
   "floor",
   "src/ui/app.js",
-  "b ? b.agent : idFrom(folderNameOf(got.self, fm.path));",
+  "b ? b.agent : (lastAgentAt(fm.last, fm.path)?.agent ?? idFrom(folderNameOf(got.self, fm.path)));",
   "b ? b.agent : '';"
  ],
  [

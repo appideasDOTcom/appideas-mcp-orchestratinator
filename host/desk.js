@@ -19,7 +19,7 @@ import * as M from './mcp.js';
 import { Agent } from './agent.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { basename, dirname, join } from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 /** An end this soon after a start, twice in a row with no turn finished, is a crash loop (agent_crashloop). */
 const CRASH_QUICK_MS = Number(process.env.ORCH_CRASH_QUICK_MS ?? 20_000);
@@ -237,8 +237,12 @@ export class Desk {
       const env = this.host.agentEnv(this);
       const { flag: permissionMode, expect } = await this.modeFor(id);
       this.expectMode = expect;
-      const proc = new Agent({ cwd: this.cwd, env, resume: id, permissionMode, claude: W.CLAUDE, mcpConfig: this.host.seatConfig(this), shell: process.platform === 'win32' ? null : W.shellFor() });
+      const mcpConfig = this.host.seatConfig(this);
+      const proc = new Agent({ cwd: this.cwd, env, resume: id, permissionMode, claude: W.CLAUDE, mcpConfig, shell: process.platform === 'win32' ? null : W.shellFor() });
       proc.startedAt = Date.now();
+      // The names its MCP headers carry, and whether they came from a file
+      // handed to it (renew): a rename leaves this process speaking as these.
+      proc.speaksAs = { channel: this.channel, agent: this.agent, config: !!mcpConfig };
       this.attach(proc);
       proc.start();
       this.proc = proc;
@@ -543,6 +547,38 @@ export class Desk {
     const r = await this.proc.control('mcp_reconnect', { serverName: this.server });
     if (r.ok) this.told(`the desk's tools had lost the board, so the host reconnected them to ${this.server}`);
     else warn(`${this.label}: reconnecting its tools: ${r.error}`);
+  }
+
+  /**
+   * Make its running Claude Code speak to the board as the names the desk
+   * has now (0.19.9, R2): the board asks once a take has claimed a name
+   * this desk had before a rename (reconnectRenamed in src/floor.js), whose
+   * alias was all that read its old headers as this desk. Measured on a real
+   * 2.1.349 (desktop-mac-mini): `mcp_reconnect` re-reads a local-scope or
+   * .mcp.json binding from disk, which the rename has already rewritten, so
+   * its next call goes with the new headers; for a process started with
+   * --mcp-config (a seat, a folder inside a repository) it reconnects with
+   * what it started with, and `mcp_set_servers` with the server's current
+   * definition is what changes them. A process that started as the names
+   * it has, or none running, has nothing to change. Nothing is said on the
+   * desk: the operator did not ask for this and nothing they see changes.
+   */
+  async renew() {
+    if (!this.running) return { ok: true, done: false };
+    const was = this.proc.speaksAs;
+    if (was && was.channel === this.channel && was.agent === this.agent) return { ok: true, done: false };
+    let r;
+    if (was?.config) {
+      const file = this.host.seatConfig(this);
+      let servers = null;
+      try { servers = file ? JSON.parse(readFileSync(file, 'utf8')).mcpServers ?? null : null; } catch (err) { servers = null; warn(`${this.label}: its binding file could not be read (${err.message})`); }
+      const def = servers?.[this.server] ?? null;
+      r = def ? await this.proc.control('mcp_set_servers', { servers: { [this.server]: def } }) : { ok: false, error: `no binding for ${this.server} in ${file ?? 'a binding file'}` };
+    } else r = await this.proc.control('mcp_reconnect', { serverName: this.server });
+    if (!r.ok) { warn(`${this.label}: its tools still speak as ${was ? `${was.channel}/${was.agent}` : 'its names before a rename'}: ${r.error}`); return r; }
+    log(`${this.label}: its tools reconnected as ${this.label}, the names it was renamed to (they spoke as ${was ? `${was.channel}/${was.agent}` : 'its old names'})`);
+    this.proc.speaksAs = { ...was, channel: this.channel, agent: this.agent };
+    return { ok: true, done: true };
   }
 
   /** Deliver the operator's words, starting the desk's Claude Code if it is not running. */

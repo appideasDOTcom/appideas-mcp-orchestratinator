@@ -2506,7 +2506,11 @@ class Host {
         this.signIn(desk).catch((err) => warn(`${desk.label}: sign-in: ${err.message}`));
         break;
       case 'reconnect':
-        await desk.reconnect();
+        // `names`: a take claimed a name this desk had before a rename, and
+        // its tools are to speak as the names it has now (Desk.renew). Else
+        // the board went away and its tools with it (reconnectDue).
+        if (item.payload?.names === true) await desk.renew();
+        else await desk.reconnect();
         break;
       case 'handback': {
         // Give the conversation to the editor: end ours first, then open it

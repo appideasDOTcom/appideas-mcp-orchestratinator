@@ -8416,7 +8416,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    *  check has passed, never ahead of them (server.js's NAMES_MADE; QA, #90
    *  F1: a refused take dropped the alias, and the renamed desk's processes
    *  were then a ghost's). */
-  function claimName(channel, agent = null) {
+  function claimName(channel, agent = null, { leaving = null } = {}) {
     // What was dropped, for a refusal to put back (noteTake's `dropped`).
     const dropped = [];
     if (!store.hasAliases?.()) return dropped;
@@ -8424,7 +8424,48 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (c !== channel) { store.dropAlias(channel); dropped.push({ channel, agent: null, to: c }); }
     const a = agent ? store.resolveAlias(channel, agent).agent : agent;
     if (agent && a !== agent) { store.dropAlias(channel, agent); dropped.push({ channel, agent, to: a }); }
+    reconnectRenamed(dropped, leaving);
     return dropped;
+  }
+
+  /**
+   * The renamed desks a dropped alias was still covering, asked to speak as
+   * their new names (0.19.9, R2). A rename restarts nothing, so a desk's
+   * running Claude Code keeps the MCP headers it started with, and only the
+   * alias reads them as the new names. Once a take claims the old name, the
+   * same headers are the new holder's: the renamed desk's posts and polls
+   * went to it, and so did every new MCP session the renamed desk opened,
+   * since Claude Code re-initializes a dropped session with the headers it
+   * started with, not the file on disk (measured on 2.1.349,
+   * desktop-mac-mini). So its host is asked to reconnect the desk's tools,
+   * which makes Claude Code read the binding the rename already rewrote
+   * (Desk.renew in host/desk.js). Queued here, before the take's own work
+   * (every route calls claimName before it queues that), and a host does
+   * its work one item at a time in order, so on the same host the renamed
+   * desk speaks as its new names before the old name's desk is bound. A
+   * host on another computer has its own line, and nothing waits for it.
+   *
+   * `reconnect` is a kind every host since the board-restart reconnect
+   * takes. `names` is what a host from before this does not read: such a
+   * host reconnects the server by name (mcp_reconnect), which is the same
+   * fix for every desk but one started with a binding file of its own. The
+   * desk this take moves (`leaving`) is ended by it, so it is not asked.
+   */
+  function reconnectRenamed(dropped, leaving = null) {
+    if (!dropped.length) return;
+    const nowMs = Date.now();
+    const asked = new Set();
+    for (const d of store.listHostedDesks()) {
+      const hit = dropped.some((x) => (x.agent ? d.channel === x.channel && d.agent === x.to : d.channel === x.to));
+      if (!hit || d.state === 'offline' || secondsSince(iso(d.host_seen), nowMs) >= HOST_STALE_SECONDS) continue;
+      if (leaving && d.channel === leaving.channel && d.agent === leaving.agent) continue;
+      if (!store.hostReconnects?.(d.host_id)) continue;
+      const k = deskKey(d.channel, d.agent);
+      if (asked.has(k)) continue;
+      asked.add(k);
+      store.enqueueHostWork(d.host_id, d.channel, d.agent, 'reconnect', { names: true });
+      live.wake(d.host_id);
+    }
   }
 
   function seatDesk(res, { hostRow, folder, path, channel, agent, persona = null, personaNew = null, nowMs, open = true, via = null, fromBoard = null, seat = false, claim = false }) {
@@ -8580,7 +8621,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // One this take makes is taken away again if the host refuses it
     // (`made`, applyHostEvent's refusal).
     // Every check has passed: the names typed are taken (claimName).
-    const dropped = claim ? claimName(channel, agent) : [];
+    const dropped = claim ? claimName(channel, agent, { leaving: from }) : [];
     const made = !store.hasSeat(channel, agent);
     store.ensurePersona(channel, agent);
     if (persona) store.setProfile(channel, agent, { persona });

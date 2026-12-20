@@ -4,6 +4,30 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## A small request waits behind a large answer on the service tunnel (2026-12-20)
+
+Measured by core-windows in the 0.19.9 round (N7), on a stand-in service
+with the broker's HTTP/2 windows and a throttled owner upload: a small
+request sent while a 95 MB answer goes out waited about one stream window,
+4 MiB, behind it (p50 3.99 s at 1 MB/s, 0.64 s at 5 MB/s; idle 11 ms).
+0.19.9's desktop drains `bufferedAmount` to 256 KiB before each write,
+which cut it to 1.1 s and 0.22 s. With the service's windows at Node's
+64 KiB the wait was 44 ms, but one stream's top speed becomes about window
+÷ round trip (64 KiB at 100 ms is about 0.6 MB/s), and that was not
+measured. The window is `broker.go`'s HTTP2Config in the service repo.
+
+## A missing `ORCH_HOST_CLAUDE` under bash on a Mac is not said as missing (2026-12-20)
+
+Found by core-mac-mini in the 0.19.9 round, not caused by it. With
+`SHELL=/bin/bash` the test:host row "a Claude Code that is not there is said
+as that…" is red unmutated, on c730608 too. macOS's bash 3.2 exits 126, not
+127, when exec is handed a full path that isn't there, and `host/desk.js`
+reads only 127 (or a spawn error) as missing, so the desk says "the next
+message starts it again". It reaches only a bash user on a Mac with
+`ORCH_HOST_CLAUDE` set to a full path; a bare `claude` that isn't found exits
+127. 126 also means "found, not executable", so a fix reads which one it was
+(the path's existence) rather than treating 126 as missing.
+
 ## Left from QA's review of 0.19.8 (core #102), 2026-12-20
 
 - **Windows: C1's "start times could not be read" is logged every 30 s for

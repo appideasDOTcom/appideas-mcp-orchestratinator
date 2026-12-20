@@ -3463,10 +3463,21 @@ try {
       if (!links) console.log('  - P16 skipped: no symlinks on this Windows (Developer Mode off)');
       else {
         const roster = [{ name: 'Lead', description: 'Leads' }, { name: 'Scout' }];
+        // A stand-in writes its line to argv.log a moment after its desk reads
+        // live (the Garden Planner row's gap), so the rows above can still be
+        // writing theirs: the log is let go quiet before each mark below.
+        const quiet = async () => { let n = -1; for (let i = 0; i < 40 && argvLog().length !== n; i++) { n = argvLog().length; await sleep(500); } };
+        await quiet();
+        const before15 = argvLog().length;
         const first = await (await json('/api/floor/team', { title: 'Try Room', host_id: 'host-test-1', base: tryBase, agents: roster })).json();
         const takeOf = (a) => json(`/api/floor/take?host_id=host-test-1&channel=${first.channel}&agent=${a}`).then((r) => r.json()).then((t) => t.take?.state ?? null);
         const settled = await until(async () => { const t = await Promise.all(['lead', 'scout'].map(takeOf)); return t.every((x) => x === 'seated' || x === 'refused') ? t : null; }, 30000);
         eq(settled, ['seated', 'refused'], 'P16: the fixture: one agent started, the other refused (its folder could not be made)');
+        // Lead's own line, or it lands after before16 and counts as Try
+        // again's (red 4 of 4 at load 6 to 7, seed-room's and lead's lines
+        // each about a second behind the take reading seated).
+        await launchedSince(before15, 1, 10000);
+        await quiet();
         rmSync(`${tryBase}/scout`, { force: true });
         const before16 = argvLog().length;
         const again = await json('/api/floor/team', { title: 'Try Room', host_id: 'host-test-1', agents: roster.map((a, i) => ({ ...a, agent: first.agents[i].agent })), again: { channel: first.channel, agents: ['scout', 'lead'] } });
@@ -3477,7 +3488,8 @@ try {
         assert(existsSync(`${tryBase}/scout/CLAUDE.md`) && readFileSync(`${tryBase}/scout/CLAUDE.md`, 'utf8').includes('- **Lead** (`lead`)'), 'P16: its CLAUDE.md names the whole team');
         eq((await (await json('/api/floor/team', { title: 'Try Room', host_id: 'host-test-1', agents: roster, again: { channel: 'not-a-floor', agents: ['scout'] } })).json()).code, 'no_floor', 'P16: a floor that is not there is refused');
         await sleep(1500);
-        eq(launches(before16).filter((a) => !a.includes('--resume')).length, 1, 'P16: one Claude Code started, the refused agent\'s; the one that started is left alone');
+        const fresh16 = launches(before16).filter((a) => !a.includes('--resume'));
+        eq(fresh16.length, 1, `P16: one Claude Code started, the refused agent's; the one that started is left alone${fresh16.length === 1 ? '' : ` — ${JSON.stringify(fresh16)}`}`);
         eq((await floor()).channels.filter((c) => c.title === 'Try Room').length, 1, 'P16: and no second floor is made');
         for (const a of ['lead', 'scout']) eq((await json('/api/floor/desk/leave', { channel: first.channel, agent: a })).status, 200, `P16: the fixture: ${a} left`);
         assert(await until(async () => { const f = await floor(); return ['lead', 'scout'].every((a) => deskOn(f, first.channel, a)?.hosted?.state === 'offline') ? true : null; }, 20000), 'P16: the fixture: offline again');
@@ -3651,6 +3663,9 @@ try {
     // just before its rename): QA's #90 F2.
     const FAIL_DIR = `${RN}/rn-fail-dir`;
     mkdirSync(FAIL_DIR, { recursive: true });
+    // A folder taken under a renamed desk's old name (0.19.9, R2).
+    const TAKER = `${RN}/rn-taker`;
+    mkdirSync(TAKER, { recursive: true });
     mkdirSync(LOCAL_DIR, { recursive: true });
     mkdirSync(PROJ_DIR, { recursive: true });
     mkdirSync(WATCH_DIR, { recursive: true });
@@ -3838,6 +3853,29 @@ try {
       eq((await chat('rn-local-2', 'by the old name')).status, 200, 'a message to the old name is taken (the alias)');
       assert(await echoed('rn-local-3', 'ECHO:by the old name'), 'and answered under the new');
 
+      // The old name taken by another desk (0.19.9, R2). rn-local-3's Claude
+      // Code still speaks to the board as rn-local-2, the headers it started
+      // with, and once the take drops the alias those are the new desk's:
+      // the board asks this host to reconnect rn-local-3's tools first, so
+      // Claude Code reads the binding the rename rewrote (Desk.renew).
+      const ctlMark = controlsSent().length;
+      const takeMark = rh.log.length;
+      const tk = await json('/api/floor/desk', { host_id: 'rename-host', path: TAKER, channel: CH, agent: 'rn-local-2' });
+      eq(tk.status, 200, 'the fixture: a desk taken under rn-local-2, the renamed desk\'s old name');
+      const renewed = await until(() => controlsSent().slice(ctlMark).find((c) => c.subtype === 'mcp_reconnect' || c.subtype === 'mcp_set_servers') ?? null, 20000);
+      eq(renewed && [renewed.subtype, renewed.serverName], ['mcp_reconnect', 'my-board'], 'the renamed desk\'s Claude Code is asked to reconnect its own server by the name its binding gives it, which reads the binding that names rn-local-3');
+      assert(!!(await hostedAt('rn-local-2')), 'the fixture: the new rn-local-2 is bound');
+      const takeLines = rh.log.slice(takeMark);
+      const renewAt = takeLines.search(/rn-local-3: its tools reconnected as/);
+      const bindAt = takeLines.search(new RegExp(`${CH}/rn-local-2: binding `));
+      assert(renewAt >= 0 && bindAt > renewAt, 'before the host binds the new rn-local-2');
+      eq([pidIn(LOCAL_DIR), alive(pidNow), received().includes('tools had lost the board')], [pidNow, true, false], 'the same Claude Code, nothing stopped, and nothing said on the desk');
+      const ctlAgain = controlsSent().length;
+      work('rename-host', CH, 'rn-local-3', 'reconnect', { names: true });
+      work('rename-host', CH, 'rn-local-3', 'chat', { text: 'after a second renew' });
+      assert(await until(() => (received().includes('after a second renew') ? true : null), 20000), 'the fixture: the host has done the work queued behind a second reconnect');
+      eq(controlsSent().slice(ctlAgain).filter((c) => /^mcp_/.test(c.subtype)).length, 0, 'asked again, a desk already speaking as its names is left alone');
+
       // The failed rename above, across a restart of the host (0.19.8, QA's
       // #90 F2b): the board sends rn-fail's work under rn-fail-2 for good,
       // and a host that kept the old names in memory only dropped it after
@@ -3868,7 +3906,7 @@ try {
       }
       proxy.closeAllConnections();
       proxy.close();
-      try { const j = claudeJson(); delete j.projects[LOCAL_DIR]; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(j, null, 2)); } catch { /* the next section reads its own */ }
+      try { const j = claudeJson(); delete j.projects[LOCAL_DIR]; delete j.projects[TAKER]; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(j, null, 2)); } catch { /* the next section reads its own */ }
       rmSync(RN, { recursive: true, force: true });
     }
   }

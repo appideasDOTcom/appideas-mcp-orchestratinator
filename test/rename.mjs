@@ -333,7 +333,7 @@ try {
   await register('h1', [
     { channel: 'lab', agent: 'ava', cwd: '/repo/bo', session_id: 'sdk-bo', window: 'proc:11', window_open: '1' },
     { channel: 'lab', agent: 'cal', cwd: '/repo/cy', session_id: 'sdk-cy', window: 'proc:12', window_open: '1' },
-  ]).then(() => fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: J({ host_id: 'h1', name: 'h1', protocol: PROTOCOL, renames: true, roots: ['/repo'], folders: [{ path: '/repo/fresh', name: 'fresh', depth: 1, bound: null }], desks: [
+  ]).then(() => fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: J({ host_id: 'h1', name: 'h1', protocol: PROTOCOL, renames: true, reconnect: true, roots: ['/repo'], folders: [{ path: '/repo/fresh', name: 'fresh', depth: 1, bound: null }], desks: [
     { channel: 'lab', agent: 'ava', cwd: '/repo/bo', session_id: 'sdk-bo', window: 'proc:11', window_open: '1' },
     { channel: 'lab', agent: 'cal', cwd: '/repo/cy', session_id: 'sdk-cy', window: 'proc:12', window_open: '1' },
   ] }) }));
@@ -341,6 +341,14 @@ try {
   eq([tookAgent.status, tookAgent.body.mode, tookAgent.body.agent], [200, 'take', 'cal'], 'the fixture: a take of the name cal on studio goes through');
   eq((await mcp('studio', 'cal', 'whoami', {}, { fresh: true })).agent, 'cal', 'a take that goes through drops the agent\'s alias: cal is cal');
   eq((await mcp('studio', 'cy', 'whoami', {}, { fresh: true })).agent, 'cam', 'and only that one: cy is still cam');
+  // The renamed desk's Claude Code still speaks as cal, which is the new
+  // desk's name now (0.19.9, R2): its host is asked to reconnect its tools
+  // as the names it has, ahead of the bind of the new cal.
+  const tookWork = await work('h1');
+  const renew = tookWork.filter((i) => i.kind === 'reconnect' && i.payload?.names === true);
+  eq(renew.map((i) => [i.channel, i.agent]), [['studio', 'cam']], 'a take of cal asks cam\'s host to reconnect cam\'s tools as its new names (reconnect, names)');
+  const bindAt = tookWork.findIndex((i) => i.kind === 'bind' && i.agent === 'cal');
+  assert(bindAt >= 0 && tookWork.indexOf(renew[0]) < bindAt, '…queued before the host is asked to bind the new cal');
 
   console.log('\na take the host refuses puts the old name back (0.19.8, QA #90 F1b)');
   // Read off renamed[], not by a call as the name: a call as dee now would
@@ -348,11 +356,17 @@ try {
   const aliasOf = async (kind, channel, from) => ((await fl()).renamed ?? []).find((x) => x.kind === kind && (kind === 'channel' || x.channel === channel) && x.from === from)?.to ?? null;
   const tookDee = await op('/api/floor/desk', { host_id: 'h1', path: '/repo/fresh', channel: 'studio', agent: 'dee' });
   eq([tookDee.status, await aliasOf('agent', 'studio', 'dee')], [200, null], 'the fixture: a take of dee (dot\'s old id) goes through, and dee is nobody\'s old name');
+  eq((await work('h1')).filter((i) => i.kind === 'reconnect' && i.payload?.names === true).length, 0, 'dot, which no host runs, asks no host to reconnect anything');
   await hostEvents('h1', [{ type: 'error', channel: 'studio', agent: 'dee', code: 'bind_failed', message: 'could not bind (rename test)', taking: { channel: 'studio', agent: 'dee' } }]);
   eq((await mcp('studio', 'dee', 'whoami', {}, { fresh: true })).agent, 'dot', 'the host refuses it: dee is dot\'s old name again');
   assert(!desk(await fl(), 'studio', 'dee'), '…and no desk dee is left on the floor');
   const tookDesign = await op('/api/floor/desk', { host_id: 'h1', path: '/repo/fresh', channel: 'design', agent: 'zed' });
   eq([tookDesign.status, await aliasOf('channel', null, 'design')], [200, null], 'the fixture: a take onto design (studio\'s old id) goes through, and design is nobody\'s old name');
+  {
+    const runs = (await fl()).channels.find((c) => c.channel === 'studio')?.desks.filter((d) => d.hosted?.host_id === 'h1' && d.hosted?.live).map((d) => d.agent).sort() ?? [];
+    const asked = (await work('h1')).filter((i) => i.kind === 'reconnect' && i.payload?.names === true).map((i) => [i.channel, i.agent]);
+    eq([runs.length > 0, asked.sort()], [true, runs.map((a) => ['studio', a])], 'a floor\'s old id taken: every desk h1 runs on studio is asked to reconnect as its new names');
+  }
   await hostEvents('h1', [{ type: 'error', channel: 'design', agent: 'zed', code: 'bind_failed', message: 'could not bind (rename test)', taking: { channel: 'design', agent: 'zed' } }]);
   eq((await mcp('design', 'bo', 'whoami', {}, { fresh: true })).channel, 'studio', 'the host refuses it: design is studio\'s old name again');
   const team = await op('/api/floor/team', { title: 'lab' });
