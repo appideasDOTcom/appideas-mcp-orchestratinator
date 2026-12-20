@@ -236,5 +236,12 @@
   "src/floor.js",
   "      if (leaving && d.channel === leaving.channel && d.agent === leaving.agent) continue;\n",
   ""
+ ],
+ [
+  "Info 5 (0.19.9 review, Windows only): a desk is put in a job again (P18's hold back)",
+  "host",
+  "host/agent.js",
+  "    this.child.on('exit', (code, signal) => this.gone({ code, signal }));\n",
+  "    this.child.on('exit', (code, signal) => this.gone({ code, signal }));\n    if (process.platform === 'win32') import('./deskjob.js').then((j) => j.holdDesk(this.child.pid));\n"
  ]
 ]

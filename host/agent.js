@@ -38,7 +38,6 @@
  */
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { holdDesk, endDesk, dropDesk } from './deskjob.js';
 import { spawnPlan } from './plan.js';
 
 // Where they lived until 0.19.9 (host/plan.js).
@@ -53,17 +52,6 @@ export const CONTROL_TIMEOUT_MS = Number(process.env.ORCH_CONTROL_TIMEOUT_MS ?? 
 export const TAKEN_TIMEOUT_MS = Number(process.env.ORCH_TAKEN_TIMEOUT_MS ?? 30_000);
 /** How long a stopping process is given to leave before it is killed. */
 export const STOP_GRACE_MS = Number(process.env.ORCH_STOP_GRACE_MS ?? 5_000);
-/**
- * What becomes of a desk's job on Windows when its Claude Code ends, by why
- * the host ended it (host/deskjob.js): ended on a Leave and on the host's own
- * stop (the app quitting), let go on anything else, a crash included, so
- * what its tools left in the background runs on as it does on a Mac
- * (costmo, 0.19.9 review: "End on Leave + quit").
- */
-export function jobVerb(why) {
-  return why === 'leave' || why === 'quit' ? 'end' : 'drop';
-}
-
 /** How long a foreground command runs before the desk reads as waiting on
  *  it (0.17.6, site-designer's ~10 s): a quick ls is work, a test run is a wait. */
 export const COMMAND_WAIT_MS = Number(process.env.ORCH_COMMAND_WAIT_MS ?? 10_000);
@@ -275,9 +263,15 @@ export class Agent extends EventEmitter {
     this.child.stdin.on('error', () => { /* a write to a process that has left: exit says it */ });
     createInterface({ input: this.child.stdout }).on('line', (line) => this.line(line));
     this.child.on('exit', (code, signal) => this.gone({ code, signal }));
-    // In a job of its own on Windows, so what its tools start ends with it
-    // (host/deskjob.js, 0.19.9 P18).
-    this.held = process.platform === 'win32' && this.child.pid ? holdDesk(this.child.pid) : null;
+    // No job of its own on Windows, deliberately: what its tools leave
+    // running in the background outlives every end of the desk, a Leave and
+    // a quit included, as on a Mac (costmo, 0.19.9 review: "Back to 0.19.8
+    // = Mac"). A job was built (P18) and measured on real Claude Code: in a
+    // job that allows no breakaway, a `&` command dies with claude.exe on
+    // every exit, a Start new and a crash too, whatever the host asks; in
+    // one that allows it, the command leaves the job at once and a Leave
+    // cannot reach it (core-windows, 2.1.346). host/deskjob.js and
+    // docs/backlog.md have the readings.
     return this;
   }
 
@@ -519,11 +513,6 @@ export class Agent extends EventEmitter {
 
   gone(info) {
     if (this.exited) return;
-    // What its tools left running in the background goes with it on a Leave
-    // or a quit, on Windows where nothing else reaches it; on any other end
-    // its job is let go and that runs on (jobVerb, host/deskjob.js). `why` is
-    // set by Desk.stop before it asks the process to end.
-    if (process.platform === 'win32' && this.child?.pid) this.jobDone = (jobVerb(this.why) === 'end' ? endDesk : dropDesk)(this.child.pid);
     // midTurn: it left with a turn running and no result for it.
     this.exited = { ...info, stderr: this.stderr.trim().slice(-600), midTurn: this.working };
     this.working = false;

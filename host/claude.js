@@ -590,8 +590,9 @@ export async function endLeftover(pid, { graceMs = 5000, job = pid } = {}) {
   // signal there is TerminateProcess of the one pid, and leaves its tool running.
   if (process.platform === 'win32') {
     if (!alive(pid)) return false;
-    // Its job first, made by the run that started it (host/deskjob.js):
-    // what its tools started in the background is in it, and not in its tree.
+    // Its job first, if the run that started it made one (host/deskjob.js;
+    // no run does since 0.19.9's review, so it answers 'none'): what its
+    // tools started in the background would be in it, and not in its tree.
     await endDesk(job);
     await bounded('taskkill', ['/PID', String(pid), '/T', '/F'], { timeout: 10_000, windowsHide: true }).catch(() => null);
     return true;

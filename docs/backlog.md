@@ -39,6 +39,34 @@ message starts it again". It reaches only a bash user on a Mac with
 127. 126 also means "found, not executable", so a fix reads which one it was
 (the path's existence) rather than treating 126 as missing.
 
+## Ending a Windows desk's background work on Leave and quit (2026-12-20)
+
+On Windows, what a desk's tools leave in the background (a `&` in a Bash
+call, a run_in_background, a dev server) outlives every end of the desk,
+a Leave and the app quitting included, as on a Mac and in 0.19.8: taskkill
+/T cannot find it, because its bash has exited (task 348 F5). 0.19.9 built a
+Job object per desk (P18) and took it out in the same round (costmo, QA's
+review of #103: "Back to 0.19.8 = Mac"). What was measured, all on real
+Claude Code 2.1.346 on the PC (core-windows, room 111, messages 15165,
+15194, 15205):
+- In a job of ours with no limits, a `&` ping died with claude.exe on every
+  exit: within 1 s of a Start new (3 of 3) and of a kill. The host had sent
+  no end, and it died with our handle let go and with nothing sent at all.
+  With no job (0.19.8) it lives through all of them. The suite's node
+  stand-in does not reproduce this.
+- With BREAKAWAY_OK, alone or with SILENT_BREAKAWAY_OK, the ping left our
+  job at once for another job: it lived through a Start new and a kill, and
+  an end on Leave could not reach it.
+- So no setting keeps it in our job past claude.exe's exit, which an end on
+  Leave and quit alone needs. A guess, not measured: Claude Code's runtime
+  holds its children in a kill-on-close job of its own, which a job of ours
+  that forbids breakaway keeps them in.
+
+The helper (`host/deskjob.js`) and its Windows rows are kept as the route.
+Another way in would need to reach that inner job (a handle to it, so its
+close does not end them) or to find the commands some other way than by
+parent links.
+
 ## Left from the 0.19.9 round's walks (2026-12-20)
 
 - **A refused guest seat shows only as the dialog's timeout.** core-mac-mini's

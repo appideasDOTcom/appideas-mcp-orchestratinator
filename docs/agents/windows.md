@@ -62,9 +62,10 @@ record.
   path sees `claude.exe`; cmd.exe only when the target is not on disk.
   Not spawning cmd.exe matters: a detached cmd.exe passes no pipes to its
   child, and a roster pid that is cmd.exe's child is not the desk's. The
-  packaged app never meets a shim (it uses its own `claude.exe`). A desk's
-  Job object (`host/deskjob.js`, P18) is named by the spawned pid; the
-  leftover path passes it as `{ job }`.
+  packaged app never meets a shim (it uses its own `claude.exe`). No desk
+  is put in a Job object (P18 was ruled back in 0.19.9, `docs/backlog.md`);
+  the leftover path still passes the spawned pid as `{ job }`, which names
+  none, and taskkill /T follows.
 - **A core commit or patch is checked on the PC with one command**:
   `node .claude\skills\measure-the-desktop\windows\check-core.mjs [commit]
   [--patch <file>]`, after a `git fetch` (2 min 25 s; `--all` adds the nine

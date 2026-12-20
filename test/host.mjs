@@ -5509,13 +5509,15 @@ process.stdout.write(JSON.stringify(r));
   try { install([], { ORCH_NODE: `${instBin}/node20` }); } catch (err) { refusal = String(err.stderr ?? ''); }
   assert(/^ORCH_NODE is .*node20, which is not Node 24/.test(refusal), `and a Node of another major is refused, in words, before anything is written — ${refusal.trim()}`);
 
-  /* ── Windows: what a desk's tools start ends with the desk (0.19.9 P18) ──
+  /* ── Windows: what a desk's tools start outlives the desk, as on a Mac (0.19.9) ──
    * A Bash tool's background command outlives its bash, so taskkill /T
    * from the desk's Claude Code never reaches it (measured on 2.1.346: a
-   * `&` and a run_in_background). The stand-in starts one the same way, a
-   * Git Bash `sleep &`, and says its Windows pid. Real processes, so only on
-   * Windows, and only where Git Bash is. */
-  console.log('\n  Windows: what a desk\'s tools start ends with the desk');
+   * `&` and a run_in_background). P18 put each desk in a Job object to end
+   * it; costmo ruled it back to 0.19.8's behaviour (host/deskjob.js). The
+   * stand-in starts one the same way, a Git Bash `sleep &`, and says its
+   * Windows pid. Real processes, so only on Windows, and only where Git
+   * Bash is. */
+  console.log('\n  Windows: what a desk\'s tools start outlives the desk, as on a Mac');
   if (process.platform === 'win32' && existsSync('C:/Program Files/Git/bin/bash.exe')) {
     const { Agent } = await import('../host/agent.js');
     const J = await import('../host/deskjob.js');
@@ -5527,8 +5529,8 @@ process.stdout.write(JSON.stringify(r));
     writeFileSync(`${box}/stand.mjs`, `import { spawnSync } from 'node:child_process';
 import { writeFileSync, existsSync } from 'node:fs';
 const out = process.env.P18_OUT;
-// Only once the test has seen it held: a real Claude Code runs no tool in
-// the second its job takes to be made.
+// Only once the test says go: a real Claude Code runs no tool in its first
+// second.
 while (!existsSync(out + '.go')) await new Promise((r) => setTimeout(r, 50));
 spawnSync('C:/Program Files/Git/bin/bash.exe', ['-c', 'sleep 300 >/dev/null 2>&1 & cat /proc/$!/winpid > "$0"', out.replace(/\\\\/g, '/')], { windowsHide: true });
 if (process.env.P18_LEAVE) process.exit(0);
@@ -5554,46 +5556,49 @@ c.on('exit', (code) => process.exit(code ?? 0));
       const out = `${box}/sleep-${++n}.pid`;
       const a = new Agent({ cwd: box, claude: `${box}/${wrapped ? 'claude-wrapped' : 'claude'}`, env: { ...process.env, P18_OUT: out, P18_LEAVE: leave ? '--leave' : '' } });
       a.start();
-      const held = await a.held;
+      // A real Claude Code runs no tool in its first second.
+      await sleep(1500);
       writeFileSync(`${out}.go`, '');
       const sleepPid = await until(() => { try { const v = Number(readFileSync(out, 'utf8').trim()); return v > 0 ? v : null; } catch { return null; } }, 15000);
       const cc = wrapped ? Number(readFileSync(`${out}.cc`, 'utf8')) : a.pid;
-      return { a, held, sleepPid, cc, out, exit: new Promise((r) => (a.exited ? r() : a.once('exit', r))) };
+      return { a, sleepPid, cc, out, exit: new Promise((r) => (a.exited ? r() : a.once('exit', r))) };
     };
     const ended = (pid) => until(() => (alivePid(pid) ? null : true), 5000);
     const strays = [];
     try {
-      // The host ends a desk (Agent.kill, as a stop, a move, a /model does).
+      // No desk is put in a job (costmo, 0.19.9 review: "Back to 0.19.8 =
+      // Mac"): what its tools leave in the background outlives every end of
+      // the desk, as on a Mac. A job was built and measured on real Claude
+      // Code, and no setting gave an end on Leave and quit alone
+      // (host/deskjob.js); this stand-in cannot show why, so these rows say
+      // only that no job is held and nothing is ended.
       const d1 = await desk();
       strays.push(d1.sleepPid);
-      eq([d1.held, alivePid(d1.sleepPid)], ['held', true], 'Windows, the fixture: the desk is in its job, and its background sleep runs');
+      eq(alivePid(d1.sleepPid), true, 'Windows, the fixture: the desk\'s background sleep runs');
+      eq(await J.endDesk(d1.a.pid), 'none', 'Windows: a desk\'s Claude Code is in no job of the host\'s');
       d1.a.kill();
       await d1.exit;
-      eq(await ended(d1.sleepPid), true, 'Windows: a desk the host ends takes the command its tool left running in the background with it, which taskkill /T cannot find');
-      // Its Claude Code leaves by itself.
+      await sleep(1000);
+      eq(alivePid(d1.sleepPid), true, 'Windows: a desk the host ends (a Leave, a quit, a Start new, a handoff) leaves what its tools started in the background running, as on a Mac and in 0.19.8');
       const d2 = await desk({ leave: true });
       strays.push(d2.sleepPid);
       await d2.exit;
-      eq(await ended(d2.sleepPid), true, 'Windows: and so does a desk whose Claude Code ends by itself');
-      // An earlier run's desk: the helper that made the job is gone, as the
-      // host that ran it would be, and the next run ends the leftover.
+      await sleep(1000);
+      eq(alivePid(d2.sleepPid), true, 'Windows: and so does a Claude Code that ends by itself');
+      // An earlier run's desk: the next run ends it by taskkill /T, and the
+      // job it asks for by the desk's pid names nothing.
       const d3 = await desk();
       strays.push(d3.sleepPid);
-      J.stopHelper();
-      await sleep(500);
-      eq(alivePid(d3.sleepPid), true, 'Windows, the fixture: the helper gone, the job and what is in it stay (a desk outlives a killed host)');
-      // Nothing of this run holds it, as nothing holds an earlier run's: the
-      // Agent's own end (which ends its job too) is taken off first.
       const left = d3.a.pid;
       d3.a.child.removeAllListeners('exit');
       await endLeftover(left);
-      await ended(left);
-      eq(await ended(d3.sleepPid), true, 'Windows: a leftover from an earlier run is ended with its job, found by its name');
+      eq(await ended(left), true, 'Windows: a leftover from an earlier run is ended');
+      await sleep(1000);
+      eq(alivePid(d3.sleepPid), true, 'Windows: and what its tools left in the background runs on, as in 0.19.8');
       // The same through a wrapper: the earlier run recorded the wrapper's
       // pid, and the roster names Claude Code's (desktop-windows, D7c).
       const d4 = await desk({ wrapped: true });
       strays.push(d4.sleepPid, d4.cc);
-      J.stopHelper();
       d4.a.child.removeAllListeners('exit');
       const sessions = join(process.env.ORCH_CLAUDE_HOME ?? join((await import('node:os')).homedir(), '.claude'), 'sessions');
       mkdirSync(sessions, { recursive: true });
@@ -5602,7 +5607,7 @@ c.on('exit', (code) => process.exit(code ?? 0));
       const l4 = (await leftoverDesks(`${box}/desk-pids.json`)).live[0];
       eq([l4?.pid === d4.cc, l4?.spawned === d4.a.pid, d4.cc !== d4.a.pid], [true, true, true], 'Windows: a leftover started through a wrapper is Claude Code\'s pid, and the pid the earlier run started is kept beside it');
       await endLeftover(l4.pid, { job: l4.spawned });
-      eq([await ended(d4.sleepPid), await ended(d4.cc)], [true, true], 'Windows: and it is ended with the job that pid names, its background command too');
+      eq(await ended(d4.cc), true, 'Windows: and it is ended by Claude Code\'s pid, the job that pid names being none');
       rmSync(join(sessions, `${d4.cc}.json`), { force: true });
       // Started before its job was made, as a .cmd's cmd.exe starts Claude
       // Code at once: what the process has already started is taken too.
