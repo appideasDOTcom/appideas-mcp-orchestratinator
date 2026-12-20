@@ -535,7 +535,7 @@ export class Desk {
     // turn, as it would end the desk's own (Host.adoptLeftover).
     if (!this.running && this.leftover) {
       log(`${this.label}: stopped the Claude Code an earlier run of the host left running (pid ${this.leftover.pid}), as asked from the floor`);
-      return { ok: await W.endLeftover(this.leftover.pid) };
+      return { ok: await W.endLeftover(this.leftover.pid, { job: this.leftover.job }) };
     }
     if (!this.running) return { ok: false, code: 'no_process', error: 'the desk\'s Claude Code is not running' };
     return this.proc.control('interrupt');

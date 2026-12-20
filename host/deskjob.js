@@ -58,6 +58,61 @@ public static class OrchDeskJob {
   [DllImport("kernel32.dll", SetLastError=true)] static extern bool CloseHandle(IntPtr h);
   [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
   [DllImport("kernel32.dll", SetLastError=true)] static extern bool DuplicateHandle(IntPtr sp, IntPtr h, IntPtr tp, out IntPtr th, uint acc, bool inh, uint opt);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+  [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool Process32FirstW(IntPtr snap, ref ENTRY e);
+  [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool Process32NextW(IntPtr snap, ref ENTRY e);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool GetProcessTimes(IntPtr p, out long created, out long exited, out long kernel, out long user);
+  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] struct ENTRY {
+    public uint dwSize; public uint cntUsage; public uint th32ProcessID; public IntPtr th32DefaultHeapID; public uint th32ModuleID;
+    public uint cntThreads; public uint th32ParentProcessID; public int pcPriClassBase; public uint dwFlags;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst=260)] public string szExeFile;
+  }
+  static long Started(uint pid) {
+    // PROCESS_QUERY_LIMITED_INFORMATION
+    IntPtr h = OpenProcess(0x1000, false, pid);
+    if (h == IntPtr.Zero) return 0;
+    long c, x, k, u;
+    bool ok = GetProcessTimes(h, out c, out x, out k, out u);
+    CloseHandle(h);
+    return ok ? c : 0;
+  }
+  // What the desk's process has started already, all the way down: a .cmd's
+  // cmd.exe or a wrapper starts Claude Code at once, before this helper has
+  // the first pid in its job, and a process started before then is not in it
+  // (core-windows, 0.19.9: a wrapped desk's background command outlived its
+  // job). Only a child that started after its parent, so a pid Windows gave
+  // out again under an old parent id is not taken.
+  static void Below(IntPtr job, uint pid) {
+    IntPtr snap = CreateToolhelp32Snapshot(0x2, 0);
+    if (snap == IntPtr.Zero || snap == new IntPtr(-1)) return;
+    var kids = new Dictionary<uint, List<uint>>();
+    try {
+      ENTRY e = new ENTRY(); e.dwSize = (uint)Marshal.SizeOf(typeof(ENTRY));
+      for (bool more = Process32FirstW(snap, ref e); more; more = Process32NextW(snap, ref e)) {
+        List<uint> list;
+        if (!kids.TryGetValue(e.th32ParentProcessID, out list)) { list = new List<uint>(); kids[e.th32ParentProcessID] = list; }
+        list.Add(e.th32ProcessID);
+      }
+    } finally { CloseHandle(snap); }
+    var todo = new Queue<uint>(); todo.Enqueue(pid);
+    var seen = new HashSet<uint>(); seen.Add(pid);
+    while (todo.Count > 0) {
+      uint parent = todo.Dequeue();
+      List<uint> list;
+      if (!kids.TryGetValue(parent, out list)) continue;
+      long born = Started(parent);
+      foreach (uint child in list) {
+        if (!seen.Add(child)) continue;
+        long at = Started(child);
+        if (born == 0 || at == 0 || at < born) continue;
+        IntPtr c = OpenProcess(0x0100 | 0x0001, false, child);
+        if (c == IntPtr.Zero) continue;
+        AssignProcessToJobObject(job, c);
+        CloseHandle(c);
+        todo.Enqueue(child);
+      }
+    }
+  }
   static Dictionary<uint, IntPtr> held = new Dictionary<uint, IntPtr>();
   static string Name(uint pid) { return "Local\\orchestratinator-desk-" + pid; }
   public static string Hold(uint pid) {
@@ -79,6 +134,7 @@ public static class OrchDeskJob {
     IntPtr copy;
     if (ok) DuplicateHandle(GetCurrentProcess(), job, p, out copy, 0, false, 2);
     CloseHandle(p);
+    if (ok) Below(job, pid);
     return ok ? "held" : "not assigned " + e;
   }
   public static string End(uint pid) {
@@ -112,7 +168,6 @@ while ($true) {
 const ANSWER_MS = 10_000;
 let helper = null;
 let failedSaid = false;
-const waits = new Map(); // `${verb} ${pid}` -> [resolve]
 
 const on = () => process.platform === 'win32' && process.env.ORCH_DESK_JOBS !== 'off';
 const powershell = () => join(process.env.SystemRoot || process.env.SYSTEMROOT || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -125,6 +180,9 @@ function started() {
     child = spawn(powershell(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', script], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   } catch (err) { said(err.message); return null; }
   helper = child;
+  // Its own, so a helper that ends answers only what was asked of it.
+  const waits = new Map(); // `${verb} ${pid}` -> [resolve]
+  child.waits = waits;
   let stderr = '';
   child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-600); });
   child.stdin.on('error', () => { /* exit says it */ });
@@ -160,9 +218,9 @@ function ask(verb, pid) {
     const key = `${verb} ${pid}`;
     const timer = setTimeout(() => resolve(null), ANSWER_MS);
     timer.unref();
-    const list = waits.get(key) ?? [];
+    const list = h.waits.get(key) ?? [];
     list.push((v) => { clearTimeout(timer); resolve(v); });
-    waits.set(key, list);
+    h.waits.set(key, list);
     try { h.stdin.write(`${key}\n`); } catch { resolve(null); }
   });
 }

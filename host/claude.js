@@ -566,7 +566,11 @@ export async function leftoverDesks(file) {
       const argv = cmd ? cmd.split(/\s+/) : [];
       if (!argv.includes('-p') || !cmd.includes('--input-format stream-json') || !cmd.includes('--permission-prompt-tool stdio')) continue;
     }
-    live.push({ pid: own, cwd: r.cwd ?? null, session: r.session ?? null, channel: r.channel ?? null, agent: r.agent ?? null });
+    // `spawned`: the process the earlier run started, whose pid names the
+    // desk's job (host/deskjob.js); Claude Code's own when it was started as
+    // itself, cmd.exe's or a wrapper's when not (desktop-windows, D7c: a job
+    // looked for by Claude Code's pid was not found, and nothing ended).
+    live.push({ pid: own, spawned: pid, cwd: r.cwd ?? null, session: r.session ?? null, channel: r.channel ?? null, agent: r.agent ?? null });
   }
   // The offset belongs to `read`, the conversation it was read in
   // (Host.notePids writes both), not to `session`, the desk's conversation
@@ -580,14 +584,14 @@ export async function leftoverDesks(file) {
 }
 
 /** End one leftover: SIGTERM ends Claude Code at once, tool and all (0.5 s, measured); SIGKILL after `graceMs`. */
-export async function endLeftover(pid, { graceMs = 5000 } = {}) {
+export async function endLeftover(pid, { graceMs = 5000, job = pid } = {}) {
   // On Windows the whole tree, as a desk's own is ended (Agent.kill): a
   // signal there is TerminateProcess of the one pid, and leaves its tool running.
   if (process.platform === 'win32') {
     if (!alive(pid)) return false;
     // Its job first, made by the run that started it (host/deskjob.js):
     // what its tools started in the background is in it, and not in its tree.
-    await endDesk(pid);
+    await endDesk(job);
     await bounded('taskkill', ['/PID', String(pid), '/T', '/F'], { timeout: 10_000, windowsHide: true }).catch(() => null);
     return true;
   }

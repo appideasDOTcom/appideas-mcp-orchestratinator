@@ -10,15 +10,15 @@
   "New desk here on the agent's own floor keeps its plain name",
   "floor",
   "src/floor.js",
-  "      if (!store.nameFree(channel, base)) {",
-  "      if (false) {"
+  "      } else if (!store.nameFree(channel, base)) {",
+  "      } else if (false) {"
  ],
  [
   "New desk here is sent to the host as a move's bind",
   "floor",
   "src/floor.js",
-  "      store.enqueueHostWork(hostRow.host_id, channel, id, 'seat', {\n        path, channel, agent: id, beside: { channel: folder.bound.channel, agent: base },",
-  "      store.enqueueHostWork(hostRow.host_id, channel, id, 'bind', {\n        path, channel, agent: id, beside: { channel: folder.bound.channel, agent: base },"
+  "      store.enqueueHostWork(hostRow.host_id, channel, id, 'seat', {\n        path, channel, agent: id, beside: away ? null : { channel: folder.bound.channel, agent: base },",
+  "      store.enqueueHostWork(hostRow.host_id, channel, id, 'bind', {\n        path, channel, agent: id, beside: away ? null : { channel: folder.bound.channel, agent: base },"
  ],
  [
   "another session of a second session is named after the second session",

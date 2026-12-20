@@ -5519,7 +5519,7 @@ process.stdout.write(JSON.stringify(r));
   if (process.platform === 'win32' && existsSync('C:/Program Files/Git/bin/bash.exe')) {
     const { Agent } = await import('../host/agent.js');
     const J = await import('../host/deskjob.js');
-    const { endLeftover } = await import('../host/claude.js');
+    const { endLeftover, leftoverDesks } = await import('../host/claude.js');
     const box = `${FIX}/p18`;
     mkdirSync(box, { recursive: true });
     // Starts `sleep` in the background, writes its pid, and stays until its
@@ -5538,16 +5538,27 @@ process.stdin.on('end', () => process.exit(0));
     // In the suite's own stand-in form, which check-host's preload starts as
     // node itself, so the desk's pid is the stand-in's.
     writeFileSync(`${box}/claude`, `#!/bin/sh\nexec ${JSON.stringify('node')} ${JSON.stringify(`${box}/stand.mjs`)} "$@"\n`);
+    // A Claude Code started through something else (cmd.exe for a .cmd
+    // install, or a wrapper): the host's pid is the wrapper's, the roster's
+    // Claude Code's own. The wrapper starts the stand-in and says its pid.
+    writeFileSync(`${box}/wrap.mjs`, `import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+const c = spawn(process.execPath, [${JSON.stringify(`${box}/stand.mjs`)}, ...process.argv.slice(2)], { stdio: 'inherit', windowsHide: true });
+writeFileSync(process.env.P18_OUT + '.cc', String(c.pid));
+c.on('exit', (code) => process.exit(code ?? 0));
+`);
+    writeFileSync(`${box}/claude-wrapped`, `#!/bin/sh\nexec ${JSON.stringify('node')} ${JSON.stringify(`${box}/wrap.mjs`)} "$@"\n`);
     const alivePid = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
     let n = 0;
-    const desk = async ({ leave = false } = {}) => {
+    const desk = async ({ leave = false, wrapped = false } = {}) => {
       const out = `${box}/sleep-${++n}.pid`;
-      const a = new Agent({ cwd: box, claude: `${box}/claude`, env: { ...process.env, P18_OUT: out, P18_LEAVE: leave ? '--leave' : '' } });
+      const a = new Agent({ cwd: box, claude: `${box}/${wrapped ? 'claude-wrapped' : 'claude'}`, env: { ...process.env, P18_OUT: out, P18_LEAVE: leave ? '--leave' : '' } });
       a.start();
       const held = await a.held;
       writeFileSync(`${out}.go`, '');
       const sleepPid = await until(() => { try { const v = Number(readFileSync(out, 'utf8').trim()); return v > 0 ? v : null; } catch { return null; } }, 15000);
-      return { a, held, sleepPid, exit: new Promise((r) => (a.exited ? r() : a.once('exit', r))) };
+      const cc = wrapped ? Number(readFileSync(`${out}.cc`, 'utf8')) : a.pid;
+      return { a, held, sleepPid, cc, out, exit: new Promise((r) => (a.exited ? r() : a.once('exit', r))) };
     };
     const ended = (pid) => until(() => (alivePid(pid) ? null : true), 5000);
     const strays = [];
@@ -5578,6 +5589,33 @@ process.stdin.on('end', () => process.exit(0));
       await endLeftover(left);
       await ended(left);
       eq(await ended(d3.sleepPid), true, 'Windows: a leftover from an earlier run is ended with its job, found by its name');
+      // The same through a wrapper: the earlier run recorded the wrapper's
+      // pid, and the roster names Claude Code's (desktop-windows, D7c).
+      const d4 = await desk({ wrapped: true });
+      strays.push(d4.sleepPid, d4.cc);
+      J.stopHelper();
+      d4.a.child.removeAllListeners('exit');
+      const sessions = join(process.env.ORCH_CLAUDE_HOME ?? join((await import('node:os')).homedir(), '.claude'), 'sessions');
+      mkdirSync(sessions, { recursive: true });
+      writeFileSync(join(sessions, `${d4.cc}.json`), JSON.stringify({ pid: d4.cc, sessionId: 'p18-wrapped', cwd: box, kind: 'interactive', entrypoint: 'sdk-cli', startedAt: Date.now() }));
+      writeFileSync(`${box}/desk-pids.json`, JSON.stringify([{ pid: d4.a.pid, cwd: box, session: 'p18-wrapped', channel: 'c', agent: 'w' }]));
+      const l4 = (await leftoverDesks(`${box}/desk-pids.json`)).live[0];
+      eq([l4?.pid === d4.cc, l4?.spawned === d4.a.pid, d4.cc !== d4.a.pid], [true, true, true], 'Windows: a leftover started through a wrapper is Claude Code\'s pid, and the pid the earlier run started is kept beside it');
+      await endLeftover(l4.pid, { job: l4.spawned });
+      eq([await ended(d4.sleepPid), await ended(d4.cc)], [true, true], 'Windows: and it is ended with the job that pid names, its background command too');
+      rmSync(join(sessions, `${d4.cc}.json`), { force: true });
+      // Started before its job was made, as a .cmd's cmd.exe starts Claude
+      // Code at once: what the process has already started is taken too.
+      const out5 = `${box}/sleep-early.pid`;
+      const w5 = spawn(process.execPath, [`${box}/wrap.mjs`], { env: { ...process.env, P18_OUT: out5 }, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, detached: true });
+      const cc5 = await until(() => { try { return Number(readFileSync(`${out5}.cc`, 'utf8')) || null; } catch { return null; } }, 15000);
+      await sleep(300);
+      const held5 = await J.holdDesk(w5.pid);
+      writeFileSync(`${out5}.go`, '');
+      const sleep5 = await until(() => { try { return Number(readFileSync(out5, 'utf8')) || null; } catch { return null; } }, 15000);
+      strays.push(sleep5, cc5, w5.pid);
+      await J.endDesk(w5.pid);
+      eq([held5, await ended(sleep5), await ended(cc5)], ['held', true, true], 'Windows: a Claude Code its wrapper started before the job was made is in the job, and so is what it starts');
     } finally {
       for (const pid of strays) if (pid && alivePid(pid)) { try { execFileSync('taskkill', ['/PID', String(pid), '/F'], { windowsHide: true, stdio: 'ignore' }); } catch { /* gone */ } }
       J.stopHelper();

@@ -443,20 +443,20 @@ class Host {
     const desk = (l.channel && l.agent ? this.desks.get(`${l.channel}|${l.agent}`) : null)
       ?? [...this.desks.values()].find((d) => !d.seat && l.cwd && W.canonical(d.cwd) === W.canonical(l.cwd));
     if (!desk || desk.leftover) {
-      W.endLeftover(l.pid).then((ok) => { if (ok) log(`ended a desk's Claude Code an earlier run of this host left running (pid ${l.pid}${l.cwd ? `, ${l.cwd}` : ''}${l.session ? `, conversation ${l.session}` : ''})`); });
+      W.endLeftover(l.pid, { job: l.spawned ?? l.pid }).then((ok) => { if (ok) log(`ended a desk's Claude Code an earlier run of this host left running (pid ${l.pid}${l.cwd ? `, ${l.cwd}` : ''}${l.session ? `, conversation ${l.session}` : ''})`); });
       return;
     }
-    desk.leftover = { pid: l.pid, session: l.session ?? null, since: Date.now() };
+    desk.leftover = { pid: l.pid, job: l.spawned ?? l.pid, session: l.session ?? null, since: Date.now() };
     log(`${desk.label}: its Claude Code (pid ${l.pid}) was left running by an earlier run of this host; it finishes its turn, and the desk's messages wait for it`);
     const say = (state) => this.emit({ type: 'state', channel: desk.channel, agent: desk.agent, state, ...(state === 'working' ? { at: new Date().toISOString() } : {}) }, true);
     // After the first registration: before it, the board drops what is said of a desk it has no row for.
     (this.afterRegister ??= []).push(() => { if (desk.leftover) { say('working'); desk.report(); } });
     (async () => {
-      const { pid, since } = desk.leftover;
+      const { pid, job, since } = desk.leftover;
       while (W.isAlive(pid) && !this.stopping) {
         if (Date.now() - since > LEFTOVER_MS) {
           warn(`${desk.label}: the Claude Code an earlier run left (pid ${pid}) was still running after ${Math.round(LEFTOVER_MS / 60_000)} min, so the host ended it`);
-          await W.endLeftover(pid);
+          await W.endLeftover(pid, { job });
           break;
         }
         await sleep(500);

@@ -192,6 +192,16 @@ try {
   const turnsOld = await fetch(`${HOST}/api/floor/turns?channel=lab&agent=bo`).then((x) => x.json());
   const turnsNew = await fetch(`${HOST}/api/floor/turns?channel=lab&agent=ava`).then((x) => x.json());
   eq(JSON.stringify(turnsOld.turns ?? turnsOld), JSON.stringify(turnsNew.turns ?? turnsNew), 'a page or phone route naming bo reads ava (the turns)');
+  // A host that has not followed the rename yet reports under the old names,
+  // in events as in its registration.
+  const late = await hostEvents('h1', [
+    { type: 'turn_state', channel: 'lab', agent: 'bo', session_id: 'sdk-bo', state: 'working' },
+    { type: 'turn', channel: 'lab', agent: 'bo', session_id: 'sdk-bo', role: 'assistant', text: 'said under the old name', uuid: 'late-1', at: new Date().toISOString() },
+  ]);
+  const lateRows = (await fetch(`${HOST}/api/floor/turns?channel=lab&agent=ava`).then((x) => x.json())).rows ?? [];
+  eq([late.applied, desk(await fl(), 'lab', 'ava')?.hosted?.state, lateRows.some((x) => x.text === 'said under the old name')], [2, 'working', true],
+    'a host\'s events under the old names land on ava: her state and her turn');
+  await hostEvents('h1', [{ type: 'turn_state', channel: 'lab', agent: 'bo', session_id: 'sdk-bo', state: 'idle' }]);
 
   console.log('\nan agent no host runs: told by mail');
   const rd = await op('/api/admin/rename/agent', { channel: 'lab', agent: 'dee', to: 'dot' });
