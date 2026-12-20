@@ -6482,11 +6482,14 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         sep: f?.sep ?? '/',
       };
     });
-    // The names somebody has saved, by agent id — for the dialog to show the
-    // name a desk will carry rather than ask for one. Only saved ones: an
-    // agent nobody has named is absent, which the dialog draws as "none"
-    // rather than as the name the board would derive from its id.
+    // Each agent's name, by agent id — for the dialog to show the name a desk
+    // will carry rather than ask for one. The name its nameplate shows: the
+    // one saved, else the one the board derives from its id (costmo,
+    // 0.19.9: NAME read "none" under a desk that said "Membership", and the
+    // same words in both places are how the operator confirms the agent).
+    // An id the board has never seen is absent, and the dialog says "none".
     const names = {};
+    for (const r of store.listPersonas?.() ?? []) if (r.persona) names[r.agent] ??= r.persona;
     for (const [agent, p] of Object.entries(store.listProfiles())) if (p.persona) names[agent] = p.persona;
     // The agent that last worked in each folder, so Take a desk proposes it
     // for a folder with no binding (costmo, 2026-12-20: after a Leave the box

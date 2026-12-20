@@ -4216,11 +4216,8 @@ function typedName(fm) {
   return raw && id && raw !== id && idFrom(raw) === id ? raw.slice(0, 40) : null;
 }
 
-/** The NAME line: the agent's saved name, else the one being typed for it,
- *  else its id, which is what its nameplate on the floor shows when it has no
- *  name (`a.persona ?? a.agent`): the same words in both places confirm it is
- *  the agent meant (costmo, 0.19.9). */
-const nameShown = (fm) => savedName(fm.names, agentIdOf(fm)) ?? typedName(fm) ?? (agentKey(fm) && !agentIdOf(fm) ? agentKey(fm).slice(0, 40) : null) ?? (agentIdOf(fm) || null);
+/** The NAME line: the agent's name on the board, else the one being typed for it. */
+const nameShown = (fm) => savedName(fm.names, agentIdOf(fm)) ?? typedName(fm) ?? (agentKey(fm) && !agentIdOf(fm) ? agentKey(fm).slice(0, 40) : null);
 
 /** Where this browser keeps the folder the last choice was made in, per host. */
 const DESK_DIR_KEY = 'orch.desk.dir';
