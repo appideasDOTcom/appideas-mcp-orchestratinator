@@ -24,8 +24,12 @@
  */
 import { spawn } from 'node:child_process';
 import { userInfo } from 'node:os';
+import { claudeCommand } from './plan.js';
+import { CLAUDE as FOUND } from './claude.js';
 
-const CLAUDE = process.env.ORCH_HOST_CLAUDE ?? 'claude';
+// The Claude Code the host found (host/claude.js): on Windows a bare
+// `claude` finds no claude.cmd, which is all an npm install has (0.19.9).
+const CLAUDE = FOUND;
 // It answers in a quarter of a second. The heartbeat asks it on the host's
 // line before registering, so one that hangs must not hold the registration
 // long: past this, the answer is "could not say" and the last one stands.
@@ -102,16 +106,21 @@ export const isNotLoggedIn = (text) => /^\s*Not logged in\b/i.test(String(text ?
  */
 export function statusCommand({ claude = CLAUDE, shell = null } = {}) {
   const argv = [claude, 'auth', 'status', '--json'];
-  if (!shell) return { cmd: argv[0], args: argv.slice(1) };
+  if (!shell) { const [cmd, args, opts] = claudeCommand(argv[0], argv.slice(1)); return { cmd, args, opts }; }
   return { cmd: shell, args: ['-c', `exec ${argv.map((a) => `'${String(a).replace(/'/g, `'\\''`)}'`).join(' ')}`] };
 }
 
 /** Whether Claude Code is signed in here: true, false, or null when it could not say. */
 export function signedIn({ claude = CLAUDE, shell = null, env = process.env, timeoutMs = STATUS_TIMEOUT_MS } = {}) {
-  const { cmd, args } = statusCommand({ claude, shell });
+  const { cmd, args, opts = {} } = statusCommand({ claude, shell });
   return new Promise((resolve) => {
     let out = '';
     let done = false;
+    // Declared before anything can finish: a spawn that throws at once (Node's
+    // EINVAL for a .cmd started without a shell) finished before the limit
+    // was set, and `timer` read before its declaration threw out of the
+    // promise, so every registration failed (0.19.9).
+    let timer = null;
     const finish = (v) => { if (!done) { done = true; clearTimeout(timer); resolve(v); } };
     let child;
     try {
@@ -120,7 +129,7 @@ export function signedIn({ claude = CLAUDE, shell = null, env = process.env, tim
       // and this runs at every heartbeat (orchestratinator-desktop-dev's
       // reading, 2026-11-24; the PC's walk is the measurement). A no-op
       // elsewhere, and on every other child the host starts.
-      child = spawn(cmd, args, { env: claudeEnv(env), stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+      child = spawn(cmd, args, { env: claudeEnv(env), stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, ...opts });
     } catch { finish(null); return; }
     child.stdout.on('data', (c) => { out += c; });
     // The answer when Claude Code itself is done, not when its pipe closes.
@@ -137,7 +146,7 @@ export function signedIn({ claude = CLAUDE, shell = null, env = process.env, tim
     // And a limit on it all, with SIGKILL: measured on Node 24.22.2, a child
     // that ignores SIGTERM kept execFile's answer 30,135 ms where SIGKILL
     // ended it at 303 ms (QA, 0.14.5 review 3800, saw the limit not hold).
-    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } finish(null); }, timeoutMs);
+    timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } finish(null); }, timeoutMs);
   });
 }
 
@@ -161,7 +170,7 @@ export function signIn({ timeoutMs = SIGNIN_TIMEOUT_MS, signal = null, claude = 
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn(claude, ['auth', 'login'], { env: claudeEnv(), stdio: ['ignore', 'ignore', 'pipe'], detached: true, windowsHide: true });
+      child = spawn(...claudeCommand(claude, ['auth', 'login'], { env: claudeEnv(), stdio: ['ignore', 'ignore', 'pipe'], detached: true }));
     } catch (err) {
       resolve({ ok: false, error: `Claude Code's sign-in could not be started: ${err.message}` });
       return;

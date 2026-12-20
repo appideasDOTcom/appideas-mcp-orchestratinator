@@ -39,6 +39,10 @@
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { holdDesk, endDesk } from './deskjob.js';
+import { spawnPlan } from './plan.js';
+
+// Where they lived until 0.19.9 (host/plan.js).
+export { winQuote, spawnPlan } from './plan.js';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
@@ -210,30 +214,6 @@ export function readRecord(r) {
  *   waiting   { kind, count, label, since } | null  what it waits on changed (waitingNow)
  *   exit      { code, signal, stderr }                the process is gone
  */
-/** One argument quoted for a Windows command line (the MSVCRT rules node and
- *  claude.exe parse by), and left bare when it needs nothing. */
-export function winQuote(arg) {
-  const a = String(arg);
-  if (a && /^[\w.\-/\\:=@+,]+$/.test(a)) return a;
-  return `"${a.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
-}
-
-/**
- * How Claude Code is started: [command, argv, options]. Through the person's
- * shell where there is one (POSIX: its startup files are part of what Claude
- * Code has). On Windows an npm install is \`claude.cmd\`, which Node will not
- * spawn without a shell (CVE-2024-27980), so it runs through \`cmd.exe /d /s
- * /c\` with each argument quoted (pc-developer, task 348 F7, measured: with
- * only claude.cmd on PATH the desk never started).
- */
-export function spawnPlan(claude, args, shell, platform = process.platform) {
-  if (shell) return [shell, ['-c', 'exec "$0" "$@"', claude, ...args], {}];
-  if (platform === 'win32' && /\.(cmd|bat)$/i.test(claude)) {
-    return ['cmd.exe', ['/d', '/s', '/c', `"${[claude, ...args].map(winQuote).join(' ')}"`], { windowsVerbatimArguments: true }];
-  }
-  return [claude, args, {}];
-}
-
 export class Agent extends EventEmitter {
   constructor({ cwd, env = process.env, resume = null, mcpConfig = null, model = null, permissionMode = null, claude = CLAUDE, shell = null, commandWaitMs = COMMAND_WAIT_MS } = {}) {
     super();

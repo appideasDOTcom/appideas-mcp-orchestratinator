@@ -173,5 +173,68 @@
   "test/host.mjs",
   "host = startHost('host-test-1', { ZDOTDIR: zd, SHELL: '/bin/zsh' });",
   "host = startHost('host-test-1', { ZDOTDIR: zd });"
+ ],
+ [
+  "R2: a take that drops an alias asks no host to reconnect (seats)",
+  "seats",
+  "src/floor.js",
+  "    reconnectRenamed(dropped, leaving);\n",
+  ""
+ ],
+ [
+  "R2: the host reads the names flag as a plain reconnect (seats)",
+  "seats",
+  "host/index.js",
+  "if (item.payload?.names === true) await desk.renew();",
+  "if (false) await desk.renew();"
+ ],
+ [
+  "R2: a take that drops an alias asks no host to reconnect (host)",
+  "host",
+  "src/floor.js",
+  "    reconnectRenamed(dropped, leaving);\n",
+  ""
+ ],
+ [
+  "R2: the host reads the names flag as a plain reconnect (host)",
+  "host",
+  "host/index.js",
+  "if (item.payload?.names === true) await desk.renew();",
+  "if (false) await desk.renew();"
+ ],
+ [
+  "R2: a process started with a binding file is only reconnected by name",
+  "seats",
+  "host/desk.js",
+  "if (was?.config) {",
+  "if (false) {"
+ ],
+ [
+  "R2: a desk started with --mcp-config is not recorded as one",
+  "seats",
+  "host/desk.js",
+  "config: !!mcpConfig };",
+  "config: false };"
+ ],
+ [
+  "R2: a desk already speaking as its names is asked again",
+  "host",
+  "host/desk.js",
+  "    if (was && was.channel === this.channel && was.agent === this.agent) return { ok: true, done: false };\n",
+  ""
+ ],
+ [
+  "R2: what it speaks as is not updated after a reconnect",
+  "host",
+  "host/desk.js",
+  "this.proc.speaksAs = { ...was, channel: this.channel, agent: this.agent };",
+  ""
+ ],
+ [
+  "R2: the desk a take moves is asked to reconnect too",
+  "rename",
+  "src/floor.js",
+  "      if (leaving && d.channel === leaving.channel && d.agent === leaving.agent) continue;\n",
+  ""
  ]
 ]

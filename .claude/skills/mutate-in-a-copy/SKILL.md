@@ -696,6 +696,9 @@ against the copy's own scratch board, one mutant at a time.
 alone in a copy in about 16 s, where the whole suite takes eight minutes, or
 each mutant of a list against it. Only for a section that starts a host and
 desks of its own. The whole suite is still run once on the change.
+Not "a new team, made in one go" (and so not P16's rows): it reads
+`localCfg` from an earlier section and throws ReferenceError alone, so its
+mutants need whole test:host runs (mobile-dev, 0.19.9).
 
 ```
 .claude/skills/mutate-in-a-copy/host-section.sh "a file that will not come" \

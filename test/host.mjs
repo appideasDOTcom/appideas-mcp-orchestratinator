@@ -17,8 +17,8 @@ import { spawn, execFileSync } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync, symlinkSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync, symlinkSync, statSync, copyFileSync, linkSync } from 'node:fs';
+import { join, resolve, dirname } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
 import { dialogCommand, hasDialog, startFor, readAnswer, pickIsStale, parentPort, readParentAnswer, askParent, dialogBackend } from '../host/dialog.js';
 import { ATTACHED_HEADER, withAttachments, heldNoteText, retentionDays, sweepUploads, fetchUpload, sendFile, grantOldUploads } from '../host/uploads.js';
@@ -5136,7 +5136,7 @@ process.stdout.write(JSON.stringify(r));
       [deskReads(withKey), deskReads(noKey)], 'the host reads what a desk reads: signed in for a key in .zshenv, signed out for none');
     eq(await A.signedIn({ claude: `${FIX}/claude`, shell: null, env: withKey }), false,
       'the control: asked with no shell around it, the same machine reads signed out');
-    eq(A.statusCommand?.({ claude: '/x/claude', shell: null }), { cmd: '/x/claude', args: ['auth', 'status', '--json'] }, 'with no shell (Windows), the command runs as it is');
+    eq(A.statusCommand?.({ claude: '/x/claude', shell: null }), { cmd: '/x/claude', args: ['auth', 'status', '--json'], opts: { windowsHide: true } }, 'with no shell (Windows), the command runs as it is');
     eq(A.statusCommand?.({ claude: "/it's/claude", shell: '/bin/zsh' }), { cmd: '/bin/zsh', args: ['-c', `exec '/it'\\''s/claude' 'auth' 'status' '--json'`] }, 'with one, it is one line for that shell, quoted');
     eq([A.readSignedIn('Welcome back!\n{\n  "loggedIn": true\n}\n'), A.readSignedIn('welcome {to} my shell\n{\n  "loggedIn": true\n}\n'), A.readSignedIn('{"loggedIn": false}'), A.readSignedIn('no json here'), A.readSignedIn('')], [true, true, false, null, null],
       'a profile that prints a line of its own does not hide the answer');
@@ -5620,6 +5620,95 @@ c.on('exit', (code) => process.exit(code ?? 0));
       for (const pid of strays) if (pid && alivePid(pid)) { try { execFileSync('taskkill', ['/PID', String(pid), '/F'], { windowsHide: true, stdio: 'ignore' }); } catch { /* gone */ } }
       J.stopHelper();
     }
+  }
+
+  /* ── Windows: a Claude Code installed as claude.cmd alone (0.19.9) ─────
+   * An npm install puts only claude.cmd on PATH. Node will not start a .cmd
+   * without a shell (EINVAL, thrown at once), and up to 0.19.9 every command
+   * the host gives Claude Code but a desk's own process did so: registration
+   * threw ("Cannot access 'timer' before initialization") and Take a desk
+   * failed at "claude mcp add exited ? — spawn EINVAL" (core-windows,
+   * measured). The host's own modules, in a process whose PATH has only a
+   * claude.cmd stand-in, as the host would run them. */
+  console.log('\n  Windows: a Claude Code installed as claude.cmd alone');
+  if (process.platform === 'win32') {
+    const npm = `${FIX}/npm-only`, bin = join(npm, 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(npm, 'fake.mjs'), `import { appendFileSync } from 'node:fs';
+const a = process.argv.slice(2);
+appendFileSync(${JSON.stringify(join(npm, 'argv.log'))}, JSON.stringify(a) + '\\n');
+if (a[0] === 'auth') process.stdout.write('{"loggedIn": true, "authMethod": "claude.ai"}\\n');
+else if (a[0] === '--version') process.stdout.write('2.1.346 (Claude Code)\\n');
+else if (a[0] === 'mcp') process.stdout.write('Added HTTP MCP server orchestratinator\\n');
+`);
+    writeFileSync(join(bin, 'claude.cmd'), `@"${process.execPath}" "${join(npm, 'fake.mjs')}" %*\r\n`);
+    const sys = join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+    const env = { ...process.env, PATH: `${bin};${sys}`, ORCH_NODE_BIN: process.execPath };
+    delete env.ORCH_HOST_CLAUDE;
+    const here = (m) => JSON.stringify(`file:///${resolve(`host/${m}`).replace(/\\/g, "/")}`);
+    writeFileSync(join(npm, 'probe.mjs'), `const W = await import(${here('claude.js')});
+const A = await import(${here('auth.js')});
+const V = await import(${here('version.js')});
+const M = await import(${here('mcp.js')});
+const out = { found: W.CLAUDE };
+out.signedIn = await A.signedIn().catch((e) => 'threw: ' + e.message);
+out.version = await V.claudeVersion();
+out.add = await M.mcpAdd(${JSON.stringify(npm)}, { url: 'http://127.0.0.1:1/mcp', channel: 'my team', agent: 'pat', key: 'k1' });
+out.bad = await A.signedIn({ claude: 'nul\\u0000here' }).catch((e) => 'threw: ' + e.message);
+console.log(JSON.stringify(out));
+`);
+    let got = {};
+    try { got = JSON.parse(execFileSync(env.ORCH_NODE_BIN, [join(npm, 'probe.mjs')], { env, cwd: process.cwd(), encoding: 'utf8', windowsHide: true, timeout: 60000 }).trim().split('\n').pop()); } catch (e) { got = { error: String(e.stderr || e.message).slice(0, 300) }; }
+    eq(/claude\.cmd$/i.test(String(got.found)), true, `Windows, the fixture: with only claude.cmd on PATH the host finds it (${got.found ?? got.error})`);
+    eq(got.signedIn, true, 'Windows: the host reads a claude.cmd install as signed in');
+    eq(got.version, '2.1.346', 'Windows: and reads its version');
+    eq(got.add, { ok: true }, 'Windows: and binds a folder through it (claude mcp add)');
+    const said = existsSync(join(npm, 'argv.log')) ? readFileSync(join(npm, 'argv.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+    eq(said.find((a) => a[0] === 'mcp'), ['mcp', 'add', '-s', 'local', '--transport', 'http', 'orchestratinator', 'http://127.0.0.1:1/mcp', '-H', 'X-Channel: my team', '-H', 'X-Agent: pat', '-H', 'X-Orchestratinator-Key: k1'], 'Windows: with every argument arriving whole through cmd.exe, a space in one included');
+    eq(got.bad, null, 'Windows: a Claude Code that cannot be started at all reads as "could not say", not as a failed registration');
+
+    // The shim npm writes (cmd-shim, read off 2.1.353's install with npm
+    // 11.19.1): its last line runs what the package's bin names, and the host
+    // starts that itself. The claude.cmd above is not one of npm's, so it
+    // went through cmd.exe; these do not.
+    const head = '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n';
+    const pkg = join(npm, 'shim', 'node_modules', '@anthropic-ai', 'claude-code');
+    mkdirSync(join(pkg, 'bin'), { recursive: true });
+    // A package whose bin is a script: node, then the script.
+    copyFileSync(join(npm, 'fake.mjs'), join(pkg, 'cli.mjs'));
+    writeFileSync(join(npm, 'shim', 'claude.cmd'), `${head}\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.mjs" %*\r\n`);
+    rmSync(join(npm, 'argv.log'), { force: true });
+    const viaNpm = { ...env, PATH: `${join(npm, 'shim')};${dirname(process.execPath)};${sys}` };
+    let got2 = {};
+    try { got2 = JSON.parse(execFileSync(env.ORCH_NODE_BIN, [join(npm, 'probe.mjs')], { env: viaNpm, cwd: process.cwd(), encoding: 'utf8', windowsHide: true, timeout: 60000 }).trim().split('\n').pop()); } catch (e) { got2 = { error: String(e.stderr || e.message).slice(0, 300) }; }
+    const said2 = existsSync(join(npm, 'argv.log')) ? readFileSync(join(npm, 'argv.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+    eq([got2.signedIn, got2.version, got2.add, said2.find((a) => a[0] === 'mcp')?.[9]], [true, '2.1.346', { ok: true }, 'X-Channel: my team'], `Windows: through npm's shim for a script, the host reads it signed in, reads its version and binds through it, arguments whole (${got2.error ?? 'ran'})`);
+    // And for a native exe, the shape 2.1.353 has, started detached as a
+    // desk is (0.19.7): through cmd.exe that wrote nothing, so a desk could
+    // not run. node.exe stands in for claude.exe (a hard link, no copy).
+    const P = await import('../host/plan.js');
+    try { linkSync(process.execPath, join(pkg, 'bin', 'node.exe')); } catch { copyFileSync(process.execPath, join(pkg, 'bin', 'node.exe')); }
+    writeFileSync(join(npm, 'shim', 'exe.cmd'), `${head}"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\node.exe"   %*\r\n`);
+    const [f3, a3, o3] = P.claudeCommand(join(npm, 'shim', 'exe.cmd'), ['-e', 'process.stdin.once("data", (d) => console.log(process.pid + " " + d))'], { stdio: ['pipe', 'pipe', 'ignore'], detached: true });
+    const c3 = spawn(f3, a3, o3);
+    let out3 = '';
+    c3.stdout.on('data', (d) => { out3 += d; });
+    c3.stdin.end('hello');
+    await new Promise((r) => { c3.on('exit', r); c3.on('error', r); });
+    eq(out3.trim(), `${c3.pid} hello`, 'Windows: through npm\'s shim for an exe, started detached as a desk is, the process the host holds is the program itself, and its pipes reach it');
+    // A desk's own process (Agent) through the shim: its pid is the one the
+    // program says, which is what the roster names (claude.exe's own pid
+    // writes ~/.claude/sessions/<pid>.json), so the floor reads it as its own.
+    writeFileSync(join(pkg, 'cli.mjs'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(join(npm, 'desk.pid'))}, String(process.pid));\nprocess.stdin.resume();\nprocess.stdin.on('end', () => process.exit(0));\n`);
+    const { Agent } = await import('../host/agent.js');
+    const d = new Agent({ cwd: npm, claude: join(npm, 'shim', 'claude.cmd'), env: { ...process.env, PATH: viaNpm.PATH } });
+    d.start();
+    const said3 = await until(() => { try { return Number(readFileSync(join(npm, 'desk.pid'), 'utf8')) || null; } catch { return null; } }, 15000);
+    eq([said3 > 0, said3 === d.pid], [true, true], 'Windows: a desk through npm\'s shim is Claude Code\'s own pid, as on a native install');
+    d.kill();
+    // Not one of npm's shapes, or a target not on disk: cmd.exe, as before.
+    writeFileSync(join(npm, 'shim', 'gone.cmd'), `${head}"%dp0%\\node_modules\\nowhere\\claude.exe"   %*\r\n`);
+    eq([P.spawnPlan(join(npm, 'shim', 'gone.cmd'), ['x'], null)[0], P.spawnPlan(join(bin, 'claude.cmd'), ['x'], null)[0]], ['cmd.exe', 'cmd.exe'], 'Windows: a shim whose target is not on disk, or that is not npm\'s, still runs through cmd.exe');
   }
 
   /* ── Windows: the supervisor Task Scheduler starts ──────────────────────────

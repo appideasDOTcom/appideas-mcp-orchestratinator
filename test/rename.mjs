@@ -402,6 +402,18 @@ try {
   const capTeam = await op('/api/floor/team', { title: 'spare' });
   eq([capTeam.status, capTeam.body.channel], [200, 'spare-2'], 'a New team named spare beside Spare is spare-2');
 
+  console.log('\na take that moves the renamed desk itself onto its old name (0.19.9, R2)');
+  const h3 = (agent) => fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: J({ host_id: 'h3', name: 'h3', protocol: PROTOCOL, renames: true, reconnect: true, roots: ['/repo3'], folders: [{ path: '/repo3/pat', name: 'pat', depth: 1, bound: { channel: 'solo', agent } }], desks: [{ channel: 'solo', agent, cwd: '/repo3/pat', session_id: 'sdk-pat', window: 'proc:31', window_open: '1' }] }) });
+  await h3('pat');
+  eq((await op('/api/admin/rename/agent', { channel: 'solo', agent: 'pat', to: 'patty' })).status, 200, 'the fixture: pat renamed patty');
+  await hostEvents('h3', [{ type: 'renamed', channel: 'solo', agent: 'patty', from: { channel: 'solo', agent: 'pat' } }]);
+  await h3('patty');
+  await work('h3');
+  const home = await op('/api/floor/desk', { host_id: 'h3', path: '/repo3/pat', channel: 'solo', agent: 'pat' });
+  const homeWork = await work('h3');
+  eq([home.status, home.body.mode, (await fl()).renamed?.some((x) => x.channel === 'solo' && x.from === 'pat') ?? false, homeWork.some((i) => i.kind === 'bind' && i.agent === 'pat')],
+    [200, 'move', false, true], 'the fixture: patty\'s own folder taken as pat is a move, which drops the alias and asks the host to bind');
+  eq(homeWork.filter((i) => i.kind === 'reconnect' && i.payload?.names === true).length, 0, 'the desk the take moves is not asked to reconnect: the take ends it anyway');
   console.log('\na floor renamed keeps its Teams layout readable (0.19.8, QA #90 T3)');
   await mcp('cols', 'c1', 'whoami');
   await mcp('lay', 'l1', 'whoami');

@@ -20,6 +20,7 @@
 import { writeFileSync, chmodSync, mkdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Agent, readRecord, agentArgs, userLine, spawnPlan, winQuote } from '../host/agent.js';
+import { claudeCommand, shimTarget } from '../host/plan.js';
 import { probeClaude, endProbes, probesRunning } from '../host/canary.js';
 
 let failures = 0;
@@ -198,6 +199,23 @@ try {
   const cmdPlan = spawnPlan('C:\\Program Files\\nodejs\\claude.cmd', ['-p', '--mcp-config', 'C:\\Users\\Jo Ann\\x.json'], null, 'win32');
   eq([cmdPlan[0], cmdPlan[1].slice(0, 3), cmdPlan[2]], ['cmd.exe', ['/d', '/s', '/c'], { windowsVerbatimArguments: true }], 'an npm claude.cmd through cmd.exe, which can start it');
   eq(cmdPlan[1][3], '""C:\\Program Files\\nodejs\\claude.cmd" -p --mcp-config "C:\\Users\\Jo Ann\\x.json""', 'with each argument that needs it quoted, a space in a path included');
+  // The host's own commands (mcp add, auth status, --version, stop, agents)
+  // take the same way, with no window (0.19.9: they failed with EINVAL).
+  eq(claudeCommand('C:\\npm\\claude.cmd', ['mcp', 'add', '-H', 'X-Channel: a b'], { timeout: 5 }, 'win32'), ['cmd.exe', ['/d', '/s', '/c', '"C:\\npm\\claude.cmd mcp add -H "X-Channel: a b""'], { windowsHide: true, timeout: 5, windowsVerbatimArguments: true }], 'a host command to an npm claude.cmd goes through cmd.exe, hidden, its options kept');
+  eq(claudeCommand('/usr/local/bin/claude', ['--version'], { encoding: 'utf8' }, 'darwin'), ['/usr/local/bin/claude', ['--version'], { windowsHide: true, encoding: 'utf8' }], 'and anywhere else it runs as it is');
+  // npm's shim (cmd-shim), as 2.1.353's install writes it: what its last line
+  // runs is started itself, so the pid the host holds is Claude Code's.
+  const top = '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n';
+  const onDisk = (...have) => ({ exists: (f) => have.includes(f) });
+  const exeShim = { read: () => `${top}"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*\r\n` };
+  const jsShim = { read: () => `${top}endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n` };
+  const exe = 'C:\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe', cli = 'C:\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js';
+  eq(shimTarget('C:\\npm\\claude.cmd', { ...exeShim, ...onDisk(exe) }), [exe, []], 'npm\'s shim for an exe is read as that exe');
+  eq(shimTarget('C:\\npm\\claude.cmd', { ...jsShim, ...onDisk(cli, 'C:\\npm\\node.exe') }), ['C:\\npm\\node.exe', [cli]], 'npm\'s shim for a script is node beside it and the script');
+  eq(shimTarget('C:\\npm\\claude.cmd', { ...jsShim, ...onDisk(cli) }), ['node', [cli]], 'and node on PATH when none is beside it');
+  eq([shimTarget('C:\\npm\\claude.cmd', { ...exeShim, ...onDisk() }), shimTarget('C:\\npm\\claude.cmd', { read: () => '@"C:\\x\\claude.exe" %*\r\n', ...onDisk('C:\\x\\claude.exe') }), shimTarget('C:\\npm\\claude.cmd', { read: () => { throw new Error('EACCES'); } })], [null, null, null], 'a target not on disk, a shim that is not npm\'s, or one that cannot be read is not read as anything');
+  eq(spawnPlan('C:\\npm\\claude.cmd', ['-p', 'a b'], null, 'win32', () => [exe, []]), [exe, ['-p', 'a b'], {}], 'a .cmd whose target is read is started as that target, its arguments as they are');
+  eq(claudeCommand('C:\\npm\\claude.cmd', ['--version'], {}, 'win32', () => ['node', [cli]]), ['node', [cli, '--version'], { windowsHide: true }], 'and so is a host command, hidden');
   eq([winQuote('-p'), winQuote('a b'), winQuote('say "hi"'), winQuote('C:\\dir\\')], ['-p', '"a b"', '"say \\"hi\\""', 'C:\\dir\\'], 'quoted by the rules node and claude.exe parse a command line by');
 
   console.log('\n  a process');

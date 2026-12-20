@@ -26,8 +26,11 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { claudeEnv } from './auth.js';
+import { claudeCommand } from './plan.js';
+import { CLAUDE as FOUND } from './claude.js';
 
-const CLAUDE = process.env.ORCH_HOST_CLAUDE ?? 'claude';
+// The Claude Code the host found (host/claude.js), as host/auth.js reads it.
+const CLAUDE = FOUND;
 const VERSION_TIMEOUT_MS = Number(process.env.ORCH_CLAUDE_VERSION_TIMEOUT_MS ?? 5_000);
 const STATE = process.env.ORCH_CLAUDE_VERSION_FILE ?? join(homedir(), '.orchestratinator', 'claude-version.json');
 
@@ -45,7 +48,7 @@ export function claudeVersion() {
     const end = (v) => { if (!done) { done = true; resolve(v); } };
     let child;
     try {
-      child = spawn(CLAUDE, ['--version'], { env: claudeEnv(), stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+      child = spawn(...claudeCommand(CLAUDE, ['--version'], { env: claudeEnv(), stdio: ['ignore', 'pipe', 'ignore'] }));
     } catch { end(null); return; }
     const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } end(null); }, VERSION_TIMEOUT_MS);
     child.stdout.on('data', (d) => { out += d; });

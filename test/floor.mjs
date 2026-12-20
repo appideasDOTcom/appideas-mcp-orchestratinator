@@ -1954,6 +1954,8 @@ try {
     eq([hr.agent, typedName(hr), nameShown(hr)], ['human-resources', 'Human Resources', 'Human Resources'], 'and after the field is left and shows the id, NAME still reads it');
     eq(takeBody({ ...hr, hostId: 'h', path: '/repo/x', channel: 'c' }).persona_new, 'Human Resources', 'and the take sends it as a name for an unnamed id');
     eq(nameShown({ ...hr, names: { 'human-resources': 'Hana' } }), 'Hana', 'an agent\'s saved name wins: a take never renames it');
+    eq([nameShown({ agent: 'membership', agentTyped: false, names: {} }), nameShown({ agent: '', names: {} })], ['membership', null],
+      'with nothing saved or typed, NAME reads the id, as the desk\'s nameplate does; with no agent at all, none (0.19.9)');
     eq([typedName({ agent: 'deep', agentTyped: true }), typedName({ agent: 'Human Resources', agentTyped: false }), typedName({ agent: 'hr', agentName: 'Human Resources', agentTyped: true })], [null, null, null],
       'no name when what was typed is the id itself, when nothing was typed (a folder filled it), or when the id has since changed');
   }

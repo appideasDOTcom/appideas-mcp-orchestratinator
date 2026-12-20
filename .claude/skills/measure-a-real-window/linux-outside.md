@@ -61,3 +61,6 @@ answer.
   said nothing. Put options first, or use `pgrep -x claude`.
 - Write the watch loop as a script file. Inline, its python quoting breaks.
   Delete the script and its log when the Lead closes the walk.
+- The Pi has no zsh (`/etc/shells`: sh, bash, rbash, dash; pi's login shell
+  is /bin/bash), so a Linux zsh case needs Docker or a VM. It has no Node
+  either, and nothing gets installed on it (core-pi, 0.19.9).

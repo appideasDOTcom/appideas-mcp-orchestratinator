@@ -26,6 +26,7 @@ import { configPath } from './seats.js';
 import { log, warn } from './log.js';
 import { endDesk } from './deskjob.js';
 import { bounded } from './exec.js';
+import { claudeCommand } from './plan.js';
 
 const run = bounded;
 
@@ -443,7 +444,7 @@ function readSessionFiles() {
 async function rosterViaCli() {
   let out;
   try {
-    ({ stdout: out } = await run(CLAUDE, ['agents', '--json'], { timeout: LIST_TIMEOUT_MS, encoding: 'utf8' }));
+    ({ stdout: out } = await run(...claudeCommand(CLAUDE, ['agents', '--json'], { timeout: LIST_TIMEOUT_MS, encoding: 'utf8' })));
   } catch (err) {
     if (err?.code === 'ENOENT') return { ok: false, error: 'the claude CLI is not on PATH', sessions: [] };
     return { ok: false, error: (err?.stderr || err?.message || String(err)).trim(), sessions: [] };
@@ -2141,7 +2142,7 @@ export async function releaseBackground(held) {
   const job = held.job ?? held.name ?? String(held.pid);
   let stopped;
   try {
-    stopped = await run(CLAUDE, ['stop', job], { timeout: STOP_TIMEOUT_MS });
+    stopped = await run(...claudeCommand(CLAUDE, ['stop', job], { timeout: STOP_TIMEOUT_MS }));
   } catch (err) {
     const why = (err?.stderr || err?.stdout || err?.message || String(err)).trim();
     return heldInBackground(held, `\`claude stop ${job}\` did not stop it: ${why}`);

@@ -4,6 +4,17 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
+## A renamed agent can be told its old name still reaches it after a take claimed it (2026-12-20)
+
+desktop-mac-mini's real-Claude-Code walk of 0.19.9's R2: the rename line
+(`renameNoticeText` in `src/floor.js`, stored by `addNotice` at the rename)
+says "messages to ana still reach you". It is delivered when the renamed
+desk's Claude Code next runs; when a Take a desk claimed `ana` in between
+(a take 3 s into a 30 s turn), it arrived after the take (9:17:08 and
+9:17:11), and mail to `ana` was by then the new desk's. Everything else in
+that walk was right. Only when the old name is taken before the renamed
+desk's turn ends.
+
 ## A small request waits behind a large answer on the service tunnel (2026-12-20)
 
 Measured by core-windows in the 0.19.9 round (N7), on a stand-in service

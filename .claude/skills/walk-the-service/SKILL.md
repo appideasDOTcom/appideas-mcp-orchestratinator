@@ -41,6 +41,7 @@ optional, is any text unexplained, is every message true.
 | costmo's walk account (leave it clean) | `orch-chris@example.test` (`orch-chris`) |
 | Real inboxes | `../measure-a-real-window/real-inbox.mjs` (below) |
 | Scratch apps | `npm run scratch` in `orchestratinator-desktop` (its `scripts/start-scratch.mjs` header) |
+| A guest seating a folder bound to its own board, on an owner's board, real Claude Code, no service and no app (~30 s; core-mac-mini, 0.19.9) | `guest-seat.sh [port]` |
 
 **The owner's browser sign-in is blocked by staging's reCAPTCHA in a
 headless browser** (2026-12-02, desktop-dev, the 0.17.3 item 8 walk: two

@@ -28,6 +28,12 @@ const shows = (f, a) => {
   // host/deskjob.js's helper is the one PowerShell with no window that is
   // sent encoded: it is let through by its own class name (0.19.9 P18).
   if (n === 'powershell' && deskJob(a)) return false;
+  // The suite's own claude.cmd stand-in, which host/plan.js starts through
+  // cmd.exe with no window (0.19.9): only one inside the suite's fixture.
+  if (n === 'cmd' && (a ?? [])[0] === '/d' && /host-fixture[^"]*[\\/]npm-only[\\/]bin[\\/]claude\.cmd/i.test(String((a ?? [])[3] ?? ''))) return false;
+  // A name holding a NUL byte starts nothing: Node refuses it at once, and
+  // that refusal is what the suite's row reads (0.19.9).
+  if (String(f).includes('\0')) return false;
   if (n === 'powershell') return (a ?? []).some((x) => /EncodedCommand|-STA|Dialog|Forms/i.test(String(x)));
   return !QUIET.has(n);
 };
