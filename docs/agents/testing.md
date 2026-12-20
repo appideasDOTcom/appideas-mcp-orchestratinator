@@ -41,7 +41,10 @@ than a whole run. With helpers and several agents on one Mac (0.19.8) the
 one-at-a-time is a lock every runner takes:
 `until mkdir "$(getconf DARWIN_USER_TEMP_DIR)orch-test-host.lock"; do sleep 5; done`
 before the run, `rmdir` after it, the release gate and version-mixes.sh
-included (both run test:host).
+included (both run test:host). Nothing enforces the lock: the suite and
+run-mutants.mjs don't take it, and QA's mutant runs on 2026-12-20 ran in
+its own copies without it. So wait for no other run first, read-only:
+`while pgrep -f 'node test/host.mjs' >/dev/null || ! mkdir "$LOCK"; do sleep 20; done`.
 
 **Running suites on the Mac mini** (core-mac-mini, 0.19.8). An M4 with 10
 cores, which takes whole test:host runs and mutant batches off this Mac.
@@ -58,6 +61,23 @@ cores, which takes whole test:host runs and mutant batches off this Mac.
   Electron slot is on the same machine.
 - Work in a copy: `git archive` of the base commit plus the Lead's patch, its
   sha256 checked.
+- (0.19.8 review) The mini's folder can lack the commit, so `git archive`
+  fails: `gh api repos/appideasDOTcom/appideas-mcp-orchestratinator/tarball/<sha>`
+  into a scratch folder instead. Prove it is the Lead's tree with
+  `git init && git apply <delta> && git add -A && git write-tree` there.
+- Its core folder has no node_modules, and copy-repo.sh then links to
+  nothing without a word: every run reads red, control included ("server
+  never became healthy"). `npm ci` in the scratch tree first.
+- It can't read this Mac's `/tmp`: the patch comes by send_file, sha256
+  checked. Use `--control-first`, so a broken copy shows in the first run;
+  a control plus 8 test:host mutants is about 66 minutes.
+
+**Linux core suites never run on the Pi** (QA, 14680): nothing is installed
+there, a throwaway Node included. A Linux core reading is QA's test:host in
+Docker on this Mac (which also has a case-sensitive file system), or
+desktop-pi's packaged test copy read from outside (`linux-outside.md` in
+**measure-a-real-window**). When the board's app restarts, the Pi's board
+tools drop for about a minute; load them again with ToolSearch.
 
 **A module the host imports, called inside a test process, runs the real
 `claude`** unless it is told otherwise: `host/auth.js` reads

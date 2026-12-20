@@ -6449,7 +6449,23 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // rather than as the name the board would derive from its id.
     const names = {};
     for (const [agent, p] of Object.entries(store.listProfiles())) if (p.persona) names[agent] = p.persona;
-    res.json({ now: new Date(nowMs).toISOString(), hosts, names });
+    // The agent that last worked in each folder, so Take a desk proposes it
+    // for a folder with no binding (costmo, 2026-12-20: after a Leave the box
+    // said the folder's name, and the operator had to remember whether they
+    // had used another). A suggestion only: the folder's own binding still
+    // wins, and so does anything typed. Left out: an agent seated in another
+    // folder now (taking it here would be a move, not a return), and another
+    // operator's agent (a guest sees its own; the owner not a guest's).
+    const me = requesterOp(req);
+    const last = {};
+    for (const r of store.lastAgentsByCwd?.() ?? []) {
+      const o = store.deskOperator?.(r.channel, r.agent);
+      if ((o?.op ?? null) !== me) continue;
+      const seated = store.hostedDesk?.(r.channel, r.agent);
+      if (seated && seated.cwd !== r.cwd) continue;
+      last[r.cwd] = { agent: r.agent, channel: r.channel };
+    }
+    res.json({ now: new Date(nowMs).toISOString(), hosts, names, last });
   });
 
   // The look that closes a second session once it is in no meeting room

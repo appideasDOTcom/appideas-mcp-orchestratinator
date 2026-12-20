@@ -4,36 +4,43 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
-## Windows: a leftover sessions file whose pid was reused (2026-12-19)
+## Left from QA's review of 0.19.8 (core #102), 2026-12-20
 
-Windows: a leftover sessions/<pid>.json whose pid was reused reads as another app (409 held_by_editor); seen 2 of 4 with the stand-in (desktop-windows 13841); measure with real Claude Code after taskkill /F first. For 0.19.8, costmo 2026-12-19.
+- **Windows: C1's "start times could not be read" is logged every 30 s for
+  the host's life** when the PowerShell lookup fails (PowerShell blocked),
+  about 120 lines an hour; sessions are still believed. Warn once a run
+  (`host/claude.js:322`). QA Low 3, 4990660611.
+- **A rename onto another live id's old name is refused as "X is already in
+  use on this board"**, with no agent of that name to be seen and nothing
+  saying how to free it (`src/rename.js:232`). QA Info 1, 4990660619;
+  optional.
+- **On Linux, a desk whose credential is only in `.zshenv` reads signed
+  out.** The person's-shell block of test:host (`test/host.mjs:4928`) is
+  red 4 rows in node:24-bookworm with zsh, on v0.19.7 too, so older than
+  0.19.8 (QA's Linux run, `out/linux-host-base.log`).
 
-## test/service.mjs:1123 is red once on Windows (2026-12-18)
+## Found during the 0.19.8 round (2026-12-19)
 
-core-windows, 0.19.7 at 9db898f: "one signed a millisecond after it does"
-was red once in 692 rows, then green 3 of 3 alone. Read from the code: the
-board is another process from the test, `guestSeen` (`src/floor.js`) keeps
-the largest positive (iat − received) as the guest's lead, and the row
-signs at `cut_at + 1`. A first request whose iat reads 1 ms ahead of the
-server's clock (two processes' reads on Windows) makes the lead 1, and the
-request then counts as signed at the cut. A fault in the row's assumption,
-not the product; seen since 0.17.5's row.
-
-## Two gaps in fetching a file on Windows, left after 0.19.7 (2026-12-18)
-
-core-windows (14071): `host/uploads.js` reads
-`Number(res.headers.get('content-length'))`, which is 0 with no header, so
-a body sent chunked would fail "arrived short"; nothing between board and
-host sends one chunked today. And names such as `CON`, `NUL`, `COM1`,
-`LPT1`, `AUX` and `PRN` are written, and Node reads them back, but
-PowerShell 5.1 does not.
+- **A paused guest's floor says "The board isn't answering. Nothing can be
+  sent until it is back."** while the service answers `invitation_paused`.
+  Seen in V1's walk; not new with V1.
+- **send_file does not expand `~`** (base `host/uploads.js:256`); seen by
+  desktop-windows in QA's walk. No ruling.
+- **60 scripts in core's skills stop processes by `pkill -f` on a command
+  line**, where CLAUDE.md's rule says by pid. Each is changed to keep its
+  own pid when it is next used, and run once after:
+  `command grep -rl 'pkill -f' .claude/skills scripts`.
+- **Each test:service run leaves a pre-restore backup json in `data/`**
+  (desktop-windows 14539).
 
 ## A files-only message waiting for its file reads as `<id>/<name>` on another device (2026-12-17)
 
 mobile-dev, 0.19.6 (13496): `desk.delivery.text` for a message of files alone
 is the first file's `<id>/<name>`, and a phone that did not send it cannot
 tell that from words. A `files: [names]` beside it on `desk.delivery` would
-let it draw the names. Added field; not built in 0.19.6.
+let it draw the names. Added field; not built in 0.19.6. The page draws the
+file since 0.19.8 (P14), except a files-only note behind a leftover desk
+(`host/index.js:2705`, no `waits`), which is still drawn raw.
 
 ## The board's page sends no key with a message (2026-12-17)
 
@@ -49,16 +56,6 @@ profiles by reading `ps -Ao command`. On Windows that fails with Git's `ps`
 on PATH and with none, and the failure is caught, so nothing is ever
 removed and a planted two-day-old profile was left. Profiles pile up there
 until somebody deletes them.
-
-## Windows: a probe ended by a quit leaves "could not be checked" for that Claude Code version (2026-12-17)
-
-desktop-windows, walking 0.19.6 (13549), once in 7 tries: an app started 17 s
-after a quit that had ended the protocol probe while it ran said "could not
-be checked … EPERM: operation not permitted, mkdir '…\\canary\\work'". The
-error was kept in `claude-canary.json`, so that Claude Code version was not
-probed again on that profile, and the desk carried a note saying so. Not
-seen again in 6 tries on 0.19.5 or 0.19.6; `host/canary.js` is the same in
-both. Not read in the code.
 
 ## Left out of 0.19.4's split of subscription and invitation (2026-12-15)
 
@@ -137,16 +134,14 @@ on the Mac did not show it. Not read: whether the guest read offline on the
 owner's floor meanwhile, and whether the fetch and the host's calls share one
 connection through the service.
 
-## Export says "saved" after its Save window is cancelled (2026-12-16)
+## Recover forgets the chosen backup when another Settings tab opens (2026-12-16)
 
-desktop-windows, walking 0.19.4 on Windows (12668). Settings ▸ Export a backup
-in the app: Cancel in the Save As window, and the page still reads "saved
-orchestratinator-backup-….json". Read from the code: the page says it as soon
-as it has handed the file over (`src/ui/app.js`, after `a.click()`), and a page
-is never told what the person chose in that window. Older than 0.19.4. "ready"
-in place of "saved" would be true either way. Beside it, a backup chosen under
+desktop-windows, walking 0.19.4 on Windows (12668). A backup chosen under
 Recover is forgotten when another Settings tab is opened and has to be chosen
-again, since each tab loads the board's page anew.
+again, since each tab loads the board's page anew. The desktop's to fix (one
+webview kept per section, hidden not replaced; desktop-dev 14542, 2.5 h);
+planned for 0.19.9. Export's "saved" after a cancelled Save window, beside
+it, has read "ready" since 0.19.5.
 
 
 ## A half-filled answer can still be emptied just after a board restart (2026-12-15)
@@ -277,10 +272,6 @@ both are the desktop app's code.
   in `host/desk.js`): while the desk runs nothing it follows the newest of
   the others, spoken in or not. A desk that was handed to VS Code or a
   terminal does not since F11 (`handOff`).
-- **A pick in Sessions that is refused puts the desk back without its
-  subagents' places** (`reopen` in `host/index.js`, `before`): their files
-  are then read from the start, and their old turns filed again. Read, not
-  measured.
 - **While VS Code asks "Trust this folder in Claude Code?", the desk reads
   held by nobody** (QA): no Claude Code runs there yet, so The floor can
   take the conversation back although VS Code shows it.
@@ -316,11 +307,8 @@ both are the desktop app's code.
 
 ## Left from 0.18.5's review (PR #91), next round
 
-QA's review of core #91 (task 498), each read by QA, not built here:
-- **L1: a half-open relayed session is kept too** (`src/server.js` near
-  436). `relayKept` exempts every relayed session of a running desk,
-  including one that never sent `initialized`. Exempt only `s.ready`, or
-  keep one a desk.
+QA's review of core #91 (task 498), each read by QA, not built here
+(L1, a half-open relayed session kept, shipped in 0.19.8 as G6):
 - **Gaps**: no test:service row for a refused host (QA's I5), and none for
   a non-relayed idle session (I4).
 - **Info: `seats/in-repo_*.mcp.json` is removed only on Leave.** A folder
@@ -332,38 +320,14 @@ QA's review of core #91 (task 498), each read by QA, not built here:
 
 ## Left from 0.18.4's review (PR #90), next round
 
-QA's review of core #90 (task 496), each read by QA, not built here:
-- **F4: a rename onto another agent's old id silently takes that alias**
-  (`src/rename.js` near 162 and 190). Renaming cy to bo, where bo is b3's
-  old id, makes bo cy's name and leaves nothing saying it was b3's. Refuse
-  it, or name whose it was.
+QA's review of core #90 (task 496), read by QA. The rest of this list
+shipped in 0.19.8 (R1, R3–R10); this one is planned for 0.19.9 (R2):
 - **F5: Take a desk on an old name hands the renamed agent's running
   process to the new agent at its next session.** By design (taking a name
   ends its alias, and a process started under it speaks as it), but the
   renamed desk's Claude Code should be restarted on its new names before
-  the take lands.
-- **F6: ids that differ only in case are allowed** (cy renamed BO beside
-  bo).
-- **T2: one failed layout read on opening Teams stops every save for the
-  session** (`src/ui/teams.js` near 293 and 300, `tv.readFailed`), with
-  nothing said.
-- **T3: a rename onto a stale id still listed in a stored layout, or of a
-  team named `cols`, `columns` or `folded`, makes the stored layout read as
-  null**, and Teams re-deals (`src/rename.js` near 149,
-  `src/teams-layout.js` near 104).
-- **T4 (Info): "Renaming…" and a host's failure words go from the board
-  view after 60 s** (`src/rename.js` near 258), and nothing then says the
-  folder still has the old name. Delivery is right either way since F2's
-  fix.
-- **F2b: the host's `renamed` map is in memory only** (`host/index.js`,
-  `Host.renamed`). After a host restart, work queued under a desk's old
-  names whose binding rewrite had failed is dropped again (QA 10416).
-- **F1b: a take the host refuses after the board's `claimName` ran does not
-  restore the alias** (`src/rename.js`): the old name stays taken by the
-  refused take and no longer resolves to the renamed agent (QA 10416).
-- **The page's `teamRenamed` could keep `followRenames`' rule** (map an old
-  id only while it is not a live floor), as a second guard behind the
-  board's (QA 10418).
+  the take lands. Whether a reconnect re-reads headers is unknown:
+  protocol-probe first.
 
 ## A re-take on 0.18.4 inside a repository made since can leave an entry at its root
 
@@ -378,14 +342,6 @@ root held none (read 2026-12-11). Not built: no machine is known to have one.
 
 ## Left from 0.16.3's review (PR #70)
 
-- **A revoked guest's holds are not released.** A meeting a guest's app
-  held as it quit (`held_op` = that guest) stays held after the guest's
-  access is revoked or the floor unshared (`POST /api/relay/access` drops
-  the guest's desks, not its holds). Seen by QA reading the code (PR #70
-  comment 7259813448), not on a board. What it leaves: the owner's floor
-  reads the meeting as held on the other side (`held_other`), boxed, and a
-  click or End meeting clears it, so nothing is stuck. The fix would clear
-  `held_op` in the access route. Not built: no report of it.
 - **Info 2: no page row for a guest desk out in its own popout when the
   owner opens the meeting's window** (the `others` gate on `/open`).
   check-meeting-shared would carry it.
@@ -394,11 +350,6 @@ root held none (read 2026-12-11). Not built: no machine is known to have one.
 
 QA's review of PR #67 (comment 4728731331 and the re-review 4728899120),
 each left with its reason on the thread. None widens what a guest reaches.
-- **Low 4: a guest refused a name gets only "failed" in Claude Code.** A
-  guest whose `.mcp.json` names an agent the board knows (`dev`, `qa`) is
-  refused by the un-retired row (`agentOnFloor`). The 503 body says why,
-  but Claude Code shows "failed". Wording the agent could act on is the
-  ask.
 - **Names are case-sensitive, and a guest's `x-channel` "Alpha" makes a new
   floor** beside "alpha" (as on 0.16.0). Measured by QA, round 2.
 - **A guest's page keeps polling at full rate while the owner's board is

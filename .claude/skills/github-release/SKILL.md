@@ -7,7 +7,8 @@ description: Write the GitHub Release for a shipped Orchestratinator version and
 
 Done for 0.18.5 (task #500), 0.18.6 (task #513), 0.19.2, 0.19.3, 0.19.4 (#586),
 0.19.5 (#591) and 0.19.6 (#596, marketing floor, room 105; published by
-costmo 2026-12-18 16:03 UTC). It needs a task or
+costmo 2026-12-18 16:03 UTC). 0.19.7 and 0.19.8 together (#611): two drafts, publish the older
+first so the newer is Latest. It needs a task or
 costmo's word each time. **He publishes; an agent only makes the draft.**
 It is not a commit, a tag or a push, and it never creates a tag.
 

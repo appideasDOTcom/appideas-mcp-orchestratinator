@@ -2097,6 +2097,16 @@ export function makeStore(db) {
          persona = COALESCE(persona, excluded.persona), updated_at = datetime('now')`
     ),
     listProfiles: db.prepare(`SELECT agent, persona, gender, shirt, hair, skin FROM agent_profile`),
+    // The agent that last worked in each folder (Take a desk's suggestion,
+    // lastAgents below). A subagent's session and a second session are left
+    // out: neither is a name anybody chose for the folder. SQLite's bare
+    // columns with MAX() come from the row that holds the maximum.
+    lastAgentsByCwd: db.prepare(
+      `SELECT s.cwd, s.channel, s.agent, MAX(s.updated_at) AS at FROM agent_sessions s
+        WHERE s.cwd IS NOT NULL AND s.cwd <> '' AND s.parent_session IS NULL
+          AND NOT EXISTS (SELECT 1 FROM desk_twins w WHERE w.channel = s.channel AND w.agent = s.agent)
+        GROUP BY s.cwd`
+    ),
     getShirt: db.prepare(`SELECT shirt FROM agent_profile WHERE agent = ?`),
     setShirtIfUnset: db.prepare(
       `INSERT INTO agent_profile (agent, shirt) VALUES (@agent, @shirt)
@@ -3390,6 +3400,8 @@ export function makeStore(db) {
         persona: r.persona, gender: r.gender, shirt: r.shirt, hair: r.hair, skin: r.skin,
       }])
     ),
+    /** The agent that last worked in each folder: [{ cwd, channel, agent }]. */
+    lastAgentsByCwd: () => q.lastAgentsByCwd.all().map(({ cwd, channel, agent }) => ({ cwd, channel, agent })),
     /**
      * Set what an operator has chosen about an agent — for every channel at once,
      * because these belong to the agent and not to one of its desks.
