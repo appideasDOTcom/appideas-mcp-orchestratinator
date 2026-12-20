@@ -2971,6 +2971,14 @@ async function main() {
   // conversation; each leftover is let finish (adoptLeftover).
   const left = await W.leftoverDesks(W.deskPidsFile(cfg.hostId));
 
+  // Attachments from before 0.19.8 have no record of whose they are: each is
+  // kept sendable by this host's own desks until the sweep takes it, once
+  // (UP.grantOldUploads). Before any desk can ask.
+  try {
+    const kept = UP.grantOldUploads();
+    if (kept) log(`${kept} attachment${kept === 1 ? '' : 's'} from before 0.19.8 kept for this host's desks to send on`);
+  } catch (err) { warn(`attachments from before 0.19.8: ${err.code ?? err.message}`); }
+
   const host = new Host(cfg);
   host.folders = folders;
   for (const d of mine) host.desks.set(`${d.channel}|${d.agent}`, new Desk(host, d));

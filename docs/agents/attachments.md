@@ -168,11 +168,22 @@ could send on what another was sent. costmo kept the fix over correcting
   (`noteDesk`), in the attachment's own folder so the sweep takes both. A
   desk there is its **folder**, and its seat tag for a second session, never
   its names: a move or a rename keeps the folder, and a name taken later by
-  another folder is another desk. Two costs, both refused in the existing
-  "outside your folder" words: an attachment from before 0.19.8 has no
-  record and cannot be sent on (they are gone within Claude Code's
-  `cleanupPeriodDays`, 30 days unless set), and a renamed second session
-  loses what it was sent before. A copy in the desk's folder can be sent.
+  another folder is another desk. A renamed second session loses what it
+  was sent before, refused in the existing "outside your folder" words; a
+  copy in the desk's folder can be sent.
+- **An attachment from before 0.19.8 is kept sendable** (`grantOldUploads`,
+  at the host's start; QA on PR #102, costmo by dialog: "Keep old files
+  sendable"). Without it, even the desk it went to was refused it after the
+  update, until the sweep took it. At the first start with records, each
+  folder with no `.desks.json` gets `[{"anyDesk": true}]`: any of this
+  host's own desks may send it on, as every desk could before, a second
+  session not. `uploads/.desks-recorded` is written after, so it runs once:
+  a folder whose record could not be written later (`noteDesk`) is still
+  refused, and a fresh install is marked with nothing to grant. The folder's
+  time is put back, so the sweep takes an old file on the day it would have
+  (within `cleanupPeriodDays`, 30 days unless set). No new words: what is
+  refused after the grant is outside the desk's reach, and the existing
+  sentence says so (costmo's standing rule on words).
 - **The uploads folder is asked before the desk's folder** (`mayDeskSend`),
   because a desk bound to a home folder has the uploads folder inside it.
 - **The folder check comes before anything is looked for** (`whereItIs`),

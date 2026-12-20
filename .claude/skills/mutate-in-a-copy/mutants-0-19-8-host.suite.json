@@ -3,8 +3,22 @@
   "P17: a dangling settings link is replaced by a file",
   "host",
   "host/mcp.js",
-  "if (lstatSync(file).isSymbolicLink()) target = resolve(dirname(file), readlinkSync(file));",
-  "lstatSync(file);"
+  "if (basename(to) === SETTINGS_FILE && statSync(dirname(to)).isDirectory()) target = to;",
+  "void to;"
+ ],
+ [
+  "P17 narrow: a dangling link of another name is followed",
+  "host",
+  "host/mcp.js",
+  "if (basename(to) === SETTINGS_FILE && statSync(dirname(to)).isDirectory()) target = to;",
+  "if (statSync(dirname(to)).isDirectory()) target = to;"
+ ],
+ [
+  "P17 narrow: Leave removes the person's link, not the target",
+  "host",
+  "host/mcp.js",
+  "rmSync(lstatSync(file).isSymbolicLink() ? realpathSync(file) : file, { force: true });",
+  "rmSync(file, { force: true });"
  ],
  [
   "P7: a turn's state said at registration for a desk an outside process runs",

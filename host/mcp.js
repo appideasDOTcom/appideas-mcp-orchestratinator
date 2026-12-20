@@ -55,7 +55,7 @@
  * this instance's own entry; the dialog says so before the click.
  */
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { claudeConfigPath, folderKeyIn, header, isUnder, originOf } from './identity.js';
 import { canonical } from './claude.js';
 import { bounded } from './exec.js';
@@ -308,7 +308,8 @@ export function insideRoots(dir, roots) {
  * as a .mcp.json is (above): the desk is bound, and its board tools ask.
  */
 export function boardToolRule(name = SERVER_NAME) { return `mcp__${name}`; }
-const settingsAt = (dir) => join(dir, '.claude', 'settings.local.json');
+const SETTINGS_FILE = 'settings.local.json';
+const settingsAt = (dir) => join(dir, '.claude', SETTINGS_FILE);
 const readRecord = (record) => { try { return JSON.parse(readFileSync(record, 'utf8')) ?? {}; } catch { return {}; } };
 /* Written beside the file and renamed over it, so a reader never sees half
  * of it. Two things a rename loses are kept by hand (QA, #91 M-2, measured
@@ -322,11 +323,16 @@ export const writeJson = (file, json, raw = '') => {
   let target = file;
   let mode = null;
   try { target = realpathSync(file); mode = statSync(target).mode & 0o7777; } catch {
-    // Not there yet: written where it was named, unless it is a link whose
-    // target is missing. That one is written through too, creating the
-    // target, as writeFileSync on the link would; renamed over, the link
-    // became a plain file (0.19.8 P17).
-    try { if (lstatSync(file).isSymbolicLink()) target = resolve(dirname(file), readlinkSync(file)); } catch { /* nothing there at all */ }
+    // Not there yet: written where it was named. A link to nothing is written
+    // through only to a settings.local.json in a folder already there; any
+    // other is replaced by a plain file, as 0.19.7 did, so a cloned repo's
+    // link makes nothing outside it (0.19.8 P17, costmo's "narrow fix").
+    try {
+      if (lstatSync(file).isSymbolicLink()) {
+        const to = resolve(dirname(file), readlinkSync(file));
+        if (basename(to) === SETTINGS_FILE && statSync(dirname(to)).isDirectory()) target = to;
+      }
+    } catch { /* nothing there, or its folder is missing: written where it was named */ }
   }
   mkdirSync(dirname(target), { recursive: true });
   const tmp = `${target}.${process.pid}`;
@@ -372,8 +378,9 @@ export function unallowBoardTools(dir, record) {
   if (!json.permissions.allow.length) delete json.permissions.allow;
   if (!Object.keys(json.permissions).length) delete json.permissions;
   try {
-    // A file the host made, holding nothing else now, goes with the rule.
-    if (ours.created && !Object.keys(json).length) rmSync(file, { force: true });
+    // A file the host made, holding nothing else now, goes with the rule. Made
+    // through a link, the target goes and the link stays as it was found.
+    if (ours.created && !Object.keys(json).length) rmSync(lstatSync(file).isSymbolicLink() ? realpathSync(file) : file, { force: true });
     else writeJson(file, json, raw);
   } catch (err) { return { ok: false, error: `${file} could not be written (${err.code ?? err.message})` }; }
   forget();

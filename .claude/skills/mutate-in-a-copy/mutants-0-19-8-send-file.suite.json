@@ -24,15 +24,15 @@
   "G5 2: any attachment is any desk's",
   "host",
   "host/uploads.js",
-  "    return desksOf(join(uploads, id)).some((d) => sameDesk(d, me));",
+  "    return desksOf(join(uploads, id)).some((d) => (d.anyDesk ? !!me?.folder && !me.seat : sameDesk(d, me)));",
   "    return true;"
  ],
  [
   "G5 2: an attachment with no record is anybody's",
   "host",
   "host/uploads.js",
-  "    return desksOf(join(uploads, id)).some((d) => sameDesk(d, me));",
-  "    const who = desksOf(join(uploads, id)); return !who.length || who.some((d) => sameDesk(d, me));"
+  "    return desksOf(join(uploads, id)).some((d) => (d.anyDesk ? !!me?.folder && !me.seat : sameDesk(d, me)));",
+  "    const who = desksOf(join(uploads, id)); return !who.length || who.some((d) => (d.anyDesk ? !!me?.folder && !me.seat : sameDesk(d, me)));"
  ],
  [
   "G5 2: a second session is the folder's desk",
@@ -103,5 +103,40 @@
   "host/uploads.js",
   "  const bytes = createReadStream(null, { fd });",
   "  closeSync(fd);\n  const bytes = createReadStream(full);"
+ ],
+ [
+  "609 1: a granted attachment is nobody's (the grant ignored)",
+  "host",
+  "host/uploads.js",
+  "(d.anyDesk ? !!me?.folder && !me.seat : sameDesk(d, me))",
+  "(d.anyDesk ? false : sameDesk(d, me))"
+ ],
+ [
+  "609 2: a second session may send a granted attachment",
+  "host",
+  "host/uploads.js",
+  "(d.anyDesk ? !!me?.folder && !me.seat : sameDesk(d, me))",
+  "(d.anyDesk ? !!me?.folder : sameDesk(d, me))"
+ ],
+ [
+  "609 3: the mark not read, so every start grants again",
+  "host",
+  "host/uploads.js",
+  "  if (existsSync(mark)) return 0;\n",
+  ""
+ ],
+ [
+  "609 4: the folder's time not put back",
+  "host",
+  "host/uploads.js",
+  "    try { utimesSync(home, st.atime, st.mtime); } catch { /* kept from now instead: a later sweep */ }\n",
+  ""
+ ],
+ [
+  "609 5: the host does not grant at its start",
+  "host",
+  "host/index.js",
+  "    const kept = UP.grantOldUploads();",
+  "    const kept = 0;"
  ]
 ]

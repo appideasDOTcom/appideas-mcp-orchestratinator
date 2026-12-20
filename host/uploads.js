@@ -169,8 +169,48 @@ const sameDesk = (a, b) => !!a?.folder && !!b?.folder && isUnder(a.folder, b.fol
 function desksOf(home) {
   try {
     const v = JSON.parse(readFileSync(join(home, DESKS_FILE), 'utf8'));
-    return Array.isArray(v) ? v.filter((d) => typeof d?.folder === 'string') : [];
+    return Array.isArray(v) ? v.filter((d) => typeof d?.folder === 'string' || d?.anyDesk === true) : [];
   } catch { return []; }
+}
+
+/**
+ * An attachment fetched before 0.19.8 has no record, so after the update
+ * even the desk it was sent to would be refused it until the sweep took it
+ * (QA on PR #102; costmo, "Keep old files sendable"). So at a host's first
+ * start with records, each attachment already here is given one entry,
+ * `anyDesk`: any of this host's own desks may send it on, as every desk
+ * could before, and a second session (a seat) may not. Once, and never
+ * again: the mark in the uploads folder is written after, so an attachment
+ * with no record from then on (its record could not be written, noteDesk)
+ * stays refused. The folder's time is put back, because the sweep reads it:
+ * an old file keeps the day it would have gone. A folder of a fresh install
+ * gets the mark too, with nothing to grant. Returns how many were granted.
+ */
+const GRANTED_MARK = '.desks-recorded';
+
+export function grantOldUploads(dir = uploadsDir()) {
+  const mark = join(dir, GRANTED_MARK);
+  if (existsSync(mark)) return 0;
+  let names = [];
+  try { names = readdirSync(dir); } catch { /* none yet: nothing to grant */ }
+  let n = 0;
+  for (const id of names) {
+    if (!ID_RE.test(id)) continue;
+    const home = join(dir, id);
+    let st;
+    try { st = statSync(home); } catch { continue; }
+    if (!st.isDirectory() || existsSync(join(home, DESKS_FILE))) continue;
+    const tmp = join(home, `${DESKS_FILE}.${randomUUID().slice(0, 8)}.tmp`);
+    try {
+      writeFileSync(tmp, JSON.stringify([{ anyDesk: true }]), { mode: 0o600 });
+      renameSync(tmp, join(home, DESKS_FILE));
+      n++;
+    } catch { rmSync(tmp, { force: true }); }
+    try { utimesSync(home, st.atime, st.mtime); } catch { /* kept from now instead: a later sweep */ }
+  }
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(mark, '');
+  return n;
 }
 
 /** Put a desk on an attachment's record. One that cannot be written costs the
@@ -199,7 +239,7 @@ function mayDeskSend(real, desk) {
     const [id, name, ...deeper] = relative(uploads, real).split(sep);
     if (!ID_RE.test(id ?? '') || !name || name.startsWith('.') || deeper.length) return false;
     const me = deskId(desk);
-    return desksOf(join(uploads, id)).some((d) => sameDesk(d, me));
+    return desksOf(join(uploads, id)).some((d) => (d.anyDesk ? !!me?.folder && !me.seat : sameDesk(d, me)));
   }
   const folder = deskId(desk)?.folder;
   return !!folder && isUnder(real, folder);

@@ -17,11 +17,11 @@ import { spawn, execFileSync } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync, symlinkSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync, symlinkSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
 import { dialogCommand, hasDialog, startFor, readAnswer, pickIsStale, parentPort, readParentAnswer, askParent, dialogBackend } from '../host/dialog.js';
-import { ATTACHED_HEADER, withAttachments, heldNoteText, retentionDays, sweepUploads, fetchUpload, sendFile } from '../host/uploads.js';
+import { ATTACHED_HEADER, withAttachments, heldNoteText, retentionDays, sweepUploads, fetchUpload, sendFile, grantOldUploads } from '../host/uploads.js';
 import { handedFileFor, handedFiles } from '../host/desk.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -1985,15 +1985,43 @@ try {
     eq(M.editLocalEntry(dir, 'orchestratinator', to, link).ok, true, 'the fixture: the entry is rewritten through a link');
     eq([lst(link).isSymbolicLink(), JSON.parse(readFileSync(real, 'utf8')).projects[dir].mcpServers.orchestratinator.headers['X-Agent'], (st(real).mode & 0o777).toString(8)], [true, 'after', '600'],
       'a symlinked ~/.claude.json is still a link after the write, and its target holds the new entry with its mode kept');
-    // 0.19.8 P17: a settings file that is a link to nothing yet. The floor
-    // adding its permission writes through it, and the link stays a link.
+    // 0.19.8 P17: a settings file that is a link to nothing yet, in a dotfiles
+    // folder that is there. The floor adding its permission writes through
+    // it, and the link stays a link.
+    const { readlinkSync: rl } = await import('node:fs');
+    const prec = `${FIX}/cfg-write/record.json`;
     const ddesk = `${FIX}/cfg-write/dangling-desk`;
     mkdirSync(`${ddesk}/.claude`, { recursive: true });
+    mkdirSync(`${FIX}/cfg-write/kept-elsewhere`, { recursive: true });
     const gone = `${FIX}/cfg-write/kept-elsewhere/settings.local.json`;
-    ln(gone, `${ddesk}/.claude/settings.local.json`);
-    eq(M.allowBoardTools(ddesk, `${FIX}/cfg-write/record.json`).ok, true, 'the fixture: the permission is added through a link to a file not made yet');
-    eq([lst(`${ddesk}/.claude/settings.local.json`).isSymbolicLink(), existsSync(gone) && JSON.parse(readFileSync(gone, 'utf8')).permissions.allow.includes('mcp__orchestratinator')], [true, true],
+    const dlink = `${ddesk}/.claude/settings.local.json`;
+    ln(gone, dlink);
+    eq(M.allowBoardTools(ddesk, prec).ok, true, 'the fixture: the permission is added through a link to a file not made yet');
+    eq([lst(dlink).isSymbolicLink(), existsSync(gone) && JSON.parse(readFileSync(gone, 'utf8')).permissions.allow.includes('mcp__orchestratinator')], [true, true],
       'a settings file that is a link to nothing stays a link, and the permission is written where it points');
+    // Leave takes away the file the host made through the link, and keeps the
+    // person's link as it was found.
+    eq(M.unallowBoardTools(ddesk, prec).removed, true, 'the fixture: Leave takes the permission away');
+    let kept = null; try { kept = rl(dlink); } catch { /* the link is gone */ }
+    eq([existsSync(gone), kept], [false, gone],
+      'Leave removes the settings file the host made through a link, and the link stays, pointing where it did');
+    // A link to a file of another name is not followed: it is replaced by a
+    // plain file in the desk's folder, and its target is never made.
+    const odesk = `${FIX}/cfg-write/other-name-desk`;
+    mkdirSync(`${odesk}/.claude`, { recursive: true });
+    mkdirSync(`${FIX}/cfg-write/home`, { recursive: true });
+    const profile = `${FIX}/cfg-write/home/.bash_profile`;
+    ln(profile, `${odesk}/.claude/settings.local.json`);
+    eq(M.allowBoardTools(odesk, prec).ok, true, 'the fixture: the permission is added beside a link to another name');
+    eq([existsSync(profile), lst(`${odesk}/.claude/settings.local.json`).isSymbolicLink(), JSON.parse(readFileSync(`${odesk}/.claude/settings.local.json`, 'utf8')).permissions.allow], [false, false, ['mcp__orchestratinator']],
+      'a link to nothing that is not named settings.local.json is replaced by a plain file, and nothing is made where it pointed');
+    // A link to a settings.local.json whose folder is missing makes no folder.
+    const mdesk = `${FIX}/cfg-write/missing-folder-desk`;
+    mkdirSync(`${mdesk}/.claude`, { recursive: true });
+    ln(`${FIX}/cfg-write/not-yet/made/settings.local.json`, `${mdesk}/.claude/settings.local.json`);
+    eq(M.allowBoardTools(mdesk, prec).ok, true, 'the fixture: the permission is added beside a link into a missing folder');
+    eq([existsSync(`${FIX}/cfg-write/not-yet`), lst(`${mdesk}/.claude/settings.local.json`).isSymbolicLink()], [false, false],
+      'a link to a settings.local.json in a folder that is not there makes no folder, and is replaced by a plain file');
   }
 
   /* ── the session picker and the reopen primitive ────────────────────────────
@@ -4366,6 +4394,38 @@ process.stdout.write(JSON.stringify(r));
       const t = (Date.now() - 8 * 86400_000) / 1000;
       utimesSync(`${ups}/${A}`, t, t);
       eq([sweepUploads({ dir: ups, days: 7 }), existsSync(`${ups}/${A}`)], [1, false], 'and the record goes with the attachment when it is swept');
+
+      // 0.19.8, task 609 (costmo, "Keep old files sendable"): an uploads
+      // folder as 0.19.7 left it, its shape read from a real one on costmo's
+      // Mac (513 folders, each a 24-character id holding one file, and
+      // Finder's .DS_Store beside them), the folders days old.
+      const old = `${box}/ups-old`;
+      const ids = ['0028150c783b8a4a1cb4a42a', '00633c0bde0a2eccff871e3e', '02e46a991e5580bf56f5aaba'];
+      const names = ['reedminder-whats-new-1.5.0.md', 'Screenshot 2026-12-12 at 4.18.07 AM.png', 'notes.txt'];
+      mkdirSync(old, { recursive: true });
+      writeFileSync(`${old}/.DS_Store`, 'FINDER');
+      const then = Math.floor((Date.now() - 3 * 86400_000) / 1000);
+      ids.forEach((id, i) => { mkdirSync(`${old}/${id}`); writeFileSync(`${old}/${id}/${names[i]}`, `OLD${i}`); utimesSync(`${old}/${id}`, then, then); });
+      const oldAt = (i) => `${old}/${ids[i]}/${names[i]}`;
+      process.env.ORCH_HOST_UPLOADS = old;
+      eq(await why(oldAt(0)), OUT, 'the fixture: before the grant, an attachment from 0.19.7 is refused');
+      eq([grantOldUploads(old), readFileSync(`${old}/.DS_Store`, 'utf8')], [3, 'FINDER'], 'at the first start with records, each attachment from before is granted, and nothing else there is touched');
+      eq([await why(oldAt(0)), await why(oldAt(1), bob), took.splice(0)], ['SENT', 'SENT', ['OLD0', 'OLD1']], 'an attachment from before 0.19.8 is sent on by a desk of this host, the one it went to or another, as before');
+      eq(await why(oldAt(2), { seat: 'c/mine-2' }), OUT, 'a second session may not send one on');
+      eq(await why(`${old}/${ids[0]}/.desks.json`), OUT, 'the record the grant wrote is nobody\'s to send');
+      eq(ids.map((id) => Math.round(statSync(`${old}/${id}`).mtimeMs / 1000)), ids.map(() => then), 'the grant keeps each folder\'s time, so the sweep takes it on the day it would have');
+      mkdirSync(`${old}/attachdddd4444`);
+      writeFileSync(`${old}/attachdddd4444/late.png`, 'LATE');
+      eq([grantOldUploads(old), await why(`${old}/attachdddd4444/late.png`)], [0, OUT], 'a second start grants nothing: an attachment with no record from then on (one whose record could not be written) stays refused');
+      const late = await fetchUpload({ url, token: KEY, hostId: 'h', file: { id: 'attacheeee5555', name: 'new.png' }, desk: { cwd: mine } });
+      eq([await why(late), await why(late, bob), took.splice(0)], ['SENT', bobOut, ['ATTACHED']], 'one fetched after the grant is its own desk\'s only');
+      eq([sweepUploads({ dir: old, days: 2 }), ids.some((id) => existsSync(`${old}/${id}`))], [3, false], 'and the granted ones go on their day');
+      const fresh = `${box}/ups-fresh`;
+      eq([grantOldUploads(fresh), existsSync(`${fresh}/.desks-recorded`)], [0, true], 'a fresh install has nothing to grant, and is marked all the same');
+      process.env.ORCH_HOST_UPLOADS = fresh;
+      mkdirSync(`${fresh}/attachffff6666`);
+      writeFileSync(`${fresh}/attachffff6666/x.png`, 'X');
+      eq(await why(`${fresh}/attachffff6666/x.png`), OUT, 'so an attachment with no record there later is refused');
     } finally {
       if (was === undefined) delete process.env.ORCH_HOST_UPLOADS; else process.env.ORCH_HOST_UPLOADS = was;
       board.close();
@@ -4392,6 +4452,7 @@ process.stdout.write(JSON.stringify(r));
     };
     try {
       for (const a of ['sf-a', 'sf-b', 'sf-a-2']) assert(await until(async () => (deskOf(await floor(), a)?.hosted?.live ? true : null), 20000), `the fixture: ${a} is live on a host of its own`);
+      eq(existsSync(`${FIX}/uploads/.desks-recorded`), true, 'a host grants the attachments from before 0.19.8 at its start, and marks its uploads folder');
       const given = async (agent, name) => {
         const up = await fetch(`${HOST}/api/floor/upload?name=${name}&type=text%2Fplain`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: name }).then((r) => r.json());
         const path = `${FIX}/uploads/${up.id}/${name}`;
