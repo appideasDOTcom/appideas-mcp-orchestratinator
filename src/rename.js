@@ -134,20 +134,62 @@ export function makeRenamer(db, logAdmin) {
 
   const has = (table, where, args) => !!db.prepare(`SELECT 1 FROM ${table} WHERE ${where} LIMIT 1`).get(...args);
 
-  /** Whether a floor id is in use: any row of any table a floor is filed in. */
-  function floorTaken(channel) {
+  /** Whether a floor id is in use exactly as written: any row of any table a floor is filed in. */
+  function floorHeld(channel) {
     return CHANNEL_TABLES.some((t) => has(t, 'channel = ?', [channel]));
   }
-  /** Whether an agent id is in use on a floor: any row keyed by it there. */
-  function agentTaken(channel, agent) {
+  /** Whether an agent id is in use on a floor exactly as written: any row keyed by it there. */
+  function agentHeld(channel, agent) {
     return AGENT_TABLES.some((t) => has(t, 'channel = ? AND agent = ?', [channel, agent]))
       || has('desk_twins', 'channel = ? AND base = ?', [channel, agent]);
   }
+  /**
+   * Whether a floor id is taken, in any capitals (0.19.8): `Lab` beside `lab`
+   * read as two floors to the board and as one to a person, and a name
+   * typed either way reached whichever the board matched exactly. `except`
+   * is the floor being renamed, so a floor may change its own capitals.
+   */
+  function floorTaken(channel, except = null) {
+    return CHANNEL_TABLES.some((t) => has(t, 'channel = ? COLLATE NOCASE AND channel IS NOT ?', [channel, except]));
+  }
+  /** Whether an agent id is taken on a floor, in any capitals; `except` as for a floor. */
+  function agentTaken(channel, agent, except = null) {
+    return AGENT_TABLES.some((t) => has(t, 'channel = ? AND agent = ? COLLATE NOCASE AND agent IS NOT ?', [channel, agent, except]))
+      || has('desk_twins', 'channel = ? AND base = ? COLLATE NOCASE AND base IS NOT ?', [channel, agent, except]);
+  }
+  /**
+   * Whether `to` is still another live id's old name (0.19.8, QA's #90 F4):
+   * renaming cy to bo, where bo is b3's old id, took the alias over, and
+   * every Claude Code still speaking as bo became cy's with nothing said.
+   * An alias of the one being renamed is its own old name, which a rename
+   * may take back ("a rename undoes a rename"); one whose id is gone from
+   * the floor holds nothing up.
+   */
+  function aliasOfAnother(kind, channel, to, from) {
+    const rows = db.prepare(`SELECT new FROM id_aliases WHERE kind = ? AND channel = ? AND old = ? COLLATE NOCASE`).all(kind, channel, to);
+    return rows.some((r) => r.new !== from && (kind === 'channel' ? floorHeld(r.new) : agentHeld(channel, r.new)));
+  }
 
+  /**
+   * A floor's id moved inside the stored Teams layouts: in `columns` and
+   * `folded` only, which is where a layout keeps ids (src/teams-layout.js).
+   * swapName did this before, and renamed a key too: a team named `cols`,
+   * `columns` or `folded` renamed the layout's own field, and the board read
+   * the row back as no layout. And an id already standing for `to` (a floor
+   * of that name gone since, its place kept) gives way to the renamed one,
+   * which keeps its own place and fold: two of one id read as "stands in two
+   * places", and the board read that as no layout too (QA's #90 T3).
+   */
   function rewriteLayouts(from, to) {
     for (const r of db.prepare(`SELECT key, value FROM settings WHERE key LIKE ? ESCAPE '\\'`).all(LAYOUT_PREFIX.replace(/[\\%_]/g, (c) => `\\${c}`) + '%')) {
-      const v = swapJson(r.value, from, to);
-      if (v !== r.value) db.prepare('UPDATE settings SET value = ? WHERE key = ?').run(v, r.key);
+      let v;
+      try { v = JSON.parse(r.value); } catch { continue; }
+      if (!v || typeof v !== 'object' || !Array.isArray(v.columns)) continue;
+      const folded = Array.isArray(v.folded) ? v.folded : [];
+      if (!v.columns.some((c) => Array.isArray(c) && c.includes(from)) && !folded.includes(from)) continue;
+      const one = (list) => list.filter((x) => x !== to).map((x) => (x === from ? to : x));
+      const next = { ...v, columns: v.columns.map((c) => (Array.isArray(c) ? one(c) : c)), folded: Array.isArray(v.folded) ? one(v.folded) : v.folded };
+      db.prepare('UPDATE settings SET value = ? WHERE key = ?').run(JSON.stringify(next), r.key);
     }
   }
 
@@ -158,8 +200,8 @@ export function makeRenamer(db, logAdmin) {
   const renameFloor = db.transaction((from, to, by = 'operator') => {
     if (!ID_RE.test(to)) return { error: 'bad_name' };
     if (from === to) return { error: 'same' };
-    if (!floorTaken(from)) return { error: 'no_floor' };
-    if (floorTaken(to)) return { error: 'taken' };
+    if (!floorHeld(from)) return { error: 'no_floor' };
+    if (floorTaken(to, from) || aliasOfAnother('channel', '', to, from)) return { error: 'taken' };
     for (const t of CHANNEL_TABLES) db.prepare(`UPDATE ${t} SET channel = ? WHERE channel = ?`).run(to, from);
     db.prepare('UPDATE admin_events SET channel = ? WHERE channel = ?').run(to, from);
     rewriteLayouts(from, to);
@@ -186,8 +228,8 @@ export function makeRenamer(db, logAdmin) {
   const renameAgent = db.transaction((channel, from, to, by = 'operator') => {
     if (!ID_RE.test(to)) return { error: 'bad_name' };
     if (from === to) return { error: 'same' };
-    if (!agentTaken(channel, from)) return { error: 'no_agent' };
-    if (agentTaken(channel, to)) return { error: 'taken' };
+    if (!agentHeld(channel, from)) return { error: 'no_agent' };
+    if (agentTaken(channel, to, from) || aliasOfAnother('agent', channel, to, from)) return { error: 'taken' };
     const run = (sql, ...a) => db.prepare(sql).run(...a);
     for (const t of AGENT_TABLES) run(`UPDATE ${t} SET agent = ? WHERE channel = ? AND agent = ?`, to, channel, from);
     run('UPDATE desk_twins SET base = ? WHERE channel = ? AND base = ?', to, channel, from);
@@ -231,40 +273,78 @@ export function makeRenamer(db, logAdmin) {
   const renaming = new Map();
   const RENAMING_SHOWN_MS = 60_000;
   function renamingStart(key, entry) {
-    if (entry.hosts.size) renaming.set(key, { ...entry, at: Date.now(), error: null });
+    // An earlier entry for the names being renamed is that rename's, and
+    // what it said is about names this one replaces.
+    if (entry.kind === 'channel') { for (const [k, r] of renaming) if (r.channel === entry.from) renaming.delete(k); }
+    else renaming.delete(`${entry.channel}|${entry.from}`);
+    if (entry.hosts.size) renaming.set(key, { ...entry, at: Date.now(), error: null, failed: new Set() });
     else renaming.delete(key);
   }
-  function settle(match, hostId, error) {
+  const hits = (r, channel, agent) => r.channel === channel && (r.kind === 'channel' || r.agent === agent);
+  // A floor's entry waits on every host on it, and each says `renamed` once
+  // per desk; a host is done with the floor when all its desks are, which
+  // the count of its desks still owed says. A `renamed` for a desk that
+  // failed before is that desk renamed after all: its failure is over.
+  function renamingDone(hostId, channel, agent) {
     for (const [k, r] of renaming) {
-      if (!match(r)) continue;
-      if (error) { r.error = error; r.hosts.delete(hostId); r.at = Date.now(); continue; }
-      r.hosts.delete(hostId);
+      if (!hits(r, channel, agent)) continue;
+      if (r.failed.delete(agent) && !r.failed.size) r.error = null;
+      if (r.kind !== 'channel' || --r.owed[hostId] <= 0) r.hosts.delete(hostId);
       if (!r.hosts.size && !r.error) renaming.delete(k);
     }
   }
-  // A floor's entry waits on every host on it, and each says `renamed` once
-  // per desk; a host is done with the floor when all its desks are, which
-  // the count of its desks still owed says.
-  function renamingDone(hostId, channel, agent) {
-    settle((r) => r.channel === channel && (r.kind === 'channel' || r.agent === agent) && (r.kind !== 'channel' || --r.owed[hostId] <= 0), hostId, null);
-  }
   function renamingFailed(hostId, channel, agent, message) {
-    settle((r) => r.channel === channel && (r.kind === 'channel' || r.agent === agent), hostId, message || 'the host could not rewrite the binding');
+    for (const r of renaming.values()) {
+      if (!hits(r, channel, agent)) continue;
+      r.error = message || 'the host could not rewrite the binding';
+      r.failed.add(agent);
+      r.hosts.delete(hostId);
+      r.at = Date.now();
+    }
   }
-  /** What is still being applied, each said for RENAMING_SHOWN_MS at most (a host offline catches up when it is back). */
+  /**
+   * What is still being applied, each said for RENAMING_SHOWN_MS at most (a
+   * host offline catches up when it is back). One a host failed stays until
+   * a later `renamed` for that desk (0.19.8, QA's #90 T4): gone after a
+   * minute, nothing on the board view said its folder still had the old
+   * names. The map is in memory, so a board restarted forgets it.
+   */
   function renamingList(nowMs = Date.now()) {
     const out = [];
     for (const [k, r] of renaming) {
-      if (nowMs - r.at > RENAMING_SHOWN_MS) { renaming.delete(k); continue; }
+      if (!r.error && nowMs - r.at > RENAMING_SHOWN_MS) { renaming.delete(k); continue; }
       out.push({ kind: r.kind, channel: r.channel, agent: r.agent ?? null, from: r.from, error: r.error, pending: r.hosts.size });
     }
     return out;
+  }
+
+  /**
+   * An old name put back as the alias it was (0.19.8, QA's #90 F1b): a take
+   * the host refused after the board had taken the name (claimName in
+   * src/floor.js) left it nobody's, and every Claude Code still speaking as
+   * it no longer reached the renamed desk. `dropped` is what claimName
+   * dropped: { channel, agent (null for a floor), to }. Put back only while
+   * nothing holds the old name and its id is still in use; `to` is read
+   * through the aliases, for a rename since.
+   */
+  function addAlias({ channel, agent = null, to }) {
+    if (agent == null) {
+      const now = floors.get(to) ?? to;
+      if (floors.has(channel) || floorHeld(channel) || now === channel || !floorHeld(now)) return 0;
+      db.prepare(`INSERT INTO id_aliases (kind, channel, old, new) VALUES ('channel', '', ?, ?) ON CONFLICT(kind, channel, old) DO NOTHING`).run(channel, now);
+    } else {
+      const now = agents.get(`${channel}|${to}`) ?? to;
+      if (agents.has(`${channel}|${agent}`) || agentHeld(channel, agent) || now === agent || !agentHeld(channel, now)) return 0;
+      db.prepare(`INSERT INTO id_aliases (kind, channel, old, new) VALUES ('agent', ?, ?, ?) ON CONFLICT(kind, channel, old) DO NOTHING`).run(channel, agent, now);
+    }
+    load();
+    return 1;
   }
 
   const addNotice = (channel, agent, text) => db.prepare('INSERT INTO rename_notices (channel, agent, text) VALUES (?, ?, ?)').run(channel, agent, text).changes;
   const listNotices = () => db.prepare('SELECT rowid AS id, channel, agent, text FROM rename_notices ORDER BY rowid').all();
   const dropNotice = (id) => db.prepare('DELETE FROM rename_notices WHERE rowid = ?').run(id).changes;
 
-  return { resolveAlias, hasAliases, listAliases, dropAlias, floorTaken, agentTaken, renameFloor, renameAgent,
+  return { resolveAlias, hasAliases, listAliases, dropAlias, addAlias, floorTaken, agentTaken, renameFloor, renameAgent,
     renamingStart, renamingDone, renamingFailed, renamingList, addNotice, listNotices, dropNotice };
 }

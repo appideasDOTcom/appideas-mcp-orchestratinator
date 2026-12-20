@@ -119,8 +119,9 @@ This repo's half of M1:
   - The sender's own host reads the file (`host/uploads.js` sendFile) and
     streams it to `POST /api/host/file`, which takes bytes only from the
     host the board asked, for the transfer it made. It reads only a file
-    whose real path is inside the desk's folder or the uploads folder (PR
-    #66 I4, after 0.16.0): the desk's board tools run unasked, so this is
+    whose real path is inside the desk's folder, or an attachment it was
+    sent (PR #66 I4, after 0.16.0; whose attachment, 0.19.8:
+    `attachments.md`, "Whose an attachment is"): the desk's board tools run unasked, so this is
     the host's own check, not Claude Code's Read permission.
   - The board then sends it to the receiver as an attachment, "From
     <sender>:", listed as "Attached by <sender>:".

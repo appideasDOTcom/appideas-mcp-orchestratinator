@@ -334,15 +334,20 @@ desk any more. For a desk, use these:
    8987, this tree's host, torn down after). Phases, each a `RESULT` line:
    1a a `run_in_background` Bash: `desk.waiting {kind: background, label}`
    on `/api/floor` after the turn ended, null once the job ends; 1b a
-   foreground command: `{kind: command}` from about 10 s in, null at its
-   result; 2 a second session in the same folder (`/api/floor/desk/twin`):
+   foreground command: `working` throughout and `desk.waiting` null, since
+   working outranks waiting (`waitingShown`, costmo 2026-12-04); 2 a second session in the same folder (`/api/floor/desk/twin`):
    each gets the `<other-sessions>` notice, each says hello on the board
    (the activity feed's `actor` per message, and which messaging tool each
    used); 2b one leaves and the other is told it is alone. The 2026-12-03
-   reading on 2.1.332: all green on the second run. Since 0.19.6 (2.1.348)
-   1b reads "command seen false" with `working` false throughout, on the
-   base as well as the round; it is in `docs/backlog.md`, not a regression
-   to chase at a release.
+   reading on 2.1.332: all green on the second run, the day before that
+   ruling. 1b's old "command seen false" (0.19.6, 0.19.7) was the ruling, not
+   a fault: read 2026-12-19 on 2.1.348 with the host's records traced, the host
+   said `{kind: command}` 10 s in and cleared it at the result, and the desk
+   read working throughout. The old watch printed `working` only beside a
+   change of `waiting`, so "working false throughout" was its first sample.
+   2.1.348 also says `system/task_started` about 6 s into a foreground Bash
+   and `task_notification` at its end; the host reads neither and needs
+   neither.
 
    ```bash
    .claude/skills/measure-a-real-window/sessions-probe.sh [port]   # default 8987
@@ -637,6 +642,11 @@ machine's default), a scratch folder and a scratch board of your own, and
    ```bash
    .claude/skills/measure-a-real-window/host-kill-probe.sh [port]
    ```
+
+   **On a Linux machine with no Node** (the Raspberry Pi), the probe can't
+   run. The same reading is taken from outside a packaged test copy, with
+   perl, pgrep, python3 and curl: [`linux-outside.md`](linux-outside.md)
+   (core-pi, 0.19.7).
 
 ## Before 0.15.0: the window layer (an interactive Claude Code)
 

@@ -158,10 +158,16 @@
    * of the shortest column, fold lost, and draw() saved that over the
    * board's right one (QA, #90 T1). The same layout back when nothing it
    * names was renamed.
+   *
+   * An old id that is a floor again (`live`, the payload's floors now) is
+   * that floor, not the renamed one: followRenames' rule in floor.js, kept
+   * here too behind the board's (0.19.8, QA 10418). The board drops such an
+   * alias when the name is taken again, so this is the second guard.
    */
-  function teamRenamed(layout, renamed) {
+  function teamRenamed(layout, renamed, live = null) {
     if (!layout || !Array.isArray(layout.columns)) return layout;
-    const to = new Map((renamed ?? []).filter((x) => x?.kind === 'channel' && x.from && x.to).map((x) => [x.from, x.to]));
+    const here = new Set(live ?? []);
+    const to = new Map((renamed ?? []).filter((x) => x?.kind === 'channel' && x.from && x.to && !here.has(x.from)).map((x) => [x.from, x.to]));
     if (!to.size) return layout;
     const ids = [...teamFlatten(layout.columns), ...(layout.folded ?? [])];
     if (!ids.some((id) => to.has(id))) return layout;
@@ -337,6 +343,8 @@
     building: undefined,   // the building the stored layout is for
     stored: undefined,     // undefined: not read yet; null: none stored
     readFailed: false,     // a board that could not answer: draw, save nothing
+    readAgainAt: 0,        // after a failed read, when a draw reads again
+    followed: null,        // the column count when another window's save was read (teamsBc)
     reading: 0,
     layout: null,          // what is drawn
     saveSeq: 0,
@@ -404,24 +412,63 @@
     r.addEventListener('pointerdown', onPointerDown);
   }
 
-  /** The stored layout for the building in view, read once per building. */
-  async function readLayout(building) {
+  /**
+   * After a read that failed, how long until a draw reads again. One failed
+   * read stopped every save for the session with nothing said (0.19.8, QA's
+   * #90 T2): readingFor still named the building, so no draw read it again.
+   * Not at once: the read's own draw would read again, and a board that
+   * cannot answer would be asked as fast as it fails.
+   */
+  const TEAMS_READ_AGAIN_MS = 4000;
+
+  /** The stored layout for the building in view, read once per building, and again after a failed read or another window's save. */
+  async function readLayout(building, { follow = false } = {}) {
     const seq = ++tv.reading;
     try {
       const r = await fetch(`./api/floor/teams-layout?building=${encodeURIComponent(building ?? '')}`, { headers: { accept: 'application/json' } });
       const body = await r.json().catch(() => ({}));
       if (seq !== tv.reading) return;
       if (!r.ok) throw new Error(body.error ?? `teams layout (${r.status})`);
+      // What the board keeps is drawn, not the layout dealt while it could
+      // not be read, nor this window's copy from before another's save.
+      if (tv.readFailed || follow) tv.layout = null;
       tv.stored = body.layout ?? null;
       tv.readFailed = false;
     } catch {
       if (seq !== tv.reading) return;
       // A board that cannot say: the teams are dealt and drawn, and nothing
-      // is saved over a layout it may still hold.
-      tv.stored = null;
+      // is saved over a layout it may still hold, until a later draw has
+      // read it (TEAMS_READ_AGAIN_MS).
+      if (!follow) tv.stored = null;
       tv.readFailed = true;
+      tv.readAgainAt = Date.now() + TEAMS_READ_AGAIN_MS;
     }
+    tv.readingFor = undefined;
     draw();
+  }
+
+  /**
+   * Another window of this page that saved a layout says so here, and this
+   * one reads it (0.19.8): the layout was read once per building, so a drag
+   * or a fold in one Teams window was not drawn in another until it
+   * reloaded. A window that follows does not save the re-deal its own width
+   * makes of it (`followed`, the column count then) until the operator acts
+   * in it or its width changes: two windows of different widths would
+   * otherwise each save their own columns and send the other to read them,
+   * for ever. Same origin only, as BroadcastChannel is; a guest's app and
+   * another computer read it at their next load.
+   */
+  const teamsBc = (() => { try { return new BroadcastChannel('orch.teams'); } catch { return null; } })();
+  if (teamsBc) {
+    teamsBc.onmessage = (e) => {
+      const m = e.data;
+      if (!m || m.kind !== 'saved' || tv.stored === undefined || (tv.building ?? '') !== (m.building ?? '')) return;
+      // A drag in hand lands with a save of its own, which the other window
+      // then reads; read now, the drop would find no layout to land in.
+      if (tv.drag) return;
+      tv.followed = tv.layout?.cols ?? -1;
+      readLayout(tv.building, { follow: true });
+    };
   }
 
   /** Save a layout; on a refusal, put back the one before it and say so once (A7). */
@@ -437,6 +484,7 @@
       });
       const body = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(body.error ?? `The board did not keep the teams' places (${r.status}).`);
+      if (seq === tv.saveSeq) teamsBc?.postMessage({ kind: 'saved', building: tv.building ?? '' });
     } catch (err) {
       if (seq !== tv.saveSeq) return;
       // Put back what the board keeps, on the screen too, and save nothing
@@ -455,6 +503,7 @@
   function commit(next) {
     const before = tv.stored;
     tv.saveRefused = false;
+    tv.followed = null;
     tv.layout = next;
     saveLayout(next, before);
     draw();
@@ -492,7 +541,7 @@
       drawTop(payload, []);
       return;
     }
-    tv.readingFor = undefined;
+    if (tv.readFailed && tv.readingFor === undefined && Date.now() >= tv.readAgainAt) { tv.readingFor = building ?? ''; readLayout(building); }
     const floors = f.read() ? f.floors() : [];
     const ids = floors.map((c) => c.channel);
     const byId = new Map(floors.map((c) => [c.channel, c]));
@@ -502,14 +551,16 @@
     const n = teamColumns(width);
     const colW = teamColWidth(width, n);
     // A floor renamed since the layout was read keeps its place (teamRenamed).
-    tv.stored = teamRenamed(tv.stored, payload?.renamed);
-    tv.layout = teamRenamed(tv.layout, payload?.renamed);
+    const live = (payload?.channels ?? []).map((c) => c.channel);
+    tv.stored = teamRenamed(tv.stored, payload?.renamed, live);
+    tv.layout = teamRenamed(tv.layout, payload?.renamed, live);
     const folded = new Set(tv.layout?.folded ?? tv.stored?.folded ?? []);
     const hOf = (id) => teamHeight(shapeOf(byId.get(id), meetingsOf), colW);
     const base = tv.layout && tv.layout.cols === n ? tv.layout : tv.stored;
     const next = f.read() ? teamLayout(base, ids, n, (id) => hOf(id).expanded, (id) => (folded.has(id) ? hOf(id).folded : hOf(id).expanded)) : (tv.layout ?? { cols: n, columns: Array.from({ length: n }, () => []), folded: [] });
     tv.layout = next;
-    if (f.read() && !tv.saveRefused && !teamSame(next, tv.stored)) saveLayout(next, tv.stored);
+    if (tv.followed != null && tv.followed !== n) tv.followed = null;
+    if (f.read() && !tv.saveRefused && tv.followed == null && !teamSame(next, tv.stored)) saveLayout(next, tv.stored);
     drawTop(payload, floors);
     drawColumns(next, byId, meetingsOf, colW);
   }

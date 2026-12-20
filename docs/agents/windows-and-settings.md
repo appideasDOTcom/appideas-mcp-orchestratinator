@@ -21,6 +21,19 @@ look like they could be done more simply:
   deploy while any window is open, so a change to its messages bumps
   `HUB_P`. A browser with no SharedWorker, or one whose worker fails to
   start, gets the old one stream per window.
+- **A stream the browser has closed for good is not held** (0.19.8, H1). An
+  EventSource whose reconnect is answered 401 or 403 closes and never tries
+  again. The service ends a held stream at a session's end or a plan's lapse
+  (V1), and the worker kept the closed one under the same key, so the
+  conversation's live stream stayed shut until a reload (desktop-mac-mini, 3.5
+  minutes after a renew). `reconcile()` now opens it again at a window's
+  next want, no sooner than 5 s after it closed, doubling to 60 s while it
+  is refused: each try is a request the relay answers and his bill pays. A
+  change of desks reopens at once. Walked on the dev service: back 1–17 s
+  after a short lapse, up to 47 s after a long one. `HUB_P` was not bumped:
+  the messages are the same, and a worker from before the fix serves only
+  until every window of that board has closed (the app's update restarts
+  them; a browser left open across a deploy keeps the old worker that long).
 - **Which desks are out lives in the popouts, not in storage, and no timer
   keeps it.** Each popout holds a Web Lock named for its desk for as long
   as it is open, then says `here` on a BroadcastChannel (and again when a

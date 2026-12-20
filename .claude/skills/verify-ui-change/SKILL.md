@@ -29,6 +29,13 @@ handler. A change was verified through the floor and reported working while the
 board path threw `TypeError` on every click — for two rounds. **List the entry
 points before testing, and drive each one.**
 
+**Running only the checks named for the area after changing a sentence.**
+0.19.8's P11 changed the room's "working" refusal. Its patch ran the three
+checks named for its items, all green, and the release gate found
+check-meeting red on the old words. **Before posting a changed sentence,
+`command grep -rln '<old words>' .claude/skills/verify-ui-change/check-*.mjs`
+and run every check it names.**
+
 **Testing the twin.** A scratch server was left running from an earlier attempt;
 the new one died on `EADDRINUSE` and the results being read came from the old
 process against a different DB. Everything looked plausible and none of it was

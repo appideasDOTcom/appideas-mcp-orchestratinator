@@ -196,9 +196,15 @@ computer. Three rules bound it:
   or agent argument. The sender is the connection's own binding, and the
   board asks only that desk's host to read the file. A guest's connection
   naming one of the owner's desks, or one of the owner's agents, is refused.
-- **Only from the desk's folder or its attachments.** The host reads the file
-  only if its real path, links followed, is inside the desk's folder or this
-  host's uploads folder. Anything else is refused, and the agent is told why.
+- **Only from the desk's folder or its own attachments.** The host reads the
+  file only if its real path, links followed, is inside the desk's folder, or
+  is an attachment this host fetched for that desk. The host keeps which
+  desks each attachment was for beside the attachment. One sent to another
+  desk on the same computer is refused, and so is one with no such record.
+  An attachment fetched before 0.19.8 may be sent on by any desk on that
+  computer, though not by a second session, until it is cleaned up.
+  The refusal says the path is outside the folder, never whether a file is
+  there, and the file read is the one that was checked.
   A desk's board tools run without asking in a folder the floor took, so
   this check is the host's own, not Claude Code's Read permission.
 - **One file, up to 100 MB,** streamed to the board and handed to the

@@ -31,7 +31,7 @@
   "writeJson replaces a symlink (no realpath)",
   "host",
   "host/mcp.js",
-  "  try { target = realpathSync(file); mode = statSync(target).mode & 0o7777; } catch { /* not there yet: written where it was named */ }",
-  "  try { mode = statSync(target).mode & 0o7777; } catch { /* not there yet: written where it was named */ }"
+  "  try { target = realpathSync(file); mode = statSync(target).mode & 0o7777; } catch {",
+  "  try { mode = statSync(target).mode & 0o7777; } catch {"
  ]
 ]

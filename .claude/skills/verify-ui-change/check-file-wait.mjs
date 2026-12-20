@@ -86,6 +86,16 @@ b = await bubbles();
 console.log(`== ${Math.round((Date.now() - t1) / 1000)} s after the note went, nothing recorded:`, JSON.stringify(b));
 ok(/not recorded/.test(noteOf(b, 'second, behind it') ?? ''), 'and 30 s after the note went, with nothing recorded, it says so: the clock was held, not stopped for good', b);
 
+// A message of files alone that another window sent, its file on its way
+// (P14, 0.19.8): the host names its note by the first file's `<id>/<name>`
+// (heldNoteText). This page sent no such message, so it draws the note's
+// own bubble: the file, not its id.
+await hostEvents([{ type: 'delivery', channel: CH, agent: AG, state: 'queued', text: 'a1b2c3d4e5f60718293a4b5c/shot.png', held: false, waits: 'file' }]);
+await page.waitFor(`[...document.querySelectorAll('#p-turns .t-pending')].some((p) => /its file has arrived/.test(p.textContent))`, { timeout: 8000 }).catch(() => {});
+const other = await page.evalJs(`[...document.querySelectorAll('#p-turns .t-pending')].filter((p) => /its file has arrived/.test(p.textContent)).map((p) => ({ body: p.querySelector('.t-body')?.textContent ?? null, files: [...p.querySelectorAll('.t-file')].map((f) => f.textContent) }))`);
+ok(other.length === 1 && other[0].body === null && JSON.stringify(other[0].files) === JSON.stringify(['PNGshot.png']), 'another window\'s files-only message, waiting on its file, is drawn as the file, not as <id>/<name>', other);
+await page.shot(`${process.env.SHOTS ?? '/tmp'}/file-wait-other.png`, '#p-turns').catch(() => {});
+
 await page.close();
 console.log(bad ? `FAIL · ${bad} of the file-wait checks` : 'PASS · every file-wait check');
 process.exit(bad ? 1 : 0);

@@ -450,7 +450,10 @@ function sweepIdleSessions() {
   for (const [sid, s] of Object.entries(sessions)) {
     if (s.inflight > 0 || s.streaming) continue;
     if (Date.parse(s.last_seen) > cutoff) continue;
-    if (s.relayed) {
+    // Only a session that finished its handshake: one that never sent
+    // `notifications/initialized` is a stuck half-open connection, not the
+    // desk's Claude Code at work, and is swept as any other is (QA, #91 L1).
+    if (s.relayed && s.ready) {
       try { kept ??= relayKept(store.listHostedDesks()); } catch { kept = new Set(); }
       if (kept.has(`${s.channel}|${s.agent}`)) continue;
     }

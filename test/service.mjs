@@ -738,6 +738,21 @@ try {
       eq([reg.status, ((await own('/api/floor')).channels.find((c) => c.channel === 'rn-brand-new')?.desks ?? []).map((d) => d.agent)], [200, ['nia-dev']], 'a guest\'s computer still brings its agent onto a floor nobody has been on');
       await fetch(`${B}/api/relay/access`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(owner()) }, body: JSON.stringify({ op: 'op_newfloor', buildings: [] }) });
       await post(B, '/api/admin/channel/delete', { channel: 'rn-brand-new', confirm: 'rn-brand-new' });
+      // 0.19.8, G7: a floor moved into a building the guest's card opens
+      // brought along the row naming the building it was in before. A move
+      // between buildings is the owner's arrangement: no such row is a guest's.
+      {
+        const away = (await json(await post(B, '/api/admin/building/create', { name: 'Elsewhere' }))).body.id;
+        await floor(B, 'mv-floor');
+        await post(B, '/api/admin/floor/building', { channel: 'mv-floor', building: away });
+        await post(B, '/api/admin/floor/building', { channel: 'mv-floor', building: shared });
+        const moves = (b) => b.rows.filter((r) => r.kind === 'admin.floor.building').map((r) => `${r.channel} ${r.detail}`);
+        const [g, o] = [await one('/api/activity?limit=1000'), await own('/api/activity?limit=1000')];
+        eq([moves(o).includes('mv-floor moved to building "Elsewhere"'), g.rows.some((r) => r.channel === 'mv-floor')], [true, true], 'the fixture: the owner\'s activity has the floor\'s move through Elsewhere, and the guest has the floor\'s other rows');
+        eq([moves(g), /Elsewhere/.test(JSON.stringify(g))], [[], false], 'a guest\'s activity has no row of a floor moving between buildings, and names no building it was in');
+        await post(B, '/api/admin/channel/delete', { channel: 'mv-floor', confirm: 'mv-floor' });
+        await post(B, '/api/admin/building/delete', { id: away });
+      }
     }
     await post(B, '/api/admin/prompt/create', { title: 'Owner only', content: 'the owner\'s own words' });
     eq((await (await fetch(`${B}/api/prompts`)).json()).prompts.length, 1, 'the fixture: the owner has a saved prompt');
@@ -1113,7 +1128,11 @@ try {
       eq((await people()).includes('op_rv'), true, 're-invited and joined again (the same op; the service sends no notice), it is listed from its first new request');
       // QA's 0.17.4 carry-overs (K1, and a guest's clock), 0.17.5 round.
       const eqp = (iat) => guest({ op: 'op_eq', name: 'Eq', ...(iat ? { iat } : {}) });
-      await fetch(`${B}/api/floor`, { headers: hdr(eqp()) });
+      // Signed a second back, a lag within the slack: signed now, it read as a
+      // lead of 1 ms whenever this process's clock ran ahead of the board's
+      // (on Windows two Node processes' Date.now() can sit 1–2 ms apart), and
+      // that lead took "a millisecond after" back to the cut (O2, 0.19.8).
+      await fetch(`${B}/api/floor`, { headers: hdr(eqp(Date.now() - 1000)) });
       const cutEq = (await access('op_eq', { buildings: [] })).body?.cut_at;
       eq(typeof cutEq, 'number', 'the fixture: a revoke says when its cut is');
       await sleep(5);
@@ -1454,6 +1473,16 @@ try {
     eq(await mcp('open-floor', 'mcponly', guest()), 'desk_not_yours', 'a guest\'s agent claiming the name of the owner\'s MCP-only agent: refused');
     const fresh = await mcp('open-floor', 'newcomer', guest());
     assert(!['desk_not_yours', 'relay_guest_scope'].includes(fresh), `a name no desk holds, on its floor: let through (${fresh})`);
+    // 0.19.8, G2: the same name refused earlier, at Take a desk, in words.
+    // Taken, its agent's MCP connect was refused (above), and Claude Code
+    // shows that only as "failed".
+    {
+      const take = async (agent, p, host_id) => { const r = await json(await fetch(`${B}/api/floor/desk`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify({ host_id, path: '/g/x', channel: 'open-floor', agent }) })); return [r.status, r.body?.code ?? null, r.body?.error ?? '']; };
+      eq(await take('mcponly', guest(), 'op_g~mac'), [403, 'desk_not_yours', 'mcponly on open-floor is Chris\'s desk. Take it under another name.'],
+        'a guest taking a desk under the name of the owner\'s MCP-only agent: refused at the take, in the words a held name has');
+      assert((await take('newcomer', guest(), 'op_g~mac'))[1] !== 'desk_not_yours', 'its own agent\'s name is not refused');
+      assert((await take('mcponly', null, 'h-own'))[1] !== 'desk_not_yours', 'and the owner at the keyboard taking that name is not refused either');
+    }
     // A refusal on /mcp says the transport's reason (0.17.6, QA's 0.17.5
     // carry-over: production's refused lines were all "refused guest POST
     // /mcp 400", in pairs, with no code). The board's own JSON-RPC answer
@@ -1716,7 +1745,16 @@ try {
     // host streamed ../outside, an absolute path elsewhere, and /etc/hosts).
     const outside = mkdtempSync(join(tmpdir(), 'orch-outside-'));
     writeFileSync(join(outside, 'secret.txt'), 'NOT YOURS');
-    symlinkSync(join(outside, 'secret.txt'), join(dir, 'link.txt'));
+    // A file every computer has, outside the folder: Windows has no /etc/hosts.
+    const HOSTS = process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'drivers', 'etc', 'hosts') : '/etc/hosts';
+    // Windows makes a link only with Developer Mode or as an administrator:
+    // refused (EPERM), the link's row is skipped and the rest still run.
+    let linked = true;
+    try { symlinkSync(join(outside, 'secret.txt'), join(dir, 'link.txt')); } catch (err) {
+      if (process.platform !== 'win32' || err?.code !== 'EPERM') throw err;
+      linked = false;
+      console.log('  - (Windows refused to make a link here: "a link inside the folder pointing out of it" is skipped)');
+    }
     let seq = 20;
     const refusedPath = async (path) => {
       const asked = call({ to: 'ofile', path }, ++seq);
@@ -1725,7 +1763,7 @@ try {
       const r = await UP.sendFile({ url: B, token: KEY, hostId: 'h-own', transfer: it.payload.transfer, path: it.payload.path, cwd: dir });
       return [r.error ?? null, (await asked).sent];
     };
-    for (const [path, what] of [[join(outside, 'secret.txt'), 'an absolute path outside the folder'], [`../${basename(outside)}/secret.txt`, 'a relative path climbing out of it'], ['link.txt', 'a link inside the folder pointing out of it'], ['/etc/hosts', '/etc/hosts']]) {
+    for (const [path, what] of [[join(outside, 'secret.txt'), 'an absolute path outside the folder'], [`../${basename(outside)}/secret.txt`, 'a relative path climbing out of it'], ...(linked ? [['link.txt', 'a link inside the folder pointing out of it']] : []), [HOSTS, HOSTS]]) {
       const [why, sent] = await refusedPath(path);
       assert(sent === false && /is outside your folder .* so it was not sent/.test(why ?? ''), `${what}: refused in words, and nothing is sent`, JSON.stringify([why, sent]));
     }
@@ -1766,7 +1804,17 @@ try {
     // where they stand, and come back with the guest's host after a renewal
     // (desktop-dev's M3 walk, note a).
     const floorDesk = async (ag) => (await (await fetch(`${B}/api/floor`)).json()).channels.find((c) => c.channel === 'open-floor').desks.find((d) => d.agent === ag);
+    // 0.19.8, G4: a meeting the guest's app held as it quit (held_op), and
+    // one the owner's app held. To the owner the guest's is boxed until a
+    // click (`held_other`), waiting for the guest's app to reopen it.
+    const room = async (p) => (await json(await post(B, '/api/floor/meeting', { channel: 'open-floor', agents: [], empty: true }, hdr(p)))).body?.room?.id;
+    const hold = async (id, p) => (await json(await post(B, '/api/floor/meeting/hold', { id }, hdr(p)))).body?.held;
+    const [gRoom, oRoom] = [await room(guest()), await room(owner())];
+    eq([await hold(gRoom, guest()), await hold(oRoom, owner())], [true, true], 'the fixture: a meeting held by the guest\'s app, and one by the owner\'s');
+    const heldAs = async (id) => { const m = (await (await fetch(`${B}/api/floor`)).json()).meetings.find((x) => x.id === id); return m ? [!!m.held, !!m.held_other] : null; };
+    eq([await heldAs(gRoom), await heldAs(oRoom)], [[false, true], [true, false]], 'the fixture: to the owner, the guest\'s held meeting is boxed for a click, and its own is held');
     const pause = await access({ op: 'op_g', buildings: [], paused: true }, owner());
+    eq(await heldAs(gRoom), [false, true], 'paused, the guest\'s held meeting stays held for its app to come back to');
     eq([pause.status, pause.body.paused?.map((d) => d.agent).includes('gdev'), pause.body.dropped], [200, true, undefined], 'paused: the guest\'s desks are listed as paused, not dropped');
     const pd = await floorDesk('gdev');
     eq([pd?.hosted?.host_id, pd?.hosted?.live], ['op_g~mac', false], 'gdev keeps its seat and host, offline');
@@ -1777,6 +1825,8 @@ try {
     const gone = await access({ op: 'op_g', buildings: [] }, owner());
     eq([gone.status, gone.body.dropped.map((d) => d.agent).sort(), gone.body.hosts_offline], [200, ['gdev', 'ghost', 'gnew', 'newcomer', 'reuse'], ['op_g~mac']], 'no card left: its desks leave the floor (the hosted one, and those it was known by with no host) and its host goes offline');
     eq((await ghostLive())?.live ?? false, false, 'ghost no longer reads live: its sessions are ended');
+    eq([await heldAs(gRoom), await heldAs(oRoom)], [[false, false], [true, false]], 'its access ended, the meeting its app held is no longer boxed for a click; the owner\'s own stays held');
+    for (const id of [gRoom, oRoom]) await post(B, '/api/floor/meeting/end', { id, final: true });
     const own = await json(await fetch(`${B}/api/floor/desk`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ host_id: 'h-own', path: '/o/ghost', channel: 'open-floor', agent: 'ghost' }) }));
     assert(own.body?.code !== 'desk_not_yours', 'and its name is free again: a take of it is no longer refused as the guest\'s (the M3 walk, b)', JSON.stringify(own.body));
     const f = await (await fetch(`${B}/api/floor`)).json();
@@ -1887,7 +1937,8 @@ try {
     const { createFloorRouter } = await import('../src/floor.js');
     const { default: express } = await import('express');
     const dbPath = `./data/service-route-${process.pid}.db`;
-    const store = makeStore(openDb(dbPath));
+    const routeDb = openDb(dbPath);
+    const store = makeStore(routeDb);
     const pass = (_q, _s, next) => next();
     const app = express();
     app.use(express.json());
@@ -1903,6 +1954,7 @@ try {
     const o = await send('/api/floor/permission', { channel: 'rt', agent: 'ra', request_id: 'rp-1', decision: 'allow' });
     eq(o.status, 200, 'the owner\'s allow on the same prompt is taken');
     await new Promise((res) => srv.close(res));
+    routeDb.close(); // Windows deletes no file that is still open (EPERM)
     for (const ext of ['', '-wal', '-shm']) rmSync(`${dbPath}${ext}`, { force: true });
   }
 
@@ -1931,14 +1983,21 @@ try {
       const reg = (desks) => fetch(`${C}/api/host/register`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-sweep', name: 'h-sweep', protocol: JSON.parse(readFileSync('package.json', 'utf8')).protocol, desks }) });
       const running = { channel: 'sweep', agent: 'runs', cwd: '/s/runs', window: 'proc:4242' };
       const stopped = { channel: 'sweep', agent: 'stopped', cwd: '/s/stopped' };
-      eq((await reg([running, stopped])).status, 200, 'the fixture: a host says one desk\'s Claude Code runs and the other\'s does not');
+      // 0.19.8, G6 (QA's #91 L1): a desk whose Claude Code runs, with a
+      // relayed connection that never finished its handshake (no
+      // `notifications/initialized`), a stuck half-open one.
+      const half = { channel: 'sweep', agent: 'half', cwd: '/s/half', window: 'proc:4243' };
+      eq((await reg([running, stopped, half])).status, 200, 'the fixture: a host says one desk\'s Claude Code runs and the other\'s does not');
       const sRuns = await open('runs');
       const sStopped = await open('stopped');
-      eq([!!sRuns, !!sStopped], [true, true], 'the fixture: each desk opens a session through the relay');
+      const hi = await fetch(`${C}/mcp`, { method: 'POST', headers: hdr('half'), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) });
+      const sHalf = hi.headers.get('mcp-session-id'); await hi.text();
+      eq([!!sRuns, !!sStopped, !!sHalf], [true, true, true], 'the fixture: each desk opens a session through the relay');
       // Past the TTL and several sweeps, the host heard from all the while.
-      for (let i = 0; i < 6; i++) { await sleep(500); await reg([running, stopped]); }
+      for (let i = 0; i < 6; i++) { await sleep(500); await reg([running, stopped, half]); }
       eq(await call('runs', sRuns), 200, 'idle past the TTL, the relayed session of a desk whose Claude Code runs is kept: its next call is answered');
       eq(await call('stopped', sStopped), 404, 'and one whose desk runs no Claude Code is swept, as before');
+      eq(await call('half', sHalf), 404, 'and a relayed session that never finished its handshake is swept, though its desk\'s Claude Code runs');
       // Its Claude Code ends: the exemption ends with it.
       eq((await reg([{ ...running, window: null }, stopped])).status, 200, 'the fixture: the host says the first one\'s Claude Code has ended');
       await sleep(2500);

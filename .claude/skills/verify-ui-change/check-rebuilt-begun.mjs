@@ -6,7 +6,7 @@
 // in it; then sends or lets go of it, and reads that the page reloads.
 //
 //   node --experimental-websocket check-rebuilt-begun.mjs <dir> [boardPort=8931] [cdpPort=9281] [shots dir]
-//   ONLY=pick,other,why,behind,id,building,outage,relayed,filter   some of the parts
+//   ONLY=pick,other,why,why-gap,behind,id,building,outage,relayed,filter   some of the parts
 //
 // Refuses a port anything answers on. About six minutes; `filter` is two of them. The hop is boardPort + 30.
 import { spawn } from 'node:child_process';
@@ -134,6 +134,33 @@ try {
     standing = null;
     await hit('#floor-panel .p-why [data-act="decide"]');
     await say({ type: 'ask', request_id: 'b-3', gone: true });
+    ok(await reloaded(25_000), 'and once the refusal is sent, the page reloads');
+  });
+
+  // P14 (0.19.8): the board away long enough for the page to see it, then
+  // back as another build with the prompt said again 5 s later, as a guest's
+  // host can be. A begun form was kept over that gap (BEGUN_KEEP_MS); a
+  // reason under Deny was taken down with its permission, and the page
+  // reloaded without it.
+  await part('why-gap', async () => {
+    await ask('b-8', PERMISSION, '[data-act="deny-open"]');
+    await hit('#floor-panel [data-act="deny-open"]');
+    await page.type('the other branch');
+    await hit('#floor-panel .p-alert > div');
+    const why = `document.querySelector('#floor-panel .p-why:not(.hidden) .p-why-text')?.value === 'the other branch'`;
+    ok(await noCursor(), 'the fixture: a reason written under Deny, and no field has the cursor', await ev(`document.activeElement.outerHTML.slice(0, 90)`));
+    await mark();
+    await stopServer();
+    ok(await page.waitFor(`window.floorHolding?.() === true`, { timeout: 8000 }).then(() => true, () => false), 'the fixture: the page sees the board away');
+    await startServer();
+    await sleep(5000);
+    ok(await marked() && await ev(why), 'the board back as another build, its permission not listed yet (5 s): the reason is still there, and the page not reloaded');
+    await say(standing);
+    await sleep(9000);
+    ok(await marked() && await ev(why), 'the permission listed again: the reason is still there, and the page not reloaded (14 s)');
+    standing = null;
+    await hit('#floor-panel .p-why [data-act="decide"]');
+    await say({ type: 'ask', request_id: 'b-8', gone: true });
     ok(await reloaded(25_000), 'and once the refusal is sent, the page reloads');
   });
 

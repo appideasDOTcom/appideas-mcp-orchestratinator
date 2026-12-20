@@ -28,9 +28,9 @@
  *     be a message about nothing. A file sent again is kept from that send.
  */
 import { randomUUID } from 'node:crypto';
-import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeSync } from 'node:fs';
+import { closeSync, constants, createReadStream, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { isUnder } from './identity.js';
 
@@ -119,15 +119,143 @@ export function withAttachments(text, paths, by = null) {
 const ID_RE = /^[a-z0-9]{8,40}$/;
 
 /**
+ * Where a path really is, links followed, whether or not anything is there:
+ * realpathSync for what exists, and the same walk by hand for what does not.
+ * So sendFile can say "outside your folder" before it looks for the file, and
+ * the answer about a path outside is the same whether or not it exists, a
+ * link in the folder pointing at nothing included. Null for a ring of links.
+ */
+function whereItIs(path) {
+  // On Windows the system's own answer (realpathSync.native): the JavaScript
+  // walk keeps an 8.3 name and the case it was given, and on core-windows' PC
+  // "DESKS~1.JSO" in an attachment's folder was read as an attachment, so the
+  // record of whose it is was sent; a file named in another case or by its
+  // short path was refused (0.19.8, G5 on Windows).
+  try { return process.platform === 'win32' ? realpathSync.native(path) : realpathSync(path); } catch { /* not there, or not ours to look at */ }
+  const from = resolve(path);
+  let at = parse(from).root;
+  const parts = from.slice(at.length).split(sep);
+  for (let links = 0; parts.length;) {
+    const part = parts.shift();
+    if (!part || part === '.') continue;
+    if (part === '..') { at = dirname(at); continue; }
+    const next = join(at, part);
+    let to = null;
+    try { to = readlinkSync(next); } catch { /* not a link, or not there */ }
+    if (to === null) { at = next; continue; }
+    if (++links > 40) return null;
+    const root = isAbsolute(to) ? parse(to).root : '';
+    if (root) at = root;
+    parts.unshift(...to.slice(root.length).split(/[\\/]/));
+  }
+  return at;
+}
+
+/**
+ * Which desks an attachment was fetched for, kept in its own folder so the
+ * sweep takes it with the file. A name that starts with a dot is no
+ * attachment's: fetchUpload strips them.
+ *
+ * A desk here is its folder, and its tag when it is a seat (host/seats.js),
+ * not its names: a move to another floor or a rename keeps the folder, and
+ * the same name taken by another folder later is another desk. A renamed
+ * seat's tag changes, so what it was sent before is no longer its to resend.
+ */
+const DESKS_FILE = '.desks.json';
+
+const deskId = (desk) => (desk?.cwd ? { folder: whereItIs(desk.cwd), seat: desk.seat ?? null } : null);
+const sameDesk = (a, b) => !!a?.folder && !!b?.folder && isUnder(a.folder, b.folder) && isUnder(b.folder, a.folder) && (a.seat ?? null) === (b.seat ?? null);
+
+function desksOf(home) {
+  try {
+    const v = JSON.parse(readFileSync(join(home, DESKS_FILE), 'utf8'));
+    return Array.isArray(v) ? v.filter((d) => typeof d?.folder === 'string' || d?.anyDesk === true) : [];
+  } catch { return []; }
+}
+
+/**
+ * An attachment fetched before 0.19.8 has no record, so after the update
+ * even the desk it was sent to would be refused it until the sweep took it
+ * (QA on PR #102; costmo, "Keep old files sendable"). So at a host's first
+ * start with records, each attachment already here is given one entry,
+ * `anyDesk`: any of this host's own desks may send it on, as every desk
+ * could before, and a second session (a seat) may not. Once, and never
+ * again: the mark in the uploads folder is written after, so an attachment
+ * with no record from then on (its record could not be written, noteDesk)
+ * stays refused. The folder's time is put back, because the sweep reads it:
+ * an old file keeps the day it would have gone. A folder of a fresh install
+ * gets the mark too, with nothing to grant. Returns how many were granted.
+ */
+const GRANTED_MARK = '.desks-recorded';
+
+export function grantOldUploads(dir = uploadsDir()) {
+  const mark = join(dir, GRANTED_MARK);
+  if (existsSync(mark)) return 0;
+  let names = [];
+  try { names = readdirSync(dir); } catch { /* none yet: nothing to grant */ }
+  let n = 0;
+  for (const id of names) {
+    if (!ID_RE.test(id)) continue;
+    const home = join(dir, id);
+    let st;
+    try { st = statSync(home); } catch { continue; }
+    if (!st.isDirectory() || existsSync(join(home, DESKS_FILE))) continue;
+    const tmp = join(home, `${DESKS_FILE}.${randomUUID().slice(0, 8)}.tmp`);
+    try {
+      writeFileSync(tmp, JSON.stringify([{ anyDesk: true }]), { mode: 0o600 });
+      renameSync(tmp, join(home, DESKS_FILE));
+      n++;
+    } catch { rmSync(tmp, { force: true }); }
+    try { utimesSync(home, st.atime, st.mtime); } catch { /* kept from now instead: a later sweep */ }
+  }
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(mark, '');
+  return n;
+}
+
+/** Put a desk on an attachment's record. One that cannot be written costs the
+ *  desk a resend (it is refused), never the message it is arriving with. */
+function noteDesk(home, desk) {
+  const id = deskId(desk);
+  if (!id?.folder) return;
+  const have = desksOf(home);
+  if (have.some((d) => sameDesk(d, id))) return;
+  const tmp = join(home, `${DESKS_FILE}.${randomUUID().slice(0, 8)}.tmp`);
+  try {
+    writeFileSync(tmp, JSON.stringify([...have, id]), { mode: 0o600 });
+    renameSync(tmp, join(home, DESKS_FILE));
+  } catch { rmSync(tmp, { force: true }); }
+}
+
+/**
+ * Whether a desk may send the file at `real`: one in its folder, or an
+ * attachment this host fetched for it. The uploads folder is asked first, so
+ * a desk whose folder contains it (a home folder) has no other way in.
+ */
+function mayDeskSend(real, desk) {
+  if (!real) return false;
+  const uploads = whereItIs(uploadsDir());
+  if (uploads && isUnder(real, uploads)) {
+    const [id, name, ...deeper] = relative(uploads, real).split(sep);
+    if (!ID_RE.test(id ?? '') || !name || name.startsWith('.') || deeper.length) return false;
+    const me = deskId(desk);
+    return desksOf(join(uploads, id)).some((d) => (d.anyDesk ? !!me?.folder && !me.seat : sameDesk(d, me)));
+  }
+  const folder = deskId(desk)?.folder;
+  return !!folder && isUnder(real, folder);
+}
+
+/**
  * Fetch one staged file into `<dir>/<id>/<name>` and return its path. A file
  * already here under that id (a meeting room sent it to two desks on this
  * host, or the message is being sent again) is not fetched twice; its
- * lifetime starts again from now.
+ * lifetime starts again from now. `desk` ({cwd, seat}) is who it is for, put on
+ * the file's record, which is what lets that desk send it on (mayDeskSend).
  *
  * Written to a `.part` and renamed, so a fetch cut off halfway never leaves
  * a file the agent could be told about.
  */
-export async function fetchUpload({ url, token, hostId, file, dir = uploadsDir() }) {
+export async function fetchUpload({ url, token, hostId, file, desk = null, dir = uploadsDir() }) {
   const id = String(file?.id ?? '');
   if (!ID_RE.test(id)) throw new Error('an attachment with no id');
   const name = String(file?.name ?? '').replace(/[\\/]/g, ' ').replace(/^\.+/, '').trim() || 'file';
@@ -136,15 +264,19 @@ export async function fetchUpload({ url, token, hostId, file, dir = uploadsDir()
   if (existsSync(path)) {
     const now = new Date();
     try { utimesSync(home, now, now); } catch { /* still there; kept by its old time */ }
+    noteDesk(home, desk);
     return path;
   }
   // One file for several desks (a meeting room) is one fetch: since 0.19.4 a
   // slow one no longer holds the line, so a second desk can ask meanwhile.
-  const same = coming.get(path);
-  if (same) return same;
-  const fetching = bring({ url, token, hostId, id, name, home, path }).finally(() => coming.delete(path));
-  coming.set(path, fetching);
-  return fetching;
+  let fetching = coming.get(path);
+  if (!fetching) {
+    fetching = bring({ url, token, hostId, id, name, home, path }).finally(() => coming.delete(path));
+    coming.set(path, fetching);
+  }
+  await fetching;
+  noteDesk(home, desk);
+  return path;
 }
 
 /** The fetches under way, by the path each will have. */
@@ -213,7 +345,10 @@ async function bring({ url, token, hostId, id, name, home, path }) {
     } catch (err) {
       throw new Error(`${name} did not arrive whole (${ac.signal.aborted ? ac.signal.reason?.message : err.message})`);
     }
-    const want = Number(res.headers.get('content-length'));
+    // Only a length that was declared: Number(null) is 0, and a whole file
+    // sent with none (chunked) read as "arrived short (n of 0 bytes)".
+    const declared = res.headers.get('content-length');
+    const want = declared == null || declared === '' ? NaN : Number(declared);
     // A second guard. Measured on Node 24 (QA, PR #58 Info 3): a body that
     // ends short of its content-length makes fetch itself throw
     // ("terminated"), whether the board closes or drops the socket, so the
@@ -238,12 +373,12 @@ export const SEND_MAX_BYTES = 100 * 1024 * 1024;
 /**
  * Read a file on this machine for its own desk's send_file and stream it to
  * the board (contract board.files). The path is the agent's: absolute, or
- * relative to the desk's folder, and inside that folder or the attachments.
- * Only a regular file this user can read, of at most SEND_MAX_BYTES; anything else is said to the board in words
+ * relative to the desk's folder, and inside that folder or an attachment this
+ * desk was sent. Only a regular file this user can read, of at most SEND_MAX_BYTES; anything else is said to the board in words
  * (POST /api/host/file/fail), which tells the agent that asked. Returns
  * {ok} or {error}.
  */
-export async function sendFile({ url, token, hostId, transfer, path, cwd, maxBytes = SEND_MAX_BYTES }) {
+export async function sendFile({ url, token, hostId, transfer, path, cwd, seat = null, maxBytes = SEND_MAX_BYTES }) {
   const headers = { 'x-orchestratinator-key': token ?? '' };
   const fail = async (message) => {
     try {
@@ -255,28 +390,44 @@ export async function sendFile({ url, token, hostId, transfer, path, cwd, maxByt
   if (!raw) return fail('no path was named');
   const full = isAbsolute(raw) ? raw : resolve(cwd || homedir(), raw);
   const name = basename(full);
-  let st;
-  try { st = statSync(full); } catch (err) { return fail(err.code === 'ENOENT' ? `${raw} does not exist on this computer` : `${raw} could not be read (${err.code ?? err.message})`); }
-  // Only from the desk's own folder or this host's attachments (QA, PR #66
+  // Only from the desk's own folder or the attachments it was sent (QA, PR #66
   // I4). The agent asking is the desk's own, but its board tools run unasked
   // in a folder the floor took (the bind's mcp__orchestratinator rule), so
   // this never meets Claude Code's Read check, and on a shared building the
   // receiver may be a guest's computer. So the host draws the line itself,
   // on the real path (a link inside the folder pointing out of it is out),
   // and says it to the agent in words.
-  const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
-  const roots = [cwd, uploadsDir()].filter(Boolean).map(real);
-  if (!roots.some((r) => isUnder(real(full), r))) {
+  //
+  // Asked before anything is looked for, so a refusal never says whether the
+  // file exists, and from here on only the real path is read: the path as it
+  // was given could be pointed somewhere else in between (0.19.8).
+  const real = whereItIs(full);
+  if (!mayDeskSend(real, { cwd, seat })) {
     return fail(`${raw} is outside ${cwd ? `your folder (${cwd})` : 'your folder'}, so it was not sent; send_file sends a file from your folder or from your attachments`);
   }
+  let st;
+  try { st = statSync(real); } catch (err) { return fail(err.code === 'ENOENT' ? `${raw} does not exist on this computer` : `${raw} could not be read (${err.code ?? err.message})`); }
   if (st.isDirectory()) return fail(`${raw} is a folder; send one file`);
   if (!st.isFile()) return fail(`${raw} is not a regular file`);
   if (st.size > maxBytes) return fail(`${name} is ${Math.round(st.size / 1048576)} MB, more than the ${Math.round(maxBytes / 1048576)} MB one send carries`);
+  // Opened without following a link put there since, and looked at again once
+  // open: what is sent is the file that was checked. O_NONBLOCK so a pipe put
+  // in its place cannot hold the host. Windows has neither flag.
+  let fd = null;
+  try {
+    fd = openSync(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    st = fstatSync(fd);
+    if (!st.isFile() || st.size > maxBytes || whereItIs(real) !== real) throw Object.assign(new Error('not the file that was checked'), { code: 'ESTALE' });
+  } catch (err) {
+    if (fd !== null) closeSync(fd);
+    return fail(`${raw} could not be read (${err.code ?? err.message})`);
+  }
+  const bytes = createReadStream(null, { fd });
   try {
     const res = await fetch(`${url}/api/host/file?host_id=${encodeURIComponent(hostId)}&transfer=${encodeURIComponent(transfer)}&name=${encodeURIComponent(name)}`, {
       method: 'POST',
       headers: { ...headers, 'content-type': 'application/octet-stream', 'content-length': String(st.size) },
-      body: Readable.toWeb(createReadStream(full)),
+      body: Readable.toWeb(bytes),
       duplex: 'half',
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
@@ -287,6 +438,8 @@ export async function sendFile({ url, token, hostId, transfer, path, cwd, maxByt
     return { ok: true, name, size: st.size };
   } catch (err) {
     return { error: `could not send ${name} to the board (${err.cause?.code ?? err.code ?? err.name ?? err.message})` };
+  } finally {
+    bytes.destroy();   // closes the file when the request ended before reading it all
   }
 }
 

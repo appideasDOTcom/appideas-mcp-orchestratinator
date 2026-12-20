@@ -715,6 +715,64 @@ console.log('\nthe desks beside a meeting (0.19.2, D7)');
   await post9('/api/floor/meeting/end', { id: id9, final: true });
 }
 
+console.log('\nanother window\'s save is drawn here, and a failed read is read again (0.19.8)');
+// The layout was read once per building: a fold in one Teams window was not
+// drawn in another until it reloaded, and one failed read stopped every save
+// for the session (QA's #90 T2). The second window is wider (three columns
+// to this one's two), so each would re-deal the other's save: the one that
+// follows must not save its own, or the two would send each other to read
+// for ever.
+{
+  const cardsNow = await page.evalJs(`document.querySelectorAll('#teams .tm-card').length`);
+  const p2 = await open({ base: `${hop}/?floor=&view=team` });
+  await p2.resize(1440, 900);
+  await until(p2, `document.body.classList.contains('view-team') && document.querySelectorAll('#teams .tm-card').length === ${cardsNow}`, 'the second Teams window');
+  await p2.evalJs(RECORD);
+  await page.evalJs(RECORD);
+  await sleep(2500);
+  await clearPosts(page);
+  await clearPosts(p2);
+  const folded10 = await foldedOnPage(page);
+  const T10 = (await layoutOnPage(page)).flat().find((t) => !folded10.includes(t));
+  await setFold(T10, true);
+  const drawnThere = await until(p2, `document.querySelector('#teams .tm-card[data-tm-team="${T10}"]')?.classList.contains('folded')`, `${T10} folded in the second window`, 8000).then(() => true, () => false);
+  ok(drawnThere, `${T10} folded in one window is drawn folded in the other, with no reload`, J(await foldedOnPage(p2)));
+  await sleep(3000);
+  const sent = [(await posts(page, '/api/floor/teams-layout')).length, (await posts(p2, '/api/floor/teams-layout')).length];
+  ok(J(sent) === J([1, 0]), 'one save in all: the window that follows saves nothing of its own, though it deals three columns to the other\'s two', J(sent));
+  await setFold(T10, false);
+  await until(p2, `!document.querySelector('#teams .tm-card[data-tm-team="${T10}"]')?.classList.contains('folded')`, `${T10} open again in the second window`, 8000).catch(() => {});
+  await p2.close();
+
+  // A window whose reads of the layout fail (the board answers 503) until the
+  // Teams view has settled: the page reads again once its building is known,
+  // which would mask the fault. With no BroadcastChannel, so the read again
+  // is the draw's own, not one another window's save asked for.
+  const FAIL_ONCE = `(() => { window.BroadcastChannel = undefined; window.__tlGets = 0; window.__tlFail = true; const f0 = window.fetch; window.fetch = (u, o) => { if (!(o && o.method && o.method !== 'GET') && String(u).includes('/api/floor/teams-layout')) { window.__tlGets++; if (window.__tlFail) return Promise.resolve(new Response(JSON.stringify({ error: 'down (check)' }), { status: 503, headers: { 'content-type': 'application/json' } })); } return f0(u, o); }; })();`;
+  const p3 = await open({ base: `${hop}/?floor=&view=team` });
+  await p3.resize(1000, 900);
+  await p3.cmd('Page.addScriptToEvaluateOnNewDocument', { source: FAIL_ONCE });
+  await p3.goto(`${hop}/?floor=&view=team`);
+  await until(p3, `document.querySelectorAll('#teams .tm-card').length === ${cardsNow}`, 'the Teams view whose first read failed');
+  await sleep(1500);
+  const g0 = await p3.evalJs('window.__tlGets');
+  ok(g0 >= 1, 'the fixture: its reads of the layout were answered 503', String(g0));
+  await p3.evalJs('(window.__tlFail = false, 1)');
+  const again = await until(p3, `window.__tlGets > ${g0}`, 'a read of the layout after the failed one', 12000).then(() => true, () => false);
+  ok(again, 'a later draw reads the layout again', String(await p3.evalJs('window.__tlGets')));
+  const folded11 = await foldedOnPage(p3);
+  const T11 = (await layoutOnPage(p3)).flat().find((t) => !folded11.includes(t));
+  await sleep(500);
+  await p3.press(`#teams .tm-card[data-tm-team="${T11}"] .tm-fold`);
+  await until(p3, `document.querySelector('#teams .tm-card[data-tm-team="${T11}"]').classList.contains('folded')`, `${T11} to fold`);
+  let kept11 = false;
+  for (let i = 0; i < 20 && !kept11; i++) { await sleep(250); kept11 = !!(await stored())?.folded?.includes(T11); }
+  ok(kept11, `and the operator's next fold (${T11}) is saved`, J(await stored()));
+  await p3.press(`#teams .tm-card[data-tm-team="${T11}"] .tm-fold`);
+  await sleep(800);
+  await p3.close();
+}
+
 await page.close();
 console.log(`\n${fails ? 'FAIL' : 'PASS'} · ${fails ? `${fails} of ${total} red` : `${total} of ${total}`}`);
 process.exit(fails ? 1 : 0);

@@ -38,8 +38,8 @@
   "item 2: trailing dots kept",
   "floor",
   "src/uploads.js",
-  "  s = s.replace(/[.\\s]+$/, '');\n  return s || 'file';",
-  "  return s || 'file';"
+  "  s = s.replace(/[.\\s]+$/, '');\n  // A base Windows",
+  "  // A base Windows"
  ],
  [
   "item 3: Node's default wait",

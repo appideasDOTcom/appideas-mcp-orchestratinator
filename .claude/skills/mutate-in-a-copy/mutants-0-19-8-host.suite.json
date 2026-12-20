@@ -1,0 +1,44 @@
+[
+ [
+  "P17: a dangling settings link is replaced by a file",
+  "host",
+  "host/mcp.js",
+  "if (basename(to) === SETTINGS_FILE && statSync(dirname(to)).isDirectory()) target = to;",
+  "void to;"
+ ],
+ [
+  "P17 narrow: a dangling link of another name is followed",
+  "host",
+  "host/mcp.js",
+  "if (basename(to) === SETTINGS_FILE && statSync(dirname(to)).isDirectory()) target = to;",
+  "if (statSync(dirname(to)).isDirectory()) target = to;"
+ ],
+ [
+  "P17 narrow: Leave removes the person's link, not the target",
+  "host",
+  "host/mcp.js",
+  "rmSync(lstatSync(file).isSymbolicLink() ? realpathSync(file) : file, { force: true });",
+  "rmSync(file, { force: true });"
+ ],
+ [
+  "P7: a turn's state said at registration for a desk an outside process runs",
+  "host",
+  "host/index.js",
+  "if (d.running || !(d.outsidePid || d.leftover)) this.emit({ type: 'turn_state'",
+  "this.emit({ type: 'turn_state'"
+ ],
+ [
+  "P4: a refused pick does not put the subagents' places back",
+  "host",
+  "host/index.js",
+  "Object.assign(desk, { subOffsets: before.subOffsets, joinedAt: before.joinedAt, model: before.model });",
+  "Object.assign(desk, { joinedAt: before.joinedAt, model: before.model });"
+ ],
+ [
+  "F2: a match longer than its preview is centred, and cut out of it",
+  "host",
+  "host/history.js",
+  "at - Math.max(0, Math.floor((width - len) / 2))",
+  "at - Math.floor((width - len) / 2)"
+ ]
+]

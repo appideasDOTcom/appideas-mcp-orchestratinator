@@ -148,6 +148,58 @@ try {
     eq(await W.sessionsIn(`${FIX}/never-opened`), [], 'a folder Claude Code never opened has none');
     rmSync(liveFile);
 
+    // 0.19.8 C1: on Windows a session file left by a Claude Code ended with
+    // taskkill /F names a pid Windows may give another process. The file's
+    // procStart against that pid's start (ORCH_START_LOOKUP stands in for
+    // the system, so this runs on any platform).
+    {
+      const lookupFile = `${FIX}/start-lookup.json`;
+      writeFileSync(`${FIX}/start-lookup.mjs`, `import { readFileSync } from 'node:fs';
+export async function startTimes(pids) {
+  const s = JSON.parse(readFileSync(${JSON.stringify(lookupFile)}, 'utf8'));
+  if (s.fail) throw new Error('powershell.exe did not answer within 8000 ms');
+  return new Map(pids.filter((p) => s.map[p] != null).map((p) => [p, s.map[p]]));
+}
+`);
+      const before = process.env.ORCH_START_LOOKUP;
+      process.env.ORCH_START_LOOKUP = `${FIX}/start-lookup.mjs`;
+      const BORN = 134421779410046853;
+      const lookup = (map, fail = false) => { writeFileSync(lookupFile, JSON.stringify({ map, fail })); W.forgetStarts(); };
+      const file = (extra) => writeFileSync(liveFile, JSON.stringify({ pid: process.pid, sessionId: 'named', cwd: picker, kind: 'interactive', startedAt: Date.now(), ...extra }));
+      const listedNow = async () => (await W.roster()).sessions.some((s) => s.pid === process.pid);
+      file({ procStart: BORN });
+      lookup({ [process.pid]: BORN + 50_000_000 });
+      eq([await listedNow(), (await W.sessionsIn(picker)).find((r) => r.id === 'named')?.live], [false, false],
+        'a session file whose pid is now another process (started 5 s after the file\'s own) holds nothing');
+      lookup({ [process.pid]: BORN + 5_000 });
+      eq(await listedNow(), true, 'one whose pid started when the file says (within a millisecond) is the live holder');
+      await W.roster(); await W.roster();
+      eq(W.startLookups, 1, 'and a pid is looked up once while it stays alive, not at every read');
+      // Ended and its pid handed out again between two reads, so no read saw
+      // it dead: the stale file's procStart is unchanged, and only the bound
+      // on a kept answer looks again.
+      process.env.ORCH_START_KEEP_MS = '300';
+      writeFileSync(lookupFile, JSON.stringify({ map: { [process.pid]: BORN + 50_000_000 } }));
+      eq(await listedNow(), true, 'the fixture: within the bound, the kept match stands');
+      await new Promise((r) => setTimeout(r, 400));
+      eq([await listedNow(), W.startLookups], [false, 2], 'a pid that matched and was reused with no dead read between is not a holder once its answer is past the bound');
+      delete process.env.ORCH_START_KEEP_MS;
+      lookup({ [process.pid]: BORN + 5_000 });
+      file({});
+      lookup({ [process.pid]: BORN + 50_000_000 });
+      eq([await listedNow(), W.startLookups], [true, 0], 'a file with no procStart (an older Claude Code) is read as before, and nothing is looked up');
+      file({ procStart: BORN });
+      lookup({}, true);
+      eq(await listedNow(), true, 'a lookup that fails keeps today\'s answer: alive is a holder');
+      await W.roster();
+      eq(W.startLookups, 1, 'and is not tried again at each read');
+      lookup({});
+      eq(await listedNow(), true, 'a pid the system does not list is read by alive, as before');
+      if (before === undefined) delete process.env.ORCH_START_LOOKUP; else process.env.ORCH_START_LOOKUP = before;
+      W.forgetStarts();
+      rmSync(liveFile);
+    }
+
     // A conversation held by a background session. Claude Code's daemon keeps
     // one running after its tab closes; the roster lists it as kind `bg` with
     // a job id, and a `--resume` of it exits on its first line. Opening the
@@ -445,7 +497,15 @@ try {
     eq(W.linuxTerminalOrder({ XDG_CURRENT_DESKTOP: 'KDE' }).slice(0, 2), ['xdg-terminal-exec', 'konsole'], 'KDE: the default terminal, then Konsole');
     eq(W.linuxTerminalOrder({ XDG_CURRENT_DESKTOP: 'ubuntu:GNOME' }).slice(0, 4), ['xdg-terminal-exec', 'ptyxis', 'kgx', 'gnome-terminal'], 'GNOME: the default terminal, then Ptyxis, Console, GNOME Terminal');
     eq(W.linuxTerminalOrder({ ORCH_TERMINAL: 'Konsole' }), ['konsole'], 'ORCH_TERMINAL names one outright');
-    eq(W.linuxTerminalArgv({ cwd: "/a b/c'd", sessionId: 's1', shell: '/bin/zsh' }).slice(3), ['/bin/zsh', "/a b/c'd", 's1'], 'the folder and session go in as arguments, never into the script');
+    eq(W.linuxTerminalArgv({ cwd: "/a b/c'd", sessionId: 's1', shell: '/bin/zsh', claude: '/h/.local/bin/claude' }).slice(3), ['/bin/zsh', "/a b/c'd", 's1', '/h/.local/bin/claude'], 'the folder, session and Claude Code go in as arguments, never into the script');
+    // 0.19.8 D3: a terminal of the person's own is given the Claude Code the
+    // host runs by its whole path; a new Mac account's login zsh has no
+    // ~/.local/bin on its PATH, where the app installs it.
+    const seen = (want) => (p) => p === want;
+    eq(W.terminalClaude({ env: { PATH: '/usr/bin:/h/.local/bin' }, exists: seen('/h/.local/bin/claude'), claude: 'claude', platform: 'linux' }), '/h/.local/bin/claude', 'Open in Claude types the whole path of the Claude Code found on the host\'s PATH');
+    eq(W.terminalClaude({ env: { PATH: '/nowhere' }, exists: () => false, claude: 'claude', platform: 'linux' }), 'claude', 'and the bare name only when none is found');
+    eq(W.terminalClaude({ env: { PATH: '/usr/bin' }, exists: () => true, claude: '/opt/cc/claude', platform: 'linux' }), '/opt/cc/claude', 'a Claude Code the host was given by its path is typed as given');
+    eq(W.terminalClaude({ env: { PATH: 'C:\\Users\\p\\.local\\bin;C:\\Windows' }, exists: () => true, claude: 'claude', platform: 'win32' }), 'claude', 'on Windows a Claude Code where.exe did not find stays the bare name, never a path read by splitting PATH on a colon');
     // The real thing, in a host that thinks it is on Linux: a stand-in
     // terminal on PATH records what it was asked to run, and runs it, as a
     // plain shell rather than a login one: this Mac's profile would put the
@@ -455,7 +515,7 @@ try {
     const bin = `${FIX}/linux-bin`, folder = `${FIX}/linux desk`, rec = `${FIX}/linux-rec`;
     mkdirSync(bin, { recursive: true }); mkdirSync(folder, { recursive: true });
     const sh = (name, body) => { writeFileSync(`${bin}/${name}`, `#!/bin/sh\n${body}\n`, { mode: 0o755 }); };
-    sh('ptyxis', `printf '%s\\n' "$@" > '${rec}/term.argv'; shift 2; cd /; "$1" -c "$3" "$4" "$5" "$6" > '${rec}/ran.txt' 2>&1 < /dev/null`);
+    sh('ptyxis', `printf '%s\\n' "$@" > '${rec}/term.argv'; shift 2; cd /; "$1" -c "$3" "$4" "$5" "$6" "$7" > '${rec}/ran.txt' 2>&1 < /dev/null`);
     sh('claude', `echo "claude $* in $(pwd)"; exit 0`);
     sh('xdg-open', `printf '%s' "$1" > '${rec}/url.txt'`);
     // A mutant that sends these probes down the Mac path must meet stand-ins,
@@ -474,6 +534,8 @@ try {
     await until(() => existsSync(`${rec}/ran.txt`) && readFileSync(`${rec}/ran.txt`, 'utf8').includes('claude'));
     const ran = existsSync(`${rec}/ran.txt`) ? readFileSync(`${rec}/ran.txt`, 'utf8') : '';
     assert(ran.includes(`claude --resume sess-9 in ${folder}`), 'and the window runs Claude Code on the conversation, in the desk\'s folder', ran);
+    const targv = existsSync(`${rec}/term.argv`) ? readFileSync(`${rec}/term.argv`, 'utf8').split('\n') : [];
+    assert(targv.includes(`${bin}/claude`), 'by the whole path of the Claude Code on the host\'s PATH (0.19.8 D3)', targv.join(' | '));
     const none = probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInTerminal({ cwd: '/', sessionId: 'x' })))`, { PATH: `${FIX}/nowhere`, XDG_CURRENT_DESKTOP: 'KDE' });
     assert(none.ok === false && /could not open a terminal: none of xdg-terminal-exec, konsole/.test(none.error), 'no terminal at all is said, naming what was looked for', none.error);
     const ed = probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInEditor({ sessionId: 'sess-9' })))`, {});
@@ -713,6 +775,24 @@ try {
     const bad = await bounded(process.execPath, ['-e', 'console.error("why"); process.exit(4)'], { timeout: 20_000 }).then(() => null, (e) => e);
     eq([bad?.code, bad?.stderr, !!bad?.killed], [4, 'why\n', false], 'one that fails is a failure with its code and words');
     eq((await bounded(`${FIX}/no-such-program`, [], { timeout: 20_000 }).then(() => null, (e) => e))?.code, 'ENOENT', 'and one that is not there says so');
+  }
+
+  {
+    console.log('\nhow far a killed host had read, kept by the conversation it was read in (0.19.8 C4)');
+    // Host.notePids writes `session` (the desk's conversation now) and
+    // `read`/`offset` (where it had relayed to, and in which conversation).
+    // After a Start new the two differ; the offset must go with `read`.
+    const file = `${FIX}/desk-pids.json`;
+    writeFileSync(file, JSON.stringify([
+      { pid: null, cwd: FIX, session: 'new-conv', channel: 'c', agent: 'moved', read: 'old-conv', offset: 4242 },
+      { pid: null, cwd: FIX, session: 'same-conv', channel: 'c', agent: 'kept', read: 'same-conv', offset: 7 },
+      { pid: null, cwd: FIX, session: 'never-read', channel: 'c', agent: 'unread' },
+    ]));
+    const { read } = await W.leftoverDesks(file);
+    const by = Object.fromEntries(read.map((r) => [r.agent, r]));
+    eq(by.moved && [by.moved.session, by.moved.offset], ['old-conv', 4242], 'a desk that moved to a new conversation keeps its offset under the one it was read in, not the new one');
+    eq(by.kept && [by.kept.session, by.kept.offset], ['same-conv', 7], 'a desk still on the conversation it was read in keeps its offset there');
+    eq(by.unread, undefined, 'a desk with nothing read has no offset to resume from');
   }
 } catch (err) {
   console.log(`  ✗ the suite stopped: ${err.stack}`);

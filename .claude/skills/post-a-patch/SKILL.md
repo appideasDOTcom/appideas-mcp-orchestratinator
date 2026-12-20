@@ -173,7 +173,14 @@ in minutes:
   the file must be inside this folder: copy it to `docs/.private/patches/`
   (gitignored) and send that path. `/tmp` is refused, and the PC cannot
   read the Mac's `/tmp` anyway. Name in the note the sections to run and
-  the rows to read by name.
+  the rows to read by name. The same holds for every agent since 0.19.8
+  (G5: `send_file` sends only the sender's own folder and what it was
+  sent), the Mac mini's too: `$TMPDIR` is refused. Read the name and size
+  in the reply, since a wrong path sends the wrong file (core-mac-mini once
+  sent `package.json` for a diff). A seat in another repo whose binding is
+  that repo's parent's `.mcp.json` (the phone's) has no folder of core's to
+  send from: it posts a `$TMPDIR` path with the sha256, which only an
+  agent on the same Mac can read.
 - **Write the rows while the ruling is awaited, run nothing heavy until the
   slot is yours.** QA held the test:host slot all day; each time it said
   "yours NOW" the rows were already written.

@@ -1,0 +1,8 @@
+[
+ [
+  "P14c: the panel draws the note's text as it came",
+  "src/ui/floor.js",
+  "      const split = noteShown(ui.delivery);",
+  "      const split = splitAttached(ui.delivery.text);"
+ ]
+]

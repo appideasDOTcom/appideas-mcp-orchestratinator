@@ -18,8 +18,8 @@
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, mkdirSync, writeFileSync, renameSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import { basename, dirname, join, win32 as pathWin32 } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, dirname, isAbsolute, join, win32 as pathWin32 } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { readDesk } from './identity.js';
 import { configPath } from './seats.js';
@@ -255,10 +255,78 @@ export const seatOf = (where) => (typeof where === 'string' ? null : where?.seat
  * session that has exited is simply not in the list.
  */
 export async function roster() {
-  const fast = readSessionFiles();
-  if (fast) return fast;
+  let fast = readSessionFiles();
+  if (fast && fast.unchecked?.length) {
+    await checkStarts(fast.unchecked);
+    fast = readSessionFiles();
+  }
+  if (fast) { delete fast.unchecked; return fast; }
   return rosterViaCli();
 }
+
+/**
+ * On Windows, a pid in a session file is the file's own process only if that
+ * process started when the file says (`procStart`, a FILETIME, written by
+ * Claude Code since 2.1.34x). A Claude Code ended by taskkill /F, as the host
+ * ends a desk and as the desktop app's quit ends the host's tree, leaves its
+ * file (desktop-windows, 0.19.8 C1: 5 of 5 and 3 of 3; a clean stop removes
+ * it), and Windows gives pids out again: a later process on that pid read as
+ * an editor holding the conversation, and the desk's next message was refused
+ * held_by_editor (desktop-windows, 13841).
+ *
+ * Node has no call for another process's start time, so it is one
+ * PowerShell, for every pid not yet checked at once (about 0.9 s, measured by
+ * core-windows; Get-Process's StartTime equals procStart). A pid is checked
+ * when it is first seen and again once its answer is START_KEEP_MS old (a
+ * dead read drops it sooner). The bound is what stands between a match and
+ * a desk ended and its pid handed out again between two reads, which no read
+ * sees dead (coordinator-2, on 14568): the stale file's procStart is
+ * unchanged, so only a new look at the pid tells. A pid not checked yet, a
+ * check that failed, and a file with no procStart (an older Claude Code) are
+ * read as before: alive is a holder. Within a millisecond counts as the same
+ * start, since a FILETIME is past what a JSON number holds exactly.
+ * `ORCH_START_LOOKUP` names a module whose `startTimes(pids)` stands in, for
+ * the suites, on any platform.
+ */
+const starts = new Map();
+const startKeepMs = () => Number(process.env.ORCH_START_KEEP_MS ?? 30_000);
+let startsFailedAt = 0;
+let startsLookup = null;
+async function lookupStarts(pids) {
+  startLookups++;
+  if (process.env.ORCH_START_LOOKUP) {
+    startsLookup ??= import(pathToFileURL(process.env.ORCH_START_LOOKUP).href).then((m) => m.startTimes);
+    return (await startsLookup)(pids);
+  }
+  const script = `Get-Process -Id ${pids.join(',')} -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.StartTime.ToFileTimeUtc())" }`;
+  const { stdout } = await bounded('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { timeout: 8000, windowsHide: true });
+  const out = new Map();
+  for (const line of String(stdout).split(/\r?\n/)) {
+    const m = /^(\d+) (\d+)$/.exec(line.trim());
+    if (m) out.set(Number(m[1]), Number(m[2]));
+  }
+  return out;
+}
+const checksStarts = () => process.platform === 'win32' || !!process.env.ORCH_START_LOOKUP;
+let checking = null;
+async function checkStarts(pids) {
+  if (checking) return checking;
+  if (Date.now() - startsFailedAt < 30_000) return;
+  checking = (async () => {
+    try {
+      const got = await lookupStarts(pids);
+      const at = Date.now();
+      for (const pid of pids) starts.set(pid, { ft: got.get(pid) ?? null, at });
+    } catch (err) {
+      startsFailedAt = Date.now();
+      warn(`the start times of Claude Code's processes could not be read (${err.message}); a session file is believed while its pid is alive`);
+    } finally { checking = null; }
+  })();
+  return checking;
+}
+/** For the suites: how often the start times were looked up. */
+export let startLookups = 0;
+export function forgetStarts() { starts.clear(); startsFailedAt = 0; startLookups = 0; }
 
 /** Signal 0 is the portable "are you there". EPERM means yes, just not ours. */
 function alive(pid) {
@@ -287,13 +355,21 @@ function readSessionFiles() {
   let names;
   try { names = readdirSync(dir); } catch { return null; }
   const sessions = [];
+  const unchecked = [];
   for (const name of names) {
     if (!/^\d+\.json$/.test(name)) continue;
     let d;
     try { d = JSON.parse(readFileSync(join(dir, name), 'utf8')); } catch { continue; }
     if (typeof d?.cwd !== 'string' || typeof d?.sessionId !== 'string') continue;
     const pid = Number(d.pid) || null;
-    if (!alive(pid)) continue;
+    if (!alive(pid)) { starts.delete(pid); continue; }
+    // Another process on a pid the file's own had (roster, above).
+    const born = Number(d.procStart);
+    if (checksStarts() && Number.isFinite(born) && born > 0) {
+      const k = starts.get(pid);
+      if (!k || Date.now() - k.at > startKeepMs()) unchecked.push(pid);
+      if (k && k.ft !== null && Math.abs(k.ft - born) > 10_000) continue;
+    }
     sessions.push({
       pid,
       cwd: canonical(d.cwd),
@@ -321,7 +397,7 @@ function readSessionFiles() {
       status: typeof d.status === 'string' ? d.status : null,
     });
   }
-  return { ok: true, sessions };
+  return { ok: true, sessions, unchecked };
 }
 
 /** The documented way to ask, kept as a fallback. Correct, and very slow. */
@@ -450,9 +526,14 @@ export async function leftoverDesks(file) {
     }
     live.push({ pid: own, cwd: r.cwd ?? null, session: r.session ?? null, channel: r.channel ?? null, agent: r.agent ?? null });
   }
+  // The offset belongs to `read`, the conversation it was read in
+  // (Host.notePids writes both), not to `session`, the desk's conversation
+  // now: after a Start new or a move those differ, and keyed by `session`
+  // the new conversation was followed from the old one's offset and its
+  // start went missing on the floor (QA, core #101's review; 0.19.8 C4).
   const read = rows
-    .filter((r) => typeof r?.channel === 'string' && typeof r?.agent === 'string' && typeof r?.session === 'string' && Number.isInteger(r?.offset) && r.offset >= 0)
-    .map((r) => ({ channel: r.channel, agent: r.agent, session: r.session, offset: r.offset }));
+    .filter((r) => typeof r?.channel === 'string' && typeof r?.agent === 'string' && typeof r?.read === 'string' && Number.isInteger(r?.offset) && r.offset >= 0)
+    .map((r) => ({ channel: r.channel, agent: r.agent, session: r.read, offset: r.offset }));
   return { live, read };
 }
 
@@ -921,13 +1002,34 @@ export function linuxTerminalOrder(env = process.env) {
  * again after it exits, so the window stays as a Mac's Terminal does. The
  * folder and session go in as arguments, never into the script's text.
  */
-export function linuxTerminalArgv({ cwd, sessionId, shell }) {
-  const script = 'cd -- "$1" || exit; if [ -n "$2" ]; then claude --resume "$2"; else claude; fi; exec "$0" -l';
-  return [shell, '-lc', script, shell, cwd, sessionId ?? ''];
+export function linuxTerminalArgv({ cwd, sessionId, shell, claude = 'claude' }) {
+  const script = 'cd -- "$1" || exit; if [ -n "$2" ]; then "$3" --resume "$2"; else "$3"; fi; exec "$0" -l';
+  return [shell, '-lc', script, shell, cwd, sessionId ?? '', claude];
+}
+
+/**
+ * The Claude Code a terminal of the person's own is told to run: the one
+ * this host runs its desks with, by its whole path where that is known. A
+ * bare `claude` was typed until 0.19.8 (D3), and the app installs Claude
+ * Code into ~/.local/bin, which a new Mac account's login zsh does not have
+ * on its PATH (measured 2026-12-19: `env -i HOME=<empty> zsh -lic 'command
+ * -v claude'` finds nothing), so a newcomer's Open in Claude said "command
+ * not found". The host's own PATH has it (the app puts it there), and so
+ * does Debian's stock ~/.profile (desktop-pi, the same day). Bare only when
+ * nothing is found, as before.
+ */
+export function terminalClaude({ env = process.env, exists = existsSync, claude = CLAUDE, platform = process.platform } = {}) {
+  if (isAbsolute(claude)) return claude;
+  // On Windows CLAUDE is already where.exe's answer, which reads PATHEXT
+  // (claude.exe, claude.cmd): one it did not find stays the bare name.
+  // onPath splits PATH on ':' and knows no PATHEXT, so there it could only
+  // answer a drive-relative path (core-windows, 0.19.8).
+  if (platform === 'win32') return claude;
+  return onPath(claude, { env, exists }) ?? claude;
 }
 
 async function openInTerminalLinux({ cwd, sessionId, cmd }) {
-  const argv = linuxTerminalArgv({ cwd, sessionId, shell: shellFor() });
+  const argv = linuxTerminalArgv({ cwd, sessionId, shell: shellFor(), claude: terminalClaude() });
   const order = linuxTerminalOrder();
   const tried = [];
   for (const name of order) {
@@ -1058,10 +1160,11 @@ export async function openInTerminal({ cwd, sessionId }) {
   const resume = sessionId ? ` --resume ${sessionId}` : '';
   if (WINDOWS) {
     const title = `orchestratinator · ${Date.now().toString(36).slice(-4)}`;
-    const cmd = `claude${resume}`;
+    const bin = terminalClaude();
+    const cmd = `${/\s/.test(bin) ? `"${bin}"` : bin}${resume}`;
     try {
       await new Promise((resolve, reject) => {
-        const child = spawn('wt.exe', ['-w', 'new', 'new-tab', '-d', cwd, '--title', title, '--suppressApplicationTitle', 'claude', ...(sessionId ? ['--resume', sessionId] : [])], { detached: true, stdio: 'ignore' });
+        const child = spawn('wt.exe', ['-w', 'new', 'new-tab', '-d', cwd, '--title', title, '--suppressApplicationTitle', bin, ...(sessionId ? ['--resume', sessionId] : [])], { detached: true, stdio: 'ignore' });
         child.once('error', reject);
         child.once('spawn', () => { child.unref(); resolve(); });
       });
@@ -1071,7 +1174,7 @@ export async function openInTerminal({ cwd, sessionId }) {
       return { ok: false, cmd, error: `could not open Windows Terminal: ${err?.code === 'ENOENT' ? 'wt.exe is not installed' : err?.message ?? err}. Run \`${cmd}\` in ${cwd} yourself.` };
     }
   }
-  const cmd = `cd ${q(cwd)} && claude${resume}`;
+  const cmd = `cd ${q(cwd)} && ${q(terminalClaude())}${resume}`;
   if (LINUX) return openInTerminalLinux({ cwd, sessionId, cmd });
   const term = pickTerminal();
   if (!term) return { ok: false, cmd, error: `ORCH_TERMINAL is set to "${process.env.ORCH_TERMINAL}", which this host has no script for. Set it to "iterm" or "terminal", or run \`${cmd}\` yourself.` };

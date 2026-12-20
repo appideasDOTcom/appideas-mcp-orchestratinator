@@ -1,0 +1,142 @@
+[
+ [
+  "G5 1: the file looked for before the folder check",
+  "host",
+  "host/uploads.js",
+  "  const real = whereItIs(full);\n  if (!mayDeskSend",
+  "  const real = whereItIs(full);\n  if (!existsSync(full)) return fail(`${raw} does not exist on this computer`);\n  if (!mayDeskSend"
+ ],
+ [
+  "G5 1: a link at nothing read as inside",
+  "host",
+  "host/uploads.js",
+  "    try { to = readlinkSync(next); } catch { /* not a link, or not there */ }\n",
+  ""
+ ],
+ [
+  "G5 1: a relative link read from the root",
+  "host",
+  "host/uploads.js",
+  "    if (root) at = root;\n",
+  "    at = root || parse(from).root;\n"
+ ],
+ [
+  "G5 2: any attachment is any desk's",
+  "host",
+  "host/uploads.js",
+  "    return desksOf(join(uploads, id)).some((d) => (d.anyDesk ? !!me?.folder && !me.seat : sameDesk(d, me)));",
+  "    return true;"
+ ],
+ [
+  "G5 2: an attachment with no record is anybody's",
+  "host",
+  "host/uploads.js",
+  "    return desksOf(join(uploads, id)).some((d) => (d.anyDesk ? !!me?.folder && !me.seat : sameDesk(d, me)));",
+  "    const who = desksOf(join(uploads, id)); return !who.length || who.some((d) => (d.anyDesk ? !!me?.folder && !me.seat : sameDesk(d, me)));"
+ ],
+ [
+  "G5 2: a second session is the folder's desk",
+  "host",
+  "host/uploads.js",
+  " && (a.seat ?? null) === (b.seat ?? null);",
+  ";"
+ ],
+ [
+  "G5 2: the desk's folder asked before the uploads folder",
+  "host",
+  "host/uploads.js",
+  "  if (!real) return false;\n",
+  "  if (!real) return false;\n  if (desk?.cwd && isUnder(real, whereItIs(desk.cwd))) return true;\n"
+ ],
+ [
+  "G5 2: the record can be sent",
+  "host",
+  "host/uploads.js",
+  " || name.startsWith('.') || deeper.length",
+  " || deeper.length"
+ ],
+ [
+  "G5 2: a file already here is not recorded for the next desk",
+  "host",
+  "host/uploads.js",
+  "kept by its old time */ }\n    noteDesk(home, desk);",
+  "kept by its old time */ }"
+ ],
+ [
+  "G5 2: a fetched file is not recorded",
+  "host",
+  "host/uploads.js",
+  "  await fetching;\n  noteDesk(home, desk);",
+  "  await fetching;"
+ ],
+ [
+  "G5 2: the newest desk takes the others' place",
+  "host",
+  "host/uploads.js",
+  "JSON.stringify([...have, id])",
+  "JSON.stringify([id])"
+ ],
+ [
+  "G5 2: the host does not say whose an attachment is",
+  "host",
+  "host/index.js",
+  ", desk: { cwd: desk.cwd, seat: desk.seat ?? null } })",
+  " })"
+ ],
+ [
+  "G5 2: the host does not say it is for a second session",
+  "host",
+  "host/index.js",
+  "desk: { cwd: desk.cwd, seat: desk.seat ?? null }",
+  "desk: { cwd: desk.cwd }"
+ ],
+ [
+  "G5 2: the host does not say a second session is asking",
+  "host",
+  "host/index.js",
+  ", seat: desk.seat ?? null }));",
+  " }));"
+ ],
+ [
+  "G5 3: the path as given is read, not the file checked",
+  "host",
+  "host/uploads.js",
+  "  const bytes = createReadStream(null, { fd });",
+  "  closeSync(fd);\n  const bytes = createReadStream(full);"
+ ],
+ [
+  "609 1: a granted attachment is nobody's (the grant ignored)",
+  "host",
+  "host/uploads.js",
+  "(d.anyDesk ? !!me?.folder && !me.seat : sameDesk(d, me))",
+  "(d.anyDesk ? false : sameDesk(d, me))"
+ ],
+ [
+  "609 2: a second session may send a granted attachment",
+  "host",
+  "host/uploads.js",
+  "(d.anyDesk ? !!me?.folder && !me.seat : sameDesk(d, me))",
+  "(d.anyDesk ? !!me?.folder : sameDesk(d, me))"
+ ],
+ [
+  "609 3: the mark not read, so every start grants again",
+  "host",
+  "host/uploads.js",
+  "  if (existsSync(mark)) return 0;\n",
+  ""
+ ],
+ [
+  "609 4: the folder's time not put back",
+  "host",
+  "host/uploads.js",
+  "    try { utimesSync(home, st.atime, st.mtime); } catch { /* kept from now instead: a later sweep */ }\n",
+  ""
+ ],
+ [
+  "609 5: the host does not grant at its start",
+  "host",
+  "host/index.js",
+  "    const kept = UP.grantOldUploads();",
+  "    const kept = 0;"
+ ]
+]

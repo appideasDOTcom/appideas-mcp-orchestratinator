@@ -143,7 +143,10 @@ export function floorFor(title, { channels = [], titles = {} } = {}) {
   const typed = idFrom(title);
   const base = typed || (HAS_TEXT.test(title) ? 'team' : '');
   if (!base) return null;
-  const channel = uniqueId(base, new Set(channels));
+  // Against the floors there are in any capitals (0.19.8, QA's #90 F6): a
+  // team named "Lab" beside a floor `LAB` is `lab-2`, not a second `lab`
+  // that reads as the same name. `base` is lower case already (idFrom).
+  const channel = uniqueId(base, new Set(channels.map((c) => String(c).toLowerCase())));
   if (!channel) return { channel: null };
   if (typed) {
     const n = channel === base ? null : channel.slice(base.length + 1);

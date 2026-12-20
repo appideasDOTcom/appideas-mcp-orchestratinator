@@ -383,11 +383,13 @@ const takeKey = (hostId, channel, agent) => `${hostId}|${deskKey(channel, agent)
 
 /** A take the board has just handed to a host. Replaces what is known about
  *  an earlier take of the same names on that host: this is the one in flight. */
-function noteTake(live, hostId, { path, channel, agent, mode, from_board = null, made = false, retake = false }) {
+function noteTake(live, hostId, { path, channel, agent, mode, from_board = null, made = false, retake = false, dropped = [] }) {
   const key = takeKey(hostId, channel, agent);
   live.takes.delete(key);
   const at = new Date().toISOString();
-  live.takes.set(key, { host_id: hostId, path, channel, agent, mode, from_board, made, retake, asked_at: at, state: 'asked', at, error: null, code: null });
+  // `dropped`: the aliases this take ended (claimName), put back if the host
+  // refuses it (applyHostEvent's refusal).
+  live.takes.set(key, { host_id: hostId, path, channel, agent, mode, from_board, made, retake, dropped, asked_at: at, state: 'asked', at, error: null, code: null });
   while (live.takes.size > TAKES_MAX) live.takes.delete(live.takes.keys().next().value);
 }
 
@@ -3410,6 +3412,21 @@ export function rekeyLive(live, move) {
   }
 }
 
+/**
+ * A desk's delivery note as /api/floor carries it, or null once it is older
+ * than DELIVERY_STALE_MS (the backstop described where it is read). Dropping
+ * it is said on the desk's stream too (P14, 0.19.8): an open panel reads its
+ * note from the stream alone, and kept drawing the held bubble past the drop.
+ */
+export function deliveryNow(live, k, nowMs) {
+  const q = live ? live.delivery.get(k) ?? null : null;
+  if (!q) return null;
+  if (nowMs - Date.parse(q.at) < DELIVERY_STALE_MS) return q;
+  live.delivery.delete(k);
+  live.publish(k, { type: 'delivery', delivery: null });
+  return null;
+}
+
 export function createLive() {
   const partial = new Map();   // deskKey -> text of the reply so far
   /** What each host's protocol probe said about its Claude Code (task 351,
@@ -3947,6 +3964,12 @@ function applyHostEvent(store, live, hostId, ev) {
           ? `${t.agent} couldn't be added back on ${t.channel}. Take a desk to try again.`
           : `its desk was taken off the floor: ${took.error}` });
       }
+      // The names the take had taken are old names again (0.19.8, QA's #90
+      // F1b): claimName dropped their aliases when the board asked, and a
+      // refusal left them nobody's, so a Claude Code still speaking as the
+      // renamed desk's old name reached nothing. addAlias puts one back only
+      // while nothing holds that name.
+      if (took) for (const d of took.dropped ?? []) store.addAlias?.(d);
     }
   }
   const desk = store.hostedDesk(channel, agent);
@@ -5410,13 +5433,7 @@ export function buildFloor(store, live = null, sessions = null) {
           // a message from a run that had long finished. Generous on purpose: a
           // queue behind a genuinely long turn is a real thing to be waiting on,
           // and saying so for ten minutes is better than lying after one.
-          delivery: (() => {
-            const q = live ? live.delivery.get(k) ?? null : null;
-            if (!q) return null;
-            if (nowMs - Date.parse(q.at) < DELIVERY_STALE_MS) return q;
-            live.delivery.delete(k);
-            return null;
-          })(),
+          delivery: deliveryNow(live, k, nowMs),
           session: s
             ? {
                 session_id: s.session_id,
@@ -6697,6 +6714,18 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       dropped.push({ channel: d.channel, agent: d.agent });
     }
     if (!still.length) for (const h of hosts) { store.setHostState(h, 'offline'); store.retireHost(h); }
+    // A meeting this guest's app held as it quit (held_op) waits for that
+    // app to come back and reopen it, and to everyone else it is boxed
+    // until a click (`held_other`). A guest that can no longer reach its
+    // floor never comes back to it, so the hold is let go here as a window's
+    // touch lets it go: the meeting is live a moment and then lapses as any
+    // windowless one does (0.19.8, G4). A pause keeps it, as it keeps the
+    // desks: a renewal brings the guest's app back to it.
+    if (!paused) {
+      for (const m of store.heldMeetings()) {
+        if (m.held_op === op && !guestReach(store, keep, [m.channel]).has(m.channel)) store.touchMeeting(m.id);
+      }
+    }
     // Nobody connected any more, for the header's people (guestPresence):
     // revoked, unshared, disconnected or paused, the guest is gone now, not
     // "reconnecting" for five minutes. Heard from again (a reconnect, a new
@@ -7936,6 +7965,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (!hostId || !path || !channel || !agent) {
       return res.status(400).json({ error: 'host_id, path, channel and agent are required' });
     }
+    // In capitals of its own, a name the board has is that one (sameCase).
+    channel = sameCase(channel, floorIds());
+    agent = sameCase(agent, agentIdsOn(channel));
     if (!NAME_RE.test(agent) || !floorNameOk(channel)) return res.status(400).json({ error: NAME_WHY, code: 'bad_name' });
     // A desk name another operator holds is theirs (board.relay v5): refused
     // here, in words, rather than accepted and then left unfiled when the
@@ -7947,6 +7979,15 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       if (held && !mineNow) {
         const whose = held.op ? (held.name ?? 'a guest') : (store.ownerName?.() ?? 'the board owner');
         return res.status(403).json({ error: `${agent} on ${channel} is ${whose}'s desk. Take it under another name.`, code: 'desk_not_yours' });
+      }
+      // An owner's agent run from his own .mcp.json has no host and no
+      // desk_operators row, only its agents row, so the check above reads it
+      // as nobody's. Its name is the owner's all the same: the guest's agent
+      // would be refused on its MCP connect (scope() in src/relay.js, QA's
+      // PR #66 L2), which Claude Code shows only as "failed" (0.19.8, G2).
+      // So a guest is told here, in the same words, before anything is bound.
+      if (!held && guestOf(req) && store.agentOnFloor?.(channel, agent)) {
+        return res.status(403).json({ error: `${agent} on ${channel} is ${store.ownerName?.() ?? 'the board owner'}'s desk. Take it under another name.`, code: 'desk_not_yours' });
       }
     }
     let persona = null;
@@ -8091,8 +8132,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // (claimName). Before this, New team dropped only a `channel` the page
     // does not send, so a team titled with a renamed floor's old id was made
     // under a name every request read as the renamed floor.
-    claimName(plan.channel);
-    for (const a of plan.agents) claimName(plan.channel, a.agent);
+    const floorDropped = claimName(plan.channel);
+    const agentDropped = new Map(plan.agents.map((a) => [a.agent, claimName(plan.channel, a.agent)]));
     const building = str(req.body?.building);
     store.makeFloor(plan.channel, { title: plan.title, building: building && store.listBuildings().some((b) => b.id === building) ? building : null });
     store.wakeChannel?.(plan.channel, 'a team was made on it', 'operator');
@@ -8108,7 +8149,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // And the face the wizard drew, on the same rule: only for an id with
       // no look of its own yet.
       if (a.look && !had.shirt && !had.hair && !had.skin) store.setProfile(plan.channel, a.agent, a.look);
-      noteTake(live, hostRow.host_id, { path: null, channel: plan.channel, agent: a.agent, mode: 'take', made });
+      noteTake(live, hostRow.host_id, { path: null, channel: plan.channel, agent: a.agent, mode: 'take', made, dropped: [...floorDropped, ...agentDropped.get(a.agent)] });
     }
     const briefs = new Map(teamBriefs(plan).map((b) => [b.agent, b.brief]));
     store.logAdmin(plan.channel, 'team.make', { target: plan.channel, detail: `${plan.title}: ${plan.agents.map((a) => a.agent).join(', ')} on ${hostRow.name}${plan.template ? ` (from ${plan.template})` : ''}` });
@@ -8213,7 +8254,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   router.post('/api/floor/desk/move', auth.adminGuard, (req, res) => {
     const channel = str(req.body?.channel);
     const agent = str(req.body?.agent);
-    const to = str(req.body?.to);
+    const to = sameCase(str(req.body?.to), floorIds());
     if (!channel || !agent || !to) return res.status(400).json({ error: 'channel, agent and to are required' });
     if (!floorNameOk(to)) return res.status(400).json({ error: NAME_WHY, code: 'bad_name' });
     if (to === channel) return res.status(400).json({ error: `${agent} is on ${channel} already. Pick another floor.`, code: 'same_floor' });
@@ -8247,6 +8288,22 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   }
 
   /**
+   * A name as the board already has it when it differs only in capitals
+   * (0.19.8, QA's #90 F6): `Lab` typed beside `lab` made a second floor, and
+   * `BO` a second agent beside `bo`, which read as one to a person and as two
+   * to every route. A name the board has exactly is kept, and so is one it
+   * has nowhere. A rename refuses the same clash as `taken` (src/rename.js),
+   * and New team takes its -2 (floorFor in src/team.js).
+   */
+  function sameCase(name, ids) {
+    if (!name || ids.includes(name)) return name;
+    const low = name.toLowerCase();
+    return ids.find((x) => x.toLowerCase() === low) ?? name;
+  }
+  const floorIds = () => [...new Set([...store.listAllChannels(), ...store.listAllAgents().map((a) => a.channel)])];
+  const agentIdsOn = (channel) => [...new Set([...store.listPersonas().filter((p) => p.channel === channel).map((p) => p.agent), ...store.listAllAgents().filter((a) => a.channel === channel).map((a) => a.agent)])];
+
+  /**
    * The seat change, once the folder is known — both doors onto it, Take a
    * desk and the nameplate card's Move to another floor. Refusals, the
    * `desk.take` row, the archived-floor wake and the host's bind work are
@@ -8258,9 +8315,14 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    *  F1: a refused take dropped the alias, and the renamed desk's processes
    *  were then a ghost's). */
   function claimName(channel, agent = null) {
-    if (!store.hasAliases?.()) return;
-    if (store.resolveAlias(channel, null).channel !== channel) store.dropAlias(channel);
-    if (agent && store.resolveAlias(channel, agent).agent !== agent) store.dropAlias(channel, agent);
+    // What was dropped, for a refusal to put back (noteTake's `dropped`).
+    const dropped = [];
+    if (!store.hasAliases?.()) return dropped;
+    const c = store.resolveAlias(channel, null).channel;
+    if (c !== channel) { store.dropAlias(channel); dropped.push({ channel, agent: null, to: c }); }
+    const a = agent ? store.resolveAlias(channel, agent).agent : agent;
+    if (agent && a !== agent) { store.dropAlias(channel, agent); dropped.push({ channel, agent, to: a }); }
+    return dropped;
   }
 
   function seatDesk(res, { hostRow, folder, path, channel, agent, persona = null, personaNew = null, nowMs, open = true, via = null, fromBoard = null, seat = false, claim = false }) {
@@ -8393,7 +8455,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // One this take makes is taken away again if the host refuses it
     // (`made`, applyHostEvent's refusal).
     // Every check has passed: the names typed are taken (claimName).
-    if (claim) claimName(channel, agent);
+    const dropped = claim ? claimName(channel, agent) : [];
     const made = !store.hasSeat(channel, agent);
     store.ensurePersona(channel, agent);
     if (persona) store.setProfile(channel, agent, { persona });
@@ -8411,7 +8473,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       path, channel, agent, import: mode === 'import' || mode === 'move', from, release,
       open, queued_at: new Date(nowMs).toISOString(),
     });
-    noteTake(live, hostRow.host_id, { path, channel, agent, mode, from_board: release?.board ?? null, made });
+    noteTake(live, hostRow.host_id, { path, channel, agent, mode, from_board: release?.board ?? null, made, dropped });
     live.wake(hostRow.host_id);
     return res.json({ ok: true, mode, host: hostRow.name, host_id: hostRow.host_id, channel, agent, ...(release ? { from_board: release.board } : {}) });
   }

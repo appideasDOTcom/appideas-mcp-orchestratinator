@@ -1,0 +1,44 @@
+[
+ [
+  "P10: the bubble draws the markdown raw",
+  "floor",
+  "src/ui/floor.js",
+  "    return plainWords(d.last_message?.text, true);",
+  "    return d.last_message?.text;"
+ ],
+ [
+  "P10: the bubble strips underscores",
+  "floor",
+  "src/ui/floor.js",
+  "    return plainWords(d.last_message?.text, true);",
+  "    return plainWords(d.last_message?.text);"
+ ],
+ [
+  "P11: no working line, the route's sentence after \"was not reopened:\"",
+  "floor",
+  "src/ui/floor.js",
+  "    if (err?.code === 'working') return `${persona} is working. Press Resume when it finishes.`;\n",
+  ""
+ ],
+ [
+  "P14a: a stale note dropped without a word on the stream",
+  "floor",
+  "src/floor.js",
+  "  live.delivery.delete(k);\n  live.publish(k, { type: 'delivery', delivery: null });\n",
+  "  live.delivery.delete(k);\n"
+ ],
+ [
+  "P14c: a files-only note drawn as <id>/<name>",
+  "floor",
+  "src/ui/floor.js",
+  "    return m ? { text: '', files: [{ name: m[1] }] } : splitAttached(note?.text);",
+  "    return splitAttached(note?.text);"
+ ],
+ [
+  "P14c: any note read as a file, waiting on one or not",
+  "floor",
+  "src/ui/floor.js",
+  "note?.waits === 'file' ? /^",
+  "note ? /^"
+ ]
+]

@@ -68,6 +68,34 @@ export function endProbes({ sync = false } = {}) {
 /** For the suites: the probe's Claude Codes running now. */
 export function probesRunning() { return probes.size; }
 
+/**
+ * The probe's working folder, emptied and made again. On Windows a folder
+ * that a process still has as its working directory cannot be removed
+ * (EPERM; measured by core-windows on Windows 11, 2026-12-19, for as long as
+ * the process lives), and desktop-windows saw an app started 17 s after a
+ * quit that had ended the probe answer "EPERM … mkdir '…\canary\work'"
+ * (backlog, 2026-12-17). Tried again for a few seconds, which outlasts a
+ * Claude Code being ended. A folder still not ready says nothing about Claude
+ * Code, so the error is marked `unkept`: the host keeps no result for it,
+ * and the next start probes that version again.
+ */
+const BUSY = new Set(['EPERM', 'EBUSY', 'EACCES', 'ENOTEMPTY']);
+export async function freshFolder(path, { rm = rmSync, mkdir = mkdirSync, budgetMs = 5000, stepMs = 250 } = {}) {
+  const until = Date.now() + budgetMs;
+  for (;;) {
+    try {
+      rm(path, { recursive: true, force: true });
+      mkdir(path, { recursive: true });
+      return;
+    } catch (err) {
+      if (!BUSY.has(err?.code) || Date.now() >= until) {
+        throw Object.assign(new Error(`the probe's folder could not be made ready (${err?.message ?? err})`), { unkept: true });
+      }
+      await sleep(stepMs);
+    }
+  }
+}
+
 export async function probeClaude({ claude = 'claude', model = 'haiku', dir, say = () => {} } = {}) {
   const rows = [];
   let fails = 0;
@@ -104,8 +132,7 @@ rl.on('line', (l) => {
   // that is not a \`node\` on PATH, so it is named.
   writeFileSync(MCP, JSON.stringify({ mcpServers: { probe: { command: probeNode(), args: [SERVER] } } }));
   const CWD = join(DIR, 'work');
-  rmSync(CWD, { recursive: true, force: true });
-  mkdirSync(CWD, { recursive: true });
+  await freshFolder(CWD);
   const CLAUDE = claude;
   const MODEL = model;
   let a = null;

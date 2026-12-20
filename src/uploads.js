@@ -79,6 +79,13 @@ export function safeName(name) {
   }
   // Last, so a name the cut leaves ending in one loses it too.
   s = s.replace(/[.\s]+$/, '');
+  // A base Windows keeps for a device, with or without an extension (0.19.8,
+  // O3b; measured on Windows 11 by core-windows: the host writes "NUL" and
+  // Node reads it back whole, but PowerShell's Get-Content read NUL, CON,
+  // COM1, PRN and AUX as empty, so an agent's shell saw nothing). "_" after
+  // the base, here for the same reason as above.
+  s = s.replace(/^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³])(?=\s*(\.|$))/i, '$1_');
+  if (s.length > 120) s = s.slice(0, 120).replace(/[.\s]+$/, '');
   return s || 'file';
 }
 

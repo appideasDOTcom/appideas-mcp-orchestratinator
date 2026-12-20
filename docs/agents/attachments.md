@@ -157,3 +157,50 @@ back to it. `stop()` lets that ask end first.
 Left as it was: after 30 s of silence the desk whose file is slow still reads
 "not recorded — send again" while its message is only waiting
 (`docs/backlog.md`).
+
+## Whose an attachment is (0.19.8)
+
+`send_file` could read the whole uploads folder, so any desk on a computer
+could send on what another was sent. costmo kept the fix over correcting
+`docs/security.md`. Three things in `host/uploads.js`:
+
+- **`uploads/<id>/.desks.json` is which desks the file was fetched for**
+  (`noteDesk`), in the attachment's own folder so the sweep takes both. A
+  desk there is its **folder**, and its seat tag for a second session, never
+  its names: a move or a rename keeps the folder, and a name taken later by
+  another folder is another desk. A renamed second session loses what it
+  was sent before, refused in the existing "outside your folder" words; a
+  copy in the desk's folder can be sent.
+- **An attachment from before 0.19.8 is kept sendable** (`grantOldUploads`,
+  at the host's start; QA on PR #102, costmo by dialog: "Keep old files
+  sendable"). Without it, even the desk it went to was refused it after the
+  update, until the sweep took it. At the first start with records, each
+  folder with no `.desks.json` gets `[{"anyDesk": true}]`: any of this
+  host's own desks may send it on, as every desk could before, a second
+  session not. `uploads/.desks-recorded` is written after, so it runs once:
+  a folder whose record could not be written later (`noteDesk`) is still
+  refused, and a fresh install is marked with nothing to grant. The folder's
+  time is put back, so the sweep takes an old file on the day it would have
+  (within `cleanupPeriodDays`, 30 days unless set). No new words: what is
+  refused after the grant is outside the desk's reach, and the existing
+  sentence says so (costmo's standing rule on words).
+- **The uploads folder is asked before the desk's folder** (`mayDeskSend`),
+  because a desk bound to a home folder has the uploads folder inside it.
+- **The folder check comes before anything is looked for** (`whereItIs`),
+  and only the real path is opened. `realpathSync` fails on what is not
+  there, and falling back to the path as given let a link in the folder
+  pointing at nothing outside answer "does not exist", and at something
+  "outside": the same leak by another door. So missing paths are walked
+  link by link.
+- **On Windows the real path is the system's** (`realpathSync.native`).
+  The JavaScript walk keeps an 8.3 short name and the case it was given, so
+  `<uploads>\<id>\DESKS~1.JSO` did not start with "." and the record itself
+  was sent (core-windows' probe, 31 of 36 before, 38 of 38 after). The same
+  cause refused a desk's own file by its 8.3 path and an attachment named in
+  other capitals. A file link needs Developer Mode there, so test:host's
+  file-link rows run only where one can be made, and junctions, which need
+  no privilege, stand in on Windows.
+
+This bounds `send_file`, which runs unasked. It is not a wall between the
+agents on one computer: they run as one user, and one allowed to run
+commands can read the folder itself.

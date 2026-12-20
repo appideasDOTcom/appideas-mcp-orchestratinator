@@ -1385,6 +1385,17 @@
     return f.id ? `${f.id}/${f.name}` : f.name;
   }
 
+  /**
+   * A delivery note as the panel draws it: words, and files under them. A
+   * note for files alone that wait on their way to the desk is named by its
+   * first file's `<id>/<name>` (heldNoteText in host/uploads.js); drawn as
+   * that file, not as its id (P14, 0.19.8). The board's id is 24 hex.
+   */
+  function noteShown(note) {
+    const m = note?.waits === 'file' ? /^[0-9a-f]{24}\/([^\n/\\]+)$/.exec(String(note.text ?? '')) : null;
+    return m ? { text: '', files: [{ name: m[1] }] } : splitAttached(note?.text);
+  }
+
   /** What kind of chip a file gets: a thumbnail only for an image the browser can draw. */
   function fileKind(name, type) {
     const ext = (String(name ?? '').match(/\.([A-Za-z0-9]{1,8})$/)?.[1] ?? '').toLowerCase();
@@ -3438,7 +3449,9 @@
   function bubbleSays(d, asking, thinking) {
     if (d.session?.compacting) return `Compacting the conversation (${d.session.compacting.trigger ?? 'auto'})…`;
     if (d.heard && !asking) return thinking;
-    return d.last_message?.text;
+    // Its words as Needs you draws them, without the markdown (P10, 0.19.8);
+    // underscores stay, or poll_messages would read pollmessages.
+    return plainWords(d.last_message?.text, true);
   }
 
   /* ---------- a desk's place on the floor: the drawing ---------- */
@@ -5887,7 +5900,7 @@
     // opus"). What was typed and what happened are one line labeled `host`
     // in the conversation already; the bubble has nothing left to say.
     if (ui.delivery && ui.delivery.state !== 'done' && !ui.sending.some((p) => deliveredNow(p.match ?? p.text))) {
-      const split = splitAttached(ui.delivery.text);
+      const split = noteShown(ui.delivery);
       box.insertBefore(pendingNode(split.text, ui.delivery, false, split.files), partialNode);
     }
 
@@ -5997,10 +6010,15 @@
     // stays as it is (BEGUN_KEEP_MS): not if the board says it was answered,
     // nor once another prompt stands, nor past the limit. A Send meanwhile
     // that the board no longer takes says so on its button, as any late one.
+    // A reason typed under Deny is begun as a form is (P14, 0.19.8), as
+    // answerBegun already reads it.
     const shownReq = alertSlot.dataset.req;
-    if (!req && !done && !sendingAnswers && shownReq && String(alertSlot.dataset.sig ?? '').startsWith('form|')
+    const begunHere = () => (String(alertSlot.dataset.sig ?? '').startsWith('form|')
+      ? [...alertSlot.querySelectorAll('.p-ask')].some((f) => askAnswers(f).some((a) => a.choose.length || a.text.trim()))
+      : !!alertSlot.querySelector('.p-why:not(.hidden) .p-why-text')?.value.trim());
+    if (!req && !done && !sendingAnswers && shownReq
       && Date.now() - (ui.backAt ?? 0) < BEGUN_KEEP_MS && d.answered?.request_id !== shownReq
-      && [...alertSlot.querySelectorAll('.p-ask')].some((f) => askAnswers(f).some((a) => a.choose.length || a.text.trim()))) return;
+      && begunHere()) return;
     // A host's ask is drawn with no needs-you mark too (the box's other
     // condition below), so it has a signature of its own then. Keyed on the
     // mark alone, such a box drew once under '' and was never redrawn: an
@@ -7131,6 +7149,9 @@
   function meetingReopenRefusal(persona, err) {
     if (err?.code === 'waiting') return `${persona} has a job running. Press Resume when it's done.`;
     if (err?.code === 'asking') return `${persona} is waiting for you. Answer its question, then press Resume.`;
+    // P11 (0.19.8): the route's own sentence names the agent again and says
+    // "resume this conversation"; the room's button is Resume.
+    if (err?.code === 'working') return `${persona} is working. Press Resume when it finishes.`;
     return `${persona} was not reopened: ${err?.message ?? err}`;
   }
 
@@ -9886,11 +9907,11 @@
   }
 
   /** A row's detail as plain words: a message's markdown is not drawn on a list row. */
-  function plainWords(t) {
+  function plainWords(t, keepUnderscores = false) {
     return String(t ?? '')
       .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
       .replace(/```[\s\S]*?```/g, ' ')
-      .replace(/[*_`~]+/g, '')
+      .replace(keepUnderscores ? /[*`~]+/g : /[*_`~]+/g, '')
       .replace(/^\s*(#+|>|[-+] )\s*/gm, '')
       .replace(/\s+/g, ' ')
       .trim();
@@ -12782,6 +12803,7 @@
     // other desk is not a reason to refuse this one; it is simply replaced,
     // since only the open desk's spinner is on screen to settle.
     if (ui.moving && ui.moving.channel === channel && ui.moving.agent === agent) return;
+    ui.tmuxNote = null;
     ui.moving = { channel, agent, act, since: Date.now() };
     // Before the fetch, not after. The whole point is that the click is
     // acknowledged while the request is still open.
@@ -12794,10 +12816,15 @@
       });
       if (!r.ok) {
         const body = await r.json().catch(() => ({}));
-        failMove(act, String(body.error ?? `couldn't ${act === 'handback' ? 'move' : 'open'} it (${r.status})`).slice(0, 60));
+        // As attachTmux: the short label on the trigger, the board's whole
+        // sentence in the line beneath, where its last part (what to do) fits.
+        const short = `couldn't ${act === 'handback' ? 'move' : 'open'} it`;
+        ui.tmuxNote = { channel, agent, text: String(body.error ?? `${short} (${r.status})`), since: Date.now() };
+        failMove(act, short);
       }
     } catch (err) {
-      failMove(act, String(err.message).slice(0, 60));
+      ui.tmuxNote = { channel, agent, text: String(err.message), since: Date.now() };
+      failMove(act, 'could not reach the board');
     }
     tick();
   }
@@ -13022,6 +13049,10 @@
     // The "Open in…" menu: Escape shuts it, back on its trigger; the arrows
     // walk its places, as a menu's do.
     if (ui.openIn && e.key === 'Escape') { closeOpenIn(true); return; }
+    // Tab leaves a menu, so it shuts it (F4, 0.19.8). From one of its places
+    // focus goes back to the trigger first, and the Tab, not prevented, goes on
+    // from there to what follows it.
+    if (ui.openIn && e.key === 'Tab') { closeOpenIn(!!document.activeElement?.closest?.('.p-openmenu')); return; }
     if (ui.openIn && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && document.activeElement?.closest?.('.p-links')) {
       e.preventDefault();
       const items = openInItems();
