@@ -38,7 +38,7 @@
  */
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { holdDesk, endDesk } from './deskjob.js';
+import { holdDesk, endDesk, dropDesk } from './deskjob.js';
 import { spawnPlan } from './plan.js';
 
 // Where they lived until 0.19.9 (host/plan.js).
@@ -53,6 +53,17 @@ export const CONTROL_TIMEOUT_MS = Number(process.env.ORCH_CONTROL_TIMEOUT_MS ?? 
 export const TAKEN_TIMEOUT_MS = Number(process.env.ORCH_TAKEN_TIMEOUT_MS ?? 30_000);
 /** How long a stopping process is given to leave before it is killed. */
 export const STOP_GRACE_MS = Number(process.env.ORCH_STOP_GRACE_MS ?? 5_000);
+/**
+ * What becomes of a desk's job on Windows when its Claude Code ends, by why
+ * the host ended it (host/deskjob.js): ended on a Leave and on the host's own
+ * stop (the app quitting), let go on anything else, a crash included, so
+ * what its tools left in the background runs on as it does on a Mac
+ * (costmo, 0.19.9 review: "End on Leave + quit").
+ */
+export function jobVerb(why) {
+  return why === 'leave' || why === 'quit' ? 'end' : 'drop';
+}
+
 /** How long a foreground command runs before the desk reads as waiting on
  *  it (0.17.6, site-designer's ~10 s): a quick ls is work, a test run is a wait. */
 export const COMMAND_WAIT_MS = Number(process.env.ORCH_COMMAND_WAIT_MS ?? 10_000);
@@ -508,9 +519,11 @@ export class Agent extends EventEmitter {
 
   gone(info) {
     if (this.exited) return;
-    // What its tools left running in the background goes with it, on Windows
-    // where nothing else reaches it (host/deskjob.js).
-    if (process.platform === 'win32' && this.child?.pid) endDesk(this.child.pid);
+    // What its tools left running in the background goes with it on a Leave
+    // or a quit, on Windows where nothing else reaches it; on any other end
+    // its job is let go and that runs on (jobVerb, host/deskjob.js). `why` is
+    // set by Desk.stop before it asks the process to end.
+    if (process.platform === 'win32' && this.child?.pid) this.jobDone = (jobVerb(this.why) === 'end' ? endDesk : dropDesk)(this.child.pid);
     // midTurn: it left with a turn running and no result for it.
     this.exited = { ...info, stderr: this.stderr.trim().slice(-600), midTurn: this.working };
     this.working = false;

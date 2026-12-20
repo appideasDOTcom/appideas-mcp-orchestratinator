@@ -667,15 +667,21 @@ export class Desk {
     return { ok: true, queued: wasWorking };
   }
 
-  /** End the desk's Claude Code, for a handoff, a move, a leave or the host stopping. */
-  async stop() {
+  /** End the desk's Claude Code, for a handoff, a move, a leave or the host
+   *  stopping. `why` is 'leave' or 'quit' when the person is done with the
+   *  desk: on Windows only those end what its tools left running in the
+   *  background (jobVerb, host/agent.js). */
+  async stop({ why = null } = {}) {
     if (!this.proc) return;
     const proc = this.proc;
     this.stopping = true;
     // Ended by the host: a message that meets this end is not sent again
     // into a new Claude Code (say).
     proc.byHost = true;
+    proc.why = why;
     await proc.stop();
+    // The job's end answered before the host goes on: a quit exits next.
+    await proc.jobDone;
     // A turn the stop cut off is said (task 348 F4, pc-developer and QA,
     // measured): the stop suppresses agent_exited, so the floor showed the
     // operator's message with no reply and no word about why.

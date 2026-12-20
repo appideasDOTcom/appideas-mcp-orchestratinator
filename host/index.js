@@ -1532,7 +1532,7 @@ class Host {
       return this.emit({ type: 'error', channel, agent, code: 'unbind_failed', message }, true);
     };
     if (desk.running) {
-      await desk.stop();
+      await desk.stop({ why: 'leave' });
       log(`${desk.label}: ended its Claude Code`);
     }
     // A seat's binding is the host's own record and nothing of the folder's
@@ -2886,7 +2886,7 @@ class Host {
     // leaves, and one that has not left by the grace is ended. The
     // conversation is on disk; the next run of the host resumes it at the
     // desk's next message.
-    await Promise.all([...this.desks.values()].map((d) => d.stop().catch(() => {})));
+    await Promise.all([...this.desks.values()].map((d) => d.stop({ why: 'quit' }).catch(() => {})));
     // And the protocol probe's own Claude Code, if a stop lands while it runs
     // (C.endProbes; desktop-dev's rehearse:lifecycle found one left behind).
     const probing = C.endProbes();

@@ -29,9 +29,15 @@
  * (0.19.7 item 6: detached, so it finishes its turn and the next run takes
  * it up), and the helper is the host's child, so a job that ended with its
  * last handle would end every desk with the host, or with a PowerShell
- * somebody ended in Task Manager. So a job ends only when the host ends that
- * desk, or once that desk's Claude Code has gone (what it left running goes
- * with it, as its own stop would on a Mac).
+ * somebody ended in Task Manager. So a job ends only when the person is done
+ * with the desk: a Leave, the app quitting, or a leftover's end at the next
+ * start (costmo, 0.19.9 review: "End on Leave + quit"). On every other exit
+ * of its Claude Code (Start new, a reopen, a handoff, a move, a crash) the
+ * host lets go of the job and what is in it runs on, as on a Mac, where
+ * nothing ends what a desk's tools left in the background on any exit
+ * (desktop-mac-mini, measured on 0.19.8 and 0.19.9). 0.19.9 as first built
+ * ended it on every exit, and a dev server an agent had started died at a
+ * Start new on Windows alone (core-windows, measured: alive on 0.19.8).
  *
  * Anything that fails here leaves today's behaviour: Agent.kill still runs
  * taskkill /T after the job, and a helper that cannot start is said once in
@@ -149,6 +155,10 @@ public static class OrchDeskJob {
     held.Remove(pid);
     return ok ? "ended" : "not ended " + e;
   }
+  // Let go of a desk's job without ending it: what is in it runs on, and
+  // the pid is free for a new desk's job (a reused pid's Hold would
+  // otherwise put a new desk in the old one, and its end take both).
+  public static string Drop(uint pid) { IntPtr job; if (!held.TryGetValue(pid, out job)) return "none"; held.Remove(pid); CloseHandle(job); return "dropped"; }
 }
 "@
 [Console]::Out.WriteLine('ready')
@@ -160,6 +170,7 @@ while ($true) {
   try {
     if ($w[0] -eq 'hold') { $said = [OrchDeskJob]::Hold([uint32]$w[1]) }
     elseif ($w[0] -eq 'end') { $said = [OrchDeskJob]::End([uint32]$w[1]) }
+    elseif ($w[0] -eq 'drop') { $said = [OrchDeskJob]::Drop([uint32]$w[1]) }
   } catch { $said = 'failed ' + $_.Exception.Message }
   [Console]::Out.WriteLine($w[0] + ' ' + $w[1] + ' ' + $said)
 }
@@ -229,5 +240,7 @@ function ask(verb, pid) {
 export const holdDesk = (pid) => (on() ? ask('hold', pid) : Promise.resolve(null));
 /** End everything in a desk's job, this run's or an earlier one's. Resolves 'ended', 'none', or null. */
 export const endDesk = (pid) => (on() ? ask('end', pid) : Promise.resolve(null));
+/** Let go of a desk's job, leaving what is in it running. Resolves 'dropped', 'none', or null. */
+export const dropDesk = (pid) => (on() ? ask('drop', pid) : Promise.resolve(null));
 /** For the suites. */
 export function stopHelper() { const h = helper; helper = null; failedSaid = false; try { h?.stdin.end(); } catch { /* gone */ } }
