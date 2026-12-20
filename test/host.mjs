@@ -4408,6 +4408,7 @@ process.stdout.write(JSON.stringify(r));
       ids.forEach((id, i) => { mkdirSync(`${old}/${id}`); writeFileSync(`${old}/${id}/${names[i]}`, `OLD${i}`); utimesSync(`${old}/${id}`, then, then); });
       const oldAt = (i) => `${old}/${ids[i]}/${names[i]}`;
       process.env.ORCH_HOST_UPLOADS = old;
+      took.splice(0);
       eq(await why(oldAt(0)), OUT, 'the fixture: before the grant, an attachment from 0.19.7 is refused');
       eq([grantOldUploads(old), readFileSync(`${old}/.DS_Store`, 'utf8')], [3, 'FINDER'], 'at the first start with records, each attachment from before is granted, and nothing else there is touched');
       eq([await why(oldAt(0)), await why(oldAt(1), bob), took.splice(0)], ['SENT', 'SENT', ['OLD0', 'OLD1']], 'an attachment from before 0.19.8 is sent on by a desk of this host, the one it went to or another, as before');
