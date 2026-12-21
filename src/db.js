@@ -918,6 +918,13 @@ export function openDb(path) {
   // (0.19.3): for such a host's own Claude Code its word is the turn, and a
   // command cut off by a quit that said nothing is not one still running.
   addColumn(db, 'hosts', 'turns', 'INTEGER NOT NULL DEFAULT 0');
+  // How far ahead of the board's clock the host's runs, in ms, as it said at
+  // its last registration (`clock`, 0.17.7; `hostSkew` in src/floor.js). On
+  // the row since 0.19.9 so a board restart keeps it: a host's held events
+  // reach a restarted board within a second, its registration only after
+  // its work poll's backoff (up to a heartbeat), and meanwhile its work and
+  // error times were bounded by the board's own now. NULL: never said.
+  addColumn(db, 'hosts', 'clock_skew_ms', 'INTEGER');
   ensureDefaultBuilding(db);
   // The default was "Main" for the first day (4bdd410), and costmo named it
   // Headquarters the next morning. A board that still has the old default
@@ -1388,6 +1395,7 @@ export function makeStore(db) {
     insertMeeting: db.prepare(`INSERT INTO meeting_rooms (channel, participants, live_at) VALUES (?, ?, datetime('now'))`),
     getMeeting: db.prepare(`SELECT id, channel, participants, lead, started_at, updated_at, ended_at, rev, ended_final, standing FROM meeting_rooms WHERE id = ?`),
     standMeeting: db.prepare(`UPDATE meeting_rooms SET standing = 1 WHERE id = ?`),
+    unstandMeeting: db.prepare(`UPDATE meeting_rooms SET standing = 0 WHERE id = ? AND ended_at IS NULL`),
     meetingHeldBy: db.prepare(`SELECT held_wid FROM meeting_rooms WHERE id = ? AND ended_at IS NULL AND held_at IS NOT NULL`),
     setMeetingParticipants: db.prepare(
       `UPDATE meeting_rooms SET participants = ?, updated_at = datetime('now'), live_at = datetime('now'),
@@ -1577,6 +1585,14 @@ export function makeStore(db) {
          UNION SELECT channel FROM personas
          UNION SELECT channel FROM channel_flags WHERE made_at IS NOT NULL
        ) WHERE channel IS NOT NULL ORDER BY channel`
+    ),
+    // One name, from the three indexes that lead with `channel`: what
+    // floorInCase asks before it reads every floor.
+    floorHas: db.prepare(
+      `SELECT 1 FROM agents WHERE channel = @channel
+       UNION ALL SELECT 1 FROM personas WHERE channel = @channel
+       UNION ALL SELECT 1 FROM channel_flags WHERE channel = @channel AND made_at IS NOT NULL
+       LIMIT 1`
     ),
     countTasksByStatus: db.prepare(
       `SELECT channel, status, COUNT(*) AS n FROM tasks GROUP BY channel, status`
@@ -1944,9 +1960,19 @@ export function makeStore(db) {
         ORDER BY id DESC
         LIMIT @limit`
     ),
+    // The newest reopen a host said finished, in the window openReopens
+    // reads: its line of reopens still moving (settleResumes).
+    lastReopenDone: db.prepare(
+      `SELECT MAX(done_at) AS at FROM host_outbox
+        WHERE host_id = ? AND kind = 'reopen' AND done_at IS NOT NULL AND done_at >= datetime('now', '-10 minutes')`
+    ),
     openReopens: db.prepare(
       `SELECT COUNT(*) AS n FROM host_outbox
         WHERE channel = ? AND agent = ? AND kind = 'reopen' AND done_at IS NULL AND created_at >= datetime('now', '-10 minutes')`
+    ),
+    reopensOwed: db.prepare(
+      `SELECT DISTINCT channel, agent FROM host_outbox
+        WHERE kind = 'reopen' AND done_at IS NULL AND created_at >= datetime('now', '-10 minutes')`
     ),
     floorSessions: db.prepare(
       `SELECT session_id, channel, agent, cwd, transcript, model, permission_mode, git_branch,
@@ -2097,6 +2123,23 @@ export function makeStore(db) {
          persona = COALESCE(persona, excluded.persona), updated_at = datetime('now')`
     ),
     listProfiles: db.prepare(`SELECT agent, persona, gender, shirt, hair, skin FROM agent_profile`),
+    // The agent that last worked in each folder (Take a desk's suggestion,
+    // lastAgents below). A subagent's session and a second session are left
+    // out: neither is a name anybody chose for the folder. SQLite's bare
+    // columns with MAX() come from the row that holds the maximum.
+    lastAgentsByCwd: db.prepare(
+      `SELECT s.cwd, s.channel, s.agent, MAX(s.updated_at) AS at FROM agent_sessions s
+        WHERE s.cwd IS NOT NULL AND s.cwd <> '' AND s.parent_session IS NULL
+          AND NOT EXISTS (SELECT 1 FROM desk_twins w WHERE w.channel = s.channel AND w.agent = s.agent)
+        GROUP BY s.cwd`
+    ),
+    // A desk's own last conversation in one folder (D2, 0.19.9): what a take
+    // of the same names there resumes.
+    lastSessionAt: db.prepare(
+      `SELECT session_id FROM agent_sessions
+        WHERE channel = ? AND agent = ? AND parent_session IS NULL AND (cwd = ? OR rtrim(cwd, '/\\') = rtrim(?, '/\\'))
+        ORDER BY updated_at DESC, started_at DESC LIMIT 1`
+    ),
     getShirt: db.prepare(`SELECT shirt FROM agent_profile WHERE agent = ?`),
     setShirtIfUnset: db.prepare(
       `INSERT INTO agent_profile (agent, shirt) VALUES (@agent, @shirt)
@@ -2874,6 +2917,7 @@ export function makeStore(db) {
   // (0.18.4): src/rename.js.
   const renamer = makeRenamer(db, logAdmin);
 
+  let floorScans = 0;
   return {
     ...renamer,
     // `audience` (issue #44): the agents a broadcast reaches, or null for the
@@ -3057,6 +3101,9 @@ export function makeStore(db) {
     retireHost: (hostId) => db.prepare("UPDATE hosts SET last_seen = datetime('now', '-1 day') WHERE host_id = ?").run(hostId).changes,
     setHostFiles: (hostId, yes) => db.prepare('UPDATE hosts SET files = ? WHERE host_id = ?').run(yes ? 1 : 0, hostId).changes,
     setHostTurns: (hostId, yes) => db.prepare('UPDATE hosts SET turns = ? WHERE host_id = ?').run(yes ? 1 : 0, hostId).changes,
+    /** The host's clock against the board's (`clock_skew_ms`); null forgets it. */
+    setHostSkew: (hostId, ms) => db.prepare('UPDATE hosts SET clock_skew_ms = ? WHERE host_id = ?').run(Number.isFinite(ms) ? Math.round(ms) : null, hostId).changes,
+    hostSkews: () => db.prepare('SELECT host_id, clock_skew_ms FROM hosts WHERE clock_skew_ms IS NOT NULL').all(),
     hostTakesFiles: (hostId) => db.prepare('SELECT files FROM hosts WHERE host_id = ?').get(hostId)?.files === 1,
     hostOperator: (hostId) => {
       const r = db.prepare('SELECT operator, operator_name FROM hosts WHERE host_id = ?').get(hostId);
@@ -3202,6 +3249,8 @@ export function makeStore(db) {
     openMeetings: (liveSeconds = MEETING_LIVE_SECONDS) => q.openMeetings.all(`-${liveSeconds} seconds`, `-${liveSeconds} seconds`).map((r) => ({ ...meetingRow(r), held: !!r.held, standing: !!r.standing })),
     /** A meeting made on a phone: it stands until End meeting (the `standing` column has the why). */
     standMeeting: (id) => q.standMeeting.run(id).changes,
+    /** Take back a stand a room window's reload made (takeStandBack in src/floor.js). */
+    unstandMeeting: (id) => q.unstandMeeting.run(id).changes > 0,
     recentMeetings: (limit) => q.recentMeetings.all(limit).map(meetingRow),
     /** Every room on a floor, each with `live` (open and heard from lately) and `ended_s` (seconds since it ended). */
     meetingsOn: (channel, liveSeconds = MEETING_LIVE_SECONDS) =>
@@ -3270,6 +3319,23 @@ export function makeStore(db) {
     deleteSavedPrompt: (id) => q.deleteSavedPrompt.run(id).changes,
     boardTasks: () => q.boardTasks.all(),
     listAllChannels: () => q.listAllChannels.all().map((r) => r.channel),
+    /** How many times floorInCase has read every floor's name (the suite's). */
+    floorScans: () => floorScans,
+    /**
+     * A floor name as the board has it when it differs only in capitals
+     * (0.19.9, G3): a name the board has exactly, or nowhere, is as written.
+     */
+    floorInCase: (name) => {
+      // Asked on every MCP call and hook event, so a name the board has
+      // exactly is answered by one indexed row; reading every floor's name
+      // walks the messages too.
+      if (!name || q.floorHas.get({ channel: name })) return name;
+      floorScans += 1;
+      const ids = q.listAllChannels.all().map((r) => r.channel);
+      if (ids.includes(name)) return name;
+      const low = name.toLowerCase();
+      return ids.find((c) => c.toLowerCase() === low) ?? name;
+    },
     channelStats: () => ({
       tasks: q.countTasksByStatus.all(),
       messages: q.countMessages.all(),
@@ -3364,6 +3430,10 @@ export function makeStore(db) {
       q.turnsOutsideGaps.all({ channel, agent, gaps: JSON.stringify(gaps), since, before: before ?? Number.MAX_SAFE_INTEGER, limit }).reverse(),
     /** How many reopens a host still owes this desk: asked, and not said finished. */
     openReopens: (channel, agent) => n(q.openReopens.get(channel, agent).n),
+    /** Every desk a host still owes a reopen, as openReopens counts them: one read for a floor. */
+    reopensOwed: () => q.reopensOwed.all(),
+    /** SQLite time text, or null: read it through iso(). */
+    lastReopenDone: (hostId) => q.lastReopenDone.get(hostId)?.at ?? null,
     floorSessions: () => q.floorSessions.all(),
     lastTurns: () => q.lastTurns.all(),
     turnCounts: () => q.turnCounts.all(),
@@ -3390,6 +3460,10 @@ export function makeStore(db) {
         persona: r.persona, gender: r.gender, shirt: r.shirt, hair: r.hair, skin: r.skin,
       }])
     ),
+    /** A desk's own last conversation in a folder, or null (D2). */
+    lastSessionAt: (channel, agent, cwd) => q.lastSessionAt.get(channel, agent, cwd, cwd)?.session_id ?? null,
+    /** The agent that last worked in each folder: [{ cwd, channel, agent }]. */
+    lastAgentsByCwd: () => q.lastAgentsByCwd.all().map(({ cwd, channel, agent }) => ({ cwd, channel, agent })),
     /**
      * Set what an operator has chosen about an agent — for every channel at once,
      * because these belong to the agent and not to one of its desks.

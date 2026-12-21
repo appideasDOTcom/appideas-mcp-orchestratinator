@@ -193,6 +193,19 @@ export async function startTimes(pids) {
       eq(await listedNow(), true, 'a lookup that fails keeps today\'s answer: alive is a holder');
       await W.roster();
       eq(W.startLookups, 1, 'and is not tried again at each read');
+      {
+        // 0.19.9 Q1: tried again after its back-off, but said once a run.
+        const said = [];
+        const keep = console.warn;
+        console.warn = (...a) => said.push(a.join(' '));
+        process.env.ORCH_START_RETRY_MS = '0';
+        try {
+          lookup({}, true);
+          await W.roster(); await W.roster(); await W.roster();
+        } finally { console.warn = keep; delete process.env.ORCH_START_RETRY_MS; }
+        eq([W.startLookups, said.filter((l) => /start times of Claude Code's processes could not be read/.test(l)).length], [3, 1],
+          'a lookup that keeps failing is tried again after its back-off, and the host log says so once, not at each try');
+      }
       lookup({});
       eq(await listedNow(), true, 'a pid the system does not list is read by alive, as before');
       if (before === undefined) delete process.env.ORCH_START_LOOKUP; else process.env.ORCH_START_LOOKUP = before;

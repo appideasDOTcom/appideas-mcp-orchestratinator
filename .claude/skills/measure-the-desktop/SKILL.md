@@ -427,6 +427,90 @@ The two scripts are in `windows/`. `bash-escape-win.mjs` ends only processes new
 - **test:claude by hand on Windows** (check-core runs it with others): a copy, `test/claude-win.mjs` with `hold('/one.jsonl')` → `hold(String.fromCharCode(92) + 'one.jsonl')`, run with `NODE_OPTIONS=--import=<core>/.claude/skills/measure-the-desktop/windows/sh-standins.mjs`. Six win32 path rows are red on any version (Documents under a fake home, the Linux stand-in terminal), eight with 0.19.8's D3 rows.
 - `test:floor` leaves `%TEMP%\orch-files-*` and `orch-outside-*` behind on Windows: delete your own by time after a run.
 
+### What 0.19.9 taught (core-windows, measured on e3-pc15, Claude Code 2.1.346, Node 24)
+
+**A small request behind a large answer on the service tunnel** (N7, in
+`docs/backlog.md`) is re-measured with `tunnel-n7/` (its README: stand-ins
+for the service, the board and a throttled upload, and the desktop's
+`tunnel.ts` copied in from the desktop repo). 0.19.9's reading at 5 MB/s
+with the shipped windows: p50 639 ms, max 756 ms.
+
+#### A `.cmd`, and what npm installs
+
+- **A detached `cmd.exe` passes no pipes to the programs it starts.** Its
+  own `echo` reaches the pipe, but PING and claude.exe write 0 bytes, and
+  stream-JSON exits with code 1 in 0.9 s. Not detached, both work.
+  claude.exe started detached directly works. This is why a desk (detached
+  since 0.19.7) could not run through `cmd.exe`, and why host/plan.js
+  `shimTarget` exists.
+- **`| more` inside a detached `cmd.exe` hangs**, because there is no
+  console. Stop it by its own task or pid.
+- **What npm writes** (2.1.353, npm 11.19.1, `npm install -g --prefix
+  <scratch>`): `claude`, `claude.cmd` and `claude.ps1`. The last line of
+  `claude.cmd` is
+  `"%dp0%\node_modules\@anthropic-ai\claude-code\bin\claude.exe"   %*`.
+  - npm 11.19 refuses the package's postinstall by default ("npm warn
+    install-scripts"). Even so, `bin\claude.exe` was the 326 MB binary and
+    answered its version.
+  - Give npm a scratch `--cache` as well as `--prefix`, and delete both
+    after.
+- **A shim for a walk:** npm's exact text, around
+  `mklink /H …\bin\claude.exe %USERPROFILE%\.local\bin\claude.exe`. That
+  needs no download. Deleting the link leaves the real exe.
+- **A test that narrows PATH** to its own bin and System32 has no `node`
+  on it. A stand-in `.cmd` calls `"<process.execPath>"` by its full path,
+  or it fails with "is not recognized … operable program or batch file".
+
+#### check-host and its preload
+
+- **The preload swaps a program it does not know for `C:/refused/not-here.exe`**,
+  so `spawn` never throws at once under the suite: the error comes later,
+  as an `error` event.
+  - A row about a synchronous throw needs a way through. Since 0.19.9 a
+    name holding a NUL byte is let through, because Node refuses it before
+    anything starts.
+  - A row that spawns has an `error` handler, or a mutant crashes the
+    section ("did not reach its end") instead of going red.
+- **Two pids that are both null are equal.** A row that compares the
+  desk's pid with the one the program reports passed under a mutant
+  because the spawn was refused. Require a real pid (`> 0`).
+- **The sign-in section** ("the host reads the sign-in a desk") has 5
+  `.zshenv` rows that are red on Windows at the base too. A red that ends a
+  section stops the ones after it, so run it in its own check-host call.
+- **check-host names a commit of the clone it runs from.** Run it from the
+  repo, with the script's path in a scratch tree.
+
+#### Probes on a real Claude Code
+
+- **`/api/floor` names no desk pid.** In `hosted`, `window` is the
+  agent's name and `held_pid` is an outside holder's. The desk's pid is
+  the host's "Claude Code started (pid N)" line (p12-probe `deskPid`).
+- **An idle desk ends with its input when the host is killed**, on a
+  native install too. A host-kill check sends a turn first (a Bash
+  `sleep 15`) and kills 3–4 s in. The next run then logs "its Claude Code
+  (pid N) was left running by an earlier run of this host".
+- **Right after that take-up, Start new answers 409** "… is working …" on
+  both installs.
+- **`timeout <n> node probe.mjs` kills the probe before its `finally`**,
+  so its board, host, folder and `~/.claude.json` entry stay behind. Let
+  the probe end by itself. Afterwards, check by start time and parent, and
+  stop only your own pids.
+- **A forked host writes `claude-version.json` into
+  `~/.orchestratinator`** unless `ORCH_CLAUDE_VERSION_FILE` is set.
+  p12-probe sets it. Importing host/index.js by accident starts a host
+  that writes `desk-pids-<host>.json` there. Import host modules one by
+  one (claude.js, auth.js, plan.js), never index.js.
+
+#### Patches from a scratch tree
+
+- **A scratch base commit made with `git add -A` takes in whatever was
+  copied there** (p12-probe.mjs here). A delta made against it then
+  modifies a file the real base does not have. Before sending, check the
+  delta against `git archive <base>` of the clone.
+- **`git archive` from this clone gives CRLF**, and the scratch trees are
+  LF. Compare with `--strip-trailing-cr`. The sha256s sent are the LF
+  files'.
+
 ## VS Code on a Mac: which window took the link, and what opened
 
 `vscode-mac/` (0.18.6, 2026-12-12) presses the host's own `openInEditor` and

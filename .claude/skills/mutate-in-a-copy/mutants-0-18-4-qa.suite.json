@@ -10,15 +10,15 @@
     "F1: a take that goes through claims no agent name",
     "rename",
     "src/floor.js",
-    "    const dropped = claim ? claimName(channel, agent) : [];\n",
+    "    const dropped = claim ? claimName(channel, agent, { leaving: from }) : [];\n",
     "    const dropped = [];\n"
   ],
   [
     "F1: New team claims no floor name",
     "rename",
     "src/floor.js",
-    "    const floorDropped = claimName(plan.channel);\n    const agentDropped = new Map(plan.agents.map((a) => [a.agent, claimName(plan.channel, a.agent)]));\n",
-    "    const floorDropped = [];\n    const agentDropped = new Map(plan.agents.map((a) => [a.agent, []]));\n"
+    "    const floorDropped = plan.again ? [] : claimName(plan.channel);\n    const agentDropped = new Map(starting.map((a) => [a.agent, claimName(plan.channel, a.agent)]));\n",
+    "    const floorDropped = [];\n    const agentDropped = new Map(starting.map((a) => [a.agent, []]));\n"
   ],
   [
     "F3: the stream's desks= is not aliased",

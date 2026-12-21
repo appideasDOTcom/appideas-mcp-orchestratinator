@@ -38,6 +38,10 @@
  */
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { spawnPlan } from './plan.js';
+
+// Where they lived until 0.19.9 (host/plan.js).
+export { winQuote, spawnPlan } from './plan.js';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
@@ -209,30 +213,6 @@ export function readRecord(r) {
  *   waiting   { kind, count, label, since } | null  what it waits on changed (waitingNow)
  *   exit      { code, signal, stderr }                the process is gone
  */
-/** One argument quoted for a Windows command line (the MSVCRT rules node and
- *  claude.exe parse by), and left bare when it needs nothing. */
-export function winQuote(arg) {
-  const a = String(arg);
-  if (a && /^[\w.\-/\\:=@+,]+$/.test(a)) return a;
-  return `"${a.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
-}
-
-/**
- * How Claude Code is started: [command, argv, options]. Through the person's
- * shell where there is one (POSIX: its startup files are part of what Claude
- * Code has). On Windows an npm install is \`claude.cmd\`, which Node will not
- * spawn without a shell (CVE-2024-27980), so it runs through \`cmd.exe /d /s
- * /c\` with each argument quoted (pc-developer, task 348 F7, measured: with
- * only claude.cmd on PATH the desk never started).
- */
-export function spawnPlan(claude, args, shell, platform = process.platform) {
-  if (shell) return [shell, ['-c', 'exec "$0" "$@"', claude, ...args], {}];
-  if (platform === 'win32' && /\.(cmd|bat)$/i.test(claude)) {
-    return ['cmd.exe', ['/d', '/s', '/c', `"${[claude, ...args].map(winQuote).join(' ')}"`], { windowsVerbatimArguments: true }];
-  }
-  return [claude, args, {}];
-}
-
 export class Agent extends EventEmitter {
   constructor({ cwd, env = process.env, resume = null, mcpConfig = null, model = null, permissionMode = null, claude = CLAUDE, shell = null, commandWaitMs = COMMAND_WAIT_MS } = {}) {
     super();
@@ -283,6 +263,15 @@ export class Agent extends EventEmitter {
     this.child.stdin.on('error', () => { /* a write to a process that has left: exit says it */ });
     createInterface({ input: this.child.stdout }).on('line', (line) => this.line(line));
     this.child.on('exit', (code, signal) => this.gone({ code, signal }));
+    // No job of its own on Windows, deliberately: what its tools leave
+    // running in the background outlives every end of the desk, a Leave and
+    // a quit included, as on a Mac (costmo, 0.19.9 review: "Back to 0.19.8
+    // = Mac"). A job was built (P18) and measured on real Claude Code: in a
+    // job that allows no breakaway, a `&` command dies with claude.exe on
+    // every exit, a Start new and a crash too, whatever the host asks; in
+    // one that allows it, the command leaves the job at once and a Leave
+    // cannot reach it (core-windows, 2.1.346). host/deskjob.js and
+    // docs/backlog.md have the readings.
     return this;
   }
 

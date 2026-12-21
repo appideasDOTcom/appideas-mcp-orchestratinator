@@ -56,6 +56,8 @@ const CLAUDE_HOME = `${HOME}/.claude`;
 const SEATS = `${FIX}/seats`;
 const REPO = `${FIX}/quinn-repo`;
 const OTHER = `${FIX}/rae-repo`;
+// A folder taken under a renamed seat's old name (0.19.9, R2).
+const TAKER = `${FIX}/taker`;
 const STARTS = `${FIX}/starts.log`;
 // Where this suite's host keeps its seats and reads Claude Code's files, so
 // the paths asked of host/seats.js and host/claude.js here are the host's.
@@ -126,6 +128,7 @@ const seatsOnRecord = () => JSON.parse(readFileSync(`${SEATS}/seats.json`, 'utf8
 function fixture() {
   mkdirSync(REPO, { recursive: true });
   mkdirSync(OTHER, { recursive: true });
+  mkdirSync(TAKER, { recursive: true });
   mkdirSync(`${CLAUDE_HOME}/sessions`, { recursive: true });
   // Claude Code's own config file, which every real machine has. Without it
   // the host's local scope reads as unreadable, and a host concludes nothing
@@ -188,7 +191,8 @@ function fixture() {
     // folder's local-scope entry, else its .mcp.json.
     `const entry = (servers) => { const s = Object.values(servers || {})[0]; return s ? { channel: s.headers['X-Channel'], agent: s.headers['X-Agent'], url: s.url, key: s.headers['X-Orchestratinator-Key'] || null } : null; };`,
     `const read = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };`,
-    `const me = cfgFile ? entry(read(cfgFile)?.mcpServers) : (entry(read(path.join(HOME, '.claude.json'))?.projects?.[cwd]?.mcpServers) || entry(read(path.join(cwd, '.mcp.json'))?.mcpServers));`,
+    `const fromDisk = () => entry(read(path.join(HOME, '.claude.json'))?.projects?.[cwd]?.mcpServers) || entry(read(path.join(cwd, '.mcp.json'))?.mcpServers);`,
+    `let me = cfgFile ? entry(read(cfgFile)?.mcpServers) : fromDisk();`,
     `const env = {}; for (const k of ['ORCH_DESK_CONFIG', 'ORCH_DESK_ROOT', 'ORCH_CHANNEL', 'ORCH_AGENT']) env[k] = process.env[k] ?? null;`,
     `const dir = path.join(CLAUDE_HOME, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'));`,
     `const transcript = path.join(dir, id + '.jsonl');`,
@@ -208,7 +212,7 @@ function fixture() {
     `const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');`,
     `const rec = (o) => { fs.mkdirSync(dir, { recursive: true }); fs.appendFileSync(transcript, JSON.stringify(o) + '\\n'); };`,
     `let n = 0; let inTurn = false; let reqs = 0; const waits = new Map();`,
-    `const who = 'I AM ' + (me ? me.channel + '/' + me.agent : 'nobody') + ' on ' + id;`,
+    `const who = () => 'I AM ' + (me ? me.channel + '/' + me.agent : 'nobody') + ' on ' + id;`,
     `const said = (text, reply) => {`,
     `  const k = ++n;`,
     `  rec({ type: 'user', uuid: 'u' + process.pid + '-' + k, timestamp: new Date().toISOString(), message: { role: 'user', content: text } });`,
@@ -222,29 +226,40 @@ function fixture() {
     `require('readline').createInterface({ input: process.stdin }).on('line', async (line) => {`,
     `  let r; try { r = JSON.parse(line); } catch { return; }`,
     `  if (r.type === 'control_response') { const w = waits.get(r.response?.request_id); if (w) { waits.delete(r.response.request_id); w(r.response.response); } return; }`,
-    `  if (r.type === 'control_request') { out({ type: 'control_response', response: { subtype: 'success', request_id: r.request_id, response: {} } }); return; }`,
+    // Which desk its tools speak as after the host's reconnect, as a real
+    // 2.1.349 does it (desktop-mac-mini, 0.19.9): mcp_reconnect reads the
+    // binding from disk again unless the process was started with
+    // --mcp-config, which it keeps; mcp_set_servers takes the definition it
+    // is given. Each is written beside the starts, for the rows to read.
+    `  if (r.type === 'control_request') {`,
+    `    const q = r.request || {};`,
+    `    if (q.subtype === 'mcp_set_servers') me = entry(q.servers) || me;`,
+    `    else if (q.subtype === 'mcp_reconnect' && !cfgFile) me = fromDisk() || me;`,
+    `    fs.appendFileSync(STARTS + '.controls', JSON.stringify({ pid: process.pid, ...q }) + '\\n');`,
+    `    out({ type: 'control_response', response: { subtype: 'success', request_id: r.request_id, response: {} } }); return;`,
+    `  }`,
     `  if (r.type !== 'user') return;`,
     `  const text = typeof r.message?.content === 'string' ? r.message.content : '';`,
     // Taken into a turn already running: echoed when taken, answered in that
     // turn's one result. "look idle" is what ends a turn "look busy" left open.
     `  out({ type: 'command_lifecycle', command_uuid: r.uuid, state: 'queued' });`,
     `  taken.push(r.uuid);`,
-    `  if (inTurn) { out({ type: 'user', uuid: r.uuid, isReplay: true, message: { role: 'user', content: text } }); said(text, who); if (/look idle/.test(text)) result(who); return; }`,
+    `  if (inTurn) { out({ type: 'user', uuid: r.uuid, isReplay: true, message: { role: 'user', content: text } }); said(text, who()); if (/look idle/.test(text)) result(who()); return; }`,
     `  inTurn = true;`,
     `  out({ type: 'system', subtype: 'init', session_id: id, model: 'claude-haiku-5-5', permissionMode: process.argv.includes('--permission-mode') ? process.argv[process.argv.indexOf('--permission-mode') + 1] : 'default', claude_code_version: '2.1.330' });`,
     `  out({ type: 'user', uuid: r.uuid, isReplay: true, message: { role: 'user', content: text } });`,
     `  if (text.startsWith('PERMIT ')) {`,
     `    const tool = text.slice(7);`,
     `    const a = await ask({ subtype: 'can_use_tool', tool_name: tool, display_name: tool, input: { command: 'ls' }, description: 'List files' });`,
-    `    const reply = who + ': ' + (a?.behavior === 'allow' ? 'ALLOWED' : 'DENIED');`,
+    `    const reply = who() + ': ' + (a?.behavior === 'allow' ? 'ALLOWED' : 'DENIED');`,
     `    said(text, reply); result(reply); return;`,
     `  }`,
     // A process mid-turn, as the host reads one: taken, answered in its
     // transcript, and no result yet. Its last turn is a reply, so the board
     // takes it for idle, which is the case the host's own check is for.
-    `  said(text, who);`,
+    `  said(text, who());`,
     `  if (/look busy/.test(text)) return;`,
-    `  result(who);`,
+    `  result(who());`,
     `});`,
     `process.stdin.on('end', () => leave(0));`,
   ].join('\n'));
@@ -681,6 +696,30 @@ try {
   assert(ON(SC, 'quinn').test(a.answer ?? '') && (a.answer ?? '').endsWith(sidC), 'the seat\'s next message resumes its own conversation, not the editor\'s', a);
   eq(starts().slice(startsNow).map((s) => [s.me?.channel, flag(s, '--resume'), !!s.refused]), [[SC, sidC, false]], 'one process started for it, on its own');
 
+  // Another host's desk process in this folder (0.19.9, G1): a guest's second
+  // session of this computer's own board's agent. Its command line names a
+  // binding file of its own. The second of these has none, and is anybody's.
+  console.log('\n  another host\'s desk in the folder');
+  {
+    await until(async () => ((await desk(SB, 'quinn'))?.hosted?.held ? null : true), 8000);
+    const before = (await desk(SB, 'quinn'))?.hosted?.session_id;
+    const inRoster = async (extra, sessionId) => {
+      const p = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', '--', ...extra], { stdio: 'ignore' });
+      writeFileSync(`${CLAUDE_HOME}/sessions/${p.pid}.json`, JSON.stringify({ pid: p.pid, sessionId, cwd: canonical(REPO), kind: 'interactive', entrypoint: 'sdk-cli', startedAt: Date.now() }));
+      return p;
+    };
+    const gone = (p) => { p.kill('SIGKILL'); try { unlinkSync(`${CLAUDE_HOME}/sessions/${p.pid}.json`); } catch { /* gone */ } };
+    const theirs = await inRoster(['--mcp-config', `${FIX}/their profile/seats/other_quinn-2.0123abcd.mcp.json`], 'their-conversation');
+    await sleep(3500);
+    const d = (await desk(SB, 'quinn'))?.hosted;
+    eq([d?.held ?? null, d?.session_id === before], [null, true], 'the folder\'s desk is not held by it, and stays on its own conversation');
+    gone(theirs);
+    const plain = await inRoster([], before);
+    assert(!!await until(async () => ((await desk(SB, 'quinn'))?.hosted?.held === 'editor' ? true : null), 8000), 'one with no binding file of its own still holds the desk', (await desk(SB, 'quinn'))?.hosted);
+    gone(plain);
+    await until(async () => ((await desk(SB, 'quinn'))?.hosted?.held ? null : true), 8000);
+  }
+
   // The operator renames a seat's agent on the board (0.18.4, 2026-12-10).
   // This suite's board has no rename of its own (built beside this half), so
   // the host's work is put in its outbox directly. Its process keeps running
@@ -725,6 +764,29 @@ try {
     const next = starts().slice(startsBefore).filter((s) => !s.refused);
     eq(next.map((s) => [flag(s, '--mcp-config'), s.env?.ORCH_DESK_CONFIG, s.env?.ORCH_CHANNEL, s.env?.ORCH_AGENT]), [[newFile, newFile, SC, 'quinn-r']],
       'one process, started with the new binding file and the new names for the plugin\'s hook');
+
+    // Renamed again by the board's own route, and then the old name taken
+    // by another desk (0.19.9, R2). The seat's Claude Code was started with
+    // --mcp-config and still speaks as quinn-r; once the take drops that
+    // alias, quinn-r is the new desk. A reconnect by name would keep the
+    // headers the process started with (measured on 2.1.349), so the host
+    // hands it the server's definition from its binding file now.
+    const controls = () => (existsSync(`${STARTS}.controls`) ? readFileSync(`${STARTS}.controls`, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+    const seatPid2 = next[0]?.pid;
+    const rn = await op('/api/admin/rename/agent', { channel: SC, agent: 'quinn-r', to: 'quinn-s' });
+    eq(rn.status, 200, 'the fixture: the seat renamed quinn-s on the board');
+    assert(!!(await until(async () => { const d = await desk(SC, 'quinn-s'); return d?.hosted?.live && d.hosted.held === 'floor' ? d : null; }, 20000)), 'the fixture: the host follows the rename');
+    a = await ask(SC, 'quinn-s', 'renamed twice, still running?');
+    assert(ON(SC, 'quinn-r').test(a.answer ?? ''), 'the fixture: the same process, still speaking as quinn-r', a);
+    const ctlMark = controls().length;
+    const tk = await op('/api/floor/desk', { host_id: 'seats-host', path: TAKER, channel: SC, agent: 'quinn-r' });
+    eq(tk.status, 200, 'the fixture: another folder taken under quinn-r, the seat\'s old name', tk.body);
+    const set = await until(() => controls().slice(ctlMark).find((c) => c.pid === seatPid2 && /^mcp_/.test(c.subtype)) ?? null, 20000);
+    eq(set && [set.subtype, Object.keys(set.servers ?? {}), set.servers?.orchestratinator?.headers?.['X-Agent'], set.servers?.orchestratinator?.url],
+      ['mcp_set_servers', ['orchestratinator'], 'quinn-s', `${HOST}/mcp`], 'the seat\'s Claude Code is handed its server\'s definition from the binding file that names quinn-s');
+    a = await ask(SC, 'quinn-s', 'who are you after the take?');
+    assert(ON(SC, 'quinn-s').test(a.answer ?? ''), 'and it speaks as quinn-s from then on, by the same process', a);
+    eq(alive(seatPid2), true, 'nothing was stopped');
   }
 
   console.log('\n  what the run leaves behind');

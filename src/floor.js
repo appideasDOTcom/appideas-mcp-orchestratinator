@@ -3565,7 +3565,8 @@ export function createLive() {
    *  host's clock, so a host running two minutes ahead had its work clamped
    *  two minutes back, and an old error re-sent after new work stood again.
    *  The host says its clock at each registration (`hostSkew`); one from
-   *  before says nothing and is bounded by the board's now, as before. */
+   *  before says nothing and is bounded by the board's now, as before.
+   *  Filled from the hosts' rows at the router's start (0.19.9). */
   const hostSkew = new Map();      // hostId -> ms the host's clock is ahead of the board's
   const hostNow = (hostId) => Date.now() + (hostSkew.get(hostId) ?? 0);
   const noteWorked = (key, at, now = Date.now()) => {
@@ -3580,6 +3581,10 @@ export function createLive() {
    *  said it (0.18.6, editorOpensFor). In memory: said again at every
    *  registration. */
   const editorOpens = new Map();   // deskKey -> { session, opens }
+  /** Desks handed to VS Code with no conversation on disk to open, as their
+   *  host last said on a holder report (handed_empty, host/desk.js report):
+   *  the page settles Open in VS Code on it. In memory, like editorOpens. */
+  const handedEmpty = new Set();   // deskKey
   return {
     takes,
     waiting,
@@ -3590,6 +3595,7 @@ export function createLive() {
     apiErrorAt,
     hostSaid,
     editorOpens,
+    handedEmpty,
     reconnect,
     closing,
     unheard,
@@ -4075,6 +4081,7 @@ function applyHostEvent(store, live, hostId, ev) {
         holders: Number(ev.holders) || 0,
         clients: Number(ev.clients) || 0,
       });
+      if (ev.handed_empty === true && !ev.holder) live.handedEmpty?.add(key); else live.handedEmpty?.delete(key);
       break;
     }
     /**
@@ -5037,9 +5044,11 @@ export function buildFloor(store, live = null, sessions = null) {
 
   // Hosted desks, with whether their host is actually there to hear us.
   const hosted = new Map();
+  const owed = new Set((store.reopensOwed?.() ?? []).map((r) => key(r.channel, r.agent)));
   for (const h of store.listHostedDesks()) {
     const seen = iso(h.host_seen);
     hosted.set(key(h.channel, h.agent), {
+      reopening: owed.has(key(h.channel, h.agent)),
       host_id: h.host_id,
       host_name: h.host_name ?? h.host_id,
       host_seen: seen,
@@ -5313,6 +5322,9 @@ export function buildFloor(store, live = null, sessions = null) {
                 // placeholder the first message is filed under, so the panel is
                 // scoped from the first keystroke rather than the first reply.
                 session_id: h.sdk_session_id ?? placeholderSession(h.host_id, channel, p.agent),
+                // A reopen its host has not finished (0.19.9, P6): the
+                // conversation above may be about to change. Absent when none.
+                ...(h.reopening ? { reopening: true } : {}),
                 // Who is holding this conversation right now.
                 //
                 // A conversation is one process. When it is open in an editor,
@@ -5343,6 +5355,10 @@ export function buildFloor(store, live = null, sessions = null) {
                 // when it can): false for one that began on the floor, null
                 // when the host has not said.
                 editor_opens: editorOpensFor(live?.editorOpens?.get(k), h.sdk_session_id),
+                // Handed to VS Code with nothing on disk for it to open, and
+                // the desk's own Claude Code ended: no editor will hold it, so
+                // the page settles Open in VS Code on this, not after 90 s.
+                handed_empty: !!live?.handedEmpty?.has(k) && !h.outside_pid && !h.window_id,
                 // Terminals attached to that host's tmux session. The floor
                 // spins its attach link until this rises, so the spinner ends
                 // on a terminal really appearing rather than on a clock.
@@ -5633,6 +5649,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (who) return who.op === guest.op;
     return !store.agentOnFloor?.(channel, agent);
   };
+  /** The desks whose host has been told the board's spelling of their floor (0.19.9, G3), since this board started. */
+  const caseTold = new Set();
   const attributed = (req, channel, agent, text, bell = text === NUDGE_WORD) => {
     const desk = store.deskOperator?.(channel, agent) ?? { op: null, name: null };
     const guest = guestOf(req);
@@ -5643,6 +5661,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     });
   };
   const live = createLive();
+  // Each host's clock as it said it last (0.19.9): after a restart its held
+  // events arrive before its registration does, and were bounded by the
+  // board's now meanwhile, so a host running ahead had its work clamped back
+  // and an old error re-sent after new work could stand again (hostSkew).
+  try { for (const h of store.hostSkews?.() ?? []) live.hostSkew.set(h.host_id, h.clock_skew_ms); } catch (err) { console.error(`[floor] host clocks: ${err.message}`); }
   // A board that has just started, before its own host is back (0.17.6;
   // mobile-dev on sim1's real 20 s quit: the board answered ~5 s before
   // its host registered, every desk read host-offline, and the phone drew
@@ -5769,6 +5792,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // wait in a queue.
     const clock = Date.parse(str(req.body?.clock) ?? '');
     if (Number.isFinite(clock)) live.hostSkew.set(hostId, clock - Date.now()); else live.hostSkew.delete(hostId);
+    store.setHostSkew?.(hostId, live.hostSkew.get(hostId) ?? null);
     // Its build, its clone and the board container it found beside it: which
     // host can update this board, and whether it would be refused (issue #40).
     live.updates?.noteHost(hostId, req.body);
@@ -5784,7 +5808,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // host that predates the dialog says nothing, and gets the page's list.
       // And whether it can release a folder from another instance (seatDesk).
       // Only `true`, for the same reason.
-      live.folders.set(hostId, { at: new Date().toISOString(), roots, folders: cleanFolders(req.body.folders, roots), dialog: req.body.dialog === true, release: req.body.release === true,
+      // A folder bound here is on the floor the board has (G3, above).
+      const found = cleanFolders(req.body.folders, roots).map((x) => (req.body.renames === true && x.bound && !x.other_board ? { ...x, bound: { ...x.bound, channel: store.floorInCase(x.bound.channel) } } : x));
+      live.folders.set(hostId, { at: new Date().toISOString(), roots, folders: found, dialog: req.body.dialog === true, release: req.body.release === true,
         // Its home folder and path separator, for New team's Folders line
         // (`~/Documents/orchestratinator/<team>/` on a Mac, the real path on Windows).
         home: isAbsPath(str(req.body.home) ?? '') ? str(req.body.home) : null, sep: req.body.sep === '\\' ? '\\' : '/',
@@ -5796,8 +5822,15 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
 
     const desks = Array.isArray(req.body?.desks) ? req.body.desks : [];
     const accepted = [];
+    // A binding written by hand may name a floor in other capitals (0.19.9,
+    // G3). The board files the desk on the floor it has, and tells the host
+    // with the work a rename uses, or the host would not know its own desk
+    // in the work sent under that spelling. A host from before renames keeps
+    // its own spelling.
+    const folds = req.body?.renames === true;
     for (const d of desks) {
-      const channel = str(d?.channel);
+      const written = str(d?.channel);
+      const channel = folds ? store.floorInCase(written) : written;
       const agent = str(d?.agent);
       const cwd = str(d?.cwd);
       if (!channel || !agent || !cwd) continue;
@@ -5824,6 +5857,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         keepState: req.body?.turns === true,
       });
       store.ensurePersona(channel, agent);
+      const told = JSON.stringify([hostId, written, agent]);
+      if (channel !== written && !caseTold.has(told)) {
+        caseTold.add(told);
+        store.enqueueHostWork(hostId, written, agent, 'rename', { to: { channel, agent } });
+        live.wake(hostId);
+      }
       // What its Claude Code is waiting on, said again at every registration
       // (cleanWaiting). A host from before 0.17.6 sends no field, and is left
       // with nothing.
@@ -6443,13 +6482,41 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         sep: f?.sep ?? '/',
       };
     });
-    // The names somebody has saved, by agent id — for the dialog to show the
-    // name a desk will carry rather than ask for one. Only saved ones: an
-    // agent nobody has named is absent, which the dialog draws as "none"
-    // rather than as the name the board would derive from its id.
+    // Each agent's name, by agent id — for the dialog to show the name a desk
+    // will carry rather than ask for one. The name its nameplate shows: the
+    // one saved, else the one the board derives from its id (costmo,
+    // 0.19.9: NAME read "none" under a desk that said "Membership", and the
+    // same words in both places are how the operator confirms the agent).
+    // An id the board has never seen is absent, and the dialog says "none".
+    // A guest is given only the agents on floors it is shown (guestFloors):
+    // every id with a desk anywhere reached a guest whose card opens one
+    // building, and ids are mostly project names (QA, 0.19.9 review).
     const names = {};
-    for (const [agent, p] of Object.entries(store.listProfiles())) if (p.persona) names[agent] = p.persona;
-    res.json({ now: new Date(nowMs).toISOString(), hosts, names });
+    const guest = guestOf(req);
+    let personas = store.listPersonas?.() ?? [];
+    if (guest) {
+      const keep = guestFloors(store, guest, [...new Set(personas.map((r) => r.channel))]);
+      personas = personas.filter((r) => keep.has(r.channel));
+    }
+    for (const r of personas) if (r.persona) names[r.agent] ??= r.persona;
+    for (const [agent, p] of Object.entries(store.listProfiles())) if (p.persona && (!guest || Object.hasOwn(names, agent))) names[agent] = p.persona;
+    // The agent that last worked in each folder, so Take a desk proposes it
+    // for a folder with no binding (costmo, 2026-12-20: after a Leave the box
+    // said the folder's name, and the operator had to remember whether they
+    // had used another). A suggestion only: the folder's own binding still
+    // wins, and so does anything typed. Left out: an agent seated in another
+    // folder now (taking it here would be a move, not a return), and another
+    // operator's agent (a guest sees its own; the owner not a guest's).
+    const me = requesterOp(req);
+    const last = {};
+    for (const r of store.lastAgentsByCwd?.() ?? []) {
+      const o = store.deskOperator?.(r.channel, r.agent);
+      if ((o?.op ?? null) !== me) continue;
+      const seated = store.hostedDesk?.(r.channel, r.agent);
+      if (seated && seated.cwd !== r.cwd) continue;
+      last[r.cwd] = { agent: r.agent, channel: r.channel };
+    }
+    res.json({ now: new Date(nowMs).toISOString(), hosts, names, last });
   });
 
   // The look that closes a second session once it is in no meeting room
@@ -7200,7 +7267,16 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * it names every operator's agents.
    */
   const PUSH_LOOK_MS = Number(process.env.ORCH_PUSH_LOOK_MS) || 1500;
-  let present = null;
+  // Each app's last word, by the id it sends (`app`; '' for one that sends
+  // none). One word for them all let an idle app say the operator was away
+  // over the app they were using (0.19.9, N3).
+  const presences = new Map();
+  const presentNow = (now = Date.now()) => {
+    const words = [...presences.values()];
+    if (!words.length) return null;
+    const here = words.filter((w) => w.active && now - w.at < PRESENT_STALE_MS);
+    return { active: here.length > 0, at: Math.max(...(here.length ? here : words).map((w) => w.at)) };
+  };
   const pushNow = () => {
     const out = buildFloor(store, live, sessions);
     markNudges(out, live.nudged, Date.now(), live.nudgedAuto);
@@ -7208,7 +7284,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const auto = new Set();
     for (const c of out.channels) for (const d of c.desks) if (d.autopilot?.on) auto.add(deskKey(c.channel, d.agent));
     return pushSummary(out.needs, (channel, agent) => store.deskOperator?.(channel, agent)?.op ?? 'owner', {
-      autopilotOn: (channel, agent) => auto.has(deskKey(channel, agent)), present, walkAway: walkAwayOn(store),
+      autopilotOn: (channel, agent) => auto.has(deskKey(channel, agent)), present: presentNow(), walkAway: walkAwayOn(store),
     });
   };
   router.get('/api/push/summary', (req, res) => {
@@ -7233,7 +7309,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * The desktop app's word that its operator is at the desk (costmo,
    * 2026-12-04, by dialog: "Quiet while at the desk"): `active` is true
    * while an app window is focused and the computer has had input in the
-   * last 2 minutes, said again every 30 s. It holds PRESENT_STALE_MS. The
+   * last 2 minutes, said again every 30 s. It holds PRESENT_STALE_MS. `app`
+   * tells two apps on one board apart: the operator is at the desk while any
+   * of them says so. The
    * board's own machine only: a phone or a guest is not at this desk. Not
    * under /api/floor, so it is not the operator acting (operatorAct).
    */
@@ -7265,8 +7343,14 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   });
   router.post('/api/push/presence', auth.adminGuard, (req, res) => {
     if (req.relay) return res.status(409).json({ error: 'Only the computer the board is on says whether its operator is at the desk.', code: 'relay_local_only' });
-    present = { active: req.body?.active === true, at: Date.now() };
-    res.json({ ok: true, active: present.active });
+    const app = /^[A-Za-z0-9._-]{1,64}$/.test(req.body?.app ?? '') ? req.body.app : '';
+    const word = { active: req.body?.active === true, at: Date.now() };
+    // Set anew at the end, so the first key is the one longest unheard: an
+    // app that restarts under a new id each time cannot grow this.
+    presences.delete(app);
+    presences.set(app, word);
+    if (presences.size > 16) presences.delete(presences.keys().next().value);
+    res.json({ ok: true, active: word.active });
   });
 
   /**
@@ -7472,8 +7556,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     no_floor: (x) => `There is no floor ${x.from} on this board.`,
     no_agent: (x) => `There is no agent ${x.from} on ${x.channel}.`,
     taken: (x) => `${x.to} is already in use on this board.`,
+    // Another live id's old name (Q3, 0.19.9): "in use" with nobody of that name to be seen.
+    name_used_before: (x) => `${x.to} is ${x.holder}'s old name.`,
   };
-  const renameError = (res, code, x) => res.status(code === 'no_floor' || code === 'no_agent' ? 404 : code === 'taken' ? 409 : 400)
+  const renameError = (res, code, x) => res.status(code === 'no_floor' || code === 'no_agent' ? 404 : code === 'taken' || code === 'name_used_before' ? 409 : 400)
     .json({ error: RENAME_WORDS[code](x), code, to: x.to });
 
   router.post('/api/admin/rename/floor', auth.adminGuard, (req, res) => {
@@ -7485,7 +7571,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const refusal = renameRefusal(desks);
     if (refusal) return res.status(409).json(refusal);
     const r = store.renameFloor(from, to, req.relay?.name ?? 'operator');
-    if (r.error) return renameError(res, r.error, { from, to, channel: from });
+    if (r.error) return renameError(res, r.error, { from, to, channel: from, holder: r.holder });
     store.renamedHook?.({ channel: from, to });
     moveLive('channel', from, from, to);
     const owed = applyRename('channel', from, from, to, desks);
@@ -7510,7 +7596,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const refusal = renameRefusal(desks);
     if (refusal) return res.status(409).json(refusal);
     const r = store.renameAgent(channel, from, to, req.relay?.name ?? 'operator');
-    if (r.error) return renameError(res, r.error, { channel, from, to });
+    if (r.error) return renameError(res, r.error, { channel, from, to, holder: r.holder });
     store.renamedHook?.({ channel, agent: from, to });
     moveLive('agent', channel, from, to);
     const owed = applyRename('agent', channel, from, to, desks);
@@ -7969,6 +8055,20 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     channel = sameCase(channel, floorIds());
     agent = sameCase(agent, agentIdsOn(channel));
     if (!NAME_RE.test(agent) || !floorNameOk(channel)) return res.status(400).json({ error: NAME_WHY, code: 'bad_name' });
+    // The folder as the host last described it: the one the picker is
+    // standing in, one it listed beside it, or — for a caller with the older
+    // flat list — one the host offered. Never a path the board has not seen
+    // the host name; the host fences on its roots again regardless.
+    const folderShown = () => {
+      const shown = live.browse.get(hostId);
+      const fromPicker = shown && !shown.error
+        ? (shown.path === path || shown.requested === path ? shown.self : shown.entries.find((f) => f.path === path)) ?? null
+        : null;
+      return fromPicker ?? live.folders.get(hostId)?.folders.find((f) => f.path === path) ?? null;
+    };
+    // A guest's second session of its own board's agent (G1) takes a number
+    // here if the name is somebody else's (seatDesk), so it is not refused.
+    const numbered = req.body?.seat === true && !!guestOf(req) && !!folderShown()?.other_board;
     // A desk name another operator holds is theirs (board.relay v5): refused
     // here, in words, rather than accepted and then left unfiled when the
     // host registers it (desktop-dev's M3 walk, finding b: a 200 "release"
@@ -7976,7 +8076,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     {
       const held = store.deskOperator?.(channel, agent);
       const mineNow = (held?.op ?? null) === requesterOp(req);
-      if (held && !mineNow) {
+      if (held && !mineNow && !numbered) {
         const whose = held.op ? (held.name ?? 'a guest') : (store.ownerName?.() ?? 'the board owner');
         return res.status(403).json({ error: `${agent} on ${channel} is ${whose}'s desk. Take it under another name.`, code: 'desk_not_yours' });
       }
@@ -7986,7 +8086,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // would be refused on its MCP connect (scope() in src/relay.js, QA's
       // PR #66 L2), which Claude Code shows only as "failed" (0.19.8, G2).
       // So a guest is told here, in the same words, before anything is bound.
-      if (!held && guestOf(req) && store.agentOnFloor?.(channel, agent)) {
+      if (!held && !numbered && guestOf(req) && store.agentOnFloor?.(channel, agent)) {
         return res.status(403).json({ error: `${agent} on ${channel} is ${store.ownerName?.() ?? 'the board owner'}'s desk. Take it under another name.`, code: 'desk_not_yours' });
       }
     }
@@ -8008,15 +8108,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (!hostRow || secondsSince(iso(hostRow.last_seen), nowMs) >= HOST_STALE_SECONDS) {
       return res.status(409).json({ error: noHostWords(hostRow?.name ?? hostId), code: 'no_host' });
     }
-    // The folder as the host last described it: the one the picker is
-    // standing in, one it listed beside it, or — for a caller with the older
-    // flat list — one the host offered. Never a path the board has not seen
-    // the host name; the host fences on its roots again regardless.
-    const shown = live.browse.get(hostId);
-    const fromPicker = shown && !shown.error
-      ? (shown.path === path || shown.requested === path ? shown.self : shown.entries.find((f) => f.path === path)) ?? null
-      : null;
-    const folder = fromPicker ?? offered?.folders.find((f) => f.path === path) ?? null;
+    const folder = folderShown();
     if (!folder) {
       return res.status(409).json({ error: `That folder is not one ${hostRow.name} has shown. Open it in the picker first.`, code: 'unknown_folder' });
     }
@@ -8111,6 +8203,19 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const taken = Object.entries(profiles).filter(([, x]) => x?.persona || x?.shirt || x?.hair || x?.skin).map(([id]) => id);
     const plan = teamPlan(req.body, { channels: store.listAllChannels(), taken, titles: floorTitles() });
     if (plan.error) return res.status(400).json(plan);
+    // Try again (0.19.9, P16): the agents of a team just made that did not
+    // start, asked for again on its floor and in its folder. The whole team
+    // is sent, for each CLAUDE.md's teammates; `again.agents` names the ones
+    // to start, and one on the floor already is left alone.
+    const again = req.body?.again && typeof req.body.again === 'object' ? req.body.again : null;
+    if (again) {
+      const channel = str(again.channel);
+      if (!channel || !store.listAllChannels().includes(channel)) return res.status(404).json({ error: 'That team is not on this board now.', code: 'no_floor' });
+      const want = new Set(Array.isArray(again.agents) ? again.agents.filter((a) => typeof a === 'string') : []);
+      plan.again = plan.agents.filter((a) => want.has(a.agent) && !store.hostedDesk(channel, a.agent));
+      plan.channel = channel;
+      plan.title = floorTitles()[channel] ?? plan.title;
+    }
     const nowMs = Date.now();
     let hostRow = null;
     let base = null;
@@ -8124,6 +8229,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         return res.status(409).json({ error: `${hostRow.name} runs a build from before a team could be made in one go. Update it, or add each agent with Take a desk.`, code: 'old_host' });
       }
       base = str(req.body?.base) ?? null;
+      // Again, in the folder the team was given: the one its started agents'
+      // folders are in, which a default folder's -2 makes unknowable here.
+      if (again && !base) {
+        const sat = plan.agents.map((a) => store.hostedDesk(plan.channel, a.agent)).find((h) => h?.host_id === hostRow.host_id && h.cwd);
+        base = sat ? sat.cwd.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/, '') || null : null;
+      }
       // A full path on the host, or one under its home (`~/…`, which the
       // host expands: the board does not know the host's home).
       if (base && !isAbsPath(base) && !/^~([\\/]|$)/.test(base)) return res.status(400).json({ error: 'The team folder is a full path on the computer the team runs on.', code: 'bad_base' });
@@ -8132,13 +8243,16 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // (claimName). Before this, New team dropped only a `channel` the page
     // does not send, so a team titled with a renamed floor's old id was made
     // under a name every request read as the renamed floor.
-    const floorDropped = claimName(plan.channel);
-    const agentDropped = new Map(plan.agents.map((a) => [a.agent, claimName(plan.channel, a.agent)]));
+    const starting = plan.again ?? plan.agents;
+    const floorDropped = plan.again ? [] : claimName(plan.channel);
+    const agentDropped = new Map(starting.map((a) => [a.agent, claimName(plan.channel, a.agent)]));
     const building = str(req.body?.building);
-    store.makeFloor(plan.channel, { title: plan.title, building: building && store.listBuildings().some((b) => b.id === building) ? building : null });
-    store.wakeChannel?.(plan.channel, 'a team was made on it', 'operator');
-    if (!plan.agents.length) return res.json({ ok: true, channel: plan.channel, title: plan.title, agents: [] });
-    for (const a of plan.agents) {
+    if (!plan.again) {
+      store.makeFloor(plan.channel, { title: plan.title, building: building && store.listBuildings().some((b) => b.id === building) ? building : null });
+      store.wakeChannel?.(plan.channel, 'a team was made on it', 'operator');
+    }
+    if (!starting.length) return res.json({ ok: true, channel: plan.channel, title: plan.title, agents: [] });
+    for (const a of starting) {
       const made = !store.hasSeat(plan.channel, a.agent);
       store.ensurePersona(plan.channel, a.agent);
       // A name is kept by agent id for the whole board, so it is set only
@@ -8152,14 +8266,14 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       noteTake(live, hostRow.host_id, { path: null, channel: plan.channel, agent: a.agent, mode: 'take', made, dropped: [...floorDropped, ...agentDropped.get(a.agent)] });
     }
     const briefs = new Map(teamBriefs(plan).map((b) => [b.agent, b.brief]));
-    store.logAdmin(plan.channel, 'team.make', { target: plan.channel, detail: `${plan.title}: ${plan.agents.map((a) => a.agent).join(', ')} on ${hostRow.name}${plan.template ? ` (from ${plan.template})` : ''}` });
-    store.enqueueHostWork(hostRow.host_id, plan.channel, plan.agents[0].agent, 'team', {
+    store.logAdmin(plan.channel, 'team.make', { target: plan.channel, detail: `${plan.title}: ${starting.map((a) => a.agent).join(', ')} on ${hostRow.name}${plan.again ? ' (again)' : plan.template ? ` (from ${plan.template})` : ''}` });
+    store.enqueueHostWork(hostRow.host_id, plan.channel, starting[0].agent, 'team', {
       channel: plan.channel, title: plan.title, base,
-      agents: plan.agents.map((a) => ({ agent: a.agent, folder: a.agent, brief: briefs.get(a.agent) })),
+      agents: starting.map((a) => ({ agent: a.agent, folder: a.agent, brief: briefs.get(a.agent) })),
       open: true, queued_at: new Date(nowMs).toISOString(),
     });
     live.wake(hostRow.host_id);
-    return res.json({ ok: true, channel: plan.channel, title: plan.title, host: hostRow.name, host_id: hostRow.host_id, agents: plan.agents.map((a) => ({ agent: a.agent, name: a.name })) });
+    return res.json({ ok: true, channel: plan.channel, title: plan.title, host: hostRow.name, host_id: hostRow.host_id, agents: starting.map((a) => ({ agent: a.agent, name: a.name })) });
   });
 
   /**
@@ -8314,7 +8428,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    *  check has passed, never ahead of them (server.js's NAMES_MADE; QA, #90
    *  F1: a refused take dropped the alias, and the renamed desk's processes
    *  were then a ghost's). */
-  function claimName(channel, agent = null) {
+  function claimName(channel, agent = null, { leaving = null } = {}) {
     // What was dropped, for a refusal to put back (noteTake's `dropped`).
     const dropped = [];
     if (!store.hasAliases?.()) return dropped;
@@ -8322,10 +8436,56 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (c !== channel) { store.dropAlias(channel); dropped.push({ channel, agent: null, to: c }); }
     const a = agent ? store.resolveAlias(channel, agent).agent : agent;
     if (agent && a !== agent) { store.dropAlias(channel, agent); dropped.push({ channel, agent, to: a }); }
+    reconnectRenamed(dropped, leaving);
     return dropped;
   }
 
+  /**
+   * The renamed desks a dropped alias was still covering, asked to speak as
+   * their new names (0.19.9, R2). A rename restarts nothing, so a desk's
+   * running Claude Code keeps the MCP headers it started with, and only the
+   * alias reads them as the new names. Once a take claims the old name, the
+   * same headers are the new holder's: the renamed desk's posts and polls
+   * went to it, and so did every new MCP session the renamed desk opened,
+   * since Claude Code re-initializes a dropped session with the headers it
+   * started with, not the file on disk (measured on 2.1.349,
+   * desktop-mac-mini). So its host is asked to reconnect the desk's tools,
+   * which makes Claude Code read the binding the rename already rewrote
+   * (Desk.renew in host/desk.js). Queued here, before the take's own work
+   * (every route calls claimName before it queues that), and a host does
+   * its work one item at a time in order, so on the same host the renamed
+   * desk speaks as its new names before the old name's desk is bound. A
+   * host on another computer has its own line, and nothing waits for it.
+   *
+   * `reconnect` is a kind every host since the board-restart reconnect
+   * takes. `names` is what a host from before this does not read: such a
+   * host reconnects the server by name (mcp_reconnect), which is the same
+   * fix for every desk but one started with a binding file of its own. The
+   * desk this take moves (`leaving`) is ended by it, so it is not asked.
+   */
+  function reconnectRenamed(dropped, leaving = null) {
+    if (!dropped.length) return;
+    const nowMs = Date.now();
+    const asked = new Set();
+    for (const d of store.listHostedDesks()) {
+      const hit = dropped.some((x) => (x.agent ? d.channel === x.channel && d.agent === x.to : d.channel === x.to));
+      if (!hit || d.state === 'offline' || secondsSince(iso(d.host_seen), nowMs) >= HOST_STALE_SECONDS) continue;
+      if (leaving && d.channel === leaving.channel && d.agent === leaving.agent) continue;
+      if (!store.hostReconnects?.(d.host_id)) continue;
+      const k = deskKey(d.channel, d.agent);
+      if (asked.has(k)) continue;
+      asked.add(k);
+      store.enqueueHostWork(d.host_id, d.channel, d.agent, 'reconnect', { names: true });
+      live.wake(d.host_id);
+    }
+  }
+
   function seatDesk(res, { hostRow, folder, path, channel, agent, persona = null, personaNew = null, nowMs, open = true, via = null, fromBoard = null, seat = false, claim = false }) {
+    // A guest seating a folder that is bound to its own board (0.19.9, G1):
+    // a session here beside the desk it has there, which nothing releases.
+    // The host is the guest's own (HOST_ID_ROUTES in src/relay.js).
+    const guest = guestOf(res.req);
+    const away = seat && guest && folder.other_board ? folder.other_board : null;
     // A folder bound to another instance is released from it and seated
     // here, when the request says which instance it is leaving. It used to
     // be refused outright ("Change it there"); costmo reversed that
@@ -8335,7 +8495,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // off the folder, and the host reads the disk again before it touches
     // anything. Without it this is still a refusal, with the address in the
     // body for a caller to confirm and send back.
-    if (folder.other_board && !fromBoard) {
+    if (folder.other_board && !fromBoard && !away) {
       return res.status(409).json({
         error: `That folder is bound to ${folder.other_board}, not this instance. Taking it here releases it from there, and that has to be asked for by name (from_board).`,
         code: 'other_board', other_board: folder.other_board,
@@ -8351,7 +8511,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     }
     // Only a host that says it can: one from before this reads the work as a
     // plain take and leaves the old binding standing beside the new one.
-    if (folder.other_board && live.folders.get(hostRow.host_id)?.release !== true) {
+    if (folder.other_board && !away && live.folders.get(hostRow.host_id)?.release !== true) {
       return res.status(409).json({ error: `${hostRow.name} runs a build from before a folder could be released from another instance, so it is not asked. It can once it is updated.`, code: 'old_host' });
     }
     // A folder this instance has bound, taken under another agent, becomes
@@ -8384,14 +8544,30 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // A folder bound to another instance is released here (below), never
       // given a second desk beside the one it has there: that desk is on
       // the other instance, and nothing here could run it.
-      if (folder.other_board) return res.status(409).json({ error: `That folder is bound to ${folder.other_board}, so it has no desk on this instance to sit beside. Take it here to release it from there.`, code: 'other_board', other_board: folder.other_board });
+      if (folder.other_board && !away) return res.status(409).json({ error: `That folder is bound to ${folder.other_board}, so it has no desk on this instance to sit beside. Take it here to release it from there.`, code: 'other_board', other_board: folder.other_board });
       if (!folder.bound) {
         return res.status(400).json({ error: 'That folder is not a desk yet, so there is no agent to seat a second time. Take the desk first.', code: 'not_bound' });
       }
       if (!hostRow.seats) return res.status(409).json({ error: noSeatsWords(hostRow.name), code: 'no_seats' });
       const base = folder.bound.agent;
+      // From another board (away), a name here may be somebody else's agent:
+      // never that one, and never recorded as a session of it. An offline or
+      // retired desk of theirs reads free to nameFree, and the guest's host
+      // would then be refused the desk at registration (hostMayHold) with
+      // nothing said.
+      const others = (name) => {
+        if (!away) return false;
+        const who = store.deskOperator(channel, name);
+        return who ? who.op !== guest.op : !!(store.hostedDesk(channel, name) || store.agentOnFloor(channel, name));
+      };
       let id = base;
-      if (!store.nameFree(channel, base)) {
+      if (others(base)) {
+        id = null;
+        for (let n = 2; n < 100 && !id; n++) if (!others(`${base}-${n}`) && store.nameFree(channel, `${base}-${n}`)) id = `${base}-${n}`;
+        if (!id) return res.status(409).json({ error: `No name is free on ${channel} for another session of ${base}.`, code: 'no_name' });
+        store.unretireAgent(channel, id);
+        store.ensurePersona(channel, id);
+      } else if (!store.nameFree(channel, base)) {
         id = store.createTwin(channel, base, { forMeeting: false });
         if (!id) return res.status(409).json({ error: `No name is free on ${channel} for another session of ${base}.`, code: 'no_name' });
       } else {
@@ -8399,10 +8575,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         store.ensurePersona(channel, id);
       }
       if (claim) claimName(channel);
-      store.logAdmin(channel, 'desk.take', { target: id, detail: `a new desk at ${path}, beside ${folder.bound.channel}/${base}${via ? ` — ${via}` : ''}` });
+      // The floor and agent the folder names on its own board are not this
+      // board's to record or to act on (away): no `beside`.
+      store.logAdmin(channel, 'desk.take', { target: id, detail: `a new desk at ${path}, ${away ? `of ${base}, which it has on another instance` : `beside ${folder.bound.channel}/${base}`}${via ? ` — ${via}` : ''}` });
       store.wakeChannel(channel, `a desk was taken on it: ${id}`, 'operator');
       store.enqueueHostWork(hostRow.host_id, channel, id, 'seat', {
-        path, channel, agent: id, beside: { channel: folder.bound.channel, agent: base },
+        path, channel, agent: id, beside: away ? null : { channel: folder.bound.channel, agent: base },
         open, queued_at: new Date(nowMs).toISOString(),
       });
       live.wake(hostRow.host_id);
@@ -8455,7 +8633,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // One this take makes is taken away again if the host refuses it
     // (`made`, applyHostEvent's refusal).
     // Every check has passed: the names typed are taken (claimName).
-    const dropped = claim ? claimName(channel, agent) : [];
+    const dropped = claim ? claimName(channel, agent, { leaving: from }) : [];
     const made = !store.hasSeat(channel, agent);
     store.ensurePersona(channel, agent);
     if (persona) store.setProfile(channel, agent, { persona });
@@ -8469,9 +8647,16 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // from `from` and the window it finds, never from a flag here. The flag
     // this used to send said "resume" on every move and nothing read it.
     const release = mode === 'release' ? { board: folder.other_board } : null;
+    // The desk's own last conversation in this folder, for a take that is
+    // not a move (D2, 0.19.9): a folder beside a repository's own agent is
+    // bound with a binding of its own, and the host opened such a desk on a
+    // new conversation every time, since the folder's newest may be another
+    // desk's. This one is the desk's by its names. The host resumes it only
+    // if its transcript has turns; a host from before ignores it.
+    const own = from ? null : store.lastSessionAt?.(channel, agent, path) ?? null;
     store.enqueueHostWork(hostRow.host_id, channel, agent, 'bind', {
       path, channel, agent, import: mode === 'import' || mode === 'move', from, release,
-      open, queued_at: new Date(nowMs).toISOString(),
+      open, queued_at: new Date(nowMs).toISOString(), ...(own ? { session_id: own } : {}),
     });
     noteTake(live, hostRow.host_id, { path, channel, agent, mode, from_board: release?.board ?? null, made, dropped });
     live.wake(hostRow.host_id);
@@ -8903,6 +9088,22 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const w = str(req.body?.window);
     return w && w.length <= 64 ? w : null;
   };
+  /**
+   * A stand a room window made by being reloaded by hand (0.19.9, N3). At
+   * pagehide a reload reads as a close, so the app's page says `stand`, and
+   * the page that comes back keeps the same window id (POP_ID in
+   * src/ui/floor.js): that window speaking again is the proof it was not
+   * closed. `after`: a touch that was already on its way as the window
+   * closed lands within moments of the end, and is not that proof. In
+   * memory: a board restarted in between leaves the meeting standing.
+   */
+  const stoodBy = new Map();
+  const takeStandBack = (req, room, after = 0) => {
+    const s = stoodBy.get(room.id);
+    if (!s || s.w !== windowOf(req) || Date.now() - s.at < after) return;
+    stoodBy.delete(room.id);
+    store.unstandMeeting(room.id);
+  };
   const seeWindow = (req, id) => { const w = windowOf(req); if (w) store.seeMeetingWindow(id, w, requesterOp(req)); };
   /**
    * The window that held this meeting, still speaking in the moment before
@@ -9145,9 +9346,20 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * RESUME_SETTLE_MS after the last: a host's word that it finished and its
    * word for where the desk is now are two requests. And only a host's own
    * `conversation_gone` drops an agent: on another conversation it is absent.
+   *
+   * RESUME_WAIT_MS is timed from the later of the queueing and the last
+   * reopen its host said finished, up to RESUME_CAP_MS (0.19.9). A host
+   * reopens one desk at a time, so a large team's members queue behind each
+   * other, and behind a second reopen pressed while the first was still
+   * going: timed from the queueing alone, the last ones were marked absent
+   * while their host was still working down the line. A host that never
+   * takes the work, or takes it and says nothing, moves no line and still
+   * ends at RESUME_WAIT_MS; the cap is for a line that keeps moving and
+   * never reaches it, and is the window openReopens reads.
    */
   const RESUME_WAIT_MS = Number(process.env.ORCH_RESUME_WAIT_MS) || 90_000;
   const RESUME_SETTLE_MS = Number(process.env.ORCH_RESUME_SETTLE_MS) || 3000;
+  const RESUME_CAP_MS = Number(process.env.ORCH_RESUME_CAP_MS) || 600_000;
   function settleResumes(nowMs) {
     for (const [k, r] of live.resuming) {
       const room = store.meeting(r.room);
@@ -9162,10 +9374,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       const errors = store.recentTurns(r.channel, r.agent, { since: r.base, limit: 20 }).filter((t) => t.role === 'error');
       const said = (r.behind ? (settled ? errors.at(-1) : null) : errors[0]) ?? null;
       const other = settled && on && on !== r.from && !String(on).startsWith('host:');
-      if (!said && !other && nowMs - r.at < RESUME_WAIT_MS) continue;
+      const moved = r.host ? Date.parse(iso(store.lastReopenDone(r.host))) : NaN;
+      const until = Math.min(r.at + RESUME_CAP_MS, Math.max(r.at, Number.isFinite(moved) ? moved : 0) + RESUME_WAIT_MS);
+      if (!said && !other && nowMs < until) continue;
       live.resuming.delete(k);
       const gone = said?.code === 'conversation_gone';
-      const text = said ? said.text.replace(/^not reopened\s*[—-]\s*/, '') : other ? 'its computer opened another conversation instead' : `its computer had not reopened it after ${Math.round(RESUME_WAIT_MS / 1000)} seconds`;
+      const text = said ? said.text.replace(/^not reopened\s*[—-]\s*/, '') : other ? 'its computer opened another conversation instead' : `its computer had not reopened it after ${Math.round((until - r.at) / 1000)} seconds`;
       store.setMeetingParticipants(room.id, gone ? room.participants.filter((p) => p.agent !== r.agent) : room.participants.map((p) => (p.agent === r.agent ? { ...p, session_id: r.want, absent: true } : p)));
       store.addMeetingNote(room.id, r.agent, null, 'not_resumed', text);
       for (const w of store.meetingHeld().filter((x) => x.meeting_id === room.id && x.agent === r.agent)) {
@@ -9276,6 +9490,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (!room) return;
     markGaps(room);
     store.openMeeting(room.id);
+    takeStandBack(req, room);
     seeWindow(req, room.id);
     // `others`: windows already open on it (the other side of a shared
     // floor, 0.16.3). Such a window does not mark a desk it cannot take
@@ -9300,7 +9515,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (!room) return;
     if (heldHere(req, room)) return res.json({ ok: true, live: true, held: true, room: roomOut(room) });
     const alive = store.touchMeeting(room.id);
-    if (alive) seeWindow(req, room.id);
+    if (alive) { takeStandBack(req, room, 1500); seeWindow(req, room.id); }
     // A window is looking, even when no floor tab is: a room that ended
     // without End meeting is found here as well as from the floor's polls.
     sweep();
@@ -9352,14 +9567,6 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       if (w) store.dropMeetingWindow(room.id, w);
       return res.json({ ok: true, ended: false, left: true, ...(room.standing ? { standing: true } : {}) });
     }
-    // A room window closing in the desktop app (0.17.8; costmo: closing a
-    // meeting room's window "should stay in place and running"): the
-    // meeting stands from now on, as a phone's does, so only End meeting
-    // ends it, and the app's floor boxes it without reopening it.
-    if (!final && req.body?.stand === true && !room.ended_at && !room.standing) {
-      store.standMeeting(room.id);
-      room.standing = true;
-    }
     // A window going away while another window is still open on the room
     // (the other side of a shared floor, 0.16.3): that side leaves, and the
     // meeting goes on (costmo, 2026-11-29). End meeting ends it for both.
@@ -9367,6 +9574,17 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (!final && w && !room.ended_at) {
       store.dropMeetingWindow(room.id, w);
       if (store.otherMeetingWindows(room.id, w) > 0) return res.json({ ok: true, ended: false, left: true });
+    }
+    // A room window closing in the desktop app (0.17.8; costmo: closing a
+    // meeting room's window "should stay in place and running"): the
+    // meeting stands from now on, as a phone's does, so only End meeting
+    // ends it, and the app's floor boxes it without reopening it. Only the
+    // last window's close (0.19.9, N3): one side of a shared floor closing
+    // its own left the whole meeting standing under the other side's.
+    if (!final && req.body?.stand === true && !room.ended_at && !room.standing) {
+      store.standMeeting(room.id);
+      room.standing = true;
+      if (w) stoodBy.set(room.id, { w, at: Date.now() });
     }
     // A standing meeting (made on a phone) is not ended by a window going:
     // the phone is still driving it, and has no window to count. The last
@@ -9493,7 +9711,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     for (const x of after) {
       const h = store.hostedDesk(room.channel, x.agent);
       // `behind`: an earlier reopen of it is still on its way (settleResumes).
-      live.resuming.set(`${room.id}|${x.agent}`, { room: room.id, channel: room.channel, agent: x.agent, want: x.session_id, from: h?.sdk_session_id ?? null, base: last.get(x.agent) ?? 0, at: nowMs, behind: store.openReopens(room.channel, x.agent) > 0 });
+      live.resuming.set(`${room.id}|${x.agent}`, { room: room.id, channel: room.channel, agent: x.agent, want: x.session_id, from: h?.sdk_session_id ?? null, base: last.get(x.agent) ?? 0, at: nowMs, host: h?.host_id ?? null, behind: store.openReopens(room.channel, x.agent) > 0 });
       store.logAdmin(room.channel, 'desk.reopen', { actor: actorOf(req), target: x.agent, detail: `${x.session_id} (its meeting was reopened)` });
       // `exact`: a conversation no longer on disk is said, and the desk is
       // left on the one it has. A host from before opens the folder's newest

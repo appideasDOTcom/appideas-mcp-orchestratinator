@@ -388,7 +388,14 @@ export async function sendFile({ url, token, hostId, transfer, path, cwd, seat =
   };
   const raw = String(path ?? '').trim();
   if (!raw) return fail('no path was named');
-  const full = isAbsolute(raw) ? raw : resolve(cwd || homedir(), raw);
+  // `~` is the agent's shorthand for home, and no shell is between it and
+  // here: `~/notes.md` was read as a folder named `~` inside the desk's
+  // folder and answered "does not exist" (0.19.9 N6). Only a leading `~`
+  // alone or before a slash; `~bob/x` and `a/~/x` are names. Home is still
+  // outside the folder unless the folder holds it, so the check below
+  // decides as before.
+  const tilde = /^~(?=$|[\\/])/.test(raw) ? resolve(homedir(), raw.slice(1).replace(/^[\\/]+/, '')) : raw;
+  const full = isAbsolute(tilde) ? tilde : resolve(cwd || homedir(), tilde);
   const name = basename(full);
   // Only from the desk's own folder or the attachments it was sent (QA, PR #66
   // I4). The agent asking is the desk's own, but its board tools run unasked

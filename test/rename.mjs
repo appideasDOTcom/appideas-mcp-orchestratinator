@@ -192,6 +192,16 @@ try {
   const turnsOld = await fetch(`${HOST}/api/floor/turns?channel=lab&agent=bo`).then((x) => x.json());
   const turnsNew = await fetch(`${HOST}/api/floor/turns?channel=lab&agent=ava`).then((x) => x.json());
   eq(JSON.stringify(turnsOld.turns ?? turnsOld), JSON.stringify(turnsNew.turns ?? turnsNew), 'a page or phone route naming bo reads ava (the turns)');
+  // A host that has not followed the rename yet reports under the old names,
+  // in events as in its registration.
+  const late = await hostEvents('h1', [
+    { type: 'turn_state', channel: 'lab', agent: 'bo', session_id: 'sdk-bo', state: 'working' },
+    { type: 'turn', channel: 'lab', agent: 'bo', session_id: 'sdk-bo', role: 'assistant', text: 'said under the old name', uuid: 'late-1', at: new Date().toISOString() },
+  ]);
+  const lateRows = (await fetch(`${HOST}/api/floor/turns?channel=lab&agent=ava`).then((x) => x.json())).rows ?? [];
+  eq([late.applied, desk(await fl(), 'lab', 'ava')?.hosted?.state, lateRows.some((x) => x.text === 'said under the old name')], [2, 'working', true],
+    'a host\'s events under the old names land on ava: her state and her turn');
+  await hostEvents('h1', [{ type: 'turn_state', channel: 'lab', agent: 'bo', session_id: 'sdk-bo', state: 'idle' }]);
 
   console.log('\nan agent no host runs: told by mail');
   const rd = await op('/api/admin/rename/agent', { channel: 'lab', agent: 'dee', to: 'dot' });
@@ -251,12 +261,13 @@ try {
   console.log('\nanother id\'s old name, and a name in other capitals, are taken (0.19.8, QA #90 F4 and F6)');
   // cy is cal's old id; dot has no host, so nothing but the board refuses.
   const steal = await op('/api/admin/rename/agent', { channel: 'design', agent: 'dot', to: 'cy' });
-  eq([steal.status, steal.body.code], [409, 'taken'], 'dot renamed to cy, cal\'s old id, is refused as taken');
+  eq([steal.status, steal.body.code, steal.body.error], [409, 'name_used_before', 'cy is cal\'s old name.'], 'dot renamed to cy, cal\'s old id, is refused, naming whose old name it is (0.19.9, Q3: not "in use" with nobody of that name to be seen)');
   eq((await mcp('design', 'cy', 'whoami', {}, { fresh: true })).agent, 'cal', '…and cy still reaches cal');
-  eq((await op('/api/admin/rename/agent', { channel: 'design', agent: 'dot', to: 'CY' })).body.code, 'taken', 'so is CY, the old id in other capitals');
+  eq((await op('/api/admin/rename/agent', { channel: 'design', agent: 'dot', to: 'CY' })).body.code, 'name_used_before', 'so is CY, the old id in other capitals');
   eq((await op('/api/admin/rename/agent', { channel: 'design', agent: 'dot', to: 'BO' })).body.code, 'taken', 'dot renamed BO beside bo is refused as taken');
   await mcp('spare', 'sp', 'whoami');
-  eq((await op('/api/admin/rename/floor', { channel: 'spare', to: 'lab' })).body.code, 'taken', 'a floor renamed to lab, design\'s old id, is refused as taken');
+  const labOld = (await op('/api/admin/rename/floor', { channel: 'spare', to: 'lab' })).body;
+  eq([labOld.code, labOld.error], ['name_used_before', 'lab is design\'s old name.'], 'a floor renamed to lab, design\'s old id, is refused, naming whose (Q3)');
   eq((await op('/api/admin/rename/floor', { channel: 'spare', to: 'Design' })).body.code, 'taken', 'and one renamed Design beside design');
   eq([(await mcp('lab', 'bo', 'whoami', {}, { fresh: true })).channel, desk(await fl(), 'design', 'dot') ? 'dot' : null], ['design', 'dot'], 'nothing refused changed anything: lab is still design, dot still dot');
   eq((await op('/api/admin/rename/agent', { channel: 'spare', agent: 'sp', to: 'SP' })).status, 200, 'an agent may change its own capitals');
@@ -332,7 +343,7 @@ try {
   await register('h1', [
     { channel: 'lab', agent: 'ava', cwd: '/repo/bo', session_id: 'sdk-bo', window: 'proc:11', window_open: '1' },
     { channel: 'lab', agent: 'cal', cwd: '/repo/cy', session_id: 'sdk-cy', window: 'proc:12', window_open: '1' },
-  ]).then(() => fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: J({ host_id: 'h1', name: 'h1', protocol: PROTOCOL, renames: true, roots: ['/repo'], folders: [{ path: '/repo/fresh', name: 'fresh', depth: 1, bound: null }], desks: [
+  ]).then(() => fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: J({ host_id: 'h1', name: 'h1', protocol: PROTOCOL, renames: true, reconnect: true, roots: ['/repo'], folders: [{ path: '/repo/fresh', name: 'fresh', depth: 1, bound: null }], desks: [
     { channel: 'lab', agent: 'ava', cwd: '/repo/bo', session_id: 'sdk-bo', window: 'proc:11', window_open: '1' },
     { channel: 'lab', agent: 'cal', cwd: '/repo/cy', session_id: 'sdk-cy', window: 'proc:12', window_open: '1' },
   ] }) }));
@@ -340,6 +351,14 @@ try {
   eq([tookAgent.status, tookAgent.body.mode, tookAgent.body.agent], [200, 'take', 'cal'], 'the fixture: a take of the name cal on studio goes through');
   eq((await mcp('studio', 'cal', 'whoami', {}, { fresh: true })).agent, 'cal', 'a take that goes through drops the agent\'s alias: cal is cal');
   eq((await mcp('studio', 'cy', 'whoami', {}, { fresh: true })).agent, 'cam', 'and only that one: cy is still cam');
+  // The renamed desk's Claude Code still speaks as cal, which is the new
+  // desk's name now (0.19.9, R2): its host is asked to reconnect its tools
+  // as the names it has, ahead of the bind of the new cal.
+  const tookWork = await work('h1');
+  const renew = tookWork.filter((i) => i.kind === 'reconnect' && i.payload?.names === true);
+  eq(renew.map((i) => [i.channel, i.agent]), [['studio', 'cam']], 'a take of cal asks cam\'s host to reconnect cam\'s tools as its new names (reconnect, names)');
+  const bindAt = tookWork.findIndex((i) => i.kind === 'bind' && i.agent === 'cal');
+  assert(bindAt >= 0 && tookWork.indexOf(renew[0]) < bindAt, '…queued before the host is asked to bind the new cal');
 
   console.log('\na take the host refuses puts the old name back (0.19.8, QA #90 F1b)');
   // Read off renamed[], not by a call as the name: a call as dee now would
@@ -347,11 +366,17 @@ try {
   const aliasOf = async (kind, channel, from) => ((await fl()).renamed ?? []).find((x) => x.kind === kind && (kind === 'channel' || x.channel === channel) && x.from === from)?.to ?? null;
   const tookDee = await op('/api/floor/desk', { host_id: 'h1', path: '/repo/fresh', channel: 'studio', agent: 'dee' });
   eq([tookDee.status, await aliasOf('agent', 'studio', 'dee')], [200, null], 'the fixture: a take of dee (dot\'s old id) goes through, and dee is nobody\'s old name');
+  eq((await work('h1')).filter((i) => i.kind === 'reconnect' && i.payload?.names === true).length, 0, 'dot, which no host runs, asks no host to reconnect anything');
   await hostEvents('h1', [{ type: 'error', channel: 'studio', agent: 'dee', code: 'bind_failed', message: 'could not bind (rename test)', taking: { channel: 'studio', agent: 'dee' } }]);
   eq((await mcp('studio', 'dee', 'whoami', {}, { fresh: true })).agent, 'dot', 'the host refuses it: dee is dot\'s old name again');
   assert(!desk(await fl(), 'studio', 'dee'), '…and no desk dee is left on the floor');
   const tookDesign = await op('/api/floor/desk', { host_id: 'h1', path: '/repo/fresh', channel: 'design', agent: 'zed' });
   eq([tookDesign.status, await aliasOf('channel', null, 'design')], [200, null], 'the fixture: a take onto design (studio\'s old id) goes through, and design is nobody\'s old name');
+  {
+    const runs = (await fl()).channels.find((c) => c.channel === 'studio')?.desks.filter((d) => d.hosted?.host_id === 'h1' && d.hosted?.live).map((d) => d.agent).sort() ?? [];
+    const asked = (await work('h1')).filter((i) => i.kind === 'reconnect' && i.payload?.names === true).map((i) => [i.channel, i.agent]);
+    eq([runs.length > 0, asked.sort()], [true, runs.map((a) => ['studio', a])], 'a floor\'s old id taken: every desk h1 runs on studio is asked to reconnect as its new names');
+  }
   await hostEvents('h1', [{ type: 'error', channel: 'design', agent: 'zed', code: 'bind_failed', message: 'could not bind (rename test)', taking: { channel: 'design', agent: 'zed' } }]);
   eq((await mcp('design', 'bo', 'whoami', {}, { fresh: true })).channel, 'studio', 'the host refuses it: design is studio\'s old name again');
   const team = await op('/api/floor/team', { title: 'lab' });
@@ -377,6 +402,18 @@ try {
   const capTeam = await op('/api/floor/team', { title: 'spare' });
   eq([capTeam.status, capTeam.body.channel], [200, 'spare-2'], 'a New team named spare beside Spare is spare-2');
 
+  console.log('\na take that moves the renamed desk itself onto its old name (0.19.9, R2)');
+  const h3 = (agent) => fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: J({ host_id: 'h3', name: 'h3', protocol: PROTOCOL, renames: true, reconnect: true, roots: ['/repo3'], folders: [{ path: '/repo3/pat', name: 'pat', depth: 1, bound: { channel: 'solo', agent } }], desks: [{ channel: 'solo', agent, cwd: '/repo3/pat', session_id: 'sdk-pat', window: 'proc:31', window_open: '1' }] }) });
+  await h3('pat');
+  eq((await op('/api/admin/rename/agent', { channel: 'solo', agent: 'pat', to: 'patty' })).status, 200, 'the fixture: pat renamed patty');
+  await hostEvents('h3', [{ type: 'renamed', channel: 'solo', agent: 'patty', from: { channel: 'solo', agent: 'pat' } }]);
+  await h3('patty');
+  await work('h3');
+  const home = await op('/api/floor/desk', { host_id: 'h3', path: '/repo3/pat', channel: 'solo', agent: 'pat' });
+  const homeWork = await work('h3');
+  eq([home.status, home.body.mode, (await fl()).renamed?.some((x) => x.channel === 'solo' && x.from === 'pat') ?? false, homeWork.some((i) => i.kind === 'bind' && i.agent === 'pat')],
+    [200, 'move', false, true], 'the fixture: patty\'s own folder taken as pat is a move, which drops the alias and asks the host to bind');
+  eq(homeWork.filter((i) => i.kind === 'reconnect' && i.payload?.names === true).length, 0, 'the desk the take moves is not asked to reconnect: the take ends it anyway');
   console.log('\na floor renamed keeps its Teams layout readable (0.19.8, QA #90 T3)');
   await mcp('cols', 'c1', 'whoami');
   await mcp('lay', 'l1', 'whoami');

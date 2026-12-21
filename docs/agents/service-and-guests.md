@@ -109,9 +109,24 @@ This repo's half of M1:
     service says so.
   - **A room's note names both operators** when both are in it.
   - **Bringing an existing agent in is the release path** (Take a desk on a
-    folder bound to the guest's own board). A second session for such a
-    folder is not built: the board refuses a seat for an `other_board`
-    folder.
+    folder bound to the guest's own board), or a second desk beside it
+    (0.19.9, G1: New desk here, a guest's only). The second is a seat on the
+    guest's computer (`--mcp-config`), so the folder's binding and the desk on
+    the guest's own board are left as they are. It is named for the folder's
+    agent, numbered where somebody else holds that name on the floor, and the
+    board records nothing of the guest's own floor's name. The own board's
+    host does not count the seat's Claude Code as somebody holding its desk
+    (`othersSeats` in `host/claude.js`: a `sdk-cli` process whose command line
+    names a binding file under `seats/`; `ps`, or PowerShell on Windows).
+    A host from before 0.19.9 on the own board reads it "held elsewhere"
+    while the seat's process runs.
+- **A floor named in other capitals is that floor** (0.19.9, G3), at the
+  doors that take a name from a binding (`CASE_DOORS` in `src/server.js`:
+  `/mcp`, `/api/ingest`, `/api/host/*`) and in a tool's `channel` argument,
+  ahead of the guest's scope. Before, a guest's `Alpha` was a new floor in
+  the default building. A host that registers such a desk is queued `rename`
+  work, or it would not know its desk in the work sent under the board's
+  spelling; a host from before renames keeps its own.
 - **M3, an agent sends another a file** (contract board.files; costmo's
   decision 21; [`docs/service/board-files.md`](../../docs/service/board-files.md)).
   - The `send_file` board tool takes no channel or agent: the sender is

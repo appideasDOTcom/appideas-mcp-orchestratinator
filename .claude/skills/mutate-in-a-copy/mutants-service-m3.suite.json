@@ -10,8 +10,8 @@
   "files: a relative path read from the home folder",
   "service",
   "host/uploads.js",
-  "  const full = isAbsolute(raw) ? raw : resolve(cwd || homedir(), raw);",
-  "  const full = isAbsolute(raw) ? raw : resolve(homedir(), raw);"
+  "  const full = isAbsolute(tilde) ? tilde : resolve(cwd || homedir(), tilde);",
+  "  const full = isAbsolute(tilde) ? tilde : resolve(homedir(), tilde);"
  ],
  [
   "files: any host may send a transfer's bytes",
@@ -94,7 +94,7 @@
   "walk b: a held name is taken",
   "service",
   "src/floor.js",
-  "      if (held && !mineNow) {\n        const whose",
+  "      if (held && !mineNow && !numbered) {\n        const whose",
   "      if (false) {\n        const whose"
  ],
  [

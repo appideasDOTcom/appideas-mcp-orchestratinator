@@ -87,8 +87,8 @@
   "a seat's watch takes the folder's other conversations",
   "seats",
   "host/index.js",
-  "(desk.seat ? ours.get(s.pid) === desk : !ours.has(s.pid) || ours.get(s.pid) === desk)",
-  "(!ours.has(s.pid) || ours.get(s.pid) === desk)"
+  "(desk.seat ? ours.get(s.pid) === desk : ours.get(s.pid) === desk || (!ours.has(s.pid) && !this.theirSeats.has(s.pid)))",
+  "(ours.get(s.pid) === desk || (!ours.has(s.pid) && !this.theirSeats.has(s.pid)))"
  ],
  [
   "event batches go out side by side",

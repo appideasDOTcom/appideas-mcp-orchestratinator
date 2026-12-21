@@ -1,0 +1,30 @@
+[
+ [
+  "0.19.9: NAME reads only saved names (costmo's NAME = the desk's name)",
+  "floor",
+  "src/floor.js",
+  "    for (const r of personas) if (r.persona) names[r.agent] ??= r.persona;\n",
+  ""
+ ],
+ [
+  "0.19.9 review: a guest's `last` holds another operator's agents (no operator filter)",
+  "service",
+  "src/floor.js",
+  "      if ((o?.op ?? null) !== me) continue;\n",
+  ""
+ ],
+ [
+  "0.19.9 review: a guest's `names` holds every floor's agents (no guestFloors cut)",
+  "service",
+  "src/floor.js",
+  "      personas = personas.filter((r) => keep.has(r.channel));\n",
+  ""
+ ],
+ [
+  "0.19.9 review narrow: a saved name reaches a guest for an agent it is not shown",
+  "service",
+  "src/floor.js",
+  "if (p.persona && (!guest || Object.hasOwn(names, agent))) names[agent] = p.persona;",
+  "if (p.persona) names[agent] = p.persona;"
+ ]
+]

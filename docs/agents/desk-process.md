@@ -345,7 +345,10 @@ on was measured on 2.1.330 before it was built
   `host/agent.js`; task 348 F7), and a desk is stopped with `taskkill /T
   /F` so its tool's tree goes with it (`Agent.kill`, F5). One process
   escapes: one Git Bash's `exec` has already detached from Claude Code's
-  tree (pc-developer, measured; a Job object would reach it, not built).
+  tree (pc-developer, measured). A Job object per desk was built in 0.19.9
+  and ruled back: on real Claude Code no job setting ends it on a Leave or
+  a quit alone (`docs/backlog.md`, "Ending a Windows desk's background
+  work").
   The supervisor (`host/supervise.mjs`) holds a one-per-user lock (a named
   pipe) and stops the host when the process that started it is gone, which
   is what Task Scheduler's End does to it (F3). **Every console program

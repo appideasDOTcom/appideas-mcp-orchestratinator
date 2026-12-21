@@ -35,10 +35,10 @@
   "    return splitAttached(note?.text);"
  ],
  [
-  "P14c: any note read as a file, waiting on one or not",
+  "N2: only a note waiting on a file is drawn as the file",
   "floor",
   "src/ui/floor.js",
-  "note?.waits === 'file' ? /^",
-  "note ? /^"
+  "const m = /^[0-9a-f]{24}\\/([^\\n/\\\\]+)$/.exec(String(note?.text ?? ''));",
+  "const m = note?.waits === 'file' ? /^[0-9a-f]{24}\\/([^\\n/\\\\]+)$/.exec(String(note.text ?? '')) : null;"
  ]
 ]

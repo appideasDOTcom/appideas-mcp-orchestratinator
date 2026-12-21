@@ -57,11 +57,14 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { claudeConfigPath, folderKeyIn, header, isUnder, originOf } from './identity.js';
-import { canonical } from './claude.js';
+import { canonical, CLAUDE as FOUND } from './claude.js';
+import { claudeCommand } from './plan.js';
 import { bounded } from './exec.js';
 
 const run = bounded;
-const CLAUDE = process.env.ORCH_HOST_CLAUDE ?? 'claude';
+// The Claude Code the host found (host/claude.js): a bare `claude` finds no
+// claude.cmd on Windows, which is all an npm install has (0.19.9).
+const CLAUDE = FOUND;
 /** A ceiling, not an estimate: `mcp add` and `mcp remove` measured at well
  *  under a second (2026-09-09). Sixty seconds is for a machine that is busy
  *  or a Claude Code that is updating itself on the way up. */
@@ -86,9 +89,9 @@ const lastLine = (s) => String(s ?? '').trim().split('\n').filter((l) => l.trim(
 
 async function cli(args, dir) {
   try {
-    const { stdout } = await run(CLAUDE, args, {
+    const { stdout } = await run(...claudeCommand(CLAUDE, args, {
       cwd: dir, env: cliEnv(), timeout: MCP_CLI_TIMEOUT_MS, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    }));
     return { ok: true, out: lastLine(stdout) };
   } catch (e) {
     return {

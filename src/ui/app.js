@@ -3479,9 +3479,14 @@ function freezeWords(machine) {
  * site-designer's phone line (L6, as amended in 8025), with the offline
  * clause of the desktop's L1.
  */
-const REFUSAL_CODES = new Set(['license_elsewhere']);
+// A guest's board its owner has paused (0.19.9, N1; service.tunnel v11 and
+// v17, both 403 with nothing but the code): an answer too, lifted by the
+// next request that passes, so the held poll is what notices it.
+const PAUSED_CODES = new Set(['sharing_paused', 'invitation_paused']);
+const REFUSAL_CODES = new Set(['license_elsewhere', ...PAUSED_CODES]);
 function refusalOf(status, body) {
   if (status !== 403 || !body || !REFUSAL_CODES.has(body.error)) return null;
+  if (PAUSED_CODES.has(body.error)) return { code: body.error, licensed: null, several: false };
   const lb = body.licensed_board && typeof body.licensed_board === 'object' ? body.licensed_board : null;
   const name = typeof lb?.name === 'string' && lb.name.trim() ? lb.name.trim() : null;
   // service.tunnel v32 (seat packs, costmo 2026-12-06): an account may
@@ -3502,6 +3507,9 @@ function refusalOf(status, body) {
   return { code: body.error, licensed: lb ? { name, online: lb.online !== false } : null, several: Number.isFinite(total) && total > 1 && Number.isFinite(used) && used >= total };
 }
 function refusalWords(ref, machine) {
+  // The desktop's words for a guest (guest-sessions.ts) and the phone's.
+  if (ref?.code === 'sharing_paused') return 'Its owner has paused sharing. Nothing has been deleted.';
+  if (ref?.code === 'invitation_paused') return 'Its owner\u2019s invitations are paused until their plan is renewed.';
   if (ref?.several) return `All your seats are in use. To use ${machine ? machine : 'this board\u2019s computer'} from here, choose Move seat here in its Orchestratinator app\u2019s Settings.`;
   const where = ref?.licensed?.name ?? 'another computer';
   const offline = ref?.licensed?.name && ref.licensed.online === false ? ', which is offline' : '';
@@ -3905,7 +3913,9 @@ el.dlgBody.addEventListener('click', (e) => {
       readDeskForm();
       const body = { ...takeBody(ui.deskForm, { seat: true }), ...newFloorBuilding(ui.deskForm) };
       rememberDir(localStorage, body.host_id, ui.deskForm.listing?.parent ?? null);
-      const beside = ui.deskForm.listing?.self?.bound ?? null;
+      // A folder bound to another instance names a desk there, not here: no
+      // refusal to read off this board's desk of the same name.
+      const beside = ui.deskForm.listing?.self?.other_board ? null : ui.deskForm.listing?.self?.bound ?? null;
       const hostName = (ui.deskForm.hosts ?? []).find((h) => h.host_id === body.host_id)?.name ?? null;
       act(async () => {
         const before = beside ? await lastTurnIdOf(beside.channel, beside.agent) : null;
@@ -4206,7 +4216,7 @@ function typedName(fm) {
   return raw && id && raw !== id && idFrom(raw) === id ? raw.slice(0, 40) : null;
 }
 
-/** The NAME line: the agent's saved name, else the one being typed for it. */
+/** The NAME line: the agent's name on the board, else the one being typed for it. */
 const nameShown = (fm) => savedName(fm.names, agentIdOf(fm)) ?? typedName(fm) ?? (agentKey(fm) && !agentIdOf(fm) ? agentKey(fm).slice(0, 40) : null);
 
 /** Where this browser keeps the folder the last choice was made in, per host. */
@@ -4335,6 +4345,21 @@ function settleIds(fm) {
   if (floorId) fm.newChannel = floorId;
 }
 
+/**
+ * The agent that last worked in a folder with no binding, or null: the board's
+ * `last` (GET /api/floor/folders), keyed by the folder as the desk's host
+ * reported it. Proposed in place of the folder's name (costmo, 2026-12-20:
+ * after a Leave the box said `appideas-membership` for the folder membership
+ * had worked in, and the operator had to remember which name was used). A
+ * trailing separator is not a different folder.
+ */
+function lastAgentAt(last, path) {
+  if (!last || typeof path !== 'string' || !path) return null;
+  const bare = path.replace(/[\\/]+$/, '');
+  const hit = last[path] ?? last[bare] ?? last[`${bare}/`] ?? last[`${bare}\\`] ?? null;
+  return hit && typeof hit.agent === 'string' && hit.agent ? hit : null;
+}
+
 /** The folder's last segment, on either machine's separators. */
 const folderNameOf = (self, path) => self?.name || String(path ?? '').split(/[\\/]/).filter(Boolean).pop() || '';
 
@@ -4362,7 +4387,7 @@ function takeBody(fm, { seat = false } = {}) {
   // Words that make no id go as typed, and the board names them.
   const agentText = !agent && agentKey(fm) ? { agent_text: agentKey(fm) } : {};
   const channelText = !channel && channelKey(fm) ? { channel_text: channelKey(fm) } : {};
-  return { host_id: fm.hostId, path: fm.path, channel, agent, open: true, ...agentText, ...channelText, ...(named ? { persona_new: named } : {}), ...(seat ? { seat: true } : {}), ...(leaving ? { from_board: leaving } : {}) };
+  return { host_id: fm.hostId, path: fm.path, channel, agent, open: true, ...agentText, ...channelText, ...(named ? { persona_new: named } : {}), ...(seat ? { seat: true } : {}), ...(leaving && !seat ? { from_board: leaving } : {}) };
 }
 
 /**
@@ -4548,6 +4573,10 @@ function moveOutcome(floor, { channel, agent, to, fromAgent = null }, beforeId) 
  * all floors, where no floor is being looked at, a bound folder still
  * proposes its own.
  *
+ * A folder with no binding proposes the agent that last worked in it, and,
+ * opened from all floors, that agent's floor if it is still there
+ * (lastAgentAt; costmo, 2026-12-20). Its name otherwise.
+ *
  * A folder bound to another instance proposes no floor: the floor it names
  * is that instance's, and the dialog starts on the floor it was opened
  * from, like an unbound folder (costmo, 2026-11-08, asked both ways: "The
@@ -4559,8 +4588,9 @@ function takeListing(fm, got) {
   if (fm.prefilled !== fm.path) {
     const b = got.self?.bound ?? null;
     if (b && got.self?.other_board) fm.agent = b.agent;
-    else if (!fm.agentTyped) fm.agent = b ? b.agent : idFrom(folderNameOf(got.self, fm.path));
-    if (!fm.wantChannel) { if (b && !got.self?.other_board) fm.channel = b.channel; }
+    else if (!fm.agentTyped) fm.agent = b ? b.agent : (lastAgentAt(fm.last, fm.path)?.agent ?? idFrom(folderNameOf(got.self, fm.path)));
+    const was = b ? null : lastAgentAt(fm.last, fm.path);
+    if (!fm.wantChannel) { if (b && !got.self?.other_board) fm.channel = b.channel; else if (was && !fm.agentTyped && (fm.floors ?? []).includes(was.channel)) fm.channel = was.channel; }
     else if (!fm.channel) fm.channel = fm.wantChannel;
     fm.prefilled = fm.path;
   }
@@ -4621,7 +4651,7 @@ function takeListing(fm, got) {
 function deskDialog({ channel = null, hostId = null, path = null } = {}) {
   ui.dlgCtx = { kind: 'desk' };
   ui.deskForm = {
-    hosts: null, names: {}, hostId, path, listing: null, waiting: false, seq: 0,
+    hosts: null, names: {}, last: {}, hostId, path, listing: null, waiting: false, seq: 0,
     // picking: null | 'asking' | 'open' — where the host's own dialog has got
     // to. listMode: the page's list is drawn although the host has a dialog,
     // because that dialog failed, and pickError is what it said.
@@ -4650,10 +4680,15 @@ async function loadFolders() {
     const v = ui.state?.viewer;
     fm.hosts = (json.hosts ?? []).map((h) => (v?.remote && v.role !== 'guest' ? { ...h, dialog: false } : h));
     fm.names = json.names ?? {};
+    fm.last = json.last ?? {};
+    // The floors there are now: a last floor that has gone is not proposed
+    // (a take onto it would make it again).
+    fm.floors = pickable(ui.state?.channels);
     fm.error = null;
   } catch (e) {
     fm.hosts = [];
     fm.names = {};
+    fm.last = {};
     fm.error = `Could not read the host list — ${e.message}`;
   }
   if (ui.dlgCtx?.kind !== 'desk' || ui.deskForm !== fm) return;
@@ -4947,8 +4982,12 @@ function renderDeskDialog({ opening = false } = {}) {
   // answers to its name here is read off the board's own copy of the floor.
   const nameTaken = !!bound && (ui.state?.channels ?? []).find((c) => c.channel === channelNow)?.agents?.some((a) => a.agent === bound.agent && !a.retired);
   // Offered for the folder's own agent only: under another name it is a move.
-  const seat = self && !self.other_board && !renamed ? seatOffer(bound, channelNow, host, nameTaken) : null;
-  if (seat && !fm.error) notes.push(esc(seat.why ?? seat.note));
+  // A guest has it for a folder bound to its own board too (0.19.9, G1):
+  // the button alone, beside Release and its sentence.
+  const away = !!self?.other_board && ui.state?.viewer?.role === 'guest';
+  const offered = self && (!self.other_board || away) && !renamed ? seatOffer(bound, channelNow, host, nameTaken) : null;
+  const seat = offered && away ? { ...offered, note: offered.why ?? '' } : offered;
+  if (seat && !fm.error && !away) notes.push(esc(seat.why ?? seat.note));
   openDialog(`
     <div class="dlg-head"><h3>${title}</h3></div>
     <p class="dlg-sub">${native ? 'choose' : 'open'} the folder your agent lives in, then pick its floor</p>

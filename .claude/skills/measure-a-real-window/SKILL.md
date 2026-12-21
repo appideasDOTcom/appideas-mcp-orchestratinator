@@ -1655,4 +1655,8 @@ same path picks up an old conversation with `--continue`.
   **walk-the-service**.
 - **`files-e2e.sh`** (0.19.4; it starts and ends its own board and host, about
   a minute) runs **`files-e2e.mjs`**: `send_file` between two real Claude Code desks (10 of
-  10, 2026-11-25).
+  10, 2026-11-25). The `CLAUDE_CONFIG_DIR` it runs with needs the floor
+  plugin installed (desktop-mac-mini, 0.19.8 review): without it the board
+  gets no chat rows and "the receiver is up" fails, while the truth is in
+  `<config>/projects/*-b-<agent>/*.jsonl`. A reader for those is in the
+  desktop repo's meeting-room-walks, "Walks a QA round asked of the mini".

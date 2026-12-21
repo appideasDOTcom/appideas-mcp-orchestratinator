@@ -17,8 +17,8 @@ import { spawn, execFileSync } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync, symlinkSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync, symlinkSync, statSync, copyFileSync, linkSync } from 'node:fs';
+import { join, resolve, dirname } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
 import { dialogCommand, hasDialog, startFor, readAnswer, pickIsStale, parentPort, readParentAnswer, askParent, dialogBackend } from '../host/dialog.js';
 import { ATTACHED_HEADER, withAttachments, heldNoteText, retentionDays, sweepUploads, fetchUpload, sendFile, grantOldUploads } from '../host/uploads.js';
@@ -1841,6 +1841,98 @@ try {
   assert(await until(() => (/dropped desk .*\/pane /.test(host.log) && !pidIn(paneDir) ? true : null), 10000),
     'a desk whose binding is gone is dropped, and its Claude Code ends with it');
 
+  // 0.19.9, three faults left from 0.18.6's review (docs/backlog.md, "Left
+  // from 0.18.6's review"), each on a folder of its own so host-section.sh
+  // runs the section alone.
+  console.log('\n  handoffs: the window stepped aside for closes, a slow VS Code, nothing to hand over (0.19.9)');
+  {
+    const settleDesk = async (agent) => {
+      const dir = `${FIX}/repo-${agent}`;
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(`${dir}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': agent, 'X-Orchestratinator-Key': KEY } } } }, null, 2));
+      eq((await json('/api/floor/rescan', {})).status, 200, `the fixture: ${agent}'s folder is found`);
+      assert(await until(async () => (deskOf(await floor(), agent)?.hosted?.live === true ? true : null), 10000), `the fixture: and hosted`);
+      return dir;
+    };
+    const saidIn = (dir, id, uuid, content, at = Date.now()) => {
+      mkdirSync(join(transcriptOf(dir, id), '..'), { recursive: true });
+      appendFileSync(transcriptOf(dir, id), `${JSON.stringify({ type: 'user', uuid, timestamp: new Date(at).toISOString(), sessionId: id, message: { role: 'user', content } })}\n`);
+    };
+    const hostedOf = async (agent) => deskOf(await floor(), agent)?.hosted ?? {};
+    const outside = (dir, id, name) => {
+      const p = spawn('sleep', ['300'], { stdio: 'ignore' });
+      rosterEntry(p.pid, dir, id, name);
+      return () => { p.kill(); dropRosterEntry(p.pid); };
+    };
+    const editorLog = () => (existsSync(`${FIX}/editor.log`) ? readFileSync(`${FIX}/editor.log`, 'utf8') : '');
+
+    // P1: a desk that stepped aside for a conversation begun in VS Code, with
+    // a terminal left open on an old conversation in the same folder. When
+    // VS Code's closes, the desk stays on the conversation it stepped aside
+    // for, as one handed over does (F11): it moved to the silent terminal's.
+    const asideDir = await settleDesk('settle-aside');
+    eq((await json('/api/floor/open', { channel: CH, agent: 'settle-aside' })).status, 200, 'the fixture: the floor starts its Claude Code, as New team does');
+    assert(!!(await until(() => pidIn(asideDir), 10000)) && !!(await heldBy('settle-aside', 'floor', undefined, 10000)), 'the fixture: held by the floor, nobody having spoken to it');
+    saidIn(asideDir, 'quiet-settle-1', 'qs-1', 'an hour ago', Date.now() - 3_600_000);
+    const closeQuiet = outside(asideDir, 'quiet-settle-1', 'a terminal');
+    await sleep(50);
+    const closeVsc = outside(asideDir, 'vsc-settle-1', 'VS Code');
+    await sleep(2500);
+    saidIn(asideDir, 'vsc-settle-1', 'vs-1', 'hello from VS Code');
+    assert(!!(await heldBy('settle-aside', 'editor', 'vsc-settle-1', 15000)), 'the fixture: the desk stepped aside for the conversation begun in VS Code');
+    closeVsc();
+    await sleep(3500);
+    const afterClose = await hostedOf('settle-aside');
+    eq([afterClose.held ?? null, afterClose.session_id], [null, 'vsc-settle-1'], 'VS Code closed with a silent terminal still open in the folder: the desk stays on the conversation it stepped aside for, not the terminal\'s (P1)');
+    closeQuiet();
+
+    // P3: Open in VS Code waits between the folder and the link (3 s on a
+    // Mac), and every other desk's messages on the host waited behind it.
+    // The editor's stand-in is made slow for these rows.
+    const slowDir = await settleDesk('settle-slow');
+    await settleDesk('settle-other');
+    nextFreshId('slow-settle-1');
+    let mark = await lastId('settle-slow');
+    eq((await chat('settle-slow', 'the one to hand over')).status, 200, 'the fixture: a message to the desk to be handed over');
+    assert(!!(await until(async () => (await newRows(mark, 'settle-slow')).find((r) => r.role === 'assistant') ?? null, 15000)), 'the fixture: answered, so it has a conversation on disk');
+    nextFreshId('other-settle-1');
+    mark = await lastId('settle-other');
+    eq((await chat('settle-other', 'good morning')).status, 200, 'the fixture: a message to another desk on the same host');
+    assert(!!(await until(async () => (await newRows(mark, 'settle-other')).find((r) => r.role === 'assistant') ?? null, 15000)), 'the fixture: answered');
+    const editorWas = readFileSync(`${FIX}/editor`, 'utf8');
+    writeFileSync(`${FIX}/editor`, `#!/bin/sh\nsleep 6\necho "$@" >> ${JSON.stringify(`${FIX}/editor.log`)}\n`);
+    try {
+      const logAt = editorLog().length;
+      eq((await json('/api/floor/handback', { channel: CH, agent: 'settle-slow' })).status, 200, 'the fixture: Open in VS Code is pressed');
+      assert(await until(() => (pidIn(slowDir) ? null : true), 10000), 'the fixture: the desk\'s Claude Code has ended for it');
+      mark = await lastId('settle-other');
+      eq((await chat('settle-other', 'while VS Code opens')).status, 200, 'the fixture: a message to the other desk meanwhile');
+      const reply = await until(async () => (await newRows(mark, 'settle-other')).find((r) => r.role === 'assistant') ?? null, 15000);
+      assert(!!reply && editorLog().length === logAt, 'a message to another desk on the host is answered while Open in VS Code is still on its way, not after it (P3)');
+      eq((await hostedOf('settle-slow')).handed_empty ?? null, false, 'a desk that has been spoken to, handed over, is not said to have had nothing to hand over');
+      eq((await chat('settle-slow', 'straight back')).status, 200, 'the fixture: a message to the desk handed over, at once');
+      const back = await until(() => pidIn(slowDir), 15000);
+      assert(!!back && editorLog().length > logAt, 'and its Claude Code starts again only once VS Code has been handed the conversation: never the two on it at once (P3)');
+    } finally {
+      writeFileSync(`${FIX}/editor`, editorWas);
+    }
+
+    // F5: Open in VS Code on a desk nobody has spoken to. There is nothing on
+    // disk for VS Code to open, so no editor ever holds it, and the page's
+    // "Open in…" spun for its whole 90 s with Sessions hidden.
+    const blankDir = await settleDesk('settle-blank');
+    eq((await json('/api/floor/open', { channel: CH, agent: 'settle-blank' })).status, 200, 'the fixture: the floor starts its Claude Code');
+    assert(!!(await until(() => pidIn(blankDir), 10000)) && !!(await heldBy('settle-blank', 'floor', undefined, 10000)), 'the fixture: held by the floor, nobody having spoken to it');
+    eq((await hostedOf('settle-blank')).handed_empty ?? null, false, 'the fixture: not said while its Claude Code runs');
+    eq((await json('/api/floor/handback', { channel: CH, agent: 'settle-blank' })).status, 200, 'the fixture: Open in VS Code is pressed');
+    const said = await until(async () => ((await hostedOf('settle-blank')).handed_empty === true ? true : null), 10000);
+    assert(!!said && (await hostedOf('settle-blank')).held === null && !pidIn(blankDir), 'handed over with nothing on disk: once its Claude Code has ended the desk says so (handed_empty), which the page settles Open in VS Code on (F5)');
+    eq((await json('/api/floor/open', { channel: CH, agent: 'settle-blank' })).status, 200, 'the fixture: The floor is pressed');
+    assert(!!(await until(async () => { const h = await hostedOf('settle-blank'); return h.held === 'floor' && h.handed_empty === false ? true : null; }, 10000)), 'and it is gone once the desk\'s own Claude Code runs again');
+    for (const a of ['settle-aside', 'settle-slow', 'settle-other', 'settle-blank']) rmSync(`${FIX}/repo-${a}/.mcp.json`);
+    await json('/api/floor/rescan', {});
+  }
+
   /* ── taking a desk from the floor ──────────────────────────────────────────
    * The first door that needs no terminal. The route refuses what the board
    * can see is wrong; the host binds with `claude mcp add -s local` (the
@@ -2781,8 +2873,24 @@ try {
     const named = argv.includes('--mcp-config') ? JSON.parse(readFileSync(cfgFile, 'utf8')).mcpServers?.orchestratinator?.headers : null;
     eq([named?.['X-Channel'], named?.['X-Agent']], [CH, 'sd-card'], 'started in that folder with --mcp-config naming its own names, which outrank the root\'s');
     eq(pidIn(SUB) != null, true, 'in the folder that was chosen, not the repository\'s root');
+    // D2 (0.19.9, measured by desktop-mac-mini on real Claude Code 2.1.349):
+    // taken again, such a desk opened a new conversation every time, and what
+    // was said in it was gone. It opens its own last one now.
+    const sdMark = await lastId('sd-card');
+    eq((await chat('sd-card', 'remember this')).status, 200, 'the fixture: a word to it');
+    assert(await until(async () => ((await newRows(sdMark, 'sd-card')).some((r) => r.text === 'ECHO:remember this') ? true : null), 15000), 'the fixture: answered');
+    const sdSession = await until(async () => { const id = deskOf(await floor(), 'sd-card')?.hosted?.session_id; return id && !id.startsWith('host:') ? id : null; }, 10000);
+    assert(!!sdSession, `the fixture: its conversation is known (${sdSession})`);
     eq((await json('/api/floor/desk/leave', { channel: CH, agent: 'sd-card' })).status, 200, 'it can be left');
     assert(await until(async () => (deskOf(await floor(), 'sd-card')?.hosted?.live !== true && pidIn(SUB) == null ? true : null), 20000), 'and its desk is no longer run, its Claude Code ended');
+    {
+      const againAt = argvLog().length;
+      eq((await take({ host_id: 'host-test-1', path: SUB, channel: CH, agent: 'sd-card' })).status, 200, 'the fixture: taken again');
+      const back = ((await until(() => { const l = launches(againAt); return l.length ? l : null; }, 15000) ?? []).at(-1) ?? '').split(' ');
+      eq(back[back.indexOf('--resume') + 1] ?? null, sdSession, 'taken again, it opens its own last conversation there (D2), not a new one');
+      eq((await json('/api/floor/desk/leave', { channel: CH, agent: 'sd-card' })).status, 200, 'the fixture: left again');
+      assert(await until(async () => (deskOf(await floor(), 'sd-card')?.hosted?.live !== true && pidIn(SUB) == null ? true : null), 20000), 'the fixture: its Claude Code ended again');
+    }
     eq(localCfg().projects?.[MONO]?.mcpServers?.orchestratinator, rootEntry, 'leaving it leaves the repository\'s agent alone');
 
     // The same with nobody at the root: the add lands under the root, where
@@ -3342,6 +3450,51 @@ try {
     eq([existsSync(`${seedBase}/planner-2/CLAUDE.md`), localCfg().projects?.[`${seedBase}/planner-2`]?.mcpServers?.orchestratinator?.headers?.['X-Agent']], [true, 'planner'],
       'an agent whose folder is there already in the team folder gets planner-2 beside it, and is bound there');
     eq(readFileSync(`${seedBase}/planner/CLAUDE.md`, 'utf8'), 'somebody else\'s planner\n', 'and the folder that was there is left exactly as it was');
+    // P16 (0.19.9): Try again when only some of a team started. One agent's
+    // folder can't be made (a dangling link where it goes: EEXIST), the other
+    // starts; with the link gone, `again` starts the one refused on the same
+    // floor, in the team's folder, read from the started agent's (no `base`
+    // sent), and leaves the one that started alone.
+    {
+      const tryBase = `${HOME}/teams/try-room`;
+      mkdirSync(tryBase, { recursive: true });
+      let links = true;
+      try { symlinkSync(`${HOME}/teams/nowhere`, `${tryBase}/scout`); } catch (err) { if (process.platform !== 'win32' || err.code !== 'EPERM') throw err; links = false; }
+      if (!links) console.log('  - P16 skipped: no symlinks on this Windows (Developer Mode off)');
+      else {
+        const roster = [{ name: 'Lead', description: 'Leads' }, { name: 'Scout' }];
+        // A stand-in writes its line to argv.log a moment after its desk reads
+        // live (the Garden Planner row's gap), so the rows above can still be
+        // writing theirs: the log is let go quiet before each mark below.
+        const quiet = async () => { let n = -1; for (let i = 0; i < 40 && argvLog().length !== n; i++) { n = argvLog().length; await sleep(500); } };
+        await quiet();
+        const before15 = argvLog().length;
+        const first = await (await json('/api/floor/team', { title: 'Try Room', host_id: 'host-test-1', base: tryBase, agents: roster })).json();
+        const takeOf = (a) => json(`/api/floor/take?host_id=host-test-1&channel=${first.channel}&agent=${a}`).then((r) => r.json()).then((t) => t.take?.state ?? null);
+        const settled = await until(async () => { const t = await Promise.all(['lead', 'scout'].map(takeOf)); return t.every((x) => x === 'seated' || x === 'refused') ? t : null; }, 30000);
+        eq(settled, ['seated', 'refused'], 'P16: the fixture: one agent started, the other refused (its folder could not be made)');
+        // Lead's own line, or it lands after before16 and counts as Try
+        // again's (red 4 of 4 at load 6 to 7, seed-room's and lead's lines
+        // each about a second behind the take reading seated).
+        await launchedSince(before15, 1, 10000);
+        await quiet();
+        rmSync(`${tryBase}/scout`, { force: true });
+        const before16 = argvLog().length;
+        const again = await json('/api/floor/team', { title: 'Try Room', host_id: 'host-test-1', agents: roster.map((a, i) => ({ ...a, agent: first.agents[i].agent })), again: { channel: first.channel, agents: ['scout', 'lead'] } });
+        const againBody = await again.json();
+        eq([again.status, againBody.channel, againBody.agents.map((a) => a.agent)], [200, first.channel, ['scout']], 'P16: Try again is taken on the same floor, for the one that did not start only');
+        eq(await until(async () => ((await takeOf('scout')) === 'seated' ? 'seated' : null), 30000), 'seated', 'P16: and it is seated');
+        eq(localCfg().projects?.[`${tryBase}/scout`]?.mcpServers?.orchestratinator?.headers?.['X-Agent'], 'scout', 'P16: in the team\'s folder, read from the agent that started, bound there');
+        assert(existsSync(`${tryBase}/scout/CLAUDE.md`) && readFileSync(`${tryBase}/scout/CLAUDE.md`, 'utf8').includes('- **Lead** (`lead`)'), 'P16: its CLAUDE.md names the whole team');
+        eq((await (await json('/api/floor/team', { title: 'Try Room', host_id: 'host-test-1', agents: roster, again: { channel: 'not-a-floor', agents: ['scout'] } })).json()).code, 'no_floor', 'P16: a floor that is not there is refused');
+        await sleep(1500);
+        const fresh16 = launches(before16).filter((a) => !a.includes('--resume'));
+        eq(fresh16.length, 1, `P16: one Claude Code started, the refused agent's; the one that started is left alone${fresh16.length === 1 ? '' : ` — ${JSON.stringify(fresh16)}`}`);
+        eq((await floor()).channels.filter((c) => c.title === 'Try Room').length, 1, 'P16: and no second floor is made');
+        for (const a of ['lead', 'scout']) eq((await json('/api/floor/desk/leave', { channel: first.channel, agent: a })).status, 200, `P16: the fixture: ${a} left`);
+        assert(await until(async () => { const f = await floor(); return ['lead', 'scout'].every((a) => deskOn(f, first.channel, a)?.hosted?.state === 'offline') ? true : null; }, 20000), 'P16: the fixture: offline again');
+      }
+    }
     // Left as the rows after this expect them: those desks left, their
     // processes ended.
     for (const a of ['planner', 'seed-buyer']) eq((await json('/api/floor/desk/leave', { channel: 'garden-planner', agent: a })).status, 200, `the fixture: ${a} left`);
@@ -3510,6 +3663,9 @@ try {
     // just before its rename): QA's #90 F2.
     const FAIL_DIR = `${RN}/rn-fail-dir`;
     mkdirSync(FAIL_DIR, { recursive: true });
+    // A folder taken under a renamed desk's old name (0.19.9, R2).
+    const TAKER = `${RN}/rn-taker`;
+    mkdirSync(TAKER, { recursive: true });
     mkdirSync(LOCAL_DIR, { recursive: true });
     mkdirSync(PROJ_DIR, { recursive: true });
     mkdirSync(WATCH_DIR, { recursive: true });
@@ -3697,6 +3853,29 @@ try {
       eq((await chat('rn-local-2', 'by the old name')).status, 200, 'a message to the old name is taken (the alias)');
       assert(await echoed('rn-local-3', 'ECHO:by the old name'), 'and answered under the new');
 
+      // The old name taken by another desk (0.19.9, R2). rn-local-3's Claude
+      // Code still speaks to the board as rn-local-2, the headers it started
+      // with, and once the take drops the alias those are the new desk's:
+      // the board asks this host to reconnect rn-local-3's tools first, so
+      // Claude Code reads the binding the rename rewrote (Desk.renew).
+      const ctlMark = controlsSent().length;
+      const takeMark = rh.log.length;
+      const tk = await json('/api/floor/desk', { host_id: 'rename-host', path: TAKER, channel: CH, agent: 'rn-local-2' });
+      eq(tk.status, 200, 'the fixture: a desk taken under rn-local-2, the renamed desk\'s old name');
+      const renewed = await until(() => controlsSent().slice(ctlMark).find((c) => c.subtype === 'mcp_reconnect' || c.subtype === 'mcp_set_servers') ?? null, 20000);
+      eq(renewed && [renewed.subtype, renewed.serverName], ['mcp_reconnect', 'my-board'], 'the renamed desk\'s Claude Code is asked to reconnect its own server by the name its binding gives it, which reads the binding that names rn-local-3');
+      assert(!!(await hostedAt('rn-local-2')), 'the fixture: the new rn-local-2 is bound');
+      const takeLines = rh.log.slice(takeMark);
+      const renewAt = takeLines.search(/rn-local-3: its tools reconnected as/);
+      const bindAt = takeLines.search(new RegExp(`${CH}/rn-local-2: binding `));
+      assert(renewAt >= 0 && bindAt > renewAt, 'before the host binds the new rn-local-2');
+      eq([pidIn(LOCAL_DIR), alive(pidNow), received().includes('tools had lost the board')], [pidNow, true, false], 'the same Claude Code, nothing stopped, and nothing said on the desk');
+      const ctlAgain = controlsSent().length;
+      work('rename-host', CH, 'rn-local-3', 'reconnect', { names: true });
+      work('rename-host', CH, 'rn-local-3', 'chat', { text: 'after a second renew' });
+      assert(await until(() => (received().includes('after a second renew') ? true : null), 20000), 'the fixture: the host has done the work queued behind a second reconnect');
+      eq(controlsSent().slice(ctlAgain).filter((c) => /^mcp_/.test(c.subtype)).length, 0, 'asked again, a desk already speaking as its names is left alone');
+
       // The failed rename above, across a restart of the host (0.19.8, QA's
       // #90 F2b): the board sends rn-fail's work under rn-fail-2 for good,
       // and a host that kept the old names in memory only dropped it after
@@ -3727,7 +3906,7 @@ try {
       }
       proxy.closeAllConnections();
       proxy.close();
-      try { const j = claudeJson(); delete j.projects[LOCAL_DIR]; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(j, null, 2)); } catch { /* the next section reads its own */ }
+      try { const j = claudeJson(); delete j.projects[LOCAL_DIR]; delete j.projects[TAKER]; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(j, null, 2)); } catch { /* the next section reads its own */ }
       rmSync(RN, { recursive: true, force: true });
     }
   }
@@ -4348,6 +4527,18 @@ process.stdout.write(JSON.stringify(r));
         eq(await why('ring-a'), OUT, 'a ring of links is refused, not followed for ever');
         eq([await why('gone.txt'), await why('sub/to-gone')], ['<path> does not exist on this computer', '<path> does not exist on this computer'], 'a file missing from the desk\'s own folder is still said to be missing, through a link too');
       } else eq(await why('gone.txt'), '<path> does not exist on this computer', 'a file missing from the desk\'s own folder is still said to be missing');
+      {
+        // 0.19.9 N6: `~` is home, with no shell between the agent and here.
+        // Home is this box for these rows (HOME on POSIX, USERPROFILE on
+        // Windows, which is what homedir() reads), so mine is ~/mine.
+        const keep = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+        process.env.HOME = box; process.env.USERPROFILE = box;
+        try {
+          eq([(await send('~/mine/ok.txt')).ok, took.splice(0)], [true, ['MINE']], 'a path from ~ to a file in the desk\'s folder is sent');
+          eq([await why('~/away/there.txt'), await why('~')], [OUT, OUT], 'and one from ~ out of the folder is refused in the same words, ~ alone too');
+          eq(await why('~nobody/ok.txt'), '<path> does not exist on this computer', 'a name that starts with ~ is a name in the folder');
+        } finally { for (const [k, v] of Object.entries(keep)) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+      }
       // The check and the read are one file: the path is pointed elsewhere
       // the moment the host has checked it, before a byte is read.
       if (fileLinks) {
@@ -4945,7 +5136,7 @@ process.stdout.write(JSON.stringify(r));
       [deskReads(withKey), deskReads(noKey)], 'the host reads what a desk reads: signed in for a key in .zshenv, signed out for none');
     eq(await A.signedIn({ claude: `${FIX}/claude`, shell: null, env: withKey }), false,
       'the control: asked with no shell around it, the same machine reads signed out');
-    eq(A.statusCommand?.({ claude: '/x/claude', shell: null }), { cmd: '/x/claude', args: ['auth', 'status', '--json'] }, 'with no shell (Windows), the command runs as it is');
+    eq(A.statusCommand?.({ claude: '/x/claude', shell: null }), { cmd: '/x/claude', args: ['auth', 'status', '--json'], opts: { windowsHide: true } }, 'with no shell (Windows), the command runs as it is');
     eq(A.statusCommand?.({ claude: "/it's/claude", shell: '/bin/zsh' }), { cmd: '/bin/zsh', args: ['-c', `exec '/it'\\''s/claude' 'auth' 'status' '--json'`] }, 'with one, it is one line for that shell, quoted');
     eq([A.readSignedIn('Welcome back!\n{\n  "loggedIn": true\n}\n'), A.readSignedIn('welcome {to} my shell\n{\n  "loggedIn": true\n}\n'), A.readSignedIn('{"loggedIn": false}'), A.readSignedIn('no json here'), A.readSignedIn('')], [true, true, false, null, null],
       'a profile that prints a line of its own does not hide the answer');
@@ -4983,7 +5174,12 @@ process.stdout.write(JSON.stringify(r));
     host.kill('SIGTERM');
     await until(async () => (deskOf(await floor(), 'free')?.hosted?.live === false ? true : null), 8000);
     host = null;
-    host = startHost('host-test-1', { ZDOTDIR: zd });
+    // The person's shell is zsh here, said in SHELL: on a Mac it always is,
+    // but a Linux account's shell is often bash, which reads no .zshenv, and
+    // there the host rightly reads signed out, as the desks would (QA's
+    // 0.19.8 Linux run: these four rows red in node:24-bookworm, and on
+    // v0.19.7 too; desktop-pi measured the bash case on the Pi, 14799).
+    host = startHost('host-test-1', { ZDOTDIR: zd, SHELL: '/bin/zsh' });
     const zl = await until(async () => { const d = deskOf(await floor(), 'free'); return d?.hosted?.live ? d : null; }, 15000);
     assert(!!zl, 'the fixture: a host started with the key only in .zshenv registers');
     await sleep(1500);
@@ -5312,6 +5508,213 @@ process.stdout.write(JSON.stringify(r));
   let refusal = '';
   try { install([], { ORCH_NODE: `${instBin}/node20` }); } catch (err) { refusal = String(err.stderr ?? ''); }
   assert(/^ORCH_NODE is .*node20, which is not Node 24/.test(refusal), `and a Node of another major is refused, in words, before anything is written — ${refusal.trim()}`);
+
+  /* ── Windows: what a desk's tools start outlives the desk, as on a Mac (0.19.9) ──
+   * A Bash tool's background command outlives its bash, so taskkill /T
+   * from the desk's Claude Code never reaches it (measured on 2.1.346: a
+   * `&` and a run_in_background). P18 put each desk in a Job object to end
+   * it; costmo ruled it back to 0.19.8's behaviour (host/deskjob.js). The
+   * stand-in starts one the same way, a Git Bash `sleep &`, and says its
+   * Windows pid. Real processes, so only on Windows, and only where Git
+   * Bash is. */
+  console.log('\n  Windows: what a desk\'s tools start outlives the desk, as on a Mac');
+  if (process.platform === 'win32' && existsSync('C:/Program Files/Git/bin/bash.exe')) {
+    const { Agent } = await import('../host/agent.js');
+    const J = await import('../host/deskjob.js');
+    const { endLeftover, leftoverDesks } = await import('../host/claude.js');
+    const box = `${FIX}/p18`;
+    mkdirSync(box, { recursive: true });
+    // Starts `sleep` in the background, writes its pid, and stays until its
+    // input closes, or leaves at once with P18_LEAVE set.
+    writeFileSync(`${box}/stand.mjs`, `import { spawnSync } from 'node:child_process';
+import { writeFileSync, existsSync } from 'node:fs';
+const out = process.env.P18_OUT;
+// Only once the test says go: a real Claude Code runs no tool in its first
+// second.
+while (!existsSync(out + '.go')) await new Promise((r) => setTimeout(r, 50));
+spawnSync('C:/Program Files/Git/bin/bash.exe', ['-c', 'sleep 300 >/dev/null 2>&1 & cat /proc/$!/winpid > "$0"', out.replace(/\\\\/g, '/')], { windowsHide: true });
+if (process.env.P18_LEAVE) process.exit(0);
+process.stdin.resume();
+process.stdin.on('end', () => process.exit(0));
+`);
+    // In the suite's own stand-in form, which check-host's preload starts as
+    // node itself, so the desk's pid is the stand-in's.
+    writeFileSync(`${box}/claude`, `#!/bin/sh\nexec ${JSON.stringify('node')} ${JSON.stringify(`${box}/stand.mjs`)} "$@"\n`);
+    // A Claude Code started through something else (cmd.exe for a .cmd
+    // install, or a wrapper): the host's pid is the wrapper's, the roster's
+    // Claude Code's own. The wrapper starts the stand-in and says its pid.
+    writeFileSync(`${box}/wrap.mjs`, `import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+const c = spawn(process.execPath, [${JSON.stringify(`${box}/stand.mjs`)}, ...process.argv.slice(2)], { stdio: 'inherit', windowsHide: true });
+writeFileSync(process.env.P18_OUT + '.cc', String(c.pid));
+c.on('exit', (code) => process.exit(code ?? 0));
+`);
+    writeFileSync(`${box}/claude-wrapped`, `#!/bin/sh\nexec ${JSON.stringify('node')} ${JSON.stringify(`${box}/wrap.mjs`)} "$@"\n`);
+    const alivePid = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    let n = 0;
+    const desk = async ({ leave = false, wrapped = false } = {}) => {
+      const out = `${box}/sleep-${++n}.pid`;
+      const a = new Agent({ cwd: box, claude: `${box}/${wrapped ? 'claude-wrapped' : 'claude'}`, env: { ...process.env, P18_OUT: out, P18_LEAVE: leave ? '--leave' : '' } });
+      a.start();
+      // A real Claude Code runs no tool in its first second.
+      await sleep(1500);
+      writeFileSync(`${out}.go`, '');
+      const sleepPid = await until(() => { try { const v = Number(readFileSync(out, 'utf8').trim()); return v > 0 ? v : null; } catch { return null; } }, 15000);
+      const cc = wrapped ? Number(readFileSync(`${out}.cc`, 'utf8')) : a.pid;
+      return { a, sleepPid, cc, out, exit: new Promise((r) => (a.exited ? r() : a.once('exit', r))) };
+    };
+    const ended = (pid) => until(() => (alivePid(pid) ? null : true), 5000);
+    const strays = [];
+    try {
+      // No desk is put in a job (costmo, 0.19.9 review: "Back to 0.19.8 =
+      // Mac"): what its tools leave in the background outlives every end of
+      // the desk, as on a Mac. A job was built and measured on real Claude
+      // Code, and no setting gave an end on Leave and quit alone
+      // (host/deskjob.js); this stand-in cannot show why, so these rows say
+      // only that no job is held and nothing is ended.
+      const d1 = await desk();
+      strays.push(d1.sleepPid);
+      eq(alivePid(d1.sleepPid), true, 'Windows, the fixture: the desk\'s background sleep runs');
+      eq(await J.endDesk(d1.a.pid), 'none', 'Windows: a desk\'s Claude Code is in no job of the host\'s');
+      d1.a.kill();
+      await d1.exit;
+      await sleep(1000);
+      eq(alivePid(d1.sleepPid), true, 'Windows: a desk the host ends (a Leave, a quit, a Start new, a handoff) leaves what its tools started in the background running, as on a Mac and in 0.19.8');
+      const d2 = await desk({ leave: true });
+      strays.push(d2.sleepPid);
+      await d2.exit;
+      await sleep(1000);
+      eq(alivePid(d2.sleepPid), true, 'Windows: and so does a Claude Code that ends by itself');
+      // An earlier run's desk: the next run ends it by taskkill /T, and the
+      // job it asks for by the desk's pid names nothing.
+      const d3 = await desk();
+      strays.push(d3.sleepPid);
+      const left = d3.a.pid;
+      d3.a.child.removeAllListeners('exit');
+      await endLeftover(left);
+      eq(await ended(left), true, 'Windows: a leftover from an earlier run is ended');
+      await sleep(1000);
+      eq(alivePid(d3.sleepPid), true, 'Windows: and what its tools left in the background runs on, as in 0.19.8');
+      // The same through a wrapper: the earlier run recorded the wrapper's
+      // pid, and the roster names Claude Code's (desktop-windows, D7c).
+      const d4 = await desk({ wrapped: true });
+      strays.push(d4.sleepPid, d4.cc);
+      d4.a.child.removeAllListeners('exit');
+      const sessions = join(process.env.ORCH_CLAUDE_HOME ?? join((await import('node:os')).homedir(), '.claude'), 'sessions');
+      mkdirSync(sessions, { recursive: true });
+      writeFileSync(join(sessions, `${d4.cc}.json`), JSON.stringify({ pid: d4.cc, sessionId: 'p18-wrapped', cwd: box, kind: 'interactive', entrypoint: 'sdk-cli', startedAt: Date.now() }));
+      writeFileSync(`${box}/desk-pids.json`, JSON.stringify([{ pid: d4.a.pid, cwd: box, session: 'p18-wrapped', channel: 'c', agent: 'w' }]));
+      const l4 = (await leftoverDesks(`${box}/desk-pids.json`)).live[0];
+      eq([l4?.pid === d4.cc, l4?.spawned === d4.a.pid, d4.cc !== d4.a.pid], [true, true, true], 'Windows: a leftover started through a wrapper is Claude Code\'s pid, and the pid the earlier run started is kept beside it');
+      await endLeftover(l4.pid, { job: l4.spawned });
+      eq(await ended(d4.cc), true, 'Windows: and it is ended by Claude Code\'s pid, the job that pid names being none');
+      rmSync(join(sessions, `${d4.cc}.json`), { force: true });
+      // Started before its job was made, as a .cmd's cmd.exe starts Claude
+      // Code at once: what the process has already started is taken too.
+      const out5 = `${box}/sleep-early.pid`;
+      const w5 = spawn(process.execPath, [`${box}/wrap.mjs`], { env: { ...process.env, P18_OUT: out5 }, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, detached: true });
+      const cc5 = await until(() => { try { return Number(readFileSync(`${out5}.cc`, 'utf8')) || null; } catch { return null; } }, 15000);
+      await sleep(300);
+      const held5 = await J.holdDesk(w5.pid);
+      writeFileSync(`${out5}.go`, '');
+      const sleep5 = await until(() => { try { return Number(readFileSync(out5, 'utf8')) || null; } catch { return null; } }, 15000);
+      strays.push(sleep5, cc5, w5.pid);
+      await J.endDesk(w5.pid);
+      eq([held5, await ended(sleep5), await ended(cc5)], ['held', true, true], 'Windows: a Claude Code its wrapper started before the job was made is in the job, and so is what it starts');
+    } finally {
+      for (const pid of strays) if (pid && alivePid(pid)) { try { execFileSync('taskkill', ['/PID', String(pid), '/F'], { windowsHide: true, stdio: 'ignore' }); } catch { /* gone */ } }
+      J.stopHelper();
+    }
+  }
+
+  /* ── Windows: a Claude Code installed as claude.cmd alone (0.19.9) ─────
+   * An npm install puts only claude.cmd on PATH. Node will not start a .cmd
+   * without a shell (EINVAL, thrown at once), and up to 0.19.9 every command
+   * the host gives Claude Code but a desk's own process did so: registration
+   * threw ("Cannot access 'timer' before initialization") and Take a desk
+   * failed at "claude mcp add exited ? — spawn EINVAL" (core-windows,
+   * measured). The host's own modules, in a process whose PATH has only a
+   * claude.cmd stand-in, as the host would run them. */
+  console.log('\n  Windows: a Claude Code installed as claude.cmd alone');
+  if (process.platform === 'win32') {
+    const npm = `${FIX}/npm-only`, bin = join(npm, 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(npm, 'fake.mjs'), `import { appendFileSync } from 'node:fs';
+const a = process.argv.slice(2);
+appendFileSync(${JSON.stringify(join(npm, 'argv.log'))}, JSON.stringify(a) + '\\n');
+if (a[0] === 'auth') process.stdout.write('{"loggedIn": true, "authMethod": "claude.ai"}\\n');
+else if (a[0] === '--version') process.stdout.write('2.1.346 (Claude Code)\\n');
+else if (a[0] === 'mcp') process.stdout.write('Added HTTP MCP server orchestratinator\\n');
+`);
+    writeFileSync(join(bin, 'claude.cmd'), `@"${process.execPath}" "${join(npm, 'fake.mjs')}" %*\r\n`);
+    const sys = join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+    const env = { ...process.env, PATH: `${bin};${sys}`, ORCH_NODE_BIN: process.execPath };
+    delete env.ORCH_HOST_CLAUDE;
+    const here = (m) => JSON.stringify(`file:///${resolve(`host/${m}`).replace(/\\/g, "/")}`);
+    writeFileSync(join(npm, 'probe.mjs'), `const W = await import(${here('claude.js')});
+const A = await import(${here('auth.js')});
+const V = await import(${here('version.js')});
+const M = await import(${here('mcp.js')});
+const out = { found: W.CLAUDE };
+out.signedIn = await A.signedIn().catch((e) => 'threw: ' + e.message);
+out.version = await V.claudeVersion();
+out.add = await M.mcpAdd(${JSON.stringify(npm)}, { url: 'http://127.0.0.1:1/mcp', channel: 'my team', agent: 'pat', key: 'k1' });
+out.bad = await A.signedIn({ claude: 'nul\\u0000here' }).catch((e) => 'threw: ' + e.message);
+console.log(JSON.stringify(out));
+`);
+    let got = {};
+    try { got = JSON.parse(execFileSync(env.ORCH_NODE_BIN, [join(npm, 'probe.mjs')], { env, cwd: process.cwd(), encoding: 'utf8', windowsHide: true, timeout: 60000 }).trim().split('\n').pop()); } catch (e) { got = { error: String(e.stderr || e.message).slice(0, 300) }; }
+    eq(/claude\.cmd$/i.test(String(got.found)), true, `Windows, the fixture: with only claude.cmd on PATH the host finds it (${got.found ?? got.error})`);
+    eq(got.signedIn, true, 'Windows: the host reads a claude.cmd install as signed in');
+    eq(got.version, '2.1.346', 'Windows: and reads its version');
+    eq(got.add, { ok: true }, 'Windows: and binds a folder through it (claude mcp add)');
+    const said = existsSync(join(npm, 'argv.log')) ? readFileSync(join(npm, 'argv.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+    eq(said.find((a) => a[0] === 'mcp'), ['mcp', 'add', '-s', 'local', '--transport', 'http', 'orchestratinator', 'http://127.0.0.1:1/mcp', '-H', 'X-Channel: my team', '-H', 'X-Agent: pat', '-H', 'X-Orchestratinator-Key: k1'], 'Windows: with every argument arriving whole through cmd.exe, a space in one included');
+    eq(got.bad, null, 'Windows: a Claude Code that cannot be started at all reads as "could not say", not as a failed registration');
+
+    // The shim npm writes (cmd-shim, read off 2.1.353's install with npm
+    // 11.19.1): its last line runs what the package's bin names, and the host
+    // starts that itself. The claude.cmd above is not one of npm's, so it
+    // went through cmd.exe; these do not.
+    const head = '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n';
+    const pkg = join(npm, 'shim', 'node_modules', '@anthropic-ai', 'claude-code');
+    mkdirSync(join(pkg, 'bin'), { recursive: true });
+    // A package whose bin is a script: node, then the script.
+    copyFileSync(join(npm, 'fake.mjs'), join(pkg, 'cli.mjs'));
+    writeFileSync(join(npm, 'shim', 'claude.cmd'), `${head}\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.mjs" %*\r\n`);
+    rmSync(join(npm, 'argv.log'), { force: true });
+    const viaNpm = { ...env, PATH: `${join(npm, 'shim')};${dirname(process.execPath)};${sys}` };
+    let got2 = {};
+    try { got2 = JSON.parse(execFileSync(env.ORCH_NODE_BIN, [join(npm, 'probe.mjs')], { env: viaNpm, cwd: process.cwd(), encoding: 'utf8', windowsHide: true, timeout: 60000 }).trim().split('\n').pop()); } catch (e) { got2 = { error: String(e.stderr || e.message).slice(0, 300) }; }
+    const said2 = existsSync(join(npm, 'argv.log')) ? readFileSync(join(npm, 'argv.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+    eq([got2.signedIn, got2.version, got2.add, said2.find((a) => a[0] === 'mcp')?.[9]], [true, '2.1.346', { ok: true }, 'X-Channel: my team'], `Windows: through npm's shim for a script, the host reads it signed in, reads its version and binds through it, arguments whole (${got2.error ?? 'ran'})`);
+    // And for a native exe, the shape 2.1.353 has, started detached as a
+    // desk is (0.19.7): through cmd.exe that wrote nothing, so a desk could
+    // not run. node.exe stands in for claude.exe (a hard link, no copy).
+    const P = await import('../host/plan.js');
+    try { linkSync(process.execPath, join(pkg, 'bin', 'node.exe')); } catch { copyFileSync(process.execPath, join(pkg, 'bin', 'node.exe')); }
+    writeFileSync(join(npm, 'shim', 'exe.cmd'), `${head}"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\node.exe"   %*\r\n`);
+    const [f3, a3, o3] = P.claudeCommand(join(npm, 'shim', 'exe.cmd'), ['-e', 'process.stdin.once("data", (d) => console.log(process.pid + " " + d))'], { stdio: ['pipe', 'pipe', 'ignore'], detached: true });
+    const c3 = spawn(f3, a3, o3);
+    let out3 = '';
+    c3.stdout.on('data', (d) => { out3 += d; });
+    c3.stdin.end('hello');
+    await new Promise((r) => { c3.on('exit', r); c3.on('error', r); });
+    eq(out3.trim(), `${c3.pid} hello`, 'Windows: through npm\'s shim for an exe, started detached as a desk is, the process the host holds is the program itself, and its pipes reach it');
+    // A desk's own process (Agent) through the shim: its pid is the one the
+    // program says, which is what the roster names (claude.exe's own pid
+    // writes ~/.claude/sessions/<pid>.json), so the floor reads it as its own.
+    writeFileSync(join(pkg, 'cli.mjs'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(join(npm, 'desk.pid'))}, String(process.pid));\nprocess.stdin.resume();\nprocess.stdin.on('end', () => process.exit(0));\n`);
+    const { Agent } = await import('../host/agent.js');
+    const d = new Agent({ cwd: npm, claude: join(npm, 'shim', 'claude.cmd'), env: { ...process.env, PATH: viaNpm.PATH } });
+    d.start();
+    const said3 = await until(() => { try { return Number(readFileSync(join(npm, 'desk.pid'), 'utf8')) || null; } catch { return null; } }, 15000);
+    eq([said3 > 0, said3 === d.pid], [true, true], 'Windows: a desk through npm\'s shim is Claude Code\'s own pid, as on a native install');
+    d.kill();
+    // Not one of npm's shapes, or a target not on disk: cmd.exe, as before.
+    writeFileSync(join(npm, 'shim', 'gone.cmd'), `${head}"%dp0%\\node_modules\\nowhere\\claude.exe"   %*\r\n`);
+    eq([P.spawnPlan(join(npm, 'shim', 'gone.cmd'), ['x'], null)[0], P.spawnPlan(join(bin, 'claude.cmd'), ['x'], null)[0]], ['cmd.exe', 'cmd.exe'], 'Windows: a shim whose target is not on disk, or that is not npm\'s, still runs through cmd.exe');
+  }
 
   /* ── Windows: the supervisor Task Scheduler starts ──────────────────────────
    * Task Scheduler restarts nothing that exits and stops a task by killing it

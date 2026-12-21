@@ -210,6 +210,22 @@ await page.click('#floor-panel [data-act="open-in"]');
 await sleep(100);
 ok(!(await menuOpen(page)), 'and does not open the menu meanwhile');
 
+// Handed to VS Code with nothing on disk for it to open (nobody had spoken to
+// the desk; 0.19.9, F5): no editor will ever hold it, and the trigger spun for
+// the whole 90 s with Sessions hidden. The desk's Claude Code ending is not
+// enough alone (an editor is still on its way then); the host's handed_empty
+// on its holder report settles it.
+const spinning = () => J(page, `(() => { const b = document.querySelector('#floor-panel [data-act="open-in"]'); return { busy: b.dataset.busy ?? null, spin: !!b.querySelector('.pspin'), text: b.textContent.trim() }; })()`);
+await hostEv([{ type: 'holder', holder: null, window: null, window_open: null, holders: 0 }]);
+await sleep(2800);
+const stillOn = await spinning();
+ok(stillOn.busy === 'handback' && stillOn.spin, 'the desk\'s Claude Code ended for VS Code: still spinning, an editor is on its way', JSON.stringify(stillOn));
+await hostEv([{ type: 'holder', holder: null, window: null, window_open: null, holders: 0, handed_empty: true }]);
+await page.waitFor(`!document.querySelector('#floor-panel [data-act="open-in"]')?.dataset.busy`, { timeout: 8000 }).catch(() => {});
+const settled = await spinning();
+ok(!settled.busy && !settled.spin && settled.text === 'Open in…', 'the host saying there was nothing to hand over settles it at once, with no failure said', JSON.stringify(settled));
+ok(await J(page, `!document.querySelector('#floor-panel [data-act="sessions"]')?.classList.contains('hidden')`), 'and Sessions is back');
+
 await page.close();
 db.close();
 console.log(fails ? `\n${fails} ✗ · FAIL` : `\nPASS · ${rows} of ${rows}`);

@@ -11,6 +11,8 @@ const safeParse = (s) => { try { return JSON.parse(s); } catch { return s; } };
  * X-Channel / X-Agent headers (see server.js) > default.
  */
 function resolve(args, context) {
+  // A floor named in other capitals is that floor (0.19.9, G3).
+  if (args.channel && context.floorInCase) args = { ...args, channel: context.floorInCase(String(args.channel)) };
   // A guest's agent is who its connection says, and nothing else (QA, PR #67
   // finding 1). The relay's scope (src/relay.js) checks the headers a guest
   // connects with: the floor is on its card, the name is not another
