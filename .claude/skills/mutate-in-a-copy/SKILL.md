@@ -29,6 +29,20 @@ $D/run-mutant.sh "names dropped from the response" floor src/floor.js \
 # MUTANT [names dropped from the response] (floor): 5 failing —   ✗ the folders response carries the saved name…
 ```
 
+**The copy's `node_modules` is a symlink to the repo's, so a repo folder
+with none (a fresh clone) gives a dangling link**: every mutant and the
+control then read red with "server never became healthy". Run `npm ci` in
+the repo folder, not in the copy (run-mutants.mjs makes a new copy each
+run) (core-mac-mini, 0.19.9).
+
+**An entry noted "(run under SHELL=/bin/bash)" is not run that way by
+`run-mutants.mjs`**, which ignores the note: under the default zsh it
+survives for the wrong reason. Batch such an entry alone, with
+`SHELL=/bin/bash` set on the runner and its own `--control` (0.19.9 host
+list, Q2). Timing for a split: test:host's control and each host mutant
+take about 460 s on the mini at load 2–3, so control plus six is about 55
+minutes.
+
 `copy-repo.sh` refuses a destination inside the repo. `mutate.py` refuses a
 file inside any git checkout — the copy has no `.git`, the repo does — and
 refuses unless the old text occurs **exactly once**: a mutation that

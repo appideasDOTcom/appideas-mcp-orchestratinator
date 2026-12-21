@@ -511,6 +511,53 @@ with the shipped windows: p50 639 ms, max 756 ms.
   LF. Compare with `--strip-trailing-cr`. The sha256s sent are the LF
   files'.
 
+### What 0.19.9's review taught (core-windows, Claude Code 2.1.346)
+
+The verdict on desk jobs is in `docs/backlog.md` and `host/deskjob.js`'s
+header. This section covers how it was measured, so it can be measured again.
+
+- **`windows/desk-background-probe.mjs <port> C|A|B`**, run from a core
+  tree's root, is the walk on a real Claude Code. Its header says what each
+  mode does and what is expected.
+  - C: a `&` ping and a run_in_background ping through Start new, a kill of
+    claude.exe, Leave and host stop.
+  - A: a Start-Process ping.
+  - B: Stop timings.
+  - `Q_INJOB=1` reads job membership with `windows/injob.ps1 <desk pid>
+    <pid>`. Read only "our job". "In any job" is True for every desk process
+    on this PC, even with no desk job.
+- **A stand-in's background `sleep` is not a real desk's `&`.** Two cases:
+  - The test:host rows stayed green while, on a real Claude Code, a `&` ping
+    in the desk's job died with claude.exe on every exit. That happened with
+    no End or Drop sent, and with none of our handles open.
+  - With `BREAKAWAY_OK`, the ping left our job at once.
+  So any change to what a desk's processes are in is walked with the probe,
+  not only by the suite.
+- **Claude Code ends its own run_in_background task when its input is
+  closed** (a Leave, a host stop). A `&` command lives on. A kill of
+  claude.exe leaves both alive. 0.19.8 behaves the same, so on those two
+  ends a run_in_background ping that is gone is not the host's doing.
+- **Start new is refused while a run_in_background task runs**: 409 "… has
+  a job running. Start its new session when the job is done." Walk Start
+  new with the `&` command alone (the probe does).
+- **To find what the host asked the desk-job helper**, log both sides in a
+  debug copy: each `ask` with its stack, and each line the helper answers
+  (`hold N -> held`, `drop N -> dropped`). That is how "only drop was sent"
+  was told apart from an End.
+  - Behaviour can be switched off one piece at a time from the environment,
+    for example `on()` false, or dropDesk doing nothing.
+  - So can job limits: `SetInformationJobObject(job, 9, 144-byte
+    EXTENDED_LIMIT_INFORMATION)`, with LimitFlags at offset 16.
+- **Node will not start with SystemRoot pointing at a folder with no
+  Windows in it** ("Assertion failed: ncrypto::CSPRNG(nullptr, 0)",
+  node.cc:1271). To stage a missing PowerShell, use
+  `windows/fakeroot-preload.mjs`. It swaps only the helper's spawn path and
+  needs `syncBuiltinESMExports()` so that ESM `import { spawn }` sees the swap.
+- **A mutant on top of a posted patch goes to check-host as one file**: the
+  patch, then a `diff -u` of the mutated file against its patched copy, both
+  LF. check-host applies with `core.autocrlf=false`. A CRLF diff fails
+  ("patch does not apply") even where `git apply --ignore-whitespace` took it.
+
 ## VS Code on a Mac: which window took the link, and what opened
 
 `vscode-mac/` (0.18.6, 2026-12-12) presses the host's own `openInEditor` and
