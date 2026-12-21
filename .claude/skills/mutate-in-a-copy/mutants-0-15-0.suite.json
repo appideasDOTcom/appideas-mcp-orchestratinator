@@ -143,8 +143,8 @@
   "task 340: any live pid in the record is ended, whatever it is now",
   "host",
   "host/claude.js",
-  "      if (!argv.includes('-p') || !cmd.includes('--input-format stream-json') || !cmd.includes('--permission-prompt-tool stdio')) continue;",
-  "      if (false) continue;"
+  "    } else if (!deskLine(await commandLineOf(pid, { fresh: true }))) continue;",
+  "    } else if (false) continue;"
  ],
  [
   "task 340: a desk process is not recorded when it starts",
@@ -220,7 +220,7 @@
   "F1h: a missing Claude Code is promised to start at the next message",
   "host",
   "host/desk.js",
-  "        const missing = e.code === 127 || !!e.error;",
+  "        const missing = e.code === 127 || e.code === 126 || !!e.error;",
   "        const missing = false;"
  ],
  [

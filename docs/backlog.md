@@ -27,7 +27,15 @@ Claude Code 2.1.346 on the PC (core-windows, room 111, messages 15165,
   holds its children in a kill-on-close job of its own, which a job of ours
   that forbids breakaway keeps them in.
 
-The helper (`host/deskjob.js`) and its Windows rows are kept as the route.
+A foreground command is the same case (desktop-windows, 0.19.10's Windows
+walk, message 15449; released 0.19.9 the same): a desk's Git Bash `sleep`
+running in the foreground outlived a quit mid-command and an uninstall,
+because MSYS's exec, its parent, is gone before the end, so it is not in
+the desk's tree for taskkill /T. It ends when its command does. costmo ruled
+it part of this entry, not a new one (2026-12-20).
+
+The helper (`host/deskjob.js`) and its Windows rows are kept as the route,
+though nothing in the host calls it since 0.19.10 (Q5).
 Another way in would need to reach that inner job (a handle to it, so its
 close does not end them) or to find the commands some other way than by
 parent links.
