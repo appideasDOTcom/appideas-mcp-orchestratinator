@@ -5595,8 +5595,10 @@ c.on('exit', (code) => process.exit(code ?? 0));
       strays.push(d3.sleepPid);
       const left = d3.a.pid;
       d3.a.child.removeAllListeners('exit');
+      const asked = J.asks;
       await endLeftover(left);
       eq(await ended(left), true, 'Windows: a leftover from an earlier run is ended');
+      eq(J.asks, asked, 'Windows: and nothing is asked of the job helper, so no PowerShell is started for it (0.19.10 Q5)');
       await sleep(1000);
       eq(alivePid(d3.sleepPid), true, 'Windows: and what its tools left in the background runs on, as in 0.19.8');
       // The same through a wrapper: the earlier run recorded the wrapper's
@@ -5613,6 +5615,27 @@ c.on('exit', (code) => process.exit(code ?? 0));
       await endLeftover(l4.pid, { job: l4.spawned });
       eq(await ended(d4.cc), true, 'Windows: and it is ended by Claude Code\'s pid, the job that pid names being none');
       rmSync(join(sessions, `${d4.cc}.json`), { force: true });
+      // A kept pid Windows has given to another program, beside the same
+      // conversation in that folder: never a desk unless its Claude Code
+      // descends from the kept pid. A person's terminal `claude --resume`
+      // there was ended by an uninstall (QA, 0.19.9's review).
+      const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', windowsHide: true });
+      const term = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', windowsHide: true });
+      const sdk = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)', '--', '-p', '--input-format', 'stream-json', '--permission-prompt-tool', 'stdio'], { stdio: 'ignore', windowsHide: true });
+      strays.push(other.pid, term.pid, sdk.pid);
+      await sleep(500);
+      writeFileSync(`${box}/desk-pids.json`, JSON.stringify([{ pid: other.pid, cwd: box, session: 'q1-reused', channel: 'c', agent: 'r' }]));
+      writeFileSync(join(sessions, `${term.pid}.json`), JSON.stringify({ pid: term.pid, sessionId: 'q1-reused', cwd: box, kind: 'interactive', entrypoint: 'cli', startedAt: Date.now() }));
+      eq((await leftoverDesks(`${box}/desk-pids.json`)).live, [], 'Windows: a kept pid that is now another program is no leftover, though a terminal runs the same conversation in that folder');
+      rmSync(join(sessions, `${term.pid}.json`), { force: true });
+      writeFileSync(join(sessions, `${sdk.pid}.json`), JSON.stringify({ pid: sdk.pid, sessionId: 'q1-reused', cwd: box, kind: 'interactive', entrypoint: 'sdk-cli', startedAt: Date.now() }));
+      eq((await leftoverDesks(`${box}/desk-pids.json`)).live, [], 'Windows: nor is one beside a desk-shaped Claude Code on that conversation that the kept pid did not start');
+      rmSync(join(sessions, `${sdk.pid}.json`), { force: true });
+      writeFileSync(join(sessions, `${term.pid}.json`), JSON.stringify({ pid: term.pid, sessionId: 'q1-own', cwd: box, kind: 'interactive', entrypoint: 'cli', startedAt: Date.now() }));
+      writeFileSync(`${box}/desk-pids.json`, JSON.stringify([{ pid: term.pid, cwd: box, session: 'q1-own', channel: 'c', agent: 'r' }]));
+      eq((await leftoverDesks(`${box}/desk-pids.json`)).live, [], 'Windows: and a kept pid that is now a terminal\'s Claude Code in that folder is no leftover');
+      rmSync(join(sessions, `${term.pid}.json`), { force: true });
+      for (const k of [other, term, sdk]) k.kill();
       // Started before its job was made, as a .cmd's cmd.exe starts Claude
       // Code at once: what the process has already started is taken too.
       const out5 = `${box}/sleep-early.pid`;
@@ -5625,6 +5648,22 @@ c.on('exit', (code) => process.exit(code ?? 0));
       strays.push(sleep5, cc5, w5.pid);
       await J.endDesk(w5.pid);
       eq([held5, await ended(sleep5), await ended(cc5)], ['held', true, true], 'Windows: a Claude Code its wrapper started before the job was made is in the job, and so is what it starts');
+      // A helper that could not start is said once, and again only after one
+      // has started since (QA, 0.19.9's review, Low 3).
+      J.stopHelper();
+      const said = [], keepWarn = console.warn, root = process.env.SystemRoot;
+      console.warn = (...a) => said.push(a.join(' '));
+      try {
+        process.env.SystemRoot = 'C:/nowhere-q5';
+        await J.endDesk(4); await J.endDesk(4);
+        const once = said.length;
+        process.env.SystemRoot = root;
+        const fine = await J.endDesk(4);
+        process.env.SystemRoot = 'C:/nowhere-q5';
+        await J.stopHelper({ keepSaid: true });
+        await J.endDesk(4);
+        eq([once, fine, said.length], [1, 'none', 2], 'Windows: a job helper that cannot start is said once, and again after one has started since');
+      } finally { console.warn = keepWarn; process.env.SystemRoot = root; }
     } finally {
       for (const pid of strays) if (pid && alivePid(pid)) { try { execFileSync('taskkill', ['/PID', String(pid), '/F'], { windowsHide: true, stdio: 'ignore' }); } catch { /* gone */ } }
       J.stopHelper();

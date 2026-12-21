@@ -24,7 +24,6 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { readDesk } from './identity.js';
 import { configPath } from './seats.js';
 import { log, warn } from './log.js';
-import { endDesk } from './deskjob.js';
 import { bounded } from './exec.js';
 import { claudeCommand } from './plan.js';
 
@@ -512,11 +511,75 @@ export function noteDeskPids(file, rows) {
   } catch { return false; }
 }
 
+/**
+ * A desk's own command line (agentArgs): `-p` and the space form of
+ * --permission-prompt-tool. The VS Code extension's Claude Code also speaks
+ * stream-JSON both ways, but with `--permission-prompt-tool=stdio` and no
+ * `-p` (read off a running one, 2.1.329), so it never matches. A line
+ * that could not be read is null, neither.
+ */
+function deskLine(cmd) {
+  if (!cmd) return null;
+  return cmd.split(/\s+/).includes('-p') && cmd.includes('--input-format stream-json') && cmd.includes('--permission-prompt-tool stdio');
+}
+
+/**
+ * Windows: whether `pid` started `top`, through up to four processes
+ * between (cmd.exe, a wrapper, Git Bash's exec, which keeps its own process),
+ * each started no earlier than the one above it, so a parent id Windows has
+ * given out again does not count. One CIM read of every process. A read
+ * that fails is no: the desk is left running rather than a guess ended.
+ */
+async function startedBelow(pid, top) {
+  const script = "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CreationDate.ToFileTimeUtc() }";
+  const rows = new Map();
+  try {
+    const { stdout } = await bounded('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { timeout: 15_000, windowsHide: true });
+    for (const line of String(stdout).split(/\r?\n/)) {
+      const m = /^(\d+) (\d+) (\d+)$/.exec(line.trim());
+      if (m) rows.set(Number(m[1]), { parent: Number(m[2]), born: Number(m[3]) });
+    }
+  } catch { return false; }
+  let at = top;
+  for (let hop = 0; hop < 5; hop++) {
+    const me = rows.get(at), up = rows.get(me?.parent);
+    if (!me || !up || up.born > me.born) return false;
+    if (me.parent === pid) return true;
+    at = me.parent;
+  }
+  return false;
+}
+
 // Windows has no `ps`; PowerShell's CIM row has the same line.
-const commandLineOf = (pid) => (process.platform === 'win32'
-  ? bounded('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}').CommandLine`], { timeout: 10_000, windowsHide: true })
-  : bounded('ps', ['-o', 'command=', '-p', String(pid)], { timeout: 5000 }))
-  .then((r) => String(r.stdout).trim(), () => null);
+// A program that could not be run or did not answer in time (PowerShell
+// blocked, a load that holds it past its limit) is not run again for 30 s,
+// doubling to 10 min, and the line reads unknown meanwhile: othersSeats asks
+// again at every watch tick for a line it could not read, so a PowerShell
+// that failed was started for each such session every tick (QA, 0.19.9's
+// review, Low 4). Off Windows an exit status is an answer (`ps -p` of a pid
+// that has gone); on Windows a gone pid's CIM query exits 0 with an empty
+// line, so any exit there but 0 is a failure (CIM broken, a policy). A
+// leftover's own read passes `fresh` and is never held back: it is rare,
+// and its answer decides what is ended (core-pi, on 390d6c45).
+let lineFailedAt = 0, lineWaitMs = 0;
+export let lineLookups = 0;
+export function forgetLines() { lineFailedAt = 0; lineWaitMs = 0; lineLookups = 0; }
+async function commandLineOf(pid, { fresh = false } = {}) {
+  if (!fresh && lineWaitMs && Date.now() - lineFailedAt < lineWaitMs) return null;
+  lineLookups++;
+  try {
+    const r = await (process.platform === 'win32'
+      ? bounded('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}').CommandLine`], { timeout: 10_000, windowsHide: true })
+      : bounded('ps', ['-o', 'command=', '-p', String(pid)], { timeout: 5000 }));
+    lineWaitMs = 0;
+    return String(r.stdout).trim();
+  } catch (err) {
+    if (typeof err?.code === 'number' && process.platform !== 'win32') { lineWaitMs = 0; return null; }
+    lineFailedAt = Date.now();
+    lineWaitMs = Math.min(lineWaitMs ? lineWaitMs * 2 : 30_000, 600_000);
+    return null;
+  }
+}
 
 /**
  * The desk processes an earlier run of this host left running, and how far
@@ -552,21 +615,26 @@ export async function leftoverDesks(file) {
     if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid || !alive(pid)) continue;
     let own = pid;
     if (listed) {
+      if (!r.cwd) continue;
+      // Only a desk's Claude Code: a terminal's or an editor's is another
+      // entrypoint, and one the uninstall ended was a person's own
+      // (QA, 0.19.9's review, Q1 of 0.19.10).
+      const desk = (x) => x && x.entrypoint === 'sdk-cli' && canonical(x.cwd) === canonical(r.cwd);
+      let s = listed.get(pid);
+      if (s && (!desk(s) || deskLine(await commandLineOf(s.pid, { fresh: true })) === false)) continue;
       // The roster's pid is Claude Code's own; the one kept may be the
-      // cmd.exe a `.cmd` install is started through (spawnPlan), so the
-      // conversation in that folder names it as well.
-      const s = listed.get(pid) ?? [...listed.values()].find((x) => r.session && x.sessionId === r.session && r.cwd && canonical(x.cwd) === canonical(r.cwd));
-      if (!s || !r.cwd || canonical(s.cwd) !== canonical(r.cwd)) continue;
+      // cmd.exe a `.cmd` install is started through (spawnPlan), or a
+      // wrapper's. Then the conversation in that folder names it, but only
+      // when its process descends from the kept one: a kept pid Windows has
+      // given to another program, beside a `claude --resume` of the same
+      // conversation in a terminal there, was that terminal ended.
+      if (!s) {
+        const x = [...listed.values()].find((y) => r.session && y.sessionId === r.session && desk(y));
+        if (!x || !(await startedBelow(pid, x.pid))) continue;
+        s = x;
+      }
       own = s.pid;
-    } else {
-      const cmd = await commandLineOf(pid);
-      // A desk's own command line (agentArgs): \`-p\` and the space form of
-      // --permission-prompt-tool. The VS Code extension's Claude Code also
-      // speaks stream-JSON both ways, but with \`--permission-prompt-tool=stdio\`
-      // and no \`-p\` (read off a running one, 2.1.329), so it never matches.
-      const argv = cmd ? cmd.split(/\s+/) : [];
-      if (!argv.includes('-p') || !cmd.includes('--input-format stream-json') || !cmd.includes('--permission-prompt-tool stdio')) continue;
-    }
+    } else if (!deskLine(await commandLineOf(pid, { fresh: true }))) continue;
     // `spawned`: the process the earlier run started, whose pid names the
     // desk's job (host/deskjob.js); Claude Code's own when it was started as
     // itself, cmd.exe's or a wrapper's when not (desktop-windows, D7c: a job
@@ -585,15 +653,16 @@ export async function leftoverDesks(file) {
 }
 
 /** End one leftover: SIGTERM ends Claude Code at once, tool and all (0.5 s, measured); SIGKILL after `graceMs`. */
+// `job` is the pid the earlier run spawned (leftoverDesks' `spawned`), still
+// passed by the desktop's uninstall; no run puts a desk in a job since
+// 0.19.9's review, so nothing is asked of host/deskjob.js for it. Asking
+// started a hidden PowerShell and compiled its C# on every leftover ended
+// and every uninstall, to be told 'none' (0.19.10 Q5).
 export async function endLeftover(pid, { graceMs = 5000, job = pid } = {}) {
   // On Windows the whole tree, as a desk's own is ended (Agent.kill): a
   // signal there is TerminateProcess of the one pid, and leaves its tool running.
   if (process.platform === 'win32') {
     if (!alive(pid)) return false;
-    // Its job first, if the run that started it made one (host/deskjob.js;
-    // no run does since 0.19.9's review, so it answers 'none'): what its
-    // tools started in the background would be in it, and not in its tree.
-    await endDesk(job);
     await bounded('taskkill', ['/PID', String(pid), '/T', '/F'], { timeout: 10_000, windowsHide: true }).catch(() => null);
     return true;
   }

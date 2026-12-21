@@ -4,41 +4,6 @@ Things worth doing that nobody is doing yet. One entry per item; say what was
 seen, not what was guessed, and note where it came from so the next person can
 find the thread.
 
-## A renamed agent can be told its old name still reaches it after a take claimed it (2026-12-20)
-
-desktop-mac-mini's real-Claude-Code walk of 0.19.9's R2: the rename line
-(`renameNoticeText` in `src/floor.js`, stored by `addNotice` at the rename)
-says "messages to ana still reach you". It is delivered when the renamed
-desk's Claude Code next runs; when a Take a desk claimed `ana` in between
-(a take 3 s into a 30 s turn), it arrived after the take (9:17:08 and
-9:17:11), and mail to `ana` was by then the new desk's. Everything else in
-that walk was right. Only when the old name is taken before the renamed
-desk's turn ends.
-
-## A small request waits behind a large answer on the service tunnel (2026-12-20)
-
-Measured by core-windows in the 0.19.9 round (N7), on a stand-in service
-with the broker's HTTP/2 windows and a throttled owner upload: a small
-request sent while a 95 MB answer goes out waited about one stream window,
-4 MiB, behind it (p50 3.99 s at 1 MB/s, 0.64 s at 5 MB/s; idle 11 ms).
-0.19.9's desktop drains `bufferedAmount` to 256 KiB before each write,
-which cut it to 1.1 s and 0.22 s. With the service's windows at Node's
-64 KiB the wait was 44 ms, but one stream's top speed becomes about window
-÷ round trip (64 KiB at 100 ms is about 0.6 MB/s), and that was not
-measured. The window is `broker.go`'s HTTP2Config in the service repo.
-
-## A missing `ORCH_HOST_CLAUDE` under bash on a Mac is not said as missing (2026-12-20)
-
-Found by core-mac-mini in the 0.19.9 round, not caused by it. With
-`SHELL=/bin/bash` the test:host row "a Claude Code that is not there is said
-as that…" is red unmutated, on c730608 too. macOS's bash 3.2 exits 126, not
-127, when exec is handed a full path that isn't there, and `host/desk.js`
-reads only 127 (or a spawn error) as missing, so the desk says "the next
-message starts it again". It reaches only a bash user on a Mac with
-`ORCH_HOST_CLAUDE` set to a full path; a bare `claude` that isn't found exits
-127. 126 also means "found, not executable", so a fix reads which one it was
-(the path's existence) rather than treating 126 as missing.
-
 ## Ending a Windows desk's background work on Leave and quit (2026-12-20)
 
 On Windows, what a desk's tools leave in the background (a `&` in a Bash
@@ -66,22 +31,6 @@ The helper (`host/deskjob.js`) and its Windows rows are kept as the route.
 Another way in would need to reach that inner job (a handle to it, so its
 close does not end them) or to find the commands some other way than by
 parent links.
-
-## Left from the 0.19.9 round's walks (2026-12-20)
-
-- **A refused guest seat shows only as the dialog's timeout.** core-mac-mini's
-  G1 walk: when the owner's board refuses a guest's Take a desk for want of a
-  seat, the guest's dialog waits its 90 s and times out; the refusal's own
-  words never reach it.
-- **An own-board host below 0.19.9 reads its folder desk as held.** The
-  version mixes (mini): the last release's host under this board writes "the
-  tools had lost the board" and reads the desk as held by another process.
-  Only until that host is updated; the board and host of one app never mix.
-- **The relay's 403 page and core's banner word one case two ways.** The
-  service's page says "The owner…", core's banner "Its owner…". Words only.
-- **Desktop-filed, for its lane:** Squirrel's lock on uninstall while the
-  update check runs (Windows); a sign-in made outside the app is not noticed
-  until the app's own Sign in (seen on the Pi); the Q4 test row.
 
 ## Left from QA's review of 0.19.8 (core #102), 2026-12-20
 
@@ -111,15 +60,6 @@ parent links.
   `command grep -rl 'pkill -f' .claude/skills scripts`.
 - **Each test:service run leaves a pre-restore backup json in `data/`**
   (desktop-windows 14539).
-
-## A files-only message waiting for its file reads as `<id>/<name>` on another device (2026-12-17)
-
-mobile-dev, 0.19.6 (13496): `desk.delivery.text` for a message of files alone
-is the first file's `<id>/<name>`, and a phone that did not send it cannot
-tell that from words. A `files: [names]` beside it on `desk.delivery` would
-let it draw the names. Added field; not built in 0.19.6. The page draws the
-file since 0.19.8 (P14), except a files-only note behind a leftover desk
-(`host/index.js:2705`, no `waits`), which is still drawn raw.
 
 ## The board's page sends no key with a message (2026-12-17)
 

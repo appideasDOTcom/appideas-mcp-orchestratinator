@@ -406,6 +406,18 @@ try {
   eq(whoL.channel, 'lab', 'a New team that goes through drops the floor\'s alias: lab is lab');
   eq((await mcp('design', 'bo', 'whoami', {}, { fresh: true })).channel, 'studio', 'and only that one: design is still studio');
 
+  console.log('\na New desk here typed onto an old id, refused: the old id is put back (0.19.10, core-pi on K2)');
+  {
+    await fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: J({ host_id: 'h4', name: 'h4', protocol: PROTOCOL, renames: true, seats: true, roots: ['/repo4'],
+      folders: [{ path: '/repo4/bo', name: 'bo', depth: 1, bound: { channel: 'studio', agent: 'bo-r', scope: 'local' } }], desks: [] }) });
+    eq(await aliasOf('channel', null, 'design'), 'studio', 'the fixture: design is studio\'s old name');
+    const seat = await op('/api/floor/desk', { host_id: 'h4', path: '/repo4/bo', channel: 'design', agent: 'bo-r', seat: true });
+    eq([seat.status, seat.body.mode, await aliasOf('channel', null, 'design')], [200, 'seat', null], 'the fixture: a New desk here onto design goes through, and design is nobody\'s old name');
+    await hostEvents('h4', [{ type: 'error', channel: 'design', agent: seat.body.agent, code: 'seat_refused', message: 'refused: /repo4/bo does not exist', taking: { channel: 'design', agent: seat.body.agent } }]);
+    eq(await aliasOf('channel', null, 'design'), 'studio', 'the host refuses it: design is studio\'s old name again');
+    assert(!(await fl()).channels.some((c) => c.channel === 'design' && c.desks?.some((d) => d.agent === seat.body.agent)), '…and the desk it drew on design is not left there');
+  }
+
   console.log('\na move to a new floor typed as an old id: the same rule (QA, #90 F1c)');
   const refusedMove = await op('/api/floor/desk/move', { channel: 'studio', agent: 'dot', to: 'design' });
   eq([refusedMove.status, refusedMove.body.code], [409, 'no_host'], 'the fixture: a move of dot (no host runs it) to design (studio\'s old id) is refused');
@@ -450,6 +462,24 @@ try {
     const text = said?.payload?.text ?? '';
     assert(/You are now kit \(was kim\)/.test(text), 'once kit runs it is told its rename');
     assert(!/still reach you/.test(text) && /Update your docs to the new name\./.test(text), `…without "messages to kim still reach you", which a take made false ("${text}")`);
+  }
+
+  console.log('\na desk renamed twice before it runs is told once, its newest name (0.19.10, K1)');
+  {
+    const h5 = (desks) => fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: J({ host_id: 'h5', name: 'h5', protocol: PROTOCOL, renames: true, reconnect: true, roots: ['/repo5'], folders: [{ path: '/repo5/lee', name: 'lee', depth: 1, bound: null }], desks }) });
+    await h5([{ channel: 'quint', agent: 'lee', cwd: '/repo5/lee', session_id: 'sdk-lee' }]);
+    eq((await op('/api/admin/rename/agent', { channel: 'quint', agent: 'lee', to: 'lex' })).status, 200, 'the fixture: lee, stopped, renamed lex');
+    await hostEvents('h5', [{ type: 'renamed', channel: 'quint', agent: 'lex', from: { channel: 'quint', agent: 'lee' } }]);
+    await h5([{ channel: 'quint', agent: 'lex', cwd: '/repo5/lee', session_id: 'sdk-lee' }]);
+    eq((await op('/api/admin/rename/agent', { channel: 'quint', agent: 'lex', to: 'lux' })).status, 200, '…and, still stopped, lex renamed lux');
+    await hostEvents('h5', [{ type: 'renamed', channel: 'quint', agent: 'lux', from: { channel: 'quint', agent: 'lex' } }]);
+    await work('h5');
+    await h5([{ channel: 'quint', agent: 'lux', cwd: '/repo5/lee', session_id: 'sdk-lee', window: 'proc:51', window_open: '1' }]);
+    let lines = [];
+    for (let i = 0; i < 20 && !lines.length; i++) { await sleep(150); lines = (await work('h5')).filter((x) => x.kind === 'chat' && x.agent === 'lux' && /<board-rename>/.test(x.payload?.text ?? '')); }
+    await sleep(600);
+    lines.push(...(await work('h5')).filter((x) => x.kind === 'chat' && x.agent === 'lux' && /<board-rename>/.test(x.payload?.text ?? '')));
+    eq(lines.map((x) => /You are now (\w+) \(was (\w+)\)/.exec(x.payload.text)?.slice(1)), [['lux', 'lex']], 'once it runs, lux hears one line, "You are now lux (was lex)", and never "You are now lex"');
   }
 
   console.log('\na floor renamed keeps its Teams layout readable (0.19.8, QA #90 T3)');

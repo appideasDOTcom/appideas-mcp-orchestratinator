@@ -7573,6 +7573,23 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     return `<board-rename>${what} ${tail} Your board tools already speak as ${kind === 'channel' ? `${to}/${agent}` : to}. This note needs no reply.</board-rename>`;
   }
 
+  /**
+   * Owe a renamed desk its line, in place of one of the same kind it has not
+   * been told yet. A desk renamed twice while stopped (kim, kit, then kat)
+   * otherwise heard "You are now kit (was kim)" after "kat": wrong about its
+   * name, and a line untellOldName could not match once a take claimed kim
+   * (core-pi's read of 0.19.10 K1). The newest says the name it has, and its
+   * old-name half names the name it had last, whose alias is the one still
+   * running for it (a take of kim drops kim's alias, not kit's).
+   */
+  function tellRename(channel, agent, text) {
+    const kindOf = (t) => (t.startsWith('<board-rename>This floor') ? 'channel' : 'agent');
+    for (const n of store.listNotices?.() ?? []) {
+      if (n.channel === channel && n.agent === agent && kindOf(n.text) === kindOf(text)) store.dropNotice?.(n.id);
+    }
+    store.addNotice?.(channel, agent, text);
+  }
+
   /** Each renamed desk's line, then the host work that rewrites its binding. */
   function applyRename(kind, channel, from, to, desks) {
     const owed = {};
@@ -7617,7 +7634,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     moveLive('channel', from, from, to);
     const owed = applyRename('channel', from, from, to, desks);
     store.renamingStart?.(`${to}|`, { kind: 'channel', channel: to, from, hosts: new Set(Object.keys(owed)), owed });
-    for (const d of desks) store.addNotice?.(to, d.agent, renameNoticeText('channel', from, to, d.agent));
+    for (const d of desks) tellRename(to, d.agent, renameNoticeText('channel', from, to, d.agent));
     noticeRenames();
     res.json({ ok: true, channel: to, from, desks: desks.length, renaming: desks.length > 0 });
   });
@@ -7642,7 +7659,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     moveLive('agent', channel, from, to);
     const owed = applyRename('agent', channel, from, to, desks);
     store.renamingStart?.(deskKey(channel, to), { kind: 'agent', channel, agent: to, from, hosts: new Set(Object.keys(owed)), owed });
-    if (h) store.addNotice?.(channel, to, renameNoticeText('agent', from, to, to));
+    if (h) tellRename(channel, to, renameNoticeText('agent', from, to, to));
     // An agent no host runs has nowhere to be told but its mail.
     else store.insertMessage(channel, 'operator', to, `You are now ${to} (was ${from}) on this floor. Messages to ${from} still reach you. Update your docs, and the X-Agent header in your .mcp.json, to the new name.`);
     noticeRenames();
@@ -8629,29 +8646,38 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         return who ? who.op !== guest.op : !!(store.hostedDesk(channel, name) || store.agentOnFloor(channel, name));
       };
       let id = base;
+      // Whether this take draws a desk under a name the floor had no desk
+      // or agent for, so a refusal takes it off again (core-pi on 0.19.10
+      // K2, read: a guest's refused seat left `solo` on the floor, a desk no
+      // host would run, as sd-card-modeler's take did on 2026-12-07). A
+      // twin is a second session's, which sweepTwins closes.
+      const fresh = (name) => !store.hostedDesk(channel, name) && !store.agentOnFloor(channel, name);
+      let made = false;
       if (others(base)) {
         id = null;
         for (let n = 2; n < 100 && !id; n++) if (!others(`${base}-${n}`) && store.nameFree(channel, `${base}-${n}`)) id = `${base}-${n}`;
         if (!id) return res.status(409).json({ error: `No name is free on ${channel} for another session of ${base}.`, code: 'no_name' });
+        made = fresh(id);
         store.unretireAgent(channel, id);
         store.ensurePersona(channel, id);
       } else if (!store.nameFree(channel, base)) {
         id = store.createTwin(channel, base, { forMeeting: false });
         if (!id) return res.status(409).json({ error: `No name is free on ${channel} for another session of ${base}.`, code: 'no_name' });
       } else {
+        made = fresh(id);
         store.unretireAgent(channel, id);
         store.ensurePersona(channel, id);
       }
-      if (claim) claimName(channel);
+      // What the claim dropped, for a refusal to put back, as a take's (F1b).
+      const dropped = claim ? claimName(channel) : [];
       // The floor and agent the folder names on its own board are not this
       // board's to record or to act on (away): no `beside`.
       store.logAdmin(channel, 'desk.take', { target: id, detail: `a new desk at ${path}, ${away ? `of ${base}, which it has on another instance` : `beside ${folder.bound.channel}/${base}`}${via ? ` — ${via}` : ''}` });
       store.wakeChannel(channel, `a desk was taken on it: ${id}`, 'operator');
       // Remembered as a take, so `GET /api/floor/take` has the host's word
       // on it: a seat with no `beside` (away) has no desk here its refusal
-      // could be said on (0.19.10 K2). `made` stays false: the name a seat
-      // takes is a twin or an agent of the floor, kept as before.
-      noteTake(live, hostRow.host_id, { path, channel, agent: id, mode: 'seat' });
+      // could be said on (0.19.10 K2), with what it made and dropped.
+      noteTake(live, hostRow.host_id, { path, channel, agent: id, mode: 'seat', made, dropped });
       store.enqueueHostWork(hostRow.host_id, channel, id, 'seat', {
         path, channel, agent: id, beside: away ? null : { channel: folder.bound.channel, agent: base },
         open, queued_at: new Date(nowMs).toISOString(),

@@ -2057,6 +2057,10 @@ try {
     await post(B, '/api/host/events', { host_id: 'op_seat~mac', events: [{ type: 'error', channel: 'open-floor', agent: 'solo', code: 'seat_refused', message: 'refused: /s/solo does not exist', taking: { channel: 'open-floor', agent: 'solo' } }] }, { 'x-orchestratinator-key': KEY, ...sign(casey()) });
     const said = await takeOf('solo');
     eq([said?.state, said?.error, said?.code], ['refused', 'refused: /s/solo does not exist', 'seat_refused'], 'and the guest reads its host\'s refusal there, in the host\'s words');
+    // The seat the take drew under a name new to the floor goes with the
+    // refusal, as a take's does (core-pi on K2): no desk no host will run.
+    const left = (await json(await fetch(`${B}/api/floor`))).body?.channels?.find((c) => c.channel === 'open-floor')?.desks?.map((d) => d.agent) ?? [];
+    eq(left.includes('solo'), false, 'and the seat it drew is not left on the floor', left);
     // odev on open-floor is the owner's (the section on whose a desk is).
     const t = await take({ host_id: 'op_seat~mac', path: '/s/odev', channel: 'open-floor', agent: 'odev', seat: true }, casey());
     eq([t.status, t.body?.agent], [200, 'odev-2'], 'a name the owner holds there is numbered');
