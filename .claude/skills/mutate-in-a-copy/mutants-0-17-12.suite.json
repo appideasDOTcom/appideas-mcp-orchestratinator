@@ -8,7 +8,7 @@
  ["walk away: the route writes nothing", "service", "src/floor.js",
   "      store.setSetting(WALK_AWAY_KEY, on ? 1 : 0);", "      void WALK_AWAY_KEY;"],
  ["walk away: /api/state leaves it out", "service", "src/web.js",
-  "    state.push = { walk_away: walkAwayOn(store) };", "    state.push = { walk_away: false };"],
+  "    state.push = { walk_away: walkAwayOn(store), walk_away_rev", "    state.push = { walk_away: false, walk_away_rev"],
  ["walk away: off by default broken", "service", "src/floor.js",
   "export function walkAwayOn(store) { return store.getSetting(WALK_AWAY_KEY, 0) === 1; }", "export function walkAwayOn(store) { return store.getSetting(WALK_AWAY_KEY, 1) === 1; }"],
  ["flicker: back to 30 s", "service", "src/ui/app.js",

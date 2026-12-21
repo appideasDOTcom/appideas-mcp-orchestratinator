@@ -10,8 +10,8 @@
   "waiting: a foreground command never comes of age",
   "agent",
   "host/agent.js",
-  ".filter((t) => now - t.since >= this.commandWaitMs), 'command')",
-  ".filter(() => false), 'command')"
+  ".filter(([id, t]) => !this.askedFor(id, t) && now - t.since >= this.commandWaitMs).map(([, t]) => t), 'command')",
+  ".filter(() => false).map(([, t]) => t), 'command')"
  ],
  [
   "waiting: a subagent's command counts as the desk's",
@@ -31,8 +31,8 @@
   "waiting: served for a desk whose host does not run it",
   "floor",
   "src/floor.js",
-  "waiting: (h?.live && (h.window_open || h.window_id) && live?.waiting?.get(k)) || null,",
-  "waiting: live?.waiting?.get(k) || null,"
+  "waiting: waitingShown((h?.live && (h.window_open || h.window_id) && live?.waiting?.get(k)) || null,",
+  "waiting: waitingShown(live?.waiting?.get(k) || null,"
  ],
  [
   "waiting: any kind is taken",
@@ -45,8 +45,8 @@
   "sessions: a stopped desk counts as a session",
   "floor",
   "src/floor.js",
-  "    if (!d.running || !d.cwd || !d.host_id) continue;",
-  "    if (!d.cwd || !d.host_id) continue;"
+  "  const running = (d) => d.running && !d.crashloop;",
+  "  const running = (d) => !d.crashloop;"
  ],
  [
   "sessions: told again whatever changed",
@@ -87,22 +87,22 @@
   "api error: never stands",
   "floor",
   "src/floor.js",
-  "if (id && !via && !live.pending.get(key)) {",
+  "if (id && !via && !stale && !live.pending.get(key)) {",
   "if (false) {"
  ],
  [
   "api error: a subagent's stands",
   "floor",
   "src/floor.js",
-  "if (id && !via && !live.pending.get(key)) {",
-  "if (id && !live.pending.get(key)) {"
+  "if (id && !via && !stale && !live.pending.get(key)) {",
+  "if (id && !stale && !live.pending.get(key)) {"
  ],
  [
   "api error: replaces a standing prompt",
   "floor",
   "src/floor.js",
-  "if (id && !via && !live.pending.get(key)) {",
-  "if (id && !via) {"
+  "if (id && !via && !stale && !live.pending.get(key)) {",
+  "if (id && !via && !stale) {"
  ],
  [
   "clearDeskError clears any awaiting",

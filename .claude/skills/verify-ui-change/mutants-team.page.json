@@ -26,13 +26,13 @@
  [
   "a team that did not start leaves its floor behind",
   "src/ui/team.js",
-  "            await floorPost('team/unmake', { channel: got.channel }).catch(() => null);\n",
+  "          await floorPost('team/unmake', { channel: got.channel }).catch(() => null);\n",
   ""
  ],
  [
   "the floor taken back stays drawn behind the words",
   "src/ui/team.js",
-  "            await window.floorPollNow?.();\n",
+  "          await window.floorPollNow?.();\n",
   ""
  ],
  [

@@ -3,8 +3,8 @@
   "the sign-in reading ignores the window's shell (F1)",
   "host",
   "host/auth.js",
-  "  if (!shell) return { cmd: argv[0], args: argv.slice(1) };",
-  "  return { cmd: argv[0], args: argv.slice(1) };"
+  "  if (!shell) { const [cmd, args, opts] = claudeCommand(argv[0], argv.slice(1)); return { cmd, args, opts }; }",
+  "  { const [cmd, args, opts] = claudeCommand(argv[0], argv.slice(1)); return { cmd, args, opts }; }"
  ],
  [
   "a profile's own line hides the sign-in answer (F1)",
@@ -52,15 +52,15 @@
   "a replayed turn is the machine's word now (F5)",
   "host",
   "host/desk.js",
-  "      if (!(this.joinedAt && Date.parse(turn.at) < this.joinedAt)) this.host.noteTurn?.(turn);",
+  "      if (!replay) this.host.noteTurn?.(turn);",
   "      this.host.noteTurn?.(turn);"
  ],
  [
   "the sign-in reading waits for a child that ignores SIGTERM (QA 3800)",
   "host",
   "host/auth.js",
-  "    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } finish(null); }, timeoutMs);",
-  "    const timer = setTimeout(() => { try { child.kill('SIGTERM'); } catch { /* gone */ } }, timeoutMs);"
+  "    timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } finish(null); }, timeoutMs);",
+  "    timer = setTimeout(() => { try { child.kill('SIGTERM'); } catch { /* gone */ } }, timeoutMs);"
  ],
  [
   "the sign-in reading waits for a profile's leftover process to let go of the pipe (QA 3819)",

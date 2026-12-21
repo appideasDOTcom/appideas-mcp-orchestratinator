@@ -31,8 +31,8 @@
   "a name asked for is not taken",
   "floor",
   "src/floor.js",
-  "{ forMeeting: req.body?.meeting === true, as }",
-  "{ forMeeting: req.body?.meeting === true, as: null }"
+  "{ forMeeting: meeting, as }",
+  "{ forMeeting: meeting, as: null }"
  ],
  [
   "a seat's conversation is handed to an editor",
@@ -94,8 +94,8 @@
   "End meeting is not final",
   "floor",
   "src/floor.js",
-  "    if (req.body?.final === true) sweep(true, { ended: room.id });",
-  "    if (req.body?.final === true) sweep(true);"
+  "    if (final) sweep(true, { ended: room.id });",
+  "    if (final) sweep(true);"
  ],
  [
   "a second session made by New desk here is closed like a room's",
@@ -129,7 +129,7 @@
   "a name always means the first desk",
   "floor",
   "src/tools.js",
-  "  return here.find((a) => store.twinOf(channel, a)?.base === name) ?? name;",
+  "  return here.find((a) => a !== sender && store.twinOf(channel, a)?.base === name) ?? name;",
   "  return name;"
  ],
  [
@@ -171,7 +171,7 @@
   "one agent's desks are every desk of its name",
   "floor",
   "src/ui/floor.js",
-  "        if (baseOf(x) === baseOf(d) && x.hosted?.host === d.hosted.host && x.hosted?.window === d.hosted.window) mine.push([c.channel, x.agent]);",
+  "        if (baseOf(x) === baseOf(d) && same) mine.push([c.channel, x.agent]);",
   "        if (baseOf(x) === baseOf(d)) mine.push([c.channel, x.agent]);"
  ],
  [

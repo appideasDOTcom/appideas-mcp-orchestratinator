@@ -17,8 +17,8 @@
   "preview ignores when a desk joined",
   "floor",
   "src/floor.js",
-  "    if (t && t.id > (Number(p.since) || 0) && (!preview || t.id > preview.id))",
-  "    if (t && (!preview || t.id > preview.id))"
+  "    if (t && t.id > (Number(p.since) || 0) && !inMeetingGap(",
+  "    if (t && !inMeetingGap("
  ],
  [
   "a copy on a desk it did not reach",
@@ -122,8 +122,8 @@
   "what was held is sent at every look",
   "floor",
   "src/floor.js",
-  "      store.dropMeetingHeld(w.id);\n      if (!t) {",
-  "      if (!t) {"
+  "      store.dropMeetingHeld(w.id);\n      const here = !t &&",
+  "      const here = !t &&"
  ],
  [
   "a held message for a session that never started still reads on its way",

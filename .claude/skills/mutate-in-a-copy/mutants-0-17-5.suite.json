@@ -31,15 +31,15 @@
   "1: a typed message resumes only through the bell",
   "autopilot",
   "src/floor.js",
-  "    if (store.autopilotOf(channel, agent)?.paused_at && (store.deskOperator?.(channel, agent)?.op ?? null) === requesterOp(req)) {",
-  "    if (text === NUDGE_WORD && store.autopilotOf(channel, agent)?.paused_at && (store.deskOperator?.(channel, agent)?.op ?? null) === requesterOp(req)) {"
+  "    if (!req?.sweep && store.autopilotOf(channel, agent)?.paused_at &&",
+  "    if (!req?.sweep && text === NUDGE_WORD && store.autopilotOf(channel, agent)?.paused_at &&"
  ],
  [
   "1: the setting takes any number",
   "autopilot",
   "src/floor.js",
-  "if (raw == null || !Number.isInteger(n) || n < 0 || n > AUTOPILOT_AWAY_MAX_H) {",
-  "if (raw == null) {"
+  "    if (!Number.isInteger(n) || n < 0 || n > AUTOPILOT_AWAY_MAX_H) {\n      return res.status(400).json({ error: `away_hours",
+  "    if (Number.isNaN(n) && raw == null) {\n      return res.status(400).json({ error: `away_hours"
  ],
  [
   "4: /answer is the desk's own operator's again",

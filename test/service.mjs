@@ -13,6 +13,10 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { request as httpRequest } from 'node:http';
 
+// Source read by pattern, with its line endings as committed: a Windows
+// checkout (core.autocrlf=true) writes CRLF, and a pattern with \n stops the suite.
+const source = (file) => readFileSync(file, 'utf8').replaceAll('\r\n', '\n');
+
 const PORT = Number(process.env.SERVICE_TEST_PORT ?? 8903);
 const PORT2 = PORT + 1;
 const SECRET = 'a'.repeat(32) + 'b'.repeat(32);
@@ -146,7 +150,16 @@ try {
   }
 
   console.log('\nbuildings: a backup carries them, and a one-floor restore keeps where the floor is here');
-  {
+  // Each restore writes a pre-restore snapshot beside the board's database,
+  // which is in data/: the path its answer names is removed when the block
+  // ends, so a run leaves nothing there (desktop-windows 14539).
+  const snapshots = new Set();
+  const restoring = async (path, body) => {
+    const r = await json(await post(A, path, body));
+    if (r.body?.snapshot?.path) snapshots.add(r.body.snapshot.path);
+    return r;
+  };
+  try {
     const lab = (await json(await post(A, '/api/admin/building/create', { name: 'Lab' }))).body.id;
     await post(A, '/api/admin/floor/building', { channel: 'alpha', building: lab });
     const backup = await (await fetch(`${A}/api/admin/backup`)).json();
@@ -154,40 +167,42 @@ try {
     const old = JSON.parse(JSON.stringify(backup));
     delete old.tables.buildings;
     for (const r of old.tables.channel_flags) delete r.building_id;
-    const restore = await json(await post(A, '/api/admin/backup/restore', { confirm: 'RESTORE', backup: old }));
+    const restore = await restoring('/api/admin/backup/restore', { confirm: 'RESTORE', backup: old });
     eq(restore.status, 200, 'a backup from before buildings restores');
     const after = (await (await fetch(`${A}/api/buildings`)).json()).buildings;
     eq(after.filter((b) => b.default).length, 1, 'and there is still exactly one default after it');
     eq(after.find((b) => b.default).floors.includes('alpha'), true, 'a floor the file filed nowhere is in the default');
     const emptied = JSON.parse(JSON.stringify(backup));
     emptied.tables.buildings = [];
-    eq((await json(await post(A, '/api/admin/backup/restore', { confirm: 'RESTORE', backup: emptied }))).status, 200, 'a file whose buildings table is empty restores');
+    eq((await restoring('/api/admin/backup/restore', { confirm: 'RESTORE', backup: emptied })).status, 200, 'a file whose buildings table is empty restores');
     const made = (await (await fetch(`${A}/api/buildings`)).json()).buildings;
     eq([made.length, made[0]?.default, made[0]?.name, made[0]?.floors], [1, true, 'Headquarters', ['alpha', 'beta']], 'and a default is made, holding every floor (their building ids name nothing here)');
-    const whole = await json(await post(A, '/api/admin/backup/restore', { confirm: 'RESTORE', backup }));
+    const whole = await restoring('/api/admin/backup/restore', { confirm: 'RESTORE', backup });
     eq(whole.status, 200, 'a backup with buildings restores');
     const back = (await (await fetch(`${A}/api/buildings`)).json()).buildings;
     eq(back.map((b) => [b.id, b.floors]), backup.tables.buildings.map((b) => [b.id, b.id === lab ? ['alpha'] : ['beta']]), 'the file\'s buildings, ids and floors come back as they were');
     // One floor from a file whose building ids are another board's.
     const foreign = JSON.parse(JSON.stringify(backup));
     for (const r of foreign.tables.channel_flags) if (r.channel === 'alpha') r.building_id = 'b_elsewhere0';
-    const one = await json(await post(A, '/api/admin/backup/restore-floor', { channel: 'alpha', confirm: 'alpha', backup: foreign }));
+    const one = await restoring('/api/admin/backup/restore-floor', { channel: 'alpha', confirm: 'alpha', backup: foreign });
     eq(one.status, 200, 'one floor restores from a file whose building ids are another board\'s');
     const still = (await (await fetch(`${A}/api/buildings`)).json()).buildings;
     eq(still.find((b) => b.id === lab)?.floors, ['alpha'], 'and the floor stays in the building it is in here');
+  } finally {
+    for (const p of snapshots) rmSync(p, { force: true });
   }
 
   console.log('\nTake a desk: a new floor is made in the building shown, and an existing one is not moved');
   {
-    const src = readFileSync('src/floor.js', 'utf8');
+    const src = source('src/floor.js');
     assert(src.includes("if (building && !store.listAllChannels().includes(channel) && store.listBuildings().some((b) => b.id === building))"), 'the take route files only a floor that does not exist yet, in a building that does');
-    const app = readFileSync('src/ui/app.js', 'utf8');
+    const app = source('src/ui/app.js');
     assert(app.includes("return fm.channel === '__new__' && b ? { building: b } : {};"), 'the dialog sends the building only for a floor typed new');
   }
 
   console.log('\nthe page: what it decides about buildings');
   {
-    const src = readFileSync('src/ui/app.js', 'utf8');
+    const src = source('src/ui/app.js');
     const a = src.indexOf('/* ---------- buildings: what the page decides ---------- */');
     const b = src.indexOf('/* ---------- end buildings ---------- */');
     const p = src.indexOf('/* ---------- put away: what the pills read ---------- */');
@@ -224,7 +239,7 @@ try {
 
   console.log('\nthe page: a relayed board that is away is polled less (task 397)');
   {
-    const src = readFileSync('src/ui/app.js', 'utf8');
+    const src = source('src/ui/app.js');
     const a = src.indexOf('/* ---------- a board that is away: what the page decides ---------- */');
     const b = src.indexOf('/* ---------- end a board that is away ---------- */');
     assert(a > 0 && b > a, 'the section is where its markers say');
@@ -241,7 +256,7 @@ try {
 
   console.log('\nthe page: the boards this operator was invited into (costmo, 2026-11-27)');
   {
-    const src = readFileSync('src/ui/app.js', 'utf8');
+    const src = source('src/ui/app.js');
     const a = src.indexOf('/* ---------- guest boards: what the page decides ---------- */');
     const b = src.indexOf('/* ---------- end guest boards ---------- */');
     assert(a > 0 && b > a, 'the section is where its markers say');
@@ -301,7 +316,7 @@ try {
 
   console.log('\nthe page: the header, one row (costmo, 2026-12-02; site-designer\'s sheets)');
   {
-    const src = readFileSync('src/ui/app.js', 'utf8');
+    const src = source('src/ui/app.js');
     const a = src.indexOf('/* ---------- header: what the page decides ---------- */');
     const b = src.indexOf('/* ---------- end header ---------- */');
     assert(a > 0 && b > a, 'the section is where its markers say');
@@ -310,7 +325,7 @@ try {
     writeFileSync(tmp, `${escFn}${src.slice(a, b)}\nexport { sharingFrom, headerPeople, headerPhones, headerIcons, headerIconHtml, peoplePopHtml, phonesPopHtml, aboutPopHtml, keepWalk, seenAgo, PHONE_ACTIVE_MS };\n`);
     let m;
     try { m = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
-    const html = readFileSync('src/ui/index.html', 'utf8');
+    const html = source('src/ui/index.html');
     for (const gone of ['id="version"', 'id="server-meta"', 'id="building-pick"', 'id="guest-boards"']) assert(!html.includes(gone), `the bar no longer carries ${gone} (version, port and db are ⓘ's; buildings and boards are icons)`);
     for (const sym of ['hdr-info', 'hdr-refresh', 'hdr-settings', 'hdr-buildings', 'hdr-people', 'hdr-boards', 'hdr-phone']) assert(html.includes(`<symbol id="${sym}"`), `the glyph ${sym} is in the page`);
     assert(/id="refresh-now" class="ib"/.test(html) && /id="open-settings" class="ib"/.test(html), '↻ and ⚙ are plain icons, no box');
@@ -448,7 +463,7 @@ try {
 
   console.log('\nthe page: what it says when its board does not answer');
   {
-    const src = readFileSync('src/ui/floor.js', 'utf8');
+    const src = source('src/ui/floor.js');
     const fn = src.match(/  function boardDownWords\(status, code\) \{[\s\S]*?\n  \}\n/)?.[0];
     assert(!!fn, 'boardDownWords is in floor.js');
     const words = new Function(`${fn}; return boardDownWords;`)();
@@ -1708,7 +1723,7 @@ try {
     // it. With no headers the body is the connection's desk, and " odev" was
     // a name nobody holds until the route trimmed it onto odev.
     const rhs = (src, decl) => src.match(new RegExp(`${decl} = (\\(v\\) => .*);`))?.[1] ?? null;
-    const relaySrc = readFileSync('src/relay.js', 'utf8'); const floorSrc = readFileSync('src/floor.js', 'utf8');
+    const relaySrc = source('src/relay.js'); const floorSrc = source('src/floor.js');
     assert(rhs(relaySrc, 'export const nameOf') && rhs(relaySrc, 'export const nameOf') === rhs(floorSrc, 'const str'), 'the relay reads a name exactly as the routes\' str() does', JSON.stringify([rhs(relaySrc, 'export const nameOf'), rhs(floorSrc, 'const str')]));
     for (const [body, what] of [[{ channel: 'open-floor', agent: ' odev' }, 'a leading space'], [{ channel: 'open-floor', agent: 'odev ' }, 'a trailing space'], [{ channel: 'open-floor', agent: '\todev' }, 'a tab'], [{ channel: 'open-floor ', agent: 'odev' }, 'a space after the floor']]) {
       eq((await ingest({}, body)).body?.code, 'desk_not_yours', `no headers, the owner's desk with ${what}: refused`);
@@ -1820,13 +1835,14 @@ try {
     writeFileSync(join(outside, 'secret.txt'), 'NOT YOURS');
     // A file every computer has, outside the folder: Windows has no /etc/hosts.
     const HOSTS = process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'drivers', 'etc', 'hosts') : '/etc/hosts';
-    // Windows makes a link only with Developer Mode or as an administrator:
-    // refused (EPERM), the link's row is skipped and the rest still run.
-    let linked = true;
-    try { symlinkSync(join(outside, 'secret.txt'), join(dir, 'link.txt')); } catch (err) {
+    // Windows makes a file link only with Developer Mode or as an
+    // administrator (EPERM); a folder junction needs neither, so there the
+    // link inside the folder is a junction to the outside folder.
+    let link = 'link.txt';
+    try { symlinkSync(join(outside, 'secret.txt'), join(dir, link)); } catch (err) {
       if (process.platform !== 'win32' || err?.code !== 'EPERM') throw err;
-      linked = false;
-      console.log('  - (Windows refused to make a link here: "a link inside the folder pointing out of it" is skipped)');
+      symlinkSync(outside, join(dir, 'linkdir'), 'junction');
+      link = 'linkdir/secret.txt';
     }
     let seq = 20;
     const refusedPath = async (path) => {
@@ -1836,10 +1852,11 @@ try {
       const r = await UP.sendFile({ url: B, token: KEY, hostId: 'h-own', transfer: it.payload.transfer, path: it.payload.path, cwd: dir });
       return [r.error ?? null, (await asked).sent];
     };
-    for (const [path, what] of [[join(outside, 'secret.txt'), 'an absolute path outside the folder'], [`../${basename(outside)}/secret.txt`, 'a relative path climbing out of it'], ...(linked ? [['link.txt', 'a link inside the folder pointing out of it']] : []), [HOSTS, HOSTS]]) {
+    for (const [path, what] of [[join(outside, 'secret.txt'), 'an absolute path outside the folder'], [`../${basename(outside)}/secret.txt`, 'a relative path climbing out of it'], [link, 'a link inside the folder pointing out of it'], [HOSTS, HOSTS]]) {
       const [why, sent] = await refusedPath(path);
       assert(sent === false && /is outside your folder .* so it was not sent/.test(why ?? ''), `${what}: refused in words, and nothing is sent`, JSON.stringify([why, sent]));
     }
+    rmSync(outside, { recursive: true, force: true });
     const nothingFor = (await work('h-own')).filter((w) => w.kind === 'chat' && w.agent === 'ofile');
     eq(nothingFor.length, 0, 'and ofile was sent no message for any of them');
     // Another host offering bytes for a transfer still open: refused, and
@@ -1995,7 +2012,7 @@ try {
     const two = roomNoticeText('enter', ['desk-ask'], ['Owner Walk', 'Guest Walk']);
     assert(/with desk-ask and their operators, Owner Walk and Guest Walk\./.test(two) && /either operator sends/.test(two), 'two: "their operators, Owner Walk and Guest Walk"', two);
     assert(/The operators' messages/.test(roomNoticeText('leave', [], ['Gail', 'Chris'])), 'and the way back out says operators');
-    const src = readFileSync('src/floor.js', 'utf8');
+    const src = source('src/floor.js');
     assert(src.includes("roomNoticeText(n.kind, n.others, n.kind === 'enter' ? operatorsIn(n.channel, n.room) : operatorsOfDesk(n.channel, n.agent), { lead, me: n.agent, name: (a) => store.agentLabel?.(a) ?? a })"), 'the board hands the room\'s operators to the note');
   }
 

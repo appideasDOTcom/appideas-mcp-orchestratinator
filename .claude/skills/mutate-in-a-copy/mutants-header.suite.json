@@ -80,8 +80,8 @@
   "a guest whose access ended still reads reconnecting",
   "service",
   "src/floor.js",
-  "if (still.length) guestsCut.delete(op); else { guestsSeen.delete(op); guestsCut.add(op); }",
-  "if (still.length) guestsCut.delete(op);"
+  "    if (still.length) guestsCut.delete(op); else { guestsSeen.delete(op); guestsCut.set(op, cutAt); }",
+  "    if (still.length) guestsCut.delete(op);"
  ],
  [
   "a cut guest's host still counts",
@@ -108,8 +108,8 @@
   "a nudge to another operator's agent is refused",
   "service",
   "src/floor.js",
-  "      if (!deskOn(channel, agent)) return res.status(409).json(hostedOrWhyNot(channel, agent).error ? hostedOrWhyNot(channel, agent) : { error: `${agent} is not on ${channel}.`, code: 'not_hosted' });\n      const r = one(channel, agent);",
-  "      if (!deskOn(channel, agent)) return res.status(409).json(hostedOrWhyNot(channel, agent).error ? hostedOrWhyNot(channel, agent) : { error: `${agent} is not on ${channel}.`, code: 'not_hosted' });\n      if (deskOn(channel, agent).mine === false) return res.status(403).json({ error: 'x', code: 'desk_not_yours' });\n      const r = one(channel, agent);"
+  "'not_hosted' });\n      if (quiet(channel, agent)) return res.json({ ok: true, none: true, nudged: [], results: [] });\n      const r = one(channel, agent);",
+  "'not_hosted' });\n      if (deskOn(channel, agent).mine === false) return res.status(403).json({ error: 'x', code: 'desk_not_yours' });\n      if (quiet(channel, agent)) return res.json({ ok: true, none: true, nudged: [], results: [] });\n      const r = one(channel, agent);"
  ],
  [
   "a guest marks the owner's mail read",

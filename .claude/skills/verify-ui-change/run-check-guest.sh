@@ -9,7 +9,9 @@
 set -u
 C="$(cd "$1" && pwd)"; PORT="${PORT:-8966}"; HOP="${HOP:-$((PORT + 30))}"; GHOP=$((HOP + 1)); CDP="${CDP:-9306}"
 . "$(cd "$(dirname "$0")/../../.." && pwd)/scripts/node-floor.sh" || exit 2
+. "$(dirname "$0")/own-pids.sh" || exit 2
 S="$(mktemp -d "${TMPDIR:-/tmp}/check-guest.XXXXXX")"; mkdir -p "$S/shots"
+export ORCH_CDP_PIDFILE="$S/chrome.pids"
 taken() { curl -s -m 1 -o /dev/null "localhost:$1/$2"; [ $? -ne 7 ]; }
 for P in "$PORT" "$HOP" "$GHOP"; do if taken "$P" health; then echo "refusing: PORT $P is taken"; exit 2; fi; done
 if taken "$CDP" json/version; then echo "refusing: CDP $CDP is taken"; exit 2; fi
@@ -44,7 +46,7 @@ curl -s -o /dev/null -X POST -H 'content-type: application/json' -d '{"host_id":
 curl -s -o /dev/null "localhost:$HOP/api/relay/hello"
 GAIL_SIGNED_OUT="$S/gail-signed-out" GHOP=$GHOP DB_FILE="$S/b.db" CARD_FILE="$S/card" ORCH_CDP_PORT=$CDP node --experimental-websocket $HERE/check-guest.mjs "http://b7k2.localhost:$HOP" "http://g9q4.localhost:$GHOP" "http://localhost:$PORT" "$S/shots" "$(node -e 'console.log(require("os").hostname())')" 2> "$S/check.err" | tee "$S/out.txt"; rc=${PIPESTATUS[0]}
 kill $REG $REG2 $SEED $SRV $OH $GH 2>/dev/null; wait $REG $REG2 $SEED $SRV $OH $GH 2>/dev/null
-pkill -f "remote-debugging-port=$CDP( |\$)" 2>/dev/null
+end_chrome "$S/chrome.pids"
 for _ in $(seq 1 40); do taken "$CDP" json/version || break; sleep 0.25; done
 grep -qE '^(PASS|FAIL) · ' "$S/out.txt" || { echo "-- THE CHECK DID NOT FINISH; its stderr:"; tail -5 "$S/check.err"; rc=3; }
 echo "-- exit $rc · fixture logs and shots in $S"

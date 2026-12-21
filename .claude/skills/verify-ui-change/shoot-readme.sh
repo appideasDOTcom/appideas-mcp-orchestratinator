@@ -12,26 +12,29 @@
 # --landing it also refreshes docs/review/landing/ from the same run.
 #
 # Its Chrome is on CDP 9273, never drive.mjs's default 9222: QA keeps a
-# Chrome on 9222, drive.mjs reuses whatever is on its port, and the teardown
-# kills by port. Run on 9222, this would shoot through QA's browser and then
-# kill it.
+# Chrome on 9222 and drive.mjs reuses whatever is on its port: run on 9222,
+# this would shoot through QA's browser. The teardown ends only the Chrome
+# this run launched, by its pid.
 #
 # Read the images afterwards; a green run proves only that every wait was met.
 set -u
 # A Node that can load better-sqlite3 13, or a refusal in words: this machine's
 # default node segfaults on it silently (scripts/node-floor.sh has the why).
 . "$(cd "$(dirname "$0")/../../.." && pwd)/scripts/node-floor.sh" || exit 2
+. "$(cd "$(dirname "$0")" && pwd)/own-pids.sh" || exit 2
 REPO=${1:-$PWD}
 LANDING=${2:-}
 cd "$REPO" || exit 1
 SK=.claude/skills/verify-ui-change
 OUT=$(mktemp -d "${TMPDIR:-/tmp}/readme-shots.XXXXXX")
+# drive.mjs writes the Chrome it launches here, and down() ends it by its pid.
+ORCH_CDP_PIDFILE="$OUT/chrome.pids"; export ORCH_CDP_PIDFILE
 CDP=9273
 PIDS=""
 
 down() {
   for p in $PIDS; do kill "$p" 2>/dev/null; done
-  pkill -f "remote-debugging-port=$CDP( |$)" 2>/dev/null
+  end_chrome "$OUT/chrome.pids"
   sleep 1
   rm -f data/landing.db data/landing.db-wal data/landing.db-shm
 }

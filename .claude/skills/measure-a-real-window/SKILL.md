@@ -1151,8 +1151,10 @@ What to know before trusting a reading from it:
   client, so the probe pane was 180 columns, not 80 — read footers rejoined.
 - **Tear down everything, by name.** Leave the desk through the floor
   (`POST /api/floor/desk/leave`: the host closes the window and removes the
-  binding), kill the second host and the server, the recorders and any
-  headless Chrome (`pkill -f orch-cdp`), delete the scratch DB and the probe
+  binding), kill the second host and the server, the recorders and the
+  headless Chrome, each by the pid it was started with (drive.mjs writes
+  its Chrome's to `ORCH_CDP_PIDFILE`; `end_chrome` in
+  verify-ui-change/own-pids.sh), delete the scratch DB and the probe
   folder, and `POST /api/admin/channel/delete {channel, confirm: channel}`
   on the *live* board if the probe was ever taken there — the persona rows
   stay otherwise.

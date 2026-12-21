@@ -10,8 +10,8 @@
   "F1b a heartbeat re-saying an ask raises it again over the one standing",
   "floor",
   "src/floor.js",
-  "      if (open?.request_id === rid) break;\n      if (live.answered.get(key)?.request_id === rid) break;",
-  "      if (live.answered.get(key)?.request_id === rid) break;"
+  "      if (live.pending.holds(key, rid)) {",
+  "      if (false) {"
  ],
  [
   "F1c a heartbeat just after an answer raises it again",
@@ -24,8 +24,8 @@
   "F1d a question the host says is gone stays on the floor",
   "floor",
   "src/floor.js",
-  "      if (ev.gone) {\n        if (open?.request_id === rid) {",
-  "      if (ev.gone) {\n        if (false) {"
+  "        const { was, next } = live.pending.remove(key, rid);",
+  "        const { was, next } = { was: null, next: null };"
  ],
  [
   "F3b yes and no swapped (QA A4)",

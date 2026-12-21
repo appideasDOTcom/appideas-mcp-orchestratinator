@@ -93,8 +93,9 @@ folder it was showing** — whenever a row was selected. So "where the panel
 stood" cannot be read back from it, which is why the page remembers the
 chosen folder's parent instead.
 
-Smaller ones: `pkill -f` takes a regex, so a pattern with parentheses in it
-matches nothing and leaves the dialog up; BSD `sed` has no `\|`; and
+Smaller ones: a dialog is ended by its pid, not `pkill -f`, which takes a
+regex, so a pattern with parentheses in it matched nothing and left the
+dialog up; BSD `sed` has no `\|`; and
 `launchctl bootstrap` straight after `bootout` fails, which `launch-probe.sh`
 waits out.
 

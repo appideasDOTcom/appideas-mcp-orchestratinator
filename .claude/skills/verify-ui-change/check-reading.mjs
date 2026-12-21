@@ -19,7 +19,7 @@ const [dirArg, bp = '8929', cp = '9279', shotsArg] = process.argv.slice(2);
 const DIR = resolve(dirArg ?? '.');
 const PORT = Number(bp); const CDP = Number(cp);
 process.env.ORCH_CDP_PORT = String(CDP);
-const { open } = await import(`${DIR}/.claude/skills/verify-ui-change/drive.mjs`);
+const { open, endBrowser } = await import(`${DIR}/.claude/skills/verify-ui-change/drive.mjs`);
 const BOARD = `http://localhost:${PORT}`;
 const TMP = mkdtempSync(join(tmpdir(), 'check-reading-'));
 const SHOTS = shotsArg ? resolve(shotsArg) : TMP;
@@ -136,7 +136,7 @@ try {
   await stopServer();
   // Its own Chrome, and waited for: left running it holds the port, and the
   // next run (a mutant, a control) is refused.
-  await new Promise((r) => spawn('pkill', ['-f', `remote-debugging-port=${CDP}( |$)`], { stdio: 'ignore' }).once('exit', r));
+  await endBrowser?.(CDP); // by its pid: drive.mjs launched it
   for (let i = 0; i < 40 && await taken(`http://localhost:${CDP}/json/version`); i++) await sleep(250);
 }
 console.log(`${fail ? 'FAIL' : 'PASS'} · ${pass} of ${pass + fail}`);

@@ -22,7 +22,7 @@ const argv = process.argv.slice(2), flag = (f) => argv.includes(f);
 const patch = flag('--patch') ? resolve(argv[argv.indexOf('--patch') + 1]) : null;
 const ref = argv.find((a, i) => !a.startsWith('--') && argv[i - 1] !== '--patch') ?? 'origin/develop';
 // Rows of test:claude that want a POSIX path or a POSIX signal.
-const KNOWN = ['a path that is not on disk is never used', 'and a query that fails falls back to Documents', 'and so does one that times out  (got', 'and a PowerShell its timeout ended falls back', 'elsewhere it is Documents under the home', "and the window runs Claude Code on the conversation, in the desk's folder", 'one that stops when asked has its time to tidy up'];
+const KNOWN = ['a path that is not on disk is never used', 'and a query that fails falls back to Documents', 'and so does one that times out  (got', 'and a PowerShell its timeout ended falls back', 'elsewhere it is Documents under the home', "and the window runs Claude Code on the conversation, in the desk's folder", "Open in Claude types the whole path of the Claude Code found on the host's PATH", "by the whole path of the Claude Code on the host's PATH", 'one that stops when asked has its time to tidy up'];
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORCH_|CLAUDE)/i.test(k)));
 const run = (file, args, opts = {}) => spawnSync(file, args, { encoding: 'utf8', env, windowsHide: true, maxBuffer: 64 * 1024 * 1024, ...opts });
@@ -58,11 +58,12 @@ const test = (f) => existsSync(join(dir, 'test', f));
 if (test('traffic.mjs')) for (let i = 1; i <= 3; i++) suite(`traffic ${i}`, ['test/traffic.mjs']);
 suite('smoke', ['test/smoke.mjs']);
 if (test('rename.mjs')) suite('rename', ['test/rename.mjs']);
-// Its "#!/bin/sh" stand-ins need the preload. Its join rows hold '/one.jsonl',
-// which no Windows path ends in, and the suite stops there for good
-// (docs/backlog.md): changed in this copy only, and a no-op once that is fixed.
+// Its "#!/bin/sh" stand-ins need the preload. Before 0.19.11 its join rows
+// hold '/one.jsonl', which no Windows path ends in, and the suite stops there:
+// changed in this copy only. From 0.19.11 the stat compares with slashes, and
+// the swap would stop it instead, so a commit with that is left alone.
 const src = readFileSync(join(dir, 'test', 'claude.mjs'), 'utf8');
-writeFileSync(join(dir, 'test', 'claude-win.mjs'), src.replaceAll("hold('/one.jsonl')", "hold(String.fromCharCode(92) + 'one.jsonl')"));
+writeFileSync(join(dir, 'test', 'claude-win.mjs'), src.includes("String(p).replaceAll(") ? src : src.replaceAll("hold('/one.jsonl')", "hold(String.fromCharCode(92) + 'one.jsonl')"));
 suite('claude', ['test/claude-win.mjs'], { env: { NODE_OPTIONS: `--import=${pathToFileURL(join(dir, '.claude', 'skills', 'measure-the-desktop', 'windows', 'sh-standins.mjs'))}` } });
 
 if (flag('--all')) {

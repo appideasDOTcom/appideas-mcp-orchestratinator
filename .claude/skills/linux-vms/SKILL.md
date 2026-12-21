@@ -103,9 +103,10 @@ Two traps from core's handoff walk (coordinator, 2026-12-09, 0.18.2):
   twice, while files written long before a stop had stuck. `stop` now
   runs `sync` over ssh first. Still prove a cleanup by starting the VM
   again and looking.
-- **`pkill -f "<words>"` over ssh kills the ssh shell too** when the
-  words are in its own command line, and everything after it never
-  runs. Bracket a letter: `pkill -f "[s]leep 3600"`.
+- **A cleanup over ssh ends what it started by the pid it wrote**
+  (handoff-walk.sh's stand-ins write theirs). `pkill -f "<words>"` there
+  also killed the ssh shell whose command line held the words, and
+  everything after it never ran.
 
 ## The app's Settings on Linux, by mouse and by DevTools (2026-12-16, 0.19.4)
 

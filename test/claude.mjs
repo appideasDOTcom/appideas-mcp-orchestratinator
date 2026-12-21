@@ -622,7 +622,8 @@ export async function startTimes(pids) {
     const script = `
       import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
       const real = fs.promises.stat; let gate = null;
-      fs.promises.stat = async (p, ...a) => { const g = gate; if (g && g.left > 0 && String(p).endsWith(g.name)) { g.left--; const r = await real(p, ...a); g.met(); await g.open; return r; } return real(p, ...a); };
+      // A Windows path ends \\one.jsonl, so a hold names its file with slashes and the stat compares that way.
+      fs.promises.stat = async (p, ...a) => { const g = gate; if (g && g.left > 0 && String(p).replaceAll('\\\\', '/').endsWith(g.name)) { g.left--; const r = await real(p, ...a); g.met(); await g.open; return r; } return real(p, ...a); };
       syncBuiltinESMExports();
       const hold = (name) => { let open, met; const g = { name, left: 1, open: new Promise((r) => { open = r; }), reached: new Promise((r) => { met = r; }) }; g.met = met; gate = g; return { reached: g.reached, release: () => { gate = null; open(); } }; };
       const { Desk } = await import(${JSON.stringify(new URL('../host/desk.js', import.meta.url).href)});

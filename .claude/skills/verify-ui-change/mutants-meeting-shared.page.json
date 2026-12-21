@@ -2,8 +2,8 @@
  [
   "the other side's floor boxes nothing it has no window for",
   "src/ui/floor.js",
-  "    const plan = heldPlan(floor?.meetings ?? floor?.meetings_held, ui.outs, Date.now(), POP_TTL_MS);",
-  "    const plan = heldPlan(floor?.meetings_held, ui.outs, Date.now(), POP_TTL_MS);"
+  "    const list = (floor?.meetings ?? floor?.meetings_held ?? []).map((x) => ({",
+  "    const list = (floor?.meetings_held ?? []).map((x) => ({"
  ],
  [
   "a window does not follow the record",

@@ -122,8 +122,8 @@
   "the floor says no renames to the pages",
   "rename",
   "src/floor.js",
-  "out.renamed = ",
-  "out.renamed_x = "
+  "    out.renamed = (store.listAliases?.() ?? [])\n",
+  "    out.renamed = [] || (store.listAliases?.() ?? [])\n"
  ],
  [
   "a meeting named by id alone resolves no old agent id (10392)",

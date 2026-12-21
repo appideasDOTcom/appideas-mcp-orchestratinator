@@ -188,8 +188,8 @@
  [
   "task 497 item 5: something stands after the + (the grip back)",
   "src/ui/teams.js",
-  "data-tm-team=\"${esc(id)}\">${plainPlus}</button>`)",
-  "data-tm-team=\"${esc(id)}\">${plainPlus}</button><span class=\"tm-grip\" style=\"flex:none;width:16px\"></span>`)"
+  "data-tm-team=\"${esc(id)}\">${plainPlus}</button>`",
+  "data-tm-team=\"${esc(id)}\">${plainPlus}</button><span class=\"tm-grip\" style=\"flex:none;width:16px\"></span>`"
  ],
  [
   "task 497 item 5: the header buttons are not outlined circles",

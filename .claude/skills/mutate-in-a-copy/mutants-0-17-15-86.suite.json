@@ -38,7 +38,7 @@
   "#86 M2: the single Start new does not ask",
   "floor",
   "src/floor.js",
-  "    const busy = sessionId ? null : startNewBusy(channel, agent, h, store.personaName?.(agent) ?? agent);",
+  "    const busy = startNewBusy(channel, agent, h, persona, { resume: !!sessionId });",
   "    const busy = null;"
  ],
  [
@@ -129,14 +129,14 @@
   "#86 M2 (9578): a working desk's standing prompt is said as working (bulk)",
   "floor",
   "src/floor.js",
-  "      if (busy && (!check.error || check.code === 'working')) return { agent, ok: false, ...busy };",
+  "      if (busy && outranks(busy, check)) return { agent, ok: false, ...busy };",
   "      if (busy && !check.error) return { agent, ok: false, ...busy };"
  ],
  [
   "#86 M2 (9578): and on the single Start new",
   "floor",
   "src/floor.js",
-  "    if (busy && (!check.error || check.code === 'working')) return res.status(409).json(busy);",
+  "    if (busy && outranks(busy, check)) return res.status(409).json(busy);",
   "    if (busy && !check.error) return res.status(409).json(busy);"
  ],
  [
@@ -171,8 +171,8 @@
   "patch E (b): a named resume is not held to the busy rule",
   "floor",
   "src/floor.js",
-  "    const busy = startNewBusy(channel, agent, h, store.personaName?.(agent) ?? agent, { resume: !!sessionId });",
-  "    const busy = sessionId ? null : startNewBusy(channel, agent, h, store.personaName?.(agent) ?? agent);"
+  "    const busy = startNewBusy(channel, agent, h, persona, { resume: !!sessionId });",
+  "    const busy = sessionId ? null : startNewBusy(channel, agent, h, persona);"
  ],
  [
   "patch E (b): a named resume is refused in Start new's words",

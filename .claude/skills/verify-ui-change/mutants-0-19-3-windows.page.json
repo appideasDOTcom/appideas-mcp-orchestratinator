@@ -1,5 +1,5 @@
 [
- ["a window with its cursor in the chat box never reloads", "src/ui/app.js", "  if (dialog || files || field === 'words') return false;", "  if (dialog || files || field) return false;"],
+ ["a window with its cursor in the chat box never reloads", "src/ui/app.js", "  if (dialog || files || begun || field === 'words') return false;", "  if (dialog || files || begun || field) return false;"],
  ["the cursor in the chat box holds nothing", "src/ui/app.js", "  return idle >= (field || inHand ? HELD_QUIET_MS : QUIET_MS);", "  return idle >= QUIET_MS;"],
  ["a room set to one agent comes back sending to everyone", "src/ui/floor.js", "    if (carried) { m.to = carried.to; m.hide = carried.hide; }\n", ""],
  ["the page does not keep what the room was set to", "src/ui/app.js", "{ window.floorCarry?.(); location.reload(); return; }", "{ location.reload(); return; }"],

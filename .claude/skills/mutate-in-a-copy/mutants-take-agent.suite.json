@@ -59,8 +59,8 @@
   "settleIds: no id is not marked",
   "floor",
   "src/ui/app.js",
-  "fm.agentBad = !!agentText && !agentId;",
-  "fm.agentBad = false;"
+  "  fm.agentBad = !!agentText && !agentId && !nameHasText(agentText);",
+  "  fm.agentBad = false;"
  ],
  [
   "takeBody: the new floor not converted",

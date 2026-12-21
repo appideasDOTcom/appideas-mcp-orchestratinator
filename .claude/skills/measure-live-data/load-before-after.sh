@@ -16,6 +16,7 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
 . "$REPO/scripts/node-floor.sh" >/dev/null || exit 2
+. "$REPO/.claude/skills/verify-ui-change/own-pids.sh" || exit 2
 for v in $(env | command grep -o -E '^ORCH_[A-Z_]+'); do unset "$v"; done
 PREV="${1:?previous tag}"; DB="${2:?a copy of a board database}"; SECS="${3:-120}"; MODE="${4:-work}"
 case "$DB" in *"Application Support"*) echo "refusing: that is a live board's database; pass a copy"; exit 2;; esac
@@ -28,8 +29,8 @@ for side in "$PREV:$W/prev" "this tree:$REPO"; do
   cp "$DB" "$W/run.db"; rm -f "${W:?}/run.db-wal" "${W:?}/run.db-shm"
   ( cd "$dir" && PORT=9960 DB_PATH="$W/run.db" ORCH_AUTH_TOKEN=k exec node src/server.js ) > "$W/server.log" 2>&1 & SRV=$!
   for _ in $(seq 1 60); do curl -s -m 1 localhost:9960/health >/dev/null && break; sleep 0.25; done
-  ORCH_CDP_PORT=9962 ORCH_CHROME_ARGS="--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows" \
+  ORCH_CDP_PIDFILE="$W/chrome.pids" ORCH_CDP_PORT=9962 ORCH_CHROME_ARGS="--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows" \
     node --experimental-websocket "$REPO/.claude/skills/measure-live-data/load-run.mjs" "$name" "$SRV" "$SECS" "$MODE" 2>"$W/run.err" || { echo "the run for $name did not finish:"; tail -5 "$W/run.err" "$W/server.log"; }
-  pkill -f "remote-debugging-port=9962( |\$)" 2>/dev/null
+  end_chrome "$W/chrome.pids"; : > "$W/chrome.pids"
   kill $SRV 2>/dev/null; wait $SRV 2>/dev/null; sleep 2
 done

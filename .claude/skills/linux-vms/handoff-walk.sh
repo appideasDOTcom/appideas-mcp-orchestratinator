@@ -17,7 +17,7 @@
 #     ~/.local/bin/claude, which is a link into Claude Code's own install;
 #   - everything it put on the VM goes at the end, and the disk is synced,
 #     because `tart stop` is a hard stop;
-#   - pkill patterns bracket a letter, so they never match this shell.
+#   - the stand-ins are ended by the pids they wrote, never by a pattern.
 # Take the run slot for it, and read the screen with the desktop repo's
 # docs/plan/linux-tools/vnc-shot.mjs (one frame; it can read black after an
 # auto-login boot: then the process list below is the proof).
@@ -48,7 +48,7 @@ set -e
 H=~/hw; rm -rf "$H"; mkdir -p "$H/core" "$H/bin" "$H/my desk"
 tar xf ~/node-$NODE_V-linux-arm64.tar.xz -C "$H"; tar xzf ~/host.tgz -C "$H/core" 2>/dev/null; mv ~/try.mjs "$H/"
 rm -f ~/node-$NODE_V-linux-arm64.tar.xz ~/host.tgz
-printf '%s\n' '#!/bin/sh' 'printf "cwd=%s args=%s\n" "$(pwd)" "$*" >> "$HOME/hw/claude-ran.txt"' 'echo "stand-in claude (handoff-walk)"; sleep 600' > "$H/bin/claude"
+printf '%s\n' '#!/bin/sh' 'printf "cwd=%s args=%s\n" "$(pwd)" "$*" >> "$HOME/hw/claude-ran.txt"' 'echo "stand-in claude (handoff-walk)"; echo $$ >> "$HOME/hw/claude.pids"; exec sleep 600' > "$H/bin/claude"
 chmod +x "$H/bin/claude"
 export XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
 eval "export $(systemctl --user show-environment | grep -E '^(DISPLAY|XAUTHORITY|WAYLAND_DISPLAY|XDG_CURRENT_DESKTOP|XDG_SESSION_TYPE|PATH)=' | tr '\n' ' ')"
@@ -69,7 +69,11 @@ case "$WHAT" in editor|both) "$N" "$H/try.mjs" editor;; esac
 echo "--- what the stand-in claude ran:"; cat "$H/claude-ran.txt" 2>/dev/null || echo "(nothing)"
 echo "--- terminal processes:"; pgrep -af '[p]tyxis|[k]onsole|[g]nome-terminal|[k]gx|[x]term' | cut -c1-160 || true
 # Clean up: the stand-in, the windows it is in, and everything this put here.
-pkill -f "[h]w/bin/claude" || true; pkill -f '[s]leep 600' || true
+# By the pids the stand-ins wrote, each still its own `sleep 600`: never a
+# match on a command line (CLAUDE.md, "On this machine").
+for p in $(cat "$H/claude.pids" 2>/dev/null); do
+  if ps -p "$p" -o args= 2>/dev/null | grep -q '^sleep 600'; then kill "$p" || true; fi
+done
 for f in ~/.profile ~/.bash_profile; do
   b="$H/$(basename "$f").bak"; [ -f "$b" ] && cp "$b" "$f"
 done

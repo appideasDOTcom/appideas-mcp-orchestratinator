@@ -24,8 +24,8 @@
   "the JSON parser reads an upload's body",
   "floor",
   "src/server.js",
-  "  if (req.path === UPLOAD_PATH) return next();\n",
-  ""
+  "  if (req.path === UPLOAD_PATH || req.path === HOST_FILE_PATH) return next();\n",
+  "  if (req.path === HOST_FILE_PATH) return next();\n"
  ],
  [
   "a command may carry files",
@@ -94,8 +94,8 @@
   "PR #58: I2 no refusal on the declared length",
   "floor",
   "src/floor.js",
-  "    if (Number.isFinite(declared) && declared > uploads.maxBytes) {",
-  "    if (false) {"
+  "    if (!uploads) return res.status(409).json({ error: 'This board takes no attachments.', code: 'no_uploads' });\n    const declared = Number(req.headers['content-length']);\n    if (Number.isFinite(declared) && declared > uploads.maxBytes) {",
+  "    if (!uploads) return res.status(409).json({ error: 'This board takes no attachments.', code: 'no_uploads' });\n    const declared = Number(req.headers['content-length']);\n    if (false) {"
  ],
  [
   "PR #58: I7 a box over twenty is not said at Send",

@@ -56,8 +56,8 @@ answer.
 
 - `pkill -f <pattern>` kills the Bash tool's own `bash -c` wrapper too, since
   its command line contains the pattern. That is exit 144 and the end of your
-  watch. Stop a loop by pid, or with an anchored
-  `pgrep -f '^/bin/bash /path/to/watch.sh'`.
+  watch. Stop a loop by the pid you started it with (`$!`, written to a
+  file), never by a pattern.
 - `pgrep -f "x" -a`, with an option after the pattern, matched nothing and
   said nothing. Put options first, or use `pgrep -x claude`.
 - Write the watch loop as a script file. Inline, its python quoting breaks.
@@ -89,11 +89,13 @@ appideas-mcp-orchestratinator. What made it work, and what didn't:
   before the time desktop-pi gave. Run the watch the whole time, not just at
   the announced moment.
 - **Signed in or not is read off the config dir**: `.credentials.json`
-  appears in the `--claude-config-dir` folder, not `~/.claude`. A sign-in
-  made outside the app (`claude auth login` in a terminal) is never noticed
-  by a running app; it shows "Sign in to Claude" until relaunched. The app's
-  own Sign in clears in about 11 s (desktop-pi, 15088). So before calling
-  a sign-in delay a fault, ask which of the two it was (coordinator-2, 15076).
+  appears in the `--claude-config-dir` folder, not `~/.claude`. The app's
+  own Sign in clears in about 11 s (desktop-pi, 15088). A sign-in made
+  outside the app (`claude auth login` in a terminal, under the copy's config
+  dir) was never noticed by a running 0.19.9 app until it was relaunched;
+  since D2 (0.19.10, walked on the Pi) a running copy picks it up within
+  about 10 s (desktop-pi, 15737). So before calling a sign-in delay a fault,
+  ask which of the two it was and which build (coordinator-2, 15076).
 - **The host.log lines that time each step**: "shutting down" (quit or
   update), "build <x.y.z>" (which version came up), "<desk>: ended its
   Claude Code to reopen on a new conversation" / "on new conversation <id>"

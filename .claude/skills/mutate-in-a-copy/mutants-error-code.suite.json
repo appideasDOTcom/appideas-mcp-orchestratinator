@@ -45,22 +45,22 @@
     "task 414: a turn starting leaves the error standing",
     "floor",
     "src/floor.js",
-    "if (s === 'working') store.clearDeskError(channel, agent);",
-    ""
+    "      if (s === 'working') {\n        store.clearDeskError(channel, agent);\n",
+    "      if (s === 'working') {\n"
   ],
   [
     "task 414: a turn ending clears the error too",
     "floor",
     "src/floor.js",
-    "if (s === 'working') store.clearDeskError(channel, agent);",
-    "store.clearDeskError(channel, agent);"
+    "      if (s === 'working') {\n        store.clearDeskError(channel, agent);\n",
+    "      store.clearDeskError(channel, agent);\n      if (s === 'working') {\n"
   ],
   [
     "rule 2026-12-01: a Claude Code that ended is an error again",
     "floor",
     "src/floor.js",
-    "      if (str(ev.code) === 'agent_exited') {\n        if (!ENDED_ON_PURPOSE",
-    "      if (false) {\n        if (!ENDED_ON_PURPOSE"
+    "      if (str(ev.code) === 'agent_exited') {\n        dropEndedPrompts();",
+    "      if (false) {\n        dropEndedPrompts();"
   ],
   [
     "rule 2026-12-01: an end on purpose leaves a line",

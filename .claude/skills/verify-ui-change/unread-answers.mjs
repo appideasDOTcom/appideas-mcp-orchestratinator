@@ -8,13 +8,12 @@
 // Read on 2026-12-15: with no header every answer is finished, large or not.
 // With no-store a small one is never listed and holds nothing; six of 3 MB
 // hold all six connections, and the next request waits for good.
-import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const [port = '9251', cdp = '9651'] = process.argv.slice(2);
 process.env.ORCH_CDP_PORT = cdp;
-const { open } = await import(new URL('./drive.mjs', import.meta.url).href);
+const { open, endBrowser } = await import(new URL('./drive.mjs', import.meta.url).href);
 let hits = 0;
 const server = createServer((q, r) => {
   if (q.url === '/') { r.setHeader('content-type', 'text/html'); return r.end('<title>unread</title>'); }
@@ -37,5 +36,5 @@ for (const [name, path] of [['small', 'small'], ['small, no-store', 'small-nosto
   console.log(`${name}: 20 asked, ${answered} answered, ${listed} listed as finished, the next request: ${next}`);
 }
 server.closeAllConnections(); server.close();
-await new Promise((r) => spawn('pkill', ['-f', `remote-debugging-port=${cdp}( |$)`], { stdio: 'ignore' }).once('exit', r));
+await endBrowser?.(cdp); // by its pid: drive.mjs launched it
 process.exit(0);

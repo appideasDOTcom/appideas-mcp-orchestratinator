@@ -1123,9 +1123,9 @@ Three things it taught:
 - **A Chrome left with a crashed check's tabs stopped answering.** After a
   few runs that threw mid-way, `Page.navigate` went 30 s without an answer,
   and the saved-prompt menu was closed by two `scroll` events on `#p-turns`
-  that a fresh Chrome never fired. Kill the CDP Chrome (`pkill -f
-  "remote-debugging-port=<port>( |$)"`) before believing either. The
-  runner kills its own at the end.
+  that a fresh Chrome never fired. End the CDP Chrome by its pid (drive.mjs
+  writes it to `ORCH_CDP_PIDFILE`; own-pids.sh's `end_chrome` ends it)
+  before believing either. The runner ends its own at the end.
 - **The panel's turns reload races turns landing in the same moment as a
   session change.** Measured on HEAD's page as well as this one: a host
   `session` event and 30 turns posted together drew 30 of 38 turns on the
@@ -1171,9 +1171,9 @@ rebuild is), and the host played through `/api/host/register`, `/work` and
 `/events`. Refuses a port anything answers on.
 
 ```bash
-node --experimental-websocket .claude/skills/verify-ui-change/check-update.mjs "$PWD" 8925 8926 9275 /tmp/shots
+ORCH_CDP_PIDFILE=/tmp/shots/chrome.pids node --experimental-websocket .claude/skills/verify-ui-change/check-update.mjs "$PWD" 8925 8926 9275 /tmp/shots
 # … PASS · 42 of 42        (about forty seconds)
-pkill -f "remote-debugging-port=9275( |$)"
+. .claude/skills/verify-ui-change/own-pids.sh && end_chrome /tmp/shots/chrome.pids
 ```
 
 It drives: the header button with checking on by default; Settings' facts;
@@ -1647,8 +1647,8 @@ for a in bo cy d1 d2 d3 d4 d5; do
   node .claude/skills/verify-ui-change/seed-desk.mjs http://localhost:8931 --db /tmp/pop.db --agent $a > /dev/null &
 done
 node .claude/skills/verify-ui-change/seed-form.mjs http://localhost:8931 --host h-form > /dev/null &
-pkill -f "remote-debugging-port=9271( |$)"     # the flags below reach only a Chrome the check launches
-ORCH_CDP_PORT=9271 ORCH_CHROME_ARGS=--enable-features=IntensiveWakeUpThrottling:grace_period_seconds/10 \
+# The flags below reach only a Chrome the check launches: 9271 must be free.
+ORCH_CDP_PIDFILE=/tmp/shots/chrome.pids ORCH_CDP_PORT=9271 ORCH_CHROME_ARGS=--enable-features=IntensiveWakeUpThrottling:grace_period_seconds/10 \
   node --experimental-websocket .claude/skills/verify-ui-change/check-popout.mjs http://localhost:8931 /tmp/shots
 ```
 
@@ -2746,7 +2746,7 @@ which is where QA keeps a Chrome. `browser()` reuses whatever is on its port,
 so a run on the default shoots through QA's browser, and a teardown by port
 then kills it. The 2026-11-05 shoot ran on the default and once tore down
 with `pkill -f orch-cdp`, the broad match the teardown section warns
-against. No QA check was running at the time, so that was luck, not care.
+against (a teardown ends its own Chrome by its pid now). No QA check was running at the time, so that was luck, not care.
 
 `building.png`, `room.png` and `board.png` are landing-shot's 02, 01 and 05
 under the README's names; `meeting-room.png` and `popouts.png` are
@@ -2804,14 +2804,18 @@ PID to a file when you start the server, or keep the kill in a command that
 mentions nothing else.
 
 ```bash
-for p in $(ps -Ao pid,command | grep "[s]rc/server.js" | awk '{print $1}'); do kill $p; done
+# started with: node src/server.js & echo $! > "$S/server.pid"
+#          and: ORCH_CDP_PIDFILE="$S/chrome.pids" node … your-check.mjs
+kill "$(cat "$S/server.pid")"
 rm -f ./data/scratch.db ./data/scratch.db-wal ./data/scratch.db-shm
-pkill -f "remote-debugging-port=9271( |$)"   # YOUR drive.mjs Chrome, by its exact port
+. .claude/skills/verify-ui-change/own-pids.sh && end_chrome "$S/chrome.pids"   # YOUR drive.mjs Chrome, by its pid
 ```
 
-Not `pkill -f orch-cdp`, which used to stand here. Every Chrome `drive.mjs`
-launches has `orch-cdp` in its profile path, QA's included (they keep one on
-9222 and others on announced ports), so it kills their runs as well as yours.
+Not `pkill -f orch-cdp`, which used to stand here, and not `pkill -f` on a
+port either (CLAUDE.md, "On this machine": end only what you started, by
+pid). Every Chrome `drive.mjs` launches has `orch-cdp` in its profile path,
+QA's included (they keep one on 9222 and others on announced ports), so a
+match kills their runs as well as yours.
 
 Deleting the DB while the server holds it frees nothing — kill first, then
 delete, then confirm the port is actually dead. A test suite killed halfway

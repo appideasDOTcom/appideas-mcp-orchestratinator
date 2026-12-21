@@ -10,29 +10,22 @@
     "task 416: due without the board's verdict",
     "floor",
     "src/floor.js",
-    "const isDue = waiting > 0 && !quiet && !!d.nudge?.ok && d.mine !== false",
-    "const isDue = waiting > 0 && !quiet && d.mine !== false"
-  ],
-  [
-    "task 416: another operator's agent is due",
-    "floor",
-    "src/floor.js",
-    "!!d.nudge?.ok && d.mine !== false && !d.hidden",
-    "!!d.nudge?.ok && !d.hidden"
+    "      const can = waiting > 0 && !!d.nudge?.ok && !d.hidden && !c.archived;",
+    "      const can = waiting > 0 && !d.hidden && !c.archived;"
   ],
   [
     "task 416: a hidden agent is due",
     "floor",
     "src/floor.js",
-    "d.mine !== false && !d.hidden && !c.archived;",
-    "d.mine !== false && !c.archived;"
+    "      const can = waiting > 0 && !!d.nudge?.ok && !d.hidden && !c.archived;",
+    "      const can = waiting > 0 && !!d.nudge?.ok && !c.archived;"
   ],
   [
     "task 416: an archived floor's agents are due",
     "floor",
     "src/floor.js",
-    "d.mine !== false && !d.hidden && !c.archived;",
-    "d.mine !== false && !d.hidden;"
+    "      const can = waiting > 0 && !!d.nudge?.ok && !d.hidden && !c.archived;",
+    "      const can = waiting > 0 && !!d.nudge?.ok && !d.hidden;"
   ],
   [
     "task 416: no quiet after a nudge",
@@ -66,22 +59,22 @@
     "task 416: nudge all on a floor reaches agents in a meeting",
     "floor",
     "src/floor.js",
-    "const due = floor.desks.filter((d) => d.nudge?.due && d.meeting == null).map((d) => d.agent);",
-    "const due = floor.desks.filter((d) => d.nudge?.due).map((d) => d.agent);"
+    "    const due = floor.desks.filter((d) => d.nudge?.in_all && d.meeting == null).map((d) => d.agent);",
+    "    const due = floor.desks.filter((d) => d.nudge?.in_all).map((d) => d.agent);"
   ],
   [
     "task 416: nudge all on a floor nudges everyone",
     "floor",
     "src/floor.js",
-    "const due = floor.desks.filter((d) => d.nudge?.due && d.meeting == null).map((d) => d.agent);",
-    "const due = floor.desks.filter((d) => d.meeting == null).map((d) => d.agent);"
+    "    const due = floor.desks.filter((d) => d.nudge?.in_all && d.meeting == null).map((d) => d.agent);",
+    "    const due = floor.desks.filter((d) => d.meeting == null).map((d) => d.agent);"
   ],
   [
     "task 416: nudge all in a meeting nudges everyone present",
     "floor",
     "src/floor.js",
-    "const due = f.meetings.find((m) => m.id === room.id)?.nudges ?? [];",
-    "const due = f.meetings.find((m) => m.id === room.id)?.agents ?? [];"
+    "      const due = f.meetings.find((m) => m.id === room.id)?.nudge_all ?? [];",
+    "      const due = f.meetings.find((m) => m.id === room.id)?.agents ?? [];"
   ],
   [
     "task 416: a meeting's nudge is not in its record",
@@ -94,8 +87,8 @@
     "task 416: the bell's word is not remembered",
     "floor",
     "src/floor.js",
-    "if (text === NUDGE_WORD) live.nudged.set(deskKey(channel, agent), Date.now());",
-    ""
+    "    if (bell) { live.nudged.set(deskKey(channel, agent), Date.now());",
+    "    if (bell) {"
   ],
   [
     "task 416: the bell refuses an agent with nothing waiting",
@@ -108,15 +101,8 @@
     "task 416: the nudges capability is not named",
     "floor",
     "src/floor.js",
-    "['meetings', 'meeting_seconds', 'nudges']",
-    "['meetings', 'meeting_seconds']"
-  ],
-  [
-    "task 416: a guest nudges the owner's agent",
-    "service",
-    "src/floor.js",
-    "if (deskOn(channel, agent).mine === false) return res.status(403)",
-    "if (false) return res.status(403)"
+    "'meetings', 'meeting_seconds', 'nudges', 'attachments'",
+    "'meetings', 'meeting_seconds', 'attachments'"
   ],
   [
     "task 416: any message starting with the word is a nudge",
@@ -129,8 +115,8 @@
     "task 416: the floor's wake is not marked",
     "floor",
     "src/floor.js",
-    " : t.text.startsWith(WAKE_PREFIX) ? 'floor' : null;",
-    " : null;"
+    " : t.text.startsWith(WAKE_PREFIX) ? 'floor' : t.text.startsWith(AUTO_PREFIX)",
+    " : t.text.startsWith(AUTO_PREFIX)"
   ],
   [
     "composer 2026-12-01: any list in a message is its files",
@@ -150,8 +136,8 @@
     "composer 2026-12-01: an attributed message loses its files",
     "floor",
     "src/floor.js",
-    "if (m) { const f = attachedOf(m[2]); return { ...t, from: m[1], text: m[2], ...(f ?? {}) }; }",
-    "if (m) return { ...t, from: m[1], text: m[2] };"
+    "if (m) { const f = attachedOf(m[2]); return { ...t, from: m[1], text: m[2], ...(m[2] === NUDGE_WORD ? { nudge: 'operator' } : {}), ...(f ?? {}) }; }",
+    "if (m) return { ...t, from: m[1], text: m[2], ...(m[2] === NUDGE_WORD ? { nudge: 'operator' } : {}) };"
   ],
   [
     "composer 2026-12-01: a copy with files is matched by its whole text",
@@ -164,8 +150,8 @@
     "composer 2026-12-01: the floor says no models",
     "floor",
     "src/floor.js",
-    "capabilities: MOBILE_CAPABILITIES, models: MODEL_CHOICES, efforts: EFFORT_LEVELS };",
-    "capabilities: MOBILE_CAPABILITIES };"
+    "capabilities: MOBILE_CAPABILITIES, models: MODEL_CHOICES, efforts: EFFORT_LEVELS, starting:",
+    "capabilities: MOBILE_CAPABILITIES, starting:"
   ],
   [
     "composer 2026-12-01: the board's model list drifts from the page's",

@@ -10,8 +10,8 @@
   "a desk an editor holds is taken from it by a bulk New session",
   "floor",
   "src/floor.js",
-  "Date.now(), { editorOk: false });\n      if (check.error) {",
-  "Date.now(), { editorOk: true });\n      if (check.error) {"
+  "      const check = switchable(h, last.find((t) => t.agent === agent) ?? null, Date.now(), { editorOk: false });",
+  "      const check = switchable(h, last.find((t) => t.agent === agent) ?? null, Date.now(), { editorOk: true });"
  ],
  [
   "a skipped working desk is said in the single desk's words, not why",
@@ -87,15 +87,15 @@
   "the page: a working desk is counted for New session",
   "floor",
   "src/ui/floor.js",
-  "    if (d.hosted.held === 'editor') return 'open in another app';\n    if (d.working) return 'working';\n",
-  "    if (d.hosted.held === 'editor') return 'open in another app';\n"
+  "    if (d.working) return 'working';\n    if (d.waiting) return 'job running';",
+  "    if (d.waiting) return 'job running';"
  ],
  [
   "the page: a desk held by an editor is counted for New session",
   "floor",
   "src/ui/floor.js",
-  "    if (d.hosted.held === 'editor') return 'open in another app';\n    if (d.working) return 'working';\n",
-  "    if (d.working) return 'working';\n"
+  "    if (d.hosted.held === 'editor') return 'open in another app';\n",
+  ""
  ],
  [
   "the page: another operator's desk is counted for New session",
@@ -150,8 +150,8 @@
   "the page: a skipped working desk is said in the miss colour",
   "floor",
   "src/ui/floor.js",
-  "SAYS_DONE.includes(r.kind) && !r.entries.some((e) => e.state === 'failed' && e.code !== 'working'));",
-  "SAYS_DONE.includes(r.kind) && !r.entries.some((e) => e.state === 'failed' || e.state === 'refused'));"
+  "!r.entries.some((e) => e.state === 'failed' && !SESSION_BUSY[e.code]));",
+  "!r.entries.some((e) => e.state === 'failed' || e.state === 'refused'));"
  ],
  [
   "the page: a desk whose host was asked reads as on a new session",
@@ -171,7 +171,7 @@
   "a new session's desk reads as asked the last conversation's question",
   "floor",
   "src/floor.js",
-  "const u = here(store.deskLastUserTurn(channel, p.agent));",
+  "const u = here(store.deskLastUserTurn(channel, p.agent, onNow));",
   "const u = store.deskLastUserTurn(channel, p.agent);"
  ]
 ]

@@ -2480,7 +2480,6 @@ export function makeStore(db) {
         columns,
         selectAll: db.prepare(`SELECT * FROM ${table}`),
         deleteAll: db.prepare(`DELETE FROM ${table}`),
-        count: db.prepare(`SELECT COUNT(*) AS n FROM ${table}`),
       };
       tableCache.set(table, info);
     }
@@ -2995,7 +2994,6 @@ export function makeStore(db) {
 
     // --- backup / restore -----------------------------------------------------
     dumpTable: (table) => tableInfo(table).selectAll.all(),
-    countTable: (table) => tableInfo(table).count.get().n,
     restoreBackup,
     restoreFloor,
     /**

@@ -44,20 +44,20 @@
  [
   "the board view does not sync (setView)",
   "src/ui/floor.js",
-  "    if (ui.on) { stopAttentionPoll(); start(); } else { stop(); startAttentionPoll(); }\n    syncAddress();",
-  "    if (ui.on) { stopAttentionPoll(); start(); } else { stop(); startAttentionPoll(); }"
+  "isn't reading it\n    syncAddress();\n    window.teamsShown",
+  "isn't reading it\n    window.teamsShown"
  ],
  [
   "all floors is not written, so a reload falls back to the stored choice",
   "src/ui/floor.js",
-  "    q.set('floor', floor ?? '');\n    if (view === 'board')",
-  "    if (floor) q.set('floor', floor); else q.delete('floor');\n    if (view === 'board')"
+  "    q.set('floor', floor ?? '');\n    if (view === 'board' || view === 'team')",
+  "    if (floor) q.set('floor', floor); else q.delete('floor');\n    if (view === 'board' || view === 'team')"
  ],
  [
   "a chip is a button, not a link",
   "src/ui/floor.js",
-  "<a class=\"chip${on}\" href=\"${esc(floorHref(n))}\" data-floor=\"${esc(n)}\">${esc(n)}</a>",
-  "<button class=\"chip${on}\" data-floor=\"${esc(n)}\">${esc(n)}</button>"
+  "<a class=\"chip${on}\" href=\"${esc(floorHref(n))}\" data-floor=\"${esc(n)}\">${esc(floorTitle(n))}</a>",
+  "<button class=\"chip${on}\" data-floor=\"${esc(n)}\">${esc(floorTitle(n))}</button>"
  ],
  [
   "Open new floors defaults to In windows",
@@ -92,8 +92,8 @@
  [
   "the picker is not redrawn when the choice changes (the ⧉'s words go stale)",
   "src/ui/floor.js",
-  "    const pickSig = JSON.stringify([names, ui.floorFilter, openMode]);",
-  "    const pickSig = JSON.stringify([names, ui.floorFilter]);"
+  "    const pickSig = JSON.stringify([names, names.map(floorTitle), ui.floorFilter, openMode, canStart]);",
+  "    const pickSig = JSON.stringify([names, names.map(floorTitle), ui.floorFilter, canStart]);"
  ],
  [
   "a draw before the first /api/floor drops the address's floor (costmo, 2026-11-19: the ⧉ opened all floors)",

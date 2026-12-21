@@ -183,6 +183,21 @@ host's log says at startup which desk it could not read a key from.
 Open <http://localhost:8787/> in a browser. The board/floor switch is top
 right; every desk you wired up should be there.
 
+## Moving a host to another board
+
+A host serves one board, and the board can be on another computer. To move
+a host, run its install again with the new address (`-Url` on Windows):
+
+```bash
+./host/install.sh --url http://192.168.1.20:8787 ~/path/to/your/projects
+```
+
+It rewrites `url` in `~/.orchestratinator/host.json` and restarts the host.
+A repo's `.mcp.json` and the host's `host.json` must name the same board. A
+desk bound to another board is not served: the host's log
+(`~/.orchestratinator/log/host.log`) has a `skipping` line naming it, and
+that board's floor says "No host on this board is running that repo".
+
 ## Keeping it current
 
 On a source install, the header shows **Update available** when the branch the

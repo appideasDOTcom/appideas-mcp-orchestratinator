@@ -17,7 +17,7 @@
   "guest: any host id",
   "service",
   "src/relay.js",
-  "        if (hid != null && !String(hid).startsWith(`${me.op}~`)) return refuse(403, 'relay_host_id',",
+  "        if (hid != null) return refuse(403, 'relay_host_id',",
   "        if (false) return refuse(403, 'relay_host_id',"
  ],
  [
@@ -59,15 +59,15 @@
   "ownership: an agent claims another's desk",
   "service",
   "src/relay.js",
-  "      if (who && who.op !== me.op) return notYours(who.op ? who : { op: null, name: store.ownerName?.() ?? null });\n    }\n    return next();",
-  "      void who;\n    }\n    return next();"
+  "      const who = desk(ch, ag);\n      if (who && who.op !== me.op) return notYours(who.op ? who : { op: null, name: store.ownerName?.() ?? null });",
+  "      const who = desk(ch, ag);\n      void who;"
  ],
  [
   "ownership: an unhosted desk is the owner's",
   "service",
   "src/db.js",
-  "      return r ? { op: r.operator ?? null, name: r.operator_name ?? null } : null;",
-  "      return { op: r?.operator ?? null, name: r?.operator_name ?? null };"
+  "      return k ? { op: k.operator, name: k.name ?? null } : null;",
+  "      return { op: k?.operator ?? null, name: k?.name ?? null };"
  ],
  [
   "ownership: read is not the desk's own",
@@ -101,15 +101,15 @@
   "attribution: the page gets the raw line",
   "service",
   "src/floor.js",
-  "  return m ? { ...t, from: m[1], text: m[2] } : t;",
-  "  return t;"
+  "  if (m) { const f = attachedOf(m[2]); return { ...t, from: m[1], text: m[2]",
+  "  if (false) { const f = attachedOf(m[2]); return { ...t, from: m[1], text: m[2]"
  ],
  [
   "hello: a guest names the owner",
   "service",
   "src/floor.js",
-  "    if (req.relay?.role !== 'owner') return res.status(403).json({ error: 'Only the board owner",
-  "    if (false) return res.status(403).json({ error: 'Only the board owner"
+  "    if (req.relay?.role !== 'owner') return res.status(403).json({ error: 'Only the board owner\\'s relayed request says who the owner is.",
+  "    if (false) return res.status(403).json({ error: 'Only the board owner\\'s relayed request says who the owner is."
  ],
  [
   "payload: a guest sees every floor",
@@ -136,15 +136,15 @@
   "host: a guest files a desk outside its card",
   "service",
   "src/floor.js",
-  "    if (guest && !guestFloors(store, guest, [channel]).has(channel)) return false;",
+  "    if (guest && !guestReach(store, guest, [channel]).has(channel)) return false;",
   ""
  ],
  [
   "host: a guest takes the owner's desk",
   "service",
   "src/floor.js",
-  "    return (store.deskOperator(channel, agent)?.op ?? null) === (guest?.op ?? null);",
-  "    return true;"
+  "    if (was) return was.host_id === hostId || (store.deskOperator(channel, agent)?.op ?? null) === (guest?.op ?? null);",
+  "    if (was) return true;"
  ],
  [
   "host: a host's operator never set",
@@ -171,7 +171,7 @@
   "access: desks still in the card dropped too",
   "service",
   "src/floor.js",
-  "      if (guestFloors(store, keep, [d.channel]).has(d.channel)) continue;",
+  "      if (guestReach(store, keep, [d.channel]).has(d.channel)) continue;",
   ""
  ],
  [
@@ -213,7 +213,7 @@
   "desk_operators: a guest agent's new name not recorded",
   "service",
   "src/relay.js",
-  "      if (!who && guest && ch && ag) store.setDeskOperator?.(String(ch), String(ag), me.op, me.name);",
+  "      if (!who && guest && ch && ag) store.setDeskOperator?.(ch, ag, me.op, me.name);\n",
   ""
  ],
  [
