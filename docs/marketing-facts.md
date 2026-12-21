@@ -1,10 +1,9 @@
 # Marketing facts
 
 What the landing page may say about the orchestratinator, checked against the
-code. Every fact names the file and line that holds it, at commit `0ee631b`
-and the 0.19.11 working tree (branch `develop`, 2026-12-21; the working
-tree's `src/db.js` is two lines shorter past line 2480, so its line 3308 is
-3306 there; first written at `0ce4f1e`, 2026-10-17;
+code. Every fact names the file and line that holds it, at commit `86d4e65`
+and the 0.19.11 working tree (branch `develop`, 0.19.11, 2026-12-21;
+first written at `0ce4f1e`, 2026-10-17;
 re-anchored at `c6f9474` on 2026-11-02 — sixteen references had moved, none
 had changed — at `8f4a703` on 2026-11-03 — six moved and one was placed by
 hand, the hook door's host check, which now sits under the Decided 6 wake;
@@ -91,12 +90,14 @@ claimed; what the plugin sends (a subagent's id), what the host sends
 (`room_told`, attachments staged an hour); and section 4 gained the
 desks' own Claude Code and Sign in, the attachment fetch and the update's
 `/health` read, all to the same board or Claude Code's own — and at
-`0ee631b` for 0.15.0 to 0.19.11: fifty-three moved and forty-six placed by
-hand (the eleven `src/tools.js` lines, the schema, which grew by nine
-tables and now has a second block, `BACKUP_TABLES`, the `ask` and
-`PermissionRequest` cases, the handoffs, `readTranscript`, `register()`,
-the desk's `ensure`, commands and send, and the Linux openers, which had
-been cited for 0.18.2's tree). In substance: the version; eleven tools
+`86d4e65` for 0.15.0 to 0.19.11 (by way of `0ee631b`, 0.19.10, from which
+one more moved, in `src/db.js`): fifty-three moved, and the forty-five
+the script left unsure were placed by hand (the `src/tools.js` lines, the
+schema, which grew by nine tables and now has a second block,
+`BACKUP_TABLES`, the `ask` and `PermissionRequest` cases, the handoffs,
+`readTranscript`, `register()`, the desk's `ensure`, commands and send),
+with the Linux openers, which the script moved wrongly because they had
+been cited for 0.18.2's tree. In substance: the version; eleven tools
 (`send_file`); what the server stores and the twelve tables a backup
 carries; section 4's sharing, phone and file transfer; the Windows host's
 measurement; the two window-layer texts, which no longer say it; rows for
@@ -108,7 +109,7 @@ this file; do not restate a fact from memory or from the README. Where a
 claim did not hold, it is narrowed here or marked **not claimed**. Where the
 answer is not this repo's to give, it says whose it is.
 
-Line numbers are for `0ee631b`. A later commit may move them; the file names
+Line numbers are for `86d4e65`. A later commit may move them; the file names
 will not. `npm run reanchor-facts <old-sha> <new-sha> -- --write` moves every
 reference whose line is found once at the new commit and lists the rest.
 
@@ -249,7 +250,7 @@ editor, or `claude` in a terminal) means nothing can be sent to it.
 | Move an agent to another floor from its nameplate card — only the floor is picked, the desk's own folder and host do the rest; a move that ends the desk's running Claude Code opens a new conversation there, one with none running resumes its last; it lands on the new floor drawn, even a floor it left before | host | `src/floor.js:8426, 3946`, `src/ui/floor.js:721`, `host/index.js:1294, 1369` |
 | Several desks at once: select desks on a room, check them, and nudge, mark read or hide them together — desks whose Claude Code is running are nudged before those that must start one, a desk that cannot be nudged is named with the reason, the selection closes itself once the action is sent, and a desk it did not reach is named on the room with the reason | host for the nudge; mark read and hide need nothing beyond the board | `src/ui/floor.js:4309, 3609, 3674, 12196` |
 | A desk's chat in a window of its own (⧉): the whole panel, live, beside the floor, several at once on one shared stream; it follows its desk to another floor, survives a floor reload, and Re-attach brings it back with whatever was typed | host to send to it; reading needs only what the floor's panel needs | `src/ui/floor.js:8093`, `src/ui/floor.js:4940`, `src/ui/hub.js:1-20` |
-| A meeting room: several desks of one floor in one window, one composer, `@names` at the start narrowing a message to some of them, each desk's delivery under the message, and while the room is open its desks' broadcasts reach the room and nobody else on the floor (a direct message still goes where it is addressed) | host for each desk's delivery; the containment is the board's | `src/ui/floor.js:9506, 7396, 6937`, `src/floor.js:9587, 9655`, `src/db.js:1136, 1254, 1646, 3308` |
+| A meeting room: several desks of one floor in one window, one composer, `@names` at the start narrowing a message to some of them, each desk's delivery under the message, and while the room is open its desks' broadcasts reach the room and nobody else on the floor (a direct message still goes where it is addressed) | host for each desk's delivery; the containment is the board's | `src/ui/floor.js:9506, 7396, 6937`, `src/floor.js:9587, 9655`, `src/db.js:1136, 1254, 1646, 3306` |
 | One agent in several places at once: a second desk for it on another floor, or on its own floor under its name with a number (`qa-2`), each a session of its own in the same folder; a desk already in a meeting room joins a second room as another session, which closes when it is in no room and is made again by Resume; a second session starts with nothing unread, and a name another agent writes means the session in the writer's room | host, one that says it can seat a second desk in a folder | `src/floor.js:8399, 8628, 1672`, `host/index.js:1402`, `host/seats.js:1-12`, `src/db.js:424`, `src/tools.js:69` |
 | Update from the page: the header says a newer build is on the followed branch (`main`, or `develop` in Settings); Update has the host beside the board fetch it, rebuild the server, update the plugin when its hooks changed and restart itself, and the page reloads onto it; refused in words for a dirty clone, another branch, local commits, or a host not under launchd; a host the desktop app runs, and a board it runs, are the app's to update and offer nothing | host on the board's own machine, **macOS** (launchd restarts it) | `src/updates.js:1-34, 107-132, 158, 167`, `host/update.js:111-115` |
 | Recent conversations, search, read a conversation whole | host | `host/history.js:1-29`, `host/index.js:2567-2574` |
@@ -287,7 +288,7 @@ Two honest limits worth not contradicting on the page:
 
 ## 3. The eleven MCP tools
 
-All eleven are registered in `src/tools.js` (`send_file` since 0.19.0,
+All eleven are registered in `src/tools.js` (`send_file` since 0.16.0,
 given the board's file broker, which `src/server.js:642` always passes);
 the one-liners below are from the descriptions in that file.
 
@@ -310,22 +311,37 @@ Claim TTL defaults to 15 minutes (`docker-compose.yml:34`); status TTL to
 
 ## 4. What leaves the machine
 
-**Where it goes.** Everything goes to one place: the server named in the
-repo's own binding (`url` in `.mcp.json`), on the same origin as `/mcp`.
-The plugin posts to `<that origin>/api/ingest`
+**Where it goes.** From the plugin and the host, everything goes to one
+place: the server named in the repo's own binding (`url` in `.mcp.json`),
+on the same origin as `/mcp`. The plugin posts to `<that origin>/api/ingest`
 (`plugin/hooks/report.mjs:323-334, 431`); the host talks to
 `<that origin>/api/host/*` (`host/index.js:348, 353`), fetches a message's
-attachments from there (`host/uploads.js:113`), and during an update reads
-that board's `/health` (`host/update.js:62`). Nothing about your work goes
-anywhere else: no message, task, contract, turn, path or prompt is sent to
-any third party.
+attachments from there (`host/uploads.js:315`), sends a `send_file` file
+there (`host/uploads.js:385, 434`), and during an update reads that board's
+`/health` (`host/update.js:62`). A board run from source connects to
+nothing else but GitHub (below). No message, task, contract, turn, path or
+prompt is sent to any third party.
+
+**Sharing and the phone go through our service, and only from the
+desktop app.** The app keeps one connection to the service, and a guest's
+or a phone's requests come down it to the board, each signed with who it
+is from and checked before any route runs (`src/relay.js:1-27`). That
+connection is the desktop app's code, not this repo's; this repo has no
+call to the service (the `fetch` list above). So with sharing on, what a
+guest's agents and yours say to each other, and what a phone reads, crosses
+the service. That the service never stores or logs it is the service's
+fact (`docs/security.md`, "Sharing and the phone"), not this repo's. For a
+notification the board says only who is waiting, where, what kind (a
+question, a permission with its tool's name, or a nudge for a message or
+a task), and since when; no agent's words (`src/floor.js:867-918`). It is read from
+`/api/push/summary`, refused to a guest (`src/floor.js:7328-7329`).
 
 **The desks' Claude Code is your own.** The host runs the `claude` already
 signed in on that machine (`host/install.sh:104-107`); what Claude Code
 itself sends to Anthropic is Claude Code's, under your account, and the
 orchestratinator adds no destination to it. **Sign in** on a desk runs
 Claude Code's own `claude auth login` on that machine, which opens the
-browser there (`host/auth.js:1-23, 159`).
+browser there (`host/auth.js:1-24, 173`).
 
 **The one outside contact: checking for updates** (issue #40, since
 0.10.19). The board asks GitHub whether the branch it follows has a newer
@@ -361,23 +377,36 @@ file on the wire (`report.mjs:15-17`).
 
 **What the host sends.** The conversation itself, read from Claude Code's
 transcript: user, assistant, tool, thinking, context and subagent turns
-(`host/claude.js:993-1179`); who holds each desk; and what a desk's Claude
+(`host/claude.js:1850-2059`); who holds each desk; and what a desk's Claude
 Code asks, as Claude Code sent it (the tool and its input, a question's
-words; `host/desk.js:214-222`). On every registration: each desk's folder
+words, and a subagent's description when one asked; `host/desk.js:485-496`).
+On every registration: each desk's folder
 and conversation id, the folders under its roots, the Claude Code version
-and whether it is signed in, and the host's own build and clone (branch,
-HEAD, uncommitted paths) (`host/index.js:312-374`, `host/update.js:155`).
+and whether it is signed in, the host's home and Documents folders, and the
+host's own build and clone (branch,
+HEAD, uncommitted paths) (`host/index.js:741-831`, `host/update.js:155`).
+A file an agent sends with `send_file` goes from the sender's host to the
+board and on to the receiver's host (`host/uploads.js:371-434`).
 The server clips each turn to 20,000 characters (`src/floor.js:56, 288`).
 
-**What the server stores** (`src/db.js:19-351`): messages, contracts and
-their history, tasks, agent presence and status, channel flags, desk flags
-(a desk hidden by hand, issue #20), an operator audit log, floor sessions (`agent_sessions`, including the workstation paths
-above), turns, agent names and avatars, seats, hosts, hosted desks, the
+**What the server stores** (`src/db.js:25-434, 672-749`): messages, contracts and
+their history, tasks, agent presence and status, channel flags, buildings
+(groups of floors), desk flags
+(a desk hidden by hand, issue #20), a guest's desk's operator
+(`desk_operators`), each agent's Autopilot setting and counts
+(`desk_autopilot`), an operator audit log, floor sessions (`agent_sessions`, including the workstation paths
+above), turns, agent names and avatars, seats, hosts (with a guest host's
+operator name), hosted desks, the
 host work queue, saved prompts, the board's settings (the update check's
-on/off and branch, issue #40), the last meeting rooms (which desks and
-which conversations, issue #44), which meeting room each desk was last
-told it is in (`room_told`), and which desk is a second session of which
-agent on a floor (`desk_twins`, 0.12.9; like the meeting rooms, not in a
+on/off and branch, issue #40; Walk away), the last meeting rooms (which desks and
+which conversations, issue #44, and their Lead), which meeting room each desk was last
+told it is in (`room_told`), what each session of an agent was last told
+of the others (`session_told`), which desk is a second session of which
+agent on a floor (`desk_twins`, 0.12.9), and for each meeting its open
+windows, what was sent to whom, the board's own notes, the questions passed
+to its Lead and the messages held for a session still starting
+(`meeting_windows`, `meeting_sends`, `meeting_notes`, `lead_rerouted`,
+`meeting_held`; like the meeting rooms, none is in a
 backup). A file attached to a message is staged on the server's disk, not
 in the database, for an hour from attach or last send, until a host fetches
 it; it is never served back to a page (`src/uploads.js:1-27, 49`, `src/server.js:687-688`). The host
@@ -386,7 +415,9 @@ it as long as Claude Code keeps its transcripts (`host/uploads.js:1-29`).
 A broadcast sent inside a meeting room
 carries the room's desks as its `audience` (`src/db.js:584`). Turns are pruned to the newest 400 per
 desk (`src/db.js:1160`). **Backups exclude `turns` and `agent_sessions`**
-(`src/db.js:774-786` lists the eleven tables a backup carries).
+(`src/db.js:1216-1229` lists the twelve tables a backup carries). A file
+sent with `send_file` is staged as an attachment is, and reaches the
+receiver as a message carrying it (`src/floor.js:6401-6407`).
 
 **The network boundary.** The shared secret guards `/mcp`, `/api/ingest` and
 the host routes, and nothing else (`src/auth.js:30-31, 172`;
@@ -401,12 +432,16 @@ network behind a firewall (`docs/security.md:1-7`). `X-Agent` is
 self-asserted; anyone holding the key can claim any seat
 (`docs/security.md`, "The shared secret").
 
-A statement the page may make, in these words: *Your work stays on your
-network. The plugin and the host talk only to the server you run, over the
-address in your own config, with a shared secret you generated. Nothing about
-your work is sent to us or to anyone else. The one outside contact is a
-check of the public GitHub repo for a newer build, which you can turn off.
-The dashboard has no login; the network is the boundary.*
+A statement the page may make about a board run from source, in these
+words: *Your work stays on your network. The plugin and the host talk only
+to the server you run, over the address in your own config, with a shared
+secret you generated. Nothing about your work is sent to us or to anyone
+else. The one outside contact is a check of the public GitHub repo for a
+newer build, which you can turn off. The dashboard has no login; the
+network is the boundary.* It is not true of the desktop app with sharing
+or a phone on, whose traffic crosses our service (above); for that, use the
+README's words, "Our service only carries it", which are the service's to
+stand behind.
 
 Note: `ngrok.sh` at the repo root is a one-line convenience the author uses
 to tunnel the board. It is not part of the product, and
@@ -419,7 +454,7 @@ Do not mention it.
 | --- | --- | --- |
 | The server | Docker and Docker Compose, or Node 24 without Docker | `docker-compose.yml`, `package.json` `engines`, `docs/internals.md:33-50` |
 | The plugin | Claude Code (terminal or VS Code extension) and a `node` for the hook: on PATH, or the desktop app's link to its own | `hooks.json:9`, `README.md` step 4 |
-| The host | macOS (or Windows: the app since 0.15.2, or `host/install.ps1`), Node 24, and `claude` on PATH signed in; no tmux. The desktop app carries its own Node and installs Claude Code on a Mac when it is missing | `host/install.sh:75-78`, `host/node.sh:19-38`, `host/package.json` `engines` |
+| The host | macOS (or Windows: the app since 0.15.2, or `host/install.ps1`; or Linux: the app since 0.18.2), Node 24, and `claude` on PATH signed in; no tmux. The desktop app carries its own Node and installs Claude Code on a Mac when it is missing | `host/install.sh:75-78`, `host/node.sh:19-38`, `host/package.json` `engines` |
 | A desk | a repo with the orchestratinator in its `.mcp.json` or local scope, with `X-Channel` and `X-Agent` | `host/identity.js:8-31`, `plugin/hooks/report.mjs:88-101` |
 
 **VS Code alone, without the `claude` CLI.** Nothing in the *plugin* path
@@ -427,7 +462,7 @@ needs the CLI: the hook runs inside whichever Claude Code raised it, and the
 host reads every Claude Code process in Claude Code's own roster, a VS Code
 session included (`host/claude.js:420-425`), and any on a desk's
 conversation that is not the desk's own process reads as held outside the
-floor (`host/desk.js:333-334`). The *host* refuses to install without
+floor (`host/desk.js:819-820`). The *host* refuses to install without
 `claude` on PATH (`host/install.sh:78`), because it runs each desk's Claude
 Code with it; without a host the
 floor shows what section 2 lists under "plugin". Whether the VS Code
@@ -444,84 +479,118 @@ VS Code."
   The desktop app's own repo is private (2026-11-25), so beside an app
   download say only what costmo ruled that day: *"Free download · the
   Orchestratinator itself is open source (GPL-3.0)"*.
-- **Version: 0.15.2** is the released line (tag `v0.15.2`, 2026-11-24; the desktop app's feed reads 0.15.2, msg 4584). Below, as first written: **0.15.0** at `d108f3f` (the release that replaced the tmux
-  window layer with a process per desk; host and board speak protocol 2,
-  `"protocol"` in `package.json` and `host/package.json`), in all three
-  places that carry it:
+- **Version: 0.19.11** at `86d4e65`; the last tag is `v0.19.10`
+  (2026-12-21). Host and board speak protocol 2
+  (`"protocol"` in `package.json` and `host/package.json`), as since 0.15.0,
+  the release that replaced the tmux window layer with a process per desk.
+  The version is in all three places that carry it:
   `package.json`, `host/package.json`, `plugin/.claude-plugin/plugin.json`.
   They are kept equal by `npm run set-version` (`scripts/set-version.mjs`)
   and `npm run smoke` asserts it. The dashboard header reports the server's.
-- **The install-by-agent path.** The README opens Install with *"install the
-  orchestratinator by following the README"* (`README.md`, "Install"). No
-  automated test exercises that path: `test/` has nothing matching it. What
-  the repo does record is that the README's six install steps were checked
-  against the code rather than memory (`docs/review/README-notes.md`,
-  "Round 4"). Whether an agent has run it end to end on a clean machine is
-  not written down anywhere in the repo. **Ask Costmo before claiming it is
-  tested.** Safe wording until then: "the README is written to be followed
-  by an agent."
+- **The install-by-agent path.** The README's install is now the desktop
+  app's three steps (`README.md:73-75`); its source install says to have
+  Claude Code *"install the orchestratinator by following
+  docs/run-from-source.md"* (`README.md:188-193`). No automated test
+  exercises that path: `test/` has nothing matching it. What the repo does
+  record is that the then-README's six install steps, now
+  `docs/run-from-source.md`'s, were checked against the code rather than
+  memory (`docs/review/README-notes.md`, "Round 4"). Whether an agent has
+  run it end to end on a clean machine is not written down anywhere in the
+  repo. **Ask Costmo before claiming it is tested.** Safe wording until
+  then: "the steps are written to be followed by an agent."
 
 ## 7. README claims to source from here, not from the README
 
-Checked line by line against `ef56655`, plus the platform line added under
-Install after it (in the working tree). The top section was rewritten for
-0.12.0 (appideas-designer's copy, 2026-11-05). The claims below were read
-again against the README at `d108f3f`, where its words for Take a desk and
-for what Install needs changed with 0.15.0. Each holds, and each has a
-source:
+Read line by line against the README at `86d4e65`. Since 0.15.0 the README
+is the desktop app's: download, sign in, a template; the source install
+moved to `docs/run-from-source.md`. Each claim, and its source. Where the
+source is another repo's, it says whose; this repo cannot check it.
 
-- **"a complete Agentic Development Environment (ADE)"**: positioning, not
-  a code fact. What backs it is the list under it.
-- **"Answer from one screen… a question is a form"**: section 2's
-  Approve / Deny row. The form is built from the question's own words
-  (`formFromInput`, CLAUDE.md "A question on the floor").
-- **"Take a desk: choose a folder, name the floor and the seat, and its
-  Claude Code starts there, already on the board"**: section 2's Take a
-  desk row. The README makes no claim about the folder picker: the native
-  dialog is macOS's (Windows has one too, not claimed; `host/dialog.js`),
-  and a host with none gets a list drawn by the page.
-- **"⧉ pops any desk's chat into a window of its own… Re-attach brings it
-  back, with whatever you'd typed"**: section 2's popout row.
-- **"Check the desks, press Meeting room… `@names` narrows a message"**,
-  and the caption's "what its agents broadcast to each other stays in the
-  room": section 2's meeting room row, section 3's `send_message` row.
-- **"Update in the header rebuilds the server, updates the plugin and
-  restarts the host (on macOS, for now)"**: section 2's update row.
-- (Superseded 2026-11-25: the README's top is now the desktop app's, for macOS and
-  Windows; see section 1's host bullet.) **"The host… runs on macOS for now; the server and the board run
-  anywhere Docker does, and the plugin wherever Claude Code has a POSIX
-  shell"**: section 1. Say macOS for the host. The plugin's hook is a POSIX
-  shell line, measured on macOS, Linux expected, Windows not claimed. **"A desk with no host behind it is still
-  on the floor… read there, not typed into"**: section 2, the plugin-only
-  rows and `deliverable()`.
+- **"an Agentic Development Environment, complete with built-in MCP"**,
+  **"A complete ADE"** (`README.md:5, 63`): positioning, not a code fact.
+  What backs it is the list under it.
+- **"Each project gets a floor, and each agent at work has a desk"**
+  (`README.md:24`): section 2's empty-desk limit.
+- **"Everything that needs you, in one list… oldest first. On the floor, a
+  red badge"** (`README.md:33`): section 2's Needs you row.
+- **"Keep your agents working… Autopilot for one agent, a whole team or a
+  meeting… even mid-task… Nothing waiting, nothing sent"**
+  (`README.md:36`): section 2's Autopilot row.
+- **"A permission prompt is Approve / Deny on the desk, and a question is a
+  form"** (`README.md:40`): section 2's Approve / Deny row. The form is
+  built from the question's own words (`formFromInput`).
+- **"Meeting room… `@name`… a Lead to sort their questions"**
+  (`README.md:42`): section 2's meeting room and Lead rows.
+- **"Put one agent in several places… New desk here… they tell each other
+  what they're changing"** (`README.md:45`): section 2's several-places
+  and sessions-notice rows; the button is `src/ui/app.js:4461`.
+- **"They share a mailbox and a task list… service bell"**
+  (`README.md:49`): section 3; section 2's bell row.
+- **"Each agent runs in your own Claude Code permission mode, and the
+  Orchestratinator's own tools never stop to ask"** (`README.md:51`):
+  section 2's permission-mode row.
+- **"Run the team from your phone. With a plan…"** (`README.md:53`) and
+  "Your phone and tablet" (`README.md:129-146`): the phone app is the phone
+  repo's and the plan the service's. The board's part is what a phone may
+  ask (`MOBILE_CAPABILITIES`, `src/floor.js:1143`) and what a notification
+  may say (section 4). "A question or a permission request sends a
+  notification" holds on the board's side (`src/floor.js:867-918`); "a
+  quiet one at most every 15 minutes", "nothing is sent while you're using
+  the phone app" and the OS versions are the service's and the phone's.
+  "Unless you turn on Walk away" is the board's setting
+  (`src/floor.js:7357-7381`).
+- **"Work with people on other computers… share a building… They see only
+  the floors in the buildings you share with them… Anyone on the floor can
+  message or nudge any agent and answer its questions. Only an agent's own
+  person allows its permissions, starts or stops it, or changes its
+  settings"** (`README.md:57, 94-127`): section 2's guest row. "Every
+  message names whose agent sent it" (`README.md:118-119`) holds for a
+  person's message to another's desk ("From <name>:") and for the page,
+  which names each desk's operator; an agent's own board message carries
+  its agent name. Inviting, removing someone at once, a lapsed plan
+  pausing sharing, and "Our service only carries it… never stores or logs
+  it" are the service's and the desktop app's (`docs/security.md`,
+  "Sharing and the phone").
+- **"Sessions you start in Claude Code or VS Code, in a project on the
+  floor, show up there too, and Open in… sends them back"**
+  (`README.md:60`): section 5's roster line; section 2's handoff rows.
+- **"Not just for code"** (`README.md:66`): the templates include Content
+  Studio, Research and Decisions, Marketing and Social, Sales and Outreach,
+  and Data and Reports (`src/team-templates.json:19, 32, 43, 55, 66`).
+- **Get started** (`README.md:73-80`): "Sign in to Claude Code. One
+  button" is section 2's Sign in row; "Choose a template… or make your
+  own" its team row; Take a desk its Take a desk row. "Everything it needs
+  is inside" and "the app keeps itself up to date" are the desktop app's.
+- **The downloads, the Linux install line, the Homebrew cask and "The
+  Windows installer isn't code-signed"** (`README.md:11-17, 82-92`): the
+  desktop app's and its release bucket's, not this repo's.
+- **"Free to download and use · The Orchestratinator core is open source
+  (GPL-3.0)"** (`README.md:9`): section 6.
 
-Nothing in the README is false at HEAD. Four older points still need care:
+Older points, now in `docs/run-from-source.md`, that still need care:
 
-- **"A plugin for Claude Code or Visual Studio Code — either one, or both."**
-  True, but the page must not call it a VS Code extension. It is one Claude
-  Code plugin that both surfaces share (section 1). There is no extension
-  listing and no marketplace entry outside this repo.
-- **"Open on the Floor."** The button is labelled "Open on the floor"
-  (`src/ui/floor.js:91`). Capitalisation only.
-- **The VS Code `/plugin` menu behaviour** (README step 4: "the `/plugin`
-  command doesn't take arguments… answers *isn't available in this
-  environment*") is a statement about Claude Code's extension, not this
-  code. It was true when written and is not something this repo can hold
-  still. Do not quote it on the page.
-- **"Everything here is done once per machine. You need Docker, Node 24,
-  and Claude Code (the `claude` command) installed and signed in."** True
-  for the whole stack; tmux is no longer in it. The page should
-  say which part needs which (section 5), because the server alone needs
-  only Docker.
+- **"A Claude Code plugin, one install shared by the terminal and VS
+  Code"** (`docs/run-from-source.md:12-13`): the page must not call it a VS
+  Code extension (section 1). There is no extension listing and no
+  marketplace entry outside this repo.
+- **The VS Code `/plugin` menu behaviour** (`docs/run-from-source.md:126-127`)
+  is a statement about Claude Code's extension, not this code. Do not
+  quote it on the page.
+- **"Everything here is done once per machine. You need Docker…"**
+  (`docs/run-from-source.md:34`): true for the whole source stack. The page
+  should say which part needs which (section 5).
 
-Two README phrasings that hold and are worth keeping verbatim: *"A
-conversation is one `claude` process, so one app holds it at a time"*
-(`CLAUDE.md`, first rule; enforced by `src/floor.js:1262-1284`), and *"Nothing
-merges, nothing is shared but the board"* (agents never touch each other's
-repos; the server holds messages, tasks and contracts and nothing else).
+A phrasing worth keeping verbatim: *"nothing merges, nothing is shared but
+the board"* (`docs/run-from-source.md:15-16`; agents never touch each
+other's repos). *"A conversation is one `claude` process, so one app holds
+it at a time"* is `CLAUDE.md`'s first rule, enforced by
+`src/floor.js:1262-1284`; the README no longer says it.
 
 ## Not this repo's to answer
 
 - Whether the Claude Code VS Code extension runs without the CLI (section 5).
 - Whether the install-by-agent path has been run end to end (section 6).
 - Anything about Claude Code's own behaviour quoted in the README (section 7).
+- What the service keeps and when a phone is notified (the service's); the downloads, the app's own updates and its Claude Code
+  install (the desktop app's); the phone's OS versions (the phone's).
+  Sections 4 and 7.

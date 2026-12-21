@@ -37,7 +37,8 @@ teardown() {
 }
 trap teardown EXIT
 start_host() {
-  ( cd "$REPO" && ORCH_AUTH_TOKEN=$K ORCH_URL=$B ORCH_HOST_ID=$H ORCH_HOST_NAME=$H ORCH_HOST_ROOTS="$ST/folders" \
+  # A scratch sign-in (CLAUDE_CONFIG_DIR) is the host's Claude home too, or it reads ~/.claude and relays no turn.
+  ( cd "$REPO" && { [ -z "${CLAUDE_CONFIG_DIR:-}" ] || export ORCH_CLAUDE_HOME="$CLAUDE_CONFIG_DIR"; } && ORCH_AUTH_TOKEN=$K ORCH_URL=$B ORCH_HOST_ID=$H ORCH_HOST_NAME=$H ORCH_HOST_ROOTS="$ST/folders" \
       ORCH_HOST_CONFIG="$ST/host.json" ORCH_CANARY=off ORCH_TMUX=/nonexistent/tmux exec node host/index.js ) >> "$LOG" 2>&1 < /dev/null &
   echo $! > "$ST/host.pid"
 }

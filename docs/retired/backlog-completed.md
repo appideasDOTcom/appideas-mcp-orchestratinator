@@ -282,3 +282,7 @@ Some files still show these as open. They are not.
 - [Desktop] G1 on Linux. **Done 0.19.11:** arm64 copy as guest of the mini's owner app; New desk here made hq/g1c via the guest host's seat file; the folder's own lin/g1c untouched; whoami per side correct (core-pi 16049).
 - [Desktop] The slow-quit fix: a Dock click around a quit. **Done 0.19.11:** a reopen 0.3 s into a quit opens a fresh window on the same profile; the lingering-process case can't be made on cue, and is read in the loaded rerun if one turns up (desktop-mac-mini 16053).
 - [Desktop] Real Claude Code: whether `claude plugin update` repoints a directory marketplace. **Done 0.19.11:** yes on CC 2.1.349; equip's stale repair works as built (desktop-mac-mini 16061).
+- [Desktop] Docs: how to move to another board later. **Done 0.19.11:** docs/run-from-source.md:186-199 (host); the app has Board ▸ Change Board… (desktop-dev 16022); brand-qa review sent 16085.
+- [Website] The internal marketing facts file stops at 0.15.0. **Done 0.19.11:** docs/marketing-facts.md re-anchored to 86d4e65, 204 same / 0 moved / 0 unsure; changed facts corrected; README claims cited.
+- [Desktop] Real Claude Code: a clean exit. **Done 0.19.11:** CC 2.1.349 haiku; /exit does not end a -p desk; code 0 only when the host closes input; desk-exit-probe rows green (desktop-mac-mini 16089).
+- [Desktop] Real Claude Code: the record order around a permission. **Done 0.19.11:** CC 2.1.349: tool_use precedes can_use_tool by 5-12 ms, same tool_use_id; the run counts from the answer; L2 stands (desktop-mac-mini).
