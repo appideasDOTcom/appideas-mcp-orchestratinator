@@ -418,7 +418,17 @@ function settleTake(live, hostId, channel, agent, word) {
  * otherwise, and never this line for a reconnect the board did not ask.
  */
 const OLD_RECONNECT_SAID = "the desk's tools had lost the board, so the host reconnected them to ";
-const OLD_RENEW_MS = 30_000;
+export const OLD_RENEW_MS = 30_000;
+/**
+ * Whether a context turn is that line, and if so whether it is left out:
+ * from the host the board asked, inside the window. `now` is the suites'
+ * clock (0.19.11: the 30 s window had no row, since a row would wait it out).
+ * A matched line ends the window either way: the next is said as ever.
+ */
+export function oldRenewLeftOut(renew, { hostId, toolName, text, now = Date.now() }) {
+  if (!renew || toolName !== 'host' || !String(text ?? '').startsWith(OLD_RECONNECT_SAID)) return { matched: false, leftOut: false };
+  return { matched: true, leftOut: renew.host_id === hostId && now <= renew.until };
+}
 /** A host's build below 0.19.9, by the version it registered with. None said is not taken as old. */
 export function readsNoNames(version) {
   const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(version ?? ''));
@@ -682,10 +692,17 @@ export function markNudges(out, nudged = null, nowMs = Date.now(), auto = null) 
       if (at != null && !quiet) { nudged.delete(k); auto?.delete(k); }
       // Autopilot on or off, the same (0.17.3): an Autopilot nudge's own
       // quiet time does not hide the agent from its operator.
-      const can = waiting > 0 && !!d.nudge?.ok && !d.hidden && !c.archived;
+      // An agent standing on an error is not due (0.19.11, the phone's
+      // backlog): what it stands on is one a message does not mend (a
+      // passing one never stands, PASSING_ERRORS; agent_exited sets none),
+      // so a nudge would send it back to its mail into the same error.
+      // It is on Needs you as stopped instead, and only so: no nudged_at
+      // either, which would keep a nudge row beside its error row.
+      const errored = d.session?.awaiting_kind === 'error';
+      const can = waiting > 0 && !!d.nudge?.ok && !d.hidden && !c.archived && !errored;
       const isDue = can && (!quiet || !!auto?.has(k));
       const inAll = isDue;
-      d.nudge = { ...(d.nudge ?? { ok: false }), waiting, due: isDue, in_all: inAll, nudged_at: quiet ? new Date(at).toISOString() : null };
+      d.nudge = { ...(d.nudge ?? { ok: false }), waiting, due: isDue, in_all: inAll, nudged_at: quiet && !errored ? new Date(at).toISOString() : null };
       if (isDue) due.add(k);
       if (inAll) all.add(k);
     }
@@ -1261,6 +1278,10 @@ export function attachedOf(text) {
  */
 export function hostAway(h, nowMs = Date.now(), { more = '' } = {}) {
   if (h.host_refused) return { error: h.host_refused, code: 'host_refused' };
+  // A desk its live host has dropped (its folder moved away, seen once) says
+  // this too, though the host is here. Left so on purpose (0.19.11, 16552):
+  // phones and PASSING_ERRORS read host_offline, and a true sentence there
+  // would be a new one on every screen for that one case.
   if (h.state === 'offline' || secondsSince(iso(h.host_seen), nowMs) >= HOST_STALE_SECONDS) {
     return { error: `The host for this desk (${h.host_name ?? h.host_id}) is offline${more}.`, code: 'host_offline' };
   }
@@ -1891,6 +1912,20 @@ const WHOLE_TAG = /^\s*<([A-Za-z][\w-]*)>[\s\S]*<\/[A-Za-z][\w-]*>\s*$/;
  */
 export const LEAD_NOTICE_TAG = 'meeting-lead';
 const leadWrap = (t) => `<${LEAD_NOTICE_TAG}>${t}</${LEAD_NOTICE_TAG}>`;
+/**
+ * The board's notices to an agent, filed as its context turns and left out
+ * of every route that serves a person's view: /api/floor/turns,
+ * /api/floor/meeting/turns and a past conversation read (/api/floor/read).
+ * They are the agents' copies of what the room says to the person once,
+ * with ids, tool names and "This note needs no reply" (0.19.11, #14333,
+ * mobile-dev 16199: a shipped phone drew them in a desk's conversation, and
+ * nothing in a phone or the page needs the rows). The agent's input is the
+ * host's chat work, which this does not touch. The live stream still
+ * carries them, and the page leaves them out there (agentsOnly in
+ * src/ui/floor.js); a phone reads its conversation from these routes.
+ */
+export const AGENTS_ONLY_TAGS = [ROOM_NOTICE_TAG, LEAD_NOTICE_TAG];
+export const agentsOnlyTurn = (t) => t?.role === 'context' && AGENTS_ONLY_TAGS.includes(t.tool_name);
 export function roomNoticeText(kind, others = [], operators = [], { lead = null, me = null, was = '', gone = false, left = [], away = [], name = (a) => a } = {}) {
   const wrap = (t) => `<${ROOM_NOTICE_TAG}>${t}</${ROOM_NOTICE_TAG}>`;
   const list = (xs) => (xs.length === 1 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
@@ -4153,7 +4188,7 @@ function applyHostEvent(store, live, hostId, ev) {
           : role === 'context' ? { text: clip(t.text), tool_name: str(t.tool_name), via: null }
           : role === 'user' || role === 'assistant' || role === 'thinking' ? { text: clip(t.text), tool_name: null, via }
           : null;
-        if (!row || (!row.text && !row.tool_name)) continue;
+        if (!row || (!row.text && !row.tool_name) || agentsOnlyTurn({ role, ...row })) continue;
         held.rows.push({ id: held.rows.length + 1, session_id: sid, role, ...row, created_at: str(t.at) });
       }
       if (ev.done === true) held.done = true;
@@ -4239,10 +4274,10 @@ function applyHostEvent(store, live, hostId, ev) {
       else if (role === 'context') {
         // The line an old host writes for a renamed desk's reconnect the
         // board asked of it (OLD_RECONNECT_SAID): once, then said as ever.
-        const renew = live.oldRenews?.get(key);
-        if (renew && str(ev.tool_name) === 'host' && String(ev.text ?? '').startsWith(OLD_RECONNECT_SAID)) {
+        const renew = oldRenewLeftOut(live.oldRenews?.get(key), { hostId, toolName: str(ev.tool_name), text: ev.text });
+        if (renew.matched) {
           live.oldRenews.delete(key);
-          if (renew.host_id === hostId && Date.now() <= renew.until) break;
+          if (renew.leftOut) break;
         }
         turn('context', ev.text, str(ev.tool_name));
         // The boundary the transcript writes at a compaction's end is the
@@ -4878,8 +4913,11 @@ export function attributedText({ fromOp, fromName, deskOp, deskOpName, ownerName
   // from Gail that it was expecting). The playbook's trigger word leads, as
   // the floor's wake and Autopilot's do; fromOf reads it back as the bell.
   // `bell` false: the word with files is a message, and is said as one.
-  if (bell) return { text: bellFromText(name) };
-  return { text: `From ${name}:\n\n${text}` };
+  // `by`: whose files these are, when the message carries any (attached_by,
+  // 0.19.11: the host listed another operator's under "Attached by the
+  // operator:", which read to the agent as its own operator's).
+  if (bell) return { text: bellFromText(name), by: name };
+  return { text: `From ${name}:\n\n${text}`, by: name };
 }
 
 /** How another operator's bell reaches an agent (attributedText). */
@@ -4949,7 +4987,36 @@ export function systemOf(t) {
   return { label, status: get('status') ? untag(get('status')) : null, summary, body, note: get('note') ? untag(get('note')) : null, file: get('output-file'), usage, line };
 }
 
-export function fromOf(t) {
+/**
+ * The agent that sent a "From <name>:" turn, and its floor (board.mobile,
+ * "turns", `from_agent` and `from_floor`; mobile-dev, 15854), or null when a
+ * person sent it. Only send_file writes another agent's words into a desk,
+ * and the host lists its file under "Attached by <agent>:" (withAttachments,
+ * attached_by), the name its "From" line starts with, which is an agent on
+ * the floor (ctx.isAgent). A person's message names a person there. The
+ * sender is on the receiver's floor (the
+ * route names one channel for both). Through a rename the board's own
+ * aliases read the old name as the new one, so the id is today's.
+ */
+const SENT_BY = /(?:^|\n\n)Attached by ([^\n:]{1,80}):\n(?:- [^\n]+(?:\n|$))+\n*$/;
+function sentByAgent(from, body, ctx) {
+  const by = SENT_BY.exec(String(body ?? '').replace(/\r\n?/g, '\n'))?.[1];
+  if (!by || !ctx?.channel) return null;
+  if (from !== by && !from.startsWith(`${by} (`)) return null;
+  const now = ctx.resolve ? ctx.resolve(ctx.channel, by) : { channel: ctx.channel, agent: by };
+  // A person's files are listed under their own name too since 0.19.11
+  // (attached_by on a chat), so the name must be an agent's on the floor.
+  if (ctx.isAgent && !ctx.isAgent(now?.channel ?? ctx.channel, now?.agent ?? by)) return null;
+  return { from_agent: now?.agent ?? by, from_floor: now?.channel ?? ctx.channel };
+}
+
+/** A turn fromOf split, with the "From <name>:" line it was typed with put back in `text` (the turns route). */
+export function withFromLine(t, raw) {
+  if (!t?.from || t.nudge || typeof raw !== 'string' || !raw.startsWith(`From ${t.from}:\n\n`)) return t;
+  return { ...t, text: raw };
+}
+
+export function fromOf(t, ctx = null) {
   // An error about one request, not the desk (PASSING_ERRORS): marked, so
   // a reader says it on the message or as a notice, never as the agent's
   // state.
@@ -4964,7 +5031,7 @@ export function fromOf(t) {
   // Another operator's bell keeps its sender and is still the bell (0.17.4,
   // QA's C1): nudges run both ways, and a guest's arrives as "From <name>:"
   // then the word, which returned here unmarked and was drawn as a message.
-  if (m) { const f = attachedOf(m[2]); return { ...t, from: m[1], text: m[2], ...(m[2] === NUDGE_WORD ? { nudge: 'operator' } : {}), ...(f ?? {}) }; }
+  if (m) { const f = attachedOf(m[2]); return { ...t, from: m[1], text: m[2], ...(m[2] === NUDGE_WORD ? { nudge: 'operator' } : {}), ...(f ?? {}), ...(sentByAgent(m[1], m[2], ctx) ?? {}) }; }
   // A nudge is marked (board.mobile, "nudges"; site-designer on the phone's
   // first shots, 2026-12-01: the bell's word, and the floor's own wake
   // sentence, stood in the conversation as the operator's message, in the
@@ -5515,7 +5582,7 @@ export function buildFloor(store, live = null, sessions = null) {
               }
             : null,
           last_turn: t
-            ? fromOf({ role: t.role, text: t.text, tool_name: t.tool_name, via: t.via ?? null, code: t.code ?? null, at: iso(t.created_at), id: t.id })
+            ? fromOf({ role: t.role, text: t.text, tool_name: t.tool_name, via: t.via ?? null, code: t.code ?? null, at: iso(t.created_at), id: t.id }, { channel, resolve: store.resolveAlias, isAgent: store.agentOnFloor })
             : null,
           // What this agent last said or thought, which is what its thought
           // bubble shows.
@@ -7471,10 +7538,17 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // A conversation can span session ids — a fork carries its parent's
     // history — so the filter is the chain, not the one id.
     const sessions = session ? store.sessionChain(session) : null;
-    const rows = store.recentTurns(channel, agent, { since, before, limit, sessions }).map((r) => fromOf({
+    // The "From <name>:" line is kept in `text` here, `from` beside it
+    // (0.19.11, mobile-dev 16072): a shipped phone reads the sender off the
+    // text alone (readTurn), and fromOf's split left it drawing another
+    // agent's or operator's words as its own operator's. A shipped phone
+    // cannot be told to upgrade, so the text is put back as it was typed.
+    // The page draws it once (spokenText in src/ui/floor.js). A bell keeps
+    // its word: a phone draws the bell from its `nudge` mark.
+    const rows = store.recentTurns(channel, agent, { since, before, limit, sessions, hide: AGENTS_ONLY_TAGS }).map((r) => withFromLine(fromOf({
       ...r,
       created_at: iso(r.created_at),
-    }));
+    }, { channel, resolve: store.resolveAlias, isAgent: store.agentOnFloor }), r.text));
     res.json({ channel, agent, since, before, session, sessions, count: rows.length, rows, partial: live.partial.get(deskKey(channel, agent)) ?? '' });
   });
 
@@ -7521,7 +7595,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const unsubs = desks.map(([channel, agent]) => {
       const key = deskKey(channel, agent);
       const send = (ev) => {
-        const out = ev?.type === 'turn' && ev.turn ? { ...ev, turn: fromOf(ev.turn) } : ev;
+        const out = ev?.type === 'turn' && ev.turn ? { ...ev, turn: fromOf(ev.turn, { channel, resolve: store.resolveAlias, isAgent: store.agentOnFloor }) } : ev;
         try { res.write(`data: ${JSON.stringify(tagged ? { ...out, channel, agent } : out)}\n\n`); } catch { /* closed */ }
       };
       // What's true right now, so a panel that just opened doesn't wait for the
@@ -7851,7 +7925,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // settings and context, not a message to it.
     const said = attributed(req, channel, agent, text, bell);
     if (said.refused) return { status: 403, body: said.refused };
-    store.enqueueHostWork(h.host_id, channel, agent, 'chat', files.length ? { text: said.text, files } : { text: said.text });
+    store.enqueueHostWork(h.host_id, channel, agent, 'chat', files.length ? { text: said.text, files, ...(said.by ? { attached_by: said.by } : {}) } : { text: said.text });
     live.wake(h.host_id);
     // The bell's word, from any door (the page's bell, a room's Nudge, the
     // nudge route): the agent is not due again for a while (markNudges).
@@ -8179,7 +8253,16 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     }
     // `seat`: "New desk here" — a second desk for the folder's agent, on this
     // floor, with a session of its own; the folder's own desk is left as it is.
-    const out = seatDesk(res, { hostRow, folder, path, channel, agent, persona, personaNew, nowMs, open: req.body?.open !== false, fromBoard: str(req.body?.from_board), seat: req.body?.seat === true, claim: true });
+    // The folder as its host spells it. A take may name it the way it was
+    // asked for (`requested`: through a link, or /var/… for /private/var/…
+    // on a Mac), while the host lists it, binds it and runs its desk at the
+    // real path. Compared as typed, the desk taken again the way it was first
+    // taken was refused as sitting at another folder, its own (0.19.11, the
+    // probe of "/var and /private/var count as two folders": a second
+    // spelling is a move to the same folder since the host resolves it, and
+    // that refusal was what was left).
+    const at = folder.path ?? path;
+    const out = seatDesk(res, { hostRow, folder, path: at, channel, agent, persona, personaNew, nowMs, open: req.body?.open !== false, fromBoard: str(req.body?.from_board), seat: req.body?.seat === true, claim: true });
     // The typed words become the new floor's title once the take is taken,
     // never before: a refused take leaves no floor behind with a title.
     if (floorTitle && res.statusCode < 300) store.setFloorTitle(channel, floorTitle);
@@ -8364,6 +8447,17 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
    * are the ones this board has the agent's desk at.
    */
   /**
+   * Whom a desk's no_host refusal names: its host when the host is what is
+   * missing (gone, stale, or refused at its registration, as `hosts[].live`
+   * reads it and the card's moveBlockedWords with it), and nobody when the
+   * host is here and only the desk is not running, its host having dropped
+   * it. "The host … is not on this board right now" was said of a host that
+   * was (0.19.11, desktop-mac-mini's 16528).
+   */
+  const awayHostName = (hostRow, h, nowMs) => (hostRow && !live.refused.has(hostRow.host_id) && secondsSince(iso(hostRow.last_seen), nowMs) < HOST_STALE_SECONDS
+    ? null
+    : hostRow?.name ?? h?.host_name ?? h?.host_id ?? null);
+  /**
    * Another session of `agent` on `channel`, asked of its host: the twin
    * route's body, shared with a phone's meeting routes (task 385), so both
    * refuse the same things in the same words. Returns {agent, base, host}
@@ -8375,7 +8469,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const h = store.hostedDesk(channel, agent);
     const hostRow = h ? store.listHosts().find((x) => x.host_id === h.host_id) ?? null : null;
     if (!h || h.state === 'offline' || !hostRow || secondsSince(iso(hostRow.last_seen), nowMs) >= HOST_STALE_SECONDS) {
-      return { status: 409, body: { error: noHostWords(hostRow?.name ?? h?.host_name ?? h?.host_id ?? null), code: 'no_host' } };
+      return { status: 409, body: { error: noHostWords(awayHostName(hostRow, h, nowMs)), code: 'no_host' } };
     }
     if (!hostRow.seats) return { status: 409, body: { error: noSeatsWords(hostRow.name), code: 'no_seats' } };
     const base = store.twinOf(channel, agent)?.base ?? agent;
@@ -8436,7 +8530,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // Movable exactly when the card draws the button live: a hosted row whose
     // host is here and still running it (the payload's `hosted.live`).
     if (!h || h.state === 'offline' || !hostRow || secondsSince(iso(hostRow.last_seen), nowMs) >= HOST_STALE_SECONDS) {
-      return res.status(409).json({ error: noHostWords(hostRow?.name ?? h?.host_name ?? h?.host_id ?? null), code: 'no_host' });
+      return res.status(409).json({ error: noHostWords(awayHostName(hostRow, h, nowMs)), code: 'no_host' });
     }
     // A seat has no folder of its own to rebind: the move would rebind the
     // folder's own desk instead, which is another desk.
@@ -9271,7 +9365,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       const h = store.hostedDesk(channel, a);
       const hostRow = h ? store.listHosts().find((x) => x.host_id === h.host_id) ?? null : null;
       if (!h || h.state === 'offline' || !hostRow || secondsSince(iso(hostRow.last_seen), nowMs) >= HOST_STALE_SECONDS) {
-        return { status: 409, body: { error: noHostWords(hostRow?.name ?? h?.host_name ?? h?.host_id ?? null), code: 'no_host', agents: [a] } };
+        return { status: 409, body: { error: noHostWords(awayHostName(hostRow, h, nowMs)), code: 'no_host', agents: [a] } };
       }
       if (!hostRow.seats) return { status: 409, body: { error: noSeatsWords(hostRow.name), code: 'no_seats', agents: [a] } };
     }
@@ -9373,8 +9467,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   };
   /** A member's newest `limit` turns in the meeting, its gaps left out. A short page means the start. */
   const memberTurns = (channel, p, { since, before, limit }) => (p.gaps?.length
-    ? store.turnsOutsideGaps(channel, p.agent, p.gaps, { since, before, limit })
-    : store.recentTurns(channel, p.agent, { since, before, limit }));
+    ? store.turnsOutsideGaps(channel, p.agent, p.gaps, { since, before, limit, hide: AGENTS_ONLY_TAGS })
+    : store.recentTurns(channel, p.agent, { since, before, limit, hide: AGENTS_ONLY_TAGS }));
 
   /**
    * What reopening an ended meeting would do for each of its agents, for
@@ -9928,13 +10022,17 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const limit = Math.min(TURNS_MAX, Math.max(1, Number(req.query.limit) || TURNS_DEFAULT));
     const personas = personasNow();
     const rows = [];
+    // Each turn's text as typed, for the "From <name>:" line put back after
+    // the fold, which matches a room message by its words (withFromLine).
+    const typed = new Map();
     // Present desks only: an absent one (a Resume could not bring it back)
     // is on the floor, and what it says there is not the meeting's.
     const present = room.participants.filter((p) => !p.absent);
     for (const p of present) {
       const from = Math.max(since, Number(p.since) || 0);
       for (const r of memberTurns(room.channel, p, { since: from, before, limit })) {
-        rows.push(fromOf({ ...r, agent: p.agent, persona: personas.get(deskKey(room.channel, p.agent)) ?? p.agent, created_at: iso(r.created_at) }));
+        rows.push(fromOf({ ...r, agent: p.agent, persona: personas.get(deskKey(room.channel, p.agent)) ?? p.agent, created_at: iso(r.created_at) }, { channel: room.channel, resolve: store.resolveAlias, isAgent: store.agentOnFloor }));
+        typed.set(r.id, r.text);
       }
     }
     rows.sort((a, b) => a.id - b.id);
@@ -9956,7 +10054,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // that never started). Every one, each time: they are few, and a phone
     // keeps the ids it has shown.
     const notes = store.meetingNotes(room.id).map((x) => ({ id: x.id, agent: x.agent, of: x.base ?? null, code: x.code, text: x.text, at: iso(x.created_at), ...(x.to_agent ? { to: x.to_agent } : {}) }));
-    res.json({ id: room.id, channel: room.channel, since, before, count: page.length, rows: meetingFold(page, sends), sends, partials, notes });
+    res.json({ id: room.id, channel: room.channel, since, before, count: page.length, rows: meetingFold(page, sends).map((r) => withFromLine(r, typed.get(r.id))), sends, partials, notes });
   });
 
   /**

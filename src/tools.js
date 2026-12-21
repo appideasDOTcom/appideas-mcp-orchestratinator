@@ -151,7 +151,7 @@ export function registerTools(server, { store, context, files = null }) {
     'send_message',
     'Post a message to the channel. Omit "to" to broadcast to everyone; set "to" (e.g. "pro") to direct-message one agent. The recipient receives it on their next poll_messages. While the operator has you in a meeting room, a broadcast reaches only the room\'s other participants, and the reply names them (meeting_room.reached).',
     {
-      body: z.any().describe('Message content: a string or a structured object.'),
+      body: z.any().optional().describe('Message content: a string or a structured object.'),
       to: z.string().optional().describe('Recipient agent name. Omit to broadcast.'),
       channel: z.string().optional(),
       agent: z.string().optional().describe('Sender identity override.'),
@@ -247,7 +247,7 @@ export function registerTools(server, { store, context, files = null }) {
     'Create or update a shared contract entry — the interface both plugins agree on (filter/hook signatures, option keys, payload shapes, versions). Bumps the version and records history.',
     {
       key: z.string().describe('Contract key, e.g. "filters.sync_payload".'),
-      value: z.any().describe('The agreed value: a string or a structured object.'),
+      value: z.any().optional().describe('The agreed value: a string or a structured object.'),
       channel: z.string().optional(),
       agent: z.string().optional(),
     },

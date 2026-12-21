@@ -1,0 +1,8 @@
+[
+ [
+  "attach: eight chips wrap onto a second row",
+  "src/ui/styles.css",
+  ".p-attach { display: flex; flex-wrap: nowrap; gap: 6px;",
+  ".p-attach { display: flex; flex-wrap: wrap; gap: 6px;"
+ ]
+]

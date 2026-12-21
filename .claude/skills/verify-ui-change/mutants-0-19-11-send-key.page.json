@@ -1,0 +1,32 @@
+[
+  [
+    "check-send-key: the desk's box sends no key",
+    "src/ui/floor.js",
+    "    const key = fromBox ? sendKey(deskBox, [text.trim(), att.ids, null]) : null;",
+    "    const key = null;"
+  ],
+  [
+    "check-send-key: a key is made at every press, so a repeat is a new message",
+    "src/ui/floor.js",
+    "    if (was?.sig === sig) return was.key;",
+    ""
+  ],
+  [
+    "check-send-key: the key is kept after the board took the send",
+    "src/ui/floor.js",
+    "      if (key) sendKeys.delete(deskBox);",
+    ""
+  ],
+  [
+    "check-send-key: the key ignores the words, so a changed box is swallowed as a repeat",
+    "src/ui/floor.js",
+    "    const key = fromBox ? sendKey(deskBox, [text.trim(), att.ids, null]) : null;",
+    "    const key = fromBox ? sendKey(deskBox, [att.ids, null]) : null;"
+  ],
+  [
+    "check-send-key: a refused send drops its key",
+    "src/ui/floor.js",
+    "      if (!r.ok) throw new Error(body.error ?? `send failed (${r.status})`);\n      if (key) sendKeys.delete(deskBox);",
+    "      if (!r.ok) { sendKeys.delete(deskBox); throw new Error(body.error ?? `send failed (${r.status})`); }\n      if (key) sendKeys.delete(deskBox);"
+  ]
+]

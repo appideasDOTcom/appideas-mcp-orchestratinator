@@ -1528,10 +1528,35 @@ try {
       const twice = await keyed('keyed by the guest', guest());
       eq([twice.status, twice.body?.repeat, (await work('h-own')).length], [200, true, 0], 'and the guest\'s own retry through the relay is answered as a repeat, with nothing sent');
     }
+    // Whose files these are (0.19.11, desktop-mac-mini's walk): the host
+    // lists a message's files under attached_by, and with none set a
+    // guest's read to the agent as "Attached by the operator:", its own
+    // operator's. The board names the sender, as it does in the From line.
+    {
+      const up = async (p) => (await json(await fetch(`${B}/api/floor/upload?name=a.txt&type=text%2Fplain`, { method: 'POST', headers: { 'content-type': 'text/plain', ...(p ? hdr(p) : {}) }, body: 'x' }))).body?.id;
+      const send = (agent, text, files, p) => fetch(`${B}/api/floor/chat`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify({ channel: 'open-floor', agent, text, files }) }).then(json);
+      const items = async (host, p) => (await work(host, p)).map((w) => [w.payload?.text, w.payload?.files?.length ?? 0, w.payload?.attached_by ?? null]);
+      await fetch(`${B}/api/host/register`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-own', name: 'h-own', protocol: JSON.parse(readFileSync('package.json', 'utf8')).protocol, files: true, uploads: true, desks: [{ channel: 'open-floor', agent: 'odev', cwd: '/o/odev' }] }) });
+      const g1 = await up(guest());
+      eq((await send('odev', '', [g1], guest())).status, 200, 'the fixture: the guest sends the owner\'s agent a file alone');
+      eq(await items('h-own'), [['From Gail:\n\n', 1, 'Gail']], 'a guest\'s files alone are attached by Gail, not by the operator');
+      const g2 = await up(guest());
+      eq((await send('odev', 'see this', [g2], guest())).status, 200, 'the fixture: and a file with words');
+      eq(await items('h-own'), [['From Gail:\n\nsee this', 1, 'Gail']], 'and a guest\'s files with words are too');
+      const o1 = await up();
+      await send('gdev', 'for you', [o1]);
+      eq(await items('op_g~mac', guest()), [['From Chris:\n\nfor you', 1, 'Chris']], 'the owner\'s files to the guest\'s agent are attached by Chris');
+      const o2 = await up();
+      await send('odev', 'mine', [o2]);
+      eq(await items('h-own'), [['mine', 1, null]], 'and the owner\'s own to its own agent name nobody, so they read as the operator\'s, as before');
+    }
     // The turn the agent's transcript records comes back to the page split.
     await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-own', events: [{ type: 'turn', channel: 'open-floor', agent: 'odev', session_id: 's-odev', role: 'user', text: 'From Gail:\n\nfrom the guest' }] }) });
     const rows = (await (await fetch(`${B}/api/floor/turns?channel=open-floor&agent=odev`)).json()).rows.filter((r) => r.role === 'user');
-    eq(rows.map((r) => [r.from ?? null, r.text]), [['Gail', 'from the guest']], 'the page is handed the sender and the words, apart');
+    // Its text keeps the "From" line since 0.19.11, for a shipped phone,
+    // which reads the sender off the text alone; the page draws it once
+    // (spokenText in src/ui/floor.js).
+    eq(rows.map((r) => [r.from ?? null, r.text]), [['Gail', 'From Gail:\n\nfrom the guest']], 'the page is handed the sender beside the words as the agent was told them');
     eq((await (await fetch(`${B}/api/floor`)).json()).channels.find((c) => c.channel === 'open-floor').desks.find((d) => d.agent === 'odev').last_turn?.from, 'Gail', 'and the desk\'s last turn says it too');
   }
 
@@ -2179,14 +2204,16 @@ try {
     try {
       assert(await up(P3), 'the fixture: a board with a 1.2 s session TTL');
       const C = `http://127.0.0.1:${P3}`;
-      const hdr = (agent, sid) => ({ 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...sign(owner()), 'x-orchestratinator-key': KEY, 'x-channel': 'sweep', 'x-agent': agent, ...(sid ? { 'mcp-session-id': sid } : {}) });
-      const open = async (agent) => {
-        const r = await fetch(`${C}/mcp`, { method: 'POST', headers: hdr(agent), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) });
+      // `local`: a connection made on the board's own machine, not through
+      // the relay (QA's #91 I4: every session read as relayed went unseen).
+      const hdr = (agent, sid, local = false) => ({ 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(local ? {} : sign(owner())), 'x-orchestratinator-key': KEY, 'x-channel': 'sweep', 'x-agent': agent, ...(sid ? { 'mcp-session-id': sid } : {}) });
+      const open = async (agent, local = false) => {
+        const r = await fetch(`${C}/mcp`, { method: 'POST', headers: hdr(agent, null, local), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) });
         const sid = r.headers.get('mcp-session-id'); await r.text();
-        await (await fetch(`${C}/mcp`, { method: 'POST', headers: hdr(agent, sid), body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) })).text();
+        await (await fetch(`${C}/mcp`, { method: 'POST', headers: hdr(agent, sid, local), body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) })).text();
         return sid;
       };
-      const call = async (agent, sid) => (await fetch(`${C}/mcp`, { method: 'POST', headers: hdr(agent, sid), body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'whoami', arguments: {} } }) })).status;
+      const call = async (agent, sid, local = false) => (await fetch(`${C}/mcp`, { method: 'POST', headers: hdr(agent, sid, local), body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'whoami', arguments: {} } }) })).status;
       const reg = (desks) => fetch(`${C}/api/host/register`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-sweep', name: 'h-sweep', protocol: JSON.parse(readFileSync('package.json', 'utf8')).protocol, desks }) });
       const running = { channel: 'sweep', agent: 'runs', cwd: '/s/runs', window: 'proc:4242' };
       const stopped = { channel: 'sweep', agent: 'stopped', cwd: '/s/stopped' };
@@ -2194,17 +2221,23 @@ try {
       // relayed connection that never finished its handshake (no
       // `notifications/initialized`), a stuck half-open one.
       const half = { channel: 'sweep', agent: 'half', cwd: '/s/half', window: 'proc:4243' };
-      eq((await reg([running, stopped, half])).status, 200, 'the fixture: a host says one desk\'s Claude Code runs and the other\'s does not');
+      // 0.19.11 (QA's #91 I4): a desk whose Claude Code runs, connected on
+      // the board's own machine. Its connection holds no stream here, so it
+      // is idle, and the exemption is for relayed connections only.
+      const local = { channel: 'sweep', agent: 'local', cwd: '/s/local', window: 'proc:4244' };
+      eq((await reg([running, stopped, half, local])).status, 200, 'the fixture: a host says one desk\'s Claude Code runs and the other\'s does not');
       const sRuns = await open('runs');
       const sStopped = await open('stopped');
       const hi = await fetch(`${C}/mcp`, { method: 'POST', headers: hdr('half'), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) });
       const sHalf = hi.headers.get('mcp-session-id'); await hi.text();
-      eq([!!sRuns, !!sStopped, !!sHalf], [true, true, true], 'the fixture: each desk opens a session through the relay');
+      const sLocal = await open('local', true);
+      eq([!!sRuns, !!sStopped, !!sHalf, !!sLocal], [true, true, true, true], 'the fixture: each desk opens a session through the relay, and one on the board\'s own machine');
       // Past the TTL and several sweeps, the host heard from all the while.
-      for (let i = 0; i < 6; i++) { await sleep(500); await reg([running, stopped, half]); }
+      for (let i = 0; i < 6; i++) { await sleep(500); await reg([running, stopped, half, local]); }
       eq(await call('runs', sRuns), 200, 'idle past the TTL, the relayed session of a desk whose Claude Code runs is kept: its next call is answered');
       eq(await call('stopped', sStopped), 404, 'and one whose desk runs no Claude Code is swept, as before');
       eq(await call('half', sHalf), 404, 'and a relayed session that never finished its handshake is swept, though its desk\'s Claude Code runs');
+      eq(await call('local', sLocal, true), 404, 'and an idle session made on the board\'s own machine is swept, though its desk\'s Claude Code runs: only a relayed one is kept');
       // Its Claude Code ends: the exemption ends with it.
       eq((await reg([{ ...running, window: null }, stopped])).status, 200, 'the fixture: the host says the first one\'s Claude Code has ended');
       await sleep(2500);
@@ -2231,6 +2264,10 @@ try {
       'a host heard from 5 s ago keeps its running desk\'s relayed session');
     eq(relayKept([desk], seenAt + (HOST_STALE_SECONDS + 5) * 1000).size, 0,
       'and once it has been silent past HOST_STALE_SECONDS, the session is no longer kept');
+    // QA's #91 I5: a host the board refused (protocolRefusal) is heard from
+    // but runs nothing the board would reach, so its desks keep nothing.
+    eq([relayKept([{ ...desk, host_refused: 1 }], seenAt + 5_000).size, relayKept([{ ...desk, outside_pid: 77 }], seenAt + 5_000).size, relayKept([{ ...desk, state: 'offline' }], seenAt + 5_000).size, relayKept([{ ...desk, window_id: null }], seenAt + 5_000).size],
+      [0, 0, 0, 0], 'nor is one whose host the board refused, one held by an editor, an offline one, or one with no Claude Code running, however fresh its host');
   }
 
   console.log('\nrelay: a short secret fails the start');

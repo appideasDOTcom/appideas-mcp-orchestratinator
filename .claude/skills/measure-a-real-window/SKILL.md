@@ -153,6 +153,16 @@ desk any more. For a desk, use these:
    Claude Code waiting, and the screenshot's empty label showed where the
    fault really was (the page). Read a screenshot's details as evidence too.
 
+   **`command-wait-probe.mjs`** is the same kind of run through the host's
+   own `Agent` (host/agent.js), so it prints what the host reads, not only
+   the records: a command whose own permission stands, answered late
+   (0.17.7's L2, `askedFor` and `restartAsked`). On 2.1.349 (0.19.11, twice):
+   tool_use about 20 ms before its `can_use_tool`, with the same
+   `tool_use_id`. No `waiting` while the permission stood, and
+   `waiting: command` came `commandWaitMs` after the answer, counted from
+   the answer. It needs a command that asks: `sleep … && echo` runs unasked,
+   even in `default` mode, so it uses `sleep 20 && touch …`.
+
 5. **Permission modes, and a prompt on demand** (0.15.1, 2026-11-23; each
    fact below is one the host relies on, measured on 2.1.331 with
    `/tmp`-style scratch folders and `--settings`, so no settings file was

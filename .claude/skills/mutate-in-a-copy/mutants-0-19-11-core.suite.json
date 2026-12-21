@@ -1,0 +1,296 @@
+[
+ [
+  "canary: a host held back by the lock probes anyway",
+  "host",
+  "host/index.js",
+  "    if (!took.ok) {\n      if (this.canaryWaited",
+  "    if (false) {\n      if (this.canaryWaited"
+ ],
+ [
+  "canary: the lock is never let go",
+  "host",
+  "host/index.js",
+  "this.canaryRunning = false; C.releaseProbeLock(lock); });",
+  "this.canaryRunning = false; });"
+ ],
+ [
+  "canary: a live holder's lock is taken over",
+  "host",
+  "host/canary.js",
+  "      } else if (alive(held.pid) && now - held.at < LOCK_STALE_MS) {",
+  "      } else if (false) {"
+ ],
+ [
+  "canary: a stale lock is never taken over",
+  "host",
+  "host/canary.js",
+  "alive(held.pid) && now - held.at < LOCK_STALE_MS",
+  "alive(held.pid)"
+ ],
+ [
+  "canary: a held-back host never says what the other found",
+  "host",
+  "host/index.js",
+  "if (this.canaryWaited === version) { this.canaryWaited = null; this.announceCanary(known); }",
+  "if (this.canaryWaited === version) { this.canaryWaited = null; }"
+ ],
+ [
+  "probe lines: a version that speaks what the floor reads is said on every desk",
+  "host",
+  "host/index.js",
+  "    if (res.ok && !res.error) return;\n",
+  "\n"
+ ],
+ [
+  "host.json: a file written readable by everyone is left so",
+  "host",
+  "host/index.js",
+  "    if (mode & 0o077) { chmodSync",
+  "    if (false) { chmodSync"
+ ],
+ [
+  "host.json: install.sh leaves an earlier 0644 file as it was",
+  "host",
+  "host/install.sh",
+  "  fs.chmodSync(f, 0o600);\n",
+  "\n"
+ ],
+ [
+  "gone repo: the in-repo binding file stays after its repository is gone",
+  "host",
+  "host/index.js",
+  "        S.removeConfig(tag);\n        this.inRepoSaid.delete(desk.label);",
+  "        this.inRepoSaid.delete(desk.label);"
+ ],
+ [
+  "bounded: an exit-0 program whose child holds the pipe is failed",
+  "claude",
+  "host/exec.js",
+  "      if (done || exitCode !== 0) return false;",
+  "      if (true) return false;"
+ ],
+ [
+  "tail: the window is the first one, whatever it holds",
+  "claude",
+  "host/claude.js",
+  "    if (spoken >= turns || k >= max) return at;",
+  "    if (true) return at;"
+ ],
+ [
+  "tail: the window grows past its most",
+  "claude",
+  "host/claude.js",
+  "    if (spoken >= turns || k >= max) return at;\n    k = Math.min(max, k * 2);",
+  "    if (spoken >= turns || k >= 64 * max) return at;\n    k = k * 2;"
+ ],
+ [
+  "K5: the line is left out after its 30 s window",
+  "rename",
+  "src/floor.js",
+  "leftOut: renew.host_id === hostId && now <= renew.until",
+  "leftOut: renew.host_id === hostId"
+ ],
+ [
+  "K5: the window's clock is the wall's, not the suite's",
+  "rename",
+  "src/floor.js",
+  "export function oldRenewLeftOut(renew, { hostId, toolName, text, now = Date.now() }) {",
+  "export function oldRenewLeftOut(renew, { hostId, toolName, text }) { const now = Date.now();"
+ ],
+ [
+  "nudge due: an agent standing on an error is offered a nudge",
+  "floor",
+  "src/floor.js",
+  "!c.archived && !errored;",
+  "!c.archived;"
+ ],
+ [
+  "from_agent: a list naming another than the From line is the sender",
+  "floor",
+  "src/floor.js",
+  "  if (from !== by && !from.startsWith(`${by} (`)) return null;\n",
+  ""
+ ],
+ [
+  "from_agent: the id is the name at the send, not after a rename",
+  "floor",
+  "src/floor.js",
+  "  const now = ctx.resolve ? ctx.resolve(ctx.channel, by) : { channel: ctx.channel, agent: by };",
+  "  const now = { channel: ctx.channel, agent: by };"
+ ],
+ [
+  "nudge due: an errored agent nudged a moment before keeps a nudge row",
+  "floor",
+  "src/floor.js",
+  "nudged_at: quiet && !errored ? new Date(at)",
+  "nudged_at: quiet ? new Date(at)"
+ ],
+ [
+  "reassign: a message keeps its old addressee",
+  "admin",
+  "src/web.js",
+  "    const changes = store.reassignMessage(channel, id, to);",
+  "    const changes = 1;"
+ ],
+ [
+  "reassign: an agent not on the channel is taken",
+  "admin",
+  "src/web.js",
+  "    if (to && !agentRow(channel, to)) return missing(res, `no agent \"${to}\" on channel \"${channel}\"`);\n    const changes",
+  "    const changes"
+ ],
+ [
+  "I4 (QA #91): every session is read as relayed",
+  "service",
+  "src/server.js",
+  "          relayed: !!req.relay,",
+  "          relayed: true,"
+ ],
+ [
+  "I5 (QA #91): a refused host's desk keeps its relayed session",
+  "service",
+  "src/floor.js",
+  "    if (!d?.window_id || d.outside_pid || d.host_refused || d.state === 'offline') continue;",
+  "    if (!d?.window_id || d.outside_pid || d.state === 'offline') continue;"
+ ],
+ [
+  "handoff: a Claude spoken in before the press takes the desk handed over",
+  "host",
+  "host/desk.js",
+  "const pick = await this.newestSpoken(others, () => ({ since: handed.at, roles: ['user'] }));",
+  "const pick = await this.newestSpoken(others, () => ({ since: 0, roles: ['user'] }));"
+ ],
+ [
+  "from line: the turns route answers text without the From line",
+  "floor",
+  "src/floor.js",
+  "  return { ...t, text: raw };\n}",
+  "  return t;\n}"
+ ],
+ [
+  "from line: a bell is given its From line back",
+  "floor",
+  "src/floor.js",
+  "  if (!t?.from || t.nudge || typeof raw",
+  "  if (!t?.from || typeof raw"
+ ],
+ [
+  "from line: the meeting turns route answers text without the From line",
+  "floor",
+  "src/floor.js",
+  "rows: meetingFold(page, sends).map((r) => withFromLine(r, typed.get(r.id))), sends",
+  "rows: meetingFold(page, sends), sends"
+ ],
+ [
+  "attached_by: a guest's files go to the host naming nobody, so they read as the operator's",
+  "service",
+  "src/floor.js",
+  "{ text: said.text, files, ...(said.by ? { attached_by: said.by } : {}) }",
+  "{ text: said.text, files }"
+ ],
+ [
+  "attached_by: another operator's message is said with no sender for its files",
+  "service",
+  "src/floor.js",
+  "  return { text: `From ${name}:\\n\\n${text}`, by: name };",
+  "  return { text: `From ${name}:\\n\\n${text}` };"
+ ],
+ [
+  "from_agent: a person's 'Attached by' names an agent",
+  "floor",
+  "src/floor.js",
+  "  if (ctx.isAgent && !ctx.isAgent(now?.channel ?? ctx.channel, now?.agent ?? by)) return null;\n",
+  ""
+ ],
+ [
+  "notices: a room's notice to a desk is drawn in the room",
+  "floor",
+  "src/ui/floor.js",
+  "    return t?.role === 'context' && (t.tool_name === 'meeting-room' || t.tool_name === 'meeting-lead');",
+  "    return t?.role === 'context' && t.tool_name === 'meeting-lead';"
+ ],
+ [
+  "probe again: a check that differed once is said with no second run",
+  "host",
+  "host/index.js",
+  ".then((fn) => fn({ claude: W.CLAUDE, model: 'haiku', dir: CANARY_DIR }).then((r) => this.probeAgain(fn, r)))",
+  ".then((fn) => fn({ claude: W.CLAUDE, model: 'haiku', dir: CANARY_DIR }))"
+ ],
+ [
+  "probe again: a check that differs both times is kept as passing",
+  "host",
+  "host/index.js",
+  "const rows = r.rows.map((x) => (x.ok || !passed.has(x.what) ? x : { ...x, ok: true }));",
+  "const rows = r.rows.map((x) => (x.ok ? x : { ...x, ok: true }));"
+ ],
+ [
+  "notices: /api/floor/turns serves them",
+  "floor",
+  "src/floor.js",
+  "store.recentTurns(channel, agent, { since, before, limit, sessions, hide: AGENTS_ONLY_TAGS }).map(",
+  "store.recentTurns(channel, agent, { since, before, limit, sessions }).map("
+ ],
+ [
+  "notices: /api/floor/turns leaves them out after the query, so a page is short",
+  "floor",
+  "src/floor.js",
+  "store.recentTurns(channel, agent, { since, before, limit, sessions, hide: AGENTS_ONLY_TAGS }).map(",
+  "store.recentTurns(channel, agent, { since, before, limit, sessions }).filter((r) => !agentsOnlyTurn(r)).map("
+ ],
+ [
+  "notices: /api/floor/meeting/turns serves them",
+  "floor",
+  "src/floor.js",
+  "    : store.recentTurns(channel, p.agent, { since, before, limit, hide: AGENTS_ONLY_TAGS }));",
+  "    : store.recentTurns(channel, p.agent, { since, before, limit }));"
+ ],
+ [
+  "notices: a past conversation read serves them",
+  "floor",
+  "src/floor.js",
+  " || agentsOnlyTurn({ role, ...row })) continue;",
+  ") continue;"
+ ],
+ [
+  "the take sends the folder as typed, not as its host lists it",
+  "host",
+  "src/floor.js",
+  "    const out = seatDesk(res, { hostRow, folder, path: at, channel, agent,",
+  "    const out = seatDesk(res, { hostRow, folder, path, channel, agent,"
+ ],
+ [
+  "no_host: the card move names a host that is here",
+  "floor",
+  "src/floor.js",
+  "      return res.status(409).json({ error: noHostWords(awayHostName(hostRow, h, nowMs)), code: 'no_host' });",
+  "      return res.status(409).json({ error: noHostWords(hostRow?.name ?? h?.host_name ?? h?.host_id ?? null), code: 'no_host' });"
+ ],
+ [
+  "no_host: another session names a host that is here",
+  "floor",
+  "src/floor.js",
+  "      return { status: 409, body: { error: noHostWords(awayHostName(hostRow, h, nowMs)), code: 'no_host' } };",
+  "      return { status: 409, body: { error: noHostWords(hostRow?.name ?? h?.host_name ?? h?.host_id ?? null), code: 'no_host' } };"
+ ],
+ [
+  "no_host: a host that is away is never named",
+  "floor",
+  "src/floor.js",
+  "    ? null\n    : hostRow?.name ?? h?.host_name ?? h?.host_id ?? null);",
+  "    ? null\n    : null);"
+ ],
+ [
+  "no_host: the card's Move names a host that is here",
+  "floor",
+  "src/ui/floor.js",
+  "`hosts[].live` is the board's word on whether the host is here.\n    const here = hosts.some(",
+  "`hosts[].live` is the board's word on whether the host is here.\n    const here = false && hosts.some("
+ ],
+ [
+  "no_host: the card's Leave room names a host that is here",
+  "floor",
+  "src/ui/floor.js",
+  "true one, as for a move.\n    const here = hosts.some(",
+  "true one, as for a move.\n    const here = false && hosts.some("
+ ]
+]

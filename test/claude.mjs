@@ -554,6 +554,24 @@ export async function startTimes(pids) {
         'the default read is one PowerShell with a time limit of at most 15 s, hidden', JSON.stringify(o));
     }
   }
+  console.log('\n  Claude Code found on PATH on Windows, in a folder named outside ASCII');
+  {
+    // where.exe wrote this in the console's code page, and read as UTF-8 it
+    // was a path that does not exist: every take refused with ENOENT
+    // (desktop-windows, 0.19.11, a home of "Jösé Ñúñez-Øre"). Real folders,
+    // so it runs on any platform; PATH is given as Windows writes it.
+    const home = join(FIX, 'Jösé Ñúñez-Øre');
+    const bin = join(home, '.local', 'bin'), npm = join(home, 'npm');
+    mkdirSync(bin, { recursive: true }); mkdirSync(npm, { recursive: true });
+    writeFileSync(join(npm, 'claude.cmd'), ''); writeFileSync(join(bin, 'claude.exe'), ''); writeFileSync(join(bin, 'claude.cmd'), '');
+    eq([
+      W.findExe('claude', { path: `${npm};"${bin}"` }),
+      W.findExe('claude', { path: npm }),
+      W.findExe('claude', { path: join(FIX, 'nowhere'), extra: [join(bin, 'claude.exe')] }),
+      W.findExe('claude', { path: '' }),
+    ], [join(bin, 'claude.exe'), join(npm, 'claude.cmd'), join(bin, 'claude.exe'), 'claude'],
+    'the .exe on PATH by its own name, ahead of a .cmd earlier on it; a .cmd alone; then the folder given; else the bare name');
+  }
   console.log('\n  the handoffs on Linux: a terminal and VS Code');
   {
     eq(W.linuxTerminalOrder({ XDG_CURRENT_DESKTOP: 'KDE' }).slice(0, 2), ['xdg-terminal-exec', 'konsole'], 'KDE: the default terminal, then Konsole');
@@ -589,7 +607,7 @@ export async function startTimes(pids) {
     mkdirSync(rec, { recursive: true });
     const { execFileSync } = await import('node:child_process');
     const probe = (code, env) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], {
-      env: { ...process.env, ORCH_HOST_PLATFORM: 'linux', PATH: `${bin}:/usr/bin:/bin`, SHELL: '/bin/sh', ORCH_TERMINAL: '', ORCH_EDITOR_OPEN: '', ...env }, encoding: 'utf8' }));
+      env: { ...process.env, ORCH_HOST_PLATFORM: 'linux', PATH: `${bin}:/usr/bin:/bin`, ORCH_PATH_ONLY: '1', SHELL: '/bin/sh', ORCH_TERMINAL: '', ORCH_EDITOR_OPEN: '', ...env }, encoding: 'utf8' }));
     const url = new URL('../host/claude.js', import.meta.url).href;
     const t = probe(`const W = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await W.openInTerminal({ cwd: ${JSON.stringify(folder)}, sessionId: 'sess-9' })))`, { XDG_CURRENT_DESKTOP: 'GNOME' });
     eq([t.ok, t.app], [true, 'Ptyxis'], 'Open in Claude on GNOME opens Ptyxis');
@@ -708,7 +726,7 @@ export async function startTimes(pids) {
       const all = { open: 'exit 9', osascript: 'exit 9', 'xdg-open': 'exit 9', ...tools };
       for (const [tool, body] of Object.entries(all)) writeFileSync(`${bin}/${tool}`, `#!/bin/sh\nprintf '%s' '${tool}' >> '${rec}'; for a in "$@"; do printf '|%s' "$a" >> '${rec}'; done; printf '\\n' >> '${rec}'\n${body}\n`, { mode: 0o755 });
       const r = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `const W = await import(${JSON.stringify(url)}); const t = Date.now(); const r = await W.openInEditor({ sessionId: 'sess-9', cwd: ${JSON.stringify(cwd)} }); console.log(JSON.stringify({ ...r, ms: Date.now() - t }))`], {
-        env: { ...process.env, ORCH_HOST_PLATFORM: platform, PATH: `${bin}:/usr/bin:/bin`, ORCH_EDITOR_OPEN: '', ORCH_OPEN_SETTLE_MS: String(WAIT) }, encoding: 'utf8' }));
+        env: { ...process.env, ORCH_HOST_PLATFORM: platform, PATH: `${bin}:/usr/bin:/bin`, ORCH_PATH_ONLY: '1', ORCH_EDITOR_OPEN: '', ORCH_OPEN_SETTLE_MS: String(WAIT) }, encoding: 'utf8' }));
       return { ...r, ran: existsSync(rec) ? readFileSync(rec, 'utf8').split('\n').filter(Boolean) : [] };
     };
     const app = 'open|-a|Visual Studio Code|';
@@ -838,6 +856,45 @@ export async function startTimes(pids) {
     const bad = await bounded(process.execPath, ['-e', 'console.error("why"); process.exit(4)'], { timeout: 20_000 }).then(() => null, (e) => e);
     eq([bad?.code, bad?.stderr, !!bad?.killed], [4, 'why\n', false], 'one that fails is a failure with its code and words');
     eq((await bounded(`${FIX}/no-such-program`, [], { timeout: 20_000 }).then(() => null, (e) => e))?.code, 'ENOENT', 'and one that is not there says so');
+    // 0.19.11 (QA, 0.19.2 review): one that exits 0 while a program it
+    // started still holds its output is answered with what it printed, at
+    // the limit, not as a failure with nothing read. The held one is ended
+    // here by its pid.
+    const heldPid = `${FIX}/held-pid.txt`;
+    const parent = `${FIX}/exits-ok.mjs`;
+    writeFileSync(parent, `import { spawn } from 'node:child_process'; import { writeFileSync } from 'node:fs';
+const c = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 15000)'], { stdio: 'inherit', detached: true, windowsHide: true });
+writeFileSync(${JSON.stringify(heldPid)}, String(c.pid)); c.unref(); console.log('written'); process.exit(0);\n`);
+    t = Date.now();
+    const held = await bounded(process.execPath, [parent], { timeout: 1500, graceMs: 400 }).then((v) => v, (e) => e);
+    const heldTook = Date.now() - t;
+    try { process.kill(Number(readFileSync(heldPid, 'utf8')), 'SIGKILL'); } catch { /* gone */ }
+    eq([held?.stdout, held?.killed ?? false, heldTook < 12_000], ['written\n', false, true], `one that exits 0 while its child holds the output answers what it printed (${heldTook} ms)`);
+  }
+
+  console.log('\n  how far back a desk\'s recent past is read (W.tailFrom, 0.19.11)');
+  {
+    // Each spoken turn followed by a request record of about 100 KB, as
+    // Claude Code writes them since 2.1.346: the last 64 KB, the old rule,
+    // held none of the 30 turns.
+    const big = `${FIX}/tail-big.jsonl`;
+    const pad = 'x'.repeat(100 * 1024);
+    let body = '';
+    for (let i = 0; i < 30; i++) {
+      body += `${JSON.stringify({ type: i % 2 ? 'assistant' : 'user', uuid: `t-${i}`, timestamp: new Date(Date.UTC(2026, 11, 21, 0, i)).toISOString(), message: { role: i % 2 ? 'assistant' : 'user', content: [{ type: 'text', text: `TAIL-${i}` }] } })}\n`;
+      body += `${JSON.stringify({ type: 'api-request-blob', uuid: `b-${i}`, blob: pad })}\n`;
+    }
+    writeFileSync(big, body);
+    const size = Buffer.byteLength(body);
+    const spokenFrom = async (at) => (await W.readTranscript(big, { after: at })).turns.filter((t) => t.role === 'user' || t.role === 'assistant').map((t) => t.text);
+    eq((await spokenFrom(size - 64 * 1024)).length, 0, 'the fixture: the last 64 KB holds no spoken turn');
+    const at = await W.tailFrom(big, size, { turns: 20 });
+    const got = await spokenFrom(at);
+    eq([got.length >= 20, got.at(-1)], [true, 'TAIL-29'], `read back far enough for 20 spoken turns, the newest last (${got.length} turns, ${Math.round((size - at) / 1024)} KB)`);
+    eq(size - await W.tailFrom(big, size, { turns: 20, from: 128 * 1024, max: 512 * 1024 }), 512 * 1024, 'and no further back than its limit');
+    const small = `${FIX}/tail-small.jsonl`;
+    writeFileSync(small, body.split('\n').slice(0, 6).join('\n') + '\n');
+    eq(await W.tailFrom(small, Buffer.byteLength(body.split('\n').slice(0, 6).join('\n') + '\n'), { turns: 20 }), 0, 'a conversation smaller than the window is read from its start');
   }
 
   {

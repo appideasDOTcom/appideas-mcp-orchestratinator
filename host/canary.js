@@ -21,10 +21,10 @@
  * The folder is the caller's and is kept between runs, so Claude Code's own
  * list of projects gains one entry, the same one each time, not one a run.
  */
-import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, statSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Agent, userLine, TAKEN_TIMEOUT_MS } from './agent.js';
 import { windowEnv, shellFor } from './claude.js';
@@ -42,11 +42,19 @@ import { windowEnv, shellFor } from './claude.js';
  * in Claude Code). The Node the app carries, through the link it keeps
  * beside the host (the plugin's hook uses the same link), else a \`node\` on
  * PATH. \`ORCH_CANARY_NODE\` outranks both.
+ *
+ * On Windows the link is \`node.exe\`, and existsSync() adds no extension,
+ * so a lookup of \`bin\node\` always fell back to a \`node\` on PATH. With
+ * none there (the app does not need one), the server never started and the
+ * banner read 31 of 32 for the same reconnect (core-windows, 0.19.11: the
+ * copy's PATH had no Node; the installed app passed only because this PC
+ * has one on PATH). The plugin's hook is not affected: MSYS's \`[ -x … ]\`
+ * finds \`node.exe\` for \`node\`.
  */
-export function probeNode({ env = process.env, versions = process.versions, execPath = process.execPath, home = homedir(), exists = existsSync } = {}) {
+export function probeNode({ env = process.env, versions = process.versions, execPath = process.execPath, home = homedir(), exists = existsSync, platform = process.platform } = {}) {
   if (env.ORCH_CANARY_NODE) return env.ORCH_CANARY_NODE;
   if (!versions.electron) return execPath;
-  const carried = join(home, '.orchestratinator', 'bin', 'node');
+  const carried = join(home, '.orchestratinator', 'bin', platform === 'win32' ? 'node.exe' : 'node');
   return exists(carried) ? carried : 'node';
 }
 
@@ -67,6 +75,63 @@ export function endProbes({ sync = false } = {}) {
 }
 /** For the suites: the probe's Claude Codes running now. */
 export function probesRunning() { return probes.size; }
+
+/**
+ * One probe at a time among the hosts that share a probe folder (0.19.11).
+ * The folder is beside the host's config, and the desktop app keeps every
+ * guest host's config in guest-hosts/, so those hosts share
+ * guest-hosts/canary/work. A second probe's freshFolder emptied the folder
+ * the first one's Claude Code was working in. On macOS the removal succeeds
+ * under a live process, and a command in a folder removed and made again
+ * under it answers "touch: probe-made.txt: No such file or directory"
+ * (measured 2026-12-21), which is the first probe's Bash row. So the floor
+ * reads Claude Code as changed when it is not. The lock is a file
+ * beside the kept results (the same folder in every install, and one the
+ * suites can name), made with O_EXCL. A host that finds it held by a live
+ * process does not probe. At a later heartbeat it reads what that probe
+ * kept, or probes itself if nothing was kept. A lock whose process has gone,
+ * or that is older than any probe runs (LOCK_STALE_MS), is taken over. Two
+ * hosts taking over one dead lock in the same instant can both win. That
+ * needs a host killed mid-probe and two starts in the same moment, and the
+ * cost is the false row this lock exists to prevent, once.
+ */
+export const LOCK_STALE_MS = 30 * 60_000;
+function pidAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (err) { return err?.code === 'EPERM'; }
+}
+export function takeProbeLock(file, { pid = process.pid, now = Date.now(), alive = pidAlive } = {}) {
+  for (let i = 0; i < 2; i++) {
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify({ pid, at: now }), { flag: 'wx' });
+      return { ok: true };
+    } catch (err) {
+      // A lock that cannot be made at all (a read-only folder) leaves the
+      // probe as it was before there was one: run, unlocked.
+      if (err?.code !== 'EEXIST') return { ok: true, unlocked: err?.message ?? String(err) };
+      let held = null;
+      try { held = JSON.parse(readFileSync(file, 'utf8')); } catch { /* being written, or gone */ }
+      if (!held) {
+        // Made and not yet written by its taker: held, for a moment.
+        let age = Infinity;
+        try { age = now - statSync(file).mtimeMs; } catch { continue; }
+        if (age < 5000) return { ok: false, by: null };
+      } else if (held.pid === pid) {
+        return { ok: true };
+      } else if (alive(held.pid) && now - held.at < LOCK_STALE_MS) {
+        return { ok: false, by: held.pid };
+      }
+      try { rmSync(file, { force: true }); } catch { /* taken by another */ }
+    }
+  }
+  return { ok: false, by: null };
+}
+export function releaseProbeLock(file, { pid = process.pid } = {}) {
+  try {
+    const held = JSON.parse(readFileSync(file, 'utf8'));
+    if (held?.pid === pid) rmSync(file, { force: true });
+  } catch { /* not ours, or gone */ }
+}
 
 /**
  * The probe's working folder, emptied and made again. On Windows a folder

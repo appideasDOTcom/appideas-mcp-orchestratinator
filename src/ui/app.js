@@ -4957,7 +4957,9 @@ function renderDeskDialog({ opening = false } = {}) {
   const notes = [];
   if (fm.error) notes.push(`<b>${esc(fm.error)}</b>`);
   else if (fm.hosts === null) notes.push('Reading the host list…');
-  else if (!hosts.length) notes.push('No host is registered on this board, so there is nobody to bind a folder. Install the host on a machine that has the repos.');
+  // Inside the app the host is the app's own, so "install the host" is the
+  // wrong remedy there: New team's in-app sentence (noHostLine in team.js).
+  else if (!hosts.length) notes.push(IN_APP ? "This computer's Orchestratinator isn't running agents. Quit and reopen the app." : 'No host is registered on this board, so there is nobody to bind a folder. Install the host on a machine that has the repos.');
   else if (!liveHosts.length) notes.push('Every host on this board is offline right now.');
   else if (fm.listing?.error) notes.push(`<b>${esc(fm.listing.error)}</b>`);
   if (self && mode === 'release') {

@@ -337,7 +337,16 @@ const seen = async (sel) => {
 };
 const pressSeen = async (sel) => { await seen(sel); await page.press(sel); };
 await seen(`${deskSel('kim')} .tm-bell`);
-const kimTile0 = await rects(page, `${deskSel('kim')} .tm-plate, ${deskSel('kim')} .tm-state, ${deskSel('kim')} .tm-bell, ${deskSel('kim')} svg.tm-scene`);
+// The plate, the bell and the scene are read whole. The line under the
+// plate is centred and its words change from due to just nudged, so its
+// width does and its left edge moves by half the change (read at 0.19.7's
+// release run: 39.75 to 66.84 px wide, nothing else moving). It is read by
+// its centre, its top and its height, which are what a moving desk changes.
+const kimTile = async () => ({
+  whole: await rects(page, `${deskSel('kim')} .tm-plate, ${deskSel('kim')} .tm-bell, ${deskSel('kim')} svg.tm-scene`),
+  line: Object.values(await rects(page, `${deskSel('kim')} .tm-state`)).map(([x, y, w, h]) => [Math.round((x + w / 2) * 10) / 10, y, h]),
+});
+const kimTile0 = await kimTile();
 await pressSeen(`${deskSel('kim')} .tm-bell`);
 await until(page, `window.__posts.some((x) => x.u.endsWith('/api/floor/nudge'))`, 'the bell\'s request');
 // It rings once the board has answered, so read it then.
@@ -349,7 +358,7 @@ await sleep(400);
 {
   // Red about half the time on 0.19.4 and 0.19.5 (0.19.7, T1): printed with
   // both readings and the page's scroll, so a red says what moved.
-  const kimTile1 = await rects(page, `${deskSel('kim')} .tm-plate, ${deskSel('kim')} .tm-state, ${deskSel('kim')} .tm-bell, ${deskSel('kim')} svg.tm-scene`);
+  const kimTile1 = await kimTile();
   ok(J(kimTile1) === J(kimTile0), 'its desk moves nothing as it goes from due to just nudged', `before ${J(kimTile0)} after ${J(kimTile1)} scroll ${await page.evalJs('JSON.stringify([scrollY, document.querySelector("#teams")?.scrollTop ?? null])')}`);
 }
 const carol = (await floorJson()).channels.find((c) => c.channel === 'api-team').desks.find((d) => d.agent === 'carol');

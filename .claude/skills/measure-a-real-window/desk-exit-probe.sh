@@ -4,6 +4,7 @@
 # minutes and a handful of haiku turns; nothing on screen; tears down after.
 #
 #   .claude/skills/measure-a-real-window/desk-exit-probe.sh [port]     # default 8991
+#   ONLY=midkill …desk-exit-probe.sh [port]                            # a kill mid-turn alone
 #
 # Rows: a real `claude -p` sent SIGTERM exits with code 143 (raw, no host);
 # then on the floor: SIGTERM files nothing, SIGKILL files one quiet host
@@ -59,6 +60,12 @@ for _ in $(seq 1 40); do curl -s -m 1 -o /dev/null "localhost:$PORT/health" && b
 start_host; sleep 4
 
 echo "take"; drive take
+# ONLY=midkill: the take, then a SIGKILL in the middle of a turn, alone.
+if [ "${ONLY:-}" = midkill ]; then
+  echo "SIGKILL mid-turn"; drive midkill
+  [ $FAIL = 0 ] && echo "desk-exit-probe: every row green" || echo "desk-exit-probe: RED (logs in $ST)"
+  exit $FAIL
+fi
 echo "SIGTERM"; drive term
 echo "SIGKILL"; drive kill
 echo "the host's own stop, then a restart"

@@ -826,6 +826,8 @@ try {
   eq((await page('s-alpha', asked1.request_id, { turns: [
     { role: 'user', text: 'first words', at: '2026-09-09T10:00:00Z' },
     { role: 'context', text: '<ide_opened_file>x.js</ide_opened_file>', tool_name: 'ide_opened_file', at: '2026-09-09T10:00:00Z' },
+    { role: 'context', text: '<meeting-room>You are now in a meeting room with cy and the operator. This note needs no reply.</meeting-room>', tool_name: 'meeting-room', at: '2026-09-09T10:00:01Z' },
+    { role: 'context', text: '<meeting-lead>Cy (cy) leads this meeting.</meeting-lead>', tool_name: 'meeting-lead', at: '2026-09-09T10:00:01Z' },
     { role: 'thinking', text: 'a thought before speaking', at: '2026-09-09T10:00:02Z' },
     { role: 'assistant', text: 'the reply', at: '2026-09-09T10:00:03Z' },
     { role: 'tool', text: '', tool_name: 'Bash', tool_input: { command: 'ls -la' }, at: '2026-09-09T10:00:04Z' },
@@ -834,7 +836,7 @@ try {
     { role: 'assistant', text: '', at: '2026-09-09T10:00:07Z' },
   ] })).applied, 1, 'the host answers with a page of the transcript');
   got = await readGet('s-alpha');
-  eq([got.done, got.total, got.request_id === asked1.request_id], [false, 6, true], 'which the board holds and serves while more is on its way — six turns, the two that are not turns dropped');
+  eq([got.done, got.total, got.request_id === asked1.request_id], [false, 6, true], 'which the board holds and serves while more is on its way — six turns, the two that are not turns dropped, and the board\'s two notices to the agent left out (0.19.11, #14333)');
   eq(got.rows.map((r) => `${r.id}|${r.role}|${r.text}|${r.tool_name ?? ''}|${r.via ?? ''}`), [
     '1|user|first words||', '2|context|<ide_opened_file>x.js</ide_opened_file>|ide_opened_file|', '3|thinking|a thought before speaking||',
     '4|assistant|the reply||', '5|tool|Bash: ls -la|Bash|', '6|assistant|a subagent searching||Find the widget',
@@ -1671,12 +1673,27 @@ try {
   eq(droppedDesk?.hosted?.live, false, 'a desk whose host has dropped it is not hosted live');
   rr = await cardMove({ channel: 'other-floor', agent: 'alpha', to: 'card-floor' });
   const cardDropped = await rr.json();
-  eq([rr.status, cardDropped.code, cardDropped.error], [409, 'no_host', noHostWords(droppedDesk?.hosted?.host)],
-    'and is not moved from its card — the no_host words, naming the host, as its disabled button says them');
+  // Its host is here (0.19.11, desktop-mac-mini's 16528): the words name no
+  // host, since "The host … is not on this board right now" was false; the
+  // card's copy reads the same `hosts[].live` (moveBlockedWords below).
+  eq((await floor()).hosts?.find((x) => x.host_id === droppedDesk?.hosted?.host_id)?.live, true, 'the fixture: the host that dropped it is here');
+  eq([rr.status, cardDropped.code, cardDropped.error], [409, 'no_host', noHostWords(null)],
+    'and is not moved from its card — the no_host words without a host to name, since its host is here, as its disabled button says them');
   {
     const { default: Database } = await import('better-sqlite3');
     const db = new Database(DB_PATH);
     db.prepare(`UPDATE hosted_desks SET state = 'idle' WHERE channel = 'other-floor' AND agent = 'alpha'`).run();
+    db.prepare(`UPDATE hosts SET last_seen = datetime('now', '-1 hour') WHERE host_id = ?`).run(droppedDesk?.hosted?.host_id ?? '');
+    db.close();
+  }
+  rr = await cardMove({ channel: 'other-floor', agent: 'alpha', to: 'card-floor' });
+  const cardStale = await rr.json();
+  eq([rr.status, cardStale.code, cardStale.error], [409, 'no_host', noHostWords(droppedDesk?.hosted?.host)],
+    'and while its host itself is away, the words name that host');
+  {
+    const { default: Database } = await import('better-sqlite3');
+    const db = new Database(DB_PATH);
+    db.prepare(`UPDATE hosts SET last_seen = datetime('now') WHERE host_id = ?`).run(droppedDesk?.hosted?.host_id ?? '');
     db.close();
   }
   eq(await takeWork(), [], 'and none of those queued anything');
@@ -2406,6 +2423,61 @@ try {
           `${what}, on ${os}: said as waiting for its file with held false, under a name the sender's bubble finds, taken down by the turn that delivers it, and not put up after it`);
       }
     }
+  }
+
+  // The "From <name>:" line stays in a turn's text on /api/floor/turns
+  // (0.19.11, mobile-dev 16072): a shipped phone reads the sender off the
+  // text alone, and fromOf's split had it drawing another agent's send_file
+  // as its own operator's message. `from` is beside it, and from_agent for
+  // an agent's; a bell keeps its word, which a phone draws from `nudge`.
+  {
+    const sentFile = 'From racer:\n\nA file: a.png (1 KB).\n\nAttached by racer:\n- /u/1/a.png';
+    // An agent that sends a file is one the board knows (send_file is its
+    // MCP tool); a person sending files is not, which is what tells them apart.
+    { const { default: Database } = await import('better-sqlite3'); const db = new Database(DB_PATH); db.prepare(`INSERT OR IGNORE INTO agents (channel, agent) VALUES (?, ?)`).run(CH, 'racer'); db.close(); }
+    const guestFile = 'From Gail:\n\nsee this\n\nAttached by Gail:\n- /u/2/b.png';
+    await hostEvents([
+      { type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: sentFile },
+      { type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: 'From Gail:\n\nlook at this' },
+      { type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: 'From Gail:\n\nnudge' },
+      { type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: 'mine, as typed' },
+      { type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: guestFile },
+    ]);
+    const rows = (await fetch(`${HOST}/api/floor/turns?channel=${encodeURIComponent(CH)}&agent=winfile&limit=5`).then((r) => r.json())).rows;
+    eq(rows.map((r) => [r.text, r.from ?? null, r.from_agent ?? null, r.nudge ?? null]), [
+      [sentFile, 'racer', 'racer', null],
+      ['From Gail:\n\nlook at this', 'Gail', null, null],
+      ['nudge', 'Gail', null, 'operator'],
+      ['mine, as typed', null, null, null],
+      [guestFile, 'Gail', null, null],
+    ], 'on /api/floor/turns a turn keeps its "From <name>:" line in its text, for a shipped phone, with from beside it (and from_agent for an agent\'s send_file, never for a person\'s files under their name); a bell is its word, marked; the operator\'s own is as typed');
+    // The board's notices to an agent (0.19.11, #14333, mobile-dev 16199)
+    // are filed as its context turns and served on no route a person reads:
+    // left out in the query, so `since`, `before` and `limit` step past them.
+    // That the agent is told is the host's chat work, rowed below at
+    // "opening a room sends each desk in it the note, as chat work for its
+    // host, at once"; this changes nothing there.
+    const lastId = rows.at(-1).id;
+    await hostEvents([
+      { type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: 'n-hello' },
+      { type: 'turn', channel: CH, agent: 'winfile', role: 'context', tool_name: 'meeting-room', text: '<meeting-room>You are now in a meeting room with cy and the operator. This note needs no reply.</meeting-room>' },
+      { type: 'turn', channel: CH, agent: 'winfile', role: 'context', tool_name: 'meeting-lead', text: '<meeting-lead>Cy (cy) leads this meeting.</meeting-lead>' },
+      { type: 'turn', channel: CH, agent: 'winfile', role: 'assistant', text: 'n-after' },
+    ]);
+    const nturns = async (q) => ((await fetch(`${HOST}/api/floor/turns?channel=${encodeURIComponent(CH)}&agent=winfile&${q}`).then((r) => r.json())).rows ?? []);
+    const served = await nturns(`since=${lastId}`);
+    eq(served.map((r) => r.text), ['n-hello', 'n-after'], 'on /api/floor/turns the board\'s room and lead notices to the agent are not served');
+    const after = served[1].id, hello = served[0].id;
+    eq([(await nturns(`since=${lastId}&limit=1`)).map((r) => r.text), (await nturns(`before=${after}&limit=1`)).map((r) => r.text), (await nturns(`since=${hello}`)).map((r) => r.text)],
+      [['n-after'], ['n-hello'], ['n-after']], 'and a page steps past them: the newest one is the reply, the one before it the message, and since the message comes the reply');
+    {
+      const { default: Database } = await import('better-sqlite3');
+      const db = new Database(DB_PATH, { readonly: true });
+      const filed = db.prepare(`SELECT tool_name FROM turns WHERE channel = ? AND agent = 'winfile' AND id > ? AND role = 'context' ORDER BY id`).all(CH, lastId).map((r) => r.tool_name);
+      db.close();
+      eq(filed, ['meeting-room', 'meeting-lead'], 'and both are still filed, as the agent\'s turns');
+    }
+    eq([rows[0].words, rows[0].attached?.[0]?.name], ['A file: a.png (1 KB).', 'a.png'], 'and an agent\'s file is still its words and its file, apart from the line');
   }
 
   // A different message is not that one. Without this the note would be retired
@@ -4038,7 +4110,9 @@ try {
     // desk's no_host words while no live host runs the desk — the page's
     // copy of the sentence held to the server's.
     eq(moveBlockedWords({ hosted: { host: 'Test Mac', live: true } }), null, 'a desk its host is running can be moved from its card');
-    eq(moveBlockedWords({ hosted: { host: 'Test Mac', live: false } }), noHostWords('Test Mac'), 'one whose host is not here says so, in the words the route refuses it with');
+    eq(moveBlockedWords({ hosted: { host: 'Test Mac', host_id: 'hm', live: false } }, [{ host_id: 'hm', live: false }]), noHostWords('Test Mac'), 'one whose host is not here says so, in the words the route refuses it with');
+    eq(moveBlockedWords({ hosted: { host: 'Test Mac', host_id: 'hm', live: false } }, [{ host_id: 'hm', live: true }]), noHostWords(null),
+      'and one its host has dropped while the host is here names no host, as the route does (0.19.11)');
     eq(moveBlockedWords({ live: true, hosted: null }), noHostWords(null), 'and one no host runs at all — an editor\'s or a hook\'s desk — the same, without a host to name');
     const CHW = 'wakes';
     const admin = (path, body) =>
@@ -6066,6 +6140,21 @@ try {
       [['a', 3, true], ['b', 1, false], ['c', 1, true], ['d', 1, false], ['e', 0, false], ['g', 0, false]],
       'due is unread plus unclaimed tasks, on an agent the board would nudge, whoever\'s it is (costmo, 2026-12-02: nudges both ways), and drawn; a claimed task is not waiting');
       eq(markNudges({ channels: [{ channel: 'x', archived: true, desks: [{ agent: 'a', board: { unread: 2 }, nudge: { ok: true } }] }], meetings: [] }).channels[0].nudges, 0, 'and nobody on an archived floor is due');
+      // 0.19.11 (the phone's backlog): an agent standing on an error is not
+      // offered a nudge; the phone draws the bell from `due` as sent.
+      eq(markNudges({ channels: [{ channel: 'x', desks: [
+        { agent: 'a', board: { unread: 1 }, nudge: { ok: true }, session: { awaiting_kind: 'error', awaiting_code: 'agent_crashloop' } },
+        { agent: 'b', board: { unread: 1 }, nudge: { ok: true }, session: { awaiting_kind: null } },
+      ] }], meetings: [] }).channels[0].desks.map((d) => [d.agent, d.nudge.due, d.nudge.in_all]),
+      [['a', false, false], ['b', true, true]], 'an agent standing on an error is not due, nor in Nudge all; one with nothing standing is');
+      {
+        const out = markNudges({ channels: [{ channel: 'x', desks: [
+          { agent: 'a', board: { unread: 1 }, nudge: { ok: true }, session: { awaiting_kind: 'error', awaiting_code: 'agent_crashloop' } },
+          { agent: 'b', board: { unread: 1 }, nudge: { ok: true }, session: { awaiting_kind: null } },
+        ] }], meetings: [] }, new Map([['x|a', Date.now() - 1000], ['x|b', Date.now() - 1000]]));
+        eq(out.channels[0].desks.map((d) => [d.agent, d.nudge.due, d.nudge.nudged_at != null]), [['a', false, false], ['b', false, true]],
+          'and one nudged a moment before its error has no nudged_at, so no nudge row stands beside its error row; one with nothing standing keeps its quiet time');
+      }
       // The floor: Noa is in no meeting, and due.
       eq([on(f, 'noa').meeting, on(f, 'mia').meeting != null, on(f, 'oli').meeting === on(f, 'mia').meeting], [null, true, true], 'the fixture: Noa is in no meeting; Mia and Oli are in one together');
       let r2 = await nudge({ channel: MCH });
@@ -6169,6 +6258,25 @@ try {
       eq([attachedOf('Attached by the operator:\n- /u/1/x.png').words, attachedOf('hi\n\nAttached by qa:\n- /u/2/y.txt')?.attached?.[0]?.name, attachedOf('hi\n\nAttached from the floor:\n- /u/3/z')?.attached?.length], ['', 'y.txt', 1], 'files alone, an agent\'s send_file list, and the older header are read the same');
       eq([attachedOf('Attached by the operator:\n- a\n\nand then more words'), attachedOf('my list:\n- one\n- two'), attachedOf('nothing here')], [null, null, null], 'anything that only looks like a list is the operator\'s words');
       eq([fromOf({ role: 'user', text: 'see\n\nAttached by the operator:\n- /u/1/a.png' }).attached?.[0]?.name, fromOf({ role: 'user', text: 'From Pat:\n\nsee\n\nAttached by the operator:\n- /u/1/a.png' }).words, fromOf({ role: 'assistant', text: 'x\n\nAttached by the operator:\n- /u/1/a.png' }).attached ?? null], ['a.png', 'see', null], 'marked on a user turn, an attributed one included, and on no other role');
+      // Who sent it, when an agent did (board.mobile "turns", from_agent and
+      // from_floor, 0.19.11): only send_file's turns, which the host lists
+      // under "Attached by <agent>:", and the agent's id read through a rename.
+      {
+        const sent = (text, ctx) => { const r = fromOf({ role: 'user', text }, ctx); return [r.from_agent ?? null, r.from_floor ?? null, r.from ?? null]; };
+        const ag = 'From qa:\n\nA file: a.png (1 KB).\n\nAttached by qa:\n- /u/1/a.png';
+        const guestAg = "From qa (Gail's agent):\n\nA file: a.png (1 KB).\n\nAttached by qa:\n- /u/1/a.png";
+        const resolve = (c, a) => (c === 'web' && a === 'qa' ? { channel: 'web', agent: 'qa-lead' } : { channel: c, agent: a });
+        eq([sent(ag, { channel: 'web' }), sent(guestAg, { channel: 'web' }), sent(ag, { channel: 'web', resolve }),
+          sent('From Pat:\n\nsee\n\nAttached by the operator:\n- /u/1/a.png', { channel: 'web' }), sent('From Pat:\n\nhi', { channel: 'web' }),
+          sent('From Pat:\n\nsee\n\nAttached by qa:\n- /u/1/a.png', { channel: 'web' }), sent(ag, null)],
+        [['qa', 'web', 'qa'], ['qa', 'web', "qa (Gail's agent)"], ['qa-lead', 'web', 'qa'],
+          [null, null, 'Pat'], [null, null, 'Pat'], [null, null, 'Pat'], [null, null, 'qa']],
+        'an agent\'s send_file turn names its agent and floor, a guest\'s agent and a renamed one included; a person\'s message, with files or not, names none, and neither does a list naming someone other than the From line');
+        const isAgent = (c, a) => c === 'web' && ['qa', 'qa-lead'].includes(a);
+        eq([sent(ag, { channel: 'web', isAgent }), sent('From Gail:\n\nsee\n\nAttached by Gail:\n- /u/1/a.png', { channel: 'web', isAgent }), sent(ag, { channel: 'web', resolve, isAgent })],
+          [['qa', 'web', 'qa'], [null, null, 'Gail'], ['qa-lead', 'web', 'qa']],
+          'a person\'s files listed under their own name (attached_by, 0.19.11) name no agent: the name must be an agent\'s on the floor, after a rename too');
+      }
       eq(meetingFold([{ id: 9, role: 'user', agent: 'a', text: 'see\n\nAttached by the operator:\n- /u/1/a.png', words: 'see', created_at: '2026-12-01T00:00:01Z' }], [{ id: 4, text: 'see', at: '2026-12-01T00:00:00Z', results: [{ agent: 'a', ok: true }] }])[0].send, 4, 'a room message\'s copy that carried files is still folded under it, by its words');
       {
         const f0 = await fl();
@@ -6447,9 +6555,9 @@ try {
       .map((it) => it.key), ['u:1', 'u:2'], 'and five minutes apart they are two');
     // 0.17.14, site-designer's review of PATCH A: the board's lead notices to
     // each desk are not drawn in the room (its note is the operator's copy);
-    // the room's own notices still are.
+    // since 0.19.11 (#14333) nor are the room's own notices to each desk.
     eq(pg.meetingItems([{ agent: 'bo', turns: [{ id: 50, role: 'context', tool_name: 'meeting-lead', text: '<meeting-lead>Cy (cy) leads this meeting.</meeting-lead>' }, { id: 51, role: 'context', tool_name: 'meeting-room', text: '<meeting-room>You are now in a meeting room…</meeting-room>' }, { id: 52, role: 'assistant', text: 'ok' }] }], [], [])
-      .map((it) => it.key), ['t:51', 't:52'], 'a lead notice to a desk is not drawn in the room\'s transcript; a room notice and the reply are');
+      .map((it) => it.key), ['t:52'], 'neither a lead notice nor a room notice to a desk is drawn in the room\'s transcript; the reply is');
     // costmo, 2026-11-27: a /compact or /btw sent from the room stood under
     // everything said after it, because a command's receipt is no user turn.
     const cmdItems = pg.meetingItems(
@@ -7305,6 +7413,19 @@ try {
     // Another session, asked for by the desk (what a meeting room asks).
     r = await op('/api/floor/desk/twin', { channel: SA, agent: 'nobody-here' });
     eq([r.status, r.body.code], [409, 'no_host'], 'another session of a desk no host runs is refused');
+    {
+      // Its host here and the desk dropped (0.19.11, 16528): refused without
+      // naming a host that is on this board.
+      const { default: Database } = await import('better-sqlite3');
+      const db = new Database(DB_PATH);
+      const was = db.prepare(`SELECT state, host_id FROM hosted_desks WHERE channel = ? AND agent = 'quinn'`).get(SA);
+      db.prepare(`UPDATE hosted_desks SET state = 'offline' WHERE channel = ? AND agent = 'quinn'`).run(SA);
+      eq((await floor()).hosts?.find((x) => x.host_id === was?.host_id)?.live, true, 'the fixture: quinn\'s host is here, and only its desk is dropped');
+      r = await op('/api/floor/desk/twin', { channel: SA, agent: 'quinn' });
+      db.prepare(`UPDATE hosted_desks SET state = ? WHERE channel = ? AND agent = 'quinn'`).run(was?.state ?? 'idle', SA);
+      db.close();
+      eq([r.status, r.body.code, r.body.error], [409, 'no_host', noHostWords(null)], 'and one whose host has dropped it while the host is here is refused naming no host');
+    }
     r = await op('/api/floor/desk/twin', { channel: SA, agent: 'quinn', session_id: 'not a session' });
     eq([r.status, r.body.code], [400, 'bad_session'], 'and a conversation that is not an id');
     eq((await work()).length, 0, 'with nothing queued');
@@ -7902,6 +8023,8 @@ try {
     eq(pg.moveBlockedWords({ hosted: { host: 'seatbox', live: true, seat: false } }), null, 'and not on the folder\'s own desk');
     eq(pg.leaveBlockedWords({ hosted: { host: 'seatbox', live: true } }), null, 'Leave room can be pressed on a desk its host is running');
     assert(/^The host seatbox is not on this board right now/.test(pg.leaveBlockedWords({ hosted: { host: 'seatbox', live: false } }) ?? ''), 'not on one whose host is away, which is said');
+    eq(pg.leaveBlockedWords({ hosted: { host: 'seatbox', host_id: 'sb', live: false } }, [{ host_id: 'sb', live: true }]), 'No host on this board is running this folder, so the floor has no binding here to remove.',
+      'and one its host has dropped while the host is here names no host: no host runs the folder (0.19.11)');
     assert(/no binding here to remove/.test(pg.leaveBlockedWords({ live: true, hosted: null }) ?? ''), 'nor on a desk no host runs: the floor has no binding there to take away');
     eq(pg.cardRefusal(false), null, 'a desk in no meeting room has its card\'s controls');
     assert(/^In a meeting room: .*Bring it back from the meeting room, or end the meeting, to use these\.$/.test(pg.cardRefusal(true) ?? ''), 'one in a meeting room has none of them, and the card says why and what gives them back');
@@ -8882,6 +9005,25 @@ try {
     await say({ type: 'turn', agent: 'ria', session_id: 'ria-1', role: 'assistant', text: 'back in the meeting', at: new Date().toISOString(), uuid: 'rs-1' });
     x = await until(one, (y) => !still(y));
     eq([x.in, x.preview, x.notes, (await lines('limit=80')).at(-1).text], [['ria', 'sol'], 'back in the meeting', [], 'back in the meeting'], 'there: in the meeting and no longer starting, and what it says now is the meeting\'s');
+    // A meeting's turns keep the "From <name>:" line in their text too
+    // (0.19.11, mobile-dev 16081: a shipped phone reads it there), with
+    // `from` beside it; a bell is its word.
+    {
+      const sentFile = 'From sol:\n\nA file: a.png (1 KB).\n\nAttached by sol:\n- /u/1/a.png';
+      { const { default: Database } = await import('better-sqlite3'); const db = new Database(DB_PATH); db.prepare(`INSERT OR IGNORE INTO agents (channel, agent) VALUES (?, ?)`).run(RC, 'sol'); db.close(); }
+      const now = Date.now();
+      await say(...[[sentFile, 'rs-f1'], ['From Gail:\n\nlook here', 'rs-f2'], ['From Gail:\n\nnudge', 'rs-f3']].map(([text, uuid], i) => ({ type: 'turn', agent: 'ria', session_id: 'ria-1', role: 'user', text, at: new Date(now + i).toISOString(), uuid })));
+      const got = (await lines('limit=80')).slice(-3);
+      eq(got.map((r) => [r.text, r.from ?? null, r.from_agent ?? null, r.nudge ?? null]), [[sentFile, 'sol', 'sol', null], ['From Gail:\n\nlook here', 'Gail', null, null], ['nudge', 'Gail', null, 'operator']],
+        'on /api/floor/meeting/turns a turn keeps its "From <name>:" line in its text, with from beside it; a bell is its word, marked');
+      await say({ type: 'turn', agent: 'ria', session_id: 'ria-1', role: 'context', tool_name: 'meeting-room', text: '<meeting-room>You are now in a meeting room with sol and the operator. This note needs no reply.</meeting-room>', at: new Date(now + 5000).toISOString(), uuid: 'rs-n1' },
+        { type: 'turn', agent: 'ria', session_id: 'ria-1', role: 'context', tool_name: 'meeting-lead', text: '<meeting-lead>Sol (sol) leads this meeting.</meeting-lead>', at: new Date(now + 5001).toISOString(), uuid: 'rs-n2' },
+        // sol was never away, so its turns are read by the other query (no gaps).
+        { type: 'turn', agent: 'sol', session_id: 'sol-1', role: 'context', tool_name: 'meeting-room', text: '<meeting-room>You are now in a meeting room with ria and the operator. This note needs no reply.</meeting-room>', at: new Date(now + 5001).toISOString(), uuid: 'rs-n4' },
+        { type: 'turn', agent: 'ria', session_id: 'ria-1', role: 'assistant', text: 'past the notices', at: new Date(now + 5002).toISOString(), uuid: 'rs-n3' });
+      const mrows = await lines('limit=80');
+      eq([mrows.at(-1)?.text, mrows.some((r) => r.role === 'context' && ['meeting-room', 'meeting-lead'].includes(r.tool_name))], ['past the notices', false], 'on /api/floor/meeting/turns the board\'s notices to the agents are not served either, from a member that was away and from one that was not');
+    }
     await end(one);
 
     // The wrong meeting reopened, ended, and the right one, before the first has finished.

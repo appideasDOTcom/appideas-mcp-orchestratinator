@@ -1,0 +1,20 @@
+[
+ [
+  "notices: a desk's live chat draws them again",
+  "src/ui/floor.js",
+  "      for (const t of fresh) if (!agentsOnly(t)) box.insertBefore(turnNode(t), partialNode);",
+  "      for (const t of fresh) box.insertBefore(turnNode(t), partialNode);"
+ ],
+ [
+  "notices: only a lead's is left out, a room's is drawn",
+  "src/ui/floor.js",
+  "    return t?.role === 'context' && (t.tool_name === 'meeting-room' || t.tool_name === 'meeting-lead');",
+  "    return t?.role === 'context' && t.tool_name === 'meeting-lead';"
+ ],
+ [
+  "notices: only a room's is left out, a lead's is drawn",
+  "src/ui/floor.js",
+  "    return t?.role === 'context' && (t.tool_name === 'meeting-room' || t.tool_name === 'meeting-lead');",
+  "    return t?.role === 'context' && t.tool_name === 'meeting-room';"
+ ]
+]

@@ -5,7 +5,7 @@
  * stands up the scratch board, the dev host and the folder, and tears them
  * down; this file is the driver alone.
  *
- *   node desk-exit-probe.mjs <board> <host id> <folder> <host log> take|term|kill|mark|show <mark>|talk <word>
+ *   node desk-exit-probe.mjs <board> <host id> <folder> <host log> take|term|kill|midkill|mark|show <mark>|talk <word>
  *
  * The rule it holds (costmo, 2026-12-01, CLAUDE.md "What is fixed by a
  * normal interaction is not an error"): ended on purpose (SIGTERM, or the
@@ -67,6 +67,32 @@ if (PHASE === 'term' || PHASE === 'kill') {
   await until(async () => !pidOf(), 30_000); await sleep(4000);
   await quiet(PHASE === 'term' ? 'SIGTERM (on purpose)' : 'SIGKILL (not on purpose)', mark, { line: PHASE === 'kill' });
   row(await talk(`PROBE-AFTER-${PHASE.toUpperCase()}`), `${PHASE}: the next message starts it again`);
+}
+// A SIGKILL in the middle of a turn (0.19.11, mobile-dev 15863): what the
+// floor files on the message whose turn was cut, on the desk and in
+// needs[]. Printed as read, then the one rule every end holds: the next
+// message starts it again. The phone shows `exited` or `not_taken` on the
+// lost message's turn as an error on purpose, so that is said, not failed.
+if (PHASE === 'midkill') {
+  if (!pidOf()) await talk('PROBE-MIDKILL-START');
+  const mark = await lastId();
+  // No tool, and long: a tool's quick answer can end the turn before the
+  // board reads it as working (the first run, 2026-12-21, killed it after
+  // `seq 1 600` had run, which still filed no reply).
+  await j('/api/floor/chat', { channel: CH, agent: AGENT, text: 'Without using any tools, write a story of about 1500 words about a lighthouse keeper.' });
+  const busy = await until(async () => (await desk())?.working, 60_000);
+  await sleep(2000);
+  const pid = pidOf();
+  row(!!busy && !!pid && !!(await desk())?.working, 'the turn is running when it is killed', `working=${(await desk())?.working} pid=${pid}`);
+  console.log(`  SIGKILL mid-turn to ${pid}`);
+  if (pid) process.kill(pid, 'SIGKILL');
+  await until(async () => !pidOf(), 30_000); await sleep(5000);
+  const f = await floor(); const d = await desk();
+  const turns = (await since(mark)).map((r) => ({ role: r.role, tool: r.tool_name, code: r.code ?? null, passing: r.passing ?? null, text: (r.text ?? '').slice(0, 80) }));
+  console.log(`  filed: ${JSON.stringify(turns.filter((t) => t.role !== 'assistant' && t.role !== 'thinking'))}`);
+  console.log(`  desk: working=${d?.working} awaiting=${d?.session?.awaiting_kind ?? null} code=${d?.session?.awaiting_code ?? null} delivery=${JSON.stringify(d?.delivery ?? null)}`);
+  console.log(`  needs: ${JSON.stringify((f.needs ?? []).map((n) => ({ type: n.type, agent: n.agent, code: n.code ?? null })))}  queue: ${JSON.stringify(f.queue ?? [])}`);
+  row(await talk('PROBE-AFTER-MIDKILL'), 'midkill: the next message starts it again');
 }
 if (PHASE === 'mark') console.log(await lastId());
 if (PHASE === 'show') await quiet('the host stopped and restarted (an app quit)', Number(ARG), { line: false });

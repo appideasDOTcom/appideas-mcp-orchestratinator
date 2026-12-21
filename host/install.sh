@@ -90,14 +90,18 @@ ROOTS="${ROOTS%,}]"
 
 # Keep anything already in the file that this script doesn't manage (name), and
 # the url and token too unless given. Writing roots is the whole job here;
-# everything else in that file was put there deliberately.
+# everything else in that file was put there deliberately. Readable by its
+# owner only, since it holds the board's shared secret: a mode given to
+# writeFileSync applies only to a file it makes, so one an earlier install
+# wrote at 0644 is tightened too.
 "$NODE" -e '
   const fs = require("fs"); const [f, rootsJson, url, token] = process.argv.slice(1);
   let c = {}; try { c = JSON.parse(fs.readFileSync(f, "utf8")); } catch {}
   c.roots = JSON.parse(rootsJson);
   if (url) c.url = url.replace(/\/+$/, "");
   if (token) c.token = token;
-  fs.writeFileSync(f, JSON.stringify(c, null, 2) + "\n");
+  fs.writeFileSync(f, JSON.stringify(c, null, 2) + "\n", { mode: 0o600 });
+  fs.chmodSync(f, 0o600);
 ' "$CONF" "$ROOTS" "$URL" "$TOKEN"
 echo "wrote $CONF${TOKEN:+ (shared secret from $TOKEN_FROM)}"
 

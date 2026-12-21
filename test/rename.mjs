@@ -408,6 +408,15 @@ try {
     eq([nine.status, (await fl()).channels.find((c) => c.channel === 'studio')?.desks.find((d) => d.agent === runs[1])?.hosted?.host_id], [200, 'h9'], `the fixture: h9 now runs ${runs[1]}`);
     await hostEvents('h9', [{ type: 'turn', channel: 'studio', agent: runs[1], role: 'context', text: LOST, tool_name: 'host', at: new Date().toISOString() }]);
     eq(await hostLines('studio', runs[1]), wasB + 1, 'the line from the host that runs the desk now, not the one the board asked to reconnect it, is said');
+    // 0.19.11 (QA's list, K5): the window itself, on a clock the row sets.
+    const { oldRenewLeftOut, OLD_RENEW_MS } = await import('../src/floor.js');
+    const t0 = 1_000_000;
+    const ask = { host_id: 'h1', until: t0 + OLD_RENEW_MS };
+    const at = (now, hostId = 'h1', text = LOST, toolName = 'host') => oldRenewLeftOut(ask, { hostId, toolName, text, now }).leftOut;
+    eq([OLD_RENEW_MS, at(t0 + 1000), at(t0 + OLD_RENEW_MS), at(t0 + OLD_RENEW_MS + 1)], [30_000, true, true, false],
+      'the old host\'s line is left out for 30 s after the ask, and said once the window has passed');
+    eq([at(t0 + 1000, 'h9'), at(t0 + 1000, 'h1', 'something else the host said'), at(t0 + 1000, 'h1', LOST, 'compact'), oldRenewLeftOut(null, { hostId: 'h1', toolName: 'host', text: LOST, now: t0 }).matched], [false, false, false, false],
+      'and only that line, from the host asked, while an ask stands');
   }
   await hostEvents('h1', [{ type: 'error', channel: 'design', agent: 'zed', code: 'bind_failed', message: 'could not bind (rename test)', taking: { channel: 'design', agent: 'zed' } }]);
   eq((await mcp('design', 'bo', 'whoami', {}, { fresh: true })).channel, 'studio', 'the host refuses it: design is studio\'s old name again');

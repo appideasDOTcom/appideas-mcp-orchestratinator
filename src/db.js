@@ -1942,6 +1942,7 @@ export function makeStore(db) {
         WHERE channel = @channel AND agent = @agent AND id > @since
           AND id < @before
           AND (@sessions IS NULL OR session_id IN (SELECT value FROM json_each(@sessions)))
+          AND (@hide IS NULL OR role <> 'context' OR tool_name IS NULL OR tool_name NOT IN (SELECT value FROM json_each(@hide)))
         ORDER BY id DESC
         LIMIT @limit`
     ),
@@ -1957,6 +1958,7 @@ export function makeStore(db) {
           AND NOT EXISTS (SELECT 1 FROM json_each(@gaps) g
                 WHERE turns.id <= json_extract(g.value, '$.to')
                   AND julianday(turns.created_at) > julianday(json_extract(g.value, '$.from')))
+          AND (@hide IS NULL OR role <> 'context' OR tool_name IS NULL OR tool_name NOT IN (SELECT value FROM json_each(@hide)))
         ORDER BY id DESC
         LIMIT @limit`
     ),
@@ -3422,10 +3424,12 @@ export function makeStore(db) {
     // Oldest-first, because that is the order a conversation is read in.
     // `before`: older than that turn id, for paging back (board.mobile: a
     // phone opens a desk at its newest page and scrolls up for more).
-    recentTurns: (channel, agent, { since = 0, before = null, limit = 80, sessions = null } = {}) =>
-      q.recentTurns.all({ channel, agent, since, before: before ?? Number.MAX_SAFE_INTEGER, limit, sessions: sessions?.length ? JSON.stringify(sessions) : null }).reverse(),
-    turnsOutsideGaps: (channel, agent, gaps, { since = 0, before = null, limit = 80 } = {}) =>
-      q.turnsOutsideGaps.all({ channel, agent, gaps: JSON.stringify(gaps), since, before: before ?? Number.MAX_SAFE_INTEGER, limit }).reverse(),
+    // `hide`: context tags left out in the query, so a page of `limit` is
+    // that many served rows and since/before step past what is left out.
+    recentTurns: (channel, agent, { since = 0, before = null, limit = 80, sessions = null, hide = null } = {}) =>
+      q.recentTurns.all({ channel, agent, since, before: before ?? Number.MAX_SAFE_INTEGER, limit, sessions: sessions?.length ? JSON.stringify(sessions) : null, hide: hide?.length ? JSON.stringify(hide) : null }).reverse(),
+    turnsOutsideGaps: (channel, agent, gaps, { since = 0, before = null, limit = 80, hide = null } = {}) =>
+      q.turnsOutsideGaps.all({ channel, agent, gaps: JSON.stringify(gaps), since, before: before ?? Number.MAX_SAFE_INTEGER, limit, hide: hide?.length ? JSON.stringify(hide) : null }).reverse(),
     /** How many reopens a host still owes this desk: asked, and not said finished. */
     openReopens: (channel, agent) => n(q.openReopens.get(channel, agent).n),
     /** Every desk a host still owes a reopen, as openReopens counts them: one read for a floor. */

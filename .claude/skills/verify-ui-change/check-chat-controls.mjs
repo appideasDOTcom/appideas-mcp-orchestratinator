@@ -112,16 +112,25 @@ console.log('== slash menu on /mc:', JSON.stringify(mcRows));
 ok(mcRows.length === 1 && /^\/mcp/.test(mcRows[0]) && /reconnect this desk.s tools to the board/.test(mcRows[0]), '/mcp is in the menu, saying it reconnects the desk\'s tools');
 await page.evalJs(box(''));
 
-// A room's notice is the board's words, not the operator's: one quiet line
-// labeled meeting-room, its tags gone, never a bubble from "you".
-await hostEvents([{ type: 'turn', channel: CH, agent: AG, session_id: SID, role: 'context', tool_name: 'meeting-room', at: new Date().toISOString(),
-  text: '<meeting-room>You are now in a meeting room with cy and the operator. This note needs no reply.</meeting-room>' }]);
-const noticeExpr = `[...document.querySelectorAll('#p-turns .t-context')].find((x) => /meeting-room/.test(x.textContent))?.textContent.replace(/\\s+/g, ' ').trim()`;
-await page.waitFor(noticeExpr, { timeout: 8000 }).catch(() => null);
-const noticeLine = await page.evalJs(noticeExpr);
-console.log('== a room notice:', JSON.stringify(noticeLine));
-ok(/^meeting-room · You are now in a meeting room with cy and the operator\. This note needs no reply\.$/.test(noticeLine ?? ''), 'a room notice is drawn as one quiet line labeled meeting-room, with no tags');
-ok(!(await page.evalJs(`[...document.querySelectorAll('#p-turns .t-user, #p-turns .t-you')].some((x) => /meeting room with cy/.test(x.textContent))`)), 'and never as a message from the operator');
+// A room's notices and a lead's are the board's words to the agent, not the
+// operator's and not for him (0.19.11, #14333): filed as the agent's turns,
+// drawn nowhere in its chat, and never a bubble from "you".
+await hostEvents([
+  { type: 'turn', channel: CH, agent: AG, session_id: SID, role: 'context', tool_name: 'meeting-room', at: new Date().toISOString(),
+    text: '<meeting-room>You are now in a meeting room with cy and the operator. This note needs no reply.</meeting-room>' },
+  { type: 'turn', channel: CH, agent: AG, session_id: SID, role: 'context', tool_name: 'meeting-lead', at: new Date().toISOString(),
+    text: '<meeting-lead>Cy (cy) leads this meeting. Send questions to cy with mcp__orchestratinator__send_message.</meeting-lead>' },
+  { type: 'turn', channel: CH, agent: AG, session_id: SID, role: 'assistant', at: new Date().toISOString(), text: 'after the notices' },
+]);
+await page.waitFor(`[...document.querySelectorAll('#p-turns .t')].some((x) => /after the notices/.test(x.textContent))`, { timeout: 8000 }).catch(() => null);
+const drawn = JSON.parse(await page.evalJs(`JSON.stringify([...document.querySelectorAll('#p-turns .t')].map((x) => x.textContent.replace(/\\s+/g, ' ').trim()))`));
+console.log('== after a room notice and a lead notice, the chat draws:', JSON.stringify(drawn.slice(-3)));
+ok(drawn.some((x) => /after the notices/.test(x)), 'the fixture: the reply after the notices is drawn');
+ok(!drawn.some((x) => /meeting room with cy|leads this meeting|meeting-room|meeting-lead/.test(x)), 'neither a room notice nor a lead notice is drawn in the desk\'s chat, as a line or a bubble');
+const filed = (await (await fetch(`${base}/api/floor/turns?channel=${encodeURIComponent(CH)}&agent=${encodeURIComponent(AG)}&limit=10`)).json()).rows ?? [];
+// Filed as the agent's turns and served on no route a person reads
+// (test:floor has the filing, the paging and the agent being told).
+ok(filed.some((t) => t.text === 'after the notices') && !filed.some((t) => t.role === 'context' && ['meeting-room', 'meeting-lead'].includes(t.tool_name)), 'and the board serves neither on /api/floor/turns');
 // One that met a working window is reported queued by the host: it used to
 // stand as his bubble, "queued — the desk is working", for good (desktop-dev,
 // from costmo's screenshot, 2026-11-19).
