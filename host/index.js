@@ -45,7 +45,7 @@ import { basename, delimiter, dirname, join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
-import { discover, entryKeys, listFolder, localEntries, localFiledElsewhere, localScopeKey, originOf, readDesk, readLocalScope } from './identity.js';
+import { discover, entryKeys, keyAbove, listFolder, localEntries, localFiledElsewhere, localScopeKey, originOf, readDesk, readLocalScope } from './identity.js';
 import * as W from './claude.js';
 import { Desk, handedFiles } from './desk.js';
 import * as M from './mcp.js';
@@ -1242,7 +1242,7 @@ class Host {
     // binding of its own (bindOwn). Never a refusal: the operator chose a
     // folder, and where it sits in a repository is not theirs to fix.
     if (!leaving && !ownLocal(dir)) {
-      const elsewhere = added.ok ? entryKeys({ board: origin, channel, agent }).find((k) => dir.startsWith(k + sep)) ?? null : null;
+      const elsewhere = added.ok ? entryKeys({ board: origin, channel, agent }).map((k) => keyAbove(dir, k)).find(Boolean) ?? null : null;
       if (elsewhere || (!added.ok && /already exists/i.test(added.error))) {
         if (elsewhere) {
           const rm = await M.mcpRemove(dir);

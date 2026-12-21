@@ -103,12 +103,6 @@ written before. A Claude Code started at that root, or in an unbound
 folder under it, would connect as that desk. costmo's appideas-marketing
 root held none (read 2026-12-11). Not built: no machine is known to have one.
 
-## Left from 0.16.3's review (PR #70)
-
-- **Info 2: no page row for a guest desk out in its own popout when the
-  owner opens the meeting's window** (the `others` gate on `/open`).
-  check-meeting-shared would carry it.
-
 ## A Linux backend for the folder picker, for a source install's host
 
 `host/dialog.js` has native folder dialogs for macOS and Windows (`host/dialog-win.ps1`, issue #28). The desktop app's host, Linux included since 0.18.2, asks the app for its own dialog (`ORCH_FOLDER_DIALOG=parent`). What is left is a host run from source on Linux with no app around it: it gets the page's in-page list until a backend is built and watched taking focus from the host's own service, or ruled out (issue #4).

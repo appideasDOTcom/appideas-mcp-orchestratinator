@@ -655,7 +655,7 @@ check-guest's fixture (seed-select's `beta` moved into a building
 
 ```bash
 PORT=8971 CDP=9311 .claude/skills/verify-ui-change/run-check-meeting-shared.sh "$PWD"
-# … PASS · 27 of 27      (about two minutes: one row waits for a 30 s touch)
+# … PASS · 31 of 31      (about two minutes: one row waits for a 30 s touch)
 ```
 
 It reads costmo's three rulings both ways (owner starts and guest ends,
@@ -663,7 +663,12 @@ guest starts and owner ends): the other floor boxes the meeting with no
 window of its own, a click on "In a meeting" opens a room window there on
 the same meeting, a Remove in one window and an Add in the other reach both
 windows and both floors, one side closing leaves the meeting going, and
-End meeting from either floor ends it for both. Four things it needed:
+End meeting from either floor ends it for both. Last (0.16.3's QA Info 2),
+Gwen is out in a popout on the owner's side while the guest's window is
+open on a meeting the guest started: the owner's window, opened from the
+box, takes Fay alone and does not mark Gwen absent (`others` on `/open`),
+so the record, the guest's window and the guest's floor keep her. Four
+things it needed:
 
 - **The owner's page shows one building at a time.** `beta` is in Shared,
   so the owner opens `?building=<Shared's id>&floor=beta` (the id read from
@@ -694,7 +699,7 @@ scripts are written out in that file, not kept as `.mjs` files, because
 that repo lints every `.mjs`. 0.16.3 passed them at 899c23f: 25 of 25 for
 the two-app walk.
 
-Mutants: `mutants-meeting-shared.page.json` (7 of 8 caught; the eighth
+Mutants: `mutants-meeting-shared.page.json` (9 of 10 caught; the tenth
 says in its name why it survives). The room's own rows for 0.16.3 (the
 boxes' solo rule, /clear from a room) are in check-meeting.mjs, with
 `mutants-meeting-0-16-3.page.json`; seed-meeting.mjs answers `/clear`

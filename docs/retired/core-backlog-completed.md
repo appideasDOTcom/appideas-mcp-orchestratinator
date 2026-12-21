@@ -457,3 +457,9 @@ pinned to localhost, and the floor reported no host.
 **Finished in 0.19.11: `docs/run-from-source.md`, "Moving a host to another
 board".**
 
+
+#### Left from 0.16.3's review (PR #70)
+
+- **Info 2: no page row for a guest desk out in its own popout when the
+  owner opens the meeting's window** (the `others` gate on `/open`).
+  check-meeting-shared would carry it. **Done in 0.19.11:** four rows in check-meeting-shared (31 of 31), two mutants of the gate, each turning the four red.

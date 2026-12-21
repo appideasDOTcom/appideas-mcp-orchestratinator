@@ -46,5 +46,17 @@
   "src/ui/floor.js",
   "      if (own || !p.inRecord || p.arriving || p.reopen) continue;",
   "      continue;"
+ ],
+ [
+  "a window opened beside the other side's counts no other window (the `others` gate on /open, 0.16.3 QA Info 2)",
+  "src/floor.js",
+  "    const others = w ? store.otherMeetingWindows(room.id, w) : 0;",
+  "    const others = 0;"
+ ],
+ [
+  "a window keeps a desk it cannot take as absent beside the other side's window",
+  "src/ui/floor.js",
+  "      else await meetingJoin(step.agent, { since: since.get(step.agent), quiet: true, keep: !!spec.id && !m.others });",
+  "      else await meetingJoin(step.agent, { since: since.get(step.agent), quiet: true, keep: !!spec.id });"
  ]
 ]

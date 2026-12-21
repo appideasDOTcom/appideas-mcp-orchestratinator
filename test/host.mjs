@@ -2907,6 +2907,33 @@ try {
     eq(localCfg().projects?.[BARE]?.mcpServers?.orchestratinator ?? null, null, 'and the binding Claude Code filed under the repository\'s root is taken back out');
     eq((await json('/api/floor/desk/leave', { channel: CH, agent: 'inner-part' })).status, 200, 'the fixture: left');
 
+    // On Windows Claude Code files that root as `C:/Users/…/models`, and
+    // the folder taken is `C:\Users\…\models\inner`: a plain
+    // `startsWith(key + sep)` never matched, so the add written under the
+    // root was neither found nor taken back out, and the take was refused
+    // (desktop-windows, 0.19.11 R2-5a). keyAbove() folds both as atFolder()
+    // does, on Windows alone. A child process, because the platform is read
+    // when the module loads; Windows-shaped strings, so it runs anywhere.
+    {
+      const above = (platform, pairs) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `
+        import { keyAbove } from ${JSON.stringify(new URL('../host/identity.js', import.meta.url).href)};
+        process.stdout.write(JSON.stringify(JSON.parse(process.argv.at(-1)).map(([d, k]) => keyAbove(d, k))));
+      `, JSON.stringify(pairs)], { env: { ...process.env, ORCH_HOST_PLATFORM: platform } }).toString());
+      const win = [
+        ['C:\\Users\\v\\work\\R\\sub', 'C:/Users/v/work/R'],
+        ['c:\\users\\v\\Work\\R\\sub\\deep', 'C:/Users/v/work/R'],
+        ['C:\\Users\\v\\work\\Rx\\sub', 'C:/Users/v/work/R'],
+        ['C:\\Users\\v\\work\\R', 'C:/Users/v/work/R'],
+      ];
+      eq(above('win32', win), ['C:\\Users\\v\\work\\R', 'c:\\users\\v\\Work\\R', null, null],
+        'on Windows a folder inside a repository is found under Claude Code\'s own spelling of the root, in either case, and returned in the folder\'s; a sibling and the root itself are not above it');
+      // Off Windows alone: the exact compare joins with the running system's separator.
+      if (process.platform !== 'win32') {
+        eq(above('linux', [['/w/R/sub', '/w/R'], ['/w/r/sub', '/w/R'], ['/w/Rx/sub', '/w/R']]), ['/w/R', null, null],
+          'elsewhere it is compared exactly: case matters, and a sibling is not above it');
+      }
+    }
+
     // A rebind of a folder inside that repository (an import here: its own
     // .mcp.json names this board) clears the folder's old local-scope entry
     // only when one is filed under the folder itself. `claude mcp remove`
