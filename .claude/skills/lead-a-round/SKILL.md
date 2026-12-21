@@ -361,6 +361,30 @@ session".
    first; after a power cut it waits for costmo at its screen.
 6. The review code is minted on the day, not before: it lasts 30 days.
 
+**Who does which step, since 0.19.10's session (2026-12-21, about 40 minutes,
+coordinator-2 leading).** The record is `rounds/0.19.10.md`, "The phone's
+store session".
+- The words: **content-and-copy**, not the designer. **brand-qa-reviewer-2**
+  reviews them, runs `tools/store_privacy.py` against both live stores (that
+  is step 4), and reads the console drafts back before any send.
+  **appideas-designer** only says whether a screenshot has become false.
+- The review codes: **service-developer-2**, once the iPhone build is on
+  TestFlight. It makes a submission code and a spare; the spare goes to the
+  mini at `~/.config/orchestratinator/review-code-spare-<version>`, mode 0600.
+- The review mini: **desktop-mac-mini** (add it to the room). It runs once
+  early, and once before Submit with the outside row, which spends one use
+  of the spare.
+  `review-mac.sh` only checks that the Author-led meeting exists: read
+  mobile-dev's emulator check for anything else a reviewer would see.
+- Core: check-privacy-page, plus `git diff <phone's last tag> HEAD --
+  package-lock.json ios/Podfile.lock`. The check sees library names, not
+  versions.
+- **Before costmo's first instruction, nobody starts.** An auto-nudge or a
+  lane's question is not one.
+- Play's sign-in code: offer costmo the clipboard or the file. On the
+  clipboard, copy it once he is on the field, check it equals the file
+  without showing it, and clear it after his "Saved".
+
 **With costmo, in this order:** approve the words, the privacy answers, whether
 the tablet is wanted, and the day, in one dialog. Then the iPhone check on the
 TestFlight build and the console steps; `review-mac.sh` once more; costmo's

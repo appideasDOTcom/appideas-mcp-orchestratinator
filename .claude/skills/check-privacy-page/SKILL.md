@@ -79,6 +79,13 @@ it as soon as the brief arrives, read each row, `--accept`, and post PASS or
 the replacement words to the lead in one message. Nothing else in the room
 is core's, so stay quiet on it.
 
+Also run, in `../orchestratinator-mobile`: `git diff <its last tag> HEAD --
+package.json package-lock.json ios/Podfile.lock app.json`. The rows hold
+library names, so a version bump that brings in something new shows only
+here. At 0.19.10 (2026-12-21) only the version line had changed. The
+stores' own privacy answers are brand-qa-reviewer-2's to read
+(`tools/store_privacy.py`). Ask it rather than reading them yourself.
+
 For a new phone library, read its own folder in the phone's `node_modules`.
 It took five minutes for expo-network:
 - `android/src/main/AndroidManifest.xml` for the permissions it merges, and
