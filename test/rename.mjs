@@ -397,9 +397,37 @@ try {
     eq(await hostLines('studio', runs[0]), was, 'a host from before 0.19.9, asked to reconnect a renamed desk: its "the tools had lost the board" is not said, since they had not');
     await hostEvents('h1', [{ type: 'turn', channel: 'studio', agent: runs[0], role: 'context', text: LOST, tool_name: 'host', at: new Date().toISOString() }]);
     eq(await hostLines('studio', runs[0]), was + 1, 'once: the next reconnect it says is said');
+    // The desk now run by another host (h9 registers it) within the window:
+    // that host's line is said (0.19.10 L1). What is left out is h1's line;
+    // another host's turn on a desk h1 still runs never gets this far.
+    assert(runs.length > 1, `the fixture: h1 runs a second desk on studio (${runs})`);
+    const wasB = await hostLines('studio', runs[1]);
+    const nine = await fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: J({ host_id: 'h9', name: 'h9', protocol: PROTOCOL, renames: true, reconnect: true, build: { version: '0.19.8' }, roots: ['/repo9'], folders: [], desks: [
+      { channel: 'studio', agent: runs[1], cwd: '/repo9/b', session_id: 'sdk-h9', window: 'proc:91', window_open: '1' },
+    ] }) });
+    eq([nine.status, (await fl()).channels.find((c) => c.channel === 'studio')?.desks.find((d) => d.agent === runs[1])?.hosted?.host_id], [200, 'h9'], `the fixture: h9 now runs ${runs[1]}`);
+    await hostEvents('h9', [{ type: 'turn', channel: 'studio', agent: runs[1], role: 'context', text: LOST, tool_name: 'host', at: new Date().toISOString() }]);
+    eq(await hostLines('studio', runs[1]), wasB + 1, 'the line from the host that runs the desk now, not the one the board asked to reconnect it, is said');
   }
   await hostEvents('h1', [{ type: 'error', channel: 'design', agent: 'zed', code: 'bind_failed', message: 'could not bind (rename test)', taking: { channel: 'design', agent: 'zed' } }]);
   eq((await mcp('design', 'bo', 'whoami', {}, { fresh: true })).channel, 'studio', 'the host refuses it: design is studio\'s old name again');
+  // h1 as a host from 0.19.9 on that says its version (0.19.10 L1): it reads
+  // `names`, so what it says after the reconnect is said.
+  await fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: J({ host_id: 'h1', name: 'h1', protocol: PROTOCOL, renames: true, reconnect: true, build: { version: '0.19.10' }, roots: ['/repo'], folders: [{ path: '/repo/fresh', name: 'fresh', depth: 1, bound: null }], desks: [
+    { channel: 'studio', agent: 'bo-r', cwd: '/repo/bo', session_id: 'sdk-bo', window: 'proc:11', window_open: '1' },
+    { channel: 'studio', agent: 'cam', cwd: '/repo/cy', session_id: 'sdk-cy', window: 'proc:12', window_open: '1' },
+  ] }) });
+  {
+    const again = await op('/api/floor/desk', { host_id: 'h1', path: '/repo/fresh', channel: 'design', agent: 'zed' });
+    eq(again.status, 200, 'the fixture: a take onto design again, h1 saying 0.19.10');
+    const asked = (await work('h1')).filter((i) => i.kind === 'reconnect' && i.payload?.names === true).map((i) => i.agent);
+    assert(asked.length > 0, `the fixture: h1 is asked to reconnect a desk as its new names (${asked})`);
+    const was = await hostLines('studio', asked[0]);
+    await hostEvents('h1', [{ type: 'turn', channel: 'studio', agent: asked[0], role: 'context', text: LOST, tool_name: 'host', at: new Date().toISOString() }]);
+    eq(await hostLines('studio', asked[0]), was + 1, 'a host saying 0.19.10, asked to reconnect a renamed desk: its line is said');
+    await hostEvents('h1', [{ type: 'error', channel: 'design', agent: 'zed', code: 'bind_failed', message: 'could not bind (rename test)', taking: { channel: 'design', agent: 'zed' } }]);
+    eq((await mcp('design', 'bo', 'whoami', {}, { fresh: true })).channel, 'studio', 'the fixture: refused again, design is studio\'s old name');
+  }
   const team = await op('/api/floor/team', { title: 'lab' });
   eq([team.status, team.body.channel], [200, 'lab'], 'the fixture: a New team named lab goes through, as floor lab');
   whoL = await mcp('lab', 'bo', 'whoami', {}, { fresh: true });

@@ -11,6 +11,7 @@ import { createHmac } from 'node:crypto';
 import { readFileSync, writeFileSync, rmSync, mkdtempSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { request as httpRequest } from 'node:http';
 
 const PORT = Number(process.env.SERVICE_TEST_PORT ?? 8903);
 const PORT2 = PORT + 1;
@@ -55,6 +56,15 @@ const A = `http://127.0.0.1:${PORT}`;
 const B = `http://127.0.0.1:${PORT2}`;
 const post = (base, path, body, headers = {}) => fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
 const json = async (r) => ({ status: r.status, body: await r.json().catch(() => null) });
+/** A GET with a JSON body, over node:http: fetch sends no body on a GET, and
+ *  the service's relay forwards one (QA's F1 on 0.19.10 I1). */
+const getWithBody = (url, headers, body) => new Promise((done, fail) => {
+  const text = JSON.stringify(body);
+  const rq = httpRequest(url, { method: 'GET', headers: { ...headers, 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) } }, (r) => {
+    let t = ''; r.on('data', (c) => { t += c; }).on('end', () => { let j = null; try { j = JSON.parse(t); } catch { /* read as null */ } done({ status: r.statusCode, body: j }); });
+  });
+  rq.on('error', fail); rq.end(text);
+});
 const mcpPost = (base, channel, agent, body) => fetch(`${base}/mcp`, {
   method: 'POST',
   headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-orchestratinator-key': KEY, 'x-channel': channel, 'x-agent': agent },
@@ -1320,6 +1330,12 @@ try {
     eq(await act('/api/floor/desk', { host_id: 'op_g~mac', path: '/g/x', channel: 'open-floor', agent: 'z' }), 'host_not_yours', 'the owner cannot take a desk on the guest\'s computer');
     eq(await act('/api/floor/browse', { host_id: 'op_g~mac', path: '/g' }), 'host_not_yours', 'nor browse its folders');
     eq(await act('/api/floor/pick', { host_id: 'op_g~mac' }), 'host_not_yours', 'nor open its folder dialog');
+    // The guest's host in the query, the owner's own in a body (QA's F1, the
+    // owner's side): GET browse reads the query, so the body is no way past.
+    const ownDecoy = await getWithBody(`${B}/api/floor/browse?host_id=op_g~mac&path=/g`, {}, { host_id: 'h-own' });
+    eq([ownDecoy.status, ownDecoy.body?.code], [403, 'host_not_yours'], 'nor read its folders with its own host named in a body beside the query', ownDecoy.body);
+    const ownBrowse = await getWithBody(`${B}/api/floor/browse?host_id=h-own&path=/o`, {}, { host_id: 'h-own' });
+    eq([ownBrowse.status, ownBrowse.body?.host_id], [200, 'h-own'], 'and reads its own host\'s, the same host named in both', ownBrowse.body);
     eq(await act('/api/floor/read', { channel: 'open-floor', agent: 'gdev', session_id: 's' }), 'desk_not_yours', 'nor read the guest\'s agent\'s conversation off its disk');
     {
       // A second meeting from a phone (task 385): a second session is a new
@@ -2057,6 +2073,16 @@ try {
     await post(B, '/api/host/events', { host_id: 'op_seat~mac', events: [{ type: 'error', channel: 'open-floor', agent: 'solo', code: 'seat_refused', message: 'refused: /s/solo does not exist', taking: { channel: 'open-floor', agent: 'solo' } }] }, { 'x-orchestratinator-key': KEY, ...sign(casey()) });
     const said = await takeOf('solo');
     eq([said?.state, said?.error, said?.code], ['refused', 'refused: /s/solo does not exist', 'seat_refused'], 'and the guest reads its host\'s refusal there, in the host\'s words');
+    // Another guest in the building reads none of it (QA's I1 on K2): the
+    // take names the path and the host's words, and the host is not its own.
+    const other = await json(await fetch(`${B}/api/floor/take?host_id=op_seat~mac&channel=open-floor&agent=solo`, { headers: hdr(guest()) }));
+    eq([other.status, other.body?.code, other.body?.take], [403, 'relay_host_id', undefined], 'another guest is refused the take on a guest\'s host', other.body);
+    // The host id in the query, its own in a body (QA's F1): the route reads
+    // the query, so the body is no way past.
+    const decoy = await getWithBody(`${B}/api/floor/take?host_id=op_seat~mac&channel=open-floor&agent=solo`, hdr(guest()), { host_id: 'op_g~mac' });
+    eq([decoy.status, decoy.body?.code, decoy.body?.take], [403, 'relay_host_id', undefined], 'nor with its own host named in a body beside the query', decoy.body);
+    const byOwner = await json(await fetch(`${B}/api/floor/take?host_id=op_seat~mac&channel=open-floor&agent=solo`, { headers: hdr(owner()) }));
+    eq([byOwner.status, byOwner.body?.take?.state], [200, 'refused'], 'and the owner, relayed, still reads it', byOwner.body);
     // The seat the take drew under a name new to the floor goes with the
     // refusal, as a take's does (core-pi on K2): no desk no host will run.
     const left = (await json(await fetch(`${B}/api/floor`))).body?.channels?.find((c) => c.channel === 'open-floor')?.desks?.map((d) => d.agent) ?? [];

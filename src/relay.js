@@ -181,6 +181,14 @@ export const requesterOp = (req) => (req?.relay?.role === 'guest' ? req.relay.op
 const GUEST_DENY = [/^\/api\/admin(\/|$)/, /^\/api\/floor\/history(\/|$)/];
 /** Routes that act on a host by its id: a guest's must be its own (`<op>~…`). */
 const HOST_ID_ROUTES = /^\/api\/(host\/|floor\/(browse|pick|desk)$)/;
+/**
+ * What a guest reads about a host by its id: its own host's only. A take
+ * holds the folder's path, what the host made and its refusal in its own
+ * words, and since a guest's seat is filed as one (0.19.10 K2) another guest
+ * in the building read them (QA's I1). Not in HOST_ID_ROUTES: that also
+ * refuses the owner work on a guest's host, and the owner reads every take.
+ */
+const GUEST_HOST_ID_READS = /^\/api\/floor\/take$/;
 /** A model or effort change is the desk's own operator's, like its other settings. */
 const SETTING_COMMAND = /^\s*\/(model|effort)\b/i;
 
@@ -220,10 +228,15 @@ export function createScope({ store }) {
     const refuse = (status, code, error) => res.status(onMcp && (status === 401 || status === 403) ? 503 : status).json({ error, code });
     if (guest) {
       if (GUEST_DENY.some((rx) => rx.test(req.path))) return refuse(403, 'relay_guest_scope', `A guest of this board does not reach ${req.path}: it is the board owner's.`);
-      if (HOST_ID_ROUTES.test(req.path)) {
-        const hid = nameOf(req.body?.host_id) ?? nameOf(req.query?.host_id);
-        if (hid != null && !String(hid).startsWith(`${me.op}~`)) return refuse(403, 'relay_host_id', `A guest acts only on its own host (an id starting "${me.op}~"), not "${String(hid).slice(0, 40)}".`);
-        if (hid == null && /^\/api\/host\//.test(req.path)) return refuse(403, 'relay_host_id', 'A guest\'s host names itself on every call.');
+      if (HOST_ID_ROUTES.test(req.path) || GUEST_HOST_ID_READS.test(req.path)) {
+        // Both places a host id is named, each checked: a route reads one of
+        // them (GET /api/floor/take and /browse the query only), and a body
+        // checked first let a GET with the query naming another's host and a
+        // body naming its own through (QA's F1 on I1, measured).
+        const hids = [nameOf(req.body?.host_id), nameOf(req.query?.host_id)].filter((h) => h != null);
+        const hid = hids.find((h) => !String(h).startsWith(`${me.op}~`));
+        if (hid != null) return refuse(403, 'relay_host_id', `A guest acts only on its own host (an id starting "${me.op}~"), not "${String(hid).slice(0, 40)}".`);
+        if (!hids.length && /^\/api\/host\//.test(req.path)) return refuse(403, 'relay_host_id', 'A guest\'s host names itself on every call.');
       }
       for (const c of channelsNamed(req)) {
         // Not named: an old id is read as the new one before this (server.js),
@@ -234,9 +247,11 @@ export function createScope({ store }) {
     // Work for a host is its own operator's to ask for (board.relay v5,
     // desktop-dev's 4431): nobody else takes a desk on it, browses or picks
     // its folders. Its own /api/host/* calls are the host itself.
+    // Both places a host id is named, each checked, as the guest's wall
+    // above (QA's F1 on I1): a GET reads the query, and a body naming the
+    // asker's own host let it through.
     if (HOST_ID_ROUTES.test(req.path) && !/^\/api\/host\//.test(req.path)) {
-      const hid = nameOf(req.body?.host_id) ?? nameOf(req.query?.host_id);
-      if (hid != null) {
+      for (const hid of [nameOf(req.body?.host_id), nameOf(req.query?.host_id)].filter((h) => h != null)) {
         const owner = store.hostOperator(String(hid));
         if ((owner.op ?? null) !== me.op) return refuse(403, 'host_not_yours', `That host is ${owner.op ? (owner.name ?? 'a guest') + '\'s' : (store.ownerName?.() ?? 'the board owner') + '\'s'}: only its own operator gives it work.`);
       }

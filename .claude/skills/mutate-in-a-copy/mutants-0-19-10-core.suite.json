@@ -124,5 +124,47 @@
   "host/claude.js",
   "if (!fresh && lineWaitMs && Date.now() - lineFailedAt < lineWaitMs) return null;",
   "if (false) return null;"
+ ],
+ [
+  "I1: another guest reads a take on a guest's host",
+  "service",
+  "src/relay.js",
+  "      if (HOST_ID_ROUTES.test(req.path) || GUEST_HOST_ID_READS.test(req.path)) {",
+  "      if (HOST_ID_ROUTES.test(req.path)) {"
+ ],
+ [
+  "I1: a take read by host id is work, refused to the owner on a guest's host",
+  "service",
+  "src/relay.js",
+  "const HOST_ID_ROUTES = /^\\/api\\/(host\\/|floor\\/(browse|pick|desk)$)/;",
+  "const HOST_ID_ROUTES = /^\\/api\\/(host\\/|floor\\/(browse|pick|desk|take)$)/;"
+ ],
+ [
+  "L1: every parseable version reads as one from before 0.19.9",
+  "rename",
+  "src/floor.js",
+  "  return a === 0 && (b < 19 || (b === 19 && c < 9));",
+  "  return true;"
+ ],
+ [
+  "L1: the line is left out whichever host says it",
+  "rename",
+  "src/floor.js",
+  "          if (renew.host_id === hostId && Date.now() <= renew.until) break;",
+  "          if (Date.now() <= renew.until) break;"
+ ],
+ [
+  "I1 F1: a guest's host id read body first, as before",
+  "service",
+  "src/relay.js",
+  "const hids = [nameOf(req.body?.host_id), nameOf(req.query?.host_id)].filter((h) => h != null);",
+  "const hids = [nameOf(req.body?.host_id) ?? nameOf(req.query?.host_id)].filter((h) => h != null);"
+ ],
+ [
+  "I1 F1: the owner's host id read body first, as before",
+  "service",
+  "src/relay.js",
+  "      for (const hid of [nameOf(req.body?.host_id), nameOf(req.query?.host_id)].filter((h) => h != null)) {",
+  "      for (const hid of [nameOf(req.body?.host_id) ?? nameOf(req.query?.host_id)].filter((h) => h != null)) {"
  ]
 ]
