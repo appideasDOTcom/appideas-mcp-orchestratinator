@@ -1409,7 +1409,13 @@ class Host {
       const at = beside && !seated ? beside : { channel, agent };
       const said = at === beside ? `no new desk on ${channel}: ${message}` : message;
       warn(`${channel}/${agent}: ${said}`);
-      return this.emit({ type: 'error', channel: at.channel, agent: at.agent, code, message: said }, true);
+      // `taking` names the seat, as bind()'s fail does a take's: a seat
+      // asked by a guest on a folder bound to its own board has no `beside`
+      // (seatDesk's `away`), so the line was said on a desk the board has no
+      // row for and dropped, and the guest's dialog waited out its 90 s
+      // (0.19.10 K2). The board files the refusal against the take
+      // (settleTake) before it drops the line.
+      return this.emit({ type: 'error', channel: at.channel, agent: at.agent, code, message: said, taking: { channel, agent } }, true);
     };
     if (!path) return fail('refused: no folder was named', 'seat_refused');
     if (!existsSync(path)) return fail(`refused: ${path} does not exist`, 'seat_refused');

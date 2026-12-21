@@ -183,6 +183,11 @@ await closeCard(floor);
 console.log('\nBring back takes the agent out of every room');
 await floor.click('svg.room[data-channel="lab"] .desk[data-agent="qa"] .deskHit');
 await floor.waitFor(`document.querySelector('#floor-panel')?.dataset.agent === 'qa' && !!document.querySelector('#floor-panel [data-act="bring-back"]')`);
+// The count is the floor's last poll: at load 40 (0.19.10's end, 1 run in 7)
+// the panel opened before the poll that lists qa-2 in the second room, read
+// "Bring back from the meeting room", and every row after it went red. So
+// wait for the poll, and still read a wrong count as red when it never comes.
+await floor.waitFor(`/all 2 meeting rooms/.test(document.querySelector('#floor-panel [data-act="bring-back"]')?.textContent ?? '')`, { timeout: 8000 }).catch(() => {});
 const back = await floor.evalJs(`document.querySelector('#floor-panel [data-act="bring-back"]').textContent`);
 ok(back === 'Bring back from all 2 meeting rooms', 'the desk\'s panel says how many rooms the agent is in', back);
 age('qa-2');

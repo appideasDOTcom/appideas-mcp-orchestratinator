@@ -17,22 +17,27 @@ nothing reaches a real service.
 | `app.mjs` | the desktop app: its `Tunnel` class, from `app/<file>` |
 | `run.mjs` | starts all four, prints the reading, and ends each process it started by its own handle |
 | `fetch.mjs` | separate: a host's `fetchUpload` from a core tree, pinging the board every 200 ms (a host's event loop during a big download) |
+| `pull.mjs` | separate: a guest pulling a big file through the real dev service, timing small calls beside it (0.19.10 S1). Reads `kit.env` beside it (S1_KEY, S1_BASE, S1_BIG, S1_SMALL), which the service developer sends and which is deleted when the measuring ends |
 
 `app/` is not kept here, because it is the desktop repo's code. Before a
 run, copy `src/main/tunnel.ts` (and `relay-hop.ts`, which it imports) from
 orchestratinator-desktop at the commit being measured into `app/`, beside a
-`package.json` of `{"type":"module"}`. Node 24 runs the `.ts` as it is.
+`package.json` of `{"type":"module"}`, and a `relay-hop.js` of
+`export * from './relay-hop.ts';` (tunnel.ts imports `./relay-hop.js`).
+Node 24 runs the `.ts` as it is.
 A variant under test (a drain, say) goes beside it under its own name.
 
 ## A run
 
-    node run.mjs <tunnel.ts|variant.ts> <rate B/s> <WIN> <CONN> <size MB>
-    node run.mjs tunnel.ts 1048576 4194304 1073741824 95
+    node run.mjs <tunnel.ts|variant.ts> <rate B/s> <WIN> <CONN> <size MB> [RTT ms]
+    node run.mjs tunnel.ts 1048576 4194304 1073741824 95 100
 
 The second line is the service's real settings in Go's http2 defaults:
-4 MiB stream window, 1 GiB connection window. Give each run about 3 s
+4 MiB stream window, 1 GiB connection window. RTT (0 by default) holds each
+direction RTT/2 ms in the hop, so one stream's top speed shows as window ÷
+RTT. The runner ends once the reading is printed. Give each run about 3 s
 before the next one: a run started while the last one's ports are still
-held hangs. Then end that runner by its pid, never by name.
+held hangs.
 
 ## What it read (0.19.9, Node 24, e3-pc15)
 
@@ -48,3 +53,20 @@ A small request's p50 / max in ms, with 95 MB going through:
 The 95 MB took the same time in every row. desktop-dev built the drain in
 0.19.9. The service's window is in the backlog, and this rig is how to
 read it again.
+
+## What it read (0.19.10 S1, Node 24, e3-pc15)
+
+40 MB, desktop a79a70b's tunnel.ts (with the drain): the 40 MB time / a
+small request's p50, in ms.
+
+| Windows | 1 MB/s, RTT 20 / 100 / 250 | 5 MB/s, RTT 20 / 100 / 250 |
+|---|---|---|
+| 4 MiB / 1 GiB | 42101/1112 · 42002/1109 · 42190/1370 | 8514/233 · 8534/331 · 8697/462 |
+| 1 MiB / 4 MiB | 42206/854 · 42016/850 · 42135/846 | 8566/119 · 8506/118 · 14888/263 |
+| 256 KiB / 1 MiB | 42333/196 · 42210/195 · 60599/313 | 8536/43 · 19412/111 · 44182/260 |
+| 64 KiB | 43329/54 · 112656/121 · 271759/323 | 33952/53 · 109655/119 · 223607/320 |
+
+Through the real dev service (pull.mjs, 95 MB, one run each), MB/s and a
+small call's p50 / p90 / max in ms, from the PC: 4 MiB 0.51, 184/8137/13850;
+1 MiB 0.74, 1657/2051/3077; 256 KiB 0.49, 914/1272/1706. The service took
+1 MiB / 4 MiB in 0.19.10 (broker.go).

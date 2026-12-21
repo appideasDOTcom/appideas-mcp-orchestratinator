@@ -201,3 +201,24 @@ and 36).
   in **catch-up-the-desktop-app**, "Session builds". Nothing of the
   service, its builds, or where we test is published until costmo gives
   the go (2026-11-28).
+
+## A route a guest can reach but no wall stops (0.19.9 review)
+
+`GUEST_DENY` (`src/relay.js`) covers only administration and history, so
+any other `/api` route answers a guest unless the route cuts what it
+returns itself. `/api/floor/folders` did not: its `names`, new in 0.19.9,
+gave a guest whose card opened one building every agent with a desk
+record on the board (QA's probe, core #103 Medium 1), and 0.19.8 already
+leaked the saved ones. It now keeps, for a guest (`guestOf`), only agents
+with a desk on a floor in `guestFloors`, and `last` only the asker's own
+operator's. A new field that names agents, floors or folders is checked
+the same way, with a `sign(guest())` row in test:service beside the
+owner's.
+
+**A host's refusal of a guest's seat** (0.19.10, K2): `applyHostEvent`'s
+ownership check drops a host error about a desk with no row, and a guest's
+away seat with no beside has none. So an error about a take carries
+`taking: {channel, agent}`, and the board settles the take (`noteTake`, mode
+`seat`) before that check. The page reads it through `GET /api/floor/take`
+when the seat has no beside. A new refusal from the host for a seat carries
+`taking` too, or the guest sees only the dialog's 90 s timeout.

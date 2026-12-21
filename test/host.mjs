@@ -4458,17 +4458,21 @@ process.stdout.write(JSON.stringify(r));
   /* ── Claude Code missing from where the host looks (task 341 C2h) ───────────
    * Measured with a real host and ORCH_HOST_CLAUDE pointing nowhere: the shell
    * said "no such file or directory" (exit 127), and the desk said "The next
-   * message starts it again", which it never would. Said as what it is. */
+   * message starts it again", which it never would. Said as what it is.
+   * Under each shell a Mac has: zsh's `exec` of a missing path exits 127,
+   * bash 3.2's and /bin/sh's 126 (0.19.10 K4), and the row ran only under
+   * the SHELL of whoever ran the suite, so it went red under bash alone. */
   console.log('\n  Claude Code missing from where the host looks');
-  {
-    const root = `${FIX}/missing-root`;
-    mkdirSync(`${root}/m1`, { recursive: true });
-    writeFileSync(`${root}/m1/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'missing-1', 'X-Orchestratinator-Key': KEY } } } }));
-    const h = startHost('host-test-missing', { ORCH_HOST_ROOTS: root, ORCH_HOST_CLAUDE: `${FIX}/no-such-claude` });
-    assert(await until(async () => (deskOf(await floor(), 'missing-1')?.hosted?.live ? true : null), 20000), 'the fixture: the desk is live on its host');
-    eq((await chat('missing-1', 'anyone there?')).status, 200, 'the fixture: the message is taken by the board');
-    const said = await until(async () => (((await turns('missing-1')).rows ?? []).find((r) => r.role === 'error' && /Claude Code/.test(r.text ?? '')) ?? null), 20000);
-    assert(!!said && /could not be started on this machine/.test(said.text) && !/next message starts it again/.test(said.text), 'a Claude Code that is not there is said as that, never as "the next message starts it again"', said?.text);
+  for (const [n, shell] of [[1, '/bin/zsh'], [2, '/bin/bash']]) {
+    const root = `${FIX}/missing-root-${n}`;
+    const agent = `missing-${n}`;
+    mkdirSync(`${root}/m${n}`, { recursive: true });
+    writeFileSync(`${root}/m${n}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': agent, 'X-Orchestratinator-Key': KEY } } } }));
+    const h = startHost(`host-test-missing-${n}`, { ORCH_HOST_ROOTS: root, ORCH_HOST_CLAUDE: `${FIX}/no-such-claude`, SHELL: shell });
+    assert(await until(async () => (deskOf(await floor(), agent)?.hosted?.live ? true : null), 20000), `the fixture: the desk is live on its host (${shell})`);
+    eq((await chat(agent, 'anyone there?')).status, 200, `the fixture: the message is taken by the board (${shell})`);
+    const said = await until(async () => (((await turns(agent)).rows ?? []).find((r) => r.role === 'error' && /Claude Code/.test(r.text ?? '')) ?? null), 20000);
+    assert(!!said && /could not be started on this machine/.test(said.text) && !/next message starts it again/.test(said.text), `a Claude Code that is not there is said as that, never as "the next message starts it again" (${shell})`, said?.text);
     h.kill('SIGTERM');
     await sleep(300);
   }
@@ -5591,8 +5595,10 @@ c.on('exit', (code) => process.exit(code ?? 0));
       strays.push(d3.sleepPid);
       const left = d3.a.pid;
       d3.a.child.removeAllListeners('exit');
+      const asked = J.asks;
       await endLeftover(left);
       eq(await ended(left), true, 'Windows: a leftover from an earlier run is ended');
+      eq(J.asks, asked, 'Windows: and nothing is asked of the job helper, so no PowerShell is started for it (0.19.10 Q5)');
       await sleep(1000);
       eq(alivePid(d3.sleepPid), true, 'Windows: and what its tools left in the background runs on, as in 0.19.8');
       // The same through a wrapper: the earlier run recorded the wrapper's
@@ -5609,6 +5615,27 @@ c.on('exit', (code) => process.exit(code ?? 0));
       await endLeftover(l4.pid, { job: l4.spawned });
       eq(await ended(d4.cc), true, 'Windows: and it is ended by Claude Code\'s pid, the job that pid names being none');
       rmSync(join(sessions, `${d4.cc}.json`), { force: true });
+      // A kept pid Windows has given to another program, beside the same
+      // conversation in that folder: never a desk unless its Claude Code
+      // descends from the kept pid. A person's terminal `claude --resume`
+      // there was ended by an uninstall (QA, 0.19.9's review).
+      const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', windowsHide: true });
+      const term = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', windowsHide: true });
+      const sdk = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)', '--', '-p', '--input-format', 'stream-json', '--permission-prompt-tool', 'stdio'], { stdio: 'ignore', windowsHide: true });
+      strays.push(other.pid, term.pid, sdk.pid);
+      await sleep(500);
+      writeFileSync(`${box}/desk-pids.json`, JSON.stringify([{ pid: other.pid, cwd: box, session: 'q1-reused', channel: 'c', agent: 'r' }]));
+      writeFileSync(join(sessions, `${term.pid}.json`), JSON.stringify({ pid: term.pid, sessionId: 'q1-reused', cwd: box, kind: 'interactive', entrypoint: 'cli', startedAt: Date.now() }));
+      eq((await leftoverDesks(`${box}/desk-pids.json`)).live, [], 'Windows: a kept pid that is now another program is no leftover, though a terminal runs the same conversation in that folder');
+      rmSync(join(sessions, `${term.pid}.json`), { force: true });
+      writeFileSync(join(sessions, `${sdk.pid}.json`), JSON.stringify({ pid: sdk.pid, sessionId: 'q1-reused', cwd: box, kind: 'interactive', entrypoint: 'sdk-cli', startedAt: Date.now() }));
+      eq((await leftoverDesks(`${box}/desk-pids.json`)).live, [], 'Windows: nor is one beside a desk-shaped Claude Code on that conversation that the kept pid did not start');
+      rmSync(join(sessions, `${sdk.pid}.json`), { force: true });
+      writeFileSync(join(sessions, `${term.pid}.json`), JSON.stringify({ pid: term.pid, sessionId: 'q1-own', cwd: box, kind: 'interactive', entrypoint: 'cli', startedAt: Date.now() }));
+      writeFileSync(`${box}/desk-pids.json`, JSON.stringify([{ pid: term.pid, cwd: box, session: 'q1-own', channel: 'c', agent: 'r' }]));
+      eq((await leftoverDesks(`${box}/desk-pids.json`)).live, [], 'Windows: and a kept pid that is now a terminal\'s Claude Code in that folder is no leftover');
+      rmSync(join(sessions, `${term.pid}.json`), { force: true });
+      for (const k of [other, term, sdk]) k.kill();
       // Started before its job was made, as a .cmd's cmd.exe starts Claude
       // Code at once: what the process has already started is taken too.
       const out5 = `${box}/sleep-early.pid`;
@@ -5621,6 +5648,22 @@ c.on('exit', (code) => process.exit(code ?? 0));
       strays.push(sleep5, cc5, w5.pid);
       await J.endDesk(w5.pid);
       eq([held5, await ended(sleep5), await ended(cc5)], ['held', true, true], 'Windows: a Claude Code its wrapper started before the job was made is in the job, and so is what it starts');
+      // A helper that could not start is said once, and again only after one
+      // has started since (QA, 0.19.9's review, Low 3).
+      J.stopHelper();
+      const said = [], keepWarn = console.warn, root = process.env.SystemRoot;
+      console.warn = (...a) => said.push(a.join(' '));
+      try {
+        process.env.SystemRoot = 'C:/nowhere-q5';
+        await J.endDesk(4); await J.endDesk(4);
+        const once = said.length;
+        process.env.SystemRoot = root;
+        const fine = await J.endDesk(4);
+        process.env.SystemRoot = 'C:/nowhere-q5';
+        await J.stopHelper({ keepSaid: true });
+        await J.endDesk(4);
+        eq([once, fine, said.length], [1, 'none', 2], 'Windows: a job helper that cannot start is said once, and again after one has started since');
+      } finally { console.warn = keepWarn; process.env.SystemRoot = root; }
     } finally {
       for (const pid of strays) if (pid && alivePid(pid)) { try { execFileSync('taskkill', ['/PID', String(pid), '/F'], { windowsHide: true, stdio: 'ignore' }); } catch { /* gone */ } }
       J.stopHelper();

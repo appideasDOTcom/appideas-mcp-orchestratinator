@@ -310,6 +310,24 @@ ready 3:40). How:
 - **A lane's correction of its own reason is checked too.** desktop-dev's
   second reason for the 86 px read the wrong display; its first was right.
 
+## What 0.19.10 added (2026-12-20, Stage 2, ten agents, about 4 hours)
+
+- **costmo's rule for a backlog round:** "I'm not happy to watch the backlog
+  grow when the thing we're doing is clearing the backlog." A finding is fixed
+  in the round or put to him with a size. It is never added to a list.
+- **A walk's "not back" is read again with a wait before it goes to costmo.**
+  R1 went to him as a fault, he ruled "Fix it in 0.19.10", and the mini's
+  logpoints then showed the room back at +4.4 s. The kit had looked once, at
+  4 s. Ask for the records (the page's state, the board's rows, with times)
+  first. If the platform's timing is in a note, read it
+  (`docs/agents/meeting-rooms.md`).
+- **Every lane keeps its scratch copies and logs until the Lead closes the
+  round**, and says where they are in its end report. Ask for it in the
+  message that starts the round, not at the end: the mini had already
+  deleted a rebuilt walk tree before 15493 asked.
+- **Apply a lane's patch only between your runs.** One applied mid-run made
+  that run mixed, and it was run again.
+
 ## The day it ships
 
 - The service deploy waits until costmo's own board runs the new version when

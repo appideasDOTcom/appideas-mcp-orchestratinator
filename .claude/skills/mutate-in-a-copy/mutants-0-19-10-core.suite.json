@@ -1,0 +1,170 @@
+[
+ [
+  "K4: bash 3.2 and /bin/sh exit 126 for a missing Claude Code, read as an ordinary end",
+  "host",
+  "host/desk.js",
+  "const missing = e.code === 127 || e.code === 126 || !!e.error;",
+  "const missing = e.code === 127 || !!e.error;"
+ ],
+ [
+  "K5: an old host's line after a names reconnect is said anyway",
+  "rename",
+  "src/floor.js",
+  "          if (renew.host_id === hostId && Date.now() <= renew.until) break;",
+  "          if (renew.host_id === hostId && Date.now() <= renew.until) { /* said */ }"
+ ],
+ [
+  "K5: every host read as one from before 0.19.9",
+  "rename",
+  "src/floor.js",
+  "  if (!m) return false;\n  const [a, b, c]",
+  "  if (!m) return true;\n  const [a, b, c]"
+ ],
+ [
+  "K5: the line is left out every time, not once",
+  "rename",
+  "src/floor.js",
+  "          live.oldRenews.delete(key);\n          if (renew.host_id",
+  "          if (renew.host_id"
+ ],
+ [
+  "K5: the host's version is not kept at registration",
+  "rename",
+  "src/floor.js",
+  "        version: str(req.body?.build?.version) ?? null,",
+  "        version: null,"
+ ],
+ [
+  "K2: a seat is not remembered as a take",
+  "seats",
+  "src/floor.js",
+  "      noteTake(live, hostRow.host_id, { path, channel, agent: id, mode: 'seat', made, dropped });\n",
+  "\n"
+ ],
+ [
+  "K2: the host names no take on a seat's refusal",
+  "seats",
+  "host/index.js",
+  "message: said, taking: { channel, agent } }, true);\n    };\n    if (!path) return fail(",
+  "message: said }, true);\n    };\n    if (!path) return fail("
+ ],
+ [
+  "K2 (service): a seat is not remembered as a take",
+  "service",
+  "src/floor.js",
+  "      noteTake(live, hostRow.host_id, { path, channel, agent: id, mode: 'seat', made, dropped });\n",
+  "\n"
+ ],
+ [
+  "K2 add-on (core-pi 1): a refused seat does not put back the old id its claim dropped",
+  "rename",
+  "src/floor.js",
+  "      const dropped = claim ? claimName(channel) : [];",
+  "      if (claim) claimName(channel);\n      const dropped = [];"
+ ],
+ [
+  "K2 add-on (core-pi 2): a seat under a name new to the floor is not marked made (an away seat)",
+  "service",
+  "src/floor.js",
+  "        made = fresh(id);\n        store.unretireAgent(channel, id);\n        store.ensurePersona(channel, id);\n      }\n      // What the claim",
+  "        made = false;\n        store.unretireAgent(channel, id);\n        store.ensurePersona(channel, id);\n      }\n      // What the claim"
+ ],
+ [
+  "K2 add-on (core-pi 2): a seat under a name new to the floor is not marked made (an own-board seat)",
+  "rename",
+  "src/floor.js",
+  "        made = fresh(id);\n        store.unretireAgent(channel, id);\n        store.ensurePersona(channel, id);\n      }\n      // What the claim",
+  "        made = false;\n        store.unretireAgent(channel, id);\n        store.ensurePersona(channel, id);\n      }\n      // What the claim"
+ ],
+ [
+  "K1: a renamed desk's unsaid line is not rewritten when a take claims its old name",
+  "rename",
+  "src/floor.js",
+  "    untellOldName(dropped);\n    return dropped;",
+  "    return dropped;"
+ ],
+ [
+  "K1: the old-name half is always dropped",
+  "rename",
+  "src/floor.js",
+  "const tail = !aliased ?",
+  "const tail = true ?"
+ ],
+ [
+  "K1: a second rename keeps the first unsaid line",
+  "rename",
+  "src/floor.js",
+  "kindOf(n.text) === kindOf(text)) store.dropNotice?.(n.id);",
+  "kindOf(n.text) === kindOf(text)) void 0;"
+ ],
+ [
+  "Q4: a guest is given saved names of agents it is not shown",
+  "service",
+  "src/floor.js",
+  "if (p.persona && (!guest || Object.hasOwn(names, agent))) names[agent] = p.persona;",
+  "if (p.persona) names[agent] = p.persona;"
+ ],
+ [
+  "Q4: another building's floor reaches a guest's names",
+  "service",
+  "src/floor.js",
+  "      personas = personas.filter((r) => keep.has(r.channel));",
+  "      personas = personas.filter((r) => keep.has(r.channel) || r.channel === 'away-floor');"
+ ],
+ [
+  "Q5 Low 4: an exit status off Windows read as a failure (Mac only: ps)",
+  "claude",
+  "host/claude.js",
+  "if (typeof err?.code === 'number' && process.platform !== 'win32') { lineWaitMs = 0; return null; }",
+  "if (false) { lineWaitMs = 0; return null; }"
+ ],
+ [
+  "Q5 Low 4: no back-off",
+  "claude",
+  "host/claude.js",
+  "if (!fresh && lineWaitMs && Date.now() - lineFailedAt < lineWaitMs) return null;",
+  "if (false) return null;"
+ ],
+ [
+  "I1: another guest reads a take on a guest's host",
+  "service",
+  "src/relay.js",
+  "      if (HOST_ID_ROUTES.test(req.path) || GUEST_HOST_ID_READS.test(req.path)) {",
+  "      if (HOST_ID_ROUTES.test(req.path)) {"
+ ],
+ [
+  "I1: a take read by host id is work, refused to the owner on a guest's host",
+  "service",
+  "src/relay.js",
+  "const HOST_ID_ROUTES = /^\\/api\\/(host\\/|floor\\/(browse|pick|desk)$)/;",
+  "const HOST_ID_ROUTES = /^\\/api\\/(host\\/|floor\\/(browse|pick|desk|take)$)/;"
+ ],
+ [
+  "L1: every parseable version reads as one from before 0.19.9",
+  "rename",
+  "src/floor.js",
+  "  return a === 0 && (b < 19 || (b === 19 && c < 9));",
+  "  return true;"
+ ],
+ [
+  "L1: the line is left out whichever host says it",
+  "rename",
+  "src/floor.js",
+  "          if (renew.host_id === hostId && Date.now() <= renew.until) break;",
+  "          if (Date.now() <= renew.until) break;"
+ ],
+ [
+  "I1 F1: a guest's host id read body first, as before",
+  "service",
+  "src/relay.js",
+  "const hids = [nameOf(req.body?.host_id), nameOf(req.query?.host_id)].filter((h) => h != null);",
+  "const hids = [nameOf(req.body?.host_id) ?? nameOf(req.query?.host_id)].filter((h) => h != null);"
+ ],
+ [
+  "I1 F1: the owner's host id read body first, as before",
+  "service",
+  "src/relay.js",
+  "      for (const hid of [nameOf(req.body?.host_id), nameOf(req.query?.host_id)].filter((h) => h != null)) {",
+  "      for (const hid of [nameOf(req.body?.host_id) ?? nameOf(req.query?.host_id)].filter((h) => h != null)) {"
+ ]
+]

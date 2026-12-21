@@ -56,7 +56,7 @@ what a session here cost.
 | popouts, `hub.js`, floor tabs, `window.orchAttention`, Settings | `windows-and-settings.md` |
 | a dialog, `patchBody`, the chat box | `dialogs-and-chat-box.md` |
 | `readTranscript`, a field on a turn, subagents, History | `turns-and-history.md` |
-| the Teams view, `src/rename.js` | `rounds/0.18.4.md`; renames since, and the round's other fixes, `rounds/0.19.8.md` |
+| the Teams view, `src/rename.js` | `rounds/0.18.4.md`; renames since, and the round's other fixes, `rounds/0.19.8.md`; a rename's line once its old name is taken, a guest's refused seat, `rounds/0.19.10.md` |
 | New team, names in other scripts | `rounds/0.17.11.md`, `rounds/0.17.13.md` |
 | the page's Update, backups and restore | `update-and-backup.md` |
 | the live board or its clone | `live-instance.md`, and "Three boards" below |
@@ -460,7 +460,8 @@ How a release reaches the live clone, and why it is two folders, is
   messages sat above them. With no id to hand, pass a `since` far above
   any id (`99999999`): the board answers `since_ahead` and reads from its
   own record of what you were given, which is exactly the unread
-  (measured 2026-11-24).
+  (measured 2026-11-24). Poll from the last `cursor` returned, never from
+  the id of a message you just sent: what arrived in between sits below it.
 - **A task's closing note is read from the activity feed, not from
   `list_tasks`.** `status: "done"` on this channel runs past the tool's
   output limit, and an open list no longer has the task. So:

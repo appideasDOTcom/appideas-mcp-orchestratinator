@@ -9,10 +9,11 @@
  * end sent and with none of ours open; with BREAKAWAY_OK, alone or with
  * SILENT_BREAKAWAY_OK, it left our job at once for another and a Leave's end
  * could not reach it. No setting kept it in our job past claude.exe's exit,
- * which an end on Leave and quit alone needs (docs/backlog.md). What stays:
- * endDesk by name, which a leftover's end and the uninstall still ask
- * (endLeftover); it answers 'none' and taskkill /T follows, as in 0.19.8.
- * The rest is kept as the measured route, for when that is taken up again.
+ * which an end on Leave and quit alone needs (docs/backlog.md). Nothing in
+ * the host calls this file since 0.19.10 (Q5): endLeftover asked endDesk of
+ * every leftover and uninstall, and was always told 'none'. It is kept, with
+ * its rows in test:host, as the measured route, for when that is taken up
+ * again.
  *
  * The host ends a desk with `taskkill /PID <claude> /T /F` (Agent.kill,
  * endLeftover), which walks parent links. A Bash tool's command run in the
@@ -199,7 +200,8 @@ function started() {
   let stderr = '';
   child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-600); });
   child.stdin.on('error', () => { /* exit says it */ });
-  child.on('error', (err) => said(err.message));
+  // A PowerShell that could not be started is no helper: the next ask tries again.
+  child.on('error', (err) => { if (helper === child) helper = null; said(err.message); });
   child.on('exit', (code) => {
     if (helper === child) helper = null;
     if (code) said(`PowerShell ended with ${code}${stderr.trim() ? `: ${stderr.trim().split(/\r?\n/)[0]}` : ''}`);
@@ -207,6 +209,10 @@ function started() {
     waits.clear();
   });
   createInterface({ input: child.stdout }).on('line', (line) => {
+    // A helper that has started, so a later failure is said again (QA,
+    // 0.19.9's review, Low 3). Only at its start: a hold that keeps failing
+    // is said once.
+    if (line.trim() === 'ready') { failedSaid = false; return; }
     const [verb, pid, ...rest] = line.trim().split(' ');
     const what = rest.join(' ');
     if (verb === 'hold' && what !== 'held') said(`pid ${pid}: ${what}`);
@@ -224,7 +230,10 @@ function said(why) {
   warn(`a desk's processes could not be put in a job of its own (${why}); a desk is ended by taskkill, and what its tools ran in the background may outlive it`);
 }
 
+/** For the suites: how many times anything was asked of the helper. */
+export let asks = 0;
 function ask(verb, pid) {
+  asks++;
   const h = started();
   if (!h || !Number.isInteger(pid) || pid <= 0) return Promise.resolve(null);
   return new Promise((resolve) => {
@@ -243,4 +252,11 @@ export const holdDesk = (pid) => (on() ? ask('hold', pid) : Promise.resolve(null
 /** End everything in a desk's job, this run's or an earlier one's. Resolves 'ended', 'none', or null. */
 export const endDesk = (pid) => (on() ? ask('end', pid) : Promise.resolve(null));
 /** For the suites. */
-export function stopHelper() { const h = helper; helper = null; failedSaid = false; try { h?.stdin.end(); } catch { /* gone */ } }
+export function stopHelper({ keepSaid = false } = {}) {
+  const h = helper; helper = null;
+  if (!keepSaid) failedSaid = false;
+  if (!h || h.exitCode !== null) return Promise.resolve();
+  const gone = new Promise((r) => h.once('exit', r));
+  try { h.stdin.end(); } catch { /* gone */ }
+  return gone;
+}

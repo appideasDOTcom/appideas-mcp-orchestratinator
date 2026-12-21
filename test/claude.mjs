@@ -6,8 +6,9 @@
  * the old window suite (test/window.mjs) whose code survived the window
  * layer's replacement (costmo, 2026-11-22); the rest went with the code.
  */
-import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, appendFileSync, utimesSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
+import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, appendFileSync, utimesSync, copyFileSync } from 'node:fs';
+import { resolve, dirname, join } from 'node:path';
+import { spawn } from 'node:child_process';
 
 const FIX = resolve(`./data/claude-fixture-${process.pid}`);
 const CLAUDE_HOME = `${FIX}/claude`;
@@ -211,6 +212,54 @@ export async function startTimes(pids) {
       if (before === undefined) delete process.env.ORCH_START_LOOKUP; else process.env.ORCH_START_LOOKUP = before;
       W.forgetStarts();
       rmSync(liveFile);
+    }
+
+    // 0.19.10 Q5 (QA, 0.19.9's review, Low 4): a command line that could
+    // not be read is asked again at every watch tick (othersSeats), so a
+    // program that cannot run was started for it every tick. With none on
+    // PATH, three ticks ask once; an exit status (a pid that has gone) is an
+    // answer and is not held against the next.
+    {
+      const path = process.env.PATH, sdk = [{ pid: process.pid, entrypoint: 'sdk-cli', startedAt: 1 }];
+      W.forgetLines();
+      try {
+        process.env.PATH = FIX;
+        await W.othersSeats(sdk); await W.othersSeats(sdk); await W.othersSeats(sdk);
+      } finally { process.env.PATH = path; }
+      eq(W.lineLookups, 1, 'a command line whose program cannot run is not tried again at every tick');
+      W.forgetLines();
+      await W.othersSeats([{ pid: 9999999, entrypoint: 'sdk-cli', startedAt: 2 }]);
+      await W.othersSeats(sdk);
+      eq(W.lineLookups, 2, 'and a line read for a pid that has gone holds back nothing after it');
+      W.forgetLines();
+      // On Windows a gone pid's query exits 0, so a PowerShell that exits
+      // with a status is a failure (CIM broken, a policy): node.exe named
+      // powershell.exe exits 9 on PowerShell's arguments.
+      if (process.platform === 'win32') {
+        copyFileSync(process.execPath, join(FIX, 'powershell.exe'));
+        try {
+          process.env.PATH = FIX;
+          const sdk3 = [{ ...sdk[0], startedAt: 3 }];
+          await W.othersSeats(sdk3); await W.othersSeats(sdk3); await W.othersSeats(sdk3);
+        } finally { process.env.PATH = path; rmSync(join(FIX, 'powershell.exe'), { force: true }); }
+        eq(W.lineLookups, 1, 'Windows: a PowerShell that exits with a status is a failure, and is not tried again at every tick');
+        W.forgetLines();
+      }
+      // A leftover's own read is never held back by a tick's failure: its
+      // answer decides what is ended (core-pi, on 390d6c45).
+      try { process.env.PATH = FIX; await W.othersSeats([{ ...sdk[0], startedAt: 4 }]); } finally { process.env.PATH = path; }
+      const seen = W.lineLookups;
+      // A desk-shaped process of its own: leftoverDesks never takes this one's pid.
+      const left = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', '--', '-p', '--input-format', 'stream-json', '--permission-prompt-tool', 'stdio'], { stdio: 'ignore', windowsHide: true });
+      const pidsFile = join(FIX, 'q5-desk-pids.json');
+      writeFileSync(pidsFile, JSON.stringify([{ pid: left.pid, cwd: picker, session: 'q5-fresh', channel: 'c', agent: 'a' }]));
+      mkdirSync(join(CLAUDE_HOME, 'sessions'), { recursive: true });
+      const roster = join(CLAUDE_HOME, 'sessions', `${left.pid}.json`);
+      writeFileSync(roster, JSON.stringify({ pid: left.pid, sessionId: 'q5-fresh', cwd: picker, kind: 'interactive', entrypoint: 'sdk-cli', startedAt: Date.now() }));
+      let found;
+      try { found = (await W.leftoverDesks(pidsFile)).live.length; } finally { rmSync(roster, { force: true }); left.kill(); }
+      eq([W.lineLookups - seen, found], [1, 1], 'and a leftover\'s own command line is read while a tick\'s failure holds the others back');
+      W.forgetLines();
     }
 
     // A conversation held by a background session. Claude Code's daemon keeps

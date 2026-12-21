@@ -56,7 +56,7 @@
  [
   "New desk here does not wait for the desk",
   "src/ui/app.js",
-  "        await waitForSeat({ channel: body.channel, agent: r.agent ?? body.agent, beside }, before, hostName);\n",
+  "        await waitForSeat({ channel: body.channel, agent: r.agent ?? body.agent, beside, host_id: body.host_id }, before, hostName);\n",
   ""
  ],
  [

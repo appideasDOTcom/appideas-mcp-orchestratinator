@@ -56,6 +56,9 @@ let out = '';
 try { out = execFileSync('bash', ['-c', check], { cwd: copy, encoding: 'utf8' }); } catch (e) { out = e.stdout ?? ''; }
 const verdict = out.split('\n').find((l) => /^(PASS|FAIL) /.test(l));
 console.log(`control: ${verdict ?? 'THE CHECK DID NOT FINISH'}`);
+// A red control says which rows: in 0.19.10 "1 of 25 red" came with no row
+// names, and the check had to be run again by hand to learn it was old.
+if (verdict?.startsWith('FAIL')) for (const l of out.split('\n').filter((x) => x.includes('✗')).slice(0, 8)) console.log(`    ${l.trim().slice(0, 220)}`);
 // With no verdict, say what the check did say. On 2026-11-14 a control ended
 // this way once, at load average 90 from another desk's builds, and this
 // line was all there was: the run had to be repeated to learn it was the

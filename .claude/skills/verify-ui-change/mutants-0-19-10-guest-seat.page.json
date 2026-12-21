@@ -1,0 +1,8 @@
+[
+ [
+  "K2: with no desk beside it, the dialog does not read the take, and waits out its 90 s",
+  "src/ui/app.js",
+  "      if (!seat.beside && seat.host_id) {",
+  "      if (false) {"
+ ]
+]

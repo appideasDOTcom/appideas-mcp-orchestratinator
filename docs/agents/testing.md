@@ -587,12 +587,36 @@ operator's live floor.
   (needs `take`, `browsed`) and the sign-in ones (`soMark`). So does
   test/floor.mjs's "the name a desk already carries" (`folders`). Their
   mutants run as a whole suite in a copy.
-- Under `SHELL=/bin/bash` on a Mac one test:host row is red with nothing
-  mutated ("a Claude Code that is not there is said as that…"): bash 3.2
-  exits 126 for a missing full path (`docs/backlog.md`). And the Q2 mutant
+- bash 3.2 and /bin/sh exit 126 for `exec` of a missing path, zsh 127.
+  host/desk.js reads both (0.19.10, K4), and the "Claude Code missing from
+  where the host looks" section runs once under each shell. The Q2 mutant
   (the `.zshenv` host without `SHELL=/bin/zsh`) can go red only in a run
   with `SHELL=/bin/bash`.
 - A copy rebuilt from patches needs `git tag v<last> HEAD` before
   `version-mixes.sh`, which reads tags.
 - When a line one mutant removed becomes two, its repoint removes both, or
   it tests less than it did.
+
+### Fixtures and stand-ins that mislead (0.19.9 review, coordinator-2)
+
+- **An agent that connects over MCP has no desk record until a floor is
+  read.** In test:service, an MCP initialize + `send_message` on a floor left
+  the agent out of `listPersonas` (so out of `/api/floor/folders`' `names`)
+  until `GET /api/floor` ran `ensurePersona`. A row about desk records reads
+  the floor first, as the page does on a real board.
+- **A Windows stand-in (node + Git Bash) cannot show what real Claude Code
+  does to its children.** P18's rows stayed green through two designs whose
+  real behaviour was the opposite: under real Claude Code 2.1.346, a `&`
+  command inside a job of ours died with claude.exe on every exit
+  (`docs/backlog.md`, "Ending a Windows desk's background work"). Anything
+  about what happens to a desk's processes is walked on real Claude Code on
+  the PC, each case beside its opposite (Start new and a kill beside Leave
+  and quit), with the last release as the control. The probe is
+  `measure-the-desktop/windows/desk-background-probe.mjs` (Start new, kill,
+  Leave, stop; "What 0.19.9's review taught" in that skill).
+- **npm 11 prints "allow-scripts: better-sqlite3 (install: node-gyp
+  rebuild)" on `npm ci`.** Not a fault: the prebuilt binary loads under
+  Node 24 (core-mac-mini, 0.19.9).
+- **A `check.sh` run leaves its scratch board up on 8961 and 8962** (the
+  release page checks' ports too). Give it its own `--port` and run
+  `board.mjs down` after, as `mobile-scratch-board` says.
