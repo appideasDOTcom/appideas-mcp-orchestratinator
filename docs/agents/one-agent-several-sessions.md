@@ -236,3 +236,12 @@ lists are kept: `mutants-sessions.suite.json` (**mutate-in-a-copy**) and
 `mutants-sessions.page.json`. What only a real Claude Code can say was
 measured on windows (**measure-a-real-window**, "Two windows in one
 folder").
+
+**test:seats rows that make or remove a folder** (core-mac-mini, 0.19.10):
+the suite's host sees a new folder only at its next heartbeat rescan, so a row
+that makes one mid-run sees no desk. Use an existing desk's folder. A row
+that deletes a folder puts it back with its `.mcp.json`, or a later section
+goes red on something unrelated: a 409 on leaving quinn, read as
+"unexplained" for an afternoon until 10 of 10 repeat runs on both trees
+cleared it. The host doesn't drop the desk within 30 s of its folder going,
+so don't wait for that.

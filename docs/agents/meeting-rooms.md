@@ -286,6 +286,13 @@ with the window that opened it (the app's half, `outlivesOpener`):
   app keeps no list of rooms. A browser opens nothing by itself (a popup
   needs a click there), and its box is a click away. The app has no popup
   blocker (desktop-dev, msg 3710), so the open needs no gesture.
+  **When it opens** (0.19.10, R1): the first poll comes before the wait
+  ends, so the room opens on the second, about 4 to 5 s after the app's
+  start on a Mac (+4.4 s on the mini, on 0.19.8 → 0.19.9 too) and 18 s
+  after Restart to Update's press on the Pi. A walk waits up to 10 s for
+  the window. One look at 4 s read "not back", and it cost a ruling, a
+  reproduction and a Linux run (`rounds/0.19.10.md`). A meeting made by
+  route (`standing`, the phone's) is never opened by itself.
 
 `check-meeting-held.mjs` in **verify-ui-change** is the page (with popups
 allowed, as in the app), `mutants-meeting-held.page.json` beside it, and

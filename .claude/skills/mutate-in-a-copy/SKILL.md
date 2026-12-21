@@ -62,6 +62,14 @@ node .claude/skills/mutate-in-a-copy/run-mutants.mjs /tmp/mutants.json > /tmp/mu
 # [["a pill is not the restore control", "floor", "src/ui/app.js", "data-act=\"unarchive\" data-channel", "data-act=\"restore\" data-channel"], …]
 ```
 
+**Give a background batch its whole time.** A background command's
+`timeout` is its whole life, and the default 600000 ms kills a batch with
+its control unrun. Each test:host mutant takes 8 to 10 min, and so does
+its control (0.19.10: 623 s, 471 s, then the control 465 s). Two host
+mutants with `--control` need about 30 min, so start them with
+`run_in_background` and `timeout: 3600000`. This was in 0.19.9's record,
+was missed, and was paid for again in 0.19.10.
+
 **Red at the old SHA, and batches, are [`run-batches.mjs`](run-batches.mjs).**
 A task that asks for "a named test, red at <sha>" wants the new tests run
 against the old code. `--base <sha> --base-paths host/ --base-suite host`
@@ -716,6 +724,10 @@ desks of its own. The whole suite is still run once on the change.
 Not "a new team, made in one go" (and so not P16's rows): it reads
 `localCfg` from an earlier section and throws ReferenceError alone, so its
 mutants need whole test:host runs (mobile-dev, 0.19.9).
+It prints only its verdict lines and stops after a red baseline, so a probe
+that logs from the copy shows nothing: append to a file
+(`fs.appendFileSync('/tmp/x.out', …)`). A control that needs its own
+mutation goes in a separate copy (core-mac-mini, 0.19.10 K5).
 
 ```
 .claude/skills/mutate-in-a-copy/host-section.sh "a file that will not come" \
@@ -738,7 +750,10 @@ while a fix is being shaped; the whole suite still runs once at the end.
 test:seats and test:update with this tree's host on its board, then its host on
 this tree's board (about 20 minutes, a step of every release: **lead-a-round**).
 A red there is read against the old suite first: v0.18.6's test:host has a race
-of its own (CLAUDE.md, "Released as v0.19.2").
+of its own (CLAUDE.md, "Released as v0.19.2"). Against v0.19.8, the new-host
+half has one known red: "with no shell (Windows), the command runs as it is".
+Its expected options have no `windowsHide`, which 0.19.9's W1 added. That
+row is old, not a regression, and every mix against v0.19.8 shows it.
 
 **A row that samples must outlast what decides it.** A row watched for 1.8 s a
 thing the board settles on a 2 s sweep, so its mutant was green. Read the timer

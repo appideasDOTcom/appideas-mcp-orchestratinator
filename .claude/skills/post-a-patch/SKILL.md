@@ -199,3 +199,18 @@ in minutes:
 - **The review threads are answered when the patch is handed over**, with
   the patch's sha256 in the thread, and left unresolved: QA resolves them
   on its re-measure (`gh api …/pulls/<n>/comments/<id>/replies -f body=…`).
+
+## Reading someone else's patch without running it (core-pi, 0.19.9 and 0.19.10)
+
+A reader with no Node (the Pi) checks the sha256, runs `git apply --check` on
+the base, and reads the hunks. A patch sent by `send_file` lands in the
+reader's app uploads (on the Pi
+`~/.config/Orchestratinator/guest-hosts/uploads/<id>/`). The findings came from
+code just **outside** the hunk, not the hunk itself:
+- what a changed function's callers do with its result (`claimName`'s
+  dropped aliases);
+- what a read creates as a side effect (`ensurePersona` making a seat row);
+- the guest fence in `src/relay.js` for any new route or field;
+- the two version mixes: an old host under the new board, and the reverse.
+The report lists each finding with file:line and the smallest fix. Eight of
+0.19.10's findings were fixed as add-ons before the walk tree.

@@ -587,9 +587,9 @@ operator's live floor.
   (needs `take`, `browsed`) and the sign-in ones (`soMark`). So does
   test/floor.mjs's "the name a desk already carries" (`folders`). Their
   mutants run as a whole suite in a copy.
-- Under `SHELL=/bin/bash` on a Mac one test:host row is red with nothing
-  mutated ("a Claude Code that is not there is said as that…"): bash 3.2
-  exits 126 for a missing full path (`docs/backlog.md`). And the Q2 mutant
+- bash 3.2 and /bin/sh exit 126 for `exec` of a missing path, zsh 127.
+  host/desk.js reads both (0.19.10, K4), and the "Claude Code missing from
+  where the host looks" section runs once under each shell. The Q2 mutant
   (the `.zshenv` host without `SHELL=/bin/zsh`) can go red only in a run
   with `SHELL=/bin/bash`.
 - A copy rebuilt from patches needs `git tag v<last> HEAD` before

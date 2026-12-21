@@ -558,6 +558,62 @@ header. This section covers how it was measured, so it can be measured again.
   LF. check-host applies with `core.autocrlf=false`. A CRLF diff fails
   ("patch does not apply") even where `git apply --ignore-whitespace` took it.
 
+### What 0.19.10 taught (core-windows, e3-pc15, Claude Code 2.1.346, Node 24)
+
+- **A desk's real command line, read by CIM, is the desk's line on both
+  installs.** Native: `C:/Users/…/claude.exe -p --input-format stream-json
+  --output-format stream-json --verbose --permission-prompt-tool stdio
+  --replay-user-messages`. Through a `.cmd` that cmd.exe runs, the roster pid
+  is claude.exe, with the same line and the path quoted; the host's child is
+  cmd.exe. `deskLine` (host/claude.js) matches both. Reading it again: start
+  `new Agent({ cwd, claude })` from a scratch tree, find the roster file
+  whose `cwd` is that folder, and run `(Get-CimInstance Win32_Process -Filter
+  'ProcessId=<pid>').CommandLine`. A desk killed by taskkill /F leaves its
+  `sessions/<pid>.json`, so delete the probe's file afterwards, by its pid.
+- **One CIM read of every process** (`Get-CimInstance Win32_Process |
+  % { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId,
+  $_.CreationDate.ToFileTimeUtc() }`) exits 0, with about 250 rows, even for
+  processes it cannot open. That is what `startedBelow` stands on.
+- **A PowerShell that fails with a status, for a test:** copy
+  `process.execPath` to `<dir>/powershell.exe` and put only `<dir>` on PATH.
+  It is node, and exits 9 on PowerShell's arguments. An empty PATH dir gives
+  ENOENT instead (a string code). Each is a different kind of failure, and
+  test:claude has a row for each.
+- **A gone pid's CIM query exits 0 with an empty line**, where `ps -p` on a
+  Mac exits 1. So on Windows an exit status is a failure, and off Windows it
+  is an answer (commandLineOf). A row about "an exit status is an answer"
+  can only go red on a Mac.
+- **Real wrapper chains, for an ancestry check:**
+  - `cmd.exe /d /s /c` with `windowsVerbatimArguments` needs the whole line
+    in one more pair of quotes (`""C:\…\node.exe" -e "…" -- -p"`). Without
+    them, /s strips the first and last quote and nothing starts.
+  - Git's `bin/bash.exe` starts `usr/bin/bash.exe`, which `exec`s the
+    program as its own child, so there are two bash hops above node.
+  - A probe that walks children should skip `conhost.exe` and not take the
+    first child it finds.
+- **A watcher that matches command lines matches itself** when its own
+  PowerShell line contains the word it looks for. Write it as
+  `-match 'Encoded[C]ommand'`.
+- **On Windows a pipe is async**, so `console.log(...)` then
+  `process.exit(0)` loses the line. Let the process end by itself: unref the
+  long timers (`setTimeout(r, 600000).unref()`).
+- **A probe's leftover timer keeps a runner alive.** tunnel-n7's run.mjs
+  waited out its `wait(600000)` after printing (fixed in 0.19.10). Under
+  `timeout N … | tail -1` that reads as a hang with no output.
+- **Edit scripts for scratch trees keep each file's line endings:** read,
+  turn `\r\n` into `\n`, edit, and write back with CRLF only if the file had
+  it. Python is not on this PC; use node for edits (`fs` replace with a
+  "missing" throw, so an anchor that moved fails loudly).
+- **A patch for check-host or for the Mac** is
+  `git diff | tr -d '\r'`, checked with `git apply --check` on a CR-stripped
+  `git archive` of the base. A scratch git repo made from a CRLF archive
+  shows whole-file diffs after `git apply`; that is autocrlf, not the patch.
+- **The tunnel rig with a round trip** (`tunnel-n7/`, `run.mjs … <MB>
+  <RTT>`): 24 runs at 40 MB took about 45 min on the PC. Run it in the
+  background and read `matrix.out`. A real pull through the dev service is
+  `pull.mjs` with the service developer's `kit.env`; delete the kit when the
+  measuring ends.
+
 ## VS Code on a Mac: which window took the link, and what opened
 
 `vscode-mac/` (0.18.6, 2026-12-12) presses the host's own `openInEditor` and

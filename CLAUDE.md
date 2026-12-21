@@ -460,7 +460,8 @@ How a release reaches the live clone, and why it is two folders, is
   messages sat above them. With no id to hand, pass a `since` far above
   any id (`99999999`): the board answers `since_ahead` and reads from its
   own record of what you were given, which is exactly the unread
-  (measured 2026-11-24).
+  (measured 2026-11-24). Poll from the last `cursor` returned, never from
+  the id of a message you just sent: what arrived in between sits below it.
 - **A task's closing note is read from the activity feed, not from
   `list_tasks`.** `status: "done"` on this channel runs past the tool's
   output limit, and an open list no longer has the task. So:

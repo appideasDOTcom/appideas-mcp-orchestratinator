@@ -214,3 +214,11 @@ with a desk on a floor in `guestFloors`, and `last` only the asker's own
 operator's. A new field that names agents, floors or folders is checked
 the same way, with a `sign(guest())` row in test:service beside the
 owner's.
+
+**A host's refusal of a guest's seat** (0.19.10, K2): `applyHostEvent`'s
+ownership check drops a host error about a desk with no row, and a guest's
+away seat with no beside has none. So an error about a take carries
+`taking: {channel, agent}`, and the board settles the take (`noteTake`, mode
+`seat`) before that check. The page reads it through `GET /api/floor/take`
+when the seat has no beside. A new refusal from the host for a seat carries
+`taking` too, or the guest sees only the dialog's 90 s timeout.
