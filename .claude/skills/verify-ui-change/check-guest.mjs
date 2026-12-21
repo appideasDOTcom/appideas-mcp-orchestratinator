@@ -424,6 +424,28 @@ const away = JSON.parse(await g.evalJs(`(async () => {
 })()`));
 ok(JSON.stringify(away.seat) === '["New desk here",false,""]' && /Release/.test(away.take) && !away.sentences, 'a guest has New desk here beside Release for a folder on her own board, with no added sentence', away);
 ok(JSON.stringify(away.sent) === '{"seat":true,"from_board":null,"agent":"solo","channel":"beta"}', 'and it asks for a seat, naming no release', away.sent);
+// Sent for real, and refused by her host (0.19.10 K2): the seat has no
+// desk beside it on this board, so the dialog read only its 90 s timeout.
+// Her host is registered with the folder and seats for this row (the
+// runner's loop registers it with neither every 20 s), and its refusal is
+// posted through her hop as sit() says it, on the seat's own names.
+{
+  // The runner starts the check from the directory it serves.
+  const proto = JSON.parse((await import('node:fs')).readFileSync('package.json', 'utf8')).protocol;
+  const gh = `http://localhost:${process.env.GHOP}`;
+  const reg = await fetch(`${gh}/api/host/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ host_id: 'op_guest~mac', name: 'gails-mac', turns: true, signin: true, signed_out: false, seats: true, release: true, protocol: proto, roots: ['/g'],
+    folders: [{ path: '/g/solo', name: 'solo', depth: 1, bound: { channel: 'mine', agent: 'solo', scope: 'local', board: 'http://127.0.0.1:6724' }, other_board: 'http://127.0.0.1:6724' }],
+    desks: [{ channel: 'beta', agent: 'gwen', cwd: '/g/gwen', window: 'gwen-window' }] }) });
+  ok(reg.status === 200, 'the fixture: her host lists the folder, bound to her own board, and says it seats', reg.status);
+  await g.evalJs(`(() => { ui.deskForm.error = null; renderDeskDialog(); document.querySelector('dialog[open] [data-do="desk-seat"]').click(); })()`);
+  const asked = await until(g, `/Asked gails-mac for a new desk for solo/.test(document.querySelector('dialog[open] .dlg-note')?.textContent ?? '')`, 'the dialog waits for her host', 8000).then(() => true, () => false);
+  ok(asked, 'New desk here is taken by the board, and the dialog waits for her host', await g.evalJs(`document.querySelector('dialog[open]')?.textContent.replace(/\\s+/g, ' ').slice(0, 200) ?? 'no dialog'`));
+  await fetch(`${gh}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ host_id: 'op_guest~mac', events: [{ type: 'error', channel: 'beta', agent: 'solo', code: 'seat_refused', message: 'refused: /g/solo does not exist', taking: { channel: 'beta', agent: 'solo' } }] }) });
+  const t0 = Date.now();
+  const said = await until(g, `/refused: \\/g\\/solo does not exist/.test(document.querySelector('dialog[open] .dlg-err:not([hidden])')?.textContent ?? '')`, 'the refusal in the dialog', 10000).then(() => true, () => false);
+  ok(said, 'her host refusing it is said in the dialog in its words, at once and not after 90 s', `${Date.now() - t0} ms; ${await g.evalJs(`document.querySelector('dialog[open]')?.textContent.replace(/\\s+/g, ' ').slice(0, 240) ?? 'no dialog'`)}`);
+  await g.shot(`${shots}/guest-seat-refused.png`, 'dialog[open]');
+}
 await g.key('Escape');
 
 console.log('\na guest\'s card grows and shrinks, and the page follows with no reload (#69)');

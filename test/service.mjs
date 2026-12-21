@@ -1444,6 +1444,30 @@ try {
         const n = (await read(path, guest())).names ?? {};
         eq(['pdev', 'zeta-secret', 'odev', 'gdev'].map((a) => Object.hasOwn(n, a)), [false, false, true, true], `a guest's ${path}: the names of agents on its building's floor, none of the private floor's`);
       }
+      // Two more of the cases QA's reader probed at 84e6825 (0.19.10, Q4),
+      // kept here so the suite holds them: a second guest whose card opens
+      // another building, and a saved name with no desk record behind it (an
+      // agent_profile row with no personas row: what a board that carried
+      // agent_names over has), which no floor can show a guest.
+      const away = (await json(await post(B, '/api/admin/building/create', { name: 'Away' }))).body.id;
+      await floor(B, 'away-floor');
+      await post(B, '/api/admin/floor/building', { channel: 'away-floor', building: away });
+      const hana = owner({ op: 'op_h', name: 'Hana', role: 'guest', buildings: [away] });
+      const hInit = await fetch(`${B}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-orchestratinator-key': KEY, 'x-channel': 'away-floor', 'x-agent': 'hdev', ...hdr(hana) }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) });
+      const hSid = hInit.headers.get('mcp-session-id'); await hInit.text();
+      await (await fetch(`${B}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-orchestratinator-key': KEY, 'x-channel': 'away-floor', 'x-agent': 'hdev', 'mcp-session-id': hSid, ...hdr(hana) }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'send_message', arguments: { body: 'hello from away' } } }) })).text();
+      {
+        const { default: Database } = await import('better-sqlite3');
+        const raw = new Database(DBS[1]);
+        try { raw.prepare(`INSERT INTO agent_profile (agent, persona) VALUES ('ghost-saved', 'Ghost Name')`).run(); } finally { raw.close(); }
+      }
+      await read('/api/floor');
+      const gail = (await read('/api/floor/folders', guest())).names ?? {};
+      const hers = (await read('/api/floor/folders', hana)).names ?? {};
+      const mine = (await read('/api/floor/folders')).names ?? {};
+      eq(['hdev', 'ghost-saved'].map((a) => Object.hasOwn(gail, a)), [false, false], 'Gail is given neither the other building\'s agent nor a saved name with no desk');
+      eq(['hdev', 'odev', 'gdev', 'pdev', 'ghost-saved'].map((a) => Object.hasOwn(hers, a)), [true, false, false, false, false], 'a second guest, on another building, is given its own floor\'s agent alone');
+      eq([mine['ghost-saved'], Object.hasOwn(mine, 'hdev')], ['Ghost Name', true], 'the owner is given both');
     }
   }
 
@@ -2025,6 +2049,14 @@ try {
     const r = await take({ host_id: 'op_seat~mac', path: '/s/solo', channel: 'open-floor', agent: 'solo', seat: true }, casey());
     eq([r.status, r.body?.mode, r.body?.agent], [200, 'seat', 'solo'], 'a guest seats it, under the agent\'s name, naming no release');
     eq((await work('op_seat~mac', casey())).map((w) => [w.kind, w.agent, w.payload?.beside]), [['seat', 'solo', null]], 'and its host is asked for a seat, beside no desk of this board\'s');
+    // Its host refusing it, as sit() says it with no desk beside (0.19.10
+    // K2): on the seat's own names, which have no row here, so the line is
+    // dropped, and before this the guest's dialog read only its timeout.
+    const takeOf = async (agent) => (await json(await fetch(`${B}/api/floor/take?host_id=op_seat~mac&channel=open-floor&agent=${agent}`, { headers: hdr(casey()) }))).body?.take ?? null;
+    eq((await takeOf('solo'))?.state, 'asked', 'the board remembers the seat as a take its host has');
+    await post(B, '/api/host/events', { host_id: 'op_seat~mac', events: [{ type: 'error', channel: 'open-floor', agent: 'solo', code: 'seat_refused', message: 'refused: /s/solo does not exist', taking: { channel: 'open-floor', agent: 'solo' } }] }, { 'x-orchestratinator-key': KEY, ...sign(casey()) });
+    const said = await takeOf('solo');
+    eq([said?.state, said?.error, said?.code], ['refused', 'refused: /s/solo does not exist', 'seat_refused'], 'and the guest reads its host\'s refusal there, in the host\'s words');
     // odev on open-floor is the owner's (the section on whose a desk is).
     const t = await take({ host_id: 'op_seat~mac', path: '/s/odev', channel: 'open-floor', agent: 'odev', seat: true }, casey());
     eq([t.status, t.body?.agent], [200, 'odev-2'], 'a name the owner holds there is numbered');

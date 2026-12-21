@@ -1,0 +1,58 @@
+[
+ [
+  "K4: bash 3.2 and /bin/sh exit 126 for a missing Claude Code, read as an ordinary end",
+  "host",
+  "host/desk.js",
+  "const missing = e.code === 127 || e.code === 126 || !!e.error;",
+  "const missing = e.code === 127 || !!e.error;"
+ ],
+ [
+  "K5: an old host's line after a names reconnect is said anyway",
+  "rename",
+  "src/floor.js",
+  "          if (renew.host_id === hostId && Date.now() <= renew.until) break;",
+  "          if (renew.host_id === hostId && Date.now() <= renew.until) { /* said */ }"
+ ],
+ [
+  "K5: every host read as one from before 0.19.9",
+  "rename",
+  "src/floor.js",
+  "  if (!m) return false;\n  const [a, b, c]",
+  "  if (!m) return true;\n  const [a, b, c]"
+ ],
+ [
+  "K5: the line is left out every time, not once",
+  "rename",
+  "src/floor.js",
+  "          live.oldRenews.delete(key);\n          if (renew.host_id",
+  "          if (renew.host_id"
+ ],
+ [
+  "K5: the host's version is not kept at registration",
+  "rename",
+  "src/floor.js",
+  "        version: str(req.body?.build?.version) ?? null,",
+  "        version: null,"
+ ],
+ [
+  "K2: a seat is not remembered as a take",
+  "seats",
+  "src/floor.js",
+  "      noteTake(live, hostRow.host_id, { path, channel, agent: id, mode: 'seat' });\n",
+  "\n"
+ ],
+ [
+  "K2: the host names no take on a seat's refusal",
+  "seats",
+  "host/index.js",
+  "message: said, taking: { channel, agent } }, true);\n    };\n    if (!path) return fail(",
+  "message: said }, true);\n    };\n    if (!path) return fail("
+ ],
+ [
+  "K2 (service): a seat is not remembered as a take",
+  "service",
+  "src/floor.js",
+  "      noteTake(live, hostRow.host_id, { path, channel, agent: id, mode: 'seat' });\n",
+  "\n"
+ ]
+]

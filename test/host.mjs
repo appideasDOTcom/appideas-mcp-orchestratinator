@@ -4458,17 +4458,21 @@ process.stdout.write(JSON.stringify(r));
   /* ── Claude Code missing from where the host looks (task 341 C2h) ───────────
    * Measured with a real host and ORCH_HOST_CLAUDE pointing nowhere: the shell
    * said "no such file or directory" (exit 127), and the desk said "The next
-   * message starts it again", which it never would. Said as what it is. */
+   * message starts it again", which it never would. Said as what it is.
+   * Under each shell a Mac has: zsh's `exec` of a missing path exits 127,
+   * bash 3.2's and /bin/sh's 126 (0.19.10 K4), and the row ran only under
+   * the SHELL of whoever ran the suite, so it went red under bash alone. */
   console.log('\n  Claude Code missing from where the host looks');
-  {
-    const root = `${FIX}/missing-root`;
-    mkdirSync(`${root}/m1`, { recursive: true });
-    writeFileSync(`${root}/m1/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'missing-1', 'X-Orchestratinator-Key': KEY } } } }));
-    const h = startHost('host-test-missing', { ORCH_HOST_ROOTS: root, ORCH_HOST_CLAUDE: `${FIX}/no-such-claude` });
-    assert(await until(async () => (deskOf(await floor(), 'missing-1')?.hosted?.live ? true : null), 20000), 'the fixture: the desk is live on its host');
-    eq((await chat('missing-1', 'anyone there?')).status, 200, 'the fixture: the message is taken by the board');
-    const said = await until(async () => (((await turns('missing-1')).rows ?? []).find((r) => r.role === 'error' && /Claude Code/.test(r.text ?? '')) ?? null), 20000);
-    assert(!!said && /could not be started on this machine/.test(said.text) && !/next message starts it again/.test(said.text), 'a Claude Code that is not there is said as that, never as "the next message starts it again"', said?.text);
+  for (const [n, shell] of [[1, '/bin/zsh'], [2, '/bin/bash']]) {
+    const root = `${FIX}/missing-root-${n}`;
+    const agent = `missing-${n}`;
+    mkdirSync(`${root}/m${n}`, { recursive: true });
+    writeFileSync(`${root}/m${n}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': agent, 'X-Orchestratinator-Key': KEY } } } }));
+    const h = startHost(`host-test-missing-${n}`, { ORCH_HOST_ROOTS: root, ORCH_HOST_CLAUDE: `${FIX}/no-such-claude`, SHELL: shell });
+    assert(await until(async () => (deskOf(await floor(), agent)?.hosted?.live ? true : null), 20000), `the fixture: the desk is live on its host (${shell})`);
+    eq((await chat(agent, 'anyone there?')).status, 200, `the fixture: the message is taken by the board (${shell})`);
+    const said = await until(async () => (((await turns(agent)).rows ?? []).find((r) => r.role === 'error' && /Claude Code/.test(r.text ?? '')) ?? null), 20000);
+    assert(!!said && /could not be started on this machine/.test(said.text) && !/next message starts it again/.test(said.text), `a Claude Code that is not there is said as that, never as "the next message starts it again" (${shell})`, said?.text);
     h.kill('SIGTERM');
     await sleep(300);
   }

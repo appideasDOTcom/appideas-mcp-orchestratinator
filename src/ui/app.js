@@ -3508,8 +3508,8 @@ function refusalOf(status, body) {
 }
 function refusalWords(ref, machine) {
   // The desktop's words for a guest (guest-sessions.ts) and the phone's.
-  if (ref?.code === 'sharing_paused') return 'Its owner has paused sharing. Nothing has been deleted.';
-  if (ref?.code === 'invitation_paused') return 'Its owner\u2019s invitations are paused until their plan is renewed.';
+  if (ref?.code === 'sharing_paused') return 'The owner has paused sharing. Nothing has been deleted.';
+  if (ref?.code === 'invitation_paused') return 'The owner\u2019s invitations are paused until their plan is renewed.';
   if (ref?.several) return `All your seats are in use. To use ${machine ? machine : 'this board\u2019s computer'} from here, choose Move seat here in its Orchestratinator app\u2019s Settings.`;
   const where = ref?.licensed?.name ?? 'another computer';
   const offline = ref?.licensed?.name && ref.licensed.online === false ? ', which is offline' : '';
@@ -3921,7 +3921,7 @@ el.dlgBody.addEventListener('click', (e) => {
         const before = beside ? await lastTurnIdOf(beside.channel, beside.agent) : null;
         const r = await floorPost('desk', body);
         if (r.channel) body.channel = r.channel;
-        await waitForSeat({ channel: body.channel, agent: r.agent ?? body.agent, beside }, before, hostName);
+        await waitForSeat({ channel: body.channel, agent: r.agent ?? body.agent, beside, host_id: body.host_id }, before, hostName);
         await window.floorOpenDesk?.(body.channel, r.agent ?? body.agent, { follow: true });
       });
       break;
@@ -5131,6 +5131,16 @@ async function waitForSeat(seat, beforeId, host) {
       const out = seatOutcome(await floorNow(), seat, beforeId);
       if (out === 'seated') return;
       if (out?.refused) throw new Error(out.refused);
+      // With no desk beside it (a folder bound to another instance) a
+      // refusal has nowhere on this board to be said but the board's record
+      // of the take (0.19.10 K2): read there, in the host's words, as the
+      // line beside is.
+      if (!seat.beside && seat.host_id) {
+        const q = `host_id=${encodeURIComponent(seat.host_id)}&channel=${encodeURIComponent(seat.channel)}&agent=${encodeURIComponent(seat.agent)}`;
+        const got = await fetch(`./api/floor/take?${q}`, { headers: { accept: 'application/json' } }).then((r) => r.json()).catch(() => null);
+        const took = takeOutcome(got?.take);
+        if (took?.refused) throw new Error(took.refused);
+      }
       if (Date.now() > until) {
         throw new Error(`No new desk on ${seat.channel} and no refusal from ${host ?? 'the host'} after ${MOVE_WAIT_MS / 1000}s. It may yet arrive.`);
       }

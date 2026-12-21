@@ -559,6 +559,28 @@ try {
   await op('/api/floor/desk/leave', { channel: SA, agent: lostOn });
   await until(async () => ((await desk(SA, lostOn)) ? null : true), 10000);
 
+  // A seat the host refuses is filed against the take (0.19.10 K2): a seat
+  // a guest asks for on a folder bound to its own board has no desk beside
+  // it on this board to say the refusal on, and its dialog read only its
+  // 90 s timeout. The folder is gone by the time the host reads it, the
+  // one refusal a seat here can be brought to without another host.
+  {
+    // rae's folder, which no section after this one uses.
+    const GONE = OTHER;
+    const listed = await until(async () => ((await desk(SA, 'rae'))?.hosted?.live ? true : null), 20000);
+    assert(!!listed, 'the fixture: a folder that is a desk');
+    rmSync(GONE, { recursive: true, force: true });
+    r = await op('/api/floor/desk', { host_id: 'seats-host', path: GONE, channel: SB, agent: 'rae', seat: true });
+    eq([r.status, r.body.mode], [200, 'seat'], 'the fixture: the board takes New desk here for it, from what the host last listed');
+    const took = await until(async () => { const t = (await (await json(`/api/floor/take?host_id=seats-host&channel=${SB}&agent=${r.body.agent}`)).json()).take; return t?.state === 'refused' ? t : null; }, 15000);
+    assert(!!took && /does not exist/.test(took.error ?? '') && took.code === 'seat_refused', 'a seat the host refuses is the take\'s refusal, in the host\'s words, for the dialog to read', took);
+    eq(starts().filter((s) => s.me?.agent === r.body.agent).length, 0, 'and nothing was started');
+    // And put back as the fixture made it, so no later section meets a
+    // folder gone from under a desk.
+    mkdirSync(GONE, { recursive: true });
+    writeFileSync(`${GONE}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': SA, 'X-Agent': 'rae', 'X-Orchestratinator-Key': KEY } } } }, null, 2));
+  }
+
   console.log('\n  leaving one of them');
   const pid2 = startsOf('quinn-2').at(-1)?.pid;
   assert(alive(pid2), 'the second session\'s process is running', pid2);

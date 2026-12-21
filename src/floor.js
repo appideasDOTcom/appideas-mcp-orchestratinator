@@ -404,6 +404,29 @@ function settleTake(live, hostId, channel, agent, word) {
   return true;
 }
 
+/**
+ * What a host from before 0.19.9 says on a desk once it has reconnected the
+ * desk's tools: the sentence of Desk.reconnect() as v0.17.0 to v0.19.8 wrote
+ * it (host/desk.js there, read from the tags, not retyped). Such a host does
+ * not read `reconnect {names: true}` (reconnectRenamed) and runs its plain
+ * reconnect instead, which renames the desk's tools as the 0.19.9 one does
+ * but says that "the tools had lost the board", which they had not (0.19.10
+ * K5; core-mac-mini's version mixes, 0.19.9). So the board leaves out that
+ * one line, from that host, for that desk, within OLD_RENEW_MS of its own
+ * ask. A text match only because those hosts are released and cannot
+ * change; the board says nothing a 0.19.9 host's own reconnect writes
+ * otherwise, and never this line for a reconnect the board did not ask.
+ */
+const OLD_RECONNECT_SAID = "the desk's tools had lost the board, so the host reconnected them to ";
+const OLD_RENEW_MS = 30_000;
+/** A host's build below 0.19.9, by the version it registered with. None said is not taken as old. */
+export function readsNoNames(version) {
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(version ?? ''));
+  if (!m) return false;
+  const [a, b, c] = m.slice(1).map(Number);
+  return a === 0 && (b < 19 || (b === 19 && c < 9));
+}
+
 const secondsSince = (isoStr, nowMs) => {
   const at = isoStr ? Date.parse(isoStr) : NaN;
   return Number.isFinite(at) ? (nowMs - at) / 1000 : Infinity;
@@ -3536,6 +3559,10 @@ export function createLive() {
   /** A second session being closed because it is in no meeting room now:
    *  when the host was asked, so it is asked once and not at every poll. */
   const closing = new Map();       // deskKey -> ms
+  /** A renamed desk's reconnect asked of a host from before 0.19.9, which
+   *  does not read `names` (reconnectRenamed): the desk's line it writes for
+   *  that reconnect is not said (OLD_RECONNECT_SAID). */
+  const oldRenews = new Map();     // deskKey -> { host_id, until }
   /** Open meeting rooms the sweep found silent: when it first looked, and
    *  the touch it was silent since (sweepTwins' `stillWatched`). */
   const unheard = new Map();       // room id -> { at, live_at }
@@ -3587,6 +3614,7 @@ export function createLive() {
   const handedEmpty = new Set();   // deskKey
   return {
     takes,
+    oldRenews,
     waiting,
     workedAt,
     noteWorked,
@@ -4209,6 +4237,13 @@ function applyHostEvent(store, live, hostId, ev) {
       // records. Its own role, with the tag in tool_name as the label, so no
       // surface can attribute the system's words to the person.
       else if (role === 'context') {
+        // The line an old host writes for a renamed desk's reconnect the
+        // board asked of it (OLD_RECONNECT_SAID): once, then said as ever.
+        const renew = live.oldRenews?.get(key);
+        if (renew && str(ev.tool_name) === 'host' && String(ev.text ?? '').startsWith(OLD_RECONNECT_SAID)) {
+          live.oldRenews.delete(key);
+          if (renew.host_id === hostId && Date.now() <= renew.until) break;
+        }
         turn('context', ev.text, str(ev.tool_name));
         // The boundary the transcript writes at a compaction's end is the
         // receipt for one the hooks never finished reporting.
@@ -5814,6 +5849,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         // Its home folder and path separator, for New team's Folders line
         // (`~/Documents/orchestratinator/<team>/` on a Mac, the real path on Windows).
         home: isAbsPath(str(req.body.home) ?? '') ? str(req.body.home) : null, sep: req.body.sep === '\\' ? '\\' : '/',
+        // The build it runs, for what a host from before 0.19.9 says on a
+        // renamed desk's reconnect (readsNoNames, 0.19.10 K5).
+        version: str(req.body?.build?.version) ?? null,
         // Its Documents folder, which on Windows may be OneDrive's (0.17.13):
         // where a team is made when none is chosen. A host from before says
         // none, and the page puts Documents under its home as before.
@@ -7524,9 +7562,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   }
 
   /** The line a renamed desk is told (SPEC C5, site-designer's words, wholly one tag so it is a quiet line). */
-  function renameNoticeText(kind, from, to, agent) {
+  function renameNoticeText(kind, from, to, agent, { aliased = true } = {}) {
     const what = kind === 'channel' ? `This floor is now ${to} (was ${from}).` : `You are now ${to} (was ${from}) on this floor.`;
-    const tail = kind === 'channel'
+    // Without the alias (a take claimed the old name before the line was
+    // said: untellOldName), the half about the old name reaching it would be
+    // false, so it goes.
+    const tail = !aliased ? 'Update your docs to the new name.' : kind === 'channel'
       ? `Update your docs to the new name; messages and calls that still name ${from} reach it.`
       : `Update your docs to the new name; messages to ${from} still reach you.`;
     return `<board-rename>${what} ${tail} Your board tools already speak as ${kind === 'channel' ? `${to}/${agent}` : to}. This note needs no reply.</board-rename>`;
@@ -8437,7 +8478,33 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const a = agent ? store.resolveAlias(channel, agent).agent : agent;
     if (agent && a !== agent) { store.dropAlias(channel, agent); dropped.push({ channel, agent, to: a }); }
     reconnectRenamed(dropped, leaving);
+    untellOldName(dropped);
     return dropped;
+  }
+
+  /**
+   * A renamed desk's line not yet said (it is said when its Claude Code next
+   * runs: noticeRenames) loses "messages to <old> still reach you" once a
+   * take claims the old name: from then on they reach the new holder. Seen
+   * on real Claude Code in 0.19.9 (desktop-mac-mini, R2's walk): a take 3 s
+   * into the renamed desk's 30 s turn, the line said 3 s after the take.
+   * Only a line still in the board's own words is rewritten; one said
+   * already was true when it was said. A take the host then refuses puts
+   * the alias back (noteTake) and not the half: the line says less than is
+   * true, never more.
+   */
+  function untellOldName(dropped) {
+    if (!dropped.length) return;
+    const owed = store.listNotices?.() ?? [];
+    for (const d of dropped) {
+      const kind = d.agent == null ? 'channel' : 'agent';
+      for (const n of owed) {
+        if (kind === 'channel' ? n.channel !== d.to : (n.channel !== d.channel || n.agent !== d.to)) continue;
+        const from = kind === 'channel' ? d.channel : d.agent;
+        const was = renameNoticeText(kind, from, d.to, n.agent);
+        if (n.text === was) store.setNotice?.(n.id, renameNoticeText(kind, from, d.to, n.agent, { aliased: false }));
+      }
+    }
   }
 
   /**
@@ -8476,6 +8543,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       if (asked.has(k)) continue;
       asked.add(k);
       store.enqueueHostWork(d.host_id, d.channel, d.agent, 'reconnect', { names: true });
+      if (readsNoNames(live.folders.get(d.host_id)?.version)) live.oldRenews.set(k, { host_id: d.host_id, until: nowMs + OLD_RENEW_MS });
       live.wake(d.host_id);
     }
   }
@@ -8579,6 +8647,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       // board's to record or to act on (away): no `beside`.
       store.logAdmin(channel, 'desk.take', { target: id, detail: `a new desk at ${path}, ${away ? `of ${base}, which it has on another instance` : `beside ${folder.bound.channel}/${base}`}${via ? ` — ${via}` : ''}` });
       store.wakeChannel(channel, `a desk was taken on it: ${id}`, 'operator');
+      // Remembered as a take, so `GET /api/floor/take` has the host's word
+      // on it: a seat with no `beside` (away) has no desk here its refusal
+      // could be said on (0.19.10 K2). `made` stays false: the name a seat
+      // takes is a twin or an agent of the floor, kept as before.
+      noteTake(live, hostRow.host_id, { path, channel, agent: id, mode: 'seat' });
       store.enqueueHostWork(hostRow.host_id, channel, id, 'seat', {
         path, channel, agent: id, beside: away ? null : { channel: folder.bound.channel, agent: base },
         open, queued_at: new Date(nowMs).toISOString(),

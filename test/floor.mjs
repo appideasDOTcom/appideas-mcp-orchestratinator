@@ -1906,7 +1906,7 @@ try {
     eq([m.refusalOf(403, { error: 'sharing_paused' })?.code, m.refusalOf(403, { error: 'invitation_paused' })?.code, m.refusalOf(503, { error: 'sharing_paused' })],
       ['sharing_paused', 'invitation_paused', null], 'N1: a 403 sharing_paused or invitation_paused is a refusal; another status is not');
     eq([m.refusalWords(m.refusalOf(403, { error: 'sharing_paused' }), 'Studio Mac'), m.refusalWords(m.refusalOf(403, { error: 'invitation_paused' }), 'Studio Mac')],
-      ['Its owner has paused sharing. Nothing has been deleted.', 'Its owner\u2019s invitations are paused until their plan is renewed.'], 'N1: each in its own words');
+      ['The owner has paused sharing. Nothing has been deleted.', 'The owner\u2019s invitations are paused until their plan is renewed.'], 'N1: each in its own words');
     eq(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 5 } }).several, false, 'a count with no used is not read as all in use');
     eq(m.refusalWords(m.refusalOf(403, { error: 'license_elsewhere', licensed_board: lb, seats: { total: 1, used: 1, boards: [lb] } }), 'Studio Mac'),
       'Your seat is on Studio PC. To use Studio Mac from here, choose Move seat here in its Orchestratinator app\u2019s Settings.', 'one license under v32: today\'s sentence');

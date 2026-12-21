@@ -349,7 +349,8 @@ export function makeRenamer(db, logAdmin) {
   const addNotice = (channel, agent, text) => db.prepare('INSERT INTO rename_notices (channel, agent, text) VALUES (?, ?, ?)').run(channel, agent, text).changes;
   const listNotices = () => db.prepare('SELECT rowid AS id, channel, agent, text FROM rename_notices ORDER BY rowid').all();
   const dropNotice = (id) => db.prepare('DELETE FROM rename_notices WHERE rowid = ?').run(id).changes;
+  const setNotice = (id, text) => db.prepare('UPDATE rename_notices SET text = ? WHERE rowid = ?').run(text, id).changes;
 
   return { resolveAlias, hasAliases, listAliases, dropAlias, addAlias, floorTaken, agentTaken, renameFloor, renameAgent,
-    renamingStart, renamingDone, renamingFailed, renamingList, addNotice, listNotices, dropNotice };
+    renamingStart, renamingDone, renamingFailed, renamingList, addNotice, listNotices, dropNotice, setNotice };
 }

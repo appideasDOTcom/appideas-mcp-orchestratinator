@@ -222,6 +222,7 @@ try {
   let line = null;
   for (let i = 0; i < 20 && !line; i++) { await sleep(150); line = (await work('h1')).find((x) => x.kind === 'chat' && x.agent === 'cal' && /<board-rename>/.test(x.payload?.text ?? '')); }
   assert(line, 'once it runs, cal is told, on the board\'s own look');
+  assert(/messages to cy still reach you/.test(line?.payload?.text ?? ''), '…that messages to cy still reach it, nobody having taken cy');
   await sleep(600);
   eq((await work('h1')).filter((x) => x.kind === 'chat' && x.agent === 'cal').length, 0, '…once');
 
@@ -359,6 +360,14 @@ try {
   eq(renew.map((i) => [i.channel, i.agent]), [['studio', 'cam']], 'a take of cal asks cam\'s host to reconnect cam\'s tools as its new names (reconnect, names)');
   const bindAt = tookWork.findIndex((i) => i.kind === 'bind' && i.agent === 'cal');
   assert(bindAt >= 0 && tookWork.indexOf(renew[0]) < bindAt, '…queued before the host is asked to bind the new cal');
+  // What a host says on the desk after a reconnect (Desk.reconnect, as
+  // every release to v0.19.8 wrote it). h1 says no build here, so it is not
+  // a host from before 0.19.9, and its line is said as ever (0.19.10 K5).
+  const LOST = 'the desk\'s tools had lost the board, so the host reconnected them to orchestratinator';
+  const hostLines = async (channel, agent) => ((await fetch(`${HOST}/api/floor/turns?channel=${channel}&agent=${agent}&limit=200`).then((r) => r.json())).rows ?? []).filter((t) => t.role === 'context' && t.text === LOST).length;
+  // On cam, the desk the board has just asked to reconnect as its names.
+  await hostEvents('h1', [{ type: 'turn', channel: 'studio', agent: 'cam', role: 'context', text: LOST, tool_name: 'host', at: new Date().toISOString() }]);
+  eq(await hostLines('studio', 'cam'), 1, 'a host from 0.19.9 on: what it says after a reconnect is said on the desk, whatever asked for it');
 
   console.log('\na take the host refuses puts the old name back (0.19.8, QA #90 F1b)');
   // Read off renamed[], not by a call as the name: a call as dee now would
@@ -370,12 +379,24 @@ try {
   await hostEvents('h1', [{ type: 'error', channel: 'studio', agent: 'dee', code: 'bind_failed', message: 'could not bind (rename test)', taking: { channel: 'studio', agent: 'dee' } }]);
   eq((await mcp('studio', 'dee', 'whoami', {}, { fresh: true })).agent, 'dot', 'the host refuses it: dee is dot\'s old name again');
   assert(!desk(await fl(), 'studio', 'dee'), '…and no desk dee is left on the floor');
+  // h1 as the last release's host (0.19.10 K5): it does not read `names`,
+  // runs its plain reconnect, and says the tools had lost the board.
+  await fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: J({ host_id: 'h1', name: 'h1', protocol: PROTOCOL, renames: true, reconnect: true, build: { version: '0.19.8' }, roots: ['/repo'], folders: [{ path: '/repo/fresh', name: 'fresh', depth: 1, bound: null }], desks: [
+    // Its desks by the names they have now: lab/cal is the take's new desk.
+    { channel: 'studio', agent: 'bo-r', cwd: '/repo/bo', session_id: 'sdk-bo', window: 'proc:11', window_open: '1' },
+    { channel: 'studio', agent: 'cam', cwd: '/repo/cy', session_id: 'sdk-cy', window: 'proc:12', window_open: '1' },
+  ] }) });
   const tookDesign = await op('/api/floor/desk', { host_id: 'h1', path: '/repo/fresh', channel: 'design', agent: 'zed' });
   eq([tookDesign.status, await aliasOf('channel', null, 'design')], [200, null], 'the fixture: a take onto design (studio\'s old id) goes through, and design is nobody\'s old name');
   {
     const runs = (await fl()).channels.find((c) => c.channel === 'studio')?.desks.filter((d) => d.hosted?.host_id === 'h1' && d.hosted?.live).map((d) => d.agent).sort() ?? [];
     const asked = (await work('h1')).filter((i) => i.kind === 'reconnect' && i.payload?.names === true).map((i) => [i.channel, i.agent]);
     eq([runs.length > 0, asked.sort()], [true, runs.map((a) => ['studio', a])], 'a floor\'s old id taken: every desk h1 runs on studio is asked to reconnect as its new names');
+    const was = await hostLines('studio', runs[0]);
+    await hostEvents('h1', [{ type: 'turn', channel: 'studio', agent: runs[0], role: 'context', text: LOST, tool_name: 'host', at: new Date().toISOString() }]);
+    eq(await hostLines('studio', runs[0]), was, 'a host from before 0.19.9, asked to reconnect a renamed desk: its "the tools had lost the board" is not said, since they had not');
+    await hostEvents('h1', [{ type: 'turn', channel: 'studio', agent: runs[0], role: 'context', text: LOST, tool_name: 'host', at: new Date().toISOString() }]);
+    eq(await hostLines('studio', runs[0]), was + 1, 'once: the next reconnect it says is said');
   }
   await hostEvents('h1', [{ type: 'error', channel: 'design', agent: 'zed', code: 'bind_failed', message: 'could not bind (rename test)', taking: { channel: 'design', agent: 'zed' } }]);
   eq((await mcp('design', 'bo', 'whoami', {}, { fresh: true })).channel, 'studio', 'the host refuses it: design is studio\'s old name again');
@@ -414,6 +435,23 @@ try {
   eq([home.status, home.body.mode, (await fl()).renamed?.some((x) => x.channel === 'solo' && x.from === 'pat') ?? false, homeWork.some((i) => i.kind === 'bind' && i.agent === 'pat')],
     [200, 'move', false, true], 'the fixture: patty\'s own folder taken as pat is a move, which drops the alias and asks the host to bind');
   eq(homeWork.filter((i) => i.kind === 'reconnect' && i.payload?.names === true).length, 0, 'the desk the take moves is not asked to reconnect: the take ends it anyway');
+  console.log('\nthe old name taken before the renamed desk is told (0.19.10, K1)');
+  {
+    const h4 = (desks) => fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: J({ host_id: 'h4', name: 'h4', protocol: PROTOCOL, renames: true, reconnect: true, roots: ['/repo4'], folders: [{ path: '/repo4/kim', name: 'kim', depth: 1, bound: { channel: 'quad', agent: 'kit' } }, { path: '/repo4/new', name: 'new', depth: 1, bound: null }], desks }) });
+    await h4([{ channel: 'quad', agent: 'kim', cwd: '/repo4/kim', session_id: 'sdk-kim' }]);
+    eq((await op('/api/admin/rename/agent', { channel: 'quad', agent: 'kim', to: 'kit' })).status, 200, 'the fixture: kim, stopped, renamed kit (its line waits for its Claude Code)');
+    await hostEvents('h4', [{ type: 'renamed', channel: 'quad', agent: 'kit', from: { channel: 'quad', agent: 'kim' } }]);
+    await work('h4');
+    const tookKim = await op('/api/floor/desk', { host_id: 'h4', path: '/repo4/new', channel: 'quad', agent: 'kim' });
+    eq([tookKim.status, tookKim.body.agent], [200, 'kim'], 'the fixture: another folder taken as kim, kit\'s old name');
+    await h4([{ channel: 'quad', agent: 'kit', cwd: '/repo4/kim', session_id: 'sdk-kim', window: 'proc:41', window_open: '1' }]);
+    let said = null;
+    for (let i = 0; i < 20 && !said; i++) { await sleep(150); said = (await work('h4')).find((x) => x.kind === 'chat' && x.agent === 'kit' && /<board-rename>/.test(x.payload?.text ?? '')); }
+    const text = said?.payload?.text ?? '';
+    assert(/You are now kit \(was kim\)/.test(text), 'once kit runs it is told its rename');
+    assert(!/still reach you/.test(text) && /Update your docs to the new name\./.test(text), `…without "messages to kim still reach you", which a take made false ("${text}")`);
+  }
+
   console.log('\na floor renamed keeps its Teams layout readable (0.19.8, QA #90 T3)');
   await mcp('cols', 'c1', 'whoami');
   await mcp('lay', 'l1', 'whoami');

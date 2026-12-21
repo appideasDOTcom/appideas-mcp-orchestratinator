@@ -444,7 +444,12 @@ export class Desk {
         // same with no shell): Claude Code is not where the host was told it
         // is, so the next message will meet the same thing. Said as that, not
         // as a promise (task 341 C2h, measured with ORCH_HOST_CLAUDE missing).
-        const missing = e.code === 127 || !!e.error;
+        // 126 is the same under bash 3.2 and /bin/sh on a Mac: their `exec`
+        // of a path that is not there says "cannot execute: No such file or
+        // directory" and exits 126, where zsh exits 127 (measured 2026-12-20,
+        // 0.19.10 K4). 126 is also a file that is there and cannot be run,
+        // and that is not started by the next message either.
+        const missing = e.code === 127 || e.code === 126 || !!e.error;
         // Ended on purpose (SIGTERM, or 143 as a shell reports it): the app
         // quitting, a restart, somebody's kill. Nothing is broken and the
         // next message starts it, so nothing is said (costmo, 2026-12-01:
