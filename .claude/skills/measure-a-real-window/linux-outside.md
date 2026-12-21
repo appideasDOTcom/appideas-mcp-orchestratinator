@@ -24,8 +24,9 @@ and stop.
 
 The test copy runs beside the Pi's own app (`~/.config/Orchestratinator`),
 which hosts the agents doing the walk. Read only the profile, board port and
-pids that desktop-pi posts for the copy. Never read, kill or quit the default
-app or its host.
+pids that desktop-pi posts for the copy. Never kill or quit the default
+app or its host. The one read of it is the after-update read at a release
+(below), and that is logs and `/health` only.
 
 ## What to read
 
@@ -135,3 +136,44 @@ done
 
 A watch left running after the walk ends just logs "floor: no answer"
 (desktop-pi saw one of these, 15089). Stop it when desktop-pi releases the Pi.
+
+## The after-update read of the Pi's own app (0.19.10)
+
+After the publish, the lead asks each machine for an after-update read.
+On the Pi it comes in two halves. desktop-pi updates the app through the
+app and reads the app side: the AppImage's sha256 against RELEASES.json,
+one mount, no old-mount fds. core-pi reads the host side from outside,
+read-only, once desktop-pi says "go". In 0.19.10 this was 15593 and 15598.
+The app updates itself (its main process gets a new start time). This
+session restarts with it: the floor wakes the desk for the unread
+message, and the instruction files are re-read.
+
+Everything is in `~/.config/Orchestratinator/logs/`:
+
+| File | Lines that prove it |
+|---|---|
+| `host.log` (own host, board 6724) | "shutting down", then "build <x.y.z> … protocol 2 … run by the desktop app", then the desk count, which should match the previous boots' (`grep ' desks$'`) |
+| `guest-host-<board>.log` (the host for costmo's board, the one core-pi and desktop-pi sit on) | the same pair, then "woken by the floor: 1 unread message" and "Claude Code started (pid N) on <id> in auto mode". The id should be the one from the last "on new conversation <id>", not a new one |
+| `setup.log` | "the floor's plugin updated to <x.y.z>: exit 0, listed at that version" |
+| `tunnel.log` | "stopped", then "connected: board <id>" |
+| `board.log` | the listener lines (MCP, dashboard, auth ENFORCE, relay ON) after the restart |
+
+`curl -s 127.0.0.1:6724/health` gives the version. The guest port
+(`guestPorts` in `settings.json`) answers `unauthorized` to a bare curl,
+which is expected, so read it through its log instead. On the floor
+(`/api/floor` on 6724), idle with held None and holders 0 is right after a
+restart with no message waiting.
+
+Things that look like faults and aren't (all read 2026-12-21):
+- `software-development/developer` reads offline. Its folder was rebound
+  to the guest board on 12-17 (host.log, "dropped desk …").
+- `one` and `eight` are costmo4's guest desks, not this host's.
+- board.log "slow GET /api/host/work" and "event loop held", and the
+  guest log's "events not delivered … timed out". These are a standing
+  pattern under load on this Pi: tens to a couple of hundred a day from
+  12-18 to 12-21. Count them by day (`grep -oE '2026-12-[0-9]{2}' | sort |
+  uniq -c`) and report only what is new since the restart.
+- During the service deploy right after it, tunnel.log shows "lost (close
+  1012); dialling again in 2 s", and board tool calls get an App Platform
+  503 page for under a minute. Retry after a minute rather than calling it
+  down.

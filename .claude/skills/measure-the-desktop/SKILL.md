@@ -614,6 +614,43 @@ header. This section covers how it was measured, so it can be measured again.
   `pull.mjs` with the service developer's `kit.env`; delete the kit when the
   measuring ends.
 
+### An after-update read on Windows (core-windows, e3-pc15, 0.19.10)
+
+The installed app updates itself; nothing is run by hand. Read, in order:
+
+- `Get-Process Orchestratinator`: every path is under
+  `%LOCALAPPDATA%\Orchestratinator\app-<version>\`, and the start times are
+  the update's.
+- The core pin and protocol inside the app:
+  `grep -a -o '<pin sha>[0-9a-f]*' resources/app.asar` and
+  `grep -a -o '"protocol": *[0-9]*' resources/app.asar`.
+- `curl -s 127.0.0.1:6724/health`: the app's board version.
+- `%APPDATA%\Orchestratinator\logs\host.log` and `guest-host-*.log`:
+  "build <version> … protocol 2", every desk listed, then "woken by the floor
+  … Claude Code started" for a desk with unread mail. The host says "at an
+  unknown commit" under the app; that is how it reads there. A guest host with
+  0 desks logs `register → 504` for the seconds the app is quitting, then
+  starts on the new build.
+- `claude-canary.json` and `guest-hosts\claude-canary.json` in
+  `%APPDATA%\Orchestratinator`: one entry per Claude Code version, with
+  `ok`, `total` and `differed`. A version already there is not probed again.
+- There is no `app.log` unless something failed.
+- When the app restarts, a desk's orchestratinator tools drop and come back on
+  their own; the floor wakes the desk. A board tool that answers an HTML 503
+  ("App Platform failed to forward") during a service deploy is the relay
+  redialing: retry once.
+
+**Seen, harmless: two guest hosts probing at once.** Every guest host on a PC
+shares `guest-hosts\canary\work`. When two start on a new Claude Code
+together, one logs "the protocol probe did not run … EPERM, Permission
+denied: '…\guest-hosts\canary\work'" while the other passes (2.1.332 on
+12-04; 2.1.353 at 03:26:15Z on 12-21, passed 32/32 at 03:26:26Z). The
+result file is shared. On 12-21 the pass was written last, so every guest
+host reads 32/32. On 12-04 the run that lost wrote last, and 2.1.332 still
+reads `error` there; what the floor showed for that has not been read. It
+matters if the shared entry is wrong: an `error` left over a pass, or two
+runs that disagree, where whichever wrote last decides for all of them.
+
 ## VS Code on a Mac: which window took the link, and what opened
 
 `vscode-mac/` (0.18.6, 2026-12-12) presses the host's own `openInEditor` and
