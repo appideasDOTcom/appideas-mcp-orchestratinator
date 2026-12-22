@@ -156,3 +156,46 @@ It imports the desktop repo's walk library, written out by its
   for a plan and desktop-dev for a saved session before taking the slot.
 - The desktop's build for a patch not yet committed is not in `out/`:
   copy it in by `scp` and check its sha256 inside the VM.
+
+## A dialog of the host's, walked with real presses (2026-12-21, 0.19.11)
+
+The Linux folder picker (`host/dialog.js`, zenity) was walked on Kubuntu
+26.04 and Fedora 45 by a helper, with nothing on the Mac's screen. What
+it took:
+
+- **The code under test goes in by copy**: `host/` into the VM, Node 24
+  from a nodejs.org linux-arm64 tarball in the user's home (31 MB), and a
+  small script that calls `hasDialog()`, `dialogBackend()`,
+  `openFolderDialog(start)` and awaits `done`, as `pick()` in
+  `host/index.js` does. Compare the copied file's sha256 with the tree's.
+- **Start it in the session's environment, detached**: over ssh there is
+  no display, and the host then says it has no dialog. Read
+  `WAYLAND_DISPLAY`, `DISPLAY`, `XDG_RUNTIME_DIR`,
+  `DBUS_SESSION_BUS_ADDRESS` (and `XAUTHORITY`, `XDG_CURRENT_DESKTOP` on
+  GNOME) from `systemctl --user show-environment`, then `setsid nohup …
+  < /dev/null`.
+- **Stock Kubuntu and stock Fedora have no zenity.** `apt-get install
+  zenity` or `dnf -y install zenity` (19 s) for the walk, and report the
+  stock reading first: it is the designed fallback.
+- **Focus.** Plasma: a KWin script over `qdbus6` printing
+  `workspace.activeWindow` and the stacking order. GNOME:
+  `org.gnome.Shell.Eval` answers `(false, '')` and `Introspect.GetWindows`
+  is denied, so read a screenshot (the app's title bar goes grey) and send
+  a key with no click first to see where it lands. GNOME draws the dialog
+  only after about 3.7 s.
+- **Input.** Plasma: `ydotool` with `ydotoold` as root and its socket
+  owned by the user, key codes only (arrows and Enter; it cannot type
+  "Ü"). `wtype` fails: "Compositor does not support the virtual keyboard
+  protocol". Either desktop: the desktop repo's `vnc-type.mjs` over
+  Tart's VNC for clicks and keys (it has no Right arrow; a copy in /tmp
+  with keysym 0xff53 added).
+- **Screenshots.** The VNC reader gives a black frame while the screen is
+  locked and real frames after one pointer event; `spectacle -b` over ssh
+  gives a white picture. A VM locks itself: switch auto-lock off first,
+  or use the lock as the locked-screen reading.
+- **`linux-vms.sh delete` refuses a running VM**: `stop`, then `delete`,
+  then `tart list` to see it gone. One VM at a time; hand each over on
+  the board ("Kubuntu free") and post the delete.
+- **A VM's desktop install is a download**: 1,427 packages for Fedora's.
+  On a slow day here (40–110 KB/s) that was two hours; say so and release
+  the run slot meanwhile.

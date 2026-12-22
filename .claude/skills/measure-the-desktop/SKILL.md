@@ -654,6 +654,7 @@ runs that disagree, where whichever wrote last decides for all of them.
 
 ### What 0.19.11 taught on the Windows PC (core-windows, 2026-12-21)
 
+- **Job, environment and sessions readers** are in `windows/` (findjob, jobsof, jobhold, jobmake, envof, sessread, watch, dbread, and bgjob-probe, the 0.19.9 breakaway probe): read-only unless told `end`; usage is on each file's first lines. `watch.ps1` refuses 6724 and 8787.
 - **where.exe writes in the console's OEM code page** (437 here), not UTF-8. A path read from it has its non-ASCII letters mangled ("Jösé" comes out as "J�s�"), and spawning that path fails with ENOENT. That is why a home folder named outside ASCII could not take a desk (desktop-windows 16487). host/claude.js findExe now walks PATH itself. To stage it, make a real folder with an accented name, put claude.exe in it, and compare `where.exe` with `existsSync`.
 - **On win32 the carried Node link is `node.exe`**, and existsSync adds no extension. A check for `~/.orchestratinator/bin/node` is false on Windows (probeNode, 0.19.11). launch-w.ps1's PATH has no Node, which is how the 1-of-32 banner showed.
 - **A kept canary result is named by the probe's parts.** A fix to probeNode or freshFolder that leaves the name alone keeps an old false result after the update (coordinator-2's PROBE_PARTS, 16864). Changing what the probe runs means changing its name.

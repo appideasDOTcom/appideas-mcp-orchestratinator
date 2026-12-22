@@ -326,3 +326,30 @@ GitHub release. They go to `~/Downloads` and his PC only.
   a 5 s limit on reading the login shell's PATH failed at 155. Run now,
   read reds against a control, and give the load beside the result
   (CLAUDE.md, Tests).
+
+## A Docker board's Updates section, read from the app (2026-12-21, 0.19.11)
+
+`scratch-docker-board.sh up 8971` (this tree's image, about a minute),
+then desktop-dev connects a hidden scratch app to
+`http://127.0.0.1:8971` through its own connect screen and reads the
+Settings pane's text: the board's own page sits inside it with UPDATES,
+"Current v… · Latest on main v…", and Check now. Press nothing: Check now
+asks the real GitHub, and the section already checks by itself when it is
+drawn. The pane cannot be photographed while the window is hidden; the
+page's text is the reading. The key needs no file between agents on one
+Mac: `docker inspect orch-dev-scratch …` as `up` prints. `down` after,
+which removes the container, the volume and the image.
+
+## A desktop row from a core seat, on a patched core (2026-12-21, 0.19.11)
+
+How core-mac-mini ran desktop rows on a patched core (item 6 and the Linux gates, 2026-12-21):
+
+1. `git clone` the desktop repo into scratch, fetch develop from GitHub, check out the round's sha.
+2. `npm install`, not `npm ci`: the repo has no lockfile (desktop's finding A). It takes about 14 s.
+3. Run `node scripts/mutate.mjs --quick "<name>"` first, while node_modules holds the pinned core:
+   mutate.mjs refuses a patched one (core-windows saw the same).
+4. `npm pack` the patched core copy, `npm install --no-save <tgz>`, then `npm run build`.
+5. `npx playwright test <file:line …> --workers=1`. Find the line numbers with grep, since an edit
+   moves them. Nine rows took about 45 s.
+6. The patch is `git diff <sha>` in the clone. Check it with `git apply --check` on a clean
+   `git archive <sha>`, together with any other patch already sent on the same files.

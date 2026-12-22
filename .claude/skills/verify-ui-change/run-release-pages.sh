@@ -67,7 +67,10 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 # on its way is not called lost while the file comes; about 90 s.
 # sessions (0.19.11): one agent, several sessions (the card, a second room,
 # Bring back, Resume, New desk here), run by hand until then; about 2 min.
-ALL="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists meeting-lead bulk-session board-rename teams open-in changes stuck freeze waiting reading rebuilt rebuilt-windows rebuilt-app rebuilt-begun file-wait sessions"
+# from-line, send-key, send-key-meeting (0.19.11): the "From <name>:" line on a
+# turn, and a send's key from the page (a desk's chat, a room's); each has
+# its own run-check-*.sh, so the last arm below runs them.
+ALL="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists meeting-lead bulk-session board-rename teams open-in changes stuck freeze waiting reading rebuilt rebuilt-windows rebuilt-app rebuilt-begun file-wait sessions from-line send-key send-key-meeting"
 LIST="${*:-$ALL}"
 # A copy of its own for every run (0.19.7, T2): with one name for all, a
 # red one run again while the gate was still going, or two lanes' runs on
@@ -125,6 +128,12 @@ for c in $LIST; do
     *)
       PORT=$PORT CDP=$CDP .claude/skills/verify-ui-change/run-check-$c.sh "$COPY" > "$LOG" 2>&1; rc=$? ;;
   esac
+  # Whatever still listens on this check's CDP port was started by it: the
+  # port was read free above (cdp_taken), so this ends only its own Chrome,
+  # by pid. The 0.19.11 release run left four headless Chromes behind (the
+  # arms with no end_chrome), each holding a profile of about 70 MB in
+  # $TMPDIR, and one made the next run's check-popout move its port.
+  for p in $(lsof -nP -t -iTCP:"$CDP" -sTCP:LISTEN 2>/dev/null); do kill "$p" 2>/dev/null; done
   verdict="$(grep -E '^(PASS|FAIL)|PASS ·|FAIL ·|✗ · FAIL' "$LOG" | tail -1 | cut -c1-80)"
   [ "$c" = hide ] && [ $rc -eq 0 ] && verdict="PASS · ran to its last step (it asserts nothing; read its steps in the log)"
   reds="$(grep -c '✗' "$LOG")"

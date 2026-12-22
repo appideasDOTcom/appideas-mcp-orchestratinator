@@ -328,6 +328,97 @@ ready 3:40). How:
 - **Apply a lane's patch only between your runs.** One applied mid-run made
   that run mixed, and it was run again.
 
+## What 0.19.11 added (2026-12-21, the whole backlog but the phone, fifteen agents, about 14 hours)
+
+- **Ask every lane for its own open list in the first hour** (one room
+  message: "one line per item still open in your notes"). The master
+  backlog was short by what sat in lanes' follow-up files, and the count
+  rose from 74 to 106 before it fell. Count with the awk line in
+  `docs/.private/BACKLOG.md`'s round plan, and say the number after every
+  retirement.
+- **Every retirement is two writes at once**: the line out of
+  `docs/.private/BACKLOG.md`, and the line with its proof and the message
+  ids appended to `docs/retired/backlog-completed.md`. A line with parts
+  is split, and only the done parts leave. Core's detail in
+  `docs/backlog.md` moves to `docs/retired/core-backlog-completed.md` the
+  same minute; run `test:markdown` after.
+- **A finding is fixed in the round, never filed.** Send it to its owner
+  the hour it is seen, with the file and line, and ask for the row that is
+  red today. If the owner is busy, give it to whoever is idle: this round
+  a core agent wrote desktop rows, and a Windows agent wrote a Mac row's
+  mutant.
+- **Ask the busiest lane for its list with a taker marked on each line.**
+  desktop-dev held 16 of 27 lines; one message ("post your list now, mark
+  what another computer could take") put seven agents on it in ten
+  minutes.
+- **A check "never run" usually has a computer that can run it today.**
+  The suite on Linux ran in a container on the mini. Real keys on Linux
+  came from a shown X11 copy on the Pi. A Docker board's Updates section
+  was one `scratch-docker-board.sh up` and a hidden scratch app. His own
+  app can be read read-only (`sqlite3 "file:…?mode=ro"` on the app's
+  board database: a room's `live_at` every 2 s for ten minutes).
+- **A patch reaches you as a file with a sha256**, never in a message
+  body (a 226 KB body ran past the poll's output limit). Check the sum,
+  `git apply --check`, read the shipped hunks, apply, run what
+  `which-suites.md` names. A text-only delta to a code file is proved
+  comment-only by comparing the file with comments stripped, before and
+  after.
+- **The tree for another repo's build is one diff**: `git diff <base> --
+  src host plugin scripts package.json package-lock.json`, saved under
+  `docs/.private/patches/` (gitignored, and inside the folder, so
+  `send_file` takes it), sent with its sum. After costmo's commit, the
+  same diff of `<base> HEAD` must have the same sum: that is "the commit
+  is the tested bytes".
+- **A commit only he can make is one dialog, when a lane is truly
+  waiting**: read `git status --short` and `git ls-remote origin develop`
+  first, say in the question what the lane needs it for, and after his
+  "Done" read the sha from GitHub and hand it over. The desktop's final
+  chain and `test:packaged` need core as a commit, because they check the
+  pin.
+- **Name the final build after the upgrade walks, not before.** The
+  Windows walk from released 0.19.10 found the kept version-check result
+  standing after the update; that cost a second commit, pin and three
+  rebuilds. Order: core's chain, pages and probes; the commit; the
+  builds; an update from the released version on each platform with a
+  desk answering after it; only then "final".
+- **Release the run slot in the same message as the result.** The lead
+  held this Mac's for twenty minutes after its suites ended, and another
+  lane waited.
+- **A helper gets a brief it could follow cold**: the files to read
+  first, the exact items to measure as a numbered list, what PASS means
+  for each, the hard rules (no working-tree edits, ports never touched,
+  nothing on his screen, kill by pid, disk), and what to delete at the
+  end. Four helpers this round (a dependency bump, two VM walks, the
+  real-window probes) each came back with a report that needed no second
+  pass.
+- **Give an agent the content of a board message, not its id.** A message
+  addressed to another agent never reaches a third, even when your task
+  says "its 16659 lists them". Three times this round that cost a round
+  trip, and once it left the mini's slot idle for eight minutes. Paste
+  the list into the task, or have its author send it by file
+  (core-mac-mini).
+- **After a long run of page checks, read `ps` for headless Chromes on
+  `orch-cdp-` profiles whose parent is 1.** Four were left by the release
+  run (ports 9310 + n), found by another lane. `run-release-pages.sh` now
+  ends whatever listens on each check's own CDP port; a run-check-*.sh
+  run by hand ends its own. Their profiles in `$TMPDIR` are about 70 MB
+  each, and a removal by a variable path is refused by the harness: list
+  them and ask him.
+- **A dialog question is one he can answer as a user.** Two of four in
+  one dialog came back "I have no clue what this means": both were how a
+  check is run. Decide those yourself, write the decision in the record,
+  and never re-ask an unclear one with more words.
+- **Nothing reaches production before QA's round**, website zips
+  included. A round's sitting holds presses on his own machines and
+  choices; uploads, deploys, a registry publish of the new version and
+  every "read it on production" go on an after-QA list in the plan file.
+- **Before "ready for QA", one message to every lane**: what is unsaved
+  (save it now, say where), two to five lines for the record, and what is
+  still running or kept. Then write `docs/agents/rounds/<version>.md`,
+  name it in CLAUDE.md's table (smoke fails on a note the file does not
+  name only for `docs/agents/*.md`, but a row is how the next agent finds
+  it), and say "ready" in two sentences.
+
 ## The day it ships
 
 - The service deploy waits until costmo's own board runs the new version when
