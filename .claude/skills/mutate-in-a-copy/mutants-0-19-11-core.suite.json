@@ -299,5 +299,68 @@
   "host/desk.js",
   "      if (this.turnState === 'working') this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle' }, true);\n      this.turnState = 'idle';",
   "      this.turnState = 'idle';"
+ ],
+ [
+  "linux picker: zenity offered with no display to draw on",
+  "host",
+  "host/dialog.js",
+  "  if (!env.WAYLAND_DISPLAY && !env.DISPLAY) return null;\n",
+  ""
+ ],
+ [
+  "linux picker: a zenity that cannot run is taken",
+  "host",
+  "host/dialog.js",
+  "if (statSync(p).isFile()) { accessSync(p, fsc.X_OK); return p; }",
+  "if (statSync(p).isFile()) { return p; }"
+ ],
+ [
+  "linux picker: a relative PATH folder is searched",
+  "host",
+  "host/dialog.js",
+  "if (!dir || !isAbsolute(dir)) continue;",
+  "if (!dir) continue;"
+ ],
+ [
+  "linux picker: the start folder is given with no slash on the end",
+  "host",
+  "host/dialog.js",
+  "`--filename=${start.endsWith('/') ? start : `${start}/`}`",
+  "`--filename=${start}`"
+ ],
+ [
+  "linux picker: zenity's answer read as JSON",
+  "host",
+  "host/dialog.js",
+  "`${start}/`}`], answer: 'line' };",
+  "`${start}/`}`] };"
+ ],
+ [
+  "linux picker: the whole answer trimmed, a trailing space lost",
+  "host",
+  "host/dialog.js",
+  ".replace(/\\r?\\n$/, '');",
+  ".trim();"
+ ],
+ [
+  "linux picker: exit 1 with a path read as closed",
+  "host",
+  "host/dialog.js",
+  "if (code === 1 && !line) return",
+  "if (code === 1) return"
+ ],
+ [
+  "linux picker: a line backend's JSON read as a path",
+  "host",
+  "host/dialog.js",
+  "if (answer === 'json' && code === 0 && j && typeof j.path",
+  "if (code === 0 && j && typeof j.path"
+ ],
+ [
+  "folder dialog: one the host closed itself read as a failure",
+  "host",
+  "host/dialog.js",
+  "close: () => { closedHere = true; try { child.kill",
+  "close: () => { try { child.kill"
  ]
 ]

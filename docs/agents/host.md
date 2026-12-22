@@ -137,8 +137,10 @@ window (pc-developer, 2026-11-20, costmo watching). On Linux zenity was
 the active window from a background shell on labwc (a Pi, 2026-12-21) and on
 Plasma 6, where it shows KDE's own dialog through the portal, a real press
 returning the path and a locked screen leaving it in front once unlocked
-(Kubuntu 26.04, 2026-12-22); stock Kubuntu has no zenity, and gets the
-page's list. So: do not swap it for a
+(Kubuntu 26.04, 2026-12-22), and on GNOME, where it shows Nautilus through
+the portal, in front with the keys in it but drawn only after about 3.7 s
+(Fedora 45, 2026-12-22); stock Kubuntu and Fedora have no zenity, and get
+the page's list. So: do not swap it for a
 library, and do not add a backend from first principles (kdialog, yad and
 the desktop portal on Linux included) — a backend
 goes in after it has been watched taking focus from the host's own service,

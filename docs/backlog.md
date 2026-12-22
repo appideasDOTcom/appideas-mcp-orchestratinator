@@ -31,8 +31,3 @@ that desk). 0.18.5 no longer writes one, and Leave does not remove one
 written before. A Claude Code started at that root, or in an unbound
 folder under it, would connect as that desk. costmo's appideas-marketing
 root held none (read 2026-12-11). Not built: no machine is known to have one.
-
-## A Linux backend for the folder picker, for a source install's host
-
-`host/dialog.js` has native folder dialogs for macOS and Windows (`host/dialog-win.ps1`, issue #28). The desktop app's host, Linux included since 0.18.2, asks the app for its own dialog (`ORCH_FOLDER_DIALOG=parent`). What is left is a host run from source on Linux with no app around it: it gets the page's in-page list until a backend is built and watched taking focus from the host's own service, or ruled out (issue #4).
-

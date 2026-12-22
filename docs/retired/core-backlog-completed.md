@@ -547,3 +547,9 @@ QA's review of core #91 (task 498), each read by QA, not built here
 ## From "Left from 0.18.6's review (PR #94)": the known red row in check-relayed
 
 **Closed in 0.19.11:** 44 of 44 five times on 2026-12-21 (four on the mini, one on the Mac); not seen.
+
+## A Linux backend for the folder picker, for a source install's host
+
+`host/dialog.js` has native folder dialogs for macOS and Windows (`host/dialog-win.ps1`, issue #28). The desktop app's host, Linux included since 0.18.2, asks the app for its own dialog (`ORCH_FOLDER_DIALOG=parent`). What is left is a host run from source on Linux with no app around it: it gets the page's in-page list until a backend is built and watched taking focus from the host's own service, or ruled out (issue #4).
+
+**Done in 0.19.11:** the zenity backend (host/dialog.js), measured on a Pi and walked on Kubuntu 26.04; the record is in dialog.js's header and docs/agents/host.md.

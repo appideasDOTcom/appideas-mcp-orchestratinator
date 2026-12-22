@@ -3179,6 +3179,15 @@ try {
     eq(readFileSync(`${zbin}/args`, 'utf8').split('\n').slice(0, 4), ['--file-selection', '--directory', '--title=Choose the folder your agent lives in', `--filename=${FIX}/repo-a/`], 'having been handed the start folder');
     const closed = openFolderDialog('/x', { platform: 'linux', env: { DISPLAY: ':0', PATH: zbin2 }, timeoutMs: 20_000 });
     eq(await closed.done, { ok: true, cancelled: true }, 'and its exit 1 comes back as closed');
+    // Closed by the host itself, as stop() closes one: the process ends on
+    // SIGTERM, which is the host's doing and not a failure (the timeout's
+    // words for the command backend, askParent's for its close).
+    writeFileSync(`${FIX}/dialog-open`, '#!/bin/sh\nexec sleep 30\n');
+    chmodSync(`${FIX}/dialog-open`, 0o755);
+    const shut = openFolderDialog('/x', { env: { ORCH_FOLDER_DIALOG: `${FIX}/dialog-open` }, timeoutMs: 20_000 });
+    await sleep(100);
+    shut.close();
+    eq(await shut.done, { ok: true, cancelled: true, why: 'closed by the host' }, 'a dialog the host closes itself comes back closed without a choice, not as a failure');
   }
   // Windows (issue #28): Windows PowerShell running dialog-win.ps1 with -File,
   // the start folder an argument of its own, as the macOS one is.

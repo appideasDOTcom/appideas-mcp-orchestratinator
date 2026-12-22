@@ -101,7 +101,25 @@
  *     closed, and so did PICK_TIMEOUT_MS running out.
  *   - Opened while the screen was locked: there, and in front, once it was
  *     unlocked.
- *   - Not measured: GNOME's own chooser, two monitors.
+ *
+ * And on GNOME (coordinator-2's helper, 2026-12-22, Fedora 45 Workstation,
+ * GNOME Shell 51.2 on Wayland, SELinux enforcing, this file under Node 24):
+ *
+ *   - Stock Fedora has no zenity either: the page's list.
+ *   - With zenity 4.2.2 installed, zenity hands the dialog to the portal,
+ *     which on GNOME 51 is Nautilus. It came in front, the app's title
+ *     greyed, keys landing in it with no click. It took a while: drawn at
+ *     3.7 s and not yet at 2.4 s, and the first of a session drew at 3 s
+ *     with an empty list that filled some seconds later. It opens inside
+ *     the start folder. The title is cut to "Choose the …", and there is no
+ *     Cancel button, only OK and the window's ✕.
+ *   - A folder clicked and OK came back as its path, non-ASCII letters
+ *     whole. Return goes into a folder rather than choosing it, and OK with
+ *     nothing selected chooses the folder shown.
+ *   - Escape and ✕ came back as closed, as did the host's own close() (the
+ *     window went with it) and PICK_TIMEOUT_MS running out. SELinux denied
+ *     nothing.
+ *   - Not measured: two monitors, a locked screen on GNOME.
  *
  * So the backend is zenity, found on PATH, and only with a display to put
  * it on (WAYLAND_DISPLAY or DISPLAY): a host with no zenity, or started
@@ -165,7 +183,8 @@ const winDialog = (env, start) => ({
    relative one would mean whatever folder the host was started in) and
    handed over as the path found, so what runs is what was found. The
    start folder is given with a slash on the end, which is how it was
-   measured above: GTK's dialog opened inside it, KDE's with it selected.
+   measured above: GTK's and GNOME's dialogs opened inside it, KDE's with
+   it selected.
    It answers with the chosen path and a newline, or exit 1 and nothing
    when closed, which readAnswer reads as `line`. */
 export function onPath(name, env = process.env) {
@@ -430,6 +449,7 @@ function runDialog(c, { timeoutMs }) {
   let stdout = '';
   let stderr = '';
   let leftOpen = false;
+  let closedHere = false;
   child.stdout.setEncoding('utf8');
   child.stderr.setEncoding('utf8');
   child.stdout.on('data', (d) => { stdout += d; });
@@ -441,10 +461,14 @@ function runDialog(c, { timeoutMs }) {
       clearTimeout(timer);
       // Ending the process is how the dialog is closed (measured on macOS and
       // on Windows: the window goes with it), so a dialog this host closed is
-      // not a failure.
+      // not a failure. That is the timeout's and close()'s alike: close() was
+      // read as the process's SIGTERM, "ended on SIGTERM and said nothing",
+      // which stop() then warned and said as `failed` (coordinator-2's
+      // Kubuntu walk, 2026-12-21). askParent's close says the same words.
       if (leftOpen) return resolve({ ok: true, cancelled: true, why: `left open for ${Math.round(timeoutMs / 1000)}s` });
+      if (closedHere) return resolve({ ok: true, cancelled: true, why: 'closed by the host' });
       return resolve(readAnswer({ code, signal, stdout, stderr }, c.answer));
     });
   });
-  return { ok: true, done, close: () => { try { child.kill('SIGTERM'); } catch { /* already gone */ } } };
+  return { ok: true, done, close: () => { closedHere = true; try { child.kill('SIGTERM'); } catch { /* already gone */ } } };
 }
