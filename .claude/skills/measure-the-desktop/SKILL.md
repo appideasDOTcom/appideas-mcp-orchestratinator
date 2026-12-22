@@ -652,6 +652,15 @@ reads `error` there; what the floor showed for that has not been read. It
 matters if the shared entry is wrong: an `error` left over a pass, or two
 runs that disagree, where whichever wrote last decides for all of them.
 
+### What 0.19.11 taught on the Windows PC (core-windows, 2026-12-21)
+
+- **where.exe writes in the console's OEM code page** (437 here), not UTF-8. A path read from it has its non-ASCII letters mangled ("Jösé" comes out as "J�s�"), and spawning that path fails with ENOENT. That is why a home folder named outside ASCII could not take a desk (desktop-windows 16487). host/claude.js findExe now walks PATH itself. To stage it, make a real folder with an accented name, put claude.exe in it, and compare `where.exe` with `existsSync`.
+- **On win32 the carried Node link is `node.exe`**, and existsSync adds no extension. A check for `~/.orchestratinator/bin/node` is false on Windows (probeNode, 0.19.11). launch-w.ps1's PATH has no Node, which is how the 1-of-32 banner showed.
+- **A kept canary result is named by the probe's parts.** A fix to probeNode or freshFolder that leaves the name alone keeps an old false result after the update (coordinator-2's PROBE_PARTS, 16864). Changing what the probe runs means changing its name.
+- **Never start a packaged Orchestratinator.exe with ELECTRON_RUN_AS_NODE.** Its run-as-Node fuse is off, so it launches the app and runs its setup as the person: it relinked `~\.orchestratinator\bin\node.exe` and the HKCU orchestratinator: link. To use Node, use node.
+- **Finding which job holds a process**: claude.exe makes a kill-on-close job of its own (limits 0x3c00), and its tools' children break out of it silently unless an outer job forbids breakaway. The readers are a machine-wide job finder (about 0.5 s), plus readers that list a process's jobs and hold one open; they are in core-windows' scratch and go to the repo if wanted.
+- **sessions/<pid>.json** is removed by Claude Code on a clean exit (Leave, an app quit). It is left on a forced end (taskkill of main). The host's procStart check guards the pid's reuse; procStart equals `Get-Process … StartTime.ToFileTimeUtc()`.
+
 ## VS Code on a Mac: which window took the link, and what opened
 
 `vscode-mac/` (0.18.6, 2026-12-12) presses the host's own `openInEditor` and
@@ -677,10 +686,55 @@ Claude Code extension updates.
   built and its `list` run, and the trial itself only parsed.
 - Close what it opened with `vscode-win close <folder-name>`.
 
+## Linux
+
+0.19.11 (issue #4) put zenity behind the folder dialog for a host run from
+source, after it was watched on three desktops: labwc on a Raspberry Pi by
+core-pi, then Kubuntu 26.04 and Fedora 45 in the **linux-vms** VMs by
+coordinator-2's helper. The readings are in the header of `host/dialog.js`.
+There is no launchd here and no installer: a source host is started by hand
+in the person's own session, so the trial is a dialog started detached
+(`</dev/null`, from a background shell) with another window in front. What
+cost time:
+
+- **Focus can't be read through X on Wayland.** `xdotool getactivewindow`
+  and `_NET_ACTIVE_WINDOW` read 0x0 whenever a Wayland window is in front,
+  and zenity 4 (GTK4) ignores `GDK_BACKEND=x11` and draws on Wayland anyway.
+  On labwc, read focus from screenshots (`grim`): the taskbar marks the
+  active window, and the dialog is drawn on top. On Plasma the helper read
+  KWin's own active window, and pressed with `ydotool` and a click over VNC.
+- **Shoot late enough.** GNOME drew the dialog at 3.7 s, not yet at 2.4 s,
+  and the first one of a session drew an empty list that filled some
+  seconds later. Shots at 1 s and 3 s miss it there: take one at 5 s too.
+- **`setsid cmd &` does not give you the dialog's pid.** When the caller
+  leads a process group, `setsid` forks, so `$!` is a process that has
+  already exited and the dialog is not under it. `kill $!` answered "No such
+  process" and left a zenity on the Pi's screen for minutes. After starting
+  one, read `pgrep -a zenity` and end the pid it shows, and read it again
+  after the kill.
+- **A portal dialog outlives a one-shot caller.** A FileChooser requested
+  with `gdbus call` stays up when gdbus exits, and the frontend's
+  `Request.Close` then answers "Object does not exist". It is closed through
+  the backend at the same handle:
+  `gdbus introspect --session --dest org.freedesktop.impl.portal.desktop.gtk
+  --object-path /org/freedesktop/portal/desktop/request --recurse` lists it,
+  and `gdbus call --session --dest org.freedesktop.impl.portal.desktop.gtk
+  --object-path <handle> --method org.freedesktop.impl.portal.Request.Close`
+  takes it down (`…desktop.kde` on Plasma, unmeasured). That is also why
+  the host does not use the portal itself.
+- **Stock Kubuntu and Fedora have no zenity**, so a VM walk installs it
+  first or reads the page's own list, and a host started over plain ssh has
+  no `WAYLAND_DISPLAY` or `DISPLAY` and says it has no dialog. Start it in
+  the session, or export the session's `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`
+  and `DBUS_SESSION_BUS_ADDRESS` first.
+- **The Pi is chris+pi's machine**: install nothing there (zenity, grim,
+  xdotool and gdbus were already on it), and say TAKING before a dialog goes
+  on its screen.
+
 ## What this has not measured
 
 A person's mouse click on Choose was checked by the operator by hand, not by
 this (the press here is a keystroke). A browser in a full-screen Space the
-same. Linux not at all: `host/dialog.js` has no backend for it, and a
-backend goes in only after this loop — or that platform's equivalent of it
-— has been run against it. Windows is measured, by the section above.
+same. Windows is measured, by the section above; Linux by the one before
+this (labwc, Plasma 6 and GNOME 51), not on two monitors, and not with a
+locked screen on GNOME.
