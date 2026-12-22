@@ -3170,6 +3170,18 @@ try {
   eq(readAnswer({ code: 0, signal: null, stdout: '/home/me/Über Ünïcode \n', stderr: 'Gtk-WARNING: a11y bus\n' }, 'line'), { ok: true, path: '/home/me/Über Ünïcode ' },
     'zenity\'s answer is the path on a line: only the newline comes off, so a name ending in a space is kept, and its warnings on stderr are not a failure');
   eq(readAnswer({ code: 1, signal: null, stdout: '', stderr: '' }, 'line'), { ok: true, cancelled: true }, 'closed, it exits 1 having said nothing');
+  // zenity's exit 1 is a close or a dialog it could not draw; what it wrote
+  // tells them apart (core-pi's reading of zenity 4.1.90, QA's 0.19.11 round).
+  {
+    const noise = '(zenity:4211): Gtk-WARNING **: 05:40:11.120: Unable to acquire session bus: a11y\nGtk-Message: 05:40:12.004: GtkDialog mapped without a transient parent. This is discouraged.\n';
+    const gtk4 = '(zenity:4302): Gtk-WARNING **: 05:41:02.511: Failed to open display\n';
+    const gtk3 = 'Unable to init server: Could not connect: Connection refused\n\n(zenity:977): Gtk-WARNING **: 05:41:40.002: cannot open display: :9\n';
+    eq(readAnswer({ code: 1, signal: null, stdout: '', stderr: gtk4 }, 'line'), { ok: false, error: 'the folder dialog ended with exit code 1: (zenity:4302): Gtk-WARNING **: 05:41:02.511: Failed to open display' }, 'a zenity that could not open the display (GTK4\'s words) is a failed pick, quoted, not a closed dialog');
+    eq(readAnswer({ code: 1, signal: null, stdout: '', stderr: gtk3 }, 'line'), { ok: false, error: 'the folder dialog ended with exit code 1: (zenity:977): Gtk-WARNING **: 05:41:40.002: cannot open display: :9' }, 'and so is GTK3\'s "cannot open display"');
+    eq(readAnswer({ code: 1, signal: null, stdout: '', stderr: gtk4.toUpperCase() }, 'line').ok, false, 'in any case of letters');
+    eq(readAnswer({ code: 1, signal: null, stdout: '', stderr: noise }, 'line'), { ok: true, cancelled: true }, 'a real Cancel, which writes its a11y warning and "mapped without a transient parent", is still closed');
+    eq(readAnswer({ code: 0, signal: null, stdout: '/home/me/desks/D\n', stderr: noise }, 'line'), { ok: true, path: '/home/me/desks/D' }, 'and a chosen folder with the same two lines written is the folder');
+  }
   eq([readAnswer({ code: 0, signal: null, stdout: 'not/absolute\n', stderr: '' }, 'line').ok, readAnswer({ code: 0, signal: null, stdout: '{"path":"/a/b"}\n', stderr: '' }, 'line').ok, readAnswer({ code: 1, signal: null, stdout: '/a/b\n', stderr: '' }, 'line').ok, readAnswer({ code: 0, signal: null, stdout: '/a\n/b\n', stderr: '' }, 'line').ok, readAnswer({ code: 0, signal: null, stdout: '{"cancelled":true}', stderr: '' }, 'line').ok, readAnswer({ code: 1, signal: null, stdout: '', stderr: '' }).ok],
     [false, false, false, false, false, false], 'and nothing else is read as an answer: a relative path, JSON, a path from a failed run, two lines, nor exit 1 from a JSON backend');
   eq(readAnswer({ code: 255, signal: null, stdout: '', stderr: 'cannot open display\n' }, 'line').error, 'the folder dialog ended with exit code 255: cannot open display', 'a failure is quoted as any other backend\'s is');
@@ -5633,6 +5645,128 @@ process.stdout.write(JSON.stringify(r));
   const none = await runHost(emptyRoot, { ORCH_URL: 'http://127.0.0.1:9911', until: /shared secret/ });
   assert(/no shared secret/.test(none.out) && /install\.sh --token/.test(none.out),
     'and with nothing at all the host says so, and how to give it one');
+
+  // The app's host (0.19.11, costmo "Core cure now" on desktop-pi's row g):
+  // ORCH_TOKEN_WINS=1 beside ORCH_AUTH_TOKEN says that key is this board's
+  // own. It is then the host's whatever a desk carries, and a desk on THIS
+  // board whose local-scope entry carries another is given it. On Linux a
+  // desk taken while the app's board ran on a stand-in key (a keyring that
+  // did not answer) carried that key, the host followed its desk at every
+  // later start, and the board refused it for good.
+  {
+    const { lstatSync, readlinkSync } = await import('node:fs');
+    const winsRoot = `${FIX}/wins`;
+    const winsCfg = `${FIX}/wins-cfg`;
+    // Claude Code's settings file is a link to a file elsewhere, where a
+    // file link can be made (not on a PC without Developer Mode).
+    const linked = process.platform !== 'win32';
+    const realFile = linked ? `${FIX}/wins-real/claude.json` : `${winsCfg}/.claude.json`;
+    const entry = (url, agent, key) => ({ mcpServers: { orchestratinator: { type: 'http', url, headers: { 'X-Channel': CH, 'X-Agent': agent, ...(key === null ? {} : { 'X-Orchestratinator-Key': key }) } } } });
+    const OURS = 'http://127.0.0.1:9911/mcp';
+    const lay = (projects) => {
+      for (const d of [winsRoot, winsCfg, dirname(realFile)]) rmSync(d, { recursive: true, force: true });
+      for (const dir of Object.keys(projects)) mkdirSync(dir, { recursive: true });
+      mkdirSync(winsCfg, { recursive: true }); mkdirSync(dirname(realFile), { recursive: true });
+      writeFileSync(realFile, JSON.stringify({ numStartups: 7, projects }, null, 2), { mode: 0o600 });
+      chmodSync(realFile, 0o600);
+      if (linked) symlinkSync(realFile, `${winsCfg}/.claude.json`);
+    };
+    const keysNow = () => Object.fromEntries(Object.entries(JSON.parse(readFileSync(realFile, 'utf8')).projects).map(([dir, p]) => [dir.slice(winsRoot.length + 1), [p.mcpServers.orchestratinator.url, p.mcpServers.orchestratinator.headers['X-Orchestratinator-Key'] ?? null]]));
+    // A stale key on this board; the right key already; somebody else's
+    // board on this computer's other port; the public service's address for
+    // somebody else's board; a key written as a variable; and a repository's
+    // own .mcp.json on this board with another key.
+    const mixed = () => {
+      lay({
+        [`${winsRoot}/stale`]: entry(OURS, 'wins-stale', 'stand-in-key'),
+        [`${winsRoot}/right`]: entry(OURS, 'wins-right', 'app-key-value'),
+        [`${winsRoot}/theirs`]: entry('http://127.0.0.1:9922/mcp', 'wins-theirs', 'their-key'),
+        [`${winsRoot}/shared`]: entry('https://b7k2.boards.example.test/mcp', 'wins-shared', 'guest-key'),
+        [`${winsRoot}/var`]: entry(OURS, 'wins-var', '${ORCH_TEST_WINS_VAR}'),
+      });
+      mkdirSync(`${winsRoot}/repo`, { recursive: true });
+      writeFileSync(`${winsRoot}/repo/.mcp.json`, JSON.stringify(entry(OURS, 'wins-repo', 'repo-key'), null, 2));
+    };
+    const asLaid = { stale: [OURS, 'stand-in-key'], right: [OURS, 'app-key-value'], theirs: ['http://127.0.0.1:9922/mcp', 'their-key'], shared: ['https://b7k2.boards.example.test/mcp', 'guest-key'], var: [OURS, '${ORCH_TEST_WINS_VAR}'] };
+    const base = { ORCH_URL: 'http://127.0.0.1:9911', ORCH_AUTH_TOKEN: 'app-key-value', ORCH_TOKEN_WINS: undefined, CLAUDE_CONFIG_DIR: winsCfg, ORCH_TEST_WINS_VAR: 'a-variable-value' };
+    const started = / build \S+ at /;   // the line after the key is settled, and any rewrite made
+    // Without the setting, and with anything but "1", a desk's binding wins
+    // as it always has and nothing is written.
+    for (const [label, extra] of [['with no ORCH_TOKEN_WINS', {}], ['with ORCH_TOKEN_WINS=0', { ORCH_TOKEN_WINS: '0' }], ['with ORCH_TOKEN_WINS=true', { ORCH_TOKEN_WINS: 'true' }], ['with ORCH_TOKEN_WINS empty', { ORCH_TOKEN_WINS: '' }], ['with ORCH_TOKEN_WINS=1 and no ORCH_AUTH_TOKEN', { ORCH_TOKEN_WINS: '1', ORCH_AUTH_TOKEN: undefined }]]) {
+      mixed();
+      const bytes = readFileSync(realFile, 'utf8');
+      const r = await runHost(winsRoot, { ...base, ...extra, until: started });
+      const line = extra.ORCH_AUTH_TOKEN === undefined && 'ORCH_AUTH_TOKEN' in extra ? /shared secret: from host-test\/wins-repo's \.mcp\.json$/m : /shared secret: from host-test\/wins-repo's \.mcp\.json, which overrides ORCH_AUTH_TOKEN$/m;
+      eq([line.test(r.out), /ORCH_TOKEN_WINS|this board's own/.test(r.out), readFileSync(realFile, 'utf8') === bytes],
+        [true, false, true], `${label}, a desk's own binding wins as before and Claude Code's settings file is not written`);
+    }
+    // With it: the key is the app's, and only the stale entry on this board changes.
+    mixed();
+    const repoBytes = readFileSync(`${winsRoot}/repo/.mcp.json`, 'utf8');
+    const won = await runHost(winsRoot, { ...base, ORCH_TOKEN_WINS: '1', until: started });
+    assert(/shared secret: from ORCH_AUTH_TOKEN, this board's own \(ORCH_TOKEN_WINS\)/.test(won.out) && !/which overrides/.test(won.out), 'with ORCH_TOKEN_WINS=1 the host\'s key is ORCH_AUTH_TOKEN, whatever its desks carry, and it says so', won.out.slice(0, 600));
+    eq(keysNow(), { ...asLaid, stale: [OURS, 'app-key-value'] }, 'a desk on this board whose local-scope entry carried another key now carries the board\'s own; one bound to another board on this computer, and one bound to somebody else\'s board through the service, keep their address and their key; a key written as a variable is left as one');
+    eq(JSON.parse(readFileSync(realFile, 'utf8')).numStartups, 7, 'and the rest of the file is as it was');
+    eq(readFileSync(`${winsRoot}/repo/.mcp.json`, 'utf8'), repoBytes, 'a repository\'s own .mcp.json with another key is left as written');
+    assert(/wins-stale: its local-scope entry carried another key and now carries this board's own/.test(won.out) && /wins-repo's \.mcp\.json carries a key that is not this board's own/.test(won.out) && !/wins-(theirs|shared|var|right)[':]/.test(won.out.split('\n').filter((l) => /another key|not this board's own/.test(l)).join('\n')),
+      'the host says which desk it rewrote and which file it left, and names no other', won.out.slice(0, 900));
+    assert(!/app-key-value|stand-in-key|their-key|guest-key|repo-key|a-variable-value/.test(won.out), 'without printing any key');
+    if (linked) eq([statSync(realFile).mode & 0o777, lstatSync(`${winsCfg}/.claude.json`).isSymbolicLink(), readlinkSync(`${winsCfg}/.claude.json`)], [0o600, true, realFile], 'the file keeps its mode, and a settings file that is a link stays one');
+    // Every key right already: no write at all, not the same bytes again.
+    lay({ [`${winsRoot}/right`]: entry(OURS, 'wins-right', 'app-key-value'), [`${winsRoot}/theirs`]: entry('http://127.0.0.1:9922/mcp', 'wins-theirs', 'their-key') });
+    utimesSync(realFile, new Date('2026-01-02T03:04:05Z'), new Date('2026-01-02T03:04:05Z'));
+    const before = statSync(realFile);
+    const quiet = await runHost(winsRoot, { ...base, ORCH_TOKEN_WINS: '1', until: started });
+    const after = statSync(realFile);
+    eq([after.ino === before.ino, after.mtimeMs === before.mtimeMs, /another key|not this board's own/.test(quiet.out), /this board's own \(ORCH_TOKEN_WINS\)/.test(quiet.out)], [true, true, false, true], 'with every desk on this board already carrying the board\'s key, the settings file is not written at all');
+
+    // And against this suite's board, which takes one key (KEY): a host of
+    // its own, a folder bound with a stand-in key. Not on Windows: the
+    // stand-in claude that writes down its environment is a shell script.
+    if (process.platform !== 'win32') {
+      const liveRoot = `${FIX}/wins-live`;
+      const liveCfg = `${FIX}/wins-live-cfg`;
+      const file = `${liveCfg}/.claude.json`;
+      const envLog = `${FIX}/wins-env.log`;
+      for (const d of [liveRoot, liveCfg]) rmSync(d, { recursive: true, force: true });
+      mkdirSync(`${liveRoot}/first`, { recursive: true }); mkdirSync(liveCfg, { recursive: true });
+      mkdirSync(`${liveRoot}/taken/.git`, { recursive: true }); writeFileSync(`${liveRoot}/taken/.git/HEAD`, 'ref: refs/heads/main\n');
+      rmSync(envLog, { force: true });
+      writeFileSync(`${FIX}/wins-claude`, `#!/bin/sh\necho "wins=\${ORCH_TOKEN_WINS-unset} $1" >> ${JSON.stringify(envLog)}\nexec ${JSON.stringify(`${FIX}/claude`)} "$@"\n`, { mode: 0o755 });
+      chmodSync(`${FIX}/wins-claude`, 0o755);
+      const put = (projects) => writeFileSync(file, JSON.stringify({ projects }, null, 2), { mode: 0o600 });
+      const keyOf = (folder) => JSON.parse(readFileSync(file, 'utf8')).projects[`${liveRoot}/${folder}`]?.mcpServers?.orchestratinator?.headers?.['X-Orchestratinator-Key'] ?? null;
+      put({ [`${liveRoot}/first`]: entry(`${HOST}/mcp`, 'wins-first', 'stand-in-key') });
+      const env = { ORCH_TOKEN_WINS: undefined, ORCH_HOST_ROOTS: liveRoot, CLAUDE_CONFIG_DIR: liveCfg, ORCH_HOST_CLAUDE: `${FIX}/wins-claude`, ORCH_HOST_HEARTBEAT_MS: '700', ORCH_HANDED_FILE: `${FIX}/wins-handed.json`, ORCH_HOST_SEATS: `${FIX}/wins-seats`, ORCH_DESK_PIDS_DIR: `${FIX}/wins-pids` };
+      const gone = (h) => new Promise((done) => { if (h.exitCode !== null || h.signalCode !== null) return done(); h.once('exit', done); h.kill('SIGTERM'); });
+      // As it was: the host takes up its desk's key, and this board refuses it.
+      let wins = startHost('host-wins', env);
+      const refused = await until(() => (/api\/host\/register[^\n]*401/.test(wins.log) ? true : null), 10000);
+      eq([!!refused, /shared secret: from host-test\/wins-first's local-scope entry, which overrides ORCH_AUTH_TOKEN$/m.test(wins.log), deskOf(await floor(), 'wins-first')?.hosted?.live ?? false, keyOf('first')], [true, true, false, 'stand-in-key'], 'the fault, without the setting: a host whose one desk carries a stand-in key follows it, and the board refuses the host (401)');
+      await gone(wins);
+      // The app's host: registered at its next start, the desk's entry rewritten.
+      wins = startHost('host-wins', { ...env, ORCH_TOKEN_WINS: '1' });
+      const live = await until(async () => (deskOf(await floor(), 'wins-first')?.hosted?.live ? true : null), 15000);
+      eq([!!live, keyOf('first'), /api\/host\/register[^\n]*401/.test(wins.log), /which overrides/.test(wins.log), /shared secret: from ORCH_AUTH_TOKEN, this board's own \(ORCH_TOKEN_WINS\)$/m.test(wins.log)], [true, KEY, false, false, true], 'with ORCH_TOKEN_WINS=1 the same host is taken by the board at its next start, the desk\'s entry carrying the board\'s key: no 401');
+      // A folder that turns up later with another key (rescan), the same.
+      mkdirSync(`${liveRoot}/late`, { recursive: true });
+      put({ ...JSON.parse(readFileSync(file, 'utf8')).projects, [`${liveRoot}/late`]: entry(`${HOST}/mcp`, 'wins-late', 'stand-in-key') });
+      const late = await until(async () => (deskOf(await floor(), 'wins-late')?.hosted?.live && keyOf('late') === KEY ? true : null), 15000);
+      eq([!!late, keyOf('late'), deskOf(await floor(), 'wins-first')?.hosted?.live ?? false], [true, KEY, true], 'a folder found later with another key on this board is given the board\'s key too, and the host stays on its own');
+      // Nothing the host starts is given the setting: not the `claude mcp`
+      // it binds a folder with, which keeps every ORCH_ variable the host
+      // has (cliEnv), and not a desk's Claude Code.
+      eq((await json('/api/floor/desk', { host_id: 'host-wins', path: `${liveRoot}/taken`, channel: CH, agent: 'wins-taken' })).status, 200, 'the fixture: a folder is taken as a desk on that host');
+      const taken = await until(async () => (deskOf(await floor(), 'wins-taken')?.hosted?.live ? true : null), 20000);
+      eq([!!taken, keyOf('taken')], [true, KEY], 'a desk taken from the floor on that host is bound with the board\'s key');
+      eq((await json('/api/floor/open', { channel: CH, agent: 'wins-first' })).status, 200, 'the fixture: the floor starts a desk\'s Claude Code');
+      const ran = () => (existsSync(envLog) ? readFileSync(envLog, 'utf8').trim().split('\n').filter(Boolean) : []);
+      await until(() => (ran().some((l) => / -p$/.test(l)) ? true : null), 10000);
+      eq([ran().some((l) => / mcp$/.test(l)), ran().some((l) => / -p$/.test(l)), [...new Set(ran().map((l) => l.split(' ')[0]))]], [true, true, ['wins=unset']], 'neither the claude the host binds a folder with nor a desk\'s Claude Code has ORCH_TOKEN_WINS in its environment');
+      await gone(wins);
+      await until(async () => (deskOf(await floor(), 'wins-first')?.hosted?.live === false ? true : null), 8000);
+    }
+  }
 
   // A key written as a placeholder, which Claude Code expands for the window
   // (2026-11-05, a partner's 33 desks). Read literally, the placeholder beat

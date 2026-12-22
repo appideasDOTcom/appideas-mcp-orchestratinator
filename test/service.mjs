@@ -888,6 +888,15 @@ try {
     eq([gt.status, gt.body?.code], [404, 'no_room'], "a room's conversation on a floor outside its card: no such room, to the guest");
     eq((await json(await fetch(`${B}/api/floor/meeting/turns?id=${mine.room.id}`, { headers: hdr(guest()) }))).status, 200, "a room's conversation on its own building's floor: read");
     eq((await json(await fetch(`${B}/api/floor/meetings`))).body.rows.find((x) => x.id === priv.room.id)?.ended_at ?? null, null, 'and the owner\'s room is untouched: still open, Dev still in it');
+    // What the owner types to a room at the keyboard has no sender kept, and
+    // a shipped phone reads none as its own (QA's v3, mobile-dev 17232): a
+    // guest is told it is the owner's. Here the app has not yet said who the
+    // owner is (/api/relay/hello comes later in this suite).
+    {
+      await fetch(`${B}/api/floor/meeting/send`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: mine.room.id, text: 'typed before any hello' }) });
+      const froms = async (p) => (await json(await fetch(`${B}/api/floor/meeting/turns?id=${mine.room.id}`, { headers: p ? hdr(p) : {} }))).body?.sends?.filter((x) => x.text === 'typed before any hello').map((x) => x.from);
+      eq([await froms(guest()), await froms(owner()), await froms()], [['the board owner'], [null], [null]], 'a guest reads the owner\'s keyboard message to a room as "the board owner"\'s while the board has no name for him; the owner, relayed or at the keyboard, reads no sender: it is his own');
+    }
     eq((await asGuest('/api/floor/meeting/touch', { id: mine.room.id, window: 'g-win' })).body?.live, true, 'a room on its own building\'s floor: reached');
     const gf = await (await fetch(`${B}/api/floor`, { headers: hdr(guest()) })).json();
     eq(gf.meetings.map((x) => x.channel), ['open-floor'], 'and /api/floor\'s open meetings are its floors\' only, as meetings_held are');
@@ -1558,6 +1567,52 @@ try {
     // (spokenText in src/ui/floor.js).
     eq(rows.map((r) => [r.from ?? null, r.text]), [['Gail', 'From Gail:\n\nfrom the guest']], 'the page is handed the sender beside the words as the agent was told them');
     eq((await (await fetch(`${B}/api/floor`)).json()).channels.find((c) => c.channel === 'open-floor').desks.find((d) => d.agent === 'odev').last_turn?.from, 'Gail', 'and the desk\'s last turn says it too');
+    // Whoever asks for a desk's turns reads their OWN message as the board
+    // served it up to 0.19.10, with no "From" line and no names on the end
+    // (QA's fix 7, mobile-dev 17135): with the line a shipped phone drew a
+    // person's own message as somebody else's. Everyone else reads the line
+    // and, for a person's files, their names (fix 6).
+    {
+      const filed = (agent, host, session, text, p) => fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY, ...(p ? hdr(p) : {}) }, body: JSON.stringify({ host_id: host, events: [{ type: 'turn', channel: 'open-floor', agent, session_id: session, role: 'user', text }] }) });
+      const withFiles = 'From Gail:\n\nsee this\n\nAttached by Gail:\n- /u/2/b.png\n- /u/2/__init__.py';
+      const alone = 'From Gail:\n\nAttached by Gail:\n- /u/2/d.png';
+      const tick = 'From Gail:\n\nAttached by Gail:\n- /u/2/we`ird.txt';
+      for (const t of [withFiles, alone, tick]) await filed('odev', 'h-own', 's-odev', t);
+      const seen = async (agent, p) => (await (await fetch(`${B}/api/floor/turns?channel=open-floor&agent=${agent}&limit=50`, { headers: p ? hdr(p) : {} })).json()).rows.filter((r) => r.role === 'user' && r.from).slice(-4).map((r) => [r.from, r.text, r.words ?? null, r.attached?.map((f) => f.name) ?? null]);
+      const lined = [['Gail', 'From Gail:\n\nfrom the guest', null, null], ['Gail', withFiles, 'From Gail:\n\nsee this\n\n`b.png`\n`__init__.py`', ['b.png', '__init__.py']], ['Gail', alone, 'From Gail:\n\n`d.png`', ['d.png']], ['Gail', tick, 'From Gail:\n\n`we\'ird.txt`', ['we`ird.txt']]];
+      const own = [['Gail', 'from the guest', null, null], ['Gail', 'see this\n\nAttached by Gail:\n- /u/2/b.png\n- /u/2/__init__.py', 'see this', ['b.png', '__init__.py']], ['Gail', 'Attached by Gail:\n- /u/2/d.png', '', ['d.png']], ['Gail', 'Attached by Gail:\n- /u/2/we`ird.txt', '', ['we`ird.txt']]];
+      eq(await seen('odev', guest()), own, 'Gail reads her own words alone, her message with two files, her files alone and a file with a backtick in its name as 0.19.10\'s board served them: no line, no names, from still beside them');
+      eq(await seen('odev', owner()), lined, 'the owner, through the relay, reads the same four with her line, and her files named after her words');
+      eq(await seen('odev'), lined, 'and so does the owner at the keyboard');
+      eq(await seen('odev', guest({ op: 'op_pat', name: 'Pat' })), lined, 'and another guest');
+      eq(await seen('odev', guest({ op: 'op_g2', name: 'Chris' })), lined, 'a guest with the owner\'s name reads Gail\'s with the line');
+      eq(await seen('odev', guest({ op: 'op_g3', name: 'Gail' })), own, 'and a second Gail reads the first one\'s as her own: the name is all that tells them apart');
+      // A room of two operators' desks (QA's v3): who each send is from, by asker.
+      {
+        const rid = (await json(await fetch(`${B}/api/floor/meeting`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'open-floor', agents: ['odev', 'gdev'] }) }))).body?.room?.id;
+        const say = (text, p) => fetch(`${B}/api/floor/meeting/send`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify({ id: rid, text }) }).then(json);
+        const own = await say('gail room', guest()); const typed = await say('owner room'); await say('owner phone', owner());
+        const froms = async (p) => (await json(await fetch(`${B}/api/floor/meeting/turns?id=${rid}`, { headers: p ? hdr(p) : {} }))).body?.sends?.map((x) => [x.text, x.from]);
+        const toGuest = [['gail room', 'Gail'], ['owner room', 'Chris'], ['owner phone', 'Chris']];
+        const toOwner = [['gail room', 'Gail'], ['owner room', null], ['owner phone', 'Chris']];
+        eq(await froms(guest()), toGuest, 'in a room, a guest reads what the owner typed at the keyboard as from the owner, by the name his app\'s hello gave, the same as what he sent from his phone');
+        eq(await froms(guest({ op: 'op_pat', name: 'Pat' })), toGuest, 'and so does a second guest');
+        eq([await froms(owner()), await froms()], [toOwner, toOwner], 'the owner, on his phone and at the keyboard, still reads no sender on what he typed: his own');
+        eq([own.body?.send?.from, typed.body?.send?.from ?? null], ['Gail', null], 'and a send\'s own answer is its sender\'s, as before');
+        await work('h-own'); await work('op_g~mac', guest());
+        await fetch(`${B}/api/floor/meeting/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: rid, final: true }) });
+        await work('h-own'); await work('op_g~mac', guest());
+      }
+      // The owner's own, to the guest's agent.
+      const fromChris = 'From Chris:\n\nfor you\n\nAttached by Chris:\n- /u/3/o.png';
+      await filed('gdev', 'op_g~mac', 's-gdev', fromChris, guest());
+      const last = async (p) => (await seen('gdev', p)).slice(-1);
+      const chrisOwn = [['Chris', 'for you\n\nAttached by Chris:\n- /u/3/o.png', 'for you', ['o.png']]];
+      eq(await last(owner()), chrisOwn, 'the owner reads his own message to the guest\'s agent the same way, on his phone');
+      eq(await last(), chrisOwn, 'and at the keyboard, by the name his app\'s hello gave');
+      eq(await last(guest()), [['Chris', fromChris, 'From Chris:\n\nfor you\n\n`o.png`', ['o.png']]], 'Gail reads it with his line and his file named');
+      eq(await last(guest({ op: 'op_g2', name: 'Chris' })), chrisOwn, 'and a guest with the owner\'s name reads it as their own');
+    }
   }
 
   console.log('\nM2: an agent through the relay is who its operator\'s host runs');

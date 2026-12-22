@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, LEAD_WAIT, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, leadMailText, leadInboxText, meetingMailText, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, meetingGap, inMeetingGap, MEET_GAPS_KEEP, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS, EDITOR_CANNOT_OPEN, editorOpensFor, sendKeyMemory, deliveryNow, createLive } from '../src/floor.js';
+import { deliverable, nudgeable, stoppable, isWorking, promptChoices, answerSteps, unansweredOf, clarifyMessage, formFromInput, settleForm, claudeable, switchable, commandOf, FLOOR_COMMANDS, EFFORT_LEVELS, isSessionStart, noHostWords, meetingSeat, MEETINGS_KEEP, meetingFold, meetingSummary, askingWhy, answersForTool, SEAT_NO_MOVE, SEAT_NO_EDITOR, noSeatsWords, seatWorkingWords, protocolRefusal, isAbsPath, underRoots, baseName, roomNoticeText, roomNoticePlan, ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, LEAD_WAIT, meetingLead, leadNoticeWords, leadNoticePlan, leadRerouteWords, leadMailText, leadInboxText, meetingMailText, reconnectDue, wakeDue, wakeWords, wakeText, signedOutWhy, signinWhyNot, lostWorkWords, AskMap, SIGNED_OUT_WORDS, markNudges, NUDGE_QUIET_MS, fromOf, withFromLine, attachedOf, markNeeds, readRefusal, mailText, needsNamed, NEEDS_TEXT_MAX, errorWords, oldestWaiting, promptAnswerable, bellFromText, attributedText, sessionNoticeText, sessionNoticePlan, SESSIONS_NOTICE_TAG, cleanWaiting, meetingGap, inMeetingGap, MEET_GAPS_KEEP, pushSummary, PUSH_AUTOPILOT_WAIT_MS, PRESENT_STALE_MS, EDITOR_CANNOT_OPEN, editorOpensFor, sendKeyMemory, deliveryNow, createLive } from '../src/floor.js';
 import { addressed, otherSessions } from '../src/tools.js';
 
 // No host a suite starts may see the machine's tmux (2026-11-23): a host lists
@@ -2436,14 +2436,43 @@ try {
     // MCP tool); a person sending files is not, which is what tells them apart.
     { const { default: Database } = await import('better-sqlite3'); const db = new Database(DB_PATH); db.prepare(`INSERT OR IGNORE INTO agents (channel, agent) VALUES (?, ?)`).run(CH, 'racer'); db.close(); }
     const guestFile = 'From Gail:\n\nsee this\n\nAttached by Gail:\n- /u/2/b.png';
+    // With files a shipped phone reads `words` in place of `text`, and the
+    // sender off that (mobile-dev 16970): the line is in front of `words`
+    // too, for an agent's send_file with a note and without, and for a
+    // guest's message with files and of files alone. The operator's own
+    // message with a file has no line, and a bell has no `words`.
+    const sentNote = 'From racer:\n\nA file: c.png (1 KB).\n\nsee the corner\n\nAttached by racer:\n- /u/1/c.png';
+    const guestAlone = 'From Gail:\n\nAttached by Gail:\n- /u/2/d.png';
+    const ownFile = 'mine, with a file\n\nAttached by the operator:\n- /u/3/e.png';
+    // A person's files are named after their words there, one a line in
+    // backticks (QA's fix 6, mobile-dev 17127): somebody else's bubble draws
+    // no files on any shipped phone, so the line alone left a guest's file
+    // unnamed and files alone an empty bubble.
+    const guestTwo = 'From Gail:\n\ntwo of them\n\nAttached by Gail:\n- /u/2/__init__.py\n- /u/2/f.png';
+    const guestTick = 'From Gail:\n\nAttached by Gail:\n- /u/2/a`b.txt';
     await hostEvents([
+      { type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: guestTwo },
+      { type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: guestTick },
+      { type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: sentNote },
+      { type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: guestAlone },
+      { type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: ownFile },
       { type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: sentFile },
       { type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: 'From Gail:\n\nlook at this' },
       { type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: 'From Gail:\n\nnudge' },
       { type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: 'mine, as typed' },
       { type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: guestFile },
     ]);
-    const rows = (await fetch(`${HOST}/api/floor/turns?channel=${encodeURIComponent(CH)}&agent=winfile&limit=5`).then((r) => r.json())).rows;
+    const filed = (await fetch(`${HOST}/api/floor/turns?channel=${encodeURIComponent(CH)}&agent=winfile&limit=10`).then((r) => r.json())).rows;
+    const wordsOf = (text) => { const r = filed.find((x) => x.text === text); return r ? [r.words ?? null, r.from ?? null, r.attached?.map((f) => f.name) ?? null] : 'not served'; };
+    eq(wordsOf(sentFile), ['From racer:\n\nA file: a.png (1 KB).', 'racer', ['a.png']], 'on /api/floor/turns an agent\'s send_file with no note has its "From <name>:" line in front of words, where a shipped phone reads a message with files');
+    eq(wordsOf(sentNote), ['From racer:\n\nA file: c.png (1 KB).\n\nsee the corner', 'racer', ['c.png']], 'and one with a note has it in front of the file line and the note');
+    eq(wordsOf(guestFile), ['From Gail:\n\nsee this\n\n`b.png`', 'Gail', ['b.png']], 'a guest\'s message with a file has its line in front of words, and the file\'s name after them');
+    eq(wordsOf(guestAlone), ['From Gail:\n\n`d.png`', 'Gail', ['d.png']], 'and a guest\'s files alone are the line and the name, with nothing between');
+    eq(wordsOf(guestTwo), ['From Gail:\n\ntwo of them\n\n`__init__.py`\n`f.png`', 'Gail', ['__init__.py', 'f.png']], 'two files are two lines, each name in backticks, so one with underscores is drawn whole');
+    eq(wordsOf(guestTick), ['From Gail:\n\n`a\'b.txt`', 'Gail', ['a`b.txt']], 'a backtick in a name is written \' there, which a shipped phone draws whole; attached keeps the name as it is');
+    eq(wordsOf(ownFile), ['mine, with a file', null, ['e.png']], 'the operator\'s own message with a file has no line: its words are as typed');
+    eq(filed.filter((r) => r.nudge).map((r) => [r.text, r.words ?? null, r.from ?? null]), [['nudge', null, 'Gail']], 'and a bell is its word, with no words field and no line');
+    const rows = filed.slice(-5);
     eq(rows.map((r) => [r.text, r.from ?? null, r.from_agent ?? null, r.nudge ?? null]), [
       [sentFile, 'racer', 'racer', null],
       ['From Gail:\n\nlook at this', 'Gail', null, null],
@@ -2477,7 +2506,7 @@ try {
       db.close();
       eq(filed, ['meeting-room', 'meeting-lead'], 'and both are still filed, as the agent\'s turns');
     }
-    eq([rows[0].words, rows[0].attached?.[0]?.name], ['A file: a.png (1 KB).', 'a.png'], 'and an agent\'s file is still its words and its file, apart from the line');
+    eq([rows[0].words, rows[0].attached?.[0]?.name], ['From racer:\n\nA file: a.png (1 KB).', 'a.png'], 'and an agent\'s file is still its words, after its line, and its file, apart from the list');
   }
 
   // A different message is not that one. Without this the note would be retired
@@ -6277,6 +6306,24 @@ try {
           [['qa', 'web', 'qa'], [null, null, 'Gail'], ['qa-lead', 'web', 'qa']],
           'a person\'s files listed under their own name (attached_by, 0.19.11) name no agent: the name must be an agent\'s on the floor, after a rename too');
       }
+      // The line in front of `words` on the turns routes (withFromLine; QA's
+      // 0.19.11 round, fix 1): once, and only on a turn that has a sender.
+      {
+        const served = (text) => { const r = withFromLine(fromOf({ role: 'user', text }), text, { names: true }); return [r.words ?? null, r.from ?? null]; };
+        eq([served('From here on, use the new palette.\n\nAttached by the operator:\n- /u/1/p.png'), served('Attached by the operator:\n- /u/1/x.png'), served('From Gail:\n\nFrom Pat:\n\nquoted\n\nAttached by Gail:\n- /u/2/q.png'), served('From Gail:\n\nnudge')],
+          [['From here on, use the new palette.', null], ['', null], ['From Gail:\n\nFrom Pat:\n\nquoted\n\n`q.png`', 'Gail'], [null, 'Gail']],
+          'the operator\'s own words beginning "From here on…" are untouched and their files alone are no words, with no names; a guest quoting another "From Pat:" line gets its own line once; a bell has no words');
+        eq([served('From Gail:\n\nsee this  \n\n\nAttached by Gail:\n- /u/2/r.png')[0], withFromLine(fromOf({ role: 'user', text: 'From Gail:\n\nsee this\n\nAttached by Gail:\n- /u/2/r.png' }), 'From Gail:\n\nsee this\n\nAttached by Gail:\n- /u/2/r.png').words],
+          ['From Gail:\n\nsee this\n\n`r.png`', 'From Gail:\n\nsee this'],
+          'blank space after a person\'s words does not widen the gap before the names; and with no word to name them (a room\'s route) words end where the typed words do');
+        // The asker's own message is served as fromOf split it (QA's fix 7).
+        const g = 'From Gail:\n\nsee this\n\nAttached by Gail:\n- /u/2/r.png';
+        const af = 'From racer:\n\nA file: a.png (1 KB).\n\nAttached by racer:\n- /u/1/a.png';
+        const seenBy = (text, viewer, ctx = null) => { const r = withFromLine(fromOf({ role: 'user', text }, ctx), text, { names: true, viewer }); return [r.text, r.words ?? null, r.from ?? null]; };
+        eq([seenBy(g, 'Gail'), seenBy(g, 'gail'), seenBy(g, null), seenBy(af, 'racer', { channel: 'x', isAgent: () => true }), seenBy('From Gail:\n\nnudge', 'Gail')],
+          [['see this\n\nAttached by Gail:\n- /u/2/r.png', 'see this', 'Gail'], [g, 'From Gail:\n\nsee this\n\n`r.png`', 'Gail'], [g, 'From Gail:\n\nsee this\n\n`r.png`', 'Gail'], [af, 'From racer:\n\nA file: a.png (1 KB).', 'racer'], ['nudge', null, 'Gail']],
+          'the asker\'s own message has no line and no names, from still beside it; a name in other capitals is somebody else, and so is an asker the board has no name for; an agent\'s send_file keeps its line whatever the asker is called; a bell is its word');
+      }
       eq(meetingFold([{ id: 9, role: 'user', agent: 'a', text: 'see\n\nAttached by the operator:\n- /u/1/a.png', words: 'see', created_at: '2026-12-01T00:00:01Z' }], [{ id: 4, text: 'see', at: '2026-12-01T00:00:00Z', results: [{ agent: 'a', ok: true }] }])[0].send, 4, 'a room message\'s copy that carried files is still folded under it, by its words');
       {
         const f0 = await fl();
@@ -6553,6 +6600,17 @@ try {
     eq(items.find((it) => it.key === 'u:30').agents, ['bo', 'cy'], 'the same words on two desks within two minutes, not sent by this window, are one message to both');
     eq(pg.meetingItems([{ agent: 'bo', turns: [{ id: 1, role: 'user', text: 'x', created_at: '2026-11-05T10:00:00Z' }] }, { agent: 'cy', turns: [{ id: 2, role: 'user', text: 'x', created_at: '2026-11-05T10:05:00Z' }] }], [], [])
       .map((it) => it.key), ['u:1', 'u:2'], 'and five minutes apart they are two');
+    // A room with desks of two operators (QA's 0.19.11 round, fix 2): the
+    // other operator's desk's copy has its "From <name>:" line in its text
+    // on the turns route, the sender's own desk's has none. One message.
+    {
+      const mixed = pg.meetingItems([
+        { agent: 'bo', turns: [{ id: 1, role: 'user', text: 'ship it  today', created_at: '2026-11-05T10:00:00Z' }] },
+        { agent: 'cy', turns: [{ id: 2, role: 'user', from: 'Pat', text: 'From Pat:\n\nship it today', created_at: '2026-11-05T10:00:01Z' }] },
+        { agent: 'dee', turns: [{ id: 3, role: 'user', from: 'Pat', text: 'From Pat:\n\nsomething else', created_at: '2026-11-05T10:00:02Z' }] },
+      ], [], []);
+      eq(mixed.map((it) => [it.key, it.agents]), [['u:1', ['bo', 'cy']], ['u:3', ['dee']]], 'a room message is drawn once when the room has desks of two operators: the copy with its "From <name>:" line and the one without are the same words, and other words are another message');
+    }
     // 0.17.14, site-designer's review of PATCH A: the board's lead notices to
     // each desk are not drawn in the room (its note is the operator's copy);
     // since 0.19.11 (#14333) nor are the room's own notices to each desk.
@@ -9016,6 +9074,15 @@ try {
       const got = (await lines('limit=80')).slice(-3);
       eq(got.map((r) => [r.text, r.from ?? null, r.from_agent ?? null, r.nudge ?? null]), [[sentFile, 'sol', 'sol', null], ['From Gail:\n\nlook here', 'Gail', null, null], ['nudge', 'Gail', null, 'operator']],
         'on /api/floor/meeting/turns a turn keeps its "From <name>:" line in its text, with from beside it; a bell is its word, marked');
+      // And in front of `words` when the turn carried files, where a shipped
+      // phone reads the sender of such a message (mobile-dev 16970).
+      const guestFile = 'From Gail:\n\nsee this\n\nAttached by Gail:\n- /u/2/b.png';
+      const ownFile = 'ours, with a file\n\nAttached by the operator:\n- /u/3/e.png';
+      await say(...[[guestFile, 'rs-f4'], [ownFile, 'rs-f5']].map(([text, uuid], i) => ({ type: 'turn', agent: 'ria', session_id: 'ria-1', role: 'user', text, at: new Date(now + 10 + i).toISOString(), uuid })));
+      const mfiled = await lines('limit=80');
+      const mwords = (text) => { const r = mfiled.find((x) => x.text === text); return r ? [r.words ?? null, r.from ?? null] : 'not served'; };
+      eq([mwords(sentFile), mwords(guestFile)], [['From sol:\n\nA file: a.png (1 KB).', 'sol'], ['From Gail:\n\nsee this', 'Gail']], 'on /api/floor/meeting/turns an agent\'s send_file and a guest\'s message with a file have the line in front of words, and no file\'s name after them: a room names a message\'s files itself');
+      eq([mwords(ownFile), mfiled.filter((r) => r.nudge).map((r) => r.words ?? null)], [['ours, with a file', null], [null]], 'the operator\'s own message with a file has none there, and a bell has no words');
       await say({ type: 'turn', agent: 'ria', session_id: 'ria-1', role: 'context', tool_name: 'meeting-room', text: '<meeting-room>You are now in a meeting room with sol and the operator. This note needs no reply.</meeting-room>', at: new Date(now + 5000).toISOString(), uuid: 'rs-n1' },
         { type: 'turn', agent: 'ria', session_id: 'ria-1', role: 'context', tool_name: 'meeting-lead', text: '<meeting-lead>Sol (sol) leads this meeting.</meeting-lead>', at: new Date(now + 5001).toISOString(), uuid: 'rs-n2' },
         // sol was never away, so its turns are read by the other query (no gaps).

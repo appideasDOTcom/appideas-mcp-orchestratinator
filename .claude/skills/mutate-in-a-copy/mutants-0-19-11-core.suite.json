@@ -164,15 +164,15 @@
   "from line: the turns route answers text without the From line",
   "floor",
   "src/floor.js",
-  "  return { ...t, text: raw };\n}",
-  "  return t;\n}"
+  "  if (typeof t.words !== 'string') return { ...t, text: raw };",
+  "  if (typeof t.words !== 'string') return t;"
  ],
  [
   "from line: a bell is given its From line back",
   "floor",
   "src/floor.js",
-  "  if (!t?.from || t.nudge || typeof raw",
-  "  if (!t?.from || typeof raw"
+  "  if (!line || t.nudge || typeof raw",
+  "  if (!line || typeof raw"
  ],
  [
   "from line: the meeting turns route answers text without the From line",
@@ -180,6 +180,48 @@
   "src/floor.js",
   "rows: meetingFold(page, sends).map((r) => withFromLine(r, typed.get(r.id))), sends",
   "rows: meetingFold(page, sends), sends"
+ ],
+ [
+  "from line: a turn with files has no line in front of its words (QA fix 1, 16970)",
+  "floor",
+  "src/floor.js",
+  "words: `${line}${typed}${list",
+  "words: `${typed}${list"
+ ],
+ [
+  "from line: only an agent's send_file has the line on its words, a guest's has none",
+  "floor",
+  "src/floor.js",
+  "  if (typeof t.words !== 'string') return { ...t, text: raw };",
+  "  if (typeof t.words !== 'string' || !t.from_agent) return { ...t, text: raw };"
+ ],
+ [
+  "from line: only a person's message has the line on its words, an agent's send_file has none",
+  "floor",
+  "src/floor.js",
+  "  if (typeof t.words !== 'string') return { ...t, text: raw };",
+  "  if (typeof t.words !== 'string' || t.from_agent) return { ...t, text: raw };"
+ ],
+ [
+  "from line: files alone, with no words, get no line",
+  "floor",
+  "src/floor.js",
+  "  if (typeof t.words !== 'string') return { ...t, text: raw };",
+  "  if (!t.words) return { ...t, text: raw };"
+ ],
+ [
+  "from line: a send_file's note is dropped from its words",
+  "floor",
+  "src/floor.js",
+  "words: `${line}${typed}${list",
+  "words: `${line}${typed.split('\\n\\n')[0]}${list"
+ ],
+ [
+  "from line: the line is put on every turn with files, the operator's own too",
+  "floor",
+  "src/floor.js",
+  "  if (!line || t.nudge || typeof raw !== 'string' || !raw.startsWith(line)) return t;",
+  "  if (t?.nudge || typeof raw !== 'string') return t;"
  ],
  [
   "attached_by: a guest's files go to the host naming nobody, so they read as the operator's",
@@ -346,7 +388,7 @@
   "linux picker: exit 1 with a path read as closed",
   "host",
   "host/dialog.js",
-  "if (code === 1 && !line) return",
+  "if (code === 1 && !line && !NO_DISPLAY.test(String(stderr ?? ''))) return",
   "if (code === 1) return"
  ],
  [
@@ -369,5 +411,229 @@
   "host/canary.js",
   "export const PROBE_PARTS = [probeClaude, probeNode, freshFolder];",
   "export const PROBE_PARTS = [probeClaude];"
+ ],
+ [
+  "a room message's copies are grouped by their text, From line and all, so two operators' desks draw it twice (QA fix 2)",
+  "floor",
+  "src/ui/floor.js",
+  "      const words = meetSquash(spokenText(u.t));",
+  "      const words = meetSquash(u.t.text);"
+ ],
+ [
+  "the MCP transport sends the SDK's keep-alive frame on a held stream (QA fix 4)",
+  "smoke",
+  "src/server.js",
+  "      keepAliveMs: 0,\n",
+  ""
+ ],
+ [
+  "send_message's body is a required key again, so a misnamed field is a validation error (QA fix 4)",
+  "smoke",
+  "src/tools.js",
+  "body: z.any().optional().describe(",
+  "body: z.any().describe("
+ ],
+ [
+  "set_contract's value is a required key again (QA fix 4)",
+  "smoke",
+  "src/tools.js",
+  "value: z.any().optional().describe(",
+  "value: z.any().describe("
+ ],
+ [
+  "zenity: an exit 1 that could not open the display reads as a closed dialog (QA fix 5)",
+  "host",
+  "host/dialog.js",
+  "if (code === 1 && !line && !NO_DISPLAY.test(String(stderr ?? ''))) return { ok: true, cancelled: true };",
+  "if (code === 1 && !line) return { ok: true, cancelled: true };"
+ ],
+ [
+  "zenity: only GTK4's words for no display are read, GTK3's \"cannot open display\" is a close (QA fix 5)",
+  "host",
+  "host/dialog.js",
+  "const NO_DISPLAY = /(?:failed to|cannot) open display/i;",
+  "const NO_DISPLAY = /failed to open display/i;"
+ ],
+ [
+  "zenity: only GTK3's words for no display are read (QA fix 5)",
+  "host",
+  "host/dialog.js",
+  "const NO_DISPLAY = /(?:failed to|cannot) open display/i;",
+  "const NO_DISPLAY = /cannot open display/i;"
+ ],
+ [
+  "zenity: the no-display words are matched in one case only (QA fix 5)",
+  "host",
+  "host/dialog.js",
+  "const NO_DISPLAY = /(?:failed to|cannot) open display/i;",
+  "const NO_DISPLAY = /(?:failed to|cannot) open display/;"
+ ],
+ [
+  "zenity: any exit 1 that wrote something is a failed pick, a real Cancel too (QA fix 5)",
+  "host",
+  "host/dialog.js",
+  "!NO_DISPLAY.test(String(stderr ?? ''))) return { ok: true, cancelled: true };",
+  "!String(stderr ?? '').trim()) return { ok: true, cancelled: true };"
+ ],
+ [
+  "file names: a room's turns get a person's file names after the words too (QA fix 6)",
+  "floor",
+  "src/floor.js",
+  "withFromLine(r, typed.get(r.id))), sends",
+  "withFromLine(r, typed.get(r.id), { names: true })), sends"
+ ],
+ [
+  "file names: an agent's send_file gets its file's name after its words too (QA fix 6)",
+  "floor",
+  "src/floor.js",
+  "const list = names && !t.from_agent ? ",
+  "const list = names ? "
+ ],
+ [
+  "file names: a desk's turns do not name a person's files (QA fix 6, mobile-dev 17127)",
+  "floor",
+  "src/floor.js",
+  "r.text, { names: true, viewer }));",
+  "r.text, { viewer }));"
+ ],
+ [
+  "file names: the names are not in backticks (QA fix 6)",
+  "floor",
+  "src/floor.js",
+  "const inBackticks = (name) => `\\`${String(name).replaceAll('`', \"'\")}\\``;",
+  "const inBackticks = (name) => String(name).replaceAll('`', \"'\");"
+ ],
+ [
+  "file names: a backtick in a name is kept (QA fix 6, mobile-dev 17134)",
+  "floor",
+  "src/floor.js",
+  "${String(name).replaceAll('`', \"'\")}",
+  "${String(name)}"
+ ],
+ [
+  "file names: files alone have a blank line between the line and the names (QA fix 6)",
+  "floor",
+  "src/floor.js",
+  "${list && typed ? '\\n\\n' : ''}",
+  "${list ? '\\n\\n' : ''}"
+ ],
+ [
+  "file names: blank space after the words is kept before the names (QA fix 6)",
+  "floor",
+  "src/floor.js",
+  "const typed = list ? t.words.trimEnd() : t.words;",
+  "const typed = t.words;"
+ ],
+ [
+  "file names: two names are a blank line apart (QA fix 6)",
+  "floor",
+  "src/floor.js",
+  ".map((f) => inBackticks(f.name)).join('\\n')",
+  ".map((f) => inBackticks(f.name)).join('\\n\\n')"
+ ],
+ [
+  "own message: the asker's own message keeps its line and names (QA fix 7, mobile-dev 17135)",
+  "service",
+  "src/floor.js",
+  "  if (viewer && t.from === viewer && !t.from_agent) return t;",
+  "  if (false) return t;"
+ ],
+ [
+  "own message: an agent's send_file named as the asker loses its line (QA fix 7)",
+  "floor",
+  "src/floor.js",
+  "  if (viewer && t.from === viewer && !t.from_agent) return t;",
+  "  if (viewer && t.from === viewer) return t;"
+ ],
+ [
+  "own message: a desk's turns are served with no asker (QA fix 7)",
+  "service",
+  "src/floor.js",
+  "r.text, { names: true, viewer }));",
+  "r.text, { names: true }));"
+ ],
+ [
+  "own message: the owner at the keyboard has no name, the kept one is not read (QA fix 7)",
+  "service",
+  "src/floor.js",
+  "String(req.relay?.name ?? store.ownerName?.() ?? '')",
+  "String(req.relay?.name ?? '')"
+ ],
+ [
+  "own message: every asker is read as the owner, the relayed name is not used (QA fix 7)",
+  "service",
+  "src/floor.js",
+  "String(req.relay?.name ?? store.ownerName?.() ?? '')",
+  "String(store.ownerName?.() ?? '')"
+ ],
+ [
+  "room send: a guest reads no sender on what the owner typed to a room at the keyboard (QA v3, mobile-dev 17232)",
+  "service",
+  "src/floor.js",
+  "from: x.from_name ?? keyboard, at:",
+  "from: x.from_name ?? null, at:"
+ ],
+ [
+  "room send: the owner reads his own name on what he typed to a room (QA v3)",
+  "service",
+  "src/floor.js",
+  "const keyboard = guestOf(req) ? (store.ownerName?.() ?? 'the board owner') : null;",
+  "const keyboard = (store.ownerName?.() ?? 'the board owner');"
+ ],
+ [
+  "room send: with no owner's name kept a guest reads no sender (QA v3)",
+  "service",
+  "src/floor.js",
+  "const keyboard = guestOf(req) ? (store.ownerName?.() ?? 'the board owner') : null;",
+  "const keyboard = guestOf(req) ? (store.ownerName?.() ?? null) : null;"
+ ],
+ [
+  "board key: a desk bound to another board is given this board's key (QA v4, row b)",
+  "host",
+  "host/index.js",
+  "if (!entry || entry.board !== here || /\\$\\{/.test(entry.key ?? '')) return false;",
+  "if (!entry || /\\$\\{/.test(entry.key ?? '')) return false;"
+ ],
+ [
+  "board key: any value of ORCH_TOKEN_WINS counts (QA v4)",
+  "host",
+  "host/index.js",
+  "process.env.ORCH_TOKEN_WINS === '1' && !!process.env.ORCH_AUTH_TOKEN;",
+  "!!process.env.ORCH_TOKEN_WINS && !!process.env.ORCH_AUTH_TOKEN;"
+ ],
+ [
+  "board key: ORCH_TOKEN_WINS counts with no ORCH_AUTH_TOKEN (QA v4)",
+  "host",
+  "host/index.js",
+  "process.env.ORCH_TOKEN_WINS === '1' && !!process.env.ORCH_AUTH_TOKEN;",
+  "process.env.ORCH_TOKEN_WINS === '1';"
+ ],
+ [
+  "board key: ORCH_TOKEN_WINS is left in what the host starts (QA v4)",
+  "host",
+  "host/index.js",
+  "delete process.env.ORCH_TOKEN_WINS;",
+  "void process.env.ORCH_TOKEN_WINS;"
+ ],
+ [
+  "board key: a folder found later keeps its other key (QA v4, rescan)",
+  "host",
+  "host/index.js",
+  "if (d.key && d.key !== this.cfg.token) followBoardKey(d, this.cfg);",
+  "void followBoardKey;"
+ ],
+ [
+  "board key: a key written as a variable is overwritten (QA v4)",
+  "host",
+  "host/index.js",
+  "if (!entry || entry.board !== here || /\\$\\{/.test(entry.key ?? '')) return false;",
+  "if (!entry || entry.board !== here) return false;"
+ ],
+ [
+  "board key: at a start no desk is given the board's key (QA v4, row d)",
+  "host",
+  "host/index.js",
+  "for (const d of found) if (d.key && d.key !== cfg.token) followBoardKey(d, cfg);",
+  "void followBoardKey;"
  ]
 ]

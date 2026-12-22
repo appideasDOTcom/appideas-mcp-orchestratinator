@@ -4732,16 +4732,6 @@
    * viewer: its own name, or, for an unattributed turn, a desk that is the
    * viewer's own.
    */
-  /**
-   * A user turn's words without the "From <name>:" line the board leaves in
-   * its text for shipped phones (0.19.11, /api/floor/turns): the sender is
-   * drawn from `from`, so the line is not drawn again under it.
-   */
-  function spokenText(t) {
-    const line = t?.from ? `From ${t.from}:\n\n` : null;
-    return line && typeof t.text === 'string' && t.text.startsWith(line) ? t.text.slice(line.length) : t?.text;
-  }
-
   function userSpeaker(t) {
     const v = floor.viewer ?? { remote: false };
     if (t.from) return v.name && t.from === v.name ? 'you' : t.from;
@@ -6938,6 +6928,18 @@
   const meetSquash = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
   /**
+   * A user turn's words without the "From <name>:" line the board leaves in
+   * its text for shipped phones (0.19.11, /api/floor/turns): the sender is
+   * drawn from `from`, so the line is not drawn again under it. Here, with
+   * the room's decisions, because the room groups a message's copies by it
+   * (meetingItems) and the suite lifts this part of the file.
+   */
+  function spokenText(t) {
+    const line = t?.from ? `From ${t.from}:\n\n` : null;
+    return line && typeof t.text === 'string' && t.text.startsWith(line) ? t.text.slice(line.length) : t?.text;
+  }
+
+  /**
    * Where a message from the room stands on one desk, read off what that
    * desk wrote — never off the room's own send (CLAUDE.md: a delivery is what
    * the window recorded). `e` is the desk's entry, the shape nudgePlan makes
@@ -7082,7 +7084,12 @@
     }
     const groups = [];
     for (const u of loose.sort((a, b) => a.t.id - b.t.id)) {
-      const words = meetSquash(u.t.text);
+      // By what was said, without the "From <name>:" line: a copy on another
+      // operator's desk has that line in its text since 0.19.11 and the
+      // sender's own desk's copy has none, so by the text one room message
+      // was drawn twice wherever a room held desks of two operators (QA's
+      // 0.19.11 round, fix 2).
+      const words = meetSquash(spokenText(u.t));
       const at = Date.parse(u.t.created_at ?? '') || 0;
       const g = groups.find((x) => x.words === words && !x.agents.includes(u.agent) && Math.abs(at - x.at) <= groupMs);
       if (g) { g.agents.push(u.agent); g.turns.push(u.t); } else groups.push({ words, at, agents: [u.agent], turns: [u.t] });
@@ -8965,11 +8972,13 @@
    * the way back (a guest's window, through the relay) is answered as the
    * first was, and the desk has the message once. Kept through a refusal,
    * made again when anything in the box changes, and dropped once the board
-   * has taken the send. A pick and a nudge carry none, as on the phone.
+   * has taken the send or the box is emptied by hand. A pick and a nudge carry none, as on the phone.
    * getRandomValues, not randomUUID: a board read over plain http on the
    * network is not a secure context, and randomUUID is missing there.
    */
   const sendKeys = new Map();
+  /** The open box's name for its key: the open room's, else the open desk's. */
+  const sendBox = () => (ui.meeting ? `room:${ui.meeting.channel}:${ui.meeting.id ?? 'new'}` : ui.open ? `desk:${ui.open.channel}:${ui.open.agent}` : null);
   function sendKey(box, content) {
     const sig = JSON.stringify(content);
     const was = sendKeys.get(box);
@@ -13133,6 +13142,12 @@
   }
 
   document.addEventListener('input', (e) => {
+    // A box emptied by hand has ended its message, so its key goes with it:
+    // after a send the board took whose answer was lost, the same words
+    // typed again into the cleared box carried the old key, the board
+    // answered it as a repeat, and the page said sent with nothing
+    // delivered (QA's 0.19.11 round, fix 3).
+    if (e.target?.id === 'p-text' && !e.target.value.trim()) sendKeys.delete(sendBox());
     if (e.target?.id === 'p-text') { stashDraft(); drawSlash(); if (ui.meeting?.phase === 'live') render(); }
     // Typing into a free-text choice is what turns it into an answer, so the
     // count under the form follows the words.

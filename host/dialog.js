@@ -400,12 +400,22 @@ export function pickIsStale(item, ttlMs) {
  *  when it is none of them. Never a guess at why. Windows ends its lines with
  *  \r\n, which the trims take. A `line` answer (zenity) is the path and its
  *  newline, and only the newline comes off: a folder's name may end in a
- *  space. Closed, it exits 1 having said nothing. */
+ *  space. Closed, it exits 1 with no path (NO_DISPLAY has the one exit 1
+ *  that is not a close). */
+/* zenity exits 1 for a dialog the person closed and for one it could not
+   draw, so the exit code does not tell them apart and what it wrote does
+   (core-pi, zenity 4.1.90 on GTK4, QA's 0.19.11 round): with no display it
+   writes "Gtk-WARNING **: ... Failed to open display" (GTK3: "cannot open
+   display"). Read as closed, Take a desk showed no dialog and no list; a
+   failed pick gets the page's own list. Not "it wrote something": a real
+   Cancel writes too (an a11y warning, "GtkDialog mapped without a transient
+   parent"), and so does a chosen folder. */
+const NO_DISPLAY = /(?:failed to|cannot) open display/i;
 export function readAnswer({ code, signal, stdout, stderr }, answer = 'json') {
   if (answer === 'line') {
     const line = String(stdout ?? '').replace(/\r?\n$/, '');
     if (code === 0 && isAbsolute(line) && !line.includes('\n')) return { ok: true, path: line };
-    if (code === 1 && !line) return { ok: true, cancelled: true };
+    if (code === 1 && !line && !NO_DISPLAY.test(String(stderr ?? ''))) return { ok: true, cancelled: true };
   }
   const said = String(stdout ?? '').trim();
   let j = null;

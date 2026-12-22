@@ -763,9 +763,17 @@ console.log('\nrenamed ids (0.18.4, board v26)');
   const fe = (g.renamed ?? []).find((x) => x.kind === 'channel' && x.from === 'docs-team');
   ok(fe && fe.channel === null && fe.to === 'docs-hub', "a team's entry is {kind: 'channel', channel: null, from, to, at}", JSON.stringify(fe));
   ok((g.renamed ?? []).find((x) => x.kind === 'agent' && x.from === 'ops')?.channel === 'docs-hub', "an agent's entry names its team's current id", JSON.stringify(g.renamed));
-  const t2 = await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=50');
-  const t3 = await call('GET', '/api/floor/turns?channel=docs-hub&agent=ops-lead&limit=50');
-  ok(t2.status === 200 && t2.rows?.length > 0 && JSON.stringify(t2.rows.map((x) => x.id)) === JSON.stringify(t3.rows?.map((x) => x.id)), 'turns asked by both old ids are docs-hub/ops-lead\'s', JSON.stringify([t2.rows?.length, t3.rows?.length]));
+  // Two reads, one after the other, of an agent that is still answering the
+  // room's note: its answer landed between them in 2 runs of 4 (2026-12-21,
+  // [47,48]). So both are read again until they agree.
+  let t2, t3;
+  const sameTurns = () => t2.status === 200 && t2.rows?.length > 0 && JSON.stringify(t2.rows.map((x) => x.id)) === JSON.stringify(t3.rows?.map((x) => x.id));
+  await until(async () => {
+    t2 = await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=50');
+    t3 = await call('GET', '/api/floor/turns?channel=docs-hub&agent=ops-lead&limit=50');
+    return sameTurns();
+  }, 5000);
+  ok(sameTurns(), 'turns asked by both old ids are docs-hub/ops-lead\'s', JSON.stringify([t2.rows?.length, t3.rows?.length]));
   await call('POST', '/api/floor/meeting/end', { id: mid, final: true });
 }
 

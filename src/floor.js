@@ -5010,10 +5010,44 @@ function sentByAgent(from, body, ctx) {
   return { from_agent: now?.agent ?? by, from_floor: now?.channel ?? ctx.channel };
 }
 
-/** A turn fromOf split, with the "From <name>:" line it was typed with put back in `text` (the turns route). */
-export function withFromLine(t, raw) {
-  if (!t?.from || t.nudge || typeof raw !== 'string' || !raw.startsWith(`From ${t.from}:\n\n`)) return t;
-  return { ...t, text: raw };
+// A file's name as markdown code, so a phone draws `__init__.py` whole. A
+// backtick in the name becomes ': the phone's code pattern knows no double
+// fence, and the name broke apart with stray backticks showing (mobile-dev
+// 17134, five builds).
+const inBackticks = (name) => `\`${String(name).replaceAll('`', "'")}\``;
+
+/**
+ * A turn fromOf split, with the "From <name>:" line it was typed with put
+ * back in `text` (the turns route), and in front of `words` when the turn
+ * carried files: with `attached`, every shipped phone reads `words` in
+ * place of `text` and looks for the sender there (readTurn), so the line
+ * in `text` alone left an agent's send_file, which always carries a file,
+ * and a guest's message with one, drawn as the operator's own (mobile-dev
+ * 16970, on five shipped builds). The fold matches a room message by its
+ * `words` without the line, so this comes after it.
+ *
+ * `names` (a desk's turns, not a room's): a person's files are named after
+ * their words, one a line. Somebody else's bubble has never drawn files on
+ * any shipped phone, so with the line in front a guest's file was no longer
+ * named at all, and files alone were an empty bubble under the guest's name
+ * (mobile-dev 17127, five builds). An agent's send_file says its file in
+ * its words already, and a room names a message's files itself.
+ *
+ * `viewer` (a desk's turns again): the asker's own name. Their own message
+ * to another operator's agent is served as fromOf split it, with no line
+ * and no names, which is what the board sent up to 0.19.10: with the line a
+ * shipped phone drew it as somebody else's, "Gail to <agent>" to Gail, and
+ * the picture under it was gone (mobile-dev 17135, five builds). The name
+ * is all that tells two people apart here, as it is for answer_by.you.
+ */
+export function withFromLine(t, raw, { names = false, viewer = null } = {}) {
+  const line = t?.from ? `From ${t.from}:\n\n` : null;
+  if (!line || t.nudge || typeof raw !== 'string' || !raw.startsWith(line)) return t;
+  if (viewer && t.from === viewer && !t.from_agent) return t;
+  if (typeof t.words !== 'string') return { ...t, text: raw };
+  const list = names && !t.from_agent ? (t.attached ?? []).map((f) => inBackticks(f.name)).join('\n') : '';
+  const typed = list ? t.words.trimEnd() : t.words;
+  return { ...t, text: raw, words: `${line}${typed}${list && typed ? '\n\n' : ''}${list}` };
 }
 
 export function fromOf(t, ctx = null) {
@@ -7544,11 +7578,17 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // agent's or operator's words as its own operator's. A shipped phone
     // cannot be told to upgrade, so the text is put back as it was typed.
     // The page draws it once (spokenText in src/ui/floor.js). A bell keeps
-    // its word: a phone draws the bell from its `nudge` mark.
+    // its word: a phone draws the bell from its `nudge` mark. A turn with
+    // files has the line in front of `words` too, and a person's ends with
+    // the files' names (withFromLine).
+    // The asker's own message has neither: the name is the one the floor
+    // knows the asker by (answer_by.you), the relayed person's or, at the
+    // keyboard, the owner's once the app has said it (/api/relay/hello).
+    const viewer = String(req.relay?.name ?? store.ownerName?.() ?? '').trim() || null;
     const rows = store.recentTurns(channel, agent, { since, before, limit, sessions, hide: AGENTS_ONLY_TAGS }).map((r) => withFromLine(fromOf({
       ...r,
       created_at: iso(r.created_at),
-    }, { channel, resolve: store.resolveAlias, isAgent: store.agentOnFloor }), r.text));
+    }, { channel, resolve: store.resolveAlias, isAgent: store.agentOnFloor }), r.text, { names: true, viewer }));
     res.json({ channel, agent, since, before, session, sessions, count: rows.length, rows, partial: live.partial.get(deskKey(channel, agent)) ?? '' });
   });
 
@@ -10042,8 +10082,15 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // recorded a moment before its copies are turns), or from the meeting's
     // start when there are no rows.
     const fromIso = page.length ? new Date(Date.parse(page[0].created_at) - MEET_SEND_SLACK_MS).toISOString() : iso(room.started_at);
+    // What the owner types to the room at the keyboard has no kept name, and
+    // every shipped phone reads none as "mine": a guest's phone drew the
+    // owner's words as the guest's own (mobile-dev 17232, five builds, on
+    // 0.19.10's board too). So a guest is given the owner's name there, as a
+    // message to its agent names him. The owner's own askers still read
+    // null: it is theirs. Only a phone reads this field.
+    const keyboard = guestOf(req) ? (store.ownerName?.() ?? 'the board owner') : null;
     const sends = store.meetingSends(room.id, fromIso).map((x) => ({
-      id: x.id, text: x.text, to: x.recipients, results: x.results, from: x.from_name ?? null, at: iso(x.created_at),
+      id: x.id, text: x.text, to: x.recipients, results: x.results, from: x.from_name ?? keyboard, at: iso(x.created_at),
     }));
     const partials = {};
     for (const p of present) {

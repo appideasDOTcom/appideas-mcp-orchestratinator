@@ -265,6 +265,49 @@ function tightenConfig(file = CONFIG_FILE) {
   } catch (err) { if (err?.code !== 'ENOENT') warn(`could not make ${file} readable by its owner only: ${err.message}`); }
 }
 
+/**
+ * ORCH_TOKEN_WINS=1, beside ORCH_AUTH_TOKEN: that key is this board's own,
+ * said by the app that runs the board and starts this host (costmo,
+ * 2026-12-22, "Core cure now"). It reverses, for such a host only, the rule
+ * that a desk's own binding wins (main(), 2026-09-09). On Linux the app's
+ * board runs on a stand-in key in a start whose keyring does not answer; a
+ * desk taken then carried that key, the host followed its desk at every
+ * later start, and the board refused it (401) for good, with nothing on a
+ * screen that put it right (desktop-pi's row g). The app knows its board's
+ * key and a desk's binding there is only a copy of it, so the copy follows.
+ * Any other value, or no ORCH_AUTH_TOKEN, is a host as it always was. Taken
+ * out of the environment once read: nothing this host starts is given it.
+ */
+const TOKEN_WINS = process.env.ORCH_TOKEN_WINS === '1' && !!process.env.ORCH_AUTH_TOKEN;
+delete process.env.ORCH_TOKEN_WINS;
+/** The folders whose key could not be made the board's own, each said once. */
+const keyLeft = new Set();
+/**
+ * Give a desk on this board the board's own key (TOKEN_WINS), in the
+ * local-scope entry it was read from. Which board a desk is on is its
+ * entry's address as written, read again here just before the write, and
+ * nothing else: main() hands this every desk found under the roots, and a
+ * folder bound to another board on this computer, or to somebody else's
+ * through the service, is never written and never sent this key. A seat's
+ * file is written with the host's key at every look (rescan). A `.mcp.json`
+ * is the repository's own file and is left as written, and so is a key
+ * written as a `${VAR}`: the desk's Claude Code is given that variable, set
+ * to this host's key (agentEnv).
+ */
+function followBoardKey(d, cfg) {
+  if (d.seat) return false;
+  const here = originOf(cfg.url);
+  const said = `${d.channel}/${d.agent}`;
+  const once = (words) => { const k = `${d.cwd}|${d.server}`; if (!keyLeft.has(k)) { keyLeft.add(k); warn(words); } return false; };
+  if (d.scope !== 'local') return originOf(d.url) === here && once(`${said}'s .mcp.json carries a key that is not this board's own; the file is the repository's and is left as written`);
+  const entry = localEntries(d.cwd).entries.find((x) => x.name === d.server);
+  if (!entry || entry.board !== here || /\$\{/.test(entry.key ?? '')) return false;
+  const r = M.editLocalEntry(d.cwd, d.server, { channel: entry.channel, agent: entry.agent, key: cfg.token });
+  if (!r.ok) return once(`${said}: its local-scope entry carries a key that is not this board's own, and could not be rewritten — ${r.error}`);
+  if (r.changed) log(`${said}: its local-scope entry carried another key and now carries this board's own`);
+  return r.changed;
+}
+
 function loadConfig() {
   let file = {};
   if (existsSync(CONFIG_FILE)) {
@@ -288,6 +331,9 @@ function loadConfig() {
     // Where the token came from, for the log and for rescan(): a desk's own
     // key outranks both of these, and only these — see main().
     tokenSource: process.env.ORCH_AUTH_TOKEN ? 'ORCH_AUTH_TOKEN' : file.token ? `token in ${CONFIG_FILE}` : null,
+    // The app's host: ORCH_AUTH_TOKEN is the board's own key and no desk's
+    // outranks it (TOKEN_WINS).
+    tokenWins: TOKEN_WINS,
     name: process.env.ORCH_HOST_NAME ?? file.name ?? hostname(),
     hostId: process.env.ORCH_HOST_ID ?? file.host_id ?? hostname(),
   };
@@ -1009,7 +1055,11 @@ class Host {
       // desk to appear is where one comes from. Never a second desk's over a
       // first's: one board takes one key, and flipping between two would make
       // every other request fail in turn.
-      if (d.key && d.key !== this.cfg.token && this.cfg.tokenSource !== 'a desk') {
+      // Except under the app (TOKEN_WINS), where the key is the board's own
+      // and a desk bound here with another is given it.
+      if (this.cfg.tokenWins) {
+        if (d.key && d.key !== this.cfg.token) followBoardKey(d, this.cfg);
+      } else if (d.key && d.key !== this.cfg.token && this.cfg.tokenSource !== 'a desk') {
         log(`shared secret: now from ${d.channel}/${d.agent}'s ${d.scope === 'local' ? 'local-scope entry' : '.mcp.json'}${this.cfg.tokenSource ? `, which overrides ${this.cfg.tokenSource}` : ''}  (${reason})`);
         this.cfg.token = d.key;
         this.cfg.tokenSource = 'a desk';
@@ -3039,9 +3089,16 @@ async function main() {
   // from the floor, which the host can only do with a key of its own. From a
   // desk on the board we actually serve: a key from another board
   // authenticates against nothing here. The value itself is never logged.
+  //
+  // Not under the app (TOKEN_WINS, beside loadConfig): its key is the board's
+  // own, so no desk's is taken up, and each desk on this board that carries
+  // another is given it before any Claude Code is started on it.
   const keyed = mine.find((d) => d.key);
   const bindingOf = (d) => `${d.channel}/${d.agent}'s ${d.scope === 'local' ? 'local-scope entry' : '.mcp.json'}`;
-  if (keyed) {
+  if (cfg.tokenWins) {
+    log(`shared secret: from ${cfg.tokenSource}, this board's own (ORCH_TOKEN_WINS)`);
+    for (const d of found) if (d.key && d.key !== cfg.token) followBoardKey(d, cfg);
+  } else if (keyed) {
     const overrides = cfg.token && cfg.token !== keyed.key ? `, which overrides ${cfg.tokenSource}` : '';
     log(`shared secret: from ${bindingOf(keyed)}${overrides}`);
     cfg.token = keyed.key;

@@ -117,6 +117,20 @@ ok(s[5]?.key && s[6]?.key === s[5].key && s[7]?.key === s[5].key, 'a refused sen
 const after = await chats();
 ok(after.length === 1 && after[0] === 'after a refusal', 'and the press that is taken delivers it once', after);
 
+// 5. A send taken with its answer lost, then the box emptied by hand and the
+//    same words typed again (QA's 0.19.11 round, fix 3): a new message, so a
+//    new key, and the desk has both. It carried the old key, the board
+//    answered a repeat, and the page said sent with nothing delivered.
+await page.evalJs('window.__lose = 1');
+await typeAndSend('cleared, then again');
+await waitSent(9);
+await page.evalJs(`(() => { const ta = document.querySelector('#p-text'); ta.value = ''; ta.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+await typeAndSend('cleared, then again');
+await waitSent(10);
+s = await sent();
+const twice = await chats();
+ok(s[9]?.key && s[9].key !== s[8]?.key && twice.filter((t) => t === 'cleared, then again').length === 2, 'the same words typed again into a box emptied by hand, after a lost answer, carry a new key and reach the desk again', [s.slice(8).map((x) => x.key), twice]);
+
 await page.shot(`${out}/send-key-panel.png`, '#floor-panel');
 const errs = (await page.console()).filter((e) => !/Failed to fetch/.test(e.text ?? ''));
 ok(errs.length === 0, 'no console errors but the staged lost answers', errs.slice(0, 3));

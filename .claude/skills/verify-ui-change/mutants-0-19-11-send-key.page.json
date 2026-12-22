@@ -28,5 +28,11 @@
     "src/ui/floor.js",
     "      if (!r.ok) throw new Error(body.error ?? `send failed (${r.status})`);\n      if (key) sendKeys.delete(deskBox);",
     "      if (!r.ok) { sendKeys.delete(deskBox); throw new Error(body.error ?? `send failed (${r.status})`); }\n      if (key) sendKeys.delete(deskBox);"
+  ],
+  [
+    "check-send-key: a box emptied by hand keeps its key, so the same words typed again are swallowed as a repeat",
+    "src/ui/floor.js",
+    "    if (e.target?.id === 'p-text' && !e.target.value.trim()) sendKeys.delete(sendBox());",
+    ""
   ]
 ]
