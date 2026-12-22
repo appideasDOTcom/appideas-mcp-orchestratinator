@@ -4490,6 +4490,17 @@ export async function probeClaude({ again = false } = {}) {
     // again, and a kept false alarm stood until the next Claude Code.
     const { probeRev, keptCanary, PROBE_REV } = await import('../host/canary.js');
     eq([/^[0-9a-f]{12}$/.test(PROBE_REV), probeRev('a') === probeRev('a'), probeRev('a') === probeRev('b')], [true, true, false], 'the probe is named by a hash of its own checks: the same probe the same name, a changed one another');
+    // What a result depends on beside the checks is in the name too: a fix to
+    // the Node the probe runs under, or to its folder, is a new probe, so a
+    // result an older build kept with the fault is not kept (0.19.11: probeNode
+    // was fixed, the name was probeClaude's alone, and the false "1 of 32"
+    // stood after the update).
+    {
+      const C = await import('../host/canary.js');
+      const named = (parts) => probeRev(parts.map(String).join('\n'));
+      eq([PROBE_REV === named([C.probeClaude, C.probeNode, C.freshFolder]), PROBE_REV === named([C.probeClaude]), PROBE_REV === named([C.probeClaude, C.freshFolder]), PROBE_REV === named([C.probeClaude, C.probeNode])],
+        [true, false, false, false], 'the probe is named by its checks, the Node it runs under and its folder: a change to any of them is a new probe');
+    }
     const kept = { '2.1.332': { version: '2.1.332', probe: 'aaa', ok: false } };
     eq([keptCanary(kept, '2.1.332', 'aaa')?.ok, keptCanary(kept, '2.1.332', 'bbb'), keptCanary({ '2.1.332': { version: '2.1.332', ok: false } }, '2.1.332', 'aaa'), keptCanary(kept, '2.1.333', 'aaa')],
       [false, null, null, null], 'a kept result is this probe\'s answer about this version only: another probe\'s, one kept before results named theirs, or another version\'s is run again');

@@ -362,5 +362,12 @@
   "host/dialog.js",
   "close: () => { closedHere = true; try { child.kill",
   "close: () => { try { child.kill"
+ ],
+ [
+  "the probe's name is its checks alone, so a fix to probeNode keeps an old false result",
+  "host",
+  "host/canary.js",
+  "export const PROBE_PARTS = [probeClaude, probeNode, freshFolder];",
+  "export const PROBE_PARTS = [probeClaude];"
  ]
 ]

@@ -420,7 +420,14 @@ rl.on('line', (l) => {
 export function probeRev(source) {
   return createHash('sha256').update(String(source)).digest('hex').slice(0, 12);
 }
-export const PROBE_REV = probeRev(probeClaude);
+/* What the name is made of: the checks, and the two things a result also
+   depends on, which Node runs them (probeNode) and the folder they run in
+   (freshFolder). Named by probeClaude alone, 0.19.11's fix to probeNode (a
+   Windows computer with no Node on PATH read "1 of 32") left the name as it
+   was, so the false result 0.19.10 had kept stood after the update, until
+   the next Claude Code (desktop-windows' upgrade walk, 2026-12-21). */
+export const PROBE_PARTS = [probeClaude, probeNode, freshFolder];
+export const PROBE_REV = probeRev(PROBE_PARTS.map(String).join('\n'));
 
 /**
  * The kept result for this version from this probe, or null to run it again.
