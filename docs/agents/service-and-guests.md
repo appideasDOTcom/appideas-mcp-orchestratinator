@@ -222,3 +222,16 @@ away seat with no beside has none. So an error about a take carries
 `seat`) before that check. The page reads it through `GET /api/floor/take`
 when the seat has no beside. A new refusal from the host for a seat carries
 `taking` too, or the guest sees only the dialog's 90 s timeout.
+
+**A read by host id is walled too, and every place an id is named is
+checked** (0.19.10 review, I1 and F1). K2 filed guest seat takes where
+`GET /api/floor/take` reads them, with no wall, so one guest read another's
+path and its host's refusal words. `GUEST_HOST_ID_READS` gives such a read
+the guest's own-host check without `HOST_ID_ROUTES`, which would also
+refuse the owner, who reads every take. Both walls (the guest's own-host
+check and the owner's `host_not_yours`) then read `body.host_id ??
+query.host_id`, and a GET's route files the query: a body naming the
+asker's own host passed a query naming another's. Each wall now checks
+every `host_id` named. A row for it needs `node:http`, since `fetch` sends
+no body on a GET, and the relay forwards one (`getWithBody` in
+test/service.mjs).

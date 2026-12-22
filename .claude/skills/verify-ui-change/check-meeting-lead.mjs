@@ -102,10 +102,12 @@ ok(!!await until(async () => (await lwLead()).join() === 'Cy leads'), 'the Meeti
 await floor.shot(`${shots}/lead-floor.png`, null, { scale: 1 }).catch(() => {});
 await lw.shot(`${shots}/lead-meetings.png`, null, { scale: 1 }).catch(() => {});
 ok(!!await until(async () => (await notes()).some((t) => /^Cy leads this meeting\. Questions for you go to Cy first\.$/.test(t)), 10000), 'the room says Cy leads, and that questions go to Cy first', JSON.stringify(await notes()));
-// Each desk's own copy of that (a <meeting-lead> context line, as a real
-// host files it) is on the board and not in the room's transcript.
-const filed = await until(async () => { const r = await (await fetch(`${base}/api/floor/meeting/turns?id=${id}`)).json(); const n = (r.rows ?? []).filter((t) => t.tool_name === 'meeting-lead').length; return n >= 3 ? n : null; }, 10000);
-ok(!!filed, 'the fixture: each desk\'s lead notice is filed as a meeting-lead line', String(filed));
+// Each desk's own copy of that is chat work for its host (a <meeting-lead>
+// block, filed as a context line, as a real host files it), and since
+// 0.19.11 (#14333) the board serves none of them to a person's view.
+const told = await until(() => { const n = work().filter((x) => x.kind === 'chat' && /^<meeting-lead>/.test(String(x.payload?.text ?? '').trim())).length; return n >= 3 ? n : null; }, 10000);
+ok(!!told, 'the fixture: each desk is told who leads, as chat work for its host', String(told));
+ok(!((await (await fetch(`${base}/api/floor/meeting/turns?id=${id}`)).json()).rows ?? []).some((t) => t.tool_name === 'meeting-lead'), 'and /api/floor/meeting/turns serves none of those notices');
 ok(!await m.evalJs(`[...document.querySelectorAll('#p-turns .t-context')].some((n) => /meeting-lead|leads this meeting\. Send questions/.test(n.textContent))`), 'and the room\'s transcript draws none of them');
 await m.shot(`${shots}/lead-set.png`, null, { scale: 1 }).catch(() => {});
 

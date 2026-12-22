@@ -62,13 +62,72 @@
  * The last is host/dialog-win.ps1, run with -File so its arguments arrive
  * whole.
  *
- * Linux has no backend yet, on purpose. It is a few lines in dialogCommand()
- * — and it has to be watched for focus from this host's own service before
- * it is believed, because that is exactly the check three of the four macOS
- * ways failed, and two of the three Windows ones. A backend written without
- * that watch is a dialog that may open behind the browser, which reads as a
- * button that does nothing. Until one is measured, such a host says it has no
- * dialog (`hasDialog()`), and the page draws its own list for it.
+ * Linux is the third (issue #4), for a host run from source: the desktop
+ * app's host asks the app (below), and a source host has no installer, so
+ * it is started by hand in the person's own session and has its display.
+ * Measured the same way before it was written (core-pi, 2026-12-21, a
+ * Raspberry Pi on Debian 13, labwc on Wayland with Xwayland beside it; each
+ * dialog started detached, stdin /dev/null, from a background shell, with
+ * the Teams window in front; focus read from screenshots, since labwc marks
+ * the active window on its taskbar and Xwayland reports no active window
+ * while a Wayland one has it):
+ *
+ *   - zenity 4.1 `--file-selection --directory`: drawn in front at 1 s and
+ *     3 s and the active window, opened in the start folder with a non-ASCII
+ *     folder name in it shown whole, gone within 0.7 s of SIGTERM with the
+ *     window that had the focus given it back.
+ *   - The same under GDK_BACKEND=x11: zenity 4 still draws on Wayland, so
+ *     the X side has nothing to say about it.
+ *   - The desktop portal's FileChooser (xdg-desktop-portal-gtk): drawn in
+ *     the start folder, but the request belongs to the caller's D-Bus
+ *     connection, and when the caller is a one-shot `gdbus call` the
+ *     frontend has nothing left to close it with: the dialog stayed up.
+ *     Closing it is a client that stays on the bus, which Node is not
+ *     without a dependency.
+ *
+ * Then walked with real presses (coordinator-2's helper, 2026-12-22,
+ * Kubuntu 26.04, Plasma 6 on Wayland, this file under Node 24 in the
+ * session, keys by ydotool and a click over VNC):
+ *
+ *   - Stock Kubuntu has no zenity, so the host said it had no dialog and
+ *     the page drew its list: the fallback, as meant.
+ *   - With zenity 4.2.1 installed, zenity hands the dialog to
+ *     xdg-desktop-portal-kde, so the person sees KDE's own, with this
+ *     host's title. KWin's active window was the dialog at 1 s and 3 s, at
+ *     the top of the stack, the app's window behind it. It opens as a tree
+ *     with the start folder selected, not shown inside it as GTK's is.
+ *   - A folder chosen with the keys came back as its path, a space and
+ *     non-ASCII letters whole. Escape and the Cancel button came back as
+ *     closed, and so did PICK_TIMEOUT_MS running out.
+ *   - Opened while the screen was locked: there, and in front, once it was
+ *     unlocked.
+ *
+ * And on GNOME (coordinator-2's helper, 2026-12-22, Fedora 45 Workstation,
+ * GNOME Shell 51.2 on Wayland, SELinux enforcing, this file under Node 24):
+ *
+ *   - Stock Fedora has no zenity either: the page's list.
+ *   - With zenity 4.2.2 installed, zenity hands the dialog to the portal,
+ *     which on GNOME 51 is Nautilus. It came in front, the app's title
+ *     greyed, keys landing in it with no click. It took a while: drawn at
+ *     3.7 s and not yet at 2.4 s, and the first of a session drew at 3 s
+ *     with an empty list that filled some seconds later. It opens inside
+ *     the start folder. The title is cut to "Choose the …", and there is no
+ *     Cancel button, only OK and the window's ✕.
+ *   - A folder clicked and OK came back as its path, non-ASCII letters
+ *     whole. Return goes into a folder rather than choosing it, and OK with
+ *     nothing selected chooses the folder shown.
+ *   - Escape and ✕ came back as closed, as did the host's own close() (the
+ *     window went with it) and PICK_TIMEOUT_MS running out. SELinux denied
+ *     nothing.
+ *   - Not measured: two monitors, a locked screen on GNOME.
+ *
+ * So the backend is zenity, found on PATH, and only with a display to put
+ * it on (WAYLAND_DISPLAY or DISPLAY): a host with no zenity, or started
+ * where there is no screen (ssh, a system service), still says it has no
+ * dialog (`hasDialog()`), and the page draws its own list for it. kdialog
+ * and yad are left out for the same reason Linux was until now: neither was
+ * watched taking focus, and a dialog that opens behind the browser reads as
+ * a button that does nothing.
  *
  * The one backend that is not a command is the parent process
  * (`ORCH_FOLDER_DIALOG=parent`, task #290 on the desktop channel). The
@@ -98,7 +157,7 @@
  */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { statSync } from 'node:fs';
+import { accessSync, constants as fsc, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -119,6 +178,29 @@ const winDialog = (env, start) => ({
   cmd: winPowerShell(env),
   args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-STA', '-File', WIN_SCRIPT, start, MESSAGE],
 });
+
+/* The Linux backend. zenity is looked for in PATH's absolute folders (a
+   relative one would mean whatever folder the host was started in) and
+   handed over as the path found, so what runs is what was found. The
+   start folder is given with a slash on the end, which is how it was
+   measured above: GTK's and GNOME's dialogs opened inside it, KDE's with
+   it selected.
+   It answers with the chosen path and a newline, or exit 1 and nothing
+   when closed, which readAnswer reads as `line`. */
+export function onPath(name, env = process.env) {
+  for (const dir of String(env.PATH ?? '').split(':')) {
+    if (!dir || !isAbsolute(dir)) continue;
+    const p = join(dir, name);
+    try { if (statSync(p).isFile()) { accessSync(p, fsc.X_OK); return p; } } catch { /* not here, or not runnable: the next folder */ }
+  }
+  return null;
+}
+const linuxDialog = (env, start, which) => {
+  if (!env.WAYLAND_DISPLAY && !env.DISPLAY) return null;
+  const zenity = which('zenity', env);
+  if (!zenity) return null;
+  return { cmd: zenity, args: ['--file-selection', '--directory', `--title=${MESSAGE}`, `--filename=${start.endsWith('/') ? start : `${start}/`}`], answer: 'line' };
+};
 
 /* argv, not interpolation: the start folder and the message reach the script
    as arguments, so a path with a quote in it is a path and never source.
@@ -187,18 +269,20 @@ export function tellParent(msg, port = parentPort()) {
 
 /** Which kind of backend ORCH_FOLDER_DIALOG and the platform name: `parent`,
  *  a `program`, the platform's own, or null. */
-export function dialogBackend({ platform = process.platform, env = process.env } = {}) {
+export function dialogBackend({ platform = process.platform, env = process.env, which = onPath } = {}) {
   if (env.ORCH_FOLDER_DIALOG === 'parent') return 'parent';
   if (env.ORCH_FOLDER_DIALOG) return 'program';
   if (platform === 'darwin') return 'darwin';
   if (platform === 'win32') return 'win32';
+  if (platform === 'linux' && linuxDialog(env, '/', which)) return 'zenity';
   return null;
 }
 
 /**
  * The command that shows a folder dialog on this platform, or null where no
  * backend has been measured. Whatever it is, it is given the start folder and
- * answers on stdout with `{"path": "/…"}` or `{"cancelled": true}`. The one
+ * answers on stdout with `{"path": "/…"}` or `{"cancelled": true}`, except
+ * zenity, which says the path alone (`answer: 'line'`). The one
  * backend that is no command is the parent process (the header): for it this
  * answers `{ parent: true }`, and null when there is no parent to ask.
  *
@@ -207,11 +291,12 @@ export function dialogBackend({ platform = process.platform, env = process.env }
  * a dialog cannot be clicked from a test — in the way ORCH_HOST_CLAUDE is its
  * stand-in for Claude Code.
  */
-export function dialogCommand(start, { platform = process.platform, env = process.env, port = parentPort() } = {}) {
+export function dialogCommand(start, { platform = process.platform, env = process.env, port = parentPort(), which = onPath } = {}) {
   if (env.ORCH_FOLDER_DIALOG === 'parent') return port ? { parent: true } : null;
   if (env.ORCH_FOLDER_DIALOG) return { cmd: env.ORCH_FOLDER_DIALOG, args: [start] };
   if (platform === 'darwin') return { cmd: 'osascript', args: ['-l', 'JavaScript', '-e', JXA, start, MESSAGE] };
   if (platform === 'win32') return winDialog(env, start);
+  if (platform === 'linux') return linuxDialog(env, start, which);
   return null;
 }
 
@@ -313,13 +398,30 @@ export function pickIsStale(item, ttlMs) {
 
 /** What the dialog said, as one of three things — or what it printed, quoted,
  *  when it is none of them. Never a guess at why. Windows ends its lines with
- *  \r\n, which the trims take. */
-export function readAnswer({ code, signal, stdout, stderr }) {
+ *  \r\n, which the trims take. A `line` answer (zenity) is the path and its
+ *  newline, and only the newline comes off: a folder's name may end in a
+ *  space. Closed, it exits 1 with no path (NO_DISPLAY has the one exit 1
+ *  that is not a close). */
+/* zenity exits 1 for a dialog the person closed and for one it could not
+   draw, so the exit code does not tell them apart and what it wrote does
+   (core-pi, zenity 4.1.90 on GTK4, QA's 0.19.11 round): with no display it
+   writes "Gtk-WARNING **: ... Failed to open display" (GTK3: "cannot open
+   display"). Read as closed, Take a desk showed no dialog and no list; a
+   failed pick gets the page's own list. Not "it wrote something": a real
+   Cancel writes too (an a11y warning, "GtkDialog mapped without a transient
+   parent"), and so does a chosen folder. */
+const NO_DISPLAY = /(?:failed to|cannot) open display/i;
+export function readAnswer({ code, signal, stdout, stderr }, answer = 'json') {
+  if (answer === 'line') {
+    const line = String(stdout ?? '').replace(/\r?\n$/, '');
+    if (code === 0 && isAbsolute(line) && !line.includes('\n')) return { ok: true, path: line };
+    if (code === 1 && !line && !NO_DISPLAY.test(String(stderr ?? ''))) return { ok: true, cancelled: true };
+  }
   const said = String(stdout ?? '').trim();
   let j = null;
   try { j = JSON.parse(said); } catch { /* not JSON: reported below as it came */ }
-  if (code === 0 && j && typeof j.path === 'string' && isAbsolute(j.path)) return { ok: true, path: j.path };
-  if (code === 0 && j && j.cancelled === true) return { ok: true, cancelled: true };
+  if (answer === 'json' && code === 0 && j && typeof j.path === 'string' && isAbsolute(j.path)) return { ok: true, path: j.path };
+  if (answer === 'json' && code === 0 && j && j.cancelled === true) return { ok: true, cancelled: true };
   const tail = String(stderr ?? '').trim().split('\n').pop()?.trim() || said.split('\n').pop()?.trim() || '';
   return { ok: false, error: `the folder dialog ended ${signal ? `on ${signal}` : `with exit code ${code}`}${tail ? `: ${tail}` : ' and said nothing'}` };
 }
@@ -334,8 +436,8 @@ export function readAnswer({ code, signal, stdout, stderr }) {
  * dialog that lives in a child goes when the child does, so closing one that
  * was left open is ending a process rather than driving a window.
  */
-export function openFolderDialog(start, { timeoutMs = PICK_TIMEOUT_MS, platform, env, port = parentPort() } = {}) {
-  const c = dialogCommand(start, { platform, env, port });
+export function openFolderDialog(start, { timeoutMs = PICK_TIMEOUT_MS, platform, env, port = parentPort(), which } = {}) {
+  const c = dialogCommand(start, { platform, env, port, which });
   if (!c) return { ok: false, error: dialogBackend({ platform, env }) === 'parent' ? 'this host was told to ask the process that started it for the folder dialog, and nothing started it with a port' : `this host has no folder dialog on ${platform ?? process.platform}` };
   if (c.parent) return askParent(port, start, { timeoutMs });
   return runDialog(c, { timeoutMs });
@@ -357,6 +459,7 @@ function runDialog(c, { timeoutMs }) {
   let stdout = '';
   let stderr = '';
   let leftOpen = false;
+  let closedHere = false;
   child.stdout.setEncoding('utf8');
   child.stderr.setEncoding('utf8');
   child.stdout.on('data', (d) => { stdout += d; });
@@ -368,10 +471,14 @@ function runDialog(c, { timeoutMs }) {
       clearTimeout(timer);
       // Ending the process is how the dialog is closed (measured on macOS and
       // on Windows: the window goes with it), so a dialog this host closed is
-      // not a failure.
+      // not a failure. That is the timeout's and close()'s alike: close() was
+      // read as the process's SIGTERM, "ended on SIGTERM and said nothing",
+      // which stop() then warned and said as `failed` (coordinator-2's
+      // Kubuntu walk, 2026-12-21). askParent's close says the same words.
       if (leftOpen) return resolve({ ok: true, cancelled: true, why: `left open for ${Math.round(timeoutMs / 1000)}s` });
-      return resolve(readAnswer({ code, signal, stdout, stderr }));
+      if (closedHere) return resolve({ ok: true, cancelled: true, why: 'closed by the host' });
+      return resolve(readAnswer({ code, signal, stdout, stderr }, c.answer));
     });
   });
-  return { ok: true, done, close: () => { try { child.kill('SIGTERM'); } catch { /* already gone */ } } };
+  return { ok: true, done, close: () => { closedHere = true; try { child.kill('SIGTERM'); } catch { /* already gone */ } } };
 }

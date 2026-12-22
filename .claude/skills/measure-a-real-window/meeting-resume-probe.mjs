@@ -24,6 +24,12 @@ let fails = 0; const row = (ok, what, saw = '') => { if (!ok) fails++; console.l
 const desk = async (a) => ((await j('/api/floor')).channels?.find((c) => c.channel === CH)?.desks ?? []).find((d) => d.agent === a);
 const sid = async (a) => (await desk(a))?.hosted?.session_id ?? null;
 const turns = async (a) => (await j(`/api/floor/turns?channel=${CH}&agent=${a}&limit=500`)).rows ?? [];
+// The board's notices to an agent are served on no route a person reads
+// (0.19.11, #14333), so that ann was told is read off this board's own
+// database, read-only.
+const { createRequire } = await import('node:module');
+const Database = createRequire(join(process.cwd(), 'package.json'))('better-sqlite3');
+const toldRoom = (a) => { const db = new Database(join(ST, 'board.db'), { readonly: true }); try { return !!db.prepare(`SELECT 1 FROM turns WHERE channel = ? AND agent = ? AND role = 'context' AND tool_name = 'meeting-room' LIMIT 1`).get(CH, a); } finally { db.close(); } };
 const top = async (a) => Math.max(0, ...(await turns(a)).map((t) => t.id));
 const pid = async (a) => (String((await desk(a))?.hosted?.window ?? '').match(/\d+/) ?? [null])[0] ?? rosterPid(await sid(a));
 const roster = () => readdirSync(join(homedir(), '.claude', 'sessions')).filter((f) => f.endsWith('.json')).map((f) => { try { return JSON.parse(readFileSync(join(homedir(), '.claude', 'sessions', f), 'utf8')); } catch { return {}; } });
@@ -50,7 +56,7 @@ try {
   console.log('a meeting, ended; ann goes on to another conversation');
   const made = await j('/api/floor/meeting', { channel: CH, agents: names, hold: true }); const id = made.id ?? made.room?.id;
   row(!!id, 'the meeting is made', JSON.stringify(made).slice(0, 120));
-  await until(async () => (await turns('ann')).some((t) => t.tool_name === 'meeting-room'), 30_000); await until(async () => !(await desk('ann'))?.working && !(await desk('ben'))?.working, 40_000);
+  await until(async () => toldRoom('ann'), 30_000); await until(async () => !(await desk('ann'))?.working && !(await desk('ben'))?.working, 40_000);
   await j('/api/floor/meeting/end', { id, final: true });
   await sleep(6000); await until(async () => !(await desk('ann'))?.working && !(await desk('ben'))?.working, 40_000);
   row((await ask('ann', 'Reply with exactly: STILL-A', /STILL-A/)) === true && await sid('ann') === A, 'ended, ann is on the same conversation');

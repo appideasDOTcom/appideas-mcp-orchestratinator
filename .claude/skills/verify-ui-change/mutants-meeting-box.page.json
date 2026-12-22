@@ -56,8 +56,8 @@
  [
   "who is in a meeting is not part of what the rooms depict",
   "src/ui/floor.js",
-  "const sig = JSON.stringify([ui.floorFilter, shown, sel, meets]);",
-  "const sig = JSON.stringify([ui.floorFilter, shown, sel]);"
+  "const sig = JSON.stringify([ui.floorFilter, shown, sel, meets, leads]);",
+  "const sig = JSON.stringify([ui.floorFilter, shown, sel, leads]);"
  ],
  [
   "the box is drawn over its desks",
@@ -116,8 +116,8 @@
  [
   "a window larger than the screen is not made to fit it",
   "src/ui/floor.js",
-  "if (place.width !== w.outerWidth || place.height !== w.outerHeight) w.resizeTo(place.width, place.height);",
-  ""
+  "        const put = () => {\n          if (place.width !== w.outerWidth || place.height !== w.outerHeight) w.resizeTo(place.width, place.height);\n",
+  "        const put = () => {\n"
  ],
  [
   "a tab with no handle sends no place with its focus",
@@ -188,13 +188,13 @@
  [
   "PR #56 Info 4 (QA's QP3): the storey lights under In a meeting",
   "src/ui/styles.css",
-  ".rooms.building svg.room:not(.selecting):hover:not(:has(.deskArrow:hover, .roomPut:hover, .roomSel:hover, .missBar:hover, .deskPill:hover, .meetEnd:hover, .meetLabel:hover)) .roomFloor",
-  ".rooms.building svg.room:not(.selecting):hover:not(:has(.deskArrow:hover, .roomPut:hover, .roomSel:hover, .missBar:hover, .deskPill:hover, .meetEnd:hover)) .roomFloor"
+  ".rooms.building svg.room:not(.selecting):hover:not(:has(.deskArrow:hover, .roomPut:hover, .roomSel:hover, .roomAuto:hover, .missBar:hover, .deskPill:hover, .meetEnd:hover, .meetLabel:hover)) .roomFloor",
+  ".rooms.building svg.room:not(.selecting):hover:not(:has(.deskArrow:hover, .roomPut:hover, .roomSel:hover, .roomAuto:hover, .missBar:hover, .deskPill:hover, .meetEnd:hover)) .roomFloor"
  ],
  [
   "PR #56 Info 5 (QA's QP4): a desk whose room's window closed leaves its box only at the next poll",
   "src/ui/floor.js",
-  "setTimeout(() => { if (!isOut(msg.channel, msg.agent)) render(); }, REJOIN_MS + 50);",
-  "setTimeout(() => { if (!isOut(msg.channel, msg.agent)) renderPanel(); }, REJOIN_MS + 50);"
+  "setTimeout(() => { if (!isOut(msg.channel, msg.agent)) { if (stands) keepHeld(); render(); } }, REJOIN_MS + 50);",
+  "setTimeout(() => { if (!isOut(msg.channel, msg.agent)) { if (stands) keepHeld(); renderPanel(); } }, REJOIN_MS + 50);"
  ]
 ]

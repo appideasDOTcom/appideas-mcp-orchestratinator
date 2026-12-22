@@ -243,6 +243,25 @@ try {
     assert(list.some((t) => t.id === t2) && !list.some((t) => t.id === t1), 'task_list carries unfinished tasks only');
   }
 
+  // Giving a message to another agent (the backlog dialog; 0.19.11: the
+  // route had no row). It rewrites who a message is for, so the row reads
+  // both ends and the admin log that makes it recoverable.
+  console.log('\nreassign a message');
+  {
+    const sent = await call(alpha.client, 'send_message', { to: 'beta', body: 'for reassigning' });
+    const before = (await agentOf('beta')).unread;
+    const re = await postJson('message/reassign', { channel: CHANNEL, id: sent.id, to: 'alpha' });
+    eq([re.status, re.json.ok, re.json.to, re.json.changes], [200, true, 'alpha', 1], 'a message can be given to another agent');
+    eq((await agentOf('beta')).unread, before - 1, 'and is off the old addressee\'s unread');
+    const row = (await activity()).rows.find((r) => r.kind === 'admin.message.reassign' && JSON.stringify(r).includes(`#${sent.id} was addressed to beta`));
+    assert(!!row, `the admin log keeps who it was addressed to${row ? '' : ` (saw ${JSON.stringify((await activity()).rows.filter((r) => String(r.kind).includes('reassign')).slice(0, 3))})`}`);
+    const all = await postJson('message/reassign', { channel: CHANNEL, id: sent.id, to: null });
+    eq([all.status, all.json.to], [200, null], 'or to everyone');
+    eq((await postJson('message/reassign', { channel: CHANNEL, id: sent.id, to: 'nobody' })).status, 404, 'to an agent not on the channel → 404');
+    eq((await postJson('message/reassign', { channel: CHANNEL, id: 99999999, to: 'beta' })).status, 404, 'a message not on the channel → 404');
+    eq((await postJson('message/reassign', { channel: CHANNEL, id: 'x', to: 'beta' })).status, 400, 'an id that is not a number → 400');
+  }
+
   console.log('\nretire an agent');
   {
     await call(alpha.client, 'send_message', { to: 'beta', body: 'one more for the pile' });

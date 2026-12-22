@@ -90,3 +90,34 @@ The tool does not run the suites. Once the readings are clean:
 
 A dependency with no binary still earns the first two blocks: an `engines`
 change or a dropped export shows there before a suite is run.
+
+## An audit's findings, and a major of zod (2026-12-21, 0.19.11)
+
+`npm audit --omit=dev` at the root is what ships (the host has no
+dependencies of its own). It read 10 findings, 2 critical, and went to 0
+with three pins: `@modelcontextprotocol/sdk` 1.29.0 → 1.32.3, `express`
+4.22.2 → 4.22.3 (the older one pins a `qs` with no fixed release in
+range), `zod` 3.25.76 → 4.6.7 (no 3.x is patched; the SDK's peer range
+takes both). A plain `npm audit fix` alone, lockfile only, reached 5.
+What the bump changed, each measured old against new on a scratch board:
+
+- **zod 4 makes a bare `z.any()` in an object a required key.** A tool
+  called without it answers with zod's error where the board's own words
+  were. `body` (send_message) and `value` (set_contract) in
+  `src/tools.js` are `.optional()`. No suite row names those words, so
+  read the two calls by hand after any zod change.
+- **The SDK since 1.30 sends `: keepalive` every 15 s on a held GET
+  stream.** A guest's stream is relayed by the service, so the transport
+  in `src/server.js` sets `keepAliveMs: 0`. Measure bytes on an idle
+  stream before changing that.
+- `tools/list` loses `additionalProperties: false` and gains integer
+  bounds; unknown keys are still dropped. A JSON-RPC batch over 100 is
+  refused with 400. A validation error is one line per issue.
+- The desktop app must resolve the same versions: its Linux and Mac
+  builds copied an old lockfile and kept `cross-spawn` 7.0.6 beside the
+  new SDK until the lockfile was left out and an `overrides` line added
+  (the desktop repo's record). After a core bump, ask desktop-dev to read
+  the versions inside each built app.
+- The suites that use the SDK's client and are not on which-suites' row
+  for `package.json`: `test:admin`, `test:auth`, `test:plugin`. Run them
+  with smoke, service, floor, host and claude, then `check-glama.sh`.

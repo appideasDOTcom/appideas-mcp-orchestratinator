@@ -213,7 +213,7 @@ if (!process.env.DEMO_AGENT_CHECK_CHILD) {
       return log;
     };
     const unseeded = await hostRun('unseeded', false);
-    row(/checked with the floor's protocol probe: it speaks what the floor reads \(32 of 32\)/.test(unseeded), 'a real host checks the stand-in itself: 32 of 32, and says so to each desk', (/.*protocol probe.*/.exec(unseeded) ?? [unseeded.slice(-200)])[0]);
+    row(/checked with the floor's protocol probe: it speaks what the floor reads \(32 of 32\)/.test(unseeded), 'a real host checks the stand-in itself: 32 of 32, and says so in its log', (/.*protocol probe.*/.exec(unseeded) ?? [unseeded.slice(-200)])[0]);
     const seeded = await hostRun('seeded', true);
     row(!/protocol probe/.test(seeded) && /registered|host/.test(seeded), 'seeded with seed-canary.mjs, the host runs no check and says nothing', (/.*protocol probe.*/.exec(seeded) ?? [seeded.slice(-160)])[0]);
   } finally {

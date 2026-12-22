@@ -13,6 +13,10 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { request as httpRequest } from 'node:http';
 
+// Source read by pattern, with its line endings as committed: a Windows
+// checkout (core.autocrlf=true) writes CRLF, and a pattern with \n stops the suite.
+const source = (file) => readFileSync(file, 'utf8').replaceAll('\r\n', '\n');
+
 const PORT = Number(process.env.SERVICE_TEST_PORT ?? 8903);
 const PORT2 = PORT + 1;
 const SECRET = 'a'.repeat(32) + 'b'.repeat(32);
@@ -146,7 +150,16 @@ try {
   }
 
   console.log('\nbuildings: a backup carries them, and a one-floor restore keeps where the floor is here');
-  {
+  // Each restore writes a pre-restore snapshot beside the board's database,
+  // which is in data/: the path its answer names is removed when the block
+  // ends, so a run leaves nothing there (desktop-windows 14539).
+  const snapshots = new Set();
+  const restoring = async (path, body) => {
+    const r = await json(await post(A, path, body));
+    if (r.body?.snapshot?.path) snapshots.add(r.body.snapshot.path);
+    return r;
+  };
+  try {
     const lab = (await json(await post(A, '/api/admin/building/create', { name: 'Lab' }))).body.id;
     await post(A, '/api/admin/floor/building', { channel: 'alpha', building: lab });
     const backup = await (await fetch(`${A}/api/admin/backup`)).json();
@@ -154,40 +167,42 @@ try {
     const old = JSON.parse(JSON.stringify(backup));
     delete old.tables.buildings;
     for (const r of old.tables.channel_flags) delete r.building_id;
-    const restore = await json(await post(A, '/api/admin/backup/restore', { confirm: 'RESTORE', backup: old }));
+    const restore = await restoring('/api/admin/backup/restore', { confirm: 'RESTORE', backup: old });
     eq(restore.status, 200, 'a backup from before buildings restores');
     const after = (await (await fetch(`${A}/api/buildings`)).json()).buildings;
     eq(after.filter((b) => b.default).length, 1, 'and there is still exactly one default after it');
     eq(after.find((b) => b.default).floors.includes('alpha'), true, 'a floor the file filed nowhere is in the default');
     const emptied = JSON.parse(JSON.stringify(backup));
     emptied.tables.buildings = [];
-    eq((await json(await post(A, '/api/admin/backup/restore', { confirm: 'RESTORE', backup: emptied }))).status, 200, 'a file whose buildings table is empty restores');
+    eq((await restoring('/api/admin/backup/restore', { confirm: 'RESTORE', backup: emptied })).status, 200, 'a file whose buildings table is empty restores');
     const made = (await (await fetch(`${A}/api/buildings`)).json()).buildings;
     eq([made.length, made[0]?.default, made[0]?.name, made[0]?.floors], [1, true, 'Headquarters', ['alpha', 'beta']], 'and a default is made, holding every floor (their building ids name nothing here)');
-    const whole = await json(await post(A, '/api/admin/backup/restore', { confirm: 'RESTORE', backup }));
+    const whole = await restoring('/api/admin/backup/restore', { confirm: 'RESTORE', backup });
     eq(whole.status, 200, 'a backup with buildings restores');
     const back = (await (await fetch(`${A}/api/buildings`)).json()).buildings;
     eq(back.map((b) => [b.id, b.floors]), backup.tables.buildings.map((b) => [b.id, b.id === lab ? ['alpha'] : ['beta']]), 'the file\'s buildings, ids and floors come back as they were');
     // One floor from a file whose building ids are another board's.
     const foreign = JSON.parse(JSON.stringify(backup));
     for (const r of foreign.tables.channel_flags) if (r.channel === 'alpha') r.building_id = 'b_elsewhere0';
-    const one = await json(await post(A, '/api/admin/backup/restore-floor', { channel: 'alpha', confirm: 'alpha', backup: foreign }));
+    const one = await restoring('/api/admin/backup/restore-floor', { channel: 'alpha', confirm: 'alpha', backup: foreign });
     eq(one.status, 200, 'one floor restores from a file whose building ids are another board\'s');
     const still = (await (await fetch(`${A}/api/buildings`)).json()).buildings;
     eq(still.find((b) => b.id === lab)?.floors, ['alpha'], 'and the floor stays in the building it is in here');
+  } finally {
+    for (const p of snapshots) rmSync(p, { force: true });
   }
 
   console.log('\nTake a desk: a new floor is made in the building shown, and an existing one is not moved');
   {
-    const src = readFileSync('src/floor.js', 'utf8');
+    const src = source('src/floor.js');
     assert(src.includes("if (building && !store.listAllChannels().includes(channel) && store.listBuildings().some((b) => b.id === building))"), 'the take route files only a floor that does not exist yet, in a building that does');
-    const app = readFileSync('src/ui/app.js', 'utf8');
+    const app = source('src/ui/app.js');
     assert(app.includes("return fm.channel === '__new__' && b ? { building: b } : {};"), 'the dialog sends the building only for a floor typed new');
   }
 
   console.log('\nthe page: what it decides about buildings');
   {
-    const src = readFileSync('src/ui/app.js', 'utf8');
+    const src = source('src/ui/app.js');
     const a = src.indexOf('/* ---------- buildings: what the page decides ---------- */');
     const b = src.indexOf('/* ---------- end buildings ---------- */');
     const p = src.indexOf('/* ---------- put away: what the pills read ---------- */');
@@ -224,7 +239,7 @@ try {
 
   console.log('\nthe page: a relayed board that is away is polled less (task 397)');
   {
-    const src = readFileSync('src/ui/app.js', 'utf8');
+    const src = source('src/ui/app.js');
     const a = src.indexOf('/* ---------- a board that is away: what the page decides ---------- */');
     const b = src.indexOf('/* ---------- end a board that is away ---------- */');
     assert(a > 0 && b > a, 'the section is where its markers say');
@@ -241,7 +256,7 @@ try {
 
   console.log('\nthe page: the boards this operator was invited into (costmo, 2026-11-27)');
   {
-    const src = readFileSync('src/ui/app.js', 'utf8');
+    const src = source('src/ui/app.js');
     const a = src.indexOf('/* ---------- guest boards: what the page decides ---------- */');
     const b = src.indexOf('/* ---------- end guest boards ---------- */');
     assert(a > 0 && b > a, 'the section is where its markers say');
@@ -301,7 +316,7 @@ try {
 
   console.log('\nthe page: the header, one row (costmo, 2026-12-02; site-designer\'s sheets)');
   {
-    const src = readFileSync('src/ui/app.js', 'utf8');
+    const src = source('src/ui/app.js');
     const a = src.indexOf('/* ---------- header: what the page decides ---------- */');
     const b = src.indexOf('/* ---------- end header ---------- */');
     assert(a > 0 && b > a, 'the section is where its markers say');
@@ -310,7 +325,7 @@ try {
     writeFileSync(tmp, `${escFn}${src.slice(a, b)}\nexport { sharingFrom, headerPeople, headerPhones, headerIcons, headerIconHtml, peoplePopHtml, phonesPopHtml, aboutPopHtml, keepWalk, seenAgo, PHONE_ACTIVE_MS };\n`);
     let m;
     try { m = await import(new URL(tmp, `file://${process.cwd()}/`)); } finally { rmSync(tmp, { force: true }); }
-    const html = readFileSync('src/ui/index.html', 'utf8');
+    const html = source('src/ui/index.html');
     for (const gone of ['id="version"', 'id="server-meta"', 'id="building-pick"', 'id="guest-boards"']) assert(!html.includes(gone), `the bar no longer carries ${gone} (version, port and db are ⓘ's; buildings and boards are icons)`);
     for (const sym of ['hdr-info', 'hdr-refresh', 'hdr-settings', 'hdr-buildings', 'hdr-people', 'hdr-boards', 'hdr-phone']) assert(html.includes(`<symbol id="${sym}"`), `the glyph ${sym} is in the page`);
     assert(/id="refresh-now" class="ib"/.test(html) && /id="open-settings" class="ib"/.test(html), '↻ and ⚙ are plain icons, no box');
@@ -448,7 +463,7 @@ try {
 
   console.log('\nthe page: what it says when its board does not answer');
   {
-    const src = readFileSync('src/ui/floor.js', 'utf8');
+    const src = source('src/ui/floor.js');
     const fn = src.match(/  function boardDownWords\(status, code\) \{[\s\S]*?\n  \}\n/)?.[0];
     assert(!!fn, 'boardDownWords is in floor.js');
     const words = new Function(`${fn}; return boardDownWords;`)();
@@ -873,6 +888,15 @@ try {
     eq([gt.status, gt.body?.code], [404, 'no_room'], "a room's conversation on a floor outside its card: no such room, to the guest");
     eq((await json(await fetch(`${B}/api/floor/meeting/turns?id=${mine.room.id}`, { headers: hdr(guest()) }))).status, 200, "a room's conversation on its own building's floor: read");
     eq((await json(await fetch(`${B}/api/floor/meetings`))).body.rows.find((x) => x.id === priv.room.id)?.ended_at ?? null, null, 'and the owner\'s room is untouched: still open, Dev still in it');
+    // What the owner types to a room at the keyboard has no sender kept, and
+    // a shipped phone reads none as its own (QA's v3, mobile-dev 17232): a
+    // guest is told it is the owner's. Here the app has not yet said who the
+    // owner is (/api/relay/hello comes later in this suite).
+    {
+      await fetch(`${B}/api/floor/meeting/send`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: mine.room.id, text: 'typed before any hello' }) });
+      const froms = async (p) => (await json(await fetch(`${B}/api/floor/meeting/turns?id=${mine.room.id}`, { headers: p ? hdr(p) : {} }))).body?.sends?.filter((x) => x.text === 'typed before any hello').map((x) => x.from);
+      eq([await froms(guest()), await froms(owner()), await froms()], [['the board owner'], [null], [null]], 'a guest reads the owner\'s keyboard message to a room as "the board owner"\'s while the board has no name for him; the owner, relayed or at the keyboard, reads no sender: it is his own');
+    }
     eq((await asGuest('/api/floor/meeting/touch', { id: mine.room.id, window: 'g-win' })).body?.live, true, 'a room on its own building\'s floor: reached');
     const gf = await (await fetch(`${B}/api/floor`, { headers: hdr(guest()) })).json();
     eq(gf.meetings.map((x) => x.channel), ['open-floor'], 'and /api/floor\'s open meetings are its floors\' only, as meetings_held are');
@@ -1513,11 +1537,82 @@ try {
       const twice = await keyed('keyed by the guest', guest());
       eq([twice.status, twice.body?.repeat, (await work('h-own')).length], [200, true, 0], 'and the guest\'s own retry through the relay is answered as a repeat, with nothing sent');
     }
+    // Whose files these are (0.19.11, desktop-mac-mini's walk): the host
+    // lists a message's files under attached_by, and with none set a
+    // guest's read to the agent as "Attached by the operator:", its own
+    // operator's. The board names the sender, as it does in the From line.
+    {
+      const up = async (p) => (await json(await fetch(`${B}/api/floor/upload?name=a.txt&type=text%2Fplain`, { method: 'POST', headers: { 'content-type': 'text/plain', ...(p ? hdr(p) : {}) }, body: 'x' }))).body?.id;
+      const send = (agent, text, files, p) => fetch(`${B}/api/floor/chat`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify({ channel: 'open-floor', agent, text, files }) }).then(json);
+      const items = async (host, p) => (await work(host, p)).map((w) => [w.payload?.text, w.payload?.files?.length ?? 0, w.payload?.attached_by ?? null]);
+      await fetch(`${B}/api/host/register`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-own', name: 'h-own', protocol: JSON.parse(readFileSync('package.json', 'utf8')).protocol, files: true, uploads: true, desks: [{ channel: 'open-floor', agent: 'odev', cwd: '/o/odev' }] }) });
+      const g1 = await up(guest());
+      eq((await send('odev', '', [g1], guest())).status, 200, 'the fixture: the guest sends the owner\'s agent a file alone');
+      eq(await items('h-own'), [['From Gail:\n\n', 1, 'Gail']], 'a guest\'s files alone are attached by Gail, not by the operator');
+      const g2 = await up(guest());
+      eq((await send('odev', 'see this', [g2], guest())).status, 200, 'the fixture: and a file with words');
+      eq(await items('h-own'), [['From Gail:\n\nsee this', 1, 'Gail']], 'and a guest\'s files with words are too');
+      const o1 = await up();
+      await send('gdev', 'for you', [o1]);
+      eq(await items('op_g~mac', guest()), [['From Chris:\n\nfor you', 1, 'Chris']], 'the owner\'s files to the guest\'s agent are attached by Chris');
+      const o2 = await up();
+      await send('odev', 'mine', [o2]);
+      eq(await items('h-own'), [['mine', 1, null]], 'and the owner\'s own to its own agent name nobody, so they read as the operator\'s, as before');
+    }
     // The turn the agent's transcript records comes back to the page split.
     await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-own', events: [{ type: 'turn', channel: 'open-floor', agent: 'odev', session_id: 's-odev', role: 'user', text: 'From Gail:\n\nfrom the guest' }] }) });
     const rows = (await (await fetch(`${B}/api/floor/turns?channel=open-floor&agent=odev`)).json()).rows.filter((r) => r.role === 'user');
-    eq(rows.map((r) => [r.from ?? null, r.text]), [['Gail', 'from the guest']], 'the page is handed the sender and the words, apart');
+    // Its text keeps the "From" line since 0.19.11, for a shipped phone,
+    // which reads the sender off the text alone; the page draws it once
+    // (spokenText in src/ui/floor.js).
+    eq(rows.map((r) => [r.from ?? null, r.text]), [['Gail', 'From Gail:\n\nfrom the guest']], 'the page is handed the sender beside the words as the agent was told them');
     eq((await (await fetch(`${B}/api/floor`)).json()).channels.find((c) => c.channel === 'open-floor').desks.find((d) => d.agent === 'odev').last_turn?.from, 'Gail', 'and the desk\'s last turn says it too');
+    // Whoever asks for a desk's turns reads their OWN message as the board
+    // served it up to 0.19.10, with no "From" line and no names on the end
+    // (QA's fix 7, mobile-dev 17135): with the line a shipped phone drew a
+    // person's own message as somebody else's. Everyone else reads the line
+    // and, for a person's files, their names (fix 6).
+    {
+      const filed = (agent, host, session, text, p) => fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY, ...(p ? hdr(p) : {}) }, body: JSON.stringify({ host_id: host, events: [{ type: 'turn', channel: 'open-floor', agent, session_id: session, role: 'user', text }] }) });
+      const withFiles = 'From Gail:\n\nsee this\n\nAttached by Gail:\n- /u/2/b.png\n- /u/2/__init__.py';
+      const alone = 'From Gail:\n\nAttached by Gail:\n- /u/2/d.png';
+      const tick = 'From Gail:\n\nAttached by Gail:\n- /u/2/we`ird.txt';
+      for (const t of [withFiles, alone, tick]) await filed('odev', 'h-own', 's-odev', t);
+      const seen = async (agent, p) => (await (await fetch(`${B}/api/floor/turns?channel=open-floor&agent=${agent}&limit=50`, { headers: p ? hdr(p) : {} })).json()).rows.filter((r) => r.role === 'user' && r.from).slice(-4).map((r) => [r.from, r.text, r.words ?? null, r.attached?.map((f) => f.name) ?? null]);
+      const lined = [['Gail', 'From Gail:\n\nfrom the guest', null, null], ['Gail', withFiles, 'From Gail:\n\nsee this\n\n`b.png`\n`__init__.py`', ['b.png', '__init__.py']], ['Gail', alone, 'From Gail:\n\n`d.png`', ['d.png']], ['Gail', tick, 'From Gail:\n\n`we\'ird.txt`', ['we`ird.txt']]];
+      const own = [['Gail', 'from the guest', null, null], ['Gail', 'see this\n\nAttached by Gail:\n- /u/2/b.png\n- /u/2/__init__.py', 'see this', ['b.png', '__init__.py']], ['Gail', 'Attached by Gail:\n- /u/2/d.png', '', ['d.png']], ['Gail', 'Attached by Gail:\n- /u/2/we`ird.txt', '', ['we`ird.txt']]];
+      eq(await seen('odev', guest()), own, 'Gail reads her own words alone, her message with two files, her files alone and a file with a backtick in its name as 0.19.10\'s board served them: no line, no names, from still beside them');
+      eq(await seen('odev', owner()), lined, 'the owner, through the relay, reads the same four with her line, and her files named after her words');
+      eq(await seen('odev'), lined, 'and so does the owner at the keyboard');
+      eq(await seen('odev', guest({ op: 'op_pat', name: 'Pat' })), lined, 'and another guest');
+      eq(await seen('odev', guest({ op: 'op_g2', name: 'Chris' })), lined, 'a guest with the owner\'s name reads Gail\'s with the line');
+      eq(await seen('odev', guest({ op: 'op_g3', name: 'Gail' })), own, 'and a second Gail reads the first one\'s as her own: the name is all that tells them apart');
+      // A room of two operators' desks (QA's v3): who each send is from, by asker.
+      {
+        const rid = (await json(await fetch(`${B}/api/floor/meeting`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'open-floor', agents: ['odev', 'gdev'] }) }))).body?.room?.id;
+        const say = (text, p) => fetch(`${B}/api/floor/meeting/send`, { method: 'POST', headers: { 'content-type': 'application/json', ...(p ? hdr(p) : {}) }, body: JSON.stringify({ id: rid, text }) }).then(json);
+        const own = await say('gail room', guest()); const typed = await say('owner room'); await say('owner phone', owner());
+        const froms = async (p) => (await json(await fetch(`${B}/api/floor/meeting/turns?id=${rid}`, { headers: p ? hdr(p) : {} }))).body?.sends?.map((x) => [x.text, x.from]);
+        const toGuest = [['gail room', 'Gail'], ['owner room', 'Chris'], ['owner phone', 'Chris']];
+        const toOwner = [['gail room', 'Gail'], ['owner room', null], ['owner phone', 'Chris']];
+        eq(await froms(guest()), toGuest, 'in a room, a guest reads what the owner typed at the keyboard as from the owner, by the name his app\'s hello gave, the same as what he sent from his phone');
+        eq(await froms(guest({ op: 'op_pat', name: 'Pat' })), toGuest, 'and so does a second guest');
+        eq([await froms(owner()), await froms()], [toOwner, toOwner], 'the owner, on his phone and at the keyboard, still reads no sender on what he typed: his own');
+        eq([own.body?.send?.from, typed.body?.send?.from ?? null], ['Gail', null], 'and a send\'s own answer is its sender\'s, as before');
+        await work('h-own'); await work('op_g~mac', guest());
+        await fetch(`${B}/api/floor/meeting/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: rid, final: true }) });
+        await work('h-own'); await work('op_g~mac', guest());
+      }
+      // The owner's own, to the guest's agent.
+      const fromChris = 'From Chris:\n\nfor you\n\nAttached by Chris:\n- /u/3/o.png';
+      await filed('gdev', 'op_g~mac', 's-gdev', fromChris, guest());
+      const last = async (p) => (await seen('gdev', p)).slice(-1);
+      const chrisOwn = [['Chris', 'for you\n\nAttached by Chris:\n- /u/3/o.png', 'for you', ['o.png']]];
+      eq(await last(owner()), chrisOwn, 'the owner reads his own message to the guest\'s agent the same way, on his phone');
+      eq(await last(), chrisOwn, 'and at the keyboard, by the name his app\'s hello gave');
+      eq(await last(guest()), [['Chris', fromChris, 'From Chris:\n\nfor you\n\n`o.png`', ['o.png']]], 'Gail reads it with his line and his file named');
+      eq(await last(guest({ op: 'op_g2', name: 'Chris' })), chrisOwn, 'and a guest with the owner\'s name reads it as their own');
+    }
   }
 
   console.log('\nM2: an agent through the relay is who its operator\'s host runs');
@@ -1708,7 +1803,7 @@ try {
     // it. With no headers the body is the connection's desk, and " odev" was
     // a name nobody holds until the route trimmed it onto odev.
     const rhs = (src, decl) => src.match(new RegExp(`${decl} = (\\(v\\) => .*);`))?.[1] ?? null;
-    const relaySrc = readFileSync('src/relay.js', 'utf8'); const floorSrc = readFileSync('src/floor.js', 'utf8');
+    const relaySrc = source('src/relay.js'); const floorSrc = source('src/floor.js');
     assert(rhs(relaySrc, 'export const nameOf') && rhs(relaySrc, 'export const nameOf') === rhs(floorSrc, 'const str'), 'the relay reads a name exactly as the routes\' str() does', JSON.stringify([rhs(relaySrc, 'export const nameOf'), rhs(floorSrc, 'const str')]));
     for (const [body, what] of [[{ channel: 'open-floor', agent: ' odev' }, 'a leading space'], [{ channel: 'open-floor', agent: 'odev ' }, 'a trailing space'], [{ channel: 'open-floor', agent: '\todev' }, 'a tab'], [{ channel: 'open-floor ', agent: 'odev' }, 'a space after the floor']]) {
       eq((await ingest({}, body)).body?.code, 'desk_not_yours', `no headers, the owner's desk with ${what}: refused`);
@@ -1820,13 +1915,14 @@ try {
     writeFileSync(join(outside, 'secret.txt'), 'NOT YOURS');
     // A file every computer has, outside the folder: Windows has no /etc/hosts.
     const HOSTS = process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'drivers', 'etc', 'hosts') : '/etc/hosts';
-    // Windows makes a link only with Developer Mode or as an administrator:
-    // refused (EPERM), the link's row is skipped and the rest still run.
-    let linked = true;
-    try { symlinkSync(join(outside, 'secret.txt'), join(dir, 'link.txt')); } catch (err) {
+    // Windows makes a file link only with Developer Mode or as an
+    // administrator (EPERM); a folder junction needs neither, so there the
+    // link inside the folder is a junction to the outside folder.
+    let link = 'link.txt';
+    try { symlinkSync(join(outside, 'secret.txt'), join(dir, link)); } catch (err) {
       if (process.platform !== 'win32' || err?.code !== 'EPERM') throw err;
-      linked = false;
-      console.log('  - (Windows refused to make a link here: "a link inside the folder pointing out of it" is skipped)');
+      symlinkSync(outside, join(dir, 'linkdir'), 'junction');
+      link = 'linkdir/secret.txt';
     }
     let seq = 20;
     const refusedPath = async (path) => {
@@ -1836,10 +1932,11 @@ try {
       const r = await UP.sendFile({ url: B, token: KEY, hostId: 'h-own', transfer: it.payload.transfer, path: it.payload.path, cwd: dir });
       return [r.error ?? null, (await asked).sent];
     };
-    for (const [path, what] of [[join(outside, 'secret.txt'), 'an absolute path outside the folder'], [`../${basename(outside)}/secret.txt`, 'a relative path climbing out of it'], ...(linked ? [['link.txt', 'a link inside the folder pointing out of it']] : []), [HOSTS, HOSTS]]) {
+    for (const [path, what] of [[join(outside, 'secret.txt'), 'an absolute path outside the folder'], [`../${basename(outside)}/secret.txt`, 'a relative path climbing out of it'], [link, 'a link inside the folder pointing out of it'], [HOSTS, HOSTS]]) {
       const [why, sent] = await refusedPath(path);
       assert(sent === false && /is outside your folder .* so it was not sent/.test(why ?? ''), `${what}: refused in words, and nothing is sent`, JSON.stringify([why, sent]));
     }
+    rmSync(outside, { recursive: true, force: true });
     const nothingFor = (await work('h-own')).filter((w) => w.kind === 'chat' && w.agent === 'ofile');
     eq(nothingFor.length, 0, 'and ofile was sent no message for any of them');
     // Another host offering bytes for a transfer still open: refused, and
@@ -1995,7 +2092,7 @@ try {
     const two = roomNoticeText('enter', ['desk-ask'], ['Owner Walk', 'Guest Walk']);
     assert(/with desk-ask and their operators, Owner Walk and Guest Walk\./.test(two) && /either operator sends/.test(two), 'two: "their operators, Owner Walk and Guest Walk"', two);
     assert(/The operators' messages/.test(roomNoticeText('leave', [], ['Gail', 'Chris'])), 'and the way back out says operators');
-    const src = readFileSync('src/floor.js', 'utf8');
+    const src = source('src/floor.js');
     assert(src.includes("roomNoticeText(n.kind, n.others, n.kind === 'enter' ? operatorsIn(n.channel, n.room) : operatorsOfDesk(n.channel, n.agent), { lead, me: n.agent, name: (a) => store.agentLabel?.(a) ?? a })"), 'the board hands the room\'s operators to the note');
   }
 
@@ -2162,14 +2259,16 @@ try {
     try {
       assert(await up(P3), 'the fixture: a board with a 1.2 s session TTL');
       const C = `http://127.0.0.1:${P3}`;
-      const hdr = (agent, sid) => ({ 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...sign(owner()), 'x-orchestratinator-key': KEY, 'x-channel': 'sweep', 'x-agent': agent, ...(sid ? { 'mcp-session-id': sid } : {}) });
-      const open = async (agent) => {
-        const r = await fetch(`${C}/mcp`, { method: 'POST', headers: hdr(agent), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) });
+      // `local`: a connection made on the board's own machine, not through
+      // the relay (QA's #91 I4: every session read as relayed went unseen).
+      const hdr = (agent, sid, local = false) => ({ 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(local ? {} : sign(owner())), 'x-orchestratinator-key': KEY, 'x-channel': 'sweep', 'x-agent': agent, ...(sid ? { 'mcp-session-id': sid } : {}) });
+      const open = async (agent, local = false) => {
+        const r = await fetch(`${C}/mcp`, { method: 'POST', headers: hdr(agent, null, local), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) });
         const sid = r.headers.get('mcp-session-id'); await r.text();
-        await (await fetch(`${C}/mcp`, { method: 'POST', headers: hdr(agent, sid), body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) })).text();
+        await (await fetch(`${C}/mcp`, { method: 'POST', headers: hdr(agent, sid, local), body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) })).text();
         return sid;
       };
-      const call = async (agent, sid) => (await fetch(`${C}/mcp`, { method: 'POST', headers: hdr(agent, sid), body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'whoami', arguments: {} } }) })).status;
+      const call = async (agent, sid, local = false) => (await fetch(`${C}/mcp`, { method: 'POST', headers: hdr(agent, sid, local), body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'whoami', arguments: {} } }) })).status;
       const reg = (desks) => fetch(`${C}/api/host/register`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-sweep', name: 'h-sweep', protocol: JSON.parse(readFileSync('package.json', 'utf8')).protocol, desks }) });
       const running = { channel: 'sweep', agent: 'runs', cwd: '/s/runs', window: 'proc:4242' };
       const stopped = { channel: 'sweep', agent: 'stopped', cwd: '/s/stopped' };
@@ -2177,17 +2276,23 @@ try {
       // relayed connection that never finished its handshake (no
       // `notifications/initialized`), a stuck half-open one.
       const half = { channel: 'sweep', agent: 'half', cwd: '/s/half', window: 'proc:4243' };
-      eq((await reg([running, stopped, half])).status, 200, 'the fixture: a host says one desk\'s Claude Code runs and the other\'s does not');
+      // 0.19.11 (QA's #91 I4): a desk whose Claude Code runs, connected on
+      // the board's own machine. Its connection holds no stream here, so it
+      // is idle, and the exemption is for relayed connections only.
+      const local = { channel: 'sweep', agent: 'local', cwd: '/s/local', window: 'proc:4244' };
+      eq((await reg([running, stopped, half, local])).status, 200, 'the fixture: a host says one desk\'s Claude Code runs and the other\'s does not');
       const sRuns = await open('runs');
       const sStopped = await open('stopped');
       const hi = await fetch(`${C}/mcp`, { method: 'POST', headers: hdr('half'), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) });
       const sHalf = hi.headers.get('mcp-session-id'); await hi.text();
-      eq([!!sRuns, !!sStopped, !!sHalf], [true, true, true], 'the fixture: each desk opens a session through the relay');
+      const sLocal = await open('local', true);
+      eq([!!sRuns, !!sStopped, !!sHalf, !!sLocal], [true, true, true, true], 'the fixture: each desk opens a session through the relay, and one on the board\'s own machine');
       // Past the TTL and several sweeps, the host heard from all the while.
-      for (let i = 0; i < 6; i++) { await sleep(500); await reg([running, stopped, half]); }
+      for (let i = 0; i < 6; i++) { await sleep(500); await reg([running, stopped, half, local]); }
       eq(await call('runs', sRuns), 200, 'idle past the TTL, the relayed session of a desk whose Claude Code runs is kept: its next call is answered');
       eq(await call('stopped', sStopped), 404, 'and one whose desk runs no Claude Code is swept, as before');
       eq(await call('half', sHalf), 404, 'and a relayed session that never finished its handshake is swept, though its desk\'s Claude Code runs');
+      eq(await call('local', sLocal, true), 404, 'and an idle session made on the board\'s own machine is swept, though its desk\'s Claude Code runs: only a relayed one is kept');
       // Its Claude Code ends: the exemption ends with it.
       eq((await reg([{ ...running, window: null }, stopped])).status, 200, 'the fixture: the host says the first one\'s Claude Code has ended');
       await sleep(2500);
@@ -2214,6 +2319,10 @@ try {
       'a host heard from 5 s ago keeps its running desk\'s relayed session');
     eq(relayKept([desk], seenAt + (HOST_STALE_SECONDS + 5) * 1000).size, 0,
       'and once it has been silent past HOST_STALE_SECONDS, the session is no longer kept');
+    // QA's #91 I5: a host the board refused (protocolRefusal) is heard from
+    // but runs nothing the board would reach, so its desks keep nothing.
+    eq([relayKept([{ ...desk, host_refused: 1 }], seenAt + 5_000).size, relayKept([{ ...desk, outside_pid: 77 }], seenAt + 5_000).size, relayKept([{ ...desk, state: 'offline' }], seenAt + 5_000).size, relayKept([{ ...desk, window_id: null }], seenAt + 5_000).size],
+      [0, 0, 0, 0], 'nor is one whose host the board refused, one held by an editor, an offline one, or one with no Claude Code running, however fresh its host');
   }
 
   console.log('\nrelay: a short secret fails the start');

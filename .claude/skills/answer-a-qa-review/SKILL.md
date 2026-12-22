@@ -127,6 +127,15 @@ holds what (costmo may have pushed mid-work — say "the pushed X has the
 first cut; the rework is in the working tree"). The same goes in the task's
 completion note, with the suite's exit and counts.
 
+**One agent answers each thread.** When QA asks two agents to answer
+("coordinator-2 / core-mac-mini", 0.19.10), the board message saying who
+replies can arrive after the other has posted, and I1 and L1 got two
+replies each. Read the thread's replies just before posting:
+`gh api repos/<repo>/pulls/$PR/comments --jq '.[] | select(.in_reply_to_id==<root>) | .user.login'`.
+An Info thread QA wants closed gets one line too: "kept as is" with the
+measured reason, or the version it goes to. A reason is only what the code
+shows, not a guess about what happens next.
+
 ## The rounds after the first close
 
 A close is not always the end. QA's closing message can carry a new Info

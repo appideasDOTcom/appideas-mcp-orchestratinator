@@ -1,0 +1,20 @@
+[
+  [
+    "check-send-key-meeting: the room's box sends no key",
+    "src/ui/floor.js",
+    "    const key = fromBox && !nudge ? sendKey(roomBox, [named.text.trim(), att.ids, to]) : null;",
+    "    const key = null;"
+  ],
+  [
+    "check-send-key-meeting: the room's key is kept after a desk took the send",
+    "src/ui/floor.js",
+    "    if (taken) sendKeys.delete(roomBox);\n",
+    ""
+  ],
+  [
+    "check-send-key-meeting: words no desk took are given back into the box they never left",
+    "src/ui/floor.js",
+    "    if (!taken) s.returned = true;",
+    ""
+  ]
+]

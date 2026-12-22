@@ -136,7 +136,7 @@
   "task 340: the host does not end what an earlier run left and no desk takes up",
   "host",
   "host/index.js",
-  "      W.endLeftover(l.pid).then((ok) =>",
+  "      W.endLeftover(l.pid, { job: l.spawned ?? l.pid }).then((ok) =>",
   "      Promise.resolve(false).then((ok) =>"
  ],
  [
@@ -248,7 +248,7 @@
   "350: a start that never came up is retried without end",
   "floor",
   "src/floor.js",
-  "      if (s.tries >= tries) { if (!s.said) { s.said = true; gaveUp.push({ desk: d, w }); } continue; }",
+  "      if (s.tries >= tries) { if (!s.said && nowMs - s.at >= retry) { s.said = true; gaveUp.push({ desk: d, w }); } continue; }",
   ""
  ],
  [
@@ -269,8 +269,8 @@
   "352A: a host's ask always takes the place of the one shown",
   "floor",
   "src/floor.js",
-  "    if (!super.get(k)) { this.set(k, req); return 'shown'; }",
-  "    { this.set(k, req); return 'shown'; }"
+  "    if (!super.get(k)) { this.#put(k, req); return 'shown'; }",
+  "    { this.#put(k, req); return 'shown'; }"
  ],
  [
   "352A: an answer drops every prompt behind it",
@@ -297,8 +297,8 @@
   "352B: a bind does not allow the board's tools",
   "host",
   "host/index.js",
-  "    const allowed = M.allowBoardTools(dir, BOARD_TOOLS_RECORD);",
-  "    const allowed = { ok: true };"
+  "B, host/mcp.js): a take, an import, a move and a release all bind here.\n    const allowed = M.allowBoardTools(dir, BOARD_TOOLS_RECORD);",
+  "B, host/mcp.js): a take, an import, a move and a release all bind here.\n    const allowed = { ok: true };"
  ],
  [
   "352B: Leave keeps the board-tools rule",

@@ -642,8 +642,8 @@
     const meetWhy = cardRefusal(!!meetBoxOf(channel, d.agent), !!d.hidden);
     const theirs = d.mine === false;
     const hideWhy = null;
-    const moveWhy = meetWhy ? null : moveBlockedWords(d);
-    const leaveWhy = meetWhy ? null : leaveBlockedWords(d);
+    const moveWhy = meetWhy ? null : moveBlockedWords(d, floor.hosts ?? []);
+    const leaveWhy = meetWhy ? null : leaveBlockedWords(d, floor.hosts ?? []);
     const off = meetWhy ? ' disabled' : '';
     const row = (k, v, cls = '') =>
       bits.push(`<div class="dp-row"><span class="dp-k">${esc(k)}</span><span class="dp-v ${cls}">${v}</span></div>`);
@@ -3339,13 +3339,17 @@
    * be a restart away, and a button that is simply absent reads as "this
    * desk can never be moved" — the reason is the useful part.
    */
-  function moveBlockedWords(d) {
+  function moveBlockedWords(d, hosts = []) {
     // One of several desks of an agent in one folder: a move rebinds a
     // folder, and this desk is not its folder's (SEAT_NO_MOVE in
     // src/floor.js, the route's words; test/floor.mjs holds the two copies).
     if (d?.hosted?.live && d.hosted.seat) return SEAT_NO_MOVE;
     if (d?.hosted?.live) return null;
-    const host = d?.hosted?.host ?? null;
+    // A desk its host has dropped while the host is here names no host, as
+    // the route does (awayHostName in src/floor.js): the payload's
+    // `hosts[].live` is the board's word on whether the host is here.
+    const here = hosts.some((x) => x.host_id === d?.hosted?.host_id && x.live);
+    const host = here ? null : d?.hosted?.host ?? null;
     return host
       ? `The host ${host} is not on this board right now, so there is nobody to bind it.`
       : 'No host on this board is running this folder, so there is nobody to bind it.';
@@ -3361,9 +3365,13 @@
    * only because its window reports or its agent is connected; there is no
    * binding of the floor's to take away.
    */
-  function leaveBlockedWords(d) {
+  function leaveBlockedWords(d, hosts = []) {
     if (d?.hosted?.live) return null;
-    const host = d?.hosted?.host ?? null;
+    // Its host here and the desk dropped (the host's registration no longer
+    // lists it, so it finds no binding there): the nameless sentence is the
+    // true one, as for a move.
+    const here = hosts.some((x) => x.host_id === d?.hosted?.host_id && x.live);
+    const host = here ? null : d?.hosted?.host ?? null;
     return host
       ? `The host ${host} is not on this board right now, so there is nobody to close its window.`
       : 'No host on this board is running this folder, so the floor has no binding here to remove.';
@@ -4854,12 +4862,12 @@
     // A user turn's attachments, listed by the host under the words (issue
     // #31), are drawn as files: the paths are the agent's to read, not the
     // operator's words.
-    const att = t.role === 'user' ? splitAttached(t.text) : null;
+    const att = t.role === 'user' ? splitAttached(spokenText(t)) : null;
     const body = t.role === 'assistant'
       ? `<div class="t-body t-md">${md(t.text)}</div>`
       : att?.files.length
         ? `${att.text ? `<div class="t-body">${esc(att.text)}</div>` : ''}${filesHtml(att.files)}`
-        : `<div class="t-body">${esc(t.text ?? '')}</div>`;
+        : `<div class="t-body">${esc((t.role === 'user' ? spokenText(t) : t.text) ?? '')}</div>`;
     div.innerHTML = `
       <div class="t-who">${esc(who)}<span class="t-when mono" data-at="${esc(t.created_at)}">${esc(ago(t.created_at))}</span></div>
       ${body}`;
@@ -5211,6 +5219,7 @@
     $('p-read-again').classList.toggle('hidden', !r.error);
     const box = $('p-turns');
     for (const t of r.rows.slice(r.drawn)) {
+      if (agentsOnly(t)) continue;
       const node = turnNode(t);
       // What a search found, marked — so a conversation of two thousand turns
       // opens on the turn that was looked for rather than at its first word.
@@ -5878,7 +5887,7 @@
     } else {
       box.querySelector('.q-empty')?.remove();
       const fresh = ui.turns.filter((t) => t.id > ui.renderedTurn);
-      for (const t of fresh) box.insertBefore(turnNode(t), partialNode);
+      for (const t of fresh) if (!agentsOnly(t)) box.insertBefore(turnNode(t), partialNode);
       if (fresh.length) ui.renderedTurn = Math.max(...fresh.map((t) => t.id));
     }
     // Anything sent but not yet in the conversation, shown as itself rather
@@ -6919,6 +6928,18 @@
   const meetSquash = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
   /**
+   * A user turn's words without the "From <name>:" line the board leaves in
+   * its text for shipped phones (0.19.11, /api/floor/turns): the sender is
+   * drawn from `from`, so the line is not drawn again under it. Here, with
+   * the room's decisions, because the room groups a message's copies by it
+   * (meetingItems) and the suite lifts this part of the file.
+   */
+  function spokenText(t) {
+    const line = t?.from ? `From ${t.from}:\n\n` : null;
+    return line && typeof t.text === 'string' && t.text.startsWith(line) ? t.text.slice(line.length) : t?.text;
+  }
+
+  /**
    * Where a message from the room stands on one desk, read off what that
    * desk wrote — never off the room's own send (CLAUDE.md: a delivery is what
    * the window recorded). `e` is the desk's entry, the shape nudgePlan makes
@@ -7028,6 +7049,14 @@
    * `parts` are { agent, turns } for everyone who has been in the room,
    * removed participants included: what they said while here stays.
    */
+  // The board's meeting-room and lead notices are the agents' copies of what
+  // the room says to the person once: ids, tool names and "This note needs
+  // no reply" (0.19.11, #14333, the probe line's family). They stay the
+  // agent's turns, filed and served (/api/floor/turns), and are drawn in
+  // neither a desk's chat nor a room.
+  function agentsOnly(t) {
+    return t?.role === 'context' && (t.tool_name === 'meeting-room' || t.tool_name === 'meeting-lead');
+  }
   function meetingItems(parts, sends, notes, groupMs = MEET_GROUP_MS) {
     const items = [];
     const used = new Set();
@@ -7044,18 +7073,23 @@
     for (const p of parts ?? []) {
       for (const t of p.turns ?? []) {
         if (used.has(`${p.agent}|${t.id}`)) continue;
-        // The board's lead notices to each desk (0.17.14) are the agents'
-        // copies of what the room's own note says once: drawn here they put
-        // ids and a tool name in front of the operator three times a change
-        // (site-designer's review of PATCH A). The desk's panel keeps them.
-        if (t.role === 'context' && t.tool_name === 'meeting-lead') continue;
+        // The board's notices to each desk (0.17.14, and the room's own since
+        // 0.19.11) are the agents' copies of what the room's own note says
+        // once: drawn here they put ids and a tool name in front of the
+        // operator three times a change (site-designer's review of PATCH A).
+        if (agentsOnly(t)) continue;
         if (t.role === 'user' && t.nudge !== 'autopilot') loose.push({ agent: p.agent, t });
         else items.push({ key: `t:${t.id}`, kind: 'turn', agent: p.agent, turn: t, order: t.id, tie: 0 });
       }
     }
     const groups = [];
     for (const u of loose.sort((a, b) => a.t.id - b.t.id)) {
-      const words = meetSquash(u.t.text);
+      // By what was said, without the "From <name>:" line: a copy on another
+      // operator's desk has that line in its text since 0.19.11 and the
+      // sender's own desk's copy has none, so by the text one room message
+      // was drawn twice wherever a room held desks of two operators (QA's
+      // 0.19.11 round, fix 2).
+      const words = meetSquash(spokenText(u.t));
       const at = Date.parse(u.t.created_at ?? '') || 0;
       const g = groups.find((x) => x.words === words && !x.agents.includes(u.agent) && Math.abs(at - x.at) <= groupMs);
       if (g) { g.agents.push(u.agent); g.turns.push(u.t); } else groups.push({ words, at, agents: [u.agent], turns: [u.t] });
@@ -8932,6 +8966,30 @@
   }
 
   /**
+   * A send's key (board.mobile, "A send's key"; 0.19.11), made as the phone
+   * makes it: one for each box and what is in it, the trimmed words, the
+   * files and who hears. So a press after a send whose answer was lost on
+   * the way back (a guest's window, through the relay) is answered as the
+   * first was, and the desk has the message once. Kept through a refusal,
+   * made again when anything in the box changes, and dropped once the board
+   * has taken the send or the box is emptied by hand. A pick and a nudge carry none, as on the phone.
+   * getRandomValues, not randomUUID: a board read over plain http on the
+   * network is not a secure context, and randomUUID is missing there.
+   */
+  const sendKeys = new Map();
+  /** The open box's name for its key: the open room's, else the open desk's. */
+  const sendBox = () => (ui.meeting ? `room:${ui.meeting.channel}:${ui.meeting.id ?? 'new'}` : ui.open ? `desk:${ui.open.channel}:${ui.open.agent}` : null);
+  function sendKey(box, content) {
+    const sig = JSON.stringify(content);
+    const was = sendKeys.get(box);
+    if (was?.sig === sig) return was.key;
+    const bytes = crypto.getRandomValues(new Uint8Array(12));
+    const key = `${Date.now().toString(36)}-${[...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+    sendKeys.set(box, { sig, key });
+    return key;
+  }
+
+  /**
    * Send from the room: one /api/floor/chat per recipient, in the bulk
    * nudge's order (nudgePlan — the open windows first, so a window still
    * coming up keeps only itself waiting), each desk refused in the board's
@@ -8982,6 +9040,10 @@
       s.files = takeChips(att.ids);
       s.match = attachMatch(s.text, s.files);
     }
+    // One key for the box's message: the board keys it by desk too, so each
+    // recipient has it once.
+    const roomBox = `room:${m.channel}:${m.id ?? 'new'}`;
+    const key = fromBox && !nudge ? sendKey(roomBox, [named.text.trim(), att.ids, to]) : null;
     m.sends.push(s);
     btn.disabled = true;
     ui.stick = true;
@@ -8989,7 +9051,7 @@
     let taken = 0;
     for (const e of s.entries.filter((x) => x.state === 'line')) {
       try {
-        await post('./api/floor/chat', { channel: m.channel, agent: e.agent, text: s.text, ...(att.ids.length ? { files: att.ids } : {}) });
+        await post('./api/floor/chat', { channel: m.channel, agent: e.agent, text: s.text, ...(att.ids.length ? { files: att.ids } : {}), ...(key ? { key } : {}) });
         taken++;
         // A nudge rings the desk, here and on the floor, as the bell does.
         if (nudge) { ring(m.channel, e.agent); say({ t: 'rang', channel: m.channel, agent: e.agent }); }
@@ -9001,6 +9063,11 @@
     stampFronts(s);
     // No desk took it: the files go back above the box, as the words stay in it.
     if (!taken && s.files?.length) giveChipsBack(attachKey(), s.files);
+    // And its words never left the box, so meetingFollow must not give them
+    // back: it did, and the box read the message twice (0.19.11, found by
+    // check-send-key-meeting), which also made it a new message for its key.
+    if (!taken) s.returned = true;
+    if (taken) sendKeys.delete(roomBox);
     if (taken && s.fromBox) {
       box.value = '';
       stashDraft();
@@ -9175,7 +9242,7 @@
     const div = document.createElement('div');
     if (it.kind === 'user') {
       div.className = 't t-user m-msg';
-      const att = splitAttached(it.turn.text);
+      const att = splitAttached(spokenText(it.turn));
       div.innerHTML = `<div class="t-who">you → ${esc(meetingToLine(it.agents, false, meetPersona))}<span class="t-when mono" data-at="${esc(it.turn.created_at)}">${esc(ago(it.turn.created_at))}</span></div><div class="t-body"></div>${filesHtml(att.files)}`;
       div.querySelector('.t-body').textContent = att.text;
       if (!att.text) div.querySelector('.t-body').remove();
@@ -12698,15 +12765,19 @@
     // Whose box the files are in, before the await: the panel may be on
     // another desk by the time the board answers.
     const akey = attachKey();
+    // The box's own message carries a key (sendKey); a pick does not.
+    const deskBox = `desk:${ui.open.channel}:${ui.open.agent}`;
+    const key = fromBox ? sendKey(deskBox, [text.trim(), att.ids, null]) : null;
     btn.disabled = true;
     try {
       const r = await fetch('./api/floor/chat', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...ui.open, text, ...(att.ids.length ? { files: att.ids } : {}) }),
+        body: JSON.stringify({ ...ui.open, text, ...(att.ids.length ? { files: att.ids } : {}), ...(key ? { key } : {}) }),
       });
       const body = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(body.error ?? `send failed (${r.status})`);
+      if (key) sendKeys.delete(deskBox);
       // Accepted by the board is not the same as in the conversation, so it
       // shows as sending until the window itself reports it.
       // A select's choice is marked: an error turn hands typed words back to
@@ -13071,6 +13142,12 @@
   }
 
   document.addEventListener('input', (e) => {
+    // A box emptied by hand has ended its message, so its key goes with it:
+    // after a send the board took whose answer was lost, the same words
+    // typed again into the cleared box carried the old key, the board
+    // answered it as a repeat, and the page said sent with nothing
+    // delivered (QA's 0.19.11 round, fix 3).
+    if (e.target?.id === 'p-text' && !e.target.value.trim()) sendKeys.delete(sendBox());
     if (e.target?.id === 'p-text') { stashDraft(); drawSlash(); if (ui.meeting?.phase === 'live') render(); }
     // Typing into a free-text choice is what turns it into an answer, so the
     // count under the form follows the words.

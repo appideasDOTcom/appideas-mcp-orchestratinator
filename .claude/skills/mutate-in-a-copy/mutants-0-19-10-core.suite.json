@@ -10,8 +10,8 @@
   "K5: an old host's line after a names reconnect is said anyway",
   "rename",
   "src/floor.js",
-  "          if (renew.host_id === hostId && Date.now() <= renew.until) break;",
-  "          if (renew.host_id === hostId && Date.now() <= renew.until) { /* said */ }"
+  "          if (renew.leftOut) break;",
+  "          if (renew.leftOut) { /* said */ }"
  ],
  [
   "K5: every host read as one from before 0.19.9",
@@ -24,8 +24,8 @@
   "K5: the line is left out every time, not once",
   "rename",
   "src/floor.js",
-  "          live.oldRenews.delete(key);\n          if (renew.host_id",
-  "          if (renew.host_id"
+  "          live.oldRenews.delete(key);\n          if (renew.leftOut)",
+  "          if (renew.leftOut)"
  ],
  [
   "K5: the host's version is not kept at registration",
@@ -150,8 +150,8 @@
   "L1: the line is left out whichever host says it",
   "rename",
   "src/floor.js",
-  "          if (renew.host_id === hostId && Date.now() <= renew.until) break;",
-  "          if (Date.now() <= renew.until) break;"
+  "leftOut: renew.host_id === hostId && now <= renew.until",
+  "leftOut: now <= renew.until"
  ],
  [
   "I1 F1: a guest's host id read body first, as before",

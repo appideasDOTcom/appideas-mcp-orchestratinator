@@ -261,7 +261,32 @@ export function folderKeyIn(map, dir) {
  *  itself. */
 export function localFiledElsewhere(dir) {
   const at = localScopeKey(dir);
-  return at !== dir && at !== real(dir);
+  return !sameFolder(at, dir) && !sameFolder(at, real(dir));
+}
+
+/** Whether two spellings name one folder: exactly, or on Windows folded as
+ *  atFolder() folds them (a worktree's root comes back from realpathSync in
+ *  the disk's own case, which a folder typed or picked need not share). */
+const sameFolder = (a, b) => a === b || (WINDOWS && folderKey(a) === folderKey(b));
+
+/**
+ * The folder above `dir` that `key`, a `projects` key, names, in `dir`'s
+ * own spelling, or null when `key` is not above it: where Claude Code filed
+ * a folder's local scope when it filed it under the folder's repository
+ * (localScopeKey). On Windows the key is `C:/Users/…/repo` and the folder
+ * `C:\Users\…\repo\sub`, so a plain `startsWith(key + sep)` never matched
+ * there, and Take a desk inside a repository was refused, its entry left
+ * under the root (desktop-windows, 0.19.11 R2-5a). Folded as atFolder()
+ * folds; elsewhere compared exactly.
+ */
+export function keyAbove(dir, key) {
+  for (const d of [dir, real(dir)]) {
+    if (d.startsWith(key + sep)) return key;
+    if (!WINDOWS) continue;
+    const k = folderKey(key).replace(/\/+$/, '');
+    if (folderKey(d).startsWith(k + '/')) return d.slice(0, k.length);
+  }
+  return null;
 }
 
 /**

@@ -7,8 +7,10 @@
 #   PORT=8984 CDP=9384 run-check-teams.sh <dir> [shots-dir]
 set -u
 . "$(cd "$(dirname "$0")/../../.." && pwd)/scripts/node-floor.sh" || exit 2
+. "$(dirname "$0")/own-pids.sh" || exit 2
 C="$(cd "$1" && pwd)"; PORT="${PORT:-8984}"; CDP="${CDP:-9384}"
 S="$(mktemp -d "${TMPDIR:-/tmp}/check-teams.XXXXXX")"; SHOTS="${2:-$S/shots}"; mkdir -p "$SHOTS"
+export ORCH_CDP_PIDFILE="$S/chrome.pids"
 taken() { curl -s -m 1 -o /dev/null "localhost:$1/$2"; [ $? -ne 7 ]; }
 for p in "$PORT" "$((PORT + 1))"; do if taken "$p" health; then echo "refusing: PORT $p is taken"; exit 2; fi; done
 if taken "$CDP" json/version; then echo "refusing: CDP $CDP is taken (another session's Chrome?)"; exit 2; fi
@@ -26,7 +28,7 @@ for i in $(seq 1 40); do curl -s "localhost:$((PORT + 1))/api/floor" | node -e '
 ORCH_CDP_PORT=$CDP node --experimental-websocket .claude/skills/verify-ui-change/check-teams.mjs \
   "http://127.0.0.1:$((PORT + 1))" "$SHOTS" 2> "$S/check.err" | tee "$S/out.txt"; rc=${PIPESTATUS[0]}
 sh "$B" down >/dev/null 2>&1
-pkill -f "remote-debugging-port=$CDP( |\$)" 2>/dev/null
+end_chrome "$S/chrome.pids"
 grep -qE '^(PASS|FAIL) · ' "$S/out.txt" || { echo "-- THE CHECK DID NOT FINISH; its stderr:"; tail -5 "$S/check.err"; rc=3; }
 echo "-- exit $rc · fixture logs in $S · shots in $SHOTS"
 exit $rc

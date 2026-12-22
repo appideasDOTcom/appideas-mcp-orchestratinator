@@ -29,14 +29,14 @@ what a session here cost.
 | Before touching | Read in `docs/agents/` |
 |---|---|
 | `host/agent.js`, `host/desk.js`: messages, receipts, permission modes, `/model`, `/clear`, waking, stopping | `desk-process.md`; what `Desk.watch` and `follow` take up, `rounds/0.18.6.md` |
-| `host/index.js`, `dialog.js`, `log.js`, work kinds, the protocol number, running under launchd or the app | `host.md` |
+| `host/index.js`, `dialog.js`, `log.js`, work kinds, the protocol number, running under launchd or the app | `host.md`; a dependency bump, the Linux folder dialog `rounds/0.19.11.md` |
 | a program the host runs and waits on (`host/exec.js`, `bounded`) | `rounds/0.19.2.md` |
 | a host killed outright, a leftover desk, the desk-pids file, a guest's own computer | `desk-process.md` (the task 340 bullet), `rounds/0.19.7.md` |
 | `host/mcp.js`, `identity.js`: bindings, Take a desk, move, release, Leave | `moving-and-releasing.md`; inside a git repository `rounds/0.18.5.md`, `rounds/0.17.11.md` |
 | `host/seats.js`, second sessions (`qa-2`), `sweepTwins` | `one-agent-several-sessions.md` |
 | `host/auth.js`, sign in, MCP reconnect, what a desk is told about a meeting room | `asks-and-notices.md`; a sign-in ended by its caller `rounds/0.19.5.md` |
 | Open in VS Code, Open in Claude | `rounds/0.18.6.md`; Linux `rounds/0.18.2-linux.md` |
-| `host/canary.js`, `version.js` | `desk-process.md`; its banner `rounds/0.17.3.md` |
+| `host/canary.js`, `version.js` | `desk-process.md`; its banner `rounds/0.17.3.md`; what a kept result is named by, and the lock, `rounds/0.19.11.md` |
 | Windows: any `.ps1`, `supervise.mjs`, any new spawn | `windows.md`, and "On Windows" in `desk-process.md`; a desk's Job object (`host/deskjob.js`), a Claude Code command or npm's `claude.cmd` (`host/plan.js`) `rounds/0.19.9.md` |
 | a plan key, a seat, an account, an invitation, which phone reaches which computer | `rounds/0.19.4.md` |
 | attachments, `uploads.js`, `send_file` | `attachments.md`; `send_file` in `service-and-guests.md`; a message held for its file `rounds/0.19.5.md` |

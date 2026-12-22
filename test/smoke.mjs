@@ -446,6 +446,41 @@ try {
   // there, so a reconnect must never yank it.
   assert(agents.find((a) => a.agent === 'pro').sessions === 1, 'a streaming session is left alone');
 
+  // What the 0.19.11 dependency move must leave as it was (MCP SDK 1.32, zod 4).
+  console.log('the MCP transport after the dependency move (0.19.11)');
+  // zod 4 makes a bare z.any() a required key, so `body` and `value` are
+  // optional: a call that names the field something else is answered by the
+  // board's own sentence, not by a validation error.
+  const misnamed = await free.callTool({ name: 'send_message', arguments: { to: 'pro', content: 'in the wrong field' } });
+  const said = (() => { try { return parse(misnamed); } catch { return null; } })();
+  assert(!misnamed.isError && said?.sent === false && /goes in "body"/.test(said?.error ?? ''), 'send_message with no body is answered in the board\'s own words, not as a validation error');
+  const noValue = await free.callTool({ name: 'set_contract', arguments: { key: 'smoke.no_value' } });
+  assert(!noValue.isError && (() => { try { return parse(noValue).set === true; } catch { return false; } })(), 'and set_contract with no value is taken, as before');
+  // A batch over 100 messages is refused by the transport; one under it is answered.
+  const batchSid = await rawInitialize(PORT, 'batcher');
+  const batch = (n) => fetch(`http://localhost:${PORT}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-session-id': batchSid, [AUTH_HEADER]: KEY },
+    body: JSON.stringify(Array.from({ length: n }, (_, i) => ({ jsonrpc: '2.0', id: i + 1, method: 'ping' }))),
+  }).then(async (r) => [r.status, await r.text()]);
+  const [smallStatus] = await batch(3);
+  const [bigStatus, bigBody] = await batch(101);
+  assert(smallStatus === 200 && bigStatus === 400 && /Batch must not exceed 100/.test(bigBody), 'a batch of 101 messages is refused with 400 and the limit in words; a small batch is answered');
+  // A held stream is silent while its agent is idle: the SDK's default since
+  // 1.30 is a ": keepalive" frame every 15 s, and a guest's stream is
+  // relayed by the service, so the transport is made with keepAliveMs 0.
+  {
+    const quietSid = await rawInitialize(PORT, 'quiet');
+    const held = new AbortController();
+    const stream = await fetch(`http://localhost:${PORT}/mcp`, { headers: { accept: 'text/event-stream', 'mcp-session-id': quietSid, [AUTH_HEADER]: KEY }, signal: held.signal });
+    let got = '';
+    const reading = (async () => { try { const dec = new TextDecoder(); for await (const chunk of stream.body) got += dec.decode(chunk, { stream: true }); } catch { /* ended by this row */ } })();
+    await sleep(17_000);
+    held.abort();
+    await reading;
+    assert(stream.status === 200 && got === '', `an idle agent's held stream carries nothing for 17 s: no keep-alive frame (got ${JSON.stringify(got.slice(0, 40))})`);
+  }
+
   await freeT.close();
   await proT.close();
 } catch (err) {

@@ -1,0 +1,14 @@
+[
+ [
+  "check-from-line: the panel draws a user turn's text whole, From line and all",
+  "src/ui/floor.js",
+  "    const att = t.role === 'user' ? splitAttached(spokenText(t)) : null;",
+  "    const att = t.role === 'user' ? splitAttached(t.text) : null;"
+ ],
+ [
+  "check-from-line: the panel's plain user bubble draws its text whole",
+  "src/ui/floor.js",
+  "        : `<div class=\"t-body\">${esc((t.role === 'user' ? spokenText(t) : t.text) ?? '')}</div>`;",
+  "        : `<div class=\"t-body\">${esc(t.text ?? '')}</div>`;"
+ ]
+]

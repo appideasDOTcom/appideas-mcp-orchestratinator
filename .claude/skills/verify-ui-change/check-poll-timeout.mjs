@@ -17,11 +17,11 @@
  *     two /api/floor requests after the kill are more than 10 s apart.
  * Ports 8951 and 8953 are its own; nothing touches :8787.
  */
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { readFileSync, rmSync, mkdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { open } from './drive.mjs';
+import { open, endBrowser } from './drive.mjs';
 // The Node floor in words, before better-sqlite3 is opened: a Node-API 9 node
 // segfaults on it with none (src/node-floor.js). A copy holding an older src/
 // has no such file, and that is not this script's fault to report.
@@ -45,12 +45,17 @@ const SAMPLE = `JSON.stringify({ dot: document.getElementById('live-dot')?.class
 // The server's time is ⓘ's since 2026-12-02 (costmo: the bar is de-cluttered),
 // drawn from the state the poll keeps; this reads that state.
 
+// The proxies this run started, ended by their own handles (never a match
+// on a command line), whatever a run left behind.
+const proxies = [];
+
 async function run(view) {
   const logFile = join(out, `proxy-${view}.log`);
   rmSync(logFile, { force: true });
   for (const ext of ['', '-wal', '-shm']) rmSync(join(out, `board.db${ext}`), { force: true });
   await startBoard();
   const proxy = spawn(process.execPath, [join(HERE, 'hold-proxy.mjs'), '8953', '8951', logFile], { env: { ...process.env, HOLD: '1' }, stdio: 'ignore' });
+  proxies.push(proxy);
   await sleep(400);
   const page = await open({ base: 'http://127.0.0.1:8953', view });
   const t0 = Date.now();
@@ -89,7 +94,9 @@ try {
   await run('floor');
 } finally {
   try { board?.kill('SIGKILL'); } catch { /* gone */ }
-  try { execSync('pkill -f "hold-proxy.mjs 8953"', { stdio: 'ignore' }); } catch { /* none */ }
+  for (const p of proxies) { try { p.kill('SIGKILL'); } catch { /* gone */ } }
+  // The Chrome it launched, by its pid: it was left running before 0.19.11.
+  await endBrowser().catch(() => {});
   for (const ext of ['', '-wal', '-shm']) if (existsSync(join(out, `board.db${ext}`))) rmSync(join(out, `board.db${ext}`), { force: true });
 }
 console.log(fails ? `\n${fails} failed · FAIL` : '\nPASS');

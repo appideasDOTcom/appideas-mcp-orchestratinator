@@ -167,7 +167,7 @@ ok(c.length === 1 && c[0].state === 'ready' && c[0].thumb === 240, 'an error tur
 // 10. The send row stays on the panel with chips standing (the box's room),
 // and the chips cost the panel one row however many there are: the window's
 // foot stays where it was without them.
-const foot = () => page.evalJs(`(() => { const p = document.querySelector('#floor-panel').getBoundingClientRect(); const s = document.querySelector('#floor-panel [data-act="send"]').getBoundingClientRect(); const a = document.querySelector('#floor-panel .p-attach').getBoundingClientRect(); return { panelBottom: Math.round(p.bottom), sendBottom: Math.round(s.bottom), chipsH: Math.round(a.height), vh: innerHeight }; })()`);
+const foot = () => page.evalJs(`(() => { const p = document.querySelector('#floor-panel').getBoundingClientRect(); const s = document.querySelector('#floor-panel [data-act="send"]').getBoundingClientRect(); const el = document.querySelector('#floor-panel .p-attach'); const a = el.getBoundingClientRect(); return { panelBottom: Math.round(p.bottom), sendBottom: Math.round(s.bottom), chipsH: Math.round(a.height), bar: el.offsetHeight - el.clientHeight, vh: innerHeight }; })()`);
 await page.evalJs(`(() => { for (const b of document.querySelectorAll('#floor-panel .att-x')) b.click(); return 1; })()`);
 await page.resize(900, 640);
 await new Promise((r) => setTimeout(r, 400));
@@ -181,7 +181,11 @@ await page.resize(900, 640);
 await new Promise((r) => setTimeout(r, 400));
 const room = await foot();
 console.log('== a 640px window, no chips then eight:', JSON.stringify({ bare, room }));
-ok((await chips()).length === 8 && room.sendBottom <= room.panelBottom + 0.5 && room.chipsH <= 48, 'eight chips in a short window stand in one row, scrolled sideways, and Send stays on the panel', room);
+// One row is a chip's 44 px with its padding, and under it the row's own
+// scrollbar where the platform draws one (a classic bar is 15 px: headless
+// Chrome 159, Windows, Linux, a Mac set to show scroll bars always). A second
+// row would be about 90 px.
+ok((await chips()).length === 8 && room.sendBottom <= room.panelBottom + 0.5 && room.chipsH - room.bar <= 48, 'eight chips in a short window stand in one row, scrolled sideways, and Send stays on the panel', room);
 ok(room.panelBottom <= Math.max(bare.panelBottom, room.vh), 'and the panel reaches no further down the window than it did without them', { bare, room });
 await page.shot(`${out}/attach-many.png`, '#floor-panel');
 await page.resize(1500, 1000);

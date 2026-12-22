@@ -205,6 +205,7 @@ there if you'd rather do it by hand.
 [Internals](docs/internals.md)
 
 [![appideasDOTcom/appideas-mcp-orchestratinator MCP server](https://glama.ai/mcp/servers/appideasDOTcom/appideas-mcp-orchestratinator/badges/score.svg)](https://glama.ai/mcp/servers/appideasDOTcom/appideas-mcp-orchestratinator)
+[![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/appideasdotcom/appideas-mcp-orchestratinator)
 
 ## License
 

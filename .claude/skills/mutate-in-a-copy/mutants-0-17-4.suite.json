@@ -1,9 +1,9 @@
 [
-  ["C2: any request lifts the cut (one in flight included)", "service", "src/floor.js", "if (cut != null && Number(r.iat) > cut) guestsCut.delete(r.op);", "if (cut != null) guestsCut.delete(r.op);"],
-  ["C2: no request lifts the cut (a renewal or a re-join never returns)", "service", "src/floor.js", "      if (cut != null && Number(r.iat) > cut) guestsCut.delete(r.op);\n", ""],
+  ["C2: any request lifts the cut (one in flight included)", "service", "src/floor.js", "if (cut != null && signed > cut) guestsCut.delete(r.op);", "if (cut != null) guestsCut.delete(r.op);"],
+  ["C2: no request lifts the cut (a renewal or a re-join never returns)", "service", "src/floor.js", "      if (cut != null && signed > cut) guestsCut.delete(r.op);\n", ""],
   ["C1: another operator's bell is not marked", "floor", "src/floor.js", "...(m[2] === NUDGE_WORD ? { nudge: 'operator' } : {}), ", ""],
-  ["C3: a guest's bell has no quiet time", "service", "src/floor.js", "      return at != null && Date.now() - at < NUDGE_QUIET_MS;\n    };", "      return false && at != null && Date.now() - at < NUDGE_QUIET_MS;\n    };"],
-  ["C3: the bell is not remembered", "service", "src/floor.js", "        bellAt.set(deskKey(channel, agent), now);", ""],
+  ["C3: a guest's bell has no quiet time", "service", "src/floor.js", "    return at != null && Date.now() - at < NUDGE_QUIET_MS;\n  };", "    return false && at != null && Date.now() - at < NUDGE_QUIET_MS;\n  };"],
+  ["C3: the bell is not remembered", "service", "src/floor.js", "    bellAt.set(deskKey(channel, agent), now);", ""],
   ["C4: the route skips readRefusal", "service", "src/floor.js", "const refused = readRefusal(n, !!guestOf(req));", "const refused = null;"],
   ["C4: a live host does not make a guest connected", "service", "src/floor.js", "const state = g.host_live || nowMs - g.at <= GUEST_LIVE_MS", "const state = nowMs - g.at <= GUEST_LIVE_MS"],
   ["C5: the page ignores the board's due", "floor", "src/ui/floor.js", "(typeof d?.nudge?.due === 'boolean' ? d.nudge.due : nudgeWaiting(d) > 0 && !!d?.nudge?.ok)", "(nudgeWaiting(d) > 0 && !!d?.nudge?.ok)"],

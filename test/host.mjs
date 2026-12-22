@@ -20,7 +20,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync, symlinkSync, statSync, copyFileSync, linkSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
-import { dialogCommand, hasDialog, startFor, readAnswer, pickIsStale, parentPort, readParentAnswer, askParent, dialogBackend } from '../host/dialog.js';
+import { dialogCommand, hasDialog, startFor, readAnswer, pickIsStale, parentPort, readParentAnswer, askParent, dialogBackend, onPath, openFolderDialog } from '../host/dialog.js';
 import { ATTACHED_HEADER, withAttachments, heldNoteText, retentionDays, sweepUploads, fetchUpload, sendFile, grantOldUploads } from '../host/uploads.js';
 import { handedFileFor, handedFiles } from '../host/desk.js';
 
@@ -503,7 +503,8 @@ require('readline').createInterface({ input: process.stdin }).on('line', async (
   } else if (text === 'DIE') {
     process.exit(3);
   } else if (text === 'BYE') {
-    // Ends with code 0 mid-turn, as a /exit leaves: an end on purpose.
+    // Ends with code 0 mid-turn, an end on purpose (a real -p desk gives 0
+    // only when the host closes its input; /exit does not end one).
     process.exit(0);
   } else if (text.startsWith('PERMIT ')) {
     const tool = text.slice(7);
@@ -1761,6 +1762,22 @@ try {
       dropRosterEntry(pre.pid);
       await toFloor('and The floor brings the conversation handed over back');
     }
+    // 0.19.11 (the backlog's "a Claude used before the handoff press"):
+    // the same through Open in Claude, a terminal's Claude Code begun and
+    // spoken in before the press.
+    {
+      const pre = spawn('sleep', ['300'], { stdio: 'ignore' });
+      rosterEntry(pre.pid, hand, 'pre-press-2', 'a terminal');
+      await sleep(300);
+      said(hand, 'pre-press-2', 'pp-2', 'spoken just before Open in Claude');
+      await sleep(1200);
+      await give('claude');
+      await sleep(2500);
+      eq(await onIt(), [null, 'hand-1'], 'a Claude begun and spoken in just before Open in Claude does not take the desk handed over either');
+      pre.kill();
+      dropRosterEntry(pre.pid);
+      await toFloor('and The floor brings the conversation handed over back');
+    }
 
     // The old tab is open already when the button is pressed, and the
     // conversation never opens: VS Code's own question was canceled.
@@ -2381,6 +2398,40 @@ try {
     await until(async () => ((await onRen('rename-after'))?.hosted?.state === 'offline' ? true : null), 20000);
     rmSync(REN, { recursive: true, force: true });
   }
+  {
+    // One folder named two ways (0.19.11, "/var and /private/var count as
+    // two folders"): a take may name a folder through a link, as a path
+    // under $TMPDIR on a Mac is /var/… for /private/var/…. The host lists
+    // and binds it at its real path; the board compared the desk's folder
+    // with the path as typed, so the same desk taken again the way it was
+    // first taken was refused as sitting at another folder, its own. A
+    // second spelling under another name is a move, as for one spelling.
+    const TCH = 'host-test-twin';
+    const REAL = realpathSync(FIX) + '/twin-real';
+    mkdirSync(REAL, { recursive: true });
+    const LINK = `${FIX}/twin-link`;
+    symlinkSync(REAL, LINK);
+    const onTwin = async (agent) => (await floor()).channels.find((c) => c.channel === TCH)?.desks.find((d) => d.agent === agent) ?? null;
+    const shownAt = async (dir) => {
+      const since = new Date().toISOString();
+      await json('/api/floor/browse', { host_id: 'host-test-1', path: dir });
+      return until(async () => { const g = await browsed(dir); return g.at && g.at >= since ? g : null; }, 15000);
+    };
+    const takeAt = async (agent, path) => { const r = await take({ host_id: 'host-test-1', path, channel: TCH, agent, open: false }); const b = await r.json().catch(() => ({})); return [r.status, b.mode ?? b.code ?? null]; };
+    const shown = await shownAt(LINK);
+    eq(shown?.path, REAL, 'the fixture: a folder asked for through a link is listed at its real path');
+    eq(await takeAt('twin-a', LINK), [200, 'take'], 'the fixture: taken through the link');
+    assert(await until(async () => ((await onTwin('twin-a'))?.hosted?.live ? true : null), 20000), 'the fixture: and its desk registers');
+    await shownAt(LINK);
+    eq(await takeAt('twin-a', LINK), [200, 'import'], 'the same desk taken again the way it was first taken is taken, not refused as sitting at another folder');
+    await shownAt(LINK);
+    eq(await takeAt('twin-b', LINK), [200, 'move'], 'and under another name, through either spelling, it is a move: one folder, one desk');
+    assert(await until(async () => ((await onTwin('twin-b'))?.hosted?.live && !(await onTwin('twin-a')) ? true : null), 20000), 'so the floor has one desk there');
+    await json('/api/floor/desk/leave', { channel: TCH, agent: 'twin-b' });
+    await until(async () => ((await onTwin('twin-b'))?.hosted?.state === 'offline' ? true : null), 20000);
+    rmSync(LINK, { force: true });
+    rmSync(REAL, { recursive: true, force: true });
+  }
 
   /* ── releasing a folder from another instance ───────────────────────────────
    * A folder bound to another instance, taken here because the take names
@@ -2907,6 +2958,33 @@ try {
     eq(localCfg().projects?.[BARE]?.mcpServers?.orchestratinator ?? null, null, 'and the binding Claude Code filed under the repository\'s root is taken back out');
     eq((await json('/api/floor/desk/leave', { channel: CH, agent: 'inner-part' })).status, 200, 'the fixture: left');
 
+    // On Windows Claude Code files that root as `C:/Users/…/models`, and
+    // the folder taken is `C:\Users\…\models\inner`: a plain
+    // `startsWith(key + sep)` never matched, so the add written under the
+    // root was neither found nor taken back out, and the take was refused
+    // (desktop-windows, 0.19.11 R2-5a). keyAbove() folds both as atFolder()
+    // does, on Windows alone. A child process, because the platform is read
+    // when the module loads; Windows-shaped strings, so it runs anywhere.
+    {
+      const above = (platform, pairs) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `
+        import { keyAbove } from ${JSON.stringify(new URL('../host/identity.js', import.meta.url).href)};
+        process.stdout.write(JSON.stringify(JSON.parse(process.argv.at(-1)).map(([d, k]) => keyAbove(d, k))));
+      `, JSON.stringify(pairs)], { env: { ...process.env, ORCH_HOST_PLATFORM: platform } }).toString());
+      const win = [
+        ['C:\\Users\\v\\work\\R\\sub', 'C:/Users/v/work/R'],
+        ['c:\\users\\v\\Work\\R\\sub\\deep', 'C:/Users/v/work/R'],
+        ['C:\\Users\\v\\work\\Rx\\sub', 'C:/Users/v/work/R'],
+        ['C:\\Users\\v\\work\\R', 'C:/Users/v/work/R'],
+      ];
+      eq(above('win32', win), ['C:\\Users\\v\\work\\R', 'c:\\users\\v\\Work\\R', null, null],
+        'on Windows a folder inside a repository is found under Claude Code\'s own spelling of the root, in either case, and returned in the folder\'s; a sibling and the root itself are not above it');
+      // Off Windows alone: the exact compare joins with the running system's separator.
+      if (process.platform !== 'win32') {
+        eq(above('linux', [['/w/R/sub', '/w/R'], ['/w/r/sub', '/w/R'], ['/w/Rx/sub', '/w/R']]), ['/w/R', null, null],
+          'elsewhere it is compared exactly: case matters, and a sibling is not above it');
+      }
+    }
+
     // A rebind of a folder inside that repository (an import here: its own
     // .mcp.json names this board) clears the folder's old local-scope entry
     // only when one is filed under the folder itself. `claude mcp remove`
@@ -2978,6 +3056,30 @@ try {
     eq(await until(() => (localCfg().projects?.[LATER]?.mcpServers?.orchestratinator ? null : true), 15000), true, 'Leave removes the entry filed under the folder itself');
     eq(rootCfg().orchestratinator, rootAgent, 'and leaves the repository root\'s entry, another desk\'s, exactly as it was');
     eq(existsSync(laterFile), false, 'and its binding file is gone');
+    // 0.19.11: the repository taken away again while the desk stays. Its
+    // binding file of its own had stayed until Leave (QA, the 0.18.5 review,
+    // Info); the desk's next start removes it and runs on the folder's entry.
+    mkdirSync(`${FIX}/gone-repo/desk two`, { recursive: true });
+    const GONE = realpathSync(`${FIX}/gone-repo/desk two`);
+    eq((await pickedIn(GONE))?.path, GONE, 'the fixture: a plain folder, chosen in the folder dialog');
+    eq((await take({ host_id: 'host-test-1', path: GONE, channel: CH, agent: 'gone-repo', open: false })).status, 200, 'the fixture: taken while no repository is above it');
+    assert(await until(async () => (deskOf(await floor(), 'gone-repo')?.hosted?.live === true ? true : null), 20000), 'the fixture: it comes up live');
+    mkdirSync(`${FIX}/gone-repo/.git`, { recursive: true });
+    let goneAt = argvLog().length;
+    eq((await chat('gone-repo', 'hello in a repository')).status, 200, 'the fixture: a repository made above it, and a message');
+    const inRepoArgv = (await until(() => launches(goneAt).find((l) => l.includes('--mcp-config')) ?? null, 15000) ?? '').split(' ');
+    const goneFile = inRepoArgv[inRepoArgv.indexOf('--mcp-config') + 1];
+    eq([inRepoArgv.includes('--mcp-config'), !!goneFile && existsSync(goneFile)], [true, true], 'the fixture: started with a binding file of its own');
+    assert(await until(async () => (deskOf(await floor(), 'gone-repo')?.hosted?.state !== 'working' ? true : null), 15000), 'the fixture: its turn has ended');
+    rmSync(`${FIX}/gone-repo/.git`, { recursive: true, force: true });
+    goneAt = argvLog().length;
+    eq((await json('/api/floor/reopen', { channel: CH, agent: 'gone-repo', session_id: null })).status, 200, 'the fixture: the repository is gone, and a new session is started');
+    const plainArgv = await until(() => launches(goneAt).at(-1) ?? null, 15000);
+    eq([!!plainArgv, plainArgv?.includes('--mcp-config'), existsSync(goneFile)], [true, false, false],
+      'its next start removes the binding file of its own and runs on the folder\'s entry');
+    eq((await json('/api/floor/desk/leave', { channel: CH, agent: 'gone-repo' })).status, 200, 'the fixture: left');
+    { const c = localCfg(); delete c.projects[GONE]; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(c, null, 2)); }
+    rmSync(`${FIX}/gone-repo`, { recursive: true, force: true });
     { const c = localCfg(); delete c.projects[LROOT]; delete c.projects[LATER]; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(c, null, 2)); }
     rmSync(`${FIX}/later-repo`, { recursive: true, force: true });
     { const c = localCfg(); delete c.projects[MONO]; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(c, null, 2)); }
@@ -3040,8 +3142,65 @@ try {
     'with the two lines measured to bring it to the front: the activation policy, and the activate call');
   eq(mac.args[4], `/tmp/it's "here"`, 'the start folder is handed over as an argument');
   assert(!mac.args[3].includes('here'), 'never written into the script — a path with a quote in it is a path, not source');
-  eq(dialogCommand('/x', { platform: 'linux', env: {} }), null, 'Linux has no backend until one has been watched taking focus');
+  eq(dialogCommand('/x', { platform: 'linux', env: {} }), null, 'Linux with no display to put a dialog on has none');
   eq([hasDialog({ platform: 'darwin', env: {} }), hasDialog({ platform: 'win32', env: {} }), hasDialog({ platform: 'linux', env: {} })], [true, true, false], 'which is what the host tells the board, so such a host gets the page\'s list');
+  // Linux (issue #4): zenity, the one backend watched taking focus there
+  // (the header), found on PATH and only with a display to draw on.
+  const zbin = `${FIX}/zenity-bin`;
+  const zbin2 = `${FIX}/zenity-bin-2`;
+  const zplain = `${FIX}/zenity-plain`;
+  for (const d of [zbin, zbin2, zplain]) mkdirSync(d, { recursive: true });
+  writeFileSync(`${zbin}/zenity`, `#!/bin/sh\nprintf '%s\\n' "$@" > "$(dirname "$0")/args"\nprintf '%s\\n' '/home/me/Über Ünïcode '\n`);
+  chmodSync(`${zbin}/zenity`, 0o755);
+  writeFileSync(`${zbin2}/zenity`, '#!/bin/sh\nexit 1\n');
+  chmodSync(`${zbin2}/zenity`, 0o755);
+  writeFileSync(`${zplain}/zenity`, '#!/bin/sh\nexit 0\n');
+  chmodSync(`${zplain}/zenity`, 0o644);
+  const lin = dialogCommand(`/tmp/it's "here"`, { platform: 'linux', env: { WAYLAND_DISPLAY: 'wayland-0', PATH: `data/host-fixture-${process.pid}/zenity-bin-2:${zplain}:${zbin}:${zbin2}` } });
+  eq(lin, { cmd: `${zbin}/zenity`, args: ['--file-selection', '--directory', '--title=Choose the folder your agent lives in', `--filename=/tmp/it's "here"/`], answer: 'line' },
+    'on Linux the dialog is the first runnable zenity in PATH\'s absolute folders (a relative one is passed over though it has one, as is a file that cannot run), choosing a folder, opened inside the start folder, which is an argument and never source');
+  eq(dialogCommand('/tmp/a/', { platform: 'linux', env: { DISPLAY: ':0', PATH: zbin } })?.args[3], '--filename=/tmp/a/', 'a start that already ends in a slash is given one slash');
+  eq([dialogCommand('/x', { platform: 'linux', env: { PATH: zbin } }), dialogCommand('/x', { platform: 'linux', env: { DISPLAY: ':0', PATH: zplain } }), dialogCommand('/x', { platform: 'linux', env: { DISPLAY: ':0' } })], [null, null, null],
+    'with zenity and no display, or a display and no zenity that runs, there is no dialog');
+  eq([hasDialog({ platform: 'linux', env: { DISPLAY: ':0', PATH: zbin } }), hasDialog({ platform: 'linux', env: { WAYLAND_DISPLAY: 'wayland-0', PATH: zbin } }), hasDialog({ platform: 'linux', env: { DISPLAY: ':0', PATH: zplain } })], [true, true, false],
+    'so the board is told a Linux host has a dialog when it has zenity and a display, X or Wayland');
+  eq([dialogBackend({ platform: 'linux', env: { DISPLAY: ':0', PATH: zbin } }), dialogBackend({ platform: 'linux', env: { PATH: zbin } })], ['zenity', null], 'and that backend is named zenity');
+  eq(dialogCommand('/x', { platform: 'linux', env: { DISPLAY: ':0' }, which: (n) => (n === 'zenity' ? '/opt/z/zenity' : null) })?.cmd, '/opt/z/zenity', 'what runs is the path found');
+  eq([onPath('zenity', { PATH: `${zplain}:${zbin}` }), onPath('zenity', { PATH: zplain }), onPath('zenity', {})], [`${zbin}/zenity`, null, null], 'onPath skips a file that cannot run, and finds nothing with no PATH');
+  eq(readAnswer({ code: 0, signal: null, stdout: '/home/me/Über Ünïcode \n', stderr: 'Gtk-WARNING: a11y bus\n' }, 'line'), { ok: true, path: '/home/me/Über Ünïcode ' },
+    'zenity\'s answer is the path on a line: only the newline comes off, so a name ending in a space is kept, and its warnings on stderr are not a failure');
+  eq(readAnswer({ code: 1, signal: null, stdout: '', stderr: '' }, 'line'), { ok: true, cancelled: true }, 'closed, it exits 1 having said nothing');
+  // zenity's exit 1 is a close or a dialog it could not draw; what it wrote
+  // tells them apart (core-pi's reading of zenity 4.1.90, QA's 0.19.11 round).
+  {
+    const noise = '(zenity:4211): Gtk-WARNING **: 05:40:11.120: Unable to acquire session bus: a11y\nGtk-Message: 05:40:12.004: GtkDialog mapped without a transient parent. This is discouraged.\n';
+    const gtk4 = '(zenity:4302): Gtk-WARNING **: 05:41:02.511: Failed to open display\n';
+    const gtk3 = 'Unable to init server: Could not connect: Connection refused\n\n(zenity:977): Gtk-WARNING **: 05:41:40.002: cannot open display: :9\n';
+    eq(readAnswer({ code: 1, signal: null, stdout: '', stderr: gtk4 }, 'line'), { ok: false, error: 'the folder dialog ended with exit code 1: (zenity:4302): Gtk-WARNING **: 05:41:02.511: Failed to open display' }, 'a zenity that could not open the display (GTK4\'s words) is a failed pick, quoted, not a closed dialog');
+    eq(readAnswer({ code: 1, signal: null, stdout: '', stderr: gtk3 }, 'line'), { ok: false, error: 'the folder dialog ended with exit code 1: (zenity:977): Gtk-WARNING **: 05:41:40.002: cannot open display: :9' }, 'and so is GTK3\'s "cannot open display"');
+    eq(readAnswer({ code: 1, signal: null, stdout: '', stderr: gtk4.toUpperCase() }, 'line').ok, false, 'in any case of letters');
+    eq(readAnswer({ code: 1, signal: null, stdout: '', stderr: noise }, 'line'), { ok: true, cancelled: true }, 'a real Cancel, which writes its a11y warning and "mapped without a transient parent", is still closed');
+    eq(readAnswer({ code: 0, signal: null, stdout: '/home/me/desks/D\n', stderr: noise }, 'line'), { ok: true, path: '/home/me/desks/D' }, 'and a chosen folder with the same two lines written is the folder');
+  }
+  eq([readAnswer({ code: 0, signal: null, stdout: 'not/absolute\n', stderr: '' }, 'line').ok, readAnswer({ code: 0, signal: null, stdout: '{"path":"/a/b"}\n', stderr: '' }, 'line').ok, readAnswer({ code: 1, signal: null, stdout: '/a/b\n', stderr: '' }, 'line').ok, readAnswer({ code: 0, signal: null, stdout: '/a\n/b\n', stderr: '' }, 'line').ok, readAnswer({ code: 0, signal: null, stdout: '{"cancelled":true}', stderr: '' }, 'line').ok, readAnswer({ code: 1, signal: null, stdout: '', stderr: '' }).ok],
+    [false, false, false, false, false, false], 'and nothing else is read as an answer: a relative path, JSON, a path from a failed run, two lines, nor exit 1 from a JSON backend');
+  eq(readAnswer({ code: 255, signal: null, stdout: '', stderr: 'cannot open display\n' }, 'line').error, 'the folder dialog ended with exit code 255: cannot open display', 'a failure is quoted as any other backend\'s is');
+  {
+    const picked = openFolderDialog(`${FIX}/repo-a`, { platform: 'linux', env: { DISPLAY: ':0', PATH: zbin }, timeoutMs: 20_000 });
+    eq(await picked.done, { ok: true, path: '/home/me/Über Ünïcode ' }, 'run as the host runs it, zenity\'s line comes back as the chosen folder, accents and trailing space whole');
+    eq(readFileSync(`${zbin}/args`, 'utf8').split('\n').slice(0, 4), ['--file-selection', '--directory', '--title=Choose the folder your agent lives in', `--filename=${FIX}/repo-a/`], 'having been handed the start folder');
+    const closed = openFolderDialog('/x', { platform: 'linux', env: { DISPLAY: ':0', PATH: zbin2 }, timeoutMs: 20_000 });
+    eq(await closed.done, { ok: true, cancelled: true }, 'and its exit 1 comes back as closed');
+    // Closed by the host itself, as stop() closes one: the process ends on
+    // SIGTERM, which is the host's doing and not a failure (the timeout's
+    // words for the command backend, askParent's for its close).
+    writeFileSync(`${FIX}/dialog-open`, '#!/bin/sh\nexec sleep 30\n');
+    chmodSync(`${FIX}/dialog-open`, 0o755);
+    const shut = openFolderDialog('/x', { env: { ORCH_FOLDER_DIALOG: `${FIX}/dialog-open` }, timeoutMs: 20_000 });
+    await sleep(100);
+    shut.close();
+    eq(await shut.done, { ok: true, cancelled: true, why: 'closed by the host' }, 'a dialog the host closes itself comes back closed without a choice, not as a failure');
+  }
   // Windows (issue #28): Windows PowerShell running dialog-win.ps1 with -File,
   // the start folder an argument of its own, as the macOS one is.
   const win = dialogCommand(`C:\\Users\\me\\it's "here"`, { platform: 'win32', env: { SystemRoot: 'C:\\Windows' } });
@@ -3083,7 +3242,7 @@ try {
     return { posted: [], post(m) { this.posted.push(m); }, on(fn) { fns.add(fn); return () => fns.delete(fn); }, say(m) { for (const fn of [...fns]) fn(m); } };
   };
   eq([dialogBackend({ env: { ORCH_FOLDER_DIALOG: 'parent' } }), dialogBackend({ env: { ORCH_FOLDER_DIALOG: '/bin/x' } }), dialogBackend({ platform: 'darwin', env: {} }), dialogBackend({ platform: 'linux', env: {} })],
-    ['parent', 'program', 'darwin', null], 'the backend is named by ORCH_FOLDER_DIALOG and the platform');
+    ['parent', 'program', 'darwin', null], 'the backend is named by ORCH_FOLDER_DIALOG and the platform (Linux by zenity and a display, above)');
   eq(dialogCommand('/x', { env: { ORCH_FOLDER_DIALOG: 'parent' }, port: null }), null, 'told to ask a parent it was not started with, the host has no dialog');
   eq(dialogCommand('/x', { env: { ORCH_FOLDER_DIALOG: 'parent' }, port: fakePort() }), { parent: true }, 'with one, the dialog is the parent\'s');
   eq([hasDialog({ env: { ORCH_FOLDER_DIALOG: 'parent' }, port: null }), hasDialog({ platform: 'linux', env: { ORCH_FOLDER_DIALOG: 'parent' }, port: fakePort() })], [false, true], 'which is what the board is told, platform or no platform');
@@ -4257,6 +4416,18 @@ process.exit(1);
       probeNode({ env: { ORCH_CANARY_NODE: '/opt/node' }, ...app, exists: () => true }),
     ], ['/usr/local/bin/node', '/h/.orchestratinator/bin/node', 'node', '/opt/node'],
     "the probe's server runs on this host's node, but under the desktop app on the node the app carries, else a node on PATH, never Electron's helper");
+    // On Windows the link the app keeps is node.exe, which a lookup of
+    // bin\node never finds (existsSync adds no extension): the probe then
+    // ran its server on a node from PATH, and with none there read 31 of 32
+    // (core-windows, 0.19.11). The paths are built by join, so the row runs
+    // on any platform.
+    const carried = (name) => join('/h', '.orchestratinator', 'bin', name);
+    const onDisk = (p) => p === carried('node.exe');
+    eq([
+      probeNode({ env: {}, ...app, platform: 'win32', exists: onDisk }),
+      probeNode({ env: {}, ...app, platform: 'darwin', exists: onDisk }),
+    ], [carried('node.exe'), 'node'],
+    'on Windows the carried node is found as node.exe; elsewhere that name is not the link');
   }
   {
     const root = `${FIX}/canary-root`;
@@ -4266,10 +4437,12 @@ process.exit(1);
     const runs = `${FIX}/canary-runs.txt`;
     writeFileSync(`${FIX}/canary-standin.mjs`, `
 import { readFileSync, appendFileSync } from 'node:fs';
-export async function probeClaude() {
-  appendFileSync(${JSON.stringify(runs)}, 'run\\n');
-  const m = readFileSync(${JSON.stringify(mode)}, 'utf8').trim();
+export async function probeClaude({ again = false } = {}) {
+  appendFileSync(${JSON.stringify(runs)}, again ? 'again\\n' : 'run\\n');
+  let m = readFileSync(${JSON.stringify(mode)}, 'utf8').trim();
+  if (m === 'flaky') m = again ? 'ok' : 'differ';
   if (m === 'unkept') throw Object.assign(new Error("the probe's folder could not be made ready (EPERM)"), { unkept: true });
+  if (m === 'slow') await new Promise((r) => setTimeout(r, 4000));
   const first = { ok: m !== 'signedout', what: 'the turn ends in one result, with the reply', saw: m === 'signedout' ? 'Not logged in · Please run /login' : '' };
   const rows = [first, { ok: true, what: 'an init names the session', saw: '' }, { ok: m !== 'differ', what: 'command_lifecycle records are sent (the host\\'s receipt)', saw: m === 'differ' ? 'none seen' : '' }];
   return { rows, version: 'x', fails: rows.filter((r) => !r.ok).length, total: rows.length };
@@ -4280,7 +4453,10 @@ export async function probeClaude() {
     const cver = `${FIX}/canary-version.flag`;
     writeFileSync(`${FIX}/canary-claude`, `#!/bin/sh\nif [ "$1" = "--version" ] && [ -s ${JSON.stringify(cver)} ]; then echo "$(cat ${JSON.stringify(cver)}) (Claude Code)"; exit 0; fi\nexec ${JSON.stringify(`${FIX}/claude`)} "$@"\n`, { mode: 0o755 });
     const canaryEnv = { ORCH_HOST_ROOTS: root, ORCH_HOST_CLAUDE: `${FIX}/canary-claude`, ORCH_CANARY: 'on', ORCH_CANARY_STANDIN: `${FIX}/canary-standin.mjs`, ORCH_CANARY_FILE: `${FIX}/canary-state.json` };
-    const runCount = () => (existsSync(runs) ? readFileSync(runs, 'utf8').split('\n').filter(Boolean).length : 0);
+    // A probe that differed is run once more (Host.probeAgain): the stand-in
+    // writes that run as 'again', so runCount is the first runs alone.
+    const runCount = () => (existsSync(runs) ? readFileSync(runs, 'utf8').split('\n').filter((l) => l === 'run').length : 0);
+    const againCount = () => (existsSync(runs) ? readFileSync(runs, 'utf8').split('\n').filter((l) => l === 'again').length : 0);
     const hostCanary = async () => (await floor()).hosts?.find((h) => h.host_id === 'host-test-canary')?.canary ?? null;
     writeFileSync(mode, 'differ');
     let h = startHost('host-test-canary', canaryEnv);
@@ -4289,6 +4465,7 @@ export async function probeClaude() {
       'a version not checked is probed, and the row that differed is on the floor, in the probe\'s words, with the version');
     const said = await until(async () => (((await turns('canary-1')).rows ?? []).find((r) => r.tool_name === 'host' && /answered 1 of the floor's 3 protocol checks differently/.test(r.text ?? '')) ?? null), 10000);
     assert(!!said, 'and said on the desk');
+    eq(againCount(), 1, 'after the probe was run once more and the check differed again');
     h.kill('SIGTERM');
     await new Promise((res) => h.once('exit', res));
     // Started again on the same version, with a heartbeat every 1.5 s, so
@@ -4325,6 +4502,17 @@ export async function probeClaude() {
     // again, and a kept false alarm stood until the next Claude Code.
     const { probeRev, keptCanary, PROBE_REV } = await import('../host/canary.js');
     eq([/^[0-9a-f]{12}$/.test(PROBE_REV), probeRev('a') === probeRev('a'), probeRev('a') === probeRev('b')], [true, true, false], 'the probe is named by a hash of its own checks: the same probe the same name, a changed one another');
+    // What a result depends on beside the checks is in the name too: a fix to
+    // the Node the probe runs under, or to its folder, is a new probe, so a
+    // result an older build kept with the fault is not kept (0.19.11: probeNode
+    // was fixed, the name was probeClaude's alone, and the false "1 of 32"
+    // stood after the update).
+    {
+      const C = await import('../host/canary.js');
+      const named = (parts) => probeRev(parts.map(String).join('\n'));
+      eq([PROBE_REV === named([C.probeClaude, C.probeNode, C.freshFolder]), PROBE_REV === named([C.probeClaude]), PROBE_REV === named([C.probeClaude, C.freshFolder]), PROBE_REV === named([C.probeClaude, C.probeNode])],
+        [true, false, false, false], 'the probe is named by its checks, the Node it runs under and its folder: a change to any of them is a new probe');
+    }
     const kept = { '2.1.332': { version: '2.1.332', probe: 'aaa', ok: false } };
     eq([keptCanary(kept, '2.1.332', 'aaa')?.ok, keptCanary(kept, '2.1.332', 'bbb'), keptCanary({ '2.1.332': { version: '2.1.332', ok: false } }, '2.1.332', 'aaa'), keptCanary(kept, '2.1.333', 'aaa')],
       [false, null, null, null], 'a kept result is this probe\'s answer about this version only: another probe\'s, one kept before results named theirs, or another version\'s is run again');
@@ -4374,6 +4562,24 @@ export async function probeClaude() {
     eq(runCount(), 7, 'once');
     h.kill('SIGTERM');
     await sleep(300);
+    if (h.exitCode === null && h.signalCode === null) await new Promise((res) => h.once('exit', res));
+    // 0.19.11: a check that differs once and not again (a very busy
+    // computer, backlog 2026-12-13) is not said: kept as passing.
+    {
+      const flakyFile = `${FIX}/canary-state-flaky.json`;
+      writeFileSync(mode, 'flaky');
+      const againBefore = againCount(), runsBefore = runCount();
+      const saidLines = async () => ((await turns('canary-1')).rows ?? []).filter((r) => r.tool_name === 'host' && /answered|could not be checked/.test(r.text ?? '')).length;
+      const saidBefore = await saidLines();
+      h = startHost('host-test-canary', { ...canaryEnv, ORCH_CANARY_FILE: flakyFile });
+      const cf = await until(async () => { const c = await hostCanary(); return c?.ok === true ? c : null; }, 20000);
+      await sleep(1500);
+      eq([cf?.ok, cf?.differed ?? null, runCount() - runsBefore, againCount() - againBefore], [true, [], 1, 1], 'a check that differs once and passes when the probe is run again is kept as passing');
+      eq((await saidLines()) - saidBefore, 0, 'and nothing is said on the desk');
+      h.kill('SIGTERM');
+      await new Promise((res) => h.once('exit', res));
+      writeFileSync(mode, 'differ');
+    }
     // The folder itself (C.freshFolder), with rm and mkdir standing in.
     const { freshFolder } = await import('../host/canary.js');
     const busy = (n, code = 'EPERM') => { let calls = 0; return { rm: () => { calls++; if (calls <= n) throw Object.assign(new Error(`${code}: operation not permitted, rmdir 'work'`), { code }); }, mkdir: () => {}, calls: () => calls }; };
@@ -4397,6 +4603,54 @@ export async function probeClaude() {
       holder.kill();
       eq(real, true, 'on Windows, a folder a dying process still has as its working directory is ready once it has gone');
     }
+    // 0.19.11: hosts that share a probe folder (the app's guest hosts all
+    // keep theirs in guest-hosts/) probe one at a time. A second probe's
+    // freshFolder emptied the first's working folder under its Claude Code
+    // (C.takeProbeLock). The second host here has no desks, so nothing but
+    // the probe is shared.
+    writeFileSync(mode, 'slow');
+    writeFileSync(cver, '2.1.331-two');
+    const rootB = `${FIX}/canary-root-b`;
+    mkdirSync(rootB, { recursive: true });
+    const canaryOf = async (id) => (await floor()).hosts?.find((x) => x.host_id === id)?.canary ?? null;
+    const twoBefore = runCount();
+    h = startHost('host-test-canary', { ...canaryEnv, ORCH_HOST_HEARTBEAT_MS: '1500' });
+    assert(await until(() => (runCount() === twoBefore + 1 ? true : null), 20000), 'the fixture: the first host is probing');
+    const hB = startHost('host-test-canary-b', { ...canaryEnv, ORCH_HOST_ROOTS: rootB, ORCH_HOST_HEARTBEAT_MS: '1500' });
+    const twoSeen = await until(async () => {
+      const [a, b] = [await canaryOf('host-test-canary'), await canaryOf('host-test-canary-b')];
+      return a?.version === '2.1.331-two' && b?.version === '2.1.331-two' ? [a, b] : null;
+    }, 25000);
+    await sleep(3000);
+    eq([runCount() - twoBefore, twoSeen?.[0]?.at === twoSeen?.[1]?.at, existsSync(`${FIX}/canary-state.json.lock`)], [1, true, false],
+      'a second host on the same probe folder does not probe while the first does, and reads the first one\'s result');
+    // The held-back host says what the other found as its own probe would
+    // have: its board row alone comes with its heartbeat either way.
+    assert(/Claude Code 2\.1\.331-two checked with the floor's protocol probe/.test(hB.log), 'and says it, as its own probe would have', hB.log.slice(-600));
+    // 0.19.11 (costmo): a version that speaks what the floor reads is said
+    // in the log, not on the desks' chat (the differed one above is).
+    eq([/checked with the floor's protocol probe: it speaks what the floor reads/.test(h.log), ((await turns('canary-1')).rows ?? []).filter((r) => r.tool_name === 'host' && /speaks what the floor reads/.test(r.text ?? '')).length], [true, 0],
+      'a probe that found nothing different is said in the host\'s log and not on the desk');
+    hB.kill('SIGTERM');
+    h.kill('SIGTERM');
+    await Promise.all([hB, h].map((p) => new Promise((res) => (p.exitCode !== null ? res() : p.once('exit', res)))));
+    const { takeProbeLock, releaseProbeLock, LOCK_STALE_MS } = await import('../host/canary.js');
+    const lockAt = `${FIX}/canary-units.lock`;
+    rmSync(lockAt, { force: true });
+    const t0 = Date.now();
+    const lockA = takeProbeLock(lockAt, { pid: 101, now: t0, alive: () => true });
+    const lockB = takeProbeLock(lockAt, { pid: 202, now: t0 + 1000, alive: () => true });
+    const afterDeath = takeProbeLock(lockAt, { pid: 202, now: t0 + 2000, alive: (p) => p !== 101 });
+    releaseProbeLock(lockAt, { pid: 101 });
+    const keptByOther = existsSync(lockAt);
+    const lockStale = takeProbeLock(lockAt, { pid: 303, now: t0 + LOCK_STALE_MS + 5000, alive: () => true });
+    releaseProbeLock(lockAt, { pid: 303 });
+    eq([lockA.ok, lockB.ok, lockB.by, afterDeath.ok, keptByOther, lockStale.ok, existsSync(lockAt)], [true, false, 101, true, true, true, false],
+      'a probe lock is held while its process lives, taken over once it has gone or gone stale, and released only by its own process');
+    writeFileSync(lockAt, '');
+    const halfWritten = takeProbeLock(lockAt, { pid: 404, alive: () => true });
+    rmSync(lockAt, { force: true });
+    eq(halfWritten.ok, false, 'and one made but not yet written is held');
   }
 
   /* ── the protocol probe's held-message row, red (0.17.6, QA's 0.17.3
@@ -4959,11 +5213,14 @@ process.stdout.write(JSON.stringify(r));
   const versionMark = await lastId();
   host = startHost('host-test-1', { ORCH_PICK_TTL_MS: '-1' });
   assert(await until(async () => (deskOf(await floor(), 'free')?.hosted?.live ? true : null), 15000), 'the fixture: the host is back, and the desk live');
-  const versionLine = await until(async () => (await newRows(versionMark)).find((r) => r.tool_name === 'host' && /Claude Code on .* is now 2\.1\.331 \(it was 2\.1\.330\)/.test(r.text ?? '')) ?? null, 8000);
-  assert(!!versionLine, `a new Claude Code is said on the desk, with the one before it — ${versionLine?.text}`);
+  // 0.19.11 (costmo): in the host's log, and not on the desks' chat.
+  assert(await until(() => (/Claude Code is now 2\.1\.331 on this machine \(it was 2\.1\.330\)/.test(host.log) ? true : null), 8000),
+    'a new Claude Code is said in the host\'s log, with the one before it');
+  await sleep(1500);
+  eq((await newRows(versionMark)).filter((r) => r.tool_name === 'host' && /is now 2\.1\.331/.test(r.text ?? '')).map((r) => r.text), [],
+    'and not on the desk');
   // Left at 2.1.331 for the rest of the run: taken away, the next host would
-  // say a change back on every desk, a line the sections after this one do
-  // not expect.
+  // read a change back, which the sections after this one do not expect.
 
   // A request for the folder dialog that reaches the host after the page has
   // given up must not open one: a dialog appearing in front of somebody who
@@ -5389,6 +5646,128 @@ process.stdout.write(JSON.stringify(r));
   assert(/no shared secret/.test(none.out) && /install\.sh --token/.test(none.out),
     'and with nothing at all the host says so, and how to give it one');
 
+  // The app's host (0.19.11, costmo "Core cure now" on desktop-pi's row g):
+  // ORCH_TOKEN_WINS=1 beside ORCH_AUTH_TOKEN says that key is this board's
+  // own. It is then the host's whatever a desk carries, and a desk on THIS
+  // board whose local-scope entry carries another is given it. On Linux a
+  // desk taken while the app's board ran on a stand-in key (a keyring that
+  // did not answer) carried that key, the host followed its desk at every
+  // later start, and the board refused it for good.
+  {
+    const { lstatSync, readlinkSync } = await import('node:fs');
+    const winsRoot = `${FIX}/wins`;
+    const winsCfg = `${FIX}/wins-cfg`;
+    // Claude Code's settings file is a link to a file elsewhere, where a
+    // file link can be made (not on a PC without Developer Mode).
+    const linked = process.platform !== 'win32';
+    const realFile = linked ? `${FIX}/wins-real/claude.json` : `${winsCfg}/.claude.json`;
+    const entry = (url, agent, key) => ({ mcpServers: { orchestratinator: { type: 'http', url, headers: { 'X-Channel': CH, 'X-Agent': agent, ...(key === null ? {} : { 'X-Orchestratinator-Key': key }) } } } });
+    const OURS = 'http://127.0.0.1:9911/mcp';
+    const lay = (projects) => {
+      for (const d of [winsRoot, winsCfg, dirname(realFile)]) rmSync(d, { recursive: true, force: true });
+      for (const dir of Object.keys(projects)) mkdirSync(dir, { recursive: true });
+      mkdirSync(winsCfg, { recursive: true }); mkdirSync(dirname(realFile), { recursive: true });
+      writeFileSync(realFile, JSON.stringify({ numStartups: 7, projects }, null, 2), { mode: 0o600 });
+      chmodSync(realFile, 0o600);
+      if (linked) symlinkSync(realFile, `${winsCfg}/.claude.json`);
+    };
+    const keysNow = () => Object.fromEntries(Object.entries(JSON.parse(readFileSync(realFile, 'utf8')).projects).map(([dir, p]) => [dir.slice(winsRoot.length + 1), [p.mcpServers.orchestratinator.url, p.mcpServers.orchestratinator.headers['X-Orchestratinator-Key'] ?? null]]));
+    // A stale key on this board; the right key already; somebody else's
+    // board on this computer's other port; the public service's address for
+    // somebody else's board; a key written as a variable; and a repository's
+    // own .mcp.json on this board with another key.
+    const mixed = () => {
+      lay({
+        [`${winsRoot}/stale`]: entry(OURS, 'wins-stale', 'stand-in-key'),
+        [`${winsRoot}/right`]: entry(OURS, 'wins-right', 'app-key-value'),
+        [`${winsRoot}/theirs`]: entry('http://127.0.0.1:9922/mcp', 'wins-theirs', 'their-key'),
+        [`${winsRoot}/shared`]: entry('https://b7k2.boards.example.test/mcp', 'wins-shared', 'guest-key'),
+        [`${winsRoot}/var`]: entry(OURS, 'wins-var', '${ORCH_TEST_WINS_VAR}'),
+      });
+      mkdirSync(`${winsRoot}/repo`, { recursive: true });
+      writeFileSync(`${winsRoot}/repo/.mcp.json`, JSON.stringify(entry(OURS, 'wins-repo', 'repo-key'), null, 2));
+    };
+    const asLaid = { stale: [OURS, 'stand-in-key'], right: [OURS, 'app-key-value'], theirs: ['http://127.0.0.1:9922/mcp', 'their-key'], shared: ['https://b7k2.boards.example.test/mcp', 'guest-key'], var: [OURS, '${ORCH_TEST_WINS_VAR}'] };
+    const base = { ORCH_URL: 'http://127.0.0.1:9911', ORCH_AUTH_TOKEN: 'app-key-value', ORCH_TOKEN_WINS: undefined, CLAUDE_CONFIG_DIR: winsCfg, ORCH_TEST_WINS_VAR: 'a-variable-value' };
+    const started = / build \S+ at /;   // the line after the key is settled, and any rewrite made
+    // Without the setting, and with anything but "1", a desk's binding wins
+    // as it always has and nothing is written.
+    for (const [label, extra] of [['with no ORCH_TOKEN_WINS', {}], ['with ORCH_TOKEN_WINS=0', { ORCH_TOKEN_WINS: '0' }], ['with ORCH_TOKEN_WINS=true', { ORCH_TOKEN_WINS: 'true' }], ['with ORCH_TOKEN_WINS empty', { ORCH_TOKEN_WINS: '' }], ['with ORCH_TOKEN_WINS=1 and no ORCH_AUTH_TOKEN', { ORCH_TOKEN_WINS: '1', ORCH_AUTH_TOKEN: undefined }]]) {
+      mixed();
+      const bytes = readFileSync(realFile, 'utf8');
+      const r = await runHost(winsRoot, { ...base, ...extra, until: started });
+      const line = extra.ORCH_AUTH_TOKEN === undefined && 'ORCH_AUTH_TOKEN' in extra ? /shared secret: from host-test\/wins-repo's \.mcp\.json$/m : /shared secret: from host-test\/wins-repo's \.mcp\.json, which overrides ORCH_AUTH_TOKEN$/m;
+      eq([line.test(r.out), /ORCH_TOKEN_WINS|this board's own/.test(r.out), readFileSync(realFile, 'utf8') === bytes],
+        [true, false, true], `${label}, a desk's own binding wins as before and Claude Code's settings file is not written`);
+    }
+    // With it: the key is the app's, and only the stale entry on this board changes.
+    mixed();
+    const repoBytes = readFileSync(`${winsRoot}/repo/.mcp.json`, 'utf8');
+    const won = await runHost(winsRoot, { ...base, ORCH_TOKEN_WINS: '1', until: started });
+    assert(/shared secret: from ORCH_AUTH_TOKEN, this board's own \(ORCH_TOKEN_WINS\)/.test(won.out) && !/which overrides/.test(won.out), 'with ORCH_TOKEN_WINS=1 the host\'s key is ORCH_AUTH_TOKEN, whatever its desks carry, and it says so', won.out.slice(0, 600));
+    eq(keysNow(), { ...asLaid, stale: [OURS, 'app-key-value'] }, 'a desk on this board whose local-scope entry carried another key now carries the board\'s own; one bound to another board on this computer, and one bound to somebody else\'s board through the service, keep their address and their key; a key written as a variable is left as one');
+    eq(JSON.parse(readFileSync(realFile, 'utf8')).numStartups, 7, 'and the rest of the file is as it was');
+    eq(readFileSync(`${winsRoot}/repo/.mcp.json`, 'utf8'), repoBytes, 'a repository\'s own .mcp.json with another key is left as written');
+    assert(/wins-stale: its local-scope entry carried another key and now carries this board's own/.test(won.out) && /wins-repo's \.mcp\.json carries a key that is not this board's own/.test(won.out) && !/wins-(theirs|shared|var|right)[':]/.test(won.out.split('\n').filter((l) => /another key|not this board's own/.test(l)).join('\n')),
+      'the host says which desk it rewrote and which file it left, and names no other', won.out.slice(0, 900));
+    assert(!/app-key-value|stand-in-key|their-key|guest-key|repo-key|a-variable-value/.test(won.out), 'without printing any key');
+    if (linked) eq([statSync(realFile).mode & 0o777, lstatSync(`${winsCfg}/.claude.json`).isSymbolicLink(), readlinkSync(`${winsCfg}/.claude.json`)], [0o600, true, realFile], 'the file keeps its mode, and a settings file that is a link stays one');
+    // Every key right already: no write at all, not the same bytes again.
+    lay({ [`${winsRoot}/right`]: entry(OURS, 'wins-right', 'app-key-value'), [`${winsRoot}/theirs`]: entry('http://127.0.0.1:9922/mcp', 'wins-theirs', 'their-key') });
+    utimesSync(realFile, new Date('2026-01-02T03:04:05Z'), new Date('2026-01-02T03:04:05Z'));
+    const before = statSync(realFile);
+    const quiet = await runHost(winsRoot, { ...base, ORCH_TOKEN_WINS: '1', until: started });
+    const after = statSync(realFile);
+    eq([after.ino === before.ino, after.mtimeMs === before.mtimeMs, /another key|not this board's own/.test(quiet.out), /this board's own \(ORCH_TOKEN_WINS\)/.test(quiet.out)], [true, true, false, true], 'with every desk on this board already carrying the board\'s key, the settings file is not written at all');
+
+    // And against this suite's board, which takes one key (KEY): a host of
+    // its own, a folder bound with a stand-in key. Not on Windows: the
+    // stand-in claude that writes down its environment is a shell script.
+    if (process.platform !== 'win32') {
+      const liveRoot = `${FIX}/wins-live`;
+      const liveCfg = `${FIX}/wins-live-cfg`;
+      const file = `${liveCfg}/.claude.json`;
+      const envLog = `${FIX}/wins-env.log`;
+      for (const d of [liveRoot, liveCfg]) rmSync(d, { recursive: true, force: true });
+      mkdirSync(`${liveRoot}/first`, { recursive: true }); mkdirSync(liveCfg, { recursive: true });
+      mkdirSync(`${liveRoot}/taken/.git`, { recursive: true }); writeFileSync(`${liveRoot}/taken/.git/HEAD`, 'ref: refs/heads/main\n');
+      rmSync(envLog, { force: true });
+      writeFileSync(`${FIX}/wins-claude`, `#!/bin/sh\necho "wins=\${ORCH_TOKEN_WINS-unset} $1" >> ${JSON.stringify(envLog)}\nexec ${JSON.stringify(`${FIX}/claude`)} "$@"\n`, { mode: 0o755 });
+      chmodSync(`${FIX}/wins-claude`, 0o755);
+      const put = (projects) => writeFileSync(file, JSON.stringify({ projects }, null, 2), { mode: 0o600 });
+      const keyOf = (folder) => JSON.parse(readFileSync(file, 'utf8')).projects[`${liveRoot}/${folder}`]?.mcpServers?.orchestratinator?.headers?.['X-Orchestratinator-Key'] ?? null;
+      put({ [`${liveRoot}/first`]: entry(`${HOST}/mcp`, 'wins-first', 'stand-in-key') });
+      const env = { ORCH_TOKEN_WINS: undefined, ORCH_HOST_ROOTS: liveRoot, CLAUDE_CONFIG_DIR: liveCfg, ORCH_HOST_CLAUDE: `${FIX}/wins-claude`, ORCH_HOST_HEARTBEAT_MS: '700', ORCH_HANDED_FILE: `${FIX}/wins-handed.json`, ORCH_HOST_SEATS: `${FIX}/wins-seats`, ORCH_DESK_PIDS_DIR: `${FIX}/wins-pids` };
+      const gone = (h) => new Promise((done) => { if (h.exitCode !== null || h.signalCode !== null) return done(); h.once('exit', done); h.kill('SIGTERM'); });
+      // As it was: the host takes up its desk's key, and this board refuses it.
+      let wins = startHost('host-wins', env);
+      const refused = await until(() => (/api\/host\/register[^\n]*401/.test(wins.log) ? true : null), 10000);
+      eq([!!refused, /shared secret: from host-test\/wins-first's local-scope entry, which overrides ORCH_AUTH_TOKEN$/m.test(wins.log), deskOf(await floor(), 'wins-first')?.hosted?.live ?? false, keyOf('first')], [true, true, false, 'stand-in-key'], 'the fault, without the setting: a host whose one desk carries a stand-in key follows it, and the board refuses the host (401)');
+      await gone(wins);
+      // The app's host: registered at its next start, the desk's entry rewritten.
+      wins = startHost('host-wins', { ...env, ORCH_TOKEN_WINS: '1' });
+      const live = await until(async () => (deskOf(await floor(), 'wins-first')?.hosted?.live ? true : null), 15000);
+      eq([!!live, keyOf('first'), /api\/host\/register[^\n]*401/.test(wins.log), /which overrides/.test(wins.log), /shared secret: from ORCH_AUTH_TOKEN, this board's own \(ORCH_TOKEN_WINS\)$/m.test(wins.log)], [true, KEY, false, false, true], 'with ORCH_TOKEN_WINS=1 the same host is taken by the board at its next start, the desk\'s entry carrying the board\'s key: no 401');
+      // A folder that turns up later with another key (rescan), the same.
+      mkdirSync(`${liveRoot}/late`, { recursive: true });
+      put({ ...JSON.parse(readFileSync(file, 'utf8')).projects, [`${liveRoot}/late`]: entry(`${HOST}/mcp`, 'wins-late', 'stand-in-key') });
+      const late = await until(async () => (deskOf(await floor(), 'wins-late')?.hosted?.live && keyOf('late') === KEY ? true : null), 15000);
+      eq([!!late, keyOf('late'), deskOf(await floor(), 'wins-first')?.hosted?.live ?? false], [true, KEY, true], 'a folder found later with another key on this board is given the board\'s key too, and the host stays on its own');
+      // Nothing the host starts is given the setting: not the `claude mcp`
+      // it binds a folder with, which keeps every ORCH_ variable the host
+      // has (cliEnv), and not a desk's Claude Code.
+      eq((await json('/api/floor/desk', { host_id: 'host-wins', path: `${liveRoot}/taken`, channel: CH, agent: 'wins-taken' })).status, 200, 'the fixture: a folder is taken as a desk on that host');
+      const taken = await until(async () => (deskOf(await floor(), 'wins-taken')?.hosted?.live ? true : null), 20000);
+      eq([!!taken, keyOf('taken')], [true, KEY], 'a desk taken from the floor on that host is bound with the board\'s key');
+      eq((await json('/api/floor/open', { channel: CH, agent: 'wins-first' })).status, 200, 'the fixture: the floor starts a desk\'s Claude Code');
+      const ran = () => (existsSync(envLog) ? readFileSync(envLog, 'utf8').trim().split('\n').filter(Boolean) : []);
+      await until(() => (ran().some((l) => / -p$/.test(l)) ? true : null), 10000);
+      eq([ran().some((l) => / mcp$/.test(l)), ran().some((l) => / -p$/.test(l)), [...new Set(ran().map((l) => l.split(' ')[0]))]], [true, true, ['wins=unset']], 'neither the claude the host binds a folder with nor a desk\'s Claude Code has ORCH_TOKEN_WINS in its environment');
+      await gone(wins);
+      await until(async () => (deskOf(await floor(), 'wins-first')?.hosted?.live === false ? true : null), 8000);
+    }
+  }
+
   // A key written as a placeholder, which Claude Code expands for the window
   // (2026-11-05, a partner's 33 desks). Read literally, the placeholder beat
   // the environment and the host signed in with the text `${…}`. The value is
@@ -5425,8 +5804,12 @@ process.stdout.write(JSON.stringify(r));
   // desk then resolves to nothing, host.json's token (`install.sh --token`)
   // is the key, and the line says which desk could not supply one and why.
   const hostJson = `${FIX}/ph-host.json`;
-  writeFileSync(hostJson, JSON.stringify({ token: 'file-key-value' }));
+  writeFileSync(hostJson, JSON.stringify({ token: 'file-key-value' }), { mode: 0o644 });
+  chmodSync(hostJson, 0o644);
   const installed = await runHost(placeholderAt(`${FIX}/ph-launchd`, '${ORCH_AUTH_TOKEN}'), { ORCH_AUTH_TOKEN: undefined, ORCH_HOST_CONFIG: hostJson, until: line });
+  // 0.19.11: one written readable by everyone before installs wrote it 0600
+  // is made its owner's only when the host starts.
+  if (process.platform !== 'win32') eq(statSync(hostJson).mode & 0o777, 0o600, 'a host.json left readable by everyone is made its owner\'s only at the host\'s start');
   assert(installed.out.includes(`shared secret: from token in ${hostJson} (host-test/ph-agent carries its key as \${ORCH_AUTH_TOKEN}, which this host's environment does not set)`),
     "an installed host with a ${ORCH_AUTH_TOKEN} desk uses host.json's token, and names the desk it could not read");
   assert(!/file-key-value/.test(installed.out), 'without printing it');
@@ -5470,7 +5853,13 @@ process.stdout.write(JSON.stringify(r));
   eq(fromShell.conf.token, 'shell-key-value', 'install.sh with no --token writes an exported ORCH_AUTH_TOKEN to host.json');
   assert(/shared secret from ORCH_AUTH_TOKEN in this shell/.test(fromShell.out) && !/shell-key-value/.test(fromShell.out),
     'and says where it came from, without printing it');
+  // 0.19.11: host.json holds the shared secret, so it is its owner's only,
+  // and one an earlier install wrote at 0644 is tightened.
+  const confMode = () => statSync(`${inst}/.orchestratinator/host.json`).mode & 0o777;
+  eq(confMode(), 0o600, 'install.sh writes host.json readable by its owner only');
+  chmodSync(`${inst}/.orchestratinator/host.json`, 0o644);
   eq(install(['--token', 'flag-key-value'], { ORCH_AUTH_TOKEN: 'shell-key-value' }).conf.token, 'flag-key-value', '--token still wins over the shell');
+  eq(confMode(), 0o600, 'and tightens one an earlier install left readable by everyone');
   eq(install([]).conf.token, 'flag-key-value', "and with neither, host.json's token is kept");
   // One Node major for what ships and what is tested (milestone audit
   // 2026-11-17, finding 5): the host runs on Node 24, the major the board's

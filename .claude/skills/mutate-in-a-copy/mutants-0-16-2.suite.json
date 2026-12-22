@@ -94,8 +94,8 @@
   "N2: host id checked raw for the owner",
   "service",
   "src/relay.js",
-  "if (HOST_ID_ROUTES.test(req.path) && !/^\\/api\\/host\\//.test(req.path)) {\n      const hid = nameOf(req.body?.host_id) ?? nameOf(req.query?.host_id);",
-  "if (HOST_ID_ROUTES.test(req.path) && !/^\\/api\\/host\\//.test(req.path)) {\n      const hid = req.body?.host_id ?? req.query?.host_id;"
+  "      for (const hid of [nameOf(req.body?.host_id), nameOf(req.query?.host_id)].filter((h) => h != null)) {\n        const owner = store.hostOperator(String(hid));",
+  "      for (const hid of [req.body?.host_id, req.query?.host_id].filter((h) => h != null)) {\n        const owner = store.hostOperator(String(hid));"
  ],
  [
   "N2: host events checked raw",

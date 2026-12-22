@@ -14,6 +14,13 @@
  * So at the limit the program is asked to stop, GRACE_MS later it is killed,
  * and the caller is answered then whether it has gone or not. The answer is
  * promisify(execFile)'s: `{ stdout, stderr }`, or a rejection with `killed`.
+ *
+ * A program that has exited 0 while something it started still holds its
+ * output open is answered with what it printed, at the limit (QA, 0.19.2
+ * review, measured). execFile waits for the pipes to close and they never
+ * do, and the forced end had answered such a program as failed with no
+ * output, where execFile alone answered with what was read: a `claude mcp
+ * add` like that would read as timed out with its entry written.
  */
 import { execFile } from 'node:child_process';
 import { basename } from 'node:path';
@@ -31,10 +38,27 @@ export function bounded(file, args = [], { timeout = 0, graceMs = GRACE_MS, ...o
       if (err) end(reject, Object.assign(err, { stdout, stderr })); else end(resolve, { stdout, stderr });
     });
     if (!timeout) return;
+    // What the program said and how it ended, for an answer at the limit.
+    let exitCode = null;
+    const read = { stdout: [], stderr: [] };
+    child.once('exit', (code) => { exitCode = code; });
+    child.stdout?.on('data', (d) => read.stdout.push(d));
+    child.stderr?.on('data', (d) => read.stderr.push(d));
+    const text = (parts) => (parts.every((p) => typeof p === 'string') ? parts.join('') : Buffer.concat(parts.map((p) => Buffer.from(p))));
+    const answerExited = () => {
+      if (done || exitCode !== 0) return false;
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      child.unref();
+      warn(`${basename(file)} exited 0, but its output was still held open at its ${timeout} ms limit; going on with what it printed`);
+      end(resolve, { stdout: text(read.stdout), stderr: text(read.stderr) });
+      return true;
+    };
     asked = setTimeout(() => {
+      if (answerExited()) return;
       child.kill('SIGTERM');
       forced = setTimeout(() => {
-        if (done) return;
+        if (done || answerExited()) return;
         child.kill('SIGKILL');
         child.stdout?.destroy();
         child.stderr?.destroy();

@@ -20,8 +20,10 @@ set -u
 # A Node that can load better-sqlite3 13, or a refusal in words: this machine's
 # default node segfaults on it silently (scripts/node-floor.sh has the why).
 . "$(cd "$(dirname "$0")/../../.." && pwd)/scripts/node-floor.sh" || exit 2
+. "$(dirname "$0")/own-pids.sh" || exit 2
 C="$(cd "$1" && pwd)"; EXP="${2:-after}"; PORT="${PORT:-8912}"; CDP="${CDP:-9254}"
 S="$(mktemp -d "${TMPDIR:-/tmp}/check-backdrop.XXXXXX")"
+export ORCH_CDP_PIDFILE="$S/chrome.pids"
 # Both ports must be free, and "free" means nothing accepts the connection
 # (curl's 7). drive.mjs's browser() reuses any Chrome already on CDP, and
 # the pkill at the end kills what is on it, so a CDP port another session
@@ -43,7 +45,7 @@ ORCH_CDP_PORT=$CDP node --experimental-websocket .claude/skills/verify-ui-change
   "http://localhost:$PORT" --expect "$EXP" 2> "$S/check.err" | tee "$S/out.txt"; rc=${PIPESTATUS[0]}
 kill $AH $SEED $SRV 2>/dev/null; wait $AH $SEED $SRV 2>/dev/null
 # The port and nothing longer: a bare "=9254" also matches "=92540".
-pkill -f "remote-debugging-port=$CDP( |\$)" 2>/dev/null
+end_chrome "$S/chrome.pids"
 # Chrome takes a moment to go on SIGTERM, and until it has, the next run on
 # this CDP would be refused as taken — run-page-mutant.sh runs this back to
 # back. Wait for the port, up to 10 s.

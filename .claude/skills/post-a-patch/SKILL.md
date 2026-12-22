@@ -161,6 +161,20 @@ each step because every post named the chain explicitly:
   publish, or a CLAUDE.md lesson, waits for the merge. The tree QA
   measures holds only the round's fixes.
 
+## A helper's patch, applied on costmo's Mac (0.19.10 review, 2026-12-21)
+
+When the fix is made on another machine (core-mac-mini made task 616 v1
+to v3), costmo can only push what is in this folder, so the coordinator on
+his Mac applies it, and only on QA's go. While waiting, apply it in a
+throwaway clone (`git clone -q --shared . /tmp/x`, check out the base,
+`git apply`, `git add -A`, `git write-tree`) and compare the tree with QA's
+rig. 0.19.10 read 37824bcf both ways before the go. At the go: the tree is
+clean and on the base, the file's sha256, `git apply --check`, apply, then
+post `git diff | shasum -a 256` (it equals the patch file's own when the
+patch is the whole change), the write-tree from a copied index, and each
+file's sha256. QA compares, asks costmo to push, and the pushed commit's
+tree closes it.
+
 ## Three patches in one review (0.19.5 QA round, 2026-12-17)
 
 QA asked for rows, the rows found faults, and three patches went out in

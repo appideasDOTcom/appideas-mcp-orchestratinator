@@ -39,13 +39,13 @@
  */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { basename, delimiter, dirname, join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
-import { discover, entryKeys, listFolder, localEntries, localFiledElsewhere, localScopeKey, originOf, readDesk, readLocalScope } from './identity.js';
+import { discover, entryKeys, keyAbove, listFolder, localEntries, localFiledElsewhere, localScopeKey, originOf, readDesk, readLocalScope } from './identity.js';
 import * as W from './claude.js';
 import { Desk, handedFiles } from './desk.js';
 import * as M from './mcp.js';
@@ -150,9 +150,6 @@ const leftoverEntry = (dir, origin) => {
   const held = localEntries(dir);
   return held.ok && held.entries.some((x) => x.board === origin);
 };
-// How much of a conversation the board has never seen goes up when it is
-// reopened from the picker — see Desk.follow's 'tail'.
-const TAIL_BYTES = Number(process.env.ORCH_TAIL_BYTES ?? 64 * 1024);
 // The picker's list: newest first, by file. See sessionsIn in window.js.
 const SESSIONS_LIMIT = Number(process.env.ORCH_SESSIONS_LIMIT ?? 30);
 // Settable only so the host suite can watch a request time out without
@@ -253,9 +250,68 @@ function readRenamed() {
   return out;
 }
 
+/**
+ * host.json holds the board's shared secret, and install.sh and addRoot
+ * wrote it readable by everyone (0644) until 0.19.11. A file left so is
+ * made its owner's only at the host's start. Not on Windows, where a mode
+ * says nothing about who may read a file: there the folder is the
+ * person's own profile.
+ */
+function tightenConfig(file = CONFIG_FILE) {
+  if (process.platform === 'win32') return;
+  try {
+    const mode = statSync(file).mode & 0o777;
+    if (mode & 0o077) { chmodSync(file, 0o600); log(`made ${file} readable by its owner only (it was ${mode.toString(8).padStart(4, '0')})`); }
+  } catch (err) { if (err?.code !== 'ENOENT') warn(`could not make ${file} readable by its owner only: ${err.message}`); }
+}
+
+/**
+ * ORCH_TOKEN_WINS=1, beside ORCH_AUTH_TOKEN: that key is this board's own,
+ * said by the app that runs the board and starts this host (costmo,
+ * 2026-12-22, "Core cure now"). It reverses, for such a host only, the rule
+ * that a desk's own binding wins (main(), 2026-09-09). On Linux the app's
+ * board runs on a stand-in key in a start whose keyring does not answer; a
+ * desk taken then carried that key, the host followed its desk at every
+ * later start, and the board refused it (401) for good, with nothing on a
+ * screen that put it right (desktop-pi's row g). The app knows its board's
+ * key and a desk's binding there is only a copy of it, so the copy follows.
+ * Any other value, or no ORCH_AUTH_TOKEN, is a host as it always was. Taken
+ * out of the environment once read: nothing this host starts is given it.
+ */
+const TOKEN_WINS = process.env.ORCH_TOKEN_WINS === '1' && !!process.env.ORCH_AUTH_TOKEN;
+delete process.env.ORCH_TOKEN_WINS;
+/** The folders whose key could not be made the board's own, each said once. */
+const keyLeft = new Set();
+/**
+ * Give a desk on this board the board's own key (TOKEN_WINS), in the
+ * local-scope entry it was read from. Which board a desk is on is its
+ * entry's address as written, read again here just before the write, and
+ * nothing else: main() hands this every desk found under the roots, and a
+ * folder bound to another board on this computer, or to somebody else's
+ * through the service, is never written and never sent this key. A seat's
+ * file is written with the host's key at every look (rescan). A `.mcp.json`
+ * is the repository's own file and is left as written, and so is a key
+ * written as a `${VAR}`: the desk's Claude Code is given that variable, set
+ * to this host's key (agentEnv).
+ */
+function followBoardKey(d, cfg) {
+  if (d.seat) return false;
+  const here = originOf(cfg.url);
+  const said = `${d.channel}/${d.agent}`;
+  const once = (words) => { const k = `${d.cwd}|${d.server}`; if (!keyLeft.has(k)) { keyLeft.add(k); warn(words); } return false; };
+  if (d.scope !== 'local') return originOf(d.url) === here && once(`${said}'s .mcp.json carries a key that is not this board's own; the file is the repository's and is left as written`);
+  const entry = localEntries(d.cwd).entries.find((x) => x.name === d.server);
+  if (!entry || entry.board !== here || /\$\{/.test(entry.key ?? '')) return false;
+  const r = M.editLocalEntry(d.cwd, d.server, { channel: entry.channel, agent: entry.agent, key: cfg.token });
+  if (!r.ok) return once(`${said}: its local-scope entry carries a key that is not this board's own, and could not be rewritten — ${r.error}`);
+  if (r.changed) log(`${said}: its local-scope entry carried another key and now carries this board's own`);
+  return r.changed;
+}
+
 function loadConfig() {
   let file = {};
   if (existsSync(CONFIG_FILE)) {
+    tightenConfig();
     try { file = JSON.parse(readFileSync(CONFIG_FILE, 'utf8')); } catch (e) { warn(`could not read ${CONFIG_FILE}: ${e.message}`); }
   }
   // Split on the platform's own list separator: ':' cuts a Windows root at
@@ -275,6 +331,9 @@ function loadConfig() {
     // Where the token came from, for the log and for rescan(): a desk's own
     // key outranks both of these, and only these — see main().
     tokenSource: process.env.ORCH_AUTH_TOKEN ? 'ORCH_AUTH_TOKEN' : file.token ? `token in ${CONFIG_FILE}` : null,
+    // The app's host: ORCH_AUTH_TOKEN is the board's own key and no desk's
+    // outranks it (TOKEN_WINS).
+    tokenWins: TOKEN_WINS,
     name: process.env.ORCH_HOST_NAME ?? file.name ?? hostname(),
     hostId: process.env.ORCH_HOST_ID ?? file.host_id ?? hostname(),
   };
@@ -527,8 +586,24 @@ class Host {
     let rev = C.PROBE_REV;
     if (standin) { try { rev = C.probeRev(readFileSync(standin, 'utf8')); } catch { rev = 'standin'; } }
     const known = C.keptCanary(read(), version, rev);
-    if (known) { this.canary = known; return; }
+    if (known) {
+      this.canary = known;
+      // Kept by another host on this machine while this one held back (the
+      // lock below): said here as this host's own probe would have said it.
+      if (this.canaryWaited === version) { this.canaryWaited = null; this.announceCanary(known); }
+      return;
+    }
     if (this.signedOut()) return;
+    // One probe at a time among the hosts sharing this probe folder
+    // (C.takeProbeLock). One held back reads the result at a later
+    // heartbeat, or probes itself if the other kept none.
+    const lock = `${CANARY_FILE}.lock`;
+    const took = C.takeProbeLock(lock);
+    if (!took.ok) {
+      if (this.canaryWaited !== version) log(`another host on this machine${took.by ? ` (pid ${took.by})` : ''} is checking Claude Code ${version} with the protocol probe; this host reads what it finds`);
+      this.canaryWaited = version;
+      return;
+    }
     this.canaryRunning = true;
     log(`checking Claude Code ${version} with the protocol probe (about a minute, a dozen short haiku turns)`);
     const at = () => new Date().toISOString();
@@ -536,7 +611,7 @@ class Host {
       ? import(pathToFileURL(standin).href).then((m) => m.probeClaude)
       : Promise.resolve(C.probeClaude);
     probe
-      .then((fn) => fn({ claude: W.CLAUDE, model: 'haiku', dir: CANARY_DIR }))
+      .then((fn) => fn({ claude: W.CLAUDE, model: 'haiku', dir: CANARY_DIR }).then((r) => this.probeAgain(fn, r)))
       .then((r) => {
         const first = r.rows.find((x) => /the turn ends in one result/.test(x.what));
         if (!r.total || (first && !first.ok)) return { version, probe: rev, at: at(), error: `its first message did not come back (${first?.saw || 'no answer'}), so nothing could be compared` };
@@ -562,20 +637,58 @@ class Host {
           writeFileSync(`${CANARY_FILE}.${process.pid}`, `${JSON.stringify(all, null, 2)}\n`);
           renameSync(`${CANARY_FILE}.${process.pid}`, CANARY_FILE);
         } catch (err) { warn(`the protocol probe's result for ${version} could not be kept (${err.message}); it will run again`); }
-        this.canary = res;
-        this.emit({ type: 'canary', canary: res }, true);
-        const words = res.error
-          ? `Claude Code ${version} could not be checked with the floor's protocol probe: ${res.error}`
-          : res.ok
-            ? `Claude Code ${version} checked with the floor's protocol probe: it speaks what the floor reads (${res.total} of ${res.total})`
-            : `Claude Code ${version} answered ${res.differed.length} of the floor's ${res.total} protocol checks differently from what it was built on; the floor names them at the top`;
-        log(words);
-        // After the first registration: before it, a desk new to this board
-        // has no row there and what is said about it is dropped.
-        const tell = () => { for (const d of this.desks.values()) d.told(words); };
-        if (this.registered) tell(); else (this.afterRegister ??= []).push(tell);
+        this.canaryWaited = null;
+        this.announceCanary(res);
       })
-      .finally(() => { this.canaryRunning = false; });
+      .finally(() => { this.canaryRunning = false; C.releaseProbeLock(lock); });
+  }
+
+  /**
+   * A probe in which a check differed is run once more, and only a check
+   * that differs both times is said. On a very busy computer one check of 32
+   * could read differently with nothing in Claude Code changed, and the line
+   * stood on every desk until the next version (backlog, 2026-12-13). A
+   * probe whose first message did not come back is said as it was: it
+   * compared nothing, so there is nothing to check again. A second run that
+   * fails outright leaves the first's reading standing.
+   */
+  async probeAgain(fn, r) {
+    if (!r?.total || !r.fails) return r;
+    const first = r.rows.find((x) => /the turn ends in one result/.test(x.what));
+    if (first && !first.ok) return r;
+    if (this.stopping) return r;
+    log(`${r.fails} of the protocol probe's ${r.total} checks differed; running the probe once more before saying so`);
+    const again = await fn({ claude: W.CLAUDE, model: 'haiku', dir: CANARY_DIR, again: true }).catch((err) => ({ error: err?.message ?? String(err) }));
+    // Only a check the second run made and passed is cleared: one it never
+    // reached (a run cut short) proves nothing, and neither does a second run
+    // whose own first message did not come back.
+    const firstAgain = again?.rows?.find?.((x) => /the turn ends in one result/.test(x.what));
+    const passed = Array.isArray(again?.rows) && !(firstAgain && !firstAgain.ok) ? new Set(again.rows.filter((x) => x.ok).map((x) => x.what)) : new Set();
+    const rows = r.rows.map((x) => (x.ok || !passed.has(x.what) ? x : { ...x, ok: true }));
+    const fails = rows.filter((x) => !x.ok).length;
+    log(`the probe run again: ${again?.error ? `it did not finish (${again.error})` : `${again?.fails ?? '?'} of ${again?.total ?? '?'} differed`}; ${fails ? `${fails} differed both times` : 'none differed both times'}`);
+    return { ...r, rows, fails };
+  }
+
+  /** What a probe found: on the board, in the log, and on every desk this host runs unless nothing differed. */
+  announceCanary(res) {
+    const { version } = res;
+    this.canary = res;
+    this.emit({ type: 'canary', canary: res }, true);
+    const words = res.error
+      ? `Claude Code ${version} could not be checked with the floor's protocol probe: ${res.error}`
+      : res.ok
+        ? `Claude Code ${version} checked with the floor's protocol probe: it speaks what the floor reads (${res.total} of ${res.total})`
+        : `Claude Code ${version} answered ${res.differed.length} of the floor's ${res.total} protocol checks differently from what it was built on; the floor names them at the top`;
+    log(words);
+    // A version that speaks what the floor reads is said in the log only
+    // (0.19.11, costmo: off the desks' chat). A difference, or a version
+    // that could not be checked, is said on every desk too.
+    if (res.ok && !res.error) return;
+    // After the first registration: before it, a desk new to this board
+    // has no row there and what is said about it is dropped.
+    const tell = () => { for (const d of this.desks.values()) d.told(words); };
+    if (this.registered) tell(); else (this.afterRegister ??= []).push(tell);
   }
 
   /** End the windows an earlier host ran this host's desks in (W.endLegacyWindows); say each on its desk. */
@@ -635,7 +748,19 @@ class Host {
 
   seatConfig(desk) {
     if (desk.seat) return S.configPath(desk.seat);
-    if (desk.scope !== 'local' || !localFiledElsewhere(desk.cwd)) return null;
+    if (desk.scope !== 'local' || !localFiledElsewhere(desk.cwd)) {
+      // The repository above it gone again (or the desk bound another way
+      // since): the file written for it is taken away at this start, which
+      // runs on the folder's own entry. It had stayed until Leave (QA, the
+      // 0.18.5 review, Info), naming the desk to anything that read it.
+      const tag = this.inRepoTag(desk.cwd);
+      if (S.hasConfig(tag)) {
+        S.removeConfig(tag);
+        this.inRepoSaid.delete(desk.label);
+        log(`${desk.label}: ${desk.cwd} is no longer inside a repository that hides its binding; removed the binding file of its own and started it with the folder's`);
+      }
+      return null;
+    }
     const e = localEntries(desk.cwd).entries.find((x) => x.name === desk.server && x.channel === desk.channel && x.agent === desk.agent);
     if (!e) return null;
     try {
@@ -745,10 +870,10 @@ class Host {
     const cv = await V.claudeVersion();
     if (cv) {
       const change = V.versionChange(V.lastVersion(this.cfg.hostId), cv);
-      if (change) {
-        log(`Claude Code is now ${change.to} on this machine (it was ${change.from})`);
-        for (const d of this.desks.values()) d.told(V.versionWords(this.cfg.name, change));
-      }
+      // In the host's log only (0.19.11, costmo: off the desks' chat, as is
+      // a probe that found nothing). What the probe finds that matters, a
+      // difference or no check at all, is still said on the desks.
+      if (change) log(`Claude Code is now ${change.to} on this machine (it was ${change.from})`);
       V.keepVersion(this.cfg.hostId, cv);
       this.claudeVersion = cv;
       this.canaryCheck(cv);
@@ -930,7 +1055,11 @@ class Host {
       // desk to appear is where one comes from. Never a second desk's over a
       // first's: one board takes one key, and flipping between two would make
       // every other request fail in turn.
-      if (d.key && d.key !== this.cfg.token && this.cfg.tokenSource !== 'a desk') {
+      // Except under the app (TOKEN_WINS), where the key is the board's own
+      // and a desk bound here with another is given it.
+      if (this.cfg.tokenWins) {
+        if (d.key && d.key !== this.cfg.token) followBoardKey(d, this.cfg);
+      } else if (d.key && d.key !== this.cfg.token && this.cfg.tokenSource !== 'a desk') {
         log(`shared secret: now from ${d.channel}/${d.agent}'s ${d.scope === 'local' ? 'local-scope entry' : '.mcp.json'}${this.cfg.tokenSource ? `, which overrides ${this.cfg.tokenSource}` : ''}  (${reason})`);
         this.cfg.token = d.key;
         this.cfg.tokenSource = 'a desk';
@@ -1242,7 +1371,7 @@ class Host {
     // binding of its own (bindOwn). Never a refusal: the operator chose a
     // folder, and where it sits in a repository is not theirs to fix.
     if (!leaving && !ownLocal(dir)) {
-      const elsewhere = added.ok ? entryKeys({ board: origin, channel, agent }).find((k) => dir.startsWith(k + sep)) ?? null : null;
+      const elsewhere = added.ok ? entryKeys({ board: origin, channel, agent }).map((k) => keyAbove(dir, k)).find(Boolean) ?? null : null;
       if (elsewhere || (!added.ok && /already exists/i.test(added.error))) {
         if (elsewhere) {
           const rm = await M.mcpRemove(dir);
@@ -2135,7 +2264,9 @@ class Host {
     file.roots = [...new Set([...(Array.isArray(file.roots) ? file.roots : []), dir])];
     try {
       mkdirSync(dirname(CONFIG_FILE), { recursive: true });
-      writeFileSync(CONFIG_FILE, `${JSON.stringify(file, null, 2)}\n`);
+      // Its owner's only, as install.sh writes it (tightenConfig).
+      writeFileSync(CONFIG_FILE, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 });
+      tightenConfig();
       log(`added ${dir} to this host's roots (${CONFIG_FILE})`);
     } catch (err) {
       warn(`added ${dir} to this host's roots for this run, but could not write ${CONFIG_FILE}: ${err.message}`);
@@ -2958,9 +3089,16 @@ async function main() {
   // from the floor, which the host can only do with a key of its own. From a
   // desk on the board we actually serve: a key from another board
   // authenticates against nothing here. The value itself is never logged.
+  //
+  // Not under the app (TOKEN_WINS, beside loadConfig): its key is the board's
+  // own, so no desk's is taken up, and each desk on this board that carries
+  // another is given it before any Claude Code is started on it.
   const keyed = mine.find((d) => d.key);
   const bindingOf = (d) => `${d.channel}/${d.agent}'s ${d.scope === 'local' ? 'local-scope entry' : '.mcp.json'}`;
-  if (keyed) {
+  if (cfg.tokenWins) {
+    log(`shared secret: from ${cfg.tokenSource}, this board's own (ORCH_TOKEN_WINS)`);
+    for (const d of found) if (d.key && d.key !== cfg.token) followBoardKey(d, cfg);
+  } else if (keyed) {
     const overrides = cfg.token && cfg.token !== keyed.key ? `, which overrides ${cfg.tokenSource}` : '';
     log(`shared secret: from ${bindingOf(keyed)}${overrides}`);
     cfg.token = keyed.key;

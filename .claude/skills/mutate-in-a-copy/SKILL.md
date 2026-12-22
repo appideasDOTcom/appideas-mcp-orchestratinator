@@ -278,7 +278,8 @@ pgrep -f "run-page-mutants.mjs" | xargs kill; pgrep -f "run-page-mutant.sh" | xa
 pgrep -f "run-check-meeting-box.sh" | xargs kill; pgrep -f "check-meeting-box.mjs" | xargs kill
 pgrep -f "seed-meeting.mjs http://localhost:8946" | xargs kill
 for pid in $(pgrep -f "node src/server.js"); do ps eww -o command= -p $pid | grep -q "PORT=8946" && kill $pid; done
-pkill -f "remote-debugging-port=9286( |$)"
+. .claude/skills/verify-ui-change/own-pids.sh   # the check's Chrome, by the pid drive.mjs wrote in the runner's folder
+for f in "${TMPDIR:-/tmp}"/check-meeting-box.*/chrome.pids; do command grep -q ' 9286$' "$f" && end_chrome "$f"; done
 curl -s -m 1 -o /dev/null localhost:8946/health; echo "rc=$? (7 is down)"
 ```
 
@@ -637,7 +638,7 @@ now), and an effort saved with no model known was said as saved.
   day: 8961/8962 and 8981/8982 (mobile scratch boards), QA's 8970–8976,
   9340–9343, 9884–9906 and 9600–9799.
 - **Killing a suite batch leaves its suite's server running in the copy.**
-  `pkill -f run-mutants.mjs` stops the runner; the `node src/server.js` of
+  Ending the runner (by its pid) stops it; the `node src/server.js` of
   the mutant in hand keeps its port, and the next batch on that port reads
   "server never became healthy" as a red (two floor mutants on
   2026-12-03, both caught cleanly once rerun). Find them by the copy:

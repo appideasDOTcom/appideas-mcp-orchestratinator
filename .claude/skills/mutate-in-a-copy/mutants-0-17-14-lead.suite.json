@@ -31,7 +31,7 @@
   "a heartbeat's re-said ask is passed on again",
   "floor",
   "src/floor.js",
-  "  if (live.rerouted?.has(rid)) return true;",
+  "  if (store.wasRerouted(rid)) return true;",
   ""
  ],
  [
@@ -66,8 +66,8 @@
   "a change of lead is told to nobody",
   "floor",
   "src/floor.js",
-  "      if (was !== lead) out.push({ channel: r.channel, agent: a, room: r.id, lead: lead || null, was });",
-  ""
+  "      if (!changed && !left.length) continue;",
+  "      if (!left.length) continue;"
  ],
  [
   "a desk not yet told of the room is told of its lead twice",
@@ -129,8 +129,8 @@
   "B: no lead says nothing of a question already sent",
   "floor",
   "src/floor.js",
-  "  const pending = was && was !== me ?",
-  "  const pending = false ?"
+  "  const pending = !was || was === me ? ''",
+  "  const pending = true ? ''"
  ],
  [
   "B: an old lead is not told to answer what it has",

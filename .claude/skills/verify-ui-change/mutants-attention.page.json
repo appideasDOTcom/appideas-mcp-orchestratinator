@@ -2,8 +2,8 @@
  [
   "a draw does not publish: next() never wakes",
   "src/ui/floor.js",
-  "    publishAttention();\n    // A meeting room is its desks' chat",
-  "    // A meeting room is its desks' chat"
+  "    publishAttention();\n    drawBoardDown();",
+  "    drawBoardDown();"
  ],
  [
   "the version moves on every draw, changed or not",
@@ -26,14 +26,8 @@
  [
   "the app's board-view tab polls nothing",
   "src/ui/floor.js",
-  "    if (ui.on) { stopAttentionPoll(); start(); } else { stop(); startAttentionPoll(); }",
-  "    if (ui.on) { stopAttentionPoll(); start(); } else { stop(); }"
- ],
- [
-  "a browser's board-view tab polls the floor too",
-  "src/ui/floor.js",
-  "    if (ui.attnTimer || !ui.floorTab || !APP_UA.test(navigator.userAgent)) return;",
-  "    if (ui.attnTimer || !ui.floorTab) return;"
+  "} else { stop(); startAttentionPoll(); (window.freshState ?? window.tick)?.(); }",
+  "} else { stop(); (window.freshState ?? window.tick)?.(); }"
  ],
  [
   "a room's nudge all goes only where the chips point",

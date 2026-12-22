@@ -8,8 +8,8 @@
  [
   "Send is not dimmed while signed out",
   "src/ui/floor.js",
-  "    wrap.querySelector('[data-act=\"send\"]').disabled = !canChat || asking || signedOut;",
-  "    wrap.querySelector('[data-act=\"send\"]').disabled = !canChat || asking;"
+  "    wrap.querySelector('[data-act=\"send\"]').disabled = !canChat || (asking && !holds) || signedOut;",
+  "    wrap.querySelector('[data-act=\"send\"]').disabled = !canChat || (asking && !holds);"
  ],
  [
   "a signed-out desk does not make the tab pulse",

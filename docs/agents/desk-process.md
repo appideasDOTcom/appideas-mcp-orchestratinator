@@ -336,7 +336,15 @@ on was measured on 2.1.330 before it was built
   'default'` on its Agent, 0.15.1): its rows measure a permission being
   asked, and with `defaultMode: auto` in the settings nothing asks, so
   every new version would have read as Claude Code having changed
-  (measured on 2.1.331: settings auto and no flag, init auto). The suites set
+  (measured on 2.1.331: settings auto and no flag, init auto). **Several
+  hosts on one machine trip each other's probe** (2026-12-21, the review
+  mini, 2.1.349). Its reviewer and guest hosts started together, each
+  probed, and each saw the shared `~/.claude/settings.json` hash change
+  under it (198b→3c1e, then back again), so both reported 1 of 32
+  differently. The guest's own host passed 32/32. The result is kept per
+  version, so it does not come back, but the card stays in every
+  conversation already open. Not fixed: owed to costmo's word
+  (`rounds/0.19.10.md`, "The phone's store session"). The suites set
   `ORCH_CANARY=off` for every host they start, and `ORCH_TMUX` to a tmux
   that does not exist (a mutant of the legacy sweep once ended the
   operator's own agents' windows through the real one).

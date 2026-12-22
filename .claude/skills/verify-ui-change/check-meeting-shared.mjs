@@ -16,6 +16,9 @@
  * And "either side should be able to add and remove agents": a Remove in
  * one window and an Add in the other reach both windows and both floors.
  * Both directions: a meeting the owner starts, then one the guest starts.
+ * Last, a desk out in a popout on the owner's side while the guest's window
+ * is open on the room: the owner's window does not mark it absent (`others`
+ * on /open; 0.16.3's QA Info 2).
  */
 import { open, attach, targets } from './drive.mjs';
 
@@ -159,6 +162,41 @@ ok(await soon(gRoom2, `/This meeting has ended/.test(document.body.innerText)`, 
 ok(await soon(G, `!document.querySelector('svg.room[data-channel="beta"] .meetBox')`, 10000) && await soon(O, `!document.querySelector('svg.room[data-channel="beta"] .meetBox')`, 10000),
   'and both floors drop the box');
 await gRoom2.close();
+
+// 0.16.3's QA Info 2: a desk the owner's browser cannot take, because it is
+// out in a popout of its own there, while the guest's window is open on the
+// room. The owner's /open reads `others: 1`, so the owner's window says it
+// once and does not mark it absent; marked absent, its save would take Gwen
+// out of the record and the guest's window would follow and drop her.
+console.log('\nGwen out in a popout on the owner\'s side: the owner opens the guest\'s meeting');
+await sleep(1500);
+await O.click('svg.room[data-channel="beta"] .desk[data-agent="gwen"] .deskHit');
+await until(O, `document.getElementById('floor-panel')?.dataset.agent === 'gwen' && !!document.querySelector('#floor-panel [data-act="detach"]')`, 'Gwen\'s panel opens on the owner\'s floor, with its detach button');
+await press(O, '#floor-panel [data-act="detach"]');
+const oPop = await attach((u) => u.includes(hostOf(ownerBase)) && u.includes('popout=1') && u.includes('agent=gwen'));
+await until(oPop, `document.querySelector('#floor-panel')?.dataset.agent === 'gwen'`, 'Gwen\'s popout opens on the owner\'s side');
+await startMeeting(G);
+const gRoom3 = await attach(isRoom(guestBase));
+await until(gRoom3, `document.querySelectorAll('.m-part').length === 2`, 'the guest\'s room has both desks', 12000);
+const id3 = Number(new URLSearchParams(await gRoom3.evalJs('location.search')).get('meeting'));
+await until(O, `!!document.querySelector('svg.room[data-channel="beta"] .meetBox[data-meeting="${id3}"] .meetLabel')`, 'the owner\'s floor boxes the guest\'s meeting', 12000);
+await press(O, `svg.room .meetBox[data-meeting="${id3}"] .meetLabel`);
+const oRoom3 = await attach(isRoom(ownerBase));
+await until(oRoom3, `/is in a window already/.test(document.querySelector('#p-turns')?.innerText ?? '')`, 'the owner\'s room says Gwen is in a window already', 15000);
+await sleep(4000);
+const missed = String(await oRoom3.evalJs(`document.querySelector('#p-turns').innerText`));
+ok(JSON.stringify(await parts(oRoom3)) === '["fay"]' && /Gwen is in a window already/.test(missed) && !/stays in this room for the next Resume/.test(missed),
+  'the owner\'s window takes Fay, says Gwen is in a window already, and does not keep her as absent', `${JSON.stringify(await parts(oRoom3))} · ${missed.replace(/\s+/g, ' ').slice(0, 300)}`);
+const rec3 = (await meetingsOnBoard()).find((x) => x.id === id3);
+ok(JSON.stringify(rec3?.agents) === '["fay","gwen"]', 'the board\'s record still has Fay and Gwen in the room', JSON.stringify(rec3));
+const gText3 = String(await gRoom3.evalJs(`document.querySelector('#p-turns').innerText`));
+ok(JSON.stringify(await parts(gRoom3)) === '["fay","gwen"]' && !/Gwen was taken out of the room/.test(gText3),
+  'and the guest\'s window still holds Gwen, with no line taking her out', `${JSON.stringify(await parts(gRoom3))} · ${gText3.replace(/\s+/g, ' ').slice(-300)}`);
+ok(JSON.stringify((await boxes(G))[id3]) === '["fay","gwen"]', 'the guest\'s floor still boxes both', JSON.stringify(await boxes(G)));
+await oRoom3.shot(`${shots}/shared-owner-room-gwen-popped.png`, null, { scale: 1 });
+await press(G, `svg.room .meetBox[data-meeting="${id3}"] [data-act="meet-end"]`);
+await soon(gRoom3, `/This meeting has ended/.test(document.body.innerText)`, 12000);
+for (const p of [oRoom3, gRoom3, oPop]) await p.close().catch(() => {});
 
 console.log(`\n${fails ? 'FAIL' : 'PASS'} · ${fails ? `${fails} of ${total} red` : `${total} of ${total}`}`);
 process.exit(fails ? 1 : 0);

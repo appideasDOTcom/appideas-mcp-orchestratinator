@@ -8,7 +8,9 @@
 #   two-rooms-fixture.sh down <scratch dir>   # leave every desk, stop it all, check nothing is left bound
 #
 # Between `up` and `down`:
-#   ORCH_CDP_PORT=9293 node --experimental-websocket two-rooms.mjs http://localhost:8931 <scratch dir>/shots
+#   ORCH_CDP_PIDFILE=<scratch dir>/chrome.pids ORCH_CDP_PORT=9293 node --experimental-websocket two-rooms.mjs http://localhost:8931 <scratch dir>/shots
+#
+# (drive.mjs writes the Chrome it launches to that file, and `down` ends it by its pid.)
 #
 # Written after doing all of this by hand (2026-11-16, 0.12.9), which took
 # longer than the measurement. What it does, in the order that matters:
@@ -35,6 +37,7 @@ set -u
 CMD="${1:-}"; S="${2:-}"
 [ -n "$CMD" ] && [ -n "$S" ] || { echo "usage: two-rooms-fixture.sh up|rows|down <scratch dir>" >&2; exit 2; }
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+. "$REPO/.claude/skills/verify-ui-change/own-pids.sh" || exit 2
 case "$S" in "$REPO"|"$REPO"/*) echo "refusing: the scratch directory is inside the repo ($S)" >&2; exit 2;; esac
 PORT="${PORT:-8931}"; SOCK="${SOCK:-probems}"; CDP="${CDP:-9293}"; KEY="${KEY:-probe-ms}"
 BASE="http://localhost:$PORT"
@@ -122,7 +125,7 @@ for ch,a,s in sorted(ds, key=lambda x: not x[2]): print(ch+'|'+a)" 2>/dev/null);
     ps eww -o command= -p "$p" | grep -q "PORT=$PORT\|ORCH_HOST_ID=probe-host" && kill "$p" && echo "stopped probe process $p"
   done
   T kill-server 2>/dev/null
-  pkill -f "remote-debugging-port=$CDP( |\$)" 2>/dev/null
+  end_chrome "$S/chrome.pids"
   left="$(python3 -c "
 import json,os,sys
 j=json.load(open(os.path.expanduser('~/.claude.json')))

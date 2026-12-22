@@ -87,8 +87,8 @@
   "a local-scope entry loses its server name",
   "host",
   "host/index.js",
-  "key: e.key, name: e.name });",
-  "key: e.key });"
+  "    const entry = (e, n) => ({ url: e.url, channel: n.channel, agent: n.agent, key: e.key, name: e.name });",
+  "    const entry = (e, n) => ({ url: e.url, channel: n.channel, agent: n.agent, key: e.key });"
  ],
  [
   "a local-scope entry's placeholder key is replaced by the host's",

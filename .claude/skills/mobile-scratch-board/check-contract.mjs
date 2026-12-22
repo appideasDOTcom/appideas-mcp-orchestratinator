@@ -226,6 +226,16 @@ ok(r.status === 409 && r.code === 'meeting_ended', 'a message to an ended meetin
 // holds frontend and backend now (designer was taken out above).
 console.log("\nmeetings: a lead");
 ok(health.capabilities?.includes('meeting_lead') && f.capabilities?.includes('meeting_lead'), "/health and /api/floor list 'meeting_lead'", JSON.stringify(health.capabilities));
+// The member's notice is on the live stream (where a phone leaves it out
+// by its tool_name) and on no route a person reads its conversation from
+// (board.mobile v26, #14333): watched from before the lead is set.
+const leadAc = new AbortController();
+const leadEvents = [];
+const leadStream = fetch(`${H}/api/floor/stream?desks=${encodeURIComponent(JSON.stringify([['web-team', 'frontend']]))}`, { signal: leadAc.signal }).then(async (res) => {
+  const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '';
+  for (;;) { const { value, done } = await reader.read(); if (done) break; buf += dec.decode(value); let i; while ((i = buf.indexOf('\n\n')) >= 0) { const chunk = buf.slice(0, i); buf = buf.slice(i + 2); const d = chunk.split('\n').find((l) => l.startsWith('data: ')); if (d) leadEvents.push(JSON.parse(d.slice(6))); } }
+}).catch(() => {});
+await sleep(500);
 let lroom = (await floor()).meetings.find((m) => m.id === st.meeting);
 ok(lroom && Object.hasOwn(lroom, 'lead') && lroom.lead === null, 'a meeting carries lead, null with none', JSON.stringify(lroom?.lead));
 r = await call('POST', '/api/floor/meeting/lead', { id: st.meeting, agent: 'backend' });
@@ -234,8 +244,10 @@ lroom = (await floor()).meetings.find((m) => m.id === st.meeting);
 ok(lroom?.lead?.agent === 'backend' && typeof lroom.lead.persona === 'string', 'and /api/floor reads it on the meeting', JSON.stringify(lroom?.lead));
 let lnotes = (await call('GET', `/api/floor/meeting/turns?id=${st.meeting}`)).notes ?? [];
 ok(lnotes.some((n) => n.code === 'lead_set' && n.agent === 'backend' && typeof n.text === 'string'), "the room's notes say it (lead_set)", JSON.stringify(lnotes.map((n) => n.code)));
-const told = await until(async () => (await call('GET', `/api/floor/meeting/turns?id=${st.meeting}`)).rows?.find((t) => t.agent === 'frontend' && t.role === 'context' && t.tool_name === 'meeting-lead'), 20000);
-ok(!!told && told.system?.label === 'meeting lead', "the member is told, as a context turn tool_name 'meeting-lead' (system.label 'meeting lead'), for a phone to leave out", JSON.stringify(told ? { tool_name: told.tool_name, system: told.system } : null));
+const told = await until(async () => leadEvents.find((e) => e.type === 'turn' && e.turn?.role === 'context' && e.turn?.tool_name === 'meeting-lead')?.turn, 20000);
+leadAc.abort(); await leadStream;
+ok(!!told && told.system?.label === 'meeting lead', "the member is told, as a context turn tool_name 'meeting-lead' (system.label 'meeting lead') on the stream, for a phone to leave out", JSON.stringify(told ? { tool_name: told.tool_name, system: told.system } : null));
+ok(!((await call('GET', `/api/floor/meeting/turns?id=${st.meeting}`)).rows ?? []).some((t) => ['meeting-lead', 'meeting-room'].includes(t.tool_name)) && !((await call('GET', '/api/floor/turns?channel=web-team&agent=frontend&limit=200')).rows ?? []).some((t) => ['meeting-lead', 'meeting-room'].includes(t.tool_name)), 'and neither /api/floor/meeting/turns nor /api/floor/turns serves it (v26)');
 r = await call('POST', '/api/floor/meeting/lead', { id: st.meeting, agent: 'frontend' });
 ok(r.status === 200 && r.lead?.agent === 'frontend', 'the lead is changed by naming another member', JSON.stringify(r));
 r = await call('POST', '/api/floor/meeting/lead', { id: st.meeting, agent: 'designer' });
@@ -751,9 +763,17 @@ console.log('\nrenamed ids (0.18.4, board v26)');
   const fe = (g.renamed ?? []).find((x) => x.kind === 'channel' && x.from === 'docs-team');
   ok(fe && fe.channel === null && fe.to === 'docs-hub', "a team's entry is {kind: 'channel', channel: null, from, to, at}", JSON.stringify(fe));
   ok((g.renamed ?? []).find((x) => x.kind === 'agent' && x.from === 'ops')?.channel === 'docs-hub', "an agent's entry names its team's current id", JSON.stringify(g.renamed));
-  const t2 = await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=50');
-  const t3 = await call('GET', '/api/floor/turns?channel=docs-hub&agent=ops-lead&limit=50');
-  ok(t2.status === 200 && t2.rows?.length > 0 && JSON.stringify(t2.rows.map((x) => x.id)) === JSON.stringify(t3.rows?.map((x) => x.id)), 'turns asked by both old ids are docs-hub/ops-lead\'s', JSON.stringify([t2.rows?.length, t3.rows?.length]));
+  // Two reads, one after the other, of an agent that is still answering the
+  // room's note: its answer landed between them in 2 runs of 4 (2026-12-21,
+  // [47,48]). So both are read again until they agree.
+  let t2, t3;
+  const sameTurns = () => t2.status === 200 && t2.rows?.length > 0 && JSON.stringify(t2.rows.map((x) => x.id)) === JSON.stringify(t3.rows?.map((x) => x.id));
+  await until(async () => {
+    t2 = await call('GET', '/api/floor/turns?channel=docs-team&agent=ops&limit=50');
+    t3 = await call('GET', '/api/floor/turns?channel=docs-hub&agent=ops-lead&limit=50');
+    return sameTurns();
+  }, 5000);
+  ok(sameTurns(), 'turns asked by both old ids are docs-hub/ops-lead\'s', JSON.stringify([t2.rows?.length, t3.rows?.length]));
   await call('POST', '/api/floor/meeting/end', { id: mid, final: true });
 }
 

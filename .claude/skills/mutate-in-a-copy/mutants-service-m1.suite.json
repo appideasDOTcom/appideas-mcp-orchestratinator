@@ -52,8 +52,8 @@
   "relay: local-only routes are served remotely",
   "service",
   "src/relay.js",
-  "    if (refusal) return res.status(409)",
-  "    if (false) return res.status(409)"
+  "    else if (refusal) { console.warn(",
+  "    else if (false) { console.warn("
  ],
  [
   "relay: a short secret is accepted",
@@ -143,8 +143,8 @@
   "page: one building draws a picker",
   "service",
   "src/ui/app.js",
-  "  if (list.length < 2) return '';",
-  "  if (list.length < 1) return '';"
+  "  if (list.length < 2) return null;",
+  "  if (list.length < 1) return null;"
  ],
  [
   "page: the pills ignore the building",
@@ -171,8 +171,8 @@
   "viewer: no machine named remotely",
   "service",
   "src/floor.js",
-  "{ remote: true, name: req.relay.name, machine: hostname() }",
-  "{ remote: true, name: req.relay.name }"
+  "  return { remote: true, name: req.relay.name, machine: hostname(), role:",
+  "  return { remote: true, name: req.relay.name, role:"
  ],
  [
   "page: the composer takes a message while the board is down",
@@ -187,12 +187,5 @@
   "src/ui/floor.js",
   "    if (code === 'board_offline') return",
   "    if (code === 'board_offline_x') return"
- ],
- [
-  "page: remotely, no machine on one building",
-  "service",
-  "src/ui/app.js",
-  "    return machine && one ? `<span class=\"bld-where\">${esc(one.name)} ${at}</span>` : '';",
-  "    return '';"
  ]
 ]

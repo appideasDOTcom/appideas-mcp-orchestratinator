@@ -10,15 +10,15 @@
   "teamPlan: a taken floor is reused",
   "floor",
   "src/team.js",
-  "  const channel = uniqueId(base, have);",
+  "  const channel = uniqueId(base, new Set(channels.map((c) => String(c).toLowerCase())));",
   "  const channel = base;"
  ],
  [
   "teamPlan: the clash's title does not say 2",
   "floor",
   "src/team.js",
-  "  const shownTitle = n ? `${title} ${n}` : title;",
-  "  const shownTitle = title;"
+  "    return { channel, title: n ? `${title} ${n}` : title };",
+  "    return { channel, title };"
  ],
  [
   "teamPlan: a blank row is counted",
@@ -108,8 +108,8 @@
   "host team: an existing team folder is reused",
   "host",
   "host/index.js",
-  "      base = free(join(homedir(), 'Documents', 'orchestratinator',",
-  "      base = (join(homedir(), 'Documents', 'orchestratinator',"
+  "      base = free(join(this.documents(), 'orchestratinator',",
+  "      base = (join(this.documents(), 'orchestratinator',"
  ],
  [
   "host team: no CLAUDE.md",

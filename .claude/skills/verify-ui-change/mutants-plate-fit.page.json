@@ -1,6 +1,6 @@
 [
  ["a nameplate's line is drawn whole, however wide", "src/ui/floor.js",
-  "    const fit = clampLine(text, PLATE_MAX_W, (s) => textWidth(cls, s), keep);",
+  "    const fit = clampLine(text, maxW, (s) => textWidth(cls, s), keep);",
   "    const fit = { text: text + keep, cut: false };"],
  ["the role line's state is cut with the id", "src/ui/floor.js",
   "    const role = plateLine('plateRole', String(d.agent), 15, plateState(d));",

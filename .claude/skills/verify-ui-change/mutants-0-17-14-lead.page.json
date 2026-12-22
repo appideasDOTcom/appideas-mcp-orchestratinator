@@ -8,8 +8,8 @@
  [
   "the card wears no flag",
   "src/ui/floor.js",
-  "<b>${esc(d?.persona ?? p.agent)}</b>${m.lead === p.agent ?",
-  "<b>${esc(d?.persona ?? p.agent)}</b>${false ?"
+  "          ${m.lead === p.agent ? `<span class=\"m-lead\"",
+  "          ${false ? `<span class=\"m-lead\""
  ],
  [
   "the To chips are not redrawn on a change of lead",
@@ -62,8 +62,8 @@
  [
   "B: the flag stands after the name",
   "src/ui/floor.js",
-  "transform: `translate(${PLATE_FLAG_W / 2 - w / 2 - PLATE_FLAG_W} -11)`",
-  "transform: `translate(${PLATE_FLAG_W / 2 + w / 2 + 3} -11)`"
+  "translate(${PLATE_FLAG_W / 2 - w / 2 - PLATE_FLAG_W} -9.7) scale(0.67)",
+  "translate(${PLATE_FLAG_W / 2 + w / 2 + 3} -9.7) scale(0.67)"
  ],
  [
   "B: the room draws the lead notices (page)",

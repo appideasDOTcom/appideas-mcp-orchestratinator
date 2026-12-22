@@ -26,7 +26,7 @@
  * bug — that is the reason for `probe(file)` rather than `probe(string)`.
  */
 import { spawn, execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, readdirSync, statSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync, mkdtempSync, mkdirSync, readdirSync, statSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 
@@ -63,6 +63,12 @@ export async function browser({ port = DEBUG_PORT } = {}) {
     'about:blank',
   ], { stdio: 'ignore', detached: true });
   proc.unref();
+  // Ended by its pid, never by a match on a command line (CLAUDE.md, "On this
+  // machine"): endBrowser() for a check that ends its own, and
+  // ORCH_CDP_PIDFILE ("<pid> <port>" a line) for a runner that ends it after
+  // the check has exited (own-pids.sh, end_chrome).
+  launched.set(port, proc);
+  if (process.env.ORCH_CDP_PIDFILE) { try { appendFileSync(process.env.ORCH_CDP_PIDFILE, `${proc.pid} ${port}\n`); } catch { /* the runner's folder is gone */ } }
   // Up to 40 s for the browser to start: no row has run yet, so a long wait
   // here hides nothing, and 9 s was "never answered" on this Mac at a load of
   // 120 to 170 (three checks in one morning, 2026-12-13).
@@ -71,6 +77,26 @@ export async function browser({ port = DEBUG_PORT } = {}) {
     await sleep(150);
   }
   throw new Error(`Chrome never answered on :${port} — is it at ${CHROME}?`);
+}
+
+/** The Chromes browser() launched in this process, by port. */
+const launched = new Map();
+
+/**
+ * End the Chrome this process launched on `port`, by its own child handle, and
+ * wait for the port to close. A child that has already exited is left alone
+ * (its pid may be another program's by now), and so is a Chrome this process
+ * found already running and reused. The handle needs no `ps`, so it ends the
+ * same Chrome on Windows (measure-the-desktop/windows/check-page.mjs).
+ */
+export async function endBrowser(port = DEBUG_PORT) {
+  const proc = launched.get(port);
+  if (!proc) return false;
+  launched.delete(port);
+  if (proc.exitCode !== null || proc.signalCode !== null) return false;
+  try { proc.kill(); } catch { return false; }
+  for (let i = 0; i < 40 && await browserUp(port); i++) await sleep(250);
+  return true;
 }
 
 /**
@@ -87,9 +113,21 @@ function sweepProfiles(olderMs = 24 * 3600_000) {
     const old = readdirSync(dir).filter((n) => n.startsWith('orch-cdp-'))
       .filter((n) => { try { return Date.now() - statSync(join(dir, n)).mtimeMs > olderMs; } catch { return false; } });
     if (!old.length) return;
-    const running = execFileSync('ps', ['-Ao', 'command'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    const running = runningCommands();
     for (const n of old) if (!running.includes(n)) { try { rmSync(join(dir, n), { recursive: true, force: true }); } catch { /* another check's, or gone */ } }
   } catch { /* no ps, no tmpdir: leave them */ }
+}
+
+/**
+ * Every running process's command line, as one string. Windows has no
+ * `ps -Ao`: Git's ps there prints no command lines, and with none on PATH the
+ * call throws, so nothing was ever swept (core-windows, 13521). CIM reads them.
+ */
+function runningCommands() {
+  const opts = { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true };
+  if (process.platform !== 'win32') return execFileSync('ps', ['-Ao', 'command'], opts);
+  return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    'Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }'], opts);
 }
 
 /** What "the page has finished its first render" means, per view. */
@@ -490,8 +528,8 @@ async function connect(target) {
       return path;
     },
     /* Closes this tab's socket, not the browser: leaving Chrome up is what makes
-       the next check start in a second rather than three. `pkill -f orch-cdp`
-       when you are done with all of them. */
+       the next check start in a second rather than three. endBrowser(port),
+       or the runner's end_chrome (own-pids.sh), when you are done with it. */
     close: async () => { stopCov(); await takeCov(); await cmd('Target.closeTarget', { targetId: target.id }); ws.close(); },
   };
 }

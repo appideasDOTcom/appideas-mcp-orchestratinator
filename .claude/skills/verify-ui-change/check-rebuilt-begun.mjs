@@ -20,7 +20,7 @@ const [dirArg, bp = '8931', cp = '9281', shotsArg] = process.argv.slice(2);
 const DIR = resolve(dirArg ?? '.');
 const PORT = Number(bp); const CDP = Number(cp);
 process.env.ORCH_CDP_PORT = String(CDP);
-const { open } = await import(`${DIR}/.claude/skills/verify-ui-change/drive.mjs`);
+const { open, endBrowser } = await import(`${DIR}/.claude/skills/verify-ui-change/drive.mjs`);
 const BOARD = `http://localhost:${PORT}`;
 const TMP = mkdtempSync(join(tmpdir(), 'check-rebuilt-begun-'));
 const SHOTS = shotsArg ? resolve(shotsArg) : TMP;
@@ -210,7 +210,21 @@ try {
   const outage = async (door) => {
     const sent = (id) => readFileSync(join(TMP, 'work.jsonl'), 'utf8').split('\n').filter((l) => l.includes(id)).length;
     const failed = () => page.waitFor(`window.floorHolding?.() === true`, { timeout: 8000 }).then(() => sleep(400));   // and the draw after it
-    const back = async () => { build -= 1; await startServer(); await say(standing); await page.waitFor(`window.floorHolding?.() === false && (!document.getElementById('freeze') || document.getElementById('freeze').classList.contains('hidden') || document.getElementById('freeze').hidden)`, { timeout: 20000 }); await sleep(2500); };
+    // A board that comes back is read with its prompt said again at once, as
+    // a host does at its registration: the page's polls are held from before
+    // the start until the prompt is said, so a load that stretches the gap
+    // between the two does not take a box down here. What a page does in
+    // that gap is the rebuild part's (GAP_MS), not this one's (backlog,
+    // 0.19.5's review).
+    const hold = (on) => page.evalJs(on
+      ? `(() => { window.__realFetch ??= window.fetch; window.__held = [];
+          window.fetch = (u, o) => (window.__held && /\\/api\\/floor(\\?|$)/.test(String(u))) ? new Promise((res, rej) => { window.__held.push(() => window.__realFetch(u, { ...o, signal: undefined }).then(res, rej)); }) : window.__realFetch(u, o);
+          return true; })()`
+      : `(() => { const h = window.__held ?? []; window.__held = null; window.fetch = window.__realFetch; h.forEach((go) => go()); return h.length; })()`);
+    // The hop's 502 can be slow to come back under load: wait for the words,
+    // then read them (a fixed 500 ms read the button before they were drawn).
+    const wordOn = async (sel) => { await page.waitFor(`/not sent/.test(document.querySelector(${JSON.stringify(sel)})?.textContent ?? '')`, { timeout: 8000 }).catch(() => {}); return ev(`document.querySelector(${JSON.stringify(sel)})?.textContent`); };
+    const back = async () => { await hold(true); build -= 1; await startServer(); await say(standing); await hold(false); await page.waitFor(`window.floorHolding?.() === false && (!document.getElementById('freeze') || document.getElementById('freeze').classList.contains('hidden') || document.getElementById('freeze').hidden)`, { timeout: 20000 }); await sleep(2500); };
     const two = structuredClone(QUESTION);
     two.tool_input.questions.push({ question: 'Pick a day', header: 'Day', multiSelect: false, options: [{ label: 'Monday' }, { label: 'Friday' }] });
     const both = `document.querySelector('#floor-panel [data-q="0"] input[value="2"]')?.checked === true && document.querySelector('#floor-panel .p-q[data-q="1"] .p-other')?.value === 'any day but Friday'`;
@@ -226,8 +240,7 @@ try {
     await failed();
     ok(await ev(both), `${door}: a poll fails, and both answers are still in the form`);
     await page.press('#floor-panel [data-act="ask-submit"]');
-    await sleep(500);
-    const said = await ev(`document.querySelector('#floor-panel [data-act="ask-submit"]')?.textContent`);
+    const said = await wordOn('#floor-panel [data-act="ask-submit"]');
     ok(/not sent/.test(said ?? ''), `${door}: Submit pressed while the board is away says it was not sent`, said);
     ok(await ev(both) && await ev(`!document.querySelector('#floor-panel [data-act="ask-submit"]').disabled`), `${door}: keeps both answers, and can be pressed again`);
     await page.shot(join(SHOTS, `begun-outage-${door}.png`)).catch(() => {});
@@ -246,8 +259,7 @@ try {
     await stopServer();
     await failed();
     await page.press('#floor-panel [data-choice="allow"]');
-    await sleep(500);
-    const word = await ev(`document.querySelector('#floor-panel [data-choice="allow"]')?.textContent`);
+    const word = await wordOn('#floor-panel [data-choice="allow"]');
     ok(/not sent/.test(word ?? ''), `${door}: Approve pressed while the board is away says it was not sent`, word);
     await back();
     ok(await ev(`(() => { const b = document.querySelector('#floor-panel [data-choice="allow"]'); return !!b && !b.disabled && b.textContent === 'Approve'; })()`) && sent(`b-6-${door}`) === 0, `${door}: and the permission still stands, unanswered`, sent(`b-6-${door}`));
@@ -263,8 +275,7 @@ try {
     await stopServer();
     await failed();
     await page.press('#floor-panel .p-why [data-act="decide"]');
-    await sleep(500);
-    const deny = await ev(`document.querySelector('#floor-panel .p-why [data-act="decide"]')?.textContent`);
+    const deny = await wordOn('#floor-panel .p-why [data-act="decide"]');
     ok(/not sent/.test(deny ?? ''), `${door}: Send refusal pressed while the board is away says it was not sent`, deny);
     await back();
     ok(await ev(`document.querySelector('#floor-panel .p-why:not(.hidden) .p-why-text')?.value === 'not that one'`) && sent(`b-7-${door}`) === 0, `${door}: and its reason is still there`, sent(`b-7-${door}`));
@@ -308,7 +319,7 @@ try {
   seed?.kill();
   hop?.kill();
   await stopServer();
-  await new Promise((r) => spawn('pkill', ['-f', `remote-debugging-port=${CDP}( |$)`], { stdio: 'ignore' }).once('exit', r));
+  await endBrowser?.(CDP); // by its pid: drive.mjs launched it
   for (let i = 0; i < 40 && await taken(`http://localhost:${CDP}/json/version`); i++) await sleep(250);
 }
 console.log(`${fail ? 'FAIL' : 'PASS'} · ${pass} of ${pass + fail}`);

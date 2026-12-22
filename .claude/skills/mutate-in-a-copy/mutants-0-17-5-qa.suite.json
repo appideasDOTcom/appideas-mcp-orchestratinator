@@ -24,7 +24,7 @@
   "B F1: every stream of the op is ended, the floors it still opens included",
   "service",
   "src/floor.js",
-  "      if (st.op !== op || st.channels.every((c) => guestFloors(store, keep, [c]).has(c))) continue;",
+  "      if (st.op !== op || st.channels.every((c) => guestReach(store, keep, [c]).has(c))) continue;",
   "      if (st.op !== op) continue;"
  ],
  [
@@ -87,7 +87,7 @@
   "F skew: the guest's clock is taken as it signs",
   "service",
   "src/floor.js",
-  "      const signed = Number(r.iat) - (guestSkew.get(r.op)?.v ?? 0);",
+  "      const signed = Number(r.iat) - leadOf(guestSkew.get(r.op)?.v ?? 0);",
   "      const signed = Number(r.iat);"
  ],
  [

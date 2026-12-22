@@ -161,7 +161,7 @@ function accountName() {
  * - **A binary is found by its path.** winget puts psmux's `tmux.exe` in
  *   `%LOCALAPPDATA%\Microsoft\WinGet\Links` and adds that to the user's
  *   PATH, which only processes started after the install see. So the name
- *   is resolved once with `where.exe`, then that folder, and `ORCH_TMUX` /
+ *   is resolved once on PATH (findExe), then that folder, and `ORCH_TMUX` /
  *   `ORCH_HOST_CLAUDE` still win.
  * - **A window's program is started as an argument list, never a shell
  *   line** (`launchArgs`). Windows has no `exec`, so a shell line leaves the
@@ -174,18 +174,23 @@ function accountName() {
  * `ORCH_HOST_PLATFORM` stands in for the platform, for the suites alone.
  */
 export const WINDOWS = (process.env.ORCH_HOST_PLATFORM ?? process.platform) === 'win32';
-function findExe(name, { extra = [] } = {}) {
-  try {
-    // stderr ignored: where.exe says "INFO: Could not find files …" there on
-    // a miss, and that line read as the host's own in its log.
-    const hits = execFileSync('where.exe', [name], { encoding: 'utf8', timeout: 3000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
-      .split(/\r?\n/).map((l) => l.trim());
-    // The .exe first (Anthropic's native install); an npm install is only a
-    // .cmd, which spawnPlan in host/agent.js runs through cmd.exe (task 348 F7).
-    const hit = hits.find((l) => /\.exe$/i.test(l)) ?? hits.find((l) => /\.cmd$/i.test(l));
-    if (hit) return hit;
-  } catch { /* not on PATH */ }
-  return extra.find((p) => existsSync(p)) ?? name;
+/**
+ * The first `name`.exe on PATH, else the first `name`.cmd, else the first
+ * of `extra` that exists, else the bare name. The .exe first (Anthropic's
+ * native install); an npm install is only a .cmd, which spawnPlan in
+ * host/agent.js runs through cmd.exe (task 348 F7).
+ *
+ * Searched here, not asked of `where.exe`: where.exe writes in the console's
+ * code page (437 on costmo's PC), so a home folder named with a letter
+ * outside ASCII came back as another path, read as UTF-8 (ö is 0x94 there),
+ * every spawn of Claude Code failed with ENOENT, and every take was refused
+ * (desktop-windows, 0.19.11). It searched the PATH it was given, as this
+ * does, plus the current folder, which the host never wants.
+ */
+export function findExe(name, { extra = [], path = process.env.PATH ?? '', exists = existsSync } = {}) {
+  const dirs = String(path).split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter(Boolean);
+  const first = (ext) => { for (const d of dirs) { const p = join(d, name + ext); if (exists(p)) return p; } return null; };
+  return first('.exe') ?? first('.cmd') ?? extra.find((p) => exists(p)) ?? name;
 }
 export const CLAUDE = process.env.ORCH_HOST_CLAUDE ?? (WINDOWS && process.platform === 'win32' ? findExe('claude', { extra: [join(homedir(), '.local', 'bin', 'claude.exe')] }) : 'claude');
 
@@ -1080,7 +1085,11 @@ const LINUX = (process.env.ORCH_HOST_PLATFORM ?? process.platform) === 'linux';
 
 /** A program on PATH (or in the usual bin folders), by its path; null when there is none. */
 export function onPath(name, { env = process.env, exists = existsSync } = {}) {
-  const dirs = [...String(env.PATH ?? '').split(':'), '/usr/local/bin', '/usr/bin', '/bin'];
+  // ORCH_PATH_ONLY is the suites' alone: a Linux row run on a Mac with a PATH
+  // of stand-ins found the Mac's own /usr/local/bin/code past them, and put
+  // real VS Code windows on the operator's screen (0.19.11). Nothing
+  // installed sets it.
+  const dirs = [...String(env.PATH ?? '').split(':'), ...(env.ORCH_PATH_ONLY ? [] : ['/usr/local/bin', '/usr/bin', '/bin'])];
   for (const d of dirs) if (d && exists(join(d, name))) return join(d, name);
   return null;
 }
@@ -1140,7 +1149,7 @@ export function linuxTerminalArgv({ cwd, sessionId, shell, claude = 'claude' }) 
  */
 export function terminalClaude({ env = process.env, exists = existsSync, claude = CLAUDE, platform = process.platform } = {}) {
   if (isAbsolute(claude)) return claude;
-  // On Windows CLAUDE is already where.exe's answer, which reads PATHEXT
+  // On Windows CLAUDE is already findExe's answer, which knows .exe and .cmd
   // (claude.exe, claude.cmd): one it did not find stays the bare name.
   // onPath splits PATH on ':' and knows no PATHEXT, so there it could only
   // answer a drive-relative path (core-windows, 0.19.8).
@@ -1780,6 +1789,28 @@ export async function conversationBegan(path) {
     return Number.isFinite(at) ? at : null;
   } catch { return null; } finally { await fh.close(); }
 }
+/**
+ * Where to start reading a conversation's recent past (Desk.follow's
+ * 'tail'): far enough back to hold `turns` spoken turns, read back from
+ * `from` bytes and doubled to at most `max`. It was the last 64 KB, which
+ * since Claude Code writes each request and every tool's output into the
+ * file held a median of 2 spoken turns over the 40 newest conversations on
+ * costmo's Mac mini, and none in 7 of them (measured 2026-12-21: 256 KB held
+ * 8, 1 MB 15). Counted with readTranscript, so a turn is what the floor
+ * files. A file smaller than the window is read from its start.
+ */
+export async function tailFrom(path, size, { turns = 20, from = 256 * 1024, max = 4 * 1024 * 1024 } = {}) {
+  let k = Math.max(1, from);
+  for (;;) {
+    const at = Math.max(0, size - k);
+    if (at === 0) return 0;
+    const r = await readTranscript(path, { after: at }).catch(() => null);
+    const spoken = (r?.turns ?? []).filter((t) => t.role === 'user' || t.role === 'assistant').length;
+    if (spoken >= turns || k >= max) return at;
+    k = Math.min(max, k * 2);
+  }
+}
+
 export async function transcriptSize(path) {
   try {
     const { stat } = await import('node:fs/promises');

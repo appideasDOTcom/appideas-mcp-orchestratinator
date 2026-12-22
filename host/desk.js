@@ -23,7 +23,11 @@ import { existsSync, readFileSync } from 'node:fs';
 
 /** An end this soon after a start, twice in a row with no turn finished, is a crash loop (agent_crashloop). */
 const CRASH_QUICK_MS = Number(process.env.ORCH_CRASH_QUICK_MS ?? 20_000);
-const TAIL_BYTES = Number(process.env.ORCH_TAIL_BYTES ?? 64 * 1024);
+// How far back a desk's recent past is read (W.tailFrom): spoken turns,
+// and the window it starts from and may grow to. Settable for the suites.
+const TAIL_TURNS = Number(process.env.ORCH_TAIL_TURNS ?? 20);
+const TAIL_BYTES = Number(process.env.ORCH_TAIL_BYTES ?? 256 * 1024);
+const TAIL_MAX_BYTES = Number(process.env.ORCH_TAIL_MAX_BYTES ?? 4 * 1024 * 1024);
 // The suites' seam: a read held this long between the file and the filing of
 // it, so a stop always lands inside one (Host.watch, one read at a time).
 const READ_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_READ_GAP_MS ?? 0) || 0);
@@ -175,7 +179,7 @@ export class Desk {
       const size = await W.transcriptSize(path);
       // A conversation shorter than where it was read to has been written
       // anew; it is joined at its end, as before.
-      offset = at != null && at <= size ? at : mode === 'tail' ? Math.max(0, size - TAIL_BYTES) : size;
+      offset = at != null && at <= size ? at : mode === 'tail' ? await W.tailFrom(path, size, { turns: TAIL_TURNS, from: TAIL_BYTES, max: TAIL_MAX_BYTES }) : size;
       for (const sub of await W.subagentTranscripts(path).catch(() => [])) subOffsets.set(sub.path, await W.transcriptSize(sub.path));
       if (turn !== this.follows) return;
       this.joining = null;
@@ -434,10 +438,12 @@ export class Desk {
       // stand until the next one said otherwise.
       if (this.turnState === 'working') this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle' }, true);
       this.turnState = 'idle';
-      // An end on purpose between two quick ones (code 0, as a /exit leaves,
-      // not measured on a real -p desk; or the host's own stop) is not a crash, and the two are not "in a row"
-      // (QA's L4 on #79: it was skipped here, so the count ran on through
-      // it and read the next crash as the second).
+      // An end on purpose between two quick ones (code 0, which a -p desk
+      // gives only when the host closes its input: /exit does not end one,
+      // desktop-mac-mini, 0.19.11; or the host's own stop) is not a crash,
+      // and the two are not "in a row" (QA's L4 on #79: it was skipped
+      // here, so the count ran on through it and read the next crash as
+      // the second).
       if (this.stopping || e.code === 0) this.quickExits = 0;
       if (!this.stopping && e.code !== 0) {
         // 127 is the shell's "command not found" (and a spawn error is the

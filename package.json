@@ -1,6 +1,6 @@
 {
   "name": "appideas-mcp-orchestratinator",
-  "version": "0.19.10",
+  "version": "0.19.11",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
@@ -37,10 +37,10 @@
     "test:service": "node test/service.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.29.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "better-sqlite3": "13.0.3",
-    "express": "4.22.2",
-    "zod": "3.25.76"
+    "express": "4.22.3",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "c8": "10.1.3"

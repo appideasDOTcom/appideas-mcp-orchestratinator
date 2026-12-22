@@ -10,8 +10,8 @@
   "reconnect: the host does not say it takes the work",
   "host",
   "host/index.js",
-  "uploads: true, reconnect: true, signin: true,",
-  "uploads: true, signin: true,"
+  "uploads: true, files: true, reconnect: true, signin: true,",
+  "uploads: true, files: true, signin: true,"
  ],
  [
   "reconnect: the host's desk line left out",
@@ -52,8 +52,8 @@
   "notices: a desk already told is told again",
   "floor",
   "src/floor.js",
-  "    if (was?.meeting_id === r.id) continue;\n",
-  ""
+  "    if (was?.meeting_id === r.id) {",
+  "    if (false) {"
  ],
  [
   "notices: a room that still holds its desks is read as left (a reload tells everybody)",
@@ -73,8 +73,8 @@
   "notices: sent to a window that is asking",
   "floor",
   "src/floor.js",
-  "      if (check.error || askingWhy(live.pending.get(deskKey(n.channel, n.agent))) || signedOutWhy(check.hosted)) continue;",
-  "      if (check.error || signedOutWhy(check.hosted)) continue;"
+  "      if (check.error || askingWhy(live.pending.get(deskKey(n.channel, n.agent))) || signedOutWhy(check.hosted)) continue;\n      // `notice`: the host types it only",
+  "      if (check.error || signedOutWhy(check.hosted)) continue;\n      // `notice`: the host types it only"
  ],
  [
   "notices: a new room is not swept at once",
@@ -87,8 +87,8 @@
   "notices: what was told kept nowhere",
   "floor",
   "src/floor.js",
-  "      if (n.kind === 'enter') store.setRoomTold(n.channel, n.agent, n.room);",
-  "      if (false) store.setRoomTold(n.channel, n.agent, n.room);"
+  "      if (n.kind === 'enter') { store.setRoomTold(n.channel, n.agent, n.room, n.session ?? null); store.setRoomToldLead",
+  "      if (false) { store.setRoomTold(n.channel, n.agent, n.room, n.session ?? null); store.setRoomToldLead"
  ],
  [
   "/mcp: the page's command list without it",

@@ -44,8 +44,8 @@
  [
   "a seat is offered Open in VS Code",
   "src/ui/floor.js",
-  "    toVsc.classList.toggle('hidden', !h?.live || !!h.seat);",
-  "    toVsc.classList.toggle('hidden', !h?.live);"
+  "    toVsc.classList.toggle('hidden', !h?.live || !!h.seat || h.editor_opens === false);",
+  "    toVsc.classList.toggle('hidden', !h?.live || h.editor_opens === false);"
  ],
  [
   "Take a desk has no New desk here",

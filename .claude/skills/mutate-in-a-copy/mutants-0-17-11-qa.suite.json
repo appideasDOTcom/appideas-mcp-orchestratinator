@@ -10,8 +10,8 @@
   "teamPlan: a non-Latin team name is refused",
   "floor",
   "src/team.js",
-  "const base = idFrom(title) || (HAS_TEXT.test(title) ? 'team' : '');",
-  "const base = idFrom(title);"
+  "  const base = typed || (HAS_TEXT.test(title) ? 'team' : '');",
+  "  const base = typed;"
  ],
  [
   "teamPlan: a non-Latin agent name is refused",
@@ -24,8 +24,8 @@
   "teamPlan: a fallback id may take a typed one",
   "floor",
   "src/team.js",
-  "row.agent = uniqueId('agent', seen); seen.add(row.agent);",
-  "row.agent = 'agent';"
+  "  for (const row of fallback) { row.agent = uniqueId('agent', clear); clear.add(row.agent); seen.add(row.agent); }",
+  "  for (const row of fallback) { row.agent = 'agent'; }"
  ],
  [
   "page titleWhy: letters only in Latin",
@@ -45,15 +45,15 @@
   "host bind: ownLocal guard on a rebind",
   "host",
   "host/index.js",
-  "      if (ownLocal(dir)) {\n        const rm = await M.mcpRemove(dir);",
-  "      if (true) {\n        const rm = await M.mcpRemove(dir);"
+  "      if (ownLocal(dir) && !localFiledElsewhere(dir)) {\n        const rm = await M.mcpRemove(dir);",
+  "      if (!localFiledElsewhere(dir)) {\n        const rm = await M.mcpRemove(dir);"
  ],
  [
   "team route: a guest makes a team",
   "service",
   "src/floor.js",
-  "    if (guestOf(req)) return res.status(403).json({ error: 'A new team is made on its owner\\'s board.', code: 'relay_guest_scope' });\n    const plan = teamPlan(",
-  "    const plan = teamPlan("
+  "    if (guestOf(req)) return res.status(403).json({ error: 'A new team is made on its owner\\'s board.', code: 'relay_guest_scope' });\n    const profiles = store.listProfiles();",
+  "    const profiles = store.listProfiles();"
  ],
  [
   "heal: a take of a folder another desk sits on now is sent again",

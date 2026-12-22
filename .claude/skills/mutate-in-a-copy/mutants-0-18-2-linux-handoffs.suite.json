@@ -10,7 +10,7 @@
   "linux: Open in VS Code takes the Mac path",
   "claude",
   "host/claude.js",
-  "  if (!opener && LINUX) return openUrlLinux(url);\n",
+  "  if (!opener && LINUX) return openUrlLinux(url, cwd);\n",
   ""
  ],
  [

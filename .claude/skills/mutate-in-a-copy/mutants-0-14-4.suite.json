@@ -10,15 +10,15 @@
   "a held room does not contain its desks",
   "floor",
   "src/db.js",
-  "        WHERE channel = ? AND ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL) ORDER BY",
-  "        WHERE channel = ? AND ended_at IS NULL AND (live_at > datetime('now', ?)) ORDER BY"
+  "        WHERE channel = ? AND ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL OR standing = 1) ORDER BY live_at DESC",
+  "        WHERE channel = ? AND ended_at IS NULL AND (live_at > datetime('now', ?) OR standing = 1) ORDER BY live_at DESC"
  ],
  [
   "a held room does not keep its second sessions",
   "floor",
   "src/db.js",
-  "              (ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL)) AS live\n         FROM meeting_rooms WHERE channel = ?",
-  "              (ended_at IS NULL AND (live_at > datetime('now', ?))) AS live\n         FROM meeting_rooms WHERE channel = ?"
+  "              (ended_at IS NULL AND (live_at > datetime('now', ?) OR held_at IS NOT NULL OR standing = 1)) AS live\n         FROM meeting_rooms WHERE channel = ?",
+  "              (ended_at IS NULL AND (live_at > datetime('now', ?) OR standing = 1)) AS live\n         FROM meeting_rooms WHERE channel = ?"
  ],
  [
   "a touch does not clear the hold",
@@ -31,8 +31,8 @@
   "an ended room can be held",
   "floor",
   "src/db.js",
-  "SET held_at = datetime('now'), live_at = datetime('now') WHERE id = ? AND ended_at IS NULL",
-  "SET held_at = datetime('now'), live_at = datetime('now') WHERE id = ?"
+  "held_op = ?, held_wid = ?, live_at = datetime('now') WHERE id = ? AND ended_at IS NULL`)",
+  "held_op = ?, held_wid = ?, live_at = datetime('now') WHERE id = ?`)"
  ],
  [
   "the floor is not told which meetings are held",
@@ -45,7 +45,7 @@
   "heldPlan opens a room a window already shows",
   "floor",
   "src/ui/floor.js",
-  "      if (keys.length && free.length === keys.length) open.push(m.id);",
-  "      if (keys.length) open.push(m.id);"
+  "      if (keys.length && free.length === keys.length && m.held !== false) open.push(m.id);",
+  "      if (keys.length && m.held !== false) open.push(m.id);"
  ]
 ]

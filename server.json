@@ -1,0 +1,11 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.appideasDOTcom/appideas-mcp-orchestratinator",
+  "description": "Run several Claude Code agents as one team, with you in charge of them.",
+  "websiteUrl": "https://appideas.com/orchestratinator/",
+  "repository": {
+    "url": "https://github.com/appideasDOTcom/appideas-mcp-orchestratinator",
+    "source": "github"
+  },
+  "version": "0.19.11"
+}

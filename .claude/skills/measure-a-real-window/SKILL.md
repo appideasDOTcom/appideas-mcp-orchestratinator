@@ -153,6 +153,16 @@ desk any more. For a desk, use these:
    Claude Code waiting, and the screenshot's empty label showed where the
    fault really was (the page). Read a screenshot's details as evidence too.
 
+   **`command-wait-probe.mjs`** is the same kind of run through the host's
+   own `Agent` (host/agent.js), so it prints what the host reads, not only
+   the records: a command whose own permission stands, answered late
+   (0.17.7's L2, `askedFor` and `restartAsked`). On 2.1.349 (0.19.11, twice):
+   tool_use about 20 ms before its `can_use_tool`, with the same
+   `tool_use_id`. No `waiting` while the permission stood, and
+   `waiting: command` came `commandWaitMs` after the answer, counted from
+   the answer. It needs a command that asks: `sleep … && echo` runs unasked,
+   even in `default` mode, so it uses `sleep 20 && touch …`.
+
 5. **Permission modes, and a prompt on demand** (0.15.1, 2026-11-23; each
    fact below is one the host relies on, measured on 2.1.331 with
    `/tmp`-style scratch folders and `--settings`, so no settings file was
@@ -1151,8 +1161,10 @@ What to know before trusting a reading from it:
   client, so the probe pane was 180 columns, not 80 — read footers rejoined.
 - **Tear down everything, by name.** Leave the desk through the floor
   (`POST /api/floor/desk/leave`: the host closes the window and removes the
-  binding), kill the second host and the server, the recorders and any
-  headless Chrome (`pkill -f orch-cdp`), delete the scratch DB and the probe
+  binding), kill the second host and the server, the recorders and the
+  headless Chrome, each by the pid it was started with (drive.mjs writes
+  its Chrome's to `ORCH_CDP_PIDFILE`; `end_chrome` in
+  verify-ui-change/own-pids.sh), delete the scratch DB and the probe
   folder, and `POST /api/admin/channel/delete {channel, confirm: channel}`
   on the *live* board if the probe was ever taken there — the persona rows
   stay otherwise.

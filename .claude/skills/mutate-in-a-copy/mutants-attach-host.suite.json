@@ -3,7 +3,7 @@
   "the host types the words and not the list",
   "host",
   "host/index.js",
-  "          text = UP.withAttachments(text, paths);\n",
+  "          text = UP.withAttachments(text, paths, typeof item.payload?.attached_by === 'string' ? item.payload.attached_by : null);\n",
   ""
  ],
  [

@@ -595,6 +595,10 @@ app.post('/mcp', async (req, res) => {
     };
 
     transport = new StreamableHTTPServerTransport({
+      // No keep-alive frames on a held stream (the SDK's default since 1.30
+      // is one every 15 s): a guest's stream is relayed by the service, and
+      // what an idle agent sends stays what it was, nothing (0.19.11).
+      keepAliveMs: 0,
       sessionIdGenerator: () => randomUUID(),
       onsessioninitialized: (sid) => {
         transports[sid] = transport;

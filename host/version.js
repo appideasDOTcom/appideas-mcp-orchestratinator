@@ -62,11 +62,6 @@ export function versionChange(before, now) {
   return before && now && before !== now ? { from: before, to: now } : null;
 }
 
-/** The line each desk is told. */
-export function versionWords(hostName, change) {
-  return `Claude Code on ${hostName} is now ${change.to} (it was ${change.from}). The host checks a new version with the floor's protocol probe, and says here what it found.`;
-}
-
 /** The last version this host read, from its own file; null when it has none. */
 export function lastVersion(hostId, file = STATE) {
   try { return JSON.parse(readFileSync(file, 'utf8'))?.[hostId] ?? null; } catch { return null; }
