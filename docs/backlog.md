@@ -21,10 +21,6 @@ Found answering a question for the marketing room. The desktop app's code.
   costmo's ruling the same day**: "The gap doesn't concern me any time
   soon." Why it would matter one day is in marketing's task #530.
 
-## Left from 0.18.6's review (PR #94), next round
-
-- **The known red row in check-relayed** (QA has the reading).
-
 ## A re-take on 0.18.4 inside a repository made since can leave an entry at its root
 
 Seen by desktop-dev's 0.18.5 git-root walk (2026-12-11, scratch gr185, real

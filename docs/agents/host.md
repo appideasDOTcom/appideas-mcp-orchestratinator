@@ -123,16 +123,24 @@ agent whose own commands get EPERM checks its own shell first
 
 **The host puts one thing on the operator's screen itself, and how was
 measured, not chosen.** The folder dialog is one function,
-[`host/dialog.js`](../../host/dialog.js), with a backend per platform: macOS, and
-Windows since issue #28 (`host/dialog-win.ps1`). Its header is the record:
+[`host/dialog.js`](../../host/dialog.js), with a backend per platform: macOS,
+Windows since issue #28 (`host/dialog-win.ps1`), and zenity on Linux for a
+host run from source since issue #4, only where it is on PATH and there is a
+display. Its header is the record:
 four ways of opening a dialog from a LaunchAgent were watched, three are
 *drawn and never focused* (or outlive their process), and a cross-platform
 npm library was tried and is one of the three. On Windows, from the hidden
 Task Scheduler process, the dialog alone opened behind the window in front,
 an always-on-top owner made it drawn but not focused, and that owner brought
 to the front first (an ALT tap and AttachThreadInput) made it the foreground
-window (pc-developer, 2026-11-20, costmo watching). So: do not swap it for a
-library, and do not write a Linux backend from first principles — a backend
+window (pc-developer, 2026-11-20, costmo watching). On Linux zenity was
+the active window from a background shell on labwc (a Pi, 2026-12-21) and on
+Plasma 6, where it shows KDE's own dialog through the portal, a real press
+returning the path and a locked screen leaving it in front once unlocked
+(Kubuntu 26.04, 2026-12-22); stock Kubuntu has no zenity, and gets the
+page's list. So: do not swap it for a
+library, and do not add a backend from first principles (kdialog, yad and
+the desktop portal on Linux included) — a backend
 goes in after it has been watched taking focus from the host's own service,
 which is what the **measure-the-desktop** skill is for. A host with no backend says so on
 registration (`dialog`) and the page draws its own list for it; that list is

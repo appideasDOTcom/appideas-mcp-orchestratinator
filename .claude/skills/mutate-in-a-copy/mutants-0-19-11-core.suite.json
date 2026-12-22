@@ -292,5 +292,12 @@
   "src/ui/floor.js",
   "true one, as for a move.\n    const here = hosts.some(",
   "true one, as for a move.\n    const here = false && hosts.some("
+ ],
+ [
+  "J5: a Claude Code that ends mid-turn does not say idle at its exit",
+  "claude",
+  "host/desk.js",
+  "      if (this.turnState === 'working') this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle' }, true);\n      this.turnState = 'idle';",
+  "      this.turnState = 'idle';"
  ]
 ]

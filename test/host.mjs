@@ -20,7 +20,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync, symlinkSync, statSync, copyFileSync, linkSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
-import { dialogCommand, hasDialog, startFor, readAnswer, pickIsStale, parentPort, readParentAnswer, askParent, dialogBackend } from '../host/dialog.js';
+import { dialogCommand, hasDialog, startFor, readAnswer, pickIsStale, parentPort, readParentAnswer, askParent, dialogBackend, onPath, openFolderDialog } from '../host/dialog.js';
 import { ATTACHED_HEADER, withAttachments, heldNoteText, retentionDays, sweepUploads, fetchUpload, sendFile, grantOldUploads } from '../host/uploads.js';
 import { handedFileFor, handedFiles } from '../host/desk.js';
 
@@ -3142,8 +3142,44 @@ try {
     'with the two lines measured to bring it to the front: the activation policy, and the activate call');
   eq(mac.args[4], `/tmp/it's "here"`, 'the start folder is handed over as an argument');
   assert(!mac.args[3].includes('here'), 'never written into the script — a path with a quote in it is a path, not source');
-  eq(dialogCommand('/x', { platform: 'linux', env: {} }), null, 'Linux has no backend until one has been watched taking focus');
+  eq(dialogCommand('/x', { platform: 'linux', env: {} }), null, 'Linux with no display to put a dialog on has none');
   eq([hasDialog({ platform: 'darwin', env: {} }), hasDialog({ platform: 'win32', env: {} }), hasDialog({ platform: 'linux', env: {} })], [true, true, false], 'which is what the host tells the board, so such a host gets the page\'s list');
+  // Linux (issue #4): zenity, the one backend watched taking focus there
+  // (the header), found on PATH and only with a display to draw on.
+  const zbin = `${FIX}/zenity-bin`;
+  const zbin2 = `${FIX}/zenity-bin-2`;
+  const zplain = `${FIX}/zenity-plain`;
+  for (const d of [zbin, zbin2, zplain]) mkdirSync(d, { recursive: true });
+  writeFileSync(`${zbin}/zenity`, `#!/bin/sh\nprintf '%s\\n' "$@" > "$(dirname "$0")/args"\nprintf '%s\\n' '/home/me/Über Ünïcode '\n`);
+  chmodSync(`${zbin}/zenity`, 0o755);
+  writeFileSync(`${zbin2}/zenity`, '#!/bin/sh\nexit 1\n');
+  chmodSync(`${zbin2}/zenity`, 0o755);
+  writeFileSync(`${zplain}/zenity`, '#!/bin/sh\nexit 0\n');
+  chmodSync(`${zplain}/zenity`, 0o644);
+  const lin = dialogCommand(`/tmp/it's "here"`, { platform: 'linux', env: { WAYLAND_DISPLAY: 'wayland-0', PATH: `data/host-fixture-${process.pid}/zenity-bin-2:${zplain}:${zbin}:${zbin2}` } });
+  eq(lin, { cmd: `${zbin}/zenity`, args: ['--file-selection', '--directory', '--title=Choose the folder your agent lives in', `--filename=/tmp/it's "here"/`], answer: 'line' },
+    'on Linux the dialog is the first runnable zenity in PATH\'s absolute folders (a relative one is passed over though it has one, as is a file that cannot run), choosing a folder, opened inside the start folder, which is an argument and never source');
+  eq(dialogCommand('/tmp/a/', { platform: 'linux', env: { DISPLAY: ':0', PATH: zbin } })?.args[3], '--filename=/tmp/a/', 'a start that already ends in a slash is given one slash');
+  eq([dialogCommand('/x', { platform: 'linux', env: { PATH: zbin } }), dialogCommand('/x', { platform: 'linux', env: { DISPLAY: ':0', PATH: zplain } }), dialogCommand('/x', { platform: 'linux', env: { DISPLAY: ':0' } })], [null, null, null],
+    'with zenity and no display, or a display and no zenity that runs, there is no dialog');
+  eq([hasDialog({ platform: 'linux', env: { DISPLAY: ':0', PATH: zbin } }), hasDialog({ platform: 'linux', env: { WAYLAND_DISPLAY: 'wayland-0', PATH: zbin } }), hasDialog({ platform: 'linux', env: { DISPLAY: ':0', PATH: zplain } })], [true, true, false],
+    'so the board is told a Linux host has a dialog when it has zenity and a display, X or Wayland');
+  eq([dialogBackend({ platform: 'linux', env: { DISPLAY: ':0', PATH: zbin } }), dialogBackend({ platform: 'linux', env: { PATH: zbin } })], ['zenity', null], 'and that backend is named zenity');
+  eq(dialogCommand('/x', { platform: 'linux', env: { DISPLAY: ':0' }, which: (n) => (n === 'zenity' ? '/opt/z/zenity' : null) })?.cmd, '/opt/z/zenity', 'what runs is the path found');
+  eq([onPath('zenity', { PATH: `${zplain}:${zbin}` }), onPath('zenity', { PATH: zplain }), onPath('zenity', {})], [`${zbin}/zenity`, null, null], 'onPath skips a file that cannot run, and finds nothing with no PATH');
+  eq(readAnswer({ code: 0, signal: null, stdout: '/home/me/Über Ünïcode \n', stderr: 'Gtk-WARNING: a11y bus\n' }, 'line'), { ok: true, path: '/home/me/Über Ünïcode ' },
+    'zenity\'s answer is the path on a line: only the newline comes off, so a name ending in a space is kept, and its warnings on stderr are not a failure');
+  eq(readAnswer({ code: 1, signal: null, stdout: '', stderr: '' }, 'line'), { ok: true, cancelled: true }, 'closed, it exits 1 having said nothing');
+  eq([readAnswer({ code: 0, signal: null, stdout: 'not/absolute\n', stderr: '' }, 'line').ok, readAnswer({ code: 0, signal: null, stdout: '{"path":"/a/b"}\n', stderr: '' }, 'line').ok, readAnswer({ code: 1, signal: null, stdout: '/a/b\n', stderr: '' }, 'line').ok, readAnswer({ code: 0, signal: null, stdout: '/a\n/b\n', stderr: '' }, 'line').ok, readAnswer({ code: 0, signal: null, stdout: '{"cancelled":true}', stderr: '' }, 'line').ok, readAnswer({ code: 1, signal: null, stdout: '', stderr: '' }).ok],
+    [false, false, false, false, false, false], 'and nothing else is read as an answer: a relative path, JSON, a path from a failed run, two lines, nor exit 1 from a JSON backend');
+  eq(readAnswer({ code: 255, signal: null, stdout: '', stderr: 'cannot open display\n' }, 'line').error, 'the folder dialog ended with exit code 255: cannot open display', 'a failure is quoted as any other backend\'s is');
+  {
+    const picked = openFolderDialog(`${FIX}/repo-a`, { platform: 'linux', env: { DISPLAY: ':0', PATH: zbin }, timeoutMs: 20_000 });
+    eq(await picked.done, { ok: true, path: '/home/me/Über Ünïcode ' }, 'run as the host runs it, zenity\'s line comes back as the chosen folder, accents and trailing space whole');
+    eq(readFileSync(`${zbin}/args`, 'utf8').split('\n').slice(0, 4), ['--file-selection', '--directory', '--title=Choose the folder your agent lives in', `--filename=${FIX}/repo-a/`], 'having been handed the start folder');
+    const closed = openFolderDialog('/x', { platform: 'linux', env: { DISPLAY: ':0', PATH: zbin2 }, timeoutMs: 20_000 });
+    eq(await closed.done, { ok: true, cancelled: true }, 'and its exit 1 comes back as closed');
+  }
   // Windows (issue #28): Windows PowerShell running dialog-win.ps1 with -File,
   // the start folder an argument of its own, as the macOS one is.
   const win = dialogCommand(`C:\\Users\\me\\it's "here"`, { platform: 'win32', env: { SystemRoot: 'C:\\Windows' } });
@@ -3185,7 +3221,7 @@ try {
     return { posted: [], post(m) { this.posted.push(m); }, on(fn) { fns.add(fn); return () => fns.delete(fn); }, say(m) { for (const fn of [...fns]) fn(m); } };
   };
   eq([dialogBackend({ env: { ORCH_FOLDER_DIALOG: 'parent' } }), dialogBackend({ env: { ORCH_FOLDER_DIALOG: '/bin/x' } }), dialogBackend({ platform: 'darwin', env: {} }), dialogBackend({ platform: 'linux', env: {} })],
-    ['parent', 'program', 'darwin', null], 'the backend is named by ORCH_FOLDER_DIALOG and the platform');
+    ['parent', 'program', 'darwin', null], 'the backend is named by ORCH_FOLDER_DIALOG and the platform (Linux by zenity and a display, above)');
   eq(dialogCommand('/x', { env: { ORCH_FOLDER_DIALOG: 'parent' }, port: null }), null, 'told to ask a parent it was not started with, the host has no dialog');
   eq(dialogCommand('/x', { env: { ORCH_FOLDER_DIALOG: 'parent' }, port: fakePort() }), { parent: true }, 'with one, the dialog is the parent\'s');
   eq([hasDialog({ env: { ORCH_FOLDER_DIALOG: 'parent' }, port: null }), hasDialog({ platform: 'linux', env: { ORCH_FOLDER_DIALOG: 'parent' }, port: fakePort() })], [false, true], 'which is what the board is told, platform or no platform');

@@ -36,6 +36,9 @@ export const VERSIONED = [
   // at its top and as packages[""]. npm writes both on an install, so a
   // bump that left them behind would come back as a diff nobody asked for.
   'package-lock.json',
+  // The official MCP Registry's listing (0.19.11): `mcp-publisher publish`
+  // reads it from here, and its schema requires a version.
+  'server.json',
 ];
 
 const root = new URL('../', import.meta.url);

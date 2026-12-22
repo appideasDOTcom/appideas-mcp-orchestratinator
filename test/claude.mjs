@@ -708,6 +708,33 @@ export async function startTimes(pids) {
     eq(out.stopping, [false, 0, 1, 0, ['exited']], 'the host itself stopping: none is started');
   }
 
+  console.log('\n  a Claude Code that ends mid-turn (0.17.7 J5)');
+  {
+    // Desk.attach alone, its Claude Code a bare emitter. test:host's row for
+    // this ("ended mid-turn reads idle within seconds") is also answered by
+    // the host's next registration, whose turn_state says the same 0.7 s
+    // later, so it read the pair, never the exit's own line. Here nothing
+    // registers: what the desk tells its host is all there is.
+    const { execFileSync } = await import('node:child_process');
+    const script = `
+      const { Desk } = await import(${JSON.stringify(new URL('../host/desk.js', import.meta.url).href)});
+      const { EventEmitter } = await import('node:events');
+      const run = (steps, exit) => {
+        const states = [];
+        const host = { emit: (e) => { if (e.type === 'state') states.push(e.state); }, seatPids: () => new Set(), notePids() {}, noteTurn() {}, stopping: false };
+        const d = new Desk(host, { channel: 'c', agent: 'a', cwd: ${JSON.stringify(FIX)} });
+        const p = new EventEmitter(); p.alive = true; d.proc = p; d.attach(p);
+        for (const s of steps) p.emit(s, s === 'result' ? { ok: true, text: '' } : {});
+        p.emit('exit', exit);
+        return [states, d.turnState];
+      };
+      console.log(JSON.stringify({ term: run(['init'], { code: 143, signal: 'SIGTERM' }), crash: run(['init'], { code: 1, stderr: 'boom' }), after: run(['init', 'result'], { code: 143, signal: 'SIGTERM' }) }));`;
+    const out = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' }).trim().split('\n').at(-1));
+    eq(out.term, [['working', 'idle'], 'idle'], 'ended mid-turn on purpose (SIGTERM): the desk tells its host idle at the exit, with no registration needed');
+    eq(out.crash, [['working', 'idle'], 'idle'], 'and ended by a crash mid-turn, the same');
+    eq(out.after, [['working', 'idle'], 'idle'], 'ended after its turn had ended: no second idle');
+  }
+
   console.log('\n  Open in VS Code on a Mac and on Linux: the folder, then the link');
   {
     // VS Code hands a link to its front window, and on another folder the

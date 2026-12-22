@@ -543,3 +543,7 @@ QA's review of core #91 (task 498), each read by QA, not built here
   that stops being inside a repository keeps its file until then.
 
 **Done in 0.19.11:** the I4 and I5 rows are in test/service.mjs, and the host removes the file of a folder whose repository is gone (core-mac-mini's patch).
+
+## From "Left from 0.18.6's review (PR #94)": the known red row in check-relayed
+
+**Closed in 0.19.11:** 44 of 44 five times on 2026-12-21 (four on the mini, one on the Mac); not seen.
