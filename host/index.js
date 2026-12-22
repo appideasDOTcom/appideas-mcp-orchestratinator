@@ -39,7 +39,7 @@
  */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { basename, delimiter, dirname, join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -498,9 +498,13 @@ class Host {
    * conversation beside it. One that no desk here takes up is ended, as
    * before (task 340): nobody would relay it.
    */
-  adoptLeftover(l) {
+  adoptLeftover(l, { shared = false } = {}) {
     const desk = (l.channel && l.agent ? this.desks.get(`${l.channel}|${l.agent}`) : null)
       ?? [...this.desks.values()].find((d) => !d.seat && l.cwd && W.canonical(d.cwd) === W.canonical(l.cwd));
+    // From the record every host of this id shared until 0.19.12: a row no
+    // desk here takes up is another host's, running or left, and is its to
+    // take up. Never ended from here.
+    if (shared && (!desk || desk.leftover)) return;
     if (!desk || desk.leftover) {
       W.endLeftover(l.pid, { job: l.spawned ?? l.pid }).then((ok) => { if (ok) log(`ended a desk's Claude Code an earlier run of this host left running (pid ${l.pid}${l.cwd ? `, ${l.cwd}` : ''}${l.session ? `, conversation ${l.session}` : ''})`); });
       return;
@@ -1683,7 +1687,10 @@ class Host {
     if (!rm.ok) return fail(`could not remove the local-scope entry in ${desk.cwd}: ${rm.error}`);
     S.removeConfig(this.inRepoTag(desk.cwd));
     if (rm.removed) log(`${desk.label}: removed the local-scope entry in ${desk.cwd}`);
-    const unallowed = M.unallowBoardTools(desk.cwd, BOARD_TOOLS_RECORD);
+    // The rule stays while a second session is still seated in this folder,
+    // on this board or another (0.19.12): it is the one rule they all run
+    // on, and Leave of the folder's own desk took it from under them.
+    const unallowed = S.listSeats().some((s) => s.cwd === desk.cwd) ? { ok: true, removed: false } : M.unallowBoardTools(desk.cwd, BOARD_TOOLS_RECORD);
     if (unallowed.removed) log(`${desk.label}: took the board's tools rule out of ${unallowed.file}`);
     else if (!unallowed.ok) warn(`${desk.label}: ${unallowed.error}`);
     const dropped = M.dropProjectEntry(desk.cwd, { origin: originOf(this.cfg.url), channel, agent });
@@ -3141,7 +3148,18 @@ async function main() {
   // stop (a kill, a crash), and how far it had relayed each conversation
   // (W.leftoverDesks; 0.19.7, item 6). Read before anything here resumes a
   // conversation; each leftover is let finish (adoptLeftover).
-  const left = await W.leftoverDesks(W.deskPidsFile(cfg.hostId));
+  const pidsFile = W.deskPidsFile(cfg.hostId);
+  const left = await W.leftoverDesks(pidsFile);
+  // The record this host shared with the other hosts of its id until 0.19.12
+  // (W.deskPidsFile): read at the one start that has no record of its own
+  // yet, for this host's desks only. After that it is nobody's, and goes once
+  // no desk in it is running.
+  const sharedFile = W.sharedDeskPidsFile(cfg.hostId);
+  let shared = { live: [], read: [] };
+  if (sharedFile && existsSync(sharedFile)) {
+    shared = await W.leftoverDesks(sharedFile);
+    if (existsSync(pidsFile)) { if (!shared.live.length) { try { rmSync(sharedFile, { force: true }); } catch { /* the next start tries again */ } } shared = { live: [], read: [] }; }
+  }
 
   // Attachments from before 0.19.8 have no record of whose they are: each is
   // kept sendable by this host's own desks until the sweep takes it, once
@@ -3154,11 +3172,13 @@ async function main() {
   const host = new Host(cfg);
   host.folders = folders;
   for (const d of mine) host.desks.set(`${d.channel}|${d.agent}`, new Desk(host, d));
+  left.read.push(...shared.read.filter((r) => host.desks.has(`${r.channel}|${r.agent}`) && !left.read.some((x) => x.channel === r.channel && x.agent === r.agent)));
   host.readAt = new Map(left.read.map((r) => [`${r.channel}|${r.agent}`, r]));
   // Kept in the record until this run has read further, so a second kill
   // before its first read still finds where the first run had got to.
   host.relayed = new Map(left.read.filter((r) => host.desks.has(`${r.channel}|${r.agent}`)).map((r) => [host.desks.get(`${r.channel}|${r.agent}`), { session: r.session, offset: r.offset }]));
   for (const l of left.live) host.adoptLeftover(l);
+  for (const l of shared.live) host.adoptLeftover(l, { shared: true });
   host.notePids();
   // The tmux windows an earlier build (0.14.x) ran these desks in, ended so
   // their conversations come to the floor instead of reading "held by an

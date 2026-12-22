@@ -274,7 +274,7 @@ function startHost() {
       ORCH_URL: HOST, ORCH_AUTH_TOKEN: KEY, ORCH_HOST_ROOTS: FIX,
       ORCH_HOST_ID: 'seats-host', ORCH_HOST_NAME: 'Seat Mac',
       ORCH_HOST_CLAUDE: `${FIX}/claude`,
-      ORCH_HOST_WATCH_MS: '300', ORCH_HOST_CONFIG: '/nonexistent/host.json', ORCH_HOST_SEATS: SEATS,
+      ORCH_HOST_WATCH_MS: '300', ORCH_HOST_CONFIG: '/nonexistent/host.json', ORCH_HOST_SEATS: SEATS, ORCH_DESK_PIDS_DIR: `${FIX}/pids`,
       ORCH_TAKEN_TIMEOUT_MS: '8000', ORCH_STOP_GRACE_MS: '2000',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -631,6 +631,12 @@ try {
   await until(async () => ((await desk(SA, 'quinn-2')) ? null : true), 10000);
   const ownPid = (await desk(SA, 'quinn'))?.hosted?.held === 'floor' ? startsOf('quinn').filter((s) => s.me.channel === SA && !s.refused).at(-1)?.pid : null;
   // The folder's own binding is its .mcp.json here; leaving takes it out.
+  // And the board's tools rule, as a take writes it with its record, so
+  // that Leave has one to take away (0.19.12).
+  mkdirSync(`${REPO}/.claude`, { recursive: true });
+  mkdirSync(`${FIX}/pids`, { recursive: true });
+  writeFileSync(`${REPO}/.claude/settings.local.json`, JSON.stringify({ permissions: { allow: ['mcp__orchestratinator'] } }));
+  writeFileSync(`${FIX}/pids/board-tools-allowed.json`, JSON.stringify(Object.fromEntries([REPO, canonical(REPO)].map((d) => [d, { rule: 'mcp__orchestratinator', created: true }]))));
   r = await op('/api/floor/desk/leave', { channel: SA, agent: 'quinn' });
   eq(r.status, 200, 'the folder\'s own desk can be left');
   const ownGone = await until(async () => ((await desk(SA, 'quinn'))?.hosted?.live ? null : true), 10000);
@@ -641,6 +647,13 @@ try {
   a = await ask(SB, 'quinn', 'on your own now?');
   assert(ON(SB, 'quinn').test(a.answer ?? ''), 'and still answers as itself', a);
   eq(await filedBy(s1.env, sidB, `${SB}/quinn`), `${SB}/quinn`, 'its hook still reports, from the process\'s own file, though the folder binds nothing');
+  {
+    // 0.19.12: the board's tools rule is the one rule every session in the
+    // folder runs on, so it stays while a second session is seated there.
+    let rules = [];
+    try { rules = JSON.parse(readFileSync(`${REPO}/.claude/settings.local.json`, 'utf8'))?.permissions?.allow ?? []; } catch { /* none */ }
+    assert(rules.includes('mcp__orchestratinator'), 'and the board\'s tools rule stays in the folder for the seat (0.19.12)', rules);
+  }
 
   // A bind onto a name one of the folder's seats carries (QA, PR #57
   // finding 3, and Q2). The seat gives the name up to the folder's own
@@ -809,6 +822,47 @@ try {
     a = await ask(SC, 'quinn-s', 'who are you after the take?');
     assert(ON(SC, 'quinn-s').test(a.answer ?? ''), 'and it speaks as quinn-s from then on, by the same process', a);
     eq(alive(seatPid2), true, 'nothing was stopped');
+  }
+
+  console.log('\n  two joined boards of one operator, a second session of the same names on both (0.19.12)');
+  {
+    const S2 = await import('../host/seats.js');
+    const { createHash } = await import('node:crypto');
+    const had = { cfg: process.env.ORCH_HOST_CONFIG, seats: process.env.ORCH_HOST_SEATS };
+    const dir = `${FIX}/two-seats`;
+    process.env.ORCH_HOST_SEATS = dir;
+    const as = (name) => { process.env.ORCH_HOST_CONFIG = `${FIX}/guest-hosts/${name}.json`; };
+    const tag = seatTag('team', 'qa-2');
+    try {
+      as('host');
+      const plain = S2.configPath(tag);
+      eq(plain, `${dir}/team_qa-2.${createHash('sha1').update(tag).digest('hex').slice(0, 8)}.mcp.json`, 'a host on host.json names a seat\'s file as it always did');
+      as('board-a');
+      const fa = S2.configPath(tag);
+      as('board-b');
+      const fb = S2.configPath(tag);
+      eq(new Set([plain, fa, fb]).size, 3, 'a host with a config file of its own has a file of its own for the same seat');
+      eq(S2.configPath('in-repo:/x/y'), (as('host'), S2.configPath('in-repo:/x/y')), 'a folder\'s own file inside a repository keeps its name: a folder is bound to one board');
+      // The update: the file both wrote before, and a seat on each board.
+      as('board-a');
+      const sa = S2.addSeat({ channel: 'team', agent: 'qa-2', cwd: '/x/a', board: 'http://a' });
+      S2.writeConfig(sa, { url: 'http://a/mcp', key: 'ka' });
+      as('board-b');
+      const sb = S2.addSeat({ channel: 'team', agent: 'qa-2', cwd: '/x/b', board: 'http://b' });
+      S2.writeConfig(sb, { url: 'http://b/mcp', key: 'kb' });
+      writeFileSync(plain, '{}');
+      const urlIn = (f) => JSON.parse(readFileSync(f, 'utf8')).mcpServers.orchestratinator.url;
+      eq([urlIn(fa), urlIn(fb)], ['http://a/mcp', 'http://b/mcp'], 'each board\'s look writes its own file, and neither the other\'s');
+      as('board-a');
+      eq(S2.removeSeat('team', 'qa-2', 'http://a'), true, 'the fixture: the seat on board A leaves');
+      eq([existsSync(fa), existsSync(fb), existsSync(plain)], [false, true, true], 'its file goes; board B\'s stays, and so does the file they shared while B\'s seat is on record');
+      as('board-b');
+      S2.removeSeat('team', 'qa-2', 'http://b');
+      eq([existsSync(fb), existsSync(plain)], [false, false], 'and the shared file goes with the last of them');
+    } finally {
+      if (had.cfg === undefined) delete process.env.ORCH_HOST_CONFIG; else process.env.ORCH_HOST_CONFIG = had.cfg;
+      process.env.ORCH_HOST_SEATS = had.seats;
+    }
   }
 
   console.log('\n  what the run leaves behind');

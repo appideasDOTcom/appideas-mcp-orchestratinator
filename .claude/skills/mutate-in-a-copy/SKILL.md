@@ -756,6 +756,12 @@ half has one known red: "with no shell (Windows), the command runs as it is".
 Its expected options have no `windowsHide`, which 0.19.9's W1 added. That
 row is old, not a regression, and every mix against v0.19.8 shows it.
 
+**The new-host half runs the OLD suite, so a change made on purpose is red
+there and the script exits 1.** Against v0.19.10, 9 of 1,207 were, all
+0.19.11's own (8 rows that count probes, `Host.probeAgain`, and "a new
+Claude Code is said on the desk", which moved to the host's log). Name each
+red against the round's record before calling the mix red.
+
 **A row that samples must outlast what decides it.** A row watched for 1.8 s a
 thing the board settles on a 2 s sweep, so its mutant was green. Read the timer
 the code runs on before choosing how long to watch.

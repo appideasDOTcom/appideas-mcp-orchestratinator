@@ -4126,6 +4126,76 @@ try {
     await sleep(300);
   }
 
+  /* ── two hosts of one id, each with a config file of its own (0.19.12) ──────
+   * The app gives each joined board's host its own config file and one id
+   * per operator, so a computer joined to two boards of one operator had two
+   * hosts on one record: the second to start ended the first one's running
+   * desks as "left by an earlier run" (the PC, at every app start). */
+  console.log('\n  two hosts of one id never take each other\'s desks for their own leftovers (0.19.12)');
+  if (process.platform !== 'win32') {
+    const { deskPidsFile, sharedDeskPidsFile } = await import('../host/claude.js');
+    const dir = `${HOME}/.orchestratinator`;
+    eq(deskPidsFile('op~pc', '/p/host.json'), '/p/desk-pids-op_pc.json', 'a host on host.json keeps the record it always had');
+    eq(deskPidsFile('op~pc', '/p/guest-hosts/board-a.json'), '/p/guest-hosts/desk-pids-op_pc.board-a.json', 'a host with a config file of its own has a record of its own');
+    eq(sharedDeskPidsFile('op~pc', '/p/guest-hosts/board-a.json'), '/p/guest-hosts/desk-pids-op_pc.json', 'and knows the one it shared before');
+    eq(sharedDeskPidsFile('op~pc', '/p/host.json'), null, 'which a host on host.json never had');
+    const id = 'host-test-two';
+    const spin = 'setInterval(() => {}, 1000)';
+    const desk = () => spawn(process.execPath, ['-e', spin, '--', '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio', '--replay-user-messages'], { stdio: 'ignore' });
+    const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    const up = (h) => until(() => (/ → \S+ · \d+ desks?\n/.test(h.log) ? true : null), 15000);
+    const down = async (h) => { const gone = new Promise((res) => h.once('exit', res)); h.kill('SIGTERM'); await gone; };
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(`${FIX}/two-none`, { recursive: true });
+    const cfg = (name) => ({ ORCH_HOST_ROOTS: `${FIX}/two-none`, ORCH_HOST_CONFIG: `${FIX}/two/${name}.json` });
+    // The other host is running: its desk is in its own record.
+    const theirs = desk();
+    await sleep(300);
+    const fileA = `${dir}/desk-pids-${id}.board-a.json`;
+    const rowA = JSON.stringify([{ pid: theirs.pid, cwd: '/somewhere', session: 'sess-a', channel: 'x', agent: 'a' }]);
+    writeFileSync(fileA, rowA);
+    let h = startHost(id, cfg('board-b'));
+    assert(await up(h), 'the fixture: the second host is up', h.log.slice(-300));
+    await sleep(1500);
+    assert(alive(theirs.pid) && !h.log.includes(`pid ${theirs.pid}`), 'the second host to start leaves the first one\'s running desk alone, and says nothing of it', h.log.slice(-400));
+    eq(readFileSync(fileA, 'utf8'), rowA, 'and the first one\'s record is as it wrote it');
+    assert(existsSync(`${dir}/desk-pids-${id}.board-b.json`), 'the second keeps a record of its own');
+    await down(h);
+    // The update: the record both shared until now, at a host's first start with none of its own.
+    const shared = `${dir}/desk-pids-${id}.json`;
+    writeFileSync(shared, JSON.stringify([{ pid: theirs.pid, cwd: '/somewhere', session: 'sess-a', channel: 'x', agent: 'a' }]));
+    h = startHost(id, cfg('board-c'));
+    assert(await up(h), 'the fixture: a host with no record of its own yet is up');
+    await sleep(1500);
+    assert(alive(theirs.pid) && !/ended a desk's Claude Code/.test(h.log), 'a desk in the shared record that is no desk of this host is left running', h.log.slice(-400));
+    assert(existsSync(shared), 'and the shared record stays while a desk in it runs');
+    await down(h);
+    h = startHost(id, cfg('board-c'));
+    assert(await up(h), 'the fixture: the same host again');
+    await sleep(800);
+    assert(alive(theirs.pid) && existsSync(shared), 'at its later starts too');
+    await down(h);
+    theirs.kill('SIGKILL');
+    await sleep(300);
+    h = startHost(id, cfg('board-c'));
+    assert(await until(() => (existsSync(shared) ? null : true), 10000), 'the shared record goes once no desk in it is running');
+    await down(h);
+    // And this host's own desk in the shared record is taken up, as its own record's would be.
+    const root = `${FIX}/two-root`;
+    mkdirSync(`${root}/twodesk`, { recursive: true });
+    writeFileSync(`${root}/twodesk/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'twodesk', 'X-Orchestratinator-Key': KEY } } } }));
+    const ours = desk();
+    await sleep(300);
+    writeFileSync(shared, JSON.stringify([{ pid: ours.pid, cwd: `${root}/twodesk`, session: 'sess-two', channel: CH, agent: 'twodesk' }]));
+    h = startHost(id, { ORCH_HOST_ROOTS: root, ORCH_HOST_CONFIG: `${FIX}/two/board-d.json` });
+    assert(await until(() => (h.log.includes(`its Claude Code (pid ${ours.pid}) was left running by an earlier run of this host`) ? true : null), 15000), 'a desk of this host in the shared record is taken up and let finish', h.log.slice(-400));
+    assert(alive(ours.pid), 'and not ended');
+    ours.kill('SIGKILL');
+    await down(h);
+    for (const f of [fileA, shared]) rmSync(f, { force: true });
+    await sleep(300);
+  }
+
   /* ── a desk's Claude Code a killed host left, on one of its desks (0.19.7) ───
    * A host killed in a turn (an update's quit, a crash) leaves its desk's
    * Claude Code to finish that turn with its input closed. Until 0.19.7 the

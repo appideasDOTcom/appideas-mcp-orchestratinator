@@ -562,6 +562,8 @@ review; the Lead's part was three things.
   `docs/agents/keeping-claude-md-small.md`), the mutants kept in lists, the tools kept
   as scripts and run once as saved, `docs/backlog.md`, your memory. Scratch is
   deleted last: what is only in `$TMPDIR` is what the next session re-learns.
+- **At the very end, `$TMPDIR` is read by prefix on every computer**
+  (`docs/agents/testing.md`, "What the suites and page checks leave").
 - Tell the room to change no product file. costmo opens QA; send QA nothing.
 - **Once every lane is ready, ask each what is still only in its head,
   before saying "ready".** costmo had to ask it in 0.19.3 and again in

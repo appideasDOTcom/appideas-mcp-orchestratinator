@@ -103,11 +103,12 @@ export async function endBrowser(port = DEBUG_PORT) {
  * Profiles of browsers long gone. Nothing took one away when its check
  * ended, and on 2026-12-17 this Mac held 1,994 of them, 19.8 GB, the oldest
  * two weeks old. A check's own browser may outlive it and be reused, so the
- * profile cannot go as the check ends: each launch takes away those over a
- * day old that no running Chrome names. Best effort, and never a reason for
- * a check to fail.
+ * profile cannot go as the check ends: each launch takes away those over an
+ * hour old that no running Chrome names. (A day, until 0.19.11's round left
+ * 358 of them in one, 21 GB.) Best effort, and never a reason for a check to
+ * fail.
  */
-function sweepProfiles(olderMs = 24 * 3600_000) {
+function sweepProfiles(olderMs = 3600_000) {
   try {
     const dir = tmpdir();
     const old = readdirSync(dir).filter((n) => n.startsWith('orch-cdp-'))

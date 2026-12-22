@@ -1,8 +1,8 @@
 # Marketing facts
 
 What the landing page may say about the orchestratinator, checked against the
-code. Every fact names the file and line that holds it, at commit `86d4e65`
-and the 0.19.11 working tree (branch `develop`, 0.19.11, 2026-12-21;
+code. Every fact names the file and line that holds it, at commit `aa448e7`
+(0.19.11 as merged and tagged, 2026-12-22;
 first written at `0ce4f1e`, 2026-10-17;
 re-anchored at `c6f9474` on 2026-11-02 — sixteen references had moved, none
 had changed — at `8f4a703` on 2026-11-03 — six moved and one was placed by
@@ -103,13 +103,20 @@ carries; section 4's sharing, phone and file transfer; the Windows host's
 measurement; the two window-layer texts, which no longer say it; rows for
 Needs you, Autopilot, a meeting's Lead, several prompts at once, files,
 sharing and guests; section 6's install path; and section 7, read again
-against the README, with the claims it makes since 0.15.0).
+against the README, with the claims it makes since 0.15.0) — and at
+`aa448e7`, 0.19.11 as released: seventy-four moved and seven were placed
+by hand (`hostAway` with `deliverable()`, `markNeeds`, the move's two
+lines, `leadReroute`, the attribution pair, the host's file route, and
+the Linux dialog's comment, which was rewritten). In substance: the
+version and its tag, and a source host on Linux, which now opens a folder
+dialog through zenity where there is one. Section 4 read against the
+diff: no new outbound call, nothing new stored.
 Cite
 this file; do not restate a fact from memory or from the README. Where a
 claim did not hold, it is narrowed here or marked **not claimed**. Where the
 answer is not this repo's to give, it says whose it is.
 
-Line numbers are for `86d4e65`. A later commit may move them; the file names
+Line numbers are for `aa448e7`. A later commit may move them; the file names
 will not. `npm run reanchor-facts <old-sha> <new-sha> -- --write` moves every
 reference whose line is found once at the new commit and lists the rest.
 
@@ -167,31 +174,33 @@ out; the server never connects to a workstation and nothing on the
 workstation listens. A desk's Claude Code is started only while no other
 Claude Code holds its conversation: one an editor or a terminal of the
 operator's own holds is refused, naming its process, and the desk reads
-as held outside the floor (`host/desk.js:202-235, 819-820`).
+as held outside the floor (`host/desk.js:206-239, 825-826`).
 
 - What a desk's process is, and the protocol: `host/agent.js:1-38`, the
   command line `host/agent.js:71-91`; one desk: `host/desk.js:1-15`.
 - The reach-out rule: `host/index.js:25-27`.
 - Zero dependencies: `host/package.json` (`"dependencies": {}`),
-  `host/install.sh:104-107`.
+  `host/install.sh:108-111`.
 - Requirements enforced by the installer: a Node 24 (`host/install.sh:75-77`,
   `host/node.sh:19-38`) and a `claude` on PATH (`host/install.sh:78`). No
   tmux.
 - **OS: macOS.** The installer writes a LaunchAgent (`host/install.sh:6, 25`).
-  "Open in VS Code" uses macOS `open -a` (`host/claude.js:903`); "Open in
+  "Open in VS Code" uses macOS `open -a` (`host/claude.js:908`); "Open in
   Claude" drives Terminal.app or iTerm through `osascript`
-  (`host/claude.js:1183-1207, 1302`); the folder dialog has a macOS backend
-  (`host/dialog.js:1-41, 213`). The tree also carries a Windows installer
+  (`host/claude.js:1192-1216, 1311`); the folder dialog has a macOS backend
+  (`host/dialog.js:1-41, 297`). The tree also carries a Windows installer
   (Task Scheduler, `host/install.ps1:1-35`), a Windows folder dialog
-  (`host/dialog.js:42-63, 214`) and Windows Terminal for Open in Claude
-  (`host/claude.js:1280-1296`), measured on one PC on the window layer before
+  (`host/dialog.js:42-63, 298`) and Windows Terminal for Open in Claude
+  (`host/claude.js:1289-1305`), measured on one PC on the window layer before
   0.15.0, and on the process layer since 0.15.2 (below). A source install's host on Linux
-  has no native folder dialog (`host/dialog.js:65-71`; the page draws its
-  own list) and no installer. **Since 0.18.2 (2026-12-10) the desktop app
+  opens a native folder dialog through zenity when zenity is on its PATH
+  and it has a display (`host/dialog.js:65-130`, since 0.19.11; with no
+  zenity, as on stock Kubuntu and Fedora, the page draws its own list),
+  and has no installer. **Since 0.18.2 (2026-12-10) the desktop app
   ships for Linux** (an AppImage, arm64 and x64; the desktop repo's
   `docs/plan/phase-5-windows-linux.md`). Its host asks the app for the
   folder dialog (`ORCH_FOLDER_DIALOG=parent`), and Open in Claude and Open
-  in VS Code have Linux openers (`host/claude.js:922-943, 1098-1166`),
+  in VS Code have Linux openers (`host/claude.js:927-948, 1107-1175`),
   measured on Ubuntu 26.04, Kubuntu 26.04 and Fedora Workstation VMs
   (**linux-vms**, `handoff-walk.sh`). The app was walked there on a real
   Claude Code: New Team, a first message, a permission, a question, and
@@ -225,7 +234,7 @@ as held outside the floor (`host/desk.js:202-235, 819-820`).
 The server's own state (MCP tables) needs neither plugin nor host. The plugin
 adds *state* from inside the session. The host adds the full conversation and
 every action that reaches a desk's Claude Code. The decider on the server is
-one function, `deliverable()` (`src/floor.js:1262-1284`): no host, a host
+one function, `deliverable()` (`src/floor.js:1279-1305`): no host, a host
 offline or refused by the board, or the conversation open in another app (an
 editor, or `claude` in a terminal) means nothing can be sent to it.
 
@@ -233,35 +242,35 @@ editor, or `claude` in a terminal) means nothing can be sent to it.
 | --- | --- | --- |
 | Status word, detail line, age, TTL expiry | nothing beyond the MCP tools | `src/tools.js:127-148`, `src/agent-state.js:56-139` |
 | Tray: unread, assigned, claimed counts; derived state when no status is set | nothing beyond the MCP tools | `src/agent-state.js:102-139, 223` |
-| Needs-you badge and the "Needs you" list: every question, permission, nudge due and standing error, one list, oldest first | plugin (PermissionRequest / Notification hook sets `awaiting_kind`), or for a desk the host runs, the host's `ask` event; nudges and errors are the board's | `src/floor.js:3222-3273`, `src/floor.js:4652-4709`, `src/floor.js:5272-5297`, `src/floor.js:752-775`, `src/db.js:204-209` |
-| Permission prompt text, the tool asking; several prompts at once on one desk (parallel tool calls, a subagent beside its parent) stand one behind another and are answered in turn, a subagent's naming it | plugin, or the host for a desk it runs (what Claude Code sent, as data) | `src/floor.js:3222-3237`, `src/floor.js:4692-4705`, `host/desk.js:485-496` |
-| Approve / Deny / the question's own choices | host, and only when the floor holds the conversation: the answer goes back to Claude Code as data (allow, deny with the operator's reason, or a question's answers); a prompt asked in another app says to answer it in that app | `src/floor.js:5291-5296`, `src/ui/floor.js:6115, 6126-6127`, `host/index.js:2481-2500`, `host/desk.js:514-536` |
-| Live conversation, partial: the typed prompt, the final reply, each tool call as it starts | plugin alone, used only when no host is tailing that desk | `src/floor.js:3007-3018, 3191-3212` |
-| Live conversation, complete: every reply, every tool call, subagent turns labelled by description, injected context as labelled lines | host (reads Claude Code's transcript) | `host/claude.js:1906, 1850-2059` |
-| The desk compacting, from its start to its end; a compaction the hooks never finish ends on the next prompt, turn or tool, and a `/compact` from the floor is said as it starts ("compacting") and as it ends ("Compacted", or the compaction's own result) | plugin (`PreCompact` / `PostCompact`) for the state; host for a `/compact` from the floor, from Claude Code's own status records, and the summary (drawn as a labelled context line) | `src/floor.js:3158-3167, 3089, 4432-4439`, `host/desk.js:385-389`, `host/claude.js:2003-2005` |
-| The model and effort level, what was asked for beside what was confirmed; a change from the floor reaches Claude Code as its own control request, and the host also saves it as the default for new sessions on that machine (`model`, and that model's `effortLevel`, in Claude Code's `settings.json`), or says on the desk why it could not | plugin (`PreModelSwitch` / `PostModelSwitch`, `effort_level`); host (the control request's answer, the transcript's next reply) | `src/floor.js:3177-3189, 4455`, `host/desk.js:68-69, 616-622`, `host/claude.js:2158-2168` |
-| A slash command from the composer, said as one line labelled `host` with what was typed and what happened ("/model opus — Set model to … and saved as your default for new sessions"): `/model` and `/effort` are control requests, `/btw` a side question answered on the desk, a bare `/mcp` reconnects the desk's tools, and anything else (`/compact`, `/clear`, `/cost`) goes as a message; after a `/clear` the desk follows the new conversation | host | `src/floor.js:261, 4405`, `host/desk.js:63-76, 610-627`, `host/agent.js:135` |
-| Thinking, drawn as a thought bubble | host | `host/claude.js:2043-2044` |
-| Service bell (nudge) | host; a desk whose Claude Code is not running has it started first, on its conversation | `src/floor.js:1460`, `src/ui/floor.js:1995-2012`, `host/desk.js:598` |
-| Typing to a desk, Enter sends, stop interrupts; a message is delivered when Claude Code's receipt names it, and one sent while a turn runs is taken into that turn and shown as queued | host, floor-held | `src/floor.js:1270`, `host/index.js:2439, 2506`, `host/agent.js:116-126`, `host/desk.js:631-672` |
-| Open in VS Code: the desk's Claude Code ends, then the conversation opens in the editor; offered only for a conversation VS Code can open, one begun in VS Code or a terminal | host (macOS, Windows, Linux) | `host/index.js:2521`, `host/claude.js:884-911` |
-| Open in Claude: the desk's Claude Code ends, then a terminal of the operator's own opens on `claude --resume` of the conversation; what is said there still reaches the floor | host (macOS, Windows, Linux) | `host/index.js:2582-2600`, `host/claude.js:1278-1308` |
-| Take a desk (bind a folder from the floor, no `.mcp.json` by hand) | host | `src/floor.js:8045`, `host/dialog.js` |
-| Move an agent to another floor from its nameplate card — only the floor is picked, the desk's own folder and host do the rest; a move that ends the desk's running Claude Code opens a new conversation there, one with none running resumes its last; it lands on the new floor drawn, even a floor it left before | host | `src/floor.js:8426, 3946`, `src/ui/floor.js:721`, `host/index.js:1294, 1369` |
-| Several desks at once: select desks on a room, check them, and nudge, mark read or hide them together — desks whose Claude Code is running are nudged before those that must start one, a desk that cannot be nudged is named with the reason, the selection closes itself once the action is sent, and a desk it did not reach is named on the room with the reason | host for the nudge; mark read and hide need nothing beyond the board | `src/ui/floor.js:4309, 3609, 3674, 12196` |
-| A desk's chat in a window of its own (⧉): the whole panel, live, beside the floor, several at once on one shared stream; it follows its desk to another floor, survives a floor reload, and Re-attach brings it back with whatever was typed | host to send to it; reading needs only what the floor's panel needs | `src/ui/floor.js:8093`, `src/ui/floor.js:4940`, `src/ui/hub.js:1-20` |
-| A meeting room: several desks of one floor in one window, one composer, `@names` at the start narrowing a message to some of them, each desk's delivery under the message, and while the room is open its desks' broadcasts reach the room and nobody else on the floor (a direct message still goes where it is addressed) | host for each desk's delivery; the containment is the board's | `src/ui/floor.js:9506, 7396, 6937`, `src/floor.js:9587, 9655`, `src/db.js:1136, 1254, 1646, 3306` |
-| One agent in several places at once: a second desk for it on another floor, or on its own floor under its name with a number (`qa-2`), each a session of its own in the same folder; a desk already in a meeting room joins a second room as another session, which closes when it is in no room and is made again by Resume; a second session starts with nothing unread, and a name another agent writes means the session in the writer's room | host, one that says it can seat a second desk in a folder | `src/floor.js:8399, 8628, 1672`, `host/index.js:1402`, `host/seats.js:1-12`, `src/db.js:424`, `src/tools.js:69` |
+| Needs-you badge and the "Needs you" list: every question, permission, nudge due and standing error, one list, oldest first | plugin (PermissionRequest / Notification hook sets `awaiting_kind`), or for a desk the host runs, the host's `ask` event; nudges and errors are the board's | `src/floor.js:3257-3308`, `src/floor.js:4687-4744`, `src/floor.js:5373-5398`, `src/floor.js:769-792`, `src/db.js:204-209` |
+| Permission prompt text, the tool asking; several prompts at once on one desk (parallel tool calls, a subagent beside its parent) stand one behind another and are answered in turn, a subagent's naming it | plugin, or the host for a desk it runs (what Claude Code sent, as data) | `src/floor.js:3257-3272`, `src/floor.js:4727-4740`, `host/desk.js:491-502` |
+| Approve / Deny / the question's own choices | host, and only when the floor holds the conversation: the answer goes back to Claude Code as data (allow, deny with the operator's reason, or a question's answers); a prompt asked in another app says to answer it in that app | `src/floor.js:5392-5397`, `src/ui/floor.js:6124, 6135-6136`, `host/index.js:2612-2631`, `host/desk.js:520-542` |
+| Live conversation, partial: the typed prompt, the final reply, each tool call as it starts | plugin alone, used only when no host is tailing that desk | `src/floor.js:3042-3053, 3226-3247` |
+| Live conversation, complete: every reply, every tool call, subagent turns labelled by description, injected context as labelled lines | host (reads Claude Code's transcript) | `host/claude.js:1937, 1881-2090` |
+| The desk compacting, from its start to its end; a compaction the hooks never finish ends on the next prompt, turn or tool, and a `/compact` from the floor is said as it starts ("compacting") and as it ends ("Compacted", or the compaction's own result) | plugin (`PreCompact` / `PostCompact`) for the state; host for a `/compact` from the floor, from Claude Code's own status records, and the summary (drawn as a labelled context line) | `src/floor.js:3193-3202, 3124, 4467-4474`, `host/desk.js:389-393`, `host/claude.js:2034-2036` |
+| The model and effort level, what was asked for beside what was confirmed; a change from the floor reaches Claude Code as its own control request, and the host also saves it as the default for new sessions on that machine (`model`, and that model's `effortLevel`, in Claude Code's `settings.json`), or says on the desk why it could not | plugin (`PreModelSwitch` / `PostModelSwitch`, `effort_level`); host (the control request's answer, the transcript's next reply) | `src/floor.js:3212-3224, 4490`, `host/desk.js:72-73, 622-628`, `host/claude.js:2189-2199` |
+| A slash command from the composer, said as one line labelled `host` with what was typed and what happened ("/model opus — Set model to … and saved as your default for new sessions"): `/model` and `/effort` are control requests, `/btw` a side question answered on the desk, a bare `/mcp` reconnects the desk's tools, and anything else (`/compact`, `/clear`, `/cost`) goes as a message; after a `/clear` the desk follows the new conversation | host | `src/floor.js:261, 4440`, `host/desk.js:67-80, 616-633`, `host/agent.js:135` |
+| Thinking, drawn as a thought bubble | host | `host/claude.js:2074-2075` |
+| Service bell (nudge) | host; a desk whose Claude Code is not running has it started first, on its conversation | `src/floor.js:1481`, `src/ui/floor.js:1995-2012`, `host/desk.js:604` |
+| Typing to a desk, Enter sends, stop interrupts; a message is delivered when Claude Code's receipt names it, and one sent while a turn runs is taken into that turn and shown as queued | host, floor-held | `src/floor.js:1291`, `host/index.js:2570, 2637`, `host/agent.js:116-126`, `host/desk.js:637-678` |
+| Open in VS Code: the desk's Claude Code ends, then the conversation opens in the editor; offered only for a conversation VS Code can open, one begun in VS Code or a terminal | host (macOS, Windows, Linux) | `host/index.js:2652`, `host/claude.js:889-916` |
+| Open in Claude: the desk's Claude Code ends, then a terminal of the operator's own opens on `claude --resume` of the conversation; what is said there still reaches the floor | host (macOS, Windows, Linux) | `host/index.js:2713-2731`, `host/claude.js:1287-1317` |
+| Take a desk (bind a folder from the floor, no `.mcp.json` by hand) | host | `src/floor.js:8159`, `host/dialog.js` |
+| Move an agent to another floor from its nameplate card — only the floor is picked, the desk's own folder and host do the rest; a move that ends the desk's running Claude Code opens a new conversation there, one with none running resumes its last; it lands on the new floor drawn, even a floor it left before | host | `src/floor.js:8560, 3981`, `src/ui/floor.js:721`, `host/index.js:1423, 1498` |
+| Several desks at once: select desks on a room, check them, and nudge, mark read or hide them together — desks whose Claude Code is running are nudged before those that must start one, a desk that cannot be nudged is named with the reason, the selection closes itself once the action is sent, and a desk it did not reach is named on the room with the reason | host for the nudge; mark read and hide need nothing beyond the board | `src/ui/floor.js:4317, 3617, 3682, 12263` |
+| A desk's chat in a window of its own (⧉): the whole panel, live, beside the floor, several at once on one shared stream; it follows its desk to another floor, survives a floor reload, and Re-attach brings it back with whatever was typed | host to send to it; reading needs only what the floor's panel needs | `src/ui/floor.js:8127`, `src/ui/floor.js:4948`, `src/ui/hub.js:1-20` |
+| A meeting room: several desks of one floor in one window, one composer, `@names` at the start narrowing a message to some of them, each desk's delivery under the message, and while the room is open its desks' broadcasts reach the room and nobody else on the floor (a direct message still goes where it is addressed) | host for each desk's delivery; the containment is the board's | `src/ui/floor.js:9573, 7430, 6958`, `src/floor.js:9721, 9789`, `src/db.js:1136, 1254, 1646, 3308` |
+| One agent in several places at once: a second desk for it on another floor, or on its own floor under its name with a number (`qa-2`), each a session of its own in the same folder; a desk already in a meeting room joins a second room as another session, which closes when it is in no room and is made again by Resume; a second session starts with nothing unread, and a name another agent writes means the session in the writer's room | host, one that says it can seat a second desk in a folder | `src/floor.js:8533, 8762, 1693`, `host/index.js:1531`, `host/seats.js:1-12`, `src/db.js:424`, `src/tools.js:69` |
 | Update from the page: the header says a newer build is on the followed branch (`main`, or `develop` in Settings); Update has the host beside the board fetch it, rebuild the server, update the plugin when its hooks changed and restart itself, and the page reloads onto it; refused in words for a dirty clone, another branch, local commits, or a host not under launchd; a host the desktop app runs, and a board it runs, are the app's to update and offer nothing | host on the board's own machine, **macOS** (launchd restarts it) | `src/updates.js:1-34, 107-132, 158, 167`, `host/update.js:111-115` |
-| Recent conversations, search, read a conversation whole | host | `host/history.js:1-29`, `host/index.js:2567-2574` |
+| Recent conversations, search, read a conversation whole | host | `host/history.js:1-29`, `host/index.js:2698-2705` |
 | Tool calls on the plugin path carry only one descriptive field (command, path, pattern, description, prompt, url), clipped to 300 characters | plugin | `plugin/hooks/report.mjs:42, 348-376` |
-| Autopilot (the board's word to agents is auto-nudge): for one agent, a team's agents or a meeting's, the board rings the bell when the agent has unread mail or an open task, once while it works, at most once per chosen interval (1, 5, 15, 30 or 60 minutes); nothing waiting, nothing sent; kept across restarts | host for the nudge; the decision is the board's | `src/floor.js:944-1107`, `src/floor.js:983, 1048-1060`, `src/floor.js:7062-7098`, `src/db.js:148` |
-| A meeting's Lead: a question a member asks the operator with AskUserQuestion goes to the lead as a board message instead, and the lead asks the operator once; a permission is never passed on | host for the members' asks; the rerouting is the board's | `src/floor.js:1936`, `src/floor.js:3760-3778`, `src/floor.js:4685` |
-| The permission mode a desk runs in: the one the person left the conversation in, else their settings' `defaultMode`, else `auto`, never Claude Code's `default` unasked; the board's own tools are allowed in the desk's folder, so they never ask | host | `host/desk.js:263-275`, `host/claude.js:1524-1548`, `host/mcp.js:300-313` |
-| Several sessions of one agent in one folder are told of each other and how to coordinate on the board: say which files before changing them, and what changed after | host runs them; the notice is the board's | `src/floor.js:2207-2235` |
+| Autopilot (the board's word to agents is auto-nudge): for one agent, a team's agents or a meeting's, the board rings the bell when the agent has unread mail or an open task, once while it works, at most once per chosen interval (1, 5, 15, 30 or 60 minutes); nothing waiting, nothing sent; kept across restarts | host for the nudge; the decision is the board's | `src/floor.js:961-1124`, `src/floor.js:1000, 1065-1077`, `src/floor.js:7163-7199`, `src/db.js:148` |
+| A meeting's Lead: a question a member asks the operator with AskUserQuestion goes to the lead as a board message instead, and the lead asks the operator once; a permission is never passed on | host for the members' asks; the rerouting is the board's | `src/floor.js:1971`, `src/floor.js:3795-3813`, `src/floor.js:4720` |
+| The permission mode a desk runs in: the one the person left the conversation in, else their settings' `defaultMode`, else `auto`, never Claude Code's `default` unasked; the board's own tools are allowed in the desk's folder, so they never ask | host | `host/desk.js:267-279`, `host/claude.js:1533-1557`, `host/mcp.js:300-313` |
+| Several sessions of one agent in one folder are told of each other and how to coordinate on the board: say which files before changing them, and what changed after | host runs them; the notice is the board's | `src/floor.js:2242-2270` |
 | An agent sends another a file (`send_file`), one file up to 100 MB, from its host to the receiving agent's computer, which may be a guest's | host on both computers | `src/tools.js:366-382`, `host/uploads.js:371, 434` |
-| A guest (a person a building is shared with) sees only the floors in the buildings their card opens; anyone may message, nudge and meet a desk and answer its questions; a desk's permissions, stop, opening, moving, settings and face are its own operator's; a message from anyone but the desk's operator reaches the agent as "From <name>:" | the desktop app and the service carry the guest; the rules are the board's | `src/relay.js:142-173`, `src/floor.js:4992-5009`, `src/floor.js:4864-4869, 7846-7851` |
-| Make a team from a template (six, from Software Development on), or with roles of your own, each agent in a new folder | host | `src/team-templates.json:1-7`, `src/team.js:174`, `src/floor.js:8229, 8258` |
+| A guest (a person a building is shared with) sees only the floors in the buildings their card opens; anyone may message, nudge and meet a desk and answer its questions; a desk's permissions, stop, opening, moving, settings and face are its own operator's; a message from anyone but the desk's operator reaches the agent as "From <name>:" | the desktop app and the service carry the guest; the rules are the board's | `src/relay.js:142-173`, `src/floor.js:5093-5110`, `src/floor.js:4899-4904, 7960-7965` |
+| Make a team from a template (six, from Software Development on), or with roles of your own, each agent in a new folder | host | `src/team-templates.json:1-7`, `src/team.js:174`, `src/floor.js:8352, 8381` |
 | Sign in on a desk runs Claude Code's own `claude auth login` on that computer | host | `host/auth.js:1-24, 173` |
 
 Two honest limits worth not contradicting on the page:
@@ -269,7 +278,7 @@ Two honest limits worth not contradicting on the page:
 - Nothing is inferred from silence. A desk is drawn asking only because
   Claude Code raised a prompt, and Needs you lists besides that only mail
   or a task waiting for an agent and an error that stands
-  (`src/floor.js:752-775`); a quiet desk is drawn quiet
+  (`src/floor.js:769-792`); a quiet desk is drawn quiet
   (`docs/operating.md`, "Nothing on the floor is inferred from silence";
   `src/agent-state.js:102-139`). Since 0.10.8 a desk with nothing live
   behind it — no session reporting, no host, or the host offline — is not
@@ -289,7 +298,7 @@ Two honest limits worth not contradicting on the page:
 ## 3. The eleven MCP tools
 
 All eleven are registered in `src/tools.js` (`send_file` since 0.16.0,
-given the board's file broker, which `src/server.js:642` always passes);
+given the board's file broker, which `src/server.js:646` always passes);
 the one-liners below are from the descriptions in that file.
 
 | Tool | One line | Line |
@@ -315,7 +324,7 @@ Claim TTL defaults to 15 minutes (`docker-compose.yml:34`); status TTL to
 place: the server named in the repo's own binding (`url` in `.mcp.json`),
 on the same origin as `/mcp`. The plugin posts to `<that origin>/api/ingest`
 (`plugin/hooks/report.mjs:323-334, 431`); the host talks to
-`<that origin>/api/host/*` (`host/index.js:348, 353`), fetches a message's
+`<that origin>/api/host/*` (`host/index.js:407, 412`), fetches a message's
 attachments from there (`host/uploads.js:315`), sends a `send_file` file
 there (`host/uploads.js:385, 434`), and during an update reads that board's
 `/health` (`host/update.js:62`). A board run from source connects to
@@ -333,11 +342,11 @@ the service. That the service never stores or logs it is the service's
 fact (`docs/security.md`, "Sharing and the phone"), not this repo's. For a
 notification the board says only who is waiting, where, what kind (a
 question, a permission with its tool's name, or a nudge for a message or
-a task), and since when; no agent's words (`src/floor.js:867-918`). It is read from
-`/api/push/summary`, refused to a guest (`src/floor.js:7328-7329`).
+a task), and since when; no agent's words (`src/floor.js:884-935`). It is read from
+`/api/push/summary`, refused to a guest (`src/floor.js:7429-7430`).
 
 **The desks' Claude Code is your own.** The host runs the `claude` already
-signed in on that machine (`host/install.sh:104-107`); what Claude Code
+signed in on that machine (`host/install.sh:108-111`); what Claude Code
 itself sends to Anthropic is Claude Code's, under your account, and the
 orchestratinator adds no destination to it. **Sign in** on a desk runs
 Claude Code's own `claude auth login` on that machine, which opens the
@@ -377,14 +386,14 @@ file on the wire (`report.mjs:15-17`).
 
 **What the host sends.** The conversation itself, read from Claude Code's
 transcript: user, assistant, tool, thinking, context and subagent turns
-(`host/claude.js:1850-2059`); who holds each desk; and what a desk's Claude
+(`host/claude.js:1881-2090`); who holds each desk; and what a desk's Claude
 Code asks, as Claude Code sent it (the tool and its input, a question's
-words, and a subagent's description when one asked; `host/desk.js:485-496`).
+words, and a subagent's description when one asked; `host/desk.js:491-502`).
 On every registration: each desk's folder
 and conversation id, the folders under its roots, the Claude Code version
 and whether it is signed in, the host's home and Documents folders, and the
 host's own build and clone (branch,
-HEAD, uncommitted paths) (`host/index.js:741-831`, `host/update.js:155`).
+HEAD, uncommitted paths) (`host/index.js:866-956`, `host/update.js:155`).
 A file an agent sends with `send_file` goes from the sender's host to the
 board and on to the receiver's host (`host/uploads.js:371-434`).
 The server clips each turn to 20,000 characters (`src/floor.js:56, 288`).
@@ -409,7 +418,7 @@ to its Lead and the messages held for a session still starting
 `meeting_held`; like the meeting rooms, none is in a
 backup). A file attached to a message is staged on the server's disk, not
 in the database, for an hour from attach or last send, until a host fetches
-it; it is never served back to a page (`src/uploads.js:1-27, 49`, `src/server.js:687-688`). The host
+it; it is never served back to a page (`src/uploads.js:1-27, 49`, `src/server.js:691-692`). The host
 writes it outside every repo, under `~/.orchestratinator/uploads`, and keeps
 it as long as Claude Code keeps its transcripts (`host/uploads.js:1-29`).
 A broadcast sent inside a meeting room
@@ -417,11 +426,11 @@ carries the room's desks as its `audience` (`src/db.js:584`). Turns are pruned t
 desk (`src/db.js:1160`). **Backups exclude `turns` and `agent_sessions`**
 (`src/db.js:1216-1229` lists the twelve tables a backup carries). A file
 sent with `send_file` is staged as an attachment is, and reaches the
-receiver as a message carrying it (`src/floor.js:6401-6407`).
+receiver as a message carrying it (`src/floor.js:6502-6508`).
 
 **The network boundary.** The shared secret guards `/mcp`, `/api/ingest` and
 the host routes, and nothing else (`src/auth.js:30-31, 172`;
-`src/floor.js:5741, 5770, 6294, 6348, 6459`). The dashboard has no sign-in at all;
+`src/floor.js:5842, 5871, 6395, 6449, 6560`). The dashboard has no sign-in at all;
 anything that can reach the port can read every message on every channel
 and take operator actions. Compose publishes port 8787 on every interface by
 default, so by default that is the LAN; one edit makes it loopback only
@@ -460,9 +469,9 @@ Do not mention it.
 **VS Code alone, without the `claude` CLI.** Nothing in the *plugin* path
 needs the CLI: the hook runs inside whichever Claude Code raised it, and the
 host reads every Claude Code process in Claude Code's own roster, a VS Code
-session included (`host/claude.js:420-425`), and any on a desk's
+session included (`host/claude.js:425-430`), and any on a desk's
 conversation that is not the desk's own process reads as held outside the
-floor (`host/desk.js:819-820`). The *host* refuses to install without
+floor (`host/desk.js:825-826`). The *host* refuses to install without
 `claude` on PATH (`host/install.sh:78`), because it runs each desk's Claude
 Code with it; without a host the
 floor shows what section 2 lists under "plugin". Whether the VS Code
@@ -479,8 +488,8 @@ VS Code."
   The desktop app's own repo is private (2026-11-25), so beside an app
   download say only what costmo ruled that day: *"Free download · the
   Orchestratinator itself is open source (GPL-3.0)"*.
-- **Version: 0.19.11** at `86d4e65`; the last tag is `v0.19.10`
-  (2026-12-21). Host and board speak protocol 2
+- **Version: 0.19.11** at `aa448e7`; the last tag is `v0.19.11`
+  (2026-12-22). Host and board speak protocol 2
   (`"protocol"` in `package.json` and `host/package.json`), as since 0.15.0,
   the release that replaced the tmux window layer with a process per desk.
   The version is in all three places that carry it:
@@ -501,7 +510,7 @@ VS Code."
 
 ## 7. README claims to source from here, not from the README
 
-Read line by line against the README at `86d4e65`. Since 0.15.0 the README
+Read line by line against the README at `aa448e7` (unchanged since `86d4e65`). Since 0.15.0 the README
 is the desktop app's: download, sign in, a template; the source install
 moved to `docs/run-from-source.md`. Each claim, and its source. Where the
 source is another repo's, it says whose; this repo cannot check it.
@@ -532,13 +541,13 @@ source is another repo's, it says whose; this repo cannot check it.
 - **"Run the team from your phone. With a plan…"** (`README.md:53`) and
   "Your phone and tablet" (`README.md:129-146`): the phone app is the phone
   repo's and the plan the service's. The board's part is what a phone may
-  ask (`MOBILE_CAPABILITIES`, `src/floor.js:1143`) and what a notification
+  ask (`MOBILE_CAPABILITIES`, `src/floor.js:1160`) and what a notification
   may say (section 4). "A question or a permission request sends a
-  notification" holds on the board's side (`src/floor.js:867-918`); "a
+  notification" holds on the board's side (`src/floor.js:884-935`); "a
   quiet one at most every 15 minutes", "nothing is sent while you're using
   the phone app" and the OS versions are the service's and the phone's.
   "Unless you turn on Walk away" is the board's setting
-  (`src/floor.js:7357-7381`).
+  (`src/floor.js:7458-7482`).
 - **"Work with people on other computers… share a building… They see only
   the floors in the buildings you share with them… Anyone on the floor can
   message or nudge any agent and answer its questions. Only an agent's own
@@ -584,7 +593,7 @@ A phrasing worth keeping verbatim: *"nothing merges, nothing is shared but
 the board"* (`docs/run-from-source.md:15-16`; agents never touch each
 other's repos). *"A conversation is one `claude` process, so one app holds
 it at a time"* is `CLAUDE.md`'s first rule, enforced by
-`src/floor.js:1262-1284`; the README no longer says it.
+`src/floor.js:1279-1305`; the README no longer says it.
 
 ## Not this repo's to answer
 

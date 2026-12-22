@@ -45,7 +45,7 @@ what a session here cost.
 | errors, "needs you", a desk's state, waiting, the freeze, several sessions in one folder | `mobile-board.md` ("not an error"), `rounds/0.17.6.md`, `rounds/0.17.7.md` |
 | nudges, the Needs you list | `mobile-board.md`, `rounds/0.17.4.md`, `rounds/0.17.5.md` |
 | Autopilot | `autopilot.md` |
-| any route, field or code a phone reads | `mobile-board.md`; a send's `key` and what the gate does under load `rounds/0.19.6.md` |
+| any route, field or code a phone reads | `mobile-board.md`; a send's `key` and what the gate does under load `rounds/0.19.6.md`; `words` on a turn with files and a room send's sender, by who asks, `rounds/0.19.11.md` |
 | what a page or phone polls, `src/changes.js`, `unread.js`, `feed.js` | `rounds/0.19.2.md` |
 | a page reloading itself, `isWorking`, a handoff kept over a restart, reading an old conversation | `rounds/0.19.3.md` |
 | push, Walk away, the phones popout | `rounds/0.17.8.md`, `rounds/0.17.12.md` |

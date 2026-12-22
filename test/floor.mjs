@@ -6411,12 +6411,15 @@ try {
         const opOf = (c, a) => (a === 'g' ? 'op_gail' : 'owner');
         const auto = (c, a) => a === 'a' || a === 'o';
         const ps = pushSummary(needs, opOf, { autopilotOn: auto, nowMs: T });
+        const named = pushSummary(needs, opOf, { autopilotOn: auto, nowMs: T, titleOf: (c) => (c === 'x' ? 'The X Team' : null) });
+        eq(named.operators.flatMap((o) => o.items.map((i) => i.title)).every((t) => t === 'The X Team'), true, "an item carries its team's display name (0.19.12)");
+        eq(named.rev, ps.rev, "and a team's name is not in the rev: a rename alerts nobody");
         const own = ps.operators.find((o) => o.op === 'owner');
         const gail = ps.operators.find((o) => o.op === 'op_gail');
         eq(own.items.map((i) => i.key), ['p:x/q:r1', 'p:x/b:r2', 'n:x/n:9:0', 'n:x/o:9:0'], 'push: a question, a permission and a due nudge are items; an error, a just-nudged agent and an Autopilot agent under 10 min are not');
         eq(gail.items.map((i) => i.key), ['p:x/g:r3'], "another operator's agent's prompt is that operator's item, never the owner's");
         eq([own.badge, gail.badge], [7, 1], "the badge counts every one of an operator's own rows, with no Autopilot gate");
-        eq(own.items.find((i) => i.kind === 'permission'), { key: 'p:x/b:r2', kind: 'permission', channel: 'x', building: 'b1', meeting: 4, agent: 'b', persona: 'Ben', tool: 'Bash', since: ago(1), autopilot: false }, 'an item says who, where, what kind and a tool name: never the agent\'s words');
+        eq(own.items.find((i) => i.kind === 'permission'), { key: 'p:x/b:r2', kind: 'permission', channel: 'x', title: null, building: 'b1', meeting: 4, agent: 'b', persona: 'Ben', tool: 'Bash', since: ago(1), autopilot: false }, 'an item says who, where, what kind and a tool name: never the agent\'s words');
         assert(!JSON.stringify(ps).includes('secret'), 'no question text or command reaches the summary');
         eq(own.items.find((i) => i.agent === 'o').autopilot, true, 'an Autopilot item says so');
         eq(PUSH_AUTOPILOT_WAIT_MS, 600_000, "Autopilot's wait is 10 minutes (costmo's pick)");

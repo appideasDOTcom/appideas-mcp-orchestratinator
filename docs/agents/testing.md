@@ -311,6 +311,21 @@ round, and 0.16.0's from its fourth bullet):
   (run-release-pages numbers ports 8941 up; QA's rig held 8952, so
   check-floor-windows printed "refusing: PORT … is taken" and no verdict).
   Rerun that check alone on a free port.
+- **What the suites and page checks leave in `$TMPDIR` is looked at when a
+  round closes**, not only the scratch folder the round named: Chrome
+  profiles (`orch-cdp-*`, 60 to 190 MB each), `section-mutants.*`,
+  `orch-mutate-copy`, `orch-mutant-*.log`, `orch-outside-*`, `orch-sup-*`,
+  `check-*`. This Mac held 24 GB of them at 0.19.11's close and the mini 3.5
+  GB, with two headless Chromes two days old. `drive.mjs` now sweeps dead
+  profiles over an hour old at each launch. A script that opens its browser
+  ends it in a `finally` (`endBrowser`). A runner exports `ORCH_CDP_PIDFILE`
+  after its `unset` of every `ORCH_*`: three had it before, so each run left
+  its Chrome. Other lanes' folders sit beside
+  them: find who makes a name (`git grep` in both repos) before deleting it.
+- **A run under made load names the load first.** Thirty `yes > /dev/null`
+  took the mini to 76 to 84, not "near 30", and costmo saw them and asked
+  what they were. The TAKING line says the program and how many, and their
+  pids are kept to end them. test:host held: 1,260 and 1,265 rows, 0 red.
 - **`exit 3 · no verdict line` with "Chrome never answered on :<port>" in
   the check's log is a browser that did not start, not a red** (0.16.0, at
   load 18: drive.mjs waits 60 × 150 ms). No row ran. Rerun the check alone

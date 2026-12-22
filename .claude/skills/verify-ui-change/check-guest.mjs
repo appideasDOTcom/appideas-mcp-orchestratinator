@@ -242,7 +242,11 @@ if (process.env.GAIL_SIGNED_OUT && process.env.GHOP) {
   await until(g, `!!document.querySelector('#floor-panel .p-signin')`, 'Gail\'s panel on Gwen says it too');
   ok((await signBtn(g))?.disabled === false, 'and Gail\'s, on her own computer, can be pressed (item 5)', JSON.stringify(await signBtn(g)));
   await g.click('#floor-panel .p-signin [data-act="signin"]');
-  await until(g, `/finish signing in/.test(document.querySelector('#floor-panel .p-signin')?.textContent ?? '')`, 'Gail\'s press is taken: the box shows the wait');
+  // Missed twice in eight runs at load 84 to 124 (0.19.11) with nothing to
+  // say why: so a miss now says what the box and the button were, and
+  // whether the press reached the board (the host's work for it).
+  await until(g, `/finish signing in/.test(document.querySelector('#floor-panel .p-signin')?.textContent ?? '')`, 'Gail\'s press is taken: the box shows the wait')
+    .catch(async (err) => { throw new Error(`${err.message} || box: ${await g.evalJs(`document.querySelector('#floor-panel .p-signin')?.outerHTML?.slice(0, 400) ?? 'no box'`)} || panel agent: ${await g.evalJs(`document.getElementById('floor-panel')?.dataset.agent ?? ''`)}`); });
   ok(true, 'Gail\'s press is taken, and the box says to finish in the browser on gails-mac');
   rmSync(process.env.GAIL_SIGNED_OUT, { force: true });
   await gReg(false);

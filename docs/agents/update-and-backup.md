@@ -31,6 +31,11 @@ server half is [`src/updates.js`](../../src/updates.js), the host half
   raw.githubusercontent.com, which is not the API and not counted. The list
   is kept, so after an update the board reads "You have the latest" with
   nothing fetched.
+- **The whole Update on a real container is walked with
+  `verify-ui-change/update-walk/`** (its README): the last release on a
+  scratch Docker board, the page's own button, the tables compared before
+  and after. A container spends its first check at its start, so Check now
+  in the first minute answers from what is in hand.
 - **Sixty requests an hour is shared by Check now.** Contacts are at least
   `ORCH_UPDATE_MIN_GAP_MS` (60 s) apart however often it is pressed; a press
   inside the gap answers from what is in hand and says when it may ask

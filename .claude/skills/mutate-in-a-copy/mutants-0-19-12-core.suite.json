@@ -1,0 +1,79 @@
+[
+ [
+  "two boards: a guest host's record is the shared one again",
+  "host",
+  "host/claude.js",
+  "return join(dir, name === 'host' ? `desk-pids-${safe}.json`",
+  "return join(dir, true ? `desk-pids-${safe}.json`"
+ ],
+ [
+  "two boards: a desk in the shared record that is no desk of this host is ended",
+  "host",
+  "host/index.js",
+  "    if (shared && (!desk || desk.leftover)) return;",
+  "    if (false) return;"
+ ],
+ [
+  "two boards: the shared record's desks are taken as this host's own leftovers",
+  "host",
+  "host/index.js",
+  "for (const l of shared.live) host.adoptLeftover(l, { shared: true });",
+  "for (const l of shared.live) host.adoptLeftover(l);"
+ ],
+ [
+  "two boards: the shared record is never removed",
+  "host",
+  "host/index.js",
+  "if (existsSync(pidsFile)) { if (!shared.live.length) {",
+  "if (existsSync(pidsFile)) { if (false) {"
+ ],
+ [
+  "two boards: a desk of this host in the shared record is not taken up",
+  "host",
+  "host/index.js",
+  "  for (const l of shared.live) host.adoptLeftover(l, { shared: true });",
+  "  "
+ ],
+ [
+  "two boards: a second session's file is named by the tag alone again",
+  "seats",
+  "host/seats.js",
+  "update(own ? `${own}|${tag}` : String(tag))",
+  "update(String(tag))"
+ ],
+ [
+  "two boards: the shared seat file goes while the other board's seat stands",
+  "seats",
+  "host/seats.js",
+  "  if (listSeats().some((s) => s.seat === tag)) return;\n",
+  "  \n"
+ ],
+ [
+  "two boards: the shared seat file is never removed",
+  "seats",
+  "host/seats.js",
+  "  try { rmSync(was, { force: true }); } catch { /* gone already */ }",
+  "  "
+ ],
+ [
+  "Leave of the folder's own desk takes the tools rule from a seated second session",
+  "seats",
+  "host/index.js",
+  "S.listSeats().some((s) => s.cwd === desk.cwd) ? { ok: true, removed: false } :",
+  "false ? { ok: true, removed: false } :"
+ ],
+ [
+  "push: an item's team title is dropped",
+  "floor",
+  "src/floor.js",
+  "title: titleOf(n.channel) ?? null, ",
+  "title: null, "
+ ],
+ [
+  "push: a team's title moves the rev",
+  "floor",
+  "src/floor.js",
+  "o.items.map((i) => i.key)]), p.active]",
+  "o.items.map((i) => [i.key, i.title])]), p.active]"
+ ]
+]

@@ -901,7 +901,7 @@ export function walkAwayRev(store) { const n = store.getSetting(WALK_AWAY_REV_KE
  * Autopilot gate. `rev` names the whole state, so the service's `since`
  * survives a board restart: the same state is the same rev. Pure.
  */
-export function pushSummary(needs, opOf, { autopilotOn = () => false, present = null, walkAway = false, nowMs = Date.now(), waitMs = PUSH_AUTOPILOT_WAIT_MS } = {}) {
+export function pushSummary(needs, opOf, { autopilotOn = () => false, titleOf = () => null, present = null, walkAway = false, nowMs = Date.now(), waitMs = PUSH_AUTOPILOT_WAIT_MS } = {}) {
   const ops = new Map();
   const of = (op) => { if (!ops.has(op)) ops.set(op, { op, badge: 0, items: [] }); return ops.get(op); };
   for (const n of needs ?? []) {
@@ -917,7 +917,9 @@ export function pushSummary(needs, opOf, { autopilotOn = () => false, present = 
       }
     }
     o.items.push({
-      key: n.key, kind: n.type, channel: n.channel, building: n.building ?? null, meeting: n.meeting ?? null,
+      // `title` (0.19.12): the team's display name, for an alert's words. It
+      // is not in `rev`: a team renamed is not a new thing to alert about.
+      key: n.key, kind: n.type, channel: n.channel, title: titleOf(n.channel) ?? null, building: n.building ?? null, meeting: n.meeting ?? null,
       agent: n.agent, persona: n.persona ?? null, ...(n.type === 'permission' && n.tool ? { tool: n.tool } : {}),
       ...(n.type === 'nudge' ? { what: n.what ?? null } : {}),
       since: n.since ?? null, autopilot: auto,
@@ -7422,8 +7424,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     markNeeds(out, oldestWaiting(store, out));
     const auto = new Set();
     for (const c of out.channels) for (const d of c.desks) if (d.autopilot?.on) auto.add(deskKey(c.channel, d.agent));
+    const titles = store.floorTitles?.() ?? new Map();
     return pushSummary(out.needs, (channel, agent) => store.deskOperator?.(channel, agent)?.op ?? 'owner', {
-      autopilotOn: (channel, agent) => auto.has(deskKey(channel, agent)), present: presentNow(), walkAway: walkAwayOn(store),
+      autopilotOn: (channel, agent) => auto.has(deskKey(channel, agent)), titleOf: (channel) => titles.get(channel) ?? null, present: presentNow(), walkAway: walkAwayOn(store),
     });
   };
   router.get('/api/push/summary', (req, res) => {
