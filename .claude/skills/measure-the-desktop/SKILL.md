@@ -671,6 +671,41 @@ runs that disagree, where whichever wrote last decides for all of them.
 - **Two hosts rewriting one `~/.claude.json` at once** (both started in one tick, 12 rounds): a lost write in 4 rounds, healed by the start rescan about 50 ms later; an EPERM collision in 2, healed the same way. **Any process holding the file open** (Node `fs.openSync(f, 'r')`, or `[IO.File]::Open(path,'Open','Read','ReadWrite')` in a hidden PowerShell) makes writeJson's rename EPERM, leaves `.claude.json.<pid>` beside it, and the entry stays stale for as long as the file is held (still at 70 s). It heals at the next look after release (about 5 s); the next good write consumes the temp file. A host stopped while the file is held leaves its temp file for good. Its "could not be rewritten" line is said once per folder.
 - **Round-end clean-up on this PC.** The suites leave in `%TEMP%`: `orch-desktop-profile-*` (about 100 MB each), `orch-desktop-late-*`, `orch-squirrel-*` (and `-home-`, `-wait-`), `orch-appimage-*`, `orch-uninstall-desks-*`, `playwright-artifacts-*` (159 empty ones this round) and `playwright-transform-cache`. A scratch copy whose `node_modules` is a junction: `cmd /c rmdir` the junction first. Look for a process whose command line names the folder before deleting it.
 
+### What 0.19.12 taught on the Windows PC (core-windows, 2026-12-22)
+
+- **Claude Code 2.1.355's `claude mcp remove -s local`, run in `C:\…`**,
+  clears the entry under every spelling of the folder (`C:/…` and `c:/…`)
+  when the entries are identical, and only `C:/…` when they differ.
+  A put-back that keeps one spelling restores one of two (fixed in host/mcp.js,
+  localAsWritten/putBindingBack).
+- **Failing only `mcp add` on a real Claude Code**: put a wrapper in
+  ORCH_HOST_CLAUDE. It exits 1 on `mcp add` and passes every other call to
+  the real claude.exe. Under check-host's host-preload.mjs the wrapper must be
+  `#!/bin/sh\nexec "<node>" "<x.cjs>" "$@"`: the preload starts that shape as
+  node and refuses a .cmd. A host with no preload cannot run a sh file on
+  Windows (not measured as a .cmd). Rig: data/01912/move-fail-probe.mjs on
+  this PC (real board, host and claude.exe; both key orders).
+- **A signed-out scratch CLAUDE_CONFIG_DIR does not start a desk**: the
+  floor's /api/floor/chat answers 409 `signed_out`. Claude Code started
+  directly with the desk's flags still connects its MCP servers. Its init line
+  lists them (`orchestratinator: connected, source local`) before the turn
+  says "Not logged in". Rig: data/01912/init-on-putback.mjs.
+- **A pid written down is not a pid held.** A tee that logged its children's
+  pids, then ended every logged pid still alive at the end, ended two
+  processes that were most likely not its own: the children had exited
+  minutes before and Windows had given out their numbers again. End only a
+  ChildProcess still held (exitCode and signalCode null) or a pid whose start
+  time matches the one recorded.
+- **check-host sections lifted out of order**: "reading a conversation whole"
+  and "history across every desk" need "the session picker and reopening"
+  first (SESSION_B). With all three: 80 passed and 3 red, the same 3 on both
+  sides ("marked live", "held by the floor", "the desk's current one"). Those
+  three are green in an in-order run, so lifting causes them. `--whole`
+  stops at the file-symlink EPERM before History, so it never reaches it.
+- **A new test:host row that compares a settings file's entries** compares
+  them in name order: a put-back writes its entry after the ones left beside
+  it.
+
 ## VS Code on a Mac: which window took the link, and what opened
 
 `vscode-mac/` (0.18.6, 2026-12-12) presses the host's own `openInEditor` and

@@ -278,5 +278,47 @@
   "src/ui/app.js",
   "!(fm.search.hosts ?? []).some((h) => h.at && !h.error)) return '';",
   "!(fm.search.hosts ?? []).every((h) => h.at && !h.error)) return '';"
+ ],
+ [
+  "History held: the recent list calls a desk's own conversation an editor's",
+  "host",
+  "host/index.js",
+  "H.recentAcross(this.deskFolders(), { ours: this.ourPids() });",
+  "H.recentAcross(this.deskFolders());"
+ ],
+ [
+  "History held: the search process is not told which are the host's own",
+  "host",
+  "host/index.js",
+  "JSON.stringify({ desks: this.deskFolders(), query, deep, ours: [...this.ourPids()] })",
+  "JSON.stringify({ desks: this.deskFolders(), query, deep })"
+ ],
+ [
+  "History held: the search worker is not told which are the host's own",
+  "host",
+  "host/index.js",
+  "historyAsk: { desks: this.deskFolders(), query, deep, ours: [...this.ourPids()] } }",
+  "historyAsk: { desks: this.deskFolders(), query, deep } }"
+ ],
+ [
+  "History too long: one transcript that cannot be read ends the search",
+  "host",
+  "host/history.js",
+  "W.readTranscript(path, opts).catch(() => ({ ok: false }));",
+  "W.readTranscript(path, opts);"
+ ],
+ [
+  "History too long: a subagent's that cannot be read ends the search",
+  "host",
+  "host/history.js",
+  "const r = await read(sub.path, { via: sub.label });",
+  "const r = await W.readTranscript(sub.path, { via: sub.label });"
+ ],
+ [
+  "History too long: the one left out is counted as read",
+  "host",
+  "host/history.js",
+  "      if (!main.ok) continue;\n      files++;\n",
+  "      files++;\n      if (!main.ok) continue;\n"
  ]
 ]

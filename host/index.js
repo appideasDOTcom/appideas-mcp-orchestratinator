@@ -2111,7 +2111,7 @@ class Host {
     const requestId = item.payload?.request_id ?? null;
     const at = () => new Date().toISOString();
     try {
-      const rows = await H.recentAcross(this.deskFolders());
+      const rows = await H.recentAcross(this.deskFolders(), { ours: this.ourPids() });
       return this.emit({ type: 'history', kind: 'recent', request_id: requestId, at: at(), rows }, true);
     } catch (err) {
       warn(`recent conversations: ${err.message}`);
@@ -2176,7 +2176,7 @@ class Host {
       warn(`search: "${query}" ${how}${tail ? `: ${tail}` : ''}`);
       say({ rows: [], error: `the search ${how}${tail ? `: ${tail}` : ''}` });
     });
-    child.stdin.end(JSON.stringify({ desks: this.deskFolders(), query, deep }));
+    child.stdin.end(JSON.stringify({ desks: this.deskFolders(), query, deep, ours: [...this.ourPids()] }));
     return undefined;
   }
 
@@ -2189,7 +2189,7 @@ class Host {
   searchInWorker(query, deep, say) {
     let worker;
     try {
-      worker = new Worker(new URL('./history.js', import.meta.url), { workerData: { historyAsk: { desks: this.deskFolders(), query, deep } } });
+      worker = new Worker(new URL('./history.js', import.meta.url), { workerData: { historyAsk: { desks: this.deskFolders(), query, deep, ours: [...this.ourPids()] } } });
     } catch (err) {
       warn(`search: could not start — ${err.message}`);
       return say({ rows: [], error: `could not start the search: ${err.message}` });

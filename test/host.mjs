@@ -13,13 +13,14 @@
 // for work, the process per desk, the transcript tail, and the board's own
 // routes, which is where every row below reads its answer.
 //   npm run test:host
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync, symlinkSync, statSync, copyFileSync, linkSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { dialogCommand, hasDialog, startFor, readAnswer, pickIsStale, parentPort, readParentAnswer, askParent, dialogBackend, onPath, openFolderDialog } from '../host/dialog.js';
 import { ATTACHED_HEADER, withAttachments, heldNoteText, retentionDays, sweepUploads, fetchUpload, sendFile, grantOldUploads } from '../host/uploads.js';
 import { handedFileFor, handedFiles } from '../host/desk.js';
@@ -2852,6 +2853,11 @@ try {
     `${rec({ type: 'assistant', uuid: 'cs1', isSidechain: true, timestamp: '2026-09-08T09:00:05Z', message: { content: [{ type: 'text', text: 'C-SUBAGENT-SEARCHING' }] } })}\n`);
   writeFileSync(`${cPath.slice(0, -'.jsonl'.length)}/subagents/agent-s1.meta.json`, JSON.stringify({ description: 'Find the C thing', agentType: 'Explore' }));
   const readGetC = (id = SESSION_C, extra = '') => json(`/api/floor/read?channel=${CH}&agent=free&session=${id}${extra}`).then((r) => r.json());
+  // Its Claude Code running and between turns, so History below has an open
+  // conversation of the desk's own to say a word about.
+  const wakeForRead = await lastId();
+  await chat('free', 'awake for the reading');
+  assert(await until(async () => ((await newRows(wakeForRead)).some((r) => r.text === 'ECHO:awake for the reading') && deskOf(await floor(), 'free')?.working === false ? true : null), 15000), 'the fixture: the desk\'s Claude Code is running, its turn over');
   const deskBeforeRead = deskOf(await floor(), 'free')?.hosted;
   const pidBeforeRead = pidIn(REPO);
   const argvBeforeRead = argvLog().length;
@@ -2894,6 +2900,11 @@ try {
       const asked = await (await json('/api/floor/history/search', { query, deep })).json();
       return until(async () => { const g = await hGet(`search?id=${asked.id}`); return g.done ? g : null; }, 20000);
     };
+    // Another app's Claude Code on C meanwhile, for the word History says of
+    // an open conversation.
+    const DESKS = deskBeforeRead?.session_id;
+    const heldAs = (rows, id) => { const r = rows?.find((x) => x.id === id); return r ? [r.live, r.held] : null; };
+    rosterEntry(process.pid, REPO, SESSION_C, 'c-in-an-editor');
     const askedRecent = await (await json('/api/floor/history/recent', {})).json();
     eq(askedRecent.asked, ['Test Mac'], 'the floor asks the host for its recent conversations');
     const rec = await until(async () => { const g = await hGet('recent'); return g.hosts.find((h) => h.host_id === 'host-test-1')?.at ? g : null; }, 15000);
@@ -2904,7 +2915,12 @@ try {
     assert(order.length >= 3 && order.every((t, i) => i === 0 || order[i - 1] >= t), `most recently spoken in first — ${rec?.rows.map((r) => r.id.slice(0, 8)).join(', ')}`);
     eq(new Set((rec?.rows ?? []).map((r) => `${r.channel}/${r.agent}/${r.id}`)).size, rec?.rows.length, 'each conversation once, under the one desk its folder is');
 
+    eq([heldAs(rec?.rows, DESKS), heldAs(rec?.rows, SESSION_C)], [[true, 'floor'], [true, 'editor']],
+      'the conversation the desk is on is the floor\'s in the recent list, and one another app has open is the editor\'s (0.19.12)');
+
     let got = await search('c-last-word');
+    eq([heldAs(got?.rows, SESSION_C), heldAs((await search('awake for the reading'))?.rows, DESKS)], [[true, 'editor'], [true, 'floor']], 'and in a search the same');
+    dropRosterEntry(process.pid);
     eq([got?.rows.map((r) => `${r.id}:${r.channel}/${r.agent}:${r.hits}`), got?.rows[0]?.snippets.map((sn) => `${sn.role}|${sn.text}`)], [[`${SESSION_C}:${CH}/free:1`], ['assistant|C-LAST-WORD']],
       'a search finds what the agent said, whatever the case it is typed in, and quotes it');
     const hostLine = got?.hosts.find((h) => h.host_id === 'host-test-1');
@@ -2956,6 +2972,33 @@ try {
     const both = ask({ query: 'on' }).rows.map((r) => r.id);
     assert(both.includes(SESSION_C) && both.length >= 2 && both[0] !== SESSION_C, `a search that finds C and a conversation spoken in since lists the later one first — ${both.map((id) => id.slice(0, 8)).join(', ')}`);
     eq(ask({ query: 'on', max: 1 }).rows.map((r) => r.id), [both[0]], 'and cut to its limit it keeps that one, not the newest file');
+    // One transcript too long to be a string (1.5 GB measured) is left out of
+    // a search and the rest are answered (0.19.12). The read is stood in for,
+    // by a module loaded first: a file that size has no place in a suite.
+    const tooLong = `${FIX}/too-long.mjs`;
+    writeFileSync(tooLong, `import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+const real = fsp.readFile;
+fsp.readFile = async (p, ...a) => (String(p).endsWith(process.env.TOO_LONG)
+  ? { subarray: () => ({ toString() { throw Object.assign(new Error('Cannot create a string longer than 0x1fffffe8 characters'), { code: 'ERR_STRING_TOO_LONG' }); } }) }
+  : real(p, ...a));
+syncBuiltinESMExports();
+`);
+    const without = (name, body) => {
+      const r = spawnSync(process.execPath, ['--import', pathToFileURL(tooLong).href, 'host/history.js'], {
+        input: JSON.stringify({ desks: [{ channel: CH, agent: 'free', cwd: REPO }], ...body }),
+        env: { ...process.env, HOME, ORCH_HOST_CLAUDE: `${FIX}/claude`, TOO_LONG: name }, encoding: 'utf8',
+      });
+      try { return JSON.parse(r.stdout); } catch { return { error: r.stderr.trim().split('\n').pop() }; }
+    };
+    const all = ask({ query: 'on' });
+    const rest = without(`${SESSION_B}.jsonl`, { query: 'on' });
+    eq([rest.error ?? null, rest.rows?.map((r) => r.id), rest.files], [null, all.rows.map((r) => r.id).filter((id) => id !== SESSION_B), all.files - 1],
+      'a transcript too long to read is left out of a search and out of its count, and every other conversation is still answered');
+    assert(all.rows.some((r) => r.id === SESSION_B) && rest.rows?.length >= 1, 'the fixture: it had a match, and so has another');
+    const subLess = without('agent-s1.jsonl', { query: 'c-', deep: true });
+    eq([subLess.error ?? null, subLess.rows?.find((r) => r.id === SESSION_C)?.hits], [null, ask({ query: 'c-', deep: true }).rows.find((r) => r.id === SESSION_C).hits - 1],
+      'and a subagent\'s too long to read costs its own words only');
     const deskAfterSearch = deskOf(await floor(), 'free')?.hosted;
     eq([deskAfterSearch?.session_id, pidIn(REPO)], [deskBeforeRead?.session_id, pidBeforeRead], 'none of which moved the desk or its window');
   }
@@ -3468,6 +3511,11 @@ try {
     const awake = await lastId();
     await chat('free', 'awake for the searches');
     assert(await until(async () => ((await newRows(awake)).some((r) => r.text === 'ECHO:awake for the searches') && deskOf(await floor(), 'free')?.working === false ? true : null), 15000), 'the fixture: the desk\'s Claude Code is running, its turn over');
+    {
+      const onDesk = deskOf(await floor(), 'free')?.hosted?.session_id;
+      const mine = (await search('awake for the searches'))?.rows.find((r) => r.id === onDesk);
+      eq([mine?.live, mine?.held], [true, 'floor'], 'the conversation the desk is on is the floor\'s in a worker\'s search too (0.19.12)');
+    }
     eq(await twoSearches(), ['done with nothing, a newer search replaced this one', 'c-second-words: 1'], 'and one replaced by a newer search is answered as that, as the process\'s is');
     // A worker's process.argv[1] is history.js too, so the file's own "run as
     // a script" branch also ran in it, read an empty stdin and wrote a JSON

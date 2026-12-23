@@ -2843,6 +2843,15 @@ for i in $(seq 1 40); do curl -sf localhost:8787/health >/dev/null && break; sle
 curl -s localhost:8787/health
 ```
 
+### walk-history.sh: History and Sessions with the real host (0.19.12)
+
+About a minute, 12 rows, on mobile-scratch-board's board and host. The page
+checks answer History and Sessions themselves (answering-host.mjs), so they
+stayed green while every desk's own open conversation read "in your editor".
+Run it when `host/history.js`, `Host.search` or what Leave clears changes, and
+once in a copy without the change. If "still running when the second window
+searches" is red, the search was too quick: raise `BLOCKS`.
+
 ### check-open-in.mjs: the panel's "Open in… ▾" (0.18.6)
 
 `PORT=8935 CDP=9275 run-check-open-in.sh <dir>` (about 40 s). One

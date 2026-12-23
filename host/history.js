@@ -68,12 +68,15 @@ const byLastSpoken = (a, b) => (Date.parse(b.last_at ?? b.modified_at ?? '') || 
  * Every desk's conversations as the picker lists them, in one list, the most
  * recently spoken in first. Each row says which desk it belongs to — a
  * conversation is opened to read in its desk's panel, so a row that did not
- * say would be a title with nowhere to go.
+ * say would be a title with nowhere to go. `ours` is the pids of the Claude
+ * Codes this host runs (Host.ourPids), as the picker is given them: without
+ * it every open conversation, a desk's own among them, read "in your editor"
+ * (0.19.12, desktop-mac-mini).
  */
-export async function recentAcross(desks, { perDesk = RECENT_PER_DESK, max = HISTORY_MAX } = {}) {
+export async function recentAcross(desks, { perDesk = RECENT_PER_DESK, max = HISTORY_MAX, ours = new Set() } = {}) {
   const rows = [];
   for (const d of oneDeskPerFolder(desks)) {
-    for (const r of await W.sessionsIn(d.cwd, { limit: perDesk })) rows.push({ ...r, channel: d.channel, agent: d.agent });
+    for (const r of await W.sessionsIn(d.cwd, { limit: perDesk, ours })) rows.push({ ...r, channel: d.channel, agent: d.agent });
   }
   return rows.sort(byLastSpoken).slice(0, max);
 }
@@ -115,14 +118,21 @@ export function snippetOf(text, at, len, width = SNIPPET_CHARS) {
  * The match is a case-insensitive substring: no index, no ranking, no
  * operators. It is a search of 40,000 turns, and that is quick enough to
  * read all of them every time.
+ *
+ * A file that cannot be read is left out and the rest are answered: one of
+ * 1.5 GB is longer than a string may be ("Cannot create a string longer than
+ * 0x1fffffe8 characters"), and it ended the whole computer's search
+ * (0.19.12, desktop-mac-mini). `files` counts what was read, so it is not in
+ * the number the page gives.
  */
-export async function searchAcross(desks, query, { deep = false, max = HISTORY_MAX } = {}) {
+export async function searchAcross(desks, query, { deep = false, max = HISTORY_MAX, ours = new Set() } = {}) {
   const q = String(query ?? '').trim().toLowerCase();
   const started = Date.now();
   const rows = [];
   let files = 0;
   if (!q) return { rows, files, ms: 0 };
   const wanted = deep ? null : new Set(['user', 'assistant']);
+  const read = (path, opts) => W.readTranscript(path, opts).catch(() => ({ ok: false }));
   for (const d of oneDeskPerFolder(desks)) {
     const dir = W.projectDir(d.cwd);
     let count = 0;
@@ -130,15 +140,15 @@ export async function searchAcross(desks, query, { deep = false, max = HISTORY_M
     if (!count) continue;
     // The picker's rows for every file in the folder: the title, the times,
     // the branch and the model a result is drawn with.
-    for (const row of await W.sessionsIn(d.cwd, { limit: count })) {
-      files++;
+    for (const row of await W.sessionsIn(d.cwd, { limit: count, ours })) {
       const path = join(dir, `${row.id}.jsonl`);
-      const main = await W.readTranscript(path);
+      const main = await read(path);
       if (!main.ok) continue;
+      files++;
       const turns = [...main.turns];
       if (deep) {
         for (const sub of await W.subagentTranscripts(path, { metaGraceMs: 0 })) {
-          const r = await W.readTranscript(sub.path, { via: sub.label });
+          const r = await read(sub.path, { via: sub.label });
           if (r.ok) turns.push(...r.turns);
         }
       }
@@ -162,9 +172,10 @@ export async function searchAcross(desks, query, { deep = false, max = HISTORY_M
 async function answer(ask) {
   const desks = Array.isArray(ask.desks) ? ask.desks : [];
   const max = Number.isInteger(ask.max) && ask.max > 0 ? ask.max : HISTORY_MAX;
+  const ours = new Set(Array.isArray(ask.ours) ? ask.ours : []);
   return ask.op === 'recent'
-    ? { rows: await recentAcross(desks, { max }) }
-    : searchAcross(desks, ask.query, { deep: ask.deep === true, max });
+    ? { rows: await recentAcross(desks, { max, ours }) }
+    : searchAcross(desks, ask.query, { deep: ask.deep === true, max, ours });
 }
 
 /* Run as a worker thread: the same question in workerData, the answer posted

@@ -142,6 +142,8 @@ a host said about seats across a board restart.
 kept list at once, names the entries this round's edits broke, and exits 1 for
 them (0.19.3: four, found only because somebody asked; 141 older ones are in
 `docs/backlog.md`). Point them at the line as it stands and run them.
+An entry written in this round and broken later in it is not named, since it is
+not at the base commit: only the total goes up by one (0.19.12, 20 to 21).
 When a line one mutant removed has become two, the new entry removes both,
 or it tests less than it did (0.19.9, the rename list's "host's events").
 A list is written as JSON by a script, never by hand, then validated.
@@ -717,6 +719,15 @@ against the copy's own scratch board, one mutant at a time.
   weaken the board to make the page row bite.
 
 ## One section of the floor suite, and the last release both ways (0.19.2, 2026-12-14)
+
+**`host-cut.mjs` takes several sections of `test/host.mjs`** (0.19.12), for a
+row that leans on earlier ones; its header has the known needs. A mutant that
+"survived" there twice had not been reached: the cut had stopped at 4 and at
+170 rows of 62 and 394. Read the count before the verdict.
+
+`section-mutants.mjs` in a clone whose `node_modules` is a symlink stops with
+EEXIST: `.gitignore` has the folder, not a link. Add `node_modules` to that
+clone's `.git/info/exclude`.
 
 **`host-section.sh` does the same for `test/host.mjs`** (0.19.4): one section
 alone in a copy in about 16 s, where the whole suite takes eight minutes, or
