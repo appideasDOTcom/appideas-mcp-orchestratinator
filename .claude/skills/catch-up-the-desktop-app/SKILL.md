@@ -92,6 +92,14 @@ better-sqlite3 (`. scripts/node-floor.sh`).
   app he runs**: on 2026-12-02 it said "34 of 47 differ" (that copy was
   58a648f, a month old) while the installed app was exactly v0.17.3. It
   answers "what will the next build pack".
+- **`after-update-guest.sh [<version>]`**: the after-update read QA asks of a
+  Mac that is a guest on another board (the Mac mini, 0.19.12). It reads what
+  `installed-app-check.sh` does not: the app's signature, each guest host
+  since its newest start (its build, its desks, the conversation each was
+  resumed on, a leftover desk ended, failed requests) and the desk-pids
+  files. Needs neither a ref nor the desktop repo. The app's screens are
+  desktop-mac-mini's read. The Pi's is in **measure-a-real-window**'s
+  `linux-outside.md`, Windows' in **measure-the-desktop**.
 - **`installed-app-check.sh [<ref>] [<app>]`** — the question costmo asks
   after "I updated and reloaded the app". It reads the installed
   `/Applications/Orchestratinator.app`:

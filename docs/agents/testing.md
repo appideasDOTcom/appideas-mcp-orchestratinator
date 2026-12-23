@@ -660,3 +660,39 @@ operator's live floor.
   `syncBuiltinESMExports()` (`too-long.mjs` in `test/host.mjs`). For the
   real error by hand, `truncate -s 560m <file>` makes a sparse file past
   the longest string Node can hold.
+
+### A stopped host's poll, and runs for QA (0.19.12's QA round, core-mac-mini)
+
+- **"work under the new names after a restart still reaches the desk whose
+  rename failed" (`test:host`) can go red, rarely, and it is the rig.** Red
+  once in five whole runs on 2026-12-23. The rename section's proxy does not
+  end its request to the board when the host behind it exits, so the stopped
+  host's work poll stays open at the board. The row queues its message as
+  soon as the proxy has seen the new host register, which can be before the
+  board has handled that. The board's wake then gives the message to the dead
+  poll. The cure is one line in that proxy,
+  `res.on('close', () => up.destroy())`, put to the next version (QA, 18414).
+  `rename-row-race.mjs` (**mutate-in-a-copy**) makes the red certain, and
+  green with the cure.
+- **Who took a queued item is on its row.** `host_outbox.boot` is the run of
+  the host that took it. An item with `taken_at`, no `done_at` and the same
+  `boot` as the items before a restart went to the stopped host. While the
+  suite still runs, copy `data/host-<pid>.db` and its `-wal` and read the
+  copy: the suite removes them at its end.
+- **A cause is believed when it makes the red come and go.** The first guess
+  there (the old poll only held longer) stayed green when forced, and was
+  wrong: a new host's registration wakes that poll. Holding the registration
+  back 300 ms was red every time. Force the guess before reporting it.
+- **A chain asked for as a reading runs suite by suite from the start**, in
+  the order of package.json's `test`, so a red hides nothing after it. Say in
+  the report that it was not one `npm test`. On the mini all 17 suites took
+  about 18.5 minutes at load 2 to 6, with an iOS build beside them.
+- **A mutant "removed" by QA's order goes in a second copy**, not in the tree
+  whose hash was just proven: there is then nothing to put back.
+- **When QA gives another lane a row on your machine, take back what you
+  asked it to hold**, at once and by direct message. The mini's
+  phone build and Electron rows ran beside `test:host` with no red of theirs.
+- **Scratch goes when the round is closed, by literal absolute path**: no
+  loop, no variable in an `rm -rf`. Claude Code's safety check refused a
+  path built from variables, and a command it could not parse; the same
+  removal with literal paths ran. `lsof` first.

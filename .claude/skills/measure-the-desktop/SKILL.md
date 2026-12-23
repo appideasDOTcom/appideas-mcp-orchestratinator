@@ -674,8 +674,10 @@ runs that disagree, where whichever wrote last decides for all of them.
 ### What 0.19.12 taught on the Windows PC (core-windows, 2026-12-22)
 
 - **Claude Code 2.1.355's `claude mcp remove -s local`, run in `C:\…`**,
-  clears the entry under every spelling of the folder (`C:/…` and `c:/…`)
-  when the entries are identical, and only `C:/…` when they differ.
+  clears this server's entry under every spelling of the folder (`C:/…` and
+  `c:/…`), also when the two projects differ by another server beside it,
+  which it leaves. Only `C:/…` is cleared when the two `orchestratinator`
+  entries themselves differ (corrected in QA's round, 2026-12-23).
   A put-back that keeps one spelling restores one of two (fixed in host/mcp.js,
   localAsWritten/putBindingBack).
 - **Failing only `mcp add` on a real Claude Code**: put a wrapper in
@@ -721,6 +723,51 @@ runs that disagree, where whichever wrote last decides for all of them.
 - **A new test:host row that compares a settings file's entries** compares
   them in name order: a put-back writes its entry after the ones left beside
   it.
+
+### What 0.19.12's QA round taught on the Windows PC (core-windows, 2026-12-23)
+
+Tool gaps, found with the trees frozen and not fixed:
+
+- **check-host's default five sections stop at 0.19.12.** "work in hand when
+  the host stops" now calls `dialogLog()` and `pickAt()`, which "the host's
+  own folder dialog" section defines, so lifted alone it ends in a
+  ReferenceError after 50 green rows and check-host prints "RED: 1". Until
+  the defaults change: `--sections "a message with files attached|an
+  attachment that takes longer|a file that will not come|work finished in the
+  middle of a batch"` (50/0 on 0.19.12 and 0.19.11). Adding the folder-dialog
+  section does not help: its title is printed without the two-space indent,
+  so `--sections` finds nothing. Nothing on Windows reaches that section's
+  0.19.12 rows; `--whole` stops before them.
+- **check-host uses one scratch folder per commit**
+  (`%TEMP%\orch-host-this-<sha8>`), so a second run deletes the first one's
+  log. Run with `--keep` and copy `host-win.log` out first.
+- **check-core has no `--only <suite>`.** A red is rerun alone in the kept
+  copy: check-core's environment filter, `node test/<suite>.mjs`, count the
+  ✓ and ✗ rows. With another lane building (CPU at 100 for 3 minutes) floor,
+  service, autopilot and admin went red; alone, all four were green.
+- check-core's three `test:service` symlink swaps print "no longer has".
+  Expected since 0.19.11, whose suite handles win32 itself. They can come out.
+
+A real host and a real Claude Code on the PC:
+
+- **`windows/w-rows-01912.mjs <core copy with node_modules> [W2] [W3] [W3b] [W4]`**:
+  a folder filed under two spellings through rename, re-take and Leave (W2);
+  `.claude.json` held open by another program (W3, and W3b for the host's own
+  write); the tools rule under a second session's other spelling (W4). Real
+  board, host and claude.exe, a scratch HOME and config.
+- **host-preload.mjs refuses an .exe as ORCH_HOST_CLAUDE** ("spawn
+  C:/refused/not-here.exe ENOENT"). The rig's pass-through is the shape: a
+  `#!/bin/sh` file that execs node on a `.cjs`, which runs the real claude.exe.
+- **A host with no desks takes a moment to register.** A take sent at once
+  answers 409 `no_host`: ask again until the code changes.
+- **Run in `C:\…` or `c:\…`, Claude Code reads the `C:/…` entry.** An empty
+  `c:/…` key beside it is never seen. To read it: `claude mcp get
+  orchestratinator` in each working directory, on a scratch CLAUDE_CONFIG_DIR.
+- **Claude Code's own writes to `.claude.json` go through while another
+  process holds it open** (`fs.openSync(file, 'r')`). The host's rename in
+  `writeJson` gets EPERM in the same state.
+- In PowerShell `git rev-parse 'ef560c4^{tree}'` needs the quotes. A PR's head
+  without touching the tree: `git fetch origin pull/<n>/head`, then FETCH_HEAD.
 
 ## VS Code on a Mac: which window took the link, and what opened
 

@@ -729,6 +729,10 @@ row that leans on earlier ones; its header has the known needs. A mutant that
 EEXIST: `.gitignore` has the folder, not a link. Add `node_modules` to that
 clone's `.git/info/exclude`.
 
+**`rename-row-race.mjs`** makes one rare red of `test:host` certain, in a cut
+of its section (testing.md, "A stopped host's poll"). Copy its shape for
+another race: a switch that widens the gap, and one that is the cure.
+
 **`host-section.sh` does the same for `test/host.mjs`** (0.19.4): one section
 alone in a copy in about 16 s, where the whole suite takes eight minutes, or
 each mutant of a list against it. Only for a section that starts a host and
@@ -740,6 +744,14 @@ It prints only its verdict lines and stops after a red baseline, so a probe
 that logs from the copy shows nothing: append to a file
 (`fs.appendFileSync('/tmp/x.out', …)`). A control that needs its own
 mutation goes in a separate copy (core-mac-mini, 0.19.10 K5).
+It also runs from inside a copy that holds an edit not yet in the folder, and
+two sections run side by side when each has its own `TMPDIR` and
+`HOST_TEST_PORT` (0.19.12). QA's word is needed first in its round: a section
+is still `test:host`. **A host against a board that is not the suite's**, two
+boards at once included, needs only a small `http` server that answers
+register with `{ok: true, desks: []}` and work with `{work: []}`; copy it from
+"a second session of one name on two boards". The desks each host names are
+in the bodies of its registrations.
 
 ```
 .claude/skills/mutate-in-a-copy/host-section.sh "a file that will not come" \

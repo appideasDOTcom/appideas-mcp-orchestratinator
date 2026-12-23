@@ -476,8 +476,10 @@ ready 3:40). How:
 - **A production upload a lane says "stopped working" is read in its
   session record** (`~/.claude/projects/<repo>/<session>.jsonl`): the
   refusal's own words name the cause. In 0.19.11 it was Claude Code's
-  safety check, cured by an allow rule for the exact command in that
-  repo's `.claude/settings.json`. Not measured until the next go-live.
+  safety check. An allow rule for the exact command was added in each
+  repo's `.claude/settings.json`. At 0.19.12's go-live the desktop's
+  `publish.sh` ran at once; the service's `deploy.sh go` was refused twice
+  more, so **the rule alone is not enough** (the next heading).
 - **Messages go to one agent.** His rule for a room: a message for one
   agent is sent with `to`, and nobody answers unless asked. A broadcast is
   for the run slot, a ruling of his, and the closing ask.
@@ -617,6 +619,47 @@ review; the Lead's part was three things.
 - **A wrong line in another lane's close is corrected in the room** from the
   plan file (the phone's "costmo hasn't looked at build 9": he had, 6:15
   that morning). QA lists the 0.19.6 items to him once from those lines.
+
+### What 0.19.12's QA round added (2026-12-23, kickoff to published in about two hours)
+
+- **Bring the answers to QA's first four questions with "ready for QA".** It
+  asked core at once for: every behaviour change a customer can see; what the
+  walks did NOT include; the go-live order with old beside new; and which
+  looks costmo still owes. Each came from the plan file, the diff since the
+  last tag and the other repos' contracts.
+- **Two gaps the round should have closed itself, both in the mix of old and
+  new.** (1) Nobody had run the phone app that is in the stores against the
+  new service and board, though it is every customer's phone until the store
+  release. (2) "0.19.11 stays signed in through the outage" had been walked,
+  and it was true and not enough: after a service **restart** with
+  appideas.com unreadable, a connected computer was refused, stopped dialing
+  and told a paying customer to buy a plan, until someone pressed Try again.
+  So an outage walk is: connected first, the service restarted while the
+  outage stands, then 90 s untouched after it ends. "Stays signed in" is not
+  "comes back by itself".
+- **At go-live, read that appideas.com answers just before the service's
+  deploy**, and never upload the theme at the same moment.
+- **A test-only fix and a product fix are two patches.** Test only: the
+  desktop's pin stays and it goes in. Product: the pin moves and the desktop
+  is rebuilt, so costmo rules on it. Send the second as "on top of the
+  first", each with its sha256 and tree. L1 was in the commit two hours later;
+  L3's cure was dropped at no cost.
+- **Say when a fix is this version or never.** L3 could only help at the
+  first start after this update, so "next version" was not a real choice, and
+  that sentence is what costmo decided on.
+- **After the order, the patch waits outside the folder** until QA says apply.
+  Then prove the folder's tree with a throwaway index, and touch nothing
+  tracked until the merge.
+- **Production deploys at a release are the lane's own step, run on QA's GO.**
+  costmo, relayed by QA (18515): "as a human, I am a very poor choice for a
+  CD step". QA running one for a lane was ruled out of its lane. If Claude
+  Code refuses: send QA the refusal's exact words, try no other route. Read
+  `~/.claude/settings.json` too: an auto-mode block written for another
+  folder ("CI/CD deploy targets: None configured") was one cause. The line
+  went through only after costmo's yes was typed in the lane's own window;
+  which of the two cured it is not known.
+- **As the room's former lead you are still notified of other lanes'
+  broadcasts.** Read each, answer only a question put to core.
 
 ## Done
 
