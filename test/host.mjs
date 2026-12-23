@@ -2476,55 +2476,6 @@ try {
     rmSync(LINK, { force: true });
     rmSync(REAL, { recursive: true, force: true });
   }
-  console.log('\n  one folder under two spellings (Windows)');
-  {
-    const take = (body) => json('/api/floor/desk', body);
-    // One folder under two spellings in Claude Code's settings file (0.19.12,
-    // read on costmo's PC in 0.19.11: `C:/…` and `c:/…`, the second written
-    // by VS Code's Claude Code). `claude mcp` reaches the one spelled as the
-    // folder is, and a re-take, a rename and Leave left the other naming the
-    // old binding: the folder was found again as the desk it had been. A host
-    // of its own under ORCH_HOST_PLATFORM=win32, where both spellings are one
-    // folder; the other spelling also holds an entry for another board,
-    // which each of the three leaves as it is.
-    const SP = `${FIX}/spell`;
-    const SPC = `${FIX}/spell-cfg`;
-    const SCH = 'host-test-spell';
-    const dir = `${SP}/desk`;
-    for (const d of [SP, SPC]) rmSync(d, { recursive: true, force: true });
-    mkdirSync(dir, { recursive: true }); mkdirSync(SPC, { recursive: true });
-    const file = `${SPC}/.claude.json`;
-    const other = dir.replace(/\\/g, '/').toUpperCase();
-    const server = (url, agent, key) => ({ type: 'http', url, headers: { 'X-Channel': SCH, 'X-Agent': agent, 'X-Orchestratinator-Key': key } });
-    const THEIRS = server('http://127.0.0.1:9922/mcp', 'spell-x', 'their-key');
-    writeFileSync(file, JSON.stringify({ projects: {
-      [dir]: { mcpServers: { orchestratinator: server(`${HOST}/mcp`, 'spell-a', KEY) } },
-      [other]: { mcpServers: { orchestratinator: server(`${HOST}/mcp`, 'spell-a', KEY), elsewhere: THEIRS } },
-    } }, null, 2));
-    const at = (k) => Object.fromEntries(Object.entries(JSON.parse(readFileSync(file, 'utf8')).projects?.[k]?.mcpServers ?? {}).map(([n, s]) => [n, `${s.url} ${s.headers['X-Channel']}/${s.headers['X-Agent']} ${s.headers['X-Orchestratinator-Key']}`]));
-    const as = (agent) => `${HOST}/mcp ${SCH}/${agent} ${KEY}`;
-    const theirs = `http://127.0.0.1:9922/mcp ${SCH}/spell-x their-key`;
-    const onSp = async (agent) => (await floor()).channels.find((c) => c.channel === SCH)?.desks.find((d) => d.agent === agent) ?? null;
-    const sh = startHost('host-spell', { ORCH_HOST_PLATFORM: 'win32', ORCH_HOST_ROOTS: SP, CLAUDE_CONFIG_DIR: SPC, ORCH_HOST_SEATS: `${FIX}/spell-seats`, ORCH_HANDED_FILE: `${FIX}/spell-handed.json`, ORCH_DESK_PIDS_DIR: `${FIX}/spell-pids`, ORCH_HOST_HEARTBEAT_MS: '700' });
-    try {
-      assert(await until(async () => ((await onSp('spell-a'))?.hosted?.live ? true : null), 20000), 'the fixture: a folder bound under two spellings is one desk on a Windows host', sh.log.slice(-600));
-      const moved = await take({ host_id: 'host-spell', path: resolve(dir), channel: SCH, agent: 'spell-b', open: false });
-      eq([moved.status, (await moved.json()).mode], [200, 'move'], 'the fixture: taken again under another agent');
-      assert(await until(async () => ((await onSp('spell-b'))?.hosted?.live ? true : null), 20000), 'the fixture: the desk registers under the new agent');
-      eq([at(dir), at(other)], [{ orchestratinator: as('spell-b') }, { orchestratinator: as('spell-b'), elsewhere: theirs }], 'Windows: a re-take writes the new binding under both spellings of the folder, and the entry there for another board is left as it is');
-      eq((await json('/api/admin/rename/agent', { channel: SCH, agent: 'spell-b', to: 'spell-c' })).status, 200, 'the fixture: renamed on the board');
-      const renamed = await until(() => (at(dir).orchestratinator === as('spell-c') && at(other).orchestratinator === as('spell-c') ? true : null), 15000);
-      eq([!!renamed, at(dir), at(other)], [true, { orchestratinator: as('spell-c') }, { orchestratinator: as('spell-c'), elsewhere: theirs }], 'Windows: a rename rewrites both spellings, and leaves the other board\'s entry');
-      eq((await json('/api/floor/desk/leave', { channel: SCH, agent: 'spell-c' })).status, 200, 'the fixture: left');
-      assert(await until(async () => ((await onSp('spell-c'))?.hosted?.state === 'offline' ? true : null), 20000), 'Windows: Leave takes the desk off the floor');
-      await sleep(2000);
-      eq([at(dir), at(other), (await onSp('spell-c'))?.hosted?.state ?? null], [{}, { elsewhere: theirs }, 'offline'], 'Windows: Leave removes this board\'s entry under both spellings, so the folder is not found again as the desk at the next looks, and the other board\'s entry stays');
-    } finally {
-      await new Promise((done) => { if (sh.exitCode !== null || sh.signalCode !== null) return done(); sh.once('exit', done); sh.kill('SIGTERM'); });
-      for (const d of [SP, SPC, `${FIX}/spell-seats`, `${FIX}/spell-pids`]) rmSync(d, { recursive: true, force: true });
-      rmSync(`${FIX}/spell-handed.json`, { force: true });
-    }
-  }
 
   /* ── releasing a folder from another instance ───────────────────────────────
    * A folder bound to another instance, taken here because the take names
@@ -4245,6 +4196,58 @@ try {
     await sleep(300);
   }
 
+  // Here, after History, and not beside the other takes: this section runs a
+  // host of its own, which the board still counts as answering for a minute
+  // after it stops, and History's first row counts the hosts that answer.
+  console.log('\n  one folder under two spellings (Windows)');
+  {
+    const take = (body) => json('/api/floor/desk', body);
+    // One folder under two spellings in Claude Code's settings file (0.19.12,
+    // read on costmo's PC in 0.19.11: `C:/…` and `c:/…`, the second written
+    // by VS Code's Claude Code). `claude mcp` reaches the one spelled as the
+    // folder is, and a re-take, a rename and Leave left the other naming the
+    // old binding: the folder was found again as the desk it had been. A host
+    // of its own under ORCH_HOST_PLATFORM=win32, where both spellings are one
+    // folder; the other spelling also holds an entry for another board,
+    // which each of the three leaves as it is.
+    const SP = `${FIX}/spell`;
+    const SPC = `${FIX}/spell-cfg`;
+    const SCH = 'host-test-spell';
+    const dir = `${SP}/desk`;
+    for (const d of [SP, SPC]) rmSync(d, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true }); mkdirSync(SPC, { recursive: true });
+    const file = `${SPC}/.claude.json`;
+    const other = dir.replace(/\\/g, '/').toUpperCase();
+    const server = (url, agent, key) => ({ type: 'http', url, headers: { 'X-Channel': SCH, 'X-Agent': agent, 'X-Orchestratinator-Key': key } });
+    const THEIRS = server('http://127.0.0.1:9922/mcp', 'spell-x', 'their-key');
+    writeFileSync(file, JSON.stringify({ projects: {
+      [dir]: { mcpServers: { orchestratinator: server(`${HOST}/mcp`, 'spell-a', KEY) } },
+      [other]: { mcpServers: { orchestratinator: server(`${HOST}/mcp`, 'spell-a', KEY), elsewhere: THEIRS } },
+    } }, null, 2));
+    const at = (k) => Object.fromEntries(Object.entries(JSON.parse(readFileSync(file, 'utf8')).projects?.[k]?.mcpServers ?? {}).map(([n, s]) => [n, `${s.url} ${s.headers['X-Channel']}/${s.headers['X-Agent']} ${s.headers['X-Orchestratinator-Key']}`]));
+    const as = (agent) => `${HOST}/mcp ${SCH}/${agent} ${KEY}`;
+    const theirs = `http://127.0.0.1:9922/mcp ${SCH}/spell-x their-key`;
+    const onSp = async (agent) => (await floor()).channels.find((c) => c.channel === SCH)?.desks.find((d) => d.agent === agent) ?? null;
+    const sh = startHost('host-spell', { ORCH_HOST_PLATFORM: 'win32', ORCH_HOST_ROOTS: SP, CLAUDE_CONFIG_DIR: SPC, ORCH_HOST_SEATS: `${FIX}/spell-seats`, ORCH_HANDED_FILE: `${FIX}/spell-handed.json`, ORCH_DESK_PIDS_DIR: `${FIX}/spell-pids`, ORCH_HOST_HEARTBEAT_MS: '700' });
+    try {
+      assert(await until(async () => ((await onSp('spell-a'))?.hosted?.live ? true : null), 20000), 'the fixture: a folder bound under two spellings is one desk on a Windows host', sh.log.slice(-600));
+      const moved = await take({ host_id: 'host-spell', path: resolve(dir), channel: SCH, agent: 'spell-b', open: false });
+      eq([moved.status, (await moved.json()).mode], [200, 'move'], 'the fixture: taken again under another agent');
+      assert(await until(async () => ((await onSp('spell-b'))?.hosted?.live ? true : null), 20000), 'the fixture: the desk registers under the new agent');
+      eq([at(dir), at(other)], [{ orchestratinator: as('spell-b') }, { orchestratinator: as('spell-b'), elsewhere: theirs }], 'Windows: a re-take writes the new binding under both spellings of the folder, and the entry there for another board is left as it is');
+      eq((await json('/api/admin/rename/agent', { channel: SCH, agent: 'spell-b', to: 'spell-c' })).status, 200, 'the fixture: renamed on the board');
+      const renamed = await until(() => (at(dir).orchestratinator === as('spell-c') && at(other).orchestratinator === as('spell-c') ? true : null), 15000);
+      eq([!!renamed, at(dir), at(other)], [true, { orchestratinator: as('spell-c') }, { orchestratinator: as('spell-c'), elsewhere: theirs }], 'Windows: a rename rewrites both spellings, and leaves the other board\'s entry');
+      eq((await json('/api/floor/desk/leave', { channel: SCH, agent: 'spell-c' })).status, 200, 'the fixture: left');
+      assert(await until(async () => ((await onSp('spell-c'))?.hosted?.state === 'offline' ? true : null), 20000), 'Windows: Leave takes the desk off the floor');
+      await sleep(2000);
+      eq([at(dir), at(other), (await onSp('spell-c'))?.hosted?.state ?? null], [{}, { elsewhere: theirs }, 'offline'], 'Windows: Leave removes this board\'s entry under both spellings, so the folder is not found again as the desk at the next looks, and the other board\'s entry stays');
+    } finally {
+      await new Promise((done) => { if (sh.exitCode !== null || sh.signalCode !== null) return done(); sh.once('exit', done); sh.kill('SIGTERM'); });
+      for (const d of [SP, SPC, `${FIX}/spell-seats`, `${FIX}/spell-pids`]) rmSync(d, { recursive: true, force: true });
+      rmSync(`${FIX}/spell-handed.json`, { force: true });
+    }
+  }
   /* ── two hosts of one id, each with a config file of its own (0.19.12) ──────
    * The app gives each joined board's host its own config file and one id
    * per operator, so a computer joined to two boards of one operator had two

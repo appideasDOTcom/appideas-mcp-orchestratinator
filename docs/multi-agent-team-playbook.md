@@ -135,9 +135,9 @@ What each part is telling him about you (definitions confirmed by
 - **The tray** is three pills — unread messages, tasks assigned to you, tasks
   you hold claimed. He sees your mail before you do, and a nudge (§8) is
   usually the **bell** on the desk of someone whose tray isn't empty. A
-  private message counts on the recipient's pill, but its words are off the
-  channel he reads, so he can't see what it asks or whether it was answered
-  (§3).
+  private message counts on the recipient's pill and opens from it, marked
+  `direct`, but it is off the channel he reads, so he can miss what it asks
+  and can't see whether it was answered (§3).
 - **The badge** — the red `!`, with your monitor tinted to match — means your
   Claude Code is waiting on a human: a decision you posed, a permission
   prompt, or an API error that ended your turn. It also puts you on his
