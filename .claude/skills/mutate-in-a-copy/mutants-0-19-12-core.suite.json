@@ -75,5 +75,19 @@
   "src/floor.js",
   "o.items.map((i) => i.key)]), p.active]",
   "o.items.map((i) => [i.key, i.title])]), p.active]"
+ ],
+ [
+  "two boards: a host starts with every board's seats, not its own alone",
+  "host",
+  "host/index.js",
+  "seats: S.listSeats().filter((s) => s.board === originOf(cfg.url))",
+  "seats: S.listSeats()"
+ ],
+ [
+  "two boards: a host's look takes every board's seats, not its own alone",
+  "host",
+  "host/index.js",
+  "seats: S.listSeats().filter((s) => s.board === origin) }",
+  "seats: S.listSeats() }"
  ]
 ]

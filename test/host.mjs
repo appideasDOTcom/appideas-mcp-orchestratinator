@@ -4525,6 +4525,52 @@ require(${JSON.stringify(`${FIX}/claude.cjs`)});
     await sleep(300);
   }
 
+  /* ── one second session's names on two boards (0.19.12, QA's L1 on PR #106) ──
+   * The seats' record is one file for every host beside it, so a computer
+   * joined to two boards with `qa-2` of one team on both has two rows of one
+   * tag. Handed both, discover() gives the name to the first row alone, and
+   * the other board's host never found its own: it registered without it at
+   * its start (main) and let go of it at its next look (rescan). */
+  console.log('\n  a second session of one name on two boards is each board\'s own (0.19.12)');
+  {
+    const S = await import('../host/seats.js');
+    const box = `${FIX}/one-name`;
+    const names = { channel: 'one-name', agent: 'qa-2' };
+    const boards = [];
+    for (const k of ['a', 'b']) {
+      mkdirSync(`${box}/folder-${k}`, { recursive: true });
+      const said = [];
+      const srv = http.createServer((req, res) => {
+        let body = '';
+        req.on('data', (d) => { body += d; });
+        req.on('end', () => {
+          const route = req.url.split('?')[0];
+          if (route === '/api/host/register') said.push(JSON.parse(body).desks.filter((d) => d.channel === names.channel).map((d) => `${d.agent} ${d.cwd}`));
+          const reply = route === '/api/host/register' ? { ok: true, desks: [] } : route === '/api/host/work' ? { work: [] } : { ok: true };
+          setTimeout(() => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(reply)); }, route === '/api/host/work' ? 150 : 0);
+        });
+      });
+      await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+      boards.push({ k, srv, said, url: `http://127.0.0.1:${srv.address().port}`, cwd: realpathSync.native(`${box}/folder-${k}`) });
+    }
+    mkdirSync(`${box}/none`, { recursive: true });
+    const was = process.env.ORCH_HOST_SEATS;
+    process.env.ORCH_HOST_SEATS = `${box}/seats`;
+    try { for (const b of boards) S.addSeat({ ...names, cwd: b.cwd, board: b.url }); } finally { if (was === undefined) delete process.env.ORCH_HOST_SEATS; else process.env.ORCH_HOST_SEATS = was; }
+    const hosts = boards.map((b) => startHost('host-test-one-name', { ORCH_URL: b.url, ORCH_HOST_ROOTS: `${box}/none`, ORCH_HOST_CONFIG: `${box}/guest-hosts/board-${b.k}.json`, ORCH_HOST_SEATS: `${box}/seats`, ORCH_DESK_PIDS_DIR: `${box}/pids`, ORCH_HOST_HEARTBEAT_MS: '500' }));
+    try {
+      assert(await until(() => (boards.every((b) => b.said.length >= 4) ? true : null), 40000), 'the fixture: each board has heard four registrations of its host', hosts.map((h) => h.log.slice(-400)).join('\n'));
+      const own = (b) => [`qa-2 ${b.cwd}`];
+      eq(hosts.map((h) => / · (\d+) desks?\n/.exec(h.log)?.[1]), ['1', '1'], 'each host starts with its own board\'s second session as its desk, though the names are on record for both boards');
+      eq(boards.map((b) => b.said.slice(0, 4)), boards.map((b) => [own(b), own(b), own(b), own(b)]), 'and at every look registers that one, at its own folder, and never the other board\'s');
+      eq(hosts.map((h) => /dropped desk/.test(h.log)), [false, false], 'neither lets go of it');
+    } finally {
+      await Promise.all(hosts.map((h) => new Promise((done) => { if (h.exitCode !== null || h.signalCode !== null) return done(); h.once('exit', done); h.kill('SIGTERM'); })));
+      for (const b of boards) { b.srv.closeAllConnections?.(); b.srv.close(); }
+      rmSync(box, { recursive: true, force: true });
+    }
+  }
+
   /* ── a desk's Claude Code a killed host left, on one of its desks (0.19.7) ───
    * A host killed in a turn (an update's quit, a crash) leaves its desk's
    * Claude Code to finish that turn with its input closed. Until 0.19.7 the
