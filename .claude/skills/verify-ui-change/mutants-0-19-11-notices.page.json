@@ -8,13 +8,13 @@
  [
   "notices: only a lead's is left out, a room's is drawn",
   "src/ui/floor.js",
-  "    return t?.role === 'context' && (t.tool_name === 'meeting-room' || t.tool_name === 'meeting-lead');",
-  "    return t?.role === 'context' && t.tool_name === 'meeting-lead';"
+  "    return t?.role === 'context' && (t.tool_name === 'meeting-room' || t.tool_name === 'meeting-lead' || t.tool_name === 'other-sessions');",
+  "    return t?.role === 'context' && (t.tool_name === 'meeting-lead' || t.tool_name === 'other-sessions');"
  ],
  [
   "notices: only a room's is left out, a lead's is drawn",
   "src/ui/floor.js",
-  "    return t?.role === 'context' && (t.tool_name === 'meeting-room' || t.tool_name === 'meeting-lead');",
-  "    return t?.role === 'context' && t.tool_name === 'meeting-room';"
+  "    return t?.role === 'context' && (t.tool_name === 'meeting-room' || t.tool_name === 'meeting-lead' || t.tool_name === 'other-sessions');",
+  "    return t?.role === 'context' && (t.tool_name === 'meeting-room' || t.tool_name === 'other-sessions');"
  ]
 ]

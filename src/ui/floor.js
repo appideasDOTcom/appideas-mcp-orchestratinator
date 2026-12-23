@@ -6940,6 +6940,19 @@
   }
 
   /**
+   * What one desk's copy of a message says, to tell the copies of one message
+   * by (meetingItems): the words, and each file by its upload's id and name.
+   * The list under the words is the host's own and differs from desk to desk:
+   * "Attached by the operator:" at the sender's own, "Attached by <name>:" at
+   * another operator's, each with its own computer's folder in the path. By
+   * the text whole, a room message with a file was drawn twice (0.19.12).
+   */
+  function meetSaid(t) {
+    const { text, files } = splitAttached(spokenText(t));
+    return [meetSquash(text), ...files.map((f) => f.path.split(/[\\/]/).slice(-2).join('/'))].join('\n');
+  }
+
+  /**
    * Where a message from the room stands on one desk, read off what that
    * desk wrote — never off the room's own send (CLAUDE.md: a delivery is what
    * the window recorded). `e` is the desk's entry, the shape nudgePlan makes
@@ -7055,7 +7068,7 @@
   // agent's turns, filed and served (/api/floor/turns), and are drawn in
   // neither a desk's chat nor a room.
   function agentsOnly(t) {
-    return t?.role === 'context' && (t.tool_name === 'meeting-room' || t.tool_name === 'meeting-lead');
+    return t?.role === 'context' && (t.tool_name === 'meeting-room' || t.tool_name === 'meeting-lead' || t.tool_name === 'other-sessions');
   }
   function meetingItems(parts, sends, notes, groupMs = MEET_GROUP_MS) {
     const items = [];
@@ -7089,7 +7102,7 @@
       // sender's own desk's copy has none, so by the text one room message
       // was drawn twice wherever a room held desks of two operators (QA's
       // 0.19.11 round, fix 2).
-      const words = meetSquash(spokenText(u.t));
+      const words = meetSaid(u.t);
       const at = Date.parse(u.t.created_at ?? '') || 0;
       const g = groups.find((x) => x.words === words && !x.agents.includes(u.agent) && Math.abs(at - x.at) <= groupMs);
       if (g) { g.agents.push(u.agent); g.turns.push(u.t); } else groups.push({ words, at, agents: [u.agent], turns: [u.t] });

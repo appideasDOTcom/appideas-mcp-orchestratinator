@@ -56,7 +56,7 @@
  */
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { claudeConfigPath, folderKeyIn, header, isUnder, originOf } from './identity.js';
+import { claudeConfigPath, folderKeyIn, folderKeysIn, header, isUnder, originOf } from './identity.js';
 import { canonical, CLAUDE as FOUND } from './claude.js';
 import { claudeCommand } from './plan.js';
 import { bounded } from './exec.js';
@@ -146,6 +146,10 @@ export async function mcpRemove(dir, name = SERVER_NAME) {
  * the callers look again afterwards, as they do after the CLI.
  */
 export function editLocalEntry(dir, name, to = null, file = claudeConfigPath()) {
+  return onceMore(() => editLocalEntryOnce(dir, name, to, file));
+}
+
+function editLocalEntryOnce(dir, name, to, file) {
   let raw;
   let json;
   try {
@@ -177,9 +181,66 @@ export function editLocalEntry(dir, name, to = null, file = claudeConfigPath()) 
   try {
     writeJson(file, json, raw);
   } catch (e) {
-    return { ok: false, error: `${file} could not be written (${e.code ?? e.message})` };
+    return { ok: false, code: e.code, error: `${file} could not be written (${e.code ?? e.message})` };
   }
   return { ok: true, changed: true };
+}
+
+/**
+ * One edit, made in every spelling `dir` is filed under (folderKeysIn): on
+ * Windows Claude Code's settings file can hold one folder as `C:/…` and as
+ * `c:/…`, and `claude mcp` and editLocalEntry each reach one of them. The
+ * other kept the old names or key: after a rename, a re-take or Leave the
+ * folder was still found as the desk it was (atFolder reads either), and a
+ * window reading that spelling connected with the old binding.
+ *
+ * Each orchestratinator entry under each spelling is passed to `test` in
+ * localEntries' shape, and only an entry it passes is changed, so an entry
+ * naming another board is left as it is. `to` null removes it; otherwise
+ * each of `url`, `channel`, `agent` and `key` that `to` names is written and
+ * nothing else of the entry changes. An entry that already reads so is not
+ * counted, and the file is written once, only when something changed.
+ */
+export function editEverySpelling(dir, test, to = null, file = claudeConfigPath()) {
+  return onceMore(() => editEverySpellingOnce(dir, test, to, file));
+}
+
+function editEverySpellingOnce(dir, test, to, file) {
+  let raw;
+  let json;
+  try {
+    raw = readFileSync(file, 'utf8');
+    json = JSON.parse(raw);
+  } catch (e) {
+    return { ok: false, error: `${file} could not be read (${e.code ?? e.message})` };
+  }
+  let changed = 0;
+  for (const at of folderKeysIn(json?.projects, dir)) {
+    const servers = json.projects[at]?.mcpServers;
+    if (!servers || typeof servers !== 'object') continue;
+    for (const [name, s] of Object.entries(servers)) {
+      const h = s?.headers && typeof s.headers === 'object' ? s.headers : null;
+      const channel = header(h, 'X-Channel');
+      const agent = header(h, 'X-Agent');
+      if (!(channel && agent && typeof s.url === 'string')) continue;
+      if (!test({ name, at, board: originOf(s.url), channel, agent, url: s.url, key: header(h, 'X-Orchestratinator-Key') ?? null })) continue;
+      if (!to) { delete servers[name]; changed++; continue; }
+      const keyOf = (want) => Object.keys(h).find((k) => k.toLowerCase() === want.toLowerCase()) ?? want;
+      const was = JSON.stringify(s);
+      if (typeof to.url === 'string') s.url = to.url;
+      for (const [field, hdr] of [['channel', 'X-Channel'], ['agent', 'X-Agent'], ['key', 'X-Orchestratinator-Key']]) {
+        if (typeof to[field] === 'string' && to[field]) h[keyOf(hdr)] = to[field];
+      }
+      if (JSON.stringify(s) !== was) changed++;
+    }
+  }
+  if (!changed) return { ok: true, changed };
+  try {
+    writeJson(file, json, raw);
+  } catch (e) {
+    return { ok: false, code: e.code, error: `${file} could not be written (${e.code ?? e.message})` };
+  }
+  return { ok: true, changed };
 }
 
 /**
@@ -222,9 +283,70 @@ export function dropProjectEntry(dir, { origin, channel = null, agent = null, al
   if (removed.length) {
     for (const name of removed) delete servers[name];
     const indent = /^([ \t]+)"/m.exec(raw)?.[1] ?? '  ';
-    writeFileSync(file, JSON.stringify(json, null, indent) + (raw.endsWith('\n') ? '\n' : ''));
+    const left = JSON.stringify(json, null, indent) + (raw.endsWith('\n') ? '\n' : '');
+    writeFileSync(file, left);
+    return { ok: true, removed, kept, foreign, was: raw, left };
   }
   return { ok: true, removed, kept, foreign };
+}
+
+/** One local-scope entry filed under `dir` itself, whole and as written, and
+ *  every spelling of the folder that holds that same entry (folderKeysIn), or
+ *  null: what a bind keeps before it removes the entry (putBindingBack). On
+ *  Windows `claude mcp remove` (2.1.355) clears the entry under each spelling
+ *  holding the same one, so one kept spelling put back one of two (0.19.12,
+ *  measured on the PC). */
+export function localAsWritten(dir, name = SERVER_NAME, file = claudeConfigPath()) {
+  try {
+    const projects = JSON.parse(readFileSync(file, 'utf8'))?.projects;
+    const entry = projects?.[folderKeyIn(projects, dir)]?.mcpServers?.[name] ?? null;
+    if (!entry) return null;
+    const same = JSON.stringify(entry);
+    const keys = folderKeysIn(projects, dir).filter((k) => JSON.stringify(projects[k]?.mcpServers?.[name] ?? null) === same);
+    return { entry, keys };
+  } catch { return null; }
+}
+
+/**
+ * Put a folder's old binding back after a bind that could not write the new
+ * one (Host.bind): the local-scope entry whole, under every spelling that
+ * held it (`local`, localAsWritten; null takes away one the failed add left,
+ * under the folder's first spelling), and the `.mcp.json` byte for byte,
+ * unless something else has written that file since (`project`, what
+ * dropProjectEntry answered). Written to the file and not through `claude
+ * mcp add`: that command failing is why this runs.
+ */
+export function putBindingBack(dir, { local = null, project = null }, file = claudeConfigPath()) {
+  const r = onceMore(() => {
+    try {
+      const raw = readFileSync(file, 'utf8');
+      const json = JSON.parse(raw);
+      const want = local?.entry ?? null;
+      const keys = local?.keys?.length ? local.keys : [folderKeyIn(json.projects, dir) ?? dir];
+      let changed = false;
+      for (const key of keys) {
+        const now = json.projects?.[key]?.mcpServers?.[SERVER_NAME] ?? null;
+        if (JSON.stringify(now) === JSON.stringify(want)) continue;
+        const at = ((json.projects ??= {})[key] ??= {});
+        const servers = (at.mcpServers ??= {});
+        if (want) servers[SERVER_NAME] = want; else delete servers[SERVER_NAME];
+        changed = true;
+      }
+      if (changed) writeJson(file, json, raw);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, code: e.code, error: `${file} could not be written (${e.code ?? e.message})` };
+    }
+  });
+  if (!r.ok || project?.was === undefined) return r;
+  const at = join(dir, '.mcp.json');
+  try {
+    if (readFileSync(at, 'utf8') !== project.left) return { ok: false, error: `${at} has changed since` };
+    writeFileSync(at, project.was);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: `${at} could not be written (${e.code ?? e.message})` };
+  }
 }
 
 /**
@@ -314,15 +436,32 @@ export function boardToolRule(name = SERVER_NAME) { return `mcp__${name}`; }
 const SETTINGS_FILE = 'settings.local.json';
 const settingsAt = (dir) => join(dir, '.claude', SETTINGS_FILE);
 const readRecord = (record) => { try { return JSON.parse(readFileSync(record, 'utf8')) ?? {}; } catch { return {}; } };
+/** The file's text now, or '' when it is not there: what a write that read
+ *  nothing (raw '') expects to find. */
+const readOr = (f) => { try { return readFileSync(f, 'utf8'); } catch (err) { if (err?.code === 'ENOENT') return ''; throw err; } };
+/** For test:host alone: called just before the rename, where another
+ *  program's write would land. */
+export const writeSeam = { beforeRename: null };
+/** An edit run again once when the file changed between its read and its
+ *  write (ECHANGED, writeJson), and then given up on as any failed write is. */
+const onceMore = (edit) => { const r = edit(); return r?.code === 'ECHANGED' ? edit() : r; };
 /* Written beside the file and renamed over it, so a reader never sees half
  * of it. Two things a rename loses are kept by hand (QA, #91 M-2, measured
  * on a scratch HOME): the file's mode (a 600 ~/.claude.json became 644
  * under umask 022) and a symlink (the link was replaced by a regular file,
  * its target left as it was). So a link is written through, at its real
  * path, and the temporary file takes the old file's mode before the rename.
- * A file that is new takes the umask's mode, as writeFileSync gives. */
-export const writeJson = (file, json, raw = '') => {
-  const indent = /^([ \t]+)"/m.exec(raw)?.[1] ?? '  ';
+ * A file that is new takes the umask's mode, as writeFileSync gives.
+ *
+ * With `raw`, the text the caller read and changed, the file is read again
+ * just before the rename, and a file that no longer reads so is not written
+ * over: the temporary file goes and the write throws ECHANGED, which the
+ * caller answers by reading again and applying its change once more
+ * (onceMore). Renamed over, another program's write made in that instant
+ * was lost (2 writes in 245 under two hosts, 0.19.11's race rig). Nothing
+ * closes the instant between this read and the rename; it narrows it. */
+export const writeJson = (file, json, raw) => {
+  const indent = /^([ \t]+)"/m.exec(raw ?? '')?.[1] ?? '  ';
   let target = file;
   let mode = null;
   try { target = realpathSync(file); mode = statSync(target).mode & 0o7777; } catch {
@@ -339,12 +478,27 @@ export const writeJson = (file, json, raw = '') => {
   }
   mkdirSync(dirname(target), { recursive: true });
   const tmp = `${target}.${process.pid}`;
-  writeFileSync(tmp, JSON.stringify(json, null, indent) + '\n', mode == null ? undefined : { mode });
-  if (mode != null) chmodSync(tmp, mode);
-  renameSync(tmp, target);
+  // A write or rename refused leaves nothing beside the file: on Windows any
+  // process holding ~/.claude.json open refuses the rename (EPERM), and
+  // `.claude.json.<pid>` stayed there, one for each host that tried
+  // (core-windows, 0.19.11, measured on the PC).
+  try {
+    writeFileSync(tmp, JSON.stringify(json, null, indent) + '\n', mode == null ? undefined : { mode });
+    if (mode != null) chmodSync(tmp, mode);
+    writeSeam.beforeRename?.(target);
+    if (raw !== undefined && readOr(target) !== raw) throw Object.assign(new Error(`${file} was changed by another program while it was being written`), { code: 'ECHANGED' });
+    renameSync(tmp, target);
+  } catch (err) {
+    try { rmSync(tmp, { force: true }); } catch { /* the error said is the write's */ }
+    throw err;
+  }
 };
 
 export function allowBoardTools(dir, record, name = SERVER_NAME) {
+  return onceMore(() => allowBoardToolsOnce(dir, record, name));
+}
+
+function allowBoardToolsOnce(dir, record, name) {
   const file = settingsAt(dir);
   const rule = boardToolRule(name);
   const had = existsSync(file);
@@ -360,12 +514,16 @@ export function allowBoardTools(dir, record, name = SERVER_NAME) {
     const all = readRecord(record);
     all[dir] = { rule, created: !had };
     writeJson(record, all);
-  } catch (err) { return { ok: false, error: `${file} could not be written (${err.code ?? err.message})` }; }
+  } catch (err) { return { ok: false, code: err.code, error: `${file} could not be written (${err.code ?? err.message})` }; }
   return { ok: true, added: true, file };
 }
 
 /** Take away what allowBoardTools added in `dir`, and nothing else. */
 export function unallowBoardTools(dir, record) {
+  return onceMore(() => unallowBoardToolsOnce(dir, record));
+}
+
+function unallowBoardToolsOnce(dir, record) {
   const all = readRecord(record);
   const ours = all[dir];
   if (!ours) return { ok: true, removed: false };
@@ -385,7 +543,7 @@ export function unallowBoardTools(dir, record) {
     // through a link, the target goes and the link stays as it was found.
     if (ours.created && !Object.keys(json).length) rmSync(lstatSync(file).isSymbolicLink() ? realpathSync(file) : file, { force: true });
     else writeJson(file, json, raw);
-  } catch (err) { return { ok: false, error: `${file} could not be written (${err.code ?? err.message})` }; }
+  } catch (err) { return { ok: false, code: err.code, error: `${file} could not be written (${err.code ?? err.message})` }; }
   forget();
   return { ok: true, removed: true, file };
 }

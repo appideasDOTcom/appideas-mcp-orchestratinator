@@ -62,6 +62,18 @@ and page checks run with their counts and the load, the mutants, and what is
 NOT done. pc-developer gets the same diff posted to it directly; it has asked
 for that, because the scratchpad path in a message is no use on Windows.
 
+## Taking a patch in, and proving it is the same tree
+
+What QA asked of every reader in 0.19.11: clone, detach at the base sha,
+`git apply --index <patch>` (never commit), then `git write-tree` must equal
+the tree QA names. Report the patch's sha256, the tree, the exit code, rows
+passed and red, the time, the load and the Node version. In costmo's own
+folder the index is not touched: the same tree is read with a throwaway
+index (`docs/agents/rounds/0.19.11.md`, "What the QA round taught").
+
+One whole patch replaces the last (v1 to v4), sent with `send_file` with
+its sha256 and `git apply --numstat`, and kept in `docs/.private/patches/`.
+
 ## The proof that goes with it
 
 - A row that is red at the base and green with the fix, for each fix, and

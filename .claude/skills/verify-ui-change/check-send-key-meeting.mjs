@@ -74,6 +74,23 @@ ok(s[4]?.key && s[4].key !== s[0].key && s[5]?.key === s[4].key, 'the same words
 await new Promise((r) => setTimeout(r, 2500));
 ok(JSON.stringify(handed(w1, 'room once')) === JSON.stringify(['bo', 'cy']), 'and reach both desks again', handed(w1, 'room once'));
 
+// Lost again, then the room's box emptied by hand and the same words typed
+// (0.19.12, the room's half of check-send-key's fifth step): a new message.
+const w2 = work().length;
+const type = (text) => m.evalJs(`(() => { const t = document.querySelector('#p-text'); t.focus(); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+await m.evalJs('window.__lose = 2');
+await type('cleared, then again');
+await m.press('#floor-panel [data-act="send"]');
+await waitSent(8);
+await type('');
+await type('cleared, then again');
+await m.press('#floor-panel [data-act="send"]');
+await waitSent(10);
+s = await sent();
+ok(s[6]?.key && s[8]?.key && s[8].key !== s[6].key && s[9]?.key === s[8].key, 'the same words typed again into a room box emptied by hand, after a lost answer, carry a new key', s.slice(6).map((x) => x.key));
+await new Promise((r) => setTimeout(r, 2500));
+ok(JSON.stringify(handed(w2, 'cleared, then again')) === JSON.stringify(['bo', 'bo', 'cy', 'cy']), 'and reach both desks again', handed(w2, 'cleared, then again'));
+
 await m.close();
 console.log(fails ? `FAIL · ${fails} of ${rows} red` : `PASS · ${rows} of ${rows}`);
 process.exit(fails ? 1 : 0);

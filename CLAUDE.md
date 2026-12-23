@@ -32,7 +32,7 @@ what a session here cost.
 | `host/index.js`, `dialog.js`, `log.js`, work kinds, the protocol number, running under launchd or the app | `host.md`; a dependency bump, the Linux folder dialog `rounds/0.19.11.md` |
 | a program the host runs and waits on (`host/exec.js`, `bounded`) | `rounds/0.19.2.md` |
 | a host killed outright, a leftover desk, the desk-pids file, a guest's own computer | `desk-process.md` (the task 340 bullet), `rounds/0.19.7.md` |
-| `host/mcp.js`, `identity.js`: bindings, Take a desk, move, release, Leave | `moving-and-releasing.md`; inside a git repository `rounds/0.18.5.md`, `rounds/0.17.11.md` |
+| `host/mcp.js`, `identity.js`: bindings, Take a desk, move, release, Leave | `moving-and-releasing.md`; inside a git repository `rounds/0.18.5.md`, `rounds/0.17.11.md`; a computer on two boards of one operator, a binding put back, `rounds/0.19.12.md` |
 | `host/seats.js`, second sessions (`qa-2`), `sweepTwins` | `one-agent-several-sessions.md` |
 | `host/auth.js`, sign in, MCP reconnect, what a desk is told about a meeting room | `asks-and-notices.md`; a sign-in ended by its caller `rounds/0.19.5.md` |
 | Open in VS Code, Open in Claude | `rounds/0.18.6.md`; Linux `rounds/0.18.2-linux.md` |
@@ -45,7 +45,7 @@ what a session here cost.
 | errors, "needs you", a desk's state, waiting, the freeze, several sessions in one folder | `mobile-board.md` ("not an error"), `rounds/0.17.6.md`, `rounds/0.17.7.md` |
 | nudges, the Needs you list | `mobile-board.md`, `rounds/0.17.4.md`, `rounds/0.17.5.md` |
 | Autopilot | `autopilot.md` |
-| any route, field or code a phone reads | `mobile-board.md`; a send's `key` and what the gate does under load `rounds/0.19.6.md` |
+| any route, field or code a phone reads | `mobile-board.md`; a send's `key` and what the gate does under load `rounds/0.19.6.md`; `words` on a turn with files and a room send's sender, by who asks, `rounds/0.19.11.md` |
 | what a page or phone polls, `src/changes.js`, `unread.js`, `feed.js` | `rounds/0.19.2.md` |
 | a page reloading itself, `isWorking`, a handoff kept over a restart, reading an old conversation | `rounds/0.19.3.md` |
 | push, Walk away, the phones popout | `rounds/0.17.8.md`, `rounds/0.17.12.md` |

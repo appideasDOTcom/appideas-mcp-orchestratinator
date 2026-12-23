@@ -496,13 +496,36 @@ async function rosterViaCli() {
  *
  * One file per host id, beside host.json: two hosts on one machine (the
  * app's and one started by hand) never end each other's desks.
+ *
+ * And per config file, when that is not host.json (0.19.12). The app gives
+ * each joined board's host a config file of its own (guest-hosts/<board>.json)
+ * but one id per operator, so a computer joined to two boards of one operator
+ * had two hosts on one record: the second to start read the first one's
+ * running desks as an earlier run's, had no desk for them, and ended them
+ * about a minute after every app start (the PC, three starts, on 0.19.10 and
+ * 0.19.11), and each wrote the file with its own rows only. Named as
+ * handedFileFor names a host's handoffs. host.json keeps the name it had, so
+ * the app's own host and an installed one read what they wrote before.
  */
-export function deskPidsFile(hostId) {
+export function deskPidsFile(hostId, configFile = process.env.ORCH_HOST_CONFIG ?? join(homedir(), '.orchestratinator', 'host.json')) {
   const safe = String(hostId ?? 'host').replace(/[^A-Za-z0-9._-]/g, '_');
   // Beside host.json, as the seats and the uploads are: ~/.orchestratinator
   // for a launchd host, the app's profile for the app's.
-  const dir = process.env.ORCH_DESK_PIDS_DIR ?? dirname(process.env.ORCH_HOST_CONFIG ?? join(homedir(), '.orchestratinator', 'host.json'));
-  return join(dir, `desk-pids-${safe}.json`);
+  const dir = process.env.ORCH_DESK_PIDS_DIR ?? dirname(configFile);
+  const name = basename(configFile).replace(/\.json$/i, '').replace(/[^A-Za-z0-9._-]/g, '_');
+  return join(dir, name === 'host' ? `desk-pids-${safe}.json` : `desk-pids-${safe}.${name}.json`);
+}
+
+/**
+ * The record a host with a config file of its own shared with every other
+ * host of its id until 0.19.12, or null when its record is the one it always
+ * had. Read once, at the first start that has no record of its own (main()),
+ * so a host killed across the update still finds what it left.
+ */
+export function sharedDeskPidsFile(hostId, configFile) {
+  const own = deskPidsFile(hostId, configFile);
+  const was = deskPidsFile(hostId, join(dirname(own), 'host.json'));
+  return was === own ? null : was;
 }
 
 /** Write the running desks' pids (best effort: a host that cannot write it runs as before). */

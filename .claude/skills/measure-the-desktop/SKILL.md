@@ -662,6 +662,66 @@ runs that disagree, where whichever wrote last decides for all of them.
 - **Finding which job holds a process**: claude.exe makes a kill-on-close job of its own (limits 0x3c00), and its tools' children break out of it silently unless an outer job forbids breakaway. The readers are a machine-wide job finder (about 0.5 s), plus readers that list a process's jobs and hold one open; they are in core-windows' scratch and go to the repo if wanted.
 - **sessions/<pid>.json** is removed by Claude Code on a clean exit (Leave, an app quit). It is left on a forced end (taskkill of main). The host's procStart check guards the pid's reuse; procStart equals `Get-Process … StartTime.ToFileTimeUtc()`.
 
+### What 0.19.11's QA round taught on the Windows PC (core-windows, 2026-12-22)
+
+- **check-host `--sections` for the shared-secret rows needs the board section too**: `--sections "which board this host serves|where the shared secret comes from"`. The second alone dies with `ReferenceError: runHost is not defined`, which the first defines. The `if (linked)` link-and-mode row and the `process.platform !== 'win32'` block in that group are skipped without a word; two rows look for `install.sh --token` and are red on every version here; the run stops at the install.sh section (`/bin/sh` ENOENT).
+- **`--whole` on 0.19.11 stops after 390 rows** (351 passed, 39 failed, the same rows on 8f6883b and the v4 patch) at cfg-write's file symlink (EPERM without Developer Mode). Compare versions by "red there only", never by the count.
+- **A host started by hand, without costmo's files**: from a scratch core copy with node_modules, `node --import file:///<windows/host-preload.mjs> host/index.js`, with every `ORCH_*`, `CLAUDE*` and `NODE_OPTIONS` removed and then: `HOME`, `USERPROFILE` and `WIN_SUITE_HOME` set to one scratch folder, `WIN_SUITE_REFUSED` to a log in it, `CLAUDE_CONFIG_DIR` to a scratch cfg (its `.claude.json` is the settings file under test), `ORCH_HOST_CONFIG` to a host.json in a folder that does not exist (the desk-pids file goes beside it), `ORCH_HOST_CLAUDE` to a missing file, `ORCH_HOST_ROOTS` to scratch desk folders, `ORCH_URL` `http://127.0.0.1:9` (nothing listens), and an `ORCH_HOST_ID` of your own. Read its output until `/ build \S+ at /`, then end it by its pid. The host's start rescan has run by then.
+- **writeJson on Windows** keeps the indent (tabs too) and key order, and always writes LF: a CRLF `~/.claude.json` comes back LF throughout. A file with a BOM is not read (JSON.parse), and nothing is written; the same on 0.19.10. One folder can be there under both `C:/` and `c:/`; folderKeyIn takes the exact spelling and leaves the other.
+- **Two hosts rewriting one `~/.claude.json` at once** (both started in one tick, 12 rounds): a lost write in 4 rounds, healed by the start rescan about 50 ms later; an EPERM collision in 2, healed the same way. **Any process holding the file open** (Node `fs.openSync(f, 'r')`, or `[IO.File]::Open(path,'Open','Read','ReadWrite')` in a hidden PowerShell) makes writeJson's rename EPERM, leaves `.claude.json.<pid>` beside it, and the entry stays stale for as long as the file is held (still at 70 s). It heals at the next look after release (about 5 s); the next good write consumes the temp file. A host stopped while the file is held leaves its temp file for good. Its "could not be rewritten" line is said once per folder.
+- **Round-end clean-up on this PC.** The suites leave in `%TEMP%`: `orch-desktop-profile-*` (about 100 MB each), `orch-desktop-late-*`, `orch-squirrel-*` (and `-home-`, `-wait-`), `orch-appimage-*`, `orch-uninstall-desks-*`, `playwright-artifacts-*` (159 empty ones this round) and `playwright-transform-cache`. A scratch copy whose `node_modules` is a junction: `cmd /c rmdir` the junction first. Look for a process whose command line names the folder before deleting it.
+
+### What 0.19.12 taught on the Windows PC (core-windows, 2026-12-22)
+
+- **Claude Code 2.1.355's `claude mcp remove -s local`, run in `C:\…`**,
+  clears the entry under every spelling of the folder (`C:/…` and `c:/…`)
+  when the entries are identical, and only `C:/…` when they differ.
+  A put-back that keeps one spelling restores one of two (fixed in host/mcp.js,
+  localAsWritten/putBindingBack).
+- **Failing only `mcp add` on a real Claude Code**: put a wrapper in
+  ORCH_HOST_CLAUDE. It exits 1 on `mcp add` and passes every other call to
+  the real claude.exe. Under check-host's host-preload.mjs the wrapper must be
+  `#!/bin/sh\nexec "<node>" "<x.cjs>" "$@"`: the preload starts that shape as
+  node and refuses a .cmd. A host with no preload cannot run a sh file on
+  Windows (not measured as a .cmd). Rig: `windows/move-fail-probe.mjs` (real board, host and claude.exe; both key orders).
+- **A signed-out scratch CLAUDE_CONFIG_DIR does not start a desk**: the
+  floor's /api/floor/chat answers 409 `signed_out`. Claude Code started
+  directly with the desk's flags still connects its MCP servers. Its init line
+  lists them (`orchestratinator: connected, source local`) before the turn
+  says "Not logged in". Rig: `windows/init-on-putback.mjs`.
+- **A pid written down is not a pid held.** A tee that logged its children's
+  pids, then ended every logged pid still alive at the end, ended two
+  processes that were most likely not its own: the children had exited
+  minutes before and Windows had given out their numbers again. End only a
+  ChildProcess still held (exitCode and signalCode null) or a pid whose start
+  time matches the one recorded.
+- **check-host sections lifted out of order**: "reading a conversation whole"
+  and "history across every desk" need "the session picker and reopening"
+  first (SESSION_B). With all three: 80 passed and 3 red, the same 3 on both
+  sides ("marked live", "held by the floor", "the desk's current one"). Those
+  three are green in an in-order run, so lifting causes them. `--whole`
+  stops at the file-symlink EPERM before History, so it never reaches it.
+- **Gaps in the Windows tools, not yet fixed (left alone because the round
+  froze product files and tests):**
+  - check-core.mjs: its three test:service symlink swaps no longer find their
+    place ("test:service no longer has: symlinkSync(join(outside, …"). Service
+    passed without them on 0ff30d8 and b2c7d89, so the swaps can come out.
+  - check-host.mjs `--sections` doesn't know a section needs another one. A
+    lifted section dies with a ReferenceError (SESSION_B, runHost) or goes
+    red where an in-order run is green. A short table of "needs" in its
+    header would save the next agent the search.
+  - check-host.mjs `--against` takes only a commit. Checking a patch with and
+    without its fix meant making a second patch with the fix reverted
+    (mut-no-fix.diff). An `--against-patch <file>` would do it in one run.
+- **The rigs** (in `windows/`):
+  move-fail-probe.mjs, init-on-putback.mjs, desk-on-putback.mjs. Run them
+  from the repo's root, given a check-host core copy with its
+  host-preload.mjs. desk-on-putback needs a signed-in Claude Code to start a
+  desk; on a signed-out one the floor answers 409 signed_out.
+- **A new test:host row that compares a settings file's entries** compares
+  them in name order: a put-back writes its entry after the ones left beside
+  it.
+
 ## VS Code on a Mac: which window took the link, and what opened
 
 `vscode-mac/` (0.18.6, 2026-12-12) presses the host's own `openInEditor` and

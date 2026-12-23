@@ -98,6 +98,54 @@ variable, set to its key, in the process's environment (`agentEnv`, from
 Nothing is written to disk. When the host has no key at all, its startup
 line names the desk and the variable.
 
+**Under the app the app's key wins over a desk's binding:
+`ORCH_TOKEN_WINS=1` beside `ORCH_AUTH_TOKEN`** (0.19.11, costmo through QA,
+2026-12-22: "Core cure now"). It reverses, for a host started that way and
+no other, the 2026-09-09 rule in `main()` that a desk's own binding wins.
+The fault it cures was measured on the Pi and then on a Mac: the app's
+board ran on another key than the one its desks were bound with (a Linux
+start whose keyring did not answer, a restored or migrated profile), the
+host took up its desk's key at every later start, and the board refused
+the host with 401 about once a second, "0/1 here" on the floor and nothing
+on a screen that put it right. The app knows its board's key, and a desk's
+binding there is a copy of it, so the copy follows (`TOKEN_WINS`,
+`followBoardKey` in `host/index.js`):
+- The host's key is `ORCH_AUTH_TOKEN` and no desk's is taken up. A desk
+  whose local-scope entry names THIS board and carries another key is
+  rewritten through `editLocalEntry`, at every start before any Claude
+  Code is started and at every later look. Keys that agree mean no write
+  at all.
+- **"This board" is the entry's address as written against the host's
+  own, by origin (scheme, host, port), read again just before the write,
+  and nothing else.** `main()` hands it every desk found under the roots,
+  so that one comparison is all that stands between a folder bound to
+  another board and a write. So the variable is never set for a board
+  addressed by a path, and a port must never come to mean a second board:
+  the app retires a loopback port two joined boards remember (the
+  desktop's record, `retired:<port>`). `localhost` against `127.0.0.1` is
+  another board: left alone, not cured.
+- Left as written on purpose: a repository's own `.mcp.json` (said once
+  in the host log; that desk stays refused), a key written as a `${VAR}`
+  (the desk is given the variable set to the host's key, above), a seat's
+  file (written with the host's key at every look).
+- Any other value, or no `ORCH_AUTH_TOKEN`, is a host as it always was.
+  The variable is deleted from the host's environment once read, because
+  `cliEnv` hands `claude mcp` every `ORCH_` variable the host has.
+- It says four things, all in the host log: the start line `shared
+  secret: from ORCH_AUTH_TOKEN, this board's own (ORCH_TOKEN_WINS)`, a
+  line per desk rewritten, the `.mcp.json` line, and a failed write once
+  per folder.
+- The app sets it for its own host and for a guest's host on a joined
+  board's loopback (QA first ruled the guest's host out on a read; the Pi
+  measured the same fault there and the ruling changed).
+- Measured: test:host's rows under "where the shared secret comes from"
+  and seven mutants ("board key: …" in `mutants-0-19-11-core.suite.json`);
+  QA's reader on real hosts, 26 spellings of an address; two hosts started
+  in one tick on Windows, where a write lost to the other's
+  read-then-rename was put right by the same host's next look; the Pi and
+  a Mac with the real app. What it does not reach is in
+  `docs/.private/BACKLOG.md` (a Windows folder filed under two spellings).
+
 Two loops run side by side in [`host/index.js`](../../host/index.js): `watchLoop()`
 relays the conversation, `run()` handles work. Keep them apart. When they shared
 one loop, delivering a message blocked the relay for up to a minute — the floor

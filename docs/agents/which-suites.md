@@ -9,7 +9,7 @@
   | waiting (`readRecord`'s background/tool records, `waitingNow`, `cleanWaiting`, `desk.waiting`) or the sessions notice (`sessionNoticePlan`, `noticeSessions`, `otherSessions`) | `test:agent`, `test:floor`, `test:host`, `test:seats`; on a real Claude Code `sessions-probe.sh` (**measure-a-real-window**) |
   | a desk's turn state (`state` / `turn_state` events, `keep_state` in `upsertHostedDesk`, `hostSkew`, the crash loop, `isWorking`, a hook's `late`) | `test:floor`, `test:host`, `test:service`; on a real Claude Code `state-probe.sh` (**measure-a-real-window**) |
   | server `src/*.js` | `smoke`, `test:admin`, `test:auth`, `test:boardlog`, `test:floor` |
-  | `host/index.js`, `dialog.js`, `history.js`, `log.js` | `test:host`, and `test:seats` for `index.js`; `test:floor` and `test:update` also read `index.js` |
+  | `host/index.js`, `dialog.js`, `history.js`, `log.js` | `test:host`, and `test:seats` for `index.js`; `test:floor` and `test:update` also read `index.js`; for History, Sessions, Take a desk or Leave, `walk-history.sh` (**verify-ui-change**, a minute, the real host) and `run-release-pages.sh backdrop redraw sessions release pop-foot take-floor` (about 5 minutes) |
   | `host/dialog-win.ps1` | `test:host` (the command rows); what it does on a screen only by hand on Windows, from a hidden scheduled task, with somebody watching (the header of `host/dialog.js`) |
   | `host/front-win.ps1`, `host/install.ps1` | no suite: by hand on Windows through pc-developer (**measure-the-desktop**, Windows) |
   | `host/supervise.mjs` | `test:host` ("the supervisor Windows runs the host under") |

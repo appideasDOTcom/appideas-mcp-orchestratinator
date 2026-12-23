@@ -142,6 +142,8 @@ a host said about seats across a board restart.
 kept list at once, names the entries this round's edits broke, and exits 1 for
 them (0.19.3: four, found only because somebody asked; 141 older ones are in
 `docs/backlog.md`). Point them at the line as it stands and run them.
+An entry written in this round and broken later in it is not named, since it is
+not at the base commit: only the total goes up by one (0.19.12, 20 to 21).
 When a line one mutant removed has become two, the new entry removes both,
 or it tests less than it did (0.19.9, the rename list's "host's events").
 A list is written as JSON by a script, never by hand, then validated.
@@ -718,6 +720,15 @@ against the copy's own scratch board, one mutant at a time.
 
 ## One section of the floor suite, and the last release both ways (0.19.2, 2026-12-14)
 
+**`host-cut.mjs` takes several sections of `test/host.mjs`** (0.19.12), for a
+row that leans on earlier ones; its header has the known needs. A mutant that
+"survived" there twice had not been reached: the cut had stopped at 4 and at
+170 rows of 62 and 394. Read the count before the verdict.
+
+`section-mutants.mjs` in a clone whose `node_modules` is a symlink stops with
+EEXIST: `.gitignore` has the folder, not a link. Add `node_modules` to that
+clone's `.git/info/exclude`.
+
 **`host-section.sh` does the same for `test/host.mjs`** (0.19.4): one section
 alone in a copy in about 16 s, where the whole suite takes eight minutes, or
 each mutant of a list against it. Only for a section that starts a host and
@@ -755,6 +766,12 @@ of its own (CLAUDE.md, "Released as v0.19.2"). Against v0.19.8, the new-host
 half has one known red: "with no shell (Windows), the command runs as it is".
 Its expected options have no `windowsHide`, which 0.19.9's W1 added. That
 row is old, not a regression, and every mix against v0.19.8 shows it.
+
+**The new-host half runs the OLD suite, so a change made on purpose is red
+there and the script exits 1.** Against v0.19.10, 9 of 1,207 were, all
+0.19.11's own (8 rows that count probes, `Host.probeAgain`, and "a new
+Claude Code is said on the desk", which moved to the host's log). Name each
+red against the round's record before calling the mix red.
 
 **A row that samples must outlast what decides it.** A row watched for 1.8 s a
 thing the board settles on a 2 s sweep, so its mutant was green. Read the timer

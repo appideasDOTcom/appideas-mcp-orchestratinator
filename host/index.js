@@ -39,13 +39,13 @@
  */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { basename, delimiter, dirname, join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
-import { discover, entryKeys, keyAbove, listFolder, localEntries, localFiledElsewhere, localScopeKey, originOf, readDesk, readLocalScope } from './identity.js';
+import { discover, entryKeys, folderKeysIn, keyAbove, listFolder, localEntries, localFiledElsewhere, localScopeKey, originOf, readDesk, readLocalScope, sameBoard, scopeUnread } from './identity.js';
 import * as W from './claude.js';
 import { Desk, handedFiles } from './desk.js';
 import * as M from './mcp.js';
@@ -145,6 +145,8 @@ const removeLocal = async (dir, name = M.SERVER_NAME) => {
   return r.ok ? { ok: true, removed: r.changed } : { ok: false, error: r.error };
 };
 const BIND_REWRITE_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_BIND_REWRITE_GAP_MS ?? 400) || 0);
+/** Whether `dir` holds a local-scope entry for this board under a server name of its own, as one added by hand may. */
+const otherNamed = (dir, origin) => localEntries(dir).entries.some((x) => x.board === origin && x.name !== M.SERVER_NAME);
 /** This board's own orchestratinator entry in `dir`'s local scope, if there is one. */
 const leftoverEntry = (dir, origin) => {
   const held = localEntries(dir);
@@ -277,11 +279,24 @@ function tightenConfig(file = CONFIG_FILE) {
  * key and a desk's binding there is only a copy of it, so the copy follows.
  * Any other value, or no ORCH_AUTH_TOKEN, is a host as it always was. Taken
  * out of the environment once read: nothing this host starts is given it.
+ *
+ * "This board" is an address's scheme, host and port, and never its path
+ * (sameBoard, host/identity.js; `localhost`, `127.0.0.1` and `[::1]` are one
+ * host). So this is never to be set for a board reached by a path on an
+ * address it shares (`https://boards.example/a`): every other board there
+ * would read as this one, and its desks would be given this one's key.
  */
 const TOKEN_WINS = process.env.ORCH_TOKEN_WINS === '1' && !!process.env.ORCH_AUTH_TOKEN;
 delete process.env.ORCH_TOKEN_WINS;
-/** The folders whose key could not be made the board's own, each said once. */
-const keyLeft = new Set();
+/** The folders whose key could not be made the board's own, by the words
+ *  last said for each: said again when the words change, and after a look
+ *  that mended it. Said once for good, a second fault (a file held open,
+ *  then a file that is not JSON) went unsaid for as long as the host ran. */
+const keyLeft = new Map();
+/** Whether a desk's folder is filed under two spellings in local scope
+ *  (folderKeysIn, Windows only): then its other spelling is looked at at
+ *  every look, whatever key the one it was read from carries. */
+const twinSpelled = (d, local) => d.scope === 'local' && folderKeysIn(local.desks, d.cwd).length > 1;
 /**
  * Give a desk on this board the board's own key (TOKEN_WINS), in the
  * local-scope entry it was read from. Which board a desk is on is its
@@ -292,20 +307,20 @@ const keyLeft = new Set();
  * file is written with the host's key at every look (rescan). A `.mcp.json`
  * is the repository's own file and is left as written, and so is a key
  * written as a `${VAR}`: the desk's Claude Code is given that variable, set
- * to this host's key (agentEnv).
+ * to this host's key (agentEnv). Every spelling the folder is filed under
+ * (M.editEverySpelling), each entry by the same test.
  */
 function followBoardKey(d, cfg) {
   if (d.seat) return false;
-  const here = originOf(cfg.url);
   const said = `${d.channel}/${d.agent}`;
-  const once = (words) => { const k = `${d.cwd}|${d.server}`; if (!keyLeft.has(k)) { keyLeft.add(k); warn(words); } return false; };
-  if (d.scope !== 'local') return originOf(d.url) === here && once(`${said}'s .mcp.json carries a key that is not this board's own; the file is the repository's and is left as written`);
-  const entry = localEntries(d.cwd).entries.find((x) => x.name === d.server);
-  if (!entry || entry.board !== here || /\$\{/.test(entry.key ?? '')) return false;
-  const r = M.editLocalEntry(d.cwd, d.server, { channel: entry.channel, agent: entry.agent, key: cfg.token });
+  const k = `${d.cwd}|${d.server}`;
+  const once = (words) => { if (keyLeft.get(k) !== words) { keyLeft.set(k, words); warn(words); } return false; };
+  if (d.scope !== 'local') return sameBoard(d.url, cfg.url) && once(`${said}'s .mcp.json carries a key that is not this board's own; the file is the repository's and is left as written`);
+  const r = M.editEverySpelling(d.cwd, (x) => x.name === d.server && sameBoard(x.url, cfg.url) && x.key !== cfg.token && !/\$\{/.test(x.key ?? ''), { key: cfg.token });
   if (!r.ok) return once(`${said}: its local-scope entry carries a key that is not this board's own, and could not be rewritten — ${r.error}`);
+  keyLeft.delete(k);
   if (r.changed) log(`${said}: its local-scope entry carried another key and now carries this board's own`);
-  return r.changed;
+  return r.changed > 0;
 }
 
 function loadConfig() {
@@ -498,9 +513,13 @@ class Host {
    * conversation beside it. One that no desk here takes up is ended, as
    * before (task 340): nobody would relay it.
    */
-  adoptLeftover(l) {
+  adoptLeftover(l, { shared = false } = {}) {
     const desk = (l.channel && l.agent ? this.desks.get(`${l.channel}|${l.agent}`) : null)
       ?? [...this.desks.values()].find((d) => !d.seat && l.cwd && W.canonical(d.cwd) === W.canonical(l.cwd));
+    // From the record every host of this id shared until 0.19.12: a row no
+    // desk here takes up is another host's, running or left, and is its to
+    // take up. Never ended from here.
+    if (shared && (!desk || desk.leftover)) return;
     if (!desk || desk.leftover) {
       W.endLeftover(l.pid, { job: l.spawned ?? l.pid }).then((ok) => { if (ok) log(`ended a desk's Claude Code an earlier run of this host left running (pid ${l.pid}${l.cwd ? `, ${l.cwd}` : ''}${l.session ? `, conversation ${l.session}` : ''})`); });
       return;
@@ -748,12 +767,19 @@ class Host {
 
   seatConfig(desk) {
     if (desk.seat) return S.configPath(desk.seat);
-    if (desk.scope !== 'local' || !localFiledElsewhere(desk.cwd)) {
+    const tag = this.inRepoTag(desk.cwd);
+    const elsewhere = desk.scope === 'local' && localFiledElsewhere(desk.cwd);
+    // "No repository above it" is believed only when the way up was read. A
+    // permission or a volume that is not there answers the same, and the
+    // file was removed for it, with a log line saying the repository had gone
+    // (QA, PR #105 H2). The file names what the folder's own entry does, so
+    // starting with it is right whichever it is.
+    const unread = desk.scope === 'local' && !elsewhere && S.hasConfig(tag) ? scopeUnread(desk.cwd) : null;
+    if (!elsewhere && !unread) {
       // The repository above it gone again (or the desk bound another way
       // since): the file written for it is taken away at this start, which
       // runs on the folder's own entry. It had stayed until Leave (QA, the
       // 0.18.5 review, Info), naming the desk to anything that read it.
-      const tag = this.inRepoTag(desk.cwd);
       if (S.hasConfig(tag)) {
         S.removeConfig(tag);
         this.inRepoSaid.delete(desk.label);
@@ -764,8 +790,9 @@ class Host {
     const e = localEntries(desk.cwd).entries.find((x) => x.name === desk.server && x.channel === desk.channel && x.agent === desk.agent);
     if (!e) return null;
     try {
-      const file = S.writeConfig({ seat: this.inRepoTag(desk.cwd), channel: desk.channel, agent: desk.agent }, { url: e.url, key: e.key, name: e.name });
-      if (!this.inRepoSaid.has(desk.label)) {
+      const file = S.writeConfig({ seat: tag, channel: desk.channel, agent: desk.agent }, { url: e.url, key: e.key, name: e.name });
+      if (unread) log(`${desk.label}: ${unread} could not be read, so whether ${desk.cwd} is still inside a repository is not known; kept its binding file and started it with that`);
+      else if (!this.inRepoSaid.has(desk.label)) {
         this.inRepoSaid.add(desk.label);
         log(`${desk.label}: ${desk.cwd} is inside the repository at ${localScopeKey(desk.cwd)}, where Claude Code looks for its binding and finds none; started with a binding file of its own (${file})`);
       }
@@ -1017,13 +1044,21 @@ class Host {
    */
   async rescan(reason = 'heartbeat') {
     const origin = originOf(this.cfg.url);
-    const seenNow = discover(this.cfg.roots);
+    const local = readLocalScope();
+    // Only this board's seats: the record is one file for every host beside
+    // it, and a seat of the same names on another board filled the name
+    // first, so this board's was never found and its take was taken back
+    // (0.19.12, seen on the PC with two joined boards).
+    const seenNow = discover(this.cfg.roots, { local, seats: S.listSeats().filter((s) => s.board === origin) });
     // What is under the roots that could become a desk, for the floor's
     // "take a desk" dialog. Carried on the next register(): a bind, a move
     // and a leave each end in a rescan, so the list is fresh within a second
     // of any change made from here, and the board's "look again" is a rescan.
     this.folders = seenNow.folders;
     const found = seenNow.desks.filter((d) => originOf(d.url) === origin);
+    // One bound to this board by another of this computer's names is not a
+    // desk of this host's, and is given the board's key as main() gives it.
+    if (this.cfg.tokenWins) for (const d of seenNow.desks) if (originOf(d.url) !== origin && d.key && d.key !== this.cfg.token) followBoardKey(d, this.cfg);
     const seen = new Set();
     let changed = false;
     // A desk being renamed (rename()) is already under its new names here
@@ -1058,7 +1093,7 @@ class Host {
       // Except under the app (TOKEN_WINS), where the key is the board's own
       // and a desk bound here with another is given it.
       if (this.cfg.tokenWins) {
-        if (d.key && d.key !== this.cfg.token) followBoardKey(d, this.cfg);
+        if (d.key && (d.key !== this.cfg.token || twinSpelled(d, local))) followBoardKey(d, this.cfg);
       } else if (d.key && d.key !== this.cfg.token && this.cfg.tokenSource !== 'a desk') {
         log(`shared secret: now from ${d.channel}/${d.agent}'s ${d.scope === 'local' ? 'local-scope entry' : '.mcp.json'}${this.cfg.tokenSource ? `, which overrides ${this.cfg.tokenSource}` : ''}  (${reason})`);
         this.cfg.token = d.key;
@@ -1242,14 +1277,23 @@ class Host {
     // for a desk with no row on this instance can be read: a plain take, and
     // every release, since the desk being released sits on another instance.
     let rebound = false;
+    // Set once this bind has taken the folder's old binding away: a refusal
+    // after that puts it back first and says so. Before 0.19.12 a move whose
+    // `claude mcp add` failed left the folder bound to nothing, and the
+    // words on the floor did not say it (Copilot, PR #14).
+    let putBack = null;
     const fail = (message, code = 'bind_failed') => {
+      const back = putBack?.();
+      putBack = null;
+      if (back) message += back.ok ? ', so the old binding was put back' : `, and the old binding could not be put back (${back.error}), so ${path} is bound to nothing here now`;
       const at = p.from && !rebound ? p.from : { channel, agent };
       const said = at === p.from && !message.startsWith('not moved') ? `not moved to ${channel}: ${message}` : message;
       warn(`${channel}/${agent}: ${said}`);
       return this.emit({ type: 'error', channel: at.channel, agent: at.agent, code, message: said, taking: { channel, agent } }, true);
     };
     // Any folder the picker showed can be a desk. The roots used to fence
-    // this; the board runs on localhost and that is the security model, so
+    // this. What the board trusts is its network and whoever operates it
+    // (docs/security.md; Docker publishes the port on every interface), so
     // the only refusals left are a path that is not a folder here.
     if (!path) return fail('refused: no folder was named', 'bind_refused');
     if (!existsSync(path)) return fail(`refused: ${path} does not exist`, 'bind_refused');
@@ -1330,6 +1374,8 @@ class Host {
         }
         if (rm.removed) log(`${channel}/${agent}: removed the local-scope entry "${name}" in ${dir}, which pointed at ${leaving}`);
       }
+      const spelled = M.editEverySpelling(dir, (x) => x.board === leaving);
+      if (!spelled.ok) return fail(`${dropped.removed.length ? `took the entry for ${leaving} out of ${dir}/.mcp.json, but ` : 'not released: '}could not remove the local-scope entries in ${dir}: ${spelled.error}`);
     } else if (p.import || before || leftoverEntry(dir, origin)) {
       // `leftoverEntry`: this board's own entry in local scope with no desk
       // here to show for it, which a bind that did not take leaves behind
@@ -1341,15 +1387,24 @@ class Host {
       // run here removes whatever Claude Code files the folder's local
       // scope under, which inside a git repository is the repository's root
       // (localScopeKey): another agent's binding, never this one's to take.
+      //
+      // The file first, as a release does: a .mcp.json that is not JSON is
+      // refused with nothing changed.
+      const local = M.localAsWritten(dir);
+      const dropped = M.dropProjectEntry(dir, { origin });
+      if (!dropped.ok) return fail(`left ${dir}/.mcp.json alone: ${dropped.error}`);
+      const old = () => M.putBindingBack(dir, { local, project: dropped });
+      // Also with nothing of its own taken yet: a failed add may have left an
+      // entry beside one the folder has under another name.
+      if (dropped.removed.length || otherNamed(dir, origin)) putBack = old;
+      if (dropped.removed.length) {
+        log(`${channel}/${agent}: removed ${dropped.removed.join(', ')} from ${dir}/.mcp.json${dropped.kept.length ? ` (kept ${dropped.kept.join(', ')})` : ''}`);
+      }
       if (ownLocal(dir) && !localFiledElsewhere(dir)) {
         const rm = await M.mcpRemove(dir);
         if (!rm.ok) return fail(`could not clear the old local-scope entry in ${dir}: ${rm.error}`);
+        putBack = old;
         if (rm.removed) log(`${channel}/${agent}: removed the previous local-scope entry in ${dir}`);
-      }
-      const dropped = M.dropProjectEntry(dir, { origin });
-      if (!dropped.ok) return fail(`left ${dir}/.mcp.json alone: ${dropped.error}`);
-      if (dropped.removed.length) {
-        log(`${channel}/${agent}: removed ${dropped.removed.join(', ')} from ${dir}/.mcp.json${dropped.kept.length ? ` (kept ${dropped.kept.join(', ')})` : ''}`);
       }
       for (const x of dropped.foreign) log(`${channel}/${agent}: left ${x.name} in ${dir}/.mcp.json alone — it points at ${x.board}`);
     }
@@ -1357,7 +1412,7 @@ class Host {
     // (keepsOwnLocal): its entry is rewritten in place, and it stays the
     // folder's own desk, conversation and all; it starts with a binding file
     // of its own (seatConfig). The CLI would write under the root.
-    const inPlace = !leaving && keepsOwnLocal(dir);
+    const inPlace = !leaving && (keepsOwnLocal(dir) || (otherNamed(dir, origin) && localFiledElsewhere(dir)));
     const added = inPlace ? this.writeOwnLocal(dir, { channel, agent }) : await M.mcpAdd(dir, { url: `${this.cfg.url}/mcp`, channel, agent, key: this.cfg.token });
     // A folder whose local scope Claude Code files under another folder: one
     // inside a git repository, filed under the repository's root (measured
@@ -1386,7 +1441,23 @@ class Host {
       return fail(leaving ? `released ${dir} from ${leaving}, but could not bind it here: ${added.error}. The folder is bound to nothing now.` : `could not bind ${dir}: ${added.error}`);
     }
     rebound = true;
+    putBack = null;
     log(`${channel}/${agent}: bound ${dir} in local scope`);
+    // An entry for this board added by hand under another name is the old
+    // binding too. Left beside the new one it came first in the file, so the
+    // folder was still read as the desk it had been and the move ended in
+    // "the rescan did not find the desk" (0.19.12). Taken away only now, so a
+    // refusal above leaves it as it was.
+    if (!leaving && otherNamed(dir, origin)) {
+      const gone = M.editEverySpelling(dir, (x) => x.name !== M.SERVER_NAME && x.board === origin);
+      if (gone.ok) log(`${channel}/${agent}: removed ${gone.changed} local-scope entr${gone.changed === 1 ? 'y' : 'ies'} for this board under another name in ${dir}`);
+      else warn(`${channel}/${agent}: the old local-scope entry in ${dir} could not be removed: ${gone.error}`);
+    }
+    // This board's entry under the folder's other spelling (Windows,
+    // M.editEverySpelling) is made this binding too: left as it was, the
+    // folder was still found as the desk it had been, under its old names.
+    const spelled = M.editEverySpelling(dir, (x) => x.name === M.SERVER_NAME && x.board === origin, { url: `${this.cfg.url}/mcp`, channel, agent, key: this.cfg.token });
+    if (!spelled.ok) warn(`${channel}/${agent}: the folder's other spelling in Claude Code's settings file could not be rewritten: ${spelled.error}`);
     // The board's own tools ask nothing in a folder the floor took (task 352
     // B, host/mcp.js): a take, an import, a move and a release all bind here.
     const allowed = M.allowBoardTools(dir, BOARD_TOOLS_RECORD);
@@ -1681,9 +1752,16 @@ class Host {
     }
     const rm = await removeLocal(desk.cwd, desk.server);
     if (!rm.ok) return fail(`could not remove the local-scope entry in ${desk.cwd}: ${rm.error}`);
+    // And under the folder's other spelling (Windows, M.editEverySpelling):
+    // left there, the folder was found again as this desk at the next look.
+    const spelled = M.editEverySpelling(desk.cwd, (x) => x.name === desk.server && x.board === originOf(this.cfg.url));
+    if (!spelled.ok) return fail(`could not remove the local-scope entry in ${desk.cwd}: ${spelled.error}`);
     S.removeConfig(this.inRepoTag(desk.cwd));
     if (rm.removed) log(`${desk.label}: removed the local-scope entry in ${desk.cwd}`);
-    const unallowed = M.unallowBoardTools(desk.cwd, BOARD_TOOLS_RECORD);
+    // The rule stays while a second session is still seated in this folder,
+    // on this board or another (0.19.12): it is the one rule they all run
+    // on, and Leave of the folder's own desk took it from under them.
+    const unallowed = S.listSeats().some((s) => s.cwd === desk.cwd) ? { ok: true, removed: false } : M.unallowBoardTools(desk.cwd, BOARD_TOOLS_RECORD);
     if (unallowed.removed) log(`${desk.label}: took the board's tools rule out of ${unallowed.file}`);
     else if (!unallowed.ok) warn(`${desk.label}: ${unallowed.error}`);
     const dropped = M.dropProjectEntry(desk.cwd, { origin: originOf(this.cfg.url), channel, agent });
@@ -1854,6 +1932,13 @@ class Host {
     if (!held.ok) return { ok: false, error: `not renamed: Claude Code's settings file could not be read, so the binding in ${dir} was left as it is and the desk is still ${said(was)}` };
     const mine = held.entries.filter((x) => x.board === origin && x.channel === was.channel && x.agent === was.agent);
     if (!mine.length) return { ok: false, error: `not renamed: ${dir} holds no local-scope entry for ${said(was)} on this board, so nothing was changed` };
+    // The folder's other spelling (Windows, M.editEverySpelling), once the
+    // one Claude Code reads here is renamed: left, it was still the desk
+    // under the old names at the next look.
+    const twins = () => {
+      const r = M.editEverySpelling(dir, (x) => x.board === origin && x.channel === was.channel && x.agent === was.agent, { channel: to.channel, agent: to.agent });
+      if (!r.ok) warn(`${said(to)}: the folder's other spelling in Claude Code's settings file could not be rewritten: ${r.error}`);
+    };
     // Inside a repository made since the folder was bound, the CLI reaches
     // the root's entry, not this one (keepsOwnLocal): each entry's two
     // headers are rewritten where it is, in one write each, and looked for
@@ -1875,6 +1960,7 @@ class Host {
       if (S.hasConfig(this.inRepoTag(dir))) {
         try { S.writeConfig({ seat: this.inRepoTag(dir), channel: to.channel, agent: to.agent }, { url: mine[0].url, key: mine[0].key, name: mine[0].name }); } catch (err) { warn(`${said(to)}: its binding file could not be rewritten (${err.message}); its next start writes it`); }
       }
+      twins();
       return { ok: true, where: `local scope at ${dir} (written in place: Claude Code files this folder's local scope under the repository at ${localScopeKey(dir)})` };
     }
     const entry = (e, n) => ({ url: e.url, channel: n.channel, agent: n.agent, key: e.key, name: e.name });
@@ -1918,6 +2004,7 @@ class Host {
       log(`${said(to)}: the local-scope entry in ${dir} was gone a moment after it was written (another Claude Code rewrote ~/.claude.json); wrote it again`);
       await sleep(BIND_REWRITE_GAP_MS);
     }
+    twins();
     return { ok: true, where: `local scope at ${dir}` };
   }
 
@@ -2024,7 +2111,7 @@ class Host {
     const requestId = item.payload?.request_id ?? null;
     const at = () => new Date().toISOString();
     try {
-      const rows = await H.recentAcross(this.deskFolders());
+      const rows = await H.recentAcross(this.deskFolders(), { ours: this.ourPids() });
       return this.emit({ type: 'history', kind: 'recent', request_id: requestId, at: at(), rows }, true);
     } catch (err) {
       warn(`recent conversations: ${err.message}`);
@@ -2051,6 +2138,9 @@ class Host {
     if (this.searching) {
       log(`search: a newer search replaces "${this.searching.query}"`);
       this.searching.superseded = true;
+      // Answered as it is ended: the page that asked may be another window's,
+      // and unanswered it waited its three minutes out (Copilot, PR #17).
+      this.searching.say({ rows: [], error: 'a newer search replaced this one' });
       try { this.searching.child.kill('SIGTERM'); } catch { /* already gone */ }
     }
     if (SEARCH_IN_WORKER) return this.searchInWorker(query, deep, say);
@@ -2061,7 +2151,7 @@ class Host {
       warn(`search: could not start — ${err.message}`);
       return say({ rows: [], error: `could not start the search: ${err.message}` });
     }
-    const mine = { child, query, superseded: false };
+    const mine = { child, query, say, superseded: false };
     this.searching = mine;
     let out = '';
     let errOut = '';
@@ -2086,7 +2176,7 @@ class Host {
       warn(`search: "${query}" ${how}${tail ? `: ${tail}` : ''}`);
       say({ rows: [], error: `the search ${how}${tail ? `: ${tail}` : ''}` });
     });
-    child.stdin.end(JSON.stringify({ desks: this.deskFolders(), query, deep }));
+    child.stdin.end(JSON.stringify({ desks: this.deskFolders(), query, deep, ours: [...this.ourPids()] }));
     return undefined;
   }
 
@@ -2099,12 +2189,12 @@ class Host {
   searchInWorker(query, deep, say) {
     let worker;
     try {
-      worker = new Worker(new URL('./history.js', import.meta.url), { workerData: { historyAsk: { desks: this.deskFolders(), query, deep } } });
+      worker = new Worker(new URL('./history.js', import.meta.url), { workerData: { historyAsk: { desks: this.deskFolders(), query, deep, ours: [...this.ourPids()] } } });
     } catch (err) {
       warn(`search: could not start — ${err.message}`);
       return say({ rows: [], error: `could not start the search: ${err.message}` });
     }
-    const mine = { child: { kill: () => { mine.ended = true; worker.terminate(); } }, query, superseded: false };
+    const mine = { child: { kill: () => { mine.ended = true; worker.terminate(); } }, query, say, superseded: false };
     this.searching = mine;
     let got = null;
     let failed = '';
@@ -2331,7 +2421,7 @@ class Host {
   pick(item) {
     const say = (state, more = {}) => this.emit({ type: 'pick', state, at: new Date().toISOString(), ...more }, true);
     if (D.pickIsStale(item, PICK_TTL_MS)) {
-      warn(`not opening the folder dialog — it was asked for ${Math.round(Number(item.waited_ms) / 1000)}s ago and nobody is waiting for it now`);
+      warn(`not opening the folder dialog — it was asked for ${Math.round(D.pickWaited(item) / 1000)}s ago and nobody is waiting for it now`);
       return undefined;
     }
     if (this.picking) return say('open', { start: this.picking.start });
@@ -2854,7 +2944,10 @@ class Host {
           const job = this.later.shift();
           await job().catch((err) => warn(`a job left for the host's line: ${err.message}`));
         }
-        this.inHand = (reply.work ?? []).slice();
+        // `held_since`: the board's `waited_ms` stops here, and what is
+        // handed over waits on for the items in front of it (D.pickWaited).
+        const held = Date.now();
+        this.inHand = (reply.work ?? []).map((i) => ({ ...i, held_since: held }));
         for (let item; !this.stopping && (item = this.ready.shift() ?? this.inHand.shift());) await this.take(item);
         backoff = 1000;
       } catch (err) {
@@ -3046,7 +3139,8 @@ class Host {
 async function main() {
   const cfg = loadConfig();
 
-  const { desks: found, folders } = discover(cfg.roots);
+  const local = readLocalScope();
+  const { desks: found, folders } = discover(cfg.roots, { local, ...(cfg.url ? { seats: S.listSeats().filter((s) => s.board === originOf(cfg.url)) } : {}) });
   if (!found.length) {
     warn(`no desks found under ${cfg.roots.join(', ')} — a desk is a directory whose .mcp.json carries X-Channel and X-Agent`);
   }
@@ -3097,7 +3191,7 @@ async function main() {
   const bindingOf = (d) => `${d.channel}/${d.agent}'s ${d.scope === 'local' ? 'local-scope entry' : '.mcp.json'}`;
   if (cfg.tokenWins) {
     log(`shared secret: from ${cfg.tokenSource}, this board's own (ORCH_TOKEN_WINS)`);
-    for (const d of found) if (d.key && d.key !== cfg.token) followBoardKey(d, cfg);
+    for (const d of found) if (d.key && (d.key !== cfg.token || twinSpelled(d, local))) followBoardKey(d, cfg);
   } else if (keyed) {
     const overrides = cfg.token && cfg.token !== keyed.key ? `, which overrides ${cfg.tokenSource}` : '';
     log(`shared secret: from ${bindingOf(keyed)}${overrides}`);
@@ -3141,7 +3235,18 @@ async function main() {
   // stop (a kill, a crash), and how far it had relayed each conversation
   // (W.leftoverDesks; 0.19.7, item 6). Read before anything here resumes a
   // conversation; each leftover is let finish (adoptLeftover).
-  const left = await W.leftoverDesks(W.deskPidsFile(cfg.hostId));
+  const pidsFile = W.deskPidsFile(cfg.hostId);
+  const left = await W.leftoverDesks(pidsFile);
+  // The record this host shared with the other hosts of its id until 0.19.12
+  // (W.deskPidsFile): read at the one start that has no record of its own
+  // yet, for this host's desks only. After that it is nobody's, and goes once
+  // no desk in it is running.
+  const sharedFile = W.sharedDeskPidsFile(cfg.hostId);
+  let shared = { live: [], read: [] };
+  if (sharedFile && existsSync(sharedFile)) {
+    shared = await W.leftoverDesks(sharedFile);
+    if (existsSync(pidsFile)) { if (!shared.live.length) { try { rmSync(sharedFile, { force: true }); } catch { /* the next start tries again */ } } shared = { live: [], read: [] }; }
+  }
 
   // Attachments from before 0.19.8 have no record of whose they are: each is
   // kept sendable by this host's own desks until the sweep takes it, once
@@ -3154,11 +3259,13 @@ async function main() {
   const host = new Host(cfg);
   host.folders = folders;
   for (const d of mine) host.desks.set(`${d.channel}|${d.agent}`, new Desk(host, d));
+  left.read.push(...shared.read.filter((r) => host.desks.has(`${r.channel}|${r.agent}`) && !left.read.some((x) => x.channel === r.channel && x.agent === r.agent)));
   host.readAt = new Map(left.read.map((r) => [`${r.channel}|${r.agent}`, r]));
   // Kept in the record until this run has read further, so a second kill
   // before its first read still finds where the first run had got to.
   host.relayed = new Map(left.read.filter((r) => host.desks.has(`${r.channel}|${r.agent}`)).map((r) => [host.desks.get(`${r.channel}|${r.agent}`), { session: r.session, offset: r.offset }]));
   for (const l of left.live) host.adoptLeftover(l);
+  for (const l of shared.live) host.adoptLeftover(l, { shared: true });
   host.notePids();
   // The tmux windows an earlier build (0.14.x) ran these desks in, ended so
   // their conversations come to the floor instead of reading "held by an

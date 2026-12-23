@@ -9,12 +9,12 @@ set -u
 . "$(dirname "$0")/own-pids.sh" || exit 2
 C="$(cd "$1" && pwd)"; PORT="${PORT:-8953}"; CDP="${CDP:-9293}"
 S="$(mktemp -d "${TMPDIR:-/tmp}/check-empty-lists.XXXXXX")"; mkdir -p "$S/shots"
-export ORCH_CDP_PIDFILE="$S/chrome.pids"
 taken() { curl -s -m 1 -o /dev/null "localhost:$1/$2"; [ $? -ne 7 ]; }
 if taken "$PORT" health; then echo "refusing: PORT $PORT is taken"; exit 2; fi
 if taken "$CDP" json/version; then echo "refusing: CDP $CDP is taken (another session's Chrome?)"; exit 2; fi
 cd "$C" || exit 2
 for v in $(env | grep -o -E '^ORCH_[A-Z_]+'); do unset "$v"; done
+export ORCH_CDP_PIDFILE="$S/chrome.pids" # after the unset, which would take it
 echo "### $C · floor.js $(shasum -a 256 src/ui/floor.js | cut -c1-8) · $(date -u +%FT%TZ)"
 PORT=$PORT DB_PATH="$S/r.db" node src/server.js > "$S/server.log" 2>&1 & SRV=$!
 for _ in $(seq 1 40); do curl -s -m 1 "localhost:$PORT/health" >/dev/null && break; sleep 0.25; done

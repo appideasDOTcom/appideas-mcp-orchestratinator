@@ -1948,6 +1948,14 @@ try {
     eq(wrongHost.status, 404, 'bytes for an open transfer from a host the board did not ask are refused');
     await UP.sendFile({ url: B, token: KEY, hostId: 'h-own', transfer: item4.payload.transfer, path: item4.payload.path, cwd: dir });
     eq([(await live).sent, (await live).name], [true, 'report.txt'], 'and the asked host still completes it with the real file');
+    // To an agent that has left (QA's 0.19.11 list): its name is still on
+    // the floor's record, and nothing is asked of the sender's host.
+    const said = await fetch(`${B}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': KEY }, body: JSON.stringify({ host_id: 'h-own', events: [{ channel: 'open-floor', agent: 'ofile', type: 'unbound' }] }) });
+    eq([said.status, (await reg('h-own', [{ channel: 'open-floor', agent: 'odev', cwd: '/o/odev' }], { files: true })).status], [200, 200], 'the fixture: ofile leaves, and its host names it no more');
+    await work('h-own');   // what ofile was sent before it left
+    const left = await call({ to: 'ofile', path: 'report.txt' }, 7);
+    const asked = (await work('h-own')).filter((w) => w.kind === 'send_file' || w.agent === 'ofile');
+    eq([left.sent, left.code, /^ofile cannot take a file right now: \S/.test(left.error ?? ''), asked.length], [false, 'recipient_offline', true, 0], 'to an agent that has left: refused in words at once, and the sender\'s host is asked for nothing', JSON.stringify(left));
     // oold's host never said it sends files.
     const mo = (sid2) => ({ ...mh(sid2), 'x-agent': 'oold' });
     const i2 = await fetch(`${B}/mcp`, { method: 'POST', headers: mo(), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) });

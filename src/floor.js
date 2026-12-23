@@ -901,7 +901,7 @@ export function walkAwayRev(store) { const n = store.getSetting(WALK_AWAY_REV_KE
  * Autopilot gate. `rev` names the whole state, so the service's `since`
  * survives a board restart: the same state is the same rev. Pure.
  */
-export function pushSummary(needs, opOf, { autopilotOn = () => false, present = null, walkAway = false, nowMs = Date.now(), waitMs = PUSH_AUTOPILOT_WAIT_MS } = {}) {
+export function pushSummary(needs, opOf, { autopilotOn = () => false, titleOf = () => null, present = null, walkAway = false, nowMs = Date.now(), waitMs = PUSH_AUTOPILOT_WAIT_MS } = {}) {
   const ops = new Map();
   const of = (op) => { if (!ops.has(op)) ops.set(op, { op, badge: 0, items: [] }); return ops.get(op); };
   for (const n of needs ?? []) {
@@ -917,7 +917,9 @@ export function pushSummary(needs, opOf, { autopilotOn = () => false, present = 
       }
     }
     o.items.push({
-      key: n.key, kind: n.type, channel: n.channel, building: n.building ?? null, meeting: n.meeting ?? null,
+      // `title` (0.19.12): the team's display name, for an alert's words. It
+      // is not in `rev`: a team renamed is not a new thing to alert about.
+      key: n.key, kind: n.type, channel: n.channel, title: titleOf(n.channel) ?? null, building: n.building ?? null, meeting: n.meeting ?? null,
       agent: n.agent, persona: n.persona ?? null, ...(n.type === 'permission' && n.tool ? { tool: n.tool } : {}),
       ...(n.type === 'nudge' ? { what: n.what ?? null } : {}),
       since: n.since ?? null, autopilot: auto,
@@ -1923,8 +1925,13 @@ const leadWrap = (t) => `<${LEAD_NOTICE_TAG}>${t}</${LEAD_NOTICE_TAG}>`;
  * host's chat work, which this does not touch. The live stream still
  * carries them, and the page leaves them out there (agentsOnly in
  * src/ui/floor.js); a phone reads its conversation from these routes.
+ *
+ * 0.19.12 (mobile-mac-mini on released 0.19.11): the notice to an agent
+ * that another session of it has joined (`other-sessions`, sessionsNotice
+ * below) was still served, and filled a phone's room as a card. It is the
+ * same kind of thing: the operator made that session themselves.
  */
-export const AGENTS_ONLY_TAGS = [ROOM_NOTICE_TAG, LEAD_NOTICE_TAG];
+export const AGENTS_ONLY_TAGS = [ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, 'other-sessions'];
 export const agentsOnlyTurn = (t) => t?.role === 'context' && AGENTS_ONLY_TAGS.includes(t.tool_name);
 export function roomNoticeText(kind, others = [], operators = [], { lead = null, me = null, was = '', gone = false, left = [], away = [], name = (a) => a } = {}) {
   const wrap = (t) => `<${ROOM_NOTICE_TAG}>${t}</${ROOM_NOTICE_TAG}>`;
@@ -2250,7 +2257,7 @@ export function roomNoticePlan(rooms, told, twins = new Set(), sessionOf = null)
  * checkout shares no files. One line, wholly one tagged block, so the relay
  * files it as a quiet context line, as a room's notice is.
  */
-export const SESSIONS_NOTICE_TAG = 'other-sessions';
+export const SESSIONS_NOTICE_TAG = AGENTS_ONLY_TAGS[2];
 export function sessionNoticeText(kind, me = {}, others = []) {
   const wrap = (t) => `<${SESSIONS_NOTICE_TAG}>${t}</${SESSIONS_NOTICE_TAG}>`;
   const folder = me.cwd ? ` (${me.cwd})` : '';
@@ -4200,6 +4207,11 @@ function applyHostEvent(store, live, hostId, ev) {
       live.partial.delete(key);
       live.delivery.delete(key);
       live.closing.delete(key);
+      // The conversations listed for it are the folder's it left. The same
+      // names taken in another folder showed them, to be clicked, until that
+      // folder's own list came (Copilot, PR #14).
+      live.sessions.delete(key);
+      live.sessionsAsked.delete(key);
       store.logAdmin(channel, 'desk.left', { target: agent, detail: desk.cwd });
       // A seat that is left is gone, seat and row: it was one of several
       // desks of an agent that is still on the board elsewhere, and what a
@@ -7422,8 +7434,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     markNeeds(out, oldestWaiting(store, out));
     const auto = new Set();
     for (const c of out.channels) for (const d of c.desks) if (d.autopilot?.on) auto.add(deskKey(c.channel, d.agent));
+    const titles = store.floorTitles?.() ?? new Map();
     return pushSummary(out.needs, (channel, agent) => store.deskOperator?.(channel, agent)?.op ?? 'owner', {
-      autopilotOn: (channel, agent) => auto.has(deskKey(channel, agent)), present: presentNow(), walkAway: walkAwayOn(store),
+      autopilotOn: (channel, agent) => auto.has(deskKey(channel, agent)), titleOf: (channel) => titles.get(channel) ?? null, present: presentNow(), walkAway: walkAwayOn(store),
     });
   };
   router.get('/api/push/summary', (req, res) => {

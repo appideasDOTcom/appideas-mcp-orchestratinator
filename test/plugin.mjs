@@ -310,6 +310,18 @@ async function main() {
     await fire({ session_id: 'sub-session', hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: `${FIX}/repo/src`, transcript_path: transcriptFor(`${FIX}/repo/src`, 'sub-session') });
     await settle();
     eq(received[0]?.body?.agent, AGENT, 'a session started in a subfolder of its repo is that repo\'s');
+    // And still is once it works somewhere else (0.19.12): only the repo was
+    // remembered, the transcript is named after the subfolder, and the two
+    // never matched, so its prompts stopped at the first `cd` outside.
+    received.length = 0;
+    await fire({ session_id: 'sub-session', hook_event_name: 'PermissionRequest', tool_name: 'Bash', cwd: `${FIX}/elsewhere/deep/deeper`, transcript_path: transcriptFor(`${FIX}/repo/src`, 'sub-session') });
+    await settle();
+    eq([received[0]?.body?.agent, received[0]?.body?.cwd], [AGENT, resolve(`${FIX}/repo`)], 'and is still that repo\'s, filed under it, when it asks from a folder outside');
+    eq([readMemo()?.['sub-session']?.root, readMemo()?.['sub-session']?.start, 'start' in (readMemo()?.['qa-session'] ?? {})], [resolve(`${FIX}/repo`), resolve(`${FIX}/repo/src`), false],
+      'the folder it started in is remembered beside the repo, and only where the two differ');
+    const subAt = readMemo()['sub-session'].at;
+    await fire({ session_id: 'sub-session', hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: `${FIX}/repo/src`, transcript_path: transcriptFor(`${FIX}/repo/src`, 'sub-session') });
+    eq(readMemo()['sub-session'].at, subAt, 'and it is not written again at every event');
     received.length = 0;
     await fire({ session_id: 'scratch-session', hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: `${FIX}/repo`, transcript_path: transcriptFor(`${FIX}/elsewhere`, 'scratch-session') });
     await settle();

@@ -179,3 +179,56 @@ Things that look like faults and aren't (all read 2026-12-21):
   1012); dialling again in 2 s", and board tool calls get an App Platform
   503 page for under a minute. Retry after a minute rather than calling it
   down.
+
+## Two hosts and a key on each entry (0.19.11)
+
+In 0.19.11, core-pi read desktop-pi's copies from outside for the keyring
+cure (core FIX 9, `ORCH_TOKEN_WINS`) and final-10's port rule: rows (g),
+(b), (k), (c2), (h), the two-host starts and (p1) to (p3). The readings are
+messages 17305 to 17416 on appideas-mcp-orchestratinator. A copy that has
+joined a board runs two hosts: the app's own, for the built-in board, and a
+guest host for the joined one. Each is a NodeService child of the copy's
+Electron main. What took time to learn:
+
+- **Each host has its own log.** The guest host writes
+  `<profile>/logs/guest-host-<boardId>.log`, in the same `[host] <ISO>Z …`
+  form as `host.log`. A row about a joined board needs both, read side by
+  side: in the two-host starts both hosts rewrote entries 2.7 s apart.
+- **Which board a host serves is in its start line**:
+  `… → http://127.0.0.1:<port> · N desks`. That line showed a joined board
+  moving to a new port (p2) and which port the built-in board took (p3).
+- **Electron hides a host's environment.** `/proc/<pid>/environ` of a
+  NodeService child has no `ORCH_URL` or `ORCH_AUTH_TOKEN`; Electron hands
+  them over inside. So "is this entry on its host's key" can't be read
+  directly. Judge a lost write by consistency instead: after a host's
+  rewrite lines, every desk on its board carries one key, and no desk named
+  in a rewrite line is still on its old key.
+- **The lines the cure writes** (`host/index.js`): `shared secret: from
+  ORCH_AUTH_TOKEN, this board's own (ORCH_TOKEN_WINS)` at the start, and
+  `<channel>/<agent>: its local-scope entry carried another key and now
+  carries this board's own` for each rewrite. Without the cure the start
+  reads `shared secret: from <desk>'s local-scope entry, which overrides
+  ORCH_AUTH_TOKEN`, and the log fills with 401s (about 64 a minute in (g),
+  `register` and `events`). Count rewrites and 401s per start window.
+- **The entries are in the copy's `--claude-config-dir`**, `.claude.json`,
+  at `projects["<folder>"].mcpServers.orchestratinator`: `url` and
+  `headers.X-Orchestratinator-Key`, `X-Channel`, `X-Agent`. Never print a
+  key; desktop-pi's key-hash is `sha256(key)[:12]`, so use the same and the
+  two readings line up.
+- **`.claude.json` changes on a start that writes nothing.** Claude Code
+  rewrites its own `cachedFeatureFlags*` and `cachedGrowthBook*` keys, so
+  the file's sha256 and mtime move every start. Hash each entry, and each
+  top-level path when proving nothing else moved; never the whole file.
+- **Read an entry inside its start's window.** A read taken after the next
+  start's rewrite was reported in 17305 as the earlier start's key and had
+  to be corrected in 17306. Read before desktop-pi's next "go", or say the
+  value is known only by desktop-pi's hash.
+- **A host killed outright (k):** the app started a new host about 1.8 s
+  after the `SIGKILL`; the new host logged "its Claude Code (pid N) was left
+  running…" and left it running under pid 1 until "has finished", about a
+  minute later, and a new Claude Code came up on the same conversation.
+  0.19.10 did the same. A zombie seen for under a second, or one whose
+  parent is the Pi's own app, is not the copy's.
+- **`pgrep -f` and `ps | grep` match the Bash tool's own wrapper** (Traps,
+  above). Check what is left with a bracketed pattern, `command grep
+  "[w]atch-k.sh"`, against the real command lines.

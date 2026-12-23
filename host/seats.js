@@ -40,7 +40,7 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 /** Where the seats are kept: beside host.json, or where a suite says. */
 export function seatsDir() {
@@ -61,11 +61,37 @@ export function seatTag(channel, agent) {
 }
 
 /** The file a seat's windows are started with. A readable name for whoever
- *  lists the directory, and a hash of the tag so two tags never share one. */
-export function configPath(tag) {
+ *  lists the directory, and a hash of the tag so two tags never share one.
+ *
+ *  A host with a config file of its own (the app's host for a joined board,
+ *  `guest-hosts/<board>.json`) puts that file's name in the hash (0.19.12).
+ *  Two joined boards of one operator keep their seats in one folder, and a
+ *  second session with the same team and agent names on both shared one
+ *  file: each host's look rewrote it for its own board, and one board's
+ *  Leave removed the other's. A host on host.json keeps the names it had,
+ *  and so does a folder's own file inside a repository (`in-repo:`), which
+ *  is by its folder, and a folder is bound to one board. */
+const ownConfig = () => {
+  const name = basename(process.env.ORCH_HOST_CONFIG ?? 'host.json').replace(/\.json$/i, '');
+  return name === 'host' ? '' : name;
+};
+const pathFor = (tag, own) => {
   const name = String(tag).replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 80);
-  const sum = createHash('sha1').update(String(tag)).digest('hex').slice(0, 8);
+  const sum = createHash('sha1').update(own ? `${own}|${tag}` : String(tag)).digest('hex').slice(0, 8);
   return join(seatsDir(), `${name}.${sum}.mcp.json`);
+};
+export function configPath(tag) {
+  return pathFor(tag, String(tag).startsWith('in-repo:') ? '' : ownConfig());
+}
+/** The name a seat's file had before 0.19.12, when it differs. Nothing is
+ *  started with it any more; it holds a key, so it goes when the seat or
+ *  its file is removed, unless a seat of that name on another board is
+ *  still on record (a Claude Code started before the update may read it). */
+function removeShared(tag) {
+  const was = pathFor(tag, '');
+  if (was === configPath(tag)) return;
+  if (listSeats().some((s) => s.seat === tag)) return;
+  try { rmSync(was, { force: true }); } catch { /* gone already */ }
 }
 
 /** Every seat on record. A file that is absent or cannot be read is no seats:
@@ -104,6 +130,7 @@ export function removeSeat(channel, agent, board) {
   if (rows.length === all.length) return false;
   save(rows);
   try { rmSync(configPath(seatTag(channel, agent)), { force: true }); } catch { /* gone already */ }
+  removeShared(seatTag(channel, agent));
   return true;
 }
 
@@ -130,6 +157,7 @@ export function renameSeat(from, to, board) {
 /** Remove a seat's binding file by its tag, and nothing else. */
 export function removeConfig(tag) {
   try { rmSync(configPath(tag), { force: true }); } catch { /* gone already */ }
+  removeShared(tag);
 }
 
 /**

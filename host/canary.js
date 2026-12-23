@@ -21,7 +21,7 @@
  * The folder is the caller's and is kept between runs, so Claude Code's own
  * list of projects gains one entry, the same one each time, not one a run.
  */
-import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, statSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, renameSync, rmSync, existsSync, statSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -90,27 +90,59 @@ export function probesRunning() { return probes.size; }
  * suites can name), made with O_EXCL. A host that finds it held by a live
  * process does not probe. At a later heartbeat it reads what that probe
  * kept, or probes itself if nothing was kept. A lock whose process has gone,
- * or that is older than any probe runs (LOCK_STALE_MS), is taken over. Two
- * hosts taking over one dead lock in the same instant can both win. That
- * needs a host killed mid-probe and two starts in the same moment, and the
- * cost is the false row this lock exists to prevent, once.
+ * or that is older than any probe runs (LOCK_STALE_MS), is taken over, by one
+ * host only (takeOver, below).
  */
 export const LOCK_STALE_MS = 30 * 60_000;
 function pidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (err) { return err?.code === 'EPERM'; }
 }
+/**
+ * Put this host's lock where a dead one stands, or answer false. Removing the
+ * dead one and making another let two hosts both win (QA, PR #105 H3: 9 of 20
+ * rounds with up to four processes at once): the second had read the dead
+ * lock too, and removed the first one's new one. So a taker first makes
+ * `<lock>.taking` with O_EXCL, and holding it reads the lock again: only one
+ * still exactly as it was judged is replaced, by a rename over it, so there is
+ * no moment with no lock for a third to make one in. All of it is
+ * synchronous and takes milliseconds; a claim older than CLAIM_STALE_MS was
+ * left by a host killed inside it, and is cleared for the next look.
+ */
+const CLAIM_STALE_MS = 5000;
+function takeOver(file, judged, mine) {
+  const claim = `${file}.taking`;
+  try {
+    writeFileSync(claim, mine, { flag: 'wx' });
+  } catch {
+    try { if (Date.now() - statSync(claim).mtimeMs > CLAIM_STALE_MS) rmSync(claim, { force: true }); } catch { /* its taker has finished */ }
+    return false;
+  }
+  try {
+    if (readFileSync(file, 'utf8') !== judged) return false;
+    renameSync(claim, file);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    // Gone already when it was renamed. Never another host's: nobody can
+    // make one while this one stands.
+    try { if (readFileSync(claim, 'utf8') === mine) rmSync(claim, { force: true }); } catch { /* renamed */ }
+  }
+}
 export function takeProbeLock(file, { pid = process.pid, now = Date.now(), alive = pidAlive } = {}) {
+  const mine = JSON.stringify({ pid, at: now });
   for (let i = 0; i < 2; i++) {
     try {
       mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, JSON.stringify({ pid, at: now }), { flag: 'wx' });
+      writeFileSync(file, mine, { flag: 'wx' });
       return { ok: true };
     } catch (err) {
       // A lock that cannot be made at all (a read-only folder) leaves the
       // probe as it was before there was one: run, unlocked.
       if (err?.code !== 'EEXIST') return { ok: true, unlocked: err?.message ?? String(err) };
       let held = null;
-      try { held = JSON.parse(readFileSync(file, 'utf8')); } catch { /* being written, or gone */ }
+      let raw = null;
+      try { raw = readFileSync(file, 'utf8'); held = JSON.parse(raw); } catch { /* being written, or gone */ }
       if (!held) {
         // Made and not yet written by its taker: held, for a moment.
         let age = Infinity;
@@ -121,7 +153,8 @@ export function takeProbeLock(file, { pid = process.pid, now = Date.now(), alive
       } else if (alive(held.pid) && now - held.at < LOCK_STALE_MS) {
         return { ok: false, by: held.pid };
       }
-      try { rmSync(file, { force: true }); } catch { /* taken by another */ }
+      if (raw !== null && takeOver(file, raw, mine)) return { ok: true };
+      // Another host has it, or is taking it: the next pass reads whose.
     }
   }
   return { ok: false, by: null };

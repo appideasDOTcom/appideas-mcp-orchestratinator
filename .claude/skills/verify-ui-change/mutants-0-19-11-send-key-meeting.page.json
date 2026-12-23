@@ -16,5 +16,11 @@
     "src/ui/floor.js",
     "    if (!taken) s.returned = true;",
     ""
+  ],
+  [
+    "check-send-key-meeting: a room box emptied by hand keeps its key, so the same words typed again are swallowed as a repeat",
+    "src/ui/floor.js",
+    "const sendBox = () => (ui.meeting ? `room:${ui.meeting.channel}:${ui.meeting.id ?? 'new'}` : ui.open",
+    "const sendBox = () => (ui.meeting ? null : ui.open"
   ]
 ]

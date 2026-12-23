@@ -24,8 +24,8 @@
   "writeJson keeps no mode at all (600 becomes 644)",
   "host",
   "host/mcp.js",
-  "  writeFileSync(tmp, JSON.stringify(json, null, indent) + '\\n', mode == null ? undefined : { mode });\n  if (mode != null) chmodSync(tmp, mode);\n",
-  "  writeFileSync(tmp, JSON.stringify(json, null, indent) + '\\n');\n"
+  "    writeFileSync(tmp, JSON.stringify(json, null, indent) + '\\n', mode == null ? undefined : { mode });\n    if (mode != null) chmodSync(tmp, mode);\n",
+  "    writeFileSync(tmp, JSON.stringify(json, null, indent) + '\\n');\n"
  ],
  [
   "writeJson replaces a symlink (no realpath)",

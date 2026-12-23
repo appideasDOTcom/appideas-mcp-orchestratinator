@@ -24,7 +24,7 @@
   "a re-take binds through the CLI, which writes under the root",
   "host",
   "host/index.js",
-  "    const inPlace = !leaving && keepsOwnLocal(dir);",
+  "    const inPlace = !leaving && (keepsOwnLocal(dir) || (otherNamed(dir, origin) && localFiledElsewhere(dir)));",
   "    const inPlace = false;"
  ],
  [

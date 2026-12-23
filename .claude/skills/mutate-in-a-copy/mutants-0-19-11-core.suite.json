@@ -248,8 +248,8 @@
   "notices: a room's notice to a desk is drawn in the room",
   "floor",
   "src/ui/floor.js",
-  "    return t?.role === 'context' && (t.tool_name === 'meeting-room' || t.tool_name === 'meeting-lead');",
-  "    return t?.role === 'context' && t.tool_name === 'meeting-lead';"
+  "    return t?.role === 'context' && (t.tool_name === 'meeting-room' || t.tool_name === 'meeting-lead' || t.tool_name === 'other-sessions');",
+  "    return t?.role === 'context' && (t.tool_name === 'meeting-lead' || t.tool_name === 'other-sessions');"
  ],
  [
   "probe again: a check that differed once is said with no second run",
@@ -416,8 +416,8 @@
   "a room message's copies are grouped by their text, From line and all, so two operators' desks draw it twice (QA fix 2)",
   "floor",
   "src/ui/floor.js",
-  "      const words = meetSquash(spokenText(u.t));",
-  "      const words = meetSquash(u.t.text);"
+  "    const { text, files } = splitAttached(spokenText(t));",
+  "    const { text, files } = splitAttached(t.text);"
  ],
  [
   "the MCP transport sends the SDK's keep-alive frame on a held stream (QA fix 4)",
@@ -591,7 +591,7 @@
   "board key: a desk bound to another board is given this board's key (QA v4, row b)",
   "host",
   "host/index.js",
-  "if (!entry || entry.board !== here || /\\$\\{/.test(entry.key ?? '')) return false;",
+  "if (!entry || !sameBoard(entry.board, cfg.url) || /\\$\\{/.test(entry.key ?? '')) return false;",
   "if (!entry || /\\$\\{/.test(entry.key ?? '')) return false;"
  ],
  [
@@ -619,21 +619,21 @@
   "board key: a folder found later keeps its other key (QA v4, rescan)",
   "host",
   "host/index.js",
-  "if (d.key && d.key !== this.cfg.token) followBoardKey(d, this.cfg);",
+  "if (d.key && (d.key !== this.cfg.token || twinSpelled(d, local))) followBoardKey(d, this.cfg);",
   "void followBoardKey;"
  ],
  [
   "board key: a key written as a variable is overwritten (QA v4)",
   "host",
   "host/index.js",
-  "if (!entry || entry.board !== here || /\\$\\{/.test(entry.key ?? '')) return false;",
-  "if (!entry || entry.board !== here) return false;"
+  "if (!entry || !sameBoard(entry.board, cfg.url) || /\\$\\{/.test(entry.key ?? '')) return false;",
+  "if (!entry || !sameBoard(entry.board, cfg.url)) return false;"
  ],
  [
   "board key: at a start no desk is given the board's key (QA v4, row d)",
   "host",
   "host/index.js",
-  "for (const d of found) if (d.key && d.key !== cfg.token) followBoardKey(d, cfg);",
+  "for (const d of found) if (d.key && (d.key !== cfg.token || twinSpelled(d, local))) followBoardKey(d, cfg);",
   "void followBoardKey;"
  ]
 ]

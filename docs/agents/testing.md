@@ -311,6 +311,21 @@ round, and 0.16.0's from its fourth bullet):
   (run-release-pages numbers ports 8941 up; QA's rig held 8952, so
   check-floor-windows printed "refusing: PORT … is taken" and no verdict).
   Rerun that check alone on a free port.
+- **What the suites and page checks leave in `$TMPDIR` is looked at when a
+  round closes**, not only the scratch folder the round named: Chrome
+  profiles (`orch-cdp-*`, 60 to 190 MB each), `section-mutants.*`,
+  `orch-mutate-copy`, `orch-mutant-*.log`, `orch-outside-*`, `orch-sup-*`,
+  `check-*`. This Mac held 24 GB of them at 0.19.11's close and the mini 3.5
+  GB, with two headless Chromes two days old. `drive.mjs` now sweeps dead
+  profiles over an hour old at each launch. A script that opens its browser
+  ends it in a `finally` (`endBrowser`). A runner exports `ORCH_CDP_PIDFILE`
+  after its `unset` of every `ORCH_*`: three had it before, so each run left
+  its Chrome. Other lanes' folders sit beside
+  them: find who makes a name (`git grep` in both repos) before deleting it.
+- **A run under made load names the load first.** Thirty `yes > /dev/null`
+  took the mini to 76 to 84, not "near 30", and costmo saw them and asked
+  what they were. The TAKING line says the program and how many, and their
+  pids are kept to end them. test:host held: 1,260 and 1,265 rows, 0 red.
 - **`exit 3 · no verdict line` with "Chrome never answered on :<port>" in
   the check's log is a browser that did not start, not a red** (0.16.0, at
   load 18: drive.mjs waits 60 × 150 ms). No row ran. Rerun the check alone
@@ -620,3 +635,28 @@ operator's live floor.
 - **A `check.sh` run leaves its scratch board up on 8961 and 8962** (the
   release page checks' ports too). Give it its own `--port` and run
   `board.mjs down` after, as `mobile-scratch-board` says.
+
+### Ports, rows and stand-ins (0.19.12, core-mac-mini)
+
+- **`test:floor` and `test:admin` both default to 8897**: never side by
+  side unless one has its own `FLOOR_TEST_PORT` or `ADMIN_TEST_PORT`.
+  `test:floor` beside `test:host` is fine.
+- **A floor mutant ended by its time limit leaves its board on 8897.** The
+  next `test:floor` then read 49 reds that were not its own. Before a run
+  after such a mutant: `curl -s -m 1 localhost:8897/health` should get no
+  answer. If it does, find the process with `/usr/sbin/lsof -nP
+  -iTCP:8897 -sTCP:LISTEN` (it is on the mini) and end it by pid only if
+  its folder is your copy.
+- A `test:host` row that needs the folder dialog stands where the running
+  host has one; elsewhere the board answers 409.
+- Two History searches with the same words inside 5 seconds
+  (`HISTORY_MIN_MS`) share the first one's answer. A row that needs a
+  second real search uses other words.
+- The stand-in's `HOLD <ms>` holds a message only when the desk's Claude
+  Code is running and between turns: start the desk and let its turn end
+  first.
+- **A file that cannot be read, without a huge one:** preload a module with
+  `--import` that replaces `readFile` on `fs/promises` and calls
+  `syncBuiltinESMExports()` (`too-long.mjs` in `test/host.mjs`). For the
+  real error by hand, `truncate -s 560m <file>` makes a sparse file past
+  the longest string Node can hold.
