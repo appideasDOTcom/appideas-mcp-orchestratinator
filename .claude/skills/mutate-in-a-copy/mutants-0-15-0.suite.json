@@ -157,8 +157,8 @@
   "task 340: the record is not rewritten after the sweep",
   "host",
   "host/index.js",
-  "  for (const l of left.live) host.adoptLeftover(l);\n  host.notePids();",
-  "  for (const l of left.live) host.adoptLeftover(l);"
+  "  for (const l of shared.live) host.adoptLeftover(l, { shared: true });\n  host.notePids();",
+  "  for (const l of shared.live) host.adoptLeftover(l, { shared: true });"
  ],
  [
   "send_message files an empty message as null and says sent",
@@ -304,8 +304,8 @@
   "352B: Leave keeps the board-tools rule",
   "host",
   "host/index.js",
-  "    const unallowed = M.unallowBoardTools(desk.cwd, BOARD_TOOLS_RECORD);",
-  "    const unallowed = { ok: true };"
+  "{ ok: true, removed: false } : M.unallowBoardTools(desk.cwd, BOARD_TOOLS_RECORD);",
+  "{ ok: true, removed: false } : { ok: true };"
  ],
  [
   "352B: a rule the person wrote is recorded as the host's",

@@ -380,20 +380,31 @@ export function startFor(path, home = homedir()) {
 }
 
 /**
- * Whether a request for the dialog is too old to act on, by the board's own
- * clock: `waited_ms` is stamped on the work item by the board as it hands it
- * over, so two machines' clocks are never compared.
+ * How long a request for the dialog has waited, in ms: on the board, by its
+ * own clock (`waited_ms`, stamped on the work item as it is handed over), and
+ * then here behind the rest of its batch, by this machine's (`held_since`,
+ * Host.run). Each is a length read off one clock, so two machines'
+ * clocks are never compared. The second half was missed until 0.19.12: a
+ * take or a reopen in front of the request held it past the page's 8 s, and
+ * the dialog still opened.
+ */
+export function pickWaited(item, now = Date.now()) {
+  const span = (n) => (n != null && Number.isFinite(Number(n)) ? Math.max(0, Number(n)) : 0);
+  return span(item?.waited_ms) + (item?.held_since == null ? 0 : span(now - item.held_since));
+}
+
+/**
+ * Whether a request for the dialog is too old to act on (pickWaited).
  *
  * The page gives up on a host that has not answered in 8 s. A request that
  * reaches the host later than that — it was reconnecting, the board was
  * restarting — would open a dialog in front of somebody who stopped waiting
  * for one. A request with no stamp is from a board that does not send one,
- * and is acted on: refusing every request from an older board would be a
- * button that never works.
+ * and only the wait here counts: refusing every request from an older board
+ * would be a button that never works.
  */
-export function pickIsStale(item, ttlMs) {
-  const waited = Number(item?.waited_ms);
-  return item?.waited_ms != null && Number.isFinite(waited) && waited > ttlMs;
+export function pickIsStale(item, ttlMs, now = Date.now()) {
+  return (item?.waited_ms != null || item?.held_since != null) && pickWaited(item, now) > ttlMs;
 }
 
 /** What the dialog said, as one of three things — or what it printed, quoted,

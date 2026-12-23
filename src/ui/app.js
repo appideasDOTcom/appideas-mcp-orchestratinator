@@ -5775,6 +5775,10 @@ function historyRowsHtml(fm) {
   const rows = (searching ? fm.search.rows : fm.rows) ?? [];
   const manyHosts = new Set(rows.map((r) => r.host_id)).size > 1;
   if (!rows.length) {
+    // No host finished: each failed, or a newer search replaced it. That
+    // nothing matches is not known then, so the list says nothing, and the
+    // line under it has each host's own words (coverageText; 0.19.12).
+    if (searching && !fm.waiting && !fm.gaveUp && !(fm.search.hosts ?? []).some((h) => h.at && !h.error)) return '';
     const why = searching
       ? (fm.waiting ? (fm.slow ? SEARCH_SLOW : 'Searching…') : fm.gaveUp ? `${SEARCH_STOPPED} Nothing found so far.` : `Nothing ${fm.search.deep ? 'in any conversation' : 'anybody said'} matches “${fm.search.query}”.${fm.search.deep ? '' : ' Tool calls and thinking were not searched.'}`)
       : (fm.rows === null || fm.waiting ? 'Asking the hosts…' : 'No conversations yet.');

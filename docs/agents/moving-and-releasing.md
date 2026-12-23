@@ -51,6 +51,15 @@ opposite of what ran before.
   move, stays behind undrawn (#20) — a new floor named in a refused move is
   an empty storey until removed, as with any take the host refuses.
 
+- **A move or import whose new binding cannot be written puts the old one
+  back** (0.19.12; `putBindingBack` in `host/mcp.js`): the local entry whole,
+  the `.mcp.json` byte for byte, and the refusal says so. Written to the file,
+  because `claude mcp add` failing is what it answers. An entry added by hand
+  under another server name goes too, after the new one is written
+  (`otherNamed`): beside the new one it came first, and the folder was still
+  the old desk. A release is unchanged: the binding it takes away is another
+  instance's, and its refusal already says the folder is bound to nothing.
+
 - **Take a desk opened from a floor keeps that floor when a folder is
   chosen** (costmo, 2026-11-16, 0.12.8; `takeListing` in `src/ui/app.js`).
   A bound folder used to put its own floor in the form, so an operator

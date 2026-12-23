@@ -1,0 +1,16 @@
+[
+ [
+  "a move put back under every spelling: only the first spelling holding the entry is kept",
+  "host",
+  "host/mcp.js",
+  ").filter((k) => JSON.stringify(projects[k]?.mcpServers?.[name] ?? null) === same);",
+  ").filter((k) => JSON.stringify(projects[k]?.mcpServers?.[name] ?? null) === same).slice(0, 1);"
+ ],
+ [
+  "a move put back under every spelling: only the first kept spelling is written",
+  "host",
+  "host/mcp.js",
+  "for (const key of keys) {",
+  "for (const key of keys.slice(0, 1)) {"
+ ]
+]

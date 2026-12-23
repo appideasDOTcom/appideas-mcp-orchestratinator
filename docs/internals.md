@@ -98,7 +98,8 @@ instead of a desk quietly taking no message.
 
 ## Environment variables
 
-See `.env.example`:
+The first two are in `.env.example`; set the others in the environment the
+server starts in:
 
 - `ORCH_AUTH_TOKEN` — the shared secret; empty disables auth.
 - `ORCH_AUTH_MODE` — `off` / `warn` / `enforce`; default `enforce` when a token

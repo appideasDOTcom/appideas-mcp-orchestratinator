@@ -4207,6 +4207,11 @@ function applyHostEvent(store, live, hostId, ev) {
       live.partial.delete(key);
       live.delivery.delete(key);
       live.closing.delete(key);
+      // The conversations listed for it are the folder's it left. The same
+      // names taken in another folder showed them, to be clicked, until that
+      // folder's own list came (Copilot, PR #14).
+      live.sessions.delete(key);
+      live.sessionsAsked.delete(key);
       store.logAdmin(channel, 'desk.left', { target: agent, detail: desk.cwd });
       // A seat that is left is gone, seat and row: it was one of several
       // desks of an agent that is still on the board elsewhere, and what a

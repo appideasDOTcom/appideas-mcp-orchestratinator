@@ -343,6 +343,11 @@ if (argv[0] === 'mcp') {
     // from an older copy right after the add (costmo, 2026-12-05).
     const LOSE = path.join(FIX, 'mcp-lose-once.flag');
     if (fs.existsSync(LOSE)) { fs.unlinkSync(LOSE); process.stdout.write('File modified: ' + CFG + ' [project: ' + dir + ']\n'); process.exit(0); }
+    // mcp-fail-add.flag: every add fails while it is there, having written
+    // nothing; with 'late' in it, after writing its entry, as one killed at
+    // its limit may have.
+    const FAIL = flag('mcp-fail-add.flag');
+    if (FAIL) { if (FAIL === 'late') { p.mcpServers[name] = { type: transport, url, headers }; fs.writeFileSync(CFG, JSON.stringify(j, null, 2)); } process.stderr.write('stand-in: this add fails\n'); process.exit(1); }
     p.mcpServers[name] = { type: transport, url, headers }; done();
   }
   if (sub === 'remove') {
@@ -2442,6 +2447,67 @@ try {
     await until(async () => ((await onRen('rename-after'))?.hosted?.state === 'offline' ? true : null), 20000);
     rmSync(REN, { recursive: true, force: true });
   }
+  // A move or an import whose `claude mcp add` fails (0.19.12): the old
+  // binding was taken away first and nothing put it back, so the folder was
+  // bound to nothing, the desk went at the next look, and the refusal said
+  // only that the new one could not be written. And an entry added by hand
+  // under another server name, which a move left beside the new one: it came
+  // first, so the folder was still read as the desk it had been.
+  {
+    const BCH = 'host-test-back';
+    const onBack = async (agent) => (await floor()).channels.find((c) => c.channel === BCH)?.desks.find((d) => d.agent === agent) ?? null;
+    const named = async (dir) => {
+      const since = new Date().toISOString();
+      await json('/api/floor/browse', { host_id: 'host-test-1', path: dir });
+      return until(async () => { const g = await browsed(dir); return g.at && g.at >= since ? g : null; }, 15000);
+    };
+    const told = (agent) => json(`/api/floor/take?host_id=host-test-1&channel=${BCH}&agent=${agent}`).then((r) => r.json()).then((b) => b.take);
+    const servers = (dir) => localCfg().projects?.[dir]?.mcpServers ?? {};
+    const setServers = (dir, s) => { const c = localCfg(); c.projects[dir].mcpServers = s; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(c, null, 2)); };
+    const failing = (how) => (how ? writeFileSync(`${FIX}/mcp-fail-add.flag`, how) : rmSync(`${FIX}/mcp-fail-add.flag`, { force: true }));
+    const moveTo = async (dir, agent) => { await named(dir); const r = await take({ host_id: 'host-test-1', path: dir, channel: BCH, agent, open: false }); return [r.status, (await r.json()).mode]; };
+    const refusedAs = (agent) => until(async () => { const k = await told(agent); return k?.state === 'refused' ? k : null; }, 20000);
+    const BK = realpathSync(FIX) + '/moved-back';
+    mkdirSync(BK, { recursive: true });
+    eq(await moveTo(BK, 'back-one'), [200, 'take'], 'the fixture: a folder taken as one agent');
+    assert(await until(async () => ((await onBack('back-one'))?.hosted?.live ? true : null), 20000), 'the fixture: and its desk registers');
+    // Something of the person's own in the entry, and a server beside it.
+    const was = { orchestratinator: { ...servers(BK).orchestratinator, headers: { ...servers(BK).orchestratinator.headers, 'X-Mine': 'kept' } }, github: { type: 'http', url: 'http://127.0.0.1:9/mcp' } };
+    setServers(BK, was);
+    failing('1');
+    eq(await moveTo(BK, 'back-two'), [200, 'move'], 'the fixture: moved to another agent while `claude mcp add` fails');
+    const no = await refusedAs('back-two');
+    eq([servers(BK).orchestratinator, servers(BK).github], [was.orchestratinator, was.github], 'a move whose add fails puts the old entry back whole, and touches nothing beside it');
+    assert(/not moved to host-test-back: could not bind .*moved-back: .*this add fails, so the old binding was put back$/.test(no?.error ?? ''), `and says both: what failed, and that the old binding was put back — ${no?.error}`);
+    // Named by hand under another server name, with an add that fails after
+    // it wrote: the hand-named entry is as it was, and the add's is gone.
+    setServers(BK, { board: was.orchestratinator });
+    failing('late');
+    eq(await moveTo(BK, 'back-three'), [200, 'move'], 'the fixture: the same with the entry under another server name, and an add that fails after writing');
+    await refusedAs('back-three');
+    eq(servers(BK), { board: was.orchestratinator }, 'an entry under another server name is left as it was by a move that fails, and what the failed add wrote is taken away');
+    failing(null);
+    assert((await onBack('back-one'))?.hosted?.live, 'and the desk is still there under its old name');
+    eq(await moveTo(BK, 'back-four'), [200, 'move'], 'the fixture: moved again, with nothing failing');
+    assert(await until(async () => ((await onBack('back-four'))?.hosted?.live && !(await onBack('back-one')) ? true : null), 20000),
+      `a desk whose entry has another server name moves: the new desk registers and the old one leaves the floor — ${(await told('back-four'))?.error ?? 'no refusal'}`);
+    eq(Object.entries(servers(BK)).map(([n, s]) => `${n}:${s.headers['X-Agent']}`), ['orchestratinator:back-four'], 'and the folder holds the one entry, the new one');
+    await json('/api/floor/desk/leave', { channel: BCH, agent: 'back-four' });
+    await until(async () => ((await onBack('back-four'))?.hosted?.state === 'offline' ? true : null), 20000);
+    // An import: the entry taken out is the .mcp.json's.
+    const BI = realpathSync(FIX) + '/import-back';
+    mkdirSync(BI, { recursive: true });
+    const file = `{\n   "mcpServers": {\n      "orchestratinator": { "type": "http", "url": "${HOST}/mcp", "headers": { "X-Channel": "${BCH}", "X-Agent": "back-file", "X-Orchestratinator-Key": "${KEY}" } },\n      "github": { "type": "http", "url": "http://127.0.0.1:9/mcp" }\n   }\n}`;
+    writeFileSync(`${BI}/.mcp.json`, file);
+    failing('late');
+    eq(await moveTo(BI, 'back-file'), [200, 'import'], 'the fixture: a folder bound in its .mcp.json, imported while the add fails after writing');
+    const noImport = await refusedAs('back-file');
+    eq([readFileSync(`${BI}/.mcp.json`, 'utf8') === file, servers(BI)], [true, {}], 'an import whose add fails puts the .mcp.json back byte for byte, and leaves nothing in local scope');
+    assert(/so the old binding was put back$/.test(noImport?.error ?? ''), `and says so — ${noImport?.error}`);
+    failing(null);
+    rmSync(BI, { recursive: true, force: true });
+    rmSync(BK, { recursive: true, force: true });
+  }
   {
     // One folder named two ways (0.19.11, "/var and /private/var count as
     // two folders"): a take may name a folder through a link, as a path
@@ -2859,6 +2925,8 @@ try {
       const long = 'x'.repeat(300) + 'MATCH-' + 'y'.repeat(200) + 'z'.repeat(300);
       const sn = snippetOf(long, 300, 206);
       assert(sn.startsWith('…MATCH-'), 'a History match longer than its preview starts the preview, not cut out of it', sn.slice(0, 40));
+      // Whole, or the page finds no match in it to mark (0.19.12).
+      eq(sn, `…MATCH-${'y'.repeat(200)}…`, 'and is in it whole, with nothing beside it');
       const short = snippetOf('a'.repeat(300) + 'hit' + 'b'.repeat(300), 300, 3);
       assert(short.includes('hit') && short.indexOf('hit') > 60, 'and one that fits is still centred', short);
     }
@@ -2900,6 +2968,16 @@ try {
    * macOS dialog takes the front from this host's LaunchAgent is not
    * something a suite can see: it was measured on a real desktop, and the
    * measurement is in host/dialog.js. */
+  // Asked for together, behind a message the host is on: the second ends the first.
+  // Words of its own: the same ones asked again within seconds are answered from the search the board holds.
+  const twoSearches = async () => {
+    await chat('free', 'HOLD 1000 the line');
+    const ids = [];
+    for (const query of ['a search soon replaced', 'c-second-words']) ids.push((await (await json('/api/floor/history/search', { query, deep: false })).json()).id);
+    const read = (id) => until(async () => { const g = await json(`/api/floor/history/search?id=${id}`).then((r) => r.json()); return g.done ? g : null; }, 20000);
+    const [a, b] = await Promise.all(ids.map(read));
+    return [a ? `done with ${a.rows.length ? 'rows' : 'nothing'}, ${a.hosts.find((h) => h.host_id === 'host-test-1')?.error}` : 'never answered', b ? `${b.query}: ${b.rows.length}` : 'never answered'];
+  };
   console.log('\nthe host\'s own folder dialog');
   const dialogLog = () => (existsSync(`${FIX}/dialog.log`) ? readFileSync(`${FIX}/dialog.log`, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
   const person = (a) => writeFileSync(`${FIX}/dialog-answer.json`, JSON.stringify(a));
@@ -3092,6 +3170,14 @@ try {
     eq([localCfg().projects?.[LATER]?.mcpServers?.orchestratinator?.headers?.['X-Agent'], rootCfg()], ['later-two', {}],
       'its entry is rewritten under the folder, and nothing is written under the root');
     eq(deskOf(await floor(), 'later-two')?.hosted?.scope, 'local', 'and it is still the folder\'s own desk, not a seat');
+    // The same with that entry under a server name of the person's own
+    // (0.19.12): it is not left beside, and the desk is not made a seat.
+    { const c = localCfg(); const s = c.projects[LATER].mcpServers; s.board = s.orchestratinator; delete s.orchestratinator; writeFileSync(`${HOME}/.claude.json`, JSON.stringify(c, null, 2)); }
+    const handAt = host.log.length;
+    eq((await take({ host_id: 'host-test-1', path: LATER, channel: CH, agent: 'later-two', open: false })).status, 200, 'the fixture: its entry named by hand, and the folder taken again');
+    assert(await until(() => (/later-two: (bound|not |could not)/.test(host.log.slice(handAt)) ? true : null), 15000), 'the fixture: the bind has finished');
+    eq([Object.entries(localCfg().projects?.[LATER]?.mcpServers ?? {}).map(([n, s]) => `${n}:${s.headers['X-Agent']}`), rootCfg(), deskOf(await floor(), 'later-two')?.hosted?.scope], [['orchestratinator:later-two'], {}, 'local'],
+      'an entry under another server name is replaced where it is, under the folder, and the desk is still the folder\'s own');
     // Leave, with another agent's binding at the repository's root, which
     // the CLI's remove would have taken.
     const rootAgent = { type: 'http', url: 'http://127.0.0.1:1/mcp', headers: { 'X-Channel': 'elsewhere', 'X-Agent': 'root-agent' } };
@@ -3297,6 +3383,8 @@ try {
   eq(readAnswer({ code: null, signal: 'SIGKILL', stdout: '', stderr: 'line one\nexecution error: no screen\n' }).error, 'the folder dialog ended on SIGKILL: execution error: no screen', 'said with how it ended and its last line');
   eq([pickIsStale({ waited_ms: 7000 }, 6000), pickIsStale({ waited_ms: 1000 }, 6000), pickIsStale({}, 6000), pickIsStale({ waited_ms: null }, 6000)], [true, false, false, false],
     'a request the board held for longer than the page waits is stale; a fresh one, and one from a board that does not say, are not');
+  eq([[1000, 5500], [1000, 4000], [null, 6500], [null, 5500], [7000, -9000]].map(([waited_ms, here]) => pickIsStale({ waited_ms, held_since: 50_000 - here }, 6000, 50_000)), [true, false, true, false, true],
+    'the wait on this computer, behind the rest of its batch, counts with the board\'s, and alone from a board that does not say; a clock put back takes nothing off');
 
   /* ── the dialog the parent process shows (desktop #290) ─────────────────────
    * Under the desktop app the host is a child of the app, the person is
@@ -3375,6 +3463,12 @@ try {
     assert(/search: "c-last-word" — 1 conversation in \d+ files, \d+ ms, in a worker/.test(host.log), 'and its log says the worker answered');
     eq((await search('c-subagent-searching', true))?.rows.map((r) => `${r.snippets[0]?.role}|${r.snippets[0]?.via}`), ['assistant|Find the C thing'], 'a search with tool calls and thinking goes the same way');
     eq((await search('zz-no-such-words-anywhere'))?.rows, [], 'and one that finds nothing still answers');
+    // Its Claude Code running and between turns: only then does a message
+    // hold the line, and the two searches reach the host together.
+    const awake = await lastId();
+    await chat('free', 'awake for the searches');
+    assert(await until(async () => ((await newRows(awake)).some((r) => r.text === 'ECHO:awake for the searches') && deskOf(await floor(), 'free')?.working === false ? true : null), 15000), 'the fixture: the desk\'s Claude Code is running, its turn over');
+    eq(await twoSearches(), ['done with nothing, a newer search replaced this one', 'c-second-words: 1'], 'and one replaced by a newer search is answered as that, as the process\'s is');
     // A worker's process.argv[1] is history.js too, so the file's own "run as
     // a script" branch also ran in it, read an empty stdin and wrote a JSON
     // error to the host's stderr beside every answer (measured on Node 24).
@@ -3589,6 +3683,31 @@ try {
     host = startHost();
     assert(await until(async () => (deskOf(await floor(), 'free')?.hosted?.live ? true : null), 20000), 'and a new run of the host is up again for what follows');
     await sleep(WATCH_SETTLE_MS);
+    // Two things asked for while the host is busy are handed over together,
+    // and wait for each other here, not on the board (0.19.12). The folder
+    // dialog behind a slow item: the page gave up at 8 s, and the dialog
+    // opened in front of nobody, because only the board's half of the wait
+    // was counted.
+    const busy = async (ms) => {
+      const from = rows(`SELECT COALESCE(MAX(id), 0) AS m FROM host_outbox`)[0].m;
+      await chat('free', `HOLD ${ms} the line`);
+      return until(() => (rows(`SELECT taken_at FROM host_outbox WHERE id > ? AND kind = 'chat'`, from)[0]?.taken_at ? true : null), 15000);
+    };
+    // This run has a folder dialog. Its desk's Claude Code is started first: only a running one holds the line.
+    const awake = await lastId();
+    await chat('free', 'awake for the dialog');
+    assert(await until(async () => ((await newRows(awake)).some((r) => r.text === 'ECHO:awake for the dialog') && deskOf(await floor(), 'free')?.working === false ? true : null), 20000), 'the fixture: the desk\'s Claude Code is running, its turn over');
+    const dialogsBefore = dialogLog().length;
+    const pickSaid = await pickAt();
+    const logAt = host.log.length;
+    assert(await busy(1000), 'the fixture: the host is on a message');
+    await chat('free', 'HOLD 6500 in front of the dialog');
+    eq((await pickAsk()).status, 200, 'the fixture: the folder dialog is asked for behind a message that takes 6.5 s');
+    assert(await until(() => (/not opening the folder dialog — it was asked for ([7-9]|\d\d)s ago/.test(host.log.slice(logAt)) ? true : null), 30000), 'a folder dialog that waited on this computer behind slow work is not opened, and the log says how long it waited in all');
+    eq([dialogLog().length, await pickAt()], [dialogsBefore, pickSaid], 'no dialog opened, and nothing was said to the board as if one had');
+    // Two searches at once, from two windows: the one replaced is answered
+    // too, so its page does not wait three minutes for nothing.
+    eq(await twoSearches(), ['done with nothing, a newer search replaced this one', 'c-second-words: 1'], 'a search replaced by a newer one is answered as that, and the newer one is answered as itself');
   }
 
   /* ── a new team, made in one go (Team templates, 0.17.11) ─────────────────
@@ -4224,20 +4343,60 @@ try {
       [dir]: { mcpServers: { orchestratinator: server(`${HOST}/mcp`, 'spell-a', KEY) } },
       [other]: { mcpServers: { orchestratinator: server(`${HOST}/mcp`, 'spell-a', KEY), elsewhere: THEIRS } },
     } }, null, 2));
-    const at = (k) => Object.fromEntries(Object.entries(JSON.parse(readFileSync(file, 'utf8')).projects?.[k]?.mcpServers ?? {}).map(([n, s]) => [n, `${s.url} ${s.headers['X-Channel']}/${s.headers['X-Agent']} ${s.headers['X-Orchestratinator-Key']}`]));
+    // By name: an entry put back is written after the ones left beside it.
+    const at = (k) => Object.fromEntries(Object.entries(JSON.parse(readFileSync(file, 'utf8')).projects?.[k]?.mcpServers ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([n, s]) => [n, `${s.url} ${s.headers['X-Channel']}/${s.headers['X-Agent']} ${s.headers['X-Orchestratinator-Key']}`]));
     const as = (agent) => `${HOST}/mcp ${SCH}/${agent} ${KEY}`;
     const theirs = `http://127.0.0.1:9922/mcp ${SCH}/spell-x their-key`;
     const onSp = async (agent) => (await floor()).channels.find((c) => c.channel === SCH)?.desks.find((d) => d.agent === agent) ?? null;
-    const sh = startHost('host-spell', { ORCH_HOST_PLATFORM: 'win32', ORCH_HOST_ROOTS: SP, CLAUDE_CONFIG_DIR: SPC, ORCH_HOST_SEATS: `${FIX}/spell-seats`, ORCH_HANDED_FILE: `${FIX}/spell-handed.json`, ORCH_DESK_PIDS_DIR: `${FIX}/spell-pids`, ORCH_HOST_HEARTBEAT_MS: '700' });
+    // This host's claude: the suite's stand-in, except while spell-claude.flag
+    // is there. Then `mcp add` fails, and `mcp remove` is Claude Code 2.1.355's
+    // on Windows (measured on the PC, 0.19.12): run in C:\…, it removes the
+    // entry under every spelling of the folder holding the same one, and only
+    // its own when they differ.
+    const FLAG = `${FIX}/spell-claude.flag`;
+    writeFileSync(`${FIX}/spell-claude.cjs`, `const fs = require('fs'), path = require('path'), os = require('os');
+const a = process.argv.slice(2);
+if (fs.existsSync(${JSON.stringify(FLAG)}) && a[0] === 'mcp' && a[1] === 'add') { process.stderr.write('the row refuses mcp add\\n'); process.exit(1); }
+if (fs.existsSync(${JSON.stringify(FLAG)}) && a[0] === 'mcp' && a[1] === 'remove') {
+  const CFG = path.join(process.env.CLAUDE_CONFIG_DIR || os.homedir(), '.claude.json');
+  const j = JSON.parse(fs.readFileSync(CFG, 'utf8')); const name = a[a.length - 1];
+  const fold = (k) => k.replace(/\\\\/g, '/').toLowerCase();
+  const keys = Object.keys(j.projects || {}).filter((k) => fold(k) === fold(process.cwd()));
+  const own = keys.find((k) => k === process.cwd()) ?? keys.find((k) => j.projects[k].mcpServers && j.projects[k].mcpServers[name]);
+  const was = own && j.projects[own].mcpServers && JSON.stringify(j.projects[own].mcpServers[name]);
+  if (!was) { process.stderr.write('No MCP server named "' + name + '" in local scope\\n'); process.exit(1); }
+  for (const k of keys) if (JSON.stringify((j.projects[k].mcpServers || {})[name]) === was) delete j.projects[k].mcpServers[name];
+  fs.writeFileSync(CFG, JSON.stringify(j, null, 2)); process.stdout.write('Removed MCP server ' + name + ' from local config\\n'); process.exit(0);
+}
+process.argv = [process.argv[0], ${JSON.stringify(`${FIX}/claude.cjs`)}, ...a];
+require(${JSON.stringify(`${FIX}/claude.cjs`)});
+`);
+    writeFileSync(`${FIX}/spell-claude`, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(`${FIX}/spell-claude.cjs`)} "$@"\n`);
+    chmodSync(`${FIX}/spell-claude`, 0o755);
+    const sh = startHost('host-spell', { ORCH_HOST_PLATFORM: 'win32', ORCH_HOST_ROOTS: SP, CLAUDE_CONFIG_DIR: SPC, ORCH_HOST_SEATS: `${FIX}/spell-seats`, ORCH_HANDED_FILE: `${FIX}/spell-handed.json`, ORCH_DESK_PIDS_DIR: `${FIX}/spell-pids`, ORCH_HOST_HEARTBEAT_MS: '700', ORCH_HOST_CLAUDE: `${FIX}/spell-claude` });
     try {
       assert(await until(async () => ((await onSp('spell-a'))?.hosted?.live ? true : null), 20000), 'the fixture: a folder bound under two spellings is one desk on a Windows host', sh.log.slice(-600));
+      // A move whose `claude mcp add` fails puts the old binding back under
+      // every spelling that held it. With Claude Code's remove clearing both,
+      // it came back under the first spelling only (0.19.12, on the PC).
+      writeFileSync(FLAG, '');
+      const mark = sh.log.length;
+      try {
+        eq((await take({ host_id: 'host-spell', path: resolve(dir), channel: SCH, agent: 'spell-b', open: false })).status, 200, 'the fixture: taken again under another agent, with `claude mcp add` refusing');
+        const back = await until(() => (/so the old binding was put back/.test(sh.log.slice(mark)) ? true : null), 15000);
+        eq([!!back, at(dir), at(other)], [true, { orchestratinator: as('spell-a') }, { elsewhere: theirs, orchestratinator: as('spell-a') }],
+          'Windows: a move whose new binding cannot be written puts the old one back under both spellings that held it, Claude Code\'s remove having cleared both, and the other board\'s entry stays');
+      } finally {
+        rmSync(FLAG, { force: true });
+      }
+      assert(await until(async () => ((await onSp('spell-a'))?.hosted?.live ? true : null), 20000), 'the fixture: and the folder is the desk it was');
       const moved = await take({ host_id: 'host-spell', path: resolve(dir), channel: SCH, agent: 'spell-b', open: false });
       eq([moved.status, (await moved.json()).mode], [200, 'move'], 'the fixture: taken again under another agent');
       assert(await until(async () => ((await onSp('spell-b'))?.hosted?.live ? true : null), 20000), 'the fixture: the desk registers under the new agent');
-      eq([at(dir), at(other)], [{ orchestratinator: as('spell-b') }, { orchestratinator: as('spell-b'), elsewhere: theirs }], 'Windows: a re-take writes the new binding under both spellings of the folder, and the entry there for another board is left as it is');
+      eq([at(dir), at(other)], [{ orchestratinator: as('spell-b') }, { elsewhere: theirs, orchestratinator: as('spell-b') }], 'Windows: a re-take writes the new binding under both spellings of the folder, and the entry there for another board is left as it is');
       eq((await json('/api/admin/rename/agent', { channel: SCH, agent: 'spell-b', to: 'spell-c' })).status, 200, 'the fixture: renamed on the board');
       const renamed = await until(() => (at(dir).orchestratinator === as('spell-c') && at(other).orchestratinator === as('spell-c') ? true : null), 15000);
-      eq([!!renamed, at(dir), at(other)], [true, { orchestratinator: as('spell-c') }, { orchestratinator: as('spell-c'), elsewhere: theirs }], 'Windows: a rename rewrites both spellings, and leaves the other board\'s entry');
+      eq([!!renamed, at(dir), at(other)], [true, { orchestratinator: as('spell-c') }, { elsewhere: theirs, orchestratinator: as('spell-c') }], 'Windows: a rename rewrites both spellings, and leaves the other board\'s entry');
       eq((await json('/api/floor/desk/leave', { channel: SCH, agent: 'spell-c' })).status, 200, 'the fixture: left');
       assert(await until(async () => ((await onSp('spell-c'))?.hosted?.state === 'offline' ? true : null), 20000), 'Windows: Leave takes the desk off the floor');
       await sleep(2000);

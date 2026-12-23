@@ -91,9 +91,11 @@ function searchable(t) {
 export function snippetOf(text, at, len, width = SNIPPET_CHARS) {
   // Centred when the match fits; a match longer than the stretch starts it,
   // since (width - len) / 2 is then negative and put the start past the
-  // match, cutting it out of its own preview (0.19.8 F2).
+  // match, cutting it out of its own preview (0.19.8 F2). And the stretch is
+  // never shorter than the match: cut at its width, the page found no whole
+  // match in it to mark (markHits; 0.19.12).
   const from = Math.max(0, at - Math.max(0, Math.floor((width - len) / 2)));
-  const to = Math.min(text.length, from + width);
+  const to = Math.min(text.length, from + Math.max(width, len));
   return `${from > 0 ? '…' : ''}${text.slice(from, to).replace(/\s+/g, ' ').trim()}${to < text.length ? '…' : ''}`;
 }
 

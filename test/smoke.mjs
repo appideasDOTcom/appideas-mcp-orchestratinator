@@ -278,7 +278,7 @@ try {
     // misses one fails here instead of shipping.
     const want = versionIn('package.json');
     for (const file of VERSIONED) {
-      assert(versionIn(file) === want, `${file} is ${want}`);
+      assert(versionIn(file) === want, `${file} is ${want} (${versionIn(file)})`);
     }
     // The lock carries the number twice, and versionIn reads its top only
     // (QA, the milestone audit's re-measure). set-version writes both.

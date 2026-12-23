@@ -152,5 +152,131 @@
   "src/ui/floor.js",
   "...files.map((f) => f.path.split(/[\\\\/]/).slice(-2).join('/'))]",
   "...files.map((f) => f.path)]"
+ ],
+ [
+  "binding back: a failed add in a move leaves the old binding away",
+  "host",
+  "host/index.js",
+  "const back = putBack?.();",
+  "const back = null;"
+ ],
+ [
+  "binding back: put back, and not said",
+  "host",
+  "host/index.js",
+  "      if (back) message += back.ok",
+  "      if (false) message += back.ok"
+ ],
+ [
+  "binding back: the .mcp.json is not put back",
+  "host",
+  "host/mcp.js",
+  "  if (!r.ok || project?.was === undefined) return r;\n",
+  "  return r;\n"
+ ],
+ [
+  "binding back: what the failed add wrote stays",
+  "host",
+  "host/mcp.js",
+  "if (want) servers[SERVER_NAME] = want; else delete servers[SERVER_NAME];",
+  "if (want) servers[SERVER_NAME] = want;"
+ ],
+ [
+  "binding back: an entry under another name has nothing put back",
+  "host",
+  "host/index.js",
+  "if (dropped.removed.length || otherNamed(dir, origin)) putBack = old;",
+  "if (dropped.removed.length) putBack = old;"
+ ],
+ [
+  "binding back: an entry under another name stays beside the new one",
+  "host",
+  "host/index.js",
+  "    if (!leaving && otherNamed(dir, origin)) {",
+  "    if (false) {"
+ ],
+ [
+  "in-repo hand-named: a desk in a later repository is made a seat",
+  "host",
+  "host/index.js",
+  "!leaving && (keepsOwnLocal(dir) || (otherNamed(dir, origin) && localFiledElsewhere(dir)));",
+  "!leaving && keepsOwnLocal(dir);"
+ ],
+ [
+  "line: the wait on this computer is not counted for the folder dialog",
+  "host",
+  "host/index.js",
+  "({ ...i, held_since: held })",
+  "({ ...i })"
+ ],
+ [
+  "line: a replaced search is not answered",
+  "host",
+  "host/index.js",
+  "      this.searching.say({ rows: [], error: 'a newer search replaced this one' });\n",
+  ""
+ ],
+ [
+  "line: a preview is cut at its width, whatever the match",
+  "host",
+  "host/history.js",
+  "from + Math.max(width, len)",
+  "from + width"
+ ],
+ [
+  "line: a search in a worker has no way to answer when replaced",
+  "host",
+  "host/index.js",
+  "worker.terminate(); } }, query, say, superseded",
+  "worker.terminate(); } }, query, say: () => {}, superseded"
+ ],
+ [
+  "Leave keeps the old folder's conversations listed",
+  "floor",
+  "src/floor.js",
+  "      live.sessions.delete(key);\n",
+  ""
+ ],
+ [
+  "Leave keeps the ask before it, so the new folder is not asked",
+  "floor",
+  "src/floor.js",
+  "      live.sessionsAsked.delete(key);\n",
+  ""
+ ],
+ [
+  "plugin: the folder a session started in is not remembered",
+  "plugin",
+  "plugin/hooks/report.mjs",
+  "remember(sessionId, id.root, start);",
+  "remember(sessionId, id.root);"
+ ],
+ [
+  "plugin: remembered, and not read back",
+  "plugin",
+  "plugin/hooks/report.mjs",
+  "held?.start ?? held?.root",
+  "held?.root"
+ ],
+ [
+  "plugin: written again at every event",
+  "plugin",
+  "plugin/hooks/report.mjs",
+  "(held.start ?? root) === start) return;",
+  "held.start === start) return;"
+ ],
+ [
+  "History: a search no host finished says that nothing matches",
+  "floor",
+  "src/ui/app.js",
+  "!(fm.search.hosts ?? []).some((h) => h.at && !h.error)) return '';",
+  "false) return '';"
+ ],
+ [
+  "History: a search some hosts did not finish says nothing",
+  "floor",
+  "src/ui/app.js",
+  "!(fm.search.hosts ?? []).some((h) => h.at && !h.error)) return '';",
+  "!(fm.search.hosts ?? []).every((h) => h.at && !h.error)) return '';"
  ]
 ]

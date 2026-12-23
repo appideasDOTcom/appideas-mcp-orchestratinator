@@ -118,7 +118,7 @@ if ((applied.applied ?? 0) !== events.length) {
   console.error(`only ${applied.applied ?? 0} of ${events.length} events applied — check the hosted_desks row and the server log`);
 }
 
-const rows = await (await fetch(`${base}/api/floor/turns?channel=${CH}&agent=${AG}&session=${encodeURIComponent(SESSION)}`)).json();
+const rows = await (await fetch(`${base}/api/floor/turns?channel=${encodeURIComponent(CH)}&agent=${encodeURIComponent(AG)}&session=${encodeURIComponent(SESSION)}`)).json();
 console.log(`turns the panel will fetch (session-scoped): ${rows.count}`);
 for (const r of [...rows.rows].reverse()) {
   console.log(`  ${String(r.id).padStart(3)} ${r.role.padEnd(9)} ${String(r.via ?? '').padEnd(12)} ${(r.text ?? '').slice(0, 60)}`);

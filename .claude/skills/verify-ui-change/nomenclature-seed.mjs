@@ -128,9 +128,9 @@ await qa.call('set_status', { status: 'waiting', detail: 'Release candidate — 
 // label all three at once. Two unread, one open task assigned, one held.
 await pm.call('send_message', { to: 'qa-engineer', body: 'Regression run is yours as soon as the release candidate lands.' });
 await des.call('send_message', { to: 'qa-engineer', body: 'Listing artwork is final — nothing for you to re-check there.' });
-await pm.call('open_task', { title: 'Stage the release-candidate regression run', assignee: 'qa-engineer' });   // 1
-await pm.call('open_task', { title: 'Verify onboarding flow on iOS 27', assignee: 'qa-engineer' });             // 2
-await qa.call('claim_task', { id: 2 });
+await pm.call('open_task', { title: 'Stage the release-candidate regression run', assignee: 'qa-engineer' });
+const verify = await pm.call('open_task', { title: 'Verify onboarding flow on iOS 27', assignee: 'qa-engineer' });
+await qa.call('claim_task', { id: Number(/\\"id\\":\s*(\d+)/.exec(verify)?.[1]) });
 
 /* ---------- the windows, their hook state, and the conversation ---------- */
 

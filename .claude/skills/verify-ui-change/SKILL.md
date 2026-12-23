@@ -2635,7 +2635,9 @@ The labelled floor picture in [`docs/floor-nomenclature.png`](../../../docs/floo
 hand:
 
 ```bash
-PORT=8907 DB_PATH=./data/nomen.db ORCH_AUTH_TOKEN=k node src/server.js &
+export ORCH_SHOT_DB=./data/nomen-$$.db   # a new file each time: the seed counts on an empty board
+PORT=8907 DB_PATH=$ORCH_SHOT_DB ORCH_AUTH_TOKEN=k node src/server.js &
+for i in $(seq 1 40); do curl -sf localhost:8907/health >/dev/null && break; sleep 0.25; done
 node .claude/skills/verify-ui-change/nomenclature-seed.mjs &   # keeps a heartbeat; leave it up
 node --experimental-websocket .claude/skills/verify-ui-change/nomenclature-shot.mjs
 ```
@@ -2666,6 +2668,7 @@ from two files here, the same shape as the nomenclature shot:
 
 ```bash
 PORT=8906 DB_PATH=./data/landing.db ORCH_AUTH_TOKEN=k node src/server.js &
+for i in $(seq 1 40); do curl -sf localhost:8906/health >/dev/null && break; sleep 0.25; done
 node .claude/skills/verify-ui-change/landing-seed.mjs &      # the README fixture; keeps a heartbeat
 node --experimental-websocket .claude/skills/verify-ui-change/landing-shot.mjs
 ```
@@ -2740,6 +2743,7 @@ Then **read the five images**. Its red case was run: without
 
 ```bash
 PORT=8906 DB_PATH=./data/landing.db ORCH_AUTH_TOKEN=k node src/server.js &
+for i in $(seq 1 40); do curl -sf localhost:8906/health >/dev/null && break; sleep 0.25; done
 node .claude/skills/verify-ui-change/landing-seed.mjs &
 node .claude/skills/verify-ui-change/landing-host.mjs &      # the desks answer what they are sent
 ORCH_CDP_PORT=9273 node --experimental-websocket .claude/skills/verify-ui-change/landing-shot.mjs <dir>

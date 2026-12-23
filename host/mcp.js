@@ -283,9 +283,70 @@ export function dropProjectEntry(dir, { origin, channel = null, agent = null, al
   if (removed.length) {
     for (const name of removed) delete servers[name];
     const indent = /^([ \t]+)"/m.exec(raw)?.[1] ?? '  ';
-    writeFileSync(file, JSON.stringify(json, null, indent) + (raw.endsWith('\n') ? '\n' : ''));
+    const left = JSON.stringify(json, null, indent) + (raw.endsWith('\n') ? '\n' : '');
+    writeFileSync(file, left);
+    return { ok: true, removed, kept, foreign, was: raw, left };
   }
   return { ok: true, removed, kept, foreign };
+}
+
+/** One local-scope entry filed under `dir` itself, whole and as written, and
+ *  every spelling of the folder that holds that same entry (folderKeysIn), or
+ *  null: what a bind keeps before it removes the entry (putBindingBack). On
+ *  Windows `claude mcp remove` (2.1.355) clears the entry under each spelling
+ *  holding the same one, so one kept spelling put back one of two (0.19.12,
+ *  measured on the PC). */
+export function localAsWritten(dir, name = SERVER_NAME, file = claudeConfigPath()) {
+  try {
+    const projects = JSON.parse(readFileSync(file, 'utf8'))?.projects;
+    const entry = projects?.[folderKeyIn(projects, dir)]?.mcpServers?.[name] ?? null;
+    if (!entry) return null;
+    const same = JSON.stringify(entry);
+    const keys = folderKeysIn(projects, dir).filter((k) => JSON.stringify(projects[k]?.mcpServers?.[name] ?? null) === same);
+    return { entry, keys };
+  } catch { return null; }
+}
+
+/**
+ * Put a folder's old binding back after a bind that could not write the new
+ * one (Host.bind): the local-scope entry whole, under every spelling that
+ * held it (`local`, localAsWritten; null takes away one the failed add left,
+ * under the folder's first spelling), and the `.mcp.json` byte for byte,
+ * unless something else has written that file since (`project`, what
+ * dropProjectEntry answered). Written to the file and not through `claude
+ * mcp add`: that command failing is why this runs.
+ */
+export function putBindingBack(dir, { local = null, project = null }, file = claudeConfigPath()) {
+  const r = onceMore(() => {
+    try {
+      const raw = readFileSync(file, 'utf8');
+      const json = JSON.parse(raw);
+      const want = local?.entry ?? null;
+      const keys = local?.keys?.length ? local.keys : [folderKeyIn(json.projects, dir) ?? dir];
+      let changed = false;
+      for (const key of keys) {
+        const now = json.projects?.[key]?.mcpServers?.[SERVER_NAME] ?? null;
+        if (JSON.stringify(now) === JSON.stringify(want)) continue;
+        const at = ((json.projects ??= {})[key] ??= {});
+        const servers = (at.mcpServers ??= {});
+        if (want) servers[SERVER_NAME] = want; else delete servers[SERVER_NAME];
+        changed = true;
+      }
+      if (changed) writeJson(file, json, raw);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, code: e.code, error: `${file} could not be written (${e.code ?? e.message})` };
+    }
+  });
+  if (!r.ok || project?.was === undefined) return r;
+  const at = join(dir, '.mcp.json');
+  try {
+    if (readFileSync(at, 'utf8') !== project.left) return { ok: false, error: `${at} has changed since` };
+    writeFileSync(at, project.was);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: `${at} could not be written (${e.code ?? e.message})` };
+  }
 }
 
 /**

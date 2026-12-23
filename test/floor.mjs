@@ -1751,7 +1751,17 @@ try {
   rr = await leave({ channel: CH, agent: 'fresh' });
   eq(rr.status, 200, 'a desk held by an editor can still be left — the editor chat follows the binding by itself');
   eq(await takeWork(), ['unbind'], 'and the host is handed the unbind');
+  // Its folder's conversations, listed just before the leave.
+  const freshList = () => fetch(`${HOST}/api/floor/sessions?channel=${CH}&agent=fresh`).then((r) => r.json()).then((b) => [b.at, b.rows.map((r) => r.id)]);
+  const askFresh = () => fetch(`${HOST}/api/floor/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: CH, agent: 'fresh' }) }).then((r) => r.json()).then((b) => b.asked);
+  eq([await askFresh(), await takeWork()], [true, ['sessions']], 'the fixture: its conversations are asked for');
+  await hostEvents([{ type: 'sessions', channel: CH, agent: 'fresh', at: '2026-09-10T03:00:00.000Z', rows: [{ id: 's-old-folder', title: 'In the old folder', spoken: true }] }]);
+  eq(await freshList(), ['2026-09-10T03:00:00.000Z', ['s-old-folder']], 'the fixture: and listed');
   eq((await hostEvents([{ type: 'unbound', channel: CH, agent: 'fresh' }])).applied, 1, 'the host answers with unbound');
+  eq(await freshList(), [null, []], 'a desk that was left has no conversations listed: the same names in another folder do not start on the old folder\'s');
+  await hostEvents([{ type: 'bound', channel: CH, agent: 'fresh', cwd: '/repo/another-folder', scope: 'local', session_id: null }]);
+  eq([await askFresh(), await takeWork()], [true, ['sessions']], 'and taken again at once, its new folder\'s are asked for, not held back by the ask before the leave');
+  eq((await hostEvents([{ type: 'unbound', channel: CH, agent: 'fresh' }])).applied, 1, 'the fixture: left again');
   const gone = deskOf(await fetch(`${HOST}/api/floor`).then((x) => x.json()), 'fresh');
   eq(gone?.hosted?.state, 'offline', 'the desk is offline');
   eq(gone?.persona, 'Fresh Face', 'and the seat stays');
@@ -2228,6 +2238,26 @@ try {
   eq(markHits('<b>bold</b> widget & <script>', 'widget', safe), '&lt;b&gt;bold&lt;/b&gt; <mark>widget</mark> &amp; &lt;script&gt;', 'and what is around it is drawn as the characters it is — a snippet is somebody\'s pasted text');
   eq(markHits('a <mark> in the text', '<mark>', safe), 'a <mark>&lt;mark&gt;</mark> in the text', 'even when the thing searched for is markup');
   eq([markHits('nothing to mark', '', safe), markHits('nothing to mark', 'zzz', safe), markHits(null, 'x', safe)], ['nothing to mark', 'nothing to mark', ''], 'no search, no match and no text are left as they are');
+
+  // 0.19.12: a search no host finished (failed, or replaced by another
+  // window's) read "Nothing anybody said matches" over the host's own words.
+  const historyRowsHtml = await (async () => {
+    const src = readFileSync('src/ui/app.js', 'utf8');
+    const a = src.indexOf('function historyRowsHtml(fm) {');
+    const b = src.indexOf('function renderHistoryDialog(');
+    if (a < 0 || b < a) throw new Error('historyRowsHtml was not found in src/ui/app.js before renderHistoryDialog');
+    const tmp = `./data/history-rows-${process.pid}.mjs`;
+    writeFileSync(tmp, `const esc = String; const SEARCH_SLOW = 'slow'; const SEARCH_STOPPED = 'stopped.';\n${src.slice(a, b)}\nexport { historyRowsHtml };\n`);
+    try { return (await import(new URL(tmp, `file://${process.cwd()}/`))).historyRowsHtml; } finally { rmSync(tmp, { force: true }); }
+  })();
+  const listSays = (hosts, more = {}) => historyRowsHtml({ search: { query: 'lantern', deep: false, hosts, rows: [] }, ...more }).replace(/<[^>]*>/g, '');
+  const REPLACED = { ...H1, error: 'a newer search replaced this one' };
+  eq([listSays([REPLACED]), listSays([REPLACED, { name: 'beta', live: false, asked: false, at: null }]), listSays(null)], ['', '', ''],
+    'a search no host finished does not say that nothing matches: the list is empty, and the line under it says what each host said');
+  eq([listSays([H1]), listSays([H1, { ...REPLACED, name: 'beta' }])], Array(2).fill('Nothing anybody said matches “lantern”. Tool calls and thinking were not searched.'),
+    'and one that a host did finish still says it');
+  eq([listSays(null, { waiting: true }), listSays([{ ...H1, at: null }], { waiting: true, slow: true }), listSays([{ ...H1, at: null }], { gaveUp: true })], ['Searching…', 'slow', 'stopped. Nothing found so far.'],
+    'nor is a search still running, or one stopped after its minutes, left without its line');
 
   // Issue #11. What a person gets from each gesture — the drag out of a
   // field, the padding click — is only in a real page with real input:

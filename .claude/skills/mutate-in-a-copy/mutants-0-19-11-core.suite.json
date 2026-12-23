@@ -248,8 +248,8 @@
   "notices: a room's notice to a desk is drawn in the room",
   "floor",
   "src/ui/floor.js",
-  "    return t?.role === 'context' && (t.tool_name === 'meeting-room' || t.tool_name === 'meeting-lead');",
-  "    return t?.role === 'context' && t.tool_name === 'meeting-lead';"
+  "    return t?.role === 'context' && (t.tool_name === 'meeting-room' || t.tool_name === 'meeting-lead' || t.tool_name === 'other-sessions');",
+  "    return t?.role === 'context' && (t.tool_name === 'meeting-lead' || t.tool_name === 'other-sessions');"
  ],
  [
   "probe again: a check that differed once is said with no second run",
@@ -619,7 +619,7 @@
   "board key: a folder found later keeps its other key (QA v4, rescan)",
   "host",
   "host/index.js",
-  "if (d.key && d.key !== this.cfg.token) followBoardKey(d, this.cfg);",
+  "if (d.key && (d.key !== this.cfg.token || twinSpelled(d, local))) followBoardKey(d, this.cfg);",
   "void followBoardKey;"
  ],
  [
@@ -633,7 +633,7 @@
   "board key: at a start no desk is given the board's key (QA v4, row d)",
   "host",
   "host/index.js",
-  "for (const d of found) if (d.key && d.key !== cfg.token) followBoardKey(d, cfg);",
+  "for (const d of found) if (d.key && (d.key !== cfg.token || twinSpelled(d, local))) followBoardKey(d, cfg);",
   "void followBoardKey;"
  ]
 ]

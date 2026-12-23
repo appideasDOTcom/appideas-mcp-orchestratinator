@@ -145,6 +145,8 @@ const removeLocal = async (dir, name = M.SERVER_NAME) => {
   return r.ok ? { ok: true, removed: r.changed } : { ok: false, error: r.error };
 };
 const BIND_REWRITE_GAP_MS = Math.max(0, Number(process.env.ORCH_HOST_BIND_REWRITE_GAP_MS ?? 400) || 0);
+/** Whether `dir` holds a local-scope entry for this board under a server name of its own, as one added by hand may. */
+const otherNamed = (dir, origin) => localEntries(dir).entries.some((x) => x.board === origin && x.name !== M.SERVER_NAME);
 /** This board's own orchestratinator entry in `dir`'s local scope, if there is one. */
 const leftoverEntry = (dir, origin) => {
   const held = localEntries(dir);
@@ -1275,14 +1277,23 @@ class Host {
     // for a desk with no row on this instance can be read: a plain take, and
     // every release, since the desk being released sits on another instance.
     let rebound = false;
+    // Set once this bind has taken the folder's old binding away: a refusal
+    // after that puts it back first and says so. Before 0.19.12 a move whose
+    // `claude mcp add` failed left the folder bound to nothing, and the
+    // words on the floor did not say it (Copilot, PR #14).
+    let putBack = null;
     const fail = (message, code = 'bind_failed') => {
+      const back = putBack?.();
+      putBack = null;
+      if (back) message += back.ok ? ', so the old binding was put back' : `, and the old binding could not be put back (${back.error}), so ${path} is bound to nothing here now`;
       const at = p.from && !rebound ? p.from : { channel, agent };
       const said = at === p.from && !message.startsWith('not moved') ? `not moved to ${channel}: ${message}` : message;
       warn(`${channel}/${agent}: ${said}`);
       return this.emit({ type: 'error', channel: at.channel, agent: at.agent, code, message: said, taking: { channel, agent } }, true);
     };
     // Any folder the picker showed can be a desk. The roots used to fence
-    // this; the board runs on localhost and that is the security model, so
+    // this. What the board trusts is its network and whoever operates it
+    // (docs/security.md; Docker publishes the port on every interface), so
     // the only refusals left are a path that is not a folder here.
     if (!path) return fail('refused: no folder was named', 'bind_refused');
     if (!existsSync(path)) return fail(`refused: ${path} does not exist`, 'bind_refused');
@@ -1376,15 +1387,24 @@ class Host {
       // run here removes whatever Claude Code files the folder's local
       // scope under, which inside a git repository is the repository's root
       // (localScopeKey): another agent's binding, never this one's to take.
+      //
+      // The file first, as a release does: a .mcp.json that is not JSON is
+      // refused with nothing changed.
+      const local = M.localAsWritten(dir);
+      const dropped = M.dropProjectEntry(dir, { origin });
+      if (!dropped.ok) return fail(`left ${dir}/.mcp.json alone: ${dropped.error}`);
+      const old = () => M.putBindingBack(dir, { local, project: dropped });
+      // Also with nothing of its own taken yet: a failed add may have left an
+      // entry beside one the folder has under another name.
+      if (dropped.removed.length || otherNamed(dir, origin)) putBack = old;
+      if (dropped.removed.length) {
+        log(`${channel}/${agent}: removed ${dropped.removed.join(', ')} from ${dir}/.mcp.json${dropped.kept.length ? ` (kept ${dropped.kept.join(', ')})` : ''}`);
+      }
       if (ownLocal(dir) && !localFiledElsewhere(dir)) {
         const rm = await M.mcpRemove(dir);
         if (!rm.ok) return fail(`could not clear the old local-scope entry in ${dir}: ${rm.error}`);
+        putBack = old;
         if (rm.removed) log(`${channel}/${agent}: removed the previous local-scope entry in ${dir}`);
-      }
-      const dropped = M.dropProjectEntry(dir, { origin });
-      if (!dropped.ok) return fail(`left ${dir}/.mcp.json alone: ${dropped.error}`);
-      if (dropped.removed.length) {
-        log(`${channel}/${agent}: removed ${dropped.removed.join(', ')} from ${dir}/.mcp.json${dropped.kept.length ? ` (kept ${dropped.kept.join(', ')})` : ''}`);
       }
       for (const x of dropped.foreign) log(`${channel}/${agent}: left ${x.name} in ${dir}/.mcp.json alone — it points at ${x.board}`);
     }
@@ -1392,7 +1412,7 @@ class Host {
     // (keepsOwnLocal): its entry is rewritten in place, and it stays the
     // folder's own desk, conversation and all; it starts with a binding file
     // of its own (seatConfig). The CLI would write under the root.
-    const inPlace = !leaving && keepsOwnLocal(dir);
+    const inPlace = !leaving && (keepsOwnLocal(dir) || (otherNamed(dir, origin) && localFiledElsewhere(dir)));
     const added = inPlace ? this.writeOwnLocal(dir, { channel, agent }) : await M.mcpAdd(dir, { url: `${this.cfg.url}/mcp`, channel, agent, key: this.cfg.token });
     // A folder whose local scope Claude Code files under another folder: one
     // inside a git repository, filed under the repository's root (measured
@@ -1421,7 +1441,18 @@ class Host {
       return fail(leaving ? `released ${dir} from ${leaving}, but could not bind it here: ${added.error}. The folder is bound to nothing now.` : `could not bind ${dir}: ${added.error}`);
     }
     rebound = true;
+    putBack = null;
     log(`${channel}/${agent}: bound ${dir} in local scope`);
+    // An entry for this board added by hand under another name is the old
+    // binding too. Left beside the new one it came first in the file, so the
+    // folder was still read as the desk it had been and the move ended in
+    // "the rescan did not find the desk" (0.19.12). Taken away only now, so a
+    // refusal above leaves it as it was.
+    if (!leaving && otherNamed(dir, origin)) {
+      const gone = M.editEverySpelling(dir, (x) => x.name !== M.SERVER_NAME && x.board === origin);
+      if (gone.ok) log(`${channel}/${agent}: removed ${gone.changed} local-scope entr${gone.changed === 1 ? 'y' : 'ies'} for this board under another name in ${dir}`);
+      else warn(`${channel}/${agent}: the old local-scope entry in ${dir} could not be removed: ${gone.error}`);
+    }
     // This board's entry under the folder's other spelling (Windows,
     // M.editEverySpelling) is made this binding too: left as it was, the
     // folder was still found as the desk it had been, under its old names.
@@ -2107,6 +2138,9 @@ class Host {
     if (this.searching) {
       log(`search: a newer search replaces "${this.searching.query}"`);
       this.searching.superseded = true;
+      // Answered as it is ended: the page that asked may be another window's,
+      // and unanswered it waited its three minutes out (Copilot, PR #17).
+      this.searching.say({ rows: [], error: 'a newer search replaced this one' });
       try { this.searching.child.kill('SIGTERM'); } catch { /* already gone */ }
     }
     if (SEARCH_IN_WORKER) return this.searchInWorker(query, deep, say);
@@ -2117,7 +2151,7 @@ class Host {
       warn(`search: could not start — ${err.message}`);
       return say({ rows: [], error: `could not start the search: ${err.message}` });
     }
-    const mine = { child, query, superseded: false };
+    const mine = { child, query, say, superseded: false };
     this.searching = mine;
     let out = '';
     let errOut = '';
@@ -2160,7 +2194,7 @@ class Host {
       warn(`search: could not start — ${err.message}`);
       return say({ rows: [], error: `could not start the search: ${err.message}` });
     }
-    const mine = { child: { kill: () => { mine.ended = true; worker.terminate(); } }, query, superseded: false };
+    const mine = { child: { kill: () => { mine.ended = true; worker.terminate(); } }, query, say, superseded: false };
     this.searching = mine;
     let got = null;
     let failed = '';
@@ -2387,7 +2421,7 @@ class Host {
   pick(item) {
     const say = (state, more = {}) => this.emit({ type: 'pick', state, at: new Date().toISOString(), ...more }, true);
     if (D.pickIsStale(item, PICK_TTL_MS)) {
-      warn(`not opening the folder dialog — it was asked for ${Math.round(Number(item.waited_ms) / 1000)}s ago and nobody is waiting for it now`);
+      warn(`not opening the folder dialog — it was asked for ${Math.round(D.pickWaited(item) / 1000)}s ago and nobody is waiting for it now`);
       return undefined;
     }
     if (this.picking) return say('open', { start: this.picking.start });
@@ -2910,7 +2944,10 @@ class Host {
           const job = this.later.shift();
           await job().catch((err) => warn(`a job left for the host's line: ${err.message}`));
         }
-        this.inHand = (reply.work ?? []).slice();
+        // `held_since`: the board's `waited_ms` stops here, and what is
+        // handed over waits on for the items in front of it (D.pickWaited).
+        const held = Date.now();
+        this.inHand = (reply.work ?? []).map((i) => ({ ...i, held_since: held }));
         for (let item; !this.stopping && (item = this.ready.shift() ?? this.inHand.shift());) await this.take(item);
         backoff = 1000;
       } catch (err) {

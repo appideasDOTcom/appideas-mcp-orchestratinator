@@ -276,7 +276,11 @@ function startDirOf(ev, cwd, local) {
  * session is — so the floor looks healthy while the window sits blocked on a
  * prompt no one can see.
  *
- * What is stored is the directory, not the identity. The channel, the agent and
+ * What is stored is the directory, not the identity: the desk's folder, and
+ * the folder the session started in where that is one below it (`start`).
+ * Its transcript is named after the second, so with only the first a session
+ * started in a subfolder was matched against the wrong name and dropped once
+ * it worked anywhere else (0.19.12). The channel, the agent and
  * the key are read back out of that repo's own `.mcp.json` every time, so this
  * file never becomes a second copy of a credential, and a repo that changes
  * hands is not remembered as its old self.
@@ -300,12 +304,13 @@ function readMemo() {
 /** Remember, prune, and replace atomically — several hooks from several sessions
  *  can be writing this at once, and a torn file would take the memory of every
  *  session with it rather than just this one. */
-function remember(sessionId, root) {
+function remember(sessionId, root, start = root) {
   try {
     const now = Date.now();
     const memo = readMemo();
-    if (memo[sessionId]?.root === root) return;
-    memo[sessionId] = { root, at: now };
+    const held = memo[sessionId];
+    if (held?.root === root && (held.start ?? root) === start) return;
+    memo[sessionId] = { root, ...(start === root ? {} : { start }), at: now };
     const live = Object.entries(memo)
       .filter(([, v]) => v && typeof v.root === 'string' && now - (Number(v.at) || 0) < MEMO_TTL_MS)
       .sort((a, b) => (Number(b[1].at) || 0) - (Number(a[1].at) || 0))
@@ -409,9 +414,10 @@ async function main() {
     id = { ...own, root: own.root ?? start ?? cwd };
   } else if (start) {
     id = findIdentity(start, local);
-    if (id && sessionId) remember(sessionId, id.root);
+    if (id && sessionId) remember(sessionId, id.root, start);
   } else if (transcriptSlug) {
-    const root = sessionId ? readMemo()[sessionId]?.root : null;
+    const held = sessionId ? readMemo()[sessionId] : null;
+    const root = held?.start ?? held?.root;
     // Re-resolved rather than replayed: a remembered repo whose binding has
     // since gone is a repo that has left the board, and should report nothing.
     if (root && (slugOf(root) === transcriptSlug || slugOf(real(root)) === transcriptSlug)) id = findIdentity(root, local);
