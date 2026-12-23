@@ -853,6 +853,16 @@ try {
       writeFileSync(plain, '{}');
       const urlIn = (f) => JSON.parse(readFileSync(f, 'utf8')).mcpServers.orchestratinator.url;
       eq([urlIn(fa), urlIn(fb)], ['http://a/mcp', 'http://b/mcp'], 'each board\'s look writes its own file, and neither the other\'s');
+      {
+        // The same names seated on both boards: each host is handed its own
+        // board's seats, so the other's row does not take the name first.
+        const { discover } = await import('../host/identity.js');
+        const da = `${FIX}/two-a`, db = `${FIX}/two-b`;
+        mkdirSync(da, { recursive: true }); mkdirSync(db, { recursive: true });
+        const rows = [{ channel: 'team', agent: 'qa-2', cwd: da, board: 'http://a', seat: tag }, { channel: 'team', agent: 'qa-2', cwd: db, board: 'http://b', seat: tag }];
+        const seen = (seats) => discover([], { seats }).desks.filter((d) => d.scope === 'seat' && d.channel === 'team').map((d) => d.url);
+        eq([seen(rows), seen(rows.filter((r) => r.board === 'http://b'))], [['http://a'], ['http://b']], 'one name seated on two boards is one desk to discover, the first row\'s: so a host is handed its own board\'s seats only');
+      }
       as('board-a');
       eq(S2.removeSeat('team', 'qa-2', 'http://a'), true, 'the fixture: the seat on board A leaves');
       eq([existsSync(fa), existsSync(fb), existsSync(plain)], [false, true, true], 'its file goes; board B\'s stays, and so does the file they shared while B\'s seat is on record');

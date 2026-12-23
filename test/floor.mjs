@@ -2491,11 +2491,12 @@ try {
       { type: 'turn', channel: CH, agent: 'winfile', role: 'user', text: 'n-hello' },
       { type: 'turn', channel: CH, agent: 'winfile', role: 'context', tool_name: 'meeting-room', text: '<meeting-room>You are now in a meeting room with cy and the operator. This note needs no reply.</meeting-room>' },
       { type: 'turn', channel: CH, agent: 'winfile', role: 'context', tool_name: 'meeting-lead', text: '<meeting-lead>Cy (cy) leads this meeting.</meeting-lead>' },
+      { type: 'turn', channel: CH, agent: 'winfile', role: 'context', tool_name: 'other-sessions', text: '<other-sessions>Another session of you has joined.</other-sessions>' },
       { type: 'turn', channel: CH, agent: 'winfile', role: 'assistant', text: 'n-after' },
     ]);
     const nturns = async (q) => ((await fetch(`${HOST}/api/floor/turns?channel=${encodeURIComponent(CH)}&agent=winfile&${q}`).then((r) => r.json())).rows ?? []);
     const served = await nturns(`since=${lastId}`);
-    eq(served.map((r) => r.text), ['n-hello', 'n-after'], 'on /api/floor/turns the board\'s room and lead notices to the agent are not served');
+    eq(served.map((r) => r.text), ['n-hello', 'n-after'], 'on /api/floor/turns the board\'s room, lead and other-sessions notices to the agent are not served');
     const after = served[1].id, hello = served[0].id;
     eq([(await nturns(`since=${lastId}&limit=1`)).map((r) => r.text), (await nturns(`before=${after}&limit=1`)).map((r) => r.text), (await nturns(`since=${hello}`)).map((r) => r.text)],
       [['n-after'], ['n-hello'], ['n-after']], 'and a page steps past them: the newest one is the reply, the one before it the message, and since the message comes the reply');
@@ -2504,7 +2505,7 @@ try {
       const db = new Database(DB_PATH, { readonly: true });
       const filed = db.prepare(`SELECT tool_name FROM turns WHERE channel = ? AND agent = 'winfile' AND id > ? AND role = 'context' ORDER BY id`).all(CH, lastId).map((r) => r.tool_name);
       db.close();
-      eq(filed, ['meeting-room', 'meeting-lead'], 'and both are still filed, as the agent\'s turns');
+      eq(filed, ['meeting-room', 'meeting-lead', 'other-sessions'], 'and all are still filed, as the agent\'s turns');
     }
     eq([rows[0].words, rows[0].attached?.[0]?.name], ['From racer:\n\nA file: a.png (1 KB).', 'a.png'], 'and an agent\'s file is still its words, after its line, and its file, apart from the list');
   }
@@ -6528,6 +6529,7 @@ try {
       cut('  /* ---------- chat controls: what the page decides ---------- */', '  /* ---------- chat controls: the drawing ---------- */'),
       cut('  /* ---------- bulk selection: what the page decides ---------- */', '  /* ---------- bulk selection: the drawing ---------- */'),
       cut('  /* ---------- popouts: what the page decides ---------- */', '  /* ---------- meeting rooms: what the page decides ---------- */'),
+      cut('  /* ---------- attachments: what the page decides ---------- */', '  /* ---------- attachments: the drawing ---------- */'),
       cut('  /* ---------- meeting rooms: what the page decides ---------- */', '  /* ---------- meeting rooms: the decisions end ---------- */'),
       'export { meetingQuery, meetingOf, meetingPlace, meetingChip, meetingAddable, meetingEntry, meetingEntryWord, meetingItems, meetingShown, meetingShowClick, meetingShowLeft, meetingShowTitle, meetingHiddenNote, meetingResumePlan, meetingReopenRefusal, meetingTo, meetingToClick, meetingToLeft, meetingToTitle, meetingToLine, meetingNudgeChip, meetingMentions, MEET_STATE_WORD, MEET_W, nudgePlan };',
       'export { reopenStands };',
@@ -6613,11 +6615,24 @@ try {
         { agent: 'dee', turns: [{ id: 3, role: 'user', from: 'Pat', text: 'From Pat:\n\nsomething else', created_at: '2026-11-05T10:00:02Z' }] },
       ], [], []);
       eq(mixed.map((it) => [it.key, it.agents]), [['u:1', ['bo', 'cy']], ['u:3', ['dee']]], 'a room message is drawn once when the room has desks of two operators: the copy with its "From <name>:" line and the one without are the same words, and other words are another message');
+      // The same with a file (QA's 0.19.11 list, 0.19.12): the list under the
+      // words is each host's own. "Attached by the operator:" at the sender's
+      // desk, "Attached by Pat:" at the other operator's, and each computer's
+      // own folder before the upload's id.
+      const [up, up2] = ['a'.repeat(24), 'b'.repeat(24)];
+      const own = (id, agent, words, path) => ({ agent, turns: [{ id, role: 'user', text: `${words}${words ? '\n\n' : ''}Attached by the operator:\n- ${path}`, created_at: `2026-11-05T10:00:0${id}Z` }] });
+      const pats = (id, agent, words, path) => ({ agent, turns: [{ id, role: 'user', from: 'Pat', text: `From Pat:\n\n${words}${words ? '\n\n' : ''}Attached by Pat:\n- ${path}`, created_at: `2026-11-05T10:00:0${id}Z` }] });
+      const drawn = (...parts) => pg.meetingItems(parts, [], []).map((it) => it.agents);
+      const at = `/Users/pat/.orchestratinator/uploads/${up}/a.png`;
+      eq([drawn(own(1, 'bo', 'see', at), pats(2, 'cy', 'see', at)), drawn(own(1, 'bo', 'see', at), pats(2, 'cy', 'see', `C:\\Users\\kim\\.orchestratinator\\uploads\\${up}\\a.png`)), drawn(own(1, 'bo', '', at), pats(2, 'cy', '', at))],
+        [[['bo', 'cy']], [['bo', 'cy']], [['bo', 'cy']]], 'a room message with a file is drawn once across two operators\' desks: at the same path, on two computers, and with no words');
+      eq([drawn(own(1, 'bo', 'see', at), pats(2, 'cy', 'see', at.replace(up, up2))), drawn(own(1, 'bo', 'see', at), pats(2, 'cy', 'look', at))],
+        [[['bo'], ['cy']], [['bo'], ['cy']]], 'two people\'s own files of one name, under the same words, are two messages, and so is one file under other words');
     }
     // 0.17.14, site-designer's review of PATCH A: the board's lead notices to
     // each desk are not drawn in the room (its note is the operator's copy);
     // since 0.19.11 (#14333) nor are the room's own notices to each desk.
-    eq(pg.meetingItems([{ agent: 'bo', turns: [{ id: 50, role: 'context', tool_name: 'meeting-lead', text: '<meeting-lead>Cy (cy) leads this meeting.</meeting-lead>' }, { id: 51, role: 'context', tool_name: 'meeting-room', text: '<meeting-room>You are now in a meeting room…</meeting-room>' }, { id: 52, role: 'assistant', text: 'ok' }] }], [], [])
+    eq(pg.meetingItems([{ agent: 'bo', turns: [{ id: 50, role: 'context', tool_name: 'meeting-lead', text: '<meeting-lead>Cy (cy) leads this meeting.</meeting-lead>' }, { id: 51, role: 'context', tool_name: 'meeting-room', text: '<meeting-room>You are now in a meeting room…</meeting-room>' }, { id: 53, role: 'context', tool_name: 'other-sessions', text: '<other-sessions>Another session of you has joined.</other-sessions>' }, { id: 52, role: 'assistant', text: 'ok' }] }], [], [])
       .map((it) => it.key), ['t:52'], 'neither a lead notice nor a room notice to a desk is drawn in the room\'s transcript; the reply is');
     // costmo, 2026-11-27: a /compact or /btw sent from the room stood under
     // everything said after it, because a command's receipt is no user turn.
@@ -9090,9 +9105,10 @@ try {
         { type: 'turn', agent: 'ria', session_id: 'ria-1', role: 'context', tool_name: 'meeting-lead', text: '<meeting-lead>Sol (sol) leads this meeting.</meeting-lead>', at: new Date(now + 5001).toISOString(), uuid: 'rs-n2' },
         // sol was never away, so its turns are read by the other query (no gaps).
         { type: 'turn', agent: 'sol', session_id: 'sol-1', role: 'context', tool_name: 'meeting-room', text: '<meeting-room>You are now in a meeting room with ria and the operator. This note needs no reply.</meeting-room>', at: new Date(now + 5001).toISOString(), uuid: 'rs-n4' },
+        { type: 'turn', agent: 'ria', session_id: 'ria-1', role: 'context', tool_name: 'other-sessions', text: '<other-sessions>Another session of you has joined.</other-sessions>', at: new Date(now + 5001).toISOString(), uuid: 'rs-n2b' },
         { type: 'turn', agent: 'ria', session_id: 'ria-1', role: 'assistant', text: 'past the notices', at: new Date(now + 5002).toISOString(), uuid: 'rs-n3' });
       const mrows = await lines('limit=80');
-      eq([mrows.at(-1)?.text, mrows.some((r) => r.role === 'context' && ['meeting-room', 'meeting-lead'].includes(r.tool_name))], ['past the notices', false], 'on /api/floor/meeting/turns the board\'s notices to the agents are not served either, from a member that was away and from one that was not');
+      eq([mrows.at(-1)?.text, mrows.some((r) => r.role === 'context' && ['meeting-room', 'meeting-lead', 'other-sessions'].includes(r.tool_name))], ['past the notices', false], 'on /api/floor/meeting/turns the board\'s notices to the agents are not served either, from a member that was away and from one that was not');
     }
     await end(one);
 

@@ -1925,8 +1925,13 @@ const leadWrap = (t) => `<${LEAD_NOTICE_TAG}>${t}</${LEAD_NOTICE_TAG}>`;
  * host's chat work, which this does not touch. The live stream still
  * carries them, and the page leaves them out there (agentsOnly in
  * src/ui/floor.js); a phone reads its conversation from these routes.
+ *
+ * 0.19.12 (mobile-mac-mini on released 0.19.11): the notice to an agent
+ * that another session of it has joined (`other-sessions`, sessionsNotice
+ * below) was still served, and filled a phone's room as a card. It is the
+ * same kind of thing: the operator made that session themselves.
  */
-export const AGENTS_ONLY_TAGS = [ROOM_NOTICE_TAG, LEAD_NOTICE_TAG];
+export const AGENTS_ONLY_TAGS = [ROOM_NOTICE_TAG, LEAD_NOTICE_TAG, 'other-sessions'];
 export const agentsOnlyTurn = (t) => t?.role === 'context' && AGENTS_ONLY_TAGS.includes(t.tool_name);
 export function roomNoticeText(kind, others = [], operators = [], { lead = null, me = null, was = '', gone = false, left = [], away = [], name = (a) => a } = {}) {
   const wrap = (t) => `<${ROOM_NOTICE_TAG}>${t}</${ROOM_NOTICE_TAG}>`;
@@ -2252,7 +2257,7 @@ export function roomNoticePlan(rooms, told, twins = new Set(), sessionOf = null)
  * checkout shares no files. One line, wholly one tagged block, so the relay
  * files it as a quiet context line, as a room's notice is.
  */
-export const SESSIONS_NOTICE_TAG = 'other-sessions';
+export const SESSIONS_NOTICE_TAG = AGENTS_ONLY_TAGS[2];
 export function sessionNoticeText(kind, me = {}, others = []) {
   const wrap = (t) => `<${SESSIONS_NOTICE_TAG}>${t}</${SESSIONS_NOTICE_TAG}>`;
   const folder = me.cwd ? ` (${me.cwd})` : '';

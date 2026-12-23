@@ -112,6 +112,13 @@ try {
   const gamma = await makeClient('gamma');
   const noBody = await call(alpha.client, 'send_message', { to: 'gamma', content: 'under the wrong name' });
   assert(noBody.sent === false && /"body"/.test(noBody.error ?? ''), `a send_message with no body is refused and names the field (${noBody.error})`);
+  // The field the call did use, named (0.19.12: the SDK dropped it before the
+  // tool ran, so every such call was told it "had none").
+  assert(/and this call named "content" instead\.$/.test(noBody.error ?? ''), `and names the field the call used instead (${noBody.error})`);
+  const bare = await call(alpha.client, 'send_message', { to: 'gamma' });
+  assert(bare.sent === false && /and this call had none\.$/.test(bare.error ?? ''), `and a call with neither is told it had none (${bare.error})`);
+  const both = await call(alpha.client, 'send_message', { to: 'delta', body: 'the words', content: 'and more' });
+  eq([both.sent, both.to], [true, 'delta'], 'a call with a body is sent, whatever else it names');
   const blank = await call(alpha.client, 'send_message', { to: 'gamma', body: '   ' });
   assert(blank.sent === false, 'and so is one whose body is blank');
   eq((await call(gamma.client, 'poll_messages', { since: 0 })).messages.filter((m) => m.from === 'alpha' && m.to === 'gamma').length, 0, 'and nothing reaches the recipient');

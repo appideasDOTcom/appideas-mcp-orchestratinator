@@ -157,7 +157,7 @@ function deskIn(servers, dir, extra) {
  * `commondir`, when there is one, is the main repository's. A submodule has
  * none and is its own root, which is unmeasured.
  */
-export function localScopeKey(dir) {
+export function localScopeKey(dir, unread = null) {
   // The suites' seam: their fixtures sit inside this repository's own
   // checkout, and their stand-in Claude Code stops its walk at the fixture
   // (test/host.mjs), as git stops at GIT_CEILING_DIRECTORIES.
@@ -166,7 +166,7 @@ export function localScopeKey(dir) {
     if (ceiling.includes(at)) return dir;
     const dotgit = join(at, '.git');
     let st = null;
-    try { st = statSync(dotgit); } catch { st = null; }
+    try { st = statSync(dotgit); } catch (err) { if (!ABSENT.has(err?.code)) unread?.(dotgit, err); }
     if (st?.isDirectory()) return at;
     if (st?.isFile()) {
       try {
@@ -180,6 +180,24 @@ export function localScopeKey(dir) {
     }
     if (dirname(at) === at) return dir;
   }
+}
+
+/** What a stat answers for a path that is not there; anything else (EACCES,
+ *  EIO, ELOOP) says nothing about whether it is. */
+const ABSENT = new Set(['ENOENT', 'ENOTDIR']);
+
+/**
+ * The first place on `dir`'s way up to its repository that could not be read,
+ * as `<path> (<code>)`, or null when every one was: whether localScopeKey's
+ * "no repository above it" is what the disk says, or only what a permission
+ * or a missing volume left it with. The folder itself not being there is the
+ * same: nothing above it was read either.
+ */
+export function scopeUnread(dir) {
+  try { statSync(dir); } catch (err) { return `${dir} (${err?.code ?? err?.message})`; }
+  let why = null;
+  localScopeKey(dir, (at, err) => { why ??= `${at} (${err?.code ?? err?.message})`; });
+  return why;
 }
 
 /** Every `projects` key holding a binding to `board` (an origin) as
@@ -248,11 +266,22 @@ export function atFolder(map, dir) {
 /** The key atFolder() would read `dir` under in a plain object, or null:
  *  for a write to the entry it found (host/mcp.js, editLocalEntry). */
 export function folderKeyIn(map, dir) {
-  if (!map || typeof map !== 'object') return null;
-  for (const k of [dir, real(dir)]) if (Object.hasOwn(map, k)) return k;
-  if (!WINDOWS) return null;
+  return folderKeysIn(map, dir)[0] ?? null;
+}
+
+/** Every key `dir` is filed under in a Map or a plain object, folderKeyIn's
+ *  first. On Windows one folder can be filed twice: Claude Code's settings
+ *  file held costmo's under both `C:/…` and `c:/…` (0.19.11, read on the
+ *  PC; VS Code's Claude Code writes the second), and an edit made to one
+ *  key alone left the other naming the old binding (editEverySpelling in
+ *  host/mcp.js). Elsewhere a folder has the one key, as before. */
+export function folderKeysIn(map, dir) {
+  if (!map || typeof map !== 'object') return [];
+  const keys = map instanceof Map ? [...map.keys()] : Object.keys(map);
+  const exact = [dir, real(dir)].filter((k, i, a) => a.indexOf(k) === i && keys.includes(k));
+  if (!WINDOWS) return exact.slice(0, 1);
   const want = new Set([folderKey(dir), folderKey(real(dir))]);
-  return Object.keys(map).find((k) => want.has(folderKey(k))) ?? null;
+  return [...exact, ...keys.filter((k) => !exact.includes(k) && want.has(folderKey(k)))];
 }
 
 /** Whether Claude Code files `dir`'s local scope under another folder (its
@@ -577,4 +606,28 @@ export function listFolder(dir, { local = readLocalScope() } = {}) {
 /** The origin a desk's board lives on, for matching desks to this host's server. */
 export function originOf(url) {
   try { return new URL(url).origin; } catch { return null; }
+}
+
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * Whether two addresses are one board: the same scheme, host and port, with
+ * this computer's three names for itself read as one host. An entry somebody
+ * wrote by hand says `localhost` where the desktop app says `127.0.0.1`.
+ * Nothing else is folded: another port is another board, and so is https, or
+ * this computer by its name or its address on the network. The path is not
+ * read, so two boards behind one address are not told apart. Used only to
+ * decide whose key an entry carries (followBoardKey); which desks are this
+ * host's is still originOf, compared exactly.
+ */
+export function sameBoard(a, b) {
+  const at = (url) => {
+    try {
+      const u = new URL(url);
+      // A space cannot be in a host name, so no real one reads as this.
+      return LOOPBACK.has(u.hostname) ? `this computer ${u.protocol}${u.port}` : u.origin;
+    } catch { return null; }
+  };
+  const one = at(a);
+  return one !== null && one === at(b);
 }

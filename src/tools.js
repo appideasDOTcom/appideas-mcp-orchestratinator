@@ -147,14 +147,20 @@ export function registerTools(server, { store, context, files = null }) {
     }
   );
 
-  server.tool(
+  // Registered with a loose object, the only tool that is: the SDK drops a
+  // field a plain shape does not name before the tool is called, so the
+  // refusal below could never say which one a call had used instead of
+  // `body`, and said "this call had none" (0.19.12).
+  server.registerTool(
     'send_message',
-    'Post a message to the channel. Omit "to" to broadcast to everyone; set "to" (e.g. "pro") to direct-message one agent. The recipient receives it on their next poll_messages. While the operator has you in a meeting room, a broadcast reaches only the room\'s other participants, and the reply names them (meeting_room.reached).',
     {
-      body: z.any().optional().describe('Message content: a string or a structured object.'),
-      to: z.string().optional().describe('Recipient agent name. Omit to broadcast.'),
-      channel: z.string().optional(),
-      agent: z.string().optional().describe('Sender identity override.'),
+      description: 'Post a message to the channel. Omit "to" to broadcast to everyone; set "to" (e.g. "pro") to direct-message one agent. The recipient receives it on their next poll_messages. While the operator has you in a meeting room, a broadcast reaches only the room\'s other participants, and the reply names them (meeting_room.reached).',
+      inputSchema: z.looseObject({
+        body: z.any().optional().describe('Message content: a string or a structured object.'),
+        to: z.string().optional().describe('Recipient agent name. Omit to broadcast.'),
+        channel: z.string().optional(),
+        agent: z.string().optional().describe('Sender identity override.'),
+      }),
     },
     async (args) => {
       const { channel, agent } = resolve(args, context);

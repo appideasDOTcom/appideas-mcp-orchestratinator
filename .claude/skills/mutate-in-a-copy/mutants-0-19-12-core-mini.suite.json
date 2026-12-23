@@ -1,0 +1,156 @@
+[
+ [
+  "this board: localhost and [::1] are other boards than 127.0.0.1",
+  "host",
+  "host/identity.js",
+  "return LOOPBACK.has(u.hostname) ? `this computer ${u.protocol}${u.port}` : u.origin;",
+  "return u.origin;"
+ ],
+ [
+  "this board: only localhost is folded, [::1] is another board",
+  "host",
+  "host/identity.js",
+  "new Set(['localhost', '127.0.0.1', '[::1]'])",
+  "new Set(['localhost', '127.0.0.1'])"
+ ],
+ [
+  "this board: another port of this computer is this board",
+  "host",
+  "host/identity.js",
+  "`this computer ${u.protocol}${u.port}`",
+  "`this computer ${u.protocol}`"
+ ],
+ [
+  "this board: another scheme on this computer is this board",
+  "host",
+  "host/identity.js",
+  "`this computer ${u.protocol}${u.port}`",
+  "`this computer ${u.port}`"
+ ],
+ [
+  "this board: any address on the port is this board",
+  "host",
+  "host/identity.js",
+  "return LOOPBACK.has(u.hostname) ?",
+  "return u.port ?"
+ ],
+ [
+  "this board: one found later by this computer's other name keeps its other key",
+  "host",
+  "host/index.js",
+  "    if (this.cfg.tokenWins) for (const d of seenNow.desks) if (originOf(d.url) !== origin && d.key && d.key !== this.cfg.token) followBoardKey(d, this.cfg);\n",
+  ""
+ ],
+ [
+  "in-repo: a repository that could not be read counts as gone",
+  "host",
+  "host/index.js",
+  "&& S.hasConfig(tag) ? scopeUnread(desk.cwd) : null;",
+  "&& S.hasConfig(tag) ? null : null;"
+ ],
+ [
+  "in-repo: any error on the way up counts as nothing there",
+  "host",
+  "host/identity.js",
+  "if (!ABSENT.has(err?.code)) unread?.(dotgit, err);",
+  ""
+ ],
+ [
+  "in-repo: nothing there counts as unread, so the file is never removed",
+  "host",
+  "host/identity.js",
+  "if (!ABSENT.has(err?.code)) unread?.(dotgit, err);",
+  "unread?.(dotgit, err);"
+ ],
+ [
+  "in-repo: a folder that is not there reads as a way up that was read",
+  "host",
+  "host/identity.js",
+  "  try { statSync(dir); } catch (err) { return `${dir} (${err?.code ?? err?.message})`; }\n",
+  ""
+ ],
+ [
+  "in-repo: the log does not say what could not be read",
+  "host",
+  "host/index.js",
+  "      if (unread) log(`${desk.label}: ${unread} could not be read,",
+  "      if (unread) void (`${desk.label}: ${unread} could not be read,"
+ ],
+ [
+  "canary lock: a dead lock is removed and made again, so two hosts can both take it",
+  "host",
+  "host/canary.js",
+  "      if (raw !== null && takeOver(file, raw, mine)) return { ok: true };",
+  "      try { rmSync(file, { force: true }); } catch { /* taken */ }"
+ ],
+ [
+  "canary lock: the taker does not read the lock again",
+  "host",
+  "host/canary.js",
+  "    if (readFileSync(file, 'utf8') !== judged) return false;\n",
+  ""
+ ],
+ [
+  "canary lock: the taker's claim is not exclusive",
+  "host",
+  "host/canary.js",
+  "writeFileSync(claim, mine, { flag: 'wx' });",
+  "writeFileSync(claim, mine);"
+ ],
+ [
+  "canary lock: a claim left by a killed host holds the lock for good",
+  "host",
+  "host/canary.js",
+  "    try { if (Date.now() - statSync(claim).mtimeMs > CLAIM_STALE_MS) rmSync(claim, { force: true }); } catch { /* its taker has finished */ }\n",
+  ""
+ ],
+ [
+  "canary lock: a taker that lost leaves its claim behind",
+  "host",
+  "host/canary.js",
+  "    try { if (readFileSync(claim, 'utf8') === mine) rmSync(claim, { force: true }); } catch { /* renamed */ }\n",
+  ""
+ ],
+ [
+  "send_message: the fields a call used are dropped before the tool sees them",
+  "admin",
+  "src/tools.js",
+  "      inputSchema: z.looseObject({",
+  "      inputSchema: z.object({"
+ ],
+ [
+  "send_file: an agent that has left is asked for anyway",
+  "service",
+  "src/floor.js",
+  "      if (reach.error) return no('recipient_offline',",
+  "      if (false) return no('recipient_offline',"
+ ],
+ [
+  "room bubble: the copies are grouped by the whole text, the host's list and all",
+  "floor",
+  "src/ui/floor.js",
+  "      const words = meetSaid(u.t);",
+  "      const words = meetSquash(spokenText(u.t));"
+ ],
+ [
+  "room bubble: the files are left out, so two people's files under the same words are one message",
+  "floor",
+  "src/ui/floor.js",
+  "    return [meetSquash(text), ...files.map((f) => f.path.split(/[\\\\/]/).slice(-2).join('/'))].join('\\n');",
+  "    return meetSquash(text);"
+ ],
+ [
+  "room bubble: a file is told by its name alone",
+  "floor",
+  "src/ui/floor.js",
+  ".slice(-2).join('/'))].join('\\n');",
+  ".slice(-1).join('/'))].join('\\n');"
+ ],
+ [
+  "room bubble: a file is told by its whole path, so two computers' copies are two",
+  "floor",
+  "src/ui/floor.js",
+  "...files.map((f) => f.path.split(/[\\\\/]/).slice(-2).join('/'))]",
+  "...files.map((f) => f.path)]"
+ ]
+]
