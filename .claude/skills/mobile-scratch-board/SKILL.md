@@ -373,6 +373,27 @@ seeded this way, 2026-12-01):
   `/api/floor/nudge` with `{"keys":[…]}` through the hop. A key changes
   when its agent gets new mail, so fetch the list again before reusing one.
 
+## Who a message says it is from: `senders.mjs`
+
+`from` and `text` for a message and a nudge, typed at an agent's desk and
+sent in a room, by an owner and two guests, as each sender's own phone reads
+them; on this tree or on released versions. Real servers, no Claude Code, a
+few seconds for four versions side by side:
+
+```bash
+. scripts/node-floor.sh
+node .claude/skills/mobile-scratch-board/senders.mjs tree v0.19.10 v0.19.12
+```
+
+Run it after a change to `attributedText`, `fromOf`, `withFromLine` or the
+two turns routes, and before answering what a phone is told about a sender:
+the rule read from code was right and the phone still drew it wrong
+(2026-12-23), because it reads `text` and not `from`. The rules are in
+`docs/agents/service-and-guests.md`, "Whose name a turn carries". Proven red
+in a copy both ways: the sender's own copy keeping its line, and a nudge
+losing its `from`. A guest's second nudge of one agent inside two minutes is
+refused (`nudge_quiet`), so a script gives each path its own agent.
+
 A row in a suite that polls an agent's mail to prove "it was never handed
 that" passes `since: 99999999` (the board then reads from its own record of
 the agent); with no `since` the poll starts at 0 and returns the floor's

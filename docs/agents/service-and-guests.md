@@ -104,6 +104,28 @@ This repo's half of M1:
     `mutants-0-16-2.suite.json`.
   - **Talk runs both ways and names its sender.** The agent reads
     `From <name>:`, and the page draws the name (`from` on a turn).
+  - **Whose name a turn carries** (measured 2026-12-23 on 0.19.10, 0.19.11,
+    0.19.12 and the tree, for QA's review of the phone's 0.19.12;
+    `senders.mjs` in **mobile-scratch-board** runs it):
+    - `from` is on a turn whenever the sender is not the agent's operator,
+      on the sender's own copy too, message or nudge, in a conversation and
+      in a room. Somebody writing to their OWN agent has none, for any
+      reader. The writer is then that agent's operator: `hosted.operator.name`
+      on `/api/floor`, or `owner` where that is null.
+    - The "From <name>:" line in `text` is another matter. Since 0.19.11 a
+      message has it in a room for everybody, and in a conversation for
+      everybody but its sender. A nudge never has it: its text is "nudge".
+    - **The phone took the sender from that line alone and never read
+      `from`** (`readTurn`, through 73347af). So the line is never added to
+      a sender's own copy, and a claim about what a phone draws starts from
+      what its reader reads, not from what the board sends.
+    - A room's `sends[].from` is null for what the owner typed at the
+      keyboard, read by the owner: there null means the reader himself. A
+      guest is given the owner's name (0.19.11).
+    - `viewer.name` is on every relayed answer since 0.16.0 and never null:
+      a relayed request with no name is refused, and the service names a
+      person who typed none by what is before the @ in their email. At the
+      keyboard `viewer` is `{remote: false}` with no name.
   - **A revoke or an unshare drops the guest's desks at once.**
     `POST /api/relay/access`, owner-signed, sent by the app's hop when the
     service says so.
