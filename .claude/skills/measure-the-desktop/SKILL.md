@@ -683,13 +683,12 @@ runs that disagree, where whichever wrote last decides for all of them.
   the real claude.exe. Under check-host's host-preload.mjs the wrapper must be
   `#!/bin/sh\nexec "<node>" "<x.cjs>" "$@"`: the preload starts that shape as
   node and refuses a .cmd. A host with no preload cannot run a sh file on
-  Windows (not measured as a .cmd). Rig: data/01912/move-fail-probe.mjs on
-  this PC (real board, host and claude.exe; both key orders).
+  Windows (not measured as a .cmd). Rig: `windows/move-fail-probe.mjs` (real board, host and claude.exe; both key orders).
 - **A signed-out scratch CLAUDE_CONFIG_DIR does not start a desk**: the
   floor's /api/floor/chat answers 409 `signed_out`. Claude Code started
   directly with the desk's flags still connects its MCP servers. Its init line
   lists them (`orchestratinator: connected, source local`) before the turn
-  says "Not logged in". Rig: data/01912/init-on-putback.mjs.
+  says "Not logged in". Rig: `windows/init-on-putback.mjs`.
 - **A pid written down is not a pid held.** A tee that logged its children's
   pids, then ended every logged pid still alive at the end, ended two
   processes that were most likely not its own: the children had exited
@@ -702,6 +701,23 @@ runs that disagree, where whichever wrote last decides for all of them.
   sides ("marked live", "held by the floor", "the desk's current one"). Those
   three are green in an in-order run, so lifting causes them. `--whole`
   stops at the file-symlink EPERM before History, so it never reaches it.
+- **Gaps in the Windows tools, not yet fixed (left alone because the round
+  froze product files and tests):**
+  - check-core.mjs: its three test:service symlink swaps no longer find their
+    place ("test:service no longer has: symlinkSync(join(outside, …"). Service
+    passed without them on 0ff30d8 and b2c7d89, so the swaps can come out.
+  - check-host.mjs `--sections` doesn't know a section needs another one. A
+    lifted section dies with a ReferenceError (SESSION_B, runHost) or goes
+    red where an in-order run is green. A short table of "needs" in its
+    header would save the next agent the search.
+  - check-host.mjs `--against` takes only a commit. Checking a patch with and
+    without its fix meant making a second patch with the fix reverted
+    (mut-no-fix.diff). An `--against-patch <file>` would do it in one run.
+- **The rigs** (in `windows/`):
+  move-fail-probe.mjs, init-on-putback.mjs, desk-on-putback.mjs. Run them
+  from the repo's root, given a check-host core copy with its
+  host-preload.mjs. desk-on-putback needs a signed-in Claude Code to start a
+  desk; on a signed-out one the floor answers 409 signed_out.
 - **A new test:host row that compares a settings file's entries** compares
   them in name order: a put-back writes its entry after the ones left beside
   it.

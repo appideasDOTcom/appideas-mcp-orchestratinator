@@ -325,6 +325,14 @@ ready 3:40). How:
   round**, and says where they are in its end report. Ask for it in the
   message that starts the round, not at the end: the mini had already
   deleted a rebuilt walk tree before 15493 asked.
+- **Keep one scratch folder a lane, and write down each path as it is
+  made.** At the close of 0.19.12 Claude Code's safety check refused the
+  mini's removal of 40 scattered items twice, a loop over shell variables
+  and then a command it could not read. A refusal is an answer, not a prompt
+  somebody can press: don't reword the command to get past it. Leave the
+  files, and put their paths and sizes in the agent's own memory as safe to
+  delete. A plain command naming one folder in full is what a person can
+  check at a glance.
 - **Apply a lane's patch only between your runs.** One applied mid-run made
   that run mixed, and it was run again.
 
@@ -418,6 +426,63 @@ ready 3:40). How:
   name it in CLAUDE.md's table (smoke fails on a note the file does not
   name only for `docs/agents/*.md`, but a row is how the next agent finds
   it), and say "ready" in two sentences.
+
+## What 0.19.12 added (2026-12-22 and 12-23, the phone and the rest of the backlog, fifteen agents, about 13 hours)
+
+- **His hands come last, all of them in one sitting.** costmo: "Ideally,
+  anything that needs me or my phone comes only when everyone thinks they
+  are done." A commit a lane waits on, a look, a device step: collect them
+  and call one sitting after every lane's closing answer. A lane that
+  needs core "as a commit" can work from a diff meanwhile (below).
+- **A walk tree as a diff, twice.** `git diff <his last commit> -- src host
+  plugin scripts package.json package-lock.json`, saved in
+  `docs/.private/patches/` and sent with its sha256, the hour core's suites
+  are green. The desktop built and walked on it on three computers, and
+  core-windows measured it on the PC, where it found the round's own fix
+  restoring one spelling of two. After his commit the same diff of the
+  commit has the same sum, and the desktop re-pins `--no-build`.
+- **Every step given to him is rehearsed as worded, and says what he is
+  talking to.** His look met an echo stand-in nobody had named ("is this
+  the way the app works now?"), one step that could not be done (a nudge
+  with nothing waiting), and a second scan tried after a Disconnect that
+  no step forbade. Have the lane that wrote the steps do them once on a
+  simulator exactly as written. A step that pairs by code says which
+  scanner (the app's own on its first screen; the iPhone's Camera and the
+  link once connected) and "do not disconnect".
+- **When his result is wrong, the records come before any word to him.**
+  The service's rows (the phone's own DELETE three seconds before each
+  redeem) settled "only Workshop" in four minutes. Ask the service for the
+  rows and the app's lane for what the code sends, at once, both.
+- **An agent saying "I asked costmo in my window" is checked on the board
+  before it is passed on.** `desks[].permission` and `state` on
+  `/api/floor`. A refusal by Claude Code's safety check raises no prompt,
+  and words at a turn's end reach nobody: the lead told him something was
+  waiting, and nothing was.
+- **A store build never pairs with the dev service.** His look at a phone
+  round is the dev build put on his iPhone from this Mac (the phone repo's
+  `scripts/install-device.sh`, about 20 minutes to build, a minute to
+  install, over the store app). TestFlight shows only what production's
+  service already does. A code lives 5 minutes: the picture goes up at his
+  "ready", whole, and a fresh one takes ten seconds.
+- **The last tester's pass runs on the last tree.** The Android looks had
+  stopped at batch 12 of 15; the pass on the final tree found two real
+  faults (a question form sideways, a field and Send that could not both
+  fit) and cost five more batches. Ask each tester which batch it last saw
+  before taking a lane's "done".
+- **A lane's "unexplained" or "not reported before" in its close is work.**
+  Three were traced the same hour (seven test pairings gone, a stale
+  "offline" line, "Nobody needs you" with nothing reachable), and two of
+  them became one-condition fixes with no new words.
+- **A production upload a lane says "stopped working" is read in its
+  session record** (`~/.claude/projects/<repo>/<session>.jsonl`): the
+  refusal's own words name the cause. In 0.19.11 it was Claude Code's
+  safety check, cured by an allow rule for the exact command in that
+  repo's `.claude/settings.json`. Not measured until the next go-live.
+- **Messages go to one agent.** His rule for a room: a message for one
+  agent is sent with `to`, and nobody answers unless asked. A broadcast is
+  for the run slot, a ruling of his, and the closing ask.
+- **A question about a device is asked once**, after the computer has said
+  all it can. Then carry on without the device and write "not shown".
 
 ## The day it ships
 

@@ -2852,6 +2852,9 @@ Run it when `host/history.js`, `Host.search` or what Leave clears changes, and
 once in a copy without the change. If "still running when the second window
 searches" is red, the search was too quick: raise `BLOCKS`.
 
+A `.page.json` mutant list doesn't say which check it is for.
+`mutants-0-19-11-notices.page.json` is `run-check-chat-controls.sh`'s.
+
 ### check-open-in.mjs: the panel's "Open in… ▾" (0.18.6)
 
 `PORT=8935 CDP=9275 run-check-open-in.sh <dir>` (about 40 s). One

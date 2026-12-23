@@ -8,6 +8,8 @@
 #
 # Default: the highest v<x.y.z> tag below this tree's own version; ports 8971
 # to 8973. (Not simply the highest other tag: the mini's clone had a v1.9.1.)
+# The host suites take most of it. By hand in two lanes (test:host one after
+# the other, seats and update beside them) the mini took 18 minutes (0.19.12).
 # Say the ports on the channel first. A red: read the row and the old suite
 # before this tree (CLAUDE.md, "Released as v0.19.2": v0.18.6's test:host has a
 # race of its own). What no suite covers is the new kinds of host work: run the

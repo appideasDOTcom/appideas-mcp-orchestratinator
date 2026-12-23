@@ -635,3 +635,28 @@ operator's live floor.
 - **A `check.sh` run leaves its scratch board up on 8961 and 8962** (the
   release page checks' ports too). Give it its own `--port` and run
   `board.mjs down` after, as `mobile-scratch-board` says.
+
+### Ports, rows and stand-ins (0.19.12, core-mac-mini)
+
+- **`test:floor` and `test:admin` both default to 8897**: never side by
+  side unless one has its own `FLOOR_TEST_PORT` or `ADMIN_TEST_PORT`.
+  `test:floor` beside `test:host` is fine.
+- **A floor mutant ended by its time limit leaves its board on 8897.** The
+  next `test:floor` then read 49 reds that were not its own. Before a run
+  after such a mutant: `curl -s -m 1 localhost:8897/health` should get no
+  answer. If it does, find the process with `/usr/sbin/lsof -nP
+  -iTCP:8897 -sTCP:LISTEN` (it is on the mini) and end it by pid only if
+  its folder is your copy.
+- A `test:host` row that needs the folder dialog stands where the running
+  host has one; elsewhere the board answers 409.
+- Two History searches with the same words inside 5 seconds
+  (`HISTORY_MIN_MS`) share the first one's answer. A row that needs a
+  second real search uses other words.
+- The stand-in's `HOLD <ms>` holds a message only when the desk's Claude
+  Code is running and between turns: start the desk and let its turn end
+  first.
+- **A file that cannot be read, without a huge one:** preload a module with
+  `--import` that replaces `readFile` on `fs/promises` and calls
+  `syncBuiltinESMExports()` (`too-long.mjs` in `test/host.mjs`). For the
+  real error by hand, `truncate -s 560m <file>` makes a sparse file past
+  the longest string Node can hold.
