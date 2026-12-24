@@ -1,0 +1,431 @@
+/**
+ * An add-on's manifest (addon.json, manifest_version 1): the one place its
+ * rules are checked (contract board.addons, "addon.json", "the folder" and
+ * "the connector > its tools").
+ *
+ * This file has no imports and reads nothing but its arguments, because it
+ * is carried twice: the board's copy is src/addon-manifest.js and the host's
+ * is host/addon-manifest.js, byte for byte (the host has no dependencies
+ * and is packed without src/). Change one, copy it to the other; smoke holds
+ * the two equal. Two readers that each wrote the rules out would agree until
+ * the day one of them was edited, and the host would then hand a desk a
+ * connector the board had refused.
+ *
+ * Every fault is one plain sentence, and validateManifest gives the first
+ * one only: an author fixes one thing and reads the next.
+ */
+
+export const MANIFEST_VERSION = 1;
+
+const MB = 1024 * 1024;
+const LIMITS = {
+  connector: MB, view: MB, icon: 20 * 1024,
+  id: 24, name: 24, description: 80, author: 40, sites: 4, settings: 8, key: 64,
+  title: 24, settingDescription: 120, options: 12, option: 40, value: 500, helpLabel: 30,
+  tools: 40, tool: 40, env: 16, envValue: 500, url: 300, file: 64,
+};
+
+const ID = /^[a-z][a-z0-9-]{0,23}$/;
+const VERSION = /^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$/;
+const KEY = /^[A-Za-z0-9_-]{1,64}$/;
+const TOOL = /^[a-z0-9_]{1,40}$/;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+const REF = /\$\{user_config\.([^}]*)\}/g;
+const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;
+
+/**
+ * Names a connector's environment may not set. The host starts a connector
+ * with Node's permission flags and nothing of the person's environment, and
+ * each of these would undo that from inside the manifest: NODE_OPTIONS adds
+ * flags to the command line the host wrote (--allow-fs-read=*, a preload),
+ * the loader's variables put a library into the process before Node runs,
+ * OPENSSL_CONF names a file of engines to load, and the certificate ones
+ * choose whom TLS trusts, which the contract says a connector is not given.
+ * By prefix, so a variable a later Node or loader adds is refused too.
+ */
+const ENV_REFUSED = /^(NODE_|LD_|DYLD_|ELECTRON_|OPENSSL_|SSL_CERT_)/i;
+
+/** SPDX ids of licences that may be combined with GPL-3.0 work: the public list's rule (strictFaults). */
+const GPL_COMPATIBLE = [
+  'GPL-3.0-only', 'GPL-3.0-or-later', 'GPL-2.0-or-later', 'AGPL-3.0-only', 'AGPL-3.0-or-later',
+  'LGPL-2.1-only', 'LGPL-2.1-or-later', 'LGPL-3.0-only', 'LGPL-3.0-or-later',
+  'Apache-2.0', 'MIT', 'MIT-0', 'ISC', '0BSD', 'BSD-2-Clause', 'BSD-3-Clause', 'MPL-2.0',
+  'Unlicense', 'CC0-1.0', 'Zlib', 'BSL-1.0', 'Artistic-2.0',
+];
+
+const KNOWN = {
+  '': ['manifest_version', 'id', 'name', 'version', 'description', 'author', 'license', 'icon', 'compatibility', 'sites', 'user_config', 'server', 'view'],
+  author: ['name', 'url'],
+  compatibility: ['orchestratinator'],
+  setting: ['type', 'title', 'description', 'required', 'default', 'options', 'sensitive', 'help_url', 'help_label'],
+  server: ['type', 'entry_point', 'mcp_config', 'tools', 'check_tool'],
+  mcp_config: ['env'],
+  view: ['entry_point', 'scope'],
+};
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+/** Characters as a person counts them: an emoji is one, not two. */
+const count = (s) => [...s].length;
+
+/** A line of text the board draws: trimmed, with a character on it, no line break or control character, `max` at most. */
+function line(v, what, max, { required = true } = {}) {
+  if (v === undefined || v === null) return required ? { fault: `${what} is missing.` } : { value: undefined };
+  if (typeof v !== 'string') return { fault: `${what} is not text.` };
+  const s = v.trim();
+  if (!s) return { fault: `${what} is empty.` };
+  if (CONTROL.test(s)) return { fault: `${what} has a line break or a control character in it.` };
+  if (count(s) > max) return { fault: `${what} is longer than ${max} characters.` };
+  return { value: s };
+}
+
+/** An https address, as written. */
+function httpsUrl(v, what) {
+  if (typeof v !== 'string' || !v.trim()) return { fault: `${what} is not an address.` };
+  const s = v.trim();
+  if (s.length > LIMITS.url) return { fault: `${what} is longer than ${LIMITS.url} characters.` };
+  let u = null;
+  try { u = new URL(s); } catch { /* said below */ }
+  if (!u || u.protocol !== 'https:' || !hostOfSite(u.hostname) || u.username || u.password) return { fault: `${what} is not an https address.` };
+  return { value: s };
+}
+
+/** A file's name in the add-on's own folder: no folder in it, ending as `ends` says. */
+function fileName(v, what, ends) {
+  if (typeof v !== 'string' || !v) return { fault: `${what} is missing.` };
+  if (v.length > LIMITS.file || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(v) || v.includes('..')) {
+    return { fault: `${what} is not the name of a file in the add-on's own folder.` };
+  }
+  if (!ends.some((e) => v.toLowerCase().endsWith(e))) return { fault: `${what} does not end in ${ends.join(', ').replace(/, ([^,]*)$/, ' or $1')}.` };
+  return { value: v };
+}
+
+/**
+ * A full host name of two labels or more, in lower case, or null: a domain
+ * ("atlassian.net") or one host under it ("api.atlassian.com"), never a bare
+ * ending ("com"), an address in numbers, or anything with a scheme, a port
+ * or a path on it. Also what a check's `host` is read through.
+ */
+export function hostOfSite(text) {
+  if (typeof text !== 'string') return null;
+  const s = text.trim().toLowerCase();
+  if (!s || s.length > 253) return null;
+  const labels = s.split('.');
+  if (labels.length < 2 || !labels.every((l) => LABEL.test(l))) return null;
+  // An ending in digits alone is an IP address, not a name.
+  if (/^[0-9]+$/.test(labels[labels.length - 1])) return null;
+  return s;
+}
+
+/** Whether a manifest's site covers a host: itself and everything under it. */
+export function siteCovers(site, host) {
+  const s = hostOfSite(site);
+  const h = hostOfSite(host);
+  return !!s && !!h && (h === s || h.endsWith(`.${s}`));
+}
+
+function settingOf(key, v) {
+  const what = `user_config.${key}`;
+  if (!isObject(v)) return { fault: `${what} is not an object.` };
+  if (!['string', 'number', 'boolean'].includes(v.type)) return { fault: `${what}.type is not "string", "number" or "boolean".` };
+  const out = { type: v.type };
+  const title = line(v.title, `${what}.title`, LIMITS.title);
+  if (title.fault) return title;
+  out.title = title.value;
+  const description = line(v.description, `${what}.description`, LIMITS.settingDescription, { required: false });
+  if (description.fault) return description;
+  if (description.value !== undefined) out.description = description.value;
+  for (const flag of ['required', 'sensitive']) {
+    if (v[flag] !== undefined && typeof v[flag] !== 'boolean') return { fault: `${what}.${flag} is not true or false.` };
+    out[flag] = v[flag] === true;
+  }
+  if (v.options !== undefined) {
+    if (v.type !== 'string') return { fault: `${what}.options is on a setting that is not a "string".` };
+    if (!Array.isArray(v.options) || !v.options.length) return { fault: `${what}.options is not a list of choices.` };
+    if (v.options.length > LIMITS.options) return { fault: `${what}.options has more than ${LIMITS.options} choices.` };
+    const options = [];
+    for (const o of v.options) {
+      const text = line(o, `A choice in ${what}.options`, LIMITS.option);
+      if (text.fault) return text;
+      if (options.includes(text.value)) return { fault: `${what}.options has "${text.value}" twice.` };
+      options.push(text.value);
+    }
+    out.options = options;
+  }
+  if (v.default !== undefined && v.default !== null) {
+    // A default is in the manifest, which is public: a key or token there
+    // is one everybody who reads the repository has.
+    if (out.sensitive) return { fault: `${what} is sensitive, so it cannot have a default.` };
+    const fault = valueFault(out, v.default);
+    if (fault) return { fault: `${what}.default ${fault}.` };
+    out.default = v.default;
+  }
+  if (v.help_url !== undefined) {
+    const url = httpsUrl(v.help_url, `${what}.help_url`);
+    if (url.fault) return url;
+    out.help_url = url.value;
+  }
+  const label = line(v.help_label, `${what}.help_label`, LIMITS.helpLabel, { required: false });
+  if (label.fault) return label;
+  if (label.value !== undefined) out.help_label = label.value;
+  return { value: out };
+}
+
+/** Why a value does not fit a setting, as the end of a sentence, or null. */
+function valueFault(setting, value) {
+  if (setting.type === 'boolean') return typeof value === 'boolean' ? null : 'is not true or false';
+  if (setting.type === 'number') return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER ? null : 'is not a number';
+  if (typeof value !== 'string') return 'is not text';
+  if (count(value) > LIMITS.value) return `is longer than ${LIMITS.value} characters`;
+  if (setting.options && !setting.options.includes(value)) return 'is not one of its choices';
+  return null;
+}
+
+/**
+ * Check a parsed addon.json, and the sizes of the files it names.
+ *
+ * `sizes` is { connector, view, icon } in bytes, null for a file that is not
+ * there; leave it out to check the manifest alone. The manifest that comes
+ * back is the normalised one: known fields only, in one order, text trimmed.
+ * A field this version does not know is dropped here without a word, as the
+ * contract says the board does; strictFaults names them for the public list.
+ */
+export function validateManifest(obj, sizes) {
+  const bad = (fault) => ({ ok: false, fault });
+  if (!isObject(obj)) return bad('addon.json is not a JSON object.');
+  if (obj.manifest_version !== MANIFEST_VERSION) return bad(`manifest_version is not ${MANIFEST_VERSION}.`);
+  const m = { manifest_version: MANIFEST_VERSION };
+
+  if (typeof obj.id !== 'string' || !obj.id) return bad('id is missing.');
+  if (!ID.test(obj.id)) return bad(`id is not lower case letters, digits and hyphens, starting with a letter, ${LIMITS.id} at most.`);
+  if (obj.id === 'orchestratinator') return bad('id cannot be "orchestratinator".');
+  m.id = obj.id;
+
+  const name = line(obj.name, 'name', LIMITS.name);
+  if (name.fault) return bad(name.fault);
+  m.name = name.value;
+
+  if (typeof obj.version !== 'string' || !VERSION.test(obj.version)) return bad('version is not three numbers, as in 1.2.3.');
+  m.version = obj.version;
+
+  const description = line(obj.description, 'description', LIMITS.description);
+  if (description.fault) return bad(description.fault);
+  m.description = description.value;
+
+  if (!isObject(obj.author)) return bad('author is missing.');
+  const author = line(obj.author.name, 'author.name', LIMITS.author);
+  if (author.fault) return bad(author.fault);
+  m.author = { name: author.value };
+  if (obj.author.url !== undefined) {
+    const url = httpsUrl(obj.author.url, 'author.url');
+    if (url.fault) return bad(url.fault);
+    m.author.url = url.value;
+  }
+
+  if (obj.license !== undefined) {
+    const license = line(obj.license, 'license', 64);
+    if (license.fault) return bad(license.fault);
+    m.license = license.value;
+  }
+
+  if (obj.icon !== undefined) {
+    if (obj.icon !== 'icon.svg') return bad('icon is not "icon.svg".');
+    m.icon = 'icon.svg';
+  }
+
+  if (obj.compatibility !== undefined) {
+    const need = isObject(obj.compatibility) ? obj.compatibility.orchestratinator : null;
+    if (typeof need !== 'string' || !need.startsWith('>=') || !VERSION.test(need.slice(2))) return bad('compatibility.orchestratinator is not written as ">=0.20.0".');
+    m.compatibility = { orchestratinator: need };
+  }
+
+  if (obj.sites !== undefined) {
+    if (!Array.isArray(obj.sites)) return bad('sites is not a list.');
+    if (obj.sites.length > LIMITS.sites) return bad(`sites has more than ${LIMITS.sites} entries.`);
+    const sites = [];
+    for (const s of obj.sites) {
+      const host = hostOfSite(s);
+      if (!host) return bad(`A site in sites, ${JSON.stringify(typeof s === 'string' ? s.slice(0, 80) : s ?? null)}, is not a full host name such as "atlassian.net".`);
+      if (!sites.includes(host)) sites.push(host);
+    }
+    if (sites.length) m.sites = sites;
+  }
+
+  if (obj.user_config !== undefined) {
+    if (!isObject(obj.user_config)) return bad('user_config is not an object.');
+    const keys = Object.keys(obj.user_config);
+    if (keys.length > LIMITS.settings) return bad(`user_config has more than ${LIMITS.settings} settings.`);
+    const config = {};
+    for (const key of keys) {
+      if (!KEY.test(key)) return bad(`A user_config key, ${JSON.stringify(key.slice(0, 80))}, is not letters, digits, underscores and hyphens, ${LIMITS.key} at most.`);
+      // JavaScript reads an object's all-digit keys in number order, ahead of
+      // the rest, so a key such as "2" would be drawn out of the order the
+      // manifest writes it in. And "__proto__" is not a key an object keeps.
+      if (/^[0-9]+$/.test(key)) return bad(`A user_config key, "${key}", is digits alone, which cannot keep its place in the order.`);
+      if (key === '__proto__') return bad('A user_config key cannot be "__proto__".');
+      const setting = settingOf(key, obj.user_config[key]);
+      if (setting.fault) return bad(setting.fault);
+      config[key] = setting.value;
+    }
+    if (keys.length) m.user_config = config;
+  }
+
+  if (obj.server !== undefined) {
+    const s = obj.server;
+    if (!isObject(s)) return bad('server is not an object.');
+    if (s.type !== 'node') return bad('server.type is not "node".');
+    const entry = fileName(s.entry_point, 'server.entry_point', ['.js', '.cjs', '.mjs']);
+    if (entry.fault) return bad(entry.fault);
+    const server = { type: 'node', entry_point: entry.value };
+    if (s.mcp_config !== undefined) {
+      if (!isObject(s.mcp_config)) return bad('server.mcp_config is not an object.');
+      const env = s.mcp_config.env;
+      if (env !== undefined) {
+        if (!isObject(env)) return bad('server.mcp_config.env is not an object.');
+        const names = Object.keys(env);
+        if (names.length > LIMITS.env) return bad(`server.mcp_config.env has more than ${LIMITS.env} variables.`);
+        const out = {};
+        for (const n of names) {
+          if (!ENV_NAME.test(n)) return bad(`A variable in server.mcp_config.env, ${JSON.stringify(n.slice(0, 80))}, is not a name an environment variable can have.`);
+          if (ENV_REFUSED.test(n)) return bad(`server.mcp_config.env cannot set ${n}, which changes how the connector itself is run.`);
+          const text = env[n];
+          if (typeof text !== 'string') return bad(`server.mcp_config.env.${n} is not text.`);
+          if (text.length > LIMITS.envValue) return bad(`server.mcp_config.env.${n} is longer than ${LIMITS.envValue} characters.`);
+          for (const ref of text.matchAll(REF)) {
+            if (!m.user_config || !has(m.user_config, ref[1])) return bad(`server.mcp_config.env.${n} names a setting, ${JSON.stringify(ref[1].slice(0, 80))}, that user_config does not have.`);
+          }
+          out[n] = text;
+        }
+        if (names.length) server.mcp_config = { env: out };
+      }
+    }
+    if (!Array.isArray(s.tools) || !s.tools.length) return bad('server.tools is not a list of the connector\'s tool names.');
+    if (s.tools.length > LIMITS.tools) return bad(`server.tools has more than ${LIMITS.tools} tools.`);
+    const tools = [];
+    for (const t of s.tools) {
+      if (typeof t !== 'string' || !TOOL.test(t)) return bad(`A tool in server.tools, ${JSON.stringify(typeof t === 'string' ? t.slice(0, 80) : t ?? null)}, is not lower case letters, digits and underscores, ${LIMITS.tool} at most.`);
+      if (tools.includes(t)) return bad(`server.tools has "${t}" twice.`);
+      tools.push(t);
+    }
+    server.tools = tools;
+    if (s.check_tool !== undefined) {
+      if (typeof s.check_tool !== 'string' || !tools.includes(s.check_tool)) return bad('server.check_tool is not one of server.tools.');
+      server.check_tool = s.check_tool;
+    }
+    m.server = server;
+  }
+
+  if (obj.view !== undefined) {
+    const v = obj.view;
+    if (!isObject(v)) return bad('view is not an object.');
+    const entry = fileName(v.entry_point, 'view.entry_point', ['.html']);
+    if (entry.fault) return bad(entry.fault);
+    if (v.scope !== 'board' && v.scope !== 'floor') return bad('view.scope is not "board" or "floor".');
+    m.view = { entry_point: entry.value, scope: v.scope };
+  }
+
+  if (!m.server && !m.view) return bad('The add-on has neither a server nor a view.');
+
+  if (sizes !== undefined && sizes !== null) {
+    const size = (k) => (typeof sizes[k] === 'number' && sizes[k] >= 0 ? sizes[k] : null);
+    const each = [
+      [m.server, 'connector', m.server?.entry_point, 'The connector', '1 MB'],
+      [m.view, 'view', m.view?.entry_point, 'The view', '1 MB'],
+      [m.icon, 'icon', 'icon.svg', 'The icon', '20 KB'],
+    ];
+    for (const [named, k, file, what, most] of each) {
+      if (!named) continue;
+      if (size(k) === null) return bad(`${what}, ${file}, is not in the folder.`);
+      if (size(k) > LIMITS[k]) return bad(`${what}, ${file}, is larger than ${most}.`);
+    }
+  }
+  return { ok: true, manifest: m };
+}
+
+/**
+ * What the Add screen says about a manifest, as kinds for the board to put
+ * its own words to, in the contract's order: a server runs a program and
+ * adds tools; each site is one line, and a server that names none is one
+ * line with host null; a view adds a window.
+ */
+export function saysOf(manifest) {
+  const says = [];
+  if (manifest?.server) says.push({ kind: 'program' }, { kind: 'tools' });
+  const sites = manifest?.sites ?? [];
+  for (const host of sites) says.push({ kind: 'site', host });
+  if (manifest?.server && !sites.length) says.push({ kind: 'site', host: null });
+  if (manifest?.view) says.push({ kind: 'window' });
+  return says;
+}
+
+/** A number in decimal, never 1e-7. */
+function decimal(n) {
+  const s = String(n);
+  if (!/e/i.test(s)) return s;
+  return n.toFixed(20).replace(/\.?0+$/, '');
+}
+
+/** A setting's value as the text an environment variable carries: empty is nothing. */
+function textOf(setting, value) {
+  const v = value === undefined || value === null || value === '' ? setting?.default : value;
+  if (v === undefined || v === null) return '';
+  if (typeof v === 'boolean') return v ? 'true' : 'false';
+  if (typeof v === 'number') return Number.isFinite(v) ? decimal(v) : '';
+  return String(v);
+}
+
+/**
+ * A connector's environment: each variable of mcp_config.env with every
+ * ${user_config.<key>} replaced by that setting's value (the manifest's
+ * default where none is saved). A variable whose whole value comes out empty
+ * is not set at all.
+ */
+export function envOf(manifest, values) {
+  const env = {};
+  const given = isObject(values) ? values : {};
+  const config = manifest?.user_config ?? {};
+  for (const [name, text] of Object.entries(manifest?.server?.mcp_config?.env ?? {})) {
+    const out = String(text).replace(REF, (_all, key) => (has(config, key) ? textOf(config[key], has(given, key) ? given[key] : undefined) : ''));
+    if (out !== '') env[name] = out;
+  }
+  return env;
+}
+
+/**
+ * The first required setting that is empty, in the manifest's order, or
+ * null. `set` is the keys that have a saved value; a setting with a default
+ * in the manifest is never empty.
+ */
+export function needsOf(manifest, set) {
+  const saved = set instanceof Set ? set : new Set(set ?? []);
+  for (const [key, s] of Object.entries(manifest?.user_config ?? {})) {
+    if (s.required && !saved.has(key) && (s.default === undefined || s.default === null || s.default === '')) return key;
+  }
+  return null;
+}
+
+/**
+ * What the public list's validator refuses and the board lets pass (Stage
+ * 2): every field manifest_version 1 does not know, by its path, and a
+ * licence that is missing or not on the list. A list of sentences, empty
+ * when there is nothing to say.
+ */
+export function strictFaults(obj) {
+  const faults = [];
+  if (!isObject(obj)) return faults;
+  const unknown = (o, known, at) => {
+    if (!isObject(o)) return;
+    for (const k of Object.keys(o)) if (!known.includes(k)) faults.push(`${at}${k} is not a field of manifest_version ${MANIFEST_VERSION}.`);
+  };
+  unknown(obj, KNOWN[''], '');
+  unknown(obj.author, KNOWN.author, 'author.');
+  unknown(obj.compatibility, KNOWN.compatibility, 'compatibility.');
+  if (isObject(obj.user_config)) for (const [k, v] of Object.entries(obj.user_config)) unknown(v, KNOWN.setting, `user_config.${k}.`);
+  unknown(obj.server, KNOWN.server, 'server.');
+  unknown(obj.server?.mcp_config, KNOWN.mcp_config, 'server.mcp_config.');
+  unknown(obj.view, KNOWN.view, 'view.');
+  if (typeof obj.license !== 'string' || !obj.license.trim()) faults.push('license is missing.');
+  else if (!GPL_COMPATIBLE.includes(obj.license.trim())) faults.push(`license, ${JSON.stringify(obj.license.trim().slice(0, 40))}, is not one of the SPDX ids the list takes: ${GPL_COMPATIBLE.join(', ')}.`);
+  return faults;
+}

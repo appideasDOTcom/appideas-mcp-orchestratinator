@@ -1,0 +1,9 @@
+{
+  "manifest_version": 1,
+  "id": "Not An Id",
+  "name": "Invalid",
+  "version": "1.0.0",
+  "description": "Its id is not one: test/addon-host.mjs reads it as refused.",
+  "author": { "name": "APPideas" },
+  "view": { "entry_point": "view.html", "scope": "board" }
+}

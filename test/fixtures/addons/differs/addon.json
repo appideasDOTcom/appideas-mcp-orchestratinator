@@ -1,0 +1,9 @@
+{
+  "manifest_version": 1,
+  "id": "differs",
+  "name": "Differs",
+  "version": "1.0.0",
+  "description": "Its connector lists a tool its manifest does not name.",
+  "author": { "name": "APPideas" },
+  "server": { "type": "node", "entry_point": "connector.js", "tools": ["echo"] }
+}

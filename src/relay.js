@@ -178,7 +178,13 @@ const PROFILE_ROUTES = new Set(['POST /api/floor/profile', 'POST /api/floor/pers
 /** Whose work a request asks for (board.relay v5): a guest's own op, or null for the owner's. */
 export const requesterOp = (req) => (req?.relay?.role === 'guest' ? req.relay.op : null);
 /** What a guest never reaches: the board's own administration and history across the owner's hosts. */
-const GUEST_DENY = [/^\/api\/admin(\/|$)/, /^\/api\/floor\/history(\/|$)/];
+// And add-ons (0.20, contract board.addons): an add-on is a program on the
+// owner's computer, with the owner's keys in its settings. Read from the
+// service's code for the round (docs/.private/0.20.md, M5): a new route
+// family is passed to a guest's window and a guest's phone by default, so
+// this line is the whole of "owner only" for them. The last is where a
+// host comes for a sensitive value; a guest's host is given none.
+const GUEST_DENY = [/^\/api\/admin(\/|$)/, /^\/api\/floor\/history(\/|$)/, /^\/api\/addons(\/|$)/, /^\/api\/host\/addon-secret(\/|$)/];
 /** Routes that act on a host by its id: a guest's must be its own (`<op>~…`). */
 const HOST_ID_ROUTES = /^\/api\/(host\/|floor\/(browse|pick|desk)$)/;
 /**

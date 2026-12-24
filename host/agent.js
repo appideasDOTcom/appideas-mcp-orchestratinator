@@ -67,7 +67,9 @@ function toolLabel(input) {
   return c ? c.slice(0, 120) : null;
 }
 
-/** The command line, one place. `resume`, `mcpConfig` and `permissionMode` are optional. */
+/** The command line, one place. `resume`, `mcpConfig` and `permissionMode` are optional.
+ *  `mcpConfig` is one file or JSON text, or a list of them: Claude Code's
+ *  --mcp-config takes several, and adds each to the folder's own binding. */
 export function agentArgs({ resume = null, mcpConfig = null, model = null, permissionMode = null } = {}) {
   return [
     '-p',
@@ -85,7 +87,7 @@ export function agentArgs({ resume = null, mcpConfig = null, model = null, permi
     // conversation it resumes.
     ...(permissionMode ? ['--permission-mode', permissionMode] : []),
     ...(resume ? ['--resume', resume] : []),
-    ...(mcpConfig ? ['--mcp-config', mcpConfig] : []),
+    ...(mcpConfig && [].concat(mcpConfig).length ? ['--mcp-config', ...[].concat(mcpConfig)] : []),
     ...(model ? ['--model', model] : []),
   ];
 }

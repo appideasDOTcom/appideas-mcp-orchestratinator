@@ -242,7 +242,14 @@ export class Desk {
       const { flag: permissionMode, expect } = await this.modeFor(id);
       this.expectMode = expect;
       const mcpConfig = this.host.seatConfig(this);
-      const proc = new Agent({ cwd: this.cwd, env, resume: id, permissionMode, claude: W.CLAUDE, mcpConfig, shell: process.platform === 'win32' ? null : W.shellFor() });
+      // Its add-ons' connectors are not on this command line: one given
+      // here holds the desk's first turn until it has answered (up to 28 s,
+      // measured), so they are handed over once it is up (Addons.deskStarted,
+      // below). `addons` is set only where this Claude Code was found not to
+      // take that hand-over, and a start is then the one way it gets them.
+      const addons = await this.host.addons?.startConfig(this) ?? null;
+      const proc = new Agent({ cwd: this.cwd, env, resume: id, permissionMode, claude: W.CLAUDE, mcpConfig: addons ? [mcpConfig, addons.json].filter(Boolean) : mcpConfig, shell: process.platform === 'win32' ? null : W.shellFor() });
+      if (addons) Object.assign(proc, { addonKey: addons.key, addonServers: addons.servers });
       proc.startedAt = Date.now();
       // The names its MCP headers carry, and whether they came from a file
       // handed to it (renew): a rename leaves this process speaking as these.
@@ -258,6 +265,11 @@ export class Desk {
       this.report();
       if (!id && proc.pid) this.learnNewId(proc);
       if (proc.pid) this.noteSettings(proc);
+      // Its add-ons' tools, before it is written its first message, and
+      // waited for a moment (Addons.deskStarted has the measurement: handed
+      // over at `init` they are not in that turn). Nothing is asked and
+      // nothing waited for on a host with no add-on.
+      if (proc.pid) await this.host.addons?.deskStarted(this, proc);
       return { ok: true, created: true };
     })();
     try { return await this.starting; } finally { this.starting = null; }
@@ -399,9 +411,13 @@ export class Desk {
     // again (Host.register, `turn_state`): the board's record of it is reset
     // by nothing a host does in between.
     proc.on('init', () => { this.turnState = 'working'; this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'working', at: new Date().toISOString() }, true); });
+    // Its add-ons' tools, looked at again at each turn's start and end
+    // (Addons.deskUp): nothing is sent unless they changed since its start.
+    proc.on('init', () => this.host.addons?.deskUp(this, proc));
     proc.on('result', (m) => {
       this.turnState = 'idle';
       this.quickExits = 0;
+      this.host.addons?.deskUp(this, proc);
       this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle' }, true);
       // A signed-out machine answers every turn with this (2.1.329's words).
       if (!m.ok && /not logged in/i.test(m.text)) this.host.noteTurn({ role: 'error', text: m.text });
@@ -584,7 +600,13 @@ export class Desk {
       let servers = null;
       try { servers = file ? JSON.parse(readFileSync(file, 'utf8')).mcpServers ?? null : null; } catch (err) { servers = null; warn(`${this.label}: its binding file could not be read (${err.message})`); }
       const def = servers?.[this.server] ?? null;
-      r = def ? await this.proc.control('mcp_set_servers', { servers: { [this.server]: def } }) : { ok: false, error: `no binding for ${this.server} in ${file ?? 'a binding file'}` };
+      // With its add-ons' servers, which reached it by the same request:
+      // `mcp_set_servers` replaces the whole set it manages, so the board's
+      // server sent alone would take them away (Addons.handNow sends this
+      // one with its own for the same reason).
+      const proc = this.proc;
+      r = def ? await proc.control('mcp_set_servers', { servers: { ...(proc.addonServers ?? {}), [this.server]: def } }) : { ok: false, error: `no binding for ${this.server} in ${file ?? 'a binding file'}` };
+      if (r.ok) proc.boardServers = { [this.server]: def };
     } else r = await this.proc.control('mcp_reconnect', { serverName: this.server });
     if (!r.ok) { warn(`${this.label}: its tools still speak as ${was ? `${was.channel}/${was.agent}` : 'its names before a rename'}: ${r.error}`); return r; }
     log(`${this.label}: its tools reconnected as ${this.label}, the names it was renamed to (they spoke as ${was ? `${was.channel}/${was.agent}` : 'its old names'})`);

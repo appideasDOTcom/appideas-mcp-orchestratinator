@@ -299,6 +299,12 @@ try {
     assert(proto('host/package.json') === proto('package.json'), `host/package.json carries the same one (${proto('host/package.json')})`);
     assert(h.protocol === proto('package.json'), `and /health reports it (${h.protocol})`);
     assert(st.server?.protocol === proto('package.json'), `as does /api/state (${st.server?.protocol})`);
+    // An add-on's manifest is checked by one file carried twice, since the
+    // host is packed without src/ and has no dependencies. The two are held
+    // byte for byte here: a rule changed in one alone, and the host would
+    // hand a desk a connector the board had refused (or refuse one it took).
+    const validator = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url));
+    assert(validator('src/addon-manifest.js').equals(validator('host/addon-manifest.js')), 'host/addon-manifest.js is src/addon-manifest.js, byte for byte');
     // What a phone compares (board.mobile): a positive integer, the one floor.js exports.
     const { MOBILE_API } = await import('../src/floor.js');
     assert(Number.isInteger(h.mobile_api) && h.mobile_api >= 1 && h.mobile_api === MOBILE_API, `and /health says the board.mobile version (${h.mobile_api})`);

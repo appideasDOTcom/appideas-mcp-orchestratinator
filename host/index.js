@@ -57,6 +57,7 @@ import * as UP from './uploads.js';
 import * as A from './auth.js';
 import * as V from './version.js';
 import * as C from './canary.js';
+import { Addons } from './addons.js';
 import { log, warn, error, failureOf, requestFailed } from './log.js';
 
 // The installer's line for giving the host its key, in this platform's own
@@ -407,6 +408,10 @@ class Host {
     this.updating = null;
     // The search of this machine's transcripts that is running, if one is. See search().
     this.searching = null;
+    // Add-ons (host/addons.js): their files and sensitive settings beside
+    // this host's own config, their connectors on its desks. Making this
+    // touches nothing; with no add-on added it never does.
+    this.addons = new Addons(this, { dataDir: dirname(CONFIG_FILE), configName: basename(CONFIG_FILE).replace(/\.json$/i, ''), port: D.parentPort() });
   }
 
   /**
@@ -979,7 +984,12 @@ class Host {
         // `renames`: it follows a desk's identity rename (rename()). A board
         // refuses a rename to a host that does not say so, since an older
         // one ignores a work kind it does not know.
-        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, renames: true, teams: true, home: homedir(), documents: this.documents(), sep, uploads: true, files: true, reconnect: true, signin: true, turns: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...me },
+        // `addons`: it takes `addon` work and runs add-ons' connectors
+        // (host/addons.js). Said only by a host that has a folder for them,
+        // a place for their sensitive settings and a Node to run them with
+        // (seams), and absent otherwise, so the body of a host that has
+        // none is what it was before add-ons.
+        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, renames: true, teams: true, home: homedir(), documents: this.documents(), sep, uploads: true, files: true, reconnect: true, signin: true, turns: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...(this.addons.capable() ? { addons: 1 } : {}), ...me },
       });
     } catch (err) {
       // The board refusing this host for its protocol (protocolRefusal in
@@ -2592,6 +2602,13 @@ class Host {
       await this.browse(item);
       return;
     }
+    // An add-on's work is about this machine, not one desk, and reads the
+    // disk, asks the app or runs a program for up to 30 s: started and not
+    // awaited, on a line of its own, answered as an event (Addons.work).
+    if (item.kind === 'addon') {
+      this.addons.work(item);
+      return;
+    }
     if (item.kind === 'pick') {
       await this.pick(item);
       return;
@@ -2907,6 +2924,7 @@ class Host {
           await this.register();
           lastRegister = Date.now();
           this.registered = true;
+          this.addons.beat();
           for (const say of (this.afterRegister ?? []).splice(0)) say();
           // Attachments past Claude Code's own cleanupPeriodDays (host/uploads.js).
           try {
@@ -3090,6 +3108,7 @@ class Host {
     // hear the answer it comes off the screen.
     this.picking?.close();
     try { this.searching?.child.kill('SIGTERM'); } catch { /* already gone */ }
+    this.addons.stop();
     // The item in hand is finished, up to STOP_DRAIN_MS: a message half
     // typed is the worst way to stop. What was taken and never started goes
     // back in line for the next run, and what was finished is said, so the
@@ -3257,6 +3276,9 @@ async function main() {
   } catch (err) { warn(`attachments from before 0.19.8: ${err.code ?? err.message}`); }
 
   const host = new Host(cfg);
+  // Told where add-ons go and not able to use it: said once, here, with why
+  // (seams in host/addons.js). A host that was told nothing says nothing.
+  if (!host.addons.capable() && ['ORCH_ADDONS_DIR', 'ORCH_ADDON_SECRETS', 'ORCH_ADDON_NODE'].some((k) => process.env[k])) warn(`add-ons are not offered by this host: ${host.addons.seams.why}`);
   host.folders = folders;
   for (const d of mine) host.desks.set(`${d.channel}|${d.agent}`, new Desk(host, d));
   left.read.push(...shared.read.filter((r) => host.desks.has(`${r.channel}|${r.agent}`) && !left.read.some((x) => x.channel === r.channel && x.agent === r.agent)));

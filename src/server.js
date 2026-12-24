@@ -16,6 +16,7 @@ import { createUpdates } from './updates.js';
 import { createUploads, UPLOAD_REQUEST_MS } from './uploads.js';
 import { createFiles } from './files.js';
 import { HOST_STALE_SECONDS, MOBILE_API, MOBILE_CAPABILITIES, boardStarting, relayKept } from './floor.js';
+import { ADDONS_API, ADDON_PATHS } from './addons.js';
 import { timeConsole } from './log.js';
 
 // Every line the board writes from here on carries a UTC time after its tag
@@ -238,6 +239,17 @@ const RESTORE_PATHS = new Set(['/api/admin/backup/restore', '/api/admin/backup/r
 app.use((req, res, next) => {
   if (req.path === UPLOAD_PATH || req.path === HOST_FILE_PATH) return next();
   return (RESTORE_PATHS.has(req.path) ? jsonRestore : jsonBody)(req, res, next);
+});
+// A body that will not parse, on a route that can carry a sensitive value
+// (an add-on's setting, POST /api/addons/set). Express's own answer to it
+// quotes the body's first characters, in the reply and in the log: measured
+// on this tree, a body that was a bare token was written out whole in both
+// ("Unexpected token 'S', "SEKRET…" is not valid JSON"). Such a request is
+// never the page's, but the promise is that the value reaches no log. So
+// for these paths the refusal is the code alone, and nothing is printed.
+app.use((err, req, res, next) => {
+  if (!ADDON_PATHS.test(req.path)) return next(err);
+  return res.status(400).json({ error: 'bad_request', code: 'bad_request' });
 });
 // A floor's or an agent's old id, after a rename (0.18.4, src/rename.js), is
 // read as its new one wherever a request names a desk: a running Claude
@@ -520,6 +532,10 @@ app.get('/health', (_req, res) => {
     // What a phone compares before it reads anything else (board.mobile).
     mobile_api: MOBILE_API,
     capabilities: MOBILE_CAPABILITIES,
+    // This board has the add-on routes (contract board.addons): what the
+    // desktop app reads to decide whether to draw its Add-ons tab, whatever
+    // the version number says.
+    addons: ADDONS_API,
     // Just started, its own hosts not back yet (0.17.6; createFloorRouter).
     starting: boardStarting.now(),
     // What a page waiting out an update reads to know the new build is up.

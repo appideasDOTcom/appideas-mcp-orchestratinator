@@ -1,0 +1,39 @@
+{
+  "manifest_version": 1,
+  "id": "sample",
+  "name": "Sample",
+  "version": "1.0.0",
+  "description": "A small add-on to copy: one connector, one view, two settings.",
+  "author": { "name": "APPideas", "url": "https://appideas.com" },
+  "license": "GPL-3.0-only",
+  "icon": "icon.svg",
+  "sites": ["example.com"],
+  "user_config": {
+    "greeting": {
+      "type": "string",
+      "title": "Greeting",
+      "description": "Goes in front of what echo returns.",
+      "default": "Hello"
+    },
+    "key": {
+      "type": "string",
+      "title": "Key",
+      "description": "Any text. \"bad\" is refused and \"down\" is unreachable, to see each.",
+      "required": true,
+      "sensitive": true
+    }
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "connector.js",
+    "mcp_config": {
+      "env": {
+        "SAMPLE_GREETING": "${user_config.greeting}",
+        "SAMPLE_KEY": "${user_config.key}"
+      }
+    },
+    "tools": ["echo", "whoami", "check"],
+    "check_tool": "check"
+  },
+  "view": { "entry_point": "view.html", "scope": "floor" }
+}

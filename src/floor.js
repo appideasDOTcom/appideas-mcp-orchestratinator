@@ -7,6 +7,7 @@ import { SERVER_CHANNEL } from './auth.js';
 import { agentBoard, agentLoadIndex, channelCounts, mcpSessionCounts, ZERO_COUNTS } from './agent-state.js';
 import { PALETTE, DEFAULT_HAIR, DEFAULT_SKIN, shirtForSeat } from './palette.js';
 import { CHANGES_ON, makeChanges } from './changes.js';
+import { createAddons } from './addons.js';
 import { builtinTemplates, floorFor as newFloorName, HAS_TEXT, idFrom as idFromName, teamBriefs, teamPlan, uniqueId } from './team.js';
 
 /**
@@ -195,6 +196,13 @@ export function lostWorkWords(item) {
     case 'interrupt':
       return 'the stop may not have reached the window: the host restarted while it was in line. If the desk is still working, press stop again';
     case 'update':
+      return null;
+    // An add-on's question (src/addons.js) has its own answer and its own
+    // wait: the route that asked has said the host was silent by now, and a
+    // new run of the host is told its add-ons again when it registers.
+    // Never handed out again, because one of its ops calls a tool at
+    // somebody else's service, which is not harmless to do twice.
+    case 'addon':
       return null;
     // The board asks again while the window still has no MCP session
     // (reconnectDue), so a lost one is nothing to say.
@@ -588,6 +596,11 @@ export const PASSING_ERRORS = new Set([
   // Open in VS Code on a conversation that began on the floor (0.18.6):
   // nothing was stopped, and Claude is the other door.
   'editor_cannot_open',
+  // Not here, on purpose: what a host says about an add-on (addon_none,
+  // addon_invalid, addon_changed, a call's timeout, off and fault). Those
+  // are answers to one request of the owner's, sent as `addon` events and
+  // returned by the route that asked (src/addons.js); none is ever an
+  // `error` event about a desk, so none can leave a state on one.
 ]);
 
 /**
@@ -901,7 +914,7 @@ export function walkAwayRev(store) { const n = store.getSetting(WALK_AWAY_REV_KE
  * Autopilot gate. `rev` names the whole state, so the service's `since`
  * survives a board restart: the same state is the same rev. Pure.
  */
-export function pushSummary(needs, opOf, { autopilotOn = () => false, titleOf = () => null, present = null, walkAway = false, nowMs = Date.now(), waitMs = PUSH_AUTOPILOT_WAIT_MS } = {}) {
+export function pushSummary(needs, opOf, { autopilotOn = () => false, titleOf = () => null, toolOf = (t) => t, present = null, walkAway = false, nowMs = Date.now(), waitMs = PUSH_AUTOPILOT_WAIT_MS } = {}) {
   const ops = new Map();
   const of = (op) => { if (!ops.has(op)) ops.set(op, { op, badge: 0, items: [] }); return ops.get(op); };
   for (const n of needs ?? []) {
@@ -920,7 +933,10 @@ export function pushSummary(needs, opOf, { autopilotOn = () => false, titleOf = 
       // `title` (0.19.12): the team's display name, for an alert's words. It
       // is not in `rev`: a team renamed is not a new thing to alert about.
       key: n.key, kind: n.type, channel: n.channel, title: titleOf(n.channel) ?? null, building: n.building ?? null, meeting: n.meeting ?? null,
-      agent: n.agent, persona: n.persona ?? null, ...(n.type === 'permission' && n.tool ? { tool: n.tool } : {}),
+      // `toolOf`: an add-on's tool as "<name> · <tool>" (board.addons). The
+      // service builds a lock-screen line from this field as it is, on the
+      // phones already in the stores, so the mcp__ name never goes out.
+      agent: n.agent, persona: n.persona ?? null, ...(n.type === 'permission' && n.tool ? { tool: toolOf(n.tool) } : {}),
       ...(n.type === 'nudge' ? { what: n.what ?? null } : {}),
       since: n.since ?? null, autopilot: auto,
     });
@@ -3851,6 +3867,9 @@ function leadReroute(store, live, hostId, channel, agent, rid, ev) {
 function applyHostEvent(store, live, hostId, ev) {
   // A step of an update this host is carrying out: about the board, not a desk.
   if (str(ev.type) === 'update') return live.updates?.applyEvent(hostId, ev) ?? false;
+  // An answer about an add-on, or its state (src/addons.js): about the host
+  // too, and read there.
+  if (str(ev.type) === 'addon' || str(ev.type) === 'addon-state') return live.addons?.applyEvent(hostId, ev) ?? false;
   // The protocol probe's result for this host's Claude Code (task 351): about
   // the host, said the moment the probe ends, and again at each registration.
   if (str(ev.type) === 'canary') {
@@ -5837,6 +5856,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   // test that builds the router by hand; the server always names it.
   const boardProtocol = protocol != null && Number.isFinite(Number(protocol)) ? Number(protocol) : null;
   const boardVersion = version ?? null;
+  // Add-ons (0.20; contract board.addons): their routes, what a host says
+  // about them, and the little /api/floor and a push read of them. "Here"
+  // is the folder picker's own test of a host (POST /api/floor/browse).
+  const addons = createAddons({ store, live, auth, version: boardVersion,
+    hostHere: (h) => !live.refused.has(h.host_id) && secondsSince(iso(h.last_seen), Date.now()) < HOST_STALE_SECONDS });
+  live.addons = addons;
+  router.use(addons.router);
   // An update's steps arrive as host events (src/updates.js).
   live.updates = updates;
 
@@ -5933,6 +5959,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // new id (`rename` work, 0.18.4). A host from before is refused a rename in
     // words (renameRefusal).
     store.setHostRenames?.(hostId, req.body?.renames === true);
+    // `addons`: it runs add-ons (0.20). Kept, and the host told its rows
+    // when it has any; with none, nothing more is asked of it than before.
+    addons.noteHost(hostId, req.body, hostGuest);
     // Its clock (0.17.7, QA's F1): how far ahead of the board's it runs, so a
     // desk's last work and an error read off its transcript, both on its
     // clock, are bounded by its own now (noteWorked). Read on arrival, a
@@ -7003,6 +7032,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       for (const d of c.desks) {
         d.mine = mineOf(c.channel, d.agent);
         if (!d.permission) continue;
+        // An add-on's tool, named for the page beside the unchanged `tool`
+        // (board.addons). The owner's to read: a guest is shown nothing of
+        // what the owner has added.
+        const addon = guestOf(req) ? null : addons.ofTool(d.permission.tool);
+        if (addon) d.permission.addon = addon;
         const o = store.deskOperator?.(c.channel, d.agent);
         d.permission.answerable = promptAnswerable(d.permission, o, me);
         if (d.permission.answerable) { answerable.add(deskKey(c.channel, d.agent)); d.permission.answer_by = null; continue; }
@@ -7050,6 +7084,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // Who is connected from another computer: the owner's to read, never a
     // guest's (the header's people panel; guestPresence).
     if (!guest) out.guests = guestPresence(guestsSeen, store.listHosts(), Date.now(), guestsCut);
+    // The add-ons that are on and have a window, for the header (board.addons).
+    // The owner's only, and no field at all with none, so a board nobody has
+    // added one to answers exactly as it did.
+    if (!guest) { const shown = addons.floorList(); if (shown.length) out.addons = shown; }
     if (guest) {
       // A guest sees its card's buildings and nothing else (board.relay v4).
       const keep = guestFloors(store, guest, out.channels.map((c) => c.channel));
@@ -7437,6 +7475,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const titles = store.floorTitles?.() ?? new Map();
     return pushSummary(out.needs, (channel, agent) => store.deskOperator?.(channel, agent)?.op ?? 'owner', {
       autopilotOn: (channel, agent) => auto.has(deskKey(channel, agent)), titleOf: (channel) => titles.get(channel) ?? null, present: presentNow(), walkAway: walkAwayOn(store),
+      toolOf: (tool) => { const a = addons.ofTool(tool); return a ? `${a.name} · ${a.tool}` : tool; },
     });
   };
   router.get('/api/push/summary', (req, res) => {
