@@ -5860,7 +5860,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   // about them, and the little /api/floor and a push read of them. "Here"
   // is the folder picker's own test of a host (POST /api/floor/browse).
   const addons = createAddons({ store, live, auth, version: boardVersion,
-    hostHere: (h) => !live.refused.has(h.host_id) && secondsSince(iso(h.last_seen), Date.now()) < HOST_STALE_SECONDS });
+    hostHere: (h) => !live.refused.has(h.host_id) && secondsSince(iso(h.last_seen), Date.now()) < HOST_STALE_SECONDS,
+    // Which computer is the board's own (src/updates.js, own): what "this computer" on a page rests on.
+    hostOwn: () => updates?.own?.() ?? null });
   live.addons = addons;
   router.use(addons.router);
   // An update's steps arrive as host events (src/updates.js).

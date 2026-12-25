@@ -354,8 +354,8 @@ rmDb();
 const snapshotsBefore = new Set(readdirSync('./data').filter((f) => f.startsWith('pre-restore-')));
 
 let log = '';
-const start = () => {
-  const p = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DB_PATH: DB, ORCH_AUTH_TOKEN: KEY, ORCH_RELAY_SECRET: RELAY, ORCH_ADDON_WAIT_MS: String(WAIT_MS), ORCH_ADDONS_LIST: LS.base }, stdio: ['ignore', 'pipe', 'pipe'] });
+const start = (over = {}) => {
+  const p = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DB_PATH: DB, ORCH_AUTH_TOKEN: KEY, ORCH_RELAY_SECRET: RELAY, ORCH_ADDON_WAIT_MS: String(WAIT_MS), ORCH_ADDONS_LIST: LS.base, ...over }, stdio: ['ignore', 'pipe', 'pipe'] });
   p.stdout.on('data', (d) => { log += d; });
   p.stderr.on('data', (d) => { log += d; });
   return p;
@@ -704,6 +704,36 @@ try {
     eq((await post('/api/addons/check', { id: 'sample' })).body, { state: { code: 'ok' } }, 'an answer is taken only from the host that was asked: another host\'s, sent under the same request, is not heard');
     H.on.check = own;
     eq(code(await post('/api/addons/check', { id: 'ghost' })), [404, 'addon_unknown'], 'an id that is not added: addon_unknown');
+
+    // On no floor (the designer's rule, 19471): said by the board, once, for the row and for the view's window.
+    const sampleRow = async () => (await get('/api/addons')).body.addons.find((a) => a.id === 'sample');
+    const needs = async () => { const r2 = await sampleRow(); return [r2.state.code, r2.floors, r2.needs_floor === true]; };
+    const away = (channel, yes = true) => post(`/api/admin/channel/${yes ? 'archive' : 'unarchive'}`, { channel });
+    eq(await needs(), ['ok', ['beta', 'alpha'], false], 'working and on two floors: the row says nothing of needing one');
+    await post('/api/addons/set', { id: 'sample', floors: [] });
+    eq(await needs(), ['ok', [], true], 'working, on no floor, on a board that has floors: needs_floor');
+    await post('/api/addons/set', { id: 'sample', floors: 'all' });
+    eq((await needs())[2], false, 'on every floor: no');
+    await post('/api/addons/set', { id: 'sample', floors: [] });
+    await post('/api/addons/set', { id: 'sample', on: false });
+    eq(await needs(), ['off', [], false], 'off: its own line comes first, and nothing is said of a floor');
+    await post('/api/addons/set', { id: 'sample', on: true });
+    H.state.sample = { code: 'refused', field: 'token' };
+    await post('/api/addons/check', { id: 'sample' });
+    eq(await needs(), ['refused', [], false], 'refused: the same, as for every state but working');
+    H.state.sample = { code: 'ok' };
+    await post('/api/addons/check', { id: 'sample' });
+    eq(await needs(), ['ok', [], true], '(working again: needs_floor)');
+    await post('/api/addons/set', { id: 'sample', floors: ['alpha'] });
+    eq((await needs())[2], false, 'on one floor: no');
+    const put = await away('alpha');
+    eq([put.status, await needs()], [200, ['ok', ['alpha'], true]], 'its only floor put away and others left: needs_floor, though the row still names the floor');
+    const every = (await get('/api/state')).body.channels.map((c) => c.channel).filter((c) => c !== 'alpha');
+    for (const c of every) await away(c);
+    eq([every.length > 0, (await needs())[2]], [true, false], 'every floor of the board put away: there is none to choose, so no');
+    for (const c of ['alpha', ...every]) await away(c, false);
+    eq(await needs(), ['ok', ['alpha'], false], '(the floors back, and it is on one)');
+    await post('/api/addons/set', { id: 'sample', floors: ['beta', 'alpha'] });
   }
 
   console.log('\nthe view');
@@ -757,7 +787,8 @@ try {
     const d = await desk();
     eq([d.permission?.tool, d.permission?.addon], ['mcp__addon-sample__search', { id: 'sample', name: 'Sample', tool: 'search' }], 'the desk\'s permission keeps its tool as it was and gains addon: id, name, tool');
     const f = (await get('/api/floor')).body;
-    eq([f.addons, f.needs.find((n) => n.type === 'permission')?.tool, f.mobile_api], [[{ id: 'sample', name: 'Sample', icon: `data:image/svg+xml;base64,${Buffer.from(ICON).toString('base64')}` }], 'mcp__addon-sample__search', 1], '/api/floor gains addons (on, with a view), needs[] is as it was, and mobile_api has not moved');
+    eq([f.addons, f.needs.find((n) => n.type === 'permission')?.tool, f.mobile_api], [[{ id: 'sample', name: 'Sample' }], 'mcp__addon-sample__search', 1], '/api/floor gains addons (on, with a view): id and name, no icon on an answer every window polls; needs[] is as it was, and mobile_api has not moved');
+    assert(!JSON.stringify(f).includes(Buffer.from(ICON).toString('base64')), 'and no add-on\'s icon is anywhere in /api/floor');
     const push = (await get('/api/push/summary')).body;
     eq(push.operators.flatMap((o) => o.items).filter((i) => i.kind === 'permission').map((i) => i.tool), ['Sample · search'], 'the push summary gives the tool as "<name> · <tool>", never the mcp__ name');
     eq((await get('/api/floor', sign())).body.addons?.map((a) => a.id), ['sample'], 'the owner relayed (a phone) is the owner: it has the field');
@@ -921,6 +952,9 @@ try {
     await post('/api/addons/read', { host_id: 'studio', path: '/x/board-view' });
     const a = await post('/api/addons/add', { host_id: 'studio', path: '/x/board-view' });
     eq([a.status, a.body.icon, a.body.says, a.body.settings, a.body.floors, a.body.view], [200, null, [{ kind: 'window' }], [], [], { scope: 'board' }], 'a view alone, for the whole board, is added with no floors named, no icon and no settings');
+    await post('/api/addons/check', { id: 'panel' });
+    const panel = (await get('/api/addons')).body.addons.find((x) => x.id === 'panel');
+    eq([panel.state.code, panel.floors, 'needs_floor' in panel], ['ok', [], false], 'and, working on no floor, it needs none: a view for the whole board with no tools has no use for one');
     eq((await get('/api/addons/view?id=panel')).body.init.floors, [], 'and its view is told no floor\'s name');
     await H.stop();
     await down(srv);
@@ -1097,6 +1131,52 @@ try {
     const asked = H.ops('read').length;
     const first = await post('/api/addons/read', { host_id: 'studio', list: 'jira' });
     eq([code(first), H.ops('read').length - asked], [[504, 'addon_host_silent'], 0], 'a board that has restarted still knows the host fetches from the list: the read is put to it (and here nobody takes it), not refused as host_old');
+  }
+
+  console.log('\nwhich computer is the board\'s own (`here`: what "this computer" on a page rests on)');
+  {
+    // The rule itself (own, src/updates.js), on a store that holds exactly the computers named, each seen just now.
+    const { createUpdates } = await import('../src/updates.js');
+    const seenNow = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    const ownOf = (env, said) => {
+      const u = createUpdates({ store: { listHosts: () => Object.keys(said).map((host_id) => ({ host_id, name: host_id, last_seen: seenNow })), getSetting: (_k, d) => d, setSetting() {} }, version: '0.0.0', commit: null, env });
+      for (const [id, body] of Object.entries(said)) if (body) u.noteHost(id, body);
+      return u.own();
+    };
+    const APP = { ORCH_BOARD_SUPERVISOR: 'app' };
+    eq([ownOf(APP, { pc: {} }), ownOf(APP, { pc: { supervisor: 'launchd' } }), ownOf(APP, { pc: null })], [null, null, null],
+      'the app\'s board knowing one computer, and that one not started by the app (the owner\'s PC, while the app\'s own host is not there): none is its own');
+    eq([ownOf(APP, { mac: { supervisor: 'app' } }), ownOf(APP, { mac: { supervisor: 'app' }, pc: { supervisor: 'launchd' } })], ['mac', 'mac'], 'the host the app started is, alone or beside another computer\'s');
+    eq([ownOf({}, { mac: { supervisor: 'app' } }), ownOf({}, { mac: { supervised: true } })], [null, null], 'a board that is neither the app\'s nor in a container says none, whatever a host says');
+    eq([ownOf({ ORCH_BOARD_CONTAINER: 'abcdef123456' }, { mac: { supervisor: 'app' }, pc: { board_container: 'abcdef123456' } }), ownOf({ ORCH_BOARD_CONTAINER: 'abcdef123456' }, { mac: { supervisor: 'app' } })], ['pc', null],
+      'a board in a container goes by who found the container, never by who an app started');
+    // Each of these boards is a new run on the same database: the hosts' rows are there, and what each said of itself is not.
+    const heres = async () => {
+      const b2 = (await get('/api/addons')).body;
+      return [b2.can_add.filter((h) => h.here).map((h) => h.host_id), b2.can_add.map((h) => h.host_id).sort(), [...new Set(b2.addons.filter((a) => a.here).map((a) => a.host_id))], b2.addons.filter((a) => a.host_id === 'studio' && !a.here).length];
+    };
+    const onStudio = (await get('/api/addons')).body.addons.filter((a) => a.host_id === 'studio').length;
+    assert(onStudio > 0, `(the board has ${onStudio} add-on(s) on studio for these rows to read)`);
+    await H.register(); await H2.register();
+    eq(await heres(), [[], ['laptop', 'studio'], [], onStudio], 'a board run bare has nothing to go by: `here` is on no computer and on no row');
+    // A board in a container: the host that found the container beside it.
+    await down(srv);
+    srv = start({ ORCH_BOARD_CONTAINER: 'abcdef123456' });
+    assert(await up(), '(a board in a container)');
+    await H.register({ board_container: 'abcdef123456' }); await H2.register({ board_container: null });
+    eq(await heres(), [['studio'], ['laptop', 'studio'], ['studio'], 0], 'in a container: `here` on the computer whose host found that container beside it, on its rows, and on no other');
+    await H.register({ board_container: '999999999999' });
+    eq((await heres())[0], [], 'a host that found another container is not this board\'s');
+    // A board the app runs: the host the app started.
+    await down(srv);
+    srv = start({ ORCH_BOARD_SUPERVISOR: 'app' });
+    assert(await up(), '(a board the app runs)');
+    await H2.register();
+    eq(await heres(), [[], ['laptop', 'studio'], [], onStudio], 'the app\'s board, its own host not yet registered with this run and another computer\'s there: `here` on neither (the page names the computer)');
+    await H.register({ supervisor: 'app' });
+    eq(await heres(), [['studio'], ['laptop', 'studio'], ['studio'], 0], 'once the host the app started has registered: `here` on it and its rows');
+    await H2.register({ supervisor: 'app' });
+    eq((await heres())[0], [], 'two hosts that say an app started them: the board cannot tell which is its own, so neither');
   }
 } finally {
   for (const h of hosts) await h.stop();

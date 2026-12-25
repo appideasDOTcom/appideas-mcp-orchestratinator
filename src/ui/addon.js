@@ -67,7 +67,8 @@
     floor: null,      // the floor the picker is on
     frame: null,      // the <iframe>, once there is one
     ready: false,     // the view has said `ready`
-    silent: false,    // READY_MS passed with no word
+    silent: false,    // READY_MS passed with no word, or the view went somewhere else
+    unheard: null,    // the line under a cover's Try again that the computer did not answer
     checking: null,   // when the state was first read as checking
     slow: false,      // SPIN_MS passed with no word
     loading: false,   // the view is being fetched
@@ -199,7 +200,7 @@
     }
 
     const cover = coverOf();
-    const sig = cover ? JSON.stringify([cover, st.busy]) : null;
+    const sig = cover ? JSON.stringify([cover, st.busy, st.unheard]) : null;
     if (sig !== st.coverSig) {
       st.coverSig = sig;
       $('vw-cover')?.remove();
@@ -207,7 +208,7 @@
         const el = document.createElement('div');
         el.className = 'lw-empty';
         el.id = 'vw-cover';
-        el.innerHTML = `<svg class="lw-empty-bell" viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">${GLYPH}</svg><div class="lw-empty-title">${esc(cover.line)}</div><button type="button" class="btn" id="vw-act" data-act="${cover.act}"${st.busy ? ' disabled' : ''}>${esc(cover.word)}</button>`;
+        el.innerHTML = `<svg class="lw-empty-bell" viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">${GLYPH}</svg><div class="lw-empty-title">${esc(cover.line)}</div><button type="button" class="btn" id="vw-act" data-act="${cover.act}"${st.busy ? ' disabled' : ''}>${esc(cover.word)}</button>${cover.act === 'check' && st.unheard ? `<div class="vw-unheard" id="vw-unheard">${esc(st.unheard)}</div>` : ''}`;
         body.append(el);
       }
     }
@@ -264,6 +265,18 @@
       // The whole of the sandbox. See the head of this file before adding a
       // token here: there is none that leaves the view outside the board.
       frame.setAttribute('sandbox', 'allow-scripts');
+      // A frame given by srcdoc loads once. A second load is a document the
+      // view went to by itself, and the one address it can reach is this
+      // board's (frame-src 'self'): no add-on's code, with the add-on's name
+      // in the bar over it. So the frame is taken away and the window says
+      // what it says of a view that never speaks, with Reload.
+      let loads = 0;
+      frame.addEventListener('load', () => {
+        if (++loads < 2 || st.frame !== frame) return;
+        dropFrame();
+        st.silent = true;
+        draw();
+      });
       frame.srcdoc = r.json.html;
       st.frame = frame;
       body.prepend(frame);
@@ -456,13 +469,24 @@
     st.busy = true;
     draw();
     try {
-      if (act === 'on') await postJson('./api/addons/set', { id: ID, on: true });
-      else if (act === 'check') await postJson('./api/addons/check', { id: ID });
+      const r = act === 'on' ? await postJson('./api/addons/set', { id: ID, on: true })
+        : act === 'check' ? await postJson('./api/addons/check', { id: ID }) : null;
+      // Its computer did not answer: said under the button. One that is away
+      // or too old is answered with that state, and the cover changes to it.
+      if (act === 'check' && r?.json?.code === 'addon_host_silent') st.unheard = `${st.row?.computer ?? ''} didn't answer. Try again.`.trim();
+      // The board's other windows read again at once (app.js, aoBc).
+      if (r?.ok) tellWindows();
     } catch { /* said by the state, read next */ }
     st.busy = false;
     await readRow();
     draw();
   });
+
+  // What was said of a Try again that got no answer goes at the next press,
+  // anywhere in the window. After the press's own handler above, which has
+  // by then read what it needs: a new line, if there is one, comes with its
+  // answer.
+  document.addEventListener('click', () => { if (st.unheard) { st.unheard = null; draw(); } });
 
   /* ---------- keeping up ---------- */
 
@@ -478,6 +502,13 @@
     lastRead = Date.now();
     readRow();
   }, 1000);
+  // A change made in another of the board's windows (Settings turning this
+  // add-on off, a key saved) is heard at once and read: nothing is in the
+  // message but an add-on's id, and nothing is believed from it. The clock
+  // above stays for a window that hears nothing (another browser).
+  const bc = (() => { try { return new BroadcastChannel('orch.addons'); } catch { return null; } })();
+  function tellWindows() { try { bc?.postMessage({ id: ID }); } catch { /* the clocks still read */ } }
+  if (bc) bc.onmessage = () => { lastRead = Date.now(); readRow(); };
   const back = () => { if (document.visibilityState === 'visible') { lastRead = Date.now(); readRow(); } };
   document.addEventListener('visibilitychange', back);
   window.addEventListener('focus', back);

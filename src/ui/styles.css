@@ -804,6 +804,10 @@ body.view-settings > :not(#set-page):not(script) { display: none !important; }
   border: 0; border-radius: 0; box-shadow: none; background: var(--bg);
 }
 .set-page #set-body > .set-tool:first-child { border-top: 0; margin-top: 0; }
+/* The app's Add-ons tab: the heading's text 20 under the tabs' rule and its
+   edges at 28, as the app's own tabs stand (designer, 19440), the same in
+   every state of the tab. General and Sharing are not touched. */
+.set-page #set-body > .set-addons:first-child { padding-top: 3px; margin-inline: 4px; }
 
 /* ─── The floor ───────────────────────────────────────────────────────────────
    A second view of the same data. Everything here is scoped under #floor or
@@ -2985,6 +2989,9 @@ body.tm-dragging, body.tm-dragging * { cursor: grabbing !important; }
 .ao-f > label, .ao-f > .l { color: var(--muted); }
 .ao-c { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .ao-c .input { flex: 1; min-width: 0; }
+/* "Optional", in an empty field of a setting that is not required: the grey
+   that passes on this ground, at the field's own size (designer, 19430). */
+.ao-c .input::placeholder { color: var(--needs-muted); opacity: 1; font-size: inherit; }
 .ao-c .ao-saved { flex: 1; }
 .ao-help { display: block; margin-top: 4px; }
 .ao-f > div { min-width: 0; }
@@ -2992,6 +2999,8 @@ body.tm-dragging, body.tm-dragging * { cursor: grabbing !important; }
 /* The box's own margin would stand it right of the Floors boxes under it. */
 .ao-c .set-check input { margin: 0; }
 .set-addons .ao-add-word { margin-left: auto; }
+/* Held, it does not answer the pointer: `.btn:hover` reaches a disabled button too. */
+.set-addons .ao-add-word:disabled:hover { border-color: var(--border); color: var(--text); }
 .ao-link { color: var(--accent); text-decoration: none; font-size: 12px; }
 .ao-link:hover { text-decoration: underline; }
 /* Past eight floors the list scrolls inside itself, so Remove stays where it was. */
@@ -3001,6 +3010,8 @@ body.tm-dragging, body.tm-dragging * { cursor: grabbing !important; }
 .ao-does { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; color: var(--muted); }
 .ao-act { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ao-said { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+/* A Try again its computer did not answer: the only sign of it, so in the text's own ink. */
+.ao-said.note { color: var(--text); }
 .ao-ft { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
 .ao-ft .sp { flex: 1; }
 .ao-ft .ao-ask { color: var(--text); font-weight: 600; }
@@ -3018,6 +3029,8 @@ body.tm-dragging, body.tm-dragging * { cursor: grabbing !important; }
 /* No computer to add on: a line for each, where the picker would be. */
 .ao-cannot { display: grid; gap: 6px; }
 .ao-cannot .ao-refusal { margin: 0; }
+/* Check for updates, where the panel says a computer needs one: at the foot's left, Cancel at its right. */
+.dlg-foot .ao-foot-left { margin-right: auto; }
 .ask-h { display: flex; gap: 12px; align-items: center; }
 .ask-h h3 { margin: 0; font-size: 15px; }
 .ask-by { font-size: 12px; color: var(--muted); }
@@ -3050,3 +3063,5 @@ body.view-addon { margin: 0; height: 100vh; overflow: hidden; display: flex; fle
    held under the bar, and its button is pressed. */
 .vw-body .lw-empty { position: absolute; inset: 0; background: var(--bg); }
 .vw-body .lw-empty .btn { pointer-events: auto; margin-top: 12px; }
+/* Under a cover's Try again, that its computer did not answer. */
+.vw-unheard { font-size: 12px; line-height: 16px; color: var(--text); }

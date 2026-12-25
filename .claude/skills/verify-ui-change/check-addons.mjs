@@ -128,6 +128,7 @@ const PROBE = `http://localhost:${PROBE_PORT}`;
 const svg = (d) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#5b7fb5" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${d}</svg>`;
 const TOKEN = 'tok-7f3c9a1e55d24b0c-NEVER-ON-THE-PAGE';
 const TOKEN2 = 'tok-second-11aa22bb33-NEVER-ON-THE-PAGE';
+const TOKEN3 = 'tok-third-77cc88dd99-NEVER-ON-THE-PAGE';
 const NAMED = `https://views.localhost:${PROBE_PORT}/named?data=1`;
 const UNDER = `https://deep.under.views.localhost:${PROBE_PORT}/under`;
 const OTHER = `https://other.localhost:${PROBE_PORT}/other?data=1`;
@@ -186,7 +187,7 @@ async function run(c) {
   else if (c.do === 'open') { say({ type: 'open', url: c.url }); await report('asked-open', { url: c.url }); }
   else if (c.do === 'unknown') { say({ type: 'explode', x: 1 }); parent.postMessage({ orch: 2, type: 'open', url: c.url }, '*'); parent.postMessage('open ' + c.url, '*'); say({ type: 'call' }); await report('unknown-sent', {}); }
   else if (c.do === 'probe') { await report('probe', await probes(c)); }
-  else if (c.do === 'leave') { await report('leaving', {}); location.href = c.probe + '/navigated'; }
+  else if (c.do === 'leave') { await report('leaving', {}); location.href = c.to || (c.probe + '/navigated'); }
 }
 async function loop() {
   for (;;) {
@@ -211,7 +212,7 @@ const JIRA = {
   user_config: {
     site: { type: 'string', title: 'Site', description: 'Your Jira site, as in northwind.atlassian.net', required: true },
     token: { type: 'string', title: 'API token', description: 'A token from your Atlassian account', sensitive: true, required: true, help_url: 'https://id.atlassian.com/manage-profile/security/api-tokens', help_label: 'Get a token' },
-    limit: { type: 'number', title: 'Limit', default: 10 },
+    limit: { type: 'number', title: 'Limit' },
     mode: { type: 'string', title: 'Mode', options: ['fast', 'thorough'] },
     verbose: { type: 'boolean', title: 'Verbose' },
   },
@@ -247,11 +248,11 @@ const FOLDERS = {
   '/Users/dana/addons/same-name': { manifest: { ...TRELLO, id: 'trello-two', name: 'Jira' } },
   ...Object.fromEntries(['Issue feed', 'Build status', 'Release notes', 'Time log', 'Glossary', 'Standup'].map((n, i) => [`/Users/dana/addons/more-${i + 1}`, { manifest: filler(i + 1, n) }])),
 };
-// The template's own files, as they are on disk. Only what it asks of the
-// board's version is left out, so a board from before the template's can
-// show its view.
+// The template's own files, as they are on disk, its manifest whole: what
+// it asks of the board's version is judged by the board (needsBoard counts
+// a board from before add-ons as the version they came in).
 if (TEMPLATE_DIR) {
-  const { compatibility: _c, ...man } = JSON.parse(readFileSync(`${TEMPLATE_DIR}/addon.json`, 'utf8'));
+  const man = JSON.parse(readFileSync(`${TEMPLATE_DIR}/addon.json`, 'utf8'));
   FOLDERS['/Users/dana/addons/sample'] = { manifest: man, icon: man.icon ? readFileSync(`${TEMPLATE_DIR}/${man.icon}`, 'utf8') : undefined, view: readFileSync(`${TEMPLATE_DIR}/${man.view.entry_point}`, 'utf8') };
 }
 for (const [path, f] of Object.entries(FOLDERS)) {
@@ -416,6 +417,18 @@ const asked = (page, rx) => page.evalJs(`window.__asked.filter((a) => ${rx}.test
 /** The board's answer to this page's next request for `rx`, given by the check (see the head of this file). */
 const answerNext = (page, rx, status, body) => page.evalJs(`window.__stub = { rx: ${rx}, status: ${status}, body: ${JSON.stringify(JSON.stringify(body))} }; 'ok'`);
 const refusedAs = (code, more = {}) => ({ error: code, code, ...more });
+/** A window the page opened has no hook: this gives it the same one-answer stand-in (answerNext then works on it). */
+const stubbable = (page) => page.evalJs(`(() => { if ('__stub' in window) return 'had'; window.__stub = null; const f = window.fetch;
+  window.fetch = function (u, o) { const s = String(u && u.url ? u.url : u);
+    if (window.__stub && window.__stub.rx.test(s)) { const st = window.__stub; window.__stub = null; return Promise.resolve(new Response(st.body, { status: st.status, headers: { 'content-type': 'application/json' } })); }
+    return f.call(this, u, o); }; return 'ok'; })()`);
+// A window brought forward by its person hears `focus` and reads its state then; a headless one is told so.
+const forward = async (page) => { await page.front(); await page.evalJs(`window.dispatchEvent(new Event('focus')); 'ok'`); };
+/** Every message this window hears on the add-ons channel between the board's windows, from now on. */
+const hearAddons = (page) => page.evalJs(`(() => { window.__heard = []; window.__bc = new BroadcastChannel('orch.addons'); window.__bc.onmessage = (e) => window.__heard.push(e.data); return 'ok'; })()`);
+/** The app's Add-ons tab: where the section stands (designer, 19440). */
+const tabBox = (page) => J(page, `(() => { const s = document.querySelector('#set-addons'); const cs = getComputedStyle(s); const r = s.getBoundingClientRect(); return [cs.paddingTop, cs.marginLeft, cs.marginRight, Math.round(r.left), Math.round(window.innerWidth - r.right)]; })()`);
+const TAB_BOX = ['3px', '4px', '4px', 28, 28];
 const hooked = async (opts, ...more) => {
   const p = await open(opts);
   await p.beforeLoad(HOOK);
@@ -536,14 +549,24 @@ await until(tab, `!!document.querySelector('#set-addons #ao-add')`, 'the setting
 eq(await sections(tab), ['set-addons'], 'the page is the Add-ons section and no other');
 eq(await words(tab, '#set-page'), 'Add-ons Add…', 'with none nothing is drawn under the heading there either, and the + carries a word: "Add…"');
 ok(await tab.evalJs(`document.querySelector('#ao-add').matches('button.btn') && !document.querySelector('#ao-fold')`), 'the word is a .btn, and the section does not fold in the tab');
+eq(await tabBox(tab), TAB_BOX, 'on the app\'s tab the section has 3 px over its heading and 4 px at each side: its edges stand at 28');
 await both(tab, 'tab-none', '#set-page');
 await pressed(tab, '#ao-add');
 await until(tab, `!!document.querySelector('#set-ao-body #ao-cannot')`, 'on the page the + says why in the list\'s place');
 eq([await words(tab, '#set-page'), await tab.evalJs(`document.querySelector('#ao-add').disabled`)], ['Add-ons Add… No computer is connected. Cancel', true], 'on the app\'s tab: "No computer is connected." and Cancel, in the page\'s flow, with no head of its own; the + is held while that stands');
 await both(tab, 'tab-no-computer', '#set-page');
+eq(await tabBox(tab), TAB_BOX, 'and it stands the same with the panel in the list\'s place');
+// Held, Add… is under the pointer: a real pointer, so :hover is what a person gets.
+await tab.hover('#ao-add');
+await sleep(250);
+eq(await J(tab, `(() => { const b = document.querySelector('#ao-add'); const cs = getComputedStyle(b); const p = document.createElement('button'); p.className = 'btn'; p.disabled = true; p.style.transition = 'none'; b.parentElement.append(p); const r = getComputedStyle(p); const out = [b.matches(':hover'), b.disabled, cs.color === r.color, cs.borderTopColor === r.borderTopColor, cs.opacity]; p.remove(); return out; })()`), [true, true, true, true, '0.5'],
+  'held, Add… under the pointer keeps the border and the words it has at rest, at .5: it does not turn blue');
+await both(tab, 'tab-add-held-under-pointer', '#set-page');
+await tab.hover('#set-page');
 const general = await hooked({ base: `${base}/?settings=1&section=general` }, APP_UA);
 await until(general, `!!document.querySelector('#set-auto')`, 'the General tab draws');
 ok(!(await has(general, '#set-addons')) && await asked(general, '/api\\/addons/') === 0, 'the app\'s General tab has no Add-ons section and asks nothing about them');
+eq(await J(general, `(() => { const e = document.querySelector('#set-body > :first-child'); const cs = getComputedStyle(e); return [cs.marginLeft, cs.marginRight, e.matches('.set-addons')]; })()`), ['0px', '0px', false], 'and its first section stands where it did: the Add-ons tab\'s rule is that tab\'s alone');
 await general.close();
 
 if (GUEST_BASE) {
@@ -594,6 +617,7 @@ await pressed(a, '#ao-add');
 await until(a, `document.getElementById('dlg').open && !!document.querySelector('#ao-add-panel')`, 'the + opens the board\'s dialog');
 await until(a, `/The folder dialog is open on Studio Mac/.test(document.querySelector('#ao-pick-state')?.textContent ?? '')`, 'the page says the folder dialog is open on the computer');
 eq(studio.kinds('pick').length, 1, 'with one computer the + has already asked for its folder dialog: one `pick`, no second press');
+eq(studio.kinds('pick')[0].payload?.for, 'addon', 'and the pick says what it is for: the computer is handed `for: "addon"`, so its dialog can say so');
 ok(await a.evalJs(`document.querySelector('#ao-pick').disabled && /^Choose folder…$/.test(document.querySelector('#ao-pick').textContent.trim())`), 'Take a desk\'s own button, "Choose folder…", held while the dialog is open');
 await until(a, `!!document.querySelector('#ao-ask')`, 'the chosen folder is read and the ask is drawn');
 eq(studio.ops('read').map((p) => p.path), ['/Users/dana/addons/jira'], 'the board asked that computer to read the chosen folder');
@@ -620,6 +644,12 @@ ok(await a.evalJs(`!!document.querySelector('#ao-jira .ao-ic img[src^="data:imag
 
 console.log('\nan open row: its settings');
 eq(await bodyParts(a, 'jira'), ['Site', 'API token', 'Limit', 'Mode', 'Verbose', 'What it does', 'ao-ft'], 'settings in the manifest\'s order, what it does, the foot; no Floors with one floor');
+eq(await J(a, `['site', 'token', 'limit'].map((k) => document.querySelector('#ao-in-jira-' + k).getAttribute('placeholder'))`), [null, null, 'Optional'],
+  'an empty field of a setting that is not required reads "Optional" (Limit); one that is required says nothing (Site, API token)');
+eq(await J(a, `(() => { const i = document.querySelector('#ao-in-jira-limit'); const ph = getComputedStyle(i, '::placeholder'); const p = document.createElement('span'); p.style.color = 'var(--needs-muted)'; i.parentElement.append(p); const want = getComputedStyle(p).color; p.remove(); return [ph.color === want, ph.opacity, ph.fontSize === getComputedStyle(i).fontSize, [...document.querySelectorAll('#ao-body-jira select, #ao-body-jira input[type="checkbox"]')].some((e) => e.hasAttribute('placeholder'))]; })()`), [true, '1', true, false],
+  'in --needs-muted at full strength and at the field\'s own size; a choice and a box are as they were');
+await a.evalJs(`document.querySelector('#ao-jira').scrollIntoView({ block: 'center' })`);
+await both(a, 'jira-open-nothing-filled-in', '#ao-jira');
 await a.type('northwind.atlassian.net');
 await a.key('Tab');
 await waitFor(async () => (await rowOf('jira')).settings.find((s) => s.key === 'site').value === 'northwind.atlassian.net', 'a text setting is saved on leaving its field');
@@ -705,6 +735,21 @@ await a.key('Enter', { text: '\r' });
 await waitFor(() => studio.fetched.length === 3, 'Return saves the replacement');
 await until(a, `!!document.querySelector('#ao-saved-jira-token')`, 'and it reads "Saved" again');
 eq([studio.fetched[2].values, await holds(a, TOKEN2)], [{ token: TOKEN2 }, CLEAN], 'Return saved it, and the second value is nowhere on the page either');
+// A replacement its computer's key store will not keep. The earlier value is
+// still kept, so the board's row still says the key is set: `unsaved` is the only sign.
+studio.refuse.secret = true;
+await pressed(a, '#ao-rep-jira-token');
+await until(a, `document.activeElement?.id === 'ao-in-jira-token'`, 'Replace once more');
+await a.type(TOKEN3);
+await pressed(a, '#ao-ok-jira-token');
+await noteIs(a, 'jira', 'token', 'Not saved. Try again.');
+eq([await J(a, `[document.querySelector('#ao-in-jira-token')?.value ?? null, !!document.querySelector('#ao-ok-jira-token'), !!document.querySelector('#ao-saved-jira-token'), window.__answers.some((t) => /api\\/addons\\/set/.test(t) && t.includes('"unsaved":["token"]'))]`), (await rowOf('jira')).settings.find((x) => x.key === 'token').set, await holds(a, TOKEN3)], [['', true, false, true], true, CLEAN],
+  'a replaced key its computer would not keep: the board still says the key is set and names it in `unsaved`, and the page does not read "Saved": the field stays, empty, with "Not saved. Try again." under it');
+ok(await inText(a, '#ao-note-jira-token'), 'in the text\'s own ink');
+await both(a, 'replace-not-kept', '#ao-jira');
+studio.refuse.secret = false;
+await pressed(a, '#ao-no-jira-token');
+await until(a, `!!document.querySelector('#ao-saved-jira-token') && !document.querySelector('#ao-note-jira-token')`, '✕ puts "Saved" back, and the line is gone');
 // A number, a choice, yes or no.
 await a.press('#ao-in-jira-limit');
 await a.evalJs(`document.querySelector('#ao-in-jira-limit').select()`);
@@ -761,6 +806,10 @@ console.log('\nthe header with one view');
 await a.front();
 await closeSettings(a);
 await until(a, `!!document.querySelector('#hdr-group [data-addon="jira"]')`, 'the header gains the add-ons icon');
+const JIRA_B64 = Buffer.from(JIRA_ICON).toString('base64');
+const polled = (await api('/api/floor')).body;
+eq([polled.addons, JSON.stringify(polled).includes(JIRA_B64), await a.evalJs(`window.__answers.some((t) => /api\\/(floor|state)/.test(t) && t.includes(${JSON.stringify(JIRA_B64)}))`)], [[{ id: 'jira', name: 'Jira' }], false, false],
+  '/api/floor lists the view by id and name and carries no icon: none is in any answer this page polls');
 eq(await J(a, `(() => { const b = document.querySelector('#hdr-group').firstElementChild; return [b.dataset.addon, b.title, b.hasAttribute('data-hpop'), b.querySelector('use').getAttribute('href'), !!document.querySelector('#hdr-addons path')]; })()`),
   ['jira', 'Jira', false, '#hdr-addons', true], 'first in the row, the board\'s own glyph, titled with the add-on\'s name, and no popout');
 ok(!(await a.evalJs(`document.getElementById('hdr-div').hidden`)), 'and the divider is drawn');
@@ -952,6 +1001,11 @@ eq(await text(w, '#vw-cover button'), 'Try again', '"Jira can\'t read its saved 
 await w.press('#vw-act');
 await waitFor(() => studio.ops('check').length === checks + 1, 'Try again has the host check it');
 ok(true, 'Try again has the host check it');
+// The check's own answer is back before the next state is said: the stand-in
+// computer answers a check with the state it had when asked, and one that
+// reached the board after the report below left the old state standing
+// (seen once in forty runs, at load 12: "missing: its line" never came).
+await until(w, `(() => { const b = document.querySelector('#vw-act'); return !!b && !b.disabled; })()`, 'the press is answered');
 await studio.says('jira', { code: 'missing' });
 await until(w, `document.querySelector('#vw-cover .lw-empty-title')?.textContent === "Jira's files are missing."`, 'missing: its line');
 eq(await text(w, '#vw-cover button'), 'Open Settings', '"Jira\'s files are missing." with Open Settings');
@@ -960,6 +1014,18 @@ await coverIs(w, "Jira isn't answering.");
 checks = studio.ops('check').length;
 eq(await cover(w), ["Jira isn't answering.", 'Try again'], 'its check failed: "Jira isn\'t answering." with Try again (not Reload: the view did speak)');
 await both(w, 'window-cover-not-answering');
+// A Try again its computer does not answer (35 s on the board: the answer is given by the check).
+await stubbable(w);
+await answerNext(w, '/api\\/addons\\/check/', 504, refusedAs('addon_host_silent'));
+await w.press('#vw-act');
+await until(w, `document.querySelector('#vw-unheard')?.textContent === "Studio Mac didn't answer. Try again."`, 'the cover says the computer did not answer');
+eq(await J(w, `(() => { const u = document.querySelector('#vw-unheard'); return [u.previousElementSibling.id, getComputedStyle(u).fontSize, document.querySelector('#vw-act').disabled, document.querySelector('#vw-cover .lw-empty-title').textContent]; })()`), ['vw-act', '12px', false, "Jira isn't answering."],
+  'Try again with no answer, in a window\'s cover: "Studio Mac didn\'t answer. Try again." under the button, at 12 px, and the button is there to press again (the answer given by the check)');
+ok(await inText(w, '#vw-unheard'), 'in the text\'s own ink');
+await both(w, 'try-again-unanswered-cover');
+await w.press('#vw-bar');
+await until(w, `!document.querySelector('#vw-unheard')`, 'gone at the next press');
+ok(true, 'and it goes at the next press in the window');
 await w.press('#vw-act');
 await waitFor(() => studio.ops('check').length === checks + 1, 'that Try again runs the check');
 ok(true, 'and that Try again runs the check');
@@ -1001,6 +1067,46 @@ await waitFor(async () => (await rowOf('jira')).on === true, 'Turn on turns it o
 await until(w, `!document.querySelector('#vw-cover') && !document.querySelector('#vw-frame').classList.contains('under')`, 'and the view is shown again');
 ok(true, 'Turn on turns it on, and the view is shown again');
 
+console.log('\na change in one window reaches the board\'s other windows at once');
+await hearAddons(f);
+await a.front();
+await openSettings(a);
+await until(a, `!!document.querySelector('#ao-sw-jira')`, 'the row is drawn');
+// The window reads its state now, working and with no cover, so its own
+// clock would not read again for 30 s (5 s while something is not right:
+// a window that had read "checking" after Turn on was covered by its clock
+// 3.6 s after the press, with nothing heard).
+await waitFor(async () => (await rowOf('jira')).state.code === 'ok', 'Jira is working again');
+await forward(w);
+await sleep(1200);
+await a.front();
+// And this fixture's view is never quiet: it asks for its next order in a
+// call its computer holds for 12 s, and a call that fails makes the window
+// read. So a new one is begun here, and none ends in the seconds measured
+// (without this a window that heard nothing was covered 3.6 and 4.6 s after
+// the press, by the view's own call and not by its clock).
+const nexts0 = studio.calls.filter((c) => c.tool === 'next').length;
+for (const give of studio.nexts.splice(0)) give({ do: 'idle' });
+await waitFor(() => studio.calls.filter((c) => c.tool === 'next').length > nexts0 && studio.nexts.length > 0, 'the view has begun a new wait for its order');
+let t1 = Date.now();
+await a.press('#ao-sw-jira');
+await until(w, `document.querySelector('#vw-cover .lw-empty-title')?.textContent === 'Jira is off.'`, 'the window is covered', 8000);
+let took1 = Date.now() - t1;
+ok(took1 < 2500, `switched off in Settings, its open window says "Jira is off." at once (${(took1 / 1000).toFixed(1)} s; its own clock reads every 30 s)`);
+eq(await J(f, `window.__heard`), [{ id: 'jira' }], 'what the other windows hear is the add-on\'s id and nothing else');
+// And the other way: Settings has just read the list, so its clock is 10 s from the next read.
+await waitFor(async () => (await a.evalJs(`Date.now() - ao.readAt`)) < 1500, 'Settings has just read the list', 15000);
+const reads0 = await asked(a, '/GET \\.\\/api\\/addons$/');
+t1 = Date.now();
+await forward(w);
+await w.press('#vw-act');
+await until(a, `document.querySelector('#ao-sw-jira').checked && document.querySelector('#ao-jira').dataset.state !== 'off'`, 'Settings shows it on', 8000);
+took1 = Date.now() - t1;
+ok(took1 < 4000 && await asked(a, '/GET \\.\\/api\\/addons$/') > reads0, `turned on from its window's cover, the open Settings reads the list again and shows it on at once (${(took1 / 1000).toFixed(1)} s; its own clock reads every 10 s)`);
+await until(w, `!document.querySelector('#vw-cover') && !document.querySelector('#vw-frame')?.classList.contains('under')`, 'the view is shown again');
+await closeSettings(a);
+await w.front();
+
 console.log('\ninside the frame: nothing reaches anything');
 mark = studio.reports.length;
 probe.log.length = 0;
@@ -1018,7 +1124,27 @@ studio.order({ do: 'leave', probe: PROBE });
 await waitFor(() => studio.reported('leaving', mark).length, 'the view sets its own location to the second origin');
 await sleep(1500);
 eq(probe.log, [], 'the frame sending itself to another origin reaches nothing (the page\'s frame-src \'self\')');
-eq(await J(w, `[document.querySelector('#vw-frame').getAttribute('sandbox'), location.pathname + location.search, document.querySelector('#vw-bar b').textContent]`), ['allow-scripts', '/addon?id=jira', 'Jira'], 'and the window is still the board\'s page with its bar');
+await coverIs(w, "Jira isn't answering.");
+eq([await cover(w), await has(w, '#vw-frame'), await J(w, `[location.pathname + location.search, document.querySelector('#vw-bar b').textContent]`)], [["Jira isn't answering.", 'Reload'], false, ['/addon?id=jira', 'Jira']],
+  'a frame that loads a second time has gone somewhere by itself: it is taken away, the window says "Jira isn\'t answering." with Reload, and it is still the board\'s page with its bar');
+let inits = studio.reported('init').length;
+await w.press('#vw-act');
+await waitFor(() => studio.reported('init').length > inits, 'Reload loads the view again');
+await until(w, `!document.querySelector('#vw-cover') && !!document.querySelector('#vw-frame') && !document.querySelector('#vw-frame').classList.contains('under')`, 'and it is shown');
+ok(true, 'Reload gives the window a new frame, and the view is shown again');
+// The one address frame-src 'self' lets a frame go to is the board's own.
+mark = studio.reports.length;
+studio.order({ do: 'leave', to: `${base}/?from=the-view` });
+await waitFor(() => studio.reported('leaving', mark).length, 'the view sets its own location to the board\'s address');
+await coverIs(w, "Jira isn't answering.");
+eq([await cover(w), await has(w, '#vw-frame'), await w.evalJs(`document.querySelectorAll('iframe').length`)], [["Jira isn't answering.", 'Reload'], false, 0],
+  'a view that sets its own location to the board\'s own address: the frame is taken away with whatever it loaded, and the window says "Jira isn\'t answering." with Reload');
+await both(w, 'window-view-navigated-itself');
+inits = studio.reported('init').length;
+await w.press('#vw-act');
+await waitFor(() => studio.reported('init').length > inits, 'Reload loads the view again');
+await until(w, `!document.querySelector('#vw-cover') && !document.querySelector('#vw-frame')?.classList.contains('under')`, 'and it is shown');
+ok(true, 'and Reload brings the add-on\'s own view back');
 
 /* ---------- floors: several ---------- */
 
@@ -1058,6 +1184,33 @@ await until(a, `!document.querySelector('#ao-note-jira')`, 'gone at the next pre
 if (!(await has(a, '#ao-body-jira'))) await pressed(a, '#ao-press-jira');
 if (await a.evalJs(`document.querySelector('#set-addons').classList.contains('folded')`)) await pressed(a, '#ao-fold');
 
+console.log('\na floor that is gone');
+await makeFloor('zz-closing');
+await a.evalJs(`document.getElementById('refresh-now').click()`);
+await until(a, `document.querySelectorAll('#ao-fl-jira input').length === 6`, 'the new floor is in the row\'s Floors', 15000);
+// Auto-refresh off, so this page's list of floors is the one it has, and then the floor is deleted on the board.
+await pressed(a, '#autorefresh');
+await until(a, `!document.querySelector('#autorefresh').checked`, 'Auto-refresh is off');
+const gone = await api('/api/admin/channel/delete', { channel: 'zz-closing', confirm: 'zz-closing' });
+if (gone.status !== 200) throw new Error(`the floor was not deleted: ${JSON.stringify(gone.body)}`);
+await a.evalJs(`document.querySelector('#ao-fl-jira input[data-floor="zz-closing"]').scrollIntoView({ block: 'center' })`);
+await pressed(a, '#ao-fl-jira input[data-floor="zz-closing"]');
+await noteIs(a, 'jira', null, 'Not saved. That floor is gone.');
+await until(a, `document.querySelectorAll('#ao-fl-jira input').length === 5`, 'the ticks are drawn again from the board\'s floors');
+eq([await J(a, `[...document.querySelectorAll('#ao-fl-jira label')].map((l) => [l.textContent.trim(), l.querySelector('input').checked])`), (await rowOf('jira')).floors.slice().sort(), await note(a, 'jira'), await inText(a, '#ao-note-jira')],
+  [[['All floors', false], ['data-pipeline', true], ['docs-site', false], ['mobile-app', false], ['site-rebuild', true]], ['data-pipeline', 'site-rebuild'], 'Not saved. That floor is gone.', true],
+  'a floor ticked that the board no longer has: "Not saved. That floor is gone.", in the text\'s ink, and the ticks are drawn again from the board\'s floors, without it');
+await pressed(a, '#autorefresh');
+await until(a, `document.querySelector('#autorefresh').checked && !document.querySelector('#ao-note-jira')`, 'Auto-refresh is on again, and that press put the line away');
+if (!(await has(a, '#ao-body-jira'))) await pressed(a, '#ao-press-jira');
+await a.evalJs(`document.querySelector('#ao-jira').scrollIntoView({ block: 'center' })`);
+await answerNext(a, '/api\\/addons\\/set/', 400, refusedAs('bad_request', { field: 'on' }));
+await a.press('#ao-sw-jira');
+await noteIs(a, 'jira', null, 'Not saved. Try again.');
+eq([await a.evalJs(`document.querySelector('#ao-sw-jira').checked`), (await rowOf('jira')).on], [true, true], 'any other refusal of a switch or a floor is "Not saved. Try again.": "That value can\'t be used" is for a setting (the answer given by the check)');
+await a.press('#ao-f-jira--does');
+await until(a, `!document.querySelector('#ao-note-jira')`, 'gone at the next press');
+
 console.log('\nthe window\'s floor picker');
 await w.front();
 await w.goto(`${base}/addon?id=jira`);
@@ -1074,8 +1227,6 @@ await both(w, 'window-picker', '#vw-bar');
 
 console.log('\nthe states: each line, its tone and its action');
 await a.front();
-// A window brought forward by its person hears `focus` and reads its state then; a headless one is told so.
-const forward = async (page) => { await page.front(); await page.evalJs(`window.dispatchEvent(new Event('focus')); 'ok'`); };
 const shootState = async (name) => { await a.evalJs(`document.querySelector('#ao-jira').scrollIntoView({ block: 'center' })`); await both(a, `state-${name}`, '#ao-jira'); };
 await shootState('ok');
 // "Needs its API token" was read above, when the token really was empty.
@@ -1111,6 +1262,16 @@ await lineIs(a, 'jira', "Isn't answering");
 eq([await tone(a, 'jira'), await acts(a, 'jira'), (await bodyParts(a, 'jira')).slice(0, 2)], ['bad', ['Try again', 'It said: Error: connect ECONNREFUSED 127.0.0.1:443'], ['ao-act', 'Site']],
   'the check failed: "Isn\'t answering" in --block; Try again, with its last line "It said: …" beside it, is first in the open row, above the settings');
 await shootState('not-answering');
+// A Try again its computer does not answer (35 s on the board: the answer is given by the check).
+await answerNext(a, '/api\\/addons\\/check/', 504, refusedAs('addon_host_silent'));
+await pressed(a, '#ao-check-jira');
+await until(a, `document.querySelector('#ao-unheard-jira')?.textContent === "Studio Mac didn't answer. Try again."`, 'the row says the computer did not answer');
+eq([await acts(a, 'jira'), await has(a, '#ao-said-jira'), await inText(a, '#ao-unheard-jira'), await a.evalJs(`document.querySelector('#ao-check-jira').disabled`), await line(a, 'jira')], [['Try again', "Studio Mac didn't answer. Try again."], false, true, false, "Isn't answering"],
+  'Try again with no answer: "Studio Mac didn\'t answer. Try again." beside the button, in the place of "It said: …" and in the text\'s ink (the answer given by the check)');
+await shootState('try-again-unanswered');
+await a.press('#ao-f-jira--does');
+await until(a, `!document.querySelector('#ao-unheard-jira') && !!document.querySelector('#ao-said-jira')`, 'at the next press it goes, and "It said: …" is back');
+ok(true, 'at the next press it goes, and "It said: …" is back');
 await studio.says('jira', { code: 'refused', field: 'token' });
 await lineIs(a, 'jira', 'API token was refused');
 await until(a, `!!document.querySelector('#ao-ok-jira-token')`, 'the refused key\'s field goes to Replace in the open row');
@@ -1190,6 +1351,12 @@ studio.away = false;
 await lineIs(a, 'jira', 'Studio Mac needs an update', 15000);
 await until(a, `document.querySelector('#ao-cannot-0')?.textContent === 'Studio Mac needs an update.'`, 'the panel\'s line follows the computer', 15000);
 eq(await J(a, `[...document.querySelectorAll('#ao-cannot > *')].map((l) => l.textContent)`), ['Studio Mac needs an update.'], 'back as a computer from before add-ons, the panel\'s line becomes "Studio Mac needs an update." by itself');
+const footOf = () => J(a, `(() => { const f = document.querySelector('#ao-add-panel .dlg-foot'); const b = [...f.querySelectorAll('button')]; const fr = f.getBoundingClientRect(); return [b.map((x) => x.textContent), Math.round(b[0].getBoundingClientRect().left - fr.left), Math.round(fr.right - b.at(-1).getBoundingClientRect().right), b[0].dataset.ao]; })()`);
+if (CONTAINER) {
+  await waitFor(async () => (await api('/api/state')).body?.update?.host?.name === 'Studio Mac', 'the board names Studio Mac as the computer its own update reaches');
+  await until(a, `!!document.querySelector('#ao-cannot-upd')`, 'the panel gains Check for updates', 15000);
+  eq(await footOf(), [['Check for updates', 'Cancel'], 0, 0, 'update'], 'where the panel says a computer needs an update and this board\'s own update is that computer\'s, Check for updates is at the foot\'s left, Cancel at its right');
+}
 await both(a, 'add-computer-old', '#dlg');
 await pressed(a, '#ao-add-cancel');
 await until(a, `!document.getElementById('dlg').open`, 'Cancel closes it');
@@ -1208,6 +1375,12 @@ if (CONTAINER) {
   await until(a, `!document.querySelector('#ao-act-jira')`, 'the button goes', 15000);
   eq([await line(a, 'jira'), await has(a, '#ao-act-jira')], ['Studio Mac needs an update', false], 'for a computer that check would not update there is no button: the line names the computer');
   await shootState('host-old-another');
+  await pressed(a, '#ao-add');
+  await until(a, `document.querySelector('#ao-cannot-0')?.textContent === 'Studio Mac needs an update.'`, 'the + says that computer needs an update');
+  await sleep(600);
+  eq((await footOf()).slice(0, 1), [['Cancel']], 'and the panel has no Check for updates either: under the row\'s own test, that check would update another computer');
+  await pressed(a, '#ao-add-cancel');
+  await until(a, `!document.getElementById('dlg').open`, 'Cancel closes it');
   studio.container = CONTAINER;
 } else console.log('  (no BOARD_CONTAINER: which computer Check for updates is drawn for was not run)');
 await forward(w);
@@ -1219,6 +1392,37 @@ studio.addons = 1;
 studio.last = 0;
 await lineIs(a, 'jira', '2 floors', 20000);
 ok(true, 'the host back and current, the row is its floors again');
+if (CONTAINER) {
+  console.log('\none computer, and it is not the one this page is looked at on');
+  const firstDoes = (sel) => a.evalJs(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? null`);
+  if (!(await has(a, '#ao-body-jira'))) await pressed(a, '#ao-press-jira');
+  await waitFor(async () => (await api('/api/state')).body?.update?.host?.name === 'Studio Mac', 'the board names Studio Mac as its own computer');
+  await a.evalJs(`document.getElementById('refresh-now').click()`);
+  await until(a, `document.querySelector('#ao-body-jira .ao-does li')?.textContent === 'Runs a program on this computer'`, 'what it does says this computer', 15000);
+  ok(true, 'on the computer this board\'s container runs beside, seen at this computer\'s own address: "Runs a program on this computer"');
+  // The same computer, no longer the one beside this board: the page cannot know it is looked at on it.
+  studio.container = null;
+  studio.last = 0;
+  await waitFor(async () => (await api('/api/state')).body?.update?.host === null, 'the board no longer names that computer as its own');
+  await a.evalJs(`document.getElementById('refresh-now').click()`);
+  await until(a, `document.querySelector('#ao-body-jira .ao-does li')?.textContent === 'Runs a program on Studio Mac'`, 'what it does names the computer', 15000);
+  eq([await firstDoes('#ao-body-jira .ao-does li'), await line(a, 'jira'), (await api('/api/addons')).body.can_add.length], ['Runs a program on Studio Mac', '2 floors', 1],
+    'with one computer that the page does not know to be its own, what it does names it: "Runs a program on Studio Mac"; the row\'s line stays "2 floors"');
+  await a.evalJs(`document.querySelector('#ao-jira').scrollIntoView({ block: 'center' })`);
+  await both(a, 'one-computer-not-this-open-row', '#ao-jira');
+  studio.pick = { mode: 'chosen', path: '/Users/dana/addons/trello', delay: 300 };
+  await pressed(a, '#ao-add');
+  await until(a, `!!document.querySelector('#ao-ask')`, 'the ask for an add-on on that computer');
+  eq(await firstDoes('#ao-ask-does li'), 'Runs a program on Studio Mac', 'and so does the ask, where a person agrees to it: "Runs a program on Studio Mac"');
+  await both(a, 'one-computer-not-this-ask', '#dlg');
+  await pressed(a, '#ao-add-cancel');
+  await until(a, `!document.getElementById('dlg').open`, 'Cancel closes the ask');
+  studio.container = CONTAINER;
+  studio.last = 0;
+  await waitFor(async () => (await api('/api/state')).body?.update?.host?.name === 'Studio Mac', 'the board names Studio Mac as its own computer again');
+  await a.evalJs(`document.getElementById('refresh-now').click()`);
+  await until(a, `document.querySelector('#ao-body-jira .ao-does li')?.textContent === 'Runs a program on this computer'`, 'and it is "this computer" again', 15000);
+} else console.log('  (no BOARD_CONTAINER: "this computer" against a computer\'s name was not run)');
 // A board older than the add-on asks for (the row's manifest, as a later version of it would say).
 const man = JSON.parse(db.prepare(`SELECT manifest FROM addons WHERE id = 'jira'`).get().manifest);
 db.prepare(`UPDATE addons SET manifest = ? WHERE id = 'jira'`).run(JSON.stringify({ ...man, compatibility: { orchestratinator: '>=9.1.0' } }));
@@ -1338,6 +1542,7 @@ eq(await J(a, `[document.querySelector('#ao-ask-trello').textContent, ...[...doc
 await pressed(a, '#ao-rm-no-trello');
 await until(a, `!!document.querySelector('#ao-rm-trello')`, 'Cancel puts the foot back');
 ok((await rowOf('trello')) !== null, 'Cancel removes nothing');
+eq(await J(a, `['key', 'secret'].map((k) => [document.querySelector('#ao-in-trello-' + k).type, document.querySelector('#ao-in-trello-' + k).getAttribute('placeholder')])`), [['password', 'Optional'], ['password', 'Optional']], 'a key that is not required reads "Optional" while its field is empty too');
 // Two secrets saved: "its saved keys".
 for (const k of ['key', 'secret']) { await a.press(`#ao-in-trello-${k}`); await a.type(`value-${k}`); await pressed(a, `#ao-save-trello-${k}`); await until(a, `!!document.querySelector('#ao-saved-trello-${k}')`, `${k} saved`); }
 await pressed(a, '#ao-rm-trello');
@@ -1353,6 +1558,17 @@ await both(a, 'remove-confirm', '#ao-jira');
 await pressed(a, '#ao-rm-no-jira');
 await pressed(a, '#ao-press-trello');
 await pressed(a, '#ao-rm-trello');
+// A Remove the board does not take (only the board can fail one: the answer is given by the check).
+await answerNext(a, '/api\\/addons\\/remove/', 500, {});
+await pressed(a, '#ao-rm-yes-trello');
+await until(a, `document.querySelector('#ao-ask-trello')?.textContent === 'Not removed. Try again.'`, 'the foot says it was not removed');
+eq([await J(a, `[...document.querySelectorAll('#ao-ft-trello button')].map((b) => [b.textContent, b.disabled])`), (await rowOf('trello')) !== null, await inText(a, '#ao-ask-trello')], [[['Cancel', false], ['Remove', false]], true, true],
+  'a Remove that is not taken: "Not removed. Try again." in the question\'s place, in the text\'s ink, with Cancel and Remove still there (the answer given by the check)');
+await a.evalJs(`document.querySelector('#ao-trello').scrollIntoView({ block: 'center' })`);
+await both(a, 'remove-not-taken', '#ao-trello');
+await a.press('#ao-f-trello--does');
+await until(a, `document.querySelector('#ao-ask-trello')?.textContent === 'Remove Trello and its saved keys?'`, 'at the next press the question is back');
+ok(true, 'at the next press the question is back');
 await pressed(a, '#ao-rm-yes-trello');
 await until(a, `!document.querySelector('#ao-trello')`, 'the row is gone');
 await waitFor(() => S.ops('remove').some((p) => p.id === 'trello'), 'its host is told to take it away');
@@ -1366,7 +1582,9 @@ await waitFor(async () => (await api('/api/addons')).body.can_add.length === 2, 
 await lineIs(a, 'jira', '2 floors on Studio Mac', 15000);
 ok(true, 'with two computers the row names its own: "2 floors on Studio Mac"');
 if (!(await has(a, '#ao-body-jira'))) await pressed(a, '#ao-press-jira');
-eq(await text(a, '#ao-body-jira .ao-does li'), 'Runs a program on Studio Mac', 'and so does what it does: "Runs a program on Studio Mac"');
+eq(await text(a, '#ao-body-jira .ao-does li'), CONTAINER ? 'Runs a program on this computer' : 'Runs a program on Studio Mac', CONTAINER
+  ? 'what it does still says "Runs a program on this computer": with two computers this one is still the one the page is looked at on'
+  : 'and so does what it does: "Runs a program on Studio Mac"');
 const picks2 = S.kinds('pick').length;
 await pressed(a, '#ao-add');
 await until(a, `!!document.querySelector('#ao-host') && document.querySelectorAll('#ao-dirs .dir-row').length > 0`, 'the + asks which computer');
@@ -1386,8 +1604,19 @@ await until(a, `document.querySelectorAll('#ao-dirs .dir-row').length > 3`, 'int
 await sleep(600);
 ok(await a.evalJs(`document.querySelector('#ao-refusal').hidden`), 'a folder with folders inside is walked through without a word');
 await both(a, 'add-list', '#dlg');
-await a.evalJs(`[...document.querySelectorAll('#ao-dirs .dir-row')].find((r) => r.textContent.trim() === 'folder-viewer').scrollIntoView({ block: 'center' })`);
-const rowAt = async (name) => J(a, `(() => { const r = [...document.querySelectorAll('#ao-dirs .dir-row')].find((x) => x.textContent.trim() === ${JSON.stringify(name)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+const rowAt = async (name) => { await a.evalJs(`[...document.querySelectorAll('#ao-dirs .dir-row')].find((r) => r.textContent.trim() === ${JSON.stringify(name)}).scrollIntoView({ block: 'center' })`); return J(a, `(() => { const r = [...document.querySelectorAll('#ao-dirs .dir-row')].find((x) => x.textContent.trim() === ${JSON.stringify(name)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`); };
+// A program on the other computer: the ask names it.
+await a.press(await rowAt('trello'));
+await until(a, `!!document.querySelector('#ao-ask')`, 'a program\'s folder on the second computer is read: the ask');
+eq(await J(a, `[...document.querySelectorAll('#ao-ask-does li')].map((l) => l.textContent)`), ['Runs a program on Mac mini', 'Adds tools for your agents', "Doesn't say which sites it connects to"], 'a program for a computer that is not this one names it in the ask: "Runs a program on Mac mini"');
+await both(a, 'ask-on-another-computer', '#dlg');
+await pressed(a, '#ao-add-cancel');
+await until(a, `!document.getElementById('dlg').open`, 'Cancel closes the ask');
+await pressed(a, '#ao-add');
+await until(a, `!!document.querySelector('#ao-host') && document.querySelectorAll('#ao-dirs .dir-row').length > 0`, 'the + again');
+await a.press('#ao-dirs .dir-row');
+await until(a, `document.querySelectorAll('#ao-dirs .dir-row').length > 3`, 'into addons');
+await sleep(600);
 await a.press(await rowAt('folder-viewer'));
 await until(a, `!!document.querySelector('#ao-ask')`, 'the folder opened is read, and it is an add-on: the ask');
 eq([mini.ops('read').map((p) => p.path).at(-1), await J(a, `[...document.querySelectorAll('#ao-ask-does li')].map((l) => l.textContent)`), await has(a, '#ao-ask-floors'), await text(a, '#ao-add-yes')], ['/Users/dana/addons/folder-viewer', ['Adds a window'], false, 'Add'],
@@ -1411,8 +1640,13 @@ await addQuick(S, '/Users/dana/addons/mute');
 await closeSettings(a);
 await until(a, `document.querySelector('#hdr-group').firstElementChild?.dataset.hpop === 'addons'`, 'with three views the icon has a popout', 15000);
 eq(await J(a, `(() => { const b = document.querySelector('#hdr-group').firstElementChild; return [b.title, b.hasAttribute('data-addon'), b.querySelector('use').getAttribute('href'), !!b.querySelector('.ib-badge')]; })()`), ['Add-ons', false, '#hdr-addons', false], 'the same glyph, with no count');
+const listReads = await asked(a, '/GET \\.\\/api\\/addons$/');
+await sleep(2600);
+eq(await asked(a, '/GET \\.\\/api\\/addons$/'), listReads, 'with the popout shut the header asks nothing about add-ons (2.6 s, a poll of the floor and one of the board)');
 await a.press('#hdr-group [data-hpop="addons"]');
 await until(a, `!document.getElementById('hdr-pop').hidden && document.querySelectorAll('#hdr-pop .hp-row').length === 3`, 'the popout opens with a row for each');
+await until(a, `document.querySelectorAll('#hdr-pop .hp-row .ao-ic img').length === 2`, 'its rows have their icons');
+eq(await asked(a, '/GET \\.\\/api\\/addons$/'), listReads + 1, 'opened, the popout reads the icons from /api/addons, once');
 eq(await J(a, `[document.querySelector('#hdr-pop h3').textContent, [...document.querySelectorAll('#hdr-pop .hp-row')].map((r) => [r.querySelector('.hp-nm').textContent, !!r.querySelector('.ao-ic img'), r.querySelector('.ao-ic').textContent]), document.querySelector('#hdr-pop .hp-ft .hp-link').textContent]`),
   ['Add-ons', [['Jira', true, ''], ['Folder viewer', true, ''], ['Mute', false, 'M']], 'Manage in Settings'], 'a row for each, icon and name, and "Manage in Settings" at the foot');
 await both(a, 'header-three', null);
@@ -1436,11 +1670,17 @@ await mini.says('folder-viewer', null);
 await S.says('jira', null);
 await fw.close();
 await a.front();
+await S.says('jira', { code: 'refused', field: 'token' });
 await a.press('#hdr-group [data-hpop="addons"]');
 await until(a, `!document.getElementById('hdr-pop').hidden`, 'the popout again');
 await a.press('#hdr-pop .hp-link');
 await until(a, `document.getElementById('settings-dlg').open && !!document.querySelector('#ao-jira')`, '"Manage in Settings" opens Settings');
 ok(await a.evalJs(`(() => { const r = document.querySelector('#set-addons').getBoundingClientRect(); const d = document.getElementById('settings-dlg').getBoundingClientRect(); return r.top >= d.top && r.top < d.bottom; })()`), '"Manage in Settings" opens Settings with the Add-ons section in sight');
+await until(a, `document.querySelector('#ao-jira')?.classList.contains('open') && document.activeElement?.id === 'ao-in-jira-token' && !!document.querySelector('#ao-ok-jira-token')`, 'the row in need is open, its field focused');
+ok(true, 'from the Add-ons popout\'s "Manage in Settings" the row in need opens with its field focused: it counts as coming for add-ons (only ⚙ leaves the focus alone)');
+await pressed(a, '#ao-no-jira-token');
+await S.says('jira', null);
+await lineIs(a, 'jira', '2 floors on Studio Mac', 15000);
 
 console.log('\na view that never speaks');
 await closeSettings(a);
@@ -1541,6 +1781,29 @@ await until(tab, `document.querySelectorAll('#ao-list > .ao').length === 10 && !
 eq([await J(tab, `[...document.querySelectorAll('#ao-list .ao.open')].map((r) => r.id)`), await tab.evalJs(`document.querySelector('#ao-jira').dataset.state`)], [['ao-folder-viewer'], 'not_answering'],
   'on the app\'s tab, /?settings=1&section=addons&addon=<id> opens that add-on\'s row, though one before it in the list needs something too');
 await mini.says('folder-viewer', null);
+
+console.log('\nthe app\'s pane covered and uncovered while a row is open');
+// Two in need, the first in the list and the last: the last one's row is the one the address names.
+await S.says('trello', { code: 'refused', field: 'key' });
+await tab.goto(`${base}/?settings=1&section=addons&addon=trello`);
+await until(tab, `document.querySelectorAll('#ao-list > .ao').length === 10 && document.activeElement?.id === 'ao-in-trello-key'`, 'the tab opens the row it was asked for, its field focused', 15000);
+await tab.type('half-a-key');
+await tab.evalJs(`window.__vis = []; document.addEventListener('visibilitychange', () => window.__vis.push(document.visibilityState)); 'ok'`);
+// Hidden and visible as Chrome itself makes a tab: another page is brought in front of it, then it is brought back.
+const away = async () => { await a.front(); await until(tab, `document.visibilityState === 'hidden'`, 'the tab is hidden behind another page'); };
+const back = async () => { const n = await asked(tab, '/GET \\.\\/api\\/addons$/'); await tab.front(); await until(tab, `document.visibilityState === 'visible' && window.__asked.filter((x) => /GET \\.\\/api\\/addons$/.test(x)).length > ${n}`, 'the tab is visible again and has read the list', 15000); await sleep(3500); };
+await away();
+await back();
+eq([await J(tab, `window.__vis`), await J(tab, `[...document.querySelectorAll('#ao-list .ao.open')].map((r) => r.id)`), await tab.evalJs(`document.querySelector('#ao-in-trello-key')?.value ?? null`), await tab.evalJs(`document.activeElement?.id ?? null`), await tab.evalJs(`document.querySelector('#ao-jira').dataset.state`)],
+  [['hidden', 'visible'], ['ao-trello'], 'half-a-key', 'ao-in-trello-key', 'not_answering'],
+  'the pane hidden and shown again with a row open (a real visibilitychange, 3.5 s past the read that follows): the same row is open, what was typed is in its field, and the focus is where it was, though a row before it in the list needs something too');
+await tab.evalJs(`document.querySelector('#ao-in-trello-key').value = ''; 'ok'`);
+await pressed(tab, '#ao-press-trello');
+await until(tab, `!document.querySelector('#ao-list .ao.open')`, 'the row is closed by the person');
+await away();
+await back();
+eq(await J(tab, `[...document.querySelectorAll('#ao-list .ao.open')].map((r) => r.id)`), ['ao-jira'], 'shown again with no row open, the first row in need opens by itself, as when the tab is first shown');
+await S.says('trello', null);
 await S.says('jira', { code: 'refused', field: 'token' });
 await tab.goto(`${base}/?settings=1&section=addons`);
 await until(tab, `document.querySelectorAll('#ao-list > .ao').length === 10 && document.activeElement?.id === 'ao-in-jira-token' && !!document.querySelector('#ao-ok-jira-token')`, 'the tab opens the row in need, its field focused', 15000);
@@ -1550,6 +1813,7 @@ await lineIs(tab, 'jira', '2 floors on Studio Mac', 15000);
 await pressed(tab, '#ao-no-jira-token');
 await until(tab, `document.querySelectorAll('#ao-list > .ao').length === 10`, 'the tab lists the ten', 15000);
 ok(await tab.evalJs(`document.querySelector('#ao-add').matches('.ibtn.add') && !document.querySelector('#ao-fold')`), 'with rows the + is the circled icon again, and there is still no fold');
+eq(await tabBox(tab), TAB_BOX, 'and with rows the section stands where it did with none: 3 px over the heading, its edges at 28');
 const lowest = (page) => page.evalJs(`Math.round(Math.max(...[...document.body.children].map((c) => c.getBoundingClientRect().bottom + window.scrollY)))`);
 // Removed first, so the ask's own height is what grows the page.
 for (const id of ['more-1', 'more-2', 'more-3', 'more-4', 'more-5', 'more-6', 'trello', 'mute', 'folder-viewer']) await api('/api/addons/remove', { id });
@@ -1569,6 +1833,7 @@ const flow = await J(tab, `(() => { const out = []; for (let e = document.queryS
 ok(flow.every((p) => p === 'static' || p === 'relative') && h1 > h0 + 100, `the ask is in the page's normal flow (never fixed or absolute), and the page grows with it: its lowest child went from ${h0} to ${h1} px`, JSON.stringify(flow));
 eq(await J(tab, `[...document.querySelectorAll('#ao-ask .dlg-foot button')].map((b) => [b.textContent, b.disabled])`), [['Cancel', false], ['Choose a floor', true]], 'the same ask: Cancel, and "Choose a floor" until one is ticked');
 ok(await tab.evalJs(`document.querySelector('#ao-add').disabled`), 'while the ask stands in the page the + is held');
+eq(await tabBox(tab), TAB_BOX, 'and the same with the ask in the page');
 await both(tab, 'tab-ask', '#set-page');
 await pressed(tab, '#ao-add-cancel');
 await until(tab, `!!document.querySelector('#ao-list') && !document.querySelector('#ao-ask')`, 'Cancel puts the list back');
@@ -1579,17 +1844,20 @@ await both(tab, 'tab-one', '#set-page');
 
 console.log('\na permission for an add-on\'s tool');
 await f.front();
-for (const [agent, seat] of [['dev', 0], ['ops', 1]]) {
+for (const [agent, seat] of [['dev', 0], ['ops', 1], ['qa', 2]]) {
   db.prepare(`INSERT OR REPLACE INTO agents (channel, agent, last_seen) VALUES ('site-rebuild', ?, datetime('now'))`).run(agent);
   db.prepare(`INSERT OR REPLACE INTO personas (channel, agent, seat, assigned_at) VALUES ('site-rebuild', ?, ?, datetime('now'))`).run(agent, seat);
   db.prepare(`INSERT OR REPLACE INTO hosted_desks (channel, agent, host_id, cwd, window_id, outside_pid, sdk_session_id, state, updated_at) VALUES ('site-rebuild', ?, 'studio', ?, ?, NULL, ?, 'idle', datetime('now'))`).run(agent, `/w/${agent}`, `${agent}-window`, `sess-${agent}`);
 }
-S.desks = [{ channel: 'site-rebuild', agent: 'dev', cwd: '/w/dev', window: 'dev-window', session_id: 'sess-dev' }, { channel: 'site-rebuild', agent: 'ops', cwd: '/w/ops', window: 'ops-window', session_id: 'sess-ops' }];
+S.desks = ['dev', 'ops', 'qa'].map((agent) => ({ channel: 'site-rebuild', agent, cwd: `/w/${agent}`, window: `${agent}-window`, session_id: `sess-${agent}` }));
 await S.register();
-const ROWS = [{ n: 1, text: 'Yes' }, { n: 2, text: 'No' }];
 const TOOL = 'mcp__addon-jira__search_issues';
-await S.send([{ type: 'ask', channel: 'site-rebuild', agent: 'dev', session_id: 'sess-dev', request_id: 'ao-1', kind: 'permission', tool: TOOL, tool_input: { q: 'open bugs' }, summary: 'Search issues: q: "open bugs"', options: ROWS }]);
-await S.send([{ type: 'ask', channel: 'site-rebuild', agent: 'ops', session_id: 'sess-ops', request_id: 'ao-2', kind: 'permission', tool: 'Bash', tool_input: { command: 'npm run test_all' }, summary: 'Bash: npm run test_all', options: ROWS }]);
+// Claude Code's own rows: its "don't ask again" names the tool in full.
+const rowsFor = (what) => [{ n: 1, text: 'Yes' }, { n: 2, text: `Yes, and don't ask again for ${what}` }, { n: 3, text: 'No' }];
+const MARKS = 'Bash: rm *.tmp ~/old_logs `date +%F`';
+await S.send([{ type: 'ask', channel: 'site-rebuild', agent: 'dev', session_id: 'sess-dev', request_id: 'ao-1', kind: 'permission', tool: TOOL, tool_input: { q: 'open bugs' }, summary: 'Search issues: q: "open bugs"', options: rowsFor(TOOL) }]);
+await S.send([{ type: 'ask', channel: 'site-rebuild', agent: 'ops', session_id: 'sess-ops', request_id: 'ao-2', kind: 'permission', tool: 'Bash', tool_input: { command: 'npm run test_all' }, summary: 'Bash: npm run test_all', options: rowsFor('npm run commands') }]);
+await S.send([{ type: 'ask', channel: 'site-rebuild', agent: 'qa', session_id: 'sess-qa', request_id: 'ao-3', kind: 'permission', tool: 'Bash', tool_input: { command: 'rm *.tmp ~/old_logs `date +%F`' }, summary: MARKS, options: rowsFor('rm commands') }]);
 const perm = await waitFor(async () => (await api('/api/floor')).body.channels.find((c) => c.channel === 'site-rebuild')?.desks.find((d) => d.agent === 'dev')?.permission, 'the board has the permission');
 eq(perm.addon, { id: 'jira', name: 'Jira', tool: 'search_issues' }, '(the board names the add-on beside the unchanged tool)');
 await f.goto(base);
@@ -1599,17 +1867,28 @@ await until(f, `document.getElementById('floor-panel')?.dataset.agent === 'dev' 
 eq(await J(f, `(() => { const s = document.querySelector('#floor-panel .p-alert .p-addon'); return [s.textContent, s.title, /mcp__/.test(document.querySelector('#floor-panel .p-alert').innerText)]; })()`), ['Jira · search_issues', TOOL, false],
   'an add-on\'s tool is drawn "Jira · search_issues" with the full mcp__ name as its title, and the machinery is not in the words');
 ok(/^permission request — Jira · search_issues: q: "open bugs"/.test(await text(f, '#floor-panel .p-alert')), 'as "permission request — Jira · search_issues", then what it is asked to do, as the host says it', await text(f, '#floor-panel .p-alert'));
-await f.shot(`${shots}/permission-addon-light.png`, '#floor-panel .p-alert', { scale: 2 });
+eq(await J(f, `(() => { const b = [...document.querySelectorAll('#floor-panel .p-alert .p-more .p-choice')]; const s = b[0]?.querySelector('.p-addon'); return [b.map((x) => x.textContent), b[0]?.title, s?.textContent ?? null, s?.title ?? null, b[0]?.dataset.choice]; })()`),
+  [["Yes, and don't ask again for Jira · search_issues"], `Yes, and don't ask again for ${TOOL}`, 'Jira · search_issues', TOOL, '2'],
+  'the option Claude Code words with the tool\'s full name reads "Yes, and don\'t ask again for Jira · search_issues", the full name as its title; what a press sends is still the option\'s number');
+await both(f, 'permission-addon', '#floor-panel .p-alert');
 await f.click('svg.room[data-channel="site-rebuild"] .desk[data-agent="ops"] .deskHit');
 await until(f, `document.getElementById('floor-panel')?.dataset.agent === 'ops' && /Bash/.test(document.querySelector('#floor-panel .p-alert')?.innerText ?? '')`, 'the other desk\'s panel');
 ok(/^permission request — Bash: npm run test_all/.test(await text(f, '#floor-panel .p-alert')) && !(await has(f, '#floor-panel .p-alert .p-addon')), 'any other tool reads as it did: "permission request — Bash: npm run test_all"', await text(f, '#floor-panel .p-alert'));
+eq(await J(f, `[...document.querySelectorAll('#floor-panel .p-alert .p-more .p-choice')].map((x) => [x.textContent, x.title])`), [["Yes, and don't ask again for npm run commands", "Yes, and don't ask again for npm run commands"]], 'and so do its options');
 const needs = await hooked({ base: `${base}/?needs=1` });
-await until(needs, `document.querySelectorAll('.lw-row.k-permission').length === 2`, 'the Needs you window lists both', 15000);
-eq(await J(needs, `[...document.querySelectorAll('.lw-row.k-permission .lw-l2 b')].map((b) => [b.textContent, b.title]).sort()`), [['Permission: Bash', ''], ['Permission: Jira · search_issues', TOOL]], 'the Needs you window says "Permission: Jira · search_issues" with the full name as its title, and "Permission: Bash" as before');
+await until(needs, `document.querySelectorAll('.lw-row.k-permission').length === 3`, 'the Needs you window lists the three', 15000);
+eq(await J(needs, `[...document.querySelectorAll('.lw-row.k-permission .lw-l2 b')].map((b) => [b.textContent, b.title]).sort()`), [['Permission: Bash', ''], ['Permission: Bash', ''], ['Permission: Jira · search_issues', TOOL]], 'the Needs you window says "Permission: Jira · search_issues" with the full name as its title, and "Permission: Bash" as before');
 ok((await J(needs, `[...document.querySelectorAll('.lw-row.k-permission .lw-l3')].map((x) => x.textContent)`)).includes('Jira · search_issues: q: "open bugs"'), 'and under it what the tool is asked to do', await text(needs, 'body'));
 ok((await J(needs, `[...document.querySelectorAll('.lw-row.k-permission .lw-l3')].map((x) => x.textContent)`)).includes('Bash: npm run test_all'), 'any tool\'s permission keeps its underscores there: "Bash: npm run test_all"', await text(needs, 'body'));
+ok((await J(needs, `[...document.querySelectorAll('.lw-row.k-permission .lw-l3')].map((x) => x.textContent)`)).includes(MARKS), `a permission's line is drawn as it is asked, a command and not a message: ${JSON.stringify(MARKS)} keeps its *, its ~, its _ and its backticks`, await text(needs, 'body'));
 ok(!/mcp__/.test(await text(needs, 'body')), 'with no mcp__ name in its words');
 await needs.close();
+// The option's press: the computer is handed the option's number, whatever its words read.
+await f.click('svg.room[data-channel="site-rebuild"] .desk[data-agent="dev"] .deskHit');
+await until(f, `document.getElementById('floor-panel')?.dataset.agent === 'dev' && !!document.querySelector('#floor-panel .p-alert .p-more .p-choice')`, 'the add-on\'s permission again');
+await f.press('#floor-panel .p-alert .p-more .p-choice');
+const sent = await waitFor(() => S.kinds('permission').find((w) => w.payload?.request_id === 'ao-1'), 'the computer is handed the answer');
+eq(String(sent.payload.decision), '2', 'pressed, that option is sent as its number (2), as before');
 
 /* ---------- the + with two computers, both away ---------- */
 

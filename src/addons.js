@@ -124,7 +124,7 @@ function badValue(setting, value) {
   return !!setting.options && !setting.options.includes(value);
 }
 
-export function createAddons({ store, live, auth, version = null, hostHere = () => false, env = process.env }) {
+export function createAddons({ store, live, auth, version = null, hostHere = () => false, hostOwn = () => null, env = process.env }) {
   const router = express.Router();
   /** floor id -> the name the page draws for it, for every floor on the board (never the board's own rows). */
   const floorNames = () => {
@@ -260,16 +260,51 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     icon: iconUri(icon),
   });
 
+  /** The floors a person can choose now: every floor of the board but one put away (the page's own list of them). */
+  const openFloors = () => {
+    const away = new Set(store.listChannelFlags().filter((f) => f.archived_at).map((f) => f.channel));
+    return [...floorNames().keys()].filter((c) => !away.has(c));
+  };
+
+  /**
+   * Working, and on no floor anybody can choose, while the board has one
+   * (the designer's rule, 0.20): its tools reach no agent and a view that
+   * works on one floor has none to show, and nothing on the row said so.
+   * It happens to whoever adds an add-on before making a team: added on a
+   * board with no floors, it is on none, and it is never put on a new
+   * floor by itself, since that would give its tools to agents nobody
+   * chose. Said once here for the row in Settings ("Choose a floor") and
+   * the view's window (its cover), so the two cannot disagree.
+   *
+   * Only of one that is working: every other state's line comes first,
+   * Off included. Not of one with neither tools nor a floor's view (a
+   * view for the whole board works with no floor). Not on a board with no
+   * floor at all: there is nothing to choose.
+   */
+  function needsFloor(row, state) {
+    if (state.code !== 'ok' || row.all_floors) return false;
+    const m = row.manifest;
+    if (!saysOf(m).some((s) => s.kind === 'tools') && m.view?.scope !== 'floor') return false;
+    const open = openFloors();
+    return open.length > 0 && !floorsNow(row).some((f) => open.includes(f));
+  }
+
   function rowOut(row, hosts = hostRows()) {
     const m = row.manifest;
     const h = hosts.get(row.host_id);
+    const state = stateOf(row, hosts);
     return {
       ...facts(m, row.icon),
       on: row.on, all_floors: row.all_floors, floors: floorsNow(row),
       computer: h?.name ?? row.host_id, host_id: row.host_id,
+      // On the board's own computer, where the board can tell which that
+      // is (hostOwn): the one a page may call "this computer". Absent on
+      // every other, and on all when it cannot tell.
+      ...(hostOwn() === row.host_id ? { here: true } : {}),
       says: saysOf(m),
       settings: settingsOf(m, row.settings, row.secret_keys),
-      state: stateOf(row, hosts),
+      state,
+      ...(needsFloor(row, state) ? { needs_floor: true } : {}),
       view: m.view ? { scope: m.view.scope } : null,
       // A newer version in the public list, from the board's last read of
       // it, however long ago: a row is never a reason to ask the list
@@ -475,7 +510,8 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
       // that also fetches from the public list (`addons_list`), and absent on
       // one that does not: a page draws the list's Add only where it would
       // not be answered host_old.
-      can_add: [...hosts.values()].filter(hostCan).map((h) => ({ host_id: h.host_id, name: h.name, ...(store.hostAddonsList(h.host_id) > 0 ? { list: true } : {}) })),
+      // `here: true` on the board's own computer, as on a row (rowOut).
+      can_add: [...hosts.values()].filter(hostCan).map((h) => ({ host_id: h.host_id, name: h.name, ...(hostOwn() === h.host_id ? { here: true } : {}), ...(store.hostAddonsList(h.host_id) > 0 ? { list: true } : {}) })),
     });
   }));
 
@@ -884,11 +920,16 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
 
   /* ───────────────────── what /api/floor and a push read ───────────────────── */
 
-  /** The add-ons that are on and have a view, for the header: id, name, icon. Empty with none. */
+  /**
+   * The add-ons that are on and have a view, for the header: id and name.
+   * Empty with none. No icon: /api/floor is polled by every window, and an
+   * icon is up to 20 KB of the same bytes in each answer. The header's
+   * popout reads them from GET /api/addons when it is opened.
+   */
   function floorList() {
     const out = [];
     for (const r of store.listAddons({ view: false })) {
-      if (r.on && r.has_view && r.manifest.view && !needsBoard(r.manifest, version)) out.push({ id: r.id, name: r.manifest.name, icon: iconUri(r.icon) });
+      if (r.on && r.has_view && r.manifest.view && !needsBoard(r.manifest, version)) out.push({ id: r.id, name: r.manifest.name });
     }
     return out;
   }

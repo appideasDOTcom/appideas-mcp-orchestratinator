@@ -5986,6 +5986,20 @@
     const tail = text.indexOf(': ');
     return `${words}${tail >= 0 ? e(text.slice(tail)) : ''}`;
   }
+  /**
+   * One of a permission's options, as Claude Code words it, with the
+   * add-on's tool named: "Yes, and don't ask again for
+   * mcp__addon-sample__echo" reads "… for Sample · echo", the full name as
+   * the words' title. Only where the mcp__ name stands in it; an option
+   * that does not name the tool reads as it is, and so does any other
+   * tool's. What a press sends is the option's number, not its words.
+   */
+  function addonOption(text, perm) {
+    const a = addonOf(perm);
+    const t = String(text ?? '');
+    if (!a || !t.includes(perm.tool)) return esc(t);
+    return t.split(perm.tool).map(esc).join(`<span class="p-addon" title="${esc(perm.tool)}">${esc(addonWords(a))}</span>`);
+  }
 
   function drawAlert(alertSlot, d, channel, agent, canChat) {
     const s = d.session ?? {};
@@ -6175,7 +6189,7 @@
                </div>
              </div>` : ''}
              ${(req.choices?.extras ?? []).length ? `<div class="p-more">${req.choices.extras.map((o) =>
-               `<button class="btn p-choice" data-act="decide" data-choice="${esc(String(o.n))}" data-request="${esc(req.request_id)}" title="${esc(o.text)}"><span>${esc(clip(o.text, 200))}</span></button>`).join('')}</div>` : ''}
+               `<button class="btn p-choice" data-act="decide" data-choice="${esc(String(o.n))}" data-request="${esc(req.request_id)}" title="${esc(o.text)}"><span>${addonOption(clip(o.text, 200), req)}</span></button>`).join('')}</div>` : ''}
              ${req.options_error ? `<div class="p-more-why muted">${esc(req.options_error)}</div>` : ''}` : ''}
            </div>`
         : '';
@@ -10073,6 +10087,14 @@
       .trim();
   }
 
+  /**
+   * A permission's words on a list row: as they are, on one line. They are a
+   * command, a path or a tool's arguments, not a message, so none of it is
+   * markdown: with the marks taken out `rm *.tmp` read `rm .tmp` and
+   * `npm run test_all` read `npm run testall`, which is another command.
+   */
+  const asAsked = (t) => String(t ?? '').replace(/\s+/g, ' ').trim();
+
   /** A row's second line: what kind of thing waits, in the phone's words. */
   function needTypeWords(n, addon = null) {
     const kind = needKind(n);
@@ -10419,7 +10441,7 @@
         <span class="lw-words">
           <span class="lw-l1"><span class="lw-name">${esc(name)}</span><span class="lw-age">${esc(listAge(n.since))}</span></span>
           <span class="lw-l2"><b${addon ? ` title="${esc(n.tool)}"` : ''}>${esc(needTypeWords(n, addon))}</b>${underMeeting ? '' : ` · ${n.meeting != null ? PEOPLE_GLYPH : ''}${esc(needWhere(n))}`}</span>
-          <span class="lw-l3">${lead ? `<b>${esc(lead)}:</b> ` : ''}${esc(plainWords(addon ? addonSummary(String(n.text ?? ''), perm) : n.text, kind === 'permission'))}</span>
+          <span class="lw-l3">${lead ? `<b>${esc(lead)}:</b> ` : ''}${esc(kind === 'permission' ? asAsked(addon ? addonSummary(String(n.text ?? ''), perm) : n.text) : plainWords(n.text))}</span>
         </span>
       </button>
       <button type="button" class="lw-more" data-lw="menu" data-key="${esc(n.key)}" title="More" aria-label="More for ${esc(name)}">⋯</button>
