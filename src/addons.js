@@ -719,6 +719,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
       a = addonOf(kind === 'application/zip' ? readZip(body) : readFolder(folder), { local });
     } catch (err) {
       if (!(err instanceof FileFault)) throw err;
+      if (err.code === 'too_large') return refuse(res, 413, 'too_large', { file: err.file });
       return err.code === 'bad_request' ? bad(res, 'files') : refuse(res, 409, err.code, err.detail ? { detail: err.detail } : {});
     }
     if (on && a.manifest.id !== on.id) return refuse(res, 409, 'addon_other', { name: a.manifest.name });
@@ -1143,8 +1144,15 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     page: `${LIST_PAGE}/${e.manifest.id}`,
   });
 
-  router.get('/api/addons/list', held(async (_req, res) => {
-    const r = await list.get();
+  /**
+   * `?held=1` is for a page that is loaded before anybody looks at it (the
+   * app's Add-ons tab): the copy this board has in memory, however old, or
+   * `not_read` with none. It starts no read and does not make the copy last
+   * longer, so nobody's GitHub is asked for a screen nobody has opened. The
+   * page asks without it once it is seen.
+   */
+  router.get('/api/addons/list', held(async (req, res) => {
+    const r = req.query?.held === '1' ? list.held() ?? { code: 'not_read' } : await list.get();
     // A list that cannot be read is not a fault of the board's: 200, and a code the page has words for.
     if (r.code) return res.json({ list: null, code: r.code });
     const rows = new Map(store.listAddons({ view: false }).map((x) => [x.id, x]));

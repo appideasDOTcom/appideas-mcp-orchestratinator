@@ -11,10 +11,11 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { createHash, createHmac } from 'node:crypto';
 import { crc32, createDeflateRaw, deflateRawSync } from 'node:zlib';
 import Database from 'better-sqlite3';
+import express from 'express';
 import { mkdirSync, rmSync, readFileSync, readdirSync, existsSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { MANIFEST_VERSION, validateManifest, saysOf, envOf, needsOf, hostOfSite, siteCovers, strictFaults } from '../src/addon-manifest.js';
-import { addonTool, versionAtLeast, needsBoard, ADDONS_SINCE, viewHtml, VIEW_CSP, cleanState, cleanSignInError } from '../src/addons.js';
+import { createAddons, addonTool, versionAtLeast, needsBoard, ADDONS_SINCE, viewHtml, VIEW_CSP, cleanState, cleanSignInError } from '../src/addons.js';
 import { FILE_MOST, FILE_MOST_ENTRIES, readZip, addonOf, sumOf } from '../src/addon-file.js';
 import { LIST_BASE, LIST_PAGE, LIST_KEEP_MS, LIST_MOST, LIST_WAIT_MS, ARCHIVE_MOST, listBase, listEntry, iconInOrder, createAddonList, createDailyRead, LIST_EVERY_MS, LIST_RETRY_MS } from '../src/addon-list.js';
 
@@ -305,6 +306,29 @@ console.log('\nthe public list: the index, read');
     clock.t += 1;
     await L.get();
     eq(LP.hits.length, 2, 'at 10 minutes it is read again');
+    // The board's own route on this process's clock, moved ahead: `held=1` answers the copy it has, however old.
+    {
+      const open = new Proxy({}, { get: () => (_req, _res, next) => next() });
+      const store = { listAddons: () => [], getAddon: () => null, getSetting: () => null, setSetting: () => {}, hostAddons: () => 0, listHosts: () => [], resolveAlias: (x) => x };
+      const real = Date.now; let ahead = 0;
+      Date.now = () => real() + ahead;
+      const n = LP.hits.length;
+      const mounted = express().use(createAddons({ store, live: {}, auth: open, version: '9.8.7', env: { ORCH_ADDONS_LIST: LP.base } }).router).listen(0, '127.0.0.1');
+      try {
+        await new Promise((ok) => mounted.once('listening', ok));
+        const ask = async (q = '') => { const r = await fetch(`http://127.0.0.1:${mounted.address().port}/api/addons/list${q}`); return { status: r.status, ...await r.json() }; };
+        eq([await ask('?held=1'), LP.hits.length - n], [{ status: 200, list: null, code: 'not_read' }, 0], 'held=1 on a board that has read no list: 200 not_read, and the list is not asked');
+        const read = await ask();
+        eq([read.list?.map((e) => e.id), LP.hits.length - n], [['jira', 'notes'], 1], '(opened, it is read)');
+        eq([await ask('?held=1'), LP.hits.length - n], [read, 1], 'held=1 then answers that copy, whole, and when it was read');
+        ahead = LIST_KEEP_MS - 1000;
+        await ask('?held=1');
+        ahead = LIST_KEEP_MS + 3_600_000;
+        eq([await ask('?held=1'), LP.hits.length - n], [read, 1], 'an hour past its 10 minutes the same copy, and the list is not asked');
+        const later = await ask();
+        eq([LP.hits.length - n, later.read_at !== read.read_at], [2, true], 'and that made the copy last no longer: opened, the list is read again');
+      } finally { Date.now = real; mounted.close(); LP.hits.length = n; }
+    }
     const stars = async (...lines) => { const was = LP.index; const n = LP.hits.length; LP.index = { index: 1, addons: lines }; const got = await reader().get(); LP.index = was; LP.hits.length = n; return [...(got.entries?.values() ?? [])].map((e) => e.featured); };
     eq([await stars(ENTRY('jira'), ENTRY('notes', '1.0.0', { featured: true })), await stars(ENTRY('jira'), ENTRY('notes'))], [[false, true], [true, true]], 'a list that features one features that one; a list that features none features them all');
     eq(await stars(ENTRY('jira'), ENTRY('wide', '1.0.0', { featured: true, size: ARCHIVE_MOST + 1 })), [true], 'and so does one whose featured entry is not listed');
@@ -708,7 +732,6 @@ try {
       ['a zip cut off', plain.subarray(0, plain.length - 30), 'That is not a zip file.'],
       ['what is no zip', Buffer.from('hello'), 'That is not a zip file.'],
       ['nothing', Buffer.alloc(0), 'That is not a zip file.'],
-      ['a connector of 64 MB', zipOf(swap('connector.js', { data: Buffer.alloc(64 * 1024 * 1024) })), 'The connector, connector.js, is larger than 4 MB.'],
       ['an addon.json over 256 KB', zipOf(swap('addon.json', { data: `${JSON.stringify(MAN())}${' '.repeat(256 * 1024)}` })), 'addon.json is larger than 256 KB.'],
       ['an addon.json that is not JSON', zipOf(swap('addon.json', { data: '{' })), 'addon.json is not JSON.'],
       ['a manifest that is not in order', zipOf(entriesOf(filesOf({ version: '1.2' }))), 'version is not three numbers, as in 1.2.3.'],
@@ -718,6 +741,14 @@ try {
       const r = await sendFile(zip);
       eq([code(r), r.body.detail], [[409, 'addon_invalid'], detail], `${what}: addon_invalid`);
     }
+    // One file over the 4 MB: 413 with its name, which the page says; a body over the 13 MB is 413 with none.
+    const past = Buffer.alloc(4 * 1024 * 1024 + 1);
+    for (const [what, sent, file] of [
+      ['a zip with a connector of 64 MB', sendFile(zipOf(swap('connector.js', { data: Buffer.alloc(64 * 1024 * 1024) }))), 'connector.js'],
+      ['a zip with a view a byte over 4 MB, in a folder of its own', sendFile(zipOf(entriesOf({ ...files, 'view.html': past }, 'sample-main/'))), 'view.html'],
+      ['a zip whose addon.json is over 4 MB', sendFile(zipOf(swap('addon.json', { data: past }))), 'addon.json'],
+      ['a folder with a connector a byte over 4 MB', sendFolder({ ...files, 'connector.js': past }), 'connector.js'],
+    ]) { const r = await sent; eq([code(r), r.body.file, r.body.detail ?? null], [[413, 'too_large'], file, null], `${what}: 413 too_large, with that file's name`); }
     for (const [what, zip] of [
       ['two folders at the top', zipOf([...entriesOf(files, 'one/'), { name: 'two/x', data: 'x' }])],
       ['one folder and a file beside it', zipOf([...entriesOf(files, 'one/'), { name: 'x', data: 'x' }])],
@@ -762,6 +793,7 @@ try {
 
     // The limit on the body, a byte each side, and while it is still coming.
     eq(FILE_MOST, 13 * 1024 * 1024, '13 MB at most');
+    eq('file' in (await sendFile(Buffer.alloc(FILE_MOST + 1))).body, false, 'and names no file: it is the whole that is too big');
     eq([code(await sendFile(Buffer.alloc(FILE_MOST))), code(await sendFile(Buffer.alloc(FILE_MOST + 1)))], [[409, 'addon_invalid'], [413, 'too_large']], 'a body of exactly that is read (and is no zip); one a byte larger is 413 too_large');
     /** A body sent a piece at a time, never finished: what is answered, and after how many bytes. */
     const drip = (headers, first) => new Promise((ok) => {
@@ -1152,6 +1184,7 @@ try {
   console.log('\nthe public list: nothing is read until it is opened');
   {
     eq(LS.hits.length, 0, 'through every row above (a board started, hosts registered, add-ons added, set, called and replaced) the board asked the list nothing');
+    eq([(await get('/api/addons/list?held=1')).body, LS.hits.length], [{ list: null, code: 'not_read' }, 0], 'the copy it holds, before there is one: not_read, and the list is not asked');
     eq(LS.hits.length, 0, 'through every row above (a board started, hosts registered, add-ons chosen, added, set, called and removed) the board asked the list nothing');
     LS.index = { index: 1, addons: [ENTRY('jira'), ENTRY('Bad'), ENTRY('sample', '2.0.0'), ENTRY('future', '1.0.0', {}, { compatibility: { orchestratinator: '>=99.0.0' }, icon: undefined, sites: undefined, server: undefined, user_config: undefined, view: { entry_point: 'view.html', scope: 'board' } }), ENTRY('jira', '3.0.0', { archive: 'x.tgz' })] };
     const r = await get('/api/addons/list');
@@ -1170,6 +1203,8 @@ try {
       'one whose id is added from a file: what it would replace and on which computer, never an update, its plain settings as they are and its sensitive one not to be kept');
     eq([third.needs, third.icon, third.asks_floors, third.says], ['99.0.0', null, false, [{ kind: 'window' }]], 'one that needs a later board says which, and a view for the whole board asks for no floors');
     const again = await get('/api/addons/list');
+    const kept = await get('/api/addons/list?held=1');
+    eq([kept.cache, kept.body, LS.hits.length], ['no-store', again.body, 1], 'and asked for the copy it holds (held=1), the same');
     eq([LS.hits.length, again.body.read_at], [1, r.body.read_at], 'opened again inside its 10 minutes: the same read, and the list is not asked');
   }
 
@@ -1180,7 +1215,7 @@ try {
     const listHits = LS.hits.length;
     const SUM = 'a'.repeat(64);
     const eight = [
-      ['GET', '/api/addons'], ['GET', '/api/addons/list'], ['POST', '/api/addons/add', { host_id: 'studio', list: 'jira', sha256: SUM, floors: 'all' }], ['POST', '/api/addons/file', { files: b64(filesOf()) }], ['POST', '/api/addons/add', { host_id: 'studio', file: SUM, floors: 'all' }],
+      ['GET', '/api/addons'], ['GET', '/api/addons/list'], ['GET', '/api/addons/list?held=1'], ['POST', '/api/addons/add', { host_id: 'studio', list: 'jira', sha256: SUM, floors: 'all' }], ['POST', '/api/addons/file', { files: b64(filesOf()) }], ['POST', '/api/addons/add', { host_id: 'studio', file: SUM, floors: 'all' }],
       ['POST', '/api/addons/set', { id: 'sample', on: false }], ['POST', '/api/addons/check', { id: 'sample' }], ['POST', '/api/addons/remove', { id: 'sample' }],
       ['POST', '/api/addons/signin', { id: 'sample' }],
       ['GET', '/api/addons/view?id=sample'], ['POST', '/api/addons/call', { id: 'sample', tool: 'search', arguments: {} }],

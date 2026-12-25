@@ -201,7 +201,7 @@ async function publish(version, over = {}) {
     rmSync(`${ROOT}/add-ons/${m.id}`, { recursive: true, force: true });
     mkdirSync(`${ROOT}/add-ons/${m.id}`, { recursive: true });
     writeFileSync(archive, bytes);
-    writeFileSync(`${ROOT}/index.json`, `${JSON.stringify({ index: 1, addons: [{ id: m.id, name: m.name, version, description: m.description, author: m.author, license: m.license, icon: readFileSync(`${from}/${m.icon}`, 'utf8'), sites: m.sites ?? [], server: true, tools: m.server.tools.length, view: true, compatibility: m.compatibility, path: `add-ons/${m.id}`, archive: `${m.id}-${version}.tgz`, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }] }, null, 2)}\n`);
+    writeFileSync(`${ROOT}/index.json`, `${JSON.stringify({ index: 1, addons: [{ manifest: m, icon: readFileSync(`${from}/${m.icon}`, 'utf8'), path: `add-ons/${m.id}`, archive: `${m.id}-${version}.tgz`, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }] }, null, 2)}\n`);
   }
   return { sha256: createHash('sha256').update(readFileSync(archive)).digest('hex'), tools: m.server.tools.length, from };
 }

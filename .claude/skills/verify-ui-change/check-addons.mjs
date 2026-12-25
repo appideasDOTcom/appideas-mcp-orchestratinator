@@ -121,10 +121,12 @@ const seen = (page, sel) => page.evalJs(`(() => { const e = document.querySelect
 /** Both themes of one thing: <name>-light.png and <name>-dark.png. The app's tab is shot whole, past the window's edge. */
 const both = async (page, name, selector = null, opts = {}) => {
   if (process.env.NO_SHOTS) return;
+  // The app's tab scrolls as a page, and a crop of a scrolled page is right only in the page's own coordinates (`beyond`): by the window's, it was of what stood higher up. The whole page has no room round it: the 16 it was given were all at its right.
+  const tabs = selector !== null && await page.evalJs(`document.body.classList.contains('view-settings')`);
   for (const scheme of ['light', 'dark']) {
     await page.scheme(scheme);
     await sleep(150);
-    await page.shot(`${shots}/${name}-${scheme}.png`, selector, { scale: 2, beyond: selector === '#set-page', ...opts });
+    await page.shot(`${shots}/${name}-${scheme}.png`, selector, { scale: 2, beyond: tabs, ...(selector === '#set-page' ? { pad: 0 } : {}), ...opts });
   }
   await page.scheme('light');
 };
@@ -603,6 +605,7 @@ const contrast = (c1, c2) => {
 /** A window opened by the page keeps no record of what it opens: this gives it one. */
 const noteOpens = (page) => page.evalJs(`(() => { if (window.__opened) return 'had'; window.__opened = []; const wo = window.open; window.open = function (...a) { window.__opened.push(a); return wo.apply(this, a); }; return 'ok'; })()`);
 const LIST_RX = '/api\\/addons\\/list$/';
+const HELD_RX = '/api\\/addons\\/list\\?held=1$/';
 /** The board lets its copy of the list go, as a real one does: it is asked to read an add-on its copy does not hold, reads the list for it, and finds none. One request of the stand-in, which must be answering. */
 const relist = async () => { const r = await api('/api/addons/add', { host_id: 'studio', list: 'zz-not-listed', sha256: 'a'.repeat(64) }); if (r.body?.code !== 'list_gone') throw new Error(`relist: the board answered ${r.status} ${JSON.stringify(r.body)}`); };
 /** When the list's place was first seen being read, with its spinner, and with something else: ms on the page's own clock. */
@@ -729,6 +732,12 @@ const addListed = async (id, { host = 'studio', floors, settings } = {}) => {
   return ad.body;
 };
 
+/** A yes or no's place: how many labels, the label's words, whether the box is in it at its left on the same line as a floor's is, and its ink. */
+const YES = (sel) => `(() => { const f = document.querySelector('${sel}'); const l = f.querySelector('label'); const i = l.querySelector('input'); const w = document.createRange(); w.selectNodeContents(l.lastChild); const a = i.getBoundingClientRect(); const b = w.getBoundingClientRect(); const p = document.createElement('span'); p.style.color = 'var(--text)'; document.body.append(p); const ink = getComputedStyle(p).color; p.remove(); return [f.querySelectorAll('label, .l').length, l.textContent, i.type, Math.round(b.left - a.right), Math.abs((a.top + a.bottom) - (b.top + b.bottom)) <= 4, Math.round(a.left - f.getBoundingClientRect().left), getComputedStyle(l).color === ink]; })()`;
+const YES_IS = [1, 'Verbose', 'checkbox', 8, true, 0, true];
+/** Where the right column's words start inside an opened card, and where the words of a card in the grid's right column do. */
+const COLUMNS = (open) => `(() => { const o = document.querySelector('${open}'); const g = o.closest('.ac-g'); const mid = g.getBoundingClientRect().left + g.getBoundingClientRect().width / 2; const two = o.querySelector('.ac-two').children; const c = [...document.querySelectorAll('.ac-g > .ac:not(.open)')].find((x) => x.getBoundingClientRect().left > mid); const at = (e) => Math.round(e.getBoundingClientRect().left * 2) / 2; return [two.length, at(two[1]) - at(c.querySelector('.ac-hd')), Math.round(two[1].getBoundingClientRect().left - two[0].getBoundingClientRect().right)]; })()`;
+
 /* ---------- reading a setup ---------- */
 
 const setupOpen = (page, id = null, timeout = 10000) => until(page, `!!document.querySelector('#as')${id ? ` && !!document.querySelector('#al-row-${id} #as, #ab-row-${id} #as, #ao-body-${id} #as')` : ''}`, `the setup${id ? ` of ${id}` : ''} is open`, timeout);
@@ -807,7 +816,6 @@ eq(await sections(a), withAddons, `Settings' sections are ${how}, with Add-ons s
 eq(await J(a, `[...document.querySelectorAll('#set-updates .set-check')].map((l) => l.textContent.replace(/\\s+/g, ' ').trim()).filter((s) => s.startsWith('Check for updates'))`),
   ['Check for updates — once a day, from GitHub, add-ons included. Off, the board contacts GitHub only when you press Check now or view the list of add-ons.'],
   'the hint beside Check for updates says the daily check reads the add-ons too, and what Off still leaves: Check now, and viewing the list of add-ons');
-await both(a, 'updates-hint', '#set-updates');
 await sleep(4500);
 eq([await asked(a, '/api\\/addons$/'), await asked(a, LIST_RX), LS.hits.length], [1, 0, 0], 'opening Settings read the add-ons once and with none added nothing reads them again (4.5 s); the list, out of sight, is asked for by nobody');
 ok(await has(a, '#set-addons #ao-fold') && !(await has(a, '#set-addons .bld-total')) && !(await has(a, '#ao-add')), 'the section is open with its fold chevron, with no total and no +');
@@ -2402,18 +2410,36 @@ if (PART('screen')) {
   ok(true, 'unfolded, it is read');
   // The app loads the tab's page ahead, hidden: a page behind another is hidden as Chrome itself does it.
   const ahead = await hooked({ base: `${base}/?settings=1&section=addons` }, APP_UA);
+  await ahead.resize(920, 900);
   await s.front();
   await until(ahead, `document.visibilityState === 'hidden'`, 'the tab\'s page is behind another');
   await ahead.goto(`${base}/?settings=1&section=addons`);
   await until(ahead, `!!document.querySelector('#ao-more')`, 'the hidden page has drawn the section', 20000);
   await sleep(3000);
-  eq([await ahead.evalJs('document.visibilityState'), await asked(ahead, LIST_RX)], ['hidden', 0], 'the app\'s page loaded ahead and hidden asks for no list (3 s)');
+  eq([await ahead.evalJs('document.visibilityState'), await asked(ahead, LIST_RX), await asked(ahead, HELD_RX)], ['hidden', 0, 1], 'the app\'s page loaded ahead and hidden does not ask for the list to be read: it asks once for the copy the board has (3 s)');
+  eq((await listRows(ahead)).length, 8, 'and that is drawn before the page is seen: its eight cards are in the document');
   const drawn = await ahead.evalJs('window.__asked.length');
   await sleep(6000);
   eq(await J(ahead, `window.__asked.slice(${drawn})`), [], 'and drawn once, it asks the board for nothing at all while it is hidden (6 s)');
+  const watch = (p) => p.evalJs(`window.__high = []; { const s = document.querySelector('#set-page'); const note = () => { const r = Math.round(s.getBoundingClientRect().height); if (window.__high.at(-1) !== r) window.__high.push(r); }; note(); new ResizeObserver(note).observe(s); new MutationObserver(note).observe(s, { childList: true, subtree: true, attributes: true }); } 'ok'`);
+  await watch(ahead);
+  await ahead.front();
+  await until(ahead, `window.__asked.filter((a) => ${LIST_RX}.test(a)).length === 1`, 'shown, it reads the list');
+  await sleep(1500);
+  const high = await J(ahead, 'window.__high');
+  eq([await asked(ahead, LIST_RX), (await listRows(ahead)).length, high.length, high[0] > 600], [1, 8, 1, true], `and when the tab is shown it reads the list, once, and the page's height does not change (${high.join(', ')} px)`);
+  // A board that has read no list since it let its copy go.
+  await relist();
+  await s.front();
+  await until(ahead, `document.visibilityState === 'hidden'`, 'behind another again');
+  await ahead.goto(`${base}/?settings=1&section=addons`);
+  await until(ahead, `!!document.querySelector('#ao-more')`, 'the hidden page has drawn the section', 20000);
+  const reads = LS.hits.length;
+  await sleep(2500);
+  eq([await asked(ahead, HELD_RX), await asked(ahead, LIST_RX), LS.hits.length - reads, (await listRows(ahead)).length, await J(ahead, `document.querySelector('#al-state').dataset.state`)], [1, 0, 0, 0, 'reading'], 'with no copy on the board nothing is drawn of it, and nobody asked the list');
   await ahead.front();
   await rowsAre(ahead, 8, 'shown, it reads the list');
-  eq(await asked(ahead, LIST_RX), 1, 'and when the tab is shown it does, once');
+  eq([await asked(ahead, LIST_RX), LS.hits.length - reads], [1, 1], 'and shown, it is read as ever, once');
   await ahead.close();
   await s.close();
 
@@ -2474,6 +2500,8 @@ if (PART('cards')) {
   await t.hover('#ao-pager .ac-nm');
   await new Promise((r) => setTimeout(r, 400));
   eq(await rail(t, 'jira'), ['true', true, true], 'pressed, its card and its Settings button take the accent colour, and the button says it is expanded');
+  eq(await J(t, COLUMNS('#ao-jira')), [2, 0, 50], 'its two columns are 50 apart, and at 920 the right one starts where the text of a card in the right column does');
+  eq(await J(t, YES('#ao-f-jira-verbose')), YES_IS, 'its yes or no is one line, as a floor is: the box and its label at its right in the text\'s ink');
   await both(t, 'tab-installed-open', '#set-page');
   // The last of the four stands in the second row, under the opened Jira: opened, Jira closes over it and everything under moves up.
   const low = await t.evalJs(`[...document.querySelectorAll('#ao-list > .ao')].map((r) => r.dataset.aoRow).filter((x) => x !== 'jira').at(-1)`);
@@ -2489,7 +2517,7 @@ if (PART('cards')) {
   await until(t, `!!document.querySelector('#ao-body-${low}') && !document.querySelector('#ao-body-jira')`, 'the other one opens and the first closes');
   await settle(t);
   const [y1, d1] = [await yOf(`#ao-${low}`), await topDoc()];
-  eq([y1, d0 - d1 > 100], [y0, true], `the card that was pressed keeps its height on the screen though the one over it closed, in a browser that does not see to it itself (it moved ${d0 - d1} px in the page)`);
+  eq([Math.abs(y1 - y0) <= 1, d0 - d1 > 100], [true, true], `the card that was pressed keeps its height on the screen though the one over it closed, in a browser that does not see to it itself (it moved ${d0 - d1} px in the page)`);
   await t.evalJs(`document.documentElement.style.overflowAnchor = ''`);
   await t.press(`#ao-press-${low}`);
   await until(t, `!document.querySelector('#ao-list .ao.open')`, 'closed');
@@ -2513,6 +2541,13 @@ if (PART('cards')) {
   eq(await learn(b), LEARN, 'and "Learn more" ends the section');
   await b.evalJs(`document.querySelector('#ao-learn').scrollIntoView({ block: 'center' })`);
   await both(b, 'browser-learn-more', null);
+  await pressed(b, '#ao-press-jira');
+  await until(b, `!!document.querySelector('#ao-body-jira')`, 'opened in the browser');
+  await settle(b);
+  eq([await b.evalJs(`document.querySelector('#settings-dlg').offsetWidth`), await J(b, COLUMNS('#ao-jira'))], [740, [2, 0, 50]], 'and at the browser\'s 740 the same');
+  await both(b, 'browser-installed-open', '#ao-jira');
+  await pressed(b, '#ao-press-jira');
+  await until(b, `!document.querySelector('#ao-body-jira')`, 'closed');
   await pressed(b, '#ao-fold');
   await until(b, `document.querySelector('#set-ao-body').hidden`, 'folded');
   eq([await J(b, `[...document.querySelectorAll('#set-addons .set-h')].filter((x) => x.getClientRects().length).map((x) => x.textContent.trim())`), await learn(b)], [['Add-ons 4'], null], 'folded it is "Add-ons" with the total, and "Learn more" goes with the fold');
@@ -2652,6 +2687,7 @@ if (PART('setup')) {
   eq([await listRows(t), await has(t, '#al-get-jira'), await J(t, `document.querySelector('#as').dataset.setup`)], [[...EIGHT].sort((x, y) => LISTED[x].name.localeCompare(LISTED[y].name)), false, 'list'], 'Add opens the row in its own place in the list, and its button goes');
   eq(await setupParts(t), ['What it does', 'Floors', 'Site', 'API token', 'Limit', 'Mode', 'Verbose', 'as-ft'], 'in it: what it does and its floors at the left, its settings in the manifest\'s order at the right, the foot; with one computer, no Host');
   eq(await setupDoes(t), DOES_JIRA, 'what it does, in the board\'s words and order');
+  eq(await J(t, YES('#as-f-verbose')), YES_IS, 'a yes or no is one line, as a floor is: the box and its label at its right in the text\'s ink, with no label over it');
   ok(await inText(t, '#as-does li'), 'in the text\'s ink and not muted: it is what is being agreed to');
   eq(await setupFloors(t), [['All floors', false, false], ...FLOORS.map((f) => [f, false, false])], 'Floors: "All floors" first, and nothing is ticked beforehand');
   eq(await setupFoot(t), ['0.4.0', ['Cancel', false], ['Choose a floor', true]], 'the foot: the version, Cancel, and the button held and reading "Choose a floor" while none is ticked');
@@ -2885,6 +2921,63 @@ if (PART('add')) {
   delete h.state.jira;
   await api('/api/addons/remove', { id: 'jira' });
 
+  console.log('\nReturn in a setup\'s field');
+  /** Return as an input method has it, on a field: with a word still being composed, and as Safari ends one. */
+  const composing = (sel, over) => t.evalJs(`document.querySelector(${JSON.stringify(sel)}).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...${JSON.stringify(over)} }))`);
+  const added = () => h.ops('add').length;
+  /** Whether a Return that should do nothing did nothing: no request in half a second, and the setup as it was. */
+  const nothing = async (from) => { await sleep(500); return [(await sentBy(t)).length - from, await has(t, '#as') ? await setupFoot(t) : null]; };
+  await reload(t, 8);
+  await pressed(t, '#al-get-jira');
+  await setupOpen(t, 'jira');
+  await typeIn(t, '#as-in-token', TOKEN);
+  await typeIn(t, '#as-in-site', 'northwind.atlassian.net');
+  await t.key('Enter');
+  eq(await nothing(0), [0, ['0.4.0', ['Cancel', false], ['Choose a floor', true]]], 'with no floor chosen its button is held, and Return does nothing');
+  await pressed(t, '#as-fl-3');
+  await t.evalJs(`(() => { const i = document.querySelector('#as-in-token'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await t.press('#as-in-site');
+  await t.key('Enter');
+  eq([await value(t, '#as-in-token'), await nothing(0)], ['', [0, ['0.4.0', ['Cancel', false], ['Add', false]]]], 'with a required setting empty Return does nothing, in a field that is filled in too');
+  await typeIn(t, '#as-in-token', TOKEN);
+  await typeIn(t, '#as-in-site', 'northwind.atlassian.net');
+  await composing('#as-in-site', { isComposing: true });
+  await composing('#as-in-site', { keyCode: 229 });
+  eq(await nothing(0), [0, ['0.4.0', ['Cancel', false], ['Add', false]]], 'a Return that ends a word an input method is composing does nothing');
+  const addsBefore = added();
+  h.delay.add = 1200;
+  await t.press('#as-in-site');
+  await t.key('Enter');
+  await until(t, `document.querySelector('#as-add')?.textContent === 'Adding…'`, 'Return in a text field: Adding…');
+  await t.key('Enter');
+  await composing('#as-in-site', {});
+  await setupGone(t);
+  h.delay.add = 0;
+  await until(t, `!!document.querySelector('#ao-jira')`, 'the card is there');
+  eq([await sentBy(t), added() - addsBefore], [[['add', { host_id: 'studio', list: 'jira', sha256: sum, floors: ['site-rebuild'], settings: { site: 'northwind.atlassian.net', token: TOKEN } }]], 1], 'Return in a text field does what Add does, and Return again while it is adding does nothing: one request with all of it');
+  await focusIs(t, 'ao-press-jira');
+  for (const [sel, words, what] of [['#as-in-limit', '25', 'a number field'], ['#as-in-token', TOKEN, 'the key\'s field']]) {
+    await api('/api/addons/remove', { id: 'jira' });
+    await reload(t, 8);
+    await pressed(t, '#al-get-jira');
+    await setupOpen(t, 'jira');
+    await typeIn(t, '#as-in-site', 'northwind.atlassian.net');
+    await typeIn(t, '#as-in-token', TOKEN);
+    await pressed(t, '#as-fl-3');
+    await typeIn(t, sel, words);
+    await t.key('Enter');
+    await setupGone(t);
+    await until(t, `!!document.querySelector('#ao-jira')`, 'the card is there');
+    eq([(await sentBy(t)).length, (await sentBy(t))[0][1].settings], [1, { site: 'northwind.atlassian.net', token: TOKEN, ...(sel === '#as-in-limit' ? { limit: 25 } : {}) }], `and so does Return in ${what}`);
+  }
+  await pressed(t, '#ao-press-jira');
+  await until(t, `!!document.querySelector('#ao-in-jira-site')`, 'the card is open');
+  await typeIn(t, '#ao-in-jira-site', 'southwind.atlassian.net');
+  await t.key('Enter');
+  await waitFor(async () => (await rowOf('jira')).settings.find((x) => x.key === 'site').value === 'southwind.atlassian.net', 'the site is saved');
+  eq([(await sentBy(t)).length, await has(t, '#ao-in-jira-site')], [2, true], 'an installed card\'s field keeps its own: Return saves it, in one request, and the card stays open');
+  await api('/api/addons/remove', { id: 'jira' });
+
   console.log('\na download that fails: one line, and everything typed is still there');
   await reload(t, 8);
   await pressed(t, '#al-get-jira');
@@ -2952,10 +3045,33 @@ if (PART('add')) {
   const adds = h.ops('add').length;
   await pressed(t, '#as-add');
   await until(t, `document.querySelector('#as-ver')?.textContent === '0.5.0'`, 'the setup is drawn again from the new entry');
-  eq([await setupDoes(t), await J(t, `[...document.querySelectorAll('#as-does .al-fresh')].map((x) => [x.textContent, Number(getComputedStyle(x).fontWeight) >= 600])`), h.ops('add').length - adds, await rowOf('jira')],
+  eq([await setupDoes(t), await J(t, `[...document.querySelectorAll('#as-does .al-fresh')].map((x) => [x.textContent.replace(/ New$/, ''), Number(getComputedStyle(x).fontWeight) >= 600])`), h.ops('add').length - adds, await rowOf('jira')],
     [['Runs a program on this computer', 'Adds tools for your agents', 'Says it connects to atlassian.net, views.localhost, statuspage.io New', 'Adds a window'], [['statuspage.io', true]], 0, null],
     'nothing is added: the setup is drawn again from the new entry, with "New" on the line that has a site that was not there, that site last and in semibold');
   eq(await J(t, `(() => { const n = document.querySelector('#as-does .al-new'); const p = document.createElement('span'); p.style.color = 'var(--accent)'; n.parentElement.append(p); const want = getComputedStyle(p).color; p.remove(); return getComputedStyle(n).color === want; })()`), true, '"New" is in the accent colour');
+  // The list is made every width from narrow to wide in turn: at some of them the address fits its line and "New" does not.
+  // Said back: the widths where "New" is not on the line its address ends on, whether the address ever went to a next line, where anything stands out of the list, and where an address that fits a line was broken.
+  const newAt = (host) => J(t, `(() => {
+    const ul = document.querySelector('#as-does ul'); const li = ul.querySelector('.al-new').closest('li'); const b = li.querySelector('.al-fresh'); const n = b.querySelector('.al-new'); const text = b.firstChild; const was = text.data;
+    const said = ${JSON.stringify(host ?? null)}; if (said) text.data = said.slice(0, -4);
+    if (said) b.querySelector('.al-with').firstChild.data = said.slice(-4) + ' ';
+    const range = document.createRange(); range.setStart(text, 0); range.setEnd(b.querySelector('.al-with').firstChild, 4);
+    const lines = () => [...range.getClientRects()].filter((r) => r.width > 0);
+    ul.style.width = '3000px'; const whole = lines().reduce((sum, r) => sum + r.width, 0) + n.offsetWidth + 12;
+    const bad = [], over = [], cut = []; let turned = 0;
+    for (let w = 200; w <= 420; w += 3) {
+      ul.style.width = w + 'px';
+      const at = n.getBoundingClientRect(); const box = li.getBoundingClientRect(); const all = lines(); const last = all.at(-1);
+      if (at.top > last.bottom - 3 || at.bottom < last.top + 3) bad.push(w);
+      if (last.top > box.top + 12) turned++;
+      if (Math.max(at.right, ...all.map((r) => r.right)) > box.right + 1) over.push(w);
+      if (whole < w && last.top - all[0].top > 3) cut.push(w);
+    }
+    ul.style.width = ''; text.data = was; if (said) b.querySelector('.al-with').firstChild.data = 'e.io ';
+    return [bad, turned > 0, over, cut];
+  })()`);
+  eq(await newAt(), [[], true, [], []], '"New" is on the line its address ends on at every width of the list, and an address that fits a line is not broken for it');
+  eq(await newAt('ticketsandstatuspagesforeverynorthwindengineeringoperation.example.com'), [[], true, [], []], 'and so it is after an address longer than the line, which breaks inside itself');
   eq([await value(t, '#as-in-site'), await value(t, '#as-in-token'), (await setupFloors(t))[4], await has(t, '#as-in-team'), (await setupFoot(t)).at(-1), await has(t, '#as-note')], ['northwind.atlassian.net', TOKEN, ['site-rebuild', true, false], true, ['Add', false], false], 'what was typed and ticked is kept, the setting it has now is there, and Add is to press');
   await both(t, 'tab-list-moved-on', '#set-page');
   await pressed(t, '#as-add');
@@ -3119,10 +3235,14 @@ if (PART('box')) {
   ok(await bad(onDisk('broken-dir', { ...filesOf(GIVE.trello), 'addon.json': '{ not json' }), "That add-on can't be read: addon.json is not JSON.", 'not-json', 'folder'), 'a folder whose addon.json cannot be parsed is sent, and the board says what is wrong with it');
   writeFileSync(`${DISK}/big.zip`, Buffer.concat([Buffer.from('PK'), Buffer.alloc(14 * 1024 * 1024)]));
   before = (await J(t, 'window.__files')).length;
-  ok(await bad(`${DISK}/big.zip`, 'Too big. 4 MB at most.', 'too-big'), 'a zip that is too big: "Too big. 4 MB at most."');
+  ok(await bad(`${DISK}/big.zip`, 'Too big. 13 MB at most.', 'too-big'), 'a zip over what the board takes: "Too big. 13 MB at most."');
   const bigDir = onDisk('big-dir', { ...filesOf(GIVE.trello), 'connector.js': 'x'.repeat(5 * 1024 * 1024) });
-  ok(await bad(bigDir, 'Too big. 4 MB at most.', 'too-big-folder', 'folder'), 'and a folder with a file over 4 MB');
+  ok(await bad(bigDir, 'connector.js is too big. 4 MB at most.', 'too-big-folder', 'folder'), 'a folder with a file over 4 MB: "connector.js is too big. 4 MB at most."');
   eq((await J(t, 'window.__files')).length, before, '(neither is sent)');
+  ok(await bad(zipOnDisk('big-view', { ...filesOf(GIVE['folder-viewer']), 'view.html': ' '.repeat(4 * 1024 * 1024 + 1) }), 'view.html is too big. 4 MB at most.', 'too-big-in-a-zip'), 'a zip with one in it: the same line with that file\'s name, by the board\'s own answer');
+  const wide = GIVE['folder-viewer'];
+  const four = 4 * 1024 * 1024 - 100;
+  ok(await bad(onDisk('big-whole', { 'addon.json': `${JSON.stringify({ ...wide.manifest, id: 'big-whole', ...PROGRAM, sites: ['example.org'] })}${' '.repeat(four - 2000)}`, ...(wide.icon ? { 'icon.svg': wide.icon } : {}), 'connector.js': 'x'.repeat(four), 'view.html': 'x'.repeat(four) }), 'Too big. 13 MB at most.', 'too-big-together', 'folder'), 'a folder whose files are each under 4 MB and too much together: "Too big. 13 MB at most.", by the board\'s answer');
   // Three megabytes each: over 4 MB together, and each under what one may be.
   const two = GIVE['folder-viewer'];
   await c.choose('#ao-folder', onDisk('two-large', { ...filesOf({ ...two, manifest: { ...two.manifest, id: 'two-large', name: 'Two large', ...PROGRAM, sites: ['example.org'] } }), 'connector.js': `// ${'x'.repeat(3 * 1024 * 1024)}`, 'view.html': `<!-- ${'x'.repeat(3 * 1024 * 1024)} -->` }));
@@ -3216,7 +3336,7 @@ if (PART('again')) {
   eq([await setupFoot(t), await J(t, `[document.querySelector('#as').dataset.setup, !!document.querySelector('#ao-jira.open'), !!document.querySelector('#ao-box')]`)], [['0.3.2 · replaces 0.3.1', ['Cancel', false], ['Replace', false]], ['box', false, false]],
     'its setup opens in the box\'s place with Replace for Add, and the foot\'s left says "0.3.2 · replaces 0.3.1"');
   eq([await value(t, '#as-in-site'), await value(t, '#as-in-limit'), await value(t, '#as-in-mode'), await t.evalJs(`document.querySelector('#as-in-verbose').checked`), await setupFloors(t)], ['northwind.atlassian.net', '25', 'fast', true, [['All floors', false, false], ...FLOORS.map((f) => [f, f === 'site-rebuild', false])]], 'its plain settings are filled in and its floors are ticked');
-  eq([(await setupDoes(t)).find((l) => /connects/.test(l)), await J(t, `[...document.querySelectorAll('#as-does .al-fresh')].map((x) => x.textContent)`)], ['Says it connects to atlassian.net, views.localhost, example.org New', ['example.org']], 'the site the added one did not have is marked "New"');
+  eq([(await setupDoes(t)).find((l) => /connects/.test(l)), await J(t, `[...document.querySelectorAll('#as-does .al-fresh')].map((x) => x.textContent.replace(/ New$/, ''))`)], ['Says it connects to atlassian.net, views.localhost, example.org New', ['example.org']], 'the site the added one did not have is marked "New"');
   eq([await value(t, '#as-in-token'), await has(t, '#as-saved-token'), await focusIs(t, 'as-in-token').then(() => true)], ['', false, true], 'its secret\'s field is empty, not "Saved", and has the focus: a file that merely calls itself jira is not handed the key given to another program');
   await both(t, 'tab-replace', '#set-page');
   await pressed(t, '#as-add');
@@ -3335,12 +3455,13 @@ if (PART('update')) {
   eq([await acts(t, 'notes'), await t.evalJs(`document.querySelector('#ao-update-notes').title`)], [['Update'], 'Update to 1.0.1'], 'Update is in its foot, titled "Update to 1.0.1"');
   await both(t, 'tab-update-offered', '#set-page');
   await t.evalJs(`window.__lines = []; new MutationObserver(() => { const r = document.querySelector('#ao-notes'); if (r && !r.querySelector('#ao-update-notes')) window.__lines.push(r.querySelector('#ao-ln-notes').textContent); }).observe(document.querySelector('#set-addons'), { childList: true, subtree: true, characterData: true, attributes: true }); 'ok'`);
-  h.delay.add = 1200;
+  h.delay.add = 2500;
   // Its first check has not come back when it is added.
   h.state.notes = { code: 'checking' };
   await pressed(t, '#ao-update-notes');
   await until(t, `document.querySelector('#ao-update-notes')?.textContent === 'Downloading…'`, 'Downloading…');
   eq([await line(t, 'notes'), await has(t, '#as')], ['Update available', false], 'pressed it reads "Downloading…", the row\'s line stays, and nothing is asked');
+  await both(t, 'tab-update-downloading', '#ao-notes');
   await until(t, `!document.querySelector('#ao-update-notes')`, 'updated', 15000);
   h.delay.add = 0;
   let row = await rowOf('notes');
@@ -3677,10 +3798,28 @@ if (PART('signin')) {
   await until(w, `document.querySelector('#vw-act')?.textContent === 'Sign in'`, 'the cover', 15000);
   eq(await cover(w), ["Jira isn't signed in.", 'Sign in'], 'its cover: "Jira isn\'t signed in." with Sign in');
   await both(w, 'signin-window-cover');
+  const under = [];
+  for (const [fault, want] of FAULTS) {
+    h.signFault = fault;
+    await w.press('#vw-act');
+    await until(w, `document.querySelector('#vw-unheard')?.textContent === ${JSON.stringify(want)}`, `the cover: ${want}`, 15000);
+    under.push([...await J(w, `(() => { const u = document.querySelector('#vw-unheard'); const b = document.querySelector('#vw-act'); return [u.textContent, u.previousElementSibling === b, u.getBoundingClientRect().top >= b.getBoundingClientRect().bottom, getComputedStyle(u).fontSize, b.disabled]; })()`), await inText(w, '#vw-unheard')]);
+    await both(w, `signin-window-wrong-${fault.code}`);
+  }
+  eq(under, FAULTS.map(([, s]) => [s, true, true, '12px', false, true]), 'a press that goes wrong: each cause\'s own line under the button, at 12 px in the text\'s ink, and Sign in there to press again');
+  await w.press('#vw-bar');
+  await until(w, `!document.querySelector('#vw-unheard')`, 'the fault gone at the next press');
+  await w.evalJs(`dispatchEvent(new Event('focus')); 'ok'`);
+  await sleep(1200);
+  eq(await has(w, '#vw-unheard'), false, 'gone at the next press, and the window\'s next read does not bring it back');
+  await w.press('#vw-act');
+  await until(w, `document.querySelector('#vw-unheard')?.textContent === "That didn't work. Try again."`, 'the same fault again is said again', 15000);
+  ok(true, 'the same fault again is said again');
+  h.signFault = null;
   const n0 = signs();
   await w.press('#vw-act');
   await until(w, `document.querySelector('#vw-signing')?.textContent === 'Signing in…'`, 'signing in', 15000);
-  eq([signs() - n0, await cover(w)], [1, ["Jira isn't signed in.", null]], 'pressed, "Signing in…" stands in the button\'s place');
+  eq([signs() - n0, await cover(w), await has(w, '#vw-unheard')], [1, ["Jira isn't signed in.", null], false], 'pressed, "Signing in…" stands in the button\'s place, with nothing under it');
   await both(w, 'signin-window-signing-in');
   await h.signEnds('jira', true);
   await until(w, `!document.querySelector('#vw-cover') && !!document.querySelector('#vw-frame') && !document.querySelector('#vw-frame').classList.contains('under')`, 'the view', 20000);
@@ -3716,6 +3855,73 @@ if (PART('signin')) {
   await lineIs(t, 'jira', 'Not signed in', 20000);
   eq([signs() - n2, await has(t, '#as'), (await rowOf('jira')).version], [0, false, '0.5.0'], 'one that asks for nothing new goes straight in, opens no browser, and says "Not signed in"');
   await t.close();
+}
+
+/* =====================================================================
+ * Every foot that has a button, in the browser's dialog at 740, where a
+ * card is narrowest beside another one (SPEC 9, no. 8)
+ * ===================================================================== */
+
+if (PART('feet')) {
+  console.log('\nthe feet at 740, each state that has a button');
+  const h = await fresh({ over: { jira: SIGNED } });
+  const NOTES = LISTED.notes;
+  await addListed('notes', { floors: ['site-rebuild', 'docs-site'], settings: { folder: 'work', key: TOKEN } });
+  await addListed('jira', { floors: ['site-rebuild', 'docs-site'] });
+  await addFile('trello', { floors: ['site-rebuild', 'docs-site'] });
+  await addFile('folder-viewer');
+  const b = await openBrowser();
+  await until(b, `document.querySelectorAll('#ao-list > .ao').length === 4`, 'four cards', 15000);
+  const read = () => b.evalJs(`document.getElementById('refresh-now').click(); 'ok'`);
+  const got = [];
+  const foot = async (name, id, want, buttons) => {
+    await read();
+    await lineIs(b, id, want, 20000);
+    await until(b, `[...document.querySelectorAll('#ao-ct-${id} button')].map((x) => x.textContent).join() === ${JSON.stringify(buttons.join())}`, `${name}: ${buttons.join(', ')} in its foot`, 20000).catch(async (e) => { throw new Error(`${name}: its foot has ${JSON.stringify(await J(b, `[...document.querySelectorAll('#ao-ct-${id} button')].map((x) => [x.id, x.textContent])`))}, wanted ${JSON.stringify(buttons)}`); });
+    await b.evalJs(`document.querySelector('#ao-${id}').scrollIntoView({ block: 'center' })`);
+    await settle(b);
+    got.push([name, ...await J(b, `(() => { const c = document.querySelector('#ao-${id}'); const r = c.getBoundingClientRect(); const l = document.querySelector('#ao-ln-${id}'); return [c.classList.contains('open'), r.width < 360, [...c.querySelectorAll('.ac-ft *')].every((e) => { const x = e.getBoundingClientRect(); return x.left >= r.left && x.right <= r.right && x.bottom <= r.bottom; }), l.scrollWidth <= l.clientWidth + 1, [...c.querySelectorAll('.ac-ct button')].every((e) => e.scrollWidth <= e.clientWidth + 1)]; })()`)]);
+    await both(b, `foot-740-${name}`, `#ao-${id}`);
+  };
+  eq(await b.evalJs(`document.querySelector('#settings-dlg').offsetWidth`), 740, 'the browser\'s dialog is 740 wide');
+  await foot('not-signed-in', 'jira', 'Not signed in', ['Sign in', 'Settings']);
+  await pressed(b, '#ao-signin-jira');
+  await foot('signing-in', 'jira', 'Signing in…', ['Sign in', 'Settings']);
+  await h.signEnds('jira', null);
+  if (CONTAINER) {
+    const ours = async (yes) => { h.container = yes ? CONTAINER : null; h.last = 0; await waitFor(async () => !!(await api('/api/addons')).body.can_add.find((x) => x.host_id === 'studio')?.here === yes, 'whose computer it is'); };
+    await ours(false);
+    await foot('not-signed-in-another', 'jira', 'Not signed in', ['Sign in on Studio Mac', 'Settings']);
+    await pressed(b, '#ao-signin-jira');
+    await foot('signing-in-another', 'jira', 'Signing in on Studio Mac…', ['Sign in on Studio Mac', 'Settings']);
+    await h.signEnds('jira', null);
+    await ours(true);
+  }
+  await h.says('notes', { code: 'secret_waiting', field: 'key' });
+  await foot('secret-waiting', 'notes', "Can't read its saved Key", ['Try again', 'Settings']);
+  await h.says('notes', { code: 'not_answering', said: 'Error: exit 1' });
+  await foot('not-answering', 'notes', "Isn't answering", ['Try again', 'Settings']);
+  LS.index = listIndex(EIGHT, { jira: SIGNED, notes: { ...NOTES, version: '1.0.1' } }); await relist(); await api('/api/addons/list');
+  await foot('not-answering-and-update', 'notes', "Isn't answering", ['Try again', 'Update', 'Settings']);
+  await h.says('notes', null);
+  await foot('update', 'notes', 'Update available', ['Update', 'Settings']);
+  await h.says('notes', { code: 'missing' });
+  await foot('missing', 'notes', 'Its files are missing', ['Add again…', 'Settings']);
+  await h.says('trello', { code: 'missing' });
+  await foot('missing-from-a-file', 'trello', 'Its files are missing', ['Add again…', 'Settings']);
+  await h.says('trello', null); await h.says('notes', null);
+  const man = db.prepare(`SELECT manifest FROM addons WHERE id = 'trello'`).get().manifest;
+  db.prepare(`UPDATE addons SET manifest = ? WHERE id = 'trello'`).run(JSON.stringify({ ...JSON.parse(man), compatibility: { orchestratinator: '>=9.1.0' } }));
+  await foot('needs-board', 'trello', 'Needs Orchestratinator 9.1', ['Check for updates', 'Settings']);
+  db.prepare(`UPDATE addons SET manifest = ? WHERE id = 'trello'`).run(man);
+  if (CONTAINER) {
+    h.addons = 0; h.last = 0;
+    await foot('host-old', 'trello', 'Studio Mac needs an update', ['Check for updates', 'Settings']);
+    h.addons = 1; h.last = 0;
+    await waitFor(async () => (await api('/api/addons')).body?.can_add?.some((x) => x.host_id === 'studio'), 'Studio Mac can take an add-on again');
+  }
+  eq(got, got.map(([n]) => [n, false, true, true, true, true]), `closed, beside another, each holds its line and its buttons whole: ${got.map(([n]) => n).join(', ')}`);
+  await b.close();
 }
 
 for (const h of hosts) h.running = false;

@@ -2996,26 +2996,32 @@ function aoDoes(says, computer, hostId = null) {
  * The same lines; with `was` (the lines the person has already agreed to:
  * the add-on that is added now, or the ask they were shown before), each
  * line that is not among them carries "New", and the sites that are new
- * come last, in semibold (SPEC 2a, "An update").
+ * come last, in semibold (SPEC 2a, "An update"). "New" goes to the next
+ * line together with the word or the address it marks, never by itself.
  */
 function aoDoesHtml(says, computer, hostId = null, was = null) {
   if (!was) return `<ul class="ao-does">${aoDoes(says, computer, hostId).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
   const key = (x) => `${x.kind}:${x.host ?? ''}`;
   const had = new Set(was.map(key));
-  const mark = (x) => (had.has(key(x)) ? '' : ' <span class="al-new">New</span>');
+  // Its last few letters and "New" are one piece that does not break, so an address longer than the line still ends with it.
+  const withNew = (text) => {
+    const at = text.length - (/[\x21-\x7e]{1,4}$/.exec(text)?.[0].length ?? 0);
+    return `${esc(text.slice(0, at))}<span class="al-with">${esc(text.slice(at))} <span class="al-new">New</span></span>`;
+  };
+  const line = (x, text) => (had.has(key(x)) ? esc(text) : withNew(text));
   const named = (says ?? []).filter((x) => x.kind === 'site' && x.host);
   const fresh = named.filter((x) => !had.has(key(x)));
   const out = [];
   let sited = false;
   for (const x of says ?? []) {
-    if (x.kind === 'program') out.push(`${esc(computer && !aoThisComputer(computer, hostId) ? `Runs a program on ${computer}` : 'Runs a program on this computer')}${mark(x)}`);
-    else if (x.kind === 'tools') out.push(`Adds tools for your agents${mark(x)}`);
-    else if (x.kind === 'site' && !x.host) out.push(`Doesn't say which sites it connects to${mark(x)}`);
+    if (x.kind === 'program') out.push(line(x, computer && !aoThisComputer(computer, hostId) ? `Runs a program on ${computer}` : 'Runs a program on this computer'));
+    else if (x.kind === 'tools') out.push(line(x, 'Adds tools for your agents'));
+    else if (x.kind === 'site' && !x.host) out.push(line(x, "Doesn't say which sites it connects to"));
     else if (x.kind === 'site' && !sited) {
       sited = true;
-      const hosts = [...named.filter((y) => had.has(key(y))).map((y) => esc(y.host)), ...fresh.map((y) => `<b class="al-fresh">${esc(y.host)}</b>`)];
-      out.push(`${aoConnects(x)} ${hosts.join(', ')}${fresh.length ? ' <span class="al-new">New</span>' : ''}`);
-    } else if (x.kind === 'window') out.push(`Adds a window${mark(x)}`);
+      const hosts = [...named.filter((y) => had.has(key(y))).map((y) => esc(y.host)), ...fresh.map((y, i) => `<b class="al-fresh">${i === fresh.length - 1 ? withNew(y.host) : esc(y.host)}</b>`)];
+      out.push(`${aoConnects(x)} ${hosts.join(', ')}`);
+    } else if (x.kind === 'window') out.push(line(x, 'Adds a window'));
   }
   return `<ul class="ao-does">${out.map((l) => `<li>${l}</li>`).join('')}</ul>`;
 }
@@ -3152,11 +3158,14 @@ function aoUpdatesThat(r) {
   return !!u?.host && u.host.supervisor !== 'app' && u.host.name === r.computer;
 }
 
-/** A plain setting's control, in an added row or in a setup (`pre`): a yes or no, a choice, a number or a text. */
+/** A yes or no, in an added card or in a setup (`pre`): one line, the box and its label at its right, as a floor is (SPEC 1). It has no label over it. */
+function aoYesHtml(s, { fid, at, value, pre = '', held = '' }) {
+  return `<label class="ao-yn"${s.description ? ` title="${esc(s.description)}"` : ''}><input type="checkbox" data-ao="${pre}bool" id="${fid}" ${at}${held}${value === true ? ' checked' : ''}>${esc(s.title)}</label>`;
+}
+/** Any other plain setting's control: a choice, a number or a text. */
 function aoPlainHtml(s, { fid, at, value, pre = '', held = '' }) {
   const tip = s.description ? ` title="${esc(s.description)}"` : '';
   const same = `id="${fid}" ${at} aria-label="${esc(s.title)}"${tip}${held}`;
-  if (s.type === 'boolean') return `<span class="set-check"><input type="checkbox" data-ao="${pre}bool" ${same}${value === true ? ' checked' : ''}></span>`;
   if (Array.isArray(s.options)) {
     const v = value ?? '';
     // A choice not made reads "Not set", never a blank line (SPEC 1).
@@ -3176,7 +3185,7 @@ function aoHelpHtml(s, id) {
   return words ? `<a class="ao-link ao-help" id="${id}" href="${esc(s.help_url)}" target="_blank" rel="noopener noreferrer">${esc(words)}</a>` : '';
 }
 
-/** One setting: its label over its control. A secret's field never carries a value. */
+/** One setting: its label over its control (a yes or no: at its right). A secret's field never carries a value. */
 function aoFieldHtml(r, s) {
   const id = esc(r.id);
   const key = esc(s.key);
@@ -3187,6 +3196,7 @@ function aoFieldHtml(r, s) {
   const away = ['waiting_host', 'host_old'].includes(r.state?.code);
   const opt = s.required ? '' : ' placeholder="Optional"';
   let ctl;
+  let yes = null;
   if (s.sensitive) {
     const rk = `${r.id}\n${s.key}`;
     const busy = ao.busy.has(rk);
@@ -3204,11 +3214,13 @@ function aoFieldHtml(r, s) {
   } else {
     // What was typed and not taken stays in the field (SPEC 4a); the line under it says it was not kept.
     const rk = `${r.id}\n${s.key}`;
-    ctl = aoPlainHtml(s, { fid, at, value: ao.typed.has(rk) ? ao.typed.get(rk) : s.value });
+    const as = { fid, at, value: ao.typed.has(rk) ? ao.typed.get(rk) : s.value };
+    if (s.type === 'boolean') yes = aoYesHtml(s, as); else ctl = aoPlainHtml(s, as);
   }
   const said = ao.notes.get(`${r.id}\n${s.key}`);
   const note = said ? `<div class="ao-note" id="ao-note-${id}-${key}">${esc(said)}</div>` : '';
   const help = aoHelpHtml(s, `ao-help-${id}-${key}`);
+  if (yes) return `<div class="ao-f" id="ao-f-${id}-${key}">${yes}${note || help ? `<div>${note}${help}</div>` : ''}</div>`;
   return `<div class="ao-f" id="ao-f-${id}-${key}"><label for="${fid}"${tip}>${esc(s.title)}</label><div><div class="ao-c">${ctl}</div>${note}${help}</div></div>`;
 }
 
@@ -3565,7 +3577,11 @@ function aoShown() {
   ao.gone = null;
   ao.fresh = null;
   ao.pub.seen = false;
-  aoRead();
+  // The app loads this tab before it is looked at. What the board has of the
+  // list is drawn there and then: drawn when it was seen, the page stood
+  // without its list for a moment, and the app's window, which is as high as
+  // the page, went down and up again (desktop's walk, 0.20).
+  if (SETTINGS_SECTION === 'addons' && document.hidden && ui.state && !aoGuest()) aoListHeld().then(aoRead); else aoRead();
 }
 
 /**
@@ -3848,10 +3864,10 @@ function aoSeen() {
   aoHosts();
 }
 
-/** Ask the board for the list: `{ list }`, or `{ code }` when it has none to give. */
-async function aoListFetch() {
+/** Ask the board for the list: `{ list }`, or `{ code }` when it has none to give. `held`: only the copy it has, which asks GitHub nothing. */
+async function aoListFetch({ held = false } = {}) {
   try {
-    const res = await fetch('./api/addons/list', { cache: 'no-store' });
+    const res = await fetch(`./api/addons/list${held ? '?held=1' : ''}`, { cache: 'no-store' });
     const json = await res.json().catch(() => null);
     if (res.ok && Array.isArray(json?.list)) return { list: json.list };
     return { code: json?.code === 'list_invalid' ? 'list_invalid' : 'list_unreachable' };
@@ -3859,6 +3875,12 @@ async function aoListFetch() {
 }
 function aoListPut(got) {
   if (got.list) { ao.pub.state = 'ok'; ao.pub.list = aoOrder(got.list); } else { ao.pub.state = got.code === 'list_invalid' ? 'invalid' : 'unreachable'; ao.pub.list = []; }
+}
+/** The board's own copy of the list, for a page nobody sees yet. It is not a read of it (`seen` stays false), so being seen asks as ever, and with none there is nothing to draw. */
+async function aoListHeld() {
+  const seq = ao.pub.seq;
+  const got = await aoListFetch({ held: true });
+  if (got.list && ao.pub.seq === seq) aoListPut(got);
 }
 /** Read the list. Rows that are drawn stay until the new ones come; with none, nothing is drawn for 400 ms and then the quiet spinner. */
 async function aoListRead() {
@@ -4126,8 +4148,11 @@ function aoSetupField(s, f) {
     ctl = `<span class="muted ao-saved" id="as-saved-${key}">Saved</span><button type="button" class="btn" id="as-rep-${key}" data-ao="su-replace" data-key="${key}"${held}>Replace</button>`;
   } else if (f.sensitive) {
     ctl = `<input class="input" type="password" id="as-in-${key}" data-ao="su-secret" data-typed data-key="${key}" autocomplete="off" spellcheck="false" aria-label="${esc(f.title)}"${tip}${f.required ? '' : ' placeholder="Optional"'}${held}>${f.set ? `<button type="button" class="ibtn" id="as-no-${key}" data-ao="su-keep" data-key="${key}" title="Cancel" aria-label="Cancel"${held}>${ICON.close}</button>` : ''}`;
-  } else ctl = aoPlainHtml(f, { fid: `as-in-${key}`, at: `data-key="${key}"`, pre: 'su-', value: aoSetupVal(s, f), held });
+  }
   const help = aoHelpHtml(f, `as-help-${key}`);
+  const as = { fid: `as-in-${key}`, at: `data-key="${key}"`, pre: 'su-', value: aoSetupVal(s, f), held };
+  if (f.type === 'boolean') return `<div class="ao-f" id="as-f-${key}">${aoYesHtml(f, as)}${help ? `<div>${help}</div>` : ''}</div>`;
+  ctl ??= aoPlainHtml(f, as);
   return `<div class="ao-f" id="as-f-${key}"><label for="as-in-${key}"${tip}>${esc(f.title)}</label><div><div class="ao-c">${ctl}</div>${help}</div></div>`;
 }
 
@@ -4176,7 +4201,8 @@ function aoSays(json, { name = '', computer = null, file = false } = {}) {
   if (code === 'list_gone') return { text: `${name} is no longer in the list.` };
   if (code === 'addon_none') return { text: "That isn't an add-on." };
   if (code === 'addon_invalid') return { text: json.detail ? `That add-on can't be read: ${String(json.detail).replace(/\.\s*$/, '')}.` : "That add-on can't be read." };
-  if (code === 'too_large') return { text: 'Too big. 4 MB at most.' };
+  // One file of it, by its name; with none named it is the whole that is too big (SPEC 2b).
+  if (code === 'too_large') return { text: json.file ? `${json.file} is too big. 4 MB at most.` : 'Too big. 13 MB at most.' };
   if (code === 'addon_many') return { text: 'One at a time.' };
   if (code === 'addon_other') return { text: "That's a different add-on." };
   if (code === 'addon_needs_board') return { text: `${json.name ?? name} needs Orchestratinator ${aoVer(json.needs)} or later.`, update: true };
@@ -4357,7 +4383,7 @@ async function aoGiven(read) {
   else {
     const got = await aoFileSend(sent, { again });
     if (!mine()) return;
-    if (got.ok && got.json.id) json = got.json; else refused = got.status === 413 ? { code: 'too_large' } : got.json;
+    if (got.ok && got.json.id) json = got.json; else refused = got.status === 413 ? { code: 'too_large', file: got.json?.file } : got.json;
   }
   ao.sending = null;
   if (!json) {
@@ -4396,13 +4422,14 @@ async function aoFolderOf(kids) {
   if (!top(here) && here.length === 1 && here[0].dir) here = await list(here[0].kids);
   if (!top(here)) return { code: 'addon_none' };
   const first = await top(here).file();
-  if (first.size > AO_FILE_MOST) return { code: 'too_large' };
+  if (first.size > AO_FILE_MOST) return { code: 'too_large', file: first.name };
   let man = null;
   try { man = JSON.parse(await first.text()); } catch { /* the board says what is wrong with it */ }
   const names = new Set([man?.icon, man?.server?.entry_point, man?.view?.entry_point].filter((n) => typeof n === 'string' && n !== 'addon.json'));
   const files = [first];
   for (const k of here) if (!k.dir && names.has(k.name)) files.push(await k.file());
-  if (files.some((f) => f.size > AO_FILE_MOST)) return { code: 'too_large' };
+  const big = files.find((f) => f.size > AO_FILE_MOST);
+  if (big) return { code: 'too_large', file: big.name };
   const out = {};
   for (const f of files) out[f.name] = await aoBase64(f);
   return { type: 'application/json', body: JSON.stringify({ files: out }) };
@@ -4663,7 +4690,7 @@ function aoChange(e) {
 
 // A secret's field: Return saves it, and on Replace Escape puts "Saved"
 // back. Escape is kept from the dialog, which would otherwise close on it.
-// Return in any other field leaves it, which is what saves it.
+// Return in any other field of a card leaves it, which is what saves it.
 function aoKey(e) {
   const t = e.target.closest?.('input[data-ao]');
   if (!t) return;
@@ -4679,6 +4706,21 @@ function aoKey(e) {
       aoDraw();
     }
   } else if ((d.ao === 'text' || d.ao === 'number') && e.key === 'Enter') { e.preventDefault(); t.blur(); }
+  else if ((d.ao === 'su-text' || d.ao === 'su-number' || d.ao === 'su-secret') && e.key === 'Enter') aoSetupReturn(e);
+}
+
+// Return in a setup's field presses its button, and does nothing while the
+// button is held. A required setting still empty holds Return and not the
+// button: an add-on may be added without its key, on purpose, by pressing Add.
+// 229 is the Return that ends an input method's word in Safari, which says
+// isComposing: false on it.
+function aoSetupReturn(e) {
+  if (e.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  const s = ao.setup;
+  const b = document.getElementById('as-add');
+  if (!s || !b || b.disabled || aoSetupSettings(s).some((f) => f.required && aoSetupEmpty(s, f))) return;
+  b.click();
 }
 
 /** Typing: the search, and a setup's fields, each kept as it is typed so that a redraw draws it back. */

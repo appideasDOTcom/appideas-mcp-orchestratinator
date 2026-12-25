@@ -3003,7 +3003,8 @@ body:not(.view-settings) .am-h .set-h { color: var(--needs-muted); }
 .ac .btn.dg:hover:not(:disabled) { background: var(--block); color: var(--on-block); }
 /* Inside an opened one: two columns, or one under the other where they do not fit. */
 .ac-in { padding: 14px 16px 16px; border-top: 1px solid var(--border); display: grid; gap: 14px; font-size: 12.5px; }
-.ac-two { display: grid; gap: 14px 28px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); align-items: start; }
+/* 50 apart: the right column then starts where the text of a card in the grid's right column does (the 16 between two cards, and each one's edge and 16 inside). */
+.ac-two { display: grid; gap: 14px 50px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); align-items: start; }
 .ac-two > div { display: grid; gap: 14px; min-width: 0; }
 .ac-end { display: flex; align-items: flex-start; gap: 8px; color: var(--needs-muted); font-size: 12px; }
 .ac-end > span:first-child { align-self: center; }
@@ -3033,9 +3034,9 @@ body:not(.view-settings) .am-h .set-h { color: var(--needs-muted); }
 .ao-c .input::placeholder { color: var(--needs-muted); opacity: 1; font-size: inherit; }
 .ao-c .ao-saved { flex: 1; }
 .ao-help { display: block; margin-top: 4px; }
-.ao-c .set-check { margin: 0; }
-/* The box's own margin would stand it right of the Floors boxes. */
-.ao-c .set-check input { margin: 0; }
+/* A yes or no is one line, as a floor is: the box, and its label at its right. */
+.ao-f > .ao-yn { display: flex; gap: 8px; align-items: center; color: var(--text); }
+.ao-yn input { flex: none; accent-color: var(--accent); margin: 0; }
 /* Held, a button does not answer the pointer: `.btn:hover` reaches a disabled one too. */
 .set-addons .btn:disabled:hover { border-color: var(--border); color: var(--text); }
 .set-addons .btn.primary:disabled:hover { border-color: var(--accent); color: var(--accent); background: transparent; }
@@ -3062,6 +3063,7 @@ body:not(.view-settings) .am-h .set-h { color: var(--needs-muted); }
 /* What this version asks for that was not agreed to before. */
 .al-new { color: var(--accent); font-size: 11px; font-weight: 600; margin-left: 6px; }
 .al-fresh { font-weight: 600; }
+.al-with { white-space: nowrap; }
 
 /* The box for a zip or a folder (SPEC 2b), and the one line for what it was given and could not take. */
 .ad { margin-top: 20px; display: flex; align-items: center; gap: 8px; padding: 12px 14px; border: 1.5px dashed var(--border); border-radius: 10px; font-size: 12.5px; color: var(--needs-muted); }

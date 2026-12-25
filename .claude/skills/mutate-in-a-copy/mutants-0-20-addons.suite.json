@@ -2259,5 +2259,61 @@
   "src/addons.js",
   "      if (SIGNIN_ENDED.includes(ev.error)) return;\n",
   ""
+ ],
+ [
+  "0.20 sign-in: both-one-press-never-signs-in",
+  "addon-both",
+  "src/addons.js",
+  "    if (body.signin && store.getAddon(manifest.id)) await signIn(store.getAddon(manifest.id));\n",
+  ""
+ ],
+ [
+  "0.20 sign-in: both-host-says-signed-in-by-another-name",
+  "addon-both",
+  "host/addons.js",
+  "{ signed_in: r.sign === 'signed_in'",
+  "{ signedIn: r.sign === 'signed_in'"
+ ],
+ [
+  "0.20 sign-in: both-asked-by-another-op",
+  "addon-both",
+  "src/addons.js",
+  "await ask(row.host_id, 'signin', { id: row.id }",
+  "await ask(row.host_id, 'sign-in', { id: row.id }"
+ ],
+ [
+  "0.20 sign-in: both-remove-leaves-it-at-the-service",
+  "addon-both",
+  "host/addons.js",
+  "    const signed = !inst || isRemote(inst.manifest) ? await this.signIn.forget(id) : { ok: true };",
+  "    const signed = { ok: true };"
+ ],
+ [
+  "0.20 add-ons: held-reads-the-list",
+  "addons",
+  "src/addons.js",
+  "const r = req.query?.held === '1' ? list.held() ?? { code: 'not_read' } : await list.get();",
+  "const r = await list.get();"
+ ],
+ [
+  "0.20 add-ons: held-only-while-fresh",
+  "addons",
+  "src/addons.js",
+  "const r = req.query?.held === '1' ? list.held() ?? { code: 'not_read' } : await list.get();",
+  "const h = list.held();\n    const r = req.query?.held === '1' ? (h && Date.now() - h.at < 600_000 ? h : { code: 'not_read' }) : await list.get();"
+ ],
+ [
+  "0.20 add-ons: one-file-too-big-not-named",
+  "addons",
+  "src/addons.js",
+  "refuse(res, 413, 'too_large', { file: err.file })",
+  "refuse(res, 413, 'too_large')"
+ ],
+ [
+  "0.20 add-ons: one-file-too-big-said-of-its-manifest",
+  "addons",
+  "src/addon-file.js",
+  "  for (const name of [obj?.icon, obj?.server?.entry_point, obj?.view?.entry_point]) small(name);\n",
+  ""
  ]
 ]

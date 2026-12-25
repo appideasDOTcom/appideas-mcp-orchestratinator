@@ -69,6 +69,7 @@
     madeFor: null,    // the row's version when that frame was made
     ready: false,     // the view has said `ready`
     silent: false,    // READY_MS passed with no word, or the view went somewhere else
+    heard: null,      // how a sign-in went wrong, once a press here has put its line away
     unheard: null,    // { act, text }: the line under a cover's button for a press that was not taken (Try again, Turn on)
     checking: null,   // when the state was first read as checking
     slow: false,      // SPIN_MS passed with no word
@@ -134,6 +135,17 @@
     from ??= getJson('./api/state').then((r) => { if (!r.ok) throw new Error('state'); st.remote = r.json.viewer?.remote === true || r.json.viewer?.role === 'guest'; draw(); }).catch(() => { from = null; });
   }
 
+  /** Why a sign-in did not come about, until the next press in this window: the words of SPEC 2c, as Settings has them (aoSignFault in app.js). */
+  function signFault(r) {
+    if (!r.signin_error || JSON.stringify(r.signin_error) === st.heard) return null;
+    const { code, host } = r.signin_error;
+    if (code === 'no_browser') return `${r.computer} couldn't open a browser.`;
+    if (host && code === 'sign_in_unsupported') return `${host} doesn't allow this sign-in.`;
+    if (host && code === 'site_not_named') return `Stopped. It led to ${host}, which ${r.name} doesn't name.`;
+    if (host && code === 'unreachable') return `Can't reach ${host}. Try again.`;
+    return "That didn't work. Try again.";
+  }
+
   const ver = (v) => String(v ?? '').replace(/^(\d+\.\d+)\.0$/, '$1');
 
   /**
@@ -155,7 +167,7 @@
       seenFrom();
       const line = `${name} isn't signed in.`;
       if (s.code === 'signing_in') return { line, wait: `Signing in${onWhich(r)}…` };
-      return st.remote === false ? { line, act: 'signin', word: `Sign in${onWhich(r)}` } : { line };
+      return st.remote === false ? { line, act: 'signin', word: `Sign in${onWhich(r)}`, wrong: signFault(r) } : { line };
     }
     if (s.code === 'needs_setting') {
       const l = label(s.field) ?? r.settings?.find((x) => x.required && !x.set)?.title ?? null;
@@ -238,6 +250,8 @@
     }
 
     const cover = coverOf();
+    // A press that was not taken, else how the sign-in went wrong.
+    const under = cover && st.unheard && st.unheard.act === cover.act ? st.unheard.text : cover?.wrong ?? null;
     const sig = cover ? JSON.stringify([cover, st.busy, st.unheard]) : null;
     if (sig !== st.coverSig) {
       st.coverSig = sig;
@@ -248,7 +262,7 @@
         el.id = 'vw-cover';
         el.innerHTML = `<svg class="lw-empty-bell" viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">${GLYPH}</svg><div class="lw-empty-title">${esc(cover.line)}</div>${cover.act
           ? `<button type="button" class="btn" id="vw-act" data-act="${cover.act}"${st.busy ? ' disabled' : ''}>${esc(cover.word)}</button>`
-          : cover.wait ? `<div class="vw-signing" id="vw-signing">${esc(cover.wait)}</div>` : ''}${st.unheard && st.unheard.act === cover.act ? `<div class="vw-unheard" id="vw-unheard">${esc(st.unheard.text)}</div>` : ''}`;
+          : cover.wait ? `<div class="vw-signing" id="vw-signing">${esc(cover.wait)}</div>` : ''}${under ? `<div class="vw-unheard" id="vw-unheard">${esc(under)}</div>` : ''}`;
         body.append(el);
       }
     }
@@ -532,6 +546,8 @@
     // The board's other windows read again at once (app.js, aoBc).
     if (r?.ok) tellWindows();
     st.busy = false;
+    // A new try: the same fault a second time is said a second time.
+    if (act === 'signin') st.heard = null;
     await readRow();
     draw();
   });
@@ -540,7 +556,15 @@
   // anywhere in the window. After the press's own handler above, which has
   // by then read what it needs: a new line, if there is one, comes with its
   // answer.
-  document.addEventListener('click', () => { if (st.unheard) { st.unheard = null; draw(); } });
+  // So does how a sign-in went wrong, which the board goes on saying until
+  // the next Sign in.
+  document.addEventListener('click', () => {
+    const wrong = st.row?.signin_error ? JSON.stringify(st.row.signin_error) : null;
+    if (!st.unheard && (!wrong || wrong === st.heard)) return;
+    st.unheard = null;
+    st.heard = wrong ?? st.heard;
+    draw();
+  });
 
   /* ---------- keeping up ---------- */
 

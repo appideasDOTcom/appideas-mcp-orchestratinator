@@ -33,9 +33,12 @@ export const FILE_MOST_ENTRIES = 200;
 /** The most addon.json may be, as the host has it (host/addons.js, MANIFEST_MAX). */
 const MANIFEST_MOST = 256 * KB;
 
-/** Why what was chosen is not taken: a route's code, and one plain sentence for `addon_invalid`. */
+/** The most any one file of an add-on may be: its connector or its view (LIMITS in addon-manifest.js). */
+const ONE_MOST = 4 * MB;
+
+/** Why what was chosen is not taken: a route's code, one plain sentence for `addon_invalid`, and the file's name for `too_large`. */
 export class FileFault extends Error {
-  constructor(code, detail = null) { super(detail ?? code); this.code = code; this.detail = detail; }
+  constructor(code, detail = null, file = null) { super(detail ?? code); this.code = code; this.detail = detail; this.file = file; }
 }
 const invalid = (detail) => new FileFault('addon_invalid', detail);
 const damaged = () => invalid('The zip is damaged.');
@@ -175,8 +178,8 @@ export function sumOf(files) {
  * The add-on in a zip's or a folder's entries: { manifest, icon, view,
  * files: [{ name, data }], sum }, `data` as base64, which is how it is
  * handed on. Throws a FileFault: `addon_none` with no addon.json at the top
- * or in the one folder everything is in, else `addon_invalid` with its
- * sentence.
+ * or in the one folder everything is in, `too_large` with the name of a
+ * file over 4 MB, else `addon_invalid` with its sentence.
  *
  * An add-on that is signed in to (server.type "remote") has no connector:
  * its manifest names no such file, and one lying beside it is read past like
@@ -200,12 +203,17 @@ export function addonOf(entries, { local = false } = {}) {
   }
   const at = new Map(here.filter((e) => !e.dir).map((e) => [e.name, e]));
   const named = (name) => (typeof name === 'string' ? at.get(top + name) ?? null : null);
+  // Said by its name and before anything else is said of the add-on: a
+  // folder's page refuses it the same way without sending it.
+  const small = (name) => { if ((named(name)?.size ?? 0) > ONE_MOST) throw new FileFault('too_large', null, name.slice(0, 80)); };
   const first = named('addon.json');
   if (!first) throw new FileFault('addon_none');
+  small('addon.json');
   if (first.size > MANIFEST_MOST) throw invalid('addon.json is larger than 256 KB.');
   const words = first.read();
   let obj = null;
   try { obj = JSON.parse(words.toString('utf8')); } catch { throw invalid('addon.json is not JSON.'); }
+  for (const name of [obj?.icon, obj?.server?.entry_point, obj?.view?.entry_point]) small(name);
   const size = (name) => named(name)?.size ?? null;
   const v = validateManifest(obj, { connector: size(obj?.server?.entry_point), view: size(obj?.view?.entry_point), icon: size(obj?.icon) }, { local });
   if (!v.ok) throw invalid(v.fault);
