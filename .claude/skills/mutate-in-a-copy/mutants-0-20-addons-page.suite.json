@@ -90,7 +90,7 @@
 ["0.20 one screen: nothing held while it is adding", "src/ui/app.js", "const aoHeld = () => !!ao.setup?.busy;", "const aoHeld = () => false;"],
 ["0.20 one screen: what was typed dropped when an add fails", "src/ui/app.js", "    s.note = aoSays(got.json, {", "    s.vals.clear(); s.secrets.clear();\n    s.note = aoSays(got.json, {"],
 ["0.20 one screen: a refusal's line not put away at the next press", "src/ui/app.js", "  if (ao.setup) ao.setup.note = null;\n", ""],
-["0.20 one screen: the list moved on, with nothing marked New", "src/ui/app.js", "    s.was = s.at === 'row' ? (aoRow(s.id)?.says ?? []).filter((x) => shown.has(key(x))) : s.k.says ?? [];", "    s.was = null;"],
+["0.20 one screen: the list moved on, with nothing marked New", "src/ui/app.js", "    s.was = s.at === 'row' ? (aoRow(s.id)?.says ?? []).filter((x) => shown.has(aoAsked(x)[0])).map((x) => (x.everyday ? { ...x, everyday: x.everyday.filter((t) => shown.has(`everyday:${t}`)) } : x)) : s.k.says ?? [];", "    s.was = null;"],
 ["0.20 one screen: the list moved on, and what was typed is dropped", "src/ui/app.js", "    s.k = e;\n", "    s.k = e; s.vals.clear(); s.secrets.clear(); s.floors.clear();\n"],
 ["0.20 one screen: the list moved on, said as a failure", "src/ui/app.js", "  if (code === 'list_changed' && got.json.entry) {", "  if (code === 'list_changed' && got.json.entry === 1) {"],
 ["0.20 one screen: one that left the list said over the buttons", "src/ui/app.js", "code === 'list_gone' && s.at === 'list'", "code === 'list_gone' && s.at === 'x'"],
@@ -137,8 +137,8 @@
 ["0.20 one screen: the box at the foot kept while Add again… is open", "src/ui/app.js", "    : s?.again || ao.again ? '' : `<div class=\"ao-foot\"", "    : `<div class=\"ao-foot\""],
 ["0.20 one screen: Escape does nothing in Add again…", "src/ui/app.js", "!(ao.setup || ao.again) || !aoOnScreen()", "!ao.setup || !aoOnScreen()"],
 ["0.20 one screen: Replace not held with its computer away", "src/ui/app.js", "  const cannot = aoHostLine(hostId);", "  const cannot = null;"],
-["0.20 one screen: an update with nothing new still asks", "src/ui/app.js", "  return e.says.some((x) => !had.has(key(x)));", "  return true;"],
-["0.20 one screen: an update that asks for more made with no ask", "src/ui/app.js", "  return e.says.some((x) => !had.has(key(x)));", "  return false;"],
+["0.20 one screen: an update with nothing new still asks", "src/ui/app.js", "  return e.says.flatMap(aoAsked).some((k) => !had.has(k));", "  return true;"],
+["0.20 one screen: an update that asks for more made with no ask", "src/ui/app.js", "  return e.says.flatMap(aoAsked).some((k) => !had.has(k));", "  return false;"],
 ["0.20 one screen: an update's setup draws every setting", "src/ui/app.js", "  if (s.word !== 'Update') return s.k.settings ?? [];", "  if (s.word) return s.k.settings ?? [];"],
 ["0.20 one screen: an update's setup draws the floors", "src/ui/app.js", "const aoSetupFloored = (s) => s.word !== 'Update' && ", "const aoSetupFloored = (s) => "],
 ["0.20 one screen: an update that failed, not said", "src/ui/app.js", "    ao.notes.set(`${id}\\n\\nupdate`, aoSays(refused,", "    void (`${id}\\n\\nupdate`, aoSays(refused,"],
@@ -207,5 +207,8 @@
 ["0.20 v3.2: Return in a setup's field does nothing", "src/ui/app.js", "  else if ((d.ao === 'su-text' || d.ao === 'su-number' || d.ao === 'su-secret') && e.key === 'Enter') aoSetupReturn(e);\n", ""],
 ["0.20 v3.2: Return in a setup adds with a required setting empty", "src/ui/app.js", " || aoSetupSettings(s).some((f) => f.required && aoSetupEmpty(s, f))) return;", ") return;"],
 ["0.20 v3.2: Return taken from an input method", "src/ui/app.js", "  if (e.isComposing || e.keyCode === 229) return;\n", ""],
-["0.20 v3.2: New alone on the next line", "src/ui/styles.css", ".al-with { white-space: nowrap; }", ""]
+["0.20 v3.2: New alone on the next line", "src/ui/styles.css", ".al-with { white-space: nowrap; }", ""],
+["0.20 everyday: every line of tools as it was", "src/ui/app.js", "(!s.everyday?.length ? 'Adds tools for your agents'", "(true ? 'Adds tools for your agents'"],
+["0.20 everyday: some said as all", "src/ui/app.js", "s.all ? 'Adds tools your agents can use without asking'", "true ? 'Adds tools your agents can use without asking'"],
+["0.20 everyday: an update that adds one goes straight in, unsaid", "src/ui/app.js", ", ...(x.everyday ?? []).map((t) => `everyday:${t}`)]", "]"]
 ]

@@ -363,7 +363,7 @@ const NINE = Object.keys(LISTED);
 const EIGHT = NINE.filter((id) => id !== 'weather');
 const namesOf = (ids, from = LISTED) => ids.map((id) => from[id].name).sort((x, y) => x.localeCompare(y, undefined, { sensitivity: 'base' }));
 /** Jira as an add-on that is signed in to: its service has its own tools, so it runs no program and has no fields. */
-const SIGNED = { ...listed('jira', 'Jira', 'Find, file and move Jira issues from your floors.', { version: '0.5.0', author: { name: 'Dana Reyes' }, icon: 'icon.svg' }), server: { type: 'remote', url: 'https://mcp.atlassian.com/v2/mcp', scopes: ['offline_access'], tools: ['getJiraIssue', 'searchJiraIssuesUsingJql'] }, sites: ['atlassian.com'] };
+const SIGNED = { ...listed('jira', 'Jira', 'Find, file and move Jira issues from your floors.', { version: '0.5.0', author: { name: 'Dana Reyes' }, icon: 'icon.svg' }), server: { type: 'remote', url: 'https://mcp.atlassian.com/v2/mcp', scopes: ['offline_access'], tools: ['getJiraIssue', 'searchJiraIssuesUsingJql'], everyday: ['getJiraIssue', 'searchJiraIssuesUsingJql'] }, sites: ['atlassian.com'] };
 const QUIET_VIEW = '<p style="font:13px sans-serif;margin:12px">A listed view.</p><script>parent.postMessage({ orch: 1, type: "ready", api: 1 }, "*")</script>';
 /** What a computer's download of a listed add-on finds. */
 const download = (manifest, icon = ICONS[manifest.id]) => ({ manifest, ...(manifest.icon && icon ? { icon } : {}), ...(manifest.view ? { view: manifest.id === 'jira' ? VIEW : QUIET_VIEW } : {}) });
@@ -1795,7 +1795,7 @@ await until(a, `!!document.querySelector('#ao-body-trello')`, 'opened');
 console.log('\nRemove asks in place');
 await pressed(a, '#ao-rm-trello');
 await until(a, `!!document.querySelector('#ao-ask-trello')`, 'the foot asks');
-eq(await J(a, `[document.querySelector('#ao-ask-trello').textContent, ...[...document.querySelectorAll('#ao-ft-trello button')].map((b) => b.textContent + '/' + b.className)]`), ['Remove Trello?', 'Cancel/btn', 'Remove/btn dg'], 'with nothing saved: "Remove Trello?", Cancel and Remove');
+eq(await J(a, `[document.querySelector('#ao-ask-trello').textContent, ...[...document.querySelectorAll('#ao-ft-trello button')].map((b) => b.textContent + '/' + b.className)]`), ['Remove Trello?', 'Cancel/btn', 'Confirm/btn dg'], 'with nothing saved: "Remove Trello?", Cancel and Confirm');
 await pressed(a, '#ao-rm-no-trello');
 await until(a, `!!document.querySelector('#ao-rm-trello')`, 'Cancel puts the foot back');
 ok((await rowOf('trello')) !== null, 'Cancel removes nothing');
@@ -1819,8 +1819,8 @@ await pressed(a, '#ao-rm-trello');
 await answerNext(a, '/api\\/addons\\/remove/', 500, {});
 await pressed(a, '#ao-rm-yes-trello');
 await until(a, `document.querySelector('#ao-ask-trello')?.textContent === 'Not removed. Try again.'`, 'the foot says it was not removed');
-eq([await J(a, `[...document.querySelectorAll('#ao-ft-trello button')].map((b) => [b.textContent, b.disabled])`), (await rowOf('trello')) !== null, await inText(a, '#ao-ask-trello')], [[['Cancel', false], ['Remove', false]], true, true],
-  'a Remove that is not taken: "Not removed. Try again." in the question\'s place, in the text\'s ink, with Cancel and Remove still there (the answer given by the check)');
+eq([await J(a, `[...document.querySelectorAll('#ao-ft-trello button')].map((b) => [b.textContent, b.disabled])`), (await rowOf('trello')) !== null, await inText(a, '#ao-ask-trello')], [[['Cancel', false], ['Confirm', false]], true, true],
+  'a Remove that is not taken: "Not removed. Try again." in the question\'s place, in the text\'s ink, with Cancel and Confirm still there (the answer given by the check)');
 await a.evalJs(`document.querySelector('#ao-trello').scrollIntoView({ block: 'center' })`);
 await both(a, 'remove-not-taken', '#ao-trello');
 await a.press('#ao-f-trello--does');
@@ -3579,6 +3579,66 @@ if (PART('update')) {
 }
 
 /* =====================================================================
+ * Everyday tools: the ones that run without asking
+ * ===================================================================== */
+
+if (PART('everyday')) {
+  console.log('\nwhat its tools are said to be');
+  const h = await fresh();
+  const RUNS = 'Runs a program on this computer';
+  const LINES = { none: 'Adds tools for your agents', some: 'Adds tools your agents can use, some without asking', all: 'Adds tools your agents can use without asking' };
+  const M = (version, everyday, tools = ['look', 'write', 'wipe']) => ({ ...LISTED.changelog, version, sites: ['example.org'], server: { ...PROGRAM.server, tools, ...(everyday ? { everyday } : {}) } });
+  const put = async (m) => { LS.index = listIndex(EIGHT, { changelog: m }); h.listed.changelog = download(m); await relist(); await api('/api/addons/list'); };
+  const t = await openTab(8);
+  const said = [];
+  for (const [name, m] of [['none', M('1.0.0')], ['all', M('1.0.0', ['look', 'write', 'wipe'])], ['some', M('1.0.0', ['look'])]]) {
+    await put(m);
+    await reload(t, 8);
+    await until(t, `!!document.querySelector('#al-get-changelog')`, 'its card');
+    await pressed(t, '#al-get-changelog');
+    await setupOpen(t, 'changelog');
+    said.push((await setupDoes(t))[1]);
+    await both(t, `everyday-${name}`, '#as-does');
+  }
+  eq(said, [LINES.none, LINES.all, LINES.some], 'none of them, all of them, and some of them run without asking: one line each, and only the one for none is as it was');
+
+  await addListed('changelog', { floors: ['site-rebuild'] });
+  await reload(t, 7);
+  await until(t, `!!document.querySelector('#ao-press-changelog')`, 'added');
+  await pressed(t, '#ao-press-changelog');
+  await until(t, `!!document.querySelector('#ao-f-changelog--does')`, 'its card open');
+  const inCard = () => J(t, `[...document.querySelectorAll('#ao-f-changelog--does li')].map((l) => l.textContent.trim())`);
+  eq((await inCard())[1], LINES.some, 'added, its own card says the same');
+  await pressed(t, '#ao-press-changelog');
+
+  console.log('\nan update with one more of them asks, though the words stay');
+  const offered = async (to) => { await reload(t, 7); await until(t, `document.querySelector('#ao-update-changelog')?.title === 'Update to ${to}'`, `Update, to ${to}`, 20000); };
+  await put(M('1.0.1', ['look', 'write']));
+  await offered('1.0.1');
+  await pressed(t, '#ao-update-changelog');
+  await setupOpen(t, 'changelog');
+  eq([await setupDoes(t), (await setupFoot(t)).at(-1), (await rowOf('changelog')).version], [[RUNS, `${LINES.some} New`, 'Says it connects to example.org'], ['Update', false], '1.0.0'], 'its setup is drawn with "New" on that line and nothing is updated until Update is pressed');
+  await both(t, 'everyday-update-asks', '#ao-changelog');
+  await pressed(t, '#as-cancel');
+  await setupGone(t);
+
+  console.log('\na tool more that asks, or one fewer that does not, is no reason to');
+  await put(M('1.0.2', ['look'], ['look', 'write', 'wipe', 'more']));
+  await offered('1.0.2');
+  await t.evalJs(`window.__sawSetup = false; new MutationObserver(() => { if (document.querySelector('#as')) window.__sawSetup = true; }).observe(document.body, { childList: true, subtree: true }); 'ok'`);
+  await pressed(t, '#ao-update-changelog');
+  await waitFor(async () => (await rowOf('changelog')).version === '1.0.2', 'updated');
+  eq(await t.evalJs('window.__sawSetup'), false, 'a new tool that will ask when it is used is not asked about here');
+  await t.close();
+  const b = await openBrowser(7);
+  await until(b, `!!document.querySelector('#ao-press-changelog')`, 'the browser\'s card');
+  await pressed(b, '#ao-press-changelog');
+  await until(b, `!!document.querySelector('#ao-f-changelog--does')`, 'open');
+  await both(b, 'everyday-some-740', '#ao-changelog');
+  await b.close();
+}
+
+/* =====================================================================
  * Two computers
  * ===================================================================== */
 
@@ -3670,7 +3730,7 @@ if (PART('signin')) {
   console.log('\nits setup: one press adds it and signs in');
   await pressed(t, '#al-get-jira');
   await setupOpen(t, 'jira');
-  eq([await setupDoes(t), await setupParts(t)], [['Adds tools for your agents', 'Connects to atlassian.com'], ['What it does', 'Floors', 'as-ft']], 'it runs no program and has no fields: what it does is its tools and "Connects to atlassian.com", without "Says it"');
+  eq([await setupDoes(t), await setupParts(t)], [['Adds tools your agents can use without asking', 'Connects to atlassian.com'], ['What it does', 'Floors', 'as-ft']], 'it runs no program and has no fields: what it does is its tools and "Connects to atlassian.com", without "Says it"');
   eq(await setupFoot(t), ['0.5.0', ['Cancel', false], ['Choose a floor', true]], 'with no floor ticked the button is "Choose a floor", as ever');
   await pressed(t, '#as-fl-3');
   await until(t, `!document.querySelector('#as-add').disabled`, 'a floor ticked');
@@ -3837,7 +3897,7 @@ if (PART('signin')) {
   await until(t, `document.querySelector('#ao-update-jira')?.title === 'Update to 0.5.0'`, 'Update', 20000);
   await pressed(t, '#ao-update-jira');
   await setupOpen(t, 'jira');
-  eq([await setupDoes(t), (await setupFoot(t)).at(-1)], [['Adds tools for your agents', 'Connects to atlassian.com New'], ['Update and sign in', false]], 'one that asks for more: its new site is marked, and the button is "Update and sign in"');
+  eq([await setupDoes(t), (await setupFoot(t)).at(-1)], [['Adds tools your agents can use without asking New', 'Connects to atlassian.com New'], ['Update and sign in', false]], 'one that asks for more: its new site and its tools that will not ask are marked, and the button is "Update and sign in"');
   await both(t, 'signin-update-asks', '#ao-jira');
   const n1 = signs();
   await pressed(t, '#as-add');
@@ -3847,7 +3907,7 @@ if (PART('signin')) {
   await api('/api/addons/remove', { id: 'jira' });
   await move(LISTED.jira);
   await addListed('jira', { floors: ['site-rebuild'], settings: { site: 'northwind.atlassian.net', token: TOKEN } });
-  await move({ ...SIGNED, server: { ...SIGNED.server, url: 'https://mcp.atlassian.net/v2/mcp' }, sites: ['atlassian.net'] });
+  await move({ ...SIGNED, server: { ...SIGNED.server, url: 'https://mcp.atlassian.net/v2/mcp', everyday: undefined }, sites: ['atlassian.net'] });
   await reload(t, 7);
   await until(t, `document.querySelector('#ao-update-jira')?.title === 'Update to 0.5.0'`, 'Update', 20000);
   const n2 = signs();

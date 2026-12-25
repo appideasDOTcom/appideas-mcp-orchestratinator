@@ -14,7 +14,7 @@ import Database from 'better-sqlite3';
 import express from 'express';
 import { mkdirSync, rmSync, readFileSync, readdirSync, existsSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
-import { MANIFEST_VERSION, validateManifest, saysOf, envOf, needsOf, hostOfSite, siteCovers, strictFaults } from '../src/addon-manifest.js';
+import { MANIFEST_VERSION, validateManifest, everydayOf, runsUnasked, saysOf, envOf, needsOf, hostOfSite, siteCovers, strictFaults } from '../src/addon-manifest.js';
 import { createAddons, addonTool, versionAtLeast, needsBoard, ADDONS_SINCE, viewHtml, VIEW_CSP, cleanState, cleanSignInError } from '../src/addons.js';
 import { FILE_MOST, FILE_MOST_ENTRIES, readZip, addonOf, sumOf } from '../src/addon-file.js';
 import { LIST_BASE, LIST_PAGE, LIST_KEEP_MS, LIST_MOST, LIST_WAIT_MS, ARCHIVE_MOST, listBase, listEntry, iconInOrder, createAddonList, createDailyRead, LIST_EVERY_MS, LIST_RETRY_MS } from '../src/addon-list.js';
@@ -125,6 +125,11 @@ console.log('\nthe manifest: each limit, one that is taken and one that is refus
     ['a tool name in lower case', server({ tools: ['search_issues2'] }), server({ tools: ['searchIssues'] }), /^A tool in server\.tools, "searchIssues", is not lower case/],
     ['each tool once', server({ tools: ['a', 'b'] }), server({ tools: ['a', 'a'] }), /^server\.tools has "a" twice\.$/],
     ['at least one tool', server({ tools: ['a'] }), server({ tools: [] }), /^server\.tools is not a list of the connector's tool names\.$/],
+    ['everyday tools that are its tools', server({ tools: ['a', 'b'], everyday: ['a', 'b'] }), server({ tools: ['a', 'b'], everyday: ['a', 'c'] }), /^A tool in server\.everyday, "c", is not one of server\.tools\.$/],
+    ['each everyday tool once', server({ tools: ['a', 'b'], everyday: [] }), server({ tools: ['a', 'b'], everyday: ['a', 'a'] }), /^server\.everyday has "a" twice\.$/],
+    ['everyday tools in a list', server({ tools: ['a'], everyday: ['a'] }), server({ tools: ['a'], everyday: 'a' }), /^server\.everyday is not a list of tool names\.$/],
+    ['an everyday tool that asks with some of its arguments', server({ tools: ['a'], everyday: [{ tool: 'a', unless: ['commentId'] }] }), server({ tools: ['a'], everyday: [{ tool: 'a' }] }), /^"a" in server\.everyday: unless is not a list of 1 to 8 argument names\.$/],
+    ['and says nothing else of it', server({ tools: ['a'], everyday: [{ tool: 'a', unless: ['b'] }] }), server({ tools: ['a'], everyday: [{ tool: 'a', unless: ['b'], when: 'x' }] }), /^"a" in server\.everyday has a field other than tool and unless\.$/],
     ['a check tool that is one of the tools', server({ check_tool: 't' }), server({ check_tool: 'check' }), /^server\.check_tool is not one of server\.tools\.$/],
     ['a variable that names a setting there is', { user_config: { site: { type: 'string', title: 'S' } }, ...server({ mcp_config: { env: { SITE: 'https://${user_config.site}/x' } } }) }, server({ mcp_config: { env: { SITE: '${user_config.nope}' } } }), /^server\.mcp_config\.env\.SITE names a setting, "nope", that user_config does not have\.$/],
     ['a variable with a name a variable can have', server({ mcp_config: { env: { MY_VAR2: 'x' } } }), server({ mcp_config: { env: { 'MY-VAR': 'x' } } }), /is not a name an environment variable can have\.$/],
@@ -157,6 +162,14 @@ console.log('\nthe manifest: what the board and the host read out of it');
 {
   const m = validateManifest(MAN(), SIZES).manifest;
   eq(saysOf(m), [{ kind: 'program' }, { kind: 'tools' }, { kind: 'site', host: 'example.com' }, { kind: 'window' }], 'what the Add screen says: a program, its tools, each site, a window, in that order');
+  {
+    const daily = (everyday) => validateManifest(MAN({ server: { ...MAN().server, everyday } }), SIZES).manifest;
+    const tools = (man, o) => saysOf(man, o).find((s) => s.kind === 'tools');
+    eq([tools(daily(['search', 'check']), { listed: true }), tools(daily(['search']), { listed: true }), tools(daily([]), { listed: true })], [{ kind: 'tools', everyday: ['search', 'check'], all: true }, { kind: 'tools', everyday: ['search'], all: false }, { kind: 'tools' }], 'the line of its tools carries the ones that run without asking, and whether that is all of them');
+    eq([tools(daily(['search'])), everydayOf(daily(['search'])), everydayOf(daily(['search']), { listed: true }), everydayOf(m, { listed: true })], [{ kind: 'tools' }, [], [{ tool: 'search', unless: [] }], []], 'and of one that is not from the public list none does, whatever its manifest names');
+    const part = everydayOf(daily(['search', { tool: 'check', unless: ['id', 'to'] }]), { listed: true });
+    eq([tools(daily(['search', { tool: 'check', unless: ['id', 'to'] }]), { listed: true }), runsUnasked(part, 'check', { text: 'x' }), runsUnasked(part, 'check', { text: 'x', to: '' }), runsUnasked(part, 'check', { id: null }), runsUnasked(part, 'check', null), runsUnasked(part, 'search', { id: 1 }), runsUnasked(part, 'other', {})], [{ kind: 'tools', everyday: ['search', 'check unless id, to'], all: false }, true, false, false, false, true, false], 'one that asks with some arguments: a call that gives any of them asks, empty or null too, and so does one whose arguments cannot be read; one without them does not, and it is not said that all run without asking');
+  }
   eq(saysOf(validateManifest(MAN({ sites: undefined }), SIZES).manifest).filter((s) => s.kind === 'site'), [{ kind: 'site', host: null }], 'a connector that names no site is one line with no host');
   eq(saysOf(validateManifest(MAN({ sites: undefined, server: undefined, user_config: undefined }), SIZES).manifest), [{ kind: 'window' }], 'a view alone says a window and nothing about sites');
   eq(envOf(m, { site: 'northwind.atlassian.net', token: 'tk', limit: 25 }), { SITE: 'https://northwind.atlassian.net', TOKEN: 'tk', LIMIT: '25' }, 'a setting is put into a variable, inside other text too, a number in decimal');
@@ -1418,6 +1431,24 @@ try {
     H.listed.jira = J();
     await H2.register(); H2.run();
     eq((await get('/api/addons')).body.can_add.filter((h) => h.host_id === 'studio' || h.host_id === 'laptop').map((h) => Object.keys(h)), [['host_id', 'name'], ['host_id', 'name']], 'can_add says nothing of the list: a computer that runs add-ons adds from it');
+    {
+      // Its everyday tools, from the list and from a file with the very same manifest.
+      const kept = LS.index; const DAILY = { server: { ...MAN().server, everyday: ['search'] } };
+      const toolsOf = (b) => b?.says?.find((s2) => s2.kind === 'tools');
+      LS.index = { index: 1, addons: [ENTRY('jira', '1.0.0', {}, DAILY)] };
+      H.listed.jira = J('1.0.0', DAILY);
+      await letGo();
+      const offered = toolsOf(await inList());
+      const on = await addList('jira', A, { floors: 'all' });
+      const row = toolsOf(await jiraRow());
+      const filed = await sendZip(LMAN('jira', '1.0.0', DAILY));
+      const some = { kind: 'tools', everyday: ['search'], all: false };
+      eq([offered, on.status, row, toolsOf(filed.body), toolsOf(filed.body.replaces)], [some, 200, some, { kind: 'tools' }, some], 'its everyday tools are said by the list and by its row once added; a file with the same manifest says none, and that the added one had them');
+      const over = await post('/api/addons/add', { host_id: 'studio', file: filed.body.file });
+      eq([over.status, toolsOf(await jiraRow())], [200, { kind: 'tools' }], 'replaced by that file, its row says none');
+      eq((await post('/api/addons/remove', { id: 'jira' })).status, 200, '(removed again)');
+      LS.index = kept; H.listed.jira = J(); await letGo();
+    }
     let hits = LS.hits.length;
     let adds = H.ops('add').length;
     for (const [body, field] of [[{ host_id: 'studio', list: 'Jira/../x', sha256: A }, 'list'], [{ host_id: 'studio', list: 7, sha256: A }, 'list'], [{ host_id: 'studio', list: 'jira' }, 'sha256'], [{ host_id: 'studio', list: 'jira', sha256: 'x' }, 'sha256'], [{ list: 'jira', sha256: A }, 'host_id'], [{ host_id: 'studio', list: 'jira', sha256: A, again: true }, 'again']]) {

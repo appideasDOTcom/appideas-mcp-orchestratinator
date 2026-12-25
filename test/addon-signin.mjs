@@ -745,12 +745,14 @@ try {
     const kept = r.svc.refresh;
     const out = await r.signIn.forget('jira');
     eq([out.ok, await out.revoked, r.svc.revoked[0] === kept, r.store.value(), await r.signIn.state('jira', r.m)], [true, true, true, null, 'needs_sign_in'], 'removed: forgotten here, and taken back at the service');
+    assert(logged.some((l) => /an ended sign-in: \S+ was asked to take it back and answered 200$/.test(l)), 'and the log says what the service answered');
     const hang = rig({ revoke: () => {} }, { revokeMs: 400 });
     await hang.signedIn();
     const t0 = Date.now();
     const h = await hang.signIn.forget('jira');
     const took = Date.now() - t0;
     eq([h.ok, took < 300, hang.store.value(), await soon(h.revoked, 3000)], [true, true, null, false], 'a service that does not answer holds nothing: it is forgotten at once, and given up on later', took);
+    assert(logged.some((l) => /could not be taken back: .*did not answer within/.test(l)), 'and the log says that too');
     const never = rig();
     eq(await never.signIn.forget('jira').then(async (f) => [f.ok, await f.revoked]), [true, false], 'with none kept there is nothing to take back');
     const standing = rig({}, NOBODY);

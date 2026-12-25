@@ -22,7 +22,7 @@ const LIMITS = {
   connector: 4 * MB, view: 4 * MB, icon: 20 * 1024,
   id: 24, name: 40, description: 160, author: 40, sites: 4, settings: 8, key: 64,
   title: 24, settingDescription: 120, options: 12, option: 40, value: 500, helpLabel: 30,
-  tools: 40, tool: 40, env: 16, envValue: 500, url: 300, file: 64,
+  tools: 40, tool: 40, unless: 8, env: 16, envValue: 500, url: 300, file: 64,
   scopes: 24, scope: 100,
 };
 
@@ -33,6 +33,8 @@ const TOOL = /^[a-z0-9_]{1,40}$/;
 // A service names its own tools and an add-on's author cannot rename them,
 // so a remote server's may have upper case letters and hyphens too.
 const REMOTE_TOOL = /^[A-Za-z0-9_-]{1,40}$/;
+/** An argument of a tool, as its input schema names it. */
+const ARGUMENT = /^[A-Za-z0-9_-]{1,64}$/;
 /** A scope token (RFC 6749, section 3.3): printable ASCII with no space, quote or backslash. */
 const SCOPE = /^[\x21\x23-\x5b\x5d-\x7e]{1,100}$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
@@ -65,8 +67,8 @@ const KNOWN = {
   author: ['name', 'url'],
   compatibility: ['orchestratinator'],
   setting: ['type', 'title', 'description', 'required', 'default', 'options', 'sensitive', 'help_url', 'help_label'],
-  server: ['type', 'entry_point', 'mcp_config', 'tools', 'check_tool'],
-  remote: ['type', 'url', 'scopes', 'tools'],
+  server: ['type', 'entry_point', 'mcp_config', 'tools', 'everyday', 'check_tool'],
+  remote: ['type', 'url', 'scopes', 'tools', 'everyday'],
   mcp_config: ['env'],
   view: ['entry_point', 'scope'],
 };
@@ -367,6 +369,26 @@ export function validateManifest(obj, sizes, { local = false } = {}) {
       tools.push(t);
     }
     server.tools = tools;
+    // The ones an agent may use without the person being asked each time, once
+    // they have added it from the list (everydayOf). None named: every one
+    // asks. One that is everyday in some calls and not in others names what
+    // makes the difference: { tool, unless: [argument, ...] } asks whenever a
+    // call gives any of those. Jira's one tool for comments adds one, and
+    // with a commentId writes over one that is there, which nothing undoes.
+    if (s.everyday !== undefined) {
+      if (!Array.isArray(s.everyday)) return bad('server.everyday is not a list of tool names.');
+      const everyday = [];
+      for (const e of s.everyday) {
+        const t = isObject(e) ? e.tool : e;
+        if (typeof t !== 'string' || !tools.includes(t)) return bad(`A tool in server.everyday, ${JSON.stringify(typeof t === 'string' ? t.slice(0, 80) : t ?? null)}, is not one of server.tools.`);
+        if (everyday.some((x) => (x.tool ?? x) === t)) return bad(`server.everyday has "${t}" twice.`);
+        if (!isObject(e)) { everyday.push(t); continue; }
+        if (Object.keys(e).some((k) => k !== 'tool' && k !== 'unless')) return bad(`"${t}" in server.everyday has a field other than tool and unless.`);
+        if (!Array.isArray(e.unless) || !e.unless.length || e.unless.length > LIMITS.unless || !e.unless.every((a) => typeof a === 'string' && ARGUMENT.test(a))) return bad(`"${t}" in server.everyday: unless is not a list of 1 to ${LIMITS.unless} argument names.`);
+        everyday.push({ tool: t, unless: [...new Set(e.unless)] });
+      }
+      if (everyday.length) server.everyday = everyday;
+    }
     if (s.check_tool !== undefined) {
       if (typeof s.check_tool !== 'string' || !tools.includes(s.check_tool)) return bad('server.check_tool is not one of server.tools.');
       server.check_tool = s.check_tool;
@@ -402,6 +424,27 @@ export function validateManifest(obj, sizes, { local = false } = {}) {
 }
 
 /**
+ * The tools an agent on its floors uses without asking: the everyday ones of
+ * an add-on from the public list, as the person added it (costmo, 2026-12-25:
+ * "Expected tools don't ask"). None of one from a zip or a folder, which
+ * nobody has read, whatever its manifest names. Each is { tool, unless }: a
+ * call that gives an argument named in `unless` asks all the same.
+ */
+export function everydayOf(manifest, { listed = false } = {}) {
+  return listed ? (manifest?.server?.everyday ?? []).map((e) => (typeof e === 'string' ? { tool: e, unless: [] } : { tool: e.tool, unless: [...e.unless] })) : [];
+}
+
+/**
+ * Whether a call of one of its tools runs without asking. An argument that is
+ * there at all counts as given, empty or null too, and a call whose arguments
+ * cannot be read asks.
+ */
+export function runsUnasked(everyday, tool, input) {
+  const e = everyday.find((x) => x.tool === tool);
+  return !!e && (!e.unless.length || (isObject(input) && !e.unless.some((a) => Object.hasOwn(input, a))));
+}
+
+/**
  * What the Add screen says about a manifest, as kinds for the board to put
  * its own words to, in the contract's order: a server runs a program and
  * adds tools; each site is one line, and a server that names none is one
@@ -410,11 +453,18 @@ export function validateManifest(obj, sizes, { local = false } = {}) {
  * A remote server is the service's own, so no program runs here. Its sites
  * are `sure`: this computer goes to no address outside them on the add-on's
  * behalf (host/addon-signin.js), where a connector only says where it goes.
+ *
+ * `listed`: it comes from the public list, where somebody has read it. Only
+ * then do its everyday tools run without asking, so only then does the line
+ * of its tools carry them: `everyday`, one text each (its name, and what it
+ * asks with), and `all` when no call of any tool it has will ask.
  */
-export function saysOf(manifest) {
+export function saysOf(manifest, { listed = false } = {}) {
   const says = [];
   const remote = manifest?.server?.type === 'remote';
-  if (manifest?.server) says.push(...(remote ? [] : [{ kind: 'program' }]), { kind: 'tools' });
+  const runs = everydayOf(manifest, { listed });
+  const everyday = runs.map((e) => (e.unless.length ? `${e.tool} unless ${e.unless.join(', ')}` : e.tool));
+  if (manifest?.server) says.push(...(remote ? [] : [{ kind: 'program' }]), { kind: 'tools', ...(everyday.length ? { everyday, all: runs.length === manifest.server.tools.length && runs.every((e) => !e.unless.length) } : {}) });
   const sites = manifest?.sites ?? [];
   for (const host of sites) says.push({ kind: 'site', host, ...(remote ? { sure: true } : {}) });
   if (manifest?.server && !sites.length) says.push({ kind: 'site', host: null });

@@ -165,7 +165,25 @@ Windows), and names are judged after that.
 - **Update adds at once unless it asks for more**: a line in "What it does" or
   a site the added one didn't have (`aoAsksMore`; costmo, 2026-12-24: "Update
   right away"). Less, or a new required setting, is no reason to ask. "Add
-  again…" always asks.
+  again…" always asks. One more everyday tool is more, though the line's
+  words stay the same (`aoAsked`).
+- **Everyday tools run without a prompt** (`server.everyday`; costmo,
+  2026-12-25: "Expected tools don't ask"), for an add-on from the list only.
+  Every other tool of one from the list asks **in every mode**,
+  `bypassPermissions` too, and its prompt has no "don't ask again": the
+  ruling is that what can't be undone always asks. One from a zip or a folder
+  is as before, in the desk's own mode (ruled the same day: "Yes, the mode
+  decides"). It is a PreToolUse callback the host
+  answers at each call (`watched` and `beforeTool` in `host/addons.js`), and
+  neither of the two simpler ways:
+  - the host answering the prompt itself ran a writing tool in **plan mode**
+    with nobody asked;
+  - permission rules (`--settings`, `apply_flag_settings`) go by a tool's
+    name and can't read a call's arguments, which `unless` needs.
+  Measured on Claude Code 2.1.357 by `addon-ask-probe.mjs`
+  (measure-a-real-window), a subagent's calls included. Run it again when
+  Claude Code changes how it asks. `hooks_applied` is in 2.1.295 already, so
+  a Claude Code without it is older than the floor's own process layer.
 - `ORCH_ADDONS_LIST_EVERY_MS` shortens the day, the look and the wait after a
   failure together, for a suite or a walk.
 - `ORCH_ADDONS_LIST` replaces the address, for the board and the host both, or

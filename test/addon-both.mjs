@@ -75,7 +75,7 @@ writeFileSync(`${HOME}/.claude.json`, '{"projects":{}}\n');
 writeFileSync(`${DESK}/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${B}/mcp`, headers: { 'X-Channel': 'alpha', 'X-Agent': 'dev', 'X-Orchestratinator-Key': KEY } } } }, null, 2));
 cpSync(`${FIXTURES}/sample`, `${FIX}/src/sample`, { recursive: true });
 cpSync(`${FIXTURES}/sample`, `${FIX}/src/impostor`, { recursive: true });
-// A Claude Code that is only what these rows read: it takes mcp_set_servers, and one message a turn.
+// A Claude Code that is only what these rows read: it takes mcp_set_servers and the callback an add-on from the list needs, and one message a turn.
 writeFileSync(`${FIX}/claude.cjs`, [
   `const fs = require('fs'); const path = require('path'); const { randomUUID } = require('crypto');`,
   `const argv = process.argv.slice(2);`,
@@ -93,7 +93,7 @@ writeFileSync(`${FIX}/claude.cjs`, [
   `let n = 0; let msgs = 0; let dynamic = {};`,
   `require('readline').createInterface({ input: process.stdin }).on('line', (line) => { let r; try { r = JSON.parse(line); } catch { return; }`,
   `  if (r.type === 'control_request') { const q = r.request || {}; fs.appendFileSync(${JSON.stringify(CONTROLS)}, JSON.stringify({ pid: process.pid, msgs, ...q }) + '\\n');`,
-  `    let response = {}; if (q.subtype === 'mcp_set_servers') { const next = q.servers || {}; response = { added: Object.keys(next).filter((k) => !dynamic[k]), removed: Object.keys(dynamic).filter((k) => !next[k]), errors: {} }; dynamic = next; }`,
+  `    let response = {}; if (q.subtype === 'mcp_set_servers') { const next = q.servers || {}; response = { added: Object.keys(next).filter((k) => !dynamic[k]), removed: Object.keys(dynamic).filter((k) => !next[k]), errors: {} }; dynamic = next; } if (q.subtype === 'initialize') response = { hooks_applied: !!q.hooks?.PreToolUse };`,
   `    out({ type: 'control_response', response: { subtype: 'success', request_id: r.request_id, response } }); return; }`,
   `  if (r.type !== 'user') return; msgs++; const text = typeof r.message?.content === 'string' ? r.message.content : ''; const k = ++n;`,
   `  out({ type: 'command_lifecycle', command_uuid: r.uuid, state: 'queued' });`,

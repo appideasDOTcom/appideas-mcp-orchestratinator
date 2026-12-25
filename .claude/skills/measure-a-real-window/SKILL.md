@@ -166,6 +166,14 @@ desk any more. For a desk, use these:
    the answer. It needs a command that asks: `sleep … && echo` runs unasked,
    even in `default` mode, so it uses `sleep 20 && touch …`.
 
+   **`addon-ask-probe.mjs`: which of an add-on's tools a real Claude Code
+   asks about** (0.20). A stand-in add-on with one everyday tool and one that
+   isn't, in every permission mode, from a subagent and through the host's
+   own code (`via code`). Run it at a release that touches add-ons, and when
+   Claude Code changes how it asks: no suite sees Claude Code's half, and a
+   Claude Code that no longer confirms the callback means no listed add-on's
+   tools on any desk.
+
 5. **Permission modes, and a prompt on demand** (0.15.1, 2026-11-23; each
    fact below is one the host relies on, measured on 2.1.331 with
    `/tmp`-style scratch folders and `--settings`, so no settings file was

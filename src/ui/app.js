@@ -2959,6 +2959,10 @@ const aoCanSign = () => !ui.state?.viewer?.remote;
 /** Every computer of the owner's this page has heard of: those that can take an add-on, those that have one, and the rest. */
 const aoComputers = () => new Set([...ao.canAdd.map((h) => h.host_id), ...(ao.list ?? []).map((r) => r.host_id), ...(ao.known ?? []).map((h) => h.host_id)]);
 /** Whether its floors are the person's to choose: it gives agents tools, or its window works on one floor. */
+/** What an add-on's tools are said to be: its everyday ones run without asking, and pressing Add is the yes to that. */
+const aoToolsLine = (s) => (!s.everyday?.length ? 'Adds tools for your agents' : s.all ? 'Adds tools your agents can use without asking' : 'Adds tools your agents can use, some without asking');
+/** What one line of `says` asks for, each part of it: a tool that runs without asking is one to agree to by itself, whatever the line's words. */
+const aoAsked = (x) => [`${x.kind}:${x.host ?? ''}`, ...(x.everyday ?? []).map((t) => `everyday:${t}`)];
 const aoFloored = (r) => (r.says ?? []).some((s) => s.kind === 'tools') || r.view?.scope === 'floor';
 /**
  * Whether an added one's Floors list is drawn: with two or more floors on
@@ -2985,7 +2989,7 @@ function aoDoes(says, computer, hostId = null) {
   let sited = false;
   for (const s of says ?? []) {
     if (s.kind === 'program') out.push(computer && !aoThisComputer(computer, hostId) ? `Runs a program on ${computer}` : 'Runs a program on this computer');
-    else if (s.kind === 'tools') out.push('Adds tools for your agents');
+    else if (s.kind === 'tools') out.push(aoToolsLine(s));
     else if (s.kind === 'site' && !s.host) out.push("Doesn't say which sites it connects to");
     else if (s.kind === 'site' && !sited) { sited = true; out.push(`${aoConnects(s)} ${sites.join(', ')}`); }
     else if (s.kind === 'window') out.push('Adds a window');
@@ -3001,25 +3005,25 @@ function aoDoes(says, computer, hostId = null) {
  */
 function aoDoesHtml(says, computer, hostId = null, was = null) {
   if (!was) return `<ul class="ao-does">${aoDoes(says, computer, hostId).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
-  const key = (x) => `${x.kind}:${x.host ?? ''}`;
-  const had = new Set(was.map(key));
+  const had = new Set(was.flatMap(aoAsked));
+  const isNew = (x) => aoAsked(x).some((k) => !had.has(k));
   // Its last few letters and "New" are one piece that does not break, so an address longer than the line still ends with it.
   const withNew = (text) => {
     const at = text.length - (/[\x21-\x7e]{1,4}$/.exec(text)?.[0].length ?? 0);
     return `${esc(text.slice(0, at))}<span class="al-with">${esc(text.slice(at))} <span class="al-new">New</span></span>`;
   };
-  const line = (x, text) => (had.has(key(x)) ? esc(text) : withNew(text));
+  const line = (x, text) => (isNew(x) ? withNew(text) : esc(text));
   const named = (says ?? []).filter((x) => x.kind === 'site' && x.host);
-  const fresh = named.filter((x) => !had.has(key(x)));
+  const fresh = named.filter(isNew);
   const out = [];
   let sited = false;
   for (const x of says ?? []) {
     if (x.kind === 'program') out.push(line(x, computer && !aoThisComputer(computer, hostId) ? `Runs a program on ${computer}` : 'Runs a program on this computer'));
-    else if (x.kind === 'tools') out.push(line(x, 'Adds tools for your agents'));
+    else if (x.kind === 'tools') out.push(line(x, aoToolsLine(x)));
     else if (x.kind === 'site' && !x.host) out.push(line(x, "Doesn't say which sites it connects to"));
     else if (x.kind === 'site' && !sited) {
       sited = true;
-      const hosts = [...named.filter((y) => had.has(key(y))).map((y) => esc(y.host)), ...fresh.map((y, i) => `<b class="al-fresh">${i === fresh.length - 1 ? withNew(y.host) : esc(y.host)}</b>`)];
+      const hosts = [...named.filter((y) => !isNew(y)).map((y) => esc(y.host)), ...fresh.map((y, i) => `<b class="al-fresh">${i === fresh.length - 1 ? withNew(y.host) : esc(y.host)}</b>`)];
       out.push(`${aoConnects(x)} ${hosts.join(', ')}`);
     } else if (x.kind === 'window') out.push(line(x, 'Adds a window'));
   }
@@ -3382,7 +3386,7 @@ function aoBodyHtml(r) {
     const ask = ao.notes.get(`${r.id}\n\nremove`) ?? (saved.length === 1 ? `Remove ${r.name} and its saved ${saved[0].title}?` : saved.length ? `Remove ${r.name} and its saved keys?` : r.signin?.signed_in ? `Remove ${r.name} and its sign-in?` : `Remove ${r.name}?`);
     end = `<span class="ao-ask" id="ao-ask-${id}">${esc(ask)}</span>
       <button type="button" class="btn" id="ao-rm-no-${id}" data-ao="remove-no" data-id="${id}">Cancel</button>
-      <button type="button" class="btn dg" id="ao-rm-yes-${id}" data-ao="remove-yes" data-id="${id}"${busy}>Remove</button>`;
+      <button type="button" class="btn dg" id="ao-rm-yes-${id}" data-ao="remove-yes" data-id="${id}"${busy}>Confirm</button>`;
   } else {
     // How an author tries a change (SPEC 1). With its files missing the same button is in the foot.
     const again = r.from_file === true && !missing ? `<button type="button" class="btn" id="ao-again-${id}" data-ao="again" data-id="${id}"${aoHeld() ? ' disabled' : ''}>Add again…</button>` : '';
@@ -4252,9 +4256,8 @@ async function aoSetupGo() {
     // with "New" on what was not there, all that was typed and ticked kept,
     // and Add to press.
     const e = got.json.entry;
-    const key = (x) => `${x.kind}:${x.host ?? ''}`;
-    const shown = new Set((s.k.says ?? []).map(key));
-    s.was = s.at === 'row' ? (aoRow(s.id)?.says ?? []).filter((x) => shown.has(key(x))) : s.k.says ?? [];
+    const shown = new Set((s.k.says ?? []).flatMap(aoAsked));
+    s.was = s.at === 'row' ? (aoRow(s.id)?.says ?? []).filter((x) => shown.has(aoAsked(x)[0])).map((x) => (x.everyday ? { ...x, everyday: x.everyday.filter((t) => shown.has(`everyday:${t}`)) } : x)) : s.k.says ?? [];
     s.k = e;
     ao.pub.list = ao.pub.list.map((x) => (x.id === e.id ? e : x));
     ao.show = 'as';
@@ -4523,9 +4526,8 @@ document.addEventListener('drop', (e) => {
  */
 function aoAsksMore(r, e) {
   if (r.listed !== true || !Array.isArray(r.says) || !Array.isArray(e.says)) return true;
-  const key = (x) => `${x.kind}:${x.host ?? ''}`;
-  const had = new Set(r.says.map(key));
-  return e.says.some((x) => !had.has(key(x)));
+  const had = new Set(r.says.flatMap(aoAsked));
+  return e.says.flatMap(aoAsked).some((k) => !had.has(k));
 }
 
 /**

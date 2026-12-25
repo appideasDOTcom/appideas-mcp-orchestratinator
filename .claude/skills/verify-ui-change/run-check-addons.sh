@@ -7,7 +7,8 @@
 #
 #   PORT=9980 CDP=9381 run-check-addons.sh <dir>
 #   PARTS=setup,box PORT=… run-check-addons.sh <dir>     # only these: board, screen, cards, setup,
-#                                                        # add, box, again, update, hosts, signin, feet
+#                                                        # add, box, again, update, everyday, hosts, signin,
+#                                                        # feet
 #   PARTS=setup NO_SHOTS=1 PORT=… run-check-addons.sh <dir>   # and no pictures, for a mutant: about half a minute
 #   STOP_AT_RED=1 …                                         # ended at the first red, or at the row with these words
 #   SHOTS=<folder> run-check-addons.sh <dir>             # the pictures there, not in the fixture's own folder

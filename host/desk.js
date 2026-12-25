@@ -447,6 +447,9 @@ export class Desk {
     });
     proc.on('question', (ask) => this.raise({ ...ask, kind: 'question', summary: 'a question for you', tool: 'AskUserQuestion' }));
     proc.on('ask', (ask) => {
+      // A call of an add-on's tool, about to be made (Addons.watched): answered
+      // here at once and said to nobody. A prompt it leads to comes by itself.
+      if (ask.subtype === 'hook_callback') { proc.answer(ask.request_id, this.host.addons?.beforeTool(this, ask.request.input) ?? {}); return; }
       // Something the floor has no way to answer yet (a dialog Claude Code
       // would have drawn). Refused, so the turn is not held for ever, and
       // said on the desk with what it was, so it is not silent either.

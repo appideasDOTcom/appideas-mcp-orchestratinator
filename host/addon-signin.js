@@ -765,13 +765,16 @@ export class SignIn {
 
   /** The service told that a sign-in is over (RFC 7009). True when it said yes; nothing is tried twice, and nothing fails for it. */
   async revoke(k) {
-    if (!k.revocation_endpoint) return false;
+    // One line, with what the service answered: nothing else ever says whether
+    // a Remove ended the access there too, and the screen doesn't claim it.
+    if (!k.revocation_endpoint) { this.log('an ended sign-in could not be taken back: its service names no address for that'); return false; }
     try {
       const url = held(k.revocation_endpoint, k.sites ?? [], this.opts.env, 'where it takes tokens back');
       const refresh = printable(k.refresh_token);
       const r = await step(url, { method: 'POST', ms: this.opts.revokeMs, read: false, headers: FORM, body: new URLSearchParams({ token: refresh ?? k.access_token, token_type_hint: refresh ? 'refresh_token' : 'access_token', client_id: k.client_id }) });
+      this.log(`an ended sign-in: ${url.hostname} was asked to take it back and answered ${r.status}`);
       return r.status === 200;
-    } catch { return false; }
+    } catch (err) { this.log(`an ended sign-in could not be taken back: ${err instanceof SignInFault ? err.message : err?.name ?? 'Error'}`); return false; }
   }
 
   /** About once a minute, from the host's own beat: what could not be saved is tried again. Nothing is asked of a service. */

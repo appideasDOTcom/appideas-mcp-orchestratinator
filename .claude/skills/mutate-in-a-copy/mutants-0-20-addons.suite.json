@@ -66,8 +66,8 @@
   "0.20 add-ons: any-floor",
   "addon-host",
   "host/addons.js",
-  "      if (!row.on || !(row.all_floors || row.floors.has(desk.channel))) continue;",
-  "      if (!row.on) continue;"
+  "  isOn(row, desk) { return !!row?.on && (row.all_floors || row.floors.has(desk.channel)); }",
+  "  isOn(row, desk) { return !!row?.on; }"
  ],
  [
   "0.20 add-ons: no-blanking",
@@ -164,8 +164,8 @@
   "0.20 add-ons: tools-not-compared",
   "addon-host",
   "host/addons.js",
-  "        if (!offers(m, await opened(conn))) return { ok: true, differs: true };\n        if (!m.server.check_tool)",
-  "        await opened(conn);\n        if (!m.server.check_tool)"
+  "        if (!offers(m, tools)) return { ok: true, differs: true };\n",
+  ""
  ],
  [
   "0.20 add-ons: links-read",
@@ -647,7 +647,7 @@
   "0.20 add-ons: replace-says-nothing-of-the-added-one",
   "addons",
   "src/addons.js",
-  "same_source: same, says: saysOf(was.manifest), host_id",
+  "same_source: same, says: saysOf(was.manifest, { listed: isListed(was) }), host_id",
   "same_source: same, host_id"
  ],
  [
@@ -906,14 +906,14 @@
   "0.20 add-ons: `listed` never said",
   "addons",
   "src/addons.js",
-  "...(row.source === `list:${row.id}` ? { listed: true } : {}),",
+  "...(isListed(row) ? { listed: true } : {}),",
   ""
  ],
  [
   "0.20 add-ons: `listed` said of a folder's",
   "addons",
   "src/addons.js",
-  "...(row.source === `list:${row.id}` ? { listed: true } : {}),",
+  "...(isListed(row) ? { listed: true } : {}),",
   "listed: true,"
  ],
  [
@@ -2314,6 +2314,160 @@
   "addons",
   "src/addon-file.js",
   "  for (const name of [obj?.icon, obj?.server?.entry_point, obj?.view?.entry_point]) small(name);\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: everyday: calls-back-not-asked-for",
+  "addon-host",
+  "host/addons.js",
+  "if (listed.length && !await this.watched(desk, proc))",
+  "if (false)"
+ ],
+ [
+  "0.20 add-ons: everyday: handed-over-without-its-word",
+  "addon-host",
+  "host/addons.js",
+  "r.ok && r.response?.hooks_applied === true;",
+  "r.ok;"
+ ],
+ [
+  "0.20 add-ons: everyday: a-failed-callback-lets-it-run",
+  "addon-host",
+  "host/addons.js",
+  ", onFailure: 'block' }] } }",
+  "}] } }"
+ ],
+ [
+  "0.20 add-ons: everyday: callback-registered-at-every-hand",
+  "addon-host",
+  "host/addons.js",
+  "    if (proc.addonWatched) return true;\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: everyday: no-word-keeps-a-files-back-too",
+  "addon-host",
+  "host/addons.js",
+  "for (const name of listed) delete set[name];",
+  "for (const name of Object.keys(set)) delete set[name];"
+ ],
+ [
+  "0.20 add-ons: everyday: a-files-tools-spoken-for",
+  "addon-host",
+  "host/addons.js",
+  "if (!id || !this.isListed(id)) return {};",
+  "if (!id) return {};"
+ ],
+ [
+  "0.20 add-ons: everyday: everyday-while-off-or-unticked",
+  "addon-host",
+  "host/addons.js",
+  "const unasked = this.isOn(this.rows.get(id), desk) && runsUnasked",
+  "const unasked = runsUnasked"
+ ],
+ [
+  "0.20 add-ons: everyday: a-calls-arguments-not-looked-at",
+  "addon-host",
+  "host/addons.js",
+  "runsUnasked(this.everyday.get(id) ?? [], tool, input)",
+  "runsUnasked(this.everyday.get(id) ?? [], tool, {})"
+ ],
+ [
+  "0.20 add-ons: everyday: not-everyday-left-to-the-mode",
+  "addon-host",
+  "host/addons.js",
+  "permissionDecision: unasked ? 'allow' : 'ask' } };",
+  "...(unasked ? { permissionDecision: 'allow' } : {}) } };"
+ ],
+ [
+  "0.20 add-ons: everyday: unless-of-no-argument-believed",
+  "addon-host",
+  "host/addons.js",
+  "      return !not.length;",
+  "      return true;"
+ ],
+ [
+  "0.20 add-ons: everyday: unless-of-no-argument-said-at-every-check",
+  "addon-host",
+  "host/addons.js",
+  "if (not.length && (!before || before.some((e) => e.tool === tool)))",
+  "if (not.length)"
+ ],
+ [
+  "0.20 add-ons: everyday: everyday-of-the-files-before",
+  "addon-host",
+  "host/addons.js",
+  "    this.everyday.delete(m.id);\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: everyday: everyday-noted-of-replaced-files",
+  "addon-host",
+  "host/addons.js",
+  "    if (this.installs.get(id) !== inst) return;\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: everyday: list-in-the-fallback",
+  "addon-host",
+  "host/addons.js",
+  "      if (this.restarts() && this.isListed(id)) continue;\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: everyday: callback-declined-as-a-dialog",
+  "addon-host",
+  "host/desk.js",
+  "if (ask.subtype === 'hook_callback') {",
+  "if (false) {"
+ ],
+ [
+  "0.20 add-ons: everyday-of-a-file",
+  "addons",
+  "src/addon-manifest.js",
+  "  return listed ? (manifest",
+  "  return true ? (manifest"
+ ],
+ [
+  "0.20 add-ons: everyday-not-said-by-the-row",
+  "addons",
+  "src/addons.js",
+  "says: saysOf(m, { listed: isListed(row) }),",
+  "says: saysOf(m),"
+ ],
+ [
+  "0.20 add-ons: everyday-any-name",
+  "addons",
+  "src/addon-manifest.js",
+  "if (typeof t !== 'string' || !tools.includes(t)) return bad(`A tool in server.everyday",
+  "if (typeof t !== 'string') return bad(`A tool in server.everyday"
+ ],
+ [
+  "0.20 add-ons: everyday-unless-not-looked-at",
+  "addons",
+  "src/addon-manifest.js",
+  "return !!e && (!e.unless.length || (isObject(input) && !e.unless.some((a) => Object.hasOwn(input, a))));",
+  "return !!e;"
+ ],
+ [
+  "0.20 add-ons: everyday-unless-only-a-value",
+  "addons",
+  "src/addon-manifest.js",
+  "!e.unless.some((a) => Object.hasOwn(input, a))",
+  "!e.unless.some((a) => input[a])"
+ ],
+ [
+  "0.20 add-ons: everyday-unread-arguments-run",
+  "addons",
+  "src/addon-manifest.js",
+  "(isObject(input) && !e.unless",
+  "(!isObject(input) || !e.unless"
+ ],
+ [
+  "0.20 add-ons: everyday-all-though-one-asks",
+  "addons",
+  "src/addon-manifest.js",
+  " && runs.every((e) => !e.unless.length)",
   ""
  ]
 ]

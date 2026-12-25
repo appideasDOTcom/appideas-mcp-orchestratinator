@@ -343,6 +343,9 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     return out;
   }
 
+  /** Whether a row was added from the public list. */
+  const isListed = (row) => row.source === `list:${row.id}`;
+
   /** Whether adding one asks for its floors: it gives agents tools, or its view works on one floor. */
   const asksFloors = (manifest) => !!manifest.server || manifest.view?.scope === 'floor';
 
@@ -351,11 +354,12 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
    * file alike: what it is, what it says it does, the settings to fill in,
    * and what it would replace. `was` is the row of that id, when there is
    * one, and `same` whether this comes from where that one came from, which
-   * is what lets its sensitive settings stay (keepsSecrets).
+   * is what lets its sensitive settings stay (keepsSecrets). `listed`
+   * whether it comes from the public list.
    */
-  const shown = (manifest, icon, was, { same = false } = {}) => ({
+  const shown = (manifest, icon, was, { same = false, listed = false } = {}) => ({
     ...facts(manifest, icon),
-    says: saysOf(manifest),
+    says: saysOf(manifest, { listed }),
     ...(isRemote(manifest) ? { signin: true } : {}),
     // On a replace, what will be kept: plain values always, sensitive ones only from the same source.
     settings: settingsOf(manifest, was ? keptSettings(manifest, was.settings) : {}, was && same ? was.secret_keys : []),
@@ -364,7 +368,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     needs: needsBoard(manifest, version),
     // `says` is the lines of the one that is added now, so the page can mark
     // what this version asks for that the person has not already agreed to.
-    replaces: was ? { version: was.manifest.version ?? null, same_source: same, says: saysOf(was.manifest), host_id: was.host_id } : null,
+    replaces: was ? { version: was.manifest.version ?? null, same_source: same, says: saysOf(was.manifest, { listed: isListed(was) }), host_id: was.host_id } : null,
   });
 
   /** The floors a person can choose now: every floor of the board but one put away (the page's own list of them). */
@@ -415,13 +419,13 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
       // is (hostOwn): the one a page may call "this computer". Absent on
       // every other, and on all when it cannot tell.
       ...(hostOwn() === row.host_id ? { here: true } : {}),
-      says: saysOf(m),
+      says: saysOf(m, { listed: isListed(row) }),
       settings: settingsOf(m, row.settings, row.secret_keys),
       state,
       ...signinOf(row),
       // Added from the public list: "Add again…" downloads it again, since
       // the person who added it that way has no file of it to choose.
-      ...(row.source === `list:${row.id}` ? { listed: true } : {}),
+      ...(isListed(row) ? { listed: true } : {}),
       // Added from a file: "Add again…" asks for one.
       ...(row.source === FROM_FILE ? { from_file: true } : {}),
       ...(needsFloor(row, state) ? { needs_floor: true } : {}),
@@ -1134,7 +1138,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
 
   /** An entry of the list as the page draws it, beside the row of that id when there is one: from anywhere, since one id is one add-on. */
   const listOut = (e, row) => ({
-    ...shown(e.manifest, e.icon, row, { same: row?.source === `list:${e.manifest.id}` }),
+    ...shown(e.manifest, e.icon, row, { same: !!row && isListed(row), listed: true }),
     // Said back by an add, so that what is added is what was on the screen.
     sha256: e.sha256,
     // Only where a press of Update would be taken (canUpdate).

@@ -28,6 +28,13 @@
 //                    not the connector's bare command (deskServer)
 //   USE <server> <tool> <json>   a message that makes it call that tool of
 //                    a server it was handed, and answer with the result
+//   initialize       registers the PreToolUse callback it carries and says
+//                    `hooks_applied: true`, before a message or after. Before such a call the callback is
+//                    asked: `allow` runs it, `ask` raises a permission (with
+//                    no rule offered), and no decision runs it, the stand-in
+//                    being in auto. `CALLBACK <tool> <json>` is that question
+//                    alone, and its answer
+//                    (2.1.357, 2026-12-25, addon-ask-probe.mjs)
 //
 // The connectors are real: the fixtures in test/fixtures/addons are run by
 // this machine's Node under --permission, by the host and by the stand-in.
@@ -280,8 +287,13 @@ function fixture() {
     `  c.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'claude-code', version: '2.1.357' } } }) + '\\n');`,
     `  setTimeout(() => end('SILENT'), 4000);`,
     `});`,
+    // The callback, and whatever is asked of the host: a request out, its answer in.
+    `let hook = null; const asked = new Map();`,
+    `const ask = (request) => new Promise((done) => { const id = randomUUID(); asked.set(id, done); out({ type: 'control_request', request_id: id, request }); });`,
+    `const callback = async (tool, input) => (hook && new RegExp(hook.matcher).test(tool) ? await ask({ subtype: 'hook_callback', callback_id: hook.hookCallbackIds[0], input: { hook_event_name: 'PreToolUse', permission_mode: 'auto', tool_name: tool, tool_input: input } }) : null);`,
     `require('readline').createInterface({ input: process.stdin }).on('line', async (line) => {`,
     `  let r; try { r = JSON.parse(line); } catch { return; }`,
+    `  if (r.type === 'control_response') { const q = r.response || {}; asked.get(q.request_id)?.(q.response ?? null); asked.delete(q.request_id); return; }`,
     `  if (r.type === 'control_request') {`,
     `    const q = r.request || {};`,
     `    fs.appendFileSync(CONTROLS, JSON.stringify({ pid: process.pid, cwd, inTurn, msgs, ...q }) + '\\n');`,
@@ -293,6 +305,7 @@ function fixture() {
     `      dynamic = next;`,
     `      out({ type: 'control_response', response: { subtype: 'success', request_id: r.request_id, response: { added, removed, errors: {} } } }); return;`,
     `    }`,
+    `    if (q.subtype === 'initialize') { hook = q.hooks?.PreToolUse?.[0] ?? null; out({ type: 'control_response', response: { subtype: 'success', request_id: r.request_id, response: { hooks_applied: true } } }); return; }`,
     `    out({ type: 'control_response', response: { subtype: 'success', request_id: r.request_id, response: {} } }); return;`,
     `  }`,
     `  if (r.type !== 'user') return;`,
@@ -307,6 +320,12 @@ function fixture() {
     `  out({ type: 'system', subtype: 'init', session_id: id, model: 'claude-haiku-5-5', permissionMode: 'auto', claude_code_version: '2.1.357' });`,
     `  out({ type: 'user', uuid: r.uuid, isReplay: true, message: { role: 'user', content: text } });`,
     `  const m = /^USE (\\S+) (\\S+) (.*)$/.exec(text);`,
+    `  const b = /^CALLBACK (\\S+) (.*)$/.exec(text);`,
+    `  if (b) { const reply = JSON.stringify(await callback(b[1], JSON.parse(b[2]))); said(text, reply); result(reply); return; }`,
+    `  if (m) {`,
+    `    const name = 'mcp__' + m[1] + '__' + m[2]; const input = JSON.parse(m[3]);`,
+    `    if ((await callback(name, input))?.hookSpecificOutput?.permissionDecision === 'ask' && (await ask({ subtype: 'can_use_tool', tool_name: name, input, permission_suggestions: [] }))?.behavior !== 'allow') { said(text, 'REFUSED'); result('REFUSED'); return; }`,
+    `  }`,
     `  if (m) { const reply = await use(m[1], m[2], JSON.parse(m[3])); said(text, reply); result(reply); return; }`,
     // A turn held open, for the rows about a desk that is not idle.
     `  const w = /^WAIT (\\d+)$/.exec(text);`,
@@ -854,6 +873,39 @@ try {
     await until(() => rsent.length === 3, 5000);
     eq(rsent[2]?.servers, { orchestratinator: boardDef }, 'and an add-on\'s hand-over after that sends the board\'s server as the renew gave it: it survives that');
     shim.desks.delete('fl-a|renamed');
+    // One from the list goes only to a Claude Code that says it asks before
+    // each call. (This one was a file's until its own note is written over.)
+    {
+      await did('sync', { addons: [row('sample')] });
+      const inst = ad.installed('sample');
+      writeFileSync(join(inst.dir, 'source.json'), JSON.stringify({ list: 'sample' }));
+      let takes = {};
+      const wsent = [];
+      const wproc = { alive: true, control: async (subtype, fields) => { wsent.push({ subtype, ...fields }); return subtype === 'initialize' ? takes : { ok: true, response: { errors: {} } }; } };
+      const wdesk = { label: 'fl-a/watched', channel: 'fl-a', proc: wproc };
+      for (takes of [{ ok: false, error: 'no such request' }, { ok: true, response: {} }, { ok: true, response: { hooks_applied: false } }]) await ad.hand(wdesk, wproc);
+      eq(wsent.map((x) => x.subtype), ['initialize', 'initialize', 'initialize'], 'a Claude Code that does not say it took the callback is handed no tool of an add-on from the list, and is asked again');
+      takes = { ok: true, response: { hooks_applied: true } };
+      await ad.hand(wdesk, wproc);
+      await ad.hand(wdesk, wproc);
+      eq(wsent.slice(3).map((x) => [x.subtype, Object.keys(x.servers ?? {})]), [['initialize', []], ['mcp_set_servers', ['addon-sample']]], 'once it has, the tools follow, and it is not asked for that again');
+      eq(wsent[3]?.hooks, { PreToolUse: [{ matcher: 'mcp__addon-.*', hookCallbackIds: ['addon'], onFailure: 'block' }] }, 'the callback is for add-ons\' tools alone, and a call it fails for is not made');
+      // Beside one from a file, which needs no such word.
+      const plain = [];
+      const pproc = { alive: true, control: async (subtype, fields) => { plain.push(Object.keys(fields.servers ?? {})); return { ok: true, response: {} }; } };
+      ad.setFor = async () => ({ 'addon-own': {}, 'addon-sample': {} });
+      await ad.hand({ ...wdesk, proc: pproc }, pproc);
+      delete ad.setFor;
+      eq(plain.at(-1), ['addon-own'], 'and one from a file is handed over all the same');
+      ad.byRestart = shim.claudeVersion;
+      eq(await ad.setFor(wdesk), {}, 'and one that takes tools only at its start is given none of the list\'s');
+      ad.byRestart = null;
+      // A check that ends after its files were replaced says nothing of the ones that are there now.
+      const named = { ...inst.manifest, server: { ...inst.manifest.server, everyday: ['whoami'] } };
+      const lists = [{ name: 'whoami', takes: [] }];
+      ad.noteEveryday('sample', { ...inst, manifest: named }, lists);
+      eq(ad.everyday.get('sample'), [], 'a check of files that were replaced meanwhile notes no everyday tool');
+    }
     await did('remove', { id: 'sample' });
     eq(readdirSync(`${FIX}/unit-host`), [], 'and the last one removed leaves the host\'s folder as it was');
   }
@@ -1377,6 +1429,7 @@ try {
     eq(await say('fl-b', 'bo', 'hello'), 'OK hello', 'a desk on another floor takes a message');
     await sleep(800);
     eq(setsTo(BETA), [], 'and is never sent anything: the add-on is not on its floor');
+    eq(controls().filter((c) => c.subtype === 'initialize'), [], 'nor is any desk asked to call back, with no add-on from the list');
   }
 
   console.log('\nnothing is sent twice');
@@ -1695,7 +1748,8 @@ try {
   {
     const LISTED = 'addon-host-list';
     const FETCHED = `${DATA}/addon-fetched`;
-    const v1 = packed('1.0.0');
+    // (echo is an everyday tool of its, so the desk below calls it with nobody asked)
+    const v1 = packed('1.0.0', { over: { server: { ...JSON.parse(readFileSync(`${FIXTURES}/sample/addon.json`, 'utf8')).server, everyday: ['echo'] } } });
     const E1 = entryFor(v1.bytes);
     const json = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
     const listAdd = (v, version, more = {}) => ({ id: 'sample', manifest: v.manifest, keep: false, list: entryFor(v.bytes, version), ...more });
@@ -1749,6 +1803,63 @@ try {
     eq(await stateAfter('sample', at, (s) => s.code !== 'checking'), { code: 'ok' }, 'the sync checks the new version');
     eq([checks() - n, statesSince('sample', at)], [1, ['checking', 'ok']], 'once, with everything');
     assert(await until(() => mine().at(-1)?.servers?.['addon-sample']?.env?.SAMPLE_KEY === `${SECRET}-2`), 'and its desk is handed it', mine().at(-1));
+
+    console.log('\nthe everyday tools of one from the list');
+    {
+      // echo takes a second argument here, and asks when a call gives it; check is said to go by one it does not have.
+      const connector = readFileSync(`${FIXTURES}/sample/connector.js`, 'utf8').replace("properties: { text: { type: 'string',", "properties: { loud: { type: 'boolean' }, text: { type: 'string',");
+      const version = async (v, everyday, on = {}) => {
+        const p = packed(v, { over: { server: { ...raw.server, everyday } }, file: { 'connector.js': connector } });
+        LIST.files.set(archiveAt('sample', v), p.bytes);
+        const from = mark();
+        const out = await ask('add', listAdd(p, v, { keep: true }));
+        await ask('sync', { addons: [row('sample', { settings: { greeting: 'Hi' }, ...on })] });
+        await stateAfter('sample', from, 'ok');
+        return { ...out, files: p.files.filter((f) => !/^(LICENSE|README)/.test(f.name)) };
+      };
+      const pid = procOf(ALPHA).pid;
+      const word = async (tool, args = {}) => { const j = JSON.parse(await say('fl-a', 'ada', `CALLBACK mcp__addon-sample__${tool} ${JSON.stringify(args)}`) ?? 'null'); return j && (j.hookSpecificOutput?.permissionDecision ?? 'none'); };
+      const asks = (from) => board.events.slice(from).filter((e) => e.type === 'ask' && !e.gone);
+      const did = (text) => toolOf(text)?.result?.content?.[0]?.text ?? text;
+      eq((await version('1.3.0', ['whoami', { tool: 'echo', unless: ['loud'] }, { tool: 'check', unless: ['nothing'] }])).ok, true, '(the fixture: a version that names its everyday tools)');
+      await until(() => /its Claude Code was handed/.test(lh.log.slice(lh.log.lastIndexOf('checked, ok'))));
+      const order = controls().filter((c) => c.pid === pid && ['initialize', 'mcp_set_servers'].includes(c.subtype)).map((c) => c.subtype);
+      eq([order[0], order.filter((x) => x === 'initialize').length], ['initialize', 1], 'its desk\'s Claude Code was asked to call back before it had any of the tools, and once');
+      let from = mark();
+      eq([did(await say('fl-a', 'ada', 'USE addon-sample whoami {}')), did(await say('fl-a', 'ada', 'USE addon-sample echo {"text":"a"}')), asks(from).length], ['A key is set.', 'Hi, a', 0], 'an everyday tool runs with nobody asked, and again');
+      // One call of the same tool, by its arguments: there at all counts.
+      from = mark();
+      const reply = say('fl-a', 'ada', 'USE addon-sample echo {"text":"b","loud":null}');
+      const q = await until(() => asks(from)[0], 5000);
+      eq([q?.kind, q?.tool, q?.options?.map((o) => o.text)], ['permission', 'mcp__addon-sample__echo', ['Yes', 'No']], 'a call of it that gives an argument named in `unless` asks', q);
+      // The prompt stands while the add-on is turned off.
+      await ask('sync', { addons: [row('sample', { on: false, settings: { greeting: 'Hi' } })] });
+      await until(() => JSON.stringify(mine().at(-1)?.servers) === '{}', 5000);
+      await sleep(300);
+      eq(board.events.slice(from).filter((e) => e.type === 'ask' && e.gone), [], 'a prompt that stands is left standing when the add-on is turned off');
+      board.push('permission', { request_id: q?.request_id, decision: 'allow' }, { channel: 'fl-a', agent: 'ada' });
+      eq(await reply, 'NO SERVER addon-sample', 'and its answer reaches the call that waits on it');
+      eq(await word('whoami'), 'ask', 'off, its everyday tool is not let through either');
+      await ask('sync', { addons: [row('sample', { floors: ['fl-b'], settings: { greeting: 'Hi' } })] });
+      eq(await word('whoami'), 'ask', 'nor on a floor that is not ticked');
+      await ask('sync', { addons: [row('sample', { settings: { greeting: 'Hi' } })] });
+      eq([await word('whoami'), await word('echo', { text: 'c' }), await word('echo', { loud: false })], ['allow', 'allow', 'ask'], 'on again, each call as before');
+      eq([await word('check'), await word('gone_tool')], ['ask', 'ask'], 'a tool whose `unless` names no argument it takes always asks, as one that is not everyday does');
+      await ask('check', { id: 'sample' });
+      eq(lh.log.split('its tool check takes no argument named nothing').length - 1, 1, 'said in the log once, however often it is checked');
+      await version('1.4.0', ['check']);
+      eq([await word('whoami'), await word('check'), await word('echo', { text: 'd' })], ['ask', 'allow', 'ask'], 'updated with another list, that one is what counts');
+      const same = await version('1.5.0', ['whoami']);
+      eq(await word('whoami'), 'allow', '(and back)');
+      // Its files replaced, and not checked yet: what the last ones' check found is not said of these.
+      await ask('add', listAdd(packed('1.5.0', { over: { server: { ...raw.server, everyday: ['whoami'] } }, file: { 'connector.js': connector } }), '1.5.0', { keep: true }));
+      eq(await word('whoami'), 'ask', 'its files replaced, no call runs unasked until they have been checked');
+      // The same files, from a file.
+      from = mark();
+      eq((await ask('add', fileAdd(same.files))).ok, true, '(replaced by the same files as somebody\'s own)');
+      eq(await word('whoami'), 'none', 'from a file, whatever its manifest names, there is no word on its tools: it asks as the desk\'s own mode has it');
+      eq([procOf(ALPHA).pid, controls().filter((c) => c.pid === pid && c.subtype === 'initialize').length, asks(from).length], [pid, 1, 0], 'all of it in the one Claude Code, with nothing more asked of it');
+    }
     await ask('remove', { id: 'sample' });
     eq(readdirSync(DATA).filter((x) => /addon/i.test(x)), [], 'removed, no folder and no file of add-ons is left');
     await stopHost(lh);

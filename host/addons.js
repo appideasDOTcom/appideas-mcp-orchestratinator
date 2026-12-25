@@ -47,7 +47,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { envOf, hostOfSite, needsOf, validateManifest } from './addon-manifest.js';
+import { envOf, everydayOf, hostOfSite, needsOf, runsUnasked, validateManifest } from './addon-manifest.js';
 import { ArchiveFault, MOST_FILES, MOST_UNPACKED, unpackTgz } from './addon-tar.js';
 import { Door, talk } from './addon-remote.js';
 import { ADDON_NAME, KEY_NAME, openSecrets, secretsKind } from './addon-secrets.js';
@@ -320,21 +320,21 @@ export function converse({ command, args, env, cwd }, limitMs, talk, { graceMs =
   });
 }
 
-/** The start of every exchange: initialize, and the names tools/list gives. */
+/** The start of every exchange: initialize, and the tools tools/list gives, each as { name, takes }: `takes` is the arguments its schema names. */
 async function opened(conn) {
   const init = await conn.request('initialize', { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: 'orchestratinator', version: '1' } });
   if (init.error) throw new Fault('protocol', `initialize: ${init.error.message ?? 'refused'}`);
   conn.notify('notifications/initialized');
-  const names = [];
+  const tools = [];
   let cursor;
   for (let page = 0; page < 20; page++) {
     const r = await conn.request('tools/list', cursor ? { cursor } : undefined);
     if (r.error) throw new Fault('protocol', `tools/list: ${r.error.message ?? 'refused'}`);
-    for (const t of Array.isArray(r.result?.tools) ? r.result.tools : []) names.push(String(t?.name ?? ''));
+    for (const t of Array.isArray(r.result?.tools) ? r.result.tools : []) tools.push({ name: String(t?.name ?? ''), takes: Object.keys(t?.inputSchema?.properties ?? {}) });
     cursor = r.result?.nextCursor;
     if (!cursor) break;
   }
-  return names;
+  return tools;
 }
 const sameNames = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
 /**
@@ -343,7 +343,10 @@ const sameNames = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([..
  * the author's to keep: it has tools nobody named, which reach nobody, and
  * one that was named may be gone from it. One that is left is enough.
  */
-const offers = (manifest, names) => (isRemote(manifest) ? manifest.server.tools.some((t) => names.includes(t)) : sameNames(names, manifest.server.tools));
+const offers = (manifest, tools) => {
+  const names = tools.map((t) => t.name);
+  return isRemote(manifest) ? manifest.server.tools.some((t) => names.includes(t)) : sameNames(names, manifest.server.tools);
+};
 /** Whether a manifest asks a service for nothing the one before it did not. Where that one cannot be read, whatever it asks for is more. */
 const asksNoMore = (before, now) => (now.server.scopes ?? []).every((s) => (before?.server?.scopes ?? []).includes(s));
 const textOf = (content) => (Array.isArray(content) ? content : []).filter((c) => c?.type === 'text' && typeof c.text === 'string').map((c) => c.text).join('\n');
@@ -500,6 +503,7 @@ export class Addons {
     this.checked = new Map();     // id -> the state its last check gave
     this.checkedAs = new Map();   // id -> what it was checked as (its settings and rev), so nothing unchanged is checked twice
     this.checking = new Map();    // id -> the check running now
+    this.everyday = new Map();    // id -> the calls of its tools that run without a prompt (noteEveryday), once a check of the files that are here has answered
     this.differs = new Set();     // ids whose connector lists other tools than its manifest names
     this.said = new Map();        // id -> the state last said to the board, as JSON
     this.children = new Set();    // our own connectors, running
@@ -626,6 +630,9 @@ export class Addons {
     const said = this.sources()[id];
     return typeof said === 'string' ? said : null;
   }
+
+  /** Whether it was added from the public list. */
+  isListed(id) { return this.sourceOf(id) === `list:${id}`; }
 
   /** The file with each add-on's source, beside the host's other files and outside every add-on's own folder. Null on a host with no folder of its own. */
   sourcesFile() {
@@ -915,7 +922,9 @@ export class Addons {
       if (!this.startable(r)) return this.withSign(id, r, this.stateOf(id, r, { checking: false }));
       const m = r.inst.manifest;
       const out = await this.exchange(id, r, CHECK_MS, async (conn) => {
-        if (!offers(m, await opened(conn))) return { ok: true, differs: true };
+        const tools = await opened(conn);
+        if (!offers(m, tools)) return { ok: true, differs: true };
+        this.noteEveryday(id, r.inst, tools);
         if (!m.server.check_tool) return { ok: true, state: { code: 'ok' } };
         const res = await conn.request('tools/call', { name: m.server.check_tool, arguments: {} });
         const state = res.error ? null : checkSays(res.result, m);
@@ -959,6 +968,24 @@ export class Addons {
     // (a service that is away for a night is not a line of the log at each look)
     if (!same || !this.quietly.has(id)) log(`add-on ${id}: checked, ${state.code}${state.said ? ` ("${state.said}")` : ''}`);
     return state;
+  }
+
+  /**
+   * Which calls of its tools run without a prompt (beforeTool): the everyday
+   * ones of an add-on from the list. Noted by its check, which is what knows
+   * the tools as they are: one that asks only when a call gives an argument
+   * (`unless`), and has no argument of that name, would never ask, so it is
+   * not among them. Nothing is noted of files that were replaced meanwhile.
+   */
+  noteEveryday(id, inst, tools) {
+    if (this.installs.get(id) !== inst) return;
+    const before = this.everyday.get(id);
+    this.everyday.set(id, everydayOf(inst.manifest, { listed: this.isListed(id) }).filter(({ tool, unless }) => {
+      const takes = tools.find((t) => t.name === tool)?.takes ?? [];
+      const not = unless.filter((a) => !takes.includes(a));
+      if (not.length && (!before || before.some((e) => e.tool === tool))) warn(`add-on ${id}: its tool ${tool} takes no argument named ${not.join(', ')}, which its manifest goes by, so every call of it asks`);
+      return !not.length;
+    }));
   }
 
   /** A service could not be reached: when it is asked next (beat). */
@@ -1031,6 +1058,9 @@ export class Addons {
 
   /* ───────────── a desk and a connector ───────────── */
 
+  /** Whether an add-on's row says it is on, on the desk's floor. */
+  isOn(row, desk) { return !!row?.on && (row.all_floors || row.floors.has(desk.channel)); }
+
   /**
    * The MCP servers a desk should have: every add-on that is on, on the
    * desk's floor, with a connector that can be started, whose own check has
@@ -1054,7 +1084,9 @@ export class Addons {
     const set = {};
     for (const id of [...this.rows.keys()].sort()) {
       const row = this.rows.get(id);
-      if (!row.on || !(row.all_floors || row.floors.has(desk.channel))) continue;
+      if (!this.isOn(row, desk)) continue;
+      // (a Claude Code that takes no hand-over is too old to be relied on to ask first: watched)
+      if (this.restarts() && this.isListed(id)) continue;
       const r = await this.resolve(id);
       const found = this.checked.get(id);
       if (r.sign) {
@@ -1151,6 +1183,10 @@ export class Addons {
   async handNow(desk, proc) {
     if (desk.proc !== proc || !proc.alive) return;
     const set = await this.setFor(desk);
+    // One from the list goes only to a Claude Code that asks here before each
+    // call of its tools; the others go as they are.
+    const listed = Object.keys(set).filter((name) => this.isListed(name.slice('addon-'.length)));
+    if (listed.length && !await this.watched(desk, proc)) for (const name of listed) delete set[name];
     const key = sha(set);
     // Sent only when it differs from the last one this process was given,
     // and an empty one only to a process that had one: a desk on a floor no
@@ -1183,6 +1219,48 @@ export class Addons {
       return;
     }
     warn(`${desk.label}: its add-ons' tools were not handed over (${r.error}); tried again at its next turn`);
+  }
+
+  /**
+   * Have a desk's Claude Code ask here before each call of an add-on's tool
+   * (beforeTool answers): a PreToolUse callback, given by `initialize`.
+   * costmo, 2026-12-25: "Expected tools don't ask", and any other tool of an
+   * add-on from the list always does, whatever mode the desk is in.
+   *
+   * Not permission rules, which do it for a whole tool in every mode
+   * (`apply_flag_settings`, measured) and cannot read a call's arguments. Not
+   * the host answering the prompt itself, which ran a tool in plan mode with
+   * nobody asked. The callback's answer is laid beside everything of the
+   * person's own: plan mode still asks, a deny or ask rule of theirs still
+   * wins, and an allow rule does not silence a tool that asks here. Measured
+   * on 2.1.357, 2026-12-25 (addon-ask-probe.mjs), a subagent's calls and
+   * bypassPermissions included.
+   *
+   * Taken at any time, a turn's middle too, and kept through /clear, so it is
+   * sent with the first add-on from the list a process is handed and a desk
+   * with none is sent nothing. `onFailure: 'block'`: without it a call whose
+   * callback failed ran unasked in auto mode. `hooks_applied` is Claude
+   * Code's word that it took it; one that does not say so is not relied on.
+   */
+  async watched(desk, proc) {
+    if (proc.addonWatched) return true;
+    const r = await proc.control('initialize', { hooks: { PreToolUse: [{ matcher: 'mcp__addon-.*', hookCallbackIds: ['addon'], onFailure: 'block' }] } }, { timeoutMs: SET_SERVERS_MS });
+    proc.addonWatched = r.ok && r.response?.hooks_applied === true;
+    if (!proc.addonWatched) warn(`${desk.label}: its Claude Code did not take the callback that asks before an add-on's tool (${r.ok ? 'hooks_applied was not true' : r.error}), so it was not handed the tools of add-ons from the list; tried again at its next turn`);
+    return proc.addonWatched;
+  }
+
+  /**
+   * That callback's answer, for one call. Read at each call and kept nowhere,
+   * so an add-on turned off, taken off the floor, replaced or updated is
+   * answered for as it is now, with nothing sent to the desk. No decision for
+   * one from a zip or a folder: it asks as the desk's own mode has it.
+   */
+  beforeTool(desk, { tool_name: name, tool_input: input } = {}) {
+    const [, id, tool] = /^mcp__addon-([a-z0-9-]+)__(.+)$/.exec(String(name ?? '')) ?? [];
+    if (!id || !this.isListed(id)) return {};
+    const unasked = this.isOn(this.rows.get(id), desk) && runsUnasked(this.everyday.get(id) ?? [], tool, input);
+    return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: unasked ? 'allow' : 'ask' } };
   }
 
   /** Whether this Claude Code was found not to take `mcp_set_servers`. A new version is asked again. */
@@ -1531,6 +1609,7 @@ export class Addons {
     this.installs.delete(m.id);
     this.kept.delete(m.id);
     this.checked.delete(m.id);
+    this.everyday.delete(m.id);
     this.differs.delete(m.id);
     this.signInError.delete(m.id);
     this.again.delete(m.id);
@@ -1707,7 +1786,7 @@ export class Addons {
     }
     // Last, and only once its values are gone: while the note stands, the board's next word on what is added tries again.
     if (f.ok) this.noteSource(id, null);
-    for (const m of [this.rows, this.installs, this.kept, this.rev, this.checked, this.checkedAs, this.said, this.addedAt, this.signInError, this.signingIn, this.again]) m.delete(id);
+    for (const m of [this.rows, this.installs, this.kept, this.rev, this.checked, this.checkedAs, this.everyday, this.said, this.addedAt, this.signInError, this.signingIn, this.again]) m.delete(id);
     this.differs.delete(id);
     this.waiting.delete(id);
     this.unsynced.delete(id);
