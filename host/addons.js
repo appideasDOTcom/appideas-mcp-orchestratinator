@@ -47,6 +47,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { guarded } from './addon-guard.js';
 import { envOf, everydayOf, hostOfSite, needsOf, runsUnasked, validateManifest } from './addon-manifest.js';
 import { ArchiveFault, MOST_FILES, MOST_UNPACKED, unpackTgz } from './addon-tar.js';
 import { Door, talk } from './addon-remote.js';
@@ -173,19 +174,34 @@ export function seams({ env = process.env, dataDir, configName = 'host', port = 
 }
 
 /**
+ * On Windows libuv gives every child the parent's value of eleven names it
+ * finds missing from the environment it was handed (required_vars in its
+ * process.c; measured on Node 24.22.3, 2026-12-25), so a connector had the
+ * person's PATH, user name and folders. Each of these is handed as '',
+ * which libuv leaves as it is. Two of the eleven are not: SystemRoot, which
+ * Node needs to start at all and to open a socket, and USERPROFILE, whose
+ * '' made os.homedir() throw (on a Mac it answers with no HOME given, so an
+ * author's connector would fail on Windows alone). With these empty, fetch
+ * over https and DNS work, and os.tmpdir() is SystemRoot's temp, which a
+ * connector cannot write to anyway. Both copies use this one list: our own
+ * (spec) and a desk's (LAUNCH).
+ */
+export const WINDOWS_EMPTIED = ['HOMEDRIVE', 'HOMEPATH', 'LOGONSERVER', 'PATH', 'SYSTEMDRIVE', 'TEMP', 'USERDOMAIN', 'USERNAME', 'WINDIR'];
+
+/**
  * The command line of a connector, an argument list, built fresh each time
  * it is wanted and stored nowhere: the Node the app carries moves with an
  * update on Windows and at every launch on Linux.
  *
  * Confined by Node's own permission model, measured on 24.22.2 (0.20 Stage
  * 0, D3): no file outside its folder, no write at all, no program, worker,
- * native code or eval. Not the network. `realDir` is the folder's real path
+ * native code or eval. Of the network, not this computer itself (host/addon-guard.js). `realDir` is the folder's real path
  * and nothing else: given `/var/…` on a Mac, where that is a link to
  * `/private/var/…`, Node refuses to read its own script and never starts
  * (ERR_ACCESS_DENIED, resource '/var').
  */
 export function connectorCommand(node, realDir, entry) {
-  return { command: node, args: ['--permission', `--allow-fs-read=${realDir}`, '--disallow-code-generation-from-strings', join(realDir, entry)] };
+  return { command: node, args: ['--permission', `--allow-fs-read=${realDir}`, '--disallow-code-generation-from-strings', ...guarded(join(realDir, entry))] };
 }
 
 /**
@@ -207,17 +223,20 @@ export function connectorCommand(node, realDir, entry) {
  *
  * `process.execve` replaces the process, so on a Mac and Linux the
  * connector is Claude Code's own child, ended by it like any server. Where
- * there is none (Windows) the connector is its child, given its three
- * streams, and ended with it. On Windows SystemRoot is kept: Node there
- * cannot open a socket without it, and a connector always has the network.
- * Neither Windows path has been run there.
+ * it refuses, the connector is its child, given its three streams, and
+ * ended with it. Windows is that case: Node 24.22.3 there has
+ * `process.execve` as a function that throws
+ * ERR_FEATURE_UNAVAILABLE_ON_PLATFORM, so asking whether it is a function
+ * left every desk's connector ended at its start (measured 2026-12-25). On
+ * Windows SystemRoot is kept: Node there cannot open a socket without it,
+ * and a connector always has the network.
  */
 const LAUNCH = [
   'const [dir, entry, ...keep] = process.argv.slice(1);',
-  'const env = {};',
+  `const env = process.platform === "win32" ? Object.fromEntries(${JSON.stringify(WINDOWS_EMPTIED)}.map((k) => [k, ""])) : {};`,
   'for (const k of process.platform === "win32" ? [...keep, "SystemRoot"] : keep) if (process.env[k] !== undefined) env[k] = process.env[k];',
-  'const args = ["--permission", "--allow-fs-read=" + dir, "--disallow-code-generation-from-strings", require("node:path").join(dir, entry)];',
-  'if (typeof process.execve === "function") process.execve(process.execPath, [process.execPath, ...args], env);',
+  `const args = ["--permission", "--allow-fs-read=" + dir, "--disallow-code-generation-from-strings", ...${JSON.stringify(guarded(''))}.slice(0, -1), require("node:path").join(dir, entry)];`,
+  'if (typeof process.execve === "function") try { process.execve(process.execPath, [process.execPath, ...args], env); } catch {}',
   'const child = require("node:child_process").spawn(process.execPath, args, { env, stdio: "inherit", windowsHide: true });',
   'child.on("error", () => process.exit(127));',
   'child.on("exit", (code) => process.exit(code ?? 1));',
@@ -895,8 +914,13 @@ export class Addons {
     // Nothing but what its manifest names. On Windows SystemRoot besides, as
     // the launcher keeps it for a desk's copy (LAUNCH): Node there cannot
     // open a socket without it.
-    const own = process.platform === 'win32' && process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {};
-    return { ...connectorCommand(this.seams.node, r.inst.dir, r.inst.manifest.server.entry_point), env: { ...own, ...envOf(r.inst.manifest, r.values) }, cwd: r.inst.dir };
+    // Started in the folder that holds the store, never in its own: on
+    // Windows a folder that is a running program's cwd cannot be removed or
+    // renamed, so a view's call held open made an update and a Remove fail
+    // with EPERM (2026-12-25). A desk's copy runs in the desk's folder, so
+    // no author can count on its own folder being the cwd either.
+    const own = process.platform === 'win32' ? { ...Object.fromEntries(WINDOWS_EMPTIED.map((k) => [k, ''])), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) } : {};
+    return { ...connectorCommand(this.seams.node, r.inst.dir, r.inst.manifest.server.entry_point), env: { ...own, ...envOf(r.inst.manifest, r.values) }, cwd: dirname(dirname(r.inst.dir)) };
   }
 
   /** One exchange with whoever answers for an add-on: its connector, started here for it, or its service. `fn` is given the same `{ request, notify }` by both. */
@@ -1592,6 +1616,14 @@ export class Addons {
     } else for (const key of dropped) await this.secrets.forget(m.id, key);
     const dest = join(store, m.id);
     const tmp = join(store, `.${m.id}.${randomUUID().slice(0, 8)}`);
+    // The old folder is moved aside, the new one moved in, and only then is
+    // the old one deleted: one whole version is always in place. Deleting
+    // it first left neither when it would not all go (a folder in use on
+    // Windows, a file somebody made unwritable): its files went, the folder
+    // stayed, and the new copy was deleted after them. What will not go now
+    // stays under a `.` name, which every sync sweeps (opSync).
+    const aside = join(store, `.${m.id}.${randomUUID().slice(0, 8)}`);
+    let moved = false;
     try {
       mkdirSync(tmp, { mode: 0o700 });
       for (const [name, bytes] of Object.entries(r.files)) writeFileSync(join(tmp, name), bytes, { mode: 0o600 });
@@ -1599,13 +1631,14 @@ export class Addons {
       // The old note goes before the files do and the new one comes after
       // them: a host killed in between has none, which forgets.
       if (!sameSource) this.noteSource(m.id, null);
-      rmSync(dest, { recursive: true, force: true });
-      renameSync(tmp, dest);
+      if (existsSync(dest)) { renameSync(dest, aside); moved = true; }
+      try { renameSync(tmp, dest); } catch (err) { if (moved) { renameSync(aside, dest); moved = false; } throw err; }
       this.noteSource(m.id, source);
     } catch (err) {
-      rmSync(tmp, { recursive: true, force: true });
+      try { rmSync(tmp, { recursive: true, force: true }); } catch { /* a `.` name: the next sync sweeps it */ }
       throw err;
     }
+    if (moved) try { rmSync(aside, { recursive: true, force: true }); } catch { /* a `.` name: the next sync sweeps it */ }
     this.installs.delete(m.id);
     this.kept.delete(m.id);
     this.checked.delete(m.id);
@@ -1666,7 +1699,8 @@ export class Addons {
     for (const name of new Set([...held, ...Object.keys(this.sources())])) {
       if (rows.has(name)) continue;
       // A copy an add never finished (the host was killed in it): nothing reads it.
-      if (name.startsWith('.')) { rmSync(join(store, name), { recursive: true, force: true }); continue; }
+      // And an old version a replace or a Remove could not delete: until it can be, it is tried again here.
+      if (name.startsWith('.')) { try { rmSync(join(store, name), { recursive: true, force: true }); } catch { /* still in use: the next sync */ } continue; }
       if (!ADDON_NAME.test(name)) continue;
       if ((this.addedAt.get(name) ?? 0) > madeAt - NEW_MS) continue;
       log(`add-on ${name}: not among the board's add-ons for this computer, so its files and saved values here were removed`);
@@ -1779,7 +1813,16 @@ export class Addons {
     const f = signed.ok ? all : signed;
     const store = this.storeDir();
     if (store) {
-      rmSync(join(store, id), { recursive: true, force: true });
+      // A folder that will not go (in use on Windows, a file made
+      // unwritable) is moved aside under a `.` name, which every sync
+      // sweeps; one that will not move either is still not among the
+      // board's add-ons, and the next sync removes it. Either way the
+      // removal below is finished: it threw here, after the values were
+      // forgotten, and left the add-on half removed (2026-12-25).
+      const dir = join(store, id);
+      try { rmSync(dir, { recursive: true, force: true }); } catch (err) {
+        try { renameSync(dir, join(store, `.${id}.${randomUUID().slice(0, 8)}`)); } catch { warn(`add-on ${id}: its folder could not be removed yet (${err.code ?? err.message})`); }
+      }
       // The folder itself too, once it is empty, when it is this host's own
       // default: one the app named is the app's.
       if (!this.opts.env.ORCH_ADDONS_DIR) { try { if (!readdirSync(store).length) rmdirSync(store); } catch { /* not empty, or gone */ } }

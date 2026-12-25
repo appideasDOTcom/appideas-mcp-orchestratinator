@@ -10,6 +10,7 @@
 // %TEMP%, never checked out here: this clone is the operator's. Exit 0 = no
 // red beyond KNOWN, which are the rows that cannot pass on win32. Not run:
 // test:host, test:seats, test:update, test:agent (they need a Mac or Linux).
+// The add-on suites run here (0.20), two of them under host-preload.mjs.
 // core-windows, 2026-12-13, from the 0.19.2 round, where it was typed by hand.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -22,7 +23,9 @@ const argv = process.argv.slice(2), flag = (f) => argv.includes(f);
 const patch = flag('--patch') ? resolve(argv[argv.indexOf('--patch') + 1]) : null;
 const ref = argv.find((a, i) => !a.startsWith('--') && argv[i - 1] !== '--patch') ?? 'origin/develop';
 // Rows of test:claude that want a POSIX path or a POSIX signal.
-const KNOWN = ['a path that is not on disk is never used', 'and a query that fails falls back to Documents', 'and so does one that times out  (got', 'and a PowerShell its timeout ended falls back', 'elsewhere it is Documents under the home', "and the window runs Claude Code on the conversation, in the desk's folder", "Open in Claude types the whole path of the Claude Code found on the host's PATH", "by the whole path of the Claude Code on the host's PATH", 'one that stops when asked has its time to tidy up'];
+const KNOWN = ['a path that is not on disk is never used', 'and a query that fails falls back to Documents', 'and so does one that times out  (got', 'and a PowerShell its timeout ended falls back', 'elsewhere it is Documents under the home', "and the window runs Claude Code on the conversation, in the desk's folder", "Open in Claude types the whole path of the Claude Code found on the host's PATH", "by the whole path of the Claude Code on the host's PATH", 'one that stops when asked has its time to tidy up',
+  // The add-on suites' rows with no Windows equivalent: a POSIX mode alone, a store made unwritable by chmod, and a text file taken as Node (X_OK is only "it exists" on Windows).
+  'in a file only its owner can read (mode 600', 'a file found wider is tightened at the next write', "the person's alone to read", 'in folders only the person can open', 'a store that cannot be written to: addon_host_failed', 'nor with one that cannot be run'];
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORCH_|CLAUDE)/i.test(k)));
 const run = (file, args, opts = {}) => spawnSync(file, args, { encoding: 'utf8', env, windowsHide: true, maxBuffer: 64 * 1024 * 1024, ...opts });
@@ -65,6 +68,16 @@ if (test('rename.mjs')) suite('rename', ['test/rename.mjs']);
 const src = readFileSync(join(dir, 'test', 'claude.mjs'), 'utf8');
 writeFileSync(join(dir, 'test', 'claude-win.mjs'), src.includes("String(p).replaceAll(") ? src : src.replaceAll("hold('/one.jsonl')", "hold(String.fromCharCode(92) + 'one.jsonl')"));
 suite('claude', ['test/claude-win.mjs'], { env: { NODE_OPTIONS: `--import=${pathToFileURL(join(dir, '.claude', 'skills', 'measure-the-desktop', 'windows', 'sh-standins.mjs'))}` } });
+
+// Add-ons (0.20). The two that start hosts set HOME, which Node on Windows
+// does not read (USERPROFILE): host-preload, as check-host runs test:host,
+// keeps them out of the person's ~/.claude.json and off the screen, and
+// Git's sleep is on PATH. Each with ORCH_ADDONS_LIST off besides its own.
+const safeHome = join(tmpdir(), `orch-check-home-${sha.slice(0, 8)}`);
+const PATHKEY = Object.keys(env).find((k) => /^path$/i.test(k)) ?? 'PATH';
+const hosted = { NODE_OPTIONS: `--import=${pathToFileURL(join(dir, '.claude', 'skills', 'measure-the-desktop', 'windows', 'host-preload.mjs'))}`, WIN_SUITE_HOME: safeHome, [PATHKEY]: `${env[PATHKEY]};${join(process.env.ProgramFiles ?? 'C:/Program Files', 'Git', 'usr', 'bin')}` };
+for (const [s, more] of [['addons', {}], ['addon-signin', {}], ['addon-host', hosted], ['addon-both', hosted]]) if (test(`${s}.mjs`)) suite(s, [`test/${s}.mjs`], { env: { ORCH_ADDONS_LIST: 'off', ...more } });
+rmSync(safeHome, { recursive: true, force: true });
 
 if (flag('--all')) {
   // Three things in test:service that Windows does not have or allows only an

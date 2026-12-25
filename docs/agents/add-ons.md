@@ -82,10 +82,39 @@ asks first for a site the add-on does not name.
 - **How it is confined**: `node --permission --allow-fs-read=<its folder>
   --disallow-code-generation-from-strings`, with only its own settings in the
   environment. Measured refused: files outside its folder, every write,
-  running a program, workers, eval. **Not confined: the network.** Node 24 has
-  no switch for it, and its docs call the model a seat belt. That is why the
-  ask names the sites and why a listed add-on is reviewed. The folder is given
-  by its real path (`/private/var`, not `/var`) or node cannot start.
+  running a program, workers, eval. **Not confined: the web.** Node 24 has no
+  switch for it, and its docs call the model a seat belt. That is why the ask
+  names the sites and why a listed add-on is reviewed. The folder is given by
+  its real path (`/private/var`, not `/var`) or node cannot start.
+- **It can't reach the computer it runs on** (`host/addon-guard.js`,
+  2026-12-25). The permissions leave that open too: a connector could have
+  answered its own permission prompt on the board, which asks a local program
+  for nothing, or had the disk through Docker's socket. UDP is held too
+  (`dgram` keeps its own list, under a private symbol of Node's: if a Node
+  renames it, every send throws, and the row in `addon-host` says so). The guard is a few
+  lines run before its file (`-e`; its header says why not `--import` or
+  `--require`). **Review still reads for code that gets round it**: `vm`,
+  `_handle`, `async_hooks`, `process.binding`, a changed prototype of `net`.
+  The list on a socket is a fixed value: Node reads
+  it one tick after `connect()` returns, and one that could be set again was
+  (core-windows). Its lines use nothing a connector can change under them, so
+  a new one there takes its built-ins at the top and calls them through
+  `Reflect.apply` (desktop-dev got through by `.call`, an iterator and `find`).
+  Its 75 tries, by hand: `docs/.private/kept/guard-tries` (srv.mjs beside
+  run.mjs; give the folder's real path, `/private/var`).
+  Two ways are left open on purpose (desktop-dev, 19755), since neither gets
+  anything from the board or Docker: a UDP broadcast, which this computer
+  hears with the rest of the network, and `dns.Resolver` with `setServers` to
+  a port here, which can send only a DNS query (Node's HTTP server answers it
+  400 and runs no route) and tells the connector whether something listens.
+  Review asks why a connector sets its own DNS servers.
+  The add-ons repository has the same file, and smoke holds the two together.
+- **On Windows** (core-windows, 2026-12-25): `process.execve` is there and
+  throws, so the launcher tries it and then spawns; nine variables are handed
+  over empty, or libuv fills in the person's (`WINDOWS_EMPTIED`); and a folder
+  that is a running program's cwd can't be removed, so our own copy runs
+  outside the store, a replace moves the old folder aside before the new one
+  goes in, and what will not go waits under a `.` name for the next sync.
 - **How a desk gets it**: the `mcp_set_servers` request, once the desk's
   Claude Code is up. It writes no file and needs no new session (44 ms). It is
   never on the first start's command line: a server that does not answer held
@@ -173,7 +202,8 @@ Windows), and names are judged after that.
   `bypassPermissions` too, and its prompt has no "don't ask again": the
   ruling is that what can't be undone always asks. One from a zip or a folder
   is as before, in the desk's own mode (ruled the same day: "Yes, the mode
-  decides"). It is a PreToolUse callback the host
+  decides"). A guest who asks the owner's agent gets everyday tools unasked
+  too, as the owner (ruled the same day: "Yes, leave it"). It is a PreToolUse callback the host
   answers at each call (`watched` and `beforeTool` in `host/addons.js`), and
   neither of the two simpler ways:
   - the host answering the prompt itself ran a writing tool in **plan mode**

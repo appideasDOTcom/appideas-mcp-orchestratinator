@@ -210,5 +210,6 @@
 ["0.20 v3.2: New alone on the next line", "src/ui/styles.css", ".al-with { white-space: nowrap; }", ""],
 ["0.20 everyday: every line of tools as it was", "src/ui/app.js", "(!s.everyday?.length ? 'Adds tools for your agents'", "(true ? 'Adds tools for your agents'"],
 ["0.20 everyday: some said as all", "src/ui/app.js", "s.all ? 'Adds tools your agents can use without asking'", "true ? 'Adds tools your agents can use without asking'"],
-["0.20 everyday: an update that adds one goes straight in, unsaid", "src/ui/app.js", ", ...(x.everyday ?? []).map((t) => `everyday:${t}`)]", "]"]
+["0.20 everyday: an update that adds one goes straight in, unsaid", "src/ui/app.js", ", ...(x.everyday ?? []).map((t) => `everyday:${t}`)]", "]"],
+  ["0.20 one screen: a sign-in that cannot be read called keys", "src/ui/app.js", "      if (r.signin) return { text: \"Can't read its saved sign-in\", tone: '' };\n", ""]
 ]

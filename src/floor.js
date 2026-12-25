@@ -7044,8 +7044,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         d.mine = mineOf(c.channel, d.agent);
         if (!d.permission) continue;
         // An add-on's tool, named for the page beside the unchanged `tool`
-        // (board.addons). The owner's to read: a guest is shown nothing of
-        // what the owner has added.
+        // (board.addons). The owner's to read. A guest gets no field of an
+        // add-on; `tool` itself it is shown as for any tool, so the add-on's
+        // id can be read in it.
         const addon = guestOf(req) ? null : addons.ofTool(d.permission.tool);
         if (addon) d.permission.addon = addon;
         const o = store.deskOperator?.(c.channel, d.agent);

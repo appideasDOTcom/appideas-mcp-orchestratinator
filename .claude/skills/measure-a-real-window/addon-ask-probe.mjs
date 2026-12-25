@@ -21,8 +21,9 @@
  *   code      the host's own code: a real Addons and a real Desk, with the
  *             add-on in a store of its own as one added from the list (or,
  *             `file`, from a file). Its connector is confined as any is and
- *             can write nothing, so it says its calls to 127.0.0.1:8951
- *             (`--port`)
+ *             can neither write nor reach this computer (host/addon-guard.js),
+ *             so a call is counted by its own answer, "ran:<tool> <text>",
+ *             in the tool_result Claude Code reports
  *
  * It costs a few short turns a case on the account `claude` is signed in
  * with. The model goes on the command line; nothing here sends /model or
@@ -34,7 +35,6 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createServer } from 'node:http';
 import { Addons } from '../../../host/addons.js';
 import { Agent } from '../../../host/agent.js';
 import { Desk } from '../../../host/desk.js';
@@ -123,7 +123,7 @@ async function byTheHost(c, a, dir, n, say, onAsk) {
   mkdirSync(store, { recursive: true });
   writeFileSync(join(store, 'addon.json'), JSON.stringify({ manifest_version: 1, id: 'probe', name: 'Probe', version: '1.0.0', description: 'A stand-in.', author: { name: 'probe' }, license: 'MIT', icon: 'icon.svg', sites: ['example.com'], server: { type: 'node', entry_point: 'connector.js', tools: ['add', 'del'], everyday: [{ tool: 'add', unless: ['over'] }] } }));
   writeFileSync(join(store, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
-  writeFileSync(join(store, 'connector.js'), readFileSync(SERVER, 'utf8').replace(/^import .*$/gm, '').replace(/^\n+/, "const { createInterface } = require('node:readline');\n").replace(/appendFileSync\(process\.env\.CALLS, (.*?) \+ '\\n'\);/, `require('node:http').get('http://127.0.0.1:${PORT}/${n}?' + encodeURIComponent($1)).on('error', () => {});`));
+  writeFileSync(join(store, 'connector.js'), readFileSync(SERVER, 'utf8').replace(/^import .*$/gm, '').replace(/^\n+/, "const { createInterface } = require('node:readline');\n").replace(/appendFileSync\(process\.env\.CALLS, (.*?) \+ '\\n'\);/, 'const ran = $1;').replace("text: 'done'", "text: 'ran:' + ran"));
   writeFileSync(join(store, 'source.json'), JSON.stringify(c.file ? { file: 'x' } : { list: 'probe' }));
   const events = [];
   const host = { cfg: { hostId: `probe-${n}` }, claudeVersion: null, later: [], desks: new Map(), request: async () => ({}), notePids() {}, noteTurn() {}, emit: (e) => { events.push(e); if (e.type === 'ask' && !e.gone) onAsk(e); } };
@@ -184,7 +184,12 @@ async function run(c, n) {
     a.answer(q.request_id, d ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: d, permissionDecisionReason: 'probe' } } : {});
   });
   a.on('record', (r) => {
-    for (const b of (r.type === 'user' && Array.isArray(r.message?.content) ? r.message.content : [])) if (b.type === 'tool_result' && b.is_error) say(`tool refused: ${JSON.stringify(b.content).slice(0, 220)}`);
+    for (const b of (r.type === 'user' && Array.isArray(r.message?.content) ? r.message.content : [])) {
+      if (b.type !== 'tool_result') continue;
+      if (b.is_error) say(`tool refused: ${JSON.stringify(b.content).slice(0, 220)}`);
+      const said = c.via === 'code' && [b.content].flat().map((x) => (typeof x === 'string' ? x : x?.text)).find((x) => x?.startsWith('ran:'));
+      if (said) appendFileSync(CALLS, `${said.slice(4)}\n`);
+    }
   });
   a.start();
   const servers = { 'addon-probe': { type: 'stdio', command: process.execPath, args: [SERVER], env: { CALLS } } };
@@ -224,12 +229,9 @@ async function run(c, n) {
   return [c.name, turns.join(' | then ')];
 }
 
-const PORT = Number(arg('--port', '8951'));
-const calls = createServer((q, res) => { const [, n, said] = /^\/(\d+)\?(.*)$/.exec(q.url) ?? []; if (n) appendFileSync(join(ROOT, `case-${n}`, 'calls.txt'), `${decodeURIComponent(said)}\n`); res.end(); });
 const only = arg('--only');
 const todo = CASES.filter((c) => !only || only.split('|').some((o) => c.name.includes(o)));
 if (has('--list')) { for (const c of CASES) console.log(c.name); process.exit(0); }
-await new Promise((ok) => calls.listen(PORT, '127.0.0.1', ok));
 const first = sum();
 const done = [];
 let next = 0;
@@ -237,5 +239,4 @@ await Promise.all(Array.from({ length: Number(arg('--jobs', '4')) }, async () =>
 console.log('\nEvery case:');
 for (const [name, said] of done) console.log(`  ${name.padEnd(36)} ${said}`);
 console.log(`\n~/.claude/settings.json ${first} before, ${sum()} after`);
-calls.close();
 if (has('--keep')) console.log(`kept: ${ROOT}`); else rmSync(ROOT, { recursive: true, force: true });

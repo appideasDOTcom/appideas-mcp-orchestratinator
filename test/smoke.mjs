@@ -325,6 +325,11 @@ try {
     if (existsSync(join(listRepo, 'tools', 'tar.mjs'))) {
       assert(lf(readFileSync(join(listRepo, 'tools', 'tar.mjs'))).equals(tar), 'and is that repository\'s file as it stands now, byte for byte');
     }
+    // What stands before a connector's file goes the other way: written
+    // here, copied there, so a connector is tried as it will be run.
+    if (existsSync(join(listRepo, 'tools', 'addon-guard.mjs'))) {
+      assert(lf(readFileSync(join(listRepo, 'tools', 'addon-guard.mjs'))).equals(lf(validator('host/addon-guard.js'))), 'its tools/addon-guard.mjs is host/addon-guard.js, byte for byte');
+    }
     // What a phone compares (board.mobile): a positive integer, the one floor.js exports.
     const { MOBILE_API } = await import('../src/floor.js');
     assert(Number.isInteger(h.mobile_api) && h.mobile_api >= 1 && h.mobile_api === MOBILE_API, `and /health says the board.mobile version (${h.mobile_api})`);

@@ -54,6 +54,8 @@ const assert = (cond, msg, got) => {
   console.log(`  ${cond ? '✓' : '✗'} ${msg}${cond || got === undefined ? '' : `  (got ${JSON.stringify(got)?.slice(0, 600)})`}`);
   if (!cond) failures++;
 };
+// A POSIX mode, compared where there is one: Windows has none, and Node reads every file there as 666.
+const posix = (v) => (process.platform === 'win32' ? null : v);
 const eq = (actual, expected, msg) => {
   const ok = JSON.stringify(actual) === JSON.stringify(expected);
   console.log(`  ${ok ? '✓' : '✗'} ${msg}${ok ? '' : `  (got ${JSON.stringify(actual)?.slice(0, 600)}, want ${JSON.stringify(expected)})`}`);
@@ -302,7 +304,7 @@ try {
     const env = { ORCH_OPEN_URL: `file:${file}` };
     writeFileSync(file, '', { mode: 0o644 });
     eq([await openUrl('https://a.example.com/x?b=1&c=2', { env }), await openUrl('https://b.example.com/', { env })], [{ ok: true }, { ok: true }], 'with a file named, it says it opened the page');
-    eq([readFileSync(file, 'utf8'), (statSync(file).mode & 0o777).toString(8)], ['https://a.example.com/x?b=1&c=2\nhttps://b.example.com/\n', '600'], 'and has only added the address to that file, which nobody else can read');
+    eq([readFileSync(file, 'utf8'), posix((statSync(file).mode & 0o777).toString(8))], ['https://a.example.com/x?b=1&c=2\nhttps://b.example.com/\n', posix('600')], 'and has only added the address to that file, which nobody else can read');
     eq([await openUrl('https://a.example.com/', { env: { ORCH_OPEN_URL: 'file:here.txt' } }), await openUrl('https://a.example.com/secret-path', { env: { ORCH_OPEN_URL: `file:${FIX}/no/such` } })], [{ ok: false, error: 'ORCH_OPEN_URL names a file by a path that is not absolute' }, { ok: false, error: 'the file of ORCH_OPEN_URL could not be written (ENOENT)' }], 'a file that is not one is said, without the address');
     const never = { run: () => { throw new Error('a program was run'); }, leave: () => { throw new Error('a program was run'); } };
     const bad = [];
@@ -338,6 +340,8 @@ try {
     const failed = Object.assign(new Error('Command failed: /usr/bin/open https://a.example.com/auth?state=S1'), { code: 1 });
     eq(await openUrl('https://a.example.com/auth?state=S1', { env: {}, platform: 'darwin', run: async () => { throw failed; } }), { ok: false, error: 'open ended with code 1' }, 'a program that fails is named with its code, and never by its command line');
     // Linux's way, run for real with a stand-in for xdg-open alone on PATH.
+    // A #!/bin/sh stand-in cannot be started on Windows.
+    if (process.platform !== 'win32') {
     const bin = join(FIX, 'bin');
     mkdirSync(bin);
     const was = process.env.PATH;
@@ -352,6 +356,7 @@ try {
       const up = await openUrl(u, { env: {}, platform: 'linux', settleMs: 500 });
       eq([none, four, up, Date.now() - t0 < 1900, readFileSync(join(FIX, 'xdg.txt'), 'utf8')], [{ ok: false, error: 'xdg-open could not be started (ENOENT)' }, { ok: false, error: 'xdg-open ended with code 4' }, { ok: true }, true, `${u}\n`], 'on Linux one that is not there and one that fails are said, and one that stays up is not waited on');
     } finally { process.env.PATH = was; }
+    }
   }
 
   /* ───────────────────────── the sign-in ───────────────────────── */
@@ -776,7 +781,7 @@ try {
     const file = join(FIX, 'addon-secrets.json');
     const f = rig({}, { store: fileStore(file) });
     await f.signedIn();
-    eq([(statSync(file).mode & 0o777).toString(8), Object.keys(JSON.parse(readFileSync(file, 'utf8')).jira)], ['600', ['_sign_in']], 'in the host\'s own file it is under the add-on, with that file\'s mode');
+    eq([posix((statSync(file).mode & 0o777).toString(8)), Object.keys(JSON.parse(readFileSync(file, 'utf8')).jira)], [posix('600'), ['_sign_in']], 'in the host\'s own file it is under the add-on, with that file\'s mode');
     await f.signIn.forget('jira');
     eq(existsSync(file), false, 'and nothing of it is left after');
   }

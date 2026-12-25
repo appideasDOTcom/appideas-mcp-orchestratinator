@@ -178,6 +178,7 @@
       return { line: l ? `${name}'s ${l} was refused.` : `${name}'s settings were refused.`, act: 'settings', word: 'Open Settings' };
     }
     if (s.code === 'secret_waiting') {
+      if (r.signin) return { line: `${name} can't read its saved sign-in.`, act: 'check', word: 'Try again' };
       const l = label(s.field);
       return { line: l ? `${name} can't read its saved ${l}.` : `${name} can't read its saved keys.`, act: 'check', word: 'Try again' };
     }

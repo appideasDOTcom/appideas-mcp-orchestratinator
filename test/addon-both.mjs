@@ -39,7 +39,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join, normalize, resolve } from 'node:path';
+import { join, normalize, resolve, sep } from 'node:path';
 
 process.env.ORCH_TMUX = '/nonexistent/orch-suite-has-no-tmux';
 process.env.ORCH_CANARY = 'off';
@@ -118,7 +118,7 @@ const LIST = { hits: [] };
 const listSrv = createServer((req, res) => {
   LIST.hits.push({ method: req.method, url: req.url, headers: req.headers });
   const file = normalize(join(ROOT, decodeURIComponent(req.url.split('?')[0])));
-  if (req.method !== 'GET' || !file.startsWith(`${ROOT}/`) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404); res.end('404: Not Found'); return; }
+  if (req.method !== 'GET' || !file.startsWith(`${normalize(ROOT)}${sep}`) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404); res.end('404: Not Found'); return; }
   const bytes = readFileSync(file);
   res.writeHead(200, { 'content-type': file.endsWith('.json') ? 'text/plain; charset=utf-8' : 'application/octet-stream', 'content-length': bytes.length });
   res.end(bytes);

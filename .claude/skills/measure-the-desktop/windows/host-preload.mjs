@@ -19,7 +19,8 @@ import { delimiter, join } from 'node:path';
 const safe = process.env.WIN_SUITE_HOME;
 if (!safe) throw new Error('WIN_SUITE_HOME is not set: start this through check-host.mjs');
 const SH = process.env.ORCH_SH || 'C:/Program Files/Git/usr/bin/sh.exe';
-process.env.USERPROFILE = /host-fixture/.test(process.env.HOME ?? '') ? process.env.HOME : safe;
+// test:addon-both's fixture is data/addon-both-<pid>: its HOME too.
+process.env.USERPROFILE = /host-fixture|[\\/]addon-both-\d+[\\/]home$/.test(process.env.HOME ?? '') ? process.env.HOME : safe;
 mkdirSync(process.env.USERPROFILE, { recursive: true });
 
 const QUIET = new Set(['node', 'taskkill', 'where', 'ps', 'git', 'sleep']);

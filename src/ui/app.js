@@ -3059,6 +3059,7 @@ function aoLine(r) {
     case 'signing_in': return { text: `Signing in${aoOn(r.computer, r.host_id)}…`, tone: '' };
     case 'needs_setting': { const l = aoLabel(r, s.field, { needed: true }); return { text: l ? `Needs its ${l}` : 'Needs a setting', tone: 'warn' }; }
     case 'secret_waiting': {
+      if (r.signin) return { text: "Can't read its saved sign-in", tone: '' };
       const secrets = (r.settings ?? []).filter((x) => x.sensitive);
       const l = aoLabel(r, s.field) ?? (secrets.length === 1 ? secrets[0].title : null);
       return { text: l ? `Can't read its saved ${l}` : "Can't read its saved keys", tone: '' };

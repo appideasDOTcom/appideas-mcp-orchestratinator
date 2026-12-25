@@ -3782,6 +3782,9 @@ if (PART('signin')) {
   eq(await words(t, '#ao-ask-jira'), 'Remove Jira and its sign-in?', '"Remove Jira and its sign-in?"');
   await both(t, 'signin-remove', '#ao-jira');
   await pressed(t, '#ao-rm-no-jira');
+  await h.says('jira', { code: 'secret_waiting' });
+  await lineIs(t, 'jira', "Can't read its saved sign-in", 15000);
+  eq([await tone(t, 'jira'), await acts(t, 'jira')], ['', ['Try again']], 'its sign-in cannot be read just now: "Can\'t read its saved sign-in", with Try again');
 
   console.log('\nnot signed in, and each way a sign-in goes wrong');
   h.signed.jira = false;

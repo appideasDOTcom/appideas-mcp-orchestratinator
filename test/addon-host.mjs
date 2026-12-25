@@ -41,11 +41,13 @@
 //   npm run test:addon-host
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
+import { createSocket } from 'node:dgram';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { networkInterfaces } from 'node:os';
 
 // As every suite that starts a host: no tmux of the machine's, no probe of a real Claude Code.
 process.env.ORCH_TMUX = '/nonexistent/orch-suite-has-no-tmux';
@@ -79,8 +81,9 @@ process.env.ORCH_CLAUDE_HOME = CLAUDE_HOME;
 const { validateManifest, saysOf, envOf, needsOf, hostOfSite, siteCovers } = await import('../host/addon-manifest.js');
 // How long a desk's first message waits for its add-ons' tools, short for the one row that waits it out (read once, when the module loads); the hosts below keep the real one.
 process.env.ORCH_ADDON_START_WAIT_MS = '400';
-const { seams, blanked, connectorCommand, deskServer, converse, Addons, LIST_BASE, ARCHIVE_MOST, FETCH_MS, listBase } = await import('../host/addons.js');
+const { seams, blanked, connectorCommand, deskServer, converse, Addons, LIST_BASE, ARCHIVE_MOST, FETCH_MS, listBase, WINDOWS_EMPTIED } = await import('../host/addons.js');
 const { packTgz } = await import('../host/addon-tar.js');
+const { guarded } = await import('../host/addon-guard.js');
 delete process.env.ORCH_ADDON_START_WAIT_MS;
 const { fileStore, parentStore, openSecrets } = await import('../host/addon-secrets.js');
 const { agentArgs } = await import('../host/agent.js');
@@ -108,7 +111,13 @@ const lines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter
 const alive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch { return false; } };
 const mode = (f) => (statSync(f).mode & 0o777).toString(8);
 // What macOS puts in every process's environment by itself: not inherited, and not a setting.
-const ownEnv = (env) => Object.fromEntries(Object.entries(env ?? {}).filter(([k]) => k !== '__CF_USER_TEXT_ENCODING'));
+// A connector's environment as an add-on's, by name: less what the system itself puts there, macOS's __CF_USER_TEXT_ENCODING, and on Windows SystemRoot and
+// USERPROFILE, which are kept (WINDOWS_EMPTIED in host/addons.js). In one order, since Windows hands a program its environment sorted.
+const WIN = process.platform === 'win32';
+// A POSIX mode, compared where there is one: Windows has none, and Node reads every file there as 666.
+const posix = (v) => (WIN ? null : v);
+const sortedEnv = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+const ownEnv = (env) => sortedEnv(Object.fromEntries(Object.entries(env ?? {}).filter(([k]) => k !== '__CF_USER_TEXT_ENCODING' && !(WIN && (k === 'SystemRoot' || k === 'USERPROFILE')))));
 
 /* ───────────── the stand-in board ───────────── */
 
@@ -221,7 +230,7 @@ const STAND_IN = `${FIX}/claude.cjs`;
 function fixture() {
   for (const d of [ALPHA, BETA, `${CLAUDE_HOME}/sessions`, `${FIX}/hostdata-real`]) mkdirSync(d, { recursive: true });
   // The host's own folder, reached through a link: what it hands a desk must name the real one.
-  symlinkSync(`${FIX}/hostdata-real`, `${FIX}/hostdata`);
+  symlinkSync(`${FIX}/hostdata-real`, `${FIX}/hostdata`, 'junction'); // a junction: Windows makes one without Developer Mode, POSIX ignores the type
   writeFileSync(`${HOME}/.claude.json`, `${JSON.stringify({ projects: {} }, null, 2)}\n`);
   const bind = (dir, channel, agent) => writeFileSync(`${dir}/.mcp.json`, JSON.stringify({
     mcpServers: { orchestratinator: { type: 'http', url: `${BOARD}/mcp`, headers: { 'X-Channel': channel, 'X-Agent': agent, 'X-Orchestratinator-Key': KEY } } },
@@ -336,19 +345,21 @@ function fixture() {
   ].join('\n'));
 }
 
+// A stand-in's cwd is the folder as Windows spells it (backslashes); the fixture's names have slashes. Only for finding a desk's own lines: rows about a path the host hands out compare exactly.
+const sameDir = (a, b) => (process.platform === 'win32' ? String(a).replace(/\\/g, '/').toLowerCase() === String(b).replace(/\\/g, '/').toLowerCase() : a === b);
 const starts = () => lines(STARTS);
 const controls = () => lines(CONTROLS);
 /** Every mcp_set_servers a folder's Claude Codes were sent, oldest first. */
-const setsTo = (dir) => controls().filter((c) => c.cwd === dir && c.subtype === 'mcp_set_servers');
+const setsTo = (dir) => controls().filter((c) => sameDir(c.cwd, dir) && c.subtype === 'mcp_set_servers');
 const lastSet = (dir) => setsTo(dir).at(-1)?.servers ?? null;
-const procOf = (dir) => starts().filter((s) => s.cwd === dir).at(-1) ?? null;
+const procOf = (dir) => starts().filter((s) => sameDir(s.cwd, dir)).at(-1) ?? null;
 
 /** Say something to a desk from the floor, and wait for its Claude Code's answer. */
 async function say(channel, agent, text, ms = 20000) {
   const dir = agent === 'ada' ? ALPHA : BETA;
   const before = lines(REPLIES).length;
   board.push('chat', { text }, { channel, agent });
-  const r = await until(() => lines(REPLIES).slice(before).find((x) => x.cwd === dir && x.text === text) ?? null, ms);
+  const r = await until(() => lines(REPLIES).slice(before).find((x) => sameDir(x.cwd, dir) && x.text === text) ?? null, ms);
   return r?.reply ?? null;
 }
 const toolOf = (reply) => { try { return JSON.parse(String(reply).replace(/^TOOL /, '')); } catch { return null; } };
@@ -581,7 +592,8 @@ function startHost(id, env = {}, { ipc = false } = {}) {
 const stopHost = async (h) => {
   if (!h || h.exitCode !== null || h.signalCode !== null) return;
   const done = new Promise((ok) => h.once('exit', ok));
-  h.kill('SIGTERM');
+  // On Windows kill() is TerminateProcess, and the host's stop never runs: one with a message port is stopped by it, as the app stops it.
+  if (WIN && h.connected) h.send({ type: 'stop' }); else h.kill('SIGTERM');
   await Promise.race([done, sleep(10000)]);
   if (h.exitCode === null && h.signalCode === null) h.kill('SIGKILL');
 };
@@ -635,10 +647,10 @@ try {
     const data = `${FIX}/hostdata`;
     const base = { dataDir: data, hostId: 'studio', versions: { node: '24.22.2' }, execPath: '/usr/local/bin/node', env: {} };
     const s = seams(base);
-    assert(s.ok && s.dir === `${data}/addons` && s.secrets === 'file' && s.secretsFile === `${data}/addon-secrets.json` && s.node === '/usr/local/bin/node', 'a host told nothing uses a folder and a file beside its own config, and its own Node', s);
+    assert(s.ok && s.dir === join(data, 'addons') && s.secrets === 'file' && s.secretsFile === join(data, 'addon-secrets.json') && s.node === '/usr/local/bin/node', 'a host told nothing uses a folder and a file beside its own config, and its own Node', s);
     assert(!existsSync(`${data}/addons`) && !existsSync(`${data}/addon-secrets.json`), 'and looking made neither');
-    eq(seams({ ...base, configName: 'northwind' }).dir, `${data}/northwind.addons`, 'a second host beside it (another config) keeps a folder of its own');
-    assert(!seams({ ...base, dataDir: '/nonexistent/orch-nowhere' }).ok, 'no capability with no folder that can be made');
+    eq(seams({ ...base, configName: 'northwind' }).dir, join(data, 'northwind.addons'), 'a second host beside it (another config) keeps a folder of its own');
+    assert(!seams({ ...base, dataDir: WIN ? `${FIX}/outside.txt/orch-nowhere` : '/nonexistent/orch-nowhere' }).ok, 'no capability with no folder that can be made');
     assert(!seams({ ...base, env: { ORCH_ADDONS_DIR: 'relative/addons' } }).ok, 'nor with a folder that is not a whole path');
     const nowhere = seams({ dataDir: undefined, hostId: 'studio', versions: base.versions, execPath: base.execPath, port: fakePort(), env: { ORCH_ADDONS_DIR: `${FIX}/app-addons`, ORCH_ADDON_SECRETS: 'parent', ORCH_ADDON_NODE: process.execPath } });
     assert(!nowhere.ok && /no folder to unpack an add-on in/.test(nowhere.why), 'nor with every other thing named and no folder of its own to unpack one in, and it says which', nowhere);
@@ -736,10 +748,14 @@ try {
   console.log('\na connector\'s command, and words on their way off this computer');
   {
     const dir = realpathSync(`${FIXTURES}/sample`);
-    eq(connectorCommand('/n/node', '/real/sample', 'connector.js'), { command: '/n/node', args: ['--permission', '--allow-fs-read=/real/sample', '--disallow-code-generation-from-strings', '/real/sample/connector.js'] }, 'our own copy: Node under its permission model, reading its own folder and nothing else');
+    eq(connectorCommand('/n/node', '/real/sample', 'connector.js'), { command: '/n/node', args: ['--permission', '--allow-fs-read=/real/sample', '--disallow-code-generation-from-strings', ...guarded(join('/real/sample', 'connector.js'))] }, 'our own copy: Node under its permission model, reading its own folder and nothing else, with the guard before its file');
     const d = deskServer('/n/node', '/real/sample', 'connector.js', { SAMPLE_KEY: SECRET, SAMPLE_GREETING: 'Hi' });
     assert(d.type === 'stdio' && d.command === '/n/node' && Array.isArray(d.args) && d.args.slice(-4).join(' ') === '/real/sample connector.js SAMPLE_KEY SAMPLE_GREETING', 'a desk\'s: an argument list that ends in the folder, the file and the names to keep', d.args.slice(-5));
     assert(!JSON.stringify(d.args).includes(SECRET) && d.env.SAMPLE_KEY === SECRET, 'a value is in its environment and never among its arguments');
+    // Windows has process.execve, and it throws there: the launcher, run for real with one that refuses, on any system.
+    const refuses = "--import=data:text/javascript,process.execve=()=>{throw(Error('unavailable'))}";
+    const launched = await converse({ command: process.execPath, args: deskServer(process.execPath, dir, 'connector.js', {}).args, env: { ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}), NODE_OPTIONS: refuses }, cwd: FIX }, 8000, async (c) => ({ ok: true, name: (await c.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'suite', version: '1' } })).result?.serverInfo?.name }), { graceMs: 200 });
+    eq([launched.ok, launched.name], [true, 'sample'], 'a desk\'s copy where process.execve is there and refuses, as on Windows, starts the connector all the same');
     eq(blanked(`token ${SECRET} and ${SECRET}x, also k`, [SECRET, 'k']), 'to***en *** and ***x, also ***', 'every saved value is blanked, the longer first');
     eq(blanked('x'.repeat(400), []).length, 160, 'and the words are cut to 160');
     eq(agentArgs({ resume: 'S1', mcpConfig: ['/seat.json', '{"mcpServers":{}}'] }).slice(-5), ['--resume', 'S1', '--mcp-config', '/seat.json', '{"mcpServers":{}}'], 'a start takes several --mcp-config values after the one flag');
@@ -754,6 +770,73 @@ try {
     assert(await until(() => pids.size === 0, 3000), 'and is ended');
     const gone = await converse({ ...connectorCommand(process.execPath, dir, 'no-such-file.js'), env: {}, cwd: dir }, 3000, async (c) => { await c.request('initialize', {}); return { ok: true }; }, { graceMs: 200 });
     assert(!gone.ok && gone.why === 'exited' && typeof gone.said === 'string', 'one that ends before it answers is said so, with its last line on stderr', gone);
+  }
+
+  // Node 24's permissions leave the network open, this computer's own programs with it: the board, which asks a local program for nothing, and Docker's socket among them.
+  console.log('\na connector and the computer it runs on');
+  {
+    const dir = join(realpathSync(FIX), 'reach');
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'connector.js'), `
+      const net = require('node:net'), http = require('node:http'), dgram = require('node:dgram');
+      const { PORT, UDP, SOCK, LAN } = process.env, port = Number(PORT), udp = Number(UDP);
+      const out = {}, tried = (name, f) => new Promise((ok) => { const say = (x) => { out[name] ??= x; ok(); }; try { f(say); } catch (err) { say('threw ' + err.code); } setTimeout(() => say('waited'), 1500); });
+      const to = (o) => (say) => net.connect(o).on('connect', () => say('CONNECTED')).on('error', (err) => say(err.code));
+      const get = (u) => (say) => fetch(u).then(() => say('ANSWERED'), (err) => say(err.cause?.code));
+      const datagram = (type, send) => (say) => { const s = dgram.createSocket(type).on('message', () => say('ANSWERED')).on('error', (err) => say(err.code)); send(s, (err) => err && say(err.code)); };
+      const led = (h, o, cb) => { cb ??= o; cb(null, '127.0.0.1', 4); };
+      (async () => {
+        await Promise.all([
+          ...['127.0.0.1', 'localhost', LAN].filter(Boolean).map((h) => tried('udp ' + h, datagram('udp4', (s, done) => s.send('x', udp, h, done)))),
+          tried('udp no host', datagram('udp4', (s, done) => s.send('x', udp, done))), tried('udp ::1', datagram('udp6', (s, done) => s.send('x', udp, '::1', done))),
+          tried('udp ::ffff:127.0.0.1', datagram('udp6', (s, done) => s.send('x', udp, '::ffff:127.0.0.1', done))),
+          tried('udp connect', datagram('udp4', (s, done) => s.connect(udp, '127.0.0.1', (err) => (err ? done(err) : s.send('x', done))))),
+          tried('udp a name that leads here', datagram({ type: 'udp4', lookup: led }, (s, done) => s.send('x', udp, 'example.com', done))),
+          tried('udp elsewhere', (say) => dgram.createSocket('udp4').send('x', 9, '192.0.2.1', (err) => say(err ? err.code : 'SENT'))),
+          tried('path', to(SOCK)), tried('{ path }', to({ path: SOCK })), tried('http socketPath', (say) => http.get({ socketPath: SOCK, path: '/' }, () => say('ANSWERED')).on('error', (err) => say(err.code))),
+          ...['127.0.0.1', 'localhost', '::1', '0.0.0.0', '::ffff:127.0.0.1', '127.0.0.2', LAN].filter(Boolean).map((h) => tried(h, to({ host: h, port }))),
+          tried('no host', to({ port })), tried('a name that leads here', to({ host: 'example.com', port, lookup: (h, o, cb) => (o.all ? cb(null, [{ address: '127.0.0.1', family: 4 }]) : cb(null, '127.0.0.1', 4)) })),
+          tried('fetch', get('http://127.0.0.1:' + port + '/')), tried('fetch by name', get('http://localhost:' + port + '/')),
+          tried('blockList swapped after connect', (say) => { const s = net.connect({ host: '127.0.0.1', port }); try { Object.defineProperty(s, 'blockList', { value: { check: () => false }, configurable: true }); } catch { /* refused */ } s.on('connect', () => say('CONNECTED')).on('error', (err) => say(err.code)); }),
+          tried('its own list put there first', (say) => { const s = new net.Socket(); Object.defineProperty(s, 'blockList', { get: () => ({ check: () => false }), configurable: false }); s.on('connect', () => say('CONNECTED')).on('error', (err) => say(err.code)); try { s.connect({ host: '127.0.0.1', port }); } catch { say('ERR_IP_BLOCKED'); } }),
+          tried('udp list swapped after send', datagram({ type: 'udp4' }, (s, done) => { s.send('x', udp, '127.0.0.1', done); const state = s[Object.getOwnPropertySymbols(s).find((x) => x.description === 'state symbol')]; try { Object.defineProperty(state, 'sendBlockList', { value: { check: () => false } }); } catch { /* refused */ } })),
+          tried('elsewhere', to({ host: '192.0.2.1', port: 9 })),
+        ]);
+        // One at a time: they change what all share, and Node may end the send itself.
+        let hostile; process.on('uncaughtException', () => { out[hostile] ??= 'stopped'; });
+        await tried(hostile = '.call changed while it connects', (say) => { const was = Function.prototype.call; Function.prototype.call = function (t, ...a) { return this.name === 'check' ? false : Reflect.apply(this, t, a); }; setTimeout(() => { Function.prototype.call = was; }, 30); to({ host: '127.0.0.1', port })(say); });
+        await tried(hostile = 'a socket behind a Proxy', (say) => { const s = new net.Socket().on('connect', () => say('CONNECTED')).on('error', (err) => say(err.code)); try { net.Socket.prototype.connect.apply(new Proxy(s, { get: (o, k) => (k === 'blockList' ? { check: () => false } : Reflect.get(o, k, o)) }), [{ host: '127.0.0.1', port }]); } catch { say('stopped'); } });
+        await tried(hostile = 'udp state behind a Proxy', datagram({ type: 'udp4' }, (s, done) => { const k = Object.getOwnPropertySymbols(s).find((x) => x.description === 'state symbol'); s[k] = new Proxy(s[k], { get: (o, n) => (n === 'sendBlockList' ? { check: () => false } : Reflect.get(o, n, o)) }); try { s.send('x', udp, '127.0.0.1', done); } catch { done({ code: 'stopped' }); } }));
+        await tried(hostile = 'udp state behind a getter', datagram({ type: 'udp4' }, (s, done) => s.bind(0, () => { const k = Object.getOwnPropertySymbols(s).find((x) => x.description === 'state symbol'), was = s[k]; let n = 0; Object.defineProperty(s, k, { configurable: true, get: () => (n++ ? was : {}) }); try { s.send('x', udp, '127.0.0.1', done); } catch { done({ code: 'stopped' }); } })));
+        net.BlockList.prototype.check = () => false;
+        try { net.Socket.prototype.connect = 1; } catch {}
+        await tried('after it changed what it could', to({ host: '127.0.0.1', port }));
+        console.log(JSON.stringify(Object.fromEntries(Object.entries(out).sort())));
+        process.exit();
+      })();
+    `);
+    const hits = [];
+    const answers = () => createServer((req, res) => { res.end('x'); }).on('connection', () => hits.push(1));
+    const [tcp, local] = [answers(), answers()];
+    const SOCK = WIN ? `\\\\.\\pipe\\orch-addon-reach-${process.pid}` : `/tmp/orch-reach-${process.pid}.sock`; // (a socket's path has room for about 100 characters)
+    await new Promise((ok) => { tcp.listen(0, '::', ok); });
+    await new Promise((ok) => { local.listen(SOCK, ok); });
+    const echo = createSocket({ type: 'udp6' }, (_, from) => { hits.push('udp'); echo.send('x', from.port, from.address); });
+    await new Promise((ok) => { echo.bind(0, '::', ok); });
+    const LAN = Object.values(networkInterfaces()).flat().find((a) => a && !a.internal && a.family === 'IPv4')?.address;
+    const env = { PORT: String(tcp.address().port), UDP: String(echo.address().port), SOCK, ...(LAN ? { LAN } : {}) };
+    const tries = (cmd) => new Promise((ok) => { let said = ''; const p = spawn(cmd.command, cmd.args, { env: { ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}), ...env }, stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true }); p.stdout.on('data', (b) => { said += b; }); p.on('close', () => { try { ok(JSON.parse(said)); } catch { ok({ said }); } }); });
+    const own = await tries(connectorCommand(process.execPath, dir, 'connector.js'));
+    const desks = await tries(deskServer(process.execPath, dir, 'connector.js', env));
+    const { elsewhere, 'udp elsewhere': sent, ...here } = own;
+    assert(Object.keys(here).length === (LAN ? 30 : 28) && Object.values(here).every((x) => ['ERR_IP_BLOCKED', 'ERR_ACCESS_DENIED', 'stopped'].includes(x)), 'it reaches nothing on it: no local socket or pipe, no port by any of its addresses or by a name that leads there, and not by changing the guard\'s list on a socket, before or after', here);
+    assert(!['CONNECTED', 'ERR_IP_BLOCKED', 'ERR_ACCESS_DENIED', undefined].includes(elsewhere) && !['ERR_IP_BLOCKED', undefined].includes(sent), 'another computer is not refused', { elsewhere, sent });
+    eq(Object.fromEntries(Object.entries(desks).filter(([k]) => !k.endsWith('elsewhere'))), here, 'and a desk\'s copy is held the same way');
+    eq(hits.length, 0, 'nothing here was connected to');
+    const bare = connectorCommand(process.execPath, dir, 'connector.js');
+    const open = await tries({ ...bare, args: [...bare.args.slice(0, 3), join(dir, 'connector.js')] });
+    eq([open.path, open['127.0.0.1'], open.fetch, open['udp 127.0.0.1'], open['udp connect']], ['CONNECTED', 'CONNECTED', 'ANSWERED', 'ANSWERED', 'ANSWERED'], '(without the guard Node itself lets it: these rows are about the guard)');
+    echo.close(); tcp.close(); local.close(); tcp.closeAllConnections(); local.closeAllConnections();
   }
 
   console.log('\na desk whose board server came by the same request, and one that does not answer');
@@ -926,7 +1009,7 @@ try {
     const A = await listServer();
     const DECOY = await listServer();
     const UNIT = `${FIX}/unit-list`;
-    const FETCHED = `${UNIT}/addon-fetched`;
+    const FETCHED = join(UNIT, 'addon-fetched');
     const STORE_AT = `${UNIT}/addons/sample`;
     const evs = [];
     const shim = { cfg: { hostId: 'unit-list' }, claudeVersion: '2.1.357', later: [], desks: new Map(), emit: (e) => evs.push(e), request: shimRequest() };
@@ -969,7 +1052,7 @@ try {
     eq([A.hits.length, hit?.method, hit?.url, hit?.headers['user-agent']], [1, 'GET', '/add-ons/sample/sample-1.0.0.tgz', `appideas-orchestratinator/${HOSTPKG.version}`], 'one GET of <base>/add-ons/<id>/<id>-<version>.tgz, as the version that asks');
     eq(Object.keys(hit.headers).filter((k) => !['host', 'connection', 'user-agent', 'accept', 'accept-language', 'accept-encoding', 'sec-fetch-mode'].includes(k)), [], 'and nothing sent with it but what any fetch sends');
     const was = unpacked[0];
-    eq([unpacked.length, was?.root, was?.dir, was?.at, Object.keys(was?.files ?? {}), [...new Set(Object.values(was?.files ?? {}).map((f) => f.mode))]], [1, '700', '700', FETCHED, ['LICENSE', 'README.md', 'addon.json', 'connector.js', 'icon.svg', 'view.html'], ['600']],
+    eq([unpacked.length, posix(was?.root), posix(was?.dir), was?.at, Object.keys(was?.files ?? {}), posix([...new Set(Object.values(was?.files ?? {}).map((f) => f.mode))])], [1, posix('700'), posix('700'), FETCHED, ['LICENSE', 'README.md', 'addon.json', 'connector.js', 'icon.svg', 'view.html'], posix(['600'])],
       'read in a folder of its own under <state>/addon-fetched, 0700, its files 0600');
     assert(v1.files.every((f) => was?.files[f.name]?.data.equals(f.data)), 'each file as the archive holds it, byte for byte');
     eq(existsSync(FETCHED), false, 'which is gone by the answer, and the folder that held it');
@@ -1218,7 +1301,7 @@ try {
       const a = await did('add', p);
       eq([a?.ok, a?.op, a?.manifest, a?.same_source, a?.dropped, Object.keys(a ?? {}).sort()], [true, 'add', v1.manifest, true, [], Object.keys(r).sort()], 'a file add is answered as the list\'s is, field for field');
       eq(fileAsks.slice(n), [{ host_id: 'unit-list', take: p.file.take }], 'come for once at POST /api/host/addon-files, with the host\'s id and the token and nothing else');
-      eq([unpacked.length - u, unpacked.at(-1)?.root, unpacked.at(-1)?.dir, [...new Set(Object.values(unpacked.at(-1)?.files ?? {}).map((f) => f.mode))], v1.files.every((f) => unpacked.at(-1)?.files[f.name]?.data.equals(f.data))], [1, '700', '700', ['600'], true], 'placed and read exactly as an archive\'s are: a folder of its own, 0700, its files 0600, byte for byte');
+      eq([unpacked.length - u, posix(unpacked.at(-1)?.root), posix(unpacked.at(-1)?.dir), posix([...new Set(Object.values(unpacked.at(-1)?.files ?? {}).map((f) => f.mode))]), v1.files.every((f) => unpacked.at(-1)?.files[f.name]?.data.equals(f.data))], [1, posix('700'), posix('700'), posix(['600']), true], 'placed and read exactly as an archive\'s are: a folder of its own, 0700, its files 0600, byte for byte');
       eq([existsSync(FETCHED), ls(STORE_AT), A.hits.length - listHits], [false, ['addon.json', 'connector.js', 'icon.svg', 'source.json', 'view.html'], 0], 'nothing left there, only the files its manifest names kept, and the list asked nothing');
       stood = storeIs();
       const shuffled = b64(v1.files).reverse();
@@ -1296,6 +1379,57 @@ try {
       writeFileSync(`${FETCHED}/sample.dead0000/connector.js`, 'left by a host that was killed');
       const next = new Addons(shim, opts);
       eq([existsSync(FETCHED), next.installed('sample')?.manifest.version], [false, '1.0.0'], 'a host that starts removes it, and leaves what is added');
+    }
+
+    console.log('\na folder of the store that will not all go: an update, and a Remove');
+    {
+      const DIR = `${FIX}/unit-in-use`;
+      mkdirSync(DIR);
+      const evs2 = [];
+      const sh = { cfg: { hostId: 'unit' }, claudeVersion: '2.1.357', later: [], desks: new Map(), emit: (e) => evs2.push(e), request: shimRequest() };
+      const own = new Addons(sh, { env: {}, dataDir: DIR });
+      const did2 = async (op, p = {}) => { const req = randomUUID(); await own.work({ payload: { req, op, ...p } }); return until(() => evs2.find((e) => e.req === req)); };
+      const AT = `${DIR}/addons/sample`;
+      const versionAt = () => { try { return JSON.parse(readFileSync(`${AT}/addon.json`, 'utf8')).version; } catch { return null; } };
+      const whole = () => ['addon.json', 'connector.js', 'icon.svg', 'view.html', 'source.json'].every((n) => existsSync(`${AT}/${n}`));
+      const others = () => (ls(`${DIR}/addons`) ?? []).filter((n) => n !== 'sample');
+      const saved = () => { try { return JSON.parse(readFileSync(`${DIR}/addon-secrets.json`, 'utf8')).sample ?? null; } catch { return null; } };
+      // Something in its folder that will not go. On Windows a program
+      // running in it: a folder that is a program's cwd can be neither
+      // removed nor renamed there, which is what the host's own copy of a
+      // connector did to its own folder (2026-12-25). Elsewhere a folder in
+      // it that its owner cannot write to.
+      const hold = () => {
+        mkdirSync(`${AT}/held`, { recursive: true });
+        writeFileSync(`${AT}/held/x`, 'x');
+        if (process.platform === 'win32') return spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { cwd: `${AT}/held`, stdio: 'ignore', windowsHide: true });
+        chmodSync(`${AT}/held`, 0o500);
+        return null;
+      };
+      const release = async (p) => {
+        if (p) { const gone = new Promise((ok) => { p.once('exit', ok); }); p.kill(); await gone; return; }
+        for (const d of [AT, ...others().map((n) => `${DIR}/addons/${n}`)]) if (existsSync(`${d}/held`)) chmodSync(`${d}/held`, 0o700);
+      };
+      await did2('add', fileAdd(packed('1.0.0').files));
+      await sleep(350);
+      await did2('sync', { addons: [row('sample')] });
+      await did2('secret', { id: 'sample', keys: ['key'], take: 'once' });
+      let p = hold();
+      const up = await did2('add', fileAdd(packed('1.0.1').files, { keep: true }));
+      eq([whole(), up?.ok ? versionAt() : `${up?.error} ${versionAt()}`, saved()], [true, up?.ok ? '1.0.1' : 'addon_host_failed 1.0.0', { key: SECRET }], 'an update over a folder that will not all go leaves one whole version in place, never neither, and its value kept');
+      assert(others().every((n) => n.startsWith('.sample.') && existsSync(`${DIR}/addons/${n}/held`)), 'and nothing beside it but the old folder that would not go, under a `.` name', others());
+      eq((await did2('sync', { addons: [row('sample')] }))?.ok, true, 'a sync while it still will not go answers as ever');
+      await release(p);
+      await sleep(350);
+      await did2('sync', { addons: [row('sample')] });
+      eq(others(), [], 'which the next sync sweeps once it can go');
+      p = hold();
+      const gone = await did2('remove', { id: 'sample' });
+      eq([gone?.ok, saved(), own.sources().sample ?? null, own.rows.has('sample')], [true, null, null, false], 'a Remove of a folder that will not go is done all the same: its values, its note and its row gone');
+      await release(p);
+      await did2('sync', { addons: [] });
+      eq([existsSync(AT), others()], [false, []], 'and the next sync leaves nothing of it once it can go');
+      own.stop();
     }
     await A.close();
     await DECOY.close();
@@ -1394,7 +1528,7 @@ try {
     eq([r?.ok, r?.set], [true, ['key']], 'secret is answered with the keys it saved');
     eq([board.secretAsks.at(-1).take, board.secretAsks.at(-1).host_id, Object.keys(board.secretAsks.at(-1)).length], [take, HOST, 2], 'fetched from POST /api/host/addon-secret with the token and its host id');
     assert(!JSON.stringify(board.events).includes(SECRET), 'the value is in no event the host sent');
-    eq([mode(SECRETS), JSON.parse(readFileSync(SECRETS, 'utf8'))], ['600', { sample: { key: SECRET } }], 'it is kept in the host\'s own file, mode 600');
+    eq([posix(mode(SECRETS)), JSON.parse(readFileSync(SECRETS, 'utf8'))], [posix('600'), { sample: { key: SECRET } }], 'it is kept in the host\'s own file, mode 600');
     const again = await ask('secret', { id: 'sample', keys: ['key'], take });
     assert(again?.ok === false && again.error === 'take_gone', 'a token used once is gone', again);
     const theirs = await saveSecret('sample', { key: 'not-mine' }, { host: 'another-computer' });
@@ -1417,7 +1551,7 @@ try {
     const s = set?.['addon-sample'] ?? { args: [] };
     eq([s.type, s.command], ['stdio', process.execPath], 'a stdio server run by the host\'s own Node');
     eq(s.env, { SAMPLE_GREETING: 'Hi', SAMPLE_KEY: SECRET }, 'its env is exactly what the manifest names, with the settings in');
-    assert(s.args.includes(storeReal) && storeReal.startsWith(`${FIX}/hostdata-real/`), 'its folder is given by its real path', s.args.slice(-4));
+    assert(s.args.includes(storeReal) && storeReal.startsWith(`${join(FIX, 'hostdata-real')}${sep}`), 'its folder is given by its real path', s.args.slice(-4));
     assert(!JSON.stringify(s.args).includes(`${FIX}/hostdata/`), 'never by the link the host was told its own folder through');
     assert(!JSON.stringify(s.args).includes(SECRET), 'and no value is among its arguments');
     eq(setsTo(ALPHA).at(-1)?.pid, procOf(ALPHA).pid, 'sent to the process already running: no new session');
@@ -1546,7 +1680,8 @@ try {
 
   console.log('\nwhat a connector can see and do');
   const probeRow = (mode, more = {}) => row('probe', { all_floors: true, floors: [], settings: { site: 'svc.example.com', count: 3, flag: false, mode, ...more } });
-  const WANT_ENV = { PROBE_KEY: SECRET, PROBE_URL: 'https://svc.example.com/api', PROBE_COUNT: '3', PROBE_FLAG: 'false' };
+  // On Windows also every name libuv would otherwise fill in from the host's or Claude Code's own environment, each empty.
+  const WANT_ENV = sortedEnv({ ...(WIN ? Object.fromEntries(WINDOWS_EMPTIED.map((k) => [k, ''])) : {}), PROBE_KEY: SECRET, PROBE_URL: 'https://svc.example.com/api', PROBE_COUNT: '3', PROBE_FLAG: 'false' });
   {
     const a = await ask('add', fileAdd(folderFiles(`${FIXTURES}/probe`)));
     assert(a?.ok === true && a.view === null && a.icon === null, 'an add-on with a connector and no view or icon is added', a);
@@ -1560,8 +1695,9 @@ try {
     eq(await stateAfter('probe', at, (x) => x.code !== 'checking'), { code: 'ok' }, 'filled, it is checked and ok');
     const e = await ask('call', { id: 'probe', tool: 'env', arguments: {} });
     eq(ownEnv(e?.structured?.env), WANT_ENV, 'our own copy: its environment is exactly envOf\'s output and nothing inherited');
-    assert(e?.structured?.env && !('HOME' in e.structured.env) && !('PATH' in e.structured.env) && !('PERSON_SECRET' in e.structured.env), 'no HOME, no PATH, nothing of the person\'s');
-    eq(e.structured.argv, ['--permission', `--allow-fs-read=${realpathSync(`${STORE}/probe`)}`, '--disallow-code-generation-from-strings'], 'started under Node\'s permission model, reading its own folder by its real path');
+    assert(e?.structured?.env && !('HOME' in e.structured.env) && !e.structured.env.PATH && !('PERSON_SECRET' in e.structured.env) && (!WIN || e.structured.env.USERPROFILE), 'no HOME, no PATH, nothing of the person\'s (on Windows the folder os.homedir() answers, without which it throws)');
+    assert(typeof e?.structured?.cwd === 'string' && !resolve(e.structured.cwd).startsWith(resolve(realpathSync(STORE))), 'it runs outside the store: on Windows a folder that is a program\'s cwd can be neither removed nor renamed', e?.structured?.cwd);
+    eq(e.structured.argv, ['--permission', `--allow-fs-read=${realpathSync(`${STORE}/probe`)}`, '--disallow-code-generation-from-strings', ...guarded('').slice(0, 2)], 'started under Node\'s permission model, reading its own folder by its real path');
     const call = async (tool, args) => (await ask('call', { id: 'probe', tool, arguments: args }))?.structured?.outcome;
     eq(await call('read_file', { path: `${FIX}/outside.txt` }), 'ERR_ACCESS_DENIED', 'a file outside its folder is refused');
     eq(await call('read_file', { path: `${HOME}/.claude.json` }), 'ERR_ACCESS_DENIED', 'so is the person\'s Claude Code config');
@@ -1693,7 +1829,7 @@ try {
     // line has that file's path: anything on a command line is read by
     // every program that runs ps, and a server's env holds the settings.
     const cfg = now.argv[now.argv.indexOf('--mcp-config') + 1];
-    const STARTS_DIR = `${FIX}/hostdata/addon-starts`;
+    const STARTS_DIR = join(FIX, 'hostdata', 'addon-starts');
     assert(now.argv.includes('--mcp-config') && dirname(cfg ?? '') === STARTS_DIR && now.files?.length === 1 && now.files[0].path === cfg, 'started with --mcp-config as the path of one file, in a folder of the host\'s own', now.argv);
     eq(Object.keys(now.defs ?? {}).sort().join(), 'addon-sample', 'which named the servers of the add-ons on its floor now');
     eq(now.defs?.['addon-sample']?.env, { SAMPLE_GREETING: 'Hi', SAMPLE_KEY: SECRET }, 'with its settings');
@@ -1713,7 +1849,7 @@ try {
     const quiet = mark();
     board.push('chat', { text: 'LEAVE BEFORE INIT' }, { channel: 'fl-b', agent: 'bo' });
     const left = await until(() => { const p = procOf(BETA); return p && p.pid !== wasB.pid && !alive(p.pid) ? p : null; }, 15000);
-    eq([left?.files?.length, left?.files?.[0]?.mode?.toString(8), Object.keys(left?.defs ?? {}).sort().join()], [1, '600', 'addon-probe,addon-sample'], '(the fixture: the other desk\'s Claude Code started with a file too, and ended)', left);
+    eq([left?.files?.length, posix(left?.files?.[0]?.mode?.toString(8)), Object.keys(left?.defs ?? {}).sort().join()], [1, posix('600'), 'addon-probe,addon-sample'], '(the fixture: the other desk\'s Claude Code started with a file too, and ended)', left);
     assert(!board.events.slice(quiet).some((e) => e.type === 'state' && e.agent === 'bo' && e.state === 'working'), '(having never said init)');
     assert(left?.files?.[0]?.path !== cfg && dirname(left?.files?.[0]?.path ?? '') === STARTS_DIR, 'each start has a file of its own');
     assert(!!left?.files?.[0]?.path && await until(() => !existsSync(left.files[0].path), 3000), 'a file whose Claude Code ended before init is gone as well');
@@ -1901,7 +2037,7 @@ try {
     // Open and no message, and is written nothing in what follows.
     const upFrom = starts().length;
     board.push('open', {}, { channel: 'fl-b', agent: 'bo' });
-    const opened = await until(() => starts().slice(upFrom).find((x) => x.cwd === BETA && alive(x.pid)) ?? null);
+    const opened = await until(() => starts().slice(upFrom).find((x) => sameDir(x.cwd, BETA) && alive(x.pid)) ?? null);
     assert(!!opened, '(the fixture: a desk opened on a host with no add-on has its Claude Code running)');
     // The add-on is new to this host, so what the store holds for the id is not its to keep.
     away = false;
@@ -1926,7 +2062,7 @@ try {
     // A desk started with an add-on already on: this host has started neither desk yet.
     const was = starts().length;
     const first = toolOf(await say('fl-a', 'ada', 'USE addon-sample echo {"text":"first"}', 30000));
-    const born = starts().slice(was).find((x) => x.cwd === ALPHA);
+    const born = starts().slice(was).find((x) => sameDir(x.cwd, ALPHA));
     eq(first?.result?.content?.[0]?.text, 'Hello, first', 'a desk started while an add-on is on has its tool in its first turn', first);
     const sent = controls().filter((c) => c.pid === born?.pid && c.subtype === 'mcp_set_servers');
     eq([sent.length, sent[0]?.msgs, Object.keys(sent[0]?.servers ?? {})], [1, 0, ['addon-probe', 'addon-sample']], 'handed over once, before its first message was written');
@@ -1982,7 +2118,7 @@ try {
     await R.state((x) => x.code === 'ok');
     eq(R.states(at), [{ code: 'checking', signed_in: true }, { code: 'ok', signed_in: true }], 'it is checked, once, and is ok');
     const kept = R.secrets()['desk-svc'];
-    eq([Object.keys(kept ?? {}), mode(R.secretsFile), JSON.parse(kept?._sign_in ?? '{}').refresh_token === S.refresh], [['_sign_in'], '600', true], 'the sign-in is kept where every sensitive setting is, and in no other key');
+    eq([Object.keys(kept ?? {}), posix(mode(R.secretsFile)), JSON.parse(kept?._sign_in ?? '{}').refresh_token === S.refresh], [['_sign_in'], posix('600'), true], 'the sign-in is kept where every sensitive setting is, and in no other key');
     const set = await until(() => R.lastSet(), 5000);
     const srv = set?.['addon-desk-svc'] ?? {};
     eq([Object.keys(set ?? {}), Object.keys(srv), srv.type, /^http:\/\/127\.0\.0\.1:\d+\/desk-svc$/.test(srv.url), /^Bearer [\w-]{43}$/.test(srv.headers?.Authorization ?? '')], [['addon-desk-svc'], ['type', 'url', 'headers'], 'http', true, true], 'the desk on its floor is handed an address on 127.0.0.1 and a word for it');
@@ -2313,7 +2449,7 @@ try {
     const from = board.registrations.length;
     const opened = `${FIX}/opened-real.txt`;
     mkdirSync(`${FIX}/hostdata-remote`);
-    const rh = startHost(RHOST, { ORCH_HOST_CONFIG: `${FIX}/hostdata-remote/host.json`, ORCH_ADDON_REMOTE_LOCAL: '1', ORCH_OPEN_URL: `file:${opened}` });
+    const rh = startHost(RHOST, { ORCH_HOST_CONFIG: `${FIX}/hostdata-remote/host.json`, ORCH_ADDON_REMOTE_LOCAL: '1', ORCH_OPEN_URL: `file:${opened}` }, { ipc: WIN });
     const reg = await registered(RHOST, from);
     eq(Object.keys(reg ?? {}).filter((k) => !(k in first)), [], 'its registration has no word the first host\'s had not');
     await ask('add', fileAdd(remoteFiles(S)));

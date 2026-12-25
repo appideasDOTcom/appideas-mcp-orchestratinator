@@ -3,8 +3,8 @@
   "0.20 add-ons: env-own-inherits",
   "addon-host",
   "host/addons.js",
-  "env: { ...own, ...envOf(r.inst.manifest, r.values) }, cwd: r.inst.dir };",
-  "env: { ...process.env, ...envOf(r.inst.manifest, r.values) }, cwd: r.inst.dir };"
+  "env: { ...own, ...envOf(r.inst.manifest, r.values) }, cwd: dirname(dirname(r.inst.dir)) };",
+  "env: { ...process.env, ...envOf(r.inst.manifest, r.values) }, cwd: dirname(dirname(r.inst.dir)) };"
  ],
  [
   "0.20 add-ons: sync-keeps-what-is-not-listed",
@@ -24,7 +24,7 @@
   "0.20 add-ons: sync-leaves-half-adds",
   "addon-host",
   "host/addons.js",
-  "      if (name.startsWith('.')) { rmSync(join(store, name), { recursive: true, force: true }); continue; }",
+  "      if (name.startsWith('.')) { try { rmSync(join(store, name), { recursive: true, force: true }); } catch { /* still in use: the next sync */ } continue; }",
   "      if (name.startsWith('.')) continue;"
  ],
  [
@@ -59,7 +59,7 @@
   "0.20 add-ons: env-desk-inherits",
   "addon-host",
   "host/addons.js",
-  "  'const env = {};',",
+  "  `const env = process.platform === \"win32\" ? Object.fromEntries(${JSON.stringify(WINDOWS_EMPTIED)}.map((k) => [k, \"\"])) : {};`,",
   "  'const env = { ...process.env };',"
  ],
  [
@@ -2469,5 +2469,19 @@
   "src/addon-manifest.js",
   " && runs.every((e) => !e.unless.length)",
   ""
- ]
+ ],
+  ["0.20 add-ons: windows: its-own-folder-is-its-cwd", "addon-host", "host/addons.js", "cwd: dirname(dirname(r.inst.dir)) };", "cwd: r.inst.dir };"],
+  ["0.20 add-ons: windows: the-old-version-deleted-first", "addon-host", "host/addons.js", "      if (existsSync(dest)) { renameSync(dest, aside); moved = true; }", "      rmSync(dest, { recursive: true, force: true });"],
+  ["0.20 add-ons: windows: a-leftover-stops-the-sync", "addon-host", "host/addons.js", "      if (name.startsWith('.')) { try { rmSync(join(store, name), { recursive: true, force: true }); } catch { /* still in use: the next sync */ } continue; }", "      if (name.startsWith('.')) { rmSync(join(store, name), { recursive: true, force: true }); continue; }"],
+  ["0.20 add-ons: windows: a-launcher-that-only-asks-for-execve", "addon-host", "host/addons.js", "  'if (typeof process.execve === \"function\") try { process.execve(process.execPath, [process.execPath, ...args], env); } catch {}',", "  'if (typeof process.execve === \"function\") process.execve(process.execPath, [process.execPath, ...args], env);',"],
+  ["0.20 add-ons: this-computer: a-local-socket-let-through", "addon-host", "host/addon-guard.js", "  if (options.path) return", "  if (false) return"],
+  ["0.20 add-ons: this-computer: its-own-ports-let-through", "addon-host", "host/addon-guard.js", "  hold(this, \"blockList\", list);\n", ""],
+  ["0.20 add-ons: this-computer: its-list-swapped-after-connect", "addon-host", "host/addon-guard.js", "  hold(this, \"blockList\", list);\n", "  defineProperty(this, \"blockList\", { value: list, configurable: true });\n"],
+  ["0.20 add-ons: this-computer: a-list-put-there-first-left-as-it-is", "addon-host", "host/addon-guard.js", "  hold(this, \"blockList\", list);\n", "  try { hold(this, \"blockList\", list); } catch {}\n"],
+  ["0.20 add-ons: this-computer: a-datagram-let-through", "addon-host", "host/addon-guard.js", "    hold(this[state], \"sendBlockList\", list);\n", ""],
+  ["0.20 add-ons: this-computer: a-datagrams-state-not-held", "addon-host", "host/addon-guard.js", "    hold(this, state, this[state]);\n", ""],
+  ["0.20 add-ons: this-computer: its-network-address-forgotten", "addon-host", "host/addon-guard.js", "i < nets.length;", "i < 0;"],
+  ["0.20 add-ons: this-computer: the-guard-can-be-replaced", "addon-host", "host/addon-guard.js", "return apply(check, here, [address, family]);", "return here.check(address, family);"],
+  ["0.20 add-ons: this-computer: a-changed-call-believed", "addon-host", "host/addon-guard.js", "return apply(check, here, [address, family]);", "return check.call(here, address, family);"],
+  ["0.20 add-ons: this-computer: a-desks-copy-unguarded", "addon-host", "host/addons.js", "...${JSON.stringify(guarded(''))}.slice(0, -1), ", ""]
 ]
