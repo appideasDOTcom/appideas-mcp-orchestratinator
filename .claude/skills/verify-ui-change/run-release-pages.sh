@@ -70,7 +70,9 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 # from-line, send-key, send-key-meeting (0.19.11): the "From <name>:" line on a
 # turn, and a send's key from the page (a desk's chat, a room's); each has
 # its own run-check-*.sh, so the last arm below runs them.
-ALL="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists meeting-lead bulk-session board-rename teams open-in changes stuck freeze waiting reading rebuilt rebuilt-windows rebuilt-app rebuilt-begun file-wait sessions from-line send-key send-key-meeting"
+# addons (0.20): add-ons on the page, the public list from a stand-in; about
+# eight minutes. It takes PORT to PORT+4.
+ALL="listwin backdrop chat-controls chatbox pop-foot popout popout-session card-move hide update attach attach-meeting floor-windows attention settings signin meeting-held plate-fit ask canary buildings relayed guest meeting meeting-box meeting-shared meeting-phone meeting-second pop-scale autopilot take-floor team empty-lists meeting-lead bulk-session board-rename teams open-in changes stuck freeze waiting reading rebuilt rebuilt-windows rebuilt-app rebuilt-begun file-wait sessions from-line send-key send-key-meeting addons"
 LIST="${*:-$ALL}"
 # A copy of its own for every run (0.19.7, T2): with one name for all, a
 # red one run again while the gate was still going, or two lanes' runs on

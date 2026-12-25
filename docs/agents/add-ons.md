@@ -1,0 +1,144 @@
+# Add-ons
+
+An add-on is a folder: a manifest (`addon.json`), and either or both of a
+connector (one Node file that speaks MCP over stdio) and a view (one HTML
+file). The whole outside of it is the contract,
+[`docs/contracts/board.addons.json`](../contracts/board.addons.json), and what
+an author reads is the public repository's `REFERENCE.md`
+(`../orchestratinator-add-ons`). This note is why it is built as it is.
+
+"Add-on" everywhere, on screen and in code (costmo, 2026-12-24). "Plugin"
+means the Claude Code plugin and nothing else.
+
+## What must stay true
+
+**With none added, nothing is different.** No work, event, request, file,
+process or field that 0.19.12 did not have. Suites hold rows for it on the
+board, the host and the page. A change that adds "just one read" fails them,
+and is wrong.
+
+**No code of an add-on's author runs in the board's page or process.** The
+page is one origin and can message a desk, and a desk runs Claude Code on the
+person's computer. So a view is a frame and a connector is a program of its
+own, and neither gets more by asking.
+
+**A sensitive value stays on the owner's computer.** Never in the board's
+database, a backup, a log, any route's answer or the work queue (`host_outbox`
+is a table, so it would be in every backup), and never on a command line. The
+board holds it in memory under a one-time token until the host it was saved for
+takes it, by name. That door answers no relayed request, the owner's included,
+and a host that registers through the service has no add-ons. The
+host keeps it in the system's credential store under the desktop app, and in a
+0600 file under Docker or launchd.
+
+**The key goes only to the program it was given to.** An add-on replaced from
+the same source keeps its values. From any other source they are forgotten,
+since a folder can claim any id. The source is in the add-on's own
+`source.json` and in the host's note beside the folders
+(`addon-sources.json`). The second is there because the first goes with the
+folder: until it existed, an add-on whose folder somebody had deleted lost its
+key when added again from the same place. The folder's own word wins while it
+is there. The old note is cleared before the files change and the new one is
+written after, so a host killed in between forgets rather than hands over.
+
+**Owner only.** The wall is `GUEST_DENY` in `src/relay.js`, once, ahead of
+every route. A host serving a guest's building is never given the capability.
+
+**The API is only added to.** Strangers build on the manifest and the message
+API, so both are versioned and neither is reshaped.
+
+## The view
+
+`<iframe sandbox="allow-scripts" srcdoc>` on a page of its own (`/addon`),
+with a policy the board writes first in the file and `frame-src 'self'` on the
+page's own answers. Measured in Chromium 156 and 159, Electron 45, WebKit 27.2
+and Firefox 157, each part alone is not enough:
+
+- The sandbox stops cookies, storage, the parent page and the board's API. It
+  does not stop sending data out: a `no-cors` fetch, an image, a WebSocket and
+  the frame navigating itself all reached an outside server.
+- The policy in the file stops the first three. The frame navigating itself
+  still got out.
+- `frame-src 'self'` on the page stops that one. It must be on every answer of
+  the page, a 304 included.
+
+A frame that loads a second time has navigated itself and is taken away. So is
+one whose add-on is off, missing or of another version: covering it would
+leave the old view running over the new version's tools.
+
+`check-addon-browsers.mjs` (verify-ui-change) asks all three engines on the real
+page, and goes red in each when any one of the three is taken out. In Firefox a
+blocked address leaves the view as it was; in the others the frame goes and the
+window says it isn't answering. Safari itself has not been read, only its
+engine.
+
+A link in a view does nothing. The page opens it, https only, on a press, and
+asks first for a site the add-on does not name.
+
+## The connector
+
+- **How it is confined**: `node --permission --allow-fs-read=<its folder>
+  --disallow-code-generation-from-strings`, with only its own settings in the
+  environment. Measured refused: files outside its folder, every write,
+  running a program, workers, eval. **Not confined: the network.** Node 24 has
+  no switch for it, and its docs call the model a seat belt. That is why the
+  ask names the sites and why a listed add-on is reviewed. The folder is given
+  by its real path (`/private/var`, not `/var`) or node cannot start.
+- **How a desk gets it**: the `mcp_set_servers` request, once the desk's
+  Claude Code is up. It writes no file and needs no new session (44 ms). It is
+  never on the first start's command line: a server that does not answer held
+  a first turn for 27.7 s there.
+- **`mcp_toggle` is never sent.** It writes the person's `~/.claude.json`. A
+  probe that sends it, or answers 401 with `WWW-Authenticate` (Claude Code
+  saves that to its credentials), runs in a scratch config folder.
+- **Only the host can tell "refused" from "not answering".** A desk sees
+  whatever text the server chose, so the host starts its own copy for a check
+  and ends it after.
+- A check looks at the files first (`look`). Before it did, a deleted folder
+  read "Isn't answering" until the host's next start.
+
+## The public list
+
+- The board reads `index.json` when the owner opens the list, and holds it for
+  ten minutes; and once a day by itself while an add-on added from the list is
+  there (costmo, 2026-12-24: "Yes, with the daily check"). With none from the
+  list nothing is asked, written or timed. The host fetches the archive and checks its size and
+  sha256 against the board's copy before it unpacks anything. Nothing is sent.
+- **The daily read is not on `src/updates.js`'s tick**, though the ruling
+  names it: that tick never runs in the desktop app's board. `createDailyRead`
+  has a clock of its own, started for a board in a container and for the
+  app's. The Updates switch turns it off in Docker. The app has no such
+  switch, so there it is always on.
+- A row says it has an update from the last good read, however old. It never
+  causes a read. That read is kept across a restart (settings, `addons.list`:
+  the add-ons from the list, their version and what it needs), and let go when
+  the list turns out wrong about one somebody pressed.
+- **Update adds at once unless it asks for more**: a line in "What it does" or
+  a site the added one didn't have (`aoAsksMore`; costmo, 2026-12-24: "Update
+  right away"). Less, or a new required setting, is no reason to ask. "Add
+  again…" always asks.
+- `ORCH_ADDONS_LIST_EVERY_MS` shortens the day, the look and the wait after a
+  failure together, for a suite or a walk.
+- `ORCH_ADDONS_LIST` replaces the address, for the board and the host both, or
+  turns it off (`off`). **Every suite, check and scratch board sets it**, or
+  it asks GitHub.
+- `host/addon-tar.js` is the add-ons repository's `tools/tar.mjs`, and the
+  manifest's rules are one file in three places. `which-suites.md` says what
+  to copy where.
+
+## Traps
+
+- A sync leaves alone an add-on added within `NEW_MS` before it, on purpose:
+  the board makes the row only when the add's answer reaches it. A test that
+  adds and then syncs waits past it (300 ms in the suite).
+- Two `test:addons` at once on one port crash the board, and a probe that ends
+  early must stop its own board, or the suite talks to that one. Give each run
+  its own `ADDONS_TEST_PORT`.
+- A stand-in host in a page check can say more than the real one does.
+  check-addons had "Add again keeps the settings" green while the real host
+  forgot the key. What a host decides needs a row in `test:addon-both`.
+- A calm add-on window reads its row every 30 s, a covered one every 5 s, so a
+  wait of 15 s in a check is too short.
+- A desktop app started with `ORCH_ADDONS_LIST` passes it to its board and its
+  host. Before 2026-12-24's build it dropped it and would have read the real
+  address.

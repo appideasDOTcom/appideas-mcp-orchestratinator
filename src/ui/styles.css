@@ -807,7 +807,10 @@ body.view-settings > :not(#set-page):not(script) { display: none !important; }
 /* The app's Add-ons tab: the heading's text 20 under the tabs' rule and its
    edges at 28, as the app's own tabs stand (designer, 19440), the same in
    every state of the tab. General and Sharing are not touched. */
-.set-page #set-body > .set-addons:first-child { padding-top: 3px; margin-inline: 4px; }
+.set-page #set-body > .set-addons:first-child { padding-top: 2px; margin-inline: 4px; }
+/* And its heading stands where it is whichever button is beside it: Add… is
+   28 high and the circled + is 30, so the row is 30 for both (designer, 19467). */
+.set-page #set-body > .set-addons:first-child .set-bld-head { min-height: 30px; }
 
 /* ─── The floor ───────────────────────────────────────────────────────────────
    A second view of the same data. Everything here is scoped under #floor or
@@ -3039,6 +3042,43 @@ body.tm-dragging, body.tm-dragging * { cursor: grabbing !important; }
 .ask .sec { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
 .ask .ao-f { font-size: 13px; }
 .set-addons .ao-add { margin-top: 10px; }
+/* The public list (SPEC 2a). In the dialog the rows scroll inside
+   themselves, so the foot stays in sight; on the app's tab nothing scrolls
+   but the page. */
+.al-q { margin-top: 12px; }
+.al-q .input { width: 100%; box-sizing: border-box; font-size: 13px; padding: 6px 9px; }
+.al-q .input::placeholder { color: var(--needs-muted); opacity: 1; }
+.ao-add.al > .al-q:first-child { margin-top: 0; }
+.al-line { margin-top: 12px; font-size: 12.5px; color: var(--text); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* The line over the rows is this box's, which ends at the field's edge; the rows inside it reach on into the dialog's padding. */
+.al-box { margin-top: 10px; border-top: 1px solid var(--border); }
+/* The scroll bar stands in the dialog's own padding, clear of the buttons at a row's right. */
+.dlg .al-rows { max-height: min(46vh, 420px); overflow-y: auto; margin-right: -16px; padding-right: 16px; }
+.set-page .al-rows { max-height: none; overflow: visible; }
+/* icon 40 · name, author, Details over the summary · a right column that is 92 whatever is in it. */
+.al-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) 92px; gap: 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--border); }
+.al-row:first-child { border-top: 0; }
+.al-main { min-width: 0; }
+.al-hd { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+/* The name keeps its width; the author's is cut with "…". */
+.al-nm { font-size: 13px; font-weight: 600; color: var(--text); flex: none; max-width: 100%; }
+.al-by { font-size: 12px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-det { flex: none; }
+.al-sum { margin-top: 2px; font-size: 12.5px; line-height: 1.4; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.al-under { margin-top: 4px; font-size: 12px; color: var(--muted); display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.al-under.note { color: var(--text); }
+.al-r { display: flex; justify-content: flex-end; align-items: center; min-height: 28px; font-size: 12px; white-space: nowrap; }
+.al-quiet { color: var(--muted); }
+.al-state { margin-top: 10px; min-height: 92px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 12.5px; color: var(--text); }
+/* A button drawn as a link: "From a folder…" at the foot, Check for updates under a row. */
+.al-link { all: unset; box-sizing: border-box; cursor: pointer; color: var(--accent); font-size: 12px; }
+.al-link:hover:not(:disabled) { text-decoration: underline; }
+.al-link:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; border-radius: 3px; }
+.al-link:disabled { opacity: .5; cursor: default; }
+.dlg-foot .al-link { align-self: center; font-size: 12.5px; }
+/* An update's ask: what the new version asks for that the added one did not. */
+.al-new { color: var(--accent); font-size: 11px; font-weight: 600; margin-left: 6px; }
+.al-fresh { font-weight: 600; }
 /* The header's popout rows: the tile, then the name. */
 .hpop[data-kind="addons"] { width: 240px; }
 

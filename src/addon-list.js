@@ -16,9 +16,11 @@
  *           or in an entry ever names another: an entry's `path` and
  *           `archive` are only checked to be what its id and version make
  *           them, and are then dropped.
- *   when    Only when the owner opens the list or asks for one of its
- *           add-ons. Never on a clock, and never with none asked: a board
- *           nobody opens the list on sends GitHub nothing.
+ *   when    When the owner opens the list or asks for one of its add-ons,
+ *           and once a day while one added from it is there, so a row can
+ *           say "Update available" (costmo, 2026-12-24; createDailyRead,
+ *           below). A board with none from the list that nobody opens the
+ *           list on sends GitHub nothing.
  *   what    512 KB and 10 s at most, no redirect followed, and every
  *           entry read through the rules the repository's own check holds
  *           an add-on to. An entry that fails one is left out and the rest
@@ -36,6 +38,10 @@ export const LIST_KEEP_MS = 10 * 60_000;
 export const LIST_MOST = 512 * 1024;
 /** How long the list is given to answer, body and all. */
 export const LIST_WAIT_MS = 10_000;
+/** How old the last good read is before the daily one is due. */
+export const LIST_EVERY_MS = 86_400_000;
+/** How long after a daily read that failed before the next. */
+export const LIST_RETRY_MS = 60 * 60_000;
 /** The most an archive may be; an entry that says more is not listed, and a host fetches no more. */
 export const ARCHIVE_MOST = 4 * 1024 * 1024;
 
@@ -140,10 +146,11 @@ async function bodyUpTo(res, most) {
  * entry), at }` or `{ code: 'list_unreachable' | 'list_invalid' }`.
  *
  * A read that worked is kept LIST_KEEP_MS; one that did not is not kept,
- * so the next ask reads again. Two asks at once share one read. `now`,
- * `fetchImpl` and `waitMs` are a test's.
+ * so the next ask reads again. Two asks at once share one read. `onRead`
+ * hears of each read that worked, and `onDrop` that the copy was let go.
+ * `now`, `fetchImpl` and `waitMs` are a test's.
  */
-export function createAddonList({ env = process.env, version = null, fetchImpl = (...a) => fetch(...a), now = Date.now, waitMs = LIST_WAIT_MS } = {}) {
+export function createAddonList({ env = process.env, version = null, fetchImpl = (...a) => fetch(...a), now = Date.now, waitMs = LIST_WAIT_MS, onRead = () => {}, onDrop = () => {} } = {}) {
   let kept = null;
   let reading = null;
 
@@ -182,12 +189,12 @@ export function createAddonList({ env = process.env, version = null, fetchImpl =
 
   function get({ fresh = false } = {}) {
     if (!fresh && kept && now() - kept.at < LIST_KEEP_MS) return Promise.resolve(kept);
-    reading ??= read().then((r) => { reading = null; if (r.entries) kept = r; return r; }, (err) => { reading = null; throw err; });
+    reading ??= read().then((r) => { reading = null; if (r.entries) { kept = r; onRead(r); } return r; }, (err) => { reading = null; throw err; });
     return reading;
   }
 
   /** The copy is let go: the next ask reads the list again. */
-  function drop() { kept = null; }
+  function drop() { kept = null; onDrop(); }
 
   /**
    * One entry, for a read of it: `{ entry }`, `{ code }` when the list
@@ -207,4 +214,48 @@ export function createAddonList({ env = process.env, version = null, fetchImpl =
   }
 
   return { get, drop, entryOf, held: () => kept };
+}
+
+/**
+ * The daily read: what makes a row in Settings say "Update available" with
+ * nobody having opened the list.
+ *
+ * `wanted()` is whether to read at all: an add-on added from the list is
+ * there, and the owner has not turned the daily check off. `lastAt()` is
+ * when the list was last read well, by anybody, across restarts: opening
+ * the list counts, so an owner who has just looked is not followed by a
+ * second read. A last read in the future is a clock that was put back, and
+ * is read as none.
+ *
+ * `ORCH_ADDONS_LIST_EVERY_MS` shortens the day for a suite or a walk, and
+ * the look and the wait after a failure with it. Nothing in an owner's
+ * copy sets it.
+ */
+export function createDailyRead({ list, wanted, lastAt, env = process.env, now = Date.now }) {
+  const said = Number(env.ORCH_ADDONS_LIST_EVERY_MS);
+  const every = said > 0 ? Math.max(1000, said) : LIST_EVERY_MS;
+  const retry = Math.min(LIST_RETRY_MS, every);
+  const look = Math.min(10 * 60_000, every);
+  let failedAt = null;
+
+  /** One look: true when it read the list, whatever came of it. */
+  async function tick() {
+    if (!wanted()) return false;
+    const t = now();
+    const at = lastAt();
+    if (at && at <= t && t - at < every) return false;
+    if (failedAt !== null && failedAt <= t && t - failedAt < retry) return false;
+    const r = await list.get({ fresh: true });
+    failedAt = r.code ? t : null;
+    return true;
+  }
+
+  /** Soon after start, for a board that was off when it was due, then on the clock. */
+  function start() {
+    const go = () => tick().catch((err) => console.warn(`[orchestratinator] add-ons list, daily read: ${err.message}`));
+    setTimeout(go, Math.min(look, 30_000)).unref();
+    setInterval(go, look).unref();
+  }
+
+  return { tick, start, every, retry, look };
 }

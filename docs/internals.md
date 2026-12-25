@@ -137,6 +137,13 @@ exist for the suites:
   itself; one run bare checks only on Check now.
 - `ORCH_UPDATE_SILENT_MS` — default `1200000`; an update with no word from
   its host for this long ends as failed.
+- `ORCH_ADDONS_LIST` — where the public list of add-ons is read from; the
+  board and the host each read it, so give both the same. An `https` address
+  or `http://127.0.0.1:<port>`, or `off` for no list. Any other value is no
+  list too, never the public one.
+- `ORCH_ADDONS_LIST_EVERY_MS` — default `86400000`; how old the board's last
+  read of that list is before it reads it again by itself. It does so only
+  while an add-on added from the list is there.
 - `ORCH_GITHUB_API`, `ORCH_GITHUB_RAW`, `ORCH_BUILD_COMMIT`,
   `ORCH_BOARD_CONTAINER` — stand-ins: where GitHub is, which commit this
   build is, and which container it runs in.

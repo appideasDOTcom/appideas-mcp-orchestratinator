@@ -1,8 +1,9 @@
 #!/bin/bash
-# check-addons.mjs (add-ons on the page: the Settings section, adding one
-# from a folder, the header icon, a view's window and its message API, an
-# add-on's tool on a permission; 0.20 stage 1) with its whole fixture,
-# served from any directory: the repo, or a copy holding a mutant.
+# check-addons.mjs (add-ons on the page: the Settings section, the public
+# list that + opens, adding one from the list or a folder, an update, the
+# header icon, a view's window and its message API, an add-on's tool on a
+# permission; 0.20) with its whole fixture, served from any directory: the
+# repo, or a copy holding a mutant.
 #
 #   PORT=9980 CDP=9381 run-check-addons.sh <dir>
 #   BASE_TREE=<a copy of the tree before the change> PORT=… run-check-addons.sh <dir>
@@ -23,8 +24,12 @@
 # The board under test is told it runs in a container (ORCH_BOARD_CONTAINER),
 # so that a stand-in computer can be the one its own update reaches, and
 # its update checks are pointed at nothing (ORCH_GITHUB_API): no check here
-# asks GitHub anything. TEMPLATE_DIR, when it holds the add-ons template
-# (read only), has its own view opened and shot too.
+# asks GitHub anything. The public list is the same: the board under test
+# reads it from the check's own stand-in on 127.0.0.1 (ORCH_ADDONS_LIST, at
+# PORT+2 under /list), and the guest's board and the base tree's are given
+# `off`, which is no list at all and never the public one. TEMPLATE_DIR,
+# when it holds the add-ons template (read only), has its own view opened
+# and shot too.
 set -u
 C="$(cd "$1" && pwd)"; PORT="${PORT:-9980}"; CDP="${CDP:-9381}"
 BASE_PORT=$((PORT + 1)); PROBE_PORT=$((PORT + 2)); GHOP=$((PORT + 3)); GPORT=$((PORT + 4))
@@ -42,11 +47,11 @@ echo "### $C · app.js $(shasum -a 256 src/ui/app.js | cut -c1-8) · addon.js $(
 PIDS=()
 CONTAINER=c0ffee000000
 export ORCH_GITHUB_API="http://127.0.0.1:1"
-PORT=$PORT DB_PATH="$S/b.db" ORCH_AUTH_TOKEN=k ORCH_RELAY_SECRET= ORCH_BOARD_CONTAINER=$CONTAINER node src/server.js > "$S/server.log" 2>&1 & PIDS+=($!)
-PORT=$GPORT DB_PATH="$S/g.db" ORCH_AUTH_TOKEN=k ORCH_RELAY_SECRET=$SECRET node src/server.js > "$S/guest-server.log" 2>&1 & PIDS+=($!)
+PORT=$PORT DB_PATH="$S/b.db" ORCH_AUTH_TOKEN=k ORCH_RELAY_SECRET= ORCH_BOARD_CONTAINER=$CONTAINER ORCH_ADDONS_LIST="http://127.0.0.1:$PROBE_PORT/list" node src/server.js > "$S/server.log" 2>&1 & PIDS+=($!)
+PORT=$GPORT DB_PATH="$S/g.db" ORCH_AUTH_TOKEN=k ORCH_RELAY_SECRET=$SECRET ORCH_ADDONS_LIST=off node src/server.js > "$S/guest-server.log" 2>&1 & PIDS+=($!)
 BASE_BOARD=
 if [ -n "${BASE_TREE:-}" ]; then
-  ( cd "$BASE_TREE" && PORT=$BASE_PORT DB_PATH="$S/base.db" ORCH_AUTH_TOKEN=k ORCH_RELAY_SECRET= ORCH_BOARD_CONTAINER=$CONTAINER exec node src/server.js ) > "$S/base-server.log" 2>&1 & PIDS+=($!)
+  ( cd "$BASE_TREE" && PORT=$BASE_PORT DB_PATH="$S/base.db" ORCH_AUTH_TOKEN=k ORCH_RELAY_SECRET= ORCH_BOARD_CONTAINER=$CONTAINER ORCH_ADDONS_LIST=off exec node src/server.js ) > "$S/base-server.log" 2>&1 & PIDS+=($!)
   BASE_BOARD="http://localhost:$BASE_PORT"
 fi
 for P in "$PORT" "$GPORT" ${BASE_BOARD:+$BASE_PORT}; do for _ in $(seq 1 60); do curl -s -m 1 "localhost:$P/health" >/dev/null && break; sleep 0.25; done; done

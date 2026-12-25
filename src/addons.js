@@ -21,7 +21,7 @@
 import express from 'express';
 import { randomBytes } from 'node:crypto';
 import { validateManifest, saysOf, hostOfSite } from './addon-manifest.js';
-import { createAddonList, LIST_PAGE } from './addon-list.js';
+import { createAddonList, createDailyRead, LIST_PAGE } from './addon-list.js';
 import { nameOf } from './relay.js';
 import { SERVER_CHANNEL } from './auth.js';
 
@@ -124,7 +124,7 @@ function badValue(setting, value) {
   return !!setting.options && !setting.options.includes(value);
 }
 
-export function createAddons({ store, live, auth, version = null, hostHere = () => false, hostOwn = () => null, env = process.env }) {
+export function createAddons({ store, live, auth, version = null, hostHere = () => false, hostOwn = () => null, dailyCheck = () => true, env = process.env }) {
   const router = express.Router();
   /** floor id -> the name the page draws for it, for every floor on the board (never the board's own rows). */
   const floorNames = () => {
@@ -304,6 +304,9 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
       says: saysOf(m),
       settings: settingsOf(m, row.settings, row.secret_keys),
       state,
+      // Added from the public list: "Add again…" downloads it again, since
+      // the person who added it that way has no folder of it to choose.
+      ...(row.source === `list:${row.id}` ? { listed: true } : {}),
       ...(needsFloor(row, state) ? { needs_floor: true } : {}),
       view: m.view ? { scope: m.view.scope } : null,
       // A newer version in the public list, from the board's last read of
@@ -324,8 +327,8 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
    */
   const canUpdate = (row, e) => !!row && row.source === `list:${e.id}` && !versionAtLeast(row.manifest.version, e.version)
     && !needsBoard(e, version) && store.hostAddonsList(row.host_id) > 0;
-  /** The version a row could be updated to, by the board's last read of the list, or null. */
-  const updateOf = (row) => { const e = list.held()?.entries.get(row.id); return e && canUpdate(row, e) ? e.version : null; };
+  /** The version a row could be updated to, by the board's last read of the list (seen), or null. */
+  const updateOf = (row) => { const e = seen.entries.get(row.id); return e && canUpdate(row, e) ? e.version : null; };
 
   /* ───────────────────── what a host is told ───────────────────── */
 
@@ -351,9 +354,9 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
    * a board nobody has added an add-on to sends a host exactly what 0.19.12
    * did. A guest's host never has the capability, whatever it says.
    */
-  function noteHost(hostId, body, guest) {
+  function noteHost(hostId, body, relayed) {
     const said = body?.addons === true ? 1 : Number.isInteger(body?.addons) && body.addons > 0 ? body.addons : 0;
-    const n = guest ? 0 : said;
+    const n = relayed ? 0 : said;
     if (store.hostAddons(hostId) !== n) store.setHostAddons(hostId, n);
     // Whether it also fetches from the public list (`addons_list`, Stage 2):
     // said beside `addons`, and never kept of a host that runs no add-ons.
@@ -787,9 +790,38 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
 
   /* ───────────────────── the public list (Stage 2) ───────────────────── */
 
+  /**
+   * What the last good read of the list said, for "Update available" on a
+   * row: longer than the ten minutes the list itself is kept, and across a
+   * restart, so a row does not lose its line until the next day's read.
+   *
+   * Written down (settings, `addons.list`) for the add-ons added from the
+   * list alone, and only what updateOf reads of each. With none added from
+   * it nothing is written, and a board that has never had one keeps the
+   * database it had.
+   */
+  const SEEN_KEY = 'addons.list';
+  const NONE_SEEN = { at: 0, entries: new Map() };
+  const fromList = () => store.listAddons({ view: false }).filter((r) => r.source === `list:${r.id}`);
+  let seen = (() => {
+    const was = store.getSetting(SEEN_KEY);
+    if (!isObject(was) || !Number.isFinite(was.at) || !Array.isArray(was.entries)) return NONE_SEEN;
+    return { at: was.at, entries: new Map(was.entries.filter(isObject).map((e) => [e.id, e])) };
+  })();
+  const onRead = (r) => {
+    seen = r;
+    const rows = fromList();
+    if (!rows.length && !store.getSetting(SEEN_KEY)) return;
+    const mine = rows.map((row) => r.entries.get(row.id)).filter(Boolean);
+    store.setSetting(SEEN_KEY, { at: r.at, entries: mine.map((e) => ({ id: e.id, version: e.version, compatibility: e.compatibility })) });
+  };
+  // The copy was wrong about an add-on somebody pressed: nothing is offered from it, here or after a restart.
+  const onDrop = () => { seen = NONE_SEEN; if (store.getSetting(SEEN_KEY)) store.setSetting(SEEN_KEY, null); };
+
   // Read when the owner opens the list or asks for one of its add-ons, and
-  // at no other time (src/addon-list.js): nothing here runs on a clock.
-  const list = createAddonList({ env, version });
+  // once a day while one added from it is there (src/addon-list.js).
+  const list = createAddonList({ env, version, onRead, onDrop });
+  const daily = createDailyRead({ list, env, wanted: () => dailyCheck() && fromList().length > 0, lastAt: () => seen.at });
 
   /** An entry of the list as the page draws it, beside the row of that id when there is one. */
   const listOut = (e, row) => ({
@@ -909,12 +941,16 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
   router.post('/api/host/addon-secret', auth.ingestGuard, held((req, res) => {
     res.set('Cache-Control', 'no-store');
     prune();
+    // Never through the service, whoever asks: no host that came that way has
+    // add-ons (noteHost), and a guest is refused before this (GUEST_DENY). The
+    // take is left as it is, so the asking does not use it up.
+    if (req.relay) return refuse(res, 403, 'host_not_yours');
     const take = nameOf(req.body?.take);
     const t = take ? takes.get(take) : null;
     if (take) takes.delete(take);
     if (!t) return refuse(res, 404, 'take_gone');
     const hostId = nameOf(req.body?.host_id);
-    if (hostId && hostId !== t.hostId) return refuse(res, 403, 'host_not_yours');
+    if (hostId !== t.hostId) return refuse(res, 403, 'host_not_yours');
     return res.json({ ok: true, id: t.id, values: t.values });
   }));
 
@@ -941,5 +977,5 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     return row ? { id: row.id, name: row.manifest.name ?? row.id, tool: t.tool } : null;
   }
 
-  return { router, applyEvent, noteHost, floorList, ofTool, states, takes, waiting, list };
+  return { router, applyEvent, noteHost, floorList, ofTool, states, takes, waiting, list, daily };
 }

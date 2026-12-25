@@ -1,0 +1,1192 @@
+[
+ [
+  "0.20 add-ons: env-own-inherits",
+  "addon-host",
+  "host/addons.js",
+  "env: { ...own, ...envOf(r.inst.manifest, r.values) }, cwd: r.inst.dir };",
+  "env: { ...process.env, ...envOf(r.inst.manifest, r.values) }, cwd: r.inst.dir };"
+ ],
+ [
+  "0.20 add-ons: sync-keeps-what-is-not-listed",
+  "addon-host",
+  "host/addons.js",
+  "      await this.opRemove(name);\n    }",
+  "    }"
+ ],
+ [
+  "0.20 add-ons: sync-drops-a-fresh-add",
+  "addon-host",
+  "host/addons.js",
+  "      if ((this.addedAt.get(name) ?? 0) > madeAt - NEW_MS) continue;",
+  ""
+ ],
+ [
+  "0.20 add-ons: sync-leaves-half-adds",
+  "addon-host",
+  "host/addons.js",
+  "      if (name.startsWith('.')) { rmSync(join(store, name), { recursive: true, force: true }); continue; }",
+  "      if (name.startsWith('.')) continue;"
+ ],
+ [
+  "0.20 add-ons: secret-another-addons-values",
+  "addon-host",
+  "host/addons.js",
+  "    if (typeof got?.id === 'string' && got.id !== id) return { ok: false, error: 'take_gone', detail: 'the values were another add-on\\'s' };",
+  ""
+ ],
+ [
+  "0.20 add-ons: secret-403-read-as-gone",
+  "addon-host",
+  "host/addons.js",
+  "error: err.status === 403 ? 'host_not_yours' : err.status >= 400",
+  "error: err.status >= 400"
+ ],
+ [
+  "0.20 add-ons: said-is-nodes-version",
+  "addon-host",
+  "host/addons.js",
+  "      if (/^Node\\.js v\\d/.test(all.at(-1) ?? '')) return all.findLast((l) => /^[A-Za-z]*Error\\b[^:]*: /.test(l)) ?? all.at(-1);",
+  ""
+ ],
+ [
+  "0.20 add-ons: add-says-no-sizes",
+  "addon-host",
+  "host/addons.js",
+  "source: r.source, sizes: r.sizes, same_source: sameSource, dropped };",
+  "source: r.source, same_source: sameSource, dropped };"
+ ],
+ [
+  "0.20 add-ons: env-desk-inherits",
+  "addon-host",
+  "host/addons.js",
+  "  'const env = {};',",
+  "  'const env = { ...process.env };',"
+ ],
+ [
+  "0.20 add-ons: source-not-real-path",
+  "addon-host",
+  "host/addons.js",
+  "    try { source = realpathSync(path); if",
+  "    try { source = path; if"
+ ],
+ [
+  "0.20 add-ons: any-floor",
+  "addon-host",
+  "host/addons.js",
+  "      if (!row.on || !(row.all_floors || row.floors.has(desk.channel))) continue;",
+  "      if (!row.on) continue;"
+ ],
+ [
+  "0.20 add-ons: no-blanking",
+  "addon-host",
+  "host/addons.js",
+  "  for (const s of [...secrets].filter((v) => typeof v === 'string' && v !== '').sort((a, b) => b.length - a.length)) out = out.split(s).join(BLANK);",
+  ""
+ ],
+ [
+  "0.20 add-ons: same-source-unchecked",
+  "addon-host",
+  "host/addons.js",
+  "    const sameSource = before !== null && before === r.source;",
+  "    const sameSource = true;"
+ ],
+ [
+  "0.20 add-ons: capable-always",
+  "addon-host",
+  "host/addons.js",
+  "  capable() { return this.seams.ok; }",
+  "  capable() { return true; }"
+ ],
+ [
+  "0.20 add-ons: seams-no-node-check",
+  "addon-host",
+  "host/addons.js",
+  "  if (!node) return none(env.ORCH_ADDON_NODE ?",
+  "  if (false) return none(env.ORCH_ADDON_NODE ?"
+ ],
+ [
+  "0.20 add-ons: seams-guest-id",
+  "addon-host",
+  "host/addons.js",
+  "  if (String(hostId).includes('~')) return none('a guest\\'s host runs no add-ons');",
+  ""
+ ],
+ [
+  "0.20 add-ons: seams-app-names-none",
+  "addon-host",
+  "host/addons.js",
+  "  if (env.ORCH_HOST_SUPERVISOR === 'app' && named.length < 3) return none('the app named no place for add-ons');",
+  ""
+ ],
+ [
+  "0.20 add-ons: resent-unchanged",
+  "addon-host",
+  "host/addons.js",
+  "    if (key === (proc.addonKey ?? NONE)) return;",
+  ""
+ ],
+ [
+  "0.20 add-ons: not-before-first-message",
+  "addon-host",
+  "host/desk.js",
+  "      if (proc.pid) await this.host.addons?.deskStarted(this, proc);",
+  ""
+ ],
+ [
+  "0.20 add-ons: fallback-no-restart",
+  "addon-host",
+  "host/addons.js",
+  "      warn(`Claude Code ${this.byRestart} answered mcp_set_servers with \"${String(r.error).slice(0, 120)}\": add-ons' tools reach a desk at its next start instead`);\n      this.restartIdle(desk, proc);",
+  "      warn(`Claude Code ${this.byRestart} answered mcp_set_servers with \"${String(r.error).slice(0, 120)}\": add-ons' tools reach a desk at its next start instead`);"
+ ],
+ [
+  "0.20 add-ons: fallback-no-start-config",
+  "addon-host",
+  "host/desk.js",
+  "      const addons = await this.host.addons?.startConfig(this) ?? null;",
+  "      const addons = null;"
+ ],
+ [
+  "0.20 add-ons: fallback-ends-a-working-desk",
+  "addon-host",
+  "host/addons.js",
+  "      if (proc.working || proc.asks.size || proc.takenWaits.size || desk.turnState === 'working') return;",
+  ""
+ ],
+ [
+  "0.20 add-ons: check-on-every-sync",
+  "addon-host",
+  "host/addons.js",
+  "        if (this.checkedAs.get(id) !== as) { this.checkedAs.set(id, as); this.check(id); }",
+  "        { this.checkedAs.set(id, as); this.check(id); }"
+ ],
+ [
+  "0.20 add-ons: not-answering-to-desks",
+  "addon-host",
+  "host/addons.js",
+  "      if (!this.startable(r) || !found || found.code === 'not_answering' || this.differs.has(id)) continue;",
+  "      if (!this.startable(r) || !found) continue;"
+ ],
+ [
+  "0.20 add-ons: tools-not-compared",
+  "addon-host",
+  "host/addons.js",
+  "        if (!sameNames(await opened(conn), m.server.tools)) return { ok: true, differs: true };\n        if (!m.server.check_tool)",
+  "        await opened(conn);\n        if (!m.server.check_tool)"
+ ],
+ [
+  "0.20 add-ons: links-read",
+  "addon-host",
+  "host/addons.js",
+  "    for (const n of Object.values(names)) if (n && linked(n)) return invalid(`${n} is a link, not a file.`);",
+  ""
+ ],
+ [
+  "0.20 add-ons: folder-made-at-start",
+  "addon-host",
+  "host/addons.js",
+  "  storeDir({ make = false } = {}) {",
+  "  storeDir({ make = true } = {}) {"
+ ],
+ [
+  "0.20 add-ons: check-host-unvalidated",
+  "addon-host",
+  "host/addons.js",
+  "  if (s?.status === 'unreachable') { const host = hostOfSite(s.host); return",
+  "  if (s?.status === 'unreachable') { const host = s.host; return"
+ ],
+ [
+  "0.20 add-ons: check-field-unvalidated",
+  "addon-host",
+  "host/addons.js",
+  "...(typeof s.field === 'string' && manifest.user_config?.[s.field] ? { field: s.field } : {}) };",
+  "...(typeof s.field === 'string' ? { field: s.field } : {}) };"
+ ],
+ [
+  "0.20 add-ons: board-server-dropped",
+  "addon-host",
+  "host/addons.js",
+  "{ servers: { ...(proc.boardServers ?? {}), ...set } }",
+  "{ servers: { ...set } }"
+ ],
+ [
+  "0.20 add-ons: start-wait-unbounded",
+  "addon-host",
+  "host/addons.js",
+  "    await Promise.race([this.hand(desk, proc), new Promise((done) => { timer = setTimeout(done, START_WAIT_MS); })]);",
+  "    await Promise.race([this.hand(desk, proc), new Promise((done) => { timer = setTimeout(done, START_WAIT_MS * 20); })]);"
+ ],
+ [
+  "0.20 add-ons: secret-any-key-kept",
+  "addon-host",
+  "host/addons.js",
+  ".filter((k) => typeof k === 'string' && KEY_NAME.test(k) && inst.manifest.user_config?.[k]?.sensitive);",
+  ".filter((k) => typeof k === 'string');"
+ ],
+ [
+  "0.20 add-ons: secret-kept-through-replace-unreadable-as-none",
+  "addon-host",
+  "host/addon-secrets.js",
+  "      if (!m || m.ok !== true || m.unreadable === true) return { unreadable: true };",
+  "      if (!m || m.ok !== true || m.unreadable === true) return { value: null };"
+ ],
+ [
+  "0.20 add-ons: secrets-names-unchecked",
+  "addon-host",
+  "host/addon-secrets.js",
+  "  const named = (addon, key, keyOwed) => ADDON_NAME.test(String(addon ?? '')) && (key === undefined ? !keyOwed : typeof key === 'string' && KEY_NAME.test(key));",
+  "  const named = () => true;"
+ ],
+ [
+  "0.20 add-ons: secrets-parent-unordered",
+  "addon-host",
+  "host/addon-secrets.js",
+  "    const answer = line.then(run, run);",
+  "    const answer = run();"
+ ],
+ [
+  "0.20 add-ons: secrets-file-overwrites-unreadable",
+  "addon-host",
+  "host/addon-secrets.js",
+  "    } catch (err) { return err?.code === 'ENOENT' ? {} : null; }",
+  "    } catch { return {}; }"
+ ],
+ [
+  "0.20 add-ons: call-off-ignored",
+  "addon-host",
+  "host/addons.js",
+  "    if (!row?.on) return { ok: false, error: 'off' };",
+  "    if (!row) return { ok: false, error: 'off' };"
+ ],
+ [
+  "0.20 add-ons: remove-keeps-secrets",
+  "addon-host",
+  "host/addons.js",
+  "    const f = await this.secrets.forget(id);\n    const store = this.storeDir();",
+  "    const f = { ok: true };\n    const store = this.storeDir();"
+ ],
+ [
+  "0.20 add-ons: mcp-config-one-only",
+  "addon-host",
+  "host/agent.js",
+  "    ...(mcpConfig && [].concat(mcpConfig).length ? ['--mcp-config', ...[].concat(mcpConfig)] : []),",
+  "    ...(mcpConfig && [].concat(mcpConfig).length ? ['--mcp-config', [].concat(mcpConfig)[0]] : []),"
+ ],
+ [
+  "0.20 add-ons: waiting-not-read-again",
+  "addon-host",
+  "host/index.js",
+  "          this.addons.beat();",
+  ""
+ ],
+ [
+  "0.20 add-ons: start-json-on-command-line",
+  "addon-host",
+  "host/addons.js",
+  "    this.startFiles.add(file);\n    return { path: file, key: sha(set), servers: set };",
+  "    rmSync(file, { force: true }); this.dropStartsDir();\n    return { path: JSON.stringify({ mcpServers: set }), key: sha(set), servers: set };"
+ ],
+ [
+  "0.20 add-ons: start-file-mode-644",
+  "addon-host",
+  "host/addons.js",
+  "      writeFileSync(file, JSON.stringify({ mcpServers: set }), { mode: 0o600, flag: 'wx' });",
+  "      writeFileSync(file, JSON.stringify({ mcpServers: set }), { mode: 0o644, flag: 'wx' });"
+ ],
+ [
+  "0.20 add-ons: start-folder-mode-755",
+  "addon-host",
+  "host/addons.js",
+  "      mkdirSync(dir, { recursive: true, mode: 0o700 });\n      // A folder that was there keeps its mode through mkdir; say it again.\n      chmodSync(dir, 0o700);",
+  "      mkdirSync(dir, { recursive: true, mode: 0o755 });\n      chmodSync(dir, 0o755);"
+ ],
+ [
+  "0.20 add-ons: start-folder-mode-left-as-found",
+  "addon-host",
+  "host/addons.js",
+  "      chmodSync(dir, 0o700);\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: start-file-kept-after-init",
+  "addon-host",
+  "host/addons.js",
+  "    proc.once('init', done);\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: start-file-kept-after-exit",
+  "addon-host",
+  "host/addons.js",
+  "    proc.once('exit', done);\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: start-file-never-removed",
+  "addon-host",
+  "host/desk.js",
+  "      if (addons?.path) this.host.addons.startedWith(proc, addons.path);\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: sweep-takes-another-hosts-file",
+  "addon-host",
+  "host/addons.js",
+  "      if (!name.startsWith(mine) || this.startFiles.has(join(dir, name))) continue;",
+  "      if (this.startFiles.has(join(dir, name))) continue;"
+ ],
+ [
+  "0.20 add-ons: start-file-named-in-the-log",
+  "addon-host",
+  "host/addons.js",
+  "    this.startFiles.add(file);\n    return { path: file,",
+  "    this.startFiles.add(file);\n    log(`${desk.label}: its add-ons' tools are in ${file}`);\n    return { path: file,"
+ ],
+ [
+  "0.20 add-ons: start-file-content-in-the-log",
+  "addon-host",
+  "host/addons.js",
+  "    this.startFiles.add(file);\n    return { path: file,",
+  "    this.startFiles.add(file);\n    log(`${desk.label}: started with ${JSON.stringify(set)}`);\n    return { path: file,"
+ ],
+ [
+  "0.20 add-ons: starts-folder-kept-empty",
+  "addon-host",
+  "host/addons.js",
+  "    try { rmSync(file, { force: true }); } catch { /* the next start of the host sweeps it */ }\n    this.dropStartsDir();",
+  "    try { rmSync(file, { force: true }); } catch { /* the next start of the host sweeps it */ }"
+ ],
+ [
+  "0.20 add-ons: unwritable-start-asked-again",
+  "addon-host",
+  "host/addons.js",
+  "      return { path: null, key: sha(set), servers: {} };",
+  "      return null;"
+ ],
+ [
+  "0.20 add-ons: one-file-for-every-start",
+  "addon-host",
+  "host/addons.js",
+  "    const file = dir ? join(dir, `${this.startsTag()}.${randomUUID()}.mcp.json`) : null;",
+  "    const file = dir ? join(dir, `${this.startsTag()}.mcp.json`) : null;"
+ ],
+ [
+  "0.20 add-ons: renew-drops-the-addons",
+  "addon-host",
+  "host/desk.js",
+  "{ servers: { ...(proc.addonServers ?? {}), [this.server]: def } }",
+  "{ servers: { [this.server]: def } }"
+ ],
+ [
+  "0.20 add-ons: renew-forgets-the-board-server",
+  "addon-host",
+  "host/desk.js",
+  "      if (r.ok) proc.boardServers = { [this.server]: def };\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: a-desk-never-asked-is-skipped",
+  "addon-host",
+  "host/addons.js",
+  "      if (proc?.alive) this.hand(desk, proc);",
+  "      if (proc?.alive && proc.addonsUp) this.hand(desk, proc);"
+ ],
+ [
+  "0.20 add-ons: a-check-that-answers-looks-at-no-desk",
+  "addon-host",
+  "host/addons.js",
+  "      await this.say(id);\n    }\n    await this.handAll();\n  }",
+  "      await this.say(id);\n    }\n    if (ids.length !== 1) await this.handAll();\n  }"
+ ],
+ [
+  "0.20 add-ons: needs-board-by-its-own-version-only",
+  "addons",
+  "src/addons.js",
+  "  const have = version && !versionAtLeast(version, ADDONS_SINCE) ? ADDONS_SINCE : version;",
+  "  const have = version;"
+ ],
+ [
+  "0.20 add-ons: needs-board-by-the-constant-only",
+  "addons",
+  "src/addons.js",
+  "  const have = version && !versionAtLeast(version, ADDONS_SINCE) ? ADDONS_SINCE : version;",
+  "  const have = version && ADDONS_SINCE;"
+ ],
+ [
+  "0.20 add-ons: host-cannot-read-as-invalid",
+  "addons",
+  "src/addons.js",
+  "['addon_none', 'addon_invalid', 'addon_changed', 'addon_host_cannot']",
+  "['addon_none', 'addon_invalid', 'addon_changed']"
+ ],
+ [
+  "0.20 add-ons: unknown-refusal-passed-through",
+  "addons",
+  "src/addons.js",
+  "HOST_REFUSALS.includes(ev.error) ? ev.error : 'addon_invalid'",
+  "typeof ev.error === 'string' ? ev.error : 'addon_invalid'"
+ ],
+ [
+  "0.20 add-ons: both-door-answer-read-in-another-shape",
+  "addon-both",
+  "host/addons.js",
+  "    const values = isObj(got?.values) ? got.values : {};",
+  "    const values = isObj(got?.settings) ? got.settings : {};"
+ ],
+ [
+  "0.20 add-ons: both-host-never-says-addons",
+  "addon-both",
+  "host/addons.js",
+  "  capable() { return this.seams.ok; }",
+  "  capable() { return false; }"
+ ],
+ [
+  "0.20 add-ons: index-read-before-anyone-asks",
+  "addons",
+  "src/addon-list.js",
+  "  return { get, drop, entryOf, held: () => kept };",
+  "  get().catch(() => {});\n  return { get, drop, entryOf, held: () => kept };"
+ ],
+ [
+  "0.20 add-ons: index-kept-past-10-minutes",
+  "addons",
+  "src/addon-list.js",
+  "now() - kept.at < LIST_KEEP_MS) return",
+  "now() - kept.at <= LIST_KEEP_MS) return"
+ ],
+ [
+  "0.20 add-ons: index-kept-for-ever",
+  "addons",
+  "src/addon-list.js",
+  "if (!fresh && kept && now() - kept.at < LIST_KEEP_MS) return",
+  "if (!fresh && kept) return"
+ ],
+ [
+  "0.20 add-ons: index-never-kept",
+  "addons",
+  "src/addon-list.js",
+  "if (!fresh && kept && now() - kept.at < LIST_KEEP_MS) return",
+  "if (false) return"
+ ],
+ [
+  "0.20 add-ons: index-size-not-capped",
+  "addons",
+  "src/addon-list.js",
+  "    if (size > most) { reader.cancel().catch(() => {}); return null; }\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: index-no-time-limit",
+  "addons",
+  "src/addon-list.js",
+  "redirect: 'manual', signal: AbortSignal.timeout(waitMs), headers",
+  "redirect: 'manual', headers"
+ ],
+ [
+  "0.20 add-ons: index-redirect-followed",
+  "addons",
+  "src/addon-list.js",
+  "{ redirect: 'manual', signal: AbortSignal.timeout(waitMs),",
+  "{ signal: AbortSignal.timeout(waitMs),"
+ ],
+ [
+  "0.20 add-ons: index-any-status-read",
+  "addons",
+  "src/addon-list.js",
+  "      if (res.status !== 200) {",
+  "      if (false) {"
+ ],
+ [
+  "0.20 add-ons: index-sent-without-its-version",
+  "addons",
+  "src/addon-list.js",
+  "headers: { 'user-agent': `appideas-orchestratinator/${version ?? '0'}` } });",
+  "});"
+ ],
+ [
+  "0.20 add-ons: one-bad-entry-fails-the-list",
+  "addons",
+  "src/addon-list.js",
+  "    for (const e of obj.addons) { const entry = listEntry(e); if (entry && !entries.has(entry.id)) entries.set(entry.id, entry); }",
+  "    for (const e of obj.addons) { const entry = listEntry(e); if (!entry) return { code: 'list_invalid' }; if (!entries.has(entry.id)) entries.set(entry.id, entry); }"
+ ],
+ [
+  "0.20 add-ons: an-id-twice-is-its-last-line",
+  "addons",
+  "src/addon-list.js",
+  "if (entry && !entries.has(entry.id)) entries.set(entry.id, entry); }",
+  "if (entry) entries.set(entry.id, entry); }"
+ ],
+ [
+  "0.20 add-ons: entry-archive-and-path-unchecked",
+  "addons",
+  "src/addon-list.js",
+  "  if (e.archive !== `${m.id}-${m.version}.tgz` || e.path !== `add-ons/${m.id}`) return null;\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: entry-sha256-unchecked",
+  "addons",
+  "src/addon-list.js",
+  "  if (typeof e.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(e.sha256)) return null;\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: entry-size-uncapped",
+  "addons",
+  "src/addon-list.js",
+  "|| e.size < 1 || e.size > ARCHIVE_MOST) return null;",
+  "|| e.size < 1) return null;"
+ ],
+ [
+  "0.20 add-ons: entry-icon-rules-off",
+  "addons",
+  "src/addon-list.js",
+  "  return !refused.some((re) => re.test(text));",
+  "  return true;"
+ ],
+ [
+  "0.20 add-ons: entry-words-unchecked",
+  "addons",
+  "src/addon-list.js",
+  "  if (!v.ok) return null;\n  const m = v.manifest;",
+  "  const m = v.ok ? v.manifest : { id: String(e.id), name: String(e.name), version: String(e.version), description: String(e.description), author: e.author };"
+ ],
+ [
+  "0.20 add-ons: board-takes-http-anywhere",
+  "addons",
+  "src/addon-list.js",
+  "  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && u.hostname === '127.0.0.1')) return null;",
+  "  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;"
+ ],
+ [
+  "0.20 add-ons: board-falls-back-to-the-public-list",
+  "addons",
+  "src/addon-list.js",
+  "  try { u = new URL(String(said)); } catch { return null; }\n  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && u.hostname === '127.0.0.1')) return null;\n  if (u.username || u.password || u.search || u.hash) return null;",
+  "  try { u = new URL(String(said)); } catch { return LIST_BASE; }\n  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && u.hostname === '127.0.0.1')) return LIST_BASE;\n  if (u.username || u.password || u.search || u.hash) return LIST_BASE;"
+ ],
+ [
+  "0.20 add-ons: gone-said-of-an-old-copy",
+  "addons",
+  "src/addon-list.js",
+  "    if (!r.entries.has(id) && r === before) r = await get({ fresh: true });\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: gone-keeps-the-copy",
+  "addons",
+  "src/addon-list.js",
+  "    if (r.entries.has(id)) return { entry: r.entries.get(id) };\n    drop();",
+  "    if (r.entries.has(id)) return { entry: r.entries.get(id) };"
+ ],
+ [
+  "0.20 add-ons: host-told-what-the-request-said",
+  "addons",
+  "src/addons.js",
+  "    const asked = { id: e.id, version: e.version, size: e.size, sha256: e.sha256 };",
+  "    const asked = { id: e.id, version: req.body.version ?? e.version, size: req.body.size ?? e.size, sha256: req.body.sha256 ?? e.sha256 };"
+ ],
+ [
+  "0.20 add-ons: host-handed-the-requests-address",
+  "addons",
+  "src/addons.js",
+  "    const ev = await ask(h.host_id, 'read', { list: asked });",
+  "    const ev = await ask(h.host_id, 'read', { list: { ...asked, url: req.body.url } });"
+ ],
+ [
+  "0.20 add-ons: add-handed-the-requests-path",
+  "addons",
+  "src/addons.js",
+  "{ ...(listed ? { list: read.list } : { path }), expect_id: read.id }",
+  "{ ...(listed ? { list: read.list, path: req.body.path } : { path }), expect_id: read.id }"
+ ],
+ [
+  "0.20 add-ons: list-asked-of-a-host-without-it",
+  "addons",
+  "src/addons.js",
+  "    if (!(store.hostAddonsList(h.host_id) > 0)) { refuse(res, 409, 'host_old', { computer: h.name }); return null; }\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: capability-kept-in-memory-only",
+  "addons",
+  "src/db.js",
+  "    hostAddonsList: (hostId) => Number(db.prepare('SELECT addons_list FROM hosts WHERE host_id = ?').get(hostId)?.addons_list) || 0,\n    setHostAddonsList: (hostId, n) => db.prepare('UPDATE hosts SET addons_list = ? WHERE host_id = ?').run(Number.isInteger(n) && n > 0 ? n : 0, hostId).changes,",
+  "    hostAddonsList: (hostId) => (globalThis.listsMem ??= new Map()).get(hostId) || 0,\n    setHostAddonsList: (hostId, n) => { (globalThis.listsMem ??= new Map()).set(hostId, n); return 1; },"
+ ],
+ [
+  "0.20 add-ons: mismatch-keeps-the-copy",
+  "addons",
+  "src/addons.js",
+  "      if (ev.error === 'list_mismatch' || ev.error === 'list_unreachable') {\n        list.drop();",
+  "      if (ev.error === 'list_mismatch' || ev.error === 'list_unreachable') {\n        if (ev.error !== 'list_mismatch') list.drop();"
+ ],
+ [
+  "0.20 add-ons: unreachable-names-no-computer",
+  "addons",
+  "src/addons.js",
+  "{ ...(ev.error === 'list_unreachable' ? { computer: h.name } : {}), ...detail }",
+  "{ ...detail }"
+ ],
+ [
+  "0.20 add-ons: archive-of-another-version-taken",
+  "addons",
+  "src/addons.js",
+  "    if (f.manifest.id !== e.id || f.manifest.version !== e.version) { list.drop(); return refuse(res, 409, 'list_mismatch'); }\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: boards-own-refusals-after-the-fetch",
+  "addons",
+  "src/addons.js",
+  "    const early = unwelcome(e);\n    if (early) return refuse(res, 409, early[0], early[1]);\n    const asked",
+  "    const asked"
+ ],
+ [
+  "0.20 add-ons: update-read-goes-where-asked",
+  "addons",
+  "src/addons.js",
+  "    const h = row && row.source === `list:${id}` ? hostFor({ body: { host_id: row.host_id } }, res) : hostFor(req, res);",
+  "    const h = hostFor(req, res);"
+ ],
+ [
+  "0.20 add-ons: replace-says-nothing-of-the-added-one",
+  "addons",
+  "src/addons.js",
+  "same_source: same, says: saysOf(was.manifest) } : null);",
+  "same_source: same } : null);"
+ ],
+ [
+  "0.20 add-ons: page-made-from-the-lists-address",
+  "addons",
+  "src/addons.js",
+  "    page: `${LIST_PAGE}/${e.id}`,",
+  "    page: `${env.ORCH_ADDONS_LIST ?? LIST_PAGE}/${e.id}`,"
+ ],
+ [
+  "0.20 add-ons: unreadable-list-is-an-error",
+  "addons",
+  "src/addons.js",
+  "    if (r.code) return res.json({ list: null, code: r.code });",
+  "    if (r.code) return res.status(502).json({ list: null, code: r.code });"
+ ],
+ [
+  "0.20 add-ons: add-takes-another-version-than-read",
+  "addons",
+  "src/addons.js",
+  " || (listed && f.manifest.version !== read.list.version));",
+  ");"
+ ],
+ [
+  "0.20 add-ons: guest-reaches-the-list",
+  "addons",
+  "src/relay.js",
+  "/^\\/api\\/addons(\\/|$)/, /^\\/api\\/host\\/addon-secret(\\/|$)/];",
+  "/^\\/api\\/addons(\\/(?!list)|$)/, /^\\/api\\/host\\/addon-secret(\\/|$)/];"
+ ],
+ [
+  "0.20 add-ons: address-taken-from-the-work",
+  "addon-host",
+  "host/addons.js",
+  "      const got = await fetchArchive(`${base}/add-ons/${ask.id}/${ask.id}-${ask.version}.tgz`, ask, ms);",
+  "      const got = await fetchArchive(said.url ?? `${base}/add-ons/${ask.id}/${ask.id}-${ask.version}.tgz`, ask, ms);"
+ ],
+ [
+  "0.20 add-ons: id-not-held-to-its-shape",
+  "addon-host",
+  "host/addons.js",
+  "  if (typeof id !== 'string' || !ADDON_NAME.test(id)) return null;\n  if (typeof version",
+  "  if (typeof id !== 'string') return null;\n  if (typeof version"
+ ],
+ [
+  "0.20 add-ons: version-not-held-to-its-shape",
+  "addon-host",
+  "host/addons.js",
+  "  if (typeof version !== 'string' || !VERSION.test(version)) return null;",
+  "  if (typeof version !== 'string') return null;"
+ ],
+ [
+  "0.20 add-ons: size-past-4mb-fetched",
+  "addon-host",
+  "host/addons.js",
+  "  if (!Number.isInteger(size) || size < 1 || size > ARCHIVE_MOST) return null;",
+  "  if (!Number.isInteger(size) || size < 1) return null;"
+ ],
+ [
+  "0.20 add-ons: size-not-held",
+  "addon-host",
+  "host/addons.js",
+  "  if (got !== size) return no('list_mismatch', `The download is ${got} bytes and the list gives ${size}.`);\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: sha256-not-held",
+  "addon-host",
+  "host/addons.js",
+  "  if (createHash('sha256').update(bytes).digest('hex') !== sha256) return no('list_mismatch', 'The download does not have the sha256 the list gives.');\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: body-read-past-the-size",
+  "addon-host",
+  "host/addons.js",
+  "      if (got > size) {",
+  "      if (false) {"
+ ],
+ [
+  "0.20 add-ons: fetch-has-no-time-limit",
+  "addon-host",
+  "host/addons.js",
+  "{ redirect: 'manual', signal: AbortSignal.timeout(ms), headers: { 'user-agent': userAgent() } }",
+  "{ redirect: 'manual', headers: { 'user-agent': userAgent() } }"
+ ],
+ [
+  "0.20 add-ons: archive-redirect-followed",
+  "addon-host",
+  "host/addons.js",
+  "{ redirect: 'manual', signal: AbortSignal.timeout(ms), headers: { 'user-agent': userAgent() } }",
+  "{ signal: AbortSignal.timeout(ms), headers: { 'user-agent': userAgent() } }"
+ ],
+ [
+  "0.20 add-ons: archive-any-status-read",
+  "addon-host",
+  "host/addons.js",
+  "    if (res.status !== 200) {\n      res.body?.cancel().catch(() => {});\n      return no('list_unreachable', res.status >= 300",
+  "    if (false) {\n      res.body?.cancel().catch(() => {});\n      return no('list_unreachable', res.status >= 300"
+ ],
+ [
+  "0.20 add-ons: archive-sent-without-its-version",
+  "addon-host",
+  "host/addons.js",
+  "{ redirect: 'manual', signal: AbortSignal.timeout(ms), headers: { 'user-agent': userAgent() } }",
+  "{ redirect: 'manual', signal: AbortSignal.timeout(ms) }"
+ ],
+ [
+  "0.20 add-ons: folder-not-held-to-the-id",
+  "addon-host",
+  "host/addons.js",
+  "      if (unpacked.folder !== ask.id) return { ok: false, error: 'addon_invalid', detail: `The archive unpacks to a folder named ${unpacked.folder}, not ${ask.id}.` };\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: manifest-not-held-to-the-entry",
+  "addon-host",
+  "host/addons.js",
+  "    if (r.manifest.id !== ask.id || r.manifest.version !== ask.version) {\n      this.dropFetched(key);",
+  "    if (false) {\n      this.dropFetched(key);"
+ ],
+ [
+  "0.20 add-ons: bad-archive-left-unpacked",
+  "addon-host",
+  "host/addons.js",
+  "    if (!r.ok) { this.dropFetched(key); return { ...r, error: 'addon_invalid' }; }",
+  "    if (!r.ok) { return { ...r, error: 'addon_invalid' }; }"
+ ],
+ [
+  "0.20 add-ons: fetched-folder-open-to-others",
+  "addon-host",
+  "host/addons.js",
+  "      mkdirSync(tmp, { mode: 0o700 });\n      for (const f of files) writeFileSync(join(tmp, f.name), f.data, { mode: 0o600 });",
+  "      mkdirSync(tmp, { mode: 0o755 });\n      for (const f of files) writeFileSync(join(tmp, f.name), f.data, { mode: 0o600 });"
+ ],
+ [
+  "0.20 add-ons: fetched-files-open-to-others",
+  "addon-host",
+  "host/addons.js",
+  "      for (const f of files) writeFileSync(join(tmp, f.name), f.data, { mode: 0o600 });",
+  "      for (const f of files) writeFileSync(join(tmp, f.name), f.data, { mode: 0o644 });"
+ ],
+ [
+  "0.20 add-ons: fetched-kept-after-the-add",
+  "addon-host",
+  "host/addons.js",
+  "    if (listed) this.dropFetched(listed.key);\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: fetched-not-swept-at-start",
+  "addon-host",
+  "host/addons.js",
+  "    this.sweepStarts();\n    this.sweepFetchedAtStart();",
+  "    this.sweepStarts();"
+ ],
+ [
+  "0.20 add-ons: fetched-kept-two-days",
+  "addon-host",
+  "host/addons.js",
+  "if (now - f.at >= FETCHED_KEEP_MS) { this.dropFetched(key); gone++; }",
+  "if (now - f.at >= FETCHED_KEEP_MS * 2) { this.dropFetched(key); gone++; }"
+ ],
+ [
+  "0.20 add-ons: no-look-at-a-registration",
+  "addon-host",
+  "host/addons.js",
+  "    if (this.fetched.size) this.line(() => this.sweepFetched());\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: add-from-a-folder-held-to-another-sum",
+  "addon-host",
+  "host/addons.js",
+  "    if (!f || f.sha256 !== ask.sha256) return",
+  "    if (!f) return"
+ ],
+ [
+  "0.20 add-ons: source-json-keeps-the-old-shape",
+  "addon-host",
+  "host/addons.js",
+  "listed ? { list: m.id, version: m.version, sha256: listed.ask.sha256 } : { path: r.source, added_at: new Date().toISOString() }",
+  "{ path: r.source, added_at: new Date().toISOString() }"
+ ],
+ [
+  "0.20 add-ons: list-source-is-the-fetched-folder",
+  "addon-host",
+  "host/addons.js",
+  "    if (listed) r.source = `list:${listed.ask.id}`;\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: every-replace-is-the-same-source",
+  "addon-host",
+  "host/addons.js",
+  "    const sameSource = before !== null && before === r.source;",
+  "    const sameSource = before !== null;"
+ ],
+ [
+  "0.20 add-ons: host-takes-http-anywhere",
+  "addon-host",
+  "host/addons.js",
+  "  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && u.hostname === '127.0.0.1')) return null;",
+  "  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;"
+ ],
+ [
+  "0.20 add-ons: host-says-the-list-with-no-folder",
+  "addon-host",
+  "host/addons.js",
+  "  listCapable() { return this.capable() && !!this.fetchedDir(); }",
+  "  listCapable() { return this.capable(); }"
+ ],
+ [
+  "0.20 add-ons: host-never-says-the-list",
+  "addon-host",
+  "host/index.js",
+  ", ...(this.addons.listCapable() ? { addons_list: 1 } : {})",
+  ""
+ ],
+ [
+  "0.20 add-ons: host-without-add-ons-says-the-list",
+  "addon-host",
+  "host/index.js",
+  ", ...(this.addons.listCapable() ? { addons_list: 1 } : {})",
+  ", addons_list: 1"
+ ],
+ [
+  "0.20 add-ons: reader-unpacks-a-link",
+  "addon-host",
+  "host/addon-tar.js",
+  "    if (type !== '0' && type !== '\\0') throw new ArchiveFault",
+  "    if (false) throw new ArchiveFault"
+ ],
+ [
+  "0.20 add-ons: reader-takes-two-folders",
+  "addon-host",
+  "host/addon-tar.js",
+  "    if (folder !== null && inFolder !== folder) throw new ArchiveFault",
+  "    if (false) throw new ArchiveFault"
+ ],
+ [
+  "0.20 add-ons: reader-takes-a-seventh-file",
+  "addon-host",
+  "host/addon-tar.js",
+  "    if (files.length === MOST_FILES) throw new ArchiveFault",
+  "    if (false) throw new ArchiveFault"
+ ],
+ [
+  "0.20 add-ons: both-board-names-the-sum-otherwise",
+  "addon-both",
+  "src/addons.js",
+  "    const asked = { id: e.id, version: e.version, size: e.size, sha256: e.sha256 };",
+  "    const asked = { id: e.id, version: e.version, size: e.size, sum: e.sha256 };"
+ ],
+ [
+  "0.20 add-ons: both-host-falls-back-to-the-public-list",
+  "addon-both",
+  "host/addons.js",
+  "  try { u = new URL(String(said)); } catch { return null; }\n  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && u.hostname === '127.0.0.1')) return null;\n  if (u.username || u.password || u.search || u.hash) return null;",
+  "  try { u = new URL(String(said)); } catch { return LIST_BASE; }\n  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && u.hostname === '127.0.0.1')) return LIST_BASE;\n  if (u.username || u.password || u.search || u.hash) return LIST_BASE;"
+ ],
+ [
+  "0.20 add-ons: both-unreachable-keeps-the-copy",
+  "addon-both",
+  "src/addons.js",
+  "      if (ev.error === 'list_mismatch' || ev.error === 'list_unreachable') {\n        list.drop();",
+  "      if (ev.error === 'list_mismatch' || ev.error === 'list_unreachable') {\n        if (ev.error !== 'list_unreachable') list.drop();"
+ ],
+ [
+  "0.20 add-ons: both-board-forgets-the-list-source",
+  "addon-both",
+  "src/addons.js",
+  "    if (listed && !f.fault) f.source = path;\n",
+  "    if (listed && !f.fault) f.source = null;\n"
+ ],
+ [
+  "0.20 add-ons: both-host-address-of-another-shape",
+  "addon-both",
+  "host/addons.js",
+  "fetchArchive(`${base}/add-ons/${ask.id}/${ask.id}-${ask.version}.tgz`, ask, ms)",
+  "fetchArchive(`${base}/add-ons/${ask.id}/${ask.version}/${ask.id}.tgz`, ask, ms)"
+ ],
+ [
+  "0.20 add-ons: needs_floor said of a state that is not working",
+  "addons",
+  "src/addons.js",
+  "if (state.code !== 'ok' || row.all_floors) return false;",
+  "if (row.all_floors) return false;"
+ ],
+ [
+  "0.20 add-ons: needs_floor said with every floor put away",
+  "addons",
+  "src/addons.js",
+  "return open.length > 0 && !floorsNow(row)",
+  "return !floorsNow(row)"
+ ],
+ [
+  "0.20 add-ons: a floor that is put away is one it is on",
+  "addons",
+  "src/addons.js",
+  "!floorsNow(row).some((f) => open.includes(f));",
+  "!floorsNow(row).length;"
+ ],
+ [
+  "0.20 add-ons: needs_floor said of a board view with no tools",
+  "addons",
+  "src/addons.js",
+  "if (!saysOf(m).some((s) => s.kind === 'tools') && m.view?.scope !== 'floor') return false;",
+  ""
+ ],
+ [
+  "0.20 add-ons: an update offered over a folder's copy",
+  "addons",
+  "src/addons.js",
+  "row.source === `list:${e.id}` && !versionAtLeast(row.manifest.version, e.version)",
+  "!versionAtLeast(row.manifest.version, e.version)"
+ ],
+ [
+  "0.20 add-ons: an update offered that needs a newer board",
+  "addons",
+  "src/addons.js",
+  "\n    && !needsBoard(e, version) && store.hostAddonsList",
+  "\n    && store.hostAddonsList"
+ ],
+ [
+  "0.20 add-ons: `here` on every row",
+  "addons",
+  "src/addons.js",
+  "...(hostOwn() === row.host_id ? { here: true } : {}),",
+  "here: true,"
+ ],
+ [
+  "0.20 add-ons: `listed` never said",
+  "addons",
+  "src/addons.js",
+  "...(row.source === `list:${row.id}` ? { listed: true } : {}),",
+  ""
+ ],
+ [
+  "0.20 add-ons: `listed` said of a folder's",
+  "addons",
+  "src/addons.js",
+  "...(row.source === `list:${row.id}` ? { listed: true } : {}),",
+  "listed: true,"
+ ],
+ [
+  "0.20 add-ons: check-does-not-look",
+  "addon-host",
+  "host/addons.js",
+  "      this.look(id);\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: look-at-the-manifest-only",
+  "addon-host",
+  "host/addons.js",
+  "if (!inst || ['addon.json', m.server?.entry_point, m.view?.entry_point, m.icon].some",
+  "if (!inst || ['addon.json'].some"
+ ],
+ [
+  "0.20 add-ons: look-keeps-a-missing-one",
+  "addon-host",
+  "host/addons.js",
+  "if (!inst || ['addon.json'",
+  "if (inst && ['addon.json'"
+ ],
+ [
+  "0.20 add-ons: source-without-the-note",
+  "addon-host",
+  "host/addons.js",
+  "    const said = this.sources()[id];",
+  "    const said = null;"
+ ],
+ [
+  "0.20 add-ons: add-leaves-no-note",
+  "addon-host",
+  "host/addons.js",
+  "      this.noteSource(m.id, r.source);\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: sync-does-not-read-the-notes",
+  "addon-host",
+  "host/addons.js",
+  "new Set([...held, ...Object.keys(this.sources())])",
+  "new Set(held)"
+ ],
+ [
+  "0.20 add-ons: remove-leaves-the-note",
+  "addon-host",
+  "host/addons.js",
+  "    if (f.ok) this.noteSource(id, null);\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: note-before-the-folders-own",
+  "addon-host",
+  "host/addons.js",
+  "  sourceOf(id) {\n",
+  "  sourceOf(id) {\n    if (this.sources()[id]) return this.sources()[id];\n"
+ ],
+ [
+  "0.20 add-ons: door-open-to-the-relay",
+  "addons",
+  "src/addons.js",
+  "    if (req.relay) return refuse(res, 403, 'host_not_yours');\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: door-takes-no-name",
+  "addons",
+  "src/addons.js",
+  "if (hostId !== t.hostId) return",
+  "if (hostId && hostId !== t.hostId) return"
+ ],
+ [
+  "0.20 add-ons: relayed-owner-host-has-addons",
+  "addons",
+  "src/floor.js",
+  "addons.noteHost(hostId, req.body, req.relay);",
+  "addons.noteHost(hostId, req.body, hostGuest);"
+ ],
+ [
+  "0.20 add-ons: list-daily-none-added",
+  "addons",
+  "src/addons.js",
+  "wanted: () => dailyCheck() && fromList().length > 0,",
+  "wanted: () => dailyCheck(),"
+ ],
+ [
+  "0.20 add-ons: list-daily-folder-counts",
+  "addons",
+  "src/addons.js",
+  "store.listAddons({ view: false }).filter((r) => r.source === `list:${r.id}`);",
+  "store.listAddons({ view: false });"
+ ],
+ [
+  "0.20 add-ons: list-daily-switch-off",
+  "addons",
+  "src/addons.js",
+  "wanted: () => dailyCheck() && fromList().length > 0,",
+  "wanted: () => fromList().length > 0,"
+ ],
+ [
+  "0.20 add-ons: list-daily-switch-not-passed",
+  "addons",
+  "src/floor.js",
+  "dailyCheck: () => updates?.settings?.().check !== false });",
+  "dailyCheck: () => true });"
+ ],
+ [
+  "0.20 add-ons: list-daily-not-in-app",
+  "addons",
+  "src/floor.js",
+  "if (updates?.self?.container || updates?.appRun) addons.daily.start();",
+  "if (updates?.self?.container) addons.daily.start();"
+ ],
+ [
+  "0.20 add-ons: list-daily-bare-board",
+  "addons",
+  "src/floor.js",
+  "if (updates?.self?.container || updates?.appRun) addons.daily.start();",
+  "addons.daily.start();"
+ ],
+ [
+  "0.20 add-ons: list-daily-not-in-container",
+  "addons",
+  "src/floor.js",
+  "if (updates?.self?.container || updates?.appRun) addons.daily.start();",
+  "if (updates?.appRun) addons.daily.start();"
+ ],
+ [
+  "0.20 add-ons: list-seen-lost-on-restart",
+  "addons",
+  "src/addons.js",
+  "    if (!isObject(was) || !Number.isFinite(was.at) || !Array.isArray(was.entries)) return NONE_SEEN;",
+  "    return NONE_SEEN;"
+ ],
+ [
+  "0.20 add-ons: list-seen-keeps-all",
+  "addons",
+  "src/addons.js",
+  "    const mine = rows.map((row) => r.entries.get(row.id)).filter(Boolean);",
+  "    const mine = [...r.entries.values()];"
+ ],
+ [
+  "0.20 add-ons: list-seen-kept-when-wrong",
+  "addons",
+  "src/addons.js",
+  "  const onDrop = () => { seen = NONE_SEEN; if (store.getSetting(SEEN_KEY)) store.setSetting(SEEN_KEY, null); };",
+  "  const onDrop = () => { seen = NONE_SEEN; };"
+ ],
+ [
+  "0.20 add-ons: list-daily-owner-read-ignored",
+  "addons",
+  "src/addon-list.js",
+  "if (r.entries) { kept = r; onRead(r); } return r; }",
+  "if (r.entries) { kept = r; if (fresh) onRead(r); } return r; }"
+ ],
+ [
+  "0.20 add-ons: list-daily-from-copy",
+  "addons",
+  "src/addon-list.js",
+  "    const r = await list.get({ fresh: true });\n    failedAt",
+  "    const r = await list.get();\n    failedAt"
+ ],
+ [
+  "0.20 add-ons: list-daily-no-retry-wait",
+  "addons",
+  "src/addon-list.js",
+  "    failedAt = r.code ? t : null;",
+  "    failedAt = null;"
+ ],
+ [
+  "0.20 add-ons: list-daily-failure-stands",
+  "addons",
+  "src/addon-list.js",
+  "t - failedAt < retry) return false;",
+  "t - failedAt < every) return false;"
+ ],
+ [
+  "0.20 add-ons: list-daily-future-read",
+  "addons",
+  "src/addon-list.js",
+  "    if (at && at <= t && t - at < every) return false;",
+  "    if (at && t - at < every) return false;"
+ ],
+ [
+  "0.20 add-ons: list-daily-every-any",
+  "addons",
+  "src/addon-list.js",
+  "const every = said > 0 ? Math.max(1000, said) : LIST_EVERY_MS;",
+  "const every = LIST_EVERY_MS;"
+ ]
+]

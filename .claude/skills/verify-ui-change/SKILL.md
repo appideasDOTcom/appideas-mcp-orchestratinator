@@ -1908,6 +1908,53 @@ list (thirteen); the server's rows are `test:update`'s and the stored
 value `test:floor`'s, with `mutants-settings.suite.json` in
 **mutate-in-a-copy**.
 
+### check-addons.mjs — add-ons on the page (0.20)
+
+```bash
+TEMPLATE_DIR=<the add-ons repo>/template PORT=9980 CDP=9381 .claude/skills/verify-ui-change/run-check-addons.sh "$PWD"   # about eight minutes, PORT to PORT+4
+```
+
+The Settings section, the public list that + opens, adding from it and from
+a folder, an update, the header's icon, a view's window and its message API,
+and an add-on's tool on a permission. The owner's computers are stand-in
+hosts inside the check, and the list is a stand-in on PORT+2.
+
+- **A board that might open the list gets `ORCH_ADDONS_LIST`** (a stand-in on
+  127.0.0.1, or `off`). Without it the board asks the real GitHub address.
+  The desktop app builds its board's and its host's environment itself, so a
+  variable set on the app reaches neither unless the app passes it on.
+- `BASE_TREE=<a tree from before add-ons>` also compares the header and
+  Settings with that tree. A base that already has the page compares it with
+  itself and proves nothing.
+- **A calm window reads its row every 30 s**, a covered one every 5 s. After a
+  step that leaves a view's window calm, wait 40 s for the next state, not 15.
+- A view is shown at its `ready`, and its own fields are off until the `init`
+  that answers it. Typing the moment the frame shows went nowhere, once in
+  five runs.
+- Deleting a floor whose host still has desks on it is undone by that host's
+  next register. The stand-in's desks go first, as a person's would.
+- `mutants-0-20-addons-page.suite.json` is the page's list, and
+  `mutants-0-20-addons.suite.json` the board's and the host's, both in
+  **mutate-in-a-copy**. Each page mutant runs the whole check, so use three
+  lanes, 20 ports apart.
+
+### An add-on's view in Firefox and Safari's engine
+
+check-addons drives Chrome only. `check-addon-browsers.mjs` puts one hostile
+view on this tree's real `/addon` page in Chromium, WebKit and Firefox at once
+(15 s, headless, nothing asked of the internet): it tries every way out, asks
+for a link without a press and with a real one, then sets its own address to an
+outside. Proven by taking out the page's header, the file's policy or the
+sandbox: red in all three each time.
+
+A browser that is not here reads NOT RUN and exit 3, never a pass. Firefox is
+fetched into a scratch folder with the command in the script's head. **Firefox
+started by an agent on a Mac dies or hangs with "Could not find profile
+folder"** whatever `--profile` says: it looks in
+`~/Library/Application Support/Firefox`, and macOS keeps other programs out.
+`CFFIXED_USER_HOME` (HOME alone is not enough) gives it a home of its own.
+macOS then forbids deleting that home's `Downloads`; `chmod -N` first.
+
 ### check-buildings.mjs — buildings, and the header's icons and popouts (2026-12-02)
 
 `run-check-buildings.sh .` (its own server, three floors, its own Chrome).

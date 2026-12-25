@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * Add-ons on the page (0.20, stage 1; contract board.addons, and the
- * designer's SPEC.md for every word): the Settings section, adding one from
- * a folder, the header icon, a view's window and its message API, and an
- * add-on's tool on a permission.
+ * Add-ons on the page (0.20; contract board.addons, and the designer's
+ * SPEC.md for every word): the Settings section, the public list that +
+ * opens, adding one from the list or from a folder, an update, the header
+ * icon, a view's window and its message API, and an add-on's tool on a
+ * permission.
  *
  *   run-check-addons.sh <dir>         # the whole fixture; see there
  *
@@ -22,6 +23,17 @@
  *
  * A second local server (PROBE) is another origin: whatever the frame tries
  * to send out would arrive there, and its request log is read.
+ *
+ * The public list is a stand-in that same server answers under /list (LS):
+ * the runner starts the board under test with ORCH_ADDONS_LIST at it, on
+ * 127.0.0.1, and every other board with `off`, so nothing here asks
+ * GitHub. Every request for it is kept apart from the probe's log, and the
+ * rows count them: none until the list is opened, one at the open. A
+ * computer's "download" of a listed add-on is the stand-in host's `listed`
+ * (as test/addons.mjs has it). The board keeps a read of the list for ten
+ * minutes and no route lets it go, so where the list must change under
+ * the page the check has the board read for an add-on its copy does not
+ * hold (relist), which is how a real board comes to read it again.
  *
  * A stand-in computer says of each add-on what it is really missing (the
  * first needed setting it was not given, the first needed key it has not
@@ -55,6 +67,7 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const require = createRequire(`${REPO}/package.json`);
 const Database = require('better-sqlite3');
 const { validateManifest } = await import(`${REPO}/src/addon-manifest.js`);
+const { listEntry, LIST_PAGE } = await import(`${REPO}/src/addon-list.js`);
 
 const base = process.argv[2] ?? 'http://localhost:9980';
 const shots = process.argv[3] ?? '/tmp';
@@ -118,7 +131,27 @@ const db = DB_FILE ? new Database(DB_FILE) : null;
 /* ---------- the second origin: whatever a frame sends out lands here ---------- */
 
 const probe = { log: [] };
-probe.server = http.createServer((req, res) => { probe.log.push(`${req.method} ${req.url}`); res.writeHead(200, { 'content-type': 'text/plain', 'access-control-allow-origin': '*' }); res.end('probe'); });
+/**
+ * The public list's stand-in, under /list on this server (the runner gives
+ * the board http://127.0.0.1:<PROBE_PORT>/list as ORCH_ADDONS_LIST). `hits`
+ * is every request it was sent; `mode` is 'ok' (the index), a number (that
+ * status) or 'bad' (200 with a body that is not an index); `delay` holds
+ * each answer (ms).
+ */
+const LS = { hits: [], index: { index: 1, addons: [] }, mode: 'ok', delay: 0 };
+probe.server = http.createServer((req, res) => {
+  if (req.url.startsWith('/list/')) {
+    LS.hits.push({ method: req.method, url: req.url, headers: req.headers, at: Date.now() });
+    const mode = LS.mode; const body = JSON.stringify(LS.index);
+    setTimeout(() => {
+      if (mode === 'ok') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(body); }
+      else if (mode === 'bad') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"index":2,"addons":"none"}'); }
+      else { res.writeHead(mode); res.end('no'); }
+    }, LS.delay);
+    return;
+  }
+  probe.log.push(`${req.method} ${req.url}`); res.writeHead(200, { 'content-type': 'text/plain', 'access-control-allow-origin': '*' }); res.end('probe');
+});
 probe.server.on('upgrade', (req, sock) => { probe.log.push(`UPGRADE ${req.url}`); sock.destroy(); });
 await new Promise((res, rej) => { probe.server.once('error', rej); probe.server.listen(PROBE_PORT, '127.0.0.1', res); });
 const PROBE = `http://localhost:${PROBE_PORT}`;
@@ -185,6 +218,8 @@ async function run(c) {
   else if (c.do === 'fail') await report('fail', await call('search_issues', { fail: c.fail }));
   else if (c.do === 'timeout') { const t = Date.now(); const r = await call('hold', { never: true }); await report('timeout', { r, ms: Date.now() - t }); }
   else if (c.do === 'open') { say({ type: 'open', url: c.url }); await report('asked-open', { url: c.url }); }
+  else if (c.do === 'open-every') { clearInterval(self.__every); self.__every = setInterval(() => { for (const u of c.urls) say({ type: 'open', url: u }); }, c.ms || 300); await report('opening-every', {}); }
+  else if (c.do === 'open-stop') { clearInterval(self.__every); await report('open-stopped', {}); }
   else if (c.do === 'unknown') { say({ type: 'explode', x: 1 }); parent.postMessage({ orch: 2, type: 'open', url: c.url }, '*'); parent.postMessage('open ' + c.url, '*'); say({ type: 'call' }); await report('unknown-sent', {}); }
   else if (c.do === 'probe') { await report('probe', await probes(c)); }
   else if (c.do === 'leave') { await report('leaving', {}); location.href = c.to || (c.probe + '/navigated'); }
@@ -260,6 +295,51 @@ for (const [path, f] of Object.entries(FOLDERS)) {
   if (!v.ok && path !== '/Users/dana/addons/too-new') throw new Error(`the fixture at ${path} is not a manifest this tree takes: ${v.fault}`);
 }
 
+/* ---------- the public list's fixture ---------- */
+
+const PROGRAM = { server: { type: 'node', entry_point: 'connector.js', tools: ['run'] } };
+const WINDOW = { view: { entry_point: 'view.html', scope: 'board' } };
+const listed = (id, name, description, over = {}) => ({ manifest_version: 1, id, name, version: '1.0.0', description, author: { name: 'APPideas' }, ...over });
+/**
+ * Nine add-ons the list holds, by id. A name, a summary and an author as
+ * long as a manifest may make them (24, 80 and 40) are Linear's: the row
+ * has to hold all three.
+ * Jira is the one the folder rows add, a version on: added from a folder,
+ * it reads "Added" in the list whatever the list has.
+ */
+const LISTED = {
+  calendar: listed('calendar', 'Calendar', 'See what is due on every floor this week.', { author: { name: 'Dana Reyes' }, icon: 'icon.svg', ...WINDOW }),
+  changelog: listed('changelog', 'Changelog', 'Write release notes from merged work.', { ...PROGRAM }),
+  future: listed('future', 'Future', 'Plans the quarter after next.', { compatibility: { orchestratinator: '>=9.1.0' }, ...WINDOW }),
+  jira: { ...JIRA, version: '0.4.0' },
+  linear: listed('linear', 'Linear issues and cycles', 'Find, file and move Linear issues, cycles and projects from each of your floors.', { author: { name: 'The Linear Add-on Working Group at Acme.' }, ...PROGRAM, sites: ['linear.app'] }),
+  notes: listed('notes', 'Notes', 'Keep notes beside your floors.', { ...PROGRAM, sites: ['example.org'], user_config: { folder: { type: 'string', title: 'Folder' }, key: { type: 'string', title: 'Key', sensitive: true } } }),
+  pager: listed('pager', 'Pager', 'Page whoever is on call.', { author: { name: 'Dana Reyes' }, ...PROGRAM }),
+  timer: listed('timer', 'Standup timer', 'Time a standup, floor by floor.', { ...WINDOW }),
+  weather: listed('weather', 'Weather', 'The forecast where each computer is.', { ...PROGRAM, sites: ['example.org'] }),
+};
+const ICONS = { calendar: svg('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>'), jira: JIRA_ICON };
+const NINE = Object.keys(LISTED);
+const EIGHT = NINE.filter((id) => id !== 'weather');
+const namesOf = (ids, from = LISTED) => ids.map((id) => from[id].name).sort((x, y) => x.localeCompare(y, undefined, { sensitivity: 'base' }));
+const QUIET_VIEW = '<p style="font:13px sans-serif;margin:12px">A listed view.</p><script>parent.postMessage({ orch: 1, type: "ready", api: 1 }, "*")</script>';
+/** What a computer's download of a listed add-on finds: a folder's shape. */
+const download = (manifest, icon = ICONS[manifest.id]) => ({ manifest, ...(manifest.icon && icon ? { icon } : {}), ...(manifest.view ? { view: manifest.id === 'jira' ? VIEW : QUIET_VIEW } : {}) });
+/** One line of index.json as the list's own tools write it, from the manifest its archive holds. */
+const entryOf = (m, over = {}) => ({
+  id: m.id, name: m.name, version: m.version, description: m.description, author: m.author, license: 'MIT',
+  ...(m.icon && ICONS[m.id] ? { icon: ICONS[m.id] } : {}), ...(m.sites ? { sites: m.sites } : {}),
+  server: !!m.server, tools: m.server?.tools?.length ?? 0, view: !!m.view, ...(m.compatibility ? { compatibility: m.compatibility } : {}),
+  path: `add-ons/${m.id}`, archive: `${m.id}-${m.version}.tgz`, size: 4096, sha256: 'a'.repeat(64), ...over,
+});
+/** An index of these ids; `over` gives another manifest for an id (a newer version of it). */
+const listIndex = (ids, over = {}) => ({ index: 1, addons: ids.map((id) => entryOf(over[id] ?? LISTED[id])) });
+for (const id of NINE) if (!listEntry(entryOf(LISTED[id]))) throw new Error(`the list's fixture entry ${id} is not one this tree lists`);
+if (LISTED.linear.description.length !== 80 || LISTED.linear.author.name.length !== 40 || LISTED.linear.name.length !== 24) throw new Error('the long row of the list\'s fixture is not 24, 80 and 40 characters');
+// A view that works on one floor, with no program and no settings: what a window covers when its add-on is on no floor.
+FOLDERS['/Users/dana/addons/floor-notes'] = { manifest: { manifest_version: 1, id: 'floor-notes', name: 'Floor notes', version: '0.2.0', description: 'Notes kept for one floor.', author: { name: 'APPideas' }, view: { entry_point: 'view.html', scope: 'floor' } }, view: QUIET_VIEW };
+if (!validateManifest(FOLDERS['/Users/dana/addons/floor-notes'].manifest, { connector: null, view: Buffer.byteLength(QUIET_VIEW), icon: null }).ok) throw new Error('the floor-notes fixture is not a manifest this tree takes');
+
 /* ---------- a stand-in host ---------- */
 
 const hosts = [];
@@ -272,17 +352,26 @@ const hosts = [];
  * it the computer the board's own update reaches; `seen` is every work item
  * it was handed.
  */
-function makeHost(id, name, { dialog = true, addons = 1, container = null } = {}) {
+function makeHost(id, name, { dialog = true, addons = 1, container = null, lists = false } = {}) {
   const H = { 'content-type': 'application/json', 'x-orchestratinator-key': KEY };
   const h = {
     id, name, dialog, addons, boot: `${id}-run-1`, desks: [], running: true, done: [], seen: [],
     pick: { mode: 'cancelled' }, state: {}, delay: {}, kept: {}, sources: {}, fetched: [], reports: [], queue: [], nexts: [], holds: [], calls: [],
     readAnswer: null, callAnswer: null, away: false, quiet: false, last: 0,
     container, synced: {}, refuse: {},
+    // The public list, as test/addons.mjs has it: `lists`, whether it says
+    // `addons_list: 1`; `listed`, id -> what its download of that add-on
+    // finds (a folder's shape), or a function that answers the read itself;
+    // `held`, the downloads it still has, which an add is made from;
+    // `lost`, how many of the next adds find the download gone (a real
+    // host answers addon_changed then).
+    lists, listed: {}, held: {}, lost: 0,
   };
+  /** The files an add-on on this computer came from: a folder, or a download it holds. */
+  const filesOf = (source) => FOLDERS[source] ?? (String(source ?? '').startsWith('list:') ? h.held[String(source).slice(5)] : null) ?? null;
   /** What this computer says of an add-on by itself: the first needed setting it was not given or key it has not kept, else ok. */
   const honest = (aid) => {
-    const config = FOLDERS[h.sources[aid]]?.manifest.user_config ?? {};
+    const config = filesOf(h.sources[aid])?.manifest.user_config ?? {};
     const given = h.synced[aid]?.settings ?? {};
     for (const [k, c] of Object.entries(config)) {
       if (!c.required) continue;
@@ -294,7 +383,7 @@ function makeHost(id, name, { dialog = true, addons = 1, container = null } = {}
   const post = (path, body) => fetch(`${base}${path}`, { method: 'POST', headers: H, body: JSON.stringify(body) }).then((r) => r.json()).catch((e) => ({ error: e.message }));
   // Away, it says nothing either: an answer it still owed would read as the computer being here.
   h.send = (events) => (h.away ? Promise.resolve({}) : post('/api/host/events', { host_id: id, events }));
-  h.register = async () => post('/api/host/register', { host_id: id, name, protocol: await boardProtocol(base), boot: h.boot, desks: h.desks, roots: ['/Users/dana'], folders: [], dialog: h.dialog, turns: true, ...(h.addons ? { addons: h.addons } : {}), ...(h.container ? { board_container: h.container, supervised: true } : {}) });
+  h.register = async () => post('/api/host/register', { host_id: id, name, protocol: await boardProtocol(base), boot: h.boot, desks: h.desks, roots: ['/Users/dana'], folders: [], dialog: h.dialog, turns: true, ...(h.addons ? { addons: h.addons } : {}), ...(h.addons && h.lists ? { addons_list: 1 } : {}), ...(h.container ? { board_container: h.container, supervised: true } : {}) });
   /** Told what to say of an add-on, it says it now; told null, it says what is true again. */
   h.says = (aid, state) => { if (state) h.state[aid] = state; else delete h.state[aid]; return h.send([{ type: 'addon-state', id: aid, state: stateOf(aid) }]); };
   h.ops = (op) => h.seen.filter((w) => w.kind === 'addon' && (!op || w.payload.op === op)).map((w) => w.payload);
@@ -311,20 +400,31 @@ function makeHost(id, name, { dialog = true, addons = 1, container = null } = {}
   };
   const addon = async (p) => {
     if (h.delay[p.op]) await sleep(h.delay[p.op]);
+    if (p.op === 'read' && p.list !== undefined) {
+      const f = h.listed[p.list?.id];
+      if (typeof f === 'function') return f(p);
+      if (!f) return { ok: false, error: 'list_unreachable', detail: 'The list answered 404.' };
+      h.held[p.list.id] = f;
+      return { ok: true, manifest: f.manifest, icon: f.icon ?? null, source: `list:${p.list.id}`, sizes: { connector: f.manifest.server ? 2000 : null, view: f.view == null ? null : Buffer.byteLength(f.view), icon: f.icon == null ? null : Buffer.byteLength(f.icon) } };
+    }
     if (p.op === 'read') {
       if (h.readAnswer) return h.readAnswer(p);
       const f = FOLDERS[p.path];
       return f ? { ok: true, manifest: f.manifest, icon: f.icon ?? null, source: p.path, sizes: { connector: f.manifest.server ? 2000 : null, view: f.view == null ? null : Buffer.byteLength(f.view), icon: f.icon == null ? null : Buffer.byteLength(f.icon) } } : { ok: false, error: 'addon_none' };
     }
     if (p.op === 'add') {
-      const f = FOLDERS[p.path];
-      if (!f) return { ok: false, error: 'addon_none' };
+      const listed = p.list !== undefined;
+      // The download is gone (the computer restarted, or a day passed): a real host says addon_changed.
+      if (listed && h.lost > 0) { h.lost--; delete h.held[p.list.id]; }
+      const f = listed ? h.held[p.list.id] : FOLDERS[p.path];
+      if (!f) return { ok: false, error: listed ? 'addon_changed' : 'addon_none' };
       if (f.manifest.id !== p.expect_id) return { ok: false, error: 'addon_changed' };
-      const same = h.sources[f.manifest.id] === p.path;
+      const source = listed ? `list:${p.list.id}` : p.path;
+      const same = h.sources[f.manifest.id] === source;
       const dropped = same ? [] : (h.kept[f.manifest.id] ?? []);
       if (!same) h.kept[f.manifest.id] = [];
-      h.sources[f.manifest.id] = p.path;
-      return { ok: true, manifest: f.manifest, icon: f.icon ?? null, view: f.view ?? null, source: p.path, same_source: same, dropped };
+      h.sources[f.manifest.id] = source;
+      return { ok: true, manifest: f.manifest, icon: f.icon ?? null, view: f.view ?? null, source, same_source: same, dropped };
     }
     if (p.op === 'sync') { for (const a of p.addons) h.synced[a.id] = a; return { ok: true, states: p.addons.map((a) => ({ id: a.id, state: stateOf(a.id) })) }; }
     if (p.op === 'check') return { ok: true, state: stateOf(p.id) };
@@ -406,10 +506,11 @@ function makeHost(id, name, { dialog = true, addons = 1, container = null } = {}
 // Every request a window makes and every answer it reads, from before the
 // page's own scripts run: what was asked (and how often), and whether a
 // secret ever came back.
-const HOOK = `(() => { const f = window.fetch; window.__asked = []; window.__answers = []; window.__opened = [];
+const HOOK = `(() => { const f = window.fetch; window.__asked = []; window.__answers = []; window.__opened = []; window.__sent = [];
   const wo = window.open; window.open = function (...a) { window.__opened.push(a); return wo.apply(this, a); };
   window.__stub = null;
   window.fetch = function (u, o) { const s = String(u && u.url ? u.url : u); window.__asked.push((o && o.method ? o.method : 'GET') + ' ' + s);
+    if (o && typeof o.body === 'string' && /api\\/addons\\/(read|add|set)$/.test(s)) window.__sent.push([s.replace(/^.*api\\/addons\\//, ''), o.body]);
     if (window.__stub && window.__stub.rx.test(s)) { const st = window.__stub; window.__stub = null; return Promise.resolve(new Response(st.body, { status: st.status, headers: { 'content-type': 'application/json' } })); }
     const p = f.call(this, u, o); p.then((r) => { if (!/stream|events/.test(s)) r.clone().text().then((t) => window.__answers.push(s + ' ' + t), () => {}); }, () => {}); return p; }; })()`;
 const APP_UA = `Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' Electron/45.2.3 OrchestratinatorDesktop/0.20.0', configurable: true })`;
@@ -428,7 +529,9 @@ const forward = async (page) => { await page.front(); await page.evalJs(`window.
 const hearAddons = (page) => page.evalJs(`(() => { window.__heard = []; window.__bc = new BroadcastChannel('orch.addons'); window.__bc.onmessage = (e) => window.__heard.push(e.data); return 'ok'; })()`);
 /** The app's Add-ons tab: where the section stands (designer, 19440). */
 const tabBox = (page) => J(page, `(() => { const s = document.querySelector('#set-addons'); const cs = getComputedStyle(s); const r = s.getBoundingClientRect(); return [cs.paddingTop, cs.marginLeft, cs.marginRight, Math.round(r.left), Math.round(window.innerWidth - r.right)]; })()`);
-const TAB_BOX = ['3px', '4px', '4px', 28, 28];
+const TAB_BOX = ['2px', '4px', '4px', 28, 28];
+/** Where the tab's heading stands: its words' baseline and its row's own height and floor (designer, 19467: it must not move when the first add-on is added). */
+const headAt = (page) => J(page, `(() => { const h = document.querySelector('#set-addons .set-bld-head'); const t = h.querySelector('.set-h'); const s = document.createElement('span'); s.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline'; t.append(s); const b = s.getBoundingClientRect().bottom; s.remove(); return [Math.round(b * 2) / 2, getComputedStyle(h).minHeight, Math.round(h.getBoundingClientRect().height * 2) / 2]; })()`);
 const hooked = async (opts, ...more) => {
   const p = await open(opts);
   await p.beforeLoad(HOOK);
@@ -475,6 +578,38 @@ const contrast = (c1, c2) => {
 };
 /** A window opened by the page keeps no record of what it opens: this gives it one. */
 const noteOpens = (page) => page.evalJs(`(() => { if (window.__opened) return 'had'; window.__opened = []; const wo = window.open; window.open = function (...a) { window.__opened.push(a); return wo.apply(this, a); }; return 'ok'; })()`);
+const LIST_RX = '/api\\/addons\\/list/';
+/** The board lets its copy of the list go, as a real one does: it is asked to read an add-on its copy does not hold, reads the list for it, and finds none. One request of the stand-in, which must be answering. */
+const relist = async () => { const r = await api('/api/addons/read', { host_id: 'studio', list: 'zz-not-listed' }); if (r.body?.code !== 'list_gone') throw new Error(`relist: the board answered ${r.status} ${JSON.stringify(r.body)}`); };
+/** When the list's place was first seen being read, with its spinner, and with something else: ms on the page's own clock. */
+const watchList = (page) => page.evalJs(`(() => { window.__al = { reading: null, spin: null, drawn: null };
+  const see = () => { const t = performance.now(); const s = document.querySelector('#al-state[data-state="reading"]');
+    if (s && window.__al.reading === null) window.__al.reading = t;
+    if (s && s.querySelector('.pspin') && window.__al.spin === null) window.__al.spin = t;
+    if (window.__al.reading !== null && window.__al.drawn === null && document.querySelector('#al-rows, #al-state:not([data-state="reading"])')) window.__al.drawn = t; };
+  if (window.__alo) window.__alo.disconnect();
+  window.__alo = new MutationObserver(see); window.__alo.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); see(); return 'ok'; })()`);
+/** The list's own state, drawn in the rows' place: [which, its words, its button, whether the spinner is drawn]; null with rows. */
+const listState = (page) => J(page, `(() => { const s = document.querySelector('#al-state'); return s ? [s.dataset.state, s.querySelector(':scope > span:not(.pspin)')?.textContent ?? '', s.querySelector('button')?.textContent ?? null, !!s.querySelector('.pspin')] : null; })()`);
+const listRows = (page) => J(page, `[...document.querySelectorAll('#al-rows .al-row')].map((r) => r.id.slice(7))`);
+const rowsAre = (page, n, what = `the list has ${n} rows`, timeout = 15000) => until(page, `document.querySelectorAll('#al-rows .al-row').length === ${n}`, what, timeout);
+/** What a row of the list has at its right, and under its summary. */
+const rightOf = (page, id) => J(page, `(() => { const r = document.querySelector('#al-r-${id}'); const b = r?.querySelector('button'); return r ? [r.textContent.trim(), b ? (b.disabled ? 'held' : 'button') : (r.firstElementChild ? 'words' : null)] : null; })()`);
+const underOf = (page, id) => J(page, `[...document.querySelectorAll('#al-row-${id} .al-under')].map((u) => [...u.children].map((c) => c.textContent))`);
+/** "From a folder…", at the list's foot: the picker the + opened before there was a list. */
+const fromFolder = async (page) => {
+  // The foot moves down when the rows arrive, so the press waits for the list to be drawn (a person's press lands where they look).
+  await until(page, `!!document.querySelector('#al-rows, #al-state:not([data-state="reading"])')`, 'the list is drawn', 15000);
+  await sleep(150);
+  await pressed(page, '#al-folder');
+};
+/** Out of the ask or the folder panel: Cancel there goes back to the list (SPEC 2a), and Cancel in the list closes. */
+const cancelOut = async (page) => {
+  await pressed(page, '#ao-add-cancel');
+  await until(page, `!document.querySelector('#ao-add-panel, #ao-ask') || !!document.querySelector('#ao-add-panel.al')`, 'Cancel leaves the ask or the folder panel');
+  if (await has(page, '#ao-add-panel.al')) await pressed(page, '#ao-add-cancel');
+};
+const sentBy = (page) => J(page, `window.__sent.map(([to, body]) => [to, JSON.parse(body)])`);
 const pressed = async (page, sel) => { await until(page, `(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && !e.disabled && e.getClientRects().length > 0; })()`, `${sel} is there to press`); await page.evalJs(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' })`); await page.press(sel); };
 
 /* =====================================================================
@@ -515,6 +650,10 @@ await sleep(400);
 const withAddons = [...before.sections];
 withAddons.splice(withAddons.indexOf('set-buildings') + 1, 0, 'set-addons');
 eq(await sections(a), withAddons, `Settings' sections are ${how}, with Add-ons straight after Buildings`);
+eq(await J(a, `[...document.querySelectorAll('#set-updates .set-check')].map((l) => l.textContent.replace(/\\s+/g, ' ').trim()).filter((s) => s.startsWith('Check for updates'))`),
+  ['Check for updates — once a day, from GitHub, add-ons included. Off, the board contacts GitHub only when you press Check now or open the list of add-ons.'],
+  'the hint beside Check for updates says the daily check reads the add-ons too, and what Off still leaves: Check now, and opening the list of add-ons');
+await both(a, 'updates-hint', '#set-updates');
 eq(await words(a, '#set-addons'), 'Add-ons', 'with none added the section is its heading and nothing under it: no line is drawn');
 ok(!(await has(a, '#ao-fold')) && !(await has(a, '#set-ao-body')) && !(await has(a, '#ao-list')), 'and no fold chevron while there are none');
 ok(await seen(a, '#set-addons #ao-add.ibtn.add') && await a.evalJs(`document.querySelector('#ao-add').title`) === 'Add an add-on' && !(await has(a, '#set-addons .bld-total')), 'with the circled +, titled "Add an add-on", and no total');
@@ -549,7 +688,8 @@ await until(tab, `!!document.querySelector('#set-addons #ao-add')`, 'the setting
 eq(await sections(tab), ['set-addons'], 'the page is the Add-ons section and no other');
 eq(await words(tab, '#set-page'), 'Add-ons Add…', 'with none nothing is drawn under the heading there either, and the + carries a word: "Add…"');
 ok(await tab.evalJs(`document.querySelector('#ao-add').matches('button.btn') && !document.querySelector('#ao-fold')`), 'the word is a .btn, and the section does not fold in the tab');
-eq(await tabBox(tab), TAB_BOX, 'on the app\'s tab the section has 3 px over its heading and 4 px at each side: its edges stand at 28');
+eq(await tabBox(tab), TAB_BOX, 'on the app\'s tab the section has 2 px over its heading and 4 px at each side: its edges stand at 28');
+const headNone = await headAt(tab);
 await both(tab, 'tab-none', '#set-page');
 await pressed(tab, '#ao-add');
 await until(tab, `!!document.querySelector('#set-ao-body #ao-cannot')`, 'on the page the + says why in the list\'s place');
@@ -595,15 +735,44 @@ if (GUEST_BASE) {
 
 /* ---------- a computer connects ---------- */
 
-console.log('\na computer connects while the + is waiting for one');
-const studio = makeHost('studio', 'Studio Mac', { container: CONTAINER });
-await waitFor(async () => (await api('/api/addons')).body?.can_add?.length === 1, 'the board lists the one computer an add-on can be added on');
+console.log('\nthe public list is asked for by nobody until it is opened');
+eq([LS.hits.length, await asked(a, LIST_RX), await asked(f, LIST_RX), await asked(tab, LIST_RX)], [0, 0, 0, 0],
+  'Settings opened from the board and from a floor, the app\'s tab, the + pressed with no computer: the list\'s stand-in has been asked nothing, and no page has asked the board for the list');
+
+console.log('\na computer connects while the + is waiting for one: the list is opened');
+LS.index = listIndex(EIGHT);
+LS.delay = 1500;
 await tab.front();
-await until(tab, `!!document.querySelector('#set-ao-body #ao-pick') && !document.querySelector('#ao-cannot')`, 'the panel goes on by itself', 15000);
-await sleep(700);
-eq([await tab.evalJs(`document.querySelector('#ao-pick').textContent.trim()`), studio.kinds('pick').length], ['Choose folder…', 0], 'once a computer is there the panel goes on by itself to the picker, and opens no folder dialog on it unasked');
+await watchList(tab);
+const studio = makeHost('studio', 'Studio Mac', { container: CONTAINER, lists: true });
+for (const id of NINE) studio.listed[id] = download(LISTED[id]);
+await waitFor(async () => (await api('/api/addons')).body?.can_add?.length === 1, 'the board lists the one computer an add-on can be added on');
+await until(tab, `!!document.querySelector('#set-ao-body #al-state[data-state="reading"] .pspin') && !document.querySelector('#ao-cannot')`, 'the panel goes on by itself to the list, which is being read', 15000);
+eq(await listState(tab), ['reading', '', null, true], 'the list being read is the quiet spinner in the rows\' place, and no words');
+await both(tab, 'tab-list-reading', '#set-page');
+await rowsAre(tab, 8, 'the list is drawn in the section\'s place');
+LS.delay = 0;
+const firstRead = await J(tab, 'window.__al');
+ok(firstRead.spin - firstRead.reading >= 380 && firstRead.drawn > firstRead.spin, `nothing is drawn for the first 400 ms of a read, then the spinner (it came ${Math.round(firstRead.spin - firstRead.reading)} ms after the read began, on the page's own clock)`, JSON.stringify(firstRead));
+eq([LS.hits.length, `${LS.hits[0]?.method} ${LS.hits[0]?.url}`, /^appideas-orchestratinator\/\d/.test(LS.hits[0]?.headers['user-agent'] ?? ''), await asked(tab, LIST_RX), studio.kinds('pick').length], [1, 'GET /list/index.json', true, 1, 0],
+  'once a computer is there the panel goes on by itself to the list, and that is when it is opened: the page asked the board for it once and the board asked the stand-in once, for index.json; no folder dialog is opened unasked');
+eq(await J(tab, `[!!document.querySelector('#ao-add-panel h3'), !!document.querySelector('#ao-host'), !!document.querySelector('#al-q'), [...document.querySelectorAll('#al-rows .al-nm')].map((n) => n.textContent), [...document.querySelectorAll('#ao-add-panel .dlg-foot button')].map((b) => b.textContent)]`),
+  [false, false, false, namesOf(EIGHT), ['From a folder…', 'Cancel']], 'on the app\'s tab the list takes the section\'s place with no head of its own: no Host with one computer, no search with eight entries, the rows by name, and the foot, "From a folder…" and Cancel');
+eq(await J(tab, `(() => { const r = document.querySelector('#al-rows'); const cs = getComputedStyle(r); return [cs.overflowY, cs.maxHeight, r.scrollHeight <= r.clientHeight + 1, document.getElementById('dlg').open]; })()`), ['visible', 'none', true, false],
+  'in the tab the rows do not scroll inside themselves, and no dialog is opened: the page grows with them');
+eq(await J(tab, `[...document.querySelectorAll('#al-rows .al-det')].map((d) => [d.tagName, d.target, d.getAttribute('href'), d.rel]).slice(0, 2)`), [['A', '_blank', `${LIST_PAGE}/calendar`, 'noopener noreferrer'], ['A', '_blank', `${LIST_PAGE}/changelog`, 'noopener noreferrer']],
+  '"Details" is a link to the add-on\'s own page in the public repository, opened in a new window (target="_blank", which the app hands to the person\'s browser)');
+eq(await tabBox(tab), TAB_BOX, 'and the section stands where it did');
+await both(tab, 'tab-list', '#set-page');
+await tab.key('Escape');
+await until(tab, `!document.querySelector('#ao-add-panel')`, 'Escape closes the list');
+ok(true, 'Escape closes the list on the tab');
+await pressed(tab, '#ao-add');
+await rowsAre(tab, 8, 'the list, opened again');
+eq([LS.hits.length, await asked(tab, LIST_RX)], [1, 2], 'opened a second time inside ten minutes: the page asks the board again, and the board does not ask the stand-in again');
 await pressed(tab, '#ao-add-cancel');
 await until(tab, `!document.querySelector('#ao-add-panel')`, 'Cancel puts the section back');
+ok(true, 'Cancel in the list closes it');
 
 /* ---------- adding one from a folder ---------- */
 
@@ -615,8 +784,16 @@ await openSettings(a);
 studio.pick = { mode: 'chosen', path: '/Users/dana/addons/jira', delay: 1200 };
 await pressed(a, '#ao-add');
 await until(a, `document.getElementById('dlg').open && !!document.querySelector('#ao-add-panel')`, 'the + opens the board\'s dialog');
+await rowsAre(a, 8, 'the + opens the list');
+eq(await J(a, `(() => { const f = document.querySelector('#ao-add-panel .dlg-foot'); const l = document.querySelector('#al-folder'); const c = document.querySelector('#ao-add-cancel'); const cs = getComputedStyle(l); const fr = f.getBoundingClientRect();
+  return [document.querySelector('#ao-add-panel h3').textContent, l.tagName, l.textContent, cs.borderTopWidth, cs.backgroundColor, cs.color === getComputedStyle(document.querySelector('#al-rows .al-det')).color, Math.round(l.getBoundingClientRect().left - fr.left), Math.round(fr.right - c.getBoundingClientRect().right), document.querySelector('#al-rows').getBoundingClientRect().bottom <= fr.top]; })()`),
+  ['Add an add-on', 'BUTTON', 'From a folder…', '0px', 'rgba(0, 0, 0, 0)', true, 0, 0, true], 'the + opens the list in the dialog "Add an add-on"; under the rows the foot has "From a folder…", a button drawn as a link, at its left and Cancel at its right');
+eq(await J(a, `(() => { const r = document.querySelector('#al-rows'); const d = document.getElementById('dlg').getBoundingClientRect(); const f = document.querySelector('#ao-add-panel .dlg-foot').getBoundingClientRect(); return [getComputedStyle(r).overflowY, f.bottom <= d.bottom && f.bottom <= window.innerHeight]; })()`), ['auto', true],
+  'in the dialog the rows scroll inside themselves, so the foot stays in sight');
+eq([LS.hits.length, studio.kinds('pick').length], [1, 0], 'and the list is opened with nothing asked of the stand-in (the board read it a moment ago) and no folder dialog opened');
+await fromFolder(a);
 await until(a, `/The folder dialog is open on Studio Mac/.test(document.querySelector('#ao-pick-state')?.textContent ?? '')`, 'the page says the folder dialog is open on the computer');
-eq(studio.kinds('pick').length, 1, 'with one computer the + has already asked for its folder dialog: one `pick`, no second press');
+eq(studio.kinds('pick').length, 1, 'with one computer "From a folder…" has already asked for its folder dialog: one `pick`, no second press');
 eq(studio.kinds('pick')[0].payload?.for, 'addon', 'and the pick says what it is for: the computer is handed `for: "addon"`, so its dialog can say so');
 ok(await a.evalJs(`document.querySelector('#ao-pick').disabled && /^Choose folder…$/.test(document.querySelector('#ao-pick').textContent.trim())`), 'Take a desk\'s own button, "Choose folder…", held while the dialog is open');
 await until(a, `!!document.querySelector('#ao-ask')`, 'the chosen folder is read and the ask is drawn');
@@ -1009,8 +1186,13 @@ await until(w, `(() => { const b = document.querySelector('#vw-act'); return !!b
 await studio.says('jira', { code: 'missing' });
 await until(w, `document.querySelector('#vw-cover .lw-empty-title')?.textContent === "Jira's files are missing."`, 'missing: its line');
 eq(await text(w, '#vw-cover button'), 'Open Settings', '"Jira\'s files are missing." with Open Settings');
+eq(await J(w, `document.querySelectorAll('iframe').length`), 0, 'and the view that was running is no longer in the page: what is added again may be another view');
+await studio.says('jira', { code: 'ok' });
+await until(w, `!document.querySelector('#vw-cover') && !!document.querySelector('#vw-frame') && !document.querySelector('#vw-frame').classList.contains('under')`, 'its files back, the view is made again and shown', 20000);
+ok(true, 'its files back, the cover lifts and the view is made again');
 await studio.says('jira', { code: 'not_answering', said: 'Error: connect ECONNREFUSED 127.0.0.1:443' });
-await coverIs(w, "Jira isn't answering.");
+// A calm window reads its row every 30 s.
+await until(w, `document.querySelector('#vw-cover .lw-empty-title')?.textContent === "Jira isn't answering."`, 'the cover "Jira isn\'t answering."', 40000);
 checks = studio.ops('check').length;
 eq(await cover(w), ["Jira isn't answering.", 'Try again'], 'its check failed: "Jira isn\'t answering." with Try again (not Reload: the view did speak)');
 await both(w, 'window-cover-not-answering');
@@ -1026,6 +1208,16 @@ await both(w, 'try-again-unanswered-cover');
 await w.press('#vw-bar');
 await until(w, `!document.querySelector('#vw-unheard')`, 'gone at the next press');
 ok(true, 'and it goes at the next press in the window');
+// A Try again that fails some other way than its computer not answering (designer, 19467): the same place, its own words.
+await answerNext(w, '/api\\/addons\\/check/', 500, {});
+await w.press('#vw-act');
+await until(w, `document.querySelector('#vw-unheard')?.textContent === "That didn't work. Try again."`, 'the cover says the press did not work');
+eq(await J(w, `(() => { const u = document.querySelector('#vw-unheard'); return [u.previousElementSibling.id, getComputedStyle(u).fontSize, document.querySelector('#vw-act').disabled, document.querySelector('#vw-cover .lw-empty-title').textContent]; })()`), ['vw-act', '12px', false, "Jira isn't answering."],
+  'Try again that fails some other way, in a window\'s cover: "That didn\'t work. Try again." in the unanswered line\'s place, under the button, which is there to press again (the answer given by the check: a 500)');
+ok(await inText(w, '#vw-unheard'), 'in the text\'s own ink');
+await both(w, 'try-again-failed-cover');
+await w.press('#vw-bar');
+await until(w, `!document.querySelector('#vw-unheard')`, 'gone at the next press');
 await w.press('#vw-act');
 await waitFor(() => studio.ops('check').length === checks + 1, 'that Try again runs the check');
 ok(true, 'and that Try again runs the check');
@@ -1059,13 +1251,55 @@ ok(!(await has(w, '#vw-cover')) && !(await w.evalJs(`document.querySelector('#vw
 await studio.says('jira', { code: 'ok' });
 await until(w, `!document.querySelector('#vw-cover') && !document.querySelector('#vw-frame').classList.contains('under')`, 'put right, the cover lifts by itself');
 ok(true, 'put right, the cover lifts by itself');
+
+console.log('\na view that is not seen opens nothing, and one that is off is not run');
+// The fixture view asks for its named site and for another, every 300 ms, with nobody pressing anything in it.
+await w.evalJs(`window.__realOpen = window.open; window.__left = []; window.open = (...x) => { window.__left.push(x[0]); return null; }; 'ok'`);
+mark = studio.reports.length;
+studio.order({ do: 'open-every', urls: [NAMED, OTHER], ms: 300 });
+await waitFor(() => studio.reported('opening-every', mark).length === 1, 'the view is asking on a timer', 20000);
+for (const [state, said] of [[{ code: 'needs_setting', field: 'token' }, 'Jira needs its API token.'], [{ code: 'refused', field: 'token' }, "Jira's API token was refused."]]) {
+  await studio.says('jira', state);
+  await coverIs(w, said);
+  // A press in the window, on its bar: for some seconds the browser counts the page as pressed, which is all a link needs when no cover is up.
+  await w.press('#vw-bar');
+  await sleep(1500);
+  eq([await J(w, 'window.__left'), await has(w, '#vw-ask'), await has(w, '#vw-frame')], [[], false, true],
+    `under the cover "${said}" the view's frame is kept, and an \`open\` it sends is not acted on: no window, and no question in the bar, though the page has just been pressed`);
+}
+await studio.says('jira', { code: 'ok' });
+await until(w, `!document.querySelector('#vw-cover') && !!document.querySelector('#vw-frame') && !document.querySelector('#vw-frame').classList.contains('under')`, 'the cover lifts');
+await w.press('#vw-bar');
+await until(w, `window.__left.length > 0 && !!document.querySelector('#vw-ask')`, 'with the cover gone the view\'s messages are acted on', 15000);
+eq([[...new Set(await J(w, 'window.__left'))], await text(w, '#vw-ask')], [[NAMED], 'Open other.localhost?'], 'with the cover gone the same messages are acted on: its named site is opened, and the other one is asked about in the bar');
+mark = studio.reports.length;
+studio.order({ do: 'open-stop' });
+await waitFor(() => studio.reported('open-stopped', mark).length === 1, 'the view stops asking', 20000);
+await sleep(400);
+if (await has(w, '#vw-ask-no')) await w.press('#vw-ask-no');
+await until(w, `!document.querySelector('#vw-ask')`, 'the question is put away');
+await w.evalJs(`window.open = window.__realOpen; 'ok'`);
+const instOn = studio.inst;
+mark = studio.reports.length;
 await api('/api/addons/set', { id: 'jira', on: false });
 await until(w, `document.querySelector('#vw-cover .lw-empty-title')?.textContent === 'Jira is off.'`, 'off: its line', 40000);
 eq(await text(w, '#vw-cover button'), 'Turn on', 'turned off while the window is open: "Jira is off." with Turn on');
+eq(await J(w, `[document.querySelectorAll('iframe').length, !!document.querySelector('#vw-frame')]`), [0, false], 'and the view that was running is no longer in the page: an add-on that is off is not run to be hidden');
+// Turn on that the board does not take (designer, 19467): said under the button (the answer given by the check).
+await stubbable(w);
+await answerNext(w, '/api\\/addons\\/set/', 409, refusedAs('no_host', { computer: 'Studio Mac' }));
+await w.press('#vw-act');
+await until(w, `document.querySelector('#vw-unheard')?.textContent === 'Not turned on. Try again.'`, 'the cover says it was not turned on');
+eq([await J(w, `(() => { const u = document.querySelector('#vw-unheard'); const b = document.querySelector('#vw-act'); return [u.previousElementSibling.id, getComputedStyle(u).fontSize, b.textContent, b.disabled, document.querySelector('#vw-cover .lw-empty-title').textContent]; })()`), (await rowOf('jira')).on, await inText(w, '#vw-unheard')],
+  [['vw-act', '12px', 'Turn on', false, 'Jira is off.'], false, true], '"Turn on" in a cover that the board does not take: "Not turned on. Try again." under the button, in the text\'s ink; it is still off, and the button is there to press again');
+await both(w, 'turn-on-not-taken-cover');
 await w.press('#vw-act');
 await waitFor(async () => (await rowOf('jira')).on === true, 'Turn on turns it on');
-await until(w, `!document.querySelector('#vw-cover') && !document.querySelector('#vw-frame').classList.contains('under')`, 'and the view is shown again');
+await until(w, `!document.querySelector('#vw-unheard')`, 'and that press put the line away');
+await until(w, `!document.querySelector('#vw-cover') && !!document.querySelector('#vw-frame') && !document.querySelector('#vw-frame').classList.contains('under')`, 'and the view is shown again', 20000);
 ok(true, 'Turn on turns it on, and the view is shown again');
+await waitFor(() => studio.reported('init', mark).length > 0 && studio.inst !== instOn, 'the view made again has been told init', 20000);
+eq([await J(w, `document.querySelectorAll('iframe').length`), studio.reported('init', mark).length, studio.inst !== instOn], [1, 1, true], 'turned on, a new frame is made: the view says `ready` and is told `init` again, once, as a new instance of itself');
 
 console.log('\na change in one window reaches the board\'s other windows at once');
 await hearAddons(f);
@@ -1272,6 +1506,15 @@ await shootState('try-again-unanswered');
 await a.press('#ao-f-jira--does');
 await until(a, `!document.querySelector('#ao-unheard-jira') && !!document.querySelector('#ao-said-jira')`, 'at the next press it goes, and "It said: …" is back');
 ok(true, 'at the next press it goes, and "It said: …" is back');
+// Failed some other way (designer, 19467): the same place, its own words.
+await answerNext(a, '/api\\/addons\\/check/', 500, {});
+await pressed(a, '#ao-check-jira');
+await until(a, `document.querySelector('#ao-unheard-jira')?.textContent === "That didn't work. Try again."`, 'the row says the press did not work');
+eq([await acts(a, 'jira'), await has(a, '#ao-said-jira'), await inText(a, '#ao-unheard-jira'), await a.evalJs(`document.querySelector('#ao-check-jira').disabled`), await line(a, 'jira')], [['Try again', "That didn't work. Try again."], false, true, false, "Isn't answering"],
+  'Try again that fails some other way, in a row: "That didn\'t work. Try again." beside the button, where the unanswered line goes, in the text\'s ink (the answer given by the check: a 500)');
+await shootState('try-again-failed');
+await a.press('#ao-f-jira--does');
+await until(a, `!document.querySelector('#ao-unheard-jira') && !!document.querySelector('#ao-said-jira')`, 'at the next press it goes too');
 await studio.says('jira', { code: 'refused', field: 'token' });
 await lineIs(a, 'jira', 'API token was refused');
 await until(a, `!!document.querySelector('#ao-ok-jira-token')`, 'the refused key\'s field goes to Replace in the open row');
@@ -1412,11 +1655,12 @@ if (CONTAINER) {
   await both(a, 'one-computer-not-this-open-row', '#ao-jira');
   studio.pick = { mode: 'chosen', path: '/Users/dana/addons/trello', delay: 300 };
   await pressed(a, '#ao-add');
+  await fromFolder(a);
   await until(a, `!!document.querySelector('#ao-ask')`, 'the ask for an add-on on that computer');
   eq(await firstDoes('#ao-ask-does li'), 'Runs a program on Studio Mac', 'and so does the ask, where a person agrees to it: "Runs a program on Studio Mac"');
   await both(a, 'one-computer-not-this-ask', '#dlg');
-  await pressed(a, '#ao-add-cancel');
-  await until(a, `!document.getElementById('dlg').open`, 'Cancel closes the ask');
+  await cancelOut(a);
+  await until(a, `!document.getElementById('dlg').open`, 'Cancel leaves the ask, and Cancel in the list closes');
   studio.container = CONTAINER;
   studio.last = 0;
   await waitFor(async () => (await api('/api/state')).body?.update?.host?.name === 'Studio Mac', 'the board names Studio Mac as its own computer again');
@@ -1445,7 +1689,7 @@ const S = studio;
 const refusal = () => text(a, '#ao-refusal');
 const choose = async (path, first = false) => {
   S.pick = { mode: 'chosen', path, delay: 300 };
-  if (first) await pressed(a, '#ao-add'); else await pressed(a, '#ao-pick');
+  if (first) { await pressed(a, '#ao-add'); await fromFolder(a); } else await pressed(a, '#ao-pick');
 };
 await choose('/Users/dana/addons/empty', true);
 await until(a, `!document.querySelector('#ao-refusal').hidden`, 'a refusal is said');
@@ -1587,6 +1831,7 @@ eq(await text(a, '#ao-body-jira .ao-does li'), CONTAINER ? 'Runs a program on th
   : 'and so does what it does: "Runs a program on Studio Mac"');
 const picks2 = S.kinds('pick').length;
 await pressed(a, '#ao-add');
+await fromFolder(a);
 await until(a, `!!document.querySelector('#ao-host') && document.querySelectorAll('#ao-dirs .dir-row').length > 0`, 'the + asks which computer');
 eq(await J(a, `[document.querySelector('#ao-add-panel .field > span').textContent, [...document.querySelectorAll('#ao-host option')].map((o) => o.textContent), document.querySelector('#ao-host').selectedOptions[0].textContent, !!document.querySelector('#ao-pick')]`),
   ['Host', ['Mac mini', 'Studio Mac'], 'Mac mini', false], 'Take a desk\'s own computer picker, in the board\'s order, and nothing chosen for the person beyond the first');
@@ -1611,9 +1856,10 @@ await until(a, `!!document.querySelector('#ao-ask')`, 'a program\'s folder on th
 eq(await J(a, `[...document.querySelectorAll('#ao-ask-does li')].map((l) => l.textContent)`), ['Runs a program on Mac mini', 'Adds tools for your agents', "Doesn't say which sites it connects to"], 'a program for a computer that is not this one names it in the ask: "Runs a program on Mac mini"');
 await both(a, 'ask-on-another-computer', '#dlg');
 await pressed(a, '#ao-add-cancel');
-await until(a, `!document.getElementById('dlg').open`, 'Cancel closes the ask');
-await pressed(a, '#ao-add');
-await until(a, `!!document.querySelector('#ao-host') && document.querySelectorAll('#ao-dirs .dir-row').length > 0`, 'the + again');
+await until(a, `!!document.querySelector('#ao-add-panel.al') && !document.querySelector('#ao-ask')`, 'Cancel in the ask goes back to the list');
+eq(await J(a, `[document.getElementById('dlg').open, document.querySelector('#ao-host').value, !!document.querySelector('#al-folder')]`), [true, 'mini', true], 'Cancel in the ask means "not this one": it goes back to the list, with Host as it was left');
+await fromFolder(a);
+await until(a, `!!document.querySelector('#ao-host') && document.querySelectorAll('#ao-dirs .dir-row').length > 0`, '"From a folder…" again');
 await a.press('#ao-dirs .dir-row');
 await until(a, `document.querySelectorAll('#ao-dirs .dir-row').length > 3`, 'into addons');
 await sleep(600);
@@ -1718,6 +1964,8 @@ if (TEMPLATE_DIR) {
   await tw.resize(900, 700);
   await tw.scheme('light');
   await until(tw, `!!document.querySelector('#vw-frame') && !document.querySelector('#vw-frame').classList.contains('under')`, 'the template\'s view loads');
+  // Shown at its `ready`; its field and button are off until the `init` that answers it (typed into sooner, once in five runs, nothing was sent).
+  await sleep(600);
   // Its field and its Echo button, by where its own sheet puts them under the bar.
   await tw.press({ x: 200, y: 40 + 28 });
   await tw.type('from the board');
@@ -1813,7 +2061,7 @@ await lineIs(tab, 'jira', '2 floors on Studio Mac', 15000);
 await pressed(tab, '#ao-no-jira-token');
 await until(tab, `document.querySelectorAll('#ao-list > .ao').length === 10`, 'the tab lists the ten', 15000);
 ok(await tab.evalJs(`document.querySelector('#ao-add').matches('.ibtn.add') && !document.querySelector('#ao-fold')`), 'with rows the + is the circled icon again, and there is still no fold');
-eq(await tabBox(tab), TAB_BOX, 'and with rows the section stands where it did with none: 3 px over the heading, its edges at 28');
+eq(await tabBox(tab), TAB_BOX, 'and with rows the section stands where it did with none: 2 px over the heading, its edges at 28');
 const lowest = (page) => page.evalJs(`Math.round(Math.max(...[...document.body.children].map((c) => c.getBoundingClientRect().bottom + window.scrollY)))`);
 // Removed first, so the ask's own height is what grows the page.
 for (const id of ['more-1', 'more-2', 'more-3', 'more-4', 'more-5', 'more-6', 'trello', 'mute', 'folder-viewer']) await api('/api/addons/remove', { id });
@@ -1823,7 +2071,8 @@ const h0 = await lowest(tab);
 S.pick = { mode: 'chosen', path: '/Users/dana/addons/trello', delay: 300 };
 await waitFor(async () => (await api('/api/addons')).body.can_add.length === 2, 'both computers are here');
 await pressed(tab, '#ao-add');
-await until(tab, `!!document.querySelector('#set-ao-body #ao-host')`, 'on the page the picker stands in the list\'s place');
+await fromFolder(tab);
+await until(tab, `!!document.querySelector('#set-ao-body #ao-host') && !document.querySelector('#ao-add-panel.al')`, 'on the page the picker stands in the list\'s place');
 ok(!(await has(tab, '#ao-list')) && !(await tab.evalJs(`document.getElementById('dlg').open`)), 'the picker is drawn in place of the list, and no dialog is opened (the page has none)');
 await tab.evalJs(`(() => { const s = document.querySelector('#ao-host'); s.value = 'studio'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
 await pressed(tab, '#ao-pick');
@@ -1835,9 +2084,10 @@ eq(await J(tab, `[...document.querySelectorAll('#ao-ask .dlg-foot button')].map(
 ok(await tab.evalJs(`document.querySelector('#ao-add').disabled`), 'while the ask stands in the page the + is held');
 eq(await tabBox(tab), TAB_BOX, 'and the same with the ask in the page');
 await both(tab, 'tab-ask', '#set-page');
-await pressed(tab, '#ao-add-cancel');
-await until(tab, `!!document.querySelector('#ao-list') && !document.querySelector('#ao-ask')`, 'Cancel puts the list back');
-ok(await lowest(tab) <= h0 + 2, 'Cancel puts the list back, and the page is the height it was');
+await cancelOut(tab);
+await until(tab, `!!document.querySelector('#ao-list') && !document.querySelector('#ao-ask, #ao-add-panel')`, 'Cancel puts the rows back');
+ok(await lowest(tab) <= h0 + 2, 'Cancel in the ask and then in the list puts the rows back, and the page is the height it was');
+eq(await headAt(tab), headNone, 'and the tab\'s heading stands with one add-on where it stood with none: the same baseline for its words, in a row 30 px high at least');
 await both(tab, 'tab-one', '#set-page');
 
 /* ---------- a permission for an add-on's tool ---------- */
@@ -1908,14 +2158,737 @@ eq(await J(a, `[...document.querySelectorAll('#ao-cannot > *')].map((l) => l.tex
 await both(a, 'add-two-computers-away', '#dlg');
 mini.last = 0;
 mini.away = false;
-await until(a, `!document.querySelector('#ao-cannot') && document.querySelectorAll('#ao-dirs .dir-row').length > 0`, 'the panel goes on by itself', 20000);
-eq(await J(a, `[document.getElementById('dlg').open, !!document.querySelector('#ao-host'), [...document.querySelectorAll('#ao-crumbs .crumb')].map((c) => c.textContent)]`), [true, false, ['dana']], 'when one of them is back the panel goes on by itself, to that computer\'s folders');
-await pressed(a, '#ao-add-cancel');
+await until(a, `!document.querySelector('#ao-cannot') && document.querySelectorAll('#al-rows .al-row').length > 0`, 'the panel goes on by itself', 20000);
+eq(await J(a, `[document.getElementById('dlg').open, !!document.querySelector('#ao-host'), [...document.querySelectorAll('#al-cannot > *')].map((c) => c.textContent), document.querySelectorAll('#al-rows [id^="al-get-"]').length, document.querySelector('#al-added-jira')?.textContent ?? null, !!document.querySelector('#al-folder')]`),
+  [true, false, ['Mac mini needs an update.'], 0, 'Added', true], 'when one of them is back the panel goes on by itself, to the list. That one computer does not download: with no select it is said once, above the rows, "Mac mini needs an update."; no row has an Add, "Added" stays, and so does "From a folder…"');
+await both(a, 'list-one-computer-cannot-download', '#dlg');
+await fromFolder(a);
+await until(a, `document.querySelectorAll('#ao-dirs .dir-row').length > 0`, '"From a folder…" lists that computer\'s folders', 15000);
+eq(await J(a, `[!!document.querySelector('#ao-host'), [...document.querySelectorAll('#ao-crumbs .crumb')].map((c) => c.textContent)]`), [false, ['dana']], 'and "From a folder…" still goes to that computer\'s folders');
+await cancelOut(a);
 await until(a, `!document.getElementById('dlg').open`, 'Cancel closes it');
 S.last = 0;
 S.away = false;
 await waitFor(async () => (await api('/api/addons')).body.can_add.length === 2 && (await rowOf('jira')).state.code === 'ok', 'both computers are back', 20000);
 await closeSettings(a);
+
+/* ---------- the public list ---------- */
+
+console.log('\nthe public list: its own states, in the rows\' place');
+await a.front();
+await openSettings(a);
+await until(a, `!!document.querySelector('#ao-jira')`, 'the row is drawn');
+if (await has(a, '#ao-body-jira')) await pressed(a, '#ao-press-jira');
+// "That folder has changed" is a folder's line: whether the dialog ever says it from here on is kept, and read after the downloads below.
+await a.evalJs(`(() => { window.__folderSaid = false; const d = document.getElementById('dlg'); new MutationObserver(() => { if (/That folder has changed/.test(d.textContent)) window.__folderSaid = true; }).observe(d, { subtree: true, childList: true, characterData: true }); return 'ok'; })()`);
+/** Is this element's ink the page's var(<name>)? */
+const inVar = (page, sel, name) => page.evalJs(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); const p = document.createElement('span'); p.style.color = 'var(${name})'; e.parentElement.append(p); const want = getComputedStyle(p).color; p.remove(); return getComputedStyle(e).color === want; })()`);
+const hostOn = (page, id) => page.evalJs(`(() => { const s = document.querySelector('#ao-host'); s.value = ${JSON.stringify(id)}; s.dispatchEvent(new Event('change', { bubbles: true })); return 'ok'; })()`);
+/** What every row of the list has at its right, by id, in the order drawn. */
+const rights = (page) => J(page, `Object.fromEntries([...document.querySelectorAll('#al-rows .al-row')].map((r) => { const x = r.querySelector('.al-r'); const b = x.querySelector('button'); return [r.id.slice(7), x.textContent.trim() + (b && b.disabled ? ' (held)' : '')]; }))`);
+const stateIs = (page, state, what, timeout = 15000) => until(page, `document.querySelector('#al-state')?.dataset.state === ${JSON.stringify(state)}`, what, timeout);
+const search = (page, q) => page.evalJs(`(() => { const i = document.querySelector('#al-q'); i.focus(); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event('input', { bubbles: true })); return 'ok'; })()`);
+const askLines = (page) => J(page, `[...document.querySelectorAll('#ao-ask-does li')].map((l) => l.textContent)`);
+const askFoot = (page) => J(page, `[...document.querySelectorAll('#ao-ask .dlg-foot button')].map((b) => [b.textContent, b.disabled])`);
+const posts = (page) => asked(page, '/^POST .*api\\/addons\\//');
+/** The list on the board's page, with Host on the computer that downloads. */
+const openList = async (n = 9) => {
+  await pressed(a, '#ao-add');
+  await rowsAre(a, n);
+  await hostOn(a, 'studio');
+  await until(a, `document.querySelector('#ao-host').value === 'studio' && !document.querySelector('#al-cannot')`, 'Host is the computer that downloads');
+};
+const THIS = CONTAINER ? 'Runs a program on this computer' : 'Runs a program on Studio Mac';
+const FLOORS_NONE = [['All floors', false], ['data-pipeline', false], ['docs-site', false], ['mobile-app', false], ['site-rebuild', false]];
+
+// A short list: nothing scrolls, and the line over the rows still ends at the field's edge.
+LS.index = listIndex(['linear', 'notes', 'pager']);
+await relist();
+await pressed(a, '#ao-add');
+await rowsAre(a, 3, 'a list of three');
+eq(await J(a, `(() => { const r = document.querySelector('#al-rows'); const x = document.querySelector('#al-box').getBoundingClientRect(); const h = document.querySelector('#ao-host').getBoundingClientRect(); const row = document.querySelector('.al-row').getBoundingClientRect(); return [r.scrollHeight <= r.clientHeight, Math.round(x.left - h.left), Math.round(x.right - h.right), Math.round(x.right - row.right)]; })()`), [true, 0, 0, 0],
+  'with three in it the list does not scroll, and the line over the rows is as wide as the field above and the rows below (designer, 19484)');
+await both(a, 'list-three', '#dlg');
+await pressed(a, '#ao-add-cancel');
+await until(a, `!document.getElementById('dlg').open`, 'Cancel closes the list');
+LS.index = listIndex([]);
+await relist();
+LS.mode = 503;
+let hits = LS.hits.length;
+let lists = await asked(a, LIST_RX);
+await pressed(a, '#ao-add');
+await stateIs(a, 'unreachable', 'the list cannot be reached');
+eq([await listState(a), LS.hits.length - hits, await asked(a, LIST_RX) - lists], [['unreachable', "Can't reach the list.", 'Try again', false], 1, 1],
+  'the list does not answer (a 503): "Can\'t reach the list." with Try again, in the rows\' place; the open asked for it once');
+eq(await J(a, `[!!document.querySelector('#ao-host'), !!document.querySelector('#al-q'), !!document.querySelector('#al-cannot'), [...document.querySelectorAll('#ao-add-panel .dlg-foot button')].map((b) => b.textContent)]`), [true, false, false, ['From a folder…', 'Cancel']],
+  'Host (two computers) and the foot are there whatever the list\'s state; with no row to add, nothing is said of a computer');
+ok(await inText(a, '#al-state > span'), 'in the text\'s own ink');
+await both(a, 'list-unreachable', '#dlg');
+LS.mode = 'bad';
+await pressed(a, '#al-again');
+await stateIs(a, 'invalid', 'the list cannot be read');
+eq([await listState(a), LS.hits.length - hits, await asked(a, LIST_RX) - lists], [['invalid', "Can't read the list.", 'Try again', false], 2, 2],
+  'Try again asks for it again; what answers is not a list: "Can\'t read the list." with Try again');
+await both(a, 'list-invalid', '#dlg');
+LS.mode = 'ok';
+LS.delay = 4000;
+await watchList(a);
+await pressed(a, '#al-again');
+await until(a, `!!document.querySelector('#al-state[data-state="reading"] .pspin')`, 'the list is being read');
+eq(await listState(a), ['reading', '', null, true], 'being read: the quiet spinner and no words, in the dialog too');
+await both(a, 'list-reading', '#dlg');
+await stateIs(a, 'empty', 'the list is empty');
+LS.delay = 0;
+const reread = await J(a, 'window.__al');
+ok(reread.spin - reread.reading >= 380, `on Try again too the spinner comes only after 400 ms (${Math.round(reread.spin - reread.reading)} ms after the read began)`, JSON.stringify(reread));
+eq(await listState(a), ['empty', 'The list is empty.', null, false], 'a list with nothing in it: "The list is empty.", and no Try again');
+await both(a, 'list-empty', '#dlg');
+await a.key('Escape');
+await until(a, `!document.getElementById('dlg').open && !document.querySelector('#ao-add').disabled`, 'Escape closes the list');
+eq(await J(a, `[document.getElementById('settings-dlg').open, document.querySelector('#ao-add').disabled]`), [true, false], 'Escape closes the list and leaves Settings, with the + there to press again');
+
+console.log('\nthe public list: nine entries and two computers');
+LS.index = listIndex(NINE);
+await relist();
+hits = LS.hits.length;
+lists = await asked(a, LIST_RX);
+await pressed(a, '#ao-add');
+await rowsAre(a, 9);
+eq(await J(a, `(() => { const top = (s) => Math.round(document.querySelector(s).getBoundingClientRect().top); const q = document.querySelector('#al-q');
+  return [document.querySelector('#ao-add-panel .field > span').textContent, [...document.querySelectorAll('#ao-host option')].map((o) => o.textContent), document.querySelector('#ao-host').value, q.placeholder, q.classList.contains('input'), document.activeElement === q,
+    top('#ao-host') < top('#al-q') && top('#al-q') < top('#al-cannot') && top('#al-cannot') < top('#al-rows') && top('#al-rows') < top('#ao-add-panel .dlg-foot'), [...document.querySelectorAll('#al-rows .al-nm')].map((n) => n.textContent)]; })()`),
+  ['Host', ['Mac mini', 'Studio Mac'], 'mini', 'search…', true, true, true, namesOf(NINE)],
+  'two computers and nine entries, from top to bottom: Host (Take a desk\'s select, nothing chosen beyond the first), the search field (an .input, "search…", focused), what is said of the computer, the rows by name, the foot');
+eq([LS.hits.length - hits, await asked(a, LIST_RX) - lists], [1, 1], 'and that open asked the board once, which read the list once (its copy had been let go)');
+
+console.log('\na computer that cannot download');
+eq([await J(a, `[...document.querySelectorAll('#al-cannot > *')].map((c) => c.textContent)`), await inText(a, '#al-cannot > span'), await J(a, `document.querySelectorAll('#al-rows [id^="al-get-"]').length`), await rightOf(a, 'calendar'), await underOf(a, 'calendar'), await rightOf(a, 'jira'), await rightOf(a, 'future'), await underOf(a, 'future'), await has(a, '#al-folder')],
+  [['Mac mini needs an update.'], true, 0, ['', null], [], ['Added', 'words'], ['', null], [['Needs Orchestratinator 9.1', 'Check for updates']], true],
+  'Host names a computer that does not download: "Mac mini needs an update." once, above the rows and under Host and search, in the text\'s ink, with no Check for updates (that check would not update it). The rows stay; one that could be added has nothing at its right and no line; "Added" and "Needs Orchestratinator 9.1" stay, and so does "From a folder…"');
+await both(a, 'list-cannot-download', '#dlg');
+// It begins to download while the list is up.
+mini.listed.linear = download(LISTED.linear);
+mini.lists = true;
+mini.last = 0;
+await until(a, `!document.querySelector('#al-cannot') && !!document.querySelector('#al-get-linear')`, 'the computer can download now', 25000);
+eq([await a.evalJs(`document.querySelector('#ao-host').value`), (await rights(a)).linear], ['mini', 'Add'], 'when that computer can download, the line goes and Add appears with no press');
+let reads = S.ops('read').length;
+await pressed(a, '#al-get-linear');
+await until(a, `!!document.querySelector('#ao-ask')`, 'the ask for a download on the other computer');
+eq([(await askLines(a))[0], mini.ops('read').at(-1)?.list?.id, S.ops('read').length - reads, (await sentBy(a)).at(-1)], ['Runs a program on Mac mini', 'linear', 0, ['read', { host_id: 'mini', list: 'linear' }]],
+  'Add goes to the computer Host names, and the ask names the computer that downloaded it: "Runs a program on Mac mini"');
+await pressed(a, '#ao-add-cancel');
+await rowsAre(a, 9, 'Cancel in the ask goes back to the list');
+mini.lists = false;
+mini.last = 0;
+await hostOn(a, 'studio');
+await until(a, `!document.querySelector('#al-cannot') && !!document.querySelector('#al-get-calendar')`, 'Host names the computer that downloads');
+lists = await asked(a, LIST_RX);
+ok(true, 'Host names one that can: no line, and Add is there');
+S.lists = false;
+S.last = 0;
+await until(a, `document.querySelector('#al-cannot > span')?.textContent === 'Studio Mac needs an update.'`, 'that computer stops downloading', 25000);
+eq([await J(a, `[...document.querySelectorAll('#al-cannot > *')].map((c) => [c.tagName, c.textContent, c.dataset.ao ?? null])`), await J(a, `document.querySelectorAll('#al-rows [id^="al-get-"]').length`), await rightOf(a, 'jira')],
+  [CONTAINER ? [['SPAN', 'Studio Mac needs an update.', null], ['BUTTON', 'Check for updates', 'update']] : [['SPAN', 'Studio Mac needs an update.', null]], 0, ['Added', 'words']],
+  'a computer that stops downloading while the list is up is said by itself, and its rows lose their buttons; Check for updates stands beside the line where this board\'s own update is that computer\'s (the row\'s own test)');
+await both(a, 'list-cannot-download-check-for-updates', '#dlg');
+S.lists = true;
+S.last = 0;
+await until(a, `!document.querySelector('#al-cannot') && !!document.querySelector('#al-get-calendar')`, 'the computer downloads again', 25000);
+eq(await asked(a, LIST_RX) - lists, 0, 'and none of that read the list again: which computer can download comes with GET /api/addons');
+
+console.log('\nthe rows and their scroll bar');
+{
+  // Half way down, so a row is cut at each end; then the same with a scroll bar that takes up space, as on Windows.
+  await a.evalJs(`(() => { const r = document.querySelector('#al-rows'); r.scrollTop = Math.round((r.scrollHeight - r.clientHeight) / 2); return 'ok'; })()`);
+  await both(a, 'list-nine-scrolled', '#dlg');
+  const under = () => J(a, `(() => { const r = document.querySelector('#al-rows'); const b = r.getBoundingClientRect(); const inner = b.left + r.clientLeft + r.clientWidth; const q = document.querySelector('#al-q').getBoundingClientRect(); const d = document.getElementById('dlg');
+    return [r.scrollHeight > r.clientHeight, [...r.querySelectorAll('.al-r > *, .al-main')].every((x) => x.getBoundingClientRect().right <= inner + 0.5), Math.round(b.right - q.right), (() => { const x = document.querySelector('#al-box'); const xb = x.getBoundingClientRect(); return [getComputedStyle(x).borderTopWidth, Math.round(xb.left - q.left), Math.round(xb.right - q.right)]; })(), d.scrollWidth <= d.clientWidth]; })()`);
+  eq(await under(), [true, true, 16, ['1px', 0, 0], true], 'the rows scroll, their scroll bar stands 16 px out in the dialog\'s padding with no button under it, and the line across the top, which says where they are cut, runs from the search field\'s left edge to its right');
+  await a.evalJs(`(() => { const s = document.createElement('style'); s.id = 'wide-bar'; s.textContent = '#al-rows::-webkit-scrollbar { width: 17px } #al-rows::-webkit-scrollbar-thumb { background: #888 }'; document.head.append(s); return 'ok'; })()`);
+  await sleep(200);
+  eq([await J(a, `(() => { const r = document.querySelector('#al-rows'); return r.offsetWidth - r.clientWidth; })()`), await under()], [17, [true, true, 16, ['1px', 0, 0], true]], 'with a scroll bar 17 px wide that takes up space: nothing is under it either, and the dialog does not scroll sideways');
+  await both(a, 'list-nine-wide-scroll-bar', '#dlg');
+  await a.evalJs(`document.getElementById('wide-bar').remove(); document.querySelector('#al-rows').scrollTop = 0; 'ok'`);
+  eq([await inText(a, '#al-sum-linear'), await J(a, `(() => { const q = document.querySelector('#al-q'); const m = document.createElement('span'); m.style.color = 'var(--needs-muted)'; document.body.append(m); const want = getComputedStyle(m).color; m.remove(); return [getComputedStyle(q, '::placeholder').color === want, q.getAttribute('aria-label')]; })()`)], [true, [true, 'Search add-ons']],
+    'a row\'s summary is in the text\'s ink; the search\'s placeholder is the ink "Optional" has, and the field has a name for a screen reader');
+}
+
+console.log('\na row of the list');
+eq(await rights(a), { calendar: 'Add', changelog: 'Add', future: '', jira: 'Added', linear: 'Add', notes: 'Add', pager: 'Add', timer: 'Add', weather: 'Add' },
+  'at the right of each row: Add for one that can be added, "Added" for one added from a folder (though the list has a newer one), nothing for one that needs a newer Orchestratinator');
+eq([await underOf(a, 'future'), await inVar(a, '#al-needs-future > span', '--muted'), await inVar(a, '#al-added-jira', '--muted'), await J(a, `(() => { const b = document.querySelector('#al-upd-future'); return [b.tagName, b.className, b.dataset.ao]; })()`)],
+  [[['Needs Orchestratinator 9.1', 'Check for updates']], true, true, ['BUTTON', 'al-link', 'update']],
+  'under the summary of the one that needs a newer Orchestratinator: "Needs Orchestratinator 9.1", muted, and Check for updates as a link (the page has that check); "Added" is muted');
+eq(await J(a, `(() => { const by = document.querySelector('#al-by-linear'); const nm = document.querySelector('#al-nm-linear'); const sum = document.querySelector('#al-sum-linear'); const lh = parseFloat(getComputedStyle(sum).lineHeight);
+  const ic = document.querySelector('#al-row-calendar .ao-ic').getBoundingClientRect(); const det = document.querySelector('#al-det-linear');
+  return [[...new Set([...document.querySelectorAll('#al-rows .al-r')].map((r) => Math.round(r.getBoundingClientRect().width)))], [Math.round(ic.width), Math.round(ic.height)], !!document.querySelector('#al-row-calendar .ao-ic img[src^="data:image/svg+xml"]'),
+    [nm.textContent, nm.scrollWidth <= nm.clientWidth], [by.textContent, by.scrollWidth > by.clientWidth, getComputedStyle(by).textOverflow], [det.textContent, det.getBoundingClientRect().right <= document.querySelector('#al-row-linear .al-main').getBoundingClientRect().right + 0.5],
+    Math.round(sum.getBoundingClientRect().height / lh), Math.round(document.querySelector('#al-sum-calendar').getBoundingClientRect().height / lh),
+    /\\d+\\.\\d+\\.\\d+|linear\\.app|example\\.org|atlassian/.test(document.querySelector('#al-rows').textContent)]; })()`),
+  [[92], [40, 40], true, ['Linear issues and cycles', true], ['by The Linear Add-on Working Group at Acme.', true, 'ellipsis'], ['Details', true], 2, 1, false],
+  'a row: the icon at 40 (an <img>), the name whole, the author cut with "…" where the row is too narrow for both, Details still in the row, the summary on two lines at most, a right column 92 px wide whatever is in it, and no version or site anywhere');
+eq(await J(a, `[...document.querySelectorAll('#al-rows .al-det')].map((d) => [d.tagName, d.target, d.getAttribute('href')])`), NINE.map((id) => ['A', '_blank', `${LIST_PAGE}/${id}`]), 'each row\'s Details is a link to that add-on\'s own page in the public repository');
+
+console.log('\nthe search');
+await a.press('#al-q');
+await a.type('dana');
+await rowsAre(a, 3, 'the search narrows the rows');
+eq([await listRows(a), await a.evalJs(`document.querySelector('#al-q').value`), await a.evalJs(`document.activeElement?.id`)], [['calendar', 'jira', 'pager'], 'dana', 'al-q'], 'typed into the search: the rows whose author matches, with the field still focused and holding what was typed');
+await search(a, 'STANDUP');
+await rowsAre(a, 1);
+const byName = await listRows(a);
+await search(a, 'forecast');
+await until(a, `document.querySelector('#al-rows .al-row')?.id === 'al-row-weather'`, 'a summary matches');
+eq([byName, await listRows(a)], [['timer'], ['weather']], 'it matches what a row shows, in any case: a name ("STANDUP"), a summary ("forecast")');
+await search(a, 'no such thing');
+await stateIs(a, 'nomatch', 'nothing matches');
+eq([await listState(a), await a.evalJs(`document.querySelector('#al-q').value`), await a.evalJs(`document.activeElement?.id`), await has(a, '#ao-host'), await has(a, '#al-folder')], [['nomatch', 'Nothing matches.', null, false], 'no such thing', 'al-q', true, true],
+  'no match: "Nothing matches." in the rows\' place, the search still there to change');
+await both(a, 'list-no-match', '#dlg');
+await search(a, '');
+await rowsAre(a, 9, 'the search emptied: every row');
+eq(await asked(a, LIST_RX) - lists, 0, 'and searching asks the board nothing');
+
+console.log('\nAdd: "Downloading…", then the ask');
+// Where the row, its summary, its right column and the row after it stand, from the row's own corner (the rows scroll).
+const placed = () => J(a, `(() => { const o = document.querySelector('#al-row-notes').getBoundingClientRect(); return ['#al-row-notes', '#al-sum-notes', '#al-r-notes', '#al-row-pager'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.left - o.left), Math.round(r.top - o.top), Math.round(r.width), Math.round(r.height)]; }); })()`);
+await a.evalJs(`document.querySelector('#al-row-notes').scrollIntoView({ block: 'center' })`);
+const placedBefore = await placed();
+S.delay.read = 4000;
+reads = S.ops('read').length;
+await pressed(a, '#al-get-notes');
+await until(a, `!!document.querySelector('#al-down-notes')`, 'the row is downloading');
+eq([await rightOf(a, 'notes'), await inVar(a, '#al-down-notes', '--muted'), (await rights(a)).calendar, (await rights(a)).pager, await J(a, `[document.querySelector('#ao-host').disabled, document.querySelector('#al-folder').disabled, document.querySelector('#ao-add-cancel').disabled]`), JSON.stringify(await placed()) === JSON.stringify(placedBefore)],
+  [['Downloading…', 'words'], true, 'Add (held)', 'Add (held)', [true, true, false], true], 'Add becomes "Downloading…", muted; the other rows\' buttons are held, and so are Host and "From a folder…", while Cancel is not; nothing in the row or under it has moved');
+await both(a, 'list-downloading', '#dlg');
+await until(a, `!!document.querySelector('#ao-ask')`, 'the download is read and the ask is drawn', 15000);
+S.delay.read = 0;
+eq([S.ops('read').length - reads, S.ops('read').at(-1).list, 'path' in S.ops('read').at(-1), (await sentBy(a)).at(-1)], [1, { id: 'notes', version: '1.0.0', size: 4096, sha256: 'a'.repeat(64) }, false, ['read', { host_id: 'studio', list: 'notes' }]],
+  'the page sent POST /api/addons/read { host_id, list: <id> }, and the computer was handed that add-on\'s id, version, size and sum from the board\'s own copy of the list, and no folder');
+eq([await J(a, `[document.querySelector('#ao-ask-name').textContent, document.querySelector('#ao-ask-by').textContent, document.querySelector('#ao-ask-sum').textContent]`), await askLines(a), await J(a, `[...document.querySelectorAll('#ao-ask-fl label')].map((l) => [l.textContent.trim(), l.querySelector('input').checked])`), await askFoot(a)],
+  [['Notes', 'by APPideas · 1.0.0', 'Keep notes beside your floors.'], [THIS, 'Adds tools for your agents', 'Says it connects to example.org'], FLOORS_NONE, [['Cancel', false], ['Choose a floor', true]]],
+  'then the ask, as for a folder: its name, author and version, what it does (on the computer that downloaded it), the floors with none ticked');
+await both(a, 'ask-from-the-list', '#dlg');
+lists = await asked(a, LIST_RX);
+await pressed(a, '#ao-add-cancel');
+await rowsAre(a, 9, 'Cancel in the ask goes back to the list');
+eq([await a.evalJs(`document.getElementById('dlg').open`), await a.evalJs(`document.querySelector('#ao-host').value`), (await rights(a)).notes, await asked(a, LIST_RX) - lists, await rowOf('notes')], [true, 'studio', 'Add', 0, null],
+  'Cancel in the ask goes back to the list as it was (Host too), with nothing added and the list not read again');
+// Cancel while a row is downloading.
+S.delay.read = 2500;
+reads = S.ops('read').length;
+let posted = await posts(a);
+await pressed(a, '#al-get-notes');
+await until(a, `!!document.querySelector('#al-down-notes')`, 'the row is downloading again');
+await pressed(a, '#ao-add-cancel');
+await until(a, `!document.querySelector('#al-down-notes')`, 'Cancel stops waiting for the download');
+eq([await a.evalJs(`document.getElementById('dlg').open`), await rights(a)], [true, { calendar: 'Add', changelog: 'Add', future: '', jira: 'Added', linear: 'Add', notes: 'Add', pager: 'Add', timer: 'Add', weather: 'Add' }], 'Cancel during "Downloading…" abandons the wait: the list stands, and every button is there again');
+await waitFor(() => S.ops('read').length === reads + 1, 'the computer was asked for that download');
+await sleep(3300);
+S.delay.read = 0;
+eq([await has(a, '#ao-ask'), await posts(a) - posted, await rowOf('notes')], [false, 1, null], 'when the computer answers afterwards no ask opens, and nothing was sent for the cancel: the one request is the read that was abandoned');
+// And for real.
+await pressed(a, '#al-get-notes');
+await until(a, `!!document.querySelector('#ao-ask')`, 'the ask again');
+await pressed(a, '#ao-ask-fl input[data-floor="site-rebuild"]');
+await pressed(a, '#ao-add-yes');
+await until(a, `!document.getElementById('dlg').open && !!document.querySelector('#ao-notes.open')`, 'Add closes the ask and the new row is there, open');
+let notes = await rowOf('notes');
+eq([notes.version, notes.host_id, notes.floors, S.ops('add').at(-1).list, S.ops('add').at(-1).expect_id, (await sentBy(a)).at(-1)], ['1.0.0', 'studio', ['site-rebuild'], { id: 'notes', version: '1.0.0', size: 4096, sha256: 'a'.repeat(64) }, 'notes', ['add', { host_id: 'studio', list: 'notes', floors: ['site-rebuild'] }]],
+  'Add in the ask sends POST /api/addons/add { host_id, list: <id>, floors }, and it is added on that computer from its download');
+const NOTES_KEY = 'tok-notes-55ee66ff00-NEVER-ON-THE-PAGE';
+const setNotes = await api('/api/addons/set', { id: 'notes', settings: { folder: 'work', key: NOTES_KEY } });
+if (setNotes.status !== 200) throw new Error(`could not set the notes add-on's settings: ${JSON.stringify(setNotes.body)}`);
+await waitFor(async () => (await rowOf('notes')).settings.find((s) => s.key === 'key')?.set === true, 'its key is kept on its computer');
+
+console.log('\na download that goes wrong: one line under the row\'s summary');
+await openList();
+const noteUnder = (id) => J(a, `(() => { const n = document.querySelector('#al-note-${id}'); if (!n) return null; const s = document.querySelector('#al-sum-${id}').getBoundingClientRect(); const r = n.getBoundingClientRect(); const row = document.querySelector('#al-row-${id}').getBoundingClientRect(); return [[...n.children].map((c) => c.textContent), r.top >= s.bottom && r.bottom <= row.bottom + 0.5 && Math.round(r.left) === Math.round(s.left)]; })()`);
+lists = await asked(a, LIST_RX);
+S.listed.calendar = () => ({ ok: false, error: 'list_unreachable', detail: 'The list answered 404.' });
+await pressed(a, '#al-get-calendar');
+await until(a, `!!document.querySelector('#al-note-calendar')`, 'the failed download is said');
+eq([await noteUnder('calendar'), await inText(a, '#al-note-calendar'), (await rights(a)).calendar, (await listRows(a)).length, await asked(a, LIST_RX) - lists], [[["Studio Mac couldn't download it. Try again."], true], true, 'Add', 9, 0],
+  'the computer could not download it: "Studio Mac couldn\'t download it. Try again." under that row\'s summary, in the text\'s ink, with Add there to press again');
+await both(a, 'list-failed-download', '#dlg');
+S.listed.calendar = () => ({ ok: false, error: 'list_mismatch' });
+S.delay.read = 1500;
+hits = LS.hits.length;
+await pressed(a, '#al-get-calendar');
+await until(a, `!!document.querySelector('#al-down-calendar')`, 'the row is downloading');
+ok(!(await has(a, '#al-note-calendar')), 'and that line is gone at the next press');
+S.delay.read = 0;
+await until(a, `document.querySelector('#al-note-calendar span')?.textContent === "The download doesn't match the list, so it wasn't added."`, 'a download that does not match is said');
+await waitFor(async () => (await asked(a, LIST_RX)) - lists === 1, 'the list is read again');
+await rowsAre(a, 9);
+eq([await noteUnder('calendar'), await asked(a, LIST_RX) - lists, LS.hits.length - hits, await rowOf('calendar')], [[["The download doesn't match the list, so it wasn't added."], true], 1, 2, null],
+  'size or checksum differ: "The download doesn\'t match the list, so it wasn\'t added.", and the list is read again, by the page once (the stand-in was asked twice: for the press, the board having let its copy go at the failure before, and for that read), so the next press meets the list as it is now');
+await both(a, 'list-failed-mismatch', '#dlg');
+// It leaves the list while its row is on screen.
+LS.index = listIndex(NINE.filter((id) => id !== 'calendar'));
+await relist();
+S.listed.calendar = download(LISTED.calendar);
+await pressed(a, '#al-get-calendar');
+await until(a, `!!document.querySelector('#al-gone')`, 'an add-on that left the list is said');
+await rowsAre(a, 8, 'the list is read again, without it');
+eq([await J(a, `(() => { const g = document.querySelector('#al-gone'); return [g.textContent.trim(), g.getBoundingClientRect().bottom <= document.querySelector('#al-rows').getBoundingClientRect().top, g.nextElementSibling.id]; })()`), await inText(a, '#al-gone'), await listRows(a), await has(a, '#al-q'), await has(a, '#al-note-calendar')],
+  [['Calendar is no longer in the list.', true, 'al-box'], true, NINE.filter((id) => id !== 'calendar'), false, false],
+  'it left the list since it was shown: the list is read again, and above it "Calendar is no longer in the list."; eight entries are left, so the search goes');
+await both(a, 'list-gone', '#dlg');
+LS.index = listIndex(NINE);
+// The folder's own causes, word for word: the first through the computer, the rest as the board would answer (given by the check).
+S.listed.linear = () => ({ ok: false, error: 'addon_invalid', detail: 'version is not three numbers, as in 1.2.3.' });
+await pressed(a, '#al-get-linear');
+await until(a, `!!document.querySelector('#al-note-linear')`, 'a download that cannot be read is said');
+eq([(await noteUnder('linear'))?.[0], await has(a, '#al-gone')], [["That add-on can't be read: version is not three numbers, as in 1.2.3."], false], 'it cannot be read: "That add-on can\'t be read: <the fault>." under its row; what was said above the list went at that press');
+S.listed.linear = download(LISTED.linear);
+const LIST_GIVEN = [
+  [409, refusedAs('addon_name_taken', { name: 'Linear issues and cycles' }), ['An add-on called Linear issues and cycles is already added.']],
+  [409, refusedAs('addon_needs_board', { name: 'Linear issues and cycles', needs: '9.1.0' }), ['Linear issues and cycles needs Orchestratinator 9.1 or later.', 'Check for updates']],
+  [409, refusedAs('host_old', { computer: 'Studio Mac' }), ['Studio Mac needs an update.']],
+  [409, refusedAs('no_host', { computer: 'Studio Mac' }), ["Studio Mac isn't connected."]],
+  [409, refusedAs('addon_host_cannot', { computer: 'Studio Mac' }), ["Studio Mac can't run add-ons."]],
+  [504, refusedAs('addon_host_silent'), ["Studio Mac didn't answer. Try again."]],
+  [500, {}, ["That didn't work. Try again."]],
+];
+const listSaid = [];
+for (const [status, body, want] of LIST_GIVEN) {
+  await answerNext(a, '/api\\/addons\\/read/', status, body);
+  await pressed(a, '#al-get-linear');
+  await until(a, `document.querySelector('#al-note-linear span')?.textContent === ${JSON.stringify(want[0])}`, `the line ${JSON.stringify(want[0])}`);
+  listSaid.push((await noteUnder('linear'))[0]);
+}
+eq(listSaid, LIST_GIVEN.map(([, , want]) => want), 'and each other cause has the folder\'s own line, under the row (the answers given by the check): a name that is taken, a newer Orchestratinator needed (with Check for updates), a computer too old, not connected, one that runs no add-ons, one that does not answer, anything else');
+await both(a, 'list-failed-other', '#dlg');
+// The board itself cannot read the list at the press: the list's own state.
+await relist();
+LS.mode = 503;
+await pressed(a, '#al-get-linear');
+await stateIs(a, 'unreachable', 'the board cannot reach the list at Add');
+eq(await listState(a), ['unreachable', "Can't reach the list.", 'Try again', false], 'Add when the board cannot reach the list (409 list_unreachable, no computer named): the list\'s own "Can\'t reach the list." with Try again');
+LS.mode = 'ok';
+await pressed(a, '#al-again');
+await rowsAre(a, 9, 'Try again reads the list');
+await relist();
+LS.mode = 'bad';
+await pressed(a, '#al-get-linear');
+await stateIs(a, 'invalid', 'the board cannot read the list at Add');
+eq(await listState(a), ['invalid', "Can't read the list.", 'Try again', false], 'and when what it reads is not a list (409 list_invalid): "Can\'t read the list." with Try again');
+LS.mode = 'ok';
+await pressed(a, '#al-again');
+await rowsAre(a, 9, 'Try again reads the list');
+
+console.log('\nthe download is gone at Add: fetched again by itself');
+S.listed.pager = download(LISTED.pager);
+await pressed(a, '#al-get-pager');
+await until(a, `!!document.querySelector('#ao-ask')`, 'the ask for Pager');
+await pressed(a, '#ao-ask-fl input[data-floor="site-rebuild"]');
+S.lost = 1;
+S.delay.read = 4000;
+reads = S.ops('read').length;
+let adds = S.ops('add').length;
+await pressed(a, '#ao-add-yes');
+await until(a, `document.querySelector('#ao-add-yes')?.textContent === 'Downloading…'`, 'the ask downloads it again');
+eq(await askFoot(a), [['Cancel', false], ['Downloading…', true]], 'the computer no longer holds the download (addon_changed): the ask\'s button reads "Downloading…" again, held, and Cancel is there');
+await both(a, 'ask-downloading-again', '#dlg');
+await until(a, `!document.getElementById('dlg').open && !!document.querySelector('#ao-pager.open')`, 'it is added', 20000);
+S.delay.read = 0;
+eq([S.ops('read').length - reads, S.ops('add').length - adds, (await sentBy(a)).slice(-3).map(([to, body]) => [to, body.list]), (await rowOf('pager'))?.floors], [1, 2, [['add', 'pager'], ['read', 'pager'], ['add', 'pager']], ['site-rebuild']],
+  'the page read it again by itself, once; the same version with every line as it was shown is added with no second yes, on the floor that was ticked');
+// What comes the second time says more than the person agreed to.
+await openList();
+S.listed.weather = download(LISTED.weather);
+await pressed(a, '#al-get-weather');
+await until(a, `!!document.querySelector('#ao-ask')`, 'the ask for Weather');
+await pressed(a, '#ao-ask-fl input[data-floor="docs-site"]');
+await pressed(a, '#ao-ask-fl input[data-floor="mobile-app"]');
+S.listed.weather = download({ ...LISTED.weather, sites: ['example.org', 'example.net'], ...WINDOW });
+S.lost = 1;
+await pressed(a, '#ao-add-yes');
+await until(a, `!!document.querySelector('#ao-ask .al-new') && document.querySelector('#ao-add-yes')?.textContent === 'Add'`, 'the ask is drawn again', 20000);
+eq([await askLines(a), await J(a, `[...document.querySelectorAll('#ao-ask-does li')].map((l) => !!l.querySelector('.al-new'))`), await J(a, `[...document.querySelectorAll('#ao-ask-does .al-fresh')].map((b) => [b.textContent, getComputedStyle(b).fontWeight])`), await inVar(a, '#ao-ask .al-new', '--accent'),
+  await J(a, `[...document.querySelectorAll('#ao-ask-fl label')].map((l) => [l.textContent.trim(), l.querySelector('input').checked])`), await askFoot(a), await rowOf('weather')],
+  [[THIS, 'Adds tools for your agents', 'Says it connects to example.org, example.net New', 'Adds a window New'], [false, false, true, true], [['example.net', '600']], true,
+    [['All floors', false], ['data-pipeline', false], ['docs-site', true], ['mobile-app', true], ['site-rebuild', false]], [['Cancel', false], ['Add', false]], null],
+  'downloaded again and not what was shown: the ask is drawn again with "New", in the accent colour, on each line that was not there before and the new site last, in semibold; the ticked floors stay ticked, and it waits for Add with nothing added');
+await both(a, 'ask-again-new', '#dlg');
+await pressed(a, '#ao-add-yes');
+await until(a, `!document.getElementById('dlg').open && !!document.querySelector('#ao-weather.open')`, 'Add, pressed for what is now shown, adds it', 20000);
+eq((await rowOf('weather')).floors.slice().sort(), ['docs-site', 'mobile-app'], 'and that Add adds it, on the floors that stayed ticked');
+// Lost a second time; then a second download that fails.
+await openList();
+S.listed.changelog = download(LISTED.changelog);
+await pressed(a, '#al-get-changelog');
+await until(a, `!!document.querySelector('#ao-ask')`, 'the ask for Changelog');
+await pressed(a, '#ao-ask-fl input[data-floor="site-rebuild"]');
+S.lost = 2;
+reads = S.ops('read').length;
+await pressed(a, '#ao-add-yes');
+await until(a, `document.querySelector('#ao-ask-note')?.textContent === "That didn't work. Try again."`, 'lost a second time is said', 20000);
+eq([await J(a, `(() => { const n = document.querySelector('#ao-ask-note').getBoundingClientRect(); return [n.bottom <= document.querySelector('#ao-ask .dlg-foot').getBoundingClientRect().top, n.top >= document.querySelector('#ao-ask-floors').getBoundingClientRect().bottom]; })()`), await inText(a, '#ao-ask-note'), await askFoot(a), S.ops('read').length - reads, await a.evalJs(`document.querySelector('#ao-ask-fl input[data-floor="site-rebuild"]').checked`), await rowOf('changelog')],
+  [[true, true], true, [['Cancel', false], ['Add', false]], 1, true, null],
+  'lost a second time: "That didn\'t work. Try again." above the ask\'s buttons, in the text\'s ink, and Add is there again; the page fetched it again once for that press, and nothing is added');
+await both(a, 'ask-again-lost-twice', '#dlg');
+S.lost = 1;
+S.listed.changelog = () => ({ ok: false, error: 'list_unreachable', detail: 'The list answered 404.' });
+await pressed(a, '#ao-add-yes');
+await until(a, `document.querySelector('#ao-ask-note')?.textContent === "Studio Mac couldn't download it. Try again."`, 'the second download failing is said', 20000);
+eq([await askFoot(a), await rowOf('changelog')], [[['Cancel', false], ['Add', false]], null], 'the second download fails: the list\'s own line for that cause, "Studio Mac couldn\'t download it. Try again.", above the ask\'s buttons, and Add is there again');
+await both(a, 'ask-again-download-failed', '#dlg');
+S.listed.changelog = download(LISTED.changelog);
+await pressed(a, '#ao-add-yes');
+await until(a, `!document.getElementById('dlg').open && !!document.querySelector('#ao-changelog.open')`, 'pressed again, it is fetched and added', 20000);
+ok((await rowOf('changelog'))?.floors?.[0] === 'site-rebuild', 'and Add pressed again fetches it and adds it');
+// Cancel while the ask is downloading.
+await openList();
+S.listed.timer = download(LISTED.timer);
+await pressed(a, '#al-get-timer');
+await until(a, `!!document.querySelector('#ao-ask')`, 'the ask for the timer');
+S.lost = 1;
+S.delay.read = 2500;
+adds = S.ops('add').length;
+posted = await posts(a);
+await pressed(a, '#ao-add-yes');
+await until(a, `document.querySelector('#ao-add-yes')?.textContent === 'Downloading…'`, 'the ask downloads it again');
+await pressed(a, '#ao-add-cancel');
+await until(a, `!!document.querySelector('#ao-add-panel.al') && !document.querySelector('#ao-ask')`, 'Cancel leaves the ask');
+await sleep(3300);
+S.delay.read = 0;
+eq([await a.evalJs(`document.getElementById('dlg').open`), await has(a, '#ao-ask'), await rowOf('timer'), S.ops('add').length - adds, await posts(a) - posted], [true, false, null, 1, 2],
+  'Cancel works during the ask\'s "Downloading…" as it does on the row: back to the list, and when the download comes nothing is added and nothing more is sent (the add that was refused and the read that was abandoned are the two requests)');
+eq(await a.evalJs(`window.__folderSaid`), false, '"That folder has changed" was never said of a download');
+await pressed(a, '#ao-add-cancel');
+await until(a, `!document.getElementById('dlg').open`, 'Cancel in the list closes it');
+
+console.log('\nan update: "Update available", and nothing asked of the list for it');
+const NOTES_11 = { ...LISTED.notes, version: '1.1.0', sites: ['example.org', 'example.net'], ...WINDOW };
+LS.index = listIndex(NINE, { notes: NOTES_11 });
+S.listed.notes = download(NOTES_11);
+await relist();
+if (await has(a, '#ao-body-changelog')) await pressed(a, '#ao-press-changelog');
+await lineIs(a, 'notes', 'site-rebuild on Studio Mac', 15000);
+lists = await asked(a, LIST_RX);
+hits = LS.hits.length;
+const lineSince = Date.now();
+eq([(await rowOf('notes')).update ?? null, await has(a, '#ao-update-notes')], [null, false], 'the list has a newer Notes, and nobody has opened the list since the board let its copy go: the row says nothing of it, and the page does not ask');
+// The list is opened somewhere else: on the app's tab.
+await tab.front();
+await tab.goto(`${base}/?settings=1&section=addons`);
+await until(tab, `document.querySelectorAll('#ao-list > .ao').length === 5`, 'the tab lists the five', 15000);
+await pressed(tab, '#ao-add');
+await rowsAre(tab, 9, 'the list on the tab');
+await a.front();
+await lineIs(a, 'notes', 'Update available', 25000);
+eq([await tone(a, 'notes'), await inVar(a, '#ao-ln-notes', '--muted'), (await rowOf('notes')).update, await has(a, '#ao-body-notes'), LS.hits.length - hits], ['', true, '1.1.0', false, 1],
+  'once the list has been read (opened in another window), the row\'s line is "Update available", muted, in the floors\' place, from `update` on its row in GET /api/addons; the row has not opened for it');
+await a.evalJs(`document.querySelector('#ao-notes').scrollIntoView({ block: 'center' })`);
+await both(a, 'update-available-closed', '#ao-notes');
+await pressed(a, '#ao-press-notes');
+await until(a, `!!document.querySelector('#ao-update-notes')`, 'the open row offers the update');
+eq([await acts(a, 'notes'), (await bodyParts(a, 'notes'))[0]], [['Update to 1.1.0'], 'ao-act'], 'in the open row, first: "Update to 1.1.0"');
+await a.evalJs(`document.querySelector('#ao-notes').scrollIntoView({ block: 'center' })`);
+await both(a, 'update-available-open', '#ao-notes');
+await S.says('notes', { code: 'not_answering' });
+await lineIs(a, 'notes', "Isn't answering");
+eq([await acts(a, 'notes'), await tone(a, 'notes')], [['Try again', 'Update to 1.1.0'], 'bad'], 'a fault\'s line comes first, and "Update to 1.1.0" stands after the state\'s own action, since the update may be the cure');
+await S.says('notes', null);
+await lineIs(a, 'notes', 'Update available', 15000);
+await pressed(a, '#ao-sw-notes');
+await until(a, `document.querySelector('#ao-notes').dataset.state === 'off'`, 'switched off');
+eq(await line(a, 'notes'), '', 'Off still says nothing');
+await pressed(a, '#ao-sw-notes');
+await lineIs(a, 'notes', 'Update available', 25000);
+await sleep(Math.max(0, 11000 - (Date.now() - lineSince)));
+eq(await asked(a, LIST_RX) - lists, 0, `and in all of that (${Math.round((Date.now() - lineSince) / 1000)} s, with the row drawn, opened, at fault, off and on) this page never asked for the list: a row is not a reason to read it`);
+
+console.log('\n"Update to": the ask, with Update and "New"');
+// A download that fails is said beside the button.
+S.listed.notes = () => ({ ok: false, error: 'list_unreachable', detail: 'The list answered 404.' });
+await pressed(a, '#ao-update-notes');
+await until(a, `document.querySelector('#ao-update-said-notes')?.textContent === "Studio Mac couldn't download it. Try again."`, 'the failed download is said beside the button');
+await waitFor(async () => (await rowOf('notes')).update === undefined, 'the board has let its copy of the list go');
+await a.evalJs(`document.getElementById('refresh-now').click()`);
+await sleep(1200);
+eq([await acts(a, 'notes'), await inText(a, '#ao-update-said-notes'), await a.evalJs(`document.querySelector('#ao-update-notes').disabled`), (await sentBy(a)).at(-1)], [['Update to 1.1.0', "Studio Mac couldn't download it. Try again."], true, false, ['read', { host_id: 'studio', list: 'notes' }]],
+  'a download that fails from the row: one line beside the button, in the list\'s words and the text\'s ink; the button stays to press again, though the board no longer names an update (it let its copy of the list go)');
+eq(await line(a, 'notes'), 'Update available', 'and the row\'s line is still "Update available": there still is one (designer, 19479)');
+await a.evalJs(`document.querySelector('#ao-notes').scrollIntoView({ block: 'center' })`);
+await both(a, 'update-failed', '#ao-notes');
+S.listed.notes = download(NOTES_11);
+S.delay.read = 4000;
+reads = S.ops('read').length;
+await pressed(a, '#ao-update-notes');
+await until(a, `document.querySelector('#ao-update-notes')?.textContent === 'Downloading…'`, 'the button reads Downloading…');
+eq([await J(a, `(() => { const b = document.querySelector('#ao-update-notes'); return [b.textContent, b.disabled]; })()`), await has(a, '#ao-update-said-notes')], [['Downloading…', true], false], 'pressed, it reads "Downloading…", and what was said beside it is gone');
+eq(await line(a, 'notes'), 'Update available', 'while it downloads the row\'s line is "Update available" too');
+await a.evalJs(`document.querySelector('#ao-notes').scrollIntoView({ block: 'center' })`);
+await both(a, 'update-downloading', '#ao-notes');
+await until(a, `document.getElementById('dlg').open && !!document.querySelector('#ao-ask')`, 'the update\'s ask opens', 15000);
+S.delay.read = 0;
+eq([await J(a, `[document.querySelector('#ao-ask-name').textContent, document.querySelector('#ao-ask-by').textContent]`), await askLines(a), await J(a, `[...document.querySelectorAll('#ao-ask-does li')].map((l) => !!l.querySelector('.al-new'))`), await J(a, `[...document.querySelectorAll('#ao-ask-does .al-fresh')].map((b) => [b.textContent, getComputedStyle(b).fontWeight])`), await inVar(a, '#ao-ask .al-new', '--accent'), await has(a, '#ao-ask-floors'), await askFoot(a), S.ops('read').length - reads],
+  [['Notes', 'by APPideas · 1.1.0'], [THIS, 'Adds tools for your agents', 'Says it connects to example.org, example.net New', 'Adds a window New'], [false, false, true, true], [['example.net', '600']], true, false, [['Cancel', false], ['Update', false]], 1],
+  'then the ask opens, with Update in place of Add: "New", in the accent colour, on each line the added one did not have (replaces.says), the new site last in semibold, and no floors (it keeps the ones it has)');
+await both(a, 'ask-update-new', '#dlg');
+await pressed(a, '#ao-add-cancel');
+await until(a, `!document.getElementById('dlg').open`, 'Cancel closes an update\'s ask');
+eq([(await rowOf('notes')).version, await a.evalJs(`document.getElementById('settings-dlg').open`)], ['1.0.0', true], 'Cancel there closes it (there is no list behind it), with nothing changed');
+
+console.log('\nits files gone, and it came from the list: "Add again…" downloads it');
+await S.says('notes', { code: 'missing' });
+await lineIs(a, 'notes', 'Its files are missing');
+eq([await acts(a, 'notes'), (await rowOf('notes')).update, (await rowOf('notes')).listed], [['Add again…'], '1.1.0', true], 'the one button is "Add again…", though the list has a newer version: it brings the list\'s, so "Update to" is not drawn beside it');
+S.listed.notes = () => ({ ok: false, error: 'list_unreachable', detail: 'The list answered 404.' });
+S.delay.read = 1500;
+await pressed(a, '#ao-again-notes');
+await until(a, `document.querySelector('#ao-again-notes')?.textContent === 'Downloading…'`, '"Add again…" reads Downloading…');
+eq([await J(a, `[document.querySelector('#ao-again-notes').disabled, document.getElementById('dlg').open]`), (await sentBy(a)).at(-1)], [[true, false], ['read', { host_id: 'studio', list: 'notes' }]], 'pressed, it reads "Downloading…", held; no folder picker opens, and its computer is asked for the list\'s download');
+await until(a, `document.querySelector('#ao-update-said-notes')?.textContent === "Studio Mac couldn't download it. Try again."`, 'the failed Add again is said beside the button', 15000);
+S.delay.read = 0;
+eq([await acts(a, 'notes'), await inText(a, '#ao-update-said-notes'), await line(a, 'notes')], [['Add again…', "Studio Mac couldn't download it. Try again."], true, 'Its files are missing'], 'a failure is the list\'s own line, beside the button, which is there to press again; the row\'s line stays "Its files are missing"');
+await a.evalJs(`document.querySelector('#ao-notes').scrollIntoView({ block: 'center' })`);
+await both(a, 'again-from-list-failed', '#ao-notes');
+S.listed.notes = download(NOTES_11);
+await pressed(a, '#ao-again-notes');
+await until(a, `document.getElementById('dlg').open && !!document.querySelector('#ao-ask')`, 'Add again\'s ask opens', 15000);
+eq([await askFoot(a), await has(a, '#ao-ask-floors'), await J(a, `document.querySelectorAll('#ao-ask .al-new').length`)], [[['Cancel', false], ['Update', false]], false, 2], 'the list has a newer version by now: the ask is the update\'s, with Update and "New" on what it did not have before, and no floors');
+await pressed(a, '#ao-add-cancel');
+await until(a, `!document.getElementById('dlg').open`, 'Cancel closes it');
+await S.says('notes', null);
+await lineIs(a, 'notes', 'Update available', 25000);
+
+console.log('\nthe list and an update on the app\'s tab');
+await tab.front();
+await tab.goto(`${base}/?settings=1&section=addons`);
+await until(tab, `document.querySelectorAll('#ao-list > .ao').length === 5 && document.querySelector('#ao-ln-notes')?.textContent === 'Update available'`, 'the tab lists the five, one with an update', 20000);
+await sleep(600);
+eq([await J(tab, `[...document.querySelectorAll('#ao-list .ao.open')].map((r) => r.id)`), await asked(tab, LIST_RX)], [[], 0], '"Update available" is not a fault: on the app\'s tab no row opens by itself for it, and the tab has not asked for the list');
+await both(tab, 'tab-update-available-closed', '#set-page');
+await pressed(tab, '#ao-press-notes');
+await until(tab, `!!document.querySelector('#ao-update-notes')`, 'the open row on the tab');
+await both(tab, 'tab-update-available-open', '#set-page');
+await pressed(tab, '#ao-press-notes');
+await pressed(tab, '#ao-add');
+await rowsAre(tab, 9, 'the list on the tab');
+await hostOn(tab, 'studio');
+await until(tab, `!document.querySelector('#al-cannot') && !!document.querySelector('#al-get-calendar')`, 'Host on the tab is the computer that downloads');
+eq([await rights(tab), await J(tab, `(() => { const r = document.querySelector('#al-rows'); const cs = getComputedStyle(r); return [!!document.querySelector('#ao-add-panel h3'), cs.overflowY, r.scrollHeight <= r.clientHeight + 1, document.getElementById('dlg').open, !!document.querySelector('#ao-host'), document.activeElement?.id]; })()`)],
+  [{ calendar: 'Add', changelog: 'Added', future: '', jira: 'Added', linear: 'Add', notes: 'Update', pager: 'Added', timer: 'Add', weather: 'Added' }, [false, 'visible', true, false, true, 'al-q']],
+  'on the app\'s tab, one of each row: Add, "Added" (from the list or a folder), Update for the one added from the list that the list has a newer one of, and nothing at the right of the one that needs a newer Orchestratinator; in the page\'s flow with no inner scroll, Host and the search (focused) above');
+await both(tab, 'tab-list-nine', '#set-page');
+// Check for updates under a row, in the app: asked of the app, as the row in Settings asks.
+await tab.evalJs(`window.__realOpen = window.open; window.__appAsked = []; window.open = (...x) => { window.__appAsked.push(x); return null; }; 'ok'`);
+await pressed(tab, '#al-upd-future');
+eq(await J(tab, 'window.__appAsked'), [['/?settings=general&check=1', '_blank']], 'in the app, Check for updates under a row asks the app for its own check (settings=general&check=1) and nothing else');
+await tab.evalJs(`window.open = window.__realOpen; 'ok'`);
+await search(tab, 'no such thing');
+await stateIs(tab, 'nomatch', 'nothing matches on the tab');
+await both(tab, 'tab-list-no-match', '#set-page');
+await search(tab, '');
+await rowsAre(tab, 9);
+await hostOn(tab, 'mini');
+await until(tab, `document.querySelector('#al-cannot > span')?.textContent === 'Mac mini needs an update.'`, 'the tab says the computer needs an update', 25000);
+eq([await J(tab, `[...document.querySelectorAll('#al-cannot > *')].map((c) => c.textContent)`), await rights(tab)], [['Mac mini needs an update.'], { calendar: '', changelog: 'Added', future: '', jira: 'Added', linear: '', notes: 'Update', pager: 'Added', timer: '', weather: 'Added' }],
+  'Host names the computer that does not download: no Add on any row, and Update still there for the one that is on a computer that does, since an update follows the computer the add-on is on');
+await both(tab, 'tab-list-cannot-download', '#set-page');
+// Update from the list's row, with Host on the other computer.
+reads = S.ops('read').length;
+const miniReads = mini.ops('read').length;
+S.delay.read = 4000;
+await pressed(tab, '#al-get-notes');
+await until(tab, `!!document.querySelector('#al-down-notes')`, 'the row is downloading on the tab');
+await both(tab, 'tab-list-downloading', '#set-page');
+await until(tab, `!!document.querySelector('#set-ao-body #ao-ask')`, 'the update\'s ask in the page', 15000);
+S.delay.read = 0;
+eq([(await sentBy(tab)).at(-1), S.ops('read').length - reads, mini.ops('read').length - miniReads, (await askLines(tab))[0], await askFoot(tab), await J(tab, `[...document.querySelectorAll('#ao-ask-does li')].map((l) => !!l.querySelector('.al-new'))`)],
+  [['read', { host_id: 'studio', list: 'notes' }], 1, 0, THIS, [['Cancel', false], ['Update', false]], [false, false, true, true]],
+  'Update on the list\'s row goes to the computer the add-on is on, whatever Host says, and the ask is the update\'s: Update, with "New"');
+await both(tab, 'tab-ask-update-new', '#set-page');
+await pressed(tab, '#ao-add-yes');
+await until(tab, `!document.querySelector('#ao-ask') && !!document.querySelector('#ao-notes.open')`, 'Update is taken', 20000);
+notes = await rowOf('notes');
+eq([notes.version, notes.floors, notes.settings.find((s) => s.key === 'folder')?.value, notes.settings.find((s) => s.key === 'key')?.set, notes.update ?? null, (await sentBy(tab)).at(-1), S.ops('add').at(-1).list?.version],
+  ['1.1.0', ['site-rebuild'], 'work', true, null, ['add', { host_id: 'studio', list: 'notes', id: 'notes' }], '1.1.0'],
+  'Update sends POST /api/addons/add with `id` beside `list`; the row is the new version with its floors, its setting and its saved key kept, and no update left to offer');
+eq([await holds(a, NOTES_KEY), await holds(tab, NOTES_KEY)], [CLEAN, CLEAN], 'and its saved key is nowhere on either page');
+// A download that fails, on the tab; then the list's states (the board's answers given by the check).
+await pressed(tab, '#ao-add');
+await rowsAre(tab, 9, 'the list on the tab again');
+await hostOn(tab, 'studio');
+await until(tab, `!!document.querySelector('#al-get-calendar')`, 'Host on the tab is the computer that downloads');
+S.listed.calendar = () => ({ ok: false, error: 'list_unreachable', detail: 'The list answered 404.' });
+await pressed(tab, '#al-get-calendar');
+await until(tab, `document.querySelector('#al-note-calendar span')?.textContent === "Studio Mac couldn't download it. Try again."`, 'the failed download is said on the tab');
+await both(tab, 'tab-list-failed-download', '#set-page');
+S.listed.calendar = download(LISTED.calendar);
+await pressed(tab, '#ao-add-cancel');
+await until(tab, `!document.querySelector('#ao-add-panel')`, 'Cancel closes the list on the tab');
+const tabStates = [];
+for (const [given, state, name] of [[{ list: null, code: 'list_unreachable' }, 'unreachable', 'tab-list-unreachable'], [{ list: null, code: 'list_invalid' }, 'invalid', 'tab-list-invalid'], [{ list: [], read_at: new Date().toISOString() }, 'empty', 'tab-list-empty']]) {
+  await answerNext(tab, LIST_RX, 200, given);
+  await pressed(tab, tabStates.length ? '#al-again' : '#ao-add');
+  await stateIs(tab, state, `the tab draws the list's ${state} state`);
+  tabStates.push(await listState(tab));
+  await both(tab, name, '#set-page');
+}
+eq(tabStates, [['unreachable', "Can't reach the list.", 'Try again', false], ['invalid', "Can't read the list.", 'Try again', false], ['empty', 'The list is empty.', null, false]], 'on the tab the list\'s states are the same words in the section\'s place (the board\'s answers given by the check)');
+await pressed(tab, '#ao-add-cancel');
+await until(tab, `!document.querySelector('#ao-add-panel')`, 'Cancel closes the list on the tab');
+
+console.log('\nan update with nothing new is added at once, and a newer one this board cannot run');
+await a.front();
+const NOTES_111 = { ...NOTES_11, version: '1.1.1' };
+LS.index = listIndex(NINE, { notes: NOTES_111 });
+S.listed.notes = download(NOTES_111);
+// A window of its view, open across the update: the frame in it is marked.
+const nw = await hooked({ base: `${base}/addon?id=notes` });
+const shownIn = `(() => { const f = document.querySelector('#vw-frame'); return !!f && !f.classList.contains('under'); })()`;
+await until(nw, shownIn, 'the view of Notes 1.1.0 is shown in its window', 20000);
+await nw.evalJs(`document.querySelector('#vw-frame').dataset.was = '1.1.0'; 'ok'`);
+const nwReads = await asked(nw, '/api\\/addons$/');
+await a.front();
+await nw.front();
+await until(nw, `window.__asked.filter((x) => /api\\/addons$/.test(x)).length > ${nwReads}`, 'come back to, the window reads its row again');
+await sleep(600);
+eq(await J(nw, `[document.querySelectorAll('iframe').length, document.querySelector('#vw-frame')?.dataset.was ?? null]`), [1, '1.1.0'], 'a view\'s window that reads its row again at the same version keeps its frame: the view is not started again by a read');
+await a.front();
+const seeUpdate = async (to) => {
+  await relist();
+  await api('/api/addons/list');
+  await a.evalJs(`document.getElementById('refresh-now').click()`);
+  await lineIs(a, 'notes', 'Update available', 25000);
+  if (!(await has(a, '#ao-body-notes'))) await pressed(a, '#ao-press-notes');
+  await until(a, `document.querySelector('#ao-update-notes')?.textContent === 'Update to ${to}'`, `the open row offers ${to}`);
+};
+// A press on its row in Settings fails first, and the update is then made from the list.
+await seeUpdate('1.1.1');
+S.listed.notes = () => ({ ok: false, error: 'list_unreachable', detail: 'The list answered 404.' });
+await pressed(a, '#ao-update-notes');
+await until(a, `!!document.querySelector('#ao-update-said-notes')`, 'the failed download is said on the row');
+S.listed.notes = download(NOTES_111);
+await openList();
+eq((await rights(a)).notes, 'Update', 'the list has a newer one of an add-on added from it: Update at its row\'s right');
+await both(a, 'list-nine', '#dlg');
+// Whether an ask was ever drawn: kept from the press on, so one drawn and put away is seen.
+const watchAsk = (page) => page.evalJs(`window.__sawAsk = false; window.__askWatch?.disconnect(); window.__askWatch = new MutationObserver(() => { if (document.querySelector('#ao-ask')) window.__sawAsk = true; }); window.__askWatch.observe(document.body, { childList: true, subtree: true }); 'ok'`);
+const sawAsk = (page) => page.evalJs('window.__sawAsk');
+await watchAsk(a);
+S.delay.add = 1500;
+posted = await posts(a);
+await pressed(a, '#al-get-notes');
+await waitFor(async () => S.ops('add').at(-1)?.list?.version === '1.1.1', 'the update is being added');
+eq((await rights(a)).notes, 'Downloading…', 'the row reads "Downloading…" until it is added, not only until it is read');
+await until(a, `document.querySelector('#al-added-notes')?.textContent === 'Added'`, 'the row reads Added', 20000);
+S.delay.add = 0;
+eq([await sawAsk(a), await a.evalJs(`document.getElementById('dlg').open`), (await rowOf('notes')).version, await posts(a) - posted, (await sentBy(a)).slice(-2), (await rights(a)).weather],
+  [false, true, '1.1.1', 2, [['read', { host_id: 'studio', list: 'notes' }], ['add', { host_id: 'studio', list: 'notes', id: 'notes' }]], 'Added'],
+  'an update that asks for nothing more is updated by the press: no ask is ever drawn, the list stays with the row reading "Added", and the two requests are the read and the add');
+await both(a, 'list-updated', '#dlg');
+await pressed(a, '#ao-add-cancel');
+await until(a, `!document.getElementById('dlg').open`, 'Cancel closes the list');
+await lineIs(a, 'notes', 'site-rebuild on Studio Mac');
+eq([await has(a, '#ao-update-notes'), await has(a, '#ao-update-said-notes')], [false, false], 'and its row in Settings has let go of what the failed press there had said: no button, no line beside it');
+await until(nw, `(() => { const f = document.querySelector('#vw-frame'); return !!f && f.dataset.was !== '1.1.0'; })()`, 'the window open across the update has a new frame', 20000);
+await nw.front();
+await until(nw, shownIn, 'and the new view is shown', 20000);
+eq(await J(nw, `[document.querySelectorAll('iframe').length, document.querySelector('#vw-frame').dataset.was ?? null, !!document.querySelector('#vw-cover')]`), [1, null, false],
+  'updated while its window is open, the view is made again from what the board holds now: one frame, a new one, and no cover (the old view does not go on running over the new version\'s tools)');
+await nw.close();
+await a.front();
+// From its row in Settings, with the download lost between the read and the add.
+const NOTES_112 = { ...NOTES_111, version: '1.1.2' };
+LS.index = listIndex(NINE, { notes: NOTES_112 });
+S.listed.notes = download(NOTES_112);
+await seeUpdate('1.1.2');
+eq(await acts(a, 'notes'), ['Update to 1.1.2'], 'the next version is offered with nothing beside the button: what the earlier press said does not come back with it');
+const before111 = await rowOf('notes');
+await watchAsk(a);
+S.lost = 1;
+S.delay.add = 1200;
+posted = await posts(a);
+await pressed(a, '#ao-update-notes');
+await waitFor(async () => S.ops('add').at(-1)?.list?.version === '1.1.2', 'the update is being added');
+// Its first check has not come back when it is added: every line the row draws from then on is kept.
+S.state.notes = { code: 'checking' };
+await a.evalJs(`window.__lines = []; window.__lineWatch = new MutationObserver(() => { const r = document.querySelector('#ao-notes'); if (r?.querySelector('#ao-by-notes')?.textContent.startsWith('1.1.2')) window.__lines.push(r.querySelector('#ao-ln-notes').textContent); }); window.__lineWatch.observe(document.querySelector('#set-addons'), { childList: true, subtree: true, characterData: true, attributes: true }); 'ok'`);
+eq([await acts(a, 'notes'), await line(a, 'notes')], [['Downloading…'], 'Update available'], 'pressed on its row in Settings, it reads "Downloading…" until it is added');
+await until(a, `!document.querySelector('#ao-update-notes') && document.querySelector('#ao-notes').textContent.includes('1.1.2')`, 'the row is the new version', 25000);
+S.delay.add = 0;
+await lineIs(a, 'notes', 'Checking…', 6000);
+eq(await J(a, `[...new Set(window.__lines)]`), ['site-rebuild on Studio Mac', 'Checking…'], 'updated, the row never says "Update available" again: its normal line for the first second of its check, then "Checking…"');
+await a.evalJs(`window.__lineWatch.disconnect(); 'ok'`);
+await S.says('notes', null);
+await lineIs(a, 'notes', 'site-rebuild on Studio Mac', 15000);
+const at112 = await rowOf('notes');
+eq([await sawAsk(a), await a.evalJs(`document.getElementById('dlg').open`), (await sentBy(a)).slice(-4).map((x) => x[0]), await posts(a) - posted, at112.version, at112.floors, at112.settings.find((s2) => s2.key === 'folder')?.value, at112.settings.find((s2) => s2.key === 'key')?.set],
+  [false, false, ['read', 'add', 'read', 'add'], 4, '1.1.2', before111.floors, 'work', true],
+  'updated there and then with no ask, its floors, its setting and its saved key kept; a computer that had lost the download fetches it once more by itself');
+eq([await has(a, '#ao-body-notes'), await line(a, 'notes'), await acts(a, 'notes'), await a.evalJs(`document.activeElement?.id`)], [true, 'site-rebuild on Studio Mac', [], 'ao-press-notes'],
+  'the row stays open where it is, "Update available" gives way to its normal line, and the focus is on the row, since the button that was pressed is gone');
+await a.evalJs(`document.querySelector('#ao-notes').scrollIntoView({ block: 'center' })`);
+await both(a, 'updated-at-once', '#ao-notes');
+// Fetched a second time, what came asks for more than the first did: then the ask is drawn after all.
+const NOTES_113 = { ...NOTES_112, version: '1.1.3' };
+const WIDER = { ...NOTES_113, sites: [...NOTES_112.sites, 'example.com'] };
+LS.index = listIndex(NINE, { notes: NOTES_113 });
+S.listed.notes = download(NOTES_113);
+await seeUpdate('1.1.3');
+S.lost = 1;
+S.delay.add = 1200;
+adds = S.ops('add').length;
+await pressed(a, '#ao-update-notes');
+await waitFor(async () => S.ops('add').length > adds, 'the first add is on its way');
+S.listed.notes = download(WIDER);
+await until(a, `document.getElementById('dlg').open && !!document.querySelector('#ao-ask')`, 'the ask opens', 20000);
+S.delay.add = 0;
+eq([await J(a, `[...document.querySelectorAll('#ao-ask-does .al-fresh')].map((b) => b.textContent)`), await askFoot(a), (await rowOf('notes')).version, S.ops('add').length - adds], [['example.com'], [['Cancel', false], ['Update', false]], '1.1.2', 1],
+  'the second download names a site the added one did not have: nothing is added, and the ask opens with "New" on it');
+await both(a, 'ask-update-site', '#dlg');
+await pressed(a, '#ao-add-cancel');
+await until(a, `!document.getElementById('dlg').open`, 'Cancel closes it');
+// Taking something away, and a setting it now needs, are no reason to ask.
+const LESS = { ...NOTES_113, sites: ['example.org'], user_config: { ...NOTES_113.user_config, team: { type: 'string', title: 'Team', required: true } } };
+LS.index = listIndex(NINE, { notes: LESS });
+S.listed.notes = download(LESS);
+await seeUpdate('1.1.3');
+await watchAsk(a);
+await pressed(a, '#ao-update-notes');
+await lineIs(a, 'notes', 'Needs its Team', 25000);
+eq([await sawAsk(a), (await rowOf('notes')).version], [false, '1.1.3'], 'an update that names fewer sites and needs a new setting is added at once too, and its row says "Needs its Team"');
+await both(a, 'updated-needs-setting', '#ao-notes');
+// Its files gone at the version the list has: the same one is put back.
+const keptNotes = await rowOf('notes');
+await S.says('notes', { code: 'missing' });
+if (!(await has(a, '#ao-body-notes'))) await pressed(a, '#ao-press-notes');
+await until(a, `!!document.querySelector('#ao-again-notes')`, 'Add again… for the version the list has', 25000);
+await pressed(a, '#ao-again-notes');
+await until(a, `document.getElementById('dlg').open && !!document.querySelector('#ao-ask')`, 'its ask opens', 15000);
+eq([await askFoot(a), await has(a, '#ao-ask-floors'), await J(a, `document.querySelectorAll('#ao-ask .al-new').length`)], [[['Cancel', false], ['Replace', false]], false, 0], 'the same version as it had: the ask has Replace, no "New" and no floors to choose');
+S.state.notes = undefined;
+await pressed(a, '#ao-add-yes');
+await until(a, `!document.getElementById('dlg').open`, 'Replace is taken', 20000);
+const putBack = await rowOf('notes');
+eq([(await sentBy(a)).at(-1), putBack.version, putBack.floors, putBack.settings.find((s) => s.key === 'folder')?.value, putBack.settings.find((s) => s.key === 'key')?.set, putBack.on], [['add', { host_id: 'studio', list: 'notes' }], '1.1.3', keptNotes.floors, 'work', true, true], 'it is added from the list again, with its floors, its setting and its saved key kept');
+await S.says('notes', null);
+const NOTES_2 = { ...NOTES_111, version: '2.0.0', compatibility: { orchestratinator: '>=9.1.0' } };
+LS.index = listIndex(NINE, { notes: NOTES_2 });
+await relist();
+await openList();
+eq([await rightOf(a, 'notes'), await underOf(a, 'notes'), (await rowOf('notes')).update ?? null], [['Added', 'words'], [], null], 'an added one whose newer version needs a newer Orchestratinator reads "Added", with nothing under it, and its row in Settings is offered no update');
+await pressed(a, '#ao-add-cancel');
+await until(a, `!document.getElementById('dlg').open`, 'Cancel closes the list');
+
+// As it was for the rows that follow: only Jira, and the list as the first rows had it.
+for (const id of ['notes', 'pager', 'weather', 'changelog']) await api('/api/addons/remove', { id });
+await until(a, `document.querySelectorAll('#ao-list > .ao').length === 1`, 'one row left', 15000);
+LS.index = listIndex(EIGHT);
+for (const id of NINE) S.listed[id] = download(LISTED[id]);
+await relist();
+await closeSettings(a);
+await tab.front();
+await tab.goto(`${base}/?settings=1&section=addons`);
+await until(tab, `document.querySelectorAll('#ao-list > .ao').length === 1`, 'the tab has the one row', 15000);
+await a.front();
 
 /* ---------- a call that never comes back, and a removed add-on ---------- */
 
@@ -1937,6 +2910,147 @@ ok(true, 'removed, its window closes by itself');
 await a.evalJs(`document.getElementById('refresh-now').click()`);
 await until(a, `!document.querySelector('#hdr-group [data-addon], #hdr-group [data-hpop="addons"]')`, 'and the header\'s icon goes', 15000);
 eq(await headerKinds(a), before.header, 'with none left the header is as it was');
+
+/* ---------- an add-on on no floor ---------- */
+
+console.log('\nadded before the board\'s first floor');
+// One computer, so a row's line is its floors and nothing after them.
+mini.away = true;
+await waitFor(() => mini.quiet, 'the second stand-in host has stopped asking');
+await sleep(400);
+db.prepare(`UPDATE hosts SET last_seen = datetime('now', '-10 minutes') WHERE host_id = 'mini'`).run();
+// The stand-in host has desks on one of these floors, and a host's sync
+// makes a desk's floor again: it lets them go first, as a person would.
+S.desks = [];
+await S.register();
+for (const c of ['site-rebuild', 'data-pipeline', 'mobile-app', 'docs-site']) {
+  const went = await api('/api/admin/channel/delete', { channel: c, confirm: c });
+  if (went.status !== 200) throw new Error(`the floor ${c} was not deleted: ${JSON.stringify(went.body)}`);
+}
+await waitFor(async () => (await api('/api/addons')).body.can_add.length === 1 && ((await api('/api/state')).body?.channels ?? []).length === 0
+  && db.prepare('SELECT count(*) n FROM personas').get().n === 0, 'the board has one computer and no floor');
+await a.front();
+await a.evalJs(`document.getElementById('refresh-now').click()`);
+await until(a, `!document.querySelector('.channel')`, 'the board view has no floor', 15000);
+await openSettings(a);
+const floorLabels = (page, id) => J(page, `[...document.querySelectorAll('#ao-fl-${id} label')].map((l) => [l.textContent.trim(), l.querySelector('input').checked])`);
+S.pick = { mode: 'chosen', path: '/Users/dana/addons/trello', delay: 300 };
+await pressed(a, '#ao-add');
+await fromFolder(a);
+await until(a, `!!document.querySelector('#ao-ask')`, 'the ask, on a board with no floors');
+eq([await has(a, '#ao-ask-floors'), await J(a, `[...document.querySelectorAll('#ao-ask .dlg-foot button')].map((b) => [b.textContent, b.disabled])`)], [false, [['Cancel', false], ['Add', false]]], 'on a board with no floors the ask draws none, and Add is there');
+await pressed(a, '#ao-add-yes');
+await until(a, `!document.getElementById('dlg').open && !!document.querySelector('#ao-trello.open')`, 'added with no floor');
+await lineIs(a, 'trello', '0 floors', 15000);
+let onNone = await rowOf('trello');
+eq([(await sentBy(a)).at(-1), onNone.floors, onNone.needs_floor ?? null, await tone(a, 'trello'), await has(a, '#ao-f-trello--floors')], [['add', { host_id: 'studio', path: '/Users/dana/addons/trello', floors: [] }], [], null, '', false],
+  'Add sent `floors: []`, and it is on none. With no floor on the board at all the row reads "0 floors", muted, and has no Floors list: there is nothing to choose');
+await closeSettings(a);
+
+console.log('\nthe board\'s first floor is made: "Choose a floor"');
+await makeFloor('first-floor');
+await waitFor(async () => (await rowOf('trello')).needs_floor === true, 'the board says the add-on needs a floor');
+await a.evalJs(`document.getElementById('refresh-now').click()`);
+await until(a, `!!document.querySelector('.channel')`, 'the board view has its floor', 15000);
+await a.evalJs(`document.querySelector('#open-settings').focus(); 'ok'`);
+await openSettings(a);
+await until(a, `!!document.querySelector('#ao-trello.open #ao-f-trello--floors')`, 'the row has opened by itself, with its Floors list', 15000);
+await lineIs(a, 'trello', 'Choose a floor');
+eq([await tone(a, 'trello'), await bodyParts(a, 'trello'), await floorLabels(a, 'trello'), await a.evalJs(`document.querySelector('#ao-trello').contains(document.activeElement)`), (await rowOf('trello')).floors],
+  ['warn', ['Key', 'Secret', 'Floors', 'What it does', 'ao-ft'], [['All floors', false], ['first-floor', false]], false, []],
+  'the row reads "Choose a floor", in caution, in place of "0 floors"; it has opened by itself, with the Floors list (one floor on the board, and the add-on on none) and nothing ticked; no field of the row has taken the focus, and it was put on the new floor by nobody');
+await a.evalJs(`document.querySelector('#ao-trello').scrollIntoView({ block: 'center' })`);
+await both(a, 'needs-floor-open-row', '#ao-trello');
+// On the app's tab a row in need takes the focus to its field: this one has none to take it to.
+await tab.front();
+await tab.goto(`${base}/?settings=1&section=addons`);
+await until(tab, `!!document.querySelector('#ao-trello.open #ao-f-trello--floors')`, 'the row opens by itself on the tab', 15000);
+await sleep(500);
+eq([await line(tab, 'trello'), await tab.evalJs(`document.activeElement === document.body || document.activeElement === null`), await floorLabels(tab, 'trello')], ['Choose a floor', true, [['All floors', false], ['first-floor', false]]],
+  'on the app\'s tab too it opens by itself, and the focus goes nowhere though the row has fields');
+await both(tab, 'tab-needs-floor-open-row', '#set-page');
+await a.front();
+// Every other state's line comes first, Off included.
+await pressed(a, '#ao-sw-trello');
+await until(a, `document.querySelector('#ao-trello').dataset.state === 'off'`, 'switched off');
+eq([await line(a, 'trello'), (await rowOf('trello')).needs_floor ?? null, await has(a, '#ao-f-trello--floors')], ['', null, true], 'Off says nothing, as ever: "Choose a floor" is said only of one that is working (the list is still there to tick)');
+await pressed(a, '#ao-sw-trello');
+await lineIs(a, 'trello', 'Choose a floor', 25000);
+await pressed(a, '#ao-fl-trello input[data-floor="first-floor"]');
+await lineIs(a, 'trello', 'first-floor', 15000);
+await waitFor(() => JSON.stringify(S.synced.trello?.floors) === JSON.stringify(['first-floor']), 'the computer is told the floor', 15000);
+onNone = await rowOf('trello');
+eq([(await sentBy(a)).at(-1), onNone.floors, onNone.needs_floor ?? null, await tone(a, 'trello'), await has(a, '#ao-f-trello--floors'), S.synced.trello.floors],
+  [['set', { id: 'trello', floors: ['first-floor'] }], ['first-floor'], null, '', false, ['first-floor']],
+  'the floor ticked: POST /api/addons/set carries it, the line becomes the floor\'s name, and the computer\'s next sync names that floor (its agents get the tools). With one floor and the add-on on it there is no Floors list');
+
+console.log('\nits only floor is put away, and one other is left');
+await makeFloor('second-floor');
+const away1 = await api('/api/admin/channel/archive', { channel: 'first-floor' });
+if (away1.status !== 200) throw new Error(`the floor was not put away: ${JSON.stringify(away1.body)}`);
+await waitFor(async () => (await rowOf('trello')).needs_floor === true, 'the board says the add-on needs a floor again');
+await a.evalJs(`document.getElementById('refresh-now').click()`);
+await lineIs(a, 'trello', 'Choose a floor', 25000);
+await until(a, `!!document.querySelector('#ao-f-trello--floors') && document.querySelectorAll('#ao-fl-trello label').length === 2`, 'the Floors list is drawn for the floor that is left', 15000);
+eq([await tone(a, 'trello'), await floorLabels(a, 'trello')], ['warn', [['All floors', false], ['second-floor', false]]], 'the same row and the same list: "Choose a floor", and the one floor a person can choose, not ticked');
+await closeSettings(a);
+await openSettings(a);
+await until(a, `!!document.querySelector('#ao-trello.open')`, 'and it opens by itself again', 15000);
+ok(true, 'and at the next opening of Settings the row opens by itself again');
+await pressed(a, '#ao-fl-trello input[data-floor="second-floor"]');
+await waitFor(async () => (await rowOf('trello')).floors.includes('second-floor') && (await rowOf('trello')).needs_floor === undefined, 'the board has it on the floor that was ticked');
+await until(a, `document.querySelector('#ao-ln-trello')?.textContent !== 'Choose a floor'`, 'the row no longer asks for a floor', 15000);
+ok(true, 'ticked onto the floor that is left, it no longer asks for one');
+eq([(await rowOf('trello')).floors.slice().sort(), await line(a, 'trello')], [['first-floor', 'second-floor'], 'second-floor'], 'the board still has it on the floor that was put away, and the row counts only what a person can see ticked: the one floor\'s name, not "2 floors" (designer, 19479)');
+await api('/api/admin/channel/unarchive', { channel: 'first-floor' });
+await a.evalJs(`document.getElementById('refresh-now').click()`);
+await lineIs(a, 'trello', '2 floors', 25000);
+eq(await floorLabels(a, 'trello'), [['All floors', false], ['first-floor', true], ['second-floor', true]], 'that floor back, the add-on is on it again: the other tick had not dropped it');
+await api('/api/admin/channel/archive', { channel: 'first-floor' });
+await a.evalJs(`document.getElementById('refresh-now').click()`);
+await lineIs(a, 'trello', 'second-floor', 25000);
+
+console.log('\na window whose view works on one floor, with none: a cover');
+const viewOn = async (path, floors) => {
+  const r = await api('/api/addons/read', { host_id: 'studio', path });
+  if (r.status !== 200) throw new Error(`could not read ${path}: ${JSON.stringify(r.body)}`);
+  const ad = await api('/api/addons/add', { host_id: 'studio', path, ...(floors === undefined ? {} : { floors }) });
+  if (ad.status !== 200) throw new Error(`could not add ${path}: ${JSON.stringify(ad.body)}`);
+};
+await viewOn('/Users/dana/addons/floor-notes', []);
+await viewOn('/Users/dana/addons/folder-viewer');
+// A view for the whole board whose add-on also gives agents tools: on no
+// floor the board asks a floor of it (the row's "Choose a floor"), and its
+// window is still the whole board's, so it is not covered.
+FOLDERS['/Users/dana/addons/board-tools'] = { manifest: { manifest_version: 1, id: 'board-tools', name: 'Board tools', version: '0.1.0', description: 'A board\'s window, and tools.', author: { name: 'APPideas' },
+  server: { type: 'node', entry_point: 'connector.js', tools: ['list_cards'] }, view: { entry_point: 'view.html', scope: 'board' } }, view: QUIET_VIEW };
+await viewOn('/Users/dana/addons/board-tools', []);
+await waitFor(async () => (await rowOf('floor-notes')).needs_floor === true && (await rowOf('folder-viewer')).state.code === 'ok', 'the board says the floor\'s view needs a floor');
+const nf = await hooked({ base: `${base}/addon?id=floor-notes` });
+await coverIs(nf, "Floor notes isn't on a floor.");
+await nf.evalJs(`window.__appAsked = []; window.open = (...x) => { window.__appAsked.push(x); return null; }; 'ok'`);
+eq([await cover(nf), await nf.evalJs(`document.querySelector('#vw-frame')?.classList.contains('under') ?? true`)], [["Floor notes isn't on a floor.", 'Open Settings'], true], 'a view that works on one floor, its add-on on none: the cover "Floor notes isn\'t on a floor." with Open Settings, and the view is not shown');
+await both(nf, 'window-cover-no-floor');
+await nf.press('#vw-act');
+eq(await J(nf, 'window.__appAsked'), [['./?settings=addons&addon=floor-notes', '_blank']], 'its Open Settings names the add-on, as the other covers\' does');
+const given = await api('/api/addons/set', { id: 'floor-notes', floors: ['second-floor'] });
+if (given.status !== 200) throw new Error(`the view's add-on was not given a floor: ${JSON.stringify(given.body)}`);
+await until(nf, `!document.querySelector('#vw-cover') && !document.querySelector('#vw-frame').classList.contains('under')`, 'given a floor, the cover lifts by itself', 20000);
+ok(true, 'given a floor in Settings, the cover lifts by itself and the view is shown');
+await nf.close();
+const bw = await hooked({ base: `${base}/addon?id=folder-viewer` });
+await until(bw, `!!document.querySelector('#vw-frame') && !document.querySelector('#vw-frame').classList.contains('under')`, 'a board\'s view is shown', 20000);
+eq([await has(bw, '#vw-cover'), (await rowOf('folder-viewer')).floors, (await rowOf('folder-viewer')).needs_floor ?? null], [false, [], null], 'a view for the whole board, on no floor: not covered, and the board asks no floor of it');
+await bw.close();
+await waitFor(async () => (await rowOf('board-tools')).needs_floor === true && (await rowOf('board-tools')).state.code === 'ok', 'the board asks a floor of the board\'s view that has tools');
+const bt = await hooked({ base: `${base}/addon?id=board-tools` });
+await until(bt, `!!document.querySelector('#vw-frame') && !document.querySelector('#vw-frame').classList.contains('under')`, 'a board\'s view whose add-on needs a floor is shown', 20000);
+await sleep(1500);
+eq([await has(bt, '#vw-cover'), await bt.evalJs(`document.querySelector('#vw-frame').classList.contains('under')`), (await rowOf('board-tools')).needs_floor ?? null], [false, false, true],
+  'a view for the whole board whose add-on has tools and is on no floor: the board asks a floor of it, and its window is not covered (the cover is for a view that works on one floor)');
+await bt.close();
+await a.front();
+await closeSettings(a);
 
 const noise = [...a.console(), ...f.console(), ...tab.console()].filter((l) => !/favicon|ERR_CONNECTION|Failed to load resource/.test(l));
 eq(noise, [], 'no console warnings or errors on the board, the floor or the settings page');

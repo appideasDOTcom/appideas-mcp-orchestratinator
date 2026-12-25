@@ -906,6 +906,25 @@ try {
       // A source.json that names another add-on's list entry is no source at all.
       writeFileSync(`${UNIT}/addons/sample/source.json`, JSON.stringify({ list: 'other', version: '1.1.0', sha256: E11.sha256 }));
       eq(ad.sourceOf('sample'), null, 'a source.json that names another id\'s entry is not this one\'s source');
+      // Its folder deleted by hand, then "Add again…".
+      await did('read', { list: E11 });
+      await did('add', { list: E11, expect_id: 'sample' });
+      eq(await save(), [true, SECRET], '(added from the list, its value saved)');
+      const gone = () => rmSync(`${UNIT}/addons/sample`, { recursive: true, force: true });
+      const NOTE = `${UNIT}/addon-sources.json`;
+      eq(JSON.parse(readFileSync(NOTE, 'utf8')), { sample: 'list:sample' }, 'the host notes where an add-on came from, outside its folder');
+      gone();
+      await did('read', { list: E11 });
+      up = await did('add', { list: E11, expect_id: 'sample' });
+      eq([up?.ok, up?.same_source, up?.dropped, (await ad.secrets.get('sample', 'key')).value], [true, true, [], SECRET], 'its folder deleted, and added from the list again: the same source, and its saved value is kept');
+      gone();
+      up = await did('add', { path: `${FIXTURES}/sample`, expect_id: 'sample' });
+      eq([up?.ok, up?.same_source, (await ad.secrets.get('sample', 'key')).value ?? null], [true, false, null], 'its folder deleted, and that id added from somewhere else: another source, and the value is forgotten');
+      eq(Object.keys(JSON.parse(readFileSync(NOTE, 'utf8'))).length === 1 && JSON.parse(readFileSync(NOTE, 'utf8')).sample === ad.sourceOf('sample') && !/^list:/.test(ad.sourceOf('sample')), true, 'and the note is the new source');
+      // The folder says one thing and the note another: the folder's own word is taken.
+      writeFileSync(NOTE, JSON.stringify({ sample: 'list:sample' }));
+      assert(!/^list:/.test(ad.sourceOf('sample')), 'while its folder is there, its own source.json is what counts');
+      ad.noteSource('sample', ad.sourceOf('sample'));
     }
 
     console.log('\nfrom the public list: a fetched folder that is never added');
@@ -1150,6 +1169,24 @@ try {
     let a = await ask('add', { path: `${SRC}/sample-real`, expect_id: 'sample' });
     eq([a?.ok, a?.same_source, a?.dropped], [true, true, []], 'from the same folder: same_source, nothing dropped');
     eq(JSON.parse(readFileSync(SECRETS, 'utf8')), { sample: { key: SECRET } }, 'and its sensitive value is kept');
+    // Its folder deleted while the host runs, and "Try again" pressed.
+    assert(await until(() => Object.keys(lastSet(ALPHA) ?? {}).includes('addon-sample')), '(a desk has its tools)', lastSet(ALPHA));
+    rmSync(`${STORE}/sample`, { recursive: true, force: true });
+    const lost = mark();
+    let c = await ask('check', { id: 'sample' });
+    eq(c?.state, { code: 'missing' }, 'its folder deleted while the host runs: the first check says missing, not that it does not answer');
+    eq(await stateAfter('sample', lost, 'missing'), { code: 'missing' }, 'and the board is told so');
+    assert(await until(() => JSON.stringify(lastSet(ALPHA)) === '{}'), 'and its tools leave the desk');
+    a = await ask('add', { path: `${SRC}/sample-real`, expect_id: 'sample' });
+    eq([a?.ok, a?.same_source, a?.dropped, JSON.parse(readFileSync(SECRETS, 'utf8'))], [true, true, [], { sample: { key: SECRET } }], 'added again from where it came from: the same source, its value kept');
+    // One file of it gone, then put back by hand.
+    const conn = readFileSync(`${STORE}/sample/connector.js`);
+    await until(async () => (await ask('check', { id: 'sample' }))?.state?.code === 'ok');
+    rmSync(`${STORE}/sample/connector.js`);
+    c = await ask('check', { id: 'sample' });
+    writeFileSync(`${STORE}/sample/connector.js`, conn, { mode: 0o600 });
+    const again = await ask('check', { id: 'sample' });
+    eq([c?.state?.code, again?.state?.code], ['missing', 'ok'], 'its connector alone deleted reads missing too, and the file put back is found at the next press');
     const at = mark();
     a = await ask('add', { path: `${SRC}/impostor`, expect_id: 'sample' });
     eq([a?.ok, a?.same_source, a?.dropped], [true, false, ['key']], 'from another folder that claims the id: not the same source, and the key is dropped');
@@ -1259,6 +1296,15 @@ try {
     eq(readdirSync(STORE).sort(), ['sample'], 'takes the others\' files away: a row gone from the board is gone from this computer');
     assert(!existsSync(SECRETS), 'and their sensitive values');
     assert(await until(() => JSON.stringify(lastSet(ALPHA)) === '{}' && JSON.stringify(lastSet(BETA)) === '{}'), 'and their tools from every desk', [lastSet(ALPHA), lastSet(BETA)]);
+    // Its folder deleted, and removed on the board while this computer was away: only the note says it was ever here.
+    await ask('add', { path: `${FIXTURES}/probe`, expect_id: 'probe' });
+    await ask('sync', { addons: [sampleRow, probeRow('')] });
+    await saveSecret('probe', { key: SECRET });
+    assert(await until(() => existsSync(SECRETS) && /probe/.test(readFileSync(SECRETS, 'utf8'))), '(the probe is back, with a value saved)');
+    rmSync(`${STORE}/probe`, { recursive: true, force: true });
+    await sleep(400);   // past NEW_MS: a sync leaves alone what was added a moment before it
+    await ask('sync', { addons: [sampleRow] });
+    assert(!existsSync(SECRETS) && !/probe/.test(readFileSync(`${DATA}/addon-sources.json`, 'utf8')), 'an add-on whose folder was already gone, no longer on the board: its saved value is forgotten all the same');
     // Put back for the rows below.
     await ask('add', { path: `${FIXTURES}/probe`, expect_id: 'probe' });
     const at = mark();

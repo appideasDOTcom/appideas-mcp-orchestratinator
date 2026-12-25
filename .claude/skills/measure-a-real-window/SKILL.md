@@ -109,7 +109,10 @@ desk any more. For a desk, use these:
    Claude Code applies them to its process and a probe has no host to
    decide what is saved, so keep probes to the `get_` kind and
    `mcp_status`; a change of model or effort is measured on a scratch
-   `CLAUDE_CONFIG_DIR`.
+   `CLAUDE_CONFIG_DIR`. So is a probe that sends `mcp_toggle`, which writes
+   the operator's `~/.claude.json`, and one whose MCP server answers 401 with
+   `WWW-Authenticate` (0.20, Stage 0: each left something in the operator's
+   own configuration).
 
    **Signed out, without signing anyone out**: the same with
    `CLAUDE_CONFIG_DIR=<an empty scratch dir>` (and `ANTHROPIC_API_KEY`

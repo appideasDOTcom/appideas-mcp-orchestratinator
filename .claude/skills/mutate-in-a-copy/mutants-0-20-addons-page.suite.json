@@ -1,0 +1,638 @@
+[
+ [
+  "0.20 add-ons: the frame's sandbox gains allow-same-origin",
+  "src/ui/addon.js",
+  "frame.setAttribute('sandbox', 'allow-scripts');",
+  "frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');"
+ ],
+ [
+  "0.20 add-ons: the Content-Security-Policy header dropped from /addon",
+  "src/web.js",
+  "    res.setHeader('Content-Security-Policy', ADDON_PAGE_CSP);\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: the frame given by src (a blob of the same HTML) in place of srcdoc",
+  "src/ui/addon.js",
+  "frame.srcdoc = r.json.html;",
+  "frame.src = URL.createObjectURL(new Blob([r.json.html], { type: 'text/html' }));"
+ ],
+ [
+  "0.20 add-ons: the source check on a message removed",
+  "src/ui/addon.js",
+  "if (!st.frame || e.source !== st.frame.contentWindow) return;",
+  "if (!st.frame) return;"
+ ],
+ [
+  "0.20 add-ons: open without the activation test",
+  "src/ui/addon.js",
+  "    if (ua && !ua.isActive) return;\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: open to a host the add-on did not name opening at once",
+  "src/ui/addon.js",
+  "if (ua && named(host)) { leave(url.href); return; }",
+  "if (ua) { leave(url.href); return; }"
+ ],
+ [
+  "0.20 add-ons: the page's guest test removed (the board's 403 still read)",
+  "src/ui/app.js",
+  "const aoGuest = () => ui.state?.viewer?.role === 'guest';",
+  "const aoGuest = () => false;"
+ ],
+ [
+  "0.20 add-ons: a secret's value left in the field after Save",
+  "src/ui/app.js",
+  "  const value = input.value;\n  if (!value) return;\n  input.value = '';\n",
+  "  const value = input.value;\n  if (!value) return;\n"
+ ],
+ [
+  "0.20 add-ons: open taking an http address",
+  "src/ui/addon.js",
+  "if (url.protocol !== 'https:' || !url.hostname) return;",
+  "if (!url.hostname) return;"
+ ],
+ [
+  "0.20 add-ons: five calls at once in place of four",
+  "src/ui/addon.js",
+  "CALLS_AT_ONCE = 4",
+  "CALLS_AT_ONCE = 5"
+ ],
+ [
+  "0.20 add-ons: a permission for an add-on's tool drawn by its raw name",
+  "src/ui/floor.js",
+  "const addonOf = (perm) => (perm?.addon && typeof perm.addon.name === 'string' && typeof perm.addon.tool === 'string' && typeof perm.tool === 'string' ? perm.addon : null);",
+  "const addonOf = (perm) => null;"
+ ],
+ [
+  "0.20 add-ons: 1.2: the field focused whenever a row opens by itself, from the gear too",
+  "src/ui/app.js",
+  "  if (ao.came || SETTINGS_SECTION === 'addons') ao.focus = aoFieldFor(r);",
+  "  ao.focus = aoFieldFor(r);"
+ ],
+ [
+  "0.20 add-ons: 1.3: the window's Open Settings without the add-on's id",
+  "src/ui/addon.js",
+  "window.open(`./?settings=addons&addon=${encodeURIComponent(ID)}`, '_blank')",
+  "window.open('./?settings=addons', '_blank')"
+ ],
+ [
+  "0.20 add-ons: 1.3: the page ignoring &addon=<id>",
+  "src/ui/app.js",
+  "const SETTINGS_ADDON = (settingsAt || SETTINGS_SECTION === 'addons') ? (new URLSearchParams(location.search).get('addon') || null) : null;",
+  "const SETTINGS_ADDON = null;"
+ ],
+ [
+  "0.20 add-ons: 1.5: an unset choice drawn as a blank line",
+  "src/ui/app.js",
+  ">Not set</option>",
+  "></option>"
+ ],
+ [
+  "0.20 add-ons: 1.6: Remove's hover ink #fff again in a row's foot",
+  "src/ui/styles.css",
+  ".ao-ft .hp-btn.dg:hover:not(:disabled) { background: var(--block); color: var(--on-block); }",
+  ".ao-ft .hp-btn.dg:hover:not(:disabled) { background: var(--block); color: #fff; }"
+ ],
+ [
+  "0.20 add-ons: j: \"None added.\" drawn again",
+  "src/ui/app.js",
+  ".join('')}</div>` : '';\n  return `",
+  ".join('')}</div>` : '<div class=\"muted ao-none\" id=\"ao-none\">None added.</div>';\n  return `"
+ ],
+ [
+  "0.20 add-ons: 2a: the + held with no computer to add on",
+  "src/ui/app.js",
+  "  const can = !ao.add;",
+  "  const can = ao.canAdd.length > 0 && !ao.add;"
+ ],
+ [
+  "0.20 add-ons: 2a: the waiting panel not asked again at a read",
+  "src/ui/app.js",
+  "  if (ao.add?.cannot) aoAddHosts(ao.add);\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 2c: no line of its own for no_host on a save",
+  "src/ui/app.js",
+  "  if (code === 'no_host') return `Not saved. ${c} isn't connected.`;\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 2c: a key the computer's store would not keep, not said",
+  "src/ui/app.js",
+  " else ao.notes.set(rk, 'Not saved. Try again.');",
+  ""
+ ],
+ [
+  "0.20 add-ons: 2c: a plain field not keeping what was typed",
+  "src/ui/app.js",
+  "const shown = ao.typed.has(rk) ? ao.typed.get(rk) : s.value ?? '';",
+  "const shown = s.value ?? '';"
+ ],
+ [
+  "0.20 add-ons: 2c: the line not put away at the next press",
+  "src/ui/app.js",
+  "  if (ao.notes.size) { ao.notes.clear(); aoDraw(); }\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 2c: a switch not taken on a closed row, not said in the row's line",
+  "src/ui/app.js",
+  "const said = open ? null : ao.notes.get(r.id);",
+  "const said = null;"
+ ],
+ [
+  "0.20 add-ons: 2c: no line of its own for no_host on Add",
+  "src/ui/app.js",
+  "  if (c && code === 'no_host') return { text: `${c} isn't connected.` };\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 2d: needs_setting with no field named, an empty line again",
+  "src/ui/app.js",
+  ": 'Needs a setting'",
+  ": ''"
+ ],
+ [
+  "0.20 add-ons: 2f: Check for updates on a host too old whichever computer it is",
+  "src/ui/app.js",
+  "act = aoUpdatesThat(r) ? update : '';",
+  "act = update;"
+ ],
+ [
+  "0.20 add-ons: 2i: no cover for not_answering",
+  "src/ui/addon.js",
+  "    if (s.code === 'not_answering') return { line: `${name} isn't answering.`, act: 'check', word: 'Try again' };\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 2i: the bar saying nothing of an unreachable service",
+  "src/ui/addon.js",
+  "    if (s.code === 'unreachable') return s.host ? `Can't reach ${s.host}` : \"Can't reach its service\";\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 19409 2: the refusal line a <p> again, which the dialog draws muted",
+  "src/ui/app.js",
+  "<div class=\"ao-refusal\" id=\"ao-refusal\"${r ? '' : ' hidden'}>${r ? `<span>${esc(r.text)}</span>${update}` : ''}</div>",
+  "<p class=\"ao-refusal\" id=\"ao-refusal\"${r ? '' : ' hidden'}>${r ? `<span>${esc(r.text)}</span>${update}` : ''}</p>"
+ ],
+ [
+  "0.20 add-ons: 3: the icon back in /api/floor's addons",
+  "src/addons.js",
+  "out.push({ id: r.id, name: r.manifest.name });",
+  "out.push({ id: r.id, name: r.manifest.name, icon: iconUri(r.icon) });"
+ ],
+ [
+  "0.20 add-ons: 3: the popout opened without asking /api/addons for the icons",
+  "src/ui/app.js",
+  "  if (kind === 'addons') hdrIcons();\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 3: the header asking for icons with the popout shut",
+  "src/ui/app.js",
+  "  if (hdr.open === 'addons' && hdr.icons && !hdrIconsOut && parts.addons.some((v) => !hdr.icons.has(v.id))) hdrIcons();",
+  "  if (!hdrIconsOut && parts.addons.some((v) => !hdr.icons?.has(v.id))) hdrIcons();"
+ ],
+ [
+  "0.20 add-ons: 4: a frame that loads a second time is left standing",
+  "src/ui/addon.js",
+  "if (++loads < 2 || st.frame !== frame) return;",
+  "return;"
+ ],
+ [
+  "0.20 add-ons: 5: an option's text drawn as Claude Code words it",
+  "src/ui/floor.js",
+  "<span>${addonOption(clip(o.text, 200), req)}</span>",
+  "<span>${esc(clip(o.text, 200))}</span>"
+ ],
+ [
+  "0.20 add-ons: 6: Settings saying nothing to the other windows after a write",
+  "src/ui/app.js",
+  "function aoTell(id) { try { aoBc?.postMessage({ id: String(id ?? '') }); } catch { /* the clocks still read */ } }",
+  "function aoTell(id) { }"
+ ],
+ [
+  "0.20 add-ons: 6: Settings not reading again when it hears",
+  "src/ui/app.js",
+  "    if (ao.list !== null && aoOnScreen()) aoRead();\n  };",
+  "  };"
+ ],
+ [
+  "0.20 add-ons: 6: the view's window not reading again when it hears",
+  "src/ui/addon.js",
+  "  if (bc) bc.onmessage = () => { lastRead = Date.now(); readRow(); };\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 6: more than the id in the message",
+  "src/ui/app.js",
+  "aoBc?.postMessage({ id: String(id ?? '') });",
+  "aoBc?.postMessage({ id: String(id ?? ''), on: true });"
+ ],
+ [
+  "0.20 add-ons: 7: the pick sent without what it is for",
+  "src/ui/app.js",
+  "body: JSON.stringify({ host_id: a.hostId, for: 'addon', ...(start ? { start } : {}) })",
+  "body: JSON.stringify({ host_id: a.hostId, ...(start ? { start } : {}) })"
+ ],
+ [
+  "0.20 add-ons: 8: no \"Optional\" in an empty field",
+  "src/ui/app.js",
+  "const opt = s.required ? '' : ' placeholder=\"Optional\"';",
+  "const opt = '';"
+ ],
+ [
+  "0.20 add-ons: 8: \"Optional\" in a required field too",
+  "src/ui/app.js",
+  "const opt = s.required ? '' : ' placeholder=\"Optional\"';",
+  "const opt = ' placeholder=\"Optional\"';"
+ ],
+ [
+  "0.20 add-ons: 8: the placeholder's own colour and size taken out",
+  "src/ui/styles.css",
+  ".ao-c .input::placeholder { color: var(--needs-muted); opacity: 1; font-size: inherit; }\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 12: `unsaved` not read on a replacement",
+  "src/ui/app.js",
+  "?.set === true && !(Array.isArray(row.unsaved) && row.unsaved.includes(key));",
+  "?.set === true;"
+ ],
+ [
+  "0.20 add-ons: 13: a permission row's third line through plainWords again",
+  "src/ui/floor.js",
+  "esc(kind === 'permission' ? asAsked(addon ? addonSummary(String(n.text ?? ''), perm) : n.text) : plainWords(n.text))",
+  "esc(plainWords(addon ? addonSummary(String(n.text ?? ''), perm) : n.text, kind === 'permission'))"
+ ],
+ [
+  "0.20 add-ons: 14 F1: \"this computer\" whenever there is one computer",
+  "src/ui/app.js",
+  "out.push(computer && !aoThisComputer(computer, hostId) ? `Runs a program on ${computer}`",
+  "out.push(aoMulti() && computer ? `Runs a program on ${computer}`"
+ ],
+ [
+  "0.20 add-ons: 14 F2: the held Add… answering the pointer",
+  "src/ui/styles.css",
+  ".set-addons .ao-add-word:disabled:hover { border-color: var(--border); color: var(--text); }\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 14 1.2: \"Manage in Settings\" leaving the focus alone",
+  "src/ui/app.js",
+  "else if (act.dataset.section === 'addons') openSettings('addons', null, true);",
+  "else if (act.dataset.section === 'addons') openSettings('addons');"
+ ],
+ [
+  "0.20 add-ons: 14: no line of its own for a floor that is gone",
+  "src/ui/app.js",
+  "return body.floors !== undefined && got.json.field === 'floors' ? 'Not saved. That floor is gone.' : 'Not saved. Try again.';",
+  "return 'Not saved. Try again.';"
+ ],
+ [
+  "0.20 add-ons: 14: \"That floor is gone\" for any refusal of a switch or a floor",
+  "src/ui/app.js",
+  "return body.floors !== undefined && got.json.field === 'floors' ? 'Not saved. That floor is gone.' : 'Not saved. Try again.';",
+  "return 'Not saved. That floor is gone.';"
+ ],
+ [
+  "0.20 add-ons: 14: the floors not read again after a floor is refused",
+  "src/ui/app.js",
+  "    if (body.floors !== undefined && got.json?.code === 'bad_request') tick();\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 14: a row's Try again that got no answer, not said",
+  "src/ui/app.js",
+  "  else if (got.json?.code === 'addon_host_silent' && r) ao.notes.set(`${id}\\n\\ncheck`, `${r.computer} didn't answer. Try again.`);\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 14: that line in the muted ink of \"It said\"",
+  "src/ui/styles.css",
+  ".ao-said.note { color: var(--text); }\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 14: a Remove not taken, not said",
+  "src/ui/app.js",
+  "    ao.notes.set(`${id}\\n\\nremove`, 'Not removed. Try again.');\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 14: no Check for updates in the needs-an-update panel",
+  "src/ui/app.js",
+  "lines.some((l) => l.old && aoUpdatesThat({ computer: l.old }))",
+  "false"
+ ],
+ [
+  "0.20 add-ons: 14: Check for updates in the panel whichever computer needs it",
+  "src/ui/app.js",
+  "lines.some((l) => l.old && aoUpdatesThat({ computer: l.old }))",
+  "lines.some((l) => l.old)"
+ ],
+ [
+  "0.20 add-ons: 15: the page back in sight runs aoShown, as before",
+  "src/ui/app.js",
+  "if (SETTINGS_PAGE && !document.hidden && ui.state) aoBack(); else aoWatch();",
+  "if (SETTINGS_PAGE && !document.hidden && ui.state) aoShown(); else aoWatch();"
+ ],
+ [
+  "0.20 add-ons: 15: back in sight with no row open, nothing opens",
+  "src/ui/app.js",
+  "{ aoWatch(); aoRead(); return; }\n  aoShown();",
+  "{ aoWatch(); aoRead(); return; }\n  aoWatch(); aoRead();"
+ ],
+ [
+  "0.20 add-ons: 1: Search drawn at eight entries, not above eight",
+  "src/ui/app.js",
+  "${all.length > 8 ? `<div class=\"al-q\"",
+  "${all.length >= 8 ? `<div class=\"al-q\""
+ ],
+ [
+  "0.20 add-ons: 1: Host drawn with one computer",
+  "src/ui/app.js",
+  "    ${hosts.length > 1 ? `\n    <label class=\"field\">\n      <span>Host</span>\n      <select id=\"ao-host\" class=\"input\" data-ao=\"host\"${a.down",
+  "    ${hosts.length > 0 ? `\n    <label class=\"field\">\n      <span>Host</span>\n      <select id=\"ao-host\" class=\"input\" data-ao=\"host\"${a.down"
+ ],
+ [
+  "0.20 add-ons: 2: an update's add sent without `id` beside `list`",
+  "src/ui/app.js",
+  "{ list: k.list, ...(k.update ? { id: k.list } : {}) }",
+  "{ list: k.list }"
+ ],
+ [
+  "0.20 add-ons: 2/10: the list read when the section is shown, not only when the list is opened",
+  "src/ui/app.js",
+  "function aoShown() {\n  if (!aoHere()) return;\n",
+  "function aoShown() {\n  if (!aoHere()) return;\n  fetch('./api/addons/list', { cache: 'no-store' }).catch(() => {});\n"
+ ],
+ [
+  "0.20 add-ons: 3: an added one whose newer version needs a newer board says \"Needs…\"",
+  "src/ui/app.js",
+  "  else if (e.added) right = e.update ?",
+  "  else if (e.added && !e.needs) right = e.update ?"
+ ],
+ [
+  "0.20 add-ons: 4: the spinner drawn at once, not after 400 ms",
+  "src/ui/app.js",
+  "pub.slow = true; aoAddDraw(); } }, 400);",
+  "pub.slow = true; aoAddDraw(); } }, 0);"
+ ],
+ [
+  "0.20 add-ons: 5: the list not read again after a refusal that asks for it",
+  "src/ui/app.js",
+  "  if (s.reread) aoListRead(a, { quiet: true }); else aoAddDraw();",
+  "  aoAddDraw();"
+ ],
+ [
+  "0.20 add-ons: 5: a refusal's line still under its row after the next press",
+  "src/ui/app.js",
+  "  if (a && (a.notes.size || a.gone)) { a.notes.clear(); a.gone = null; aoAddDraw(); }",
+  "  if (a && a.gone) { a.gone = null; aoAddDraw(); }"
+ ],
+ [
+  "0.20 add-ons: 6: addon_changed at the ask's Add not answered by a second download",
+  "src/ui/app.js",
+  "  if (k.list && got.json?.code === 'addon_changed') {",
+  "  if (false) {"
+ ],
+ [
+  "0.20 add-ons: 6: the same download asked for a second yes",
+  "src/ui/app.js",
+  "    if (aoAskSig(read.json) !== aoAskSig(k)) {",
+  "    if (true) {"
+ ],
+ [
+  "0.20 add-ons: 7: Add drawn for a computer that does not download",
+  "src/ui/app.js",
+  "  else if (host?.list) right = `<button",
+  "  else if (host) right = `<button"
+ ],
+ [
+  "0.20 add-ons: 7: \"<computer> needs an update.\" not said",
+  "src/ui/app.js",
+  "  const cant = all.length && host && !host.list;",
+  "  const cant = false;"
+ ],
+ [
+  "0.20 add-ons: 8: an update from the list's row sent to the computer Host names",
+  "src/ui/app.js",
+  "  const hostId = update ? (e.added.host_id ?? a.hostId) : a.hostId;",
+  "  const hostId = a.hostId;"
+ ],
+ [
+  "0.20 add-ons: 9: the hint's Off half without the list",
+  "src/ui/app.js",
+  "only when you press Check now or open the list of add-ons.')",
+  "only when you press Check now.')"
+ ],
+ [
+  "0.20 add-ons: 12: \"this computer\" for a computer the board has not marked `here`",
+  "src/ui/app.js",
+  "return ao.canAdd.some((h) => h.host_id === hostId && h.here === true) || (ao.list ?? []).some((r) => r.host_id === hostId && r.here === true);",
+  "return ao.canAdd.some((h) => h.host_id === hostId) || (ao.list ?? []).some((r) => r.host_id === hostId);"
+ ],
+ [
+  "0.20 add-ons: 13: a row's Try again that fails another way, not said",
+  "src/ui/app.js",
+  "  else if (!got.ok && r) ao.notes.set(`${id}\\n\\ncheck`, \"That didn't work. Try again.\");\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 13: a cover's Try again that fails another way says the computer did not answer",
+  "src/ui/addon.js",
+  "`${st.row?.computer ?? ''} didn't answer. Try again.`.trim() : \"That didn't work. Try again.\" };",
+  "`${st.row?.computer ?? ''} didn't answer. Try again.`.trim() : `${st.row?.computer ?? ''} didn't answer. Try again.`.trim() };"
+ ],
+ [
+  "0.20 add-ons: 14: a cover's Turn on that is not taken, not said",
+  "src/ui/addon.js",
+  "    else if (act === 'on' && r && !r.ok) st.unheard = { act, text: 'Not turned on. Try again.' };\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 15: the tab's padding-top 3px again",
+  "src/ui/styles.css",
+  ".set-page #set-body > .set-addons:first-child { padding-top: 2px; margin-inline: 4px; }",
+  ".set-page #set-body > .set-addons:first-child { padding-top: 3px; margin-inline: 4px; }"
+ ],
+ [
+  "0.20 add-ons: 15: the head's row without its 30 px",
+  "src/ui/styles.css",
+  ".set-page #set-body > .set-addons:first-child .set-bld-head { min-height: 30px; }\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 16: the Floors list only with two floors",
+  "src/ui/app.js",
+  "  return all.length === 1 && !r.all_floors && !(r.floors ?? []).includes(all[0].id);\n}",
+  "  return false;\n}"
+ ],
+ [
+  "0.20 add-ons: 16: the Floors list with one floor even when it is on it",
+  "src/ui/app.js",
+  "  return all.length === 1 && !r.all_floors && !(r.floors ?? []).includes(all[0].id);\n}",
+  "  return all.length === 1;\n}"
+ ],
+ [
+  "0.20 add-ons: 17: \"Choose a floor\" not on the row",
+  "src/ui/app.js",
+  "      if (r.needs_floor) return { text: 'Choose a floor', tone: 'warn' };\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 17: a row in need of a floor not opened by itself",
+  "src/ui/app.js",
+  "\n    ?? (ao.list ?? []).find((x) => x.needs_floor === true);",
+  ";"
+ ],
+ [
+  "0.20 add-ons: 18: no cover for a floor's view on no floor",
+  "src/ui/addon.js",
+  "    if (r.needs_floor && r.view?.scope === 'floor') return { line: `${name} isn't on a floor.`, act: 'settings', word: 'Open Settings' };\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: 18: the cover for a board's view too",
+  "src/ui/addon.js",
+  "    if (r.needs_floor && r.view?.scope === 'floor') return",
+  "    if (r.needs_floor) return"
+ ],
+ [
+  "0.20 add-ons: 19b: an `open` acted on under a cover",
+  "src/ui/addon.js",
+  "    if (coverOf()) return;\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: a view whose files are gone keeps its frame",
+  "src/ui/addon.js",
+  "['off', 'needs_board', 'missing'].includes",
+  "['off', 'needs_board'].includes"
+ ],
+ [
+  "0.20 add-ons: an updated add-on's window keeps the old view",
+  "src/ui/addon.js",
+  ".includes(r.state?.code) || other)) dropFrame();",
+  ".includes(r.state?.code))) dropFrame();"
+ ],
+ [
+  "0.20 add-ons: a floor that is put away is counted",
+  "src/ui/app.js",
+  "const on = (r.floors ?? []).filter((f) => names.has(f));",
+  "const on = (r.floors ?? []);"
+ ],
+ [
+  "0.20 add-ons: \"Update available\" only while the board names one",
+  "src/ui/app.js",
+  "if (aoUpdateVer(r)) return { text: 'Update available'",
+  "if (r.update) return { text: 'Update available'"
+ ],
+ [
+  "0.20 add-ons: Add again on a list add-on opens the folder picker",
+  "src/ui/app.js",
+  "const refetch = missing && r.listed === true;",
+  "const refetch = false;"
+ ],
+ [
+  "0.20 add-ons: Update to drawn beside Add again",
+  "src/ui/app.js",
+  "const to = refetch ? null : aoUpdateVer(r);",
+  "const to = aoUpdateVer(r);"
+ ],
+ [
+  "0.20 add-ons: Add again of the same version asks as an update",
+  "src/ui/app.js",
+  "update: !again || read.version !== read.replaces?.version",
+  "update: true"
+ ],
+ [
+  "0.20 add-ons: the scroll bar not in the padding",
+  "src/ui/styles.css",
+  " margin-right: -16px; padding-right: 16px; }",
+  " }"
+ ],
+ [
+  "0.20 add-ons: the summary muted and the placeholder the browser's",
+  "src/ui/styles.css",
+  "line-height: 1.4; color: var(--text); display: -webkit-box",
+  "line-height: 1.4; color: var(--muted); display: -webkit-box"
+ ],
+ [
+  "0.20 add-ons: the placeholder the browser's own grey",
+  "src/ui/styles.css",
+  ".al-q .input::placeholder { color: var(--needs-muted); opacity: 1; }\n",
+  ""
+ ],
+ [
+  "0.20 add-ons: a change to another tick drops the floor that is put away",
+  "src/ui/app.js",
+  "const floors = (r.floors ?? []).filter((f) => f !== box.dataset.floor);",
+  "const floors = (r.floors ?? []).filter((f) => f !== box.dataset.floor && aoBoardFloors().some((x) => x.id === f));"
+ ],
+ [
+  "0.20 add-ons: an update with nothing new still asks",
+  "src/ui/app.js",
+  "  return json.says.some((x) => !had.has(key(x)));",
+  "  return true;"
+ ],
+ [
+  "0.20 add-ons: an update that names a new site is added with no ask",
+  "src/ui/app.js",
+  "  return json.says.some((x) => !had.has(key(x)));",
+  "  return json.says.some((x) => x.kind !== 'site' && !had.has(key(x)));"
+ ],
+ [
+  "0.20 add-ons: an update that asks for more is added with no ask",
+  "src/ui/app.js",
+  "    if (aoAsksMore(json)) return { ask: json };\n",
+  "    if (!again && aoAsksMore(json) && !json.replaces) return { ask: json };\n"
+ ],
+ [
+  "0.20 add-ons: something taken away is a reason to ask",
+  "src/ui/app.js",
+  "  return json.says.some((x) => !had.has(key(x)));",
+  "  return json.says.length !== was.says.length || json.says.some((x) => !had.has(key(x)));"
+ ],
+ [
+  "0.20 add-ons: what is fetched a second time is not held to the test",
+  "src/ui/app.js",
+  "    if (aoAsksMore(json)) return { ask: json };\n",
+  "    if (!again && aoAsksMore(json)) return { ask: json };\n"
+ ],
+ [
+  "0.20 add-ons: a download lost on an update is not fetched again",
+  "src/ui/app.js",
+  "    if (got.json?.code !== 'addon_changed' || again) return { refused: got.json };",
+  "    return { refused: got.json };"
+ ],
+ [
+  "0.20 add-ons: the list's row keeps Update after it is updated",
+  "src/ui/app.js",
+  "added: { version: now.row.version, host_id: now.row.host_id }, update: false } : x));",
+  "added: { version: now.row.version, host_id: now.row.host_id } } : x));"
+ ],
+ [
+  "0.20 add-ons: a row updated at once loses the focus",
+  "src/ui/app.js",
+  "on.id === `ao-update-${id}`)) ao.focus = `ao-press-${id}`;",
+  "on.id === `ao-update-${id}`)) ao.focus = null;"
+ ],
+ [
+  "0.20 add-ons: Add again adds at once",
+  "src/ui/app.js",
+  "  if (read && !again) {\n    const now = await aoUpdateNow(r.host_id, id, read);",
+  "  if (read) {\n    const now = await aoUpdateNow(r.host_id, id, read);"
+ ],
+ [
+  "0.20 add-ons: updated, a row says Update available for the first second of its check",
+  "src/ui/app.js",
+  "  if (ao.line.get(row.id)?.text === 'Update available') ao.line.set(",
+  "  if (false) ao.line.set("
+ ]
+]

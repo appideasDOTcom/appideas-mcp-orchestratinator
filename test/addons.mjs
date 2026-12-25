@@ -14,7 +14,7 @@ import { mkdirSync, rmSync, readFileSync, readdirSync, existsSync } from 'node:f
 import { createServer } from 'node:http';
 import { MANIFEST_VERSION, validateManifest, saysOf, envOf, needsOf, hostOfSite, siteCovers, strictFaults } from '../src/addon-manifest.js';
 import { addonTool, versionAtLeast, needsBoard, ADDONS_SINCE, viewHtml, VIEW_CSP, cleanState } from '../src/addons.js';
-import { LIST_BASE, LIST_PAGE, LIST_KEEP_MS, LIST_MOST, LIST_WAIT_MS, ARCHIVE_MOST, listBase, listEntry, iconInOrder, createAddonList } from '../src/addon-list.js';
+import { LIST_BASE, LIST_PAGE, LIST_KEEP_MS, LIST_MOST, LIST_WAIT_MS, ARCHIVE_MOST, listBase, listEntry, iconInOrder, createAddonList, createDailyRead, LIST_EVERY_MS, LIST_RETRY_MS } from '../src/addon-list.js';
 
 // No row here asks the public list anything: every board and every reader
 // below is given a stand-in on 127.0.0.1 by name, and a name left in this
@@ -292,6 +292,40 @@ console.log('\nthe public list: the index, read');
     const e3 = await reader().entryOf('gone');
     eq([e3, LP.hits.length], [{ gone: true }, 6], 'with no copy held, the one read made for the ask is enough');
 
+    console.log('\nthe public list: read once a day');
+    eq([LIST_EVERY_MS, LIST_RETRY_MS], [86400000, 3600000], 'a day between reads, and an hour after one that failed');
+    LP.hits.length = 0;
+    const day = { wanted: false, at: 0 };
+    const DL = reader({ onRead: (r2) => { day.at = r2.at; }, onDrop: () => { day.at = 0; } });
+    const D = createDailyRead({ list: DL, wanted: () => day.wanted, lastAt: () => day.at, env: {}, now: () => clock.t });
+    const tick = async () => { const went = await D.tick(); return [went, LP.hits.length]; };
+    eq([D.every, D.retry, D.look], [LIST_EVERY_MS, LIST_RETRY_MS, 600000], 'it looks every 10 minutes whether the day is over');
+    eq(await tick(), [false, 0], 'with nothing that wants it, never read: nothing is asked');
+    day.wanted = true;
+    eq(await tick(), [true, 1], 'wanted, and never read: read');
+    clock.t += LIST_EVERY_MS - 1;
+    eq(await tick(), [false, 1], 'a millisecond short of a day: not asked');
+    clock.t += 1;
+    eq(await tick(), [true, 2], 'at a day: read again, whatever copy is held');
+    clock.t += LIST_EVERY_MS / 2;
+    await DL.get();
+    clock.t += LIST_EVERY_MS / 2;
+    eq([...await tick(), LP.hits.length], [false, 3, 3], 'the owner opened the list half a day ago: that read counts, and the daily one waits its day from it');
+    clock.t += LIST_EVERY_MS / 2;
+    LP.mode = 503;
+    eq(await tick(), [true, 4], '(due again, and the list answers 503)');
+    clock.t += LIST_RETRY_MS - 1;
+    eq(await tick(), [false, 4], 'after one that failed, a millisecond short of an hour: not asked');
+    clock.t += 1;
+    LP.mode = 'ok';
+    eq(await tick(), [true, 5], 'at the hour: asked again');
+    eq([...await tick(), day.at === clock.t], [false, 5, true], 'and that one worked, so the next is a day off');
+    day.at = clock.t + LIST_EVERY_MS;
+    eq(await tick(), [true, 6], 'a last read in the future (the clock was put back) is read as none');
+    const short = createDailyRead({ list: DL, wanted: () => false, lastAt: () => 0, env: { ORCH_ADDONS_LIST_EVERY_MS: '5000' } });
+    const none = createDailyRead({ list: DL, wanted: () => false, lastAt: () => 0, env: { ORCH_ADDONS_LIST_EVERY_MS: 'soon' } });
+    eq([[short.every, short.retry, short.look], none.every], [[5000, 5000, 5000], LIST_EVERY_MS], 'ORCH_ADDONS_LIST_EVERY_MS shortens the three together, and a value that is no number is not one');
+
     console.log('\nthe public list: what cannot be read');
     for (const [what, set, want] of [
       ['a 404', () => { LP.mode = 404; }, 'list_unreachable'], ['a 500', () => { LP.mode = 500; }, 'list_unreachable'],
@@ -565,11 +599,16 @@ try {
     eq((await get('/api/addons')).body.can_add, [{ host_id: 'studio', name: 'Studio Mac' }], 'can_add lists neither the older host nor the guest\'s, whatever the guest\'s host said');
     await GH.poll();
     eq(GH.ops(), [], 'and the guest\'s host is sent nothing');
+    // The same for one the service passes on as the owner's.
+    const FAR = makeHost('far-mac', { addons: 1, lists: true, name: 'Far Mac', headers: sign() });
+    hosts.push(FAR);
+    eq((await FAR.register()).status, 200, 'the owner\'s own host, come through the service, registers saying it runs add-ons');
+    eq((await get('/api/addons')).body.can_add.some((h) => h.host_id === 'far-mac'), false, 'and no add-on can be added on it');
     // What the board keeps of each host's word (hosts.addons), read from its file.
     const db = new Database(DB, { readonly: true });
     const kept = Object.fromEntries(db.prepare('SELECT host_id, addons FROM hosts').all().map((r) => [r.host_id, r.addons]));
     db.close();
-    eq(kept, { studio: 1, 'old-mac': 0, 'op_gail~pc': 0 }, 'the capability is kept for the owner\'s host that said it, and never for a guest\'s, whatever it said');
+    eq(kept, { studio: 1, 'old-mac': 0, 'op_gail~pc': 0, 'far-mac': 0 }, 'the capability is kept for the owner\'s host that said it, and never for a guest\'s, whatever it said');
   }
 
   console.log('\nadding it');
@@ -681,6 +720,18 @@ try {
     H.on.secret = H.on.secret0;
     H.state.sample = { code: 'ok' };
     eq((await post('/api/addons/set', { id: 'sample', settings: { token: SECRET } })).body.settings[1].set, true, 'and it is set again once the host takes it');
+    // The door, while a value waits behind it.
+    const knock = async (take, body, headers = {}) => { const r = await fetch(`${B}/api/host/addon-secret`, { method: 'POST', headers: { ...HOSTKEY, ...headers }, body: JSON.stringify({ ...body, take }) }); const t = await r.text(); return [r.status, JSON.parse(t).code, t.includes(SECRET)]; };
+    let far = null;
+    H.on.secret = async (p) => { far = await knock(p.take, { host_id: 'studio' }, sign()); return H.on.secret0(p); };
+    const both = await post('/api/addons/set', { id: 'sample', settings: { token: SECRET } });
+    eq([far, both.status, both.body.unsaved ?? null], [[403, 'host_not_yours', false], 200, null], 'asked for through the service, as the owner, with the right take and the right host: 403, and the host itself still takes it after');
+    let nameless = null;
+    H.on.secret = async (p) => { nameless = await knock(p.take, {}); return H.on.secret0(p); };
+    await post('/api/addons/set', { id: 'sample', settings: { token: SECRET } });
+    eq(nameless, [403, 'host_not_yours', false], 'and one that does not say which host it is gets nothing for the right take');
+    H.on.secret = H.on.secret0;
+    eq((await post('/api/addons/set', { id: 'sample', settings: { token: SECRET } })).body.unsaved ?? null, null, '(and it is saved again)');
     assert(!dbBytes().includes(SECRET) && !log.includes(SECRET), 'still in neither the database nor the log');
   }
 
@@ -1103,6 +1154,7 @@ try {
     const after = (await listed()).find((e) => e.id === 'jira');
     eq([after?.added, after?.update], [{ version: '1.1.0', host_id: 'studio' }, false], 'and the list has no update for it');
     eq('update' in (await jiraRow()), false, 'nor has its row in Settings');
+    eq((await jiraRow()).listed, true, 'a row added from the list says so (listed), which is how "Add again…" knows to download it');
 
     console.log('\nthe public list: the same id from a folder, and the other way round');
     H.folders['/x/jira'] = J('0.9.0');
@@ -1112,6 +1164,7 @@ try {
     eq([af.status, af.body.version, af.body.settings?.map((s2) => [s2.key, s2.set])], [200, '0.9.0', [['site', true], ['token', false], ['limit', false]]], 'replaced from the folder: the sensitive value is dropped');
     const folders = (await listed()).find((e) => e.id === 'jira');
     eq([folders?.added, folders?.update], [{ version: '0.9.0', host_id: 'studio' }, false], 'the list shows it added, and offers no update over a folder\'s copy, older as it is');
+    eq('listed' in (await get('/api/addons')).body.addons.find((x) => x.id === folders.id), false, 'and one added from a folder has no `listed`, though the list has one of its id');
     // One added from a folder is not on a computer by the list's word: a list read goes where it is asked.
     const lr = await post('/api/addons/read', { host_id: 'laptop', list: 'jira' });
     eq([lr.status, lr.body.host_id, lr.body.computer, H2.ops('read').length, lr.body.replaces?.same_source], [200, 'laptop', 'Laptop', 1, false], 'a list read of one that was added from a folder goes to the computer the request names');
@@ -1177,6 +1230,52 @@ try {
     eq(await heres(), [['studio'], ['laptop', 'studio'], ['studio'], 0], 'once the host the app started has registered: `here` on it and its rows');
     await H2.register({ supervisor: 'app' });
     eq((await heres())[0], [], 'two hosts that say an app started them: the board cannot tell which is its own, so neither');
+  }
+
+  console.log('\nthe public list: read once a day by the boards people run, while an add-on from it is there');
+  {
+    const saved = () => { const d = new Database(DB, { readonly: true }); const v = d.prepare(`SELECT value FROM settings WHERE key = 'addons.list'`).get()?.value; d.close(); return v ? JSON.parse(v) : null; };
+    const jiraNow = async () => (await get('/api/addons')).body.addons.find((x) => x.id === 'jira');
+    const again = async (over) => { await down(srv); LS.hits.length = 0; srv = start(over); assert(await up(), `(a board with ${JSON.stringify(over)})`); await H.register(); };
+    const BOX = { ORCH_BOARD_CONTAINER: 'abcdef123456' };
+    const FAST = { ORCH_ADDONS_LIST_EVERY_MS: '1000' };
+    LS.mode = 'ok';
+    LS.index = { index: 1, addons: [ENTRY('jira', '1.0.0'), ENTRY('notes', '1.0.0')] };
+    if (await jiraNow()) await post('/api/addons/remove', { id: 'jira' });
+    await again({ ...BOX, ...FAST });
+    H.run();
+    assert((await get('/api/addons')).body.addons.length > 0, '(add-ons from a folder are there, and none from the list)');
+    await sleep(2600);
+    eq(LS.hits.length, 0, 'none added from the list: a board in a container asks the list nothing, whatever the clock says');
+    H.listed.jira = J();
+    eq(code(await post('/api/addons/read', { host_id: 'studio', list: 'jira' })), [200, null], '(one of the list\'s is read)');
+    const put = await post('/api/addons/add', { host_id: 'studio', list: 'jira', floors: ['alpha'] });
+    eq(code(put), [200, null], '(one is added from the list)');
+    LS.index.addons[0] = ENTRY('jira', '1.1.0', { size: 5000, sha256: 'b'.repeat(64) });
+    eq(await waitFor(async () => (await jiraNow())?.update ?? null, 8000), '1.1.0', 'one added, and a later version published: its row names it, and nobody opened the list');
+    eq([saved()?.entries, Object.keys(saved() ?? {})], [[{ id: 'jira', version: '1.1.0', compatibility: { orchestratinator: '>=0.20.0' } }], ['at', 'entries']], 'what is written down is that add-on\'s line alone, and when it was read');
+    eq((await post('/api/admin/update/settings', { check: false })).status, 200, '(the daily check is switched off)');
+    await sleep(300);
+    let n = LS.hits.length;
+    await sleep(2600);
+    eq([LS.hits.length - n, (await jiraNow())?.update], [0, '1.1.0'], 'with "Check for updates" off the list is not read by the clock, and what was read stands');
+    eq((await get('/api/addons/list')).status, 200, '(the list can still be opened)');
+    await post('/api/admin/update/settings', { check: true });
+    n = LS.hits.length;
+    assert(await waitFor(() => LS.hits.length > n, 8000), 'switched on again, it is read again');
+    await again(BOX);
+    eq([(await jiraNow())?.update, LS.hits.length], ['1.1.0', 0], 'a board that restarts still has the row\'s update, and asks the list nothing for it');
+    await again(FAST);
+    await sleep(2600);
+    eq(LS.hits.length, 0, 'a board started bare is a developer\'s or a suite\'s: not on the clock');
+    await again({ ORCH_BOARD_SUPERVISOR: 'app', ...FAST });
+    assert(await waitFor(() => LS.hits.length > 1, 8000), 'the board the desktop app runs reads it too');
+    // The list no longer has what somebody presses: nothing is offered from that copy.
+    await again(BOX);
+    LS.index = { index: 1, addons: [ENTRY('notes', '1.0.0')] };
+    const pressed = await post('/api/addons/read', { id: 'jira', list: 'jira', host_id: 'studio' });
+    eq([code(pressed), 'update' in (await jiraNow()), saved()], [[409, 'list_gone'], false, null], 'an update pressed after its add-on left the list: list_gone, the row offers nothing, and nothing of that read is kept');
+    await post('/api/addons/remove', { id: 'jira' });
   }
 } finally {
   for (const h of hosts) await h.stop();

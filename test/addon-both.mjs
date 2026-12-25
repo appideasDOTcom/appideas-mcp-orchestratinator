@@ -290,6 +290,16 @@ try {
     e = await entry();
     eq([e?.added, e?.update], [{ version: '1.1.0', host_id: 'both-mac' }, false], 'and the list has no update for it');
 
+    console.log('\nthe public list: its files deleted from the computer');
+    rmSync(`${DATA}/addons/sample`, { recursive: true, force: true });
+    r = await post('/api/addons/check', { id: 'sample' });
+    eq([r.status, r.body.state?.code], [200, 'missing'], 'Try again says at the first press that its files are not there');
+    r = await post('/api/addons/read', { id: 'sample', list: 'sample' });
+    eq([r.status, r.body.settings?.find((x) => x.key === 'key')?.set], [200, true], 'adding it again is read as the same source: its key is still kept');
+    r = await post('/api/addons/add', { id: 'sample', list: 'sample' });
+    eq([r.status, r.body.version, json(`${DATA}/addon-secrets.json`), json(`${DATA}/addon-sources.json`)], [200, '1.1.0', { sample: { key: SECRET } }, { sample: 'list:sample' }], 'added again, with the key it had and the host\'s own note of where it came from');
+    eq(await stateIs('ok'), { code: 'ok' }, 'and it is ok, with nothing typed again');
+
     console.log('\nthe public list: the same id from a folder');
     r = await post('/api/addons/read', { host_id: 'both-mac', path: src });
     eq([r.status, r.body.replaces?.version, r.body.replaces?.same_source, r.body.settings?.find((x) => x.key === 'key')?.set], [200, '1.1.0', false, false], 'a folder that holds its id is read as another source');

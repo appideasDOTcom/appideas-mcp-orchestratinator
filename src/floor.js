@@ -5862,7 +5862,14 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   const addons = createAddons({ store, live, auth, version: boardVersion,
     hostHere: (h) => !live.refused.has(h.host_id) && secondsSince(iso(h.last_seen), Date.now()) < HOST_STALE_SECONDS,
     // Which computer is the board's own (src/updates.js, own): what "this computer" on a page rests on.
-    hostOwn: () => updates?.own?.() ?? null });
+    hostOwn: () => updates?.own?.() ?? null,
+    // The Updates switch turns the list's daily read off too (costmo, 2026-12-24).
+    dailyCheck: () => updates?.settings?.().check !== false });
+  // On the clock for the boards people run: one in a container, and the
+  // desktop app's. Not for one started bare, which is a developer's or a
+  // suite's (startTimer in src/updates.js says why). The app's board checks
+  // for no update of its own, and there is no switch there to turn off.
+  if (updates?.self?.container || updates?.appRun) addons.daily.start();
   live.addons = addons;
   router.use(addons.router);
   // An update's steps arrive as host events (src/updates.js).
@@ -5962,8 +5969,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // words (renameRefusal).
     store.setHostRenames?.(hostId, req.body?.renames === true);
     // `addons`: it runs add-ons (0.20). Kept, and the host told its rows
-    // when it has any; with none, nothing more is asked of it than before.
-    addons.noteHost(hostId, req.body, hostGuest);
+    // when it has any; with none, nothing more is asked of it than before. One
+    // that registers through the service has none, a guest's or not: a
+    // sensitive value is never fetched that way.
+    addons.noteHost(hostId, req.body, req.relay);
     // Its clock (0.17.7, QA's F1): how far ahead of the board's it runs, so a
     // desk's last work and an error read off its transcript, both on its
     // clock, are bounded by its own now (noteWorked). Read on arrival, a

@@ -37,7 +37,7 @@
  */
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { accessSync, chmodSync, constants as fsc, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants as fsc, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -515,15 +515,55 @@ export class Addons {
    * Where an add-on's files were copied from, as kept beside them: a
    * folder's real path, or `list:<id>` for one added from the public list.
    * A path is absolute, so no folder reads as the list.
+   *
+   * When its folder is not there, by the host's own note of it (sources):
+   * an add-on whose files somebody deleted is added again from where it
+   * came from, and without the note its key was forgotten as though it had
+   * come from somewhere else (desktop's walk of tree 6).
    */
   sourceOf(id) {
     const store = this.storeDir();
-    if (!store) return null;
     try {
-      const j = JSON.parse(readFileSync(join(store, id, 'source.json'), 'utf8'));
+      const j = store ? JSON.parse(readFileSync(join(store, id, 'source.json'), 'utf8')) : null;
       if (typeof j?.list === 'string') return j.list === id ? `list:${id}` : null;
-      return typeof j?.path === 'string' ? j.path : null;
-    } catch { return null; }
+      if (j) return typeof j.path === 'string' ? j.path : null;
+    } catch (err) { if (err.code !== 'ENOENT') return null; }
+    const said = this.sources()[id];
+    return typeof said === 'string' ? said : null;
+  }
+
+  /** The file with each add-on's source, beside the host's other files and outside every add-on's own folder. Null on a host with no folder of its own. */
+  sourcesFile() {
+    const { dataDir, configName } = this.opts;
+    return dataDir ? join(dataDir, configName === 'host' ? 'addon-sources.json' : `${configName}.addon-sources.json`) : null;
+  }
+
+  sources() {
+    const file = this.sourcesFile();
+    try { const j = file ? JSON.parse(readFileSync(file, 'utf8')) : null; return isObj(j) ? j : {}; } catch { return {}; }
+  }
+
+  /** Note an add-on's source, or with null let it go; the file goes with its last. */
+  noteSource(id, source) {
+    const file = this.sourcesFile();
+    if (!file) return;
+    const all = this.sources();
+    if ((all[id] ?? null) === source) return;
+    if (source === null) delete all[id]; else all[id] = source;
+    if (Object.keys(all).length) writeJson(file, all); else rmSync(file, { force: true });
+  }
+
+  /**
+   * What is known of an add-on's files, let go when it is no longer so: one
+   * of them has been deleted since they were read, or none were here and
+   * they may be back. Asked before a check, so "Try again" on an add-on
+   * whose folder is gone says that, not that it does not answer.
+   */
+  look(id) {
+    const inst = this.installs.get(id);
+    if (inst === undefined) return;
+    const m = inst?.manifest;
+    if (!inst || ['addon.json', m.server?.entry_point, m.view?.entry_point, m.icon].some((n) => n && !existsSync(join(inst.dir, n)))) this.installs.delete(id);
   }
 
   /* ───────────── from the public list ───────────── */
@@ -767,6 +807,7 @@ export class Addons {
   check(id) {
     if (this.checking.has(id)) return this.checking.get(id);
     const run = (async () => {
+      this.look(id);
       const r = await this.resolve(id);
       // Nothing to start (a setting missing, or a view with no connector): what it is without a check.
       if (!this.startable(r)) return this.stateOf(id, r, { checking: false });
@@ -1232,8 +1273,12 @@ export class Addons {
       mkdirSync(tmp, { mode: 0o700 });
       for (const [name, bytes] of Object.entries(r.files)) writeFileSync(join(tmp, name), bytes, { mode: 0o600 });
       writeJson(join(tmp, 'source.json'), listed ? { list: m.id, version: m.version, sha256: listed.ask.sha256 } : { path: r.source, added_at: new Date().toISOString() });
+      // The old note goes before the files do and the new one comes after
+      // them: a host killed in between has none, which forgets.
+      if (!sameSource) this.noteSource(m.id, null);
       rmSync(dest, { recursive: true, force: true });
       renameSync(tmp, dest);
+      this.noteSource(m.id, r.source);
     } catch (err) {
       rmSync(tmp, { recursive: true, force: true });
       throw err;
@@ -1290,7 +1335,8 @@ export class Addons {
     const store = this.storeDir();
     let held = [];
     try { held = store ? readdirSync(store, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name) : []; } catch { held = []; }
-    for (const name of held) {
+    // And one whose folder is gone but which was here: its saved values are still kept.
+    for (const name of new Set([...held, ...Object.keys(this.sources())])) {
       if (rows.has(name)) continue;
       // A copy an add never finished (the host was killed in it): nothing reads it.
       if (name.startsWith('.')) { rmSync(join(store, name), { recursive: true, force: true }); continue; }
@@ -1365,6 +1411,8 @@ export class Addons {
       // default: one the app named is the app's.
       if (!this.opts.env.ORCH_ADDONS_DIR) { try { if (!readdirSync(store).length) rmdirSync(store); } catch { /* not empty, or gone */ } }
     }
+    // Last, and only once its values are gone: while the note stands, the board's next word on what is added tries again.
+    if (f.ok) this.noteSource(id, null);
     for (const m of [this.rows, this.installs, this.kept, this.rev, this.checked, this.checkedAs, this.said, this.addedAt]) m.delete(id);
     this.differs.delete(id);
     this.waiting.delete(id);

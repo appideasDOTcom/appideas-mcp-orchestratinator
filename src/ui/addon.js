@@ -66,9 +66,10 @@
     init: null,       // what GET /api/addons/view gave to start the view with
     floor: null,      // the floor the picker is on
     frame: null,      // the <iframe>, once there is one
+    madeFor: null,    // the row's version when that frame was made
     ready: false,     // the view has said `ready`
     silent: false,    // READY_MS passed with no word, or the view went somewhere else
-    unheard: null,    // the line under a cover's Try again that the computer did not answer
+    unheard: null,    // { act, text }: the line under a cover's button for a press that was not taken (Try again, Turn on)
     checking: null,   // when the state was first read as checking
     slow: false,      // SPIN_MS passed with no word
     loading: false,   // the view is being fetched
@@ -150,6 +151,11 @@
       return { line: l ? `${name} can't read its saved ${l}.` : `${name} can't read its saved keys.`, act: 'check', word: 'Try again' };
     }
     if (s.code === 'not_answering') return { line: `${name} isn't answering.`, act: 'check', word: 'Try again' };
+    // A view that works on one floor, and the add-on is on none of the
+    // board's (`needs_floor`, said only of a working one): there is no
+    // floor to show it for (designer, 19471). A view for the whole board
+    // needs none, and is not covered for this.
+    if (r.needs_floor && r.view?.scope === 'floor') return { line: `${name} isn't on a floor.`, act: 'settings', word: 'Open Settings' };
     if (st.silent && !st.ready) return { line: `${name} isn't answering.`, act: 'reload', word: 'Reload' };
     return null;
   }
@@ -180,6 +186,19 @@
   function draw() {
     const r = st.row;
     if (!r) return;
+    // An add-on that is not to run at all (off, or one this board is too
+    // old for) has no frame. None is made for it at open (below); one made
+    // before it was turned off went on running under the cover, so it is
+    // taken away here, and made again when the cover lifts, as at open. The
+    // other covering states keep theirs: a state that comes and goes should
+    // not restart a view the person was using.
+    //
+    // Nor has one whose files are gone (`missing`), or whose version is no
+    // longer the one this frame was made from (an update, or added again):
+    // what the board holds now is another view, and the old one went on
+    // running in this window, over the new one's tools, until it was closed.
+    const other = st.madeFor !== null && r.version !== st.madeFor;
+    if (st.frame && (['off', 'needs_board', 'missing'].includes(r.state?.code) || other)) dropFrame();
     // The title is the page's, never the add-on's: the app's bell panel lists
     // this window by it, as "Meetings" and "Meeting room · <floor>" are.
     const fname = st.floor ? floorNameOf(st.floor) : null;
@@ -208,7 +227,7 @@
         const el = document.createElement('div');
         el.className = 'lw-empty';
         el.id = 'vw-cover';
-        el.innerHTML = `<svg class="lw-empty-bell" viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">${GLYPH}</svg><div class="lw-empty-title">${esc(cover.line)}</div><button type="button" class="btn" id="vw-act" data-act="${cover.act}"${st.busy ? ' disabled' : ''}>${esc(cover.word)}</button>${cover.act === 'check' && st.unheard ? `<div class="vw-unheard" id="vw-unheard">${esc(st.unheard)}</div>` : ''}`;
+        el.innerHTML = `<svg class="lw-empty-bell" viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">${GLYPH}</svg><div class="lw-empty-title">${esc(cover.line)}</div><button type="button" class="btn" id="vw-act" data-act="${cover.act}"${st.busy ? ' disabled' : ''}>${esc(cover.word)}</button>${st.unheard && st.unheard.act === cover.act ? `<div class="vw-unheard" id="vw-unheard">${esc(st.unheard.text)}</div>` : ''}`;
         body.append(el);
       }
     }
@@ -237,6 +256,7 @@
     for (const t of st.timers.splice(0)) clearTimeout(t);
     st.frame?.remove();
     st.frame = null;
+    st.madeFor = null;
     st.ready = false;
     st.silent = false;
     st.slow = false;
@@ -279,6 +299,10 @@
       });
       frame.srcdoc = r.json.html;
       st.frame = frame;
+      // By the row's word, not the answer's: the two are read at different
+      // moments, and a frame checked against a version its row has not
+      // reached yet would be dropped and made again until it had.
+      st.madeFor = st.row?.version ?? null;
       body.prepend(frame);
       st.timers.push(setTimeout(() => { if (!st.ready) { st.silent = true; draw(); } }, READY_MS));
     } catch {
@@ -380,6 +404,12 @@
   }
 
   function onOpen(m) {
+    // Under a cover the view is not seen, so nobody can have pressed
+    // anything in it: no window, and no question in the bar. (The page's
+    // own press, on the cover's button or the bar, would otherwise count
+    // for it.) A `call` under a cover is still answered, by the board's
+    // own state.
+    if (coverOf()) return;
     let url;
     try { url = new URL(typeof m.url === 'string' ? m.url : ''); } catch { return; }
     if (url.protocol !== 'https:' || !url.hostname) return;
@@ -468,15 +498,17 @@
     }
     st.busy = true;
     draw();
-    try {
-      const r = act === 'on' ? await postJson('./api/addons/set', { id: ID, on: true })
-        : act === 'check' ? await postJson('./api/addons/check', { id: ID }) : null;
-      // Its computer did not answer: said under the button. One that is away
-      // or too old is answered with that state, and the cover changes to it.
-      if (act === 'check' && r?.json?.code === 'addon_host_silent') st.unheard = `${st.row?.computer ?? ''} didn't answer. Try again.`.trim();
-      // The board's other windows read again at once (app.js, aoBc).
-      if (r?.ok) tellWindows();
-    } catch { /* said by the state, read next */ }
+    // A board that is not reached is a press not taken, like one it refuses.
+    const r = await (act === 'on' ? postJson('./api/addons/set', { id: ID, on: true })
+      : act === 'check' ? postJson('./api/addons/check', { id: ID }) : Promise.resolve(null)).catch(() => ({ ok: false, status: 0, json: {} }));
+    // Said under the button. Try again: its computer did not answer, or it
+    // failed some other way. (One that is away or too old is answered with
+    // that state, and the cover changes to it.) Turn on: the board did not
+    // take it (designer, 19467).
+    if (act === 'check' && r && !r.ok) st.unheard = { act, text: r.json?.code === 'addon_host_silent' ? `${st.row?.computer ?? ''} didn't answer. Try again.`.trim() : "That didn't work. Try again." };
+    else if (act === 'on' && r && !r.ok) st.unheard = { act, text: 'Not turned on. Try again.' };
+    // The board's other windows read again at once (app.js, aoBc).
+    if (r?.ok) tellWindows();
     st.busy = false;
     await readRow();
     draw();

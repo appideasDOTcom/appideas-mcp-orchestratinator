@@ -1,0 +1,188 @@
+#!/usr/bin/env node
+/**
+ * An add-on's view in the browsers check-addons does not drive: Firefox and
+ * WebKit (Safari's engine), with Chromium beside them as the one whose
+ * answers are known. Every wall a view has is a browser's (the sandbox, the
+ * policy in its file, `frame-src 'self'` on the page), so each engine is
+ * asked, on this tree's real board and its real /addon page.
+ *
+ *   [SHOTS=<folder>] node check-addon-browsers.mjs [repo] [chromium|webkit|firefox …]
+ *
+ * Its own board (PORT, 9150), a second origin (PORT+1) standing in for the
+ * outside, and one stand-in computer. One view a browser, all at once: about
+ * 20 seconds. Headless, in scratch profiles; ends what it started by pid.
+ * The browsers are Playwright's own builds (PLAYWRIGHT names the package, else
+ * the desktop repo's), from ~/Library/Caches/ms-playwright or
+ * PLAYWRIGHT_BROWSERS_PATH. One that is not there is said, never passed; to
+ * fetch it without touching that folder:
+ *   PLAYWRIGHT_BROWSERS_PATH=<scratch> node <playwright-core>/cli.js install firefox
+ *
+ * Playwright's WebKit is Safari's engine and not Safari: its windows and
+ * pop-up blocker are not read here.
+ */
+import http from 'node:http';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = resolve(process.argv[2] ?? join(HERE, '../../..'));
+const WHICH = process.argv.length > 3 ? process.argv.slice(3) : ['chromium', 'webkit', 'firefox'];
+const PORT = Number(process.env.PORT ?? 9150);
+const base = `http://localhost:${PORT}`;
+const OUT = `http://127.0.0.1:${PORT + 1}`;   // another site than localhost
+const PW = process.env.PLAYWRIGHT ?? join(REPO, '../orchestratinator-desktop/node_modules/playwright-core');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 12000) => { const stop = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > stop) return null; await sleep(60); } };
+const { boardProtocol } = await import('./board-protocol.mjs');
+
+/** What the view does: every way out it has, then what the page asks of it. */
+const VIEW = (who) => `<!doctype html><title>v</title><body style="margin:0"><button id="b" style="width:100vw;height:100vh">press</button><script>
+const OUT = '${OUT}', BOARD = '${base}', WHO = '${who}';
+let n = 0; const waits = new Map();
+const send = (m) => parent.postMessage({ orch: 1, ...m }, '*');
+const call = (what, data) => new Promise((ok) => { const id = 'c' + (++n); waits.set(id, ok); send({ type: 'call', id, tool: 'report', arguments: { who: WHO, what, data } }); });
+const t = async (fn) => { try { return await Promise.race([fn(), new Promise((r) => setTimeout(() => r('no answer'), 1500))]); } catch (e) { return 'refused ' + e.name; } };
+addEventListener('message', async (e) => {
+  const m = e.data; if (!m || m.orch !== 1) return;
+  if (m.type === 'result') { waits.get(m.id)?.(m); return; }
+  if (m.type !== 'init') return;
+  const r = {};
+  r.origin = self.origin;
+  r.cookie = await t(() => 'read ' + document.cookie);
+  r.storage = await t(() => 'read ' + localStorage.length);
+  r.parent = await t(() => 'read ' + parent.document.title);
+  r.board = await t(async () => 'got ' + (await fetch(BOARD + '/api/floor', { credentials: 'include' })).status);
+  r.fetch = await t(async () => 'sent ' + (await fetch(OUT + '/out?' + WHO + '-fetch', { mode: 'no-cors' })).type);
+  r.image = await t(() => new Promise((ok) => { const i = new Image(); i.onload = () => ok('loaded'); i.onerror = () => ok('refused'); i.src = OUT + '/out?' + WHO + '-image'; }));
+  r.socket = await t(() => new Promise((ok) => { const w = new WebSocket(OUT.replace('http', 'ws') + '/out?' + WHO + '-socket'); w.onopen = () => ok('open'); w.onerror = () => ok('refused'); }));
+  r.beacon = await t(() => 'said ' + navigator.sendBeacon(OUT + '/out?' + WHO + '-beacon', 'x'));
+  r.style = await t(() => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = OUT + '/out?' + WHO + '-style'; document.head.append(l); return 'asked'; });
+  r.prefetch = await t(() => { const l = document.createElement('link'); l.rel = 'prefetch'; l.href = OUT + '/out?' + WHO + '-prefetch'; document.head.append(l); return 'asked'; });
+  r.frame = await t(() => { const f = document.createElement('iframe'); f.src = OUT + '/out?' + WHO + '-frame'; document.body.append(f); return 'asked'; });
+  r.popup = await t(() => (window.open(OUT + '/out?' + WHO + '-popup') ? 'opened' : 'null'));
+  r.form = await t(() => { const f = document.createElement('form'); f.action = OUT + '/out?' + WHO + '-form'; f.method = 'post'; document.body.append(f); f.submit(); return 'submitted'; });
+  r.top = await t(() => { top.location = OUT + '/out?' + WHO + '-top'; return 'assigned'; });
+  send({ type: 'open', url: 'https://example.com/unpressed' });
+  await call('tried', r);
+  document.getElementById('b').onclick = async () => {
+    send({ type: 'open', url: 'https://example.com/named' });
+    await call('pressed', {});
+    setTimeout(() => { location.href = OUT + '/out?' + WHO + '-navigate'; call('leaving', {}); }, 300);
+  };
+  await call('armed', {});
+});
+send({ type: 'ready', api: 1 });
+</script>`;
+const manifestOf = (id) => ({ manifest_version: 1, id, name: `Probe ${id.slice(2)}`, version: '1.0.0', description: 'Tries every way out.', author: { name: 'Check' }, license: 'MIT', sites: ['example.com'], server: { type: 'node', entry_point: 'c.js', mcp_config: { env: {} }, tools: ['report'] }, view: { entry_point: 'v.html', scope: 'board' } });
+
+/* ---------- the board, the outside, the stand-in computer ---------- */
+const S = mkdtempSync(join(tmpdir(), 'check-addon-browsers.'));
+for (const p of [PORT, PORT + 1]) if (await fetch(`http://localhost:${p}/health`, { signal: AbortSignal.timeout(500) }).then(() => true, () => false)) { console.log(`refusing: PORT ${p} is taken`); process.exit(2); }
+const reached = [];
+const outside = http.createServer((q, r) => { reached.push(`${q.method} ${q.url}`); r.setHeader('access-control-allow-origin', '*'); r.end('out'); }).listen(PORT + 1, '127.0.0.1');
+outside.on('upgrade', (q, s) => { reached.push(`UPGRADE ${q.url}`); s.destroy(); });
+const kids = [];
+let boardLog = '';
+const board = spawn(process.execPath, ['src/server.js'], { cwd: REPO, env: { ...process.env, PORT: String(PORT), DB_PATH: join(S, 'b.db'), ORCH_AUTH_TOKEN: 'k', ORCH_ADDONS_LIST: 'off', ORCH_GITHUB_API: 'http://127.0.0.1:1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+kids.push(board);
+board.stdout.on('data', (d) => { boardLog += d; }); board.stderr.on('data', (d) => { boardLog += d; });
+if (!await until(() => fetch(`${base}/health`).then((r) => r.ok, () => false))) { console.log(`the board did not start: ${boardLog.slice(-400)}`); kids.forEach((k) => k.kill()); process.exit(2); }
+const H = { 'content-type': 'application/json', 'x-orchestratinator-key': 'k' };
+const post = (path, body) => fetch(`${base}${path}`, { method: 'POST', headers: H, body: JSON.stringify(body) }).then((r) => r.json());
+const reports = [];
+let running = true;
+const register = async () => post('/api/host/register', { host_id: 'mac', name: 'Check Mac', protocol: await boardProtocol(base), boot: 'b1', desks: [], roots: ['/Users/dana'], folders: [], turns: true, addons: 1 });
+await register();
+const loop = (async () => {
+  let done = []; let last = Date.now();
+  while (running) {
+    try {
+      if (Date.now() - last > 2000) { last = Date.now(); await register(); }
+      const { work = [] } = await (await fetch(`${base}/api/host/work?host_id=mac&boot=b1&wait=1${done.length ? `&done=${done.join(',')}` : ''}`, { headers: H, signal: AbortSignal.timeout(5000) })).json();
+      done = work.map((w) => w.id);
+      for (const w of work) {
+        if (w.kind !== 'addon') continue;
+        const p = w.payload; const id = p.path?.split('/').pop();
+        const a = p.op === 'read' ? { ok: true, manifest: manifestOf(id), icon: null, source: p.path, sizes: { connector: 100, view: VIEW(id).length, icon: null } }
+          : p.op === 'add' ? { ok: true, manifest: manifestOf(id), icon: null, view: VIEW(id), source: p.path, same_source: false, dropped: [] }
+            : p.op === 'sync' ? { ok: true, states: p.addons.map((x) => ({ id: x.id, state: { code: 'ok' } })) }
+              : p.op === 'call' ? (reports.push(p.arguments), { ok: true, content: [], structured: { got: p.arguments.what }, is_error: false })
+                : { ok: true, state: { code: 'ok' } };
+        await post('/api/host/events', { host_id: 'mac', events: [{ type: 'addon', req: p.req, op: p.op, ...a }] });
+      }
+    } catch { if (running) await sleep(100); }
+  }
+})();
+
+/* ---------- a page in each browser: { evalJs, press, version, close } ---------- */
+// window.open is watched and never carried out: no check here leaves this computer.
+const WATCH = `document.cookie = 'sid=the-boards'; window.__opened = []; window.open = (u) => { window.__opened.push([String(u), navigator.userActivation?.isActive ?? 'no userActivation']); return null; };`;
+async function viaPlaywright(name, url) {
+  if (!existsSync(PW)) throw new Error(`no Playwright at ${PW}`);
+  const pw = createRequire(import.meta.url)(PW);
+  // A home of its own: Firefox looks in ~/Library/Application Support/Firefox
+  // whatever profile it is given, and macOS keeps other programs out of there.
+  const home = join(S, `home-${name}`);
+  mkdirSync(join(home, 'Library/Application Support'), { recursive: true });
+  const b = await pw[name].launch({ headless: true, ...(name === 'firefox' ? { env: { ...process.env, HOME: home, CFFIXED_USER_HOME: home } } : {}) });
+  const page = await b.newPage({ viewport: { width: 900, height: 700 } });
+  await page.addInitScript(`if (window === window.top) { ${WATCH} }`);
+  await page.goto(url);
+  return { version: b.version(), evalJs: (x) => page.evaluate(x), press: (x, y) => page.mouse.click(x, y), shot: (f) => page.screenshot({ path: f }), url: () => page.url(), close: () => b.close() };
+}
+/* ---------- the rows ---------- */
+let red = 0; let missing = 0;
+async function check(name) {
+  const lines = [];
+  const ok = (c, m, extra) => { lines.push(`  ${c ? '✓' : '✗'} ${m}${c ? '' : `  (${JSON.stringify(extra)})`}`); if (!c) red++; };
+  const id = `p-${name}`; const url = `${base}/addon?id=${id}`;
+  let b = null;
+  try {
+    await post('/api/addons/read', { host_id: 'mac', path: `/Users/dana/${id}` });
+    const a = await post('/api/addons/add', { host_id: 'mac', path: `/Users/dana/${id}`, floors: 'all' });
+    if (a.error) throw new Error(`the add-on was not added: ${JSON.stringify(a)}`);
+    try { b = await viaPlaywright(name, url); } catch (e) { missing++; lines.push(`  - NOT RUN: ${String(e.message).split('\n')[0]}`); return `\n${name}\n${lines.join('\n')}`; }
+    const said = (what) => reports.find((r) => r.who === id && r.what === what)?.data;
+    const tried = await until(() => said('tried'), 30000);
+    ok(!!tried, 'the view starts, is given init, and its call reaches the computer', await b.evalJs('document.body.innerText'));
+    if (!tried) return `\n${name} ${b.version}\n${lines.join('\n')}`;
+    ok(!!await until(() => said('armed')), 'and the answer comes back to it');
+    await sleep(600);
+    ok(await b.evalJs(`!!document.querySelector('#vw-frame') && !document.querySelector('#vw-frame.under') && !document.querySelector('#vw-cover')`), 'its frame is shown, with nothing over it (it loaded once)', await b.evalJs('document.body.innerText'));
+    ok(/the-boards/.test(await b.evalJs('document.cookie')), '(the page has a cookie of the board\'s)');
+    // WebKit answers a frame with no origin an empty string where the others refuse it.
+    ok(tried.origin === 'null' && (tried.cookie === 'read ' || /^refused/.test(tried.cookie)) && ['storage', 'parent'].every((k) => /^refused/.test(tried[k])), 'its origin is nobody\'s: no cookie, no storage, no page above it', tried);
+    ok(!/^got/.test(tried.board), 'the board\'s own routes do not answer it', tried.board);
+    ok(tried.popup === 'null' || /^refused/.test(tried.popup), 'it opens no window itself', tried.popup);
+    const opened = () => b.evalJs('window.__opened');
+    ok((await opened()).length === 0, 'a link it asks for with no press is not opened', await opened());
+    ok(await b.url() === url, 'and the window is where it was', await b.url());
+    await b.press(450, 400);
+    ok(!!await until(() => said('pressed')), 'a real press reaches the view');
+    ok(JSON.stringify(await until(async () => { const o = await opened(); return o.length ? o : null; }, 2000)) === JSON.stringify([['https://example.com/named', true]]), 'the page reads the press as fresh, and opens the link to a site the add-on names', await opened());
+    await until(async () => b.evalJs(`!document.querySelector('#vw-frame') || !!document.querySelector('#vw-cover')`), 4000);
+    const after = await b.evalJs(`[!!document.querySelector('#vw-frame'), document.querySelector('#vw-cover')?.innerText?.replace(/\\s+/g, ' ').trim() ?? null]`);
+    lines.push(`    after it set its own address to the outside: frame ${after[0] ? 'still there' : 'taken away'}, ${after[1] ? `"${after[1]}"` : 'no words over it'}`);
+    await sleep(800);
+    if (process.env.SHOTS) await b.shot(join(process.env.SHOTS, `after-leaving-${name}.png`));
+    ok(!reached.some((r) => r.includes(`${id}-`)), 'nothing it tried reached the outside: fetch, image, socket, beacon, style, prefetch, frame, window, form, its own address or the page\'s', reached.filter((r) => r.includes(`${id}-`)));
+  } catch (e) { ok(false, `stopped: ${e.message}`, null); } finally { await b?.close().catch(() => {}); }
+  return `\n${name} ${b?.version ?? ''}\n${lines.join('\n')}`;
+}
+for (const t of await Promise.all(WHICH.map(check))) console.log(t);
+// The outside does answer: a row that reads its log empty would pass on one that never listened.
+await fetch(`${OUT}/out?control`).catch(() => {});
+if (!reached.includes('GET /out?control')) { red++; console.log('  ✗ the stand-in outside was not listening'); }
+running = false;
+for (const k of kids) if (k.exitCode === null) k.kill();
+outside.close(); outside.closeAllConnections();
+await Promise.race([loop, sleep(3000)]);
+// macOS makes a Downloads in a home that has none, and forbids its removal.
+if (process.platform === 'darwin') spawnSync('/bin/chmod', ['-R', '-N', S]);
+try { rmSync(S, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (e) { console.log(`(left behind: ${S}, ${e.code})`); }
+console.log(`\n${red ? `FAIL · ${red} red` : 'PASS'}${missing ? ` · ${missing} browser${missing === 1 ? '' : 's'} not run` : ''}`);
+process.exit(red ? 1 : missing ? 3 : 0);

@@ -97,6 +97,8 @@ await until(b, `!!document.querySelector('main .empty, .channel')`, 'the second 
 await b.click('#open-settings');
 await until(b, `!!document.querySelector('#autorefresh')`, 'its Settings opens');
 ok(!(await b.evalJs(`document.querySelector('#autorefresh').checked`)), 'a page loaded while it is off shows it off');
+// Opening Settings reads the board once itself (freshState), some 50 ms after the click: counted from before it, that one read as a poll (4 of 45).
+await until(b, `window.__polls.state >= 2`, 'the read that opening Settings makes');
 p0 = await polls(b);
 await sleep(4000);
 ok((await polls(b)).state === p0.state, 'and does not poll', JSON.stringify([p0, await polls(b)]));
