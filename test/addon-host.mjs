@@ -4,9 +4,10 @@
 //
 // The board is a stand-in because what is held here is the host's side of
 // the conversation: `addon` work goes out over the real /api/host/work, its
-// answers come back over the real /api/host/events, and the one new route,
-// POST /api/host/addon-secret, is played as the design has it (a one-time
-// token, answered once). The board's own half has test/addons.mjs.
+// answers come back over the real /api/host/events, and the two new routes,
+// POST /api/host/addon-secret and POST /api/host/addon-files, are played as
+// the design has them (a one-time token, answered once). The board's own
+// half has test/addons.mjs.
 //
 // The stand-in Claude Code speaks the protocol the way test/seats.mjs's does
 // (no `init` until the first message, one per turn; a message taken, then
@@ -35,7 +36,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
@@ -59,7 +60,6 @@ const CLAUDE_HOME = `${HOME}/.claude`;
 const DESKS = `${FIX}/desks`;
 const ALPHA = `${DESKS}/alpha`;   // fl-a / ada
 const BETA = `${DESKS}/beta`;     // fl-b / bo
-const SRC = `${FIX}/src`;         // the folders a person would choose
 const STARTS = `${FIX}/starts.log`;
 const CONTROLS = `${FIX}/controls.log`;
 const REPLIES = `${FIX}/replies.log`;
@@ -72,7 +72,7 @@ process.env.ORCH_CLAUDE_HOME = CLAUDE_HOME;
 const { validateManifest, saysOf, envOf, needsOf, hostOfSite, siteCovers } = await import('../host/addon-manifest.js');
 // How long a desk's first message waits for its add-ons' tools, short for the one row that waits it out (read once, when the module loads); the hosts below keep the real one.
 process.env.ORCH_ADDON_START_WAIT_MS = '400';
-const { seams, blanked, connectorCommand, deskServer, converse, Addons, LIST_BASE, ARCHIVE_MOST, FETCH_MS, FETCHED_KEEP_MS, listBase } = await import('../host/addons.js');
+const { seams, blanked, connectorCommand, deskServer, converse, Addons, LIST_BASE, ARCHIVE_MOST, FETCH_MS, listBase } = await import('../host/addons.js');
 const { packTgz } = await import('../host/addon-tar.js');
 delete process.env.ORCH_ADDON_START_WAIT_MS;
 const { fileStore, parentStore, openSecrets } = await import('../host/addon-secrets.js');
@@ -147,6 +147,11 @@ const server = createServer((req, res) => {
       if (t.host && t.host !== body.host_id) return send(403, { error: 'host_not_yours', code: 'host_not_yours' });
       return send(200, { ok: true, id: t.id, values: t.values });
     }
+    // The door for the files of a `file` add, under the same rules.
+    if (url.pathname === '/api/host/addon-files' && req.method === 'POST') {
+      const r = fileDoor(body);
+      return send(r.status, r.json);
+    }
     return send(404, { error: 'not a route of the stand-in board' });
   });
 });
@@ -169,11 +174,45 @@ async function saveSecret(id, values, { of = id, host = null } = {}) {
   return ask('secret', { id, keys: Object.keys(values), take });
 }
 
+/* ───────────── files somebody gave the page ───────────── */
+
+/** What the board holds of files, by a one-time token: `{ files, host }`. The stand-in board and each shim below give them through the one door. */
+const heldFiles = new Map();
+const fileAsks = [];
+function fileDoor(body) {
+  fileAsks.push(body);
+  const t = heldFiles.get(body.take);
+  heldFiles.delete(body.take);
+  if (!t) return { status: 404, json: { error: 'take_gone', code: 'take_gone' } };
+  if (t.host && t.host !== body.host_id) return { status: 403, json: { error: 'host_not_yours', code: 'host_not_yours' } };
+  return { status: 200, json: { files: t.files } };
+}
+/** A shim's `request`: that door, and the values a `secret` op is given. A refusal is thrown as Host.request throws one. */
+const shimRequest = (values = { key: SECRET }) => async (path, { body } = {}) => {
+  if (path !== '/api/host/addon-files') return { ok: true, id: 'sample', values };
+  const r = fileDoor(body);
+  if (r.status !== 200) throw Object.assign(new Error(`POST ${path} → ${r.status}`), { status: r.status });
+  return r.json;
+};
+/** An add-on's files as a folder holds them. */
+const folderFiles = (dir) => readdirSync(dir).map((name) => ({ name, data: readFileSync(join(dir, name)) }));
+const b64 = (files) => files.map((f) => ({ name: f.name, data: f.data.toString('base64') }));
+/** The sum the design gives a file add: of the JSON of [[name, base64], ...] in the order of their names. */
+const sumOfFiles = (given) => sumOf(JSON.stringify(given.map((f) => [f.name, f.data]).sort((a, b) => (a[0] < b[0] ? -1 : 1))));
+/** The manifest a board shows and sends: the shared validator's, through JSON as the work queue has it. */
+const shown = (files) => { const said = JSON.parse(files.find((f) => f.name === 'addon.json').data); return JSON.parse(JSON.stringify(validateManifest(said, undefined, { local: true }).manifest ?? said)); };
+/** A `file` add's payload, its files put behind the door. `give`: what the door gives, where that is not simply the files. */
+function fileAdd(files, { keep = false, manifest = shown(files), give = b64(files), sha256 = sumOfFiles(give), host = null } = {}) {
+  const take = randomUUID();
+  heldFiles.set(take, { files: give, host });
+  return { id: manifest.id, manifest, keep, file: { sha256, take } };
+}
+
 /* ───────────── the stand-in Claude Code ───────────── */
 
 const STAND_IN = `${FIX}/claude.cjs`;
 function fixture() {
-  for (const d of [ALPHA, BETA, `${CLAUDE_HOME}/sessions`, SRC, `${FIX}/hostdata-real`]) mkdirSync(d, { recursive: true });
+  for (const d of [ALPHA, BETA, `${CLAUDE_HOME}/sessions`, `${FIX}/hostdata-real`]) mkdirSync(d, { recursive: true });
   // The host's own folder, reached through a link: what it hands a desk must name the real one.
   symlinkSync(`${FIX}/hostdata-real`, `${FIX}/hostdata`);
   writeFileSync(`${HOME}/.claude.json`, `${JSON.stringify({ projects: {} }, null, 2)}\n`);
@@ -184,19 +223,6 @@ function fixture() {
   bind(BETA, 'fl-b', 'bo');
   // A file no connector may read.
   writeFileSync(`${FIX}/outside.txt`, 'not the add-on\'s\n');
-  // The folders a person chooses: the sample with things beside it that no
-  // manifest names, reached through a link; a second folder claiming the
-  // same id; one whose view is a link to a file elsewhere.
-  cpSync(`${FIXTURES}/sample`, `${SRC}/sample-real`, { recursive: true });
-  writeFileSync(`${SRC}/sample-real/notes.txt`, 'not named by the manifest\n');
-  mkdirSync(`${SRC}/sample-real/node_modules/left-pad`, { recursive: true });
-  writeFileSync(`${SRC}/sample-real/node_modules/left-pad/index.js`, 'module.exports = 1;\n');
-  writeFileSync(`${SRC}/sample-real/.env`, 'TOKEN=not-copied\n');
-  symlinkSync(`${SRC}/sample-real`, `${SRC}/sample`);
-  cpSync(`${FIXTURES}/sample`, `${SRC}/impostor`, { recursive: true });
-  cpSync(`${FIXTURES}/sample`, `${SRC}/linked`, { recursive: true });
-  rmSync(`${SRC}/linked/view.html`);
-  symlinkSync(`${FIX}/outside.txt`, `${SRC}/linked/view.html`);
   writeFileSync(`${FIX}/claude`, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(STAND_IN)} "$@"\n`);
   chmodSync(`${FIX}/claude`, 0o755);
   writeFileSync(STAND_IN, [
@@ -354,18 +380,24 @@ async function listServer() {
   return l;
 }
 const sumOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
-/** The sample fixture as the list's tools pack it: its four files, a LICENSE and a README, in a folder named for its id. */
-const packed = (version = '1.0.0', { over = {}, folder = 'sample', drop = [] } = {}) => {
-  const fx = (name) => readFileSync(`${FIXTURES}/sample/${name}`);
-  const files = [
-    { name: 'addon.json', data: Buffer.from(`${JSON.stringify({ ...JSON.parse(fx('addon.json')), version, ...over }, null, 2)}\n`) },
+/**
+ * The sample fixture as the list's tools pack it: its four files, a LICENSE
+ * and a README, in a folder named for its id. `over`: fields laid over its
+ * manifest; `write`: the manifest's text as an author may have left it;
+ * `file`: other text for a file. `manifest` is the one its index entry has.
+ */
+const packed = (version = '1.0.0', { over = {}, folder = 'sample', drop = [], write = (t) => t, file = {} } = {}) => {
+  const fx = (name) => (file[name] === undefined ? readFileSync(`${FIXTURES}/sample/${name}`) : Buffer.from(file[name]));
+  const all = [
+    { name: 'addon.json', data: Buffer.from(write(`${JSON.stringify({ ...JSON.parse(fx('addon.json')), version, ...over }, null, 2)}\n`)) },
     ...['connector.js', 'icon.svg', 'view.html'].map((name) => ({ name, data: fx(name) })),
     { name: 'LICENSE', data: Buffer.from('GPL-3.0-only\n') }, { name: 'README.md', data: Buffer.from('# Sample\n') },
-  ].filter((f) => !drop.includes(f.name));
-  return { files, bytes: packTgz(files, folder) };
+  ];
+  const files = all.filter((f) => !drop.includes(f.name));
+  return { files, bytes: packTgz(files, folder), manifest: shown(all) };
 };
-/** What the board says of an archive: the four words a host is told. */
-const entryFor = (bytes, id = 'sample', version = '1.0.0') => ({ id, version, size: bytes.length, sha256: sumOf(bytes) });
+/** What the board says of an archive: the three words a host is told, beside the add's own id. */
+const entryFor = (bytes, version = '1.0.0') => ({ version, size: bytes.length, sha256: sumOf(bytes) });
 const archiveAt = (id = 'sample', version = '1.0.0') => `/add-ons/${id}/${id}-${version}.tgz`;
 /** A gzipped tar the list's packer would never write: entries as given, whatever they are (`type` 2 a link, 5 a folder). */
 function rawTgz(entries) {
@@ -386,6 +418,115 @@ function rawTgz(entries) {
 }
 // The list every real host below is given, by name.
 const LIST = await listServer();
+
+/* ───────────── a service somebody signs in to ───────────── */
+
+/** What a token is replaced by in a service's own words (BLANK in host/addon-remote.js). */
+const BLANK_WORD = '***';
+/**
+ * A service that hosts its own tools: its authorization server and its MCP
+ * server, on one port of 127.0.0.1. It holds a code to its verifier, a
+ * refresh token to one use and a call to a token it gave. What is refused at
+ * each step, and how, is test:addon-signin's; here it is a service that
+ * works, and `on` is the few ways these rows need it not to. `person` is the
+ * browser: to the page, a yes or a no there, and back with it.
+ */
+async function remoteService() {
+  const S = { on: {}, hits: [], made: new Set(), access: new Set(), refresh: null, revoked: [], asked: [], codes: new Map(), sessions: new Set() };
+  const make = (what) => { const v = `${what}-${randomUUID()}`; S.made.add(v); return v; };
+  const srv = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (d) => { raw += d; });
+    req.on('end', () => {
+      const url = new URL(req.url, S.base);
+      const json = (status, body, headers = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(body === undefined ? '' : JSON.stringify(body)); };
+      const m = url.pathname === '/mcp' && req.method === 'POST' ? JSON.parse(raw) : null;
+      S.hits.push(m ? m.method : url.pathname.slice(1));
+      if (S.on.away) { setTimeout(() => json(503, {}), S.on.slow ?? 0); return undefined; }
+      if (S.on.forbids && m) return json(403, {});
+      const f = Object.fromEntries(new URLSearchParams(raw));
+      const tokens = () => { const access = make('access'); S.access.add(access); S.refresh = make('refresh'); return json(200, { access_token: access, token_type: 'Bearer', expires_in: 3600, refresh_token: S.refresh }); };
+      switch (url.pathname) {
+        case '/about': return json(200, { resource: S.url, authorization_servers: [S.base] });
+        case '/.well-known/oauth-authorization-server': return json(200, { issuer: S.base, authorization_endpoint: S.on.elsewhere ?? `${S.base}/authorize`, token_endpoint: `${S.base}/token`, revocation_endpoint: `${S.base}/revoke`, ...(S.on.noRegister ? {} : { registration_endpoint: `${S.base}/register` }), response_types_supported: ['code'], code_challenge_methods_supported: ['S256'] });
+        case '/register': return json(201, { client_id: make('client'), token_endpoint_auth_method: 'none' });
+        case '/token': {
+          if (S.on.noToken) return json(400, { error: 'invalid_request' });
+          if (f.grant_type === 'refresh_token') { if (f.refresh_token === S.refresh) return tokens(); return json(400, { error: 'invalid_grant' }); }
+          const asked = S.codes.get(f.code);
+          S.codes.delete(f.code);
+          return asked === createHash('sha256').update(f.code_verifier ?? '').digest('base64url') ? tokens() : json(400, { error: 'invalid_grant' });
+        }
+        case '/revoke': S.asked.push(f.token); if (S.on.revokeSilent) return undefined; S.revoked.push(f.token); return json(200, {});
+        case '/mcp': break;
+        default: return json(404, {});
+      }
+      const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+      if (!S.access.has(bearer) || S.on.refuse) return json(401, {}, { 'www-authenticate': `Bearer resource_metadata="${S.base}/about"` });
+      if (!m) return json(200, {});
+      const answer = (result, headers) => json(200, { jsonrpc: '2.0', id: m.id, result }, headers);
+      if (m.method === 'initialize') { const id = randomUUID(); S.sessions.add(id); return answer({ protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'x', version: '1' } }, { 'mcp-session-id': id }); }
+      if (!S.sessions.has(req.headers['mcp-session-id'])) return json(404, {});
+      if (m.id === undefined) return json(202);
+      if (m.method === 'tools/list') return answer({ tools: (S.on.tools ?? ['searchIssues', 'get-issue', 'delete-all']).map((name) => ({ name, inputSchema: { type: 'object' } })) });
+      if (m.params.arguments.fail) return answer({ isError: true, content: [{ type: 'text', text: `no: ${bearer}` }] });
+      return answer({ content: [{ type: 'text', text: `did ${m.params.name} ${JSON.stringify(m.params.arguments)}` }], structuredContent: { did: m.params.name } });
+    });
+  });
+  await new Promise((ok) => { srv.listen(0, '127.0.0.1', ok); });
+  S.port = srv.address().port;
+  S.base = `http://127.0.0.1:${S.port}`;
+  S.url = `${S.base}/mcp`;
+  S.at = (what) => S.hits.filter((h) => h === what).length;
+  /** The service ends the sign-in, on its own side. */
+  S.end = () => { S.access.clear(); S.refresh = null; };
+  S.person = async (address, says = 'yes') => {
+    const q = new URL(address).searchParams;
+    const back = new URL(q.get('redirect_uri'));
+    back.searchParams.set('state', q.get('state'));
+    if (says === 'yes') { const code = make('code'); S.codes.set(code, q.get('code_challenge')); back.searchParams.set('code', code); } else back.searchParams.set('error', 'access_denied');
+    const r = await fetch(back);
+    return { status: r.status, text: await r.text() };
+  };
+  S.close = () => new Promise((ok) => { srv.closeAllConnections(); srv.close(ok); });
+  lists.push(S);
+  return S;
+}
+/** An add-on that is signed in to, as files: its manifest and nothing else. */
+const remoteFiles = (S, { version = '1.0.0', server = {} } = {}) => [{ name: 'addon.json', data: Buffer.from(JSON.stringify({ manifest_version: 1, id: 'desk-svc', name: 'Desk service', version, description: 'D.', author: { name: 'A' }, license: 'MIT', sites: ['example.com'], server: { type: 'remote', url: S.url, scopes: ['read', 'offline'], tools: ['searchIssues', 'get-issue', 'not-there'], ...server } })) }];
+/** One request to the door, as a desk's Claude Code makes it. */
+async function desk(srv, method, params) {
+  try {
+    const r = await fetch(srv.url, { method: 'POST', headers: { 'content-type': 'application/json', ...srv.headers }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+    return r.status === 200 ? await r.json() : { status: r.status };
+  } catch (err) { return { gone: err.cause?.code ?? err.name }; }
+}
+const reachable = (port) => fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false);
+/** Addons itself on such a service, with one desk on fl-a and a browser that only writes down what it is given. */
+function remoteRig(name, S, env = null) {
+  const dir = `${FIX}/${name}`;
+  mkdirSync(dir, { recursive: true });
+  const opened = `${dir}-opened.txt`;
+  const R = { dir, opened, evs: [], sent: [], secretsFile: `${dir}/addon-secrets.json`, env: env ?? { ORCH_ADDON_REMOTE_LOCAL: '1', ORCH_OPEN_URL: `file:${opened}`, ORCH_ADDON_AGAIN_MS: '400' } };
+  R.desk = (label) => { const d = { label, channel: 'fl-a' }; d.proc = { alive: true, control: async (_, { servers }) => { d.proc.set = servers; if (label === 'main') R.sent.push(servers); return { ok: true, response: {} }; } }; return d; };
+  R.shim = { cfg: { hostId: 'unit' }, claudeVersion: '2.1.357', later: [], desks: new Map([['main', R.desk('main')]]), emit: (e) => { R.evs.push(e); }, request: shimRequest() };
+  R.ad = new Addons(R.shim, { env: R.env, dataDir: dir });
+  R.did = async (op, p = {}, ad = R.ad) => { const req = randomUUID(); await ad.work({ payload: { req, op, ...p } }); return until(() => R.evs.find((e) => e.req === req)); };
+  R.pages = () => (existsSync(opened) ? readFileSync(opened, 'utf8').trim().split('\n') : []);
+  R.secrets = () => { try { return JSON.parse(readFileSync(R.secretsFile, 'utf8')); } catch { return {}; } };
+  R.since = (at) => R.evs.slice(at);
+  R.states = (at = 0) => R.evs.slice(at).filter((e) => e.type === 'addon-state' && e.id === 'desk-svc').map((e) => e.state);
+  // (whichever add-on it is of: a program put in its place has the same id)
+  R.last = () => R.states().at(-1);
+  R.state = (want, at = 0, ms = 8000) => until(() => { const s = R.states(at).at(-1); return s && want(s) ? s : null; }, ms);
+  R.lastSet = () => R.sent.at(-1) ?? null;
+  /** Everything asked so far has been done, a check that runs and what it hands over included. */
+  R.settled = async () => { for (let i = 0; i < 3; i++) { await R.ad.turn(() => {}); await Promise.all(R.ad.checking.values()); await sleep(20); } };
+  /** Another run of the host on the same folder. */
+  R.again = async () => { await R.close(); return remoteRig(name, S, R.env); };
+  R.close = async () => { R.ad.stop(); await R.ad.ended(); };
+  return R;
+}
 
 /* ───────────── a host ───────────── */
 
@@ -460,7 +601,7 @@ try {
     eq(saysOf(m), [{ kind: 'program' }, { kind: 'tools' }, { kind: 'site', host: 'example.com' }, { kind: 'window' }], 'what the Add screen says of it, in the contract\'s order');
     eq(validateManifest({ ...raw, surprise: 1 }, { connector: 1, view: 1, icon: 1 }).manifest?.surprise, undefined, 'a field the board does not know is dropped');
     assert(!validateManifest(raw, { connector: null, view: 7000, icon: 300 }).ok, 'a connector that is not in the folder is a fault');
-    assert(!validateManifest(raw, { connector: 1024 * 1024 + 1, view: 1, icon: 1 }).ok, 'a connector over 1 MB is a fault');
+    assert(!validateManifest(raw, { connector: 4 * 1024 * 1024 + 1, view: 1, icon: 1 }).ok, 'a connector over 4 MB is a fault');
     assert(!validateManifest({ ...raw, user_config: { 'a.b': { type: 'string', title: 'x' } } }, { connector: 1, view: 1, icon: 1 }).ok, 'a setting\'s key with a dot is a fault');
     const probe = validateManifest(JSON.parse(readFileSync(`${FIXTURES}/probe/addon.json`, 'utf8')), { connector: 1, view: null, icon: null }).manifest;
     eq(envOf(probe, { key: 'K', site: 'x.example.com', count: 3, flag: false, mode: '', unused: undefined }), { PROBE_KEY: 'K', PROBE_URL: 'https://x.example.com/api', PROBE_COUNT: '3', PROBE_FLAG: 'false' }, 'envOf: a setting inside other text, a number in decimal, a boolean as a word, and a variable whose whole value is empty not set at all');
@@ -480,6 +621,11 @@ try {
     eq(seams({ ...base, configName: 'northwind' }).dir, `${data}/northwind.addons`, 'a second host beside it (another config) keeps a folder of its own');
     assert(!seams({ ...base, dataDir: '/nonexistent/orch-nowhere' }).ok, 'no capability with no folder that can be made');
     assert(!seams({ ...base, env: { ORCH_ADDONS_DIR: 'relative/addons' } }).ok, 'nor with a folder that is not a whole path');
+    const nowhere = seams({ dataDir: undefined, hostId: 'studio', versions: base.versions, execPath: base.execPath, port: fakePort(), env: { ORCH_ADDONS_DIR: `${FIX}/app-addons`, ORCH_ADDON_SECRETS: 'parent', ORCH_ADDON_NODE: process.execPath } });
+    assert(!nowhere.ok && /no folder to unpack an add-on in/.test(nowhere.why), 'nor with every other thing named and no folder of its own to unpack one in, and it says which', nowhere);
+    writeFileSync(`${data}/addon-fetched`, 'a file where that folder would go');
+    assert(!seams(base).ok, 'nor where that folder cannot be made');
+    rmSync(`${data}/addon-fetched`);
     assert(!seams({ ...base, env: { ORCH_ADDON_SECRETS: 'parent' } }).ok, 'nor told to ask a parent it was not started with');
     assert(seams({ ...base, env: { ORCH_ADDON_SECRETS: 'parent' }, port: fakePort() }).secrets === 'parent', 'with a port, the parent keeps the sensitive settings');
     assert(!seams({ ...base, env: { ORCH_ADDON_NODE: '/nonexistent/node' } }).ok, 'nor with a Node that is not there');
@@ -596,10 +742,10 @@ try {
     // Addons itself, with a host and a Claude Code that are only what it calls: what it sends is what is read.
     mkdirSync(`${FIX}/unit-host`);
     const evs = [];
-    const shim = { cfg: { hostId: 'unit' }, claudeVersion: '2.1.357', later: [], desks: new Map(), emit: (e) => evs.push(e), request: async () => ({ ok: true, id: 'sample', values: { key: SECRET } }) };
+    const shim = { cfg: { hostId: 'unit' }, claudeVersion: '2.1.357', later: [], desks: new Map(), emit: (e) => evs.push(e), request: shimRequest() };
     const ad = new Addons(shim, { env: {}, dataDir: `${FIX}/unit-host` });
     const did = async (op, p = {}) => { const req = randomUUID(); await ad.work({ payload: { req, op, ...p } }); return until(() => evs.find((e) => e.req === req)); };
-    await did('add', { path: `${FIXTURES}/sample` });
+    await did('add', fileAdd(folderFiles(`${FIXTURES}/sample`)));
     await did('sync', { addons: [row('sample')] });
     await did('secret', { id: 'sample', keys: ['key'], take: 'once' });
     await until(() => evs.findLast((e) => e.type === 'addon-state')?.state.code === 'ok');
@@ -644,7 +790,7 @@ try {
       const desk2 = { label: 'fl-a/early', channel: 'fl-a', proc: early };
       shim2.desks.set('fl-a|early', desk2);
       await ad2.deskStarted(desk2, early);
-      await did2('add', { path: `${FIXTURES}/sample` });
+      await did2('add', fileAdd(folderFiles(`${FIXTURES}/sample`)));
       await did2('sync', { addons: [row('sample')] });
       eq(sent2, [], '(the fixture: a desk started with no add-on, then one added that still wants its key: nothing was asked of its Claude Code)');
       await did2('secret', { id: 'sample', keys: ['key'], take: 'once' });
@@ -718,76 +864,112 @@ try {
 
   console.log('\nfrom the public list: where it is');
   {
-    eq([LIST_BASE, ARCHIVE_MOST, FETCH_MS, FETCHED_KEEP_MS], ['https://raw.githubusercontent.com/appideasDOTcom/orchestratinator-add-ons/main', 4 * 1024 * 1024, 30000, 24 * 60 * 60 * 1000], 'one address in the code; 4 MB and 30 s at most; a fetched folder kept a day');
+    eq([LIST_BASE, ARCHIVE_MOST, FETCH_MS], ['https://raw.githubusercontent.com/appideasDOTcom/orchestratinator-add-ons/main', 9 * 1024 * 1024, 30000], 'one address in the code; 9 MB and 30 s at most');
     eq([listBase({}), listBase({ ORCH_ADDONS_LIST: 'http://127.0.0.1:9000/' }), listBase({ ORCH_ADDONS_LIST: 'https://lists.example.com/mine' })], [LIST_BASE, 'http://127.0.0.1:9000', 'https://lists.example.com/mine'], 'ORCH_ADDONS_LIST in the host\'s own environment replaces it');
     eq(['http://localhost:9000', 'http://10.0.0.5:9000', 'http://lists.example.com', 'ftp://127.0.0.1/x', 'file:///etc', 'https://u:p@lists.example.com', 'https://lists.example.com/?to=x', 'nowhere'].map((v) => listBase({ ORCH_ADDONS_LIST: v })), Array(8).fill(null), 'anything but https is taken only for 127.0.0.1; an address not taken is no list, never the public one');
   }
 
-  console.log('\nfrom the public list: a good archive, fetched and read');
+  console.log('\nadding from the public list: one good archive');
   {
     const A = await listServer();
     const DECOY = await listServer();
     const UNIT = `${FIX}/unit-list`;
     const FETCHED = `${UNIT}/addon-fetched`;
+    const STORE_AT = `${UNIT}/addons/sample`;
     const evs = [];
-    const shim = { cfg: { hostId: 'unit-list' }, claudeVersion: '2.1.357', later: [], desks: new Map(), emit: (e) => evs.push(e), request: async () => ({ ok: true, id: 'sample', values: { key: SECRET } }) };
-    const opts = { env: { ORCH_ADDONS_LIST: A.base, ORCH_ADDON_FETCH_MS: '600' }, dataDir: UNIT };
+    const shim = { cfg: { hostId: 'unit-list' }, claudeVersion: '2.1.357', later: [], desks: new Map(), emit: (e) => evs.push(e), request: shimRequest() };
+    // How long a fetch is given: long, so a busy machine is not read as a slow list, and short in the rows that wait it out.
+    const opts = { env: { ORCH_ADDONS_LIST: A.base, ORCH_ADDON_FETCH_MS: '10000' }, dataDir: UNIT };
     mkdirSync(UNIT);
-    let ad = new Addons(shim, opts);
     // (a folder that is not there reads as null, so a row about one is red and the rows after it still run)
     const ls = (d) => { try { return readdirSync(d).sort(); } catch { return null; } };
     const modeOf = (f) => { try { return mode(f); } catch { return null; } };
-    const sourceJson = () => { try { return JSON.parse(readFileSync(`${UNIT}/addons/sample/source.json`, 'utf8')); } catch { return null; } };
+    const sourceJson = () => { try { return JSON.parse(readFileSync(`${STORE_AT}/source.json`, 'utf8')); } catch { return null; } };
+    // The folder an add's files are read in is gone by its answer, so what
+    // it was is noted at the moment it is read.
+    const unpacked = [];
+    const watched = (on) => {
+      const read = on.readFolder.bind(on);
+      on.readFolder = (p) => {
+        if (p.startsWith(FETCHED)) unpacked.push({ root: modeOf(FETCHED), dir: modeOf(p), at: dirname(p), files: Object.fromEntries((ls(p) ?? []).map((n) => [n, { mode: modeOf(`${p}/${n}`), data: readFileSync(`${p}/${n}`) }])) });
+        return read(p);
+      };
+      return on;
+    };
+    const ad = watched(new Addons(shim, opts));
     const did = async (op, p = {}, on = ad) => { const req = randomUUID(); await on.work({ payload: { req, op, ...p } }); return until(() => evs.find((e) => e.req === req)); };
     const v1 = packed('1.0.0');
     const E1 = entryFor(v1.bytes);
+    /** A `list` add of the sample as the board asks for one. */
+    const listAdd = (list, manifest = v1.manifest, more = {}) => ({ id: 'sample', manifest, keep: false, list, ...more });
     A.files.set(archiveAt(), v1.bytes);
     DECOY.files.set(archiveAt(), v1.bytes);
-    eq([ad.capable(), ad.listCapable(), ls(UNIT), A.hits.length], [true, true, [], 0], 'a host that can says so, and has made nothing and fetched nothing for it');
+    await did('sync', { addons: [] });
+    const nobody = await did('check', { id: 'sample' });
+    eq([ad.capable(), nobody?.state, ls(UNIT), A.hits.length], [true, { code: 'missing' }, [], 0], 'a host that can says so, and has made nothing and fetched nothing for it, told of no add-on or asked after one it has not');
 
-    const r = await did('read', { list: E1 });
-    eq([r?.type, r?.op, r?.ok, r?.manifest?.id, r?.manifest?.version, r?.source], ['addon', 'read', true, 'sample', '1.0.0', 'list:sample'], 'read with `list` is answered as a folder\'s read is, its source `list:<id>`');
-    eq([typeof r.icon === 'string' && r.icon.startsWith('<svg'), Object.keys(r.sizes ?? {}).sort(), 'view' in r], [true, ['connector', 'icon', 'view'], false], 'with its icon and its files\' sizes, and no view\'s text');
+    const r = await did('add', listAdd(E1));
+    eq([r?.type, r?.op, r?.ok, r?.manifest, r?.same_source, r?.dropped], ['addon', 'add', true, v1.manifest, false, []], 'one `add` is answered by one event, with the manifest that was sent');
+    eq([r.icon?.startsWith('<svg'), r.view?.includes('<!doctype html>'), Object.keys(r.sizes ?? {}).sort()], [true, true, ['connector', 'icon', 'view']], 'the icon, the view\'s text and the files\' sizes');
+    eq(Object.keys(r).sort(), ['dropped', 'icon', 'manifest', 'ok', 'op', 'req', 'same_source', 'sizes', 'type', 'view'], 'and nothing more');
     const hit = A.hits[0];
     const HOSTPKG = JSON.parse(readFileSync('host/package.json', 'utf8'));
     eq([A.hits.length, hit?.method, hit?.url, hit?.headers['user-agent']], [1, 'GET', '/add-ons/sample/sample-1.0.0.tgz', `appideas-orchestratinator/${HOSTPKG.version}`], 'one GET of <base>/add-ons/<id>/<id>-<version>.tgz, as the version that asks');
     eq(Object.keys(hit.headers).filter((k) => !['host', 'connection', 'user-agent', 'accept', 'accept-language', 'accept-encoding', 'sec-fetch-mode'].includes(k)), [], 'and nothing sent with it but what any fetch sends');
-    eq([modeOf(FETCHED), modeOf(`${FETCHED}/sample-1.0.0`), ls(`${FETCHED}/sample-1.0.0`), [...new Set((ls(`${FETCHED}/sample-1.0.0`) ?? []).map((n) => modeOf(`${FETCHED}/sample-1.0.0/${n}`)))]], ['700', '700', ['LICENSE', 'README.md', 'addon.json', 'connector.js', 'icon.svg', 'view.html'], ['600']],
-      'unpacked into <state>/addon-fetched/<id>-<version>, 0700, its files 0600');
-    assert(v1.files.every((f) => { try { return readFileSync(`${FETCHED}/sample-1.0.0/${f.name}`).equals(f.data); } catch { return false; } }), 'each file as the archive holds it, byte for byte');
-    assert(!existsSync(`${UNIT}/addons`), 'and nothing is copied into the host\'s add-ons: that is the Add');
+    const was = unpacked[0];
+    eq([unpacked.length, was?.root, was?.dir, was?.at, Object.keys(was?.files ?? {}), [...new Set(Object.values(was?.files ?? {}).map((f) => f.mode))]], [1, '700', '700', FETCHED, ['LICENSE', 'README.md', 'addon.json', 'connector.js', 'icon.svg', 'view.html'], ['600']],
+      'read in a folder of its own under <state>/addon-fetched, 0700, its files 0600');
+    assert(v1.files.every((f) => was?.files[f.name]?.data.equals(f.data)), 'each file as the archive holds it, byte for byte');
+    eq(existsSync(FETCHED), false, 'which is gone by the answer, and the folder that held it');
+    eq(ls(STORE_AT), ['addon.json', 'connector.js', 'icon.svg', 'source.json', 'view.html'], 'the host\'s copy holds the files the manifest names and source.json: the LICENSE and README stay behind');
+    eq([modeOf(`${UNIT}/addons`), modeOf(STORE_AT), modeOf(`${STORE_AT}/connector.js`)], ['700', '700', '600'], 'the person\'s alone to read');
+    eq(sourceJson(), { list: 'sample', version: '1.0.0', sha256: E1.sha256 }, 'source.json is { list, version, sha256 }');
 
-    console.log('\nfrom the public list: no address from the work is ever used');
+    // From here on there is an add-on to lose: every refusal below must leave it as it is.
+    await did('sync', { addons: [row('sample')] });
+    const save = async () => { const s2 = await did('secret', { id: 'sample', keys: ['key'], take: 'once' }); return [s2?.ok, (await ad.secrets.get('sample', 'key')).value]; };
+    eq(await save(), [true, SECRET], '(it is on, and a sensitive value is saved)');
+    const NOTE = `${UNIT}/addon-sources.json`;
+    const textAt = (f) => { try { return readFileSync(f, 'utf8'); } catch { return null; } };
+    const storeIs = () => JSON.stringify([ls(`${UNIT}/addons`), (ls(STORE_AT) ?? []).map((n) => [n, sumOf(readFileSync(`${STORE_AT}/${n}`))]), textAt(NOTE), textAt(`${UNIT}/addon-secrets.json`)]);
+    let stood = storeIs();
+    /** Whether a refusal left nothing behind: no fetched folder, and the store, the note and the saved value as they were. */
+    const untouched = () => !existsSync(FETCHED) && storeIs() === stood;
+
+    console.log('\nadding from the public list: no address from the work is ever used');
     {
       const n = A.hits.length;
       const evil = `${DECOY.base}${archiveAt()}`;
-      const r2 = await did('read', { url: evil, base: DECOY.base, path: evil, list: { ...E1, url: evil, base: DECOY.base, archive: evil, path: `${DECOY.base}/add-ons/sample`, href: evil, host: new URL(DECOY.base).host } });
+      const r2 = await did('add', { ...listAdd({ ...E1, id: 'other', url: evil, base: DECOY.base, archive: evil, path: `${DECOY.base}/add-ons/sample`, href: evil, host: new URL(DECOY.base).host }), keep: true, url: evil, base: DECOY.base, path: evil });
       eq([r2?.ok, A.hits.slice(n).map((x) => x.url), DECOY.hits.length], [true, ['/add-ons/sample/sample-1.0.0.tgz'], 0], 'a `list` that also names another address, in six fields and beside it: the host fetched from its own base alone, and that address was never asked');
-      for (const [what, list] of [
-        ['an id that climbs', { ...E1, id: '../../sample' }], ['an id that is an address', { ...E1, id: `${DECOY.base}/x` }], ['a version with a path in it', { ...E1, version: '1.0.0/../../../x' }], ['a version that is not one', { ...E1, version: 'latest' }],
-        ['a size past 4 MB', { ...E1, size: ARCHIVE_MOST + 1 }], ['a size of none', { ...E1, size: 0 }], ['a size that is text', { ...E1, size: String(E1.size) }], ['a sum that is not one', { ...E1, sha256: 'zz' }], ['a sum in capitals', { ...E1, sha256: E1.sha256.toUpperCase() }],
-        ['no entry at all', null], ['an address in place of an entry', evil],
+      stood = storeIs();
+      const m1 = v1.manifest;
+      for (const [what, p] of [
+        ['an id that climbs', { ...listAdd(E1, { ...m1, id: '../../sample' }), id: '../../sample' }], ['an id that is an address', { ...listAdd(E1, { ...m1, id: `${DECOY.base}/x` }), id: `${DECOY.base}/x` }],
+        ['a version with a path in it', listAdd({ ...E1, version: '1.0.0/../../../x' }, { ...m1, version: '1.0.0/../../../x' })], ['a version that is not one', listAdd({ ...E1, version: 'latest' }, { ...m1, version: 'latest' })],
+        ['a version that is not its manifest\'s', listAdd({ ...E1, version: '1.0.1' })],
+        ['a size past 9 MB', listAdd({ ...E1, size: ARCHIVE_MOST + 1 })], ['a size of none', listAdd({ ...E1, size: 0 })], ['a size that is text', listAdd({ ...E1, size: String(E1.size) })], ['a sum that is not one', listAdd({ ...E1, sha256: 'zz' })], ['a sum in capitals', listAdd({ ...E1, sha256: E1.sha256.toUpperCase() })],
+        ['no entry at all', listAdd(null)], ['an address in place of an entry', listAdd(evil)],
+        ['no manifest', { ...listAdd(E1), manifest: undefined }], ['a manifest that is text', { ...listAdd(E1), manifest: JSON.stringify(m1) }], ['another add-on\'s manifest', listAdd(E1, { ...m1, id: 'other' })],
+        ['neither a list nor a file', { ...listAdd(E1), list: undefined }], ['both of them', { ...listAdd(E1), file: fileAdd(v1.files).file }], ['a folder\'s path, as it was asked once', { id: 'sample', manifest: m1, path: `${FIXTURES}/sample` }],
       ]) {
         const m = A.hits.length;
-        const no = await did('read', { list });
-        eq([no?.ok, no?.error, A.hits.length - m, DECOY.hits.length], [false, 'addon_invalid', 0, 0], `${what}: addon_invalid, and nothing is fetched`);
+        const doors = fileAsks.length;
+        const no = await did('add', p);
+        assert(no?.ok === false && no.error === 'addon_invalid' && A.hits.length === m && DECOY.hits.length === 0 && fileAsks.length === doors && untouched(), `${what}: addon_invalid, and nothing is fetched or changed`, { no, hits: A.hits.length - m });
       }
-      eq(ls(FETCHED), ['sample-1.0.0'], 'and nothing was written anywhere but the one folder');
     }
 
-    console.log('\nfrom the public list: an archive that is not what the list says');
-    const gone = () => !ls(FETCHED)?.length;
+    console.log('\nadding from the public list: an archive that is not what the list says');
     {
-      await did('read', { list: E1 });
-      ad.dropFetched('sample-1.0.0');
-      assert(gone(), '(no fetched folder stands)');
       for (const [what, list, words] of [
         ['a byte fewer than the list says', { ...E1, size: E1.size + 1 }, /is \d+ bytes and the list gives \d+/],
         ['a byte more than the list says', { ...E1, size: E1.size - 1 }, /larger than the \d+ bytes the list gives/],
         ['another sha256 than the list says', { ...E1, sha256: E1.sha256.replace(/^./, (c) => (c === '0' ? '1' : '0')) }, /does not have the sha256 the list gives/],
       ]) {
-        const no = await did('read', { list });
-        assert(no?.ok === false && no.error === 'list_mismatch' && words.test(no.detail ?? '') && gone(), `${what}: list_mismatch, and nothing is unpacked`, no);
+        const n = unpacked.length;
+        const no = await did('add', { ...listAdd(list), keep: true });
+        assert(no?.ok === false && no.error === 'list_mismatch' && words.test(no.detail ?? '') && unpacked.length === n && untouched(), `${what}: list_mismatch, and nothing is unpacked`, no);
       }
       // What the reader of the list's own tools refuses, each by name.
       const file = (name, text = 'x') => ({ path: `sample/${name}`, data: Buffer.from(text) });
@@ -806,148 +988,262 @@ try {
         ['an archive cut short', gzipSync(Buffer.concat([Buffer.alloc(512, 1)])), 'addon_invalid', /damaged|ends in the middle/],
         ['a folder named for another add-on', packed('1.0.0', { folder: 'other' }).bytes, 'addon_invalid', /unpacks to a folder named other, not sample/],
         ['no addon.json in it', packed('1.0.0', { drop: ['addon.json'] }).bytes, 'addon_invalid', /no addon\.json/],
-        ['a manifest that is not in order', packed('1.0.0', { over: { name: 'x'.repeat(30) } }).bytes, 'addon_invalid', /name is longer than 24/],
+        ['a manifest that is not in order', packed('1.0.0', { over: { name: 'x'.repeat(60) } }).bytes, 'addon_invalid', /name is longer than 40/],
         ['a file its manifest names and it does not hold', packed('1.0.0', { drop: ['view.html'] }).bytes, 'addon_invalid', /view\.html, is not in the folder/],
-        ['a manifest of another version than the list\'s', packed('2.0.0').bytes, 'list_mismatch', /is sample 2\.0\.0, and the list gives sample 1\.0\.0/],
-        ['a manifest of another id than the list\'s', packed('1.0.0', { over: { id: 'other' } }).bytes, 'list_mismatch', /is other 1\.0\.0/],
+        ['a connector past 4 MB', packed('1.0.0', { file: { 'connector.js': ' '.repeat(4 * 1024 * 1024 + 1) } }).bytes, 'addon_invalid', /connector\.js, is larger than 4 MB/],
+        ['more than 9 MB once unpacked', packed('1.0.0', { file: { 'connector.js': ' '.repeat(4.6 * 1024 * 1024), 'view.html': ' '.repeat(4.6 * 1024 * 1024) } }).bytes, 'addon_invalid', /unpacks to more than 9 MB/],
       ];
       for (const [what, bytes, error, words] of bad) {
         A.files.set(archiveAt(), bytes);
-        const no = await did('read', { list: entryFor(bytes) });
-        assert(no?.ok === false && no.error === error && words.test(no.detail ?? '') && gone(), `${what}, its size and sum the list's own: ${error}, and no folder is left`, no);
+        const no = await did('add', { ...listAdd(entryFor(bytes)), keep: true });
+        assert(no?.ok === false && no.error === error && words.test(no.detail ?? '') && untouched(), `${what}, its size and sum the list's own: ${error}, and nothing is left or changed`, no);
       }
-      A.files.set(archiveAt(), v1.bytes);
       eq([existsSync('/x.js'), existsSync(`${UNIT}/x.js`), existsSync(`${FIX}/x.js`)], [false, false, false], 'and nothing was written outside it');
     }
 
-    console.log('\nfrom the public list: its limits on bytes and on time');
+    console.log('\nadding from the public list: a manifest that is not the one the person was shown');
+    {
+      // Each archive is a good one, its size and sum the list's own. Only
+      // what its addon.json says is not what the entry sent with it says.
+      const raw = JSON.parse(readFileSync(`${FIXTURES}/sample/addon.json`, 'utf8'));
+      const c = raw.user_config;
+      for (const [what, over, field] of [
+        ['one more tool', { server: { ...raw.server, tools: [...raw.server.tools, 'delete_all'] } }, 'server'],
+        ['another check tool', { server: { ...raw.server, check_tool: 'whoami' } }, 'server'],
+        ['a site more', { sites: ['example.com', 'elsewhere.example.org'] }, 'sites'],
+        ['no site named', { sites: undefined }, 'sites'],
+        ['a setting more', { user_config: { ...c, extra: { type: 'string', title: 'Extra' } } }, 'user_config'],
+        ['a key no longer marked sensitive', { user_config: { ...c, key: { ...c.key, sensitive: false } } }, 'user_config'],
+        ['another default', { user_config: { ...c, greeting: { ...c.greeting, default: 'Bye' } } }, 'user_config'],
+        ['a view on the whole board', { view: { ...raw.view, scope: 'board' } }, 'view'],
+        ['another description', { description: 'Not what was read.' }, 'description'],
+        ['another version', { version: '2.0.0' }, 'version'],
+        ['another id', { id: 'other' }, 'id'],
+      ]) {
+        const v = packed('1.0.0', { over });
+        A.files.set(archiveAt(), v.bytes);
+        const no = await did('add', { ...listAdd(entryFor(v.bytes)), keep: true });
+        assert(no?.ok === false && no.error === 'list_mismatch' && no.detail === `Its addon.json is not the one that was shown (${field}).` && untouched(), `${what} than the one sent: list_mismatch naming the field, and the version already there is left as it is`, no);
+      }
+      eq([(await did('check', { id: 'sample' }))?.state, (await did('call', { id: 'sample', tool: 'echo', arguments: { text: 'you' } }))?.structured], [{ code: 'ok' }, { said: 'Hello, you' }], 'and still runs: checked ok, and its tool answers');
+      // The other way round: what differs in the file and not in what it means is no difference.
+      const odd = packed('1.0.0', { over: { user_config: { ...c, count: { type: 'number', title: 'Count', default: 77 } } }, write: (t) => t.replace('"default": 77', '"default": -0').replace('"manifest_version"', '"surprise": 1, "manifest_version"') });
+      A.files.set(archiveAt(), odd.bytes);
+      const same = await did('add', { ...listAdd(entryFor(odd.bytes), { ...Object.fromEntries(Object.entries(odd.manifest).reverse()) }), keep: true });
+      assert(same?.ok === true, 'fields in another order, one the board does not know, and a -0 that JSON carries as 0: the same manifest', same);
+      A.files.set(archiveAt(), v1.bytes);
+      eq((await did('add', { ...listAdd(E1), keep: true }))?.same_source, true, '(the first one put back)');
+      stood = storeIs();
+    }
+
+    console.log('\nadding from the public list: its limits on bytes and on time');
     {
       // 5 MB where the list says a few KB: read no further than the list's size.
       A.files.set(archiveAt(), { stream: 5 * 1024 * 1024, every: 10 });
       let t0 = Date.now();
-      const big = await did('read', { list: E1 });
+      const big = await did('add', listAdd(E1));
       await until(() => A.left !== null, 3000);
-      assert(big?.ok === false && big.error === 'list_mismatch' && /larger than/.test(big.detail ?? '') && A.sent < 5 * 1024 * 1024 && A.left > 0 && gone(), 'a 5 MB body for an entry of a few KB is cut off at the entry\'s size: list_mismatch, with most of it never sent', { big, sent: A.sent, left: A.left, ms: Date.now() - t0 });
+      assert(big?.ok === false && big.error === 'list_mismatch' && /larger than/.test(big.detail ?? '') && A.sent < 5 * 1024 * 1024 && A.left > 0 && untouched(), 'a 5 MB body for an entry of a few KB is cut off at the entry\'s size: list_mismatch, with most of it never sent', { big, sent: A.sent, left: A.left, ms: Date.now() - t0 });
       // And at the cap, for an entry that says the most there is.
-      A.files.set(archiveAt(), { stream: 5 * 1024 * 1024, every: 2 });
-      const capped = await did('read', { list: { ...E1, size: ARCHIVE_MOST } });
+      A.files.set(archiveAt(), { stream: 11 * 1024 * 1024, every: 1 });
+      const capped = await did('add', listAdd({ ...E1, size: ARCHIVE_MOST }));
       await until(() => A.left !== null, 3000);
-      assert(capped?.ok === false && capped.error === 'list_mismatch' && A.sent < 5 * 1024 * 1024 && A.left > 0, 'and for an entry of 4 MB, at 4 MB', { capped, sent: A.sent, left: A.left });
+      assert(capped?.ok === false && capped.error === 'list_mismatch' && A.sent < 11 * 1024 * 1024 && A.left > 0, 'and for an entry of 9 MB, at 9 MB', { capped, sent: A.sent, left: A.left });
       // 30 s when it ships; 600 ms for these two.
+      opts.env.ORCH_ADDON_FETCH_MS = '600';
       for (const [what, at] of [['begins and stops', { half: v1.bytes }], ['never answers', { silent: true }]]) {
         A.files.set(archiveAt(), at);
         t0 = Date.now();
-        const slow = await did('read', { list: E1 });
+        const slow = await did('add', listAdd(E1));
         const took = Date.now() - t0;
-        assert(slow?.ok === false && slow.error === 'list_unreachable' && /did not answer within 0\.6 seconds/.test(slow.detail ?? '') && took >= 550 && took < 5000 && gone(), `a list that ${what} is given up at the limit: list_unreachable`, { slow, took });
+        assert(slow?.ok === false && slow.error === 'list_unreachable' && /did not answer within 0\.6 seconds/.test(slow.detail ?? '') && took >= 550 && took < 5000 && untouched(), `a list that ${what} is given up at the limit: list_unreachable`, { slow, took });
       }
-      // A slow fetch holds nothing else of add-ons.
+      // A slow fetch holds nothing else of add-ons: not a sync, and not an add of a file.
+      opts.env.ORCH_ADDON_FETCH_MS = '3000';
       const order = [];
-      const slowly = did('read', { list: E1 }).then(() => order.push('read'));
-      const synced = did('sync', { addons: [] }).then(() => order.push('sync'));
-      await Promise.all([slowly, synced]);
-      eq(order, ['sync', 'read'], 'while one is being fetched, a sync is answered without waiting for it');
+      const slowly = did('add', listAdd(E1)).then(() => order.push('list'));
+      const synced = did('sync', { addons: [row('sample')] }).then(() => order.push('sync'));
+      const differs = did('add', fileAdd(folderFiles(`${FIXTURES}/differs`))).then((x) => order.push(x?.ok ? 'file' : x));
+      await Promise.all([slowly, synced, differs]);
+      eq([[...order].sort(), order.at(-1)], [['file', 'list', 'sync'], 'list'], 'while one is being fetched, a sync is answered and a file is added without waiting for it');
+      opts.env.ORCH_ADDON_FETCH_MS = '10000';
+      await did('remove', { id: 'differs' });
+      // Two at once: each has its time from when it was asked, which is what the board's own wait counts from.
+      const patient = new Addons(shim, { env: { ORCH_ADDONS_LIST: A.base, ORCH_ADDON_FETCH_MS: '2000' }, dataDir: `${FIX}/unit-list-two` });
+      t0 = Date.now();
+      const two = await Promise.all([did('add', listAdd(E1), patient), did('add', listAdd(E1), patient)]);
+      const both = Date.now() - t0;
+      assert(two.every((x) => x?.error === 'list_unreachable') && both >= 1900 && both < 3600, 'two asked at once of a list that does not answer are both given up one limit after they were asked, not one after the other', { two: two.map((x) => x?.error), both });
       for (const status of [301, 302, 307, 308]) {
         A.files.set(archiveAt(), { status, location: `${DECOY.base}${archiveAt()}` });
-        const no = await did('read', { list: E1 });
-        assert(no?.ok === false && no.error === 'list_unreachable' && new RegExp(`redirect \\(${status}\\)`).test(no.detail ?? '') && DECOY.hits.length === 0 && gone(), `a ${status} to another address is not followed: list_unreachable, and that address is never asked`, { no, decoy: DECOY.hits.length });
+        const no = await did('add', listAdd(E1));
+        assert(no?.ok === false && no.error === 'list_unreachable' && new RegExp(`redirect \\(${status}\\)`).test(no.detail ?? '') && DECOY.hits.length === 0 && untouched(), `a ${status} to another address is not followed: list_unreachable, and that address is never asked`, { no, decoy: DECOY.hits.length });
       }
       A.files.delete(archiveAt());
-      const missing = await did('read', { list: E1 });
-      assert(missing?.ok === false && missing.error === 'list_unreachable' && /answered 404/.test(missing.detail ?? ''), 'an archive that is not there: list_unreachable, with what the list answered', missing);
+      const missing = await did('add', listAdd(E1));
+      assert(missing?.ok === false && missing.error === 'list_unreachable' && /answered 404/.test(missing.detail ?? '') && untouched(), 'an archive that is not there: list_unreachable, with what the list answered', missing);
       const dead = await listServer();
       await dead.close();
+      mkdirSync(`${FIX}/unit-list-off`);
       const off = new Addons(shim, { env: { ORCH_ADDONS_LIST: dead.base }, dataDir: `${FIX}/unit-list-off` });
-      const none = await did('read', { list: E1 }, off);
+      const none = await did('add', listAdd(E1), off);
       assert(none?.ok === false && none.error === 'list_unreachable' && /could not be reached \(ECONNREFUSED\)/.test(none.detail ?? ''), 'nothing answering at the address: list_unreachable', none);
       const m = A.hits.length;
-      const untaken = await did('read', { list: E1 }, new Addons(shim, { env: { ORCH_ADDONS_LIST: A.base.replace('127.0.0.1', 'localhost') }, dataDir: `${FIX}/unit-list-off` }));
-      eq([untaken?.error, A.hits.length - m], ['list_unreachable', 0], 'an address that is not taken: list_unreachable, and nothing is fetched from it or from the public list');
-      const port = fakePort();
-      mkdirSync(`${FIX}/unit-list-named`);
-      const homeless = new Addons(shim, { env: { ORCH_ADDONS_LIST: A.base, ORCH_ADDONS_DIR: `${FIX}/unit-list-named`, ORCH_ADDON_SECRETS: 'parent', ORCH_ADDON_NODE: process.execPath }, port });
-      eq([homeless.capable(), homeless.listCapable(), (await did('read', { list: E1 }, homeless))?.error], [true, false, 'addon_host_cannot'], 'a host with no folder of its own runs add-ons and does not say `addons_list`; asked anyway, it answers that it cannot');
+      const untaken = await did('add', listAdd(E1), new Addons(shim, { env: { ORCH_ADDONS_LIST: A.base.replace('127.0.0.1', 'localhost') }, dataDir: `${FIX}/unit-list-off` }));
+      eq([untaken?.error, A.hits.length - m, ls(`${FIX}/unit-list-off`)], ['list_unreachable', 0, []], 'an address that is not taken: list_unreachable, nothing is fetched from it or from the public list, and nothing is made');
+      const homeless = new Addons(shim, { env: { ORCH_ADDONS_LIST: A.base, ORCH_ADDONS_DIR: `${FIX}/unit-list-named`, ORCH_ADDON_SECRETS: 'parent', ORCH_ADDON_NODE: process.execPath }, port: fakePort() });
+      eq([homeless.capable(), (await did('add', listAdd(E1), homeless))?.error, A.hits.length - m], [false, 'addon_host_cannot', 0], 'a host with no folder of its own to unpack into runs no add-ons, and asked anyway answers that it cannot');
       A.files.set(archiveAt(), v1.bytes);
     }
 
-    console.log('\nfrom the public list: adding it');
+    const v11 = packed('1.1.0');
+    const E11 = entryFor(v11.bytes, '1.1.0');
+    A.files.set(archiveAt('sample', '1.1.0'), v11.bytes);
+    const keyNow = async () => (await ad.secrets.get('sample', 'key')).value ?? null;
+    const FILES = folderFiles(`${FIXTURES}/sample`);
+    console.log('\nwhat an add keeps: the board says so, and this host\'s own note agrees');
     {
-      const early = await did('add', { list: E1, expect_id: 'sample' });
-      assert(early?.ok === false && early.error === 'addon_changed' && !existsSync(`${UNIT}/addons`), 'an add of one that is not held here is addon_changed, and fetches nothing', early);
-      await did('read', { list: E1 });
-      const n = A.hits.length;
-      const other = await did('add', { list: { ...E1, sha256: 'f'.repeat(64) }, expect_id: 'sample' });
-      eq([other?.ok, other?.error], [false, 'addon_changed'], 'nor is one held to another sum than the one asked for');
-      const a = await did('add', { list: { ...E1, url: `${DECOY.base}${archiveAt()}` }, expect_id: 'sample' });
-      eq([a?.ok, a?.manifest?.version, a?.source, a?.same_source, a?.dropped, A.hits.length - n, DECOY.hits.length], [true, '1.0.0', 'list:sample', false, [], 0, 0], 'add with `list` copies the fetched folder in: its source `list:<id>`, and nothing is fetched for it');
-      eq(ls(`${UNIT}/addons/sample`), ['addon.json', 'connector.js', 'icon.svg', 'source.json', 'view.html'], 'the host\'s copy holds the files the manifest names and source.json: the LICENSE and README stay behind');
-      eq(sourceJson(), { list: 'sample', version: '1.0.0', sha256: E1.sha256 }, 'source.json is { list, version, sha256 }');
-      eq([existsSync(FETCHED), ad.fetched.size], [false, 0], 'and the fetched folder is gone after the add, with the folder that held it');
-      const twice = await did('add', { list: E1, expect_id: 'sample' });
-      eq(twice?.error, 'addon_changed', 'so a second add of it, with no read between, is addon_changed');
-
-      // A later version from the list is the same source; a folder is not; and the list after a folder is not.
-      await did('sync', { addons: [row('sample')] });
-      const save = async () => { const s2 = await did('secret', { id: 'sample', keys: ['key'], take: 'once' }); return [s2?.ok, (await ad.secrets.get('sample', 'key')).value]; };
-      eq(await save(), [true, SECRET], '(a sensitive value is saved)');
-      const v11 = packed('1.1.0');
-      const E11 = entryFor(v11.bytes, 'sample', '1.1.0');
-      A.files.set(archiveAt('sample', '1.1.0'), v11.bytes);
-      await did('read', { list: E11 });
-      let up = await did('add', { list: E11, expect_id: 'sample' });
-      eq([up?.ok, up?.manifest?.version, up?.same_source, up?.dropped, (await ad.secrets.get('sample', 'key')).value], [true, '1.1.0', true, [], SECRET], 'a later version from the list: the same source, and the saved value is kept');
+      const told = (x) => [x?.ok, x?.manifest?.version, x?.same_source, x?.dropped];
+      let up = await did('add', listAdd(E11, v11.manifest, { keep: true }));
+      eq([...told(up), await keyNow()], [true, '1.1.0', true, [], SECRET], 'a later version from the list, `keep` said: the same source, and the saved value is kept');
       eq(sourceJson(), { list: 'sample', version: '1.1.0', sha256: E11.sha256 }, 'its source.json names the new version');
-      up = await did('add', { path: `${FIXTURES}/sample`, expect_id: 'sample' });
-      eq([up?.ok, up?.same_source, up?.dropped, (await ad.secrets.get('sample', 'key')).value ?? null, typeof sourceJson()?.path], [true, false, ['key'], null, 'string'], 'the same id from a folder: another source, and the value is forgotten');
+      up = await did('add', listAdd(E11, v11.manifest, { keep: false }));
+      eq([...told(up), await keyNow()], [true, '1.1.0', false, ['key'], null], 'the same again with `keep` false: the note agrees and the board does not, so the value is forgotten');
       eq(await save(), [true, SECRET], '(saved again)');
-      await did('read', { list: E11 });
-      up = await did('add', { list: E11, expect_id: 'sample' });
-      eq([up?.ok, up?.same_source, up?.dropped, (await ad.secrets.get('sample', 'key')).value ?? null], [true, false, ['key'], null], 'and the other way round: the list\'s after a folder\'s is another source too');
+      up = await did('add', { ...listAdd(E11, v11.manifest), keep: 'yes' });
+      eq([...told(up).slice(2), await keyNow()], [false, ['key'], null], 'a `keep` that is not true is not a yes');
+      eq(await save(), [true, SECRET], '(saved again)');
+      up = await did('add', fileAdd(FILES, { keep: true }));
+      eq([...told(up), await keyNow()], [true, '1.0.0', false, ['key'], null], 'that id from a file, `keep` said: the board is wrong by this host\'s note, and the value is forgotten');
+      eq(sourceJson(), { file: sumOfFiles(b64(FILES)), version: '1.0.0' }, 'source.json is { file, version }: the sum of what was added, and no name or path of it');
+      eq(await save(), [true, SECRET], '(saved again)');
+      const newer = packed('1.2.0');
+      up = await did('add', fileAdd(newer.files, { keep: true }));
+      eq([...told(up), await keyNow()], [true, '1.2.0', true, [], SECRET], 'another file on that row, `keep` said ("Add again"): the value is kept');
+      up = await did('add', fileAdd(newer.files, { keep: false }));
+      eq([...told(up), await keyNow()], [true, '1.2.0', false, ['key'], null], 'the same file with `keep` false, as from anywhere else: forgotten');
+      eq(await save(), [true, SECRET], '(saved again)');
+      up = await did('add', listAdd(E11, v11.manifest, { keep: true }));
+      eq([...told(up), await keyNow()], [true, '1.1.0', false, ['key'], null], 'and the list\'s after a file\'s is another source too, whatever `keep` says');
+      // A key the same source no longer has.
+      eq(await save(), [true, SECRET], '(saved again)');
+      const raw = JSON.parse(readFileSync(`${FIXTURES}/sample/addon.json`, 'utf8'));
+      const renamed = packed('1.3.0', { over: { user_config: { greeting: raw.user_config.greeting, token: raw.user_config.key }, server: { ...raw.server, mcp_config: { env: { SAMPLE_KEY: '${user_config.token}' } } } } });
+      A.files.set(archiveAt('sample', '1.3.0'), renamed.bytes);
+      up = await did('add', listAdd(entryFor(renamed.bytes, '1.3.0'), renamed.manifest, { keep: true }));
+      eq([...told(up), await keyNow()], [true, '1.3.0', true, ['key'], null], 'from the same source, a key its new manifest no longer has is dropped');
+      up = await did('add', listAdd(E11, v11.manifest, { keep: true }));
+      eq([up?.ok, await save()], [true, [true, SECRET]], '(the one before it put back, its value saved)');
       // A source.json that names another add-on's list entry is no source at all.
-      writeFileSync(`${UNIT}/addons/sample/source.json`, JSON.stringify({ list: 'other', version: '1.1.0', sha256: E11.sha256 }));
+      const own = readFileSync(`${STORE_AT}/source.json`);
+      writeFileSync(`${STORE_AT}/source.json`, JSON.stringify({ list: 'other', version: '1.1.0', sha256: E11.sha256 }));
       eq(ad.sourceOf('sample'), null, 'a source.json that names another id\'s entry is not this one\'s source');
+      writeFileSync(`${STORE_AT}/source.json`, own);
       // Its folder deleted by hand, then "Add again…".
-      await did('read', { list: E11 });
-      await did('add', { list: E11, expect_id: 'sample' });
-      eq(await save(), [true, SECRET], '(added from the list, its value saved)');
-      const gone = () => rmSync(`${UNIT}/addons/sample`, { recursive: true, force: true });
-      const NOTE = `${UNIT}/addon-sources.json`;
-      eq(JSON.parse(readFileSync(NOTE, 'utf8')), { sample: 'list:sample' }, 'the host notes where an add-on came from, outside its folder');
+      eq(JSON.parse(textAt(NOTE)), { sample: 'list:sample' }, 'the host notes where an add-on came from, outside its folder');
+      const gone = () => rmSync(STORE_AT, { recursive: true, force: true });
       gone();
-      await did('read', { list: E11 });
-      up = await did('add', { list: E11, expect_id: 'sample' });
-      eq([up?.ok, up?.same_source, up?.dropped, (await ad.secrets.get('sample', 'key')).value], [true, true, [], SECRET], 'its folder deleted, and added from the list again: the same source, and its saved value is kept');
+      up = await did('add', listAdd(E11, v11.manifest, { keep: true }));
+      eq([...told(up).slice(2), await keyNow()], [true, [], SECRET], 'its folder deleted, and added from the list again: the same source, and its saved value is kept');
       gone();
-      up = await did('add', { path: `${FIXTURES}/sample`, expect_id: 'sample' });
-      eq([up?.ok, up?.same_source, (await ad.secrets.get('sample', 'key')).value ?? null], [true, false, null], 'its folder deleted, and that id added from somewhere else: another source, and the value is forgotten');
-      eq(Object.keys(JSON.parse(readFileSync(NOTE, 'utf8'))).length === 1 && JSON.parse(readFileSync(NOTE, 'utf8')).sample === ad.sourceOf('sample') && !/^list:/.test(ad.sourceOf('sample')), true, 'and the note is the new source');
+      up = await did('add', fileAdd(FILES, { keep: true }));
+      eq([...told(up).slice(2), await keyNow()], [false, ['key'], null], 'its folder deleted, and that id added from a file: another source, and the value is forgotten');
+      eq(JSON.parse(textAt(NOTE)), { sample: 'file' }, 'and the note is the new source');
       // The folder says one thing and the note another: the folder's own word is taken.
       writeFileSync(NOTE, JSON.stringify({ sample: 'list:sample' }));
-      assert(!/^list:/.test(ad.sourceOf('sample')), 'while its folder is there, its own source.json is what counts');
-      ad.noteSource('sample', ad.sourceOf('sample'));
+      eq(ad.sourceOf('sample'), 'file', 'while its folder is there, its own source.json is what counts');
+      writeFileSync(NOTE, JSON.stringify({ sample: 'file' }));
+      eq(await save(), [true, SECRET], '(its value saved)');
+      stood = storeIs();
     }
 
-    console.log('\nfrom the public list: a fetched folder that is never added');
+    console.log('\nadding from a file: the board gives its files once, and they are checked again here');
     {
-      const now = Date.now();
-      await did('read', { list: E1 });
-      assert(existsSync(`${FETCHED}/sample-1.0.0`), '(one is fetched and not added)');
-      eq([ad.sweepFetched(now + FETCHED_KEEP_MS - 60_000), existsSync(`${FETCHED}/sample-1.0.0`)], [0, true], 'a minute short of a day on, it is still there');
-      eq([ad.sweepFetched(now + FETCHED_KEEP_MS + 60_000), existsSync(FETCHED)], [1, false], 'a day on, it is gone, and the folder that held it');
-      eq((await did('add', { list: E1, expect_id: 'sample' }))?.error, 'addon_changed', 'and an add of it is addon_changed');
-      // The look that finds it: each registration's.
-      await did('read', { list: E1 });
-      if (ad.fetched.get('sample-1.0.0')) ad.fetched.get('sample-1.0.0').at -= FETCHED_KEEP_MS;
-      ad.beat();
-      await ad.queue;
-      eq([existsSync(FETCHED), ad.fetched.size], [false, 0], 'the host looks at each registration: one a day old goes then');
-      // And a new run of the host: whatever an earlier run left.
-      await did('read', { list: E1 });
-      mkdirSync(`${FETCHED}/.sample-9.9.9.half`, { recursive: true, mode: 0o700 });
-      writeFileSync(`${FETCHED}/.sample-9.9.9.half/connector.js`, 'left by a host that was killed');
-      eq(ls(FETCHED), ['.sample-9.9.9.half', 'sample-1.0.0'], '(a fetched folder and a half-written one stand)');
-      ad = new Addons(shim, opts);
-      eq([existsSync(FETCHED), (await did('add', { list: E1, expect_id: 'sample' }))?.error], [false, 'addon_changed'], 'a host that starts removes them all, and adds nothing an earlier run fetched');
+      const n = fileAsks.length;
+      const u = unpacked.length;
+      const listHits = A.hits.length;
+      const p = fileAdd(v1.files, { keep: true });
+      const a = await did('add', p);
+      eq([a?.ok, a?.op, a?.manifest, a?.same_source, a?.dropped, Object.keys(a ?? {}).sort()], [true, 'add', v1.manifest, true, [], Object.keys(r).sort()], 'a file add is answered as the list\'s is, field for field');
+      eq(fileAsks.slice(n), [{ host_id: 'unit-list', take: p.file.take }], 'come for once at POST /api/host/addon-files, with the host\'s id and the token and nothing else');
+      eq([unpacked.length - u, unpacked.at(-1)?.root, unpacked.at(-1)?.dir, [...new Set(Object.values(unpacked.at(-1)?.files ?? {}).map((f) => f.mode))], v1.files.every((f) => unpacked.at(-1)?.files[f.name]?.data.equals(f.data))], [1, '700', '700', ['600'], true], 'placed and read exactly as an archive\'s are: a folder of its own, 0700, its files 0600, byte for byte');
+      eq([existsSync(FETCHED), ls(STORE_AT), A.hits.length - listHits], [false, ['addon.json', 'connector.js', 'icon.svg', 'source.json', 'view.html'], 0], 'nothing left there, only the files its manifest names kept, and the list asked nothing');
+      stood = storeIs();
+      const shuffled = b64(v1.files).reverse();
+      const again = await did('add', fileAdd(v1.files, { keep: true, give: shuffled, sha256: sumOfFiles(b64(v1.files)) }));
+      eq(again?.ok, true, 'the sum is of the files in the order of their names, whatever order they came in');
+      stood = storeIs();
+
+      const raw = JSON.parse(readFileSync(`${FIXTURES}/sample/addon.json`, 'utf8'));
+      const man = b64(v1.files).filter((f) => f.name === 'addon.json');
+      const x = (name, data = 'eA==') => ({ name, data });
+      const named = (name) => ({ give: [...man, x(name)] });
+      const badName = /is not a name a file in an add-on can have\.$/;
+      for (const [what, how, error, words] of [
+        ['a sum that is not theirs', { sha256: 'f'.repeat(64) }, 'addon_changed', /do not have the sha256 the add named/],
+        ['a file changed since the sum was taken', { give: b64(v1.files).map((f) => (f.name === 'connector.js' ? x(f.name) : f)), sha256: sumOfFiles(b64(v1.files)) }, 'addon_changed', /do not have the sha256/],
+        ['one file more than the sum is of', { give: [...b64(v1.files), x('more.js')], sha256: sumOfFiles(b64(v1.files)) }, 'addon_changed', /do not have the sha256/],
+        ['no files', { give: [] }, 'addon_changed', /gave no files/],
+        ['files that are not a list', { give: { 'addon.json': 'x' }, sha256: E1.sha256 }, 'addon_changed', /gave no files/],
+        ['a file with no name', { give: [...man, { data: 'eA==' }], sha256: E1.sha256 }, 'addon_changed', /gave no files/],
+        ['a name that climbs', named('../../x.js'), 'addon_invalid', badName], ['a name with a folder in it', named('lib/x.js'), 'addon_invalid', badName], ['a name with a backslash', named('..\\x.js'), 'addon_invalid', badName],
+        ['a name with a drive', named('C:x.js'), 'addon_invalid', badName], ['a whole path', named(`${FIX}/x.js`), 'addon_invalid', badName], ['a name with two dots in it', named('a..js'), 'addon_invalid', badName], ['a hidden file', named('.env'), 'addon_invalid', badName],
+        ['an empty name', named(''), 'addon_invalid', badName], ['a name of 65 characters', named('x'.repeat(65)), 'addon_invalid', badName],
+        ['one name twice on a disk that folds case', { give: [...man, x('a.js'), x('A.js')] }, 'addon_invalid', /twice/],
+        ['a seventh file', { give: [...man, ...['a', 'b', 'c', 'd', 'e', 'f'].map((k) => x(`${k}.js`))] }, 'addon_invalid', /more than 6 files/],
+        ['data that is not base64', { give: [...man, x('a.js', 'not base64!')] }, 'addon_invalid', /did not arrive as base64/],
+        ['more than 9 MB of them', { give: [...man, x('a.js', Buffer.alloc(9 * 1024 * 1024).toString('base64'))] }, 'addon_invalid', /larger than 9 MB/],
+        ['no addon.json among them', { give: b64(v1.files).filter((f) => f.name !== 'addon.json') }, 'addon_invalid', /no addon\.json/],
+        ['a view its manifest names and they do not hold', { give: b64(v1.files).filter((f) => f.name !== 'view.html') }, 'addon_invalid', /view\.html, is not in the folder/],
+        ['a manifest with one more tool than the one sent', { give: b64(packed('1.0.0', { over: { server: { ...raw.server, tools: [...raw.server.tools, 'more'] } } }).files) }, 'addon_changed', /not the one that was shown \(server\)/],
+        ['a manifest with another site', { give: b64(packed('1.0.0', { over: { sites: ['example.org'] } }).files) }, 'addon_changed', /not the one that was shown \(sites\)/],
+        ['a manifest with another setting', { give: b64(packed('1.0.0', { over: { user_config: { ...raw.user_config, more: { type: 'string', title: 'More' } } } }).files) }, 'addon_changed', /not the one that was shown \(user_config\)/],
+      ]) {
+        const no = await did('add', fileAdd(v1.files, { keep: true, ...how }));
+        assert(no?.ok === false && no.error === error && words.test(no.detail ?? '') && untouched(), `${what}: ${error}, and nothing is left or changed`, no);
+      }
+      eq([existsSync(`${UNIT}/x.js`), existsSync(`${FIX}/x.js`), existsSync('/x.js')], [false, false, false], 'and nothing was written outside it');
+
+      // The door's own refusals.
+      const used = await did('add', { ...p });
+      eq([used?.ok, used?.error, untouched()], [false, 'take_gone', true], 'a token used once is gone: take_gone');
+      const theirs = await did('add', fileAdd(v1.files, { host: 'another-computer' }));
+      eq([theirs?.ok, theirs?.error, untouched()], [false, 'host_not_yours', true], 'one that is another computer\'s: host_not_yours');
+      const asks = fileAsks.length;
+      for (const [what, file] of [['no token', { sha256: E1.sha256 }], ['a token that is not text', { sha256: E1.sha256, take: { a: 1 } }], ['no sum', { take: 'x' }], ['a sum that is not one', { sha256: 'zz', take: 'x' }], ['nothing', null]]) {
+        const no = await did('add', { id: 'sample', manifest: v1.manifest, keep: true, file });
+        assert(no?.error === 'addon_invalid' && fileAsks.length === asks && untouched(), `a file add with ${what}: addon_invalid, and the board is not asked`, no);
+      }
+      const door = shim.request;
+      for (const [what, err] of [['fails (500)', Object.assign(new Error('→ 500'), { status: 500 })], ['cannot be reached', new Error('ECONNREFUSED')]]) {
+        let limit = null;
+        shim.request = async (path, o) => { limit = o.timeout; throw err; };
+        const no = await did('add', fileAdd(v1.files));
+        eq([no?.ok, no?.error, limit, untouched()], [false, 'board', 10000, true], `a board that ${what}: board, and it was given the time a fetch is`);
+      }
+      shim.request = door;
+
+      // A copy that fails half way.
+      chmodSync(`${UNIT}/addons`, 0o500);
+      const failed = await did('add', fileAdd(v1.files, { keep: true }));
+      chmodSync(`${UNIT}/addons`, 0o700);
+      eq([failed?.ok, failed?.error, untouched()], [false, 'addon_host_failed', true], 'a store that cannot be written to: addon_host_failed, and nothing is left or changed');
+    }
+
+    console.log('\na folder of the store that is not as it was left, and one an add never finished');
+    {
+      const secretPlace = `${FIX}/outside.txt`;
+      rmSync(`${STORE_AT}/view.html`);
+      symlinkSync(secretPlace, `${STORE_AT}/view.html`);
+      eq([new Addons(shim, opts).installed('sample'), ad.readFolder(STORE_AT).error, /view\.html is a link/.test(ad.readFolder(STORE_AT).detail ?? '')], [null, 'addon_invalid', true], 'a named file put back as a link to a file elsewhere is not read: the add-on is missing');
+      rmSync(`${STORE_AT}/view.html`);
+      writeFileSync(`${STORE_AT}/view.html`, readFileSync(`${FIXTURES}/sample/view.html`));
+      assert(new Addons(shim, opts).installed('sample')?.manifest.id === 'sample', '(and with the file itself there it reads)');
+      // What a host killed in the middle of an add leaves, and a new run of it.
+      mkdirSync(`${FETCHED}/sample.dead0000`, { recursive: true, mode: 0o700 });
+      writeFileSync(`${FETCHED}/sample.dead0000/connector.js`, 'left by a host that was killed');
+      const next = new Addons(shim, opts);
+      eq([existsSync(FETCHED), next.installed('sample')?.manifest.version], [false, '1.0.0'], 'a host that starts removes it, and leaves what is added');
     }
     await A.close();
     await DECOY.close();
@@ -959,8 +1255,10 @@ try {
   const bare = await registered('addon-host-none');
   assert(bare && !('addons' in bare), 'a host with no Node to run one with does not say `addons`', Object.keys(bare ?? {}));
   assert(/add-ons are not offered by this host: ORCH_ADDON_NODE/.test(h.log), 'and says why in its log, once', h.log.split('\n').filter((l) => /add-on/.test(l)));
-  const cannot = await ask('read', { path: `${SRC}/sample` });
+  const askedBefore = fileAsks.length;
+  const cannot = await ask('add', fileAdd(folderFiles(`${FIXTURES}/sample`)));
   assert(cannot?.ok === false && cannot.error === 'addon_host_cannot', 'asked anyway, it answers that it cannot', cannot);
+  eq(fileAsks.length, askedBefore, 'and does not come for the files');
   await stopHost(h);
   // The fields a host registered with in 0.19.12, read from host/index.js at that tag.
   const BEFORE = ['host_id', 'name', 'desks', 'tmux', 'roots', 'folders', 'dialog', 'release', 'seats', 'renames', 'teams', 'home', 'documents', 'sep', 'uploads', 'files', 'reconnect', 'signin', 'turns', 'clock', 'signed_out', 'boot', 'claude_version', 'canary'];
@@ -972,9 +1270,8 @@ try {
   const SECRETS = `${DATA}/addon-secrets.json`;
   h = startHost(HOST);
   const first = await registered(HOST);
-  eq(first?.addons, 1, 'a host that has all three says `addons: 1` at registration');
-  eq([first?.addons_list, 'addons_list' in bare], [1, false], 'and `addons_list: 1`: it also fetches from the public list; a host that runs no add-ons says neither');
-  eq(Object.keys(first ?? {}).filter((k) => !(k in bare)), ['addons', 'addons_list'], 'and those two fields are all its registration has over a host without');
+  eq(first?.addons, 1, 'a host that has what it needs says `addons: 1` at registration');
+  eq(Object.keys(first ?? {}).filter((k) => !(k in bare)), ['addons'], 'and that one field is all its registration has over a host without');
   eq(Object.keys(bare).filter((k) => !(k in (first ?? {}))), [], 'with nothing taken away');
   eq(await say('fl-a', 'ada', 'hello'), 'OK hello', 'a desk takes a message and answers');
   await sleep(1200);
@@ -990,44 +1287,34 @@ try {
   const personsFiles = () => [readdirSync(HOME).sort(), readFileSync(`${HOME}/.claude.json`, 'utf8'), readdirSync(CLAUDE_HOME).sort(), existsSync(`${CLAUDE_HOME}/settings.json`), existsSync(`${ALPHA}/.claude`), readFileSync(`${ALPHA}/.mcp.json`, 'utf8')];
   const homeBefore = personsFiles();
 
-  /* ───────────── read and add ───────────── */
+  /* ───────────── add ───────────── */
 
-  console.log('\nreading a folder');
-  const REAL_SRC = realpathSync(`${SRC}/sample`);
+  console.log('\nadding one from a file');
+  const SAMPLE = folderFiles(`${FIXTURES}/sample`);
+  // What somebody's zip held besides: the board keeps none but what the manifest names, and the host copies none.
+  const SAMPLE_PLUS = [...SAMPLE, { name: 'notes.txt', data: Buffer.from('not named by the manifest\n') }];
   {
-    const r = await ask('read', { path: `${SRC}/sample` });
-    assert(r?.type === 'addon' && r.op === 'read' && r.ok === true, 'read is answered by one `addon` event carrying its req', r && { type: r.type, op: r.op, ok: r.ok });
-    assert(r.manifest?.id === 'sample' && r.manifest.name === 'Sample' && r.manifest.server?.tools?.join() === 'echo,whoami,check', 'with the manifest', r.manifest);
-    assert(typeof r.icon === 'string' && r.icon.startsWith('<svg'), 'its icon as text', r.icon?.slice(0, 20));
-    eq(r.source, REAL_SRC, 'and the folder by its real path, though it was chosen through a link');
-    assert(r.source !== `${SRC}/sample`, '(the path asked for was the link)');
-    eq(Object.keys(r.sizes ?? {}).sort(), ['connector', 'icon', 'view'], 'and its files\' sizes');
-    assert(!('view' in r), 'the view\'s text is not sent for a read');
-    assert(!existsSync(STORE), 'nothing is copied');
-    const none = await ask('read', { path: `${FIXTURES}/none` });
-    assert(none?.ok === false && none.error === 'addon_none', 'a folder with no addon.json is addon_none', none);
-    const gone = await ask('read', { path: `${FIX}/no-such-folder` });
-    assert(gone?.ok === false && gone.error === 'addon_none', 'so is one that is not there', gone);
-    const bad = await ask('read', { path: `${FIXTURES}/invalid` });
-    assert(bad?.ok === false && bad.error === 'addon_invalid' && /^id is not lower case letters/.test(bad.detail ?? ''), 'an invalid manifest is addon_invalid, with its first fault as `detail`', bad);
-    const link = await ask('read', { path: `${SRC}/linked` });
-    assert(link?.ok === false && link.error === 'addon_invalid' && /view\.html is a link/.test(link.detail ?? ''), 'a named file that is a link to a file elsewhere is refused, not read', link);
-    assert(!JSON.stringify(link).includes('not the add-on'), 'and what it points at is not in the answer');
-  }
-
-  console.log('\nadding one');
-  {
-    const wrong = await ask('add', { path: `${SRC}/sample`, expect_id: 'something-else' });
-    assert(wrong?.ok === false && wrong.error === 'addon_changed' && !existsSync(STORE), 'a folder whose id is not the one expected is addon_changed, and nothing is copied', wrong);
-    const a = await ask('add', { path: `${SRC}/sample`, expect_id: 'sample' });
-    assert(a?.ok === true && a.op === 'add' && a.manifest?.id === 'sample', 'add is answered with the manifest', a && { ok: a.ok, error: a.error, detail: a.detail });
+    const none = await ask('read', { path: `${FIXTURES}/sample` });
+    assert(none?.ok === false && none.error === 'addon_op', 'there is no `read`: a folder is not looked at for anybody', none);
+    const other = await ask('add', { ...fileAdd(SAMPLE), id: 'something-else' });
+    assert(other?.ok === false && other.error === 'addon_invalid' && !existsSync(STORE), 'an add whose manifest is another add-on\'s is addon_invalid, and nothing is copied', other);
+    const theirs = await ask('add', fileAdd(SAMPLE, { host: 'another-computer' }));
+    eq([theirs?.error, existsSync(STORE), existsSync(`${DATA}/addon-fetched`)], ['host_not_yours', false, false], 'nor with a token that is another computer\'s: the board\'s refusal, said');
+    const n = fileAsks.length;
+    const p = fileAdd(SAMPLE_PLUS);
+    const a = await ask('add', p);
+    assert(a?.ok === true && a.type === 'addon' && a.op === 'add' && a.manifest?.id === 'sample', 'add is answered by one `addon` event carrying its req, with the manifest', a && { ok: a.ok, error: a.error, detail: a.detail });
     assert(typeof a.view === 'string' && a.view.includes('<!doctype html>') && typeof a.icon === 'string', 'the view\'s text and the icon');
-    eq([a.source, a.same_source, a.dropped], [REAL_SRC, false, []], 'its source by real path, not the same source as anything, nothing dropped');
+    eq([a.same_source, a.dropped], [false, []], 'not the same source as anything, nothing dropped');
     eq([Object.keys(a.sizes ?? {}).sort(), a.sizes?.connector], [['connector', 'icon', 'view'], statSync(`${FIXTURES}/sample/connector.js`).size], 'and its files\' sizes: the connector never goes to the board, so its size is the host\'s word');
-    eq(readdirSync(`${STORE}/sample`).sort(), ['addon.json', 'connector.js', 'icon.svg', 'source.json', 'view.html'], 'the host\'s copy holds the files the manifest names and source.json, and nothing else from the folder');
-    eq(JSON.parse(readFileSync(`${STORE}/sample/source.json`, 'utf8')).path, REAL_SRC, 'source.json keeps the folder it came from');
+    eq(fileAsks.slice(n), [{ host_id: HOST, take: p.file.take }], 'its files fetched from POST /api/host/addon-files with the token and its host id');
+    const twice = await ask('add', p);
+    eq([twice?.ok, twice?.error], [false, 'take_gone'], 'a token used once is gone');
+    eq(readdirSync(`${STORE}/sample`).sort(), ['addon.json', 'connector.js', 'icon.svg', 'source.json', 'view.html'], 'the host\'s copy holds the files the manifest names and source.json, and nothing else that was given');
+    eq(JSON.parse(readFileSync(`${STORE}/sample/source.json`, 'utf8')), { file: p.file.sha256, version: '1.0.0' }, 'source.json keeps the sum of what it came from');
     eq(readFileSync(`${STORE}/sample/connector.js`, 'utf8'), readFileSync(`${FIXTURES}/sample/connector.js`, 'utf8'), 'the connector is copied byte for byte');
     eq([mode(STORE), mode(`${STORE}/sample`)], ['700', '700'], 'in folders only the person can open');
+    eq([existsSync(`${DATA}/addon-fetched`), LIST.hits.length], [false, 0], 'the folder it was unpacked in is gone, and the list was asked nothing');
   }
 
   /* ───────────── sync, settings, states ───────────── */
@@ -1165,10 +1452,16 @@ try {
 
   console.log('\nreplacing one');
   {
+    // The board ends every add with its rows (one sync), and until then a replaced add-on is not looked at.
+    const rowsSaid = () => ask('sync', { addons: [row('sample', { settings: { greeting: 'Hi' } })] });
+    const from = mark();
     await saveSecret('sample', { key: SECRET });
-    let a = await ask('add', { path: `${SRC}/sample-real`, expect_id: 'sample' });
-    eq([a?.ok, a?.same_source, a?.dropped], [true, true, []], 'from the same folder: same_source, nothing dropped');
+    let a = await ask('add', fileAdd(SAMPLE, { keep: true }));
+    eq([a?.ok, a?.same_source, a?.dropped], [true, true, []], 'by "Add again" on its own row: same_source, nothing dropped');
     eq(JSON.parse(readFileSync(SECRETS, 'utf8')), { sample: { key: SECRET } }, 'and its sensitive value is kept');
+    await rowsSaid();
+    // (its check over, so the next one asked for is a new one)
+    eq(await stateAfter('sample', from, 'ok'), { code: 'ok' }, 'and it is checked once the board has said its rows');
     // Its folder deleted while the host runs, and "Try again" pressed.
     assert(await until(() => Object.keys(lastSet(ALPHA) ?? {}).includes('addon-sample')), '(a desk has its tools)', lastSet(ALPHA));
     rmSync(`${STORE}/sample`, { recursive: true, force: true });
@@ -1177,8 +1470,9 @@ try {
     eq(c?.state, { code: 'missing' }, 'its folder deleted while the host runs: the first check says missing, not that it does not answer');
     eq(await stateAfter('sample', lost, 'missing'), { code: 'missing' }, 'and the board is told so');
     assert(await until(() => JSON.stringify(lastSet(ALPHA)) === '{}'), 'and its tools leave the desk');
-    a = await ask('add', { path: `${SRC}/sample-real`, expect_id: 'sample' });
-    eq([a?.ok, a?.same_source, a?.dropped, JSON.parse(readFileSync(SECRETS, 'utf8'))], [true, true, [], { sample: { key: SECRET } }], 'added again from where it came from: the same source, its value kept');
+    a = await ask('add', fileAdd(SAMPLE, { keep: true }));
+    eq([a?.ok, a?.same_source, a?.dropped, JSON.parse(readFileSync(SECRETS, 'utf8'))], [true, true, [], { sample: { key: SECRET } }], 'added again on that row: the same source, its value kept');
+    await rowsSaid();
     // One file of it gone, then put back by hand.
     const conn = readFileSync(`${STORE}/sample/connector.js`);
     await until(async () => (await ask('check', { id: 'sample' }))?.state?.code === 'ok');
@@ -1188,11 +1482,11 @@ try {
     const again = await ask('check', { id: 'sample' });
     eq([c?.state?.code, again?.state?.code], ['missing', 'ok'], 'its connector alone deleted reads missing too, and the file put back is found at the next press');
     const at = mark();
-    a = await ask('add', { path: `${SRC}/impostor`, expect_id: 'sample' });
-    eq([a?.ok, a?.same_source, a?.dropped], [true, false, ['key']], 'from another folder that claims the id: not the same source, and the key is dropped');
+    a = await ask('add', fileAdd(SAMPLE, { keep: false }));
+    eq([a?.ok, a?.same_source, a?.dropped], [true, false, ['key']], 'from another file that claims the id: not the same source, and the key is dropped');
     assert(!existsSync(SECRETS), 'the value given to the first program is forgotten before the second is copied in');
+    await rowsSaid();
     eq(await stateAfter('sample', at, 'needs_setting'), { code: 'needs_setting', field: 'key' }, 'so it reads needs_setting');
-    eq(JSON.parse(readFileSync(`${STORE}/sample/source.json`, 'utf8')).path, `${SRC}/impostor`, 'and its source is the new folder');
   }
 
   /* ───────────── confinement, on the fixture that looks ───────────── */
@@ -1201,7 +1495,7 @@ try {
   const probeRow = (mode, more = {}) => row('probe', { all_floors: true, floors: [], settings: { site: 'svc.example.com', count: 3, flag: false, mode, ...more } });
   const WANT_ENV = { PROBE_KEY: SECRET, PROBE_URL: 'https://svc.example.com/api', PROBE_COUNT: '3', PROBE_FLAG: 'false' };
   {
-    const a = await ask('add', { path: `${FIXTURES}/probe`, expect_id: 'probe' });
+    const a = await ask('add', fileAdd(folderFiles(`${FIXTURES}/probe`)));
     assert(a?.ok === true && a.view === null && a.icon === null, 'an add-on with a connector and no view or icon is added', a);
     let at = mark();
     let s = await ask('sync', { addons: [row('sample', { settings: { greeting: 'Hi' } }), probeRow('', { site: '' })] });
@@ -1262,7 +1556,7 @@ try {
 
   console.log('\ntools that differ, and files that are gone');
   {
-    const a = await ask('add', { path: `${FIXTURES}/differs`, expect_id: 'differs' });
+    const a = await ask('add', fileAdd(folderFiles(`${FIXTURES}/differs`)));
     assert(a?.ok === true, 'a connector whose tools differ from its manifest is added like any other', a);
     const at = mark();
     const s = await ask('sync', { addons: [row('sample', { settings: { greeting: 'Hi' } }), probeRow(''), row('differs', { all_floors: true, floors: [] }), row('ghost', { all_floors: true, floors: [] })] });
@@ -1284,7 +1578,7 @@ try {
     mkdirSync(`${STORE}/.sample.dead0000`);
     writeFileSync(`${STORE}/.sample.dead0000/connector.js`, '// half an add\n');
     // The board makes a row when an add's answer reaches it, so a sync made before then cannot name it.
-    await ask('add', { path: `${FIXTURES}/differs`, expect_id: 'differs' });
+    await ask('add', fileAdd(folderFiles(`${FIXTURES}/differs`)));
     const early = await ask('sync', { addons: [sampleRow, probeRow('')] }, 20000, { waited: 60_000 });
     eq(early?.states?.map((x) => x.id), ['sample', 'probe'], 'a sync made before an add finished does not name it');
     assert(existsSync(`${STORE}/differs/addon.json`), 'and does not take its files away');
@@ -1297,7 +1591,7 @@ try {
     assert(!existsSync(SECRETS), 'and their sensitive values');
     assert(await until(() => JSON.stringify(lastSet(ALPHA)) === '{}' && JSON.stringify(lastSet(BETA)) === '{}'), 'and their tools from every desk', [lastSet(ALPHA), lastSet(BETA)]);
     // Its folder deleted, and removed on the board while this computer was away: only the note says it was ever here.
-    await ask('add', { path: `${FIXTURES}/probe`, expect_id: 'probe' });
+    await ask('add', fileAdd(folderFiles(`${FIXTURES}/probe`)));
     await ask('sync', { addons: [sampleRow, probeRow('')] });
     await saveSecret('probe', { key: SECRET });
     assert(await until(() => existsSync(SECRETS) && /probe/.test(readFileSync(SECRETS, 'utf8'))), '(the probe is back, with a value saved)');
@@ -1306,7 +1600,7 @@ try {
     await ask('sync', { addons: [sampleRow] });
     assert(!existsSync(SECRETS) && !/probe/.test(readFileSync(`${DATA}/addon-sources.json`, 'utf8')), 'an add-on whose folder was already gone, no longer on the board: its saved value is forgotten all the same');
     // Put back for the rows below.
-    await ask('add', { path: `${FIXTURES}/probe`, expect_id: 'probe' });
+    await ask('add', fileAdd(folderFiles(`${FIXTURES}/probe`)));
     const at = mark();
     await ask('sync', { addons: [sampleRow, probeRow('')] });
     await saveSecret('probe', { key: SECRET });
@@ -1403,36 +1697,60 @@ try {
     const FETCHED = `${DATA}/addon-fetched`;
     const v1 = packed('1.0.0');
     const E1 = entryFor(v1.bytes);
-    const ls = (d) => { try { return readdirSync(d).sort(); } catch { return null; } };
     const json = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
+    const listAdd = (v, version, more = {}) => ({ id: 'sample', manifest: v.manifest, keep: false, list: entryFor(v.bytes, version), ...more });
     LIST.files.set(archiveAt(), v1.bytes);
     eq(LIST.hits, [], 'through every row above, no host asked the list anything');
-    let lh = startHost(LISTED);
+    // What a host killed in the middle of an add leaves.
+    mkdirSync(`${FETCHED}/sample.dead0000`, { recursive: true, mode: 0o700 });
+    const lh = startHost(LISTED);
     await registered(LISTED);
-    const r = await ask('read', { list: { ...E1, url: 'http://198.51.100.7/sample.tgz' } });
-    eq([r?.ok, r?.source, r?.manifest?.version, LIST.hits.map((x) => x.url)], [true, 'list:sample', '1.0.0', ['/add-ons/sample/sample-1.0.0.tgz']], 'a `list` read through the host\'s own work: fetched from its own base, and read');
-    eq([existsSync(FETCHED) && mode(FETCHED), ls(FETCHED)], ['700', ['sample-1.0.0']], 'into its folder beside the host\'s config');
-    const a = await ask('add', { list: E1, expect_id: 'sample' });
-    eq([a?.ok, a?.source, typeof a?.view, json(`${STORE}/sample/source.json`), existsSync(FETCHED), LIST.hits.length], [true, 'list:sample', 'string', { list: 'sample', version: '1.0.0', sha256: E1.sha256 }, false, 1],
-      'and added from it: the view\'s text for the board, source.json as { list, version, sha256 }, the fetched folder gone, nothing fetched twice');
-    const at = mark();
-    await ask('sync', { addons: [row('sample')] });
-    eq(await stateAfter('sample', at, 'needs_setting'), { code: 'needs_setting', field: 'key' }, 'it is an add-on like any other: its first state asks for its setting');
-    // One fetched and never added, and a host that stops and starts.
-    const v2 = packed('1.2.0');
-    const E2 = entryFor(v2.bytes, 'sample', '1.2.0');
-    LIST.files.set(archiveAt('sample', '1.2.0'), v2.bytes);
-    const r2 = await ask('read', { list: E2 });
-    eq([r2?.ok, ls(FETCHED)], [true, ['sample-1.2.0']], '(a later version is read, and not added)');
-    await stopHost(lh);
-    assert(existsSync(`${FETCHED}/sample-1.2.0`), '(a host that stops leaves it)');
-    lh = startHost(LISTED);
-    await registered(LISTED, board.registrations.length);
-    eq([existsSync(FETCHED), /removed 1 add-on an earlier run fetched from the list and never added/.test(lh.log)], [false, true], 'the next run of the host removes it at its start, and says so in its log');
-    const late = await ask('add', { list: E2, expect_id: 'sample' });
-    eq([late?.ok, late?.error, json(`${STORE}/sample/addon.json`)?.version], [false, 'addon_changed', '1.0.0'], 'an add of what the earlier run fetched is addon_changed, and the one that is added is untouched');
+    eq([existsSync(FETCHED), /removed 1 add-on an earlier run was adding when it ended/.test(lh.log)], [false, true], 'what an earlier run was adding when it was killed is removed at the host\'s start, and said in its log');
+    const a = await ask('add', { ...listAdd(v1, '1.0.0'), url: 'http://198.51.100.7/sample.tgz' });
+    eq([a?.ok, typeof a?.view, a?.manifest?.version, LIST.hits.map((x) => x.url)], [true, 'string', '1.0.0', ['/add-ons/sample/sample-1.0.0.tgz']], 'one `list` add through the host\'s own work: fetched from its own base, once, and added');
+    eq([json(`${STORE}/sample/source.json`), existsSync(FETCHED)], [{ list: 'sample', version: '1.0.0', sha256: E1.sha256 }, false], 'source.json as { list, version, sha256 }, the fetched folder gone');
+
+    // The order the board has for one press: the files, the secrets, then the one sync.
+    const checks = () => lh.log.split('checked,').length - 1;
+    let at = mark();
+    await saveSecret('sample', { key: SECRET });
+    await sleep(300);
+    eq([checks(), statesSince('sample', at)], [0, []], 'its secret saved before the board has said its row: nothing is checked and no state is said');
+    await ask('sync', { addons: [row('sample', { settings: { greeting: 'Hi' } })] });
+    eq(await stateAfter('sample', at, (s) => s.code !== 'checking'), { code: 'ok' }, 'the sync that ends the add checks it, with everything it was given');
+    eq([checks(), statesSince('sample', at)], [1, ['checking', 'ok']], 'once, and it never read as one that needs a setting');
+    eq(await say('fl-a', 'ada', 'hello list', 30000), 'OK hello list', '(a desk is up)');
+    const mine = () => setsTo(ALPHA).filter((s) => s.pid === procOf(ALPHA).pid);
+    assert(await until(() => Object.keys(mine().at(-1)?.servers ?? {}).join() === 'addon-sample'), '(and has its tools)', mine());
+
+    // An update that is not what the list showed: refused, and the one that is there runs on.
+    const sly = packed('1.1.0', { over: { sites: ['example.com', 'elsewhere.example.org'] } });
+    LIST.files.set(archiveAt('sample', '1.1.0'), sly.bytes);
+    const before = mine().length;
+    at = mark();
+    const no = await ask('add', { ...listAdd(sly, '1.1.0', { keep: true }), manifest: packed('1.1.0').manifest });
+    eq([no?.ok, no?.error, no?.detail], [false, 'list_mismatch', 'Its addon.json is not the one that was shown (sites).'], 'an update whose archive names a site more than its entry: list_mismatch');
+    const t = toolOf(await say('fl-a', 'ada', 'USE addon-sample echo {"text":"still"}'));
+    eq([t?.result?.content?.[0]?.text, json(`${STORE}/sample/addon.json`)?.version, json(SECRETS), mine().length - before, statesSince('sample', at), existsSync(FETCHED)], ['Hi, still', '1.0.0', { sample: { key: SECRET } }, 0, [], false],
+      'the version that is there still runs on its desk, its value kept, no desk sent anything, no state said, and nothing left of the other');
+
+    // One that is, and needs one more setting: typed in the same press.
+    const raw = JSON.parse(readFileSync(`${FIXTURES}/sample/addon.json`, 'utf8'));
+    const good = packed('1.2.0', { over: { user_config: { ...raw.user_config, place: { type: 'string', title: 'Place', required: true } } } });
+    LIST.files.set(archiveAt('sample', '1.2.0'), good.bytes);
+    const n = checks();
+    at = mark();
+    const up = await ask('add', listAdd(good, '1.2.0', { keep: true }));
+    eq([up?.ok, up?.same_source, up?.dropped], [true, true, []], 'an update that is what its entry says is added, its value kept');
+    await saveSecret('sample', { key: `${SECRET}-2` });
+    await sleep(300);
+    eq([checks() - n, statesSince('sample', at)], [0, []], 'between its files and the board\'s sync it is not checked, and not said to need the setting that was typed with it');
+    await ask('sync', { addons: [row('sample', { settings: { greeting: 'Hi', place: 'Here' } })] });
+    eq(await stateAfter('sample', at, (s) => s.code !== 'checking'), { code: 'ok' }, 'the sync checks the new version');
+    eq([checks() - n, statesSince('sample', at)], [1, ['checking', 'ok']], 'once, with everything');
+    assert(await until(() => mine().at(-1)?.servers?.['addon-sample']?.env?.SAMPLE_KEY === `${SECRET}-2`), 'and its desk is handed it', mine().at(-1));
     await ask('remove', { id: 'sample' });
-    eq(readdirSync(DATA).filter((n) => /addon/i.test(n)), [], 'removed, no folder and no file of add-ons is left');
+    eq(readdirSync(DATA).filter((x) => /addon/i.test(x)), [], 'removed, no folder and no file of add-ons is left');
     await stopHost(lh);
   }
 
@@ -1474,12 +1792,12 @@ try {
     board.push('open', {}, { channel: 'fl-b', agent: 'bo' });
     const opened = await until(() => starts().slice(upFrom).find((x) => x.cwd === BETA && alive(x.pid)) ?? null);
     assert(!!opened, '(the fixture: a desk opened on a host with no add-on has its Claude Code running)');
-    // Added while the store is away: the folder is new to this host, so what the store holds for the id is not its to keep.
+    // The add-on is new to this host, so what the store holds for the id is not its to keep.
     away = false;
-    await ask('add', { path: `${SRC}/sample-real`, expect_id: 'sample' });
-    await ask('add', { path: `${FIXTURES}/probe`, expect_id: 'probe' });
+    await ask('add', fileAdd(folderFiles(`${FIXTURES}/sample`)));
+    await ask('add', fileAdd(folderFiles(`${FIXTURES}/probe`)));
     assert(existsSync(`${FIX}/app-addons/sample/addon.json`), 'its files go in the folder it was told');
-    assert(asked.some((m) => m.op === 'delete' && m.addon === 'sample' && !('key' in m)), 'a first add from a folder forgets whatever the store held under that id', asked.filter((m) => m.op === 'delete'));
+    assert(asked.some((m) => m.op === 'delete' && m.addon === 'sample' && !('key' in m)), 'a first add forgets whatever the store held under that id', asked.filter((m) => m.op === 'delete'));
     assert(!existsSync(`${FIX}/hostdata-real/addon-secrets.json`), 'and no file of sensitive values is made');
     keep.set('sample/key', SECRET); keep.set('probe/key', SECRET); keep.set('probe/second', 'S2');
     away = true;
@@ -1513,6 +1831,402 @@ try {
     assert(asked.every((m) => typeof m.id === 'string' && /^[a-z][a-z0-9-]{0,23}$/.test(m.addon) && (m.key === undefined || /^[A-Za-z0-9_-]{1,64}$/.test(m.key))), 'every request carried an id, and names the app takes');
     await stopHost(app);
     assert(!app.log.includes('k-LEFT-OVER'), 'and nothing in a swept file was written to the log');
+  }
+
+  /* ───────────── signing in to a service ───────────── */
+
+  console.log('\nan add-on whose tools are a service\'s own: added, and not signed in');
+  {
+    const S = await remoteService();
+    const R = remoteRig('remote-a', S);
+    const v1 = remoteFiles(S);
+    const no = new Addons(R.shim, { env: { ORCH_OPEN_URL: `file:${R.opened}` }, dataDir: `${FIX}/remote-strict` });
+    const strict = await R.did('add', fileAdd(v1), no);
+    eq([strict?.error, /^server\.url is not an https address\./.test(strict?.detail ?? '')], ['addon_invalid', true], 'an address on 127.0.0.1 is taken only where the host\'s own environment lets the stand-ins in');
+    const a = await R.did('add', fileAdd(v1));
+    eq([a?.ok, a?.manifest?.server, a?.sizes], [true, { type: 'remote', url: S.url, scopes: ['read', 'offline'], tools: ['searchIssues', 'get-issue', 'not-there'] }, { connector: null, view: null, icon: null }], 'it is added as any other, with no connector');
+    const s = await R.did('sync', { addons: [row('desk-svc')] });
+    eq(s?.states, [{ id: 'desk-svc', state: { code: 'needs_sign_in', signed_in: false } }], 'its state is needs_sign_in, and says that it is not signed in');
+    await sleep(100);
+    eq([S.hits.length, R.lastSet(), R.ad.theDoor], [0, null, null], 'the service is asked nothing, no desk is handed anything, and nothing listens');
+    eq((await R.did('check', { id: 'desk-svc' }))?.state, { code: 'needs_sign_in', signed_in: false }, 'Try again says the same, with nothing asked');
+    const c = await R.did('call', { id: 'desk-svc', tool: 'searchIssues', arguments: {} });
+    eq([c?.ok, c?.error, c?.message, S.hits.length], [false, 'fault', 'It is not running (needs_sign_in).', 0], 'and a view\'s call is a fault that names it');
+
+    console.log('\nSign in, from the press to a desk\'s tool');
+    eq([(await R.did('signin', { id: 'nobody' }))?.error, (await R.did('signin', {}))?.error], ['addon_none', 'addon_none'], 'an add-on that is not here has none');
+    let at = R.evs.length;
+    const p = await R.did('signin', { id: 'desk-svc' });
+    eq([Object.keys(p ?? {}).sort(), p?.ok, p?.open, p?.id], [['id', 'ok', 'op', 'open', 'req', 'type'], true, true, 'desk-svc'], 'signin is answered { ok: true, open: true } once the page is opening, and with nothing else in it');
+    await R.state((x) => x.code === 'signing_in');
+    eq(R.since(at).map((e) => e.type), ['addon', 'addon-state'], 'the answer first, and then its state');
+    eq(R.last(), { code: 'signing_in', signed_in: false }, 'which is signing_in');
+    const [page] = R.pages();
+    eq([new URL(page).origin + new URL(page).pathname, S.at('register')], [`${S.base}/authorize`, 1], 'what was opened is the service\'s own page');
+    await R.did('signin', { id: 'desk-svc' });
+    eq([R.pages(), S.at('register'), R.last().code], [[page, page], 1, 'signing_in'], 'pressed again, the same page is opened again');
+    at = R.evs.length;
+    const tab = await S.person(page);
+    eq([tab.status, /<h1>Signed in to Desk service<\/h1>/.test(tab.text)], [200, true], 'accepted, the browser\'s tab says so');
+    await R.state((x) => x.code === 'ok');
+    eq(R.states(at), [{ code: 'checking', signed_in: true }, { code: 'ok', signed_in: true }], 'it is checked, once, and is ok');
+    const kept = R.secrets()['desk-svc'];
+    eq([Object.keys(kept ?? {}), mode(R.secretsFile), JSON.parse(kept?._sign_in ?? '{}').refresh_token === S.refresh], [['_sign_in'], '600', true], 'the sign-in is kept where every sensitive setting is, and in no other key');
+    const set = await until(() => R.lastSet(), 5000);
+    const srv = set?.['addon-desk-svc'] ?? {};
+    eq([Object.keys(set ?? {}), Object.keys(srv), srv.type, /^http:\/\/127\.0\.0\.1:\d+\/desk-svc$/.test(srv.url), /^Bearer [\w-]{43}$/.test(srv.headers?.Authorization ?? '')], [['addon-desk-svc'], ['type', 'url', 'headers'], 'http', true, true], 'the desk on its floor is handed an address on 127.0.0.1 and a word for it');
+    assert(![...S.made].some((t) => JSON.stringify([R.sent, R.evs]).includes(t)), 'and no desk or event has anything of the sign-in');
+    eq((await desk(srv, 'tools/list'))?.result?.tools?.map((t) => t.name), ['searchIssues', 'get-issue'], 'through it a desk finds the tools the manifest names, of those the service has');
+    eq((await desk(srv, 'tools/call', { name: 'searchIssues', arguments: { q: 'x' } }))?.result?.content?.[0]?.text, 'did searchIssues {"q":"x"}', 'and one of them answers');
+
+    console.log('\na view\'s call to a service');
+    let lists = S.at('tools/list');
+    const v = await R.did('call', { id: 'desk-svc', tool: 'get-issue', arguments: { n: 1 } });
+    eq([v?.ok, v?.is_error, v?.content, v?.structured], [true, false, [{ type: 'text', text: 'did get-issue {"n":1}' }], { did: 'get-issue' }], 'is answered as a connector\'s is');
+    eq(S.at('tools/list'), lists, 'and the service is not asked for its list first');
+    const calls = S.at('tools/call');
+    eq([(await R.did('call', { id: 'desk-svc', tool: 'delete-all', arguments: {} }))?.message, S.at('tools/call')], ['It has no tool of that name.', calls], 'a tool the service has and the manifest does not name is refused here');
+    const failed = await R.did('call', { id: 'desk-svc', tool: 'get-issue', arguments: { fail: true } });
+    eq([failed?.is_error, failed?.message, failed?.state], [true, `no: ${BLANK_WORD}`, { code: 'ok', signed_in: true }], 'a tool that says it failed: its words with the token taken out, and the state beside them');
+
+    console.log('\nsigning in again while it works');
+    const n = R.sent.length;
+    at = R.evs.length;
+    let old = S.refresh;
+    await R.did('signin', { id: 'desk-svc' });
+    await sleep(50);
+    eq([R.states(at), R.last()], [[], { code: 'ok', signed_in: true }], 'its state does not change while the page waits');
+    eq((await desk(srv, 'tools/call', { name: 'searchIssues', arguments: {} }))?.result?.isError ?? false, false, 'and its tools go on working');
+    await S.person(R.pages().at(-1), 'no');
+    await sleep(100);
+    eq([R.states(at), S.refresh === old, S.revoked], [[], true, []], 'a no leaves everything as it was, and says nothing');
+    await R.did('signin', { id: 'desk-svc' });
+    await S.person(R.pages().at(-1));
+    await R.state((x) => x.code === 'ok', at);
+    eq([await until(() => S.revoked.length, 3000), S.revoked[0] === old, S.refresh !== old], [1, true, true], 'accepted, the new one is in use and the old one is taken back at the service');
+    await sleep(100);
+    eq(R.sent.length, n, 'and the desk, which has the same way in, is sent nothing');
+
+    console.log('\na sign-in the service has ended');
+    // (the token in memory and the refresh token both: the next request finds out)
+    at = R.evs.length;
+    S.end();
+    const words = await desk(srv, 'tools/call', { name: 'searchIssues', arguments: {} });
+    eq([words?.result?.isError, words?.result?.content?.[0]?.text], [true, 'Desk service is signed out. A person has to sign in again in Settings, Add-ons.'], 'a desk\'s tool says so in words');
+    eq(await R.state((x) => x.code === 'needs_sign_in', at), { code: 'needs_sign_in', signed_in: false }, 'its row says so at once, with nobody having pressed Try again');
+    await R.did('sync', { addons: [row('desk-svc')] });
+    await sleep(100);
+    eq([R.sent.length, R.secrets()['desk-svc']], [n, undefined], 'the desk keeps the tools, which say why they cannot be used, and nothing of the sign-in is kept');
+    const later = R.desk('later');
+    await R.ad.deskStarted(later, later.proc);
+    eq((await desk(later.proc.set?.['addon-desk-svc'], 'tools/list'))?.result?.tools?.length, 2, 'and so does a desk started meanwhile');
+    await R.did('signin', { id: 'desk-svc' });
+    await S.person(R.pages().at(-1));
+    await R.state((x) => x.code === 'ok', at);
+    eq([(await desk(srv, 'tools/call', { name: 'searchIssues', arguments: {} }))?.result?.isError ?? false, R.sent.length], [false, n], 'signed in again, the same tools work on the same desk, which was sent nothing');
+
+    console.log('\na service that takes none of its own tokens, and one that lists other tools');
+    S.on.refuse = true;
+    eq((await R.did('check', { id: 'desk-svc' }))?.state, { code: 'needs_sign_in', signed_in: false }, 'a new token refused as the old one was: needs_sign_in, whatever is kept');
+    at = R.evs.length;
+    await R.did('signin', { id: 'desk-svc' });
+    eq(await R.state((x) => x.code === 'signing_in', at, 3000), { code: 'signing_in', signed_in: false }, 'and pressed, its row does say that somebody is signing in');
+    S.on.refuse = false;
+    await S.person(R.pages().at(-1));
+    eq(await R.state((x) => x.code === 'ok', at), { code: 'ok', signed_in: true }, 'until it is ok');
+    S.on.tools = ['other'];
+    eq((await R.did('check', { id: 'desk-svc' }))?.state, { code: 'not_answering', said: 'its tools differ from its manifest', signed_in: true }, 'with none of the named tools there: its tools differ');
+    eq(Object.keys(await until(() => R.sent.length > n && R.lastSet(), 3000) || { none: 1 }), [], 'and the desk no longer has it');
+    S.on.tools = ['get-issue', 'other'];
+    eq((await R.did('check', { id: 'desk-svc' }))?.state?.code, 'ok', 'one of them is enough');
+    S.on.tools = null;
+    await until(() => R.lastSet()?.['addon-desk-svc'], 3000);
+    S.on.forbids = true;
+    eq((await R.did('check', { id: 'desk-svc' }))?.state, { code: 'not_answering', said: '127.0.0.1 answered 403', signed_in: true }, 'one that refuses the requests themselves: what it answered');
+    S.on.forbids = false;
+    await R.did('check', { id: 'desk-svc' });
+    await until(() => R.lastSet()?.['addon-desk-svc'], 3000);
+
+    console.log('\na service that cannot be reached');
+    const m = R.sent.length;
+    S.on.away = true;
+    eq((await R.did('check', { id: 'desk-svc' }))?.state, { code: 'unreachable', host: '127.0.0.1', signed_in: true }, 'unreachable, naming the host, and still signed in');
+    await R.settled();
+    eq(R.sent.length, m, 'the desks keep its tools');
+    const next = await R.again();
+    at = next.evs.length;
+    await next.did('sync', { addons: [row('desk-svc')] });
+    eq((await next.state((x) => x.code === 'unreachable', at))?.signed_in, true, 'a host that starts then finds the same');
+    await next.settled();
+    eq(next.lastSet(), null, 'and hands it to no desk: a Claude Code given no tools when it connects keeps it at none');
+    let checks = S.hits.length;
+    next.ad.beat();
+    await sleep(60);
+    eq(S.hits.length, checks, 'a beat right after asks nothing');
+    await sleep(500);
+    at = next.evs.length;
+    next.ad.beat();
+    await until(() => S.hits.length > checks, 3000);
+    await next.settled();
+    eq([S.hits.length > checks, next.states(at)], [true, []], 'one a while later asks the service again, and with it still away the row does not move');
+    const first = next.ad.again.get('desk-svc')?.wait;
+    // The board says its rows while such a check runs: what is told it then is what it had.
+    next.ad.again.get('desk-svc').at = 0;
+    S.on.slow = 500;
+    next.ad.beat();
+    const midway = await next.did('sync', { addons: [row('desk-svc')] });
+    eq([next.ad.checking.size, midway?.states?.[0]?.state?.code], [1, 'unreachable'], 'nor is a check nobody asked for said of it while it runs');
+    S.on.slow = 0;
+    await next.settled();
+    next.ad.again.set('desk-svc', { at: Date.now() + 800, wait: 800 });
+    S.on.away = false;
+    checks = S.hits.length;
+    next.ad.beat();
+    await sleep(100);
+    eq([first, S.hits.length], [800, checks], 'the wait is twice as long each time');
+    await sleep(800);
+    next.ad.beat();
+    eq(await next.state((x) => x.code === 'ok', at), { code: 'ok', signed_in: true }, 'there again, it comes back by itself');
+    eq([next.states(at).map((x) => x.code), next.ad.again.size], [['ok'], 0], 'with no `checking` for a check nobody asked for');
+    assert(await until(() => next.lastSet()?.['addon-desk-svc'], 3000), 'and then the desk is handed it');
+    S.on.away = true;
+    at = next.evs.length;
+    const cut = await desk(next.lastSet()['addon-desk-svc'], 'tools/call', { name: 'searchIssues', arguments: {} });
+    eq([cut?.result?.isError, await next.state((x) => x.code === 'unreachable', at, 3000), next.ad.again.size], [true, { code: 'unreachable', host: '127.0.0.1', signed_in: true }, 1], 'found out by a desk, its row says it, and it is asked again the same way');
+    // Off and on while it is away: it is still asked again.
+    await next.did('sync', { addons: [row('desk-svc', { on: false })] });
+    await until(() => next.lastSet() && !next.lastSet()['addon-desk-svc'], 3000);
+    await next.did('sync', { addons: [row('desk-svc')] });
+    S.on.away = false;
+    await sleep(500);
+    next.ad.beat();
+    assert(await until(() => next.lastSet()?.['addon-desk-svc'], 5000), 'turned off and on while it was away, the desk is handed it once it is there again');
+    await next.close();
+    await S.close(); await R.close();
+  }
+
+  console.log('\nOff, Remove, and another version of it');
+  {
+    const S = await remoteService();
+    const R = remoteRig('remote-b', S);
+    const v1 = remoteFiles(S);
+    const signIn = async () => { const at = R.evs.length; await R.did('signin', { id: 'desk-svc' }); await S.person(R.pages().at(-1)); return R.state((x) => x.code === 'ok', at); };
+    await R.did('add', fileAdd(v1));
+    await R.did('sync', { addons: [row('desk-svc', { on: false })] });
+    eq((await R.did('signin', { id: 'desk-svc' }))?.error, 'off', 'one that is off is not signed in to');
+    await R.did('sync', { addons: [row('desk-svc')] });
+    await R.did('signin', { id: 'desk-svc' });
+    await R.did('sync', { addons: [row('desk-svc', { on: false })] });
+    const late = await S.person(R.pages().at(-1));
+    eq([/<h1>Not signed in<\/h1>/.test(late.text), R.secrets()], [true, {}], 'Off ends a sign-in that stands: a yes after it is not taken');
+    eq((await R.did('sync', { addons: [row('desk-svc')] }))?.states?.[0]?.state, { code: 'needs_sign_in', signed_in: false }, 'and on again it says needs_sign_in, with nothing said to have gone wrong');
+    await signIn();
+    const door = new URL((await until(() => R.lastSet()?.['addon-desk-svc'], 3000)).url);
+    const kept = R.secrets();
+    await R.did('sync', { addons: [row('desk-svc', { on: false })] });
+    eq([await reachable(door.port), await until(() => Object.keys(R.lastSet()).length === 0, 3000), R.secrets(), S.revoked], [false, true, kept, []], 'turned off, the door is shut and the desk has it no more; the sign-in is kept');
+    let at = R.evs.length;
+    const pages = R.pages().length;
+    await R.did('sync', { addons: [row('desk-svc')] });
+    await until(() => R.lastSet()?.['addon-desk-svc'], 3000);
+    eq([R.last(), R.pages().length], [{ code: 'ok', signed_in: true }, pages], 'and on again it works with no sign-in');
+
+    // Another version, by the rule every sensitive setting is under.
+    const again = async (files, keep) => { const x = await R.did('add', fileAdd(files, { keep })); await R.did('sync', { addons: [row('desk-svc')] }); return x; };
+    let token = S.refresh;
+    const v2 = await again(remoteFiles(S, { version: '1.1.0' }), true);
+    await until(() => R.lastSet()?.['addon-desk-svc'], 3000);
+    eq([v2?.same_source, v2?.dropped, R.last().signed_in, S.revoked], [true, [], true, []], 'a new version from the same source keeps the sign-in');
+    await again(remoteFiles(S, { version: '1.1.1', server: { scopes: ['read'] } }), true);
+    eq([R.last().signed_in, S.revoked], [true, []], 'so does one that asks for less');
+    token = S.refresh;
+    await again(remoteFiles(S, { version: '1.1.2', server: { scopes: ['read', 'write'] } }), true);
+    eq([await until(() => S.revoked.includes(token), 3000), R.secrets(), R.last()], [true, {}, { code: 'needs_sign_in', signed_in: false }], 'one that asks for a scope the last did not has to be signed in to: what was kept is forgotten here and taken back at the service');
+    await signIn();
+    token = S.refresh;
+    rmSync(`${R.dir}/addons/desk-svc`, { recursive: true });
+    R.ad.look('desk-svc');
+    await again(v1, true);
+    eq([await until(() => S.revoked.includes(token), 3000), R.last().code], [true, 'needs_sign_in'], 'and one whose last version is not here to compare');
+    await signIn();
+    await R.did('signin', { id: 'desk-svc' });
+    const open = R.pages().at(-1);
+    await again(remoteFiles(S, { version: '1.2.0' }), true);
+    eq(/Not signed in/.test((await S.person(open)).text), true, 'a page that waits was for the version before it, and is ended');
+    token = S.refresh;
+    const T2 = await remoteService();
+    const moved = await again(remoteFiles(T2, { version: '1.3.0' }), true);
+    eq([moved?.ok, moved?.dropped, await until(() => S.revoked.includes(token), 3000), R.secrets(), R.last(), T2.hits], [true, [], true, {}, { code: 'needs_sign_in', signed_in: false }, []], 'one at another address is not signed in with it: it is forgotten here and taken back at the service, and the new address is sent nothing');
+    await T2.close();
+    await again(v1, true); await signIn();
+    token = S.refresh;
+    await again(v1, false);
+    eq([await until(() => S.revoked.includes(token), 3000), R.secrets(), R.last().code], [true, {}, 'needs_sign_in'], 'nor one the board does not say is from the same source');
+    await signIn();
+    token = S.refresh;
+    const program = JSON.stringify({ ...JSON.parse(readFileSync(`${FIXTURES}/sample/addon.json`, 'utf8')), id: 'desk-svc' });
+    await again(folderFiles(`${FIXTURES}/sample`).map((f) => (f.name === 'addon.json' ? { ...f, data: Buffer.from(program) } : f)), true);
+    eq([await until(() => S.revoked.includes(token), 3000), R.secrets(), R.last()], [true, {}, { code: 'needs_setting', field: 'key' }], 'and a program in its place gets nothing of it');
+
+    // Every value forgotten, and Remove, whose service does not answer.
+    await again(v1, true); await signIn();
+    token = S.refresh;
+    at = R.evs.length;
+    eq([(await R.did('forget', { id: 'desk-svc' }))?.ok, await R.state((x) => x.code === 'needs_sign_in', at, 3000), await until(() => S.revoked.includes(token), 3000)], [true, { code: 'needs_sign_in', signed_in: false }, true], 'its saved values forgotten: signed out, and taken back at the service');
+    await signIn();
+    token = S.refresh;
+    S.on.revokeSilent = true;
+    const t0 = Date.now();
+    await R.did('signin', { id: 'desk-svc' });
+    const gone = await R.did('remove', { id: 'desk-svc' });
+    eq([gone?.ok, Date.now() - t0 < 3000, await until(() => S.asked.includes(token), 3000), R.secrets(), existsSync(`${R.dir}/addons`)], [true, true, true, {}, false], 'removed: taken back at the service, whose silence holds nothing, and nothing is left');
+    eq([/Not signed in/.test((await S.person(R.pages().at(-1))).text), await until(() => !R.ad.theDoor.port, 3000), R.ad.signInError.size], [true, true, 0], 'the page that waited says so, and nothing listens');
+    S.on.revokeSilent = false;
+    await R.did('add', fileAdd(v1)); await R.did('sync', { addons: [row('desk-svc')] }); await signIn();
+    token = S.refresh;
+    rmSync(`${R.dir}/addons/desk-svc`, { recursive: true });
+    R.ad.look('desk-svc');
+    await R.did('remove', { id: 'desk-svc' });
+    eq([await until(() => S.revoked.includes(token), 3000), R.secrets()], [true, {}], 'one whose files somebody deleted is signed out by Remove all the same');
+    await S.close(); await R.close();
+  }
+
+  console.log('\na sign-in that does not come about');
+  {
+    const S = await remoteService();
+    const R = remoteRig('remote-c', S);
+    await R.did('add', fileAdd(remoteFiles(S)));
+    await R.did('sync', { addons: [row('desk-svc')] });
+    const press = async () => { const at = R.evs.length; const x = await R.did('signin', { id: 'desk-svc' }); await R.settled(); return [x?.ok, x?.error, x?.host, R.states(at).at(-1)]; };
+    const out = (more) => ({ code: 'needs_sign_in', signed_in: false, ...more });
+    S.on.noRegister = true;
+    eq(await press(), [false, 'sign_in_unsupported', '127.0.0.1', out({ signin_error: { code: 'sign_in_unsupported', host: '127.0.0.1' } })], 'a service that lets no program register: the answer and the row name it');
+    eq((await R.did('sync', { addons: [row('desk-svc')] }))?.states?.[0]?.state?.signin_error?.code, 'sign_in_unsupported', 'and it stands on the row, for a board that starts again');
+    S.on.noRegister = false;
+    S.on.elsewhere = `http://localhost:${S.port}/authorize`;
+    eq(await press(), [false, 'site_not_named', 'localhost', out({ signin_error: { code: 'site_not_named', host: 'localhost' } })], 'a page at a site the add-on does not name');
+    S.on.elsewhere = null;
+    S.on.away = true;
+    eq((await press())[3], out({ signin_error: { code: 'unreachable', host: '127.0.0.1' } }), 'a service that is away');
+    S.on.away = false;
+    const how = R.env.ORCH_OPEN_URL;
+    R.env.ORCH_OPEN_URL = 'nothing';
+    eq((await press())[3], out({ signin_error: { code: 'no_browser' } }), 'no browser that could be opened');
+    R.env.ORCH_OPEN_URL = how;
+    eq((await press())[3], { code: 'signing_in', signed_in: false }, 'the next press takes the last one\'s word away');
+    S.on.noToken = true;
+    let at = R.evs.length;
+    await S.person(R.pages().at(-1));
+    eq(await R.state((x) => x.code === 'needs_sign_in', at, 3000), out({ signin_error: { code: 'failed' } }), 'accepted, and no token given for it: failed, which only a state can say');
+    S.on.noToken = false;
+    await press();
+    at = R.evs.length;
+    await S.person(R.pages().at(-1), 'no');
+    eq(await R.state((x) => x.code === 'needs_sign_in', at, 3000), out(), 'a no at the service is no error: only needs_sign_in');
+    await S.close(); await R.close();
+  }
+
+  console.log('\na sign-in and a store that is away');
+  {
+    const S = await remoteService();
+    const R = remoteRig('remote-d', S);
+    await R.did('add', fileAdd(remoteFiles(S)));
+    await R.did('sync', { addons: [row('desk-svc')] });
+    await R.did('signin', { id: 'desk-svc' }); await S.person(R.pages().at(-1)); await R.state((x) => x.code === 'ok');
+    const good = readFileSync(R.secretsFile, 'utf8');
+    writeFileSync(R.secretsFile, '{ not json');
+    const old = S.refresh;
+    S.access.clear();   // the token in memory is refused, so a new one is asked for, and the refresh token with it
+    eq((await R.did('check', { id: 'desk-svc' }))?.state?.code, 'ok', 'a renewed sign-in the store will not take is used from memory');
+    writeFileSync(R.secretsFile, good);
+    const now = () => JSON.parse(R.secrets()['desk-svc']._sign_in).refresh_token;
+    eq([S.refresh !== old, now() === old], [true, true], '(the fixture: what is saved is one the service has used up)');
+    R.ad.beat();
+    assert(await until(() => now() === S.refresh, 3000), 'and is saved at a beat once it does');
+    writeFileSync(R.secretsFile, '{ not json');
+    S.access.clear();
+    await R.did('check', { id: 'desk-svc' });
+    writeFileSync(R.secretsFile, readFileSync(R.secretsFile, 'utf8') === '{ not json' ? good : '');
+    const door = R.ad.theDoor.port;
+    await R.did('signin', { id: 'desk-svc' });
+    R.ad.stop();
+    eq([await reachable(door), R.ad.signIn.standing('desk-svc')], [true, null], 'the host told to stop: a page that waits is ended, and the door is still there for the turns its desks are finishing');
+    await R.ad.ended();
+    eq([now() === S.refresh, await reachable(door)], [true, false], 'its desks ended: the renewed sign-in is saved, and the door is shut');
+    writeFileSync(R.secretsFile, '{ not json');
+    const next = await R.again();
+    const s = await next.did('sync', { addons: [row('desk-svc')] });
+    eq(s?.states, [{ id: 'desk-svc', state: { code: 'secret_waiting' } }], 'started while the store cannot be read: secret_waiting, and not a word on whether it is signed in');
+    writeFileSync(R.secretsFile, JSON.stringify({ 'desk-svc': { _sign_in: JSON.stringify({ ...JSON.parse(JSON.parse(good)['desk-svc']._sign_in), refresh_token: S.refresh }) } }));
+    next.ad.beat();
+    eq(await next.state((x) => x.code === 'ok'), { code: 'ok', signed_in: true }, 'and back by itself when it can');
+    await next.close(); await S.close(); await R.close();
+  }
+
+  console.log('\nbeside a program, and with none at all');
+  {
+    const S = await remoteService();
+    const R = remoteRig('remote-e', S);
+    await R.did('add', fileAdd(folderFiles(`${FIXTURES}/sample`)));
+    await R.did('sync', { addons: [row('sample')] });
+    await R.did('secret', { id: 'sample', keys: ['key'], take: 'once' });
+    const alone = JSON.stringify((await until(() => R.lastSet()?.['addon-sample'] && R.lastSet(), 5000)));
+    eq(alone, JSON.stringify({ 'addon-sample': deskServer(process.execPath, realpathSync(`${R.dir}/addons/sample`), 'connector.js', { SAMPLE_GREETING: 'Hello', SAMPLE_KEY: SECRET }) }), 'a desk with a program is handed what it always was');
+    await R.did('call', { id: 'sample', tool: 'echo', arguments: { text: 'x' } });
+    eq(Object.keys((await R.did('check', { id: 'sample' }))?.state ?? {}), ['code'], 'its state says nothing of signing in');
+    eq((await R.did('signin', { id: 'sample' }))?.error, 'addon_none', 'there is nothing to sign in to');
+    R.ad.beat();
+    await R.did('forget', { id: 'sample', keys: ['key'] });
+    await R.did('secret', { id: 'sample', keys: ['key'], take: 'twice' });
+    await R.did('sync', { addons: [row('sample', { on: false })] });
+    await R.did('add', fileAdd(folderFiles(`${FIXTURES}/sample`), { keep: true }));
+    eq([R.ad.signer, R.ad.theDoor, R.pages()], [null, null, []], 'added, checked, called, turned off and replaced, it has made no sign-in, no door and no page');
+    await R.did('add', fileAdd(remoteFiles(S)));
+    await R.did('secret', { id: 'sample', keys: ['key'], take: 'thrice' });
+    await R.did('sync', { addons: [row('sample'), row('desk-svc')] });
+    await R.did('signin', { id: 'desk-svc' }); await S.person(R.pages().at(-1));
+    const both = await until(() => Object.keys(R.lastSet() ?? {}).length === 2 && R.lastSet(), 5000);
+    eq(JSON.stringify({ 'addon-sample': both?.['addon-sample'] }), alone, 'and beside a service it is still handed the same, byte for byte');
+    // The door cannot be opened: the program beside it is not kept from the desk.
+    const was = R.ad.door.open;
+    R.ad.door.open = async () => { throw Object.assign(new Error('no port'), { code: 'EADDRNOTAVAIL' }); };
+    eq(Object.keys(await R.ad.setFor({ channel: 'fl-a' }).catch(() => null) ?? {}), ['addon-sample'], 'with no door to be had, a desk still gets the program');
+    R.ad.door.open = was;
+    await S.close(); await R.close();
+  }
+
+  console.log('\na real host, its desk, and Sign in');
+  {
+    const S = await remoteService();
+    const RHOST = 'addon-host-remote';
+    const from = board.registrations.length;
+    const opened = `${FIX}/opened-real.txt`;
+    mkdirSync(`${FIX}/hostdata-remote`);
+    const rh = startHost(RHOST, { ORCH_HOST_CONFIG: `${FIX}/hostdata-remote/host.json`, ORCH_ADDON_REMOTE_LOCAL: '1', ORCH_OPEN_URL: `file:${opened}` });
+    const reg = await registered(RHOST, from);
+    eq(Object.keys(reg ?? {}).filter((k) => !(k in first)), [], 'its registration has no word the first host\'s had not');
+    await ask('add', fileAdd(remoteFiles(S)));
+    let at = mark();
+    await ask('sync', { addons: [row('desk-svc')] });
+    eq(await say('fl-a', 'ada', 'hello', 30000), 'OK hello', '(the fixture: its desk is up)');
+    const p = await ask('signin', { id: 'desk-svc' });
+    eq([p?.ok, p?.open], [true, true], 'signin over the work queue is answered as its page opens');
+    eq((await stateAfter('desk-svc', at, 'signing_in'))?.signed_in, false, 'then signing_in');
+    await S.person(readFileSync(opened, 'utf8').trim());
+    eq(await stateAfter('desk-svc', at, 'ok'), { code: 'ok', signed_in: true }, 'then ok');
+    const srv = (await until(() => lastSet(ALPHA)?.['addon-desk-svc'] && lastSet(ALPHA)))?.['addon-desk-svc'];
+    eq((await desk(srv, 'tools/call', { name: 'searchIssues', arguments: {} }))?.result?.content?.[0]?.text, 'did searchIssues {}', 'and its desk\'s Claude Code is handed a way in that answers');
+    at = mark();
+    S.end();
+    await desk(srv, 'tools/call', { name: 'searchIssues', arguments: {} });
+    eq(await stateAfter('desk-svc', at, 'needs_sign_in'), { code: 'needs_sign_in', signed_in: false }, 'ended at the service, the board hears it from the desk\'s own call');
+    await ask('signin', { id: 'desk-svc' });
+    const leaving = rh.log;
+    await stopHost(rh);
+    eq([rh.exitCode ?? rh.signalCode, await reachable(new URL(srv.url).port)], [0, false], 'told to stop with a page waiting, it does, and its door with it');
+    const words = [...S.made, srv.headers.Authorization.slice(7)];
+    assert(leaving.includes('add-on desk-svc: signed in') && words.length >= 6 && !words.some((w) => rh.log.includes(w) || JSON.stringify(board.events).includes(w)), 'no token, code, client id or word for the door is in its log or in anything the board was sent', words.filter((w) => rh.log.includes(w)).length);
+    await S.close();
   }
 } finally {
   // For whoever reads a red: each host's own log, kept where ADDON_HOST_TEST_LOGS names a folder.

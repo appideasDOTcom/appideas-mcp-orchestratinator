@@ -6,15 +6,19 @@
  * which add-ons there are, on which floors, and their plain settings. This
  * computer keeps the files, the sensitive settings, and runs the program.
  *
+ * Or the tools are a service's own (`"server": { "type": "remote" }`): no
+ * program, and a person signs in to the service instead of filling in a key.
+ * The sign-in is host/addon-signin.js, speaking to the service is
+ * host/addon-remote.js, and here such an add-on is one more kind of the same
+ * thing: checked, called and handed to desks where a connector is.
+ *
  * What the board asks arrives as one work kind, `addon`, with `{ req, op }`,
  * and each is answered by one `addon` event carrying the same `req`:
  *
- *   read    a folder's manifest and icon, for the Add screen; nothing copied.
- *           With `list` in place of `path`: one add-on of the public list,
- *           fetched, held to the list's size and sha256 and unpacked into a
- *           folder of this host's, then read as any folder is (opReadList)
- *   add     the files the manifest names, copied into this host's own folder,
- *           from the folder named or from the one a `list` read unpacked
+ *   add     one add-on, fetched, held to what the person was shown and copied
+ *           into this host's own folder, in one go (opAdd). With `list`: an
+ *           archive of the public list, fetched from there. With `file`: the
+ *           files somebody gave the page, fetched from the board
  *   sync    every add-on of this host as the board has it: on, floors, settings;
  *           what this host holds that is not among them goes (opSync)
  *   secret  sensitive values, fetched once from the board by a one-time token
@@ -22,6 +26,7 @@
  *   remove  its files, its sensitive values and its tools on the desks, gone
  *   check   "Try again": is its connector answering, and what does it say
  *   call    one tool of its connector, for its view
+ *   signin  the person pressed Sign in: the service's page, opened here (opSignIn)
  *
  * Two copies of a connector run, each started the same way (connectorCommand):
  *
@@ -41,11 +46,15 @@ import { accessSync, chmodSync, constants as fsc, existsSync, lstatSync, mkdirSy
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { envOf, hostOfSite, needsOf, validateManifest } from './addon-manifest.js';
-import { ArchiveFault, unpackTgz } from './addon-tar.js';
+import { ArchiveFault, MOST_FILES, MOST_UNPACKED, unpackTgz } from './addon-tar.js';
+import { Door, talk } from './addon-remote.js';
 import { ADDON_NAME, KEY_NAME, openSecrets, secretsKind } from './addon-secrets.js';
+import { SIGN_IN_KEY, SignIn } from './addon-signin.js';
 import { writeJson } from './mcp.js';
 import { log, warn } from './log.js';
+import { openUrl } from './open-url.js';
 
 /** How long a connector is given for a check (initialize, tools/list, its check tool), and for a view's call. */
 export const CHECK_MS = Number(process.env.ORCH_ADDON_CHECK_MS ?? 10_000);
@@ -58,6 +67,13 @@ const START_WAIT_MS = Number(process.env.ORCH_ADDON_START_WAIT_MS ?? 5000);
 const NEW_MS = Number(process.env.ORCH_ADDON_NEW_MS ?? 2000);
 /** How long a connector asked to end is given before it is killed. */
 const GRACE_MS = Number(process.env.ORCH_ADDON_GRACE_MS ?? 1000);
+/**
+ * How long after a service could not be reached it is asked again, by the
+ * host's own beat; twice as long each time, to AGAIN_MOST. A little under a
+ * beat, so the first is at the next one.
+ */
+const AGAIN_MS = 45_000;
+const AGAIN_MOST = 15 * 60_000;
 /** What the board quotes of a connector's own words, at most (the contract, "what the board quotes"). */
 const SAID_MAX = 160;
 /** A tool's answer to a view, at most (the contract, "result"). */
@@ -75,17 +91,28 @@ const BLANK = '***';
  */
 export const LIST_BASE = 'https://raw.githubusercontent.com/appideasDOTcom/orchestratinator-add-ons/main';
 /** The most an archive may be. The board lists none larger, and no more than this is read whatever it says. */
-export const ARCHIVE_MOST = 4 * 1024 * 1024;
-/** How long an archive is given to arrive, its headers and its body together. `ORCH_ADDON_FETCH_MS` is a test's. */
+export const ARCHIVE_MOST = 9 * 1024 * 1024;
+/**
+ * How long an add's files are given to arrive, counted from when the add was
+ * taken up. The board waits this long for its answer and 10 s more, so an
+ * add is never still arriving when the board has stopped waiting for it.
+ * `ORCH_ADDON_FETCH_MS` is a test's.
+ */
 export const FETCH_MS = 30_000;
-/** How long a folder fetched from the list and never added is kept. */
-export const FETCHED_KEEP_MS = 24 * 60 * 60_000;
 const VERSION = /^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$/;
+
+/** A file's name in an add-on's folder: the archive reader's rule (NAME in host/addon-tar.js, which is another repository's file and exports none) and the validator's. */
+const fileName = (v) => typeof v === 'string' && v.length <= 64 && /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(v) && !v.includes('..');
+const SHA256 = /^[0-9a-f]{64}$/;
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const empty = (v) => v === undefined || v === null || v === '';
 const sha = (v) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const NONE = sha({});
+/** Whether an add-on's tools are a service's own, reached by signing in to it. */
+const isRemote = (manifest) => manifest?.server?.type === 'remote';
+/** What a sign-in that did not come about is said as on its add-on's row. A no at the service, the time running out and Off are none of them: "Sign in" is all there is to say. */
+const SIGNIN_SAID = ['sign_in_unsupported', 'site_not_named', 'unreachable', 'no_browser', 'failed'];
 
 /** Whether `dir` is there, or could be made: its nearest folder that exists takes a new entry. Looks, and makes nothing. */
 function canMake(dir) {
@@ -101,22 +128,27 @@ function canMake(dir) {
   }
 }
 
+/** Where an add's files are unpacked before they are read: a folder beside the host's other files, named as they are. Null on a host with no folder of its own. */
+const fetchedAt = (dataDir, configName = 'host') => (dataDir ? join(dataDir, configName === 'host' ? 'addon-fetched' : `${configName}.addon-fetched`) : null);
+
 /**
- * The three things a host needs before it says it can run add-ons (the
+ * The four things a host needs before it says it can run add-ons (the
  * contract, "the host"), read from where this one was started. Nothing is
  * made or started to find out.
  *
  *   dir      ORCH_ADDONS_DIR, else a folder beside the host's own config
  *   secrets  ORCH_ADDON_SECRETS=parent and a port to ask, else a file beside it
  *   node     ORCH_ADDON_NODE, else this process's own Node when that is one
+ *   unpack   a folder beside the host's own config (fetchedAt), which nobody
+ *            names: every add goes through it, so without one no add could
  *
  * Under the desktop app this process is not a Node a program can be run
  * with (Electron's helper, RunAsNode off: the canary's probeNode met the
  * same), and its secrets belong in the credential store, so there the app
- * names all three or the host has none: a host the app gives nothing is one
- * serving a building its person joined as a guest, and an owner cannot put
- * a program on a guest's computer. A guest's host is also known by its id,
- * which the relay holds to `<operator>~…` (HOST_ID_ROUTES in src/relay.js):
+ * names the first three or the host has none: a host the app gives nothing
+ * is one serving a building its person joined as a guest, and an owner
+ * cannot put a program on a guest's computer. A guest's host is also known
+ * by its id, which the relay holds to `<operator>~…` (HOST_ID_ROUTES in src/relay.js):
  * such a host never says it, however it was started.
  */
 export function seams({ env = process.env, dataDir, configName = 'host', port = null, hostId = '', versions = process.versions, execPath = process.execPath } = {}) {
@@ -127,6 +159,8 @@ export function seams({ env = process.env, dataDir, configName = 'host', port = 
   const own = (leaf) => (dataDir ? join(dataDir, configName === 'host' ? leaf : `${configName}.${leaf}`) : null);
   const dir = env.ORCH_ADDONS_DIR || own('addons');
   if (!canMake(dir)) return none(`no folder for add-ons can be made at ${dir ?? 'the host\'s own folder'}`);
+  const unpack = fetchedAt(dataDir, configName);
+  if (!canMake(unpack)) return none(`no folder to unpack an add-on in can be made at ${unpack ?? 'the host\'s own folder'}`);
   const kind = secretsKind(env);
   const secretsFile = kind === 'file' ? own('addon-secrets.json') : null;
   if (kind === 'parent' ? !port : !canMake(secretsFile ? dirname(secretsFile) : null)) return none(kind === 'parent' ? 'ORCH_ADDON_SECRETS=parent, but nothing started this process with a message port' : 'no file for sensitive settings can be made');
@@ -303,6 +337,15 @@ async function opened(conn) {
   return names;
 }
 const sameNames = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+/**
+ * Whether what is there is what its manifest names. A connector is its
+ * author's own, so its tools are those and no others. A service's list is not
+ * the author's to keep: it has tools nobody named, which reach nobody, and
+ * one that was named may be gone from it. One that is left is enough.
+ */
+const offers = (manifest, names) => (isRemote(manifest) ? manifest.server.tools.some((t) => names.includes(t)) : sameNames(names, manifest.server.tools));
+/** Whether a manifest asks a service for nothing the one before it did not. Where that one cannot be read, whatever it asks for is more. */
+const asksNoMore = (before, now) => (now.server.scopes ?? []).every((s) => (before?.server?.scopes ?? []).includes(s));
 const textOf = (content) => (Array.isArray(content) ? content : []).filter((c) => c?.type === 'text' && typeof c.text === 'string').map((c) => c.text).join('\n');
 
 /** What a check tool's answer says, as a state: ok, refused (its setting), unreachable (its host), or nothing we can read. */
@@ -338,17 +381,17 @@ export function listBase(env = process.env) {
 /**
  * What the board says of one entry of the list, read into the four things
  * a fetch needs, or null. Each is held to its own shape here, since two of
- * them become part of an address and of a folder's name: an id and a
- * version can hold no slash, no dot pair and no colon. Anything else in
- * what was sent (an address, a path, a name for the archive) is not read.
+ * them become part of an address: an id (the work's own, already held to
+ * ADDON_NAME) and a version can hold no slash, no dot pair and no colon.
+ * Anything else in what was sent (an address, a path, a name for the
+ * archive) is not read.
  */
-function listAsk(v) {
+function listAsk(id, v) {
   if (!isObj(v)) return null;
-  const { id, version, size, sha256 } = v;
-  if (typeof id !== 'string' || !ADDON_NAME.test(id)) return null;
+  const { version, size, sha256 } = v;
   if (typeof version !== 'string' || !VERSION.test(version)) return null;
   if (!Number.isInteger(size) || size < 1 || size > ARCHIVE_MOST) return null;
-  if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) return null;
+  if (typeof sha256 !== 'string' || !SHA256.test(sha256)) return null;
   return { id, version, size, sha256 };
 }
 
@@ -368,10 +411,11 @@ function userAgent() {
  * bytes }`, or a refusal.
  *
  * `fetch` is not a program, so this is not `bounded`'s (host/exec.js); its
- * limits are held here. Time: `ms` for the headers and the body together,
- * by one signal. Bytes: no more than `size` is ever kept, and the body is
- * let go at the first byte past it, so a server that sends for ever is
- * read for as long as the entry's own size and no longer. A redirect is
+ * limits are held here. Time: until `by` for the headers and the body
+ * together, by one signal (`ms` is that limit whole, for the words). Bytes:
+ * no more than `size` is ever kept, and the body is let go at the first byte
+ * past it, so a server that sends for ever is read for as long as the
+ * entry's own size and no longer. A redirect is
  * not followed: the answer of another address is not this list's. Nothing
  * is unpacked, or written anywhere, until the size and the sha256 are the
  * list's.
@@ -379,12 +423,12 @@ function userAgent() {
  *   list_unreachable   no answer, an answer that is not 200, or too slow
  *   list_mismatch      the bytes that came are not the ones the list names
  */
-async function fetchArchive(url, { size, sha256 }, ms) {
+async function fetchArchive(url, { size, sha256 }, ms, by = Date.now() + ms) {
   const no = (error, detail) => ({ ok: false, error, detail });
   const parts = [];
   let got = 0;
   try {
-    const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(ms), headers: { 'user-agent': userAgent() } });
+    const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(Math.max(1, by - Date.now())), headers: { 'user-agent': userAgent() } });
     if (res.status !== 200) {
       res.body?.cancel().catch(() => {});
       return no('list_unreachable', res.status >= 300 && res.status < 400 ? `The list answered with a redirect (${res.status}).` : `The list answered ${res.status}.`);
@@ -410,6 +454,40 @@ async function fetchArchive(url, { size, sha256 }, ms) {
   return { ok: true, bytes };
 }
 
+/**
+ * The files of a `file` add as the board's door gave them, checked again
+ * here: `{ ok: true, files: [{ name, data }] }` as an archive unpacks to, or
+ * a refusal. They were in somebody's zip, and the board is the only one
+ * that has looked at them, so nothing of its check is taken on trust: the
+ * names are the archive reader's (no folder, nothing that climbs, none
+ * twice on a disk that folds case), as are the count and the size in all.
+ *
+ *   addon_changed   not the files the add named: the sum is of the JSON of
+ *                   [[name, base64], ...] in the order of their names
+ *   addon_invalid   the files it named, and not ones an add-on can have
+ */
+function filesGiven(given, sha256) {
+  const no = (error, detail) => ({ ok: false, error, detail });
+  const list = Array.isArray(given) ? given : [];
+  if (!list.length || !list.every((f) => isObj(f) && typeof f.name === 'string' && typeof f.data === 'string')) return no('addon_changed', 'The board gave no files.');
+  const pairs = list.map((f) => [f.name, f.data]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  if (sha(pairs) !== sha256) return no('addon_changed', 'The files do not have the sha256 the add named.');
+  if (pairs.length > MOST_FILES) return no('addon_invalid', `The add-on holds more than ${MOST_FILES} files.`);
+  const files = [];
+  let total = 0;
+  for (const [name, text] of pairs) {
+    if (!fileName(name)) return no('addon_invalid', `${JSON.stringify(name.slice(0, 80))} is not a name a file in an add-on can have.`);
+    if (files.some((f) => f.name.toLowerCase() === name.toLowerCase())) return no('addon_invalid', `The add-on holds ${name} twice.`);
+    const data = Buffer.from(text, 'base64');
+    // Node reads past what is not base64: what does not write back the same was not.
+    if (data.toString('base64') !== text) return no('addon_invalid', `${name} did not arrive as base64.`);
+    total += data.length;
+    if (total > MOST_UNPACKED) return no('addon_invalid', `The add-on is larger than ${MOST_UNPACKED / (1024 * 1024)} MB.`);
+    files.push({ name, data });
+  }
+  return { ok: true, files };
+}
+
 export class Addons {
   constructor(host, { env = process.env, dataDir, configName = 'host', port = null } = {}) {
     this.host = host;
@@ -429,8 +507,15 @@ export class Addons {
     this.queue = Promise.resolve();
     this.byRestart = null;        // the Claude Code version found not to take mcp_set_servers, if one was
     this.startFiles = new Set();  // the fallback's files standing now, each until its Claude Code says `init` or ends
-    this.fetched = new Map();     // "<id>-<version>" -> { dir, sha256, at }: an archive of the list unpacked here and not yet added
-    this.fetches = Promise.resolve();
+    this.unsynced = new Set();    // ids replaced here since the board last said its rows: not looked at until it does (refresh)
+    this.fetches = Promise.resolve();   // the archives being fetched from the list, one at a time
+    this.signer = null;           // the sign-ins, and the desks' door: neither is there until an add-on that is signed in to wants it
+    this.theDoor = null;
+    this.signInError = new Map(); // id -> { code, host? }: what the last press of Sign in came to, until the next
+    this.signingIn = new Map();   // id -> the end of the sign-in that stands (opSignIn), so two presses of one are followed once
+    this.again = new Map();       // id -> { at, wait }: a service that could not be reached, and when it is asked again (beat)
+    this.quietly = new Set();     // ids whose running check was asked for by nobody: its row does not say `checking`
+    this.stopping = false;
     this.sweepStarts();
     this.sweepFetchedAtStart();
   }
@@ -441,11 +526,19 @@ export class Addons {
   }
   /** Whether a registration says `addons: 1`. */
   capable() { return this.seams.ok; }
-  /** Whether it also says `addons_list: 1`: it runs add-ons, and has a folder of its own to unpack an archive into. */
-  listCapable() { return this.capable() && !!this.fetchedDir(); }
   get secrets() {
     if (this.store === undefined) this.store = this.seams.ok ? openSecrets({ env: this.opts.env, file: this.seams.secretsFile, port: this.opts.port }) : null;
     return this.store;
+  }
+
+  /** The sign-ins of add-ons whose tools are a service's own (host/addon-signin.js). Made when first asked for, and asked for by no other kind. */
+  get signIn() {
+    const { env, port } = this.opts;
+    return (this.signer ??= new SignIn({ secrets: this.secrets, env, openUrl: (url) => openUrl(url, { env, port }) }));
+  }
+  /** What the desks reach such a service through (host/addon-remote.js). It listens from the first add-on a desk is handed that way to the last. */
+  get door() {
+    return (this.theDoor ??= new Door({ signIn: this.signIn, env: this.opts.env, onFault: (id, fault) => this.deskFound(id, fault) }));
   }
 
   /* ───────────── the folder ───────────── */
@@ -459,16 +552,16 @@ export class Addons {
   }
 
   /**
-   * A folder somebody chose, read as an add-on: its manifest, and the files
-   * the manifest names and no others. Nothing else in the folder is opened,
-   * whatever it holds. A named file must be a plain file of the folder's
-   * own: a link is refused, since `view.html` linked to a file elsewhere
-   * would be read here and sent to the board as the view.
+   * A folder of this host's (one an add has just unpacked, or an add-on's in
+   * the store) read as an add-on: its manifest, and the files the manifest
+   * names and no others. Nothing else in the folder is opened, whatever it
+   * holds. A named file must be a plain file of the folder's own: a link is
+   * refused, since `view.html` linked to a file elsewhere would be read
+   * here and sent to the board as the view.
    */
   readFolder(path) {
     const none = (detail) => ({ ok: false, error: 'addon_none', detail });
     const invalid = (detail) => ({ ok: false, error: 'addon_invalid', detail });
-    if (typeof path !== 'string' || !isAbsolute(path)) return none('That is not a folder on this computer.');
     let source;
     try { source = realpathSync(path); if (!statSync(source).isDirectory()) return none('That is not a folder.'); } catch { return none('That folder is not there.'); }
     const plain = (name) => { try { const s = lstatSync(join(source, name)); return s.isFile() ? s.size : null; } catch { return null; } };
@@ -482,16 +575,17 @@ export class Addons {
     try { text = readFileSync(join(source, 'addon.json'), 'utf8'); obj = JSON.parse(text); } catch { return invalid('addon.json is not JSON.'); }
     // The three names, before the manifest is believed: a name only, never a path.
     // (the validator's own rule for a file's name, so a name it takes is measured here)
-    const named = (v) => (typeof v === 'string' && v.length <= 64 && /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(v) && !v.includes('..') ? v : null);
+    const named = (v) => (fileName(v) ? v : null);
     const names = { connector: named(obj?.server?.entry_point), view: named(obj?.view?.entry_point), icon: named(obj?.icon) };
     for (const n of Object.values(names)) if (n && linked(n)) return invalid(`${n} is a link, not a file.`);
     const sizes = Object.fromEntries(Object.entries(names).map(([k, n]) => [k, n ? plain(n) : null]));
-    const v = validateManifest(obj, sizes);
+    // (`local`: a suite's stand-in service, by the same word as host/addon-signin.js)
+    const v = validateManifest(obj, sizes, { local: this.opts.env.ORCH_ADDON_REMOTE_LOCAL === '1' });
     if (!v.ok) return invalid(v.fault);
     const m = v.manifest;
     const files = { 'addon.json': Buffer.from(text, 'utf8') };
     try { for (const n of [m.server?.entry_point, m.view?.entry_point, m.icon]) if (n) files[n] = readFileSync(join(source, n)); } catch (err) { return invalid(`${err.path ? basename(err.path) : 'a file'} could not be read.`); }
-    return { ok: true, manifest: m, source, sizes, files, icon: m.icon ? files[m.icon].toString('utf8') : null, view: m.view ? files[m.view.entry_point].toString('utf8') : null };
+    return { ok: true, manifest: m, sizes, files, icon: m.icon ? files[m.icon].toString('utf8') : null, view: m.view ? files[m.view.entry_point].toString('utf8') : null };
   }
 
   /** An add-on as this host holds it: its manifest and its folder's real path, or null when its files are not here. */
@@ -512,9 +606,10 @@ export class Addons {
   }
 
   /**
-   * Where an add-on's files were copied from, as kept beside them: a
-   * folder's real path, or `list:<id>` for one added from the public list.
-   * A path is absolute, so no folder reads as the list.
+   * Where an add-on's files were copied from, as kept beside them:
+   * `list:<id>` for one added from the public list, `file` for one from
+   * files somebody gave the page. What a file was called is not kept: it is
+   * no more a proof of who wrote it than the id inside it is.
    *
    * When its folder is not there, by the host's own note of it (sources):
    * an add-on whose files somebody deleted is added again from where it
@@ -526,7 +621,7 @@ export class Addons {
     try {
       const j = store ? JSON.parse(readFileSync(join(store, id, 'source.json'), 'utf8')) : null;
       if (typeof j?.list === 'string') return j.list === id ? `list:${id}` : null;
-      if (j) return typeof j.path === 'string' ? j.path : null;
+      if (j) return typeof j.file === 'string' ? 'file' : null;
     } catch (err) { if (err.code !== 'ENOENT') return null; }
     const said = this.sources()[id];
     return typeof said === 'string' ? said : null;
@@ -566,79 +661,57 @@ export class Addons {
     if (!inst || ['addon.json', m.server?.entry_point, m.view?.entry_point, m.icon].some((n) => n && !existsSync(join(inst.dir, n)))) this.installs.delete(id);
   }
 
-  /* ───────────── from the public list ───────────── */
+  /* ───────────── an add's files, before they are its ───────────── */
 
-  /** Where an archive of the list is unpacked: a folder beside the host's other files, named as they are (seams). Null on a host with no folder of its own. */
-  fetchedDir() {
-    const { dataDir, configName } = this.opts;
-    return dataDir ? join(dataDir, configName === 'host' ? 'addon-fetched' : `${configName}.addon-fetched`) : null;
-  }
-
-  /** One fetched folder, gone, and the folder that holds them with its last. */
-  dropFetched(key) {
-    const f = this.fetched.get(key);
-    if (!f) return;
-    this.fetched.delete(key);
-    try { rmSync(f.dir, { recursive: true, force: true }); } catch { /* the next start of the host sweeps it */ }
-    try { rmdirSync(this.fetchedDir()); } catch { /* not empty, or not there */ }
-  }
+  /** FETCH_MS, or the test's. */
+  fetchMs() { const ms = Number(this.opts.env.ORCH_ADDON_FETCH_MS); return ms > 0 ? ms : FETCH_MS; }
+  /** Where an add's files are unpacked (fetchedAt). There while one is being read, and then gone. */
+  fetchedDir() { return fetchedAt(this.opts.dataDir, this.opts.configName); }
 
   /**
    * At the host's start (the constructor): everything an earlier run left
-   * there goes. A folder is there only between a person's look at an
-   * add-on of the list and their Add, and which archive each one was held
-   * to is known to the run that fetched it alone. So an Add that comes
-   * after a restart is answered `addon_changed`, and the page reads it
-   * again; nothing unpacked by a run that is gone is ever added.
+   * there goes. One is left only by a host killed in the middle of an add,
+   * and nothing reads it again.
    */
   sweepFetchedAtStart() {
     const dir = this.fetchedDir();
     if (!dir) return 0;
     let names = [];
-    try { names = readdirSync(dir); } catch { return 0; }   // no folder: nothing was ever fetched here
+    try { names = readdirSync(dir); } catch { return 0; }   // no folder: nothing was ever unpacked here
     for (const name of names) { try { rmSync(join(dir, name), { recursive: true, force: true }); } catch { /* not ours to remove */ } }
     try { rmdirSync(dir); } catch { /* not empty */ }
-    if (names.length) log(`removed ${names.length} add-on${names.length === 1 ? '' : 's'} an earlier run fetched from the list and never added`);
+    if (names.length) log(`removed ${names.length} add-on${names.length === 1 ? '' : 's'} an earlier run was adding when it ended`);
     return names.length;
   }
 
-  /** While it runs: one fetched FETCHED_KEEP_MS ago and never added goes. Looks at nothing on disk with none fetched. */
-  sweepFetched(now = Date.now()) {
-    let gone = 0;
-    for (const [key, f] of [...this.fetched]) if (now - f.at >= FETCHED_KEEP_MS) { this.dropFetched(key); gone++; }
-    return gone;
-  }
-
   /**
-   * `read` with `list`: one add-on of the public list, for the Add screen.
+   * The files of a `list` add: `{ ok: true, files, version, sha256 }`, or a
+   * refusal.
    *
    * The address is made here, from this host's own base and the entry's id
-   * and version (listBase, listAsk). The archive is fetched and held to
-   * the entry's size and sha256 (fetchArchive), unpacked by the reader the
+   * and version (listBase, listAsk). The archive is fetched and held to the
+   * entry's size and sha256 (fetchArchive), and unpacked by the reader the
    * list's own tools use (host/addon-tar.js, their file byte for byte: a
    * link, a folder inside, a second folder, a seventh file and a name that
-   * climbs are each refused there by name), and written as a new folder
-   * under fetchedDir, 0700 and its files 0600. That folder is then read
-   * exactly as one a person chose is read (readFolder), so every rule of a
-   * folder's add-on holds for the list's. Nothing is copied into the
-   * store: that is `add`'s, on the person's own word.
+   * climbs are each refused there by name). Nothing is on this computer's
+   * disk yet.
    *
    * The fetch runs off the line every other op shares, in a line of its
-   * own: it can take FETCH_MS, and a sync or a check should not wait
-   * behind it. What touches the disk afterwards is back on the shared
-   * line, so it never crosses an `add` of the same folder.
+   * own: it can take FETCH_MS, and a sync or a check should not wait behind
+   * it. Its time is counted from when it was asked and not from its turn,
+   * since that is what the board's own wait is counted from: an add that
+   * landed after the board had given it up would leave an updated add-on
+   * with one version's files here and the other's row there.
    */
-  opReadList(said) {
+  fromList(id, said) {
+    const ms = this.fetchMs();
+    const by = Date.now() + ms;
     const next = this.fetches.then(async () => {
-      const ask = listAsk(said);
+      const ask = listAsk(id, said);
       if (!ask) return { ok: false, error: 'addon_invalid', detail: 'That is not an entry of the list.' };
       const base = listBase(this.opts.env);
-      const root = this.fetchedDir();
       if (!base) return { ok: false, error: 'list_unreachable', detail: 'ORCH_ADDONS_LIST is not an https address.' };
-      if (!root) return { ok: false, error: 'addon_host_cannot', detail: 'this host has no folder of its own to fetch into' };
-      this.sweepFetched();
-      const ms = Number(this.opts.env.ORCH_ADDON_FETCH_MS) > 0 ? Number(this.opts.env.ORCH_ADDON_FETCH_MS) : FETCH_MS;
-      const got = await fetchArchive(`${base}/add-ons/${ask.id}/${ask.id}-${ask.version}.tgz`, ask, ms);
+      const got = await fetchArchive(`${base}/add-ons/${ask.id}/${ask.id}-${ask.version}.tgz`, ask, ms, by);
       if (!got.ok) return got;
       let unpacked = null;
       try { unpacked = unpackTgz(got.bytes); } catch (err) {
@@ -649,51 +722,36 @@ export class Addons {
         return { ok: false, error: 'addon_invalid', detail: err.message.replace(/ Pack it with tools\/pack\.mjs\.$/, '') };
       }
       if (unpacked.folder !== ask.id) return { ok: false, error: 'addon_invalid', detail: `The archive unpacks to a folder named ${unpacked.folder}, not ${ask.id}.` };
-      const placed = await this.line(() => this.placeFetched(root, ask, unpacked.files));
-      return placed ?? { ok: false, error: 'addon_host_failed', detail: 'the fetched add-on could not be written' };
+      return { ok: true, files: unpacked.files, version: ask.version, sha256: ask.sha256 };
     });
     this.fetches = next.catch(() => {});
     return next;
   }
 
-  /** The unpacked files as a folder of this host's, and that folder read as an add-on. */
-  placeFetched(root, ask, files) {
-    const key = `${ask.id}-${ask.version}`;
-    const dir = join(root, key);
-    const tmp = join(root, `.${key}.${randomUUID().slice(0, 8)}`);
-    this.fetched.delete(key);
-    try {
-      mkdirSync(root, { recursive: true, mode: 0o700 });
-      mkdirSync(tmp, { mode: 0o700 });
-      for (const f of files) writeFileSync(join(tmp, f.name), f.data, { mode: 0o600 });
-      rmSync(dir, { recursive: true, force: true });
-      renameSync(tmp, dir);
-    } catch (err) {
-      rmSync(tmp, { recursive: true, force: true });
-      throw err;
-    }
-    this.fetched.set(key, { dir, sha256: ask.sha256, at: Date.now() });
-    const r = this.readFolder(dir);
-    // An archive of the list with no manifest in it is not "no add-on in the folder you chose".
-    if (!r.ok) { this.dropFetched(key); return { ...r, error: 'addon_invalid' }; }
-    if (r.manifest.id !== ask.id || r.manifest.version !== ask.version) {
-      this.dropFetched(key);
-      return { ok: false, error: 'list_mismatch', detail: `The download is ${r.manifest.id} ${r.manifest.version}, and the list gives ${ask.id} ${ask.version}.` };
-    }
-    return { ok: true, manifest: r.manifest, icon: r.icon, source: `list:${ask.id}`, sizes: r.sizes };
+  /**
+   * The files of a `file` add: `{ ok: true, files, sha256 }`, or a refusal.
+   *
+   * They are the board's to give, once, for a one-time token, as sensitive
+   * values are (opSecret), and for the same reason: the work queue is a
+   * table of its database. They wait for nothing of the list's: the token
+   * is held for a minute, which two slow archives ahead of it would use up.
+   */
+  async fromFile(said) {
+    const { sha256, take } = isObj(said) ? said : {};
+    if (typeof sha256 !== 'string' || !SHA256.test(sha256) || typeof take !== 'string' || !take) return { ok: false, error: 'addon_invalid', detail: 'That is not a file the board holds.' };
+    const got = await this.taken('/api/host/addon-files', take, { timeout: this.fetchMs() });
+    if (!got.ok) return got;
+    const r = filesGiven(got.body?.files, sha256);
+    return r.ok ? { ...r, sha256 } : r;
   }
 
-  /** The folder a `list` read unpacked for this entry, for the add that follows it; or the refusal when none is held. */
-  fetchedFor(said) {
-    const ask = listAsk(said);
-    if (!ask) return { ok: false, error: 'addon_invalid', detail: 'That is not an entry of the list.' };
-    this.sweepFetched();
-    const key = `${ask.id}-${ask.version}`;
-    const f = this.fetched.get(key);
-    // Not held, or held to another sum than the one the person was shown:
-    // the page reads it again, which fetches it again.
-    if (!f || f.sha256 !== ask.sha256) return { ok: false, error: 'addon_changed', detail: `${ask.id} ${ask.version} is not held here from the list.` };
-    return { ok: true, key, dir: f.dir, ask };
+  /** What the board gives once for a one-time token, `{ ok: true, body }`, or its refusal. */
+  async taken(path, take, opts = {}) {
+    try { return { ok: true, body: await this.host.request(path, { method: 'POST', body: { host_id: this.host.cfg.hostId, take }, ...opts }) }; } catch (err) {
+      // The board's own two refusals (404 take_gone: used, or forgotten by a
+      // board that restarted; 403 host_not_yours), else it could not be asked.
+      return { ok: false, error: err.status === 403 ? 'host_not_yours' : err.status >= 400 && err.status < 500 ? 'take_gone' : 'board', detail: `HTTP ${err.status ?? 'none'}` };
+    }
   }
 
   /* ───────────── settings and state ───────────── */
@@ -719,6 +777,8 @@ export class Addons {
    * board's last sync, the sensitive ones from this computer. `needs`: the first
    * required one that is empty. `waiting`: the sensitive ones that could not
    * be read just now, which are saved all the same and so are not `needs`.
+   * `sign`, for one that is signed in to and no other: whether it is
+   * (SignIn.state).
    */
   async resolve(id) {
     const inst = this.installed(id);
@@ -736,26 +796,52 @@ export class Addons {
         if (!empty(v)) values[key] = v;
       }
     }
-    if (waiting.length) this.waiting.add(id); else this.waiting.delete(id);
-    return { inst, values, waiting, needs: needsOf(inst.manifest, new Set([...Object.keys(values), ...waiting])) };
+    const sign = isRemote(inst.manifest) ? await this.signIn.state(id, inst.manifest) : null;
+    if (waiting.length || sign === 'secret_waiting') this.waiting.add(id); else this.waiting.delete(id);
+    return { inst, values, waiting, needs: needsOf(inst.manifest, new Set([...Object.keys(values), ...waiting])), sign };
   }
 
   /** The codes this computer can know, first match (the contract's order): the board lays its own over them. */
-  stateOf(id, r, { checking = this.checking.has(id) } = {}) {
+  stateOf(id, r, { checking = this.checking.has(id) && !this.quietly.has(id) } = {}) {
     if (r.missing) return { code: 'missing' };
     if (r.needs) return { code: 'needs_setting', field: r.needs };
     if (r.waiting.length) return { code: 'secret_waiting', ...(r.waiting.length === 1 ? { field: r.waiting[0] } : {}) };
+    if (r.sign) {
+      // Somebody is at the service's page. Not said of one that is signed in
+      // and works: it goes on with what it has until the new one is accepted.
+      // (`needs_sign_in` from a check: the service no longer takes the sign-in that is kept.)
+      const out = r.sign !== 'signed_in' || this.checked.get(id)?.code === 'needs_sign_in';
+      if (out && this.signIn.standing(id)) return { code: 'signing_in' };
+      if (r.sign !== 'signed_in') return { code: r.sign };
+    }
     if (checking) return { code: 'checking' };
     return this.checked.get(id) ?? { code: 'ok' };
   }
 
-  /** Whether its connector can be started at all: its files are here and every setting it needs can be read. */
-  startable(r) { return !r.missing && !!r.inst.manifest.server && !r.needs && !r.waiting.length; }
+  /**
+   * A state on its way to the board. Of an add-on that is signed in to it
+   * says so too, `signed_in`, and what the last press of Sign in came to,
+   * `signin_error`; any other add-on's is the state as it is.
+   */
+  withSign(id, r, state) {
+    if (!r.sign) return state;
+    const error = this.signInError.get(id);
+    return {
+      ...state,
+      // Left out while the store cannot be read: there may be one, and the board keeps what it was last told.
+      ...(r.sign === 'secret_waiting' ? {} : { signed_in: r.sign === 'signed_in' && !['needs_sign_in', 'signing_in'].includes(state.code) }),
+      ...(error ? { signin_error: error } : {}),
+    };
+  }
+
+  /** Whether its connector can be started at all: its files are here and every setting it needs can be read. A service is called instead of started, and that takes being signed in. */
+  startable(r) { return !r.missing && !!r.inst.manifest.server && !r.needs && !r.waiting.length && (!r.sign || r.sign === 'signed_in'); }
 
   /** Say an add-on's state to the board when it is not what was last said. */
   async say(id) {
     if (!this.rows.has(id)) return null;
-    const state = this.stateOf(id, await this.resolve(id));
+    const r = await this.resolve(id);
+    const state = this.withSign(id, r, this.stateOf(id, r));
     const text = JSON.stringify(state);
     if (this.said.get(id) !== text) {
       this.said.set(id, text);
@@ -774,11 +860,18 @@ export class Addons {
    * and not because a sync came: the check tool spends the person's rate
    * limit at the other service. `checkedAs` is what makes a heartbeat's sync
    * with nothing changed cost nothing.
+   *
+   * One replaced here since the board last said its rows is passed over
+   * until it does. The board sends what was typed with an update after the
+   * files, the sensitive settings first and the plain ones in the sync that
+   * ends it, and a check in between would be of the new program with the
+   * old version's settings: one spent for nothing, and "Needs a setting" on
+   * screen for a setting already typed.
    */
   async refresh(ids = [...this.rows.keys()]) {
     for (const id of ids) {
       const row = this.rows.get(id);
-      if (!row) continue;
+      if (!row || this.unsynced.has(id)) continue;
       const r = await this.resolve(id);
       if (row.on && this.startable(r) && !this.checking.has(id)) {
         const as = JSON.stringify([row.settings, this.rev.get(id) ?? 0]);
@@ -799,30 +892,42 @@ export class Addons {
     return { ...connectorCommand(this.seams.node, r.inst.dir, r.inst.manifest.server.entry_point), env: { ...own, ...envOf(r.inst.manifest, r.values) }, cwd: r.inst.dir };
   }
 
+  /** One exchange with whoever answers for an add-on: its connector, started here for it, or its service. `fn` is given the same `{ request, notify }` by both. */
+  exchange(id, r, limitMs, fn) {
+    const { manifest } = r.inst;
+    return isRemote(manifest) ? talk({ id, manifest, signIn: this.signIn, env: this.opts.env }, limitMs, fn) : converse(this.spec(r), limitMs, fn, { track: this.children });
+  }
+
   /**
    * Its own check: started, initialize, tools/list against the manifest,
    * its check tool if it names one, ended. One at a time for an add-on; a
-   * second asked for meanwhile gets the first one's answer.
+   * second asked for meanwhile gets the first one's answer. `quiet`: nobody
+   * asked for it (beat), so its row says what it said until it is over.
    */
-  check(id) {
+  check(id, { quiet = false } = {}) {
+    if (!quiet) this.quietly.delete(id);
     if (this.checking.has(id)) return this.checking.get(id);
+    if (quiet) this.quietly.add(id);
     const run = (async () => {
       this.look(id);
       const r = await this.resolve(id);
       // Nothing to start (a setting missing, or a view with no connector): what it is without a check.
-      if (!this.startable(r)) return this.stateOf(id, r, { checking: false });
+      if (!this.startable(r)) return this.withSign(id, r, this.stateOf(id, r, { checking: false }));
       const m = r.inst.manifest;
-      const out = await converse(this.spec(r), CHECK_MS, async (conn) => {
-        if (!sameNames(await opened(conn), m.server.tools)) return { ok: true, differs: true };
+      const out = await this.exchange(id, r, CHECK_MS, async (conn) => {
+        if (!offers(m, await opened(conn))) return { ok: true, differs: true };
         if (!m.server.check_tool) return { ok: true, state: { code: 'ok' } };
         const res = await conn.request('tools/call', { name: m.server.check_tool, arguments: {} });
         const state = res.error ? null : checkSays(res.result, m);
         return state ? { ok: true, state } : { ok: false, why: 'protocol', error: 'its check tool did not say ok, refused or unreachable' };
-      }, { track: this.children });
-      return this.checkedTo(id, out);
+      });
+      const state = this.checkedTo(id, out);
+      // (looked at again: a service's answer may have been the end of its sign-in)
+      return r.sign ? this.withSign(id, await this.resolve(id), state) : state;
     })();
     const done = run.catch((err) => { warn(`add-on ${id}: its check failed here (${err.message})`); return { code: 'not_answering' }; }).finally(() => {
       this.checking.delete(id);
+      this.quietly.delete(id);
       // Its state is no longer `checking`, its tools may have been found to
       // differ, and a setting saved while it ran is checked now.
       this.line(() => this.refresh([id]));
@@ -836,13 +941,44 @@ export class Addons {
     let state;
     if (out.ok && out.differs) state = { code: 'not_answering', said: TOOLS_DIFFER };
     else if (out.ok) state = out.state;
+    // These three come only of a service (talk): a connector says such things by its check tool.
+    else if (out.why === 'needs_sign_in') state = { code: 'needs_sign_in' };
+    else if (out.host && (out.why === 'unreachable' || out.why === 'timeout')) state = { code: 'unreachable', host: out.host };
+    else if (out.why === 'secret_waiting') {
+      // Nothing was found out, so the last word stands and it is looked at anew once the store can be read.
+      this.checkedAs.delete(id);
+      return { code: 'secret_waiting' };
+    } else if (out.host) state = { code: 'not_answering', said: blanked(out.error, this.secretsOf(id)) };
     else { const said = out.said ? blanked(out.said, this.secretsOf(id)) : null; state = { code: 'not_answering', ...(said ? { said } : {}) }; }
     // A connector that lists other tools than its manifest names is handed
     // to no desk: what a person was shown on the Add screen is not what it is.
     if (out.ok && out.differs) this.differs.add(id); else if (out.ok) this.differs.delete(id);
+    const same = isDeepStrictEqual(this.checked.get(id), state);
     this.checked.set(id, state);
-    log(`add-on ${id}: checked, ${state.code}${state.said ? ` ("${state.said}")` : ''}`);
+    if (out.host && state.code === 'unreachable') this.askAgain(id); else this.again.delete(id);
+    // (a service that is away for a night is not a line of the log at each look)
+    if (!same || !this.quietly.has(id)) log(`add-on ${id}: checked, ${state.code}${state.said ? ` ("${state.said}")` : ''}`);
     return state;
+  }
+
+  /** A service could not be reached: when it is asked next (beat). */
+  askAgain(id) {
+    const wait = Math.min(this.again.has(id) ? this.again.get(id).wait * 2 : Number(this.opts.env.ORCH_ADDON_AGAIN_MS) || AGAIN_MS, AGAIN_MOST);
+    this.again.set(id, { at: Date.now() + wait, wait });
+  }
+
+  /**
+   * A desk's request that a service did not answer (Door.onFault): its row
+   * says what the desk has just found out, since no check would run to find
+   * the same. Only what is so of the add-on and not of the one request: a
+   * tool that took too long, or answered nonsense, says nothing of the rest.
+   */
+  deskFound(id, { why, host }) {
+    if (this.stopping || !this.rows.get(id)?.on) return;
+    if (why === 'needs_sign_in') { this.checked.set(id, { code: 'needs_sign_in' }); this.again.delete(id); }
+    else if (why === 'unreachable') { this.checked.set(id, { code: 'unreachable', ...(host ? { host } : {}) }); if (!this.again.has(id)) this.askAgain(id); }
+    else if (why !== 'secret_waiting') return;
+    this.line(() => this.say(id));
   }
 
   /** One tool of its connector, for its view. Answers the event's fields. */
@@ -856,8 +992,11 @@ export class Addons {
     const m = r.inst.manifest;
     if (this.differs.has(id)) return fault(TOOLS_DIFFER);
     if (typeof tool !== 'string' || !m.server.tools.includes(tool)) return fault('It has no tool of that name.');
-    const out = await converse(this.spec(r), CALL_MS, async (conn) => {
-      if (!sameNames(await opened(conn), m.server.tools)) return { ok: true, differs: true };
+    const out = await this.exchange(id, r, CALL_MS, async (conn) => {
+      // A connector is another run of a program each time, and is looked at
+      // each time. A service is not asked for its whole list before every
+      // call: the one tool asked for is one the manifest names, above.
+      if (!isRemote(m) && !offers(m, await opened(conn))) return { ok: true, differs: true };
       const res = await conn.request('tools/call', { name: tool, arguments: isObj(args) ? args : {} });
       if (res.error) return { ok: true, refused: String(res.error.message ?? 'the connector refused the call') };
       // The tool said it failed: its check says why, in the same process
@@ -868,7 +1007,7 @@ export class Addons {
         check = await conn.request('tools/call', { name: m.server.check_tool, arguments: {} }).then((c) => (c.error ? null : checkSays(c.result, m)), () => null);
       }
       return { ok: true, result: res.result ?? {}, check };
-    }, { track: this.children });
+    });
     if (!out.ok) {
       // It did not answer at all: checked, as after any failed call, behind this answer.
       this.line(() => { this.check(id); });
@@ -882,7 +1021,7 @@ export class Addons {
       // of them and cut: they are drawn in a window. Its content is not
       // sent beside them, since that is the same words uncut.
       const message = blanked(textOf(out.result.content), secrets());
-      return { ok: true, is_error: true, content: [{ type: 'text', text: message }], structured: null, message, state: out.check ?? this.stateOf(id, r) };
+      return { ok: true, is_error: true, content: [{ type: 'text', text: message }], structured: null, message, state: this.withSign(id, r, out.check ?? this.stateOf(id, r)) };
     }
     const content = Array.isArray(out.result.content) ? out.result.content : [];
     const structured = isObj(out.result.structuredContent) ? out.result.structuredContent : null;
@@ -908,6 +1047,8 @@ export class Addons {
    * the host's own copy is asked first, and a desk gets only what answered.
    * One that is refused or cannot reach its service does answer, and its
    * tools say so to the agent in their own words.
+   *
+   * A service's tools are handed over as the door's address (doorFor).
    */
   async setFor(desk) {
     const set = {};
@@ -916,10 +1057,45 @@ export class Addons {
       if (!row.on || !(row.all_floors || row.floors.has(desk.channel))) continue;
       const r = await this.resolve(id);
       const found = this.checked.get(id);
+      if (r.sign) {
+        const at = await this.doorFor(id, r, found);
+        if (at) set[`addon-${id}`] = at;
+        continue;
+      }
       if (!this.startable(r) || !found || found.code === 'not_answering' || this.differs.has(id)) continue;
       set[`addon-${id}`] = deskServer(this.seams.node, r.inst.dir, r.inst.manifest.server.entry_point, envOf(r.inst.manifest, r.values));
     }
     return set;
+  }
+
+  /**
+   * The door to a service, for a desk (host/addon-remote.js), or null.
+   *
+   * First handed over when a check in this run of the host has found the
+   * service answering: a Claude Code that is given no tools when it connects
+   * keeps the server at none (measured, Door.listed). From then on it stays,
+   * signed out or away: the door has the list, and a tool says in words why
+   * it cannot be used, which an agent can tell the person. To take it off
+   * the desk would have its tools vanish in the middle of a turn, and nobody
+   * told why. Off, Remove and another version take it off (shutFor).
+   */
+  async doorFor(id, r, found) {
+    if (r.missing || r.needs || r.waiting.length || !found || found.code === 'not_answering' || this.differs.has(id)) return null;
+    if (!(r.sign === 'signed_in' && found.code === 'ok') && !this.theDoor?.listed(id)) return null;
+    // Turned off or removed while this was looked up: its way in was shut
+    // then, and is not opened again behind that.
+    if (!this.rows.get(id)?.on) return null;
+    try { return await this.door.open(id, r.inst.manifest); } catch (err) {
+      // The desk's other add-ons are not kept from it for this one.
+      warn(`add-on ${id}: nothing could be listened on for the desks (${err.code ?? err.message})`);
+      return null;
+    }
+  }
+
+  /** An add-on is no longer on, here, or the one it was: a sign-in that waits on the person ends, and the desks' way to its service is shut. Nothing of any other kind of add-on. */
+  async shutFor(id) {
+    this.signer?.stop(id);
+    await this.theDoor?.close(id);
   }
 
   /**
@@ -1169,12 +1345,17 @@ export class Addons {
     return next;
   }
 
+  /** The same line, for a caller that wants what came of it: what `fn` returned, or its error thrown. */
+  turn(fn) {
+    return new Promise((ok, no) => { this.line(() => Promise.resolve().then(fn).then(ok, no)); });
+  }
+
   /**
    * `addon` work. Started and not awaited by the host's line (Host.handle):
-   * a read walks the disk, a secret may wait on the app, and a check or a
-   * call runs a program for up to 30 s. Each is answered by one event.
-   * A check and a call start in their turn and are not waited for here, so
-   * a slow connector holds no other add-on's work.
+   * an add fetches its files, a secret may wait on the app, and a check or
+   * a call runs a program for up to 30 s. Each is answered by one event.
+   * An add, a check and a call start in their turn and are not waited for
+   * here, so a slow list or connector holds no other add-on's work.
    */
   work(item) {
     const p = isObj(item?.payload) ? item.payload : {};
@@ -1182,17 +1363,13 @@ export class Addons {
     return this.line(async () => {
       if (!this.capable()) { answer({ ok: false, error: 'addon_host_cannot', detail: this.seams.why }); return; }
       const id = typeof p.id === 'string' && ADDON_NAME.test(p.id) ? p.id : null;
+      const failed = (err) => {
+        warn(`add-ons: ${p.op} failed (${err.stack ?? err.message})`);
+        answer({ ok: false, error: 'addon_host_failed', detail: String(err.code ?? err.message).slice(0, 200) });
+      };
       try {
         switch (p.op) {
-          case 'read':
-            if (p.list === undefined) { answer(this.opRead(p)); break; }
-            // Started in its turn and not waited for here: the fetch has a line of its own (opReadList).
-            this.opReadList(p.list).then(answer, (err) => {
-              warn(`add-ons: read from the list failed (${err.stack ?? err.message})`);
-              answer({ ok: false, error: 'addon_host_failed', detail: String(err.code ?? err.message).slice(0, 200) });
-            });
-            break;
-          case 'add': answer(await this.opAdd(p)); break;
+          case 'add': this.opAdd(id, p).then(answer, failed); break;
           case 'sync': answer(await this.opSync(p, { madeAt: (item.held_since ?? Date.now()) - (Number(item.waited_ms) || 0) })); break;
           case 'secret': answer(id ? await this.opSecret(id, p) : { ok: false, error: 'addon_none' }); break;
           case 'forget': answer(id ? await this.opForget(id, p) : { ok: false, error: 'addon_none' }); break;
@@ -1207,53 +1384,121 @@ export class Addons {
             if (!id) { answer({ ok: false, error: 'off' }); break; }
             this.call({ id, tool: p.tool, arguments: p.arguments }).then((out) => answer({ id, ...out }), (err) => answer({ id, ok: false, error: 'fault', message: blanked(err.message, this.secretsOf(id)) }));
             break;
+          case 'signin':
+            if (!id) { answer({ ok: false, error: 'addon_none' }); break; }
+            // The answer first and the state behind it, as the board reads them.
+            this.opSignIn(id).then((out) => { answer({ id, ...out }); this.line(() => this.say(id)); }, failed);
+            break;
           default: answer({ ok: false, error: 'addon_op', detail: `this host does not know "${String(p.op).slice(0, 40)}"` });
         }
-      } catch (err) {
-        warn(`add-ons: ${p.op} failed (${err.stack ?? err.message})`);
-        answer({ ok: false, error: 'addon_host_failed', detail: String(err.code ?? err.message).slice(0, 200) });
-      }
+      } catch (err) { failed(err); }
     });
   }
 
-  opRead(p) {
-    const r = this.readFolder(p.path);
-    if (!r.ok) return r;
-    return { ok: true, manifest: r.manifest, icon: r.icon, source: r.source, sizes: r.sizes };
+  /**
+   * `add { id, manifest, keep, list | file }`: one add-on fetched, held to
+   * what the person was shown, and copied in or put in place of the one of
+   * that id. One question and one answer, since the person pressed once.
+   *
+   *   list   { version, size, sha256 }   from the public list (fromList)
+   *   file   { sha256, take }            the board's own files (fromFile)
+   *
+   * `manifest` is the one the screen was drawn from: the list's index has
+   * each add-on's own addon.json in it, and the board read a file's before
+   * it was shown. What arrived must be that one, and is held to it here.
+   *
+   * The files arrive off the shared line. Everything of the disk is in one
+   * turn on it, so it crosses no other add, sync or removal.
+   */
+  async opAdd(id, p) {
+    const sent = isObj(p.manifest) ? p.manifest : null;
+    const listed = p.list !== undefined;
+    const invalid = (detail) => ({ ok: false, error: 'addon_invalid', detail });
+    if (!id || sent?.id !== id) return invalid('The add names no add-on and its manifest.');
+    if (listed === (p.file !== undefined)) return invalid('The add is of neither the list nor a file.');
+    if (listed && sent.version !== p.list?.version) return invalid('That is not an entry of the list.');
+    const got = await (listed ? this.fromList(id, p.list) : this.fromFile(p.file));
+    if (!got.ok) return got;
+    return this.turn(() => this.unpackAnd(id, got.files, (r) => {
+      // The person was shown the manifest that was sent. One that differs
+      // from it in anything (a tool, a site, a setting) is not what they
+      // said yes to, and the sum does not cover that by itself: it says the
+      // bytes are the ones named, not that they are the ones described.
+      // (By way of JSON, as the one sent has come: -0 is 0 there.)
+      const found = JSON.parse(JSON.stringify(r.manifest));
+      if (!isDeepStrictEqual(found, sent)) {
+        const which = [...new Set([...Object.keys(found), ...Object.keys(sent)])].filter((k) => !isDeepStrictEqual(found[k], sent[k]));
+        return { ok: false, error: listed ? 'list_mismatch' : 'addon_changed', detail: `Its addon.json is not the one that was shown (${which.join(', ').slice(0, 120)}).` };
+      }
+      return this.copyIn(r, {
+        keep: p.keep === true,
+        source: listed ? `list:${id}` : 'file',
+        note: listed ? { list: id, version: got.version, sha256: got.sha256 } : { file: got.sha256, version: r.manifest.version },
+      });
+    }));
+  }
+
+  /**
+   * An add's files as a new folder of this host's, 0700 and its files 0600,
+   * read there exactly as an add-on in the store is read (readFolder), and
+   * `then` given what was read. The folder is gone when that has answered,
+   * whatever it answered: nothing unpacked is kept for later, so nothing a
+   * person did not add is ever left on their computer.
+   */
+  async unpackAnd(id, files, then) {
+    const root = this.fetchedDir();
+    const dir = join(root, `${id}.${randomUUID().slice(0, 8)}`);
+    try {
+      mkdirSync(root, { recursive: true, mode: 0o700 });
+      mkdirSync(dir, { mode: 0o700 });
+      for (const f of files) writeFileSync(join(dir, f.name), f.data, { mode: 0o600 });
+      const r = this.readFolder(dir);
+      // (files with no manifest among them are not "no add-on there" to a person who chose one)
+      return r.ok ? await then(r) : { ...r, error: 'addon_invalid' };
+    } finally {
+      try { rmSync(dir, { recursive: true, force: true }); rmdirSync(root); } catch { /* the next start of the host sweeps it */ }
+    }
   }
 
   /**
    * Copy an add-on in, or replace the one of that id. Only the files its
-   * manifest names are written, and `source.json` beside them: the folder
-   * they came from.
+   * manifest names are written, and `source.json` beside them: the list's
+   * entry or the file they came from.
    *
-   * Its sensitive values are kept only when it comes from the folder the
-   * one before it came from. From anywhere else they are forgotten first:
-   * a folder that merely claims an id never receives the key that was given
-   * to another program (the contract, POST /api/addons/add).
-   *
-   * With `list`, the folder is the one a `list` read unpacked for that
-   * entry (fetchedFor), and the source is `list:<id>`: a later version from
-   * the list is the same source and keeps them, the same id from a folder
-   * is not, and neither is the list's after a folder's. Nothing is fetched
-   * here. The fetched folder goes once its files are in the store.
+   * Its sensitive values are kept only when the board says to (`keep`, by
+   * its row) and this host's own note says the one before it came from the
+   * same place (sourceOf). Either alone can be wrong: a board put back from
+   * a backup, a note of files somebody else put there. Without both they
+   * are forgotten first: a file that merely claims an id never receives the
+   * key that was given to another program (the contract, POST
+   * /api/addons/add). A later version from the list is the same source.
+   * From a file it is the person who says so ("Add again" on that row), and
+   * the board who passes it on.
    */
-  async opAdd(p) {
-    const listed = p.list !== undefined ? this.fetchedFor(p.list) : null;
-    if (listed && !listed.ok) return listed;
-    const r = this.readFolder(listed ? listed.dir : p.path);
-    if (!r.ok) return listed ? { ...r, error: 'addon_changed' } : r;
-    if (listed) r.source = `list:${listed.ask.id}`;
+  async copyIn(r, { keep, source, note }) {
     const m = r.manifest;
-    if (listed && (m.id !== listed.ask.id || m.version !== listed.ask.version)) return { ok: false, error: 'addon_changed', detail: `The folder fetched for ${listed.ask.id} ${listed.ask.version} holds ${m.id} ${m.version} now.` };
-    if (p.expect_id !== undefined && p.expect_id !== m.id) return { ok: false, error: 'addon_changed', detail: `That folder holds ${m.id} now.` };
     const store = this.storeDir({ make: true });
     if (!store) return { ok: false, error: 'addon_host_failed', detail: 'its folder could not be made' };
     const was = this.installed(m.id);
     const before = this.sourceOf(m.id);
-    const sameSource = before !== null && before === r.source;
+    const sameSource = keep && before !== null && before === source;
     const sensitive = (man) => Object.entries(man?.user_config ?? {}).filter(([, s]) => s.sensitive).map(([k]) => k);
     const now = new Set(sensitive(m));
+    // The sign-in, by the same rule, and in front of the rest since it is
+    // taken back at the service too, which needs what is kept: it stays for
+    // the same source and the same service, and one at another address is
+    // like a renamed key. It goes as well when this version asks for a scope
+    // the last did not: what a person said yes to at the service was the
+    // last one's, and a tool that needs the new one would be refused with
+    // nothing on the row to say why. (No manifest names the key it is under, so it is in
+    // no list of keys.) A page that still waits was for the add-on that is
+    // going. One that was never such an add-on is asked nothing of.
+    if (isRemote(m) || isRemote(was?.manifest) || (!was && before !== null)) {
+      await this.shutFor(m.id);
+      const stays = sameSource && isRemote(m) && asksNoMore(was?.manifest, m) && await this.signIn.state(m.id, m) !== 'needs_sign_in';
+      const f = stays ? { ok: true } : await this.signIn.forget(m.id);
+      if (!f.ok) return { ok: false, error: 'addon_host_failed', detail: `its sign-in could not be forgotten (${f.error})` };
+    }
     // What is forgotten: everything when the source differs (or is not
     // known), and from the same source the keys its new manifest no longer
     // has, a renamed key being a new key.
@@ -1272,13 +1517,13 @@ export class Addons {
     try {
       mkdirSync(tmp, { mode: 0o700 });
       for (const [name, bytes] of Object.entries(r.files)) writeFileSync(join(tmp, name), bytes, { mode: 0o600 });
-      writeJson(join(tmp, 'source.json'), listed ? { list: m.id, version: m.version, sha256: listed.ask.sha256 } : { path: r.source, added_at: new Date().toISOString() });
+      writeJson(join(tmp, 'source.json'), note);
       // The old note goes before the files do and the new one comes after
       // them: a host killed in between has none, which forgets.
       if (!sameSource) this.noteSource(m.id, null);
       rmSync(dest, { recursive: true, force: true });
       renameSync(tmp, dest);
-      this.noteSource(m.id, r.source);
+      this.noteSource(m.id, source);
     } catch (err) {
       rmSync(tmp, { recursive: true, force: true });
       throw err;
@@ -1287,15 +1532,16 @@ export class Addons {
     this.kept.delete(m.id);
     this.checked.delete(m.id);
     this.differs.delete(m.id);
+    this.signInError.delete(m.id);
+    this.again.delete(m.id);
     this.addedAt.set(m.id, Date.now());
     this.bump(m.id);
-    if (listed) this.dropFetched(listed.key);
-    log(`add-on ${m.id} ${m.version}: ${was ? 'replaced' : 'added'} from ${listed ? 'the list' : r.source}${dropped.length ? `; ${dropped.length} saved value${dropped.length === 1 ? '' : 's'} forgotten` : ''}`);
-    // A replace of one the board already has on: its desks get the new
-    // program. A new one waits for the board's sync to say where it is on.
-    this.line(() => this.refresh([m.id]));
+    // A new one waits for the board's sync to say where it is on, and one
+    // the board already has for the same sync, which ends the add (refresh).
+    if (this.rows.has(m.id)) this.unsynced.add(m.id);
+    log(`add-on ${m.id} ${m.version}: ${was ? 'replaced' : 'added'} from ${source === 'file' ? 'a file' : 'the list'}${dropped.length ? `; ${dropped.length} saved value${dropped.length === 1 ? '' : 's'} forgotten` : ''}`);
     // `sizes`: the connector never goes to the board, so its size is this host's word there.
-    return { ok: true, manifest: m, icon: r.icon, view: r.view, source: r.source, sizes: r.sizes, same_source: sameSource, dropped };
+    return { ok: true, manifest: m, icon: r.icon, view: r.view, sizes: r.sizes, same_source: sameSource, dropped };
   }
 
   /**
@@ -1332,6 +1578,8 @@ export class Addons {
     }
     for (const id of this.rows.keys()) if (!rows.has(id)) { this.said.delete(id); this.checkedAs.delete(id); this.waiting.delete(id); }
     this.rows = rows;
+    this.unsynced.clear();
+    for (const [id, row] of rows) if (!row.on) await this.shutFor(id);
     const store = this.storeDir();
     let held = [];
     try { held = store ? readdirSync(store, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name) : []; } catch { held = []; }
@@ -1360,12 +1608,9 @@ export class Addons {
     const inst = this.installed(id);
     if (!inst) return { ok: false, error: 'addon_none' };
     const keys = (Array.isArray(p.keys) ? p.keys : []).filter((k) => typeof k === 'string' && KEY_NAME.test(k) && inst.manifest.user_config?.[k]?.sensitive);
-    let got;
-    try { got = await this.host.request('/api/host/addon-secret', { method: 'POST', body: { host_id: this.host.cfg.hostId, take: p.take } }); } catch (err) {
-      // The board's own two refusals (404 take_gone: used, or forgotten by a
-      // board that restarted; 403 host_not_yours), else it could not be asked.
-      return { ok: false, error: err.status === 403 ? 'host_not_yours' : err.status >= 400 && err.status < 500 ? 'take_gone' : 'board', detail: `HTTP ${err.status ?? 'none'}` };
-    }
+    const door = await this.taken('/api/host/addon-secret', p.take);
+    if (!door.ok) return door;
+    const got = door.body;
     // The door says whose values these are: kept only for the add-on this work named.
     if (typeof got?.id === 'string' && got.id !== id) return { ok: false, error: 'take_gone', detail: 'the values were another add-on\'s' };
     const values = isObj(got?.values) ? got.values : {};
@@ -1390,9 +1635,49 @@ export class Addons {
     return failed ? { ok: false, error: 'store', detail: String(failed).slice(0, 200), set } : { ok: true, set };
   }
 
+  /**
+   * The person pressed Sign in: the service's page is found and opened in
+   * the browser of this computer (host/addon-signin.js), and that is the
+   * answer, `{ ok: true, open: true }` or why it could not be. What they do
+   * there comes later and is a state: `signing_in` while the page waits, then
+   * a check's own once they are in, or `needs_sign_in`.
+   *
+   * Off the shared line, since finding the page asks the service several
+   * things. Pressed again while one waits, the same page is opened again.
+   */
+  async opSignIn(id) {
+    const inst = this.installed(id);
+    if (!isRemote(inst?.manifest)) return { ok: false, error: 'addon_none' };
+    if (!this.rows.get(id)?.on) return { ok: false, error: 'off' };
+    this.signInError.delete(id);
+    const { done, ...out } = await this.signIn.start(id, inst.manifest);
+    if (!out.ok) this.noteSignIn(id, out);
+    else if (done && this.signingIn.get(id) !== done) {
+      this.signingIn.set(id, done);
+      done.then((end) => this.signInEnded(id, done, end));
+    }
+    return out;
+  }
+
+  /** What a press came to, for the row. */
+  noteSignIn(id, out) {
+    if (!out.ok && SIGNIN_SAID.includes(out.error) && this.rows.has(id)) this.signInError.set(id, { code: out.error, ...(out.host ? { host: out.host } : {}) }); else this.signInError.delete(id);
+  }
+
+  /** A sign-in is over, however it ended. In: its add-on is not what it was last checked as, so it is checked, and the desks get its tools when that answers. */
+  signInEnded(id, done, end) {
+    if (this.signingIn.get(id) === done) this.signingIn.delete(id);
+    if (this.stopping) return;
+    this.noteSignIn(id, end);
+    if (end.ok) this.bump(id);
+    this.line(() => this.refresh([id]));
+  }
+
   async opForget(id, p) {
     const keys = Array.isArray(p.keys) ? p.keys.filter((k) => typeof k === 'string' && KEY_NAME.test(k)) : null;
     let failed = null;
+    // All of them is the sign-in too, which goes by its own way: it is in use from memory, and is taken back at the service.
+    if (isRemote(this.installed(id)?.manifest) && (!keys || keys.includes(SIGN_IN_KEY))) { const r = await this.signIn.forget(id); if (!r.ok) failed = r.error; }
     if (keys) for (const key of keys) { const r = await this.secrets.forget(id, key); if (!r.ok) failed = r.error; }
     else { const r = await this.secrets.forget(id); if (!r.ok) failed = r.error; }
     this.kept.delete(id);
@@ -1401,9 +1686,18 @@ export class Addons {
     return failed ? { ok: false, error: 'store', detail: String(failed).slice(0, 200) } : { ok: true };
   }
 
-  /** Its files, its sensitive values and its tools on the desks. Nothing of it is left on this computer. */
+  /**
+   * Its files, its sensitive values and its tools on the desks. Nothing of
+   * it is left on this computer, and a sign-in is taken back at the service,
+   * which nothing here waits for (SignIn.forget). Where its files are gone
+   * there is nothing to say which kind it was, so the store is asked.
+   */
   async opRemove(id) {
-    const f = await this.secrets.forget(id);
+    await this.shutFor(id);
+    const inst = this.installed(id);
+    const signed = !inst || isRemote(inst.manifest) ? await this.signIn.forget(id) : { ok: true };
+    const all = await this.secrets.forget(id);
+    const f = signed.ok ? all : signed;
     const store = this.storeDir();
     if (store) {
       rmSync(join(store, id), { recursive: true, force: true });
@@ -1413,9 +1707,10 @@ export class Addons {
     }
     // Last, and only once its values are gone: while the note stands, the board's next word on what is added tries again.
     if (f.ok) this.noteSource(id, null);
-    for (const m of [this.rows, this.installs, this.kept, this.rev, this.checked, this.checkedAs, this.said, this.addedAt]) m.delete(id);
+    for (const m of [this.rows, this.installs, this.kept, this.rev, this.checked, this.checkedAs, this.said, this.addedAt, this.signInError, this.signingIn, this.again]) m.delete(id);
     this.differs.delete(id);
     this.waiting.delete(id);
+    this.unsynced.delete(id);
     log(`add-on ${id}: removed`);
     await this.handAll();
     return f.ok ? { ok: true } : { ok: false, error: 'store', detail: String(f.error).slice(0, 200) };
@@ -1426,15 +1721,45 @@ export class Addons {
    * keyring that was away) is read again, and its add-on comes back by
    * itself. Costs nothing while none is waiting, and is no check of a
    * connector.
+   *
+   * And of the services people sign in to: a renewed sign-in the store would
+   * not take is saved again (SignIn.beat), and one that could not be reached
+   * is asked again, less and less often. A connector is not, since its check
+   * spends the person's own limit at a service and its tools are on the desks
+   * meanwhile. A service's check is the two requests any program begins with,
+   * and until one is answered no desk has its tools (doorFor): a computer
+   * that woke before its network would go without them until somebody pressed
+   * Try again.
    */
   beat() {
     if (this.waiting.size) this.line(() => this.refresh([...this.waiting]));
-    // And a folder fetched from the list a day ago and never added goes.
-    if (this.fetched.size) this.line(() => this.sweepFetched());
+    this.signer?.beat().catch((err) => warn(`add-ons: saving a renewed sign-in: ${err.message}`));
+    for (const [id, { at }] of this.again) if (at <= Date.now() && this.rows.get(id)?.on && !this.checking.has(id)) this.check(id, { quiet: true });
   }
 
-  /** The host is stopping: our own connectors go with it. A desk's are its Claude Code's children and end with that. */
+  /**
+   * The host is stopping: our own connectors go with it. A desk's are its
+   * Claude Code's children and end with that. A sign-in that waits on the
+   * person ends. The desks' door stays for the turns they are finishing
+   * (ended).
+   */
   stop() {
+    this.stopping = true;
+    this.signer?.close();
     for (const child of this.children) { try { child.kill('SIGTERM'); } catch { /* gone */ } }
+  }
+
+  /**
+   * And its desks have ended: the door shuts, and a renewed sign-in that is
+   * only in memory is given to the store once more, since without it the
+   * person signs in again. Two seconds of that, and the host goes on.
+   */
+  async ended() {
+    let timer;
+    await Promise.race([
+      Promise.all([this.theDoor?.stop(), this.signer?.beat()]).catch((err) => warn(`add-ons: as the host stops: ${err.message}`)),
+      new Promise((done) => { timer = setTimeout(done, 2000); }),
+    ]);
+    clearTimeout(timer);
   }
 }

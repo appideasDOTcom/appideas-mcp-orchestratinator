@@ -985,15 +985,11 @@ class Host {
         // refuses a rename to a host that does not say so, since an older
         // one ignores a work kind it does not know.
         // `addons`: it takes `addon` work and runs add-ons' connectors
-        // (host/addons.js). Said only by a host that has a folder for them,
-        // a place for their sensitive settings and a Node to run them with
-        // (seams), and absent otherwise, so the body of a host that has
-        // none is what it was before add-ons.
-        // `addons_list`: it also fetches an add-on from the public list and
-        // holds it to the list's sum (opReadList). A board asks only a host
-        // that says so; one from 0.20's first stage would read the work as
-        // a folder with no path.
-        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, renames: true, teams: true, home: homedir(), documents: this.documents(), sep, uploads: true, files: true, reconnect: true, signin: true, turns: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...(this.addons.capable() ? { addons: 1 } : {}), ...(this.addons.listCapable() ? { addons_list: 1 } : {}), ...me },
+        // (host/addons.js). Said only by a host that has a folder for them
+        // and one to unpack them in, a place for their sensitive settings
+        // and a Node to run them with (seams), and absent otherwise, so the
+        // body of a host that has none is what it was before add-ons.
+        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, renames: true, teams: true, home: homedir(), documents: this.documents(), sep, uploads: true, files: true, reconnect: true, signin: true, turns: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...(this.addons.capable() ? { addons: 1 } : {}), ...me },
       });
     } catch (err) {
       // The board refusing this host for its protocol (protocolRefusal in
@@ -2440,8 +2436,7 @@ class Host {
     }
     if (this.picking) return say('open', { start: this.picking.start });
     const start = D.startFor(item.payload?.start);
-    // What it is for picks the dialog's sentence (D.dialogMessage): the board's work names it, the host's own file words it.
-    const opened = D.openFolderDialog(start, { what: item.payload?.for ?? null });
+    const opened = D.openFolderDialog(start);
     if (!opened.ok) {
       warn(`folder dialog: ${opened.error}`);
       return say('failed', { start, error: opened.error });
@@ -3141,6 +3136,8 @@ class Host {
     // conversation is on disk; the next run of the host resumes it at the
     // desk's next message.
     await Promise.all([...this.desks.values()].map((d) => d.stop().catch(() => {})));
+    // What their add-ons' tools went through, now that no desk is using it.
+    await this.addons.ended();
     // And the protocol probe's own Claude Code, if a stop lands while it runs
     // (C.endProbes; desktop-dev's rehearse:lifecycle found one left behind).
     const probing = C.endProbes();

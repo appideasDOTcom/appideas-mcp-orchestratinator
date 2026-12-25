@@ -2,7 +2,8 @@
 
 An add-on is a folder: a manifest (`addon.json`), and either or both of a
 connector (one Node file that speaks MCP over stdio) and a view (one HTML
-file). The whole outside of it is the contract,
+file). In place of a connector it may name a service that hosts its own tools,
+which a person signs in to. The whole outside of it is the contract,
 [`docs/contracts/board.addons.json`](../contracts/board.addons.json), and what
 an author reads is the public repository's `REFERENCE.md`
 (`../orchestratinator-add-ons`). This note is why it is built as it is.
@@ -26,13 +27,14 @@ own, and neither gets more by asking.
 database, a backup, a log, any route's answer or the work queue (`host_outbox`
 is a table, so it would be in every backup), and never on a command line. The
 board holds it in memory under a one-time token until the host it was saved for
-takes it, by name. That door answers no relayed request, the owner's included,
+takes it, by name. A sign-in never reaches the board at all. That door answers no relayed request, the owner's included,
 and a host that registers through the service has no add-ons. The
 host keeps it in the system's credential store under the desktop app, and in a
 0600 file under Docker or launchd.
 
 **The key goes only to the program it was given to.** An add-on replaced from
-the same source keeps its values. From any other source they are forgotten,
+the same source keeps its values: the list's over the list's, or a file given
+on its own card over a file's. From any other source they are forgotten,
 since a folder can claim any id. The source is in the add-on's own
 `source.json` and in the host's note beside the folders
 (`addon-sources.json`). The second is there because the first goes with the
@@ -97,13 +99,60 @@ asks first for a site the add-on does not name.
 - A check looks at the files first (`look`). Before it did, a deleted folder
   read "Isn't answering" until the host's next start.
 
+## Sign in
+
+costmo, 2026-12-25, after the first real Jira run: is there a way to replace
+the four settings with simpler clicks, for something we would accept as a
+public submission, "so it can't touch the service or core code"? Hence one
+general part here, and nothing in it of any one service: MCP's own
+authorization. `host/addon-signin.js` is the sign-in, `host/addon-remote.js`
+speaks to the service and holds the desks' door, `host/open-url.js` opens the
+browser. Measured on Atlassian first (29 s in all, one press of Accept).
+
+- **Every address on the way must be under the manifest's `sites`**, the page
+  the person signs in on included. That is what lets the card say "Connects
+  to atlassian.com" where a connector's says "Says it connects to".
+- **A desk never has the token.** It is handed `http://127.0.0.1:<port>/<id>`
+  and a random word. A wrong word is answered 404 and never 401: Claude Code
+  saves a sign-in of its own for a server that answers 401.
+- **A refresh token changes at each use**, so the new one is saved before the
+  new access token is used, one renewal at a time, and once more as the host
+  stops. A save that is lost signs the person out.
+- **Signed out, the tools stay on the desk and say so in words.** Taken away
+  they would vanish in the middle of a turn. Before the first good check of a
+  run of the host no desk is handed it: Claude Code keeps a server that had no
+  tools when it connected at none.
+- **The board holds two facts** (signed in or not, and what the last press
+  came to) and nothing else, in memory. A no at the service, and 15 minutes
+  with no answer, are no error.
+- An organisation's administrator may have to allow the connection, and a
+  service can change its tools at any time: only the named ones pass.
+- `ORCH_ADDON_REMOTE_LOCAL=1` lets a suite's stand-in on `http://127.0.0.1`
+  through, on the board and the host. `ORCH_OPEN_URL=file:<path>` writes the
+  address there in place of opening it: **every suite, check and scratch host
+  that can reach a sign-in sets it**, or a browser opens on costmo's screen.
+
+## A zip or a folder of the person's
+
+The board reads it itself (`src/addon-file.js`), keeps it in memory for an
+hour, and the host fetches it by a take. The app's folder picker is no part of
+it since 2026-12-25, so it works from any window of the owner's. The zip is
+read by its central directory; a backslash in a name is a slash (zips made on
+Windows), and names are judged after that.
+
 ## The public list
 
-- The board reads `index.json` when the owner opens the list, and holds it for
-  ten minutes; and once a day by itself while an add-on added from the list is
+- The Settings section *is* the list (costmo, 2026-12-25), so the board reads
+  `index.json` when the owner has it in view, and holds it for ten minutes; and once a day by itself while an add-on added from the list is
   there (costmo, 2026-12-24: "Yes, with the daily check"). With none from the
   list nothing is asked, written or timed. The host fetches the archive and checks its size and
-  sha256 against the board's copy before it unpacks anything. Nothing is sent.
+  sha256 against the board's copy before it unpacks anything, and its manifest
+  against the one the person was shown. Nothing is sent.
+- **Featured** is the repository's owner's word, in `featured.json` there and
+  in no add-on's own file. When none of those listed is marked, all are: a
+  missing file must not draw an empty screen.
+- A file may be 4 MB (it was 1): one diff viewer with its languages is 1.04 MB
+  minified. What stops a git or file add-on is confinement, not size.
 - **The daily read is not on `src/updates.js`'s tick**, though the ruling
   names it: that tick never runs in the desktop app's board. `createDailyRead`
   has a clock of its own, started for a board in a container and for the
@@ -127,6 +176,9 @@ asks first for a site the add-on does not name.
   to copy where.
 
 ## Traps
+
+- A row that waits for "the last thing a desk was handed" passes on what it was
+  handed further up. Count from before the act (`test:addon-both` had one).
 
 - A sync leaves alone an add-on added within `NEW_MS` before it, on purpose:
   the board makes the row only when the add's answer reaches it. A test that

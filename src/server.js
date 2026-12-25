@@ -16,7 +16,8 @@ import { createUpdates } from './updates.js';
 import { createUploads, UPLOAD_REQUEST_MS } from './uploads.js';
 import { createFiles } from './files.js';
 import { HOST_STALE_SECONDS, MOBILE_API, MOBILE_CAPABILITIES, boardStarting, relayKept } from './floor.js';
-import { ADDONS_API, ADDON_PATHS } from './addons.js';
+import { ADDONS_API, ADDON_PATHS, ADDON_FILE_PATH } from './addons.js';
+import { FILE_MOST } from './addon-file.js';
 import { timeConsole } from './log.js';
 
 // Every line the board writes from here on carries a UTC time after its tag
@@ -229,6 +230,14 @@ const jsonRestore = express.json({ limit: process.env.RESTORE_BODY_LIMIT ?? '128
 const UPLOAD_PATH = '/api/floor/upload';
 // And a file an agent sends (board.files): its bytes, from the sender's host.
 const HOST_FILE_PATH = '/api/host/file';
+// And an add-on's zip or folder (ADDON_FILE_PATH): its route counts the body
+// as it comes and stops at its own limit, which is over the 4mb here.
+// What an owner's own host says it added carries the add-on's window whole
+// (4 MB at most, and up to twice that as JSON), so its events may be as
+// large as the file the add-on came in. A host that came through the service
+// has no add-ons, and stays at the 4mb.
+const jsonEvents = express.json({ limit: FILE_MOST });
+const HOST_EVENTS_PATH = '/api/host/events';
 // The broker between the send_file tool and the floor's routes (src/files.js).
 const files = createFiles();
 // The routes that take a whole backup file: a restore, one floor of it, and
@@ -237,7 +246,8 @@ const files = createFiles();
 // the one-floor routes were refused at 4mb by the first real file.
 const RESTORE_PATHS = new Set(['/api/admin/backup/restore', '/api/admin/backup/restore-floor', '/api/admin/backup/floors']);
 app.use((req, res, next) => {
-  if (req.path === UPLOAD_PATH || req.path === HOST_FILE_PATH) return next();
+  if (req.path === UPLOAD_PATH || req.path === HOST_FILE_PATH || req.path === ADDON_FILE_PATH) return next();
+  if (req.path === HOST_EVENTS_PATH && !req.relay) return jsonEvents(req, res, next);
   return (RESTORE_PATHS.has(req.path) ? jsonRestore : jsonBody)(req, res, next);
 });
 // A body that will not parse, on a route that can carry a sensitive value

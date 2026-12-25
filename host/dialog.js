@@ -168,22 +168,15 @@ import { fileURLToPath } from 'node:url';
 export const PICK_TIMEOUT_MS = Number(process.env.ORCH_PICK_TIMEOUT_MS ?? 10 * 60_000);
 
 const MESSAGE = 'Choose the folder your agent lives in';
-/* What the dialog is for decides its one sentence (0.20: an add-on's folder
-   is picked with the same dialog, and was asked for as an agent's). `what`
-   comes off the board's work and is never shown itself: only a name written
-   here picks a sentence, and any other is Take a desk's. So a page, or a
-   board that is not ours, cannot title a system dialog on this computer. */
-const MESSAGES = { addon: "Choose the add-on's folder" };
-export const dialogMessage = (what) => (typeof what === 'string' && Object.hasOwn(MESSAGES, what) ? MESSAGES[what] : MESSAGE);
 
 /* The Windows backend: a script beside this file, run by Windows PowerShell
    (always present, unlike pwsh) with -File, so the start folder reaches it as
    an argument and never as source. -STA because the dialog is COM. */
 const WIN_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'dialog-win.ps1');
 const winPowerShell = (env) => join(env.SystemRoot || env.SYSTEMROOT || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-const winDialog = (env, start, message) => ({
+const winDialog = (env, start) => ({
   cmd: winPowerShell(env),
-  args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-STA', '-File', WIN_SCRIPT, start, message],
+  args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-STA', '-File', WIN_SCRIPT, start, MESSAGE],
 });
 
 /* The Linux backend. zenity is looked for in PATH's absolute folders (a
@@ -202,11 +195,11 @@ export function onPath(name, env = process.env) {
   }
   return null;
 }
-const linuxDialog = (env, start, which, message) => {
+const linuxDialog = (env, start, which) => {
   if (!env.WAYLAND_DISPLAY && !env.DISPLAY) return null;
   const zenity = which('zenity', env);
   if (!zenity) return null;
-  return { cmd: zenity, args: ['--file-selection', '--directory', `--title=${message}`, `--filename=${start.endsWith('/') ? start : `${start}/`}`], answer: 'line' };
+  return { cmd: zenity, args: ['--file-selection', '--directory', `--title=${MESSAGE}`, `--filename=${start.endsWith('/') ? start : `${start}/`}`], answer: 'line' };
 };
 
 /* argv, not interpolation: the start folder and the message reach the script
@@ -298,13 +291,12 @@ export function dialogBackend({ platform = process.platform, env = process.env, 
  * a dialog cannot be clicked from a test — in the way ORCH_HOST_CLAUDE is its
  * stand-in for Claude Code.
  */
-export function dialogCommand(start, { platform = process.platform, env = process.env, port = parentPort(), which = onPath, what = null } = {}) {
-  const message = dialogMessage(what);
+export function dialogCommand(start, { platform = process.platform, env = process.env, port = parentPort(), which = onPath } = {}) {
   if (env.ORCH_FOLDER_DIALOG === 'parent') return port ? { parent: true } : null;
   if (env.ORCH_FOLDER_DIALOG) return { cmd: env.ORCH_FOLDER_DIALOG, args: [start] };
-  if (platform === 'darwin') return { cmd: 'osascript', args: ['-l', 'JavaScript', '-e', JXA, start, message] };
-  if (platform === 'win32') return winDialog(env, start, message);
-  if (platform === 'linux') return linuxDialog(env, start, which, message);
+  if (platform === 'darwin') return { cmd: 'osascript', args: ['-l', 'JavaScript', '-e', JXA, start, MESSAGE] };
+  if (platform === 'win32') return winDialog(env, start);
+  if (platform === 'linux') return linuxDialog(env, start, which);
   return null;
 }
 
@@ -332,7 +324,7 @@ export function readParentAnswer(m) {
  * with that id counts, so a late answer to a dialog this host already closed
  * is not taken for the next one's.
  */
-export function askParent(port, start, { timeoutMs = PICK_TIMEOUT_MS, what = null } = {}) {
+export function askParent(port, start, { timeoutMs = PICK_TIMEOUT_MS } = {}) {
   const id = randomUUID();
   let settled = false;
   let finish;
@@ -355,7 +347,7 @@ export function askParent(port, start, { timeoutMs = PICK_TIMEOUT_MS, what = nul
       finish({ ok: true, cancelled: true, why: `left open for ${Math.round(timeoutMs / 1000)}s` });
     }, timeoutMs);
   });
-  port.post({ type: 'folder-dialog', id, state: 'open', start, message: dialogMessage(what) });
+  port.post({ type: 'folder-dialog', id, state: 'open', start, message: MESSAGE });
   return {
     ok: true,
     done,
@@ -455,10 +447,10 @@ export function readAnswer({ code, signal, stdout, stderr }, answer = 'json') {
  * dialog that lives in a child goes when the child does, so closing one that
  * was left open is ending a process rather than driving a window.
  */
-export function openFolderDialog(start, { timeoutMs = PICK_TIMEOUT_MS, platform, env, port = parentPort(), which, what = null } = {}) {
-  const c = dialogCommand(start, { platform, env, port, which, what });
+export function openFolderDialog(start, { timeoutMs = PICK_TIMEOUT_MS, platform, env, port = parentPort(), which } = {}) {
+  const c = dialogCommand(start, { platform, env, port, which });
   if (!c) return { ok: false, error: dialogBackend({ platform, env }) === 'parent' ? 'this host was told to ask the process that started it for the folder dialog, and nothing started it with a port' : `this host has no folder dialog on ${platform ?? process.platform}` };
-  if (c.parent) return askParent(port, start, { timeoutMs, what });
+  if (c.parent) return askParent(port, start, { timeoutMs });
   return runDialog(c, { timeoutMs });
 }
 

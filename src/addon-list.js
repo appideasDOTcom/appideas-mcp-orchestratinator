@@ -4,10 +4,11 @@
  *
  * The list is a repository of add-ons anybody may read:
  * github.com/appideasDOTcom/orchestratinator-add-ons. Its `index.json` says
- * what it holds, and each entry names an archive by size and sha256. The
- * board reads the index and nothing else: an archive is fetched by the
- * owner's computer (host/addons.js), which holds it to the size and the
- * sum the board took from here before a byte of it is unpacked.
+ * what it holds: each entry has an add-on's own addon.json whole, and names
+ * its archive by size and sha256. The board reads the index and nothing
+ * else: an archive is fetched by the owner's computer (host/addons.js),
+ * which holds it to the size and the sum the board took from here before a
+ * byte of it is unpacked.
  *
  * Three things this file is careful about, since it is the first place the
  * product reads somebody else's words off the network:
@@ -16,12 +17,12 @@
  *           or in an entry ever names another: an entry's `path` and
  *           `archive` are only checked to be what its id and version make
  *           them, and are then dropped.
- *   when    When the owner opens the list or asks for one of its add-ons,
- *           and once a day while one added from it is there, so a row can
- *           say "Update available" (costmo, 2026-12-24; createDailyRead,
- *           below). A board with none from the list that nobody opens the
- *           list on sends GitHub nothing.
- *   what    512 KB and 10 s at most, no redirect followed, and every
+ *   when    When the owner's page asks for the list or for one of its
+ *           add-ons, and once a day while one added from it is there, so
+ *           a row can say "Update available" (costmo, 2026-12-24;
+ *           createDailyRead, below). A board with none from the list that
+ *           nobody opens the list on sends GitHub nothing.
+ *   what    1 MB and 10 s at most, no redirect followed, and every
  *           entry read through the rules the repository's own check holds
  *           an add-on to. An entry that fails one is left out and the rest
  *           are listed, so one bad line does not take the list away.
@@ -35,7 +36,7 @@ export const LIST_PAGE = 'https://github.com/appideasDOTcom/orchestratinator-add
 /** How long a read of the index is kept. */
 export const LIST_KEEP_MS = 10 * 60_000;
 /** The most an index may be. */
-export const LIST_MOST = 512 * 1024;
+export const LIST_MOST = 1024 * 1024;
 /** How long the list is given to answer, body and all. */
 export const LIST_WAIT_MS = 10_000;
 /** How old the last good read is before the daily one is due. */
@@ -43,7 +44,7 @@ export const LIST_EVERY_MS = 86_400_000;
 /** How long after a daily read that failed before the next. */
 export const LIST_RETRY_MS = 60 * 60_000;
 /** The most an archive may be; an entry that says more is not listed, and a host fetches no more. */
-export const ARCHIVE_MOST = 4 * 1024 * 1024;
+export const ARCHIVE_MOST = 9 * 1024 * 1024;
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -86,43 +87,37 @@ export function iconInOrder(text) {
 }
 
 /**
- * One entry of index.json as the board keeps it, or null when it is not
- * one the list's own tools could have written.
+ * One entry of index.json as the board keeps it, { manifest, icon, size,
+ * sha256, featured }, or null when it is not one the list's own tools could have
+ * written.
  *
- * Its words (id, name, version, description, author, licence, sites, the
- * version of the app it needs) go through the manifest's validator, the
- * one file the board, the host and the repository all carry, by way of a
- * manifest made of them: so a name too long for a row, or an id that is
- * not one, is refused here by the same line that refuses it in a folder.
- * The view in that manifest is only there because a manifest must have a
- * server or a view; the entry's own `server` and `view` are read below.
+ * The manifest is the add-on's addon.json whole, and is read by the
+ * validator the board, the host and the repository all carry: what a page
+ * draws of it before an add is what it would draw of a folder's, and the
+ * computer that fetches the archive holds what it finds there to this. The
+ * icon beside it is the file the manifest names, so there is one exactly
+ * when it names one. The sizes of the other two are not in the index (they
+ * are the host's to measure in the archive), so nothing is said of them.
+ * `featured` is the list's owner's word, never the add-on's: the
+ * repository's tools write it from a file of its own (featured.json there),
+ * and only `true` is it (and see read, for a list that features none).
+ * `local` is for a suite's stand-in service
+ * (validateManifest).
  */
-export function listEntry(e) {
+export function listEntry(e, { local = false } = {}) {
   if (!isObject(e)) return null;
   const icon = e.icon === null || e.icon === undefined ? null : e.icon;
   if (icon !== null && !iconInOrder(icon)) return null;
-  const v = validateManifest({
-    manifest_version: 1, id: e.id, name: e.name, version: e.version, description: e.description, author: e.author,
-    ...(e.license !== undefined && e.license !== null ? { license: e.license } : {}),
-    ...(e.compatibility !== undefined && e.compatibility !== null ? { compatibility: e.compatibility } : {}),
-    ...(e.sites !== undefined ? { sites: e.sites } : {}),
-    ...(icon !== null ? { icon: 'icon.svg' } : {}),
-    view: { entry_point: 'view.html', scope: 'board' },
-  }, icon !== null ? { view: 0, icon: Buffer.byteLength(icon, 'utf8') } : undefined);
+  const v = validateManifest(e.manifest, { connector: 0, view: 0, icon: icon !== null ? Buffer.byteLength(icon, 'utf8') : null }, { local });
   if (!v.ok) return null;
   const m = v.manifest;
-  if (typeof e.server !== 'boolean' || typeof e.view !== 'boolean' || (!e.server && !e.view)) return null;
-  if (!Number.isInteger(e.tools) || e.tools < 0 || e.tools > 40 || (!e.server && e.tools !== 0)) return null;
+  if (icon !== null && !m.icon) return null;
   if (!Number.isInteger(e.size) || e.size < 1 || e.size > ARCHIVE_MOST) return null;
   if (typeof e.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(e.sha256)) return null;
   // Checked and not kept: the address of an archive is made from the id and
   // the version, by the computer that fetches it, and from nothing said here.
   if (e.archive !== `${m.id}-${m.version}.tgz` || e.path !== `add-ons/${m.id}`) return null;
-  return {
-    id: m.id, name: m.name, version: m.version, description: m.description, author: m.author,
-    icon, sites: m.sites ?? [], server: e.server, tools: e.tools, view: e.view,
-    compatibility: m.compatibility ?? null, size: e.size, sha256: e.sha256,
-  };
+  return { manifest: m, icon, size: e.size, sha256: e.sha256, featured: e.featured === true };
 }
 
 /** A body read to `most` bytes: its bytes, or null when it is longer. Nothing past the limit is kept, and the rest is not waited for. */
@@ -183,7 +178,12 @@ export function createAddonList({ env = process.env, version = null, fetchImpl =
     const entries = new Map();
     // An id said twice is listed once, as its first line: which archive a
     // second line means is not something to choose between.
-    for (const e of obj.addons) { const entry = listEntry(e); if (entry && !entries.has(entry.id)) entries.set(entry.id, entry); }
+    for (const e of obj.addons) { const entry = listEntry(e, { local: env?.ORCH_ADDON_REMOTE_LOCAL === '1' }); if (entry && !entries.has(entry.manifest.id)) entries.set(entry.manifest.id, entry); }
+    // A list that features none features them all: its featured.json is
+    // missing, or cannot be read, or names none that is here, and the page
+    // draws the featured ones, so taken at its word it would be an empty
+    // screen. Decided here and nowhere else, over the entries that are listed.
+    if (![...entries.values()].some((e) => e.featured)) for (const e of entries.values()) e.featured = true;
     return { entries, at: now() };
   }
 
@@ -197,7 +197,7 @@ export function createAddonList({ env = process.env, version = null, fetchImpl =
   function drop() { kept = null; onDrop(); }
 
   /**
-   * One entry, for a read of it: `{ entry }`, `{ code }` when the list
+   * One entry, for an add of it: `{ entry }`, `{ code }` when the list
    * cannot be read, or `{ gone: true }` when the list does not hold it.
    * "Does not hold it" is never said of a copy read for somebody earlier:
    * the list is read again for this ask first, and the copy is then let go.

@@ -315,7 +315,7 @@ try {
     // the file itself where the repository is beside this one (or
     // ORCH_ADDONS_REPO names it), which goes red when theirs has moved.
     // To move it: copy tools/tar.mjs over host/addon-tar.js, then this sum.
-    const TAR_SUM = 'd9073937f13090304cdc7fb1c569d6e64af3a4f851707f8fc2c077c715d9e4d0';
+    const TAR_SUM = 'e985b5f4adc7ef37b7d8c1f3a2115b6c62d04124807a7e39a23cc2f57525b99e';
     // Line ends are taken out first: a Windows checkout writes CRLF, and
     // the sum is of the file as the repository keeps it.
     const lf = (buf) => Buffer.from(buf.toString('latin1').replace(/\r\n/g, '\n'), 'latin1');

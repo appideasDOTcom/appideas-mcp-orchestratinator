@@ -597,7 +597,7 @@ export const PASSING_ERRORS = new Set([
   // nothing was stopped, and Claude is the other door.
   'editor_cannot_open',
   // Not here, on purpose: what a host says about an add-on (addon_none,
-  // addon_invalid, addon_changed, a call's timeout, off and fault). Those
+  // addon_invalid, a sign-in's failure, a call's timeout, off and fault). Those
   // are answers to one request of the owner's, sent as `addon` events and
   // returned by the route that asked (src/addons.js); none is ever an
   // `error` event about a desk, so none can leave a state on one.
@@ -9041,12 +9041,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (live.folders.get(hostId)?.dialog !== true) {
       return res.status(409).json({ error: `The host ${hostRow.name} has no folder dialog of its own. Its folders are listed in the page instead.`, code: 'no_dialog' });
     }
-    // What the folder is for (0.20): an add-on's pick is the same dialog under
-    // its own sentence. A name and never words: the host's file holds the
-    // sentence (host/dialog.js, dialogMessage), and a host from before this
-    // reads past the field and says Take a desk's.
-    const what = str(req.body?.for) === 'addon' ? 'addon' : null;
-    store.enqueueHostWork(hostId, '*', '*', 'pick', { start: start ?? null, ...(what ? { for: what } : {}) });
+    store.enqueueHostWork(hostId, '*', '*', 'pick', { start: start ?? null });
     live.wake(hostId);
     res.json({ ok: true, host: hostRow.name });
   });

@@ -808,9 +808,6 @@ body.view-settings > :not(#set-page):not(script) { display: none !important; }
    edges at 28, as the app's own tabs stand (designer, 19440), the same in
    every state of the tab. General and Sharing are not touched. */
 .set-page #set-body > .set-addons:first-child { padding-top: 2px; margin-inline: 4px; }
-/* And its heading stands where it is whichever button is beside it: Add… is
-   28 high and the circled + is 30, so the row is 30 for both (designer, 19467). */
-.set-page #set-body > .set-addons:first-child .set-bld-head { min-height: 30px; }
 
 /* ─── The floor ───────────────────────────────────────────────────────────────
    A second view of the same data. Everything here is scoped under #floor or
@@ -2954,42 +2951,81 @@ body.tm-dragging, body.tm-dragging * { cursor: grabbing !important; }
 
 /* ---------- add-ons (0.20; appideas-designer's SPEC.md, contract board.addons) ----------
    The Settings section is Buildings' (`.set-tool.set-buildings`, its head and
-   its fold), so only what a row, the ask and a view's window add is here. The
-   start was the designer's own sheet (the NEW block of its mock.py). */
+   its fold), so only what a card, its inside, the box and a view's window
+   add is here. The start was the designer's own sheet (NEW3 in its mock.py). */
+.set-addons { container-type: inline-size; }
+.set-addons .set-bld-head { min-height: 30px; flex-wrap: wrap; }
 .set-addons .set-bld-head .fold { margin-left: -7px; }
 .set-addons.folded .ibtn.fold svg { transform: rotate(-90deg); }
-.set-addons .ao-list { margin-top: 6px; }
-.ao + .ao { border-top: 1px solid var(--border); }
-/* The row is a button and the switch stands beside it, not inside it: a
-   control inside a button is not one a keyboard or a screen reader reaches. */
-.ao-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 2px; }
-.ao-press { all: unset; box-sizing: border-box; flex: 1; min-width: 0; min-height: 40px; cursor: pointer;
-  display: grid; grid-template-columns: 20px 24px minmax(0, 1fr) minmax(0, auto); gap: 10px; align-items: center; }
-.ao-press:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 1px; border-radius: 6px; }
-.ao-press .fold svg { width: 14px; height: 14px; display: block; color: var(--muted); transform: rotate(-90deg); transition: transform .15s ease; }
-.ao.open .ao-press .fold svg { transform: none; }
-.ao-row .an-sw { flex: none; }
-/* The tile. An add-on's own icon is an <img>, so nothing in it can run. */
-.ao-ic { width: 24px; height: 24px; border-radius: 6px; background: var(--surface-2); display: grid; place-items: center; color: var(--muted); font: 600 12px var(--sans); flex: none; overflow: hidden; }
-.ao-ic img { width: 16px; height: 16px; display: block; }
-.ao-ic.big { width: 40px; height: 40px; border-radius: 9px; font-size: 18px; }
-.ao-ic.big img { width: 24px; height: 24px; }
-.ao-nm { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ao-ln { font-size: 12px; color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ao-ln.warn { color: var(--caution-ink); }
-.ao-ln.bad { color: var(--block); }
-/* A change that was not taken, said on a closed row: the only sign of it, so in the text's own ink. */
-.ao-ln.note { color: var(--text); }
-.ao-body { padding: 2px 2px 14px 64px; display: grid; gap: 12px; font-size: 12.5px; }
-.ao-body[hidden] { display: none; }
-.ao-f { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; align-items: center; }
-.ao-f.top { align-items: start; }
-/* With a line under its control (a help link, a save not taken) the label
-   cannot be centred on the pair: it stands on the control's own baseline. */
-.ao-f.under { align-items: baseline; }
+.set-buildings.set-addons .set-h { cursor: default; }
+.set-buildings.set-addons .set-h[data-ao] { cursor: pointer; }
+/* A heading and, at its right, the search: under it where the line is short. */
+.set-addons .am { margin-top: 28px; }
+.set-addons .am:first-child, .set-addons .am.first { margin-top: 0; }
+.set-addons .set-bld-head + .set-bld-body > .am:first-child:not(.first) { margin-top: 2px; }
+.am-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 30px; }
+.am-h .set-h, .set-addons .set-bld-head .set-h { flex: 1 1 auto; }
+/* In a browser they stand under the section's own heading, so they are quieter than it. */
+body:not(.view-settings) .am-h .set-h { color: var(--needs-muted); }
+.set-addons #al-q { flex: 0 1 280px; min-width: 200px; box-sizing: border-box; font-size: 13px; padding: 6px 9px; }
+.set-addons #al-q::placeholder { color: var(--needs-muted); opacity: 1; }
+@container (max-width: 480px) { .set-addons #al-q { flex-basis: 100%; } }
+/* As many columns as fit, by the width there is: two in the app and in the browser's Settings, one in a narrow window. */
+.ac-g { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); margin-top: 10px; }
+
+/* A card: the upper part grows, so the feet of one grid row line up. */
+.ac { display: flex; flex-direction: column; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 2px rgba(0, 0, 0, .05); scroll-margin: 12px; }
+/* Opened, it takes the whole grid row it is in (aoPlace). */
+.ac.open { grid-column: 1 / -1; border-color: var(--accent); }
+.ac-top { flex: 1; padding: 16px; }
+.ac-hd { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 14px; align-items: center; }
+.ac-id { min-width: 0; }
+/* Two lines at most: only a name of forty wide capitals is cut. */
+.ac-nm { font-size: 15px; line-height: 1.3; font-weight: 600; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.ac-by { margin-top: 2px; font-size: 12px; color: var(--needs-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-lk { color: inherit; text-decoration: none; }
+.ac-lk:hover { text-decoration: underline; }
+.ac-sum { margin-top: 12px; font-size: 13px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+/* What was said about this card: one line, in the text's own ink. */
+.ac-say { margin-top: 12px; font-size: 12.5px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.al-under { color: var(--needs-muted); display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+/* The foot. Where the line and the controls do not fit together the controls go under, still at the right. */
+.ac-ft { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 48px; box-sizing: border-box; padding: 8px 16px; background: var(--bg); border-top: 1px solid var(--border); font-size: 12.5px; }
+.ac-ln { flex: 1 1 auto; min-width: 0; max-width: 100%; color: var(--needs-muted); overflow-wrap: anywhere; }
+.ac-ln.warn { color: var(--caution-ink); }
+.ac-ln.bad { color: var(--block); }
+.ac-ct { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.ac-det { color: var(--text); font-size: 12.5px; text-decoration: underline; text-underline-offset: 2px; }
+.ac-ln .ac-det { margin-left: 8px; }
+.ac .btn[aria-expanded="true"] { border-color: var(--accent); }
+/* Remove, in the quiet danger colours. */
+.ac .btn.dg { color: var(--block); border-color: color-mix(in srgb, var(--block) 45%, transparent); }
+.ac .btn.dg:hover:not(:disabled) { background: var(--block); color: var(--on-block); }
+/* Inside an opened one: two columns, or one under the other where they do not fit. */
+.ac-in { padding: 14px 16px 16px; border-top: 1px solid var(--border); display: grid; gap: 14px; font-size: 12.5px; }
+.ac-two { display: grid; gap: 14px 28px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); align-items: start; }
+.ac-two > div { display: grid; gap: 14px; min-width: 0; }
+.ac-end { display: flex; align-items: flex-start; gap: 8px; color: var(--needs-muted); font-size: 12px; }
+.ac-end > span:first-child { align-self: center; }
+.ac-end .sp { flex: 1; }
+.ac-end .btn { flex: none; }
+/* Remove's question wraps and is never cut; its buttons stay level with its first line. */
+.ac-end > .ao-ask:first-child { flex: 1; min-width: 0; align-self: flex-start; padding-top: 5px; color: var(--text); font-weight: 600; font-size: 12.5px; overflow-wrap: anywhere; }
+/* The card that stands in the box's place, and the one link under it all. */
+.ac-one { margin-top: 20px; }
+.ao-more { margin-top: 14px; }
+
+/* The tile, in the popout and in a window's bar, and in a card. An add-on's own icon is an <img>, so nothing in it can run; it fills the tile, whose corners cut it. */
+.ao-ic { width: 24px; height: 24px; border-radius: 6px; background: var(--surface-2); display: grid; place-items: center; color: var(--needs-muted); font: 600 12px var(--sans); flex: none; overflow: hidden; }
+.ao-ic img { width: 100%; height: 100%; display: block; }
+.ao-ic.big { width: 64px; height: 64px; border-radius: 14px; font-size: 28px; }
+
+/* One setting, or what it does, or its floors: the label over it. */
+.ao-f { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
+.ao-f > label, .ao-f > .l { color: var(--needs-muted); }
+.ao-f > div { min-width: 0; }
 .ao-note { color: var(--text); }
 .ao-c + .ao-note { margin-top: 4px; }
-.ao-f > label, .ao-f > .l { color: var(--muted); }
 .ao-c { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .ao-c .input { flex: 1; min-width: 0; }
 /* "Optional", in an empty field of a setting that is not required: the grey
@@ -2997,88 +3033,43 @@ body.tm-dragging, body.tm-dragging * { cursor: grabbing !important; }
 .ao-c .input::placeholder { color: var(--needs-muted); opacity: 1; font-size: inherit; }
 .ao-c .ao-saved { flex: 1; }
 .ao-help { display: block; margin-top: 4px; }
-.ao-f > div { min-width: 0; }
 .ao-c .set-check { margin: 0; }
-/* The box's own margin would stand it right of the Floors boxes under it. */
+/* The box's own margin would stand it right of the Floors boxes. */
 .ao-c .set-check input { margin: 0; }
-.set-addons .ao-add-word { margin-left: auto; }
-/* Held, it does not answer the pointer: `.btn:hover` reaches a disabled button too. */
-.set-addons .ao-add-word:disabled:hover { border-color: var(--border); color: var(--text); }
+/* Held, a button does not answer the pointer: `.btn:hover` reaches a disabled one too. */
+.set-addons .btn:disabled:hover { border-color: var(--border); color: var(--text); }
+.set-addons .btn.primary:disabled:hover { border-color: var(--accent); color: var(--accent); background: transparent; }
 .ao-link { color: var(--accent); text-decoration: none; font-size: 12px; }
 .ao-link:hover { text-decoration: underline; }
 /* Past eight floors the list scrolls inside itself, so Remove stays where it was. */
 .ao-fl { display: grid; gap: 6px; max-height: 208px; overflow-y: auto; }
 .ao-fl label { display: flex; gap: 8px; align-items: center; }
 .ao-fl input { accent-color: var(--accent); margin: 0; }
-.ao-does { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; color: var(--muted); }
-.ao-act { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.ao-said { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
-/* A Try again its computer did not answer: the only sign of it, so in the text's own ink. */
-.ao-said.note { color: var(--text); }
-.ao-ft { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
-.ao-ft .sp { flex: 1; }
-.ao-ft .ao-ask { color: var(--text); font-weight: 600; }
-/* Remove in the quiet danger style, which is the header popouts' (`.hpop .hp-btn.dg`). */
-.ao-ft .hp-btn { font-size: 11.5px; padding: 2px 9px; border-radius: 5px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); flex: none; cursor: pointer; font-family: inherit; }
-.ao-ft .hp-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
-.ao-ft .hp-btn.dg { color: var(--block); border-color: color-mix(in srgb, var(--block) 45%, transparent); }
-.ao-ft .hp-btn.dg:hover:not(:disabled) { background: var(--block); color: var(--on-block); }
-.ao-ft .hp-btn:disabled { opacity: .5; cursor: default; }
-/* Adding one: the picker, then the ask. In the browser this is the board's
-   dialog; on the settings page it stands in the list's place, in the flow. */
-.ao-add .field:first-child { margin-top: 0; }
-.ao-refusal { margin: 12px 0 0; font-size: 12.5px; color: var(--text); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.ao-refusal[hidden] { display: none; }
-/* No computer to add on: a line for each, where the picker would be. */
-.ao-cannot { display: grid; gap: 6px; }
-.ao-cannot .ao-refusal { margin: 0; }
-/* Check for updates, where the panel says a computer needs one: at the foot's left, Cancel at its right. */
-.dlg-foot .ao-foot-left { margin-right: auto; }
-.ask-h { display: flex; gap: 12px; align-items: center; }
-.ask-h h3 { margin: 0; font-size: 15px; }
-.ask-by { font-size: 12px; color: var(--muted); }
-.ask .ask-sum { font-size: 13px; margin: 12px 0 0; }
-.ask .ao-does { color: var(--text); gap: 7px; font-size: 13px; }
-.ask .sec { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
-.ask .ao-f { font-size: 13px; }
-.set-addons .ao-add { margin-top: 10px; }
-/* The public list (SPEC 2a). In the dialog the rows scroll inside
-   themselves, so the foot stays in sight; on the app's tab nothing scrolls
-   but the page. */
-.al-q { margin-top: 12px; }
-.al-q .input { width: 100%; box-sizing: border-box; font-size: 13px; padding: 6px 9px; }
-.al-q .input::placeholder { color: var(--needs-muted); opacity: 1; }
-.ao-add.al > .al-q:first-child { margin-top: 0; }
-.al-line { margin-top: 12px; font-size: 12.5px; color: var(--text); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-/* The line over the rows is this box's, which ends at the field's edge; the rows inside it reach on into the dialog's padding. */
-.al-box { margin-top: 10px; border-top: 1px solid var(--border); }
-/* The scroll bar stands in the dialog's own padding, clear of the buttons at a row's right. */
-.dlg .al-rows { max-height: min(46vh, 420px); overflow-y: auto; margin-right: -16px; padding-right: 16px; }
-.set-page .al-rows { max-height: none; overflow: visible; }
-/* icon 40 · name, author, Details over the summary · a right column that is 92 whatever is in it. */
-.al-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) 92px; gap: 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--border); }
-.al-row:first-child { border-top: 0; }
-.al-main { min-width: 0; }
-.al-hd { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-/* The name keeps its width; the author's is cut with "…". */
-.al-nm { font-size: 13px; font-weight: 600; color: var(--text); flex: none; max-width: 100%; }
-.al-by { font-size: 12px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.al-det { flex: none; }
-.al-sum { margin-top: 2px; font-size: 12.5px; line-height: 1.4; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.al-under { margin-top: 4px; font-size: 12px; color: var(--muted); display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.al-under.note { color: var(--text); }
-.al-r { display: flex; justify-content: flex-end; align-items: center; min-height: 28px; font-size: 12px; white-space: nowrap; }
-.al-quiet { color: var(--muted); }
-.al-state { margin-top: 10px; min-height: 92px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 12.5px; color: var(--text); }
-/* A button drawn as a link: "From a folder…" at the foot, Check for updates under a row. */
+.ao-does { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; color: var(--text); }
+
+/* The list's own lines and states (SPEC 2). */
+.al-line { margin-top: 8px; font-size: 12.5px; color: var(--text); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.al-state { min-height: 92px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 12.5px; color: var(--text); }
+/* Check for updates, drawn as a link beside the line that asks for it. */
 .al-link { all: unset; box-sizing: border-box; cursor: pointer; color: var(--accent); font-size: 12px; }
 .al-link:hover:not(:disabled) { text-decoration: underline; }
 .al-link:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; border-radius: 3px; }
-.al-link:disabled { opacity: .5; cursor: default; }
-.dlg-foot .al-link { align-self: center; font-size: 12.5px; }
-/* An update's ask: what the new version asks for that the added one did not. */
+
+/* A setup (SPEC 2a), inside an opened card. In an installed one it is within the card's own inside. */
+.ac-in > .as { display: grid; gap: 14px; }
+.as-under { margin-top: 4px; color: var(--text); display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.as-say { color: var(--text); text-align: right; display: flex; align-items: baseline; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+/* What this version asks for that was not agreed to before. */
 .al-new { color: var(--accent); font-size: 11px; font-weight: 600; margin-left: 6px; }
 .al-fresh { font-weight: 600; }
+
+/* The box for a zip or a folder (SPEC 2b), and the one line for what it was given and could not take. */
+.ad { margin-top: 20px; display: flex; align-items: center; gap: 8px; padding: 12px 14px; border: 1.5px dashed var(--border); border-radius: 10px; font-size: 12.5px; color: var(--needs-muted); }
+.ad > span { flex: 1; min-width: 0; }
+.ad .btn { flex: none; }
+.ad.over { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.ao-give .ad { margin-top: 0; }
+.ao-refusal { margin: 12px 0 0; font-size: 12.5px; color: var(--text); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 /* The header's popout rows: the tile, then the name. */
 .hpop[data-kind="addons"] { width: 240px; }
 
@@ -3105,3 +3096,5 @@ body.view-addon { margin: 0; height: 100vh; overflow: hidden; display: flex; fle
 .vw-body .lw-empty .btn { pointer-events: auto; margin-top: 12px; }
 /* Under a cover's Try again, that its computer did not answer. */
 .vw-unheard { font-size: 12px; line-height: 16px; color: var(--text); }
+/* Where the button was, while the service's page is open. */
+.vw-signing { margin-top: 12px; min-height: 30px; font-size: 13px; line-height: 30px; color: var(--needs-muted); }

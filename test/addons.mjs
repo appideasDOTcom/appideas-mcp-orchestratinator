@@ -2,18 +2,20 @@
 // docs/contracts/board.addons.json is the words these rows hold it to).
 // The manifest's validator row by row, then a real board on a scratch
 // database with a stand-in for the host: it speaks to the real /api/host/*
-// routes and answers `addon` work from a table of folders, so every route
+// routes and answers `addon` work as the real one does, so every route
 // here is the one a page calls and every event the one a host sends.
 //   npm run test:addons
 import './../src/node-floor.js';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
+import { crc32, createDeflateRaw, deflateRawSync } from 'node:zlib';
 import Database from 'better-sqlite3';
 import { mkdirSync, rmSync, readFileSync, readdirSync, existsSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { MANIFEST_VERSION, validateManifest, saysOf, envOf, needsOf, hostOfSite, siteCovers, strictFaults } from '../src/addon-manifest.js';
-import { addonTool, versionAtLeast, needsBoard, ADDONS_SINCE, viewHtml, VIEW_CSP, cleanState } from '../src/addons.js';
+import { addonTool, versionAtLeast, needsBoard, ADDONS_SINCE, viewHtml, VIEW_CSP, cleanState, cleanSignInError } from '../src/addons.js';
+import { FILE_MOST, FILE_MOST_ENTRIES, readZip, addonOf, sumOf } from '../src/addon-file.js';
 import { LIST_BASE, LIST_PAGE, LIST_KEEP_MS, LIST_MOST, LIST_WAIT_MS, ARCHIVE_MOST, listBase, listEntry, iconInOrder, createAddonList, createDailyRead, LIST_EVERY_MS, LIST_RETRY_MS } from '../src/addon-list.js';
 
 // No row here asks the public list anything: every board and every reader
@@ -52,6 +54,8 @@ const MAN = (over = {}) => ({
 });
 const SIZES = { connector: 2000, view: 900, icon: 300 };
 const x = (n, c = 'a') => c.repeat(n);
+/** What makes a manifest one that is signed in to: its tools are a service's own, and it has no program, no setting and no window. */
+const REMOTE = { sites: ['example.com'], server: { type: 'remote', url: 'https://mcp.example.com/v2/mcp?tools=all', scopes: ['offline_access'], tools: ['getJiraIssue', 'discover'] }, user_config: undefined, view: undefined };
 const setting = (over) => ({ user_config: { k: { type: 'string', title: 'K', ...over } }, server: { type: 'node', entry_point: 'c.js', tools: ['t'] } });
 const server = (over) => ({ server: { type: 'node', entry_point: 'c.js', tools: ['t'], ...over } });
 
@@ -79,11 +83,11 @@ console.log('\nthe manifest: each limit, one that is taken and one that is refus
     ['an id with a hyphen and a digit, starting with a letter', { id: 'a-1' }, { id: '1a' }, /^id is not lower case/],
     ['an id in lower case', { id: 'jira' }, { id: 'Jira' }, /^id is not lower case/],
     ['an id that is not the board\'s own name', { id: 'orchestratinator-x' }, { id: 'orchestratinator' }, /^id cannot be "orchestratinator"\.$/],
-    ['a name of 24', { name: x(24) }, { name: x(25) }, /^name is longer than 24 characters\.$/],
+    ['a name of 40', { name: x(40) }, { name: x(41) }, /^name is longer than 40 characters\.$/],
     ['a name with something in it', { name: 'J' }, { name: '  ' }, /^name is empty\.$/],
     ['a name on one line', { name: 'Jira Cloud' }, { name: 'Jira\nCloud' }, /^name has a line break/],
     ['a version of three numbers', { version: '10.20.30' }, { version: '1.2' }, /^version is not three numbers/],
-    ['a description of 80', { description: x(80) }, { description: x(81) }, /^description is longer than 80 characters\.$/],
+    ['a description of 160', { description: x(160) }, { description: x(161) }, /^description is longer than 160 characters\.$/],
     ['an author', { author: { name: x(40) } }, { author: { name: x(41) } }, /^author\.name is longer than 40 characters\.$/],
     ['an author at all', { author: { name: 'A' } }, { author: undefined }, /^author is missing\.$/],
     ['an author\'s https address', { author: { name: 'A', url: 'https://example.com/me' } }, { author: { name: 'A', url: 'http://example.com' } }, /^author\.url is not an https address\.$/],
@@ -111,7 +115,7 @@ console.log('\nthe manifest: each limit, one that is taken and one that is refus
     ['required as true or false', setting({ required: true }), setting({ required: 'yes' }), /^user_config\.k\.required is not true or false\.$/],
     ['a help address that is https', setting({ help_url: 'https://example.com/keys' }), setting({ help_url: 'http://example.com/keys' }), /^user_config\.k\.help_url is not an https address\.$/],
     ['a help label of 30', setting({ help_label: x(30) }), setting({ help_label: x(31) }), /^user_config\.k\.help_label is longer than 30 characters\.$/],
-    ['a server of type node', server({}), server({ type: 'python' }), /^server\.type is not "node"\.$/],
+    ['a server of type node', server({}), server({ type: 'python' }), /^server\.type is not "node" or "remote"\.$/],
     ['a connector named .js, .cjs or .mjs', server({ entry_point: 'connector.mjs' }), server({ entry_point: 'connector.ts' }), /^server\.entry_point does not end in \.js, \.cjs or \.mjs\.$/],
     ['a connector in the add-on\'s own folder', server({ entry_point: 'built.connector.cjs' }), server({ entry_point: 'dist/connector.js' }), /^server\.entry_point is not the name of a file in the add-on's own folder\.$/],
     ['and not above it', server({ entry_point: 'c.js' }), server({ entry_point: '../c.js' }), /is not the name of a file in the add-on's own folder\.$/],
@@ -141,7 +145,7 @@ console.log('\nthe manifest: each limit, one that is taken and one that is refus
   assert(validateManifest(MAN(server({ mcp_config: { env: { NODEJS_HINT: 'x', API_NODE: 'y' } } })), SIZES).ok, 'a name that only resembles one of those is taken');
   // The three files, each at its limit, one byte past it, and absent.
   const MB = 1024 * 1024;
-  for (const [k, most, words] of [['connector', MB, 'The connector, connector.js, is larger than 1 MB.'], ['view', MB, 'The view, view.html, is larger than 1 MB.'], ['icon', 20 * 1024, 'The icon, icon.svg, is larger than 20 KB.']]) {
+  for (const [k, most, words] of [['connector', 4 * MB, 'The connector, connector.js, is larger than 4 MB.'], ['view', 4 * MB, 'The view, view.html, is larger than 4 MB.'], ['icon', 20 * 1024, 'The icon, icon.svg, is larger than 20 KB.']]) {
     eq([validateManifest(MAN(), { ...SIZES, [k]: most }).ok, validateManifest(MAN(), { ...SIZES, [k]: most + 1 }).fault, /is not in the folder\.$/.test(validateManifest(MAN(), { ...SIZES, [k]: null }).fault ?? '')], [true, words, true], `the ${k}: ${most} bytes is taken, one more is refused, and a file that is not there is said`);
   }
   eq([validateManifest(MAN({ icon: undefined }), { connector: 1, view: 1, icon: null }).ok, validateManifest(MAN()).ok], [true, true], 'a file the manifest does not name is not asked for, and a manifest is checked alone when no sizes are given');
@@ -170,6 +174,12 @@ console.log('\nthe manifest: what the board and the host read out of it');
   eq([needsBoard(asksFor('0.20.0'), '0.21.0'), needsBoard(asksFor('0.21.0'), '0.21.0'), needsBoard(asksFor('0.21.1'), '0.21.0'), needsBoard(asksFor('0.20.1'), '0.20.0')], [null, null, '0.21.1', '0.20.1'], 'a board at 0.21.0 is judged by its own version, and so is one at 0.20.0');
   eq([needsBoard(asksFor('99.0.0'), null), needsBoard({}, '0.19.12'), needsBoard(asksFor('0.20.0'), 'not a version')], [null, null, null], 'and as before, a board that cannot say its version and a manifest that asks for none refuse nothing');
   eq([cleanState({ code: 'refused', field: 'token', host: 'x', said: x(300), more: 1 }, m), cleanState({ code: 'unreachable', host: 'Example.com', field: 'nope' }, m), cleanState({ code: 'off' }, m), cleanState({ code: 'made-up' }, m)], [{ code: 'refused', field: 'token', said: x(160) }, { code: 'unreachable', host: 'example.com' }, null, null], 'a host\'s state is cut to the contract\'s fields: a real setting, a real host name, 160 characters; a code that is not a host\'s is not taken');
+  const rm = validateManifest(MAN(REMOTE), { connector: null, view: null, icon: 300 }).manifest;
+  eq([addonTool('mcp__addon-jira__getJiraIssue'), addonTool('mcp__addon-jira__search-issues')], [{ id: 'jira', tool: 'getJiraIssue' }, { id: 'jira', tool: 'search-issues' }], 'a service\'s own tool, in its own capitals and hyphens, is read as an add-on\'s too');
+  eq([cleanState({ code: 'needs_sign_in', said: 'x', host: 'example.com', url: 'x', denied: true }, rm), cleanState({ code: 'signing_in', field: 'token' }, rm), cleanState({ code: 'needs_sign_in' }, m), cleanState({ code: 'signing_in' }, m), cleanState({ code: 'signing_in' })], [{ code: 'needs_sign_in' }, { code: 'signing_in' }, null, null, null], 'a sign-in\'s two states are a code and nothing beside it, and are taken only for an add-on that is signed in to');
+  const five = ['sign_in_unsupported', 'site_not_named', 'unreachable', 'no_browser', 'failed'];
+  eq([five.map((c) => cleanSignInError({ code: c, host: 'Auth.Example.com', detail: 'x' })), cleanSignInError({ code: 'failed', host: 'https://x.example.com/?code=1' }), cleanSignInError({ code: 'denied' }), cleanSignInError('failed'), cleanSignInError(null)],
+    [five.map((c) => ({ code: c, host: 'auth.example.com' })), { code: 'failed' }, null, null, null], 'what a sign-in ended with is one of five codes and a real host name, never an address; anything else is nothing');
 }
 
 console.log('\na view\'s html, as its frame gets it');
@@ -191,12 +201,13 @@ console.log('\na view\'s html, as its frame gets it');
 /* ───────────────────────── the public list, read ───────────────────────── */
 
 const ICON_OK = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>';
-/** One line of index.json as the list's own tools write it (indexEntry in its tools/addon.mjs). */
-const ENTRY = (id = 'jira', version = '1.0.0', over = {}) => ({
-  id, name: id[0].toUpperCase() + id.slice(1), version, description: `The ${id} add-on.`, author: { name: 'APPideas' }, license: 'MIT', icon: ICON_OK,
-  sites: ['atlassian.net'], server: true, tools: 3, view: true, compatibility: { orchestratinator: '>=0.20.0' },
-  path: `add-ons/${id}`, archive: `${id}-${version}.tgz`, size: 4096, sha256: 'a'.repeat(64), ...over,
-});
+/** An addon.json as an add-on in the list has one: the sample's, with a licence and the version it needs. */
+const LMAN = (id = 'jira', version = '1.0.0', over = {}) => MAN({ id, name: id[0].toUpperCase() + id.slice(1), version, license: 'MIT', compatibility: { orchestratinator: '>=0.20.0' }, ...over });
+/** One line of index.json as the list's own tools write it (indexEntry in its tools/addon.mjs): `over` is the line's own fields, `man` its manifest's. */
+const ENTRY = (id = 'jira', version = '1.0.0', over = {}, man = {}) => {
+  const manifest = JSON.parse(JSON.stringify(LMAN(id, version, man)));
+  return { manifest, icon: manifest.icon ? ICON_OK : null, path: `add-ons/${id}`, archive: `${id}-${version}.tgz`, size: 4096, sha256: 'a'.repeat(64), ...over };
+};
 /**
  * A stand-in for the list on 127.0.0.1: it answers every request as `mode`
  * says and keeps each one it was sent. `ok` the index (or `body`, as it
@@ -229,26 +240,42 @@ console.log('\nthe public list: its one address');
 console.log('\nthe public list: an entry, by the rules the list\'s own check holds');
 {
   const whole = listEntry(ENTRY());
-  eq(whole, { id: 'jira', name: 'Jira', version: '1.0.0', description: 'The jira add-on.', author: { name: 'APPideas' }, icon: ICON_OK, sites: ['atlassian.net'], server: true, tools: 3, view: true, compatibility: { orchestratinator: '>=0.20.0' }, size: 4096, sha256: 'a'.repeat(64) },
-    'a line the list\'s tools wrote is taken, and what is kept of it has no path, no archive name and no address');
-  eq([ARCHIVE_MOST, listEntry(ENTRY('jira', '1.0.0', { size: ARCHIVE_MOST }))?.size, listEntry(ENTRY('jira', '1.0.0', { size: ARCHIVE_MOST + 1 }))], [4 * 1024 * 1024, 4 * 1024 * 1024, null], 'an archive of 4 MB is listed, and one a byte larger is not');
-  const bad = [
-    ['an id that is not one', { id: 'Jira' }], ['an id that climbs', { id: '../jira' }], ['a version that is not three numbers', { version: '1.0' }], ['a version with a path in it', { version: '1.0.0/../x' }],
-    ['a name too long for a row', { name: x(25) }], ['a description of 81', { description: x(81) }], ['no author', { author: undefined }], ['a site that is an address', { sites: ['https://atlassian.net/'] }],
+  eq(whole, { manifest: validateManifest(LMAN()).manifest, icon: ICON_OK, size: 4096, sha256: 'a'.repeat(64), featured: false },
+    'a line the list\'s tools wrote is taken: its addon.json whole, as the validator gives it, and no path, no archive name and no address');
+  eq(Object.keys(listEntry(ENTRY('jira', '1.0.0', {}, { homepage: 'x' }))?.manifest ?? {}).includes('homepage'), false, 'a field of the manifest this version does not know is dropped, as a folder\'s is');
+  eq([ARCHIVE_MOST, listEntry(ENTRY('jira', '1.0.0', { size: ARCHIVE_MOST }))?.size, listEntry(ENTRY('jira', '1.0.0', { size: ARCHIVE_MOST + 1 }))], [9 * 1024 * 1024, 9 * 1024 * 1024, null], 'an archive of 9 MB is listed, and one a byte larger is not');
+  const line = [
+    ['no manifest', { manifest: undefined }], ['a manifest that is text', { manifest: '{}' }],
     ['a size of none', { size: 0 }], ['a size that is not a whole number', { size: 10.5 }], ['a size that is text', { size: '4096' }],
     ['a sha256 of 63', { sha256: 'a'.repeat(63) }], ['a sha256 that is not hex', { sha256: 'g'.repeat(64) }], ['a sha256 in capitals', { sha256: 'A'.repeat(64) }],
     ['an archive by another name', { archive: 'jira-1.0.1.tgz' }], ['an archive that is an address', { archive: 'https://example.com/jira-1.0.0.tgz' }], ['an archive in another folder', { archive: '../other/jira-1.0.0.tgz' }],
     ['a path that is another add-on\'s', { path: 'add-ons/other' }], ['a path that is an address', { path: 'https://example.com/add-ons/jira' }],
-    ['neither a server nor a view', { server: false, view: false, tools: 0 }], ['tools with no server', { server: false, tools: 2 }], ['41 tools', { tools: 41 }], ['server said as text', { server: 'yes' }],
     ['an icon with a script in it', { icon: '<svg viewBox="0 0 24 24"><script>1</script></svg>' }], ['an icon that loads an address', { icon: '<svg viewBox="0 0 24 24"><use href="https://example.com/x.svg#a"/></svg>' }],
     ['an icon of another size', { icon: '<svg viewBox="0 0 48 48"></svg>' }], ['an icon over 20 KB', { icon: `<svg viewBox="0 0 24 24"><path d="${x(20 * 1024)}"/></svg>` }], ['an icon that is not text', { icon: 7 }],
-    ['a version of the app that is not written as one', { compatibility: { orchestratinator: 'latest' } }],
+    ['no icon where the manifest names one', { icon: null }],
   ];
-  for (const [what, over] of bad) assert(listEntry(ENTRY('jira', '1.0.0', over)) === null, `${what}: left out`);
+  const words = [
+    ['an id that is not one', { id: 'Jira' }], ['an id that climbs', { id: '../jira' }], ['a version that is not three numbers', { version: '1.0' }], ['a version with a path in it', { version: '1.0.0/../x' }],
+    ['a name too long for a row', { name: x(41) }], ['a description of 161', { description: x(161) }], ['no author', { author: undefined }], ['a site that is an address', { sites: ['https://atlassian.net/'] }],
+    ['neither a server nor a view', { server: undefined, view: undefined, user_config: undefined }], ['a tool that is not one', { server: { ...MAN().server, tools: ['searchIssues'], check_tool: undefined } }],
+    ['a setting of no type there is', { user_config: { site: { type: 'text', title: 'Site' } }, server: { ...MAN().server, mcp_config: undefined } }],
+    ['a version of the app that is not written as one', { compatibility: { orchestratinator: 'latest' } }], ['an icon and a manifest that names none', { icon: undefined }],
+  ];
+  for (const [what, over] of line) assert(listEntry(ENTRY('jira', '1.0.0', over)) === null, `${what}: left out`);
+  for (const [what, man] of words) assert(listEntry({ ...ENTRY('jira', '1.0.0', {}, man), icon: ICON_OK, archive: `${man.id ?? 'jira'}-${man.version ?? '1.0.0'}.tgz`, path: `add-ons/${man.id ?? 'jira'}` }) === null, `${what}: left out`);
   eq([listEntry(null), listEntry([]), listEntry('jira')], [null, null, null], 'and what is not an entry at all');
-  eq([listEntry(ENTRY('jira', '1.0.0', { icon: null }))?.icon, listEntry(ENTRY('jira', '1.0.0', { sites: [], server: false, tools: 0 }))?.sites, listEntry(ENTRY('jira', '1.0.0', { compatibility: undefined }))?.compatibility], [null, [], null], 'no icon, no site and no version asked for are each an entry still');
+  eq([listEntry(ENTRY('jira', '1.0.0', {}, { icon: undefined }))?.icon, listEntry(ENTRY('jira', '1.0.0', {}, { sites: undefined, server: undefined, user_config: undefined }))?.manifest.view, 'compatibility' in (listEntry(ENTRY('jira', '1.0.0', {}, { compatibility: undefined }))?.manifest ?? { compatibility: 1 })], [null, { entry_point: 'view.html', scope: 'floor' }, false], 'no icon, a view alone and no version asked for are each an entry still');
   eq([iconInOrder(ICON_OK), iconInOrder('<?xml version="1.0"?>\n<svg viewBox=\'0 0 24 24\'><path fill="url(#g)" d="M0 0"/></svg>'), iconInOrder('<p>x</p>'), iconInOrder('<svg viewBox="0 0 24 24" onload="x()"></svg>'), iconInOrder('<svg viewBox="0 0 24 24"><a href="#x"/></svg>'), iconInOrder('<svg viewBox="0 0 24 24"><style>*{}</style></svg>')],
     [true, true, false, false, false, false], 'an icon is held to the list\'s own rules for one');
+}
+
+{
+  const got = listEntry(ENTRY('crm', '1.0.0', {}, REMOTE));
+  eq([got?.manifest.server, Object.keys(got ?? {})], [REMOTE.server, ['manifest', 'icon', 'size', 'sha256', 'featured']], 'one that is signed in to is an entry, with no connector to have a size of');
+  const near = { ...REMOTE, server: { ...REMOTE.server, url: 'http://127.0.0.1:9/mcp' } };
+  eq([listEntry(ENTRY('crm', '1.0.0', {}, near)), listEntry(ENTRY('crm', '1.0.0', {}, near), { local: true })?.manifest.id], [null, 'crm'], 'one on http://127.0.0.1 is not, but for a suite that has said so');
+  eq([undefined, true, false, 'true', 1, null].map((featured) => listEntry(ENTRY('jira', '1.0.0', { featured }))?.featured), [false, true, false, false, false, false], 'featured is the line\'s own word, and only `true` is it');
+  eq(listEntry(ENTRY('jira', '1.0.0', {}, { featured: true }))?.featured, false, 'and never the add-on\'s: what its addon.json says of it is not read');
 }
 
 console.log('\nthe public list: the index, read');
@@ -262,13 +289,13 @@ console.log('\nthe public list: the index, read');
   const quiet = console.error;
   console.error = () => {};
   try {
-    eq([LIST_KEEP_MS, LIST_MOST, LIST_WAIT_MS], [600000, 512 * 1024, 10000], 'kept 10 minutes, 512 KB at most, 10 s at most');
-    LP.index = { index: 1, addons: [ENTRY('jira'), ENTRY('Bad'), ENTRY('notes', '2.1.0', { icon: null }), { id: 'half' }, 'text', null, ENTRY('wide', '1.0.0', { size: ARCHIVE_MOST + 1 }), ENTRY('jira', '9.9.9'), ENTRY('zeta', '0.0.1', { sha256: 'short' })] };
+    eq([LIST_KEEP_MS, LIST_MOST, LIST_WAIT_MS], [600000, 1024 * 1024, 10000], 'kept 10 minutes, 1 MB at most, 10 s at most');
+    LP.index = { index: 1, addons: [ENTRY('jira'), ENTRY('Bad'), ENTRY('notes', '2.1.0', {}, { icon: undefined }), { id: 'half' }, 'text', null, ENTRY('wide', '1.0.0', { size: ARCHIVE_MOST + 1 }), ENTRY('jira', '9.9.9'), ENTRY('zeta', '0.0.1', { sha256: 'short' })] };
     const L = reader();
     await sleep(150);
     eq(LP.hits.length, 0, 'a reader that nobody has asked has fetched nothing');
     const a = await L.get();
-    eq([[...(a.entries?.keys() ?? [])], a.entries?.get('jira').version, a.at], [['jira', 'notes'], '1.0.0', clock.t], 'every bad entry is left out and the rest are listed; an id said twice is its first line');
+    eq([[...(a.entries?.keys() ?? [])], a.entries?.get('jira').manifest.version, a.at], [['jira', 'notes'], '1.0.0', clock.t], 'every bad entry is left out and the rest are listed; an id said twice is its first line');
     const hit = LP.hits[0];
     eq([LP.hits.length, hit.method, hit.url, hit.headers['user-agent']], [1, 'GET', '/index.json', 'appideas-orchestratinator/9.8.7'], 'one GET of <base>/index.json, as the version that asks');
     eq(Object.keys(hit.headers).filter((h) => !['host', 'connection', 'user-agent', 'accept', 'accept-language', 'accept-encoding', 'sec-fetch-mode'].includes(h)), [], 'and nothing sent with it but what any fetch sends: no cookie, no key, no name', Object.keys(hit.headers).join(','));
@@ -278,6 +305,9 @@ console.log('\nthe public list: the index, read');
     clock.t += 1;
     await L.get();
     eq(LP.hits.length, 2, 'at 10 minutes it is read again');
+    const stars = async (...lines) => { const was = LP.index; const n = LP.hits.length; LP.index = { index: 1, addons: lines }; const got = await reader().get(); LP.index = was; LP.hits.length = n; return [...(got.entries?.values() ?? [])].map((e) => e.featured); };
+    eq([await stars(ENTRY('jira'), ENTRY('notes', '1.0.0', { featured: true })), await stars(ENTRY('jira'), ENTRY('notes'))], [[false, true], [true, true]], 'a list that features one features that one; a list that features none features them all');
+    eq(await stars(ENTRY('jira'), ENTRY('wide', '1.0.0', { featured: true, size: ARCHIVE_MOST + 1 })), [true], 'and so does one whose featured entry is not listed');
     const two = reader();
     await Promise.all([two.get(), two.get(), two.get()]);
     eq(LP.hits.length, 3, 'three asks at once are one read');
@@ -286,7 +316,7 @@ console.log('\nthe public list: the index, read');
     eq(LP.hits.length, 4, 'a copy that was let go is read again at the next ask');
     // one entry, for a read of it
     const e1 = await two.entryOf('jira');
-    eq([e1.entry?.id, LP.hits.length], ['jira', 4], 'an entry that is in the copy is answered from it');
+    eq([e1.entry?.manifest.id, LP.hits.length], ['jira', 4], 'an entry that is in the copy is answered from it');
     const e2 = await two.entryOf('gone');
     eq([e2, LP.hits.length, two.held()], [{ gone: true }, 5, null], 'one that is not: the list is read again for this ask before it is said to be gone, and the copy is let go');
     const e3 = await reader().entryOf('gone');
@@ -343,7 +373,7 @@ console.log('\nthe public list: the index, read');
     // The limit on its size, a byte each side.
     const pad = (n) => { const t = JSON.stringify({ index: 1, addons: [ENTRY('jira')] }); return t + ' '.repeat(n - t.length); };
     LP.body = pad(LIST_MOST);
-    eq([...((await reader().get()).entries?.keys() ?? [])], ['jira'], 'an index of exactly 512 KB is read');
+    eq([...((await reader().get()).entries?.keys() ?? [])], ['jira'], 'an index of exactly 1 MB is read');
     LP.body = pad(LIST_MOST + 1);
     eq(await reader().get(), { code: 'list_invalid' }, 'and one a byte larger is list_invalid');
     LP.body = null;
@@ -423,23 +453,19 @@ const say = async (channel, agent, body) => {
 
 /**
  * A stand-in for a host: it registers, polls its work and sends events over
- * the real routes, and answers `addon` work from `folders` (path -> what a
- * folder holds) and `on` (op -> answer). Everything it was handed is in
- * `seen`, and every value it fetched in `fetched`.
+ * the real routes, and answers `addon` work as the design has a host answer
+ * it (`on`, op -> answer). An add from the list finds `listed` (id -> what
+ * the archive holds, or a function that answers the add itself); an add from
+ * a file comes to the board's door for the files, as a real one does.
+ * Everything it was handed is in `seen`, every value it fetched in
+ * `fetched`, and every answer for files in `files`.
  */
-function makeHost(id, { addons = 1, name = id, headers = {}, lists = false } = {}) {
+function makeHost(id, { addons = 1, name = id, headers = {} } = {}) {
+  const knock = async (door, take) => { const r = await fetch(`${B}/api/host/${door}`, { method: 'POST', headers: { ...HOSTKEY, ...headers }, body: JSON.stringify({ host_id: id, take }) }); return { status: r.status, body: await r.json(), take }; };
   const h = {
-    // `lists`: whether it says `addons_list: 1`. `listed`: id -> what its fetch of that add-on finds (a folder's shape), or a function that answers the read itself.
-    lists, listed: {},
-    listRead: (p) => {
-      const f = h.listed[p.list?.id];
-      if (typeof f === 'function') return f(p);
-      if (!f) return { ok: false, error: 'list_unreachable', detail: 'The list answered 404.' };
-      return { ok: true, manifest: f.manifest, icon: f.icon ?? null, source: `list:${p.list.id}`, sizes: { connector: 2000, view: f.view == null ? null : Buffer.byteLength(f.view), icon: f.icon == null ? null : Buffer.byteLength(f.icon) } };
-    },
-    id, name, says: addons, boot: `${id}-run-1`, desks: [], seen: [], fetched: [], folders: {}, sources: {}, state: {}, done: [], stopped: false, loop: null,
+    id, name, says: addons, boot: `${id}-run-1`, desks: [], seen: [], fetched: [], files: [], listed: {}, sources: {}, state: {}, done: [], stopped: false, loop: null, knock,
     register: async (over = {}) => {
-      const r = await fetch(`${B}/api/host/register`, { method: 'POST', headers: { ...HOSTKEY, ...headers }, body: JSON.stringify({ host_id: id, name, protocol: PKG.protocol, boot: h.boot, desks: h.desks, ...(h.says ? { addons: h.says } : {}), ...(h.lists ? { addons_list: 1 } : {}), ...over }) });
+      const r = await fetch(`${B}/api/host/register`, { method: 'POST', headers: { ...HOSTKEY, ...headers }, body: JSON.stringify({ host_id: id, name, protocol: PKG.protocol, boot: h.boot, desks: h.desks, ...(h.says ? { addons: h.says } : {}), ...over }) });
       return { status: r.status, body: await r.json() };
     },
     send: (events) => fetch(`${B}/api/host/events`, { method: 'POST', headers: { ...HOSTKEY, ...headers }, body: JSON.stringify({ host_id: id, events }) }).then((r) => r.json()),
@@ -458,28 +484,46 @@ function makeHost(id, { addons = 1, name = id, headers = {}, lists = false } = {
     run: () => { h.stopped = false; h.loop = (async () => { while (!h.stopped) { try { await h.poll(1); } catch { await sleep(50); } } })(); },
     stop: async () => { h.stopped = true; await h.loop; },
     ops: (op) => h.seen.filter((w) => w.kind === 'addon' && (!op || w.payload.op === op)).map((w) => w.payload),
+    /** What an add found: an archive's (`listed`), or the files fetched at the board's door, held to their sum. */
+    found: async (p) => {
+      if (p.list !== undefined) {
+        const f = h.listed[p.id];
+        if (typeof f === 'function') return f(p);
+        if (!f) return { ok: false, error: 'list_unreachable', detail: 'The list answered 404.' };
+        const v = validateManifest(f.manifest);
+        if (!v.ok) return { ok: false, error: 'addon_invalid', detail: v.fault };
+        return { manifest: v.manifest, icon: f.icon ?? null, view: f.view ?? null };
+      }
+      const got = await knock('addon-files', p.file?.take);
+      h.files.push(got);
+      if (got.status !== 200) return { ok: false, error: got.body.code };
+      const sum = createHash('sha256').update(JSON.stringify(got.body.files.map((f) => [f.name, f.data]).sort(([a], [b]) => (a < b ? -1 : 1)))).digest('hex');
+      if (sum !== p.file.sha256) return { ok: false, error: 'addon_invalid', detail: 'The files do not have the sum they were sent with.' };
+      const text = (n) => { const f = got.body.files.find((y) => y.name === n); return f ? Buffer.from(f.data, 'base64').toString('utf8') : null; };
+      const m = validateManifest(JSON.parse(text('addon.json'))).manifest;
+      return { manifest: m, icon: m.icon ? text(m.icon) : null, view: m.view ? text(m.view.entry_point) : null };
+    },
     on: {
-      read: (p) => { if (p.list !== undefined) return h.listRead(p); const f = h.folders[p.path]; return f ? { ok: true, manifest: f.manifest, icon: f.icon ?? null, source: f.source ?? p.path, sizes: { connector: f.connector ?? 2000, view: f.view == null ? null : Buffer.byteLength(f.view), icon: f.icon == null ? null : Buffer.byteLength(f.icon) } } : { ok: false, error: 'addon_none' }; },
-      add: (p) => {
-        const f = p.list !== undefined ? h.listed[p.list.id] : h.folders[p.path];
-        if (!f) return { ok: false, error: 'addon_none' };
-        if (f.manifest.id !== p.expect_id) return { ok: false, error: 'addon_changed' };
-        const source = p.list !== undefined ? `list:${p.list.id}` : f.source ?? p.path;
-        const same = h.sources[f.manifest.id] === source;
-        const dropped = same ? [] : (h.kept[f.manifest.id] ?? []);
-        if (!same) h.kept[f.manifest.id] = [];
-        h.sources[f.manifest.id] = source;
-        return { ok: true, manifest: f.manifest, icon: f.icon ?? null, view: f.view ?? null, source, same_source: same, dropped };
+      add: async (p) => {
+        const f = await h.found(p);
+        if (f.ok === false) return f;
+        if (JSON.stringify(f.manifest) !== JSON.stringify(p.manifest)) return { ok: false, error: 'list_mismatch', detail: 'Its addon.json is not the one the list gives.' };
+        const source = p.list !== undefined ? `list:${p.id}` : 'file';
+        const same = p.keep === true && h.sources[p.id] === source;
+        const dropped = same ? [] : (h.kept[p.id] ?? []);
+        if (!same) h.kept[p.id] = [];
+        h.sources[p.id] = source;
+        return { ok: true, manifest: f.manifest, icon: f.icon, view: f.view, sizes: { connector: 2000 }, same_source: same, dropped };
       },
       sync: (p) => ({ ok: true, states: p.addons.map((a) => ({ id: a.id, state: h.state[a.id] ?? { code: 'ok' } })) }),
       check: (p) => ({ ok: true, state: h.state[p.id] ?? { code: 'ok' } }),
+      forget: (p) => { h.kept[p.id] = p.keys ? (h.kept[p.id] ?? []).filter((k) => !p.keys.includes(k)) : []; return { ok: true }; },
       secret: async (p) => {
-        const r = await fetch(`${B}/api/host/addon-secret`, { method: 'POST', headers: { ...HOSTKEY, ...headers }, body: JSON.stringify({ host_id: id, take: p.take }) });
-        const body = await r.json();
-        h.fetched.push({ status: r.status, body, take: p.take });
-        if (!r.ok) return { ok: false, error: body.code };
-        h.kept[p.id] = [...new Set([...(h.kept[p.id] ?? []), ...Object.keys(body.values)])];
-        return { ok: true, set: Object.keys(body.values) };
+        const got = await knock('addon-secret', p.take);
+        h.fetched.push(got);
+        if (got.status !== 200) return { ok: false, error: got.body.code };
+        h.kept[p.id] = [...new Set([...(h.kept[p.id] ?? []), ...Object.keys(got.body.values)])];
+        return { ok: true, set: Object.keys(got.body.values) };
       },
     },
     kept: {},
@@ -499,8 +543,56 @@ const ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circl
 const VIEW = '<meta http-equiv="Content-Security-Policy" content="default-src *"><script>parent.postMessage({orch:1,type:"ready",api:1},"*")</script><p>Sample</p>';
 const SECRET = 'tok-7f3c9a1e55d24b0c-NEVER-KEPT';
 const SECRET2 = 'tok-second-11aa22bb33-NEVER-KEPT';
-const FOLDER = '/Users/someone/addons/sample';
-const sampleFolder = (over = {}) => ({ manifest: MAN(over), icon: ICON, view: VIEW });
+
+/**
+ * A zip, written byte by byte so that each thing one may not have can be put
+ * in it. An entry is { name, data } and any of `method`, `flags`, `mode` (a
+ * Unix mode), `size`, `packed`, `crc`, `at` to say other than what is true;
+ * `end` does the same for the record that closes the file.
+ */
+function zipOf(entries, { comment = '', end = {}, before = null } = {}) {
+  const u16 = (n) => { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; };
+  const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; };
+  const parts = []; const central = [];
+  let at = 0;
+  for (const e of entries) {
+    const data = Buffer.from(e.data ?? '');
+    const method = e.method ?? 8;
+    const body = e.body ?? (method === 8 ? deflateRawSync(data) : data);
+    const name = Buffer.from(e.name);
+    const fields = [u16(e.flags ?? 0), u16(method), u16(0), u16(0x21), u32(e.crc ?? crc32(data)), u32(e.packed ?? body.length), u32(e.size ?? data.length), u16(name.length)];
+    const local = Buffer.concat([u32(0x04034b50), u16(20), ...fields, u16(0), name, body]);
+    // An extra field, as GitHub's and Info-ZIP's have: read past.
+    const extra = Buffer.from([0x55, 0x54, 1, 0, 0]);
+    central.push(Buffer.concat([u32(0x02014b50), u16(3 << 8 | 20), u16(20), ...fields, u16(extra.length), u16(0), u16(0), u16(0), u32((e.mode ?? 0o100644) * 65536), u32(e.at ?? at), name, extra]));
+    parts.push(local);
+    at += local.length;
+  }
+  const dir = Buffer.concat(central);
+  const closing = Buffer.concat([u32(0x06054b50), u16(end.disk ?? 0), u16(0), u16(end.here ?? end.count ?? entries.length), u16(end.count ?? entries.length), u32(end.size ?? dir.length), u32(end.from ?? at), u16(comment.length), Buffer.from(comment)]);
+  return Buffer.concat([...parts, dir, ...(before ? [before] : []), closing]);
+}
+/** The sample add-on's files, by name. */
+const CONNECTOR = 'process.stdin.resume();\n';
+const filesOf = (over = {}, more = {}) => {
+  const m = MAN(over);
+  return Object.fromEntries(Object.entries({ 'addon.json': JSON.stringify(m), ...(m.server?.entry_point ? { [m.server.entry_point]: CONNECTOR } : {}), ...(m.view ? { [m.view.entry_point]: VIEW } : {}), ...(m.icon ? { 'icon.svg': ICON } : {}), ...more }).filter(([, v]) => v !== null));
+};
+const entriesOf = (files, under = '') => Object.entries(files).map(([name, data]) => ({ name: `${under}${name}`, data }));
+/** What was chosen, sent as the page sends it: a zip's own bytes, or a folder's files as JSON. */
+const sendFile = async (body, { again, type = 'application/zip', headers = {} } = {}) => {
+  let r = null;
+  // (A route left waiting for a body somebody else has read would never answer: a red row here, not a suite that stands.)
+  try { r = await fetch(`${B}/api/addons/file${again === undefined ? '' : `?again=${encodeURIComponent(again)}`}`, { method: 'POST', headers: { ...(type ? { 'content-type': type } : {}), ...headers }, body, signal: AbortSignal.timeout(5000) }); } catch (err) { return { status: 0, body: { error: err.name }, text: '', cache: null }; }
+  const text = await r.text();
+  answers.push(text);
+  return { status: r.status, body: JSON.parse(text), text, cache: r.headers.get('cache-control') };
+};
+const b64 = (files) => Object.fromEntries(Object.entries(files).map(([n, v]) => [n, Buffer.from(v).toString('base64')]));
+const sendFolder = (files, opts = {}) => sendFile(JSON.stringify({ files: b64(files) }), { type: 'application/json', ...opts });
+const sendZip = (over = {}, opts = {}) => sendFile(zipOf(entriesOf(filesOf(over))), opts);
+/** Chosen and added, in the page's two requests. */
+const addZip = async (over = {}, add = {}, again) => { const f = await sendZip(over, { again }); return post('/api/addons/add', { host_id: 'studio', file: f.body.file, ...(again ? { again: true } : {}), ...add }); };
 
 let srv = start();
 const hosts = [];
@@ -525,13 +617,13 @@ try {
   eq([list0.status, list0.body, list0.cache], [200, { addons: [], can_add: [{ host_id: 'studio', name: 'Studio Mac' }] }, 'no-store'], 'GET /api/addons: none, the one computer an add-on could be added from, and no-store');
   H.run();
 
-  console.log('\nreading a folder: what the Add screen draws, and each refusal');
-  H.folders[FOLDER] = sampleFolder();
+  console.log('\nchoosing a file: what is shown of it, and nothing done with it');
   {
-    const r = await post('/api/addons/read', { host_id: 'studio', path: FOLDER });
-    eq(r.status, 200, 'a folder with an add-on in it is read');
-    eq(Object.keys(r.body), ['id', 'name', 'version', 'description', 'author', 'icon', 'says', 'settings', 'view', 'replaces'], 'the answer has the contract\'s fields');
-    eq([r.body.id, r.body.name, r.body.version, r.body.description, r.body.author, r.body.view, r.body.replaces], ['sample', 'Sample', '1.0.0', 'A sample add-on.', { name: 'APPideas' }, { scope: 'floor' }, null], 'what the manifest says of itself');
+    const files = filesOf();
+    const r = await sendFile(zipOf(entriesOf(files)));
+    eq([r.status, r.cache], [200, 'no-store'], 'a zip with an add-on in it is read');
+    eq(Object.keys(r.body), ['id', 'name', 'version', 'description', 'author', 'icon', 'says', 'settings', 'view', 'asks_floors', 'needs', 'replaces', 'file'], 'the answer has the design\'s fields');
+    eq([r.body.id, r.body.name, r.body.version, r.body.description, r.body.author, r.body.view, r.body.asks_floors, r.body.needs, r.body.replaces], ['sample', 'Sample', '1.0.0', 'A sample add-on.', { name: 'APPideas' }, { scope: 'floor' }, true, null, null], 'what the manifest says of itself, and that adding it asks for floors');
     eq(r.body.icon, `data:image/svg+xml;base64,${Buffer.from(ICON).toString('base64')}`, 'the icon is an address an image can draw');
     eq(r.body.says, [{ kind: 'program' }, { kind: 'tools' }, { kind: 'site', host: 'example.com' }, { kind: 'window' }], 'what it says it does, as kinds the page words');
     eq(r.body.settings, [
@@ -539,55 +631,169 @@ try {
       { key: 'token', type: 'string', title: 'Token', description: null, required: true, sensitive: true, set: false },
       { key: 'limit', type: 'number', title: 'Limit', description: null, required: false, sensitive: false, set: false, value: 10 },
     ], 'its settings in the manifest\'s order, a sensitive one with no value field at all');
-    eq((await get('/api/addons')).body.addons, [], 'and nothing was added by reading');
-    eq(H.ops('read').map((p) => [p.path, typeof p.req]), [[FOLDER, 'string']], 'the host was asked once, with the path and a request id');
+    const SUM = createHash('sha256').update(JSON.stringify(Object.keys(files).sort().map((n) => [n, Buffer.from(files[n]).toString('base64')]))).digest('hex');
+    eq(r.body.file, SUM, '`file` is the sha256 of [[name, base64], ...] by name, over the four files');
+    eq([(await get('/api/addons')).body.addons, H.ops(), dbBytes().includes('A sample add-on.')], [[], [], false], 'nothing was added by choosing it, no computer was asked anything, and nothing of it is in the database');
 
-    eq(code(await post('/api/addons/read', { host_id: 'studio', path: '/Users/someone/empty' })), [409, 'addon_none'], 'a folder with no addon.json: addon_none');
-    H.on.read0 = H.on.read;
-    H.on.read = () => ({ ok: false, error: 'addon_invalid', detail: 'version is not three numbers, as in 1.2.3.' });
-    const inv = await post('/api/addons/read', { host_id: 'studio', path: FOLDER });
-    eq([code(inv), inv.body.detail], [[409, 'addon_invalid'], 'version is not three numbers, as in 1.2.3.'], 'a manifest the host refuses: addon_invalid, with its one sentence');
-    // A host that finds, when asked, that it cannot run add-ons says so in
-    // a word of its own (host/addons.js), and that is not a fault in the folder.
-    H.on.read = () => ({ ok: false, error: 'addon_host_cannot', detail: 'no folder for add-ons can be made at /Users/someone/.orchestratinator/addons' });
-    const cannot = await post('/api/addons/read', { host_id: 'studio', path: FOLDER });
-    eq([code(cannot), cannot.body.detail], [[409, 'addon_host_cannot'], 'no folder for add-ons can be made at /Users/someone/.orchestratinator/addons'], 'a host that cannot run add-ons after all: addon_host_cannot, its own code, with the host\'s why');
-    H.on.read = () => ({ ok: false, error: 'addon_something_new', detail: 'a word this board does not know' });
-    const odd = await post('/api/addons/read', { host_id: 'studio', path: FOLDER });
-    eq([code(odd), odd.body.detail], [[409, 'addon_invalid'], 'a word this board does not know'], 'and a refusal the board does not know is still addon_invalid, with what the host said');
-    H.on.read = (p) => ({ ...H.on.read0(p), manifest: { ...MAN(), id: 'Not Valid' } });
-    const own = await post('/api/addons/read', { host_id: 'studio', path: FOLDER });
-    eq([code(own), /^id is not lower case/.test(own.body.detail ?? '')], [[409, 'addon_invalid'], true], 'a manifest a host passed that the board\'s own check refuses: addon_invalid too');
-    H.on.read = (p) => ({ ...H.on.read0(p), sizes: { connector: 1024 * 1024 + 1, view: 10, icon: 10 } });
-    eq((await post('/api/addons/read', { host_id: 'studio', path: FOLDER })).body.detail, 'The connector, connector.js, is larger than 1 MB.', 'and a file over its limit by the host\'s own sizes');
-    H.on.read = H.on.read0;
-    H.folders['/x/newer'] = sampleFolder({ id: 'newer', name: 'Newer', compatibility: { orchestratinator: '>=99.0.0' } });
-    const nb = await post('/api/addons/read', { host_id: 'studio', path: '/x/newer' });
-    eq([code(nb), nb.body.needs, nb.body.name], [[409, 'addon_needs_board'], '99.0.0', 'Newer'], 'a manifest that asks for a later board: addon_needs_board, with the version and the name');
-    H.folders['/x/now'] = sampleFolder({ id: 'now', name: 'Now', compatibility: { orchestratinator: `>=${PKG.version}` } });
-    eq((await post('/api/addons/read', { host_id: 'studio', path: '/x/now' })).status, 200, 'one that asks for this board\'s own version is read');
-    // The public template's own line, on whatever this tree's version reads today.
-    H.folders['/x/template'] = sampleFolder({ id: 'template', name: 'Template', compatibility: { orchestratinator: '>=0.20.0' } });
-    eq((await post('/api/addons/read', { host_id: 'studio', path: '/x/template' })).status, 200, `an add-on written for >=0.20.0 is read by this board, whose version reads ${PKG.version}`);
-    for (const [body, field] of [[{ path: FOLDER }, 'host_id'], [{ host_id: 'studio' }, 'path'], [{ host_id: 'studio', path: 'relative/folder' }, 'path']]) {
-      const r2 = await post('/api/addons/read', body);
-      eq([code(r2), r2.body.field], [[400, 'bad_request'], field], `a request with no usable ${field}: bad_request, naming it`);
-    }
-    const nohost = await post('/api/addons/read', { host_id: 'nobody', path: FOLDER });
-    eq([code(nohost), nohost.body.computer], [[409, 'no_host'], 'nobody'], 'a computer that is not on this board: no_host');
-    H.on.read = () => null;
-    const t0 = Date.now();
-    const silent = await post('/api/addons/read', { host_id: 'studio', path: FOLDER });
-    eq([code(silent), Date.now() - t0 >= WAIT_MS - 50], [[504, 'addon_host_silent'], true], 'a host that takes the question and never answers: 504 addon_host_silent, at the end of the wait');
-    H.on.read = H.on.read0;
+    const same = async (what, sent) => { const a = await sent; eq([a.status, a.body], [200, r.body], `${what}: the same answer, sum and all`); };
+    await same('the same files from a folder, as the page sends one', sendFolder(files));
+    await same('a folder whose names have the chosen folder in front', sendFolder(Object.fromEntries(Object.entries(files).map(([n, v]) => [`my sample/${n}`, v]))));
+    await same('a zip that packs nothing', sendFile(zipOf(entriesOf(files).map((e) => ({ ...e, method: 0 })))));
+    // As codeload writes one: a folder of its own ahead of its files, and the commit as the zip's comment.
+    await same('GitHub\'s "Download ZIP", everything in one folder and the commit in its comment', sendFile(zipOf([{ name: 'sample-main/', method: 0, mode: 0o040755 }, ...entriesOf(files, 'sample-main/')], { comment: 'f'.repeat(40) })));
+    await same('a zip a Mac made of that folder: __MACOSX and .DS_Store are read past', sendFile(zipOf([...entriesOf(files, 'sample/'), { name: 'sample/.DS_Store', data: 'x' }, { name: '.DS_Store', data: 'x' }, { name: '__MACOSX/', method: 0, mode: 0o040755 }, { name: '__MACOSX/sample/._addon.json', data: 'x' }, { name: '__MACOSX/._sample', data: 'x' }])));
+    await same('and of its files alone', sendFile(zipOf([...entriesOf(files), { name: '__MACOSX/._addon.json', data: 'x' }])));
+    await same('a zip with more in it than the add-on: only the files its manifest names are kept', sendFile(zipOf([...entriesOf(files, 'r/'), ...entriesOf({ 'README.md': '# x', LICENSE: 'MIT', 'src/a.ts': '1', 'src/addon.json': '{}', 'other.js': '2' }, 'r/')])));
+    await same('a folder with more in it, the same', sendFolder({ ...files, 'README.md': '# x', 'pictures/a.png': 'x' }));
+    await same('5 MB of something else in it, which is never opened', sendFile(zipOf([...entriesOf(files), { name: 'film.mov', data: Buffer.alloc(5 * 1024 * 1024) }])));
+    await same('a zip made on Windows with backslashes in its names, the folder\'s own entry too', sendFile(zipOf([{ name: 'sample\\', method: 0, mode: 0 }, ...entriesOf(files, 'sample\\').map((e) => ({ ...e, mode: 0 })), { name: 'sample\\pictures\\a.png', data: 'x', mode: 0 }])));
+    await same(`${FILE_MOST_ENTRIES} entries`, sendFile(zipOf([...entriesOf(files), ...[...Array(FILE_MOST_ENTRIES - 4)].map((_, i) => ({ name: `n/${i}`, data: '' }))])));
+    // Over the 4 MB any other body here may be, and under this route's own limit.
+    const big = await sendFolder({ ...files, 'connector.js': x(4 * 1024 * 1024), 'view.html': x(4 * 1024 * 1024), 'notes.txt': x(1024 * 1024) });
+    eq([big.status, big.body.id], [200, 'sample'], 'a folder of 9 MB, a connector and a view at their most in it, which is 12 MB as the page sends it: read');
+    const alone = await sendZip({ server: undefined, sites: undefined, user_config: undefined, icon: undefined, view: { entry_point: 'view.html', scope: 'board' } });
+    eq([alone.body.asks_floors, alone.body.icon, alone.body.says, alone.body.settings], [false, null, [{ kind: 'window' }], []], 'a view alone for the whole board asks for no floors');
   }
 
+  console.log('\na zip: what is refused');
+  {
+    const files = filesOf();
+    const good = entriesOf(files);
+    const swap = (name, over) => good.map((e) => (e.name === name ? { ...e, ...over } : e));
+    const DAMAGED = 'The zip is damaged.';
+    const FAR = 'The zip is in the zip64 form, which is for files over 4 GB.';
+    const notName = (n) => `${JSON.stringify(n)} is not a name a file in an add-on can have.`;
+    const plain = zipOf(good);
+    const dirAt = plain.readUInt32LE(plain.length - 6); const dirSize = plain.readUInt32LE(plain.length - 10);
+    for (const [what, zip, detail] of [
+      ['a name that climbs', zipOf([...good, { name: '../view.html', data: 'x' }]), notName('../view.html')],
+      ['a name that climbs from inside a folder', zipOf([...good, { name: 'a/../../b', data: 'x' }]), notName('a/../../b')],
+      ['a name from the top of the disk', zipOf([...good, { name: '/etc/passwd', data: 'x' }]), notName('/etc/passwd')],
+      ['a name on a drive', zipOf([...good, { name: 'C:evil.js', data: 'x' }]), notName('C:evil.js')],
+      // A backslash is read as a slash, and what that makes of the name is judged.
+      ['a name that climbs by backslashes', zipOf([...good, { name: 'a\\..\\..\\b', data: 'x' }]), notName('a/../../b')],
+      ['a name from the top of the disk by a backslash', zipOf([...good, { name: '\\evil.js', data: 'x' }]), notName('/evil.js')],
+      ['a name on another computer', zipOf([...good, { name: '\\\\server\\share\\x', data: 'x' }]), notName('//server/share/x')],
+      ['a name on a drive, with a backslash', zipOf([...good, { name: 'C:\\evil.js', data: 'x' }]), notName('C:/evil.js')],
+      ['a name with an empty part', zipOf([...good, { name: 'a//b.js', data: 'x' }]), notName('a//b.js')],
+      ['a name with an empty part, by backslashes', zipOf([...good, { name: 'a\\\\b.js', data: 'x' }]), notName('a//b.js')],
+      ['a file twice, once by a backslash', zipOf([...good, { name: 'n/x', data: '1' }, { name: 'n\\x', data: '2' }]), 'It holds "n/x" twice.'],
+      ['a name with a NUL in it', zipOf([...good, { name: 'view.html\0.txt', data: 'x' }]), notName('view.html\0.txt')],
+      ['an entry with a password', zipOf(swap('view.html', { flags: 1 })), 'The zip has a password.'],
+      ['a password on a file nobody asked for', zipOf([...good, { name: 'other', data: 'x', flags: 1 << 6 | 1 }]), 'The zip has a password.'],
+      ['a password said in the header\'s own bit', zipOf(swap('view.html', { flags: 1 << 13 })), 'The zip has a password.'],
+      ['a zip64 size', zipOf(swap('view.html', { size: 0xffffffff })), FAR],
+      ['a zip64 place', zipOf(swap('view.html', { at: 0xffffffff })), FAR],
+      ['a zip64 count', zipOf(good, { end: { count: 0xffff } }), FAR],
+      ['a zip64 record ahead of the end', zipOf(good, { before: Buffer.concat([Buffer.from([0x50, 0x4b, 0x06, 0x07]), Buffer.alloc(16)]) }), FAR],
+      ['a view that is a link', zipOf(swap('view.html', { data: '/etc/passwd', mode: 0o120777 })), '"view.html" in the zip is a link or a device, not a file.'],
+      ['a link nobody asked for', zipOf([...good, { name: 'x', data: '/', mode: 0o120777 }]), '"x" in the zip is a link or a device, not a file.'],
+      ['a device', zipOf([...good, { name: 'null', mode: 0o020666 }]), '"null" in the zip is a link or a device, not a file.'],
+      ['another way of packing', zipOf(swap('view.html', { method: 12 })), '"view.html" in the zip is packed in a way this does not read.'],
+      ['a file twice', zipOf([...good, { name: 'view.html', data: 'another' }]), 'It holds "view.html" twice.'],
+      ['a file twice in other capitals', zipOf([...good, { name: 'Connector.js', data: 'another' }]), 'It holds "Connector.js" twice.'],
+      ['201 entries', zipOf([...good, ...[...Array(FILE_MOST_ENTRIES - 3)].map((_, i) => ({ name: `n/${i}` }))]), 'It holds more than 200 files.'],
+      ['a directory cut short', Buffer.concat([plain.subarray(0, dirAt + dirSize - 10), plain.subarray(dirAt + dirSize)]), DAMAGED],
+      ['a directory that says it is longer than it is', zipOf(good, { end: { size: dirSize + 10 } }), DAMAGED],
+      ['a directory with fewer entries than it says', zipOf(good, { end: { count: 5 } }), DAMAGED],
+      ['a directory with more entries than it says', zipOf(good, { end: { count: 3 } }), DAMAGED],
+      ['a directory that is not where it says', zipOf(good, { end: { from: 3 } }), DAMAGED],
+      ['one part of several', zipOf(good, { end: { here: 2, count: 4 } }), 'The zip is one part of several.'],
+      ['a file that is not where its entry says', zipOf(swap('view.html', { at: 7 })), DAMAGED],
+      ['a file placed past the end', zipOf(swap('view.html', { at: 0x7fffffff })), DAMAGED],
+      ['a file longer than the zip', zipOf(swap('view.html', { packed: 0x7ffffff0 })), DAMAGED],
+      ['a file with other bytes than its sum', zipOf(swap('view.html', { crc: 1 })), DAMAGED],
+      ['a file longer than its entry says', zipOf(swap('view.html', { size: 5 })), DAMAGED],
+      ['a file shorter than its entry says', zipOf(swap('view.html', { size: 5000 })), DAMAGED],
+      ['a zip cut off', plain.subarray(0, plain.length - 30), 'That is not a zip file.'],
+      ['what is no zip', Buffer.from('hello'), 'That is not a zip file.'],
+      ['nothing', Buffer.alloc(0), 'That is not a zip file.'],
+      ['a connector of 64 MB', zipOf(swap('connector.js', { data: Buffer.alloc(64 * 1024 * 1024) })), 'The connector, connector.js, is larger than 4 MB.'],
+      ['an addon.json over 256 KB', zipOf(swap('addon.json', { data: `${JSON.stringify(MAN())}${' '.repeat(256 * 1024)}` })), 'addon.json is larger than 256 KB.'],
+      ['an addon.json that is not JSON', zipOf(swap('addon.json', { data: '{' })), 'addon.json is not JSON.'],
+      ['a manifest that is not in order', zipOf(entriesOf(filesOf({ version: '1.2' }))), 'version is not three numbers, as in 1.2.3.'],
+      ['a file the manifest names that is not there', zipOf(entriesOf(filesOf({}, { 'view.html': null }))), 'The view, view.html, is not in the folder.'],
+      ['an icon with a script in it', zipOf(swap('icon.svg', { data: '<svg viewBox="0 0 24 24"><script>1</script></svg>' })), 'icon.svg is not a plain SVG with viewBox="0 0 24 24".'],
+    ]) {
+      const r = await sendFile(zip);
+      eq([code(r), r.body.detail], [[409, 'addon_invalid'], detail], `${what}: addon_invalid`);
+    }
+    for (const [what, zip] of [
+      ['two folders at the top', zipOf([...entriesOf(files, 'one/'), { name: 'two/x', data: 'x' }])],
+      ['one folder and a file beside it', zipOf([...entriesOf(files, 'one/'), { name: 'x', data: 'x' }])],
+      ['an addon.json two folders down', zipOf(entriesOf(files, 'one/two/'))],
+      ['no addon.json', zipOf(good.slice(1))], ['nothing in it', zipOf([])],
+      ['a folder by the name of addon.json', zipOf([{ name: 'addon.json/', method: 0, mode: 0o040755 }, ...good.slice(1)])],
+    ]) eq(code(await sendFile(zip)), [409, 'addon_none'], `${what}: addon_none`);
+    eq([H.ops(), (await get('/api/addons')).body.addons, (await get('/health')).status], [[], [], 200], 'and through all of them no computer was asked anything, nothing was added, and the board is up');
+
+    // A bomb that says it is small: inflated to what it says, and no further.
+    const pump = createDeflateRaw(); const packed = []; pump.on('data', (d) => packed.push(d));
+    const over = new Promise((ok) => pump.on('end', ok));
+    const block = Buffer.alloc(1024 * 1024);
+    for (let i = 0; i < 400; i++) if (!pump.write(block)) await new Promise((ok) => pump.once('drain', ok));
+    pump.end(); await over;
+    const bomb = zipOf(swap('connector.js', { body: Buffer.concat(packed), size: 2000 }));
+    const peak = process.resourceUsage().maxRSS;
+    let said = null;
+    try { addonOf(readZip(bomb)); } catch (err) { said = [err.code, err.detail]; }
+    const grew = Math.round((process.resourceUsage().maxRSS - peak) / 1024);
+    assert(JSON.stringify(said) === JSON.stringify(['addon_invalid', DAMAGED]) && grew < 100, 'a connector of 400 MB in half a megabyte, whose entry says 2,000 bytes: refused, without the 400 MB ever being in memory', `${JSON.stringify(said)}, ${grew} MB more at the peak`);
+  }
+
+  console.log('\nchoosing a file: every other refusal');
+  {
+    const files = filesOf();
+    for (const [what, body, type, field] of [
+      ['a body of no kind it takes', 'x', 'text/plain', 'content-type'], ['JSON that is not JSON', '{', 'application/json', 'files'], ['JSON with no files in it', '{}', 'application/json', 'files'],
+      ['a JSON null', 'null', 'application/json', 'files'], ['files as a list', '{"files":["x"]}', 'application/json', 'files'], ['a file that is not text', '{"files":{"addon.json":7}}', 'application/json', 'files'], ['a file that is not base64', '{"files":{"addon.json":"%%%%"}}', 'application/json', 'files'],
+    ]) { const r = await sendFile(body, { type }); eq([code(r), r.body.field], [[400, 'bad_request'], field], `${what}: 400 bad_request, field ${field}`); }
+    const climb = await sendFolder({ ...files, '../x': 'x' });
+    // A browser writes a folder's names with slashes, so a backslash there is one in a file's own name.
+    eq((await sendFolder({ ...files, 'a\\b.js': 'x' })).body.detail, '"a\\\\b.js" is not a name a file in an add-on can have.', 'a folder with a backslash in a name: refused');
+    eq([code(climb), climb.body.detail], [[409, 'addon_invalid'], '"../x" is not a name a file in an add-on can have.'], 'a folder\'s names are held to a zip\'s rules');
+    eq([code(await sendFolder({ 'a/x': 'x', 'b/addon.json': '{}' })), code(await sendFolder(Object.fromEntries([...Array(201)].map((_, i) => [`f${i}`, '']))))], [[409, 'addon_none'], [409, 'addon_invalid']], 'and to its one folder and its 200 files');
+    const nb = await sendZip({ id: 'newer', name: 'Newer', compatibility: { orchestratinator: '>=99.0.0' } });
+    eq([code(nb), nb.body.needs, nb.body.name], [[409, 'addon_needs_board'], '99.0.0', 'Newer'], 'a manifest that asks for a later board: addon_needs_board, with the version and the name');
+    eq((await sendZip({ id: 'now', name: 'Now', compatibility: { orchestratinator: `>=${PKG.version}` } })).status, 200, 'one that asks for this board\'s own version is read');
+    // The public template's own line, on whatever this tree's version reads today.
+    eq((await sendZip({ id: 'template', name: 'Template', compatibility: { orchestratinator: '>=0.20.0' } })).status, 200, `an add-on written for >=0.20.0 is read by this board, whose version reads ${PKG.version}`);
+    eq([code(await sendZip({}, { again: 'ghost' })), code(await sendZip({}, { again: '' }))], [[404, 'addon_unknown'], [400, 'bad_request']], '`again` of a row that is not there: addon_unknown; of none: bad_request');
+
+    // The limit on the body, a byte each side, and while it is still coming.
+    eq(FILE_MOST, 13 * 1024 * 1024, '13 MB at most');
+    eq([code(await sendFile(Buffer.alloc(FILE_MOST))), code(await sendFile(Buffer.alloc(FILE_MOST + 1)))], [[409, 'addon_invalid'], [413, 'too_large']], 'a body of exactly that is read (and is no zip); one a byte larger is 413 too_large');
+    /** A body sent a piece at a time, never finished: what is answered, and after how many bytes. */
+    const drip = (headers, first) => new Promise((ok) => {
+      let sent = 0; let stop = false;
+      const rq = httpRequest(`${B}/api/addons/file`, { method: 'POST', headers: { 'content-type': 'application/zip', ...headers } }, async (rs) => { stop = true; let t = ''; for await (const d of rs) t += d; const at = sent; rq.destroy(); ok([rs.statusCode, JSON.parse(t).code, at]); });
+      rq.on('error', () => { if (!stop) ok(['no answer', null, sent]); });
+      const piece = Buffer.alloc(256 * 1024);
+      const more = async () => { while (!stop && sent < first) { sent += piece.length; if (!rq.write(piece)) await new Promise((go) => { rq.once('drain', go); setTimeout(go, 500); }); await sleep(2); } };
+      rq.flushHeaders(); more();
+      setTimeout(() => ok(['no answer in 6 s', null, sent]), 6000).unref();
+    });
+    const cut = await drip({}, FILE_MOST + 1024 * 1024);
+    assert(cut[0] === 413 && cut[1] === 'too_large' && cut[2] > FILE_MOST, 'a body that does not say how long it is, and never ends: 413 too_large as it passes 13 MB', JSON.stringify(cut));
+    eq(await drip({ 'content-length': String(FILE_MOST + 1) }, 0), [413, 'too_large', 0], 'and one that says it is larger is refused before a byte of it is sent');
+
+    // Four at once, the oldest out first. An add of one that is held goes on to ask for its floors.
+    const held = async (sum) => { const r = await post('/api/addons/add', { host_id: 'studio', file: sum }); return r.body.code === 'bad_request' && r.body.field === 'floors' ? 'held' : r.body.code; };
+    const sums = [];
+    for (const v of ['1.0.1', '1.0.2', '1.0.3', '1.0.4']) sums.push((await sendZip({ version: v })).body.file);
+    eq([new Set(sums).size, await Promise.all(sums.map(held))], [4, ['held', 'held', 'held', 'held']], 'four chosen files are held at once');
+    await sendZip({ version: '1.0.1' });   // chosen again: it is the newest now
+    sums.push((await sendZip({ version: '1.0.5' })).body.file);
+    eq(await Promise.all(sums.map(held)), ['held', 'file_gone', 'held', 'held', 'held'], 'a fifth puts out the one chosen longest ago, whose add is 409 file_gone');
+    eq(H.ops(), [], 'and still no computer has been asked anything');
+  }
   console.log('\na host from before add-ons, and a guest\'s computer');
   const OLD = makeHost('old-mac', { addons: 0, name: 'Old Mac' });
   hosts.push(OLD);
   await OLD.register();
   {
-    const r = await post('/api/addons/read', { host_id: 'old-mac', path: FOLDER });
+    const { file } = (await sendZip()).body;
+    const r = await post('/api/addons/add', { host_id: 'old-mac', file, floors: 'all' });
     eq([code(r), r.body.computer], [[409, 'host_old'], 'Old Mac'], 'a host that does not say the capability is refused as host_old, with the computer\'s name');
     await OLD.poll();
     eq(OLD.ops(), [], 'and is sent nothing');
@@ -595,37 +801,133 @@ try {
     const GH = makeHost('op_gail~pc', { addons: 1, name: 'Gail PC', headers: sign({ op: 'op_gail', name: 'Gail', role: 'guest', buildings: [hq.id] }) });
     hosts.push(GH);
     eq((await GH.register()).status, 200, 'a guest\'s host registers, saying it runs add-ons');
-    eq(code(await post('/api/addons/read', { host_id: 'op_gail~pc', path: FOLDER })), [403, 'host_not_yours'], 'a guest\'s computer is refused: an owner cannot put a program on it');
+    eq(code(await post('/api/addons/add', { host_id: 'op_gail~pc', file, floors: 'all' })), [403, 'host_not_yours'], 'a guest\'s computer is refused: an owner cannot put a program on it');
     eq((await get('/api/addons')).body.can_add, [{ host_id: 'studio', name: 'Studio Mac' }], 'can_add lists neither the older host nor the guest\'s, whatever the guest\'s host said');
     await GH.poll();
     eq(GH.ops(), [], 'and the guest\'s host is sent nothing');
+    const nohost = await post('/api/addons/add', { host_id: 'nobody', file, floors: 'all' });
+    eq([code(nohost), nohost.body.computer], [[409, 'no_host'], 'nobody'], 'a computer that is not on this board: no_host');
     // The same for one the service passes on as the owner's.
-    const FAR = makeHost('far-mac', { addons: 1, lists: true, name: 'Far Mac', headers: sign() });
+    const FAR = makeHost('far-mac', { addons: 1, name: 'Far Mac', headers: sign() });
     hosts.push(FAR);
     eq((await FAR.register()).status, 200, 'the owner\'s own host, come through the service, registers saying it runs add-ons');
     eq((await get('/api/addons')).body.can_add.some((h) => h.host_id === 'far-mac'), false, 'and no add-on can be added on it');
     // What the board keeps of each host's word (hosts.addons), read from its file.
     const db = new Database(DB, { readonly: true });
-    const kept = Object.fromEntries(db.prepare('SELECT host_id, addons FROM hosts').all().map((r) => [r.host_id, r.addons]));
+    const kept = Object.fromEntries(db.prepare('SELECT host_id, addons FROM hosts').all().map((r2) => [r2.host_id, r2.addons]));
+    const columns = db.prepare('PRAGMA table_info(hosts)').all().map((c) => c.name).filter((c) => /addon/.test(c));
     db.close();
-    eq(kept, { studio: 1, 'old-mac': 0, 'op_gail~pc': 0, 'far-mac': 0 }, 'the capability is kept for the owner\'s host that said it, and never for a guest\'s, whatever it said');
+    eq([kept, columns], [{ studio: 1, 'old-mac': 0, 'op_gail~pc': 0, 'far-mac': 0 }, ['addons']], 'the capability is kept for the owner\'s host that said it, and never for a guest\'s, whatever it said; there is one word of it');
   }
 
-  console.log('\nadding it');
+  console.log('\nadding it, settings and all, in one press');
   {
-    eq(code(await post('/api/addons/add', { host_id: 'studio', path: '/x/unread', floors: 'all' })), [409, 'addon_changed'], 'a folder that was not read first is not added: nobody was shown what it says');
-    eq(H.ops('add'), [], 'and the host is not asked to copy it');
-    for (const floors of [undefined, 'everywhere', ['alpha', 'no-such-floor'], [7]]) {
-      const r = await post('/api/addons/add', { host_id: 'studio', path: FOLDER, floors });
-      eq([code(r), r.body.field], [[400, 'bad_request'], 'floors'], `floors as ${JSON.stringify(floors) ?? 'nothing'}: bad_request`);
+    const { file } = (await sendZip()).body;
+    const refused = async (body, field, what) => { const r = await post('/api/addons/add', body); eq([code(r), r.body.field], [[400, 'bad_request'], field], `${what}: bad_request, field ${field}`); };
+    await refused({ file, floors: 'all' }, 'host_id', 'no computer named');
+    await refused({ host_id: 'studio', floors: 'all' }, 'file', 'neither a file nor the list');
+    await refused({ host_id: 'studio', file: 'x', floors: 'all' }, 'file', 'a file that is no sum');
+    await refused({ host_id: 'studio', file, list: 'jira', floors: 'all' }, 'list', 'both at once');
+    await refused({ host_id: 'studio', file, again: 'yes', floors: 'all' }, 'again', '`again` that is not true or false');
+    await refused({ host_id: 'studio', path: '/Users/someone/addons/sample', floors: 'all' }, 'file', 'a folder\'s path, which is not a way in');
+    for (const floors of [undefined, 'everywhere', ['alpha', 'no-such-floor'], [7]]) await refused({ host_id: 'studio', file, floors }, 'floors', `floors as ${JSON.stringify(floors) ?? 'nothing'}`);
+    // Every setting is read before the computer hears of any of it.
+    for (const [settings, field] of [[{ nope: 'x' }, 'nope'], [{ site: 'ok.example.com', limit: 'ten' }, 'limit'], [{ token: x(501) }, 'token'], [{ token: 7 }, 'token'], [['x'], 'settings'], ['x', 'settings']]) {
+      await refused({ host_id: 'studio', file, floors: ['alpha'], settings }, field, `settings ${JSON.stringify(settings).slice(0, 50)}`);
     }
+    eq(code(await post('/api/addons/add', { host_id: 'studio', file: 'f'.repeat(64), floors: 'all' })), [409, 'file_gone'], 'a file the board does not hold: 409 file_gone');
+    eq(code(await post('/api/addons/read', { host_id: 'studio', path: '/x' })), [404, null], 'and there is no route that reads a folder');
+    eq([H.ops(), (await get('/api/addons')).body.addons], [[], []], 'through all of these the computer was asked nothing, and there is no row');
+
+    // The host's own refusals, and one that says nothing.
+    const add = (over = {}) => post('/api/addons/add', { host_id: 'studio', file, floors: ['alpha', 'beta'], ...over });
+    H.on.add0 = H.on.add;
+    for (const [error, detail, want] of [
+      ['addon_invalid', 'connector.js could not be read.', 'addon_invalid'],
+      // A host that finds, when asked, that it cannot run add-ons says so in
+      // a word of its own (host/addons.js), and that is not a fault in the file.
+      ['addon_host_cannot', 'no folder for add-ons can be made at /Users/someone/.orchestratinator/addons', 'addon_host_cannot'],
+      ['addon_something_new', 'a word this board does not know', 'addon_invalid'],
+    ]) {
+      H.on.add = () => ({ ok: false, error, detail });
+      const r = await add();
+      eq([code(r), r.body.detail], [[409, want], detail], `a host that answers ${error}: 409 ${want}, with what it said`);
+    }
+    H.on.add = async (p) => ({ ...await H.on.add0(p), manifest: { ...MAN(), id: 'Not Valid' } });
+    const own = await add();
+    eq([code(own), /^id is not lower case/.test(own.body.detail ?? '')], [[409, 'addon_invalid'], true], 'a host that hands back a manifest the board\'s own check refuses: addon_invalid');
+    H.on.add = async (p) => ({ ...await H.on.add0(p), sizes: { connector: 4 * 1024 * 1024 + 1 } });
+    eq((await add()).body.detail, 'The connector, connector.js, is larger than 4 MB.', 'and a connector over its limit by the host\'s own word');
+    H.on.add = async (p) => ({ ...await H.on.add0(p), manifest: MAN({ description: 'Another.' }) });
+    const removes = H.ops('remove').length;
+    eq([code(await add()), (await get('/api/addons')).body.addons, await waitFor(() => (H.ops('remove').length > removes ? H.ops('remove').at(-1).id : null))], [[409, 'addon_invalid'], [], 'sample'], 'a manifest in order that is not the one that was shown: refused, no row, and the host is told to take its copy away');
+    H.on.add = () => null;
+    const t0 = Date.now();
+    eq([code(await add()), Date.now() - t0 >= WAIT_MS - 50, (await get('/api/addons')).body.addons], [[504, 'addon_host_silent'], true, []], 'a host that takes the question and never answers: 504 addon_host_silent, at the end of the wait, and no row');
+    H.on.add = H.on.add0;
+
+    // The press itself.
+    await sleep(150);
+    answers.length = 0;
+    const logAt = log.length;
+    const from = H.ops().length;
+    H.state.sample = { code: 'ok' };
+    let atSecret = null; let atSync = null;
+    H.on.secret0 = H.on.secret; H.on.sync0 = H.on.sync;
+    H.on.secret = async (p) => { atSecret = (await get('/api/addons')).body.addons.map((a) => [a.id, a.settings.map((s) => s.set)]); return H.on.secret0(p); };
+    H.on.sync = async (p) => { atSync = (await get('/api/addons')).body.addons.map((a) => [a.id, a.settings.map((s) => s.set)]); return H.on.sync0(p); };
+    const r = await add({ settings: { site: 'northwind.example.com', token: SECRET, limit: '' } });
+    await sleep(200);
+    H.on.secret = H.on.secret0; H.on.sync = H.on.sync0;
+    eq([r.status, r.body.id, r.body.settings?.map((s) => [s.key, s.set, s.value]), r.body.state, 'unsaved' in r.body], [200, 'sample', [['site', true, 'northwind.example.com'], ['token', true, undefined], ['limit', false, 10]], { code: 'ok' }, false], 'a file, its floors and its settings in one request: the row, every setting in it, and working');
+    eq(Object.keys(r.body), ['id', 'name', 'version', 'description', 'author', 'icon', 'on', 'all_floors', 'floors', 'computer', 'host_id', 'says', 'settings', 'state', 'from_file', 'view'], 'the row has the contract\'s fields, and says it came from a file');
+    eq([r.body.on, r.body.all_floors, r.body.floors, r.body.computer, r.body.host_id, r.body.view, r.body.from_file], [true, false, ['alpha', 'beta'], 'Studio Mac', 'studio', { scope: 'floor' }, true], 'on, on its floors, on its computer');
+    const ops = H.ops().slice(from);
+    eq(ops.map((p) => p.op), ['add', 'secret', 'sync'], 'the computer is asked three things in order: the files, the sensitive value, and one sync, last');
+    eq([atSecret, atSync], [[['sample', [true, false, false]]], [['sample', [true, true, false]]]], 'the row is there before the value is sent, and by the sync the value is saved: the first check has everything');
+    const [first, second, third] = ops;
+    eq([Object.keys(first).sort(), first.id, first.keep, first.manifest, first.file?.sha256, /^[0-9a-f]{64}$/.test(first.file?.take)], [['file', 'id', 'keep', 'manifest', 'op', 'req'], 'sample', false, validateManifest(MAN()).manifest, file, true], 'the add names the add-on, its whole manifest, `keep`, and the sum and a one-time take for its files');
+    const files = filesOf();
+    eq(H.files.at(-1), { status: 200, body: { files: Object.keys(files).sort().map((name) => ({ name, data: Buffer.from(files[name]).toString('base64') })) }, take: first.file.take }, 'the host fetches the files with the take: the ones the manifest names, as they were in the zip');
+    eq([Object.keys(second).sort(), second.keys, third.addons], [['id', 'keys', 'op', 'req', 'take'], ['token'], [{ id: 'sample', on: true, all_floors: false, floors: ['alpha', 'beta'], settings: { site: 'northwind.example.com' } }]], 'the value\'s own work names the setting and a take, and the sync carries the plain setting alone');
+    eq(H.fetched.at(-1)?.body, { ok: true, id: 'sample', values: { token: SECRET } }, 'and the host took the value once, at its door');
+    await get('/api/addons'); await get('/api/floor'); await get('/api/state'); await get('/api/activity?limit=50');
+    const backup = await get('/api/admin/backup');
+    eq([answers.length >= 6, answers.some((a) => a.includes(SECRET)), dbBytes().includes(SECRET), log.includes(SECRET), backup.body.tables.addons?.length, dbBytes().includes('northwind.example.com')], [true, false, false, false, 1, true], 'the value is in no answer, no byte of the database or its log, nothing the server printed and no backup (a plain one is, so the search would find it)');
+    assert(log.length >= logAt && !dbBytes().includes(Buffer.from(CONNECTOR).toString('base64')) && !dbBytes().includes(CONNECTOR), 'nor are the connector\'s own bytes anywhere in the database: the files never ride the work queue');
+
+    // The door for the files.
+    const door = async (body, headers = {}) => { const q = await fetch(`${B}/api/host/addon-files`, { method: 'POST', headers: { ...HOSTKEY, ...headers }, body: JSON.stringify(body) }); return [q.status, (await q.json()).code ?? null]; };
+    eq([await door({ host_id: 'studio', take: first.file.take }), await door({ host_id: 'studio' })], [[404, 'take_gone'], [404, 'take_gone']], 'a second take of the same files is refused, and so is no take');
+    eq((await fetch(`${B}/api/host/addon-files`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ host_id: 'studio', take: 'x' }) })).status, 401, 'and the door is the host\'s: without the board\'s key it is not answered at all');
+    eq(await door({ host_id: 'studio', take: second.take }), [404, 'take_gone'], 'a take for a value opens nothing here');
+    await post('/api/addons/remove', { id: 'sample' });
+    let knocks = [];
+    H.on.add = async (p) => { knocks = [await door({ host_id: 'studio', take: p.file.take }, sign())]; return H.on.add0(p); };
+    const through = await add();
+    eq([knocks, through.status], [[[403, 'host_not_yours']], 200], 'asked for through the service, as the owner, with the right take and host: 403, and the host itself still takes them after');
+    await post('/api/addons/remove', { id: 'sample' });
+    H.on.add = async (p) => { knocks = [await door({ host_id: 'old-mac', take: p.file.take }), await door({ host_id: 'studio', take: p.file.take })]; return H.on.add0(p); };
+    eq([code(await add()), knocks], [[409, 'file_gone'], [[403, 'host_not_yours'], [404, 'take_gone']]], 'another computer with the right take gets nothing and uses it up; the add that finds its take gone is 409 file_gone, and the page sends the file again');
+
+    // A value the computer would not keep, or never answered for.
+    H.on.add = H.on.add0;
+    H.state.sample = { code: 'needs_setting', field: 'token' };
+    H.on.secret = () => ({ ok: false, error: 'store' });
+    const un = await add({ settings: { site: 'x.example.com', token: SECRET } });
+    eq([un.status, un.body.unsaved, un.body.settings?.map((s) => s.set), un.body.state], [200, ['token'], [true, false, false], { code: 'needs_setting', field: 'token' }], 'a value the host could not keep: added all the same, 200 with the row and `unsaved`');
+    await post('/api/addons/remove', { id: 'sample' });
+    H.on.secret = () => null;
+    const mute = await add({ settings: { token: SECRET } });
+    eq([mute.status, mute.body.unsaved, mute.body.settings?.map((s) => s.set)], [200, ['token'], [false, false, false]], 'one the host never answered for: the row is there, so it is not refused; `unsaved` names it');
+    H.on.secret = H.on.secret0;
+    await post('/api/addons/remove', { id: 'sample' });
+    assert(!dbBytes().includes(SECRET) && !log.includes(SECRET), 'and the value is still nowhere');
+
+    // As the sections after this have it: two floors, nothing filled in.
     H.state.sample = { code: 'needs_setting', field: 'site' };
-    const r = await post('/api/addons/add', { host_id: 'studio', path: FOLDER, floors: ['alpha', 'beta'] });
-    eq(r.status, 200, 'read, then added to two floors');
-    eq(Object.keys(r.body), ['id', 'name', 'version', 'description', 'author', 'icon', 'on', 'all_floors', 'floors', 'computer', 'host_id', 'says', 'settings', 'state', 'view'], 'the row has the contract\'s fields');
-    eq([r.body.on, r.body.all_floors, r.body.floors, r.body.computer, r.body.host_id, r.body.state, r.body.view], [true, false, ['alpha', 'beta'], 'Studio Mac', 'studio', { code: 'needs_setting', field: 'site' }, { scope: 'floor' }], 'on, on its floors, on its computer, with the state its host said');
-    eq(H.ops('add').map((p) => [p.path, p.expect_id]), [[FOLDER, 'sample']], 'the host was asked to copy that folder, and told the id that was read');
-    eq(H.ops('sync').at(-1).addons, [{ id: 'sample', on: true, all_floors: false, floors: ['alpha', 'beta'], settings: {} }], 'and then told its rows: the add-on, on, its floors, its plain settings');
+    const bare = await add();
+    eq([bare.status, bare.body.state, bare.body.settings.map((s) => s.set)], [200, { code: 'needs_setting', field: 'site' }, [false, false, false]], 'a required setting left empty does not refuse the add: the row reads needs_setting');
     eq((await get('/api/addons')).body.addons.map((a) => [a.id, a.state.code]), [['sample', 'needs_setting']], 'GET /api/addons lists it');
     // The host says, unasked, that a state changed.
     await H.send([{ type: 'addon-state', id: 'sample', state: { code: 'checking' } }]);
@@ -633,21 +935,18 @@ try {
     await H.send([{ type: 'addon-state', id: 'sample', state: { code: 'needs_setting', field: 'site' } }]);
     await OLD.send([{ type: 'addon-state', id: 'sample', state: { code: 'ok' } }]);
     eq((await get('/api/addons')).body.addons[0].state, { code: 'needs_setting', field: 'site' }, 'and one said by a host it is not on is not');
-    const ops = H.ops().length;
+    const told = H.ops().length;
     await H.register(); await sleep(150);
-    eq(H.ops().length, ops, 'the same run of the host registering again, with nothing changed, is not told its rows again');
+    eq(H.ops().length, told, 'the same run of the host registering again, with nothing changed, is not told its rows again');
+    // A number JSON does not give back as it was.
+    const zero = { id: 'zero', name: 'Zero' };
+    const { file: z } = (await sendFile(zipOf(entriesOf({ ...filesOf(zero), 'addon.json': JSON.stringify(MAN(zero)).replace('"default":10', '"default":-0') })))).body;
+    eq((await post('/api/addons/add', { host_id: 'studio', file: z, floors: [] })).status, 200, 'a default of -0, which comes back from the host as 0, is not another manifest');
+    await post('/api/addons/remove', { id: 'zero' });
     // The same name on another add-on.
-    H.folders['/x/twin'] = sampleFolder({ id: 'twin', name: 'sample' });
-    const taken = await post('/api/addons/read', { host_id: 'studio', path: '/x/twin' });
-    eq([code(taken), taken.body.name], [[409, 'addon_name_taken'], 'sample'], 'another add-on with a name this board already has, in any capitals: addon_name_taken');
-    // The folder changes between the read and the add.
-    H.folders['/x/shift'] = sampleFolder({ id: 'shift', name: 'Shift' });
-    await post('/api/addons/read', { host_id: 'studio', path: '/x/shift' });
-    H.folders['/x/shift'] = sampleFolder({ id: 'shifted', name: 'Shift' });
-    eq(code(await post('/api/addons/add', { host_id: 'studio', path: '/x/shift', floors: 'all' })), [409, 'addon_changed'], 'a folder whose id is not the one that was read: addon_changed');
-    eq((await get('/api/addons')).body.addons.map((a) => a.id), ['sample'], 'and it is not added');
+    const twin = await sendZip({ id: 'twin', name: 'sample' });
+    eq([code(twin), twin.body.name], [[409, 'addon_name_taken'], 'sample'], 'another add-on with a name this board already has, in any capitals: addon_name_taken');
   }
-
   console.log('\nsettings: a plain value is kept, a sensitive one is carried and never kept');
   {
     for (const [body, field] of [[{ id: 'sample', settings: { nope: 'x' } }, 'nope'], [{ id: 'sample', settings: { limit: 'ten' } }, 'limit'], [{ id: 'sample', settings: { site: 'x'.repeat(501) } }, 'site'], [{ id: 'sample', on: 'yes' }, 'on'], [{ id: 'sample', floors: ['nowhere'] }, 'floors'], [{ id: 'sample', settings: [] }, 'settings'], [{}, 'id']]) {
@@ -677,7 +976,7 @@ try {
 
     // Every route's answer after the set, and every place the board keeps anything.
     await get('/api/addons');
-    await post('/api/addons/read', { host_id: 'studio', path: FOLDER });
+    await sendZip({}, { again: 'sample' });
     await post('/api/addons/check', { id: 'sample' });
     await get('/api/addons/view?id=sample');
     await post('/api/addons/call', { id: 'sample', tool: 'search', arguments: {} });
@@ -699,7 +998,6 @@ try {
     eq([raw.status, rawText, log.includes(BARE)], [400, '{"error":"bad_request","code":"bad_request"}', false], 'a body that will not parse is refused with a code, and its words are in neither the answer nor the log');
 
     // The host cannot take it: the row does not say it is set.
-    H.on.secret0 = H.on.secret;
     H.on.secret = () => ({ ok: false, error: 'take_gone' });
     H.state.sample = { code: 'needs_setting', field: 'token' };
     await post('/api/addons/set', { id: 'sample', settings: { token: null } });
@@ -851,22 +1149,26 @@ try {
     await H.send([{ type: 'ask', channel: 'alpha', agent: 'dev', request_id: 'rq-2', gone: true }]);
     await H.send([{ type: 'ask', channel: 'alpha', agent: 'dev', session_id: 's-dev', request_id: 'rq-3', kind: 'permission', tool: 'mcp__addon-sample__search', summary: 'search', options: [{ n: 1, text: 'Yes' }] }]);
   }
-
   console.log('\nthe public list: nothing is read until it is opened');
   {
     eq(LS.hits.length, 0, 'through every row above (a board started, hosts registered, add-ons added, set, called and replaced) the board asked the list nothing');
-    LS.index = { index: 1, addons: [ENTRY('jira'), ENTRY('Bad'), ENTRY('sample', '2.0.0', { name: 'Sample' }), ENTRY('future', '1.0.0', { compatibility: { orchestratinator: '>=99.0.0' }, icon: null, sites: [], server: false, tools: 0 }), ENTRY('jira', '3.0.0', { archive: 'x.tgz' })] };
+    eq(LS.hits.length, 0, 'through every row above (a board started, hosts registered, add-ons chosen, added, set, called and removed) the board asked the list nothing');
+    LS.index = { index: 1, addons: [ENTRY('jira'), ENTRY('Bad'), ENTRY('sample', '2.0.0'), ENTRY('future', '1.0.0', {}, { compatibility: { orchestratinator: '>=99.0.0' }, icon: undefined, sites: undefined, server: undefined, user_config: undefined, view: { entry_point: 'view.html', scope: 'board' } }), ENTRY('jira', '3.0.0', { archive: 'x.tgz' })] };
     const r = await get('/api/addons/list');
     eq([r.status, r.cache, Object.keys(r.body)], [200, 'no-store', ['list', 'read_at']], 'GET /api/addons/list: 200, no-store, a list and when it was read');
     eq([LS.hits.length, LS.hits[0]?.method, LS.hits[0]?.url, LS.hits[0]?.headers['user-agent']], [1, 'GET', '/index.json', `appideas-orchestratinator/${PKG.version}`], 'the board read <base>/index.json once, as its own version');
     assert(Math.abs(Date.parse(r.body.read_at) - Date.now()) < 60_000, 'read_at is now', r.body.read_at);
     const [first, second, third] = [0, 1, 2].map((i) => r.body.list?.[i] ?? {});
     eq(r.body.list?.map((e) => e.id), ['jira', 'sample', 'future'], 'the entries in order, a bad one left out');
-    eq(Object.keys(first), ['id', 'name', 'version', 'description', 'author', 'icon', 'sites', 'server', 'tools', 'view', 'needs', 'added', 'update', 'page'], 'an entry has the contract\'s fields, and no size, sum, path or archive');
-    eq(first, { id: 'jira', name: 'Jira', version: '1.0.0', description: 'The jira add-on.', author: { name: 'APPideas' }, icon: `data:image/svg+xml;base64,${Buffer.from(ICON_OK).toString('base64')}`, sites: ['atlassian.net'], server: true, tools: 3, view: true, needs: null, added: null, update: false, page: 'https://github.com/appideasDOTcom/orchestratinator-add-ons/tree/main/add-ons/jira' },
-      'one that is not added: its words, its icon as an address an image can draw, and its page, which is GitHub\'s whatever address the list is read from');
-    eq([second.added, second.update], [{ version: '1.0.0', host_id: 'studio' }, false], 'one whose id is added from a folder: added, with its version and computer, and never an update');
-    eq([third.needs, third.icon, third.sites], ['99.0.0', null, []], 'one that needs a later board says which');
+    eq(Object.keys(first), ['id', 'name', 'version', 'description', 'author', 'icon', 'says', 'settings', 'view', 'asks_floors', 'needs', 'replaces', 'sha256', 'update', 'featured', 'page'], 'an entry has a chosen file\'s fields, its sum, whether it is an update, whether it is featured and its page; no size, path or archive');
+    const asFile = (await sendZip({ id: 'jira', name: 'Jira' })).body;
+    const { file: _sum, ...drawn } = asFile;
+    eq(first, { ...drawn, icon: `data:image/svg+xml;base64,${Buffer.from(ICON_OK).toString('base64')}`, sha256: 'a'.repeat(64), update: false, featured: true, page: 'https://github.com/appideasDOTcom/orchestratinator-add-ons/tree/main/add-ons/jira' },
+      'one that is not added: what a file of the same add-on says, settings and all, and its page, which is GitHub\'s whatever address the list is read from');
+    const token = second.settings?.find((s) => s.key === 'token');
+    eq([second.replaces, second.update, token?.set, token && 'value' in token, second.settings?.find((s) => s.key === 'site')?.value], [{ version: '1.0.0', same_source: false, says: [{ kind: 'program' }, { kind: 'tools' }, { kind: 'site', host: 'example.com' }, { kind: 'window' }], host_id: 'studio' }, false, false, false, 'northwind.example.com'],
+      'one whose id is added from a file: what it would replace and on which computer, never an update, its plain settings as they are and its sensitive one not to be kept');
+    eq([third.needs, third.icon, third.asks_floors, third.says], ['99.0.0', null, false, [{ kind: 'window' }]], 'one that needs a later board says which, and a view for the whole board asks for no floors');
     const again = await get('/api/addons/list');
     eq([LS.hits.length, again.body.read_at], [1, r.body.read_at], 'opened again inside its 10 minutes: the same read, and the list is not asked');
   }
@@ -876,9 +1178,11 @@ try {
     const [hq] = (await get('/api/buildings')).body.buildings;
     const gail = sign({ op: 'op_gail', name: 'Gail', role: 'guest', buildings: [hq.id] });
     const listHits = LS.hits.length;
+    const SUM = 'a'.repeat(64);
     const eight = [
-      ['GET', '/api/addons'], ['GET', '/api/addons/list'], ['POST', '/api/addons/read', { host_id: 'studio', list: 'jira' }], ['POST', '/api/addons/add', { host_id: 'studio', list: 'jira', floors: 'all' }], ['POST', '/api/addons/read', { host_id: 'studio', path: FOLDER }], ['POST', '/api/addons/add', { host_id: 'studio', path: FOLDER, floors: 'all' }],
+      ['GET', '/api/addons'], ['GET', '/api/addons/list'], ['POST', '/api/addons/add', { host_id: 'studio', list: 'jira', sha256: SUM, floors: 'all' }], ['POST', '/api/addons/file', { files: b64(filesOf()) }], ['POST', '/api/addons/add', { host_id: 'studio', file: SUM, floors: 'all' }],
       ['POST', '/api/addons/set', { id: 'sample', on: false }], ['POST', '/api/addons/check', { id: 'sample' }], ['POST', '/api/addons/remove', { id: 'sample' }],
+      ['POST', '/api/addons/signin', { id: 'sample' }],
       ['GET', '/api/addons/view?id=sample'], ['POST', '/api/addons/call', { id: 'sample', tool: 'search', arguments: {} }],
     ];
     const before = H.ops().filter((p) => p.op !== 'check').length;
@@ -888,8 +1192,10 @@ try {
       const o = await api(method === 'GET' ? 'GET' : 'POST', method === 'GET' ? path : '/api/addons/check', method === 'GET' ? undefined : { id: 'sample' }, sign());
       assert(o.status === 200, `(and the owner relayed is answered there: ${o.status})`);
     }
-    const door = await fetch(`${B}/api/host/addon-secret`, { method: 'POST', headers: { ...HOSTKEY, ...gail }, body: JSON.stringify({ host_id: 'op_gail~pc', take: 'x' }) });
-    eq([door.status, (await door.json()).code], [403, 'relay_guest_scope'], 'a guest\'s host at the door for sensitive values: 403 relay_guest_scope');
+    for (const what of ['addon-secret', 'addon-files']) {
+      const door = await fetch(`${B}/api/host/${what}`, { method: 'POST', headers: { ...HOSTKEY, ...gail }, body: JSON.stringify({ host_id: 'op_gail~pc', take: 'x' }) });
+      eq([door.status, (await door.json()).code], [403, 'relay_guest_scope'], `a guest's host at /api/host/${what}: 403 relay_guest_scope`);
+    }
     const row = (await get('/api/addons')).body.addons[0];
     eq([row.on, row.id, H.ops().filter((p) => p.op !== 'check').length], [true, 'sample', before], 'and nothing a guest sent changed the add-on or reached its host');
     eq(LS.hits.length, listHits, 'nor the list');
@@ -899,36 +1205,65 @@ try {
     await H.send([{ type: 'ask', channel: 'alpha', agent: 'dev', request_id: 'rq-3', gone: true }]);
   }
 
-  console.log('\nreplacing it: the same folder keeps its sensitive values, another folder loses them');
+  console.log('\nreplacing it: "Add again" on its own row keeps its sensitive values, and nothing else does');
   {
-    // The same folder, a new version with a setting renamed and one added.
-    H.folders[FOLDER] = sampleFolder({ version: '1.1.0', user_config: { site: { type: 'string', title: 'Site', required: true }, token: { type: 'string', title: 'Token', sensitive: true, required: true }, project: { type: 'string', title: 'Project' } }, server: { ...MAN().server, mcp_config: { env: { SITE: '${user_config.site}' } } } });
-    const rd = await post('/api/addons/read', { host_id: 'studio', path: FOLDER });
-    eq([rd.body.replaces, rd.body.settings.map((s) => [s.key, s.set])], [{ version: '1.0.0', same_source: true, says: [{ kind: 'program' }, { kind: 'tools' }, { kind: 'site', host: 'example.com' }, { kind: 'window' }] }, [['site', true], ['token', true], ['project', false]]], 'a read of a folder whose id is added says what it replaces, from the same source, what the added one asks for, and what will be kept');
-    const rp = await post('/api/addons/add', { host_id: 'studio', path: FOLDER, floors: ['gamma'] });
-    eq([rp.status, rp.body.version, rp.body.floors, rp.body.settings.map((s) => [s.key, s.set, s.value])], [200, '1.1.0', ['beta', 'alpha'], [['site', true, 'northwind.example.com'], ['token', true, undefined], ['project', false, null]]], 'replaced from the same folder: its floors and plain settings are kept, a key the new version dropped is gone, and the sensitive value is still set');
+    const SAYS = [{ kind: 'program' }, { kind: 'tools' }, { kind: 'site', host: 'example.com' }, { kind: 'window' }];
+    const sets = (r) => r.body.settings?.map((s) => [s.key, s.set]);
+    const row = async () => (await get('/api/addons')).body.addons.find((a) => a.id === 'sample');
+    // A new version with a setting gone and one added, pressed on the row.
+    const next = { version: '1.1.0', user_config: { site: { type: 'string', title: 'Site', required: true }, token: { type: 'string', title: 'Token', sensitive: true, required: true }, project: { type: 'string', title: 'Project' } }, server: { ...MAN().server, mcp_config: { env: { SITE: '${user_config.site}' } } } };
+    const rd = await sendZip(next, { again: 'sample' });
+    eq([rd.body.replaces, sets(rd)], [{ version: '1.0.0', same_source: true, says: SAYS, host_id: 'studio' }, [['site', true], ['token', true], ['project', false]]], 'a file chosen on a row that came from a file says what it replaces and where, what the added one asks for, and that every setting is kept');
+    const rp = await post('/api/addons/add', { host_id: 'studio', file: rd.body.file, again: true, floors: ['gamma'], settings: { project: 'OPS' } });
+    eq([rp.status, rp.body.version, rp.body.floors, rp.body.settings?.map((s) => [s.key, s.set, s.value]), H.ops('add').at(-1).keep], [200, '1.1.0', ['beta', 'alpha'], [['site', true, 'northwind.example.com'], ['token', true, undefined], ['project', true, 'OPS']], true], 'replaced: the host is told to keep, its floors and settings are kept, a key the new version dropped is gone, one it added is set in the same press, and the sensitive value is still set');
     eq((await get('/api/addons')).body.addons.length, 1, 'and it is still one row');
-    // Another folder that claims the id.
-    const OTHER = '/Users/someone/Downloads/sample';
-    H.folders[OTHER] = sampleFolder({ version: '9.9.9' });
-    const rd2 = await post('/api/addons/read', { host_id: 'studio', path: OTHER });
-    eq([rd2.body.replaces, rd2.body.settings.find((s) => s.key === 'token').set], [{ version: '1.1.0', same_source: false, says: [{ kind: 'program' }, { kind: 'tools' }, { kind: 'site', host: 'example.com' }, { kind: 'window' }] }, false], 'a read of another folder with that id says it is another source, and that the sensitive value will not be kept');
-    const rp2 = await post('/api/addons/add', { host_id: 'studio', path: OTHER });
-    eq([rp2.status, rp2.body.version, rp2.body.settings.map((s) => [s.key, s.set])], [200, '9.9.9', [['site', true], ['token', false], ['limit', false]]], 'replaced from another folder: the sensitive value is dropped, and the plain ones are kept');
-    // A host that says "same" for a folder the row was not added from.
-    await post('/api/addons/set', { id: 'sample', settings: { token: SECRET } });
-    eq((await get('/api/addons')).body.addons[0].settings[1].set, true, '(the value is set again)');
-    const THIRD = '/tmp/claims-the-id';
-    H.folders[THIRD] = sampleFolder({ version: '9.9.10' });
-    H.on.add0 = H.on.add;
-    H.on.add = (p) => ({ ...H.on.add0(p), same_source: true, dropped: [] });
-    await post('/api/addons/read', { host_id: 'studio', path: THIRD });
-    const forgets = H.ops('forget').length;
-    const rp3 = await post('/api/addons/add', { host_id: 'studio', path: THIRD });
+    // Another add-on's file on that row.
+    const other = await sendZip({ id: 'notes', name: 'Notes' }, { again: 'sample' });
+    eq([code(other), other.body.name], [[409, 'addon_other'], 'Notes'], 'a file of another add-on chosen on that row: addon_other, with the name of what was chosen');
+    // A file with the id, dropped on the page and not on the row.
+    const rd2 = await sendZip({ version: '9.9.9' });
+    eq([rd2.body.replaces, rd2.body.settings.find((s) => s.key === 'token').set], [{ version: '1.1.0', same_source: false, says: SAYS, host_id: 'studio' }, false], 'the same id in a file that was not chosen on the row is another source: the sensitive value will not be kept');
+    const rp2 = await post('/api/addons/add', { host_id: 'studio', file: rd2.body.file });
+    eq([rp2.status, rp2.body.version, sets(rp2), H.ops('add').at(-1).keep], [200, '9.9.9', [['site', true], ['token', false], ['limit', false]], false], 'added without `again`: the host is told not to keep, the sensitive value is dropped, and the plain ones are kept');
+    // Every way settings can come with a replace.
+    await post('/api/addons/set', { id: 'sample', settings: { token: SECRET, limit: 25 } });
+    eq((await row()).settings.map((s) => s.set), [true, true, true], '(all three are set)');
+    const bad = await post('/api/addons/add', { host_id: 'studio', file: rd2.body.file, again: true, settings: { limit: 'ten' } });
+    const before = H.ops('add').length;
+    eq([code(bad), bad.body.field, H.ops('add').length - before, (await row()).settings.map((s) => s.set)], [[400, 'bad_request'], 'limit', 0, [true, true, true]], 'a bad value on a replace: refused before the host hears of it, and nothing changed');
+    const from = H.ops().length;
+    const emptied = await post('/api/addons/add', { host_id: 'studio', file: rd2.body.file, again: true, settings: { token: '', limit: null, site: 'new.example.com' } });
+    await sleep(150);
+    eq([emptied.body.settings.map((s) => [s.key, s.set, s.value]), H.ops().slice(from).map((p) => [p.op, p.keys ?? null])], [[['site', true, 'new.example.com'], ['token', false, undefined], ['limit', false, 10]], [['add', null], ['forget', ['token']], ['sync', null]]], 'given empty, a setting is emptied, the sensitive one by the host too; given a value, it is that');
+    const given = await post('/api/addons/add', { host_id: 'studio', file: rd2.body.file, settings: { token: SECRET, site: 'northwind.example.com' } });
+    eq([given.body.settings[1].set, H.fetched.at(-1).body.values], [true, { token: SECRET }], 'and a value typed for one that is not kept is saved in the same press');
+    // The host's own note does not agree that it is the same.
+    H.sources.sample = 'elsewhere';
+    H.on.add = async (p) => { const { dropped, ...r } = await H.on.add0(p); return r; };
+    const lost = await post('/api/addons/add', { host_id: 'studio', file: rd2.body.file, again: true });
     H.on.add = H.on.add0;
-    eq([rp3.body.settings[1].set, H.ops('forget').slice(forgets).map((p) => [p.id, p.keys ?? null])], [false, [['sample', null]]], 'a host that says "same source" of a folder the row did not come from is not believed: the value is dropped, and that host is told to forget every key');
+    eq([H.ops('add').at(-1).keep, lost.body.settings[1].set], [true, false], 'a host whose own note does not agree is believed, whether or not it names what it dropped: the board said keep, and the value is not shown as kept');
+    // And one that says "same" where the board says it is not.
+    await post('/api/addons/set', { id: 'sample', settings: { token: SECRET } });
+    eq((await row()).settings[1].set, true, '(the value is set again)');
+    H.on.add = async (p) => ({ ...await H.on.add0(p), same_source: true, dropped: [] });
+    const forgets = H.ops('forget').length;
+    const rp3 = await post('/api/addons/add', { host_id: 'studio', file: rd2.body.file });
+    H.on.add = H.on.add0;
+    eq([rp3.body.settings[1].set, H.ops('forget').slice(forgets).map((p) => [p.id, p.keys ?? null])], [false, [['sample', null]]], 'a host that says "same" of a file the row was not chosen for is not believed: the value is dropped, and that host is told to forget every key');
+    // `again`, on another computer.
+    await post('/api/addons/set', { id: 'sample', settings: { token: SECRET } });
+    const AWAY = makeHost('attic', { name: 'Attic' });
+    hosts.push(AWAY);
+    await AWAY.register(); AWAY.run();
+    const mv = await post('/api/addons/add', { host_id: 'attic', file: rd2.body.file, again: true });
+    eq([mv.body.host_id, mv.body.settings[1].set, AWAY.ops('add').at(-1)?.keep, await waitFor(() => H.ops('remove').at(-1)?.id ?? null)], ['attic', false, false, 'sample'], 'added again on another computer: the value was given to the first one and does not move, and the first is told to give the add-on up');
+    const home = await post('/api/addons/add', { host_id: 'studio', file: rd2.body.file });
+    eq([home.body.host_id, home.body.settings[1].set], ['studio', false], '(and back)');
+    await AWAY.stop();
+    AWAY.says = 0; await AWAY.register();
+    assert(!dbBytes().includes(SECRET) && !log.includes(SECRET), 'and through all of it the value is in neither the database nor the log');
   }
-
   console.log('\nthe state: the first that applies, in the contract\'s order');
   {
     const code1 = async (id) => (await get('/api/addons')).body.addons?.find((a) => a.id === id)?.state;
@@ -999,14 +1334,14 @@ try {
 
   console.log('\na board that restarts, and a new run of a host');
   {
-    H.folders['/x/board-view'] = { manifest: MAN({ id: 'panel', name: 'Panel', sites: undefined, user_config: undefined, server: undefined, icon: undefined, view: { entry_point: 'view.html', scope: 'board' } }), view: '<p>panel</p>' };
-    await post('/api/addons/read', { host_id: 'studio', path: '/x/board-view' });
-    const a = await post('/api/addons/add', { host_id: 'studio', path: '/x/board-view' });
+    const PANEL = { id: 'panel', name: 'Panel', sites: undefined, user_config: undefined, server: undefined, icon: undefined, view: { entry_point: 'view.html', scope: 'board' } };
+    const a = await addZip(PANEL);
     eq([a.status, a.body.icon, a.body.says, a.body.settings, a.body.floors, a.body.view], [200, null, [{ kind: 'window' }], [], [], { scope: 'board' }], 'a view alone, for the whole board, is added with no floors named, no icon and no settings');
     await post('/api/addons/check', { id: 'panel' });
     const panel = (await get('/api/addons')).body.addons.find((x) => x.id === 'panel');
     eq([panel.state.code, panel.floors, 'needs_floor' in panel], ['ok', [], false], 'and, working on no floor, it needs none: a view for the whole board with no tools has no use for one');
     eq((await get('/api/addons/view?id=panel')).body.init.floors, [], 'and its view is told no floor\'s name');
+    const { file: beforeIt } = (await sendZip({ id: 'lost', name: 'Lost' })).body;
     await H.stop();
     await down(srv);
     srv = start();
@@ -1019,173 +1354,170 @@ try {
     H.boot = 'studio-run-2';
     await H.register();
     eq(await waitFor(() => (H.ops('sync').length - syncs === 2 ? 2 : null)), 2, 'a new run of the host is told them again');
+    eq(code(await post('/api/addons/add', { host_id: 'studio', file: beforeIt, floors: 'all' })), [409, 'file_gone'], 'a file chosen before the board restarted is not held after it: file_gone');
     // A floor renamed: the add-on follows it.
-    H.folders['/x/floor-view'] = { manifest: MAN({ id: 'lane', name: 'Lane', sites: undefined, user_config: undefined, server: undefined, icon: undefined }), view: '<p>lane</p>' };
-    await post('/api/addons/read', { host_id: 'studio', path: '/x/floor-view' });
-    await post('/api/addons/add', { host_id: 'studio', path: '/x/floor-view', floors: ['gamma'] });
+    await addZip({ id: 'lane', name: 'Lane', sites: undefined, user_config: undefined, server: undefined, icon: undefined }, { floors: ['gamma'] });
     const rn = await post('/api/admin/rename/floor', { channel: 'gamma', to: 'delta' });
     const lane = (await get('/api/addons')).body.addons.find((x2) => x2.id === 'lane');
     assert(rn.status !== 200 || JSON.stringify(lane.floors) === '["delta"]', 'an add-on on a floor that is renamed is on the floor by its new id', `rename ${rn.status} ${JSON.stringify(rn.body).slice(0, 120)}; floors ${JSON.stringify(lane.floors)}`);
     eq(rn.status, 200, '(the floor was renamed)');
   }
 
-  console.log('\nthe public list: reading one of its add-ons');
-  const J = (version = '1.0.0', over = {}) => ({ manifest: MAN({ id: 'jira', name: 'Jira', version, ...over }), icon: ICON, view: VIEW });
+
+  console.log('\nthe public list: adding one of its add-ons, in one press');
+  const J = (version = '1.0.0', over = {}) => ({ manifest: LMAN('jira', version, over), icon: ICON, view: VIEW });
   const SAYS = [{ kind: 'program' }, { kind: 'tools' }, { kind: 'site', host: 'example.com' }, { kind: 'window' }];
-  const ASKED = { id: 'jira', version: '1.0.0', size: 4096, sha256: 'a'.repeat(64) };
+  const A = 'a'.repeat(64); const B2 = 'b'.repeat(64);
   const listed = async () => (await get('/api/addons/list')).body?.list ?? [];
-  const H2 = makeHost('laptop', { name: 'Laptop', lists: true });
+  const inList = async (id = 'jira') => (await listed()).find((e) => e.id === id);
+  const addList = (id, sha256 = A, over = {}) => post('/api/addons/add', { host_id: 'studio', list: id, sha256, ...over });
+  /** The board lets its copy go when it is asked for one the list has not got: the next ask reads the list. */
+  const letGo = () => addList('nope');
+  const jiraRow = async () => (await get('/api/addons')).body.addons.find((y) => y.id === 'jira');
+  const set3 = (r) => r?.settings?.map((s2) => [s2.key, s2.set]);
+  const H2 = makeHost('laptop', { name: 'Laptop' });
   hosts.push(H2);
   {
     // (the board restarted above: it holds no copy of the index)
-    LS.index = { index: 1, addons: [ENTRY('jira'), ENTRY('future', '1.0.0', { compatibility: { orchestratinator: '>=99.0.0' } }), ENTRY('twin', '1.0.0', { name: 'panel' })] };
+    LS.index = { index: 1, addons: [ENTRY('jira'), ENTRY('future', '1.0.0', {}, { compatibility: { orchestratinator: '>=99.0.0' } }), ENTRY('twin', '1.0.0', {}, { name: 'panel' })] };
     H.listed.jira = J();
-    let hits = LS.hits.length;
-    let reads = H.ops('read').length;
-    const old = await post('/api/addons/read', { host_id: 'studio', list: 'jira' });
-    eq([code(old), old.body.computer, LS.hits.length - hits, H.ops('read').length - reads], [[409, 'host_old'], 'Studio Mac', 0, 0], 'a host that says `addons: 1` and not `addons_list`: 409 host_old with its name, and neither the list nor the host is asked');
-    eq(code(await post('/api/addons/add', { host_id: 'studio', list: 'jira', floors: 'all' })), [409, 'host_old'], 'and the same for an add');
-    eq((await get('/api/addons')).body.can_add.find((h) => h.host_id === 'studio'), { host_id: 'studio', name: 'Studio Mac' }, 'can_add says nothing of the list for that host');
-    H.lists = true;
-    await H.register();
     await H2.register(); H2.run();
-    eq((await get('/api/addons')).body.can_add.filter((h) => h.host_id === 'studio' || h.host_id === 'laptop').map((h) => [h.host_id, h.list]).sort(), [['laptop', true], ['studio', true]], 'and `list: true` once each says `addons_list`: a page draws the list\'s Add only for such a computer');
-    eq([(await post('/api/addons/read', { host_id: 'studio', list: 'Jira/../x' })).body, (await post('/api/addons/read', { host_id: 'studio', list: 7 })).body?.field, (await post('/api/addons/read', { list: 'jira' })).body?.field], [{ error: 'bad_request', code: 'bad_request', field: 'list' }, 'list', 'host_id'], '`list` that is not an id is 400 bad_request, and so is a new one with no computer named');
-    // What the request says of the entry is not what the host is told.
-    const r = await post('/api/addons/read', { host_id: 'studio', list: 'jira', url: 'http://198.51.100.7/jira.tgz', path: '/etc', version: '6.6.6', size: 1, sha256: 'f'.repeat(64), archive: 'x.tgz' });
-    eq([r.status, Object.keys(r.body ?? {})], [200, ['id', 'name', 'version', 'description', 'author', 'icon', 'says', 'settings', 'view', 'replaces', 'host_id', 'computer']], 'POST /api/addons/read with `list`: a folder\'s answer, and which computer fetched it');
-    eq([r.body.id, r.body.version, r.body.says, r.body.replaces, r.body.host_id, r.body.computer, LS.hits.length - hits], ['jira', '1.0.0', SAYS, null, 'studio', 'Studio Mac', 1], 'what the archive\'s own manifest says, from the computer asked; the index was read once for it');
-    const told = H.ops('read').at(-1);
-    eq([Object.keys(told ?? {}).sort(), told?.list], [['list', 'op', 'req'], ASKED], 'the host is told the id, version, size and sha256 of the board\'s own copy of the index, and nothing the request said: no address, no path');
+    eq((await get('/api/addons')).body.can_add.filter((h) => h.host_id === 'studio' || h.host_id === 'laptop').map((h) => Object.keys(h)), [['host_id', 'name'], ['host_id', 'name']], 'can_add says nothing of the list: a computer that runs add-ons adds from it');
+    let hits = LS.hits.length;
+    let adds = H.ops('add').length;
+    for (const [body, field] of [[{ host_id: 'studio', list: 'Jira/../x', sha256: A }, 'list'], [{ host_id: 'studio', list: 7, sha256: A }, 'list'], [{ host_id: 'studio', list: 'jira' }, 'sha256'], [{ host_id: 'studio', list: 'jira', sha256: 'x' }, 'sha256'], [{ list: 'jira', sha256: A }, 'host_id'], [{ host_id: 'studio', list: 'jira', sha256: A, again: true }, 'again']]) {
+      const r = await post('/api/addons/add', body);
+      eq([code(r), r.body.field], [[400, 'bad_request'], field], `an add from the list with no usable ${field}: bad_request, naming it`);
+    }
+    eq([code(await post('/api/addons/add', { host_id: 'old-mac', list: 'jira', sha256: A, floors: 'all' })), LS.hits.length - hits, H.ops('add').length - adds], [[409, 'host_old'], 0, 0], 'a computer that runs no add-ons: host_old. Through all of these the list was asked nothing, and neither was a computer');
 
     console.log('\nthe public list: each refusal');
-    hits = LS.hits.length; reads = H.ops('read').length;
-    const gone = await post('/api/addons/read', { host_id: 'studio', list: 'nope' });
-    eq([code(gone), LS.hits.length - hits, H.ops('read').length - reads], [[409, 'list_gone'], 1, 0], 'an id the list does not hold: the index is read again for this ask, then 409 list_gone, and no host is asked');
+    hits = LS.hits.length;
+    const gone = await letGo();
+    eq([code(gone), LS.hits.length - hits, H.ops('add').length - adds], [[409, 'list_gone'], 1, 0], 'an id the list does not hold: the index is read, then 409 list_gone, and no host is asked');
     await listed();
     eq(LS.hits.length - hits, 2, 'and the board let its copy go: the list opened next is read again');
+    // Another version than the one that was on the screen.
+    const changed = await addList('jira', B2, { floors: 'all' });
+    eq([code(changed), changed.body.entry, H.ops('add').length - adds], [[409, 'list_changed'], await inList(), 0], 'a sum that is not the entry\'s now: 409 list_changed with the entry as the list draws it, and no host is asked');
+    // The board's own reasons, before anything is fetched.
+    const future = await addList('future', A, { floors: 'all' });
+    const twin = await addList('twin', A, { floors: 'all' });
+    eq([code(future), future.body.needs, code(twin), twin.body.name], [[409, 'addon_needs_board'], '99.0.0', [409, 'addon_name_taken'], 'panel'], 'one that needs a later board, and one named as an added one is: refused from the entry');
+    const nf = await addList('jira', A);
+    const ns = await addList('jira', A, { floors: 'all', settings: { limit: 'ten', token: SECRET } });
+    eq([nf.body.field, code(ns), ns.body.field, H.ops('add').length - adds], ['floors', [400, 'bad_request'], 'limit', 0], 'so are one with no floors and one with a bad setting, and nothing has been fetched for any of them');
     for (const [codeSaid, detail, computer] of [['list_mismatch', 'The download does not have the sha256 the list gives.', undefined], ['list_unreachable', 'The list answered 404.', 'Studio Mac']]) {
       H.listed.jira = () => ({ ok: false, error: codeSaid, detail });
       hits = LS.hits.length;
-      const no = await post('/api/addons/read', { host_id: 'studio', list: 'jira' });
-      eq([code(no), no.body.detail, no.body.computer, LS.hits.length - hits], [[409, codeSaid], detail, computer, 0], `the host answers ${codeSaid}: 409 ${codeSaid}${computer ? ', with the computer that could not fetch it' : ', and no computer named'}`);
+      const no = await addList('jira', A, { floors: 'all' });
+      eq([code(no), no.body.detail, no.body.computer, LS.hits.length - hits, await jiraRow() ?? null], [[409, codeSaid], detail, computer, 0, null], `the host answers ${codeSaid}: 409 ${codeSaid}${computer ? ', with the computer that could not fetch it' : ', and no computer named'}, and no row`);
       await listed();
       eq(LS.hits.length - hits, 1, 'and the copy is let go');
     }
-    H.listed.jira = J('1.0.1');
-    hits = LS.hits.length;
-    eq([code(await post('/api/addons/read', { host_id: 'studio', list: 'jira' })), (await listed()).length, LS.hits.length - hits], [[409, 'list_mismatch'], 3, 1], 'an archive whose manifest says another version than the list: list_mismatch, and the copy is let go');
-    H.listed.jira = { manifest: { ...MAN({ id: 'jira', name: 'Jira' }), name: x(30) }, icon: ICON, view: VIEW };
-    eq(code(await post('/api/addons/read', { host_id: 'studio', list: 'jira' })), [409, 'addon_invalid'], 'an archive whose manifest is not in order: addon_invalid, as a folder\'s');
-    H.listed.jira = () => ({ ok: false, error: 'addon_host_cannot', detail: 'this host has no folder of its own to fetch into' });
-    eq(code(await post('/api/addons/read', { host_id: 'studio', list: 'jira' })), [409, 'addon_host_cannot'], 'and any refusal a folder has is sent on as it is');
-    // The board's own two reasons, before anything is fetched.
-    reads = H.ops('read').length;
-    const future = await post('/api/addons/read', { host_id: 'studio', list: 'future' });
-    const twin = await post('/api/addons/read', { host_id: 'studio', list: 'twin' });
-    eq([code(future), future.body.needs, code(twin), twin.body.name, H.ops('read').length - reads], [[409, 'addon_needs_board'], '99.0.0', [409, 'addon_name_taken'], 'panel', 0], 'one that needs a later board, and one named as an added one is: refused from the entry, and nothing is fetched');
-    // The list cannot be read when one is asked for.
-    await post('/api/addons/read', { host_id: 'studio', list: 'nope' });   // (lets the copy go)
-    LS.mode = 503;
-    const down1 = await post('/api/addons/read', { host_id: 'studio', list: 'jira' });
-    const shut = await get('/api/addons/list');
-    eq([code(down1), 'computer' in down1.body, shut.status, shut.body], [[409, 'list_unreachable'], false, 200, { list: null, code: 'list_unreachable' }], 'the board cannot reach the list: the read is 409 list_unreachable with no computer (it is not a host\'s), and the list itself is a 200 that says so');
-    LS.mode = 'ok'; LS.body = 'not an index';
-    eq([code(await post('/api/addons/read', { host_id: 'studio', list: 'jira' })), (await get('/api/addons/list')).body], [[409, 'list_invalid'], { list: null, code: 'list_invalid' }], 'and a list that is not one: list_invalid, both ways');
-    LS.body = null;
-    eq(code(await post('/api/addons/add', { host_id: 'studio', list: 'future' })), [409, 'addon_changed'], 'an add of one that was never read: 409 addon_changed');
-
-    console.log('\nthe public list: adding it, and an update');
-    H.listed.jira = J();
-    await post('/api/addons/read', { host_id: 'studio', list: 'jira' });
-    // What the host copied in is not the version that was read and shown.
+    // A host that says it added something that is not what the list said.
     H.listed.jira = J('1.0.5');
-    const moved = await post('/api/addons/add', { host_id: 'studio', list: 'jira', floors: ['alpha'] });
-    eq([code(moved), (await get('/api/addons')).body.addons.some((a) => a.id === 'jira'), await waitFor(() => H.ops('remove').at(-1)?.id ?? null)], [[409, 'addon_changed'], false, 'jira'], 'an add that comes back as another version than the one read: 409 addon_changed, no row, and the host is told to take its copy away');
+    const strict = H.on.add;
+    H.on.add = async (p) => ({ ...await strict({ ...p, manifest: validateManifest(H.listed.jira.manifest).manifest }) });
+    hits = LS.hits.length;
+    const removes = H.ops('remove').length;
+    const moved = await addList('jira', A, { floors: ['alpha'] });
+    eq([code(moved), await jiraRow() ?? null, await waitFor(() => (H.ops('remove').length > removes ? H.ops('remove').at(-1).id : null)), (await listed()).length, LS.hits.length - hits], [[409, 'list_mismatch'], null, 'jira', 3, 1], 'an add that comes back as another version than the entry\'s: 409 list_mismatch, no row, the host is told to take its copy away, and the board\'s copy of the list is let go');
+    H.on.add = strict;
+    H.listed.jira = () => ({ ok: false, error: 'addon_host_cannot', detail: 'this host has no folder of its own to fetch into' });
+    eq(code(await addList('jira', A, { floors: 'all' })), [409, 'addon_host_cannot'], 'and any refusal a file has is sent on as it is');
+    // The list cannot be read when one is asked for.
+    await letGo();
+    LS.mode = 503;
+    const down1 = await addList('jira', A, { floors: 'all' });
+    const shut = await get('/api/addons/list');
+    eq([code(down1), 'computer' in down1.body, shut.status, shut.body], [[409, 'list_unreachable'], false, 200, { list: null, code: 'list_unreachable' }], 'the board cannot reach the list: the add is 409 list_unreachable with no computer (it is not a host\'s), and the list itself is a 200 that says so');
+    LS.mode = 'ok'; LS.body = 'not an index';
+    eq([code(await addList('jira', A, { floors: 'all' })), (await get('/api/addons/list')).body], [[409, 'list_invalid'], { list: null, code: 'list_invalid' }], 'and a list that is not one: list_invalid, both ways');
+    LS.body = null;
+
+    console.log('\nthe public list: added, and an update');
     H.listed.jira = J();
-    await post('/api/addons/read', { host_id: 'studio', list: 'jira' });
-    const added = await post('/api/addons/add', { host_id: 'studio', list: 'jira', floors: ['alpha'], url: 'http://198.51.100.7/jira.tgz', path: '/etc' });
-    eq([added.status, added.body.id, added.body.version, added.body.host_id, added.body.floors], [200, 'jira', '1.0.0', 'studio', ['alpha']], 'POST /api/addons/add with `list`: the row, as a folder\'s');
-    const toldAdd = H.ops('add').at(-1);
-    eq([Object.keys(toldAdd ?? {}).sort(), toldAdd?.list, toldAdd?.expect_id], [['expect_id', 'list', 'op', 'req'], ASKED, 'jira'], 'the host is told to add the entry that was read, by the board\'s own four words for it, and no path');
+    H.state.jira = { code: 'ok' };
+    await listed();
+    hits = LS.hits.length;
+    const from = H.ops().length;
+    const added = await addList('jira', A, { floors: ['alpha'], settings: { site: 'northwind.example.com', token: SECRET }, url: 'http://198.51.100.7/jira.tgz', path: '/etc', version: '6.6.6', size: 1, archive: 'x.tgz' });
+    await sleep(150);
+    eq([added.status, added.body.id, added.body.version, added.body.host_id, added.body.floors, set3(added.body), added.body.state, LS.hits.length - hits], [200, 'jira', '1.0.0', 'studio', ['alpha'], [['site', true], ['token', true], ['limit', false]], { code: 'ok' }, 0], 'POST /api/addons/add with `list` and its sum, floors and settings: the row, as a file\'s, from the copy the page was drawn from');
+    const did = H.ops().slice(from);
+    eq([did.map((p) => p.op), Object.keys(did[0] ?? {}).sort(), did[0]?.id, did[0]?.keep, did[0]?.list, did[0]?.manifest], [['add', 'secret', 'sync'], ['id', 'keep', 'list', 'manifest', 'op', 'req'], 'jira', false, { version: '1.0.0', size: 4096, sha256: A }, validateManifest(LMAN()).manifest], 'the host is told the board\'s own copy of the entry, its manifest whole, and nothing the request said: no address, no path');
+    eq([dbBytes().includes(SECRET), log.includes(SECRET), added.text.includes(SECRET)], [false, false, false], 'and the value is in no answer, no byte of the database and nothing printed');
     const ro = new Database(DB, { readonly: true });
     eq(ro.prepare('SELECT source FROM addons WHERE id = ?').get('jira')?.source, 'list:jira', 'its source is kept as list:<id>');
     ro.close();
-    eq((await listed()).find((e) => e.id === 'jira'), { ...(await listed()).find((e) => e.id === 'jira'), added: { version: '1.0.0', host_id: 'studio' }, update: false }, 'the list says it is added, at the list\'s own version: no update');
-    await post('/api/addons/set', { id: 'jira', settings: { site: 'northwind.example.com', token: SECRET } });
-    eq((await get('/api/addons')).body.addons.find((a) => a.id === 'jira')?.settings.map((s2) => [s2.key, s2.set]), [['site', true], ['token', true], ['limit', false]], '(a plain and a sensitive setting are saved)');
+    const here = await inList();
+    eq([here?.replaces, here?.update, set3(here), here?.settings?.[1] && 'value' in here.settings[1]], [{ version: '1.0.0', same_source: true, says: SAYS, host_id: 'studio' }, false, [['site', true], ['token', true], ['limit', false]], false], 'the list says it is added, from the list and where, with its settings as they are, at the list\'s own version: no update');
     // A later version is published.
-    LS.index.addons[0] = ENTRY('jira', '1.1.0', { size: 5000, sha256: 'b'.repeat(64) });
+    const NEW = () => ENTRY('jira', '1.1.0', { size: 5000, sha256: B2 }, { sites: ['example.com', 'atlassian.net'] });
+    LS.index.addons[0] = NEW();
     hits = LS.hits.length;
-    eq([(await listed()).find((e) => e.id === 'jira')?.update, LS.hits.length - hits], [false, 0], 'inside the board\'s 10 minutes the list is not asked, so the update is not known yet');
-    const jiraRow = async () => (await get('/api/addons')).body.addons.find((x) => x.id === 'jira');
-    eq(['update' in (await jiraRow()), LS.hits.length - hits], [false, 0], 'and its row in Settings says nothing of one, and asks the list nothing');
-    await post('/api/addons/read', { host_id: 'studio', list: 'nope' });   // (lets the copy go)
-    const offered = (await listed()).find((e) => e.id === 'jira');
-    eq([offered?.version, offered?.added, offered?.update], ['1.1.0', { version: '1.0.0', host_id: 'studio' }, true], 'once the list is read again: an update, for the one added from the list');
+    eq([(await inList())?.update, 'update' in (await jiraRow()), LS.hits.length - hits], [false, false, 0], 'inside the board\'s 10 minutes the list is not asked, so the update is not known yet, in the list or on the row');
+    await letGo();
+    const offered = await inList();
+    eq([offered?.version, offered?.replaces?.version, offered?.update, offered?.sha256], ['1.1.0', '1.0.0', true, B2], 'once the list is read again: an update, for the one added from the list');
+    eq([offered?.replaces?.says, offered?.says?.filter((s2) => s2.kind === 'site').map((s2) => s2.host), set3(offered)], [SAYS, ['example.com', 'atlassian.net'], [['site', true], ['token', true], ['limit', false]]], 'it says what the added one asks for beside what this one does, and that the sensitive value will be kept');
     hits = LS.hits.length;
     eq([(await jiraRow())?.update, LS.hits.length - hits], ['1.1.0', 0], 'its row in Settings names the version, from the board\'s last read of the list: the row asks the list nothing');
     // Neither offers a press that would be refused.
-    H.lists = false; await H.register();
-    eq([(await listed()).find((e) => e.id === 'jira')?.update, 'update' in (await jiraRow())], [false, false], 'while the computer it is on does not fetch from the list: no update on the list\'s row, none on its row in Settings');
-    H.lists = true; await H.register();
-    LS.index.addons[0] = ENTRY('jira', '1.1.0', { size: 5000, sha256: 'b'.repeat(64), compatibility: { orchestratinator: '>=99.0.0' } });
-    await post('/api/addons/read', { host_id: 'studio', list: 'nope' });   // (lets the copy go)
-    const tooNew = (await listed()).find((e) => e.id === 'jira');
-    eq([tooNew?.needs, tooNew?.added?.version, tooNew?.update, 'update' in (await jiraRow())], ['99.0.0', '1.0.0', false, false], 'a newer version this board is too old for: added, what it needs, and no update in either place');
-    LS.index.addons[0] = ENTRY('jira', '1.1.0', { size: 5000, sha256: 'b'.repeat(64) });
-    await post('/api/addons/read', { host_id: 'studio', list: 'nope' });   // (lets the copy go)
-    eq([(await listed()).find((e) => e.id === 'jira')?.update, (await jiraRow())?.update], [true, '1.1.0'], '(and with the list as it was, the update is back in both)');
-    // The update is read by the computer the add-on is on, whatever is named.
+    H.says = 0; await H.register();
+    eq([(await inList())?.update, 'update' in (await jiraRow())], [false, false], 'while the computer it is on runs no add-ons: no update on the list\'s row, none on its row in Settings');
+    H.says = 1; await H.register();
+    LS.index.addons[0] = ENTRY('jira', '1.1.0', { size: 5000, sha256: B2 }, { compatibility: { orchestratinator: '>=99.0.0' } });
+    await letGo();
+    const tooNew = await inList();
+    eq([tooNew?.needs, tooNew?.replaces?.version, tooNew?.update, 'update' in (await jiraRow())], ['99.0.0', '1.0.0', false, false], 'a newer version this board is too old for: added, what it needs, and no update in either place');
+    LS.index.addons[0] = NEW();
+    await letGo();
+    eq([(await inList())?.update, (await jiraRow())?.update], [true, '1.1.0'], '(and with the list as it was, the update is back in both)');
+    // Pressed with the sum of the version that was there before.
+    const stale = await addList('jira', A);
+    eq([code(stale), stale.body.entry?.version, stale.body.entry?.sha256, (await jiraRow()).version], [[409, 'list_changed'], '1.1.0', B2, '1.0.0'], 'a page drawn before the new version presses with the old sum: list_changed, and what is added stays as it was');
+    // The update goes to the computer the add-on is on, whatever is named.
     H.listed.jira = J('1.1.0', { sites: ['example.com', 'atlassian.net'] });
-    H2.listed.jira = J('1.1.0');
-    const up1 = await post('/api/addons/read', { id: 'jira', list: 'jira', host_id: 'laptop' });
-    eq([up1.status, up1.body.host_id, up1.body.computer, H2.ops('read').length, H.ops('read').at(-1)?.list], [200, 'studio', 'Studio Mac', 0, { id: 'jira', version: '1.1.0', size: 5000, sha256: 'b'.repeat(64) }], 'POST /api/addons/read { id, list } naming another computer: it goes to the one the add-on is on, and the answer names that one');
-    eq([up1.body.replaces, up1.body.says?.filter((s2) => s2.kind === 'site').map((s2) => s2.host), up1.body.settings?.map((s2) => [s2.key, s2.set])], [{ version: '1.0.0', same_source: true, says: SAYS }, ['example.com', 'atlassian.net'], [['site', true], ['token', true], ['limit', false]]],
-      'it says what it replaces, what the added one asks for beside what this one does, and that the sensitive value will be kept');
-    const up2 = await post('/api/addons/read', { id: 'jira', list: 'jira' });
-    eq([up2.status, up2.body.host_id], [200, 'studio'], 'with no computer named at all it is the same');
-    eq([(await post('/api/addons/read', { id: 'jira', list: 'future', host_id: 'studio' })).body, code(await post('/api/addons/read', { id: 'ghost', list: 'ghost', host_id: 'studio' }))], [{ error: 'bad_request', code: 'bad_request', field: 'id' }, [404, 'addon_unknown']], '`id` that is not `list` is 400, and one that is not added 404 addon_unknown');
+    H2.listed.jira = H.listed.jira;
     const forgets = H.ops('forget').length;
-    const up3 = await post('/api/addons/add', { list: 'jira', host_id: 'laptop' });
-    const rowNow = (await get('/api/addons')).body.addons.find((a) => a.id === 'jira');
-    eq([up3.status, up3.body.version, up3.body.host_id, up3.body.floors, rowNow?.settings.map((s2) => [s2.key, s2.set, s2.value]), H2.ops('add').length, H.ops('forget').length - forgets], [200, '1.1.0', 'studio', ['alpha'], [['site', true, 'northwind.example.com'], ['token', true, undefined], ['limit', false, 10]], 0, 0],
-      'the update is added on that computer: one row still, its floors and plain setting kept, and its sensitive value still set (a later version from the list is the same source)');
-    const after = (await listed()).find((e) => e.id === 'jira');
-    eq([after?.added, after?.update], [{ version: '1.1.0', host_id: 'studio' }, false], 'and the list has no update for it');
-    eq('update' in (await jiraRow()), false, 'nor has its row in Settings');
-    eq((await jiraRow()).listed, true, 'a row added from the list says so (listed), which is how "Add again…" knows to download it');
+    const up3 = await addList('jira', B2, { host_id: 'laptop' });
+    eq([up3.status, up3.body.version, up3.body.host_id, up3.body.floors, (await jiraRow())?.settings.map((s2) => [s2.key, s2.set, s2.value]), H2.ops('add').length, H.ops('add').at(-1)?.keep, H.ops('forget').length - forgets], [200, '1.1.0', 'studio', ['alpha'], [['site', true, 'northwind.example.com'], ['token', true, undefined], ['limit', false, 10]], 0, true, 0],
+      'an update naming another computer goes to the one the add-on is on: one row still, its floors and plain setting kept, and its sensitive value still set (the list over the list is the same source)');
+    const after = await inList();
+    eq([after?.replaces?.version, after?.update, 'update' in (await jiraRow())], ['1.1.0', false, false], 'and there is no update for it, in the list or on its row');
+    eq([(await jiraRow()).listed, 'from_file' in (await jiraRow())], [true, false], 'a row added from the list says so (listed), which is how "Add again…" knows to download it');
 
-    console.log('\nthe public list: the same id from a folder, and the other way round');
-    H.folders['/x/jira'] = J('0.9.0');
-    const rf = await post('/api/addons/read', { host_id: 'studio', path: '/x/jira' });
-    eq([rf.body.replaces, rf.body.settings?.find((s2) => s2.key === 'token')?.set], [{ version: '1.1.0', same_source: false, says: [...SAYS.slice(0, 3), { kind: 'site', host: 'atlassian.net' }, SAYS[3]] }, false], 'a folder that holds the id of one added from the list is another source: its read says the sensitive value will not be kept');
-    const af = await post('/api/addons/add', { host_id: 'studio', path: '/x/jira' });
-    eq([af.status, af.body.version, af.body.settings?.map((s2) => [s2.key, s2.set])], [200, '0.9.0', [['site', true], ['token', false], ['limit', false]]], 'replaced from the folder: the sensitive value is dropped');
-    const folders = (await listed()).find((e) => e.id === 'jira');
-    eq([folders?.added, folders?.update], [{ version: '0.9.0', host_id: 'studio' }, false], 'the list shows it added, and offers no update over a folder\'s copy, older as it is');
-    eq('listed' in (await get('/api/addons')).body.addons.find((x) => x.id === folders.id), false, 'and one added from a folder has no `listed`, though the list has one of its id');
-    // One added from a folder is not on a computer by the list's word: a list read goes where it is asked.
-    const lr = await post('/api/addons/read', { host_id: 'laptop', list: 'jira' });
-    eq([lr.status, lr.body.host_id, lr.body.computer, H2.ops('read').length, lr.body.replaces?.same_source], [200, 'laptop', 'Laptop', 1, false], 'a list read of one that was added from a folder goes to the computer the request names');
+    console.log('\nthe public list: the same id from a file, and the other way round');
+    // `again` on a row that came from the list: a file is not the next version of that.
+    const OLDER = { license: 'MIT', id: 'jira', name: 'Jira', version: '0.9.0' };
+    const rf = await sendZip(OLDER, { again: 'jira' });
+    eq([rf.body.replaces?.same_source, rf.body.replaces?.version, rf.body.settings?.find((s2) => s2.key === 'token')?.set], [false, '1.1.0', false], 'a file chosen on a row that was added from the list is another source: the sensitive value will not be kept');
+    const af = await post('/api/addons/add', { host_id: 'studio', file: rf.body.file, again: true });
+    eq([af.status, af.body.version, set3(af.body), H.ops('add').at(-1).keep], [200, '0.9.0', [['site', true], ['token', false], ['limit', false]], false], 'and added, `again` and all: the sensitive value is dropped');
+    const folders = await inList();
+    eq([folders?.replaces?.same_source, folders?.update], [false, false], 'the list shows it added, and offers no update over a file\'s copy, older as it is');
+    eq(['listed' in (await jiraRow()), (await jiraRow()).from_file], [false, true], 'and its row has no `listed`, though the list has one of its id');
     await post('/api/addons/set', { id: 'jira', settings: { token: SECRET2 } });
-    eq((await get('/api/addons')).body.addons.find((a) => a.id === 'jira')?.settings[1].set, true, '(the value is set again)');
-    const back = await post('/api/addons/read', { host_id: 'studio', list: 'jira' });
-    eq([back.body.replaces?.same_source, back.body.settings?.find((s2) => s2.key === 'token')?.set], [false, false], 'and the list\'s over the folder\'s is another source too');
-    const ab = await post('/api/addons/add', { host_id: 'studio', list: 'jira' });
-    eq([ab.status, ab.body.version, ab.body.settings?.find((s2) => s2.key === 'token')?.set], [200, '1.1.0', false], 'replaced from the list: the sensitive value given to the folder\'s program is dropped');
+    eq((await jiraRow())?.settings[1].set, true, '(the value is set again)');
+    const ab = await addList('jira', B2);
+    eq([ab.status, ab.body.version, ab.body.settings?.find((s2) => s2.key === 'token')?.set, H.ops('add').at(-1).keep], [200, '1.1.0', false, false], 'replaced from the list: the sensitive value given to the file\'s program is dropped');
+    // One added from a file is not on a computer by the list's word: the list's goes where it is asked.
+    await addZip(OLDER);
+    const lr = await addList('jira', B2, { host_id: 'laptop' });
+    eq([lr.status, lr.body.host_id, H2.ops('add').length], [200, 'laptop', 1], 'the list\'s over one that was added from a file goes to the computer the request names');
     await post('/api/addons/remove', { id: 'jira' });
-    eq((await listed()).find((e) => e.id === 'jira')?.added, null, 'removed, the list shows it as not added');
-    // What a host said of the list is on its row, so a board that restarts still knows it.
+    eq((await inList())?.replaces, null, 'removed, the list shows it as not added');
+    // What a host said is on its row, so a board that restarts still knows it.
     for (const x2 of [H, H2]) await x2.stop();
     await down(srv);
     srv = start();
     assert(await up(), '(the board restarted, and no host has registered with it since)');
-    const asked = H.ops('read').length;
-    const first = await post('/api/addons/read', { host_id: 'studio', list: 'jira' });
-    eq([code(first), H.ops('read').length - asked], [[504, 'addon_host_silent'], 0], 'a board that has restarted still knows the host fetches from the list: the read is put to it (and here nobody takes it), not refused as host_old');
+    const asked = H.ops('add').length;
+    const first = await addList('jira', B2, { floors: 'all' });
+    eq([code(first), H.ops('add').length - asked], [[504, 'addon_host_silent'], 0], 'a board that has restarted still knows the host runs add-ons: the add is put to it (and here nobody takes it), not refused as host_old');
   }
-
   console.log('\nwhich computer is the board\'s own (`here`: what "this computer" on a page rests on)');
   {
     // The rule itself (own, src/updates.js), on a store that holds exactly the computers named, each seen just now.
@@ -1232,6 +1564,222 @@ try {
     eq((await heres())[0], [], 'two hosts that say an app started them: the board cannot tell which is its own, so neither');
   }
 
+  console.log('\nan add-on that is signed in to');
+  {
+    await down(srv);
+    srv = start();
+    assert(await up(), '(a board as it ships)');
+    LS.mode = 'ok';
+    LS.index = { index: 1, addons: [ENTRY('crm', '1.0.0', { featured: true }, REMOTE), ENTRY('prog')] };
+    H.listed.crm = { manifest: LMAN('crm', '1.0.0', REMOTE), icon: ICON, view: null };
+    H.listed.prog = { manifest: LMAN('prog'), icon: ICON, view: VIEW };
+    H.says = 1;
+    await H.register(); H.run();
+    const rowOf = async (id) => (await get('/api/addons')).body.addons.find((y) => y.id === id);
+    const crmRow = () => rowOf('crm');
+    const press = (id = 'crm', headers) => post('/api/addons/signin', { id }, headers);
+    const tell = (state, id = 'crm') => H.send([{ type: 'addon-state', id, state }]);
+    const seenNow = (r) => [r?.state, r?.signin, r?.signin_error ?? null];
+    // What only the host may ever have: the page's address, the code that comes back, a token.
+    const HELD = ['https://auth.example.com/authorize?state=St4te-NEVER-KEPT', 'c0de-NEVER-KEPT', 't0ken-NEVER-KEPT'];
+    const more = { url: HELD[0], authorize_url: HELD[0], code_returned: HELD[1], access_token: HELD[2], refresh_token: HELD[2], detail: HELD.join(' '), signin: { token: HELD[2] } };
+    H.state.crm = { code: 'needs_sign_in', signed_in: false };
+    H.on.signin = () => ({ ok: true, open: true });
+
+    // Before it is added.
+    const l = (await get('/api/addons/list')).body.list;
+    const [crm, prog] = ['crm', 'prog'].map((id) => l.find((e) => e.id === id));
+    eq([crm.signin, crm.says, crm.settings, crm.asks_floors, crm.view, 'signin' in prog], [true, [{ kind: 'tools' }, { kind: 'site', host: 'example.com', sure: true }], [], true, null, false], 'the list says it is signed in to (`signin`), runs no program and is sure of its sites; one with a program says no such thing');
+    eq([crm.featured, prog.featured], [true, false], 'and `featured` is what the index says of each');
+    const fr = await sendFile(zipOf([...entriesOf(filesOf({ ...REMOTE, id: 'crmfile', name: 'Crm file' })), { name: 'connector.js', data: CONNECTOR }]));
+    eq([fr.status, fr.body.signin, fr.body.says], [200, true, crm.says], 'one chosen as a zip says the same');
+    const near = await sendZip({ ...REMOTE, server: { ...REMOTE.server, url: 'http://127.0.0.1:9/mcp' } });
+    eq([code(near), /^server\.url /.test(near.body.detail ?? '')], [[409, 'addon_invalid'], true], 'one on this computer\'s own http is refused');
+
+    // What is refused before anything is asked of anybody.
+    let n = H.ops().length;
+    const wrong = await addList('crm', A, { floors: 'all', signin: 'yes' });
+    const prg = await addList('prog', A, { floors: 'all', signin: true });
+    eq([code(wrong), wrong.body.field, code(prg), prg.body.field], [[400, 'bad_request'], 'signin', [400, 'bad_request'], 'signin'], '`signin` that is not true or false, and `signin` for one that has a program: bad_request, naming it');
+    const farAdd = await post('/api/addons/add', { host_id: 'studio', list: 'crm', sha256: A, floors: 'all', signin: true }, sign());
+    eq([code(farAdd), await crmRow() ?? null, H.ops().length - n], [[403, 'host_not_yours'], null, 0], 'the owner through the service: an add that signs in is refused whole, and no computer is asked');
+
+    // One press: added, and its page opening.
+    n = H.ops().length;
+    const added = await addList('crm', A, { floors: ['alpha'], signin: true });
+    const did = H.ops().slice(n);
+    eq([did.map((p) => p.op), Object.keys(did.at(-1) ?? {}).sort(), did.at(-1)?.id], [['add', 'sync', 'signin'], ['id', 'op', 'req'], 'crm'], 'an add with `signin`: the computer adds it, is told its rows, and is then asked to sign in, by its id alone');
+    eq([added.status, added.body.id, ...seenNow(added.body), 'unsaved' in added.body], [200, 'crm', { code: 'signing_in' }, { signed_in: false }, null, false], 'and the answer is its row, signing in');
+    eq((await get('/api/addons')).body.addons.filter((y) => 'signin' in y).map((y) => y.id), ['crm'], 'no other row has a `signin`');
+    await tell({ code: 'needs_sign_in', signed_in: false, denied: true });
+    eq(seenNow(await crmRow()), [{ code: 'needs_sign_in' }, { signed_in: false }, null], 'the person said no at the service: not signed in, and no error');
+    const again = await press();
+    eq([again.status, again.body.id, ...seenNow(again.body)], [200, 'crm', { code: 'signing_in' }, { signed_in: false }, null], 'POST /api/addons/signin: its row, signing in');
+    eq([(await press()).body.state, H.ops('signin').length], [{ code: 'signing_in' }, 3], 'pressed while one stands: the computer is asked again, which opens the same page');
+
+    // Signed in, by a host that says more than it should.
+    answers.length = 0;
+    await tell({ code: 'ok', signed_in: true, ...more });
+    eq(seenNow(await crmRow()), [{ code: 'ok' }, { signed_in: true }, null], 'accepted: ok, and signed in');
+    await tell({ code: 'needs_sign_in', signed_in: false, said: HELD[0], ...more, signin_error: { code: 'failed', host: HELD[0], said: HELD[1], ...more } });
+    eq(seenNow(await crmRow()), [{ code: 'needs_sign_in' }, { signed_in: false }, { code: 'failed' }], 'a state that carries an address, a code and a token: a code is what is kept of it');
+    H.on.signin = () => ({ ok: false, error: 'site_not_named', host: 'Login.Example.org', ...more });
+    const led = await press();
+    eq([led.status, ...seenNow(led.body)], [200, { code: 'needs_sign_in' }, { signed_in: false }, { code: 'site_not_named', host: 'login.example.org' }], 'a computer that would not open the page: 200, its row, with why and the host that was tried');
+    await get('/api/floor'); await get('/api/addons/list');
+    eq([answers.some((t) => t.includes('login.example.org')), answers.some((t) => t.includes('NEVER-KEPT')), dbBytes().includes('NEVER-KEPT'), log.includes('NEVER-KEPT')], [true, false, false, false], 'and none of the three is in an answer, in a byte of the database or in anything printed');
+
+    // How long what went wrong stands.
+    await tell({ code: 'needs_sign_in', signed_in: 'yes' });
+    eq(seenNow(await crmRow()), [{ code: 'needs_sign_in' }, { signed_in: false }, { code: 'site_not_named', host: 'login.example.org' }], 'a later state that says nothing of it leaves it; and only `true` is signed in');
+    await tell({ code: 'ok', signed_in: true });
+    eq(seenNow(await crmRow()), [{ code: 'ok' }, { signed_in: true }, null], 'signed in, it is gone');
+    const ended = [];
+    for (const error of ['stopped', 'denied', 'timeout', 'off', 'addon_none']) { H.on.signin = () => ({ ok: false, error }); ended.push(seenNow((await press()).body)); }
+    eq(ended, Array(5).fill([{ code: 'ok' }, { signed_in: true }, null]), 'one that a person or its time ended is no fault, and is not said as one');
+    H.on.signin = () => ({ ok: false, error: 'something new', host: HELD[0] });
+    const other = await press();
+    eq(seenNow(other.body), [{ code: 'ok' }, { signed_in: true }, { code: 'failed' }], 'signing in again on one that is well, and a word the board does not know: failed, with no host, and the row stays well and signed in');
+    let during = null;
+    H.on.signin = async () => { during = await crmRow(); return { ok: true, open: true }; };
+    const well = await press();
+    eq([seenNow(during), seenNow(well.body)], [[{ code: 'ok' }, { signed_in: true }, null], [{ code: 'ok' }, { signed_in: true }, null]], 'the press is what clears it, before the computer has answered; and while somebody signs in again a well row\'s state does not change');
+    await tell({ code: 'ok', signed_in: true, signin_error: { code: 'unreachable', host: 'auth.example.com' } });
+    eq(seenNow(await crmRow()), [{ code: 'ok' }, { signed_in: true }, { code: 'unreachable', host: 'auth.example.com' }], 'one that went wrong again on a well row: said, and the row is still well');
+    await tell({ code: 'ok', signed_in: 'no', signin_error: { code: 'made-up' } });
+    await tell({ code: 'signed-out', signed_in: false });
+    eq(seenNow(await crmRow()), [{ code: 'ok' }, { signed_in: true }, { code: 'unreachable', host: 'auth.example.com' }], 'what is not true or false, a code that is not one and a state that is not one change nothing');
+    await H2.register();
+    await H2.send([{ type: 'addon-state', id: 'crm', state: { code: 'needs_sign_in', signed_in: false } }]);
+    eq((await crmRow()).signin, { signed_in: true }, 'nor does another computer\'s word on it');
+
+    // Who is refused, and when nobody is asked.
+    n = H.ops('signin').length;
+    eq([code(await press('crm', sign())), code(await press('nobody')), code(await post('/api/addons/signin', {}))], [[403, 'host_not_yours'], [404, 'addon_unknown'], [400, 'bad_request']], 'through the service, the owner too: 403 host_not_yours. An id no row has: addon_unknown. None: bad_request');
+    await addList('prog', A, { floors: 'all' });
+    const no = await press('prog');
+    eq([code(no), no.body.field], [[400, 'bad_request'], 'id'], 'one with a program has nothing to sign in to: bad_request');
+    await tell({ code: 'needs_sign_in', signed_in: false }, 'prog');
+    eq([(await rowOf('prog')).state, 'signin' in (await rowOf('prog'))], [{ code: 'ok' }, false], 'nor is a host\'s word taken that it needs to be');
+    await post('/api/addons/set', { id: 'crm', on: false });
+    const off = await press();
+    eq([off.status, off.body.state], [200, { code: 'off' }], 'one that is off: its row as it is');
+    await post('/api/addons/set', { id: 'crm', on: true });
+    H.says = 0; await H.register();
+    const old = await press();
+    eq([code(old), old.body.computer], [[409, 'host_old'], 'Studio Mac'], 'its computer runs no add-ons now: host_old, naming it');
+    H.says = 1; await H.register();
+    eq(H.ops('signin').length - n, 0, 'and through all of these no computer was asked');
+
+    // Added, and the sign-in does not start: the add stands.
+    const anew = async (over = {}) => { await post('/api/addons/remove', { id: 'crm' }); return addList('crm', A, { floors: ['alpha'], ...over }); };
+    H.state.crm = { code: 'ok' };
+    n = H.ops('signin').length;
+    const plain = await anew();
+    eq([plain.status, plain.body.signin, 'signin_error' in plain.body, H.ops('signin').length - n], [200, { signed_in: false }, false, 0], 'removed and added with no `signin`: nothing of the one before is on it, and no page is opened');
+    H.state.crm = { code: 'needs_sign_in' };
+    H.on.signin = () => ({ ok: false, error: 'no_browser' });
+    const none = await anew({ signin: true });
+    eq([none.status, ...seenNow(none.body), (await crmRow())?.signin_error], [200, { code: 'needs_sign_in' }, { signed_in: false }, { code: 'no_browser' }, { code: 'no_browser' }], 'an add whose sign-in did not start: 200, the row, and why; the row is there');
+    let late = null;
+    H.on.signin = (p) => { late = p.req; return null; };
+    const unheard = await anew({ signin: true });
+    eq([unheard.status, ...seenNow(unheard.body)], [200, { code: 'needs_sign_in' }, { signed_in: false }, null], 'a computer that never says: the add stands as it is');
+    eq(code(await press()), [504, 'addon_host_silent'], 'and a press alone is 504 addon_host_silent');
+    await H.send([{ type: 'addon', req: late, op: 'signin', ok: false, error: 'unreachable', host: 'auth.example.com' }]);
+    eq((await crmRow()).signin_error, { code: 'unreachable', host: 'auth.example.com' }, 'whose answer is kept when it does come');
+
+    // An update that makes a program's add-on one that is signed in to, and one back.
+    H.on.signin = () => ({ ok: true, open: true });
+    H.state.prog = { code: 'ok' };
+    await post('/api/addons/set', { id: 'prog', settings: { site: 'northwind.example.com', token: SECRET } });
+    const WITH = { ...REMOTE, view: MAN().view, user_config: MAN().user_config };
+    const swapTo = async (id, version, man, state) => {
+      LS.index.addons = [ENTRY('crm', '1.0.0', {}, REMOTE), ENTRY(id, version, { sha256: B2 }, man)];
+      H.listed[id] = { manifest: LMAN(id, version, man), icon: ICON, view: VIEW };
+      H.state[id] = state;
+      await letGo();
+      return addList(id, B2);
+    };
+    const over = await swapTo('prog', '1.1.0', WITH, { code: 'needs_sign_in', signed_in: false });
+    eq([over.status, over.body.version, ...seenNow(over.body), over.body.settings?.map((y) => [y.key, y.set, y.value]), over.body.all_floors, H.ops('add').at(-1).keep], [200, '1.1.0', { code: 'needs_sign_in' }, { signed_in: false }, null, [['site', true, 'northwind.example.com'], ['token', true, undefined], ['limit', false, 10]], true, true],
+      'the list\'s next version is signed in to: it needs a sign-in, and its settings, its sensitive value and its floors are kept, as over any version of the same source');
+    await tell({ code: 'ok', signed_in: true }, 'prog');
+    const back = await swapTo('prog', '1.2.0', {}, { code: 'ok' });
+    eq([back.body.version, back.body.state, 'signin' in back.body, back.body.settings?.[1].set], ['1.2.0', { code: 'ok' }, false, true], 'and the one after has a program again: no `signin` on its row, and its value still kept');
+    await tell({ code: 'needs_sign_in', signed_in: false, signin_error: { code: 'failed' } }, 'prog');
+    const late2 = await rowOf('prog');
+    eq([late2.state, 'signin_error' in late2], [{ code: 'ok' }, false], 'a sign-in of the version before that ends only now changes nothing');
+    // From another source: nothing it had is this one's.
+    const fz = await sendZip({ ...WITH, id: 'prog', name: 'Prog', license: 'MIT' });
+    H.state.prog = { code: 'needs_sign_in' };
+    const ff = await post('/api/addons/add', { host_id: 'studio', file: fz.body.file });
+    eq([ff.status, ...seenNow(ff.body), ff.body.settings?.[1].set, H.ops('add').at(-1).keep], [200, { code: 'needs_sign_in' }, { signed_in: false }, null, false, false], 'one from a file over it: not signed in, and the sensitive value is dropped');
+    H.state.crmfile = { code: 'needs_sign_in' };
+    const cf = await addZip({ ...REMOTE, id: 'crmfile', name: 'Crm file' }, { floors: 'all', signin: true });
+    eq([cf.body.state, H.files.at(-1).body.files?.map((f) => f.name)], [{ code: 'signing_in' }, ['addon.json', 'icon.svg']], 'a file\'s takes `signin` as the list\'s does, and the computer is handed no connector');
+
+    // The host put files in place over a row's and the board will not keep them: it says the row's state again only when told its rows.
+    const add0 = H.on.add;
+    H.on.add = async (p) => ({ ...await add0(p), manifest: MAN({ ...REMOTE, id: 'crmfile', name: 'Crm file', description: 'Another.' }) });
+    H.state.crmfile = { code: 'not_answering' };
+    n = H.ops().length;
+    const swapped = await addZip({ ...REMOTE, id: 'crmfile', name: 'Crm file', version: '1.0.1' });
+    const then = await waitFor(async () => { const y = await rowOf('crmfile'); return y.state.code === 'not_answering' ? y.version : null; });
+    eq([code(swapped), H.ops().slice(n).map((p) => p.op), then], [[409, 'addon_invalid'], ['add', 'sync'], '1.0.0'], 'an add over a row that comes back as something else: refused, the row stands, nothing is taken away, and the computer is told its rows, so the state is what is there now');
+    H.on.add = add0;
+
+    for (const id of ['crm', 'prog', 'crmfile']) await post('/api/addons/remove', { id });
+    await H.stop();
+
+    // A suite's stand-in for a service, on a board that has been told to take one.
+    await down(srv);
+    srv = start({ ORCH_ADDON_REMOTE_LOCAL: '1' });
+    assert(await up(), '(a board started with ORCH_ADDON_REMOTE_LOCAL=1)');
+    await H.register(); H.run();
+    H.state.crmfile = { code: 'needs_sign_in' };
+    H.on.add = (p) => ({ ok: true, manifest: p.manifest, icon: ICON, view: null, sizes: { connector: null }, same_source: false, dropped: [] });
+    const nr = await addZip({ ...REMOTE, server: { ...REMOTE.server, url: 'http://127.0.0.1:9/mcp' }, id: 'crmfile', name: 'Crm file' }, { floors: 'all' });
+    eq([nr.status, nr.body.state], [200, { code: 'needs_sign_in' }], 'one whose service is on http://127.0.0.1 is taken there, for a suite with a stand-in');
+    H.on.add = add0;
+    await post('/api/addons/remove', { id: 'crmfile' });
+    await H.stop();
+  }
+
+  console.log('\nan add-on at its largest, all the way to its row');
+  {
+    await down(srv);
+    srv = start();
+    assert(await up(), '(a board as it ships)');
+    await H.register(); H.run();
+    // Every byte of it one that JSON writes as two: 4 MB of window is 8 MB in what the computer sends back.
+    const wide = { ...filesOf({ id: 'wide', name: 'Wide' }), 'connector.js': x(4 * 1024 * 1024), 'view.html': x(4 * 1024 * 1024, '"') };
+    const f = await sendFile(zipOf(entriesOf(wide)));
+    const r = await post('/api/addons/add', { host_id: 'studio', file: f.body.file, floors: 'all' });
+    const v = await get('/api/addons/view?id=wide');
+    eq([f.status, r.status, r.body.version, v.body?.html?.length], [200, 200, '1.0.0', viewHtml(wide['view.html']).length], 'a connector and a view of 4 MB each: chosen, fetched by the computer, added, and the view read back whole');
+    const heavy = await fetch(`${B}/api/host/events`, { method: 'POST', headers: { ...HOSTKEY, ...sign() }, body: JSON.stringify({ host_id: 'far-mac', events: [], pad: x(5 * 1024 * 1024) }) });
+    assert(heavy.status === 413, 'a computer that came through the service, which has no add-ons, may still say no more than the 4 MB it could', heavy.status);
+    await post('/api/addons/remove', { id: 'wide' });
+    await H.stop();
+  }
+
+  console.log('\na chosen file, and the files of an add, are held for a time and no longer');
+  {
+    await down(srv);
+    srv = start({ ORCH_ADDON_FILE_KEEP_MS: '1500', ORCH_ADDON_FILE_TAKE_MS: '300' });
+    assert(await up(), '(a board that holds them 1.5 s and 0.3 s, an hour and a minute when it ships)');
+    await H.register(); H.run();
+    const { file } = (await sendZip({ id: 'brief', name: 'Brief' })).body;
+    const add0 = H.on.add;
+    H.on.add = async (p) => { await sleep(500); return add0(p); };
+    eq([code(await post('/api/addons/add', { host_id: 'studio', file, floors: 'all' })), H.files.at(-1)?.status], [[409, 'file_gone'], 404], 'a host that comes for the files after the take\'s time finds none, and the page is told to send the file again');
+    H.on.add = add0;
+    await sleep(1600);
+    const n = H.ops('add').length;
+    eq([code(await post('/api/addons/add', { host_id: 'studio', file, floors: 'all' })), H.ops('add').length - n], [[409, 'file_gone'], 0], 'and past its own time the file is not held: file_gone, and no host is asked');
+    await H.stop();
+  }
   console.log('\nthe public list: read once a day by the boards people run, while an add-on from it is there');
   {
     const saved = () => { const d = new Database(DB, { readonly: true }); const v = d.prepare(`SELECT value FROM settings WHERE key = 'addons.list'`).get()?.value; d.close(); return v ? JSON.parse(v) : null; };
@@ -1247,9 +1795,11 @@ try {
     assert((await get('/api/addons')).body.addons.length > 0, '(add-ons from a folder are there, and none from the list)');
     await sleep(2600);
     eq(LS.hits.length, 0, 'none added from the list: a board in a container asks the list nothing, whatever the clock says');
+    assert((await get('/api/addons')).body.addons.length > 0, '(add-ons from a file are there, and none from the list)');
+    await sleep(2600);
+    eq(LS.hits.length, 0, 'none added from the list: a board in a container asks the list nothing, whatever the clock says');
     H.listed.jira = J();
-    eq(code(await post('/api/addons/read', { host_id: 'studio', list: 'jira' })), [200, null], '(one of the list\'s is read)');
-    const put = await post('/api/addons/add', { host_id: 'studio', list: 'jira', floors: ['alpha'] });
+    const put = await addList('jira', A, { floors: ['alpha'] });
     eq(code(put), [200, null], '(one is added from the list)');
     LS.index.addons[0] = ENTRY('jira', '1.1.0', { size: 5000, sha256: 'b'.repeat(64) });
     eq(await waitFor(async () => (await jiraNow())?.update ?? null, 8000), '1.1.0', 'one added, and a later version published: its row names it, and nobody opened the list');
@@ -1273,8 +1823,9 @@ try {
     // The list no longer has what somebody presses: nothing is offered from that copy.
     await again(BOX);
     LS.index = { index: 1, addons: [ENTRY('notes', '1.0.0')] };
-    const pressed = await post('/api/addons/read', { id: 'jira', list: 'jira', host_id: 'studio' });
+    const pressed = await addList('jira', B2);
     eq([code(pressed), 'update' in (await jiraNow()), saved()], [[409, 'list_gone'], false, null], 'an update pressed after its add-on left the list: list_gone, the row offers nothing, and nothing of that read is kept');
+    eq(log.split('\n').filter((l) => /add-ons (GET|POST) .* failed/.test(l)), [], 'through the whole suite no add-on route has failed of the board\'s own fault');
     await post('/api/addons/remove', { id: 'jira' });
   }
 } finally {

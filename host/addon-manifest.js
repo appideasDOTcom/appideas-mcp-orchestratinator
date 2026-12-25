@@ -19,16 +19,22 @@ export const MANIFEST_VERSION = 1;
 
 const MB = 1024 * 1024;
 const LIMITS = {
-  connector: MB, view: MB, icon: 20 * 1024,
-  id: 24, name: 24, description: 80, author: 40, sites: 4, settings: 8, key: 64,
+  connector: 4 * MB, view: 4 * MB, icon: 20 * 1024,
+  id: 24, name: 40, description: 160, author: 40, sites: 4, settings: 8, key: 64,
   title: 24, settingDescription: 120, options: 12, option: 40, value: 500, helpLabel: 30,
   tools: 40, tool: 40, env: 16, envValue: 500, url: 300, file: 64,
+  scopes: 24, scope: 100,
 };
 
 const ID = /^[a-z][a-z0-9-]{0,23}$/;
 const VERSION = /^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$/;
 const KEY = /^[A-Za-z0-9_-]{1,64}$/;
 const TOOL = /^[a-z0-9_]{1,40}$/;
+// A service names its own tools and an add-on's author cannot rename them,
+// so a remote server's may have upper case letters and hyphens too.
+const REMOTE_TOOL = /^[A-Za-z0-9_-]{1,40}$/;
+/** A scope token (RFC 6749, section 3.3): printable ASCII with no space, quote or backslash. */
+const SCOPE = /^[\x21\x23-\x5b\x5d-\x7e]{1,100}$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const REF = /\$\{user_config\.([^}]*)\}/g;
@@ -60,6 +66,7 @@ const KNOWN = {
   compatibility: ['orchestratinator'],
   setting: ['type', 'title', 'description', 'required', 'default', 'options', 'sensitive', 'help_url', 'help_label'],
   server: ['type', 'entry_point', 'mcp_config', 'tools', 'check_tool'],
+  remote: ['type', 'url', 'scopes', 'tools'],
   mcp_config: ['env'],
   view: ['entry_point', 'scope'],
 };
@@ -89,6 +96,26 @@ function httpsUrl(v, what) {
   try { u = new URL(s); } catch { /* said below */ }
   if (!u || u.protocol !== 'https:' || !hostOfSite(u.hostname) || u.username || u.password) return { fault: `${what} is not an https address.` };
   return { value: s };
+}
+
+/**
+ * The address of a service's own MCP server: https, with no user or
+ * fragment, at a host `sites` covers. It may have a query: a service can
+ * take which tools it lists from one. `local` lets http://127.0.0.1 through
+ * for a suite's stand-in; the caller says it from its own environment, since
+ * this file reads nothing but its arguments, and nothing in a manifest can.
+ */
+function remoteUrl(v, sites, local) {
+  const what = 'server.url';
+  if (v === undefined || v === null) return { fault: `${what} is missing.` };
+  if (local && typeof v === 'string' && /^http:\/\/127\.0\.0\.1(:[0-9]{1,5})?([/?][^#\s]*)?$/.test(v)) return { value: v };
+  const url = httpsUrl(v, what);
+  if (url.fault) return url;
+  // By the text and not URL.hash, which is empty for a "#" with nothing after it.
+  if (url.value.includes('#')) return { fault: `${what} has a fragment in it.` };
+  const { hostname } = new URL(url.value);
+  if (!sites.some((s) => siteCovers(s, hostname))) return { fault: `${what} is at ${hostname}, which sites does not name.` };
+  return url;
 }
 
 /** A file's name in the add-on's own folder: no folder in it, ending as `ends` says. */
@@ -190,8 +217,10 @@ function valueFault(setting, value) {
  * back is the normalised one: known fields only, in one order, text trimmed.
  * A field this version does not know is dropped here without a word, as the
  * contract says the board does; strictFaults names them for the public list.
+ *
+ * `local` is for a suite's stand-in service (remoteUrl).
  */
-export function validateManifest(obj, sizes) {
+export function validateManifest(obj, sizes, { local = false } = {}) {
   const bad = (fault) => ({ ok: false, fault });
   if (!isObject(obj)) return bad('addon.json is not a JSON object.');
   if (obj.manifest_version !== MANIFEST_VERSION) return bad(`manifest_version is not ${MANIFEST_VERSION}.`);
@@ -264,6 +293,9 @@ export function validateManifest(obj, sizes) {
       // manifest writes it in. And "__proto__" is not a key an object keeps.
       if (/^[0-9]+$/.test(key)) return bad(`A user_config key, "${key}", is digits alone, which cannot keep its place in the order.`);
       if (key === '__proto__') return bad('A user_config key cannot be "__proto__".');
+      // What the host keeps for itself is under such a key, beside the
+      // sensitive settings (the sign-in, host/addon-signin.js).
+      if (key.startsWith('_')) return bad(`A user_config key, "${key}", starts with an underscore.`);
       const setting = settingOf(key, obj.user_config[key]);
       if (setting.fault) return bad(setting.fault);
       config[key] = setting.value;
@@ -274,10 +306,36 @@ export function validateManifest(obj, sizes) {
   if (obj.server !== undefined) {
     const s = obj.server;
     if (!isObject(s)) return bad('server is not an object.');
-    if (s.type !== 'node') return bad('server.type is not "node".');
-    const entry = fileName(s.entry_point, 'server.entry_point', ['.js', '.cjs', '.mjs']);
-    if (entry.fault) return bad(entry.fault);
-    const server = { type: 'node', entry_point: entry.value };
+    if (s.type !== 'node' && s.type !== 'remote') return bad('server.type is not "node" or "remote".');
+    const remote = s.type === 'remote';
+    const server = { type: s.type };
+    if (remote) {
+      // Refused and not dropped: an author who wrote one of these thinks a
+      // program of theirs runs, or that something of theirs is asked.
+      for (const k of ['entry_point', 'mcp_config', 'check_tool']) if (s[k] !== undefined) return bad(`server.${k} does not go with a "remote" server.`);
+      if (!m.sites) return bad('sites is missing, and an add-on with a "remote" server has to name every site it goes to.');
+      const url = remoteUrl(s.url, m.sites, local);
+      if (url.fault) return bad(url.fault);
+      server.url = url.value;
+      if (s.scopes !== undefined) {
+        if (!Array.isArray(s.scopes) || !s.scopes.length) return bad('server.scopes is not a list of scopes.');
+        if (s.scopes.length > LIMITS.scopes) return bad(`server.scopes has more than ${LIMITS.scopes} scopes.`);
+        const scopes = [];
+        for (const t of s.scopes) {
+          if (typeof t !== 'string' || !SCOPE.test(t)) return bad(`A scope in server.scopes, ${JSON.stringify(typeof t === 'string' ? t.slice(0, 80) : t ?? null)}, is not printable characters with no space, quote or backslash, ${LIMITS.scope} at most.`);
+          if (scopes.includes(t)) return bad(`server.scopes has "${t}" twice.`);
+          scopes.push(t);
+        }
+        server.scopes = scopes;
+      }
+      // Nothing of this add-on's but a view could read a setting: the
+      // service is given the sign-in and nothing else.
+      if (m.user_config && (obj.view === undefined || obj.view === null)) return bad('user_config goes with a "remote" server only when the add-on has a view.');
+    } else {
+      const entry = fileName(s.entry_point, 'server.entry_point', ['.js', '.cjs', '.mjs']);
+      if (entry.fault) return bad(entry.fault);
+      server.entry_point = entry.value;
+    }
     if (s.mcp_config !== undefined) {
       if (!isObject(s.mcp_config)) return bad('server.mcp_config is not an object.');
       const env = s.mcp_config.env;
@@ -300,11 +358,11 @@ export function validateManifest(obj, sizes) {
         if (names.length) server.mcp_config = { env: out };
       }
     }
-    if (!Array.isArray(s.tools) || !s.tools.length) return bad('server.tools is not a list of the connector\'s tool names.');
+    if (!Array.isArray(s.tools) || !s.tools.length) return bad(remote ? 'server.tools is not a list of the service\'s tool names.' : 'server.tools is not a list of the connector\'s tool names.');
     if (s.tools.length > LIMITS.tools) return bad(`server.tools has more than ${LIMITS.tools} tools.`);
     const tools = [];
     for (const t of s.tools) {
-      if (typeof t !== 'string' || !TOOL.test(t)) return bad(`A tool in server.tools, ${JSON.stringify(typeof t === 'string' ? t.slice(0, 80) : t ?? null)}, is not lower case letters, digits and underscores, ${LIMITS.tool} at most.`);
+      if (typeof t !== 'string' || !(remote ? REMOTE_TOOL : TOOL).test(t)) return bad(`A tool in server.tools, ${JSON.stringify(typeof t === 'string' ? t.slice(0, 80) : t ?? null)}, is not ${remote ? 'letters, digits, underscores and hyphens' : 'lower case letters, digits and underscores'}, ${LIMITS.tool} at most.`);
       if (tools.includes(t)) return bad(`server.tools has "${t}" twice.`);
       tools.push(t);
     }
@@ -330,8 +388,8 @@ export function validateManifest(obj, sizes) {
   if (sizes !== undefined && sizes !== null) {
     const size = (k) => (typeof sizes[k] === 'number' && sizes[k] >= 0 ? sizes[k] : null);
     const each = [
-      [m.server, 'connector', m.server?.entry_point, 'The connector', '1 MB'],
-      [m.view, 'view', m.view?.entry_point, 'The view', '1 MB'],
+      [m.server?.entry_point, 'connector', m.server?.entry_point, 'The connector', '4 MB'],
+      [m.view, 'view', m.view?.entry_point, 'The view', '4 MB'],
       [m.icon, 'icon', 'icon.svg', 'The icon', '20 KB'],
     ];
     for (const [named, k, file, what, most] of each) {
@@ -348,12 +406,17 @@ export function validateManifest(obj, sizes) {
  * its own words to, in the contract's order: a server runs a program and
  * adds tools; each site is one line, and a server that names none is one
  * line with host null; a view adds a window.
+ *
+ * A remote server is the service's own, so no program runs here. Its sites
+ * are `sure`: this computer goes to no address outside them on the add-on's
+ * behalf (host/addon-signin.js), where a connector only says where it goes.
  */
 export function saysOf(manifest) {
   const says = [];
-  if (manifest?.server) says.push({ kind: 'program' }, { kind: 'tools' });
+  const remote = manifest?.server?.type === 'remote';
+  if (manifest?.server) says.push(...(remote ? [] : [{ kind: 'program' }]), { kind: 'tools' });
   const sites = manifest?.sites ?? [];
-  for (const host of sites) says.push({ kind: 'site', host });
+  for (const host of sites) says.push({ kind: 'site', host, ...(remote ? { sure: true } : {}) });
   if (manifest?.server && !sites.length) says.push({ kind: 'site', host: null });
   if (manifest?.view) says.push({ kind: 'window' });
   return says;
@@ -422,7 +485,7 @@ export function strictFaults(obj) {
   unknown(obj.author, KNOWN.author, 'author.');
   unknown(obj.compatibility, KNOWN.compatibility, 'compatibility.');
   if (isObject(obj.user_config)) for (const [k, v] of Object.entries(obj.user_config)) unknown(v, KNOWN.setting, `user_config.${k}.`);
-  unknown(obj.server, KNOWN.server, 'server.');
+  unknown(obj.server, obj.server?.type === 'remote' ? KNOWN.remote : KNOWN.server, 'server.');
   unknown(obj.server?.mcp_config, KNOWN.mcp_config, 'server.mcp_config.');
   unknown(obj.view, KNOWN.view, 'view.');
   if (typeof obj.license !== 'string' || !obj.license.trim()) faults.push('license is missing.');

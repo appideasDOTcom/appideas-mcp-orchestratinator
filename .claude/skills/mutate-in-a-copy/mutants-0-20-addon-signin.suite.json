@@ -1,0 +1,737 @@
+[
+ [
+  "0.20 sign-in: manifest-url-outside-sites",
+  "addon-signin",
+  "host/addon-manifest.js",
+  "  if (!sites.some((s) => siteCovers(s, hostname))) return",
+  "  if (false) return"
+ ],
+ [
+  "0.20 sign-in: manifest-remote-without-sites",
+  "addon-signin",
+  "host/addon-manifest.js",
+  "if (!m.sites) return bad(",
+  "if (false) return bad("
+ ],
+ [
+  "0.20 sign-in: manifest-local-always",
+  "addon-signin",
+  "host/addon-manifest.js",
+  "if (local && typeof v",
+  "if (typeof v"
+ ],
+ [
+  "0.20 sign-in: manifest-underscore-key",
+  "addon-signin",
+  "host/addon-manifest.js",
+  "if (key.startsWith('_')) return",
+  "if (false) return"
+ ],
+ [
+  "0.20 sign-in: manifest-program-said",
+  "addon-signin",
+  "host/addon-manifest.js",
+  "...(remote ? [] : [{ kind: 'program' }])",
+  "{ kind: 'program' }"
+ ],
+ [
+  "0.20 sign-in: manifest-sites-not-sure",
+  "addon-signin",
+  "host/addon-manifest.js",
+  "...(remote ? { sure: true } : {})",
+  ""
+ ],
+ [
+  "0.20 sign-in: open-any-scheme",
+  "addon-signin",
+  "host/open-url.js",
+  "  if (u.protocol === 'https:') return u.href;",
+  "  if (u.protocol) return u.href;"
+ ],
+ [
+  "0.20 sign-in: open-windows-by-cmd",
+  "addon-signin",
+  "host/open-url.js",
+  "System32\\\\rundll32.exe`, args: ['url.dll,FileProtocolHandler', url]",
+  "System32\\\\cmd.exe`, args: ['/c', 'start', '', url]"
+ ],
+ [
+  "0.20 sign-in: open-error-has-command-line",
+  "addon-signin",
+  "host/open-url.js",
+  "`${nameOf(command)} ended with code ${err.code}`",
+  "err.message"
+ ],
+ [
+  "0.20 sign-in: open-parent-any-id",
+  "addon-signin",
+  "host/open-url.js",
+  " || m.id !== id) return;",
+  ") return;"
+ ],
+ [
+  "0.20 sign-in: open-parent-error-quotes-url",
+  "addon-signin",
+  "host/open-url.js",
+  ".split(url).join('the address')",
+  ""
+ ],
+ [
+  "0.20 sign-in: open-file-readable",
+  "addon-signin",
+  "host/open-url.js",
+  "      chmodSync(file, 0o600);\n",
+  ""
+ ],
+ [
+  "0.20 sign-in: open-unknown-word-opens",
+  "addon-signin",
+  "host/open-url.js",
+  "  if (how) return {",
+  "  if (how === 'never') return {"
+ ],
+ [
+  "0.20 sign-in: sites-not-asked",
+  "addon-signin",
+  "host/addon-signin.js",
+  "  if (!(Array.isArray(sites) ? sites : []).some((s) => siteCovers(s, host))) return { ok: false, code: 'site_not_named', host };\n",
+  "  if (host === 'localhost') return { ok: true, url };\n"
+ ],
+ [
+  "0.20 sign-in: local-without-env",
+  "addon-signin",
+  "host/addon-signin.js",
+  "  if (env.ORCH_ADDON_REMOTE_LOCAL === '1' && url.protocol",
+  "  if (url.protocol"
+ ],
+ [
+  "0.20 sign-in: http-at-a-named-site",
+  "addon-signin",
+  "host/addon-signin.js",
+  "  if (url.protocol !== 'https:' || url.username",
+  "  if (url.username"
+ ],
+ [
+  "0.20 sign-in: redirect-followed",
+  "addon-signin",
+  "host/addon-signin.js",
+  "const res = await fetch(url, { method, body, redirect: 'manual'",
+  "const res = await fetch(url, { method, body, redirect: 'follow'"
+ ],
+ [
+  "0.20 sign-in: token-endpoint-unheld-at-find",
+  "addon-signin",
+  "host/addon-signin.js",
+  "const tokens = held(m.token_endpoint, sites, env, 'where it gives tokens', from.hostname);",
+  "const tokens = new URL(m.token_endpoint);"
+ ],
+ [
+  "0.20 sign-in: token-endpoint-unheld-at-exchange",
+  "addon-signin",
+  "host/addon-signin.js",
+  "      url = held(found.token, sites, env, 'where it gives tokens');",
+  "      url = new URL(found.token);"
+ ],
+ [
+  "0.20 sign-in: token-endpoint-unheld-at-refresh",
+  "addon-signin",
+  "host/addon-signin.js",
+  "      const url = held(k.token_endpoint, manifest.sites ?? [], env, 'where it gives tokens');",
+  "      const url = new URL(k.token_endpoint);"
+ ],
+ [
+  "0.20 sign-in: revocation-unheld-at-find",
+  "addon-signin",
+  "host/addon-signin.js",
+  "held(m.revocation_endpoint, sites, env, 'where it takes tokens back', from.hostname)",
+  "new URL(m.revocation_endpoint)"
+ ],
+ [
+  "0.20 sign-in: metadata-place-unheld",
+  "addon-signin",
+  "host/addon-signin.js",
+  "      const url = held(address, sites, env, what, host);",
+  "      const url = new URL(address);"
+ ],
+ [
+  "0.20 sign-in: issuer-not-compared",
+  "addon-signin",
+  "host/addon-signin.js",
+  "  if (!sameIssuer(m.issuer, issuer)) throw",
+  "  if (false) throw"
+ ],
+ [
+  "0.20 sign-in: s256-not-asked",
+  "addon-signin",
+  "host/addon-signin.js",
+  "if (!Array.isArray(m.code_challenge_methods_supported) || !m.code_challenge_methods_supported.includes('S256')) throw",
+  "if (false) throw"
+ ],
+ [
+  "0.20 sign-in: s256-silence-taken",
+  "addon-signin",
+  "host/addon-signin.js",
+  "if (!Array.isArray(m.code_challenge_methods_supported) || !m",
+  "if (m.code_challenge_methods_supported && !m"
+ ],
+ [
+  "0.20 sign-in: resource-not-compared",
+  "addon-signin",
+  "host/addon-signin.js",
+  "if (typeof about.json.resource !== 'string' || !resourceCovers(about.json.resource, at.href)) throw",
+  "if (false) throw"
+ ],
+ [
+  "0.20 sign-in: resource-half-a-path",
+  "addon-signin",
+  "host/addon-signin.js",
+  "u.pathname.startsWith(`${path}/`)",
+  "u.pathname.startsWith(path)"
+ ],
+ [
+  "0.20 sign-in: resource-is-the-url",
+  "addon-signin",
+  "host/addon-signin.js",
+  "code_challenge_method: 'S256', resource: this.found.resource };",
+  "code_challenge_method: 'S256', resource: server.url };"
+ ],
+ [
+  "0.20 sign-in: no-appended-metadata",
+  "addon-signin",
+  "host/addon-signin.js",
+  "`${origin}/.well-known/${n}${path}`, `${origin}${path}/.well-known/${n}`",
+  "`${origin}/.well-known/${n}${path}`"
+ ],
+ [
+  "0.20 sign-in: secret-client-taken",
+  "addon-signin",
+  "host/addon-signin.js",
+  "  if (how === null ? r.json.client_secret : how !== 'none') throw",
+  "  if (false) throw"
+ ],
+ [
+  "0.20 sign-in: answer-read-without-end",
+  "addon-signin",
+  "host/addon-signin.js",
+  "      if (got > STEP_MOST) throw",
+  "      if (got > STEP_MOST * 1000) throw"
+ ],
+ [
+  "0.20 sign-in: step-without-limit",
+  "addon-signin",
+  "host/addon-signin.js",
+  "  const limit = AbortSignal.timeout(ms);",
+  "  const limit = AbortSignal.timeout(ms * 20);"
+ ],
+ [
+  "0.20 sign-in: long-address-sent",
+  "addon-signin",
+  "host/addon-signin.js",
+  "if (page.href.length > ADDRESS_MOST) throw",
+  "if (false) throw"
+ ],
+ [
+  "0.20 sign-in: long-address-off-by-ten",
+  "addon-signin",
+  "host/addon-signin.js",
+  "if (page.href.length > ADDRESS_MOST) throw",
+  "if (page.href.length > ADDRESS_MOST - 10) throw"
+ ],
+ [
+  "0.20 sign-in: any-state",
+  "addon-signin",
+  "host/addon-signin.js",
+  "    if (!same(q.get('state') ?? '', this.state)) { refuse(400); return; }\n",
+  ""
+ ],
+ [
+  "0.20 sign-in: wrong-state-ends-it",
+  "addon-signin",
+  "host/addon-signin.js",
+  "    if (!same(q.get('state') ?? '', this.state)) { refuse(400); return; }",
+  "    if (!same(q.get('state') ?? '', this.state)) { refuse(400); this.end({ ok: false, error: 'failed' }); return; }"
+ ],
+ [
+  "0.20 sign-in: iss-not-compared",
+  "addon-signin",
+  "host/addon-signin.js",
+  "if (iss === null ? found.issSent : !sameIssuer(iss, found.issuer))",
+  "if (iss === null && found.issSent)"
+ ],
+ [
+  "0.20 sign-in: iss-missing-taken",
+  "addon-signin",
+  "host/addon-signin.js",
+  "if (iss === null ? found.issSent : !sameIssuer(iss, found.issuer))",
+  "if (iss !== null && !sameIssuer(iss, found.issuer))"
+ ],
+ [
+  "0.20 sign-in: denied-is-failed",
+  "addon-signin",
+  "host/addon-signin.js",
+  "this.end({ ok: false, error: 'denied' }); return; }",
+  "this.end({ ok: false, error: 'failed' }); return; }"
+ ],
+ [
+  "0.20 sign-in: tab-before-it-is-kept",
+  "addon-signin",
+  "host/addon-signin.js",
+  "    const out = await this.done;",
+  "    const out = this.result ?? { ok: true };"
+ ],
+ [
+  "0.20 sign-in: name-not-escaped",
+  "addon-signin",
+  "host/addon-signin.js",
+  "() => escaped(head)",
+  "() => head"
+ ],
+ [
+  "0.20 sign-in: two-exchanges",
+  "addon-signin",
+  "host/addon-signin.js",
+  "    if (!this.taking && !this.result) {",
+  "    if (!this.result) {"
+ ],
+ [
+  "0.20 sign-in: callback-on-every-address",
+  "addon-signin",
+  "host/addon-signin.js",
+  "      server.listen({ host: '127.0.0.1', port: 0 }, () => {\n        const { port }",
+  "      server.listen({ port: 0 }, () => {\n        const { port }"
+ ],
+ [
+  "0.20 sign-in: no-limit",
+  "addon-signin",
+  "host/addon-signin.js",
+  "setTimeout(() => this.end({ ok: false, error: 'timeout' }), owner.opts.limitMs)",
+  "setTimeout(() => {}, owner.opts.limitMs)"
+ ],
+ [
+  "0.20 sign-in: listener-never-closed",
+  "addon-signin",
+  "host/addon-signin.js",
+  "    this.server?.close();\n    this.server?.closeAllConnections();\n  }\n}\n\n/** The kept",
+  "  }\n}\n\n/** The kept"
+ ],
+ [
+  "0.20 sign-in: listener-closed-at-once",
+  "addon-signin",
+  "host/addon-signin.js",
+  "    if (!this.address) { this.shut(); return; }",
+  "    this.shut(); return;"
+ ],
+ [
+  "0.20 sign-in: stopped-exchange-kept",
+  "addon-signin",
+  "host/addon-signin.js",
+  "      if (flow.result) { this.revoke(value); return { ok: false }; }\n",
+  ""
+ ],
+ [
+  "0.20 sign-in: no-browser-goes-on",
+  "addon-signin",
+  "host/addon-signin.js",
+  "    if (!this.opened) this.end(out);\n",
+  ""
+ ],
+ [
+  "0.20 sign-in: second-press-begins-anew",
+  "addon-signin",
+  "host/addon-signin.js",
+  "    if (e.flow && e.flow.as !== flowKey(manifest)) this.stop(id);",
+  "    if (e.flow) this.stop(id);"
+ ],
+ [
+  "0.20 sign-in: replaced-manifest-joins",
+  "addon-signin",
+  "host/addon-signin.js",
+  "    if (e.flow && e.flow.as !== flowKey(manifest)) this.stop(id);",
+  ""
+ ],
+ [
+  "0.20 sign-in: signing-in-on-a-well-row",
+  "addon-signin",
+  "host/addon-signin.js",
+  "    return flow?.address ? { again: flow.again } : null;",
+  "    return flow?.address ? { again: false } : null;"
+ ],
+ [
+  "0.20 sign-in: old-one-not-revoked",
+  "addon-signin",
+  "host/addon-signin.js",
+  "      if (old) this.revoke(old);\n",
+  ""
+ ],
+ [
+  "0.20 sign-in: old-one-gone-at-the-press",
+  "addon-signin",
+  "host/addon-signin.js",
+  "    const flow = (e.flow ??= new Flow(this, e, manifest));",
+  "    e.live = null; e.kept = null;\n    const flow = (e.flow ??= new Flow(this, e, manifest));"
+ ],
+ [
+  "0.20 sign-in: unsaved-sign-in-taken",
+  "addon-signin",
+  "host/addon-signin.js",
+  "      if (!r.ok) { this.revoke(value); return { ok: false, error: said(r) }; }\n",
+  ""
+ ],
+ [
+  "0.20 sign-in: access-token-kept",
+  "addon-signin",
+  "host/addon-signin.js",
+  "...(got.refresh ? { refresh_token: got.refresh } : { access_token: got.access })",
+  "refresh_token: got.refresh, access_token: got.access"
+ ],
+ [
+  "0.20 sign-in: used-before-saved",
+  "addon-signin",
+  "host/addon-signin.js",
+  "        await this.save(e);\n        if (e.epoch",
+  "        this.save(e);\n        if (e.epoch"
+ ],
+ [
+  "0.20 sign-in: two-refreshes",
+  "addon-signin",
+  "host/addon-signin.js",
+  "      e.refreshing ??= this.refresh",
+  "      e.refreshing = this.refresh"
+ ],
+ [
+  "0.20 sign-in: refresh-for-an-old-refusal",
+  "addon-signin",
+  "host/addon-signin.js",
+  "if (e.live && e.live.token !== refused && this.now()",
+  "if (e.live && refused === null && this.now()"
+ ],
+ [
+  "0.20 sign-in: used-past-its-time",
+  "addon-signin",
+  "host/addon-signin.js",
+  " && this.now() < e.live.until)",
+  ")"
+ ],
+ [
+  "0.20 sign-in: invalid-grant-keeps",
+  "addon-signin",
+  "host/addon-signin.js",
+  "    if (code === 'invalid_grant' || code === 'invalid_client') {",
+  "    if (code === 'invalid_client') {"
+ ],
+ [
+  "0.20 sign-in: invalid-client-keeps",
+  "addon-signin",
+  "host/addon-signin.js",
+  "    if (code === 'invalid_grant' || code === 'invalid_client') {",
+  "    if (code === 'invalid_grant') {"
+ ],
+ [
+  "0.20 sign-in: a-500-forgets",
+  "addon-signin",
+  "host/addon-signin.js",
+  "    const code = r.status >= 400 && r.status < 500 ? r.json?.error : null;",
+  "    const code = r.json?.error;"
+ ],
+ [
+  "0.20 sign-in: another-url-used",
+  "addon-signin",
+  "host/addon-signin.js",
+  "return e.kept && e.kept.url === manifest?.server?.url ? e.kept : null;",
+  "return e.kept;"
+ ],
+ [
+  "0.20 sign-in: unreadable-written-over",
+  "addon-signin",
+  "host/addon-signin.js",
+  "      const r = at.unreadable ? {",
+  "      const r = false ? {"
+ ],
+ [
+  "0.20 sign-in: unreadable-is-signed-out",
+  "addon-signin",
+  "host/addon-signin.js",
+  "      if (r.unreadable) return false;\n",
+  ""
+ ],
+ [
+  "0.20 sign-in: failed-save-given-up",
+  "addon-signin",
+  "host/addon-signin.js",
+  "      e.saidUnsaved = true;\n",
+  "      e.saidUnsaved = true; e.unsaved = false;\n"
+ ],
+ [
+  "0.20 sign-in: removed-refresh-kept",
+  "addon-signin",
+  "host/addon-signin.js",
+  "    if (e.epoch !== epoch) {\n      if (got)",
+  "    if (false) {\n      if (got)"
+ ],
+ [
+  "0.20 sign-in: remove-does-not-revoke",
+  "addon-signin",
+  "host/addon-signin.js",
+  "const revoked = old ? this.revoke(old) : Promise.resolve(false);",
+  "const revoked = Promise.resolve(false);"
+ ],
+ [
+  "0.20 sign-in: remove-waits-for-the-service",
+  "addon-signin",
+  "host/addon-signin.js",
+  "      const f = await this.store('forget', id, SIGN_IN_KEY);",
+  "      await revoked;\n      const f = await this.store('forget', id, SIGN_IN_KEY);"
+ ],
+ [
+  "0.20 sign-in: log-has-the-address",
+  "addon-signin",
+  "host/addon-signin.js",
+  "    if (r?.ok) { this.opened = true;",
+  "    owner.log(this.address);\n    if (r?.ok) { this.opened = true;"
+ ],
+ [
+  "0.20 sign-in: log-has-the-services-words",
+  "addon-signin",
+  "host/addon-signin.js",
+  "    this.warn(`add-on ${e.id}: its sign-in could not be renewed: ${host} answered ${r.status}`);",
+  "    this.warn(`add-on ${e.id}: ${JSON.stringify(r.json)}`);"
+ ],
+ [
+  "0.20 sign-in: log-has-the-drop-words",
+  "addon-signin",
+  "host/addon-signin.js",
+  "await this.drop(e, k, `${host} answered ${code}`);",
+  "await this.drop(e, k, `${host} answered ${JSON.stringify(r.json)}`);"
+ ],
+ [
+  "0.20 sign-in: talk-no-second-token",
+  "addon-signin",
+  "host/addon-remote.js",
+  "        refused = t.token;\n        continue;",
+  "        throw new RemoteFault('needs_sign_in', 'x', host);"
+ ],
+ [
+  "0.20 sign-in: talk-401-for-ever",
+  "addon-signin",
+  "host/addon-remote.js",
+  "if (refused !== null) throw",
+  "if (this.tries++ > 5) throw"
+ ],
+ [
+  "0.20 sign-in: talk-lost-session-not-begun",
+  "addon-signin",
+  "host/addon-remote.js",
+  "if (res.status === 404 && session?.id) {",
+  "if (false) {"
+ ],
+ [
+  "0.20 sign-in: talk-lost-session-for-ever",
+  "addon-signin",
+  "host/addon-remote.js",
+  "      if (again) throw",
+  "      if (again && this.nextId > 60) throw"
+ ],
+ [
+  "0.20 sign-in: talk-session-not-given-back",
+  "addon-signin",
+  "host/addon-remote.js",
+  "    up.bye();\n  }\n}",
+  "  }\n}"
+ ],
+ [
+  "0.20 sign-in: talk-takes-any-id",
+  "addon-signin",
+  "host/addon-remote.js",
+  "((x.id === id && (isObj(x.result) || isObj(x.error)))",
+  "((x.id !== undefined && (isObj(x.result) || isObj(x.error)))"
+ ],
+ [
+  "0.20 sign-in: talk-stream-to-its-end",
+  "addon-signin",
+  "host/addon-remote.js",
+  "for await (const data of eventsOf(counted())) { const m = reply(data); if (m) return m; }\n        return null;",
+  "let last = null;\n        for await (const data of eventsOf(counted())) last = reply(data) ?? last;\n        return last;"
+ ],
+ [
+  "0.20 sign-in: talk-crlf-cut",
+  "addon-signin",
+  "host/addon-remote.js",
+  "\\r(?!$)/",
+  "\\r/"
+ ],
+ [
+  "0.20 sign-in: talk-size-not-held",
+  "addon-signin",
+  "host/addon-remote.js",
+  "if (got > answerMost) throw",
+  "if (false) throw"
+ ],
+ [
+  "0.20 sign-in: talk-token-said-back",
+  "addon-signin",
+  "host/addon-remote.js",
+  "JSON.parse(blanked(text, token))",
+  "JSON.parse(text)"
+ ],
+ [
+  "0.20 sign-in: talk-redirect-followed",
+  "addon-signin",
+  "host/addon-remote.js",
+  "          method: 'POST', redirect: 'manual', signal,",
+  "          method: 'POST', redirect: 'follow', signal,"
+ ],
+ [
+  "0.20 sign-in: talk-server-unheld",
+  "addon-signin",
+  "host/addon-remote.js",
+  "    if (!a.ok) throw new RemoteFault(",
+  "    if (!a.ok) a.url = this.manifest.server.url;\n    if (false) throw new RemoteFault("
+ ],
+ [
+  "0.20 sign-in: door-any-word",
+  "addon-signin",
+  "host/addon-remote.js",
+  "if (!room || !knows || ",
+  "if (!room || "
+ ],
+ [
+  "0.20 sign-in: door-401",
+  "addon-signin",
+  "host/addon-remote.js",
+  "req.headers.origin !== undefined) { bare(404); return; }",
+  "req.headers.origin !== undefined) { bare(knows ? 404 : 401); return; }"
+ ],
+ [
+  "0.20 sign-in: door-any-host",
+  "addon-signin",
+  "host/addon-remote.js",
+  " || req.headers.host !== `127.0.0.1:${this.port}`",
+  ""
+ ],
+ [
+  "0.20 sign-in: door-any-origin",
+  "addon-signin",
+  "host/addon-remote.js",
+  " || req.headers.origin !== undefined",
+  ""
+ ],
+ [
+  "0.20 sign-in: door-get-is-taken",
+  "addon-signin",
+  "host/addon-remote.js",
+  "    if (req.method !== 'POST') { bare(405, { allow: 'POST' }); return; }\n",
+  ""
+ ],
+ [
+  "0.20 sign-in: door-every-tool-listed",
+  "addon-signin",
+  "host/addon-remote.js",
+  ".filter((t) => tools.includes(t.name))",
+  ""
+ ],
+ [
+  "0.20 sign-in: door-every-tool-called",
+  "addon-signin",
+  "host/addon-remote.js",
+  "if (typeof tool !== 'string' || !tools.includes(tool)) return",
+  "if (typeof tool !== 'string') return"
+ ],
+ [
+  "0.20 sign-in: door-first-page-only",
+  "addon-signin",
+  "host/addon-remote.js",
+  "      cursor = next;",
+  "      cursor = next; break;"
+ ],
+ [
+  "0.20 sign-in: door-passes-anything",
+  "addon-signin",
+  "host/addon-remote.js",
+  "    return { error: { code: -32601, message:",
+  "    if (method) return this.within(this.listMs, signal, up, (s) => up.request(method, params, s));\n    return { error: { code: -32601, message:"
+ ],
+ [
+  "0.20 sign-in: door-passes-meta",
+  "addon-signin",
+  "host/addon-remote.js",
+  "{ name: tool, arguments: isObj(params.arguments) ? params.arguments : {} }",
+  "params"
+ ],
+ [
+  "0.20 sign-in: door-list-forgotten",
+  "addon-signin",
+  "host/addon-remote.js",
+  "        if (!room.last) return",
+  "        if (room) return"
+ ],
+ [
+  "0.20 sign-in: door-initialize-waits",
+  "addon-signin",
+  "host/addon-remote.js",
+  "    if (method === 'initialize') return {",
+  "    if (method === 'initialize') await up.open(signal);\n    if (method === 'initialize') return {"
+ ],
+ [
+  "0.20 sign-in: door-fault-not-told",
+  "addon-signin",
+  "host/addon-remote.js",
+  "    this.onFault(id, { why: err.why, host: err.host });\n",
+  ""
+ ],
+ [
+  "0.20 sign-in: door-desk-gone-still-asked",
+  "addon-signin",
+  "host/addon-remote.js",
+  "if (!res.writableFinished) gone.abort(",
+  "if (false) gone.abort("
+ ],
+ [
+  "0.20 sign-in: door-no-limit-on-a-tool",
+  "addon-signin",
+  "host/addon-remote.js",
+  "await this.within(this.toolMs, signal",
+  "await this.within(this.toolMs * 100, signal"
+ ],
+ [
+  "0.20 sign-in: door-one-word-for-all",
+  "addon-signin",
+  "host/addon-remote.js",
+  "this.words.set(id, randomBytes(32).toString('base64url'))",
+  "this.words.set(id, (this.one ??= randomBytes(32).toString('base64url')))"
+ ],
+ [
+  "0.20 sign-in: door-open-after-the-last",
+  "addon-signin",
+  "host/addon-remote.js",
+  "      if (!this.rooms.size) this.shut();\n",
+  ""
+ ],
+ [
+  "0.20 sign-in: door-old-account-session",
+  "addon-signin",
+  "host/addon-remote.js",
+  "      if (session && session.epoch !== t.epoch) return { lost: true };\n",
+  ""
+ ],
+ [
+  "0.20 sign-in: door-on-every-address",
+  "addon-signin",
+  "host/addon-remote.js",
+  "      server.listen({ host: '127.0.0.1', port: 0 }, () => {\n        this.server",
+  "      server.listen({ port: 0, host: '0.0.0.0' }, () => {\n        this.server"
+ ],
+ [
+  "0.20 sign-in: door-asks-without-end",
+  "addon-signin",
+  "host/addon-remote.js",
+  "if (got > this.askMost) {",
+  "if (false) {"
+ ],
+ [
+  "0.20 sign-in: door-listed-too-soon",
+  "addon-signin",
+  "host/addon-remote.js",
+  "listed(id) { return !!this.rooms.get(id)?.last; }",
+  "listed(id) { return this.rooms.has(id); }"
+ ]
+]

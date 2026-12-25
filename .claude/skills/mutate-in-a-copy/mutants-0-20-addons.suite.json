@@ -52,8 +52,8 @@
   "0.20 add-ons: add-says-no-sizes",
   "addon-host",
   "host/addons.js",
-  "source: r.source, sizes: r.sizes, same_source: sameSource, dropped };",
-  "source: r.source, same_source: sameSource, dropped };"
+  "view: r.view, sizes: r.sizes, same_source: sameSource, dropped };",
+  "view: r.view, same_source: sameSource, dropped };"
  ],
  [
   "0.20 add-ons: env-desk-inherits",
@@ -61,13 +61,6 @@
   "host/addons.js",
   "  'const env = {};',",
   "  'const env = { ...process.env };',"
- ],
- [
-  "0.20 add-ons: source-not-real-path",
-  "addon-host",
-  "host/addons.js",
-  "    try { source = realpathSync(path); if",
-  "    try { source = path; if"
  ],
  [
   "0.20 add-ons: any-floor",
@@ -87,7 +80,7 @@
   "0.20 add-ons: same-source-unchecked",
   "addon-host",
   "host/addons.js",
-  "    const sameSource = before !== null && before === r.source;",
+  "    const sameSource = keep && before !== null && before === source;",
   "    const sameSource = true;"
  ],
  [
@@ -171,7 +164,7 @@
   "0.20 add-ons: tools-not-compared",
   "addon-host",
   "host/addons.js",
-  "        if (!sameNames(await opened(conn), m.server.tools)) return { ok: true, differs: true };\n        if (!m.server.check_tool)",
+  "        if (!offers(m, await opened(conn))) return { ok: true, differs: true };\n        if (!m.server.check_tool)",
   "        await opened(conn);\n        if (!m.server.check_tool)"
  ],
  [
@@ -262,8 +255,8 @@
   "0.20 add-ons: remove-keeps-secrets",
   "addon-host",
   "host/addons.js",
-  "    const f = await this.secrets.forget(id);\n    const store = this.storeDir();",
-  "    const f = { ok: true };\n    const store = this.storeDir();"
+  "    const all = await this.secrets.forget(id);\n    const f = signed.ok ? all : signed;",
+  "    const f = { ok: true };"
  ],
  [
   "0.20 add-ons: mcp-config-one-only",
@@ -416,8 +409,8 @@
   "0.20 add-ons: host-cannot-read-as-invalid",
   "addons",
   "src/addons.js",
-  "['addon_none', 'addon_invalid', 'addon_changed', 'addon_host_cannot']",
-  "['addon_none', 'addon_invalid', 'addon_changed']"
+  "['addon_none', 'addon_invalid', 'addon_host_cannot']",
+  "['addon_none', 'addon_invalid']"
  ],
  [
   "0.20 add-ons: unknown-refusal-passed-through",
@@ -507,15 +500,15 @@
   "0.20 add-ons: one-bad-entry-fails-the-list",
   "addons",
   "src/addon-list.js",
-  "    for (const e of obj.addons) { const entry = listEntry(e); if (entry && !entries.has(entry.id)) entries.set(entry.id, entry); }",
-  "    for (const e of obj.addons) { const entry = listEntry(e); if (!entry) return { code: 'list_invalid' }; if (!entries.has(entry.id)) entries.set(entry.id, entry); }"
+  "if (entry && !entries.has(entry.manifest.id)) entries.set(entry.manifest.id, entry); }",
+  "if (!entry) return { code: 'list_invalid' }; if (!entries.has(entry.manifest.id)) entries.set(entry.manifest.id, entry); }"
  ],
  [
   "0.20 add-ons: an-id-twice-is-its-last-line",
   "addons",
   "src/addon-list.js",
-  "if (entry && !entries.has(entry.id)) entries.set(entry.id, entry); }",
-  "if (entry) entries.set(entry.id, entry); }"
+  "if (entry && !entries.has(entry.manifest.id)) entries",
+  "if (entry) entries"
  ],
  [
   "0.20 add-ons: entry-archive-and-path-unchecked",
@@ -550,7 +543,7 @@
   "addons",
   "src/addon-list.js",
   "  if (!v.ok) return null;\n  const m = v.manifest;",
-  "  const m = v.ok ? v.manifest : { id: String(e.id), name: String(e.name), version: String(e.version), description: String(e.description), author: e.author };"
+  "  const m = v.ok ? v.manifest : (e.manifest ?? {});"
  ],
  [
   "0.20 add-ons: board-takes-http-anywhere",
@@ -584,85 +577,85 @@
   "0.20 add-ons: host-told-what-the-request-said",
   "addons",
   "src/addons.js",
-  "    const asked = { id: e.id, version: e.version, size: e.size, sha256: e.sha256 };",
-  "    const asked = { id: e.id, version: req.body.version ?? e.version, size: req.body.size ?? e.size, sha256: req.body.sha256 ?? e.sha256 };"
+  "ask: () => ({ list: { version: e.manifest.version, size: e.size, sha256: e.sha256 } })",
+  "ask: () => ({ list: { version: req.body.version ?? e.manifest.version, size: req.body.size ?? e.size, sha256: e.sha256 } })"
  ],
  [
   "0.20 add-ons: host-handed-the-requests-address",
   "addons",
   "src/addons.js",
-  "    const ev = await ask(h.host_id, 'read', { list: asked });",
-  "    const ev = await ask(h.host_id, 'read', { list: { ...asked, url: req.body.url } });"
+  "ask: () => ({ list: { version: e.manifest.version, size: e.size, sha256: e.sha256 } })",
+  "ask: () => ({ list: { version: e.manifest.version, size: e.size, sha256: e.sha256, url: req.body.url } })"
  ],
  [
   "0.20 add-ons: add-handed-the-requests-path",
   "addons",
   "src/addons.js",
-  "{ ...(listed ? { list: read.list } : { path }), expect_id: read.id }",
-  "{ ...(listed ? { list: read.list, path: req.body.path } : { path }), expect_id: read.id }"
+  "keep, ...from.ask() }",
+  "keep, ...from.ask(), path: body.path }"
  ],
  [
   "0.20 add-ons: list-asked-of-a-host-without-it",
   "addons",
   "src/addons.js",
-  "    if (!(store.hostAddonsList(h.host_id) > 0)) { refuse(res, 409, 'host_old', { computer: h.name }); return null; }\n",
+  "    if (!(store.hostAddons(hostId) > 0)) { refuse(res, 409, 'host_old', { computer: h.name }); return null; }\n",
   ""
  ],
  [
   "0.20 add-ons: capability-kept-in-memory-only",
   "addons",
   "src/db.js",
-  "    hostAddonsList: (hostId) => Number(db.prepare('SELECT addons_list FROM hosts WHERE host_id = ?').get(hostId)?.addons_list) || 0,\n    setHostAddonsList: (hostId, n) => db.prepare('UPDATE hosts SET addons_list = ? WHERE host_id = ?').run(Number.isInteger(n) && n > 0 ? n : 0, hostId).changes,",
-  "    hostAddonsList: (hostId) => (globalThis.listsMem ??= new Map()).get(hostId) || 0,\n    setHostAddonsList: (hostId, n) => { (globalThis.listsMem ??= new Map()).set(hostId, n); return 1; },"
+  "    hostAddons: (hostId) => Number(db.prepare('SELECT addons FROM hosts WHERE host_id = ?').get(hostId)?.addons) || 0,\n    setHostAddons: (hostId, n) => db.prepare('UPDATE hosts SET addons = ? WHERE host_id = ?').run(Number.isInteger(n) && n > 0 ? n : 0, hostId).changes,",
+  "    hostAddons: (hostId) => (globalThis.addonsMem ??= new Map()).get(hostId) || 0,\n    setHostAddons: (hostId, n) => { (globalThis.addonsMem ??= new Map()).set(hostId, n); return 1; },"
  ],
  [
   "0.20 add-ons: mismatch-keeps-the-copy",
   "addons",
   "src/addons.js",
-  "      if (ev.error === 'list_mismatch' || ev.error === 'list_unreachable') {\n        list.drop();",
-  "      if (ev.error === 'list_mismatch' || ev.error === 'list_unreachable') {\n        if (ev.error !== 'list_mismatch') list.drop();"
+  "      if (listed && (ev.error === 'list_mismatch' || ev.error === 'list_unreachable')) {\n        list.drop();",
+  "      if (listed && (ev.error === 'list_mismatch' || ev.error === 'list_unreachable')) {\n        if (ev.error !== 'list_mismatch') list.drop();"
  ],
  [
   "0.20 add-ons: unreachable-names-no-computer",
   "addons",
   "src/addons.js",
-  "{ ...(ev.error === 'list_unreachable' ? { computer: h.name } : {}), ...detail }",
-  "{ ...detail }"
+  "...(ev.error === 'list_unreachable' ? { computer: h.name } : {}), ",
+  ""
  ],
  [
   "0.20 add-ons: archive-of-another-version-taken",
   "addons",
   "src/addons.js",
-  "    if (f.manifest.id !== e.id || f.manifest.version !== e.version) { list.drop(); return refuse(res, 409, 'list_mismatch'); }\n",
-  ""
+  "    const other = !f.fault && !isDeepStrictEqual(f.manifest, JSON.parse(JSON.stringify(manifest)));",
+  "    const other = !f.fault && f.manifest.id !== manifest.id;"
  ],
  [
   "0.20 add-ons: boards-own-refusals-after-the-fetch",
   "addons",
   "src/addons.js",
-  "    const early = unwelcome(e);\n    if (early) return refuse(res, 409, early[0], early[1]);\n    const asked",
-  "    const asked"
+  "    const early = unwelcome(manifest);\n    if (early) return refuse(res, 409, early[0], early[1]);\n",
+  ""
  ],
  [
   "0.20 add-ons: update-read-goes-where-asked",
   "addons",
   "src/addons.js",
-  "    const h = row && row.source === `list:${id}` ? hostFor({ body: { host_id: row.host_id } }, res) : hostFor(req, res);",
-  "    const h = hostFor(req, res);"
+  "    return row && row.source === `list:${id}` ? hostFor({ body: { host_id: row.host_id } }, res) : hostFor(req, res);",
+  "    return hostFor(req, res);"
  ],
  [
   "0.20 add-ons: replace-says-nothing-of-the-added-one",
   "addons",
   "src/addons.js",
-  "same_source: same, says: saysOf(was.manifest) } : null);",
-  "same_source: same } : null);"
+  "same_source: same, says: saysOf(was.manifest), host_id",
+  "same_source: same, host_id"
  ],
  [
   "0.20 add-ons: page-made-from-the-lists-address",
   "addons",
   "src/addons.js",
-  "    page: `${LIST_PAGE}/${e.id}`,",
-  "    page: `${env.ORCH_ADDONS_LIST ?? LIST_PAGE}/${e.id}`,"
+  "page: `${LIST_PAGE}/${e.manifest.id}`",
+  "page: `${env.ORCH_ADDONS_LIST ?? LIST_PAGE}/${e.manifest.id}`"
  ],
  [
   "0.20 add-ons: unreadable-list-is-an-error",
@@ -672,32 +665,25 @@
   "    if (r.code) return res.status(502).json({ list: null, code: r.code });"
  ],
  [
-  "0.20 add-ons: add-takes-another-version-than-read",
-  "addons",
-  "src/addons.js",
-  " || (listed && f.manifest.version !== read.list.version));",
-  ");"
- ],
- [
   "0.20 add-ons: guest-reaches-the-list",
   "addons",
   "src/relay.js",
-  "/^\\/api\\/addons(\\/|$)/, /^\\/api\\/host\\/addon-secret(\\/|$)/];",
-  "/^\\/api\\/addons(\\/(?!list)|$)/, /^\\/api\\/host\\/addon-secret(\\/|$)/];"
+  "/^\\/api\\/addons(\\/|$)/",
+  "/^\\/api\\/addons(\\/(?!list)|$)/"
  ],
  [
   "0.20 add-ons: address-taken-from-the-work",
   "addon-host",
   "host/addons.js",
-  "      const got = await fetchArchive(`${base}/add-ons/${ask.id}/${ask.id}-${ask.version}.tgz`, ask, ms);",
-  "      const got = await fetchArchive(said.url ?? `${base}/add-ons/${ask.id}/${ask.id}-${ask.version}.tgz`, ask, ms);"
+  "      const got = await fetchArchive(`${base}/add-ons/${ask.id}/${ask.id}-${ask.version}.tgz`, ask, ms, by);",
+  "      const got = await fetchArchive(said.url ?? `${base}/add-ons/${ask.id}/${ask.id}-${ask.version}.tgz`, ask, ms, by);"
  ],
  [
   "0.20 add-ons: id-not-held-to-its-shape",
   "addon-host",
   "host/addons.js",
-  "  if (typeof id !== 'string' || !ADDON_NAME.test(id)) return null;\n  if (typeof version",
-  "  if (typeof id !== 'string') return null;\n  if (typeof version"
+  "      const id = typeof p.id === 'string' && ADDON_NAME.test(p.id) ? p.id : null;",
+  "      const id = typeof p.id === 'string' ? p.id : null;"
  ],
  [
   "0.20 add-ons: version-not-held-to-its-shape",
@@ -738,15 +724,15 @@
   "0.20 add-ons: fetch-has-no-time-limit",
   "addon-host",
   "host/addons.js",
-  "{ redirect: 'manual', signal: AbortSignal.timeout(ms), headers: { 'user-agent': userAgent() } }",
+  "{ redirect: 'manual', signal: AbortSignal.timeout(Math.max(1, by - Date.now())), headers: { 'user-agent': userAgent() } }",
   "{ redirect: 'manual', headers: { 'user-agent': userAgent() } }"
  ],
  [
   "0.20 add-ons: archive-redirect-followed",
   "addon-host",
   "host/addons.js",
-  "{ redirect: 'manual', signal: AbortSignal.timeout(ms), headers: { 'user-agent': userAgent() } }",
-  "{ signal: AbortSignal.timeout(ms), headers: { 'user-agent': userAgent() } }"
+  "{ redirect: 'manual', signal: AbortSignal.timeout(Math.max(1, by - Date.now())), headers: { 'user-agent': userAgent() } }",
+  "{ signal: AbortSignal.timeout(Math.max(1, by - Date.now())), headers: { 'user-agent': userAgent() } }"
  ],
  [
   "0.20 add-ons: archive-any-status-read",
@@ -759,8 +745,8 @@
   "0.20 add-ons: archive-sent-without-its-version",
   "addon-host",
   "host/addons.js",
-  "{ redirect: 'manual', signal: AbortSignal.timeout(ms), headers: { 'user-agent': userAgent() } }",
-  "{ redirect: 'manual', signal: AbortSignal.timeout(ms) }"
+  "{ redirect: 'manual', signal: AbortSignal.timeout(Math.max(1, by - Date.now())), headers: { 'user-agent': userAgent() } }",
+  "{ redirect: 'manual', signal: AbortSignal.timeout(Math.max(1, by - Date.now())) }"
  ],
  [
   "0.20 add-ons: folder-not-held-to-the-id",
@@ -770,39 +756,18 @@
   ""
  ],
  [
-  "0.20 add-ons: manifest-not-held-to-the-entry",
-  "addon-host",
-  "host/addons.js",
-  "    if (r.manifest.id !== ask.id || r.manifest.version !== ask.version) {\n      this.dropFetched(key);",
-  "    if (false) {\n      this.dropFetched(key);"
- ],
- [
-  "0.20 add-ons: bad-archive-left-unpacked",
-  "addon-host",
-  "host/addons.js",
-  "    if (!r.ok) { this.dropFetched(key); return { ...r, error: 'addon_invalid' }; }",
-  "    if (!r.ok) { return { ...r, error: 'addon_invalid' }; }"
- ],
- [
   "0.20 add-ons: fetched-folder-open-to-others",
   "addon-host",
   "host/addons.js",
-  "      mkdirSync(tmp, { mode: 0o700 });\n      for (const f of files) writeFileSync(join(tmp, f.name), f.data, { mode: 0o600 });",
-  "      mkdirSync(tmp, { mode: 0o755 });\n      for (const f of files) writeFileSync(join(tmp, f.name), f.data, { mode: 0o600 });"
+  "      mkdirSync(dir, { mode: 0o700 });\n      for (const f of files)",
+  "      mkdirSync(dir, { mode: 0o755 });\n      for (const f of files)"
  ],
  [
   "0.20 add-ons: fetched-files-open-to-others",
   "addon-host",
   "host/addons.js",
-  "      for (const f of files) writeFileSync(join(tmp, f.name), f.data, { mode: 0o600 });",
-  "      for (const f of files) writeFileSync(join(tmp, f.name), f.data, { mode: 0o644 });"
- ],
- [
-  "0.20 add-ons: fetched-kept-after-the-add",
-  "addon-host",
-  "host/addons.js",
-  "    if (listed) this.dropFetched(listed.key);\n",
-  ""
+  "writeFileSync(join(dir, f.name), f.data, { mode: 0o600 });",
+  "writeFileSync(join(dir, f.name), f.data, { mode: 0o644 });"
  ],
  [
   "0.20 add-ons: fetched-not-swept-at-start",
@@ -812,46 +777,18 @@
   "    this.sweepStarts();"
  ],
  [
-  "0.20 add-ons: fetched-kept-two-days",
-  "addon-host",
-  "host/addons.js",
-  "if (now - f.at >= FETCHED_KEEP_MS) { this.dropFetched(key); gone++; }",
-  "if (now - f.at >= FETCHED_KEEP_MS * 2) { this.dropFetched(key); gone++; }"
- ],
- [
-  "0.20 add-ons: no-look-at-a-registration",
-  "addon-host",
-  "host/addons.js",
-  "    if (this.fetched.size) this.line(() => this.sweepFetched());\n",
-  ""
- ],
- [
-  "0.20 add-ons: add-from-a-folder-held-to-another-sum",
-  "addon-host",
-  "host/addons.js",
-  "    if (!f || f.sha256 !== ask.sha256) return",
-  "    if (!f) return"
- ],
- [
   "0.20 add-ons: source-json-keeps-the-old-shape",
   "addon-host",
   "host/addons.js",
-  "listed ? { list: m.id, version: m.version, sha256: listed.ask.sha256 } : { path: r.source, added_at: new Date().toISOString() }",
-  "{ path: r.source, added_at: new Date().toISOString() }"
- ],
- [
-  "0.20 add-ons: list-source-is-the-fetched-folder",
-  "addon-host",
-  "host/addons.js",
-  "    if (listed) r.source = `list:${listed.ask.id}`;\n",
-  ""
+  "note: listed ? { list: id, version: got.version, sha256: got.sha256 } : { file: got.sha256, version: r.manifest.version },",
+  "note: { path: '/x', added_at: new Date().toISOString() },"
  ],
  [
   "0.20 add-ons: every-replace-is-the-same-source",
   "addon-host",
   "host/addons.js",
-  "    const sameSource = before !== null && before === r.source;",
-  "    const sameSource = before !== null;"
+  "    const sameSource = keep && before !== null && before === source;",
+  "    const sameSource = keep && before !== null;"
  ],
  [
   "0.20 add-ons: host-takes-http-anywhere",
@@ -859,27 +796,6 @@
   "host/addons.js",
   "  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && u.hostname === '127.0.0.1')) return null;",
   "  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;"
- ],
- [
-  "0.20 add-ons: host-says-the-list-with-no-folder",
-  "addon-host",
-  "host/addons.js",
-  "  listCapable() { return this.capable() && !!this.fetchedDir(); }",
-  "  listCapable() { return this.capable(); }"
- ],
- [
-  "0.20 add-ons: host-never-says-the-list",
-  "addon-host",
-  "host/index.js",
-  ", ...(this.addons.listCapable() ? { addons_list: 1 } : {})",
-  ""
- ],
- [
-  "0.20 add-ons: host-without-add-ons-says-the-list",
-  "addon-host",
-  "host/index.js",
-  ", ...(this.addons.listCapable() ? { addons_list: 1 } : {})",
-  ", addons_list: 1"
  ],
  [
   "0.20 add-ons: reader-unpacks-a-link",
@@ -906,8 +822,8 @@
   "0.20 add-ons: both-board-names-the-sum-otherwise",
   "addon-both",
   "src/addons.js",
-  "    const asked = { id: e.id, version: e.version, size: e.size, sha256: e.sha256 };",
-  "    const asked = { id: e.id, version: e.version, size: e.size, sum: e.sha256 };"
+  "ask: () => ({ list: { version: e.manifest.version, size: e.size, sha256: e.sha256 } })",
+  "ask: () => ({ list: { version: e.manifest.version, size: e.size, sum: e.sha256 } })"
  ],
  [
   "0.20 add-ons: both-host-falls-back-to-the-public-list",
@@ -920,22 +836,22 @@
   "0.20 add-ons: both-unreachable-keeps-the-copy",
   "addon-both",
   "src/addons.js",
-  "      if (ev.error === 'list_mismatch' || ev.error === 'list_unreachable') {\n        list.drop();",
-  "      if (ev.error === 'list_mismatch' || ev.error === 'list_unreachable') {\n        if (ev.error !== 'list_unreachable') list.drop();"
+  "      if (listed && (ev.error === 'list_mismatch' || ev.error === 'list_unreachable')) {\n        list.drop();",
+  "      if (listed && (ev.error === 'list_mismatch' || ev.error === 'list_unreachable')) {\n        if (ev.error !== 'list_unreachable') list.drop();"
  ],
  [
   "0.20 add-ons: both-board-forgets-the-list-source",
   "addon-both",
   "src/addons.js",
-  "    if (listed && !f.fault) f.source = path;\n",
-  "    if (listed && !f.fault) f.source = null;\n"
+  "return { source: `list:${id}`, manifest: e.manifest,",
+  "return { source: null, manifest: e.manifest,"
  ],
  [
   "0.20 add-ons: both-host-address-of-another-shape",
   "addon-both",
   "host/addons.js",
-  "fetchArchive(`${base}/add-ons/${ask.id}/${ask.id}-${ask.version}.tgz`, ask, ms)",
-  "fetchArchive(`${base}/add-ons/${ask.id}/${ask.version}/${ask.id}.tgz`, ask, ms)"
+  "fetchArchive(`${base}/add-ons/${ask.id}/${ask.id}-${ask.version}.tgz`, ask, ms, by)",
+  "fetchArchive(`${base}/add-ons/${ask.id}/${ask.version}/${ask.id}.tgz`, ask, ms, by)"
  ],
  [
   "0.20 add-ons: needs_floor said of a state that is not working",
@@ -969,15 +885,15 @@
   "0.20 add-ons: an update offered over a folder's copy",
   "addons",
   "src/addons.js",
-  "row.source === `list:${e.id}` && !versionAtLeast(row.manifest.version, e.version)",
-  "!versionAtLeast(row.manifest.version, e.version)"
+  "!!row && row.source === `list:${m.id}` && !versionAtLeast(row.manifest.version, m.version)",
+  "!!row && !versionAtLeast(row.manifest.version, m.version)"
  ],
  [
   "0.20 add-ons: an update offered that needs a newer board",
   "addons",
   "src/addons.js",
-  "\n    && !needsBoard(e, version) && store.hostAddonsList",
-  "\n    && store.hostAddonsList"
+  "\n    && !needsBoard(m, version) && store.hostAddons(",
+  "\n    && store.hostAddons("
  ],
  [
   "0.20 add-ons: `here` on every row",
@@ -1032,7 +948,7 @@
   "0.20 add-ons: add-leaves-no-note",
   "addon-host",
   "host/addons.js",
-  "      this.noteSource(m.id, r.source);\n",
+  "      this.noteSource(m.id, source);\n",
   ""
  ],
  [
@@ -1060,15 +976,15 @@
   "0.20 add-ons: door-open-to-the-relay",
   "addons",
   "src/addons.js",
-  "    if (req.relay) return refuse(res, 403, 'host_not_yours');\n",
+  "    if (req.relay) { refuse(res, 403, 'host_not_yours'); return null; }\n",
   ""
  ],
  [
   "0.20 add-ons: door-takes-no-name",
   "addons",
   "src/addons.js",
-  "if (hostId !== t.hostId) return",
-  "if (hostId && hostId !== t.hostId) return"
+  "if (nameOf(req.body?.host_id) !== t.hostId)",
+  "if (nameOf(req.body?.host_id) && nameOf(req.body?.host_id) !== t.hostId)"
  ],
  [
   "0.20 add-ons: relayed-owner-host-has-addons",
@@ -1137,8 +1053,8 @@
   "0.20 add-ons: list-seen-keeps-all",
   "addons",
   "src/addons.js",
-  "    const mine = rows.map((row) => r.entries.get(row.id)).filter(Boolean);",
-  "    const mine = [...r.entries.values()];"
+  "    const mine = rows.map((row) => seen.entries.get(row.id)).filter(Boolean);",
+  "    const mine = [...seen.entries.values()];"
  ],
  [
   "0.20 add-ons: list-seen-kept-when-wrong",
@@ -1188,5 +1104,1160 @@
   "src/addon-list.js",
   "const every = said > 0 ? Math.max(1000, said) : LIST_EVERY_MS;",
   "const every = LIST_EVERY_MS;"
+ ],
+ [
+  "0.20 one screen: a-name-that-climbs-taken",
+  "addons",
+  "src/addon-file.js",
+  "!name.includes('..') && ",
+  ""
+ ],
+ [
+  "0.20 one screen: a-backslash-taken",
+  "addons",
+  "src/addon-file.js",
+  "!name.includes('\\\\') && ",
+  ""
+ ],
+ [
+  "0.20 one screen: a-drive-taken",
+  "addons",
+  "src/addon-file.js",
+  " && !/^[A-Za-z]:/.test(name)",
+  ""
+ ],
+ [
+  "0.20 one screen: a-leading-slash-taken",
+  "addons",
+  "src/addon-file.js",
+  "!name.startsWith('/') && ",
+  ""
+ ],
+ [
+  "0.20 one screen: a-link-taken",
+  "addons",
+  "src/addon-file.js",
+  "if (kind !== 0 && kind !== 0o100000 && kind !== 0o040000)",
+  "if (false)"
+ ],
+ [
+  "0.20 one screen: a-password-taken",
+  "addons",
+  "src/addon-file.js",
+  "if (flags & (1 | 1 << 6 | 1 << 13)) throw",
+  "if (false) throw"
+ ],
+ [
+  "0.20 one screen: zip64-record-unseen",
+  "addons",
+  "src/addon-file.js",
+  "(end >= 20 && zip.readUInt32LE(end - 20) === EOCD64_AT) || ",
+  ""
+ ],
+ [
+  "0.20 one screen: zip64-entry-unseen",
+  "addons",
+  "src/addon-file.js",
+  "if (packed === 0xffffffff || whole === 0xffffffff || local === 0xffffffff) throw",
+  "if (false) throw"
+ ],
+ [
+  "0.20 one screen: a-bomb-inflated-whole",
+  "addons",
+  "src/addon-file.js",
+  "{ maxOutputLength: Math.max(1, whole) }",
+  "{}"
+ ],
+ [
+  "0.20 one screen: two-folders-first-one-wins",
+  "addons",
+  "src/addon-file.js",
+  "if (folders.size !== 1 || folders.has(''))",
+  "if (folders.size < 1 || folders.has(''))"
+ ],
+ [
+  "0.20 one screen: a-file-twice-taken",
+  "addons",
+  "src/addon-file.js",
+  "if (seen.has(key)) throw",
+  "if (false) throw"
+ ],
+ [
+  "0.20 one screen: a-file-twice-only-in-the-same-capitals",
+  "addons",
+  "src/addon-file.js",
+  "const key = e.name.toLowerCase();",
+  "const key = e.name;"
+ ],
+ [
+  "0.20 one screen: more-than-200-taken",
+  "addons",
+  "src/addon-file.js",
+  "if (entries.length > FILE_MOST_ENTRIES) throw",
+  "if (false) throw"
+ ],
+ [
+  "0.20 one screen: directory-end-unchecked",
+  "addons",
+  "src/addon-file.js",
+  "  if (at !== from + size) throw damaged();\n",
+  ""
+ ],
+ [
+  "0.20 one screen: a-cut-directory-read-on",
+  "addons",
+  "src/addon-file.js",
+  "if (at + 46 > from + size || zip.readUInt32LE(at) !== CENTRAL) throw damaged();",
+  "if (at + 46 > zip.length || zip.readUInt32LE(at) !== CENTRAL) break;"
+ ],
+ [
+  "0.20 one screen: sum-of-a-file-unchecked",
+  "addons",
+  "src/addon-file.js",
+  " || crc32(data) !== crc) throw",
+  ") throw"
+ ],
+ [
+  "0.20 one screen: a-macs-own-folder-counted",
+  "addons",
+  "src/addon-file.js",
+  "const ignored = (name) => name.startsWith('__MACOSX/') || ",
+  "const ignored = (name) => "
+ ],
+ [
+  "0.20 one screen: everything-in-the-zip-kept",
+  "addons",
+  "src/addon-file.js",
+  "  const icon = m.icon ? bytes.get(m.icon)",
+  "  for (const [n, e] of at) if (n.startsWith(top) && !n.slice(top.length).includes('/')) bytes.set(n.slice(top.length), e.read());\n  const icon = m.icon ? bytes.get(m.icon)"
+ ],
+ [
+  "0.20 one screen: icon-rules-off-for-a-file",
+  "addons",
+  "src/addon-file.js",
+  "if (icon !== null && !iconInOrder(icon)) throw",
+  "if (false) throw"
+ ],
+ [
+  "0.20 one screen: body-counted-only-by-its-own-word",
+  "addons",
+  "src/addons.js",
+  "if (size > most) { parts.length = 0; over(); return; }",
+  ""
+ ],
+ [
+  "0.20 one screen: body-parsed-by-express",
+  "addons",
+  "src/server.js",
+  " || req.path === ADDON_FILE_PATH) return next();",
+  ") return next();"
+ ],
+ [
+  "0.20 one screen: a-fifth-file-held",
+  "addons",
+  "src/addons.js",
+  "export const ADDON_FILES_KEPT = 4;",
+  "export const ADDON_FILES_KEPT = 5;"
+ ],
+ [
+  "0.20 one screen: chosen-again-is-still-the-oldest",
+  "addons",
+  "src/addons.js",
+  "    chosen.delete(a.sum);\n    chosen.set",
+  "    chosen.set"
+ ],
+ [
+  "0.20 one screen: a-file-held-for-ever",
+  "addons",
+  "src/addons.js",
+  "if (now - c.at > ADDON_FILE_KEEP_MS) chosen.delete(k);",
+  ""
+ ],
+ [
+  "0.20 one screen: a-files-take-held-for-ever",
+  "addons",
+  "src/addons.js",
+  "if (now - t.at > ADDON_FILE_TAKE_MS) fileTakes.delete(k);",
+  ""
+ ],
+ [
+  "0.20 one screen: again-takes-any-add-on",
+  "addons",
+  "src/addons.js",
+  "    if (on && a.manifest.id !== on.id) return refuse(res, 409, 'addon_other', { name: a.manifest.name });\n",
+  ""
+ ],
+ [
+  "0.20 one screen: settings-checked-after-the-host",
+  "addons",
+  "src/addons.js",
+  "    if (wrong) return bad(res, wrong);\n",
+  ""
+ ],
+ [
+  "0.20 one screen: sync-before-the-secret",
+  "addons",
+  "src/addons.js",
+  "    const keys = Object.keys(secrets);\n    let unsaved",
+  "    await sync(hostId, { wait: true });\n    const keys = Object.keys(secrets);\n    let unsaved"
+ ],
+ [
+  "0.20 one screen: secret-on-the-work-queue",
+  "addons",
+  "src/addons.js",
+  "ask(hostId, 'secret', { id, keys, take }",
+  "ask(hostId, 'secret', { id, keys, take, values: secrets }"
+ ],
+ [
+  "0.20 one screen: files-on-the-work-queue",
+  "addons",
+  "src/addons.js",
+  "return { file: { sha256: c.sum, take } };",
+  "return { file: { sha256: c.sum, take, files: c.files } };"
+ ],
+ [
+  "0.20 one screen: a-secret-not-answered-for-refuses-the-add",
+  "addons",
+  "src/addons.js",
+  "    if (told.silent) sync(hostId);",
+  "    if (told.silent) return silent(res);"
+ ],
+ [
+  "0.20 one screen: unsaved-never-said",
+  "addons",
+  "src/addons.js",
+  "...(unsaved.length ? { unsaved } : {})",
+  ""
+ ],
+ [
+  "0.20 one screen: another-sum-than-was-shown-added",
+  "addons",
+  "src/addons.js",
+  "    if (e.sha256 !== nameOf(req.body.sha256)) {",
+  "    if (false) {"
+ ],
+ [
+  "0.20 one screen: any-file-is-the-same-source",
+  "addons",
+  "src/addons.js",
+  " && (source !== FROM_FILE || again);",
+  ";"
+ ],
+ [
+  "0.20 one screen: again-over-the-lists-is-the-same",
+  "addons",
+  "src/addons.js",
+  "was.source === source && (source !== FROM_FILE || again)",
+  "(was.source === source || again) && (source !== FROM_FILE || again)"
+ ],
+ [
+  "0.20 one screen: a-key-follows-to-another-computer",
+  "addons",
+  "src/addons.js",
+  "!!was && was.host_id === hostId && was.source === source",
+  "!!was && was.source === source"
+ ],
+ [
+  "0.20 one screen: host-believed-when-it-says-same",
+  "addons",
+  "src/addons.js",
+  "    const same = keep && keepsSecrets(was, hostId, source, body.again === true) && ev.same_source === true;",
+  "    const same = !!was && ev.same_source === true;"
+ ],
+ [
+  "0.20 one screen: host-not-believed-when-it-dropped",
+  "addons",
+  "src/addons.js",
+  " && ev.same_source === true;\n    const dropped",
+  ";\n    const dropped"
+ ],
+ [
+  "0.20 one screen: host-not-told-to-forget",
+  "addons",
+  "src/addons.js",
+  "    if (!same && ev.same_source === true) ask(hostId, 'forget'",
+  "    if (false) ask(hostId, 'forget'"
+ ],
+ [
+  "0.20 one screen: a-take-that-is-gone-is-the-files-fault",
+  "addons",
+  "src/addons.js",
+  "      if (!listed && ev.error === 'take_gone') return refuse(res, 409, 'file_gone');\n",
+  ""
+ ],
+ [
+  "0.20 one screen: what-the-host-added-not-held-to-what-was-shown",
+  "addons",
+  "src/addons.js",
+  "    const other = !f.fault && !isDeepStrictEqual",
+  "    const other = false && !isDeepStrictEqual"
+ ],
+ [
+  "0.20 one screen: a-take-used-twice",
+  "addons",
+  "src/addons.js",
+  "    if (take) from.delete(take);\n",
+  ""
+ ],
+ [
+  "0.20 one screen: guest-host-reaches-the-files-door",
+  "addons",
+  "src/relay.js",
+  "addon-(secret|files)(",
+  "addon-secret("
+ ],
+ [
+  "0.20 one screen: from-file-never-said",
+  "addons",
+  "src/addons.js",
+  "...(row.source === FROM_FILE ? { from_file: true } : {}),",
+  ""
+ ],
+ [
+  "0.20 one screen: floors-not-asked-for",
+  "addons",
+  "src/addons.js",
+  "body.floors === undefined && !asksFloors(manifest)",
+  "body.floors === undefined"
+ ],
+ [
+  "0.20 one screen: an-icon-with-no-manifest-line-listed",
+  "addons",
+  "src/addon-list.js",
+  "  if (icon !== null && !m.icon) return null;\n",
+  ""
+ ],
+ [
+  "0.20 one screen: zip-backslash-kept",
+  "addons",
+  "src/addon-file.js",
+  ".replaceAll('\\\\', '/')",
+  ""
+ ],
+ [
+  "0.20 one screen: an-empty-part-taken",
+  "addons",
+  "src/addon-file.js",
+  "!name.includes('//') && ",
+  ""
+ ],
+ [
+  "0.20 one screen: signin-not-shown",
+  "addons",
+  "src/addons.js",
+  "    ...(isRemote(manifest) ? { signin: true } : {}),\n",
+  ""
+ ],
+ [
+  "0.20 one screen: signin-on-a-program-taken",
+  "addons",
+  "src/addons.js",
+  "    if (body.signin && !isRemote(manifest)) return bad(res, 'signin');\n",
+  ""
+ ],
+ [
+  "0.20 one screen: signin-of-any-type-taken",
+  "addons",
+  "src/addons.js",
+  "    if (body.signin !== undefined && typeof body.signin !== 'boolean') return bad(res, 'signin');\n",
+  ""
+ ],
+ [
+  "0.20 one screen: add-signs-in-through-the-service",
+  "addons",
+  "src/addons.js",
+  "    if (body.signin && req.relay) return refuse(res, 403, 'host_not_yours');\n",
+  ""
+ ],
+ [
+  "0.20 one screen: signin-through-the-service",
+  "addons",
+  "src/addons.js",
+  "    if (req.relay) return refuse(res, 403, 'host_not_yours');\n    const row",
+  "    const row"
+ ],
+ [
+  "0.20 one screen: signin-of-a-program-asked",
+  "addons",
+  "src/addons.js",
+  "    if (!isRemote(row.manifest)) return bad(res, 'id');\n",
+  ""
+ ],
+ [
+  "0.20 one screen: signin-with-no-computer-asked",
+  "addons",
+  "src/addons.js",
+  "    if (!hostCan(h)) return nobodyAt(h, row, res);\n",
+  ""
+ ],
+ [
+  "0.20 one screen: signin-of-one-that-is-off-asked",
+  "addons",
+  "src/addons.js",
+  "    if (['needs_board', 'off', 'waiting_host', 'host_old'].includes(stateOf(row).code)) return true;\n",
+  ""
+ ],
+ [
+  "0.20 one screen: signin-not-asked-after-an-add",
+  "addons",
+  "src/addons.js",
+  "    if (body.signin && store.getAddon(manifest.id)) await signIn(store.getAddon(manifest.id));\n",
+  ""
+ ],
+ [
+  "0.20 one screen: signin-asked-after-every-add",
+  "addons",
+  "src/addons.js",
+  "if (body.signin && store.getAddon(manifest.id)) await",
+  "if (isRemote(manifest) && store.getAddon(manifest.id)) await"
+ ],
+ [
+  "0.20 one screen: signin-silence-read-as-done",
+  "addons",
+  "src/addons.js",
+  "    if (!await signIn(row)) return silent(res);\n",
+  "    await signIn(row);\n"
+ ],
+ [
+  "0.20 one screen: press-leaves-the-last-error",
+  "addons",
+  "src/addons.js",
+  "...signins.get(row.id), error: null });",
+  "...signins.get(row.id) });"
+ ],
+ [
+  "0.20 one screen: error-stands-once-signed-in",
+  "addons",
+  "src/addons.js",
+  "?? (signed && !was?.signed_in ? null : was?.error ?? null)",
+  "?? was?.error ?? null"
+ ],
+ [
+  "0.20 one screen: error-gone-at-the-next-state",
+  "addons",
+  "src/addons.js",
+  "?? (signed && !was?.signed_in ? null : was?.error ?? null)",
+  "?? null"
+ ],
+ [
+  "0.20 one screen: a-word-not-known-says-nothing",
+  "addons",
+  "src/addons.js",
+  "host: ev.host }) ?? { code: 'failed' } });",
+  "host: ev.host }) });"
+ ],
+ [
+  "0.20 one screen: signing-in-over-a-well-row",
+  "addons",
+  "src/addons.js",
+  "} else if (states.get(id)?.code === 'needs_sign_in') {",
+  "} else {"
+ ],
+ [
+  "0.20 one screen: signing-in-not-said",
+  "addons",
+  "src/addons.js",
+  "      states.set(id, { code: 'signing_in' });\n",
+  ""
+ ],
+ [
+  "0.20 one screen: signed-in-of-any-type",
+  "addons",
+  "src/addons.js",
+  "typeof state.signed_in === 'boolean' ? state.signed_in",
+  "state.signed_in !== undefined ? state.signed_in !== false"
+ ],
+ [
+  "0.20 one screen: signin-error-whole",
+  "addons",
+  "src/addons.js",
+  "  return { code: e.code, ...(host ? { host } : {}) };",
+  "  return { ...e, ...(host ? { host } : {}) };"
+ ],
+ [
+  "0.20 one screen: signin-error-of-any-code",
+  "addons",
+  "src/addons.js",
+  " || !SIGNIN_ERRORS.includes(e.code)",
+  ""
+ ],
+ [
+  "0.20 one screen: signin-state-with-more",
+  "addons",
+  "src/addons.js",
+  "isRemote(manifest) ? { code: s.code } : null;",
+  "isRemote(manifest) ? { ...s } : null;"
+ ],
+ [
+  "0.20 one screen: signin-state-of-a-program-taken",
+  "addons",
+  "src/addons.js",
+  "return isRemote(manifest) ? { code: s.code } : null;",
+  "return { code: s.code };"
+ ],
+ [
+  "0.20 one screen: signin-of-the-one-before-kept",
+  "addons",
+  "src/addons.js",
+  "{ states.delete(id); signins.delete(id); }",
+  "{ states.delete(id); }"
+ ],
+ [
+  "0.20 one screen: signin-on-every-row",
+  "addons",
+  "src/addons.js",
+  "    if (!isRemote(row.manifest)) return {};\n",
+  ""
+ ],
+ [
+  "0.20 one screen: a-services-tool-not-known",
+  "addons",
+  "src/addons.js",
+  "__([A-Za-z0-9_-]{1,40})$/",
+  "__([a-z0-9_]{1,40})$/"
+ ],
+ [
+  "0.20 one screen: host-not-told-after-a-refusal",
+  "addons",
+  "src/addons.js",
+  "      else sync(hostId);\n",
+  ""
+ ],
+ [
+  "0.20 one screen: local-service-always-taken",
+  "addons",
+  "src/addons.js",
+  "env.ORCH_ADDON_REMOTE_LOCAL === '1'",
+  "true"
+ ],
+ [
+  "0.20 one screen: local-service-never-taken",
+  "addons",
+  "src/addons.js",
+  "env.ORCH_ADDON_REMOTE_LOCAL === '1'",
+  "false"
+ ],
+ [
+  "0.20 one screen: featured-by-any-word",
+  "addons",
+  "src/addon-list.js",
+  "featured: e.featured === true",
+  "featured: !!e.featured"
+ ],
+ [
+  "0.20 one screen: featured-by-the-add-on",
+  "addons",
+  "src/addon-list.js",
+  "featured: e.featured === true",
+  "featured: (e.featured ?? e.manifest?.featured) === true"
+ ],
+ [
+  "0.20 one screen: none-featured-shows-none",
+  "addons",
+  "src/addon-list.js",
+  "    if (![...entries.values()].some((e) => e.featured)) for (const e of entries.values()) e.featured = true;\n",
+  ""
+ ],
+ [
+  "0.20 one screen: featured-not-sent",
+  "addons",
+  "src/addons.js",
+  "    featured: e.featured,\n",
+  ""
+ ],
+ [
+  "0.20 one screen: a-large-window-refused",
+  "addons",
+  "src/server.js",
+  "  if (req.path === HOST_EVENTS_PATH && !req.relay) return jsonEvents(req, res, next);\n",
+  ""
+ ],
+ [
+  "0.20 one screen: a-guests-host-says-more",
+  "addons",
+  "src/server.js",
+  "req.path === HOST_EVENTS_PATH && !req.relay",
+  "req.path === HOST_EVENTS_PATH"
+ ],
+ [
+  "0.20 one screen: a-description-of-80",
+  "addons",
+  "src/addon-manifest.js",
+  "description: 160, author",
+  "description: 80, author"
+ ],
+ [
+  "0.20 one screen: a-name-of-24",
+  "addons",
+  "src/addon-manifest.js",
+  "name: 40, description",
+  "name: 24, description"
+ ],
+ [
+  "0.20 one screen: manifest-not-held-to-the-one-sent",
+  "addon-host",
+  "host/addons.js",
+  "      if (!isDeepStrictEqual(found, sent)) {",
+  "      if (false) {"
+ ],
+ [
+  "0.20 one screen: manifest-held-by-id-and-version-alone",
+  "addon-host",
+  "host/addons.js",
+  "      if (!isDeepStrictEqual(found, sent)) {",
+  "      if (found.id !== sent.id || found.version !== sent.version) {"
+ ],
+ [
+  "0.20 one screen: manifest-compared-before-json",
+  "addon-host",
+  "host/addons.js",
+  "      const found = JSON.parse(JSON.stringify(r.manifest));",
+  "      const found = r.manifest;"
+ ],
+ [
+  "0.20 one screen: manifest-compared-in-the-order-written",
+  "addon-host",
+  "host/addons.js",
+  "      if (!isDeepStrictEqual(found, sent)) {",
+  "      if (JSON.stringify(found) !== JSON.stringify(sent)) {"
+ ],
+ [
+  "0.20 one screen: add-of-another-add-ons-manifest",
+  "addon-host",
+  "host/addons.js",
+  "    if (!id || sent?.id !== id) return",
+  "    if (!sent) return"
+ ],
+ [
+  "0.20 one screen: add-of-both-is-taken",
+  "addon-host",
+  "host/addons.js",
+  "    if (listed === (p.file !== undefined)) return",
+  "    if (!listed && p.file === undefined) return"
+ ],
+ [
+  "0.20 one screen: list-version-not-the-manifests",
+  "addon-host",
+  "host/addons.js",
+  "    if (listed && sent.version !== p.list?.version) return invalid('That is not an entry of the list.');\n",
+  ""
+ ],
+ [
+  "0.20 one screen: file-sum-not-held",
+  "addon-host",
+  "host/addons.js",
+  "  if (sha(pairs) !== sha256) return",
+  "  if (false) return"
+ ],
+ [
+  "0.20 one screen: file-sum-in-the-order-given",
+  "addon-host",
+  "host/addons.js",
+  ".map((f) => [f.name, f.data]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));",
+  ".map((f) => [f.name, f.data]);"
+ ],
+ [
+  "0.20 one screen: file-names-not-checked",
+  "addon-host",
+  "host/addons.js",
+  "    if (!fileName(name)) return",
+  "    if (false) return"
+ ],
+ [
+  "0.20 one screen: file-names-may-hold-two-dots",
+  "addon-host",
+  "host/addons.js",
+  ".test(v) && !v.includes('..');",
+  ".test(v);"
+ ],
+ [
+  "0.20 one screen: file-name-twice",
+  "addon-host",
+  "host/addons.js",
+  "    if (files.some((f) => f.name.toLowerCase() === name.toLowerCase())) return no(",
+  "    if (false) return no("
+ ],
+ [
+  "0.20 one screen: file-seventh-taken",
+  "addon-host",
+  "host/addons.js",
+  "  if (pairs.length > MOST_FILES) return",
+  "  if (false) return"
+ ],
+ [
+  "0.20 one screen: file-past-4mb",
+  "addon-host",
+  "host/addons.js",
+  "    if (total > MOST_UNPACKED) return no(",
+  "    if (false) return no("
+ ],
+ [
+  "0.20 one screen: file-not-base64",
+  "addon-host",
+  "host/addons.js",
+  "    if (data.toString('base64') !== text) return",
+  "    if (false) return"
+ ],
+ [
+  "0.20 one screen: file-token-unread-asked",
+  "addon-host",
+  "host/addons.js",
+  "!SHA256.test(sha256) || typeof take !== 'string' || !take) return",
+  "!SHA256.test(sha256)) return"
+ ],
+ [
+  "0.20 one screen: file-waits-for-the-list",
+  "addon-host",
+  "host/addons.js",
+  "    const got = await this.taken('/api/host/addon-files', take, { timeout: this.fetchMs() });",
+  "    await this.fetches;\n    const got = await this.taken('/api/host/addon-files', take, { timeout: this.fetchMs() });"
+ ],
+ [
+  "0.20 one screen: file-door-given-a-requests-time",
+  "addon-host",
+  "host/addons.js",
+  "take, { timeout: this.fetchMs() });",
+  "take);"
+ ],
+ [
+  "0.20 one screen: keep-ignored",
+  "addon-host",
+  "host/addons.js",
+  "    const sameSource = keep && before !== null && before === source;",
+  "    const sameSource = before !== null && before === source;"
+ ],
+ [
+  "0.20 one screen: keep-taken-from-anything",
+  "addon-host",
+  "host/addons.js",
+  "        keep: p.keep === true,",
+  "        keep: !!p.keep,"
+ ],
+ [
+  "0.20 one screen: own-note-ignored",
+  "addon-host",
+  "host/addons.js",
+  "    const sameSource = keep && before !== null && before === source;",
+  "    const sameSource = keep;"
+ ],
+ [
+  "0.20 one screen: fetched-left-after-any-add",
+  "addon-host",
+  "host/addons.js",
+  "      try { rmSync(dir, { recursive: true, force: true }); rmdirSync(root); } catch { /* the next start of the host sweeps it */ }\n",
+  ""
+ ],
+ [
+  "0.20 one screen: fetched-left-after-a-refusal",
+  "addon-host",
+  "host/addons.js",
+  "      return r.ok ? await then(r) : { ...r, error: 'addon_invalid' };\n    } finally {",
+  "      const out = r.ok ? await then(r) : { ...r, error: 'addon_invalid' };\n      if (!out.ok) return out;\n      rmSync(dir, { recursive: true, force: true }); rmdirSync(root);\n      return out;\n    } finally {\n      if (Date.now() < 0)"
+ ],
+ [
+  "0.20 one screen: replaced-looked-at-before-the-sync",
+  "addon-host",
+  "host/addons.js",
+  "      if (!row || this.unsynced.has(id)) continue;",
+  "      if (!row) continue;"
+ ],
+ [
+  "0.20 one screen: replaced-never-looked-at-again",
+  "addon-host",
+  "host/addons.js",
+  "    this.unsynced.clear();\n",
+  ""
+ ],
+ [
+  "0.20 one screen: fetch-timed-from-its-turn",
+  "addon-host",
+  "host/addons.js",
+  ", ask, ms, by);",
+  ", ask, ms);"
+ ],
+ [
+  "0.20 one screen: add-holds-the-shared-line",
+  "addon-host",
+  "host/addons.js",
+  "          case 'add': this.opAdd(id, p).then(answer, failed); break;",
+  "          case 'add': { const at = this.fromList(id, p.list ?? null); await at.catch(() => {}); this.opAdd(id, p).then(answer, failed); break; }"
+ ],
+ [
+  "0.20 one screen: says-addons-with-nowhere-to-unpack",
+  "addon-host",
+  "host/addons.js",
+  "  if (!canMake(unpack)) return none(",
+  "  if (false) return none("
+ ],
+ [
+  "0.20 one screen: file-source-not-kept",
+  "addon-host",
+  "host/addons.js",
+  "typeof j.file === 'string' ? 'file' : null;",
+  "null;"
+ ],
+ [
+  "0.20 sign in, host: remote-taken-anywhere",
+  "addon-host",
+  "host/addons.js",
+  "{ local: this.opts.env.ORCH_ADDON_REMOTE_LOCAL === '1' }",
+  "{ local: true }"
+ ],
+ [
+  "0.20 sign in, host: remote-startable-signed-out",
+  "addon-host",
+  "host/addons.js",
+  "&& (!r.sign || r.sign === 'signed_in'); }",
+  "; }"
+ ],
+ [
+  "0.20 sign in, host: signed-in-not-said",
+  "addon-host",
+  "host/addons.js",
+  "{ signed_in: r.sign === 'signed_in' && !['needs_sign_in', 'signing_in'].includes(state.code) }",
+  "{}"
+ ],
+ [
+  "0.20 sign in, host: signed-in-though-refused",
+  "addon-host",
+  "host/addons.js",
+  "r.sign === 'signed_in' && !['needs_sign_in', 'signing_in'].includes(state.code) }",
+  "r.sign === 'signed_in' }"
+ ],
+ [
+  "0.20 sign in, host: signing-in-said-of-a-well-row",
+  "addon-host",
+  "host/addons.js",
+  "if (out && this.signIn.standing(id))",
+  "if (this.signIn.standing(id))"
+ ],
+ [
+  "0.20 sign in, host: signing-in-never-said",
+  "addon-host",
+  "host/addons.js",
+  "if (out && this.signIn.standing(id))",
+  "if (false)"
+ ],
+ [
+  "0.20 sign in, host: store-away-says-signed-out",
+  "addon-host",
+  "host/addons.js",
+  "...(r.sign === 'secret_waiting' ? {} :",
+  "...(false ? {} :"
+ ],
+ [
+  "0.20 sign in, host: store-away-not-waited-for",
+  "addon-host",
+  "host/addons.js",
+  "if (waiting.length || sign === 'secret_waiting')",
+  "if (waiting.length)"
+ ],
+ [
+  "0.20 sign in, host: service-must-have-every-tool",
+  "addon-host",
+  "host/addons.js",
+  "manifest.server.tools.some((t) => names.includes(t))",
+  "manifest.server.tools.every((t) => names.includes(t))"
+ ],
+ [
+  "0.20 sign in, host: service-tools-never-differ",
+  "addon-host",
+  "host/addons.js",
+  "isRemote(manifest) ? manifest.server.tools.some((t) => names.includes(t))",
+  "isRemote(manifest) ? true"
+ ],
+ [
+  "0.20 sign in, host: call-lists-the-service",
+  "addon-host",
+  "host/addons.js",
+  "if (!isRemote(m) && !offers(m, await opened(conn)))",
+  "if (!offers(m, await opened(conn)))"
+ ],
+ [
+  "0.20 sign in, host: refused-sign-in-is-not-answering",
+  "addon-host",
+  "host/addons.js",
+  "else if (out.why === 'needs_sign_in') state = { code: 'needs_sign_in' };",
+  "else if (false) state = null;"
+ ],
+ [
+  "0.20 sign in, host: away-is-not-answering",
+  "addon-host",
+  "host/addons.js",
+  "else if (out.host && (out.why === 'unreachable' || out.why === 'timeout'))",
+  "else if (false)"
+ ],
+ [
+  "0.20 sign in, host: service-words-lost",
+  "addon-host",
+  "host/addons.js",
+  "} else if (out.host) state = { code: 'not_answering', said: blanked(out.error, this.secretsOf(id)) };",
+  "} else if (out.host) state = { code: 'not_answering' };"
+ ],
+ [
+  "0.20 sign in, host: desk-finding-unsaid",
+  "addon-host",
+  "host/addons.js",
+  "onFault: (id, fault) => this.deskFound(id, fault)",
+  "onFault: () => {}"
+ ],
+ [
+  "0.20 sign in, host: desk-away-unsaid",
+  "addon-host",
+  "host/addons.js",
+  "else if (why === 'unreachable') {",
+  "else if (false) {"
+ ],
+ [
+  "0.20 sign in, host: handed-before-reached",
+  "addon-host",
+  "host/addons.js",
+  "if (!(r.sign === 'signed_in' && found.code === 'ok') && !this.theDoor?.listed(id)) return null;",
+  ""
+ ],
+ [
+  "0.20 sign in, host: taken-off-when-signed-out",
+  "addon-host",
+  "host/addons.js",
+  "if (!(r.sign === 'signed_in' && found.code === 'ok') && !this.theDoor?.listed(id)) return null;",
+  "if (!(r.sign === 'signed_in' && found.code === 'ok')) return null;"
+ ],
+ [
+  "0.20 sign in, host: door-fault-stops-the-set",
+  "addon-host",
+  "host/addons.js",
+  "      // The desk's other add-ons are not kept from it for this one.\n",
+  "      throw err;\n"
+ ],
+ [
+  "0.20 sign in, host: off-leaves-the-way-in",
+  "addon-host",
+  "host/addons.js",
+  "for (const [id, row] of rows) if (!row.on) await this.shutFor(id);",
+  ""
+ ],
+ [
+  "0.20 sign in, host: shut-leaves-the-page",
+  "addon-host",
+  "host/addons.js",
+  "    this.signer?.stop(id);\n    await",
+  "    await"
+ ],
+ [
+  "0.20 sign in, host: shut-leaves-the-door",
+  "addon-host",
+  "host/addons.js",
+  "    await this.theDoor?.close(id);\n",
+  ""
+ ],
+ [
+  "0.20 sign in, host: away-never-asked-again",
+  "addon-host",
+  "host/addons.js",
+  "this.check(id, { quiet: true });",
+  ";"
+ ],
+ [
+  "0.20 sign in, host: away-asked-at-every-beat",
+  "addon-host",
+  "host/addons.js",
+  "if (at <= Date.now() && this.rows",
+  "if (this.rows"
+ ],
+ [
+  "0.20 sign in, host: asked-again-as-often",
+  "addon-host",
+  "host/addons.js",
+  "this.again.get(id).wait * 2",
+  "this.again.get(id).wait"
+ ],
+ [
+  "0.20 sign in, host: asked-again-aloud",
+  "addon-host",
+  "host/addons.js",
+  "this.check(id, { quiet: true });",
+  "this.check(id);"
+ ],
+ [
+  "0.20 sign in, host: press-followed-by-no-check",
+  "addon-host",
+  "host/addons.js",
+  "if (end.ok) this.bump(id);",
+  ""
+ ],
+ [
+  "0.20 sign in, host: press-end-not-followed",
+  "addon-host",
+  "host/addons.js",
+  "done.then((end) => this.signInEnded(id, done, end));",
+  ""
+ ],
+ [
+  "0.20 sign in, host: a-no-is-an-error",
+  "addon-host",
+  "host/addons.js",
+  "if (!out.ok && SIGNIN_SAID.includes(out.error) && this.rows.has(id))",
+  "if (!out.ok && this.rows.has(id))"
+ ],
+ [
+  "0.20 sign in, host: error-not-on-the-row",
+  "addon-host",
+  "host/addons.js",
+  "...(error ? { signin_error: error } : {}),",
+  ""
+ ],
+ [
+  "0.20 sign in, host: error-outlives-the-press",
+  "addon-host",
+  "host/addons.js",
+  "    this.signInError.delete(id);\n    const { done, ...out }",
+  "    const { done, ...out }"
+ ],
+ [
+  "0.20 sign in, host: signs-in-when-off",
+  "addon-host",
+  "host/addons.js",
+  "if (!this.rows.get(id)?.on) return { ok: false, error: 'off' };\n    this.signInError",
+  ";\n    this.signInError"
+ ],
+ [
+  "0.20 sign in, host: state-before-the-answer",
+  "addon-host",
+  "host/addons.js",
+  "{ answer({ id, ...out }); this.line(() => this.say(id)); }",
+  "{ this.line(() => this.say(id)); setTimeout(() => answer({ id, ...out }), 50); }"
+ ],
+ [
+  "0.20 sign in, host: replace-forgets-sign-in",
+  "addon-host",
+  "host/addons.js",
+  "const stays = sameSource && isRemote(m) && asksNoMore(was?.manifest, m) && await this.signIn.state(m.id, m) !== 'needs_sign_in';",
+  "const stays = false;"
+ ],
+ [
+  "0.20 sign in, host: replace-keeps-anothers-sign-in",
+  "addon-host",
+  "host/addons.js",
+  "const stays = sameSource && isRemote(m) && asksNoMore(was?.manifest, m) && await this.signIn.state(m.id, m) !== 'needs_sign_in';",
+  "const stays = true;"
+ ],
+ [
+  "0.20 sign in, host: replace-keeps-another-address",
+  "addon-host",
+  "host/addons.js",
+  "const stays = sameSource && isRemote(m) && asksNoMore(was?.manifest, m) && await this.signIn.state(m.id, m) !== 'needs_sign_in';",
+  "const stays = sameSource && isRemote(m) && asksNoMore(was?.manifest, m);"
+ ],
+ [
+  "0.20 sign in, host: program-gets-the-sign-in",
+  "addon-host",
+  "host/addons.js",
+  "if (isRemote(m) || isRemote(was?.manifest) || (!was && before !== null)) {",
+  "if (isRemote(m)) {"
+ ],
+ [
+  "0.20 sign in, host: remove-does-not-revoke",
+  "addon-host",
+  "host/addons.js",
+  "const signed = !inst || isRemote(inst.manifest) ? await this.signIn.forget(id) : { ok: true };",
+  "const signed = { ok: true };"
+ ],
+ [
+  "0.20 sign in, host: remove-with-no-files-does-not-revoke",
+  "addon-host",
+  "host/addons.js",
+  "const signed = !inst || isRemote(inst.manifest) ?",
+  "const signed = isRemote(inst?.manifest) ?"
+ ],
+ [
+  "0.20 sign in, host: remove-waits-for-the-service",
+  "addon-host",
+  "host/addons.js",
+  "const all = await this.secrets.forget(id);",
+  "const all = await this.secrets.forget(id); await signed.revoked;"
+ ],
+ [
+  "0.20 sign in, host: forget-does-not-sign-out",
+  "addon-host",
+  "host/addons.js",
+  "if (isRemote(this.installed(id)?.manifest) && (!keys || keys.includes(SIGN_IN_KEY)))",
+  "if (false)"
+ ],
+ [
+  "0.20 sign in, host: renewed-never-saved-again",
+  "addon-host",
+  "host/addons.js",
+  "this.signer?.beat().catch((err) => warn(`add-ons: saving a renewed sign-in: ${err.message}`));",
+  ""
+ ],
+ [
+  "0.20 sign in, host: archive-most-4mb",
+  "addon-host",
+  "host/addons.js",
+  "ARCHIVE_MOST = 9 * 1024 * 1024",
+  "ARCHIVE_MOST = 4 * 1024 * 1024"
+ ],
+ [
+  "0.20 sign in, host: unpacked-most-4mb",
+  "addon-host",
+  "host/addon-tar.js",
+  "MOST_UNPACKED = 9 * MB",
+  "MOST_UNPACKED = 4 * MB"
+ ],
+ [
+  "0.20 sign in, host: stop-loses-the-renewed",
+  "addon-host",
+  "host/addons.js",
+  "Promise.all([this.theDoor?.stop(), this.signer?.beat()])",
+  "Promise.all([this.theDoor?.stop()])"
+ ],
+ [
+  "0.20 sign in, host: stop-leaves-the-door",
+  "addon-host",
+  "host/addons.js",
+  "Promise.all([this.theDoor?.stop(), this.signer?.beat()])",
+  "Promise.all([this.signer?.beat()])"
+ ],
+ [
+  "0.20 sign in, host: stop-shuts-the-door-at-once",
+  "addon-host",
+  "host/addons.js",
+  "    this.signer?.close();\n",
+  "    this.signer?.close();\n    this.theDoor?.stop();\n"
+ ],
+ [
+  "0.20 sign in, host: stop-leaves-the-page",
+  "addon-host",
+  "host/addons.js",
+  "    this.signer?.close();\n",
+  ""
+ ],
+ [
+  "0.20 sign in, host: off-forgets-to-ask-again",
+  "addon-host",
+  "host/addons.js",
+  "    this.signer?.stop(id);\n    await",
+  "    this.signer?.stop(id);\n    this.again.delete(id);\n    await"
+ ],
+ [
+  "0.20 sign in, host: replace-keeps-with-more-scopes",
+  "addon-host",
+  "host/addons.js",
+  "const stays = sameSource && isRemote(m) && asksNoMore(was?.manifest, m) && await this.signIn.state(m.id, m) !== 'needs_sign_in';",
+  "const stays = sameSource && isRemote(m) && await this.signIn.state(m.id, m) !== 'needs_sign_in';"
+ ],
+ [
+  "0.20 sign in, host: replace-keeps-with-scopes-unknown",
+  "addon-host",
+  "host/addons.js",
+  "(before?.server?.scopes ?? []).includes(s)",
+  "(before?.server?.scopes ?? now.server.scopes).includes(s)"
+ ],
+ [
+  "0.20 one screen: a-sign-in-somebody-ended-said-as-failed",
+  "addons",
+  "src/addons.js",
+  "      if (SIGNIN_ENDED.includes(ev.error)) return;\n",
+  ""
  ]
 ]

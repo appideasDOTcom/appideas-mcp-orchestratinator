@@ -106,9 +106,8 @@ const loop = (async () => {
       done = work.map((w) => w.id);
       for (const w of work) {
         if (w.kind !== 'addon') continue;
-        const p = w.payload; const id = p.path?.split('/').pop();
-        const a = p.op === 'read' ? { ok: true, manifest: manifestOf(id), icon: null, source: p.path, sizes: { connector: 100, view: VIEW(id).length, icon: null } }
-          : p.op === 'add' ? { ok: true, manifest: manifestOf(id), icon: null, view: VIEW(id), source: p.path, same_source: false, dropped: [] }
+        const p = w.payload; const id = p.id;
+        const a = p.op === 'add' ? { ok: true, manifest: p.manifest, icon: null, view: VIEW(id), sizes: { connector: 100, view: Buffer.byteLength(VIEW(id)), icon: null }, same_source: false, dropped: [] }
             : p.op === 'sync' ? { ok: true, states: p.addons.map((x) => ({ id: x.id, state: { code: 'ok' } })) }
               : p.op === 'call' ? (reports.push(p.arguments), { ok: true, content: [], structured: { got: p.arguments.what }, is_error: false })
                 : { ok: true, state: { code: 'ok' } };
@@ -142,8 +141,11 @@ async function check(name) {
   const id = `p-${name}`; const url = `${base}/addon?id=${id}`;
   let b = null;
   try {
-    await post('/api/addons/read', { host_id: 'mac', path: `/Users/dana/${id}` });
-    const a = await post('/api/addons/add', { host_id: 'mac', path: `/Users/dana/${id}`, floors: 'all' });
+    // Added as the page adds one from a folder: its files, then the add by the board's sum of them.
+    const man = manifestOf(id); const b64 = (t) => Buffer.from(t).toString('base64');
+    const given = await post('/api/addons/file', { files: { 'addon.json': b64(JSON.stringify(man)), [man.server.entry_point]: b64('// a connector\n'), [man.view.entry_point]: b64(VIEW(id)) } });
+    if (!given.file) throw new Error(`the add-on was not taken: ${JSON.stringify(given)}`);
+    const a = await post('/api/addons/add', { host_id: 'mac', file: given.file, floors: 'all' });
     if (a.error) throw new Error(`the add-on was not added: ${JSON.stringify(a)}`);
     try { b = await viaPlaywright(name, url); } catch (e) { missing++; lines.push(`  - NOT RUN: ${String(e.message).split('\n')[0]}`); return `\n${name}\n${lines.join('\n')}`; }
     const said = (what) => reports.find((r) => r.who === id && r.what === what)?.data;

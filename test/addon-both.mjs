@@ -9,7 +9,8 @@
 // apart: the host's first cut had the door's answer in another shape and
 // sent a sync as changes where the board sends the whole list, and both
 // suites were green. So these rows are the ones that need both to be real:
-// a read's answer passing the board's own check, a sensitive value going
+// an add's answer passing the board's own check, a file's bytes going from
+// the page through the board to the host, a sensitive value going
 // through the door into the host's file and into no file of the board's,
 // a state the host said reaching the row a page reads, a desk's tools
 // following the row, and what a new run of the host is told by itself.
@@ -27,9 +28,14 @@
 // packed with the host's copy of the list's packer, and the rows say so.
 // The real list is never asked.
 //
+// Between the two is Sign in (0.20): an add-on whose service hosts its own
+// tools, with a service and a browser of this file's own on 127.0.0.1. The
+// address the host would have opened is written to a file (ORCH_OPEN_URL),
+// and nothing opens on a screen.
+//
 //   npm run test:addon-both        ADDON_BOTH_TEST_PORT, when 8909 is taken
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -55,6 +61,12 @@ const until = async (fn, ms = 20000) => { const stop = Date.now() + ms; for (;;)
 const lines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const api = async (method, path, body) => { const r = await fetch(`${B}${path}`, { method, headers: body === undefined ? {} : { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); const text = await r.text(); let json = null; try { json = JSON.parse(text); } catch { /* not JSON */ } return { status: r.status, body: json ?? text }; };
 const post = (p, b) => api('POST', p, b);
+// A folder as the page sends one it was given: the files its manifest names, by name.
+const give = async (dir, again = null) => {
+  const m = JSON.parse(readFileSync(`${dir}/addon.json`, 'utf8'));
+  const files = Object.fromEntries(['addon.json', m.server?.entry_point, m.view?.entry_point, m.icon].filter(Boolean).map((n) => [n, readFileSync(`${dir}/${n}`).toString('base64')]));
+  return post(`/api/addons/file${again ? `?again=${again}` : ''}`, { files });
+};
 const row = async (id = 'sample') => (await api('GET', '/api/addons')).body.addons?.find((a) => a.id === id) ?? null;
 const stateIs = (code, id = 'sample', ms = 20000) => until(async () => { const r = await row(id); return r?.state?.code === code ? r.state : null; }, ms);
 
@@ -113,6 +125,52 @@ const listSrv = createServer((req, res) => {
 });
 await new Promise((ok) => listSrv.listen(0, '127.0.0.1', ok));
 LIST.base = `http://127.0.0.1:${listSrv.address().port}`;
+
+/* The service that is signed in to: it registers any program, says yes at once, and has one tool the add-on names and one it does not. */
+const SVC = { secrets: new Set(), good: new Set(), refresh: null, codes: new Map(), client: 0, calls: [], seen: new Set(), says: 'yes' };
+const token = (what) => { const v = `${what}-${randomBytes(18).toString('base64url')}`; SVC.secrets.add(v); return v; };
+SVC.srv = createServer((req, res) => {
+  let raw = '';
+  req.on('data', (d) => { raw += d; });
+  req.on('end', () => {
+    const url = new URL(req.url, SVC.base);
+    const json = (status, body, headers = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(body)); };
+    SVC.seen.add(url.pathname);
+    if (url.pathname === '/prm') return json(200, { resource: `${SVC.base}/mcp`, authorization_servers: [SVC.base] });
+    if (url.pathname === '/.well-known/oauth-authorization-server') return json(200, { issuer: SVC.base, authorization_endpoint: `${SVC.base}/authorize`, token_endpoint: `${SVC.base}/token`, registration_endpoint: `${SVC.base}/register`, revocation_endpoint: `${SVC.base}/revoke`, response_types_supported: ['code'], code_challenge_methods_supported: ['S256'] });
+    if (url.pathname === '/register') return json(201, { client_id: `client-${++SVC.client}`, token_endpoint_auth_method: 'none' });
+    if (url.pathname === '/authorize') {
+      const back = new URL(url.searchParams.get('redirect_uri'));
+      back.searchParams.set('state', url.searchParams.get('state'));
+      if (SVC.says === 'yes') { const code = token('code'); SVC.codes.set(code, url.searchParams.get('code_challenge')); back.searchParams.set('code', code); } else back.searchParams.set('error', 'access_denied');
+      res.writeHead(302, { location: back.href });
+      return res.end();
+    }
+    if (url.pathname === '/token') {
+      const f = new URLSearchParams(raw);
+      const good = f.get('grant_type') === 'refresh_token' ? f.get('refresh_token') === SVC.refresh : SVC.codes.get(f.get('code')) === createHash('sha256').update(f.get('code_verifier') ?? '').digest('base64url');
+      SVC.codes.delete(f.get('code'));
+      if (!good) return json(400, { error: 'invalid_grant' });
+      const access = token('access'); SVC.good.add(access); SVC.refresh = token('refresh');
+      return json(200, { access_token: access, token_type: 'Bearer', expires_in: 28800, refresh_token: SVC.refresh });
+    }
+    if (url.pathname === '/revoke') { const t = new URLSearchParams(raw).get('token'); if (t === SVC.refresh) { SVC.refresh = null; SVC.good.clear(); } return json(200, {}); }
+    if (url.pathname !== '/mcp') return json(404, {});
+    if (!SVC.good.has(/^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1])) return json(401, {}, { 'www-authenticate': `Bearer resource_metadata="${SVC.base}/prm"` });
+    if (req.method === 'DELETE') return json(200, {});
+    const m = JSON.parse(raw);
+    if (m.id === undefined) { res.writeHead(202); return res.end(); }
+    if (m.method === 'initialize') return json(200, { jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'tracker', version: '1' } } }, { 'mcp-session-id': 'one' });
+    if (m.method === 'tools/list') return json(200, { jsonrpc: '2.0', id: m.id, result: { tools: ['findIssue', 'deleteAll'].map((name) => ({ name, description: 'One.', inputSchema: { type: 'object' } })) } });
+    SVC.calls.push(m.params);
+    return json(200, { jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: `found ${m.params?.arguments?.text}` }] } });
+  });
+});
+await new Promise((ok) => SVC.srv.listen(0, '127.0.0.1', ok));
+SVC.base = `http://127.0.0.1:${SVC.srv.address().port}`;
+/** The person's browser: the address the host opened last, the service's page, and back. Answers what the tab says. */
+const opened = () => (existsSync(`${FIX}/opened.txt`) ? readFileSync(`${FIX}/opened.txt`, 'utf8').split('\n').filter(Boolean) : []);
+const inBrowser = async () => { const r = await fetch(opened().at(-1), { redirect: 'manual' }); SVC.back = r.headers.get('location'); return (await fetch(SVC.back)).text(); };
 const REPO = process.env.ORCH_ADDONS_REPO || resolve('..', 'orchestratinator-add-ons');
 const BY_REPO = existsSync(join(REPO, 'tools', 'pack.mjs')) && existsSync(join(REPO, 'template', 'addon.json'));
 /**
@@ -151,14 +209,14 @@ async function publish(version, over = {}) {
 const procs = [];
 const start = (args, env) => { const p = spawn(process.execPath, args, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }); p.log = ''; p.stdout.on('data', (d) => { p.log += d; }); p.stderr.on('data', (d) => { p.log += d; }); procs.push(p); return p; };
 const stop = async (p) => { if (p.exitCode !== null || p.signalCode !== null) return; const done = new Promise((ok) => p.once('exit', ok)); p.kill('SIGTERM'); await Promise.race([done, sleep(10000)]); if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL'); };
-const hostEnv = { HOME, ORCH_CLAUDE_HOME: CLAUDE_HOME, ORCH_URL: B, ORCH_AUTH_TOKEN: KEY, ORCH_HOST_ROOTS: `${FIX}/desks`, ORCH_HOST_ID: 'both-mac', ORCH_HOST_NAME: 'Both Mac', ORCH_HOST_CLAUDE: `${FIX}/claude`, ORCH_HOST_WATCH_MS: '300', ORCH_HOST_CONFIG: `${DATA}/host.json`, ORCH_HOST_SEATS: `${FIX}/seats`, ORCH_DESK_PIDS_DIR: `${FIX}/pids`, ORCH_HOST_HEARTBEAT_MS: '2000', ORCH_STOP_GRACE_MS: '2000', ORCH_ADDONS_LIST: LIST.base };
-const tidy = () => { for (const p of procs) { try { p.kill('SIGKILL'); } catch { /* gone */ } } for (const s of lines(STARTS)) { try { process.kill(s.pid, 'SIGKILL'); } catch { /* gone */ } } try { listSrv.closeAllConnections(); listSrv.close(); } catch { /* not listening */ } rmSync(FIX, { recursive: true, force: true }); };
+const hostEnv = { HOME, ORCH_CLAUDE_HOME: CLAUDE_HOME, ORCH_URL: B, ORCH_AUTH_TOKEN: KEY, ORCH_HOST_ROOTS: `${FIX}/desks`, ORCH_HOST_ID: 'both-mac', ORCH_HOST_NAME: 'Both Mac', ORCH_HOST_CLAUDE: `${FIX}/claude`, ORCH_HOST_WATCH_MS: '300', ORCH_HOST_CONFIG: `${DATA}/host.json`, ORCH_HOST_SEATS: `${FIX}/seats`, ORCH_DESK_PIDS_DIR: `${FIX}/pids`, ORCH_HOST_HEARTBEAT_MS: '2000', ORCH_STOP_GRACE_MS: '2000', ORCH_ADDONS_LIST: LIST.base, ORCH_ADDON_REMOTE_LOCAL: '1', ORCH_OPEN_URL: `file:${FIX}/opened.txt` };
+const tidy = () => { for (const p of procs) { try { p.kill('SIGKILL'); } catch { /* gone */ } } for (const s of lines(STARTS)) { try { process.kill(s.pid, 'SIGKILL'); } catch { /* gone */ } } try { for (const s of [listSrv, SVC.srv]) { s.closeAllConnections(); s.close(); } } catch { /* not listening */ } rmSync(FIX, { recursive: true, force: true }); };
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { tidy(); process.exit(130); });
 
 let server; let host;
 try {
   console.log('both halves: the real board and the real host');
-  server = start(['src/server.js'], { PORT: String(PORT), HOST: '127.0.0.1', DB_PATH: `${FIX}/board.db`, ORCH_AUTH_TOKEN: KEY, ORCH_RELAY_SECRET: 'd'.repeat(64), ORCH_ADDONS_LIST: LIST.base });
+  server = start(['src/server.js'], { PORT: String(PORT), HOST: '127.0.0.1', DB_PATH: `${FIX}/board.db`, ORCH_AUTH_TOKEN: KEY, ORCH_RELAY_SECRET: 'd'.repeat(64), ORCH_ADDONS_LIST: LIST.base, ORCH_ADDON_REMOTE_LOCAL: '1' });
   assert(await until(async () => { try { return (await fetch(`${B}/health`)).ok; } catch { return false; } }), 'the board is up');
   host = start(['host/index.js'], hostEnv);
   const can = await until(async () => (await api('GET', '/api/addons')).body?.can_add?.find((h) => h.host_id === 'both-mac') ?? null);
@@ -166,23 +224,26 @@ try {
   await sleep(2500);
   assert(!existsSync(`${DATA}/addons`) && !/add-on/i.test(host.log), 'with none added, two registrations in, the host was asked nothing and made nothing', host.log.split('\n').filter((l) => /add-on/i.test(l)));
 
-  console.log('\nread, add, a key');
+  console.log('\na folder, added with its key in one press');
   const src = `${FIX}/src/sample`;
-  let r = await post('/api/addons/read', { host_id: 'both-mac', path: src });
-  assert(r.status === 200 && r.body.id === 'sample' && Array.isArray(r.body.says), 'POST /api/addons/read: the host\'s answer passes the board\'s own validation', r);
-  eq(r.body.says?.map((s) => s.kind), ['program', 'tools', 'site', 'window'], 'what the Add screen says');
-  r = await post('/api/addons/add', { host_id: 'both-mac', path: src, floors: ['alpha'] });
-  assert(r.status === 200 && r.body.id === 'sample' && r.body.host_id === 'both-mac', 'POST /api/addons/add: taken', r);
-  eq(r.body.state, { code: 'needs_setting', field: 'key' }, 'its row reads needs_setting, the field named, as the host said in its sync\'s answer');
+  let r = await give(src);
+  const file = r.body.file;
+  assert(r.status === 200 && r.body.id === 'sample' && r.body.replaces === null && /^[0-9a-f]{64}$/.test(file ?? ''), 'POST /api/addons/file: the board read the folder itself', r);
+  eq(r.body.says?.map((s) => s.kind), ['program', 'tools', 'site', 'window'], 'what the setup says');
+  assert(!/add-on/i.test(host.log) && !existsSync(`${DATA}/addons`), 'and the host was asked nothing for it');
+  r = await post('/api/addons/add', { host_id: 'both-mac', file, floors: ['alpha'], settings: { greeting: 'Hi', key: SECRET } });
+  assert(r.status === 200 && r.body.id === 'sample' && r.body.host_id === 'both-mac' && r.body.from_file === true && r.body.unsaved === undefined, 'POST /api/addons/add: taken, its settings with it', r);
+  assert(!JSON.stringify(r.body).includes(SECRET), 'and the answer does not carry the sensitive one');
   eq(readdirSync(`${DATA}/addons/sample`).sort(), ['addon.json', 'connector.js', 'icon.svg', 'source.json', 'view.html'], 'the host holds its files');
-  r = await post('/api/addons/set', { id: 'sample', settings: { greeting: 'Hi', key: SECRET } });
-  assert(r.status === 200, 'POST /api/addons/set with a sensitive value', r);
+  assert(['addon.json', 'connector.js', 'icon.svg', 'view.html'].every((n) => readFileSync(`${DATA}/addons/sample/${n}`).equals(readFileSync(`${src}/${n}`))), 'byte for byte the ones the page was given');
   const kept = await until(() => { try { return JSON.parse(readFileSync(`${DATA}/addon-secrets.json`, 'utf8')); } catch { return null; } }, 3000);
   eq(kept, { sample: { key: SECRET } }, 'the value came through the door and is in the host\'s file');
   const dbBytes = Buffer.concat(readdirSync(FIX).filter((f) => f.startsWith('board.db')).map((f) => readFileSync(`${FIX}/${f}`)));
   assert(dbBytes.length > 0 && !dbBytes.includes(SECRET), 'and in no file of the board\'s database', dbBytes.length);
-  eq(r.body.settings?.find?.((s) => s.key === 'key')?.set ?? r.body.settings?.key?.set ?? 'see row', true, 'the board marks the setting as set (from the host\'s `set`)');
+  eq(r.body.settings?.find?.((s) => s.key === 'key')?.set ?? r.body.settings?.key?.set ?? 'see row', true, 'the board marks the setting as set (from the host\'s answer)');
   eq(await stateIs('ok'), { code: 'ok' }, 'its check ran on the saved setting, and the row reads ok');
+  await sleep(1200);
+  eq(host.log.split('checked,').length - 1, 1, 'checked once: everything was there before the first check');
 
   console.log('\na view\'s call, Try again, a refused key');
   r = await post('/api/addons/call', { id: 'sample', tool: 'echo', arguments: { text: 'both' } });
@@ -221,21 +282,79 @@ try {
   eq(host.log.split('checked,').length - 1, 1, 'and two registrations later it has not been checked again');
 
   console.log('\nreplace, and remove');
-  await post('/api/addons/read', { host_id: 'both-mac', path: src });
-  r = await post('/api/addons/add', { host_id: 'both-mac', path: src });
-  assert(r.status === 200 && existsSync(`${DATA}/addon-secrets.json`), 'replaced from the same folder: its key is kept', r);
-  r = await post('/api/addons/read', { host_id: 'both-mac', path: `${FIX}/src/impostor` });
-  eq(r.body.replaces?.same_source, false, 'another folder claiming the id is read as not the same source');
-  r = await post('/api/addons/add', { host_id: 'both-mac', path: `${FIX}/src/impostor` });
+  r = await give(src, 'sample');
+  eq([r.body.replaces?.same_source, r.body.settings?.find((x) => x.key === 'key')?.set], [true, true], 'Add again on its own row: the same source, its key kept');
+  r = await post('/api/addons/add', { host_id: 'both-mac', file: r.body.file, again: true });
+  eq([r.status, JSON.parse(readFileSync(`${DATA}/addon-secrets.json`, 'utf8'))], [200, { sample: { key: SECRET } }], 'and its key is still in the host\'s file');
+  eq(await stateIs('ok'), { code: 'ok' }, 'and it is ok, with nothing typed again');
+  r = await give(`${FIX}/src/impostor`);
+  eq([r.body.replaces?.same_source, r.body.settings?.find((x) => x.key === 'key')?.set], [false, false], 'a file that claims the id, not given on its row, is read as another source');
+  r = await post('/api/addons/add', { host_id: 'both-mac', file: r.body.file });
   assert(r.status === 200 && !existsSync(`${DATA}/addon-secrets.json`), 'and added, its key is gone from the host', r);
   eq((await stateIs('needs_setting')), { code: 'needs_setting', field: 'key' }, 'so the row asks for it again');
   r = await post('/api/addons/remove', { id: 'sample' });
   assert(r.status === 200 && await until(() => readdirSync(DATA).filter((n) => /addon/i.test(n)).length === 0), 'POST /api/addons/remove: nothing of it is left on the host', readdirSync(DATA));
   // The gap named for the host to close: a copy the board has no row for.
   cpSync(`${FIXTURES}/differs`, `${DATA}/addons/differs`, { recursive: true });
-  await post('/api/addons/read', { host_id: 'both-mac', path: src });
-  r = await post('/api/addons/add', { host_id: 'both-mac', path: src, floors: ['alpha'] });
+  r = await give(src);
+  r = await post('/api/addons/add', { host_id: 'both-mac', file: r.body.file, floors: ['alpha'] });
   assert(r.status === 200 && await until(() => !existsSync(`${DATA}/addons/differs`)), 'files the board has no row for go at the next sync it sends', existsSync(`${DATA}/addons`) ? readdirSync(`${DATA}/addons`) : null);
+
+  console.log('\nSign in: an add-on whose service hosts its own tools');
+  {
+    await post('/api/addons/remove', { id: 'sample' });
+    mkdirSync(`${FIX}/src/tracker`);
+    writeFileSync(`${FIX}/src/tracker/addon.json`, JSON.stringify({ manifest_version: 1, id: 'tracker', name: 'Tracker', version: '1.0.0', description: 'Finds issues.', author: { name: 'A' }, license: 'MIT', sites: ['example.com'], server: { type: 'remote', url: `${SVC.base}/mcp`, tools: ['findIssue'] } }));
+    const hostSecrets = () => { try { return JSON.parse(readFileSync(`${DATA}/addon-secrets.json`, 'utf8')); } catch { return null; } };
+    const servers = () => lines(CONTROLS).filter((c) => c.subtype === 'mcp_set_servers').at(-1)?.servers ?? null;
+    const signed = async (is) => until(async () => { const x = await row('tracker'); return x?.signin?.signed_in === is ? x : null; });
+    r = await give(`${FIX}/src/tracker`);
+    eq([r.status, r.body.signin, r.body.asks_floors, r.body.settings, r.body.says], [200, true, true, [], [{ kind: 'tools' }, { kind: 'site', host: 'example.com', sure: true }]], 'the setup: it is signed in to, it has no program and nothing to fill in, and its sites are certain');
+    r = await post('/api/addons/add', { host_id: 'both-mac', file: r.body.file, floors: ['alpha'], signin: true });
+    eq([r.status, r.body.state, r.body.signin, r.body.signin_error, opened().length], [200, { code: 'signing_in' }, { signed_in: false }, undefined, 1], 'one press: added, the service\'s page opened on that computer, and the row waits for it');
+    assert(servers()?.['addon-tracker'] === undefined, 'no desk is handed it before that', servers());
+    r = await post('/api/addons/signin', { id: 'tracker' });
+    eq([r.status, r.body.state, opened().length, opened()[0] === opened()[1]], [200, { code: 'signing_in' }, 2, true], 'Sign in pressed while the page waits opens the same address again');
+    const tab = await inBrowser();
+    assert(/Signed in to Tracker/.test(tab), 'yes in the browser: the tab says so', tab.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(-200));
+    const well = await until(async () => { const x = await row('tracker'); return x?.state?.code === 'ok' && x.signin.signed_in ? x : null; });
+    eq([well?.state, well?.signin, well?.signin_error], [{ code: 'ok' }, { signed_in: true }, undefined], 'and the row reads ok, signed in, with nothing more pressed');
+    // (The host was started again above, so the desk's Claude Code is not running until it is written to.)
+    await post('/api/floor/chat', { channel: 'alpha', agent: 'dev', text: 'and now' });
+    const at = await until(() => servers()?.['addon-tracker'] ?? null);
+    assert(at?.type === 'http' && /^http:\/\/127\.0\.0\.1:\d+\/tracker$/.test(at.url), 'the desk on its floor is handed an address on this computer', at?.url);
+    const ask = async (method, params) => { const x = await fetch(at.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...at.headers }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }); return x.json(); };
+    await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'desk', version: '1' } });
+    eq([(await ask('tools/list')).result?.tools?.map((x) => x.name), (await ask('tools/call', { name: 'findIssue', arguments: { text: 'OR-2' } })).result?.content?.[0]?.text], [['findIssue'], 'found OR-2'], 'where it finds the one tool the add-on names, and its call reaches the service');
+    await ask('tools/call', { name: 'deleteAll', arguments: {} });
+    eq(SVC.calls.map((c) => c.name), ['findIssue'], 'a tool the add-on does not name never reaches it');
+    const has = (text) => [...SVC.secrets].filter((v) => text.includes(v)).map((v) => v.split('-')[0]);
+    const files = readdirSync(FIX).filter((f) => f.startsWith('board.db')).map((f) => readFileSync(`${FIX}/${f}`).toString('latin1')).join('');
+    eq([has(JSON.stringify(hostSecrets())), Object.keys(hostSecrets()?.tracker ?? {})], [['refresh'], ['_sign_in']], 'what is kept is on the add-on\'s computer: one value, and of its secrets only the one that outlives a restart');
+    eq([has(files), has(JSON.stringify((await api('GET', '/api/addons')).body)), has(server.log), has(procs.slice(1).map((p) => p.log).join('')), has(readFileSync(CONTROLS, 'utf8')), has(readFileSync(STARTS, 'utf8'))], [[], [], [], [], [], []], 'no token and no code is in the board\'s database, its answers, either log, or anything a desk was handed');
+
+    await stop(host);
+    host = start(['host/index.js'], hostEnv);
+    const again = await until(async () => (/add-on tracker: checked, ok/.test(host.log) ? row('tracker') : null));
+    eq([again?.state, again?.signin, opened().length], [{ code: 'ok' }, { signed_in: true }, 2], 'a new run of the host is still signed in, and opens nothing');
+
+    SVC.good.clear(); SVC.refresh = null;    // taken back at the service
+    r = await post('/api/addons/check', { id: 'tracker' });
+    const out = await signed(false);
+    eq([out?.state, out?.signin], [{ code: 'needs_sign_in' }, { signed_in: false }], 'its access taken back at the service: the row asks for a sign-in');
+    SVC.says = 'no';
+    await post('/api/addons/signin', { id: 'tracker' });
+    assert(/Not signed in/.test(await inBrowser()), 'no in the browser: the tab says that');
+    eq([await stateIs('needs_sign_in', 'tracker'), (await row('tracker')).signin_error], [{ code: 'needs_sign_in' }, undefined], 'and the row asks as before, with no fault on it');
+    SVC.says = 'yes';
+    await post('/api/addons/signin', { id: 'tracker' });
+    await inBrowser();
+    eq(await stateIs('ok', 'tracker'), { code: 'ok' }, 'yes the next time: ok');
+    const last = SVC.refresh;
+    r = await post('/api/addons/remove', { id: 'tracker' });
+    assert(r.status === 200 && await until(() => SVC.refresh === null && readdirSync(DATA).filter((n) => /addon/i.test(n)).length === 0) && !!last, 'Remove: revoked at the service, and nothing of it left on the computer', [SVC.refresh === null, readdirSync(DATA)]);
+    await post('/api/addons/add', { host_id: 'both-mac', file: (await give(src)).body.file, floors: ['alpha'] });
+  }
 
   console.log(`\nthe public list, end to end (${BY_REPO ? 'the repository\'s template, packed by its own tools/pack.mjs' : 'NOT the repository\'s tools, which are not beside this tree: the fixture, packed by the host\'s copy of them'})`);
   {
@@ -245,7 +364,7 @@ try {
     eq([hostSide.LIST_BASE, hostSide.ARCHIVE_MOST, tried.map((v) => hostSide.listBase({ ORCH_ADDONS_LIST: v }))], [board.LIST_BASE, board.ARCHIVE_MOST, tried.map((v) => board.listBase({ ORCH_ADDONS_LIST: v }))], 'the host and the board hold one address for the list, one limit on an archive, and one rule for an address that replaces it');
     eq(LIST.hits, [], 'through every row above, neither the board nor the host asked the list anything');
     await post('/api/addons/remove', { id: 'sample' });
-    assert(await until(() => readdirSync(DATA).filter((n) => /addon/i.test(n)).length === 0), '(the folder\'s sample is removed first: the list\'s has the same id)');
+    assert(await until(() => readdirSync(DATA).filter((n) => /addon/i.test(n)).length === 0), '(the file\'s sample is removed first: the list\'s has the same id)');
     const one = await publish('1.0.0');
     const ls = (d) => { try { return readdirSync(d).sort(); } catch { return null; } };
     const json = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
@@ -253,61 +372,59 @@ try {
     const entry = async () => (await api('GET', '/api/addons/list')).body.list?.find((e) => e.id === 'sample') ?? null;
 
     let e = await entry();
-    eq([e?.version, e?.server, e?.tools, e?.view, e?.needs, e?.added, e?.update, e?.page, typeof e?.icon === 'string' && e.icon.startsWith('data:image/svg+xml;base64,')], ['1.0.0', true, one.tools, true, null, null, false, 'https://github.com/appideasDOTcom/orchestratinator-add-ons/tree/main/add-ons/sample', true],
-      'GET /api/addons/list: the index the list\'s tools wrote passes the board\'s own reading of it, entry and icon');
-    eq(urls(), ['/index.json'], 'and only the index has been asked for: no archive is fetched to draw the list');
+    eq([e?.version, e?.says?.map((x) => x.kind), e?.settings?.map((x) => x.key), e?.view, e?.asks_floors, e?.needs, e?.replaces, e?.sha256, e?.update, e?.page, typeof e?.icon === 'string' && e.icon.startsWith('data:image/svg+xml;base64,')],
+      ['1.0.0', ['program', 'tools', 'site', 'window'], ['greeting', 'key'], { scope: 'floor' }, true, null, null, one.sha256, false, 'https://github.com/appideasDOTcom/orchestratinator-add-ons/tree/main/add-ons/sample', true],
+      'GET /api/addons/list: the index the list\'s tools wrote passes the board\'s own reading of it, and says all a setup draws');
+    eq(urls(), ['/index.json'], 'and only the index has been asked for: no archive is fetched to draw it');
 
-    r = await post('/api/addons/read', { host_id: 'both-mac', list: 'sample' });
-    eq([r.status, r.body.id, r.body.version, r.body.says?.map((x) => x.kind), r.body.replaces, r.body.host_id, r.body.computer], [200, 'sample', '1.0.0', ['program', 'tools', 'site', 'window'], null, 'both-mac', 'Both Mac'], 'POST /api/addons/read with `list`: the host fetched the archive, held it to the list\'s sum, unpacked it and read it, and the board took its answer');
-    eq([urls(), ls(`${DATA}/addon-fetched`), existsSync(`${DATA}/addons`)], [['/index.json', '/add-ons/sample/sample-1.0.0.tgz'], ['sample-1.0.0'], false], 'one GET of the archive, by the host; unpacked beside its config, and nothing added yet');
-    r = await post('/api/addons/add', { host_id: 'both-mac', list: 'sample', floors: ['alpha'] });
-    eq([r.status, r.body.id, r.body.version, r.body.host_id, r.body.state], [200, 'sample', '1.0.0', 'both-mac', { code: 'needs_setting', field: 'key' }], 'POST /api/addons/add with `list`: added, and its row asks for its setting');
-    eq([ls(`${DATA}/addons/sample`), json(`${DATA}/addons/sample/source.json`), existsSync(`${DATA}/addon-fetched`), urls().length], [['addon.json', 'connector.js', 'icon.svg', 'source.json', 'view.html'], { list: 'sample', version: '1.0.0', sha256: one.sha256 }, false, 2],
-      'the host holds its files, with where they came from; the fetched folder is gone; and the add fetched nothing');
-    await post('/api/addons/set', { id: 'sample', settings: { greeting: 'Hi', key: SECRET } });
+    r = await post('/api/addons/add', { host_id: 'both-mac', list: 'sample', sha256: e.sha256, floors: ['alpha'], settings: { greeting: 'Hi', key: SECRET } });
+    eq([r.status, r.body.id, r.body.version, r.body.host_id, r.body.listed, r.body.from_file], [200, 'sample', '1.0.0', 'both-mac', true, undefined], 'POST /api/addons/add with `list`: fetched, held to the list\'s sum and manifest, and added, its settings with it');
+    eq([urls(), ls(`${DATA}/addons/sample`), json(`${DATA}/addons/sample/source.json`), ls(`${DATA}/addon-fetched`)], [['/index.json', '/add-ons/sample/sample-1.0.0.tgz'], ['addon.json', 'connector.js', 'icon.svg', 'source.json', 'view.html'], { list: 'sample', version: '1.0.0', sha256: one.sha256 }, null],
+      'one GET of the archive, by the host; it holds the files, with where they came from; and nothing stays of the unpacking');
     eq(await stateIs('ok'), { code: 'ok' }, 'its key saved, its connector (the list\'s own) answers its check: ok');
     r = await post('/api/addons/call', { id: 'sample', tool: 'echo', arguments: { text: 'list' } });
     eq([r.status, r.body.ok, r.body.content?.[0]?.text], [200, true, 'Hi, list'], 'and a tool of it answers');
-    assert(await until(() => lines(CONTROLS).filter((c) => c.subtype === 'mcp_set_servers').at(-1)?.servers?.['addon-sample']?.env?.SAMPLE_KEY === SECRET), 'the desk on its floor is handed its connector, with the key');
+    // Counted from here: the desk was handed the same connector, with the same key, further up.
+    const before = lines(CONTROLS).length;
+    await post('/api/floor/chat', { channel: 'alpha', agent: 'dev', text: 'and from the list' });
+    assert(await until(() => lines(CONTROLS).slice(before).some((c) => c.subtype === 'mcp_set_servers' && c.servers?.['addon-sample']?.env?.SAMPLE_KEY === SECRET)), 'the desk on its floor is handed its connector, with the key');
     e = await entry();
-    eq([e?.added, e?.update], [{ version: '1.0.0', host_id: 'both-mac' }, false], 'the list shows it added, with no update');
+    eq([e?.replaces?.version, e?.replaces?.host_id, e?.replaces?.same_source, e?.settings?.find((x) => x.key === 'key')?.set, e?.update], ['1.0.0', 'both-mac', true, true, false], 'the list shows it added, its key set, with no update');
 
     console.log('\nthe public list: a later version');
     const two = await publish('1.1.0', { sites: ['example.com', 'example.org'] });
     e = await entry();
     eq([e?.version, e?.update, urls().filter((u) => u === '/index.json').length], ['1.0.0', false, 1], 'inside the board\'s 10 minutes it has not looked again');
     // The copy it holds names an archive that has left the list.
-    r = await post('/api/addons/read', { id: 'sample', list: 'sample' });
-    eq([r.status, r.body.code, r.body.computer, urls().at(-1)], [409, 'list_unreachable', 'Both Mac', '/add-ons/sample/sample-1.0.0.tgz'], 'a read by that copy asks for the archive that was replaced: 409 list_unreachable, naming the computer');
+    r = await post('/api/addons/add', { host_id: 'both-mac', list: 'sample', sha256: e.sha256 });
+    eq([r.status, r.body.code, r.body.computer, urls().at(-1), json(`${DATA}/addons/sample/source.json`)?.version], [409, 'list_unreachable', 'Both Mac', '/add-ons/sample/sample-1.0.0.tgz', '1.0.0'], 'an add by that copy asks for the archive that was replaced: 409 list_unreachable, naming the computer, and the one added stands');
+    const old = e.sha256;
     e = await entry();
-    eq([e?.version, e?.added, e?.update], ['1.1.0', { version: '1.0.0', host_id: 'both-mac' }, true], 'which let the copy go: the list read again has the new version, and an update for the one added');
-    r = await post('/api/addons/read', { id: 'sample', list: 'sample', host_id: 'some-other-computer' });
-    eq([r.status, r.body.version, r.body.host_id, r.body.replaces?.version, r.body.replaces?.same_source, r.body.replaces?.says?.length, r.body.says?.length, r.body.settings?.find((x) => x.key === 'key')?.set], [200, '1.1.0', 'both-mac', '1.0.0', true, 4, 5, true],
-      'the update\'s read goes to the computer it is on whatever is named, and says what it replaces, what that one asked for, the site this one adds, and that the key will be kept');
-    r = await post('/api/addons/add', { id: 'sample', list: 'sample' });
-    eq([r.status, r.body.version, json(`${DATA}/addon-secrets.json`), json(`${DATA}/addons/sample/source.json`)], [200, '1.1.0', { sample: { key: SECRET } }, { list: 'sample', version: '1.1.0', sha256: two.sha256 }], 'the higher version replaces it, and the saved key is kept: the list is the same source');
+    eq([e?.version, e?.replaces?.version, e?.replaces?.says?.length, e?.says?.length, e?.update], ['1.1.0', '1.0.0', 4, 5, true], 'which let the copy go: the list read again has the new version, the site it adds, and an update for the one added');
+    r = await post('/api/addons/add', { host_id: 'both-mac', list: 'sample', sha256: old });
+    eq([r.status, r.body.code, r.body.entry?.version, r.body.entry?.sha256], [409, 'list_changed', '1.1.0', two.sha256], 'pressed on what was drawn before: 409 list_changed, with the new entry to draw');
+    r = await post('/api/addons/add', { host_id: 'some-other-computer', list: 'sample', sha256: two.sha256 });
+    eq([r.status, r.body.version, r.body.host_id, json(`${DATA}/addon-secrets.json`), json(`${DATA}/addons/sample/source.json`)], [200, '1.1.0', 'both-mac', { sample: { key: SECRET } }, { list: 'sample', version: '1.1.0', sha256: two.sha256 }], 'the higher version replaces it on the computer it is on, whatever is named, and the saved key is kept: the list is the same source');
     eq(await stateIs('ok'), { code: 'ok' }, 'so it is still ok, with nothing typed again');
     e = await entry();
-    eq([e?.added, e?.update], [{ version: '1.1.0', host_id: 'both-mac' }, false], 'and the list has no update for it');
+    eq([e?.replaces?.version, e?.update], ['1.1.0', false], 'and the list has no update for it');
 
     console.log('\nthe public list: its files deleted from the computer');
     rmSync(`${DATA}/addons/sample`, { recursive: true, force: true });
     r = await post('/api/addons/check', { id: 'sample' });
     eq([r.status, r.body.state?.code], [200, 'missing'], 'Try again says at the first press that its files are not there');
-    r = await post('/api/addons/read', { id: 'sample', list: 'sample' });
-    eq([r.status, r.body.settings?.find((x) => x.key === 'key')?.set], [200, true], 'adding it again is read as the same source: its key is still kept');
-    r = await post('/api/addons/add', { id: 'sample', list: 'sample' });
+    r = await post('/api/addons/add', { host_id: 'both-mac', list: 'sample', sha256: two.sha256 });
     eq([r.status, r.body.version, json(`${DATA}/addon-secrets.json`), json(`${DATA}/addon-sources.json`)], [200, '1.1.0', { sample: { key: SECRET } }, { sample: 'list:sample' }], 'added again, with the key it had and the host\'s own note of where it came from');
     eq(await stateIs('ok'), { code: 'ok' }, 'and it is ok, with nothing typed again');
 
-    console.log('\nthe public list: the same id from a folder');
-    r = await post('/api/addons/read', { host_id: 'both-mac', path: src });
-    eq([r.status, r.body.replaces?.version, r.body.replaces?.same_source, r.body.settings?.find((x) => x.key === 'key')?.set], [200, '1.1.0', false, false], 'a folder that holds its id is read as another source');
-    r = await post('/api/addons/add', { host_id: 'both-mac', path: src });
+    console.log('\nthe public list: the same id from a file');
+    r = await give(src);
+    eq([r.status, r.body.replaces?.version, r.body.replaces?.same_source, r.body.settings?.find((x) => x.key === 'key')?.set], [200, '1.1.0', false, false], 'a file that holds its id is read as another source');
+    r = await post('/api/addons/add', { host_id: 'both-mac', file: r.body.file });
     assert(r.status === 200 && !existsSync(`${DATA}/addon-secrets.json`), 'and added, the key given to the list\'s program is gone from the host', r);
     eq(await stateIs('needs_setting'), { code: 'needs_setting', field: 'key' }, 'so the row asks for it again');
     e = await entry();
-    eq([e?.added?.host_id, e?.update], ['both-mac', false], 'the list shows it added, and offers no update over a folder\'s copy');
+    eq([e?.replaces?.host_id, e?.replaces?.same_source, e?.update], ['both-mac', false, false], 'the list shows it added, and offers no update over a file\'s copy');
     const all = JSON.stringify(LIST.hits);
     eq([[...new Set(urls())].sort(), LIST.hits.every((h) => h.method === 'GET'), all.includes(SECRET) || all.includes(KEY), LIST.hits.some((h) => 'x-orchestratinator-key' in h.headers || 'cookie' in h.headers || 'authorization' in h.headers)], [['/add-ons/sample/sample-1.0.0.tgz', '/add-ons/sample/sample-1.1.0.tgz', '/index.json'], true, false, false],
       'all the list was ever asked: its index and two archives, by GET, with no key and no value of anybody\'s');

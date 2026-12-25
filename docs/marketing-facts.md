@@ -369,13 +369,13 @@ GitHub for one. The host contacts GitHub when someone presses **Update**: a
 `git fetch` of the public repo over HTTPS (`host/update.js:164, 183`).
 
 Add-ons (0.20), in the desktop app and under Docker alike: when somebody
-opens the list of add-ons, the board reads `index.json` of the public
+opens Settings, Add-ons, the board reads `index.json` of the public
 add-ons repository from `raw.githubusercontent.com` (`src/addon-list.js:32`),
 at most once in ten minutes. While an add-on added from that list is there,
 the board also reads it once a day by itself, to say when there is an update
 (`src/addon-list.js:219-261`). Under Docker the switch that turns off the
 daily update check turns this off too; the desktop app has no such switch.
-With no add-on from the list, nothing is read until somebody opens it. When somebody presses Add
+With no add-on from the list, nothing is read until somebody opens that tab. When somebody presses Add
 or Update on one, their computer downloads that add-on's archive from the
 same place (`host/addons.js:76`). Neither carries any data of yours: the
 only thing said is a user agent with the version.
@@ -383,6 +383,12 @@ only thing said is a user agent with the version.
 their computer and can reach the network, so what it sends is the add-on's
 to answer for. The ask before it is added names the sites it says it
 connects to, which is the author's word and is not enforced.
+**Some add-ons have no program and are signed in to instead.** The person's
+own computer opens the service's page in the browser, keeps the sign-in on
+that computer (`host/addon-signin.js`), and passes the agents' calls to the
+service (`host/addon-remote.js`). There the sites are enforced: it goes to no
+address outside them. Nothing of the sign-in is on the board or crosses our
+service. What an agent asks of such a service is sent to that service.
 **Earlier versions of this file said the server makes no outbound
 connections. Since #40 that is false. Do not say it.**
 

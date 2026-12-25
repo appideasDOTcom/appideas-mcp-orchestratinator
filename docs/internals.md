@@ -144,6 +144,12 @@ exist for the suites:
 - `ORCH_ADDONS_LIST_EVERY_MS` — default `86400000`; how old the board's last
   read of that list is before it reads it again by itself. It does so only
   while an add-on added from the list is there.
+- `ORCH_OPEN_URL` — on the host: how it opens the page of an add-on's sign-in.
+  Unset, the system's own way. `parent` asks the program that started it (the
+  desktop app). `file:<path>` writes the address to that file and opens
+  nothing, for a test.
+- `ORCH_ADDON_REMOTE_LOCAL` — `1` lets an add-on's service be at
+  `http://127.0.0.1`, on the board and the host. For a test.
 - `ORCH_GITHUB_API`, `ORCH_GITHUB_RAW`, `ORCH_BUILD_COMMIT`,
   `ORCH_BOARD_CONTAINER` — stand-ins: where GitHub is, which commit this
   build is, and which container it runs in.

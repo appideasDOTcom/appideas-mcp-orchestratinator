@@ -1,8 +1,10 @@
 /**
  * Add-ons, the board's half (0.20; contract board.addons).
  *
- * An add-on is a folder on the owner's computer. The board never reads that
- * folder: the host beside it does, and the board asks the host. So every
+ * An add-on is a folder on the owner's computer, kept and run by the host
+ * there. The board shows one before it is there, from the public list
+ * (src/addon-list.js) or from the zip or folder somebody chose
+ * (src/addon-file.js), and then asks the host to add exactly that. So every
  * route here that needs the computer is a question put on the host's work
  * queue (one kind, `addon`, with an `op`) and an HTTP answer held until the
  * host's event comes back, the way the folder picker asks (`browse`), except
@@ -11,8 +13,9 @@
  *
  * What the board keeps is the row (src/db.js, `addons`): the manifest, the
  * icon and the view, and what the owner chose. What it keeps only in memory:
- * each add-on's state as its host last said it, and a sensitive value for
- * the seconds between the owner's request and the host taking it.
+ * each add-on's state as its host last said it, a sensitive value for the
+ * seconds between the owner's request and the host taking it, and the files
+ * of an add-on somebody chose until they add it.
  *
  * Owner only. The wall is GUEST_DENY in src/relay.js, ahead of every route,
  * as it is for /api/admin; there is deliberately no second check in the
@@ -20,21 +23,39 @@
  */
 import express from 'express';
 import { randomBytes } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { validateManifest, saysOf, hostOfSite } from './addon-manifest.js';
 import { createAddonList, createDailyRead, LIST_PAGE } from './addon-list.js';
+import { FILE_MOST, FileFault, addonOf, readFolder, readZip } from './addon-file.js';
 import { nameOf } from './relay.js';
 import { SERVER_CHANNEL } from './auth.js';
 
 /** What /health says a board with these routes has (`addons`), whatever its version reads. */
 export const ADDONS_API = 1;
 
-/** Every path of these routes, and the host's door for a sensitive value: where a request's body may hold one (src/server.js). */
-export const ADDON_PATHS = /^\/api\/(addons|host\/addon-secret)(\/|$)/;
+/** Every path of these routes, and the host's two doors: where a request's body may hold a sensitive value or the token for one (src/server.js). */
+export const ADDON_PATHS = /^\/api\/(addons|host\/addon-(secret|files))(\/|$)/;
+/** The one route here whose body is not parsed for it: a zip's bytes, or a folder's files, over the 4 MB every other body may be (src/server.js). */
+export const ADDON_FILE_PATH = '/api/addons/file';
 
 /** How long a route waits for its host's answer before 504 addon_host_silent. The host's own limit on a call is 30 s. */
 export const ADDON_WAIT_MS = Number(process.env.ORCH_ADDON_WAIT_MS) > 0 ? Number(process.env.ORCH_ADDON_WAIT_MS) : 35_000;
+/**
+ * How long an add waits. The host's own limit on fetching an archive is
+ * 30 s, and the files are unpacked and put in place after that: with the
+ * wait above, an archive that came at the last moment was added on the
+ * computer and refused on the page.
+ */
+export const ADDON_ADD_WAIT_MS = Number(process.env.ORCH_ADDON_WAIT_MS) > 0 ? ADDON_WAIT_MS : 40_000;
+/** How long a press of Sign in waits for its host to say the page is opening. Finding the service's sign-in is a few requests of 10 s at most. */
+export const ADDON_SIGNIN_WAIT_MS = Number(process.env.ORCH_ADDON_WAIT_MS) > 0 ? ADDON_WAIT_MS : 25_000;
 /** How long a sensitive value waits in memory for its host to take it. */
 export const ADDON_TAKE_MS = Number(process.env.ORCH_ADDON_TAKE_MS) > 0 ? Number(process.env.ORCH_ADDON_TAKE_MS) : 10 * 60_000;
+/** How many chosen files are held at once, and for how long. In memory only: 11 MB each at the very most. */
+export const ADDON_FILES_KEPT = 4;
+export const ADDON_FILE_KEEP_MS = Number(process.env.ORCH_ADDON_FILE_KEEP_MS) > 0 ? Number(process.env.ORCH_ADDON_FILE_KEEP_MS) : 60 * 60_000;
+/** How long the host has to come for the files of an add. */
+export const ADDON_FILE_TAKE_MS = Number(process.env.ORCH_ADDON_FILE_TAKE_MS) > 0 ? Number(process.env.ORCH_ADDON_FILE_TAKE_MS) : 60_000;
 
 /**
  * Written first into every view (contract, "the view > how it is shown";
@@ -55,15 +76,25 @@ export const VIEW_CSP = '<meta http-equiv="Content-Security-Policy" content="def
 export const viewHtml = (view) => `<!doctype html>${VIEW_CSP}${view ?? ''}`;
 
 /** The states a host can say (contract, GET /api/addons); the board lays its own four over them. */
-export const HOST_STATES = ['missing', 'needs_setting', 'secret_waiting', 'checking', 'not_answering', 'refused', 'unreachable', 'ok'];
+export const HOST_STATES = ['missing', 'needs_setting', 'secret_waiting', 'checking', 'not_answering', 'refused', 'unreachable', 'needs_sign_in', 'signing_in', 'ok'];
+/** The two of them that only an add-on somebody signs in to can be in. */
+const SIGNIN_STATES = ['needs_sign_in', 'signing_in'];
+/** What a sign-in can end with that a person is told of. A no at the service, and the time running out, are only needs_sign_in. */
+export const SIGNIN_ERRORS = ['sign_in_unsupported', 'site_not_named', 'unreachable', 'no_browser', 'failed'];
+/** What a host may answer a press with that is no fault: the sign-in was ended, or there is nothing left to sign in to. */
+const SIGNIN_ENDED = ['stopped', 'denied', 'timeout', 'off', 'addon_none'];
+
+/** Whether a manifest's tools are a service's own, reached by signing in to it (server.type "remote"): no program, no key, and a Sign in. */
+const isRemote = (manifest) => manifest?.server?.type === 'remote';
 
 /**
  * An add-on's tool as Claude Code names it, mcp__addon-<id>__<tool>, read
  * into its two parts, or null for any other tool. An id has no underscore,
- * so the first "__" after it is the join whatever the tool is called.
+ * so the first "__" after it is the join whatever the tool is called. A
+ * service's own tools may have upper case letters and hyphens in them.
  */
 export function addonTool(name) {
-  const m = /^mcp__addon-([a-z][a-z0-9-]{0,23})__([a-z0-9_]{1,40})$/.exec(typeof name === 'string' ? name : '');
+  const m = /^mcp__addon-([a-z][a-z0-9-]{0,23})__([A-Za-z0-9_-]{1,40})$/.exec(typeof name === 'string' ? name : '');
   return m ? { id: m[1], tool: m[2] } : null;
 }
 
@@ -98,9 +129,14 @@ export function needsBoard(manifest, version) {
   return need && have && !versionAtLeast(have, need) ? need : null;
 }
 
-/** A state as a host said it, cut to the contract's fields; null when it names no code the board knows. */
+/**
+ * A state as a host said it, cut to the contract's fields; null when it
+ * names no code the board knows, or a sign-in's for an add-on that has
+ * none: a sign-in's end can arrive after an update made it a program's.
+ */
 export function cleanState(s, manifest = null) {
   if (!s || typeof s !== 'object' || !HOST_STATES.includes(s.code)) return null;
+  if (SIGNIN_STATES.includes(s.code)) return isRemote(manifest) ? { code: s.code } : null;
   const out = { code: s.code };
   const field = nameOf(s.field);
   if (field && Object.prototype.hasOwnProperty.call(manifest?.user_config ?? {}, field)) out.field = field;
@@ -111,6 +147,16 @@ export function cleanState(s, manifest = null) {
   if (typeof s.said === 'string' && s.said.trim()) out.said = s.said.trim().slice(0, 160);
   return out;
 }
+
+/** What a sign-in ended with, as a host said it, cut to a code the board knows and a real host name; else null. */
+export function cleanSignInError(e) {
+  if (!e || typeof e !== 'object' || !SIGNIN_ERRORS.includes(e.code)) return null;
+  const host = hostOfSite(e.host);
+  return { code: e.code, ...(host ? { host } : {}) };
+}
+
+/** The source of a row added from a zip or a folder. One from the list has `list:<id>`. */
+const FROM_FILE = 'file';
 
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o ?? {}, k);
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -126,6 +172,9 @@ function badValue(setting, value) {
 
 export function createAddons({ store, live, auth, version = null, hostHere = () => false, hostOwn = () => null, dailyCheck = () => true, env = process.env }) {
   const router = express.Router();
+  // A suite's stand-in for a service is on http://127.0.0.1, which no
+  // manifest may name otherwise. The host asks for the same word (host/addon-signin.js).
+  const local = env.ORCH_ADDON_REMOTE_LOCAL === '1';
   /** floor id -> the name the page draws for it, for every floor on the board (never the board's own rows). */
   const floorNames = () => {
     const titles = store.floorTitles?.() ?? new Map();
@@ -145,6 +194,17 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
 
   /** id -> the state its host last said. Memory only: a host says it again in every sync's answer. */
   const states = new Map();
+  /**
+   * id -> { signed_in, error }, of an add-on somebody signs in to: whether
+   * its host says it is signed in, and what the last sign-in ended with.
+   * Memory only, as a state is. All the board ever has of a sign-in is these
+   * two: the address, the code and the tokens are between the add-on's
+   * computer and the service, and nothing here reads them if a host sends
+   * them (cleanState, cleanSignInError).
+   */
+  const signins = new Map();
+  /** What was said of an add-on is of the one that was there: let go when it is replaced or removed. */
+  const unsaid = (id) => { states.delete(id); signins.delete(id); };
   /** req -> who is waited on. Kept past a route's own wait, because a late answer still says things worth keeping (a secret saved, a state). */
   const waiting = new Map();
   /**
@@ -163,26 +223,40 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
   const takes = new Map();
   /** host -> what its last sync said, and to which run of it. */
   const synced = new Map();
-  /** "host\npath" -> the add-on a read found there, for the add that follows it. One read from the list is "host\nlist:<id>", with the entry it was read by. */
-  const reads = new Map();
+  /**
+   * sum -> the add-on somebody chose a file or a folder of (addonOf,
+   * src/addon-file.js), from when it was shown to them until they add it.
+   * Oldest first. Never written anywhere: a board that restarts has
+   * forgotten it, the add is refused file_gone, and the page, which still
+   * has what was chosen, sends it again.
+   */
+  const chosen = new Map();
+  /**
+   * take -> the files of one add, on their way to the owner's computer. Not
+   * on the work item for `takes`' reason and one more: they would be 3 MB
+   * of a row in the board's database.
+   */
+  const fileTakes = new Map();
 
   const prune = () => {
     const now = Date.now();
     for (const [k, t] of takes) if (now - t.at > ADDON_TAKE_MS) takes.delete(k);
     for (const [k, w] of waiting) if (now - w.at > Math.max(ADDON_TAKE_MS, ADDON_WAIT_MS * 2)) waiting.delete(k);
+    for (const [k, c] of chosen) if (now - c.at > ADDON_FILE_KEEP_MS) chosen.delete(k);
+    for (const [k, t] of fileTakes) if (now - t.at > ADDON_FILE_TAKE_MS) fileTakes.delete(k);
     while (takes.size > 200) takes.delete(takes.keys().next().value);
+    while (chosen.size > ADDON_FILES_KEPT) chosen.delete(chosen.keys().next().value);
     while (waiting.size > 1000) waiting.delete(waiting.keys().next().value);
-    while (reads.size > 50) reads.delete(reads.keys().next().value);
   };
 
   /** Put one question to a host. Resolves with its event, or null when the wait ran out. */
-  function ask(hostId, op, payload = {}, { wait = true, note = {} } = {}) {
+  function ask(hostId, op, payload = {}, { wait = true, ms = ADDON_WAIT_MS, note = {} } = {}) {
     prune();
     const req = randomBytes(12).toString('hex');
     const entry = { hostId, op, at: Date.now(), resolve: null, ...note };
     waiting.set(req, entry);
     const answer = wait ? new Promise((resolve) => {
-      const timer = setTimeout(() => { entry.resolve = null; resolve(null); }, ADDON_WAIT_MS);
+      const timer = setTimeout(() => { entry.resolve = null; resolve(null); }, ms);
       entry.resolve = (ev) => { clearTimeout(timer); entry.resolve = null; resolve(ev); };
     }) : Promise.resolve(null);
     store.enqueueHostWork(hostId, '*', '*', 'addon', { req, op, ...payload });
@@ -254,10 +328,43 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     });
   }
 
-  /** What the Add screen and a row both draw from a manifest. */
+  /** What the list, a chosen file and a row all draw from a manifest. */
   const facts = (manifest, icon) => ({
     id: manifest.id, name: manifest.name, version: manifest.version, description: manifest.description, author: manifest.author,
     icon: iconUri(icon),
+  });
+
+  /** The plain values a version of a manifest keeps: a key it still has, not sensitive, the value still one it takes. */
+  function keptSettings(manifest, saved) {
+    const out = {};
+    for (const [k, s] of Object.entries(manifest.user_config ?? {})) {
+      if (!s.sensitive && has(saved, k) && !badValue(s, saved[k])) out[k] = saved[k];
+    }
+    return out;
+  }
+
+  /** Whether adding one asks for its floors: it gives agents tools, or its view works on one floor. */
+  const asksFloors = (manifest) => !!manifest.server || manifest.view?.scope === 'floor';
+
+  /**
+   * An add-on as a page draws it before an add, from the list and from a
+   * file alike: what it is, what it says it does, the settings to fill in,
+   * and what it would replace. `was` is the row of that id, when there is
+   * one, and `same` whether this comes from where that one came from, which
+   * is what lets its sensitive settings stay (keepsSecrets).
+   */
+  const shown = (manifest, icon, was, { same = false } = {}) => ({
+    ...facts(manifest, icon),
+    says: saysOf(manifest),
+    ...(isRemote(manifest) ? { signin: true } : {}),
+    // On a replace, what will be kept: plain values always, sensitive ones only from the same source.
+    settings: settingsOf(manifest, was ? keptSettings(manifest, was.settings) : {}, was && same ? was.secret_keys : []),
+    view: manifest.view ? { scope: manifest.view.scope } : null,
+    asks_floors: asksFloors(manifest),
+    needs: needsBoard(manifest, version),
+    // `says` is the lines of the one that is added now, so the page can mark
+    // what this version asks for that the person has not already agreed to.
+    replaces: was ? { version: was.manifest.version ?? null, same_source: same, says: saysOf(was.manifest), host_id: was.host_id } : null,
   });
 
   /** The floors a person can choose now: every floor of the board but one put away (the page's own list of them). */
@@ -289,6 +396,13 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     return open.length > 0 && !floorsNow(row).some((f) => open.includes(f));
   }
 
+  /** A row's sign-in, for an add-on that has one. */
+  function signinOf(row) {
+    if (!isRemote(row.manifest)) return {};
+    const s = signins.get(row.id);
+    return { signin: { signed_in: s?.signed_in === true }, ...(s?.error ? { signin_error: s.error } : {}) };
+  }
+
   function rowOut(row, hosts = hostRows()) {
     const m = row.manifest;
     const h = hosts.get(row.host_id);
@@ -304,9 +418,12 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
       says: saysOf(m),
       settings: settingsOf(m, row.settings, row.secret_keys),
       state,
+      ...signinOf(row),
       // Added from the public list: "Add again…" downloads it again, since
-      // the person who added it that way has no folder of it to choose.
+      // the person who added it that way has no file of it to choose.
       ...(row.source === `list:${row.id}` ? { listed: true } : {}),
+      // Added from a file: "Add again…" asks for one.
+      ...(row.source === FROM_FILE ? { from_file: true } : {}),
       ...(needsFloor(row, state) ? { needs_floor: true } : {}),
       view: m.view ? { scope: m.view.scope } : null,
       // A newer version in the public list, from the board's last read of
@@ -318,17 +435,18 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
   }
 
   /**
-   * Whether the list's entry is an update this row can take: only of one
-   * added from the list (a folder's copy is its author's own, and writing
-   * the list's over it would lose their work), only a newer version, only
-   * one this board is not too old for, and only while the computer it is
-   * on fetches from the list. Said once here, for the list's row and for
-   * the row in Settings: neither offers a press that would be refused.
+   * Whether the list's version of an add-on (its manifest) is an update this
+   * row can take: only of one added from the list (a file's copy is its
+   * author's own, and writing the list's over it would lose their work),
+   * only a newer version, only one this board is not too old for, and only
+   * while the computer it is on runs add-ons. Said once here, for the list's
+   * row and for the row in Settings: neither offers a press that would be
+   * refused.
    */
-  const canUpdate = (row, e) => !!row && row.source === `list:${e.id}` && !versionAtLeast(row.manifest.version, e.version)
-    && !needsBoard(e, version) && store.hostAddonsList(row.host_id) > 0;
+  const canUpdate = (row, m) => !!row && row.source === `list:${m.id}` && !versionAtLeast(row.manifest.version, m.version)
+    && !needsBoard(m, version) && store.hostAddons(row.host_id) > 0;
   /** The version a row could be updated to, by the board's last read of the list (seen), or null. */
-  const updateOf = (row) => { const e = seen.entries.get(row.id); return e && canUpdate(row, e) ? e.version : null; };
+  const updateOf = (row) => { const m = seen.entries.get(row.id); return m && canUpdate(row, m) ? m.version : null; };
 
   /* ───────────────────── what a host is told ───────────────────── */
 
@@ -358,10 +476,6 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     const said = body?.addons === true ? 1 : Number.isInteger(body?.addons) && body.addons > 0 ? body.addons : 0;
     const n = relayed ? 0 : said;
     if (store.hostAddons(hostId) !== n) store.setHostAddons(hostId, n);
-    // Whether it also fetches from the public list (`addons_list`, Stage 2):
-    // said beside `addons`, and never kept of a host that runs no add-ons.
-    const lists = n && (body?.addons_list === true || (Number.isInteger(body?.addons_list) && body.addons_list > 0)) ? 1 : 0;
-    if (store.hostAddonsList(hostId) !== lists) store.setHostAddonsList(hostId, lists);
     // A host that does not say the capability has been told nothing, whatever
     // an earlier build of it was told: when it says it again it is told afresh.
     if (!n) { synced.delete(hostId); return; }
@@ -381,8 +495,40 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     const row = id ? store.getAddon(id) : null;
     if (!row || row.host_id !== hostId) return null;
     const clean = cleanState(state, row.manifest);
-    if (clean) states.set(row.id, clean);
+    if (!clean) return null;
+    states.set(row.id, clean);
+    if (isRemote(row.manifest)) {
+      const was = signins.get(row.id);
+      const signed = typeof state.signed_in === 'boolean' ? state.signed_in : SIGNIN_STATES.includes(clean.code) ? false : !!was?.signed_in;
+      // What went wrong stands until the next press (signIn) or until it is
+      // signed in. A state that says nothing of it does not take it away:
+      // a check of a row that is not signed in says none.
+      const error = cleanSignInError(state.signin_error) ?? (signed && !was?.signed_in ? null : was?.error ?? null);
+      signins.set(row.id, { signed_in: signed, error });
+    }
     return clean;
+  }
+
+  /**
+   * A host's answer to a press of Sign in: its page is opening, or why it
+   * is not. Kept on the row, where a sign-in's own end comes too, so the
+   * page reads one thing whichever it was.
+   */
+  function noteSignIn(hostId, id, ev) {
+    const row = store.getAddon(id);
+    if (!row || row.host_id !== hostId || !isRemote(row.manifest)) return;
+    if (ev.ok === false) {
+      // Ended by a person (a no at the service, Off, Remove) or by its 15
+      // minutes: nothing went wrong, and the state says what is asked for.
+      if (SIGNIN_ENDED.includes(ev.error)) return;
+      // A word that is not one of a sign-in's is still a sign-in that did not start.
+      signins.set(id, { signed_in: false, ...signins.get(id), error: cleanSignInError({ code: ev.error, host: ev.host }) ?? { code: 'failed' } });
+    } else if (states.get(id)?.code === 'needs_sign_in') {
+      // Said before the host's own state for it comes. Only of one that is
+      // not signed in: one that is goes on working while somebody signs in
+      // again, and its line does not change.
+      states.set(id, { code: 'signing_in' });
+    }
   }
 
   /**
@@ -402,6 +548,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
       for (const s of ev.states) noteState(hostId, nameOf(s?.id), s?.state);
     }
     if ((w.op === 'check' || w.op === 'call') && ev.state) noteState(hostId, w.id, ev.state);
+    if (w.op === 'signin') noteSignIn(hostId, w.id, ev);
     if (w.op === 'secret' && ok && Array.isArray(ev.set)) {
       const row = store.getAddon(w.id);
       if (row && row.host_id === hostId) {
@@ -410,7 +557,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
         if (saved.length) store.setAddon(row.id, { secret_keys: [...new Set([...row.secret_keys, ...saved])] });
       }
     }
-    // A folder the host copied for a route that has stopped waiting: no row
+    // Files the host put in place for a route that has stopped waiting: no row
     // was made for it, and the whole list is what tells the host so.
     if (w.op === 'add' && ok && !w.resolve) sync(hostId);
     w.resolve?.(ev);
@@ -426,7 +573,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
   const bad = (res, field) => refuse(res, 400, 'bad_request', { field });
   const silent = (res) => refuse(res, 504, 'addon_host_silent');
 
-  /** The host a read or an add names, or the refusal already sent. */
+  /** The host an add names, or the refusal already sent. */
   function hostFor(req, res) {
     const hostId = nameOf(req.body?.host_id);
     if (!hostId) { bad(res, 'host_id'); return null; }
@@ -444,6 +591,11 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     return row;
   }
 
+  /** Why a row's computer cannot be asked (hostCan said no): it is not here, or it runs no add-ons. */
+  const nobodyAt = (h, row, res) => (!h || h.operator || !hostHere(h)
+    ? refuse(res, 409, 'no_host', { computer: h?.name ?? row.host_id })
+    : refuse(res, 409, 'host_old', { computer: h.name }));
+
   /** `floors` off a request: "all", or floors that are on the board. Null when it is neither. */
   function floorsIn(v) {
     if (v === 'all') return { all_floors: true, floors: [] };
@@ -459,21 +611,20 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     return { all_floors: false, floors: out };
   }
 
-  /** What a host's read or add found, checked again here: the manifest, and what the board will keep of its files. */
-  function found(ev, { files = false } = {}) {
+  /**
+   * What a host's add put in place, checked again here: the manifest, and
+   * what the board will keep of its files. The icon and the view are
+   * measured as they arrived. The connector never comes to the board: its
+   * size is the host's word, and a host that sends none has checked it with
+   * this same validator.
+   */
+  function found(ev) {
     const text = (v) => (typeof v === 'string' ? v : null);
     const icon = text(ev.icon);
     const view = text(ev.view);
-    const said = isObject(ev.sizes) ? ev.sizes : null;
-    // A read says each file's size; an add hands over the two files the
-    // board keeps, and those are measured here, as they arrived. The
-    // connector never comes to the board: its size is the host's word, and a
-    // host that sends none has checked it with this same validator.
-    const sizes = files
-      ? { connector: said ? said.connector : 0, view: view === null ? null : bytes(view), icon: icon === null ? null : bytes(icon) }
-      : said ? { connector: said.connector, view: said.view, icon: icon === null ? said.icon : bytes(icon) } : undefined;
-    const v = validateManifest(ev.manifest, sizes);
-    return v.ok ? { manifest: v.manifest, icon: v.manifest.icon ? icon : null, view: v.manifest.view ? view : null, source: nameOf(ev.source) } : { fault: v.fault };
+    const sizes = { connector: isObject(ev.sizes) ? ev.sizes.connector : 0, view: view === null ? null : bytes(view), icon: icon === null ? null : bytes(icon) };
+    const v = validateManifest(ev.manifest, sizes, { local });
+    return v.ok ? { manifest: v.manifest, icon: v.manifest.icon ? icon : null, view: v.manifest.view ? view : null } : { fault: v.fault };
   }
 
   /** Why this board will not take a manifest that is itself in order, as the refusal's body; else null. */
@@ -488,13 +639,13 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
   // `addon_host_cannot` is a host's own "I run no add-ons", with why in its
   // detail (seams in host/addons.js): a host that registered as able and
   // then could not make its folder or reach its place for sensitive
-  // settings. It was sent on as addon_invalid, which says the folder that
-  // was chosen is at fault. Any other word a host uses still is.
-  const HOST_REFUSALS = ['addon_none', 'addon_invalid', 'addon_changed', 'addon_host_cannot'];
-  /** A host's refusal of a read or an add, sent on. */
+  // settings. It was sent on as addon_invalid, which says what was
+  // chosen is at fault. Any other word a host uses still is.
+  const HOST_REFUSALS = ['addon_none', 'addon_invalid', 'addon_host_cannot'];
+  /** A host's refusal of an add, sent on. */
   const hostRefusal = (res, ev) => refuse(res, 409, HOST_REFUSALS.includes(ev.error) ? ev.error : 'addon_invalid', typeof ev.detail === 'string' && ev.detail ? { detail: ev.detail.slice(0, 300) } : {});
 
-  /* ───────────────────── the eight routes ───────────────────── */
+  /* ───────────────────── the routes ───────────────────── */
 
   // A CSRF lock, as on every route that changes the board (auth.adminGuard):
   // the reads too, since a list of what is installed and a view's html are
@@ -509,202 +660,359 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     res.json({
       addons: store.listAddons({ view: false }).map((r) => rowOut(r, hosts)),
       // Where an add-on can be added now: the owner's own computers that are
-      // here and run them. Never a guest's (`operator`). `list: true` on one
-      // that also fetches from the public list (`addons_list`), and absent on
-      // one that does not: a page draws the list's Add only where it would
-      // not be answered host_old.
+      // here and run them. Never a guest's (`operator`).
       // `here: true` on the board's own computer, as on a row (rowOut).
-      can_add: [...hosts.values()].filter(hostCan).map((h) => ({ host_id: h.host_id, name: h.name, ...(hostOwn() === h.host_id ? { here: true } : {}), ...(store.hostAddonsList(h.host_id) > 0 ? { list: true } : {}) })),
-    });
-  }));
-
-  router.post('/api/addons/read', held(async (req, res) => {
-    if (req.body?.list !== undefined) return listRead(req, res);
-    const h = hostFor(req, res);
-    if (!h) return undefined;
-    const path = nameOf(req.body?.path);
-    if (!path || !/^(\/|[A-Za-z]:[\\/])/.test(path)) return bad(res, 'path');
-    const ev = await ask(h.host_id, 'read', { path });
-    if (!ev) return silent(res);
-    if (ev.ok === false) return hostRefusal(res, ev);
-    const f = found(ev);
-    if (f.fault) return refuse(res, 409, 'addon_invalid', { detail: f.fault });
-    const no = unwelcome(f.manifest);
-    if (no) return refuse(res, 409, no[0], no[1]);
-    const was = store.getAddon(f.manifest.id);
-    const same = !!was && was.host_id === h.host_id && !!was.source && was.source === f.source;
-    reads.delete(`${h.host_id}\n${path}`);
-    reads.set(`${h.host_id}\n${path}`, { id: f.manifest.id, manifest: f.manifest });
-    return res.json({
-      ...facts(f.manifest, f.icon),
-      says: saysOf(f.manifest),
-      // On a replace, what will be kept: plain values always, sensitive ones only from the same source.
-      settings: settingsOf(f.manifest, was ? keptSettings(f.manifest, was.settings) : {}, was && same ? was.secret_keys : []),
-      view: f.manifest.view ? { scope: f.manifest.view.scope } : null,
-      replaces: replacing(was, same),
+      can_add: [...hosts.values()].filter(hostCan).map((h) => ({ host_id: h.host_id, name: h.name, ...(hostOwn() === h.host_id ? { here: true } : {}) })),
     });
   }));
 
   /**
-   * What a read says of the add-on it would replace. `says` is the lines
-   * the Add screen drew for the one that is added now, so the page can mark
-   * what this version asks for that the person has not already agreed to.
+   * A request's body, counted as it comes: null past `most`, and undefined
+   * when whoever was sending it went away. Nothing past the limit is kept.
+   * The rest of the body is let run out unread for a while after the
+   * answer, rather than the connection closed on it: closed at once, a
+   * browser still sending reads a lost connection and not the 413 that says
+   * why.
    */
-  const replacing = (was, same) => (was ? { version: was.manifest.version ?? null, same_source: same, says: saysOf(was.manifest) } : null);
+  const bodyUpTo = (req, most) => new Promise((resolve) => {
+    const over = () => {
+      req.removeAllListeners('data');
+      req.resume();
+      const stop = setTimeout(() => req.destroy(), 10_000);
+      stop.unref();
+      req.once('close', () => clearTimeout(stop));
+      resolve(null);
+    };
+    if (Number(req.headers['content-length']) > most) { over(); return; }
+    const parts = [];
+    let size = 0;
+    req.on('data', (part) => {
+      size += part.length;
+      if (size > most) { parts.length = 0; over(); return; }
+      parts.push(part);
+    });
+    req.once('end', () => resolve(Buffer.concat(parts)));
+    req.once('error', () => resolve(undefined));
+  });
 
-  /** The plain values a new version of a manifest keeps: a key it still has, not sensitive, the value still one it takes. */
-  function keptSettings(manifest, saved) {
-    const out = {};
-    for (const [k, s] of Object.entries(manifest.user_config ?? {})) {
-      if (!s.sensitive && has(saved, k) && !badValue(s, saved[k])) out[k] = saved[k];
+  /**
+   * A zip or a folder somebody chose, read here and shown as the list shows
+   * its own, before anything is added. Its files are then held under their
+   * sum for the add that follows (chosen, above), and nothing else of what
+   * was sent is. `again` is the row it was pressed on, "Add again…": the
+   * one way a file may be said to be the same add-on as the one before it.
+   */
+  router.post(ADDON_FILE_PATH, held(async (req, res) => {
+    const again = req.query?.again === undefined ? null : nameOf(req.query.again);
+    const on = again ? store.getAddon(again) : null;
+    if (req.query?.again !== undefined && !again) return bad(res, 'again');
+    if (again && !on) return refuse(res, 404, 'addon_unknown');
+    const kind = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    if (kind !== 'application/zip' && kind !== 'application/json') return bad(res, 'content-type');
+    const body = await bodyUpTo(req, FILE_MOST);
+    if (body === undefined) return undefined;
+    if (body === null) return refuse(res, 413, 'too_large');
+    let a = null;
+    try {
+      let folder = null;
+      if (kind === 'application/json') { try { folder = JSON.parse(body.toString('utf8'))?.files; } catch { return bad(res, 'files'); } }
+      a = addonOf(kind === 'application/zip' ? readZip(body) : readFolder(folder), { local });
+    } catch (err) {
+      if (!(err instanceof FileFault)) throw err;
+      return err.code === 'bad_request' ? bad(res, 'files') : refuse(res, 409, err.code, err.detail ? { detail: err.detail } : {});
     }
-    return out;
+    if (on && a.manifest.id !== on.id) return refuse(res, 409, 'addon_other', { name: a.manifest.name });
+    const no = unwelcome(a.manifest);
+    if (no) return refuse(res, 409, no[0], no[1]);
+    // Chosen again, it is the newest: the oldest out is the one longest unlooked at.
+    chosen.delete(a.sum);
+    chosen.set(a.sum, { ...a, at: Date.now() });
+    prune();
+    setTimeout(prune, ADDON_FILE_KEEP_MS + 50).unref();
+    const was = store.getAddon(a.manifest.id);
+    return res.json({ ...shown(a.manifest, a.icon, was, { same: !!on && on.source === FROM_FILE }), file: a.sum });
+  }));
+
+  /**
+   * What a request's `settings` come to, read whole before anything is done
+   * with any of it: { plain, secrets, forget }, or { bad: <field> }. A key
+   * given a value is set, one given nothing (null or "") is emptied, and
+   * one not named is left as `saved` has it. The one reading of settings
+   * there is, for an add and for a set.
+   */
+  function settingsIn(manifest, saved, given) {
+    if (given !== undefined && !isObject(given)) return { bad: 'settings' };
+    const config = manifest.user_config ?? {};
+    const plain = { ...saved };
+    const secrets = {};
+    const forget = [];
+    for (const [key, value] of Object.entries(given ?? {})) {
+      if (!has(config, key)) return { bad: key };
+      const s = config[key];
+      const empty = value === null || value === '';
+      if (!empty && badValue(s, value)) return { bad: key };
+      if (s.sensitive) { if (empty) forget.push(key); else secrets[key] = value; } else if (empty) delete plain[key]; else plain[key] = value;
+    }
+    return { plain, secrets, forget };
+  }
+
+  /**
+   * Take a save to the add-on's computer, its row being written: what is to
+   * be forgotten, then the sensitive values (a take, once, `takes` above),
+   * then its rows. One sync and last, so the first check that comes of it
+   * has every setting. Answers { unsaved } (the keys whose values the
+   * computer says it did not keep) or { silent: true } when it never
+   * answered for them, and is then told no rows.
+   *
+   * Used by an add and a set alike: a sensitive value has one way to a
+   * computer, and every rule about it is on that way.
+   */
+  async function carry(hostId, id, { secrets, forget }) {
+    if (forget.length) ask(hostId, 'forget', { id, keys: forget }, { wait: false });
+    const keys = Object.keys(secrets);
+    let unsaved = [];
+    if (keys.length) {
+      prune();
+      const take = randomBytes(32).toString('hex');
+      takes.set(take, { hostId, id, values: secrets, at: Date.now() });
+      const ev = await ask(hostId, 'secret', { id, keys, take }, { note: { id, keys } });
+      // Not taken back: the host may yet come for it inside the take's own
+      // time, and its late answer is still kept (applyEvent).
+      if (!ev) return { silent: true, unsaved: keys };
+      // The host said it did not keep them (its store refused, the take
+      // was gone). A first save shows that by `set` staying false. A
+      // replaced one cannot: the old value is still kept, so `set` is
+      // true and the page read "Saved" for a value that was dropped.
+      if (ev.ok === false) unsaved = keys;
+    }
+    await sync(hostId, { wait: true });
+    return { unsaved };
+  }
+
+  /**
+   * Ask an add-on's computer to open the service's page, the sign-in the
+   * person has pressed for. Answers false when the computer never answered.
+   * What came of it is on the row (noteSignIn).
+   */
+  async function signIn(row) {
+    // One of the board's own four: it is not to run, or nobody is there to
+    // open a page. The row's state says which.
+    if (['needs_board', 'off', 'waiting_host', 'host_old'].includes(stateOf(row).code)) return true;
+    // The press is what clears the last one's line.
+    signins.set(row.id, { signed_in: false, ...signins.get(row.id), error: null });
+    return !!await ask(row.host_id, 'signin', { id: row.id }, { ms: ADDON_SIGNIN_WAIT_MS, note: { id: row.id } });
+  }
+
+  /** A save's answer: the row as it is listed, and what was not kept when something was not. */
+  const rowWith = (id, unsaved) => ({ ...rowOut(store.getAddon(id)), ...(unsaved.length ? { unsaved } : {}) });
+
+  /**
+   * The same-source rule (contract, POST /api/addons/add): the sensitive
+   * values a person gave to one program are kept for the next version of
+   * that program and handed to nothing else that claims its id. From the
+   * list over the list's own; or a file said to be the next one of a row
+   * that came from a file, on that row ("Add again…"). A file dropped on
+   * the page is not that, whatever id it has. And only on the same
+   * computer, which is where the values are.
+   */
+  const keepsSecrets = (was, hostId, source, again) => !!was && was.host_id === hostId && was.source === source && (source !== FROM_FILE || again);
+
+  /**
+   * What an add from the list is of: { source, manifest, ask }, or null
+   * with the refusal sent. The request names an id and the sum that was on
+   * the screen. Everything the computer is told is the board's own copy of
+   * the index, and there is no address in it.
+   */
+  async function fromTheList(id, req, res) {
+    const of = await list.entryOf(id);
+    // The board's own computer could not read the list: the same two codes
+    // the list's own route gives, and no `computer`, which names a host.
+    if (of.code) { refuse(res, 409, of.code); return null; }
+    if (of.gone) { refuse(res, 409, 'list_gone'); return null; }
+    const e = of.entry;
+    // The person read one version and the list has another by now: shown the
+    // new one, they press again or do not. Without this an add would put in
+    // place something nobody had looked at.
+    if (e.sha256 !== nameOf(req.body.sha256)) { refuse(res, 409, 'list_changed', { entry: listOut(e, store.getAddon(id)) }); return null; }
+    return { source: `list:${id}`, manifest: e.manifest, ask: () => ({ list: { version: e.manifest.version, size: e.size, sha256: e.sha256 } }) };
+  }
+
+  /** What an add from a file is of, as fromTheList's. The files wait under a take for the computer to come for them. */
+  function fromAFile(hostId, req, res) {
+    prune();
+    const c = chosen.get(nameOf(req.body.file));
+    if (!c) { refuse(res, 409, 'file_gone'); return null; }
+    return { source: FROM_FILE, manifest: c.manifest, ask: () => {
+      const take = randomBytes(32).toString('hex');
+      fileTakes.set(take, { hostId, files: c.files, at: Date.now() });
+      setTimeout(prune, ADDON_FILE_TAKE_MS + 50).unref();
+      return { file: { sha256: c.sum, take } };
+    } };
   }
 
   router.post('/api/addons/add', held(async (req, res) => {
-    // From the list (`list: <id>`) or from a folder (`path`). The two differ
-    // in what the host is handed and in what the row records as its source,
-    // and in nothing after that: `path` below is that source, "list:<id>"
-    // for the list, which no folder's path can read as.
-    const listed = req.body?.list !== undefined;
-    const h = listed ? listHost(req, res) : hostFor(req, res);
+    const body = req.body ?? {};
+    // From the list or from a file. The two differ in where the board has
+    // the add-on from and in what the host is handed, and in nothing after.
+    const listed = body.list !== undefined;
+    const id = listed ? nameOf(body.list) : null;
+    if (listed && (!id || !/^[a-z][a-z0-9-]{0,23}$/.test(id) || body.file !== undefined)) return bad(res, 'list');
+    const sum = nameOf(listed ? body.sha256 : body.file);
+    if (!sum || !/^[0-9a-f]{64}$/.test(sum)) return bad(res, listed ? 'sha256' : 'file');
+    if (body.again !== undefined && (typeof body.again !== 'boolean' || listed)) return bad(res, 'again');
+    if (body.signin !== undefined && typeof body.signin !== 'boolean') return bad(res, 'signin');
+    // Said before anything is done, as the route below says it: added first
+    // and refused after, one press would be half done.
+    if (body.signin && req.relay) return refuse(res, 403, 'host_not_yours');
+    const h = listed ? listHost(id, req, res) : hostFor(req, res);
     if (!h) return undefined;
     const hostId = h.host_id;
-    const path = listed ? `list:${nameOf(req.body.list)}` : nameOf(req.body?.path);
-    if (!listed && (!path || !/^(\/|[A-Za-z]:[\\/])/.test(path))) return bad(res, 'path');
-    // What is added is what was read: the person agreed to the lines the Add
-    // screen drew from that read. With none remembered (the board restarted
-    // in between, or nothing was read) there is nothing they agreed to.
-    const read = reads.get(`${hostId}\n${path}`);
-    if (!read) return refuse(res, 409, 'addon_changed');
-    const before = store.getAddon(read.id);
+    const from = listed ? await fromTheList(id, req, res) : fromAFile(hostId, req, res);
+    if (!from) return undefined;
+    const { source, manifest } = from;
+    if (body.signin && !isRemote(manifest)) return bad(res, 'signin');
+    // All of it before the host hears of any: these are the board's own
+    // reasons, and it knows them from what it showed.
+    const early = unwelcome(manifest);
+    if (early) return refuse(res, 409, early[0], early[1]);
+    const before = store.getAddon(manifest.id);
     let where = null;
     if (!before) {
-      const needsFloors = !!read.manifest.server || read.manifest.view?.scope === 'floor';
-      where = req.body?.floors === undefined && !needsFloors ? { all_floors: false, floors: [] } : floorsIn(req.body?.floors);
+      where = body.floors === undefined && !asksFloors(manifest) ? { all_floors: false, floors: [] } : floorsIn(body.floors);
       if (!where) return bad(res, 'floors');
     }
-    // Asked before the host copies anything: these two are the board's own
-    // reasons, and it knows them from the read.
-    const early = unwelcome(read.manifest);
-    if (early) return refuse(res, 409, early[0], early[1]);
+    const settings = (row) => settingsIn(manifest, row ? keptSettings(manifest, row.settings) : {}, body.settings);
+    const wrong = settings(before).bad;
+    if (wrong) return bad(res, wrong);
 
-    // From the list the host is handed the entry the read was made by, the
-    // board's own (never the request's): it adds the folder it fetched for
-    // exactly that version and sum, or says it holds none.
-    const ev = await ask(hostId, 'add', { ...(listed ? { list: read.list } : { path }), expect_id: read.id });
+    // `keep`: whether the sensitive values it has are this one's too. The
+    // host holds that against its own note of where the add-on came from,
+    // and keeps them only when both say so.
+    const keep = keepsSecrets(before, hostId, source, body.again === true);
+    const ev = await ask(hostId, 'add', { id: manifest.id, manifest, keep, ...from.ask() }, { ms: ADDON_ADD_WAIT_MS });
     if (!ev) return silent(res);
-    if (ev.ok === false) return hostRefusal(res, ev);
-    const f = found(ev, { files: true });
-    // The source of a list's add-on is the board's word, since it is the
-    // board that asked for it from the list: whatever the host calls it.
-    if (listed && !f.fault) f.source = path;
-    const was = f.fault ? null : store.getAddon(f.manifest.id);
-    const other = !f.fault && (f.manifest.id !== read.id || (listed && f.manifest.version !== read.list.version));
-    const no = f.fault ? ['addon_invalid', { detail: f.fault }] : other ? ['addon_changed', {}] : unwelcome(f.manifest);
+    if (ev.ok === false) {
+      // What was fetched is not what the copy of the index says. Either may
+      // be the one at fault, so the copy goes and the next ask reads the
+      // list again. A fetch that failed lets it go as well: an archive that
+      // left the list since the copy was made (a new version takes its
+      // place there) reads as one that cannot be fetched, and with the copy
+      // kept every "try again" for ten minutes would ask for it again.
+      if (listed && (ev.error === 'list_mismatch' || ev.error === 'list_unreachable')) {
+        list.drop();
+        return refuse(res, 409, ev.error, { ...(ev.error === 'list_unreachable' ? { computer: h.name } : {}), ...(typeof ev.detail === 'string' && ev.detail ? { detail: ev.detail.slice(0, 300) } : {}) });
+      }
+      // The files were not there when the host came for them (a board that
+      // restarted, a host that was a minute behind): sent again, they are.
+      if (!listed && ev.error === 'take_gone') return refuse(res, 409, 'file_gone');
+      return hostRefusal(res, ev);
+    }
+    const f = found(ev);
+    // The host has held what it found to the manifest it was sent, and this
+    // holds the host to it: the row is what the person was shown, or there
+    // is none. (By way of JSON, as the host's word has come: a default of -0
+    // is 0 there.)
+    const other = !f.fault && !isDeepStrictEqual(f.manifest, JSON.parse(JSON.stringify(manifest)));
+    if (other && listed) list.drop();
+    const no = f.fault ? ['addon_invalid', { detail: f.fault }] : other ? [listed ? 'list_mismatch' : 'addon_invalid', {}] : unwelcome(manifest);
     if (no) {
-      // The host has copied a folder the board will not keep. With no row
-      // for it, it is taken away again; one that replaced a row's files is
-      // left, and its own check then says its tools differ.
-      const id = nameOf(ev.manifest?.id);
-      if (id && !store.getAddon(id)) ask(hostId, 'remove', { id }, { wait: false });
+      // The host has put files in place that the board will not keep. With
+      // no row for them, they are taken away again; ones that replaced a
+      // row's are left, and its own check then says its tools differ. A host
+      // makes that check, and says a state again at all, only once it is
+      // told its rows: without the sync the row kept the state of the files
+      // before these.
+      if (!store.getAddon(manifest.id)) ask(hostId, 'remove', { id: manifest.id }, { wait: false });
+      else sync(hostId);
       return refuse(res, 409, no[0], no[1]);
     }
-    const m = f.manifest;
-    const sensitive = Object.entries(m.user_config ?? {}).filter(([, s]) => s.sensitive).map(([k]) => k);
+    // Read again: the host may have had half a minute, and the row may have been set or removed in it.
+    const was = store.getAddon(manifest.id);
+    const put = settings(was);
+    const sensitive = Object.entries(manifest.user_config ?? {}).filter(([, s]) => s.sensitive).map(([k]) => k);
     /**
-     * The same-source rule (contract, POST /api/addons/add): a replace keeps
-     * its sensitive values only when it comes from the folder the add-on was
-     * added from, on the same computer. Decided here as well as on the host,
-     * from what the row itself recorded, so a host that has lost its own
-     * record of the source cannot say "same" for a folder that merely claims
-     * the id; and then the host is told to forget, since it believes it kept.
+     * Decided here as well as on the host, from what the row itself
+     * recorded, so a host that has lost its own note of the source cannot
+     * say "same" for something that merely claims the id; and then the host
+     * is told to forget, since it believes it kept.
      */
-    const same = !!was && was.host_id === hostId && !!was.source && was.source === f.source && ev.same_source === true;
+    const same = keep && keepsSecrets(was, hostId, source, body.again === true) && ev.same_source === true;
     const dropped = Array.isArray(ev.dropped) ? ev.dropped.map(nameOf) : [];
-    const kept = was && same ? was.secret_keys.filter((k) => sensitive.includes(k) && !dropped.includes(k)) : [];
-    if (was) {
-      const gone = was.secret_keys.filter((k) => !kept.includes(k));
-      if (was.host_id !== hostId) {
-        // It has moved to another computer: the one it was on gives it up, files and values.
-        if (store.hostAddons(was.host_id) > 0) ask(was.host_id, 'remove', { id: was.id }, { wait: false });
-      } else if (gone.length && ev.same_source === true) {
-        ask(hostId, 'forget', same ? { id: m.id, keys: gone } : { id: m.id }, { wait: false });
-      }
-      states.delete(was.id);
-    }
+    const kept = same ? was.secret_keys.filter((k) => sensitive.includes(k) && !dropped.includes(k) && !put.forget.includes(k)) : [];
+    if (!same && ev.same_source === true) ask(hostId, 'forget', { id: manifest.id }, { wait: false });
+    // It has moved to another computer: the one it was on gives it up, files and values.
+    if (was && was.host_id !== hostId && store.hostAddons(was.host_id) > 0) ask(was.host_id, 'remove', { id: was.id }, { wait: false });
+    unsaid(manifest.id);
     // (`where` is null only when the row this replaces went while the host was asked.)
-    const place = where ?? floorsIn(req.body?.floors) ?? { all_floors: false, floors: [] };
+    const place = where ?? floorsIn(body.floors) ?? { all_floors: false, floors: [] };
     store.putAddon({
-      id: m.id, host_id: hostId, manifest: m, icon: f.icon, view: f.view, source: f.source,
+      id: manifest.id, host_id: hostId, manifest, icon: f.icon, view: f.view, source,
       on: was ? was.on : true,
       all_floors: was ? was.all_floors : place.all_floors,
       floors: was ? was.floors : place.floors,
-      settings: was ? keptSettings(m, was.settings) : {},
+      settings: put.plain,
       secret_keys: kept,
     });
-    reads.delete(`${hostId}\n${path}`);
-    // The row is made; the host's first word on it is waited for so the
-    // answer carries a state, and an answer that does not come is not a
-    // refusal of the add.
-    await sync(hostId, { wait: true });
-    return res.json(rowOut(store.getAddon(m.id)));
+    // The row is made, and the rest is not a reason to refuse the add: a
+    // sensitive value the computer never answered for is one it has not
+    // said it kept, and a first check that does not come leaves the row
+    // reading "checking".
+    const told = await carry(hostId, manifest.id, { secrets: put.secrets, forget: same ? was.secret_keys.filter((k) => !kept.includes(k) && !dropped.includes(k)) : [] });
+    if (told.silent) sync(hostId);
+    // Last, and with its rows told: the computer signs in to what it has
+    // been told is added and on. Nothing that comes of it undoes the add.
+    if (body.signin && store.getAddon(manifest.id)) await signIn(store.getAddon(manifest.id));
+    // (Removed on another page while the computer was asked.)
+    if (!store.getAddon(manifest.id)) return refuse(res, 404, 'addon_unknown');
+    return res.json(rowWith(manifest.id, told.unsaved));
   }));
 
   router.post('/api/addons/set', held(async (req, res) => {
     const row = rowFor(req.body?.id, res);
     if (!row) return undefined;
     const body = req.body ?? {};
-    const config = row.manifest.user_config ?? {};
     // Everything is read before anything is written: a request is taken whole or not at all.
     if (body.on !== undefined && typeof body.on !== 'boolean') return bad(res, 'on');
     const where = body.floors === undefined ? null : floorsIn(body.floors);
     if (body.floors !== undefined && !where) return bad(res, 'floors');
-    if (body.settings !== undefined && !isObject(body.settings)) return bad(res, 'settings');
-    const plain = { ...row.settings };
-    const secrets = {};
-    const forget = [];
-    for (const [key, value] of Object.entries(body.settings ?? {})) {
-      if (!has(config, key)) return bad(res, key);
-      const s = config[key];
-      const empty = value === null || value === '';
-      if (!empty && badValue(s, value)) return bad(res, key);
-      if (s.sensitive) { if (empty) forget.push(key); else secrets[key] = value; } else if (empty) delete plain[key]; else plain[key] = value;
-    }
+    const put = settingsIn(row.manifest, row.settings, body.settings);
+    if (put.bad) return bad(res, put.bad);
+    const { secrets, forget } = put;
     const h = hostRows().get(row.host_id);
     const can = hostCan(h);
     // A sensitive value has one place to go. With nobody there to take it,
     // it is refused rather than held for a computer that may not come back.
     if ((Object.keys(secrets).length || forget.length) && !can) {
-      return !h || h.operator || !hostHere(h) ? refuse(res, 409, 'no_host', { computer: h?.name ?? row.host_id }) : refuse(res, 409, 'host_old', { computer: h.name });
+      return nobodyAt(h, row, res);
     }
     store.setAddon(row.id, {
       ...(body.on !== undefined ? { on: body.on } : {}),
       ...(where ? where : {}),
-      ...(body.settings !== undefined ? { settings: plain } : {}),
+      ...(body.settings !== undefined ? { settings: put.plain } : {}),
       ...(forget.length ? { secret_keys: row.secret_keys.filter((k) => !forget.includes(k)) } : {}),
     });
-    let unsaved = [];
-    if (can) {
-      if (forget.length) ask(row.host_id, 'forget', { id: row.id, keys: forget }, { wait: false });
-      const keys = Object.keys(secrets);
-      if (keys.length) {
-        prune();
-        const take = randomBytes(32).toString('hex');
-        takes.set(take, { hostId: row.host_id, id: row.id, values: secrets, at: Date.now() });
-        const ev = await ask(row.host_id, 'secret', { id: row.id, keys, take }, { note: { id: row.id, keys } });
-        // Not taken back: the host may yet come for it inside the take's own
-        // time, and its late answer is still kept (applyEvent).
-        if (!ev) return silent(res);
-        // The host said it did not keep them (its store refused, the take
-        // was gone). A first save shows that by `set` staying false. A
-        // replaced one cannot: the old value is still kept, so `set` is
-        // true and the page read "Saved" for a value that was dropped.
-        if (ev.ok === false) unsaved = keys;
-      }
-      await sync(row.host_id, { wait: true });
-    }
-    return res.json({ ...rowOut(store.getAddon(row.id)), ...(unsaved.length ? { unsaved } : {}) });
+    const told = can ? await carry(row.host_id, row.id, put) : { unsaved: [] };
+    if (told.silent) return silent(res);
+    return res.json(rowWith(row.id, told.unsaved));
+  }));
+
+  /**
+   * Sign in, and sign in again. The page the service has for it is opened
+   * by the add-on's computer, in the browser there, since the answer comes
+   * back to that computer alone. So never through the service, whoever asks,
+   * as the host's doors are not: the page would open where the person who
+   * pressed cannot see it.
+   */
+  router.post('/api/addons/signin', held(async (req, res) => {
+    if (req.relay) return refuse(res, 403, 'host_not_yours');
+    const row = rowFor(req.body?.id, res);
+    if (!row) return undefined;
+    if (!isRemote(row.manifest)) return bad(res, 'id');
+    const h = hostRows().get(row.host_id);
+    if (!hostCan(h)) return nobodyAt(h, row, res);
+    if (!await signIn(row)) return silent(res);
+    const after = store.getAddon(row.id);
+    return after ? res.json(rowOut(after)) : refuse(res, 404, 'addon_unknown');
   }));
 
   router.post('/api/addons/check', held(async (req, res) => {
@@ -723,7 +1031,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     const row = rowFor(req.body?.id, res);
     if (!row) return undefined;
     store.removeAddon(row.id);
-    states.delete(row.id);
+    unsaid(row.id);
     // The row is what makes it added, so it is gone now whoever is listening.
     // Its host is told through the queue, which keeps the word for a host
     // that is away; one that never ran add-ons holds nothing to take away.
@@ -796,9 +1104,9 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
    * restart, so a row does not lose its line until the next day's read.
    *
    * Written down (settings, `addons.list`) for the add-ons added from the
-   * list alone, and only what updateOf reads of each. With none added from
-   * it nothing is written, and a board that has never had one keeps the
-   * database it had.
+   * list alone, and only what updateOf reads of each one's manifest. With
+   * none added from it nothing is written, and a board that has never had
+   * one keeps the database it had.
    */
   const SEEN_KEY = 'addons.list';
   const NONE_SEEN = { at: 0, entries: new Map() };
@@ -809,31 +1117,30 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     return { at: was.at, entries: new Map(was.entries.filter(isObject).map((e) => [e.id, e])) };
   })();
   const onRead = (r) => {
-    seen = r;
+    seen = { at: r.at, entries: new Map([...r.entries].map(([id, e]) => [id, e.manifest])) };
     const rows = fromList();
     if (!rows.length && !store.getSetting(SEEN_KEY)) return;
-    const mine = rows.map((row) => r.entries.get(row.id)).filter(Boolean);
-    store.setSetting(SEEN_KEY, { at: r.at, entries: mine.map((e) => ({ id: e.id, version: e.version, compatibility: e.compatibility })) });
+    const mine = rows.map((row) => seen.entries.get(row.id)).filter(Boolean);
+    store.setSetting(SEEN_KEY, { at: r.at, entries: mine.map((m) => ({ id: m.id, version: m.version, compatibility: m.compatibility ?? null })) });
   };
   // The copy was wrong about an add-on somebody pressed: nothing is offered from it, here or after a restart.
   const onDrop = () => { seen = NONE_SEEN; if (store.getSetting(SEEN_KEY)) store.setSetting(SEEN_KEY, null); };
 
-  // Read when the owner opens the list or asks for one of its add-ons, and
-  // once a day while one added from it is there (src/addon-list.js).
+  // Read when the owner's page asks for the list or for one of its add-ons,
+  // and once a day while one added from it is there (src/addon-list.js).
   const list = createAddonList({ env, version, onRead, onDrop });
   const daily = createDailyRead({ list, env, wanted: () => dailyCheck() && fromList().length > 0, lastAt: () => seen.at });
 
-  /** An entry of the list as the page draws it, beside the row of that id when there is one. */
+  /** An entry of the list as the page draws it, beside the row of that id when there is one: from anywhere, since one id is one add-on. */
   const listOut = (e, row) => ({
-    id: e.id, name: e.name, version: e.version, description: e.description, author: e.author,
-    icon: iconUri(e.icon), sites: e.sites, server: e.server, tools: e.tools, view: e.view,
-    needs: needsBoard(e, version),
-    // Added from anywhere: one id is one add-on, whether a folder or the list put it there.
-    added: row ? { version: row.manifest.version ?? null, host_id: row.host_id } : null,
+    ...shown(e.manifest, e.icon, row, { same: row?.source === `list:${e.manifest.id}` }),
+    // Said back by an add, so that what is added is what was on the screen.
+    sha256: e.sha256,
     // Only where a press of Update would be taken (canUpdate).
-    update: canUpdate(row, e),
+    update: canUpdate(row, e.manifest),
+    featured: e.featured,
     // For a person to open, so made here from the id and never read from the index.
-    page: `${LIST_PAGE}/${e.id}`,
+    page: `${LIST_PAGE}/${e.manifest.id}`,
   });
 
   router.get('/api/addons/list', held(async (_req, res) => {
@@ -841,117 +1148,57 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     // A list that cannot be read is not a fault of the board's: 200, and a code the page has words for.
     if (r.code) return res.json({ list: null, code: r.code });
     const rows = new Map(store.listAddons({ view: false }).map((x) => [x.id, x]));
-    return res.json({ list: [...r.entries.values()].map((e) => listOut(e, rows.get(e.id))), read_at: new Date(r.at).toISOString() });
+    return res.json({ list: [...r.entries.values()].map((e) => listOut(e, rows.get(e.manifest.id))), read_at: new Date(r.at).toISOString() });
   }));
 
   /**
-   * The computer a read or an add from the list goes to, or the refusal
-   * already sent.
+   * The computer an add from the list goes to, or the refusal already sent.
    *
    * An add-on that was added from the list is on one computer, and its
    * update is fetched by that computer whatever the request names: the
    * page's Update is pressed on the add-on's row, not on a computer, and a
    * second copy on another of the owner's computers is not what it means.
-   * Anything else (a new one, or one added from a folder) goes where the
-   * request says, as a folder's does.
+   * Anything else (a new one, or one added from a file) goes where the
+   * request says, as a file's does.
    */
-  function listHost(req, res) {
-    const id = nameOf(req.body?.list);
-    if (!id || !/^[a-z][a-z0-9-]{0,23}$/.test(id)) { bad(res, 'list'); return null; }
+  function listHost(id, req, res) {
     const row = store.getAddon(id);
-    if (req.body?.id !== undefined) {
-      if (nameOf(req.body.id) !== id) { bad(res, 'id'); return null; }
-      if (!row) { refuse(res, 404, 'addon_unknown'); return null; }
-    }
-    const h = row && row.source === `list:${id}` ? hostFor({ body: { host_id: row.host_id } }, res) : hostFor(req, res);
-    if (!h) return null;
-    // A host from Stage 1: it runs add-ons and fetches none.
-    if (!(store.hostAddonsList(h.host_id) > 0)) { refuse(res, 409, 'host_old', { computer: h.name }); return null; }
-    return h;
+    return row && row.source === `list:${id}` ? hostFor({ body: { host_id: row.host_id } }, res) : hostFor(req, res);
   }
 
-  /**
-   * POST /api/addons/read with `list: <id>`: the owner's computer fetches
-   * that add-on's archive and reads it as it reads a folder.
-   *
-   * What the host is told is four things out of the board's own copy of
-   * the index (id, version, size, sha256) and no address. The request
-   * gives the id and nothing else that is used.
-   */
-  async function listRead(req, res) {
-    const h = listHost(req, res);
-    if (!h) return undefined;
-    const id = nameOf(req.body.list);
-    const of = await list.entryOf(id);
-    // The board's own computer could not read the list: the same two codes
-    // the list's own route gives, and no `computer`, which names a host.
-    if (of.code) return refuse(res, 409, of.code);
-    if (of.gone) return refuse(res, 409, 'list_gone');
-    const e = of.entry;
-    // The board's own two reasons, known from the entry: said before anything is fetched.
-    const early = unwelcome(e);
-    if (early) return refuse(res, 409, early[0], early[1]);
-    const asked = { id: e.id, version: e.version, size: e.size, sha256: e.sha256 };
-    const ev = await ask(h.host_id, 'read', { list: asked });
-    if (!ev) return silent(res);
-    if (ev.ok === false) {
-      const detail = typeof ev.detail === 'string' && ev.detail ? { detail: ev.detail.slice(0, 300) } : {};
-      // What was fetched is not what the copy of the index says. Either
-      // may be the one at fault, so the copy goes and the next ask reads
-      // the list again. A fetch that failed lets it go as well: an archive
-      // that left the list since the copy was made (a new version takes
-      // its place there) reads as one that cannot be fetched, and with the
-      // copy kept every "try again" for ten minutes would ask for it again.
-      if (ev.error === 'list_mismatch' || ev.error === 'list_unreachable') {
-        list.drop();
-        return refuse(res, 409, ev.error, { ...(ev.error === 'list_unreachable' ? { computer: h.name } : {}), ...detail });
-      }
-      return hostRefusal(res, ev);
-    }
-    const f = found(ev);
-    if (f.fault) return refuse(res, 409, 'addon_invalid', { detail: f.fault });
-    // An archive with the list's sum whose own manifest says another id or
-    // version: the list and its archive disagree, which is the same thing.
-    if (f.manifest.id !== e.id || f.manifest.version !== e.version) { list.drop(); return refuse(res, 409, 'list_mismatch'); }
-    const no = unwelcome(f.manifest);
-    if (no) return refuse(res, 409, no[0], no[1]);
-    const source = `list:${e.id}`;
-    const was = store.getAddon(e.id);
-    const same = !!was && was.host_id === h.host_id && was.source === source;
-    reads.delete(`${h.host_id}\n${source}`);
-    reads.set(`${h.host_id}\n${source}`, { id: e.id, manifest: f.manifest, list: asked });
-    return res.json({
-      ...facts(f.manifest, f.icon),
-      says: saysOf(f.manifest),
-      settings: settingsOf(f.manifest, was ? keptSettings(f.manifest, was.settings) : {}, was && same ? was.secret_keys : []),
-      view: f.manifest.view ? { scope: f.manifest.view.scope } : null,
-      replaces: replacing(was, same),
-      // Which computer fetched it, and will add it: not always the one the request named (listHost).
-      host_id: h.host_id, computer: h.name,
-    });
-  }
-
-  /* ───────────────────── the host's door ───────────────────── */
+  /* ───────────────────── the host's doors ───────────────────── */
 
   /**
-   * A host comes for the sensitive values a `secret` item named. Once: the
-   * take is forgotten as it is read, whoever asked and whatever is answered,
-   * so a second asker is told nothing, and so is the first if it asks again.
+   * What waits under a take, for the host it waits for; else the refusal,
+   * already sent. Once: the take is forgotten as it is read, whoever asked
+   * and whatever is answered, so a second asker is told nothing, and so is
+   * the first if it asks again.
    */
-  router.post('/api/host/addon-secret', auth.ingestGuard, held((req, res) => {
+  function taken(from, req, res) {
     res.set('Cache-Control', 'no-store');
     prune();
     // Never through the service, whoever asks: no host that came that way has
     // add-ons (noteHost), and a guest is refused before this (GUEST_DENY). The
     // take is left as it is, so the asking does not use it up.
-    if (req.relay) return refuse(res, 403, 'host_not_yours');
+    if (req.relay) { refuse(res, 403, 'host_not_yours'); return null; }
     const take = nameOf(req.body?.take);
-    const t = take ? takes.get(take) : null;
-    if (take) takes.delete(take);
-    if (!t) return refuse(res, 404, 'take_gone');
-    const hostId = nameOf(req.body?.host_id);
-    if (hostId !== t.hostId) return refuse(res, 403, 'host_not_yours');
-    return res.json({ ok: true, id: t.id, values: t.values });
+    const t = take ? from.get(take) : null;
+    if (take) from.delete(take);
+    if (!t) { refuse(res, 404, 'take_gone'); return null; }
+    if (nameOf(req.body?.host_id) !== t.hostId) { refuse(res, 403, 'host_not_yours'); return null; }
+    return t;
+  }
+
+  /** A host comes for the sensitive values a `secret` item named. */
+  router.post('/api/host/addon-secret', auth.ingestGuard, held((req, res) => {
+    const t = taken(takes, req, res);
+    return t && res.json({ ok: true, id: t.id, values: t.values });
+  }));
+
+  /** And for the files of an add from a zip or a folder, once, by the same rules. */
+  router.post('/api/host/addon-files', auth.ingestGuard, held((req, res) => {
+    const t = taken(fileTakes, req, res);
+    return t && res.json({ files: t.files });
   }));
 
   /* ───────────────────── what /api/floor and a push read ───────────────────── */
@@ -977,5 +1224,5 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     return row ? { id: row.id, name: row.manifest.name ?? row.id, tool: t.tool } : null;
   }
 
-  return { router, applyEvent, noteHost, floorList, ofTool, states, takes, waiting, list, daily };
+  return { router, applyEvent, noteHost, floorList, ofTool, states, takes, fileTakes, chosen, waiting, list, daily };
 }

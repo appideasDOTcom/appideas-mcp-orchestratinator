@@ -19,8 +19,8 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 const BLOCK = 512;
 const MB = 1024 * 1024;
 
-/** The most an archive may unpack to: the connector and the view at 1 MB each, and room for the rest. */
-export const MOST_UNPACKED = 4 * MB;
+/** The most an archive may unpack to: the connector and the view at 4 MB each, and room for the rest. */
+export const MOST_UNPACKED = 9 * MB;
 /** The most files an archive may hold: the manifest, the connector, the view, the icon, LICENSE and README.md. */
 export const MOST_FILES = 6;
 

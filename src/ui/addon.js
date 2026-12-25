@@ -75,6 +75,7 @@
     loading: false,   // the view is being fetched
     ask: null,        // { url, host }: a link to a host the add-on did not name
     busy: false,      // a cover's own action is under way
+    remote: null,     // whether this page is seen through the service; read only for one that is not signed in (seenFrom)
     timers: [],
     barSig: null,
     coverSig: null,
@@ -121,6 +122,18 @@
 
   const label = (key) => st.row?.settings?.find((s) => s.key === key)?.title ?? null;
 
+  /**
+   * " on Studio Mac", where that is not the computer this window is looked
+   * at on: a sign-in opens the service's page in the browser there (SPEC
+   * 2c). The same three things as in Settings (aoThisComputer in app.js).
+   */
+  const onWhich = (r) => (r.here === true && st.remote === false && /^(localhost|127(?:\.\d{1,3}){3}|\[::1\]|[^.]+\.localhost)$/.test(location.hostname) ? '' : ` on ${r.computer}`);
+  let from = null;
+  /** Asked of the board once, and only by a window that would offer Sign in: through the service there is none to offer, since the page would open where the person who pressed cannot see it. */
+  function seenFrom() {
+    from ??= getJson('./api/state').then((r) => { if (!r.ok) throw new Error('state'); st.remote = r.json.viewer?.remote === true || r.json.viewer?.role === 'guest'; draw(); }).catch(() => { from = null; });
+  }
+
   const ver = (v) => String(v ?? '').replace(/^(\d+\.\d+)\.0$/, '$1');
 
   /**
@@ -138,6 +151,12 @@
     if (s.code === 'needs_board') return { line: `${name} needs Orchestratinator ${ver(s.needs)}.`, act: 'settings', word: 'Open Settings' };
     if (s.code === 'host_old') return { line: `${r.computer} needs an update.`, act: 'settings', word: 'Open Settings' };
     if (s.code === 'missing') return { line: `${name}'s files are missing.`, act: 'settings', word: 'Open Settings' };
+    if (s.code === 'needs_sign_in' || s.code === 'signing_in') {
+      seenFrom();
+      const line = `${name} isn't signed in.`;
+      if (s.code === 'signing_in') return { line, wait: `Signing in${onWhich(r)}…` };
+      return st.remote === false ? { line, act: 'signin', word: `Sign in${onWhich(r)}` } : { line };
+    }
     if (s.code === 'needs_setting') {
       const l = label(s.field) ?? r.settings?.find((x) => x.required && !x.set)?.title ?? null;
       return { line: l ? `${name} needs its ${l}.` : `${name} needs a setting.`, act: 'settings', word: 'Open Settings' };
@@ -211,7 +230,7 @@
     if (barSig !== st.barSig) {
       st.barSig = barSig;
       // The link question takes the line's place, and the picker's, while it stands.
-      bar.innerHTML = `${tile(r)}<b>${esc(r.name)}</b>${st.ask
+      bar.innerHTML = `${tile(r)}<b title="${esc(r.name)}">${esc(r.name)}</b>${st.ask
         ? `<span class="vw-asks"><span class="vw-ask" id="vw-ask">Open ${esc(st.ask.host)}?</span><button type="button" class="btn" id="vw-ask-no">Cancel</button><button type="button" class="btn primary" id="vw-ask-yes">Open</button></span>`
         : `${line ? `<span class="vw-line" id="vw-line">${esc(line)}</span>` : ''}${floors.length >= 2
           ? `<select class="input" id="vw-floor" aria-label="Floor">${floors.map((f) => `<option value="${esc(f.id)}"${f.id === st.floor ? ' selected' : ''}>${esc(f.name)}</option>`).join('')}</select>`
@@ -227,7 +246,9 @@
         const el = document.createElement('div');
         el.className = 'lw-empty';
         el.id = 'vw-cover';
-        el.innerHTML = `<svg class="lw-empty-bell" viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">${GLYPH}</svg><div class="lw-empty-title">${esc(cover.line)}</div><button type="button" class="btn" id="vw-act" data-act="${cover.act}"${st.busy ? ' disabled' : ''}>${esc(cover.word)}</button>${st.unheard && st.unheard.act === cover.act ? `<div class="vw-unheard" id="vw-unheard">${esc(st.unheard.text)}</div>` : ''}`;
+        el.innerHTML = `<svg class="lw-empty-bell" viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">${GLYPH}</svg><div class="lw-empty-title">${esc(cover.line)}</div>${cover.act
+          ? `<button type="button" class="btn" id="vw-act" data-act="${cover.act}"${st.busy ? ' disabled' : ''}>${esc(cover.word)}</button>`
+          : cover.wait ? `<div class="vw-signing" id="vw-signing">${esc(cover.wait)}</div>` : ''}${st.unheard && st.unheard.act === cover.act ? `<div class="vw-unheard" id="vw-unheard">${esc(st.unheard.text)}</div>` : ''}`;
         body.append(el);
       }
     }
@@ -500,12 +521,13 @@
     draw();
     // A board that is not reached is a press not taken, like one it refuses.
     const r = await (act === 'on' ? postJson('./api/addons/set', { id: ID, on: true })
-      : act === 'check' ? postJson('./api/addons/check', { id: ID }) : Promise.resolve(null)).catch(() => ({ ok: false, status: 0, json: {} }));
+      : act === 'check' ? postJson('./api/addons/check', { id: ID })
+      : act === 'signin' ? postJson('./api/addons/signin', { id: ID }) : Promise.resolve(null)).catch(() => ({ ok: false, status: 0, json: {} }));
     // Said under the button. Try again: its computer did not answer, or it
     // failed some other way. (One that is away or too old is answered with
     // that state, and the cover changes to it.) Turn on: the board did not
     // take it (designer, 19467).
-    if (act === 'check' && r && !r.ok) st.unheard = { act, text: r.json?.code === 'addon_host_silent' ? `${st.row?.computer ?? ''} didn't answer. Try again.`.trim() : "That didn't work. Try again." };
+    if ((act === 'check' || act === 'signin') && r && !r.ok) st.unheard = { act, text: r.json?.code === 'addon_host_silent' ? `${st.row?.computer ?? ''} didn't answer. Try again.`.trim() : "That didn't work. Try again." };
     else if (act === 'on' && r && !r.ok) st.unheard = { act, text: 'Not turned on. Try again.' };
     // The board's other windows read again at once (app.js, aoBc).
     if (r?.ok) tellWindows();

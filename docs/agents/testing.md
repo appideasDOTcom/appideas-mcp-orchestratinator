@@ -595,8 +595,9 @@ operator's live floor.
 ### Side by side, and sections that do not stand alone (0.19.9, core-mac-mini)
 
 - Every suite run beside another gets its own port: `test:rename` and
-  `test:traffic` both default to 8905, and `test:service` takes PORT and
-  PORT+1.
+  `test:traffic` both default to 8905, and `test:service` takes PORT to
+  PORT+3 (8903 to 8906), so beside `test:update` (8906 to 8908) it goes red
+  in its last section with `400 / 503, want 404` and `ECONNRESET`.
 - `host-section.sh` finds only a heading written `\n  <words>` (two spaces).
   Some sections of `test/host.mjs` lean on an earlier one: the folder dialog
   (needs `take`, `browsed`) and the sign-in ones (`soMark`). So does

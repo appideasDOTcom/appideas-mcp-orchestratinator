@@ -1,11 +1,16 @@
 #!/bin/bash
-# check-addons.mjs (add-ons on the page: the Settings section, the public
-# list that + opens, adding one from the list or a folder, an update, the
-# header icon, a view's window and its message API, an add-on's tool on a
-# permission; 0.20) with its whole fixture, served from any directory: the
-# repo, or a copy holding a mutant.
+# check-addons.mjs (add-ons on the page: the one Add-ons screen in Settings
+# with the public list on it, its cards, adding one in one step, a zip or a
+# folder, an update, signing in, the header icon, a view's window and its message API, an add-on's
+# tool on a permission; 0.20) with its whole fixture, served from any
+# directory: the repo, or a copy holding a mutant.
 #
 #   PORT=9980 CDP=9381 run-check-addons.sh <dir>
+#   PARTS=setup,box PORT=… run-check-addons.sh <dir>     # only these: board, screen, cards, setup,
+#                                                        # add, box, again, update, hosts, signin
+#   PARTS=setup NO_SHOTS=1 PORT=… run-check-addons.sh <dir>   # and no pictures, for a mutant: about half a minute
+#   STOP_AT_RED=1 …                                         # ended at the first red, or at the row with these words
+#   SHOTS=<folder> run-check-addons.sh <dir>             # the pictures there, not in the fixture's own folder
 #   BASE_TREE=<a copy of the tree before the change> PORT=… run-check-addons.sh <dir>
 #
 # From <dir>, on scratch DBs: the board under test on PORT, and a second
@@ -17,7 +22,8 @@
 # reading recorded in it and says so. PORT+2 is the check's own second
 # origin, for what a view's frame can reach. The owner's computers are
 # stand-in hosts inside the check. Its own Chrome, the check, then all of it
-# ended by pid. About five minutes: three of its rows are waits the page
+# ended by pid. About ten minutes, most of it `board` (the rows from before
+# the one screen): three of its rows are waits the page
 # itself makes (10 s with no word from a view, 30 s for a call, 30 s for a
 # removed add-on's window). A port anything answers on is refused.
 #
@@ -35,7 +41,7 @@ C="$(cd "$1" && pwd)"; PORT="${PORT:-9980}"; CDP="${CDP:-9381}"
 BASE_PORT=$((PORT + 1)); PROBE_PORT=$((PORT + 2)); GHOP=$((PORT + 3)); GPORT=$((PORT + 4))
 . "$(cd "$(dirname "$0")/../../.." && pwd)/scripts/node-floor.sh" || exit 2
 . "$(dirname "$0")/own-pids.sh" || exit 2
-S="$(mktemp -d "${TMPDIR:-/tmp}/check-addons.XXXXXX")"; mkdir -p "$S/shots"
+S="$(mktemp -d "${TMPDIR:-/tmp}/check-addons.XXXXXX")"; SHOTS="${SHOTS:-$S/shots}"; mkdir -p "$SHOTS"
 export ORCH_CDP_PIDFILE="$S/chrome.pids"
 taken() { curl -s -m 1 -o /dev/null "localhost:$1/$2"; [ $? -ne 7 ]; }
 for P in "$PORT" "$BASE_PORT" "$PROBE_PORT" "$GHOP" "$GPORT"; do if taken "$P" health; then echo "refusing: PORT $P is taken"; exit 2; fi; done
@@ -69,10 +75,10 @@ curl -s -o /dev/null -X POST -H 'content-type: application/json' -d "{\"channel\
 HOP_ROLE=guest HOP_OP=op_guest HOP_BUILDINGS=$SHARED node $HERE/relay-hop.mjs "$GHOP" "http://127.0.0.1:$GPORT" k "$SECRET" Gail > "$S/ghop.log" 2>&1 & PIDS+=($!)
 sleep 1
 DB_FILE="$S/b.db" PROBE_PORT=$PROBE_PORT GUEST_BASE="http://g9q4.localhost:$GHOP" BASE_BOARD="$BASE_BOARD" BOARD_CONTAINER=$CONTAINER TEMPLATE_DIR="${TEMPLATE_DIR:-}" ORCH_CDP_PORT=$CDP \
-  node --experimental-websocket $HERE/check-addons.mjs "http://localhost:$PORT" "$S/shots" 2> "$S/check.err" | tee "$S/out.txt"; rc=${PIPESTATUS[0]}
+  node --experimental-websocket $HERE/check-addons.mjs "http://localhost:$PORT" "$SHOTS" 2> "$S/check.err" | tee "$S/out.txt"; rc=${PIPESTATUS[0]}
 kill "${PIDS[@]}" 2>/dev/null; wait "${PIDS[@]}" 2>/dev/null
 end_chrome "$S/chrome.pids"
 for _ in $(seq 1 40); do taken "$CDP" json/version || break; sleep 0.25; done
 grep -qE '^(PASS|FAIL) · ' "$S/out.txt" || { echo "-- THE CHECK DID NOT FINISH; its stderr:"; tail -5 "$S/check.err"; rc=3; }
-echo "-- exit $rc · load $(uptime | sed 's/.*load averages*: //') · fixture logs and shots in $S"
+echo "-- exit $rc · load $(uptime | sed 's/.*load averages*: //') · fixture logs in $S, shots in $SHOTS"
 exit $rc

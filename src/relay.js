@@ -182,9 +182,10 @@ export const requesterOp = (req) => (req?.relay?.role === 'guest' ? req.relay.op
 // owner's computer, with the owner's keys in its settings. Read from the
 // service's code for the round (docs/.private/0.20.md, M5): a new route
 // family is passed to a guest's window and a guest's phone by default, so
-// this line is the whole of "owner only" for them. The last is where a
-// host comes for a sensitive value; a guest's host is given none.
-const GUEST_DENY = [/^\/api\/admin(\/|$)/, /^\/api\/floor\/history(\/|$)/, /^\/api\/addons(\/|$)/, /^\/api\/host\/addon-secret(\/|$)/];
+// this line is the whole of "owner only" for them. The last is the two
+// doors a host comes to, for a sensitive value and for an add-on's files; a
+// guest's host is given neither.
+const GUEST_DENY = [/^\/api\/admin(\/|$)/, /^\/api\/floor\/history(\/|$)/, /^\/api\/addons(\/|$)/, /^\/api\/host\/addon-(secret|files)(\/|$)/];
 /** Routes that act on a host by its id: a guest's must be its own (`<op>~…`). */
 const HOST_ID_ROUTES = /^\/api\/(host\/|floor\/(browse|pick|desk)$)/;
 /**
