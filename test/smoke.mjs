@@ -8,7 +8,9 @@
 //   npm run smoke
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { rmSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, rmSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VERSIONED, versionIn } from '../scripts/set-version.mjs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -305,6 +307,24 @@ try {
     // hand a desk a connector the board had refused (or refuse one it took).
     const validator = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url));
     assert(validator('src/addon-manifest.js').equals(validator('host/addon-manifest.js')), 'host/addon-manifest.js is src/addon-manifest.js, byte for byte');
+    // The reader of an archive from the public list (host/addon-tar.js) is
+    // the list's own tools/tar.mjs, byte for byte: what its check passes
+    // and what a host unpacks are then one rule. That file is in another
+    // repository, so it is held twice: by its sum, here and everywhere,
+    // which goes red when the host's copy is changed alone; and against
+    // the file itself where the repository is beside this one (or
+    // ORCH_ADDONS_REPO names it), which goes red when theirs has moved.
+    // To move it: copy tools/tar.mjs over host/addon-tar.js, then this sum.
+    const TAR_SUM = 'd9073937f13090304cdc7fb1c569d6e64af3a4f851707f8fc2c077c715d9e4d0';
+    // Line ends are taken out first: a Windows checkout writes CRLF, and
+    // the sum is of the file as the repository keeps it.
+    const lf = (buf) => Buffer.from(buf.toString('latin1').replace(/\r\n/g, '\n'), 'latin1');
+    const tar = lf(validator('host/addon-tar.js'));
+    assert(createHash('sha256').update(tar).digest('hex') === TAR_SUM, 'host/addon-tar.js is the add-ons repository\'s tools/tar.mjs as it was copied (its sha256)');
+    const listRepo = process.env.ORCH_ADDONS_REPO || fileURLToPath(new URL('../../orchestratinator-add-ons', import.meta.url));
+    if (existsSync(join(listRepo, 'tools', 'tar.mjs'))) {
+      assert(lf(readFileSync(join(listRepo, 'tools', 'tar.mjs'))).equals(tar), 'and is that repository\'s file as it stands now, byte for byte');
+    }
     // What a phone compares (board.mobile): a positive integer, the one floor.js exports.
     const { MOBILE_API } = await import('../src/floor.js');
     assert(Number.isInteger(h.mobile_api) && h.mobile_api >= 1 && h.mobile_api === MOBILE_API, `and /health says the board.mobile version (${h.mobile_api})`);

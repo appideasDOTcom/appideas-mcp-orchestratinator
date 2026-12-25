@@ -9,8 +9,12 @@
  * What the board asks arrives as one work kind, `addon`, with `{ req, op }`,
  * and each is answered by one `addon` event carrying the same `req`:
  *
- *   read    a folder's manifest and icon, for the Add screen; nothing copied
- *   add     the files the manifest names, copied into this host's own folder
+ *   read    a folder's manifest and icon, for the Add screen; nothing copied.
+ *           With `list` in place of `path`: one add-on of the public list,
+ *           fetched, held to the list's size and sha256 and unpacked into a
+ *           folder of this host's, then read as any folder is (opReadList)
+ *   add     the files the manifest names, copied into this host's own folder,
+ *           from the folder named or from the one a `list` read unpacked
  *   sync    every add-on of this host as the board has it: on, floors, settings;
  *           what this host holds that is not among them goes (opSync)
  *   secret  sensitive values, fetched once from the board by a one-time token
@@ -33,10 +37,12 @@
  */
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { accessSync, constants as fsc, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants as fsc, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import { envOf, hostOfSite, needsOf, validateManifest } from './addon-manifest.js';
+import { ArchiveFault, unpackTgz } from './addon-tar.js';
 import { ADDON_NAME, KEY_NAME, openSecrets, secretsKind } from './addon-secrets.js';
 import { writeJson } from './mcp.js';
 import { log, warn } from './log.js';
@@ -60,6 +66,21 @@ const MANIFEST_MAX = 256 * 1024;
 const PROTOCOL = '2025-11-25';
 const TOOLS_DIFFER = 'its tools differ from its manifest';
 const BLANK = '***';
+
+/**
+ * Where the public list of add-ons is. The board holds the same address
+ * (src/addon-list.js) and reads the index there; this computer fetches the
+ * archives. It is written in both because a host is packed without src/,
+ * and held to the board's by a row of test:addon-both.
+ */
+export const LIST_BASE = 'https://raw.githubusercontent.com/appideasDOTcom/orchestratinator-add-ons/main';
+/** The most an archive may be. The board lists none larger, and no more than this is read whatever it says. */
+export const ARCHIVE_MOST = 4 * 1024 * 1024;
+/** How long an archive is given to arrive, its headers and its body together. `ORCH_ADDON_FETCH_MS` is a test's. */
+export const FETCH_MS = 30_000;
+/** How long a folder fetched from the list and never added is kept. */
+export const FETCHED_KEEP_MS = 24 * 60 * 60_000;
+const VERSION = /^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$/;
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const empty = (v) => v === undefined || v === null || v === '';
@@ -294,6 +315,101 @@ function checkSays(result, manifest) {
   return null;
 }
 
+/**
+ * The address the list is fetched from, or null when the environment names
+ * one that is not taken. The board's rule, word for word (listBase in
+ * src/addon-list.js): `ORCH_ADDONS_LIST` in this process's own environment
+ * replaces the public address, plain http only for 127.0.0.1, and an
+ * address that is not taken means no list and never the public one.
+ *
+ * This is the only place an address comes from. Nothing the board sends is
+ * one, or is part of one except an id and a version (listAsk).
+ */
+export function listBase(env = process.env) {
+  const said = env?.ORCH_ADDONS_LIST;
+  if (said === undefined || said === null || said === '') return LIST_BASE;
+  let u = null;
+  try { u = new URL(String(said)); } catch { return null; }
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && u.hostname === '127.0.0.1')) return null;
+  if (u.username || u.password || u.search || u.hash) return null;
+  return `${u.origin}${u.pathname.replace(/\/+$/, '')}`;
+}
+
+/**
+ * What the board says of one entry of the list, read into the four things
+ * a fetch needs, or null. Each is held to its own shape here, since two of
+ * them become part of an address and of a folder's name: an id and a
+ * version can hold no slash, no dot pair and no colon. Anything else in
+ * what was sent (an address, a path, a name for the archive) is not read.
+ */
+function listAsk(v) {
+  if (!isObj(v)) return null;
+  const { id, version, size, sha256 } = v;
+  if (typeof id !== 'string' || !ADDON_NAME.test(id)) return null;
+  if (typeof version !== 'string' || !VERSION.test(version)) return null;
+  if (!Number.isInteger(size) || size < 1 || size > ARCHIVE_MOST) return null;
+  if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) return null;
+  return { id, version, size, sha256 };
+}
+
+/** Which version of the host asks, for the one header a fetch sends: the update check's (src/updates.js). */
+let asksAs = null;
+function userAgent() {
+  if (asksAs === null) {
+    let version = '0';
+    try { version = String(JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'package.json'), 'utf8')).version ?? '0'); } catch { /* packed without it: the fetch is the same */ }
+    asksAs = `appideas-orchestratinator/${version}`;
+  }
+  return asksAs;
+}
+
+/**
+ * One archive, fetched and held to what the list says of it: `{ ok: true,
+ * bytes }`, or a refusal.
+ *
+ * `fetch` is not a program, so this is not `bounded`'s (host/exec.js); its
+ * limits are held here. Time: `ms` for the headers and the body together,
+ * by one signal. Bytes: no more than `size` is ever kept, and the body is
+ * let go at the first byte past it, so a server that sends for ever is
+ * read for as long as the entry's own size and no longer. A redirect is
+ * not followed: the answer of another address is not this list's. Nothing
+ * is unpacked, or written anywhere, until the size and the sha256 are the
+ * list's.
+ *
+ *   list_unreachable   no answer, an answer that is not 200, or too slow
+ *   list_mismatch      the bytes that came are not the ones the list names
+ */
+async function fetchArchive(url, { size, sha256 }, ms) {
+  const no = (error, detail) => ({ ok: false, error, detail });
+  const parts = [];
+  let got = 0;
+  try {
+    const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(ms), headers: { 'user-agent': userAgent() } });
+    if (res.status !== 200) {
+      res.body?.cancel().catch(() => {});
+      return no('list_unreachable', res.status >= 300 && res.status < 400 ? `The list answered with a redirect (${res.status}).` : `The list answered ${res.status}.`);
+    }
+    const reader = res.body?.getReader();
+    while (reader) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      got += value.byteLength;
+      if (got > size) {
+        reader.cancel().catch(() => {});
+        return no('list_mismatch', `The download is larger than the ${size} bytes the list gives.`);
+      }
+      parts.push(value);
+    }
+  } catch (err) {
+    const slow = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+    return no('list_unreachable', slow ? `The list did not answer within ${Math.round(ms / 100) / 10} seconds.` : `The list could not be reached (${err?.cause?.code ?? err?.name ?? 'Error'}).`);
+  }
+  if (got !== size) return no('list_mismatch', `The download is ${got} bytes and the list gives ${size}.`);
+  const bytes = Buffer.concat(parts);
+  if (createHash('sha256').update(bytes).digest('hex') !== sha256) return no('list_mismatch', 'The download does not have the sha256 the list gives.');
+  return { ok: true, bytes };
+}
+
 export class Addons {
   constructor(host, { env = process.env, dataDir, configName = 'host', port = null } = {}) {
     this.host = host;
@@ -312,6 +428,11 @@ export class Addons {
     this.addedAt = new Map();     // id -> when its files were copied in, in this run of the host
     this.queue = Promise.resolve();
     this.byRestart = null;        // the Claude Code version found not to take mcp_set_servers, if one was
+    this.startFiles = new Set();  // the fallback's files standing now, each until its Claude Code says `init` or ends
+    this.fetched = new Map();     // "<id>-<version>" -> { dir, sha256, at }: an archive of the list unpacked here and not yet added
+    this.fetches = Promise.resolve();
+    this.sweepStarts();
+    this.sweepFetchedAtStart();
   }
 
   /** What this host has for add-ons (seams), looked up once. */
@@ -320,6 +441,8 @@ export class Addons {
   }
   /** Whether a registration says `addons: 1`. */
   capable() { return this.seams.ok; }
+  /** Whether it also says `addons_list: 1`: it runs add-ons, and has a folder of its own to unpack an archive into. */
+  listCapable() { return this.capable() && !!this.fetchedDir(); }
   get secrets() {
     if (this.store === undefined) this.store = this.seams.ok ? openSecrets({ env: this.opts.env, file: this.seams.secretsFile, port: this.opts.port }) : null;
     return this.store;
@@ -388,11 +511,149 @@ export class Addons {
     return found;
   }
 
-  /** Where an add-on's files were copied from, as kept beside them. */
+  /**
+   * Where an add-on's files were copied from, as kept beside them: a
+   * folder's real path, or `list:<id>` for one added from the public list.
+   * A path is absolute, so no folder reads as the list.
+   */
   sourceOf(id) {
     const store = this.storeDir();
     if (!store) return null;
-    try { const j = JSON.parse(readFileSync(join(store, id, 'source.json'), 'utf8')); return typeof j?.path === 'string' ? j.path : null; } catch { return null; }
+    try {
+      const j = JSON.parse(readFileSync(join(store, id, 'source.json'), 'utf8'));
+      if (typeof j?.list === 'string') return j.list === id ? `list:${id}` : null;
+      return typeof j?.path === 'string' ? j.path : null;
+    } catch { return null; }
+  }
+
+  /* ───────────── from the public list ───────────── */
+
+  /** Where an archive of the list is unpacked: a folder beside the host's other files, named as they are (seams). Null on a host with no folder of its own. */
+  fetchedDir() {
+    const { dataDir, configName } = this.opts;
+    return dataDir ? join(dataDir, configName === 'host' ? 'addon-fetched' : `${configName}.addon-fetched`) : null;
+  }
+
+  /** One fetched folder, gone, and the folder that holds them with its last. */
+  dropFetched(key) {
+    const f = this.fetched.get(key);
+    if (!f) return;
+    this.fetched.delete(key);
+    try { rmSync(f.dir, { recursive: true, force: true }); } catch { /* the next start of the host sweeps it */ }
+    try { rmdirSync(this.fetchedDir()); } catch { /* not empty, or not there */ }
+  }
+
+  /**
+   * At the host's start (the constructor): everything an earlier run left
+   * there goes. A folder is there only between a person's look at an
+   * add-on of the list and their Add, and which archive each one was held
+   * to is known to the run that fetched it alone. So an Add that comes
+   * after a restart is answered `addon_changed`, and the page reads it
+   * again; nothing unpacked by a run that is gone is ever added.
+   */
+  sweepFetchedAtStart() {
+    const dir = this.fetchedDir();
+    if (!dir) return 0;
+    let names = [];
+    try { names = readdirSync(dir); } catch { return 0; }   // no folder: nothing was ever fetched here
+    for (const name of names) { try { rmSync(join(dir, name), { recursive: true, force: true }); } catch { /* not ours to remove */ } }
+    try { rmdirSync(dir); } catch { /* not empty */ }
+    if (names.length) log(`removed ${names.length} add-on${names.length === 1 ? '' : 's'} an earlier run fetched from the list and never added`);
+    return names.length;
+  }
+
+  /** While it runs: one fetched FETCHED_KEEP_MS ago and never added goes. Looks at nothing on disk with none fetched. */
+  sweepFetched(now = Date.now()) {
+    let gone = 0;
+    for (const [key, f] of [...this.fetched]) if (now - f.at >= FETCHED_KEEP_MS) { this.dropFetched(key); gone++; }
+    return gone;
+  }
+
+  /**
+   * `read` with `list`: one add-on of the public list, for the Add screen.
+   *
+   * The address is made here, from this host's own base and the entry's id
+   * and version (listBase, listAsk). The archive is fetched and held to
+   * the entry's size and sha256 (fetchArchive), unpacked by the reader the
+   * list's own tools use (host/addon-tar.js, their file byte for byte: a
+   * link, a folder inside, a second folder, a seventh file and a name that
+   * climbs are each refused there by name), and written as a new folder
+   * under fetchedDir, 0700 and its files 0600. That folder is then read
+   * exactly as one a person chose is read (readFolder), so every rule of a
+   * folder's add-on holds for the list's. Nothing is copied into the
+   * store: that is `add`'s, on the person's own word.
+   *
+   * The fetch runs off the line every other op shares, in a line of its
+   * own: it can take FETCH_MS, and a sync or a check should not wait
+   * behind it. What touches the disk afterwards is back on the shared
+   * line, so it never crosses an `add` of the same folder.
+   */
+  opReadList(said) {
+    const next = this.fetches.then(async () => {
+      const ask = listAsk(said);
+      if (!ask) return { ok: false, error: 'addon_invalid', detail: 'That is not an entry of the list.' };
+      const base = listBase(this.opts.env);
+      const root = this.fetchedDir();
+      if (!base) return { ok: false, error: 'list_unreachable', detail: 'ORCH_ADDONS_LIST is not an https address.' };
+      if (!root) return { ok: false, error: 'addon_host_cannot', detail: 'this host has no folder of its own to fetch into' };
+      this.sweepFetched();
+      const ms = Number(this.opts.env.ORCH_ADDON_FETCH_MS) > 0 ? Number(this.opts.env.ORCH_ADDON_FETCH_MS) : FETCH_MS;
+      const got = await fetchArchive(`${base}/add-ons/${ask.id}/${ask.id}-${ask.version}.tgz`, ask, ms);
+      if (!got.ok) return got;
+      let unpacked = null;
+      try { unpacked = unpackTgz(got.bytes); } catch (err) {
+        if (!(err instanceof ArchiveFault)) throw err;
+        // The reader is the list's own tool, so two of its sentences end by
+        // telling an author how to pack. Whoever adds from the list did not
+        // pack it: that sentence is left off, and what was found stays.
+        return { ok: false, error: 'addon_invalid', detail: err.message.replace(/ Pack it with tools\/pack\.mjs\.$/, '') };
+      }
+      if (unpacked.folder !== ask.id) return { ok: false, error: 'addon_invalid', detail: `The archive unpacks to a folder named ${unpacked.folder}, not ${ask.id}.` };
+      const placed = await this.line(() => this.placeFetched(root, ask, unpacked.files));
+      return placed ?? { ok: false, error: 'addon_host_failed', detail: 'the fetched add-on could not be written' };
+    });
+    this.fetches = next.catch(() => {});
+    return next;
+  }
+
+  /** The unpacked files as a folder of this host's, and that folder read as an add-on. */
+  placeFetched(root, ask, files) {
+    const key = `${ask.id}-${ask.version}`;
+    const dir = join(root, key);
+    const tmp = join(root, `.${key}.${randomUUID().slice(0, 8)}`);
+    this.fetched.delete(key);
+    try {
+      mkdirSync(root, { recursive: true, mode: 0o700 });
+      mkdirSync(tmp, { mode: 0o700 });
+      for (const f of files) writeFileSync(join(tmp, f.name), f.data, { mode: 0o600 });
+      rmSync(dir, { recursive: true, force: true });
+      renameSync(tmp, dir);
+    } catch (err) {
+      rmSync(tmp, { recursive: true, force: true });
+      throw err;
+    }
+    this.fetched.set(key, { dir, sha256: ask.sha256, at: Date.now() });
+    const r = this.readFolder(dir);
+    // An archive of the list with no manifest in it is not "no add-on in the folder you chose".
+    if (!r.ok) { this.dropFetched(key); return { ...r, error: 'addon_invalid' }; }
+    if (r.manifest.id !== ask.id || r.manifest.version !== ask.version) {
+      this.dropFetched(key);
+      return { ok: false, error: 'list_mismatch', detail: `The download is ${r.manifest.id} ${r.manifest.version}, and the list gives ${ask.id} ${ask.version}.` };
+    }
+    return { ok: true, manifest: r.manifest, icon: r.icon, source: `list:${ask.id}`, sizes: r.sizes };
+  }
+
+  /** The folder a `list` read unpacked for this entry, for the add that follows it; or the refusal when none is held. */
+  fetchedFor(said) {
+    const ask = listAsk(said);
+    if (!ask) return { ok: false, error: 'addon_invalid', detail: 'That is not an entry of the list.' };
+    this.sweepFetched();
+    const key = `${ask.id}-${ask.version}`;
+    const f = this.fetched.get(key);
+    // Not held, or held to another sum than the one the person was shown:
+    // the page reads it again, which fetches it again.
+    if (!f || f.sha256 !== ask.sha256) return { ok: false, error: 'addon_changed', detail: `${ask.id} ${ask.version} is not held here from the list.` };
+    return { ok: true, key, dir: f.dir, ask };
   }
 
   /* ───────────── settings and state ───────────── */
@@ -648,7 +909,6 @@ export class Addons {
    */
   async deskStarted(desk, proc) {
     if (!this.rows.size) return;
-    proc.addonsUp = true;
     let timer;
     await Promise.race([this.hand(desk, proc), new Promise((done) => { timer = setTimeout(done, START_WAIT_MS); })]);
     clearTimeout(timer);
@@ -661,7 +921,6 @@ export class Addons {
    * nothing; it is where a hand-over that failed is tried again.
    */
   deskUp(desk, proc) {
-    proc.addonsUp = true;
     if (!this.rows.size && !proc.addonKey) return;
     this.hand(desk, proc);
   }
@@ -715,7 +974,7 @@ export class Addons {
   /**
    * The fallback's way to change a running desk's tools: end its Claude
    * Code while it is idle, and the next message resumes the conversation
-   * with them on its command line (startConfig). Done on the host's own
+   * with them in a file it is started with (startConfig). Done on the host's own
    * line of work (`later`), where no message is on its way into the
    * process being ended; one that is mid-turn is left, and its turn's end
    * asks again (deskUp).
@@ -735,22 +994,128 @@ export class Addons {
 
   /**
    * For a start in the fallback only: the desk's add-ons as one more
-   * `--mcp-config`, JSON on the command line. Nothing is written to disk;
-   * the cost is the one M1 measured, a first turn held while each
-   * connector answers.
+   * `--mcp-config`, a file of the host's own whose path goes on the command
+   * line. Never the JSON itself, which the first cut of this passed: a
+   * command line is read by every program on the computer that runs `ps`,
+   * and the servers' `env` holds the add-ons' sensitive settings.
+   *
+   * The board's own key reaches a seat's Claude Code the same way, a
+   * binding file of mode 0600 in a 0700 folder of the host's (writeConfig
+   * in host/seats.js), and that is the precedent. That file stays, since
+   * the plugin's hook reads it at every event. This one has one reader,
+   * the Claude Code being started, so it goes as soon as that process has
+   * said `init` or has ended, whichever comes first (startedWith), and a
+   * host killed in between has it taken away at its next start
+   * (sweepStarts). Each start has a file of its own, named by nothing a
+   * desk is called, and what is in it is never logged.
+   *
+   * Claude Code reads the file as it starts and not again, measured on
+   * 2.1.357 (signed out, a config folder of its own): 200 ms after its
+   * spawn and before any message it listed the file's server, and with
+   * the file then removed the server stayed connected through a
+   * reconnect, the next `init`, which listed its tools, and that turn.
+   * `ps` had the path, and the key on no program's command line.
+   *
+   * Where it cannot be written the desk starts without its add-ons' tools
+   * and is counted as holding this set: a start asked for again at every
+   * turn's end would end the desk's Claude Code after every message.
+   *
+   * The cost of the fallback is the one M1 measured, a first turn held
+   * while each connector answers.
    */
   async startConfig(desk) {
     if (!this.restarts() || !this.rows.size) return null;
     const set = await this.setFor(desk);
     if (!Object.keys(set).length) return null;
-    return { json: JSON.stringify({ mcpServers: set }), key: sha(set), servers: set };
+    const dir = this.startsDir();
+    const file = dir ? join(dir, `${this.startsTag()}.${randomUUID()}.mcp.json`) : null;
+    try {
+      if (!file) throw new Error('this host has no folder of its own');
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      // A folder that was there keeps its mode through mkdir; say it again.
+      chmodSync(dir, 0o700);
+      // `wx`: a new file or none. Nothing already at that name is written through.
+      writeFileSync(file, JSON.stringify({ mcpServers: set }), { mode: 0o600, flag: 'wx' });
+    } catch (err) {
+      warn(`${desk.label}: the file its add-ons' tools are started from could not be written (${err.code ?? err.message}); its Claude Code starts without them`);
+      return { path: null, key: sha(set), servers: {} };
+    }
+    this.startFiles.add(file);
+    return { path: file, key: sha(set), servers: set };
   }
 
-  /** Every desk whose Claude Code is up, looked at again. */
+  /** The Claude Code a start's file was written for (startConfig): the file goes at its `init` or its end, whichever comes first. */
+  startedWith(proc, file) {
+    const done = () => this.dropStart(file);
+    proc.once('init', done);
+    proc.once('exit', done);
+  }
+  dropStart(file) {
+    this.startFiles.delete(file);
+    try { rmSync(file, { force: true }); } catch { /* the next start of the host sweeps it */ }
+    this.dropStartsDir();
+  }
+  /** The folder goes with its last file: a host with nothing started that way keeps nothing of it. */
+  dropStartsDir() {
+    try { rmdirSync(this.startsDir()); } catch { /* not empty, or not there */ }
+  }
+
+  /** Where the fallback's files go: a folder beside the host's other files, named as they are (seams). Null on a host with no folder of its own. */
+  startsDir() {
+    const { dataDir, configName } = this.opts;
+    return dataDir ? join(dataDir, configName === 'host' ? 'addon-starts' : `${configName}.addon-starts`) : null;
+  }
+  /** What every file this host writes there begins with: its id, as a sum. */
+  startsTag() { return createHash('sha1').update(String(this.host.cfg?.hostId ?? '')).digest('hex').slice(0, 12); }
+
+  /**
+   * At the host's start (the constructor: a Host is made once, by main):
+   * every file an earlier run of this host left in that folder is removed.
+   * One is left only by a host killed between starting a Claude Code and
+   * that process's `init`, and nothing reads it again: a Claude Code that
+   * outlived the host read it as it started.
+   *
+   * Only files named for this host's id. Two hosts can have one folder (a
+   * development host started by hand beside the installed one), and a file
+   * of the other's may be one its Claude Code is about to read. Such a
+   * file is that host's to sweep.
+   */
+  sweepStarts() {
+    const dir = this.startsDir();
+    if (!dir) return 0;
+    let names = [];
+    try { names = readdirSync(dir); } catch { return 0; }   // no folder: no fallback start was ever made here
+    const mine = `${this.startsTag()}.`;
+    let gone = 0;
+    for (const name of names) {
+      if (!name.startsWith(mine) || this.startFiles.has(join(dir, name))) continue;
+      try { rmSync(join(dir, name), { force: true }); gone++; } catch { /* not a file, or not ours to remove */ }
+    }
+    this.dropStartsDir();
+    if (gone) log(`removed ${gone} file${gone === 1 ? '' : 's'} an earlier run left of add-ons' tools for a Claude Code it was starting`);
+    return gone;
+  }
+
+  /**
+   * Every desk whose Claude Code is running, looked at again: after a sync,
+   * and after a check has answered, which is what makes a connector one a
+   * desk is handed, or no longer one (setFor).
+   *
+   * Every one, whatever it has been asked before. This skipped a process
+   * that had not been through deskStarted or deskUp with an add-on on the
+   * host, and a desk started before the first add-on was added is exactly
+   * that: nothing was asked of it at its start, rightly, and it has said no
+   * `init` until it is written a message. The desktop app's walk on
+   * 2.1.357 had one. Its add-on was added, its key set and its check ok,
+   * and the desk was handed nothing until its first message's `init`, too
+   * late for that turn (deskStarted has the measurement). Nothing is sent
+   * to a desk whose set is what it has (handNow), so looking costs a desk
+   * on another floor nothing.
+   */
   async handAll() {
     for (const desk of this.host.desks?.values() ?? []) {
       const proc = desk.proc;
-      if (proc?.alive && proc.addonsUp) this.hand(desk, proc);
+      if (proc?.alive) this.hand(desk, proc);
     }
   }
 
@@ -778,7 +1143,14 @@ export class Addons {
       const id = typeof p.id === 'string' && ADDON_NAME.test(p.id) ? p.id : null;
       try {
         switch (p.op) {
-          case 'read': answer(this.opRead(p)); break;
+          case 'read':
+            if (p.list === undefined) { answer(this.opRead(p)); break; }
+            // Started in its turn and not waited for here: the fetch has a line of its own (opReadList).
+            this.opReadList(p.list).then(answer, (err) => {
+              warn(`add-ons: read from the list failed (${err.stack ?? err.message})`);
+              answer({ ok: false, error: 'addon_host_failed', detail: String(err.code ?? err.message).slice(0, 200) });
+            });
+            break;
           case 'add': answer(await this.opAdd(p)); break;
           case 'sync': answer(await this.opSync(p, { madeAt: (item.held_since ?? Date.now()) - (Number(item.waited_ms) || 0) })); break;
           case 'secret': answer(id ? await this.opSecret(id, p) : { ok: false, error: 'addon_none' }); break;
@@ -818,11 +1190,21 @@ export class Addons {
    * one before it came from. From anywhere else they are forgotten first:
    * a folder that merely claims an id never receives the key that was given
    * to another program (the contract, POST /api/addons/add).
+   *
+   * With `list`, the folder is the one a `list` read unpacked for that
+   * entry (fetchedFor), and the source is `list:<id>`: a later version from
+   * the list is the same source and keeps them, the same id from a folder
+   * is not, and neither is the list's after a folder's. Nothing is fetched
+   * here. The fetched folder goes once its files are in the store.
    */
   async opAdd(p) {
-    const r = this.readFolder(p.path);
-    if (!r.ok) return r;
+    const listed = p.list !== undefined ? this.fetchedFor(p.list) : null;
+    if (listed && !listed.ok) return listed;
+    const r = this.readFolder(listed ? listed.dir : p.path);
+    if (!r.ok) return listed ? { ...r, error: 'addon_changed' } : r;
+    if (listed) r.source = `list:${listed.ask.id}`;
     const m = r.manifest;
+    if (listed && (m.id !== listed.ask.id || m.version !== listed.ask.version)) return { ok: false, error: 'addon_changed', detail: `The folder fetched for ${listed.ask.id} ${listed.ask.version} holds ${m.id} ${m.version} now.` };
     if (p.expect_id !== undefined && p.expect_id !== m.id) return { ok: false, error: 'addon_changed', detail: `That folder holds ${m.id} now.` };
     const store = this.storeDir({ make: true });
     if (!store) return { ok: false, error: 'addon_host_failed', detail: 'its folder could not be made' };
@@ -849,7 +1231,7 @@ export class Addons {
     try {
       mkdirSync(tmp, { mode: 0o700 });
       for (const [name, bytes] of Object.entries(r.files)) writeFileSync(join(tmp, name), bytes, { mode: 0o600 });
-      writeJson(join(tmp, 'source.json'), { path: r.source, added_at: new Date().toISOString() });
+      writeJson(join(tmp, 'source.json'), listed ? { list: m.id, version: m.version, sha256: listed.ask.sha256 } : { path: r.source, added_at: new Date().toISOString() });
       rmSync(dest, { recursive: true, force: true });
       renameSync(tmp, dest);
     } catch (err) {
@@ -862,7 +1244,8 @@ export class Addons {
     this.differs.delete(m.id);
     this.addedAt.set(m.id, Date.now());
     this.bump(m.id);
-    log(`add-on ${m.id} ${m.version}: ${was ? 'replaced' : 'added'} from ${r.source}${dropped.length ? `; ${dropped.length} saved value${dropped.length === 1 ? '' : 's'} forgotten` : ''}`);
+    if (listed) this.dropFetched(listed.key);
+    log(`add-on ${m.id} ${m.version}: ${was ? 'replaced' : 'added'} from ${listed ? 'the list' : r.source}${dropped.length ? `; ${dropped.length} saved value${dropped.length === 1 ? '' : 's'} forgotten` : ''}`);
     // A replace of one the board already has on: its desks get the new
     // program. A new one waits for the board's sync to say where it is on.
     this.line(() => this.refresh([m.id]));
@@ -998,6 +1381,8 @@ export class Addons {
    */
   beat() {
     if (this.waiting.size) this.line(() => this.refresh([...this.waiting]));
+    // And a folder fetched from the list a day ago and never added goes.
+    if (this.fetched.size) this.line(() => this.sweepFetched());
   }
 
   /** The host is stopping: our own connectors go with it. A desk's are its Claude Code's children and end with that. */

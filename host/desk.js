@@ -102,7 +102,16 @@ export function permissionRows(ask) {
 /** One line saying what a tool wants, for the desk's prompt. */
 export function askSummary(ask) {
   const input = ask.input ?? {};
-  const what = input.command ?? input.file_path ?? input.path ?? input.url ?? input.pattern ?? ask.description ?? '';
+  // An MCP tool's arguments have no names this could know (an add-on's
+  // `jql`, `issue`, `body`), and Claude Code sends no description with one:
+  // the prompt read "Echo" and the person was asked to allow a call they
+  // could not see (the desktop's walk, 2026-12-24, 2.1.357). So all of them,
+  // as Claude Code's own prompt writes them: `jql: "project = X", limit: 10`.
+  // JSON keeps it to one line. A push never carries this, only the tool.
+  const mcp = /^mcp__/.test(String(ask.tool ?? '')) && input && typeof input === 'object' && !Array.isArray(input);
+  const what = mcp
+    ? Object.entries(input).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(', ') || (ask.description ?? '')
+    : input.command ?? input.file_path ?? input.path ?? input.url ?? input.pattern ?? ask.description ?? '';
   return `${ask.title ?? ask.tool}${what ? `: ${String(what).split('\n')[0].slice(0, 300)}` : ''}`;
 }
 
@@ -248,8 +257,11 @@ export class Desk {
       // below). `addons` is set only where this Claude Code was found not to
       // take that hand-over, and a start is then the one way it gets them.
       const addons = await this.host.addons?.startConfig(this) ?? null;
-      const proc = new Agent({ cwd: this.cwd, env, resume: id, permissionMode, claude: W.CLAUDE, mcpConfig: addons ? [mcpConfig, addons.json].filter(Boolean) : mcpConfig, shell: process.platform === 'win32' ? null : W.shellFor() });
+      const proc = new Agent({ cwd: this.cwd, env, resume: id, permissionMode, claude: W.CLAUDE, mcpConfig: addons ? [mcpConfig, addons.path].filter(Boolean) : mcpConfig, shell: process.platform === 'win32' ? null : W.shellFor() });
       if (addons) Object.assign(proc, { addonKey: addons.key, addonServers: addons.servers });
+      // The file that start is given holds the add-ons' sensitive settings,
+      // and is removed at this process's `init` or its end (Addons.startedWith).
+      if (addons?.path) this.host.addons.startedWith(proc, addons.path);
       proc.startedAt = Date.now();
       // The names its MCP headers carry, and whether they came from a file
       // handed to it (renew): a rename leaves this process speaking as these.

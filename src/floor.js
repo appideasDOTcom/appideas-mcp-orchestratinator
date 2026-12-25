@@ -9030,7 +9030,12 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (live.folders.get(hostId)?.dialog !== true) {
       return res.status(409).json({ error: `The host ${hostRow.name} has no folder dialog of its own. Its folders are listed in the page instead.`, code: 'no_dialog' });
     }
-    store.enqueueHostWork(hostId, '*', '*', 'pick', { start: start ?? null });
+    // What the folder is for (0.20): an add-on's pick is the same dialog under
+    // its own sentence. A name and never words: the host's file holds the
+    // sentence (host/dialog.js, dialogMessage), and a host from before this
+    // reads past the field and says Take a desk's.
+    const what = str(req.body?.for) === 'addon' ? 'addon' : null;
+    store.enqueueHostWork(hostId, '*', '*', 'pick', { start: start ?? null, ...(what ? { for: what } : {}) });
     live.wake(hostId);
     res.json({ ok: true, host: hostRow.name });
   });

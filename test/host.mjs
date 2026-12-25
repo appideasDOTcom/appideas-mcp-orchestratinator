@@ -21,7 +21,7 @@ import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsS
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { dialogCommand, hasDialog, startFor, readAnswer, pickIsStale, parentPort, readParentAnswer, askParent, dialogBackend, onPath, openFolderDialog } from '../host/dialog.js';
+import { dialogCommand, dialogMessage, hasDialog, startFor, readAnswer, pickIsStale, parentPort, readParentAnswer, askParent, dialogBackend, onPath, openFolderDialog } from '../host/dialog.js';
 import { ATTACHED_HEADER, withAttachments, heldNoteText, retentionDays, sweepUploads, fetchUpload, sendFile, grantOldUploads } from '../host/uploads.js';
 import { handedFileFor, handedFiles } from '../host/desk.js';
 
@@ -3408,6 +3408,14 @@ syncBuiltinESMExports();
   assert(/dialog-win\.ps1$/.test(win?.args[6] ?? ''), 'the script beside dialog.js');
   eq(win?.args.slice(7, 9), [`C:\\Users\\me\\it's "here"`, 'Choose the folder your agent lives in'], 'the start folder handed over as an argument, then the title');
   eq([dialogBackend({ platform: 'win32', env: {} })], ['win32'], 'and the backend is named for it');
+  // What the dialog is for picks its sentence (0.20, an add-on's folder), on every backend.
+  {
+    const ADDON = "Choose the add-on's folder";
+    eq([dialogMessage('addon'), dialogMessage(null), dialogMessage('constructor'), dialogMessage('Type your password'), dialogMessage(['addon'])], [ADDON, 'Choose the folder your agent lives in', 'Choose the folder your agent lives in', 'Choose the folder your agent lives in', 'Choose the folder your agent lives in'],
+      'a pick for an add-on has its own sentence; any other word, a name every object has among them, is Take a desk\'s');
+    eq([dialogCommand('/x', { platform: 'darwin', env: {}, what: 'addon' })?.args.at(-1), dialogCommand('C:\\x', { platform: 'win32', env: { SystemRoot: 'C:\\Windows' }, what: 'addon' })?.args[8], dialogCommand('/x', { platform: 'linux', env: { DISPLAY: ':0' }, which: () => '/opt/z/zenity', what: 'addon' })?.args[2]],
+      [ADDON, ADDON, `--title=${ADDON}`], 'and it is what the Mac\'s, Windows\' and Linux\'s dialogs are handed');
+  }
   // readAnswer judges a path by the machine it runs on, as the dialog answers
   // in that machine's paths, so the row uses one absolute here: a drive path
   // on Windows, where it was first run, and a POSIX one on the Mac.
@@ -3468,6 +3476,12 @@ syncBuiltinESMExports();
     const ask = askParent(port, '/start', { timeoutMs: 60_000 });
     const open = port.posted[0];
     eq([open?.type, open?.state, open?.start, typeof open?.id, open?.message], ['folder-dialog', 'open', '/start', 'string', 'Choose the folder your agent lives in'], 'the ask is one message with an id, the start folder and the message to draw');
+    {
+      const port2 = fakePort();
+      askParent(port2, '/start', { timeoutMs: 50, what: 'addon' });
+      eq(port2.posted[0]?.message, "Choose the add-on's folder", 'for an add-on\'s pick the app is asked to draw that sentence');
+      await sleep(120);
+    }
     port.say({ type: 'folder-dialog', id: 'someone-else', path: '/wrong' });
     port.say({ type: 'other', id: open.id, path: '/wrong' });
     let settledEarly = false;

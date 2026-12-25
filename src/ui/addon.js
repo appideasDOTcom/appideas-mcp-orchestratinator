@@ -1,0 +1,497 @@
+/* The window an add-on's view is shown in: /addon?id=<id> (contract
+ * board.addons, "the view" and "message API, api 1"; the designer's SPEC.md,
+ * section 5). The bar at the top is the board's. Under it is one frame
+ * holding the add-on's own HTML, which is somebody else's code, so this file
+ * is written on the footing that everything the frame says may be hostile.
+ *
+ * Three rules everything here follows from, each with what it stops:
+ *
+ * 1. The frame is `<iframe sandbox="allow-scripts" srcdoc>` and never `src`.
+ *    Given by srcdoc under that sandbox, the view's origin is null: it has
+ *    no cookie of the board's, no storage, and no address of its own that
+ *    this board would then be answering requests from. A `src` would need a
+ *    route that serves an author's HTML from the board's origin, and one
+ *    careless open of that address outside a sandbox would run it as the
+ *    board. The sandbox carries `allow-scripts` and nothing else, ever:
+ *    with `allow-same-origin` beside it the frame is the board's origin
+ *    again and can take the sandbox off itself.
+ *
+ * 2. The page makes every request, never the frame. The view's own CSP
+ *    (written in by the board, VIEW_CSP in src/addons.js) leaves it no
+ *    network at all, and the page's `frame-src 'self'` keeps it from
+ *    leaving by navigating. So its only way out is a message to this
+ *    page, and what the page does on a message is the whole of what a view
+ *    can do: call one of its OWN add-on's tools (the board checks the tool
+ *    against the manifest, and the id is this window's, never the
+ *    message's), and ask for a link to be opened.
+ *
+ * 3. A link is a way out, and an address can carry data, so `open` is
+ *    guarded: https only; only while a press in this window is still fresh,
+ *    which the page reads from `navigator.userActivation.isActive` because
+ *    a view's word that "the person clicked" is worth nothing, and a view
+ *    with no press could otherwise send what it has read to any address on
+ *    a timer; at once only for a site the manifest names (which the person
+ *    was shown when they added it); and for any other, only after the
+ *    person presses Open on a question the BOARD draws in its own bar,
+ *    naming the real host.
+ *
+ * Anything else a view sends is ignored. There is no message that reads the
+ * board, and none is added without a line on the Add screen for it.
+ */
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ID = new URLSearchParams(location.search).get('id') ?? '';
+  const bar = $('vw-bar');
+  const body = $('vw-body');
+
+  /** At most this many of a view's calls run at once (contract, "call"). */
+  const CALLS_AT_ONCE = 4;
+  /** How long one call may take, on the page's own clock, from when it is sent. */
+  const CALL_MS = 30_000;
+  /** Calls waiting for a place. Past this a call is answered `fault` at once:
+   *  a view in a loop must not grow this window without end. */
+  const CALLS_WAITING = 100;
+  /** The frame has this long to say `ready` before the window says it isn't answering. */
+  const READY_MS = 10_000;
+  /** The spinner is drawn only for a load slower than this. */
+  const SPIN_MS = 400;
+
+  // The header's own glyph (index.html, #hdr-addons), for a view with no icon
+  // of its own in a cover: this page has none of index.html's symbols.
+  const GLYPH = '<path d="M3 8.2h4.4a2.9 2.9 0 1 1 5.2 0H17v4.1a2.9 2.9 0 1 1 0 5.2V21.5H3z"/>';
+
+  const st = {
+    row: null,        // this add-on, as GET /api/addons lists it
+    init: null,       // what GET /api/addons/view gave to start the view with
+    floor: null,      // the floor the picker is on
+    frame: null,      // the <iframe>, once there is one
+    ready: false,     // the view has said `ready`
+    silent: false,    // READY_MS passed with no word
+    checking: null,   // when the state was first read as checking
+    slow: false,      // SPIN_MS passed with no word
+    loading: false,   // the view is being fetched
+    ask: null,        // { url, host }: a link to a host the add-on did not name
+    busy: false,      // a cover's own action is under way
+    timers: [],
+    barSig: null,
+    coverSig: null,
+  };
+
+  /* ---------- reading the board ---------- */
+
+  async function getJson(path) {
+    const res = await fetch(path, { cache: 'no-store' });
+    const json = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, json };
+  }
+  async function postJson(path, payload, signal) {
+    const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal });
+    const json = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, json };
+  }
+
+  /**
+   * This add-on's row. The list is the only place a state is read from, and
+   * an answer without this id in it means it has been removed: its window
+   * closes (SPEC 5). An answer that is not the list (the board away, a guest
+   * refused) changes nothing: what is drawn stays until the board says.
+   */
+  let reading = null;
+  function readRow() {
+    reading ??= (async () => {
+      try {
+        const r = await getJson('./api/addons');
+        if (!r.ok || !Array.isArray(r.json.addons)) return;
+        const row = r.json.addons.find((a) => a.id === ID) ?? null;
+        if (!row) { window.close(); return; }
+        st.row = row;
+        // When it was first seen checking: its line is drawn a second later, and nothing else would draw it then.
+        if (row.state?.code !== 'checking') st.checking = null;
+        else if (st.checking === null) { st.checking = Date.now(); setTimeout(draw, 1000); }
+        draw();
+      } catch { /* the board is away: the next read says */ } finally { reading = null; }
+    })();
+    return reading;
+  }
+
+  /* ---------- what is drawn ---------- */
+
+  const label = (key) => st.row?.settings?.find((s) => s.key === key)?.title ?? null;
+
+  const ver = (v) => String(v ?? '').replace(/^(\d+\.\d+)\.0$/, '$1');
+
+  /**
+   * What stands in the frame's place, or null for the frame itself: the
+   * state's own line and its one action. A cover is for what needs the
+   * person (SPEC 5). A state that heals by itself has none, because what
+   * the view already shows is still worth reading: the bar says it (lineOf).
+   */
+  function coverOf() {
+    const r = st.row;
+    if (!r) return null;
+    const s = r.state ?? {};
+    const name = r.name;
+    if (s.code === 'off') return { line: `${name} is off.`, act: 'on', word: 'Turn on' };
+    if (s.code === 'needs_board') return { line: `${name} needs Orchestratinator ${ver(s.needs)}.`, act: 'settings', word: 'Open Settings' };
+    if (s.code === 'host_old') return { line: `${r.computer} needs an update.`, act: 'settings', word: 'Open Settings' };
+    if (s.code === 'missing') return { line: `${name}'s files are missing.`, act: 'settings', word: 'Open Settings' };
+    if (s.code === 'needs_setting') {
+      const l = label(s.field) ?? r.settings?.find((x) => x.required && !x.set)?.title ?? null;
+      return { line: l ? `${name} needs its ${l}.` : `${name} needs a setting.`, act: 'settings', word: 'Open Settings' };
+    }
+    if (s.code === 'refused') {
+      const l = label(s.field);
+      return { line: l ? `${name}'s ${l} was refused.` : `${name}'s settings were refused.`, act: 'settings', word: 'Open Settings' };
+    }
+    if (s.code === 'secret_waiting') {
+      const l = label(s.field);
+      return { line: l ? `${name} can't read its saved ${l}.` : `${name} can't read its saved keys.`, act: 'check', word: 'Try again' };
+    }
+    if (s.code === 'not_answering') return { line: `${name} isn't answering.`, act: 'check', word: 'Try again' };
+    if (st.silent && !st.ready) return { line: `${name} isn't answering.`, act: 'reload', word: 'Reload' };
+    return null;
+  }
+
+  /**
+   * The bar's line for a state that heals by itself: the row's own line in
+   * Settings, word for word (aoLine in app.js). "Checking…" only once it
+   * has been checking for a second, as there: most checks are over sooner.
+   */
+  function lineOf() {
+    const r = st.row;
+    const s = r?.state ?? {};
+    if (s.code === 'waiting_host') return `Waiting for ${r.computer}`;
+    if (s.code === 'unreachable') return s.host ? `Can't reach ${s.host}` : "Can't reach its service";
+    if (s.code === 'checking') return st.checking !== null && Date.now() - st.checking >= 1000 ? 'Checking…' : null;
+    return null;
+  }
+
+  const floorsOf = () => (st.row?.view?.scope === 'floor' ? st.init?.floors ?? [] : []);
+  const floorNameOf = (id) => floorsOf().find((f) => f.id === id)?.name ?? null;
+
+  function tile(row) {
+    return row?.icon
+      ? `<span class="ao-ic"><img src="${esc(row.icon)}" alt=""></span>`
+      : `<span class="ao-ic">${esc([...String(row?.name ?? '')][0] ?? '')}</span>`;
+  }
+
+  function draw() {
+    const r = st.row;
+    if (!r) return;
+    // The title is the page's, never the add-on's: the app's bell panel lists
+    // this window by it, as "Meetings" and "Meeting room · <floor>" are.
+    const fname = st.floor ? floorNameOf(st.floor) : null;
+    const title = fname ? `${r.name} · ${fname}` : r.name;
+    if (document.title !== title) document.title = title;
+
+    const floors = floorsOf();
+    const line = lineOf();
+    const barSig = JSON.stringify([r.name, r.icon, st.ask, line, floors.length >= 2 ? [floors, st.floor] : null]);
+    if (barSig !== st.barSig) {
+      st.barSig = barSig;
+      // The link question takes the line's place, and the picker's, while it stands.
+      bar.innerHTML = `${tile(r)}<b>${esc(r.name)}</b>${st.ask
+        ? `<span class="vw-asks"><span class="vw-ask" id="vw-ask">Open ${esc(st.ask.host)}?</span><button type="button" class="btn" id="vw-ask-no">Cancel</button><button type="button" class="btn primary" id="vw-ask-yes">Open</button></span>`
+        : `${line ? `<span class="vw-line" id="vw-line">${esc(line)}</span>` : ''}${floors.length >= 2
+          ? `<select class="input" id="vw-floor" aria-label="Floor">${floors.map((f) => `<option value="${esc(f.id)}"${f.id === st.floor ? ' selected' : ''}>${esc(f.name)}</option>`).join('')}</select>`
+          : ''}`}`;
+    }
+
+    const cover = coverOf();
+    const sig = cover ? JSON.stringify([cover, st.busy]) : null;
+    if (sig !== st.coverSig) {
+      st.coverSig = sig;
+      $('vw-cover')?.remove();
+      if (cover) {
+        const el = document.createElement('div');
+        el.className = 'lw-empty';
+        el.id = 'vw-cover';
+        el.innerHTML = `<svg class="lw-empty-bell" viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">${GLYPH}</svg><div class="lw-empty-title">${esc(cover.line)}</div><button type="button" class="btn" id="vw-act" data-act="${cover.act}"${st.busy ? ' disabled' : ''}>${esc(cover.word)}</button>`;
+        body.append(el);
+      }
+    }
+    // Under a cover, and until it has said `ready`, the frame is there and
+    // not seen: a view half drawn, or one whose add-on is off, is not shown,
+    // and nothing in it takes a press or the keyboard meanwhile.
+    st.frame?.classList.toggle('under', !!cover || !st.ready);
+    let wait = $('vw-wait');
+    const spin = !cover && !st.ready && st.slow;
+    if (spin && !wait) {
+      wait = document.createElement('div');
+      wait.className = 'vw-wait';
+      wait.id = 'vw-wait';
+      wait.innerHTML = '<span class="pspin" aria-hidden="true"></span>';
+      body.append(wait);
+    } else if (!spin && wait) wait.remove();
+
+    // With a state that covers, no frame is made: an add-on that is off or
+    // has no key is not run to be hidden. It is made when the cover lifts.
+    if (!cover && !st.frame && !st.loading) loadView();
+  }
+
+  /* ---------- the frame ---------- */
+
+  function dropFrame() {
+    for (const t of st.timers.splice(0)) clearTimeout(t);
+    st.frame?.remove();
+    st.frame = null;
+    st.ready = false;
+    st.silent = false;
+    st.slow = false;
+    st.ask = null;
+    // What the old frame asked for is nobody's now: a result is posted only
+    // to the frame that asked (settle), and what waits is not sent at all.
+    calls.waiting.length = 0;
+  }
+
+  async function loadView() {
+    st.loading = true;
+    st.timers.push(setTimeout(() => { st.slow = true; draw(); }, SPIN_MS));
+    try {
+      const r = await getJson(`./api/addons/view?id=${encodeURIComponent(ID)}`);
+      // No such view: removed (the list says so, and the window closes), or
+      // an add-on that has none. Not asked for again by itself.
+      if (r.status === 404) await readRow();
+      if (!r.ok || typeof r.json.html !== 'string') throw new Error('view');
+      st.init = r.json.init ?? {};
+      const floors = floorsOf();
+      if (!floors.some((f) => f.id === st.floor)) st.floor = floors.some((f) => f.id === st.init.floor) ? st.init.floor : floors[0]?.id ?? null;
+      const frame = document.createElement('iframe');
+      frame.className = 'vw-frame under';
+      frame.id = 'vw-frame';
+      frame.title = st.row?.name ?? '';
+      // The whole of the sandbox. See the head of this file before adding a
+      // token here: there is none that leaves the view outside the board.
+      frame.setAttribute('sandbox', 'allow-scripts');
+      frame.srcdoc = r.json.html;
+      st.frame = frame;
+      body.prepend(frame);
+      st.timers.push(setTimeout(() => { if (!st.ready) { st.silent = true; draw(); } }, READY_MS));
+    } catch {
+      // No view to show and no word for why: the same thing the person sees
+      // when a view never speaks, with the same way on.
+      st.silent = true;
+    }
+    st.loading = false;
+    draw();
+  }
+
+  /* ---------- the theme a view is given ---------- */
+
+  // The board's colours under the contract's names. Read as the browser
+  // resolved them (an rgb() a view can use anywhere), from a probe element,
+  // since a custom property's own text may be another var() or a color-mix.
+  const COLORS = { bg: '--bg', surface: '--surface', surface_2: '--surface-2', border: '--border', text: '--text', muted: '--muted', accent: '--accent', good: '--idle-ink', caution: '--caution-ink', bad: '--block' };
+  const dark = window.matchMedia('(prefers-color-scheme: dark)');
+  function themeNow() {
+    const probe = document.createElement('span');
+    probe.hidden = true;
+    document.body.append(probe);
+    const colors = {};
+    for (const [name, v] of Object.entries(COLORS)) {
+      probe.style.color = `var(${v})`;
+      colors[name] = getComputedStyle(probe).color;
+    }
+    probe.remove();
+    return { theme: dark.matches ? 'dark' : 'light', colors };
+  }
+  function fontsNow() {
+    const cs = getComputedStyle(document.documentElement);
+    return { ui: cs.getPropertyValue('--sans').trim(), mono: cs.getPropertyValue('--mono').trim() };
+  }
+
+  /** Say something to the view. To its window and no other; `*` because a sandboxed frame's origin is null and names nothing. */
+  function tell(type, fields, to = st.frame?.contentWindow) {
+    if (!to || to !== st.frame?.contentWindow) return;
+    to.postMessage({ orch: 1, type, ...fields }, '*');
+  }
+
+  dark.addEventListener('change', () => { if (st.ready) tell('theme', themeNow()); });
+
+  /* ---------- a view's calls ---------- */
+
+  const calls = { running: 0, waiting: [] };
+
+  function pump() {
+    while (calls.running < CALLS_AT_ONCE && calls.waiting.length) run(calls.waiting.shift());
+  }
+
+  async function run(c) {
+    calls.running++;
+    const stop = new AbortController();
+    let late = false;
+    const timer = setTimeout(() => { late = true; stop.abort(); }, CALL_MS);
+    let out;
+    try {
+      // The id is this window's, whatever the view sent: a view calls its
+      // own add-on's tools and nobody else's.
+      const r = await postJson('./api/addons/call', { id: ID, tool: c.tool, arguments: c.args, ...(c.floor ? { floor: c.floor } : {}) }, stop.signal);
+      if (r.ok && r.json.ok === true) out = { ok: true, content: Array.isArray(r.json.content) ? r.json.content : [], structured: r.json.structured ?? null };
+      else if (r.ok && r.json.ok === false) out = { ok: false, code: String(r.json.code ?? 'fault'), message: r.json.message ?? null };
+      else out = { ok: false, code: 'fault', message: typeof r.json.error === 'string' ? r.json.error : null };
+    } catch {
+      out = late ? { ok: false, code: 'timeout', message: null } : { ok: false, code: 'fault', message: null };
+    }
+    clearTimeout(timer);
+    calls.running--;
+    tell('result', { id: c.id, ...out }, c.from);
+    // A call that failed may have changed what the board knows (the host
+    // runs the add-on's check after one): the state is read again, so a
+    // refused key covers the view with its own line.
+    if (!out.ok) readRow();
+    pump();
+  }
+
+  function onCall(m, from) {
+    const id = m.id;
+    if (typeof id !== 'string' && !(typeof id === 'number' && Number.isFinite(id))) return;
+    const fail = (message = null) => tell('result', { id, ok: false, code: 'fault', message }, from);
+    if (typeof m.tool !== 'string') return fail();
+    const args = m.arguments ?? {};
+    let fits = args !== null && typeof args === 'object' && !Array.isArray(args);
+    try { if (fits) JSON.stringify(args); } catch { fits = false; }
+    if (!fits) return fail();
+    if (calls.waiting.length >= CALLS_WAITING) return fail();
+    calls.waiting.push({ id, tool: m.tool, args, floor: st.floor, from });
+    pump();
+    return undefined;
+  }
+
+  /* ---------- a view's links ---------- */
+
+  /** Whether the add-on named this host: an entry covers itself and everything under it (contract, "sites"). */
+  function named(host) {
+    const sites = (st.row?.says ?? []).filter((s) => s.kind === 'site' && typeof s.host === 'string').map((s) => s.host.toLowerCase());
+    return sites.some((s) => host === s || host.endsWith(`.${s}`));
+  }
+
+  function onOpen(m) {
+    let url;
+    try { url = new URL(typeof m.url === 'string' ? m.url : ''); } catch { return; }
+    if (url.protocol !== 'https:' || !url.hostname) return;
+    // The press. Read here, on the page, from the browser: a press inside
+    // the frame counts for the page that holds it (the plan's D6), and
+    // nothing the view says about it is asked or believed. Where a browser
+    // cannot say, there is no press to go on, so every link asks: the
+    // person's press on Open in the board's own bar is then the press.
+    const ua = navigator.userActivation;
+    if (ua && !ua.isActive) return;
+    const host = url.hostname.toLowerCase();
+    if (ua && named(host)) { leave(url.href); return; }
+    st.ask = { url: url.href, host };
+    draw();
+  }
+
+  /** Open a link in the person's browser. `noopener`: the page opened learns nothing of this one. */
+  function leave(href) {
+    try { window.open(href, '_blank', 'noopener,noreferrer'); } catch { /* refused by the browser: nothing to undo */ }
+  }
+
+  /* ---------- what the view says ---------- */
+
+  window.addEventListener('message', (e) => {
+    // Only this window's own frame is listened to. Any other window that can
+    // reach this one (an opener, a page that opened it by name, a frame
+    // inside the view) could otherwise call the add-on's tools with the
+    // owner's key, or ask for a link.
+    if (!st.frame || e.source !== st.frame.contentWindow) return;
+    const m = e.data;
+    if (!m || typeof m !== 'object' || m.orch !== 1 || typeof m.type !== 'string') return;
+    if (m.type === 'ready') {
+      const r = st.row ?? {};
+      st.ready = true;
+      st.silent = false;
+      tell('init', {
+        api: 1,
+        addon: st.init?.addon ?? { id: ID, name: r.name ?? ID, version: r.version ?? null },
+        ...themeNow(),
+        fonts: fontsNow(),
+        floor: st.floor,
+        floors: floorsOf(),
+        agent: null,
+      });
+      draw();
+    } else if (m.type === 'call') onCall(m, e.source);
+    else if (m.type === 'open') onOpen(m);
+    // Any other type is ignored (contract, "envelope").
+  });
+
+  /* ---------- the bar and the covers ---------- */
+
+  bar.addEventListener('change', (e) => {
+    if (e.target.id !== 'vw-floor') return;
+    st.floor = e.target.value || null;
+    tell('floor', { floor: st.floor });
+    draw();
+  });
+
+  bar.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || !st.ask) return;
+    const href = st.ask.url;
+    st.ask = null;
+    draw();
+    if (b.id === 'vw-ask-yes') leave(href);
+  });
+
+  body.addEventListener('click', async (e) => {
+    const b = e.target.closest('#vw-act');
+    if (!b || st.busy) return;
+    const act = b.dataset.act;
+    if (act === 'settings') {
+      // Asked of the app as a window, which opens its Settings pane instead;
+      // a browser opens the board with Settings at Add-ons. Either way the
+      // address names this add-on, so it is this one's row that is opened
+      // and not the first in need. Before anything is awaited, or it is not
+      // this press's to open.
+      try { window.open(`./?settings=addons&addon=${encodeURIComponent(ID)}`, '_blank'); } catch { /* refused: nothing to undo */ }
+      return;
+    }
+    if (act === 'reload') {
+      dropFrame();
+      draw();
+      return;
+    }
+    st.busy = true;
+    draw();
+    try {
+      if (act === 'on') await postJson('./api/addons/set', { id: ID, on: true });
+      else if (act === 'check') await postJson('./api/addons/check', { id: ID });
+    } catch { /* said by the state, read next */ }
+    st.busy = false;
+    await readRow();
+    draw();
+  });
+
+  /* ---------- keeping up ---------- */
+
+  // The state is read when the person comes back to this window, after a
+  // call fails, and on a slow clock while it is on screen: every 5 s while
+  // something is not right (so a cover lifts by itself once Settings has put
+  // it right), every 30 s otherwise (so a removed add-on's window closes).
+  let lastRead = 0;
+  setInterval(() => {
+    if (document.visibilityState !== 'visible') return;
+    const calm = st.row?.state?.code === 'ok' && !coverOf();
+    if (Date.now() - lastRead < (calm ? 30_000 : 5_000)) return;
+    lastRead = Date.now();
+    readRow();
+  }, 1000);
+  const back = () => { if (document.visibilityState === 'visible') { lastRead = Date.now(); readRow(); } };
+  document.addEventListener('visibilitychange', back);
+  window.addEventListener('focus', back);
+
+  // What every board window gives the desktop app (contract
+  // orchestratinator.attention): this one shows no desks, so it is always
+  // calm, and a wait for a change never ends.
+  const calmReport = () => ({ version: 0, nudges: 0, asking: false, board: { nudges: 0, asking: false } });
+  window.orchAttention = {
+    get: calmReport,
+    next: (since) => (Number(since ?? -1) < 0 ? Promise.resolve(calmReport()) : new Promise(() => {})),
+    nudgeAll: () => Promise.resolve({ sent: [], refused: [] }),
+  };
+
+  lastRead = Date.now();
+  readRow();
+})();

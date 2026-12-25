@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>orchestratinator</title>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛰️</text></svg>">
+</head>
+<!-- The window an add-on's view is shown in (contract board.addons; the
+     designer's SPEC.md, section 5). A page of its own, not index.html: it is
+     sent with Content-Security-Policy: frame-src 'self' (src/web.js), and it
+     carries none of the board's own code, so the page that holds somebody
+     else's HTML can do nothing but what addon.js lets a view ask for.
+     The bar is the board's; everything under it is the frame's. -->
+<body class="view-addon">
+  <div class="vw-bar" id="vw-bar"></div>
+  <div class="vw-body" id="vw-body"></div>
+  <script src="./addon.js"></script>
+</body>
+</html>

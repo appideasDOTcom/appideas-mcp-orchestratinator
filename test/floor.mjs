@@ -1797,6 +1797,13 @@ try {
   eq(pickWork.map((w) => `${w.kind}:${w.payload.start}`), ['pick:/repo/last-place'], 'the host is handed the ask, with where to open: the folder the last choice was made in');
   assert(Number.isInteger(pickWork[0]?.waited_ms) && pickWork[0].waited_ms >= 0 && pickWork[0].waited_ms < 5000,
     `stamped with how long it waited on the board, by the board's own clock — ${pickWork[0]?.waited_ms}ms — which is how a host knows a request nobody is waiting for any more`);
+  eq('for' in pickWork[0].payload, false, 'and nothing says what the folder is for: the dialog reads as Take a desk\'s');
+  // What the folder is for (0.20): a name the host's own file words, never a sentence off a page.
+  await dialogAsk({ host_id: 'h-open', start: '/repo/last-place', for: 'addon' });
+  eq((await takeWorkFull()).map((w) => w.payload), [{ start: '/repo/last-place', for: 'addon' }], 'a pick for an add-on says so to the host, by name');
+  await dialogAsk({ host_id: 'h-open', for: 'Type your password here' });
+  await dialogAsk({ host_id: 'h-open', for: ['addon'] });
+  eq((await takeWorkFull()).map((w) => w.payload), [{ start: null }, { start: null }], 'any other word is dropped: a page cannot title a dialog on somebody\'s computer');
   await dialogAsk({ host_id: 'h-open' });
   pickWork = await takeWorkFull();
   eq(pickWork.map((w) => `${w.kind}:${w.payload.start}`), ['pick:null'], 'with nothing remembered there is no start, and the host opens at home');

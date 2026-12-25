@@ -11,8 +11,15 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { createHmac } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { mkdirSync, rmSync, readFileSync, readdirSync, existsSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { MANIFEST_VERSION, validateManifest, saysOf, envOf, needsOf, hostOfSite, siteCovers, strictFaults } from '../src/addon-manifest.js';
-import { addonTool, versionAtLeast, viewHtml, VIEW_CSP, cleanState } from '../src/addons.js';
+import { addonTool, versionAtLeast, needsBoard, ADDONS_SINCE, viewHtml, VIEW_CSP, cleanState } from '../src/addons.js';
+import { LIST_BASE, LIST_PAGE, LIST_KEEP_MS, LIST_MOST, LIST_WAIT_MS, ARCHIVE_MOST, listBase, listEntry, iconInOrder, createAddonList } from '../src/addon-list.js';
+
+// No row here asks the public list anything: every board and every reader
+// below is given a stand-in on 127.0.0.1 by name, and a name left in this
+// process's own environment is not one of them.
+delete process.env.ORCH_ADDONS_LIST;
 
 const PORT = Number(process.env.ADDONS_TEST_PORT ?? 8907);
 const KEY = 'addons-suite-key';
@@ -156,6 +163,12 @@ console.log('\nthe manifest: what the board and the host read out of it');
   eq([siteCovers('api.atlassian.com', 'api.atlassian.com'), siteCovers('atlassian.net', 'x.atlassian.net'), siteCovers('api.atlassian.com', 'atlassian.com'), siteCovers('atlassian.net', 'notatlassian.net')], [true, true, false, false], 'a site covers itself and what is under it, and nothing beside or above it');
   eq([addonTool('mcp__addon-jira__search_issues'), addonTool('mcp__addon-a-1___x'), addonTool('mcp__orchestratinator__send_message'), addonTool('mcp__addon-Jira__x'), addonTool(null)], [{ id: 'jira', tool: 'search_issues' }, { id: 'a-1', tool: '_x' }, null, null, null], 'an add-on\'s tool is read into its id and its tool; any other tool is not one');
   eq([versionAtLeast('0.20.0', '0.20.0'), versionAtLeast('0.19.12', '0.20.0'), versionAtLeast('0.20.1', '0.20.0'), versionAtLeast('1.0.0', '0.99.99'), versionAtLeast(null, '0.20.0')], [true, false, true, true, true], 'a version is compared number by number');
+  // A board that has add-ons is 0.20.0 at least, whatever a development
+  // tree's version still reads (ADDONS_SINCE in src/addons.js).
+  const asksFor = (v) => ({ compatibility: { orchestratinator: `>=${v}` } });
+  eq([ADDONS_SINCE, needsBoard(asksFor('0.20.0'), '0.19.12'), needsBoard(asksFor('0.20.1'), '0.19.12')], ['0.20.0', null, '0.20.1'], 'a board whose version reads 0.19.12 takes an add-on written for >=0.20.0, the first version with add-ons, and still refuses one for >=0.20.1');
+  eq([needsBoard(asksFor('0.20.0'), '0.21.0'), needsBoard(asksFor('0.21.0'), '0.21.0'), needsBoard(asksFor('0.21.1'), '0.21.0'), needsBoard(asksFor('0.20.1'), '0.20.0')], [null, null, '0.21.1', '0.20.1'], 'a board at 0.21.0 is judged by its own version, and so is one at 0.20.0');
+  eq([needsBoard(asksFor('99.0.0'), null), needsBoard({}, '0.19.12'), needsBoard(asksFor('0.20.0'), 'not a version')], [null, null, null], 'and as before, a board that cannot say its version and a manifest that asks for none refuse nothing');
   eq([cleanState({ code: 'refused', field: 'token', host: 'x', said: x(300), more: 1 }, m), cleanState({ code: 'unreachable', host: 'Example.com', field: 'nope' }, m), cleanState({ code: 'off' }, m), cleanState({ code: 'made-up' }, m)], [{ code: 'refused', field: 'token', said: x(160) }, { code: 'unreachable', host: 'example.com' }, null, null], 'a host\'s state is cut to the contract\'s fields: a real setting, a real host name, 160 characters; a code that is not a host\'s is not taken');
 }
 
@@ -175,7 +188,165 @@ console.log('\na view\'s html, as its frame gets it');
   }
 }
 
+/* ───────────────────────── the public list, read ───────────────────────── */
+
+const ICON_OK = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>';
+/** One line of index.json as the list's own tools write it (indexEntry in its tools/addon.mjs). */
+const ENTRY = (id = 'jira', version = '1.0.0', over = {}) => ({
+  id, name: id[0].toUpperCase() + id.slice(1), version, description: `The ${id} add-on.`, author: { name: 'APPideas' }, license: 'MIT', icon: ICON_OK,
+  sites: ['atlassian.net'], server: true, tools: 3, view: true, compatibility: { orchestratinator: '>=0.20.0' },
+  path: `add-ons/${id}`, archive: `${id}-${version}.tgz`, size: 4096, sha256: 'a'.repeat(64), ...over,
+});
+/**
+ * A stand-in for the list on 127.0.0.1: it answers every request as `mode`
+ * says and keeps each one it was sent. `ok` the index (or `body`, as it
+ * is); a number that status (with `location` when one is set); `slow` the
+ * headers and half a body, then nothing; `silent` nothing at all.
+ */
+async function listServer() {
+  const l = { hits: [], index: { index: 1, addons: [] }, mode: 'ok', body: null, location: null };
+  const srv = createServer((req, res) => {
+    l.hits.push({ method: req.method, url: req.url, headers: req.headers });
+    if (l.mode === 'ok') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(l.body ?? JSON.stringify(l.index)); }
+    else if (typeof l.mode === 'number') { res.writeHead(l.mode, l.location ? { location: l.location } : {}); res.end('no'); }
+    else if (l.mode === 'slow') { res.writeHead(200, { 'content-type': 'application/json' }); res.write('{"index":1,'); }
+  });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  l.base = `http://127.0.0.1:${srv.address().port}`;
+  l.close = () => new Promise((ok) => { srv.closeAllConnections(); srv.close(ok); });
+  return l;
+}
+
+console.log('\nthe public list: its one address');
+{
+  eq([LIST_BASE, LIST_PAGE], ['https://raw.githubusercontent.com/appideasDOTcom/orchestratinator-add-ons/main', 'https://github.com/appideasDOTcom/orchestratinator-add-ons/tree/main/add-ons'], 'the address the index is read from, and the one a person opens, are written in the code');
+  eq([listBase({}), listBase({ ORCH_ADDONS_LIST: '' })], [LIST_BASE, LIST_BASE], 'with nothing in the environment that is the address');
+  eq([listBase({ ORCH_ADDONS_LIST: 'http://127.0.0.1:9000' }), listBase({ ORCH_ADDONS_LIST: 'http://127.0.0.1:9000/x/' }), listBase({ ORCH_ADDONS_LIST: 'https://lists.example.com/mine' })], ['http://127.0.0.1:9000', 'http://127.0.0.1:9000/x', 'https://lists.example.com/mine'], 'ORCH_ADDONS_LIST replaces it: plain http on 127.0.0.1, and https anywhere');
+  eq(['http://localhost:9000', 'http://10.0.0.5:9000', 'http://lists.example.com', 'http://127.0.0.1.example.com', 'ftp://127.0.0.1/x', 'file:///etc', 'https://u:p@lists.example.com', 'https://lists.example.com/?to=x', 'https://lists.example.com/#x', 'not an address'].map((v) => listBase({ ORCH_ADDONS_LIST: v })), Array(10).fill(null),
+    'anything but https is taken only for 127.0.0.1, and an address with a name, a query or a fragment in it is not taken: each is no list, never the public one');
+}
+
+console.log('\nthe public list: an entry, by the rules the list\'s own check holds');
+{
+  const whole = listEntry(ENTRY());
+  eq(whole, { id: 'jira', name: 'Jira', version: '1.0.0', description: 'The jira add-on.', author: { name: 'APPideas' }, icon: ICON_OK, sites: ['atlassian.net'], server: true, tools: 3, view: true, compatibility: { orchestratinator: '>=0.20.0' }, size: 4096, sha256: 'a'.repeat(64) },
+    'a line the list\'s tools wrote is taken, and what is kept of it has no path, no archive name and no address');
+  eq([ARCHIVE_MOST, listEntry(ENTRY('jira', '1.0.0', { size: ARCHIVE_MOST }))?.size, listEntry(ENTRY('jira', '1.0.0', { size: ARCHIVE_MOST + 1 }))], [4 * 1024 * 1024, 4 * 1024 * 1024, null], 'an archive of 4 MB is listed, and one a byte larger is not');
+  const bad = [
+    ['an id that is not one', { id: 'Jira' }], ['an id that climbs', { id: '../jira' }], ['a version that is not three numbers', { version: '1.0' }], ['a version with a path in it', { version: '1.0.0/../x' }],
+    ['a name too long for a row', { name: x(25) }], ['a description of 81', { description: x(81) }], ['no author', { author: undefined }], ['a site that is an address', { sites: ['https://atlassian.net/'] }],
+    ['a size of none', { size: 0 }], ['a size that is not a whole number', { size: 10.5 }], ['a size that is text', { size: '4096' }],
+    ['a sha256 of 63', { sha256: 'a'.repeat(63) }], ['a sha256 that is not hex', { sha256: 'g'.repeat(64) }], ['a sha256 in capitals', { sha256: 'A'.repeat(64) }],
+    ['an archive by another name', { archive: 'jira-1.0.1.tgz' }], ['an archive that is an address', { archive: 'https://example.com/jira-1.0.0.tgz' }], ['an archive in another folder', { archive: '../other/jira-1.0.0.tgz' }],
+    ['a path that is another add-on\'s', { path: 'add-ons/other' }], ['a path that is an address', { path: 'https://example.com/add-ons/jira' }],
+    ['neither a server nor a view', { server: false, view: false, tools: 0 }], ['tools with no server', { server: false, tools: 2 }], ['41 tools', { tools: 41 }], ['server said as text', { server: 'yes' }],
+    ['an icon with a script in it', { icon: '<svg viewBox="0 0 24 24"><script>1</script></svg>' }], ['an icon that loads an address', { icon: '<svg viewBox="0 0 24 24"><use href="https://example.com/x.svg#a"/></svg>' }],
+    ['an icon of another size', { icon: '<svg viewBox="0 0 48 48"></svg>' }], ['an icon over 20 KB', { icon: `<svg viewBox="0 0 24 24"><path d="${x(20 * 1024)}"/></svg>` }], ['an icon that is not text', { icon: 7 }],
+    ['a version of the app that is not written as one', { compatibility: { orchestratinator: 'latest' } }],
+  ];
+  for (const [what, over] of bad) assert(listEntry(ENTRY('jira', '1.0.0', over)) === null, `${what}: left out`);
+  eq([listEntry(null), listEntry([]), listEntry('jira')], [null, null, null], 'and what is not an entry at all');
+  eq([listEntry(ENTRY('jira', '1.0.0', { icon: null }))?.icon, listEntry(ENTRY('jira', '1.0.0', { sites: [], server: false, tools: 0 }))?.sites, listEntry(ENTRY('jira', '1.0.0', { compatibility: undefined }))?.compatibility], [null, [], null], 'no icon, no site and no version asked for are each an entry still');
+  eq([iconInOrder(ICON_OK), iconInOrder('<?xml version="1.0"?>\n<svg viewBox=\'0 0 24 24\'><path fill="url(#g)" d="M0 0"/></svg>'), iconInOrder('<p>x</p>'), iconInOrder('<svg viewBox="0 0 24 24" onload="x()"></svg>'), iconInOrder('<svg viewBox="0 0 24 24"><a href="#x"/></svg>'), iconInOrder('<svg viewBox="0 0 24 24"><style>*{}</style></svg>')],
+    [true, true, false, false, false, false], 'an icon is held to the list\'s own rules for one');
+}
+
+console.log('\nthe public list: the index, read');
+{
+  const LP = await listServer();
+  const DECOY = await listServer();
+  DECOY.index = { index: 1, addons: [ENTRY('decoy')] };
+  const clock = { t: Date.parse('2026-12-24T12:00:00Z') };
+  const reader = (over = {}) => createAddonList({ env: { ORCH_ADDONS_LIST: LP.base }, version: '9.8.7', now: () => clock.t, ...over });
+  const within = (p, ms = 4000) => Promise.race([p, sleep(ms).then(() => ({ code: 'no answer in the row\'s own time' }))]);
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    eq([LIST_KEEP_MS, LIST_MOST, LIST_WAIT_MS], [600000, 512 * 1024, 10000], 'kept 10 minutes, 512 KB at most, 10 s at most');
+    LP.index = { index: 1, addons: [ENTRY('jira'), ENTRY('Bad'), ENTRY('notes', '2.1.0', { icon: null }), { id: 'half' }, 'text', null, ENTRY('wide', '1.0.0', { size: ARCHIVE_MOST + 1 }), ENTRY('jira', '9.9.9'), ENTRY('zeta', '0.0.1', { sha256: 'short' })] };
+    const L = reader();
+    await sleep(150);
+    eq(LP.hits.length, 0, 'a reader that nobody has asked has fetched nothing');
+    const a = await L.get();
+    eq([[...(a.entries?.keys() ?? [])], a.entries?.get('jira').version, a.at], [['jira', 'notes'], '1.0.0', clock.t], 'every bad entry is left out and the rest are listed; an id said twice is its first line');
+    const hit = LP.hits[0];
+    eq([LP.hits.length, hit.method, hit.url, hit.headers['user-agent']], [1, 'GET', '/index.json', 'appideas-orchestratinator/9.8.7'], 'one GET of <base>/index.json, as the version that asks');
+    eq(Object.keys(hit.headers).filter((h) => !['host', 'connection', 'user-agent', 'accept', 'accept-language', 'accept-encoding', 'sec-fetch-mode'].includes(h)), [], 'and nothing sent with it but what any fetch sends: no cookie, no key, no name', Object.keys(hit.headers).join(','));
+    clock.t += LIST_KEEP_MS - 1;
+    const b = await L.get();
+    eq([LP.hits.length, b === a], [1, true], 'asked again a millisecond short of 10 minutes on: the copy, and no fetch');
+    clock.t += 1;
+    await L.get();
+    eq(LP.hits.length, 2, 'at 10 minutes it is read again');
+    const two = reader();
+    await Promise.all([two.get(), two.get(), two.get()]);
+    eq(LP.hits.length, 3, 'three asks at once are one read');
+    two.drop();
+    await two.get();
+    eq(LP.hits.length, 4, 'a copy that was let go is read again at the next ask');
+    // one entry, for a read of it
+    const e1 = await two.entryOf('jira');
+    eq([e1.entry?.id, LP.hits.length], ['jira', 4], 'an entry that is in the copy is answered from it');
+    const e2 = await two.entryOf('gone');
+    eq([e2, LP.hits.length, two.held()], [{ gone: true }, 5, null], 'one that is not: the list is read again for this ask before it is said to be gone, and the copy is let go');
+    const e3 = await reader().entryOf('gone');
+    eq([e3, LP.hits.length], [{ gone: true }, 6], 'with no copy held, the one read made for the ask is enough');
+
+    console.log('\nthe public list: what cannot be read');
+    for (const [what, set, want] of [
+      ['a 404', () => { LP.mode = 404; }, 'list_unreachable'], ['a 500', () => { LP.mode = 500; }, 'list_unreachable'],
+      ['text that is not JSON', () => { LP.body = '<html>'; }, 'list_invalid'], ['JSON that is not an index', () => { LP.body = '[]'; }, 'list_invalid'],
+      ['an index of another kind', () => { LP.body = JSON.stringify({ index: 2, addons: [] }); }, 'list_invalid'], ['an index with no list in it', () => { LP.body = JSON.stringify({ index: 1, addons: {} }); }, 'list_invalid'],
+    ]) {
+      LP.mode = 'ok'; LP.body = null; set();
+      const r = reader();
+      const n = LP.hits.length;
+      const first = await r.get();
+      await r.get();
+      eq([first, LP.hits.length - n], [{ code: want }, 2], `${what}: ${want}, and not kept, so the next ask reads again`);
+    }
+    LP.mode = 'ok';
+    // The limit on its size, a byte each side.
+    const pad = (n) => { const t = JSON.stringify({ index: 1, addons: [ENTRY('jira')] }); return t + ' '.repeat(n - t.length); };
+    LP.body = pad(LIST_MOST);
+    eq([...((await reader().get()).entries?.keys() ?? [])], ['jira'], 'an index of exactly 512 KB is read');
+    LP.body = pad(LIST_MOST + 1);
+    eq(await reader().get(), { code: 'list_invalid' }, 'and one a byte larger is list_invalid');
+    LP.body = null;
+    // A redirect is an answer, and is not gone after.
+    for (const status of [301, 302, 307, 308]) {
+      LP.mode = status; LP.location = `${DECOY.base}/index.json`;
+      eq([await within(reader().get()), DECOY.hits.length], [{ code: 'list_unreachable' }, 0], `a ${status} to another address: list_unreachable, and that address is never asked`);
+    }
+    LP.mode = 'ok'; LP.location = null;
+    // Its time: 10 s when it ships, shortened here.
+    for (const mode of ['slow', 'silent']) {
+      LP.mode = mode;
+      const t0 = Date.now();
+      const r = await within(reader({ waitMs: 400 }).get());
+      const took = Date.now() - t0;
+      assert(r.code === 'list_unreachable' && took >= 350 && took < 3000, `a list that ${mode === 'slow' ? 'begins its answer and stops' : 'never answers'} is given up at the limit: list_unreachable`, `${JSON.stringify(r)} after ${took} ms`);
+    }
+    LP.mode = 'ok';
+    // Nothing answering there at all.
+    const dead = await listServer();
+    const deadBase = dead.base;
+    await dead.close();
+    eq(await within(createAddonList({ env: { ORCH_ADDONS_LIST: deadBase }, version: '1.0.0' }).get()), { code: 'list_unreachable' }, 'an address nothing answers at: list_unreachable');
+    const asked = [];
+    const untaken = (v) => createAddonList({ env: { ORCH_ADDONS_LIST: v }, version: '1.0.0', fetchImpl: (url) => { asked.push(String(url)); throw new Error('asked'); } }).get();
+    eq([await untaken('http://localhost:1'), await untaken('http://lists.example.com'), await untaken('nowhere'), asked], [{ code: 'list_unreachable' }, { code: 'list_unreachable' }, { code: 'list_unreachable' }, []], 'an address that is not taken: list_unreachable, and no fetch is made of it or of the public list');
+  } finally {
+    console.error = quiet;
+    await LP.close();
+    await DECOY.close();
+  }
+}
+
 /* ───────────────────────── a real board ───────────────────────── */
+
+// The board's list is this stand-in, by name in its own environment.
+const LS = await listServer();
 
 mkdirSync('./data', { recursive: true });
 const rmDb = () => { for (const e of ['', '-wal', '-shm']) rmSync(DB + e, { force: true }); };
@@ -184,7 +355,7 @@ const snapshotsBefore = new Set(readdirSync('./data').filter((f) => f.startsWith
 
 let log = '';
 const start = () => {
-  const p = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DB_PATH: DB, ORCH_AUTH_TOKEN: KEY, ORCH_RELAY_SECRET: RELAY, ORCH_ADDON_WAIT_MS: String(WAIT_MS) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DB_PATH: DB, ORCH_AUTH_TOKEN: KEY, ORCH_RELAY_SECRET: RELAY, ORCH_ADDON_WAIT_MS: String(WAIT_MS), ORCH_ADDONS_LIST: LS.base }, stdio: ['ignore', 'pipe', 'pipe'] });
   p.stdout.on('data', (d) => { log += d; });
   p.stderr.on('data', (d) => { log += d; });
   return p;
@@ -222,11 +393,19 @@ const say = async (channel, agent, body) => {
  * folder holds) and `on` (op -> answer). Everything it was handed is in
  * `seen`, and every value it fetched in `fetched`.
  */
-function makeHost(id, { addons = 1, name = id, headers = {} } = {}) {
+function makeHost(id, { addons = 1, name = id, headers = {}, lists = false } = {}) {
   const h = {
+    // `lists`: whether it says `addons_list: 1`. `listed`: id -> what its fetch of that add-on finds (a folder's shape), or a function that answers the read itself.
+    lists, listed: {},
+    listRead: (p) => {
+      const f = h.listed[p.list?.id];
+      if (typeof f === 'function') return f(p);
+      if (!f) return { ok: false, error: 'list_unreachable', detail: 'The list answered 404.' };
+      return { ok: true, manifest: f.manifest, icon: f.icon ?? null, source: `list:${p.list.id}`, sizes: { connector: 2000, view: f.view == null ? null : Buffer.byteLength(f.view), icon: f.icon == null ? null : Buffer.byteLength(f.icon) } };
+    },
     id, name, says: addons, boot: `${id}-run-1`, desks: [], seen: [], fetched: [], folders: {}, sources: {}, state: {}, done: [], stopped: false, loop: null,
     register: async (over = {}) => {
-      const r = await fetch(`${B}/api/host/register`, { method: 'POST', headers: { ...HOSTKEY, ...headers }, body: JSON.stringify({ host_id: id, name, protocol: PKG.protocol, boot: h.boot, desks: h.desks, ...(h.says ? { addons: h.says } : {}), ...over }) });
+      const r = await fetch(`${B}/api/host/register`, { method: 'POST', headers: { ...HOSTKEY, ...headers }, body: JSON.stringify({ host_id: id, name, protocol: PKG.protocol, boot: h.boot, desks: h.desks, ...(h.says ? { addons: h.says } : {}), ...(h.lists ? { addons_list: 1 } : {}), ...over }) });
       return { status: r.status, body: await r.json() };
     },
     send: (events) => fetch(`${B}/api/host/events`, { method: 'POST', headers: { ...HOSTKEY, ...headers }, body: JSON.stringify({ host_id: id, events }) }).then((r) => r.json()),
@@ -246,12 +425,12 @@ function makeHost(id, { addons = 1, name = id, headers = {} } = {}) {
     stop: async () => { h.stopped = true; await h.loop; },
     ops: (op) => h.seen.filter((w) => w.kind === 'addon' && (!op || w.payload.op === op)).map((w) => w.payload),
     on: {
-      read: (p) => { const f = h.folders[p.path]; return f ? { ok: true, manifest: f.manifest, icon: f.icon ?? null, source: f.source ?? p.path, sizes: { connector: f.connector ?? 2000, view: f.view == null ? null : Buffer.byteLength(f.view), icon: f.icon == null ? null : Buffer.byteLength(f.icon) } } : { ok: false, error: 'addon_none' }; },
+      read: (p) => { if (p.list !== undefined) return h.listRead(p); const f = h.folders[p.path]; return f ? { ok: true, manifest: f.manifest, icon: f.icon ?? null, source: f.source ?? p.path, sizes: { connector: f.connector ?? 2000, view: f.view == null ? null : Buffer.byteLength(f.view), icon: f.icon == null ? null : Buffer.byteLength(f.icon) } } : { ok: false, error: 'addon_none' }; },
       add: (p) => {
-        const f = h.folders[p.path];
+        const f = p.list !== undefined ? h.listed[p.list.id] : h.folders[p.path];
         if (!f) return { ok: false, error: 'addon_none' };
         if (f.manifest.id !== p.expect_id) return { ok: false, error: 'addon_changed' };
-        const source = f.source ?? p.path;
+        const source = p.list !== undefined ? `list:${p.list.id}` : f.source ?? p.path;
         const same = h.sources[f.manifest.id] === source;
         const dropped = same ? [] : (h.kept[f.manifest.id] ?? []);
         if (!same) h.kept[f.manifest.id] = [];
@@ -334,6 +513,14 @@ try {
     H.on.read = () => ({ ok: false, error: 'addon_invalid', detail: 'version is not three numbers, as in 1.2.3.' });
     const inv = await post('/api/addons/read', { host_id: 'studio', path: FOLDER });
     eq([code(inv), inv.body.detail], [[409, 'addon_invalid'], 'version is not three numbers, as in 1.2.3.'], 'a manifest the host refuses: addon_invalid, with its one sentence');
+    // A host that finds, when asked, that it cannot run add-ons says so in
+    // a word of its own (host/addons.js), and that is not a fault in the folder.
+    H.on.read = () => ({ ok: false, error: 'addon_host_cannot', detail: 'no folder for add-ons can be made at /Users/someone/.orchestratinator/addons' });
+    const cannot = await post('/api/addons/read', { host_id: 'studio', path: FOLDER });
+    eq([code(cannot), cannot.body.detail], [[409, 'addon_host_cannot'], 'no folder for add-ons can be made at /Users/someone/.orchestratinator/addons'], 'a host that cannot run add-ons after all: addon_host_cannot, its own code, with the host\'s why');
+    H.on.read = () => ({ ok: false, error: 'addon_something_new', detail: 'a word this board does not know' });
+    const odd = await post('/api/addons/read', { host_id: 'studio', path: FOLDER });
+    eq([code(odd), odd.body.detail], [[409, 'addon_invalid'], 'a word this board does not know'], 'and a refusal the board does not know is still addon_invalid, with what the host said');
     H.on.read = (p) => ({ ...H.on.read0(p), manifest: { ...MAN(), id: 'Not Valid' } });
     const own = await post('/api/addons/read', { host_id: 'studio', path: FOLDER });
     eq([code(own), /^id is not lower case/.test(own.body.detail ?? '')], [[409, 'addon_invalid'], true], 'a manifest a host passed that the board\'s own check refuses: addon_invalid too');
@@ -345,6 +532,9 @@ try {
     eq([code(nb), nb.body.needs, nb.body.name], [[409, 'addon_needs_board'], '99.0.0', 'Newer'], 'a manifest that asks for a later board: addon_needs_board, with the version and the name');
     H.folders['/x/now'] = sampleFolder({ id: 'now', name: 'Now', compatibility: { orchestratinator: `>=${PKG.version}` } });
     eq((await post('/api/addons/read', { host_id: 'studio', path: '/x/now' })).status, 200, 'one that asks for this board\'s own version is read');
+    // The public template's own line, on whatever this tree's version reads today.
+    H.folders['/x/template'] = sampleFolder({ id: 'template', name: 'Template', compatibility: { orchestratinator: '>=0.20.0' } });
+    eq((await post('/api/addons/read', { host_id: 'studio', path: '/x/template' })).status, 200, `an add-on written for >=0.20.0 is read by this board, whose version reads ${PKG.version}`);
     for (const [body, field] of [[{ path: FOLDER }, 'host_id'], [{ host_id: 'studio' }, 'path'], [{ host_id: 'studio', path: 'relative/folder' }, 'path']]) {
       const r2 = await post('/api/addons/read', body);
       eq([code(r2), r2.body.field], [[400, 'bad_request'], field], `a request with no usable ${field}: bad_request, naming it`);
@@ -477,6 +667,15 @@ try {
     eq([H.ops('forget').at(-1).keys, (await get('/api/addons')).body.addons[0].settings[1].set], [['token'], false], 'a sensitive setting emptied: the host is told to forget it, and the row says it is not set');
     const failed = await post('/api/addons/set', { id: 'sample', settings: { token: SECRET } });
     eq([failed.status, failed.body.settings[1].set, failed.body.state], [200, false, { code: 'needs_setting', field: 'token' }], 'a value the host says it could not take is not marked set, and the row still reads needs_setting');
+    eq(failed.body.unsaved, ['token'], 'and the answer names it in `unsaved`');
+    // A replaced one: the old value is still kept, so `set` cannot say the new one was dropped.
+    H.on.secret = H.on.secret0;
+    const kept = await post('/api/addons/set', { id: 'sample', settings: { token: SECRET } });
+    eq([kept.body.settings[1].set, 'unsaved' in kept.body], [true, false], '(a value the host takes: set, and no `unsaved` in the answer)');
+    H.on.secret = () => ({ ok: false, error: 'addon_failed' });
+    const replaced = await post('/api/addons/set', { id: 'sample', settings: { token: `${SECRET}-2` } });
+    eq([replaced.status, replaced.body.settings[1].set, replaced.body.unsaved], [200, true, ['token']], 'a replacement the host could not keep: the row still says set (the old one is), and `unsaved` names the key');
+    await post('/api/addons/set', { id: 'sample', settings: { token: null } });
     H.on.secret = () => null;
     eq(code(await post('/api/addons/set', { id: 'sample', settings: { token: SECRET } })), [504, 'addon_host_silent'], 'a host that never answers for a sensitive value: 504 addon_host_silent');
     H.on.secret = H.on.secret0;
@@ -571,12 +770,32 @@ try {
     await H.send([{ type: 'ask', channel: 'alpha', agent: 'dev', session_id: 's-dev', request_id: 'rq-3', kind: 'permission', tool: 'mcp__addon-sample__search', summary: 'search', options: [{ n: 1, text: 'Yes' }] }]);
   }
 
+  console.log('\nthe public list: nothing is read until it is opened');
+  {
+    eq(LS.hits.length, 0, 'through every row above (a board started, hosts registered, add-ons added, set, called and replaced) the board asked the list nothing');
+    LS.index = { index: 1, addons: [ENTRY('jira'), ENTRY('Bad'), ENTRY('sample', '2.0.0', { name: 'Sample' }), ENTRY('future', '1.0.0', { compatibility: { orchestratinator: '>=99.0.0' }, icon: null, sites: [], server: false, tools: 0 }), ENTRY('jira', '3.0.0', { archive: 'x.tgz' })] };
+    const r = await get('/api/addons/list');
+    eq([r.status, r.cache, Object.keys(r.body)], [200, 'no-store', ['list', 'read_at']], 'GET /api/addons/list: 200, no-store, a list and when it was read');
+    eq([LS.hits.length, LS.hits[0]?.method, LS.hits[0]?.url, LS.hits[0]?.headers['user-agent']], [1, 'GET', '/index.json', `appideas-orchestratinator/${PKG.version}`], 'the board read <base>/index.json once, as its own version');
+    assert(Math.abs(Date.parse(r.body.read_at) - Date.now()) < 60_000, 'read_at is now', r.body.read_at);
+    const [first, second, third] = [0, 1, 2].map((i) => r.body.list?.[i] ?? {});
+    eq(r.body.list?.map((e) => e.id), ['jira', 'sample', 'future'], 'the entries in order, a bad one left out');
+    eq(Object.keys(first), ['id', 'name', 'version', 'description', 'author', 'icon', 'sites', 'server', 'tools', 'view', 'needs', 'added', 'update', 'page'], 'an entry has the contract\'s fields, and no size, sum, path or archive');
+    eq(first, { id: 'jira', name: 'Jira', version: '1.0.0', description: 'The jira add-on.', author: { name: 'APPideas' }, icon: `data:image/svg+xml;base64,${Buffer.from(ICON_OK).toString('base64')}`, sites: ['atlassian.net'], server: true, tools: 3, view: true, needs: null, added: null, update: false, page: 'https://github.com/appideasDOTcom/orchestratinator-add-ons/tree/main/add-ons/jira' },
+      'one that is not added: its words, its icon as an address an image can draw, and its page, which is GitHub\'s whatever address the list is read from');
+    eq([second.added, second.update], [{ version: '1.0.0', host_id: 'studio' }, false], 'one whose id is added from a folder: added, with its version and computer, and never an update');
+    eq([third.needs, third.icon, third.sites], ['99.0.0', null, []], 'one that needs a later board says which');
+    const again = await get('/api/addons/list');
+    eq([LS.hits.length, again.body.read_at], [1, r.body.read_at], 'opened again inside its 10 minutes: the same read, and the list is not asked');
+  }
+
   console.log('\na guest: refused on every route, and shown no field');
   {
     const [hq] = (await get('/api/buildings')).body.buildings;
     const gail = sign({ op: 'op_gail', name: 'Gail', role: 'guest', buildings: [hq.id] });
+    const listHits = LS.hits.length;
     const eight = [
-      ['GET', '/api/addons'], ['POST', '/api/addons/read', { host_id: 'studio', path: FOLDER }], ['POST', '/api/addons/add', { host_id: 'studio', path: FOLDER, floors: 'all' }],
+      ['GET', '/api/addons'], ['GET', '/api/addons/list'], ['POST', '/api/addons/read', { host_id: 'studio', list: 'jira' }], ['POST', '/api/addons/add', { host_id: 'studio', list: 'jira', floors: 'all' }], ['POST', '/api/addons/read', { host_id: 'studio', path: FOLDER }], ['POST', '/api/addons/add', { host_id: 'studio', path: FOLDER, floors: 'all' }],
       ['POST', '/api/addons/set', { id: 'sample', on: false }], ['POST', '/api/addons/check', { id: 'sample' }], ['POST', '/api/addons/remove', { id: 'sample' }],
       ['GET', '/api/addons/view?id=sample'], ['POST', '/api/addons/call', { id: 'sample', tool: 'search', arguments: {} }],
     ];
@@ -591,6 +810,7 @@ try {
     eq([door.status, (await door.json()).code], [403, 'relay_guest_scope'], 'a guest\'s host at the door for sensitive values: 403 relay_guest_scope');
     const row = (await get('/api/addons')).body.addons[0];
     eq([row.on, row.id, H.ops().filter((p) => p.op !== 'check').length], [true, 'sample', before], 'and nothing a guest sent changed the add-on or reached its host');
+    eq(LS.hits.length, listHits, 'nor the list');
     const gf = (await get('/api/floor', gail)).body;
     const gd = gf.channels.find((c) => c.channel === 'alpha')?.desks.find((d) => d.agent === 'dev');
     eq(['addons' in gf, gd?.permission?.tool, 'addon' in (gd?.permission ?? {}), [...shape(gf)].filter((k) => /addon/i.test(k))], [false, 'mcp__addon-sample__search', false, []], 'a guest\'s /api/floor has no addons, and the prompt it is shown has its tool and no addon');
@@ -602,7 +822,7 @@ try {
     // The same folder, a new version with a setting renamed and one added.
     H.folders[FOLDER] = sampleFolder({ version: '1.1.0', user_config: { site: { type: 'string', title: 'Site', required: true }, token: { type: 'string', title: 'Token', sensitive: true, required: true }, project: { type: 'string', title: 'Project' } }, server: { ...MAN().server, mcp_config: { env: { SITE: '${user_config.site}' } } } });
     const rd = await post('/api/addons/read', { host_id: 'studio', path: FOLDER });
-    eq([rd.body.replaces, rd.body.settings.map((s) => [s.key, s.set])], [{ version: '1.0.0', same_source: true }, [['site', true], ['token', true], ['project', false]]], 'a read of a folder whose id is added says what it replaces, from the same source, and what will be kept');
+    eq([rd.body.replaces, rd.body.settings.map((s) => [s.key, s.set])], [{ version: '1.0.0', same_source: true, says: [{ kind: 'program' }, { kind: 'tools' }, { kind: 'site', host: 'example.com' }, { kind: 'window' }] }, [['site', true], ['token', true], ['project', false]]], 'a read of a folder whose id is added says what it replaces, from the same source, what the added one asks for, and what will be kept');
     const rp = await post('/api/addons/add', { host_id: 'studio', path: FOLDER, floors: ['gamma'] });
     eq([rp.status, rp.body.version, rp.body.floors, rp.body.settings.map((s) => [s.key, s.set, s.value])], [200, '1.1.0', ['beta', 'alpha'], [['site', true, 'northwind.example.com'], ['token', true, undefined], ['project', false, null]]], 'replaced from the same folder: its floors and plain settings are kept, a key the new version dropped is gone, and the sensitive value is still set');
     eq((await get('/api/addons')).body.addons.length, 1, 'and it is still one row');
@@ -610,7 +830,7 @@ try {
     const OTHER = '/Users/someone/Downloads/sample';
     H.folders[OTHER] = sampleFolder({ version: '9.9.9' });
     const rd2 = await post('/api/addons/read', { host_id: 'studio', path: OTHER });
-    eq([rd2.body.replaces, rd2.body.settings.find((s) => s.key === 'token').set], [{ version: '1.1.0', same_source: false }, false], 'a read of another folder with that id says it is another source, and that the sensitive value will not be kept');
+    eq([rd2.body.replaces, rd2.body.settings.find((s) => s.key === 'token').set], [{ version: '1.1.0', same_source: false, says: [{ kind: 'program' }, { kind: 'tools' }, { kind: 'site', host: 'example.com' }, { kind: 'window' }] }, false], 'a read of another folder with that id says it is another source, and that the sensitive value will not be kept');
     const rp2 = await post('/api/addons/add', { host_id: 'studio', path: OTHER });
     eq([rp2.status, rp2.body.version, rp2.body.settings.map((s) => [s.key, s.set])], [200, '9.9.9', [['site', true], ['token', false], ['limit', false]]], 'replaced from another folder: the sensitive value is dropped, and the plain ones are kept');
     // A host that says "same" for a folder the row was not added from.
@@ -723,9 +943,165 @@ try {
     assert(rn.status !== 200 || JSON.stringify(lane.floors) === '["delta"]', 'an add-on on a floor that is renamed is on the floor by its new id', `rename ${rn.status} ${JSON.stringify(rn.body).slice(0, 120)}; floors ${JSON.stringify(lane.floors)}`);
     eq(rn.status, 200, '(the floor was renamed)');
   }
+
+  console.log('\nthe public list: reading one of its add-ons');
+  const J = (version = '1.0.0', over = {}) => ({ manifest: MAN({ id: 'jira', name: 'Jira', version, ...over }), icon: ICON, view: VIEW });
+  const SAYS = [{ kind: 'program' }, { kind: 'tools' }, { kind: 'site', host: 'example.com' }, { kind: 'window' }];
+  const ASKED = { id: 'jira', version: '1.0.0', size: 4096, sha256: 'a'.repeat(64) };
+  const listed = async () => (await get('/api/addons/list')).body?.list ?? [];
+  const H2 = makeHost('laptop', { name: 'Laptop', lists: true });
+  hosts.push(H2);
+  {
+    // (the board restarted above: it holds no copy of the index)
+    LS.index = { index: 1, addons: [ENTRY('jira'), ENTRY('future', '1.0.0', { compatibility: { orchestratinator: '>=99.0.0' } }), ENTRY('twin', '1.0.0', { name: 'panel' })] };
+    H.listed.jira = J();
+    let hits = LS.hits.length;
+    let reads = H.ops('read').length;
+    const old = await post('/api/addons/read', { host_id: 'studio', list: 'jira' });
+    eq([code(old), old.body.computer, LS.hits.length - hits, H.ops('read').length - reads], [[409, 'host_old'], 'Studio Mac', 0, 0], 'a host that says `addons: 1` and not `addons_list`: 409 host_old with its name, and neither the list nor the host is asked');
+    eq(code(await post('/api/addons/add', { host_id: 'studio', list: 'jira', floors: 'all' })), [409, 'host_old'], 'and the same for an add');
+    eq((await get('/api/addons')).body.can_add.find((h) => h.host_id === 'studio'), { host_id: 'studio', name: 'Studio Mac' }, 'can_add says nothing of the list for that host');
+    H.lists = true;
+    await H.register();
+    await H2.register(); H2.run();
+    eq((await get('/api/addons')).body.can_add.filter((h) => h.host_id === 'studio' || h.host_id === 'laptop').map((h) => [h.host_id, h.list]).sort(), [['laptop', true], ['studio', true]], 'and `list: true` once each says `addons_list`: a page draws the list\'s Add only for such a computer');
+    eq([(await post('/api/addons/read', { host_id: 'studio', list: 'Jira/../x' })).body, (await post('/api/addons/read', { host_id: 'studio', list: 7 })).body?.field, (await post('/api/addons/read', { list: 'jira' })).body?.field], [{ error: 'bad_request', code: 'bad_request', field: 'list' }, 'list', 'host_id'], '`list` that is not an id is 400 bad_request, and so is a new one with no computer named');
+    // What the request says of the entry is not what the host is told.
+    const r = await post('/api/addons/read', { host_id: 'studio', list: 'jira', url: 'http://198.51.100.7/jira.tgz', path: '/etc', version: '6.6.6', size: 1, sha256: 'f'.repeat(64), archive: 'x.tgz' });
+    eq([r.status, Object.keys(r.body ?? {})], [200, ['id', 'name', 'version', 'description', 'author', 'icon', 'says', 'settings', 'view', 'replaces', 'host_id', 'computer']], 'POST /api/addons/read with `list`: a folder\'s answer, and which computer fetched it');
+    eq([r.body.id, r.body.version, r.body.says, r.body.replaces, r.body.host_id, r.body.computer, LS.hits.length - hits], ['jira', '1.0.0', SAYS, null, 'studio', 'Studio Mac', 1], 'what the archive\'s own manifest says, from the computer asked; the index was read once for it');
+    const told = H.ops('read').at(-1);
+    eq([Object.keys(told ?? {}).sort(), told?.list], [['list', 'op', 'req'], ASKED], 'the host is told the id, version, size and sha256 of the board\'s own copy of the index, and nothing the request said: no address, no path');
+
+    console.log('\nthe public list: each refusal');
+    hits = LS.hits.length; reads = H.ops('read').length;
+    const gone = await post('/api/addons/read', { host_id: 'studio', list: 'nope' });
+    eq([code(gone), LS.hits.length - hits, H.ops('read').length - reads], [[409, 'list_gone'], 1, 0], 'an id the list does not hold: the index is read again for this ask, then 409 list_gone, and no host is asked');
+    await listed();
+    eq(LS.hits.length - hits, 2, 'and the board let its copy go: the list opened next is read again');
+    for (const [codeSaid, detail, computer] of [['list_mismatch', 'The download does not have the sha256 the list gives.', undefined], ['list_unreachable', 'The list answered 404.', 'Studio Mac']]) {
+      H.listed.jira = () => ({ ok: false, error: codeSaid, detail });
+      hits = LS.hits.length;
+      const no = await post('/api/addons/read', { host_id: 'studio', list: 'jira' });
+      eq([code(no), no.body.detail, no.body.computer, LS.hits.length - hits], [[409, codeSaid], detail, computer, 0], `the host answers ${codeSaid}: 409 ${codeSaid}${computer ? ', with the computer that could not fetch it' : ', and no computer named'}`);
+      await listed();
+      eq(LS.hits.length - hits, 1, 'and the copy is let go');
+    }
+    H.listed.jira = J('1.0.1');
+    hits = LS.hits.length;
+    eq([code(await post('/api/addons/read', { host_id: 'studio', list: 'jira' })), (await listed()).length, LS.hits.length - hits], [[409, 'list_mismatch'], 3, 1], 'an archive whose manifest says another version than the list: list_mismatch, and the copy is let go');
+    H.listed.jira = { manifest: { ...MAN({ id: 'jira', name: 'Jira' }), name: x(30) }, icon: ICON, view: VIEW };
+    eq(code(await post('/api/addons/read', { host_id: 'studio', list: 'jira' })), [409, 'addon_invalid'], 'an archive whose manifest is not in order: addon_invalid, as a folder\'s');
+    H.listed.jira = () => ({ ok: false, error: 'addon_host_cannot', detail: 'this host has no folder of its own to fetch into' });
+    eq(code(await post('/api/addons/read', { host_id: 'studio', list: 'jira' })), [409, 'addon_host_cannot'], 'and any refusal a folder has is sent on as it is');
+    // The board's own two reasons, before anything is fetched.
+    reads = H.ops('read').length;
+    const future = await post('/api/addons/read', { host_id: 'studio', list: 'future' });
+    const twin = await post('/api/addons/read', { host_id: 'studio', list: 'twin' });
+    eq([code(future), future.body.needs, code(twin), twin.body.name, H.ops('read').length - reads], [[409, 'addon_needs_board'], '99.0.0', [409, 'addon_name_taken'], 'panel', 0], 'one that needs a later board, and one named as an added one is: refused from the entry, and nothing is fetched');
+    // The list cannot be read when one is asked for.
+    await post('/api/addons/read', { host_id: 'studio', list: 'nope' });   // (lets the copy go)
+    LS.mode = 503;
+    const down1 = await post('/api/addons/read', { host_id: 'studio', list: 'jira' });
+    const shut = await get('/api/addons/list');
+    eq([code(down1), 'computer' in down1.body, shut.status, shut.body], [[409, 'list_unreachable'], false, 200, { list: null, code: 'list_unreachable' }], 'the board cannot reach the list: the read is 409 list_unreachable with no computer (it is not a host\'s), and the list itself is a 200 that says so');
+    LS.mode = 'ok'; LS.body = 'not an index';
+    eq([code(await post('/api/addons/read', { host_id: 'studio', list: 'jira' })), (await get('/api/addons/list')).body], [[409, 'list_invalid'], { list: null, code: 'list_invalid' }], 'and a list that is not one: list_invalid, both ways');
+    LS.body = null;
+    eq(code(await post('/api/addons/add', { host_id: 'studio', list: 'future' })), [409, 'addon_changed'], 'an add of one that was never read: 409 addon_changed');
+
+    console.log('\nthe public list: adding it, and an update');
+    H.listed.jira = J();
+    await post('/api/addons/read', { host_id: 'studio', list: 'jira' });
+    // What the host copied in is not the version that was read and shown.
+    H.listed.jira = J('1.0.5');
+    const moved = await post('/api/addons/add', { host_id: 'studio', list: 'jira', floors: ['alpha'] });
+    eq([code(moved), (await get('/api/addons')).body.addons.some((a) => a.id === 'jira'), await waitFor(() => H.ops('remove').at(-1)?.id ?? null)], [[409, 'addon_changed'], false, 'jira'], 'an add that comes back as another version than the one read: 409 addon_changed, no row, and the host is told to take its copy away');
+    H.listed.jira = J();
+    await post('/api/addons/read', { host_id: 'studio', list: 'jira' });
+    const added = await post('/api/addons/add', { host_id: 'studio', list: 'jira', floors: ['alpha'], url: 'http://198.51.100.7/jira.tgz', path: '/etc' });
+    eq([added.status, added.body.id, added.body.version, added.body.host_id, added.body.floors], [200, 'jira', '1.0.0', 'studio', ['alpha']], 'POST /api/addons/add with `list`: the row, as a folder\'s');
+    const toldAdd = H.ops('add').at(-1);
+    eq([Object.keys(toldAdd ?? {}).sort(), toldAdd?.list, toldAdd?.expect_id], [['expect_id', 'list', 'op', 'req'], ASKED, 'jira'], 'the host is told to add the entry that was read, by the board\'s own four words for it, and no path');
+    const ro = new Database(DB, { readonly: true });
+    eq(ro.prepare('SELECT source FROM addons WHERE id = ?').get('jira')?.source, 'list:jira', 'its source is kept as list:<id>');
+    ro.close();
+    eq((await listed()).find((e) => e.id === 'jira'), { ...(await listed()).find((e) => e.id === 'jira'), added: { version: '1.0.0', host_id: 'studio' }, update: false }, 'the list says it is added, at the list\'s own version: no update');
+    await post('/api/addons/set', { id: 'jira', settings: { site: 'northwind.example.com', token: SECRET } });
+    eq((await get('/api/addons')).body.addons.find((a) => a.id === 'jira')?.settings.map((s2) => [s2.key, s2.set]), [['site', true], ['token', true], ['limit', false]], '(a plain and a sensitive setting are saved)');
+    // A later version is published.
+    LS.index.addons[0] = ENTRY('jira', '1.1.0', { size: 5000, sha256: 'b'.repeat(64) });
+    hits = LS.hits.length;
+    eq([(await listed()).find((e) => e.id === 'jira')?.update, LS.hits.length - hits], [false, 0], 'inside the board\'s 10 minutes the list is not asked, so the update is not known yet');
+    const jiraRow = async () => (await get('/api/addons')).body.addons.find((x) => x.id === 'jira');
+    eq(['update' in (await jiraRow()), LS.hits.length - hits], [false, 0], 'and its row in Settings says nothing of one, and asks the list nothing');
+    await post('/api/addons/read', { host_id: 'studio', list: 'nope' });   // (lets the copy go)
+    const offered = (await listed()).find((e) => e.id === 'jira');
+    eq([offered?.version, offered?.added, offered?.update], ['1.1.0', { version: '1.0.0', host_id: 'studio' }, true], 'once the list is read again: an update, for the one added from the list');
+    hits = LS.hits.length;
+    eq([(await jiraRow())?.update, LS.hits.length - hits], ['1.1.0', 0], 'its row in Settings names the version, from the board\'s last read of the list: the row asks the list nothing');
+    // Neither offers a press that would be refused.
+    H.lists = false; await H.register();
+    eq([(await listed()).find((e) => e.id === 'jira')?.update, 'update' in (await jiraRow())], [false, false], 'while the computer it is on does not fetch from the list: no update on the list\'s row, none on its row in Settings');
+    H.lists = true; await H.register();
+    LS.index.addons[0] = ENTRY('jira', '1.1.0', { size: 5000, sha256: 'b'.repeat(64), compatibility: { orchestratinator: '>=99.0.0' } });
+    await post('/api/addons/read', { host_id: 'studio', list: 'nope' });   // (lets the copy go)
+    const tooNew = (await listed()).find((e) => e.id === 'jira');
+    eq([tooNew?.needs, tooNew?.added?.version, tooNew?.update, 'update' in (await jiraRow())], ['99.0.0', '1.0.0', false, false], 'a newer version this board is too old for: added, what it needs, and no update in either place');
+    LS.index.addons[0] = ENTRY('jira', '1.1.0', { size: 5000, sha256: 'b'.repeat(64) });
+    await post('/api/addons/read', { host_id: 'studio', list: 'nope' });   // (lets the copy go)
+    eq([(await listed()).find((e) => e.id === 'jira')?.update, (await jiraRow())?.update], [true, '1.1.0'], '(and with the list as it was, the update is back in both)');
+    // The update is read by the computer the add-on is on, whatever is named.
+    H.listed.jira = J('1.1.0', { sites: ['example.com', 'atlassian.net'] });
+    H2.listed.jira = J('1.1.0');
+    const up1 = await post('/api/addons/read', { id: 'jira', list: 'jira', host_id: 'laptop' });
+    eq([up1.status, up1.body.host_id, up1.body.computer, H2.ops('read').length, H.ops('read').at(-1)?.list], [200, 'studio', 'Studio Mac', 0, { id: 'jira', version: '1.1.0', size: 5000, sha256: 'b'.repeat(64) }], 'POST /api/addons/read { id, list } naming another computer: it goes to the one the add-on is on, and the answer names that one');
+    eq([up1.body.replaces, up1.body.says?.filter((s2) => s2.kind === 'site').map((s2) => s2.host), up1.body.settings?.map((s2) => [s2.key, s2.set])], [{ version: '1.0.0', same_source: true, says: SAYS }, ['example.com', 'atlassian.net'], [['site', true], ['token', true], ['limit', false]]],
+      'it says what it replaces, what the added one asks for beside what this one does, and that the sensitive value will be kept');
+    const up2 = await post('/api/addons/read', { id: 'jira', list: 'jira' });
+    eq([up2.status, up2.body.host_id], [200, 'studio'], 'with no computer named at all it is the same');
+    eq([(await post('/api/addons/read', { id: 'jira', list: 'future', host_id: 'studio' })).body, code(await post('/api/addons/read', { id: 'ghost', list: 'ghost', host_id: 'studio' }))], [{ error: 'bad_request', code: 'bad_request', field: 'id' }, [404, 'addon_unknown']], '`id` that is not `list` is 400, and one that is not added 404 addon_unknown');
+    const forgets = H.ops('forget').length;
+    const up3 = await post('/api/addons/add', { list: 'jira', host_id: 'laptop' });
+    const rowNow = (await get('/api/addons')).body.addons.find((a) => a.id === 'jira');
+    eq([up3.status, up3.body.version, up3.body.host_id, up3.body.floors, rowNow?.settings.map((s2) => [s2.key, s2.set, s2.value]), H2.ops('add').length, H.ops('forget').length - forgets], [200, '1.1.0', 'studio', ['alpha'], [['site', true, 'northwind.example.com'], ['token', true, undefined], ['limit', false, 10]], 0, 0],
+      'the update is added on that computer: one row still, its floors and plain setting kept, and its sensitive value still set (a later version from the list is the same source)');
+    const after = (await listed()).find((e) => e.id === 'jira');
+    eq([after?.added, after?.update], [{ version: '1.1.0', host_id: 'studio' }, false], 'and the list has no update for it');
+    eq('update' in (await jiraRow()), false, 'nor has its row in Settings');
+
+    console.log('\nthe public list: the same id from a folder, and the other way round');
+    H.folders['/x/jira'] = J('0.9.0');
+    const rf = await post('/api/addons/read', { host_id: 'studio', path: '/x/jira' });
+    eq([rf.body.replaces, rf.body.settings?.find((s2) => s2.key === 'token')?.set], [{ version: '1.1.0', same_source: false, says: [...SAYS.slice(0, 3), { kind: 'site', host: 'atlassian.net' }, SAYS[3]] }, false], 'a folder that holds the id of one added from the list is another source: its read says the sensitive value will not be kept');
+    const af = await post('/api/addons/add', { host_id: 'studio', path: '/x/jira' });
+    eq([af.status, af.body.version, af.body.settings?.map((s2) => [s2.key, s2.set])], [200, '0.9.0', [['site', true], ['token', false], ['limit', false]]], 'replaced from the folder: the sensitive value is dropped');
+    const folders = (await listed()).find((e) => e.id === 'jira');
+    eq([folders?.added, folders?.update], [{ version: '0.9.0', host_id: 'studio' }, false], 'the list shows it added, and offers no update over a folder\'s copy, older as it is');
+    // One added from a folder is not on a computer by the list's word: a list read goes where it is asked.
+    const lr = await post('/api/addons/read', { host_id: 'laptop', list: 'jira' });
+    eq([lr.status, lr.body.host_id, lr.body.computer, H2.ops('read').length, lr.body.replaces?.same_source], [200, 'laptop', 'Laptop', 1, false], 'a list read of one that was added from a folder goes to the computer the request names');
+    await post('/api/addons/set', { id: 'jira', settings: { token: SECRET2 } });
+    eq((await get('/api/addons')).body.addons.find((a) => a.id === 'jira')?.settings[1].set, true, '(the value is set again)');
+    const back = await post('/api/addons/read', { host_id: 'studio', list: 'jira' });
+    eq([back.body.replaces?.same_source, back.body.settings?.find((s2) => s2.key === 'token')?.set], [false, false], 'and the list\'s over the folder\'s is another source too');
+    const ab = await post('/api/addons/add', { host_id: 'studio', list: 'jira' });
+    eq([ab.status, ab.body.version, ab.body.settings?.find((s2) => s2.key === 'token')?.set], [200, '1.1.0', false], 'replaced from the list: the sensitive value given to the folder\'s program is dropped');
+    await post('/api/addons/remove', { id: 'jira' });
+    eq((await listed()).find((e) => e.id === 'jira')?.added, null, 'removed, the list shows it as not added');
+    // What a host said of the list is on its row, so a board that restarts still knows it.
+    for (const x2 of [H, H2]) await x2.stop();
+    await down(srv);
+    srv = start();
+    assert(await up(), '(the board restarted, and no host has registered with it since)');
+    const asked = H.ops('read').length;
+    const first = await post('/api/addons/read', { host_id: 'studio', list: 'jira' });
+    eq([code(first), H.ops('read').length - asked], [[504, 'addon_host_silent'], 0], 'a board that has restarted still knows the host fetches from the list: the read is put to it (and here nobody takes it), not refused as host_old');
+  }
 } finally {
   for (const h of hosts) await h.stop();
   await down(srv);
+  await LS.close();
   rmDb();
   for (const f of readdirSync('./data').filter((n) => n.startsWith('pre-restore-') && !snapshotsBefore.has(n))) rmSync(`./data/${f}`, { force: true });
 }

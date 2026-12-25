@@ -2557,7 +2557,7 @@ body.board-down #floor-rooms, body.board-down .meet-boxes { opacity: 0.45; }
 .hpop .hp-btn { font-size: 11.5px; padding: 2px 9px; border-radius: 5px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); flex: none; cursor: pointer; font-family: inherit; }
 .hpop .hp-btn:hover { border-color: var(--accent); color: var(--accent); }
 .hpop .hp-btn.dg { color: var(--block); border-color: color-mix(in srgb, var(--block) 45%, transparent); }
-.hpop .hp-btn.dg:hover { background: var(--block); color: #fff; }
+.hpop .hp-btn.dg:hover { background: var(--block); color: var(--on-block); }
 .hpop .hp-err { padding: 0 14px 6px 40px; font-size: 11.5px; color: var(--block); }
 .hpop .hp-empty { padding: 6px 14px 4px; color: var(--muted); font-size: 12.5px; }
 /* Walk away's switch (0.17.12; site-designer's spec). Disabled only while
@@ -2944,3 +2944,109 @@ svg.tm-scene .tm-typing rect { fill: #FFFFFF; opacity: .88; }
 #teams .tm-card.tm-lifted .tm-body { display: none; }
 #teams .tm-gap { box-sizing: border-box; border: 1.5px dashed var(--accent); border-radius: 10px; flex: none; }
 body.tm-dragging, body.tm-dragging * { cursor: grabbing !important; }
+
+/* ---------- add-ons (0.20; appideas-designer's SPEC.md, contract board.addons) ----------
+   The Settings section is Buildings' (`.set-tool.set-buildings`, its head and
+   its fold), so only what a row, the ask and a view's window add is here. The
+   start was the designer's own sheet (the NEW block of its mock.py). */
+.set-addons .set-bld-head .fold { margin-left: -7px; }
+.set-addons.folded .ibtn.fold svg { transform: rotate(-90deg); }
+.set-addons .ao-list { margin-top: 6px; }
+.ao + .ao { border-top: 1px solid var(--border); }
+/* The row is a button and the switch stands beside it, not inside it: a
+   control inside a button is not one a keyboard or a screen reader reaches. */
+.ao-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 2px; }
+.ao-press { all: unset; box-sizing: border-box; flex: 1; min-width: 0; min-height: 40px; cursor: pointer;
+  display: grid; grid-template-columns: 20px 24px minmax(0, 1fr) minmax(0, auto); gap: 10px; align-items: center; }
+.ao-press:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 1px; border-radius: 6px; }
+.ao-press .fold svg { width: 14px; height: 14px; display: block; color: var(--muted); transform: rotate(-90deg); transition: transform .15s ease; }
+.ao.open .ao-press .fold svg { transform: none; }
+.ao-row .an-sw { flex: none; }
+/* The tile. An add-on's own icon is an <img>, so nothing in it can run. */
+.ao-ic { width: 24px; height: 24px; border-radius: 6px; background: var(--surface-2); display: grid; place-items: center; color: var(--muted); font: 600 12px var(--sans); flex: none; overflow: hidden; }
+.ao-ic img { width: 16px; height: 16px; display: block; }
+.ao-ic.big { width: 40px; height: 40px; border-radius: 9px; font-size: 18px; }
+.ao-ic.big img { width: 24px; height: 24px; }
+.ao-nm { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ao-ln { font-size: 12px; color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ao-ln.warn { color: var(--caution-ink); }
+.ao-ln.bad { color: var(--block); }
+/* A change that was not taken, said on a closed row: the only sign of it, so in the text's own ink. */
+.ao-ln.note { color: var(--text); }
+.ao-body { padding: 2px 2px 14px 64px; display: grid; gap: 12px; font-size: 12.5px; }
+.ao-body[hidden] { display: none; }
+.ao-f { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; align-items: center; }
+.ao-f.top { align-items: start; }
+/* With a line under its control (a help link, a save not taken) the label
+   cannot be centred on the pair: it stands on the control's own baseline. */
+.ao-f.under { align-items: baseline; }
+.ao-note { color: var(--text); }
+.ao-c + .ao-note { margin-top: 4px; }
+.ao-f > label, .ao-f > .l { color: var(--muted); }
+.ao-c { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.ao-c .input { flex: 1; min-width: 0; }
+.ao-c .ao-saved { flex: 1; }
+.ao-help { display: block; margin-top: 4px; }
+.ao-f > div { min-width: 0; }
+.ao-c .set-check { margin: 0; }
+/* The box's own margin would stand it right of the Floors boxes under it. */
+.ao-c .set-check input { margin: 0; }
+.set-addons .ao-add-word { margin-left: auto; }
+.ao-link { color: var(--accent); text-decoration: none; font-size: 12px; }
+.ao-link:hover { text-decoration: underline; }
+/* Past eight floors the list scrolls inside itself, so Remove stays where it was. */
+.ao-fl { display: grid; gap: 6px; max-height: 208px; overflow-y: auto; }
+.ao-fl label { display: flex; gap: 8px; align-items: center; }
+.ao-fl input { accent-color: var(--accent); margin: 0; }
+.ao-does { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; color: var(--muted); }
+.ao-act { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ao-said { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.ao-ft { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.ao-ft .sp { flex: 1; }
+.ao-ft .ao-ask { color: var(--text); font-weight: 600; }
+/* Remove in the quiet danger style, which is the header popouts' (`.hpop .hp-btn.dg`). */
+.ao-ft .hp-btn { font-size: 11.5px; padding: 2px 9px; border-radius: 5px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); flex: none; cursor: pointer; font-family: inherit; }
+.ao-ft .hp-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.ao-ft .hp-btn.dg { color: var(--block); border-color: color-mix(in srgb, var(--block) 45%, transparent); }
+.ao-ft .hp-btn.dg:hover:not(:disabled) { background: var(--block); color: var(--on-block); }
+.ao-ft .hp-btn:disabled { opacity: .5; cursor: default; }
+/* Adding one: the picker, then the ask. In the browser this is the board's
+   dialog; on the settings page it stands in the list's place, in the flow. */
+.ao-add .field:first-child { margin-top: 0; }
+.ao-refusal { margin: 12px 0 0; font-size: 12.5px; color: var(--text); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ao-refusal[hidden] { display: none; }
+/* No computer to add on: a line for each, where the picker would be. */
+.ao-cannot { display: grid; gap: 6px; }
+.ao-cannot .ao-refusal { margin: 0; }
+.ask-h { display: flex; gap: 12px; align-items: center; }
+.ask-h h3 { margin: 0; font-size: 15px; }
+.ask-by { font-size: 12px; color: var(--muted); }
+.ask .ask-sum { font-size: 13px; margin: 12px 0 0; }
+.ask .ao-does { color: var(--text); gap: 7px; font-size: 13px; }
+.ask .sec { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.ask .ao-f { font-size: 13px; }
+.set-addons .ao-add { margin-top: 10px; }
+/* The header's popout rows: the tile, then the name. */
+.hpop[data-kind="addons"] { width: 240px; }
+
+/* A view's window (/addon): the bar is the board's, the frame under it is the add-on's. */
+body.view-addon { margin: 0; height: 100vh; overflow: hidden; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font-family: var(--sans); }
+.vw-bar { display: flex; align-items: center; gap: 9px; height: 40px; flex: none; padding: 0 14px; background: var(--surface); border-bottom: 1px solid var(--border); box-sizing: border-box; }
+.vw-bar b { font-size: 14px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vw-bar .input { flex: none; max-width: 45%; }
+/* The link question and its two buttons stand on one baseline: centred each
+   on its own, the question's words sat higher than the buttons' words. */
+.vw-asks { display: flex; align-items: baseline; gap: 9px; flex: none; max-width: 70%; min-width: 0; }
+.vw-ask { font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vw-asks .btn { flex: none; }
+/* A state that heals by itself, said beside the name: the row's own line. */
+.vw-line { flex: none; max-width: 50%; font-size: 12px; color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vw-body { position: relative; flex: 1; min-height: 0; background: var(--bg); }
+.vw-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: var(--bg); }
+.vw-frame.under { visibility: hidden; }
+.vw-wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
+.vw-wait[hidden] { display: none; }
+/* `.lw-empty` is fixed over the whole window and takes no pointer: here it is
+   held under the bar, and its button is pressed. */
+.vw-body .lw-empty { position: absolute; inset: 0; background: var(--bg); }
+.vw-body .lw-empty .btn { pointer-events: auto; margin-top: 12px; }

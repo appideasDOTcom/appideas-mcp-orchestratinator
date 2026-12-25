@@ -33,16 +33,20 @@
 //   npm run test:addon-host
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
 
 // As every suite that starts a host: no tmux of the machine's, no probe of a real Claude Code.
 process.env.ORCH_TMUX = '/nonexistent/orch-suite-has-no-tmux';
 process.env.ORCH_CANARY = 'off';
 // And nothing this shell may carry about add-ons or an app: each host below is told its own.
 for (const k of ['ORCH_ADDONS_DIR', 'ORCH_ADDON_SECRETS', 'ORCH_ADDON_NODE', 'ORCH_HOST_SUPERVISOR', 'ORCH_TOKEN_WINS']) delete process.env[k];
+// Nor the public list: no host here fetches from it. Each one is given a
+// stand-in on 127.0.0.1 by name (startHost, and each Addons made below).
+for (const k of ['ORCH_ADDONS_LIST', 'ORCH_ADDON_FETCH_MS']) delete process.env[k];
 
 const PORT = Number(process.env.ADDON_HOST_TEST_PORT ?? 8943);
 const BOARD = `http://localhost:${PORT}`;
@@ -68,7 +72,8 @@ process.env.ORCH_CLAUDE_HOME = CLAUDE_HOME;
 const { validateManifest, saysOf, envOf, needsOf, hostOfSite, siteCovers } = await import('../host/addon-manifest.js');
 // How long a desk's first message waits for its add-ons' tools, short for the one row that waits it out (read once, when the module loads); the hosts below keep the real one.
 process.env.ORCH_ADDON_START_WAIT_MS = '400';
-const { seams, blanked, connectorCommand, deskServer, converse, Addons } = await import('../host/addons.js');
+const { seams, blanked, connectorCommand, deskServer, converse, Addons, LIST_BASE, ARCHIVE_MOST, FETCH_MS, FETCHED_KEEP_MS, listBase } = await import('../host/addons.js');
+const { packTgz } = await import('../host/addon-tar.js');
 delete process.env.ORCH_ADDON_START_WAIT_MS;
 const { fileStore, parentStore, openSecrets } = await import('../host/addon-secrets.js');
 const { agentArgs } = await import('../host/agent.js');
@@ -210,8 +215,10 @@ function fixture() {
     // server in them is there from the start, as Claude Code has them.
     `const given = []; { const i = argv.indexOf('--mcp-config'); if (i >= 0) for (let j = i + 1; j < argv.length && !argv[j].startsWith('--'); j++) given.push(argv[j]); }`,
     `const atStart = {}; for (const g of given) { try { Object.assign(atStart, (g.trim().startsWith('{') ? JSON.parse(g) : JSON.parse(fs.readFileSync(g, 'utf8'))).mcpServers || {}); } catch {} }`,
+    // Each file it was given, as it stood at this start: whose it was to read.
+    `const files = given.filter((g) => !g.trim().startsWith('{')).map((g) => { try { return { path: g, mode: fs.statSync(g).mode & 0o777, dir: fs.statSync(path.dirname(g)).mode & 0o777 }; } catch { return { path: g, mode: null, dir: null }; } });`,
     `let dynamic = {};`,
-    `fs.appendFileSync(STARTS, JSON.stringify({ pid: process.pid, cwd, argv, id, atStart: Object.keys(atStart), person: process.env.PERSON_SECRET ?? null, orch: Object.keys(process.env).filter((k) => k.startsWith('ORCH_')) }) + '\\n');`,
+    `fs.appendFileSync(STARTS, JSON.stringify({ pid: process.pid, cwd, argv, id, atStart: Object.keys(atStart), defs: atStart, files, person: process.env.PERSON_SECRET ?? null, orch: Object.keys(process.env).filter((k) => k.startsWith('ORCH_')) }) + '\\n');`,
     `const sdir = path.join(CLAUDE_HOME, 'sessions'); fs.mkdirSync(sdir, { recursive: true });`,
     `const sfile = path.join(sdir, process.pid + '.json');`,
     `fs.writeFileSync(sfile, JSON.stringify({ pid: process.pid, sessionId: id, cwd, kind: 'interactive', entrypoint: 'sdk-cli', startedAt: Date.now() }));`,
@@ -265,6 +272,8 @@ function fixture() {
     `  if (r.type !== 'user') return;`,
     `  msgs++;`,
     `  const text = typeof r.message?.content === 'string' ? r.message.content : '';`,
+    // Ended as a kill ends it, with its first message written and no \`init\` said.
+    `  if (text === 'LEAVE BEFORE INIT') leave(143);`,
     `  out({ type: 'command_lifecycle', command_uuid: r.uuid, state: 'queued' });`,
     `  taken.push(r.uuid);`,
     `  if (inTurn) { out({ type: 'user', uuid: r.uuid, isReplay: true, message: { role: 'user', content: text } }); said(text, 'OK ' + text); return; }`,
@@ -299,6 +308,85 @@ async function say(channel, agent, text, ms = 20000) {
 }
 const toolOf = (reply) => { try { return JSON.parse(String(reply).replace(/^TOOL /, '')); } catch { return null; } };
 
+/* ───────────── the stand-in list ───────────── */
+
+/**
+ * A stand-in for the public list on 127.0.0.1. `files` is address -> what
+ * is there: bytes (200, with their length); `{ status, location }`;
+ * `{ silent }` no answer; `{ half: bytes }` the headers and half the body,
+ * then nothing; `{ stream: n, every }` n bytes, 64 KB each `every` ms,
+ * until its reader goes. Every request is kept in `hits`, and how much of
+ * a stream was written before its reader went in `sent`.
+ */
+const lists = [];
+async function listServer() {
+  const l = { hits: [], files: new Map(), sent: 0, left: null };
+  const srv = createServer((req, res) => {
+    l.hits.push({ method: req.method, url: req.url, headers: req.headers });
+    const f = l.files.get(req.url);
+    const bin = { 'content-type': 'application/octet-stream' };
+    if (f === undefined) { res.writeHead(404); res.end('no'); return; }
+    if (Buffer.isBuffer(f)) { res.writeHead(200, { ...bin, 'content-length': f.length }); res.end(f); return; }
+    if (f.status) { res.writeHead(f.status, f.location ? { location: f.location } : {}); res.end(''); return; }
+    if (f.silent) return;
+    if (f.half) { res.writeHead(200, bin); res.write(f.half.subarray(0, f.half.length >> 1)); return; }
+    if (f.stream) {
+      res.writeHead(200, bin);
+      let left = f.stream;
+      let closed = false;
+      l.sent = 0; l.left = null;
+      res.on('close', () => { closed = true; l.left = left; });
+      const tick = () => {
+        if (closed) return;
+        if (left <= 0) { res.end(); return; }
+        const n = Math.min(65536, left);
+        res.write(Buffer.alloc(n, 0x61));
+        left -= n; l.sent += n;
+        setTimeout(tick, f.every ?? 5);
+      };
+      tick();
+    }
+  });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  l.base = `http://127.0.0.1:${srv.address().port}`;
+  l.close = () => new Promise((ok) => { srv.closeAllConnections(); srv.close(ok); });
+  lists.push(l);
+  return l;
+}
+const sumOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
+/** The sample fixture as the list's tools pack it: its four files, a LICENSE and a README, in a folder named for its id. */
+const packed = (version = '1.0.0', { over = {}, folder = 'sample', drop = [] } = {}) => {
+  const fx = (name) => readFileSync(`${FIXTURES}/sample/${name}`);
+  const files = [
+    { name: 'addon.json', data: Buffer.from(`${JSON.stringify({ ...JSON.parse(fx('addon.json')), version, ...over }, null, 2)}\n`) },
+    ...['connector.js', 'icon.svg', 'view.html'].map((name) => ({ name, data: fx(name) })),
+    { name: 'LICENSE', data: Buffer.from('GPL-3.0-only\n') }, { name: 'README.md', data: Buffer.from('# Sample\n') },
+  ].filter((f) => !drop.includes(f.name));
+  return { files, bytes: packTgz(files, folder) };
+};
+/** What the board says of an archive: the four words a host is told. */
+const entryFor = (bytes, id = 'sample', version = '1.0.0') => ({ id, version, size: bytes.length, sha256: sumOf(bytes) });
+const archiveAt = (id = 'sample', version = '1.0.0') => `/add-ons/${id}/${id}-${version}.tgz`;
+/** A gzipped tar the list's packer would never write: entries as given, whatever they are (`type` 2 a link, 5 a folder). */
+function rawTgz(entries) {
+  const blocks = [];
+  for (const { path, data = Buffer.alloc(0), type = '0', link = '' } of entries) {
+    const h = Buffer.alloc(512);
+    const put = (at, len, text) => h.write(text, at, len, 'latin1');
+    put(0, 100, path); put(100, 8, '0000644\0'); put(108, 8, '0000000\0'); put(116, 8, '0000000\0');
+    put(124, 12, `${data.length.toString(8).padStart(11, '0')}\0`); put(136, 12, `${'0'.repeat(11)}\0`);
+    put(156, 1, type); if (link) put(157, 100, link); put(257, 6, 'ustar\0'); put(263, 2, '00');
+    let sum = 0;
+    for (let i = 0; i < 512; i++) sum += i >= 148 && i < 156 ? 32 : h[i];
+    put(148, 8, `${sum.toString(8).padStart(6, '0')}\0 `);
+    blocks.push(h, data, Buffer.alloc((512 - (data.length % 512)) % 512));
+  }
+  blocks.push(Buffer.alloc(1024));
+  return gzipSync(Buffer.concat(blocks));
+}
+// The list every real host below is given, by name.
+const LIST = await listServer();
+
 /* ───────────── a host ───────────── */
 
 const hosts = [];
@@ -318,6 +406,7 @@ function startHost(id, env = {}, { ipc = false } = {}) {
       // How close before a sync was made an add may have finished and still
       // not be known to it (2 s on a real board, whose times are a second coarse).
       ORCH_ADDON_NEW_MS: '300',
+      ORCH_ADDONS_LIST: LIST.base,
       ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe', ...(ipc ? ['ipc'] : [])],
@@ -347,6 +436,7 @@ const tidy = () => {
   // Only what this run started: each stand-in wrote its own pid.
   for (const s of existsSync(STARTS) ? starts() : []) { try { process.kill(s.pid, 'SIGKILL'); } catch { /* gone */ } }
   try { server.close(); } catch { /* not listening */ }
+  for (const l of lists) l.close().catch(() => {});
   rmSync(FIX, { recursive: true, force: true });
 };
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { tidy(); console.log(`\naddon-host: interrupted by ${sig}; its hosts and stand-ins are gone`); process.exit(130); });
@@ -537,6 +627,87 @@ try {
     quiet.deskUp({ label: 'x', channel: 'fl-a', proc: idle }, idle);
     await sleep(50);
     assert(!sent.some((s) => s.idle) && !existsSync(`${FIX}/unit-none`), 'with no add-on, a start asks nothing of its Claude Code and makes nothing');
+    // A desk whose Claude Code was up before any add-on was added, and has
+    // been written nothing since (the desktop app's walk on 2.1.357: up at
+    // :39, added :39, its key set and "checked, ok" at :51, handed nothing
+    // until its first message at :01, whose turn then had no tool). The
+    // check that says ok is what makes it one a desk is handed, so that is
+    // when every running desk is looked at, this one included.
+    {
+      mkdirSync(`${FIX}/unit-early`);
+      const evs2 = [];
+      const shim2 = { ...shim, desks: new Map(), later: [], emit: (e) => evs2.push(e) };
+      const ad2 = new Addons(shim2, { env: {}, dataDir: `${FIX}/unit-early` });
+      const did2 = async (op, p = {}) => { const req = randomUUID(); await ad2.work({ payload: { req, op, ...p } }); return until(() => evs2.find((e) => e.req === req)); };
+      const sent2 = [];
+      const early = { alive: true, control: async (subtype, fields) => { sent2.push({ subtype, ...fields, okSaid: evs2.some((e) => e.type === 'addon-state' && e.state.code === 'ok') }); return { ok: true, response: { added: [], removed: [], errors: {} } }; } };
+      const desk2 = { label: 'fl-a/early', channel: 'fl-a', proc: early };
+      shim2.desks.set('fl-a|early', desk2);
+      await ad2.deskStarted(desk2, early);
+      await did2('add', { path: `${FIXTURES}/sample` });
+      await did2('sync', { addons: [row('sample')] });
+      eq(sent2, [], '(the fixture: a desk started with no add-on, then one added that still wants its key: nothing was asked of its Claude Code)');
+      await did2('secret', { id: 'sample', keys: ['key'], take: 'once' });
+      await until(() => evs2.findLast((e) => e.type === 'addon-state')?.state.code === 'ok');
+      await until(() => sent2.length > 0, 3000);
+      eq(sent2.map((x) => [x.subtype, Object.keys(x.servers ?? {}), x.okSaid]), [['mcp_set_servers', ['addon-sample'], true]], 'a desk that was up before the add-on was added is handed its tools when its first check says ok, with no message in between');
+      await did2('remove', { id: 'sample' });
+    }
+
+    // A rename's renew and an add-on's hand-over, each with what the other
+    // gave: the real Desk and the real Addons on one Claude Code that is
+    // only what the two call. `mcp_set_servers` replaces every server given
+    // by it, so either one sent alone takes the other's away.
+    const { Desk, askSummary } = await import('../host/desk.js');
+    // What a permission says of an add-on's tool. Claude Code sends the
+    // tool's title and no description (read on 2.1.357), so without its
+    // arguments the prompt was the word "Echo".
+    eq(askSummary({ tool: 'mcp__addon-sample__echo', title: 'Echo', input: { text: 'hi' } }), 'Echo: text: "hi"', 'a permission for an add-on\'s tool says its arguments');
+    eq(askSummary({ tool: 'mcp__addon-jira__add_comment', title: 'Add a comment', input: { issue: 'OPS-7', body: 'one\ntwo', notify: false, path: '/x' } }), 'Add a comment: issue: "OPS-7", body: "one\\ntwo", notify: false, path: "/x"', 'all of them, in one line, and not only one it knows by name');
+    eq([askSummary({ tool: 'mcp__addon-sample__whoami', title: 'Who am I', input: {} }), askSummary({ tool: 'mcp__addon-sample__whoami', input: {}, description: 'Says who' })], ['Who am I', 'mcp__addon-sample__whoami: Says who'], 'one with no arguments says its name, and a description when it has one');
+    eq(askSummary({ tool: 'mcp__addon-sample__echo', title: 'Echo', input: { text: 'x'.repeat(400) } }).length, 'Echo: '.length + 300, 'cut at 300 characters, as a command is');
+    eq([askSummary({ tool: 'Bash', input: { command: 'ls -la\nrm x', description: 'List' } }), askSummary({ tool: 'Read', input: { file_path: '/a/b', limit: 5 } }), askSummary({ tool: 'Task', input: { prompt: 'p' }, description: 'Look' })], ['Bash: ls -la', 'Read: /a/b', 'Task: Look'], 'any other tool reads as it did');
+    const BINDING = `${FIX}/unit-seat.mcp.json`;
+    const boardDef = { type: 'http', url: 'http://localhost:1/mcp', headers: { 'X-Channel': 'fl-a', 'X-Agent': 'renamed' } };
+    writeFileSync(BINDING, JSON.stringify({ mcpServers: { orchestratinator: boardDef } }));
+    shim.seatConfig = () => BINDING;
+    const rsent = [];
+    // Started with a binding file as fl-a/seat (a seat, or a folder inside a repository), and renamed since.
+    const rproc = { alive: true, speaksAs: { channel: 'fl-a', agent: 'seat', config: true }, control: async (subtype, fields) => { rsent.push({ subtype, ...fields }); return { ok: true, response: { added: [], removed: [], errors: {} } }; } };
+    const rdesk = new Desk(shim, { channel: 'fl-a', agent: 'renamed', cwd: FIX });
+    rdesk.proc = rproc;
+    shim.desks.set('fl-a|renamed', rdesk);
+    await did('sync', { addons: [row('sample')] });
+    await ad.deskStarted(rdesk, rproc);
+    eq(rsent.map((x) => [x.subtype, Object.keys(x.servers ?? {})]), [['mcp_set_servers', ['addon-sample']]], '(the fixture: a desk started with a binding file is handed its add-on\'s server)');
+    const handed = rsent[0]?.servers?.['addon-sample'];
+    // The fallback's file for a start (startConfig), by itself: where it
+    // cannot be written, and in a folder that was there for anyone to read.
+    ad.byRestart = shim.claudeVersion;
+    const STARTS_AT = `${FIX}/unit-host/addon-starts`;
+    writeFileSync(STARTS_AT, 'a file where the folder would go');
+    const without = await ad.startConfig(rdesk);
+    rmSync(STARTS_AT);
+    mkdirSync(STARTS_AT);
+    chmodSync(STARTS_AT, 0o755);
+    const withFile = await ad.startConfig(rdesk);
+    ad.byRestart = null;
+    eq([without?.path, without?.servers, without?.key === withFile?.key && typeof without?.key === 'string'], [null, {}, true],
+      'in the fallback, a start whose file cannot be written goes without its add-ons\' tools, and counts as holding them: it is not ended for them after every turn');
+    // Read so that a start given something other than a file is a red row here, not the end of the run.
+    const modeOf = (f) => { try { return (statSync(f).mode & 0o777).toString(8); } catch { return null; } };
+    const inFile = (() => { try { return JSON.parse(readFileSync(withFile.path, 'utf8')).mcpServers; } catch { return null; } })();
+    if (process.platform !== 'win32') eq([modeOf(withFile?.path), modeOf(STARTS_AT)], ['600', '700'], 'a folder that was there for others to read is made the person\'s alone before the file goes in');
+    eq([inFile, withFile?.servers], [{ 'addon-sample': handed }, { 'addon-sample': handed }], 'the file holds what a hand-over would have sent');
+    ad.dropStart(withFile?.path ?? STARTS_AT);
+    eq(existsSync(STARTS_AT), false, 'and goes, its folder with it');
+    eq(await rdesk.renew(), { ok: true, done: true }, 'renamed, its Claude Code is given the board\'s server again');
+    eq([rsent.length, Object.keys(rsent[1]?.servers ?? {}).sort(), rsent[1]?.servers?.orchestratinator, rsent[1]?.servers?.['addon-sample']], [2, ['addon-sample', 'orchestratinator'], boardDef, handed],
+      'a rename\'s renew sends the add-ons\' servers with the board\'s own, as they were handed: they survive it');
+    await did('sync', { addons: [row('sample', { on: false })] });
+    await until(() => rsent.length === 3, 5000);
+    eq(rsent[2]?.servers, { orchestratinator: boardDef }, 'and an add-on\'s hand-over after that sends the board\'s server as the renew gave it: it survives that');
+    shim.desks.delete('fl-a|renamed');
     await did('remove', { id: 'sample' });
     eq(readdirSync(`${FIX}/unit-host`), [], 'and the last one removed leaves the host\'s folder as it was');
   }
@@ -544,6 +715,224 @@ try {
   await new Promise((ok) => server.listen(PORT, 'localhost', ok));
 
   /* ───────────── a host that was told nothing, and nothing added ───────────── */
+
+  console.log('\nfrom the public list: where it is');
+  {
+    eq([LIST_BASE, ARCHIVE_MOST, FETCH_MS, FETCHED_KEEP_MS], ['https://raw.githubusercontent.com/appideasDOTcom/orchestratinator-add-ons/main', 4 * 1024 * 1024, 30000, 24 * 60 * 60 * 1000], 'one address in the code; 4 MB and 30 s at most; a fetched folder kept a day');
+    eq([listBase({}), listBase({ ORCH_ADDONS_LIST: 'http://127.0.0.1:9000/' }), listBase({ ORCH_ADDONS_LIST: 'https://lists.example.com/mine' })], [LIST_BASE, 'http://127.0.0.1:9000', 'https://lists.example.com/mine'], 'ORCH_ADDONS_LIST in the host\'s own environment replaces it');
+    eq(['http://localhost:9000', 'http://10.0.0.5:9000', 'http://lists.example.com', 'ftp://127.0.0.1/x', 'file:///etc', 'https://u:p@lists.example.com', 'https://lists.example.com/?to=x', 'nowhere'].map((v) => listBase({ ORCH_ADDONS_LIST: v })), Array(8).fill(null), 'anything but https is taken only for 127.0.0.1; an address not taken is no list, never the public one');
+  }
+
+  console.log('\nfrom the public list: a good archive, fetched and read');
+  {
+    const A = await listServer();
+    const DECOY = await listServer();
+    const UNIT = `${FIX}/unit-list`;
+    const FETCHED = `${UNIT}/addon-fetched`;
+    const evs = [];
+    const shim = { cfg: { hostId: 'unit-list' }, claudeVersion: '2.1.357', later: [], desks: new Map(), emit: (e) => evs.push(e), request: async () => ({ ok: true, id: 'sample', values: { key: SECRET } }) };
+    const opts = { env: { ORCH_ADDONS_LIST: A.base, ORCH_ADDON_FETCH_MS: '600' }, dataDir: UNIT };
+    mkdirSync(UNIT);
+    let ad = new Addons(shim, opts);
+    // (a folder that is not there reads as null, so a row about one is red and the rows after it still run)
+    const ls = (d) => { try { return readdirSync(d).sort(); } catch { return null; } };
+    const modeOf = (f) => { try { return mode(f); } catch { return null; } };
+    const sourceJson = () => { try { return JSON.parse(readFileSync(`${UNIT}/addons/sample/source.json`, 'utf8')); } catch { return null; } };
+    const did = async (op, p = {}, on = ad) => { const req = randomUUID(); await on.work({ payload: { req, op, ...p } }); return until(() => evs.find((e) => e.req === req)); };
+    const v1 = packed('1.0.0');
+    const E1 = entryFor(v1.bytes);
+    A.files.set(archiveAt(), v1.bytes);
+    DECOY.files.set(archiveAt(), v1.bytes);
+    eq([ad.capable(), ad.listCapable(), ls(UNIT), A.hits.length], [true, true, [], 0], 'a host that can says so, and has made nothing and fetched nothing for it');
+
+    const r = await did('read', { list: E1 });
+    eq([r?.type, r?.op, r?.ok, r?.manifest?.id, r?.manifest?.version, r?.source], ['addon', 'read', true, 'sample', '1.0.0', 'list:sample'], 'read with `list` is answered as a folder\'s read is, its source `list:<id>`');
+    eq([typeof r.icon === 'string' && r.icon.startsWith('<svg'), Object.keys(r.sizes ?? {}).sort(), 'view' in r], [true, ['connector', 'icon', 'view'], false], 'with its icon and its files\' sizes, and no view\'s text');
+    const hit = A.hits[0];
+    const HOSTPKG = JSON.parse(readFileSync('host/package.json', 'utf8'));
+    eq([A.hits.length, hit?.method, hit?.url, hit?.headers['user-agent']], [1, 'GET', '/add-ons/sample/sample-1.0.0.tgz', `appideas-orchestratinator/${HOSTPKG.version}`], 'one GET of <base>/add-ons/<id>/<id>-<version>.tgz, as the version that asks');
+    eq(Object.keys(hit.headers).filter((k) => !['host', 'connection', 'user-agent', 'accept', 'accept-language', 'accept-encoding', 'sec-fetch-mode'].includes(k)), [], 'and nothing sent with it but what any fetch sends');
+    eq([modeOf(FETCHED), modeOf(`${FETCHED}/sample-1.0.0`), ls(`${FETCHED}/sample-1.0.0`), [...new Set((ls(`${FETCHED}/sample-1.0.0`) ?? []).map((n) => modeOf(`${FETCHED}/sample-1.0.0/${n}`)))]], ['700', '700', ['LICENSE', 'README.md', 'addon.json', 'connector.js', 'icon.svg', 'view.html'], ['600']],
+      'unpacked into <state>/addon-fetched/<id>-<version>, 0700, its files 0600');
+    assert(v1.files.every((f) => { try { return readFileSync(`${FETCHED}/sample-1.0.0/${f.name}`).equals(f.data); } catch { return false; } }), 'each file as the archive holds it, byte for byte');
+    assert(!existsSync(`${UNIT}/addons`), 'and nothing is copied into the host\'s add-ons: that is the Add');
+
+    console.log('\nfrom the public list: no address from the work is ever used');
+    {
+      const n = A.hits.length;
+      const evil = `${DECOY.base}${archiveAt()}`;
+      const r2 = await did('read', { url: evil, base: DECOY.base, path: evil, list: { ...E1, url: evil, base: DECOY.base, archive: evil, path: `${DECOY.base}/add-ons/sample`, href: evil, host: new URL(DECOY.base).host } });
+      eq([r2?.ok, A.hits.slice(n).map((x) => x.url), DECOY.hits.length], [true, ['/add-ons/sample/sample-1.0.0.tgz'], 0], 'a `list` that also names another address, in six fields and beside it: the host fetched from its own base alone, and that address was never asked');
+      for (const [what, list] of [
+        ['an id that climbs', { ...E1, id: '../../sample' }], ['an id that is an address', { ...E1, id: `${DECOY.base}/x` }], ['a version with a path in it', { ...E1, version: '1.0.0/../../../x' }], ['a version that is not one', { ...E1, version: 'latest' }],
+        ['a size past 4 MB', { ...E1, size: ARCHIVE_MOST + 1 }], ['a size of none', { ...E1, size: 0 }], ['a size that is text', { ...E1, size: String(E1.size) }], ['a sum that is not one', { ...E1, sha256: 'zz' }], ['a sum in capitals', { ...E1, sha256: E1.sha256.toUpperCase() }],
+        ['no entry at all', null], ['an address in place of an entry', evil],
+      ]) {
+        const m = A.hits.length;
+        const no = await did('read', { list });
+        eq([no?.ok, no?.error, A.hits.length - m, DECOY.hits.length], [false, 'addon_invalid', 0, 0], `${what}: addon_invalid, and nothing is fetched`);
+      }
+      eq(ls(FETCHED), ['sample-1.0.0'], 'and nothing was written anywhere but the one folder');
+    }
+
+    console.log('\nfrom the public list: an archive that is not what the list says');
+    const gone = () => !ls(FETCHED)?.length;
+    {
+      await did('read', { list: E1 });
+      ad.dropFetched('sample-1.0.0');
+      assert(gone(), '(no fetched folder stands)');
+      for (const [what, list, words] of [
+        ['a byte fewer than the list says', { ...E1, size: E1.size + 1 }, /is \d+ bytes and the list gives \d+/],
+        ['a byte more than the list says', { ...E1, size: E1.size - 1 }, /larger than the \d+ bytes the list gives/],
+        ['another sha256 than the list says', { ...E1, sha256: E1.sha256.replace(/^./, (c) => (c === '0' ? '1' : '0')) }, /does not have the sha256 the list gives/],
+      ]) {
+        const no = await did('read', { list });
+        assert(no?.ok === false && no.error === 'list_mismatch' && words.test(no.detail ?? '') && gone(), `${what}: list_mismatch, and nothing is unpacked`, no);
+      }
+      // What the reader of the list's own tools refuses, each by name.
+      const file = (name, text = 'x') => ({ path: `sample/${name}`, data: Buffer.from(text) });
+      const man = { path: 'sample/addon.json', data: v1.files[0].data };
+      const bad = [
+        ['a link inside', rawTgz([man, { path: 'sample/view.html', type: '2', link: '/etc/passwd' }]), 'addon_invalid', /not a plain file \(.*\)\.$/],
+        ['a hard link inside', rawTgz([man, { path: 'sample/view.html', type: '1', link: 'sample/addon.json' }]), 'addon_invalid', /not a plain file \(.*\)\.$/],
+        ['a folder inside', rawTgz([man, { path: 'sample/lib/', type: '5' }]), 'addon_invalid', /not a plain file \(.*\)\.$/],
+        ['a file a level down', rawTgz([man, file('lib/x.js')]), 'addon_invalid', /not a name a file in an add-on can have/],
+        ['a name that climbs', rawTgz([man, { path: 'sample/../../x.js', data: Buffer.from('x') }]), 'addon_invalid', /not a name a file in an add-on can have/],
+        ['a file outside any folder', rawTgz([{ path: 'addon.json', data: man.data }]), 'addon_invalid', /not inside a folder named for the add-on\.$/],
+        ['two folders', rawTgz([man, { path: 'other/connector.js', data: Buffer.from('x') }]), 'addon_invalid', /holds two folders, sample and other/],
+        ['a seventh file', rawTgz([man, ...['a.js', 'b.js', 'c.js', 'd.js', 'e.js', 'f.js'].map((n) => file(n))]), 'addon_invalid', /more than 6 files/],
+        ['a file twice', rawTgz([man, file('a.js'), file('A.js')]), 'addon_invalid', /twice/],
+        ['bytes that are no archive', Buffer.from('not a gzip file at all'), 'addon_invalid', /not a gzip file/],
+        ['an archive cut short', gzipSync(Buffer.concat([Buffer.alloc(512, 1)])), 'addon_invalid', /damaged|ends in the middle/],
+        ['a folder named for another add-on', packed('1.0.0', { folder: 'other' }).bytes, 'addon_invalid', /unpacks to a folder named other, not sample/],
+        ['no addon.json in it', packed('1.0.0', { drop: ['addon.json'] }).bytes, 'addon_invalid', /no addon\.json/],
+        ['a manifest that is not in order', packed('1.0.0', { over: { name: 'x'.repeat(30) } }).bytes, 'addon_invalid', /name is longer than 24/],
+        ['a file its manifest names and it does not hold', packed('1.0.0', { drop: ['view.html'] }).bytes, 'addon_invalid', /view\.html, is not in the folder/],
+        ['a manifest of another version than the list\'s', packed('2.0.0').bytes, 'list_mismatch', /is sample 2\.0\.0, and the list gives sample 1\.0\.0/],
+        ['a manifest of another id than the list\'s', packed('1.0.0', { over: { id: 'other' } }).bytes, 'list_mismatch', /is other 1\.0\.0/],
+      ];
+      for (const [what, bytes, error, words] of bad) {
+        A.files.set(archiveAt(), bytes);
+        const no = await did('read', { list: entryFor(bytes) });
+        assert(no?.ok === false && no.error === error && words.test(no.detail ?? '') && gone(), `${what}, its size and sum the list's own: ${error}, and no folder is left`, no);
+      }
+      A.files.set(archiveAt(), v1.bytes);
+      eq([existsSync('/x.js'), existsSync(`${UNIT}/x.js`), existsSync(`${FIX}/x.js`)], [false, false, false], 'and nothing was written outside it');
+    }
+
+    console.log('\nfrom the public list: its limits on bytes and on time');
+    {
+      // 5 MB where the list says a few KB: read no further than the list's size.
+      A.files.set(archiveAt(), { stream: 5 * 1024 * 1024, every: 10 });
+      let t0 = Date.now();
+      const big = await did('read', { list: E1 });
+      await until(() => A.left !== null, 3000);
+      assert(big?.ok === false && big.error === 'list_mismatch' && /larger than/.test(big.detail ?? '') && A.sent < 5 * 1024 * 1024 && A.left > 0 && gone(), 'a 5 MB body for an entry of a few KB is cut off at the entry\'s size: list_mismatch, with most of it never sent', { big, sent: A.sent, left: A.left, ms: Date.now() - t0 });
+      // And at the cap, for an entry that says the most there is.
+      A.files.set(archiveAt(), { stream: 5 * 1024 * 1024, every: 2 });
+      const capped = await did('read', { list: { ...E1, size: ARCHIVE_MOST } });
+      await until(() => A.left !== null, 3000);
+      assert(capped?.ok === false && capped.error === 'list_mismatch' && A.sent < 5 * 1024 * 1024 && A.left > 0, 'and for an entry of 4 MB, at 4 MB', { capped, sent: A.sent, left: A.left });
+      // 30 s when it ships; 600 ms for these two.
+      for (const [what, at] of [['begins and stops', { half: v1.bytes }], ['never answers', { silent: true }]]) {
+        A.files.set(archiveAt(), at);
+        t0 = Date.now();
+        const slow = await did('read', { list: E1 });
+        const took = Date.now() - t0;
+        assert(slow?.ok === false && slow.error === 'list_unreachable' && /did not answer within 0\.6 seconds/.test(slow.detail ?? '') && took >= 550 && took < 5000 && gone(), `a list that ${what} is given up at the limit: list_unreachable`, { slow, took });
+      }
+      // A slow fetch holds nothing else of add-ons.
+      const order = [];
+      const slowly = did('read', { list: E1 }).then(() => order.push('read'));
+      const synced = did('sync', { addons: [] }).then(() => order.push('sync'));
+      await Promise.all([slowly, synced]);
+      eq(order, ['sync', 'read'], 'while one is being fetched, a sync is answered without waiting for it');
+      for (const status of [301, 302, 307, 308]) {
+        A.files.set(archiveAt(), { status, location: `${DECOY.base}${archiveAt()}` });
+        const no = await did('read', { list: E1 });
+        assert(no?.ok === false && no.error === 'list_unreachable' && new RegExp(`redirect \\(${status}\\)`).test(no.detail ?? '') && DECOY.hits.length === 0 && gone(), `a ${status} to another address is not followed: list_unreachable, and that address is never asked`, { no, decoy: DECOY.hits.length });
+      }
+      A.files.delete(archiveAt());
+      const missing = await did('read', { list: E1 });
+      assert(missing?.ok === false && missing.error === 'list_unreachable' && /answered 404/.test(missing.detail ?? ''), 'an archive that is not there: list_unreachable, with what the list answered', missing);
+      const dead = await listServer();
+      await dead.close();
+      const off = new Addons(shim, { env: { ORCH_ADDONS_LIST: dead.base }, dataDir: `${FIX}/unit-list-off` });
+      const none = await did('read', { list: E1 }, off);
+      assert(none?.ok === false && none.error === 'list_unreachable' && /could not be reached \(ECONNREFUSED\)/.test(none.detail ?? ''), 'nothing answering at the address: list_unreachable', none);
+      const m = A.hits.length;
+      const untaken = await did('read', { list: E1 }, new Addons(shim, { env: { ORCH_ADDONS_LIST: A.base.replace('127.0.0.1', 'localhost') }, dataDir: `${FIX}/unit-list-off` }));
+      eq([untaken?.error, A.hits.length - m], ['list_unreachable', 0], 'an address that is not taken: list_unreachable, and nothing is fetched from it or from the public list');
+      const port = fakePort();
+      mkdirSync(`${FIX}/unit-list-named`);
+      const homeless = new Addons(shim, { env: { ORCH_ADDONS_LIST: A.base, ORCH_ADDONS_DIR: `${FIX}/unit-list-named`, ORCH_ADDON_SECRETS: 'parent', ORCH_ADDON_NODE: process.execPath }, port });
+      eq([homeless.capable(), homeless.listCapable(), (await did('read', { list: E1 }, homeless))?.error], [true, false, 'addon_host_cannot'], 'a host with no folder of its own runs add-ons and does not say `addons_list`; asked anyway, it answers that it cannot');
+      A.files.set(archiveAt(), v1.bytes);
+    }
+
+    console.log('\nfrom the public list: adding it');
+    {
+      const early = await did('add', { list: E1, expect_id: 'sample' });
+      assert(early?.ok === false && early.error === 'addon_changed' && !existsSync(`${UNIT}/addons`), 'an add of one that is not held here is addon_changed, and fetches nothing', early);
+      await did('read', { list: E1 });
+      const n = A.hits.length;
+      const other = await did('add', { list: { ...E1, sha256: 'f'.repeat(64) }, expect_id: 'sample' });
+      eq([other?.ok, other?.error], [false, 'addon_changed'], 'nor is one held to another sum than the one asked for');
+      const a = await did('add', { list: { ...E1, url: `${DECOY.base}${archiveAt()}` }, expect_id: 'sample' });
+      eq([a?.ok, a?.manifest?.version, a?.source, a?.same_source, a?.dropped, A.hits.length - n, DECOY.hits.length], [true, '1.0.0', 'list:sample', false, [], 0, 0], 'add with `list` copies the fetched folder in: its source `list:<id>`, and nothing is fetched for it');
+      eq(ls(`${UNIT}/addons/sample`), ['addon.json', 'connector.js', 'icon.svg', 'source.json', 'view.html'], 'the host\'s copy holds the files the manifest names and source.json: the LICENSE and README stay behind');
+      eq(sourceJson(), { list: 'sample', version: '1.0.0', sha256: E1.sha256 }, 'source.json is { list, version, sha256 }');
+      eq([existsSync(FETCHED), ad.fetched.size], [false, 0], 'and the fetched folder is gone after the add, with the folder that held it');
+      const twice = await did('add', { list: E1, expect_id: 'sample' });
+      eq(twice?.error, 'addon_changed', 'so a second add of it, with no read between, is addon_changed');
+
+      // A later version from the list is the same source; a folder is not; and the list after a folder is not.
+      await did('sync', { addons: [row('sample')] });
+      const save = async () => { const s2 = await did('secret', { id: 'sample', keys: ['key'], take: 'once' }); return [s2?.ok, (await ad.secrets.get('sample', 'key')).value]; };
+      eq(await save(), [true, SECRET], '(a sensitive value is saved)');
+      const v11 = packed('1.1.0');
+      const E11 = entryFor(v11.bytes, 'sample', '1.1.0');
+      A.files.set(archiveAt('sample', '1.1.0'), v11.bytes);
+      await did('read', { list: E11 });
+      let up = await did('add', { list: E11, expect_id: 'sample' });
+      eq([up?.ok, up?.manifest?.version, up?.same_source, up?.dropped, (await ad.secrets.get('sample', 'key')).value], [true, '1.1.0', true, [], SECRET], 'a later version from the list: the same source, and the saved value is kept');
+      eq(sourceJson(), { list: 'sample', version: '1.1.0', sha256: E11.sha256 }, 'its source.json names the new version');
+      up = await did('add', { path: `${FIXTURES}/sample`, expect_id: 'sample' });
+      eq([up?.ok, up?.same_source, up?.dropped, (await ad.secrets.get('sample', 'key')).value ?? null, typeof sourceJson()?.path], [true, false, ['key'], null, 'string'], 'the same id from a folder: another source, and the value is forgotten');
+      eq(await save(), [true, SECRET], '(saved again)');
+      await did('read', { list: E11 });
+      up = await did('add', { list: E11, expect_id: 'sample' });
+      eq([up?.ok, up?.same_source, up?.dropped, (await ad.secrets.get('sample', 'key')).value ?? null], [true, false, ['key'], null], 'and the other way round: the list\'s after a folder\'s is another source too');
+      // A source.json that names another add-on's list entry is no source at all.
+      writeFileSync(`${UNIT}/addons/sample/source.json`, JSON.stringify({ list: 'other', version: '1.1.0', sha256: E11.sha256 }));
+      eq(ad.sourceOf('sample'), null, 'a source.json that names another id\'s entry is not this one\'s source');
+    }
+
+    console.log('\nfrom the public list: a fetched folder that is never added');
+    {
+      const now = Date.now();
+      await did('read', { list: E1 });
+      assert(existsSync(`${FETCHED}/sample-1.0.0`), '(one is fetched and not added)');
+      eq([ad.sweepFetched(now + FETCHED_KEEP_MS - 60_000), existsSync(`${FETCHED}/sample-1.0.0`)], [0, true], 'a minute short of a day on, it is still there');
+      eq([ad.sweepFetched(now + FETCHED_KEEP_MS + 60_000), existsSync(FETCHED)], [1, false], 'a day on, it is gone, and the folder that held it');
+      eq((await did('add', { list: E1, expect_id: 'sample' }))?.error, 'addon_changed', 'and an add of it is addon_changed');
+      // The look that finds it: each registration's.
+      await did('read', { list: E1 });
+      if (ad.fetched.get('sample-1.0.0')) ad.fetched.get('sample-1.0.0').at -= FETCHED_KEEP_MS;
+      ad.beat();
+      await ad.queue;
+      eq([existsSync(FETCHED), ad.fetched.size], [false, 0], 'the host looks at each registration: one a day old goes then');
+      // And a new run of the host: whatever an earlier run left.
+      await did('read', { list: E1 });
+      mkdirSync(`${FETCHED}/.sample-9.9.9.half`, { recursive: true, mode: 0o700 });
+      writeFileSync(`${FETCHED}/.sample-9.9.9.half/connector.js`, 'left by a host that was killed');
+      eq(ls(FETCHED), ['.sample-9.9.9.half', 'sample-1.0.0'], '(a fetched folder and a half-written one stand)');
+      ad = new Addons(shim, opts);
+      eq([existsSync(FETCHED), (await did('add', { list: E1, expect_id: 'sample' }))?.error], [false, 'addon_changed'], 'a host that starts removes them all, and adds nothing an earlier run fetched');
+    }
+    await A.close();
+    await DECOY.close();
+  }
 
   console.log('\nwith no add-on added');
   // A host with a seam missing first: its registration is what a host said before add-ons.
@@ -565,11 +954,13 @@ try {
   h = startHost(HOST);
   const first = await registered(HOST);
   eq(first?.addons, 1, 'a host that has all three says `addons: 1` at registration');
-  eq(Object.keys(first ?? {}).filter((k) => !(k in bare)), ['addons'], 'and that one field is all its registration has over a host without');
+  eq([first?.addons_list, 'addons_list' in bare], [1, false], 'and `addons_list: 1`: it also fetches from the public list; a host that runs no add-ons says neither');
+  eq(Object.keys(first ?? {}).filter((k) => !(k in bare)), ['addons', 'addons_list'], 'and those two fields are all its registration has over a host without');
   eq(Object.keys(bare).filter((k) => !(k in (first ?? {}))), [], 'with nothing taken away');
   eq(await say('fl-a', 'ada', 'hello'), 'OK hello', 'a desk takes a message and answers');
   await sleep(1200);
   eq(readdirSync(DATA).filter((n) => /addon/i.test(n)), [], 'no folder and no file of add-ons is made beside the host\'s config');
+  eq(LIST.hits, [], 'and the list is asked nothing');
   eq(setsTo(ALPHA), [], 'the desk\'s Claude Code is sent no mcp_set_servers');
   eq(board.events.filter((e) => e.host_id === HOST && (e.type === 'addon' || e.type === 'addon-state')), [], 'the board is sent no add-on event');
   eq(board.secretAsks, [], 'and asked for no secret');
@@ -905,12 +1296,36 @@ try {
     const t = toolOf(await say('fl-a', 'ada', 'USE addon-sample echo {"text":"again"}', 30000));
     const now = procOf(ALPHA);
     assert(now.pid !== was.pid && now.argv.includes('--resume') && now.argv[now.argv.indexOf('--resume') + 1] === was.id, 'the next message resumes the same conversation in a new process', now.argv);
+    // Its add-ons' servers are in a file of the host's own, and the command
+    // line has that file's path: anything on a command line is read by
+    // every program that runs ps, and a server's env holds the settings.
     const cfg = now.argv[now.argv.indexOf('--mcp-config') + 1];
-    assert(now.argv.includes('--mcp-config') && cfg?.trim().startsWith('{') && Object.keys(JSON.parse(cfg).mcpServers).sort().join() === 'addon-sample', 'started with --mcp-config as JSON text naming the servers of the add-ons on its floor now', cfg?.slice(0, 80));
-    eq(JSON.parse(cfg).mcpServers['addon-sample'].env, { SAMPLE_GREETING: 'Hi', SAMPLE_KEY: SECRET }, 'with its settings');
+    const STARTS_DIR = `${FIX}/hostdata/addon-starts`;
+    assert(now.argv.includes('--mcp-config') && dirname(cfg ?? '') === STARTS_DIR && now.files?.length === 1 && now.files[0].path === cfg, 'started with --mcp-config as the path of one file, in a folder of the host\'s own', now.argv);
+    eq(Object.keys(now.defs ?? {}).sort().join(), 'addon-sample', 'which named the servers of the add-ons on its floor now');
+    eq(now.defs?.['addon-sample']?.env, { SAMPLE_GREETING: 'Hi', SAMPLE_KEY: SECRET }, 'with its settings');
+    assert(!now.argv.some((a) => a.includes(SECRET) || a.includes('SAMPLE_') || a.includes('mcpServers') || a.trim().startsWith('{')), 'the command line of that start holds no setting\'s value, and no server\'s definition', now.argv);
+    if (process.platform !== 'win32') {
+      const table = execFileSync('ps', ['-Awwo', 'pid=,args='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+      const line = table.split('\n').find((l) => Number(l.trim().split(/\s+/)[0]) === now.pid) ?? '';
+      assert(line.includes(cfg) && !table.includes(SECRET), 'and as ps has it: the path is there, and the value is on no program\'s command line on this computer', line.slice(0, 300));
+      eq([now.files?.[0]?.mode?.toString(8), now.files?.[0]?.dir?.toString(8)], ['600', '700'], 'the file was the host\'s person\'s alone to read as that Claude Code started: 0600, in a 0700 folder');
+    }
     eq(t?.result?.content?.[0]?.text, 'Hi, again', 'and its tool answers');
     await sleep(700);
     eq(controls().filter((c) => c.pid === now.pid && c.subtype === 'mcp_set_servers'), [], 'a process started that way is not sent the request again');
+    assert(await until(() => !existsSync(cfg), 3000) && alive(now.pid), 'once that Claude Code has said init the file is gone, while it runs on', [existsSync(cfg), alive(now.pid)]);
+    // One that ends before it says init: the other desk's next start, ended
+    // by its first message as a kill would end it.
+    const quiet = mark();
+    board.push('chat', { text: 'LEAVE BEFORE INIT' }, { channel: 'fl-b', agent: 'bo' });
+    const left = await until(() => { const p = procOf(BETA); return p && p.pid !== wasB.pid && !alive(p.pid) ? p : null; }, 15000);
+    eq([left?.files?.length, left?.files?.[0]?.mode?.toString(8), Object.keys(left?.defs ?? {}).sort().join()], [1, '600', 'addon-probe,addon-sample'], '(the fixture: the other desk\'s Claude Code started with a file too, and ended)', left);
+    assert(!board.events.slice(quiet).some((e) => e.type === 'state' && e.agent === 'bo' && e.state === 'working'), '(having never said init)');
+    assert(left?.files?.[0]?.path !== cfg && dirname(left?.files?.[0]?.path ?? '') === STARTS_DIR, 'each start has a file of its own');
+    assert(!!left?.files?.[0]?.path && await until(() => !existsSync(left.files[0].path), 3000), 'a file whose Claude Code ended before init is gone as well');
+    eq(existsSync(STARTS_DIR), false, 'and the folder goes with its last file');
+    assert(!h.log.includes('addon-starts') && !h.log.includes(SECRET), 'neither the file nor anything in it was written to the host\'s log');
     eq(personsFiles(), homeBefore, 'by neither way was anything written in the person\'s home, Claude Code\'s own config or the desk\'s folder');
     rmSync(NO_SET);
   }
@@ -934,6 +1349,47 @@ try {
   assert(await until(() => starts().every((s) => !alive(s.pid)), 5000), 'the host\'s stop ends its desks\' Claude Codes', starts().filter((s) => alive(s.pid)).map((s) => s.pid));
   assert(!JSON.stringify(h.log).includes(SECRET), 'no value was ever written to the host\'s log');
 
+  /* ───────────── the list, on a real host ───────────── */
+
+  console.log('\nfrom the public list, on a real host');
+  {
+    const LISTED = 'addon-host-list';
+    const FETCHED = `${DATA}/addon-fetched`;
+    const v1 = packed('1.0.0');
+    const E1 = entryFor(v1.bytes);
+    const ls = (d) => { try { return readdirSync(d).sort(); } catch { return null; } };
+    const json = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
+    LIST.files.set(archiveAt(), v1.bytes);
+    eq(LIST.hits, [], 'through every row above, no host asked the list anything');
+    let lh = startHost(LISTED);
+    await registered(LISTED);
+    const r = await ask('read', { list: { ...E1, url: 'http://198.51.100.7/sample.tgz' } });
+    eq([r?.ok, r?.source, r?.manifest?.version, LIST.hits.map((x) => x.url)], [true, 'list:sample', '1.0.0', ['/add-ons/sample/sample-1.0.0.tgz']], 'a `list` read through the host\'s own work: fetched from its own base, and read');
+    eq([existsSync(FETCHED) && mode(FETCHED), ls(FETCHED)], ['700', ['sample-1.0.0']], 'into its folder beside the host\'s config');
+    const a = await ask('add', { list: E1, expect_id: 'sample' });
+    eq([a?.ok, a?.source, typeof a?.view, json(`${STORE}/sample/source.json`), existsSync(FETCHED), LIST.hits.length], [true, 'list:sample', 'string', { list: 'sample', version: '1.0.0', sha256: E1.sha256 }, false, 1],
+      'and added from it: the view\'s text for the board, source.json as { list, version, sha256 }, the fetched folder gone, nothing fetched twice');
+    const at = mark();
+    await ask('sync', { addons: [row('sample')] });
+    eq(await stateAfter('sample', at, 'needs_setting'), { code: 'needs_setting', field: 'key' }, 'it is an add-on like any other: its first state asks for its setting');
+    // One fetched and never added, and a host that stops and starts.
+    const v2 = packed('1.2.0');
+    const E2 = entryFor(v2.bytes, 'sample', '1.2.0');
+    LIST.files.set(archiveAt('sample', '1.2.0'), v2.bytes);
+    const r2 = await ask('read', { list: E2 });
+    eq([r2?.ok, ls(FETCHED)], [true, ['sample-1.2.0']], '(a later version is read, and not added)');
+    await stopHost(lh);
+    assert(existsSync(`${FETCHED}/sample-1.2.0`), '(a host that stops leaves it)');
+    lh = startHost(LISTED);
+    await registered(LISTED, board.registrations.length);
+    eq([existsSync(FETCHED), /removed 1 add-on an earlier run fetched from the list and never added/.test(lh.log)], [false, true], 'the next run of the host removes it at its start, and says so in its log');
+    const late = await ask('add', { list: E2, expect_id: 'sample' });
+    eq([late?.ok, late?.error, json(`${STORE}/sample/addon.json`)?.version], [false, 'addon_changed', '1.0.0'], 'an add of what the earlier run fetched is addon_changed, and the one that is added is untouched');
+    await ask('remove', { id: 'sample' });
+    eq(readdirSync(DATA).filter((n) => /addon/i.test(n)), [], 'removed, no folder and no file of add-ons is left');
+    await stopHost(lh);
+  }
+
   /* ───────────── the app's seams: a named folder, the parent's store ───────────── */
 
   console.log('\nunder a parent that keeps the sensitive settings');
@@ -943,6 +1399,14 @@ try {
     let away = true;
     const asked = [];
     const from = board.registrations.length;
+    // What a host killed between a fallback start and that Claude Code's
+    // `init` leaves: the file it wrote for the start, named for its id.
+    const tagOf = (id) => createHash('sha1').update(id).digest('hex').slice(0, 12);
+    const LEFT = `${FIX}/hostdata-real/addon-starts`;
+    mkdirSync(LEFT, { recursive: true, mode: 0o700 });
+    const leftover = `${LEFT}/${tagOf(APP)}.${randomUUID()}.mcp.json`;
+    const anothers = `${LEFT}/${tagOf('another-host')}.${randomUUID()}.mcp.json`;
+    for (const f of [leftover, anothers]) writeFileSync(f, JSON.stringify({ mcpServers: { 'addon-sample': { command: 'node', args: [], env: { SAMPLE_KEY: 'k-LEFT-OVER' } } } }), { mode: 0o600 });
     const app = startHost(APP, { ORCH_ADDONS_DIR: `${FIX}/app-addons`, ORCH_ADDON_SECRETS: 'parent', ORCH_ADDON_NODE: process.execPath, ORCH_HOST_HEARTBEAT_MS: '1500' }, { ipc: true });
     app.on('message', (m) => {
       if (m?.type !== 'addon-secret') return;
@@ -956,6 +1420,14 @@ try {
     });
     eq((await registered(APP, from))?.addons, 1, 'a host given a folder, a Node and a parent to ask says `addons: 1`');
     assert(!existsSync(`${FIX}/app-addons`), 'and has not made the folder yet');
+    eq([existsSync(leftover), existsSync(anothers)], [false, true], 'a file an earlier run of this host left of a fallback start is removed as the host starts, and another host\'s in that folder is left to it');
+    rmSync(LEFT, { recursive: true, force: true });
+    // The other desk's Claude Code is up before anything is added, by an
+    // Open and no message, and is written nothing in what follows.
+    const upFrom = starts().length;
+    board.push('open', {}, { channel: 'fl-b', agent: 'bo' });
+    const opened = await until(() => starts().slice(upFrom).find((x) => x.cwd === BETA && alive(x.pid)) ?? null);
+    assert(!!opened, '(the fixture: a desk opened on a host with no add-on has its Claude Code running)');
     // Added while the store is away: the folder is new to this host, so what the store holds for the id is not its to keep.
     away = false;
     await ask('add', { path: `${SRC}/sample-real`, expect_id: 'sample' });
@@ -973,6 +1445,9 @@ try {
     eq(await stateAfter('sample', at, (x) => x.code !== 'checking' && x.code !== 'secret_waiting', 30000), { code: 'ok' }, 'when it reads again the add-on comes back by itself, at the host\'s next registration');
     eq(await stateAfter('probe', at, (x) => x.code !== 'checking' && x.code !== 'secret_waiting', 30000), { code: 'ok' }, 'both of them');
     eq(board.secretAsks.filter((a) => a.host_id === APP), [], 'and nothing was asked of the board or the person for it');
+    const early = await until(() => { const c = controls().filter((x) => x.pid === opened?.pid && x.subtype === 'mcp_set_servers'); return Object.keys(c.at(-1)?.servers ?? {}).length === 2 ? c : null; }, 5000);
+    eq([Object.keys(early?.at(-1)?.servers ?? {}).sort(), early?.every((c) => c.msgs === 0), alive(opened?.pid)], [['addon-probe', 'addon-sample'], true, true],
+      'the desk that was up before they were added is handed their tools as their checks say ok, before it has been written a message');
     // A desk started with an add-on already on: this host has started neither desk yet.
     const was = starts().length;
     const first = toolOf(await say('fl-a', 'ada', 'USE addon-sample echo {"text":"first"}', 30000));
@@ -991,6 +1466,7 @@ try {
     assert(existsSync(`${FIX}/app-addons`), 'a folder the app named is left to the app');
     assert(asked.every((m) => typeof m.id === 'string' && /^[a-z][a-z0-9-]{0,23}$/.test(m.addon) && (m.key === undefined || /^[A-Za-z0-9_-]{1,64}$/.test(m.key))), 'every request carried an id, and names the app takes');
     await stopHost(app);
+    assert(!app.log.includes('k-LEFT-OVER'), 'and nothing in a swept file was written to the log');
   }
 } finally {
   // For whoever reads a red: each host's own log, kept where ADDON_HOST_TEST_LOGS names a folder.

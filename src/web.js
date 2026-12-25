@@ -1,5 +1,7 @@
 import express from 'express';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SERVER_CHANNEL } from './auth.js';
 import {
@@ -36,6 +38,10 @@ import {
  */
 
 const UI_DIR = fileURLToPath(new URL('./ui', import.meta.url));
+// What the add-on window's page is sent with (GET /addon, below). Exported
+// for the suite that reads it; the one value, so a second header written by
+// hand somewhere cannot drift from it.
+export const ADDON_PAGE_CSP = "frame-src 'self'";
 
 // How many unfinished tasks per channel /api/state carries in full. The counts
 // are always exact; this bounds only the list the task dialog offers, because
@@ -779,6 +785,41 @@ export function createWebRouter({ store, sessions, sessionStats, meta, auth, clo
     if (!CHANGES_ON || typeof req.query.since !== 'string') return res.json(out);
     const rev = createHash('sha256').update(JSON.stringify(out)).digest('base64url').slice(0, 22);
     res.json(rev === req.query.since ? { rev, since: rev } : { ...out, rev });
+  });
+
+  // The window an add-on's view is shown in (contract board.addons, "page"):
+  // a page of its own at one address, GET /addon?id=<id>, and the one answer
+  // of this board that carries a Content-Security-Policy. The view is
+  // somebody else's HTML in a frame of that page, and `frame-src 'self'` is
+  // what keeps that frame from being sent anywhere: a view that sets its own
+  // location to another origin is refused by the page that holds it (the
+  // plan's M2, row 4). The header is the page's and not a <meta> in the
+  // file, so it is on the answer before a byte of the page is read.
+  //
+  // On EVERY answer of it. So the file is sent from here and never by the
+  // static mount below, which would send it bare at /addon.html and at any
+  // other spelling the disk accepts (/ADDON.HTML, /%61ddon.html: the router
+  // matches the raw path and the static mount the decoded one), and whose
+  // 304 is `send`'s, with the Content-* headers taken off. Any spelling but
+  // the one address is not found. `no-store` so no browser has a copy to
+  // revalidate; an If-None-Match sent anyway gets Express's own 304, which
+  // keeps the header (the page check check-addons.mjs reads it on a reload
+  // and on a conditional request).
+  //
+  // A guest gets nothing: every route the page reads is the owner's
+  // (GUEST_DENY in relay.js), so the page would have nothing to draw.
+  const ADDON_PAGE = /(^|\/)addon(\.html)?\/*$/i;
+  router.use((req, res, next) => {
+    let path = req.path;
+    try { path = decodeURIComponent(path); } catch { /* matched as sent */ }
+    if (!ADDON_PAGE.test(path)) return next();
+    res.setHeader('Content-Security-Policy', ADDON_PAGE_CSP);
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.path !== '/addon' || (req.method !== 'GET' && req.method !== 'HEAD')) return res.status(404).type('text/plain').send('Not found');
+    if (guestOf(req)) return res.status(403).json({ error: 'An add-on\'s window is the board owner\'s.', code: 'relay_guest_scope' });
+    let html;
+    try { html = readFileSync(join(UI_DIR, 'addon.html'), 'utf8'); } catch { return res.status(404).type('text/plain').send('Not found'); }
+    res.type('html').send(html);
   });
 
   router.use(express.static(UI_DIR, { index: 'index.html', maxAge: 0 }));

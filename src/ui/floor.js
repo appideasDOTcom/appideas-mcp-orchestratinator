@@ -5958,6 +5958,35 @@
     return `<div class="p-ask-queue muted">${[whose, more].filter(Boolean).join(' \u00b7 ')}</div>`;
   }
 
+  /**
+   * An add-on's tool on a permission (0.20; contract board.addons, SPEC 4):
+   * the prompt names the add-on, not the machinery. Claude Code sends
+   * `mcp__addon-jira__search_issues`; the board names it beside the
+   * unchanged `tool` (`permission.addon`, for the owner only), and this
+   * page reads "Jira · search_issues" with the full name as its title. Any
+   * other tool has no `addon` and reads exactly as it did. The phone and a
+   * guest are not this page's: neither is given the field.
+   */
+  const addonOf = (perm) => (perm?.addon && typeof perm.addon.name === 'string' && typeof perm.addon.tool === 'string' && typeof perm.tool === 'string' ? perm.addon : null);
+  const addonWords = (a) => `${a.name} · ${a.tool}`;
+  /**
+   * A permission's summary with the add-on's tool named. The host writes it
+   * as "<Claude Code's name for the tool>: <what it wants>" (askSummary).
+   * Where that name is the mcp__ one the words stand in its place; where
+   * Claude Code gave the tool another name, the words are said and what
+   * follows the first ": " is kept. `html` wraps the words with the title.
+   */
+  function addonSummary(text, perm, html = false) {
+    const a = addonOf(perm);
+    const e = html ? esc : (x) => x;
+    if (!a) return e(text);
+    const words = html ? `<span class="p-addon" title="${esc(perm.tool)}">${esc(addonWords(a))}</span>` : addonWords(a);
+    const at = text.indexOf(perm.tool);
+    if (at >= 0) return `${e(text.slice(0, at))}${words}${e(text.slice(at + perm.tool.length))}`;
+    const tail = text.indexOf(': ');
+    return `${words}${tail >= 0 ? e(text.slice(tail)) : ''}`;
+  }
+
   function drawAlert(alertSlot, d, channel, agent, canChat) {
     const s = d.session ?? {};
     // The alert is rebuilt only when what it says changes; its age ticks in
@@ -6050,7 +6079,9 @@
         ? `form|${req.request_id}|${req.questions.map((q) => `${q.kind}:${(q.options ?? []).length}`).join(';')}`
         : `${kindKey}|${s.awaiting_message ?? ''}|${req?.request_id ?? ''}` +
           `|${(req?.options ?? []).map((o) => o.n).join(',')}|${req?.options_error ?? ''}|${reading ? 'reading' : ''}|${offer}|${req?.form_unread ?? ''}|${req?.host_ask ? `ask:${req.request_id}:${req.summary ?? ''}:${(req.options ?? []).map((o) => o.text).join(',')}` : ''}` +
-          `|${req?.via ?? ''}|${req?.more ?? 0}|${theirs ? `theirs:${by?.name ?? ''}:${by?.host ?? ''}:${by?.you ? 1 : 0}` : ''}`;
+          `|${req?.via ?? ''}|${req?.more ?? 0}|${theirs ? `theirs:${by?.name ?? ''}:${by?.host ?? ''}:${by?.you ? 1 : 0}` : ''}` +
+          // The add-on's name is in what the box says: one renamed by a Replace is drawn again.
+          `|${addonOf(req) ? addonWords(req.addon) : ''}`;
     // Claude Code signed out on the desk's host (d.signin, src/floor.js):
     // the window cannot answer, so the box says so and offers Sign in, which
     // has the host run Claude Code's own sign-in (costmo, 2026-11-19). A
@@ -6114,7 +6145,7 @@
                // was the whole failure: it told the operator the floor could not
                // help and sent them to a terminal, which is the outcome the
                // floor exists to avoid.
-               : `<b>${esc(String(s.awaiting_kind ?? '').replace(/_/g, ' '))}</b> — ${esc(clip(req?.summary || s.awaiting_message || 'Claude Code is waiting on an answer', 200))}`
+               : `<b>${esc(String(s.awaiting_kind ?? '').replace(/_/g, ' '))}</b> — ${addonSummary(clip(req?.summary || s.awaiting_message || 'Claude Code is waiting on an answer', 200), req?.summary ? req : null, true)}`
              } <span class="mono t-when" data-at="${esc(s.awaiting_since ?? req?.at ?? '')}"></span></div>
              ${askQueueLine(req)}
              ${req?.questions?.length ? askHtml(req, { cancel: d.mine !== false }) : ''}
@@ -10043,10 +10074,10 @@
   }
 
   /** A row's second line: what kind of thing waits, in the phone's words. */
-  function needTypeWords(n) {
+  function needTypeWords(n, addon = null) {
     const kind = needKind(n);
     if (kind === 'question') return 'Question';
-    if (kind === 'permission') return `Permission${n.tool ? `: ${n.tool}` : ''}${n.more ? ` · ${n.more} more` : ''}`;
+    if (kind === 'permission') return `Permission${n.tool ? `: ${addon ? addonWords(addon) : n.tool}` : ''}${n.more ? ` · ${n.more} more` : ''}`;
     if (kind === 'paused') return 'Paused';
     if (kind === 'error') return n.code === 'signed_out' ? 'Signed out' : 'Stopped';
     return n.due === false ? 'Nudged' : needWaitingWords(n.unread ?? 0, n.tasks ?? 0);
@@ -10377,14 +10408,18 @@
     const lead = kind === 'nudge' ? (n.what === 'task' ? 'Task' : n.from ? nameOn(n.channel, n.from) : null) : null;
     const refused = kind === 'nudge' && d?.nudge && !d.nudge.ok;
     const rung = kind === 'nudge' && (n.due === false || ui.listwin.rung.has(n.key));
+    // An add-on's tool, named as the desk's own prompt names it (addonOf): the
+    // row is about the permission standing on that desk.
+    const perm = kind === 'permission' && d?.permission?.tool === n.tool ? d.permission : null;
+    const addon = addonOf(perm);
     return `<div class="lw-row k-${kind}" role="listitem" data-key="${esc(n.key)}">
       <button type="button" class="lw-press" data-lw="open" data-channel="${esc(n.channel)}" data-agent="${esc(n.agent)}"${n.meeting != null ? ` data-meeting="${esc(n.meeting)}"` : ''}
         title="${esc(n.meeting != null ? 'Open its meeting room, here' : 'Open its conversation, here')}">
         <span class="lw-face${d && !d.live && !d.hosted?.live ? ' away' : ''}">${faceOf(n.channel, n.agent)}${kindMark(kind)}</span>
         <span class="lw-words">
           <span class="lw-l1"><span class="lw-name">${esc(name)}</span><span class="lw-age">${esc(listAge(n.since))}</span></span>
-          <span class="lw-l2"><b>${esc(needTypeWords(n))}</b>${underMeeting ? '' : ` · ${n.meeting != null ? PEOPLE_GLYPH : ''}${esc(needWhere(n))}`}</span>
-          <span class="lw-l3">${lead ? `<b>${esc(lead)}:</b> ` : ''}${esc(plainWords(n.text))}</span>
+          <span class="lw-l2"><b${addon ? ` title="${esc(n.tool)}"` : ''}>${esc(needTypeWords(n, addon))}</b>${underMeeting ? '' : ` · ${n.meeting != null ? PEOPLE_GLYPH : ''}${esc(needWhere(n))}`}</span>
+          <span class="lw-l3">${lead ? `<b>${esc(lead)}:</b> ` : ''}${esc(plainWords(addon ? addonSummary(String(n.text ?? ''), perm) : n.text, kind === 'permission'))}</span>
         </span>
       </button>
       <button type="button" class="lw-more" data-lw="menu" data-key="${esc(n.key)}" title="More" aria-label="More for ${esc(name)}">⋯</button>

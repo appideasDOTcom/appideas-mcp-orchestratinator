@@ -959,6 +959,14 @@ export function openDb(path) {
   // before, and for any host registered as a guest's, whatever it says: an
   // owner cannot put a program on a guest's computer.
   addColumn(db, 'hosts', 'addons', 'INTEGER NOT NULL DEFAULT 0');
+  // Whether the host fetches an add-on from the public list (`addons_list`
+  // at registration, 0.20 Stage 2; contract board.addons, "the public
+  // list"). Beside `addons` and not in it: a host from Stage 1 runs
+  // add-ons and has never heard of the list, and `addons` is read as a
+  // yes or no wherever an add-on is run. On the row for the same reason:
+  // with it in memory alone, a board that restarted would tell the owner
+  // their computer was too old until its next registration.
+  addColumn(db, 'hosts', 'addons_list', 'INTEGER NOT NULL DEFAULT 0');
   ensureDefaultBuilding(db);
   // The default was "Main" for the first day (4bdd410), and costmo named it
   // Headquarters the next morning. A board that still has the old default
@@ -3562,6 +3570,9 @@ export function makeStore(db) {
     /** Which version of add-ons the host runs, from its last registration: 0 is none. */
     hostAddons: (hostId) => Number(db.prepare('SELECT addons FROM hosts WHERE host_id = ?').get(hostId)?.addons) || 0,
     setHostAddons: (hostId, n) => db.prepare('UPDATE hosts SET addons = ? WHERE host_id = ?').run(Number.isInteger(n) && n > 0 ? n : 0, hostId).changes,
+    /** Whether the host adds from the public list, from its last registration: 0 is no. */
+    hostAddonsList: (hostId) => Number(db.prepare('SELECT addons_list FROM hosts WHERE host_id = ?').get(hostId)?.addons_list) || 0,
+    setHostAddonsList: (hostId, n) => db.prepare('UPDATE hosts SET addons_list = ? WHERE host_id = ?').run(Number.isInteger(n) && n > 0 ? n : 0, hostId).changes,
     /** Every add-on, oldest first. `view: false` leaves the view's html (up to 1 MB a row) unread, for a reader that only lists. */
     listAddons: ({ view = true } = {}) => db.prepare(`SELECT id, host_id, manifest, icon, ${view ? 'view' : 'view IS NOT NULL AS has_view'}, source, is_on, all_floors, floors, settings, secret_keys, added_at FROM addons ORDER BY added_at, id`).all().map(addonOf),
     getAddon: (id) => { const r = db.prepare('SELECT * FROM addons WHERE id = ?').get(id); return r ? addonOf(r) : null; },

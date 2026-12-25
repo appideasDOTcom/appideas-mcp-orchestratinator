@@ -989,7 +989,11 @@ class Host {
         // a place for their sensitive settings and a Node to run them with
         // (seams), and absent otherwise, so the body of a host that has
         // none is what it was before add-ons.
-        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, renames: true, teams: true, home: homedir(), documents: this.documents(), sep, uploads: true, files: true, reconnect: true, signin: true, turns: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...(this.addons.capable() ? { addons: 1 } : {}), ...me },
+        // `addons_list`: it also fetches an add-on from the public list and
+        // holds it to the list's sum (opReadList). A board asks only a host
+        // that says so; one from 0.20's first stage would read the work as
+        // a folder with no path.
+        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, renames: true, teams: true, home: homedir(), documents: this.documents(), sep, uploads: true, files: true, reconnect: true, signin: true, turns: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...(this.addons.capable() ? { addons: 1 } : {}), ...(this.addons.listCapable() ? { addons_list: 1 } : {}), ...me },
       });
     } catch (err) {
       // The board refusing this host for its protocol (protocolRefusal in
@@ -2436,7 +2440,8 @@ class Host {
     }
     if (this.picking) return say('open', { start: this.picking.start });
     const start = D.startFor(item.payload?.start);
-    const opened = D.openFolderDialog(start);
+    // What it is for picks the dialog's sentence (D.dialogMessage): the board's work names it, the host's own file words it.
+    const opened = D.openFolderDialog(start, { what: item.payload?.for ?? null });
     if (!opened.ok) {
       warn(`folder dialog: ${opened.error}`);
       return say('failed', { start, error: opened.error });
