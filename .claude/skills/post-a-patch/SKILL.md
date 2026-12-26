@@ -74,6 +74,10 @@ index (`docs/agents/rounds/0.19.11.md`, "What the QA round taught").
 One whole patch replaces the last (v1 to v4), sent with `send_file` with
 its sha256 and `git apply --numstat`, and kept in `docs/.private/patches/`.
 
+`walk-tree.sh <base commit> <out file>` here makes that patch for another repo's
+build (what the desktop app packs, untracked files too), applies it to the base
+in scratch, compares every file, and prints its sha256 and size.
+
 ## The proof that goes with it
 
 - A row that is red at the base and green with the fix, for each fix, and

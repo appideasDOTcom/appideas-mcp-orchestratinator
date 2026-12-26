@@ -11,6 +11,29 @@ an author reads is the public repository's `REFERENCE.md`
 "Add-on" everywhere, on screen and in code (costmo, 2026-12-24). "Plugin"
 means the Claude Code plugin and nothing else.
 
+Reviewing a submission, the public repository, starting another add-on and
+the stand-in list: the **work-on-add-ons** skill.
+
+## Ruled (costmo, 2026-12-24 and 12-25). Do not propose these again
+
+Those with their reason below are there. The rest:
+
+- **A connector is a program, confined and reviewed.** "We need functional AND
+  safe."
+- **An add-on can't touch the service or core's code**, and the service is not
+  available to one. So a sign-in goes straight from the computer to the
+  service it is for, and there is no one-button sign-in through ours.
+- **Only free add-ons.** An author may link to a website that sells something.
+- **Jira is tools only**, with no window. A window can come in a later version.
+- **A service's name may be used, its logo not.**
+- **No switch in the desktop app** for the daily read of the list.
+- **Names are up to 40 characters, descriptions 160**, a file 4 MB.
+- Settings: the list as cards, "INSTALLED" first and only when there is one,
+  Featured, "Learn more" at the bottom. The second click of Remove is
+  "Confirm".
+- **Ours go on the list as anybody's would**: a fork and a pull request, after
+  QA.
+
 ## What must stay true
 
 **With none added, nothing is different.** No work, event, request, file,
@@ -100,14 +123,15 @@ asks first for a site the add-on does not name.
   (core-windows). Its lines use nothing a connector can change under them, so
   a new one there takes its built-ins at the top and calls them through
   `Reflect.apply` (desktop-dev got through by `.call`, an iterator and `find`).
-  Its 75 tries, by hand: `docs/.private/kept/guard-tries` (srv.mjs beside
-  run.mjs; give the folder's real path, `/private/var`).
+  Its 75 tries, by hand: `guard-tries/` in the **work-on-add-ons** skill
+  (srv.mjs beside run.mjs; give the folder's real path, `/private/var`).
   Two ways are left open on purpose (desktop-dev, 19755), since neither gets
   anything from the board or Docker: a UDP broadcast, which this computer
   hears with the rest of the network, and `dns.Resolver` with `setServers` to
   a port here, which can send only a DNS query (Node's HTTP server answers it
   400 and runs no route) and tells the connector whether something listens.
-  Review asks why a connector sets its own DNS servers.
+  Review asks why a connector sets its own DNS servers, and refuses one on
+  this computer.
   The add-ons repository has the same file, and smoke holds the two together.
 - **On Windows** (core-windows, 2026-12-25): `process.execve` is there and
   throws, so the launcher tries it and then spawns; nine variables are handed

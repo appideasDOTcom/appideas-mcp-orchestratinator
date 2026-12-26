@@ -867,3 +867,13 @@ PC. They end only the pids they were told and remove what they made.
   closed. **It uses the person's Claude sign-in**: ask costmo first.
 - Listeners that count hits need `spawn`, not `spawnSync`: the parent can't
   accept while it waits. PowerShell's `-like` takes single backslashes.
+- A try that must go on past `connect()`: for a literal address Node connects
+  one tick later and reads `blockList` then. That is where a swapped list got
+  through, so keep that try in any new guard's set.
+- `everyday`'s `unless` is a list of 1 to 8 names, or the whole add-on is
+  refused. `process.execve` is there on Windows and throws when called.
+- libuv puts back about eleven of the parent's variables a child wasn't given
+  (`USERPROFILE`, `PATH`, `TEMP`…): only an empty value keeps one out, and
+  `SystemRoot` must stay or Node opens no socket.
+- Copies that share one node_modules by a junction: `cmd //c rmdir <junction>`
+  before the copy is deleted, or the delete goes through it.
