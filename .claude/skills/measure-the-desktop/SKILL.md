@@ -887,3 +887,6 @@ PC. They end only the pids they were told and remove what they made.
   suite that uses tar from both shells.
 - Copies that share one node_modules by a junction: `cmd //c rmdir <junction>`
   before the copy is deleted, or the delete goes through it.
+- A page check from `run-check-addons.sh`, in Git Bash: `node windows/addons/check-addons-win-adapt.mjs <scratch tree>` (Chrome's path, a `file:///` import, the load, and `own-pids-win.sh` over own-pids.sh), then from the tree `TMPDIR=<scratch>/run PARTS=check PORT=9960 CDP=9361 bash .claude/skills/verify-ui-change/run-check-addons.sh .`
+- Chrome's pid in `chrome.pids` is a launcher that exits on Windows; the browser holding the port is its child, which `own-pids-win.sh` ends. Afterwards, read that no chrome.exe names the CDP port.
+- Windows scrollbars take 15 px: a place read just after a shot (`both()`) can be off by that, which overlay scrollbars on a Mac hide. Rerun with `NO_SHOTS=1` before calling it the page's. Run test/addons.mjs one at a time: two at once break each other.

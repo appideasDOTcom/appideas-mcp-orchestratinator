@@ -28,6 +28,20 @@ let f;
 try { f = await find({ url }, sites); } catch (err) { console.log(`NO: ${err.code ?? err.name}: ${err.message}`); process.exit(1); }
 console.log('YES: a program can register itself and sign a person in.');
 for (const [k, v] of Object.entries(f)) console.log(`  ${k.padEnd(10)} ${v}`);
+// Every scope the server lists, as one line to paste after --scopes. Ask
+// for all of them: with 7 of Trello's 12, Atlassian's Accept stayed disabled
+// and its page said nothing (2026-12-25). Read from the metadata the 401
+// names; a server that names none prints nothing here.
+try {
+  const r = await fetch(url, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(10000) });
+  r.body?.cancel().catch(() => {});
+  const at = /resource_metadata="([^"]+)"/.exec(r.headers.get('www-authenticate') ?? '')?.[1];
+  const host = at ? new URL(at).hostname : '';
+  if (at && at.startsWith('https://') && sites.some((x) => host === x || host.endsWith(`.${x}`))) {
+    const m = await (await fetch(at, { redirect: 'error', signal: AbortSignal.timeout(10000) })).json();
+    if (Array.isArray(m.scopes_supported) && m.scopes_supported.length) console.log(`  scopes     ${m.scopes_supported.filter((x) => typeof x === 'string').join(' ')}`);
+  }
+} catch { /* the YES above stands without it */ }
 if (!out) process.exit(0);
 
 const { createServer } = await import('node:http');

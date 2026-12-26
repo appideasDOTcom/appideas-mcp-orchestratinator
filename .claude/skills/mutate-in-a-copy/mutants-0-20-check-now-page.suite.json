@@ -1,0 +1,38 @@
+[
+ [
+  "0.20 Check now: the press asks for the kept copy",
+  "src/ui/app.js",
+  "await Promise.all([aoListFetch({ fresh: true }),",
+  "await Promise.all([aoListFetch({ fresh: false }),"
+ ],
+ [
+  "0.20 Check now: a failed check takes the cards away",
+  "src/ui/app.js",
+  "if (got.list || !had) aoListPut(got); else p.failed = got.code;",
+  "aoListPut(got);"
+ ],
+ [
+  "0.20 Check now: a good read leaves the failed line",
+  "src/ui/app.js",
+  "if (got.list) { ao.pub.state = 'ok'; ao.pub.failed = null; ao.pub.list",
+  "if (got.list) { ao.pub.state = 'ok'; ao.pub.list"
+ ],
+ [
+  "0.20 Check now: a press elsewhere leaves the failed line",
+  "src/ui/app.js",
+  "  ao.gone = null;\n  ao.pub.failed = null;",
+  "  ao.gone = null;"
+ ],
+ [
+  "0.20 Check now: the rows are not read after the list",
+  "src/ui/app.js",
+  "  if (got.list) {\n    await aoRead();",
+  "  if (got.list) {"
+ ],
+ [
+  "0.20 Check now: drawn while folded",
+  "src/ui/app.js",
+  "</h4>${shut ? '' : aoListCheckHtml()}",
+  "</h4>${aoListCheckHtml()}"
+ ]
+]

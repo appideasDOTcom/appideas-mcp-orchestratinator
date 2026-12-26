@@ -1937,6 +1937,11 @@ hosts inside the check, and the list is a stand-in on PORT+2.
   `mutants-0-20-addons.suite.json` the board's and the host's, both in
   **mutate-in-a-copy**. Each page mutant runs the whole check, so use three
   lanes, 20 ports apart.
+- "Check now" has lists of its own: `mutants-0-20-check-now.suite.json`
+  (test:addons, by `run-mutants.mjs`) and `mutants-0-20-check-now-page.suite.json`
+  (`[name, file, old, new]`; each one needs only `PARTS=check NO_SHOTS=1`,
+  half a minute, in a copy). All eight were red and the control clean on
+  2026-12-25.
 
 ### An add-on's view in Firefox and Safari's engine
 

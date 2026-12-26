@@ -507,6 +507,33 @@ ready 3:40). How:
   not a yes to two real agents on costmo's Claude sign-in; the lane asked, and
   one dialog settled it.
 
+## What the Trello evening added (2026-12-25, an add-on and a page control, ten agents, about 70 minutes)
+
+- **Every lane had read the code and written to the lead before the lead's
+  plan was out.** Read the first poll before posting lanes: three agents had
+  already found the gap (no fresh read) and one had measured GitHub's five
+  minutes. The plan then only assigns.
+- **A page control: ask the designer for a rules spec in the first message,
+  build a first cut meanwhile, and take the spec whole.** It came in 12
+  minutes with a different place and word, and cost one rewrite of 40 lines.
+- **A sign-in is the one press that can't wait for the end.** An add-on's
+  design hangs on the service's real tool list, and the run on real data on a
+  sign-in in the app. Ask for each the minute its lane stands ready, by
+  dialog, with what opens and what it touches; everything else waits for the
+  one sitting.
+- **When a consent page will not let costmo finish, ask what they see before
+  changing anything**, have the author read the vendor's troubleshooting page
+  meanwhile, and change ONE thing for the next try.
+- **A hand step in another service is read back by a tool before any lane
+  hears "done".** "Everything seemed to work" reached three windows, two lanes
+  called the add-on ready on it, and the card was still archived.
+- **The room hears costmo too.** A message they type goes to every agent, so
+  an agent may report "costmo said, in my window". Post the dialog's answers
+  yourself, whole, so that one version stands.
+- **Mutants for a round's new rows are written the same evening**, as a list
+  beside the others (`mutants-0-20-check-now*.suite.json`), or "saved" is not
+  true of the tests.
+
 ## The day it ships
 
 - The service deploy waits until costmo's own board runs the new version when

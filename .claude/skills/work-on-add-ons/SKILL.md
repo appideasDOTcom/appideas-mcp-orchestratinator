@@ -129,7 +129,8 @@ became everyday tools. Get to that use early, with the smallest thing that works
 ```
 
 YES or NO on whether people can sign in to it from an add-on, by the host's own
-code. It signs in to nothing (needs Node 24: `. scripts/node-floor.sh`). NO
+code. With a YES it prints the server's `scopes` line, when the
+server lists them. It signs in to nothing (needs Node 24: `. scripts/node-floor.sh`). NO
 usually means the service doesn't let a program register itself, and nothing in
 an add-on can change that: then it is a connector with a key.
 
