@@ -3246,6 +3246,9 @@ export function ingestHookEvent(store, body, live = null) {
         const prev = store.lastEndedSession(channel, agent);
         if (prev?.model && !str(body.model)) store.setModel(sessionId, prev.model);
         if (prev?.effort && !str(body.effort_level)) store.setEffort(sessionId, prev.effort);
+        // Started fresh, there is no work a limit cut short. Read off the
+        // conversation cleared, so an editor's /clear in this folder is not one.
+        if (prev?.awaiting_until) store.clearDeskLimit(channel, agent);
       }
       break;
 
@@ -5257,6 +5260,7 @@ export function buildFloor(store, live = null, sessions = null) {
     byId.set(s.session_id, s);
   }
 
+  const limits = new Map(store.deskLimits().map((l) => [key(l.channel, l.agent), l.awaiting_until]));
   const lastTurn = new Map(store.lastTurns().map((t) => [key(t.channel, t.agent), t]));
   const turnCount = new Map(store.turnCounts().map((r) => [key(r.channel, r.agent), r.n]));
 
@@ -5699,7 +5703,8 @@ export function buildFloor(store, live = null, sessions = null) {
                 // does not know as an error of its own wording.
                 // Kept through a SessionEnd, so without the error too: a desk
                 // whose app was quit on a limit is still restarted after it.
-                limit_resets_at: s.awaiting_until ?? null,
+                // The desk's, whichever row this is (deskLimits).
+                limit_resets_at: limits.get(k) ?? null,
                 awaiting_since: awaitingSince,
               }
             : null,
@@ -7496,6 +7501,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         return { agent, ok: false, code: check.code, error: why };
       }
       store.logAdmin(who.channel, 'desk.new', { actor: actorOf(req), target: agent, detail: 'a new conversation (several desks)' });
+      store.clearDeskLimit(who.channel, agent);
       store.enqueueHostWork(h.host_id, who.channel, agent, 'reopen', { session_id: null, known: false, queued_at: new Date().toISOString() });
       live.wake(h.host_id);
       return { agent, ok: true };
@@ -9404,6 +9410,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (check.error) return res.status(409).json(check);
     const known = sessionId ? (store.turnsInSessions(channel, agent, [sessionId])?.n ?? 0) > 0 : false;
     store.logAdmin(channel, sessionId ? 'desk.reopen' : 'desk.new', { target: agent, detail: sessionId ?? 'a new conversation' });
+    if (!sessionId) store.clearDeskLimit(channel, agent);
     store.enqueueHostWork(h.host_id, channel, agent, 'reopen', { session_id: sessionId, known, queued_at: new Date().toISOString() });
     live.wake(h.host_id);
     res.json({ ok: true, session_id: sessionId, known });

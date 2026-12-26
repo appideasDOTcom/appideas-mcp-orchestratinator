@@ -608,6 +608,50 @@ try {
     await register(['ava', 'cal', 'eve', 'ben']); await readAll('ben');
     await sleep(1500); await drain();
     eq([all('ben') - b0, all('eve') - e0], [1, 1], 'each once');
+    // An older conversation nothing ever ended beside the limited one, which
+    // ended with the app: the floor shows the older, and the reset is the
+    // desk's (desktop-dev's walk of tree 4: started 72 s before its reset).
+    await auto({ channel: CH, agent: 'ava', on: true, period: 60 }); await auto({ channel: CH, agent: 'dot', on: false });
+    await register(['cal']);
+    for (const a of ['ava', 'dot']) { await hook(a, 'SessionStart', { session_id: `old-${a}` }); await hook(a, 'SessionStart'); }
+    await hit('ava', 2500); await hit('dot', 2500);
+    const until5 = Date.now() + 2500;
+    for (const a of ['ava', 'dot']) { await hook(a, 'SessionEnd'); await mail(a, 'waits out the limit'); }
+    const [a0, d0] = [all('ava'), all('dot')];
+    const fs = await fl();
+    eq(['ava', 'dot'].map((a) => [on(fs, a).session?.session_id, typeof on(fs, a).session?.limit_resets_at]), [['old-ava', 'string'], ['old-dot', 'string']], 'an older conversation never ended is the one shown, and the desk still says when its limit resets');
+    // A dismissal ends the limit on every conversation of the desk.
+    await hook('cal', 'SessionStart', { session_id: 'old-cal' }); await hook('cal', 'SessionStart'); await hit('cal', 60_000);
+    const resetOf = async (a) => typeof (on(await fl(), a).session?.limit_resets_at ?? null);
+    await hook('cal', 'StopFailure', { error: 'rate_limit', last_assistant_message: 'You\'ve hit your 5-hour limit' });
+    eq(await resetOf('cal'), 'string', 'the failure\'s own hook, landing after the transcript\'s record, leaves the reset');
+    await hook('cal', 'SessionStart', { session_id: 'editor-1' }); await hook('cal', 'UserPromptSubmit', { session_id: 'editor-1', prompt: 'hello' });
+    await hook('cal', 'SessionEnd', { session_id: 'editor-1', reason: 'clear' }); await hook('cal', 'SessionStart', { session_id: 'editor-2', source: 'clear' });
+    await hook('cal', 'SessionEnd', { session_id: 'editor-2' });
+    eq(await resetOf('cal'), 'string', 'an editor in its folder prompted, and cleared, leaves it too');
+    // Another conversation newer than the limited one when it is dismissed.
+    await sleep(1100); await hook('cal', 'UserPromptSubmit', { session_id: 'old-cal', prompt: 'hello' });
+    const dkey = (await fl()).needs.find((n) => n.agent === 'cal' && n.type === 'error')?.key;
+    await op('/api/floor/needs/read', { keys: [dkey] });
+    eq([typeof dkey, on(await fl(), 'cal').session?.limit_resets_at ?? null], ['string', null], 'a limit dismissed is waited out no more');
+    while (Date.now() < until5 - 300) { await drain(); await sleep(80); }
+    eq([all('ava') - a0, all('dot') - d0], [0, 0], 'and neither is started into it, Autopilot on or off');
+    assert(await until(() => all('ava') === a0 + 1, 4000) && sent.get('ava').at(-1) === limitText(), 'after the reset, the one on Autopilot is restarted for its work');
+    await register(['cal', 'ava']); await readAll('ava');
+    assert(await until(() => all('dot') === d0 + 1, 4000), 'and the other is started for its mail');
+    // A conversation started fresh has no work a limit cut short.
+    await register(['ava', 'ben', 'cal', 'dot', 'eve']);
+    for (const a of ['ben', 'dot', 'eve']) { await hook(a, 'SessionStart'); await hostEvent({ type: 'state', channel: CH, agent: a, state: 'idle' }); await hit(a, 60_000); }
+    const was = [await resetOf('ben'), await resetOf('dot'), await resetOf('eve')];
+    const kept = await op('/api/floor/reopen', { channel: CH, agent: 'ben', session_id: '11111111-2222-4333-8444-555555555555' });
+    const resumed = await resetOf('ben');
+    const one = await op('/api/floor/reopen', { channel: CH, agent: 'ben' });
+    const several = await op('/api/floor/desks/new', { channel: CH, agents: ['dot'] });
+    await hook('eve', 'SessionEnd', { reason: 'clear' }); await hook('eve', 'SessionStart', { session_id: 'eve-cleared', source: 'clear' });
+    eq([was, kept.status, resumed], [['string', 'string', 'string'], 200, 'string'], 'the fixture: three on a limit, and a conversation resumed from the floor keeps the reset');
+    eq([one.status, await resetOf('ben')], [200, 'object'], 'New session on one agent ends it');
+    eq([several.status, await resetOf('dot')], [200, 'object'], 'and on several');
+    eq(await resetOf('eve'), 'object', 'and /clear');
   }
 } catch (err) {
   failures++;

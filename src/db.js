@@ -1818,7 +1818,9 @@ export function makeStore(db) {
               -- the kind goes through one of these two statements, so a
               -- code never outlives its error.
               awaiting_code    = @code,
-              awaiting_until   = @until,
+              -- The hook's word on the same failure names no reset, and can
+              -- come after the transcript's, which does: it is kept.
+              awaiting_until   = CASE WHEN @until IS NULL AND @kind = 'error' AND awaiting_kind = 'error' THEN awaiting_until ELSE @until END,
               -- One prompt announces itself twice under two different names —
               -- PermissionRequest, then a permission_prompt notification about
               -- six seconds later — and counting those as two waits restarted
@@ -1969,13 +1971,13 @@ export function makeStore(db) {
     clearDeskLimit: db.prepare(
       `UPDATE agent_sessions SET awaiting_until = NULL WHERE awaiting_until IS NOT NULL AND channel = @channel AND agent = @agent`
     ),
-    // Desks whose conversation stands on a usage limit, by when it resets.
+    // Desks on a usage limit, by when it resets. The desk's, not one row's:
+    // an older conversation nothing ever ended outranks the limited one once
+    // that has ended (floorSessions), and hid its reset (desktop-dev's walk
+    // of tree 4: two desks started into their limit).
     deskLimits: db.prepare(
-      `SELECT channel, agent, awaiting_until FROM agent_sessions s
-        WHERE awaiting_until IS NOT NULL
-          AND session_id = (SELECT session_id FROM agent_sessions
-                             WHERE channel = s.channel AND agent = s.agent
-                             ORDER BY (ended_at IS NULL) DESC, updated_at DESC LIMIT 1)`
+      `SELECT channel, agent, MAX(awaiting_until) AS awaiting_until FROM agent_sessions
+        WHERE awaiting_until IS NOT NULL GROUP BY channel, agent`
     ),
     endSession: db.prepare(
       `UPDATE agent_sessions
@@ -1989,7 +1991,7 @@ export function makeStore(db) {
     // (measured on the probe: the first reply after /clear named the model
     // picked for the session before it).
     lastEndedSession: db.prepare(
-      `SELECT session_id, model, effort FROM agent_sessions
+      `SELECT session_id, model, effort, awaiting_until FROM agent_sessions
         WHERE channel = ? AND agent = ? AND ended_at IS NOT NULL
         ORDER BY ended_at DESC, updated_at DESC LIMIT 1`
     ),
@@ -3518,6 +3520,7 @@ export function makeStore(db) {
     setDeskAwaiting: (channel, agent, kind, message = null, code = null) =>
       q.setDeskAwaiting.run({ channel, agent, kind, message, code: kind === 'error' ? code : null, until: null }).changes,
     deskLimits: () => q.deskLimits.all(),
+    clearDeskLimit: (channel, agent) => q.clearDeskLimit.run({ channel, agent }).changes,
     endSession: (sessionId) => q.endSession.run({ session_id: sessionId }).changes,
     insertTurn: (t) =>
       n(q.insertTurn.run({

@@ -221,6 +221,27 @@ the time limit has passed."
   after (0.19.12 did that too). Now such a desk is skipped until the reset
   plus the minute. Then the limit rule speaks once (on, about a minute
   after the reset), or the wake does (off, about two).
+- **The reset is the desk's, not one conversation row's** (`deskLimits`:
+  the latest `awaiting_until` over the desk's rows; `limit_resets_at` is read
+  from that map once per floor read). `floorSessions` puts a row that never
+  ended first, and a desk often has one: an agent nobody wrote to before the
+  app quit gets a new conversation at its first message, and nothing ends
+  the first row. With the reset read off `d.session`, that row hid it:
+  desktop-dev's packaged walk had two desks started into their limit, and
+  ten such rows after one quit of a fresh profile. Which row `d.session` is
+  was left alone (older than this, in the backlog).
+- **A hook's error with no reset does not write over one already there**
+  (`setAwaiting`'s CASE): StopFailure can land after the transcript's
+  record, and names no reset.
+- **/clear and New session end the reset** (`clearDeskLimit` at the
+  SessionStart that follows a cleared conversation carrying one, and in
+  both New session routes): a conversation started fresh has no work a
+  limit cut. Known and left: a /clear whose SessionEnd lands after the new
+  SessionStart keeps it; a new conversation nobody pressed for (no
+  transcript to resume) keeps it and is told to carry on; an editor's own
+  /clear or prompt in the folder leaves the desk's reset; a clear that is
+  not a start does **not** empty every row of the desk, because a prompt in
+  an editor tab would then end the floor desk's wait (measured).
 - **An agent already on a limit when 0.19.12 is updated is not restarted by
   the rule**: 0.19.12 stored no reset, the record is not read again on an
   ordinary start, and a replayed error is filed in the conversation only

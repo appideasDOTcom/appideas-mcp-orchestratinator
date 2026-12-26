@@ -94,15 +94,15 @@
     "the desk does not say when its limit resets",
     "autopilot",
     "src/floor.js",
-    "limit_resets_at: s.awaiting_until ?? null,",
+    "limit_resets_at: limits.get(k) ?? null,",
     "limit_resets_at: null,"
   ],
   [
     "the desk says when its limit resets only while the error stands",
     "autopilot",
     "src/floor.js",
-    "limit_resets_at: s.awaiting_until ?? null,",
-    "limit_resets_at: s.awaiting_kind === 'error' ? s.awaiting_until ?? null : null,"
+    "limit_resets_at: limits.get(k) ?? null,",
+    "limit_resets_at: s.awaiting_kind === 'error' ? limits.get(k) ?? null : null,"
   ],
   [
     "a Claude Code that ends takes its limit's reset with it",
@@ -255,7 +255,77 @@
     "the board finds no desk on a limit",
     "autopilot",
     "src/db.js",
-    "      `SELECT channel, agent, awaiting_until FROM agent_sessions s\n        WHERE awaiting_until IS NOT NULL\n",
-    "      `SELECT channel, agent, awaiting_until FROM agent_sessions s\n        WHERE awaiting_until IS NOT NULL AND ended_at IS NOT NULL\n"
+    "WHERE awaiting_until IS NOT NULL GROUP BY channel, agent`",
+    "WHERE awaiting_until IS NOT NULL AND ended_at IS NOT NULL GROUP BY channel, agent`"
+  ],
+  [
+    "a desk's limit is only its shown conversation's",
+    "autopilot",
+    "src/db.js",
+    "      `SELECT channel, agent, MAX(awaiting_until) AS awaiting_until FROM agent_sessions\n        WHERE awaiting_until IS NOT NULL GROUP BY channel, agent`\n",
+    "      `SELECT channel, agent, awaiting_until FROM agent_sessions s\n        WHERE awaiting_until IS NOT NULL\n          AND session_id = (SELECT session_id FROM agent_sessions\n                             WHERE channel = s.channel AND agent = s.agent\n                             ORDER BY (ended_at IS NULL) DESC, updated_at DESC LIMIT 1)`\n"
+  ],
+  [
+    "the floor reads when a limit resets off the shown conversation",
+    "autopilot",
+    "src/floor.js",
+    "limit_resets_at: limits.get(k) ?? null,",
+    "limit_resets_at: s.awaiting_until ?? null,"
+  ],
+  [
+    "a dismissed limit is waited out all the same",
+    "autopilot",
+    "src/floor.js",
+    "        store.clearDeskError(n.channel, n.agent);\n",
+    "        store.clearDeskAwaiting(n.channel, n.agent);\n"
+  ],
+  [
+    "the failure's own hook drops the reset the transcript gave",
+    "autopilot",
+    "src/db.js",
+    "CASE WHEN @until IS NULL AND @kind = 'error' AND awaiting_kind = 'error' THEN awaiting_until ELSE @until END",
+    "@until"
+  ],
+  [
+    "New session on one agent keeps the limit",
+    "autopilot",
+    "src/floor.js",
+    "    if (!sessionId) store.clearDeskLimit(channel, agent);\n",
+    ""
+  ],
+  [
+    "a conversation resumed from the floor loses the limit",
+    "autopilot",
+    "src/floor.js",
+    "    if (!sessionId) store.clearDeskLimit(channel, agent);\n",
+    "    store.clearDeskLimit(channel, agent);\n"
+  ],
+  [
+    "New session on several agents keeps the limit",
+    "autopilot",
+    "src/floor.js",
+    "      store.clearDeskLimit(who.channel, agent);\n",
+    ""
+  ],
+  [
+    "/clear keeps the limit",
+    "autopilot",
+    "src/floor.js",
+    "        if (prev?.awaiting_until) store.clearDeskLimit(channel, agent);\n",
+    ""
+  ],
+  [
+    "an editor's /clear ends the desk's limit",
+    "autopilot",
+    "src/floor.js",
+    "        if (prev?.awaiting_until) store.clearDeskLimit",
+    "        store.clearDeskLimit"
+  ],
+  [
+    "a prompt in an editor ends the desk's limit",
+    "autopilot",
+    "src/floor.js",
+    "store.clearAwaiting(sessionId, { keepLimit: starting });",
+    "{ store.clearAwaiting(sessionId, { keepLimit: starting }); if (!starting) store.clearDeskLimit(channel, agent); }"
   ]
 ]
