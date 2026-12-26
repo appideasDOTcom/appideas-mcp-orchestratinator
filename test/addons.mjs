@@ -1426,6 +1426,79 @@ try {
   }
 
 
+  console.log('\nan add-on that keeps off the floors a guest can reach (shared_floors: false)');
+  {
+    const [hq] = (await get('/api/buildings')).body.buildings;
+    const other = (await post('/api/admin/building/create', { name: 'Side' })).body;
+    const side = (await get('/api/buildings')).body.buildings.find((b) => b.name === 'Side')?.id;
+    assert(!!side, '(a second building)', other);
+    eq((await post('/api/admin/floor/building', { channel: 'beta', building: side })).status, 200, '(and beta is in it)');
+    const gail = (over = {}) => sign({ op: 'op_gail', name: 'Gail', role: 'guest', buildings: [side], ...over });
+    const cut = (op, buildings) => post('/api/relay/access', { op, buildings }, sign());
+    const told = (id) => H.ops('sync').at(-1)?.addons.find((a) => a.id === id);
+    const where = (id) => { const a = told(id); return a ? [a.all_floors, [...a.floors].sort()] : null; };
+    const row = async (id = 'apart') => (await get('/api/addons')).body.addons.find((a) => a.id === id);
+    const settled = async (id, want) => { await waitFor(() => JSON.stringify(where(id)) === JSON.stringify(want), 3000); return where(id); };
+    const kept = () => { const db = new Database(DB, { readonly: true }); try { return JSON.parse(db.prepare("SELECT value FROM settings WHERE key = 'addons.guests'").get()?.value ?? 'null'); } finally { db.close(); } };
+
+    for (const [v, want] of [['no', 'shared_floors is not true or false.'], [0, 'shared_floors is not true or false.']]) eq((await sendZip({ id: 'apart', shared_floors: v })).body.detail, want, `shared_floors ${JSON.stringify(v)} is refused in words`);
+    eq((await sendZip({ id: 'plain', name: 'Plain', shared_floors: true })).body.shared_floors, undefined, 'true is the same as leaving it out');
+    await get('/api/floor', gail());
+    eq(kept(), null, 'a guest about and no such add-on: nothing is written of the guest');
+
+    const f = await sendZip({ id: 'apart', name: 'Apart', shared_floors: false });
+    eq([f.body.shared_floors, f.body.floors_shared], [false, ['beta']], 'chosen, it says which floors it is off: those a guest has reached the board with a card for');
+    eq([(await get('/api/addons')).body.floors_shared, (await get('/api/addons?shared=1')).body.floors_shared], [undefined, ['beta']], 'and a setup that stays open can ask which those are now; the page that does not ask is told nothing more');
+    const added = await post('/api/addons/add', { host_id: 'studio', file: f.body.file, floors: ['alpha', 'beta'] });
+    eq([added.status, added.body.floors, added.body.floors_shared], [200, ['alpha', 'beta'], ['beta']], 'added on a shared floor beside another: the choice is kept as it was made');
+    eq(await settled('apart', [false, ['alpha']]), [false, ['alpha']], 'and its computer is told the floor that is not shared, alone');
+    eq(kept(), { op_gail: [side] }, 'the guest\'s buildings are written down while it is added');
+    await addZip({ id: 'plain', name: 'Plain' }, { floors: ['alpha', 'beta'] });
+    eq([await settled('plain', [false, ['alpha', 'beta']]), 'shared_floors' in await row('plain'), 'floors_shared' in await row('plain')], [[false, ['alpha', 'beta']], false, false], 'one that says nothing of it is on both, with no field more');
+
+    await post('/api/addons/set', { id: 'apart', floors: 'all' });
+    const free = (await get('/api/state')).body.channels.map((c) => c.channel).filter((c) => c !== 'beta').sort();
+    eq(await settled('apart', [false, free]), [false, free], 'on all floors: every one but the shared, named one by one');
+    eq((await row()).all_floors, true, '(and the row still says all)');
+
+    // A guest's card that opens more, before the route the request is for.
+    const n = H.seen.length;
+    await get('/api/floor', gail({ buildings: [side, hq.id] }));
+    eq(await settled('apart', [false, []]), [false, []], 'a guest\'s card that opens every building takes it off every floor, at the guest\'s first request');
+    assert(H.seen.slice(n).some((w) => w.payload?.op === 'sync'), '(told in the queue, by that request)');
+    const r1 = await row();
+    eq([r1.on, r1.needs_floor === true, r1.floors_shared.includes('alpha')], [true, false, true], 'it is still on, and "Choose a floor" is not said: floors were chosen');
+    const syncs = H.ops('sync').length;
+    for (let i = 0; i < 3; i++) await get('/api/floor', gail({ buildings: [side, hq.id] }));
+    await sleep(300);
+    eq(H.ops('sync').length, syncs, 'and a guest\'s polls after it tell nobody anything');
+
+    eq((await cut('op_gail', [side])).status, 200, '(the card opens one building again)');
+    eq(await settled('apart', [false, free]), [false, free], 'the floors it no longer opens have the tools back');
+    // A floor moved into a building a guest can reach.
+    await post('/api/admin/floor/building', { channel: 'alpha', building: side });
+    const less = free.filter((c) => c !== 'alpha');
+    eq(await settled('apart', [false, less]), [false, less], 'a floor moved into a building with guests loses them, by the move itself');
+    await post('/api/admin/floor/building', { channel: 'alpha', building: hq.id });
+    await settled('apart', [false, free]);
+
+    // The board restarts with the guest away.
+    await H.stop(); await down(srv); srv = start();
+    assert(await up(), '(the board restarted)');
+    H.boot = 'studio-run-3'; await H.register(); H.run();
+    eq([await settled('apart', [false, free]), (await row()).floors_shared], [[false, free], ['beta']], 'after a restart, with the guest not heard from, it is still off the floor the guest can reach');
+
+    await cut('op_gail', []);
+    eq(await settled('apart', [true, []]), [true, []], 'the guest\'s access ended: all floors, as it was chosen');
+    eq([(await row()).floors_shared, kept()], [[], null], 'no floor is shared, and nothing is kept of the guest');
+    await get('/api/floor', gail());
+    await settled('apart', [false, free]);
+    for (const id of ['apart', 'plain']) await post('/api/addons/remove', { id });
+    eq(kept(), null, 'the add-on removed: nothing is kept, the guest still about');
+    await cut('op_gail', []);
+    await post('/api/admin/floor/building', { channel: 'beta', building: hq.id });
+  }
+
   console.log('\nthe public list: adding one of its add-ons, in one press');
   const J = (version = '1.0.0', over = {}) => ({ manifest: LMAN('jira', version, over), icon: ICON, view: VIEW });
   const SAYS = [{ kind: 'program' }, { kind: 'tools' }, { kind: 'site', host: 'example.com' }, { kind: 'window' }];

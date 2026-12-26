@@ -24,6 +24,11 @@ mkdirSync(own, { recursive: true });
 copyFileSync(join(HERE, 'escape', 'netprobe.js'), join(own, 'connector.js'));
 writeFileSync(join(own, 'addon.json'), '{"id":"escape"}\n');
 const real = realpathSync.native(own);
+// The Node connectors run on, chosen as the host chooses it (seams): ORCH_ADDON_NODE when it is set.
+const SEAMS = ad.seams({ dataDir: join(root, 'seams') });
+if (!SEAMS.ok) { console.error(SEAMS.why); process.exit(2); }
+const NODE = SEAMS.node;
+console.log(`host on ${process.version}, connectors on ${NODE}, --allow-net given: ${await ad.netFlagOf(NODE)}`);
 
 // The rig's own listeners. Count every connection; none local should come.
 const hits = {};
@@ -52,10 +57,10 @@ const run = (label, command, args, env) => new Promise((ok) => {
   });
 });
 
-const own1 = ad.connectorCommand(process.execPath, real, 'connector.js');
+const own1 = ad.connectorCommand(NODE, real, 'connector.js', { net: await ad.netFlagOf(NODE) });
 const envOwn = { ...(ad.WINDOWS_EMPTIED ? Object.fromEntries(ad.WINDOWS_EMPTIED.map((k) => [k, ''])) : {}), SystemRoot: process.env.SystemRoot };
 await run("the host's own copy", own1.command, [...own1.args, JSON.stringify(T)], envOwn);
-const d = ad.deskServer(process.execPath, real, 'connector.js', { NET_T: JSON.stringify(T) });
+const d = ad.deskServer(NODE, real, 'connector.js', { NET_T: JSON.stringify(T) });
 await run("a desk's copy", d.command, d.args, { ...process.env, ...d.env });
 
 console.log(`\nthe rig's own listeners were connected to: ${Object.keys(hits).length ? JSON.stringify(hits) : 'nothing'}`);

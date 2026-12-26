@@ -4731,14 +4731,19 @@
    * by the board); one without is the desk's own operator's. "you" is the
    * viewer: its own name, or, for an unattributed turn, a desk that is the
    * viewer's own.
+   *
+   * `d` is the turn's own desk, never the open panel's: a room holds several
+   * desks, and the owner is not the operator of a guest's agent. Up to 0.20
+   * the owner read a guest's message to her own agent as "you", and a guest
+   * in a room had each unattributed turn named from whichever panel was open.
    */
-  function userSpeaker(t) {
+  function userSpeaker(t, d = null) {
     const v = floor.viewer ?? { remote: false };
     if (t.from) return v.name && t.from === v.name ? 'you' : t.from;
-    if (!v.remote || v.role !== 'guest') return 'you';
-    const d = ui.open ? floor.channels?.find((c) => c.channel === ui.open.channel)?.desks.find((x) => x.agent === ui.open.agent) : null;
     const op = d?.hosted?.operator ?? null;
-    return op && op.op === v.op ? 'you' : (op?.name ?? floor.owner ?? 'the owner');
+    const guest = !!(v.remote && v.role === 'guest');
+    if (op ? guest && op.op === v.op : !guest) return 'you';
+    return op?.name ?? floor.owner ?? 'the owner';
   }
 
   /**
@@ -4788,7 +4793,7 @@
     return !!(v?.role === 'guest' && v.op && d?.hosted?.operator?.op === v.op);
   }
 
-  function turnNode(t, desk = null) {
+  function turnNode(t, desk = null, at = ui.open ? deskIn(ui.open.channel, ui.open.agent) : null) {
     const div = document.createElement('div');
     div.dataset.id = t.id;
     const by = desk ? `${desk} · ` : '';
@@ -4853,7 +4858,7 @@
     // the editor shows them under the Agent call for the same reason — but
     // "agent" alone would have the desk appear to change subject mid-thought.
     const speaker = desk ?? 'agent';
-    const who = t.role === 'user' ? userSpeaker(t) : t.role === 'assistant' ? (t.via ? `${speaker} · ${t.via}` : speaker) : `${by}${t.role}`;
+    const who = t.role === 'user' ? userSpeaker(t, at) : t.role === 'assistant' ? (t.via ? `${speaker} · ${t.via}` : speaker) : `${by}${t.role}`;
     div.className = `t t-${esc(t.role)}`;
     // Only the agent's own messages are read as markdown. What the operator
     // typed comes back exactly as typed — the compose box is a plain textarea,
@@ -5220,7 +5225,7 @@
     const box = $('p-turns');
     for (const t of r.rows.slice(r.drawn)) {
       if (agentsOnly(t)) continue;
-      const node = turnNode(t);
+      const node = turnNode(t, null, d);
       // What a search found, marked — so a conversation of two thousand turns
       // opens on the turn that was looked for rather than at its first word.
       if (r.find && String(t.text ?? '').toLowerCase().includes(r.find)) node.classList.add('t-found');
@@ -6159,7 +6164,10 @@
                // was the whole failure: it told the operator the floor could not
                // help and sent them to a terminal, which is the outcome the
                // floor exists to avoid.
-               : `<b>${esc(String(s.awaiting_kind ?? '').replace(/_/g, ' '))}</b> — ${addonSummary(clip(req?.summary || s.awaiting_message || 'Claude Code is waiting on an answer', 200), req?.summary ? req : null, true)}`
+               // As much as the board keeps (500), never cut again here: at 200
+               // an edit's new words were left out of what a person approved
+               // (appideas-designer, 2026-12-26, a Canva edit).
+               : `<b>${esc(String(s.awaiting_kind ?? '').replace(/_/g, ' '))}</b> — ${addonSummary(clip(req?.summary || s.awaiting_message || 'Claude Code is waiting on an answer', 500), req?.summary ? req : null, true)}`
              } <span class="mono t-when" data-at="${esc(s.awaiting_since ?? req?.at ?? '')}"></span></div>
              ${askQueueLine(req)}
              ${req?.questions?.length ? askHtml(req, { cancel: d.mine !== false }) : ''}
@@ -7153,7 +7161,7 @@
       if (g) { g.agents.push(u.agent); g.turns.push(u.t); } else groups.push({ words, at, agents: [u.agent], turns: [u.t] });
     }
     for (const g of groups) {
-      items.push({ key: `u:${g.turns[0].id}`, kind: 'user', agents: g.agents, turn: g.turns[0], order: g.turns[0].id, tie: 0 });
+      items.push({ key: `u:${g.turns[0].id}`, kind: 'user', agents: g.agents, turn: g.turns[0], turns: g.turns, order: g.turns[0].id, tie: 0 });
     }
     for (const n of notes ?? []) items.push({ key: `n:${n.seq}`, kind: 'note', note: n, order: n.after + 0.5, tie: n.seq });
     return items.sort((a, b) => a.order - b.order || a.tie - b.tie);
@@ -9284,7 +9292,7 @@
   function meetingItemNode(it) {
     const m = ui.meeting;
     if (it.kind === 'turn') {
-      const node = turnNode(it.turn, meetPersona(it.agent));
+      const node = turnNode(it.turn, meetPersona(it.agent), deskIn(m.channel, it.agent));
       node.classList.add('m-said');
       node.dataset.saidBy = it.agent;
       node.style.setProperty('--m-c', meetColour(it.agent));
@@ -9301,7 +9309,11 @@
     if (it.kind === 'user') {
       div.className = 't t-user m-msg';
       const att = splitAttached(spokenText(it.turn));
-      div.innerHTML = `<div class="t-who">you → ${esc(meetingToLine(it.agents, false, meetPersona))}<span class="t-when mono" data-at="${esc(it.turn.created_at)}">${esc(ago(it.turn.created_at))}</span></div><div class="t-body"></div>${filesHtml(att.files)}`;
+      // Who typed it, read off the sender's own desk's copy, the one with no
+      // "From" line, as the panel reads it: a line Gail typed in her own
+      // agent's window was "you" to the owner, as every person's line was here.
+      const own = Math.max(0, (it.turns ?? []).findIndex((t) => !t.from));
+      div.innerHTML = `<div class="t-who">${esc(userSpeaker(it.turns?.[own] ?? it.turn, deskIn(m.channel, it.agents[own])))} → ${esc(meetingToLine(it.agents, false, meetPersona))}<span class="t-when mono" data-at="${esc(it.turn.created_at)}">${esc(ago(it.turn.created_at))}</span></div><div class="t-body"></div>${filesHtml(att.files)}`;
       div.querySelector('.t-body').textContent = att.text;
       if (!att.text) div.querySelector('.t-body').remove();
       return div;

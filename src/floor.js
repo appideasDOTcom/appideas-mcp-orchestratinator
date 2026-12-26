@@ -6336,6 +6336,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   const SKEW_KEEP_MS = 10 * 60_000;
   const SKEW_SLACK_MS = 3_000;
   const leadOf = (v) => (v >= 0 ? v : Math.min(0, v + SKEW_SLACK_MS));
+  router.floorsMoved = () => addons.floorsMoved();
   router.guestSeen = (req, res, next) => {
     const r = req.relay;
     if (r?.role === 'guest' && r.op) {
@@ -6357,7 +6358,13 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       const signed = Number(r.iat) - leadOf(guestSkew.get(r.op)?.v ?? 0);
       const cut = guestsCut.get(r.op);
       if (cut != null && signed > cut) guestsCut.delete(r.op);
-      if (!guestsCut.has(r.op)) noteGuestSeen(guestsSeen, r.op, r.name, Date.now());
+      if (!guestsCut.has(r.op)) {
+        noteGuestSeen(guestsSeen, r.op, r.name, Date.now());
+        // Ahead of the route: an add-on that keeps off shared floors is off
+        // this guest's before anything the guest asks reaches an agent.
+        // (a guest is never the operator, so operatorAct has no word on it)
+        addons.noteGuest(r, { act: req.method === 'POST' && /^\/api\/(floor|admin)\/(?!meeting\/touch$)/.test(req.path) });
+      }
     }
     next();
   };
@@ -6990,6 +6997,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // card), it is counted again.
     const cutAt = Date.now();
     if (still.length) guestsCut.delete(op); else { guestsSeen.delete(op); guestsCut.set(op, cutAt); }
+    addons.guestCut(op, still);
     let streamsEnded = 0;
     for (const st of [...guestStreams]) {
       if (st.op !== op || st.channels.every((c) => guestReach(store, keep, [c]).has(c))) continue;
@@ -8354,6 +8362,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     const building = str(req.body?.building);
     if (building && !store.listAllChannels().includes(channel) && store.listBuildings().some((b) => b.id === building)) {
       store.setFloorBuilding(channel, building);
+      addons.floorsMoved();
     }
     // `seat`: "New desk here" — a second desk for the folder's agent, on this
     // floor, with a session of its own; the folder's own desk is left as it is.

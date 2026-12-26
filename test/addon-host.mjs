@@ -81,7 +81,7 @@ process.env.ORCH_CLAUDE_HOME = CLAUDE_HOME;
 const { validateManifest, saysOf, envOf, needsOf, hostOfSite, siteCovers } = await import('../host/addon-manifest.js');
 // How long a desk's first message waits for its add-ons' tools, short for the one row that waits it out (read once, when the module loads); the hosts below keep the real one.
 process.env.ORCH_ADDON_START_WAIT_MS = '400';
-const { seams, blanked, connectorCommand, deskServer, converse, Addons, LIST_BASE, ARCHIVE_MOST, FETCH_MS, listBase, WINDOWS_EMPTIED } = await import('../host/addons.js');
+const { seams, blanked, connectorCommand, deskServer, netFlagOf, NET_FLAGS, converse, Addons, LIST_BASE, ARCHIVE_MOST, FETCH_MS, listBase, WINDOWS_EMPTIED } = await import('../host/addons.js');
 const { packTgz } = await import('../host/addon-tar.js');
 const { guarded } = await import('../host/addon-guard.js');
 delete process.env.ORCH_ADDON_START_WAIT_MS;
@@ -749,6 +749,12 @@ try {
   {
     const dir = realpathSync(`${FIXTURES}/sample`);
     eq(connectorCommand('/n/node', '/real/sample', 'connector.js'), { command: '/n/node', args: ['--permission', '--allow-fs-read=/real/sample', '--disallow-code-generation-from-strings', ...guarded(join('/real/sample', 'connector.js'))] }, 'our own copy: Node under its permission model, reading its own folder and nothing else, with the guard before its file');
+    // Node 26 holds the network behind its permissions too; Node 24 does not start with the flag.
+    const knows = process.allowedNodeEnvironmentFlags.has('--allow-net');
+    eq(connectorCommand('/n/node', '/real/sample', 'connector.js', { net: true }).args.slice(0, 4), ['--permission', ...NET_FLAGS, '--allow-fs-read=/real/sample'], 'for a Node that keeps the network behind its permissions, the flag that gives it');
+    const oldNode = `${FIX}/says-false`; const newNode = `${FIX}/says-true`; const badNode = `${FIX}/says-nothing`;
+    if (!WIN) for (const [f, says] of [[oldNode, 'echo false'], [newNode, 'echo true'], [badNode, 'exit 9']]) writeFileSync(f, `#!/bin/sh\n${says}\n`, { mode: 0o755 });
+    eq([await netFlagOf(process.execPath), ...(WIN ? [] : [await netFlagOf(oldNode), await netFlagOf(newNode), await netFlagOf(badNode)])], [knows, ...(WIN ? [] : [false, true, false])], 'and the Node itself is asked whether it is one: not this process\'s, whose version may be another');
     const d = deskServer('/n/node', '/real/sample', 'connector.js', { SAMPLE_KEY: SECRET, SAMPLE_GREETING: 'Hi' });
     assert(d.type === 'stdio' && d.command === '/n/node' && Array.isArray(d.args) && d.args.slice(-4).join(' ') === '/real/sample connector.js SAMPLE_KEY SAMPLE_GREETING', 'a desk\'s: an argument list that ends in the folder, the file and the names to keep', d.args.slice(-5));
     assert(!JSON.stringify(d.args).includes(SECRET) && d.env.SAMPLE_KEY === SECRET, 'a value is in its environment and never among its arguments');
@@ -848,7 +854,7 @@ try {
     eq(Object.fromEntries(Object.entries(desks).filter(([k]) => !k.endsWith('elsewhere'))), here, 'and a desk\'s copy is held the same way');
     eq(hits.length, 0, 'nothing here was connected to');
     const bare = connectorCommand(process.execPath, dir, 'connector.js');
-    const open = await tries({ ...bare, args: [...bare.args.slice(0, 3), join(dir, 'connector.js')] });
+    const open = await tries({ ...bare, args: [...bare.args.slice(0, bare.args.indexOf('-e')), join(dir, 'connector.js')] });
     eq([open.path, open['127.0.0.1'], open.fetch, open['udp 127.0.0.1'], open['udp connect']], ['CONNECTED', 'CONNECTED', 'ANSWERED', 'ANSWERED', 'ANSWERED'], '(without the guard Node itself lets it: these rows are about the guard)');
     echo.close(); tcp.close(); local.close(); tcp.closeAllConnections(); local.closeAllConnections();
   }
@@ -927,8 +933,11 @@ try {
     eq(askSummary({ tool: 'mcp__addon-sample__echo', title: 'Echo', input: { text: 'hi' } }), 'Echo: text: "hi"', 'a permission for an add-on\'s tool says its arguments');
     eq(askSummary({ tool: 'mcp__addon-jira__add_comment', title: 'Add a comment', input: { issue: 'OPS-7', body: 'one\ntwo', notify: false, path: '/x' } }), 'Add a comment: issue: "OPS-7", body: "one\\ntwo", notify: false, path: "/x"', 'all of them, in one line, and not only one it knows by name');
     eq([askSummary({ tool: 'mcp__addon-sample__whoami', title: 'Who am I', input: {} }), askSummary({ tool: 'mcp__addon-sample__whoami', input: {}, description: 'Says who' })], ['Who am I', 'mcp__addon-sample__whoami: Says who'], 'one with no arguments says its name, and a description when it has one');
-    eq(askSummary({ tool: 'mcp__addon-sample__echo', title: 'Echo', input: { text: 'x'.repeat(400) } }).length, 'Echo: '.length + 300, 'cut at 300 characters, as a command is');
-    eq([askSummary({ tool: 'Bash', input: { command: 'ls -la\nrm x', description: 'List' } }), askSummary({ tool: 'Read', input: { file_path: '/a/b', limit: 5 } }), askSummary({ tool: 'Task', input: { prompt: 'p' }, description: 'Look' })], ['Bash: ls -la', 'Read: /a/b', 'Task: Look'], 'any other tool reads as it did');
+    eq(askSummary({ tool: 'mcp__addon-sample__echo', title: 'Echo', input: { text: 'x'.repeat(400) } }), `Echo: text: "${'x'.repeat(160)}…"`, 'a long text is shortened, and says so');
+    eq(askSummary({ tool: 'mcp__addon-notes__create', title: 'Create', input: { pages: [{ title: 'Plan', content: 'y'.repeat(900), is_skill: true }], where: 'z'.repeat(200) } }), `Create: pages: [{"title":"Plan","content":"${'y'.repeat(80)}…","is_skill":true}], where: "${'z'.repeat(80)}…"`, 'what comes after a long text is still said, inside an argument too');
+    { const many = askSummary({ tool: 'mcp__addon-notes__create', title: 'Create', input: { ids: Array.from({ length: 200 }, (_, i) => i) } }); eq([many.length, many.endsWith('…')], ['Create: '.length + 301, true], 'and one that is long with no long text is cut at 300, and says so'); }
+    eq([askSummary({ tool: 'Bash', input: { command: 'ls -la\nrm x', description: 'List' } }), askSummary({ tool: 'Read', input: { file_path: '/a/b', limit: 5 } }), askSummary({ tool: 'Task', input: { prompt: 'p' }, description: 'Look' })], ['Bash: ls -la…', 'Read: /a/b', 'Task: Look'], 'any other tool reads as it did, and a command of two lines says there is more');
+    eq([askSummary({ tool: 'Bash', input: { command: 'ls -la\n' } }), askSummary({ tool: 'Bash', input: { command: 'y'.repeat(300) } })], ['Bash: ls -la', `Bash: ${'y'.repeat(300)}`], 'nothing is said to be cut that is not');
     const BINDING = `${FIX}/unit-seat.mcp.json`;
     const boardDef = { type: 'http', url: 'http://localhost:1/mcp', headers: { 'X-Channel': 'fl-a', 'X-Agent': 'renamed' } };
     writeFileSync(BINDING, JSON.stringify({ mcpServers: { orchestratinator: boardDef } }));
@@ -987,6 +996,12 @@ try {
       await ad.hand(wdesk, wproc);
       eq(wsent.slice(3).map((x) => [x.subtype, Object.keys(x.servers ?? {})]), [['initialize', []], ['mcp_set_servers', ['addon-sample']]], 'once it has, the tools follow, and it is not asked for that again');
       eq(wsent[3]?.hooks, { PreToolUse: [{ matcher: 'mcp__addon-.*', hookCallbackIds: ['addon'], onFailure: 'block' }] }, 'the callback is for add-ons\' tools alone, and a call it fails for is not made');
+      // One that keeps off the floors a guest can reach: refused on a floor it is off, and not asked about.
+      const asks = (channel) => ad.beforeTool({ ...wdesk, channel }, { tool_name: 'mcp__addon-sample__whoami', tool_input: {} }).hookSpecificOutput;
+      const off = [asks('fl-a').permissionDecision, asks('fl-guest').permissionDecision];
+      inst.manifest.shared_floors = false;
+      eq([off, asks('fl-a').permissionDecision, asks('fl-guest')], [['ask', 'ask'], 'ask', { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `${inst.manifest.name} is not given to agents on a floor a guest can reach.` }], 'one that keeps off shared floors is refused on a floor it is off, while its tools are on their way off the desk; any other asks there, as before');
+      delete inst.manifest.shared_floors;
       // Beside one from a file, which needs no such word.
       const plain = [];
       const pproc = { alive: true, control: async (subtype, fields) => { plain.push(Object.keys(fields.servers ?? {})); return { ok: true, response: {} }; } };

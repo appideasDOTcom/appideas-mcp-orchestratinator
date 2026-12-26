@@ -2100,6 +2100,25 @@ await f.press('#floor-panel .p-alert .p-more .p-choice');
 const sent = await waitFor(() => S.kinds('permission').find((w) => w.payload?.request_id === 'ao-1'), 'the computer is handed the answer');
 eq(String(sent.payload.decision), '2', 'pressed, that option is sent as its number (2), as before');
 
+// A long call reads as far as the board keeps it (appideas-designer, 2026-12-26):
+// the page cut it at 200, before a Canva edit's new words.
+{
+  db.prepare(`INSERT OR REPLACE INTO agents (channel, agent, last_seen) VALUES ('site-rebuild', 'art', datetime('now'))`).run();
+  db.prepare(`INSERT OR REPLACE INTO personas (channel, agent, seat, assigned_at) VALUES ('site-rebuild', 'art', 3, datetime('now'))`).run();
+  db.prepare(`INSERT OR REPLACE INTO hosted_desks (channel, agent, host_id, cwd, window_id, outside_pid, sdk_session_id, state, updated_at) VALUES ('site-rebuild', 'art', 'studio', '/w/art', 'art-window', NULL, 'sess-art', 'idle', datetime('now'))`).run();
+  S.desks = [...S.desks, { channel: 'site-rebuild', agent: 'art', cwd: '/w/art', window: 'art-window', session_id: 'sess-art' }];
+  await S.register();
+  const args = `design_id: "${'D'.repeat(60)}", operations: [{"type":"find_and_replace_text","element_id":"${'e'.repeat(90)}","find_text":"Saved words","replace_text":"Hello"}], finalize: "keep_open"`;
+  await S.send([{ type: 'ask', channel: 'site-rebuild', agent: 'art', session_id: 'sess-art', request_id: 'ao-4', kind: 'permission', tool: 'mcp__addon-jira__edit_design', tool_input: {}, summary: `Edit design: ${args}`, options: rowsFor('mcp__addon-jira__edit_design') }]);
+  await until(f, `!!document.querySelector('svg.room[data-channel="site-rebuild"] .desk[data-agent="art"] .deskHit')`, 'the fourth desk is drawn', 15000);
+  await f.click('svg.room[data-channel="site-rebuild"] .desk[data-agent="art"] .deskHit');
+  await until(f, `document.getElementById('floor-panel')?.dataset.agent === 'art' && !!document.querySelector('#floor-panel .p-alert .p-addon')`, 'its panel draws the permission');
+  const said = await text(f, '#floor-panel .p-alert');
+  ok(args.length > 250 && said.includes(args), 'a long call is read to its end on a desk: the words an edit puts in, and what it does with the draft', said);
+  eq(await J(f, `(() => { const a = document.querySelector('#floor-panel .p-alert'); return [a.scrollWidth <= a.clientWidth, document.querySelector('#floor-panel').scrollWidth <= document.querySelector('#floor-panel').clientWidth]; })()`), [true, true], 'and it wraps: nothing runs out of the box or the panel');
+  await both(f, 'permission-long', '#floor-panel .p-alert');
+}
+
 /* ---------- a call that never comes back, and a removed add-on ---------- */
 
 console.log('\na call that never comes back: 30 seconds, on the page\'s clock');

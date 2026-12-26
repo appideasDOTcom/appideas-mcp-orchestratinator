@@ -99,6 +99,20 @@ export function permissionRows(ask) {
   ];
 }
 
+/**
+ * An MCP call's arguments on one line, within 300 characters where that can
+ * be done by shortening its long texts, wherever they are in it. A plain cut
+ * at 300 hid what came after a long text: a page's words first, and "is_skill:
+ * true" past the cut (notion-addon, 2026-12-26). A shortened text ends in "…".
+ */
+function argumentsSaid(input) {
+  const said = (cap) => Object.entries(input).map(([k, v]) =>
+    `${k}: ${JSON.stringify(v, (_, x) => (typeof x === 'string' && x.length > cap ? `${x.slice(0, cap)}…` : x))}`).join(', ');
+  let line = '';
+  for (const cap of [Infinity, 160, 80, 40, 20]) { line = said(cap); if (line.length <= 300) break; }
+  return line;
+}
+
 /** One line saying what a tool wants, for the desk's prompt. */
 export function askSummary(ask) {
   const input = ask.input ?? {};
@@ -110,9 +124,13 @@ export function askSummary(ask) {
   // JSON keeps it to one line. A push never carries this, only the tool.
   const mcp = /^mcp__/.test(String(ask.tool ?? '')) && input && typeof input === 'object' && !Array.isArray(input);
   const what = mcp
-    ? Object.entries(input).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(', ') || (ask.description ?? '')
+    ? argumentsSaid(input) || (ask.description ?? '')
     : input.command ?? input.file_path ?? input.path ?? input.url ?? input.pattern ?? ask.description ?? '';
-  return `${ask.title ?? ask.tool}${what ? `: ${String(what).split('\n')[0].slice(0, 300)}` : ''}`;
+  // Cut at 300 characters or at the first line's end, and it says so: a
+  // person must not read the start of a call as the whole of it.
+  const whole = String(what).trimEnd();
+  const shown = whole.split('\n')[0].slice(0, 300);
+  return `${ask.title ?? ask.tool}${whole ? `: ${shown}${shown.length < whole.length ? '…' : ''}` : ''}`;
 }
 
 export class Desk {

@@ -45,7 +45,7 @@ import { basename, delimiter, dirname, join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
-import { discover, entryKeys, folderKeysIn, keyAbove, listFolder, localEntries, localFiledElsewhere, localScopeKey, originOf, readDesk, readLocalScope, sameBoard, scopeUnread } from './identity.js';
+import { discover, entryKeys, folderKeysIn, keyAbove, listFolder, localEntries, localFiledElsewhere, localScopeKey, oneFolder, originOf, readDesk, readLocalScope, sameBoard, scopeUnread } from './identity.js';
 import * as W from './claude.js';
 import { Desk, handedFiles } from './desk.js';
 import * as M from './mcp.js';
@@ -90,6 +90,10 @@ const RENAMED_FILE = process.env.ORCH_HOST_RENAMED
 /** Which folders' board-tool allow rule this machine's host wrote (task 352
  *  B, host/mcp.js), beside the desk-pid record, so Leave removes only that. */
 const BOARD_TOOLS_RECORD = join(dirname(W.deskPidsFile('host')), 'board-tools-allowed.json');
+/** What a held settings file answers a write with, and how long an edit it
+ *  refused is made again at each look (Host.spelledNowOrLater). */
+const HELD = new Set(['EPERM', 'EBUSY', 'EACCES', 'ECHANGED']);
+const LATER_MS = 15 * 60_000;
 /** How long a queued permission answer stays worth delivering. */
 const ANSWER_TTL_MS = Number(process.env.ORCH_ANSWER_TTL_MS ?? 30_000);
 const HEARTBEAT_MS = Number(process.env.ORCH_HOST_HEARTBEAT_MS ?? 60_000);
@@ -366,6 +370,10 @@ class Host {
   constructor(cfg) {
     this.cfg = cfg;
     this.desks = new Map();
+    // Edits to the folder's other spelling in Claude Code's settings file that
+    // a held file refused, in the order they were made, each tried again at
+    // the next looks (spelledNowOrLater).
+    this.heldEdits = [];
     // Which run of this host it is, so the board can tell work an earlier run
     // took and never finished from work this one is doing (takeHostWork in
     // src/db.js; milestone audit 2026-11-17, finding 4). With what is
@@ -1052,7 +1060,53 @@ class Host {
    * next register() — which names every desk this host has, every time — is
    * how the board learns to mark it offline.
    */
+  /**
+   * M.editEverySpelling, kept and made again at the next looks when Claude
+   * Code's settings file was held. On Windows any program holding
+   * ~/.claude.json open refuses the rename writeJson ends with (EPERM; EBUSY
+   * and EACCES are the same refusal), and a file changed under the write
+   * twice gives ECHANGED. The edit was said once in the host log and never
+   * made: after a rename the folder's other spelling kept the old names,
+   * and the old name came back as a desk at the next look, for good
+   * (core-windows, 0.19.12 W3b, a real host and Claude Code 2.1.355 on the
+   * PC). Claude Code's own `claude mcp` writes go through such a hold; only
+   * this host's rename is refused.
+   *
+   * Each edit names its entries by a test (the old names, this board), so
+   * making it again changes only what is still as it was. Kept edits go in
+   * the order they were made, and one still refused holds back the later
+   * ones for its folder, so an edit never lands before one made before it.
+   * One still refused after LATER_MS is given up on, in the log, as before.
+   */
+  spelledNowOrLater(dir, test, to, what) {
+    this.retryLater();
+    if (this.heldEdits.some((e) => e.dir === dir)) {
+      this.heldEdits.push({ dir, test, to, what, until: Date.now() + LATER_MS });
+      return { ok: true, changed: 0, later: true };
+    }
+    const r = M.editEverySpelling(dir, test, to);
+    if (r.ok || !HELD.has(r.code)) return r;
+    this.heldEdits.push({ dir, test, to, what, until: Date.now() + LATER_MS });
+    warn(`${what}: ${r.error}; made again at each look until the file can be written`);
+    return { ...r, later: true };
+  }
+
+  /** The kept edits made again (spelledNowOrLater), at each look. */
+  retryLater() {
+    const left = [];
+    const held = new Set();
+    for (const e of this.heldEdits) {
+      if (held.has(e.dir)) { left.push(e); continue; }
+      const r = M.editEverySpelling(e.dir, e.test, e.to);
+      if (r.ok) { log(`${e.what}: made now that the file can be written (${r.changed} entr${r.changed === 1 ? 'y' : 'ies'})`); continue; }
+      if (HELD.has(r.code) && Date.now() < e.until) { left.push(e); held.add(e.dir); continue; }
+      warn(`${e.what}: given up on: ${r.error}`);
+    }
+    this.heldEdits = left;
+  }
+
   async rescan(reason = 'heartbeat') {
+    this.retryLater();
     const origin = originOf(this.cfg.url);
     const local = readLocalScope();
     // Only this board's seats: the record is one file for every host beside
@@ -1459,15 +1513,15 @@ class Host {
     // "the rescan did not find the desk" (0.19.12). Taken away only now, so a
     // refusal above leaves it as it was.
     if (!leaving && otherNamed(dir, origin)) {
-      const gone = M.editEverySpelling(dir, (x) => x.name !== M.SERVER_NAME && x.board === origin);
-      if (gone.ok) log(`${channel}/${agent}: removed ${gone.changed} local-scope entr${gone.changed === 1 ? 'y' : 'ies'} for this board under another name in ${dir}`);
+      const gone = this.spelledNowOrLater(dir, (x) => x.name !== M.SERVER_NAME && x.board === origin, null, `${channel}/${agent}: the old local-scope entry under another name in ${dir}`);
+      if (gone.later) { /* said, and made at the next looks */ } else if (gone.ok) log(`${channel}/${agent}: removed ${gone.changed} local-scope entr${gone.changed === 1 ? 'y' : 'ies'} for this board under another name in ${dir}`);
       else warn(`${channel}/${agent}: the old local-scope entry in ${dir} could not be removed: ${gone.error}`);
     }
     // This board's entry under the folder's other spelling (Windows,
     // M.editEverySpelling) is made this binding too: left as it was, the
     // folder was still found as the desk it had been, under its old names.
-    const spelled = M.editEverySpelling(dir, (x) => x.name === M.SERVER_NAME && x.board === origin, { url: `${this.cfg.url}/mcp`, channel, agent, key: this.cfg.token });
-    if (!spelled.ok) warn(`${channel}/${agent}: the folder's other spelling in Claude Code's settings file could not be rewritten: ${spelled.error}`);
+    const spelled = this.spelledNowOrLater(dir, (x) => x.name === M.SERVER_NAME && x.board === origin, { url: `${this.cfg.url}/mcp`, channel, agent, key: this.cfg.token }, `${channel}/${agent}: the folder's other spelling, bound`);
+    if (!spelled.ok && !spelled.later) warn(`${channel}/${agent}: the folder's other spelling in Claude Code's settings file could not be rewritten: ${spelled.error}`);
     // The board's own tools ask nothing in a folder the floor took (task 352
     // B, host/mcp.js): a take, an import, a move and a release all bind here.
     const allowed = M.allowBoardTools(dir, BOARD_TOOLS_RECORD);
@@ -1756,6 +1810,18 @@ class Host {
     if (desk.seat) {
       S.removeSeat(channel, agent, originOf(this.cfg.url));
       log(`${desk.label}: removed its seat at ${desk.cwd}`);
+      // The last seat in a folder whose own desk has left takes the board's
+      // tools rule with it, as that desk's Leave would have (QA, PR #106 L4:
+      // it stayed for good). Whether another board's desk still runs on it
+      // is read off the folder itself: a binding in Claude Code's settings
+      // file or the folder's .mcp.json (readDesk), on any board, keeps it.
+      // And only what a host of this computer recorded adding is taken out
+      // (unallowBoardTools): a rule the person wrote stays.
+      if (!S.listSeats().some((s) => oneFolder(s.cwd, desk.cwd)) && !readDesk(desk.cwd)) {
+        const unallowed = M.unallowBoardTools(desk.cwd, BOARD_TOOLS_RECORD);
+        if (unallowed.removed) log(`${desk.label}: took the board's tools rule out of ${unallowed.file}`);
+        else if (!unallowed.ok) warn(`${desk.label}: ${unallowed.error}`);
+      }
       await this.rescan(`left from the floor — ${desk.label}`);
       await this.register();
       return this.emit({ type: 'unbound', channel, agent, cwd: desk.cwd, seat: true }, true);
@@ -1771,7 +1837,9 @@ class Host {
     // The rule stays while a second session is still seated in this folder,
     // on this board or another (0.19.12): it is the one rule they all run
     // on, and Leave of the folder's own desk took it from under them.
-    const unallowed = S.listSeats().some((s) => s.cwd === desk.cwd) ? { ok: true, removed: false } : M.unallowBoardTools(desk.cwd, BOARD_TOOLS_RECORD);
+    // The folders compared, not the strings (oneFolder): a seat recorded
+    // under another spelling of this folder is seated here too.
+    const unallowed = S.listSeats().some((s) => oneFolder(s.cwd, desk.cwd)) ? { ok: true, removed: false } : M.unallowBoardTools(desk.cwd, BOARD_TOOLS_RECORD);
     if (unallowed.removed) log(`${desk.label}: took the board's tools rule out of ${unallowed.file}`);
     else if (!unallowed.ok) warn(`${desk.label}: ${unallowed.error}`);
     const dropped = M.dropProjectEntry(desk.cwd, { origin: originOf(this.cfg.url), channel, agent });
@@ -1946,8 +2014,8 @@ class Host {
     // one Claude Code reads here is renamed: left, it was still the desk
     // under the old names at the next look.
     const twins = () => {
-      const r = M.editEverySpelling(dir, (x) => x.board === origin && x.channel === was.channel && x.agent === was.agent, { channel: to.channel, agent: to.agent });
-      if (!r.ok) warn(`${said(to)}: the folder's other spelling in Claude Code's settings file could not be rewritten: ${r.error}`);
+      const r = this.spelledNowOrLater(dir, (x) => x.board === origin && x.channel === was.channel && x.agent === was.agent, { channel: to.channel, agent: to.agent }, `${said(to)}: the folder's other spelling, renamed from ${said(was)}`);
+      if (!r.ok && !r.later) warn(`${said(to)}: the folder's other spelling in Claude Code's settings file could not be rewritten: ${r.error}`);
     };
     // Inside a repository made since the folder was bound, the CLI reaches
     // the root's entry, not this one (keepsOwnLocal): each entry's two

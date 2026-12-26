@@ -31,6 +31,8 @@ import { nameOf } from './relay.js';
 import { SERVER_CHANNEL } from './auth.js';
 
 /** What /health says a board with these routes has (`addons`), whatever its version reads. */
+/** Where the guests' buildings are kept (settings), while an add-on that keeps off shared floors is added. */
+const GUESTS_KEY = 'addons.guests';
 export const ADDONS_API = 1;
 
 /** Every path of these routes, and the host's two doors: where a request's body may hold a sensitive value or the token for one (src/server.js). */
@@ -238,6 +240,31 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
    */
   const fileTakes = new Map();
 
+  /**
+   * op -> the buildings a guest's card opens, for the add-ons that keep off
+   * floors a guest can reach (`shared_floors: false`). costmo, 2026-12-26, for
+   * Canva, whose rules say a shared agent must not run on another person's
+   * sign-in: "Keep it off shared floors".
+   *
+   * Learned from a guest's own requests, ahead of the route each one is for
+   * (noteGuest), since the board is told of a guest no sooner: an invitation
+   * nobody has used is the service's alone, and a guest who has never been
+   * here has asked an agent nothing. Forgotten when the service ends its
+   * access (guestCut). Written down only while such an add-on is added, so
+   * that a board that restarts with the guest away doesn't hand the tools
+   * back until it returns, and a board with none keeps nothing.
+   */
+  const guests = new Map(Object.entries(store.getSetting(GUESTS_KEY) ?? {}).filter(([, b]) => Array.isArray(b)));
+  /** Whether an add-on keeps off a floor a guest can reach. */
+  const keepsOff = (m) => m?.shared_floors === false;
+  /** The floors, of those named, that a guest's card opens. */
+  function sharedOf(channels) {
+    const opened = new Set([...guests.values()].flat());
+    if (!opened.size || !channels.length) return new Set();
+    const at = store.floorBuildings(channels);
+    return new Set(channels.filter((c) => opened.has(at.get(c))));
+  }
+
   const prune = () => {
     const now = Date.now();
     for (const [k, t] of takes) if (now - t.at > ADDON_TAKE_MS) takes.delete(k);
@@ -267,6 +294,22 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
   /* ───────────────────── rows, as they are read ───────────────────── */
 
   const hostRows = () => new Map(store.listHosts().map((h) => [h.host_id, h]));
+  /**
+   * Where a row works now: its floors, less those a guest can reach when it
+   * keeps off them. The person's own choice (`all_floors`, `floors`) stays as
+   * it was made, and counts again when the guest is gone. With "all floors"
+   * and a guest about, the floors are named one by one, or a floor made in a
+   * building the guest can open would have the tools before anybody looked.
+   */
+  function worksOn(row) {
+    if (!keepsOff(row.manifest) || !guests.size) return { all_floors: row.all_floors, floors: floorsNow(row) };
+    const chosen = row.all_floors ? [...floorNames().keys()] : floorsNow(row);
+    const shared = sharedOf(chosen);
+    return { all_floors: false, floors: chosen.filter((f) => !shared.has(f)) };
+  }
+  /** For the page, of an add-on that keeps off them and of no other: that it does, and which floors those are now. */
+  const offShared = (m) => (keepsOff(m) ? { shared_floors: false, floors_shared: [...sharedOf(openFloors())] } : {});
+
   /** Whether a host is the owner's, here, and runs add-ons. */
   const hostCan = (h) => !!h && !h.operator && hostHere(h) && store.hostAddons(h.host_id) > 0;
 
@@ -365,6 +408,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     settings: settingsOf(manifest, was ? keptSettings(manifest, was.settings) : {}, was && same ? was.secret_keys : []),
     view: manifest.view ? { scope: manifest.view.scope } : null,
     asks_floors: asksFloors(manifest),
+    ...offShared(manifest),
     needs: needsBoard(manifest, version),
     // `says` is the lines of the one that is added now, so the page can mark
     // what this version asks for that the person has not already agreed to.
@@ -390,7 +434,9 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
    * Only of one that is working: every other state's line comes first,
    * Off included. Not of one with neither tools nor a floor's view (a
    * view for the whole board works with no floor). Not on a board with no
-   * floor at all: there is nothing to choose.
+   * floor at all: there is nothing to choose. And not of one that keeps off
+   * shared floors whose chosen floor is shared: one was chosen, and it
+   * comes back by itself. The page says that from `floors_shared`.
    */
   function needsFloor(row, state) {
     if (state.code !== 'ok' || row.all_floors) return false;
@@ -413,7 +459,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     const state = stateOf(row, hosts);
     return {
       ...facts(m, row.icon),
-      on: row.on, all_floors: row.all_floors, floors: floorsNow(row),
+      on: row.on, all_floors: row.all_floors, floors: floorsNow(row), ...offShared(m),
       computer: h?.name ?? row.host_id, host_id: row.host_id,
       // On the board's own computer, where the board can tell which that
       // is (hostOwn): the one a page may call "this computer". Absent on
@@ -457,7 +503,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
   /** Every row of one host, as `sync` carries them. Plain settings only: the host has the others already. */
   const syncList = (hostId) => store.listAddons({ view: false }).filter((r) => r.host_id === hostId).map((r) => ({
     // An add-on that asks for a newer board is not run on this one.
-    id: r.id, on: r.on && !needsBoard(r.manifest, version), all_floors: r.all_floors, floors: floorsNow(r), settings: r.settings,
+    id: r.id, on: r.on && !needsBoard(r.manifest, version), ...worksOn(r), settings: r.settings,
   }));
 
   /** Tell a host its rows, all of them: what it holds that is not in the list is no longer added. */
@@ -492,6 +538,42 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     if (!list.length && (!last || last.sig === '[]')) { synced.set(hostId, { boot, sig: '[]' }); return; }
     if (last && last.boot === boot && last.sig === JSON.stringify(list)) return;
     sync(hostId, { boot });
+  }
+
+  /** `guests`, as it is to be found after a restart: only while an add-on that asks for it is added. */
+  function keepGuests() {
+    const want = guests.size && store.listAddons({ view: false }).some((r) => keepsOff(r.manifest)) ? Object.fromEntries(guests) : null;
+    if (JSON.stringify(want) !== JSON.stringify(store.getSetting(GUESTS_KEY) ?? null)) store.setSetting(GUESTS_KEY, want);
+  }
+
+  /** Tell each computer whose add-ons keep off shared floors where they work now, when that is not what it was last told. */
+  function guestsMoved() {
+    keepGuests();
+    for (const hostId of new Set(store.listAddons({ view: false }).filter((r) => keepsOff(r.manifest)).map((r) => r.host_id))) {
+      const last = synced.get(hostId);
+      if (last && store.hostAddons(hostId) > 0 && last.sig !== JSON.stringify(syncList(hostId))) sync(hostId);
+    }
+  }
+
+  /**
+   * A guest's request, before the route it is for: the rows go to the
+   * computer in the same queue as whatever this request asks of it, and in
+   * front. Looked at when its card has changed, and at each act (a floor may
+   * have moved into its building since), never at a poll.
+   */
+  function noteGuest(relay, { act = false } = {}) {
+    if (relay?.role !== 'guest' || !relay.op) return;
+    const opens = [...relay.buildings].sort();
+    const was = guests.get(relay.op);
+    const same = !!was && was.join('\n') === opens.join('\n');
+    if (!same) guests.set(relay.op, opens);
+    if (!same || act) guestsMoved();
+  }
+
+  /** The service has changed or ended a guest's access: the buildings it still opens. */
+  function guestCut(op, still) {
+    if (still.length) guests.set(op, [...still].sort()); else if (!guests.delete(op)) return;
+    guestsMoved();
   }
 
   /** Keep what a host said of one of its own add-ons. */
@@ -659,13 +741,16 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
   // because the contract promises it of these answers by name.
   router.use('/api/addons', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
-  router.get('/api/addons', held((_req, res) => {
+  router.get('/api/addons', held((req, res) => {
     const hosts = hostRows();
     res.json({
       addons: store.listAddons({ view: false }).map((r) => rowOut(r, hosts)),
       // Where an add-on can be added now: the owner's own computers that are
       // here and run them. Never a guest's (`operator`).
       // `here: true` on the board's own computer, as on a row (rowOut).
+      // Asked only by a setup that is open for an add-on that keeps off shared
+      // floors: what it was opened with may be older than a guest.
+      ...(req.query?.shared === '1' ? { floors_shared: [...sharedOf(openFloors())] } : {}),
       can_add: [...hosts.values()].filter(hostCan).map((h) => ({ host_id: h.host_id, name: h.name, ...(hostOwn() === h.host_id ? { here: true } : {}) })),
     });
   }));
@@ -958,6 +1043,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
       settings: put.plain,
       secret_keys: kept,
     });
+    keepGuests();
     // The row is made, and the rest is not a reason to refuse the add: a
     // sensitive value the computer never answered for is one it has not
     // said it kept, and a first check that does not come leaves the row
@@ -1037,6 +1123,7 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     if (!row) return undefined;
     store.removeAddon(row.id);
     unsaid(row.id);
+    keepGuests();
     // The row is what makes it added, so it is gone now whoever is listening.
     // Its host is told through the queue, which keeps the word for a host
     // that is away; one that never ran add-ons holds nothing to take away.
@@ -1059,7 +1146,8 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     // of the whole board: a connector has the network, so what its view is
     // told may leave the computer.
     const archived = new Set(store.listChannelFlags().filter((f) => f.archived_at).map((f) => f.channel));
-    const floors = m.view.scope !== 'floor' ? [] : (row.all_floors ? [...names.keys()].filter((f) => !archived.has(f)) : floorsNow(row)).map((f) => ({ id: f, name: names.get(f) ?? f }));
+    const at = worksOn(row);
+    const floors = m.view.scope !== 'floor' ? [] : (at.all_floors ? [...names.keys()].filter((f) => !archived.has(f)) : at.floors.filter((f) => !row.all_floors || !archived.has(f))).map((f) => ({ id: f, name: names.get(f) ?? f }));
     return res.json({
       html: viewHtml(row.view),
       // The theme, colours and fonts are the page's to add: the board does not know them.
@@ -1080,7 +1168,8 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     const floor = req.body?.floor == null ? null : nameOf(req.body.floor);
     if (req.body?.floor != null) {
       const at = floor ? store.resolveAlias?.(floor, null)?.channel ?? floor : null;
-      if (!at || !(row.all_floors ? floorNames().has(at) : floorsNow(row).includes(at))) return no('off');
+      const works = worksOn(row);
+      if (!at || !(works.all_floors ? floorNames().has(at) : works.floors.includes(at))) return no('off');
     }
     // Nobody to run it: the same word a view gets when its tool never answers.
     if (now.code === 'waiting_host' || now.code === 'host_old') return no('timeout');
@@ -1241,5 +1330,5 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
     return row ? { id: row.id, name: row.manifest.name ?? row.id, tool: t.tool } : null;
   }
 
-  return { router, applyEvent, noteHost, floorList, ofTool, states, takes, fileTakes, chosen, waiting, list, daily };
+  return { router, applyEvent, noteHost, noteGuest, guestCut, floorsMoved: guestsMoved, floorList, ofTool, states, takes, fileTakes, chosen, waiting, list, daily };
 }

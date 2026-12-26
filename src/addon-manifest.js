@@ -63,7 +63,7 @@ const GPL_COMPATIBLE = [
 ];
 
 const KNOWN = {
-  '': ['manifest_version', 'id', 'name', 'version', 'description', 'author', 'license', 'icon', 'compatibility', 'sites', 'user_config', 'server', 'view'],
+  '': ['manifest_version', 'id', 'name', 'version', 'description', 'author', 'license', 'icon', 'compatibility', 'sites', 'shared_floors', 'user_config', 'server', 'view'],
   author: ['name', 'url'],
   compatibility: ['orchestratinator'],
   setting: ['type', 'title', 'description', 'required', 'default', 'options', 'sensitive', 'help_url', 'help_label'],
@@ -281,6 +281,14 @@ export function validateManifest(obj, sizes, { local = false } = {}) {
       if (!sites.includes(host)) sites.push(host);
     }
     if (sites.length) m.sites = sites;
+  }
+
+  // "false": its tools are not given to agents on a floor a guest can reach
+  // (contract board.addons, "shared_floors"). Kept only when it says so: left
+  // out and true are the same, and a manifest that says neither is as it was.
+  if (obj.shared_floors !== undefined) {
+    if (typeof obj.shared_floors !== 'boolean') return bad('shared_floors is not true or false.');
+    if (!obj.shared_floors) m.shared_floors = false;
   }
 
   if (obj.user_config !== undefined) {

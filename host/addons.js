@@ -53,6 +53,7 @@ import { Door, talk } from './addon-remote.js';
 import { ADDON_NAME, KEY_NAME, openSecrets, secretsKind } from './addon-secrets.js';
 import { SIGN_IN_KEY, SignIn } from './addon-signin.js';
 import { writeJson } from './mcp.js';
+import { bounded } from './exec.js';
 import { log, warn } from './log.js';
 import { openUrl } from './open-url.js';
 
@@ -200,9 +201,35 @@ export const WINDOWS_EMPTIED = ['HOMEDRIVE', 'HOMEPATH', 'LOGONSERVER', 'PATH', 
  * and nothing else: given `/var/…` on a Mac, where that is a link to
  * `/private/var/…`, Node refuses to read its own script and never starts
  * (ERR_ACCESS_DENIED, resource '/var').
+ *
+ * `net`: whether that Node holds the network behind its permissions too, as
+ * Node 26 does (every connection ERR_ACCESS_DENIED without `--allow-net`,
+ * read on 26.13.0). Node 24 refuses the same flag as a bad option and doesn't
+ * start, so it is given only to a Node that says it knows it (netFlagOf). The
+ * warning such a Node prints for it is turned off: it would be a failed
+ * connector's last words on the person's screen.
  */
-export function connectorCommand(node, realDir, entry) {
-  return { command: node, args: ['--permission', `--allow-fs-read=${realDir}`, '--disallow-code-generation-from-strings', ...guarded(join(realDir, entry))] };
+export const NET_FLAGS = ['--allow-net', '--disable-warning=ExperimentalWarning'];
+export function connectorCommand(node, realDir, entry, { net = false } = {}) {
+  return { command: node, args: ['--permission', ...(net ? NET_FLAGS : []), `--allow-fs-read=${realDir}`, '--disallow-code-generation-from-strings', ...guarded(join(realDir, entry))] };
+}
+
+/**
+ * Whether a Node needs `--allow-net` to give a connector the network, asked of
+ * the program itself: the one the app names (ORCH_ADDON_NODE) need not be the
+ * one this host runs on. One that does not answer is taken as one that does
+ * not know it, which is how a Node 24 is started, and is asked again next time.
+ */
+const netFlags = new Map();
+export async function netFlagOf(node) {
+  if (netFlags.has(node)) return netFlags.get(node);
+  if (node === process.execPath && !process.versions.electron) netFlags.set(node, process.allowedNodeEnvironmentFlags.has('--allow-net'));
+  else {
+    const said = await bounded(node, ['-p', 'process.allowedNodeEnvironmentFlags.has("--allow-net")'], { timeout: 10_000, windowsHide: true }).then((r) => String(r.stdout).trim(), () => '');
+    if (said !== 'true' && said !== 'false') return false;
+    netFlags.set(node, said === 'true');
+  }
+  return netFlags.get(node);
 }
 
 /**
@@ -236,7 +263,7 @@ const LAUNCH = [
   'const [dir, entry, ...keep] = process.argv.slice(1);',
   `const env = process.platform === "win32" ? Object.fromEntries(${JSON.stringify(WINDOWS_EMPTIED)}.map((k) => [k, ""])) : {};`,
   'for (const k of process.platform === "win32" ? [...keep, "SystemRoot"] : keep) if (process.env[k] !== undefined) env[k] = process.env[k];',
-  `const args = ["--permission", "--allow-fs-read=" + dir, "--disallow-code-generation-from-strings", ...${JSON.stringify(guarded(''))}.slice(0, -1), require("node:path").join(dir, entry)];`,
+  `const args = ["--permission", ...(process.allowedNodeEnvironmentFlags.has("--allow-net") ? ${JSON.stringify(NET_FLAGS)} : []), "--allow-fs-read=" + dir, "--disallow-code-generation-from-strings", ...${JSON.stringify(guarded(''))}.slice(0, -1), require("node:path").join(dir, entry)];`,
   'if (typeof process.execve === "function") try { process.execve(process.execPath, [process.execPath, ...args], env); } catch {}',
   'const child = require("node:child_process").spawn(process.execPath, args, { env, stdio: "inherit", windowsHide: true });',
   'child.on("error", () => process.exit(127));',
@@ -951,7 +978,7 @@ export class Addons {
 
   /* ───────────── our own copy of a connector ───────────── */
 
-  spec(r) {
+  spec(r, net = false) {
     // Nothing but what its manifest names. On Windows SystemRoot besides, as
     // the launcher keeps it for a desk's copy (LAUNCH): Node there cannot
     // open a socket without it.
@@ -961,13 +988,13 @@ export class Addons {
     // with EPERM (2026-12-25). A desk's copy runs in the desk's folder, so
     // no author can count on its own folder being the cwd either.
     const own = process.platform === 'win32' ? { ...Object.fromEntries(WINDOWS_EMPTIED.map((k) => [k, ''])), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) } : {};
-    return { ...connectorCommand(this.seams.node, r.inst.dir, r.inst.manifest.server.entry_point), env: { ...own, ...envOf(r.inst.manifest, r.values) }, cwd: dirname(dirname(r.inst.dir)) };
+    return { ...connectorCommand(this.seams.node, r.inst.dir, r.inst.manifest.server.entry_point, { net }), env: { ...own, ...envOf(r.inst.manifest, r.values) }, cwd: dirname(dirname(r.inst.dir)) };
   }
 
   /** One exchange with whoever answers for an add-on: its connector, started here for it, or its service. `fn` is given the same `{ request, notify }` by both. */
-  exchange(id, r, limitMs, fn) {
+  async exchange(id, r, limitMs, fn) {
     const { manifest } = r.inst;
-    return isRemote(manifest) ? talk({ id, manifest, signIn: this.signIn, env: this.opts.env }, limitMs, fn) : converse(this.spec(r), limitMs, fn, { track: this.children });
+    return isRemote(manifest) ? talk({ id, manifest, signIn: this.signIn, env: this.opts.env }, limitMs, fn) : converse(this.spec(r, await netFlagOf(this.seams.node)), limitMs, fn, { track: this.children });
   }
 
   /**
@@ -1126,6 +1153,9 @@ export class Addons {
   /** Whether an add-on's row says it is on, on the desk's floor. */
   isOn(row, desk) { return !!row?.on && (row.all_floors || row.floors.has(desk.channel)); }
 
+  /** Whether an add-on keeps off floors a guest can reach (`shared_floors: false`). Which floors those are is the board's word, in the rows it sends. */
+  keepsOff(id) { return this.installs.get(id)?.manifest?.shared_floors === false; }
+
   /**
    * The MCP servers a desk should have: every add-on that is on, on the
    * desk's floor, with a connector that can be started, whose own check has
@@ -1250,7 +1280,7 @@ export class Addons {
     const set = await this.setFor(desk);
     // One from the list goes only to a Claude Code that asks here before each
     // call of its tools; the others go as they are.
-    const listed = Object.keys(set).filter((name) => this.isListed(name.slice('addon-'.length)));
+    const listed = Object.keys(set).map((name) => [name, name.slice('addon-'.length)]).filter(([, id]) => this.isListed(id) || this.keepsOff(id)).map(([name]) => name);
     if (listed.length && !await this.watched(desk, proc)) for (const name of listed) delete set[name];
     const key = sha(set);
     // Sent only when it differs from the last one this process was given,
@@ -1323,8 +1353,13 @@ export class Addons {
    */
   beforeTool(desk, { tool_name: name, tool_input: input } = {}) {
     const [, id, tool] = /^mcp__addon-([a-z0-9-]+)__(.+)$/.exec(String(name ?? '')) ?? [];
-    if (!id || !this.isListed(id)) return {};
-    const unasked = this.isOn(this.rows.get(id), desk) && runsUnasked(this.everyday.get(id) ?? [], tool, input);
+    if (!id) return {};
+    const on = this.isOn(this.rows.get(id), desk);
+    // A guest can reach this floor now, and the tools are on their way off
+    // the desk (handNow): a call made in between is not one to ask about.
+    if (!on && this.keepsOff(id)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `${this.installs.get(id)?.manifest?.name ?? id} is not given to agents on a floor a guest can reach.` } };
+    if (!this.isListed(id)) return {};
+    const unasked = on && runsUnasked(this.everyday.get(id) ?? [], tool, input);
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: unasked ? 'allow' : 'ask' } };
   }
 

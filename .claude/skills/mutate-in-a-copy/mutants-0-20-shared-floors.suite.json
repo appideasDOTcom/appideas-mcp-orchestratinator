@@ -1,0 +1,86 @@
+[
+ [
+  "0.20 shared floors: the board tells the computer every chosen floor, guest or not",
+  "addons",
+  "src/addons.js",
+  "return { all_floors: false, floors: chosen.filter((f) => !shared.has(f)) };",
+  "return { all_floors: false, floors: chosen };"
+ ],
+ [
+  "0.20 shared floors: 'all floors' is told as all while a guest is known",
+  "addons",
+  "src/addons.js",
+  "return { all_floors: false, floors: chosen.filter((f) => !shared.has(f)) };",
+  "return { all_floors: row.all_floors, floors: chosen.filter((f) => !shared.has(f)) };"
+ ],
+ [
+  "0.20 shared floors: a guest's grown card is not looked at",
+  "addons",
+  "src/addons.js",
+  "if (!same) guests.set(relay.op, opens);",
+  "if (!was) guests.set(relay.op, opens);"
+ ],
+ [
+  "0.20 shared floors: a guest whose access ended still counts",
+  "addons",
+  "src/addons.js",
+  "guests.set(op, [...still].sort()); else if (!guests.delete(op)) return;",
+  "guests.set(op, [...still].sort()); else return;"
+ ],
+ [
+  "0.20 shared floors: a guest is not written down for the next start",
+  "addons",
+  "src/addons.js",
+  "store.setSetting(GUESTS_KEY, want);",
+  "{}"
+ ],
+ [
+  "0.20 shared floors: a guest is written down with no such add-on added",
+  "addons",
+  "src/addons.js",
+  "const want = guests.size && store.listAddons({ view: false }).some((r) => keepsOff(r.manifest)) ?",
+  "const want = guests.size ?"
+ ],
+ [
+  "0.20 shared floors: a floor moved into a guest's building tells nobody",
+  "addons",
+  "src/web.js",
+  "floorsMoved: floorRouter.floorsMoved }",
+  "floorsMoved: () => {} }"
+ ],
+ [
+  "0.20 shared floors: an add-on that says nothing of it is kept off too",
+  "addons",
+  "src/addons.js",
+  "const keepsOff = (m) => m?.shared_floors === false;",
+  "const keepsOff = () => true;"
+ ],
+ [
+  "0.20 shared floors: the host asks about a tool on a floor it is off, and does not refuse it",
+  "addon-host",
+  "host/addons.js",
+  "if (!on && this.keepsOff(id)) return",
+  "if (false) return"
+ ],
+ [
+  "0.20 Node 26: the connector is not given the network",
+  "addon-host",
+  "host/addons.js",
+  "['--permission', ...(net ? NET_FLAGS : []),",
+  "['--permission',"
+ ],
+ [
+  "0.20 Node 26: Node 24 is given the flag it refuses",
+  "addon-host",
+  "host/addons.js",
+  "['--permission', ...(net ? NET_FLAGS : []),",
+  "['--permission', ...NET_FLAGS,"
+ ],
+ [
+  "0.20 sign-in: a service's 500 at a renewal is not quoted",
+  "addon-signin",
+  "host/addon-signin.js",
+  "error: 'unreachable', host, said: `${host} answered ${r.status}.` }",
+  "error: 'unreachable', host }"
+ ]
+]

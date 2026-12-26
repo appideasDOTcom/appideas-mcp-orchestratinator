@@ -625,7 +625,7 @@ export class SignIn {
   /**
    * A token to call the service with: `{ ok: true, token, epoch }`, or
    * `{ ok: false, error }` with error needs_sign_in, secret_waiting,
-   * unreachable (and `host`) or not_answering (and `said`).
+   * unreachable (and `host`, with `said` when it did answer) or not_answering (and `said`).
    *
    * `refused` is the token the service has just answered 401 to. `epoch`
    * moves when another sign-in has taken this one's place.
@@ -701,7 +701,7 @@ export class SignIn {
     }
     // Anything else says nothing of the sign-in itself, which stays.
     this.warn(`add-on ${e.id}: its sign-in could not be renewed: ${host} answered ${r.status}`);
-    return away(r.status) ? { ok: false, error: 'unreachable', host } : { ok: false, error: 'not_answering', said: `${host} answered ${r.status}.` };
+    return away(r.status) ? { ok: false, error: 'unreachable', host, said: `${host} answered ${r.status}.` } : { ok: false, error: 'not_answering', said: `${host} answered ${r.status}.` };
   }
 
   /**

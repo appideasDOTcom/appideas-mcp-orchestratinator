@@ -2003,7 +2003,7 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
 
 /* A permission prompt the floor can answer. The buttons sit inside the alert
    because the decision and its reason belong in one glance. */
-.p-alert-ask { display: flex; flex-direction: column; gap: 6px; }
+.p-alert-ask { display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
 /* The three that are always there, in one row, in the order a person decides in:
    yes, no, and get me out of this. */
 .p-decide { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -3048,6 +3048,8 @@ body:not(.view-settings) .am-h .set-h { color: var(--needs-muted); }
 .ao-fl { display: grid; gap: 6px; max-height: 208px; overflow-y: auto; }
 .ao-fl label { display: flex; gap: 8px; align-items: center; }
 .ao-fl input { accent-color: var(--accent); margin: 0; }
+/* A floor with guests, for an add-on that stays off those: there, and not to be ticked. */
+.ao-fl .ao-sh { color: var(--needs-muted); }
 .ao-does { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; color: var(--text); }
 
 /* The list's own lines and states (SPEC 2). */

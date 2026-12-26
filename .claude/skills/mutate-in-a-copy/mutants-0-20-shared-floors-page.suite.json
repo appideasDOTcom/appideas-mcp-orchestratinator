@@ -1,0 +1,32 @@
+[
+ [
+  "0.20 shared floors, page: the shared floor can be ticked",
+  "src/ui/app.js",
+  "const aoShared = (x) => new Set(x?.shared_floors === false ? x.floors_shared ?? [] : []);",
+  "const aoShared = () => new Set();"
+ ],
+ [
+  "0.20 shared floors, page: 'All floors' off saves the shared floor too",
+  "src/ui/app.js",
+  "aoBoardFloors().map((f) => f.id).filter((f) => !shared.has(f));",
+  "aoBoardFloors().map((f) => f.id);"
+ ],
+ [
+  "0.20 shared floors, page: on its shared floor alone the card counts it",
+  "src/ui/app.js",
+  "if (chosen.length && !on.length) return",
+  "if (false) return"
+ ],
+ [
+  "0.20 shared floors, page: with one floor, and it shared, no list is drawn",
+  "src/ui/app.js",
+  "all.length >= 2 || (all.length === 1 && aoShared(s.k).has(all[0].id))",
+  "all.length >= 2"
+ ],
+ [
+  "0.20 shared floors, page: an open setup keeps the floors it was opened with",
+  "src/ui/app.js",
+  "const asks = ao.setup?.k?.shared_floors === false ? ao.setup : null;",
+  "const asks = null;"
+ ]
+]

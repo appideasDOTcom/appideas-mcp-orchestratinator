@@ -17,7 +17,7 @@ import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync, symlinkSync, statSync, copyFileSync, linkSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, appendFileSync, readFileSync, existsSync, chmodSync, utimesSync, readdirSync, realpathSync, symlinkSync, statSync, copyFileSync, linkSync, openSync, closeSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -4051,6 +4051,12 @@ syncBuiltinESMExports();
         if (req.url.startsWith('/api/host/register')) said.push({ kind: 'register', body: parsed });
         const up = http.request({ host: 'localhost', port: PORT, path: req.url, method: req.method, headers: { ...req.headers, host: `localhost:${PORT}` } }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
         up.on('error', () => { try { res.writeHead(502); res.end('{}'); } catch { /* gone */ } });
+        // A host that exits mid-poll leaves its long poll to the board standing
+        // here unless it is ended with it, and the board then hands that poll
+        // the next work: the stopped host took the message meant for the one
+        // after it, and "work under the new names after a restart" went red
+        // on its own (core-mac-mini, 18412).
+        res.on('close', () => { if (!res.writableEnded) up.destroy(); });
         up.end(body);
       });
     });
@@ -4448,13 +4454,74 @@ require(${JSON.stringify(`${FIX}/claude.cjs`)});
       eq([moved.status, (await moved.json()).mode], [200, 'move'], 'the fixture: taken again under another agent');
       assert(await until(async () => ((await onSp('spell-b'))?.hosted?.live ? true : null), 20000), 'the fixture: the desk registers under the new agent');
       eq([at(dir), at(other)], [{ orchestratinator: as('spell-b') }, { elsewhere: theirs, orchestratinator: as('spell-b') }], 'Windows: a re-take writes the new binding under both spellings of the folder, and the entry there for another board is left as it is');
-      eq((await json('/api/admin/rename/agent', { channel: SCH, agent: 'spell-b', to: 'spell-c' })).status, 200, 'the fixture: renamed on the board');
+      // Renamed while Claude Code's settings file is held, so this host's
+      // write of the other spelling is refused (0.19.12 W3b, on the PC: any
+      // program holding ~/.claude.json open refuses writeJson's rename with
+      // EPERM, while Claude Code's own writes go through). On Windows an open
+      // handle is that hold; elsewhere a folder that takes no new file
+      // refuses the same write (EACCES), and the stand-in's in-place writes
+      // go through as Claude Code's do.
+      const hold = process.platform === 'win32' ? openSync(file, 'r') : (chmodSync(SPC, 0o555), null);
+      const free = () => (hold === null ? chmodSync(SPC, 0o755) : closeSync(hold));
+      let held;
+      const markR = sh.log.length;
+      try {
+        eq((await json('/api/admin/rename/agent', { channel: SCH, agent: 'spell-b', to: 'spell-c' })).status, 200, 'the fixture: renamed on the board');
+        held = await until(() => (/made again at each look/.test(sh.log.slice(markR)) ? true : null), 15000);
+        // The spelling the CLI reaches is renamed through the hold; `other` is
+        // never that one (on Windows `dir` with its forward slashes is not
+        // either, and is left to the kept edit too).
+        eq([!!held, at(other).orchestratinator], [true, as('spell-b')], 'the fixture: renamed while the settings file is held, the other spelling\'s write refused and kept for later', sh.log.slice(markR).slice(-600));
+        await sleep(2000);
+      } finally { free(); }
+      const afterHold = await until(() => (at(other).orchestratinator === as('spell-c') ? true : null), 15000);
+      assert(!!afterHold && /the folder's other spelling, renamed from .*made now that the file can be written/.test(sh.log.slice(markR)), 'a rename whose other spelling a held settings file refused is made at the next look once the file is free, and said so', sh.log.slice(markR).slice(-600));
       const renamed = await until(() => (at(dir).orchestratinator === as('spell-c') && at(other).orchestratinator === as('spell-c') ? true : null), 15000);
       eq([!!renamed, at(dir), at(other)], [true, { orchestratinator: as('spell-c') }, { elsewhere: theirs, orchestratinator: as('spell-c') }], 'Windows: a rename rewrites both spellings, and leaves the other board\'s entry');
+      // A second session of this board seated in the folder under its other
+      // spelling, as a seat another program recorded may be (`C:/…` beside
+      // `C:\…`, measured on the PC in 0.19.12, W4). The take above allowed
+      // the board's tools in the folder, with this host's record of it.
+      const rules = () => { try { return JSON.parse(readFileSync(`${dir}/.claude/settings.local.json`, 'utf8'))?.permissions?.allow ?? []; } catch { return '(no file)'; } };
+      const recorded = () => { try { return Object.keys(JSON.parse(readFileSync(`${FIX}/spell-pids/board-tools-allowed.json`, 'utf8'))); } catch { return []; } };
+      const seatThere = existsSync(other);
+      eq(rules(), ['mcp__orchestratinator'], 'the fixture: the take allowed the board\'s tools in the folder');
+      if (seatThere) {
+        mkdirSync(`${FIX}/spell-seats`, { recursive: true });
+        writeFileSync(`${FIX}/spell-seats/seats.json`, JSON.stringify({ seats: [{ channel: SCH, agent: 'spell-s', cwd: other, board: new URL(HOST).origin }] }, null, 2) + '\n');
+        assert(await until(async () => ((await onSp('spell-s'))?.hosted ? true : null), 20000), 'the fixture: a second session recorded under the folder\'s other spelling is a desk', sh.log.slice(-600));
+      } else console.log(`    (no seat rows: ${other} is not there on this disk, which tells case apart)`);
       eq((await json('/api/floor/desk/leave', { channel: SCH, agent: 'spell-c' })).status, 200, 'the fixture: left');
       assert(await until(async () => ((await onSp('spell-c'))?.hosted?.state === 'offline' ? true : null), 20000), 'Windows: Leave takes the desk off the floor');
       await sleep(2000);
       eq([at(dir), at(other), (await onSp('spell-c'))?.hosted?.state ?? null], [{}, { elsewhere: theirs }, 'offline'], 'Windows: Leave removes this board\'s entry under both spellings, so the folder is not found again as the desk at the next looks, and the other board\'s entry stays');
+      if (seatThere) {
+        eq(rules(), ['mcp__orchestratinator'], 'Windows: Leave of the folder\'s desk keeps the board\'s tools rule for a second session seated there under the folder\'s other spelling');
+        const seatLeaves = async (agent) => {
+          const mark = sh.log.length;
+          eq((await json('/api/floor/desk/leave', { channel: SCH, agent })).status, 200, `the fixture: ${agent} left`);
+          assert(await until(() => (new RegExp(`${agent}: removed its seat`).test(sh.log.slice(mark)) ? true : null), 15000), `the fixture: ${agent}'s seat is gone`, sh.log.slice(mark));
+          await sleep(500);
+        };
+        // The other board's entry under the other spelling is a desk of that
+        // board's in this folder: the rule it runs on stays.
+        await seatLeaves('spell-s');
+        eq([rules(), recorded().length], [['mcp__orchestratinator'], 1], 'the last second session to leave keeps the board\'s tools rule while another board\'s desk is bound in the folder');
+        // That desk gone too (its board's Leave), and another second session
+        // seated and leaving: nothing in the folder runs on the rule now.
+        const p = JSON.parse(readFileSync(file, 'utf8')); delete p.projects[other].mcpServers.elsewhere; writeFileSync(file, JSON.stringify(p, null, 2));
+        // The rule and its record as the take wrote them, put back by hand,
+        // so that this row reads the seat's Leave alone, whatever the
+        // folder's desk's Leave did above; the record under the folder's
+        // other spelling, as a take of it picked as `C:/…` writes it.
+        mkdirSync(`${dir}/.claude`, { recursive: true });
+        writeFileSync(`${dir}/.claude/settings.local.json`, JSON.stringify({ permissions: { allow: ['mcp__orchestratinator'] } }, null, 2) + '\n');
+        writeFileSync(`${FIX}/spell-pids/board-tools-allowed.json`, JSON.stringify({ [other]: { rule: 'mcp__orchestratinator', created: true } }, null, 2) + '\n');
+        writeFileSync(`${FIX}/spell-seats/seats.json`, JSON.stringify({ seats: [{ channel: SCH, agent: 'spell-t', cwd: other, board: new URL(HOST).origin }] }, null, 2) + '\n');
+        assert(await until(async () => ((await onSp('spell-t'))?.hosted ? true : null), 20000), 'the fixture: another second session, under the other spelling', sh.log.slice(-600));
+        await seatLeaves('spell-t');
+        eq([rules(), recorded()], ['(no file)', []], 'the last second session to leave a folder that binds no desk takes the board\'s tools rule with it, and the record of it, the file the host made going too');
+      }
     } finally {
       await new Promise((done) => { if (sh.exitCode !== null || sh.signalCode !== null) return done(); sh.once('exit', done); sh.kill('SIGTERM'); });
       for (const d of [SP, SPC, `${FIX}/spell-seats`, `${FIX}/spell-pids`]) rmSync(d, { recursive: true, force: true });
@@ -4467,16 +4534,24 @@ require(${JSON.stringify(`${FIX}/claude.cjs`)});
    * hosts on one record: the second to start ended the first one's running
    * desks as "left by an earlier run" (the PC, at every app start). */
   console.log('\n  two hosts of one id never take each other\'s desks for their own leftovers (0.19.12)');
-  if (process.platform !== 'win32') {
+  // On Windows too, where the two hosts are the desktop app's (0.19.12, the
+  // PC): the paths are joined as Node joins them there, and a record's
+  // folder is spelled as the host itself writes it (resolve).
+  {
     const { deskPidsFile, sharedDeskPidsFile } = await import('../host/claude.js');
     const dir = `${HOME}/.orchestratinator`;
-    eq(deskPidsFile('op~pc', '/p/host.json'), '/p/desk-pids-op_pc.json', 'a host on host.json keeps the record it always had');
-    eq(deskPidsFile('op~pc', '/p/guest-hosts/board-a.json'), '/p/guest-hosts/desk-pids-op_pc.board-a.json', 'a host with a config file of its own has a record of its own');
-    eq(sharedDeskPidsFile('op~pc', '/p/guest-hosts/board-a.json'), '/p/guest-hosts/desk-pids-op_pc.json', 'and knows the one it shared before');
+    eq(deskPidsFile('op~pc', '/p/host.json'), join('/p', 'desk-pids-op_pc.json'), 'a host on host.json keeps the record it always had');
+    eq(deskPidsFile('op~pc', '/p/guest-hosts/board-a.json'), join('/p/guest-hosts', 'desk-pids-op_pc.board-a.json'), 'a host with a config file of its own has a record of its own');
+    eq(sharedDeskPidsFile('op~pc', '/p/guest-hosts/board-a.json'), join('/p/guest-hosts', 'desk-pids-op_pc.json'), 'and knows the one it shared before');
     eq(sharedDeskPidsFile('op~pc', '/p/host.json'), null, 'which a host on host.json never had');
     const id = 'host-test-two';
     const spin = 'setInterval(() => {}, 1000)';
     const desk = () => spawn(process.execPath, ['-e', spin, '--', '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio', '--replay-user-messages'], { stdio: 'ignore' });
+    // Each stand-in desk in Claude Code's roster too, as a desk's Claude Code
+    // writes itself there: on Windows, which has no ps, that is how a host
+    // tells a desk's process from another program's (W.leftoverDesks).
+    const listed = [];
+    const inRoster = (p, cwd, sessionId) => { mkdirSync(`${HOME}/.claude/sessions`, { recursive: true }); const f = `${HOME}/.claude/sessions/${p.pid}.json`; writeFileSync(f, JSON.stringify({ pid: p.pid, sessionId, cwd, kind: 'interactive', entrypoint: 'sdk-cli', startedAt: Date.now() })); listed.push(f); };
     const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
     const up = (h) => until(() => (/ → \S+ · \d+ desks?\n/.test(h.log) ? true : null), 15000);
     const down = async (h) => { const gone = new Promise((res) => h.once('exit', res)); h.kill('SIGTERM'); await gone; };
@@ -4485,6 +4560,7 @@ require(${JSON.stringify(`${FIX}/claude.cjs`)});
     const cfg = (name) => ({ ORCH_HOST_ROOTS: `${FIX}/two-none`, ORCH_HOST_CONFIG: `${FIX}/two/${name}.json` });
     // The other host is running: its desk is in its own record.
     const theirs = desk();
+    inRoster(theirs, '/somewhere', 'sess-a');
     await sleep(300);
     const fileA = `${dir}/desk-pids-${id}.board-a.json`;
     const rowA = JSON.stringify([{ pid: theirs.pid, cwd: '/somewhere', session: 'sess-a', channel: 'x', agent: 'a' }]);
@@ -4520,14 +4596,15 @@ require(${JSON.stringify(`${FIX}/claude.cjs`)});
     mkdirSync(`${root}/twodesk`, { recursive: true });
     writeFileSync(`${root}/twodesk/.mcp.json`, JSON.stringify({ mcpServers: { orchestratinator: { type: 'http', url: `${HOST}/mcp`, headers: { 'X-Channel': CH, 'X-Agent': 'twodesk', 'X-Orchestratinator-Key': KEY } } } }));
     const ours = desk();
+    inRoster(ours, resolve(`${root}/twodesk`), 'sess-two');
     await sleep(300);
-    writeFileSync(shared, JSON.stringify([{ pid: ours.pid, cwd: `${root}/twodesk`, session: 'sess-two', channel: CH, agent: 'twodesk' }]));
+    writeFileSync(shared, JSON.stringify([{ pid: ours.pid, cwd: resolve(`${root}/twodesk`), session: 'sess-two', channel: CH, agent: 'twodesk' }]));
     h = startHost(id, { ORCH_HOST_ROOTS: root, ORCH_HOST_CONFIG: `${FIX}/two/board-d.json` });
     assert(await until(() => (h.log.includes(`its Claude Code (pid ${ours.pid}) was left running by an earlier run of this host`) ? true : null), 15000), 'a desk of this host in the shared record is taken up and let finish', h.log.slice(-400));
     assert(alive(ours.pid), 'and not ended');
     ours.kill('SIGKILL');
     await down(h);
-    for (const f of [fileA, shared]) rmSync(f, { force: true });
+    for (const f of [fileA, shared, ...listed]) rmSync(f, { force: true });
     await sleep(300);
   }
 

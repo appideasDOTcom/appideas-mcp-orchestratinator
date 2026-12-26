@@ -50,7 +50,7 @@ const run = (label, command, args, env) => {
   console.log(`\n== ${label}: exit ${r.status}${o ? '' : `, said: ${(r.stdout + r.stderr).trim().slice(0, 600)}`}`);
   if (o) for (const [k, v] of Object.entries(o)) console.log(`  ${String(v).padEnd(22)} ${k}`);
 };
-const own1 = ad.connectorCommand(process.execPath, real, 'connector.js');
+const own1 = ad.connectorCommand(process.execPath, real, 'connector.js', { net: await ad.netFlagOf(process.execPath) });
 const envOwn = { ...(ad.WINDOWS_EMPTIED ? Object.fromEntries(ad.WINDOWS_EMPTIED.map((k) => [k, ''])) : {}), SystemRoot: process.env.SystemRoot };
 run('the host\'s own copy', own1.command, [...own1.args, JSON.stringify(T)], envOwn);
 // A desk's copy: its launcher, with a desk's whole environment under it.

@@ -534,6 +534,22 @@ ready 3:40). How:
   beside the others (`mutants-0-20-check-now*.suite.json`), or "saved" is not
   true of the tests.
 
+## What the four add-ons' night added (2026-12-26, twelve agents, costmo away)
+
+- **With costmo away, open the dialog only when every run that can start has
+  started.** It held the lead two hours; the lanes had already been told what
+  to do meanwhile, and nobody lost anything.
+- **A yes for a script names that script.** desktop-dev's window took one for
+  `live.sh`; `live2.sh` needed its own. Ask for all the scripts a round will
+  run on real accounts at once, or write one script.
+- **Drop a hand step whose answer changes nothing anybody reads.** Two of three
+  "looks" were on the list only because an author's test plan had them.
+- **An item left to a person outside the room is first tried inside it**: the
+  phone lane's own hidden Android emulator settled what had been written down
+  as costmo's question.
+- **Read each repository's folder before the commits are asked for.** The
+  desktop's three patches had been walked everywhere and stood in no folder.
+
 ## The day it ships
 
 - The service deploy waits until costmo's own board runs the new version when

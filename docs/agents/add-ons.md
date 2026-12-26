@@ -24,6 +24,8 @@ Those with their reason below are there. The rest:
   available to one. So a sign-in goes straight from the computer to the
   service it is for, and there is no one-button sign-in through ours.
 - **Only free add-ons.** An author may link to a website that sells something.
+- **For Canva is kept off shared floors, and is called "For Canva"** (2026-12-26,
+  by dialog). Below, "Floors a guest can reach".
 - **Jira is tools only**, with no window. A window can come in a later version.
 - **A service's name may be used, its logo not.**
 - **No switch in the desktop app** for the daily read of the list.
@@ -68,6 +70,20 @@ written after, so a host killed in between forgets rather than hands over.
 
 **Owner only.** The wall is `GUEST_DENY` in `src/relay.js`, once, ahead of
 every route. A host serving a guest's building is never given the capability.
+
+**A permission's words are never cut in silence.** `askSummary`
+(`host/desk.js`) has room for 300 characters. An MCP call that is longer has its
+long texts shortened first, wherever they stand, so that a short argument after
+one is still read; what is cut ends in "…". The page draws all the board keeps
+and cuts nothing itself (`rounds/0.20.md`).
+
+**A Node that keeps the network behind `--permission` is asked, not assumed.**
+Node 26 does (every connection `ERR_ACCESS_DENIED` without `--allow-net`), and
+Node 24 refuses that flag as a bad option and doesn't start. So `netFlagOf`
+asks the Node itself, once a path, and the launcher on a desk reads its own
+`allowedNodeEnvironmentFlags`. The warning Node 26 prints for the flag is off,
+or it would be a failed connector's last words on the screen. The guard's
+tries read the same on 24.22.2 and 26.13.0 (2026-12-26).
 
 **The API is only added to.** Strangers build on the manifest and the message
 API, so both are versioned and neither is reshaped.
@@ -123,7 +139,7 @@ asks first for a site the add-on does not name.
   (core-windows). Its lines use nothing a connector can change under them, so
   a new one there takes its built-ins at the top and calls them through
   `Reflect.apply` (desktop-dev got through by `.call`, an iterator and `find`).
-  Its 75 tries, by hand: `guard-tries/` in the **work-on-add-ons** skill
+  Its tries, by hand: `guard-tries/` in the **work-on-add-ons** skill
   (srv.mjs beside run.mjs; give the folder's real path, `/private/var`).
   Two ways are left open on purpose (desktop-dev, 19755), since neither gets
   anything from the board or Docker: a UDP broadcast, which this computer
@@ -184,6 +200,33 @@ browser. Measured on Atlassian first (29 s in all, one press of Accept).
   through, on the board and the host. `ORCH_OPEN_URL=file:<path>` writes the
   address there in place of opening it: **every suite, check and scratch host
   that can reach a sign-in sets it**, or a browser opens on costmo's screen.
+
+## Floors a guest can reach
+
+`"shared_floors": false` in a manifest (contract v28; costmo, 2026-12-26, for
+Canva, whose rules say each person uses an account of their own: "Keep it off
+shared floors"). The rest is the board's, in `src/addons.js`:
+
+- **A floor counts once a guest has reached the board with a card that opens
+  its building**, until the service changes or ends that access. An invitation
+  nobody has used is the service's alone and the board can't know of it.
+- **It is looked at before the guest's request is routed** (`noteGuest`), so
+  the computer is told in the same queue as the guest's first message, and in
+  front of it. A poll never causes a sync.
+- **The person's choice is kept.** `floors` and `all_floors` stay as chosen;
+  `worksOn` is what the computer and a view are told. "Choose a floor" is not
+  said when the chosen ones are all shared.
+- The host still refuses a call from a desk whose tools are on their way off
+  (`beforeTool`, deny, not ask): the owner pressing Allow would not make it a
+  floor without guests.
+- Guests are written to the database (`addons.guests`) only while such an
+  add-on is added: a restart with the guest away must not hand the tools back.
+- **It is about whose request an agent acts on, and nothing else.** What an
+  agent wrote on a floor before a guest came can be read by that guest.
+
+The page: the designer's SPEC 2e, checked by `run-check-addons-shared.sh`. A
+page nobody touches reads its add-ons every 10 s, so a mark comes or goes
+within that.
 
 ## A zip or a folder of the person's
 
@@ -311,6 +354,15 @@ Windows), and names are judged after that.
   forgot the key. What a host decides needs a row in `test:addon-both`.
 - A calm add-on window reads its row every 30 s, a covered one every 5 s, so a
   wait of 15 s in a check is too short.
+- **A host that finds a sign-in kept for an add-on it has no source note for
+  signs it out at the service** (`copyIn`: another source, so what is kept is
+  forgotten). Right for a person, and the end of a round's sign-ins if a
+  scratch host makes its first Add on that folder (desktop-dev, 2026-12-26).
+  The order that is safe is in `round-signins.mjs`.
+- **A renewal answered 5xx, 408 or 429 is
+  "unreachable" with the service's status in `said`**. Canva answers 429 after
+  about twenty renewals in a row: keep the access token between calls, as the
+  host does.
 - A desktop app started with `ORCH_ADDONS_LIST` passes it to its board and its
   host. Before 2026-12-24's build it dropped it and would have read the real
   address.

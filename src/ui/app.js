@@ -2963,6 +2963,13 @@ const aoComputers = () => new Set([...ao.canAdd.map((h) => h.host_id), ...(ao.li
 const aoToolsLine = (s) => (!s.everyday?.length ? 'Adds tools for your agents' : s.all ? 'Adds tools your agents can use without asking' : 'Adds tools your agents can use, some without asking');
 /** What one line of `says` asks for, each part of it: a tool that runs without asking is one to agree to by itself, whatever the line's words. */
 const aoAsked = (x) => [`${x.kind}:${x.host ?? ''}`, ...(x.everyday ?? []).map((t) => `everyday:${t}`)];
+/**
+ * The floors an add-on stays off because a guest can reach them (the board's
+ * `floors_shared`, of one whose manifest says `shared_floors: false`; none for
+ * any other). The board works out which they are, and holds the add-on off
+ * them whatever is ticked here (designer, SPEC 2e).
+ */
+const aoShared = (x) => new Set(x?.shared_floors === false ? x.floors_shared ?? [] : []);
 const aoFloored = (r) => (r.says ?? []).some((s) => s.kind === 'tools') || r.view?.scope === 'floor';
 /**
  * Whether an added one's Floors list is drawn: with two or more floors on
@@ -3086,8 +3093,12 @@ function aoLine(r) {
       // Counted as the ticks a person can see: a floor that is put away is
       // kept by the board, and is there again when it comes back (designer, 19479).
       const names = new Map(aoBoardFloors().map((f) => [f.id, f.name]));
-      const on = (r.floors ?? []).filter((f) => names.has(f));
-      const where = r.all_floors ? 'All floors' : on.length === 1 ? names.get(on[0]) : `${on.length} floors`;
+      const chosen = r.all_floors ? [...names.keys()] : (r.floors ?? []).filter((f) => names.has(f));
+      const shared = aoShared(r);
+      const on = chosen.filter((f) => !shared.has(f));
+      // Not "Choose a floor": one was chosen, and it comes back by itself.
+      if (chosen.length && !on.length) return { text: chosen.length === 1 ? 'Its floor is shared' : 'Its floors are shared', tone: '' };
+      const where = r.all_floors && on.length === chosen.length ? 'All floors' : on.length === 1 ? names.get(on[0]) : `${on.length} floors`;
       return { text: aoMulti() ? `${where} on ${r.computer}` : where, tone: '' };
     }
   }
@@ -3230,12 +3241,12 @@ function aoFieldHtml(r, s) {
 }
 
 /** The floors a row, or a setup, lets a person tick: "All floors" first, and with it on every floor is ticked and held. */
-function aoFloorsHtml({ what, id = '', all, ticked, held = false }) {
+function aoFloorsHtml({ what, id = '', all, ticked, held = false, shared = new Set(), name = '' }) {
   const at = id ? ` data-id="${esc(id)}"` : '';
   const pre = id ? `ao-fl-${esc(id)}` : 'as-fl';
   return `<div class="ao-fl" id="${pre}">
     <label><input type="checkbox" id="${pre}-all" data-ao="${what}-all"${at}${all ? ' checked' : ''}${held ? ' disabled' : ''}> All floors</label>
-    ${aoBoardFloors().map((f, i) => `<label><input type="checkbox" id="${pre}-${i}" data-ao="${what}-floor"${at} data-floor="${esc(f.id)}"${all || ticked.has(f.id) ? ' checked' : ''}${all || held ? ' disabled' : ''}> ${esc(f.name)}</label>`).join('')}
+    ${aoBoardFloors().map((f, i) => (shared.has(f.id) ? `<label class="ao-sh" title="${esc(name)} stays off floors that have guests."><input type="checkbox" id="${pre}-${i}" data-ao="${what}-floor"${at} data-floor="${esc(f.id)}" disabled> ${esc(f.name)} · shared</label>` : `<label><input type="checkbox" id="${pre}-${i}" data-ao="${what}-floor"${at} data-floor="${esc(f.id)}"${all || ticked.has(f.id) ? ' checked' : ''}${all || held ? ' disabled' : ''}> ${esc(f.name)}</label>`)).join('')}
   </div>`;
 }
 
@@ -3377,7 +3388,7 @@ function aoBodyHtml(r) {
   const busy = ao.busy.has(r.id) ? ' disabled' : '';
   const two = aoTwoHtml({
     does: missing ? '' : `<div class="ao-f" id="ao-f-${id}--does"><span class="l">What it does</span>${aoDoesHtml(r.says, r.computer, r.host_id)}</div>`,
-    floors: aoFloorsDrawn(r) ? `<div class="ao-f" id="ao-f-${id}--floors"><span class="l">Floors</span>${aoFloorsHtml({ what: 'row', id: r.id, all: r.all_floors === true, ticked: new Set(r.floors ?? []) })}</div>` : '',
+    floors: aoFloorsDrawn(r) ? `<div class="ao-f" id="ao-f-${id}--floors"><span class="l">Floors</span>${aoFloorsHtml({ what: 'row', id: r.id, all: r.all_floors === true, ticked: new Set(r.floors ?? []), shared: aoShared(r), name: r.name })}</div>` : '',
     settings: missing ? '' : aoAccountHtml(r) + (r.settings ?? []).map((s) => aoFieldHtml(r, s)).join(''),
   });
   let end;
@@ -3529,10 +3540,12 @@ async function aoRead() {
   if (!aoHere() || !ui.state || aoGuest()) return;
   const n = ++ao.asked;
   ao.readAt = Date.now();
+  // A setup open for one that keeps off shared floors: which those are now, since a guest may have come while it stood (SPEC 2e).
+  const asks = ao.setup?.k?.shared_floors === false ? ao.setup : null;
   let res;
   let json = {};
   try {
-    res = await fetch('./api/addons', { cache: 'no-store' });
+    res = await fetch(`./api/addons${asks ? '?shared=1' : ''}`, { cache: 'no-store' });
     json = await res.json().catch(() => ({}));
   } catch { return; }
   // Not this viewer's (a guest), or a board from before add-ons: no section.
@@ -3544,6 +3557,7 @@ async function aoRead() {
   if (ao.list?.some((r) => !json.addons.some((x) => x.id === r.id))) ao.pub.seen = false;
   ao.list = json.addons;
   ao.canAdd = Array.isArray(json.can_add) ? json.can_add : [];
+  if (asks && ao.setup === asks && Array.isArray(json.floors_shared)) asks.k = { ...asks.k, floors_shared: json.floors_shared };
   aoNote();
   if (!ao.opened) { ao.opened = true; aoOpenNeedy(); }
   // With none that can take one, and for a setup's Host, the rest of them are asked for too.
@@ -3721,7 +3735,9 @@ function aoFloorChange(box) {
   const r = aoRow(box.dataset.id);
   if (!r) return;
   if (box.dataset.ao === 'row-all') {
-    const floors = box.checked ? 'all' : aoBoardFloors().map((f) => f.id);
+    // The ones that were ticked on the screen: one that is shared was not.
+    const shared = aoShared(r);
+    const floors = box.checked ? 'all' : aoBoardFloors().map((f) => f.id).filter((f) => !shared.has(f));
     aoSet(r.id, { floors }, (x) => { x.all_floors = box.checked; if (!box.checked) x.floors = floors; });
     return;
   }
@@ -4145,16 +4161,17 @@ function aoSetupSettings(s) {
   return (s.k.settings ?? []).filter((x) => !had.has(x.key));
 }
 const aoSetupFloored = (s) => s.word !== 'Update' && (s.k.asks_floors ?? aoFloored(s.k)) === true;
-/** Whether the Floors list is drawn: with one floor it is not, and that floor is used (SPEC 2a). */
-const aoSetupChooses = (s) => aoSetupFloored(s) && aoBoardFloors().length >= 2;
+/** Whether the Floors list is drawn: with one floor it is not, and that floor is used (SPEC 2a), unless it is one the add-on stays off (2e). */
+const aoSetupChooses = (s) => { const all = aoBoardFloors(); return aoSetupFloored(s) && (all.length >= 2 || (all.length === 1 && aoShared(s.k).has(all[0].id))); };
 /** What is sent for floors: undefined for nothing to say, null while there are floors to choose and none is ticked. */
 function aoSetupFloors(s) {
   if (!aoSetupFloored(s)) return undefined;
   const all = aoBoardFloors();
   if (s.all) return 'all';
   // The ones it has that this list does not show (a floor put away) stay as they are.
-  const live = all.filter((f) => s.floors.has(f.id));
-  if (all.length < 2) {
+  const shared = aoShared(s.k);
+  const live = all.filter((f) => s.floors.has(f.id) && !shared.has(f.id));
+  if (all.length < 2 && !all.some((f) => shared.has(f.id))) {
     if (s.word !== 'Add' && live.length === all.length) return undefined;
     return all.map((f) => f.id);
   }
@@ -4188,7 +4205,7 @@ const aoSetupSigns = (s) => s.k.signin === true && aoCanSign() && (s.word === 'A
 function aoSetupFocus(s) {
   const need = aoSetupSettings(s).find((f) => f.required && aoSetupEmpty(s, f));
   if (need) return `as-in-${need.key}`;
-  if (aoSetupChooses(s)) return s.all ? 'as-fl-all' : 'as-fl-0';
+  if (aoSetupChooses(s)) { const shared = aoShared(s.k), i = aoBoardFloors().findIndex((f) => !shared.has(f.id)); return s.all || i < 0 ? 'as-fl-all' : `as-fl-${i}`; }
   return 'as-add';
 }
 
@@ -4230,7 +4247,7 @@ function aoSetupHtml(s, { details = '' } = {}) {
     host: hosts.length > 1 ? `<div class="ao-f" id="as-f--host"><label for="as-host">Host</label><div><div class="ao-c"><select class="input" id="as-host" data-ao="su-host"${held}>
       ${hosts.map((h) => `<option value="${esc(h.host_id)}"${h.host_id === hostId ? ' selected' : ''}>${esc(h.name)}</option>`).join('')}
     </select></div>${cannot && !s.busy ? line(cannot, 'as-cannot', 'as-under') : ''}</div></div>` : '',
-    floors: aoSetupChooses(s) ? `<div class="ao-f" id="as-f--floors"><span class="l">Floors</span>${aoFloorsHtml({ what: 'su', all: s.all, ticked: s.floors, held: s.busy })}</div>` : '',
+    floors: aoSetupChooses(s) ? `<div class="ao-f" id="as-f--floors"><span class="l">Floors</span>${aoFloorsHtml({ what: 'su', all: s.all, ticked: s.floors, held: s.busy, shared: aoShared(k), name: k.name })}</div>` : '',
     settings: aoSetupSettings(s).map((f) => aoSetupField(s, f)).join(''),
   });
   const none = aoSetupFloors(s) === null;

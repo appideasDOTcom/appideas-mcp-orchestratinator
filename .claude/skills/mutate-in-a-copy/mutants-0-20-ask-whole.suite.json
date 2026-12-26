@@ -1,0 +1,4 @@
+[
+ ["0.20 a permission: a long call is cut at its end, whatever comes after a long text", "addon-host", "host/desk.js", "for (const cap of [Infinity, 160, 80, 40, 20])", "for (const cap of [Infinity])"],
+ ["0.20 a permission: what is cut is not said to be", "addon-host", "host/desk.js", "${shown.length < whole.length ? '…' : ''}", ""]
+]

@@ -695,7 +695,8 @@ try {
     }
     let r0;   // (the rig in hand, whose token the service says back)
     for (const [what, on, want] of [
-      ['a 500', ({ json }) => { json(500, { error: 'invalid_grant', error_description: `token ${r0.svc.refresh}` }); }, { ok: false, error: 'unreachable', host: '127.0.0.1' }],
+      ['a 500', ({ json }) => { json(500, { error: 'invalid_grant', error_description: `token ${r0.svc.refresh}` }); }, { ok: false, error: 'unreachable', host: '127.0.0.1', said: '127.0.0.1 answered 500.' }],
+      ['too many requests', ({ json }) => { json(429, {}); }, { ok: false, error: 'unreachable', host: '127.0.0.1', said: '127.0.0.1 answered 429.' }],
       ['a 400 of another kind', ({ json }) => { json(400, { error: 'invalid_request', error_description: `token ${r0.svc.refresh}` }); }, { ok: false, error: 'not_answering', said: '127.0.0.1 answered 400.' }],
       ['a connection cut', ({ res }) => { res.destroy(); }, { ok: false, error: 'unreachable', host: '127.0.0.1' }],
     ]) {

@@ -726,27 +726,20 @@ runs that disagree, where whichever wrote last decides for all of them.
 
 ### What 0.19.12's QA round taught on the Windows PC (core-windows, 2026-12-23)
 
-Tool gaps, found with the trees frozen and not fixed:
+Tool gaps, found with the trees frozen, and fixed in 0.20 (core-windows):
 
-- **check-host's default five sections stop at 0.19.12.** "work in hand when
-  the host stops" now calls `dialogLog()` and `pickAt()`, which "the host's
-  own folder dialog" section defines, so lifted alone it ends in a
-  ReferenceError after 50 green rows and check-host prints "RED: 1". Until
-  the defaults change: `--sections "a message with files attached|an
-  attachment that takes longer|a file that will not come|work finished in the
-  middle of a batch"` (50/0 on 0.19.12 and 0.19.11). Adding the folder-dialog
-  section does not help: its title is printed without the two-space indent,
-  so `--sections` finds nothing. Nothing on Windows reaches that section's
-  0.19.12 rows; `--whole` stops before them.
-- **check-host uses one scratch folder per commit**
-  (`%TEMP%\orch-host-this-<sha8>`), so a second run deletes the first one's
-  log. Run with `--keep` and copy `host-win.log` out first.
-- **check-core has no `--only <suite>`.** A red is rerun alone in the kept
-  copy: check-core's environment filter, `node test/<suite>.mjs`, count the
-  ✓ and ✗ rows. With another lane building (CPU at 100 for 3 minutes) floor,
-  service, autopilot and admin went red; alone, all four were green.
-- check-core's three `test:service` symlink swaps print "no longer has".
-  Expected since 0.19.11, whose suite handles win32 itself. They can come out.
+- **check-host lifts the helpers a chosen section borrows.** "work in hand
+  when the host stops" calls `dialogLog()` and `pickAt()`, which "the host's
+  own folder dialog" defines, and lifted alone it died in a ReferenceError
+  after 50 rows. Each one-line `const name = …;` a chosen section uses and
+  does not define is now put before the sections, and named in the output.
+  A helper written over several lines is still not found: pass its section.
+- **One scratch folder a run** (`orch-host-<this|other>-<sha8>-<pid>`,
+  `orch-check-<sha8>-<pid>`): a second run no longer deletes the log the
+  first kept. Delete kept ones yourself.
+- **check-core `--only <suite>[,<suite>]`** runs just those (no probe), for a
+  red rerun alone. Its `git apply` keeps the patch's line endings, and the
+  three `test:service` swaps that printed "no longer has" are gone.
 
 A real host and a real Claude Code on the PC:
 
@@ -890,3 +883,5 @@ PC. They end only the pids they were told and remove what they made.
 - A page check from `run-check-addons.sh`, in Git Bash: `node windows/addons/check-addons-win-adapt.mjs <scratch tree>` (Chrome's path, a `file:///` import, the load, and `own-pids-win.sh` over own-pids.sh), then from the tree `TMPDIR=<scratch>/run PARTS=check PORT=9960 CDP=9361 bash .claude/skills/verify-ui-change/run-check-addons.sh .`
 - Chrome's pid in `chrome.pids` is a launcher that exits on Windows; the browser holding the port is its child, which `own-pids-win.sh` ends. Afterwards, read that no chrome.exe names the CDP port.
 - Windows scrollbars take 15 px: a place read just after a shot (`both()`) can be off by that, which overlay scrollbars on a Mac hide. Rerun with `NO_SHOTS=1` before calling it the page's. Run test/addons.mjs one at a time: two at once break each other.
+- **The guard tries on Node 26** (0.20, 2026-12-26). `netguard.mjs` and `confine.mjs` ask `netFlagOf` as the host does: without it, Node 26 refuses every connection, the public one too, and the rows read as guarded for the wrong reason. `netguard.mjs` takes the connector's Node from the host's `seams()`, so `ORCH_ADDON_NODE=<a Node 26> node netguard.mjs <copy>` is a host on 24 with connectors on 26. This PC has a Node 26 that belongs to another app: `C:\Program Files\Companion\resources\node-runtimes\node26\node.exe`. Run it, never change it. `vm.Script` evaluates in `confine` on both Nodes: it runs under the same permissions, so it is not a way out.
+- **Other page checks in Git Bash.** `run-check-guest.sh`, `run-check-meeting.sh` and `run-check-meeting-shared.sh` run here with two of the adapter's changes made by hand: Chrome's path in `drive.mjs`, and `own-pids-win.sh` over `own-pids.sh`. Put both back before a diff. Open: `check-meeting` is 2 of 108 red here, with or without 0.20's change ("Typist's form is drawn in the room, in its own box", then a TypeError reading `querySelectorAll`). And test:host's "a desk renamed on the board" has 7 rows red here (409s on rn-local-2) with or without the proxy fix, while "work under the new names after a restart" stayed green in 4 runs. Neither has been looked into.

@@ -525,10 +525,15 @@ export function unallowBoardTools(dir, record) {
 
 function unallowBoardToolsOnce(dir, record) {
   const all = readRecord(record);
-  const ours = all[dir];
+  // The record is read by folder (folderKeysIn), as Claude Code's settings
+  // file is: the last seat to leave a folder names it as the seat was
+  // recorded, which on Windows need not be how the take that added the rule
+  // spelled it (`c:\…`, `C:/…`). Every spelling of it is forgotten together.
+  const at = folderKeysIn(all, dir);
+  const ours = at.length ? all[at[0]] : null;
   if (!ours) return { ok: true, removed: false };
   const file = settingsAt(dir);
-  const forget = () => { delete all[dir]; try { writeJson(record, all); } catch { /* a record that cannot be written keeps the entry; the next Leave tries again */ } };
+  const forget = () => { for (const k of at) delete all[k]; try { writeJson(record, all); } catch { /* a record that cannot be written keeps the entry; the next Leave tries again */ } };
   if (!existsSync(file)) { forget(); return { ok: true, removed: false }; }
   const raw = readFileSync(file, 'utf8');
   let json;

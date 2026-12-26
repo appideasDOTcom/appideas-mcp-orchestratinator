@@ -1,3 +1,5 @@
 import { spawnSync } from 'node:child_process'; import { pathToFileURL } from 'node:url'; const [node,core,d,f='index.js']=process.argv.slice(2); const { guarded } = await import(pathToFileURL(core+'/host/addon-guard.js'));
-const go=(g)=>spawnSync(node,['--permission','--allow-fs-read='+d,'--disallow-code-generation-from-strings',...(g?[...guarded(d+'/'+f),'guarded']:[d+'/'+f,'plain'])],{env:{},cwd:'/tmp',encoding:'utf8',timeout:40000});
+// Node 26 keeps the network behind --permission too, so it is given it as the host gives it (host/addons.js, netFlagOf); without it every try is refused and shows nothing.
+const { netFlagOf, NET_FLAGS } = await import(pathToFileURL(core+'/host/addons.js')); const net = await netFlagOf(node) ? NET_FLAGS : [];
+const go=(g)=>spawnSync(node,['--permission','--allow-fs-read='+d,'--disallow-code-generation-from-strings',...net,...(g?[...guarded(d+'/'+f),'guarded']:[d+'/'+f,'plain'])],{env:{},cwd:'/tmp',encoding:'utf8',timeout:40000});
 const [a,b]=[go(false),go(true)].map((r)=>r.stdout.trim().split('\n').concat(r.stderr.trim()?['STDERR '+r.stderr.slice(0,300)]:[])); console.log('PLAIN'.padEnd(52),'GUARDED'); for(let i=0;i<Math.max(a.length,b.length);i++) console.log((a[i]??'').padEnd(52),b[i]??'');

@@ -298,6 +298,14 @@ export function localFiledElsewhere(dir) {
  *  the disk's own case, which a folder typed or picked need not share). */
 const sameFolder = (a, b) => a === b || (WINDOWS && folderKey(a) === folderKey(b));
 
+/** Whether two recorded folders are one: as sameFolder, or once each is
+ *  resolved. For records another program or another host wrote, such as a
+ *  seat's `cwd` (host/seats.js): on Windows a seat filed as `c:\…` or `C:/…`
+ *  was not the folder's desk at `C:\…` to a string compare, so Leave of the
+ *  folder's desk took the board's tools rule from under it (core-windows,
+ *  measured on the PC, 0.19.12 W4). */
+export const oneFolder = (a, b) => sameFolder(a, b) || sameFolder(real(a), real(b));
+
 /**
  * The folder above `dir` that `key`, a `projects` key, names, in `dir`'s
  * own spelling, or null when `key` is not above it: where Claude Code filed

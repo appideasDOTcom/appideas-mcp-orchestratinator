@@ -1945,6 +1945,11 @@ hosts inside the check, and the list is a stand-in on PORT+2.
 
 ### An add-on's view in Firefox and Safari's engine
 
+**check-addons-shared.mjs**: an add-on whose manifest says `shared_floors: false`
+while guests come and go, in the setup and on its card: 28 rows, half a minute, a
+board of its own with a relay secret and a guest's signed requests.
+`PORT=9960 CDP=9371 .claude/skills/verify-ui-change/run-check-addons-shared.sh "$PWD"`.
+
 check-addons drives Chrome only. `check-addon-browsers.mjs` puts one hostile
 view on this tree's real `/addon` page in Chromium, WebKit and Firefox at once
 (15 s, headless, nothing asked of the internet): it tries every way out, asks

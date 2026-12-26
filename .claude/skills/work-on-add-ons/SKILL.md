@@ -98,9 +98,7 @@ keep it: there is no recall.
 ## Start another add-on
 
 1. costmo picks it. The ones they have confirmed, with what was measured of each
-   service, are in `docs/.private/BACKLOG.md`, New features. **Before the first
-   public one with a connector**, its line under Fixes: on Node 26 a connector
-   can't reach its service.
+   service, are in `docs/.private/BACKLOG.md`, New features.
 2. **Write the design as an outsider first**, one page: what an agent will be
    asked to do with it, which tools that takes, whether a window earns its
    place, how a person signs in, what is everyday and what asks.
@@ -159,6 +157,29 @@ page in costmo's browser: ask by dialog first**. Run on Trello's server,
 with 7 of Trello's 12, Atlassian's Accept stayed disabled and said nothing.
 What a tool really does is known only by calling it on disposable data.
 
+**Several services in one round** (2026-12-26, four at once): `round-signins.mjs`
+signs in to each once, by the host's own code, and keeps it in a private folder
+so the authors can call real tools while costmo is away. Ask by dialog first,
+saying where it is kept and that it is signed out at the end; `forget` is the
+round's last step. **Read its header before a scratch host is given that
+folder**: a first Add there signs costmo out at the service. An author's test
+data carries "Orchestratinator test" in its name and nothing else is changed.
+
+**What the four taught (2026-12-26, one night, an author each).**
+- **costmo picks the listing number, and it is part of the bytes.** Ask before
+  the last walk and before a sign-in made on the final files. The 0.x forms go
+  through both readings first; the number is then a one-line difference.
+- **The last sign-in asks the manifest's own scopes** (`ORCH_ROUND_MANIFEST` in
+  `round-signins.mjs`): the round's asks for all a service has, so a scope the
+  manifest forgot can't show.
+- **A README sentence about a screen of the service** ("Show description
+  history") is looked at by costmo before the listing. One that only repeats
+  the vendor's help page links it and needs no look.
+- **Look at a picture of every prompt a real call makes.** The faults in what a
+  permission shows were all found on one picture of a real edit, after days of
+  green rows with short arguments.
+- **Two packs of one number are two archives.** Say the sum, never the number.
+
 ## Change the format, or the public tools
 
 - **Four files are held equal in two or three places**: the manifest's rules
@@ -208,7 +229,7 @@ costmo's to allow, each time. To try it (pull request 2, 2026-12-25):
 ## Break the guard
 
 `guard-tries/run.mjs`, on the folder's real path (`/private/var…`, not `/var…`):
-75 tries to reach this computer from a confined connector. All are refused but
+some 80 tries (`index.js` and `swap.js`), on Node 24 and 26, to reach this computer from a confined connector. All are refused but
 two, which are named in `docs/agents/add-ons.md`. On Windows:
 **measure-the-desktop**, "Add-ons on Windows". After any change to
 `host/addon-guard.js`, run both, and ask an agent who did not write it to break

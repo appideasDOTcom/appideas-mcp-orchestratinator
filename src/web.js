@@ -265,7 +265,7 @@ function buildState(store, sessions, sessionStats, meta) {
  * free-form strings, and a path segment would need encoding conventions that
  * only exist to be got wrong.
  */
-function createAdminRouter({ store, auth, closeSessionsFor, meta }) {
+function createAdminRouter({ store, auth, closeSessionsFor, meta, floorsMoved = () => {} }) {
   const router = express.Router();
 
   router.use(auth.adminGuard);
@@ -440,14 +440,18 @@ function createAdminRouter({ store, auth, closeSessionsFor, meta }) {
   router.post('/building/delete', (req, res) => {
     const id = str(req.body?.id);
     if (!id) return bad(res, 'id is required');
-    return buildingAnswer(res, store.deleteBuilding(id));
+    const out = store.deleteBuilding(id);
+    floorsMoved();
+    return buildingAnswer(res, out);
   });
   router.post('/floor/building', (req, res) => {
     const channel = str(req.body?.channel);
     const id = str(req.body?.building);
     if (!channel || !id) return bad(res, 'channel and building are required');
     if (!store.listAllChannels().includes(channel)) return missing(res, `no floor "${channel}" on this board`);
-    return buildingAnswer(res, store.setFloorBuilding(channel, id));
+    const out = store.setFloorBuilding(channel, id);
+    floorsMoved();
+    return buildingAnswer(res, out);
   });
 
   /**
@@ -697,7 +701,7 @@ export function createWebRouter({ store, sessions, sessionStats, meta, auth, clo
   // A guest's relayed request, for the header's people panel (guestPresence).
   router.use(floorRouter.guestSeen);
   if (updates) router.use('/api/admin/update', updates.router(auth));
-  router.use('/api/admin', createAdminRouter({ store, auth, closeSessionsFor, meta }));
+  router.use('/api/admin', createAdminRouter({ store, auth, closeSessionsFor, meta, floorsMoved: floorRouter.floorsMoved }));
   // The Teams view's layout, each operator's own (0.18.4, src/teams-layout.js).
   router.use(createTeamsLayoutRouter({ store, auth }));
   // The floor's own endpoints — ingest, state, per-desk turns, casting. Mounted
