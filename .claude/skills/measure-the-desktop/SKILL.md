@@ -875,5 +875,15 @@ PC. They end only the pids they were told and remove what they made.
 - libuv puts back about eleven of the parent's variables a child wasn't given
   (`USERPROFILE`, `PATH`, `TEMP`…): only an empty value keeps one out, and
   `SystemRoot` must stay or Node opens no socket.
+- `validate.mjs` cuts a connector's stderr short: read its whole environment
+  with `call.mjs`.
+- **Read whether the desk is elevated before you believe a symlink row.** On
+  12-19 a file link gave EPERM on this PC, on 12-25 it worked: an admin token,
+  Developer Mode off. `([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)`.
+  The add-ons suite on a plain account is not measured.
+- Git for Windows sets `core.autocrlf=true` for the whole system too. Without
+  it: `GIT_CONFIG_NOSYSTEM=1` and `GIT_CONFIG_GLOBAL=<an empty file>`.
+- Git Bash's first `tar` is GNU's and reads `C:\…` as another computer: run a
+  suite that uses tar from both shells.
 - Copies that share one node_modules by a junction: `cmd //c rmdir <junction>`
   before the copy is deleted, or the delete goes through it.

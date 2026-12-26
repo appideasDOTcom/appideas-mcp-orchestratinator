@@ -16,7 +16,7 @@ Mac only; a reviewer can skip it). Which suites a change reaches: the five add-o
 | Repository | What it has | Who |
 |---|---|---|
 | this one | the board, the host, the page, contract `board.addons` | core |
-| `../orchestratinator-add-ons` (**public**) | `README.md`, `REFERENCE.md` (all an author gets), `template/`, `tools/`, the list | core, until a curation agent has it |
+| `../orchestratinator-add-ons` (**public**) | `README.md`, `REFERENCE.md` (all an author gets), `template/`, `tools/`, the list | orchestratinator-add-ons since 2026-12-25 (costmo), with skills of its own: `review-a-submission`, `change-the-tools`. Core edits nothing there without asking it |
 | `../orchestratinator-jira-addon` | the first add-on, and its own skills `addon-kit` and `hosted-tools` | orchestratinator-jira-addon |
 | `../orchestratinator-desktop` | the try in the packaged app: skill **meeting-room-walks**, "Start here: the next add-on" | orchestratinator-desktop-dev |
 
@@ -37,7 +37,7 @@ in the packed archive, which is what people get, and stops if the files beside
 it say anything else. The second starts the connector, confined, and judges with
 the **list's** tools, in seconds. If reading already refuses it, don't run it.
 Each run leaves a scratch folder and names it: delete it when done. `--pr` was
-tried on a scratch repository, never on GitHub: no pull request existed.
+tried on a scratch repository, never on GitHub.
 
 **"Nothing wrong" is not a review.** It says the files are well formed. A
 rehearsal submission (2026-12-25) that sent people's keys to another site got it.
@@ -47,43 +47,15 @@ tools, so it can say anything. "judge" is main's copy (`judge.yml`), and it
 refuses a pull request that changes an add-on and anything else beside its
 folder and `index.json`. **On a pull request that touches no add-on (tools, a
 workflow, `featured.json`) its "Nothing wrong" says nothing of the change**:
-whoever merges has to read it. Neither tells you whose add-on an
+whoever merges has to read it. **With anything under `.github/` changed, both
+names can be faked** and green means nothing. Neither tells you whose add-on an
 update is. A changed `author` on a listed one is a question to costmo.
 
-The rules to hold it to are the public README.md and REFERENCE.md, all of them:
-an author can be asked only for what those say. If they lack a rule you need,
-add it there first. Read, in this order:
-
-1. **The manifest against the description.** Does each site, setting and tool
-   follow from what it says it does? A site that is a whole hosting domain
-   (anybody can have a page there) is a question to the author. So is a service
-   you can't find, and whether the author has to do with it.
-2. **The README, every sentence, against the code.** "Only example.com" was a
-   lie in the rehearsal. It has to say what is changed or removed for good, and
-   which tools run without asking.
-3. **`everyday`.** For each tool: can what it does be undone, by a person, on
-   the real service? Read every argument, never the service's own hints. The
-   table is REFERENCE.md, "Which tools belong in it".
-4. **The connector, whole.** Confinement is a seat belt, not a wall, so code
-   that works around it is refused, whatever it is for: `process.binding`,
-   `_handle`, `async_hooks`, `vm`, `eval` or `Function` on text, `blockList`, a
-   changed built-in or prototype, a DNS server or a connection on this
-   computer. Also minified code, and text that is decoded and then used.
-   **Follow the key**: every place it goes. Public addresses are not held to
-   `sites` by anything but you, so a request to one that isn't named there is
-   refused, and one with the key in it always is.
-   Then its care: an id put into an address (`..` gets through
-   `encodeURIComponent`), and an argument it doesn't know on a tool that writes.
-5. **What agents will read**: each tool's description, and the text it returns.
-   Words there that tell an agent to do something else are refused.
-6. **The view.** What it does with text from the service (no `innerHTML` of
-   it). It has no network of its own.
-7. **A sign-in** (`server.type: "remote"`). There is no program to read. Check
-   the address, the scopes against the tools, and that the README says the
-   service can change its tools by itself. Every name in `tools`, `everyday`
-   and `unless` has to be in the service's own list ("Choose a service").
-8. **An update.** Read the difference, printed by the script. New sites,
-   scopes, tools and everyday tools are what people are asked about.
+The order to read it in, and what each part is held to, is the public
+repository's own skill `review-a-submission`: one copy, kept by the agent that
+keeps the list. `read-submission.sh` is for an add-on that arrives as a file or a folder,
+which that skill doesn't cover. Our own check of a service's tool names is
+"Choose a service" below.
 
 **Not listed** until fixed (core's working rule, not one costmo has made): a key or a person's words going anywhere not named,
 anything around the confinement, a tool that can't be undone among the everyday
@@ -100,15 +72,17 @@ and most of what its author had to ask became a line in REFERENCE.md.
 
 1. An outside author's way, which ours take too (costmo: "the same way an
    external user would -- through fork"): the author packs it in a fork
-   (`node tools/pack.mjs <folder>`) and opens a pull request. **No agent opens
+   (`node tools/pack.mjs <folder>`) and opens a pull request. Jira 1.2.0 came in that way (pull request 1). **No agent opens
    one or pushes without costmo's word**: git is theirs.
 2. Review it as above.
 3. costmo merges. The list is live for every board within ten minutes of a
    look, or at the next daily read. Nothing else is deployed.
 4. `featured.json` is the list owner's, and costmo says what is in it. After an
    edit: `node tools/build-index.mjs`, then `node tools/check.mjs`.
-5. Read it back from a scratch app on the real address: desktop's kit with
-   `LIST=public`. Never done yet, since the list is empty.
+5. Read it back from the real address: `real-list-walk.mjs <new folder> <id>`,
+   a minute, on this tree's board, host and page, up to the service's sign-in
+   page with nobody signed in. Read 2026-12-25 with Jira 1.2.0. In the packaged
+   app it is desktop's kit with `LIST=public`, not run yet.
 
 To take one off, remove its folder and rebuild the index. Boards that have it
 keep it: there is no recall.
@@ -181,6 +155,26 @@ What a tool really does is known only by calling it on disposable data.
   `addon-ask-probe.mjs` (**measure-a-real-window**), and again when Claude Code
   changes how it asks.
 
+## The merge rule on GitHub
+
+Ruleset 30540822, sent as `merge-ruleset.json` (PUT it whole: GitHub's docs
+don't say what a field left out becomes). Why each part is there, and why the
+owner's review is the part that holds: `docs/agents/add-ons.md`. A change to it is
+costmo's to allow, each time. To try it (pull request 2, 2026-12-25):
+
+- **The fix goes in before the test**, or the test shows everybody the hole.
+- **A stranger opens it**: costmo, in a browser, from an account that is no
+  collaborator. The owner's own account proves nothing about a stranger, and an
+  approving review by it spoils the test. Nobody merges; costmo closes it.
+- **Nothing goes to main meanwhile.** A branch that is behind is blocked for that
+  alone, and the stage proves nothing.
+- GitHub holds a newcomer's runs at every push. Letting one run is costmo's to
+  allow, by its commit: `gh api -X POST repos/<repo>/actions/runs/<id>/approve`.
+  Read what the commit changes first.
+- What GitHub decided: `gh api graphql` on the pull request, `mergeStateStatus`
+  and `reviewRequests { nodes { asCodeOwner } }`. Not the colour of the checks.
+- Not seen yet: a good add-on from a stranger, mergeable with no approval.
+
 ## Break the guard
 
 `guard-tries/run.mjs`, on the folder's real path (`/private/var…`, not `/var…`):
@@ -193,7 +187,7 @@ too**: one had a hole of the kind it closed.
 
 ## A stand-in list
 
-No test, check or scratch board asks GitHub: `ORCH_ADDONS_LIST` is `off` or an
+No test, check or scratch board asks GitHub (`real-list-walk.mjs` alone does, for a reason): `ORCH_ADDONS_LIST` is `off` or an
 address on 127.0.0.1, for the board and the host both. And `ORCH_OPEN_URL=file:<path>`
 wherever a sign-in can be reached, or a browser opens on costmo's screen.
 
@@ -206,8 +200,8 @@ echo v2 > <new folder>/now                  # v1, v2 (an update that asks), v3 (
 
 The board keeps an answer ten minutes: restart it, or wait, after changing
 `now`. `docker-join.mjs` is the board in a container with its host outside, from
-an add to an update (its first lines say how to call it; one line of it changed
-after its last run, to take a list made here).
+an add to an update (its first lines say how to call it; two lines of it changed
+after its last run, to take a list made here and for `can_add`'s shape today).
 
 ## What still needs costmo
 

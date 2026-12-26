@@ -111,6 +111,10 @@ for f in <changed files>; do diff -u --label a/$f --label b/$f $f $C/$f; done > 
 git apply --check /tmp/<round>/fix.patch    # proves it applies to the base
 ```
 
+A reader on Windows who has to commit it applies it with `git apply --cached`:
+onto a checkout with `core.autocrlf` a plain `git apply` leaves mixed line
+endings, and in a repository that is `* -text` they would be committed.
+
 `diff -u` without `--label` writes the scratch path into the header, and
 `git apply` refuses it. Post it as any patch: base, sha256 of the patch and
 of each file, readings, mutants. Say in the message that the tree is

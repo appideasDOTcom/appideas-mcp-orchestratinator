@@ -51,7 +51,7 @@ what a session here cost.
 | push, Walk away, the phones popout | `rounds/0.17.8.md`, `rounds/0.17.12.md` |
 | a meeting room, its window, its box on the floor | `meeting-rooms.md`; the Lead `rounds/0.17.14.md` and `rounds/0.18.3.md`; reopening by the board `rounds/0.19.2.md`; closing its window in the app `rounds/0.17.8.md` |
 | the Needs you and Meetings windows | `rounds/0.17.7.md` |
-| add-ons: `src/addon*.js`, `host/addon*.js`, `src/ui/addon.*`, the Add-ons section of Settings | `add-ons.md`; what was read and what was not, `rounds/0.20.md`; a submission, the public repository, another add-on: the **work-on-add-ons** skill |
+| add-ons: `src/addon*.js`, `host/addon*.js`, `src/ui/addon.*`, the Add-ons section of Settings | `add-ons.md`; what was read and what was not, `rounds/0.20.md`; a submission, another add-on: the **work-on-add-ons** skill; the public repository is agent orchestratinator-add-ons' |
 | archive, hide, empty desks, nameplates, select desks | `floor-and-desks.md`; New session and Model… for several `rounds/0.17.15.md`; Take a desk's proposed agent and NAME `rounds/0.19.9.md` |
 | the header and its popouts | `rounds/0.17.4.md`, `rounds/0.17.12.md` |
 | popouts, `hub.js`, floor tabs, `window.orchAttention`, Settings | `windows-and-settings.md` |
@@ -467,8 +467,8 @@ How a release reaches the live clone, and why it is two folders, is
   `list_tasks`.** `status: "done"` on this channel runs past the tool's
   output limit, and an open list no longer has the task. So:
   `curl -s "<board>/api/activity?limit=40&channel=<channel>"`, rows of kind
-  `task.done`, whose detail is the note (how desktop-dev's walk results
-  were read on 2026-11-30). And **a task that reads unclaimed while its
+  `task.done`, whose detail is the note, cut at 2,000 characters: a longer
+  result is asked for, and sent, as a message. And **a task that reads unclaimed while its
   owner is plainly working has only lapsed**: a claim ends after fifteen
   minutes whatever is happening, the board says "claim expired —
   auto-reopened", and the owner is nudged for it. Re-claim your own at
