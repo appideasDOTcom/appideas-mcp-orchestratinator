@@ -18,7 +18,8 @@ Mac only; a reviewer can skip it). Which suites a change reaches: the five add-o
 | this one | the board, the host, the page, contract `board.addons` | core |
 | `../orchestratinator-add-ons` (**public**) | `README.md`, `REFERENCE.md` (all an author gets), `template/`, `tools/`, the list | orchestratinator-add-ons since 2026-12-25 (costmo), with skills of its own: `review-a-submission`, `change-the-tools`. Core edits nothing there without asking it |
 | `../orchestratinator-jira-addon` | the first add-on, and its own skills `addon-kit` and `hosted-tools` | orchestratinator-jira-addon |
-| `../orchestratinator-trello-addon` | the second one, with QA's audit of it in `docs/` | orchestratinator-trello-addon |
+| `../orchestratinator-trello-addon` | the second one, with QA's audit of it in `docs/`; its skill `release-to-list` has the pull request's commands | orchestratinator-trello-addon |
+| `../orchestratinator-{sentry,notion,canva,linear}-addon` | the four listed 2026-12-26, each with skills, `docs/testing.md` and `docs/qa-audit-2026-12-26.md` (known gaps). Notion's id is `pages-and-databases` | sentry-addon, notion-addon, canva-addon, orchestratinator-linear-addon |
 | `../orchestratinator-desktop` | the try in the packaged app: skill **meeting-room-walks**, "Start here: the next add-on" | orchestratinator-desktop-dev |
 
 costmo commits and pushes every one of them, and a push to the public one is
@@ -54,8 +55,9 @@ update is. A changed `author` on a listed one is a question to costmo.
 
 The order to read it in, and what each part is held to, is the public
 repository's own skill `review-a-submission`: one copy, kept by the agent that
-keeps the list. `read-submission.sh` is for an add-on that arrives as a file or a folder,
-which that skill doesn't cover. Our own check of a service's tool names is
+keeps the list, which does the reading of a pull request. `read-submission.sh`
+is core's: for an add-on that arrives as a file or a folder, and `--pr` when
+core is asked to read a pull request too. Our own check of a service's tool names is
 "Choose a service" below.
 
 **Not listed** until fixed (core's working rule, not one costmo has made): a key or a person's words going anywhere not named,
@@ -86,7 +88,13 @@ and most of what its author had to ask became a line in REFERENCE.md.
    (`node tools/pack.mjs <folder>`) and opens a pull request. Jira 1.2.0 came in that way (pull request 1), and Trello 1.1.1 (pull request 4,
    2026-12-26: its own agent opened it once costmo had typed the yes in that
    agent's window). **No agent opens one or pushes without costmo's word**: git
-   is theirs. The list moved since it was packed? The branch takes in main and
+   is theirs. That word is one sentence costmo types in the author's own
+   window, naming the commit, branch, push, fork and pull request; a relayed
+   yes is not enough. **Several at once** go one at a time, since each rewrites
+   `index.json`: the lead names whose turn it is, and the author then takes
+   main by git (the raw address is minutes behind), packs, and stops if the
+   archive's sum is not the audited one. All the yeses can be typed in one
+   pass and held (pull requests 5 to 8). The list moved since it was packed? The branch takes in main and
    runs `node tools/build-index.mjs`; the archive stays as it was.
 2. Review it as above.
 3. costmo merges. The list is live for every board within ten minutes of a
@@ -96,7 +104,10 @@ and most of what its author had to ask became a line in REFERENCE.md.
 5. Read it back from the real address: `real-list-walk.mjs <new folder> <id>`,
    a minute, on this tree's board, host and page, up to the service's sign-in
    page with nobody signed in. Read 2026-12-25 with Jira 1.2.0. In the packaged
-   app it is desktop's kit with `LIST=public`, not run yet.
+   app it is desktop's kit with `LIST=public` (`addons-kit-4.sh`), run
+   2026-12-25 with Jira 1.2.0, hidden, nobody signed in.
+   The list is `origin/main` there: the folder beside this one stands on
+   `develop`, which is behind.
 
 To take one off, remove its folder and rebuild the index. Boards that have it
 keep it: there is no recall.
@@ -190,7 +201,7 @@ data carries "Orchestratinator test" in its name and nothing else is changed.
 
 ## Change the format, or the public tools
 
-- **Four files are held equal in two or three places**: the manifest's rules
+- **Three files are held equal in two or three places**: the manifest's rules
   (`src/` and `host/addon-manifest.js`, `tools/addon-manifest.mjs`), the
   connector's guard (`host/addon-guard.js`, `tools/addon-guard.mjs`), the
   archive reader (`host/addon-tar.js`, `tools/tar.mjs`, and its sum in smoke).

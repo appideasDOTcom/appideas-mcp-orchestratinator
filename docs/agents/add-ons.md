@@ -25,7 +25,8 @@ Those with their reason below are there. The rest:
   service it is for, and there is no one-button sign-in through ours.
 - **Only free add-ons.** An author may link to a website that sells something.
 - **For Canva is kept off shared floors, and is called "For Canva"** (2026-12-26,
-  by dialog). Below, "Floors a guest can reach".
+  by dialog). Sentry, Linear and Pages and Databases are kept off them too, by
+  the same day's rulings. Below, "Floors a guest can reach".
 - **Jira is tools only**, with no window. A window can come in a later version.
 - **A service's name may be used, its logo not.**
 - **No switch in the desktop app** for the daily read of the list.
