@@ -1356,7 +1356,7 @@ Save every pane you read (`capture-pane -p > "$SP/panes/<name>.txt"`):
 the fixes' rows in `test/window.mjs` are built from those captures, and QA
 asks for them. A reader that fails gets its fix, a row from the real
 capture beside the old shape's, and a mutant
-(`mutants-claude-2-1-326.suite.json` is the list from that day).
+(that day's list is no longer kept; `git show 1e452f1 --stat` finds it).
 
 **2.1.328, the same sweep (2026-11-19, a subagent, about five minutes).**
 Every reader held. One fault, in a presser and not a reader: under a load

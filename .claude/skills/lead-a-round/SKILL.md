@@ -536,11 +536,28 @@ ready 3:40). How:
 
 ## What the four add-ons' night added (2026-12-26, twelve agents, costmo away)
 
+- **No message to the room to say nothing is needed.** costmo: "If you don't
+  need anything from anyone, please do not send everyone a message telling them
+  that." The commits and sums that end a round go in the plan and the record.
+- **`room.mjs` beside this file** reads the room for you: `desks` (who works,
+  who stands at a permission), `wait --since <id>` in the background (one wake
+  at the next message to you, in place of a loop typed each time), `log`, and
+  `pushed <folders>` for costmo's "Done, pushed": branch, commit, GitHub's and
+  its main.
+- **A repository's folder can stand on another branch than what was pushed.**
+  The public list's work was on main while its folder stood on develop, and a
+  message to the room named the folder's commit. Read both before naming one.
+- **"No window" is checked on the screen, not promised.** The phone's check of
+  8:04 a.m. was posted so, and costmo saw a simulator: `expo run:ios` had opened
+  DeviceHub at 3:01 a.m., nobody closed it, and it draws whatever simulator
+  boots next. After a start that could draw one: the names of the visible
+  programs, by System Events.
 - **With costmo away, open the dialog only when every run that can start has
   started.** It held the lead two hours; the lanes had already been told what
   to do meanwhile, and nobody lost anything.
 - **A yes for a script names that script.** desktop-dev's window took one for
-  `live.sh`; `live2.sh` needed its own. Ask for all the scripts a round will
+  `live.sh` (its scratch scripts; what is kept of them is the desktop repo's
+  add-ons kit); `live2.sh` needed its own. Ask for all the scripts a round will
   run on real accounts at once, or write one script.
 - **Drop a hand step whose answer changes nothing anybody reads.** Two of three
   "looks" were on the list only because an author's test plan had them.
@@ -587,7 +604,7 @@ session".
 coordinator-2 leading).** The record is `rounds/0.19.10.md`, "The phone's
 store session".
 - The words: **content-and-copy**, not the designer. **brand-qa-reviewer-2**
-  reviews them, runs `tools/store_privacy.py` against both live stores (that
+  reviews them, runs its own `tools/store_privacy.py` (not in this repo) against both live stores (that
   is step 4), and reads the console drafts back before any send.
   **appideas-designer** only says whether a screenshot has become false.
 - The review codes: **service-developer-2**, once the iPhone build is on

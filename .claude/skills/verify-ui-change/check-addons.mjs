@@ -66,7 +66,7 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { readFileSync, existsSync, mkdirSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { crc32, deflateRawSync } from 'node:zlib';
@@ -332,6 +332,7 @@ function zipOf(files, { folder = '' } = {}) {
 }
 /** What a person has on their computer: real folders and real zips, in a scratch folder of this run's. */
 const DISK = mkdtempSync(`${tmpdir()}/check-addons-give.`);
+process.on('exit', () => rmSync(DISK, { recursive: true, force: true })); // 551 of them stood in $TMPDIR (2026-12-26)
 const onDisk = (name, files) => { for (const [n, text] of Object.entries(files)) { const at = `${DISK}/${name}/${n}`; mkdirSync(dirname(at), { recursive: true }); writeFileSync(at, text); } return `${DISK}/${name}`; };
 const zipOnDisk = (name, files, opts) => { const at = `${DISK}/${name}.zip`; writeFileSync(at, zipOf(files, opts)); return at; };
 

@@ -30,7 +30,11 @@ if [ -n "$PR" ]; then
   mkdir -p "$S/in/add-ons"; cp -R "$S/sent/add-ons/." "$S/in/add-ons/" 2>/dev/null || true
   cp "$S/sent/index.json" "$S/in/" 2>/dev/null || true
 else
-  git -C "$REPO" archive HEAD | tar -x -C "$L"; g init -q; g add -A; g commit -q -m base; g branch -q -f base HEAD
+  # The list's public tools, wherever the clone stands: on develop, a commit
+  # behind, they refused four good add-ons (2026-12-26). LIST_REF for another.
+  REF="${LIST_REF:-origin/main}"; git -C "$REPO" rev-parse -q --verify "$REF^{commit}" > /dev/null || REF=HEAD
+  echo "judged by the list's tools at $REF, $(git -C "$REPO" rev-parse --short "$REF")"
+  git -C "$REPO" archive "$REF" | tar -x -C "$L"; g init -q; g add -A; g commit -q -m base; g branch -q -f base HEAD
   if [ -d "$FROM" ]; then cp -R "$FROM/." "$S/in/"; else
     if tar -tzf "$FROM" | grep -E '^/|(^|/)\.\.(/|$)'; then echo "REFUSED: a path that leaves its folder"; exit 1; fi
     tar -xzf "$FROM" -C "$S/in"

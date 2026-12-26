@@ -93,7 +93,9 @@ on was measured on 2.1.330 before it was built
   mid-turn is applied after the turn.
 - **What Claude Code asks arrives as data.** A permission is a
   `control_request` `can_use_tool` (tool, input, description, and the
-  "don't ask again" rules as `permission_suggestions`). The host says it to
+  "don't ask again" rules as `permission_suggestions`). What its words may
+  leave out (`askSummary`) is ruled in `add-ons.md`, "A permission's words
+  are never cut in silence". The host says it to
   the board as an `ask` event with the rows of `permissionRows()`: Yes,
   "Yes, and don't ask again for <rule>" (only when Claude Code offered
   one), and No. The answer comes back as data (`permission` work: a row's

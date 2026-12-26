@@ -1949,6 +1949,15 @@ hosts inside the check, and the list is a stand-in on PORT+2.
 while guests come and go, in the setup and on its card: 28 rows, half a minute, a
 board of its own with a relay secret and a guest's signed requests.
 `PORT=9960 CDP=9371 .claude/skills/verify-ui-change/run-check-addons-shared.sh "$PWD"`.
+Its lists: `mutants-0-20-shared-floors*.suite.json`, and
+`mutants-0-20-ask-whole*.suite.json` for a permission's words (the page one needs
+`PARTS=board`, where an add-on's permission is drawn, five to nine minutes).
+
+**"CDP … never answered after 30000ms" at load over 80** (four times on
+2026-12-26) is the browser starved, not a red: the check stops there and what
+follows has not run. Run that part again by itself at once, with no wait for a
+quiet machine: `PARTS=<one>` of check-addons. Quote both. Stopped twice at the
+same step, run HEAD beside the tree before calling it load.
 
 check-addons drives Chrome only. `check-addon-browsers.mjs` puts one hostile
 view on this tree's real `/addon` page in Chromium, WebKit and Firefox at once

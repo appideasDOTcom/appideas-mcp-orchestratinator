@@ -65,8 +65,13 @@ can wait for the next version, if the add-on does what it says.
 
 **A new version of one already read** is read as a difference: unpack the last
 one kept (`docs/.private/kept/`) and this one into two new folders, the archive
-inside each too, and `diff -r` them. Then the author's sums, and that
-`index.json` changes this add-on's entry alone.
+inside each too, and `diff -r` them. `compare-submissions.sh <old.tgz>
+<new.tgz>` does that and prints the sums to hold against the author's. Then
+that `index.json` changes this add-on's entry alone. **The tools that judge are
+the public main's**, not the clone's folder: develop stood a commit behind and
+refused all four good add-ons ("shared_floors is not a field"), which three
+authors found by themselves. `read-submission.sh` uses `origin/main` and says
+which commit.
 
 Answer with each fault as the author would fix it: file, line, what must
 change. Never fix it for them. The answer goes to costmo, ready to post: an agent may
@@ -81,7 +86,8 @@ and most of what its author had to ask became a line in REFERENCE.md.
    (`node tools/pack.mjs <folder>`) and opens a pull request. Jira 1.2.0 came in that way (pull request 1), and Trello 1.1.1 (pull request 4,
    2026-12-26: its own agent opened it once costmo had typed the yes in that
    agent's window). **No agent opens one or pushes without costmo's word**: git
-   is theirs. The list moved since it was packed? Pack it again.
+   is theirs. The list moved since it was packed? The branch takes in main and
+   runs `node tools/build-index.mjs`; the archive stays as it was.
 2. Review it as above.
 3. costmo merges. The list is live for every board within ten minutes of a
    look, or at the next daily read. Nothing else is deployed.
@@ -113,7 +119,9 @@ keep it: there is no recall.
    core's code: put the answer in REFERENCE.md and say where. Send it to the
    Jira agent for its `addon-kit` skill only after its first version.
 5. Hand-overs are files (`send_file`), numbered, with a sha256, one whole
-   submission each time. Keep the last one under `docs/.private/kept/`.
+   submission each time. Keep the last one under `docs/.private/kept/`
+   (the four of 2026-12-26: `round-0200b/`). A bundle's sum changes with each
+   packing; the archive inside keeps its own, so compare that one.
 6. In order: your review, desktop's try in the packaged app, then costmo with a
    real account. Real accounts, tokens and sign-ins are pressed by costmo, in
    the app's Settings, never in a chat.
@@ -202,7 +210,7 @@ data carries "Orchestratinator test" in its name and nothing else is changed.
 - The public repository's `judge.yml`: `node judge-rehearsal.mjs <that repo>`, 5
   seconds. It runs the file's own shell on six scratch pull requests. What
   only GitHub decides it can't show, and says so.
-- The page: **check-addons**, 5 minutes. Who is asked before a tool:
+- The page: **check-addons**, 5 to 10 minutes. Who is asked before a tool:
   `addon-ask-probe.mjs` (**measure-a-real-window**), and again when Claude Code
   changes how it asks.
 
