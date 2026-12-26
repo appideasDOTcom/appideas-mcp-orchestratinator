@@ -42,10 +42,13 @@ tried on a scratch repository, never on GitHub: no pull request existed.
 **"Nothing wrong" is not a review.** It says the files are well formed. A
 rehearsal submission (2026-12-25) that sent people's keys to another site got it.
 
-**GitHub's green tick says less still.** On a fork's pull request the workflow
-runs the fork's own copy of the tools. `check.mjs --base` refuses a pull request
-that changes anything but its add-on's folder and `index.json`, but a changed
-`check.mjs` would not say so. Read the list of changed files, then judge here.
+**On GitHub, read "judge", not "check".** "check" is the fork's own copy of the
+tools, so it can say anything. "judge" is main's copy (`judge.yml`), and it
+refuses a pull request that changes an add-on and anything else beside its
+folder and `index.json`. **On a pull request that touches no add-on (tools, a
+workflow, `featured.json`) its "Nothing wrong" says nothing of the change**:
+whoever merges has to read it. Neither tells you whose add-on an
+update is. A changed `author` on a listed one is a question to costmo.
 
 The rules to hold it to are the public README.md and REFERENCE.md, all of them:
 an author can be asked only for what those say. If they lack a rule you need,
@@ -163,10 +166,17 @@ What a tool really does is known only by calling it on disposable data.
   `board.addons` moves a version, REFERENCE.md says it, and an add-on that
   needs it says so in `compatibility`.
 - The public tools' check: `node tools/test.mjs` there. The proof of its rows:
-  `repo-tools-mutants.py <repo> <empty scratch folder>` (44 mutants, 10 minutes
-  at load 60; 43 go red, "any size" is expected to survive because gunzip's
-  own limit is reached first). It checks the unbroken tools first: under Node
+  `repo-tools-mutants.py <repo> <empty scratch folder>` (each stops at its first
+  red row; run it in the background; "any size" is expected to survive because
+  gunzip's own limit is reached first). It checks the unbroken tools first: under Node
   20 everything is red, and an earlier run read that as proof.
+  Before Windows is asked, run the check as Git for Windows would have it:
+  `GIT_CONFIG_GLOBAL=<a file with core.autocrlf = true> node tools/test.mjs`
+  (2026-12-25: four rows red that way, three of them seen on the PC first). In
+  Git Bash the first `tar` is GNU's and reads `C:` as a computer's name.
+- The public repository's `judge.yml`: `node judge-rehearsal.mjs <that repo>`, 5
+  seconds. It runs the file's own shell on six scratch pull requests. What
+  only GitHub decides it can't show, and says so.
 - The page: **check-addons**, 5 minutes. Who is asked before a tool:
   `addon-ask-probe.mjs` (**measure-a-real-window**), and again when Claude Code
   changes how it asks.

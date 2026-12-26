@@ -44,7 +44,6 @@ import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { accessSync, chmodSync, constants as fsc, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { guarded } from './addon-guard.js';
@@ -79,6 +78,8 @@ const AGAIN_MOST = 15 * 60_000;
 const SAID_MAX = 160;
 /** A tool's answer to a view, at most (the contract, "result"). */
 const RESULT_MAX = 1024 * 1024;
+/** The longest line a connector may write. Its answer is held to RESULT_MAX once it is read, and says so in its own words; this is what is read at all. */
+const LINE_MOST = 16 * 1024 * 1024;
 const MANIFEST_MAX = 256 * 1024;
 const PROTOCOL = '2025-11-25';
 const TOOLS_DIFFER = 'its tools differ from its manifest';
@@ -256,8 +257,45 @@ export function blanked(text, secrets, max = SAID_MAX) {
   return out.slice(0, max);
 }
 
+const LONG = `it wrote a line longer than ${LINE_MOST / (1024 * 1024)} MB`;
+
 class Fault extends Error {
   constructor(why, message) { super(message); this.why = why; }
+}
+
+/**
+ * Give each line a connector writes to `onLine`. A line ends at "\n" and
+ * nowhere else, as MCP has it. Not node:readline, which also ends one at
+ * U+2028 and U+2029: JSON writes those as they are, so a tool's text with
+ * one in it (it comes along with pasted text) was two halves that were not
+ * JSON, and the call waited out its limit. A desk's Claude Code writes them
+ * escaped (read on 2.1.357), so host/agent.js keeps readline.
+ *
+ * And a line has a limit. One that never ends grew until Node threw "Invalid
+ * string length", which nothing here catches: a connector ended the host in
+ * under a second, and again at each start, by its check (QA, 0.20's C1). Past
+ * LINE_MOST nothing more is read, and `onLong` says so.
+ */
+function linesOf(stream, onLine, onLong) {
+  let rest = '';
+  let over = false;
+  stream.setEncoding('utf8');
+  stream.on('data', (chunk) => {
+    let from = 0;
+    for (let at = chunk.indexOf('\n'); at !== -1 && !over; at = chunk.indexOf('\n', from)) {
+      onLine(rest + chunk.slice(from, at));
+      rest = '';
+      from = at + 1;
+    }
+    if (over) return;
+    rest += chunk.slice(from);
+    if (rest.length <= LINE_MOST) return;
+    over = true;
+    rest = '';
+    stream.pause();
+    onLong();
+  });
+  stream.on('end', () => { if (rest) onLine(rest); });
 }
 
 /**
@@ -282,6 +320,7 @@ export function converse({ command, args, env, cwd }, limitMs, talk, { graceMs =
     let stderr = '';
     let gone = false;
     let closed = false;
+    let long = false;
     let nextId = 0;
     const waits = new Map();
     const drop = (fault) => { for (const w of waits.values()) w.reject(fault); waits.clear(); };
@@ -292,16 +331,18 @@ export function converse({ command, args, env, cwd }, limitMs, talk, { graceMs =
     child.once('exit', (code, signal) => { gone = true; drop(new Fault('exited', `it ended (${signal ?? `code ${code}`}) before it answered`)); });
     child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-4000); });
     child.stdin.on('error', () => { /* written to after it left: its exit says so */ });
-    createInterface({ input: child.stdout }).on('line', (line) => {
+    linesOf(child.stdout, (line) => {
       let m;
       try { m = JSON.parse(line); } catch { return; }
       const w = m && typeof m === 'object' && m.id !== undefined && m.method === undefined ? waits.get(m.id) : null;
       if (w) { waits.delete(m.id); w.resolve(m); }
-    });
+    // Killed first and its pipe closed after, or its last words are of the pipe we closed.
+    }, () => { long = true; child.once('exit', () => child.stdout.destroy()); kill('SIGKILL'); drop(new Fault('protocol', LONG)); });
     const write = (o) => { try { child.stdin.write(`${JSON.stringify(o)}\n`); } catch { /* gone */ } };
     const conn = {
       request: (method, params) => new Promise((res, rej) => {
         if (gone) { rej(new Fault('exited', 'it ended before it answered')); return; }
+        if (long) { rej(new Fault('protocol', LONG)); return; }
         const id = ++nextId;
         waits.set(id, { resolve: res, reject: rej });
         write({ jsonrpc: '2.0', id, method, ...(params === undefined ? {} : { params }) });

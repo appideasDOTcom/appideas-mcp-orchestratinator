@@ -176,9 +176,9 @@ const BY_REPO = existsSync(join(REPO, 'tools', 'pack.mjs')) && existsSync(join(R
 /**
  * Publish a version of the sample into ROOT: its archive, and index.json.
  * By the repository's own tools/pack.mjs on its template (the author's
- * name filled in, as its README asks: the tool refuses the template's own
- * "Your name"), which starts the connector the way the app does before it
- * packs. Without the repository, by the host's copy of the list's packer
+ * name, an id, a name, a description and a README of its own: the tool
+ * refuses the template's), which starts the connector the way the app does
+ * before it packs. Without the repository, by the host's copy of the list's packer
  * on this tree's fixture, the index line written as indexEntry writes it.
  * Answers the archive's sha256 and how many tools its manifest names.
  */
@@ -187,15 +187,17 @@ async function publish(version, over = {}) {
   rmSync(from, { recursive: true, force: true });
   cpSync(BY_REPO ? join(REPO, 'template') : `${FIXTURES}/sample`, from, { recursive: true });
   const m = { ...JSON.parse(readFileSync(`${from}/addon.json`, 'utf8')), version, ...over };
-  m.author = { ...m.author, name: 'APPideas' };
+  Object.assign(m, { id: 'listed', name: 'Listed', description: 'An add-on on a stand-in list.', author: { ...m.author, name: 'APPideas' } });
   writeFileSync(`${from}/addon.json`, `${JSON.stringify(m, null, 2)}\n`);
+  writeFileSync(`${from}/README.md`, '# Listed\n');
+  if (BY_REPO) writeFileSync(`${from}/LICENSE`, readFileSync(`${from}/LICENSE`, 'utf8').replace('Your name', 'APPideas'));
   const archive = `${ROOT}/add-ons/${m.id}/${m.id}-${version}.tgz`;
   if (BY_REPO) {
     const r = spawnSync(process.execPath, [join(REPO, 'tools', 'pack.mjs'), from, '--root', ROOT], { encoding: 'utf8', windowsHide: true, timeout: 60000 });
     if (r.status !== 0) throw new Error(`tools/pack.mjs: ${r.status} ${r.stderr || r.stdout}`);
   } else {
     const { packTgz } = await import('../host/addon-tar.js');
-    for (const [name, text] of [['LICENSE', 'GPL-3.0-only\n'], ['README.md', '# Sample\n']]) writeFileSync(`${from}/${name}`, text);
+    writeFileSync(`${from}/LICENSE`, 'GPL-3.0-only\n');
     const names = ['addon.json', m.server.entry_point, m.view.entry_point, m.icon, 'LICENSE', 'README.md'];
     const bytes = packTgz(names.map((name) => ({ name, data: readFileSync(`${from}/${name}`) })), m.id);
     rmSync(`${ROOT}/add-ons/${m.id}`, { recursive: true, force: true });
@@ -364,30 +366,30 @@ try {
     eq([hostSide.LIST_BASE, hostSide.ARCHIVE_MOST, tried.map((v) => hostSide.listBase({ ORCH_ADDONS_LIST: v }))], [board.LIST_BASE, board.ARCHIVE_MOST, tried.map((v) => board.listBase({ ORCH_ADDONS_LIST: v }))], 'the host and the board hold one address for the list, one limit on an archive, and one rule for an address that replaces it');
     eq(LIST.hits, [], 'through every row above, neither the board nor the host asked the list anything');
     await post('/api/addons/remove', { id: 'sample' });
-    assert(await until(() => readdirSync(DATA).filter((n) => /addon/i.test(n)).length === 0), '(the file\'s sample is removed first: the list\'s has the same id)');
+    assert(await until(() => readdirSync(DATA).filter((n) => /addon/i.test(n)).length === 0), '(the file\'s sample is removed first, so that what is there after is the list\'s)');
     const one = await publish('1.0.0');
     const ls = (d) => { try { return readdirSync(d).sort(); } catch { return null; } };
     const json = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
     const urls = () => LIST.hits.map((h) => h.url);
-    const entry = async () => (await api('GET', '/api/addons/list')).body.list?.find((e) => e.id === 'sample') ?? null;
+    const entry = async () => (await api('GET', '/api/addons/list')).body.list?.find((e) => e.id === 'listed') ?? null;
 
     let e = await entry();
     eq([e?.version, e?.says?.map((x) => x.kind), e?.settings?.map((x) => x.key), e?.view, e?.asks_floors, e?.needs, e?.replaces, e?.sha256, e?.update, e?.page, typeof e?.icon === 'string' && e.icon.startsWith('data:image/svg+xml;base64,')],
-      ['1.0.0', ['program', 'tools', 'site', 'window'], ['greeting', 'key'], { scope: 'floor' }, true, null, null, one.sha256, false, 'https://github.com/appideasDOTcom/orchestratinator-add-ons/tree/main/add-ons/sample', true],
+      ['1.0.0', ['program', 'tools', 'site', 'window'], ['greeting', 'key'], { scope: 'floor' }, true, null, null, one.sha256, false, 'https://github.com/appideasDOTcom/orchestratinator-add-ons/tree/main/add-ons/listed', true],
       'GET /api/addons/list: the index the list\'s tools wrote passes the board\'s own reading of it, and says all a setup draws');
     eq(urls(), ['/index.json'], 'and only the index has been asked for: no archive is fetched to draw it');
 
-    r = await post('/api/addons/add', { host_id: 'both-mac', list: 'sample', sha256: e.sha256, floors: ['alpha'], settings: { greeting: 'Hi', key: SECRET } });
-    eq([r.status, r.body.id, r.body.version, r.body.host_id, r.body.listed, r.body.from_file], [200, 'sample', '1.0.0', 'both-mac', true, undefined], 'POST /api/addons/add with `list`: fetched, held to the list\'s sum and manifest, and added, its settings with it');
-    eq([urls(), ls(`${DATA}/addons/sample`), json(`${DATA}/addons/sample/source.json`), ls(`${DATA}/addon-fetched`)], [['/index.json', '/add-ons/sample/sample-1.0.0.tgz'], ['addon.json', 'connector.js', 'icon.svg', 'source.json', 'view.html'], { list: 'sample', version: '1.0.0', sha256: one.sha256 }, null],
+    r = await post('/api/addons/add', { host_id: 'both-mac', list: 'listed', sha256: e.sha256, floors: ['alpha'], settings: { greeting: 'Hi', key: SECRET } });
+    eq([r.status, r.body.id, r.body.version, r.body.host_id, r.body.listed, r.body.from_file], [200, 'listed', '1.0.0', 'both-mac', true, undefined], 'POST /api/addons/add with `list`: fetched, held to the list\'s sum and manifest, and added, its settings with it');
+    eq([urls(), ls(`${DATA}/addons/listed`), json(`${DATA}/addons/listed/source.json`), ls(`${DATA}/addon-fetched`)], [['/index.json', '/add-ons/listed/listed-1.0.0.tgz'], ['addon.json', 'connector.js', 'icon.svg', 'source.json', 'view.html'], { list: 'listed', version: '1.0.0', sha256: one.sha256 }, null],
       'one GET of the archive, by the host; it holds the files, with where they came from; and nothing stays of the unpacking');
-    eq(await stateIs('ok'), { code: 'ok' }, 'its key saved, its connector (the list\'s own) answers its check: ok');
-    r = await post('/api/addons/call', { id: 'sample', tool: 'echo', arguments: { text: 'list' } });
+    eq(await stateIs('ok', 'listed'), { code: 'ok' }, 'its key saved, its connector (the list\'s own) answers its check: ok');
+    r = await post('/api/addons/call', { id: 'listed', tool: 'echo', arguments: { text: 'list' } });
     eq([r.status, r.body.ok, r.body.content?.[0]?.text], [200, true, 'Hi, list'], 'and a tool of it answers');
     // Counted from here: the desk was handed the same connector, with the same key, further up.
     const before = lines(CONTROLS).length;
     await post('/api/floor/chat', { channel: 'alpha', agent: 'dev', text: 'and from the list' });
-    assert(await until(() => lines(CONTROLS).slice(before).some((c) => c.subtype === 'mcp_set_servers' && c.servers?.['addon-sample']?.env?.SAMPLE_KEY === SECRET)), 'the desk on its floor is handed its connector, with the key');
+    assert(await until(() => lines(CONTROLS).slice(before).some((c) => c.subtype === 'mcp_set_servers' && c.servers?.['addon-listed']?.env?.SAMPLE_KEY === SECRET)), 'the desk on its floor is handed its connector, with the key');
     e = await entry();
     eq([e?.replaces?.version, e?.replaces?.host_id, e?.replaces?.same_source, e?.settings?.find((x) => x.key === 'key')?.set, e?.update], ['1.0.0', 'both-mac', true, true, false], 'the list shows it added, its key set, with no update');
 
@@ -396,37 +398,40 @@ try {
     e = await entry();
     eq([e?.version, e?.update, urls().filter((u) => u === '/index.json').length], ['1.0.0', false, 1], 'inside the board\'s 10 minutes it has not looked again');
     // The copy it holds names an archive that has left the list.
-    r = await post('/api/addons/add', { host_id: 'both-mac', list: 'sample', sha256: e.sha256 });
-    eq([r.status, r.body.code, r.body.computer, urls().at(-1), json(`${DATA}/addons/sample/source.json`)?.version], [409, 'list_unreachable', 'Both Mac', '/add-ons/sample/sample-1.0.0.tgz', '1.0.0'], 'an add by that copy asks for the archive that was replaced: 409 list_unreachable, naming the computer, and the one added stands');
+    r = await post('/api/addons/add', { host_id: 'both-mac', list: 'listed', sha256: e.sha256 });
+    eq([r.status, r.body.code, r.body.computer, urls().at(-1), json(`${DATA}/addons/listed/source.json`)?.version], [409, 'list_unreachable', 'Both Mac', '/add-ons/listed/listed-1.0.0.tgz', '1.0.0'], 'an add by that copy asks for the archive that was replaced: 409 list_unreachable, naming the computer, and the one added stands');
     const old = e.sha256;
     e = await entry();
     eq([e?.version, e?.replaces?.version, e?.replaces?.says?.length, e?.says?.length, e?.update], ['1.1.0', '1.0.0', 4, 5, true], 'which let the copy go: the list read again has the new version, the site it adds, and an update for the one added');
-    r = await post('/api/addons/add', { host_id: 'both-mac', list: 'sample', sha256: old });
+    r = await post('/api/addons/add', { host_id: 'both-mac', list: 'listed', sha256: old });
     eq([r.status, r.body.code, r.body.entry?.version, r.body.entry?.sha256], [409, 'list_changed', '1.1.0', two.sha256], 'pressed on what was drawn before: 409 list_changed, with the new entry to draw');
-    r = await post('/api/addons/add', { host_id: 'some-other-computer', list: 'sample', sha256: two.sha256 });
-    eq([r.status, r.body.version, r.body.host_id, json(`${DATA}/addon-secrets.json`), json(`${DATA}/addons/sample/source.json`)], [200, '1.1.0', 'both-mac', { sample: { key: SECRET } }, { list: 'sample', version: '1.1.0', sha256: two.sha256 }], 'the higher version replaces it on the computer it is on, whatever is named, and the saved key is kept: the list is the same source');
-    eq(await stateIs('ok'), { code: 'ok' }, 'so it is still ok, with nothing typed again');
+    r = await post('/api/addons/add', { host_id: 'some-other-computer', list: 'listed', sha256: two.sha256 });
+    eq([r.status, r.body.version, r.body.host_id, json(`${DATA}/addon-secrets.json`), json(`${DATA}/addons/listed/source.json`)], [200, '1.1.0', 'both-mac', { listed: { key: SECRET } }, { list: 'listed', version: '1.1.0', sha256: two.sha256 }], 'the higher version replaces it on the computer it is on, whatever is named, and the saved key is kept: the list is the same source');
+    eq(await stateIs('ok', 'listed'), { code: 'ok' }, 'so it is still ok, with nothing typed again');
     e = await entry();
     eq([e?.replaces?.version, e?.update], ['1.1.0', false], 'and the list has no update for it');
 
     console.log('\nthe public list: its files deleted from the computer');
-    rmSync(`${DATA}/addons/sample`, { recursive: true, force: true });
-    r = await post('/api/addons/check', { id: 'sample' });
+    rmSync(`${DATA}/addons/listed`, { recursive: true, force: true });
+    r = await post('/api/addons/check', { id: 'listed' });
     eq([r.status, r.body.state?.code], [200, 'missing'], 'Try again says at the first press that its files are not there');
-    r = await post('/api/addons/add', { host_id: 'both-mac', list: 'sample', sha256: two.sha256 });
-    eq([r.status, r.body.version, json(`${DATA}/addon-secrets.json`), json(`${DATA}/addon-sources.json`)], [200, '1.1.0', { sample: { key: SECRET } }, { sample: 'list:sample' }], 'added again, with the key it had and the host\'s own note of where it came from');
-    eq(await stateIs('ok'), { code: 'ok' }, 'and it is ok, with nothing typed again');
+    r = await post('/api/addons/add', { host_id: 'both-mac', list: 'listed', sha256: two.sha256 });
+    eq([r.status, r.body.version, json(`${DATA}/addon-secrets.json`), json(`${DATA}/addon-sources.json`)], [200, '1.1.0', { listed: { key: SECRET } }, { listed: 'list:listed' }], 'added again, with the key it had and the host\'s own note of where it came from');
+    eq(await stateIs('ok', 'listed'), { code: 'ok' }, 'and it is ok, with nothing typed again');
 
     console.log('\nthe public list: the same id from a file');
-    r = await give(src);
+    const twin = `${FIX}/src/twin`;
+    cpSync(src, twin, { recursive: true });
+    writeFileSync(`${twin}/addon.json`, JSON.stringify({ ...JSON.parse(readFileSync(`${src}/addon.json`, 'utf8')), id: 'listed', name: 'Listed' }));
+    r = await give(twin);
     eq([r.status, r.body.replaces?.version, r.body.replaces?.same_source, r.body.settings?.find((x) => x.key === 'key')?.set], [200, '1.1.0', false, false], 'a file that holds its id is read as another source');
     r = await post('/api/addons/add', { host_id: 'both-mac', file: r.body.file });
     assert(r.status === 200 && !existsSync(`${DATA}/addon-secrets.json`), 'and added, the key given to the list\'s program is gone from the host', r);
-    eq(await stateIs('needs_setting'), { code: 'needs_setting', field: 'key' }, 'so the row asks for it again');
+    eq(await stateIs('needs_setting', 'listed'), { code: 'needs_setting', field: 'key' }, 'so the row asks for it again');
     e = await entry();
     eq([e?.replaces?.host_id, e?.replaces?.same_source, e?.update], ['both-mac', false, false], 'the list shows it added, and offers no update over a file\'s copy');
     const all = JSON.stringify(LIST.hits);
-    eq([[...new Set(urls())].sort(), LIST.hits.every((h) => h.method === 'GET'), all.includes(SECRET) || all.includes(KEY), LIST.hits.some((h) => 'x-orchestratinator-key' in h.headers || 'cookie' in h.headers || 'authorization' in h.headers)], [['/add-ons/sample/sample-1.0.0.tgz', '/add-ons/sample/sample-1.1.0.tgz', '/index.json'], true, false, false],
+    eq([[...new Set(urls())].sort(), LIST.hits.every((h) => h.method === 'GET'), all.includes(SECRET) || all.includes(KEY), LIST.hits.some((h) => 'x-orchestratinator-key' in h.headers || 'cookie' in h.headers || 'authorization' in h.headers)], [['/add-ons/listed/listed-1.0.0.tgz', '/add-ons/listed/listed-1.1.0.tgz', '/index.json'], true, false, false],
       'all the list was ever asked: its index and two archives, by GET, with no key and no value of anybody\'s');
     assert(!server.log.includes(SECRET) && procs.slice(1).every((p) => !p.log.includes(SECRET)), 'and neither the board\'s log nor the host\'s has the key');
   }

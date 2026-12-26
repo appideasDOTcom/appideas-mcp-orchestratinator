@@ -247,8 +247,38 @@ Windows), and names are judged after that.
   manifest's rules are one file in three places. `which-suites.md` says what
   to copy where.
 
+## The public repository's own rules (QA's audit, 2026-12-25)
+
+- **A pull request is judged by main's copy of the tools**, in `judge.yml`
+  (`workflow_run`), since `check.yml` runs the fork's copy. The job that has
+  the author's files has no permission, and the job that posts the status
+  never sees them. Not `pull_request_target`: GitHub's docs say it is blocked
+  by default in public repositories. The merge rule names both "judge" and
+  "check". costmo asked for checks that use nothing limited or capped, run
+  reasonably quickly and leave us reasonably safe. Linux only is ours and QA's
+  choice, not his ruling: Windows runners are free there too.
+- **Nothing in the list is a link.** GitHub gives an app a link's own text, and
+  every reader in the tools follows it, so `index.json` as a link passed the
+  whole judge while every app would have lost the list (QA's H4).
+- **License** (costmo, by QA): GPL-3.0 at its root, and the template is MIT-0,
+  so that a copy of it can have any license on the list.
+- Every file there is `-text` (`.gitattributes`). With Git for Windows'
+  default a clone's files were not the archive's, and nobody there could
+  submit.
+- **A copy of the template is refused until it is finished**: id, name,
+  description, author, README and the LICENSE's name. So a kit or a suite that
+  packs the template finishes it first (`publish` in `test/addon-both.mjs`,
+  `make-list.mjs`).
+- Taking an add-on off the list is always red in a pull request: costmo does it on main.
+
 ## Traps
 
+- **A connector's lines are read by `linesOf`, never `node:readline`**, here
+  and in the public tools. readline ends a line at U+2028 too, which JSON does
+  not escape, and it has no limit: a connector that never ended its line ended
+  the whole host with "Invalid string length", and again at every start, by
+  its check. Over 16 MB the connector is killed, and its pipe closed after
+  that, or the person reads "write EPIPE" as its last words.
 - A row that waits for "the last thing a desk was handed" passes on what it was
   handed further up. Count from before the act (`test:addon-both` had one).
 

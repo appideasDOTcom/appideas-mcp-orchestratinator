@@ -1,6 +1,6 @@
-// A stand-in for the public list, for a scratch board: serves <kit>/<file `now`'s word> (v1, v2 or v3: Sample 1.0.0, 1.1.0, 1.1.1).
+// A stand-in for the public list, for a scratch board: serves <kit>/<file `now`'s word> (v1, v2 or v3: Walk sample 1.0.0, 1.1.0, 1.1.1).
 //   node serve.mjs <port>           then ORCH_ADDONS_LIST=http://127.0.0.1:<port> on the board AND the host
-//   echo v2 > now                   the list has Sample 1.1.0 (press Try again, or open the list 10 minutes later, or restart the board)
+//   echo v2 > now                   the list has Walk sample 1.1.0 (press Try again, or open the list 10 minutes later, or restart the board)
 //   echo down > now                 every address answers 503
 // Every request is printed, so "nothing was asked before the list was opened" can be read.
 import { createServer } from 'node:http';

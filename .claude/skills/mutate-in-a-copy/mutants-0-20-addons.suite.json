@@ -2483,5 +2483,8 @@
   ["0.20 add-ons: this-computer: its-network-address-forgotten", "addon-host", "host/addon-guard.js", "i < nets.length;", "i < 0;"],
   ["0.20 add-ons: this-computer: the-guard-can-be-replaced", "addon-host", "host/addon-guard.js", "return apply(check, here, [address, family]);", "return here.check(address, family);"],
   ["0.20 add-ons: this-computer: a-changed-call-believed", "addon-host", "host/addon-guard.js", "return apply(check, here, [address, family]);", "return check.call(here, address, family);"],
-  ["0.20 add-ons: this-computer: a-desks-copy-unguarded", "addon-host", "host/addons.js", "...${JSON.stringify(guarded(''))}.slice(0, -1), ", ""]
+  ["0.20 add-ons: this-computer: a-desks-copy-unguarded", "addon-host", "host/addons.js", "...${JSON.stringify(guarded(''))}.slice(0, -1), ", ""],
+  ["0.20 QA C1: a-line-of-any-length", "addon-host", "host/addons.js", "    if (rest.length <= LINE_MOST) return;", "    if (rest.length <= LINE_MOST * 1000) return;"],
+  ["0.20 QA M3: a-line-separator-ends-a-line", "addon-host", "host/addons.js", "    let from = 0;\n    for (let at = chunk", "    let from = 0;\n    chunk = chunk.replace(/[\\u2028\\u2029]/g, '\\n');\n    for (let at = chunk"],
+  ["0.20 QA C1: the-pipe-closed-before-the-kill", "addon-host", "host/addons.js", "child.once('exit', () => child.stdout.destroy()); kill('SIGKILL');", "child.stdout.destroy();"]
 ]

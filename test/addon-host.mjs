@@ -770,6 +770,20 @@ try {
     assert(await until(() => pids.size === 0, 3000), 'and is ended');
     const gone = await converse({ ...connectorCommand(process.execPath, dir, 'no-such-file.js'), env: {}, cwd: dir }, 3000, async (c) => { await c.request('initialize', {}); return { ok: true }; }, { graceMs: 200 });
     assert(!gone.ok && gone.why === 'exited' && typeof gone.said === 'string', 'one that ends before it answers is said so, with its last line on stderr', gone);
+    // JSON writes these two as they are, and node:readline ends a line at each: the answer was two halves, and the call waited out its limit.
+    const talks = join(realpathSync(FIX), 'talks');
+    mkdirSync(talks);
+    const parted = 'one\u2028two\u2029three \u{1f600}';
+    writeFileSync(join(talks, 'parted.js'), `process.stdin.on('data', () => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { text: ${JSON.stringify(parted)} } }) + '\\n')).on('end', () => process.exit(0));`);
+    const whole = await converse({ ...connectorCommand(process.execPath, talks, 'parted.js'), env: {}, cwd: talks }, 3000, async (c) => ({ ok: true, text: (await c.request('initialize', {})).result.text }), { graceMs: 200 });
+    eq(whole, { ok: true, text: parted }, 'an answer with a line separator in its text is one line, and comes whole');
+    // One that never ends its line: collected until Node threw "Invalid string length", it ended the host itself.
+    writeFileSync(join(talks, 'endless.js'), "const b = Buffer.alloc(1 << 20, 97); const more = () => { while (process.stdout.write(b)); process.stdout.once('drain', more); }; more();");
+    const flood = new Set();
+    const f0 = Date.now();
+    const endless = await converse({ ...connectorCommand(process.execPath, talks, 'endless.js'), env: {}, cwd: talks }, 10_000, async (c) => { await c.request('initialize', {}); return { ok: true }; }, { graceMs: 200, track: flood });
+    assert(!endless.ok && endless.why === 'protocol' && endless.error === 'it wrote a line longer than 16 MB' && endless.said === null && Date.now() - f0 < 5000, 'a connector that never ends its line is stopped at 16 MB of it, and the host goes on', { endless, ms: Date.now() - f0 });
+    assert(await until(() => flood.size === 0, 3000), 'and is ended');
   }
 
   // Node 24's permissions leave the network open, this computer's own programs with it: the board, which asks a local program for nothing, and Docker's socket among them.

@@ -5,11 +5,11 @@
  *
  *   node make-list.mjs <the add-ons repository> <new folder> [<submission folder>…]
  *
- *   v1  Sample 1.0.0
- *   v2  Sample 1.1.0, which names one more site: an update that asks first
- *   v3  Sample 1.1.1, the version only: an update that does not
+ *   v1  Walk sample 1.0.0
+ *   v2  Walk sample 1.1.0, which names one more site: an update that asks first
+ *   v3  Walk sample 1.1.1, the version only: an update that does not
  *
- * A submission given (a folder with an addon.json) is beside Sample in all
+ * A submission given (a folder with an addon.json) is beside it in all
  * three. serve.mjs is copied in; `now` starts at v1.
  */
 import { spawnSync } from 'node:child_process';
@@ -26,10 +26,13 @@ for (const [v, version, site] of FORMS) {
   cpSync(join(repo, 'tools'), join(root, 'tools'), { recursive: true });
   mkdirSync(join(root, 'add-ons'));
   writeFileSync(join(root, 'featured.json'), '{ "featured": [] }\n');
-  const src = join(kit, 'src', v, 'sample');
+  const src = join(kit, 'src', v, 'walk-sample');
   cpSync(join(repo, 'template'), src, { recursive: true });
   const m = JSON.parse(readFileSync(join(src, 'addon.json'), 'utf8'));
-  Object.assign(m, { id: 'sample', name: 'Sample', version, author: { name: 'Walk kit' } });
+  // Finished as an author would: the list's tools refuse the template's own id, name, description, README and copyright line.
+  Object.assign(m, { id: 'walk-sample', name: 'Walk sample', description: 'Adds four tools and a window.', version, author: { name: 'Walk kit' } });
+  writeFileSync(join(src, 'README.md'), '# Walk sample\n');
+  writeFileSync(join(src, 'LICENSE'), readFileSync(join(src, 'LICENSE'), 'utf8').replace('Your name', 'Walk kit'));
   if (site) m.sites = [...m.sites, site];
   writeFileSync(join(src, 'addon.json'), `${JSON.stringify(m, null, 2)}\n`);
   for (const from of [...others, src]) {
