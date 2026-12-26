@@ -2863,7 +2863,7 @@ const ao = {
   since: new Map(),     // id -> when it was first seen checking
   line: new Map(),      // id -> its line before it was checking
   // The public list: 'none' until it has been looked at, then 'reading' ('slow' once that has taken 400 ms), 'ok', 'invalid' or 'unreachable'.
-  pub: { state: 'none', list: [], slow: false, q: '', seq: 0, seen: false },
+  pub: { state: 'none', list: [], slow: false, q: '', seq: 0, seen: false, check: null, failed: null, said: null },
   inView: false,        // the list's place is in sight (aoSight)
   known: null,          // the owner's computers, here or away; null until they have been asked for
   gone: null,           // the line over the list for one that left it, gone at the next press
@@ -3441,13 +3441,15 @@ function addonsSection() {
   // The tab of the app is named Add-ons already: with some installed its first heading is "Installed".
   const head = folds ? `<div class="set-bld-head">
           <button type="button" class="ibtn fold" id="ao-fold" data-ao="fold" aria-expanded="${shut ? 'false' : 'true'}" aria-controls="set-ao-body" title="${shut ? 'Show' : 'Hide'} the add-ons">${ICON.fold}</button>
-          <h4 class="set-h" id="ao-h" data-ao="fold">Add-ons${n && shut ? ` <span class="muted bld-total">${n}</span>` : ''}</h4>${n || shut ? '' : more.search}
-        </div>` : n ? '' : aoHeadHtml('ao-h', 'Add-ons', 0, more.search);
+          <h4 class="set-h" id="ao-h" data-ao="fold">Add-ons${n && shut ? ` <span class="muted bld-total">${n}</span>` : ''}</h4>${shut ? '' : aoListCheckHtml()}${n || shut ? '' : more.search}
+        </div>` : n ? '' : aoHeadHtml('ao-h', 'Add-ons', 0, aoListCheckHtml() + more.search);
+  // Under the button's heading: the first thing in the body, but in the app with some installed, where that heading is "Installed".
+  const failed = aoFailedHtml();
   return `
     <div class="set-tool set-buildings set-addons${shut ? ' folded' : ''}" id="set-addons">
       <div>
         ${head}
-        <div class="set-bld-body" id="set-ao-body"${shut ? ' hidden' : ''}>${n ? `<div class="am" id="ao-have">${aoHeadHtml('ao-have-h', 'Installed', n)}${aoGridHtml('ao-list', rows.map(aoRowHtml))}</div>` : ''}${more.html}${foot}${AO_LEARN}</div>
+        <div class="set-bld-body" id="set-ao-body"${shut ? ' hidden' : ''}>${folds || !n ? failed : ''}${n ? `<div class="am" id="ao-have">${aoHeadHtml('ao-have-h', 'Installed', n, folds ? '' : aoListCheckHtml())}${folds ? '' : failed}${aoGridHtml('ao-list', rows.map(aoRowHtml))}</div>` : ''}${more.html}${foot}${AO_LEARN}</div>
       </div>
     </div>`;
 }
@@ -3455,6 +3457,20 @@ function addonsSection() {
 const aoHeadHtml = (id, text, n = 0, q = '') => `<div class="am-h"><h4 class="set-h" id="${id}">${text}${n ? ` <span class="muted bld-total">${n}</span>` : ''}</h4>${q}</div>`;
 /** The last thing in the section, in every state of it (costmo, 2026-12-25): what add-ons can do, in the public repository's own words. */
 const AO_LEARN = '<div class="ao-more"><a class="ac-det" id="ao-learn" href="https://github.com/appideasDOTcom/orchestratinator-add-ons" target="_blank" rel="noopener noreferrer">Learn more</a></div>';
+/**
+ * "Check now": the list read again at a press (costmo, 2026-12-25: "a link
+ * or mechanism to manually refresh the list/check for updates"; the
+ * designer's SPEC 2d). On the section's first heading line, whichever that
+ * is. Its three words change in a fixed width. While it reads it is
+ * aria-disabled and not disabled, so the focus stays on it.
+ */
+function aoListCheckHtml() {
+  const c = ao.pub.check;
+  const word = c === 'reading' ? 'Checking…' : c === 'done' ? 'Checked' : 'Check now';
+  return `<button type="button" class="btn ao-check" id="ao-check" data-ao="al-check" title="Look for new add-ons and updates" aria-label="${word}, add-ons"${c === 'reading' ? ' aria-disabled="true"' : ''}${ao.setup?.busy ? ' disabled' : ''}>${word}</button>`;
+}
+/** A check that failed with cards on the screen: they stay, and the list's own words stand under the button's heading until the next press. */
+const aoFailedHtml = () => (ao.pub.failed ? `<div class="al-line" id="al-failed"><span>${ao.pub.failed === 'list_invalid' ? "Can't read the list." : "Can't reach the list."}</span></div>` : '');
 
 /**
  * Draw the section again, in place. What is being typed is left exactly as
@@ -3870,16 +3886,17 @@ function aoSeen() {
 }
 
 /** Ask the board for the list: `{ list }`, or `{ code }` when it has none to give. `held`: only the copy it has, which asks GitHub nothing. */
-async function aoListFetch({ held = false } = {}) {
+async function aoListFetch({ held = false, fresh = false } = {}) {
   try {
-    const res = await fetch(`./api/addons/list${held ? '?held=1' : ''}`, { cache: 'no-store' });
+    const res = await fetch(`./api/addons/list${held ? '?held=1' : fresh ? '?fresh=1' : ''}`, { cache: 'no-store' });
     const json = await res.json().catch(() => null);
     if (res.ok && Array.isArray(json?.list)) return { list: json.list };
     return { code: json?.code === 'list_invalid' ? 'list_invalid' : 'list_unreachable' };
   } catch { return { code: 'list_unreachable' }; }
 }
 function aoListPut(got) {
-  if (got.list) { ao.pub.state = 'ok'; ao.pub.list = aoOrder(got.list); } else { ao.pub.state = got.code === 'list_invalid' ? 'invalid' : 'unreachable'; ao.pub.list = []; }
+  // A read that worked: a check's "Can't reach the list." is no longer so.
+  if (got.list) { ao.pub.state = 'ok'; ao.pub.failed = null; ao.pub.list = aoOrder(got.list); } else { ao.pub.state = got.code === 'list_invalid' ? 'invalid' : 'unreachable'; ao.pub.list = []; }
 }
 /** The board's own copy of the list, for a page nobody sees yet. It is not a read of it (`seen` stays false), so being seen asks as ever, and with none there is nothing to draw. */
 async function aoListHeld() {
@@ -3900,6 +3917,38 @@ async function aoListRead() {
   const got = await aoListFetch();
   if (p.seq !== seq) return;
   aoListPut(got);
+  aoDraw();
+}
+/**
+ * The press of "Check now": the list past the ten minutes the board keeps
+ * it, then the installed ones, whose "Update available" comes from that
+ * read, then one draw. Cards on the screen stay through it and through a
+ * failure: only a list that was never read has the list's own states.
+ */
+const AO_CHECK_MS = { least: 400, said: 2000 };
+async function aoListCheck() {
+  const p = ao.pub;
+  if (p.check === 'reading' || ao.setup?.busy) return;
+  const had = p.state === 'ok';
+  const seq = ++p.seq;
+  // An earlier check's "Checked" would end this one's early.
+  clearTimeout(p.said);
+  p.check = 'reading';
+  p.failed = null;
+  p.seen = true;
+  if (!had) { p.state = 'reading'; p.slow = false; setTimeout(() => { if (p.seq === seq && p.state === 'reading') { p.slow = true; aoDraw(); } }, 400); }
+  ao.hold = 'ao-check';
+  aoDraw();
+  const [got] = await Promise.all([aoListFetch({ fresh: true }), new Promise((ok) => { setTimeout(ok, AO_CHECK_MS.least); })]);
+  // Something else read the list meanwhile (an add that found it gone): its answer is the newer one.
+  if (p.seq !== seq) { p.check = null; aoDraw(); return; }
+  if (got.list || !had) aoListPut(got); else p.failed = got.code;
+  p.check = got.list ? 'done' : null;
+  if (got.list) {
+    await aoRead();
+    p.said = setTimeout(() => { if (p.check === 'done') { p.check = null; aoDraw(); } }, AO_CHECK_MS.said);
+  }
+  aoHosts();
   aoDraw();
 }
 
@@ -4595,9 +4644,10 @@ function aoHush() {
   // How a sign-in went wrong is on the row until the next one: here it is put away as any other line is.
   const wrong = (ao.list ?? []).filter((r) => r.signin_error && ao.heard.get(r.id) !== JSON.stringify(r.signin_error));
   for (const r of wrong) ao.heard.set(r.id, JSON.stringify(r.signin_error));
-  if (!wrong.length && !ao.notes.size && !ao.gone && !ao.box && !ao.setup?.note) return;
+  if (!wrong.length && !ao.notes.size && !ao.gone && !ao.pub.failed && !ao.box && !ao.setup?.note) return;
   ao.notes.clear();
   ao.gone = null;
+  ao.pub.failed = null;
   ao.box = null;
   if (ao.setup) ao.setup.note = null;
   aoDraw();
@@ -4663,6 +4713,7 @@ function aoClick(e) {
       break;
     }
     case 'al-again': aoListRead(); aoHosts(); break;
+    case 'al-check': aoListCheck(); break;
     // The chooser is opened here, in the press itself: a browser opens one for nothing else.
     case 'zip': case 'folder': if (aoBoxThere() && !aoBoxHeld()) aoChoosers[d.ao].click(); break;
     case 'su-cancel': aoCancel(); break;

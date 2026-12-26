@@ -109,6 +109,15 @@ keep it: there is no recall.
    real account. Real accounts, tokens and sign-ins are pressed by costmo, in
    the app's Settings, never in a chat.
 
+**What the second one (Trello, 2026-12-25) taught.** One evening, because the
+order held: the author's design page, the tool list from one sign-in, a
+submission read by core and by the list's owner, desktop's hidden walk up to
+the sign-in page, then costmo's one press and a real run of the author's own
+numbered steps (which step asks, which does not), each tool's answer taken
+from Claude Code's transcript. Add one step the author won't think of: a desk
+that has never seen the service told only to do the work an item describes.
+Read every step a person takes back with the tool before it counts.
+
 **What the first one taught.** Costmo's first real use changed the design
 twice: four settings became one Sign in, and four prompts for four plain calls
 became everyday tools. Get to that use early, with the smallest thing that works.
@@ -125,8 +134,10 @@ usually means the service doesn't let a program register itself, and nothing in
 an add-on can change that: then it is a connector with a key.
 
 `--tools <out.json> --scopes "…"` also lists its tools, and **opens a sign-in
-page in costmo's browser: ask by dialog first**. This form has not been run
-since it was generalized; the one it came from read Atlassian's on 2026-12-25.
+page in costmo's browser: ask by dialog first**. Run on Trello's server,
+2026-12-25 (15 tools). **Give it every scope the server lists**
+(`scopes_supported` in its protected-resource metadata, which the 401 names):
+with 7 of Trello's 12, Atlassian's Accept stayed disabled and said nothing.
 What a tool really does is known only by calling it on disposable data.
 
 ## Change the format, or the public tools

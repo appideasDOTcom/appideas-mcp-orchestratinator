@@ -3579,6 +3579,122 @@ if (PART('update')) {
 }
 
 /* =====================================================================
+ * "Check now": the list read again at a press (SPEC 2d)
+ * ===================================================================== */
+
+if (PART('check')) {
+  const h = await fresh();
+  const NOTES = LISTED.notes;
+  await addListed('notes', { floors: ['site-rebuild'], settings: { folder: 'work', key: TOKEN } });
+  await api('/api/addons/list');
+  const t = await openTab(7);
+  const btn = () => J(t, `(() => { const e = document.querySelector('#ao-check'); if (!e) return null; const r = e.getBoundingClientRect(); return { word: e.textContent, title: e.title, name: e.getAttribute('aria-label'), busy: e.getAttribute('aria-disabled'), off: e.disabled, wide: r.width >= 88, btn: e.classList.contains('btn'), on: e.parentElement.querySelector('.set-h')?.id ?? null, right: r.left > e.parentElement.querySelector('.set-h').getBoundingClientRect().left }; })()`);
+  const wordIs = (w, ms = 6000) => until(t, `document.querySelector('#ao-check')?.textContent === ${JSON.stringify(w)}`, `the button reads "${w}"`, ms);
+
+  console.log('\n"Check now", with one installed: on the first heading line');
+  eq(await btn(), { word: 'Check now', title: 'Look for new add-ons and updates', name: 'Check now, add-ons', busy: null, off: false, wide: true, btn: true, on: 'ao-have-h', right: true }, 'an ordinary button on the "Installed" line, at its right, 88 px at least, named for a screen reader');
+  eq([await has(t, '#ao-update-notes'), await has(t, '#al-failed')], [false, false], '(nothing is offered yet, and no line stands under the heading)');
+  await both(t, 'tab-check-rest', '#set-page');
+
+  console.log('\na press inside the ten minutes reads the list again');
+  LS.index = listIndex(EIGHT, { notes: { ...NOTES, version: '1.0.1' } }); h.listed.notes = download({ ...NOTES, version: '1.0.1' });
+  LS.delay = 1200;
+  let hits = LS.hits.length;
+  await t.evalJs(`document.querySelector('#ao-check').focus(); 'ok'`);
+  await pressed(t, '#ao-check');
+  await wordIs('Checking…');
+  // Its place from the heading's right end, not from the page's left: a shot leaves the page with no scrollbar for a moment, and on Windows that is 15 px (core-windows).
+  const left = await t.evalJs(`(() => { const e = document.querySelector('#ao-check'); return Math.round(e.parentElement.getBoundingClientRect().right - e.getBoundingClientRect().left); })()`);
+  eq([(await btn()).busy, (await btn()).off, await focusOn(t), await t.evalJs(`document.querySelectorAll('#al-rows .al-row').length`), await has(t, '#al-state')], ['true', false, 'ao-check', 7, false], 'Checking…: aria-disabled and not disabled, the focus still on it, every card still there and no spinner');
+  await both(t, 'tab-check-checking', '#set-page');
+  await t.evalJs(`document.querySelector('#ao-check').click(); 'ok'`);
+  await wordIs('Checked');
+  LS.delay = 0;
+  eq([LS.hits.length - hits, await t.evalJs(`(() => { const e = document.querySelector('#ao-check'); return Math.round(e.parentElement.getBoundingClientRect().right - e.getBoundingClientRect().left); })()`) === left, await focusOn(t)], [1, true, 'ao-check'], 'Checked: the list was asked once, a second press while it read did nothing, the button did not move and has the focus');
+  await lineIs(t, 'notes', 'Update available', 4000);
+  eq(await t.evalJs(`document.querySelector('#ao-update-notes')?.title`), 'Update to 1.0.1', 'and the installed one says "Update available" with no reload: its row was read after the list');
+  await both(t, 'tab-check-checked', '#set-page');
+  await wordIs('Check now', 5000);
+  eq((await btn()).busy, null, 'two seconds on it reads "Check now" again');
+
+  console.log('\nnothing changed: the same words, and no sentence');
+  const before = await text(t, '#set-addons');
+  hits = LS.hits.length;
+  await pressed(t, '#ao-check');
+  await wordIs('Checked');
+  await wordIs('Check now', 5000);
+  eq([LS.hits.length - hits, await text(t, '#set-addons')], [1, before], 'read again, and the section says what it said');
+
+  console.log('\nthe list cannot be reached, with cards on the screen');
+  LS.mode = 503;
+  await pressed(t, '#ao-check');
+  await until(t, `!!document.querySelector('#al-failed')`, 'the line under the heading');
+  eq([await text(t, '#al-failed'), (await btn()).word, await has(t, '#al-again'), await t.evalJs(`document.querySelectorAll('#al-rows .al-row').length`), await t.evalJs(`document.querySelector('#ao-update-notes')?.title`), await t.evalJs(`document.querySelector('#al-failed').previousElementSibling?.classList.contains('am-h')`)],
+    ["Can't reach the list.", 'Check now', false, 7, 'Update to 1.0.1', true], 'every card stays, the update is still offered, "Can\'t reach the list." stands under the button\'s heading with no Try again, and the button is at rest at once');
+  await both(t, 'tab-check-unreachable', '#set-page');
+  LS.mode = 'bad';
+  await pressed(t, '#ao-check');
+  await until(t, `document.querySelector('#al-failed')?.textContent === "Can't read the list."`, 'a list that cannot be read says so on the same line');
+  eq(await t.evalJs(`document.querySelectorAll('#al-rows .al-row').length`), 7, '(and its cards stay too)');
+  LS.mode = 'ok';
+  await pressed(t, '#ao-check');
+  await wordIs('Checked');
+  eq(await has(t, '#al-failed'), false, 'the line is gone at the next press');
+  LS.mode = 503;
+  await wordIs('Check now', 5000);
+  await pressed(t, '#ao-check');
+  await until(t, `!!document.querySelector('#al-failed')`, 'the line again');
+  LS.mode = 'ok';
+  await t.evalJs(`aoListRead(); 'ok'`);
+  await until(t, `!document.querySelector('#al-failed')`, 'an ordinary read of the list that works takes the line away: it is no longer so');
+  LS.mode = 503;
+  await pressed(t, '#ao-check');
+  await until(t, `!!document.querySelector('#al-failed')`, 'the line once more');
+  LS.mode = 'ok';
+  await pressed(t, '#ao-press-notes');
+  await until(t, `!document.querySelector('#al-failed')`, 'and any press in the section puts it away, as it does the section\'s other passing lines');
+  await t.close();
+
+  console.log('\n"Check now" with none installed, and where nothing was ever read');
+  await fresh();
+  LS.mode = 503;
+  const e = await openTab();
+  await until(e, `document.querySelector('#al-state')?.dataset.state === 'unreachable'`, 'the list\'s own state');
+  eq([await e.evalJs(`document.querySelector('#ao-check')?.parentElement.querySelector('.set-h')?.id`), await has(e, '#al-again'), await has(e, '#al-failed')], ['ao-h', true, false], 'the button is on the "Add-ons" line; the list\'s own words keep their Try again, and no second line stands under the heading');
+  LS.mode = 'ok';
+  await pressed(e, '#ao-check');
+  await rowsAre(e, 8);
+  eq(await has(e, '#al-state'), false, 'pressed there, it reads the list and draws it');
+  await both(e, 'tab-check-none', '#set-page');
+  await e.close();
+  await fresh({ list: NINE });
+  const b = await openBrowser(9);
+  eq([await b.evalJs(`document.querySelector('#ao-check')?.parentElement.classList.contains('set-bld-head')`), await b.evalJs(`document.querySelector('#ao-check')?.previousElementSibling?.id`)], [true, 'ao-h'], 'in a browser it is on the "Add-ons" line, beside the fold');
+  await both(b, 'browser-check-rest', '#set-addons');
+  await pressed(b, '#ao-fold');
+  await until(b, `!document.querySelector('#ao-check')`, 'folded, the button is not drawn');
+  await pressed(b, '#ao-fold');
+  await until(b, `!!document.querySelector('#ao-check')`, 'and unfolded it is back');
+  await b.resize(420, 900);
+  await settle(b);
+  eq(await J(b, `(() => { const c = document.querySelector('#ao-check').getBoundingClientRect(), h = document.querySelector('#ao-h').getBoundingClientRect(), q = document.querySelector('#al-q').getBoundingClientRect(); return [Math.abs((c.top + c.bottom) / 2 - (h.top + h.bottom) / 2) < 8, q.top >= c.bottom, c.right <= innerWidth]; })()`), [true, true, true], 'at 420 with the search there: the heading and the button share the first line, and the search is under both');
+  await both(b, 'browser-check-420-search', '#set-addons');
+  await b.close();
+  await addListed('notes', { floors: ['site-rebuild'], settings: { folder: 'work', key: TOKEN } });
+  const b2 = await openBrowser();
+  await b2.resize(740, 900);
+  await settle(b2);
+  await both(b2, 'browser-check-740-one', '#set-addons');
+  await b2.close();
+  await fresh({ list: ['notes'] });
+  await addListed('notes', { floors: ['site-rebuild'], settings: { folder: 'work', key: TOKEN } });
+  const all = await openTab(0);
+  eq([await all.evalJs(`document.querySelector('#ao-check')?.parentElement.querySelector('.set-h')?.id`), await has(all, '#ao-more-h')], ['ao-have-h', false], 'with everything installed the button is on "Installed", and there is no "More add-ons" for it to be on');
+  await both(all, 'tab-check-all-installed', '#set-page');
+  await all.close();
+}
+
+/* =====================================================================
  * Everyday tools: the ones that run without asking
  * ===================================================================== */
 

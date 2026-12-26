@@ -1219,6 +1219,20 @@ try {
     const kept = await get('/api/addons/list?held=1');
     eq([kept.cache, kept.body, LS.hits.length], ['no-store', again.body, 1], 'and asked for the copy it holds (held=1), the same');
     eq([LS.hits.length, again.body.read_at], [1, r.body.read_at], 'opened again inside its 10 minutes: the same read, and the list is not asked');
+    // "Check for updates": the person's press reads the repository now.
+    LS.index = { index: 1, addons: [...LS.index.addons, ENTRY('newer')] };
+    await sleep(5);
+    const fresh = await get('/api/addons/list?fresh=1');
+    eq([fresh.status, fresh.cache, LS.hits.length, fresh.body.list?.map((e) => e.id), Date.parse(fresh.body.read_at) > Date.parse(r.body.read_at)], [200, 'no-store', 2, ['jira', 'sample', 'future', 'newer'], true],
+      'asked afresh (fresh=1) inside the 10 minutes: the list is read again, and what was added to it since is there');
+    eq([(await get('/api/addons/list')).body, LS.hits.length], [fresh.body, 2], 'and that read is the copy kept from then on');
+    LS.mode = 503;
+    const down = await get('/api/addons/list?fresh=1');
+    LS.mode = 'ok';
+    eq([down.status, down.body, LS.hits.length, (await get('/api/addons/list')).body], [200, { list: null, code: 'list_unreachable' }, 3, fresh.body],
+      'asked afresh with the list down: its code, and the copy it had is still the one kept');
+    LS.index = { index: 1, addons: LS.index.addons.slice(0, -1) };
+    eq([(await get('/api/addons/list?fresh=1')).body.list?.map((e) => e.id), LS.hits.length], [['jira', 'sample', 'future'], 4], '(the list put back as the rows below expect it)');
   }
 
   console.log('\na guest: refused on every route, and shown no field');
@@ -1662,13 +1676,16 @@ try {
     const near = await sendZip({ ...REMOTE, server: { ...REMOTE.server, url: 'http://127.0.0.1:9/mcp' } });
     eq([code(near), /^server\.url /.test(near.body.detail ?? '')], [[409, 'addon_invalid'], true], 'one on this computer\'s own http is refused');
 
-    // What is refused before anything is asked of anybody.
-    let n = H.ops().length;
+    // What is refused before anything is asked of anybody. A sync is not an
+    // ask: an earlier section's add-ons can still be on their way to the
+    // computer, and one landed in this row's window on Windows, 1 run in 2.
+    const asked = () => H.ops().filter((p) => p.op !== 'sync').length;
+    let n = asked();
     const wrong = await addList('crm', A, { floors: 'all', signin: 'yes' });
     const prg = await addList('prog', A, { floors: 'all', signin: true });
     eq([code(wrong), wrong.body.field, code(prg), prg.body.field], [[400, 'bad_request'], 'signin', [400, 'bad_request'], 'signin'], '`signin` that is not true or false, and `signin` for one that has a program: bad_request, naming it');
     const farAdd = await post('/api/addons/add', { host_id: 'studio', list: 'crm', sha256: A, floors: 'all', signin: true }, sign());
-    eq([code(farAdd), await crmRow() ?? null, H.ops().length - n], [[403, 'host_not_yours'], null, 0], 'the owner through the service: an add that signs in is refused whole, and no computer is asked');
+    eq([code(farAdd), await crmRow() ?? null, asked() - n], [[403, 'host_not_yours'], null, 0], 'the owner through the service: an add that signs in is refused whole, and no computer is asked');
 
     // One press: added, and its page opening.
     n = H.ops().length;

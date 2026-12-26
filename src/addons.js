@@ -1154,9 +1154,14 @@ export function createAddons({ store, live, auth, version = null, hostHere = () 
    * `not_read` with none. It starts no read and does not make the copy last
    * longer, so nobody's GitHub is asked for a screen nobody has opened. The
    * page asks without it once it is seen.
+   *
+   * `?fresh=1` is a person's press ("Check for updates"): the repository is
+   * read now, whatever copy is held. A read that works renews the rows'
+   * "Update available" as any does (onRead); one that does not leaves the
+   * held copy and the rows as they were, and answers its code.
    */
   router.get('/api/addons/list', held(async (req, res) => {
-    const r = req.query?.held === '1' ? list.held() ?? { code: 'not_read' } : await list.get();
+    const r = req.query?.held === '1' ? list.held() ?? { code: 'not_read' } : await list.get({ fresh: req.query?.fresh === '1' });
     // A list that cannot be read is not a fault of the board's: 200, and a code the page has words for.
     if (r.code) return res.json({ list: null, code: r.code });
     const rows = new Map(store.listAddons({ view: false }).map((x) => [x.id, x]));

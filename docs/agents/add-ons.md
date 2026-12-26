@@ -201,6 +201,15 @@ Windows), and names are judged after that.
   list nothing is asked, written or timed. The host fetches the archive and checks its size and
   sha256 against the board's copy before it unpacks anything, and its manifest
   against the one the person was shown. Nothing is sent.
+- **"Check now"** (costmo, 2026-12-25: "a link or mechanism to manually
+  refresh the list/check for updates"; the designer's SPEC 2d) is
+  `GET /api/addons/list?fresh=1`, contract v27: the list read at the press,
+  past the ten minutes. The page then reads `/api/addons`, since a row's
+  "Update available" comes from the list's read. A failure with cards on the
+  screen keeps them. **GitHub serves `index.json` with `max-age=300`**, and a
+  changing query string does not get past it (orchestratinator-add-ons,
+  measured): a press within five minutes of a merge may rightly show the old
+  list. No cache-buster, and no words on screen that say "latest".
 - **Featured** is the repository's owner's word, in `featured.json` there and
   in no add-on's own file. When none of those listed is marked, all are: a
   missing file must not draw an empty screen.

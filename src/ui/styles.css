@@ -3015,6 +3015,8 @@ body:not(.view-settings) .am-h .set-h { color: var(--needs-muted); }
 /* The card that stands in the box's place, and the one link under it all. */
 .ac-one { margin-top: 20px; }
 .ao-more { margin-top: 14px; }
+/* "Check now": its three words change in one width, so nothing beside it moves (SPEC 2d). */
+.set-addons .ao-check { flex: none; min-width: 88px; text-align: center; justify-content: center; }
 
 /* The tile, in the popout and in a window's bar, and in a card. An add-on's own icon is an <img>, so nothing in it can run; it fills the tile, whose corners cut it. */
 .ao-ic { width: 24px; height: 24px; border-radius: 6px; background: var(--surface-2); display: grid; place-items: center; color: var(--needs-muted); font: 600 12px var(--sans); flex: none; overflow: hidden; }
