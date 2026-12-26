@@ -567,6 +567,30 @@ ready 3:40). How:
 - **Read each repository's folder before the commits are asked for.** The
   desktop's three patches had been walked everywhere and stood in no folder.
 
+## What 0.20.0 added (2026-12-26, six items, five agents, one day)
+
+- **A yes's computer goes into a brief word for word.** costmo's yes to real
+  agents on their Claude sign-in was for the Mac; the lead's brief to the
+  Windows agent said "approved for this round", and two ran on the PC for two
+  minutes. Paste the dialog's question and answer; never restate them.
+- **No build beside the release run.** "Go ahead, a VM is not a batch" let
+  AppImage builds start in the run's seventh suite: load 90, one old timing
+  row red, and the fourteen suites after it unrun. That cost a second whole
+  chain (23 minutes alone). During the run a lane may read, write notes and
+  run a hidden app; a build waits for RELEASED.
+- **Every "not built, on purpose" line in the round's own item is measured
+  by an idle lane before the walks**, as two questions on a scratch board.
+  One (the wake starting a desk into its usage limit) broke the item's own
+  rule and became tree 4 after Windows and Linux had passed tree 3.
+- **Read the clock with `date` for every stamp in the plan's log.** Stamps
+  written from memory ran eight to ten minutes fast twice.
+- **Two lanes re-pointed the same stale mutants** because the lead ran
+  `stale-mutants.mjs` while a lane was already proving new lists. Ask the
+  lane that writes the round's mutants to run it and own the result.
+- **A probe that reads "NONE" where the product worked** is checked against
+  the last release's code before anything else (`git show v<last>:<file>`):
+  sessions-probe had read a route that hid its lines since 0.19.12.
+
 ## The day it ships
 
 - The service deploy waits until costmo's own board runs the new version when

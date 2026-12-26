@@ -211,8 +211,21 @@ the time limit has passed."
   hides nobody. No pause code was added.
 - **Not built, on purpose**: a dismissal of the error from Needs you ends
   the board's knowledge of the limit with it (a person's act); a desk with
-  Autopilot off is never restarted; a desk not running with mail waiting can
-  still be woken into its limit by the wake (`wakeDue`), as before.
+  Autopilot off is never restarted by this rule.
+- **The wake does not start a desk into its limit** (`askWakes`,
+  `store.deskLimits()`). A desk not running with mail waiting was started
+  by `wakeDue` before the reset, whatever Autopilot said: the start read the
+  limit again and counted as the wake for that mail. Measured the same day
+  on scratch boards and on Windows: with Autopilot on the agent was told
+  twice, once into the limit; with it off its mail was never picked up
+  after (0.19.12 did that too). Now such a desk is skipped until the reset
+  plus the minute. Then the limit rule speaks once (on, about a minute
+  after the reset), or the wake does (off, about two).
+- **An agent already on a limit when 0.19.12 is updated is not restarted by
+  the rule**: 0.19.12 stored no reset, the record is not read again on an
+  ordinary start, and a replayed error is filed in the conversation only
+  (QA's 0.17.6 M2). Once a computer, until that agent's next turn. Left: a
+  message after the reset simply works.
 - **Not shown**: a real limit ending under it (it cannot be made without
   spending one). The first real one is read in the host's and the board's
   records.

@@ -6261,8 +6261,11 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       }
       const archived = new Set(store.listChannelFlags().filter((f) => f.archived_at).map((f) => f.channel));
       const hidden = new Set(store.listDeskFlags().map((f) => deskKey(f.channel, f.agent)));
+      // One on a usage limit is not started into it (0.20.0): the start would
+      // only read the limit again, and count as the wake for that work.
+      const limited = new Set(store.deskLimits().filter((l) => now < Date.parse(l.awaiting_until) + LIMIT_GRACE_MS).map((l) => deskKey(l.channel, l.agent)));
       const desks = store.listHostedDesks().filter((d) => d.host_id === hostId);
-      const skip = new Map(desks.map((d) => { const k = deskKey(d.channel, d.agent); return [k, archived.has(d.channel) || hidden.has(k) || !!live.pending.get(k)]; }));
+      const skip = new Map(desks.map((d) => { const k = deskKey(d.channel, d.agent); return [k, archived.has(d.channel) || hidden.has(k) || !!live.pending.get(k) || limited.has(k)]; }));
       const { wake, gaveUp } = wakeDue(desks, { work, state: wakeState, skip, blocked: (d) => !!deliverable(d, now).error, nowMs: now, max: 1 });
       for (const { desk: d, w } of gaveUp) {
         applyHostEvent(store, live, hostId, { type: 'error', channel: d.channel, agent: d.agent, code: 'wake_gave_up', message: `the floor tried ${WAKE_TRIES} times to start this desk's Claude Code for the work waiting on it (${wakeWords(w)}), and it did not come up, so it has stopped trying for this work. A message to the desk starts it; the host's log says what happened at each start.` });

@@ -1969,6 +1969,14 @@ export function makeStore(db) {
     clearDeskLimit: db.prepare(
       `UPDATE agent_sessions SET awaiting_until = NULL WHERE awaiting_until IS NOT NULL AND channel = @channel AND agent = @agent`
     ),
+    // Desks whose conversation stands on a usage limit, by when it resets.
+    deskLimits: db.prepare(
+      `SELECT channel, agent, awaiting_until FROM agent_sessions s
+        WHERE awaiting_until IS NOT NULL
+          AND session_id = (SELECT session_id FROM agent_sessions
+                             WHERE channel = s.channel AND agent = s.agent
+                             ORDER BY (ended_at IS NULL) DESC, updated_at DESC LIMIT 1)`
+    ),
     endSession: db.prepare(
       `UPDATE agent_sessions
           SET ended_at = datetime('now'), awaiting_kind = NULL, awaiting_message = NULL,
@@ -3509,6 +3517,7 @@ export function makeStore(db) {
     clearDeskError: (channel, agent) => { q.clearDeskLimit.run({ channel, agent }); return q.clearDeskError.run({ channel, agent }).changes; },
     setDeskAwaiting: (channel, agent, kind, message = null, code = null) =>
       q.setDeskAwaiting.run({ channel, agent, kind, message, code: kind === 'error' ? code : null, until: null }).changes,
+    deskLimits: () => q.deskLimits.all(),
     endSession: (sessionId) => q.endSession.run({ session_id: sessionId }).changes,
     insertTurn: (t) =>
       n(q.insertTurn.run({

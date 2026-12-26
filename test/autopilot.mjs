@@ -584,6 +584,30 @@ try {
     await sleep(2000);
     await drain();
     eq(limits('ben'), 0, 'an agent whose Autopilot is off is not restarted');
+    // No Claude Code running and mail waiting: the wake (wakeDue) started it
+    // into the limit a minute on, and never again for that mail.
+    server.kill('SIGTERM');
+    await sleep(600);
+    server = startServer({ ORCH_WAKE_AFTER_MS: '300' });
+    server.stderr.on('data', (c) => { log += c; });
+    assert(await waitHealthy(), 'the board restarted with a short wake');
+    await register(['ava', 'cal']);
+    for (const a of ['ava', 'ben', 'cal', 'dot', 'eve']) await readAll(a);
+    await drain();
+    await auto({ channel: CH, agent: 'cal', on: false });
+    await hit('ben', 2500); await hit('eve', 2500);
+    const until4 = Date.now() + 2500;
+    await mail('ben', 'waits out the limit'); await mail('eve', 'waits out the limit');
+    const all = (a) => count(a) + (sent.get(`other:${a}`) ?? []).length;
+    const [b0, e0] = [all('ben'), all('eve')];
+    while (Date.now() < until4 - 300) { await drain(); await sleep(80); }
+    eq([all('ben') - b0, all('eve') - e0], [0, 0], 'an agent with no Claude Code running is not started into its limit for its mail, Autopilot off or on');
+    assert(await until(() => all('eve') === e0 + 1, 4000) && sent.get('eve').at(-1) === limitText(), 'after the reset, the one on Autopilot is restarted for its work');
+    await register(['ava', 'cal', 'eve']); await readAll('eve');
+    assert(await until(() => all('ben') === b0 + 1, 4000), 'and the other is started for its mail');
+    await register(['ava', 'cal', 'eve', 'ben']); await readAll('ben');
+    await sleep(1500); await drain();
+    eq([all('ben') - b0, all('eve') - e0], [1, 1], 'each once');
   }
 } catch (err) {
   failures++;

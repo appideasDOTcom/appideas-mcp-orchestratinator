@@ -236,5 +236,26 @@
     "src/floor.js",
     "const u = store.unreadFrom?.(r.channel, a, from, told.told_at,",
     "const u = store.unreadFrom?.(r.channel, a, formerLead ? [lead] : from, told.told_at,"
+  ],
+  [
+    "an agent with no Claude Code is started into its usage limit",
+    "autopilot",
+    "src/floor.js",
+    " || !!live.pending.get(k) || limited.has(k)]; }));",
+    " || !!live.pending.get(k)]; }));"
+  ],
+  [
+    "an agent that stood on a limit is never started for its mail again",
+    "autopilot",
+    "src/floor.js",
+    "store.deskLimits().filter((l) => now < Date.parse(l.awaiting_until) + LIMIT_GRACE_MS)",
+    "store.deskLimits()"
+  ],
+  [
+    "the board finds no desk on a limit",
+    "autopilot",
+    "src/db.js",
+    "      `SELECT channel, agent, awaiting_until FROM agent_sessions s\n        WHERE awaiting_until IS NOT NULL\n",
+    "      `SELECT channel, agent, awaiting_until FROM agent_sessions s\n        WHERE awaiting_until IS NOT NULL AND ended_at IS NOT NULL\n"
   ]
 ]

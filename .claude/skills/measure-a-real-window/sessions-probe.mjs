@@ -14,6 +14,7 @@
 // node sessions-probe.mjs <board> <host id> <folder> <state.json {port,key}>
 import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 const [BOARD, HOST, FOLDER] = process.argv.slice(2);
 const CH = 'sp';
 const AGENT = FOLDER.split('/').filter(Boolean).at(-1);
@@ -76,7 +77,16 @@ const tw = await json('/api/floor/desk/twin', { channel: CH, agent: AGENT });
 const twin = (await tw.json().catch(() => ({}))).agent;
 log('twin', tw.status, twin);
 log('twin running', !!(await until(async () => (await deskOf(twin))?.hosted?.window_open, 90_000)));
-const notice = (agent) => until(async () => (await rows(agent)).find((r) => r.role === 'context' && r.tool_name === 'other-sessions'), 120_000, 1000);
+// The notice is for the agent alone: `/api/floor/turns` hides it from a page
+// (AGENTS_ONLY_TAGS, in v0.19.12 already), so through the route this row read
+// NONE in 0.20.0 with all three notices filed. It is read in the board's own
+// database, read-only, beside the state file the script names.
+const DB = `${dirname(process.argv[5])}/board.db`;
+const notices = (agent) => {
+  const db = new DatabaseSync(DB, { readOnly: true });
+  try { return db.prepare("SELECT id, text FROM turns WHERE channel = ? AND agent = ? AND role = 'context' AND tool_name = 'other-sessions' ORDER BY id").all(CH, agent); } catch { return []; } finally { db.close(); }
+};
+const notice = (agent) => until(async () => notices(agent)[0], 120_000, 1000);
 const [n1, n2] = await Promise.all([notice(AGENT), notice(twin)]);
 log('notice to', AGENT, n1 ? `#${n1.id} ${n1.text.slice(0, 160)}…` : 'NONE');
 log('notice to', twin, n2 ? `#${n2.id} ${n2.text.slice(0, 160)}…` : 'NONE');
@@ -97,5 +107,5 @@ await idle(AGENT); await idle(twin);
 console.log('\n== 2b: the second session leaves');
 const lv = await json('/api/floor/desk/leave', { channel: CH, agent: twin });
 log('leave', lv.status);
-const alone = await until(async () => (await rows(AGENT)).find((r) => r.role === 'context' && r.tool_name === 'other-sessions' && /only one/.test(r.text ?? '')), 90_000, 1000);
+const alone = await until(async () => notices(AGENT).find((r) => /only one/.test(r.text ?? '')), 90_000, 1000);
 log(`2b RESULT: alone notice ${alone ? `#${alone.id} ${alone.text.slice(0, 140)}` : 'NONE'}`);
