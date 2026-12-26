@@ -1386,6 +1386,12 @@ try {
     assert(await until(async () => ((await newRows(mark)).some((r) => r.text === 'ECHO:after the loop') ? true : null), 10000), 'once Claude Code starts again, the next message is answered');
     const fy = await json('/api/floor').then((r) => r.json());
     eq(fy.channels.flatMap((c) => c.desks).find((d) => d.agent === 'free')?.session?.awaiting_kind ?? null, null, 'and the turn starting ends the error');
+    mark = await lastId();
+    for (const p of procsIn(REPO)) process.kill(p.pid, 'SIGKILL');
+    const later = await until(async () => (await newRows(mark)).find((r) => r.code === 'agent_exited' || r.code === 'agent_crashloop') ?? null, 10000);
+    eq([later?.role, later?.code], ['context', 'agent_exited'], 'a finished turn ends the count: a quick end right after it is a first one again');
+    await chat('free', 'and once more');
+    assert(await until(async () => ((await newRows(mark)).some((r) => r.text === 'ECHO:and once more') ? true : null), 10000), 'and the next message is answered after it');
   }
   // QA's L4 on #79: an end on purpose (a /exit, code 0) between two quick
   // ends is not a crash, so the two are not "in a row".
