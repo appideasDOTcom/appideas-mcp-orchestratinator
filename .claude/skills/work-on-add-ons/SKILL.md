@@ -18,6 +18,7 @@ Mac only; a reviewer can skip it). Which suites a change reaches: the five add-o
 | this one | the board, the host, the page, contract `board.addons` | core |
 | `../orchestratinator-add-ons` (**public**) | `README.md`, `REFERENCE.md` (all an author gets), `template/`, `tools/`, the list | orchestratinator-add-ons since 2026-12-25 (costmo), with skills of its own: `review-a-submission`, `change-the-tools`. Core edits nothing there without asking it |
 | `../orchestratinator-jira-addon` | the first add-on, and its own skills `addon-kit` and `hosted-tools` | orchestratinator-jira-addon |
+| `../orchestratinator-trello-addon` | the second one, with QA's audit of it in `docs/` | orchestratinator-trello-addon |
 | `../orchestratinator-desktop` | the try in the packaged app: skill **meeting-room-walks**, "Start here: the next add-on" | orchestratinator-desktop-dev |
 
 costmo commits and pushes every one of them, and a push to the public one is
@@ -62,6 +63,11 @@ anything around the confinement, a tool that can't be undone among the everyday
 ones, a false sentence, code nobody can read. Everything else is asked for and
 can wait for the next version, if the add-on does what it says.
 
+**A new version of one already read** is read as a difference: unpack the last
+one kept (`docs/.private/kept/`) and this one into two new folders, the archive
+inside each too, and `diff -r` them. Then the author's sums, and that
+`index.json` changes this add-on's entry alone.
+
 Answer with each fault as the author would fix it: file, line, what must
 change. Never fix it for them. The answer goes to costmo, ready to post: an agent may
 only reply to a comment that is already on a pull request, and a new one has
@@ -72,8 +78,10 @@ and most of what its author had to ask became a line in REFERENCE.md.
 
 1. An outside author's way, which ours take too (costmo: "the same way an
    external user would -- through fork"): the author packs it in a fork
-   (`node tools/pack.mjs <folder>`) and opens a pull request. Jira 1.2.0 came in that way (pull request 1). **No agent opens
-   one or pushes without costmo's word**: git is theirs.
+   (`node tools/pack.mjs <folder>`) and opens a pull request. Jira 1.2.0 came in that way (pull request 1), and Trello 1.1.1 (pull request 4,
+   2026-12-26: its own agent opened it once costmo had typed the yes in that
+   agent's window). **No agent opens one or pushes without costmo's word**: git
+   is theirs. The list moved since it was packed? Pack it again.
 2. Review it as above.
 3. costmo merges. The list is live for every board within ten minutes of a
    look, or at the next daily read. Nothing else is deployed.
@@ -89,7 +97,10 @@ keep it: there is no recall.
 
 ## Start another add-on
 
-1. costmo picks it. Ideas they have named are in `docs/.private/BACKLOG.md`.
+1. costmo picks it. The ones they have confirmed, with what was measured of each
+   service, are in `docs/.private/BACKLOG.md`, New features. **Before the first
+   public one with a connector**, its line under Fixes: on Node 26 a connector
+   can't reach its service.
 2. **Write the design as an outsider first**, one page: what an agent will be
    asked to do with it, which tools that takes, whether a window earns its
    place, how a person signs in, what is everyday and what asks.
@@ -132,7 +143,14 @@ YES or NO on whether people can sign in to it from an add-on, by the host's own
 code. With a YES it prints the server's `scopes` line, when the
 server lists them. It signs in to nothing (needs Node 24: `. scripts/node-floor.sh`). NO
 usually means the service doesn't let a program register itself, and nothing in
-an add-on can change that: then it is a connector with a key.
+an add-on can change that: then it is a connector with a key. **A YES is not
+the last word**: nothing was registered. Figma offers registration in its
+metadata and answers 403 to one (2026-12-25).
+
+An author can't run this, so theirs is a script of their own. Hold it against
+the app before anybody trusts it, half a minute:
+`node .claude/skills/work-on-add-ons/signin-compare.mjs <their script>`. Trello's
+was wrong in several cases with its own tests green.
 
 `--tools <out.json> --scopes "…"` also lists its tools, and **opens a sign-in
 page in costmo's browser: ask by dialog first**. Run on Trello's server,
