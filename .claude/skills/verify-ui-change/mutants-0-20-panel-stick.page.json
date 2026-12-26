@@ -1,0 +1,32 @@
+[
+  [
+    "check-panel-stick: a desk's panel scrolls away with the floor",
+    "src/ui/styles.css",
+    "    position: sticky; top: var(--stick);\n",
+    ""
+  ],
+  [
+    "check-panel-stick: the panel is as tall as ever, and ends below a short window",
+    "src/ui/styles.css",
+    "    max-height: min(74vh, calc(100vh - var(--stick) - 14px));\n",
+    ""
+  ],
+  [
+    "check-panel-stick: the panel slides under the floor's head",
+    "src/ui/floor.js",
+    "[['.topbar', '--topbar-h'], ['#floor > .panel-head', '--floorhead-h']]",
+    "[['.topbar', '--topbar-h']]"
+  ],
+  [
+    "check-panel-stick: a popout's panel sticks too",
+    "src/ui/styles.css",
+    "  body:not(.popout) .floor-body > .deskpanel {\n    --stick",
+    "  .floor-body > .deskpanel {\n    --stick"
+  ],
+  [
+    "check-panel-stick: the panel sticks under 900px, where it has a row of its own",
+    "src/ui/styles.css",
+    "@media (min-width: 901px) {",
+    "@media (min-width: 1px) {"
+  ]
+]

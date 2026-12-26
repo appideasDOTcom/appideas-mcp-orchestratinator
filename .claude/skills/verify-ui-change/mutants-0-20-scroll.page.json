@@ -1,0 +1,44 @@
+[
+  [
+    "check-scroll: a redraw of the rooms scrolls the page back to the control pressed last",
+    "src/ui/floor.js",
+    "        if (fk) [...rooms.querySelectorAll('[data-fk]')].find((n) => n.dataset.fk === fk)?.focus({ preventScroll: true });\n",
+    "        if (fk) [...rooms.querySelectorAll('[data-fk]')].find((n) => n.dataset.fk === fk)?.focus();\n"
+  ],
+  [
+    "check-scroll: a redraw of the rooms drops the focus from the control pressed last",
+    "src/ui/floor.js",
+    "        if (fk) [...rooms.querySelectorAll('[data-fk]')].find((n) => n.dataset.fk === fk)?.focus({ preventScroll: true });\n",
+    ""
+  ],
+  [
+    "check-scroll: a Send answered late scrolls the page to the chat box",
+    "src/ui/floor.js",
+    "      $('p-text')?.focus({ preventScroll: true });\n",
+    "      $('p-text')?.focus();\n"
+  ],
+  [
+    "check-scroll: a message handed back scrolls the page to the chat box",
+    "src/ui/floor.js",
+    "        box.focus({ preventScroll: true });\n        stashDraft();   // a draft again",
+    "        box.focus();\n        stashDraft();   // a draft again"
+  ],
+  [
+    "check-scroll: the Needs you window goes back to the row pressed last on a redraw",
+    "src/ui/floor.js",
+    "{ b.focus({ preventScroll: true }); break; }",
+    "{ b.focus(); break; }"
+  ],
+  [
+    "check-scroll: the board goes back to the id being edited on a redraw",
+    "src/ui/app.js",
+    "  if (ed.focus !== false) {\n    box.focus({ preventScroll: true });",
+    "  if (ed.focus !== false) {\n    box.focus();"
+  ],
+  [
+    "check-scroll: Settings goes back to the building's control pressed last on its poll",
+    "src/ui/app.js",
+    "`[data-id=\"${CSS.escape(act.dataset.id)}\"]` : ''}`)?.focus({ preventScroll: true });",
+    "`[data-id=\"${CSS.escape(act.dataset.id)}\"]` : ''}`)?.focus();"
+  ]
+]

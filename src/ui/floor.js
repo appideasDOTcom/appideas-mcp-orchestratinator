@@ -12,8 +12,11 @@
  *
  * Two rules the drawing follows, because the metaphor can lie in ways a table
  * cannot:
- *   - Motion means an event really happened. Envelopes fly on real message rows,
- *     never on a timer, and never to make the room look busy.
+ *   - Nothing moves to show a message being delivered (costmo, 2026-12-26:
+ *     "remove any attempt to animate message delivery"). Envelopes used to fly
+ *     between desks from the activity feed; they showed a couple of dozen times
+ *     in several months, and cost a request every poll. A desk's mail count and
+ *     its state say what arrived.
  *   - A desk never claims to know more than the server does. "Waiting" appears
  *     only where Claude Code said it was waiting; a quiet desk is drawn quiet,
  *     not guessed at.
@@ -110,7 +113,7 @@
      second line. That line is the board's channel stats, and an operator
      choosing which desks to act on is the one reading it most. The desks move
      down to clear the band for as long as it is there; floorPlan carries
-     the offset, so an envelope lands where the desk is. */
+     the offset. */
   // Three rows since 0.17.15 (site-designer's spec): the desks' mail, the
   // desks' sessions, and the line of what the last action did. Fixed rows,
   // so no chip's place depends on a count or the width.
@@ -408,8 +411,6 @@
     popSlack: 0,
 
     sinceTurn: 0,
-    lastActivityId: 0,
-    primed: false,       // first activity poll only records the high-water mark
     roomsSig: null,      // last drawn room signature, so a tick that changes nothing redraws nothing
     pickSig: null,
     floorFilter: null,   // a channel name, or null for every floor stacked
@@ -2194,7 +2195,7 @@
    *
    * Applied rather than baked into the markup so an arrow click costs one
    * transform instead of a rebuild — rebuilding to scroll would drop :hover,
-   * cancel the sign's roll animation and delete envelopes in flight.
+   * and cancel the sign's roll animation.
    */
   function applyScroll(svg, n) {
     if (!svg?.classList.contains('collapsed')) return;
@@ -4345,19 +4346,13 @@
       if (note) svg.appendChild(missBar(c, note, geo));
     }
 
-    // Envelopes are appended to this layer so they sit above the furniture and
-    // can be removed without touching anything that was drawn from data.
-    const mail = el('g', { class: 'mailLayer' });
-
-    // Desks and mail ride the same group, so a scrolled storey carries its
-    // envelopes with it. The plan's coordinates are track-local either way; in
-    // the full-floor view the track simply never moves. A meeting's box rides
-    // it too, under its desks: in the building it is part of the row, and
-    // scrolls with the desks it is around.
+    // The plan's coordinates are track-local; in the full-floor view the track
+    // simply never moves. A meeting's box rides it too, under its desks: in
+    // the building it is part of the row, and scrolls with the desks it is
+    // around.
     const track = el('g', { class: 'deskTrack' });
     for (const b of geo.boxes) track.appendChild(meetBox(b, c, meetEndingNow(b.id)));
     for (const d of geo.order) track.appendChild(desk(d, geo.at.get(d.agent), c.channel));
-    track.appendChild(mail);
 
     // The desks put away by hand, as pills under the last desk. On the room
     // and not on the track: a collapsed storey scrolls its desks, and the
@@ -4399,61 +4394,6 @@
     if (tray.items.length) svg.appendChild(trayG);
     applyScroll(svg, drawn.length);
     return svg;
-  }
-
-  /* ---------- envelopes ---------- */
-
-  /**
-   * Fly an envelope between two desks in a room.
-   *
-   * Driven only by rows that appeared in the activity feed since the last poll,
-   * so a moving envelope always means a message was really sent. A broadcast has
-   * no single recipient, so it fans out to every other desk — which is what a
-   * broadcast is, and drawing it as one arrow to nowhere would misrepresent it.
-   */
-  function flyEnvelope(channel, fromAgent, toAgent) {
-    const svg = document.querySelector(`#floor-rooms svg.room[data-channel="${CSS.escape(channel)}"]`);
-    if (!svg) return;
-    const c = floor.channels.find((x) => x.channel === channel);
-    if (!c) return;
-    // Ask the room how it is drawn rather than assuming — a collapsed storey is
-    // one row, and laying an envelope out on a three-row grid it is not using
-    // sends it to a desk that is not there. The same goes for which desks are
-    // drawn: positions are among the desks on the storey, not the payload's
-    // list, and a desk that is empty or put away is nowhere an envelope can
-    // land, so it is skipped.
-    // A band under the header moves the desks down by its height, and a
-    // meeting moves its desks into a box; ask the same way room() did, or
-    // the envelope lands a band above the desk, or where the desk stood
-    // before its meeting.
-    const { drawn, plan: geo } = planFor(c, svg.classList.contains('collapsed'));
-    const idx = (a) => drawn.findIndex((d) => d.agent === a);
-    const from = idx(fromAgent);
-    if (from < 0) return;
-
-    // A broadcast from a desk in a meeting room reached that room only
-    // (issue #44; the board's `audience`), so it flies to its roommates.
-    const room = outMeeting(channel, fromAgent);
-    const targets = toAgent
-      ? [idx(toAgent)].filter((i) => i >= 0)
-      : drawn.map((_, i) => i).filter((i) => i !== from && (!room || outMeeting(channel, drawn[i].agent) === room));
-    if (!targets.length) return;
-
-    const layer = svg.querySelector('.mailLayer');
-    const a = geo.at.get(drawn[from].agent);
-    for (const t of targets) {
-      const b = geo.at.get(drawn[t].agent);
-      const path = `M ${a.x + 84} ${a.y + 20} Q ${(a.x + b.x) / 2 + 84} ${Math.min(a.y, b.y) - 24} ${b.x + 84} ${b.y + 20}`;
-      const g = el('g', { class: 'envelope' });
-      g.appendChild(el('rect', { x: -8, y: -6, width: 16, height: 12, rx: 2, class: 'envBody' }));
-      g.appendChild(el('path', { d: 'M -8 -6 l 8 7 l 8 -7', class: 'envFlap' }));
-      const motion = el('animateMotion', { dur: '1.15s', path, fill: 'freeze', repeatCount: '1' });
-      g.appendChild(motion);
-      layer.appendChild(g);
-      // SMIL cleans up nothing on its own; the node has to go or a busy channel
-      // slowly fills its room with parked envelopes.
-      setTimeout(() => g.remove(), 1400);
-    }
   }
 
   /* The operator queue used to be drawn here, as a red full-width strip above
@@ -6496,7 +6436,8 @@
       const box = $('p-text');
       if (lost && box) {
         box.value = box.value.trim() ? `${lost}\n\n${box.value}` : lost;
-        box.focus();
+        // The words come back on the board's word, not on a press: no scroll.
+        box.focus({ preventScroll: true });
         stashDraft();   // a draft again, and kept as one
       }
       return;
@@ -10616,7 +10557,7 @@
     const y = document.scrollingElement?.scrollTop ?? 0;
     page.innerHTML = html;
     if (document.scrollingElement) document.scrollingElement.scrollTop = y;
-    if (fk) for (const b of page.querySelectorAll('[data-lw]')) if (keyOf(b) === fk) { b.focus(); break; }
+    if (fk) for (const b of page.querySelectorAll('[data-lw]')) if (keyOf(b) === fk) { b.focus({ preventScroll: true }); break; }
   }
 
   function listSay(text) {
@@ -11130,7 +11071,7 @@
     // board does the same thing for the same reason, and here it matters more:
     // this subtree is redrawn every two seconds, and replacing it unconditionally
     // drops keyboard focus, cancels :hover, and detaches the very node somebody
-    // is in the middle of clicking. It would also delete envelopes mid-flight.
+    // is in the middle of clicking.
     // The floor picker. A floor is a channel, so this is how you walk from one
     // room to another; "all floors" is the stacked view. Only offered once there
     // are two, because a picker with one choice is furniture.
@@ -11235,7 +11176,9 @@
             : '<div class="q-empty">No agents yet. <button type="button" class="q-go" data-act="new-team">Start a team</button>, or <button type="button" class="q-go" data-act="take-desk">take a desk</button> to add one.</div>';
       } else {
         rooms.replaceChildren(...shown.map(room));
-        if (fk) [...rooms.querySelectorAll('[data-fk]')].find((n) => n.dataset.fk === fk)?.focus();
+        // Focus alone, never a scroll: a person who pressed a control at the
+        // top and scrolled down was thrown back to it by every turn (0.20.0).
+        if (fk) [...rooms.querySelectorAll('[data-fk]')].find((n) => n.dataset.fk === fk)?.focus({ preventScroll: true });
         // A desk whose card is open may have just moved, into a meeting's
         // box or out of one, with nothing clicked: the card goes with it.
         // It is anchored to where the desk was when it was clicked, which
@@ -11423,7 +11366,6 @@
    */
   const floorReader = window.boardChanges.boardReader('./api/floor', { check: () => !!window.changesChecked?.() });
   window.floorReader = floorReader;
-  const feedReader = window.boardChanges.pageReader();
   async function readFloor() {
     let r = null;
     try {
@@ -11487,27 +11429,6 @@
     if (ui.popout && !ui.ended) readFate();
     // A meeting room's desks: what became of each, their turns, the room's messages.
     if (ui.meeting) await meetingTick();
-
-    // Envelopes come from the activity feed, which is the same source the log
-    // panel reads — one shared definition of "a message happened". A popout
-    // draws no rooms for one to fly across, so it does not ask.
-    if (!ui.popout && !ui.meeting && !ui.listwin) try {
-      const feed = await feedReader('./api/activity?limit=40', async (url) => {
-        const r = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
-        return r.ok ? r.json() : { rev: null };
-      });
-      if (feed.rows) {
-        const rows = feed.rows.filter((x) => x.kind === 'message');
-        const highest = rows.reduce((m, x) => Math.max(m, x.ref_id), 0);
-        if (ui.primed) {
-          for (const row of rows.filter((x) => x.ref_id > ui.lastActivityId).reverse()) {
-            flyEnvelope(row.channel, row.actor, row.target);
-          }
-        }
-        ui.primed = true;
-        ui.lastActivityId = Math.max(ui.lastActivityId, highest);
-      }
-    } catch { /* as above */ }
 
     if (ui.open) {
       // The conversation the panel is scoped to can change under it — a hosted
@@ -12881,7 +12802,8 @@
       flash(btn, String(err.message).slice(0, 60));
     } finally {
       btn.disabled = false;
-      $('p-text')?.focus();
+      // As late as the board's answer: the person may have scrolled on since.
+      $('p-text')?.focus({ preventScroll: true });
     }
   }
 
@@ -13156,11 +13078,14 @@
   // .panel-floor > .panel-head), so it needs the bar's height as drawn: the
   // bar wraps its controls under the name on a narrow window.
   (() => {
-    const bar = document.querySelector('.topbar');
-    if (!bar) return;
-    const keep = () => document.documentElement.style.setProperty('--topbar-h', `${bar.offsetHeight}px`);
-    keep();
-    if (typeof ResizeObserver === 'function') new ResizeObserver(keep).observe(bar);
+    // The floor's own head too, which a desk's panel sticks under (0.20.0).
+    for (const [sel, name] of [['.topbar', '--topbar-h'], ['#floor > .panel-head', '--floorhead-h']]) {
+      const bar = document.querySelector(sel);
+      if (!bar) continue;
+      const keep = () => document.documentElement.style.setProperty(name, `${bar.offsetHeight}px`);
+      keep();
+      if (typeof ResizeObserver === 'function') new ResizeObserver(keep).observe(bar);
+    }
   })();
   document.addEventListener('change', (e) => {
     const act = e.target?.dataset?.act;

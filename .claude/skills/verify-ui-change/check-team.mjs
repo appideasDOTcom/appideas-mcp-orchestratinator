@@ -232,6 +232,12 @@ const gone = !(await (await fetch(`${base}/api/floor`)).json()).channels.some((c
 ok(gone, 'and the floor it made is taken back, so nothing empty is left behind', slug);
 // Start again, and this time the host seats every agent: the page lands on
 // the floor under the same name.
+// Each row's face, as the wizard draws it: read here, held against the desks below.
+const wizardFaces = await page.evalJs(`JSON.stringify([...document.querySelectorAll('#dlg .tw-row')].map((r) => {
+  const p = [...r.querySelectorAll('.tw-fc path')], body = p.findIndex((x) => x.getAttribute('d').startsWith('M -20 44'));
+  const hair = p.filter((_, i) => i !== body);
+  return { hair: hair.map((x) => x.getAttribute('d')), color: hair[0]?.getAttribute('fill') ?? null, skin: r.querySelector('.tw-fc circle').getAttribute('fill') };
+}))`).then(JSON.parse);
 await page.click('#dlg [data-tw="start"]');
 team = await teamWork();
 ok(team?.channel === slug || team?.payload?.channel === slug, 'Start again makes the team under the same name', JSON.stringify(team?.payload?.channel ?? null));
@@ -239,6 +245,23 @@ await hostEvents((team?.payload?.agents ?? []).map((a) => ({ type: 'bound', chan
 await page.waitFor(`!document.querySelector('dialog[open]') && new URLSearchParams(location.search).get('floor') === ${JSON.stringify(slug)}`, { timeout: 10000 })
   .catch(async () => { const x = await read(page); throw new Error(`Start did not land on ${slug}: ${JSON.stringify([x.open, x.floor, await page.evalJs(`document.querySelector('#dlg .tw-note')?.textContent ?? ''`)])}`); });
 ok(true, 'every agent seated: the wizard closes and the page lands on the team');
+// 0.20.0 (costmo, 2026-12-26): the desks wear the faces the wizard drew.
+// Every wizard team was drawn with no hair: its m and f were no avatar the
+// floor knows. Read inside the wait: a poll redraws the room, and a read
+// after the wait can land where no desk stands.
+{
+  const people = (team?.payload?.agents ?? []).map((a) => `.desk[data-channel="${slug}"][data-agent="${a.agent}"] .person`);
+  await page.waitFor(`(() => {
+    const got = ${JSON.stringify(people)}.map((q) => document.querySelector(q));
+    if (!got.length || got.some((g) => !g)) return false;
+    window.__faces = got.map((g) => ({ hair: [...g.querySelectorAll('.hair')].map((x) => x.getAttribute('d')), color: g.style.getPropertyValue('--hair'), skin: g.style.getPropertyValue('--skin') }));
+    return true;
+  })()`, { timeout: 15000 }).catch(() => {});
+  const desks = JSON.parse(await page.evalJs(`JSON.stringify(window.__faces ?? null)`));
+  ok(wizardFaces.length === startRoles.length && wizardFaces.every((w) => w.hair.length > 0), 'the fixture: every row of the wizard has a face with hair', JSON.stringify(wizardFaces).slice(0, 200));
+  ok(JSON.stringify(desks) === JSON.stringify(wizardFaces), 'and each desk wears the face its row had: the same hair, in the same colour, and the same skin', JSON.stringify([desks, wizardFaces]).slice(0, 600));
+  await page.shot(`${shots}/team-faces.png`, null, { scale: 1 }).catch(() => {});
+}
 // 0.17.13 (QA's #82 Low): the wizard closed while its team is starting, and
 // then every agent refused. The floor it made is taken back all the same;
 // the closed path used to return before the unmake.

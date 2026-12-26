@@ -1,0 +1,8 @@
+[
+ [
+  "a team's m and f are kept, and its desks have no hair",
+  "src/team.js",
+  "const gender = { m: 'male', f: 'female' }[l?.gender] ?? null;",
+  "const gender = l?.gender ?? null;"
+ ]
+]

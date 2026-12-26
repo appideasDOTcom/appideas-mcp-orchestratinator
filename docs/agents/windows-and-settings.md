@@ -66,8 +66,10 @@ look like they could be done more simply:
   reads as left. A move is recognised by the same agent bound to the same
   folder on the same host on another floor (`deskFate`). The payload carries
   no cwd, so it is the host's name and the folder's basename.
-- **A popout polls less than a floor.** It skips `/api/activity` (envelopes
-  need rooms), and app.js polls only `/api/state` there, for its dialogs.
+- **A popout polls less than a floor.** app.js polls only `/api/state`
+  there, for its dialogs. (Until 0.20.0 a floor also asked `/api/activity`
+  each period for the delivery animation; that went with the animation, so
+  nothing in `floor.js` asks it now.)
   So a popout costs one `/api/floor`, one `/api/state` and its turns per
   period. The issue measured the live `/api/floor` at 250 KB in 20 ms. That
   is per window, and sharing it through the worker was not done; it is the
@@ -327,3 +329,18 @@ Updates section (Check now on a scratch board would ask the real GitHub).
 `mutants-settings.page.json` beside it; the server's rows are in
 `test:update`, the stored value in `test:floor`
 (`mutants-settings.suite.json`).
+
+## "Update available" beside the ⓘ (0.20.0)
+
+costmo: "I want update available to be more obvious." `#update-btn` sits in
+`.brand` straight after `#about-btn`, class `update-link`, in the attention
+orange. On a Docker board it is drawn from `/api/update` as before and opens
+the Update dialog. In the desktop app the app tells the page:
+`window.orchUpdate.set({ version })` when its updater has a download ready,
+`set(null)` when it has not, `get()` to read it. The page then shows the
+link whatever `/api/update` says, and a press asks the app for Settings at
+General (`askApp('settings=general')`), where the app's own Restart to
+Update is. The page keeps no state of its own about the app's update: a
+reload reads nothing until the app calls `set` again, which it does on every
+page load. Rows: `test/update.mjs` ("the app's own update") and
+check-settings ("the desktop app: Update available beside the ⓘ").

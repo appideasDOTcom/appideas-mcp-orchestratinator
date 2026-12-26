@@ -757,6 +757,9 @@ try {
     const appBoard = await upd();
     eq([appBoard.host?.supervisor, appBoard.available, appBoard.standing.state], ['app', false, 'behind'], 'a newer build exists, the host is the app\'s, and the page is offered nothing');
     eq(page.updateButton(appBoard), null, 'no button in the header');
+    // 0.20.0: the app's own downloaded update is the header's link there (window.orchUpdate).
+    eq([page.updateButton(appBoard, { version: '0.20.3' })?.label, page.updateButton(appBoard, { version: '0.20.3' })?.app, page.updateButton(null, { version: '0.20.3' })?.app, page.updateButton(appBoard, null)],
+      ['Update available', true, true, null], 'the app\'s own downloaded update is the link, on its own board and on one with no update state; none without it');
     assert(/run by the Orchestratinator app/.test(appBoard.refusal ?? ''), `the refusal names the app ("${appBoard.refusal}")`);
     assert(/The Orchestratinator app installs updates on this machine, not this page\.$/.test(page.latestText(appBoard)), `Settings says a newer build exists and who installs it ("${page.latestText(appBoard)}")`);
     eq((await admin('start', { commit: C2 })).status, 409, 'and the route refuses a press');

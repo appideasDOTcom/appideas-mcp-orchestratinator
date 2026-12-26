@@ -372,34 +372,22 @@ await page.click('svg.room[data-channel="alpha"] [data-act="sel-nudge"]');
 await waited("!!document.querySelector('svg.room[data-channel=\"alpha\"] .missBar')", { timeout: 6000 });
 r = await read(page);
 ok(!roomOf(r, 'alpha').selecting && /1 not nudged — ed$/.test(roomOf(r, 'alpha').miss ?? ''), `a nudge the board refuses for ed is on the room's line (${roomOf(r, 'alpha').miss})`);
-// An envelope flown while the room holds its line leaves from the desk as
-// it is drawn, under the line's band, and not from where the desk stood
-// without it (QA, PR #55 Info 6). Caught by an observer at the moment it
-// is added, with the sender's place and the line read in the same task:
-// an envelope is on the page for 1.4 s at most and goes with any redraw of
-// its room, so a poll for it missed it (the first cut of this step read
-// null on an unmutated page).
+// A message sent while the room holds its line moves nothing (0.20.0: the
+// delivery animation is gone; QA's PR #55 Info 6 was about where one left
+// from). Watched by an observer over two polls.
 await page.evalJs(`(() => {
-  window.__env = null;
-  const rooms = document.getElementById('floor-rooms');
+  window.__env = 0;
   window.__envObs = new MutationObserver((list) => {
     for (const m of list) for (const n of m.addedNodes) {
-      if (window.__env || n.nodeType !== 1 || !n.classList?.contains('envelope')) continue;
-      const svg = n.closest('svg.room');
-      const num = (re, text) => { const x = re.exec(text ?? ''); return x && [Number(x[1]), Number(x[2])]; };
-      window.__env = { channel: svg?.dataset.channel ?? null, line: !!svg?.querySelector('.missBar'),
-        desk: num(/translate\\(([-\\d.]+) ([-\\d.]+)\\)/, svg?.querySelector('.desk[data-agent="ed"]')?.getAttribute('transform')),
-        from: num(/^M ([-\\d.]+) ([-\\d.]+)/, n.querySelector('animateMotion')?.getAttribute('path')) };
+      if (n.nodeType === 1 && (n.matches?.('.envelope, animateMotion') || n.querySelector?.('.envelope, animateMotion'))) window.__env += 1;
     }
   });
-  window.__envObs.observe(rooms, { childList: true, subtree: true });
+  window.__envObs.observe(document.getElementById('floor-rooms'), { childList: true, subtree: true });
   return true; })()`);
 db.prepare(`INSERT INTO messages (channel, from_agent, to_agent, body) VALUES ('alpha', 'ed', 'ann', '"under the line"')`).run();
-await waited('!!window.__env', { timeout: 10000 });
-const env = JSON.parse(await page.evalJs('JSON.stringify(window.__env)'));
-await page.evalJs('window.__envObs.disconnect(); true');
-ok(!!env && env.channel === 'alpha' && env.line && !!env.desk && !!env.from && env.from[0] === env.desk[0] + 84 && env.from[1] === env.desk[1] + 20,
-  `an envelope sent while the room holds its line leaves from the desk where it is drawn under the line (${JSON.stringify(env)})`);
+await sleep(5000);
+ok(await page.evalJs('window.__envObs.disconnect(); window.__env === 0 && !document.querySelector(".envelope, .mailLayer, animateMotion")'),
+  'a message sent while the room holds its line flies no envelope');
 await page.click('svg.room[data-channel="alpha"] .roomSel');
 await waited("!!document.querySelector('svg.room.selecting')", { timeout: 3000 });
 await waited("!document.querySelector('svg.room .missBar')", { timeout: 3000 });

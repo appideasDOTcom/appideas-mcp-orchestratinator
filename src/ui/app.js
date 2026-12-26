@@ -887,6 +887,19 @@ window.orchBoards = {
 };
 /* The desktop app's word on sharing (desktop-dev's shape, 2026-12-02): the
    switch, the tunnel, who was invited and the paired phones. */
+/* The desktop app's word on its own update (desktop-dev's shape, 2026-12-26):
+   `set({ version })` once one has downloaded and a restart would install it,
+   `set(null)` when there is none. Any page of the app is told, a joined
+   board's too: the update is the app's, not the board's. */
+window.orchUpdate = {
+  set: (raw) => {
+    const v = raw && typeof raw === 'object' && typeof raw.version === 'string' ? raw.version.trim().slice(0, 40) : '';
+    upd.app = v ? { version: v } : null;
+    renderUpdate(ui.state);
+    return !!upd.app;
+  },
+  get: () => (upd.app ? { ...upd.app } : null),
+};
 window.orchSharing = {
   set: (raw) => { hdr.sharing = sharingFrom(raw); drawHeader(); return !!hdr.sharing; },
   get: () => (hdr.sharing ? JSON.parse(JSON.stringify(hdr.sharing)) : null),
@@ -1190,7 +1203,7 @@ function restoreIdEdit() {
   fitIdOver();
   box.value = ed.value;
   if (ed.focus !== false) {
-    box.focus();
+    box.focus({ preventScroll: true });
     try { box.setSelectionRange(ed.selStart ?? 0, ed.selEnd ?? ed.value.length); } catch { /* not a text field */ }
   }
 }
@@ -2780,7 +2793,7 @@ function renderBuildingsSection() {
   if (err && errNow && !err.hidden && set.bldEdit) { errNow.hidden = false; errNow.textContent = err.textContent; }
   const act = sec.contains(document.activeElement) ? document.activeElement : null;
   sec.replaceWith(next);
-  if (act?.dataset?.set) next.querySelector(`[data-set="${CSS.escape(act.dataset.set)}"]${act.dataset.id ? `[data-id="${CSS.escape(act.dataset.id)}"]` : ''}`)?.focus();
+  if (act?.dataset?.set) next.querySelector(`[data-set="${CSS.escape(act.dataset.set)}"]${act.dataset.id ? `[data-id="${CSS.escape(act.dataset.id)}"]` : ''}`)?.focus({ preventScroll: true });
 }
 
 async function buildingAct(path, body, { keepEdit = false } = {}) {
@@ -5157,7 +5170,13 @@ const updRunning = (run) => !!run && (run.state === 'queued' || run.state === 'r
  * newer, so without it the failure had no way onto the page (PR #42
  * finding 1).
  */
-function updateButton(u) {
+function updateButton(u, app = null) {
+  // The desktop app's own update, downloaded and waiting for a restart
+  // (window.orchUpdate; contract board.header.update). It comes before the
+  // board's: an app's board offers none of its own (`available` is false
+  // under the app's supervisor), and a board joined from this app is not
+  // this computer's to update.
+  if (app?.version) return { label: 'Update available', title: `Version ${app.version} is ready to install`, app: true };
   if (!u) return null;
   if (updRunning(u.run)) return { label: 'Updating…', title: `Updating to ${u.run.version ?? sha7(u.run.commit)} — show progress` };
   if (u.stopped) return { label: 'Update stopped', title: `The update to ${u.stopped.version ?? sha7(u.stopped.commit)} stopped at "${u.stopped.step}" — the board is on it, the rest may not be` };
@@ -5291,6 +5310,7 @@ function quietEnough(idle, { dialog = false, field = null, files = false, begun 
 /* ---------- updates: the dialog ---------- */
 
 const upd = {
+  app: null,          // the desktop app's own downloaded update, { version } (window.orchUpdate)
   pageCommit: null,   // the build this page was loaded from: the first state's
   pageBuild: null,    // the board's version and commit at the first state (boardBuild)
   watching: null,     // the run whose server step this page is waiting out
@@ -5420,9 +5440,9 @@ function renderUpdate(state) {
   upd.pageCommit ??= state?.server?.commit ?? null;
   upd.pageBuild ??= boardBuild(state);
   if (reloadsForBuild(upd.pageBuild, boardBuild(state), pageQuiet())) { window.floorCarry?.(); location.reload(); return; }
-  const b = updateButton(u);
+  const b = updateButton(u, upd.app);
   el.updBtn.hidden = !b;
-  if (b) { el.updBtn.textContent = b.label; el.updBtn.title = b.title; el.updBtn.classList.toggle('busy', updRunning(u.run)); }
+  if (b) { el.updBtn.textContent = b.label; el.updBtn.title = b.title; el.updBtn.dataset.app = b.app ? '1' : ''; }
   if (el.updDlg.open) drawIfChanged(el.updBody, updatePanel(u));
   const sec = el.setDlg.open || SETTINGS_PAGE ? el.setBody.querySelector('#set-updates') : null;
   if (sec) {
@@ -5523,7 +5543,10 @@ async function updateAction(act, btn) {
   }
 }
 
-el.updBtn.addEventListener('click', () => openUpdate());
+// The app's update is carried out in the app's Settings (General, "Restart
+// to Update"); a board's own in this page's dialog. No `check=1`: the press
+// is not a new look for one.
+el.updBtn.addEventListener('click', () => { if (el.updBtn.dataset.app) askApp('settings=general'); else openUpdate(); });
 el.updDlg.addEventListener('click', (e) => {
   if (e.target === el.updDlg) { el.updDlg.close(); return; }
   const btn = e.target.closest('[data-upd]');

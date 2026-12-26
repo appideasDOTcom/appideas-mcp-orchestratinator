@@ -108,8 +108,8 @@ delivering it marked; do not re-propose either. "Live" is the window's 30 s `tou
 never sends its end and must not keep a floor's agents apart. Chrome
 throttles a hidden window's timers to a minute, which the 150 s rides out.
 A touch that finds the room ended (a reload's end landing after its open)
-opens it again. The floor's envelopes for such a broadcast fly to the
-roommates only (`outMeeting` in flyEnvelope).
+opens it again. (The floor's envelopes flew to the roommates only; the
+delivery animation was removed in 0.20.0.)
 
 A participant wears its desk's colours: its shirt down the left edge of
 its box, its turns and its To chip, and its hair across the top of the box
@@ -313,7 +313,7 @@ re-propose the stacked building or a confirmation. Six things behind it:
 - **Where a desk stands is the plan's, by agent.** `roomGeometry` and
   `deskXY(i)` are gone: a desk's place stopped being a function of its
   index. `floorPlan` returns `at`, the boxes and the room's size, and
-  `room()`, the envelopes and the scroll arrows all read it. A floor with
+  `room()` and the scroll arrows read it. A floor with
   no meeting is laid out to the old numbers in the old order of arithmetic;
   `test/floor.mjs` keeps the two old functions as the reference and reads
   the layout constants out of floor.js by name.

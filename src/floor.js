@@ -5,7 +5,7 @@ import express from 'express';
 import { CAST } from './db.js';
 import { SERVER_CHANNEL } from './auth.js';
 import { agentBoard, agentLoadIndex, channelCounts, mcpSessionCounts, ZERO_COUNTS } from './agent-state.js';
-import { PALETTE, DEFAULT_HAIR, DEFAULT_SKIN, shirtForSeat } from './palette.js';
+import { PALETTE, DEFAULT_HAIR, DEFAULT_SKIN, faceFor, shirtForSeat } from './palette.js';
 import { CHANGES_ON, makeChanges } from './changes.js';
 import { createAddons } from './addons.js';
 import { builtinTemplates, floorFor as newFloorName, HAS_TEXT, idFrom as idFromName, teamBriefs, teamPlan, uniqueId } from './team.js';
@@ -1051,6 +1051,32 @@ export function autoText(w) {
     + 'Poll your messages and list your open tasks, then act on what is yours without asking here first: reply on the board, claim and do your tasks. '
     + 'A question for another agent goes on the board. Stop only for something that truly needs your operator, and say what in your status.';
 }
+/**
+ * What Autopilot sends an agent whose usage limit has reset (costmo,
+ * 2026-12-26: "autopilot should restart agents (and their work) after the
+ * time limit has passed"). The bell's prefix, so the turn is filed as an
+ * Autopilot nudge like any other; then the work first, because 38 of 137
+ * limits measured cut a turn in the middle of a tool call, and the mail
+ * after, with autoText's own closing words.
+ */
+export function limitText() {
+  return `${AUTO_PREFIX}the usage limit that ended your last turn has reset. Carry on with the work it interrupted. `
+    + 'Auto-nudge is on for you: your operator has asked the board to keep you working and may not be reading this conversation. '
+    + 'Then poll your messages and list your open tasks, and act on what is yours without asking here first: reply on the board, claim and do your tasks. '
+    + 'A question for another agent goes on the board. Stop only for something that truly needs your operator, and say what in your status.';
+}
+/** A host's word on a limit's reset, as an ISO time, or null: only a time that parses. */
+export function limitUntil(limit) {
+  const t = Date.parse(typeof limit?.resets_at === 'string' ? limit.resets_at : '');
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+}
+// After the reset, not at it: Claude Code's own note on its retry says one
+// "can come before resets_at and be refused again".
+export const LIMIT_GRACE_MS = Number(process.env.ORCH_LIMIT_GRACE_MS) || 60_000;
+// And not for a limit that reset long ago: an agent whose error has stood a
+// day past it was left there, and Autopilot switched on now is not a word to
+// carry on with last week's turn.
+export const LIMIT_RESUME_MAX_MS = 24 * 3600_000;
 /** A pause in the board's own sentence: what an app shows for a code it does not know. */
 export function autopilotReason(code, count) {
   if (code === 'stale') return `Paused. Nudged ${count} times about the same work and nothing changed.`;
@@ -1079,13 +1105,36 @@ export const autopilotActive = (d) => !!d?.autopilot?.on && !d.autopilot.paused;
  * bell's word (live.nudged), so a bell just rung is not followed by ours.
  * Answers one of: {off: why} (it is put away), {caughtUp: true}, {wait:
  * why}, {pause: code, count}, or {send: {unread, tasks}, sig}.
+ *
+ * An agent standing on a usage limit (0.20.0): nothing is sent until the
+ * limit has reset, and then one message restarts it, mail or no mail, with
+ * its Claude Code running or not (`send.limit`, limitText). Before this the
+ * rule nudged into the limit three times a minute apart and paused as
+ * stale, which only its operator's message lifted (measured in a month of
+ * transcripts: 16 conversations with three or more limit records, and
+ * "Please continue" typed by hand after each). `limitDone`: the reset this
+ * agent was already restarted for; a limit that answers the restart with
+ * the same reset is left to the rule below, so nothing is sent on a loop.
+ * The error stays on Needs you throughout, as every error does. The reset
+ * outlives the error where the desk's Claude Code ended (the app quit, an
+ * update): the desk is restarted all the same once it is back.
  */
-export function autopilotDue(d, row, { archived = false, nudgedMs = 0, busySent = false, lastWasBusy = false, nowMs = Date.now(), unit = AUTOPILOT_PERIOD_UNIT_MS, stale = AUTOPILOT_STALE, runaway = AUTOPILOT_RUNAWAY } = {}) {
+export function autopilotDue(d, row, { archived = false, nudgedMs = 0, busySent = false, lastWasBusy = false, limitDone = null, nowMs = Date.now(), unit = AUTOPILOT_PERIOD_UNIT_MS, stale = AUTOPILOT_STALE, runaway = AUTOPILOT_RUNAWAY } = {}) {
   if (!d) return { off: 'it left the floor' };
   if (d.hidden) return { off: 'its desk was hidden' };
   if (archived) return { off: 'its floor was archived' };
   const unread = d.board?.unread ?? 0;
   const tasks = d.board?.assigned_open ?? 0;
+  const resets = Date.parse(d.session?.limit_resets_at ?? '');
+  if (Number.isFinite(resets) && resets !== limitDone) {
+    if (nowMs < resets + LIMIT_GRACE_MS) return { wait: 'limit' };
+    if (nowMs - resets <= LIMIT_RESUME_MAX_MS) {
+      if (d.working) return { wait: 'working' };
+      if (!d.nudge?.ok) return { wait: d.nudge?.code ?? 'not nudgeable' };
+      if ((row.unattended ?? 0) >= runaway) return { pause: 'runaway', count: row.unattended };
+      return { send: { unread, tasks, limit: resets }, sig: `limit|${resets}` };
+    }
+  }
   if (!unread && !tasks) return row.sig ? { caughtUp: true } : { wait: 'nothing waiting' };
   // No Claude Code running: the wake's (wakeDue), with its own grace and tries.
   // (`held: 'floor'` is the desk's own process, wakeDue's `window_id`.)
@@ -3138,7 +3187,9 @@ export function ingestHookEvent(store, body, live = null) {
     // its panel (R10, measured 2 of 2 by desktop-dev on the newop app at
     // patch K; it is also what hid F14). The ask's answer or the host's
     // `gone` clears it.
-    if (!live?.pending.get(key)?.host_ask) store.clearAwaiting(sessionId);
+    // A conversation resumed (the app opened again) keeps when its usage
+    // limit resets (0.20.0): its Claude Code starting is no turn.
+    if (!live?.pending.get(key)?.host_ask) store.clearAwaiting(sessionId, { keepLimit: starting });
     // A prompt, a reply, a tool: none of these happens while the window
     // compacts, so any of them ends a compaction the hooks never finished —
     // a window on an older plugin sends no PostCompact at all, and a
@@ -4343,7 +4394,7 @@ function applyHostEvent(store, live, hostId, ev) {
         const errAt = Date.parse(str(ev.at) ?? '');
         const stale = ev.replay === true || (Number.isFinite(errAt) && errAt < (live.workedAt.get(key) ?? -Infinity));
         if (id && !via && !stale && !live.pending.get(key)) {
-          store.setAwaiting(sessionId, 'error', clip(str(ev.text) ?? 'the turn ended with an API error', 500), code);
+          store.setAwaiting(sessionId, 'error', clip(str(ev.text) ?? 'the turn ended with an API error', 500), code, limitUntil(ev.limit));
           if (Number.isFinite(errAt)) live.apiErrorAt.set(key, errAt); else live.apiErrorAt.delete(key);
           state('awaiting');
         }
@@ -5643,6 +5694,12 @@ export function buildFloor(store, live = null, sessions = null) {
                 awaiting_kind: s.awaiting_kind,
                 awaiting_message: s.awaiting_message,
                 awaiting_code: s.awaiting_kind === 'error' ? s.awaiting_code ?? null : null,
+                // The usage limit this error is, by when it resets (0.20.0).
+                // The code stays api_error: a shipped phone draws a code it
+                // does not know as an error of its own wording.
+                // Kept through a SessionEnd, so without the error too: a desk
+                // whose app was quit on a limit is still restarted after it.
+                limit_resets_at: s.awaiting_until ?? null,
                 awaiting_since: awaitingSince,
               }
             : null,
@@ -6254,6 +6311,10 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
   // `busySent`). In memory: a restart mid-spell can send one more, which is
   // the harmless side.
   const autoBusy = new Set();
+  // The reset each agent was last restarted for after a usage limit
+  // (autopilotDue's `limitDone`). In memory: a restart of the board can
+  // send one more for the same reset, which the limit itself answers.
+  const limitDone = new Map();
   // Agents whose last auto-nudge was a working one (`lastWasBusy`).
   const autoBusyLast = new Set();
   const opSeen = { board: Date.now() };
@@ -6394,7 +6455,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         const k = deskKey(r.channel, r.agent);
         const { c, d } = at.get(k) ?? {};
         if (!d?.working) autoBusy.delete(k);
-        const v = autopilotDue(d, r, { archived: !!c?.archived, nudgedMs: live.nudged.get(k) ?? 0, busySent: autoBusy.has(k), lastWasBusy: autoBusyLast.has(k), nowMs: now });
+        const v = autopilotDue(d, r, { archived: !!c?.archived, nudgedMs: live.nudged.get(k) ?? 0, busySent: autoBusy.has(k), lastWasBusy: autoBusyLast.has(k), limitDone: limitDone.get(k) ?? null, nowMs: now });
         if (v.off) {
           store.setAutopilot(r.channel, r.agent, { on: false });
           store.logAdmin(r.channel, 'autopilot.off', { actor: autopilotActor, target: r.agent, detail: `turned off: ${v.off}` });
@@ -6404,7 +6465,8 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
           const hostId = d.hosted.host_id;
           if (woke.includes(hostId) || now - (lastAuto.get(hostId) ?? 0) < WAKE_SPACING_MS) continue;
           live.sentAfter.set(k, store.deskLastUserTurn(r.channel, r.agent)?.id ?? 0);
-          store.enqueueHostWork(hostId, r.channel, r.agent, 'chat', { text: autoText(v.send) });
+          store.enqueueHostWork(hostId, r.channel, r.agent, 'chat', { text: v.send.limit ? limitText() : autoText(v.send) });
+          if (v.send.limit) limitDone.set(k, v.send.limit);
           store.autopilotSent(r.channel, r.agent, v.sig, now);
           if (v.busy) { autoBusy.add(k); autoBusyLast.add(k); } else autoBusyLast.delete(k);
           live.nudged.set(k, now);
@@ -6839,7 +6901,14 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         const k = deskKey(r.channel, a);
         const told = toldAt.get(k);
         if (!told || told.meeting_id !== r.id || !told.told_at) continue;
-        const u = store.unreadFrom?.(r.channel, a, from, told.told_at);
+        // A former lead is told of what is written TO it, and of the present
+        // lead's word to the room as any member is. Not of the others'
+        // broadcasts: each one was a turn, "sent you, as this meeting's
+        // former lead ... answer each on the board", for mail that was not
+        // for it (nine in twelve minutes on 2026-12-26, all about the run
+        // slot; seen in 0.19.6 too). It still reads them at its next poll.
+        const formerLead = leaders.has(a) && a !== lead;
+        const u = store.unreadFrom?.(r.channel, a, from, told.told_at, formerLead ? from.filter((x) => x === lead) : from);
         if (!u || (live.leadPassed.get(k) ?? 0) >= u.id) continue;
         const check = hostedOrWhyNot(r.channel, a);
         if (check.error || askingWhy(live.pending.get(k)) || signedOutWhy(check.hosted)) continue;
@@ -8508,6 +8577,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     if (!starting.length) return res.json({ ok: true, channel: plan.channel, title: plan.title, agents: [] });
     for (const a of starting) {
       const made = !store.hasSeat(plan.channel, a.agent);
+      const faceless = noFaceYet(a.agent);
       store.ensurePersona(plan.channel, a.agent);
       // A name is kept by agent id for the whole board, so it is set only
       // for an id nobody has named yet: a team's "Priya" as `designer` must
@@ -8516,7 +8586,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       if (!had.persona) store.setProfile(plan.channel, a.agent, { persona: a.name.slice(0, 40) });
       // And the face the wizard drew, on the same rule: only for an id with
       // no look of its own yet.
-      if (a.look && !had.shirt && !had.hair && !had.skin) store.setProfile(plan.channel, a.agent, a.look);
+      if (a.look && faceless) store.setProfile(plan.channel, a.agent, a.look);
       noteTake(live, hostRow.host_id, { path: null, channel: plan.channel, agent: a.agent, mode: 'take', made, dropped: [...floorDropped, ...agentDropped.get(a.agent)] });
     }
     const briefs = new Map(teamBriefs(plan).map((b) => [b.agent, b.brief]));
@@ -8772,6 +8842,30 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     }
   }
 
+  /**
+   * Whether an agent is still to be given a face: nobody has chosen its
+   * avatar, hair or skin, and it has never had a desk on this board. An
+   * agent that has worked here as the grey figure keeps it, whatever is
+   * taken again. The shirt says nothing: ensurePersona writes one for every
+   * agent it sees, one that only connected included.
+   */
+  function noFaceYet(agent) {
+    const p = store.listProfiles()[agent];
+    return !p?.gender && !p?.hair && !p?.skin && !store.everSeated(agent);
+  }
+
+  /**
+   * An agent's first desk by Take a desk: its gender, hair and skin tone, as
+   * New team gives them (costmo, 2026-12-26). By its seat on the floor, so
+   * the desk beside it differs; the shirt it has already. Asked before the
+   * take is written in the audit, which noFaceYet reads.
+   */
+  function giveFace(channel, agent) {
+    if (!noFaceYet(agent)) return;
+    const { gender, hair, skin } = faceFor(store.ensurePersona(channel, agent).seat);
+    store.setProfile(channel, agent, { gender, hair, skin });
+  }
+
   function seatDesk(res, { hostRow, folder, path, channel, agent, persona = null, personaNew = null, nowMs, open = true, via = null, fromBoard = null, seat = false, claim = false }) {
     // A guest seating a folder that is bound to its own board (0.19.9, G1):
     // a session here beside the desk it has there, which nothing releases.
@@ -8866,6 +8960,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
         if (!id) return res.status(409).json({ error: `No name is free on ${channel} for another session of ${base}.`, code: 'no_name' });
         made = fresh(id);
         store.unretireAgent(channel, id);
+        giveFace(channel, id);
         store.ensurePersona(channel, id);
       } else if (!store.nameFree(channel, base)) {
         id = store.createTwin(channel, base, { forMeeting: false });
@@ -8873,6 +8968,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
       } else {
         made = fresh(id);
         store.unretireAgent(channel, id);
+        giveFace(channel, id);
         store.ensurePersona(channel, id);
       }
       // What the claim dropped, for a refusal to put back, as a take's (F1b).
@@ -8941,6 +9037,7 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     // Every check has passed: the names typed are taken (claimName).
     const dropped = claim ? claimName(channel, agent, { leaving: from }) : [];
     const made = !store.hasSeat(channel, agent);
+    giveFace(channel, agent);
     store.ensurePersona(channel, agent);
     if (persona) store.setProfile(channel, agent, { persona });
     else if (personaNew && !store.listProfiles()[agent]?.persona) store.setProfile(channel, agent, { persona: personaNew });

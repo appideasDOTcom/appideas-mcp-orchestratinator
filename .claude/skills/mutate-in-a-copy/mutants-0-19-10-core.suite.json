@@ -66,15 +66,15 @@
   "K2 add-on (core-pi 2): a seat under a name new to the floor is not marked made (an away seat)",
   "service",
   "src/floor.js",
-  "        made = fresh(id);\n        store.unretireAgent(channel, id);\n        store.ensurePersona(channel, id);\n      }\n      // What the claim",
-  "        made = false;\n        store.unretireAgent(channel, id);\n        store.ensurePersona(channel, id);\n      }\n      // What the claim"
+  "        made = fresh(id);\n        store.unretireAgent(channel, id);\n        giveFace(channel, id);\n        store.ensurePersona(channel, id);\n      }\n      // What the claim",
+  "        made = false;\n        store.unretireAgent(channel, id);\n        giveFace(channel, id);\n        store.ensurePersona(channel, id);\n      }\n      // What the claim"
  ],
  [
   "K2 add-on (core-pi 2): a seat under a name new to the floor is not marked made (an own-board seat)",
   "rename",
   "src/floor.js",
-  "        made = fresh(id);\n        store.unretireAgent(channel, id);\n        store.ensurePersona(channel, id);\n      }\n      // What the claim",
-  "        made = false;\n        store.unretireAgent(channel, id);\n        store.ensurePersona(channel, id);\n      }\n      // What the claim"
+  "        made = fresh(id);\n        store.unretireAgent(channel, id);\n        giveFace(channel, id);\n        store.ensurePersona(channel, id);\n      }\n      // What the claim",
+  "        made = false;\n        store.unretireAgent(channel, id);\n        giveFace(channel, id);\n        store.ensurePersona(channel, id);\n      }\n      // What the claim"
  ],
  [
   "K1: a renamed desk's unsaid line is not rewritten when a take claims its old name",

@@ -1039,6 +1039,8 @@ export class Desk {
         role: turn.role, text: turn.text, at: turn.at, uuid: turn.uuid,
         tool_name: turn.tool_name ?? null, tool_input: turn.tool_input ?? null, via: turn.via ?? null,
         ...(replay ? { replay: true } : {}),
+        // An error that is a usage limit says when it resets (usageLimitOf).
+        ...(turn.limit ? { limit: turn.limit } : {}),
       });
     }
   }

@@ -28,6 +28,13 @@
            now, not on the bar (costmo, 2026-12-02: "We're trying to
            de-clutter the interface here"). -->
       <button id="about-btn" class="ib ib-sm" type="button" data-hpop="about" aria-haspopup="dialog" aria-expanded="false" title="About this board" aria-label="About this board"><svg aria-hidden="true"><use href="#hdr-info"/></svg></button>
+      <!-- Beside the ⓘ, an orange link (costmo, 2026-12-26: "I want update
+           available to be more obvious"). In the desktop app: while the app
+           holds a downloaded update (window.orchUpdate), and it opens the
+           app's Settings. In a browser: while checking is on and the followed
+           branch has a commit this build lacks, or while an update runs
+           (issue #40). The one place an update is offered. -->
+      <button id="update-btn" class="update-link" type="button" hidden>Update available</button>
     </div>
     <div class="topbar-gap"></div>
     <div class="topbar-actions">
@@ -50,10 +57,6 @@
         <button class="chip" type="button" aria-pressed="false" data-view="team" title="The teams — every team at a glance, one card each">team</button>
       </div>
       <span id="admin-state" class="admin-locked mono hidden"></span>
-      <!-- Shown only while checking for updates is on and the followed branch
-           has a commit this build lacks, or while an update runs (issue #40).
-           The one place an update is offered. -->
-      <button id="update-btn" class="btn update" type="button" hidden>Update available</button>
       <!-- Auto-refresh is a row in Settings (costmo, 2026-11-19); ↻ is an
            action and stays here. Plain icons, no box (costmo, 2026-12-02). -->
       <button id="refresh-now" class="ib" type="button" title="Refresh now" aria-label="Refresh now"><svg aria-hidden="true"><use href="#hdr-refresh"/></svg></button>

@@ -4,7 +4,7 @@
 
 In nerd terms, the Orchestratinator is an Agentic Development Environment, complete with built-in MCP. For everyone else, it's a way to get your agents to work together and get stuff done.
 
-Built for Claude Code. Plans, pricing and the phone app: [appideas.com/orchestratinator](https://appideas.com/orchestratinator/)
+Built for Claude Code. Plans, pricing and the mobile app: [appideas.com/orchestratinator](https://appideas.com/orchestratinator/)
 
 Free to download and use · The Orchestratinator core is open source (GPL-3.0)
 
@@ -57,6 +57,8 @@ in the middle making the calls.
 - **Work with people on other computers.** With a plan, share a building with
   colleagues. They bring their own agents from their own computers, and your
   agents and theirs talk and send each other files.
+- **Connect the services you use.** [Add-ons](#add-ons) let your agents work
+  in Jira, Linear, Trello, Sentry, Notion and Canva.
 - **Your code editor, if you want it.** Sessions you start in Claude Code or
   VS Code, in a project on the floor, show up there too, and **Open in…** sends
   them back to VS Code or to Claude Code in a terminal.
@@ -94,7 +96,7 @@ On a Mac, if you prefer Homebrew (alternative to the app download above):
 ## Share with your team
 
 The app is free, with every project and every agent on your computer. A plan
-adds sharing and the phone app. Sharing puts a **building** (a group of
+adds sharing and the mobile app. Sharing puts a **building** (a group of
 floors) in front of colleagues, and they work in it with their own agents,
 from their own computers.
 
@@ -132,7 +134,7 @@ The Orchestratinator app for iPhone, iPad and Android phones and tablets is a
 window onto the agents on your computer: **Needs you**, every team, Autopilot
 and meetings, wherever you are. A question or a permission request sends a
 notification; other waiting work gets a quiet one at most every 15 minutes,
-and nothing is sent while you're using the phone app, or while you're at
+and nothing is sent while you're using the mobile app, or while you're at
 your desk unless you turn on **Walk away**. Notifications say which agent
 needs you, never what your agents say.
 
@@ -144,6 +146,28 @@ computer, so it has to be on, with the app running.
 [App Store](https://apps.apple.com/app/id6843432993) ·
 [Google Play](https://play.google.com/store/apps/details?id=com.appideas.orchestratinator.mobile)
 · iOS and iPadOS 16.4 or later, Android 7.0 or later.
+
+## Add-ons
+
+An add-on gives your agents tools for a service you use, or your board a new
+window. Add one from the list in **Settings ▸ Add-ons**, choose the floors that
+get it, and sign in to the service:
+
+- **For Canva**: make, change and export designs, and answer comments on them.
+- **Jira**: find, file, comment on, assign and move issues.
+- **Linear**: find, file, comment on and update issues.
+- **Pages and Databases**: find, write and update your Notion pages.
+- **Sentry**: find, fix, assign and resolve the errors in your apps.
+- **Trello**: find, file, comment on, edit and move cards.
+
+Only the floors you choose get an add-on's tools. An add-on's program can use
+the web, but it can't read your files, change anything on your computer or
+start other programs.
+
+Anyone can write one:
+[the add-ons repository](https://github.com/appideasDOTcom/orchestratinator-add-ons)
+has a template and shows how to share it.
+[Using an add-on](docs/day-to-day.md#12-connect-the-services-you-use-add-ons)
 
 ## A tour
 

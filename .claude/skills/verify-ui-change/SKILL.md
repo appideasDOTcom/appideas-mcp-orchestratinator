@@ -478,8 +478,8 @@ PORT=8945 CDP=9285 .claude/skills/verify-ui-change/run-check-meeting-box.sh "$PW
 
 It opens real meeting windows from the selection toolbar and reads: the box
 from the click and one box throughout; three to a row, the box's edge and
-both placards with their words measured on their plates; an envelope
-leaving a boxed desk from where it is drawn; a second meeting stacked
+both placards with their words measured on their plates; that no envelope
+is drawn for a message (0.20.0); a second meeting stacked
 under the first; a desk brought back; End pressed in a selecting room; the
 building (boxes side by side in the one row, "End" around one desk, a real
 press that does not ride to the floor, a press on the box's carpet that
@@ -1037,7 +1037,8 @@ review of PR #55 (Info 4):
   `check-pop-foot.mjs` still print the old form, and their runners match
   it; change both together if either is put through the mutant runner.
 - **Something on the page for a second is caught by an observer, not a
-  poll.** An envelope lives 1.4 s at most and goes with any redraw of its
+  poll.** (The envelope this was learned on was removed in 0.20.0; the
+  method stands.) An envelope lived 1.4 s at most and went with any redraw of its
   room. The step that reads where one leaves from (Info 6: under the
   room's line, not a band above the desk) first polled for
   `.envelope animateMotion` every 50 ms, and on an unmutated page read
@@ -2336,6 +2337,8 @@ A first-run screen is checked in first-run order, by pressing the page's
 own controls. The other half of "never stuck" is a state that comes back
 after success: give such a screen a row where what it found goes away.
 
+Since 0.20.0 it also holds each desk's drawn face against the one its wizard row
+had (`mutants-0-20-0-face.page.json`).
 Mutants: `mutants-team.page.json` (15, run against this check) and
 `mutants-team-guest.page.json` (the guest's +, run against
 `run-check-guest.sh`). Two page batches at once each need their own
@@ -2603,7 +2606,7 @@ all read as product faults:
 
 - **app.js polls nothing in a hidden tab** (`tick()` returns on
   `document.hidden`), so `/api/state` is never asked there. Only the floor's
-  own poll runs (`/api/floor` and the `/api/activity` it fetches with it).
+  own poll runs (`/api/floor`; until 0.20.0 also `/api/activity`).
 - **Chrome throttles a hidden tab's timers**, and under load it can hold them
   for tens of seconds. check-relayed's task-397 rows counted polls on such a
   tab: 4 of 6 alone runs passed, with reds like "0 polls in 10 s" and a page

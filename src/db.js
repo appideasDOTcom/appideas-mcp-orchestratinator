@@ -504,6 +504,17 @@ export function openDb(path) {
   // is not an error, and on an error from a board or host before this.
   addColumn(db, 'turns', 'code', 'TEXT');
   addColumn(db, 'agent_sessions', 'awaiting_code', 'TEXT');
+  // When the usage limit a desk stands on resets, as an ISO time in UTC
+  // (0.20.0; the host reads it off Claude Code's record, usageLimitOf). Set
+  // with the error, and emptied by everything that ends the error because
+  // the desk went on (a turn starting, a prompt, a dismissal, a new
+  // session). NOT by endSession: quitting the app ends every Claude Code,
+  // and a limit waited out with the app closed, or across an update, is
+  // exactly the one Autopilot is there to restart (desktop-dev's walk of
+  // tree 1: quit at 10:51, reset at 10:52, started at 10:53, and the desk
+  // was never restarted). Not a SQLite time: it is Anthropic's clock, kept
+  // as it was sent.
+  addColumn(db, 'agent_sessions', 'awaiting_until', 'TEXT');
   // A Claude Code that ended by itself stopped being an error on 2026-12-01
   // (the `error` case in src/floor.js). What was filed before: the state is
   // dropped, an end somebody asked for (SIGTERM, 143) is taken out of the
@@ -976,8 +987,19 @@ export function openDb(path) {
   addColumn(db, 'agent_profile', 'hair', 'TEXT');
   addColumn(db, 'agent_profile', 'skin', 'TEXT');
   migrateShirts(db);
+  spellGenders(db);
 
   return db;
+}
+
+/**
+ * New team kept the wizard's own `m` and `f` until 0.20.0, and any value but
+ * male and female draws with no hair. Written as what they meant, so a team
+ * already made gets the avatars its operator was shown. At every start, and
+ * after a restore, since a backup from before then carries them.
+ */
+function spellGenders(db) {
+  db.prepare("UPDATE agent_profile SET gender = CASE gender WHEN 'm' THEN 'male' ELSE 'female' END WHERE gender IN ('m', 'f')").run();
 }
 
 /**
@@ -1573,7 +1595,7 @@ export function makeStore(db) {
     // been left, whose window its host closed (the `unbound` case in
     // src/floor.js says why they cannot be left open).
     endDeskSessions: db.prepare(
-      `UPDATE agent_sessions SET ended_at = datetime('now'), awaiting_kind = NULL, awaiting_message = NULL
+      `UPDATE agent_sessions SET ended_at = datetime('now'), awaiting_kind = NULL, awaiting_message = NULL, awaiting_until = NULL
         WHERE channel = ? AND agent = ? AND ended_at IS NULL`
     ),
     getSetting: db.prepare(`SELECT value, updated_at FROM settings WHERE key = ?`),
@@ -1675,6 +1697,9 @@ export function makeStore(db) {
     // in this meeting began (room_told.told_at): mail from the same agents
     // before it belongs to earlier meetings or none (0.17.15, QA's Info on
     // 0.17.14: a lead was told of 8 messages from earlier meetings).
+    // `@bfrom`: whose broadcasts count, a JSON array too. For most desks
+    // it is `@from`; for a former lead it is the present lead alone
+    // (0.20.0, passLeadMail).
     unreadFrom: db.prepare(
       `SELECT MAX(m.id) AS id, COUNT(m.id) AS n, group_concat(DISTINCT m.from_agent) AS senders
          FROM agents a
@@ -1682,7 +1707,8 @@ export function makeStore(db) {
            ON m.channel = a.channel AND m.id > a.poll_cursor
           AND m.created_at >= @after
           AND m.from_agent IN (SELECT value FROM json_each(@from))
-          AND (m.to_agent = a.agent OR (m.to_agent IS NULL AND (m.audience IS NULL OR instr(m.audience, ',' || a.agent || ',') > 0)))
+          AND (m.to_agent = a.agent OR (m.to_agent IS NULL AND m.from_agent IN (SELECT value FROM json_each(@bfrom))
+               AND (m.audience IS NULL OR instr(m.audience, ',' || a.agent || ',') > 0)))
         WHERE a.channel = @channel AND a.agent = @agent`
     ),
     // The oldest thing each agent has not read, and the oldest open task
@@ -1792,6 +1818,7 @@ export function makeStore(db) {
               -- the kind goes through one of these two statements, so a
               -- code never outlives its error.
               awaiting_code    = @code,
+              awaiting_until   = @until,
               -- One prompt announces itself twice under two different names —
               -- PermissionRequest, then a permission_prompt notification about
               -- six seconds later — and counting those as two waits restarted
@@ -1809,6 +1836,7 @@ export function makeStore(db) {
     clearAwaiting: db.prepare(
       `UPDATE agent_sessions
           SET awaiting_kind = NULL, awaiting_message = NULL, awaiting_since = NULL,
+              awaiting_until = CASE WHEN @keep THEN awaiting_until END,
               updated_at = datetime('now')
         WHERE session_id = @session_id`
     ),
@@ -1889,6 +1917,7 @@ export function makeStore(db) {
               -- the kind goes through one of these two statements, so a
               -- code never outlives its error.
               awaiting_code    = @code,
+              awaiting_until   = @until,
               -- One prompt announces itself twice under two different names —
               -- PermissionRequest, then a permission_prompt notification about
               -- six seconds later — and counting those as two waits restarted
@@ -1907,7 +1936,7 @@ export function makeStore(db) {
     ),
     clearDeskAwaiting: db.prepare(
       `UPDATE agent_sessions
-          SET awaiting_kind = NULL, awaiting_message = NULL, awaiting_since = NULL,
+          SET awaiting_kind = NULL, awaiting_message = NULL, awaiting_since = NULL, awaiting_until = NULL,
               updated_at = datetime('now')
         WHERE session_id = (SELECT session_id FROM agent_sessions
                              WHERE channel = @channel AND agent = @agent
@@ -1934,6 +1963,11 @@ export function makeStore(db) {
                                                      ORDER BY (ended_at IS NULL) DESC, updated_at DESC LIMIT 1)
                                 THEN datetime('now') ELSE updated_at END
         WHERE awaiting_kind = 'error' AND channel = @channel AND agent = @agent`
+    ),
+    // The limit a desk stood on, on every row of the desk, an ended one
+    // included (endSession keeps it): run with clearDeskError.
+    clearDeskLimit: db.prepare(
+      `UPDATE agent_sessions SET awaiting_until = NULL WHERE awaiting_until IS NOT NULL AND channel = @channel AND agent = @agent`
     ),
     endSession: db.prepare(
       `UPDATE agent_sessions
@@ -2019,7 +2053,7 @@ export function makeStore(db) {
       `SELECT session_id, channel, agent, cwd, transcript, model, permission_mode, git_branch,
               runner, pid, parent_session, effort, model_requested, effort_requested,
               compacting_since, compacting_trigger,
-              awaiting_kind, awaiting_message, awaiting_code, awaiting_since, ended_at, started_at, updated_at
+              awaiting_kind, awaiting_message, awaiting_code, awaiting_until, awaiting_since, ended_at, started_at, updated_at
          FROM agent_sessions
         -- A live session outranks an ended one whatever the clock says. A
         -- /clear ends one session and starts the next in the same second,
@@ -2180,6 +2214,13 @@ export function makeStore(db) {
       `SELECT session_id FROM agent_sessions
         WHERE channel = ? AND agent = ? AND parent_session IS NULL AND (cwd = ? OR rtrim(cwd, '/\\') = rtrim(?, '/\\'))
         ORDER BY updated_at DESC, started_at DESC LIMIT 1`
+    ),
+    // Whether an agent has had a desk on any floor (noFaceYet in
+    // src/floor.js): one a host has now, or one the audit remembers.
+    everSeated: db.prepare(
+      `SELECT 1 FROM hosted_desks WHERE agent = @agent
+       UNION ALL SELECT 1 FROM admin_events WHERE target = @agent AND action IN ('desk.take', 'desk.bound', 'desk.moved')
+       LIMIT 1`
     ),
     getShirt: db.prepare(`SELECT shirt FROM agent_profile WHERE agent = ?`),
     setShirtIfUnset: db.prepare(
@@ -3057,8 +3098,8 @@ export function makeStore(db) {
 
     // --- backup / restore -----------------------------------------------------
     dumpTable: (table) => tableInfo(table).selectAll.all(),
-    restoreBackup,
-    restoreFloor,
+    restoreBackup: (tables) => { const report = restoreBackup(tables); spellGenders(db); return report; },
+    restoreFloor: (...args) => { const report = restoreFloor(...args); spellGenders(db); return report; },
     /**
      * Take on names a legacy backup kept per desk — see applyBackup, which is
      * the only caller and holds the reasoning. A name already on this board
@@ -3263,8 +3304,8 @@ export function makeStore(db) {
       return p && p.trim() && p.trim().toLowerCase() !== String(agent).toLowerCase() ? `${p.trim()} (${agent})` : agent;
     },
     /** `after`: a datetime('now')-shaped time; only mail written at or after it counts. */
-    unreadFrom: (channel, agent, from, after) => {
-      const r = q.unreadFrom.get({ channel, agent, from: JSON.stringify(from), after: String(after ?? '') });
+    unreadFrom: (channel, agent, from, after, broadcastsFrom = from) => {
+      const r = q.unreadFrom.get({ channel, agent, from: JSON.stringify(from), bfrom: JSON.stringify(broadcastsFrom), after: String(after ?? '') });
       return r?.id ? { id: r.id, n: r.n, from: String(r.senders ?? '').split(',').filter(Boolean) } : null;
     },
     openMeeting: (id) => q.openMeeting.run(id).changes,
@@ -3460,13 +3501,14 @@ export function makeStore(db) {
     turnsInSessions: (channel, agent, sessions) =>
       q.turnsInSessions.get(channel, agent, JSON.stringify(sessions ?? [])),
     sessionsWithTurns: (channel, agent) => q.sessionsWithTurns.all(channel, agent).map((r) => r.session_id),
-    setAwaiting: (sessionId, kind, message = null, code = null) =>
-      q.setAwaiting.run({ session_id: sessionId, kind, message, code: kind === 'error' ? code : null }).changes,
-    clearAwaiting: (sessionId) => q.clearAwaiting.run({ session_id: sessionId }).changes,
+    /** `until`: when the usage limit this error is resets (ISO), or null. */
+    setAwaiting: (sessionId, kind, message = null, code = null, until = null) =>
+      q.setAwaiting.run({ session_id: sessionId, kind, message, code: kind === 'error' ? code : null, until: kind === 'error' ? until : null }).changes,
+    clearAwaiting: (sessionId, { keepLimit = false } = {}) => q.clearAwaiting.run({ session_id: sessionId, keep: keepLimit ? 1 : 0 }).changes,
     clearDeskAwaiting: (channel, agent) => q.clearDeskAwaiting.run({ channel, agent }).changes,
-    clearDeskError: (channel, agent) => q.clearDeskError.run({ channel, agent }).changes,
+    clearDeskError: (channel, agent) => { q.clearDeskLimit.run({ channel, agent }); return q.clearDeskError.run({ channel, agent }).changes; },
     setDeskAwaiting: (channel, agent, kind, message = null, code = null) =>
-      q.setDeskAwaiting.run({ channel, agent, kind, message, code: kind === 'error' ? code : null }).changes,
+      q.setDeskAwaiting.run({ channel, agent, kind, message, code: kind === 'error' ? code : null, until: null }).changes,
     endSession: (sessionId) => q.endSession.run({ session_id: sessionId }).changes,
     insertTurn: (t) =>
       n(q.insertTurn.run({
@@ -3541,6 +3583,8 @@ export function makeStore(db) {
     setProfile: (_channel, agent, { persona = null, gender = null, shirt = null, hair = null, skin = null } = {}) =>
       familyOf(agent).reduce((n, a) => n + q.upsertProfile.run({ agent: a, persona, gender, shirt, hair, skin }).changes, 0),
     ensurePersona,
+    /** Whether an agent has had a desk on this board, on any floor. */
+    everSeated: (agent) => !!q.everSeated.get({ agent }),
     /** Whether this floor has a seat for the agent: a desk the board draws. */
     hasSeat: (channel, agent) => !!q.getPersona.get(channel, agent),
     pruneTurns: (keep = TURN_RETENTION) => q.pruneTurns.run({ keep }).changes,

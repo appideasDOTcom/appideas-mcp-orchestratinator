@@ -161,3 +161,58 @@ line is "Keep your agents working". `autopilot` is the code name. Contract **`bo
   2 runs (so `autopilot-probe.sh` reproduces it): `/api/floor` read the
   desk `working: false` just after the nudge landed, mid-turn, and `true`
   4 s later. Nothing sent changed.
+
+## A usage limit is waited out, then the agent is restarted (0.20.0, 2026-12-26)
+
+costmo: "When a a rate limit is hit (for example, a 5 hour session limit or
+weekly token limit), autopilot should restart agents (and their work) after
+the time limit has passed."
+
+- **Measured first**, on a month of this Mac's transcripts (137 limit
+  records, Claude Code 2.1.332 to 2.1.358): every one is an
+  `isApiErrorMessage` record with `error: "rate_limit"` and the reset in
+  unix seconds, twice (`quotaLimits.resetsAt`,
+  `apiErrorParams.rate_limit_info.resetsAt`). The sentence has no date in
+  two of its three forms ("You've hit your 5-hour limit · resets 7:10pm
+  (America/Los_Angeles)", "…weekly limit · resets 2am", "…Fable limit ·
+  resets Dec 25 at 2am…"), so it is never parsed. One reset is shared by
+  every desk on the account. 38 of the 137 cut a turn in the middle of a
+  tool call.
+- **What happened before**: Autopilot nudged into the limit three times a
+  minute apart, each drew a new limit record, and it paused as stale, which
+  only the operator's message lifts. With no mail waiting it did nothing.
+  The transcripts show "Please continue" typed by hand after each.
+- **The rule** (`autopilotDue`, `limitText`): the host reads the reset off
+  the record (`usageLimitOf` in host/claude.js) and sends it with the error
+  turn (`limit`, never stored on the turn); the board keeps it with the
+  standing error (`agent_sessions.awaiting_until`, on the desk as
+  `session.limit_resets_at`). While it
+  stands, an agent on Autopilot is sent nothing until the reset plus
+  `LIMIT_GRACE_MS` (a minute: Claude Code's own note says a retry "can come
+  before resets_at and be refused again"). Then one chat restarts it, with
+  or without mail, running or not, not held to the interval. Once a reset
+  (`limitDone`, in memory), and not for one more than a day old.
+- **The reset outlives the error where the desk's Claude Code ended.**
+  Quitting the app, or an update, ends every Claude Code: SessionEnd empties
+  the error (`endSession`), and the SessionStart of the resume would have
+  emptied the reset (it is in `CLEARS_AWAITING`). Both were found on real
+  runs the same morning (desktop-dev's packaged walk: quit at 10:51, reset
+  10:52, started 10:53, never restarted; service-dev-2's scratch board for
+  the resume). So `endSession` keeps `awaiting_until`, a startup or resume
+  keeps it (`clearAwaiting`'s `keepLimit`), and what empties it is the desk
+  going on: a turn starting (`clearDeskError`, every row of the desk), a
+  prompt, a dismissal, `/clear`, a new conversation. `limit_resets_at` is
+  therefore read without `awaiting_kind`.
+- **This is a send with nothing waiting on the board**, which the rule above
+  ("nothing is sent on it alone") did not allow. It is his ruling for this
+  one case: the work a limit cut is the thing waiting.
+- **The error's code stays `api_error`** and the agent stays on Needs you:
+  a shipped phone draws an unknown code as its own error, and Autopilot
+  hides nobody. No pause code was added.
+- **Not built, on purpose**: a dismissal of the error from Needs you ends
+  the board's knowledge of the limit with it (a person's act); a desk with
+  Autopilot off is never restarted; a desk not running with mail waiting can
+  still be woken into its limit by the wake (`wakeDue`), as before.
+- **Not shown**: a real limit ending under it (it cannot be made without
+  spending one). The first real one is read in the host's and the board's
+  records.

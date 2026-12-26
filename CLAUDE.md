@@ -44,7 +44,7 @@ what a session here cost.
 | a question or a permission on the floor | `asks-and-notices.md`, `desk-process.md`, `rounds/0.17.5.md`; a begun answer across a restart `rounds/0.19.5.md` |
 | errors, "needs you", a desk's state, waiting, the freeze, several sessions in one folder | `mobile-board.md` ("not an error"), `rounds/0.17.6.md`, `rounds/0.17.7.md` |
 | nudges, the Needs you list | `mobile-board.md`, `rounds/0.17.4.md`, `rounds/0.17.5.md` |
-| Autopilot | `autopilot.md` |
+| Autopilot | `autopilot.md`; a usage limit waited out, and what empties its reset, `rounds/0.20.2.md` |
 | any route, field or code a phone reads | `mobile-board.md`; a send's `key` and what the gate does under load `rounds/0.19.6.md`; `words` on a turn with files and a room send's sender, by who asks, `rounds/0.19.11.md` |
 | what a page or phone polls, `src/changes.js`, `unread.js`, `feed.js` | `rounds/0.19.2.md` |
 | a page reloading itself, `isWorking`, a handoff kept over a restart, reading an old conversation | `rounds/0.19.3.md` |
@@ -53,7 +53,7 @@ what a session here cost.
 | the Needs you and Meetings windows | `rounds/0.17.7.md` |
 | add-ons: `src/addon*.js`, `host/addon*.js`, `src/ui/addon.*`, the Add-ons section of Settings | `add-ons.md`; what was read and what was not, `rounds/0.20.md`; a submission, another add-on: the **work-on-add-ons** skill; the public repository is agent orchestratinator-add-ons' |
 | archive, hide, empty desks, nameplates, select desks | `floor-and-desks.md`; New session and Model… for several `rounds/0.17.15.md`; Take a desk's proposed agent and NAME `rounds/0.19.9.md` |
-| the header and its popouts | `rounds/0.17.4.md`, `rounds/0.17.12.md` |
+| the header and its popouts | `rounds/0.17.4.md`, `rounds/0.17.12.md`; "Update available" `windows-and-settings.md` |
 | popouts, `hub.js`, floor tabs, `window.orchAttention`, Settings | `windows-and-settings.md` |
 | a dialog, `patchBody`, the chat box | `dialogs-and-chat-box.md` |
 | `readTranscript`, a field on a turn, subagents, History | `turns-and-history.md` |

@@ -39,7 +39,8 @@ Switch on **Autopilot** for one agent (on its nameplate card), a whole floor
 it for you. A message that lands while the agent is mid-task is nudged in at
 once, so a correction reaches it before it finishes the wrong thing. Nothing
 waiting, nothing sent. An agent that isn't running is started first, on the
-conversation it was in.
+conversation it was in. An agent stopped by a Claude usage limit is told to
+carry on once the limit has reset.
 
 <img src="images/autopilot.png" width="840" alt="The Autopilot sheet for web-team: Everyone on web-team switched on, and each agent set to nudge at most every 5 minutes">
 
@@ -105,7 +106,8 @@ had before the Orchestratinator, and **Sessions** on a desk reopens one.
 ## 9. Stay up to date
 
 The app updates itself: a new version installs when you restart it, or right
-away with **Restart to Update**. Running from source? See
+away with **Restart to Update**. When one is ready, **Update available** in the
+header opens **Settings**. Running from source? See
 [Keeping it current](run-from-source.md#keeping-it-current).
 
 ## 10. Share with your team
@@ -144,12 +146,36 @@ seat.
 
 A question or a permission request sends a notification, if nobody has
 answered it. Other waiting work gets a quiet one, at most every 15 minutes.
-Nothing is sent while you're at the desktop or have the phone app open, and a
+Nothing is sent while you're at the desktop or have the mobile app open, and a
 notification names the agent, never what it said. Leaving your desk for a
 while? Turn on **Walk away** in the desktop app's **Phones and tablets** menu,
 and the notifications come to the phone even while the desktop app is open.
 Your agents keep running on your computer, so it has to be on, with the app
 running; a sleeping computer shows as offline on the phone.
+
+## 12. Connect the services you use: add-ons
+
+**Settings ▸ Add-ons** lists add-ons that let your agents work in Jira, Linear,
+Trello, Sentry, Notion and Canva. Press **Add**, tick the floors that get it,
+and press **Add and sign in**. The service's own page opens in your browser,
+and the sign-in stays on your computer.
+
+<img src="images/add-ons.png" width="700" alt="Settings, Add-ons: Jira installed for web-team and switched on, and For Canva, Linear, Pages and Databases, Sentry and Trello, each with an Add button">
+
+Then ask any agent on those floors: *"Find the open issues about sign-in, and
+take the oldest one."*
+
+Everyday work, like finding an issue or filing one, doesn't stop to ask.
+Everything else asks you every time, whatever the agent's permission mode.
+For Canva, Linear, Pages and Databases, and Sentry stay off floors that have
+guests.
+
+**Check now** looks for new add-ons and updates. An update waits until you press
+**Update** on the add-on's card. The switch on the card turns the add-on off,
+and **Settings ▸ Remove** takes it away, with its sign-in.
+
+You can also add one of your own: drop its folder or zip at the foot of the
+page. Its tools follow each agent's permission mode.
 
 ## Your editor, if you want it
 

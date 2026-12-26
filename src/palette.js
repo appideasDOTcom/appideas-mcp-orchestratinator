@@ -80,5 +80,19 @@ export const SKINS = [
 export const DEFAULT_HAIR = HAIRS[HAIRS.length - 1];
 export const DEFAULT_SKIN = SKINS[0];
 
+/**
+ * The face a new agent is given: the wizard's, row by row (teamLook in
+ * src/ui/team.js, held to this one by test:floor), and Take a desk's by the
+ * agent's seat, so neighbours differ. Never the placeholder grey, and never
+ * neutral, which has no hair.
+ */
+const FACE_SHIRT = ['#7aa2ff', '#b39bfa', '#6cc48a', '#e8b339', '#f08a80', '#64c4c4'];
+const FACE_HAIR = ['#5a4130', '#9a6a3f', '#b1583a', '#d9a441', '#7a4f33', '#e8c99b'];
+const FACE_SKIN = ['#d5ab88', '#f7dece', '#af7e57', '#f3d2a2', '#7c533e', '#f7dece'];
+export const faceFor = (i) => ({
+  gender: i % 2 ? 'female' : 'male',
+  shirt: FACE_SHIRT[i % 6], hair: FACE_HAIR[(i * 2 + 1) % 6], skin: FACE_SKIN[(i * 5 + 2) % 6],
+});
+
 /** What the browser is sent, and what the endpoint checks against. */
 export const PALETTE = { shirt: SHIRTS, hair: HAIRS, skin: SKINS };

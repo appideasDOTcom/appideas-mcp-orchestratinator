@@ -708,9 +708,13 @@ pre.raw {
 /* ---------- settings ---------- */
 
 /* The header's Update button (issue #40): the one place an update is offered. */
-.btn.update { border-color: var(--accent); color: var(--accent); font-weight: 600; }
-.btn.update.busy { border-color: var(--busy); color: var(--busy); }
-.btn.update[hidden] { display: none; }
+/* The header's update link, beside the ⓘ. --attention-ink is the orange that
+   reads as words on both themes (5.02:1 on white). */
+.update-link { border: 0; background: none; padding: 0 2px; margin-left: 4px; cursor: pointer; white-space: nowrap;
+  font: 600 13px var(--sans); color: var(--attention-ink); text-decoration: underline; text-underline-offset: 2px; }
+.update-link:hover { color: color-mix(in srgb, var(--attention-ink) 80%, var(--text)); }
+.update-link:focus-visible { outline: 2px solid var(--attention-ink); outline-offset: 2px; border-radius: 3px; }
+.update-link[hidden] { display: none; }
 .set-updates .set-h { margin-bottom: 6px; }
 .set-check { display: flex; gap: 8px; align-items: baseline; margin-top: 10px; font-size: 12.5px; }
 .set-check input { accent-color: var(--accent); }
@@ -1305,8 +1309,6 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
 @keyframes needsPulse { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .needsDot { animation: none; } }
 
-.envBody { fill: var(--surface); stroke: var(--accent); }
-.envFlap { fill: none; stroke: var(--accent); stroke-width: 1.2; }
 
 /* ─── the queue ─── */
 .q-empty { color: var(--muted); font-size: 12.5px; padding: 10px 2px; }
@@ -1758,6 +1760,18 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
      the building centres itself with auto margins, which stretch ignores. */
   .floor-body > .rooms { width: 100%; }
   .deskpanel { flex: 1 1 auto; width: 100%; max-height: 60vh; }
+}
+/* Beside the rooms, a desk's panel sticks under the floor's head, as the head
+   does under the top bar: a desk pressed below the fold opened its chat off
+   the top of the window (costmo, 0.20.0). Never taller than what is left
+   under the head, so the chat box and Send stay in the window. A popout and a
+   meeting's window lay their own panel out. */
+@media (min-width: 901px) {
+  body:not(.popout) .floor-body > .deskpanel {
+    --stick: calc(var(--topbar-h, 0px) + var(--floorhead-h, 0px) + 14px);
+    position: sticky; top: var(--stick);
+    max-height: min(74vh, calc(100vh - var(--stick) - 14px));
+  }
 }
 /* Invisible, but the reason a whole desk is clickable and not just its pixels. */
 .deskHit { fill: transparent; pointer-events: all; }

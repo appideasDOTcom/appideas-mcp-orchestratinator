@@ -53,7 +53,7 @@ connects to the service.
   sharing needs, and how much traffic each computer relayed each month,
   never what it was. Its
   access keys are stored only as SHA-256 hashes.
-- **A phone holds one key, and no other secret.** The phone app stores one device
+- **A phone holds one key, and no other secret.** The mobile app stores one device
   key in the iOS Keychain or Android Keystore. It holds no agents, code or
   conversations: it reads them from your computer while it is open. Its key
   reaches only what you can reach yourself, and **Remove** in the desktop app (or

@@ -2072,7 +2072,8 @@ export async function readTranscript(path, { after = 0, via = null } = {}) {
     // reads it as what it is.
     if (d.isApiErrorMessage) {
       const text = signedOutText(textOf(content), d.error);
-      if (text.trim()) turns.push({ role: 'error', text, at, uuid, ...(via ? { via } : {}) });
+      const limit = usageLimitOf(d);
+      if (text.trim()) turns.push({ role: 'error', text, at, uuid, ...(via ? { via } : {}), ...(limit ? { limit } : {}) });
       continue;
     }
     // Nor is any other record Claude Code writes itself under the model
@@ -2142,6 +2143,26 @@ const subagentFirstSeen = new Map();
  * isApiErrorMessage, `error: "authentication_failed"`, text "Not logged in ·
  * Please run /login". The board says it the same way (src/floor.js).
  */
+/**
+ * A usage limit's reset, off the record Claude Code writes when a turn ends
+ * on one: `{ resets_at: <ISO>, type }`, or null for any other error.
+ * Measured 2026-12-26 on 137 such records in a month of transcripts here
+ * (2.1.332 to 2.1.358; the 5-hour, the weekly and one model's limit): every
+ * one has `error: "rate_limit"` and the reset in unix seconds, twice, in
+ * `quotaLimits.resetsAt` and `apiErrorParams.rate_limit_info.resetsAt`, and
+ * the two agree. The sentence ("You've hit your 5-hour limit · resets 7:10pm
+ * (America/Los_Angeles)") has no date in two of its three forms, so it is
+ * never parsed. The board's Autopilot waits for this time (autopilotDue).
+ */
+export function usageLimitOf(d) {
+  if (d?.error !== 'rate_limit') return null;
+  const info = d.quotaLimits ?? d.apiErrorParams?.rate_limit_info ?? null;
+  const s = Number(info?.resetsAt ?? d.apiErrorParams?.rate_limit_info?.resetsAt);
+  if (!Number.isFinite(s) || s <= 0) return null;
+  const type = info?.rateLimitType ?? d.apiErrorParams?.rate_limit_info?.rateLimitType;
+  return { resets_at: new Date(s * 1000).toISOString(), type: typeof type === 'string' ? type : null };
+}
+
 export const SIGNED_OUT_WORDS = 'Not logged in: Claude Code is signed out on this machine. Press Sign in on this desk to sign in again.';
 export function signedOutText(text, code = null) {
   return code === 'authentication_failed' || /^\s*Not logged in\b/i.test(String(text ?? '')) ? SIGNED_OUT_WORDS : text;

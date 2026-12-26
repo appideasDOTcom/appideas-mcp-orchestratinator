@@ -11,6 +11,7 @@
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { limitText, limitUntil, LIMIT_GRACE_MS, LIMIT_RESUME_MAX_MS } from '../src/floor.js';
 import { autopilotDue, autopilotOf, autopilotReason, autoText, AUTO_PREFIX, AUTOPILOT_PERIODS, AUTOPILOT_DEFAULT_S, markAutopilot, markNudges, markNeeds, fromOf, operatorAct } from '../src/floor.js';
 
 const PROTOCOL = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).protocol;
@@ -36,7 +37,7 @@ const rmDb = (p) => { for (const ext of ['', '-wal', '-shm']) { try { rmSync(p +
 const startServer = (more = {}) => spawn('node', ['src/server.js'], {
   env: {
     ...process.env, PORT: String(PORT), DB_PATH, ORCH_AUTH_TOKEN: KEY, ORCH_AUTH_MODE: 'enforce',
-    ORCH_FLOOR_TICK_MS: '250', ORCH_AUTOPILOT_UNIT_MS: String(UNIT), ORCH_WAKE_SPACING_MS: '0', ORCH_AUTOPILOT_RUNAWAY: '5', ...more,
+    ORCH_FLOOR_TICK_MS: '250', ORCH_AUTOPILOT_UNIT_MS: String(UNIT), ORCH_WAKE_SPACING_MS: '0', ORCH_AUTOPILOT_RUNAWAY: '5', ORCH_LIMIT_GRACE_MS: '300', ...more,
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -118,6 +119,32 @@ console.log('auto-nudge: the rule, pure');
   eq(due(d(), row({ last_ms: 1, sig: '7|0', sig_count: 3 })), { pause: 'stale', count: 3 }, 'nudged 3 times for the same work: paused, stale');
   eq(!!due(d({ board: { unread: 2, assigned_open: 0, unread_max_id: 8 } }), row({ last_ms: 1, sig: '7|0', sig_count: 3 })).send, true, 'new work is not stale');
   eq(due(d(), row({ last_ms: 1, unattended: 50 })), { pause: 'runaway', count: 50 }, '50 nudges without its operator: paused, runaway');
+  // A usage limit (0.20.0, costmo: "autopilot should restart agents (and their
+  // work) after the time limit has passed").
+  {
+    const NOW = 1_000_000;
+    const lim = (ms, more = {}) => d({ session: { awaiting_kind: 'error', awaiting_code: 'api_error', limit_resets_at: new Date(ms).toISOString() }, ...more });
+    const none = { board: { unread: 0, assigned_open: 0 } };
+    eq([due(lim(NOW + 3_600_000), row()).wait, due(lim(NOW + 3_600_000, none), row()).wait, due(lim(NOW - LIMIT_GRACE_MS + 1000), row()).wait], ['limit', 'limit', 'limit'],
+      'standing on a usage limit, nothing is sent until it has reset and the grace after it: with mail waiting, with none');
+    eq(due(lim(NOW + 3_600_000), row({ last_ms: 1, sig: '7|0', sig_count: 3 })).wait, 'limit', 'and it is not paused as stale meanwhile');
+    eq([due(lim(NOW - LIMIT_GRACE_MS), row({ last_ms: NOW - 1000 })), due(lim(NOW - LIMIT_GRACE_MS, none), row())],
+      [{ send: { unread: 1, tasks: 0, limit: NOW - LIMIT_GRACE_MS }, sig: `limit|${NOW - LIMIT_GRACE_MS}` }, { send: { unread: 0, tasks: 0, limit: NOW - LIMIT_GRACE_MS }, sig: `limit|${NOW - LIMIT_GRACE_MS}` }],
+      'once it has reset the agent is restarted: not held to the interval, and with no mail waiting too');
+    eq(!!due(lim(NOW - LIMIT_GRACE_MS, { hosted: { window_open: false, host_id: 'h' } }), row()).send?.limit, true, 'with its Claude Code not running too: the message starts it');
+    eq([due(lim(NOW - LIMIT_GRACE_MS, { working: true }), row()).wait, due(lim(NOW - LIMIT_GRACE_MS, { nudge: { ok: false, code: 'asking' } }), row()).wait, due(lim(NOW - LIMIT_GRACE_MS), row({ unattended: 50 }))],
+      ['working', 'asking', { pause: 'runaway', count: 50 }], 'not while it works or asks, and the runaway guard holds');
+    eq([due(lim(NOW - LIMIT_GRACE_MS, none), row(), { limitDone: NOW - LIMIT_GRACE_MS }).wait, due(lim(NOW - LIMIT_GRACE_MS), row({ last_ms: NOW - 1000 }), { limitDone: NOW - LIMIT_GRACE_MS }).wait],
+      ['nothing waiting', 'interval'], 'restarted once for a reset: a limit that answers with the same reset is left to the rule as it was');
+    eq(due(lim(NOW + 60_000, none), row(), { limitDone: NOW - LIMIT_GRACE_MS }).wait, 'limit', 'a limit with a new reset is waited out again');
+    eq(due(lim(-LIMIT_RESUME_MAX_MS, none), row()).wait, 'nothing waiting', 'a limit that reset more than a day ago restarts nothing');
+    eq(due(d({ session: { awaiting_kind: 'error', awaiting_code: 'api_error', limit_resets_at: null }, ...none }), row()).wait, 'nothing waiting', 'an error that is no limit is nothing to it');
+    eq([due(d({ session: { awaiting_kind: null, limit_resets_at: new Date(NOW + 60_000).toISOString() } }), row()).wait, !!due(d({ session: { awaiting_kind: null, limit_resets_at: new Date(NOW - LIMIT_GRACE_MS).toISOString() }, ...none }), row()).send?.limit],
+      ['limit', true], 'a limit whose Claude Code ended meanwhile (the app quit) is still waited out and restarted: the reset is kept without the error');
+    eq([limitUntil({ resets_at: '2026-12-26T10:00:00.000Z' }), limitUntil({ resets_at: 'soon' }), limitUntil(null), limitUntil({ resets_at: 1798279200 })], ['2026-12-26T10:00:00.000Z', null, null, null], 'a host\'s word on the reset is kept only as a time that parses');
+    eq([fromOf({ role: 'user', text: limitText() }).nudge, limitText().startsWith('nudge — auto-nudge: the usage limit that ended your last turn has reset. Carry on with the work it interrupted. '), /may not be reading this conversation/.test(limitText()), /poll your messages and list your open tasks/.test(limitText())],
+      ['autopilot', true, true, true], 'the restart is Autopilot\'s own nudge: the work first, then the mail');
+  }
   // Who is the operator present (operatorSeen's rule, 0.17.4, QA's carry-over I5/I10).
   {
     const r = (method, path, relay = null) => ({ method, path, relay });
@@ -496,6 +523,68 @@ try {
   }
   eq(times.length >= 2 && times[1].got, [1, 1], 'the first two auto-nudges on one host go one to each agent due, not both to the first in the table');
   assert(times.length >= 2 && times[1].at - times[0].at >= 1800, `and the second waits out the host's spacing (${times.length >= 2 ? times[1].at - times[0].at : '?'} ms apart, 2000 set)`);
+
+  console.log('\na usage limit: nothing sent until it resets, then the agent is restarted (0.20.0)');
+  {
+    await auto({ channel: CH, on: false });
+    for (const a of ['ava', 'ben', 'cal', 'dot', 'eve']) await readAll(a);
+    await drain();
+    const limits = (a) => (sent.get(a) ?? []).filter((t) => t === limitText()).length;
+    const hit = (a, ms) => hostEvent({ type: 'turn', channel: CH, agent: a, session_id: `sdk-${a}`, role: 'error', text: 'You\'ve hit your 5-hour limit · resets 7:10pm (America/Los_Angeles)', at: new Date().toISOString(), uuid: `lim-${a}-${ms}`, limit: { resets_at: new Date(Date.now() + ms).toISOString(), type: 'five_hour' } });
+    await hook('eve', 'SessionStart'); await hook('cal', 'SessionStart');
+    await auto({ channel: CH, agents: ['eve', 'cal'], on: true, period: 60 });
+    const c0 = count('eve');
+    await hit('eve', 3000);
+    const until3 = Date.now() + 3000;
+    await mail('eve', 'while eve waits out its limit');
+    let fe = on(await fl(), 'eve');
+    eq([fe.session?.awaiting_kind, fe.session?.awaiting_code, Math.abs(Date.parse(fe.session?.limit_resets_at) - until3) < 1500, (await fl()).needs.some((n) => n.agent === 'eve' && n.type === 'error')],
+      ['error', 'api_error', true, true], 'the limit stands as the desk\'s error, coded api_error as before, with when it resets beside it, and on Needs you');
+    await sleep(1800);
+    await drain();
+    eq([count('eve') - c0, on(await fl(), 'eve').autopilot.paused], [0, null], 'nothing is sent into the limit, mail waiting or not, and nothing is paused');
+    const before = count('eve');
+    eq(limits('eve'), 0, 'no restart before the reset');
+    assert(await until(() => limits('eve') === 1, 6000), 'once the limit has reset, the board restarts the agent itself');
+    assert(Date.now() >= until3, `and not before the reset (${Date.now() - until3} ms after it)`);
+    eq(count('eve') - before >= 1, true, 'as one of Autopilot\'s nudges');
+    // Past this board's 2 s between two sends to one host, or a loop is not seen.
+    await sleep(4500);
+    await drain();
+    eq(limits('eve'), 1, 'once: a limit still standing on the same reset is not restarted on a loop');
+    // With nothing waiting on the board: the work a limit cut is still restarted.
+    await hit('cal', 600);
+    eq(on(await fl(), 'cal').board.unread, 0, 'an agent with no mail waiting');
+    assert(await until(() => limits('cal') === 1, 6000), 'is restarted after its limit too');
+    await hostEvent({ type: 'state', channel: CH, agent: 'cal', state: 'working' });
+    await hostEvent({ type: 'state', channel: CH, agent: 'cal', state: 'idle' });
+    const fc = on(await fl(), 'cal');
+    eq([fc.session?.awaiting_kind ?? null, fc.session?.limit_resets_at ?? null], [null, null], 'and the turn that starts ends the error and its reset');
+    // The app quit on a limit (desktop-dev's walk of tree 1): every Claude
+    // Code ends, the error goes with its session, and the reset is kept.
+    await hit('eve', 1500);
+    await hook('eve', 'SessionEnd');
+    const fq = on(await fl(), 'eve');
+    eq([fq.session?.awaiting_kind ?? null, typeof fq.session?.limit_resets_at], [null, 'string'], 'a Claude Code that ends on its limit leaves no error, and the reset stays');
+    const l0 = limits('eve');
+    assert(await until(() => limits('eve') === l0 + 1, 6000), 'and the agent is restarted after it all the same');
+    await hostEvent({ type: 'state', channel: CH, agent: 'eve', state: 'working' });
+    eq(on(await fl(), 'eve').session?.limit_resets_at ?? null, null, 'the turn that starts ends the reset on an ended conversation too');
+    await hostEvent({ type: 'state', channel: CH, agent: 'eve', state: 'idle' });
+    // The app opened again before the reset: the conversation is resumed
+    // under its own id, and its Claude Code starting is no turn.
+    await hit('cal', 1500);
+    await hook('cal', 'SessionEnd');
+    await hook('cal', 'SessionStart', { source: 'resume' });
+    eq(typeof on(await fl(), 'cal').session?.limit_resets_at, 'string', 'the reset stays when the conversation is resumed before it');
+    const l1 = limits('cal');
+    assert(await until(() => limits('cal') === l1 + 1, 6000), 'and that agent is restarted after it');
+    // Autopilot off: the board restarts nothing.
+    await hit('ben', 400);
+    await sleep(2000);
+    await drain();
+    eq(limits('ben'), 0, 'an agent whose Autopilot is off is not restarted');
+  }
 } catch (err) {
   failures++;
   console.log(`  ✗ the suite threw: ${err.stack}`);

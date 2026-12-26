@@ -1202,6 +1202,14 @@ try {
   assert(!(filed ?? []).some((r) => (r.text ?? '').includes('<pasted_content')), 'and the tags are nowhere');
   const apiErr = (filed ?? []).find((r) => r.text === 'Autocompact is thrashing: the context refilled to the limit');
   eq(apiErr?.role, 'error', 'the record an API error is written as is an error turn, not the agent speaking');
+  // A usage limit's record says when it resets, and the desk's relay hands
+  // that to the board with the error (0.20.0, Autopilot waits for it).
+  const resetS = Math.floor(Date.now() / 1000) + 3 * 3600;
+  appendTurn({ type: 'assistant', uuid: 'ae-2', isApiErrorMessage: true, error: 'rate_limit', apiError: 'usage_limit_reached', timestamp: new Date().toISOString(), message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'You\'ve hit your 5-hour limit · resets 7:10pm (America/Los_Angeles)' }] }, quotaLimits: { status: 'rejected', resetsAt: resetS, rateLimitType: 'five_hour' } });
+  const limited = await until(async () => { const se = deskOf(await floor(), 'free')?.session; return se?.limit_resets_at ? se : null; });
+  eq([limited?.awaiting_kind, limited?.awaiting_code, limited?.limit_resets_at], ['error', 'api_error', new Date(resetS * 1000).toISOString()], 'a usage limit read off the transcript stands as the desk\'s error with when it resets');
+  appendTurn({ type: 'assistant', uuid: 'am-2', timestamp: new Date(Date.now() + 5).toISOString(), message: { role: 'assistant', model: 'claude-test-9', content: [{ type: 'text', text: 'carrying on after the limit' }] } });
+  assert(await until(async () => { const se = deskOf(await floor(), 'free')?.session; return se && !se.awaiting_kind && !se.limit_resets_at; }), 'and the agent\'s next words end both');
   eq(deskOf(await floor(), 'free')?.session?.model, 'claude-test-9', 'and the model that wrote the latest reply is the session\'s model on the floor');
 
   appendTurn({ type: 'assistant', uuid: 'a-3', isSidechain: true, message: { content: [{ type: 'text', text: 'subagent chatter' }] } });

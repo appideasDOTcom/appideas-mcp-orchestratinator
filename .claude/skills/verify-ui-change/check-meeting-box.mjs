@@ -10,8 +10,7 @@
  *
  * Steps: a floor with no meeting, as it was; a meeting of four opened from
  * the selection toolbar (the box from the click, one box throughout, three
- * to a row, its edge and its placards); an envelope leaving a boxed desk
- * from where it is drawn; a second meeting stacked under the first; a desk
+ * to a row, its edge and its placards); no envelope for a message (0.20.0); a second meeting stacked under the first; a desk
  * brought back leaving its box; End meeting pressed in a selecting room;
  * the building, where the box is part of the storey's one row and scrolls
  * with it, the button reading "End" around one desk, a real press on it
@@ -285,27 +284,22 @@ await sleep(400);
 did = await calls(A.m);
 ok(did.length >= 3 && did[0][0] === 'focus' && did.at(-1)[0] === 'focus' && did.some((x) => x[0] === 'moveTo' && Number.isFinite(x[1]) && Number.isFinite(x[2])), 'Enter on it does the same, to the middle of the label', JSON.stringify(did));
 
-console.log('\nan envelope from a desk in the box');
+// No delivery animation (0.20.0, costmo: "remove any attempt to animate
+// message delivery"). Envelopes flew here until then; a message now moves
+// nothing, watched over two of the floor's polls.
+console.log('\na message from a desk in the box moves nothing');
 await floor.evalJs(`(() => {
-  window.__env = null;
+  window.__env = 0;
   window.__envObs = new MutationObserver((list) => {
     for (const m of list) for (const n of m.addedNodes) {
-      if (window.__env || n.nodeType !== 1 || !n.classList?.contains('envelope')) continue;
-      const svg = n.closest('svg.room');
-      const nums = (text) => (text ?? '').match(/-?[\\d.]+/g)?.map(Number) ?? [];
-      const at = (a) => nums(svg?.querySelector('.desk[data-agent="' + a + '"]')?.getAttribute('transform'));
-      const path = nums(n.querySelector('animateMotion')?.getAttribute('path'));
-      window.__env = { bo: at('bo'), ed: at('ed'), from: path.slice(0, 2), to: path.slice(-2) };
+      if (n.nodeType === 1 && (n.matches?.('.envelope, animateMotion') || n.querySelector?.('.envelope, animateMotion'))) window.__env += 1;
     }
   });
   window.__envObs.observe(document.getElementById('floor-rooms'), { childList: true, subtree: true });
   return true; })()`);
 db.prepare(`INSERT INTO messages (channel, from_agent, to_agent, body) VALUES ('lab', 'bo', 'ed', '"from the meeting"')`).run();
-await waited(floor, '!!window.__env', 'a message from Bo to Ed flies an envelope', { timeout: 10000 });
-const env = JSON.parse(await floor.evalJs('JSON.stringify(window.__env)'));
-await floor.evalJs('window.__envObs.disconnect(); true');
-ok(!!env && env.from[0] === env.bo[0] + 84 && env.from[1] === env.bo[1] + 20 && env.to[0] === env.ed[0] + 84 && env.to[1] === env.ed[1] + 20 && env.bo[1] === bo[1],
-  'from Bo where Bo is drawn in the box, to Ed where Ed is drawn under it', JSON.stringify(env));
+await sleep(5000);
+ok(await floor.evalJs('window.__envObs.disconnect(); window.__env === 0 && !document.querySelector(".envelope, .mailLayer, animateMotion")'), 'a message from Bo to Ed flies no envelope');
 
 console.log('\na second meeting on the same floor');
 const B = await meet(floor, ['gus', 'hal']);

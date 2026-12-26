@@ -18,7 +18,7 @@ but the board.
 Already running a board in Docker on this computer? On first launch the app
 offers to use it instead of its own.
 
-Sharing a building with other people, the phone app and its notifications
+Sharing a building with other people, the mobile app and its notifications
 are the desktop app's: they go through the Orchestratinator service, and a
 board run from source never connects to it. Everything else in the
 [README](../README.md) works the same either way.

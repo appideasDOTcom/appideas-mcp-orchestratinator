@@ -1,0 +1,14 @@
+[
+  [
+    "check-meeting-box: an envelope flies for a message again",
+    "src/ui/floor.js",
+    "    if (ui.meeting) await meetingTick();\n\n",
+    "    if (ui.meeting) await meetingTick();\n\n    if (!ui.popout && !ui.meeting && !ui.listwin) try {\n      const feed = await fetch('./api/activity?limit=40').then((r) => r.json());\n      const rows = feed.rows ?? feed.events ?? [];\n      const ids = rows.filter((x) => x.kind === 'message').map((x) => x.ref_id);\n      const top = Math.max(0, ...ids);\n      if (ui.flown != null && top > ui.flown) for (const track of document.querySelectorAll('#floor-rooms .deskTrack')) {\n        const g = el('g', { class: 'envelope' });\n        g.appendChild(el('animateMotion', { dur: '1.15s', path: 'M 0 0 L 90 90', fill: 'freeze' }));\n        track.appendChild(g);\n        setTimeout(() => g.remove(), 1400);\n      }\n      ui.flown = top;\n    } catch { /* the next poll */ }\n\n"
+  ],
+  [
+    "check-meeting-box: the rooms keep an empty layer for envelopes",
+    "src/ui/floor.js",
+    "    for (const d of geo.order) track.appendChild(desk(d, geo.at.get(d.agent), c.channel));\n",
+    "    for (const d of geo.order) track.appendChild(desk(d, geo.at.get(d.agent), c.channel));\n    track.appendChild(el('g', { class: 'mailLayer' }));\n"
+  ]
+]
