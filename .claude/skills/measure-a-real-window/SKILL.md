@@ -369,6 +369,11 @@ desk any more. For a desk, use these:
    2.1.348 also says `system/task_started` about 6 s into a foreground Bash
    and `task_notification` at its end; the host reads neither and needs
    neither.
+   The notice rows (2, 2b) are read in the scratch board's own database
+   since 0.20.0: `/api/floor/turns` hides `other-sessions` lines from a
+   page (in v0.19.12 already), so through the route they read NONE twice
+   with all three notices filed. PASS on 2.1.358 (2026-12-26): notices
+   true/true, the alone notice read.
 
    ```bash
    .claude/skills/measure-a-real-window/sessions-probe.sh [port]   # default 8987

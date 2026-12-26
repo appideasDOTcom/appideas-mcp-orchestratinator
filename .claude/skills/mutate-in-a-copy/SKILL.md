@@ -770,6 +770,11 @@ The first argument is words of the section's own heading line. `does not stand
 alone` means the section leans on rows before it: use `run-mutants.mjs`. Use it
 while a fix is being shaped; the whole suite still runs once at the end.
 
+`test/floor.mjs`'s meeting-lead block does not stand alone (its section
+uses helpers from earlier ones). In 0.20.0 its four mutants were run from a
+cut-down copy of the suite holding the set-up and that block (116 rows,
+about 70 s); `run-mutants.mjs` on the whole suite is the other way.
+
 **`version-mixes.sh [v<previous>]`** runs the previous release's own test:host,
 test:seats and test:update with this tree's host on its board, then its host on
 this tree's board (about 20 minutes, a step of every release: **lead-a-round**).

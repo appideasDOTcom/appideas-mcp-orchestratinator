@@ -205,6 +205,20 @@ in its own copy (both used through 2026-11-22's 0.15.0 round, side by side,
 every control green). Without them a second run on the same port reads the
 first one's server.
 
+**When several lanes build core items from copies, each names its ports in
+its first message** (0.20.0). Three lanes ran `test:autopilot` on its default
+8904 inside one minute: five false reds, EADDRINUSE in the log. Every suite
+takes a variable (`AUTOPILOT_TEST_PORT`, `UPDATE_TEST_PORT`, and the three
+above); the release run keeps the defaults (8896 to 8960, pages 8941 to
+8951, CDP 9311 on), and everyone else stays outside them. A script that
+refuses a taken port (`version-mixes.sh`, "refusing: port 8976 answers")
+is given another base, never the port's holder ended.
+
+**A row that says something is "not sent again" waits longer than its
+board's `ORCH_WAKE_SPACING_MS`**, or it passes with the fault in. Three of
+test/autopilot.mjs's rows were blind that way until their mutants ran
+(0.20.0; the limit section's board spaces by 2 s, the rows wait 4.5 s).
+
 **Stopping a full run halfway takes more than killing `npm test`.** The
 chain is `npm run smoke && npm run test:admin && …`, and on 2026-11-02
 killing `npm test` and the suite under it left the chain's next link
