@@ -486,6 +486,27 @@ ready 3:40). How:
 - **A question about a device is asked once**, after the computer has said
   all it can. Then carry on without the device and write "not shown".
 
+## What 0.20 added (2026-12-24 and 12-25, add-ons, eight agents, two days)
+
+- **Something new that runs other people's code goes to two agents told to
+  break it**, each on another platform, before the commit is named. Their
+  finds came in an afternoon after days of green rows (`rounds/0.20.md`).
+  Settle the form with "it stays at this unless you show something new", or
+  it goes round for ever: past that point only somebody writing code to get
+  round it is stopped, and review is for that.
+- **Send the changed tree with "what you have read stands, but for X"**, so
+  nobody starts again for one file. Four trees cost the walkers one short
+  repeat each.
+- **The commit is asked for once Windows, macOS and Linux have passed on the
+  same diff**, with the release run already started on those bytes: the lanes
+  build on the commit while it runs, and it can't change under it.
+- **An agent outside the room may be offline**: read `hosted.live` for it on
+  `/api/floor` before a lane hands it work (the mini's upgrade request sat
+  unread for 25 minutes).
+- **A yes covers what its question named.** "Hidden test apps" on the PC was
+  not a yes to two real agents on costmo's Claude sign-in; the lane asked, and
+  one dialog settled it.
+
 ## The day it ships
 
 - The service deploy waits until costmo's own board runs the new version when

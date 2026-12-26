@@ -24,7 +24,7 @@
   "function toolsPanel(compact = IN_APP) {",
   "function toolsPanel(compact = false) {"],
  ["the settings page is redrawn whole on every poll", "src/ui/app.js",
-  "      if (SETTINGS_PAGE && !set.drawn) { set.drawn = true; if (!set.backup && !set.restored) renderSettings(); }",
+  "      if (SETTINGS_PAGE && !set.drawn) { set.drawn = true; if (!set.backup && !set.restored) renderSettings(); aoShown(); }",
   "      if (SETTINGS_PAGE) renderSettings();"],
  ["the settings page is not titled", "src/ui/app.js",
   "  document.title = 'Settings';",

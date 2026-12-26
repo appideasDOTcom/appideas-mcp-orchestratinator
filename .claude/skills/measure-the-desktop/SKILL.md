@@ -846,3 +846,24 @@ this (the press here is a keystroke). A browser in a full-screen Space the
 same. Windows is measured, by the section above; Linux by the one before
 this (labwc, Plasma 6 and GNOME 51), not on two monitors, and not with a
 locked screen on GNOME.
+
+## Add-ons on Windows (0.20, core-windows, 2026-12-25)
+
+In `windows/addons/`, each run from a scratch copy with node_modules, on the
+PC. They end only the pids they were told and remove what they made.
+
+- `run-host-suite.mjs <copy> <test/file.mjs> [log]`: an add-on suite under
+  `host-preload.mjs`. Six rows of `addon-host` are red there by nature
+  (`check-core.mjs`, KNOWN: file modes, a folder made unwritable).
+- `netguard.mjs <copy>` with `escape/netprobe.js`: every way to this computer
+  (pipes, addresses, UDP, the list swapped), from the host's copy and a desk's,
+  against listeners of its own that count what arrives. `lan` was typed in when
+  it ran; it is read from the computer since, and that line has not been run.
+- `confine.mjs <copy> [root]` with `escape/connector.js`: files, programs,
+  workers, eval. Give a root with a space and a letter outside ASCII.
+- `inuse.mjs <copy> <update|replace|off|remove> [holdMs]`: each while a call is
+  held. `zipcrlf.mjs`: a zip Windows made. `flash.mjs`: no console window.
+- `step7.mjs <copy>`: a real desk; its host killed outright, then a desk
+  closed. **It uses the person's Claude sign-in**: ask costmo first.
+- Listeners that count hits need `spawn`, not `spawnSync`: the parent can't
+  accept while it waits. PowerShell's `-like` takes single backslashes.
