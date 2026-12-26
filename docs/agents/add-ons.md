@@ -257,6 +257,15 @@ Windows), and names are judged after that.
   "check". costmo asked for checks that use nothing limited or capped, run
   reasonably quickly and leave us reasonably safe. Linux only is ours and QA's
   choice, not his ruling: Windows runners are free there too.
+- **The two names alone can be faked; the owner's approval is what holds.** A
+  fork that removes `check.yml` and brings jobs named "check" and "judge" turns
+  both required names green, and `judge.yml` never starts (pull request 2,
+  `15c97fa`, 2026-12-25). It has to touch `.github/` for that, so ruleset
+  30540822 asks for a code owner's review (0 other approvals) and
+  `.github/CODEOWNERS` names everything but `/add-ons/` and `/index.json`.
+  Take neither away while the names are required. costmo's account is the
+  owner, so it can't stand in for a stranger in a test, and it can merge past
+  every rule.
 - **Nothing in the list is a link.** GitHub gives an app a link's own text, and
   every reader in the tools follows it, so `index.json` as a link passed the
   whole judge while every app would have lost the list (QA's H4).
