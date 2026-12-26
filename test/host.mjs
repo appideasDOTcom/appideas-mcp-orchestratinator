@@ -4230,13 +4230,16 @@ syncBuiltinESMExports();
       const r2 = await chat('rn-local-2', 'after its restart');
       eq(r2.status, 200, 'a message to the new names starts it again');
       assert(await echoed('rn-local-2', 'ECHO:after its restart'), 'and it answers');
-      const startedAs = readFileSync(`${FIX}/env.log`, 'utf8').slice(envMark).split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.cwd === LOCAL_DIR);
+      // By resolve(): the stand-in writes process.cwd(), C:\… on Windows, and a
+      // desk is taken by the path the host showed, so these rows read nothing
+      // and the take was unknown_folder there (core-windows, 0.20).
+      const startedAs = readFileSync(`${FIX}/env.log`, 'utf8').slice(envMark).split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => resolve(e.cwd) === resolve(LOCAL_DIR));
       eq(startedAs.map((e) => e.bound), [{ channel: CH, agent: 'rn-local-2' }], 'started on the binding that names the new agent');
       assert(!!(await quitByHand(PROJ_DIR, 'rn-proj', CH2)), 'the fixture: the .mcp.json desk\'s Claude Code is ended too');
       const envMark2 = readFileSync(`${FIX}/env.log`, 'utf8').length;
       eq((await json('/api/floor/chat', { channel: CH2, agent: 'rn-proj', text: 'on the new floor' })).status, 200, 'a message to the renamed floor starts it again');
       assert(await echoed('rn-proj', 'ECHO:on the new floor', CH2), 'and it answers there');
-      eq(readFileSync(`${FIX}/env.log`, 'utf8').slice(envMark2).split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.cwd === PROJ_DIR).map((e) => e.bound), [{ channel: CH2, agent: 'rn-proj' }],
+      eq(readFileSync(`${FIX}/env.log`, 'utf8').slice(envMark2).split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => resolve(e.cwd) === resolve(PROJ_DIR)).map((e) => e.bound), [{ channel: CH2, agent: 'rn-proj' }],
         'on the binding that names the new floor');
 
       // The two halves together (0.18.4): the board's own route, as the
@@ -4268,7 +4271,7 @@ syncBuiltinESMExports();
       // Claude Code reads the binding the rename rewrote (Desk.renew).
       const ctlMark = controlsSent().length;
       const takeMark = rh.log.length;
-      const tk = await json('/api/floor/desk', { host_id: 'rename-host', path: TAKER, channel: CH, agent: 'rn-local-2' });
+      const tk = await json('/api/floor/desk', { host_id: 'rename-host', path: resolve(TAKER), channel: CH, agent: 'rn-local-2' });
       eq(tk.status, 200, 'the fixture: a desk taken under rn-local-2, the renamed desk\'s old name');
       const renewed = await until(() => controlsSent().slice(ctlMark).find((c) => c.subtype === 'mcp_reconnect' || c.subtype === 'mcp_set_servers') ?? null, 20000);
       eq(renewed && [renewed.subtype, renewed.serverName], ['mcp_reconnect', 'my-board'], 'the renamed desk\'s Claude Code is asked to reconnect its own server by the name its binding gives it, which reads the binding that names rn-local-3');
