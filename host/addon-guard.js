@@ -28,6 +28,15 @@
  * Another computer on the person's network is not refused: that is where a
  * self-hosted service is.
  *
+ * Nor do Node's permissions hold a signal (QA, 0.20.2, measured through
+ * connectorCommand and deskServer): process.kill and process._kill ended any
+ * program of the person's, the host, the board and the app among them, and
+ * process._debugProcess had another Node open its debugger. All four are
+ * held here and refuse every pid but the connector's own, which a program
+ * may signal on its way out (the exit libraries do). Its own is the number
+ * read here, compared as it is: 0 and a negative one name a group, the
+ * host's with it.
+ *
  * It is JavaScript in the connector's own process, so it is what the
  * permission model is, a seat belt: code written to get round it may, and
  * review reads for that. No screen and no document promises more.
@@ -66,6 +75,14 @@ for (const name of ["send", "connect"]) {
     return apply(its, this, args);
   } });
 }
+const { kill, _kill, pid: me } = process, { assign } = Object, Failure = Error;
+const signal = (send) => function (pid, sig) {
+  if (pid !== me || !send) throw assign(new Failure("An add-on can't signal another program"), { code: "ERR_ACCESS_DENIED" });
+  return apply(send, process, [pid, sig]);
+};
+hold(process, "kill", signal(kill));
+hold(process, "_kill", signal(_kill));
+for (const name of ["_debugProcess", "_debugEnd"]) hold(process, name, signal(null));
 for (const name of ["require", "module", "exports", "__filename", "__dirname"]) delete globalThis[name];
 runMain(process.argv[1]);
 `;

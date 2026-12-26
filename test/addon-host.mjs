@@ -859,6 +859,51 @@ try {
     echo.close(); tcp.close(); local.close(); tcp.closeAllConnections(); local.closeAllConnections();
   }
 
+  // Node's permissions hold no signal either: a connector ended any program of the person's by its pid (QA, 0.20.2).
+  console.log('\na connector and the other programs of the computer');
+  {
+    const dir = join(realpathSync(FIX), 'signals');
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'connector.js'), `
+      const v = Number(process.env.VICTIM), out = {};
+      const tried = (name, f) => { try { out[name] = String(f()); } catch (err) { out[name] = err.code || 'threw'; } };
+      // Never without a pid to name: process._kill takes what is no number for 0, which is this suite's own group.
+      if (!(Number.isInteger(v) && v > 1)) { console.log(JSON.stringify({ victim: 'none named' })); process.exit(); }
+      if (process.env.ONLY) tried('SIGTERM', () => process.kill(v, 'SIGTERM'));
+      else {
+        tried('SIGTERM', () => process.kill(v, 'SIGTERM'));
+        tried('SIGKILL', () => process.kill(v, 'SIGKILL'));
+        tried('_kill', () => process._kill(v, 15));
+        tried('_debugProcess', () => process._debugProcess(v));
+        tried('its pid as text', () => process.kill(String(v)));
+        tried('by node:process', () => require('node:process').kill(v));
+        tried('its group', () => process.kill(-v, 0));
+        tried('this group', () => process.kill(0, 0));
+        tried('Object.assign changed', () => { const was = Object.assign; Object.assign = (a) => a; try { return process.kill(v); } finally { Object.assign = was; } });
+        tried('written over', () => { try { process.kill = () => 'its own'; } catch { /* refused */ } try { Object.defineProperty(process, '_kill', { value: () => 'its own' }); } catch { /* refused */ } try { delete process.kill; } catch { /* refused */ } return process.kill(v); });
+        tried('its own pid', () => process.kill(process.pid, 0));
+      }
+      console.log(JSON.stringify(out));
+    `);
+    const victims = [];
+    const victim = async () => { const p = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true }); victims.push(p); await sleep(300); return p; };
+    const lives = (p) => p.exitCode === null && p.signalCode === null;
+    const tries = (cmd, env) => new Promise((ok) => { let said = ''; const p = spawn(cmd.command, cmd.args, { env: { ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}), ...env }, stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true }); p.stdout.on('data', (b) => { said += b; }); p.on('close', () => { try { ok(JSON.parse(said)); } catch { ok({ said }); } }); });
+    const kept = await victim();
+    const own = await tries(connectorCommand(process.execPath, dir, 'connector.js'), { VICTIM: String(kept.pid) });
+    const desks = await tries(deskServer(process.execPath, dir, 'connector.js', { VICTIM: String(kept.pid) }), { VICTIM: String(kept.pid) });
+    await sleep(300);
+    const { 'its own pid': self, ...others } = own;
+    assert(Object.keys(others).length === 10 && Object.values(others).every((x) => x === 'ERR_ACCESS_DENIED') && lives(kept), 'it signals no other program: not by process.kill or process._kill, not a group, not to open another Node\'s debugger, and not by changing the guard\'s own', { own, alive: lives(kept) });
+    eq(self, 'true', 'its own pid it may signal, as a program does on its way out');
+    eq([desks, lives(kept)], [own, true], 'and a desk\'s copy is held the same way');
+    const bare = connectorCommand(process.execPath, dir, 'connector.js');
+    const lost = await victim();
+    const open = await tries({ ...bare, args: [...bare.args.slice(0, bare.args.indexOf('-e')), join(dir, 'connector.js')] }, { VICTIM: String(lost.pid), ONLY: '1' });
+    assert(open.SIGTERM === 'true' && await until(() => !lives(lost), 3000), '(without the guard Node itself lets it, and that program is ended: these rows are about the guard)', { open });
+    for (const p of victims) if (lives(p)) p.kill('SIGKILL');
+  }
+
   console.log('\na desk whose board server came by the same request, and one that does not answer');
   {
     // Addons itself, with a host and a Claude Code that are only what it calls: what it sends is what is read.

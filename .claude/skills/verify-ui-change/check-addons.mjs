@@ -1591,8 +1591,21 @@ eq([await tone(a, 'jira'), await acts(a, 'jira')], ['warn', []], 'a needed setti
 await shootState('needs-a-setting');
 await studio.says('jira', { code: 'secret_waiting', field: 'token' });
 await lineIs(a, 'jira', "Can't read its saved API token");
-eq([await tone(a, 'jira'), await acts(a, 'jira'), await a.evalJs(`document.querySelector('#ao-rep-jira-token').disabled`), await text(a, '#ao-saved-jira-token')], ['', ['Try again'], true, 'Saved'],
-  'a saved secret that cannot be read: "Can\'t read its saved API token", muted, with Try again in its foot; the field still reads "Saved" and Replace is held');
+eq([await tone(a, 'jira'), await acts(a, 'jira'), await a.evalJs(`document.querySelector('#ao-rep-jira-token').disabled`), await text(a, '#ao-saved-jira-token')], ['', ['Try again'], false, 'Saved'],
+  'a saved secret that cannot be read: "Can\'t read its saved API token", muted, with Try again in its foot; the field still reads "Saved" and Replace can be pressed');
+// One that will never read again (a login keychain reset, a profile moved to
+// another PC) is replaced here: the person types it once more, as after a
+// refusal (QA, desktop #41 F1). The line stays until its computer says otherwise.
+{
+  const fetched = studio.fetched.length;
+  await pressed(a, '#ao-rep-jira-token');
+  await until(a, `document.activeElement?.id === 'ao-in-jira-token'`, 'Replace brings the empty field while the saved one cannot be read');
+  await a.type(TOKEN3);
+  await a.key('Enter', { text: '\r' });
+  await waitFor(() => studio.fetched.length === fetched + 1, 'a value typed over one that cannot be read reaches its computer');
+  await until(a, `!!document.querySelector('#ao-saved-jira-token')`, 'and the field reads "Saved" again');
+  eq([studio.fetched.at(-1).values, await holds(a, TOKEN3), await acts(a, 'jira')], [{ token: TOKEN3 }, CLEAN, ['Try again']], 'a saved secret that cannot be read is replaced: the new value goes to its computer once, is nowhere on the page, and Try again stays');
+}
 checks = studio.ops('check').length;
 await pressed(a, '#ao-check-jira');
 await waitFor(() => studio.ops('check').length === checks + 1, 'Try again asks the host to check');

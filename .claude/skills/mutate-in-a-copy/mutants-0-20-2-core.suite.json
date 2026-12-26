@@ -327,5 +327,12 @@
     "src/floor.js",
     "store.clearAwaiting(sessionId, { keepLimit: starting });",
     "{ store.clearAwaiting(sessionId, { keepLimit: starting }); if (!starting) store.clearDeskLimit(channel, agent); }"
+  ],
+  [
+    "a connector signals another program (the guard as it was at 92adb6f)",
+    "addon-host",
+    "host/addon-guard.js",
+    "hold(process, \"kill\", signal(kill));\nhold(process, \"_kill\", signal(_kill));\nfor (const name of [\"_debugProcess\", \"_debugEnd\"]) hold(process, name, signal(null));\n",
+    ""
   ]
 ]

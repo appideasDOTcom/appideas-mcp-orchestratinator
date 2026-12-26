@@ -140,6 +140,21 @@ asks first for a site the add-on does not name.
   (core-windows). Its lines use nothing a connector can change under them, so
   a new one there takes its built-ins at the top and calls them through
   `Reflect.apply` (desktop-dev got through by `.call`, an iterator and `find`).
+- **It can't signal another program** (QA's 0.20.2 round, PR #107 A1). The
+  permissions hold no signal: `process.kill` and `process._kill` ended the
+  host, the board or the app by pid, and `process._debugProcess` had another
+  Node open its debugger. The guard holds all four and lets through the
+  connector's own pid only, compared as the number it is. **A pid that is no
+  number is group 0 to `process._kill`**, the caller's own process group: a
+  row that tries one without the guard ends the suite that runs it, so the
+  rows in `addon-host` never run without a pid to name.
+- **A saved secret that cannot be read can be replaced** (the same round,
+  S1, from desktop #41 F1): `secret_waiting` was made for a Linux keyring
+  that is away and comes back, and held Replace meanwhile. On macOS and
+  Windows a value that does not decrypt never will, and Remove was the only
+  way on. Replace is held only while the add-on's computer is away. A value
+  typed over an unreadable one is the person's own: the app drops the one
+  set aside, so the old one does not come back with the keyring.
   Its tries, by hand: `guard-tries/` in the **work-on-add-ons** skill
   (srv.mjs beside run.mjs; give the folder's real path, `/private/var`).
   Two ways are left open on purpose (desktop-dev, 19755), since neither gets

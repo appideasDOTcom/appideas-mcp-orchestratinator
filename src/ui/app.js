@@ -3230,8 +3230,15 @@ function aoFieldHtml(r, s) {
     const rk = `${r.id}\n${s.key}`;
     const busy = ao.busy.has(rk);
     if (s.set && !ao.replacing.has(rk)) {
+      // Replace stays usable while the saved one cannot be read
+      // (secret_waiting). It was held then, for a Linux keyring that is away
+      // and comes back. But on macOS and Windows a value that does not
+      // decrypt never will (a login keychain reset, a profile moved to
+      // another PC), and the person could not type it again: Remove and add
+      // again was the only way on (QA, desktop #41 F1). A value typed here is
+      // the person's own and stands over the old one, on every computer.
       ctl = `<span class="muted ao-saved" id="ao-saved-${id}-${key}">Saved</span>
-        <button type="button" class="btn" id="ao-rep-${id}-${key}" data-ao="replace" ${at}${away || r.state?.code === 'secret_waiting' ? ' disabled' : ''}>Replace</button>`;
+        <button type="button" class="btn" id="ao-rep-${id}-${key}" data-ao="replace" ${at}${away ? ' disabled' : ''}>Replace</button>`;
     } else {
       const off = away || busy ? ' disabled' : '';
       ctl = `<input class="input" type="password" id="${fid}" data-ao="secret" data-typed ${at} autocomplete="off" spellcheck="false" aria-label="${esc(s.title)}"${tip}${opt}${off}>
