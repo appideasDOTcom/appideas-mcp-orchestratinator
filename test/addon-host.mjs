@@ -2856,8 +2856,10 @@ try {
     eq(h?.events.map((e) => JSON.stringify(Object.keys(e))), Array(2).fill(JSON.stringify(['event', 'seq', 'at', 'floor', 'agent', 'session'])), 'and nothing else');
     const kids = others();
     eq([kids.length, kids[0]?.pid, kids[0]?.command.includes('--permission') && kids[0].command.includes(`--allow-fs-read=${realpathSync(`${FIX}/hostdata-events/addons/events`)}`)], [1, h?.pid, true], 'by one kept copy, the host\'s own child, confined as every copy is');
-    const noted = await until(() => (keptRows().length ? keptRows() : null), 5000);
-    eq([noted?.map((r) => [r.pid, r.addon, Object.keys(r).join()]), typeof noted?.[0]?.started === 'string' && noted[0].started.length > 10, pidRows(EHOST).filter((r) => !('addon' in r)).length], [[[h?.pid, 'events', 'pid,addon,started']], true, 1], 'the kept copy\'s pid and when it started are in the host\'s record of the processes it runs, beside its desk\'s');
+    // (No row of it on Windows, which keeps no start time: waited for there, the copy went idle under the rows below.)
+    const noted = WIN ? null : await until(() => (keptRows().length ? keptRows() : null), 5000);
+    if (WIN) eq(keptRows(), [], 'no row of the kept copy is in the host\'s record on Windows: it goes with the host\'s job');
+    else eq([noted?.map((r) => [r.pid, r.addon, Object.keys(r).join()]), typeof noted?.[0]?.started === 'string' && noted[0].started.length > 10, pidRows(EHOST).filter((r) => !('addon' in r)).length], [[[h?.pid, 'events', 'pid,addon,started']], true, 1], 'the kept copy\'s pid and when it started are in the host\'s record of the processes it runs, beside its desk\'s');
     eq(states(from).map((e) => Object.keys(e).join()), ['type,channel,agent,state,at,host_id', 'type,channel,agent,state,host_id'], 'the board is told of the turn as it always was: no usage while no add-on here reads the work record');
     assert(!board.events.slice(from).some((e) => e.type !== 'addon' && /work\.started|work\.ended|notifications\/orchestratinator/.test(JSON.stringify(e))), 'and no event of the add-on\'s goes to the board (but in the answer to the view\'s call that asked for them)');
     from = mark();
@@ -2964,6 +2966,24 @@ try {
       bystander.kill('SIGKILL');
       eq(keptRows(), [], 'and neither is in the new run\'s record');
       eq(await say('fl-a', 'ada', 'after the kill', 30000), 'OK after the kill', 'its desk works');
+    } else {
+      const after = Date.now() + 2000;
+      at = mark();
+      await ask('sync', { addons: [evRow({}, { mode: 'stay', after })] });
+      await stateAfter('events', at, (x) => x.code !== 'checking');
+      await sleep(Math.max(0, after - Date.now()) + 50);
+      await say('fl-a', 'ada', 'before the kill');
+      const stay = await until(() => others()[0]?.pid, 5000);
+      if (stay) strays.push(stay);
+      assert(stay && alive(stay), '(the fixture: a kept copy that goes on with its input closed is up)', stay);
+      const gone = new Promise((ok) => eh.once('exit', ok));
+      eh.kill('SIGKILL');
+      await gone;
+      assert(await until(() => !alive(stay), 3000), 'a host killed outright takes its kept copy with it on Windows, though the copy goes on with its input closed', stay);
+      const before = board.registrations.length;
+      eh = startHost(EHOST, EV, { ipc: WIN });
+      await registered(EHOST, before);
+      eq(await say('fl-a', 'ada', 'after the kill', 30000), 'OK after the kill', 'and its next run\'s desk works');
     }
 
     console.log('\nevents: the host stopping, and a host that came through the service');

@@ -52,7 +52,7 @@
   "the host never says idle at a turn's end",
   "host",
   "host/desk.js",
-  "      this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle' }, true);\n",
+  "      this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle', ...(usage ? { usage } : {}) }, true);\n",
   ""
  ],
  [

@@ -1970,8 +1970,8 @@
   "0.20 sign in, host: call-lists-the-service",
   "addon-host",
   "host/addons.js",
-  "if (!isRemote(m) && !offers(m, await opened(conn)))",
-  "if (!offers(m, await opened(conn)))"
+  "if (!conn.kept && !isRemote(m) && !offers(m, await opened(conn)))",
+  "if (!conn.kept && !offers(m, await opened(conn)))"
  ],
  [
   "0.20 sign in, host: refused-sign-in-is-not-answering",
