@@ -75,12 +75,6 @@ A view can read when each agent worked, when it waited for a person, and the
 tokens a turn used. The record starts when you add an add-on that reads it. It
 holds names, times and what a turn used, never what anyone wrote.
 
-<img src="images/work-sample.png" width="720" alt="The Work Sample add-on's window: for each of six agents on trailtracker-mobile, its computer, hours worked, hours waiting and tokens over the last 7 days, with a Save CSV button">
-
-[Work Sample](https://github.com/appideasDOTcom/orchestratinator-add-ons/tree/main/add-ons/work-sample)
-is a small one to copy from. It uses the work record, storage and saving a
-file.
-
 Reference: [the work record](https://github.com/appideasDOTcom/orchestratinator-add-ons/blob/main/REFERENCE.md#the-work-record)
 
 ### Storage: remember things
