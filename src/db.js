@@ -1255,6 +1255,16 @@ function meetingRow(r) {
 export const STATUS_TTL_SECONDS = Math.max(0, Number(process.env.STATUS_TTL_SECONDS ?? 900));
 
 /**
+ * A host that hasn't been heard from for this long is offline. Hosts long-poll
+ * for work in ~25-second requests and re-register once a minute, so the default
+ * means two missed check-ins. The chat composer switches to copy-only the
+ * moment a host is offline, because "Send" to a host that isn't there is the
+ * one lie the floor is not allowed to tell. (src/floor.js passes it on; here
+ * because the work record ends its spans by the same limit.)
+ */
+export const HOST_STALE_SECONDS = Math.max(30, Number(process.env.FLOOR_HOST_TTL_SECONDS ?? 90));
+
+/**
  * How many turns are kept per desk. The floor shows a live tail, not an archive
  * — the archive is the transcript on the workstation that produced it, which is
  * complete and which this server has no business duplicating in full.
@@ -1377,6 +1387,8 @@ export function makeStore(db) {
     heard: new Set(),
     // (channel, agent) => 'question' | 'permission': the prompt standing on a desk, as the floor holds it.
     askOf: null,
+    // The computers heard since this board started (heardHost).
+    seen: new Set(),
     desk: db.prepare(
       `SELECT d.state, d.host_id, d.sdk_session_id,
               (SELECT s.session_id || char(10) || COALESCE(s.awaiting_kind, '') FROM agent_sessions s
@@ -1404,6 +1416,11 @@ export function makeStore(db) {
               ended_at = MAX(started_at, COALESCE((SELECT h.last_seen FROM hosts h WHERE h.host_id = work_spans.host_id), started_at))
         WHERE ended_at IS NULL AND (@host_id IS NULL OR host_id = @host_id)`
     ),
+    // A computer last heard HOST_STALE_SECONDS ago or more.
+    away: db.prepare(
+      `SELECT 1 FROM hosts WHERE host_id = ?
+          AND CAST(strftime('%s', 'now') AS INTEGER) - CAST(strftime('%s', last_seen) AS INTEGER) >= ?`
+    ),
     openHosts: db.prepare('SELECT DISTINCT host_id FROM work_spans WHERE ended_at IS NULL AND host_id IS NOT NULL'),
   };
   /** A turn's figures as its computer said them, each held to what it can be: anything else is not kept. */
@@ -1422,6 +1439,10 @@ export function makeStore(db) {
    */
   function noteWork(channel, agent, usage = null) {
     const d = work.desk.get(channel, agent);
+    // Not heard for too long: what is open ended when it last was, and the
+    // next begins when it is heard again (heardHost). A tab's own hook can
+    // get here first after a sleep, and would close the span as of now.
+    if (d?.host_id && work.away.get(d.host_id, HOST_STALE_SECONDS)) { work.cut.run({ host_id: d.host_id }); return; }
     const [session, ask] = String(d?.newest ?? '').split('\n');
     // `awaiting` is waiting only while something is asked. An answer ends
     // the ask and leaves the state as it was until the turn says more
@@ -1472,6 +1493,30 @@ export function makeStore(db) {
     const s = work.sessionDesk.get(sessionId);
     if (s) noteWork(s.channel, s.agent);
   }
+  /**
+   * A computer is heard: `write` puts that in its row. After a gap of
+   * HOST_STALE_SECONDS its open spans end first, as cut, at the time it was
+   * last heard before. The 30 s look (cutWorkGone) is not enough for that:
+   * a board that slept with its computer wakes with it, and unless the look
+   * came before the computer's first word, the night was counted as work
+   * (Jira OR-140; by where in the 30 s the sleep fell, it was or was not).
+   *
+   * `reopen`: its desks begin again from now, at work or waiting as they
+   * stand. Not at a registration, which may be another run of the host with
+   * nothing running, and not at the first word since this board started,
+   * whose rows are from before: both say each desk's turn themselves
+   * (`turn_state`), and a span opened ahead of that would be a few
+   * hundredths of a second for a desk that is idle.
+   */
+  const heardHost = db.transaction((hostId, write, reopen) => {
+    const known = work.seen.has(hostId);
+    work.seen.add(hostId);
+    const gap = work.on && !!work.away.get(hostId, HOST_STALE_SECONDS);
+    if (gap) work.cut.run({ host_id: hostId });
+    const n = write();
+    if (gap && reopen && known) for (const d of work.desksOf.all(hostId)) noteWork(d.channel, d.agent);
+    return n;
+  });
   /** Whether an add-on that reads the record is added, on or off: read from the rows, at the few times they change. */
   function workRefresh() {
     const on = db.prepare('SELECT manifest FROM addons').all().some((r) => {
@@ -3810,7 +3855,7 @@ export function makeStore(db) {
     // `signins` / `signedOut`: it runs Claude Code's sign-in for `signin`
     // work, and whether Claude Code is signed out there now (host/auth.js).
     registerHost: (hostId, name, tmuxSession = null, seats = false, uploads = false, reconnects = false, { signins = false, signedOut = false } = {}) =>
-      q.upsertHost.run({ host_id: hostId, name, tmux_session: tmuxSession, seats: seats ? 1 : 0, uploads: uploads ? 1 : 0, reconnects: reconnects ? 1 : 0, signins: signins ? 1 : 0, signed_out: signedOut ? 1 : 0 }).changes,
+      heardHost(hostId, () => q.upsertHost.run({ host_id: hostId, name, tmux_session: tmuxSession, seats: seats ? 1 : 0, uploads: uploads ? 1 : 0, reconnects: reconnects ? 1 : 0, signins: signins ? 1 : 0, signed_out: signedOut ? 1 : 0 }).changes, false),
     hostTakesUploads: (hostId) => !!q.hostUploads.get(hostId)?.uploads,
     hostReconnects: (hostId) => !!q.hostReconnects.get(hostId)?.reconnects,
     /** Whether the host takes `team` work (Team templates), from its last registration. */
@@ -3894,8 +3939,8 @@ export function makeStore(db) {
     ).all(...channels, cursor, to, from, limit) : []),
     /**
      * Close, as cut, every open span whose computer `gone` says is away: at
-     * the last time it was heard. A desk still working when it comes back
-     * opens another at its registration (hostDesk).
+     * the last time it was heard. A desk still working when it is heard
+     * again begins another then (heardHost).
      */
     cutWorkGone: (gone) => {
       let n = 0;
@@ -3907,7 +3952,7 @@ export function makeStore(db) {
     /** Whether the host takes `rename` work (0.18.4), from its last registration. */
     hostTakesRenames: (hostId) => !!q.hostRenames.get(hostId)?.renames,
     setHostRenames: (hostId, yes) => q.setHostRenames.run(yes ? 1 : 0, hostId).changes,
-    touchHost: (hostId) => q.touchHost.run(hostId).changes,
+    touchHost: (hostId) => heardHost(hostId, () => q.touchHost.run(hostId).changes, true),
     /** The words a host was refused in at registration (F4), or null to clear them. A host with no row has no desks to say them on. */
     setHostRefused: (hostId, why) => q.setHostRefused.run(why ?? null, hostId).changes,
     listHosts: () => q.listHosts.all(),

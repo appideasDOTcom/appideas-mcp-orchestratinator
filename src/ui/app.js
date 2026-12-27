@@ -760,7 +760,17 @@ function placeHeaderPop(pop, btn) {
   pop.style.top = `${top}px`;
   // Add-ons' list has no end to it: it stops 8 px above the window's bottom
   // edge and its rows scroll (.hp-rows).
-  pop.style.maxHeight = pop.dataset.kind === 'addons' ? `${window.innerHeight - top - 8}px` : '';
+  const most = window.innerHeight - top - 8;
+  pop.style.maxHeight = pop.dataset.kind === 'addons' ? `${most}px` : '';
+  // When they scroll, the last in sight is cut in half: a cut between two
+  // reads as the end of the list, and macOS hides the scroll bar (designer).
+  // Said on the popout, whose style a redraw leaves alone, so the rows are
+  // never whole for a moment, which would move what was scrolled to.
+  const rows = pop.dataset.kind === 'addons' ? pop.querySelector('.hp-rows') : null;
+  const room = rows ? most - (pop.offsetHeight - rows.offsetHeight) : 0;
+  const one = rows?.children[1]?.offsetHeight ?? 0;
+  if (one && rows.scrollHeight > room) pop.style.setProperty('--rows', `${Math.max(0, Math.floor((room - one / 2) / one)) * one + Math.floor(one / 2)}px`);
+  else pop.style.removeProperty('--rows');
   pop.style.setProperty('--tip', `${Math.round(Math.max(10, Math.min(w - 20, mid - left - 5)))}px`);
 }
 function openHeaderPop(kind) {

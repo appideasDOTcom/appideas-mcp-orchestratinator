@@ -2213,6 +2213,76 @@ try {
     eq([after.id, after.cut, spans().filter((r) => r.ended_at === null).length, sql("SELECT state FROM hosted_desks WHERE channel = 'alpha' AND agent = 'dev'")[0].state], [crashed, 1, 0, 'idle'], 'a start after a crash: the span it left is closed as cut, and the desk its computer says is idle gets no span, however short');
     W.run();
 
+    // Jira OR-140: a board that sleeps with its computer wakes with it, and the computer's first word can come before
+    // the 30 s look. That look is put off here, so what is read is what the word alone does. The gap is made by hand:
+    // the computer last heard ten minutes ago, and what is open begun twenty minutes ago.
+    console.log('\nthe work record: a computer heard again after a sleep (OR-140)');
+    {
+      const LATE = { ...WENV, ORCH_WORK_SWEEP_MS: '600000' };
+      const ALPHA = "channel = 'alpha'";
+      const DEV = (kind, ask, open, cut) => ['alpha', 'dev', kind, ask, open, cut];
+      const asleep = (by = 600) => { const d = new Database(DB2); d.prepare("UPDATE hosts SET last_seen = datetime('now', ?) WHERE host_id = 'bench'").run(`-${by} seconds`); d.prepare("UPDATE work_spans SET started_at = strftime('%Y-%m-%d %H:%M:%f', 'now', ?) WHERE ended_at IS NULL").run(`-${by * 2} seconds`); const seen = d.prepare("SELECT last_seen FROM hosts WHERE host_id = 'bench'").get().last_seen; d.close(); return { seen, id: spans(ALPHA).at(-1).id }; };
+      const since = (r) => Date.now() - Date.parse(`${r.started_at.replace(' ', 'T')}Z`);
+      /** The span that was open and all that came after it, and whether the first ended when the computer was last heard. */
+      const after = ({ seen, id }) => { const r = spans(`${ALPHA} AND id >= ${id}`); return [r.map(brief), r[0].ended_at === seen, r.slice(1).every((x) => since(x) < 30_000)]; };
+      const hook = () => fetch(`${B}/api/ingest`, { method: 'POST', headers: HOSTKEY, body: JSON.stringify({ channel: 'alpha', agent: 'dev', session_id: 's-w1', hook_event_name: 'PreToolUse', cwd: '/w/alpha', tool_name: 'Bash', tool_input: { command: 'ls' } }) }).then((r) => r.status);
+      await W.stop(); await down(srv); srv = start(LATE);
+      assert(await up(), '(a board whose own look is ten minutes away)');
+      await W.register(TURNS);
+
+      await state('alpha', 'working');
+      let gap = asleep();
+      await W.poll();
+      eq(after(gap), [[DEV('working', null, 'closed', 1), DEV('working', null, 'open', 0)], true, true], 'at work across the gap: its first word ends the span as cut, when it was last heard, and begins one from now');
+      await W.poll();
+      await state('alpha', 'idle', { usage: USAGE });
+      eq([after(gap)[0], spans(`${ALPHA} AND id >= ${gap.id}`).map((r) => r.tokens_in)], [[DEV('working', null, 'closed', 1), DEV('working', null, 'closed', 0)], [null, USAGE.tokens_in]], 'the turn over, its figures are on the last span, once, and none on the one that was cut');
+
+      await state('alpha', 'working');
+      gap = asleep();
+      await state('alpha', 'idle', { usage: USAGE });
+      eq([after(gap), spans(`${ALPHA} AND id >= ${gap.id}`).map((r) => r.tokens_in)], [[[DEV('working', null, 'closed', 1), DEV('working', null, 'closed', 0)], true, true], [null, USAGE.tokens_in]], 'and so when that first word is that the turn is over');
+
+      await state('alpha', 'working');
+      await asks('w-z');
+      gap = asleep();
+      await W.poll();
+      eq(after(gap), [[DEV('waiting', 'permission', 'closed', 1), DEV('waiting', 'permission', 'open', 0)], true, true], 'waiting across the gap: cut the same way, and waiting still, for the same thing');
+      gap = asleep();
+      await W.register(TURNS);
+      eq(after(gap), [[DEV('waiting', 'permission', 'closed', 1)], true, true], 'heard again by a registration: cut, and nothing is opened by that');
+      await again('working');
+      eq(after(gap)[0], [DEV('waiting', 'permission', 'closed', 1), DEV('waiting', 'permission', 'open', 0)], 'until its turn is said again, which with the prompt still up is a wait');
+      await again('working');
+      eq(after(gap)[0].length, 2, 'said once more, nothing changes');
+      await asks('w-z', { gone: true });
+      eq(spans(ALPHA).slice(-1).map(brief), [DEV('working', null, 'open', 0)], '(answered, it is at work)');
+
+      gap = asleep();
+      eq([await hook(), after(gap)], [200, [[DEV('working', null, 'closed', 1)], true, true]], 'a word from the conversation itself before the computer\'s: the span ends when the computer was last heard, not now, and none is begun');
+      await W.poll();
+      eq(after(gap)[0], [DEV('working', null, 'closed', 1), DEV('working', null, 'open', 0)], 'and the computer\'s word begins it');
+
+      gap = asleep(80);
+      await W.poll();
+      eq(after(gap)[0], [DEV('working', null, 'open', 0)], 'a gap of 80 s cuts nothing');
+
+      await down(srv); srv = start(LATE);
+      assert(await up(), '(the board started again)');
+      const shut = spans(ALPHA).at(-1).id;
+      asleep();
+      await W.poll();
+      eq(spans(ALPHA).at(-1).id, shut, 'a board that was itself away opens nothing at the computer\'s first word: its rows are from before');
+      await W.register(TURNS);
+      await again('working');
+      eq([spans(ALPHA).at(-1).id > shut, ...spans(ALPHA).slice(-1).map(brief)], [true, DEV('working', null, 'open', 0)], 'and the turn, said again, opens it');
+      await state('alpha', 'idle');
+      await down(srv); srv = start(WENV);
+      assert(await up(), '(the suite\'s own board again)');
+      await W.register(TURNS);
+      W.run();
+    }
+
     console.log('\nthe work record: what a read is given, and who is given it');
     {
       const now = new Date().toISOString();

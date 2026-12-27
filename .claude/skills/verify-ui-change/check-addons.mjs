@@ -4447,20 +4447,25 @@ if (PART('place')) {
   await onScreen(p, SECOND);
   const list = async (h) => { await p.resize(1280, h); await sleep(300); await until(p, `!document.getElementById('hdr-pop').hidden && document.querySelectorAll('#hdr-pop .hp-row').length === 15`, 'the list has fifteen rows');
     return J(p, `(() => { const pop = document.getElementById('hdr-pop'); const r = (q) => pop.querySelector(q).getBoundingClientRect(); const box = pop.getBoundingClientRect(); const rows = pop.querySelector('.hp-rows'); const foot = r('.hp-link'); const hit = (b) => { const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!e && pop.contains(e); };
-      return { under: window.innerHeight - Math.round(box.bottom), head: r('h3').top > box.top && hit(r('h3')), foot: foot.bottom < box.bottom && hit(foot), scrolls: !!rows && rows.scrollHeight > rows.clientHeight, whole: pop.scrollHeight <= pop.clientHeight, clip: getComputedStyle(pop).overflowY }; })()`); };
+      return { under: window.innerHeight - Math.round(box.bottom), head: r('h3').top > box.top && hit(r('h3')), foot: foot.bottom < box.bottom && hit(foot), scrolls: !!rows && rows.scrollHeight > rows.clientHeight, whole: pop.scrollHeight <= pop.clientHeight, half: rows ? Math.round([...rows.children].map((x) => rows.getBoundingClientRect().bottom - x.getBoundingClientRect().top).filter((v) => v > 0).at(-1)) : null, clip: getComputedStyle(pop).overflowY }; })()`); };
   await p.press('#hdr-group [data-hpop="addons"]');
-  eq(await list(700), { under: 8, head: true, foot: true, scrolls: true, whole: true, clip: 'visible' }, 'in a window 700 px high the list ends 8 px above the bottom edge, its heading and "Manage in Settings" both in it, and the rows scroll between them');
+  const short = await list(700);
+  const lower = await list(560);
+  // A row is 41 px with its line, and the first has none: 21 of the last is in sight, and the room left under the list is never a whole row.
+  eq([short, lower].map(({ under, half, ...r }) => [r, under >= 8 && under < 8 + 41, half]), [700, 560].map(() => [{ head: true, foot: true, scrolls: true, whole: true, clip: 'visible' }, true, 21]), 'in a window 700 px high, and in one of 560, the list ends 8 px or a little more above the bottom edge, its heading and "Manage in Settings" both in it, the rows scroll between them, and the last in sight is cut in half', JSON.stringify({ short, lower }));
+  await list(700);
   await both(p, 'header-fifteen', null);
   const tall = await list(1200);
   eq([tall.under > 8, tall.scrolls, tall.foot], [true, false, true], 'in a tall one it is as high as its rows, and nothing scrolls');
   await list(700);
-  await p.evalJs(`document.querySelector('#hdr-pop .hp-row[data-addon="made-15"]').scrollIntoView({ block: 'nearest' }); document.querySelector('#hdr-pop .hp-rows')?.scrollTop ?? 0`).then(async (top) => {
+  await p.evalJs(`document.querySelector('#hdr-pop .hp-row:last-of-type').scrollIntoView({ block: 'nearest' }); document.querySelector('#hdr-pop .hp-rows')?.scrollTop ?? 0`).then(async (top) => {
     await sleep(2600);
     eq([top > 0, await p.evalJs(`document.querySelector('#hdr-pop .hp-rows')?.scrollTop`)], [true, top], 'scrolled to the last, it stays there as the page polls');
   });
-  o = await opens(() => p.press('#hdr-pop .hp-row[data-addon="made-15"]'), 'made-15', SECOND);
+  const last = await p.evalJs(`document.querySelector('#hdr-pop .hp-row:last-of-type').dataset.addon`);
+  o = await opens(() => p.press('#hdr-pop .hp-row:last-of-type'), last, SECOND);
   eq([o.got[0], await p.evalJs(`document.getElementById('hdr-pop').hidden`)], [o.got[1], true], `the last row opens its own window at the press (${o.at}), and the list closes`);
-  await shut(o.w, 'made-15');
+  await shut(o.w, last);
   await p.press('#hdr-group [data-hpop="addons"]');
   await until(p, `!document.getElementById('hdr-pop').hidden`, 'the list again');
   const row = await J(p, `(() => { const b = document.querySelector('#hdr-pop .hp-row[data-addon="made-2"]'); b.focus(); const r = b.getBoundingClientRect(); return [window.screenX + (window.outerWidth - window.innerWidth) / 2 + r.left + r.width / 2, window.screenY + (window.outerHeight - window.innerHeight) + r.top + r.height / 2]; })()`);

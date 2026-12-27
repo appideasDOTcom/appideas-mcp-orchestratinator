@@ -157,7 +157,7 @@
   "0.20.3 OR-5 board: a turn said again, still working, opens no span",
   "addons",
   "src/floor.js",
-  "      if (desk.state === s && s === 'working' && !live.pending.get(key)) store.noteWork?.(channel, agent);\n",
+  "      if (s === 'working' && (desk.state === s || live.pending.get(key))) store.noteWork?.(channel, agent);\n",
   ""
  ],
  [
