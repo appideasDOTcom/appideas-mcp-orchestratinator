@@ -12,7 +12,7 @@
 # transcripts it leaves in ~/.claude/projects are not removed.
 set -u
 REPO="$(cd "$(dirname "$0")/../../.." && pwd)"; FIRST="${1:-8991}"; . "$REPO/scripts/node-floor.sh" >/dev/null || exit 2
-for v in $(env | command grep -o -E '^ORCH_[A-Z_]+'); do unset "$v"; done
+for v in $(env | command grep -o -E '^ORCH_[A-Z_]+' | command grep -v -x -E 'ORCH_(ADDONS_LIST|OPEN_URL)'); do unset "$v"; done
 export TMPDIR="$(getconf DARWIN_USER_TEMP_DIR)"
 P=$FIRST; HP=$((FIRST+2)); Q=$((FIRST+4))
 for p in $P $HP $Q; do curl -s -m 1 -o /dev/null "localhost:$p/health" && { echo "refusing: $p answers"; exit 2; }; done

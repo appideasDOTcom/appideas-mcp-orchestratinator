@@ -15,7 +15,7 @@ set -u
 SUITE="${1:?suite, as in npm run test:<suite>}"; TIMES="${2:?times}"; LANES="${3:-0}"
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../../.." && pwd)"
 . "$REPO/scripts/node-floor.sh" || exit 2
-for v in $(env | command grep -o -E '^ORCH_[A-Z_]+'); do unset "$v"; done
+for v in $(env | command grep -o -E '^ORCH_[A-Z_]+' | command grep -v -x -E 'ORCH_(ADDONS_LIST|OPEN_URL)'); do unset "$v"; done
 PORT="${PORT:-9760}"; export HOST_TEST_PORT=$PORT SEATS_TEST_PORT=$PORT FLOOR_TEST_PORT=$PORT
 COPY="$("$HERE/copy-repo.sh" "${TMPDIR:-/tmp}/orch-repeat-$SUITE")" || exit 2
 LOGS="$(mktemp -d "${TMPDIR:-/tmp}/repeat-$SUITE.XXXXXX")"; L=""

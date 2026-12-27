@@ -176,6 +176,8 @@ and **Settings ▸ Remove** takes it away, with its sign-in.
 
 You can also add one of your own: drop its folder or zip at the foot of the
 page. Its tools follow each agent's permission mode.
+[Extending Orchestratinator](extending.md) shows how to make one with your
+agent.
 
 ## Your editor, if you want it
 

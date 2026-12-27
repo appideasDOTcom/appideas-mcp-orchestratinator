@@ -13,7 +13,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
 HERE="$REPO/.claude/skills/measure-a-real-window"
 . "$REPO/scripts/node-floor.sh" >/dev/null || exit 2
-for v in $(env | command grep -o -E '^ORCH_[A-Z_]+'); do unset "$v"; done
+for v in $(env | command grep -o -E '^ORCH_[A-Z_]+' | command grep -v -x -E 'ORCH_(ADDONS_LIST|OPEN_URL)'); do unset "$v"; done
 export TMPDIR="${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp)}"
 PORT="${1:-8993}"
 case "$PORT" in 8787|6724) echo "refusing: $PORT is a live board"; exit 2;; esac

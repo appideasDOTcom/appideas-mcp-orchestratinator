@@ -183,6 +183,23 @@ desk any more. For a desk, use these:
    no plugin hook, and the hook's `working` 55 ms after an ask is what made
    a 15 s wait read 0.06 s while every suite was green.
 
+   **With the last release's host** (the release step "the new host work
+   with the old host"): `git archive HEAD` into a copy, replace its `host/`
+   with `git archive v<last> host`, link `node_modules`, `git init` and one
+   commit there (the probe prints the copy's commit), and give the copy as
+   `<repo>`. 0.20.2's host refused the add-on in words and ran its desks as
+   ever, so every span and event row is red: that is the reading.
+
+   **`turn-usage-raw-probe.mjs <out.jsonl>`** writes every stream-JSON
+   record of a few real turns, for reading a field before the host relies on
+   it. It showed per-turn tokens, cost and model in
+   `result.model_usage_since_last_result` (2.1.358, a subscription sign-in;
+   an API key was not measured).
+
+   The `.sh` runners clear every `ORCH_*` from the caller but
+   `ORCH_ADDONS_LIST` and `ORCH_OPEN_URL`, so set those two (`off`, and
+   `file:<path>`) before any of them.
+
 5. **Permission modes, and a prompt on demand** (0.15.1, 2026-11-23; each
    fact below is one the host relies on, measured on 2.1.331 with
    `/tmp`-style scratch folders and `--settings`, so no settings file was

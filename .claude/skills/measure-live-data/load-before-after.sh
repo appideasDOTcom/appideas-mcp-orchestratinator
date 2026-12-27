@@ -17,7 +17,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
 . "$REPO/scripts/node-floor.sh" >/dev/null || exit 2
 . "$REPO/.claude/skills/verify-ui-change/own-pids.sh" || exit 2
-for v in $(env | command grep -o -E '^ORCH_[A-Z_]+'); do unset "$v"; done
+for v in $(env | command grep -o -E '^ORCH_[A-Z_]+' | command grep -v -x -E 'ORCH_(ADDONS_LIST|OPEN_URL)'); do unset "$v"; done
 PREV="${1:?previous tag}"; DB="${2:?a copy of a board database}"; SECS="${3:-120}"; MODE="${4:-work}"
 case "$DB" in *"Application Support"*) echo "refusing: that is a live board's database; pass a copy"; exit 2;; esac
 for p in 9960 9961 9962; do curl -s -m 1 -o /dev/null "localhost:$p/"; [ $? -eq 7 ] || { echo "refusing: port $p is taken"; exit 2; }; done

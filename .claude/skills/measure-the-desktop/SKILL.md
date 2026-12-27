@@ -913,3 +913,12 @@ PC. They end only the pids they were told and remove what they made.
   to node.exe, `TZ=UTC` it passes, so a zone set in the shell proves nothing.
 - A patch without its version files leaves the old number, and the board then
   refuses a manifest that needs the new one: `npm run set-version` first.
+- Its breaks are `mutate-in-a-copy/mutants-0-20-3-events-windows.suite.json`,
+  run on Windows: a copy of the tree for each, the break made in it, then
+  `RUN_TAG=m0 SUITE_PORT=9243 node run-host-suite.mjs <copy> test/addon-host.mjs`
+  with a control beside them, four at once. Compare with the control's reds.
+- A tree for all this, from nothing, in a minute: `gh api
+  repos/<owner>/<repo>/tarball/<sha>`, `tar --strip-components=1`, `npm ci
+  --ignore-scripts`. Nothing is read from or written to the person's clone.
+- Delete by name when the round closes, and size it with a small Node walk:
+  `du` over forty copies took minutes.

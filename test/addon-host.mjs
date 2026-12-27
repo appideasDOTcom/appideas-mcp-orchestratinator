@@ -2903,6 +2903,8 @@ try {
       const logged = eh.log.length;
       const { said, took } = await twoTurns(mode);
       assert(st?.code === 'ok' && said.join() === `OK timed ${mode} 1,OK timed ${mode} 2` && took < plain + 2000, `two turns with a connector that ${what} take what two turns take (${took} ms, ${plain} ms with one that behaves)`, [st, said, took, plain]);
+      // (the wait of a copy that left before it can hold this one's start back past both turns: no copy yet is not a copy ended)
+      if (mode === 'mute') assert(await until(() => others().length, 5000), '(the fixture: the copy that never answers is up)');
       assert(await until(() => !others().length, 12000), 'and that copy is ended', others());
       if (mode === 'mute') assert(!/did not answer initialize/.test(eh.log.slice(logged)), 'for the quiet: its unanswered question (8 s here) is not waited for once the idle time is up, which had started another with no event since', eh.log.slice(logged).split('\n').filter((l) => /kept/.test(l)));
       if (mode === 'flood') assert(/its kept connector \(pid \d+\) ended: it wrote more than 2 MB/.test(eh.log.slice(logged)), 'for what it wrote, as the host\'s log says', eh.log.slice(logged).split('\n').filter((l) => /kept/.test(l)));

@@ -1,0 +1,23 @@
+[
+ [
+  "a flooding connector is read for as long as it writes, and holds the host's loop",
+  "addon-host",
+  "host/addons.js",
+  "    if (turn > TURN_MOST) stream.pause();\n",
+  ""
+ ],
+ [
+  "the idle time waits for a copy that never answered initialize",
+  "addon-host",
+  "host/addons.js",
+  "if (c?.open && !c.ended && c.waits.size) {",
+  "if (c && !c.ended && c.waits.size) {"
+ ],
+ [
+  "a kept copy outlives its killed host (Windows only: elsewhere the pids record ends it)",
+  "addon-host",
+  "host/addons.js",
+  "windowsHide: true }); } catch (err) { warn(`add-on ${this.id}: its connector could not be started for an event",
+  "windowsHide: true, detached: true }); } catch (err) { warn(`add-on ${this.id}: its connector could not be started for an event"
+ ]
+]
