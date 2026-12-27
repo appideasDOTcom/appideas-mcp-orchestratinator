@@ -490,6 +490,15 @@ What each piece is, and why, is on the code.
   entries for a meeting the board no longer lists go at once. The cost:
   after a side closes its own window, its floor takes up to 6 s to box the
   meeting again from the other side.
+  **Bring back on the floor notes the desk the same way** (`bringBack`,
+  0.20.2). It did not: the floor takes the desk out itself, the room's
+  `gone` then finds it already back and notes nothing, and a read of the
+  floor sent before the board heard the room put the desk straight back in
+  the box, for the 2 s to the next read and `POP_TTL_MS` more. About one
+  press in twenty, and what turned check-meeting-box red in QA's 0.20.2
+  round. Its row presses from inside the page as a read is sent; **a timer
+  in a page behind another tab runs once a second, so such a row reads the
+  page from the check, not from a timer in it.**
 - **A guest reaches a room only on its own buildings' floors.** A room is
   named by its number alone, so the relay's scope never saw its floor:
   `roomOr404` checks it (this was a gap before 0.16.3).

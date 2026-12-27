@@ -656,6 +656,96 @@ r = await read(floor);
 lab = roomOf(r);
 ok(lab.desks.every((d) => JSON.stringify(d.at) === JSON.stringify(homeAt[d.agent])) && JSON.stringify(lab.viewBox) === JSON.stringify(home.viewBox), 'and the floor is as it was at the start');
 
+console.log('\nBring back, pressed as a poll of the floor is on its way');
+{
+  // The floor reads the board every 2 s, and a read sent before the board
+  // has heard the room still lists the desk in the meeting. The press is
+  // made from inside the page at the instant such a read is sent, and the
+  // room's window is slowed by 0.7 s, as a busy computer slows it, so that
+  // read is surely the older one. Then the same press with no read on its
+  // way, a desk put straight back, and the room letting one go itself.
+  const G = await meet(floor, ['bo', 'cy', 'dee', 'ed']);
+  const tf = (n) => `document.querySelector('svg.room[data-channel="lab"] .desk[data-agent="${n}"]')?.getAttribute('transform')`;
+  const panelOn = async (n) => {
+    await floor.click(`#floor-rooms .desk[data-agent="${n}"] .deskHit`);
+    await floor.waitFor(`document.querySelector('#floor-panel')?.dataset.agent === '${n}' && !!document.querySelector('#floor-panel [data-act="bring-back"]')`);
+  };
+  const shut = async () => { await floor.click('#floor-panel [data-act="close-panel"]'); await floor.waitFor(`document.querySelector('#floor-panel')?.classList.contains('hidden')`).catch(() => {}); };
+  // Presses Bring back from inside the page, as a read of the floor is sent
+  // ('sent') or 300 ms after one was answered ('idle'). Where the desk is
+  // drawn is then read from here every 100 ms: a timer in the page is held
+  // to one a second while its tab is behind another.
+  const pressWhen = (n, when) => floor.evalJs(`(() => {
+    const real = window.fetch, boxed = ${tf(n)};
+    const b = window.__bb = { boxed, pressed: null, answered: null };
+    const press = () => {
+      if (b.pressed != null) return;
+      document.querySelector('#floor-panel [data-act="bring-back"]').click();
+      b.pressed = performance.now();
+    };
+    window.fetch = function (u, o) {
+      const p = real.apply(this, arguments);
+      if (!/^\\.?\\/?api\\/floor(\\?|$)/.test(String(u))) return p;
+      if (${when === 'sent'}) { const first = b.pressed == null; press(); if (first) p.then(() => { b.answered = performance.now(); }, () => {}); }
+      else p.then(() => setTimeout(press, 300), () => {});
+      return p;
+    };
+    b.done = () => { window.fetch = real; };
+    return true; })()`);
+  const after = async (n, ms) => {
+    await floor.waitFor('window.__bb.pressed != null', { timeout: 6000, every: 20 });
+    let seen = '';
+    for (const until = Date.now() + ms; Date.now() < until; await sleep(100)) seen += await floor.evalJs(`${tf(n)} === window.__bb.boxed`) ? '1' : '0';
+    return { ...JSON.parse(await floor.evalJs('(() => { const b = window.__bb; b.done(); return JSON.stringify({ wait: b.answered == null ? null : Math.round(b.answered - b.pressed) }); })()')), seen };
+  };
+  await G.m.evalJs(`(() => { const real = window.fetch; window.__slow = real; window.fetch = function (u) { const a = arguments; return /meeting\\/participants/.test(String(u)) ? new Promise((ok) => setTimeout(ok, 700)).then(() => real.apply(window, a)) : real.apply(this, a); }; return true; })()`);
+  await panelOn('dee');
+  await pressWhen('dee', 'sent');
+  let got = await after('dee', 3500);
+  await G.m.evalJs('window.fetch = window.__slow; true');
+  ok(got.wait != null && got.wait < 700, 'the fixture held: the read sent at the press was answered before the board heard the room', JSON.stringify(got));
+  ok(got.seen.length >= 15 && !got.seen.includes('1'), 'Bring back pressed as a read of the floor is sent: the desk leaves its box at once, and that read\'s older answer does not put it back', JSON.stringify(got));
+  await shut();
+  await G.m.waitFor(`document.querySelectorAll('.m-part').length === 3`, { timeout: 5000 }).catch(() => {});
+  await panelOn('cy');
+  await pressWhen('cy', 'idle');
+  got = await after('cy', 3500);
+  ok(got.seen.length >= 15 && !got.seen.includes('1'), 'pressed with no read on its way, the same', JSON.stringify(got));
+  await shut();
+  await G.m.waitFor(`document.querySelectorAll('.m-part').length === 2`, { timeout: 5000 }).catch(() => {});
+  r = await read(floor);
+  lab = roomOf(r);
+  let g = boxOf(lab, G.id);
+  ok(!!g && ['bo', 'ed'].every((n) => inside(deskOf(lab, n).hit, g.frame)) && ['cy', 'dee'].every((n) => apart(deskOf(lab, n).hit, g.frame)), 'two desks brought back in turn are both out, and the box holds the two still in the meeting', lab.desks.map((d) => d.agent).join());
+  // Put straight back, inside the 6 s the floor does not believe a read
+  // that lists it: the room's window has it again, and that is believed.
+  await panelOn('ed');
+  const t0 = Date.now();
+  await floor.click('#floor-panel [data-act="bring-back"]');
+  await waited(floor, `(() => { const b = document.querySelector('svg.room[data-channel="lab"] .meetBox[data-meeting="${G.id}"]'); return !!b && !/\\bEd\\b/.test(b.querySelector('.meetLabel title')?.textContent ?? ''); })()`, 'a third is brought back');
+  await shut();
+  await G.m.waitFor(`[...document.querySelectorAll('.m-add option')].some((o) => o.value === 'ed')`, { timeout: 8000 }).catch(() => {});
+  await G.m.evalJs(`(() => { const s = document.querySelector('.m-add'); s.value = 'ed'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+  const back = await waited(floor, `/\\bEd\\b/.test(document.querySelector('svg.room[data-channel="lab"] .meetBox[data-meeting="${G.id}"] .meetLabel title')?.textContent ?? '')`, 'put straight back into the meeting from its room, it is in the box again');
+  const took = Date.now() - t0;
+  await sleep(2500);
+  r = await read(floor);
+  lab = roomOf(r);
+  g = boxOf(lab, G.id);
+  ok(back && took < 6000 && !!g && inside(deskOf(lab, 'ed').hit, g.frame), 'and stays in it through the floor\'s next read, inside the 6 s a desk just brought back is not kept from a read', JSON.stringify({ took }));
+  // The room's own Remove: the room lets the desk go (takeGone), as before.
+  const boAt = await floor.evalJs(tf('bo'));
+  await G.m.click('.m-part[data-for-agent="bo"] [data-act="m-remove"]');
+  await waited(floor, `${tf('bo')} !== ${JSON.stringify(boAt)}`, 'a desk the room itself takes out leaves the box on the floor, as before');
+  await sleep(2500);
+  r = await read(floor);
+  lab = roomOf(r);
+  g = boxOf(lab, G.id);
+  ok(!!g && apart(deskOf(lab, 'bo').hit, g.frame) && inside(deskOf(lab, 'ed').hit, g.frame), 'and is still out after the floor\'s next read');
+  await G.m.click('[data-act="m-end"]');
+  await waited(floor, `!document.querySelector('svg.room[data-channel="lab"] .meetBox')`, 'that meeting ended, the floor has no box');
+}
+
 const noise = [...await floor.console(), ...await floor2.console()];
 ok(noise.length === 0, 'no console warning or error, and no uncaught exception, on either floor tab', JSON.stringify(noise).slice(0, 400));
 

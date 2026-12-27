@@ -8156,6 +8156,17 @@
   function bringBack(channel, agent) {
     const k = outKey(channel, agent);
     const inMeeting = !!meetBoxOf(channel, agent);
+    // Out of its meeting from this press, as a desk a room's window let go
+    // of is (takeGone): the room's `gone` finds it already back and notes
+    // nothing, and a poll read before the board heard the room still lists
+    // the desk in the meeting. Kept from that, it was back in the box the
+    // moment it left, for the poll's 2 s and POP_TTL_MS more (QA's 0.20.2
+    // round, check-meeting-box red about once in twenty).
+    const left = (key) => {
+      const o = ui.outs.get(key);
+      if (o?.meeting && o.meeting !== 'new' && !o.kept) ui.leftHere.set(key, { meeting: String(o.meeting), at: Date.now() });
+    };
+    left(k);
     say({ t: 'back', channel, agent });
     ui.outs.delete(k);
     ui.popWins.delete(k);
@@ -8167,6 +8178,7 @@
       for (const [ch, a] of agentDesks(floor.channels, channel, agent)) {
         if (ch === channel && a === agent) continue;
         if (!meetBoxOf(ch, a)) continue;
+        left(outKey(ch, a));
         say({ t: 'back', channel: ch, agent: a });
         ui.outs.delete(outKey(ch, a));
         ui.popWins.delete(outKey(ch, a));
