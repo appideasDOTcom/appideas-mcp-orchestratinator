@@ -2688,6 +2688,37 @@ piece must show and its states; site-designer draws the sheet (hers live in
 the list of what the header had to show; the header was built from her
 `orchestratinator-header/review/header-final-*`.
 
+## A row red once in twenty: read it before rerunning it (0.20.2)
+
+QA's release pages turned check-meeting-box red once; six alternating runs
+on two versions were then all green and settled nothing. What settled it,
+in this order:
+
+1. **The picture and the database the stopped run left**, before its words.
+   Every `run-check-*.sh` prints its fixture folder: `shots/STOPPED.png`,
+   `r.db` (copy it with its `-wal` and read the copy), `server.log`. In
+   check-addons, `until` words *any* failure of a wait as "not in N s",
+   a TypeError in the page included: a row that read "the cover lifts — not
+   in 20 s" had a picture of the view drawn. An expression that reads a
+   node the page makes a moment later needs `?.`.
+2. **The mechanism from the code**, then a row that forces the timing. The
+   fault was a read of the floor landing in the moment after a press. The
+   row wraps `window.fetch` in the page and presses from inside it as the
+   read is sent, and slows the other window's save (`fetch` wrapped there,
+   0.7 s) so that read is surely the older one. Red on every sample without
+   the fix; see "Bring back, pressed as a poll of the floor is on its way"
+   in check-meeting-box.mjs.
+3. **Sample from the check, never from a timer in the page**: a tab behind
+   another runs its timers once a second, and a 50 ms sampler there gave
+   three readings in 3.5 s.
+4. Beside the forced row, the rows that must not change (the same press
+   with no read on its way, the act undone at once, the other path to the
+   same state), so the fix is shown to move one thing.
+
+A row's check may be in a long part (S1's row is in check-addons' `board`,
+four minutes in): `STOP_AT_RED=1 PARTS=board NO_SHOTS=1` ends at it. And in
+a QA round a page check is the page slot's: ask before the first run.
+
 ## After editing a check, `node --check` it
 
 A check is JavaScript building JavaScript: a template literal nested inside

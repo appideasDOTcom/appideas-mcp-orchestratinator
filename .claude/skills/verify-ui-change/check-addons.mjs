@@ -2273,7 +2273,10 @@ await nf.press('#vw-act');
 eq(await J(nf, 'window.__appAsked'), [['./?settings=addons&addon=floor-notes', '_blank']], 'its Open Settings names the add-on, as the other covers\' does');
 const given = await api('/api/addons/set', { id: 'floor-notes', floors: ['second-floor'] });
 if (given.status !== 200) throw new Error(`the view's add-on was not given a floor: ${JSON.stringify(given.body)}`);
-await until(nf, `!document.querySelector('#vw-cover') && !document.querySelector('#vw-frame').classList.contains('under')`, 'given a floor, the cover lifts by itself', 20000);
+// The cover goes before the view's frame is made (one fetch between them):
+// a sample in that gap found no frame and threw, which read as "not in 20 s"
+// (QA's 0.20.2 pages, once). No frame yet is simply not shown yet.
+await until(nf, `!document.querySelector('#vw-cover') && document.querySelector('#vw-frame')?.classList.contains('under') === false`, 'given a floor, the cover lifts by itself', 20000);
 ok(true, 'given a floor in Settings, the cover lifts by itself and the view is shown');
 await nf.close();
 const bw = await hooked({ base: `${base}/addon?id=folder-viewer` });

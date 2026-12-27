@@ -255,6 +255,14 @@ two, which are named in `docs/agents/add-ons.md`. On Windows:
 it. Two agents found three ways in that our own rows had passed. **Read a fix as the attacker
 too**: one had a hole of the kind it closed.
 
+**When the guard changes in core, the public copy moves the same day.**
+`tools/addon-guard.mjs` there is `host/addon-guard.js` byte for byte, and
+core's smoke is red wherever the two folders are side by side until it is
+(`ORCH_ADDONS_REPO=<a folder without it>` skips the row meanwhile). 0.20.2
+shipped the signal hold (QA's A1) with that repository's agent outside the
+room: the copy was still owed at the release. Ask for that agent at the
+start of any round that touches the guard.
+
 ## A stand-in list
 
 No test, check or scratch board asks GitHub (`real-list-walk.mjs` alone does, for a reason): `ORCH_ADDONS_LIST` is `off` or an
