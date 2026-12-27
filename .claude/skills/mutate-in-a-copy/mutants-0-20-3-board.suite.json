@@ -94,21 +94,21 @@
   "0.20.3 OR-5 board: an answered prompt still counts as waiting",
   "addons",
   "src/db.js",
-  "d?.state === 'working' || (d?.state === 'awaiting' && !ask) ? 'working'",
-  "d?.state === 'working' ? 'working'"
+  "    const kind = d?.state === 'awaiting' ? (ask ? 'waiting' : 'working')",
+  "    const kind = d?.state === 'awaiting' ? 'waiting'"
  ],
  [
   "0.20.3 OR-5 board: a prompt does not open a waiting span",
   "addons",
   "src/db.js",
-  ": d?.state === 'awaiting' ? 'waiting' : null;",
-  ": null;"
+  "    const kind = d?.state === 'awaiting' ? (ask ? 'waiting' : 'working')",
+  "    const kind = d?.state === 'awaiting' ? 'working'"
  ],
  [
   "0.20.3 OR-5 board: the ask is not kept on a waiting span",
   "addons",
   "src/db.js",
-  "ask: kind === 'waiting' ? ask || null : null, at });",
+  "ask: kind === 'waiting' ? said : null, at });",
   "ask: null, at });"
  ],
  [
@@ -154,11 +154,11 @@
   "`UPDATE work_spans SET cut = 0,\n"
  ],
  [
-  "0.20.3 OR-5 board: a registration opens no span",
+  "0.20.3 OR-5 board: a turn said again, still working, opens no span",
   "addons",
-  "src/db.js",
-  "      if (work.on) noteWork(channel, agent);\n      return n;\n    },\n    setHostedSession",
-  "      return n;\n    },\n    setHostedSession"
+  "src/floor.js",
+  "      if (desk.state === s && s === 'working' && !live.pending.get(key)) store.noteWork?.(channel, agent);\n",
+  ""
  ],
  [
   "0.20.3 OR-5 board: a host going offline leaves its spans open",
@@ -486,14 +486,56 @@
   "0.20.3 OR-5 board: another thing asked stays one span with the first ask",
   "addons",
   "src/db.js",
-  "if ((open?.kind ?? null) === kind && (kind !== 'waiting' || asked(open.ask) === asked(ask))) return;",
+  "if ((open?.kind ?? null) === kind && (kind !== 'waiting' || (open.ask ?? null) === said)) return;",
   "if ((open?.kind ?? null) === kind) return;"
  ],
  [
   "0.20.3 OR-5 board: a span after another does not start where the last ended",
   "addons",
   "src/db.js",
-  "ask: kind === 'waiting' ? ask || null : null, at });",
-  "ask: kind === 'waiting' ? ask || null : null, at: work.now.get().at.replace(/\\d$/, (c) => String((Number(c) + 1) % 10)) });"
+  "ask: kind === 'waiting' ? said : null, at });",
+  "ask: kind === 'waiting' ? said : null, at: work.now.get().at.replace(/\\d$/, (c) => String((Number(c) + 1) % 10)) });"
+ ],
+ [
+  "0.20.3 OR-5 board: a question is recorded as a permission (the store)",
+  "addons",
+  "src/db.js",
+  "(work.askOf?.(channel, agent) === 'question' ? 'question' : 'permission')",
+  "'permission'"
+ ],
+ [
+  "0.20.3 OR-5 board: a prompt is recorded under the name the board files",
+  "addons",
+  "src/db.js",
+  ": ask === 'permission_request' || ask === 'permission_prompt' ? (",
+  ": false ? ("
+ ],
+ [
+  "0.20.3 OR-5 board: the floor never says which prompt is a question",
+  "addons",
+  "src/floor.js",
+  "  store.workAsk?.((channel, agent) => (live.pending.get(deskKey(channel, agent))?.tool === 'AskUserQuestion' ? 'question' : 'permission'));\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: a kind that is none of the three is called a permission",
+  "addons",
+  "src/db.js",
+  "        : ask;\n    if ((open?.kind",
+  "        : 'permission';\n    if ((open?.kind"
+ ],
+ [
+  "0.20.3 OR-5 board: a registration that keeps a desk's state opens a span from it",
+  "addons",
+  "src/db.js",
+  "if (work.on && !keepState) noteWork(channel, agent);",
+  "if (work.on) noteWork(channel, agent);"
+ ],
+ [
+  "0.20.3 OR-5 board: a prompt's wait is work once the desk's own hook says working",
+  "addons",
+  "src/db.js",
+  "      : d?.state === 'working' ? (prompt ? 'waiting' : 'working')",
+  "      : d?.state === 'working' ? 'working'"
  ]
 ]

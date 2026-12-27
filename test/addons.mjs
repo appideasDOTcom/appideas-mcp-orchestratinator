@@ -16,6 +16,7 @@ import { mkdirSync, rmSync, readFileSync, readdirSync, existsSync } from 'node:f
 import { createServer, request as httpRequest } from 'node:http';
 import { MANIFEST_VERSION, validateManifest, everydayOf, runsUnasked, saysOf, envOf, needsOf, hostOfSite, siteCovers, strictFaults } from '../src/addon-manifest.js';
 import { createAddons, canOf, addonTool, versionAtLeast, needsBoard, ADDONS_SINCE, viewHtml, VIEW_CSP, cleanState, cleanSignInError } from '../src/addons.js';
+import { openDb, makeStore } from '../src/db.js';
 import { FILE_MOST, FILE_MOST_ENTRIES, readZip, addonOf, sumOf } from '../src/addon-file.js';
 import { LIST_BASE, LIST_PAGE, LIST_KEEP_MS, LIST_MOST, LIST_WAIT_MS, ARCHIVE_MOST, listBase, listEntry, iconInOrder, createAddonList, createDailyRead, LIST_EVERY_MS, LIST_RETRY_MS } from '../src/addon-list.js';
 
@@ -30,6 +31,7 @@ const RELAY = 'd'.repeat(64);
 const DB = `./data/addons-${process.pid}.db`;
 // The work record's rows have a board of their own, on a database no row above has written to.
 const DB2 = `./data/addons-work-${process.pid}.db`;
+const DB3 = `./data/addons-work-unit-${process.pid}.db`;
 const B = `http://127.0.0.1:${PORT}`;
 const PKG = JSON.parse(readFileSync('package.json', 'utf8'));
 // How long the board waits on a host here (35 s when it ships): a row about
@@ -483,7 +485,7 @@ console.log('\nthe public list: the index, read');
 const LS = await listServer();
 
 mkdirSync('./data', { recursive: true });
-const rmDb = () => { for (const d of [DB, DB2]) for (const e of ['', '-wal', '-shm']) rmSync(d + e, { force: true }); };
+const rmDb = () => { for (const d of [DB, DB2, DB3]) for (const e of ['', '-wal', '-shm']) rmSync(d + e, { force: true }); };
 rmDb();
 const snapshotsBefore = new Set(readdirSync('./data').filter((f) => f.startsWith('pre-restore-')));
 
@@ -2073,22 +2075,86 @@ try {
     // The time, whatever zone the board is in (run under TZ=Europe/Berlin and TZ=UTC too).
     assert(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(r0.start ?? '') && Math.abs(Date.parse(r0.start) - t0) < 30_000, 'its start is the time it started, in UTC, to the millisecond', `start ${r0.start}, sent at ${new Date(t0).toISOString()}, TZ ${process.env.TZ ?? '(none)'}`);
     await asks('w-1');
-    eq(spans("channel = 'alpha'").map(brief), [['alpha', 'dev', 'working', null, 'closed', 0], ['alpha', 'dev', 'waiting', 'permission_request', 'open', 0]], 'a prompt closes the working span and opens a waiting one, with what is asked as the board files it');
+    eq(spans("channel = 'alpha'").map(brief), [['alpha', 'dev', 'working', null, 'closed', 0], ['alpha', 'dev', 'waiting', 'permission', 'open', 0]], 'a prompt closes the working span and opens a waiting one, asking "permission"');
     await asks('w-1', { gone: true });
-    eq(spans("channel = 'alpha'").map(brief).slice(1), [['alpha', 'dev', 'waiting', 'permission_request', 'closed', 0], ['alpha', 'dev', 'working', null, 'open', 0]], 'the prompt over, it is working again: one desk has one open span, and they do not overlap');
+    eq(spans("channel = 'alpha'").map(brief).slice(1), [['alpha', 'dev', 'waiting', 'permission', 'closed', 0], ['alpha', 'dev', 'working', null, 'open', 0]], 'the prompt over, it is working again: one desk has one open span, and they do not overlap');
     await state('alpha', 'idle', { usage: USAGE });
     const turn = spans("channel = 'alpha'");
     eq([turn.map(brief).at(-1), turn.map((r) => [r.tokens_in, r.tokens_out, r.cost_usd, r.model]), turn.every((r, i) => i === 0 || r.started_at >= turn[i - 1].ended_at)], [['alpha', 'dev', 'working', null, 'closed', 0], [[null, null, null, null], [null, null, null, null], [53096, 153, 0.0032626900000000004, 'claude-work-record-model']], true], 'the turn ending closes it, and the turn\'s figures are on that last working span alone');
     const figures = (await read()).body.rows.map((r) => [r.kind, r.tokens_in ?? null, r.tokens_out ?? null, r.cost_usd ?? null, r.model ?? null, 'tokens_in' in r]);
     eq(figures, [['working', null, null, null, null, false], ['waiting', null, null, null, null, false], ['working', 53096, 153, 0.0032626900000000004, 'claude-work-record-model', true]], 'and a read carries them on that row, and no such field on a row that has none');
     assert(Date.parse((await read()).body.rows[0].end) >= Date.parse((await read()).body.rows[0].start), 'a closed span\'s end is a time, at or after its start');
+    // One vocabulary with a connector's events: permission, question, error.
+    await state('alpha', 'working');
+    await asks('w-q', { kind: 'question', tool: 'AskUserQuestion', summary: 'a question for you', tool_input: { questions: [{ question: 'Which one?', header: 'Pick', multiSelect: false, options: [{ label: 'A', description: 'the first' }, { label: 'B', description: 'the second' }] }] } });
+    eq([brief(spans("channel = 'alpha'").at(-1)), (await read()).body.rows.at(-1).ask], [['alpha', 'dev', 'waiting', 'question', 'open', 0], 'question'], 'a question is a waiting span that asks "question", in the record and on a read');
+    await asks('w-p2');
+    await asks('w-q', { gone: true });
+    const qp = spans("channel = 'alpha'").slice(-2);
+    eq([qp.map(brief), qp[1].started_at === qp[0].ended_at, (await read()).body.rows.at(-1).ask], [[['alpha', 'dev', 'waiting', 'question', 'closed', 0], ['alpha', 'dev', 'waiting', 'permission', 'open', 0]], true, 'permission'], 'answered, the permission that waited behind it is the next span from the same instant, asking "permission" on a read too');
+    await asks('w-p2', { gone: true });
+    await state('alpha', 'idle');
+    // A real Claude Code's own hook says "working" about 55 ms into a prompt (PreToolUse for the tool that asks), and the
+    // floor keeps that state as it always has. The wait is still the person's.
+    {
+      W.desks[0].window = 'proc:4242';
+      await W.register(TURNS);
+      const hook = (extra = {}) => fetch(`${B}/api/ingest`, { method: 'POST', headers: HOSTKEY, body: JSON.stringify({ channel: 'alpha', agent: 'dev', session_id: 's-w1', hook_event_name: 'PreToolUse', cwd: '/w/alpha', ...extra }) }).then((r) => r.status);
+      const desk = async () => (await get('/api/floor')).body.channels.find((c) => c.channel === 'alpha').desks.find((x) => x.agent === 'dev');
+      const ms = (r) => Date.parse(`${r.ended_at.replace(' ', 'T')}Z`) - Date.parse(`${r.started_at.replace(' ', 'T')}Z`);
+      const tail = (n) => spans("channel = 'alpha'").slice(-n);
+      await state('alpha', 'working');
+      await asks('w-h1');
+      await sleep(50);
+      const sent = await hook({ tool_name: 'Bash', tool_input: { command: 'ls' } });
+      const held = await desk();
+      eq([sent, held.hosted.state, held.permission?.request_id, brief(tail(1)[0])], [200, 'working', 'w-h1', ['alpha', 'dev', 'waiting', 'permission', 'open', 0]], 'the hook of the tool that asks sets the desk working on the floor, as before, with the prompt still standing; the waiting span stays open');
+      await sleep(400);
+      const allow = await post('/api/floor/permission', { channel: 'alpha', agent: 'dev', request_id: 'w-h1', decision: 'allow' });
+      const went = await desk();
+      const [w1, k1] = tail(2);
+      eq([allow.status, brief(w1), ms(w1) >= 430, brief(k1), k1.started_at === w1.ended_at], [200, ['alpha', 'dev', 'waiting', 'permission', 'closed', 0], true, ['alpha', 'dev', 'working', null, 'open', 0], true], 'answered, it is one waiting span of the whole wait, and the work after it starts where it ends');
+      eq([went.working, went.stop?.ok, went.hosted.state], [true, true, 'working'], 'and after the Allow the desk reads working and can be stopped: the floor is as it was');
+      await asks('w-h1', { gone: true });
+      // Two prompts in a row, each with its hook, and a question's.
+      await asks('w-h2');
+      await sleep(50); await hook({ tool_name: 'Bash', tool_input: { command: 'pwd' } });
+      await sleep(150);
+      await asks('w-h2', { gone: true });
+      await asks('w-hq', { kind: 'question', tool: 'AskUserQuestion', summary: 'a question for you', tool_input: { questions: [{ question: 'Which one?', header: 'Pick', multiSelect: false, options: [{ label: 'A', description: 'the first' }, { label: 'B', description: 'the second' }] }] } });
+      await sleep(50); await hook({ tool_name: 'AskUserQuestion', tool_input: {} });
+      await sleep(150);
+      await asks('w-hq', { gone: true });
+      const run = tail(5);
+      eq([run.map((r) => [r.kind, r.ask]), ms(run[1]) >= 180, ms(run[3]) >= 180, run.every((r, i) => i === 0 || r.started_at === run[i - 1].ended_at)], [[['working', null], ['waiting', 'permission'], ['working', null], ['waiting', 'question'], ['working', null]], true, true, true], 'a second prompt and then a question, each with its hook: each is one waiting span of its whole wait, with work between and after');
+      await state('alpha', 'idle');
+      delete W.desks[0].window;
+      await W.register(TURNS);
+    }
+    // Anything else the board files is kept as filed (the store itself, on a file of its own: no route files another today).
+    {
+      const udb = openDb(DB3);
+      const us = makeStore(udb);
+      us.registerHost('unit', 'Unit');
+      udb.prepare("INSERT INTO addons (id, host_id, manifest) VALUES ('r', 'unit', ?)").run(JSON.stringify({ id: 'r', reads: ['work'] }));
+      us.workRefresh();
+      us.hostDesk('alpha', 'dev', 'unit', '/w/alpha');
+      us.upsertSession({ session_id: 'u-1', channel: 'alpha', agent: 'dev', cwd: '/w/alpha', runner: 'host', pid: null });
+      us.setHostedState('alpha', 'dev', 'awaiting');
+      const filed = (kind) => { us.setAwaiting('u-1', kind, 'said'); return udb.prepare('SELECT ask FROM work_spans ORDER BY id DESC LIMIT 1').get()?.ask; };
+      eq([filed('elicitation_dialog'), filed('error'), filed('permission_prompt'), filed('permission_request'), udb.prepare('SELECT COUNT(*) AS n FROM work_spans').get().n], ['elicitation_dialog', 'error', 'permission', 'permission', 4], 'a kind the board files that is none of the three is kept as filed; an error is "error"; a prompt under either of its names is "permission", and one span (four with the working one before them)');
+      us.workAsk(() => 'question');
+      us.clearAwaiting('u-1');
+      eq(filed('permission_request'), 'question', 'and a prompt the floor says is a question is "question"');
+      udb.close();
+    }
     // Another thing asked with nothing between is another wait.
     await state('alpha', 'working');
     await asks('w-1b');
     await sleep(5);   // the first wait is asserted longer than nothing, and a send can come back inside a millisecond
     await W.send([{ type: 'error', channel: 'alpha', agent: 'dev', code: 'some_fault', message: 'it broke while it asked' }]);
     const two = spans("channel = 'alpha'").slice(-2);
-    eq([two.map(brief), two[1].started_at === two[0].ended_at, two[0].ended_at > two[0].started_at], [[['alpha', 'dev', 'waiting', 'permission_request', 'closed', 0], ['alpha', 'dev', 'waiting', 'error', 'closed', 0]], true, true], 'a prompt and then an error with nothing between are two waiting spans, each with what was asked, the second starting at the instant the first ends, and neither cut');
+    eq([two.map(brief), two[1].started_at === two[0].ended_at, two[0].ended_at > two[0].started_at], [[['alpha', 'dev', 'waiting', 'permission', 'closed', 0], ['alpha', 'dev', 'waiting', 'error', 'closed', 0]], true, true], 'a prompt and then an error with nothing between are two waiting spans, each with what was asked, the second starting at the instant the first ends, and neither cut');
     await asks('w-1b', { gone: true });
     await state('alpha', 'idle');
     // What is not a figure is not kept.
@@ -2115,7 +2181,10 @@ try {
     const gone = await waitFor(() => { const r = spans(`id = ${openId}`)[0]; return r.ended_at ? r : null; }, 4000);
     eq([gone?.cut, gone?.ended_at === gone?.started_at], [1, true], 'a computer not heard from closes its desk\'s span as cut, at the last time it was heard and never before the span began');
     await W.register(TURNS);
-    eq(spans().at(-1) && [spans().at(-1).id > openId, ...brief(spans().at(-1))], [true, 'alpha', 'dev', 'working', null, 'open', 0], 'back, with the desk still working, it opens a new span');
+    const atReg = spans().at(-1).id;
+    const again = (s) => W.send([{ type: 'turn_state', channel: 'alpha', agent: 'dev', state: s }]);
+    await again('working');
+    eq(spans().at(-1) && [atReg === openId, spans().at(-1).id > openId, ...brief(spans().at(-1))], [true, true, 'alpha', 'dev', 'working', null, 'open', 0], 'back, the registration alone opens nothing; its turn said again, still working, opens a new span');
     W.run();
     await sleep(1200);
     const before = spans().at(-1);
@@ -2128,9 +2197,21 @@ try {
     const viaApi = (await read()).body.rows.find((r) => r.id === before.id);
     eq([viaApi?.cut, Date.parse(viaApi?.end) >= Date.parse(viaApi?.start), Math.abs(Date.parse(viaApi?.end) - Date.now()) < 60_000], [true, true, true], 'and a read says so, its end a time of this hour whatever zone the board is in');
     await W.register(TURNS);
-    eq(spans().slice(-1).map(brief), [['alpha', 'dev', 'working', null, 'open', 0]], 'its host registering with the desk still working opens a new one');
+    await again('working');
+    eq(spans().slice(-1).map(brief), [['alpha', 'dev', 'working', null, 'open', 0]], 'its host registering and saying the desk still working opens a new one');
     W.run();
     await state('alpha', 'idle');
+    // A crash: the board and the computer's program both ended mid-turn. The
+    // board still has "working"; the computer that starts again says idle.
+    await state('alpha', 'working');
+    const crashed = spans().at(-1).id;
+    await W.stop(); await down(srv); srv = start(WENV);
+    assert(await up(), '(the board started again after a crash)');
+    await W.register(TURNS);
+    await again('idle');
+    const after = spans().at(-1);
+    eq([after.id, after.cut, spans().filter((r) => r.ended_at === null).length, sql("SELECT state FROM hosted_desks WHERE channel = 'alpha' AND agent = 'dev'")[0].state], [crashed, 1, 0, 'idle'], 'a start after a crash: the span it left is closed as cut, and the desk its computer says is idle gets no span, however short');
+    W.run();
 
     console.log('\nthe work record: what a read is given, and who is given it');
     {

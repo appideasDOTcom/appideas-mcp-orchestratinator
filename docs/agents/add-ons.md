@@ -268,6 +268,34 @@ So that a time log can be written wholly outside APP(ideas). The card is
   then an error) ends the span and begins the next at one reading of the
   clock, each with its own `ask` (the add-ons agent read the first cut
   keeping the first `ask` for both).
+- **`working` is waiting while a prompt stands.** A real Claude Code's
+  PreToolUse hook for the very tool that asks reaches the board about 55 ms
+  after the host's ask, and `ingestHookEvent` sets the desk `working` with
+  the prompt still up. That is 0.20.2's state for every page and phone and
+  stays. Read by the state, a permission left open 15 s was 0.06 s waiting
+  and 15.76 s working (desktop-dev, 2.1.358). The prompt's `awaiting_kind`
+  is kept through the hook (`CLEARS_AWAITING`), so `noteWork` counts
+  `working` under `permission_request` or `permission_prompt` as waiting,
+  and an `error` mark under `working` as work (mobile-dev's one line). Fixed
+  in the record, not the floor: a PreToolUse returning early made an agent
+  read idle after an Allow and refused Stop while a prompt was open. No
+  stand-in runs a hook, so the row posts one to `/api/ingest` itself. A
+  mark left behind with no prompt (a board restart whose host never raises
+  it again) counts the next turn as waiting until something clears it, as
+  the floor's own Needs you does.
+- **`ask` is "permission", "question" or "error", the words the host's
+  `ask.opened` event uses, and it is made when the span is written**
+  (the coordinator's ruling after the walks, before the format shipped).
+  The rows cannot tell the first two apart: `agent_sessions.awaiting_kind`
+  is `permission_request` for both (the `ask` case of `applyHostEvent`).
+  Only the floor's standing prompt knows, by its tool being
+  `AskUserQuestion`, as everywhere in `src/floor.js`, and it is in memory.
+  So the floor hands the store a function (`store.workAsk`) and `noteWork`
+  asks it. Mapped at a read, a span from before a restart could not be
+  named, and a backup would carry the board's word. Anything else filed is
+  kept as filed. A prompt raised by a hook on a desk whose host does not
+  ask (`hostAsks` false) is filed before the floor holds it, and reads
+  "permission" whatever it is.
 - **Times are to the millisecond** (`strftime('%Y-%m-%d %H:%M:%f')`), since a
   turn of under a second is common. Still SQLite's text with no zone: through
   `iso()`, and the rows run under `TZ=Europe/Berlin` and `TZ=UTC`.
@@ -275,7 +303,12 @@ So that a time log can be written wholly outside APP(ideas). The card is
   heard from (`hostHere`, looked at every 30 s while the record is kept, and
   by no timer otherwise), the last reader removed, a restore. Its end is the
   computer's `last_seen`, never before its start. A registration that keeps a
-  desk's `working` opens the next one (`hostDesk`).
+  desk's state (`turns: true`) opens nothing: what the board has is from
+  before, and the host's `turn_state: working` in the events that follow
+  opens the next one. Opened at the registration (`hostDesk`), a desk a crash
+  left reading working got a working span of 0.01 to 0.05 s at the next
+  start, closed when its computer said idle (seen on the three systems'
+  walks).
 - **A turn's figures** (`usage` on the host's `state: idle` event at a
   turn's `result`) go on the working span that word closes, each held to
   what it can be. A turn that stopped for a

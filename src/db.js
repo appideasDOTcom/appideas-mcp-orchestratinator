@@ -378,7 +378,7 @@ export function openDb(path) {
       host_id    TEXT,
       session_id TEXT,
       kind       TEXT NOT NULL,              -- working | waiting
-      ask        TEXT,                       -- for waiting: agent_sessions.awaiting_kind as it stood
+      ask        TEXT,                       -- for waiting: permission | question | error, or what the board filed
       started_at TEXT NOT NULL,
       ended_at   TEXT,
       cut        INTEGER NOT NULL DEFAULT 0,
@@ -1375,6 +1375,8 @@ export function makeStore(db) {
   const work = {
     on: false,
     heard: new Set(),
+    // (channel, agent) => 'question' | 'permission': the prompt standing on a desk, as the floor holds it.
+    askOf: null,
     desk: db.prepare(
       `SELECT d.state, d.host_id, d.sdk_session_id,
               (SELECT s.session_id || char(10) || COALESCE(s.awaiting_kind, '') FROM agent_sessions s
@@ -1424,14 +1426,36 @@ export function makeStore(db) {
     // `awaiting` is waiting only while something is asked. An answer ends
     // the ask and leaves the state as it was until the turn says more
     // (src/floor.js, the answer route), and the agent is working on by then.
-    const kind = d?.state === 'working' || (d?.state === 'awaiting' && !ask) ? 'working' : d?.state === 'awaiting' ? 'waiting' : null;
+    //
+    // And `working` is waiting while a prompt stands. A real Claude Code's
+    // PreToolUse hook, for the very tool that asks, reaches the board about
+    // 55 ms after the host's ask and sets the desk back to `working`
+    // (ingestHookEvent, as 0.20.2 does for every page and phone, and left
+    // so); the prompt's mark is kept through it (CLEARS_AWAITING there).
+    // Read by the state, a permission left open 15 s was 0.06 s of waiting
+    // and 15.76 s of work (desktop-dev, 2.1.358; no stand-in runs a hook).
+    // Only a prompt: an error's mark under `working` is a turn that started.
+    const prompt = ask === 'permission_request' || ask === 'permission_prompt';
+    const kind = d?.state === 'awaiting' ? (ask ? 'waiting' : 'working')
+      : d?.state === 'working' ? (prompt ? 'waiting' : 'working')
+        : null;
     const open = work.open.get(channel, agent);
     // Another thing asked, with nothing between (a prompt, then an error),
     // is another wait: the first span ends and the next begins at the same
     // instant, each with its own `ask`. A prompt said again under its second
     // name is the same one (setAwaiting keeps its clock for the same reason).
-    const asked = (a) => (a === 'permission_prompt' ? 'permission_request' : a || null);
-    if ((open?.kind ?? null) === kind && (kind !== 'waiting' || asked(open.ask) === asked(ask))) return;
+    //
+    // What is asked is kept in the words a connector's events use
+    // (contract board.addons, "the work record"): "permission", "question",
+    // "error"; anything else the board files is kept as filed. The rows say
+    // permission_request for a permission and a question alike, and only the
+    // floor's standing prompt knows which (its tool, src/floor.js), so the
+    // name is made here, when the span is written, and never at a read: a
+    // backup carries the word, and a read after a restart could not make it.
+    const said = !ask ? null
+      : ask === 'permission_request' || ask === 'permission_prompt' ? (work.askOf?.(channel, agent) === 'question' ? 'question' : 'permission')
+        : ask;
+    if ((open?.kind ?? null) === kind && (kind !== 'waiting' || (open.ask ?? null) === said)) return;
     const { at } = work.now.get();
     if (open) {
       work.end.run(at, channel, agent);
@@ -1441,7 +1465,7 @@ export function makeStore(db) {
       }
     }
     if (!kind) return;
-    work.begin.run({ channel, agent, host_id: d.host_id, session_id: session || d.sdk_session_id || null, kind, ask: kind === 'waiting' ? ask || null : null, at });
+    work.begin.run({ channel, agent, host_id: d.host_id, session_id: session || d.sdk_session_id || null, kind, ask: kind === 'waiting' ? said : null, at });
   }
   /** The same, for a call that names a conversation and not its desk. */
   function noteSession(sessionId) {
@@ -3855,6 +3879,8 @@ export function makeStore(db) {
     noteWork: (channel, agent) => { if (work.on) noteWork(channel, agent); },
     /** Told when that changes, with the new word. */
     onWork: (fn) => { work.heard.add(fn); },
+    /** How the floor says which kind of prompt stands on a desk (noteWork): a permission and a question are one word in the rows. */
+    workAsk: (fn) => { work.askOf = fn; },
     /**
      * Spans of these floors that touch [from, to), oldest first by id, past
      * `cursor`. One that crosses either end is given whole. The times are
@@ -3892,9 +3918,13 @@ export function makeStore(db) {
         channel, agent, host_id: hostId, cwd, window_id: windowId, outside_pid: outsidePid,
         window_open: windowOpen, holders, scope, keep_state: keepState ? 1 : 0,
       }).changes;
-      // A desk whose state a registration keeps (working, through a board
-      // that restarted) has no open span after the cut: this opens it.
-      if (work.on) noteWork(channel, agent);
+      // A registration that resets the desk to idle ends its span.
+      // One whose state is kept has nothing to open here: what the board
+      // has is from before, and the host says each desk's turn in the events
+      // that follow (`turn_state`, src/floor.js), which opens it. Opened here,
+      // a desk a crash left reading working got a span of a few hundredths
+      // of a second at the next start, until its computer said idle.
+      if (work.on && !keepState) noteWork(channel, agent);
       return n;
     },
     setHostedSession: (channel, agent, sdkSessionId) =>
