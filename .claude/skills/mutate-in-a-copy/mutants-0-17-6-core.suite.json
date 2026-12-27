@@ -150,8 +150,8 @@
   "crash loop: a finished turn does not reset the count",
   "host",
   "host/desk.js",
-  "      this.quickExits = 0;\n      this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle' }, true);",
-  "      this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle' }, true);"
+  "      this.quickExits = 0;\n      this.host.addons?.deskUp(this, proc);",
+  "      this.host.addons?.deskUp(this, proc);"
  ],
  [
   "answer_by: a null name again",

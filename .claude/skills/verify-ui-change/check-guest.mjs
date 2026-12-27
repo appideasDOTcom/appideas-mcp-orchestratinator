@@ -137,10 +137,17 @@ console.log('\nthe owner on the guest\'s desk');
 await fetch(`${direct}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': 'k' },
   body: JSON.stringify({ host_id: 'op_guest~mac', events: [{ type: 'state', channel: 'beta', agent: 'gwen', session_id: 's-gwen', state: 'working' }] }) });
 await until(o, `fetch('./api/floor').then((r) => r.json()).then((j) => { window.__gw = j.channels.find((c) => c.channel === 'beta').desks.find((d) => d.agent === 'gwen'); return window.__gw?.stop?.ok === true; })`, 'the board says Gwen can be stopped (the fixture)');
+// Gail typed this in her own window: a turn with no "From" line, so it is
+// her agent's operator's, and the owner reads it as hers (0.20).
+await fetch(`${direct}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': 'k' },
+  body: JSON.stringify({ host_id: 'op_guest~mac', events: [{ type: 'turn', channel: 'beta', agent: 'gwen', session_id: 's-gwen', role: 'user', text: 'typed by Gail to her own agent', at: new Date().toISOString(), uuid: 'gail-own-1' }] }) });
 await openDesk(o, 'beta', 'gwen');
 await new Promise((r) => setTimeout(r, 2500));
 p = await panel(o);
 ok(p.links.length === 0, 'no seat links, sessions or leave', JSON.stringify(p.links));
+await until(o, `[...document.querySelectorAll('#floor-panel .t-user')].some((n) => /typed by Gail to her own/.test(n.textContent))`, 'the owner\'s panel on Gwen has Gail\'s own message');
+const gailOwn = await o.evalJs(`[...document.querySelectorAll('#floor-panel .t-user')].filter((n) => /typed by Gail to her own/.test(n.textContent)).map((n) => n.querySelector('.t-who')?.firstChild.textContent.trim()).pop() ?? null`);
+ok(gailOwn === 'Gail', 'and names it Gail, not "you" (0.20)', String(gailOwn));
 ok(p.stop.disabled && /Only Gail can stop Gwen/.test(p.stop.title), 'the stop sign names Gail', p.stop.title);
 nb = await nameButton(o);
 ok(nb.disabled === true && /Gail’s agent/.test(nb.title), 'the panel\'s name is not a way to edit Gail\'s agent', JSON.stringify(nb));
@@ -191,6 +198,11 @@ const room = await attach((u) => /[?&]meeting=\d+/.test(u) && u.includes(`meetin
 await until(room, `/rm -rf build/.test(document.querySelector('.m-alert[data-for-agent="gwen"]')?.textContent ?? '')`, 'Gwen\'s permission stands in the room');
 const roomAlert = await room.evalJs(`JSON.stringify((() => { const a = document.querySelector('.m-alert[data-for-agent="gwen"]'); return { controls: a.querySelectorAll('button, input, textarea, select').length, text: a.textContent.replace(/\\s+/g, ' ').trim() }; })())`).then(JSON.parse);
 ok(roomAlert.controls === 0 && /Waiting for Gail to allow or deny this on gails-mac\./.test(roomAlert.text), 'in the room too: no controls, and the same line (it used to draw live buttons the board then refused)', JSON.stringify(roomAlert));
+await fetch(`${direct}/api/host/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orchestratinator-key': 'k' },
+  body: JSON.stringify({ host_id: 'op_guest~mac', events: [{ type: 'turn', channel: 'beta', agent: 'gwen', session_id: 's-gwen', role: 'user', text: 'typed by Gail while in the room', at: new Date().toISOString(), uuid: 'gail-own-2' }] }) });
+await until(room, `[...document.querySelectorAll('#p-turns .t-user')].some((n) => /typed by Gail while in the room/.test(n.textContent))`, 'the room has the line Gail typed in her own window', 8000);
+const gailRoom = await room.evalJs(`[...document.querySelectorAll('#p-turns .t-user')].filter((n) => /typed by Gail while in the room/.test(n.textContent)).map((n) => n.querySelector('.t-who')?.firstChild.textContent.trim()).pop() ?? null`);
+ok(/^Gail → Gwen/.test(gailRoom ?? ''), 'and names it Gail → Gwen, from Gwen\'s own desk, not "you" (0.20)', String(gailRoom));
 await room.shot(`${shots}/room-permission-theirs.png`, null, { scale: 1 });
 await fetch(`${direct}/api/floor/meeting/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: mid, final: true }) });
 await room.close?.();

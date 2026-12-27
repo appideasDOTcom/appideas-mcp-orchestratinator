@@ -109,7 +109,10 @@ desk any more. For a desk, use these:
    Claude Code applies them to its process and a probe has no host to
    decide what is saved, so keep probes to the `get_` kind and
    `mcp_status`; a change of model or effort is measured on a scratch
-   `CLAUDE_CONFIG_DIR`.
+   `CLAUDE_CONFIG_DIR`. So is a probe that sends `mcp_toggle`, which writes
+   the operator's `~/.claude.json`, and one whose MCP server answers 401 with
+   `WWW-Authenticate` (0.20, Stage 0: each left something in the operator's
+   own configuration).
 
    **Signed out, without signing anyone out**: the same with
    `CLAUDE_CONFIG_DIR=<an empty scratch dir>` (and `ANTHROPIC_API_KEY`
@@ -162,6 +165,14 @@ desk any more. For a desk, use these:
    `waiting: command` came `commandWaitMs` after the answer, counted from
    the answer. It needs a command that asks: `sleep … && echo` runs unasked,
    even in `default` mode, so it uses `sleep 20 && touch …`.
+
+   **`addon-ask-probe.mjs`: which of an add-on's tools a real Claude Code
+   asks about** (0.20). A stand-in add-on with one everyday tool and one that
+   isn't, in every permission mode, from a subagent and through the host's
+   own code (`via code`). Run it at a release that touches add-ons, and when
+   Claude Code changes how it asks: no suite sees Claude Code's half, and a
+   Claude Code that no longer confirms the callback means no listed add-on's
+   tools on any desk.
 
 5. **Permission modes, and a prompt on demand** (0.15.1, 2026-11-23; each
    fact below is one the host relies on, measured on 2.1.331 with
@@ -358,6 +369,11 @@ desk any more. For a desk, use these:
    2.1.348 also says `system/task_started` about 6 s into a foreground Bash
    and `task_notification` at its end; the host reads neither and needs
    neither.
+   The notice rows (2, 2b) are read in the scratch board's own database
+   since 0.20.0: `/api/floor/turns` hides `other-sessions` lines from a
+   page (in v0.19.12 already), so through the route they read NONE twice
+   with all three notices filed. PASS on 2.1.358 (2026-12-26): notices
+   true/true, the alone notice read.
 
    ```bash
    .claude/skills/measure-a-real-window/sessions-probe.sh [port]   # default 8987
@@ -1345,7 +1361,7 @@ Save every pane you read (`capture-pane -p > "$SP/panes/<name>.txt"`):
 the fixes' rows in `test/window.mjs` are built from those captures, and QA
 asks for them. A reader that fails gets its fix, a row from the real
 capture beside the old shape's, and a mutant
-(`mutants-claude-2-1-326.suite.json` is the list from that day).
+(that day's list is no longer kept; `git show 1e452f1 --stat` finds it).
 
 **2.1.328, the same sweep (2026-11-19, a subagent, about five minutes).**
 Every reader held. One fault, in a presser and not a reader: under a load

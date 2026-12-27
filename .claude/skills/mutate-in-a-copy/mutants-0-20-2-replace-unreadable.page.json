@@ -1,0 +1,8 @@
+[
+  [
+    "check-addons (PARTS=board): Replace is held while a saved secret cannot be read",
+    "src/ui/app.js",
+    "${away ? ' disabled' : ''}>Replace</button>",
+    "${away || r.state?.code === 'secret_waiting' ? ' disabled' : ''}>Replace</button>"
+  ]
+]

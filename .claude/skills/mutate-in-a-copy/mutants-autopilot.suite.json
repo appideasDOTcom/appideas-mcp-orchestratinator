@@ -10,8 +10,8 @@
   "auto: nudged while asking",
   "autopilot",
   "src/floor.js",
-  "  if (!d.nudge?.ok) return { wait: d.nudge?.code ?? 'not nudgeable' };\n",
-  ""
+  "  if (!d.hosted?.window_open && d.hosted?.held !== 'floor') return { wait: 'not running' };\n  if (!d.nudge?.ok) return { wait: d.nudge?.code ?? 'not nudgeable' };\n",
+  "  if (!d.hosted?.window_open && d.hosted?.held !== 'floor') return { wait: 'not running' };\n"
  ],
  [
   "auto: nudges an agent with no Claude Code running",
@@ -115,8 +115,8 @@
   "auto: the nudge does not say nobody may be reading",
   "autopilot",
   "src/floor.js",
-  "may not be reading this conversation. '",
-  "is here. '"
+  "may not be reading this conversation. '\n    + 'Poll your messages",
+  "is here. '\n    + 'Poll your messages"
  ],
  [
   "auto (page): Everyone reads on for another operator's agents alone",

@@ -476,13 +476,120 @@ ready 3:40). How:
 - **A production upload a lane says "stopped working" is read in its
   session record** (`~/.claude/projects/<repo>/<session>.jsonl`): the
   refusal's own words name the cause. In 0.19.11 it was Claude Code's
-  safety check, cured by an allow rule for the exact command in that
-  repo's `.claude/settings.json`. Not measured until the next go-live.
+  safety check. An allow rule for the exact command was added in each
+  repo's `.claude/settings.json`. At 0.19.12's go-live the desktop's
+  `publish.sh` ran at once; the service's `deploy.sh go` was refused twice
+  more, so **the rule alone is not enough** (the next heading).
 - **Messages go to one agent.** His rule for a room: a message for one
   agent is sent with `to`, and nobody answers unless asked. A broadcast is
   for the run slot, a ruling of his, and the closing ask.
 - **A question about a device is asked once**, after the computer has said
   all it can. Then carry on without the device and write "not shown".
+
+## What 0.20 added (2026-12-24 and 12-25, add-ons, eight agents, two days)
+
+- **Something new that runs other people's code goes to two agents told to
+  break it**, each on another platform, before the commit is named. Their
+  finds came in an afternoon after days of green rows (`rounds/0.20.md`).
+  Settle the form with "it stays at this unless you show something new", or
+  it goes round for ever: past that point only somebody writing code to get
+  round it is stopped, and review is for that.
+- **Send the changed tree with "what you have read stands, but for X"**, so
+  nobody starts again for one file. Four trees cost the walkers one short
+  repeat each.
+- **The commit is asked for once Windows, macOS and Linux have passed on the
+  same diff**, with the release run already started on those bytes: the lanes
+  build on the commit while it runs, and it can't change under it.
+- **An agent outside the room may be offline**: read `hosted.live` for it on
+  `/api/floor` before a lane hands it work (the mini's upgrade request sat
+  unread for 25 minutes).
+- **A yes covers what its question named.** "Hidden test apps" on the PC was
+  not a yes to two real agents on costmo's Claude sign-in; the lane asked, and
+  one dialog settled it.
+
+## What the Trello evening added (2026-12-25, an add-on and a page control, ten agents, about 70 minutes)
+
+- **Every lane had read the code and written to the lead before the lead's
+  plan was out.** Read the first poll before posting lanes: three agents had
+  already found the gap (no fresh read) and one had measured GitHub's five
+  minutes. The plan then only assigns.
+- **A page control: ask the designer for a rules spec in the first message,
+  build a first cut meanwhile, and take the spec whole.** It came in 12
+  minutes with a different place and word, and cost one rewrite of 40 lines.
+- **A sign-in is the one press that can't wait for the end.** An add-on's
+  design hangs on the service's real tool list, and the run on real data on a
+  sign-in in the app. Ask for each the minute its lane stands ready, by
+  dialog, with what opens and what it touches; everything else waits for the
+  one sitting.
+- **When a consent page will not let costmo finish, ask what they see before
+  changing anything**, have the author read the vendor's troubleshooting page
+  meanwhile, and change ONE thing for the next try.
+- **A hand step in another service is read back by a tool before any lane
+  hears "done".** "Everything seemed to work" reached three windows, two lanes
+  called the add-on ready on it, and the card was still archived.
+- **The room hears costmo too.** A message they type goes to every agent, so
+  an agent may report "costmo said, in my window". Post the dialog's answers
+  yourself, whole, so that one version stands.
+- **Mutants for a round's new rows are written the same evening**, as a list
+  beside the others (`mutants-0-20-check-now*.suite.json`), or "saved" is not
+  true of the tests.
+
+## What the four add-ons' night added (2026-12-26, twelve agents, costmo away)
+
+- **No message to the room to say nothing is needed.** costmo: "If you don't
+  need anything from anyone, please do not send everyone a message telling them
+  that." The commits and sums that end a round go in the plan and the record.
+- **`room.mjs` beside this file** reads the room for you: `desks` (who works,
+  who stands at a permission), `wait --since <id>` in the background (one wake
+  at the next message to you, in place of a loop typed each time), `log`, and
+  `pushed <folders>` for costmo's "Done, pushed": branch, commit, GitHub's and
+  its main.
+- **A repository's folder can stand on another branch than what was pushed.**
+  The public list's work was on main while its folder stood on develop, and a
+  message to the room named the folder's commit. Read both before naming one.
+- **"No window" is checked on the screen, not promised.** The phone's check of
+  8:04 a.m. was posted so, and costmo saw a simulator: `expo run:ios` had opened
+  DeviceHub at 3:01 a.m., nobody closed it, and it draws whatever simulator
+  boots next. After a start that could draw one: the names of the visible
+  programs, by System Events.
+- **With costmo away, open the dialog only when every run that can start has
+  started.** It held the lead two hours; the lanes had already been told what
+  to do meanwhile, and nobody lost anything.
+- **A yes for a script names that script.** desktop-dev's window took one for
+  `live.sh` (its scratch scripts; what is kept of them is the desktop repo's
+  add-ons kit); `live2.sh` needed its own. Ask for all the scripts a round will
+  run on real accounts at once, or write one script.
+- **Drop a hand step whose answer changes nothing anybody reads.** Two of three
+  "looks" were on the list only because an author's test plan had them.
+- **An item left to a person outside the room is first tried inside it**: the
+  phone lane's own hidden Android emulator settled what had been written down
+  as costmo's question.
+- **Read each repository's folder before the commits are asked for.** The
+  desktop's three patches had been walked everywhere and stood in no folder.
+
+## What 0.20.0 added (2026-12-26, six items, five agents, one day)
+
+- **A yes's computer goes into a brief word for word.** costmo's yes to real
+  agents on their Claude sign-in was for the Mac; the lead's brief to the
+  Windows agent said "approved for this round", and two ran on the PC for two
+  minutes. Paste the dialog's question and answer; never restate them.
+- **No build beside the release run.** "Go ahead, a VM is not a batch" let
+  AppImage builds start in the run's seventh suite: load 90, one old timing
+  row red, and the fourteen suites after it unrun. That cost a second whole
+  chain (23 minutes alone). During the run a lane may read, write notes and
+  run a hidden app; a build waits for RELEASED.
+- **Every "not built, on purpose" line in the round's own item is measured
+  by an idle lane before the walks**, as two questions on a scratch board.
+  One (the wake starting a desk into its usage limit) broke the item's own
+  rule and became tree 4 after Windows and Linux had passed tree 3.
+- **Read the clock with `date` for every stamp in the plan's log.** Stamps
+  written from memory ran eight to ten minutes fast twice.
+- **Two lanes re-pointed the same stale mutants** because the lead ran
+  `stale-mutants.mjs` while a lane was already proving new lists. Ask the
+  lane that writes the round's mutants to run it and own the result.
+- **A probe that reads "NONE" where the product worked** is checked against
+  the last release's code before anything else (`git show v<last>:<file>`):
+  sessions-probe had read a route that hid its lines since 0.19.12.
 
 ## The day it ships
 
@@ -521,7 +628,7 @@ session".
 coordinator-2 leading).** The record is `rounds/0.19.10.md`, "The phone's
 store session".
 - The words: **content-and-copy**, not the designer. **brand-qa-reviewer-2**
-  reviews them, runs `tools/store_privacy.py` against both live stores (that
+  reviews them, runs its own `tools/store_privacy.py` (not in this repo) against both live stores (that
   is step 4), and reads the console drafts back before any send.
   **appideas-designer** only says whether a screenshot has become false.
 - The review codes: **service-developer-2**, once the iPhone build is on
@@ -617,6 +724,47 @@ review; the Lead's part was three things.
 - **A wrong line in another lane's close is corrected in the room** from the
   plan file (the phone's "costmo hasn't looked at build 9": he had, 6:15
   that morning). QA lists the 0.19.6 items to him once from those lines.
+
+### What 0.19.12's QA round added (2026-12-23, kickoff to published in about two hours)
+
+- **Bring the answers to QA's first four questions with "ready for QA".** It
+  asked core at once for: every behaviour change a customer can see; what the
+  walks did NOT include; the go-live order with old beside new; and which
+  looks costmo still owes. Each came from the plan file, the diff since the
+  last tag and the other repos' contracts.
+- **Two gaps the round should have closed itself, both in the mix of old and
+  new.** (1) Nobody had run the phone app that is in the stores against the
+  new service and board, though it is every customer's phone until the store
+  release. (2) "0.19.11 stays signed in through the outage" had been walked,
+  and it was true and not enough: after a service **restart** with
+  appideas.com unreadable, a connected computer was refused, stopped dialing
+  and told a paying customer to buy a plan, until someone pressed Try again.
+  So an outage walk is: connected first, the service restarted while the
+  outage stands, then 90 s untouched after it ends. "Stays signed in" is not
+  "comes back by itself".
+- **At go-live, read that appideas.com answers just before the service's
+  deploy**, and never upload the theme at the same moment.
+- **A test-only fix and a product fix are two patches.** Test only: the
+  desktop's pin stays and it goes in. Product: the pin moves and the desktop
+  is rebuilt, so costmo rules on it. Send the second as "on top of the
+  first", each with its sha256 and tree. L1 was in the commit two hours later;
+  L3's cure was dropped at no cost.
+- **Say when a fix is this version or never.** L3 could only help at the
+  first start after this update, so "next version" was not a real choice, and
+  that sentence is what costmo decided on.
+- **After the order, the patch waits outside the folder** until QA says apply.
+  Then prove the folder's tree with a throwaway index, and touch nothing
+  tracked until the merge.
+- **Production deploys at a release are the lane's own step, run on QA's GO.**
+  costmo, relayed by QA (18515): "as a human, I am a very poor choice for a
+  CD step". QA running one for a lane was ruled out of its lane. If Claude
+  Code refuses: send QA the refusal's exact words, try no other route. Read
+  `~/.claude/settings.json` too: an auto-mode block written for another
+  folder ("CI/CD deploy targets: None configured") was one cause. The line
+  went through only after costmo's yes was typed in the lane's own window;
+  which of the two cured it is not known.
+- **As the room's former lead you are still notified of other lanes'
+  broadcasts.** Read each, answer only a question put to core.
 
 ## Done
 

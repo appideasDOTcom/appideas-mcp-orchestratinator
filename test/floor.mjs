@@ -1348,6 +1348,51 @@ try {
     await takeWork();
   }
 
+  // The face of an agent's first desk (costmo, 2026-12-26): the wizard's
+  // avatar, hair and skin, by its seat; never over one somebody chose, and
+  // never on an agent that has had a desk here as the grey figure.
+  {
+    const { faceFor, DEFAULT_SKIN, shirtForSeat } = await import('../src/palette.js');
+    const FF = 'face-floor';
+    const at = async (agent, channel = FF) => (await floor()).channels.find((c) => c.channel === channel)?.desks.find((d) => d.agent === agent) ?? null;
+    const drawn = (d) => (d ? [d.gender, d.hair, d.skin] : null);
+    const wizard = (i) => { const f = faceFor(i); return [f.gender, f.hair, f.skin]; };
+    const taken = async (agent, channel = FF) => { const s = (await take({ host_id: 'h-open', path: '/repo/zeta-newest', channel, agent })).status; await takeWork(); return s; };
+    eq([await taken('face-one'), await taken('face-two')], [200, 200], 'the fixture: two agents the board has never had are taken');
+    eq([drawn(await at('face-one')), drawn(await at('face-two'))], [wizard(0), wizard(1)], 'each wears the wizard\'s avatar, hair and skin tone for its seat');
+    eq((await at('face-two'))?.shirt, shirtForSeat(1), 'and the shirt of its seat, as before');
+    eq((await profile({ channel: FF, agent: 'face-one', gender: 'neutral', skin: DEFAULT_SKIN })).status, 200, 'the fixture: one is set back to neutral grey');
+    eq([await taken('face-one'), (await at('face-one'))?.gender, (await at('face-one'))?.skin], [200, 'neutral', DEFAULT_SKIN], 'and a second take leaves what was chosen');
+    eq((await profile({ channel: FF, agent: 'face-chosen', gender: 'neutral' })).status, 200, 'the fixture: an avatar chosen before any desk');
+    await taken('face-chosen');
+    eq((await at('face-chosen'))?.gender, 'neutral', 'a neutral avatar somebody chose is kept on the first take');
+    // One that only wrote from a terminal has a seat and a shirt, and no
+    // desk yet: its first take is this one.
+    await post({ ...ev('face-term', 's-face-term', 'SessionStart'), channel: FF });
+    const term = await at('face-term');
+    eq([term?.gender, term?.skin], ['neutral', DEFAULT_SKIN], 'the fixture: an agent seen from a terminal is the grey figure');
+    await taken('face-term');
+    eq(drawn(await at('face-term')), wizard(term?.seat ?? -1), 'and gets its face when its desk is taken for the first time');
+    // One that had a desk before faces were given keeps its grey figure.
+    { const { default: Database } = await import('better-sqlite3'); const db = new Database(DB_PATH);
+      db.prepare(`UPDATE agent_profile SET gender = NULL, hair = NULL, skin = NULL WHERE agent = 'face-two'`).run(); db.close(); }
+    await taken('face-two', 'face-floor-2');
+    eq([(await at('face-two', 'face-floor-2'))?.gender, (await at('face-two', 'face-floor-2'))?.skin], ['neutral', DEFAULT_SKIN], 'an agent that has worked here as the grey figure keeps it when it is taken again, on another floor too');
+
+    // New team keeps the avatar the wizard drew.
+    const teamHost = (extra) => fetch(`${HOST}/api/host/register`, { method: 'POST', headers: HK, body: JSON.stringify({ host_id: 'h-face', name: 'facebox', tmux: 'orch', protocol: PROTOCOL, desks: [], ...extra }) });
+    eq((await teamHost({ teams: true })).status, 200, 'the fixture: a host that makes teams');
+    const lookOf = (i) => { const f = faceFor(i); return { ...f, gender: f.gender === 'female' ? 'f' : 'm' }; };
+    const madeTeam = await fetch(`${HOST}/api/floor/team`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      title: 'Face Team', host_id: 'h-face',
+      agents: [{ name: 'Face A', look: lookOf(0) }, { name: 'Face B', look: lookOf(1) }, { name: 'face-chosen', look: lookOf(2) }],
+    }) });
+    eq(madeTeam.status, 200, 'a team is made as the wizard sends it');
+    eq([drawn(await at('face-a', 'face-team')), drawn(await at('face-b', 'face-team')), (await at('face-b', 'face-team'))?.shirt], [wizard(0), wizard(1), faceFor(1).shirt], 'each agent wears the avatar the wizard drew, its gender with it');
+    eq((await at('face-chosen', 'face-team'))?.gender, 'neutral', 'and an agent whose avatar was chosen keeps its own');
+    await fetch(`${HOST}/api/host/work?host_id=h-face&wait=0`, { headers: HK });
+  }
+
   // The team route's old_host (0.17.13, QA's #82 inversion F2: nothing
   // read it red). A host whose registration does not say `teams` is from
   // before a team could be made in one go: it is never sent `team` work,
@@ -8403,7 +8448,27 @@ try {
     }
     eq(ids.map(([t]) => idFrom(t)), ids.map(([t]) => T.idFrom(t)), 'and so does Take a desk (app.js idFrom): one rule in three copies');
     eq(W.TEAM_MAX, T.TEAM_MAX_AGENTS, 'the page and the board agree on how many agents a team starts with');
-    const { HAIRS, SHIRTS, SKINS } = await import('../src/palette.js');
+    const { faceFor, HAIRS, SHIRTS, SKINS } = await import('../src/palette.js');
+    eq(Array.from({ length: 12 }, (_, i) => W.teamLook(i)).map((l) => ({ ...l, gender: { m: 'male', f: 'female' }[l.gender] })), Array.from({ length: 12 }, (_, i) => faceFor(i)),
+      'the wizard and Take a desk give the same faces, in the same order');
+    eq(T.teamPlan({ title: 'x', agents: [{ name: 'A', look: W.teamLook(0) }, { name: 'B', look: W.teamLook(1) }] }).agents.map((a) => a.look), [faceFor(0), faceFor(1)],
+      'and a plan keeps the wizard\'s face, its gender in the words a profile keeps');
+    {
+      // Teams made before 0.20.0 kept m and f: put right at the next start,
+      // and after a restore of a backup from then.
+      const { openDb, makeStore } = await import('../src/db.js');
+      const p = `./data/genders-${process.pid}.db`;
+      const stored = (db) => db.prepare('SELECT agent, gender FROM agent_profile ORDER BY agent').all().map((r) => [r.agent, r.gender]);
+      let db = openDb(p);
+      try {
+        const put = db.prepare('INSERT INTO agent_profile (agent, gender) VALUES (?, ?)');
+        for (const [a, g] of [['a', 'm'], ['b', 'f'], ['c', 'neutral'], ['d', null], ['e', 'male']]) put.run(a, g);
+        db.close(); db = openDb(p);
+        eq(stored(db), [['a', 'male'], ['b', 'female'], ['c', 'neutral'], ['d', null], ['e', 'male']], 'an older team\'s m and f become male and female at the next start, and nothing else changes');
+        makeStore(db).restoreBackup({ agent_profile: [{ agent: 'a', gender: 'f' }, { agent: 'c', gender: 'neutral' }] });
+        eq(stored(db), [['a', 'female'], ['c', 'neutral']], 'and after a restore of a backup that carries them');
+      } finally { db.close(); rmDb(p); }
+    }
     eq(Array.from({ length: 12 }, (_, i) => W.teamLook(i)).every((l) => SHIRTS.includes(l.shirt) && HAIRS.includes(l.hair) && SKINS.includes(l.skin)), true,
       'every face the wizard draws is one the board will keep');
     const t0 = B.templates[0];
@@ -8846,9 +8911,24 @@ try {
     const backLine = await leadLines('max');
     assert(backLine.length === 1 && new RegExp(`as this meeting's former lead, board message ${back}\\. .*act on it: answer each on the board\\.`).test(backLine[0].payload.text), `and a member's reply reaches the former lead, which is not asked to gather any more — ${backLine[0]?.payload?.text}`);
     await lmcp('max', 'poll_messages', {});
+    // 0.20.0: a member's broadcast to the room is no turn for a former lead
+    // (it was: "sent you, as this meeting's former lead", once for each).
+    await lmcp('lia', 'send_message', { body: 'TAKING the run slot.' });
+    eq((await leadLines('max')).length, 0, 'a member\'s broadcast is not passed to the former lead');
+    const direct2 = (await lmcp('lia', 'send_message', { to: 'max', body: 'And this one is for you.' })).id;
+    const direct2Line = await leadLines('max');
+    assert(direct2Line.length === 1 && new RegExp(`former lead, board message ${direct2}\\.`).test(direct2Line[0].payload.text), `a message to it still is, and counts that one alone — ${direct2Line[0]?.payload?.text}`);
+    await lmcp('max', 'poll_messages', {});
+    await lmcp('ned', 'poll_messages', {});
 
     await lop('/api/floor/meeting/lead', { id: lid, agent: 'ned' });
     await floor();
+    await lWork();
+    // The present lead's word to the room is one, to a former lead as to all.
+    const word = (await lmcp('ned', 'send_message', { body: 'Tests first, everyone.' })).id;
+    const wordLine = await leadLines('max');
+    assert(wordLine.length === 1 && new RegExp(`board message ${word}\\.`).test(wordLine[0].payload.text), `the present lead's broadcast reaches the former lead — ${wordLine[0]?.payload?.text}`);
+    for (const a of ['max', 'lia']) await lmcp(a, 'poll_messages', {});
     await lWork();
     // M1 of QA's 0.17.14 review: a question passed to a lead that then
     // LEAVES the room must still reach the operator. It went to ned; ned is

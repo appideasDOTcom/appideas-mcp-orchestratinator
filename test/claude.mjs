@@ -391,9 +391,17 @@ export async function startTimes(pids) {
       JSON.stringify({ type: 'assistant', uuid: 's1', message: { model: '<synthetic>', content: [{ type: 'text', text: 'No response requested.' }] } }),
       JSON.stringify({ type: 'assistant', uuid: 's2', isApiErrorMessage: true, message: { model: '<synthetic>', content: [{ type: 'text', text: 'Not logged in · Please run /login' }] } }),
       JSON.stringify({ type: 'assistant', uuid: 's3', message: { model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'real words' }] } }),
+      // A usage limit, as 2.1.358 wrote one on 2026-12-26 (trimmed).
+      JSON.stringify({ type: 'assistant', uuid: 's4', isApiErrorMessage: true, error: 'rate_limit', apiError: 'usage_limit_reached', apiErrorStatus: 429, message: { model: '<synthetic>', content: [{ type: 'text', text: 'You\'ve hit your 5-hour limit · resets 2am (America/Los_Angeles)' }] },
+        apiErrorParams: { rate_limit_info: { status: 'rejected', resetsAt: 1798279200, rateLimitType: 'five_hour' }, limit_kind: 'session' },
+        quotaLimits: { status: 'rejected', resetsAt: 1798279200, rateLimitType: 'five_hour' } }),
     ].join('\n') + '\n');
+    eq((await W.readTranscript(synT)).turns.map((x) => x.limit ?? null), [null, null, null, { resets_at: new Date(1798279200e3).toISOString(), type: 'five_hour' }],
+      'a usage limit\'s error says when it resets, from the record\'s own number; no other turn does');
+    eq([W.usageLimitOf({ error: 'rate_limit', apiErrorParams: { rate_limit_info: { resetsAt: 1796378400, rateLimitType: 'seven_day' } } }), W.usageLimitOf({ error: 'rate_limit', quotaLimits: { resetsAt: 'soon' } }), W.usageLimitOf({ error: 'authentication_failed', quotaLimits: { resetsAt: 1796378400 } }), W.usageLimitOf({ error: 'rate_limit' })],
+      [{ resets_at: new Date(1796378400e3).toISOString(), type: 'seven_day' }, null, null, null], 'from either copy of it (2.1.332 had the one); nothing without a number, or for another error');
     eq((await W.readTranscript(synT)).turns.map((x) => `${x.role}${x.tool_name ? `/${x.tool_name}` : ''}:${x.text}`),
-      ['context/synthetic:No response requested.', 'error:Not logged in: Claude Code is signed out on this machine. Press Sign in on this desk to sign in again.', 'assistant:real words'],
+      ['context/synthetic:No response requested.', 'error:Not logged in: Claude Code is signed out on this machine. Press Sign in on this desk to sign in again.', 'assistant:real words', 'error:You\'ve hit your 5-hour limit · resets 2am (America/Los_Angeles)'],
       'a record Claude Code wrote itself is a quiet line, not the agent\'s words; an API error is still an error');
     // A Claude Code resuming a conversation, read off a process's command
     // line (task 348 F6): a terminal's, an npm install's, VS Code's; never a

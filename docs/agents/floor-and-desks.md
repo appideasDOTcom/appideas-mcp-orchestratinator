@@ -51,6 +51,19 @@ measured it on PR #29 and put it to costmo; ruled keep as built
 (2026-11-03): a reconnect is a session opening, and archive is a statement
 about floors nobody is working on. Do not special-case the reconnect.
 
+**An agent's first desk comes with a face, and nobody's face is changed**
+(costmo, 2026-12-26, 0.20.0). New team keeps the avatar, hair and skin tone the
+wizard drew; Take a desk gives the same ones (`faceFor`, `src/palette.js`) by the
+agent's seat, and leaves the shirt the seat gave. Only where nobody has chosen
+an avatar, hair or skin and the agent never had a desk on this board
+(`noFaceYet`, `src/floor.js`: `hosted_desks` or the audit): an agent that has
+worked as the grey figure keeps it, moved or taken again. A shirt decides
+nothing, since `ensurePersona` writes one for an agent that only connected. The
+wizard says `m` and `f`, a profile `male` and `female`: until 0.20.0 the first
+pair was stored, which draws with no hair here and on every phone, so every
+wizard team was bald. `spellGenders` (`src/db.js`) puts such rows right at each
+start and after a restore.
+
 **An empty desk is not drawn, and a desk put away by hand is the same flag
 one level down.** Issue #20 (costmo, 2026-11-03, 0.10.8). The floor used
 to draw a desk for every agent the board knows, and the comment in

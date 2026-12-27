@@ -44,15 +44,16 @@ what a session here cost.
 | a question or a permission on the floor | `asks-and-notices.md`, `desk-process.md`, `rounds/0.17.5.md`; a begun answer across a restart `rounds/0.19.5.md` |
 | errors, "needs you", a desk's state, waiting, the freeze, several sessions in one folder | `mobile-board.md` ("not an error"), `rounds/0.17.6.md`, `rounds/0.17.7.md` |
 | nudges, the Needs you list | `mobile-board.md`, `rounds/0.17.4.md`, `rounds/0.17.5.md` |
-| Autopilot | `autopilot.md` |
+| Autopilot | `autopilot.md`; a usage limit waited out, and what empties its reset, `rounds/0.20.2.md` |
 | any route, field or code a phone reads | `mobile-board.md`; a send's `key` and what the gate does under load `rounds/0.19.6.md`; `words` on a turn with files and a room send's sender, by who asks, `rounds/0.19.11.md` |
 | what a page or phone polls, `src/changes.js`, `unread.js`, `feed.js` | `rounds/0.19.2.md` |
 | a page reloading itself, `isWorking`, a handoff kept over a restart, reading an old conversation | `rounds/0.19.3.md` |
 | push, Walk away, the phones popout | `rounds/0.17.8.md`, `rounds/0.17.12.md` |
 | a meeting room, its window, its box on the floor | `meeting-rooms.md`; the Lead `rounds/0.17.14.md` and `rounds/0.18.3.md`; reopening by the board `rounds/0.19.2.md`; closing its window in the app `rounds/0.17.8.md` |
 | the Needs you and Meetings windows | `rounds/0.17.7.md` |
+| add-ons: `src/addon*.js`, `host/addon*.js`, `src/ui/addon.*`, the Add-ons section of Settings | `add-ons.md`; what was read and what was not, `rounds/0.20.md`; a submission, another add-on: the **work-on-add-ons** skill; the public repository is agent orchestratinator-add-ons' |
 | archive, hide, empty desks, nameplates, select desks | `floor-and-desks.md`; New session and Model… for several `rounds/0.17.15.md`; Take a desk's proposed agent and NAME `rounds/0.19.9.md` |
-| the header and its popouts | `rounds/0.17.4.md`, `rounds/0.17.12.md` |
+| the header and its popouts | `rounds/0.17.4.md`, `rounds/0.17.12.md`; "Update available" `windows-and-settings.md` |
 | popouts, `hub.js`, floor tabs, `window.orchAttention`, Settings | `windows-and-settings.md` |
 | a dialog, `patchBody`, the chat box | `dialogs-and-chat-box.md` |
 | `readTranscript`, a field on a turn, subagents, History | `turns-and-history.md` |
@@ -466,8 +467,8 @@ How a release reaches the live clone, and why it is two folders, is
   `list_tasks`.** `status: "done"` on this channel runs past the tool's
   output limit, and an open list no longer has the task. So:
   `curl -s "<board>/api/activity?limit=40&channel=<channel>"`, rows of kind
-  `task.done`, whose detail is the note (how desktop-dev's walk results
-  were read on 2026-11-30). And **a task that reads unclaimed while its
+  `task.done`, whose detail is the note, cut at 2,000 characters: a longer
+  result is asked for, and sent, as a message. And **a task that reads unclaimed while its
   owner is plainly working has only lapsed**: a claim ends after fifteen
   minutes whatever is happening, the board says "claim expired —
   auto-reopened", and the owner is nudged for it. Re-claim your own at

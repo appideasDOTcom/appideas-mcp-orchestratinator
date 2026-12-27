@@ -205,6 +205,20 @@ in its own copy (both used through 2026-11-22's 0.15.0 round, side by side,
 every control green). Without them a second run on the same port reads the
 first one's server.
 
+**When several lanes build core items from copies, each names its ports in
+its first message** (0.20.0). Three lanes ran `test:autopilot` on its default
+8904 inside one minute: five false reds, EADDRINUSE in the log. Every suite
+takes a variable (`AUTOPILOT_TEST_PORT`, `UPDATE_TEST_PORT`, and the three
+above); the release run keeps the defaults (8896 to 8960, pages 8941 to
+8951, CDP 9311 on), and everyone else stays outside them. A script that
+refuses a taken port (`version-mixes.sh`, "refusing: port 8976 answers")
+is given another base, never the port's holder ended.
+
+**A row that says something is "not sent again" waits longer than its
+board's `ORCH_WAKE_SPACING_MS`**, or it passes with the fault in. Three of
+test/autopilot.mjs's rows were blind that way until their mutants ran
+(0.20.0; the limit section's board spaces by 2 s, the rows wait 4.5 s).
+
 **Stopping a full run halfway takes more than killing `npm test`.** The
 chain is `npm run smoke && npm run test:admin && …`, and on 2026-11-02
 killing `npm test` and the suite under it left the chain's next link
@@ -595,8 +609,9 @@ operator's live floor.
 ### Side by side, and sections that do not stand alone (0.19.9, core-mac-mini)
 
 - Every suite run beside another gets its own port: `test:rename` and
-  `test:traffic` both default to 8905, and `test:service` takes PORT and
-  PORT+1.
+  `test:traffic` both default to 8905, and `test:service` takes PORT to
+  PORT+3 (8903 to 8906), so beside `test:update` (8906 to 8908) it goes red
+  in its last section with `400 / 503, want 404` and `ECONNRESET`.
 - `host-section.sh` finds only a heading written `\n  <words>` (two spaces).
   Some sections of `test/host.mjs` lean on an earlier one: the folder dialog
   (needs `take`, `browsed`) and the sign-in ones (`soMark`). So does
@@ -660,3 +675,39 @@ operator's live floor.
   `syncBuiltinESMExports()` (`too-long.mjs` in `test/host.mjs`). For the
   real error by hand, `truncate -s 560m <file>` makes a sparse file past
   the longest string Node can hold.
+
+### A stopped host's poll, and runs for QA (0.19.12's QA round, core-mac-mini)
+
+- **"work under the new names after a restart still reaches the desk whose
+  rename failed" (`test:host`) can go red, rarely, and it is the rig.** Red
+  once in five whole runs on 2026-12-23. The rename section's proxy does not
+  end its request to the board when the host behind it exits, so the stopped
+  host's work poll stays open at the board. The row queues its message as
+  soon as the proxy has seen the new host register, which can be before the
+  board has handled that. The board's wake then gives the message to the dead
+  poll. The cure is one line in that proxy,
+  `res.on('close', () => up.destroy())`, put to the next version (QA, 18414).
+  `rename-row-race.mjs` (**mutate-in-a-copy**) makes the red certain, and
+  green with the cure.
+- **Who took a queued item is on its row.** `host_outbox.boot` is the run of
+  the host that took it. An item with `taken_at`, no `done_at` and the same
+  `boot` as the items before a restart went to the stopped host. While the
+  suite still runs, copy `data/host-<pid>.db` and its `-wal` and read the
+  copy: the suite removes them at its end.
+- **A cause is believed when it makes the red come and go.** The first guess
+  there (the old poll only held longer) stayed green when forced, and was
+  wrong: a new host's registration wakes that poll. Holding the registration
+  back 300 ms was red every time. Force the guess before reporting it.
+- **A chain asked for as a reading runs suite by suite from the start**, in
+  the order of package.json's `test`, so a red hides nothing after it. Say in
+  the report that it was not one `npm test`. On the mini all 17 suites took
+  about 18.5 minutes at load 2 to 6, with an iOS build beside them.
+- **A mutant "removed" by QA's order goes in a second copy**, not in the tree
+  whose hash was just proven: there is then nothing to put back.
+- **When QA gives another lane a row on your machine, take back what you
+  asked it to hold**, at once and by direct message. The mini's
+  phone build and Electron rows ran beside `test:host` with no red of theirs.
+- **Scratch goes when the round is closed, by literal absolute path**: no
+  loop, no variable in an `rm -rf`. Claude Code's safety check refused a
+  path built from variables, and a command it could not parse; the same
+  removal with literal paths ran. `lsof` first.

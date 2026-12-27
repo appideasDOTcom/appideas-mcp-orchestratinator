@@ -12,8 +12,11 @@
  *
  * Two rules the drawing follows, because the metaphor can lie in ways a table
  * cannot:
- *   - Motion means an event really happened. Envelopes fly on real message rows,
- *     never on a timer, and never to make the room look busy.
+ *   - Nothing moves to show a message being delivered (costmo, 2026-12-26:
+ *     "remove any attempt to animate message delivery"). Envelopes used to fly
+ *     between desks from the activity feed; they showed a couple of dozen times
+ *     in several months, and cost a request every poll. A desk's mail count and
+ *     its state say what arrived.
  *   - A desk never claims to know more than the server does. "Waiting" appears
  *     only where Claude Code said it was waiting; a quiet desk is drawn quiet,
  *     not guessed at.
@@ -110,7 +113,7 @@
      second line. That line is the board's channel stats, and an operator
      choosing which desks to act on is the one reading it most. The desks move
      down to clear the band for as long as it is there; floorPlan carries
-     the offset, so an envelope lands where the desk is. */
+     the offset. */
   // Three rows since 0.17.15 (site-designer's spec): the desks' mail, the
   // desks' sessions, and the line of what the last action did. Fixed rows,
   // so no chip's place depends on a count or the width.
@@ -408,8 +411,6 @@
     popSlack: 0,
 
     sinceTurn: 0,
-    lastActivityId: 0,
-    primed: false,       // first activity poll only records the high-water mark
     roomsSig: null,      // last drawn room signature, so a tick that changes nothing redraws nothing
     pickSig: null,
     floorFilter: null,   // a channel name, or null for every floor stacked
@@ -2194,7 +2195,7 @@
    *
    * Applied rather than baked into the markup so an arrow click costs one
    * transform instead of a rebuild — rebuilding to scroll would drop :hover,
-   * cancel the sign's roll animation and delete envelopes in flight.
+   * and cancel the sign's roll animation.
    */
   function applyScroll(svg, n) {
     if (!svg?.classList.contains('collapsed')) return;
@@ -4345,19 +4346,13 @@
       if (note) svg.appendChild(missBar(c, note, geo));
     }
 
-    // Envelopes are appended to this layer so they sit above the furniture and
-    // can be removed without touching anything that was drawn from data.
-    const mail = el('g', { class: 'mailLayer' });
-
-    // Desks and mail ride the same group, so a scrolled storey carries its
-    // envelopes with it. The plan's coordinates are track-local either way; in
-    // the full-floor view the track simply never moves. A meeting's box rides
-    // it too, under its desks: in the building it is part of the row, and
-    // scrolls with the desks it is around.
+    // The plan's coordinates are track-local; in the full-floor view the track
+    // simply never moves. A meeting's box rides it too, under its desks: in
+    // the building it is part of the row, and scrolls with the desks it is
+    // around.
     const track = el('g', { class: 'deskTrack' });
     for (const b of geo.boxes) track.appendChild(meetBox(b, c, meetEndingNow(b.id)));
     for (const d of geo.order) track.appendChild(desk(d, geo.at.get(d.agent), c.channel));
-    track.appendChild(mail);
 
     // The desks put away by hand, as pills under the last desk. On the room
     // and not on the track: a collapsed storey scrolls its desks, and the
@@ -4399,61 +4394,6 @@
     if (tray.items.length) svg.appendChild(trayG);
     applyScroll(svg, drawn.length);
     return svg;
-  }
-
-  /* ---------- envelopes ---------- */
-
-  /**
-   * Fly an envelope between two desks in a room.
-   *
-   * Driven only by rows that appeared in the activity feed since the last poll,
-   * so a moving envelope always means a message was really sent. A broadcast has
-   * no single recipient, so it fans out to every other desk — which is what a
-   * broadcast is, and drawing it as one arrow to nowhere would misrepresent it.
-   */
-  function flyEnvelope(channel, fromAgent, toAgent) {
-    const svg = document.querySelector(`#floor-rooms svg.room[data-channel="${CSS.escape(channel)}"]`);
-    if (!svg) return;
-    const c = floor.channels.find((x) => x.channel === channel);
-    if (!c) return;
-    // Ask the room how it is drawn rather than assuming — a collapsed storey is
-    // one row, and laying an envelope out on a three-row grid it is not using
-    // sends it to a desk that is not there. The same goes for which desks are
-    // drawn: positions are among the desks on the storey, not the payload's
-    // list, and a desk that is empty or put away is nowhere an envelope can
-    // land, so it is skipped.
-    // A band under the header moves the desks down by its height, and a
-    // meeting moves its desks into a box; ask the same way room() did, or
-    // the envelope lands a band above the desk, or where the desk stood
-    // before its meeting.
-    const { drawn, plan: geo } = planFor(c, svg.classList.contains('collapsed'));
-    const idx = (a) => drawn.findIndex((d) => d.agent === a);
-    const from = idx(fromAgent);
-    if (from < 0) return;
-
-    // A broadcast from a desk in a meeting room reached that room only
-    // (issue #44; the board's `audience`), so it flies to its roommates.
-    const room = outMeeting(channel, fromAgent);
-    const targets = toAgent
-      ? [idx(toAgent)].filter((i) => i >= 0)
-      : drawn.map((_, i) => i).filter((i) => i !== from && (!room || outMeeting(channel, drawn[i].agent) === room));
-    if (!targets.length) return;
-
-    const layer = svg.querySelector('.mailLayer');
-    const a = geo.at.get(drawn[from].agent);
-    for (const t of targets) {
-      const b = geo.at.get(drawn[t].agent);
-      const path = `M ${a.x + 84} ${a.y + 20} Q ${(a.x + b.x) / 2 + 84} ${Math.min(a.y, b.y) - 24} ${b.x + 84} ${b.y + 20}`;
-      const g = el('g', { class: 'envelope' });
-      g.appendChild(el('rect', { x: -8, y: -6, width: 16, height: 12, rx: 2, class: 'envBody' }));
-      g.appendChild(el('path', { d: 'M -8 -6 l 8 7 l 8 -7', class: 'envFlap' }));
-      const motion = el('animateMotion', { dur: '1.15s', path, fill: 'freeze', repeatCount: '1' });
-      g.appendChild(motion);
-      layer.appendChild(g);
-      // SMIL cleans up nothing on its own; the node has to go or a busy channel
-      // slowly fills its room with parked envelopes.
-      setTimeout(() => g.remove(), 1400);
-    }
   }
 
   /* The operator queue used to be drawn here, as a red full-width strip above
@@ -4731,14 +4671,19 @@
    * by the board); one without is the desk's own operator's. "you" is the
    * viewer: its own name, or, for an unattributed turn, a desk that is the
    * viewer's own.
+   *
+   * `d` is the turn's own desk, never the open panel's: a room holds several
+   * desks, and the owner is not the operator of a guest's agent. Up to 0.20
+   * the owner read a guest's message to her own agent as "you", and a guest
+   * in a room had each unattributed turn named from whichever panel was open.
    */
-  function userSpeaker(t) {
+  function userSpeaker(t, d = null) {
     const v = floor.viewer ?? { remote: false };
     if (t.from) return v.name && t.from === v.name ? 'you' : t.from;
-    if (!v.remote || v.role !== 'guest') return 'you';
-    const d = ui.open ? floor.channels?.find((c) => c.channel === ui.open.channel)?.desks.find((x) => x.agent === ui.open.agent) : null;
     const op = d?.hosted?.operator ?? null;
-    return op && op.op === v.op ? 'you' : (op?.name ?? floor.owner ?? 'the owner');
+    const guest = !!(v.remote && v.role === 'guest');
+    if (op ? guest && op.op === v.op : !guest) return 'you';
+    return op?.name ?? floor.owner ?? 'the owner';
   }
 
   /**
@@ -4788,7 +4733,7 @@
     return !!(v?.role === 'guest' && v.op && d?.hosted?.operator?.op === v.op);
   }
 
-  function turnNode(t, desk = null) {
+  function turnNode(t, desk = null, at = ui.open ? deskIn(ui.open.channel, ui.open.agent) : null) {
     const div = document.createElement('div');
     div.dataset.id = t.id;
     const by = desk ? `${desk} · ` : '';
@@ -4853,7 +4798,7 @@
     // the editor shows them under the Agent call for the same reason — but
     // "agent" alone would have the desk appear to change subject mid-thought.
     const speaker = desk ?? 'agent';
-    const who = t.role === 'user' ? userSpeaker(t) : t.role === 'assistant' ? (t.via ? `${speaker} · ${t.via}` : speaker) : `${by}${t.role}`;
+    const who = t.role === 'user' ? userSpeaker(t, at) : t.role === 'assistant' ? (t.via ? `${speaker} · ${t.via}` : speaker) : `${by}${t.role}`;
     div.className = `t t-${esc(t.role)}`;
     // Only the agent's own messages are read as markdown. What the operator
     // typed comes back exactly as typed — the compose box is a plain textarea,
@@ -5220,7 +5165,7 @@
     const box = $('p-turns');
     for (const t of r.rows.slice(r.drawn)) {
       if (agentsOnly(t)) continue;
-      const node = turnNode(t);
+      const node = turnNode(t, null, d);
       // What a search found, marked — so a conversation of two thousand turns
       // opens on the turn that was looked for rather than at its first word.
       if (r.find && String(t.text ?? '').toLowerCase().includes(r.find)) node.classList.add('t-found');
@@ -5958,6 +5903,49 @@
     return `<div class="p-ask-queue muted">${[whose, more].filter(Boolean).join(' \u00b7 ')}</div>`;
   }
 
+  /**
+   * An add-on's tool on a permission (0.20; contract board.addons, SPEC 4):
+   * the prompt names the add-on, not the machinery. Claude Code sends
+   * `mcp__addon-jira__search_issues`; the board names it beside the
+   * unchanged `tool` (`permission.addon`, for the owner only), and this
+   * page reads "Jira · search_issues" with the full name as its title. Any
+   * other tool has no `addon` and reads exactly as it did. The phone and a
+   * guest are not this page's: neither is given the field.
+   */
+  const addonOf = (perm) => (perm?.addon && typeof perm.addon.name === 'string' && typeof perm.addon.tool === 'string' && typeof perm.tool === 'string' ? perm.addon : null);
+  const addonWords = (a) => `${a.name} · ${a.tool}`;
+  /**
+   * A permission's summary with the add-on's tool named. The host writes it
+   * as "<Claude Code's name for the tool>: <what it wants>" (askSummary).
+   * Where that name is the mcp__ one the words stand in its place; where
+   * Claude Code gave the tool another name, the words are said and what
+   * follows the first ": " is kept. `html` wraps the words with the title.
+   */
+  function addonSummary(text, perm, html = false) {
+    const a = addonOf(perm);
+    const e = html ? esc : (x) => x;
+    if (!a) return e(text);
+    const words = html ? `<span class="p-addon" title="${esc(perm.tool)}">${esc(addonWords(a))}</span>` : addonWords(a);
+    const at = text.indexOf(perm.tool);
+    if (at >= 0) return `${e(text.slice(0, at))}${words}${e(text.slice(at + perm.tool.length))}`;
+    const tail = text.indexOf(': ');
+    return `${words}${tail >= 0 ? e(text.slice(tail)) : ''}`;
+  }
+  /**
+   * One of a permission's options, as Claude Code words it, with the
+   * add-on's tool named: "Yes, and don't ask again for
+   * mcp__addon-sample__echo" reads "… for Sample · echo", the full name as
+   * the words' title. Only where the mcp__ name stands in it; an option
+   * that does not name the tool reads as it is, and so does any other
+   * tool's. What a press sends is the option's number, not its words.
+   */
+  function addonOption(text, perm) {
+    const a = addonOf(perm);
+    const t = String(text ?? '');
+    if (!a || !t.includes(perm.tool)) return esc(t);
+    return t.split(perm.tool).map(esc).join(`<span class="p-addon" title="${esc(perm.tool)}">${esc(addonWords(a))}</span>`);
+  }
+
   function drawAlert(alertSlot, d, channel, agent, canChat) {
     const s = d.session ?? {};
     // The alert is rebuilt only when what it says changes; its age ticks in
@@ -6050,7 +6038,9 @@
         ? `form|${req.request_id}|${req.questions.map((q) => `${q.kind}:${(q.options ?? []).length}`).join(';')}`
         : `${kindKey}|${s.awaiting_message ?? ''}|${req?.request_id ?? ''}` +
           `|${(req?.options ?? []).map((o) => o.n).join(',')}|${req?.options_error ?? ''}|${reading ? 'reading' : ''}|${offer}|${req?.form_unread ?? ''}|${req?.host_ask ? `ask:${req.request_id}:${req.summary ?? ''}:${(req.options ?? []).map((o) => o.text).join(',')}` : ''}` +
-          `|${req?.via ?? ''}|${req?.more ?? 0}|${theirs ? `theirs:${by?.name ?? ''}:${by?.host ?? ''}:${by?.you ? 1 : 0}` : ''}`;
+          `|${req?.via ?? ''}|${req?.more ?? 0}|${theirs ? `theirs:${by?.name ?? ''}:${by?.host ?? ''}:${by?.you ? 1 : 0}` : ''}` +
+          // The add-on's name is in what the box says: one renamed by a Replace is drawn again.
+          `|${addonOf(req) ? addonWords(req.addon) : ''}`;
     // Claude Code signed out on the desk's host (d.signin, src/floor.js):
     // the window cannot answer, so the box says so and offers Sign in, which
     // has the host run Claude Code's own sign-in (costmo, 2026-11-19). A
@@ -6114,7 +6104,10 @@
                // was the whole failure: it told the operator the floor could not
                // help and sent them to a terminal, which is the outcome the
                // floor exists to avoid.
-               : `<b>${esc(String(s.awaiting_kind ?? '').replace(/_/g, ' '))}</b> — ${esc(clip(req?.summary || s.awaiting_message || 'Claude Code is waiting on an answer', 200))}`
+               // As much as the board keeps (500), never cut again here: at 200
+               // an edit's new words were left out of what a person approved
+               // (appideas-designer, 2026-12-26, a Canva edit).
+               : `<b>${esc(String(s.awaiting_kind ?? '').replace(/_/g, ' '))}</b> — ${addonSummary(clip(req?.summary || s.awaiting_message || 'Claude Code is waiting on an answer', 500), req?.summary ? req : null, true)}`
              } <span class="mono t-when" data-at="${esc(s.awaiting_since ?? req?.at ?? '')}"></span></div>
              ${askQueueLine(req)}
              ${req?.questions?.length ? askHtml(req, { cancel: d.mine !== false }) : ''}
@@ -6144,7 +6137,7 @@
                </div>
              </div>` : ''}
              ${(req.choices?.extras ?? []).length ? `<div class="p-more">${req.choices.extras.map((o) =>
-               `<button class="btn p-choice" data-act="decide" data-choice="${esc(String(o.n))}" data-request="${esc(req.request_id)}" title="${esc(o.text)}"><span>${esc(clip(o.text, 200))}</span></button>`).join('')}</div>` : ''}
+               `<button class="btn p-choice" data-act="decide" data-choice="${esc(String(o.n))}" data-request="${esc(req.request_id)}" title="${esc(o.text)}"><span>${addonOption(clip(o.text, 200), req)}</span></button>`).join('')}</div>` : ''}
              ${req.options_error ? `<div class="p-more-why muted">${esc(req.options_error)}</div>` : ''}` : ''}
            </div>`
         : '';
@@ -6443,7 +6436,8 @@
       const box = $('p-text');
       if (lost && box) {
         box.value = box.value.trim() ? `${lost}\n\n${box.value}` : lost;
-        box.focus();
+        // The words come back on the board's word, not on a press: no scroll.
+        box.focus({ preventScroll: true });
         stashDraft();   // a draft again, and kept as one
       }
       return;
@@ -7108,7 +7102,7 @@
       if (g) { g.agents.push(u.agent); g.turns.push(u.t); } else groups.push({ words, at, agents: [u.agent], turns: [u.t] });
     }
     for (const g of groups) {
-      items.push({ key: `u:${g.turns[0].id}`, kind: 'user', agents: g.agents, turn: g.turns[0], order: g.turns[0].id, tie: 0 });
+      items.push({ key: `u:${g.turns[0].id}`, kind: 'user', agents: g.agents, turn: g.turns[0], turns: g.turns, order: g.turns[0].id, tie: 0 });
     }
     for (const n of notes ?? []) items.push({ key: `n:${n.seq}`, kind: 'note', note: n, order: n.after + 0.5, tie: n.seq });
     return items.sort((a, b) => a.order - b.order || a.tie - b.tie);
@@ -8162,6 +8156,17 @@
   function bringBack(channel, agent) {
     const k = outKey(channel, agent);
     const inMeeting = !!meetBoxOf(channel, agent);
+    // Out of its meeting from this press, as a desk a room's window let go
+    // of is (takeGone): the room's `gone` finds it already back and notes
+    // nothing, and a poll read before the board heard the room still lists
+    // the desk in the meeting. Kept from that, it was back in the box the
+    // moment it left, for the poll's 2 s and POP_TTL_MS more (QA's 0.20.2
+    // round, check-meeting-box red about once in twenty).
+    const left = (key) => {
+      const o = ui.outs.get(key);
+      if (o?.meeting && o.meeting !== 'new' && !o.kept) ui.leftHere.set(key, { meeting: String(o.meeting), at: Date.now() });
+    };
+    left(k);
     say({ t: 'back', channel, agent });
     ui.outs.delete(k);
     ui.popWins.delete(k);
@@ -8173,6 +8178,7 @@
       for (const [ch, a] of agentDesks(floor.channels, channel, agent)) {
         if (ch === channel && a === agent) continue;
         if (!meetBoxOf(ch, a)) continue;
+        left(outKey(ch, a));
         say({ t: 'back', channel: ch, agent: a });
         ui.outs.delete(outKey(ch, a));
         ui.popWins.delete(outKey(ch, a));
@@ -9239,7 +9245,7 @@
   function meetingItemNode(it) {
     const m = ui.meeting;
     if (it.kind === 'turn') {
-      const node = turnNode(it.turn, meetPersona(it.agent));
+      const node = turnNode(it.turn, meetPersona(it.agent), deskIn(m.channel, it.agent));
       node.classList.add('m-said');
       node.dataset.saidBy = it.agent;
       node.style.setProperty('--m-c', meetColour(it.agent));
@@ -9256,7 +9262,11 @@
     if (it.kind === 'user') {
       div.className = 't t-user m-msg';
       const att = splitAttached(spokenText(it.turn));
-      div.innerHTML = `<div class="t-who">you → ${esc(meetingToLine(it.agents, false, meetPersona))}<span class="t-when mono" data-at="${esc(it.turn.created_at)}">${esc(ago(it.turn.created_at))}</span></div><div class="t-body"></div>${filesHtml(att.files)}`;
+      // Who typed it, read off the sender's own desk's copy, the one with no
+      // "From" line, as the panel reads it: a line Gail typed in her own
+      // agent's window was "you" to the owner, as every person's line was here.
+      const own = Math.max(0, (it.turns ?? []).findIndex((t) => !t.from));
+      div.innerHTML = `<div class="t-who">${esc(userSpeaker(it.turns?.[own] ?? it.turn, deskIn(m.channel, it.agents[own])))} → ${esc(meetingToLine(it.agents, false, meetPersona))}<span class="t-when mono" data-at="${esc(it.turn.created_at)}">${esc(ago(it.turn.created_at))}</span></div><div class="t-body"></div>${filesHtml(att.files)}`;
       div.querySelector('.t-body').textContent = att.text;
       if (!att.text) div.querySelector('.t-body').remove();
       return div;
@@ -10042,11 +10052,19 @@
       .trim();
   }
 
+  /**
+   * A permission's words on a list row: as they are, on one line. They are a
+   * command, a path or a tool's arguments, not a message, so none of it is
+   * markdown: with the marks taken out `rm *.tmp` read `rm .tmp` and
+   * `npm run test_all` read `npm run testall`, which is another command.
+   */
+  const asAsked = (t) => String(t ?? '').replace(/\s+/g, ' ').trim();
+
   /** A row's second line: what kind of thing waits, in the phone's words. */
-  function needTypeWords(n) {
+  function needTypeWords(n, addon = null) {
     const kind = needKind(n);
     if (kind === 'question') return 'Question';
-    if (kind === 'permission') return `Permission${n.tool ? `: ${n.tool}` : ''}${n.more ? ` · ${n.more} more` : ''}`;
+    if (kind === 'permission') return `Permission${n.tool ? `: ${addon ? addonWords(addon) : n.tool}` : ''}${n.more ? ` · ${n.more} more` : ''}`;
     if (kind === 'paused') return 'Paused';
     if (kind === 'error') return n.code === 'signed_out' ? 'Signed out' : 'Stopped';
     return n.due === false ? 'Nudged' : needWaitingWords(n.unread ?? 0, n.tasks ?? 0);
@@ -10377,14 +10395,18 @@
     const lead = kind === 'nudge' ? (n.what === 'task' ? 'Task' : n.from ? nameOn(n.channel, n.from) : null) : null;
     const refused = kind === 'nudge' && d?.nudge && !d.nudge.ok;
     const rung = kind === 'nudge' && (n.due === false || ui.listwin.rung.has(n.key));
+    // An add-on's tool, named as the desk's own prompt names it (addonOf): the
+    // row is about the permission standing on that desk.
+    const perm = kind === 'permission' && d?.permission?.tool === n.tool ? d.permission : null;
+    const addon = addonOf(perm);
     return `<div class="lw-row k-${kind}" role="listitem" data-key="${esc(n.key)}">
       <button type="button" class="lw-press" data-lw="open" data-channel="${esc(n.channel)}" data-agent="${esc(n.agent)}"${n.meeting != null ? ` data-meeting="${esc(n.meeting)}"` : ''}
         title="${esc(n.meeting != null ? 'Open its meeting room, here' : 'Open its conversation, here')}">
         <span class="lw-face${d && !d.live && !d.hosted?.live ? ' away' : ''}">${faceOf(n.channel, n.agent)}${kindMark(kind)}</span>
         <span class="lw-words">
           <span class="lw-l1"><span class="lw-name">${esc(name)}</span><span class="lw-age">${esc(listAge(n.since))}</span></span>
-          <span class="lw-l2"><b>${esc(needTypeWords(n))}</b>${underMeeting ? '' : ` · ${n.meeting != null ? PEOPLE_GLYPH : ''}${esc(needWhere(n))}`}</span>
-          <span class="lw-l3">${lead ? `<b>${esc(lead)}:</b> ` : ''}${esc(plainWords(n.text))}</span>
+          <span class="lw-l2"><b${addon ? ` title="${esc(n.tool)}"` : ''}>${esc(needTypeWords(n, addon))}</b>${underMeeting ? '' : ` · ${n.meeting != null ? PEOPLE_GLYPH : ''}${esc(needWhere(n))}`}</span>
+          <span class="lw-l3">${lead ? `<b>${esc(lead)}:</b> ` : ''}${esc(kind === 'permission' ? asAsked(addon ? addonSummary(String(n.text ?? ''), perm) : n.text) : plainWords(n.text))}</span>
         </span>
       </button>
       <button type="button" class="lw-more" data-lw="menu" data-key="${esc(n.key)}" title="More" aria-label="More for ${esc(name)}">⋯</button>
@@ -10547,7 +10569,7 @@
     const y = document.scrollingElement?.scrollTop ?? 0;
     page.innerHTML = html;
     if (document.scrollingElement) document.scrollingElement.scrollTop = y;
-    if (fk) for (const b of page.querySelectorAll('[data-lw]')) if (keyOf(b) === fk) { b.focus(); break; }
+    if (fk) for (const b of page.querySelectorAll('[data-lw]')) if (keyOf(b) === fk) { b.focus({ preventScroll: true }); break; }
   }
 
   function listSay(text) {
@@ -11061,7 +11083,7 @@
     // board does the same thing for the same reason, and here it matters more:
     // this subtree is redrawn every two seconds, and replacing it unconditionally
     // drops keyboard focus, cancels :hover, and detaches the very node somebody
-    // is in the middle of clicking. It would also delete envelopes mid-flight.
+    // is in the middle of clicking.
     // The floor picker. A floor is a channel, so this is how you walk from one
     // room to another; "all floors" is the stacked view. Only offered once there
     // are two, because a picker with one choice is furniture.
@@ -11166,7 +11188,9 @@
             : '<div class="q-empty">No agents yet. <button type="button" class="q-go" data-act="new-team">Start a team</button>, or <button type="button" class="q-go" data-act="take-desk">take a desk</button> to add one.</div>';
       } else {
         rooms.replaceChildren(...shown.map(room));
-        if (fk) [...rooms.querySelectorAll('[data-fk]')].find((n) => n.dataset.fk === fk)?.focus();
+        // Focus alone, never a scroll: a person who pressed a control at the
+        // top and scrolled down was thrown back to it by every turn (0.20.0).
+        if (fk) [...rooms.querySelectorAll('[data-fk]')].find((n) => n.dataset.fk === fk)?.focus({ preventScroll: true });
         // A desk whose card is open may have just moved, into a meeting's
         // box or out of one, with nothing clicked: the card goes with it.
         // It is anchored to where the desk was when it was clicked, which
@@ -11354,7 +11378,6 @@
    */
   const floorReader = window.boardChanges.boardReader('./api/floor', { check: () => !!window.changesChecked?.() });
   window.floorReader = floorReader;
-  const feedReader = window.boardChanges.pageReader();
   async function readFloor() {
     let r = null;
     try {
@@ -11418,27 +11441,6 @@
     if (ui.popout && !ui.ended) readFate();
     // A meeting room's desks: what became of each, their turns, the room's messages.
     if (ui.meeting) await meetingTick();
-
-    // Envelopes come from the activity feed, which is the same source the log
-    // panel reads — one shared definition of "a message happened". A popout
-    // draws no rooms for one to fly across, so it does not ask.
-    if (!ui.popout && !ui.meeting && !ui.listwin) try {
-      const feed = await feedReader('./api/activity?limit=40', async (url) => {
-        const r = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
-        return r.ok ? r.json() : { rev: null };
-      });
-      if (feed.rows) {
-        const rows = feed.rows.filter((x) => x.kind === 'message');
-        const highest = rows.reduce((m, x) => Math.max(m, x.ref_id), 0);
-        if (ui.primed) {
-          for (const row of rows.filter((x) => x.ref_id > ui.lastActivityId).reverse()) {
-            flyEnvelope(row.channel, row.actor, row.target);
-          }
-        }
-        ui.primed = true;
-        ui.lastActivityId = Math.max(ui.lastActivityId, highest);
-      }
-    } catch { /* as above */ }
 
     if (ui.open) {
       // The conversation the panel is scoped to can change under it — a hosted
@@ -12812,7 +12814,8 @@
       flash(btn, String(err.message).slice(0, 60));
     } finally {
       btn.disabled = false;
-      $('p-text')?.focus();
+      // As late as the board's answer: the person may have scrolled on since.
+      $('p-text')?.focus({ preventScroll: true });
     }
   }
 
@@ -13087,11 +13090,14 @@
   // .panel-floor > .panel-head), so it needs the bar's height as drawn: the
   // bar wraps its controls under the name on a narrow window.
   (() => {
-    const bar = document.querySelector('.topbar');
-    if (!bar) return;
-    const keep = () => document.documentElement.style.setProperty('--topbar-h', `${bar.offsetHeight}px`);
-    keep();
-    if (typeof ResizeObserver === 'function') new ResizeObserver(keep).observe(bar);
+    // The floor's own head too, which a desk's panel sticks under (0.20.0).
+    for (const [sel, name] of [['.topbar', '--topbar-h'], ['#floor > .panel-head', '--floorhead-h']]) {
+      const bar = document.querySelector(sel);
+      if (!bar) continue;
+      const keep = () => document.documentElement.style.setProperty(name, `${bar.offsetHeight}px`);
+      keep();
+      if (typeof ResizeObserver === 'function') new ResizeObserver(keep).observe(bar);
+    }
   })();
   document.addEventListener('change', (e) => {
     const act = e.target?.dataset?.act;

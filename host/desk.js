@@ -99,11 +99,38 @@ export function permissionRows(ask) {
   ];
 }
 
+/**
+ * An MCP call's arguments on one line, within 300 characters where that can
+ * be done by shortening its long texts, wherever they are in it. A plain cut
+ * at 300 hid what came after a long text: a page's words first, and "is_skill:
+ * true" past the cut (notion-addon, 2026-12-26). A shortened text ends in "…".
+ */
+function argumentsSaid(input) {
+  const said = (cap) => Object.entries(input).map(([k, v]) =>
+    `${k}: ${JSON.stringify(v, (_, x) => (typeof x === 'string' && x.length > cap ? `${x.slice(0, cap)}…` : x))}`).join(', ');
+  let line = '';
+  for (const cap of [Infinity, 160, 80, 40, 20]) { line = said(cap); if (line.length <= 300) break; }
+  return line;
+}
+
 /** One line saying what a tool wants, for the desk's prompt. */
 export function askSummary(ask) {
   const input = ask.input ?? {};
-  const what = input.command ?? input.file_path ?? input.path ?? input.url ?? input.pattern ?? ask.description ?? '';
-  return `${ask.title ?? ask.tool}${what ? `: ${String(what).split('\n')[0].slice(0, 300)}` : ''}`;
+  // An MCP tool's arguments have no names this could know (an add-on's
+  // `jql`, `issue`, `body`), and Claude Code sends no description with one:
+  // the prompt read "Echo" and the person was asked to allow a call they
+  // could not see (the desktop's walk, 2026-12-24, 2.1.357). So all of them,
+  // as Claude Code's own prompt writes them: `jql: "project = X", limit: 10`.
+  // JSON keeps it to one line. A push never carries this, only the tool.
+  const mcp = /^mcp__/.test(String(ask.tool ?? '')) && input && typeof input === 'object' && !Array.isArray(input);
+  const what = mcp
+    ? argumentsSaid(input) || (ask.description ?? '')
+    : input.command ?? input.file_path ?? input.path ?? input.url ?? input.pattern ?? ask.description ?? '';
+  // Cut at 300 characters or at the first line's end, and it says so: a
+  // person must not read the start of a call as the whole of it.
+  const whole = String(what).trimEnd();
+  const shown = whole.split('\n')[0].slice(0, 300);
+  return `${ask.title ?? ask.tool}${whole ? `: ${shown}${shown.length < whole.length ? '…' : ''}` : ''}`;
 }
 
 export class Desk {
@@ -242,7 +269,17 @@ export class Desk {
       const { flag: permissionMode, expect } = await this.modeFor(id);
       this.expectMode = expect;
       const mcpConfig = this.host.seatConfig(this);
-      const proc = new Agent({ cwd: this.cwd, env, resume: id, permissionMode, claude: W.CLAUDE, mcpConfig, shell: process.platform === 'win32' ? null : W.shellFor() });
+      // Its add-ons' connectors are not on this command line: one given
+      // here holds the desk's first turn until it has answered (up to 28 s,
+      // measured), so they are handed over once it is up (Addons.deskStarted,
+      // below). `addons` is set only where this Claude Code was found not to
+      // take that hand-over, and a start is then the one way it gets them.
+      const addons = await this.host.addons?.startConfig(this) ?? null;
+      const proc = new Agent({ cwd: this.cwd, env, resume: id, permissionMode, claude: W.CLAUDE, mcpConfig: addons ? [mcpConfig, addons.path].filter(Boolean) : mcpConfig, shell: process.platform === 'win32' ? null : W.shellFor() });
+      if (addons) Object.assign(proc, { addonKey: addons.key, addonServers: addons.servers });
+      // The file that start is given holds the add-ons' sensitive settings,
+      // and is removed at this process's `init` or its end (Addons.startedWith).
+      if (addons?.path) this.host.addons.startedWith(proc, addons.path);
       proc.startedAt = Date.now();
       // The names its MCP headers carry, and whether they came from a file
       // handed to it (renew): a rename leaves this process speaking as these.
@@ -258,6 +295,11 @@ export class Desk {
       this.report();
       if (!id && proc.pid) this.learnNewId(proc);
       if (proc.pid) this.noteSettings(proc);
+      // Its add-ons' tools, before it is written its first message, and
+      // waited for a moment (Addons.deskStarted has the measurement: handed
+      // over at `init` they are not in that turn). Nothing is asked and
+      // nothing waited for on a host with no add-on.
+      if (proc.pid) await this.host.addons?.deskStarted(this, proc);
       return { ok: true, created: true };
     })();
     try { return await this.starting; } finally { this.starting = null; }
@@ -399,9 +441,13 @@ export class Desk {
     // again (Host.register, `turn_state`): the board's record of it is reset
     // by nothing a host does in between.
     proc.on('init', () => { this.turnState = 'working'; this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'working', at: new Date().toISOString() }, true); });
+    // Its add-ons' tools, looked at again at each turn's start and end
+    // (Addons.deskUp): nothing is sent unless they changed since its start.
+    proc.on('init', () => this.host.addons?.deskUp(this, proc));
     proc.on('result', (m) => {
       this.turnState = 'idle';
       this.quickExits = 0;
+      this.host.addons?.deskUp(this, proc);
       this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle' }, true);
       // A signed-out machine answers every turn with this (2.1.329's words).
       if (!m.ok && /not logged in/i.test(m.text)) this.host.noteTurn({ role: 'error', text: m.text });
@@ -419,6 +465,9 @@ export class Desk {
     });
     proc.on('question', (ask) => this.raise({ ...ask, kind: 'question', summary: 'a question for you', tool: 'AskUserQuestion' }));
     proc.on('ask', (ask) => {
+      // A call of an add-on's tool, about to be made (Addons.watched): answered
+      // here at once and said to nobody. A prompt it leads to comes by itself.
+      if (ask.subtype === 'hook_callback') { proc.answer(ask.request_id, this.host.addons?.beforeTool(this, ask.request.input) ?? {}); return; }
       // Something the floor has no way to answer yet (a dialog Claude Code
       // would have drawn). Refused, so the turn is not held for ever, and
       // said on the desk with what it was, so it is not silent either.
@@ -584,7 +633,13 @@ export class Desk {
       let servers = null;
       try { servers = file ? JSON.parse(readFileSync(file, 'utf8')).mcpServers ?? null : null; } catch (err) { servers = null; warn(`${this.label}: its binding file could not be read (${err.message})`); }
       const def = servers?.[this.server] ?? null;
-      r = def ? await this.proc.control('mcp_set_servers', { servers: { [this.server]: def } }) : { ok: false, error: `no binding for ${this.server} in ${file ?? 'a binding file'}` };
+      // With its add-ons' servers, which reached it by the same request:
+      // `mcp_set_servers` replaces the whole set it manages, so the board's
+      // server sent alone would take them away (Addons.handNow sends this
+      // one with its own for the same reason).
+      const proc = this.proc;
+      r = def ? await proc.control('mcp_set_servers', { servers: { ...(proc.addonServers ?? {}), [this.server]: def } }) : { ok: false, error: `no binding for ${this.server} in ${file ?? 'a binding file'}` };
+      if (r.ok) proc.boardServers = { [this.server]: def };
     } else r = await this.proc.control('mcp_reconnect', { serverName: this.server });
     if (!r.ok) { warn(`${this.label}: its tools still speak as ${was ? `${was.channel}/${was.agent}` : 'its names before a rename'}: ${r.error}`); return r; }
     log(`${this.label}: its tools reconnected as ${this.label}, the names it was renamed to (they spoke as ${was ? `${was.channel}/${was.agent}` : 'its old names'})`);
@@ -984,6 +1039,8 @@ export class Desk {
         role: turn.role, text: turn.text, at: turn.at, uuid: turn.uuid,
         tool_name: turn.tool_name ?? null, tool_input: turn.tool_input ?? null, via: turn.via ?? null,
         ...(replay ? { replay: true } : {}),
+        // An error that is a usage limit says when it resets (usageLimitOf).
+        ...(turn.limit ? { limit: turn.limit } : {}),
       });
     }
   }

@@ -1,0 +1,16 @@
+[
+ [
+  "0.20 Check now: fresh=1 is not read",
+  "addons",
+  "src/addons.js",
+  "await list.get({ fresh: req.query?.fresh === '1' });",
+  "await list.get({ fresh: false });"
+ ],
+ [
+  "0.20 Check now: a fresh read that fails drops the kept copy",
+  "addons",
+  "src/addon-list.js",
+  "reading ??= read().then((r) => { reading = null; if (r.entries) { kept = r; onRead(r); } return r; }",
+  "reading ??= read().then((r) => { reading = null; if (r.entries) { kept = r; onRead(r); } else if (fresh) kept = null; return r; }"
+ ]
+]

@@ -182,6 +182,25 @@ export function createUpdates({ store, sessions = {}, version, commit, env = pro
     return { host: null, report: null };
   }
 
+  /**
+   * The host on this board's own computer, by its id, or null when the
+   * board cannot tell. A page says "this computer" of that one alone
+   * (add-ons, SPEC 3), so a wrong answer here puts a program's "runs on
+   * this computer" on another machine: null is the safe one.
+   *
+   * A board in a container: the live host that found the container beside
+   * it, the one that carries out its update. A board the app runs: the
+   * live host that says the app started it, when exactly one does; the app
+   * starts its board and its host as a pair, so a second such host would
+   * be another computer's. Any other board (run bare, its host under
+   * launchd) has nothing to go by.
+   */
+  function own(nowMs = Date.now()) {
+    if (!appRun) return updater(nowMs).host?.host_id ?? null;
+    const apps = liveHosts(nowMs).filter((h) => supervisorOf(reports.get(h.host_id)) === 'app');
+    return apps.length === 1 ? apps[0].host_id : null;
+  }
+
   /* ───────── the check ───────── */
 
   const headers = { 'user-agent': `appideas-orchestratinator/${version}`, accept: 'application/vnd.github+json' };
@@ -559,5 +578,5 @@ export function createUpdates({ store, sessions = {}, version, commit, env = pro
     return true;
   }
 
-  return { self, appRun, check, tick, start, applyEvent, noteHost, view, router, startTimer, settings, reports };
+  return { self, appRun, own, check, tick, start, applyEvent, noteHost, view, router, startTimer, settings, reports };
 }

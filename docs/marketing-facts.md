@@ -261,10 +261,10 @@ editor, or `claude` in a terminal) means nothing can be sent to it.
 | A desk's chat in a window of its own (⧉): the whole panel, live, beside the floor, several at once on one shared stream; it follows its desk to another floor, survives a floor reload, and Re-attach brings it back with whatever was typed | host to send to it; reading needs only what the floor's panel needs | `src/ui/floor.js:8127`, `src/ui/floor.js:4948`, `src/ui/hub.js:1-20` |
 | A meeting room: several desks of one floor in one window, one composer, `@names` at the start narrowing a message to some of them, each desk's delivery under the message, and while the room is open its desks' broadcasts reach the room and nobody else on the floor (a direct message still goes where it is addressed) | host for each desk's delivery; the containment is the board's | `src/ui/floor.js:9573, 7430, 6958`, `src/floor.js:9721, 9789`, `src/db.js:1136, 1254, 1646, 3308` |
 | One agent in several places at once: a second desk for it on another floor, or on its own floor under its name with a number (`qa-2`), each a session of its own in the same folder; a desk already in a meeting room joins a second room as another session, which closes when it is in no room and is made again by Resume; a second session starts with nothing unread, and a name another agent writes means the session in the writer's room | host, one that says it can seat a second desk in a folder | `src/floor.js:8533, 8762, 1693`, `host/index.js:1531`, `host/seats.js:1-12`, `src/db.js:424`, `src/tools.js:69` |
-| Update from the page: the header says a newer build is on the followed branch (`main`, or `develop` in Settings); Update has the host beside the board fetch it, rebuild the server, update the plugin when its hooks changed and restart itself, and the page reloads onto it; refused in words for a dirty clone, another branch, local commits, or a host not under launchd; a host the desktop app runs, and a board it runs, are the app's to update and offer nothing | host on the board's own machine, **macOS** (launchd restarts it) | `src/updates.js:1-34, 107-132, 158, 167`, `host/update.js:111-115` |
+| Update from the page: the header says a newer build is on the followed branch (`main`, or `develop` in Settings); Update has the host beside the board fetch it, rebuild the server, update the plugin when its hooks changed and restart itself, and the page reloads onto it; refused in words for a dirty clone, another branch, local commits, or a host not under launchd; a host the desktop app runs, and a board it runs, are the app's to update: there the header's **Update available** says the app has downloaded its own update, and opens the app's Settings | host on the board's own machine, **macOS** (launchd restarts it) | `src/updates.js:1-34, 107-132, 158, 167`, `host/update.js:111-115` |
 | Recent conversations, search, read a conversation whole | host | `host/history.js:1-29`, `host/index.js:2698-2705` |
 | Tool calls on the plugin path carry only one descriptive field (command, path, pattern, description, prompt, url), clipped to 300 characters | plugin | `plugin/hooks/report.mjs:42, 348-376` |
-| Autopilot (the board's word to agents is auto-nudge): for one agent, a team's agents or a meeting's, the board rings the bell when the agent has unread mail or an open task, once while it works, at most once per chosen interval (1, 5, 15, 30 or 60 minutes); nothing waiting, nothing sent; kept across restarts | host for the nudge; the decision is the board's | `src/floor.js:961-1124`, `src/floor.js:1000, 1065-1077`, `src/floor.js:7163-7199`, `src/db.js:148` |
+| Autopilot (the board's word to agents is auto-nudge): for one agent, a team's agents or a meeting's, the board rings the bell when the agent has unread mail or an open task, once while it works, at most once per chosen interval (1, 5, 15, 30 or 60 minutes); nothing waiting, nothing sent; an agent stopped by a usage limit is sent nothing until the limit has reset, then one message to carry on, mail or no mail; kept across restarts | host for the nudge; the decision is the board's | `src/floor.js:961-1124`, `src/floor.js:1000, 1065-1077`, `src/floor.js:7163-7199`, `src/db.js:148` |
 | A meeting's Lead: a question a member asks the operator with AskUserQuestion goes to the lead as a board message instead, and the lead asks the operator once; a permission is never passed on | host for the members' asks; the rerouting is the board's | `src/floor.js:1971`, `src/floor.js:3795-3813`, `src/floor.js:4720` |
 | The permission mode a desk runs in: the one the person left the conversation in, else their settings' `defaultMode`, else `auto`, never Claude Code's `default` unasked; the board's own tools are allowed in the desk's folder, so they never ask | host | `host/desk.js:267-279`, `host/claude.js:1533-1557`, `host/mcp.js:300-313` |
 | Several sessions of one agent in one folder are told of each other and how to coordinate on the board: say which files before changing them, and what changed after | host runs them; the notice is the board's | `src/floor.js:2242-2270` |
@@ -352,8 +352,8 @@ orchestratinator adds no destination to it. **Sign in** on a desk runs
 Claude Code's own `claude auth login` on that machine, which opens the
 browser there (`host/auth.js:1-24, 173`).
 
-**The one outside contact: checking for updates** (issue #40, since
-0.10.19). The board asks GitHub whether the branch it follows has a newer
+**The outside contacts: checking for updates, and the list of add-ons.**
+Updates (issue #40, since 0.10.19): The board asks GitHub whether the branch it follows has a newer
 commit: an unauthenticated `GET` of this public repo's last 100 commits on
 that branch from `api.github.com`, a compare when this build is not among
 them, and the newer build's `package.json` from `raw.githubusercontent.com`
@@ -362,10 +362,33 @@ yours. The only thing they say is a user agent naming the build's version
 (`src/updates.js:187`), and GitHub sees the address they come from. The
 automatic check is **on by default** (`src/updates.js:167`), runs only for a
 board in a Docker container, and is due once a day (`src/updates.js:543-558`).
-A board the desktop app runs checks nothing at all (`src/updates.js:158, 552`).
+A board the desktop app runs checks for no updates at all
+(`src/updates.js:158, 552`).
 Settings (⚙) turns it off, and then only a press of **Check now** contacts
-GitHub. The host contacts GitHub only when someone presses **Update**: a
+GitHub for one. The host contacts GitHub when someone presses **Update**: a
 `git fetch` of the public repo over HTTPS (`host/update.js:164, 183`).
+
+Add-ons (0.20), in the desktop app and under Docker alike: when somebody
+opens Settings, Add-ons, the board reads `index.json` of the public
+add-ons repository from `raw.githubusercontent.com` (`src/addon-list.js:32`),
+at most once in ten minutes. While an add-on added from that list is there,
+the board also reads it once a day by itself, to say when there is an update
+(`src/addon-list.js:219-261`). Under Docker the switch that turns off the
+daily update check turns this off too; the desktop app has no such switch.
+With no add-on from the list, nothing is read until somebody opens that tab. When somebody presses Add
+or Update on one, their computer downloads that add-on's archive from the
+same place (`host/addons.js:76`). Neither carries any data of yours: the
+only thing said is a user agent with the version.
+**An add-on somebody has added is a program of its author's.** It runs on
+their computer and can reach the network, so what it sends is the add-on's
+to answer for. The ask before it is added names the sites it says it
+connects to, which is the author's word and is not enforced.
+**Some add-ons have no program and are signed in to instead.** The person's
+own computer opens the service's page in the browser, keeps the sign-in on
+that computer (`host/addon-signin.js`), and passes the agents' calls to the
+service (`host/addon-remote.js`). There the sites are enforced: it goes to no
+address outside them. Nothing of the sign-in is on the board or crosses our
+service. What an agent asks of such a service is sent to that service.
 **Earlier versions of this file said the server makes no outbound
 connections. Since #40 that is false. Do not say it.**
 
@@ -445,9 +468,12 @@ A statement the page may make about a board run from source, in these
 words: *Your work stays on your network. The plugin and the host talk only
 to the server you run, over the address in your own config, with a shared
 secret you generated. Nothing about your work is sent to us or to anyone
-else. The one outside contact is a check of the public GitHub repo for a
-newer build, which you can turn off. The dashboard has no login; the
-network is the boundary.* It is not true of the desktop app with sharing
+else. The outside contacts are a check of the public GitHub repo for a
+newer build, which you can turn off, and the public list of add-ons, when
+you open it. An add-on you add connects to its own service. The dashboard
+has no login; the network is the boundary.* (Until 0.20 is out, the words
+before it: "The one outside contact is a check of the public GitHub repo for
+a newer build, which you can turn off.") It is not true of the desktop app with sharing
 or a phone on, whose traffic crosses our service (above); for that, use the
 README's words, "Our service only carries it", which are the service's to
 stand behind.
@@ -539,13 +565,13 @@ source is another repo's, it says whose; this repo cannot check it.
   Orchestratinator's own tools never stop to ask"** (`README.md:51`):
   section 2's permission-mode row.
 - **"Run the team from your phone. With a plan…"** (`README.md:53`) and
-  "Your phone and tablet" (`README.md:129-146`): the phone app is the phone
+  "Your phone and tablet" (`README.md:129-146`): the mobile app is the phone
   repo's and the plan the service's. The board's part is what a phone may
   ask (`MOBILE_CAPABILITIES`, `src/floor.js:1160`) and what a notification
   may say (section 4). "A question or a permission request sends a
   notification" holds on the board's side (`src/floor.js:884-935`); "a
   quiet one at most every 15 minutes", "nothing is sent while you're using
-  the phone app" and the OS versions are the service's and the phone's.
+  the mobile app" and the OS versions are the service's and the phone's.
   "Unless you turn on Walk away" is the board's setting
   (`src/floor.js:7458-7482`).
 - **"Work with people on other computers… share a building… They see only
@@ -560,6 +586,12 @@ source is another repo's, it says whose; this repo cannot check it.
   pausing sharing, and "Our service only carries it… never stores or logs
   it" are the service's and the desktop app's (`docs/security.md`,
   "Sharing and the phone").
+- **"Add-ons let your agents work in Jira, Linear, Trello, Sentry, Notion
+  and Canva"** and "Add-ons": the public list's own six and what their tools
+  do (`index.json` of the public add-ons repository); the floors
+  (`test/addons.mjs`); "can use the web, but it can't read your files,
+  change anything on your computer or start other programs"
+  (`host/addons.js`, `connectorCommand`; `test/addon-host.mjs`).
 - **"Sessions you start in Claude Code or VS Code, in a project on the
   floor, show up there too, and Open in… sends them back"**
   (`README.md:60`): section 5's roster line; section 2's handoff rows.

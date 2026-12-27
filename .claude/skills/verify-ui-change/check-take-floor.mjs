@@ -29,6 +29,7 @@
  * click. That is the one step here a person does differently.
  */
 import { open } from './drive.mjs';
+import { faceFor, shirtForSeat } from '../../../src/palette.js';
 
 const base = process.argv[2] ?? 'http://localhost:8947';
 const shots = process.argv[3] ?? '/tmp';
@@ -191,6 +192,26 @@ await page.waitFor(`document.getElementById('floor-panel')?.dataset?.channel ===
 const landed = await page.evalJs(`JSON.stringify({ floor: new URLSearchParams(location.search).get('floor'), stored: localStorage.getItem('orch.floor'), panel: (document.getElementById('floor-panel')?.dataset?.channel ?? '') + '/' + (document.getElementById('floor-panel')?.dataset?.agent ?? '') })`).then(JSON.parse);
 ok(landed.floor === 'landing-floor' && landed.stored === 'landing-floor', 'the page lands on the new floor: ?floor= names it', JSON.stringify(landed));
 ok(landed.panel === 'landing-floor/deep', 'and the taken desk\'s panel is open there', landed.panel);
+// Its first desk, so it comes with a face (0.20.0, costmo 2026-12-26): the
+// wizard's avatar, hair and skin, on the shirt of its seat. The dialog, the
+// route and the drawing in one. Read inside the wait: a poll redraws the room.
+const drawn = `(() => {
+  const g = document.querySelector('.desk[data-channel="landing-floor"][data-agent="newcomer"] .person');
+  if (!g) return false;
+  window.__face = { hair: g.querySelectorAll('.hair').length, back: g.firstElementChild.nextElementSibling.classList.contains('hair'), colours: ['--shirt', '--hair', '--skin'].map((k) => g.style.getPropertyValue(k)) };
+  return true;
+})()`;
+await page.close();
+page = await takeFrom('landing-floor');
+await chooseOnly(page, '/repo/deep/nest');
+await typeInto(page, '#desk-agent', 'newcomer');
+await page.evalJs(`document.querySelector('#dlg [data-do="desk-take"]')?.click(), 1`);
+await page.waitFor(drawn, { timeout: 15000 }).catch(() => {});
+const face = JSON.parse(await page.evalJs(`JSON.stringify(window.__face ?? null)`));
+const want = faceFor(1);
+ok(face?.hair === 2 && face.back === true, 'an agent\'s first desk, taken in the dialog, is drawn with an avatar: the second seat\'s, long hair before and behind', JSON.stringify(face));
+ok(JSON.stringify(face?.colours) === JSON.stringify([shirtForSeat(1), want.hair, want.skin]), 'in the wizard\'s hair and skin tone for that seat, and the seat\'s own shirt', JSON.stringify([face?.colours, want]));
+await page.shot(`${shots}/take-first-face.png`, 'svg.room', { scale: 2 });
 await page.close();
 
 console.log(fails ? `\nFAIL · ${fails} of ${total} red` : `\nPASS · ${total} of ${total}`);

@@ -1,0 +1,338 @@
+[
+  [
+    "a limit is nudged into: nothing waits for the reset",
+    "autopilot",
+    "src/floor.js",
+    "    if (nowMs < resets + LIMIT_GRACE_MS) return { wait: 'limit' };\n",
+    ""
+  ],
+  [
+    "the restart goes at the reset, with no grace after it",
+    "autopilot",
+    "src/floor.js",
+    "if (nowMs < resets + LIMIT_GRACE_MS) return",
+    "if (nowMs < resets) return"
+  ],
+  [
+    "an agent that is working is restarted over its work",
+    "autopilot",
+    "src/floor.js",
+    "      if (d.working) return { wait: 'working' };\n      if (!d.nudge?.ok) return { wait: d.nudge?.code ?? 'not nudgeable' };\n      if ((row",
+    "      if (!d.nudge?.ok) return { wait: d.nudge?.code ?? 'not nudgeable' };\n      if ((row"
+  ],
+  [
+    "an agent that is asking is restarted over its question",
+    "autopilot",
+    "src/floor.js",
+    "      if (!d.nudge?.ok) return { wait: d.nudge?.code ?? 'not nudgeable' };\n      if ((row.unattended ?? 0) >= runaway) return { pause: 'runaway', count: row.unattended };\n      return { send: { unread, tasks, limit",
+    "      if ((row.unattended ?? 0) >= runaway) return { pause: 'runaway', count: row.unattended };\n      return { send: { unread, tasks, limit"
+  ],
+  [
+    "the runaway guard does not hold for a restart",
+    "autopilot",
+    "src/floor.js",
+    "      if ((row.unattended ?? 0) >= runaway) return { pause: 'runaway', count: row.unattended };\n      return { send: { unread, tasks, limit",
+    "      return { send: { unread, tasks, limit"
+  ],
+  [
+    "the rule restarts again for the same reset",
+    "autopilot",
+    "src/floor.js",
+    "Number.isFinite(resets) && resets !== limitDone",
+    "Number.isFinite(resets)"
+  ],
+  [
+    "a limit that reset last week is restarted when Autopilot goes on",
+    "autopilot",
+    "src/floor.js",
+    "if (nowMs - resets <= LIMIT_RESUME_MAX_MS) {",
+    "if (true) {"
+  ],
+  [
+    "a limit is waited out only while its error stands",
+    "autopilot",
+    "src/floor.js",
+    "  const resets = Date.parse(d.session?.limit_resets_at ?? '');",
+    "  const resets = d.session?.awaiting_kind === 'error' ? Date.parse(d.session.limit_resets_at ?? '') : NaN;"
+  ],
+  [
+    "the restart is only sent with mail waiting",
+    "autopilot",
+    "src/floor.js",
+    "if (nowMs - resets <= LIMIT_RESUME_MAX_MS) {",
+    "if (nowMs - resets <= LIMIT_RESUME_MAX_MS && (unread || tasks)) {"
+  ],
+  [
+    "a restarted agent is told of its mail and not of its work",
+    "autopilot",
+    "src/floor.js",
+    "text: v.send.limit ? limitText() : autoText(v.send)",
+    "text: autoText(v.send)"
+  ],
+  [
+    "the board does not remember which reset it restarted for",
+    "autopilot",
+    "src/floor.js",
+    "          if (v.send.limit) limitDone.set(k, v.send.limit);\n",
+    ""
+  ],
+  [
+    "the board does not tell the rule which reset it restarted for",
+    "autopilot",
+    "src/floor.js",
+    "limitDone: limitDone.get(k) ?? null, nowMs: now",
+    "nowMs: now"
+  ],
+  [
+    "the board drops the host's word on the reset",
+    "autopilot",
+    "src/floor.js",
+    "500), code, limitUntil(ev.limit));",
+    "500), code);"
+  ],
+  [
+    "the desk does not say when its limit resets",
+    "autopilot",
+    "src/floor.js",
+    "limit_resets_at: limits.get(k) ?? null,",
+    "limit_resets_at: null,"
+  ],
+  [
+    "the desk says when its limit resets only while the error stands",
+    "autopilot",
+    "src/floor.js",
+    "limit_resets_at: limits.get(k) ?? null,",
+    "limit_resets_at: s.awaiting_kind === 'error' ? limits.get(k) ?? null : null,"
+  ],
+  [
+    "a Claude Code that ends takes its limit's reset with it",
+    "autopilot",
+    "src/db.js",
+    "          SET ended_at = datetime('now'), awaiting_kind = NULL, awaiting_message = NULL,\n              awaiting_since = NULL, compacting_since",
+    "          SET ended_at = datetime('now'), awaiting_kind = NULL, awaiting_message = NULL, awaiting_until = NULL,\n              awaiting_since = NULL, compacting_since"
+  ],
+  [
+    "a turn that starts leaves the reset on an ended conversation",
+    "autopilot",
+    "src/db.js",
+    "{ q.clearDeskLimit.run({ channel, agent }); return q.clearDeskError.run({ channel, agent }).changes; }",
+    "q.clearDeskError.run({ channel, agent }).changes"
+  ],
+  [
+    "a turn that starts ends the reset on the newest conversation only while it is live",
+    "autopilot",
+    "src/db.js",
+    "SET awaiting_until = NULL WHERE awaiting_until IS NOT NULL AND channel",
+    "SET awaiting_until = NULL WHERE ended_at IS NULL AND channel"
+  ],
+  [
+    "a conversation resumed loses its limit's reset",
+    "autopilot",
+    "src/floor.js",
+    "store.clearAwaiting(sessionId, { keepLimit: starting });",
+    "store.clearAwaiting(sessionId);"
+  ],
+  [
+    "the store keeps no reset beside the error",
+    "autopilot",
+    "src/db.js",
+    "code: kind === 'error' ? code : null, until: kind === 'error' ? until : null",
+    "code: kind === 'error' ? code : null, until: null"
+  ],
+  [
+    "a reset that is no time is kept",
+    "autopilot",
+    "src/floor.js",
+    "return Number.isFinite(t) ? new Date(t).toISOString() : null;",
+    "return limit?.resets_at ?? null;"
+  ],
+  [
+    "the restart is not filed as one of Autopilot's nudges",
+    "autopilot",
+    "src/floor.js",
+    "return `${AUTO_PREFIX}the usage limit that ended",
+    "return `the usage limit that ended"
+  ],
+  [
+    "a transcript's limit record says no reset",
+    "claude",
+    "host/claude.js",
+    "...(via ? { via } : {}), ...(limit ? { limit } : {}) });",
+    "...(via ? { via } : {}) });"
+  ],
+  [
+    "any API error with a quota beside it reads as a limit",
+    "claude",
+    "host/claude.js",
+    "  if (d?.error !== 'rate_limit') return null;\n",
+    ""
+  ],
+  [
+    "a limit record with the older copy alone is no limit",
+    "claude",
+    "host/claude.js",
+    "const s = Number(info?.resetsAt ?? d.apiErrorParams?.rate_limit_info?.resetsAt);",
+    "const s = Number(d.quotaLimits?.resetsAt);"
+  ],
+  [
+    "a limit record with no readable number is a limit",
+    "claude",
+    "host/claude.js",
+    "  if (!Number.isFinite(s) || s <= 0) return null;\n",
+    ""
+  ],
+  [
+    "the reset is read as milliseconds",
+    "claude",
+    "host/claude.js",
+    "new Date(s * 1000).toISOString(), type",
+    "new Date(s).toISOString(), type"
+  ],
+  [
+    "the desk's relay drops when the limit resets",
+    "host",
+    "host/desk.js",
+    "        ...(turn.limit ? { limit: turn.limit } : {}),\n",
+    ""
+  ],
+  [
+    "the app's own update is no link",
+    "update",
+    "src/ui/app.js",
+    "  if (app?.version) return { label: 'Update available', title: `Version ${app.version} is ready to install`, app: true };\n",
+    ""
+  ],
+  [
+    "the app's update needs a board with an update state",
+    "update",
+    "src/ui/app.js",
+    "  if (app?.version) return { label",
+    "  if (u && app?.version) return { label"
+  ],
+  [
+    "a member's broadcast is passed to the former lead (the store counts every broadcast)",
+    "floor",
+    "src/db.js",
+    "(m.to_agent IS NULL AND m.from_agent IN (SELECT value FROM json_each(@bfrom))\n               AND",
+    "(m.to_agent IS NULL\n               AND"
+  ],
+  [
+    "a member's broadcast is passed to the former lead (the room's look names every sender)",
+    "floor",
+    "src/floor.js",
+    "formerLead ? from.filter((x) => x === lead) : from);",
+    "from);"
+  ],
+  [
+    "the present lead's own word to the room is kept from the former lead",
+    "floor",
+    "src/floor.js",
+    "formerLead ? from.filter((x) => x === lead) : from);",
+    "formerLead ? [] : from);"
+  ],
+  [
+    "a message to the former lead by name is kept from it too",
+    "floor",
+    "src/floor.js",
+    "const u = store.unreadFrom?.(r.channel, a, from, told.told_at,",
+    "const u = store.unreadFrom?.(r.channel, a, formerLead ? [lead] : from, told.told_at,"
+  ],
+  [
+    "an agent with no Claude Code is started into its usage limit",
+    "autopilot",
+    "src/floor.js",
+    " || !!live.pending.get(k) || limited.has(k)]; }));",
+    " || !!live.pending.get(k)]; }));"
+  ],
+  [
+    "an agent that stood on a limit is never started for its mail again",
+    "autopilot",
+    "src/floor.js",
+    "store.deskLimits().filter((l) => now < Date.parse(l.awaiting_until) + LIMIT_GRACE_MS)",
+    "store.deskLimits()"
+  ],
+  [
+    "the board finds no desk on a limit",
+    "autopilot",
+    "src/db.js",
+    "WHERE awaiting_until IS NOT NULL GROUP BY channel, agent`",
+    "WHERE awaiting_until IS NOT NULL AND ended_at IS NOT NULL GROUP BY channel, agent`"
+  ],
+  [
+    "a desk's limit is only its shown conversation's",
+    "autopilot",
+    "src/db.js",
+    "      `SELECT channel, agent, MAX(awaiting_until) AS awaiting_until FROM agent_sessions\n        WHERE awaiting_until IS NOT NULL GROUP BY channel, agent`\n",
+    "      `SELECT channel, agent, awaiting_until FROM agent_sessions s\n        WHERE awaiting_until IS NOT NULL\n          AND session_id = (SELECT session_id FROM agent_sessions\n                             WHERE channel = s.channel AND agent = s.agent\n                             ORDER BY (ended_at IS NULL) DESC, updated_at DESC LIMIT 1)`\n"
+  ],
+  [
+    "the floor reads when a limit resets off the shown conversation",
+    "autopilot",
+    "src/floor.js",
+    "limit_resets_at: limits.get(k) ?? null,",
+    "limit_resets_at: s.awaiting_until ?? null,"
+  ],
+  [
+    "a dismissed limit is waited out all the same",
+    "autopilot",
+    "src/floor.js",
+    "        store.clearDeskError(n.channel, n.agent);\n",
+    "        store.clearDeskAwaiting(n.channel, n.agent);\n"
+  ],
+  [
+    "the failure's own hook drops the reset the transcript gave",
+    "autopilot",
+    "src/db.js",
+    "CASE WHEN @until IS NULL AND @kind = 'error' AND awaiting_kind = 'error' THEN awaiting_until ELSE @until END",
+    "@until"
+  ],
+  [
+    "New session on one agent keeps the limit",
+    "autopilot",
+    "src/floor.js",
+    "    if (!sessionId) store.clearDeskLimit(channel, agent);\n",
+    ""
+  ],
+  [
+    "a conversation resumed from the floor loses the limit",
+    "autopilot",
+    "src/floor.js",
+    "    if (!sessionId) store.clearDeskLimit(channel, agent);\n",
+    "    store.clearDeskLimit(channel, agent);\n"
+  ],
+  [
+    "New session on several agents keeps the limit",
+    "autopilot",
+    "src/floor.js",
+    "      store.clearDeskLimit(who.channel, agent);\n",
+    ""
+  ],
+  [
+    "/clear keeps the limit",
+    "autopilot",
+    "src/floor.js",
+    "        if (prev?.awaiting_until) store.clearDeskLimit(channel, agent);\n",
+    ""
+  ],
+  [
+    "an editor's /clear ends the desk's limit",
+    "autopilot",
+    "src/floor.js",
+    "        if (prev?.awaiting_until) store.clearDeskLimit",
+    "        store.clearDeskLimit"
+  ],
+  [
+    "a prompt in an editor ends the desk's limit",
+    "autopilot",
+    "src/floor.js",
+    "store.clearAwaiting(sessionId, { keepLimit: starting });",
+    "{ store.clearAwaiting(sessionId, { keepLimit: starting }); if (!starting) store.clearDeskLimit(channel, agent); }"
+  ],
+  [
+    "a connector signals another program (the guard as it was at 92adb6f)",
+    "addon-host",
+    "host/addon-guard.js",
+    "hold(process, \"kill\", signal(kill));\nhold(process, \"_kill\", signal(_kill));\nfor (const name of [\"_debugProcess\", \"_debugEnd\"]) hold(process, name, signal(null));\n",
+    ""
+  ]
+]

@@ -1,0 +1,34 @@
+{
+  "manifest_version": 1,
+  "id": "probe",
+  "name": "Probe",
+  "version": "1.0.0",
+  "description": "Reports what a connector can see and do, for test/addon-host.mjs.",
+  "author": { "name": "APPideas" },
+  "user_config": {
+    "key": { "type": "string", "title": "Key", "required": true, "sensitive": true },
+    "site": { "type": "string", "title": "Site", "required": true },
+    "count": { "type": "number", "title": "Count" },
+    "flag": { "type": "boolean", "title": "Flag" },
+    "mode": { "type": "string", "title": "Mode" },
+    "unused": { "type": "string", "title": "Unused" },
+    "second": { "type": "string", "title": "Second key", "sensitive": true }
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "connector.js",
+    "mcp_config": {
+      "env": {
+        "PROBE_KEY": "${user_config.key}",
+        "PROBE_URL": "https://${user_config.site}/api",
+        "PROBE_COUNT": "${user_config.count}",
+        "PROBE_FLAG": "${user_config.flag}",
+        "PROBE_MODE": "${user_config.mode}",
+        "PROBE_UNUSED": "${user_config.unused}",
+        "PROBE_SECOND": "${user_config.second}"
+      }
+    },
+    "tools": ["env", "read_file", "write_file", "run", "fail", "check"],
+    "check_tool": "check"
+  }
+}

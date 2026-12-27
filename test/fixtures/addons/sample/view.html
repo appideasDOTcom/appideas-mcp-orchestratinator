@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sample</title>
+<!--
+  The Sample add-on's view: one file, with its style and script inside it.
+
+  Orchestratinator shows it in a frame that has no network, no cookie and no
+  storage, and loads nothing by address (a data: image is the one exception).
+  Everything it does goes through messages to the page around it:
+
+    this view sends   ready, call, open
+    the page sends    init, theme, floor, result
+
+  A call runs one of this add-on's own connector's tools, on the computer the
+  add-on was added from. That is the view's only way to its service.
+-->
+<style>
+/* addon.css, as Orchestratinator's design hands it out. Keep it whole: the
+   board sends its colours and fonts in `init`, the script below sets them on
+   :root under these names, and every rule here follows them. */
+/* Orchestratinator add-on window: the board's look, for the page inside the frame.
+   The board sends its colours and fonts (SPEC.md §6). Set each on :root under these names
+   (surface_2 is --surface-2) and everything below follows. The values here only cover the moment before they arrive. */
+:root {
+  color-scheme: light;
+  --bg: #f6f7f9; --surface: #ffffff; --surface-2: #f0f2f5; --border: #dfe3e8;
+  --text: #14181d; --muted: #6b7480; --accent: #3b6ef2;
+  --good: #3d7a4e; --caution: #8a6100; --bad: #c4453d;
+  --ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  /* Made from the colours above, so nobody sends them. Small text needs a little more than --muted and --accent give. */
+  --quiet: color-mix(in srgb, var(--muted) 85%, var(--text));
+  --link: color-mix(in srgb, var(--accent) 88%, var(--text));
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0f1215; --surface: #171b20; --surface-2: #1e242b; --border: #2a3138;
+    --text: #e6e9ed; --muted: #8b95a1; --accent: #7aa2ff;
+    --good: #6cc48a; --caution: #e8b339; --bad: #f08a80;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; padding: 14px; background: var(--bg); color: var(--text); font: 14px/1.5 var(--ui); -webkit-font-smoothing: antialiased; }
+h1, h2, h3 { margin: 0; font-size: 14px; font-weight: 600; }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.quiet { color: var(--quiet); }
+.mono { font-family: var(--mono); font-size: 12px; }
+.good { color: var(--good); }
+.caution { color: var(--caution); }
+.bad { color: var(--bad); }
+
+.bar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.bar > .grow { flex: 1; min-width: 0; }
+
+.btn, .input { height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 12px; }
+.btn { cursor: pointer; }
+.btn:hover:not(:disabled) { border-color: var(--accent); color: var(--link); }
+.btn.primary { border-color: var(--accent); color: var(--link); }
+.btn.danger { border-color: var(--bad); background: var(--surface); color: var(--bad); }
+.btn:disabled, .input:disabled { opacity: .5; cursor: default; }
+.input::placeholder { color: var(--quiet); opacity: 1; }
+textarea.input { height: auto; padding: 6px 10px; line-height: 1.5; }
+
+/* One line per thing. Use <button class="row"> when a press opens it. */
+.row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 6px; border: 0; border-top: 1px solid var(--border); background: none; color: inherit; font: inherit; font-size: 13px; text-align: left; }
+.row > .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.row { cursor: pointer; }
+button.row:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+
+.badge { display: inline-block; padding: 1px 7px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); color: var(--quiet); font: 10.5px/1.5 var(--mono); white-space: nowrap; }
+
+.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: calc(100vh - 28px); text-align: center; color: var(--quiet); }
+.empty strong { color: var(--text); font-size: 17px; line-height: 22px; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <input class="input grow" id="text" placeholder="Text" autocomplete="off">
+  <button class="btn primary" id="send" disabled>Echo</button>
+</div>
+<div class="row"><span class="grow" id="said"></span><span class="badge" id="code" hidden></span></div>
+<div class="row quiet"><a href="https://example.com/" id="link">example.com</a></div>
+<script>
+'use strict';
+// Every message carries orch: 1. The page takes messages only from this
+// frame, and this view takes them only from the page.
+const post = (type, more) => window.parent.postMessage({ orch: 1, type, ...more }, '*');
+
+// One call at a time is enough here; the page allows four. Each is answered
+// by a `result` with the same id.
+const waiting = new Map();
+let calls = 0;
+const call = (tool, args) => new Promise((resolve) => {
+  const id = String(++calls);
+  waiting.set(id, resolve);
+  post('call', { id, tool, arguments: args });
+});
+
+// The board's look: its colours by name (surface_2 is --surface-2) and its
+// two font stacks. Set on :root, and addon.css does the rest.
+function look(theme, colors, fonts) {
+  const root = document.documentElement.style;
+  if (theme) root.colorScheme = theme;
+  for (const [name, value] of Object.entries(colors || {})) root.setProperty('--' + name.replace(/_/g, '-'), value);
+  if (fonts && fonts.ui) root.setProperty('--ui', fonts.ui);
+  if (fonts && fonts.mono) root.setProperty('--mono', fonts.mono);
+}
+
+const text = document.getElementById('text');
+const send = document.getElementById('send');
+const said = document.getElementById('said');
+const code = document.getElementById('code');
+
+window.addEventListener('message', (event) => {
+  if (event.source !== window.parent) return;
+  const m = event.data;
+  if (!m || m.orch !== 1) return;
+  if (m.type === 'init') {
+    look(m.theme, m.colors, m.fonts);
+    send.disabled = false;
+  } else if (m.type === 'theme') {
+    look(m.theme, m.colors);
+  } else if (m.type === 'result') {
+    const done = waiting.get(m.id);
+    waiting.delete(m.id);
+    if (done) done(m);
+  }
+  // `floor` says which floor the picker is on. This view shows the same on
+  // every floor, so it has nothing to do with it. A type it does not know
+  // is ignored, so a later version of the page can say more.
+});
+
+async function echo() {
+  send.disabled = true;
+  const r = await call('echo', { text: text.value });
+  send.disabled = false;
+  code.hidden = r.ok;
+  if (r.ok) {
+    // `structured` is the tool's own structuredContent; `content` is what an agent reads.
+    said.textContent = r.structured && r.structured.said ? r.structured.said : (r.content || []).map((c) => c.text || '').join(' ');
+    said.className = 'grow';
+  } else {
+    // code: off, timeout, refused, unreachable or fault. `message` comes with fault.
+    said.textContent = r.message || '';
+    said.className = 'grow bad';
+    code.textContent = r.code;
+  }
+}
+send.addEventListener('click', echo);
+text.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !send.disabled) echo(); });
+
+// A link cannot leave the frame by itself. The page opens it, in the
+// person's browser, while the press is still fresh.
+document.getElementById('link').addEventListener('click', (event) => {
+  event.preventDefault();
+  post('open', { url: event.currentTarget.href });
+});
+
+// First message. The page answers with `init`.
+post('ready', { api: 1 });
+</script>
+</body>
+</html>

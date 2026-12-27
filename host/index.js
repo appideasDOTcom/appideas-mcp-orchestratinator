@@ -45,7 +45,7 @@ import { basename, delimiter, dirname, join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
-import { discover, entryKeys, folderKeysIn, keyAbove, listFolder, localEntries, localFiledElsewhere, localScopeKey, originOf, readDesk, readLocalScope, sameBoard, scopeUnread } from './identity.js';
+import { discover, entryKeys, folderKeysIn, keyAbove, listFolder, localEntries, localFiledElsewhere, localScopeKey, oneFolder, originOf, readDesk, readLocalScope, sameBoard, scopeUnread } from './identity.js';
 import * as W from './claude.js';
 import { Desk, handedFiles } from './desk.js';
 import * as M from './mcp.js';
@@ -57,6 +57,7 @@ import * as UP from './uploads.js';
 import * as A from './auth.js';
 import * as V from './version.js';
 import * as C from './canary.js';
+import { Addons } from './addons.js';
 import { log, warn, error, failureOf, requestFailed } from './log.js';
 
 // The installer's line for giving the host its key, in this platform's own
@@ -89,6 +90,10 @@ const RENAMED_FILE = process.env.ORCH_HOST_RENAMED
 /** Which folders' board-tool allow rule this machine's host wrote (task 352
  *  B, host/mcp.js), beside the desk-pid record, so Leave removes only that. */
 const BOARD_TOOLS_RECORD = join(dirname(W.deskPidsFile('host')), 'board-tools-allowed.json');
+/** What a held settings file answers a write with, and how long an edit it
+ *  refused is made again at each look (Host.spelledNowOrLater). */
+const HELD = new Set(['EPERM', 'EBUSY', 'EACCES', 'ECHANGED']);
+const LATER_MS = 15 * 60_000;
 /** How long a queued permission answer stays worth delivering. */
 const ANSWER_TTL_MS = Number(process.env.ORCH_ANSWER_TTL_MS ?? 30_000);
 const HEARTBEAT_MS = Number(process.env.ORCH_HOST_HEARTBEAT_MS ?? 60_000);
@@ -365,6 +370,10 @@ class Host {
   constructor(cfg) {
     this.cfg = cfg;
     this.desks = new Map();
+    // Edits to the folder's other spelling in Claude Code's settings file that
+    // a held file refused, in the order they were made, each tried again at
+    // the next looks (spelledNowOrLater).
+    this.heldEdits = [];
     // Which run of this host it is, so the board can tell work an earlier run
     // took and never finished from work this one is doing (takeHostWork in
     // src/db.js; milestone audit 2026-11-17, finding 4). With what is
@@ -407,6 +416,10 @@ class Host {
     this.updating = null;
     // The search of this machine's transcripts that is running, if one is. See search().
     this.searching = null;
+    // Add-ons (host/addons.js): their files and sensitive settings beside
+    // this host's own config, their connectors on its desks. Making this
+    // touches nothing; with no add-on added it never does.
+    this.addons = new Addons(this, { dataDir: dirname(CONFIG_FILE), configName: basename(CONFIG_FILE).replace(/\.json$/i, ''), port: D.parentPort() });
   }
 
   /**
@@ -979,7 +992,12 @@ class Host {
         // `renames`: it follows a desk's identity rename (rename()). A board
         // refuses a rename to a host that does not say so, since an older
         // one ignores a work kind it does not know.
-        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, renames: true, teams: true, home: homedir(), documents: this.documents(), sep, uploads: true, files: true, reconnect: true, signin: true, turns: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...me },
+        // `addons`: it takes `addon` work and runs add-ons' connectors
+        // (host/addons.js). Said only by a host that has a folder for them
+        // and one to unpack them in, a place for their sensitive settings
+        // and a Node to run them with (seams), and absent otherwise, so the
+        // body of a host that has none is what it was before add-ons.
+        method: 'POST', body: { host_id: this.cfg.hostId, name: this.cfg.name, desks, tmux: null, roots, folders, dialog: D.hasDialog(), release: true, seats: true, renames: true, teams: true, home: homedir(), documents: this.documents(), sep, uploads: true, files: true, reconnect: true, signin: true, turns: true, clock: new Date().toISOString(), signed_out: this.signedOut(), boot: this.boot, claude_version: this.claudeVersion ?? null, canary: this.canary ?? null, ...(this.addons.capable() ? { addons: 1 } : {}), ...me },
       });
     } catch (err) {
       // The board refusing this host for its protocol (protocolRefusal in
@@ -1042,7 +1060,53 @@ class Host {
    * next register() — which names every desk this host has, every time — is
    * how the board learns to mark it offline.
    */
+  /**
+   * M.editEverySpelling, kept and made again at the next looks when Claude
+   * Code's settings file was held. On Windows any program holding
+   * ~/.claude.json open refuses the rename writeJson ends with (EPERM; EBUSY
+   * and EACCES are the same refusal), and a file changed under the write
+   * twice gives ECHANGED. The edit was said once in the host log and never
+   * made: after a rename the folder's other spelling kept the old names,
+   * and the old name came back as a desk at the next look, for good
+   * (core-windows, 0.19.12 W3b, a real host and Claude Code 2.1.355 on the
+   * PC). Claude Code's own `claude mcp` writes go through such a hold; only
+   * this host's rename is refused.
+   *
+   * Each edit names its entries by a test (the old names, this board), so
+   * making it again changes only what is still as it was. Kept edits go in
+   * the order they were made, and one still refused holds back the later
+   * ones for its folder, so an edit never lands before one made before it.
+   * One still refused after LATER_MS is given up on, in the log, as before.
+   */
+  spelledNowOrLater(dir, test, to, what) {
+    this.retryLater();
+    if (this.heldEdits.some((e) => e.dir === dir)) {
+      this.heldEdits.push({ dir, test, to, what, until: Date.now() + LATER_MS });
+      return { ok: true, changed: 0, later: true };
+    }
+    const r = M.editEverySpelling(dir, test, to);
+    if (r.ok || !HELD.has(r.code)) return r;
+    this.heldEdits.push({ dir, test, to, what, until: Date.now() + LATER_MS });
+    warn(`${what}: ${r.error}; made again at each look until the file can be written`);
+    return { ...r, later: true };
+  }
+
+  /** The kept edits made again (spelledNowOrLater), at each look. */
+  retryLater() {
+    const left = [];
+    const held = new Set();
+    for (const e of this.heldEdits) {
+      if (held.has(e.dir)) { left.push(e); continue; }
+      const r = M.editEverySpelling(e.dir, e.test, e.to);
+      if (r.ok) { log(`${e.what}: made now that the file can be written (${r.changed} entr${r.changed === 1 ? 'y' : 'ies'})`); continue; }
+      if (HELD.has(r.code) && Date.now() < e.until) { left.push(e); held.add(e.dir); continue; }
+      warn(`${e.what}: given up on: ${r.error}`);
+    }
+    this.heldEdits = left;
+  }
+
   async rescan(reason = 'heartbeat') {
+    this.retryLater();
     const origin = originOf(this.cfg.url);
     const local = readLocalScope();
     // Only this board's seats: the record is one file for every host beside
@@ -1449,15 +1513,15 @@ class Host {
     // "the rescan did not find the desk" (0.19.12). Taken away only now, so a
     // refusal above leaves it as it was.
     if (!leaving && otherNamed(dir, origin)) {
-      const gone = M.editEverySpelling(dir, (x) => x.name !== M.SERVER_NAME && x.board === origin);
-      if (gone.ok) log(`${channel}/${agent}: removed ${gone.changed} local-scope entr${gone.changed === 1 ? 'y' : 'ies'} for this board under another name in ${dir}`);
+      const gone = this.spelledNowOrLater(dir, (x) => x.name !== M.SERVER_NAME && x.board === origin, null, `${channel}/${agent}: the old local-scope entry under another name in ${dir}`);
+      if (gone.later) { /* said, and made at the next looks */ } else if (gone.ok) log(`${channel}/${agent}: removed ${gone.changed} local-scope entr${gone.changed === 1 ? 'y' : 'ies'} for this board under another name in ${dir}`);
       else warn(`${channel}/${agent}: the old local-scope entry in ${dir} could not be removed: ${gone.error}`);
     }
     // This board's entry under the folder's other spelling (Windows,
     // M.editEverySpelling) is made this binding too: left as it was, the
     // folder was still found as the desk it had been, under its old names.
-    const spelled = M.editEverySpelling(dir, (x) => x.name === M.SERVER_NAME && x.board === origin, { url: `${this.cfg.url}/mcp`, channel, agent, key: this.cfg.token });
-    if (!spelled.ok) warn(`${channel}/${agent}: the folder's other spelling in Claude Code's settings file could not be rewritten: ${spelled.error}`);
+    const spelled = this.spelledNowOrLater(dir, (x) => x.name === M.SERVER_NAME && x.board === origin, { url: `${this.cfg.url}/mcp`, channel, agent, key: this.cfg.token }, `${channel}/${agent}: the folder's other spelling, bound`);
+    if (!spelled.ok && !spelled.later) warn(`${channel}/${agent}: the folder's other spelling in Claude Code's settings file could not be rewritten: ${spelled.error}`);
     // The board's own tools ask nothing in a folder the floor took (task 352
     // B, host/mcp.js): a take, an import, a move and a release all bind here.
     const allowed = M.allowBoardTools(dir, BOARD_TOOLS_RECORD);
@@ -1746,6 +1810,18 @@ class Host {
     if (desk.seat) {
       S.removeSeat(channel, agent, originOf(this.cfg.url));
       log(`${desk.label}: removed its seat at ${desk.cwd}`);
+      // The last seat in a folder whose own desk has left takes the board's
+      // tools rule with it, as that desk's Leave would have (QA, PR #106 L4:
+      // it stayed for good). Whether another board's desk still runs on it
+      // is read off the folder itself: a binding in Claude Code's settings
+      // file or the folder's .mcp.json (readDesk), on any board, keeps it.
+      // And only what a host of this computer recorded adding is taken out
+      // (unallowBoardTools): a rule the person wrote stays.
+      if (!S.listSeats().some((s) => oneFolder(s.cwd, desk.cwd)) && !readDesk(desk.cwd)) {
+        const unallowed = M.unallowBoardTools(desk.cwd, BOARD_TOOLS_RECORD);
+        if (unallowed.removed) log(`${desk.label}: took the board's tools rule out of ${unallowed.file}`);
+        else if (!unallowed.ok) warn(`${desk.label}: ${unallowed.error}`);
+      }
       await this.rescan(`left from the floor — ${desk.label}`);
       await this.register();
       return this.emit({ type: 'unbound', channel, agent, cwd: desk.cwd, seat: true }, true);
@@ -1761,7 +1837,9 @@ class Host {
     // The rule stays while a second session is still seated in this folder,
     // on this board or another (0.19.12): it is the one rule they all run
     // on, and Leave of the folder's own desk took it from under them.
-    const unallowed = S.listSeats().some((s) => s.cwd === desk.cwd) ? { ok: true, removed: false } : M.unallowBoardTools(desk.cwd, BOARD_TOOLS_RECORD);
+    // The folders compared, not the strings (oneFolder): a seat recorded
+    // under another spelling of this folder is seated here too.
+    const unallowed = S.listSeats().some((s) => oneFolder(s.cwd, desk.cwd)) ? { ok: true, removed: false } : M.unallowBoardTools(desk.cwd, BOARD_TOOLS_RECORD);
     if (unallowed.removed) log(`${desk.label}: took the board's tools rule out of ${unallowed.file}`);
     else if (!unallowed.ok) warn(`${desk.label}: ${unallowed.error}`);
     const dropped = M.dropProjectEntry(desk.cwd, { origin: originOf(this.cfg.url), channel, agent });
@@ -1936,8 +2014,8 @@ class Host {
     // one Claude Code reads here is renamed: left, it was still the desk
     // under the old names at the next look.
     const twins = () => {
-      const r = M.editEverySpelling(dir, (x) => x.board === origin && x.channel === was.channel && x.agent === was.agent, { channel: to.channel, agent: to.agent });
-      if (!r.ok) warn(`${said(to)}: the folder's other spelling in Claude Code's settings file could not be rewritten: ${r.error}`);
+      const r = this.spelledNowOrLater(dir, (x) => x.board === origin && x.channel === was.channel && x.agent === was.agent, { channel: to.channel, agent: to.agent }, `${said(to)}: the folder's other spelling, renamed from ${said(was)}`);
+      if (!r.ok && !r.later) warn(`${said(to)}: the folder's other spelling in Claude Code's settings file could not be rewritten: ${r.error}`);
     };
     // Inside a repository made since the folder was bound, the CLI reaches
     // the root's entry, not this one (keepsOwnLocal): each entry's two
@@ -2592,6 +2670,13 @@ class Host {
       await this.browse(item);
       return;
     }
+    // An add-on's work is about this machine, not one desk, and reads the
+    // disk, asks the app or runs a program for up to 30 s: started and not
+    // awaited, on a line of its own, answered as an event (Addons.work).
+    if (item.kind === 'addon') {
+      this.addons.work(item);
+      return;
+    }
     if (item.kind === 'pick') {
       await this.pick(item);
       return;
@@ -2907,6 +2992,7 @@ class Host {
           await this.register();
           lastRegister = Date.now();
           this.registered = true;
+          this.addons.beat();
           for (const say of (this.afterRegister ?? []).splice(0)) say();
           // Attachments past Claude Code's own cleanupPeriodDays (host/uploads.js).
           try {
@@ -3090,6 +3176,7 @@ class Host {
     // hear the answer it comes off the screen.
     this.picking?.close();
     try { this.searching?.child.kill('SIGTERM'); } catch { /* already gone */ }
+    this.addons.stop();
     // The item in hand is finished, up to STOP_DRAIN_MS: a message half
     // typed is the worst way to stop. What was taken and never started goes
     // back in line for the next run, and what was finished is said, so the
@@ -3117,6 +3204,8 @@ class Host {
     // conversation is on disk; the next run of the host resumes it at the
     // desk's next message.
     await Promise.all([...this.desks.values()].map((d) => d.stop().catch(() => {})));
+    // What their add-ons' tools went through, now that no desk is using it.
+    await this.addons.ended();
     // And the protocol probe's own Claude Code, if a stop lands while it runs
     // (C.endProbes; desktop-dev's rehearse:lifecycle found one left behind).
     const probing = C.endProbes();
@@ -3257,6 +3346,9 @@ async function main() {
   } catch (err) { warn(`attachments from before 0.19.8: ${err.code ?? err.message}`); }
 
   const host = new Host(cfg);
+  // Told where add-ons go and not able to use it: said once, here, with why
+  // (seams in host/addons.js). A host that was told nothing says nothing.
+  if (!host.addons.capable() && ['ORCH_ADDONS_DIR', 'ORCH_ADDON_SECRETS', 'ORCH_ADDON_NODE'].some((k) => process.env[k])) warn(`add-ons are not offered by this host: ${host.addons.seams.why}`);
   host.folders = folders;
   for (const d of mine) host.desks.set(`${d.channel}|${d.agent}`, new Desk(host, d));
   left.read.push(...shared.read.filter((r) => host.desks.has(`${r.channel}|${r.agent}`) && !left.read.some((x) => x.channel === r.channel && x.agent === r.agent)));

@@ -1,0 +1,56 @@
+[
+  [
+    "check-settings: the header never hears of the app's update",
+    "src/ui/app.js",
+    "const b = updateButton(u, upd.app);",
+    "const b = updateButton(u);"
+  ],
+  [
+    "check-settings: the app's word is drawn only at the next poll",
+    "src/ui/app.js",
+    "    renderUpdate(ui.state);\n    return !!upd.app;",
+    "    return !!upd.app;"
+  ],
+  [
+    "check-settings: a press opens the board's own update dialog in the app",
+    "src/ui/app.js",
+    "if (el.updBtn.dataset.app) askApp('settings=general'); else openUpdate();",
+    "openUpdate();"
+  ],
+  [
+    "check-settings: a press asks the app to look for an update again",
+    "src/ui/app.js",
+    "askApp('settings=general'); else",
+    "askApp('settings=general&check=1'); else"
+  ],
+  [
+    "check-settings: the link is the accent's blue, not orange",
+    "src/ui/styles.css",
+    "font: 600 13px var(--sans); color: var(--attention-ink);",
+    "font: 600 13px var(--sans); color: var(--accent);"
+  ],
+  [
+    "check-settings: the update link is drawn with no underline",
+    "src/ui/styles.css",
+    "color: var(--attention-ink); text-decoration: underline; text-underline-offset: 2px; }",
+    "color: var(--attention-ink); text-decoration: none; }"
+  ],
+  [
+    "check-settings: the update link is at the bar's other end, not beside the ⓘ",
+    "src/ui/index.html",
+    "      <button id=\"update-btn\" class=\"update-link\" type=\"button\" hidden>Update available</button>\n    </div>\n    <div class=\"topbar-gap\"></div>\n",
+    "    </div>\n    <div class=\"topbar-gap\"></div>\n      <button id=\"update-btn\" class=\"update-link\" type=\"button\" hidden>Update available</button>\n"
+  ],
+  [
+    "check-settings: a version that is not words is drawn",
+    "src/ui/app.js",
+    "typeof raw.version === 'string' ? raw.version.trim().slice(0, 40) : ''",
+    "String(raw.version ?? '').trim().slice(0, 40)"
+  ],
+  [
+    "check-settings: the link stays after the app says there is none",
+    "src/ui/app.js",
+    "upd.app = v ? { version: v } : null;",
+    "upd.app = v ? { version: v } : upd.app;"
+  ]
+]

@@ -253,18 +253,24 @@ Every one of these is written to the activity log as yours.
 ## Settings and updates
 
 The app updates itself: a new version installs when you restart it, or right
-away with **Restart to Update**. Each time Claude Code updates, the app checks
+away with **Restart to Update**. When one is ready, **Update available** in the
+header opens **Settings**. Each time Claude Code updates, the app checks
 that everything the floor relies on still works, and if anything changed, one
 line at the top of the floor says so.
 
-**Settings** (⚙; in the desktop app, three tabs: General, Sharing and About)
-holds the app's appearance (light, dark, or follow the
-system), where new floors open, auto-refresh, Autopilot's pause when nobody's
+**Settings** (⚙; in the desktop app, four tabs: General, Sharing, Add-ons and
+About) holds the app's appearance (light, dark, or follow the system), where new floors open, auto-refresh, Autopilot's pause when nobody's
 here, **Sharing** (your buildings, the people you've invited, and your phones
 and tablets), and your backups: export, recover the whole board, or bring over
 one floor. See
 [Backups & migration](backup-and-migration.md). Running from source? Updating
 is in [Run it from source](run-from-source.md#keeping-it-current).
+
+## Add-ons
+
+**Settings ▸ Add-ons** connects your agents to services like Jira and Trello,
+on the floors you choose. See
+[Day to day](day-to-day.md#12-connect-the-services-you-use-add-ons).
 
 ## Your phone and tablet
 
@@ -279,7 +285,7 @@ you're at your desk.
 Your agents keep running on your computer, so it has to be on, with the app
 running.
 
-<img src="images/phone.png" width="500" alt="The phone app on an iPhone: Needs you grouped by team, and Your teams with each team's agents as faces in their meetings">
+<img src="images/phone.png" width="500" alt="The mobile app on an iPhone: Needs you grouped by team, and Your teams with each team's agents as faces in their meetings">
 
 ## Your editor, if you want it
 

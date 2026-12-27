@@ -1,0 +1,2 @@
+const got=[]; process.on('SIGTERM',()=>{console.log('ARRIVED', got.join(' '));process.exit()});
+import http from 'node:http'; import dgram from 'node:dgram'; http.createServer((q,r)=>r.end('ok')).listen(18999,'::'); for (const t of ['udp4','udp6']) { const u=dgram.createSocket({type:t,ipv6Only:t==='udp6'}); u.on('message',(m,i)=>{ got.push(m.length>12&&m[0]<32?'dns bytes':String(m).slice(0,24)); u.send('y',i.port,i.address); }); u.on('error',(e)=>console.log(t,e.code)); u.bind(18999); } setTimeout(()=>process.exit(),90000);

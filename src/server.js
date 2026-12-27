@@ -16,6 +16,8 @@ import { createUpdates } from './updates.js';
 import { createUploads, UPLOAD_REQUEST_MS } from './uploads.js';
 import { createFiles } from './files.js';
 import { HOST_STALE_SECONDS, MOBILE_API, MOBILE_CAPABILITIES, boardStarting, relayKept } from './floor.js';
+import { ADDONS_API, ADDON_PATHS, ADDON_FILE_PATH } from './addons.js';
+import { FILE_MOST } from './addon-file.js';
 import { timeConsole } from './log.js';
 
 // Every line the board writes from here on carries a UTC time after its tag
@@ -228,6 +230,14 @@ const jsonRestore = express.json({ limit: process.env.RESTORE_BODY_LIMIT ?? '128
 const UPLOAD_PATH = '/api/floor/upload';
 // And a file an agent sends (board.files): its bytes, from the sender's host.
 const HOST_FILE_PATH = '/api/host/file';
+// And an add-on's zip or folder (ADDON_FILE_PATH): its route counts the body
+// as it comes and stops at its own limit, which is over the 4mb here.
+// What an owner's own host says it added carries the add-on's window whole
+// (4 MB at most, and up to twice that as JSON), so its events may be as
+// large as the file the add-on came in. A host that came through the service
+// has no add-ons, and stays at the 4mb.
+const jsonEvents = express.json({ limit: FILE_MOST });
+const HOST_EVENTS_PATH = '/api/host/events';
 // The broker between the send_file tool and the floor's routes (src/files.js).
 const files = createFiles();
 // The routes that take a whole backup file: a restore, one floor of it, and
@@ -236,8 +246,20 @@ const files = createFiles();
 // the one-floor routes were refused at 4mb by the first real file.
 const RESTORE_PATHS = new Set(['/api/admin/backup/restore', '/api/admin/backup/restore-floor', '/api/admin/backup/floors']);
 app.use((req, res, next) => {
-  if (req.path === UPLOAD_PATH || req.path === HOST_FILE_PATH) return next();
+  if (req.path === UPLOAD_PATH || req.path === HOST_FILE_PATH || req.path === ADDON_FILE_PATH) return next();
+  if (req.path === HOST_EVENTS_PATH && !req.relay) return jsonEvents(req, res, next);
   return (RESTORE_PATHS.has(req.path) ? jsonRestore : jsonBody)(req, res, next);
+});
+// A body that will not parse, on a route that can carry a sensitive value
+// (an add-on's setting, POST /api/addons/set). Express's own answer to it
+// quotes the body's first characters, in the reply and in the log: measured
+// on this tree, a body that was a bare token was written out whole in both
+// ("Unexpected token 'S', "SEKRET…" is not valid JSON"). Such a request is
+// never the page's, but the promise is that the value reaches no log. So
+// for these paths the refusal is the code alone, and nothing is printed.
+app.use((err, req, res, next) => {
+  if (!ADDON_PATHS.test(req.path)) return next(err);
+  return res.status(400).json({ error: 'bad_request', code: 'bad_request' });
 });
 // A floor's or an agent's old id, after a rename (0.18.4, src/rename.js), is
 // read as its new one wherever a request names a desk: a running Claude
@@ -520,6 +542,10 @@ app.get('/health', (_req, res) => {
     // What a phone compares before it reads anything else (board.mobile).
     mobile_api: MOBILE_API,
     capabilities: MOBILE_CAPABILITIES,
+    // This board has the add-on routes (contract board.addons): what the
+    // desktop app reads to decide whether to draw its Add-ons tab, whatever
+    // the version number says.
+    addons: ADDONS_API,
     // Just started, its own hosts not back yet (0.17.6; createFloorRouter).
     starting: boardStarting.now(),
     // What a page waiting out an update reads to know the new build is up.

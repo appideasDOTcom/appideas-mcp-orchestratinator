@@ -674,8 +674,10 @@ runs that disagree, where whichever wrote last decides for all of them.
 ### What 0.19.12 taught on the Windows PC (core-windows, 2026-12-22)
 
 - **Claude Code 2.1.355's `claude mcp remove -s local`, run in `C:\…`**,
-  clears the entry under every spelling of the folder (`C:/…` and `c:/…`)
-  when the entries are identical, and only `C:/…` when they differ.
+  clears this server's entry under every spelling of the folder (`C:/…` and
+  `c:/…`), also when the two projects differ by another server beside it,
+  which it leaves. Only `C:/…` is cleared when the two `orchestratinator`
+  entries themselves differ (corrected in QA's round, 2026-12-23).
   A put-back that keeps one spelling restores one of two (fixed in host/mcp.js,
   localAsWritten/putBindingBack).
 - **Failing only `mcp add` on a real Claude Code**: put a wrapper in
@@ -721,6 +723,44 @@ runs that disagree, where whichever wrote last decides for all of them.
 - **A new test:host row that compares a settings file's entries** compares
   them in name order: a put-back writes its entry after the ones left beside
   it.
+
+### What 0.19.12's QA round taught on the Windows PC (core-windows, 2026-12-23)
+
+Tool gaps, found with the trees frozen, and fixed in 0.20 (core-windows):
+
+- **check-host lifts the helpers a chosen section borrows.** "work in hand
+  when the host stops" calls `dialogLog()` and `pickAt()`, which "the host's
+  own folder dialog" defines, and lifted alone it died in a ReferenceError
+  after 50 rows. Each one-line `const name = …;` a chosen section uses and
+  does not define is now put before the sections, and named in the output.
+  A helper written over several lines is still not found: pass its section.
+- **One scratch folder a run** (`orch-host-<this|other>-<sha8>-<pid>`,
+  `orch-check-<sha8>-<pid>`): a second run no longer deletes the log the
+  first kept. Delete kept ones yourself.
+- **check-core `--only <suite>[,<suite>]`** runs just those (no probe), for a
+  red rerun alone. Its `git apply` keeps the patch's line endings, and the
+  three `test:service` swaps that printed "no longer has" are gone.
+
+A real host and a real Claude Code on the PC:
+
+- **`windows/w-rows-01912.mjs <core copy with node_modules> [W2] [W3] [W3b] [W4]`**:
+  a folder filed under two spellings through rename, re-take and Leave (W2);
+  `.claude.json` held open by another program (W3, and W3b for the host's own
+  write); the tools rule under a second session's other spelling (W4). Real
+  board, host and claude.exe, a scratch HOME and config.
+- **host-preload.mjs refuses an .exe as ORCH_HOST_CLAUDE** ("spawn
+  C:/refused/not-here.exe ENOENT"). The rig's pass-through is the shape: a
+  `#!/bin/sh` file that execs node on a `.cjs`, which runs the real claude.exe.
+- **A host with no desks takes a moment to register.** A take sent at once
+  answers 409 `no_host`: ask again until the code changes.
+- **Run in `C:\…` or `c:\…`, Claude Code reads the `C:/…` entry.** An empty
+  `c:/…` key beside it is never seen. To read it: `claude mcp get
+  orchestratinator` in each working directory, on a scratch CLAUDE_CONFIG_DIR.
+- **Claude Code's own writes to `.claude.json` go through while another
+  process holds it open** (`fs.openSync(file, 'r')`). The host's rename in
+  `writeJson` gets EPERM in the same state.
+- In PowerShell `git rev-parse 'ef560c4^{tree}'` needs the quotes. A PR's head
+  without touching the tree: `git fetch origin pull/<n>/head`, then FETCH_HEAD.
 
 ## VS Code on a Mac: which window took the link, and what opened
 
@@ -799,3 +839,49 @@ this (the press here is a keystroke). A browser in a full-screen Space the
 same. Windows is measured, by the section above; Linux by the one before
 this (labwc, Plasma 6 and GNOME 51), not on two monitors, and not with a
 locked screen on GNOME.
+
+## Add-ons on Windows (0.20, core-windows, 2026-12-25)
+
+In `windows/addons/`, each run from a scratch copy with node_modules, on the
+PC. They end only the pids they were told and remove what they made.
+
+- `run-host-suite.mjs <copy> <test/file.mjs> [log]`: an add-on suite under
+  `host-preload.mjs`. Six rows of `addon-host` are red there by nature
+  (`check-core.mjs`, KNOWN: file modes, a folder made unwritable).
+- `netguard.mjs <copy>` with `escape/netprobe.js`: every way to this computer
+  (pipes, addresses, UDP, the list swapped), from the host's copy and a desk's,
+  against listeners of its own that count what arrives. `lan` was typed in when
+  it ran; it is read from the computer since, and that line has not been run.
+- `confine.mjs <copy> [root]` with `escape/connector.js`: files, programs,
+  workers, eval. Give a root with a space and a letter outside ASCII.
+- `inuse.mjs <copy> <update|replace|off|remove> [holdMs]`: each while a call is
+  held. `zipcrlf.mjs`: a zip Windows made. `flash.mjs`: no console window.
+- `step7.mjs <copy>`: a real desk; its host killed outright, then a desk
+  closed. **It uses the person's Claude sign-in**: ask costmo first.
+- Listeners that count hits need `spawn`, not `spawnSync`: the parent can't
+  accept while it waits. PowerShell's `-like` takes single backslashes.
+- A try that must go on past `connect()`: for a literal address Node connects
+  one tick later and reads `blockList` then. That is where a swapped list got
+  through, so keep that try in any new guard's set.
+- `everyday`'s `unless` is a list of 1 to 8 names, or the whole add-on is
+  refused. `process.execve` is there on Windows and throws when called.
+- libuv puts back about eleven of the parent's variables a child wasn't given
+  (`USERPROFILE`, `PATH`, `TEMP`…): only an empty value keeps one out, and
+  `SystemRoot` must stay or Node opens no socket.
+- `validate.mjs` cuts a connector's stderr short: read its whole environment
+  with `call.mjs`.
+- **Read whether the desk is elevated before you believe a symlink row.** On
+  12-19 a file link gave EPERM on this PC, on 12-25 it worked: an admin token,
+  Developer Mode off. `([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)`.
+  The add-ons suite on a plain account is not measured.
+- Git for Windows sets `core.autocrlf=true` for the whole system too. Without
+  it: `GIT_CONFIG_NOSYSTEM=1` and `GIT_CONFIG_GLOBAL=<an empty file>`.
+- Git Bash's first `tar` is GNU's and reads `C:\…` as another computer: run a
+  suite that uses tar from both shells.
+- Copies that share one node_modules by a junction: `cmd //c rmdir <junction>`
+  before the copy is deleted, or the delete goes through it.
+- A page check from `run-check-addons.sh`, in Git Bash: `node windows/addons/check-addons-win-adapt.mjs <scratch tree>` (Chrome's path, a `file:///` import, the load, and `own-pids-win.sh` over own-pids.sh), then from the tree `TMPDIR=<scratch>/run PARTS=check PORT=9960 CDP=9361 bash .claude/skills/verify-ui-change/run-check-addons.sh .`
+- Chrome's pid in `chrome.pids` is a launcher that exits on Windows; the browser holding the port is its child, which `own-pids-win.sh` ends. Afterwards, read that no chrome.exe names the CDP port.
+- Windows scrollbars take 15 px: a place read just after a shot (`both()`) can be off by that, which overlay scrollbars on a Mac hide. Rerun with `NO_SHOTS=1` before calling it the page's. Run test/addons.mjs one at a time: two at once break each other.
+- **The guard tries on Node 26** (0.20, 2026-12-26). `netguard.mjs` and `confine.mjs` ask `netFlagOf` as the host does: without it, Node 26 refuses every connection, the public one too, and the rows read as guarded for the wrong reason. `netguard.mjs` takes the connector's Node from the host's `seams()`, so `ORCH_ADDON_NODE=<a Node 26> node netguard.mjs <copy>` is a host on 24 with connectors on 26. This PC has a Node 26 that belongs to another app: `C:\Program Files\Companion\resources\node-runtimes\node26\node.exe`. Run it, never change it. `vm.Script` evaluates in `confine` on both Nodes: it runs under the same permissions, so it is not a way out.
+- **Other page checks in Git Bash.** `run-check-guest.sh`, `run-check-meeting.sh` and `run-check-meeting-shared.sh` run here with two of the adapter's changes made by hand: Chrome's path in `drive.mjs`, and `own-pids-win.sh` over `own-pids.sh`. Put both back before a diff. Two old reds there, both of the tests' own (patch 10, 2026-12-26): a seed started by a URL's `.pathname` is `/C:/…` on Windows and dies silently with stdio ignored (use `fileURLToPath`), and a folder compared or posted with forward slashes is not the one the host showed (use `resolve()`). check-meeting 153 of 153 and test:host's rename section 70 of 70 since.

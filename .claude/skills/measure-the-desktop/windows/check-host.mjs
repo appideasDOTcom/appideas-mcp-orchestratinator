@@ -16,6 +16,8 @@
 //              only with --against, and the later sections with --sections.
 // --against    the same test file over that commit's host/ and src/, and only
 //              the rows that differ. A row new in this commit must be red there.
+// --keep       the copies kept, with host-win.log. Each run has its own (the
+//              pid is in the name), so a second run never deletes the first's.
 //
 // The commit (origin/develop by default; `git fetch` first) is unpacked into
 // %TEMP%, never checked out here. Exit 0: with --against, nothing red that is
@@ -48,7 +50,9 @@ const gone = (dir) => rmSync(dir, { recursive: true, force: true, maxRetries: 15
 
 function unpack(commit, withPatch, name) {
   const sha = must(`commit ${commit}`, run('git', ['-C', clone, 'rev-parse', '--verify', `${commit}^{commit}`]));
-  const dir = join(tmpdir(), `orch-host-${name}-${sha.slice(0, 8)}`), tar = `${dir}.tar`;
+  // One folder a run: named by the commit alone, a second run deleted the
+  // log the first had kept (0.19.12, two QA reruns of one commit).
+  const dir = join(tmpdir(), `orch-host-${name}-${sha.slice(0, 8)}-${process.pid}`), tar = `${dir}.tar`;
   gone(dir); mkdirSync(dir, { recursive: true });
   must('git archive', run('git', ['-c', 'core.autocrlf=false', '-C', clone, 'archive', '--format=tar', '-o', tar, sha]));
   must('tar', run(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', tar, '-C', dir])); rmSync(tar);
@@ -101,7 +105,26 @@ function forWindows(text) {
     if (i < 0) { console.error(`no section "${want}" in this commit's test/host.mjs. It has:\n  ${titles.map((t) => t.title).join('\n  ')}`); process.exit(2); }
     return s.slice(titles[i].at, Math.min(titles[i + 1]?.at ?? end, end));
   });
-  return s.slice(0, titles[0].at) + parts.join('\n') + s.slice(end);
+  // A section lifted alone can use a helper another section defines, which
+  // the cut leaves out: from 0.19.12 "work in hand when the host stops"
+  // calls dialogLog(), pickAt() and twoSearches() of "the host's own folder
+  // dialog", and the default five died there with a ReferenceError after 50
+  // rows. Each `const name = …` at a section's top level (two spaces in), on
+  // one line or running to its own `  };` or `  });`, that a lifted part uses
+  // and does not define is put before the parts, with the ones it uses in
+  // turn. A `function` declaration or a `let` is not lifted.
+  const kept = s.slice(0, titles[0].at) + parts.join('\n');
+  const helpers = [];
+  for (const m of s.slice(titles[0].at, end).matchAll(/^  const (\w+) = (?:.+;|.*[{(]\n(?:(?:    .*)?\n)*?  [})]\)?;)$/gm)) if (!parts.some((p) => p.includes(m[0]))) helpers.push({ name: m[1], line: m[0] });
+  const uses = (text, name) => new RegExp(`(^|[^\\w.$])${name}\\(`).test(text) && !new RegExp(`(const|let|function) ${name}\\b`).test(text);
+  const lifted = [];
+  for (let more = true; more;) {
+    more = false;
+    const text = kept + lifted.map((h) => h.line).join('\n');
+    for (const h of helpers) if (!lifted.includes(h) && !lifted.some((x) => x.name === h.name) && uses(text, h.name)) { lifted.push(h); more = true; }
+  }
+  if (lifted.length) console.log(`the sections use helpers from sections not chosen, put before them: ${lifted.map((h) => h.name).join(', ')}`);
+  return s.slice(0, titles[0].at) + lifted.map((h) => h.line).join('\n') + (lifted.length ? '\n' : '') + parts.join('\n') + s.slice(end);
 }
 
 function suite(dir, name) {

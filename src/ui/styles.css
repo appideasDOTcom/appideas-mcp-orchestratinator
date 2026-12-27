@@ -708,9 +708,13 @@ pre.raw {
 /* ---------- settings ---------- */
 
 /* The header's Update button (issue #40): the one place an update is offered. */
-.btn.update { border-color: var(--accent); color: var(--accent); font-weight: 600; }
-.btn.update.busy { border-color: var(--busy); color: var(--busy); }
-.btn.update[hidden] { display: none; }
+/* The header's update link, beside the ⓘ. --attention-ink is the orange that
+   reads as words on both themes (5.02:1 on white). */
+.update-link { border: 0; background: none; padding: 0 2px; margin-left: 4px; cursor: pointer; white-space: nowrap;
+  font: 600 13px var(--sans); color: var(--attention-ink); text-decoration: underline; text-underline-offset: 2px; }
+.update-link:hover { color: color-mix(in srgb, var(--attention-ink) 80%, var(--text)); }
+.update-link:focus-visible { outline: 2px solid var(--attention-ink); outline-offset: 2px; border-radius: 3px; }
+.update-link[hidden] { display: none; }
 .set-updates .set-h { margin-bottom: 6px; }
 .set-check { display: flex; gap: 8px; align-items: baseline; margin-top: 10px; font-size: 12.5px; }
 .set-check input { accent-color: var(--accent); }
@@ -804,6 +808,10 @@ body.view-settings > :not(#set-page):not(script) { display: none !important; }
   border: 0; border-radius: 0; box-shadow: none; background: var(--bg);
 }
 .set-page #set-body > .set-tool:first-child { border-top: 0; margin-top: 0; }
+/* The app's Add-ons tab: the heading's text 20 under the tabs' rule and its
+   edges at 28, as the app's own tabs stand (designer, 19440), the same in
+   every state of the tab. General and Sharing are not touched. */
+.set-page #set-body > .set-addons:first-child { padding-top: 2px; margin-inline: 4px; }
 
 /* ─── The floor ───────────────────────────────────────────────────────────────
    A second view of the same data. Everything here is scoped under #floor or
@@ -1301,8 +1309,6 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
 @keyframes needsPulse { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .needsDot { animation: none; } }
 
-.envBody { fill: var(--surface); stroke: var(--accent); }
-.envFlap { fill: none; stroke: var(--accent); stroke-width: 1.2; }
 
 /* ─── the queue ─── */
 .q-empty { color: var(--muted); font-size: 12.5px; padding: 10px 2px; }
@@ -1755,6 +1761,18 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
   .floor-body > .rooms { width: 100%; }
   .deskpanel { flex: 1 1 auto; width: 100%; max-height: 60vh; }
 }
+/* Beside the rooms, a desk's panel sticks under the floor's head, as the head
+   does under the top bar: a desk pressed below the fold opened its chat off
+   the top of the window (costmo, 0.20.0). Never taller than what is left
+   under the head, so the chat box and Send stay in the window. A popout and a
+   meeting's window lay their own panel out. */
+@media (min-width: 901px) {
+  body:not(.popout) .floor-body > .deskpanel {
+    --stick: calc(var(--topbar-h, 0px) + var(--floorhead-h, 0px) + 14px);
+    position: sticky; top: var(--stick);
+    max-height: min(74vh, calc(100vh - var(--stick) - 14px));
+  }
+}
 /* Invisible, but the reason a whole desk is clickable and not just its pixels. */
 .deskHit { fill: transparent; pointer-events: all; }
 /* Same trick as .deskHit, for the nameplate: a transparent pad is still a
@@ -1999,7 +2017,7 @@ svg.room { width: 100%; height: auto; display: block; border-radius: 12px; margi
 
 /* A permission prompt the floor can answer. The buttons sit inside the alert
    because the decision and its reason belong in one glance. */
-.p-alert-ask { display: flex; flex-direction: column; gap: 6px; }
+.p-alert-ask { display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
 /* The three that are always there, in one row, in the order a person decides in:
    yes, no, and get me out of this. */
 .p-decide { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -2557,7 +2575,7 @@ body.board-down #floor-rooms, body.board-down .meet-boxes { opacity: 0.45; }
 .hpop .hp-btn { font-size: 11.5px; padding: 2px 9px; border-radius: 5px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); flex: none; cursor: pointer; font-family: inherit; }
 .hpop .hp-btn:hover { border-color: var(--accent); color: var(--accent); }
 .hpop .hp-btn.dg { color: var(--block); border-color: color-mix(in srgb, var(--block) 45%, transparent); }
-.hpop .hp-btn.dg:hover { background: var(--block); color: #fff; }
+.hpop .hp-btn.dg:hover { background: var(--block); color: var(--on-block); }
 .hpop .hp-err { padding: 0 14px 6px 40px; font-size: 11.5px; color: var(--block); }
 .hpop .hp-empty { padding: 6px 14px 4px; color: var(--muted); font-size: 12.5px; }
 /* Walk away's switch (0.17.12; site-designer's spec). Disabled only while
@@ -2944,3 +2962,159 @@ svg.tm-scene .tm-typing rect { fill: #FFFFFF; opacity: .88; }
 #teams .tm-card.tm-lifted .tm-body { display: none; }
 #teams .tm-gap { box-sizing: border-box; border: 1.5px dashed var(--accent); border-radius: 10px; flex: none; }
 body.tm-dragging, body.tm-dragging * { cursor: grabbing !important; }
+
+/* ---------- add-ons (0.20; appideas-designer's SPEC.md, contract board.addons) ----------
+   The Settings section is Buildings' (`.set-tool.set-buildings`, its head and
+   its fold), so only what a card, its inside, the box and a view's window
+   add is here. The start was the designer's own sheet (NEW3 in its mock.py). */
+.set-addons { container-type: inline-size; }
+.set-addons .set-bld-head { min-height: 30px; flex-wrap: wrap; }
+.set-addons .set-bld-head .fold { margin-left: -7px; }
+.set-addons.folded .ibtn.fold svg { transform: rotate(-90deg); }
+.set-buildings.set-addons .set-h { cursor: default; }
+.set-buildings.set-addons .set-h[data-ao] { cursor: pointer; }
+/* A heading and, at its right, the search: under it where the line is short. */
+.set-addons .am { margin-top: 28px; }
+.set-addons .am:first-child, .set-addons .am.first { margin-top: 0; }
+.set-addons .set-bld-head + .set-bld-body > .am:first-child:not(.first) { margin-top: 2px; }
+.am-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 30px; }
+.am-h .set-h, .set-addons .set-bld-head .set-h { flex: 1 1 auto; }
+/* In a browser they stand under the section's own heading, so they are quieter than it. */
+body:not(.view-settings) .am-h .set-h { color: var(--needs-muted); }
+.set-addons #al-q { flex: 0 1 280px; min-width: 200px; box-sizing: border-box; font-size: 13px; padding: 6px 9px; }
+.set-addons #al-q::placeholder { color: var(--needs-muted); opacity: 1; }
+@container (max-width: 480px) { .set-addons #al-q { flex-basis: 100%; } }
+/* As many columns as fit, by the width there is: two in the app and in the browser's Settings, one in a narrow window. */
+.ac-g { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); margin-top: 10px; }
+
+/* A card: the upper part grows, so the feet of one grid row line up. */
+.ac { display: flex; flex-direction: column; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 2px rgba(0, 0, 0, .05); scroll-margin: 12px; }
+/* Opened, it takes the whole grid row it is in (aoPlace). */
+.ac.open { grid-column: 1 / -1; border-color: var(--accent); }
+.ac-top { flex: 1; padding: 16px; }
+.ac-hd { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 14px; align-items: center; }
+.ac-id { min-width: 0; }
+/* Two lines at most: only a name of forty wide capitals is cut. */
+.ac-nm { font-size: 15px; line-height: 1.3; font-weight: 600; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.ac-by { margin-top: 2px; font-size: 12px; color: var(--needs-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-lk { color: inherit; text-decoration: none; }
+.ac-lk:hover { text-decoration: underline; }
+.ac-sum { margin-top: 12px; font-size: 13px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+/* What was said about this card: one line, in the text's own ink. */
+.ac-say { margin-top: 12px; font-size: 12.5px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.al-under { color: var(--needs-muted); display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+/* The foot. Where the line and the controls do not fit together the controls go under, still at the right. */
+.ac-ft { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 48px; box-sizing: border-box; padding: 8px 16px; background: var(--bg); border-top: 1px solid var(--border); font-size: 12.5px; }
+.ac-ln { flex: 1 1 auto; min-width: 0; max-width: 100%; color: var(--needs-muted); overflow-wrap: anywhere; }
+.ac-ln.warn { color: var(--caution-ink); }
+.ac-ln.bad { color: var(--block); }
+.ac-ct { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.ac-det { color: var(--text); font-size: 12.5px; text-decoration: underline; text-underline-offset: 2px; }
+.ac-ln .ac-det { margin-left: 8px; }
+.ac .btn[aria-expanded="true"] { border-color: var(--accent); }
+/* Remove, in the quiet danger colours. */
+.ac .btn.dg { color: var(--block); border-color: color-mix(in srgb, var(--block) 45%, transparent); }
+.ac .btn.dg:hover:not(:disabled) { background: var(--block); color: var(--on-block); }
+/* Inside an opened one: two columns, or one under the other where they do not fit. */
+.ac-in { padding: 14px 16px 16px; border-top: 1px solid var(--border); display: grid; gap: 14px; font-size: 12.5px; }
+/* 50 apart: the right column then starts where the text of a card in the grid's right column does (the 16 between two cards, and each one's edge and 16 inside). */
+.ac-two { display: grid; gap: 14px 50px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); align-items: start; }
+.ac-two > div { display: grid; gap: 14px; min-width: 0; }
+.ac-end { display: flex; align-items: flex-start; gap: 8px; color: var(--needs-muted); font-size: 12px; }
+.ac-end > span:first-child { align-self: center; }
+.ac-end .sp { flex: 1; }
+.ac-end .btn { flex: none; }
+/* Remove's question wraps and is never cut; its buttons stay level with its first line. */
+.ac-end > .ao-ask:first-child { flex: 1; min-width: 0; align-self: flex-start; padding-top: 5px; color: var(--text); font-weight: 600; font-size: 12.5px; overflow-wrap: anywhere; }
+/* The card that stands in the box's place, and the one link under it all. */
+.ac-one { margin-top: 20px; }
+.ao-more { margin-top: 14px; }
+/* "Check now": its three words change in one width, so nothing beside it moves (SPEC 2d). */
+.set-addons .ao-check { flex: none; min-width: 88px; text-align: center; justify-content: center; }
+
+/* The tile, in the popout and in a window's bar, and in a card. An add-on's own icon is an <img>, so nothing in it can run; it fills the tile, whose corners cut it. */
+.ao-ic { width: 24px; height: 24px; border-radius: 6px; background: var(--surface-2); display: grid; place-items: center; color: var(--needs-muted); font: 600 12px var(--sans); flex: none; overflow: hidden; }
+.ao-ic img { width: 100%; height: 100%; display: block; }
+.ao-ic.big { width: 64px; height: 64px; border-radius: 14px; font-size: 28px; }
+
+/* One setting, or what it does, or its floors: the label over it. */
+.ao-f { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
+.ao-f > label, .ao-f > .l { color: var(--needs-muted); }
+.ao-f > div { min-width: 0; }
+.ao-note { color: var(--text); }
+.ao-c + .ao-note { margin-top: 4px; }
+.ao-c { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.ao-c .input { flex: 1; min-width: 0; }
+/* "Optional", in an empty field of a setting that is not required: the grey
+   that passes on this ground, at the field's own size (designer, 19430). */
+.ao-c .input::placeholder { color: var(--needs-muted); opacity: 1; font-size: inherit; }
+.ao-c .ao-saved { flex: 1; }
+.ao-help { display: block; margin-top: 4px; }
+/* A yes or no is one line, as a floor is: the box, and its label at its right. */
+.ao-f > .ao-yn { display: flex; gap: 8px; align-items: center; color: var(--text); }
+.ao-yn input { flex: none; accent-color: var(--accent); margin: 0; }
+/* Held, a button does not answer the pointer: `.btn:hover` reaches a disabled one too. */
+.set-addons .btn:disabled:hover { border-color: var(--border); color: var(--text); }
+.set-addons .btn.primary:disabled:hover { border-color: var(--accent); color: var(--accent); background: transparent; }
+.ao-link { color: var(--accent); text-decoration: none; font-size: 12px; }
+.ao-link:hover { text-decoration: underline; }
+/* Past eight floors the list scrolls inside itself, so Remove stays where it was. */
+.ao-fl { display: grid; gap: 6px; max-height: 208px; overflow-y: auto; }
+.ao-fl label { display: flex; gap: 8px; align-items: center; }
+.ao-fl input { accent-color: var(--accent); margin: 0; }
+/* A floor with guests, for an add-on that stays off those: there, and not to be ticked. */
+.ao-fl .ao-sh { color: var(--needs-muted); }
+.ao-does { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; color: var(--text); }
+
+/* The list's own lines and states (SPEC 2). */
+.al-line { margin-top: 8px; font-size: 12.5px; color: var(--text); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.al-state { min-height: 92px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 12.5px; color: var(--text); }
+/* Check for updates, drawn as a link beside the line that asks for it. */
+.al-link { all: unset; box-sizing: border-box; cursor: pointer; color: var(--accent); font-size: 12px; }
+.al-link:hover:not(:disabled) { text-decoration: underline; }
+.al-link:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; border-radius: 3px; }
+
+/* A setup (SPEC 2a), inside an opened card. In an installed one it is within the card's own inside. */
+.ac-in > .as { display: grid; gap: 14px; }
+.as-under { margin-top: 4px; color: var(--text); display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.as-say { color: var(--text); text-align: right; display: flex; align-items: baseline; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+/* What this version asks for that was not agreed to before. */
+.al-new { color: var(--accent); font-size: 11px; font-weight: 600; margin-left: 6px; }
+.al-fresh { font-weight: 600; }
+.al-with { white-space: nowrap; }
+
+/* The box for a zip or a folder (SPEC 2b), and the one line for what it was given and could not take. */
+.ad { margin-top: 20px; display: flex; align-items: center; gap: 8px; padding: 12px 14px; border: 1.5px dashed var(--border); border-radius: 10px; font-size: 12.5px; color: var(--needs-muted); }
+.ad > span { flex: 1; min-width: 0; }
+.ad .btn { flex: none; }
+.ad.over { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.ao-give .ad { margin-top: 0; }
+.ao-refusal { margin: 12px 0 0; font-size: 12.5px; color: var(--text); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* The header's popout rows: the tile, then the name. */
+.hpop[data-kind="addons"] { width: 240px; }
+
+/* A view's window (/addon): the bar is the board's, the frame under it is the add-on's. */
+body.view-addon { margin: 0; height: 100vh; overflow: hidden; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font-family: var(--sans); }
+.vw-bar { display: flex; align-items: center; gap: 9px; height: 40px; flex: none; padding: 0 14px; background: var(--surface); border-bottom: 1px solid var(--border); box-sizing: border-box; }
+.vw-bar b { font-size: 14px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vw-bar .input { flex: none; max-width: 45%; }
+/* The link question and its two buttons stand on one baseline: centred each
+   on its own, the question's words sat higher than the buttons' words. */
+.vw-asks { display: flex; align-items: baseline; gap: 9px; flex: none; max-width: 70%; min-width: 0; }
+.vw-ask { font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vw-asks .btn { flex: none; }
+/* A state that heals by itself, said beside the name: the row's own line. */
+.vw-line { flex: none; max-width: 50%; font-size: 12px; color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vw-body { position: relative; flex: 1; min-height: 0; background: var(--bg); }
+.vw-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: var(--bg); }
+.vw-frame.under { visibility: hidden; }
+.vw-wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
+.vw-wait[hidden] { display: none; }
+/* `.lw-empty` is fixed over the whole window and takes no pointer: here it is
+   held under the bar, and its button is pressed. */
+.vw-body .lw-empty { position: absolute; inset: 0; background: var(--bg); }
+.vw-body .lw-empty .btn { pointer-events: auto; margin-top: 12px; }
+/* Under a cover's Try again, that its computer did not answer. */
+.vw-unheard { font-size: 12px; line-height: 16px; color: var(--text); }
+/* Where the button was, while the service's page is open. */
+.vw-signing { margin-top: 12px; min-height: 30px; font-size: 13px; line-height: 30px; color: var(--needs-muted); }

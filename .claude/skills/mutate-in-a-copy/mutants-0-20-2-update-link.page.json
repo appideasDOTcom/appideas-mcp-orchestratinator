@@ -1,0 +1,14 @@
+[
+  [
+    "check-update: the update link is at the bar's other end, not beside the ⓘ",
+    "src/ui/index.html",
+    "      <button id=\"update-btn\" class=\"update-link\" type=\"button\" hidden>Update available</button>\n    </div>\n    <div class=\"topbar-gap\"></div>\n",
+    "    </div>\n    <div class=\"topbar-gap\"></div>\n      <button id=\"update-btn\" class=\"update-link\" type=\"button\" hidden>Update available</button>\n"
+  ],
+  [
+    "check-update: the update link is drawn with no underline",
+    "src/ui/styles.css",
+    "color: var(--attention-ink); text-decoration: underline; text-underline-offset: 2px; }",
+    "color: var(--attention-ink); text-decoration: none; }"
+  ]
+]

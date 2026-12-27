@@ -201,8 +201,11 @@ export function teamPlan(body, { channels = [], taken = [], titles = {} } = {}) 
     // one the person saw. Only colours from the board's own lists; anything
     // else is no look, and the desk takes the board's default.
     const l = a?.look && typeof a.look === 'object' ? a.look : null;
-    const look = l && SHIRTS.includes(l.shirt) && HAIRS.includes(l.hair) && SKINS.includes(l.skin) && (l.gender === 'm' || l.gender === 'f')
-      ? { shirt: l.shirt, hair: l.hair, skin: l.skin, gender: l.gender } : null;
+    // The wizard says m or f; a profile keeps male or female (GENDERS in
+    // src/floor.js), and any other value draws with no hair.
+    const gender = { m: 'male', f: 'female' }[l?.gender] ?? null;
+    const look = l && SHIRTS.includes(l.shirt) && HAIRS.includes(l.hair) && SKINS.includes(l.skin) && gender
+      ? { gender, shirt: l.shirt, hair: l.hair, skin: l.skin } : null;
     const row = { agent, name: name || agent || typed.trim(), description, look };
     if (agent === null) fallback.push(row);
     agents.push(row);

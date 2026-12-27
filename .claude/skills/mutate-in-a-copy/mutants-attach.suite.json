@@ -24,8 +24,8 @@
   "the JSON parser reads an upload's body",
   "floor",
   "src/server.js",
-  "  if (req.path === UPLOAD_PATH || req.path === HOST_FILE_PATH) return next();\n",
-  "  if (req.path === HOST_FILE_PATH) return next();\n"
+  "  if (req.path === UPLOAD_PATH || req.path === HOST_FILE_PATH || ",
+  "  if (req.path === HOST_FILE_PATH || "
  ],
  [
   "a command may carry files",

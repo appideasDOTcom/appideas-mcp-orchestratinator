@@ -74,6 +74,10 @@ index (`docs/agents/rounds/0.19.11.md`, "What the QA round taught").
 One whole patch replaces the last (v1 to v4), sent with `send_file` with
 its sha256 and `git apply --numstat`, and kept in `docs/.private/patches/`.
 
+`walk-tree.sh <base commit> <out file>` here makes that patch for another repo's
+build (what the desktop app packs, untracked files too), applies it to the base
+in scratch, compares every file, and prints its sha256 and size.
+
 ## The proof that goes with it
 
 - A row that is red at the base and green with the fix, for each fix, and
@@ -106,6 +110,10 @@ PORT=8977 CDP=9347 .claude/skills/verify-ui-change/run-check-meeting-held.sh $C
 for f in <changed files>; do diff -u --label a/$f --label b/$f $f $C/$f; done > /tmp/<round>/fix.patch
 git apply --check /tmp/<round>/fix.patch    # proves it applies to the base
 ```
+
+A reader on Windows who has to commit it applies it with `git apply --cached`:
+onto a checkout with `core.autocrlf` a plain `git apply` leaves mixed line
+endings, and in a repository that is `* -text` they would be committed.
 
 `diff -u` without `--label` writes the scratch path into the header, and
 `git apply` refuses it. Post it as any patch: base, sha256 of the patch and

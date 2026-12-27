@@ -97,6 +97,8 @@ await until(b, `!!document.querySelector('main .empty, .channel')`, 'the second 
 await b.click('#open-settings');
 await until(b, `!!document.querySelector('#autorefresh')`, 'its Settings opens');
 ok(!(await b.evalJs(`document.querySelector('#autorefresh').checked`)), 'a page loaded while it is off shows it off');
+// Opening Settings reads the board once itself (freshState), some 50 ms after the click: counted from before it, that one read as a poll (4 of 45).
+await until(b, `window.__polls.state >= 2`, 'the read that opening Settings makes');
 p0 = await polls(b);
 await sleep(4000);
 ok((await polls(b)).state === p0.state, 'and does not poll', JSON.stringify([p0, await polls(b)]));
@@ -114,7 +116,7 @@ ok(await sp.evalJs(`document.title`) === 'Settings', 'it is titled Settings', aw
 ok(!(await visible(sp, 'header')) && !(await visible(sp, '#floor')) && !(await visible(sp, '#channels')), 'no header, floor or board on it');
 ok(!(await sp.evalJs(`!!document.querySelector('#set-page [data-set="close"]')`)), 'and no close button: it is a page, not a dialog');
 s = await sections(sp);
-ok(JSON.stringify(s) === JSON.stringify(['set-auto', 'set-floors', 'set-away', 'set-buildings', 'set-updates', 'Export a backup', 'Recover from a backup']), 'the same sections as the dialog, in its order (Buildings since the service round, Autopilot\'s away pause since 0.17.5)', JSON.stringify(s));
+ok(JSON.stringify(s) === JSON.stringify(['set-auto', 'set-floors', 'set-away', 'set-buildings', 'set-addons', 'set-updates', 'Export a backup', 'Recover from a backup']), 'the same sections as the dialog, in its order (Buildings since the service round, Autopilot\'s away pause since 0.17.5, Add-ons since 0.20)', JSON.stringify(s));
 await sleep(3000);
 const sp1 = await polls(sp);
 ok(sp1.floor === 0 && sp1.state >= 1, 'it polls /api/state and nothing of the floor', JSON.stringify(sp1));
@@ -191,6 +193,27 @@ let opened = null;
 for (let i = 0; i < 50 && !opened; i++) { const now = await settingsTabs(); opened = now.length > before ? now[now.length - 1] : null; if (!opened) await sleep(100); }
 ok(!!opened && opened.startsWith(base), 'it asks for the settings page as a new window, which the app turns into its pane', String(opened));
 ok(!(await fw.evalJs(`document.getElementById('settings-dlg').open`)), 'and opens no dialog of the board\'s');
+
+// The app's own update, as an orange link beside the ⓘ (0.20.0, costmo:
+// "I want update available to be more obvious"; window.orchUpdate).
+console.log('\nthe desktop app: Update available beside the ⓘ');
+ok(!(await visible(fw, '#update-btn')), 'no link while the app has said nothing');
+ok(await fw.evalJs(`window.orchUpdate.set({ version: '0.20.3' })`) === true && await visible(fw, '#update-btn'), 'the app says an update has downloaded, and the link is drawn');
+const link = JSON.parse(await fw.evalJs(`(() => { const b = document.getElementById('update-btn'); const cs = getComputedStyle(b);
+  const probe = document.createElement('span'); probe.style.color = 'var(--attention-ink)'; document.body.appendChild(probe); const want = getComputedStyle(probe).color; probe.remove();
+  return JSON.stringify({ text: b.textContent, prev: b.previousElementSibling?.id, brand: !!b.closest('.brand'), color: cs.color, want, line: cs.textDecorationLine, title: b.title }); })()`));
+ok(link.text === 'Update available' && link.prev === 'about-btn' && link.brand, 'it reads "Update available", next to the ⓘ', JSON.stringify(link));
+ok(link.color === link.want && /underline/.test(link.line), 'orange, and a link', JSON.stringify(link));
+const generalTabs = async () => (await targets()).filter((u) => u.startsWith(base) && /[?&]settings=general(&|$)/.test(u));
+const gBefore = (await generalTabs()).length;
+await fw.press('#update-btn');
+let gOpened = null;
+for (let i = 0; i < 50 && !gOpened; i++) { const now = await generalTabs(); gOpened = now.length > gBefore ? now[now.length - 1] : null; if (!gOpened) await sleep(100); }
+ok(!!gOpened && !/check=1/.test(gOpened), 'a press asks the app for its Settings, General, with no new look for an update', String(gOpened));
+ok(!(await fw.evalJs(`document.getElementById('update-dlg')?.open || document.getElementById('settings-dlg').open`)), 'and opens no dialog of the board\'s');
+await fw.shot(`${shots}/update-link-app.png`);
+ok(await fw.evalJs(`window.orchUpdate.set(null)`) === false && !(await visible(fw, '#update-btn')), 'the app says there is none, and the link goes');
+ok(await fw.evalJs(`window.orchUpdate.set({ version: 7 })`) === false && !(await visible(fw, '#update-btn')), 'a version that is not words draws nothing');
 
 const pane = await open({ base });
 await pane.beforeLoad(APP_UA);

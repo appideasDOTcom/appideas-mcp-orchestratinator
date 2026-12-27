@@ -459,8 +459,12 @@ ok(cmdOrder.cmd >= 0 && cmdOrder.after > cmdOrder.cmd, 'and the command scrolls 
 
 console.log('\na question form, answered in the room');
 const { spawn } = await import('node:child_process');
-const formSeed = spawn('node', [new URL('./seed-form.mjs', import.meta.url).pathname, base, '--channel', 'lab', '--host', 'h-form'], { stdio: 'ignore' });
-const formSeed2 = spawn('node', [new URL('./seed-form.mjs', import.meta.url).pathname, base, '--channel', 'lab', '--host', 'h-form2', '--agent', 'typist2'], { stdio: 'ignore' });
+// A file path, not the URL's: on Windows `.pathname` is /C:/…, which node cannot
+// find, and with stdio ignored the seeds died without a word (core-windows, 0.20).
+const { fileURLToPath } = await import('node:url');
+const seedForm = fileURLToPath(new URL('./seed-form.mjs', import.meta.url));
+const formSeed = spawn('node', [seedForm, base, '--channel', 'lab', '--host', 'h-form'], { stdio: 'ignore' });
+const formSeed2 = spawn('node', [seedForm, base, '--channel', 'lab', '--host', 'h-form2', '--agent', 'typist2'], { stdio: 'ignore' });
 for (const a of ['typist', 'typist2']) {
   await m.waitFor(`[...document.querySelectorAll('.m-add option')].some((o) => o.value === '${a}')`, { timeout: 12000 }).catch(() => {});
   await m.evalJs(`(() => { const s = document.querySelector('.m-add'); s.value = '${a}'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);

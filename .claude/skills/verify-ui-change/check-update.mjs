@@ -94,6 +94,7 @@ try {
   console.log('## the header');
   ok(await page.waitFor(`!document.getElementById('update-btn').hidden`, { timeout: 8000 }).then(() => true, () => false), 'an Update available button, with checking on by default and main ahead');
   ok(await ev(`document.getElementById('update-btn').textContent`) === 'Update available', 'reading "Update available"');
+  ok(await ev(`(() => { const b = document.getElementById('update-btn'); return b.previousElementSibling?.id === 'about-btn' && /underline/.test(getComputedStyle(b).textDecorationLine); })()`), 'beside the ⓘ, as a link (0.20.0)');
 
   console.log('## Settings');
   await page.click('#open-settings');

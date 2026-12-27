@@ -329,6 +329,34 @@ export function openDb(path) {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_saved_prompts_title ON saved_prompts(title COLLATE NOCASE);
 
+    -- ─── Add-ons ──────────────────────────────────────────────────────────────
+    -- One row an add-on the owner has added (contract board.addons): what its
+    -- manifest says, the two files the page draws (the icon and the view; the
+    -- connector's file stays on the computer that runs it), where it came
+    -- from, and what the owner chose for it. In BACKUP_TABLES: which add-ons
+    -- a board has, their floors and their plain settings are the operator's
+    -- choices, as a saved prompt is.
+    --
+    -- No sensitive value is ever in this table, and that is what lets it be
+    -- backed up. A key or a token is kept by the owner's computer alone
+    -- (host/addon-secrets.js); here secret_keys lists which settings have
+    -- one saved, by name, so the page can say "saved" without the board ever
+    -- having been able to say what.
+    CREATE TABLE IF NOT EXISTS addons (
+      id          TEXT PRIMARY KEY,
+      host_id     TEXT NOT NULL,
+      manifest    TEXT NOT NULL,              -- JSON, as validateManifest normalised it
+      icon        TEXT,                       -- icon.svg's text
+      view        TEXT,                       -- the view's html, as the author wrote it
+      source      TEXT,                       -- where it was added from: list:<id>, or file
+      is_on       INTEGER NOT NULL DEFAULT 1,
+      all_floors  INTEGER NOT NULL DEFAULT 0,
+      floors      TEXT NOT NULL DEFAULT '[]', -- JSON, floor ids
+      settings    TEXT NOT NULL DEFAULT '{}', -- JSON, plain values only
+      secret_keys TEXT NOT NULL DEFAULT '[]', -- JSON, the sensitive settings that have a value saved on the host
+      added_at    TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     -- ─── Board settings ───────────────────────────────────────────────────────
     -- What an operator chooses for the whole board rather than for one browser
     -- (issue #40: "Settings are per board, not per browser", so the daily
@@ -476,6 +504,17 @@ export function openDb(path) {
   // is not an error, and on an error from a board or host before this.
   addColumn(db, 'turns', 'code', 'TEXT');
   addColumn(db, 'agent_sessions', 'awaiting_code', 'TEXT');
+  // When the usage limit a desk stands on resets, as an ISO time in UTC
+  // (0.20.0; the host reads it off Claude Code's record, usageLimitOf). Set
+  // with the error, and emptied by everything that ends the error because
+  // the desk went on (a turn starting, a prompt, a dismissal, a new
+  // session). NOT by endSession: quitting the app ends every Claude Code,
+  // and a limit waited out with the app closed, or across an update, is
+  // exactly the one Autopilot is there to restart (desktop-dev's walk of
+  // tree 1: quit at 10:51, reset at 10:52, started at 10:53, and the desk
+  // was never restarted). Not a SQLite time: it is Anthropic's clock, kept
+  // as it was sent.
+  addColumn(db, 'agent_sessions', 'awaiting_until', 'TEXT');
   // A Claude Code that ended by itself stopped being an error on 2026-12-01
   // (the `error` case in src/floor.js). What was filed before: the state is
   // dropped, an end somebody asked for (SIGTERM, 143) is taken out of the
@@ -925,6 +964,12 @@ export function openDb(path) {
   // its work poll's backoff (up to a heartbeat), and meanwhile its work and
   // error times were bounded by the board's own now. NULL: never said.
   addColumn(db, 'hosts', 'clock_skew_ms', 'INTEGER');
+  // Whether the host runs add-ons, and at which version of that (`addons`
+  // at registration, 0.20; contract board.addons, "the host"). On the row for
+  // `seats`' reason: a board that restarted still knows. 0 for a host from
+  // before, and for any host registered as a guest's, whatever it says: an
+  // owner cannot put a program on a guest's computer.
+  addColumn(db, 'hosts', 'addons', 'INTEGER NOT NULL DEFAULT 0');
   ensureDefaultBuilding(db);
   // The default was "Main" for the first day (4bdd410), and costmo named it
   // Headquarters the next morning. A board that still has the old default
@@ -942,8 +987,19 @@ export function openDb(path) {
   addColumn(db, 'agent_profile', 'hair', 'TEXT');
   addColumn(db, 'agent_profile', 'skin', 'TEXT');
   migrateShirts(db);
+  spellGenders(db);
 
   return db;
+}
+
+/**
+ * New team kept the wizard's own `m` and `f` until 0.20.0, and any value but
+ * male and female draws with no hair. Written as what they meant, so a team
+ * already made gets the avatars its operator was shown. At every start, and
+ * after a restore, since a backup from before then carries them.
+ */
+function spellGenders(db) {
+  db.prepare("UPDATE agent_profile SET gender = CASE gender WHEN 'm' THEN 'male' ELSE 'female' END WHERE gender IN ('m', 'f')").run();
 }
 
 /**
@@ -1226,6 +1282,11 @@ export const BACKUP_TABLES = [
   'personas',
   'agent_profile',
   'saved_prompts',
+  // Holds no sensitive value by construction (the table's own comment), so
+  // it does not change what the paragraph above says a backup is safe for.
+  // A file from before add-ons has no such table and leaves this one as it
+  // is (applyBackup's "left untouched").
+  'addons',
 ];
 
 /**
@@ -1534,7 +1595,7 @@ export function makeStore(db) {
     // been left, whose window its host closed (the `unbound` case in
     // src/floor.js says why they cannot be left open).
     endDeskSessions: db.prepare(
-      `UPDATE agent_sessions SET ended_at = datetime('now'), awaiting_kind = NULL, awaiting_message = NULL
+      `UPDATE agent_sessions SET ended_at = datetime('now'), awaiting_kind = NULL, awaiting_message = NULL, awaiting_until = NULL
         WHERE channel = ? AND agent = ? AND ended_at IS NULL`
     ),
     getSetting: db.prepare(`SELECT value, updated_at FROM settings WHERE key = ?`),
@@ -1636,6 +1697,9 @@ export function makeStore(db) {
     // in this meeting began (room_told.told_at): mail from the same agents
     // before it belongs to earlier meetings or none (0.17.15, QA's Info on
     // 0.17.14: a lead was told of 8 messages from earlier meetings).
+    // `@bfrom`: whose broadcasts count, a JSON array too. For most desks
+    // it is `@from`; for a former lead it is the present lead alone
+    // (0.20.0, passLeadMail).
     unreadFrom: db.prepare(
       `SELECT MAX(m.id) AS id, COUNT(m.id) AS n, group_concat(DISTINCT m.from_agent) AS senders
          FROM agents a
@@ -1643,7 +1707,8 @@ export function makeStore(db) {
            ON m.channel = a.channel AND m.id > a.poll_cursor
           AND m.created_at >= @after
           AND m.from_agent IN (SELECT value FROM json_each(@from))
-          AND (m.to_agent = a.agent OR (m.to_agent IS NULL AND (m.audience IS NULL OR instr(m.audience, ',' || a.agent || ',') > 0)))
+          AND (m.to_agent = a.agent OR (m.to_agent IS NULL AND m.from_agent IN (SELECT value FROM json_each(@bfrom))
+               AND (m.audience IS NULL OR instr(m.audience, ',' || a.agent || ',') > 0)))
         WHERE a.channel = @channel AND a.agent = @agent`
     ),
     // The oldest thing each agent has not read, and the oldest open task
@@ -1753,6 +1818,9 @@ export function makeStore(db) {
               -- the kind goes through one of these two statements, so a
               -- code never outlives its error.
               awaiting_code    = @code,
+              -- The hook's word on the same failure names no reset, and can
+              -- come after the transcript's, which does: it is kept.
+              awaiting_until   = CASE WHEN @until IS NULL AND @kind = 'error' AND awaiting_kind = 'error' THEN awaiting_until ELSE @until END,
               -- One prompt announces itself twice under two different names —
               -- PermissionRequest, then a permission_prompt notification about
               -- six seconds later — and counting those as two waits restarted
@@ -1770,6 +1838,7 @@ export function makeStore(db) {
     clearAwaiting: db.prepare(
       `UPDATE agent_sessions
           SET awaiting_kind = NULL, awaiting_message = NULL, awaiting_since = NULL,
+              awaiting_until = CASE WHEN @keep THEN awaiting_until END,
               updated_at = datetime('now')
         WHERE session_id = @session_id`
     ),
@@ -1850,6 +1919,7 @@ export function makeStore(db) {
               -- the kind goes through one of these two statements, so a
               -- code never outlives its error.
               awaiting_code    = @code,
+              awaiting_until   = @until,
               -- One prompt announces itself twice under two different names —
               -- PermissionRequest, then a permission_prompt notification about
               -- six seconds later — and counting those as two waits restarted
@@ -1868,7 +1938,7 @@ export function makeStore(db) {
     ),
     clearDeskAwaiting: db.prepare(
       `UPDATE agent_sessions
-          SET awaiting_kind = NULL, awaiting_message = NULL, awaiting_since = NULL,
+          SET awaiting_kind = NULL, awaiting_message = NULL, awaiting_since = NULL, awaiting_until = NULL,
               updated_at = datetime('now')
         WHERE session_id = (SELECT session_id FROM agent_sessions
                              WHERE channel = @channel AND agent = @agent
@@ -1896,6 +1966,19 @@ export function makeStore(db) {
                                 THEN datetime('now') ELSE updated_at END
         WHERE awaiting_kind = 'error' AND channel = @channel AND agent = @agent`
     ),
+    // The limit a desk stood on, on every row of the desk, an ended one
+    // included (endSession keeps it): run with clearDeskError.
+    clearDeskLimit: db.prepare(
+      `UPDATE agent_sessions SET awaiting_until = NULL WHERE awaiting_until IS NOT NULL AND channel = @channel AND agent = @agent`
+    ),
+    // Desks on a usage limit, by when it resets. The desk's, not one row's:
+    // an older conversation nothing ever ended outranks the limited one once
+    // that has ended (floorSessions), and hid its reset (desktop-dev's walk
+    // of tree 4: two desks started into their limit).
+    deskLimits: db.prepare(
+      `SELECT channel, agent, MAX(awaiting_until) AS awaiting_until FROM agent_sessions
+        WHERE awaiting_until IS NOT NULL GROUP BY channel, agent`
+    ),
     endSession: db.prepare(
       `UPDATE agent_sessions
           SET ended_at = datetime('now'), awaiting_kind = NULL, awaiting_message = NULL,
@@ -1908,7 +1991,7 @@ export function makeStore(db) {
     // (measured on the probe: the first reply after /clear named the model
     // picked for the session before it).
     lastEndedSession: db.prepare(
-      `SELECT session_id, model, effort FROM agent_sessions
+      `SELECT session_id, model, effort, awaiting_until FROM agent_sessions
         WHERE channel = ? AND agent = ? AND ended_at IS NOT NULL
         ORDER BY ended_at DESC, updated_at DESC LIMIT 1`
     ),
@@ -1980,7 +2063,7 @@ export function makeStore(db) {
       `SELECT session_id, channel, agent, cwd, transcript, model, permission_mode, git_branch,
               runner, pid, parent_session, effort, model_requested, effort_requested,
               compacting_since, compacting_trigger,
-              awaiting_kind, awaiting_message, awaiting_code, awaiting_since, ended_at, started_at, updated_at
+              awaiting_kind, awaiting_message, awaiting_code, awaiting_until, awaiting_since, ended_at, started_at, updated_at
          FROM agent_sessions
         -- A live session outranks an ended one whatever the clock says. A
         -- /clear ends one session and starts the next in the same second,
@@ -2141,6 +2224,13 @@ export function makeStore(db) {
       `SELECT session_id FROM agent_sessions
         WHERE channel = ? AND agent = ? AND parent_session IS NULL AND (cwd = ? OR rtrim(cwd, '/\\') = rtrim(?, '/\\'))
         ORDER BY updated_at DESC, started_at DESC LIMIT 1`
+    ),
+    // Whether an agent has had a desk on any floor (noFaceYet in
+    // src/floor.js): one a host has now, or one the audit remembers.
+    everSeated: db.prepare(
+      `SELECT 1 FROM hosted_desks WHERE agent = @agent
+       UNION ALL SELECT 1 FROM admin_events WHERE target = @agent AND action IN ('desk.take', 'desk.bound', 'desk.moved')
+       LIMIT 1`
     ),
     getShirt: db.prepare(`SELECT shirt FROM agent_profile WHERE agent = ?`),
     setShirtIfUnset: db.prepare(
@@ -2779,6 +2869,28 @@ export function makeStore(db) {
     try { payload = JSON.parse(r.payload); } catch { /* a bad row is an empty job */ }
     return { id: r.id, channel: r.channel, agent: r.agent, kind: r.kind, payload, created_at: r.created_at };
   };
+  /**
+   * An add-on's row as the board reads it. Each JSON column is read to the
+   * shape it should have or to that shape's empty: a backup file is one a
+   * person can open and edit, and a restored row that will not parse must
+   * not take the list down with it.
+   */
+  const addonOf = (r) => {
+    const read = (text, empty, ok) => { try { const v = JSON.parse(text); return ok(v) ? v : empty; } catch { return empty; } };
+    const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+    const names = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string');
+    return {
+      id: r.id, host_id: r.host_id,
+      manifest: read(r.manifest, {}, isObj),
+      icon: r.icon ?? null,
+      ...('has_view' in r ? { has_view: !!r.has_view } : { view: r.view ?? null }),
+      source: r.source ?? null,
+      on: !!r.is_on, all_floors: !!r.all_floors,
+      floors: read(r.floors, [], names), settings: read(r.settings, {}, isObj), secret_keys: read(r.secret_keys, [], names),
+      // SQLite's own text: read it through iso() before it is compared or sent.
+      added_at: r.added_at,
+    };
+  };
   const doneHostWork = db.transaction((hostId, ids) => {
     let n = 0;
     for (const id of ids) n += q.markWorkDone.run(id, hostId).changes;
@@ -2996,8 +3108,8 @@ export function makeStore(db) {
 
     // --- backup / restore -----------------------------------------------------
     dumpTable: (table) => tableInfo(table).selectAll.all(),
-    restoreBackup,
-    restoreFloor,
+    restoreBackup: (tables) => { const report = restoreBackup(tables); spellGenders(db); return report; },
+    restoreFloor: (...args) => { const report = restoreFloor(...args); spellGenders(db); return report; },
     /**
      * Take on names a legacy backup kept per desk — see applyBackup, which is
      * the only caller and holds the reasoning. A name already on this board
@@ -3202,8 +3314,8 @@ export function makeStore(db) {
       return p && p.trim() && p.trim().toLowerCase() !== String(agent).toLowerCase() ? `${p.trim()} (${agent})` : agent;
     },
     /** `after`: a datetime('now')-shaped time; only mail written at or after it counts. */
-    unreadFrom: (channel, agent, from, after) => {
-      const r = q.unreadFrom.get({ channel, agent, from: JSON.stringify(from), after: String(after ?? '') });
+    unreadFrom: (channel, agent, from, after, broadcastsFrom = from) => {
+      const r = q.unreadFrom.get({ channel, agent, from: JSON.stringify(from), bfrom: JSON.stringify(broadcastsFrom), after: String(after ?? '') });
       return r?.id ? { id: r.id, n: r.n, from: String(r.senders ?? '').split(',').filter(Boolean) } : null;
     },
     openMeeting: (id) => q.openMeeting.run(id).changes,
@@ -3399,13 +3511,16 @@ export function makeStore(db) {
     turnsInSessions: (channel, agent, sessions) =>
       q.turnsInSessions.get(channel, agent, JSON.stringify(sessions ?? [])),
     sessionsWithTurns: (channel, agent) => q.sessionsWithTurns.all(channel, agent).map((r) => r.session_id),
-    setAwaiting: (sessionId, kind, message = null, code = null) =>
-      q.setAwaiting.run({ session_id: sessionId, kind, message, code: kind === 'error' ? code : null }).changes,
-    clearAwaiting: (sessionId) => q.clearAwaiting.run({ session_id: sessionId }).changes,
+    /** `until`: when the usage limit this error is resets (ISO), or null. */
+    setAwaiting: (sessionId, kind, message = null, code = null, until = null) =>
+      q.setAwaiting.run({ session_id: sessionId, kind, message, code: kind === 'error' ? code : null, until: kind === 'error' ? until : null }).changes,
+    clearAwaiting: (sessionId, { keepLimit = false } = {}) => q.clearAwaiting.run({ session_id: sessionId, keep: keepLimit ? 1 : 0 }).changes,
     clearDeskAwaiting: (channel, agent) => q.clearDeskAwaiting.run({ channel, agent }).changes,
-    clearDeskError: (channel, agent) => q.clearDeskError.run({ channel, agent }).changes,
+    clearDeskError: (channel, agent) => { q.clearDeskLimit.run({ channel, agent }); return q.clearDeskError.run({ channel, agent }).changes; },
     setDeskAwaiting: (channel, agent, kind, message = null, code = null) =>
-      q.setDeskAwaiting.run({ channel, agent, kind, message, code: kind === 'error' ? code : null }).changes,
+      q.setDeskAwaiting.run({ channel, agent, kind, message, code: kind === 'error' ? code : null, until: null }).changes,
+    deskLimits: () => q.deskLimits.all(),
+    clearDeskLimit: (channel, agent) => q.clearDeskLimit.run({ channel, agent }).changes,
     endSession: (sessionId) => q.endSession.run({ session_id: sessionId }).changes,
     insertTurn: (t) =>
       n(q.insertTurn.run({
@@ -3480,6 +3595,8 @@ export function makeStore(db) {
     setProfile: (_channel, agent, { persona = null, gender = null, shirt = null, hair = null, skin = null } = {}) =>
       familyOf(agent).reduce((n, a) => n + q.upsertProfile.run({ agent: a, persona, gender, shirt, hair, skin }).changes, 0),
     ensurePersona,
+    /** Whether an agent has had a desk on this board, on any floor. */
+    everSeated: (agent) => !!q.everSeated.get({ agent }),
     /** Whether this floor has a seat for the agent: a desk the board draws. */
     hasSeat: (channel, agent) => !!q.getPersona.get(channel, agent),
     pruneTurns: (keep = TURN_RETENTION) => q.pruneTurns.run({ keep }).changes,
@@ -3497,6 +3614,41 @@ export function makeStore(db) {
     /** Whether the host takes `team` work (Team templates), from its last registration. */
     hostTakesTeams: (hostId) => !!q.hostTeams.get(hostId)?.teams,
     setHostTeams: (hostId, yes) => q.setHostTeams.run(yes ? 1 : 0, hostId).changes,
+    // --- add-ons (contract board.addons) ----------------------------------------
+    /** Which version of add-ons the host runs, from its last registration: 0 is none. */
+    hostAddons: (hostId) => Number(db.prepare('SELECT addons FROM hosts WHERE host_id = ?').get(hostId)?.addons) || 0,
+    setHostAddons: (hostId, n) => db.prepare('UPDATE hosts SET addons = ? WHERE host_id = ?').run(Number.isInteger(n) && n > 0 ? n : 0, hostId).changes,
+    /** Every add-on, oldest first. `view: false` leaves the view's html (up to 4 MB a row) unread, for a reader that only lists. */
+    listAddons: ({ view = true } = {}) => db.prepare(`SELECT id, host_id, manifest, icon, ${view ? 'view' : 'view IS NOT NULL AS has_view'}, source, is_on, all_floors, floors, settings, secret_keys, added_at FROM addons ORDER BY added_at, id`).all().map(addonOf),
+    getAddon: (id) => { const r = db.prepare('SELECT * FROM addons WHERE id = ?').get(id); return r ? addonOf(r) : null; },
+    /** How many there are: what every "with none added, nothing new" check asks first. */
+    countAddons: () => db.prepare('SELECT COUNT(*) AS n FROM addons').get().n,
+    /**
+     * Add one, or replace the one with its id. A replace keeps when it was
+     * first added, so the list does not reorder under the person.
+     */
+    putAddon: (a) => db.prepare(
+      `INSERT INTO addons (id, host_id, manifest, icon, view, source, is_on, all_floors, floors, settings, secret_keys)
+       VALUES (@id, @host_id, @manifest, @icon, @view, @source, @is_on, @all_floors, @floors, @settings, @secret_keys)
+       ON CONFLICT(id) DO UPDATE SET host_id = excluded.host_id, manifest = excluded.manifest, icon = excluded.icon, view = excluded.view,
+         source = excluded.source, is_on = excluded.is_on, all_floors = excluded.all_floors, floors = excluded.floors,
+         settings = excluded.settings, secret_keys = excluded.secret_keys`
+    ).run({
+      id: a.id, host_id: a.host_id, manifest: JSON.stringify(a.manifest), icon: a.icon ?? null, view: a.view ?? null, source: a.source ?? null,
+      is_on: a.on ? 1 : 0, all_floors: a.all_floors ? 1 : 0, floors: JSON.stringify(a.floors ?? []),
+      settings: JSON.stringify(a.settings ?? {}), secret_keys: JSON.stringify(a.secret_keys ?? []),
+    }).changes,
+    /** Change what the owner chose for one: any of on, all_floors, floors, settings, secret_keys. */
+    setAddon: (id, { on, all_floors, floors, settings, secret_keys } = {}) => {
+      const set = []; const args = [];
+      if (on !== undefined) { set.push('is_on = ?'); args.push(on ? 1 : 0); }
+      if (all_floors !== undefined) { set.push('all_floors = ?'); args.push(all_floors ? 1 : 0); }
+      if (floors !== undefined) { set.push('floors = ?'); args.push(JSON.stringify(floors)); }
+      if (settings !== undefined) { set.push('settings = ?'); args.push(JSON.stringify(settings)); }
+      if (secret_keys !== undefined) { set.push('secret_keys = ?'); args.push(JSON.stringify(secret_keys)); }
+      return set.length ? db.prepare(`UPDATE addons SET ${set.join(', ')} WHERE id = ?`).run(...args, id).changes : 0;
+    },
+    removeAddon: (id) => db.prepare('DELETE FROM addons WHERE id = ?').run(id).changes,
     /** Whether the host takes `rename` work (0.18.4), from its last registration. */
     hostTakesRenames: (hostId) => !!q.hostRenames.get(hostId)?.renames,
     setHostRenames: (hostId, yes) => q.setHostRenames.run(yes ? 1 : 0, hostId).changes,

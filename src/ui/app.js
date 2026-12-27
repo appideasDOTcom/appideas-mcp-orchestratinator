@@ -31,7 +31,17 @@ const SETTINGS_PAGE = new URLSearchParams(location.search).get('settings') === '
  * else, or none, is the whole page as before (a browser's dialog, an app from
  * before the tabs). Contract dashboard.settings.
  */
-const SETTINGS_SECTION = SETTINGS_PAGE ? (({ general: 'general', buildings: 'buildings' })[new URLSearchParams(location.search).get('section')] ?? null) : null;
+const SETTINGS_SECTION = SETTINGS_PAGE ? (({ general: 'general', buildings: 'buildings', addons: 'addons' })[new URLSearchParams(location.search).get('section')] ?? null) : null;
+/* `?settings=addons` on the board's own page, in a browser: Settings opened
+   at Add-ons, once the board has been read (tick). It is what "Manage in
+   Settings" and a view's "Open Settings" ask for with window.open; the
+   desktop app takes that open for its own Settings pane and never loads it
+   (contract board.addons). */
+let settingsAt = !SETTINGS_PAGE && new URLSearchParams(location.search).get('settings') === 'addons' ? 'addons' : null;
+/* `&addon=<id>` beside it, or beside `?settings=1&section=addons` on the
+   settings page: the row to open, which is what a view's own "Open
+   Settings" asks for (SPEC 4: that add-on's row, not the first in need). */
+const SETTINGS_ADDON = (settingsAt || SETTINGS_SECTION === 'addons') ? (new URLSearchParams(location.search).get('addon') || null) : null;
 /* The desktop app says it is the app with a token of its own in the user
    agent (floor.js's APP_UA, contract orchestratinator.consumed). */
 const IN_APP = /\bOrchestratinatorDesktop\//.test(navigator.userAgent);
@@ -410,8 +420,14 @@ function headerPhones(sharing, nowMs = Date.now(), walkAway = false) {
 }
 
 /** The right-hand icons, in the row's order, left to right: D, C, B, A. */
-function headerIcons({ phones = null, boards = [], people = null, building = null } = {}) {
+function headerIcons({ phones = null, boards = [], people = null, building = null, addons = [] } = {}) {
   const out = [];
+  // Add-ons' views (0.20): first in the row, so nothing already there moves.
+  // The glyph is the board's own whatever is added, never coloured, no
+  // count. One view: the button carries its name and opens its window at
+  // once (`open`), a picker with one choice being furniture; two or more
+  // have the popout.
+  if (addons.length) out.push({ kind: 'addons', glyph: 'addons', tone: '', badge: null, title: addons.length === 1 ? addons[0].name : 'Add-ons', open: addons.length === 1 ? addons[0].id : null });
   if (phones) out.push({ kind: 'phones', glyph: 'phone', tone: phones.tone, badge: phones.badge, title: phones.title, walk: !!phones.walk });
   if (boards.length) out.push({ kind: 'boards', glyph: 'boards', tone: '', badge: null, title: `Boards shared with you: ${boards.length}` });
   if (people) out.push({ kind: 'people', glyph: 'people', tone: people.tone, badge: people.badge, title: people.title });
@@ -425,6 +441,9 @@ function headerIconHtml(ic, open) {
   // Walk away's mark on the phone icon (0.17.12): its own element, apart from
   // the badge, so it stands beside the amber "!" rather than replacing it.
   const walk = ic.walk ? '<span class="ib-walk" aria-hidden="true"><svg viewBox="0 0 10 10"><path d="M2.5 7.5l5-5M3.5 2.5h4v4"/></svg></span>' : '';
+  // A button that opens a window has no popout: no data-hpop, so the
+  // header's own click handler leaves it to the one that opens it.
+  if (ic.open) return `<button type="button" class="ib" data-addon="${esc(ic.open)}" data-hkind="${ic.kind}" title="${esc(ic.title)}" aria-label="${esc(ic.title)}"><svg aria-hidden="true"><use href="#hdr-${ic.glyph}"/></svg></button>`;
   return `<button type="button" class="ib${ic.label ? ' wide' : ''}${ic.tone ? ` ${ic.tone}` : ''}${ic.walk ? ' walk' : ''}${open ? ' open' : ''}" data-hpop="${ic.kind}" aria-haspopup="dialog" aria-expanded="${open ? 'true' : 'false'}" title="${esc(ic.title)}" aria-label="${esc(ic.title)}"><svg aria-hidden="true"><use href="#hdr-${ic.glyph}"/></svg>${lbl}${walk}${badge}</button>`;
 }
 
@@ -613,7 +632,33 @@ function setBuilding(id) {
    orchSharing). */
 // walkAway: the switch's value while its POST is in flight (null otherwise),
 // so a poll answered before the board took it does not flip it back.
-const hdr = { open: null, sharing: null, guests: [], sig: '', popSig: '', walkAway: null, walkPin: null };
+const hdr = { open: null, sharing: null, guests: [], addons: [], icons: null, sig: '', popSig: '', walkAway: null, walkPin: null };
+// addons: the add-ons that are on and have a view, as /api/floor lists them
+// for the owner ({ id, name }); absent from the payload with none, and then
+// nothing is drawn. No icon is in that answer, which every window polls:
+// the popout reads them from /api/addons when it is opened (hdrIcons), and
+// `icons` is what that last said (id -> a data: address or null; null
+// itself until it has answered once).
+const addonViews = (f) => (Array.isArray(f?.addons) ? f.addons.filter((v) => v && typeof v.id === 'string' && typeof v.name === 'string') : []);
+let hdrIconsAsked = 0;
+let hdrIconsOut = 0;
+/** The icons for the Add-ons popout's rows. Asked when it is opened, and again while it is open when a row has none on record. */
+async function hdrIcons() {
+  const n = ++hdrIconsAsked;
+  hdrIconsOut++;
+  let list = null;
+  try {
+    const res = await fetch('./api/addons', { cache: 'no-store' });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok && Array.isArray(json.addons)) list = json.addons;
+  } catch { /* the rows keep their letters */ }
+  hdrIconsOut--;
+  if (n !== hdrIconsAsked) return;
+  hdr.icons = new Map((list ?? []).map((a) => [a.id, typeof a.icon === 'string' ? a.icon : null]));
+  // One the floor lists and this answer did not have keeps a letter, and is not asked for again.
+  for (const v of hdr.addons) if (!hdr.icons.has(v.id)) hdr.icons.set(v.id, null);
+  if (hdr.open === 'addons') drawHeaderPop();
+}
 // walkPin: Walk away's value as the board answered the switch's POST
 // ({value, upTo}: the number of the last /api/state asked before that
 // answer). Any state numbered up to it was asked before the write and may
@@ -645,6 +690,7 @@ function headerParts() {
     boards: guestBoards.list,
     people: owner ? headerPeople(hdr.sharing, hdr.guests) : null,
     phones: owner ? headerPhones(hdr.sharing, Date.now(), hdr.walkAway ?? ui.state?.push?.walk_away === true) : null,
+    addons: owner ? hdr.addons : [],
   };
 }
 function drawHeader() {
@@ -664,6 +710,8 @@ function drawHeader() {
   }
   document.getElementById('hdr-div').hidden = !icons.length;
   if (hdr.open) drawHeaderPop(parts);
+  // A view added while the popout stands: its icon is asked for.
+  if (hdr.open === 'addons' && hdr.icons && !hdrIconsOut && parts.addons.some((v) => !hdr.icons.has(v.id))) hdrIcons();
 }
 function headerPopHtml(kind, parts) {
   if (kind === 'about') {
@@ -681,6 +729,7 @@ function headerPopHtml(kind, parts) {
   if (kind === 'boards' && parts.boards.length) return guestBoardsPopHtml(parts.boards);
   if (kind === 'people' && parts.people) return peoplePopHtml(parts.people);
   if (kind === 'phones' && parts.phones) return phonesPopHtml(parts.phones);
+  if (kind === 'addons' && parts.addons.length > 1) return addonsPopHtml(parts.addons);
   return null;
 }
 function drawHeaderPop(parts = headerParts()) {
@@ -721,6 +770,7 @@ function openHeaderPop(kind) {
   hdr.sig = '';
   drawHeader();
   if (kind === 'about') drawHeaderPop();
+  if (kind === 'addons') hdrIcons();
 }
 function closeHeaderPop() {
   const was = hdr.open;
@@ -760,6 +810,14 @@ function askApp(query) {
   try { window.open(`${location.pathname}?${query}`, '_blank'); } catch { /* the app said no: nothing to undo */ }
 }
 document.addEventListener('click', (e) => {
+  // An add-on's window, from the header's button (one view) or its popout's
+  // row (two or more). First, and with nothing awaited before the open.
+  const view = e.target.closest?.('#hdr-group [data-addon], #hdr-pop [data-addon]');
+  if (view) {
+    closeHeaderPop();
+    aoOpenWindow(view.dataset.addon);
+    return;
+  }
   const btn = e.target.closest?.('[data-hpop]');
   if (btn) {
     const kind = btn.dataset.hpop;
@@ -785,6 +843,8 @@ document.addEventListener('click', (e) => {
   if (what === 'settings') {
     closeHeaderPop();
     if (IN_APP) askApp(`settings=${act.dataset.section === 'buildings' ? 'sharing' : act.dataset.section}`);
+    // "Manage in Settings" under Add-ons is coming for add-ons, as a window's Open Settings is (SPEC 4).
+    else if (act.dataset.section === 'addons') openSettings('addons', null, true);
     else openSettings();
     return;
   }
@@ -819,7 +879,7 @@ document.addEventListener('keydown', (e) => {
 window.addEventListener('resize', () => { if (hdr.open) drawHeaderPop(); });
 window.buildings = { note: (list) => { noteBuildings(list); drawHeader(); }, current: () => currentBuilding(), set: setBuilding, list: () => buildingsSeen };
 /* Who is connected right now, from the floor's poll (owner only). */
-window.orchHeader = { floor: (f) => { hdr.guests = Array.isArray(f?.guests) ? f.guests : []; drawHeader(); } };
+window.orchHeader = { floor: (f) => { hdr.guests = Array.isArray(f?.guests) ? f.guests : []; hdr.addons = addonViews(f); drawHeader(); } };
 window.orchBoards = {
   set: (list) => { guestBoards.list = guestBoardsList(list); drawHeader(); return guestBoards.list.length; },
   get: () => guestBoards.list.map((b) => ({ ...b })),
@@ -827,6 +887,19 @@ window.orchBoards = {
 };
 /* The desktop app's word on sharing (desktop-dev's shape, 2026-12-02): the
    switch, the tunnel, who was invited and the paired phones. */
+/* The desktop app's word on its own update (desktop-dev's shape, 2026-12-26):
+   `set({ version })` once one has downloaded and a restart would install it,
+   `set(null)` when there is none. Any page of the app is told, a joined
+   board's too: the update is the app's, not the board's. */
+window.orchUpdate = {
+  set: (raw) => {
+    const v = raw && typeof raw === 'object' && typeof raw.version === 'string' ? raw.version.trim().slice(0, 40) : '';
+    upd.app = v ? { version: v } : null;
+    renderUpdate(ui.state);
+    return !!upd.app;
+  },
+  get: () => (upd.app ? { ...upd.app } : null),
+};
 window.orchSharing = {
   set: (raw) => { hdr.sharing = sharingFrom(raw); drawHeader(); return !!hdr.sharing; },
   get: () => (hdr.sharing ? JSON.parse(JSON.stringify(hdr.sharing)) : null),
@@ -1130,7 +1203,7 @@ function restoreIdEdit() {
   fitIdOver();
   box.value = ed.value;
   if (ed.focus !== false) {
-    box.focus();
+    box.focus({ preventScroll: true });
     try { box.setSelectionRange(ed.selStart ?? 0, ed.selEnd ?? ed.value.length); } catch { /* not a text field */ }
   }
 }
@@ -1199,7 +1272,9 @@ function applyBells() {
     }
   }
 }
-window.boardFloorRead = (f) => { ui.bellPlan = bellPlan(f); applyBells(); };
+// The header's add-ons icon is the same on this view: /api/floor is where
+// the board says which add-ons have a window, and this is its read here.
+window.boardFloorRead = (f) => { ui.bellPlan = bellPlan(f); applyBells(); hdr.addons = addonViews(f); drawHeader(); };
 
 async function boardNudge(body) {
   try {
@@ -1682,7 +1757,9 @@ function patchNode(old, want) {
   if (old.tagName === 'INPUT') {
     if (old.type === 'checkbox' || old.type === 'radio') {
       if (old.checked !== want.hasAttribute('checked')) old.checked = want.hasAttribute('checked');
-    } else if (old.value !== (want.getAttribute('value') ?? '')) old.value = want.getAttribute('value') ?? '';
+    // `data-typed`: a field whose value is never in the markup (an add-on's
+    // secret, aoFieldHtml), so no draw may write it: it would be emptied.
+    } else if (!old.hasAttribute('data-typed') && old.value !== (want.getAttribute('value') ?? '')) old.value = want.getAttribute('value') ?? '';
     return;
   }
   if (old.tagName === 'TEXTAREA') {
@@ -2391,12 +2468,15 @@ function toolsPanel(compact = IN_APP) {
   // and none of the board's: its buildings, backups and updates are the
   // owner's, and the board refuses them to a guest.
   if (SETTINGS_SECTION === 'buildings') return ui.state?.viewer?.role === 'guest' ? '' : buildingsSection(compact);
+  // The desktop app's Add-ons tab: the section alone (empty for a guest, addonsSection).
+  if (SETTINGS_SECTION === 'addons') return addonsSection();
   if (ui.state?.viewer?.role === 'guest') return `${autoRefreshSection(compact)}${floorsSection()}`;
   return `
     ${autoRefreshSection(compact)}
     ${floorsSection()}
     ${autopilotSection(ui.state?.autopilot, compact)}
     ${SETTINGS_SECTION === 'general' ? '' : buildingsSection(compact)}
+    ${addonsSection()}
     ${updatesSection(ui.state?.update, compact)}
     <div class="set-tool">
       <div>
@@ -2713,7 +2793,7 @@ function renderBuildingsSection() {
   if (err && errNow && !err.hidden && set.bldEdit) { errNow.hidden = false; errNow.textContent = err.textContent; }
   const act = sec.contains(document.activeElement) ? document.activeElement : null;
   sec.replaceWith(next);
-  if (act?.dataset?.set) next.querySelector(`[data-set="${CSS.escape(act.dataset.set)}"]${act.dataset.id ? `[data-id="${CSS.escape(act.dataset.id)}"]` : ''}`)?.focus();
+  if (act?.dataset?.set) next.querySelector(`[data-set="${CSS.escape(act.dataset.set)}"]${act.dataset.id ? `[data-id="${CSS.escape(act.dataset.id)}"]` : ''}`)?.focus({ preventScroll: true });
 }
 
 async function buildingAct(path, body, { keepEdit = false } = {}) {
@@ -2741,11 +2821,2063 @@ async function buildingAct(path, body, { keepEdit = false } = {}) {
   }
 }
 
+/* ---------- add-ons: the Settings section (0.20) ---------- */
+
+/*
+ * Other people's connectors and views, added by the board's owner (contract
+ * board.addons). Where each thing stands and every word of it are the
+ * designer's (appideas-designer, projects/orchestratinator-addons/SPEC.md,
+ * sections 1 to 4): a line that is not there is not written here.
+ *
+ * What the page decides, each with why:
+ *
+ * - **Nothing is asked until Settings is on screen.** With none added the
+ *   board gains one section in Settings and no request anywhere else
+ *   (contract, "with none added"), so the added ones are read when the
+ *   section is shown and re-read on a clock only while there is something to
+ *   wait for (aoWatch); the public list is read when it is looked at
+ *   (aoSight). The header's icon comes from /api/floor, which is read already.
+ * - **A guest gets nothing, not even the heading**: the board answers a
+ *   guest 403, and the section is not drawn on that, nor asked for when the
+ *   page already knows the viewer is one.
+ * - **A secret is never in the markup.** Its field has no `value`
+ *   attribute. A row's Save empties the field as it reads it, before the
+ *   request is sent, and the model holds none. A setup's is in its field and
+ *   in the setup's own memory until Add (`secrets`), because a failed add
+ *   leaves everything typed in place. The board never sends one back.
+ * - **One thing is open at a time on the whole screen** (SPEC 1): an added
+ *   row, a setup, or a row's box for "Add again…". aoLeave closes whatever
+ *   else is open.
+ * - **The section is patched, never replaced** (patchNode), so the switch,
+ *   a field being typed in and a button held down are the elements they
+ *   were when the list is read again a second later.
+ * - **A write wins over a read asked before it.** Each read is numbered as
+ *   it is asked, and one asked before a write was answered is dropped: it
+ *   may have been answered first, and would put the switch back for a beat.
+ */
+const AO_FOLD_KEY = 'orch.addonsFolded';
+const ao = {
+  updateWas: new Map(), // id -> the version its "Update to" was last pressed for: the button's word while the board no longer names an update (after a download that failed)
+  list: null,           // the rows, in the order they were added; null until the board has answered
+  canAdd: [],           // the owner's computers an add-on can be added on now
+  none: false,          // the board has no add-ons for this viewer (a guest's 403, an older board's 404)
+  asked: 0,             // reads and writes, numbered as they are asked
+  written: 0,           // every read numbered up to this is older than a write
+  readAt: 0,
+  pending: new Map(),   // id -> writes not yet answered
+  open: null,           // the opened installed one's id: one at a time
+  was: null,            // the one a press of Update or "Add again…" opened: closed again with its setup
+  cols: 1,              // the grid's columns, as the browser made them (aoPlace)
+  hold: null,           // the id of what was pressed, which keeps its height on the screen through the next draw
+  opened: false,        // this showing of Settings has opened the row that needs something
+  confirm: null,        // the row whose foot asks "Remove …?"
+  replacing: new Set(), // `${id}\n${key}`: a saved secret on Replace
+  busy: new Set(),      // `${id}\n${key}` being saved, or an id being checked or removed
+  since: new Map(),     // id -> when it was first seen checking
+  line: new Map(),      // id -> its line before it was checking
+  // The public list: 'none' until it has been looked at, then 'reading' ('slow' once that has taken 400 ms), 'ok', 'invalid' or 'unreachable'.
+  pub: { state: 'none', list: [], slow: false, q: '', seq: 0, seen: false, check: null, failed: null, said: null },
+  inView: false,        // the list's place is in sight (aoSight)
+  known: null,          // the owner's computers, here or away; null until they have been asked for
+  gone: null,           // the line over the list for one that left it, gone at the next press
+  setup: null,          // the one setup that is open (aoSetupOpen)
+  kept: new Map(),      // plain values and ticks of a setup something else was opened over, until Settings closes
+  again: null,          // the row whose body is the box ("Add again…")
+  box: null,            // the line under the box, gone at the next press or drop
+  sending: null,        // a file being read and sent
+  over: false,          // a file is held over the screen
+  fresh: null,          // the add-on just added, until its computer has said how it is
+  focus: null,          // the id of the control the next draw gives the focus, or several to try in order
+  show: null,           // the id of what the next draw brings into sight
+  reveal: false,        // Settings was opened for this section: brought into sight once it is drawn
+  came: false,          // this showing of Settings is from a view's own Open Settings or the popout's "Manage in Settings", so a field may take the focus (SPEC 4)
+  want: SETTINGS_PAGE ? SETTINGS_ADDON : null, // the row it was opened for: opened once, whatever else is in need
+  heard: new Map(),     // id -> how its sign-in went wrong, once a press has put that line away
+  notes: new Map(),     // `${id}\n${key}` (under that field), id (the row), `${id}\n\ncheck` (its Try again), `${id}\n\nsignin` (its Sign in), `${id}\n\nupdate` (beside Update to) or `${id}\n\nremove` (the question's place): the one line for a change not taken (SPEC 4a), gone at the next press
+  typed: new Map(),     // `${id}\n${key}` -> what was typed into a plain field whose save was not taken: the field keeps it
+  snap: new Map(),      // id -> the row as it was before the changes still out, to go back to when one is not taken
+  offered: new Set(),   // `${id}\n${key}`: a refused key put on Replace once while its row is open
+  updating: null,       // the row whose "Update to <version>" is being downloaded
+};
+let aoTimer = null;
+
+/*
+ * A change in one window reaches the board's other windows at once. Every
+ * window of one board is one origin, so each hears this channel; after an
+ * add-ons write the board took, the window that made it says which add-on,
+ * and a hearer does one thing: it reads again, what it would have read on
+ * its clock. Nothing else is in the message, and nothing is believed from
+ * it. The clocks stay: a window in another browser, and the desktop app's
+ * windows when they do not share a session, hear nothing here.
+ */
+const aoBc = (() => { try { return new BroadcastChannel('orch.addons'); } catch { return null; } })();
+function aoTell(id) { try { aoBc?.postMessage({ id: String(id ?? '') }); } catch { /* the clocks still read */ } }
+if (aoBc) {
+  aoBc.onmessage = () => {
+    // The header's icon comes from the floor's poll, and the popout's rows from the list.
+    try { window.floorPollNow?.(); } catch { /* its own clock reads it */ }
+    if (hdr.open === 'addons') hdrIcons();
+    if (ao.list !== null && aoOnScreen()) aoRead();
+  };
+}
+
+const aoGuest = () => ui.state?.viewer?.role === 'guest';
+/** Whether this page's Settings has the section at all: not the app's General or Sharing tab. */
+const aoHere = () => SETTINGS_SECTION === null || SETTINGS_SECTION === 'addons';
+const aoOnScreen = () => aoHere() && (SETTINGS_PAGE ? !document.hidden : el.setDlg.open);
+function aoFolded() { try { return localStorage.getItem(AO_FOLD_KEY) === '1'; } catch { return false; } }
+/** "0.21" for 0.21.0, as the designer writes it; any other version as it is. */
+const aoVer = (v) => String(v ?? '').replace(/^(\d+\.\d+)\.0$/, '$1');
+const aoRow = (id) => ao.list?.find((r) => r.id === id) ?? null;
+const aoPost = async (path, body, { signal } = {}) => {
+  try {
+    const res = await fetch(`./api/addons/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
+    return { ok: res.ok, status: res.status, json: await res.json().catch(() => ({})) };
+  } catch { return { ok: false, status: 0, json: {} }; }
+};
+
+/** The board's floors a person can choose: every building's, never a put-away one, by the name each is read by. */
+function aoBoardFloors() {
+  return (ui.state?.channels ?? []).filter((c) => !c.archived).map((c) => ({ id: c.channel, name: c.title || floorName(c.channel) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+/** More than one computer here, or a page seen from somewhere else: a working row's line says which computer ("2 floors on Studio Mac"). */
+function aoMulti() {
+  return new Set([...ao.canAdd.map((h) => h.host_id), ...(ao.list ?? []).map((r) => r.host_id)]).size > 1 || !!ui.state?.viewer?.remote;
+}
+/**
+ * Whether a computer is the one this page is being looked at on. "This
+ * computer" is said only then (SPEC 3): anywhere else the computer is
+ * named, with one computer as with several, because a name is always true
+ * and this line is what a person agrees to in the ask.
+ *
+ * Three things, all of them: the page is not seen through the service; its
+ * address is this computer's own; and the board says the computer is its
+ * own (`here`, on its entry in `can_add` and on each row that is on it).
+ * The board says that of one computer at most, and of none when it cannot
+ * tell (a board the app runs whose own host has not registered yet): then
+ * the name is said. The page guesses nothing of its own: it once took the
+ * only computer an app's board knew to be the app's, which is another
+ * computer's whenever the app's own host is late.
+ */
+function aoThisComputer(name, hostId = null) {
+  if (!name || !hostId || ui.state?.viewer?.remote) return false;
+  if (!/^(localhost|127(?:\.\d{1,3}){3}|\[::1\]|[^.]+\.localhost)$/.test(location.hostname)) return false;
+  return ao.canAdd.some((h) => h.host_id === hostId && h.here === true) || (ao.list ?? []).some((r) => r.host_id === hostId && r.here === true);
+}
+/** " on Studio Mac", where that is not the computer the page is looked at on: a sign-in opens its page in the browser there (SPEC 2c). */
+const aoOn = (name, hostId) => (name && !aoThisComputer(name, hostId) ? ` on ${name}` : '');
+/** Whether a sign-in can be asked for from this page. Never through the service: its page would open where the person who pressed cannot see it, so the board refuses, and nothing here offers it. */
+const aoCanSign = () => !ui.state?.viewer?.remote;
+/** Every computer of the owner's this page has heard of: those that can take an add-on, those that have one, and the rest. */
+const aoComputers = () => new Set([...ao.canAdd.map((h) => h.host_id), ...(ao.list ?? []).map((r) => r.host_id), ...(ao.known ?? []).map((h) => h.host_id)]);
+/** Whether its floors are the person's to choose: it gives agents tools, or its window works on one floor. */
+/** What an add-on's tools are said to be: its everyday ones run without asking, and pressing Add is the yes to that. */
+const aoToolsLine = (s) => (!s.everyday?.length ? 'Adds tools for your agents' : s.all ? 'Adds tools your agents can use without asking' : 'Adds tools your agents can use, some without asking');
+/** What one line of `says` asks for, each part of it: a tool that runs without asking is one to agree to by itself, whatever the line's words. */
+const aoAsked = (x) => [`${x.kind}:${x.host ?? ''}`, ...(x.everyday ?? []).map((t) => `everyday:${t}`)];
+/**
+ * The floors an add-on stays off because a guest can reach them (the board's
+ * `floors_shared`, of one whose manifest says `shared_floors: false`; none for
+ * any other). The board works out which they are, and holds the add-on off
+ * them whatever is ticked here (designer, SPEC 2e).
+ */
+const aoShared = (x) => new Set(x?.shared_floors === false ? x.floors_shared ?? [] : []);
+const aoFloored = (r) => (r.says ?? []).some((s) => s.kind === 'tools') || r.view?.scope === 'floor';
+/**
+ * Whether an added one's Floors list is drawn: with two or more floors on
+ * the board; and with one, when the add-on is on none a person can choose
+ * (designer, 19471). Without the second half an add-on added before the
+ * board's first floor, or one whose only floor was put away, was on no
+ * floor with nothing on screen to give it one. With one floor and the
+ * add-on on it there is nothing to choose, and no list. It is never put on
+ * a floor by itself: that would give its tools to agents nobody chose.
+ */
+function aoFloorsDrawn(r) {
+  if (!aoFloored(r)) return false;
+  const all = aoBoardFloors();
+  if (all.length >= 2) return true;
+  return all.length === 1 && !r.all_floors && !(r.floors ?? []).includes(all[0].id);
+}
+
+/** "Says it" marks what only the author claims. The board says `sure` of one that is signed in to: its computer goes to no address outside its sites (SPEC 3). */
+const aoConnects = (s) => (s.sure === true ? 'Connects to' : 'Says it connects to');
+/** "What it does": the board's own lines for what the manifest asks for (SPEC 3), sites on one line. */
+function aoDoes(says, computer, hostId = null) {
+  const out = [];
+  const sites = (says ?? []).filter((s) => s.kind === 'site' && s.host).map((s) => s.host);
+  let sited = false;
+  for (const s of says ?? []) {
+    if (s.kind === 'program') out.push(computer && !aoThisComputer(computer, hostId) ? `Runs a program on ${computer}` : 'Runs a program on this computer');
+    else if (s.kind === 'tools') out.push(aoToolsLine(s));
+    else if (s.kind === 'site' && !s.host) out.push("Doesn't say which sites it connects to");
+    else if (s.kind === 'site' && !sited) { sited = true; out.push(`${aoConnects(s)} ${sites.join(', ')}`); }
+    else if (s.kind === 'window') out.push('Adds a window');
+  }
+  return out;
+}
+/**
+ * The same lines; with `was` (the lines the person has already agreed to:
+ * the add-on that is added now, or the ask they were shown before), each
+ * line that is not among them carries "New", and the sites that are new
+ * come last, in semibold (SPEC 2a, "An update"). "New" goes to the next
+ * line together with the word or the address it marks, never by itself.
+ */
+function aoDoesHtml(says, computer, hostId = null, was = null) {
+  if (!was) return `<ul class="ao-does">${aoDoes(says, computer, hostId).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
+  const had = new Set(was.flatMap(aoAsked));
+  const isNew = (x) => aoAsked(x).some((k) => !had.has(k));
+  // Its last few letters and "New" are one piece that does not break, so an address longer than the line still ends with it.
+  const withNew = (text) => {
+    const at = text.length - (/[\x21-\x7e]{1,4}$/.exec(text)?.[0].length ?? 0);
+    return `${esc(text.slice(0, at))}<span class="al-with">${esc(text.slice(at))} <span class="al-new">New</span></span>`;
+  };
+  const line = (x, text) => (isNew(x) ? withNew(text) : esc(text));
+  const named = (says ?? []).filter((x) => x.kind === 'site' && x.host);
+  const fresh = named.filter(isNew);
+  const out = [];
+  let sited = false;
+  for (const x of says ?? []) {
+    if (x.kind === 'program') out.push(line(x, computer && !aoThisComputer(computer, hostId) ? `Runs a program on ${computer}` : 'Runs a program on this computer'));
+    else if (x.kind === 'tools') out.push(line(x, aoToolsLine(x)));
+    else if (x.kind === 'site' && !x.host) out.push(line(x, "Doesn't say which sites it connects to"));
+    else if (x.kind === 'site' && !sited) {
+      sited = true;
+      const hosts = [...named.filter((y) => !isNew(y)).map((y) => esc(y.host)), ...fresh.map((y, i) => `<b class="al-fresh">${i === fresh.length - 1 ? withNew(y.host) : esc(y.host)}</b>`)];
+      out.push(`${aoConnects(x)} ${hosts.join(', ')}`);
+    } else if (x.kind === 'window') out.push(line(x, 'Adds a window'));
+  }
+  return `<ul class="ao-does">${out.map((l) => `<li>${l}</li>`).join('')}</ul>`;
+}
+
+function aoTile(r, { big = false, letter = false } = {}) {
+  const inner = r.icon && !letter ? `<img src="${esc(r.icon)}" alt="">` : esc([...String(r.name ?? '')][0] ?? '');
+  return `<span class="ao-ic${big ? ' big' : ''}">${inner}</span>`;
+}
+
+/** The label of the setting a state names; for a needed one the board did not name, the first that is required and empty. */
+function aoLabel(r, key, { needed = false } = {}) {
+  const s = (r.settings ?? []).find((x) => x.key === key) ?? (needed ? (r.settings ?? []).find((x) => x.required && !x.set) : null);
+  return s?.title ?? null;
+}
+
+/**
+ * The one line a row says (SPEC 4, first match wins: the board has already
+ * chosen the state, in that order) and its tone. "Checking…" only after a
+ * second of it: until then the row keeps the line it had, so a check that
+ * takes 200 ms does not flash a word.
+ */
+function aoLine(r) {
+  const s = r.state ?? {};
+  switch (s.code) {
+    case 'needs_board': return { text: `Needs Orchestratinator ${aoVer(s.needs)}`, tone: 'warn' };
+    case 'off': return { text: '', tone: '' };
+    case 'waiting_host': return { text: `Waiting for ${r.computer}`, tone: '' };
+    case 'host_old': return { text: `${r.computer} needs an update`, tone: 'warn' };
+    case 'missing': return { text: 'Its files are missing', tone: 'warn' };
+    case 'needs_sign_in': return { text: 'Not signed in', tone: 'warn' };
+    case 'signing_in': return { text: `Signing in${aoOn(r.computer, r.host_id)}…`, tone: '' };
+    case 'needs_setting': { const l = aoLabel(r, s.field, { needed: true }); return { text: l ? `Needs its ${l}` : 'Needs a setting', tone: 'warn' }; }
+    case 'secret_waiting': {
+      if (r.signin) return { text: "Can't read its saved sign-in", tone: '' };
+      const secrets = (r.settings ?? []).filter((x) => x.sensitive);
+      const l = aoLabel(r, s.field) ?? (secrets.length === 1 ? secrets[0].title : null);
+      return { text: l ? `Can't read its saved ${l}` : "Can't read its saved keys", tone: '' };
+    }
+    case 'checking': return Date.now() - (ao.since.get(r.id) ?? Date.now()) >= 1000 ? { text: 'Checking…', tone: '' } : (ao.line.get(r.id) ?? { text: '', tone: '' });
+    case 'not_answering': return { text: "Isn't answering", tone: 'bad' };
+    case 'refused': { const l = aoLabel(r, s.field); return { text: l ? `${l} was refused` : 'Its settings were refused', tone: 'warn' }; }
+    case 'unreachable': return { text: s.host ? `Can't reach ${s.host}` : "Can't reach its service", tone: '' };
+    default: {
+      // The list has a newer one (`update`, from the board's last read of
+      // it): said when all else is well, in the floors' place. It is not a
+      // fault, so the row does not open by itself (SPEC 2a).
+      // Working, and on none of the board's floors (`needs_floor`, which
+      // the board says only of a working one, so every other state's line
+      // has come first, Off included): in place of "0 floors", in caution
+      // (designer, 19471). With no floor on the board it is not said, and
+      // "0 floors" stays below.
+      if (r.needs_floor) return { text: 'Choose a floor', tone: 'warn' };
+      // It stands while that update downloads and after a download that
+      // failed, when the board has let its copy of the list go: there still is one.
+      if (aoUpdateVer(r)) return { text: 'Update available', tone: '' };
+      // Working: the floors, for one whose tools agents have. One with none has an empty line.
+      if (!(r.says ?? []).some((x) => x.kind === 'tools')) return { text: '', tone: '' };
+      // Counted as the ticks a person can see: a floor that is put away is
+      // kept by the board, and is there again when it comes back (designer, 19479).
+      const names = new Map(aoBoardFloors().map((f) => [f.id, f.name]));
+      const chosen = r.all_floors ? [...names.keys()] : (r.floors ?? []).filter((f) => names.has(f));
+      const shared = aoShared(r);
+      const on = chosen.filter((f) => !shared.has(f));
+      // Not "Choose a floor": one was chosen, and it comes back by itself.
+      if (chosen.length && !on.length) return { text: chosen.length === 1 ? 'Its floor is shared' : 'Its floors are shared', tone: '' };
+      const where = r.all_floors && on.length === chosen.length ? 'All floors' : on.length === 1 ? names.get(on[0]) : `${on.length} floors`;
+      return { text: aoMulti() ? `${where} on ${r.computer}` : where, tone: '' };
+    }
+  }
+}
+
+/** The version "Update to" offers: the board's, or, while it downloads and after a download that failed, the one it was pressed for. */
+function aoUpdateVer(r) {
+  return r.update ?? (ao.updating === r.id || ao.notes.has(`${r.id}\n\nupdate`) ? ao.updateWas.get(r.id) : null) ?? null;
+}
+
+/** After every answer: when each row was first seen checking, and what it said before. */
+function aoNote() {
+  const here = new Set();
+  for (const r of ao.list ?? []) {
+    here.add(r.id);
+    if (r.state?.code === 'checking') { if (!ao.since.has(r.id)) ao.since.set(r.id, Date.now()); } else { ao.since.delete(r.id); ao.line.set(r.id, aoLine(r)); }
+  }
+  for (const m of [ao.since, ao.line]) for (const id of [...m.keys()]) if (!here.has(id)) m.delete(id);
+  if (ao.open && !here.has(ao.open)) ao.open = null;
+  if (ao.confirm && !here.has(ao.confirm)) ao.confirm = null;
+  for (const m of [ao.notes, ao.typed]) for (const k of [...m.keys()]) if (!here.has(k.split('\n')[0])) m.delete(k);
+  // What was open in a row that is gone goes with it, and so does a setup of one that another window has added meanwhile.
+  const s = ao.setup;
+  if ((ao.again && !here.has(ao.again)) || (s && !s.busy && (s.at === 'row' ? !here.has(s.id) : s.at === 'list' && here.has(s.id)))) aoLeave({ cancel: true });
+  aoFresh();
+  aoOffer();
+}
+
+/**
+ * A key the other service refused is shown on Replace, however its row came
+ * to be open: by itself, by the person's press, or already open when the
+ * refusal arrived (SPEC 4). Once for each time the row is open, so ✕ can
+ * still put "Saved" back.
+ */
+function aoOffer() {
+  const r = ao.open ? aoRow(ao.open) : null;
+  const s = r?.state;
+  const rk = r && s?.code === 'refused' && s.field ? `${r.id}\n${s.field}` : null;
+  for (const k of [...ao.offered]) if (k !== rk) ao.offered.delete(k);
+  if (!rk || ao.offered.has(rk)) return;
+  const f = (r.settings ?? []).find((x) => x.key === s.field);
+  if (!f?.sensitive || !f.set) return;
+  ao.offered.add(rk);
+  ao.replacing.add(rk);
+}
+
+/** The control a row's state asks the person for: the field it names (SPEC 4, "the field, focused"). Null when it names none that is drawn. */
+function aoFieldFor(r) {
+  const s = r?.state ?? {};
+  if (s.code === 'needs_setting') {
+    const f = (r.settings ?? []).find((x) => x.key === s.field) ?? (r.settings ?? []).find((x) => x.required && !x.set);
+    return f ? `ao-in-${r.id}-${f.key}` : null;
+  }
+  if (s.code === 'refused' && s.field && (r.settings ?? []).some((x) => x.key === s.field)) return `ao-in-${r.id}-${s.field}`;
+  return null;
+}
+
+/**
+ * Whether "Check for updates" would update that row's computer (SPEC 4,
+ * host too old): the button is drawn only where it would, since anywhere
+ * else the line has already named the computer and a press would change
+ * nothing there. The page's own check updates the computer the board runs
+ * on (update.host); the app's updates the computer the app is on, which a
+ * page can only know when the board has one computer.
+ */
+function aoUpdatesThat(r) {
+  const u = ui.state?.update ?? null;
+  if (IN_APP) {
+    if (ui.state?.viewer?.remote) return false;
+    if (u) return u.host?.supervisor === 'app' && u.host.name === r.computer;
+    return aoComputers().size === 1;
+  }
+  return !!u?.host && u.host.supervisor !== 'app' && u.host.name === r.computer;
+}
+
+/** A yes or no, in an added card or in a setup (`pre`): one line, the box and its label at its right, as a floor is (SPEC 1). It has no label over it. */
+function aoYesHtml(s, { fid, at, value, pre = '', held = '' }) {
+  return `<label class="ao-yn"${s.description ? ` title="${esc(s.description)}"` : ''}><input type="checkbox" data-ao="${pre}bool" id="${fid}" ${at}${held}${value === true ? ' checked' : ''}>${esc(s.title)}</label>`;
+}
+/** Any other plain setting's control: a choice, a number or a text. */
+function aoPlainHtml(s, { fid, at, value, pre = '', held = '' }) {
+  const tip = s.description ? ` title="${esc(s.description)}"` : '';
+  const same = `id="${fid}" ${at} aria-label="${esc(s.title)}"${tip}${held}`;
+  if (Array.isArray(s.options)) {
+    const v = value ?? '';
+    // A choice not made reads "Not set", never a blank line (SPEC 1).
+    const blank = !s.required || v === '' ? `<option value=""${v === '' ? ' selected' : ''}>Not set</option>` : '';
+    return `<select class="input" data-ao="${pre}choice" ${same}>${blank}${s.options.map((o) => `<option value="${esc(o)}"${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+  }
+  const num = s.type === 'number';
+  // An empty field of a setting that is not required says so in the field (SPEC 1); a required one says nothing.
+  return `<input class="input" type="${num ? 'number' : 'text'}"${num ? ' step="any"' : ' maxlength="500" spellcheck="false"'} data-ao="${pre}${num ? 'number' : 'text'}" ${same} autocomplete="off"${s.required ? '' : ' placeholder="Optional"'} value="${esc(value ?? '')}">`;
+}
+/** The one link under a field: the author's words, or the link's own host. */
+function aoHelpHtml(s, id) {
+  if (!s.help_url) return '';
+  let host = '';
+  try { host = new URL(s.help_url).hostname; } catch { /* drawn with the author's words or not at all */ }
+  const words = s.help_label || host;
+  return words ? `<a class="ao-link ao-help" id="${id}" href="${esc(s.help_url)}" target="_blank" rel="noopener noreferrer">${esc(words)}</a>` : '';
+}
+
+/** One setting: its label over its control (a yes or no: at its right). A secret's field never carries a value. */
+function aoFieldHtml(r, s) {
+  const id = esc(r.id);
+  const key = esc(s.key);
+  const fid = `ao-in-${id}-${key}`;
+  const at = `data-id="${id}" data-key="${key}"`;
+  const tip = s.description ? ` title="${esc(s.description)}"` : '';
+  // Its computer is not here to take a value, and the board would refuse one.
+  const away = ['waiting_host', 'host_old'].includes(r.state?.code);
+  const opt = s.required ? '' : ' placeholder="Optional"';
+  let ctl;
+  let yes = null;
+  if (s.sensitive) {
+    const rk = `${r.id}\n${s.key}`;
+    const busy = ao.busy.has(rk);
+    if (s.set && !ao.replacing.has(rk)) {
+      // Replace stays usable while the saved one cannot be read
+      // (secret_waiting). It was held then, for a Linux keyring that is away
+      // and comes back. But on macOS and Windows a value that does not
+      // decrypt never will (a login keychain reset, a profile moved to
+      // another PC), and the person could not type it again: Remove and add
+      // again was the only way on (QA, desktop #41 F1). A value typed here is
+      // the person's own and stands over the old one, on every computer.
+      ctl = `<span class="muted ao-saved" id="ao-saved-${id}-${key}">Saved</span>
+        <button type="button" class="btn" id="ao-rep-${id}-${key}" data-ao="replace" ${at}${away ? ' disabled' : ''}>Replace</button>`;
+    } else {
+      const off = away || busy ? ' disabled' : '';
+      ctl = `<input class="input" type="password" id="${fid}" data-ao="secret" data-typed ${at} autocomplete="off" spellcheck="false" aria-label="${esc(s.title)}"${tip}${opt}${off}>
+        ${s.set
+          ? `<button type="button" class="ibtn ok" id="ao-ok-${id}-${key}" data-ao="secret-save" ${at} title="Save (Return)" aria-label="Save"${off}>${ICON.check}</button>
+        <button type="button" class="ibtn" id="ao-no-${id}-${key}" data-ao="secret-cancel" ${at} title="Cancel (Escape)" aria-label="Cancel"${busy ? ' disabled' : ''}>${ICON.close}</button>`
+          : `<button type="button" class="btn primary" id="ao-save-${id}-${key}" data-ao="secret-save" ${at}${off}>Save</button>`}`;
+    }
+  } else {
+    // What was typed and not taken stays in the field (SPEC 4a); the line under it says it was not kept.
+    const rk = `${r.id}\n${s.key}`;
+    const as = { fid, at, value: ao.typed.has(rk) ? ao.typed.get(rk) : s.value };
+    if (s.type === 'boolean') yes = aoYesHtml(s, as); else ctl = aoPlainHtml(s, as);
+  }
+  const said = ao.notes.get(`${r.id}\n${s.key}`);
+  const note = said ? `<div class="ao-note" id="ao-note-${id}-${key}">${esc(said)}</div>` : '';
+  const help = aoHelpHtml(s, `ao-help-${id}-${key}`);
+  if (yes) return `<div class="ao-f" id="ao-f-${id}-${key}">${yes}${note || help ? `<div>${note}${help}</div>` : ''}</div>`;
+  return `<div class="ao-f" id="ao-f-${id}-${key}"><label for="${fid}"${tip}>${esc(s.title)}</label><div><div class="ao-c">${ctl}</div>${note}${help}</div></div>`;
+}
+
+/** The floors a row, or a setup, lets a person tick: "All floors" first, and with it on every floor is ticked and held. */
+function aoFloorsHtml({ what, id = '', all, ticked, held = false, shared = new Set(), name = '' }) {
+  const at = id ? ` data-id="${esc(id)}"` : '';
+  const pre = id ? `ao-fl-${esc(id)}` : 'as-fl';
+  return `<div class="ao-fl" id="${pre}">
+    <label><input type="checkbox" id="${pre}-all" data-ao="${what}-all"${at}${all ? ' checked' : ''}${held ? ' disabled' : ''}> All floors</label>
+    ${aoBoardFloors().map((f, i) => (shared.has(f.id) ? `<label class="ao-sh" title="${esc(name)} stays off floors that have guests."><input type="checkbox" id="${pre}-${i}" data-ao="${what}-floor"${at} data-floor="${esc(f.id)}" disabled> ${esc(f.name)} · shared</label>` : `<label><input type="checkbox" id="${pre}-${i}" data-ao="${what}-floor"${at} data-floor="${esc(f.id)}"${all || ticked.has(f.id) ? ' checked' : ''}${all || held ? ' disabled' : ''}> ${esc(f.name)}</label>`)).join('')}
+  </div>`;
+}
+
+/*
+ * One add-on is one card (SPEC 1). What draws one is here, in small pieces:
+ * the upper part, the one line that was said about it, the foot, and what is
+ * inside an opened one. Nothing here knows what a press does.
+ *
+ * - `ac` on every card; `ao` on an installed one, `al-row` on one of the
+ *   list. `ao-press-<id>` is the button that opens an installed one.
+ * - An opened card takes the whole grid row it is in, and its place in the
+ *   markup does not change: a card that moved there would lose the focus, a
+ *   field's caret and the button held down. So its row is worked out from
+ *   the columns the browser really made (aoPlace), and again when the width
+ *   changes.
+ */
+
+/** The upper part of a card: icon, name, "by <author>"; under them the list's description, and a line of its own. */
+function aoTopHtml(r, { id, letter = false, sum = '', link = false, under = '' }) {
+  const a = r.author ?? {};
+  const by = a.name ? (link && a.url ? `<a class="ac-lk" id="${id}-by" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.name)}</a>` : esc(a.name)) : '';
+  return `<div class="ac-top">
+      <div class="ac-hd">${aoTile(r, { big: true, letter })}<div class="ac-id"><div class="ac-nm" title="${esc(r.name)}">${esc(r.name)}</div>${by ? `<div class="ac-by">by ${by}</div>` : ''}</div></div>
+      ${sum ? `<div class="ac-sum">${esc(sum)}</div>` : ''}${under}
+    </div>`;
+}
+/** A card's foot: what is said at the left, the controls together at the right. */
+const aoFootHtml = (left, right, at = '') => `<div class="ac-ft"${at}>${left}<span class="ac-ct">${right}</span></div>`;
+/** What is inside an opened card: two columns, or one under the other where they do not fit. With nothing for the right one, Floors stands there (SPEC 1). */
+function aoTwoHtml({ does = '', host = '', floors = '', settings = '' }) {
+  const right = settings || floors;
+  return `<div class="ac-two"><div>${does}${host}${settings ? floors : ''}</div>${right ? `<div>${right}</div>` : ''}</div>`;
+}
+/** The grid of cards. `open`: the place of the opened one, which takes the whole row it is in. */
+const aoRowOf = (open, cols) => Math.floor(open / cols) + 1;
+function aoGridHtml(id, cards) { return `<div class="ac-g" id="${id}" role="list">${cards.join('')}</div>`; }
+/** Where an opened card stands: `i` is its place among the cards of its grid. */
+const aoAt = (open, i) => (open ? ` style="grid-row:${aoRowOf(i, ao.cols)}" data-at="${i}"` : '');
+
+/**
+ * The columns the browser made of the width there is. Read off the grid
+ * itself, never worked out from the window's width: a scroll bar, the
+ * dialog's own edges and the app's window all have a say in it.
+ */
+function aoPlace(sec) {
+  const g = sec.querySelector('.ac-g');
+  const cols = g ? getComputedStyle(g).gridTemplateColumns : '';
+  // Not laid out (a folded section), it has no columns yet.
+  if (!/px/.test(cols)) return;
+  const n = cols.trim().split(/\s+/).length;
+  if (n === ao.cols) return;
+  ao.cols = n;
+  for (const c of sec.querySelectorAll('.ac-g > .ac.open')) c.style.gridRow = String(aoRowOf(Number(c.dataset.at), n));
+}
+/** The width changed with no draw between: the opened card's row is set there and then. */
+let aoWide = null;
+let aoWided = null;
+function aoWidth(sec) {
+  if (sec === aoWided) return;
+  aoWide ??= new ResizeObserver(() => { if (aoWided?.isConnected) aoPlace(aoWided); });
+  if (aoWided) aoWide.unobserve(aoWided);
+  aoWided = sec;
+  aoWide.observe(sec);
+}
+
+/** The button a state asks for, in the foot before Settings (SPEC 4); an action that is a field is inside the card. '' for none. */
+function aoActHtml(r) {
+  const id = esc(r.id);
+  const code = r.state?.code;
+  const busy = ao.busy.has(r.id) ? ' disabled' : '';
+  const going = ao.updating === r.id;
+  const wait = going || aoHeld() ? ' disabled' : '';
+  // What it asks for is being given inside the card.
+  const inside = ao.again === r.id || (ao.setup?.at === 'row' && ao.setup.id === r.id);
+  const check = IN_APP || ui.state?.update ? `<button type="button" class="btn" id="ao-upd-${id}" data-ao="update">Check for updates</button>` : '';
+  let act = '';
+  if (code === 'needs_board') act = check;
+  // Only where that check updates that computer: anywhere else the line names it, and there is no button.
+  else if (code === 'host_old') act = aoUpdatesThat(r) ? check : '';
+  else if (code === 'missing') {
+    if (inside) return '';
+    // One from the public list is downloaded again. It brings the list's version, so no Update stands beside it.
+    if (r.listed === true) return `<button type="button" class="btn" id="ao-again-${id}" data-ao="again-list" data-id="${id}"${wait}>${going ? 'Downloading…' : 'Add again…'}</button>`;
+    act = `<button type="button" class="btn" id="ao-again-${id}" data-ao="again" data-id="${id}"${aoHeld() ? ' disabled' : ''}>Add again…</button>`;
+  } else if (['needs_sign_in', 'signing_in'].includes(code)) act = aoCanSign() ? `<button type="button" class="btn" id="ao-signin-${id}" data-ao="signin" data-id="${id}"${ao.busy.has(`${r.id}\n\nsignin`) ? ' disabled' : ''}>Sign in${esc(aoOn(r.computer, r.host_id))}</button>` : '';
+  else if (code === 'secret_waiting' || code === 'not_answering') act = `<button type="button" class="btn" id="ao-check-${id}" data-ao="check" data-id="${id}"${busy}>Try again</button>`;
+  // Update, after the state's own button when there is one, because the
+  // update may be the cure (SPEC 2a). The board lets its copy of the list go
+  // after a download that failed, and with it `update` on this row: the line
+  // says "Try again", so the button stays, at the version it was pressed
+  // for, until the next press.
+  const to = aoUpdateVer(r);
+  if (to && !inside) act += `<button type="button" class="btn" id="ao-update-${id}" data-ao="update-to" data-id="${id}" title="Update to ${esc(to)}"${wait}>${going ? 'Downloading…' : 'Update'}</button>`;
+  return act;
+}
+
+/** Why a sign-in did not come about (SPEC 2c). The host in it is the one that was really tried. */
+function aoSignFault(r) {
+  const { code, host } = r.signin_error;
+  if (code === 'no_browser') return `${r.computer} couldn't open a browser.`;
+  if (host && code === 'sign_in_unsupported') return `${host} doesn't allow this sign-in.`;
+  if (host && code === 'site_not_named') return `Stopped. It led to ${host}, which ${r.name} doesn't name.`;
+  if (host && code === 'unreachable') return `Can't reach ${host}. Try again.`;
+  return "That didn't work. Try again.";
+}
+/** Account, where settings would be: only once it is signed in. "Sign in again" is for a browser that was on the wrong account, and the sign-in it has stays until the new one is accepted. */
+function aoAccountHtml(r) {
+  if (!r.signin?.signed_in) return '';
+  const id = esc(r.id);
+  const held = ['off', 'needs_board', 'waiting_host', 'host_old'].includes(r.state?.code) || ao.busy.has(`${r.id}\n\nsignin`) ? ' disabled' : '';
+  return `<div class="ao-f" id="ao-f-${id}--account"><span class="l">Account</span><div class="ao-c"><span class="muted ao-saved" id="ao-account-${id}">Signed in</span>${aoCanSign() ? `
+        <button type="button" class="btn" id="ao-signin-${id}" data-ao="signin" data-id="${id}"${held}>Sign in again${esc(aoOn(r.computer, r.host_id))}</button>` : ''}</div></div>`;
+}
+
+/**
+ * The one line that was said about an installed one (SPEC 1): a press in
+ * the foot that was not taken, a Try again with no answer, an update that
+ * failed; else how its sign-in went wrong, until the next press of it; else
+ * what the add-on itself said, which stays as long as its state.
+ */
+function aoSaidHtml(r) {
+  const id = esc(r.id);
+  for (const [key, at] of [[r.id, 'ao-note'], [`${r.id}\n\ncheck`, 'ao-unheard'], [`${r.id}\n\nsignin`, 'ao-unheard'], [`${r.id}\n\nupdate`, 'ao-update-said']]) {
+    const text = ao.notes.get(key);
+    if (text) return `<div class="ac-say" id="${at}-${id}">${esc(text)}</div>`;
+  }
+  const wrong = r.signin_error && ao.heard.get(r.id) !== JSON.stringify(r.signin_error) && !['off', 'needs_board', 'missing', 'signing_in'].includes(r.state?.code) ? aoSignFault(r) : '';
+  if (wrong) return `<div class="ac-say" id="ao-signfault-${id}">${esc(wrong)}</div>`;
+  return r.state?.code === 'not_answering' && r.state.said ? `<div class="ac-say" id="ao-said-${id}">It said: ${esc(r.state.said)}</div>` : '';
+}
+
+/** What is inside an opened installed one: what it does, its floors, its settings, and the last line. */
+function aoBodyHtml(r) {
+  const id = esc(r.id);
+  // Its update's setup, or what "Add again…" is given, in the body's place.
+  if (ao.setup?.at === 'row' && ao.setup.id === r.id) return `<div class="ac-in" id="ao-body-${id}">${aoSetupHtml(ao.setup)}</div>`;
+  if (ao.again === r.id) return `<div class="ac-in" id="ao-body-${id}"><div class="ao-give">${aoBoxHtml()}</div><div class="ac-end"><span class="sp"></span><button type="button" class="btn" id="ao-again-no" data-ao="su-cancel">Cancel</button></div></div>`;
+  const missing = r.state?.code === 'missing';
+  const busy = ao.busy.has(r.id) ? ' disabled' : '';
+  const two = aoTwoHtml({
+    does: missing ? '' : `<div class="ao-f" id="ao-f-${id}--does"><span class="l">What it does</span>${aoDoesHtml(r.says, r.computer, r.host_id)}</div>`,
+    floors: aoFloorsDrawn(r) ? `<div class="ao-f" id="ao-f-${id}--floors"><span class="l">Floors</span>${aoFloorsHtml({ what: 'row', id: r.id, all: r.all_floors === true, ticked: new Set(r.floors ?? []), shared: aoShared(r), name: r.name })}</div>` : '',
+    settings: missing ? '' : aoAccountHtml(r) + (r.settings ?? []).map((s) => aoFieldHtml(r, s)).join(''),
+  });
+  let end;
+  if (ao.confirm === r.id) {
+    const saved = (r.settings ?? []).filter((s) => s.sensitive && s.set);
+    // A Remove the board did not take says so in the question's place; Cancel and Remove stay.
+    const ask = ao.notes.get(`${r.id}\n\nremove`) ?? (saved.length === 1 ? `Remove ${r.name} and its saved ${saved[0].title}?` : saved.length ? `Remove ${r.name} and its saved keys?` : r.signin?.signed_in ? `Remove ${r.name} and its sign-in?` : `Remove ${r.name}?`);
+    end = `<span class="ao-ask" id="ao-ask-${id}">${esc(ask)}</span>
+      <button type="button" class="btn" id="ao-rm-no-${id}" data-ao="remove-no" data-id="${id}">Cancel</button>
+      <button type="button" class="btn dg" id="ao-rm-yes-${id}" data-ao="remove-yes" data-id="${id}"${busy}>Confirm</button>`;
+  } else {
+    // How an author tries a change (SPEC 1). With its files missing the same button is in the foot.
+    const again = r.from_file === true && !missing ? `<button type="button" class="btn" id="ao-again-${id}" data-ao="again" data-id="${id}"${aoHeld() ? ' disabled' : ''}>Add again…</button>` : '';
+    end = `<span id="ao-by-${id}">${missing ? '' : esc(r.version ?? '')}</span><span class="sp"></span>${again}
+      <button type="button" class="btn dg" id="ao-rm-${id}" data-ao="remove" data-id="${id}">Remove</button>`;
+  }
+  return `<div class="ac-in" id="ao-body-${id}">${two}<div class="ac-end" id="ao-ft-${id}">${end}</div></div>`;
+}
+
+/** An installed add-on. `i`: its place in the grid. */
+function aoRowHtml(r, i) {
+  const id = esc(r.id);
+  const open = ao.open === r.id;
+  const line = aoLine(r);
+  const code = r.state?.code;
+  const foot = aoFootHtml(`<span class="ac-ln${line.tone ? ` ${line.tone}` : ''}" id="ao-ln-${id}">${esc(line.text)}</span>`,
+    `${aoActHtml(r)}<button type="button" class="btn" id="ao-press-${id}" data-ao="toggle" data-id="${id}" aria-expanded="${open ? 'true' : 'false'}" aria-controls="ao-body-${id}"${aoHeld() ? ' disabled' : ''}>Settings</button><input type="checkbox" class="an-sw" role="switch" id="ao-sw-${id}" data-ao="on" data-id="${id}" aria-label="${esc(r.name)}"${r.on ? ' checked' : ''}${code === 'needs_board' ? ' disabled' : ''}>`, ` id="ao-ct-${id}"`);
+  return `<div class="ac ao${open ? ' open' : ''}" id="ao-${id}" role="listitem" data-ao-row="${id}" data-state="${esc(code ?? '')}"${aoAt(open, i)}>
+    ${aoTopHtml(r, { id: `ao-${id}`, letter: code === 'missing', link: true, under: aoSaidHtml(r) })}
+    ${foot}
+    ${open ? aoBodyHtml(r) : ''}
+  </div>`;
+}
+
+
+/**
+ * The section: Buildings' own (`.set-tool.set-buildings`, its head, its
+ * fold), straight after Buildings in the browser's dialog and alone at
+ * `?settings=1&section=addons` for the desktop app's tab, where it does not
+ * fold because the tab is the fold. "Installed" and its cards first, then
+ * the list's, then the box for a zip or a folder. Empty for a guest and for a board that
+ * has no add-ons; a hidden place-holder until the board has answered, which
+ * the first answer fills (aoDraw).
+ */
+function addonsSection() {
+  if (!aoHere() || !ui.state || aoGuest() || ao.none) return '';
+  if (ao.list === null) return '<div id="set-addons" hidden></div>';
+  // In a browser it folds, with none added too: the public list is in it.
+  const folds = SETTINGS_SECTION !== 'addons';
+  const shut = folds && aoFolded();
+  // One being added this moment is in the list still, whatever the board has already written.
+  const rows = ao.list.filter((r) => !(ao.setup?.busy && ao.setup.at === 'list' && ao.setup.id === r.id));
+  const n = rows.length;
+  const s = ao.setup;
+  // The foot of the screen: the box, or the setup of what it was given, as
+  // an opened card. Away while "Add again…" is open in a card.
+  const foot = s?.at === 'box' ? `<div class="ac-one" id="ao-own">${aoListRowHtml(s.k, { setup: s, details: false })}</div>`
+    : s?.again || ao.again ? '' : `<div class="ao-foot" id="ao-foot">${aoBoxHtml()}</div>`;
+  // With none installed the list has no heading of its own, and the search stands on the section's.
+  const more = aoMoreHtml(n);
+  // The tab of the app is named Add-ons already: with some installed its first heading is "Installed".
+  const head = folds ? `<div class="set-bld-head">
+          <button type="button" class="ibtn fold" id="ao-fold" data-ao="fold" aria-expanded="${shut ? 'false' : 'true'}" aria-controls="set-ao-body" title="${shut ? 'Show' : 'Hide'} the add-ons">${ICON.fold}</button>
+          <h4 class="set-h" id="ao-h" data-ao="fold">Add-ons${n && shut ? ` <span class="muted bld-total">${n}</span>` : ''}</h4>${shut ? '' : aoListCheckHtml()}${n || shut ? '' : more.search}
+        </div>` : n ? '' : aoHeadHtml('ao-h', 'Add-ons', 0, aoListCheckHtml() + more.search);
+  // Under the button's heading: the first thing in the body, but in the app with some installed, where that heading is "Installed".
+  const failed = aoFailedHtml();
+  return `
+    <div class="set-tool set-buildings set-addons${shut ? ' folded' : ''}" id="set-addons">
+      <div>
+        ${head}
+        <div class="set-bld-body" id="set-ao-body"${shut ? ' hidden' : ''}>${folds || !n ? failed : ''}${n ? `<div class="am" id="ao-have">${aoHeadHtml('ao-have-h', 'Installed', n, folds ? '' : aoListCheckHtml())}${folds ? '' : failed}${aoGridHtml('ao-list', rows.map(aoRowHtml))}</div>` : ''}${more.html}${foot}${AO_LEARN}</div>
+      </div>
+    </div>`;
+}
+/** A heading of the section, on its own line; the search stands on it, at the right (SPEC 2). */
+const aoHeadHtml = (id, text, n = 0, q = '') => `<div class="am-h"><h4 class="set-h" id="${id}">${text}${n ? ` <span class="muted bld-total">${n}</span>` : ''}</h4>${q}</div>`;
+/** The last thing in the section, in every state of it (costmo, 2026-12-25): what add-ons can do, in the public repository's own words. */
+const AO_LEARN = '<div class="ao-more"><a class="ac-det" id="ao-learn" href="https://github.com/appideasDOTcom/orchestratinator-add-ons" target="_blank" rel="noopener noreferrer">Learn more</a></div>';
+/**
+ * "Check now": the list read again at a press (costmo, 2026-12-25: "a link
+ * or mechanism to manually refresh the list/check for updates"; the
+ * designer's SPEC 2d). On the section's first heading line, whichever that
+ * is. Its three words change in a fixed width. While it reads it is
+ * aria-disabled and not disabled, so the focus stays on it.
+ */
+function aoListCheckHtml() {
+  const c = ao.pub.check;
+  const word = c === 'reading' ? 'Checking…' : c === 'done' ? 'Checked' : 'Check now';
+  return `<button type="button" class="btn ao-check" id="ao-check" data-ao="al-check" title="Look for new add-ons and updates" aria-label="${word}, add-ons"${c === 'reading' ? ' aria-disabled="true"' : ''}${ao.setup?.busy ? ' disabled' : ''}>${word}</button>`;
+}
+/** A check that failed with cards on the screen: they stay, and the list's own words stand under the button's heading until the next press. */
+const aoFailedHtml = () => (ao.pub.failed ? `<div class="al-line" id="al-failed"><span>${ao.pub.failed === 'list_invalid' ? "Can't read the list." : "Can't reach the list."}</span></div>` : '');
+
+/**
+ * Draw the section again, in place. What is being typed is left exactly as
+ * it is, caret and undo with it: patchNode writes a field from its `value`
+ * attribute, so the field with the focus is drawn with what it holds now,
+ * and a secret's field, which never has that attribute, is marked
+ * `data-typed` and is never written by a draw at all (patchNode). Only
+ * aoSecretSave and a Replace put away empty one, and a setup's is put back
+ * from the setup's own memory where a draw made its field anew.
+ */
+function aoDraw() {
+  if (!(el.setDlg.open || SETTINGS_PAGE)) return;
+  const sec = el.setBody.querySelector('#set-addons');
+  if (!sec) return;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = addonsSection().trim();
+  const next = tpl.content.firstElementChild;
+  if (!next) { sec.remove(); return; }
+  const active = document.activeElement;
+  if (active?.id && sec.contains(active) && active.matches('input.input:not([type="password"])')) {
+    next.querySelector(`#${CSS.escape(active.id)}`)?.setAttribute('value', active.value);
+  }
+  // What was pressed keeps its height on the screen, whatever closed above it (SPEC 1).
+  const held = ao.hold ? document.getElementById(ao.hold) : null;
+  const from = held?.getBoundingClientRect().top;
+  patchNode(sec, next);
+  aoPlace(sec);
+  aoWidth(sec);
+  if (held?.isConnected) {
+    const by = held.getBoundingClientRect().top - from;
+    if (by) (SETTINGS_PAGE ? document.scrollingElement : el.setDlg).scrollTop += by;
+  }
+  ao.hold = null;
+  if (ao.reveal && !sec.hidden) { ao.reveal = false; sec.scrollIntoView({ block: 'start' }); }
+  if (ao.setup) for (const i of sec.querySelectorAll('[data-ao="su-secret"]')) { const v = ao.setup.secrets.get(i.dataset.key) ?? ''; if (i.value !== v) i.value = v; }
+  if (ao.focus) {
+    // Once: a control that is not there in this draw is not hunted for in later ones.
+    const to = [ao.focus].flat().map((id) => document.getElementById(id)).find((x) => x && !x.disabled);
+    ao.focus = null;
+    to?.focus({ preventScroll: ao.show !== null });
+  }
+  if (ao.show) {
+    // Brought into sight whole when it fits, by its top when it does not.
+    const to = document.getElementById(ao.show);
+    ao.show = null;
+    const box = to?.closest('.ac') ?? to;
+    if (box && !sec.hidden) box.scrollIntoView({ block: box.offsetHeight + 24 <= (SETTINGS_PAGE ? window.innerHeight : el.setDlg.clientHeight) ? 'nearest' : 'start' });
+  }
+  aoSight();
+  aoSeen();
+  aoWatch();
+}
+
+/** Read the list. Never for a guest; an answer older than a write is dropped. */
+async function aoRead() {
+  if (!aoHere() || !ui.state || aoGuest()) return;
+  const n = ++ao.asked;
+  ao.readAt = Date.now();
+  // A setup open for one that keeps off shared floors: which those are now, since a guest may have come while it stood (SPEC 2e).
+  const asks = ao.setup?.k?.shared_floors === false ? ao.setup : null;
+  let res;
+  let json = {};
+  try {
+    res = await fetch(`./api/addons${asks ? '?shared=1' : ''}`, { cache: 'no-store' });
+    json = await res.json().catch(() => ({}));
+  } catch { return; }
+  // Not this viewer's (a guest), or a board from before add-ons: no section.
+  if (res.status === 403 || res.status === 404) { ao.none = true; ao.list = null; aoDraw(); return; }
+  if (!res.ok || !Array.isArray(json.addons) || n <= ao.written) return;
+  const first = ao.list === null;
+  ao.none = false;
+  // One that was removed is back in the list, as it would be added now: the page's copy has it as one to replace.
+  if (ao.list?.some((r) => !json.addons.some((x) => x.id === r.id))) ao.pub.seen = false;
+  ao.list = json.addons;
+  ao.canAdd = Array.isArray(json.can_add) ? json.can_add : [];
+  if (asks && ao.setup === asks && Array.isArray(json.floors_shared)) asks.k = { ...asks.k, floors_shared: json.floors_shared };
+  aoNote();
+  if (!ao.opened) { ao.opened = true; aoOpenNeedy(); }
+  // With none that can take one, and for a setup's Host, the rest of them are asked for too.
+  if (ao.known !== null && (!ao.canAdd.length || ao.setup)) aoHosts();
+  // The section's place is drawn with the rest of Settings: one that was drawn before there was a list has none.
+  if (first && !el.setBody.querySelector('#set-addons') && (el.setDlg.open || SETTINGS_PAGE) && !set.backup && !set.restored) renderSettings();
+  aoDraw();
+}
+
+/**
+ * A card whose state asks for something inside it (a needed setting, a
+ * refused key, the floors) opens by itself the next time Settings is opened
+ * (SPEC 4): the first such card, or the one Settings was opened for (a
+ * view's own Open Settings names its add-on). One whose action is a button
+ * stays closed: the button is in its foot.
+ *
+ * Its field takes the focus only when the person came for add-ons: from a
+ * view's own Open Settings or the Add-ons popout's "Manage in Settings"
+ * (ao.came), or on the app's own tab. Opened from ⚙, the row is open and the
+ * focus and the scroll are left where they were: a focus moves the page to
+ * it, and somebody who came to change Auto-refresh was carried down to
+ * Add-ons.
+ */
+function aoOpenNeedy() {
+  if (ao.setup || ao.again) return;
+  const wanted = ao.want ? aoRow(ao.want) : null;
+  ao.want = null;
+  // One that works and is on no floor (`needs_floor`) is in need too, last:
+  // any row whose state asks for something opens before it. It has no
+  // field to focus (aoFieldFor), so the focus goes nowhere.
+  const r = wanted ?? (ao.list ?? []).find((x) => ['needs_setting', 'refused'].includes(x.state?.code))
+    ?? (ao.list ?? []).find((x) => x.needs_floor === true);
+  if (!r) return;
+  ao.open = r.id;
+  ao.confirm = null;
+  aoOffer();
+  if (ao.came || SETTINGS_SECTION === 'addons') ao.focus = aoFieldFor(r);
+}
+
+/** Settings has come on screen: the list is read, and a row that needs something opens once. */
+function aoShown() {
+  if (!aoHere()) return;
+  ao.opened = false;
+  ao.confirm = null;
+  ao.replacing.clear();
+  ao.offered.clear();
+  ao.notes.clear();
+  ao.typed.clear();
+  ao.heard.clear();
+  aoLeave();
+  ao.box = null;
+  ao.gone = null;
+  ao.fresh = null;
+  ao.pub.seen = false;
+  // The app loads this tab before it is looked at. What the board has of the
+  // list is drawn there and then: drawn when it was seen, the page stood
+  // without its list for a moment, and the app's window, which is as high as
+  // the page, went down and up again (desktop's walk, 0.20).
+  if (SETTINGS_SECTION === 'addons' && document.hidden && ui.state && !aoGuest()) aoListHeld().then(aoRead); else aoRead();
+}
+
+/**
+ * The settings page is on screen again (the app's pane uncovered, its window
+ * back from behind another). With a row or a setup open, the
+ * person was in the middle of something: they went to fetch a token and
+ * came back. So the list is read again and nothing else is touched: the row
+ * stays open, what was typed stays, the focus is not moved, and a line under
+ * a field stays. It was aoShown, which opened the first row in need over the
+ * one they had come for and put away what they had typed (desktop's walk,
+ * 0.20). Only with no row open does the first in need open by itself, as
+ * when Settings is first shown. The row the address named is not asked for
+ * again: this page may outlive the visit it was loaded for.
+ */
+function aoBack() {
+  if (!aoHere()) return;
+  if (ao.setup || ao.again || (ao.open && aoRow(ao.open))) { aoWatch(); aoRead(); return; }
+  aoShown();
+}
+
+/**
+ * The clock, running only while the section is on screen with rows in it, a
+ * setup open, or no computer that can take one: "Checking…" appears after a
+ * second, and a state the host changes (a check that ends, a computer that
+ * comes back) is read without a press. Every 3 s while something is
+ * unsettled, every 10 s otherwise.
+ */
+function aoWatch() {
+  const want = aoOnScreen() && ao.list !== null && (ao.list.length > 0 || !!ao.setup || (ao.known !== null && !ao.canAdd.length));
+  if (want && !aoTimer) aoTimer = setInterval(aoBeat, 1000);
+  else if (!want && aoTimer) { clearInterval(aoTimer); aoTimer = null; }
+}
+function aoBeat() {
+  if (!aoOnScreen()) { aoWatch(); return; }
+  aoDraw();
+  const calm = ao.canAdd.length > 0 && !(ao.setup && aoHostLine(ao.setup.hostId)) && (ao.list ?? []).every((r) => ['ok', 'off', 'needs_board'].includes(r.state?.code));
+  if (Date.now() - ao.readAt >= (calm ? 10_000 : 3000)) aoRead();
+}
+
+/**
+ * What is said of a change the board did not take (SPEC 4a, "under the
+ * field, on a save"): one line, with the computer's own name. A computer
+ * that did not answer is never "Not saved", because it may still take the
+ * value late, and the board keeps a late answer.
+ */
+function aoNotTaken(got, r, body) {
+  const code = got.json?.code;
+  const c = got.json?.computer ?? r.computer;
+  if (code === 'addon_host_silent') return `${c} didn't answer. Try again.`;
+  if (code === 'no_host') return `Not saved. ${c} isn't connected.`;
+  if (code === 'host_old') return `Not saved. ${c} needs an update.`;
+  if (code === 'addon_host_cannot') return `Not saved. ${c} can't run add-ons.`;
+  if (code === 'bad_request') {
+    // "That value can't be used" is for a setting. A floor the board no
+    // longer has is said as that; any other refusal of a switch or a floor
+    // has no better word than to try again.
+    if (!body.settings) return body.floors !== undefined && got.json.field === 'floors' ? 'Not saved. That floor is gone.' : 'Not saved. Try again.';
+    const v = Object.values(body.settings)[0];
+    return typeof v === 'string' && [...v].length > 500 ? 'Not saved. 500 characters at most.' : "Not saved. That value can't be used.";
+  }
+  return 'Not saved. Try again.';
+}
+
+/**
+ * Change one add-on: the switch, its floors, a setting. `apply` draws the
+ * change at once on the row this page holds; the board's answer is the row
+ * as it now is, taken when no later change of the same row is still out.
+ *
+ * Not taken, the row goes back to what it was before the changes still out,
+ * and one line says so (aoNotTaken): under the field for a setting (`key`),
+ * else on the row. A secret's field is empty again by then, so that line is
+ * the only sign its value was not kept.
+ */
+async function aoSet(id, body, apply = null, { key = null } = {}) {
+  const r = aoRow(id);
+  if (!r) return null;
+  const nk = key === null ? id : `${id}\n${key}`;
+  // What the field held as this save left: an earlier save of the same field,
+  // answered late, must not put away what was typed since.
+  const typed = ao.typed.get(nk);
+  ao.notes.delete(nk);
+  if (!ao.pending.get(id)) ao.snap.set(id, JSON.parse(JSON.stringify(r)));
+  if (apply) apply(r);
+  ao.written = ++ao.asked;
+  ao.pending.set(id, (ao.pending.get(id) ?? 0) + 1);
+  aoNote();
+  aoDraw();
+  const got = await aoPost('set', { id, ...body });
+  ao.pending.set(id, ao.pending.get(id) - 1);
+  ao.written = ao.asked;
+  const last = !ao.pending.get(id);
+  if (got.ok && got.json.id === id) {
+    if (last && ao.list) ao.list = ao.list.map((x) => (x.id === id ? got.json : x));
+    if (key !== null && ao.typed.get(nk) === typed) ao.typed.delete(nk);
+    aoTell(id);
+  } else if (got.status === 404 && ao.list) ao.list = ao.list.filter((x) => x.id !== id);
+  else {
+    ao.notes.set(nk, aoNotTaken(got, r, body));
+    if (last) {
+      const was = ao.snap.get(id);
+      if (was && ao.list) ao.list = ao.list.map((x) => (x.id === id ? was : x));
+      aoRead();
+    }
+    // A floor that is gone: the list of floors on this page is older than
+    // the board's, so it is read again and the ticks are drawn from it.
+    if (body.floors !== undefined && got.json?.code === 'bad_request') tick();
+  }
+  if (last) ao.snap.delete(id);
+  aoNote();
+  aoDraw();
+  return got.ok ? got.json : null;
+}
+
+/** A row's floors, changed by one box. "All floors" off leaves every floor ticked, each now the person's to untick. */
+function aoFloorChange(box) {
+  const r = aoRow(box.dataset.id);
+  if (!r) return;
+  if (box.dataset.ao === 'row-all') {
+    // The ones that were ticked on the screen: one that is shared was not.
+    const shared = aoShared(r);
+    const floors = box.checked ? 'all' : aoBoardFloors().map((f) => f.id).filter((f) => !shared.has(f));
+    aoSet(r.id, { floors }, (x) => { x.all_floors = box.checked; if (!box.checked) x.floors = floors; });
+    return;
+  }
+  // The ones it has that this list does not show (a floor put away) stay as they are.
+  const floors = (r.floors ?? []).filter((f) => f !== box.dataset.floor);
+  if (box.checked) floors.push(box.dataset.floor);
+  aoSet(r.id, { floors }, (x) => { x.all_floors = false; x.floors = floors; });
+}
+
+/** A plain setting, saved on leaving its field. Empty is "not set". */
+function aoFieldChange(box) {
+  const r = aoRow(box.dataset.id);
+  const s = r?.settings?.find((x) => x.key === box.dataset.key);
+  if (!s || s.sensitive) return;
+  let value;
+  if (box.dataset.ao === 'bool') value = box.checked;
+  else if (box.dataset.ao === 'number') value = box.value.trim() === '' || !Number.isFinite(Number(box.value)) ? null : Number(box.value);
+  else value = box.value === '' ? null : box.value;
+  // A typed field keeps what was typed if the save is not taken (SPEC 4a); a box or a choice goes back.
+  if (box.dataset.ao === 'text' || box.dataset.ao === 'number') ao.typed.set(`${r.id}\n${s.key}`, box.value);
+  aoSet(r.id, { settings: { [s.key]: value } }, (x) => { const f = x.settings?.find((y) => y.key === s.key); if (f) { f.value = value; f.set = value !== null; } }, { key: s.key });
+}
+
+/**
+ * Save a secret. The field is emptied as its value is read, before the
+ * request leaves: from the press on, the key is in the request and nowhere
+ * on the page. Nothing is kept here to put back if the board says no, so a
+ * Save that is not taken leaves an empty field, and the line under it
+ * (aoNotTaken) is the only thing that says so.
+ */
+async function aoSecretSave(id, key) {
+  const rk = `${id}\n${key}`;
+  const input = document.getElementById(`ao-in-${id}-${key}`);
+  if (!input || ao.busy.has(rk)) return;
+  const value = input.value;
+  if (!value) return;
+  input.value = '';
+  ao.busy.add(rk);
+  if (document.activeElement === input) input.blur();
+  const row = await aoSet(id, { settings: { [key]: value } }, null, { key });
+  ao.busy.delete(rk);
+  if (row) {
+    // The board answers with the row even when the computer's store would
+    // not keep the key. On a first save the field still says it is not set;
+    // on a replacement the earlier value is still kept, `set` is still true,
+    // and `unsaved` is the only sign (contract, POST /api/addons/set). Either
+    // way the field stays, empty, and this line under it says why.
+    const kept = (row.settings ?? []).find((x) => x.key === key)?.set === true && !(Array.isArray(row.unsaved) && row.unsaved.includes(key));
+    if (kept) { ao.replacing.delete(rk); ao.offered.delete(rk); aoOffer(); } else ao.notes.set(rk, 'Not saved. Try again.');
+  }
+  aoDraw();
+}
+
+async function aoCheck(id) {
+  if (ao.busy.has(id)) return;
+  ao.busy.add(id);
+  aoDraw();
+  const got = await aoPost('check', { id });
+  ao.busy.delete(id);
+  const r = aoRow(id);
+  if (got.ok && got.json.state && r) { r.state = got.json.state; ao.written = ao.asked; aoTell(id); }
+  // Its computer did not answer: said beside the button. One that turns out
+  // to be away or too old is answered with that state, and the row's own
+  // line says it, so nothing more is said here.
+  else if (got.json?.code === 'addon_host_silent' && r) ao.notes.set(`${id}\n\ncheck`, `${r.computer} didn't answer. Try again.`);
+  // Failed some other way (the board's own fault, or the board not reached): the same place (designer, 19467).
+  else if (!got.ok && r) ao.notes.set(`${id}\n\ncheck`, "That didn't work. Try again.");
+  aoNote();
+  aoDraw();
+}
+
+/**
+ * Sign in, and Sign in again: the add-on's computer opens the service's own
+ * page in its browser. What comes of it is on the row, whichever way it
+ * went, so all that is said here is that the press was not taken.
+ */
+async function aoSignIn(id) {
+  const key = `${id}\n\nsignin`;
+  if (ao.busy.has(key)) return;
+  ao.busy.add(key);
+  aoDraw();
+  const got = await aoPost('signin', { id });
+  ao.busy.delete(key);
+  // The same thing going wrong again is said again.
+  ao.heard.delete(id);
+  const r = aoRow(id);
+  if (got.ok && got.json.id) aoRowIn(got.json);
+  else if (got.json?.code === 'addon_host_silent' && r) ao.notes.set(key, `${r.computer} didn't answer. Try again.`);
+  // One that turns out to be away or too old says so in its own line.
+  else if (['no_host', 'host_old'].includes(got.json?.code)) aoRead();
+  else if (!got.ok && r) ao.notes.set(key, "That didn't work. Try again.");
+  aoDraw();
+}
+
+async function aoRemove(id) {
+  if (ao.busy.has(id)) return;
+  ao.busy.add(id);
+  aoDraw();
+  const got = await aoPost('remove', { id });
+  ao.busy.delete(id);
+  if (got.ok || got.status === 404) {
+    ao.written = ao.asked;
+    ao.list = (ao.list ?? []).filter((r) => r.id !== id);
+    ao.pub.seen = false;
+    for (const k of [...ao.replacing]) if (k.startsWith(`${id}\n`)) ao.replacing.delete(k);
+    aoTell(id);
+  } else {
+    // The board removes without waiting for the computer, so only the board
+    // can fail it: said in the question's place, which stays with its buttons.
+    ao.notes.set(`${id}\n\nremove`, 'Not removed. Try again.');
+  }
+  aoNote();
+  aoDraw();
+}
+
+/** Check for updates, from a row or a refusal: the app's own check in the app, the page's in a browser. */
+function aoUpdate(btn) {
+  if (IN_APP) { askApp('settings=general&check=1'); return; }
+  if (ui.state?.update) updateAction('checknow', btn);
+}
+
+/* ---------- add-ons: the public list ---------- */
+
+/*
+ * The list is part of the screen: no press opens it (costmo, 2026-12-25).
+ * The board reads it off GitHub when this page asks, so the page asks only
+ * when somebody is looking at it: the app's tab on screen, or the browser's
+ * section unfolded and scrolled into view (aoSight). Once for each showing
+ * of Settings, never on a clock, never because Settings was opened for
+ * something else, and never by the app's page loaded ahead and hidden.
+ *
+ * It holds only what is not added. An added one is a row above, and what
+ * the list has newer for it is said there (`update` on the row).
+ */
+
+const aoOrder = (list) => [...list].sort((x, y) => String(x.name ?? '').localeCompare(String(y.name ?? ''), undefined, { sensitivity: 'base' }));
+
+/** Watch the list's place for coming into sight. The place is a new element after each opening of Settings, and is not in sight until the browser says so. */
+let aoEye = null;
+let aoEyed = null;
+function aoSight() {
+  const at = el.setBody.querySelector('#ao-more');
+  if (at === aoEyed) return;
+  aoEye ??= new IntersectionObserver((seen) => {
+    const last = seen.filter((s) => s.target === aoEyed).at(-1);
+    if (!last) return;
+    ao.inView = last.isIntersecting;
+    aoSeen();
+  });
+  if (aoEyed) aoEye.unobserve(aoEyed);
+  aoEyed = at;
+  ao.inView = false;
+  if (at) aoEye.observe(at);
+}
+/** The list is being looked at: read it, once for this showing. An open setup is left alone: it holds its own copy of what it shows. */
+function aoSeen() {
+  if (!ao.inView || !aoOnScreen() || ao.list === null || ao.pub.seen || (SETTINGS_SECTION !== 'addons' && aoFolded())) return;
+  if (ao.setup) return;
+  ao.pub.seen = true;
+  aoListRead();
+  aoHosts();
+}
+
+/** Ask the board for the list: `{ list }`, or `{ code }` when it has none to give. `held`: only the copy it has, which asks GitHub nothing. */
+async function aoListFetch({ held = false, fresh = false } = {}) {
+  try {
+    const res = await fetch(`./api/addons/list${held ? '?held=1' : fresh ? '?fresh=1' : ''}`, { cache: 'no-store' });
+    const json = await res.json().catch(() => null);
+    if (res.ok && Array.isArray(json?.list)) return { list: json.list };
+    return { code: json?.code === 'list_invalid' ? 'list_invalid' : 'list_unreachable' };
+  } catch { return { code: 'list_unreachable' }; }
+}
+function aoListPut(got) {
+  // A read that worked: a check's "Can't reach the list." is no longer so.
+  if (got.list) { ao.pub.state = 'ok'; ao.pub.failed = null; ao.pub.list = aoOrder(got.list); } else { ao.pub.state = got.code === 'list_invalid' ? 'invalid' : 'unreachable'; ao.pub.list = []; }
+}
+/** The board's own copy of the list, for a page nobody sees yet. It is not a read of it (`seen` stays false), so being seen asks as ever, and with none there is nothing to draw. */
+async function aoListHeld() {
+  const seq = ao.pub.seq;
+  const got = await aoListFetch({ held: true });
+  if (got.list && ao.pub.seq === seq) aoListPut(got);
+}
+/** Read the list. Rows that are drawn stay until the new ones come; with none, nothing is drawn for 400 ms and then the quiet spinner. */
+async function aoListRead() {
+  const p = ao.pub;
+  const seq = ++p.seq;
+  if (p.state !== 'ok') {
+    p.state = 'reading';
+    p.slow = false;
+    setTimeout(() => { if (p.seq === seq && p.state === 'reading') { p.slow = true; aoDraw(); } }, 400);
+  }
+  aoDraw();
+  const got = await aoListFetch();
+  if (p.seq !== seq) return;
+  aoListPut(got);
+  aoDraw();
+}
+/**
+ * The press of "Check now": the list past the ten minutes the board keeps
+ * it, then the installed ones, whose "Update available" comes from that
+ * read, then one draw. Cards on the screen stay through it and through a
+ * failure: only a list that was never read has the list's own states.
+ */
+const AO_CHECK_MS = { least: 400, said: 2000 };
+async function aoListCheck() {
+  const p = ao.pub;
+  if (p.check === 'reading' || ao.setup?.busy) return;
+  const had = p.state === 'ok';
+  const seq = ++p.seq;
+  // An earlier check's "Checked" would end this one's early.
+  clearTimeout(p.said);
+  p.check = 'reading';
+  p.failed = null;
+  p.seen = true;
+  if (!had) { p.state = 'reading'; p.slow = false; setTimeout(() => { if (p.seq === seq && p.state === 'reading') { p.slow = true; aoDraw(); } }, 400); }
+  ao.hold = 'ao-check';
+  aoDraw();
+  const [got] = await Promise.all([aoListFetch({ fresh: true }), new Promise((ok) => { setTimeout(ok, AO_CHECK_MS.least); })]);
+  // Something else read the list meanwhile (an add that found it gone): its answer is the newer one.
+  if (p.seq !== seq) { p.check = null; aoDraw(); return; }
+  if (got.list || !had) aoListPut(got); else p.failed = got.code;
+  p.check = got.list ? 'done' : null;
+  if (got.list) {
+    await aoRead();
+    p.said = setTimeout(() => { if (p.check === 'done') { p.check = null; aoDraw(); } }, AO_CHECK_MS.said);
+  }
+  aoHosts();
+  aoDraw();
+}
+
+/**
+ * The owner's computers, here or away, for the setup's Host and for why
+ * nothing can be added now: the board's own list names only those that can
+ * take one (`can_add`).
+ */
+async function aoHosts() {
+  try {
+    const res = await fetch('./api/floor/folders');
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !Array.isArray(json.hosts)) return;
+    ao.known = json.hosts.map((h) => ({ host_id: h.host_id, name: h.name, live: h.live === true }));
+  } catch { return; }
+  aoWatch();
+  aoDraw();
+}
+/** Every computer an add-on could be put on, by name: those that can take one now, and the rest. */
+function aoHostList() {
+  const out = new Map();
+  for (const h of ao.known ?? []) out.set(h.host_id, h.name);
+  for (const h of ao.canAdd) out.set(h.host_id, h.name);
+  return [...out].map(([host_id, name]) => ({ host_id, name }));
+}
+const aoCanTake = (hostId) => ao.canAdd.some((h) => h.host_id === hostId);
+/** Why a computer cannot take an add-on now (SPEC 4a), or null when it can. `old` names one whose line is that it needs an update. */
+function aoHostLine(hostId) {
+  if (aoCanTake(hostId)) return null;
+  const h = (ao.known ?? []).find((x) => x.host_id === hostId);
+  const name = h?.name ?? (ao.list ?? []).find((r) => r.host_id === hostId)?.computer ?? null;
+  if (!name) return ao.known === null ? { text: '', old: null } : { text: 'No computer is connected.', old: null };
+  // Here and not able to take one is a computer from before add-ons; not here is only away.
+  return h?.live ? { text: `${name} needs an update.`, old: name } : { text: `${name} isn't connected.`, old: null };
+}
+/** With no computer that can take one: a line for each over the rows. None while the page has not heard of them yet. */
+function aoCannot() {
+  if (ao.canAdd.length || ao.known === null) return [];
+  if (!ao.known.length) return [{ text: 'No computer is connected.', old: null }];
+  return ao.known.map((h) => (h.live ? { text: `${h.name} needs an update.`, old: h.name } : { text: `Waiting for ${h.name}`, old: null }));
+}
+const aoCheckLink = (id) => (IN_APP || ui.state?.update ? `<button type="button" class="al-link" id="${id}" data-ao="update">Check for updates</button>` : '');
+/** The check beside "<computer> needs an update.", only where it would update that computer (aoUpdatesThat). */
+const aoCheckFor = (line, id) => (line?.old && aoUpdatesThat({ computer: line.old }) ? aoCheckLink(id) : '');
+
+/** Everything a person gives with is held: an add is on its way. */
+const aoHeld = () => !!ao.setup?.busy;
+
+
+/** One card of the list (SPEC 2), or what came from a zip or a folder; and, opened, its setup. `i`: its place in the grid, null outside one. */
+function aoListRowHtml(e, { setup = null, details = true, i = null } = {}) {
+  const id = esc(e.id);
+  const link = details ? `<a class="ac-det" id="al-det-${id}" href="${esc(e.page ?? '')}" target="_blank" rel="noopener noreferrer">Details</a>` : '';
+  const get = !e.needs && ao.canAdd.length ? `<button type="button" class="btn" id="al-get-${id}" data-ao="al-get" data-id="${id}"${aoHeld() ? ' disabled' : ''}>Add</button>` : '';
+  const under = !setup && e.needs ? `<div class="ac-say al-under" id="al-needs-${id}"><span>Needs Orchestratinator ${esc(aoVer(e.needs))}</span>${aoCheckLink(`al-upd-${id}`)}</div>` : '';
+  return `<div class="ac al-row${setup ? ' open' : ''}" id="${details ? 'al-row' : 'ab-row'}-${id}" role="listitem"${i === null ? '' : aoAt(!!setup, i)}>
+      ${aoTopHtml(e, { id: `al-${id}`, sum: e.description ?? '', under })}
+      ${setup ? aoSetupHtml(setup, { details: link }) : aoFootHtml(link, get)}
+    </div>`;
+}
+
+/**
+ * The list, under the installed ones: its heading and search, why nothing
+ * can be added, and the cards or the list's own state. `html`, and `search`
+ * for the section's own heading, which it stands on with none installed.
+ *
+ * The cards are the featured ones. While something that is not installed is
+ * not featured the search is there, however few the cards, and finds in all
+ * of them (SPEC 2, "Featured"). An older board says nothing of it: all are.
+ */
+function aoMoreHtml(n) {
+  const p = ao.pub;
+  const s = ao.setup?.at === 'list' ? ao.setup : null;
+  const added = new Set(ao.list.map((r) => r.id));
+  // One being added this moment stays here until it is: the board's row for it may be read a beat before its answer.
+  const rest = p.list.filter((e) => !added.has(e.id) || (s?.busy && s.id === e.id)).map((e) => (s?.id === e.id ? s.k : e));
+  const gone = ao.gone ? `<div class="al-line" id="al-gone"><span>${esc(ao.gone)}</span></div>` : '';
+  // Everything in the list is installed: neither the heading nor a line.
+  if (p.state === 'ok' && !rest.length && n) return { html: `<div class="am none" id="ao-more">${gone}</div>`, search: '' };
+  const few = rest.some((e) => e.featured === false);
+  const front = rest.filter((e) => e.featured !== false || e.id === s?.id);
+  const search = p.state === 'ok' && (few || front.length > 8)
+    ? `<input class="input" type="search" id="al-q" data-ao="al-q" placeholder="${few ? 'search all add-ons…' : 'search…'}" aria-label="Search add-ons" value="${esc(p.q)}" autocomplete="off" spellcheck="false" maxlength="80">` : '';
+  let rows = '';
+  let lines = '';
+  if (p.state === 'none' || p.state === 'reading') rows = `<div class="al-state" id="al-state" data-state="reading">${p.state === 'reading' && p.slow ? '<span class="pspin" aria-hidden="true"></span>' : ''}</div>`;
+  else if (p.state !== 'ok') rows = `<div class="al-state" id="al-state" data-state="${p.state}"><span>${p.state === 'invalid' ? "Can't read the list." : "Can't reach the list."}</span><button type="button" class="btn" id="al-again" data-ao="al-again">Try again</button></div>`;
+  else if (!rest.length) rows = '<div class="al-state" id="al-state" data-state="empty"><span>The list is empty.</span></div>';
+  else {
+    const q = search ? p.q.trim().toLowerCase() : '';
+    // An open setup stays whatever is searched for: it holds what somebody typed.
+    const shown = q ? rest.filter((e) => e.id === s?.id || `${e.name ?? ''}\n${e.author?.name ?? ''}\n${e.description ?? ''}`.toLowerCase().includes(q)) : front;
+    if (shown.length) rows = aoGridHtml('al-rows', shown.map((e, i) => aoListRowHtml(e, { setup: s?.id === e.id ? s : null, i })));
+    // Every featured one installed, and others there: only the search says so.
+    else if (q) rows = '<div class="al-state" id="al-state" data-state="nomatch"><span>Nothing matches.</span></div>';
+    lines = aoCannot().map((l, i) => `<div class="al-line" id="al-cannot-${i}"><span>${esc(l.text)}</span>${aoCheckFor(l, `al-cannot-upd-${i}`)}</div>`).join('');
+  }
+  return {
+    html: `<div class="am${n ? '' : ' first'}" id="ao-more">${n ? aoHeadHtml('ao-more-h', 'More add-ons', 0, search) : ''}${lines}${gone}${rows}</div>`,
+    search: n ? '' : search,
+  };
+}
+
+/* ---------- add-ons: the setup ---------- */
+
+/*
+ * Adding is one step (costmo, 2026-12-25): Add opens the row where it
+ * stands, with what the add-on does, its computer, its settings and its
+ * floors, and one press sends all of it. Nothing is downloaded before that
+ * press. `ao.setup` is the one that is open; it stands in the list (`at:
+ * 'list'`), in the box's place for a zip or a folder ('box'), or in an
+ * added row for its update and for "Add again…" ('row').
+ *
+ * - k: what is drawn, in the board's one shape for a listed add-on and for
+ *   a file. A setup keeps its own copy, so the list being read again never
+ *   changes what somebody is agreeing to.
+ * - was: the lines already agreed to, against which "New" is marked.
+ * - vals: the plain settings as typed, by key. Drawn into the fields, so a
+ *   redraw keeps them; kept in ao.kept when something else is opened.
+ * - secrets: what was typed into a secret's field. Only here and in the
+ *   field: never in the markup, never kept, and gone with the setup.
+ * - sent: a file's own bytes as they were sent, to send again when the
+ *   board no longer holds them.
+ */
+const aoKeptKey = (s) => `${s.at}\n${s.id}`;
+
+function aoSetupOpen({ at, id, k, was = null, word = 'Add', file = null, sent = null, again = false }) {
+  aoLeave();
+  const s = { at, id, k, was, word, file, sent, again, hostId: null, vals: new Map(), secrets: new Map(), replacing: new Set(), all: false, floors: new Set(), busy: false, note: null, stop: null };
+  const r = word === 'Add' ? null : aoRow(id);
+  // Nothing is ticked beforehand on a new one: this gives somebody else's
+  // tools to agents that can act on this computer. One that is replaced
+  // has the floors it has.
+  if (r) { s.all = r.all_floors === true; s.floors = new Set(r.floors ?? []); s.hostId = r.host_id; }
+  const kept = ao.kept.get(aoKeptKey(s));
+  if (kept) { s.vals = new Map(kept.vals); s.all = kept.all; s.floors = new Set(kept.floors); if (at !== 'row') s.hostId = kept.hostId; }
+  ao.setup = s;
+  if (at !== 'row') ao.was = null; else if (ao.open !== id) ao.was = id;
+  ao.open = at === 'row' ? id : null;
+  ao.confirm = null;
+  aoSetupHost(s);
+  ao.focus = aoSetupFocus(s);
+  ao.show = 'as';
+  aoHosts();
+  aoDraw();
+}
+
+/**
+ * What is open closes, because something else is opened or the person said
+ * Cancel (`cancel`). Plain values and ticks are kept until Settings closes,
+ * except on Cancel; a secret is dropped either way, from memory and from
+ * its field.
+ */
+function aoLeave({ cancel = false } = {}) {
+  const s = ao.setup;
+  ao.again = null;
+  ao.sending = null;
+  ao.over = false;
+  if (!s) return;
+  if (cancel) ao.kept.delete(aoKeptKey(s)); else ao.kept.set(aoKeptKey(s), { vals: new Map(s.vals), all: s.all, floors: new Set(s.floors), hostId: s.hostId });
+  for (const i of el.setBody.querySelectorAll('#as input[type="password"]')) i.value = '';
+  s.secrets.clear();
+  s.stop?.abort();
+  ao.setup = null;
+}
+
+/** Cancel, or Escape: the setup or the row's box closes, and the control that opened it has the focus. */
+function aoCancel() {
+  const s = ao.setup;
+  const back = s?.at === 'list' ? `al-get-${s.id}` : s?.at === 'box' ? 'ao-zip' : [`ao-update-${s?.id}`, `ao-again-${s?.id ?? ao.again}`];
+  const busy = !!s?.busy;
+  const id = s?.at === 'row' ? s.id : ao.again;
+  aoLeave({ cancel: true });
+  // Everything is back where it was: a card its Update or "Add again…" opened is closed.
+  if (id && ao.was === id) ao.open = null;
+  ao.was = null;
+  ao.focus = back;
+  aoDraw();
+  // Stopped while it was being added: whether it was is the board's word, so its rows are read.
+  if (busy) aoRead();
+}
+
+/** The computer a setup is for. Chosen once, and then the person's: it does not change under what they are agreeing to when a computer comes or goes. */
+function aoSetupHost(s) {
+  s.hostId ??= (ao.canAdd.find((h) => aoThisComputer(h.name, h.host_id)) ?? ao.canAdd[0] ?? ao.known?.[0])?.host_id ?? null;
+  return s.hostId;
+}
+/** An update goes to the computer the add-on is on, and so does what is added again: nothing to choose. */
+const aoSetupHosts = (s) => (s.at === 'row' ? [] : aoHostList());
+/** The settings a setup draws: all of them; for an update, those the new version adds. */
+function aoSetupSettings(s) {
+  if (s.word !== 'Update') return s.k.settings ?? [];
+  const had = new Set((aoRow(s.id)?.settings ?? []).map((x) => x.key));
+  return (s.k.settings ?? []).filter((x) => !had.has(x.key));
+}
+const aoSetupFloored = (s) => s.word !== 'Update' && (s.k.asks_floors ?? aoFloored(s.k)) === true;
+/** Whether the Floors list is drawn: with one floor it is not, and that floor is used (SPEC 2a), unless it is one the add-on stays off (2e). */
+const aoSetupChooses = (s) => { const all = aoBoardFloors(); return aoSetupFloored(s) && (all.length >= 2 || (all.length === 1 && aoShared(s.k).has(all[0].id))); };
+/** What is sent for floors: undefined for nothing to say, null while there are floors to choose and none is ticked. */
+function aoSetupFloors(s) {
+  if (!aoSetupFloored(s)) return undefined;
+  const all = aoBoardFloors();
+  if (s.all) return 'all';
+  // The ones it has that this list does not show (a floor put away) stay as they are.
+  const shared = aoShared(s.k);
+  const live = all.filter((f) => s.floors.has(f.id) && !shared.has(f.id));
+  if (all.length < 2 && !all.some((f) => shared.has(f.id))) {
+    if (s.word !== 'Add' && live.length === all.length) return undefined;
+    return all.map((f) => f.id);
+  }
+  return live.length ? [...s.floors].filter((f) => live.some((x) => x.id === f) || s.word !== 'Add') : null;
+}
+/** A plain setting's value as the setup has it: what was typed, else what the board says. */
+const aoSetupVal = (s, f) => (s.vals.has(f.key) ? s.vals.get(f.key) : f.value);
+/** Whether a setting has nothing in it yet. */
+function aoSetupEmpty(s, f) {
+  if (f.sensitive) return !(s.secrets.get(f.key) || (f.set && !s.replacing.has(f.key)));
+  const v = aoSetupVal(s, f);
+  return v === null || v === undefined || v === '';
+}
+/** What is sent for settings: only what was typed, each as /set takes it. An empty one that was never filled in is not sent. */
+function aoSetupValues(s) {
+  const out = {};
+  for (const f of aoSetupSettings(s)) {
+    if (f.sensitive) { const v = s.secrets.get(f.key); if (v && !(f.set && !s.replacing.has(f.key))) out[f.key] = v; continue; }
+    if (!s.vals.has(f.key)) continue;
+    const v = s.vals.get(f.key);
+    const n = f.type === 'number' ? (String(v ?? '').trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v)) : v === '' ? null : v;
+    if (n === null && !f.set && (f.value === null || f.value === undefined)) continue;
+    out[f.key] = n;
+  }
+  return out;
+}
+
+/** Whether its one press signs in too: a new one of that kind, or an update that makes it one. What is only replaced keeps the sign-in it has, or says "Not signed in". */
+const aoSetupSigns = (s) => s.k.signin === true && aoCanSign() && (s.word === 'Add' || (s.word === 'Update' && !aoRow(s.id)?.signin));
+/** Where the focus goes when a setup opens: the first empty required setting, else the first floor, else its button (SPEC 2a). */
+function aoSetupFocus(s) {
+  const need = aoSetupSettings(s).find((f) => f.required && aoSetupEmpty(s, f));
+  if (need) return `as-in-${need.key}`;
+  if (aoSetupChooses(s)) { const shared = aoShared(s.k), i = aoBoardFloors().findIndex((f) => !shared.has(f.id)); return s.all || i < 0 ? 'as-fl-all' : `as-fl-${i}`; }
+  return 'as-add';
+}
+
+/** One setting in a setup: the row's own field, with no Save, because Add saves it. */
+function aoSetupField(s, f) {
+  const key = esc(f.key);
+  const held = s.busy ? ' disabled' : '';
+  const tip = f.description ? ` title="${esc(f.description)}"` : '';
+  let ctl;
+  if (f.sensitive && f.set && !s.replacing.has(f.key)) {
+    ctl = `<span class="muted ao-saved" id="as-saved-${key}">Saved</span><button type="button" class="btn" id="as-rep-${key}" data-ao="su-replace" data-key="${key}"${held}>Replace</button>`;
+  } else if (f.sensitive) {
+    ctl = `<input class="input" type="password" id="as-in-${key}" data-ao="su-secret" data-typed data-key="${key}" autocomplete="off" spellcheck="false" aria-label="${esc(f.title)}"${tip}${f.required ? '' : ' placeholder="Optional"'}${held}>${f.set ? `<button type="button" class="ibtn" id="as-no-${key}" data-ao="su-keep" data-key="${key}" title="Cancel" aria-label="Cancel"${held}>${ICON.close}</button>` : ''}`;
+  }
+  const help = aoHelpHtml(f, `as-help-${key}`);
+  const as = { fid: `as-in-${key}`, at: `data-key="${key}"`, pre: 'su-', value: aoSetupVal(s, f), held };
+  if (f.type === 'boolean') return `<div class="ao-f" id="as-f-${key}">${aoYesHtml(f, as)}${help ? `<div>${help}</div>` : ''}</div>`;
+  ctl ??= aoPlainHtml(f, as);
+  return `<div class="ao-f" id="as-f-${key}"><label for="as-in-${key}"${tip}>${esc(f.title)}</label><div><div class="ao-c">${ctl}</div>${help}</div></div>`;
+}
+
+/**
+ * The setup, inside the opened card: what it does, its computer and its
+ * floors at the left, its settings at the right, then the version, Cancel
+ * and Add (SPEC 1, 2a). In a card of the list, and in the box's place,
+ * that last line is the card's foot; in an installed one the foot stays
+ * where it was, and the line is the last inside.
+ */
+function aoSetupHtml(s, { details = '' } = {}) {
+  const k = s.k;
+  const hostId = aoSetupHost(s);
+  const hosts = aoSetupHosts(s);
+  const name = aoHostList().find((h) => h.host_id === hostId)?.name ?? aoRow(s.id)?.computer ?? null;
+  const cannot = aoHostLine(hostId);
+  const held = s.busy ? ' disabled' : '';
+  const line = (l, id, cls = 'as-say') => (l?.text ? `<div class="${cls}" id="${id}"><span>${esc(l.text)}</span>${l.update ? aoCheckLink(`${id}-upd`) : aoCheckFor(l, `${id}-upd`)}</div>` : '');
+  const two = aoTwoHtml({
+    does: `<div class="ao-f" id="as-does"><span class="l">What it does</span>${aoDoesHtml(k.says, name, hostId, s.was)}</div>`,
+    host: hosts.length > 1 ? `<div class="ao-f" id="as-f--host"><label for="as-host">Host</label><div><div class="ao-c"><select class="input" id="as-host" data-ao="su-host"${held}>
+      ${hosts.map((h) => `<option value="${esc(h.host_id)}"${h.host_id === hostId ? ' selected' : ''}>${esc(h.name)}</option>`).join('')}
+    </select></div>${cannot && !s.busy ? line(cannot, 'as-cannot', 'as-under') : ''}</div></div>` : '',
+    floors: aoSetupChooses(s) ? `<div class="ao-f" id="as-f--floors"><span class="l">Floors</span>${aoFloorsHtml({ what: 'su', all: s.all, ticked: s.floors, held: s.busy, shared: aoShared(k), name: k.name })}</div>` : '',
+    settings: aoSetupSettings(s).map((f) => aoSetupField(s, f)).join(''),
+  });
+  const none = aoSetupFloors(s) === null;
+  const say = s.note ? line(s.note, 'as-note') : hosts.length < 2 && cannot && !s.busy ? line(cannot, 'as-cannot') : '';
+  const ver = `<span id="as-ver">${esc(k.version ?? '')}${s.at === 'box' && k.replaces ? ` · replaces ${esc(k.replaces.version ?? '')}` : ''}</span>`;
+  const ctl = `<button type="button" class="btn" id="as-cancel" data-ao="su-cancel">Cancel</button><button type="button" class="btn primary" id="as-add" data-ao="su-add"${s.busy || none || cannot ? ' disabled' : ''}>${s.busy ? 'Adding…' : none ? 'Choose a floor' : `${esc(s.word)}${aoSetupSigns(s) ? ` and sign in${esc(aoOn(name, hostId))}` : ''}`}</button>`;
+  if (s.at === 'row') return `<div class="as" id="as" data-setup="row">${two}${say}<div class="ac-end" id="as-ft">${ver}<span class="sp"></span>${ctl}</div></div>`;
+  return `<div class="as" id="as" data-setup="${esc(s.at)}"><div class="ac-in">${two}${say}</div>${aoFootHtml(`<span class="ac-ln">${ver}${details}</span>`, ctl, ' id="as-ft"')}</div>`;
+}
+
+/**
+ * Why something was not added, in the one line the SPEC gives each cause
+ * (2a and 4a), with the computer's own name. `file`: it came from a zip or
+ * a folder and not from the list.
+ */
+function aoSays(json, { name = '', computer = null, file = false } = {}) {
+  const code = json?.code;
+  const c = json?.computer ?? computer;
+  if (code === 'list_unreachable') return { text: json.computer ? `${json.computer} couldn't download it. Try again.` : "Can't reach the list." };
+  if (code === 'list_invalid') return { text: "Can't read the list." };
+  if (code === 'list_mismatch') return { text: "The download doesn't match the list, so it wasn't added." };
+  if (code === 'list_gone') return { text: `${name} is no longer in the list.` };
+  if (code === 'addon_none') return { text: "That isn't an add-on." };
+  if (code === 'addon_invalid') return { text: json.detail ? `That add-on can't be read: ${String(json.detail).replace(/\.\s*$/, '')}.` : "That add-on can't be read." };
+  // One file of it, by its name; with none named it is the whole that is too big (SPEC 2b).
+  if (code === 'too_large') return { text: json.file ? `${json.file} is too big. 4 MB at most.` : 'Too big. 13 MB at most.' };
+  if (code === 'addon_many') return { text: 'One at a time.' };
+  if (code === 'addon_other') return { text: "That's a different add-on." };
+  if (code === 'addon_needs_board') return { text: `${json.name ?? name} needs Orchestratinator ${aoVer(json.needs)} or later.`, update: true };
+  if (code === 'addon_name_taken') return { text: `An add-on called ${json.name ?? name} is already added.` };
+  if (file && (code === 'addon_changed' || code === 'file_gone')) return { text: "That didn't work. Choose it again." };
+  if (c && code === 'addon_host_silent') return { text: `${c} didn't answer. Try again.` };
+  if (c && code === 'no_host') return { text: `${c} isn't connected.` };
+  if (c && code === 'host_old') return { text: `${c} needs an update.`, old: c };
+  if (c && code === 'addon_host_cannot') return { text: `${c} can't run add-ons.` };
+  return { text: "That didn't work. Try again." };
+}
+
+/** Add, Replace or Update in a setup: one request with all of it, and one answer. */
+async function aoSetupGo() {
+  const s = ao.setup;
+  if (!s || s.busy) return;
+  const floors = aoSetupFloors(s);
+  if (floors === null || aoHostLine(s.hostId)) return;
+  s.busy = true;
+  s.note = null;
+  s.stop = new AbortController();
+  const signal = s.stop.signal;
+  aoDraw();
+  // Built for each send and never kept: the secrets are in it.
+  const send = () => {
+    const settings = aoSetupValues(s);
+    return aoPost('add', {
+      host_id: s.hostId, ...(s.file === null ? { list: s.id, sha256: s.k.sha256 } : { file: s.file, ...(s.again ? { again: true } : {}) }),
+      ...(floors === undefined ? {} : { floors }), ...(Object.keys(settings).length ? { settings } : {}), ...(aoSetupSigns(s) ? { signin: true } : {}),
+    }, { signal });
+  };
+  const mine = () => ao.setup === s;
+  let got = await send();
+  if (!mine()) return;
+  // The board let the file go (an hour, or a restart): sent again by itself, once.
+  if (got.json?.code === 'file_gone' && s.sent) {
+    const re = await aoFileSend(s.sent, { again: s.again ? s.id : null, signal });
+    if (!mine()) return;
+    if (re.ok && re.json.file) { s.file = re.json.file; got = await send(); if (!mine()) return; }
+  }
+  s.busy = false;
+  s.stop = null;
+  if (got.ok && got.json.id) { aoSetupDone(s, got.json, floors); return; }
+  const code = got.json?.code;
+  if (code === 'list_changed' && got.json.entry) {
+    // The list moved on. Nothing was added: drawn again from the new entry,
+    // with "New" on what was not there, all that was typed and ticked kept,
+    // and Add to press.
+    const e = got.json.entry;
+    const shown = new Set((s.k.says ?? []).flatMap(aoAsked));
+    s.was = s.at === 'row' ? (aoRow(s.id)?.says ?? []).filter((x) => shown.has(aoAsked(x)[0])).map((x) => (x.everyday ? { ...x, everyday: x.everyday.filter((t) => shown.has(`everyday:${t}`)) } : x)) : s.k.says ?? [];
+    s.k = e;
+    ao.pub.list = ao.pub.list.map((x) => (x.id === e.id ? e : x));
+    ao.show = 'as';
+  } else if (code === 'list_gone' && s.at === 'list') {
+    aoLeave({ cancel: true });
+    ao.pub.list = ao.pub.list.filter((x) => x.id !== s.id);
+    ao.gone = aoSays(got.json, { name: s.k.name }).text;
+    aoListRead();
+  } else {
+    s.note = aoSays(got.json, { name: s.k.name, computer: aoHostList().find((h) => h.host_id === s.hostId)?.name ?? aoRow(s.id)?.computer ?? null, file: s.file !== null });
+    ao.show = 'as-ft';
+    // A floor that is gone: the ticks are drawn again from the board's floors.
+    if (code === 'bad_request' && got.json.field === 'floors') tick();
+    // One that turned out to be away, too old or taken: the page's own copy of who can take one is behind.
+    aoRead();
+    aoHosts();
+  }
+  aoDraw();
+}
+
+/**
+ * It is added. A new one is the last of the added ones, on and closed, in
+ * sight and with the focus: there is nothing left to set up. It opens by
+ * itself only for a key it needs or one that is refused, which may be known
+ * now or a few seconds from now (aoFresh). An installed one stays as it
+ * was before its setup, open or closed.
+ */
+function aoSetupDone(s, row, floors) {
+  aoLeave({ cancel: true });
+  aoRowIn(row);
+  ao.confirm = null;
+  ao.open = s.at === 'row' && ao.was !== row.id ? row.id : null;
+  ao.was = null;
+  ao.focus = `ao-press-${row.id}`;
+  ao.show = `ao-${row.id}`;
+  // The computer added it and would not keep a key: said under that field, as a Save that was not taken.
+  for (const key of Array.isArray(row.unsaved) ? row.unsaved : []) ao.notes.set(`${row.id}\n${key}`, 'Not saved. Try again.');
+  ao.fresh = row.id;
+  aoFresh();
+  aoDraw();
+  // A replaced one keeps its floors on the board whatever an add says of
+  // them, so ticks that were changed in its setup are set as a row's are.
+  if (floors !== undefined && (floors === 'all' ? !row.all_floors : row.all_floors || [...floors].sort().join('\n') !== [...(row.floors ?? [])].sort().join('\n'))) aoSet(row.id, { floors }, (x) => { x.all_floors = floors === 'all'; if (floors !== 'all') x.floors = floors; });
+  aoRead();
+}
+/** The add-on just added, until its computer has said how it is: opened, with the field its state names focused, when that is a missing or a refused key. */
+function aoFresh() {
+  const r = ao.fresh ? aoRow(ao.fresh) : null;
+  const code = r?.state?.code;
+  if (code === 'checking') return;
+  ao.fresh = null;
+  if (!r || !['needs_setting', 'refused'].includes(code)) return;
+  if (ao.setup || ao.again || (ao.open && ao.open !== r.id)) return;
+  ao.open = r.id;
+  aoOffer();
+  // The person may have gone on to something else while it was being checked.
+  const on = document.activeElement;
+  if (!on || on === document.body || on === el.setDlg || on.id === `ao-press-${r.id}` || on.id.startsWith('as-')) ao.focus = aoFieldFor(r) ?? ao.focus;
+}
+
+/** A row the board has just added or replaced takes its place in Settings, and the other windows are told. */
+function aoRowIn(row) {
+  ao.written = ao.asked;
+  const at = (ao.list ?? []).findIndex((r) => r.id === row.id);
+  if (at >= 0) ao.list[at] = row; else ao.list = [...(ao.list ?? []), row];
+  // Its first check keeps the line it had for a second (aoLine), and
+  // "Update available" is no longer true of it.
+  if (ao.line.get(row.id)?.text === 'Update available') ao.line.set(row.id, aoLine({ ...row, state: { code: 'ok' } }));
+  aoTell(row.id);
+  aoNote();
+}
+
+/* ---------- add-ons: a zip or a folder ---------- */
+
+/*
+ * One box takes either, dropped or chosen, from the computer the person is
+ * sitting at (SPEC 2b). A zip goes to the board whole. Of a folder the page
+ * reads addon.json, then the files it names, and sends only those: a folder
+ * somebody works in holds node_modules and more. What cannot be taken is
+ * one line under the box.
+ *
+ * There is one box at a time, so a drop has one meaning: with "Add again…"
+ * open it is the box in that row, and while a file's own setup stands in
+ * the box's place there is none and a drop does nothing.
+ */
+/** The most one file of an add-on may be, its connector or its view. */
+const AO_FILE_MOST = 4 * 1024 * 1024;
+// The most the board takes of a request. A zip is held to this and not to the 4 MB: one of a whole repository has more in it than the add-on, and the board counts only that.
+const AO_ZIP_MOST = 13 * 1024 * 1024;
+const AO_FILE_SKIP = new Set(['__MACOSX', '.DS_Store', 'Thumbs.db', 'desktop.ini']);
+/** Whether a box is on the screen to take something: at the foot, or in the row whose "Add again…" is open. */
+const aoBoxThere = () => ao.list !== null && !aoGuest() && !(ao.setup && (ao.setup.at === 'box' || ao.setup.again));
+const aoBoxHeld = () => aoHeld() || ao.sending !== null;
+
+function aoBoxHtml() {
+  const held = aoBoxHeld() ? ' disabled' : '';
+  return `<div class="ad${ao.over ? ' over' : ''}" id="ao-box"><span>Drop an add-on's zip or folder here</span><button type="button" class="btn" id="ao-zip" data-ao="zip"${held}>Choose zip…</button><button type="button" class="btn" id="ao-folder" data-ao="folder"${held}>Choose folder…</button></div>
+    ${ao.box ? `<div class="ao-refusal" id="ao-refusal"><span>${esc(ao.box.text)}</span>${ao.box.update ? aoCheckLink('ao-refusal-upd') : ''}</div>` : ''}`;
+}
+
+/** Send what was given to the board, which reads it and keeps it for the add. */
+async function aoFileSend(sent, { again = null, signal } = {}) {
+  try {
+    const res = await fetch(`./api/addons/file${again ? `?again=${encodeURIComponent(again)}` : ''}`, { method: 'POST', headers: { 'content-type': sent.type }, body: sent.body, signal });
+    return { ok: res.ok, status: res.status, json: await res.json().catch(() => ({})) };
+  } catch { return { ok: false, status: 0, json: {} }; }
+}
+
+/**
+ * Something was given: `read` makes what is sent of it, or the reason it
+ * cannot be. Its setup opens in the box's place. Nothing that is open
+ * closes until then, so a wrong file costs nobody what they typed.
+ */
+async function aoGiven(read) {
+  if (!aoBoxThere() || aoBoxHeld()) return;
+  const mark = ao.sending = {};
+  const again = ao.again;
+  ao.box = null;
+  aoDraw();
+  const mine = () => ao.sending === mark;
+  let refused = null;
+  let json = null;
+  const sent = await read().catch(() => ({ code: 'addon_changed' }));
+  if (!mine()) return;
+  if (sent.code) refused = sent;
+  else {
+    const got = await aoFileSend(sent, { again });
+    if (!mine()) return;
+    if (got.ok && got.json.id) json = got.json; else refused = got.status === 413 ? { code: 'too_large', file: got.json?.file } : got.json;
+  }
+  ao.sending = null;
+  if (!json) {
+    ao.box = aoSays(refused, { file: true });
+    ao.show = ao.again ? `ao-body-${ao.again}` : 'ao-foot';
+    aoDraw();
+    return;
+  }
+  const r = json.replaces ? aoRow(json.id) : null;
+  aoSetupOpen({ at: again ? 'row' : 'box', id: json.id, k: json, was: json.replaces ? r?.says ?? json.replaces.says ?? [] : null, word: json.replaces ? 'Replace' : 'Add', file: json.file, sent, again: !!again });
+}
+
+/** A zip, whole. Too big is said before a byte of it is read, and what is no zip is not sent. */
+async function aoZipOf(file) {
+  if (file.size > AO_ZIP_MOST) return { code: 'too_large' };
+  const bytes = await file.arrayBuffer();
+  if (String.fromCharCode(...new Uint8Array(bytes, 0, Math.min(2, bytes.byteLength))) !== 'PK') return { code: 'addon_none' };
+  return { type: 'application/zip', body: new Blob([bytes]) };
+}
+
+const aoBase64 = (file) => new Promise((res, rej) => {
+  const r = new FileReader();
+  r.onload = () => res(String(r.result).replace(/^[^,]*,/, ''));
+  r.onerror = () => rej(r.error);
+  r.readAsDataURL(file);
+});
+/**
+ * A folder: `kids()` lists it, each `{ name, dir, file(), kids() }`. With no
+ * addon.json at its top and one folder in it, that folder is taken, as a
+ * zip's is.
+ */
+async function aoFolderOf(kids) {
+  const list = async (from) => (await from()).filter((k) => !AO_FILE_SKIP.has(k.name));
+  let here = await list(kids);
+  const top = (l) => l.find((k) => !k.dir && k.name === 'addon.json');
+  if (!top(here) && here.length === 1 && here[0].dir) here = await list(here[0].kids);
+  if (!top(here)) return { code: 'addon_none' };
+  const first = await top(here).file();
+  if (first.size > AO_FILE_MOST) return { code: 'too_large', file: first.name };
+  let man = null;
+  try { man = JSON.parse(await first.text()); } catch { /* the board says what is wrong with it */ }
+  const names = new Set([man?.icon, man?.server?.entry_point, man?.view?.entry_point].filter((n) => typeof n === 'string' && n !== 'addon.json'));
+  const files = [first];
+  for (const k of here) if (!k.dir && names.has(k.name)) files.push(await k.file());
+  const big = files.find((f) => f.size > AO_FILE_MOST);
+  if (big) return { code: 'too_large', file: big.name };
+  const out = {};
+  for (const f of files) out[f.name] = await aoBase64(f);
+  return { type: 'application/json', body: JSON.stringify({ files: out }) };
+}
+/** A dropped folder. `readEntries` gives a hundred at a time, and an empty answer is the end. */
+const aoDirKids = (dir) => async () => {
+  const reader = dir.createReader();
+  const all = [];
+  for (;;) {
+    const some = await new Promise((res, rej) => reader.readEntries(res, rej));
+    if (!some.length) break;
+    all.push(...some);
+  }
+  return all.map((e) => ({ name: e.name, dir: e.isDirectory, file: () => new Promise((res, rej) => e.file(res, rej)), kids: e.isDirectory ? aoDirKids(e) : null }));
+};
+/** A chosen folder: a flat list of files, each with its path from the folder's own name down. */
+const aoListKids = (files, depth = 1) => async () => {
+  const out = new Map();
+  for (const f of files) {
+    const parts = String(f.webkitRelativePath || f.name).split('/');
+    const name = parts[depth] ?? null;
+    if (name === null) continue;
+    if (parts.length === depth + 1) out.set(name, { name, dir: false, file: async () => f });
+    else if (!out.has(name)) out.set(name, { name, dir: true, kids: aoListKids(files.filter((x) => String(x.webkitRelativePath).split('/')[depth] === name), depth + 1) });
+  }
+  return [...out.values()];
+};
+
+/** The two choosers. Not in the section, which is drawn again every second: one of them may be open on the person's screen for minutes. */
+const aoChoosers = Object.fromEntries(['zip', 'folder'].map((what) => {
+  const i = document.createElement('input');
+  i.type = 'file';
+  i.id = `ao-choose-${what}`;
+  i.hidden = true;
+  if (what === 'folder') i.webkitdirectory = true; else i.accept = '.zip,application/zip';
+  i.addEventListener('change', () => {
+    const files = [...i.files];
+    // Emptied, so that the same file chosen again is a change too.
+    i.value = '';
+    if (files.length) aoGiven(() => (what === 'folder' ? aoFolderOf(aoListKids(files)) : aoZipOf(files[0])));
+  });
+  el.setBody.after(i);
+  return [what, i];
+}));
+
+const aoHasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+/** Whether something let go here is given to the box: anywhere on the app's tab, and anywhere in the section in a browser. */
+function aoDropCounts(e) {
+  if (!aoOnScreen() || !aoBoxThere() || aoBoxHeld()) return false;
+  if (SETTINGS_SECTION === 'addons') return true;
+  const at = e.target instanceof Element ? e.target : e.target?.parentElement;
+  return !aoFolded() && !!at?.closest('#set-addons');
+}
+function aoOver(on) { if (ao.over !== on) { ao.over = on; aoDraw(); } }
+// Heard before the floor's own (floor.js), and only with Settings on
+// screen. A file let go on a page is opened by the browser in its place, so
+// both events are always answered here, whether or not the drop counts.
+document.addEventListener('dragover', (e) => {
+  if (!(SETTINGS_PAGE || el.setDlg.open) || !aoHasFiles(e)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const counts = aoDropCounts(e);
+  e.dataTransfer.dropEffect = counts ? 'copy' : 'none';
+  aoOver(counts);
+}, true);
+document.addEventListener('dragleave', (e) => { if (ao.over && !e.relatedTarget) aoOver(false); }, true);
+document.addEventListener('drop', (e) => {
+  if (!(SETTINGS_PAGE || el.setDlg.open) || !aoHasFiles(e)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const counts = aoDropCounts(e);
+  aoOver(false);
+  if (!counts) return;
+  aoHush();
+  // Read now: a drop's items are gone once its event has been handled.
+  const given = [...e.dataTransfer.items].filter((i) => i.kind === 'file').map((i) => ({ entry: i.webkitGetAsEntry?.() ?? null, file: i.getAsFile() }));
+  if (!given.length) return;
+  if (given.length > 1) { aoGiven(async () => ({ code: 'addon_many' })); return; }
+  const { entry, file } = given[0];
+  aoGiven(() => (entry?.isDirectory ? aoFolderOf(aoDirKids(entry)) : aoZipOf(file)));
+}, true);
+
+/* ---------- add-ons: an update, and one whose files are missing ---------- */
+
+/**
+ * Whether a newer version asks for something the added one did not: a line
+ * in what it does, or a site. Then its setup is drawn; otherwise the press
+ * on Update is the yes (costmo, 2026-12-24: "Update right away"). Something
+ * taken away is not a reason to ask, nor is a new setting it needs: the row
+ * says so afterwards (designer, 19529).
+ */
+function aoAsksMore(r, e) {
+  if (r.listed !== true || !Array.isArray(r.says) || !Array.isArray(e.says)) return true;
+  const had = new Set(r.says.flatMap(aoAsked));
+  return e.says.flatMap(aoAsked).some((k) => !had.has(k));
+}
+
+/**
+ * Update, in a card's foot: its computer downloads it, and it is updated
+ * there and then, with the card left as it was, open or closed. One that
+ * asks for more has its setup drawn in its card, with Update in place of Add.
+ *
+ * `again`: "Add again…" on one from the list whose files are gone. Always
+ * the setup: Replace for the version it had, Update when the list has a
+ * newer one by now.
+ */
+async function aoUpdateTo(id, { again = false } = {}) {
+  const r = aoRow(id);
+  if (!r || ao.updating || aoHeld()) return;
+  if (r.update) ao.updateWas.set(id, r.update); else if (again) ao.updateWas.delete(id);
+  ao.updating = id;
+  aoDraw();
+  const mine = () => ao.updating === id;
+  let refused = null;
+  let e = ao.pub.state === 'ok' && !again ? ao.pub.list.find((x) => x.id === id && x.version === r.update) ?? null : null;
+  if (!e) {
+    const got = await aoListFetch();
+    if (!mine()) return;
+    if (got.list) { aoListPut(got); e = got.list.find((x) => x.id === id) ?? null; if (!e) refused = { code: 'list_gone' }; } else refused = { code: got.code };
+  }
+  for (let twice = false; e && !again && !aoAsksMore(r, e); twice = true) {
+    const got = await aoPost('add', { host_id: r.host_id, list: id, sha256: e.sha256 });
+    if (!mine()) return;
+    if (got.ok && got.json.id) {
+      ao.updating = null;
+      aoRowIn(got.json);
+      // The button that was pressed is gone, so its row has the focus,
+      // unless the person has gone on to another control meanwhile.
+      const on = document.activeElement;
+      if ((!on || on === document.body || on === el.setDlg || on.id === `ao-update-${id}`)) ao.focus = `ao-press-${id}`;
+      aoDraw();
+      aoRead();
+      return;
+    }
+    // The list moved on since it was read: what it has now is held to the same test, once.
+    e = got.json?.code === 'list_changed' && !twice ? got.json.entry ?? null : null;
+    if (!e) refused = got.json;
+  }
+  ao.updating = null;
+  if (e) {
+    // Settings was closed meanwhile, or something else was opened: nothing is opened over it.
+    if (aoOnScreen() && (!ao.open || ao.open === id) && !ao.setup && !ao.again) {
+      const newer = !again || e.version !== r.version;
+      ao.hold = `ao-${id}`;
+      aoSetupOpen({ at: 'row', id, k: e, was: r.says ?? [], word: newer ? 'Update' : 'Replace', again: false });
+    }
+  } else {
+    ao.notes.set(`${id}\n\nupdate`, aoSays(refused, { name: r.name, computer: r.computer }).text);
+    // The board may have let its copy of the list go: the row is read as it is now.
+    aoRead();
+  }
+  aoDraw();
+}
+
+/* ---------- add-ons: what a press does ---------- */
+
+/** What was said of something not taken is gone at the next press or drop (SPEC 2, 4a). */
+function aoHush() {
+  // How a sign-in went wrong is on the row until the next one: here it is put away as any other line is.
+  const wrong = (ao.list ?? []).filter((r) => r.signin_error && ao.heard.get(r.id) !== JSON.stringify(r.signin_error));
+  for (const r of wrong) ao.heard.set(r.id, JSON.stringify(r.signin_error));
+  if (!wrong.length && !ao.notes.size && !ao.gone && !ao.pub.failed && !ao.box && !ao.setup?.note) return;
+  ao.notes.clear();
+  ao.gone = null;
+  ao.pub.failed = null;
+  ao.box = null;
+  if (ao.setup) ao.setup.note = null;
+  aoDraw();
+}
+
+function aoClick(e) {
+  aoHush();
+  const b = e.target.closest('[data-ao]');
+  if (!b || b.disabled) return;
+  const d = b.dataset;
+  const s = ao.setup;
+  switch (d.ao) {
+    case 'fold': {
+      try { localStorage.setItem(AO_FOLD_KEY, aoFolded() ? '0' : '1'); } catch { /* this draw still follows it */ }
+      aoDraw();
+      break;
+    }
+    case 'toggle':
+      aoLeave();
+      ao.open = ao.open === d.id ? null : d.id;
+      ao.was = null;
+      ao.confirm = null;
+      ao.hold = b.id;
+      // Opened by the person: they came for this add-on, so the field its state names has the focus (SPEC 4).
+      aoOffer();
+      if (ao.open) ao.focus = aoFieldFor(aoRow(ao.open));
+      aoDraw();
+      break;
+    case 'replace':
+      ao.replacing.add(`${d.id}\n${d.key}`);
+      ao.focus = `ao-in-${d.id}-${d.key}`;
+      aoDraw();
+      break;
+    case 'secret-save': aoSecretSave(d.id, d.key); break;
+    case 'secret-cancel':
+      ao.replacing.delete(`${d.id}\n${d.key}`);
+      { const i = document.getElementById(`ao-in-${d.id}-${d.key}`); if (i) i.value = ''; }
+      ao.focus = `ao-rep-${d.id}-${d.key}`;
+      aoDraw();
+      break;
+    case 'remove': ao.confirm = d.id; ao.focus = `ao-rm-no-${d.id}`; aoDraw(); break;
+    case 'remove-no': ao.confirm = null; ao.focus = `ao-rm-${d.id}`; aoDraw(); break;
+    case 'remove-yes': aoRemove(d.id); break;
+    case 'check': aoCheck(d.id); break;
+    case 'signin': aoSignIn(d.id); break;
+    case 'update': aoUpdate(b); break;
+    case 'update-to': aoUpdateTo(d.id); break;
+    case 'again-list': aoUpdateTo(d.id, { again: true }); break;
+    // "Add again…" on one that came from a file: the inside of its card becomes the box.
+    case 'again':
+      aoLeave();
+      if (ao.open !== d.id) ao.was = d.id;
+      ao.open = ao.again = d.id;
+      ao.confirm = null;
+      ao.focus = 'ao-zip';
+      aoDraw();
+      break;
+    case 'al-get': {
+      const it = ao.pub.list.find((x) => x.id === d.id);
+      if (!it) break;
+      ao.hold = `al-row-${it.id}`;
+      aoSetupOpen({ at: 'list', id: it.id, k: it });
+      break;
+    }
+    case 'al-again': aoListRead(); aoHosts(); break;
+    case 'al-check': aoListCheck(); break;
+    // The chooser is opened here, in the press itself: a browser opens one for nothing else.
+    case 'zip': case 'folder': if (aoBoxThere() && !aoBoxHeld()) aoChoosers[d.ao].click(); break;
+    case 'su-cancel': aoCancel(); break;
+    case 'su-add': aoSetupGo(); break;
+    case 'su-replace': if (s) { s.replacing.add(d.key); ao.focus = `as-in-${d.key}`; aoDraw(); } break;
+    case 'su-keep': if (s) { s.replacing.delete(d.key); s.secrets.delete(d.key); ao.focus = `as-rep-${d.key}`; aoDraw(); } break;
+    default: break;
+  }
+}
+
+function aoChange(e) {
+  const t = e.target.closest?.('[data-ao]');
+  if (!t) return;
+  const s = ao.setup;
+  switch (t.dataset.ao) {
+    // Drawn at once and sent; the board's answer is the row as it now is.
+    case 'on': aoSet(t.dataset.id, { on: t.checked }, (r) => { r.on = t.checked; }); break;
+    case 'row-all': case 'row-floor': aoFloorChange(t); break;
+    case 'bool': case 'choice': case 'text': case 'number': aoFieldChange(t); break;
+    case 'su-all': if (s) { s.all = t.checked; aoDraw(); } break;
+    case 'su-floor': if (s) { if (t.checked) s.floors.add(t.dataset.floor); else s.floors.delete(t.dataset.floor); aoDraw(); } break;
+    case 'su-host': if (s) { s.hostId = t.value; aoDraw(); } break;
+    case 'su-bool': if (s) s.vals.set(t.dataset.key, t.checked); break;
+    case 'su-choice': if (s) s.vals.set(t.dataset.key, t.value); break;
+    default: break;
+  }
+}
+
+// A secret's field: Return saves it, and on Replace Escape puts "Saved"
+// back. Escape is kept from the dialog, which would otherwise close on it.
+// Return in any other field of a card leaves it, which is what saves it.
+function aoKey(e) {
+  const t = e.target.closest?.('input[data-ao]');
+  if (!t) return;
+  const d = t.dataset;
+  if (d.ao === 'secret') {
+    if (e.key === 'Enter') { e.preventDefault(); aoSecretSave(d.id, d.key); }
+    else if (e.key === 'Escape' && ao.replacing.has(`${d.id}\n${d.key}`)) {
+      e.preventDefault();
+      e.stopPropagation();
+      t.value = '';
+      ao.replacing.delete(`${d.id}\n${d.key}`);
+      ao.focus = `ao-rep-${d.id}-${d.key}`;
+      aoDraw();
+    }
+  } else if ((d.ao === 'text' || d.ao === 'number') && e.key === 'Enter') { e.preventDefault(); t.blur(); }
+  else if ((d.ao === 'su-text' || d.ao === 'su-number' || d.ao === 'su-secret') && e.key === 'Enter') aoSetupReturn(e);
+}
+
+// Return in a setup's field presses its button, and does nothing while the
+// button is held. A required setting still empty holds Return and not the
+// button: an add-on may be added without its key, on purpose, by pressing Add.
+// 229 is the Return that ends an input method's word in Safari, which says
+// isComposing: false on it.
+function aoSetupReturn(e) {
+  if (e.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  const s = ao.setup;
+  const b = document.getElementById('as-add');
+  if (!s || !b || b.disabled || aoSetupSettings(s).some((f) => f.required && aoSetupEmpty(s, f))) return;
+  b.click();
+}
+
+/** Typing: the search, and a setup's fields, each kept as it is typed so that a redraw draws it back. */
+function aoInput(e) {
+  const t = e.target;
+  const s = ao.setup;
+  if (t?.id === 'al-q') { ao.pub.q = t.value; aoDraw(); return; }
+  if (!s || !t?.dataset?.key) return;
+  if (t.dataset.ao === 'su-secret') s.secrets.set(t.dataset.key, t.value);
+  else if (t.dataset.ao === 'su-text' || t.dataset.ao === 'su-number') s.vals.set(t.dataset.key, t.value);
+}
+el.setBody.addEventListener('click', aoClick);
+el.setBody.addEventListener('change', aoChange);
+el.setBody.addEventListener('keydown', aoKey);
+el.setBody.addEventListener('input', aoInput);
+// Escape closes what is open here and not Settings (SPEC 2a), wherever the
+// focus is. The dialog would close on it, so it is answered before that.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || !(ao.setup || ao.again) || !aoOnScreen()) return;
+  e.preventDefault();
+  aoCancel();
+});
+/** Settings has closed: nothing of a setup outlives it, and no key stays in a field nobody sees. */
+function aoClosed() {
+  aoLeave({ cancel: true });
+  ao.kept.clear();
+  ao.fresh = null;
+  ao.pub.q = '';
+  for (const i of el.setBody.querySelectorAll('#set-addons input[type="password"]')) i.value = '';
+}
+el.setDlg.addEventListener('close', () => { if (!el.setDlg.open) aoClosed(); aoWatch(); });
+document.addEventListener('visibilitychange', () => { if (SETTINGS_PAGE && !document.hidden && ui.state) aoBack(); else aoWatch(); });
+
+/* ---------- add-ons: a view's window ---------- */
+
+/**
+ * Open an add-on's window: /addon?id=<id>, a page of its own (addon.html).
+ * A second press raises the one this page opened, where the person put it;
+ * closed and opened again it is fresh at 900 × 700, as Meetings and Needs
+ * you are. window.open comes before anything is awaited (a browser counts
+ * a press as spent once its handler has awaited), and a window the browser
+ * would not open is not a fault: nothing is said.
+ */
+const aoWins = new Map();
+function aoOpenWindow(id) {
+  const had = aoWins.get(id);
+  if (had && !had.closed) { try { had.focus(); return; } catch { /* closed under the press */ } }
+  let w = null;
+  try { w = window.open(`./addon?id=${encodeURIComponent(id)}`, `orch-addon-${id}`, 'width=900,height=700'); } catch { /* refused */ }
+  if (w) aoWins.set(id, w); else aoWins.delete(id);
+}
+
+/** The header popout with two or more views: a row each, icon and name, and Settings at the foot. */
+function addonsPopHtml(list) {
+  // Until /api/addons has answered once the tile is empty: a letter that
+  // turns into the icon a moment later reads as two different add-ons.
+  const tile = (v) => (hdr.icons ? aoTile({ name: v.name, icon: hdr.icons.get(v.id) ?? null }) : '<span class="ao-ic"></span>');
+  const rows = list.map((v) => `<button type="button" class="hp-row" data-addon="${esc(v.id)}">${tile(v)}<span class="hp-gr"><span class="hp-nm" title="${esc(v.name)}">${esc(v.name)}</span></span></button>`).join('');
+  return `<h3>Add-ons</h3>${rows}<div class="hp-ft"><span></span><button type="button" class="hp-link" data-hp="settings" data-section="addons">Manage in Settings</button></div>`;
+}
+
 function renderSettings() {
   el.setBody.innerHTML = toolsPanel();
 }
 
-function openSettings() {
+function openSettings(at = null, addon = null, came = false) {
   // In the desktop app the board's settings are in the app's Settings pane
   // (costmo, 2026-11-19: the ⚙ opens it). The page asks for the settings
   // page as a new window, and the app opens its pane instead of a window
@@ -2759,6 +4891,23 @@ function openSettings() {
   set.backupName = null;
   renderSettings();
   if (!el.setDlg.open) el.setDlg.showModal();
+  // Add-ons are read when Settings is opened, and at no other time with none added.
+  // From a view's own Open Settings (`came`, by the address) the person came
+  // for that add-on: its row is the one opened, and the field its state
+  // names takes the focus. The Add-ons popout's "Manage in Settings" is
+  // coming for add-ons too (`came`, no add-on named: the first row in need).
+  // ⚙ opens a row in need as well, but leaves the focus alone: the person
+  // may be here for another setting, and a focused field scrolls Settings
+  // to it.
+  ao.came = at === 'addons' && came;
+  ao.want = at === 'addons' ? addon : null;
+  aoShown();
+  if (at === 'addons') {
+    // Asked for by name ("Manage in Settings", a view's "Open Settings"): open, and in sight once drawn.
+    try { localStorage.setItem(AO_FOLD_KEY, '0'); } catch { /* shown folded */ }
+    ao.reveal = true;
+    aoDraw();
+  }
 }
 
 /**
@@ -3028,7 +5177,13 @@ const updRunning = (run) => !!run && (run.state === 'queued' || run.state === 'r
  * newer, so without it the failure had no way onto the page (PR #42
  * finding 1).
  */
-function updateButton(u) {
+function updateButton(u, app = null) {
+  // The desktop app's own update, downloaded and waiting for a restart
+  // (window.orchUpdate; contract board.header.update). It comes before the
+  // board's: an app's board offers none of its own (`available` is false
+  // under the app's supervisor), and a board joined from this app is not
+  // this computer's to update.
+  if (app?.version) return { label: 'Update available', title: `Version ${app.version} is ready to install`, app: true };
   if (!u) return null;
   if (updRunning(u.run)) return { label: 'Updating…', title: `Updating to ${u.run.version ?? sha7(u.run.commit)} — show progress` };
   if (u.stopped) return { label: 'Update stopped', title: `The update to ${u.stopped.version ?? sha7(u.stopped.commit)} stopped at "${u.stopped.step}" — the board is on it, the rest may not be` };
@@ -3162,6 +5317,7 @@ function quietEnough(idle, { dialog = false, field = null, files = false, begun 
 /* ---------- updates: the dialog ---------- */
 
 const upd = {
+  app: null,          // the desktop app's own downloaded update, { version } (window.orchUpdate)
   pageCommit: null,   // the build this page was loaded from: the first state's
   pageBuild: null,    // the board's version and commit at the first state (boardBuild)
   watching: null,     // the run whose server step this page is waiting out
@@ -3180,7 +5336,7 @@ function updatesSection(u, compact = IN_APP) {
       <div>
         <h4 class="set-h">Updates</h4>
         <label class="set-check"><input type="checkbox" data-upd="check" ${u.check ? 'checked' : ''}>
-          <span><b>Check for updates</b>${hint('once a day, from GitHub. Off, the board contacts GitHub only when you press Check now.')}</span></label>
+          <span><b>Check for updates</b>${hint('once a day, from GitHub, add-ons included. Off, the board contacts GitHub only when you press Check now or view the list of add-ons.')}</span></label>
         <label class="set-check"><input type="checkbox" data-upd="dev" ${u.dev ? 'checked' : ''}>
           <span><b>Use the development version</b>${hint('follow <span class="mono">develop</span> instead of <span class="mono">main</span>.')}</span></label>
         <dl class="set-facts">
@@ -3291,9 +5447,9 @@ function renderUpdate(state) {
   upd.pageCommit ??= state?.server?.commit ?? null;
   upd.pageBuild ??= boardBuild(state);
   if (reloadsForBuild(upd.pageBuild, boardBuild(state), pageQuiet())) { window.floorCarry?.(); location.reload(); return; }
-  const b = updateButton(u);
+  const b = updateButton(u, upd.app);
   el.updBtn.hidden = !b;
-  if (b) { el.updBtn.textContent = b.label; el.updBtn.title = b.title; el.updBtn.classList.toggle('busy', updRunning(u.run)); }
+  if (b) { el.updBtn.textContent = b.label; el.updBtn.title = b.title; el.updBtn.dataset.app = b.app ? '1' : ''; }
   if (el.updDlg.open) drawIfChanged(el.updBody, updatePanel(u));
   const sec = el.setDlg.open || SETTINGS_PAGE ? el.setBody.querySelector('#set-updates') : null;
   if (sec) {
@@ -3394,7 +5550,10 @@ async function updateAction(act, btn) {
   }
 }
 
-el.updBtn.addEventListener('click', () => openUpdate());
+// The app's update is carried out in the app's Settings (General, "Restart
+// to Update"); a board's own in this page's dialog. No `check=1`: the press
+// is not a new look for one.
+el.updBtn.addEventListener('click', () => { if (el.updBtn.dataset.app) askApp('settings=general'); else openUpdate(); });
 el.updDlg.addEventListener('click', (e) => {
   if (e.target === el.updDlg) { el.updDlg.close(); return; }
   const btn = e.target.closest('[data-upd]');
@@ -3572,7 +5731,9 @@ async function tick({ background = false } = {}) {
       // The settings page is drawn whole once, on its first state, and
       // patched after that like the dialog (renderUpdate), so a chosen
       // backup file and a half-typed RESTORE survive every poll.
-      if (SETTINGS_PAGE && !set.drawn) { set.drawn = true; if (!set.backup && !set.restored) renderSettings(); }
+      if (SETTINGS_PAGE && !set.drawn) { set.drawn = true; if (!set.backup && !set.restored) renderSettings(); aoShown(); }
+      // A floor renamed or made since is in the rows' lines and lists.
+      else aoDraw();
       // A popout has no header, but it is a page on the old build too: it
       // watches an update and reloads onto the new one like the floor does
       // (issue #40). The reload keeps its ?popout= address, so it comes back
@@ -3600,6 +5761,13 @@ async function tick({ background = false } = {}) {
     noteBuildings(state.buildings);
     drawHeader();
     renderBuildingsSection();
+    aoDraw();
+    if (settingsAt && !IN_APP) {
+      settingsAt = null;
+      // Once: a reload of this address is the board, not Settings again.
+      try { const q = new URLSearchParams(location.search); q.delete('settings'); q.delete('addon'); history.replaceState(history.state, '', `${location.pathname}${q.size ? `?${q}` : ''}${location.hash}`); } catch { /* the address is only for a reload */ }
+      openSettings('addons', SETTINGS_ADDON, true);
+    }
     renderServer(state);
     renderUpdate(state);
     syncChannelFilter(state);
