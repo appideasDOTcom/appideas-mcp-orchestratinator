@@ -4,7 +4,7 @@ A board built at the last release, with two floors, five desks, a meeting and
 MCP data, updated to the new commit by pressing the page's own **Update**, and
 compared before and after. QA orders it at a release (its row C3 in 0.19.11,
 and again at the pushed head). core-mac-mini wrote it and ran it twice on the
-Mac mini, about 10 minutes each. **This copy has not been run**: it was
+Mac mini, about 10 minutes each. **This copy has not been run** (OR-188): it was
 rebuilt from that session's record, its paths became the two variables below,
 and each file parses and refuses without them.
 

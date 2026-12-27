@@ -121,8 +121,7 @@ were measured, and each looks like it could be done more simply:
   not. Measured on a stand-in rig (task 267 step 1, #2874): behind a stuck
   window the three desks landed at 48, 52 and 55 s; sent first, at 3, 7 and
   10 s. So `nudgePlan` sends windowed desks first and windowless ones last.
-  QA ruled the ordering a page-side how. A parallel or per-desk host queue
-  was not built here; it would be a host change.
+  QA ruled the ordering a page-side how.
 - **A bulk nudge's pending bubble waits on facts, not the click.** Its
   30 s silence clock (`SENDING_GRACE_MS`) said "not recorded — send again"
   about nudges still in line, in both cases QA named (two windowless desks

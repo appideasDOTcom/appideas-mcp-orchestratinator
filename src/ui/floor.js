@@ -9656,16 +9656,6 @@
     const scr = window.screen;
     const area = { left: scr.availLeft ?? 0, top: scr.availTop ?? 0, width: scr.availWidth, height: scr.availHeight };
     const w = keys.map((k) => ui.popWins.get(k)).find((x) => x && !x.closed) ?? null;
-    // The browser's leave to place a window on any screen (its "window
-    // management" permission), asked from inside the click, which is the
-    // only time the browser will put the question. On a desktop of one
-    // screen there is nothing to cross and nothing is asked. Granted once,
-    // it is not asked again; refused, the window still comes to the front
-    // and as near as its own screen lets it, which is where this started.
-    const across = () => {
-      if (!scr.isExtended || typeof window.getScreenDetails !== 'function') return Promise.resolve(false);
-      try { return window.getScreenDetails().then(() => true, () => false); } catch { return Promise.resolve(false); }
-    };
     if (w) {
       try {
         w.focus();
@@ -10138,6 +10128,19 @@
   };
 
   /**
+   * The browser's leave to place a window on any screen (its "window
+   * management" permission), asked from inside the click, which is the
+   * only time the browser will put the question. On a desktop of one
+   * screen there is nothing to cross and nothing is asked. Granted once,
+   * it is not asked again; refused, the window still comes to the front
+   * and as near as its own screen lets it, which is where this started.
+   */
+  const across = () => {
+    if (!window.screen.isExtended || typeof window.getScreenDetails !== 'function') return Promise.resolve(false);
+    try { return window.getScreenDetails().then(() => true, () => false); } catch { return Promise.resolve(false); }
+  };
+
+  /**
    * A window this page holds a handle to, brought to the pointer: focus
    * (a minimized one is restored first), then the size if it is larger than
    * this screen, then the place, then focus again. In the desktop app the
@@ -10150,6 +10153,23 @@
     w.moveTo(place.left, place.top);
     w.focus();
   }
+
+  /**
+   * Where a window opens and is brought to, for app.js: an add-on's window
+   * is opened from the header, which is that file's (aoOpenWindow). The
+   * same place Needs you and Meetings take: centred on the press, wholly
+   * on the screen it was made on.
+   */
+  window.orchPlace = {
+    pointerOf,
+    features: (at, size) => popoutFeatures(meetingRaisePlace(at, size, screenArea())),
+    /** Brought to the press, from another screen too: that takes the browser's leave, as a meeting's room does (raiseMeeting). */
+    raise(w, at, size) {
+      const far = meetingElsewhere({ left: w.screenX, top: w.screenY, width: w.outerWidth, height: w.outerHeight }, screenArea());
+      raiseWinAt(w, at, size);
+      if (far) across().then((ok) => { try { if (ok && !w.closed) raiseWinAt(w, at, size); } catch { /* closed meanwhile */ } });
+    },
+  };
 
   /**
    * Needs you or Meetings, pressed: the window, at the press. One a browser:

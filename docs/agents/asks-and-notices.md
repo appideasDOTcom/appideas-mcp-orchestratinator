@@ -168,10 +168,7 @@ operator a command as its answer. Both are faults by this file's own rules.
 a key only in `~/.zshenv` passes the host's check and not setup's
 (`signin-methods-probe.sh`, **measure-a-real-window**, 18, has every method).
 
-Not measured, and left: whether the restart above is needed at all, and
-`claude auth login` started from a launchd host on a real desktop (the
-app's own run of it is measured). The first real sign-out on his machine
-answers both. How it is tested: `test:host` ("Claude Code signed out on this
+How it is tested: `test:host` ("Claude Code signed out on this
 machine", the stand-in answers `auth status` and `auth login` from files),
 `test:floor` ("Claude Code signed out on a host"), and **check-signin.mjs**
 in **verify-ui-change**, with `mutants-signin.page.json` beside it.

@@ -287,12 +287,11 @@ desk any more. For a desk, use these:
    and after a Claude Code update that changes how a message written
    mid-turn is taken. Mail is posted as a colleague over MCP
    (`mobile-scratch-board/mcp.mjs`), the way an agent's own would be.
-   One thing it shows every run (2 of 2, 2026-12-02) that nobody has
-   explained: `/api/floor` reads the desk `working: false` just after the
-   nudge lands, mid-turn (the "auto-nudge #1 … desk working: false" line),
-   and `true` 4 s later. Start from the host's `state` events and the
-   board's `isWorking` (`h.state === 'working' || lastTurn.role ===
-   'tool'`: the nudge's user turn is the last turn at that moment).
+   On 2026-12-02 `/api/floor` read the desk `working: false` just after the
+   nudge landed, mid-turn, in 2 runs of 2. It did not come back on
+   2026-12-03 (12 samples of 12 working), and `isWorking` was rewritten in
+   0.19.3. The probe still samples it. If it is seen again, start from the
+   host's `state` events and `isWorking` (`src/floor.js`).
 
    ```bash
    .claude/skills/measure-a-real-window/autopilot-probe.sh [port]
@@ -628,8 +627,8 @@ desk any more. For a desk, use these:
    The last row is the gap: setup asks `claude auth status` with no shell
    and a handful of variables, so it stops at "Sign in to Claude", whose
    button is `claude auth login` with no options, though a desk, started
-   through the shell, would have had the key. It is in docs/backlog.md,
-   backlog only by costmo's ruling (2026-12-12). **Not covered**: a real key, Console or cloud
+   through the shell, would have had the key. costmo dropped it
+   (2026-12-12 and 12-21): do not offer it. **Not covered**: a real key, Console or cloud
    account finishing a reply, the app itself, Windows (no shell there, so
    settings.json is the only route, from the code), and whether the
    browser page `auth login` opens lets a person switch to Console. Run it

@@ -19,7 +19,7 @@ what each step needs so that nobody waits.
    built, a late one included: reward, risk, the steps and the stop.
    **Before the plan's items go to costmo**, sweep every lane's records for
    items already promised to this version, and put each one in the dialog
-   or in `docs/.private/BACKLOG.md`:
+   or on a Jira card (**jira-cards**):
    `command grep -rn -i 'for <version>' docs ../orchestratinator-desktop/docs ../orchestratinator-mobile/docs ../orchestratinator-service/docs`.
    Also ask QA for its last record's "for <version>" list, because QA keeps
    it outside these repos. In 0.19.7 two items were missed: desktop's
@@ -341,15 +341,12 @@ ready 3:40). How:
 - **Ask every lane for its own open list in the first hour** (one room
   message: "one line per item still open in your notes"). The master
   backlog was short by what sat in lanes' follow-up files, and the count
-  rose from 74 to 106 before it fell. Count with the awk line in
-  `docs/.private/BACKLOG.md`'s round plan, and say the number after every
-  retirement.
-- **Every retirement is two writes at once**: the line out of
-  `docs/.private/BACKLOG.md`, and the line with its proof and the message
-  ids appended to `docs/retired/backlog-completed.md`. A line with parts
-  is split, and only the done parts leave. Core's detail in
-  `docs/backlog.md` moves to `docs/retired/core-backlog-completed.md` the
-  same minute; run `test:markdown` after.
+  rose from 74 to 106 before it fell. Since 2026-12-27 the list is Jira, project OR, and a
+  lane's leftover is a card the day it is found, so this message should
+  bring nothing new.
+- **A finished card is moved to Done with its proof in a comment, the same
+  minute**, by whoever keeps the cards that round. Notes that described it
+  as owed are moved out the same day (`docs/retired/`).
 - **A finding is fixed in the round, never filed.** Send it to its owner
   the hour it is seen, with the file and line, and ask for the row that is
   red today. If the owner is busy, give it to whoever is idle: this round
@@ -807,7 +804,8 @@ review; the Lead's part was three things.
 - The round's record in `docs/agents/rounds/<version>.md`, a rule that outlives
   it in the subject's note (never a round section in CLAUDE.md:
   `docs/agents/keeping-claude-md-small.md`), the mutants kept in lists, the tools kept
-  as scripts and run once as saved, `docs/backlog.md`, your memory. Scratch is
+  as scripts and run once as saved, every leftover on a Jira card, your memory. Once the
+  round is released its plan moves to `docs/retired/private/`. Scratch is
   deleted last: what is only in `$TMPDIR` is what the next session re-learns.
 - **At the very end, `$TMPDIR` is read by prefix on every computer**
   (`docs/agents/testing.md`, "What the suites and page checks leave").

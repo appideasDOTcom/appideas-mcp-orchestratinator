@@ -1124,8 +1124,8 @@ await w.scheme('light');
 // Headless Chrome opens every window at 800 × 600 whatever is asked, so the
 // size is read as what the page asked for, and the window as one of its own
 // (and then given that size, for the pictures).
-eq([await J(a, `window.__opened.at(-1)`), await J(w, `[window.name, window.opener !== null]`)], [['./addon?id=jira', 'orch-addon-jira', 'width=900,height=700'], ['orch-addon-jira', true]],
-  'asked for as a window of its own, named for the add-on, 900 × 700');
+eq([await J(a, `window.__opened.at(-1).slice(0, 2)`), /^popup=yes,width=\d+,height=\d+,left=-?\d+,top=-?\d+$/.test(await a.evalJs(`window.__opened.at(-1)[2]`)), await J(w, `[window.name, window.opener !== null]`)], [['./addon?id=jira', 'orch-addon-jira'], true, ['orch-addon-jira', true]],
+  'asked for as a window of its own, named for the add-on, with a size and a place (which place: the part `place`)');
 await w.resize(900, 700);
 
 console.log('\nthe window\'s page: its header on every answer');
@@ -4357,6 +4357,119 @@ say({ type: 'ready', api: 1 });
   const took = await w2.evalJs(`window.__toldAt.slow - window.__halfAt[0]`);   // on the page's own clock
   ok(took >= 29000 && took < 36000 && JSON.stringify(await answered(w2, ['slow', 'slow-too'])) === JSON.stringify([bad('slow', 'timeout'), bad('slow-too', 'timeout')]), `one the board never answers is "timeout" after 30 s (${(took / 1000).toFixed(1)} s)`, JSON.stringify(await answered(w2, ['slow', 'slow-too'])));
   await w.close(); await w2.close();
+}
+
+/* =====================================================================
+ * Where an add-on's window opens, and a list of many (costmo, 2026-12-27:
+ * on three screens it opened on another than the press; "what happens when
+ * someone has 15"). The page's screens are made up: a headless browser has
+ * one, and opens every window in one place, so what is read is what the
+ * page asks for. The second press moves a real window, and the calls it
+ * gets are read.
+ * ===================================================================== */
+
+if (PART('place')) {
+  console.log('\nan add-on\'s window opens where the press was');
+  const made = (i) => addFile({ manifest: { manifest_version: 1, id: `made-${i}`, name: `Made-up ${i}`, version: '1.0.0', description: 'A window.', author: { name: 'APPideas' }, view: { entry_point: 'view.html', scope: 'board' } }, view: QUIET_VIEW });
+  // A press's place on the desktop, whichever screen is played; a key's click has none and keeps none.
+  const SCREENS = `window.__off = { x: 0, y: 0 }; window.__clicks = []; (() => {
+    for (const k of ['screenX', 'screenY']) { const d = Object.getOwnPropertyDescriptor(MouseEvent.prototype, k); Object.defineProperty(MouseEvent.prototype, k, { configurable: true, get() { const v = d.get.call(this); return v || this.clientX ? v + window.__off[k === 'screenX' ? 'x' : 'y'] : v; } }); }
+    addEventListener('click', (e) => window.__clicks.push([e.screenX, e.screenY]), true); })()`;
+  const onScreen = (page, at, off = { x: at.left, y: at.top }) => page.evalJs(`(() => { window.__off = ${JSON.stringify(off)}; for (const [k, v] of Object.entries(${JSON.stringify({ availLeft: at.left, availTop: at.top, availWidth: at.width, availHeight: at.height })})) Object.defineProperty(screen, k, { configurable: true, get: () => v }); return 'ok'; })()`);
+  const placeOf = ([x, y], size, area) => { const width = Math.min(size.width, area.width); const height = Math.min(size.height, area.height); const put = (v, lo, hi) => Math.round(Math.max(lo, Math.min(v, hi))); return { width, height, left: put(x - width / 2, area.left, area.left + area.width - width), top: put(y - height / 2, area.top, area.top + area.height - height) }; };
+  const askedFor = (r) => `popup=yes,width=${r.width},height=${r.height},left=${r.left},top=${r.top}`;
+  const SIZE = { width: 900, height: 700 };
+  const BIG = { left: 0, top: 25, width: 2560, height: 1415 };
+  const SECOND = { left: 6400, top: -529, width: 1920, height: 1055 };
+  const h = await fresh(); // with floors: an empty board opens New team over the header
+  await made(1);
+  const p = await hooked({ base: `${base}/` }, SCREENS);
+  /** Pressed with nothing open: what the page asked for, beside the place the press gives. */
+  const opens = async (press, id, area, from = null) => {
+    await p.evalJs(`window.__opened.length = 0; window.__clicks.length = 0; 'ok'`);
+    await press();
+    const w = await attach((u) => u.endsWith(`/addon?id=${id}`), { port: CDP }).catch(async (e) => { throw new Error(`${e.message.split(' — ')[0]}; asked ${await p.evalJs('JSON.stringify([window.__opened, window.__clicks, document.visibilityState])')}`); });
+    const at = from ?? (await J(p, `window.__clicks.at(-1)`));
+    const got = [await J(p, `window.__opened`), [[`./addon?id=${id}`, `orch-addon-${id}`, askedFor(placeOf(at, SIZE, area))]]];
+    return { w, at, got };
+  };
+  const shut = async (w, id) => { await w.close(); await until(p, `!aoWins.get(${JSON.stringify(id)}) || aoWins.get(${JSON.stringify(id)}).closed`, 'the window is closed'); await p.front(); };
+  await p.front();
+  const ONE = '#hdr-group [data-addon="made-1"]';
+  await until(p, `!!document.querySelector('${ONE}')`, 'the header has the one', 15000);
+
+  await onScreen(p, BIG, { x: 300, y: 700 });
+  let o = await opens(() => p.press(ONE), 'made-1', BIG);
+  eq(o.got[0], o.got[1], `the header's button: 900 × 700, centred on the press (${o.at})`);
+  await shut(o.w, 'made-1');
+  await onScreen(p, SECOND);
+  o = await opens(() => p.press(ONE), 'made-1', SECOND);
+  eq([o.got[0], o.at[0] > 6400 && o.at[1] < 0], [o.got[1], true], `a press on a second screen, right of the first and above it (6400, -529): on that screen (${o.at})`);
+  await shut(o.w, 'made-1');
+  await onScreen(p, SECOND, { x: SECOND.left + SECOND.width - 1280, y: SECOND.top + SECOND.height - 40 });
+  o = await opens(() => p.press(ONE), 'made-1', SECOND);
+  eq([o.got[0], /left=7420,top=-174$/.test(o.got[0][0]?.[2] ?? '')], [o.got[1], true], `a press in that screen's bottom right corner: the whole window on it (${o.at})`);
+  await shut(o.w, 'made-1');
+  const SMALL = { left: 0, top: 25, width: 800, height: 575 };
+  await onScreen(p, SMALL, { x: 0, y: 0 });
+  o = await opens(() => p.press(ONE), 'made-1', SMALL);
+  eq([o.got[0], o.got[0][0]?.[2]], [o.got[1], askedFor(SMALL)], 'a screen smaller than 900 × 700: the size of that screen');
+  await shut(o.w, 'made-1');
+
+  console.log('\nby the keyboard');
+  await onScreen(p, BIG, { x: 0, y: 0 });
+  const middle = await J(p, `(() => { const b = document.querySelector('${ONE}'); b.focus(); const r = b.getBoundingClientRect(); return [window.screenX + (window.outerWidth - window.innerWidth) / 2 + r.left + r.width / 2, window.screenY + (window.outerHeight - window.innerHeight) + r.top + r.height / 2]; })()`);
+  o = await opens(() => p.key('Enter', { text: '\r' }), 'made-1', BIG, middle);
+  eq([o.got[0], await J(p, `window.__clicks.at(-1)`)], [o.got[1], [0, 0]], 'Enter on the button, which has no pointer: centred on the button');
+
+  console.log('\na second press');
+  const watch = (w) => w.evalJs(`(() => { window.__calls = []; for (const k of ['focus', 'moveTo', 'resizeTo']) { const was = window['__' + k] ??= window[k].bind(window); window[k] = (...x) => { window.__calls.push([k, ...x]); return was(...x); }; } return 'ok'; })()`);
+  const NOW = await o.w.windowBounds({ left: 40, top: 60, width: 640, height: 480 });
+  const outer = await J(o.w, `({ width: window.outerWidth, height: window.outerHeight })`);
+  await watch(o.w);
+  const again = async (area, off) => { await onScreen(p, area, off); await p.front(); await p.evalJs(`window.__opened.length = 0; window.__clicks.length = 0; 'ok'`); await o.w.evalJs(`window.__calls.length = 0; 'ok'`); await p.press(ONE); await sleep(400); const at = await J(p, `window.__clicks.at(-1)`); return { calls: await J(o.w, `window.__calls`), opened: await J(p, `window.__opened`), place: placeOf(at, outer, area) }; };
+  let s = await again(BIG, { x: 300, y: 700 });
+  eq([s.opened, s.calls], [[], [['focus'], ['moveTo', s.place.left, s.place.top], ['focus']]], `brings the open window to the press, at the size the person gave it (${NOW.width} × ${NOW.height}), and opens nothing`);
+  await p.evalJs(`window.__asked2 = 0; Object.defineProperty(screen, 'isExtended', { configurable: true, get: () => true }); window.getScreenDetails = () => { window.__asked2++; return Promise.resolve({}); }; 'ok'`);
+  s = await again(SECOND);
+  eq([s.opened, s.calls, await p.evalJs(`window.__asked2`)], [[], [['focus'], ['moveTo', s.place.left, s.place.top], ['focus'], ['focus'], ['moveTo', s.place.left, s.place.top], ['focus']], 1],
+    'pressed on another screen than the window stands on: the browser\'s leave is asked, once, and the move made again with it');
+  // The page forgets its handle, as one that was reloaded has: the browser finds the window by its name.
+  await p.evalJs(`aoWins.clear(); Object.defineProperty(screen, 'isExtended', { configurable: true, get: () => false }); 'ok'`);
+  s = await again(BIG, { x: 300, y: 700 }).catch((e) => ({ why: e.message }));
+  const moved = await o.w.windowBounds();
+  eq([(await targets({ port: CDP })).filter((t) => /addon\?id=made-1$/.test(t.url)).length, [moved.left, moved.top].join() !== [NOW.left, NOW.top].join()], [1, true], 'and one opened before the page was reloaded is brought too, not opened twice', JSON.stringify({ s, moved }));
+  await shut(o.w, 'made-1');
+
+  console.log('\nfifteen add-ons with a window each');
+  for (let i = 2; i <= 15; i++) await made(i);
+  await until(p, `!!document.querySelector('#hdr-group [data-hpop="addons"]')`, 'the header has a list', 15000);
+  await onScreen(p, SECOND);
+  const list = async (h) => { await p.resize(1280, h); await until(p, `!document.getElementById('hdr-pop').hidden && document.querySelectorAll('#hdr-pop .hp-row').length === 15`, 'the list has fifteen rows');
+    return J(p, `(() => { const pop = document.getElementById('hdr-pop'); const r = (q) => pop.querySelector(q).getBoundingClientRect(); const box = pop.getBoundingClientRect(); const rows = pop.querySelector('.hp-rows'); const foot = r('.hp-link'); const hit = (b) => { const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!e && pop.contains(e); };
+      return { under: window.innerHeight - Math.round(box.bottom), head: r('h3').top > box.top && hit(r('h3')), foot: foot.bottom < box.bottom && hit(foot), scrolls: !!rows && rows.scrollHeight > rows.clientHeight, whole: pop.scrollHeight <= pop.clientHeight, clip: getComputedStyle(pop).overflowY }; })()`); };
+  await p.press('#hdr-group [data-hpop="addons"]');
+  eq(await list(700), { under: 8, head: true, foot: true, scrolls: true, whole: true, clip: 'visible' }, 'in a window 700 px high the list ends 8 px above the bottom edge, its heading and "Manage in Settings" both in it, and the rows scroll between them');
+  await both(p, 'header-fifteen', null);
+  const tall = await list(1200);
+  eq([tall.under > 8, tall.scrolls, tall.foot], [true, false, true], 'in a tall one it is as high as its rows, and nothing scrolls');
+  await list(700);
+  await p.evalJs(`document.querySelector('#hdr-pop .hp-row[data-addon="made-15"]').scrollIntoView({ block: 'nearest' }); document.querySelector('#hdr-pop .hp-rows')?.scrollTop ?? 0`).then(async (top) => {
+    await p.evalJs(`document.getElementById('refresh-now').click(); 'ok'`); await sleep(2600);
+    eq([top > 0, await p.evalJs(`document.querySelector('#hdr-pop .hp-rows')?.scrollTop`)], [true, top], 'scrolled to the last, it stays there as the page polls');
+  });
+  o = await opens(() => p.press('#hdr-pop .hp-row[data-addon="made-15"]'), 'made-15', SECOND);
+  eq([o.got[0], await p.evalJs(`document.getElementById('hdr-pop').hidden`)], [o.got[1], true], `the last row opens its own window at the press (${o.at}), and the list closes`);
+  await shut(o.w, 'made-15');
+  await p.press('#hdr-group [data-hpop="addons"]');
+  await until(p, `!document.getElementById('hdr-pop').hidden`, 'the list again');
+  const row = await J(p, `(() => { const b = document.querySelector('#hdr-pop .hp-row[data-addon="made-2"]'); b.focus(); const r = b.getBoundingClientRect(); return [window.screenX + (window.outerWidth - window.innerWidth) / 2 + r.left + r.width / 2, window.screenY + (window.outerHeight - window.innerHeight) + r.top + r.height / 2]; })()`);
+  await onScreen(p, BIG, { x: 0, y: 0 });
+  o = await opens(() => p.key('Enter', { text: '\r' }), 'made-2', BIG, row);
+  eq(o.got[0], o.got[1], 'Enter on a row: centred on the row, read before the list closed');
+  await shut(o.w, 'made-2');
+  await p.close();
+  h.running = false;
 }
 
 for (const h of hosts) h.running = false;

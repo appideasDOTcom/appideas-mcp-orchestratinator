@@ -112,7 +112,7 @@ leave the old view running over the new version's tools.
 page, and goes red in each when any one of the three is taken out. In Firefox a
 blocked address leaves the view as it was; in the others the frame goes and the
 window says it isn't answering. Safari itself has not been read, only its
-engine.
+engine (OR-187).
 
 A link in a view does nothing. The page opens it, https only, on a press, and
 asks first for a site the add-on does not name.
@@ -246,8 +246,8 @@ within that.
 
 ## The work record, storage and `can` (0.20.3, Jira OR-5)
 
-So that a time log can be written wholly outside APP(ideas). The card is
-`docs/.private/OR-5.md`, the round's rulings `docs/.private/0.20.3.md`.
+So that a time log can be written wholly outside APP(ideas). The round's
+rulings are in `docs/retired/private/0.20.3.md` (private).
 
 - **The record is kept only while an add-on that reads it is added, on or
   off** (costmo, 2026-12-26). `work.on` in `makeStore` is one flag in memory,

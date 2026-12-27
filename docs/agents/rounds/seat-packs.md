@@ -53,17 +53,6 @@ before desktop 0.17.10, by his ruling: a 0.17.9 desktop's Move license
 here on an account with every seat in use gets 409 `seat_choice_needed`,
 which it reads as "The service didn't answer". That is a known gap, and
 0.17.10 fixes it.
-- **Owed before core 0.17.10 ships; core's half closed in 0.17.13 (the defensive `used >= total`; no sentence of its own for a seat free)** (QA 8829; desktop and phone owe
-  the same): service.tunnel **v32.1** (QA's F3 on service #12) withdrew
-  "all in use" for `seats.total > 1`. It holds only when `seats.used ==
-  seats.total`. With a seat free, `license_elsewhere` means the board is
-  another computer's, so use that computer's app. `refusalOf` in
-  `src/ui/app.js` still sets `several` from `total > 1` alone. The fix:
-  `several` needs used == total, plus a used < total sentence
-  (site-designer's words, asked for when that round opens) and
-  check-relayed rows. Read the service's own contract file
-  (`../orchestratinator-service/docs/contracts/service-tunnel.md`, "v32.1")
-  before building. The board's copy may lag.
 - **The README needs nothing when the service changes plans or seats.**
   It holds no packs paragraph, and older plans that say "tell coordinator
   for the README" are out of date.

@@ -180,7 +180,7 @@ export const requesterOp = (req) => (req?.relay?.role === 'guest' ? req.relay.op
 /** What a guest never reaches: the board's own administration and history across the owner's hosts. */
 // And add-ons (0.20, contract board.addons): an add-on is a program on the
 // owner's computer, with the owner's keys in its settings. Read from the
-// service's code for the round (docs/.private/0.20.md, M5): a new route
+// service's code for the round (docs/retired/private/0.20.md, M5): a new route
 // family is passed to a guest's window and a guest's phone by default, so
 // this line is the whole of "owner only" for them. The last is the two
 // doors a host comes to, for a sensitive value and for an add-on's files; a

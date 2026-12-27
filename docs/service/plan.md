@@ -170,8 +170,7 @@ The walk found three things on the board, all fixed:
 - a hostless guest desk reading live after a revoke (now desk_operators,
   with its sessions ended).
 
-Decision 14: Move there is the existing release path. A second session for a
-folder bound to another instance is not built yet.
+Decision 14: Move there is the existing release path.
 
 Decision 16 (costmo, 2026-11-25, by AskUserQuestion): an agent moved into
 another operator's building starts a fresh conversation, as every move does
@@ -181,7 +180,6 @@ board to let it go, then resuming) was offered and not chosen.
 
 Before costmo tries it, the board's M2 tree must be committed and pushed so
 the desktop app's pin can move to it. The steps are desktop-dev's msg 4452.
-
 
 ## M3 (started 2026-11-25)
 
@@ -210,13 +208,6 @@ Built on the board: board.files. It was proven on a real Claude Code with
 `.claude/skills/measure-a-real-window/files-e2e.mjs` (10 of 10): a real
 agent used `send_file`, and the receiving agent opened the delivered path.
 
-## Where M3 stood when the round paused (2026-11-26 03:00Z)
-
-- **Proven, live on https://orchestratinator-dev.ngrok.dev:** service.tunnel v16. Real SendGrid email: the key is checked at startup, and every send logs its outcome and message id. Sign-in by email works for any address (decision 31): a link sent to a real inbox (`.claude/skills/measure-a-real-window/real-inbox.mjs`), its page 200, and the redeem made the account (`new_account: true`). The tunnel is part of `make dev`.
-- **Built, not yet walked by a person's path:** desktop-dev's rebuilt Settings ▸ Service pane (email + **Email link**, a code box, a name only for an invitation, a name prompt for a new account). costmo stopped at try-m3.md step 7 on the old pane.
-- **Next, before costmo sees anything:** walk try-m3.md exactly as written, in the real app, with real-inbox addresses, a screenshot of every screen judged as he would (4718). desktop-dev's session needs costmo to allow real-inbox.mjs. Then a fresh reader, then costmo's Mac Mini walk.
-- **Also done tonight:** a guest's desk starts reading at the newest message when its name becomes that guest's (desk_operators.start_cursor; test:service, mutants-guest-cursor.suite.json). "Get the app" on staging's /orchestratinator/.
-
 ## M3's finish: one step a side (costmo, 2026-11-27)
 
 - **32. Sharing is one toggle, and an invitation is one button.**
@@ -233,98 +224,13 @@ agent used `send_file`, and the receiving agent opened the delivered path.
 - The visible pane loses "Other ways to connect", the Key paste, and general email sign-in.
 - Communication goes through coordinator (costmo, the same day).
 
-## M3 closed (costmo, 2026-11-27), and what carries into the next rounds
+## M3 closed (costmo, 2026-11-27)
 
 costmo walked the finished flow on two computers: Share my buildings, Invite
 user, the code pasted with Join, then agents talking. His words: "functionally
 and from an operator workflow perspective, I am very pleased." coordinator's
 own walk was the same flow end to end with real email
 (`.claude/skills/walk-the-service`).
-
-**The plan from here** (costmo, the same day):
-1. **A UI/UX round.**
-2. **Hide the paid features for a soft launch.** In the app, that means
-   Settings ▸ Orchestratinator service, Share my buildings, the
-   invitations, Join, and anything else that names the service or a
-   subscription. On appideas.com, it means the plans, store and sign-in
-   pages. Hide them in the build, not with a setting an operator can switch
-   (costmo's rule: one system, no operator choices).
-3. **A full QA round on staging**, then a release without paid features.
-4. **Then back to subscription testing** and sharing in our own
-   environment, then the service's own launch.
-
-**Carried, so it isn't lost:**
-- **At the QA round (step 3):** desktop-dev's unrun mutation proofs.
-  - 11 cover the v17.1 account-wide list and the hidden-launch guard
-    (`stayBehind`). 9 of 18 were caught before the walk paused them, and
-    none survived.
-  - The busy treatment's mutations (`busily`, the 30 s
-    `SERVICE_TIMEOUT_MS`) haven't run yet.
-- **When the dev service is next restarted:** service-dev's Join-retry fix
-  (migration 010) goes live.
-  - What it does: a redeemed code is kept for 10 minutes with its computer
-    name, so a Join retried after a client-side timeout gets 200, not
-    join_invalid.
-  - It's built and gated, and not yet live. It proves nothing new and needs
-    no walk of its own.
-- **At subscription testing (step 4):** the walk items not re-walked since
-  v17:
-  - files between the two computers;
-  - a meeting room across them;
-  - Replace Key;
-  - Town's people limit;
-  - cancelling and renewing the plan (lapse, then restore).
-  Each was walked before v17, and walk-the-service's scripts are the
-  starting point.
-- **At the service's launch:**
-  - deployment at DigitalOcean (orchestratinator-service/docs/DEPLOY.md,
-    applied by costmo, decision 19), with the hostnames of decision 20;
-  - a SendGrid production sender;
-  - real Stripe prices (decision 22's placeholders go);
-  - membership's plugin and theme 2.13.0 on production (the email's
-    Get-the-app link needs that theme's section);
-  - an app release pointing at api.orchestratinator.com, through the usual
-    QA, signing and publishing round.
-- **Later:** the designer's round on the store and app pages. The brief's B
-  and C come after that: your own board from another device, and from
-  app.orchestratinator.com. The relay under both has been built since M1,
-  but neither app exists yet.
-
-**Added by service-dev (msg 4832):**
-- **At the QA round:** the service's full `make prove`, about 383 mutations
-  run headless, against the code as it stands after the UX and clean-up
-  round. So far only the changed code's mutations have run, and all of them
-  passed.
-- **The soft launch's own check (desktop-dev and coordinator):** the build
-  with the paid features hidden makes no call to the service. There's no
-  sign-in prompt, no tunnel dialled at startup, and nothing that names
-  orchestratinator-dev.ngrok.dev.
-- **At the service's launch:**
-  - DEPLOY.md covers the console secrets, orchestratinator.com's DNS and the
-    Cloudflare traps.
-  - Measure App Platform's limits on the tunnel, on streams and on request
-    length on the first deploy.
-- **Known limits, not scheduled:**
-  - The service runs as one instance, because tunnels live in one process's
-    memory.
-  - A board left behind by a reinstall is listed as offline, and nothing
-    deletes it yet.
-  - The router's 404 and 405 answers are plain text.
-- The dev service stays up on costmo's Mac for our own testing.
-  service-dev's `make dev-down` stops it.
-
-**appideas.com at the soft launch (theme-developer, msg 4833):**
-- The theme ships with the soft launch. Its Get the app section is free
-  downloads only, so the email's Get-the-app link isn't held to the
-  service's launch.
-- The Plans band (`#plans`) leaves the build: theme-dev drops
-  `service-plans` from the section order for the release. Production would
-  hide it anyway while it has no plan products, but the build doesn't rely
-  on that.
-- The open-source paragraph (`oss.body`) is the one theme string that names
-  the relay. It goes back to the free-app-only wording for the release, or
-  to the designer's.
-- Recorded in neve-child's CLAUDE.md, "The service store bands".
 
 ## The UI/UX round (costmo, 2026-11-27)
 
@@ -369,24 +275,6 @@ full QA. Communication goes through coordinator.
   - **The default building is a checkmark that moves**
     (`POST /api/admin/building/default`). Floors in the old default stay
     there, and only floors that arrive later land in the new one.
-- **Where the round stood when costmo came back** (2026-11-28 00:40Z).
-  Every part of the brief is built and has been walked on the dev service
-  and staging in hidden scratch apps:
-  - coordinator's end to end (walk-the-service, extended);
-  - desktop-dev's License walk.
-
-  The first walk found four faults in the app, and all four were fixed and
-  walked again:
-  - after a pause and a resume, the guest session took 5 minutes to come
-    back (now 31 s);
-  - ⚙ in a guest window opened the wrong page;
-  - the board button's name didn't say whose board it was;
-  - Sharing's spacing.
-
-  It also found two emails that named Settings' old layout. service-dev
-  fixed both, and they're live. costmo's steps are in `try-ux.md`. This
-  repo's part is in `c0882db`. The app, membership and the service wait
-  for his commit.
 - **From costmo's own walk** (2026-11-28, on the Mac Mini and the PC):
   - **The board row in a guest board's window.** Its own button opened a
     second copy of the board. It's now an information-only label (HERE),
@@ -398,9 +286,6 @@ full QA. Communication goes through coordinator.
     (decision 32) and the plan isn't known before then. desktop-dev's.
   - **Claude sign-in on Windows is measured, several times** (his word).
     Nothing here treats it as open.
-  - **On the PC, connecting with a key read "The service didn't answer" at
-    once.** The same works from the Mac Mini. He chose not to chase it now,
-    so it's carried to the QA round, Windows desktop-app role.
 - **Test builds carry the dev service** (costmo, 2026-11-28, by
   AskUserQuestion: "Bake it into test builds", over a launch flag). A
   packaged app defaulted to api.orchestratinator.com, which is NXDOMAIN

@@ -143,8 +143,7 @@ binding there is a copy of it, so the copy follows (`TOKEN_WINS`,
   QA's reader on real hosts, 26 spellings of an address; two hosts started
   in one tick on Windows, where a write lost to the other's
   read-then-rename was put right by the same host's next look; the Pi and
-  a Mac with the real app. What it does not reach is in
-  `docs/.private/BACKLOG.md` (a Windows folder filed under two spellings).
+  a Mac with the real app.
 
 Two loops run side by side in [`host/index.js`](../../host/index.js): `watchLoop()`
 relays the conversation, `run()` handles work. Keep them apart. When they shared
@@ -321,7 +320,7 @@ decided for it, each additive:
   search. Everywhere else the spawn is untouched. One trap, measured: a
   worker's `process.argv[1]` is the worker's file, so history.js's "run as
   a script" branch also ran in it and wrote a JSON error to the host's
-  stderr; it is guarded with `isMainThread`. Not yet measured: a Worker
+  stderr; it is guarded with `isMainThread`. Not yet measured (OR-187): a Worker
   loading history.js from inside the packaged app's asar (desktop-dev's
   packaged check reads it; a failure is said on the floor, not silent).
 - **The hook runs without a node on PATH.** A Mac whose only Claude Code

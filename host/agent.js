@@ -311,8 +311,8 @@ export class Agent extends EventEmitter {
     // job that allows no breakaway, a `&` command dies with claude.exe on
     // every exit, a Start new and a crash too, whatever the host asks; in
     // one that allows it, the command leaves the job at once and a Leave
-    // cannot reach it (core-windows, 2.1.346). host/deskjob.js and
-    // docs/backlog.md have the readings.
+    // cannot reach it (core-windows, 2.1.346). host/deskjob.js
+    // has the readings.
     return this;
   }
 

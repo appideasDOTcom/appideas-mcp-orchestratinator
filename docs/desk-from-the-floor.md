@@ -270,8 +270,7 @@ rather than handing its conversation to a window with another desk's
 binding.
 
 **The trust dialog stays.** A never-opened directory asks it, and the floor
-offers it as a prompt. The self-heal in [`backlog.md`](backlog.md) would make
-that one click fewer; it is not in this feature's way.
+offers it as a prompt.
 
 **Not possible from here, and not worth pretending otherwise:** an editor
 session that is already open in a folder cannot be rebound without a restart;

@@ -43,7 +43,7 @@ things behind it, each of which looks simpler than it is:
   which at the cap is anyone under about 2.7 Mbit/s up. Node sets the wait
   for the whole server, not a route; the headers keep Node's 60 s. Ten
   minutes is the relay's body window too (service, `bodyReadWindow`), so
-  past it a guest's page gets the service's ending first (not measured).
+  past it a guest's page gets the service's ending first (not measured, OR-187).
 - **A name Windows can store, on every platform** (0.19.7, item 2):
   `safeName` turns `? * " < > | :` into `_` and drops a trailing dot or
   space. Measured by core-windows: the six failed the open, a colon the
@@ -153,10 +153,6 @@ in `test:host`): work back from aside must not be looked at for files again,
 or a failed one is fetched for ever; and a host that stops with work aside is
 still asking the board for more, so the board hands what it releases straight
 back to it. `stop()` lets that ask end first.
-
-Left as it was: after 30 s of silence the desk whose file is slow still reads
-"not recorded — send again" while its message is only waiting
-(`docs/backlog.md`).
 
 ## Whose an attachment is (0.19.8)
 

@@ -63,7 +63,7 @@ record.
   Not spawning cmd.exe matters: a detached cmd.exe passes no pipes to its
   child, and a roster pid that is cmd.exe's child is not the desk's. The
   packaged app never meets a shim (it uses its own `claude.exe`). No desk
-  is put in a Job object (P18 was ruled back in 0.19.9, `docs/backlog.md`);
+  is put in a Job object (P18 was ruled back in 0.19.9, `host/deskjob.js`'s header);
   the leftover path still passes the spawned pid as `{ job }`, which names
   none, and taskkill /T follows.
 - **A core commit or patch is checked on the PC with one command**:
@@ -89,8 +89,8 @@ record.
   `ORCH_TERMINAL` there (`openInTerminal`), so "Open in Claude" opened a real
   Windows Terminal on costmo's screen for four minutes. `host-preload.mjs`
   beside it gives a throwaway home and lets only programs with no window
-  start. `test:seats`, `test:update` and `test:agent` would need the same
-  and have not been tried.
+  start. `test:seats` has run there since (0.19.11).
+  `test:update` and `test:agent` would need the same (OR-187).
 - **Reading `check-host.mjs --against`** (core-windows, 0.19.5). Read the
   `other:` line first: "0 passed, 0 failed … did not reach its end" means the
   older version ran nothing, so "RED here only" says nothing about it. Its
@@ -246,7 +246,7 @@ record.
   (the folder dialog, #28) and [`host/front-win.ps1`](../../host/front-win.ps1)
   (Open in Claude, which titles its window with
   `--suppressApplicationTitle` so the script can find it). Both were 4 of 4
-  in front and focused. Not measured: a locked screen, two monitors.
+  in front and focused.
 - **Windows PowerShell 5.1, which every Windows has, has three traps.** It
   refuses `&&`. It does not escape a `"` inside an argument handed to a
   program, so values go to `node -e` through the environment
@@ -285,7 +285,7 @@ record.
   (`docs/robustness-review.md` is pc-developer's write-up). On the process
   path no dialog is drawn: one Claude Code raises would arrive, by the
   binary, as `request_user_dialog`, which the host declines and says on the
-  desk. Not measured.
+  desk.
 
 Measured working there at 9e160cc, on the window layer: the README's Docker
 install (with `/plugin marketplace add ./`), the installed host (silent

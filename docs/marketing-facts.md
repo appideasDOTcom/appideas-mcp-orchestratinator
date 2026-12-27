@@ -529,7 +529,7 @@ VS Code."
   exercises that path: `test/` has nothing matching it. What the repo does
   record is that the then-README's six install steps, now
   `docs/run-from-source.md`'s, were checked against the code rather than
-  memory (`docs/review/README-notes.md`, "Round 4"). Whether an agent has
+  memory (`docs/retired/README-notes.md`, "Round 4"). Whether an agent has
   run it end to end on a clean machine is not written down anywhere in the
   repo. **Ask Costmo before claiming it is tested.** Safe wording until
   then: "the steps are written to be followed by an agent."

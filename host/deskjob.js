@@ -9,7 +9,7 @@
  * end sent and with none of ours open; with BREAKAWAY_OK, alone or with
  * SILENT_BREAKAWAY_OK, it left our job at once for another and a Leave's end
  * could not reach it. No setting kept it in our job past claude.exe's exit,
- * which an end on Leave and quit alone needs (docs/backlog.md). Nothing in
+ * which an end on Leave and quit alone needs. Nothing in
  * the host calls this file since 0.19.10 (Q5): endLeftover asked endDesk of
  * every leftover and uninstall, and was always told 'none'. It is kept, with
  * its rows in test:host, as the measured route, for when that is taken up

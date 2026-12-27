@@ -67,9 +67,8 @@ says 24 since 0.12.11: one major for what ships and what is tested) and
 under Electron 45.2.3; whether the prebuild loads there without
 `@electron/rebuild` is the app's to measure.
 
-1. **Versioning stops being one number.** ~~Today the server, host and
-   plugin move in lockstep~~ — they still do for the *version*, and the
-   *protocol* is now its own number beside it: `protocol` in `package.json`
+1. **Versioning stops being one number.** The server, host and
+   plugin move in lockstep for the *version*, and the *protocol* is now its own number beside it: `protocol` in `package.json`
    and `host/package.json`, sent by the host on every registration,
    compared by the board, and refused in words that say which side to
    update (`protocolRefusal` in `src/floor.js`; docs/internals.md, "The

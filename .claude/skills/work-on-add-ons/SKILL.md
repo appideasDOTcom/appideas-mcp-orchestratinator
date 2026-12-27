@@ -7,7 +7,7 @@ description: Everything around an Orchestratinator add-on that is not its own co
 
 Why it is built as it is, and what costmo ruled: `docs/agents/add-ons.md`. Read
 it first. What was read on which bytes: `docs/agents/rounds/0.20.md`. The plan,
-costmo's own words and the order still to come: `docs/.private/0.20.md` (this
+costmo's own words and the order still to come: `docs/retired/private/0.20.md` (this
 Mac only; a reviewer can skip it). Which suites a change reaches: the five add-on rows in
 `docs/agents/which-suites.md`.
 
@@ -115,7 +115,7 @@ keep it: there is no recall.
 ## Start another add-on
 
 1. costmo picks it. The ones they have confirmed, with what was measured of each
-   service, are in `docs/.private/BACKLOG.md`, New features.
+   service, are Jira cards: OR-30, 34, 42, 46 and 49.
 2. **Write the design as an outsider first**, one page: what an agent will be
    asked to do with it, which tools that takes, whether a window earns its
    place, how a person signs in, what is everyday and what asks.
