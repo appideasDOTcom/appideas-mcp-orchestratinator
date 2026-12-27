@@ -885,3 +885,31 @@ PC. They end only the pids they were told and remove what they made.
 - Windows scrollbars take 15 px: a place read just after a shot (`both()`) can be off by that, which overlay scrollbars on a Mac hide. Rerun with `NO_SHOTS=1` before calling it the page's. Run test/addons.mjs one at a time: two at once break each other.
 - **The guard tries on Node 26** (0.20, 2026-12-26). `netguard.mjs` and `confine.mjs` ask `netFlagOf` as the host does: without it, Node 26 refuses every connection, the public one too, and the rows read as guarded for the wrong reason. `netguard.mjs` takes the connector's Node from the host's `seams()`, so `ORCH_ADDON_NODE=<a Node 26> node netguard.mjs <copy>` is a host on 24 with connectors on 26. This PC has a Node 26 that belongs to another app: `C:\Program Files\Companion\resources\node-runtimes\node26\node.exe`. Run it, never change it. `vm.Script` evaluates in `confine` on both Nodes: it runs under the same permissions, so it is not a way out.
 - **Other page checks in Git Bash.** `run-check-guest.sh`, `run-check-meeting.sh` and `run-check-meeting-shared.sh` run here with two of the adapter's changes made by hand: Chrome's path in `drive.mjs`, and `own-pids-win.sh` over `own-pids.sh`. Put both back before a diff. Two old reds there, both of the tests' own (patch 10, 2026-12-26): a seed started by a URL's `.pathname` is `/C:/…` on Windows and dies silently with stdio ignored (use `fileURLToPath`), and a folder compared or posted with forward slashes is not the one the host showed (use `resolve()`). check-meeting 153 of 153 and test:host's rename section 70 of 70 since.
+
+### The kept copy, and the suites side by side (0.20.3, core-windows, 2026-12-27)
+
+- `windows/addons/kept/`: the real `Addons` and `Kept` in a stand-in host, no
+  board and no Claude Code: `node kept/<rig>.mjs <copy with node_modules>
+  [the connector's and host's node.exe]`. `ends` (windows, job, Off, Remove,
+  stop, a kill), `bad` (six connectors at the shipped limits, 45 s), `flood`,
+  `hold` (how long the host's loop stands still), `idle` (60 s), `mute`
+  (`KEPT_ENV` takes the `ORCH_ADDON_EVENT_*` limits as JSON). Run `hold`
+  alone: load moves it.
+- A flood is read off the loop, not only off memory: Windows hands over all a
+  pipe has in one turn, and the loop stood 490 ms with memory and CPU in order.
+- A pipe holds 64 KB here: a row on a connector that never reads needs events
+  enough to fill it. A connector that ignores the end of its input is ended
+  at the first grace (SIGTERM kills outright here).
+- A kept copy goes with a killed host, by libuv's job. Nothing is written in
+  the pids record here, so a row that waits for one waits its whole limit, and
+  a copy with a short idle time goes meanwhile: four reds from one wait.
+- Clean-up by a pid from a list ends strangers: pids come back within seconds
+  here. The suites read the command line for the run's own folder first.
+- `run-host-suite.mjs` takes `RUN_TAG` and `SUITE_PORT`: two Nodes and a
+  mutant side by side, about 150 s, with the six known reds (file modes).
+  Without elevation or Developer Mode one symlink row says "not run".
+- `run-addons.mjs <copy> [another node.exe]`: test/addons.mjs in three zones on
+  each Node at once, about 80 s. Git Bash drops `TZ=Europe/Berlin` on its way
+  to node.exe, `TZ=UTC` it passes, so a zone set in the shell proves nothing.
+- A patch without its version files leaves the old number, and the board then
+  refuses a manifest that needs the new one: `npm run set-version` first.

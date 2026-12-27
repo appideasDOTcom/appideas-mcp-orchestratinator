@@ -174,6 +174,15 @@ desk any more. For a desk, use these:
    Claude Code that no longer confirms the callback means no listed add-on's
    tools on any desk.
 
+   **`work-probe.mjs`: what an add-on's work record holds for a real desk**
+   (0.20.3). A scratch board and this tree's host, the events fixture with a
+   view, one haiku desk, a permission and a question each left open 8 s:
+   `node .claude/skills/measure-a-real-window/work-probe.mjs "$PWD" <state dir> [port]`.
+   It reads `work_spans` and what the connector heard. Run it for any change
+   to `noteWork` or to what sets a desk's state: the stand-in Claude Code has
+   no plugin hook, and the hook's `working` 55 ms after an ask is what made
+   a 15 s wait read 0.06 s while every suite was green.
+
 5. **Permission modes, and a prompt on demand** (0.15.1, 2026-11-23; each
    fact below is one the host relies on, measured on 2.1.331 with
    `/tmp`-style scratch folders and `--settings`, so no settings file was
