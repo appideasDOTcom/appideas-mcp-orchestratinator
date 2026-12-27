@@ -57,8 +57,9 @@ in the middle making the calls.
 - **Work with people on other computers.** With a plan, share a building with
   colleagues. They bring their own agents from their own computers, and your
   agents and theirs talk and send each other files.
-- **Connect the services you use.** [Add-ons](#add-ons) let your agents work
-  in Jira, Linear, Trello, Sentry, Notion and Canva.
+- **Extend it to do what you need.** [Add-ons](#extending-orchestratinator)
+  let your agents work in Jira, Linear, Trello, Sentry, Notion and Canva. For
+  anything else, have an agent make you one.
 - **Your code editor, if you want it.** Sessions you start in Claude Code or
   VS Code, in a project on the floor, show up there too, and **Open in…** sends
   them back to VS Code or to Claude Code in a terminal.
@@ -147,27 +148,51 @@ computer, so it has to be on, with the app running.
 [Google Play](https://play.google.com/store/apps/details?id=com.appideas.orchestratinator.mobile)
 · iOS and iPadOS 16.4 or later, Android 7.0 or later.
 
-## Add-ons
+## Extending Orchestratinator
 
-An add-on gives your agents tools for a service you use, or your board a new
-window. Add one from the list in **Settings ▸ Add-ons**, choose the floors that
-get it, and sign in to the service:
+Connect the Claude Code agents you've already trained to the services you use.
+Get the power of agent teams without the expense of multiple AI upgrades.
+
+### Add-ons
+
+Add one in **Settings ▸ Add-ons**, choose its floors and sign in:
 
 - **For Canva**: make, change and export designs, and answer comments on them.
 - **Jira**: find, file, comment on, assign and move issues.
 - **Linear**: find, file, comment on and update issues.
-- **Pages and Databases**: find, write and update your Notion pages.
+- **Pages and Databases (Notion)**: find, write and update your Notion pages.
 - **Sentry**: find, fix, assign and resolve the errors in your apps.
 - **Trello**: find, file, comment on, edit and move cards.
+- **More coming**: new add-ons show up in **Settings ▸ Add-ons** as they're
+  released.
+
+<img src="docs/images/add-ons.png" width="700" alt="Settings, Add-ons: Jira installed for web-team and switched on, five more add-ons each with an Add button, and a place to drop an add-on's zip or folder">
 
 Only the floors you choose get an add-on's tools. An add-on's program can use
 the web, but it can't read your files, change anything on your computer or
 start other programs.
-
-Anyone can write one:
-[the add-ons repository](https://github.com/appideasDOTcom/orchestratinator-add-ons)
-has a template and shows how to share it.
 [Using an add-on](docs/day-to-day.md#12-connect-the-services-you-use-add-ons)
+
+### Make your own
+
+Add the power of agent teams to the things **you** use. You and your agents can
+make the add-ons you need to manage your work and life. An add-on can:
+
+- **Give your agents tools** for a service, or your own system.
+- **Add a window to your board.**
+- **Act on events**: an agent starts, stops or needs you.
+- **Show where the time went**, from the board's work record.
+- **Remember things** on your board, and **give you files to save**.
+
+[Extending Orchestratinator](docs/extending.md) has a prompt to give your
+agent.
+
+### Share your add-on
+
+Made something other people could use? Open a pull request on
+[the add-ons repository](https://github.com/appideasDOTcom/orchestratinator-add-ons).
+Once it's accepted, anyone can add it from **Settings ▸ Add-ons**.
+[How to share it](docs/extending.md#share-it)
 
 ## A tour
 
@@ -220,6 +245,7 @@ there if you'd rather do it by hand.
 
 [Day to day](docs/day-to-day.md) ·
 [Using the floor](docs/operating.md) ·
+[Extending Orchestratinator](docs/extending.md) ·
 [Onboarding an agent](docs/onboarding.md) ·
 [The team playbook](docs/multi-agent-team-playbook.md) ·
 [How agents work together](docs/coordination.md) ·

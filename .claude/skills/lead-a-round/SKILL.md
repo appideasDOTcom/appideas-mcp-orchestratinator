@@ -591,6 +591,31 @@ ready 3:40). How:
   the last release's code before anything else (`git show v<last>:<file>`):
   sessions-probe had read a route that hid its lines since 0.19.12.
 
+## What 0.20.3 added (2026-12-26 and 12-27, Jira OR-5, eight agents, one night)
+
+- **A round opened from a Jira card**: copy the card whole into
+  `docs/.private/<card>.md` first (**jira-cards** for reading it), and build
+  the plan from its measure-first steps and its "Done when" list. Each
+  "Done when" gets a reading or a "not shown" at the close.
+- **Anything timed ends with a real agent's prompt left open ten seconds.**
+  Every suite, 150 mutants and three stand-in walks were green while a 15 s
+  wait was recorded as 0.06 s: the stand-in Claude Code has no plugin hook.
+  Ask for the real-agent yes early, by computer, so that walk is not last.
+- **A cure that touches shared state goes to the lanes that read it before
+  it is chosen.** Two cures for that fault were on the table; the phone and
+  service agents each showed in twenty minutes that one broke Stop, Leave,
+  New session and Autopilot.
+- **Clear a sibling repository's red smoke row before the release run.**
+  Its agent applies its patch in its own folder's working tree; the run
+  then starts on a clean tree.
+- **Helpers' scripts are collected before "ready"**, not only the lanes':
+  three kits were still only in `/private/tmp` when costmo asked.
+- **A helper stopped by a usage limit** keeps its place; resume it with
+  SendMessage after the reset, and write the stop in the plan's log.
+- **After RELEASED, name the next holder in the same message**, and give the
+  order for all of them once. Four lanes took the slot in turn in 35 minutes
+  with no word from the lead.
+
 ## The day it ships
 
 - The service deploy waits until costmo's own board runs the new version when

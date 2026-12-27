@@ -270,7 +270,8 @@ is in [Run it from source](run-from-source.md#keeping-it-current).
 
 **Settings ▸ Add-ons** connects your agents to services like Jira and Trello,
 on the floors you choose. See
-[Day to day](day-to-day.md#12-connect-the-services-you-use-add-ons).
+[Day to day](day-to-day.md#12-connect-the-services-you-use-add-ons), and
+[Extending Orchestratinator](extending.md) to make your own.
 
 ## Your phone and tablet
 

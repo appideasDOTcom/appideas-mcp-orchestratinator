@@ -11,7 +11,7 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../../.." && pwd)"; PORT="${1:-8987}"
 . "$REPO/scripts/node-floor.sh" >/dev/null || exit 2
-for v in $(env | command grep -o -E '^ORCH_[A-Z_]+'); do unset "$v"; done
+for v in $(env | command grep -o -E '^ORCH_[A-Z_]+' | command grep -v -x -E 'ORCH_(ADDONS_LIST|OPEN_URL)'); do unset "$v"; done
 case "$PORT" in 8787|6724) echo "refusing: live board"; exit 2;; esac
 curl -s -m 1 -o /dev/null "localhost:$PORT/health" && { echo "refusing: $PORT answers"; exit 2; }
 ST="$(mktemp -d "$TMPDIR/host-kill-probe.XXXXXX")"; ST="$(cd "$ST" && pwd -P)"

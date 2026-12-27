@@ -1,0 +1,134 @@
+[
+  [
+    "`read` is not heard",
+    "src/ui/addon.js",
+    "if (m.type === 'call' || m.type === 'read' || m.type === 'store') onAsk(m, e.source);",
+    "if (m.type === 'call' || m.type === 'store') onAsk(m, e.source);"
+  ],
+  [
+    "`can` is not passed on",
+    "src/ui/addon.js",
+    "can: Array.isArray(r.can) ? r.can : [],",
+    "can: [],"
+  ],
+  [
+    "with no `can` on the row the view is told none",
+    "src/ui/addon.js",
+    "can: Array.isArray(r.can) ? r.can : [],",
+    "can: r.can,"
+  ],
+  [
+    "a read is for the add-on the view names",
+    "src/ui/addon.js",
+    "new URLSearchParams({ id: ID })",
+    "new URLSearchParams({ id: m.addon ?? ID })"
+  ],
+  [
+    "a store is for the add-on the view names",
+    "src/ui/addon.js",
+    "async function askStore({ op, key, value }, signal) {\n    const r = await postJson('./api/addons/store', { id: ID, op, key, value }, signal);",
+    "async function askStore({ op, key, value, addon }, signal) {\n    const r = await postJson('./api/addons/store', { id: addon ?? ID, op, key, value }, signal);"
+  ],
+  [
+    "a read with no floor gets the picker's",
+    "src/ui/addon.js",
+    "    const r = await getJson(`./api/addons/read?${q}`, signal);",
+    "    if (!q.has('floor') && st.floor) q.set('floor', st.floor);\n    const r = await getJson(`./api/addons/read?${q}`, signal);"
+  ],
+  [
+    "a first page asks for the cursor \"null\"",
+    "src/ui/addon.js",
+    "if (m[k] !== undefined && m[k] !== null) q.set(k, String(m[k]));",
+    "if (m[k] !== undefined) q.set(k, String(m[k]));"
+  ],
+  [
+    "the place the next page starts is lost",
+    "src/ui/addon.js",
+    "next: r.json.next ?? null } } : refused(r);",
+    "next: null } } : refused(r);"
+  ],
+  [
+    "a refusal's own code is lost",
+    "src/ui/addon.js",
+    "NOT_SO.has(r.json.code) ?",
+    "false ?"
+  ],
+  [
+    "any code the board has goes to the view",
+    "src/ui/addon.js",
+    "NOT_SO.has(r.json.code) ?",
+    "r.json.code ?"
+  ],
+  [
+    "a value too large for a request is a fault",
+    "src/ui/addon.js",
+    "    if (r.status === 413) return { ok: false, code: 'store_full', message: null };\n",
+    ""
+  ],
+  [
+    "every refusal reads the state again",
+    "src/ui/addon.js",
+    "if (!out.ok && !['not_granted', 'bad_range', 'store_full', 'bad_request'].includes(out.code)) readRow();",
+    "if (!out.ok) readRow();"
+  ],
+  [
+    "no failure reads the state again",
+    "src/ui/addon.js",
+    "if (!out.ok && !['not_granted', 'bad_range', 'store_full', 'bad_request'].includes(out.code)) readRow();",
+    ""
+  ],
+  [
+    "an odd time goes to the board as words",
+    "src/ui/addon.js",
+    "return fail('bad_request');\n      ask = (signal) => askRead(m, signal);",
+    "return undefined;\n      ask = (signal) => askRead(m, signal);"
+  ],
+  [
+    "a value JSON does not have is a fault",
+    "src/ui/addon.js",
+    "      if (!plain([m.op, m.key, m.value])) return fail('bad_request');\n",
+    ""
+  ],
+  [
+    "a read and a store do not wait their turn",
+    "src/ui/addon.js",
+    "    calls.waiting.push({ id, ask, from });\n    pump();",
+    "    if (m.type !== 'call') { run({ id, ask, from }); return undefined; }\n    calls.waiting.push({ id, ask, from });\n    pump();"
+  ],
+  [
+    "a read is never given up on",
+    "src/ui/addon.js",
+    "getJson(`./api/addons/read?${q}`, signal)",
+    "getJson(`./api/addons/read?${q}`)"
+  ],
+  [
+    "get gives the board's answer whole",
+    "src/ui/addon.js",
+    "{ value: r.json.value ?? null }",
+    "r.json.value ?? null"
+  ],
+  [
+    "the board gives the record's times as its database has them",
+    "src/addons.js",
+    "start: iso(r.started_at), end: iso(r.ended_at)",
+    "start: r.started_at, end: r.ended_at"
+  ],
+  [
+    "the board lets any view read the record",
+    "src/addons.js",
+    "    if (!canOf(row.manifest).includes('read.work')) return refuse(res, 403, 'not_granted');\n",
+    ""
+  ],
+  [
+    "the board says a value is kept and keeps none",
+    "src/addons.js",
+    "    store.addonStoreSet(row.id, key, text);\n",
+    ""
+  ],
+  [
+    "a value over any request is said to be a bad one",
+    "src/ui/addon.js",
+    "      if (m.op === 'set' && new Blob([JSON.stringify(m.value) ?? '']).size > KEEP_MOST) return fail('store_full');\n",
+    ""
+  ]
+]

@@ -592,6 +592,32 @@ source is another repo's, it says whose; this repo cannot check it.
   (`test/addons.mjs`); "can use the web, but it can't read your files,
   change anything on your computer or start other programs"
   (`host/addons.js`, `connectorCommand`; `test/addon-host.mjs`).
+- **Extending the Orchestratinator** (0.20.3; lines at `45c365c`). An
+  add-on is a connector (tools for agents), a window, or both, or a sign-in to
+  a service's own tools in place of a connector. What each part is, and its
+  limits, is the public repository's `REFERENCE.md`. What may be said:
+  - **Events**: a connector is told when an agent starts and stops working,
+    and starts and stops waiting for a person (`src/addon-manifest.js:48`;
+    sent by `host/addons.js`, `EVENT_METHOD`). What it does then is its own,
+    at its own service. An add-on can't make the board or an agent do
+    anything, and events can be missed.
+  - **The work record**: a window reads when agents worked and when they
+    waited for a person (`src/addons.js:1257`). It starts empty: the board
+    keeps it only while an add-on that reads it is added.
+  - **Storage**: a window keeps up to 1 MB of its own data on the board
+    (`src/addons.js:1307`).
+  - **Saving a file**: a window hands the person a .csv, .json or .txt file,
+    on a press (`src/ui/addon.js:71, 565`). Nothing is saved to the board.
+  - These four need 0.20.3. The rest is in 0.20.0 and later.
+  - **The six add-ons for services are sign-ins, and none has a window.**
+    They were written by agents from the public pages
+    (`docs/agents/rounds/0.20.md`); a person added, signed in and merged.
+  - **Your own add-on needs no pull request**: a folder or a zip is added in
+    Settings, Add-ons. One on the public list is free and open source, and is
+    read by a person first.
+  - Not to be said: that a connector is "secure" or "guaranteed", that an
+    add-on can do anything, or that a service needs no paid plan, unless that
+    service's own page says so.
 - **"Sessions you start in Claude Code or VS Code, in a project on the
   floor, show up there too, and Open in… sends them back"**
   (`README.md:60`): section 5's roster line; section 2's handoff rows.

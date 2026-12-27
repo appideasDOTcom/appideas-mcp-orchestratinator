@@ -106,6 +106,42 @@ export function answerLine(requestId, response) {
 }
 
 /**
+ * What a turn used, from its `result` record: `{ tokens_in, tokens_out,
+ * cost_usd, model }`, or null (OR-5, measurement M2 on 2.1.357).
+ *
+ * Read from `model_usage_since_last_result` and from nothing else of the
+ * record: that one is the turn's own and has its subagents in it. `usage`
+ * is the main thread's alone, and `total_cost_usd` and `modelUsage` count
+ * from the process's start, so a turn's share of either is a subtraction
+ * across a restart nobody can make.
+ *
+ * It is an object keyed by model id. What went in is what was sent, read
+ * from the cache and written to it, of every model; `model` is the ids in
+ * order, joined by a comma. One that is not there, or holds a number that
+ * is not one, gives null: half a count would be read as a whole one.
+ */
+export function usageOf(by) {
+  if (!by || typeof by !== 'object' || Array.isArray(by)) return null;
+  const models = Object.keys(by).sort();
+  if (!models.length) return null;
+  const n = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+  let tokensIn = 0;
+  let tokensOut = 0;
+  let cost = 0;
+  for (const id of models) {
+    const u = by[id];
+    if (!u || typeof u !== 'object') return null;
+    // The two of the cache are 0 when a Claude Code leaves them out.
+    const parts = [n(u.inputTokens), n(u.cacheReadInputTokens ?? 0), n(u.cacheCreationInputTokens ?? 0), n(u.outputTokens), n(u.costUSD)];
+    if (parts.includes(null)) return null;
+    tokensIn += parts[0] + parts[1] + parts[2];
+    tokensOut += parts[3];
+    cost += parts[4];
+  }
+  return { tokens_in: tokensIn, tokens_out: tokensOut, cost_usd: cost, model: models.join(',') };
+}
+
+/**
  * What one output record means to the host, or null for one it has no use
  * for (rate limits, stream deltas, hook progress). Pure, so the suite can
  * hold every reading without a process.
@@ -127,7 +163,10 @@ export function readRecord(r) {
   if (r.type === 'command_lifecycle') return { kind: 'taken', uuid: r.command_uuid ?? null, state: r.state ?? null };
   if (r.type === 'user' && r.isReplay) return { kind: 'taken', uuid: r.uuid ?? null, state: 'echo' };
   if (r.type === 'result') {
-    return { kind: 'result', ok: !r.is_error, subtype: r.subtype ?? null, text: typeof r.result === 'string' ? r.result : '', session_id: r.session_id ?? null };
+    // `used`: what the turn used, as Claude Code wrote it and not looked at
+    // here. It is counted (usageOf) only where somebody is to be told, and
+    // nobody is while no add-on reads the work record (Desk, 'result').
+    return { kind: 'result', ok: !r.is_error, subtype: r.subtype ?? null, text: typeof r.result === 'string' ? r.result : '', session_id: r.session_id ?? null, ...(r.model_usage_since_last_result === undefined ? {} : { used: r.model_usage_since_last_result }) };
   }
   // /clear. Its `new_conversation_id` is NOT the new session's id: the init
   // that follows names that, and only that id is on disk (the protocol

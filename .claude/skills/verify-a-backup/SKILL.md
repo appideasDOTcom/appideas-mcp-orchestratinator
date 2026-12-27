@@ -84,3 +84,18 @@ and row that was refused and states the board did not change. Fix the *file
 or the schema story*, not the comparison: every allowance this script makes
 (audit growth, reported ignores) is written above with its reason, and a new
 allowance needs the same.
+
+## Old beside new, without a released board's file (0.20.3)
+
+No backup file from a released 0.20.2 board had been kept, so the round made
+one with 0.20.2's own code (`git archive v0.20.2` in a copy) and restored it
+on the new tree, then made a backup on the new tree and read that the new
+tables came back. The scripts are `old-and-new-0203/`, kept as they ran:
+`lib.mjs` names the scratch folder (`P`), so change that first. `a1` seeds
+the old board, `a2` restores on the new, `a3` reads what a new backup carries;
+`b1`, `b2-six` and `b2-diff` validate and add the six listed add-ons on old
+and new and compare the rows.
+
+**`verify-backup-file.mjs` reads two reds on every version** (personas and
+agent_profile): its own `GET /api/floor` seats rows before the re-export.
+Read the two as the script's until it re-exports before it reads the floor.

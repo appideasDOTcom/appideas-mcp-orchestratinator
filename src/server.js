@@ -223,7 +223,11 @@ app.use('/mcp', auth.mcpGuard);
 // headroom no other route should get. Chosen per-path rather than by raising the
 // limit globally: 4mb stays the ceiling for everything an agent can post.
 const jsonBody = express.json({ limit: process.env.BODY_LIMIT ?? '4mb' });
-const jsonRestore = express.json({ limit: process.env.RESTORE_BODY_LIMIT ?? '128mb' });
+// 512mb because the board can write a file that size: a year of the work
+// record alone is about 135 MB, which the 128mb here before 0.20.3 refused
+// (QA, #108 M1). It is also about the most there can be: a body is parsed as
+// one string, and Node's longest is 24 characters short of 512 MB.
+const jsonRestore = express.json({ limit: process.env.RESTORE_BODY_LIMIT ?? '512mb' });
 // An attachment's body is the file itself (issue #31), streamed to disk by its
 // route after adminGuard has run, so no parser may touch it: a .json file sent
 // as application/json would otherwise be parsed here, against the 4mb limit.
@@ -248,7 +252,18 @@ const RESTORE_PATHS = new Set(['/api/admin/backup/restore', '/api/admin/backup/r
 app.use((req, res, next) => {
   if (req.path === UPLOAD_PATH || req.path === HOST_FILE_PATH || req.path === ADDON_FILE_PATH) return next();
   if (req.path === HOST_EVENTS_PATH && !req.relay) return jsonEvents(req, res, next);
-  return (RESTORE_PATHS.has(req.path) ? jsonRestore : jsonBody)(req, res, next);
+  if (!RESTORE_PATHS.has(req.path)) return jsonBody(req, res, next);
+  // Who may not restore is refused before a byte of the file is parsed: a
+  // guest goes on with no body to the scope below, which refuses it by its
+  // path, and another site is refused here by the guard its route has too.
+  if (req.relay?.role === 'guest') return next();
+  return auth.adminGuard(req, res, () => jsonRestore(req, res, next));
+});
+// A file over even that: a code and the size, as an attachment's refusal
+// says it, where Express's own answer is a page of HTML.
+app.use((err, req, res, next) => {
+  if (err?.type !== 'entity.too.large' || !RESTORE_PATHS.has(req.path)) return next(err);
+  return res.status(413).json({ error: `larger than ${Math.round(err.limit / 1048576)} MB`, code: 'too_large' });
 });
 // A body that will not parse, on a route that can carry a sensitive value
 // (an add-on's setting, POST /api/addons/set). Express's own answer to it

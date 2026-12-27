@@ -31,6 +31,7 @@ export const CHANNEL_TABLES = [
   'messages', 'tasks', 'contracts', 'contract_history', 'agents', 'channel_flags', 'desk_flags',
   'agent_sessions', 'turns', 'personas', 'hosted_desks', 'meeting_rooms', 'desk_twins',
   'room_told', 'session_told', 'desk_operators', 'desk_autopilot', 'meeting_held', 'rename_notices',
+  'work_spans',
 ];
 /**
  * Every table keyed by (channel, agent).
@@ -44,6 +45,7 @@ export const CHANNEL_TABLES = [
 export const AGENT_TABLES = [
   'agents', 'desk_operators', 'desk_flags', 'desk_autopilot', 'agent_sessions', 'turns', 'personas',
   'hosted_desks', 'room_told', 'session_told', 'desk_twins', 'meeting_held', 'rename_notices',
+  'work_spans',
 ];
 /** Where an operator's Teams layout is kept (settings keys; src/floor.js). */
 export const LAYOUT_PREFIX = 'teams.layout.';

@@ -7,10 +7,11 @@
  * asked, on this tree's real board and its real /addon page.
  *
  *   [SHOTS=<folder>] node check-addon-browsers.mjs [repo] [chromium|webkit|firefox …]
+ *   ONLY=saves …      # only the file a view saves (or ONLY=walls, only the ways out)
  *
  * Its own board (PORT, 9150), a second origin (PORT+1) standing in for the
  * outside, and one stand-in computer. One view a browser, all at once: about
- * 20 seconds. Headless, in scratch profiles; ends what it started by pid.
+ * 25 seconds. Headless, in scratch profiles; ends what it started by pid.
  * The browsers are Playwright's own builds (PLAYWRIGHT names the package, else
  * the desktop repo's), from ~/Library/Caches/ms-playwright or
  * PLAYWRIGHT_BROWSERS_PATH. One that is not there is said, never passed; to
@@ -22,7 +23,7 @@
  */
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
@@ -77,7 +78,33 @@ addEventListener('message', async (e) => {
 });
 send({ type: 'ready', api: 1 });
 </script>`;
+const viewOf = (id) => (id === 'saver' ? SAVER : VIEW(id));
 const manifestOf = (id) => ({ manifest_version: 1, id, name: `Probe ${id.slice(2)}`, version: '1.0.0', description: 'Tries every way out.', author: { name: 'Check' }, license: 'MIT', sites: ['example.com'], server: { type: 'node', entry_point: 'c.js', mcp_config: { env: {} }, tools: ['report'] }, view: { entry_point: 'v.html', scope: 'board' } });
+
+/* ---------- the file a view saves ---------- */
+
+const CSV = '\ufeffagent,note\r\nZoë,"a, ""b"" 😀"\r\n';
+const MOST = 4 * 1024 * 1024;
+/** What each name the view gives comes out as: four to a page, a press each. */
+const NAMED_AS = [
+  [{ name: '../../up.csv' }, 'up.csv'], [{ name: 'a/b\\c.csv' }, 'a b c.csv'], [{ name: 'run.command' }, 'run.command.csv'], [{ name: 'gpj\u202Egnp\u0007.csv' }, 'gpjgnp.csv'],
+  [{ name: `${'x'.repeat(300)}.csv` }, `${'x'.repeat(120)}.csv`], [{ name: '' }, 'Saver.csv'], [{ name: 'Report.JSON', mime: 'application/json' }, 'Report.json'], [{ name: 'notes', mime: 'text/plain' }, 'notes.txt'],
+  [{ name: 'line\nbreak.csv' }, 'line break.csv'], [{ name: '.hidden' }, 'hidden.csv'], [{ name: 'page.html' }, 'page.html.csv'], [{ name: '...' }, 'Saver.csv'],
+  [{ name: '😀'.repeat(100) }, `${'😀'.repeat(30)}.csv`], [{ name: 'con.csv' }, '_con.csv'], [{ name: 'LPT1.old.csv' }, '_LPT1.old.csv'], [{ name: 'console.csv' }, 'console.csv'],
+];
+/** A page each: what its view sends at once, and what it sends on the one press it is given, or (`each`) one of them a press. */
+const SAVES = {
+  one: { now: [{ name: 'no-press.csv' }], press: [{ name: 'page.html', mime: 'text/html' }, { name: 'list.csv', mime: ['text/csv'] }, { name: 'number.csv', text: 7 }, { name: 'big.csv', big: MOST + 1 }, { name: 'Time log.csv', text: CSV }] },
+  many: { press: [{ name: 'a.csv' }, { name: 'b.csv' }, { name: 'c.csv', at: 300 }, { name: 'd.csv', at: 1600 }] },
+  full: { press: [{ name: 'full.txt', mime: 'text/plain', big: MOST }] },
+  ...Object.fromEntries([0, 4, 8, 12].map((k) => [`names${k}`, { each: true, press: NAMED_AS.slice(k, k + 4).map(([m]) => m) }])),
+};
+const SAVER = `<!doctype html><meta charset="utf-8"><title>s</title><body style="margin:0"><button id="b" style="width:100vw;height:100vh">save</button><script>
+const say = (m) => parent.postMessage({ orch: 1, ...m }, '*');
+const send = (l) => l.forEach((m) => setTimeout(() => say({ type: 'save', mime: 'text/csv', text: 'a', ...m, ...(m.big ? { text: 'x'.repeat(m.big) } : {}) }), m.at || 0));
+addEventListener('message', (e) => { const m = e.data; if (!m || m.orch !== 1 || !m.press) return; send(m.now || []); let k = 0; b.onclick = () => { send(m.each ? [m.press[k++]] : m.press); say({ type: 'pressed' }); }; say({ type: 'armed' }); });
+say({ type: 'ready', api: 1 });
+</script>`;
 
 /* ---------- the board, the outside, the stand-in computer ---------- */
 const S = mkdtempSync(join(tmpdir(), 'check-addon-browsers.'));
@@ -107,7 +134,7 @@ const loop = (async () => {
       for (const w of work) {
         if (w.kind !== 'addon') continue;
         const p = w.payload; const id = p.id;
-        const a = p.op === 'add' ? { ok: true, manifest: p.manifest, icon: null, view: VIEW(id), sizes: { connector: 100, view: Buffer.byteLength(VIEW(id)), icon: null }, same_source: false, dropped: [] }
+        const a = p.op === 'add' ? { ok: true, manifest: p.manifest, icon: null, view: viewOf(id), sizes: { connector: id === 'saver' ? null : 100, view: Buffer.byteLength(viewOf(id)), icon: null }, same_source: false, dropped: [] }
             : p.op === 'sync' ? { ok: true, states: p.addons.map((x) => ({ id: x.id, state: { code: 'ok' } })) }
               : p.op === 'call' ? (reports.push(p.arguments), { ok: true, content: [], structured: { got: p.arguments.what }, is_error: false })
                 : { ok: true, state: { code: 'ok' } };
@@ -131,13 +158,55 @@ async function viaPlaywright(name, url) {
   const page = await b.newPage({ viewport: { width: 900, height: 700 } });
   await page.addInitScript(`if (window === window.top) { ${WATCH} }`);
   await page.goto(url);
-  return { version: b.version(), evalJs: (x) => page.evaluate(x), press: (x, y) => page.mouse.click(x, y), shot: (f) => page.screenshot({ path: f }), url: () => page.url(), close: () => b.close() };
+  return { browser: b, version: b.version(), evalJs: (x) => page.evaluate(x), press: (x, y) => page.mouse.click(x, y), shot: (f) => page.screenshot({ path: f }), url: () => page.url(), close: () => b.close() };
+}
+/**
+ * One page of SAVES: the files it brought, and how the window stood after.
+ * The page is told what its view is to do, and what the view says is read,
+ * through a script of its own and the console, never by `evaluate`:
+ * Chromium counts that as the person's press, and "no press" would be untrue.
+ */
+async function saving(b, what) {
+  const page = await b.browser.newPage({ viewport: { width: 700, height: 500 } });
+  const said = new Set(); const files = [];
+  page.on('console', (m) => said.add(m.text()));
+  page.on('download', (d) => files.push(d.path().then((p) => ({ name: d.suggestedFilename(), bytes: readFileSync(p) }), (e) => ({ name: `${d.suggestedFilename()}: ${e.message}`, bytes: Buffer.alloc(0) }))));
+  await page.addInitScript(`if (window === window.top) addEventListener('message', (e) => { const m = e.data; if (!m || m.orch !== 1) return; if (m.type === 'ready') { const v = e.source; setTimeout(() => v.postMessage({ orch: 1, ...${JSON.stringify(SAVES[what])} }, '*'), 0); } if (m.type === 'armed' || m.type === 'pressed') console.log('view ' + m.type + ' ' + navigator.userActivation.isActive); })`);
+  await page.goto(`${base}/addon?id=saver`);
+  if (!await until(() => said.has('view armed false'), 30000)) throw new Error(`${what}: the view never spoke, or a press was fresh before any: ${[...said]}`);
+  await sleep(900);
+  const before = files.length;
+  await page.mouse.click(350, 280);
+  if (!await until(() => said.has('view pressed true'), 5000)) throw new Error(`${what}: the press never arrived, or was not fresh: ${[...said]}`);
+  const { each, press } = SAVES[what];
+  if (each) {
+    // The next press once the file before it has come and its second has gone by.
+    for (let k = 1; k < press.length; k++) { await until(() => files.length >= k, 8000); await sleep(1100); await page.mouse.click(350, 280); }
+    await until(() => files.length >= press.length, 8000);
+  } else { await sleep(Math.max(...press.map((m) => m.at ?? 0)) + 1200); await until(() => files.length > 0, 8000); }
+  const got = await Promise.all(files);
+  const still = page.url() === `${base}/addon?id=saver` && page.frames().length === 2;
+  await page.close();
+  return { before, got, still };
+}
+async function saves(b, ok) {
+  const r = Object.fromEntries(await Promise.all(Object.keys(SAVES).map(async (k) => [k, await saving(b, k)])));
+  const names = (k) => r[k].got.map((f) => f.name);
+  const same = (got, want, m) => ok(JSON.stringify(got) === JSON.stringify(want), m, got);
+  same(r.one.before, 0, 'save: with no press nothing is saved');
+  same(names('one'), ['Time log.csv'], 'on a press the text is, and a type off the list, a text that is none and one over 4 MB sent before it are not');
+  ok(r.one.got.at(-1)?.bytes.equals(Buffer.from(CSV)), 'byte for byte what the view sent', r.one.got.at(-1)?.bytes.toString());
+  same(r.full.got.map((f) => [f.name, f.bytes.length]), [['full.txt', MOST]], 'a text of 4 MB is saved whole');
+  ok(Object.values(r).every((x) => x.still), 'the window and its view are as they were');
+  same(names('many').sort(), ['a.csv', 'd.csv'], 'one a second: of four on one press, the first and the one a second later');
+  same([0, 4, 8, 12].flatMap((k) => names(`names${k}`)).sort(), NAMED_AS.map(([, n]) => n).sort(), 'the name is a plain one with its type\'s ending');
 }
 /* ---------- the rows ---------- */
-let red = 0; let missing = 0;
+let red = 0; let missing = 0; let rows = 0;
+const ONLY = process.env.ONLY ?? '';
 async function check(name) {
   const lines = [];
-  const ok = (c, m, extra) => { lines.push(`  ${c ? '✓' : '✗'} ${m}${c ? '' : `  (${JSON.stringify(extra)})`}`); if (!c) red++; };
+  const ok = (c, m, extra) => { rows++; lines.push(`  ${c ? '✓' : '✗'} ${m}${c ? '' : `  (${JSON.stringify(extra)})`}`); if (!c) red++; };
   const id = `p-${name}`; const url = `${base}/addon?id=${id}`;
   let b = null;
   try {
@@ -149,6 +218,7 @@ async function check(name) {
     if (a.error) throw new Error(`the add-on was not added: ${JSON.stringify(a)}`);
     try { b = await viaPlaywright(name, url); } catch (e) { missing++; lines.push(`  - NOT RUN: ${String(e.message).split('\n')[0]}`); return `\n${name}\n${lines.join('\n')}`; }
     const said = (what) => reports.find((r) => r.who === id && r.what === what)?.data;
+    if (ONLY === 'saves') { await saves(b, ok); return `\n${name} ${b.version}\n${lines.join('\n')}`; }
     const tried = await until(() => said('tried'), 30000);
     ok(!!tried, 'the view starts, is given init, and its call reaches the computer', await b.evalJs('document.body.innerText'));
     if (!tried) return `\n${name} ${b.version}\n${lines.join('\n')}`;
@@ -172,8 +242,15 @@ async function check(name) {
     await sleep(800);
     if (process.env.SHOTS) await b.shot(join(process.env.SHOTS, `after-leaving-${name}.png`));
     ok(!reached.some((r) => r.includes(`${id}-`)), 'nothing it tried reached the outside: fetch, image, socket, beacon, style, prefetch, frame, window, form, its own address or the page\'s', reached.filter((r) => r.includes(`${id}-`)));
+    if (ONLY !== 'walls') await saves(b, ok);
   } catch (e) { ok(false, `stopped: ${e.message}`, null); } finally { await b?.close().catch(() => {}); }
   return `\n${name} ${b?.version ?? ''}\n${lines.join('\n')}`;
+}
+if (ONLY !== 'walls') {
+  const man = { manifest_version: 1, id: 'saver', name: 'Saver', version: '1.0.0', description: 'Saves a file.', author: { name: 'Check' }, license: 'MIT', view: { entry_point: 'v.html', scope: 'board' } };
+  const given = await post('/api/addons/file', { files: { 'addon.json': Buffer.from(JSON.stringify(man)).toString('base64'), 'v.html': Buffer.from(SAVER).toString('base64') } });
+  const a = given.file ? await post('/api/addons/add', { host_id: 'mac', file: given.file }) : given;
+  if (a.error || !given.file) { red++; console.log(`  ✗ the add-on that saves was not added: ${JSON.stringify(a)}`); }
 }
 for (const t of await Promise.all(WHICH.map(check))) console.log(t);
 // The outside does answer: a row that reads its log empty would pass on one that never listened.
@@ -186,5 +263,5 @@ await Promise.race([loop, sleep(3000)]);
 // macOS makes a Downloads in a home that has none, and forbids its removal.
 if (process.platform === 'darwin') spawnSync('/bin/chmod', ['-R', '-N', S]);
 try { rmSync(S, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (e) { console.log(`(left behind: ${S}, ${e.code})`); }
-console.log(`\n${red ? `FAIL · ${red} red` : 'PASS'}${missing ? ` · ${missing} browser${missing === 1 ? '' : 's'} not run` : ''}`);
+console.log(`\n${red ? `FAIL · ${red} of ${rows} red` : `PASS · ${rows} of ${rows}`}${missing ? ` · ${missing} browser${missing === 1 ? '' : 's'} not run` : ''}`);
 process.exit(red ? 1 : missing ? 3 : 0);

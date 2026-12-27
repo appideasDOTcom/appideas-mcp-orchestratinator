@@ -221,6 +221,32 @@ until it arrived. Say a red to QA **before** rerunning it, with the row's name.
 After the push, QA compares the commit with those bytes, and the full gate runs
 on the commit.
 
+## A fix asked for while the PR is frozen (0.20.2, 2026-12-26)
+
+QA's round on #107 took three fixes after the PR was closed to changes
+(two Mediums from the review, one fault from its release pages). The shape
+that worked, each time inside the hour:
+
+- **Build it in a copy, not the tree**: `git archive HEAD | tar -x` into
+  `$TMPDIR`, `node_modules` linked, `git init` there so `git diff` is
+  the patch. The tree stays the PR's head until QA says it may take the
+  patch.
+- **Red first**: the new rows on the head's product file, then on the fix.
+  Keep both outputs beside the patch in `docs/.private/patches/<round>/`
+  and post the red row's own words.
+- **One message per patch**: path, sha256, what it does in two lines, the
+  red and the green, what it reaches, what was not run. Then QA's (a) to
+  (c) answered in the same message.
+- **Into the tree only on QA's word**, with `git apply` of the file as
+  sent (sum re-read), `cmp` against the tested copy, notes and one mutant
+  entry beside it, then `git status --short` posted. costmo commits once.
+- **After the merge**, what is owed goes in as notes and waits for the
+  next version's first commit; say the files to any other session in the
+  folder *before* the edit.
+- A probe that tries a kill never runs without a pid to name:
+  `process._kill` takes what is no number for 0, the caller's own group
+  (`docs/agents/add-ons.md`).
+
 ## What the channel gets
 
 Announce ports before every run and release them after; QA stays off your

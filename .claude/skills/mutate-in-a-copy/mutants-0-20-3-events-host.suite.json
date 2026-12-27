@@ -1,0 +1,261 @@
+[
+ [
+  "an add-on that names no events is told of all four",
+  "addon-host",
+  "host/addons.js",
+  "(inst.manifest.events ?? []).filter((e) => EVENTS.includes(e))",
+  "EVENTS"
+ ],
+ [
+  "an event from a floor the add-on is not on is told",
+  "addon-host",
+  "host/addons.js",
+  "if (!ear.events.has(event) || !this.isOn(this.rows.get(id), desk)) continue;",
+  "if (!ear.events.has(event)) continue;"
+ ],
+ [
+  "the line of events has no end",
+  "addon-host",
+  "host/addons.js",
+  "    if (this.queue.length > KEPT_QUEUE) { this.queue.shift(); this.dropped++; }\n",
+  ""
+ ],
+ [
+  "what was dropped is not said",
+  "addon-host",
+  "host/addons.js",
+  "if (this.dropped) { p.dropped = this.dropped; this.dropped = 0; }",
+  "this.dropped = 0;"
+ ],
+ [
+  "events are written whatever the pipe says",
+  "addon-host",
+  "host/addons.js",
+  "while (this.queue.length && stdin.writable && !stdin.writableNeedDrain) {",
+  "while (this.queue.length && stdin.writable) {"
+ ],
+ [
+  "a kept copy has no limit on initialize",
+  "addon-host",
+  "host/addons.js",
+  "const limit = setTimeout(() => this.end(c, `it did not answer initialize within ${Math.round(KEPT_INIT_MS / 1000)}s`, { fault: true, kill: false }), KEPT_INIT_MS);",
+  "const limit = setTimeout(() => {}, KEPT_INIT_MS);"
+ ],
+ [
+  "no wait before a copy is started again",
+  "addon-host",
+  "host/addons.js",
+  "this.wait = Math.min(this.wait ? this.wait * 2 : KEPT_AGAIN_MS, KEPT_AGAIN_MOST);",
+  "this.wait = 0;"
+ ],
+ [
+  "the wait before the next copy does not grow",
+  "addon-host",
+  "host/addons.js",
+  "this.wait = Math.min(this.wait ? this.wait * 2 : KEPT_AGAIN_MS, KEPT_AGAIN_MOST);",
+  "this.wait = KEPT_AGAIN_MS;"
+ ],
+ [
+  "a kept copy may write without end",
+  "addon-host",
+  "host/addons.js",
+  "if (c.wrote > KEPT_WRITE_MOST && !c.ended) this.end(",
+  "if (false) this.end("
+ ],
+ [
+  "a kept copy is not ended when the events stop",
+  "addon-host",
+  "host/addons.js",
+  "    if (c) this.end(c, 'idle');\n",
+  ""
+ ],
+ [
+  "a view's call goes to a copy of its own while one is kept",
+  "addon-host",
+  "host/addons.js",
+  "await (kept?.open ? (fn)",
+  "await (false ? (fn)"
+ ],
+ [
+  "seq starts again with each copy",
+  "addon-host",
+  "host/addons.js",
+  "    this.starts++;\n    const c = {",
+  "    this.starts++; this.seq = this.queue.length;\n    const c = {"
+ ],
+ [
+  "removed, its kept copy stays",
+  "addon-host",
+  "host/addons.js",
+  "    this.dropKept(id);\n    log(`add-on ${id}: removed`);",
+  "    log(`add-on ${id}: removed`);"
+ ],
+ [
+  "replaced, its kept copy stays until the sync",
+  "addon-host",
+  "host/addons.js",
+  "    this.ears.delete(m.id);\n    this.copies.get(m.id)?.reset();\n    this.noteFlags();\n    this.kept.delete(m.id);",
+  "    this.kept.delete(m.id);"
+ ],
+ [
+  "off, it is still told",
+  "addon-host",
+  "host/addons.js",
+  "if (row?.on && events.length && !this.stopping) {",
+  "if (row && events.length && !this.stopping) {"
+ ],
+ [
+  "refused, it is still told",
+  "addon-host",
+  "host/addons.js",
+  " && found.code !== 'refused' && !this.differs.has(id)) {",
+  " && !this.differs.has(id)) {"
+ ],
+ [
+  "not answering, it is still told",
+  "addon-host",
+  "host/addons.js",
+  "if (this.startable(r) && found && found.code !== 'not_answering' && ",
+  "if (this.startable(r) && found && "
+ ],
+ [
+  "with a required setting empty, it is still told",
+  "addon-host",
+  "host/addons.js",
+  "if (this.startable(r) && found && found.code !== 'not_answering' && ",
+  "if (found && found.code !== 'not_answering' && "
+ ],
+ [
+  "the host stopping does not kill a kept copy that will not end",
+  "addon-host",
+  "host/addons.js",
+  "    for (const kept of this.copies.values()) kept.kill();\n",
+  ""
+ ],
+ [
+  "a copy that will not end when asked is never killed",
+  "addon-host",
+  "host/addons.js",
+  "c.timers.push(setTimeout(() => send('SIGTERM'), this.graceMs), setTimeout(() => send('SIGKILL'), this.graceMs * 2));",
+  "c.timers.push(setTimeout(() => send('SIGTERM'), this.graceMs));"
+ ],
+ [
+  "a kept copy's stdin has no error listener (EPIPE)",
+  "addon-host",
+  "host/addons.js",
+  "    child.stdin.on('error', () => { /* written to after it left (EPIPE): its exit says so */ });\n",
+  ""
+ ],
+ [
+  "an event waits 1.5 s on a copy that has not answered yet (a stand-in for any wait on a connector)",
+  "addon-host",
+  "host/addons.js",
+  "    if (this.gone) return;\n    const { ask, ...rest } = params;",
+  "    if (this.gone) return;\n    if (this.copy && !this.copy.open) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);\n    const { ask, ...rest } = params;"
+ ],
+ [
+  "an event carries what was asked",
+  "addon-host",
+  "host/addons.js",
+  "ask: ask?.kind === 'permission' || ask?.kind === 'question' ? ask.kind : null };",
+  "ask: ask?.summary ?? ask?.kind ?? null };"
+ ],
+ [
+  "an exchange has no limit on all a connector writes",
+  "addon-host",
+  "host/addons.js",
+  "      if (wrote <= WRITE_MOST || long) return;\n",
+  "      return;\n"
+ ],
+ [
+  "usage is sent only while a reading add-on is on",
+  "addon-host",
+  "host/addons.js",
+  "this.reads = [...this.rows.keys()].some((id) =>",
+  "this.reads = [...this.rows.entries()].filter(([, row]) => row.on).map(([id]) => id).some((id) =>"
+ ],
+ [
+  "a kept copy an earlier run left is not ended",
+  "addon-host",
+  "host/index.js",
+  "    try { process.kill(k.pid, 'SIGKILL'); log(`ended the kept connector of add-on ${k.addon} an earlier run of this host left running (pid ${k.pid})`); } catch { /* gone meanwhile */ }",
+  "    void k;"
+ ],
+ [
+  "a kept copy's pid is not in the host's record",
+  "addon-host",
+  "host/addons.js",
+  "if (c.left || !started) return; c.started = started; this.note?.();",
+  "if (c.left || !started) return; c.started = started;"
+ ],
+ [
+  "a leftover is ended by its pid alone, whenever it started",
+  "addon-host",
+  "host/claude.js",
+  "    if (await startWords(pid) !== r.started) continue;\n",
+  ""
+ ],
+ [
+  "a kept copy that ended stays in the record",
+  "addon-host",
+  "host/addons.js",
+  "    if (c.started) this.note?.();\n",
+  ""
+ ],
+ [
+  "a turn's start is not told",
+  "addon-host",
+  "host/desk.js",
+  "; this.tell('work.started'); });",
+  "; });"
+ ],
+ [
+  "a turn's end is not told",
+  "addon-host",
+  "host/desk.js",
+  "      this.tell('work.ended');\n      // A signed-out machine",
+  "      // A signed-out machine"
+ ],
+ [
+  "an ask is not told as it opens",
+  "addon-host",
+  "host/desk.js",
+  "    this.tell('ask.opened', ask);\n",
+  ""
+ ],
+ [
+  "an answered permission is not told as closed",
+  "addon-host",
+  "host/desk.js",
+  "    if (r.ok && this.asks.delete(requestId)) this.tell('ask.closed', ask);\n    return r;\n  }\n\n  /** The operator's answers to a question",
+  "    if (r.ok) this.asks.delete(requestId);\n    return r;\n  }\n\n  /** The operator's answers to a question"
+ ],
+ [
+  "what a turn used goes to the board whatever is added",
+  "addon-host",
+  "host/desk.js",
+  "const usage = this.host.addons?.reads ? usageOf(m.used) : null;",
+  "const usage = usageOf(m.used);"
+ ],
+ [
+  "what was read from the cache is not counted",
+  "addon-host",
+  "host/agent.js",
+  "tokensIn += parts[0] + parts[1] + parts[2];",
+  "tokensIn += parts[0];"
+ ],
+ [
+  "usage is read from the count since the process started when the turn's own is missing",
+  "addon-host",
+  "host/agent.js",
+  "...(r.model_usage_since_last_result === undefined ? {} : { used: r.model_usage_since_last_result }) };",
+  "...((r.model_usage_since_last_result ?? r.modelUsage) === undefined ? {} : { used: r.model_usage_since_last_result ?? r.modelUsage }) };"
+ ],
+ [
+  "half a count is sent as a whole one",
+  "addon-host",
+  "host/agent.js",
+  "    if (parts.includes(null)) return null;\n",
+  "    for (let i = 0; i < parts.length; i++) parts[i] ??= 0;\n"
+ ]
+]

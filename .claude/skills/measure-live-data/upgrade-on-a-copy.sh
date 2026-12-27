@@ -23,7 +23,7 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
 . "$REPO/scripts/node-floor.sh" >/dev/null || exit 2
-for v in $(env | command grep -o -E '^ORCH_[A-Z_]+'); do unset "$v"; done
+for v in $(env | command grep -o -E '^ORCH_[A-Z_]+' | command grep -v -x -E 'ORCH_(ADDONS_LIST|OPEN_URL)'); do unset "$v"; done
 PREV="${1:?previous release tag, e.g. v0.17.2}"
 DB="${2:-$HOME/Library/Application Support/Orchestratinator/board/orchestratinator.db}"
 PORT="${3:-9970}"; P2=$((PORT + 1))

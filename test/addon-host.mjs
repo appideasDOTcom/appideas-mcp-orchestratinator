@@ -28,6 +28,11 @@
 //                    not the connector's bare command (deskServer)
 //   USE <server> <tool> <json>   a message that makes it call that tool of
 //                    a server it was handed, and answer with the result
+//   ASK              a message that makes it ask a permission, and answer
+//                    with what it was told
+//   result           carries `model_usage_since_last_result` beside the
+//                    three counts a host must not read, as 2.1.357 does
+//                    (OR-5's M2), while the fixture's usage.json is there
 //   initialize       registers the PreToolUse callback it carries and says
 //                    `hooks_applied: true`, before a message or after. Before such a call the callback is
 //                    asked: `allow` runs it, `ask` raises a permission (with
@@ -45,7 +50,7 @@ import { createSocket } from 'node:dgram';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { networkInterfaces } from 'node:os';
 
@@ -73,6 +78,11 @@ const STARTS = `${FIX}/starts.log`;
 const CONTROLS = `${FIX}/controls.log`;
 const REPLIES = `${FIX}/replies.log`;
 const NO_SET = `${FIX}/no-set-servers.flag`;
+// What the stand-in's `result` says its turn used, while this file is there: any JSON, as `model_usage_since_last_result`.
+const USAGE = `${FIX}/usage.json`;
+// One turn's, as Claude Code 2.1.357 wrote it (OR-5's M2, run1.jsonl, its first result, whole).
+const RAW_USAGE = { 'claude-haiku-5-5': { inputTokens: 4, outputTokens: 153, cacheReadInputTokens: 39119, cacheCreationInputTokens: 13973, webSearchRequests: 0, costUSD: 0.0032626900000000004, contextWindow: 1000000, maxOutputTokens: 128000, thinkingTokens: 76, cacheCreationEphemeral5mInputTokens: 0, cacheCreationEphemeral1hInputTokens: 13973, canonicalModel: 'claude-haiku-5-5', provider: 'firstParty', costBasis: 'list' } };
+const RAW_USED = { tokens_in: 53096, tokens_out: 153, cost_usd: 0.0032626900000000004, model: 'claude-haiku-5-5' };
 const FIXTURES = realpathSync('./test/fixtures/addons');
 const SECRET = 'k-SECRET-9f3a71';
 const PERSON = 'the-persons-own-token';
@@ -81,12 +91,16 @@ process.env.ORCH_CLAUDE_HOME = CLAUDE_HOME;
 const { validateManifest, saysOf, envOf, needsOf, hostOfSite, siteCovers } = await import('../host/addon-manifest.js');
 // How long a desk's first message waits for its add-ons' tools, short for the one row that waits it out (read once, when the module loads); the hosts below keep the real one.
 process.env.ORCH_ADDON_START_WAIT_MS = '400';
+// And the kept copy's times and its limit on what it writes, short for the rows that wait them out here; each host below is told its own.
+const KEPT_ENV = { ORCH_ADDON_EVENT_IDLE_MS: '1500', ORCH_ADDON_EVENT_INIT_MS: '1200', ORCH_ADDON_EVENT_AGAIN_MS: '400', ORCH_ADDON_EVENT_WRITE_MOST: String(2 * 1024 * 1024) };
+Object.assign(process.env, KEPT_ENV);
 const { seams, blanked, connectorCommand, deskServer, netFlagOf, NET_FLAGS, converse, Addons, LIST_BASE, ARCHIVE_MOST, FETCH_MS, listBase, WINDOWS_EMPTIED } = await import('../host/addons.js');
 const { packTgz } = await import('../host/addon-tar.js');
 const { guarded } = await import('../host/addon-guard.js');
 delete process.env.ORCH_ADDON_START_WAIT_MS;
+for (const k of Object.keys(KEPT_ENV)) delete process.env[k];
 const { fileStore, parentStore, openSecrets } = await import('../host/addon-secrets.js');
-const { agentArgs } = await import('../host/agent.js');
+const { agentArgs, readRecord, usageOf } = await import('../host/agent.js');
 
 let failures = 0;
 const assert = (cond, msg, got) => {
@@ -239,11 +253,12 @@ function fixture() {
   bind(BETA, 'fl-b', 'bo');
   // A file no connector may read.
   writeFileSync(`${FIX}/outside.txt`, 'not the add-on\'s\n');
+  writeFileSync(USAGE, JSON.stringify(RAW_USAGE));
   writeFileSync(`${FIX}/claude`, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(STAND_IN)} "$@"\n`);
   chmodSync(`${FIX}/claude`, 0o755);
   writeFileSync(STAND_IN, [
     `const fs = require('fs'); const path = require('path'); const { randomUUID } = require('crypto'); const { spawn } = require('child_process');`,
-    `const CLAUDE_HOME = ${JSON.stringify(CLAUDE_HOME)}; const STARTS = ${JSON.stringify(STARTS)}; const CONTROLS = ${JSON.stringify(CONTROLS)}; const REPLIES = ${JSON.stringify(REPLIES)}; const NO_SET = ${JSON.stringify(NO_SET)};`,
+    `const CLAUDE_HOME = ${JSON.stringify(CLAUDE_HOME)}; const USAGE = ${JSON.stringify(USAGE)}; const STARTS = ${JSON.stringify(STARTS)}; const CONTROLS = ${JSON.stringify(CONTROLS)}; const REPLIES = ${JSON.stringify(REPLIES)}; const NO_SET = ${JSON.stringify(NO_SET)};`,
     `const argv = process.argv.slice(2);`,
     `if (argv[0] === 'agents') { process.stdout.write('[]'); process.exit(0); }`,
     `if (argv[0] === '--version') { process.stdout.write('2.1.357 (Claude Code)\\n'); process.exit(0); }`,
@@ -278,7 +293,9 @@ function fixture() {
     `  out({ type: 'assistant', message: { content: [{ type: 'text', text: reply }] } });`,
     `  fs.appendFileSync(REPLIES, JSON.stringify({ pid: process.pid, cwd, text, reply }) + '\\n');`,
     `};`,
-    `const result = (text) => { inTurn = false; out({ type: 'result', subtype: 'success', is_error: false, result: text, session_id: id }); for (const u of taken.splice(0)) out({ type: 'command_lifecycle', command_uuid: u, state: 'completed' }); };`,
+    // What the turn used, as 2.1.357 says it (M2): the turn's own beside three counts that are not (the main thread's, and two from the process's start).
+    `const used = () => { let u; try { u = JSON.parse(fs.readFileSync(USAGE, 'utf8')); } catch { return {}; } return { model_usage_since_last_result: u, usage: { input_tokens: 7, output_tokens: 7 }, total_cost_usd: 99.5, modelUsage: { 'claude-haiku-5-5': { inputTokens: 777, outputTokens: 777, costUSD: 99.5 } } }; };`,
+    `const result = (text) => { inTurn = false; out({ type: 'result', subtype: 'success', is_error: false, result: text, session_id: id, ...used() }); for (const u of taken.splice(0)) out({ type: 'command_lifecycle', command_uuid: u, state: 'completed' }); };`,
     // One tool of a server it was handed, called the way Claude Code starts
     // a stdio server: its own environment with the server's laid over it.
     `const use = (name, tool, args) => new Promise((done) => {`,
@@ -331,6 +348,8 @@ function fixture() {
     `  const m = /^USE (\\S+) (\\S+) (.*)$/.exec(text);`,
     `  const b = /^CALLBACK (\\S+) (.*)$/.exec(text);`,
     `  if (b) { const reply = JSON.stringify(await callback(b[1], JSON.parse(b[2]))); said(text, reply); result(reply); return; }`,
+    // A permission of its own, as a real one asks before a command.
+    `  if (text === 'ASK') { const a = await ask({ subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'rm -rf the-words-of-the-ask' }, permission_suggestions: [] }); const reply = 'ASKED ' + (a?.behavior ?? 'nothing'); said(text, reply); result(reply); return; }`,
     `  if (m) {`,
     `    const name = 'mcp__' + m[1] + '__' + m[2]; const input = JSON.parse(m[3]);`,
     `    if ((await callback(name, input))?.hookSpecificOutput?.permissionDecision === 'ask' && (await ask({ subtype: 'can_use_tool', tool_name: name, input, permission_suggestions: [] }))?.behavior !== 'allow') { said(text, 'REFUSED'); result('REFUSED'); return; }`,
@@ -597,16 +616,40 @@ const stopHost = async (h) => {
   await Promise.race([done, sleep(10000)]);
   if (h.exitCode === null && h.signalCode === null) h.kill('SIGKILL');
 };
+/** A host's record of the processes it runs (W.deskPidsFile; every host here keeps a config named host.json). */
+const pidRows = (id) => { try { return JSON.parse(readFileSync(`${FIX}/pids/desk-pids-${id}.json`, 'utf8')); } catch { return []; } };
 const registered = (id, from = 0) => until(() => board.registrations.slice(from).find((r) => r.host_id === id) ?? null);
-/** The processes a pid started, as ps has them. */
+/** The processes a pid started, as ps has them, or Windows (whose own conhost, one beside each, is not counted: Git's ps knows no -A, and an empty answer made every "none is left" row here pass). */
 const childrenOf = (pid) => {
+  if (WIN) return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Get-CimInstance Win32_Process -Filter "ParentProcessId=${Number(pid)}" | % { "$($_.ProcessId) $($_.Name) $($_.CommandLine)" }`], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 }).split(/\r?\n/).map((l) => l.match(/^(\d+) (\S+) (.*)$/)).filter((m) => m && m[2] !== 'conhost.exe').map((m) => ({ pid: Number(m[1]), command: m[3] }));
   try { return execFileSync('ps', ['-Ao', 'pid=,ppid=,command='], { encoding: 'utf8' }).split('\n').map((l) => l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)).filter((m) => m && Number(m[2]) === pid).map((m) => ({ pid: Number(m[1]), command: m[3] })); } catch { return []; }
 };
 
+// A connector made not to end when asked (the events fixture's `stay`): the rows about it are that it is killed all the same, and where one is red it is still there.
+const strays = [];
+/**
+ * Of these pids, the ones that are still a program of this run: its command
+ * line names this run's own folder. A pid written down is not enough to end a
+ * program by: most of these have exited, and Windows gives a pid out again
+ * within seconds, so the clean-up could end another program of the person's
+ * (core-windows, 2026-12-26: a stranger's pid put in that file was ended).
+ */
+const oursOf = (pids) => {
+  if (!pids.length) return [];
+  let said = '';
+  try {
+    said = process.platform === 'win32'
+      ? execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | % { "$($_.ProcessId) $($_.CommandLine)" }'], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 })
+      : execFileSync('ps', ['-ww', '-o', 'pid=,command=', '-p', pids.join(',')], { encoding: 'utf8' });
+  } catch (err) { said = String(err.stdout ?? ''); } // (ps answers 1 when none is left)
+  const mine = new Set(said.split(/\r?\n/).filter((l) => l.includes(basename(FIX))).map((l) => Number.parseInt(l, 10)));
+  return [...new Set(pids)].filter((pid) => mine.has(pid));
+};
 const tidy = () => {
   for (const h of hosts) { try { h.kill('SIGKILL'); } catch { /* gone */ } }
+  for (const pid of oursOf([...strays])) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone, as it should be */ } }
   // Only what this run started: each stand-in wrote its own pid.
-  for (const s of existsSync(STARTS) ? starts() : []) { try { process.kill(s.pid, 'SIGKILL'); } catch { /* gone */ } }
+  for (const pid of oursOf(existsSync(STARTS) ? starts().map((s) => s.pid) : [])) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
   try { server.close(); } catch { /* not listening */ }
   for (const l of lists) l.close().catch(() => {});
   rmSync(FIX, { recursive: true, force: true });
@@ -846,14 +889,16 @@ try {
     const LAN = Object.values(networkInterfaces()).flat().find((a) => a && !a.internal && a.family === 'IPv4')?.address;
     const env = { PORT: String(tcp.address().port), UDP: String(echo.address().port), SOCK, ...(LAN ? { LAN } : {}) };
     const tries = (cmd) => new Promise((ok) => { let said = ''; const p = spawn(cmd.command, cmd.args, { env: { ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}), ...env }, stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true }); p.stdout.on('data', (b) => { said += b; }); p.on('close', () => { try { ok(JSON.parse(said)); } catch { ok({ said }); } }); });
-    const own = await tries(connectorCommand(process.execPath, dir, 'connector.js'));
+    // As the host starts one on this Node: 26 refuses every connection without the flag, and these rows then read Node's refusal and not the guard's.
+    const net = await netFlagOf(process.execPath);
+    const own = await tries(connectorCommand(process.execPath, dir, 'connector.js', { net }));
     const desks = await tries(deskServer(process.execPath, dir, 'connector.js', env));
     const { elsewhere, 'udp elsewhere': sent, ...here } = own;
     assert(Object.keys(here).length === (LAN ? 30 : 28) && Object.values(here).every((x) => ['ERR_IP_BLOCKED', 'ERR_ACCESS_DENIED', 'stopped'].includes(x)), 'it reaches nothing on it: no local socket or pipe, no port by any of its addresses or by a name that leads there, and not by changing the guard\'s list on a socket, before or after', here);
     assert(!['CONNECTED', 'ERR_IP_BLOCKED', 'ERR_ACCESS_DENIED', undefined].includes(elsewhere) && !['ERR_IP_BLOCKED', undefined].includes(sent), 'another computer is not refused', { elsewhere, sent });
     eq(Object.fromEntries(Object.entries(desks).filter(([k]) => !k.endsWith('elsewhere'))), here, 'and a desk\'s copy is held the same way');
     eq(hits.length, 0, 'nothing here was connected to');
-    const bare = connectorCommand(process.execPath, dir, 'connector.js');
+    const bare = connectorCommand(process.execPath, dir, 'connector.js', { net });
     const open = await tries({ ...bare, args: [...bare.args.slice(0, bare.args.indexOf('-e')), join(dir, 'connector.js')] });
     eq([open.path, open['127.0.0.1'], open.fetch, open['udp 127.0.0.1'], open['udp connect']], ['CONNECTED', 'CONNECTED', 'ANSWERED', 'ANSWERED', 'ANSWERED'], '(without the guard Node itself lets it: these rows are about the guard)');
     echo.close(); tcp.close(); local.close(); tcp.closeAllConnections(); local.closeAllConnections();
@@ -1443,9 +1488,14 @@ try {
     {
       const secretPlace = `${FIX}/outside.txt`;
       rmSync(`${STORE_AT}/view.html`);
-      symlinkSync(secretPlace, `${STORE_AT}/view.html`);
-      eq([new Addons(shim, opts).installed('sample'), ad.readFolder(STORE_AT).error, /view\.html is a link/.test(ad.readFolder(STORE_AT).detail ?? '')], [null, 'addon_invalid', true], 'a named file put back as a link to a file elsewhere is not read: the add-on is missing');
-      rmSync(`${STORE_AT}/view.html`);
+      // Windows makes a link to a file only for an elevated program or with
+      // Developer Mode on. Without, this one row is not run: the throw ended
+      // the suite here, and every row after it with it.
+      let linked = true;
+      try { symlinkSync(secretPlace, `${STORE_AT}/view.html`); } catch (err) { if (!WIN || err.code !== 'EPERM') throw err; linked = false; }
+      if (!linked) console.log('  - not run: a named file put back as a link (this Windows account may not make one)');
+      else eq([new Addons(shim, opts).installed('sample'), ad.readFolder(STORE_AT).error, /view\.html is a link/.test(ad.readFolder(STORE_AT).detail ?? '')], [null, 'addon_invalid', true], 'a named file put back as a link to a file elsewhere is not read: the add-on is missing');
+      rmSync(`${STORE_AT}/view.html`, { force: true });
       writeFileSync(`${STORE_AT}/view.html`, readFileSync(`${FIXTURES}/sample/view.html`));
       assert(new Addons(shim, opts).installed('sample')?.manifest.id === 'sample', '(and with the file itself there it reads)');
       // What a host killed in the middle of an add leaves, and a new run of it.
@@ -1540,7 +1590,9 @@ try {
   eq(setsTo(ALPHA), [], 'the desk\'s Claude Code is sent no mcp_set_servers');
   eq(board.events.filter((e) => e.host_id === HOST && (e.type === 'addon' || e.type === 'addon-state')), [], 'the board is sent no add-on event');
   eq(board.secretAsks, [], 'and asked for no secret');
+  eq(board.events.filter((e) => e.host_id === HOST && e.type === 'state').map((e) => JSON.stringify(Object.keys(e))), [JSON.stringify(['type', 'channel', 'agent', 'state', 'at', 'host_id']), JSON.stringify(['type', 'channel', 'agent', 'state', 'host_id'])], 'a turn\'s start and end are said in the fields they had, and no more, though its Claude Code says what the turn used');
   eq(childrenOf(h.pid).filter((c) => !c.command.includes(STAND_IN)).map((c) => c.command), [], 'the host runs no process but its desk\'s Claude Code');
+  eq(pidRows(HOST).map((r) => Object.keys(r).join()), ['pid,cwd,session,channel,agent,read,offset'], 'and its record of the processes it runs holds its desk\'s, in the fields it had');
   assert(!procOf(ALPHA).argv.includes('--mcp-config'), 'which was started with no --mcp-config', procOf(ALPHA).argv);
   eq([procOf(ALPHA).person, procOf(ALPHA).orch], [PERSON, []], '(a desk\'s Claude Code has the person\'s environment, and none of the host\'s)');
   // The person's home and Claude Code's own files as they are before any add-on: read again after every way a connector reaches a desk.
@@ -1771,7 +1823,7 @@ try {
     eq(ownEnv(e?.structured?.env), WANT_ENV, 'our own copy: its environment is exactly envOf\'s output and nothing inherited');
     assert(e?.structured?.env && !('HOME' in e.structured.env) && !e.structured.env.PATH && !('PERSON_SECRET' in e.structured.env) && (!WIN || e.structured.env.USERPROFILE), 'no HOME, no PATH, nothing of the person\'s (on Windows the folder os.homedir() answers, without which it throws)');
     assert(typeof e?.structured?.cwd === 'string' && !resolve(e.structured.cwd).startsWith(resolve(realpathSync(STORE))), 'it runs outside the store: on Windows a folder that is a program\'s cwd can be neither removed nor renamed', e?.structured?.cwd);
-    eq(e.structured.argv, ['--permission', `--allow-fs-read=${realpathSync(`${STORE}/probe`)}`, '--disallow-code-generation-from-strings', ...guarded('').slice(0, 2)], 'started under Node\'s permission model, reading its own folder by its real path');
+    eq(e.structured.argv, ['--permission', ...(await netFlagOf(process.execPath) ? NET_FLAGS : []), `--allow-fs-read=${realpathSync(`${STORE}/probe`)}`, '--disallow-code-generation-from-strings', ...guarded('').slice(0, 2)], 'started under Node\'s permission model, reading its own folder by its real path');
     const call = async (tool, args) => (await ask('call', { id: 'probe', tool, arguments: args }))?.structured?.outcome;
     eq(await call('read_file', { path: `${FIX}/outside.txt` }), 'ERR_ACCESS_DENIED', 'a file outside its folder is refused');
     eq(await call('read_file', { path: `${HOME}/.claude.json` }), 'ERR_ACCESS_DENIED', 'so is the person\'s Claude Code config');
@@ -2548,6 +2600,428 @@ try {
     const words = [...S.made, srv.headers.Authorization.slice(7)];
     assert(leaving.includes('add-on desk-svc: signed in') && words.length >= 6 && !words.some((w) => rh.log.includes(w) || JSON.stringify(board.events).includes(w)), 'no token, code, client id or word for the door is in its log or in anything the board was sent', words.filter((w) => rh.log.includes(w)).length);
     await S.close();
+  }
+
+  /* ───────────── OR-5: events, and what a turn used ───────────── */
+
+  console.log('\nwhat a turn used, as its result says it');
+  {
+    eq(usageOf(RAW_USAGE), RAW_USED, 'model_usage_since_last_result: what went in is what was sent, read from the cache and written to it; what came out; the cost; the model');
+    const two = { ...RAW_USAGE, 'claude-fable-5-2': { inputTokens: 10, outputTokens: 20, cacheReadInputTokens: 300, cacheCreationInputTokens: 4000, costUSD: 0.5 } };
+    eq(usageOf(two), { tokens_in: 53096 + 4310, tokens_out: 173, cost_usd: 0.0032626900000000004 + 0.5, model: 'claude-fable-5-2,claude-haiku-5-5' }, 'two models (a subagent on another) are summed, and named in order');
+    eq(usageOf({ m: { inputTokens: 1, outputTokens: 2, costUSD: 0 } }), { tokens_in: 1, tokens_out: 2, cost_usd: 0, model: 'm' }, 'the cache\'s two left out are none');
+    eq([undefined, null, {}, [], 'x', 7, { m: null }, { m: { inputTokens: '4', outputTokens: 1, costUSD: 0 } }, { m: { inputTokens: 4, outputTokens: 1 } }, { m: { inputTokens: 4, outputTokens: -1, costUSD: 0 } }, { m: { inputTokens: 4, outputTokens: 1, costUSD: NaN } }, { ...RAW_USAGE, other: { inputTokens: 1 } }, { m: { inputTokens: 4, outputTokens: 1, costUSD: 0, cacheReadInputTokens: 'many' } }].map(usageOf), Array(13).fill(null), 'none there, or one that holds a number that is not one, is no usage at all: never half a count');
+    const full = { type: 'result', subtype: 'success', is_error: false, result: 'x', session_id: 's', usage: { input_tokens: 7, output_tokens: 7 }, total_cost_usd: 99.5, modelUsage: { m: { inputTokens: 777, outputTokens: 777, costUSD: 99.5 } } };
+    eq(readRecord({ ...full, model_usage_since_last_result: RAW_USAGE }), { kind: 'result', ok: true, subtype: 'success', text: 'x', session_id: 's', used: RAW_USAGE }, 'a result record is read with it as it was written (`used`), not counted until somebody is to be told');
+    eq(readRecord(full), { kind: 'result', ok: true, subtype: 'success', text: 'x', session_id: 's' }, 'and one without is read as it always was: the main thread\'s count and the two from the process\'s start are not it');
+  }
+
+  console.log('\nevents: nothing while no add-on asks to be told');
+  mkdirSync(`${FIX}/unit-events`);
+  const EV_FILES = folderFiles(`${FIXTURES}/events`);
+  const evRow = (more = {}, settings = {}) => row('events', { ...more, settings: { name: 'n', ...settings } });
+  {
+    const evs = [];
+    // (`notePids`: each time the host is told to write its record of the processes it runs, the kept copies it would write)
+    const notes = [];
+    const shim = { cfg: { hostId: 'unit' }, claudeVersion: '2.1.357', later: [], desks: new Map(), emit: (e) => evs.push(e), request: shimRequest(), notePids: () => notes.push(ad.keptRows().map((r) => r.pid)) };
+    const ad = new Addons(shim, { env: {}, dataDir: `${FIX}/unit-events` });
+    const did = async (op, p = {}) => { const req = randomUUID(); await ad.work({ payload: { req, op, ...p } }); return until(() => evs.find((e) => e.req === req)); };
+    const settled = async () => { for (let i = 0; i < 3; i++) { await ad.turn(() => {}); await Promise.all(ad.checking.values()); await sleep(20); } };
+    const sync = async (...rows) => { await did('sync', { addons: rows }); await settled(); };
+    const desk = { channel: 'fl-a', agent: 'ada', sessionId: 'sess-1' };
+    const kept = () => ad.copies.get('events');
+    const keptPid = () => kept()?.copy?.child.pid ?? null;
+    const heard = async () => (await ad.call({ id: 'events', tool: 'heard', arguments: {} }))?.structured ?? null;
+    const open = () => until(() => kept()?.open, 8000);
+    const tell = (n, event = 'work.started') => { let worst = 0; for (let i = 0; i < n; i++) { const t = process.hrtime.bigint(); ad.event(event, desk); worst = Math.max(worst, Number(process.hrtime.bigint() - t) / 1e6); } return worst; };
+    // A fault that begins once the host's own check has passed (the fixture's `after`).
+    const bad = async (mode) => { const after = Date.now() + 1500; await sync(row('sample'), evRow({}, { mode, after })); await sleep(Math.max(0, after - Date.now()) + 50); return ad.hears; };
+
+    await did('add', fileAdd(SAMPLE));
+    await did('sync', { addons: [row('sample')] });
+    await did('secret', { id: 'sample', keys: ['key'], take: 'once' });
+    await settled();
+    eq(ad.checked.get('sample'), { code: 'ok' }, '(the fixture: an add-on with a program is on and answering, and names no events)');
+    ad.event('work.started', desk);
+    await sleep(100);
+    eq([ad.hears, ad.reads, ad.ears.size, ad.copies.size, ad.children.size], [false, false, 0, 0, 0], 'the flag a desk goes by is down, nothing is kept for it, and no program runs');
+
+    console.log('\nevents: the kept copy');
+    await did('add', fileAdd(EV_FILES));
+    eq(ad.hears, false, 'one that asks is not told before the board has said its row');
+    await sync(row('sample'), evRow());
+    eq([ad.checked.get('events'), ad.hears, ad.copies.size, ad.children.size], [{ code: 'ok' }, true, 0, 0], 'on and found answering, it is heard for; and nothing is started before the first event');
+    const worst = tell(250);
+    eq(keptPid(), null, 'an event returns before any program is started');
+    assert(worst < 50, 'and 250 at once, with no copy up, hold nobody: the slowest returned within 50 ms', worst);
+    await open();
+    await until(async () => (await heard())?.count === 100, 5000);
+    let h = await heard();
+    eq([h?.count, h?.events[0]?.seq, h?.events[0]?.dropped, h?.events.at(-1)?.seq, h?.dropped], [100, 151, 150, 250, 150], 'a line of 100: the oldest 150 were dropped, and the first one delivered says so (`dropped`)');
+    eq(JSON.stringify(Object.keys(h?.events[1] ?? {})), JSON.stringify(['event', 'seq', 'at', 'floor', 'agent', 'session']), 'an event\'s params, and no others');
+    eq([h?.events[1]?.event, h?.events[1]?.floor, h?.events[1]?.agent, h?.events[1]?.session, new Date(h?.events[1]?.at ?? 0).toISOString() === h?.events[1]?.at], ['work.started', 'fl-a', 'ada', 'sess-1', true], 'which event, on which floor, of which agent and conversation, and when in UTC');
+    eq([h?.pid, h?.inits], [keptPid(), 1], 'a view\'s call is answered by the kept copy while it runs');
+    eq([ad.children.size, kept()?.starts], [1, 1], 'one copy, started once');
+    if (!WIN) eq([await until(() => notes.length, 3000), notes, ad.keptRows().map((r) => [r.pid, r.addon, typeof r.started])], [1, [[keptPid()]], [[keptPid(), 'events', 'string']]], 'the host is told to write its record once the copy\'s start time is known, with nothing else of a desk\'s to prompt it');
+    ad.event('ask.opened', desk, { kind: 'permission', summary: 'run rm -rf the-words-of-the-ask', input: { command: 'rm -rf the-words-of-the-ask' }, tool: 'Bash' });
+    ad.event('ask.closed', desk, { kind: 'question', summary: 'a question for you' });
+    ad.event('work.ended', { ...desk, channel: 'fl-b' });
+    await until(async () => (await heard())?.count === 102, 5000);
+    h = await heard();
+    eq([h?.count, h?.events.slice(-2).map((e) => [e.event, e.seq, e.ask, Object.keys(e).at(-1)])], [102, [['ask.opened', 251, 'permission', 'ask'], ['ask.closed', 252, 'question', 'ask']]], 'an ask says which kind it is, and an event on a floor the add-on is not on is not told (nor counted)');
+    assert(!JSON.stringify(h).includes('the-words-of-the-ask') && !JSON.stringify(h).includes('Bash'), 'nothing of what was asked is in it');
+    const p1 = keptPid();
+    assert(await until(() => !alive(p1) && !kept().copy, 5000), 'a minute after the last event (1.5 s here) the copy is ended');
+    eq(ad.children.size, 0, 'and no program is left');
+    if (!WIN) eq([notes.length, notes.at(-1)], [2, []], 'and the host is told again, with it gone');
+    h = await heard();
+    eq([h?.count, h?.pid !== p1], [0, true], 'a view\'s call then is a copy of its own, as it always was');
+    ad.event('work.started', desk);
+    await open();
+    await until(async () => (await heard())?.count === 1, 5000);
+    h = await heard();
+    eq([h?.events[0]?.seq, 'dropped' in (h?.events[0] ?? {}), h?.pid === keptPid()], [253, false, true], 'the next copy goes on counting where the last stopped: a gap in `seq` is a loss');
+
+    console.log('\nevents: not told while it is off, needs a setting, or is refused');
+    {
+      const p = keptPid();
+      await sync(row('sample'), evRow({ on: false }));
+      const seq = kept().seq;
+      ad.event('work.started', desk);
+      eq([ad.hears, kept().seq - seq], [false, 0], 'off, it is told nothing');
+      assert(await until(() => !alive(p), 1000), 'and its kept copy is ended, before the quiet would have ended it');
+      await sync(row('sample'), row('events', { settings: {} }));
+      eq([JSON.parse(ad.said.get('events')).code, ad.hears], ['needs_setting', false], 'nor while a required setting is empty');
+      await sync(row('sample'), evRow());
+      eq(ad.hears, true, '(told again with it filled)');
+      ad.checked.set('events', { code: 'refused', field: 'name' });
+      await ad.say('events');
+      eq(ad.hears, false, 'nor while its service refuses its setting');
+      ad.checked.set('events', { code: 'not_answering' });
+      await ad.say('events');
+      eq(ad.hears, false, 'nor while its program is not answering');
+      ad.checked.set('events', { code: 'ok' });
+      await ad.say('events');
+      await sync(row('sample'), evRow({ floors: [] }));
+      const at = kept().seq;
+      ad.event('work.started', desk);
+      eq([ad.hears, kept().seq - at], [true, 0], 'nor from a floor it is kept off: the row\'s floors are the board\'s word');
+    }
+
+    console.log('\nevents: a connector that does not behave holds nobody, and is ended');
+    {
+      // Never answers initialize. Events go on coming, so it is not the quiet that ends it.
+      assert(await bad('mute'), '(the fixture: its check passed before the fault began)');
+      let s0 = kept().starts;
+      ad.event('work.started', desk);
+      await until(() => keptPid(), 3000);
+      const mute = keptPid();
+      const t0 = Date.now();
+      let slow = 0;
+      while (alive(mute) && Date.now() - t0 < 4000) { slow = Math.max(slow, tell(1)); await sleep(100); }
+      assert(!alive(mute) && Date.now() - t0 >= 900 && Date.now() - t0 < 3200, 'one that never answers initialize is ended at its limit (1.2 s here), by pid', Date.now() - t0);
+      assert(slow < 50 && kept().queue.length > 0, 'and meanwhile each event returned at once and waited in line', [slow, kept().queue.length]);
+
+      // Exits at its start: not started again for every event.
+      await bad('exit');
+      s0 = kept().starts;
+      for (let i = 0; i < 30; i++) { ad.event('work.started', desk); await sleep(100); }
+      assert(kept().starts - s0 >= 2 && kept().starts - s0 <= 4, 'one that exits at its start is started again only after a wait, twice as long each time: 30 events in 3 s started it 2 to 4 times', kept().starts - s0);
+
+      // Writes without end.
+      await bad('flood');
+      const rss = process.memoryUsage().rss;
+      s0 = kept().starts;
+      ad.event('work.started', desk);
+      const flood = await until(() => (kept().starts > s0 && !kept().copy ? kept().last : null), 1200);
+      assert(/wrote more than 2 MB/.test(flood?.why) && !alive(flood.pid), 'one that writes without end is ended at its limit (2 MB here), before the quiet or any other limit would', flood);
+      assert(process.memoryUsage().rss - rss < 200 * 1024 * 1024 && kept().wait > 0, 'having cost this process little, and the next waits', [Math.round((process.memoryUsage().rss - rss) / 1048576), kept().wait]);
+
+      // Never reads.
+      await bad('deaf');
+      tell(1);
+      await open();
+      const lost = kept().dropped;
+      // Ten times 300, a moment apart: of one burst only about 150 are ever written, and a pipe on Windows (64 KB) takes them all.
+      slow = 0;
+      for (let i = 0; i < 10; i++) { slow = Math.max(slow, tell(300)); await sleep(30); }
+      const deaf = keptPid();
+      const k = kept();
+      assert(slow < 50, '3,000 events to one that never reads: the slowest returned within 50 ms', slow);
+      assert(alive(deaf) && k.queue.length === 100 && k.copy.child.stdin.writableLength < 262144 && k.dropped > lost, 'written only while its pipe takes it: 100 wait in line, the rest are counted, and under 256 KB is held for it', [k.queue.length, k.copy?.child.stdin.writableLength, k.dropped - lost]);
+      assert(await until(() => !alive(deaf), 6000), 'and it is ended when the events stop');
+
+      // Reads again after a while: what fell off is said on the next one delivered.
+      await bad('nap');
+      const before = kept().dropped;
+      const from = kept().seq;
+      tell(3000);
+      await sleep(1100);
+      h = await heard();
+      const told = h?.events.find((e) => e.dropped);
+      assert(h?.count > 0 && h.dropped > 0 && h.count + h.dropped - before + kept().queue.length + kept().dropped === 3000, 'one that reads again is told how many it missed: what it heard and what was dropped are every event', [h?.count, h?.dropped, before, kept().queue.length, kept().dropped]);
+      eq([Object.keys(told ?? {}).at(-1), h?.events.at(-1)?.seq], ['dropped', from + 3000], 'in `dropped`, on the next one delivered');
+
+      // Exits when it is written its first event: the writes behind it (EPIPE) end nothing here.
+      await bad('leave');
+      s0 = kept().starts;
+      tell(500);
+      await sleep(1500);
+      assert(kept().starts - s0 >= 1 && kept().starts - s0 <= 3 && ad.children.size <= 1, 'one that exits as it is written is not written to again at once, and the host goes on', kept().starts - s0);
+    }
+
+    console.log('\nevents: a kept copy goes with its add-on, and with the host');
+    {
+      await sync(row('sample'), evRow());
+      ad.event('work.started', desk);
+      await open();
+      let p = keptPid();
+      await did('add', fileAdd(EV_FILES, { keep: true }));
+      assert(await until(() => !alive(p), 1000), 'replaced, its kept copy is ended at once: before the board\'s next word, and before the quiet would have');
+      await sync(row('sample'), evRow());
+      const at = kept().seq;
+      ad.event('work.started', desk);
+      await open();
+      await until(async () => (await heard())?.count === 1, 5000);
+      eq((await heard())?.events[0]?.seq, at + 1, 'and the new version\'s goes on counting');
+      p = keptPid();
+      await did('remove', { id: 'events' });
+      assert(await until(() => !alive(p), 1000) && !ad.copies.has('events') && !ad.hears, 'removed, it is ended and nothing is kept for it');
+      // One that does not end when asked: the host stopping still ends it.
+      await did('add', fileAdd(EV_FILES));
+      await bad('stay');
+      ad.event('work.started', desk);
+      await open();
+      p = keptPid();
+      strays.push(p);
+      await sync(row('sample'), evRow({ on: false }, { mode: 'stay', after: 1 }));
+      // Windows asks nobody: SIGTERM is the kill there, so it goes at the first grace.
+      await sleep(WIN ? 500 : 1300);
+      assert(alive(p) && await until(() => !alive(p), 3000), `one that does not end when its input closes${WIN ? ' is killed a grace after that (1 s)' : ' or when it is asked is killed a grace after that (2 s here in all)'}`, alive(p));
+      await bad('stay');
+      ad.event('work.started', desk);
+      await open();
+      p = keptPid();
+      strays.push(p);
+      ad.stop();
+      await ad.ended();
+      assert(await until(() => !alive(p), 500), 'the host stopping ends a kept copy that would not end when asked: killed, by pid');
+      ad.event('work.started', desk);
+      await sleep(200);
+      eq(ad.children.size, 0, 'and nothing is started behind that');
+    }
+
+    console.log('\na connector that writes without end, in a check');
+    {
+      const t0 = Date.now();
+      const dir = realpathSync(`${FIXTURES}/events`);
+      const out = await converse({ ...connectorCommand(process.execPath, dir, 'connector.js', { net: await netFlagOf(process.execPath) }), env: { EVENTS_MODE: 'flood', EVENTS_AFTER: '0', EVENTS_QUIET: '1' }, cwd: FIX }, 8000, async (conn) => { await conn.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'x', version: '1' } }); return { ok: true }; });
+      assert(out.ok === false && out.why === 'protocol' && /wrote more than 32 MB/.test(out.error) && Date.now() - t0 < 6000, 'short lines without end and no answer: ended at 32 MB, not held for the whole of the limit', [out, Date.now() - t0]);
+      // The shorter its lines the more there is to do for each MB, and on Windows a pipe that is never empty was read to the limit in one turn of the loop: 490 ms in which no desk of the host's got a word.
+      const tiny = join(realpathSync(FIX), 'tiny');
+      mkdirSync(tiny);
+      writeFileSync(join(tiny, 'connector.js'), "const l = '{\"a\":1}\\n'.repeat(8000); const go = () => { while (process.stdout.write(l)); process.stdout.once('drain', go); }; go();");
+      // Up to three tries: read to the limit in one turn it stands still every
+      // time, and a loaded computer only sometimes (273 ms once, QA's #108 H1).
+      let stood = 0;
+      let held = null;
+      for (let i = 0; i < 3 && !(stood > 0 && stood < 150); i++) {
+        stood = 0;
+        let last = performance.now();
+        const watch = setInterval(() => { const at = performance.now(); stood = Math.max(stood, at - last); last = at; }, 5);
+        held = await converse({ ...connectorCommand(process.execPath, tiny, 'connector.js', { net: await netFlagOf(process.execPath) }), env: {}, cwd: FIX }, 8000, async (conn) => { await conn.request('initialize', {}); return { ok: true }; });
+        clearInterval(watch);
+      }
+      assert(/wrote more than 32 MB/.test(held.error) && stood > 0 && stood < 150, 'and this process went on meanwhile: what it writes is read a little at a time', [held, Math.round(stood)]);
+    }
+  }
+
+  console.log('\nevents: a real host, its desk, and a connector that is told');
+  {
+    const EHOST = 'addon-host-events';
+    mkdirSync(`${FIX}/hostdata-events`);
+    const EV = { ORCH_HOST_CONFIG: `${FIX}/hostdata-events/host.json`, ORCH_ADDON_EVENT_IDLE_MS: '2500', ORCH_ADDON_EVENT_INIT_MS: '8000', ORCH_ADDON_EVENT_AGAIN_MS: '400', ORCH_ADDON_EVENT_WRITE_MOST: String(2 * 1024 * 1024) };
+    const regs = board.registrations.length;
+    let eh = startHost(EHOST, EV, { ipc: WIN });
+    await registered(EHOST, regs);
+    const others = () => childrenOf(eh.pid).filter((c) => !c.command.includes(STAND_IN));
+    const heard = async () => (await ask('call', { id: 'events', tool: 'heard', arguments: {} }))?.structured ?? null;
+    const states = (from, host = EHOST) => board.events.slice(from).filter((e) => e.host_id === host && e.type === 'state');
+    await ask('add', fileAdd(EV_FILES));
+    let at = mark();
+    await ask('sync', { addons: [evRow()] });
+    eq(await stateAfter('events', at, 'ok'), { code: 'ok' }, '(the fixture: an add-on that asks to be told is on and answering)');
+    await sleep(600);
+    eq(others(), [], 'no copy of its connector is kept before the first event');
+    const keptRows = () => pidRows(EHOST).filter((r) => 'addon' in r);
+    let from = mark();
+    eq(await say('fl-a', 'ada', 'hello'), 'OK hello', 'a desk takes a message and answers');
+    let h = await until(async () => { const x = await heard(); return x?.count >= 2 ? x : null; }, 8000);
+    eq(h?.events.map((e) => [e.event, e.seq, e.floor, e.agent, e.session]), [['work.started', 1, 'fl-a', 'ada', procOf(ALPHA).id], ['work.ended', 2, 'fl-a', 'ada', procOf(ALPHA).id]], 'its turn\'s start and end reach the connector, numbered, with the floor, the agent and the conversation');
+    eq(h?.events.map((e) => JSON.stringify(Object.keys(e))), Array(2).fill(JSON.stringify(['event', 'seq', 'at', 'floor', 'agent', 'session'])), 'and nothing else');
+    const kids = others();
+    eq([kids.length, kids[0]?.pid, kids[0]?.command.includes('--permission') && kids[0].command.includes(`--allow-fs-read=${realpathSync(`${FIX}/hostdata-events/addons/events`)}`)], [1, h?.pid, true], 'by one kept copy, the host\'s own child, confined as every copy is');
+    // (No row of it on Windows, which keeps no start time: waited for there, the copy went idle under the rows below.)
+    const noted = WIN ? null : await until(() => (keptRows().length ? keptRows() : null), 5000);
+    if (WIN) eq(keptRows(), [], 'no row of the kept copy is in the host\'s record on Windows: it goes with the host\'s job');
+    else eq([noted?.map((r) => [r.pid, r.addon, Object.keys(r).join()]), typeof noted?.[0]?.started === 'string' && noted[0].started.length > 10, pidRows(EHOST).filter((r) => !('addon' in r)).length], [[[h?.pid, 'events', 'pid,addon,started']], true, 1], 'the kept copy\'s pid and when it started are in the host\'s record of the processes it runs, beside its desk\'s');
+    eq(states(from).map((e) => Object.keys(e).join()), ['type,channel,agent,state,at,host_id', 'type,channel,agent,state,host_id'], 'the board is told of the turn as it always was: no usage while no add-on here reads the work record');
+    assert(!board.events.slice(from).some((e) => e.type !== 'addon' && /work\.started|work\.ended|notifications\/orchestratinator/.test(JSON.stringify(e))), 'and no event of the add-on\'s goes to the board (but in the answer to the view\'s call that asked for them)');
+    from = mark();
+    const reply = say('fl-a', 'ada', 'ASK');
+    const q = await until(() => board.events.slice(from).find((e) => e.type === 'ask' && e.kind === 'permission' && !e.gone), 8000);
+    h = await until(async () => { const x = await heard(); return x?.count >= 4 ? x : null; }, 8000);
+    eq(h?.events.slice(2).map((e) => [e.event, e.seq, e.ask]), [['work.started', 3, undefined], ['ask.opened', 4, 'permission']], 'a permission its Claude Code asks is told as it opens');
+    board.push('permission', { request_id: q?.request_id, decision: 'allow' }, { channel: 'fl-a', agent: 'ada' });
+    eq(await reply, 'ASKED allow', '(answered from the floor)');
+    h = await until(async () => { const x = await heard(); return x?.count >= 6 ? x : null; }, 8000);
+    eq(h?.events.slice(4).map((e) => [e.event, e.seq, e.ask]), [['ask.closed', 5, 'permission'], ['work.ended', 6, undefined]], 'and as it closes, before the turn\'s end: all four, in order');
+    assert(!JSON.stringify(h).includes('the-words-of-the-ask') && !JSON.stringify(h).includes('ASK'), 'with no word of the ask or of the message in any of them');
+    eq(await say('fl-b', 'bo', 'elsewhere'), 'OK elsewhere', 'a desk on a floor it is not on works');
+    await sleep(400);
+    eq((await heard())?.count, 6, 'and it is told nothing of that');
+    const p1 = h?.pid;
+    assert(await until(() => !alive(p1) && !others().length, 9000), 'the copy is ended after the idle time (2.5 s here), and the host keeps no other process');
+    assert(await until(() => !keptRows().length, 3000), 'and it is out of the record', keptRows());
+    eq(await say('fl-a', 'ada', 'again'), 'OK again', 'the next turn');
+    h = await until(async () => { const x = await heard(); return x?.count >= 2 ? x : null; }, 8000);
+    eq([h?.pid !== p1, h?.events.map((e) => e.seq)], [true, [7, 8]], 'starts another, which goes on counting');
+
+    console.log('\nevents: no turn is held by a connector that does not behave');
+    // Two turns, one behind the other, to the moment the board has heard the
+    // second one's end: the desk's reply is its Claude Code's own and would
+    // come whatever held the host, and the host's word of it would not.
+    const twoTurns = async (tag) => {
+      const mk = mark();
+      const t = Date.now();
+      const said = [await say('fl-a', 'ada', `timed ${tag} 1`), await say('fl-a', 'ada', `timed ${tag} 2`)];
+      await until(() => states(mk).filter((e) => e.state === 'idle').length >= 2, 15000);
+      return { said, took: Date.now() - t };
+    };
+    const plain = (await twoTurns('plain')).took;
+    for (const [mode, what] of [['deaf', 'never reads'], ['leave', 'exits as it is written'], ['mute', 'never answers initialize'], ['flood', 'writes without end']]) {
+      const after = Date.now() + 2000;
+      at = mark();
+      await ask('sync', { addons: [evRow({}, { mode, after })] });
+      const st = await stateAfter('events', at, (x) => x.code !== 'checking');
+      await sleep(Math.max(0, after - Date.now()) + 50);
+      const logged = eh.log.length;
+      const { said, took } = await twoTurns(mode);
+      assert(st?.code === 'ok' && said.join() === `OK timed ${mode} 1,OK timed ${mode} 2` && took < plain + 2000, `two turns with a connector that ${what} take what two turns take (${took} ms, ${plain} ms with one that behaves)`, [st, said, took, plain]);
+      // (the wait of a copy that left before it can hold this one's start back past both turns: no copy yet is not a copy ended)
+      if (mode === 'mute') assert(await until(() => others().length, 5000), '(the fixture: the copy that never answers is up)');
+      assert(await until(() => !others().length, 12000), 'and that copy is ended', others());
+      if (mode === 'mute') assert(!/did not answer initialize/.test(eh.log.slice(logged)), 'for the quiet: its unanswered question (8 s here) is not waited for once the idle time is up, which had started another with no event since', eh.log.slice(logged).split('\n').filter((l) => /kept/.test(l)));
+      if (mode === 'flood') assert(/its kept connector \(pid \d+\) ended: it wrote more than 2 MB/.test(eh.log.slice(logged)), 'for what it wrote, as the host\'s log says', eh.log.slice(logged).split('\n').filter((l) => /kept/.test(l)));
+    }
+
+    console.log('\nwhat a turn used, to the board: only while an add-on here reads the work record');
+    {
+      const READER = SAMPLE.map((f) => (f.name === 'addon.json' ? { name: f.name, data: Buffer.from(JSON.stringify({ ...JSON.parse(f.data), reads: ['work'], compatibility: { orchestratinator: '>=0.20.3' } })) } : f));
+      await ask('add', fileAdd(READER));
+      // (off, and with its required setting empty: the board keeps the record for it all the same)
+      await ask('sync', { addons: [evRow(), row('sample', { on: false })] });
+      from = mark();
+      eq(await say('fl-a', 'ada', 'counted'), 'OK counted', 'a turn, with an add-on that reads the work record added');
+      await until(() => states(from).length >= 2, 5000);
+      eq(states(from).map((e) => [e.state, e.usage]), [['working', undefined], ['idle', RAW_USED]], 'its end says what the turn used, on the event that takes the desk out of working; its start says none');
+      eq(Object.keys(states(from)[1] ?? {}).join(), 'type,channel,agent,state,usage,host_id', 'as one more field, with none moved');
+      writeFileSync(USAGE, JSON.stringify({ 'claude-haiku-5-5': { inputTokens: 'four', outputTokens: 1, costUSD: 0 } }));
+      from = mark();
+      await say('fl-a', 'ada', 'garbled');
+      await until(() => states(from).length >= 2, 5000);
+      eq(states(from).map((e) => [e.state, 'usage' in e]), [['working', false], ['idle', false]], 'a count that is not one sends none');
+      rmSync(USAGE);
+      from = mark();
+      await say('fl-a', 'ada', 'bare');
+      await until(() => states(from).length >= 2, 5000);
+      eq(states(from).map((e) => [e.state, 'usage' in e]), [['working', false], ['idle', false]], 'and a result with none sends none');
+      writeFileSync(USAGE, JSON.stringify(RAW_USAGE));
+      await ask('remove', { id: 'sample' });
+      await ask('sync', { addons: [evRow()] });
+      from = mark();
+      await say('fl-a', 'ada', 'after');
+      await until(() => states(from).length >= 2, 5000);
+      eq(states(from).map((e) => 'usage' in e), [false, false], 'the reader removed, none again');
+    }
+
+    console.log('\nevents: a host killed outright, and what its next run finds');
+    if (!WIN) {
+      const after = Date.now() + 2000;
+      at = mark();
+      await ask('sync', { addons: [evRow({}, { mode: 'stay', after })] });
+      await stateAfter('events', at, (x) => x.code !== 'checking');
+      await sleep(Math.max(0, after - Date.now()) + 50);
+      await say('fl-a', 'ada', 'before the kill');
+      const stay = await until(() => keptRows()[0]?.pid, 5000);
+      if (stay) strays.push(stay);
+      // A program of this file's own, at a pid the record is made to name with another start time: what a pid the system gave to something else looks like.
+      const bystander = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+      strays.push(bystander.pid);
+      const gone = new Promise((ok) => eh.once('exit', ok));
+      eh.kill('SIGKILL');
+      await gone;
+      await sleep(700);
+      assert(stay && alive(stay) && keptRows()[0]?.pid === stay, 'a host killed outright leaves a kept copy that goes on with its input closed, and its record still names it', [stay, keptRows()]);
+      writeFileSync(`${FIX}/pids/desk-pids-${EHOST}.json`, JSON.stringify([...pidRows(EHOST), { pid: bystander.pid, addon: 'events', started: 'Thu Jan  1 00:00:00 1970' }]));
+      const before = board.registrations.length;
+      eh = startHost(EHOST, EV);
+      await registered(EHOST, before);
+      assert(await until(() => !alive(stay), 5000) && eh.log.includes(`ended the kept connector of add-on events an earlier run of this host left running (pid ${stay})`), 'the next run of the host ends it, by its pid and when it started, and says so in its log', eh.log.split('\n').filter((l) => /kept connector/.test(l)));
+      await sleep(300);
+      assert(alive(bystander.pid) && bystander.exitCode === null, 'a pid in the record that started at another time is another program, and is left alone');
+      bystander.kill('SIGKILL');
+      eq(keptRows(), [], 'and neither is in the new run\'s record');
+      eq(await say('fl-a', 'ada', 'after the kill', 30000), 'OK after the kill', 'its desk works');
+    } else {
+      const after = Date.now() + 2000;
+      at = mark();
+      await ask('sync', { addons: [evRow({}, { mode: 'stay', after })] });
+      await stateAfter('events', at, (x) => x.code !== 'checking');
+      await sleep(Math.max(0, after - Date.now()) + 50);
+      await say('fl-a', 'ada', 'before the kill');
+      const stay = await until(() => others()[0]?.pid, 5000);
+      if (stay) strays.push(stay);
+      assert(stay && alive(stay), '(the fixture: a kept copy that goes on with its input closed is up)', stay);
+      const gone = new Promise((ok) => eh.once('exit', ok));
+      eh.kill('SIGKILL');
+      await gone;
+      assert(await until(() => !alive(stay), 3000), 'a host killed outright takes its kept copy with it on Windows, though the copy goes on with its input closed', stay);
+      const before = board.registrations.length;
+      eh = startHost(EHOST, EV, { ipc: WIN });
+      await registered(EHOST, before);
+      eq(await say('fl-a', 'ada', 'after the kill', 30000), 'OK after the kill', 'and its next run\'s desk works');
+    }
+
+    console.log('\nevents: the host stopping, and a host that came through the service');
+    {
+      const after = Date.now() + 2000;
+      at = mark();
+      await ask('sync', { addons: [evRow({}, { mode: 'stay', after })] });
+      await stateAfter('events', at, (x) => x.code !== 'checking');
+      await sleep(Math.max(0, after - Date.now()) + 50);
+      await say('fl-a', 'ada', 'last');
+      const stay = await until(() => others()[0]?.pid, 5000);
+      if (stay) strays.push(stay);
+      assert(stay && alive(stay), '(the fixture: a kept copy that does not end when asked is up)', stay);
+      await stopHost(eh);
+      assert(await until(() => !alive(stay), 3000), 'the host stopping ends its kept copy, by pid, though it would not end when asked');
+      // A guest's host, or one relayed: its id is the service's, `<operator>~…`.
+      const RELAYED = 'op_7f3~addon-host-events';
+      const before = board.registrations.length;
+      eh = startHost(RELAYED, EV, { ipc: WIN });
+      const reg = await registered(RELAYED, before);
+      assert(reg && !('addons' in reg), 'a host that came through the service says no `addons`', Object.keys(reg ?? {}));
+      const s = await ask('sync', { addons: [evRow()] });
+      eq([s?.ok, s?.error], [false, 'addon_host_cannot'], 'told of an add-on that asks for events all the same, it takes no row');
+      from = mark();
+      eq(await say('fl-a', 'ada', 'relayed'), 'OK relayed', 'its desk works');
+      await sleep(800);
+      eq(others(), [], 'and it keeps no copy of any connector, though the files are in its folder');
+      eq(states(from, RELAYED).map((e) => 'usage' in e), [false, false], 'nor says what a turn used');
+      await stopHost(eh);
+    }
   }
 } finally {
   // For whoever reads a red: each host's own log, kept where ADDON_HOST_TEST_LOGS names a folder.

@@ -16,7 +16,7 @@
 import { log, warn } from './log.js';
 import * as W from './claude.js';
 import * as M from './mcp.js';
-import { Agent } from './agent.js';
+import { Agent, usageOf } from './agent.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { basename, dirname, join } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
@@ -440,7 +440,7 @@ export class Desk {
     // `turnState` keeps the last of the two, which every registration says
     // again (Host.register, `turn_state`): the board's record of it is reset
     // by nothing a host does in between.
-    proc.on('init', () => { this.turnState = 'working'; this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'working', at: new Date().toISOString() }, true); });
+    proc.on('init', () => { this.turnState = 'working'; this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'working', at: new Date().toISOString() }, true); this.tell('work.started'); });
     // Its add-ons' tools, looked at again at each turn's start and end
     // (Addons.deskUp): nothing is sent unless they changed since its start.
     proc.on('init', () => this.host.addons?.deskUp(this, proc));
@@ -448,7 +448,12 @@ export class Desk {
       this.turnState = 'idle';
       this.quickExits = 0;
       this.host.addons?.deskUp(this, proc);
-      this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle' }, true);
+      // What the turn used goes with it, only while an add-on that reads the
+      // work record is added here (Addons.reads): with none it is not even
+      // counted, and the event is what it was before there were any.
+      const usage = this.host.addons?.reads ? usageOf(m.used) : null;
+      this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle', ...(usage ? { usage } : {}) }, true);
+      this.tell('work.ended');
       // A signed-out machine answers every turn with this (2.1.329's words).
       if (!m.ok && /not logged in/i.test(m.text)) this.host.noteTurn({ role: 'error', text: m.text });
     });
@@ -460,8 +465,10 @@ export class Desk {
     // Withdrawn by Claude Code (an interrupt while it asked), or left over at
     // a turn's end: off the desk and off the floor (agent.js, 'cancelled').
     proc.on('cancelled', (m) => {
+      const ask = this.asks.get(m.request_id);
       if (!this.asks.delete(m.request_id)) return;
       this.host.emit({ type: 'ask', channel: this.channel, agent: this.agent, request_id: m.request_id, gone: true }, true);
+      this.tell('ask.closed', ask);
     });
     proc.on('question', (ask) => this.raise({ ...ask, kind: 'question', summary: 'a question for you', tool: 'AskUserQuestion' }));
     proc.on('ask', (ask) => {
@@ -479,13 +486,13 @@ export class Desk {
       this.proc = null;
       this.host.notePids?.();
       this.sessionId = null;
-      for (const id of this.asks.keys()) this.host.emit({ type: 'ask', channel: this.channel, agent: this.agent, request_id: id, gone: true }, true);
+      for (const [id, ask] of this.asks) { this.host.emit({ type: 'ask', channel: this.channel, agent: this.agent, request_id: id, gone: true }, true); this.tell('ask.closed', ask); }
       this.asks.clear();
       // Its turn is over with it. Said now, after its asks are gone (an idle
       // is not taken over a standing host ask): the board keeps a desk's state
       // across registrations (0.17.7), so a working left standing would
       // stand until the next one said otherwise.
-      if (this.turnState === 'working') this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle' }, true);
+      if (this.turnState === 'working') { this.host.emit({ type: 'state', channel: this.channel, agent: this.agent, state: 'idle' }, true); this.tell('work.ended'); }
       this.turnState = 'idle';
       // An end on purpose between two quick ones (code 0, which a -p desk
       // gives only when the host closes its input: /exit does not end one,
@@ -549,7 +556,23 @@ export class Desk {
       summary: ask.summary, description: ask.description ?? null, via: ask.via ?? null,
       options: (ask.rows ?? []).map(({ n, text }) => ({ n, text })),
     }, true);
+    this.tell('ask.opened', ask);
     log(`${this.label}: Claude Code asks (${ask.kind}): ${ask.summary}`);
+  }
+
+  /**
+   * One of the four things an add-on's connector may be told of (OR-5, item
+   * 4; Addons.event): this desk's turn began or ended, or something it asks
+   * of a person was opened or closed. Said where the desk itself learns it,
+   * so nothing of it goes through the board.
+   *
+   * With no add-on that is told of any, this is one test of a flag and
+   * nothing else. With one, nothing here waits either: the event is put in
+   * that add-on's line and this returns, whatever its program is doing.
+   */
+  tell(event, ask = null) {
+    const addons = this.host.addons;
+    if (addons?.hears) addons.event(event, this, ask);
   }
 
   /** What is still asked, for the heartbeat, so a board that restarted raises it again. */
@@ -577,7 +600,7 @@ export class Desk {
     else if (act === 'deny') r = this.proc.deny(requestId, reason?.trim() ? reason.trim() : 'The operator said no.');
     else if (act === 'cancel') { r = this.proc.deny(requestId, 'The operator cancelled this.'); if (r.ok) await this.proc.control('interrupt'); }
     else return { ok: false, code: 'bad_decision', error: `"${decision}" is not an answer to that` };
-    if (r.ok) this.asks.delete(requestId);
+    if (r.ok && this.asks.delete(requestId)) this.tell('ask.closed', ask);
     return r;
   }
 
@@ -586,7 +609,7 @@ export class Desk {
     const ask = this.asks.get(requestId);
     if (!ask || !this.proc) return { ok: false, code: 'stale_request', error: 'that question is no longer open' };
     const r = answers ? this.proc.allow(requestId, { ...ask.input, answers }) : this.proc.deny(requestId, 'The operator cancelled the question.');
-    if (r.ok) this.asks.delete(requestId);
+    if (r.ok && this.asks.delete(requestId)) this.tell('ask.closed', ask);
     return r;
   }
 

@@ -1,0 +1,55 @@
+// A2: the 0.20.2 file restored on the 0.20.3 tree's board through POST /api/admin/backup/restore, re-exported, compared; the new tables; a span once a reader is added.
+import { readFileSync } from 'node:fs';
+import Database from '/private/tmp/or5-core-proof/new/node_modules/better-sqlite3/lib/index.js';
+import { board, makeHost, assert, eq, fails, save, sleep, CLOCK, filesOf, compare, P } from './lib.mjs';
+const PORT = Number(process.argv[2]);
+const b = board('new', PORT, `${P}/A/new-board-restore`, { ORCH_WORK_SWEEP_MS: '150' });
+const health = await b.start();
+console.log('new board', health.version);
+const sql = (text) => { const d = new Database(b.db, { readonly: true }); try { return d.prepare(text).all(); } finally { d.close(); } };
+try {
+  const doc = JSON.parse(readFileSync(`${P}/A/backup-0.20.2.json`, 'utf8'));
+  const rs = await b.post('/api/admin/backup/restore', { confirm: 'RESTORE', backup: doc });
+  save(`${P}/A/a2-restore-answer.json`, rs.body);
+  eq([rs.status, rs.body?.ok], [200, true], `the 0.20.2 file (server ${JSON.stringify(doc.server)}) is restored by 0.20.3`);
+  const want = Object.values(doc.counts).reduce((n, v) => n + v, 0);
+  eq(rs.body.rows, want, `every row loads: ${want}`);
+  for (const [t, n] of Object.entries(doc.counts)) if (n) eq(rs.body.tables?.[t]?.inserted, n, `${t}: ${n} inserted`);
+  for (const n of rs.body.notes ?? []) console.log(`  note: ${n}`);
+  for (const [t, r] of Object.entries(rs.body.tables ?? {})) if (r.ignored_columns?.length) console.log(`  note: ${t} columns set aside: ${r.ignored_columns.join(', ')}`);
+  eq(['work_spans' in (rs.body.tables ?? {}), 'addon_store' in (rs.body.tables ?? {})], [false, false], 'the answer names neither new table (the file has none)');
+  const back = (await b.get('/api/admin/backup')).body;
+  save(`${P}/A/a2-reexport.json`, JSON.stringify(back));
+  compare(doc, back, rs.body, 're-export');
+  eq([sql("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('work_spans', 'addon_store') ORDER BY name").map((r) => r.name), sql('SELECT COUNT(*) AS n FROM work_spans')[0].n, sql('SELECT COUNT(*) AS n FROM addon_store')[0].n, back.tables.work_spans, back.tables.addon_store], [['addon_store', 'work_spans'], 0, 0, [], []], 'work_spans and addon_store exist on the restored board and are empty, in the database and in its export');
+  const row = (await b.get('/api/addons')).body.addons?.find((a) => a.id === 'plain');
+  const old = JSON.parse(readFileSync(`${P}/A/old-addons-row.json`, 'utf8')).addons.find((a) => a.id === 'plain');
+  save(`${P}/A/a2-plain-row.json`, { old, now: row });
+  console.log(`  the 0.20.2 add-on's row after the restore: ${JSON.stringify(row)}`);
+  eq([row?.id, row?.can], ['plain', ['save']], 'the add-on from the 0.20.2 file is on the board, and can save and nothing else');
+  // A desk works with only that one added: nothing recorded.
+  const H = makeHost(b, 'bench', 2, { name: 'Bench Mac' });
+  H.desks = [{ channel: 'alpha', agent: 'dev', cwd: '/w/alpha' }, { channel: 'beta', agent: 'dev', cwd: '/w/beta' }];
+  eq((await H.register({ turns: true })).status, 200, 'the computer registers again');
+  const state = (c, s) => H.send([{ type: 'state', channel: c, agent: 'dev', state: s }]);
+  await state('alpha', 'working'); await state('alpha', 'idle');
+  eq(sql('SELECT COUNT(*) AS n FROM work_spans')[0].n, 0, 'with no reader added, a turn on the restored board writes no span');
+  H.run();
+  const f = await b.give(filesOf(CLOCK));
+  const add = await b.post('/api/addons/add', { host_id: 'bench', file: f.body?.file, floors: ['alpha'] });
+  eq([f.status, add.status, add.body?.can], [200, 200, ['read.work', 'store', 'save']], 'a reading add-on is added (the suite\'s CLOCK manifest, a folder through the two page requests)');
+  await state('alpha', 'working');
+  await H.send([{ type: 'ask', channel: 'alpha', agent: 'dev', session_id: 's-n1', request_id: 'n-1', kind: 'permission', tool: 'Bash', summary: 'ls', options: [{ n: 1, text: 'Yes' }] }]);
+  await H.send([{ type: 'ask', channel: 'alpha', agent: 'dev', session_id: 's-n1', request_id: 'n-1', gone: true }]);
+  await state('alpha', 'idle');
+  const spans = sql('SELECT channel, agent, host_id, kind, ask, started_at, ended_at, cut FROM work_spans ORDER BY id');
+  console.log('  spans:', JSON.stringify(spans));
+  eq(spans.map((r) => [r.channel, r.kind, r.ask, r.ended_at === null ? 'open' : 'closed', r.cut]), [['alpha', 'working', null, 'closed', 0], ['alpha', 'waiting', 'permission', 'closed', 0], ['alpha', 'working', null, 'closed', 0]], 'and then the board records the turn: working, waiting on a permission, working');
+  const read = await b.get(`/api/addons/read?${new URLSearchParams({ id: 'clock', what: 'work', from: new Date(Date.now() - 3600_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString() })}`);
+  eq([read.status, read.body?.rows?.length], [200, 3], 'GET /api/addons/read gives the add-on those three rows');
+  const st = await b.post('/api/addons/store', { id: 'clock', op: 'set', key: 'theme', value: 'light' });
+  eq([st.status, sql('SELECT addon_id, key, value FROM addon_store')], [200, [{ addon_id: 'clock', key: 'theme', value: '"light"' }]], 'and keeps a value for it');
+  await H.stop();
+} finally { await b.stop(); }
+console.log(fails() ? `FAIL ${fails()}` : 'PASS', new Date().toISOString());
+process.exit(fails() ? 1 : 0);

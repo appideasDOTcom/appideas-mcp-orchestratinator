@@ -1,0 +1,44 @@
+[
+ [
+  "0.20.3 QA M1: a restore takes 128 MB again",
+  "auth",
+  "src/server.js",
+  "RESTORE_BODY_LIMIT ?? '512mb'",
+  "RESTORE_BODY_LIMIT ?? '128mb'"
+ ],
+ [
+  "0.20.3 QA M1: another site's file is parsed before it is refused",
+  "auth",
+  "src/server.js",
+  "return auth.adminGuard(req, res, () => jsonRestore(req, res, next));",
+  "return jsonRestore(req, res, next);"
+ ],
+ [
+  "0.20.3 QA M1: a file over the limit is answered with a page of HTML",
+  "auth",
+  "src/server.js",
+  "if (err?.type !== 'entity.too.large' || !RESTORE_PATHS.has(req.path)) return next(err);",
+  "return next(err);"
+ ],
+ [
+  "0.20.3 QA M1: a guest's file is parsed before it is refused",
+  "service",
+  "src/server.js",
+  "  if (req.relay?.role === 'guest') return next();\n  return auth.adminGuard",
+  "  return auth.adminGuard"
+ ],
+ [
+  "0.20.3 QA L1: a time with no zone is read in the board's own",
+  "addons",
+  "src/addons.js",
+  "T.*(Z|[+-]\\d{2}:\\d{2})$/.test(v)",
+  "T/.test(v)"
+ ],
+ [
+  "0.20.3 QA L1: only a Z is taken, not an offset",
+  "addons",
+  "src/addons.js",
+  "(Z|[+-]\\d{2}:\\d{2})$/",
+  "Z$/"
+ ]
+]

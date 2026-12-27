@@ -1,0 +1,541 @@
+[
+ [
+  "0.20.3 OR-5 board: manifest: an entry the board does not have is taken",
+  "addons",
+  "src/addon-manifest.js",
+  "if (typeof e !== 'string' || !known.includes(e)) return",
+  "if (typeof e !== 'string') return"
+ ],
+ [
+  "0.20.3 OR-5 board: manifest: an entry twice is taken",
+  "addons",
+  "src/addon-manifest.js",
+  "      if (out.includes(e)) return { fault: `${what} has \"${e}\" twice.` };\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: manifest: reads without a view is taken",
+  "addons",
+  "src/addon-manifest.js",
+  "    if (!m.view) return bad('reads goes only with a view.');\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: manifest: storage without a view is taken",
+  "addons",
+  "src/addon-manifest.js",
+  "    if (obj.storage && !m.view) return bad('storage goes only with a view.');\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: manifest: events with a service's server is taken",
+  "addons",
+  "src/addon-manifest.js",
+  "if (m.server?.type !== 'node') return bad('events goes only",
+  "if (!m.server) return bad('events goes only"
+ ],
+ [
+  "0.20.3 OR-5 board: manifest: events with no server is taken",
+  "addons",
+  "src/addon-manifest.js",
+  "if (m.server?.type !== 'node') return bad('events goes only",
+  "if (m.server?.type === 'remote') return bad('events goes only"
+ ],
+ [
+  "0.20.3 OR-5 board: manifest: an older compatibility is taken",
+  "addons",
+  "src/addon-manifest.js",
+  "if (at !== -1 && need[at] < NEEDS_FROM[at]) return",
+  "if (false) return"
+ ],
+ [
+  "0.20.3 OR-5 board: manifest: storage false is kept",
+  "addons",
+  "src/addon-manifest.js",
+  "    if (obj.storage) m.storage = true;\n",
+  "    m.storage = obj.storage;\n"
+ ],
+ [
+  "0.20.3 OR-5 board: manifest: reads says no line",
+  "addons",
+  "src/addon-manifest.js",
+  "  if (manifest?.reads?.length) says.push({ kind: 'reads' });\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: manifest: events says no line",
+  "addons",
+  "src/addon-manifest.js",
+  "  if (manifest?.events?.length) says.push({ kind: 'events' });\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: manifest: the list validator does not know the three",
+  "addons",
+  "src/addon-manifest.js",
+  "'view', 'reads', 'storage', 'events'],",
+  "'view'],"
+ ],
+ [
+  "0.20.3 OR-5 board: recorded with no reader added (a state)",
+  "addons",
+  "src/db.js",
+  "      if (work.on) noteWork(channel, agent, usage);\n",
+  "      noteWork(channel, agent, usage);\n"
+ ],
+ [
+  "0.20.3 OR-5 board: recorded with no reader added (a prompt)",
+  "addons",
+  "src/db.js",
+  "if (work.on) noteSession(sessionId);\n      return n;\n    },\n    // Each of these",
+  "noteSession(sessionId);\n      return n;\n    },\n    // Each of these"
+ ],
+ [
+  "0.20.3 OR-5 board: an answered prompt still counts as waiting",
+  "addons",
+  "src/db.js",
+  "    const kind = d?.state === 'awaiting' ? (ask ? 'waiting' : 'working')",
+  "    const kind = d?.state === 'awaiting' ? 'waiting'"
+ ],
+ [
+  "0.20.3 OR-5 board: a prompt does not open a waiting span",
+  "addons",
+  "src/db.js",
+  "    const kind = d?.state === 'awaiting' ? (ask ? 'waiting' : 'working')",
+  "    const kind = d?.state === 'awaiting' ? 'working'"
+ ],
+ [
+  "0.20.3 OR-5 board: the ask is not kept on a waiting span",
+  "addons",
+  "src/db.js",
+  "ask: kind === 'waiting' ? said : null, at });",
+  "ask: null, at });"
+ ],
+ [
+  "0.20.3 OR-5 board: a turn's figures are not kept",
+  "addons",
+  "src/db.js",
+  "      if (open.kind === 'working' && usage) {",
+  "      if (false) {"
+ ],
+ [
+  "0.20.3 OR-5 board: figures are kept as they come",
+  "addons",
+  "src/db.js",
+  "const whole = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);",
+  "const whole = (v) => v ?? null;"
+ ],
+ [
+  "0.20.3 OR-5 board: a model name is not cut",
+  "addons",
+  "src/db.js",
+  "said.model.trim().slice(0, 200) : null;",
+  "said.model.trim() : null;"
+ ],
+ [
+  "0.20.3 OR-5 board: a restart leaves open spans open",
+  "addons",
+  "src/db.js",
+  "  work.cut.run({ host_id: null });\n  workRefresh();\n",
+  "  workRefresh();\n"
+ ],
+ [
+  "0.20.3 OR-5 board: a cut may end before it began",
+  "addons",
+  "src/db.js",
+  "ended_at = MAX(started_at, COALESCE((SELECT h.last_seen FROM hosts h WHERE h.host_id = work_spans.host_id), started_at))",
+  "ended_at = COALESCE((SELECT h.last_seen FROM hosts h WHERE h.host_id = work_spans.host_id), started_at)"
+ ],
+ [
+  "0.20.3 OR-5 board: a cut is not marked",
+  "addons",
+  "src/db.js",
+  "`UPDATE work_spans SET cut = 1,\n",
+  "`UPDATE work_spans SET cut = 0,\n"
+ ],
+ [
+  "0.20.3 OR-5 board: a turn said again, still working, opens no span",
+  "addons",
+  "src/floor.js",
+  "      if (desk.state === s && s === 'working' && !live.pending.get(key)) store.noteWork?.(channel, agent);\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: a host going offline leaves its spans open",
+  "addons",
+  "src/db.js",
+  "      if (work.on) for (const d of work.desksOf.all(hostId)) noteWork(d.channel, d.agent);\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: an add-on that is off does not count as a reader",
+  "addons",
+  "src/db.js",
+  "db.prepare('SELECT manifest FROM addons').all().some(",
+  "db.prepare('SELECT manifest FROM addons WHERE is_on = 1').all().some("
+ ],
+ [
+  "0.20.3 OR-5 board: the last reader gone leaves a span open",
+  "addons",
+  "src/db.js",
+  "    if (!on) work.cut.run({ host_id: null });\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: a span crossing an end of the range is left out",
+  "addons",
+  "src/db.js",
+  "AND id > ? AND started_at < ? AND (ended_at IS NULL OR ended_at > ?)",
+  "AND id > ? AND started_at < ? AND started_at >= ?"
+ ],
+ [
+  "0.20.3 OR-5 board: a read ignores its cursor",
+  "addons",
+  "src/db.js",
+  "AND id > ? AND started_at < ?",
+  "AND id > (? * 0) AND started_at < ?"
+ ],
+ [
+  "0.20.3 OR-5 board: the record and the store are in no backup",
+  "addons",
+  "src/db.js",
+  "  'work_spans',\n  'addon_store',\n];",
+  "];"
+ ],
+ [
+  "0.20.3 OR-5 board: a restore keeps what a gone add-on stored",
+  "addons",
+  "src/db.js",
+  "    db.prepare('DELETE FROM addon_store WHERE addon_id NOT IN (SELECT id FROM addons)').run();\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: a restore does not read the flag again",
+  "addons",
+  "src/db.js",
+  "    work.cut.run({ host_id: null });\n    workRefresh();\n    return report;",
+  "    work.cut.run({ host_id: null });\n    return report;"
+ ],
+ [
+  "0.20.3 OR-5 board: a restore leaves an open span open",
+  "addons",
+  "src/db.js",
+  "    work.cut.run({ host_id: null });\n    workRefresh();\n    return report;",
+  "    workRefresh();\n    return report;"
+ ],
+ [
+  "0.20.3 OR-5 board: remove keeps what the view stored",
+  "addons",
+  "src/db.js",
+  "      db.prepare('DELETE FROM addon_store WHERE addon_id = ?').run(id);\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: old rows are never dropped",
+  "addons",
+  "src/db.js",
+  "DELETE FROM work_spans WHERE ended_at IS NOT NULL AND ended_at < datetime('now', ?)",
+  "DELETE FROM work_spans WHERE ended_at IS NULL AND ended_at < datetime('now', ?)"
+ ],
+ [
+  "0.20.3 OR-5 board: the flag is not read at an add",
+  "addons",
+  "src/addons.js",
+  "    workKept();\n    keepGuests();\n    // The row is made",
+  "    keepGuests();\n    // The row is made"
+ ],
+ [
+  "0.20.3 OR-5 board: the flag is not read at a remove",
+  "addons",
+  "src/addons.js",
+  "    workKept();\n    unsaid(row.id);",
+  "    unsaid(row.id);"
+ ],
+ [
+  "0.20.3 OR-5 board: a computer not heard from is never cut",
+  "addons",
+  "src/addons.js",
+  "    store.cutWorkGone((hostId) => { const h = hosts.get(hostId); return !h || !hostHere(h); });\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: a desk at work when a reader is added waits for its next change",
+  "addons",
+  "src/addons.js",
+  "if (h && hostHere(h)) store.noteWork(d.channel, d.agent); } }",
+  "} }"
+ ],
+ [
+  "0.20.3 OR-5 board: a read answers every floor",
+  "addons",
+  "src/addons.js",
+  "    let floors = readFloors(row);\n",
+  "    let floors = [...floorNames().keys()];\n"
+ ],
+ [
+  "0.20.3 OR-5 board: a read is given to one that did not ask",
+  "addons",
+  "src/addons.js",
+  "    if (!canOf(row.manifest).includes('read.work')) return refuse(res, 403, 'not_granted');\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: the store is given to one that did not ask",
+  "addons",
+  "src/addons.js",
+  "    if (!canOf(row.manifest).includes('store')) return refuse(res, 403, 'not_granted');\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: a read is answered while off",
+  "addons",
+  "src/addons.js",
+  "    if (isOff(row)) return refuse(res, 409, 'off');\n    const from = sqlTime(req.query?.from);",
+  "    const from = sqlTime(req.query?.from);"
+ ],
+ [
+  "0.20.3 OR-5 board: the store is answered while off",
+  "addons",
+  "src/addons.js",
+  "    if (isOff(row)) return refuse(res, 409, 'off');\n    if (op === 'keys')",
+  "    if (op === 'keys')"
+ ],
+ [
+  "0.20.3 OR-5 board: a floor it is not on is read",
+  "addons",
+  "src/addons.js",
+  "      if (!floors.includes(at)) return refuse(res, 409, 'off');\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: any range is taken",
+  "addons",
+  "src/addons.js",
+  "    if (to.at < from.at || to.at - from.at > WORK_RANGE_DAYS * 86_400_000) return refuse(res, 400, 'bad_range');\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: a range of any length is taken",
+  "addons",
+  "src/addons.js",
+  "to.at < from.at || to.at - from.at > WORK_RANGE_DAYS * 86_400_000",
+  "to.at < from.at"
+ ],
+ [
+  "0.20.3 OR-5 board: a time is read as the board's own zone (run under TZ=Europe/Berlin)",
+  "addons",
+  "src/addons.js",
+  "start: iso(r.started_at), end: iso(r.ended_at), cut",
+  "start: new Date(r.started_at).toISOString(), end: r.ended_at ? new Date(r.ended_at).toISOString() : null, cut"
+ ],
+ [
+  "0.20.3 OR-5 board: a read never says there is more",
+  "addons",
+  "src/addons.js",
+  "next: found.length > WORK_PAGE ? page[page.length - 1].id : null,",
+  "next: null,"
+ ],
+ [
+  "0.20.3 OR-5 board: a read is not cut at a page",
+  "addons",
+  "src/addons.js",
+  "    const page = found.slice(0, WORK_PAGE);\n",
+  "    const page = found;\n"
+ ],
+ [
+  "0.20.3 OR-5 board: figures are on every row",
+  "addons",
+  "src/addons.js",
+  "...(r.tokens_in !== null ? { tokens_in: r.tokens_in } : {}),",
+  "tokens_in: r.tokens_in,"
+ ],
+ [
+  "0.20.3 OR-5 board: a value of any size is kept",
+  "addons",
+  "src/addons.js",
+  "if (bytes(text) > STORE_VALUE || others.length",
+  "if (others.length"
+ ],
+ [
+  "0.20.3 OR-5 board: any number of keys is kept",
+  "addons",
+  "src/addons.js",
+  "others.length >= STORE_KEYS || ",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: any amount is kept in all",
+  "addons",
+  "src/addons.js",
+  " || others.reduce((n, k) => n + k.bytes, 0) + bytes(text) > STORE_ALL) return",
+  ") return"
+ ],
+ [
+  "0.20.3 OR-5 board: a set with no value is taken as null",
+  "addons",
+  "src/addons.js",
+  "    if (!has(body, 'value') || body.value === undefined) return bad(res, 'value');\n    const text = JSON.stringify(body.value);",
+  "    const text = JSON.stringify(body.value ?? null);"
+ ],
+ [
+  "0.20.3 OR-5 board: any key is taken",
+  "addons",
+  "src/addons.js",
+  "typeof body.key === 'string' && STORE_KEY.test(body.key) ? body.key : null;",
+  "typeof body.key === 'string' && body.key ? body.key : null;"
+ ],
+ [
+  "0.20.3 OR-5 board: what a view kept goes to another source",
+  "addons",
+  "src/addons.js",
+  "    if (was && !(same && manifest.storage === true)) store.addonStoreClear(manifest.id);\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: what a view kept is forgotten from the same source too",
+  "addons",
+  "src/addons.js",
+  "if (was && !(same && manifest.storage === true)) store.addonStoreClear",
+  "if (was) store.addonStoreClear"
+ ],
+ [
+  "0.20.3 OR-5 board: what a view kept outlives a version without storage",
+  "addons",
+  "src/addons.js",
+  "if (was && !(same && manifest.storage === true)) store.addonStoreClear",
+  "if (was && !same) store.addonStoreClear"
+ ],
+ [
+  "0.20.3 OR-5 board: old rows are not dropped at a start",
+  "addons",
+  "src/addons.js",
+  "  store.pruneWork?.(WORK_KEEP_DAYS);\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: can: save for one with no view",
+  "addons",
+  "src/addons.js",
+  "    ...(manifest?.view ? ['save'] : []),\n",
+  "    'save',\n"
+ ],
+ [
+  "0.20.3 OR-5 board: can: events for any with a connector",
+  "addons",
+  "src/addons.js",
+  "...(manifest?.server?.type === 'node' && manifest.events?.length ? ['events'] : []),",
+  "...(manifest?.server?.type === 'node' ? ['events'] : []),"
+ ],
+ [
+  "0.20.3 OR-5 board: can is not on a row",
+  "addons",
+  "src/addons.js",
+  "      can: canOf(m),\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: can is not in init",
+  "addons",
+  "src/addons.js",
+  "agent: null, can: canOf(m) },",
+  "agent: null },"
+ ],
+ [
+  "0.20.3 OR-5 board: a guest reaches the new routes",
+  "addons",
+  "src/relay.js",
+  "/^\\/api\\/addons(\\/|$)/,",
+  "/^\\/api\\/addons(\\/(?!read|store)|$)/,"
+ ],
+ [
+  "0.20.3 OR-5 board: another site reaches the routes",
+  "addons",
+  "src/addons.js",
+  "  router.use('/api/addons', auth.adminGuard);\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: a deleted floor keeps its record",
+  "addons",
+  "src/db.js",
+  "    db.prepare('DELETE FROM work_spans WHERE channel = ?').run(channel);\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: a renamed floor leaves its record behind",
+  "addons",
+  "src/rename.js",
+  "'room_told', 'session_told', 'desk_operators', 'desk_autopilot', 'meeting_held', 'rename_notices',\n  'work_spans',\n];",
+  "'room_told', 'session_told', 'desk_operators', 'desk_autopilot', 'meeting_held', 'rename_notices',\n];"
+ ],
+ [
+  "0.20.3 OR-5 board: a view for the whole board reads no floor",
+  "addons",
+  "src/addons.js",
+  "    return row.manifest.view?.scope === 'board' ? every() : [];\n",
+  "    return [];\n"
+ ],
+ [
+  "0.20.3 OR-5 board: a renamed agent leaves its record behind",
+  "addons",
+  "src/rename.js",
+  "'hosted_desks', 'room_told', 'session_told', 'desk_twins', 'meeting_held', 'rename_notices',\n  'work_spans',\n];",
+  "'hosted_desks', 'room_told', 'session_told', 'desk_twins', 'meeting_held', 'rename_notices',\n];"
+ ],
+ [
+  "0.20.3 OR-5 board: another thing asked stays one span with the first ask",
+  "addons",
+  "src/db.js",
+  "if ((open?.kind ?? null) === kind && (kind !== 'waiting' || (open.ask ?? null) === said)) return;",
+  "if ((open?.kind ?? null) === kind) return;"
+ ],
+ [
+  "0.20.3 OR-5 board: a span after another does not start where the last ended",
+  "addons",
+  "src/db.js",
+  "ask: kind === 'waiting' ? said : null, at });",
+  "ask: kind === 'waiting' ? said : null, at: work.now.get().at.replace(/\\d$/, (c) => String((Number(c) + 1) % 10)) });"
+ ],
+ [
+  "0.20.3 OR-5 board: a question is recorded as a permission (the store)",
+  "addons",
+  "src/db.js",
+  "(work.askOf?.(channel, agent) === 'question' ? 'question' : 'permission')",
+  "'permission'"
+ ],
+ [
+  "0.20.3 OR-5 board: a prompt is recorded under the name the board files",
+  "addons",
+  "src/db.js",
+  ": ask === 'permission_request' || ask === 'permission_prompt' ? (",
+  ": false ? ("
+ ],
+ [
+  "0.20.3 OR-5 board: the floor never says which prompt is a question",
+  "addons",
+  "src/floor.js",
+  "  store.workAsk?.((channel, agent) => (live.pending.get(deskKey(channel, agent))?.tool === 'AskUserQuestion' ? 'question' : 'permission'));\n",
+  ""
+ ],
+ [
+  "0.20.3 OR-5 board: a kind that is none of the three is called a permission",
+  "addons",
+  "src/db.js",
+  "        : ask;\n    if ((open?.kind",
+  "        : 'permission';\n    if ((open?.kind"
+ ],
+ [
+  "0.20.3 OR-5 board: a registration that keeps a desk's state opens a span from it",
+  "addons",
+  "src/db.js",
+  "if (work.on && !keepState) noteWork(channel, agent);",
+  "if (work.on) noteWork(channel, agent);"
+ ],
+ [
+  "0.20.3 OR-5 board: a prompt's wait is work once the desk's own hook says working",
+  "addons",
+  "src/db.js",
+  "      : d?.state === 'working' ? (prompt ? 'waiting' : 'working')",
+  "      : d?.state === 'working' ? 'working'"
+ ]
+]

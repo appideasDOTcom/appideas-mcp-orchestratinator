@@ -17,7 +17,7 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../../.." && pwd)"; PORT="${1:-8993}"; HOPO=$((PORT+1)); HOPG=$((PORT+2))
 . "$REPO/scripts/node-floor.sh" >/dev/null || exit 2
-for v in $(env | command grep -o -E '^ORCH_[A-Z_]+'); do unset "$v"; done
+for v in $(env | command grep -o -E '^ORCH_[A-Z_]+' | command grep -v -x -E 'ORCH_(ADDONS_LIST|OPEN_URL)'); do unset "$v"; done
 export TMPDIR="$(getconf DARWIN_USER_TEMP_DIR)"
 for p in $PORT $HOPO $HOPG; do curl -s -m 1 -o /dev/null "localhost:$p/health" && { echo "refusing: $p answers"; exit 2; }; done
 ST="$TMPDIR/guest-wake-probe"; rm -rf "$ST"; mkdir -p "$ST/folders/wakeprobe/.claude"; ST="$(cd "$ST" && pwd -P)"

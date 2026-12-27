@@ -245,3 +245,12 @@ measured and how, each store's coverage and cost with real examples, the
 options that follow, and your own read in a sentence. Then keep building
 whatever does not depend on the answer, and poll before building what does —
 the ruling arrives as a task.
+
+## How big a new table will get (0.20.3, the work record)
+
+`work-record-size/`: `board2.sql` counts state changes a desk a day from the
+board's own rows, and `disk2.mjs` counts turns a desk a day from the
+transcripts of the folders the board has as desks (it reads `desk-cwds.txt`
+in its folder, one path a line). Both read only. The round built a scratch
+database of that many rows to read bytes a row (319) before choosing how
+long to keep them.

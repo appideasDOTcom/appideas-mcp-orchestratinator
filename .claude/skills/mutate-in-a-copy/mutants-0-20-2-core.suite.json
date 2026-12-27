@@ -115,8 +115,8 @@
     "a turn that starts leaves the reset on an ended conversation",
     "autopilot",
     "src/db.js",
-    "{ q.clearDeskLimit.run({ channel, agent }); return q.clearDeskError.run({ channel, agent }).changes; }",
-    "q.clearDeskError.run({ channel, agent }).changes"
+    "{ q.clearDeskLimit.run({ channel, agent }); const n = q.clearDeskError.run({ channel, agent }).changes;",
+    "{ const n = q.clearDeskError.run({ channel, agent }).changes;"
   ],
   [
     "a turn that starts ends the reset on the newest conversation only while it is live",

@@ -4134,8 +4134,11 @@ function applyHostEvent(store, live, hostId, ev) {
     live.publish(key, { type: 'turn', turn: { id, session_id: sessionId, role, text: clipped, tool_name: toolName, via, code, created_at: now } });
     return id;
   };
-  const state = (s) => {
-    store.setHostedState(channel, agent, s);
+  // `usage`: a turn's figures, from the host's word that the turn ended
+  // (0.20.3). The store puts them on the working span that word closes,
+  // while the work record is kept, and reads nothing of them otherwise.
+  const state = (s, usage = null) => {
+    store.setHostedState(channel, agent, s, usage);
     live.publish(key, { type: 'state', state: s });
   };
   /**
@@ -4727,7 +4730,7 @@ function applyHostEvent(store, live, hostId, ev) {
         const at = Date.parse(str(ev.at) ?? '');
         if (Number.isFinite(at)) live.noteWorked(key, at, live.hostNow(hostId));
       }
-      state(s);
+      state(s, s === 'idle' ? ev.usage ?? null : null);
       break;
     }
 
@@ -4741,6 +4744,10 @@ function applyHostEvent(store, live, hostId, ev) {
     case 'turn_state': {
       const s = str(ev.state);
       if (s !== 'working' && s !== 'idle') break;
+      // Still working, said by its own computer: the work record has no open
+      // span for it after a board restart or a computer not heard from, and
+      // this opens it (a no-op with one open, or with no add-on reading).
+      if (desk.state === s && s === 'working' && !live.pending.get(key)) store.noteWork?.(channel, agent);
       if (desk.state === s || live.pending.get(key)) break;
       // Never over offline: a desk the host stopped naming went offline at
       // its registration, and a turn said in the same events before the
@@ -5890,6 +5897,9 @@ export function createFloorRouter({ store, auth, sessions = null, updates = null
     });
   };
   const live = createLive();
+  // The work record's `ask` (src/db.js noteWork): a question is told from a
+  // permission by the standing prompt's tool, as everywhere here.
+  store.workAsk?.((channel, agent) => (live.pending.get(deskKey(channel, agent))?.tool === 'AskUserQuestion' ? 'question' : 'permission'));
   // Each host's clock as it said it last (0.19.9): after a restart its held
   // events arrive before its registration does, and were bounded by the
   // board's now meanwhile, so a host running ahead had its work clamped back

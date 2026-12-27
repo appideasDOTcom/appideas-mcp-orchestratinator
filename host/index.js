@@ -494,6 +494,10 @@ class Host {
       if (!pid && !read) continue;
       rows.push({ pid, cwd: d.cwd, session: d.sessionId ?? d.lastSessionId ?? null, channel: d.channel, agent: d.agent, ...(read ? { read: read.session, offset: read.offset } : {}) });
     }
+    // And the kept copies of add-ons' connectors, while there are any
+    // (Addons.keptRows; W.leftoverKept): no desk's reader takes a row with
+    // no folder and no desk's command line for one of its own.
+    if (this.addons?.copies.size) rows.push(...this.addons.keptRows());
     W.noteDeskPids(W.deskPidsFile(this.cfg.hostId), rows);
   }
 
@@ -3356,6 +3360,11 @@ async function main() {
   // Kept in the record until this run has read further, so a second kill
   // before its first read still finds where the first run had got to.
   host.relayed = new Map(left.read.filter((r) => host.desks.has(`${r.channel}|${r.agent}`)).map((r) => [host.desks.get(`${r.channel}|${r.agent}`), { session: r.session, offset: r.offset }]));
+  // A kept copy of an add-on's connector the earlier run left (W.leftoverKept):
+  // ended now, by pid, since nothing else ever would.
+  for (const k of await W.leftoverKept(pidsFile)) {
+    try { process.kill(k.pid, 'SIGKILL'); log(`ended the kept connector of add-on ${k.addon} an earlier run of this host left running (pid ${k.pid})`); } catch { /* gone meanwhile */ }
+  }
   for (const l of left.live) host.adoptLeftover(l);
   for (const l of shared.live) host.adoptLeftover(l, { shared: true });
   host.notePids();

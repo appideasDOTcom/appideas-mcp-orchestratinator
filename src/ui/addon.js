@@ -4,7 +4,7 @@
  * holding the add-on's own HTML, which is somebody else's code, so this file
  * is written on the footing that everything the frame says may be hostile.
  *
- * Three rules everything here follows from, each with what it stops:
+ * Four rules everything here follows from, each with what it stops:
  *
  * 1. The frame is `<iframe sandbox="allow-scripts" srcdoc>` and never `src`.
  *    Given by srcdoc under that sandbox, the view's origin is null: it has
@@ -23,7 +23,9 @@
  *    page, and what the page does on a message is the whole of what a view
  *    can do: call one of its OWN add-on's tools (the board checks the tool
  *    against the manifest, and the id is this window's, never the
- *    message's), and ask for a link to be opened.
+ *    message's), read what its manifest was granted and keep a little of
+ *    its own on the board (the same: the board decides, by this window's
+ *    id), ask for a link to be opened, and ask for a file to be saved.
  *
  * 3. A link is a way out, and an address can carry data, so `open` is
  *    guarded: https only; only while a press in this window is still fresh,
@@ -35,8 +37,17 @@
  *    person presses Open on a question the BOARD draws in its own bar,
  *    naming the real host.
  *
- * Anything else a view sends is ignored. There is no message that reads the
- * board, and none is added without a line on the Add screen for it.
+ * 4. A file is the person's too, so `save` is guarded like `open`: only
+ *    while a press is fresh, one of three plain types, 4 MB at most, and one
+ *    a second. No browser asks for a press before a download this page
+ *    starts, and one press is good for five seconds of them (ten files,
+ *    measured in Chromium, WebKit and Firefox), so both limits are only
+ *    here. The name is the view's word and is cleaned, and its ending is
+ *    the type's: a browser keeps `run.command` as it was sent.
+ *
+ * Anything else a view sends is ignored. The one message that reads the
+ * board is `read`, and only what the person was told of on the Add screen:
+ * none is added without a line there for it.
  */
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -45,15 +56,27 @@
   const bar = $('vw-bar');
   const body = $('vw-body');
 
-  /** At most this many of a view's calls run at once (contract, "call"). */
+  /** At most this many of a view's calls, reads and stores run at once (contract, "call"). */
   const CALLS_AT_ONCE = 4;
-  /** How long one call may take, on the page's own clock, from when it is sent. */
+  /** How long one of them may take, on the page's own clock, from when it is sent. */
   const CALL_MS = 30_000;
   /** Calls waiting for a place. Past this a call is answered `fault` at once:
    *  a view in a loop must not grow this window without end. */
   const CALLS_WAITING = 100;
   /** The frame has this long to say `ready` before the window says it isn't answering. */
   const READY_MS = 10_000;
+  /** All an add-on may keep on the board, in bytes (contract, "storage"): one value over it is not sent. */
+  const KEEP_MOST = 1024 * 1024;
+  /** What a view may have saved, and the ending each type's file gets. */
+  const SAVE_AS = new Map([['text/csv', 'csv'], ['application/json', 'json'], ['text/plain', 'txt']]);
+  /** The most one file may be, in bytes. */
+  const SAVE_MOST = 4 * 1024 * 1024;
+  /** One file in this long; what comes sooner is dropped. */
+  const SAVE_EVERY_MS = 1000;
+  /** The most of a view's name for a file that is kept, in bytes, before its ending. A disk stops at 255, and past it the desktop app saved nothing and said nothing. */
+  const NAME_MOST = 120;
+  /** Names Windows keeps for itself, whatever follows their first dot. */
+  const NOT_A_NAME = /^(con|nul|prn|aux|com[1-9]|lpt[1-9])(?=\.|$)/i;
   /** The spinner is drawn only for a load slower than this. */
   const SPIN_MS = 400;
 
@@ -84,8 +107,8 @@
 
   /* ---------- reading the board ---------- */
 
-  async function getJson(path) {
-    const res = await fetch(path, { cache: 'no-store' });
+  async function getJson(path, signal) {
+    const res = await fetch(path, { cache: 'no-store', signal });
     const json = await res.json().catch(() => ({}));
     return { ok: res.ok, status: res.status, json };
   }
@@ -390,6 +413,38 @@
     while (calls.running < CALLS_AT_ONCE && calls.waiting.length) run(calls.waiting.shift());
   }
 
+  /** One of a view's own add-on's tools, by the board and its computer. */
+  async function askTool({ tool, args, floor }, signal) {
+    // The id is this window's, whatever the view sent: a view calls its
+    // own add-on's tools and nobody else's.
+    const r = await postJson('./api/addons/call', { id: ID, tool, arguments: args, ...(floor ? { floor } : {}) }, signal);
+    if (r.ok && r.json.ok === true) return { ok: true, content: Array.isArray(r.json.content) ? r.json.content : [], structured: r.json.structured ?? null };
+    if (r.ok && r.json.ok === false) return { ok: false, code: String(r.json.code ?? 'fault'), message: r.json.message ?? null };
+    return { ok: false, code: 'fault', message: typeof r.json.error === 'string' ? r.json.error : null };
+  }
+
+  /** What the board says no to in a `read` or a `store`, by its own code; any other is `fault`. */
+  const NOT_SO = new Set(['not_granted', 'off', 'bad_range', 'store_full', 'bad_request']);
+  const refused = (r) => (NOT_SO.has(r.json.code) ? { ok: false, code: r.json.code, message: null }
+    : { ok: false, code: 'fault', message: typeof r.json.error === 'string' ? r.json.error : null });
+
+  /** What the add-on's manifest lets it read (`reads`), for this window's id. No floor named is every floor it is on. */
+  async function askRead(m, signal) {
+    const q = new URLSearchParams({ id: ID });
+    for (const k of ['what', 'from', 'to', 'floor', 'cursor']) if (m[k] !== undefined && m[k] !== null) q.set(k, String(m[k]));
+    const r = await getJson(`./api/addons/read?${q}`, signal);
+    return r.ok ? { ok: true, content: [], structured: { rows: Array.isArray(r.json.rows) ? r.json.rows : [], next: r.json.next ?? null } } : refused(r);
+  }
+
+  /** The little an add-on keeps on the board (`storage`), this window's own. */
+  async function askStore({ op, key, value }, signal) {
+    const r = await postJson('./api/addons/store', { id: ID, op, key, value }, signal);
+    // Too large for something on the way to the board, which says so with no code.
+    if (r.status === 413) return { ok: false, code: 'store_full', message: null };
+    if (!r.ok) return refused(r);
+    return { ok: true, content: [], structured: op === 'get' ? { value: r.json.value ?? null } : op === 'keys' ? { keys: Array.isArray(r.json.keys) ? r.json.keys : [] } : null };
+  }
+
   async function run(c) {
     calls.running++;
     const stop = new AbortController();
@@ -397,12 +452,7 @@
     const timer = setTimeout(() => { late = true; stop.abort(); }, CALL_MS);
     let out;
     try {
-      // The id is this window's, whatever the view sent: a view calls its
-      // own add-on's tools and nobody else's.
-      const r = await postJson('./api/addons/call', { id: ID, tool: c.tool, arguments: c.args, ...(c.floor ? { floor: c.floor } : {}) }, stop.signal);
-      if (r.ok && r.json.ok === true) out = { ok: true, content: Array.isArray(r.json.content) ? r.json.content : [], structured: r.json.structured ?? null };
-      else if (r.ok && r.json.ok === false) out = { ok: false, code: String(r.json.code ?? 'fault'), message: r.json.message ?? null };
-      else out = { ok: false, code: 'fault', message: typeof r.json.error === 'string' ? r.json.error : null };
+      out = await c.ask(stop.signal);
     } catch {
       out = late ? { ok: false, code: 'timeout', message: null } : { ok: false, code: 'fault', message: null };
     }
@@ -411,22 +461,40 @@
     tell('result', { id: c.id, ...out }, c.from);
     // A call that failed may have changed what the board knows (the host
     // runs the add-on's check after one): the state is read again, so a
-    // refused key covers the view with its own line.
-    if (!out.ok) readRow();
+    // refused key covers the view with its own line. A `read` or a `store`
+    // the board turned down for what was asked says nothing of the state.
+    if (!out.ok && !['not_granted', 'bad_range', 'store_full', 'bad_request'].includes(out.code)) readRow();
     pump();
   }
 
-  function onCall(m, from) {
+  /** Whether a value can go to the board as JSON: a message can carry more than JSON has. */
+  function plain(v) {
+    try { JSON.stringify(v); return true; } catch { return false; }
+  }
+
+  /** A `call`, a `read` or a `store`: one queue, so a view has four of them at once and no more. */
+  function onAsk(m, from) {
     const id = m.id;
     if (typeof id !== 'string' && !(typeof id === 'number' && Number.isFinite(id))) return;
-    const fail = (message = null) => tell('result', { id, ok: false, code: 'fault', message }, from);
-    if (typeof m.tool !== 'string') return fail();
-    const args = m.arguments ?? {};
-    let fits = args !== null && typeof args === 'object' && !Array.isArray(args);
-    try { if (fits) JSON.stringify(args); } catch { fits = false; }
-    if (!fits) return fail();
+    const fail = (code = 'fault') => tell('result', { id, ok: false, code, message: null }, from);
+    let ask;
+    if (m.type === 'call') {
+      const args = m.arguments ?? {};
+      if (typeof m.tool !== 'string' || typeof args !== 'object' || Array.isArray(args) || !plain(args)) return fail();
+      const c = { tool: m.tool, args, floor: st.floor };
+      ask = (signal) => askTool(c, signal);
+    } else if (m.type === 'read') {
+      // Words and numbers only: anything else has no one way to stand in an address.
+      if (['what', 'from', 'to', 'floor', 'cursor'].some((k) => m[k] !== undefined && m[k] !== null && !['string', 'number'].includes(typeof m[k]))) return fail('bad_request');
+      ask = (signal) => askRead(m, signal);
+    } else {
+      if (!plain([m.op, m.key, m.value])) return fail('bad_request');
+      // Past 4 MB the board cannot read the request, and would say bad_request.
+      if (m.op === 'set' && new Blob([JSON.stringify(m.value) ?? '']).size > KEEP_MOST) return fail('store_full');
+      ask = (signal) => askStore(m, signal);
+    }
     if (calls.waiting.length >= CALLS_WAITING) return fail();
-    calls.waiting.push({ id, tool: m.tool, args, floor: st.floor, from });
+    calls.waiting.push({ id, ask, from });
     pump();
     return undefined;
   }
@@ -467,6 +535,52 @@
     try { window.open(href, '_blank', 'noopener,noreferrer'); } catch { /* refused by the browser: nothing to undo */ }
   }
 
+  /* ---------- a view's file ---------- */
+
+  /**
+   * A plain file name for what a view called its file, ending as its type
+   * does. A slash is a space, as any white space is; control characters and
+   * the ones that turn the direction of writing are dropped (they can make
+   * one ending read as another), and so are dots at the start. A name
+   * Windows keeps for itself gets a _ before it. With nothing left, the
+   * add-on's own name.
+   */
+  function fileName(name, ending) {
+    const tidy = (s) => {
+      const t = String(typeof s === 'string' ? s : '').replace(/[\s/\\]+/g, ' ').replace(/[\p{Cc}\p{Cs}\p{Bidi_Control}]/gu, '').trim();
+      const own = t.toLowerCase().endsWith(`.${ending}`) ? t.slice(0, -ending.length - 1) : t;
+      let kept = '';
+      let size = 0;
+      for (const c of own.replace(/^[.\s]+/, '')) {
+        size += new TextEncoder().encode(c).length;
+        if (size > NAME_MOST) break;
+        kept += c;
+      }
+      return kept.replace(/[.\s]+$/, '').replace(NOT_A_NAME, '_$1');
+    };
+    return `${tidy(name) || tidy(st.row?.name) || 'file'}.${ending}`;
+  }
+
+  let savedAt = -Infinity;
+  function onSave(m) {
+    // As for a link: not under a cover, and only on a press the browser vouches for.
+    if (coverOf() || !navigator.userActivation?.isActive) return;
+    const ending = SAVE_AS.get(m.mime);
+    if (!ending || typeof m.text !== 'string') return;
+    // A press is not used up by a download, and a second one within its five
+    // seconds cannot be told from the first: so the limit is a time.
+    if (performance.now() - savedAt < SAVE_EVERY_MS) return;
+    const file = new Blob([m.text], { type: m.mime });
+    if (file.size > SAVE_MOST) return;
+    savedAt = performance.now();
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName(m.name, ending);
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   /* ---------- what the view says ---------- */
 
   window.addEventListener('message', (e) => {
@@ -489,10 +603,13 @@
         floor: st.floor,
         floors: floorsOf(),
         agent: null,
+        // What this board lets this add-on do beside its tools: a view asks here, and not by the board's version.
+        can: Array.isArray(r.can) ? r.can : [],
       });
       draw();
-    } else if (m.type === 'call') onCall(m, e.source);
+    } else if (m.type === 'call' || m.type === 'read' || m.type === 'store') onAsk(m, e.source);
     else if (m.type === 'open') onOpen(m);
+    else if (m.type === 'save') onSave(m);
     // Any other type is ignored (contract, "envelope").
   });
 

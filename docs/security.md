@@ -65,6 +65,23 @@ connects to the service.
 - In the board's activity log, an action that arrived through the relay is
   attributed to the person's name with `(remote)`.
 
+## Add-ons
+
+You add an add-on in **Settings ▸ Add-ons**, and its card says what it does
+before you do. Only the floors you choose get its tools, and a guest can't
+add, change or remove one.
+
+- **An add-on's program is confined.** It can use the web, but it can't read
+  your files, change anything on your computer or start other programs.
+- **A person reads every add-on on
+  [the public list](https://github.com/appideasDOTcom/orchestratinator-add-ons)**
+  before it goes there. Read one from anywhere else yourself before you add
+  it.
+- **Keys and sign-ins stay on your computer** and are never in a backup.
+- **Its window runs in a sandbox** with no network of its own.
+- **An add-on can be told when your agents work or wait for you**, never what
+  they say.
+
 ## The host only reaches out
 
 The host on each computer (the part that runs its desks' Claude Code) makes

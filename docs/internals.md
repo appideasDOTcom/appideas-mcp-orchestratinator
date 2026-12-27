@@ -296,7 +296,7 @@ just means a client opens a session per turn, which is normal and handled.
   survive a migration in either direction. The reload is one `db.transaction`
   over every table, because a half-restored board is worse than a refused one.
   The restore routes (the whole board, and one floor of a backup) take a raised
-  body limit (`RESTORE_BODY_LIMIT`, default 128mb); everything else stays
+  body limit (`RESTORE_BODY_LIMIT`, default 512mb); everything else stays
   capped at 4mb.
 - **Self-heal:** a claim with no completion after `CLAIM_TTL_MINUTES` (default
   15) reverts to `open` on the next open-poll, so an abandoned claim (agent

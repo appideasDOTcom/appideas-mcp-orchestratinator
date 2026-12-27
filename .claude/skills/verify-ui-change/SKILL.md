@@ -1967,6 +1967,28 @@ for a link without a press and with a real one, then sets its own address to an
 outside. Proven by taking out the page's header, the file's policy or the
 sandbox: red in all three each time.
 
+It also reads the file a view saves (`save`), off the disk, in all three:
+`ONLY=saves` runs that alone, and check-addons has it as `PARTS=save` (with
+the cover's row). Playwright's `page.evaluate` counts as a press in Chromium,
+so a row that says "no press" is told and read through the console.
+`mutants-0-20-3-save.page.json` is the list for both; "a covered view may save"
+is red in check-addons only.
+`read`, `store` and `can` are check-addons' `PARTS=reads` (40 s, 30 of them one
+wait): a stand-in in the page for a board that is slow, away or silent, then the
+board's own two routes:
+`mutants-0-20-3-reads.page.json`.
+
+Both checks at once, check-addons in two halves: `PORT=9980 CDP=9381
+.claude/skills/verify-ui-change/run-check-addons-whole.sh "$PWD"`, 8 minutes at
+load 7 to 35, where one piece took 13 (0.20.3). It is the whole check, and refuses to run when a part is
+in neither half. No more lanes than that beside it: at load 67, with eleven,
+rows of the unbroken tree went red.
+
+What the Add box says of an add-on, and what an update to it marks "New", as
+words and pictures: `add-box-shots.sh <dir> <index.json> <folder> <id>…`. For a
+new line of "What it does" (`aoDoes` and `aoDoesHtml` in `src/ui/app.js` each
+have it), or to look at a submission before it is listed.
+
 A browser that is not here reads NOT RUN and exit 3, never a pass. Firefox is
 fetched into a scratch folder with the command in the script's head. **Firefox
 started by an agent on a Mac dies or hangs with "Could not find profile
@@ -2687,6 +2709,37 @@ piece must show and its states; site-designer draws the sheet (hers live in
 `mockups/header-row2.*` here is that superseded first sheet, kept only as
 the list of what the header had to show; the header was built from her
 `orchestratinator-header/review/header-final-*`.
+
+## A row red once in twenty: read it before rerunning it (0.20.2)
+
+QA's release pages turned check-meeting-box red once; six alternating runs
+on two versions were then all green and settled nothing. What settled it,
+in this order:
+
+1. **The picture and the database the stopped run left**, before its words.
+   Every `run-check-*.sh` prints its fixture folder: `shots/STOPPED.png`,
+   `r.db` (copy it with its `-wal` and read the copy), `server.log`. In
+   check-addons, `until` words *any* failure of a wait as "not in N s",
+   a TypeError in the page included: a row that read "the cover lifts — not
+   in 20 s" had a picture of the view drawn. An expression that reads a
+   node the page makes a moment later needs `?.`.
+2. **The mechanism from the code**, then a row that forces the timing. The
+   fault was a read of the floor landing in the moment after a press. The
+   row wraps `window.fetch` in the page and presses from inside it as the
+   read is sent, and slows the other window's save (`fetch` wrapped there,
+   0.7 s) so that read is surely the older one. Red on every sample without
+   the fix; see "Bring back, pressed as a poll of the floor is on its way"
+   in check-meeting-box.mjs.
+3. **Sample from the check, never from a timer in the page**: a tab behind
+   another runs its timers once a second, and a 50 ms sampler there gave
+   three readings in 3.5 s.
+4. Beside the forced row, the rows that must not change (the same press
+   with no read on its way, the act undone at once, the other path to the
+   same state), so the fix is shown to move one thing.
+
+A row's check may be in a long part (S1's row is in check-addons' `board`,
+four minutes in): `STOP_AT_RED=1 PARTS=board NO_SHOTS=1` ends at it. And in
+a QA round a page check is the page slot's: ask before the first run.
 
 ## After editing a check, `node --check` it
 
